@@ -53,13 +53,13 @@ Record the candidate commit and archive checksums. Local-proxy success is a rehe
 
 ## Public-consumer verification
 
-Prove actual public installation before describing a revision as installable. A placeholder root requirement such as an unpublished `v0.0.0` remains invalid even when relative replacements let repository tests pass. Pin an existing public revision for prerelease consumers; retain intentional replacements for development.
+Prove actual public installation before describing a revision as installable. A placeholder root requirement such as an unpublished `v0.0.0` remains invalid even when relative replacements let repository tests pass. Pin an existing public revision for prerelease verification consumers; retain intentional replacements for development. Keep reader-facing setup versionless, using a clone-and-run example until normal public installation is available.
 
 Use a Go verification command following the repository's tooling layout, with a Make target and CI coverage when appropriate. Resolve the actual pushed commit or version through the public module proxy and normal checksum database, outside the repository with a fresh module cache, `GOWORK=off`, no local replacements, no rewritten requirements and no source overlays. Isolate workspace, private-module bypass and persistent Go settings that could silently change resolution. Exercise the supported minimum Go line as well as applicable CI toolchains.
 
 Check the largest supported composition and each runtime module independently. An explicit root upgrade in the combined consumer can mask an optional module's invalid or outdated minimum. Compile the relevant driver packages and execute a small behavior check for the public guarantees that depend on the selected root, using local deterministic fixtures rather than live provider calls. Confirm selected module versions and reject replacements.
 
-Do not treat rewritten candidate archives or a local proxy as proof of public installation. Record the exact verified revision. Keep README install commands on that known revision until a newer revision or real release is verified; avoid a self-referential commit hash. Notification's `docs/consumer`, `docs/gen/consumer.go` and `make verify-consumer` provide a concrete implementation to inspect, not a requirement to duplicate its module count or provider contracts.
+Do not treat rewritten candidate archives or a local proxy as proof of public installation. Record the exact verified revision in the verification record. README installation commands use plain module paths without version suffixes; do not insert a verification revision or self-referential commit hash into them. Notification's `docs/consumer`, `docs/gen/consumer.go` and `make verify-consumer` provide a concrete implementation to inspect, not a requirement to duplicate its module count or provider contracts.
 
 ## Independent module publication
 
