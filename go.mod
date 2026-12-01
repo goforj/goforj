@@ -1,6 +1,6 @@
 module github.com/goforj/goforj
 
-go 1.27.0
+go 1.26.0
 
 require (
 	charm.land/bubbles/v2 v2.2.2
@@ -22,7 +22,7 @@ require (
 	github.com/goforj/env/v2 v2.6.1
 	github.com/goforj/execx v1.1.4
 	github.com/goforj/httpx/v2 v2.0.1
-	github.com/goforj/queue v0.3.0
+	github.com/goforj/queue v0.2.2
 	github.com/goforj/storage v0.6.1
 	github.com/goforj/storage/driver/localstorage v0.6.1
 	github.com/goforj/storage/driver/s3storage v0.6.1
