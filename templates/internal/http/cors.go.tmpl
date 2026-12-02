@@ -11,7 +11,12 @@ import (
 // mountCors configures the CORS middleware.
 func (s *Server) mountCors(router web.Router) error {
 	// cors
-	corsAllow := env.Get("HTTP_CORS_ALLOW_ENDPOINTS", "")
+	corsAllow := ""
+	localEnv := false
+	if s.localApp == "" {
+		corsAllow = env.Get("HTTP_CORS_ALLOW_ENDPOINTS", "")
+		localEnv = env.IsAppEnvLocal()
+	}
 	endpoints := strings.Split(corsAllow, ",")
 
 	// remove empty strings
@@ -21,7 +26,7 @@ func (s *Server) mountCors(router web.Router) error {
 		}
 	}
 
-	if len(endpoints) == 0 && env.IsAppEnvLocal() {
+	if len(endpoints) == 0 && localEnv {
 		// If no endpoints are specified and the app is in dev mode, allow all origins
 		endpoints = []string{"http://localhost:8080"}
 	}

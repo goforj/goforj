@@ -70,6 +70,11 @@ func NewState() (*State, error) {
 	}
 }
 
+// NewMemoryState supplies isolated maintenance state for in-process application tests.
+func NewMemoryState() *State {
+	return &State{driver: driverMemory}
+}
+
 {{- if .ProjectComponents.Cache }}
 // NewStateWithCacheManager builds maintenance state from the cache manager already owned by the App runtime.
 func NewStateWithCacheManager(cacheManager *caches.Manager) (*State, error) {

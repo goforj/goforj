@@ -1,6 +1,7 @@
 package migrations
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -39,19 +40,10 @@ func (*MigrateCmd) Signature() string {
 // Run executes the command.
 func (c *MigrateCmd) Run() error {
 	streams := migrationPlan(activeMigrationApp(), c.Connection)
-	if len(streams) == 0 {
-		console.Successf("migrations complete (0)")
+	total, err := c.run(context.Background(), streams, true)
+	if err != nil {
+		console.Fatalf("%v", err)
 		return nil
-	}
-
-	total := 0
-	for _, stream := range streams {
-		applied, err := c.runStream(stream)
-		if err != nil {
-			console.Fatalf("%v", err)
-			return nil
-		}
-		total += applied
 	}
 
 	if c.DryRun {
@@ -62,17 +54,41 @@ func (c *MigrateCmd) Run() error {
 	return nil
 }
 
-func (c *MigrateCmd) runStream(stream migrationStream) (int, error) {
+// ApplyApp applies the selected App's embedded migrations to the supplied registry.
+func ApplyApp(ctx context.Context, app string, db *database.Connections) error {
+	runner := MigrateCmd{db: db}
+	_, err := runner.run(ctx, migrationStreamsForApp(app), false)
+	return err
+}
+
+// run keeps App stream execution identical between the command and the test harness.
+func (c *MigrateCmd) run(ctx context.Context, streams []migrationStream, report bool) (int, error) {
+	total := 0
+	for _, stream := range streams {
+		applied, err := c.runStream(ctx, stream, report)
+		total += applied
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
+}
+
+// runStream applies one connection's migration sequence using its resolved dialect.
+func (c *MigrateCmd) runStream(ctx context.Context, stream migrationStream, report bool) (int, error) {
 	dbConn, err := c.db.Connection(stream.DatabaseConnection)
 	if err != nil {
 		return 0, err
 	}
+	dbConn = dbConn.WithContext(ctx)
 	if err := ensureMigrationsTable(dbConn); err != nil {
 		return 0, err
 	}
 
 	var existing []string
-	dbConn.Raw("SELECT name FROM migrations").Scan(&existing)
+	if err := dbConn.Raw("SELECT name FROM migrations").Scan(&existing).Error; err != nil {
+		return 0, err
+	}
 	existingMap := map[string]bool{}
 	for _, name := range existing {
 		existingMap[name] = true
@@ -111,7 +127,9 @@ func (c *MigrateCmd) runStream(stream migrationStream) (int, error) {
 			return applied, err
 		}
 
-		console.Successf("applied %s → app=%s connection=%s database=%s", m.Name(), stream.App, stream.Connection, stream.DatabaseConnection)
+		if report {
+			console.Successf("applied %s → app=%s connection=%s database=%s", m.Name(), stream.App, stream.Connection, stream.DatabaseConnection)
+		}
 		applied++
 	}
 

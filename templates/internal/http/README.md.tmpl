@@ -172,3 +172,38 @@ binds the server to `0.0.0.0:8080`.
 Run `./bin/app maintenance:enable` to put the running App into maintenance mode and `./bin/app maintenance:disable` to restore it. Browser and starter-kit requests receive a self-contained maintenance page, while API requests receive a JSON `503 Service Unavailable` response. Requests already inside an application handler may finish.
 
 Mounted `GET` and `HEAD` health, readiness, metrics, and Lighthouse endpoints remain available so operators can distinguish planned maintenance from a failed process. Application-owned lookalike routes do not bypass maintenance. See `internal/runtime/README.md` for memory and named-cache backends, replicas, additional Apps, and the environment-enforced deployment override.
+
+## In-process App tests
+
+GoForj generates a test constructor for Web API Apps with no database or with
+SQLite. These Apps may also select CLI, Docker, and Metrics. Start from the generated
+health test in `internal/testing/<app>`. For the default App, import
+`{{.GoModuleName}}/internal/testing/app` in a regular Go test.
+
+```go
+func TestHello(t *testing.T) {
+	a := app.New(t)
+	a.Get("/api/v1/hello").RequireStatus(http.StatusOK)
+}
+```
+
+From the project root, run all App tests with `go test ./...`. To test a named
+App, import its own test package. For example, `internal/testing/admin`
+provides `adminapp.New(t)`. Use an external test package if the App imports the
+package that you want to test.
+
+Each constructor creates its own cookie jar and uses the App's routes
+and middleware. A SQLite App runs its own migrations in temporary databases
+that are removed when the test ends. Use the same handle for requests that
+share state. Call `New(t)` with a subtest's own `t` for fresh state.
+
+The client provides `Get`, `PostJSON`, `RequireStatus`, and `RequireJSON`.
+Use `StatusCode`, `Header`, `Body`, or `Truncated` to inspect a response.
+App tests run in-process without starting listeners, CLI lifecycle hooks, or
+external telemetry. Lighthouse, OpenAPI endpoints, and administrative
+diagnostics are disabled in this mode.
+
+Keep your test files alongside your application code. If you change an App
+to a component profile that the in-process harness does not support, the
+renderer preserves tests you wrote and removes the generated harness for
+that App.

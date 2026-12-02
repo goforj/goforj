@@ -20,6 +20,9 @@ const scalarAPIReferenceURL = "https://cdn.jsdelivr.net/npm/@scalar/api-referenc
 
 // openapiRoutes keeps API documentation opt-out while honoring the legacy environment variable during migration.
 func (s *Server) openapiRoutes() []web.RouteGroup {
+	if s.localApp != "" {
+		return nil
+	}
 	legacyDefault := env.GetBool("API_SWAGGER_ENABLED", env.Get("SWAGGER_ENABLED", "true"))
 	if !env.GetBool("API_OPENAPI_ENABLED", fmt.Sprint(legacyDefault)) {
 		return nil

@@ -1488,6 +1488,11 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 			result.Removed = append(result.Removed, path)
 		}
 	}
+	removedTestkit, err := p.removeAppTestkit(app)
+	if err != nil {
+		return result, err
+	}
+	result.Removed = append(result.Removed, removedTestkit...)
 
 	cmdDir := projectlayout.CommandDir(".", app)
 	removed, err := p.workspace.removeEmptyDir(cmdDir)
@@ -2903,6 +2908,9 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 		return err
 	}
 	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
+		return err
+	}
+	if err := p.renderAppTestkit(app); err != nil {
 		return err
 	}
 	if err := p.ensureFrontendPlaceholderAssets(app); err != nil {
