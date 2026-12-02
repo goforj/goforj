@@ -1,4 +1,4 @@
 interface:
-  display_name: "GoForj Library Creation"
-  short_description: "Build GoForj libraries with tested docs and drivers"
-  default_prompt: "Use $goforj-library-creation to build a standalone GoForj sibling library using the current repository conventions."
+  display_name: "GoForj Library Creation and Maintenance"
+  short_description: "Build and maintain GoForj libraries"
+  default_prompt: "Use $goforj-library-creation to build or maintain a standalone GoForj sibling library using the current repository conventions."

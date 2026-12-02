@@ -16,21 +16,35 @@ Use the closest sibling's established structure while applying these maintainer 
 
 1. A centered library logo, one-sentence benefit, and compact status badges.
 2. Centered section navigation when provided.
-3. A concise feature table explaining concrete outcomes.
-4. A visible quick start that compiles and runs with stated prerequisites.
-5. Driver choices and installation details appropriate to the library.
+3. A short, visible quick start with the install command nearby.
+4. Screenshots, feature comparisons, and driver choices that help readers go deeper.
+5. Any additional installation details appropriate to the library.
 6. Runnable example commands, a focused API index, and inline API examples.
 7. Concise development guidance linking to deeper contracts and operational notes.
 
-Adapt ordering for the library's actual setup needs. Avoid a contract, disclaimer, or architecture wall before showing useful code. Do not collapse the primary quick start by default. Comments should explain the steps and relevant reasons, such as ownership, explicit provisioning, or waiting for visibility, rather than narrating individual statements. Keep error handling honest and expected output beside the call that produces it.
+Put the first example before screenshots, long comparisons, or detailed behavior notes. A short feature overview can precede it when it helps the reader choose the right entry point. Use the introduction to show what the library helps readers do. Leave API inventories to the reference.
+
+### Quick starts and follow-up examples
+
+Lead with one complete task using the common API. Put explicit configuration, provider setup, extra operations, and advanced lifecycle options in separate examples when they teach a distinct workflow. For a generator or CLI, show the input, the command, and the result the reader should recognize.
+
+Keep the example's useful detail. A nested value can explain a pretty-printer. A tiny HTTP client example can read a stable public response when the network prerequisite is clear. Prefer an existing in-process driver or fake when it makes the first example simpler. Move mock servers, fixture construction, and unrelated setup out of the first example. Avoid dummy loaders that pretend to perform work or environment-dependent output presented as fixed.
+
+Use short comments at meaningful steps. Explain why a cache entry expires, what a scheduler actually runs and when, or why an explicit output mode is needed. Preserve error handling that matters to the workflow. Place the expected result beside the producing call and qualify any values that vary with time, terminal, or environment. Run the linked example to verify the result.
 
 Use a plausible application model rather than a token one-field struct when richer data helps demonstrate the library. For example, a catalog item can include a title, description, category, integer price in cents, and availability. Keep its schema, sample values, query, and output consistent. Prefer a package-scope exported model such as `Product` when illustrating a reusable application type, with a name-leading doc comment; capitalizing a function-local type does not make it a package API. Keep these example types out of the library's public API. Adapt the model to the domain rather than copying search's fields everywhere.
 
-Write runnable-example instructions for readers who want to try the library. Lead with where to run the commands and the required Go version. Prefer a compact fenced `sh` block with brief command comments. Separate offline and credentialed commands when their prerequisites differ. Avoid a heading and block per trivial command, long command tables, and repeated provider setup prose. Inline-code table cells do not provide the code-block copy affordance. A short sentence can say that tests verify output; runner details and provider authentication belong in linked documentation.
+Write runnable-example instructions for readers who want to try the library. Lead with where to run the commands and the required Go version. Prefer a compact fenced `sh` block with brief command comments. Separate offline and credentialed commands when their prerequisites differ. Avoid a heading and block per trivial command, long command tables, and repeated provider setup prose. Inline-code table cells do not provide the code-block copy affordance. Say which checks build the programs and which run them and verify output. Put runner details and provider authentication in linked documentation.
 
 For unpublished libraries, provide a clone-and-run quick start that works for a new GitHub reader, without maintainer-specific paths such as `~/code/<library>`. Keep revision-specific prerelease verification in development notes rather than pinning the reader-facing installation command. Do not invent a tag or require local replacements to conceal invalid published requirements. State the unreleased status and minimum Go requirements accurately. Keep the primary example self-contained or link its complete executable program near the snippet so imports are easy to find.
 
 Explain which driver packages are included in the root module. Give each independently installed optional module its own labeled, copyable command; do not make readers substitute names into another driver's command. Use plain `go get github.com/goforj/<library>` commands, including optional module paths, without `@v...`, pseudo-version, or `@latest` suffixes. Keep release numbers out of ordinary installation and quick-start commands; they belong in release badges, release notes, manifests, and reproducibility checks. Tool installation with `go install ...@latest` remains appropriate when the tool must be installed outside a Go module. Keep the badge showing the actual released version. Keep installation focused on setup rather than repeating partial code examples. Keep framework inventory provenance and historical project names in development or research notes, not the library's public pitch.
+
+## Development sections
+
+Prefer one short, copyable `sh` block of existing Make targets with a brief comment on what each does. Start with the normal test and vet targets. Include race tests, generation, the documentation watcher, or integration commands when the repository provides them and they help contributors. Point to `make help` for the complete list when available.
+
+Explain one essential prerequisite or source-of-truth detail next to the relevant command, such as Docker for an integration matrix or editing GoDoc before running a generator. Link longer test and release instructions to their guides. Use the actual underlying commands when the repository has no applicable Make targets. Keep local cache paths out of contributor commands.
 
 ## Useful API navigation
 

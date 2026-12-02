@@ -1,11 +1,11 @@
 ---
 name: goforj-library-creation
-description: Build a standalone GoForj sibling library, or bring a new library or driver family to release readiness, using current GoForj API, examples, generated documentation, branding, testing, and repository conventions. Use for library creation and substantial library readiness work, not ordinary application development or a small unrelated package fix.
+description: Build and maintain standalone GoForj sibling libraries. Use for library creation, README and example maintenance, API compatibility reviews, and release readiness for libraries or drivers.
 ---
 
-# GoForj Library Creation
+# GoForj Library Creation and Maintenance
 
-Build a reusable Go library that feels native to the GoForj family and works independently of the framework. Treat implementation, runnable examples, generated documentation, visual presentation, and verification as parts of the deliverable.
+Build and maintain reusable Go libraries that feel native to the GoForj family and work independently of the framework. Treat implementation, runnable examples, generated documentation, visual presentation, and verification as parts of the deliverable.
 
 For a full library build, read [the search reference implementation and acceptance checks](references/search-reference.md). It maps this workflow to concrete working artifacts. Use those artifacts as implementation references, then prove the corresponding outcomes for the new library; matching prose or filenames alone is insufficient.
 
@@ -13,13 +13,11 @@ For a full library build, read [the search reference implementation and acceptan
 
 Read applicable repository instructions and inspect `git status` before editing. Preserve unrelated work. Locate the GoForj checkout, the target library, relevant sibling checkouts, and the documentation-site checkout from the current workspace; do not assume the maintainer's home directory or a particular checkout name.
 
-Find the relevant design under GoForj's `docs/designs/` and read [repository ownership](../../../docs/context/repo-boundaries-and-ownership.md). A proposal explains intent; current implementation and the user's later decisions establish what actually ships. Record the intended library boundary, primary workflow, drivers, minimum Go version, and any explicit exclusions before implementing.
+For API and release-readiness work, find the relevant design under GoForj's `docs/designs/` and read [repository ownership](../../../docs/context/repo-boundaries-and-ownership.md). A proposal explains intent; current implementation and the user's later decisions establish what actually ships. Record the intended library boundary, primary workflow, drivers, minimum Go version, and any explicit exclusions before implementing.
 
 Challenge that scope against the domain's basic expectations before polishing the API. For libraries that persist sensitive values or claim encryption, read [security and persistence](references/security-and-persistence.md). An externally managed plaintext mount reader does not provide encrypted local storage. Make that distinction explicit instead of quietly treating a missing core guarantee as out of scope.
 
 Study sibling source, generators, examples, tests, artwork, module layout, and workflows. Do not copy only README styling or treat every historical convention as current. Use [implementation and validation](references/implementation-and-validation.md) to select useful precedents and establish the engineering plan.
-
-For an existing library, improve the established design in place. A readiness review does not authorize a new module topology, a wholesale generator rewrite, or a public API redesign.
 
 Keep these scopes separate:
 
@@ -28,6 +26,12 @@ Keep these scopes separate:
 - External setup and publication: GitHub repository settings, Codecov, webhooks, tags, releases, and docs-site registration. Include only the actions authorized for the current task.
 
 Proceed with routine reversible implementation choices. Carry earlier authorization forward; do not repeatedly ask about an approved step. Missing hosted credentials or an explicit driver exclusion must not become an invented integration result or an unrequested provider addition.
+
+## Maintain an existing library
+
+Match the checks to the requested change. For a README or example pass, start with the reader's first workflow, the relevant GoDoc or runnable source, and the repository's actual Make targets. Use [documentation and branding](references/documentation-and-branding.md) for quick starts and development sections, and [examples and validation](references/implementation-and-validation.md#examples-coverage-and-final-checks) for verification. Check the touched modules and generated surfaces.
+
+For API or release work, identify the consumers, compatibility promises, and publication boundaries affected. Improve the design in place and keep a new module topology, generator rewrite, or API redesign within explicitly requested scope.
 
 ## Build the library and its evidence together
 
@@ -47,11 +51,11 @@ Read [documentation and branding](references/documentation-and-branding.md) when
 
 Lead with the library's benefit and a visible, working quick start. Keep detailed contracts and operational caveats in focused documentation linked from the README. Use a two-column category/functions API index, preserving the target's established Group or Category label. Its function links jump to matching example headings **inside the README**. The target section must contain the actual demonstrated operation. Example headings are plain text. Link complete programs from a runnable-example index rather than repeating source and test links beside each snippet.
 
-Generate documentation and assets from their authoritative sources, regenerate all checked-in projections, and verify a second generation produces no diff. Test that anchors resolve, indexed APIs have matching examples, expected output is checked, and public support claims come from executed tests. Use plain language and avoid em dashes.
+Generate documentation and assets from their authoritative sources, regenerate all checked-in projections, and verify a second generation produces no diff. Verify anchors, example behavior, and support claims with the applicable source, generator, and runtime checks. Use plain language and avoid em dashes.
 
 Use realistic application models in examples, with the schema, data and displayed results kept consistent. Match the index's categories and API names in the destination headings; consult the documentation reference for the precise layout.
 
-Show example statements without helper-function wrappers or CLI scaffolding. Keep runnable commands in compact fenced blocks with short labels. Use scoped error checks when no returned value or error is needed afterward; preserve normal Go scope when it is.
+Keep incidental setup out of displayed examples. Use a complete program when it is still short, or link the runnable source beside the focused excerpt. Keep runnable commands in compact fenced blocks with short labels. Use scoped error checks when no returned value or error is needed afterward; preserve normal Go scope when it is.
 
 When performance comparison is requested, read [performance evidence and graphs](references/performance.md). Match sibling SVG presentation, measure the same validated workload across drivers, and distinguish a new measurement run from regenerating charts of an existing snapshot.
 
@@ -70,7 +74,7 @@ Review the completed library through distinct lenses:
 3. **Security and resources:** domain completeness, credential and key ownership, persistence guarantees where applicable, error redaction, input and response bounds, allocation budgets, and vulnerability reachability on a patched supported toolchain.
 4. **Documentation and operations:** runnable examples, generated parity, accurate tables, visible quick start, readable artwork, links, CI, coverage uploads, and independent module publication when in scope.
 
-These are review lenses, not a requirement to spawn agents. Reproduce concrete findings, add regression coverage, fix them, and rerun the checks affected by the change. Preserve public APIs, configuration, persisted formats, and minimum Go versions by default; identify concrete migrations when a compatibility change is necessary.
+These are review lenses, not a requirement to spawn agents. Reproduce concrete findings, add behavior regression coverage where needed, and rerun checks that exercise the fix. Preserve public APIs, configuration, persisted formats, and minimum Go versions by default; identify concrete migrations when a compatibility change is necessary.
 
 Use focused Conventional Commits, preferably separating drivers and unrelated features. Before committing, inspect status and the staged diff and stage only intended paths. Before an authorized push, check remote divergence. Do not create release tags merely to make a badge look complete.
 
