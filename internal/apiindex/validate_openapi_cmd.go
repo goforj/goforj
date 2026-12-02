@@ -43,7 +43,7 @@ func (c *ValidateOpenAPICmd) Run() error {
 // validateOpenAPIDocument checks the generated JSON independently with local references only.
 func validateOpenAPIDocument(data []byte) error {
 	var raw struct {
-		Paths map[string]json.RawMessage `json:"paths"`
+		Paths map[string]nullOpenAPIPathItem `json:"paths"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return fmt.Errorf("decode OpenAPI JSON: %w", err)
@@ -58,9 +58,18 @@ func validateOpenAPIDocument(data []byte) error {
 		return fmt.Errorf("invalid or unsupported OpenAPI version %q", document.OpenAPI)
 	}
 	for _, path := range document.Paths.Keys() {
-		if string(raw.Paths[path]) == "null" {
+		if raw.Paths[path] {
 			return fmt.Errorf("path %q must be an object", path)
 		}
 	}
 	return document.Validate(loader.Context)
+}
+
+// nullOpenAPIPathItem records null without retaining a copy of each path's operations.
+type nullOpenAPIPathItem bool
+
+// UnmarshalJSON records null before the OpenAPI loader normalizes path items.
+func (item *nullOpenAPIPathItem) UnmarshalJSON(data []byte) error {
+	*item = nullOpenAPIPathItem(string(data) == "null")
+	return nil
 }
