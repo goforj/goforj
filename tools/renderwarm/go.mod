@@ -29,7 +29,7 @@ require (
 	github.com/goforj/notification v0.1.0
 	github.com/goforj/null/v6 v6.0.2
 	github.com/goforj/queue v0.2.2
-	github.com/goforj/scheduler/v2 v2.2.1-0.20261202100128-11a7f15a7e80
+	github.com/goforj/scheduler/v2 v2.3.0
 	github.com/goforj/search v0.1.1
 	github.com/goforj/search/driver/blevesearch v0.1.1
 	github.com/goforj/storage v0.6.1
