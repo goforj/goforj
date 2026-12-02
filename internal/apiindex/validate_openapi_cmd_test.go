@@ -2,6 +2,7 @@ package apiindex
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -57,8 +58,9 @@ func TestValidateOpenAPICmdReportsMissingAndInvalidArtifacts(t *testing.T) {
 	var output bytes.Buffer
 	cmd := NewValidateOpenAPICmd(func() project.App { return project.App{Name: "admin"} })
 	cmd.stdout = &output
-	if err := cmd.Run(); err == nil || !strings.Contains(err.Error(), "forj admin build:api-index") {
-		t.Fatalf("missing artifact error = %v, want generation hint", err)
+	err := cmd.Run()
+	if !errors.Is(err, os.ErrNotExist) || !strings.Contains(err.Error(), `App "admin"`) || !strings.Contains(err.Error(), artifact) {
+		t.Fatalf("missing artifact error = %v, want App and path %s", err, artifact)
 	}
 
 	for _, test := range []struct {

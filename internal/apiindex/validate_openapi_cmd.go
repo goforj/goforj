@@ -8,7 +8,6 @@ import (
 	"os"
 
 	"github.com/getkin/kin-openapi/openapi3"
-	"github.com/goforj/goforj/project"
 )
 
 // ValidateOpenAPICmd checks an App's generated OpenAPI document as a standalone CI step.
@@ -31,15 +30,8 @@ func (*ValidateOpenAPICmd) Signature() string {
 func (c *ValidateOpenAPICmd) Run() error {
 	paths := defaultPaths(c.resolveApp())
 	data, err := os.ReadFile(paths.openAPI)
-	if errors.Is(err, os.ErrNotExist) {
-		command := "forj build:api-index"
-		if paths.appName != project.DefaultAppName {
-			command = "forj " + paths.appName + " build:api-index"
-		}
-		return fmt.Errorf("OpenAPI document for App %q is missing at %q. Run %q for a Web API App", paths.appName, paths.openAPI, command)
-	}
 	if err != nil {
-		return fmt.Errorf("read OpenAPI document %q for App %q: %w", paths.openAPI, paths.appName, err)
+		return fmt.Errorf("read OpenAPI document for App %q: %w", paths.appName, err)
 	}
 	if err := validateOpenAPIDocument(data); err != nil {
 		return fmt.Errorf("validate OpenAPI document %q for App %q: %w", paths.openAPI, paths.appName, err)
