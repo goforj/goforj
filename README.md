@@ -21,17 +21,19 @@ project-level MCP server. Agents can look up version-aware docs, inspect the
 project's App and resource boundaries, and use read-only diagnostics to check
 runtime behavior.
 
-Users should normally reach Atlas through the GoForj CLI:
+## Quick start
 
-```bash
-forj atlas:install
-forj atlas:update
-forj atlas:mcp
+From an existing GoForj project, install the Codex integration and
+check that Atlas is configured:
+
+```sh
+forj atlas:install --agent codex
+forj atlas:doctor
 ```
 
-This repository contains the reusable Atlas library. The GoForj CLI exposes it
-through `forj atlas:*` commands so projects do not need to install a separate
-binary.
+After a successful install, the doctor report starts with `Atlas installed: true`.
+Start a new session in your agent to load its project guidance and MCP tools.
+Use `forj atlas:update` to refresh the material as the project changes.
 
 ## What Atlas Provides
 
