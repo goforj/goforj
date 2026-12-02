@@ -4,6 +4,13 @@
   <img src="https://raw.githubusercontent.com/goforj/atlas/main/docs/assets/banner.png" alt="Atlas guides AI coding agents through GoForj scaffolding and App wiring, version-aware docs search, and read-only runtime inspection.">
 </p>
 
+<!-- goforj:release-badges:start -->
+<p align="center">
+  <a href="https://github.com/goforj/atlas/releases"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgoforj%2Fatlas%2Frelease-badges%2Frelease.json&amp;query=%24.count&amp;label=releases&amp;color=blue" alt="Published GitHub release count"></a>
+  <a href="https://github.com/goforj/atlas/releases"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgoforj%2Fatlas%2Frelease-badges%2Frelease.json&amp;query=%24.display&amp;label=latest&amp;color=blue" alt="Latest published release or module tag"></a>
+</p>
+<!-- goforj:release-badges:end -->
+
 Atlas guides AI coding agents through GoForj conventions, libraries, and best
 practices. It shows agents how to put business behavior in domain packages
 under `internal/<domain>` and register and wire changes in the App that owns
