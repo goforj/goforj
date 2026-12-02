@@ -699,6 +699,8 @@ Default SQLite behavior:
 
 Connection-local `:memory:` is not the default because multiple pooled connections can observe different databases unless configured with special shared-cache semantics.
 
+The generated connection registry opens connections lazily and reads environment settings on lookup. The isolated registry must resolve its App's default connection, named connections, and SQLite path from the harness snapshot, including when a route opens a connection for the first time. Verify that concurrent lookups of the same connection yield one owned pool and that teardown closes it.
+
 ### PostgreSQL and MySQL
 
 Service mode chooses one explicit strategy:
@@ -715,6 +717,8 @@ A container may be shared only through an explicit parent- or `TestMain`-owned s
 ### Migrations
 
 Tests run the same generated migrations as production. They do not call GORM `AutoMigrate`, skip failed migrations, or construct a reduced schema from model reflection.
+
+The generated migration command currently selects the App through `FORJ_APP`. Extract or reuse an error-returning migration entry point that accepts the selected App and its connection registry explicitly. It must use the same stream selection, SQL, and migration records as the CLI. A named-App test must prove that it applies its own migrations without changing `FORJ_APP` or applying another App's streams.
 
 Migration completion is a prerequisite for Seed and HTTP use. Failure output identifies the migration and dialect without printing credentials.
 
@@ -1269,8 +1273,10 @@ The first milestone is a single rendered project with a default and a named HTTP
 
 1. Use a rendered project under `/tmp` with a database-free default API App and a named SQLite API App.
 2. Prove the minimum constructor, HTTP helpers, redacted response failures, typed configuration, and cleanup with the real generated provider sets.
-3. Exercise both Apps in one test and separate parallel subtests. Verify route ownership, migrations, separate state, and cleanup after a failed construction.
+3. Exercise both Apps in one test and separate parallel subtests, including a race-detector run. Verify route ownership, migrations, separate state, and cleanup after a failed construction.
 4. Measure construction, migration, request, and cleanup costs for the fixture. Use that evidence before committing to additional abstractions or migration caching.
+
+A disposable render from the framework source confirmed that a database-free default API and a named SQLite API can use alternate Wire injectors beside their production injectors. Parallel subtests dispatched each App's distinct routes through the shared server adapter with `go test ./...`. The race detector found that generated logger construction writes `zerolog.TimeFieldFormat` on every invocation, including when it creates component loggers. Moving the write to initialization in the disposable render let the focused parallel test pass ten race-detector runs. Resolve this in the authoritative logger before claiming parallel-safe construction, preserving the production timestamp format. The probe exercised graph construction and routing. Isolated database configuration, migration execution, and cleanup after failed construction remain part of the full proof.
 
 ### Phase 2: generated local harness
 
