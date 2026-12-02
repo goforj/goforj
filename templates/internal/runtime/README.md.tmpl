@@ -2,6 +2,22 @@
 
 `internal/runtime` provides ordered startup/shutdown hooks and app-level timeout policy for application resources.
 
+## Timezones
+
+| Setting | Effect |
+| --- | --- |
+| `APP_TZ` | Application timezone. Falls back to `TZ`, then UTC. |
+| `TZ` | Process timezone fallback. GoForj passes the resolved application timezone to child processes through this variable. |
+{{- if .ProjectComponents.Scheduler }}
+| `CRON_TZ` | Scheduler default. Inherits the application timezone when unset. |
+{{- end }}
+
+Use an IANA timezone such as `America/Chicago`. Application timezones also accept the Unix `:` prefix or a readable absolute TZif file.
+{{- if .ProjectComponents.Scheduler }}
+
+If the application uses an absolute TZif file, set `CRON_TZ` to a named timezone for cron jobs. For an individual cron job, prefix its expression with `CRON_TZ=America/New_York` or `TZ=America/New_York` to override the scheduler default.
+{{- end }}
+
 ## Phases
 
 - `BeforeStartup`
