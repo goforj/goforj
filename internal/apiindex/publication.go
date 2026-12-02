@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/getkin/kin-openapi/openapi3"
 )
 
 // fileSnapshot distinguishes a missing artifact from a present empty artifact.
@@ -97,6 +99,15 @@ func readValidatedSnapshots(paths paths) (snapshots, error) {
 		if !json.Valid(artifact.snapshot.content) {
 			return snapshots{}, fmt.Errorf("validate staged %s artifact %q: invalid JSON", artifact.name, artifact.path)
 		}
+	}
+	// Validate the staged bytes independently of the projector before they can replace the active contract.
+	loader := openapi3.NewLoader()
+	document, err := loader.LoadFromData(candidateSnapshots.openAPI.content)
+	if err != nil {
+		return snapshots{}, fmt.Errorf("validate staged OpenAPI artifact %q: %w", paths.openAPI, err)
+	}
+	if err := document.Validate(loader.Context); err != nil {
+		return snapshots{}, fmt.Errorf("validate staged OpenAPI artifact %q: %w", paths.openAPI, err)
 	}
 	return candidateSnapshots, nil
 }
