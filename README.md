@@ -9,6 +9,15 @@
   <a href="https://github.com/goforj/atlas/releases"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgoforj%2Fatlas%2Frelease-badges%2Frelease.json&amp;query=%24.count&amp;label=releases&amp;color=blue" alt="Published GitHub release count"></a>
   <a href="https://github.com/goforj/atlas/releases"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fgoforj%2Fatlas%2Frelease-badges%2Frelease.json&amp;query=%24.display&amp;label=latest&amp;color=blue" alt="Latest published release or module tag"></a>
 </p>
+
+<!-- goforj:navigation:start -->
+<p align="center">
+  <a href="#what-atlas-provides">Features</a> ·
+  <a href="#project-integration">Integration</a> ·
+  <a href="#safety-model">Safety</a> ·
+  <a href="#live-agent-evaluation">Evaluation</a>
+</p>
+<!-- goforj:navigation:end -->
 <!-- goforj:release-badges:end -->
 
 Atlas guides AI coding agents through GoForj conventions, libraries, and best
