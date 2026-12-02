@@ -15,20 +15,38 @@ import (
 // TestValidateOpenAPICmdReadsSelectedArtifact verifies App scoping and read-only validation.
 func TestValidateOpenAPICmdReadsSelectedArtifact(t *testing.T) {
 	t.Chdir(t.TempDir())
-	const valid = `{"openapi":"3.0.3","info":{"title":"Test API","version":"1"},"paths":{}}`
+	const valid = `{
+		"openapi": "3.0.3",
+		"info": {"title": "Test API", "version": "1"},
+		"paths": {
+			"/users/{id}": {
+				"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}],
+				"get": {"responses": {"200": {"description": "OK", "content": {
+					"application/json": {"schema": {"$ref": "#/components/schemas/User"}}
+				}}}}
+			}
+		},
+		"components": {"schemas": {"User": {"type": "object"}}}
+	}`
 	for _, test := range []struct {
 		name string
 		app  project.App
 		path string
+		spec string
 	}{
-		{name: "default", app: project.DefaultApp(), path: "build/openapi.json"},
-		{name: "named", app: project.App{Name: "admin"}, path: filepath.Join("build", "admin", "openapi.json")},
+		{name: "default", app: project.DefaultApp(), path: "build/openapi.json", spec: valid},
+		{
+			name: "named",
+			app:  project.App{Name: "admin"},
+			path: filepath.Join("build", "admin", "openapi.json"),
+			spec: `{"openapi":"3.0.3","info":{"title":"Test API","version":"1"},"paths":{}}`,
+		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(test.path), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(test.path, []byte(valid), 0o644); err != nil {
+			if err := os.WriteFile(test.path, []byte(test.spec), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			var output bytes.Buffer
@@ -41,7 +59,7 @@ func TestValidateOpenAPICmdReadsSelectedArtifact(t *testing.T) {
 				t.Fatalf("output = %q, want validation success for %s", text, test.path)
 			}
 			data, err := os.ReadFile(test.path)
-			if err != nil || string(data) != valid {
+			if err != nil || string(data) != test.spec {
 				t.Fatalf("artifact contents = %q, error = %v", data, err)
 			}
 		})
@@ -68,7 +86,12 @@ func TestValidateOpenAPICmdReportsMissingAndInvalidArtifacts(t *testing.T) {
 		data string
 		want string
 	}{
-		{name: "malformed JSON", data: "{", want: "invalid JSON"},
+		{name: "malformed JSON", data: "{", want: "decode OpenAPI JSON"},
+		{name: "missing version", data: `{"info":{"title":"API","version":"1"},"paths":{}}`, want: "OpenAPI version"},
+		{name: "invalid version", data: `{"openapi":"invalid","info":{"title":"API","version":"1"},"paths":{}}`, want: "OpenAPI version"},
+		{name: "version shorthand", data: `{"openapi":"3.0","info":{"title":"API","version":"1"},"paths":{}}`, want: "OpenAPI version"},
+		{name: "unsupported version", data: `{"openapi":"3.99.0","info":{"title":"API","version":"1"},"paths":{}}`, want: "OpenAPI version"},
+		{name: "null path item", data: `{"openapi":"3.0.3","info":{"title":"API","version":"1"},"paths":{"/users":null}}`, want: `path "/users" must be an object`},
 		{name: "invalid contract", data: `{"openapi":"3.0.3","paths":{}}`, want: "info"},
 		{name: "unresolved reference", data: `{"openapi":"3.0.3","info":{"title":"API","version":"1"},"paths":{},"components":{"schemas":{"User":{"$ref":"#/components/schemas/Missing"}}}}`, want: "Missing"},
 		{name: "external reference", data: `{"openapi":"3.0.3","info":{"title":"API","version":"1"},"paths":{},"components":{"schemas":{"User":{"$ref":"other.json"}}}}`, want: "external"},

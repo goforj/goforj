@@ -2,10 +2,10 @@ package apiindex
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
 )
@@ -42,13 +42,25 @@ func (c *ValidateOpenAPICmd) Run() error {
 
 // validateOpenAPIDocument checks the generated JSON independently with local references only.
 func validateOpenAPIDocument(data []byte) error {
-	if !json.Valid(data) {
-		return errors.New("invalid JSON")
+	var raw struct {
+		Paths map[string]json.RawMessage `json:"paths"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("decode OpenAPI JSON: %w", err)
 	}
 	loader := openapi3.NewLoader()
 	document, err := loader.LoadFromData(data)
 	if err != nil {
 		return err
+	}
+	// kin-openapi also accepts shorthand versions and normalizes null path items.
+	if document.OpenAPIMajorMinor() == "" || strings.Count(document.OpenAPI, ".") != 2 {
+		return fmt.Errorf("invalid or unsupported OpenAPI version %q", document.OpenAPI)
+	}
+	for _, path := range document.Paths.Keys() {
+		if string(raw.Paths[path]) == "null" {
+			return fmt.Errorf("path %q must be an object", path)
+		}
 	}
 	return document.Validate(loader.Context)
 }

@@ -118,22 +118,23 @@ func (cmd *TestRenderCmd) Run() error {
 	if err := workspace.Run("render", forjExec, "render"); err != nil {
 		return err
 	}
-	if err := workspace.Run("default API index", forjExec, "build:api-index", "--strict"); err != nil {
-		return err
-	}
-	if err := assertRenderedAPIIndexArtifacts(dir, project.DefaultAppName); err != nil {
-		return err
-	}
+	// Validate the named App before generating default artifacts so dispatch cannot silently fall back.
 	if err := workspace.Run("customer-portal API index", forjExec, "customer-portal", "build:api-index", "--strict"); err != nil {
 		return err
 	}
 	if err := assertRenderedAPIIndexArtifacts(dir, "customer-portal"); err != nil {
 		return err
 	}
-	if err := workspace.Run("default OpenAPI validation", forjExec, "openapi:validate"); err != nil {
+	if err := workspace.Run("customer-portal OpenAPI validation", forjExec, "customer-portal", "openapi:validate"); err != nil {
 		return err
 	}
-	if err := workspace.Run("customer-portal OpenAPI validation", forjExec, "customer-portal", "openapi:validate"); err != nil {
+	if err := workspace.Run("default API index", forjExec, "build:api-index", "--strict"); err != nil {
+		return err
+	}
+	if err := assertRenderedAPIIndexArtifacts(dir, project.DefaultAppName); err != nil {
+		return err
+	}
+	if err := workspace.Run("default OpenAPI validation", forjExec, "openapi:validate"); err != nil {
 		return err
 	}
 	if err := workspace.Run("build", "go", "build", "./..."); err != nil {
