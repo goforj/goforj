@@ -13,7 +13,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.11.10
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/glebarez/sqlite v1.11.0
-	github.com/go-co-op/gocron/v2 v2.19.0
+	github.com/go-co-op/gocron/v2 v2.23.2
 	github.com/goforj/cache v0.4.0
 	github.com/goforj/cache/cachecore v0.4.3
 	github.com/goforj/cache/driver/rediscache v0.4.3
@@ -29,7 +29,7 @@ require (
 	github.com/goforj/notification v0.1.0
 	github.com/goforj/null/v6 v6.0.2
 	github.com/goforj/queue v0.2.2
-	github.com/goforj/scheduler/v2 v2.1.4
+	github.com/goforj/scheduler/v2 v2.2.1-0.20261202100128-11a7f15a7e80
 	github.com/goforj/search v0.1.1
 	github.com/goforj/search/driver/blevesearch v0.1.1
 	github.com/goforj/storage v0.6.1
@@ -144,6 +144,7 @@ require (
 	github.com/jinzhu/now v1.1.5 // indirect
 	github.com/jonboulle/clockwork v0.5.0 // indirect
 	github.com/json-iterator/go v0.0.0-20171115153421-f7279a603ede // indirect
+	github.com/kr/text v0.2.0 // indirect
 	github.com/labstack/echo/v5 v5.4.4 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e // indirect

@@ -138,7 +138,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "github.com/goforj/godump", version: "v1.9.1"},
 		{module: "github.com/goforj/httpx", version: "v1.1.0"},
 		{module: "github.com/goforj/web", version: "v0.6.5"},
-		{module: "github.com/goforj/scheduler/v2", version: "v2.1.4"},
+		{module: "github.com/goforj/scheduler/v2", version: "v2.2.1-0.20261202100128-11a7f15a7e80"},
 		{module: "github.com/goforj/null/v6", version: "v6.0.2"},
 		{module: "github.com/goforj/wire", version: "v1.3.1"},
 		{module: "github.com/goforj/events", version: "v0.2.2"},
