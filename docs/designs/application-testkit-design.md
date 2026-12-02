@@ -14,7 +14,7 @@
 
 GoForj should provide a first-class application testkit for tests that need more confidence than an isolated controller test but less infrastructure and process overhead than a full rendered end-to-end environment.
 
-An HTTP App with Testkit enabled ships with this starter test. Run it from the project root with `go test ./...`:
+An App that can boot with Testkit's local defaults ships with a starter test appropriate to its capabilities. This is the HTTP starter. Run it from the project root with `go test ./...`:
 
 ```go
 func TestHealth(t *testing.T) {
@@ -89,7 +89,7 @@ Adopt these decisions:
 23. A separate explicit worker mode may run real queue workers against isolated infrastructure. It is not implemented by teaching the queue fake to execute handlers.
 24. Seed integration consumes the proposed `github.com/goforj/seed` scenario contracts when available. Testkit does not invent a second fixture or scenario DSL.
 25. Audit integration consumes `auditfake` when Audit is selected. Testkit does not store Audit records in its own generic event capture.
-26. The minimum useful release supports in-process HTTP, isolated SQLite, Auth sessions, mail/events/queue capture, temporary storage, cleanup, and readable failures before adding container orchestration.
+26. Prove the HTTP and isolated SQLite workflow in a default and named App before finalizing the reusable Testkit API. Add component-specific helpers as their real providers and local substitutes can be exercised together.
 
 ## Why This Belongs In GoForj
 
@@ -559,6 +559,8 @@ The alternate injector source must live beside the production injector in `app/w
 
 `internal/testing/app` is a regular facade package imported only by tests. Go does not automatically define a custom “test” build tag, and a package's `_test.go` files cannot serve as a reusable dependency for arbitrary other packages. The design should not rely on either misconception.
 
+Derive each injector location and import from the same resolved App metadata used by production generation. Keep the test facade's import path stable across renders.
+
 Because the generated injector result and facade are regular packages:
 
 - it may compile during `go test ./...` and `go build ./...` package discovery;
@@ -571,6 +573,8 @@ Container-heavy adapters therefore belong behind a separate opt-in package/modul
 ## HTTP Handler Seam
 
 The generated HTTP server already has a private `bootstrap` method shared by `Serve` and the generated health tests. Testkit should expose the same adapter builder through an `http.Handler` seam that binds no port.
+
+Web UI Apps currently register embedded SPA assets from `cmd/<app>/main.go` through a package-level HTTP registry. A test constructor bypasses that entry point. Before supporting Web UI Apps, supply the frontend mounts as an App-scoped input to both production and test composition. Verify that two Web UI Apps in the same test serve their own HTML and static assets and preserve their API routes. Keep the first slice focused on Web API Apps while this seam is unresolved.
 
 The authoritative generated source should add a method shaped like:
 
@@ -671,7 +675,7 @@ This delegates to `testing.TB.Setenv`, validates the key, redacts values in diag
 
 The default harness does not call `os.Clearenv`, load a different dotenv file globally, or copy `.env.testing` into the project.
 
-Each App has one application-owned Go file for shared test defaults and typed provider overrides. The renderer creates it once and preserves it on rerender. `New(t)` applies these defaults before building the graph. Per-test options can override them for that harness.
+Each App has one application-owned Go file for shared test defaults and typed provider overrides. The renderer creates it once and preserves it on rerender. `New(t)` resolves built-in defaults, the selected App's defaults, then per-test options before building the graph. The starter test needs only the built-in defaults for its supported profile.
 
 ### Secret handling
 
@@ -703,6 +707,8 @@ Service mode chooses one explicit strategy:
 - unique schema per harness only when all generated SQL, migrations, and DSN behavior are proven schema-safe.
 
 Names use a validated random suffix and never interpolate untrusted test names into SQL. Administrative create/drop statements quote identifiers through dialect-specific helpers and validate the resolved target before deletion.
+
+Tests for these dialects declare their resource explicitly. The generator only adds a starter to the default `go test ./...` suite when its App can construct locally without those services. If an App changes to a service-backed profile, preserve its authored tests and report the required resource in construction errors.
 
 A container may be shared only through an explicit parent- or `TestMain`-owned service pool passed to each harness as an option. Testkit has no mutable package-global pool. Each harness retains a unique logical database and ownership lease; the parent closes the pool only after child harness leases have been released. Shared service lifecycle and per-test database ownership are separate.
 
@@ -894,7 +900,7 @@ Because every harness owns fresh persistence, most application tests do not need
 
 ## Named Apps
 
-Each App has its own test constructor and uses its own production routes, middleware, and provider registrations. The default App uses `internal/testing/app` with `app/wire`. A named App such as `admin` uses `internal/testing/admin` with `app/admin/wire`. Named packages follow the existing App naming rules for Go package identifiers.
+Each App has its own test constructor and uses its own production routes, middleware, and provider registrations. The default App uses `internal/testing/app` with `app/wire`. A named App such as `admin` uses `internal/testing/admin` with `app/admin/wire`. The directory keeps the App slug and the Go package name uses the existing App package-name conversion, which yields `adminapp` for `admin`.
 
 A test can boot two Apps from the same Go module when the behavior crosses an App boundary. For example, suppose only the `admin` App registers `/reports`:
 
@@ -910,7 +916,7 @@ import (
 )
 
 func TestReportsRouteBelongsToAdmin(t *testing.T) {
-	backOffice := admin.New(t)
+	backOffice := adminapp.New(t)
 	public := app.New(t)
 
 	backOffice.Get("/reports").RequireStatus(http.StatusOK)
@@ -1259,13 +1265,12 @@ The first milestone is a single rendered project with a default and a named HTTP
 4. Define the minimum immutable configuration snapshot.
 5. Prove one hand-written alternate injector in a disposable rendered App before changing templates.
 
-### Phase 1: public foundation
+### Phase 1: prove the local workflow
 
-1. Add `forjtest` lifecycle and cleanup stack.
-2. Add in-process HTTP client and response assertions.
-3. Add redaction and body limits.
-4. Add resource/capability vocabulary.
-5. Add complete package documentation and examples.
+1. Use a rendered project under `/tmp` with a database-free default API App and a named SQLite API App.
+2. Prove the minimum constructor, HTTP helpers, redacted response failures, typed configuration, and cleanup with the real generated provider sets.
+3. Exercise both Apps in one test and separate parallel subtests. Verify route ownership, migrations, separate state, and cleanup after a failed construction.
+4. Measure construction, migration, request, and cleanup costs for the fixture. Use that evidence before committing to additional abstractions or migration caching.
 
 ### Phase 2: generated local harness
 
@@ -1306,7 +1311,7 @@ The first milestone is a single rendered project with a default and a named HTTP
 
 The design is implemented only when:
 
-- an HTTP App with Testkit enabled includes an `app.New(t)` starter test that passes under `go test ./...`;
+- an HTTP App that can boot with Testkit's local defaults includes an `app.New(t)` starter test that passes under `go test ./...`;
 - a project with default and named Apps can test either App or boot both in one test using their generated constructors and ordinary Go test discovery;
 - a generated test constructs the real App graph through an alternate compile-time injector;
 - no dependency is replaced through reflection, unsafe access, package-global mutation, or post-construction field edits;
