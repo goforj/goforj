@@ -17,6 +17,7 @@ type RootCmd struct {
 	Dev                       bool                            `name:"dev" aliases:"x" env:"FORJ_DEV" help:"Show developer/maintainer commands in help output" hidden:""`
 	BuildCmd                  build.Cmd                       `cmd:""`
 	APIIndexCmd               apiindex.Cmd                    `cmd:""`
+	ValidateOpenAPICmd        apiindex.ValidateOpenAPICmd     `cmd:""`
 	GenerateCmd               generate.Cmd                    `cmd:""`
 	NewProjectCmd             NewProjectCmd                   `cmd:""`
 	AtlasInstallCmd           atlas.InstallCmd                `cmd:""`
@@ -75,6 +76,7 @@ func NewRootCmd(
 	return &RootCmd{
 		BuildCmd:                  builds.build,
 		APIIndexCmd:               builds.apiIndex,
+		ValidateOpenAPICmd:        builds.validateOpenAPI,
 		GenerateCmd:               authoring.generate,
 		NewProjectCmd:             authoring.newProject,
 		AtlasInstallCmd:           atlasCommands.install,

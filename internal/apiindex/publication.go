@@ -77,7 +77,7 @@ func readSnapshots(paths paths) (snapshots, error) {
 }
 
 // readValidatedSnapshots rejects missing or malformed candidates before any active artifact can be replaced.
-func readValidatedSnapshots(paths paths, validation openAPIValidationCache) (snapshots, error) {
+func readValidatedSnapshots(paths paths) (snapshots, error) {
 	candidateSnapshots, err := readSnapshots(paths)
 	if err != nil {
 		return snapshots{}, err
@@ -97,9 +97,6 @@ func readValidatedSnapshots(paths paths, validation openAPIValidationCache) (sna
 		if !json.Valid(artifact.snapshot.content) {
 			return snapshots{}, fmt.Errorf("validate staged %s artifact %q: invalid JSON", artifact.name, artifact.path)
 		}
-	}
-	if err := validation.validate(candidateSnapshots.openAPI.content); err != nil {
-		return snapshots{}, fmt.Errorf("validate staged OpenAPI artifact %q: %w", paths.openAPI, err)
 	}
 	return candidateSnapshots, nil
 }
@@ -304,10 +301,9 @@ func (p *preparedCandidate) publishLocked() error {
 	if p.remove {
 		return p.removeArtifacts(active)
 	}
-	// The prepared bytes were already validated. Recheck identity under the publication lock.
-	staged, err := readSnapshots(p.stagedPaths)
+	staged, err := readValidatedSnapshots(p.stagedPaths)
 	if err != nil {
-		return fmt.Errorf("publish API index: read staged artifacts: %w", err)
+		return err
 	}
 	if !staged.equal(p.candidates) {
 		return fmt.Errorf("publish API index: staged artifacts changed after validation")

@@ -130,6 +130,12 @@ func (cmd *TestRenderCmd) Run() error {
 	if err := assertRenderedAPIIndexArtifacts(dir, "customer-portal"); err != nil {
 		return err
 	}
+	if err := workspace.Run("default OpenAPI validation", forjExec, "openapi:validate"); err != nil {
+		return err
+	}
+	if err := workspace.Run("customer-portal OpenAPI validation", forjExec, "customer-portal", "openapi:validate"); err != nil {
+		return err
+	}
 	if err := workspace.Run("build", "go", "build", "./..."); err != nil {
 		return err
 	}

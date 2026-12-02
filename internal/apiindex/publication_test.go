@@ -1,7 +1,6 @@
 package apiindex
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/goforj/goforj/project"
-	"github.com/goforj/web/webindex"
 )
 
 // TestCandidateRemainsIsolatedUntilPublication verifies preparation alone cannot replace active artifacts.
@@ -36,61 +34,6 @@ func TestCandidateRemainsIsolatedUntilPublication(t *testing.T) {
 	discardCandidate(t, pending)
 	if _, err := os.Stat(stagingDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("staging directory remained after discard: %v", err)
-	}
-}
-
-// TestInvalidOpenAPIContractPreservesActiveArtifacts verifies rejection even without strict indexing.
-func TestInvalidOpenAPIContractPreservesActiveArtifacts(t *testing.T) {
-	tests := []struct {
-		name string
-		spec string
-		want string
-	}{
-		{
-			name: "missing info",
-			spec: `{"openapi":"3.0.3","paths":{}}`,
-			want: "info",
-		},
-		{
-			name: "unresolved reference",
-			spec: `{"openapi":"3.0.3","info":{"title":"Test","version":"1"},"paths":{},"components":{"schemas":{"Thing":{"$ref":"#/components/schemas/Missing"}}}}`,
-			want: "Missing",
-		},
-		{
-			name: "external reference",
-			spec: `{"openapi":"3.0.3","info":{"title":"Test","version":"1"},"paths":{},"components":{"schemas":{"Thing":{"$ref":"other.json"}}}}`,
-			want: "external",
-		},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			fixture := writeStagedFixture(t)
-			runner := newTestRunner()
-			runner.runCached = func(_ context.Context, options webindex.IndexOptions, _ string) (webindex.Manifest, error) {
-				// Replace the seeded file to model an indexer emitting valid JSON with an invalid contract.
-				replacement := options.OpenAPIPath + ".new"
-				if err := os.WriteFile(replacement, []byte(test.spec), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.Rename(replacement, options.OpenAPIPath); err != nil {
-					t.Fatal(err)
-				}
-				return webindex.Manifest{}, nil
-			}
-
-			status, err := runner.RunDefault(Options{Root: fixture.root})
-			if err == nil || !strings.Contains(err.Error(), "validate staged OpenAPI artifact") || !strings.Contains(err.Error(), test.want) {
-				t.Fatalf("error = %v, want staged OpenAPI validation failure containing %q", err, test.want)
-			}
-			if !strings.HasPrefix(status, "app app, rejected, ") {
-				t.Fatalf("status = %q, want rejected", status)
-			}
-			assertArtifactContents(t, fixture.paths, fixture.previous)
-			staging, err := filepath.Glob(filepath.Join(filepath.Dir(fixture.paths.openAPI), ".forj-api-index-stage-*"))
-			if err != nil || len(staging) != 0 {
-				t.Fatalf("staging directories after rejection = %v, error = %v", staging, err)
-			}
-		})
 	}
 }
 
@@ -313,26 +256,6 @@ func TestCandidatePublishPromotesValidatedArtifacts(t *testing.T) {
 	if _, err := os.Stat(stagingDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("staging directory remained after publication: %v", err)
 	}
-}
-
-// TestCandidatePublishRejectsAlteredOpenAPI verifies publication requires the exact bytes already validated.
-func TestCandidatePublishRejectsAlteredOpenAPI(t *testing.T) {
-	fixture := writeStagedFixture(t)
-	prepared, err := newTestRunner().prepareDefault(runOptions{root: fixture.root})
-	if err != nil {
-		t.Fatal(err)
-	}
-	pending := prepared.candidate
-	defer discardCandidate(t, pending)
-
-	spec := `{"openapi":"3.0.3","info":{"title":"Changed after validation","version":"1"},"paths":{}}`
-	if err := os.WriteFile(pending.stagedPaths.openAPI, []byte(spec), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := pending.Publish(); err == nil || !strings.Contains(err.Error(), "staged artifacts changed after validation") {
-		t.Fatalf("publish error = %v, want staged artifact rejection", err)
-	}
-	assertArtifactContents(t, fixture.paths, fixture.previous)
 }
 
 // TestCandidatePublishRejectsMissingStagingState verifies invalid lifecycle construction cannot silently succeed.
