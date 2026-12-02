@@ -11,7 +11,7 @@
     restart: unless-stopped
     image: opensearchproject/opensearch:3.7.0
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
       - discovery.type=single-node
       - bootstrap.memory_lock=true
       - OPENSEARCH_JAVA_OPTS=-Xms512m -Xmx512m
@@ -46,7 +46,7 @@
       opensearch:
         condition: service_healthy
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
       - OPENSEARCH_HOSTS=["https://opensearch:9200"]
     ports:
       - ${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${OPENSEARCH_DASHBOARDS_PORT:-5601}:5601

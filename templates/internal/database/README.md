@@ -87,7 +87,7 @@ When `DSN` is provided, it is used directly; otherwise DSN is built from host/da
 
 ## Time zones
 
-Generated app runtimes and Compose services default to `TZ=UTC`. Set `APP_TZ` to change the application timezone for calendar operations and logs. Use `TZ` to configure the fallback or the timezone for Compose services. See [runtime timezone settings](../runtime/README.md#timezones). Database sessions and automatic persistence remain UTC so stored timestamps do not depend on that runtime choice.
+Generated apps and local Compose services use UTC by default. Set `APP_TZ` to change their timezone. See [runtime timezone settings](../runtime/README.md#timezones). Database sessions and automatic persistence remain UTC so stored timestamps do not depend on that runtime choice.
 
 Apply a user's profile time zone when presenting stored timestamps or when a business rule explicitly depends on local calendar time.
 

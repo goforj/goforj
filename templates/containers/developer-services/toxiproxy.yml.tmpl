@@ -10,7 +10,7 @@
     security_opt:
       - no-new-privileges:true
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
       - LOG_LEVEL=${TOXIPROXY_LOG_LEVEL:-info}
     extra_hosts:
       - "host.docker.internal:host-gateway"

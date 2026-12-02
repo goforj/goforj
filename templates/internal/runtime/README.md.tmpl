@@ -6,11 +6,12 @@
 
 | Setting | Effect |
 | --- | --- |
-| `APP_TZ` | Application timezone. Falls back to `TZ`, then UTC. |
-| `TZ` | Process timezone fallback. GoForj passes the resolved application timezone to child processes through this variable. |
+| `APP_TZ` | Timezone for the application and generated local Compose services. Defaults to UTC. |
 {{- if .ProjectComponents.Scheduler }}
 | `CRON_TZ` | Scheduler default. Inherits the application timezone when unset. |
 {{- end }}
+
+When `APP_TZ` is absent or empty, GoForj uses `TZ` if set and UTC otherwise. GoForj passes the resolved timezone to containers and child processes through `TZ`.
 
 Use an IANA timezone such as `America/Chicago`. Application timezones also accept the Unix `:` prefix or a readable absolute TZif file.
 {{- if .ProjectComponents.Scheduler }}

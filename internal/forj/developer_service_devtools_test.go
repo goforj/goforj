@@ -69,7 +69,7 @@ func TestDeveloperServiceDevtoolContracts(t *testing.T) {
 			want: expectedService{
 				image: "cr.jaegertracing.io/jaegertracing/jaeger:2.19.0",
 				environment: []string{
-					"TZ=${TZ:-UTC}",
+					"TZ=${APP_TZ:-${TZ:-UTC}}",
 					"JAEGER_LISTEN_HOST=0.0.0.0",
 				},
 				ports: []string{
@@ -97,7 +97,7 @@ func TestDeveloperServiceDevtoolContracts(t *testing.T) {
 					"0.0.0.0",
 					"--ui-disable-news-fetch",
 				},
-				environment: []string{"TZ=${TZ:-UTC}"},
+				environment: []string{"TZ=${APP_TZ:-${TZ:-UTC}}"},
 				ports: []string{
 					"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${TEMPORAL_GRPC_PORT:-7233}:7233",
 					"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${TEMPORAL_UI_PORT:-8233}:8233",
@@ -127,7 +127,7 @@ func TestDeveloperServiceDevtoolContracts(t *testing.T) {
 				stopGracePeriod: "30s",
 				command:         []string{"start-dev"},
 				environment: []string{
-					"TZ=${TZ:-UTC}",
+					"TZ=${APP_TZ:-${TZ:-UTC}}",
 					"KC_HEALTH_ENABLED=true",
 					"KC_BOOTSTRAP_ADMIN_USERNAME=${KEYCLOAK_BOOTSTRAP_ADMIN_USERNAME:-admin}",
 					"KC_BOOTSTRAP_ADMIN_PASSWORD=${KEYCLOAK_BOOTSTRAP_ADMIN_PASSWORD:-G0Forj-Local-Keycloak!}",
@@ -155,7 +155,7 @@ func TestDeveloperServiceDevtoolContracts(t *testing.T) {
 				image:       "mockserver/mockserver:7.4.0",
 				memoryLimit: "${MOCKSERVER_MEMORY_LIMIT:-1g}",
 				environment: []string{
-					"TZ=${TZ:-UTC}",
+					"TZ=${APP_TZ:-${TZ:-UTC}}",
 					"MOCKSERVER_LOG_LEVEL=${MOCKSERVER_LOG_LEVEL:-INFO}",
 				},
 				ports: []string{
@@ -169,7 +169,7 @@ func TestDeveloperServiceDevtoolContracts(t *testing.T) {
 				image: "ghcr.io/shopify/toxiproxy:2.12.0",
 				user:  "65532:65532",
 				environment: []string{
-					"TZ=${TZ:-UTC}",
+					"TZ=${APP_TZ:-${TZ:-UTC}}",
 					"LOG_LEVEL=${TOXIPROXY_LOG_LEVEL:-info}",
 				},
 				extraHosts: []string{"host.docker.internal:host-gateway"},
