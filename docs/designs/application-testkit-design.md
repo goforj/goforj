@@ -25,6 +25,8 @@ func TestHealth(t *testing.T) {
 
 Import the generated `<module>/internal/testing/app` package. `app.New(t)` constructs an isolated App and registers cleanup. The request runs through the production routes and middleware in-process.
 
+Write ordinary `_test.go` files alongside the application behavior they cover. Use an external test package such as `reports_test` if the test App already imports the package under test. The constructor's import selects which App to boot. Keep the returned handle when requests should share state, and call `New(t)` with the subtest's own `t` when it needs fresh state.
+
 The same test App supports scenarios with authenticated users and observable side effects:
 
 ```go
@@ -892,16 +894,31 @@ Because every harness owns fresh persistence, most application tests do not need
 
 ## Named Apps
 
-The default App uses `internal/testing/app`. Named Apps use `internal/testing/<name>` with their own typed constructors and follow the existing App naming rules for Go package identifiers.
+Each App has its own test constructor and uses its own production routes, middleware, and provider registrations. The default App uses `internal/testing/app` with `app/wire`. A named App such as `admin` uses `internal/testing/admin` with `app/admin/wire`. Named packages follow the existing App naming rules for Go package identifiers.
 
-Preferred shape:
+A test can boot two Apps from the same Go module when the behavior crosses an App boundary. For example, suppose only the `admin` App registers `/reports`:
 
 ```go
-backOffice := admin.New(t)
-publicAPI := api.New(t)
+package reports_test
+
+import (
+	"net/http"
+	"testing"
+
+	"example.com/workspace/internal/testing/admin"
+	"example.com/workspace/internal/testing/app"
+)
+
+func TestReportsRouteBelongsToAdmin(t *testing.T) {
+	backOffice := admin.New(t)
+	public := app.New(t)
+
+	backOffice.Get("/reports").RequireStatus(http.StatusOK)
+	public.Get("/reports").RequireStatus(http.StatusNotFound)
+}
 ```
 
-Each constructor returns the capabilities of its App at compile time.
+Each constructor returns the capabilities of its App at compile time. Both harnesses are independently owned by the test and use isolated resources by default, even if the Apps share a database or another provider in production. The same `go test ./...` command runs tests for every App from the project root.
 
 When multiple Apps must share one database or event bus in a test, the application explicitly creates a shared resource lease and passes it to both constructors. Ownership identifies which harness closes the resource. Double cleanup is rejected.
 
@@ -1011,14 +1028,11 @@ Project configuration should distinguish testkit generation from runtime compone
 ```yaml
 testing:
   application: true
-  defaults:
-    events: subscribers
-    queue: capture
-    mail: capture
-    storage: temporary
 ```
 
 The exact schema should be added only after current project configuration ownership and reconciliation are inventoried.
+
+With Testkit enabled, the generated constructors work with built-in defaults. App owners add shared overrides in the corresponding App's test defaults file when needed. Individual tests can pass typed options directly to `New(t)`.
 
 Rules:
 
@@ -1165,6 +1179,8 @@ Render disposable Apps under `/tmp` covering:
 
 Verify component-off code contains no unsupported imports or accessors.
 
+Render one project containing both a default and a named HTTP App and run `go test ./...` from its root. A test that imports both constructors proves that each uses its own route and middleware registrations and isolated persistence. Change the named App's shared test defaults and verify the default App keeps its own values.
+
 ### Behavioral contract tests
 
 One representative generated application proves:
@@ -1233,7 +1249,7 @@ Examples must keep expected output adjacent to the call that produces it. Failur
 
 ## Delivery Plan
 
-The first milestone is a rendered HTTP App with SQLite. Its starter test passes with `go test ./...`, and a second test creates a record through HTTP, reads it back through HTTP, and verifies that a fresh harness starts without that record. Both harnesses apply the App's production migrations to separate temporary databases. Verify cleanup and exercise the shared production HTTP builder before expanding to Auth and side-effect assertions.
+The first milestone is a single rendered project with a default and a named HTTP App. Run both starter tests with `go test ./...` at the project root. Test that each App serves its own routes. In the SQLite App, create a record through HTTP, read it back through HTTP, and verify that a fresh harness starts without that record. Both SQLite harnesses apply production migrations to separate temporary databases. Verify cleanup before expanding to Auth and side-effect assertions.
 
 ### Phase 0: composition inventory
 
@@ -1254,7 +1270,7 @@ The first milestone is a rendered HTTP App with SQLite. Its starter test passes 
 ### Phase 2: generated local harness
 
 1. Add testing project configuration.
-2. Add generated `internal/testing/app` and alternate Wire injector.
+2. Add generated test constructors and alternate Wire injectors for default and named Apps.
 3. Add the shared HTTP handler builder used by production and Testkit.
 4. Add temporary SQLite and storage isolation.
 5. Generate the starter HTTP test and verify the SQLite write, read, and isolation milestone.
@@ -1267,7 +1283,7 @@ The first milestone is a rendered HTTP App with SQLite. Its starter test passes 
 1. Integrate the released Seed scenario API.
 2. Integrate Audit capture and SQL modes.
 3. Add cache and storage probes based on canonical sibling behavior.
-4. Add named primitive maps and named App constructors.
+4. Add named primitive maps.
 5. Add optional in-memory inspect and metrics access.
 
 ### Phase 4: service mode
@@ -1282,7 +1298,7 @@ The first milestone is a rendered HTTP App with SQLite. Its starter test passes 
 
 1. Add `forj make:test` only if examples show repetitive file setup.
 2. Add concise testkit documentation to generated project README/AGENTS guidance.
-3. Integrate application tests with `forj test` command selection without replacing `go test`.
+3. If `forj test` adds test selection, delegate execution and discovery to `go test` so both commands run the same tests.
 4. Add Atlas scenarios that require observable behavior and canonical fake assertions.
 5. Run published-module validation with `GOWORK=off` for every changed sibling surface.
 
@@ -1291,6 +1307,7 @@ The first milestone is a rendered HTTP App with SQLite. Its starter test passes 
 The design is implemented only when:
 
 - an HTTP App with Testkit enabled includes an `app.New(t)` starter test that passes under `go test ./...`;
+- a project with default and named Apps can test either App or boot both in one test using their generated constructors and ordinary Go test discovery;
 - a generated test constructs the real App graph through an alternate compile-time injector;
 - no dependency is replaced through reflection, unsafe access, package-global mutation, or post-construction field edits;
 - an in-process request traverses the exact production route/middleware builder;
