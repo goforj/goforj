@@ -15,7 +15,7 @@
       - --user=${NATS_USERNAME:-goforj}
       - --pass=${NATS_PASSWORD:-goforj}
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
     ports:
       - ${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${NATS_CLIENT_PORT:-4222}:4222
       - ${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${NATS_MONITORING_PORT:-8222}:8222

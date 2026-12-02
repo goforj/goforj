@@ -81,21 +81,28 @@ func LoadEnv() error {
 	return nil
 }
 
-// ConfigureTimezone applies TZ to process-local time operations, defaulting to UTC.
+// ConfigureTimezone applies APP_TZ or TZ to process-local time operations, defaulting to UTC.
 func ConfigureTimezone() error {
 	return configureTimezone(os.Setenv)
 }
 
 // configureTimezone keeps Go and child processes on the same effective location.
 func configureTimezone(setenv func(string, string) error) error {
-	timezone := strings.TrimSpace(os.Getenv("TZ"))
-	if timezone == "" || timezone == ":" {
-		timezone = "UTC"
+	key := "APP_TZ"
+	timezone := strings.TrimSpace(os.Getenv(key))
+	if timezone == "" {
+		key = "TZ"
+		timezone = strings.TrimSpace(os.Getenv(key))
+		if timezone == "" || timezone == ":" {
+			timezone = "UTC"
+		}
+	} else if timezone == ":" {
+		return fmt.Errorf("load timezone %q from %s: missing location", timezone, key)
 	}
 
 	location, err := loadTimezoneLocation(timezone)
 	if err != nil {
-		return fmt.Errorf("load timezone %q: %w", timezone, err)
+		return fmt.Errorf("load timezone %q from %s: %w", timezone, key, err)
 	}
 	if err := setenv("TZ", timezone); err != nil {
 		return fmt.Errorf("set timezone environment: %w", err)

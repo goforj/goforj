@@ -1,0 +1,131 @@
+package schedules
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"{{.GoModuleName}}/internal/runtime"
+)
+
+// TestProvideSchedulerTimezone checks the actual next run for default and explicit cron timezones.
+func TestProvideSchedulerTimezone(t *testing.T) {
+	local, err := time.LoadLocation("America/Chicago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original := time.Local
+	time.Local = local
+	t.Cleanup(func() { time.Local = original })
+
+	for _, test := range []struct {
+		name string
+		env  string
+		cron string
+		zone string
+	}{
+		{name: "application default", env: " ", cron: "30 3 * * *", zone: "America/Chicago"},
+		{name: "scheduler override", env: " Asia/Tokyo ", cron: "30 3 * * *", zone: "Asia/Tokyo"},
+		{name: "cron directive", env: "Asia/Tokyo", cron: "CRON_TZ=America/New_York 30 3 * * *", zone: "America/New_York"},
+		{name: "legacy cron directive", env: "Asia/Tokyo", cron: "TZ=America/New_York 30 3 * * *", zone: "America/New_York"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("CRON_TZ", test.env)
+			engine, err := ProvideScheduler(&runtime.Timeouts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := engine.Shutdown(); err != nil {
+					t.Error(err)
+				}
+			})
+
+			engine.Cron(test.cron).Do(func(context.Context) error { return nil })
+			jobs := engine.Jobs()
+			if len(jobs) != 1 {
+				t.Fatalf("registered %d jobs, want 1", len(jobs))
+			}
+			next, err := jobs[0].NextRun()
+			if err != nil {
+				t.Fatal(err)
+			}
+			zone, err := time.LoadLocation(test.zone)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if next.IsZero() || next.In(zone).Format("15:04") != "03:30" {
+				t.Fatalf("next run = %s, want 03:30 in %s", next, zone)
+			}
+			if time.Local != local {
+				t.Fatalf("scheduler changed the application timezone to %s", time.Local)
+			}
+		})
+	}
+}
+
+// TestProvideSchedulerCalendarFiltersFollowTimezone checks execution across a local date boundary.
+func TestProvideSchedulerCalendarFiltersFollowTimezone(t *testing.T) {
+	original := time.Local
+	time.Local = time.UTC
+	t.Cleanup(func() { time.Local = original })
+
+	for _, test := range []struct {
+		name string
+		zone string
+		cron string
+	}{
+		{name: "scheduler default", zone: "Asia/Tokyo", cron: "0 8 * * *"},
+		{name: "explicit cron timezone", zone: "UTC", cron: "CRON_TZ=Asia/Tokyo 0 8 * * *"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("CRON_TZ", test.zone)
+			engine, err := ProvideScheduler(&runtime.Timeouts{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := engine.Shutdown(); err != nil {
+					t.Error(err)
+				}
+			})
+
+			// Tokyo is already on Saturday while the app's UTC clock is on Friday.
+			now := func() time.Time { return time.Date(2026, time.December, 4, 23, 0, 0, 0, time.UTC) }
+			ran := make(chan struct{}, 1)
+			job := engine.Cron(test.cron).WithNowFunc(now).Weekends().Do(func(context.Context) error {
+				ran <- struct{}{}
+				return nil
+			})
+			if err := job.Error(); err != nil {
+				t.Fatal(err)
+			}
+			jobs := engine.Jobs()
+			if len(jobs) != 1 {
+				t.Fatalf("registered %d jobs, want 1", len(jobs))
+			}
+			if err := jobs[0].RunNow(); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-ran:
+			case <-time.After(3 * time.Second):
+				t.Fatal("job did not run during the Tokyo weekend")
+			}
+		})
+	}
+}
+
+// TestProvideSchedulerRejectsInvalidTimezone checks that startup identifies invalid scheduler configuration.
+func TestProvideSchedulerRejectsInvalidTimezone(t *testing.T) {
+	t.Setenv("CRON_TZ", "Invalid/Timezone")
+	engine, err := ProvideScheduler(&runtime.Timeouts{})
+	if engine != nil {
+		_ = engine.Shutdown()
+		t.Fatal("ProvideScheduler returned an engine for an invalid CRON_TZ")
+	}
+	if err == nil || !strings.Contains(err.Error(), "from CRON_TZ") {
+		t.Fatalf("ProvideScheduler error = %v, want CRON_TZ context", err)
+	}
+}

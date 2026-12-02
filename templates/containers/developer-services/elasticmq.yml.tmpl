@@ -9,7 +9,7 @@
     restart: unless-stopped
     image: softwaremill/elasticmq-native:1.7.1
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
     ports:
       - ${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${ELASTICMQ_PORT:-9324}:9324
     volumes:
@@ -33,7 +33,7 @@
       elasticmq:
         condition: service_healthy
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
       - SQS_ENDPOINT=http://elasticmq:9324
       - AWS_REGION=elasticmq
       - AWS_ACCESS_KEY_ID=x

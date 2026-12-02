@@ -15,7 +15,7 @@
     working_dir: /home/dynamodblocal
     command: ["-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "./data", "-disableTelemetry"]
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
     ports:
       - ${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${DYNAMODB_PORT:-8000}:8000
     volumes:

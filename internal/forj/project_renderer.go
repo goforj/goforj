@@ -1104,6 +1104,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/schedules/lighthouse.go.tmpl",
 				"internal/schedules/runtime.go.tmpl",
 				"internal/schedules/scheduler.go.tmpl",
+				"internal/schedules/scheduler_test.go.tmpl",
 				"internal/schedules/app_schedules.go.tmpl",
 				"internal/schedules/cmd.go.tmpl",
 				"internal/schedules/registration.go.tmpl",

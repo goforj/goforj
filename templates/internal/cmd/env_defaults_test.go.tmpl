@@ -18,6 +18,7 @@ func TestConfigureTimezoneDefaultsToUTC(t *testing.T) {
 	original := time.Local
 	time.Local = time.FixedZone("previous", 3*60*60)
 	t.Cleanup(func() { time.Local = original })
+	t.Setenv("APP_TZ", "")
 	t.Setenv("TZ", "")
 
 	if err := ConfigureTimezone(); err != nil {
@@ -31,10 +32,49 @@ func TestConfigureTimezoneDefaultsToUTC(t *testing.T) {
 	}
 }
 
+// TestConfigureTimezonePrefersAppTimezone verifies the app setting controls Go and child processes.
+func TestConfigureTimezonePrefersAppTimezone(t *testing.T) {
+	original := time.Local
+	t.Cleanup(func() { time.Local = original })
+	t.Setenv("APP_TZ", "  America/Chicago  ")
+	t.Setenv("TZ", "UTC")
+	t.Setenv("CRON_TZ", "Asia/Tokyo")
+
+	if err := ConfigureTimezone(); err != nil {
+		t.Fatalf("ConfigureTimezone() error = %v", err)
+	}
+	if got := time.Local.String(); got != "America/Chicago" {
+		t.Fatalf("time.Local = %q, want America/Chicago", got)
+	}
+	if got := os.Getenv("TZ"); got != "America/Chicago" {
+		t.Fatalf("TZ = %q, want America/Chicago", got)
+	}
+}
+
+// TestConfigureTimezoneRejectsInvalidAppTimezone verifies invalid overrides are reported before any mutation.
+func TestConfigureTimezoneRejectsInvalidAppTimezone(t *testing.T) {
+	for _, zone := range []string{"Invalid/Timezone", ":"} {
+		t.Run(zone, func(t *testing.T) {
+			original := time.Local
+			t.Cleanup(func() { time.Local = original })
+			t.Setenv("APP_TZ", zone)
+			t.Setenv("TZ", "UTC")
+
+			if err := ConfigureTimezone(); err == nil || !strings.Contains(err.Error(), "from APP_TZ") {
+				t.Fatalf("ConfigureTimezone() error = %v, want APP_TZ context", err)
+			}
+			if time.Local != original || os.Getenv("TZ") != "UTC" {
+				t.Fatalf("invalid APP_TZ changed process timezone to %s with TZ=%q", time.Local, os.Getenv("TZ"))
+			}
+		})
+	}
+}
+
 // TestConfigureTimezoneLoadsTrimmedTZ verifies explicit IANA locations remain available for calendar behavior.
 func TestConfigureTimezoneLoadsTrimmedTZ(t *testing.T) {
 	original := time.Local
 	t.Cleanup(func() { time.Local = original })
+	t.Setenv("APP_TZ", "  ")
 	t.Setenv("TZ", "  :America/Chicago  ")
 
 	if err := ConfigureTimezone(); err != nil {
@@ -73,6 +113,7 @@ func TestConfigureTimezoneLoadsAbsoluteTZFiles(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			original := time.Local
 			t.Cleanup(func() { time.Local = original })
+			t.Setenv("APP_TZ", "")
 			t.Setenv("TZ", test.timezone)
 
 			if err := ConfigureTimezone(); err != nil {
@@ -94,6 +135,7 @@ func TestConfigureTimezoneRejectsInvalidTZWithoutMutation(t *testing.T) {
 	previous := time.FixedZone("previous", 3*60*60)
 	time.Local = previous
 	t.Cleanup(func() { time.Local = original })
+	t.Setenv("APP_TZ", "")
 	t.Setenv("TZ", "  Invalid/Timezone  ")
 
 	err := ConfigureTimezone()
@@ -115,6 +157,7 @@ func TestConfigureTimezoneRejectsMissingAbsoluteTZWithoutMutation(t *testing.T) 
 	time.Local = previous
 	t.Cleanup(func() { time.Local = original })
 	missing := filepath.Join(t.TempDir(), "missing-zoneinfo")
+	t.Setenv("APP_TZ", "")
 	t.Setenv("TZ", missing)
 
 	err := ConfigureTimezone()
@@ -139,6 +182,7 @@ func TestConfigureTimezoneRejectsInvalidAbsoluteTZWithoutMutation(t *testing.T) 
 	if err := os.WriteFile(path, []byte("not TZif data"), 0o644); err != nil {
 		t.Fatalf("write invalid zoneinfo: %v", err)
 	}
+	t.Setenv("APP_TZ", "")
 	t.Setenv("TZ", path)
 
 	err := ConfigureTimezone()
@@ -159,6 +203,7 @@ func TestConfigureTimezoneRejectsEnvironmentFailureWithoutMutation(t *testing.T)
 	previous := time.FixedZone("previous", 3*60*60)
 	time.Local = previous
 	t.Cleanup(func() { time.Local = original })
+	t.Setenv("APP_TZ", "")
 	t.Setenv("TZ", "UTC")
 
 	err := configureTimezone(func(string, string) error { return errors.New("denied") })
