@@ -315,6 +315,26 @@ func TestCandidatePublishPromotesValidatedArtifacts(t *testing.T) {
 	}
 }
 
+// TestCandidatePublishRejectsAlteredOpenAPI verifies publication requires the exact bytes already validated.
+func TestCandidatePublishRejectsAlteredOpenAPI(t *testing.T) {
+	fixture := writeStagedFixture(t)
+	prepared, err := newTestRunner().prepareDefault(runOptions{root: fixture.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending := prepared.candidate
+	defer discardCandidate(t, pending)
+
+	spec := `{"openapi":"3.0.3","info":{"title":"Changed after validation","version":"1"},"paths":{}}`
+	if err := os.WriteFile(pending.stagedPaths.openAPI, []byte(spec), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := pending.Publish(); err == nil || !strings.Contains(err.Error(), "staged artifacts changed after validation") {
+		t.Fatalf("publish error = %v, want staged artifact rejection", err)
+	}
+	assertArtifactContents(t, fixture.paths, fixture.previous)
+}
+
 // TestCandidatePublishRejectsMissingStagingState verifies invalid lifecycle construction cannot silently succeed.
 func TestCandidatePublishRejectsMissingStagingState(t *testing.T) {
 	pending := &preparedCandidate{}

@@ -247,7 +247,7 @@ func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared 
 	if err != nil {
 		return prepared, errors.Join(err, candidate.Discard())
 	}
-	candidate.candidates, err = readValidatedSnapshots(candidate.stagedPaths)
+	candidate.candidates, err = readValidatedSnapshots(candidate.stagedPaths, newOpenAPIValidationCache(paths))
 	if err != nil {
 		return prepared, errors.Join(err, candidate.Discard())
 	}

@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/getkin/kin-openapi/openapi3"
 )
 
 // fileSnapshot distinguishes a missing artifact from a present empty artifact.
@@ -79,7 +77,7 @@ func readSnapshots(paths paths) (snapshots, error) {
 }
 
 // readValidatedSnapshots rejects missing or malformed candidates before any active artifact can be replaced.
-func readValidatedSnapshots(paths paths) (snapshots, error) {
+func readValidatedSnapshots(paths paths, validation openAPIValidationCache) (snapshots, error) {
 	candidateSnapshots, err := readSnapshots(paths)
 	if err != nil {
 		return snapshots{}, err
@@ -100,13 +98,7 @@ func readValidatedSnapshots(paths paths) (snapshots, error) {
 			return snapshots{}, fmt.Errorf("validate staged %s artifact %q: invalid JSON", artifact.name, artifact.path)
 		}
 	}
-	// Validate the staged bytes independently of the projector before they can replace the active contract.
-	loader := openapi3.NewLoader()
-	document, err := loader.LoadFromData(candidateSnapshots.openAPI.content)
-	if err != nil {
-		return snapshots{}, fmt.Errorf("validate staged OpenAPI artifact %q: %w", paths.openAPI, err)
-	}
-	if err := document.Validate(loader.Context); err != nil {
+	if err := validation.validate(candidateSnapshots.openAPI.content); err != nil {
 		return snapshots{}, fmt.Errorf("validate staged OpenAPI artifact %q: %w", paths.openAPI, err)
 	}
 	return candidateSnapshots, nil
@@ -312,9 +304,10 @@ func (p *preparedCandidate) publishLocked() error {
 	if p.remove {
 		return p.removeArtifacts(active)
 	}
-	staged, err := readValidatedSnapshots(p.stagedPaths)
+	// The prepared bytes were already validated. Recheck identity under the publication lock.
+	staged, err := readSnapshots(p.stagedPaths)
 	if err != nil {
-		return err
+		return fmt.Errorf("publish API index: read staged artifacts: %w", err)
 	}
 	if !staged.equal(p.candidates) {
 		return fmt.Errorf("publish API index: staged artifacts changed after validation")
