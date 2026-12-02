@@ -53,7 +53,7 @@ Preserve intentional relative `replace` directives used by repository tests. Dis
 
 Do not raise Go versions merely to match the framework or a sibling's latest line. Identify the exact language or dependency constraint and keep higher requirements scoped to the modules that need them. Use patched toolchains for security verification without increasing the module's minimum language version unnecessarily.
 
-Assess source/API, configuration, persisted format, runtime behavior, operational migration, and minimum Go compatibility separately. Adding a variadic constructor argument can preserve ordinary calls while breaking assignments to its original function type. Account for that before claiming full source compatibility. New security capabilities must not silently reinterpret or rewrite existing plaintext or encrypted files.
+Assess source/API, configuration, persisted format, runtime behavior, operational migration, and minimum Go compatibility separately. Adding a variadic constructor argument can preserve ordinary calls while breaking assignments to its original function type. Adding a field to an exported configuration struct breaks positional literals. Existing keyed literals still compile. Check zero values, existing overrides, and the minimum toolchain before changing public configuration. If runtime reconfiguration is part of the request, define when updates take effect and test concurrent callers and operations already in progress. Document the concrete migration when a change breaks existing consumers. New security capabilities must not silently reinterpret or rewrite existing plaintext or encrypted files.
 
 ## Real integration tests
 
@@ -74,7 +74,9 @@ Run offline examples by default. Credentialed provider programs can compile in n
 
 ## Examples, coverage, and final checks
 
-The runner must execute the programs users see, compare meaningful output, and fail for a missing output expectation. Format structs and nested configuration across readable lines. Keep expected output immediately after the producing call for readers; a final machine-readable output block may serve the runner. Use one comment per output line. Do not use quoted strings solely to make ordinary output look testable.
+Exercise the canonical Go program or standard Go example and compare meaningful output. Use the repository's existing example runner when it checks behavior. For a small documentation change, run the shown example and the relevant existing checks. Keep new regression tests on Go behavior or generator behavior. A prose or snippet edit alone does not warrant a test that parses a README or launches code extracted from it.
+
+Keep generated consistency checks at the generator boundary. Verify a second generation leaves the touched outputs unchanged, including any generated test-count badge affected by a test change. Describe build-only coverage as compilation. When a runner checks output, have it report a missing expectation and use the canonical program as the source. Show human-readable output beside the producing call with one comment per output line. A final machine-readable output block can serve an existing runner.
 
 When programs run as subprocesses, ordinary parent `go test -cover` does not capture their library execution. Instrument the built or run programs, collect `GOCOVERDIR` data, and merge it using Go's coverage tools. Pass race instrumentation to the child programs during race runs as well. Keep unit and integration coverage separate even when also publishing a combined report.
 
