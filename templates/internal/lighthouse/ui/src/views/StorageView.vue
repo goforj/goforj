@@ -69,7 +69,7 @@
                 <template #label>
                   <span class="inline-flex items-center gap-1.5">
                     <Search class="h-3.5 w-3.5" />
-                    Filter current folder
+                    {{ cursorPaging ? "Filter loaded entries" : "Filter current folder" }}
                   </span>
                 </template>
                 <Input v-model="query" placeholder="Filter entries..." />
@@ -83,15 +83,18 @@
                   (filtered)
                 </span>
               </div>
-              <div class="flex items-center gap-2">
+              <div v-if="!cursorPaging" class="flex items-center gap-2">
                 <span>Page {{ currentPage }}</span>
-                <Button variant="outline" size="sm" :disabled="currentPage <= 1" @click="goToPage(currentPage - 1)">
+                <Button variant="outline" size="sm" :disabled="loading || currentPage <= 1" @click="goToPage(currentPage - 1)">
                   Prev
                 </Button>
-                <Button variant="outline" size="sm" :disabled="query.trim() !== '' || !explorer.has_more" @click="goToPage(currentPage + 1)">
+                <Button variant="outline" size="sm" :disabled="loading || query.trim() !== '' || !explorer.has_more" @click="goToPage(currentPage + 1)">
                   Next
                 </Button>
               </div>
+              <Button v-else-if="explorer.next_cursor" variant="outline" size="sm" :disabled="loading" @click="loadMore">
+                {{ loading ? "Loading..." : "Load more" }}
+              </Button>
             </div>
 
             <div class="flex flex-wrap items-center gap-2 rounded-xl border border-border/60 bg-card/60 px-3 py-2 text-xs">
@@ -162,12 +165,12 @@
                 <tbody>
                   <tr v-if="displayedEntries.length === 0" class="border-t border-border/60">
                     <td :colspan="showAgentColumn ? 5 : 4" class="px-4 py-3 text-muted">
-                      No files found.
+                      {{ explorer.next_cursor ? "No matching entries on the loaded pages." : "No files found." }}
                     </td>
                   </tr>
                   <tr
                     v-for="entry in displayedEntries"
-                    :key="`${selectedDisk}:${entry.path}`"
+                    :key="entryKey(entry)"
                     class="group border-t border-border/60 transition hover:bg-muted/20"
                   >
                     <td v-if="showAgentColumn" class="px-4 py-2.5 text-foreground">
@@ -308,7 +311,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { toast } from "vue-sonner";
 import { useRoute, useRouter } from "vue-router";
 import {
@@ -375,6 +378,7 @@ type ExplorerPayload = {
   limit?: number;
   has_more?: boolean;
   backend_paged?: boolean;
+  next_cursor?: string | null;
   entries: StorageEntry[];
 };
 
@@ -412,7 +416,7 @@ const previewKind = ref<"none" | "text" | "image">("none");
 const imageThumbs = ref<Record<string, string>>({});
 const skippedThumbs = ref<Record<string, true>>({});
 const unavailableDiskNotice = ref("");
-const explorer = ref<ExplorerPayload>({
+const emptyExplorer: ExplorerPayload = {
   disks: [],
   current_disk: "",
   path: "",
@@ -422,7 +426,11 @@ const explorer = ref<ExplorerPayload>({
   has_more: false,
   backend_paged: false,
   entries: [],
-});
+};
+const explorer = ref<ExplorerPayload>(emptyExplorer);
+const cursorPaging = computed(() => typeof explorer.value.next_cursor === "string");
+let listRequest = 0;
+let listedTarget = "";
 
 const storageAgents = computed<StorageAgent[]>(() =>
   state.agents.filter((agent) => agent.capabilities.includes("storage"))
@@ -449,6 +457,8 @@ const filteredEntries = computed(() => {
 });
 
 const pageSize = 100;
+
+const entryKey = (entry: StorageEntry) => `${entry.is_dir}:${entry.path}`;
 
 const displayedEntries = computed(() => (query.value.trim() ? filteredEntries.value : explorer.value.entries));
 
@@ -539,9 +549,7 @@ const applyURLState = () => {
   if (nextAgent) {
     target.value = nextAgent;
   }
-  if (nextDisk) {
-    selectedDisk.value = nextDisk;
-  }
+  selectedDisk.value = nextDisk;
   currentPath.value = nextPath;
   query.value = nextQuery;
   currentPage.value = Number.isFinite(nextPage) && nextPage > 0 ? nextPage : 1;
@@ -564,79 +572,93 @@ const ensureDefaultAgent = () => {
   target.value = storageAgents.value[0].source;
 };
 
-const refresh = async () => {
-  ensureDefaultAgent();
+const listDirectory = async (cursor = "") => {
+  const request = ++listRequest;
+  const requestedTarget = target.value;
+  const requestedDisk = selectedDisk.value.trim();
+  const requestedPath = currentPath.value;
   loadError.value = "";
   unavailableDiskNotice.value = "";
-  if (!target.value) {
-    explorer.value = { disks: [], current_disk: "", path: "", parent: "", offset: 0, limit: 0, has_more: false, backend_paged: false, entries: [] };
-    syncingState.value = true;
-    selectedDisk.value = "";
-    currentPath.value = "";
-    syncingState.value = false;
+  if (!requestedTarget) {
+    explorer.value = emptyExplorer;
+    loading.value = false;
     return;
+  }
+  if (!cursor && (listedTarget !== requestedTarget || explorer.value.current_disk !== requestedDisk || explorer.value.path !== requestedPath)) {
+    explorer.value = { ...emptyExplorer, disks: listedTarget === requestedTarget ? explorer.value.disks : [] };
   }
   loading.value = true;
   try {
-    const requestedDisk = selectedDisk.value.trim();
-    const usingBackendPaging = query.value.trim() === "";
-    const result = await sendCommand(target.value, "storage:list", {
+    const offsetPaging = query.value.trim() === "";
+    const result = await sendCommand(requestedTarget, "storage:list", {
       disk: requestedDisk,
-      path: currentPath.value,
-      offset: usingBackendPaging ? (currentPage.value - 1) * pageSize : 0,
-      limit: usingBackendPaging ? pageSize : 0,
-    });
+      path: requestedPath,
+      cursor,
+      offset: offsetPaging ? (currentPage.value - 1) * pageSize : 0,
+      limit: offsetPaging ? pageSize : 0,
+    }) as { error?: string; message?: string } | undefined;
+    if (request !== listRequest) return;
+
     const payload = parsePayload(result) as ExplorerPayload | null;
     if (!payload) {
-      if (requestedDisk) {
+      const message = result?.error || result?.message || "Storage explorer returned no payload.";
+      if (!cursor && requestedDisk && message.startsWith("storage: disk ") && message.endsWith(" not found")) {
         syncingState.value = true;
+        explorer.value = emptyExplorer;
         selectedDisk.value = "";
         currentPath.value = "";
-        explorer.value = { disks: [], current_disk: "", path: "", parent: "", offset: 0, limit: 0, has_more: false, backend_paged: false, entries: [] };
+        currentPage.value = 1;
         syncingState.value = false;
         unavailableDiskNotice.value = `Disk "${requestedDisk}" is unavailable right now.`;
         syncURL();
         return;
       }
-      throw new Error("Storage explorer returned no payload.");
+      throw new Error(message);
     }
+
+    if (cursor) {
+      if (typeof payload.next_cursor !== "string" || payload.current_disk !== requestedDisk || payload.path !== requestedPath) {
+        throw new Error("Storage returned a page for a different listing. Refresh the folder to continue.");
+      }
+      const entries = new Map(explorer.value.entries.map((entry) => [entryKey(entry), entry]));
+      for (const entry of payload.entries) {
+        entries.set(entryKey(entry), entry);
+      }
+      explorer.value = { ...payload, entries: [...entries.values()] };
+      return;
+    }
+
+    listedTarget = requestedTarget;
     syncingState.value = true;
     explorer.value = payload;
-    const nextDisk = payload.current_disk || payload.disks[0]?.name || "";
-    selectedDisk.value = nextDisk;
-    currentPath.value = nextDisk ? payload.path || "" : "";
+    selectedDisk.value = payload.current_disk || payload.disks[0]?.name || "";
+    currentPath.value = selectedDisk.value ? payload.path || "" : "";
+    if (cursorPaging.value) currentPage.value = 1;
     syncingState.value = false;
-    if (requestedDisk && !nextDisk) {
-      unavailableDiskNotice.value = `Disk "${requestedDisk}" is unavailable right now.`;
-    }
     syncURL();
   } catch (err: any) {
-    const message = err?.message || "Unable to load storage explorer.";
-    if (message.includes("storage: disk")) {
-      syncingState.value = true;
-      selectedDisk.value = "";
-      currentPath.value = "";
-      explorer.value = { disks: [], current_disk: "", path: "", parent: "", offset: 0, limit: 0, has_more: false, backend_paged: false, entries: [] };
-      syncingState.value = false;
-      syncURL();
+    if (request === listRequest) {
+      loadError.value = err?.message || "Unable to load storage explorer.";
     }
-    loadError.value = message;
   } finally {
-    loading.value = false;
+    if (request === listRequest) loading.value = false;
   }
 };
 
+const refresh = () => listDirectory();
+
+const loadMore = () => {
+  const cursor = explorer.value.next_cursor;
+  if (!loading.value && cursor) return listDirectory(cursor);
+};
+
 const openPath = async (nextPath: string) => {
-  currentPath.value = nextPath || "";
+  currentPath.value = nextPath;
   currentPage.value = 1;
   await refresh();
 };
 
-const goUp = async () => {
-  currentPath.value = explorer.value.parent || "";
-  currentPage.value = 1;
-  await refresh();
-};
+const goUp = () => openPath(explorer.value.parent || "");
 
 const goToPage = async (page: number) => {
   const bounded = Math.max(1, page);
@@ -995,10 +1017,11 @@ const renameEntry = async (entry: StorageEntry) => {
       disk: selectedDisk.value,
       from: entry.path,
       to: nextPath,
+      is_dir: cursorPaging.value ? entry.is_dir : undefined,
     });
     const payload = parsePayload(result);
     if (!payload) {
-      throw new Error("Rename returned no response payload.");
+      throw new Error(result?.error || result?.message || "Rename returned no response payload.");
     }
     toast.success(`Renamed ${noun} ${currentName} to ${nextName}`);
     await refresh();
@@ -1120,6 +1143,7 @@ const deleteEntry = async (entry: StorageEntry) => {
     const result = await sendCommand(target.value, "storage:delete", {
       disk: selectedDisk.value,
       path: entry.path,
+      is_dir: cursorPaging.value ? entry.is_dir : undefined,
     });
     if (!result?.ok) {
       throw new Error(result?.error || result?.message || `Unable to delete ${noun}.`);
@@ -1187,105 +1211,61 @@ const diskLabel = (disk: StorageDisk) => {
   return `${disk.name} (${disk.driver})`;
 };
 
-watch(
-  () => storageAgents.value,
-  () => {
-    if (!hydrated.value) {
-      return;
-    }
-    ensureDefaultAgent();
-    refresh();
-  },
-  { immediate: true }
-);
+watch(storageAgents, () => {
+  if (!hydrated.value) return;
+  ensureDefaultAgent();
+});
 
 watch(target, () => {
-  if (!hydrated.value) {
-    return;
-  }
-  if (syncingState.value) {
-    return;
-  }
+  if (!hydrated.value || syncingState.value) return;
+  syncingState.value = true;
   currentPath.value = "";
   selectedDisk.value = "";
+  currentPage.value = 1;
+  syncingState.value = false;
   syncURL();
   refresh();
-});
+}, { flush: "sync" });
 
-watch(selectedDisk, (value, oldValue) => {
-  if (!hydrated.value) {
-    return;
-  }
-  if (syncingState.value) {
-    return;
-  }
-  if (!value || value === oldValue) {
-    return;
-  }
+watch(selectedDisk, () => {
+  if (!hydrated.value || syncingState.value) return;
   currentPath.value = "";
   currentPage.value = 1;
   syncURL();
   refresh();
-});
+}, { flush: "sync" });
 
-watch(currentPath, () => {
-  if (!hydrated.value) {
-    return;
-  }
-  if (syncingState.value) {
-    return;
-  }
-  syncURL();
-});
-
-watch(query, async (value, oldValue) => {
-  if (!hydrated.value) {
-    return;
-  }
-  if (syncingState.value) {
-    return;
-  }
+watch(query, (value, oldValue) => {
+  if (!hydrated.value || syncingState.value) return;
   currentPage.value = 1;
   syncURL();
-  const previous = oldValue.trim();
-  const next = value.trim();
-  if ((previous === "" && next !== "") || (previous !== "" && next === "")) {
-    await refresh();
-  }
-});
+  if (!cursorPaging.value && Boolean(value.trim()) !== Boolean(oldValue.trim())) refresh();
+}, { flush: "sync" });
 
 watch(
   () => route.query,
   () => {
-    if (!hydrated.value) {
-      return;
-    }
-    const nextAgent = readQueryValue(route.query.agent);
-    const nextDisk = readQueryValue(route.query.disk);
-    const nextPath = readQueryValue(route.query.path);
-    const nextSearch = readQueryValue(route.query.q);
-    const nextPage = readQueryValue(route.query.page);
-    if (
-      nextAgent === (target.value || "") &&
-      nextDisk === (selectedDisk.value || "") &&
-      nextPath === (currentPath.value || "") &&
-      nextSearch === query.value.trim() &&
-      nextPage === (currentPage.value > 1 ? String(currentPage.value) : "")
-    ) {
-      return;
-    }
+    if (!hydrated.value) return;
+    const sameListing =
+      readQueryValue(route.query.agent) === target.value &&
+      readQueryValue(route.query.disk) === selectedDisk.value &&
+      readQueryValue(route.query.path) === currentPath.value &&
+      readQueryValue(route.query.page) === (currentPage.value > 1 ? String(currentPage.value) : "");
+    if (sameListing && readQueryValue(route.query.q) === query.value.trim()) return;
+
     applyURLState();
+    syncingState.value = true;
     ensureDefaultAgent();
-    refresh();
+    syncingState.value = false;
+    if (!sameListing || !cursorPaging.value) refresh();
   }
 );
 
-onMounted(async () => {
+onMounted(() => {
   applyURLState();
   ensureDefaultAgent();
-  await refresh();
-  await nextTick();
   hydrated.value = true;
+  refresh();
 });
 
 watch(

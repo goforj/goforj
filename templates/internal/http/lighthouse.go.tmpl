@@ -202,15 +202,16 @@ func (r *LighthouseRuntime) Start(ctx context.Context) {
 		r.agent.RegisterCapability("storage")
 	r.agent.RegisterCommand("storage:list", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
-			Disk   string `json:"disk"`
-			Path   string `json:"path"`
-			Offset int    `json:"offset"`
-			Limit  int    `json:"limit"`
+			Disk   string  `json:"disk"`
+			Path   string  `json:"path"`
+			Offset int     `json:"offset"`
+			Limit  int     `json:"limit"`
+			Cursor *string `json:"cursor"`
 		}](cmd)
 		if err != nil {
 			return nil, err
 		}
-		return r.storageListPayload(ctx, params.Disk, params.Path, params.Offset, params.Limit)
+		return r.storageListPayload(ctx, params.Disk, params.Path, params.Offset, params.Limit, params.Cursor)
 	})
 	r.agent.RegisterCommand("storage:get", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
@@ -256,24 +257,26 @@ func (r *LighthouseRuntime) Start(ctx context.Context) {
 	})
 	r.agent.RegisterCommand("storage:delete", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
-			Disk string `json:"disk"`
-			Path string `json:"path"`
+			Disk  string `json:"disk"`
+			Path  string `json:"path"`
+			IsDir *bool  `json:"is_dir"`
 		}](cmd)
 		if err != nil {
 			return nil, err
 		}
-		return r.storageDeletePayload(ctx, params.Disk, params.Path)
+		return r.storageDeletePayload(ctx, params.Disk, params.Path, params.IsDir)
 	})
 	r.agent.RegisterCommand("storage:move", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
-			Disk string `json:"disk"`
-			From string `json:"from"`
-			To   string `json:"to"`
+			Disk  string `json:"disk"`
+			From  string `json:"from"`
+			To    string `json:"to"`
+			IsDir *bool  `json:"is_dir"`
 		}](cmd)
 		if err != nil {
 			return nil, err
 		}
-		return r.storageMovePayload(ctx, params.Disk, params.From, params.To)
+		return r.storageMovePayload(ctx, params.Disk, params.From, params.To, params.IsDir)
 	})
 	}
 {{- end }}
@@ -556,7 +559,7 @@ func storageDisks(manager *storages.Manager) []storageDiskInfo {
 }
 
 // storageListPayload returns one normalized directory page for the Lighthouse Storage browser.
-func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName string, rawPath string, offset int, limit int) (map[string]any, error) {
+func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName string, rawPath string, offset int, limit int, cursor *string) (map[string]any, error) {
 	selectedDisk, disk, err := resolveStorageDisk(r.storage, diskName)
 	if err != nil {
 		return nil, err
@@ -566,14 +569,32 @@ func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName str
 		return nil, err
 	}
 	var (
-		entries []storage.Entry
-		hasMore bool
-		pageErr error
+		entries    []storage.Entry
+		hasMore    bool
+		pageErr    error
+		nextCursor *string
 	)
 	if offset < 0 {
 		offset = 0
 	}
-	if limit > 0 {
+	// An empty cursor requests the first provider page. An omitted cursor keeps offset paging.
+	cursorDisk, supportsCursor := disk.(storage.CursorStorage)
+	if cursor != nil && supportsCursor {
+		if limit <= 0 {
+			limit = 100
+		}
+		limit = min(limit, 1000)
+		page, err := cursorDisk.ListCursorPage(ctx, currentPath, *cursor, limit)
+		if err != nil {
+			return nil, err
+		}
+		entries = page.Entries
+		nextCursor = &page.NextCursor
+		hasMore = page.NextCursor != ""
+		offset = 0
+	} else if cursor != nil && *cursor != "" {
+		return nil, fmt.Errorf("storage: disk %q does not support cursor pagination", selectedDisk)
+	} else if limit > 0 {
 		var page storage.ListPageResult
 		page, pageErr = storageListPage(ctx, disk, currentPath, offset, limit)
 		if pageErr == nil {
@@ -589,10 +610,7 @@ func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName str
 			if offset > len(entries) {
 				offset = len(entries)
 			}
-			end := offset + limit
-			if end > len(entries) {
-				end = len(entries)
-			}
+			end := offset + min(limit, len(entries)-offset)
 			hasMore = end < len(entries)
 			entries = entries[offset:end]
 		}
@@ -634,6 +652,7 @@ func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName str
 		"limit":         limit,
 		"has_more":      hasMore,
 		"backend_paged": pageErr == nil && limit > 0,
+		"next_cursor":   nextCursor,
 		"entries":       items,
 	}, nil
 }
@@ -748,7 +767,7 @@ func (r *LighthouseRuntime) storagePutPayload(ctx context.Context, diskName stri
 }
 
 // storageDeletePayload rejects root deletion and returns the normalized deleted path.
-func (r *LighthouseRuntime) storageDeletePayload(ctx context.Context, diskName string, rawPath string) (map[string]any, error) {
+func (r *LighthouseRuntime) storageDeletePayload(ctx context.Context, diskName string, rawPath string, isDir *bool) (map[string]any, error) {
 	selectedDisk, disk, err := resolveStorageDisk(r.storage, diskName)
 	if err != nil {
 		return nil, err
@@ -759,6 +778,11 @@ func (r *LighthouseRuntime) storageDeletePayload(ctx context.Context, diskName s
 	}
 	if currentPath == "" {
 		return nil, fmt.Errorf("storage: path is required")
+	}
+	if isDir != nil {
+		if err := checkStorageEntryType(ctx, disk, currentPath, *isDir); err != nil {
+			return nil, err
+		}
 	}
 	if err := storageDelete(ctx, disk, currentPath); err != nil {
 		return nil, err
@@ -805,7 +829,7 @@ func (r *LighthouseRuntime) storageMkdirPayload(ctx context.Context, diskName st
 }
 
 // storageMovePayload validates both paths before moving an entry within one disk.
-func (r *LighthouseRuntime) storageMovePayload(ctx context.Context, diskName string, rawFrom string, rawTo string) (map[string]any, error) {
+func (r *LighthouseRuntime) storageMovePayload(ctx context.Context, diskName string, rawFrom string, rawTo string, isDir *bool) (map[string]any, error) {
 	selectedDisk, disk, err := resolveStorageDisk(r.storage, diskName)
 	if err != nil {
 		return nil, err
@@ -823,6 +847,11 @@ func (r *LighthouseRuntime) storageMovePayload(ctx context.Context, diskName str
 	}
 	if fromPath == toPath {
 		return nil, fmt.Errorf("storage: destination path must differ from source path")
+	}
+	if isDir != nil {
+		if err := checkStorageEntryType(ctx, disk, fromPath, *isDir); err != nil {
+			return nil, err
+		}
 	}
 	if err := storageMove(ctx, disk, fromPath, toPath); err != nil {
 		return nil, err
@@ -845,6 +874,18 @@ func (r *LighthouseRuntime) storageMovePayload(ctx context.Context, diskName str
 			Deletable:    storageEntryDeletable(driverNameForDisk(r.storage, selectedDisk), movedEntry),
 		},
 	}, nil
+}
+
+// checkStorageEntryType catches S3 paths that resolve to a file when the user selected a folder.
+func checkStorageEntryType(ctx context.Context, disk storage.Storage, path string, isDir bool) error {
+	entry, err := storageStat(ctx, disk, path)
+	if err != nil {
+		return err
+	}
+	if entry.IsDir != isDir {
+		return fmt.Errorf("storage: %q resolves to a different entry type", path)
+	}
+	return nil
 }
 
 // resolveStorageDisk selects the generated default or an exact named disk without hiding unavailable managers.
