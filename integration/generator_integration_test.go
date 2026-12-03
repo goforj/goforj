@@ -215,17 +215,17 @@ func TestGeneratedStorageSmoke(t *testing.T) {
 
 			path := "smoke/" + name + ".txt"
 			want := []byte("value-" + name)
-			if err := disk.Put(path, want); err != nil {
+			if err := disk.Put(t.Context(), path, want); err != nil {
 				t.Fatalf("Put: %v", err)
 			}
-			got, err := disk.Get(path)
+			got, err := disk.Get(t.Context(), path)
 			if err != nil {
 				t.Fatalf("Get: %v", err)
 			}
 			if string(got) != string(want) {
 				t.Fatalf("Get = %q, want %q", got, want)
 			}
-			exists, err := disk.Exists(path)
+			exists, err := disk.Exists(t.Context(), path)
 			if err != nil {
 				t.Fatalf("Exists: %v", err)
 			}

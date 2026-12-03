@@ -1258,13 +1258,12 @@ func faviconCachePath(cacheKey string) string {
 }
 
 func readFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey string, ttl time.Duration) (string, []byte, bool, bool) {
-	disk = disk.WithContext(ctx)
 	metaPath := faviconCachePath(cacheKey) + ".json"
-	metaExists, err := disk.Exists(metaPath)
+	metaExists, err := disk.Exists(ctx, metaPath)
 	if err != nil || !metaExists {
 		return "", nil, false, false
 	}
-	metaBytes, err := disk.Get(metaPath)
+	metaBytes, err := disk.Get(ctx, metaPath)
 	if err != nil {
 		return "", nil, false, false
 	}
@@ -1288,11 +1287,11 @@ func readFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey str
 		return "", nil, false, false
 	}
 	bodyPath := faviconCachePath(cacheKey) + ".bin"
-	bodyExists, err := disk.Exists(bodyPath)
+	bodyExists, err := disk.Exists(ctx, bodyPath)
 	if err != nil || !bodyExists {
 		return "", nil, false, false
 	}
-	body, err := disk.Get(bodyPath)
+	body, err := disk.Get(ctx, bodyPath)
 	if err != nil || len(body) == 0 {
 		return "", nil, false, false
 	}
@@ -1301,7 +1300,6 @@ func readFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey str
 
 // writeFaviconCache stores favicon bytes and metadata separately so metadata can be read without loading the image.
 func writeFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey, contentType string, body []byte) {
-	disk = disk.WithContext(ctx)
 	meta := faviconCacheMeta{
 		ContentType: str.Of(contentType).Trim().String(),
 		CachedUnix:  time.Now().Unix(),
@@ -1311,13 +1309,12 @@ func writeFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey, c
 		return
 	}
 	basePath := faviconCachePath(cacheKey)
-	_ = disk.Put(basePath+".bin", body)
-	_ = disk.Put(basePath+".json", metaBytes)
+	_ = disk.Put(ctx, basePath+".bin", body)
+	_ = disk.Put(ctx, basePath+".json", metaBytes)
 }
 
 // writeMissingFaviconCache records a negative lookup to avoid repeatedly fetching missing favicon assets.
 func writeMissingFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey string) {
-	disk = disk.WithContext(ctx)
 	meta := faviconCacheMeta{
 		CachedUnix: time.Now().Unix(),
 		NotFound:   true,
@@ -1327,8 +1324,8 @@ func writeMissingFaviconCache(ctx stdcontext.Context, disk storage.Storage, cach
 		return
 	}
 	basePath := faviconCachePath(cacheKey)
-	_ = disk.Delete(basePath + ".bin")
-	_ = disk.Put(basePath+".json", metaBytes)
+	_ = disk.Delete(ctx, basePath + ".bin")
+	_ = disk.Put(ctx, basePath+".json", metaBytes)
 }
 
 // faviconCacheTTL reads the user-configured cache duration while preserving a safe fallback.

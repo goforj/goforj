@@ -163,9 +163,9 @@ func newAsyncResourceProbe(t *testing.T, manager *inspects.Manager) func(context
   cached,found,err:=cache.GetString(key)
   if err!=nil {return err}
   if !found || cached!="order-42" {return errors.New("cache changed business data")}
-  disk:=storageManager.Default().WithContext(ctx)
-  if err:=disk.Put(key,[]byte("order-42"));err!=nil {return err}
-  stored,err:=disk.Get(key)
+  disk:=storageManager.Default()
+  if err:=disk.Put(ctx,key,[]byte("order-42"));err!=nil {return err}
+  stored,err:=disk.Get(ctx,key)
   if err!=nil {return err}
   if string(stored)!="order-42" {return errors.New("storage changed business data")}
   return nil

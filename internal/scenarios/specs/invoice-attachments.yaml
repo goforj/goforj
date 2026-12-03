@@ -69,7 +69,7 @@ steps:
                         return Attachment{}, ErrAttachmentInputInvalid
                 }
                 storedPath := path.Join("invoices", invoiceID, "attachments", filename)
-                if err := service.disk.WithContext(ctx).Put(storedPath, body); err != nil {
+                if err := service.disk.Put(ctx, storedPath, body); err != nil {
                         return Attachment{}, fmt.Errorf("store invoice attachment: %w", err)
                 }
                 return Attachment{Path: storedPath, Size: len(body)}, nil
@@ -77,7 +77,7 @@ steps:
 
         // Read returns one attachment while preserving caller cancellation.
         func (service *AttachmentService) Read(ctx context.Context, storedPath string) ([]byte, error) {
-                body, err := service.disk.WithContext(ctx).Get(storedPath)
+                body, err := service.disk.Get(ctx, storedPath)
                 if err != nil {
                         return nil, fmt.Errorf("read invoice attachment: %w", err)
                 }

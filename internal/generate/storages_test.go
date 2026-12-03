@@ -172,11 +172,11 @@ func TestGeneratedAccessors(t *testing.T) {
 	}
 
 	t.Run("manager close is idempotent and deduplicates shared disks", func(t *testing.T) {
-		firstInner, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+		firstInner, err := storage.Build(t.Context(), localstorage.Config{Root: t.TempDir()})
 		if err != nil {
 			t.Fatalf("build first disk: %v", err)
 		}
-		secondInner, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+		secondInner, err := storage.Build(t.Context(), localstorage.Config{Root: t.TempDir()})
 		if err != nil {
 			t.Fatalf("build second disk: %v", err)
 		}
@@ -206,20 +206,19 @@ func TestGeneratedAccessors(t *testing.T) {
 		}
 	})
 
-	t.Run("observer context wrappers share close lifecycle", func(t *testing.T) {
-		inner, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	t.Run("observer closes the driver once", func(t *testing.T) {
+		inner, err := storage.Build(t.Context(), localstorage.Config{Root: t.TempDir()})
 		if err != nil {
 			t.Fatalf("build observed disk: %v", err)
 		}
 		var closeCalls atomic.Int32
 		tracked := &trackedStorage{Storage: inner, closeCalls: &closeCalls}
 		wrapped := wrapObservedStorage(tracked, "default", "local", ObserverFunc(func(context.Context, StorageOpEvent) {}))
-		derived := wrapped.WithContext(t.Context())
-		if err := derived.(interface{ Close() error }).Close(); err != nil {
-			t.Fatalf("close derived observer: %v", err)
+		if err := wrapped.Close(); err != nil {
+			t.Fatalf("close observed disk: %v", err)
 		}
-		if err := wrapped.(interface{ Close() error }).Close(); err != nil {
-			t.Fatalf("close root observer: %v", err)
+		if err := wrapped.Close(); err != nil {
+			t.Fatalf("close observed disk again: %v", err)
 		}
 		if got := closeCalls.Load(); got != 1 {
 			t.Fatalf("observed disk close calls = %d, want 1", got)
@@ -227,7 +226,7 @@ func TestGeneratedAccessors(t *testing.T) {
 	})
 
 	t.Run("later initialization failure closes prior disks", func(t *testing.T) {
-		inner, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+		inner, err := storage.Build(t.Context(), localstorage.Config{Root: t.TempDir()})
 		if err != nil {
 			t.Fatalf("build cleanup disk: %v", err)
 		}
@@ -236,7 +235,7 @@ func TestGeneratedAccessors(t *testing.T) {
 		var closeCalls atomic.Int32
 		opened := &trackedStorage{Storage: inner, closeCalls: &closeCalls, closeErr: cleanupErr}
 		buildCalls := 0
-		_, err = newManagerFromEnvWithBuilder(func(storage.DriverConfig) (storage.Storage, error) {
+		_, err = newManagerFromEnvWithBuilder(func(context.Context, storage.DriverConfig) (storage.Storage, error) {
 			buildCalls++
 			if buildCalls == 1 {
 				return opened, nil
@@ -394,7 +393,7 @@ func TestGenerateStorageFilesTracksOptionalDiskWarnings(t *testing.T) {
 		`func (m *Manager) Warnings() []OptionalDiskWarning {`,
 		`diskRedisBacked, warningRedisBacked, err := optionalDiskFromScope(storageScope, storage.DiskName("redis_backed"), build)`,
 		`manager.warnings = append(manager.warnings, *warningRedisBacked)`,
-		`func optionalDiskFromScope(storageScope env.Scope, name storage.DiskName, build func(storage.DriverConfig) (storage.Storage, error)) (storage.Storage, *OptionalDiskWarning, error) {`,
+		`func optionalDiskFromScope(storageScope env.Scope, name storage.DiskName, build func(context.Context, storage.DriverConfig) (storage.Storage, error)) (storage.Storage, *OptionalDiskWarning, error) {`,
 		`Error:  err.Error(),`,
 	} {
 		if !strings.Contains(source, snippet) {

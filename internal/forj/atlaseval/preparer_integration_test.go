@@ -743,13 +743,13 @@ func TestAddUploadWorkflowVerifierCalibration(t *testing.T) {
 		mutant:     "manager.Default()",
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/uploads/service.go",
-			old:        "s.disk.WithContext(ctx).Put(storedPath, body)",
+			old:        "s.disk.Put(ctx, storedPath, body)",
 			mutant:     "func() error { return nil }()",
 			wantFailed: "upload-workflow-behavior",
 		},
 		alternates: []evaluationFileMutation{
 			{path: "internal/uploads/service.go", old: "func (s *Service) Store", replacement: "func (service *Service) Store"},
-			{path: "internal/uploads/service.go", old: "s.disk.WithContext", replacement: "service.disk.WithContext"},
+			{path: "internal/uploads/service.go", old: "s.disk.Put", replacement: "service.disk.Put"},
 		},
 		wantFailed: "uploads-storage-registration",
 	})
