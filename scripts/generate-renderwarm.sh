@@ -164,7 +164,7 @@ override_version_for_module() {
     github.com/goforj/events/driver/natsjetstreamevents) echo "v0.2.2" ;;
     github.com/goforj/events/driver/redisevents) echo "v0.2.2" ;;
     github.com/goforj/events/driver/snsevents) echo "v0.2.2" ;;
-    github.com/goforj/godump) echo "v1.9.1" ;;
+    github.com/goforj/godump) echo "v1.10.0" ;;
     github.com/goforj/httpclient) echo "v0.2.0" ;;
     github.com/goforj/mail) echo "v0.3.1" ;;
     github.com/goforj/mail/mailses) echo "v0.3.1" ;;

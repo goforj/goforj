@@ -53,7 +53,7 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/events/eventsfake":                             "v0.2.2",
 	"github.com/goforj/events/eventstest":                             "v0.2.2",
 	"github.com/goforj/execx":                                         "v1.1.4",
-	"github.com/goforj/godump":                                        "v1.9.1",
+	"github.com/goforj/godump":                                        "v1.10.0",
 	"github.com/goforj/httpclient":                                    "v0.2.0",
 	"github.com/goforj/notification":                                  "v0.1.0",
 	"github.com/goforj/mail":                                          "v0.3.1",
