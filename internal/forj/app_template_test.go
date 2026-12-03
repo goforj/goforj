@@ -94,7 +94,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`type HealthCmd struct {`,
 			`Probe`,
 			`TimeoutMs`,
-			`github.com/goforj/httpx`,
+			`github.com/goforj/httpclient`,
 			`healthSectionMarker = "♦"`,
 			`func (c *HealthCmd) probeURL() (string, error)`,
 			`func (c *HealthCmd) renderHealthSectionHeader(`,

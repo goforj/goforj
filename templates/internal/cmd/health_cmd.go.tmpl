@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/goforj/env/v2"
-	"github.com/goforj/httpx"
+	"github.com/goforj/httpclient"
 	"github.com/goforj/str/v2"
 	"github.com/goforj/console"
 	"{{.GoModuleName}}/internal/runtime"
@@ -73,21 +73,18 @@ func (c *HealthCmd) Run(ctx context.Context) error {
 	reqCtx, cancel := context.WithTimeout(ctx, time.Duration(c.TimeoutMs)*time.Millisecond)
 	defer cancel()
 
-	client := httpx.New()
-	req := client.Req().R().SetContext(reqCtx)
+	client := httpclient.New()
+	var options []httpclient.Option
 	if token := strings.TrimSpace(env.Get("APP_DIAG_TOKEN", "")); token != "" && c.Probe == "ready" {
-		req.SetHeader("Authorization", "Bearer "+token)
+		options = append(options, httpclient.Bearer(token))
 	}
-	resp, err := req.Get(endpoint)
+	resp, err := client.Send(reqCtx, http.MethodGet, endpoint, options...)
 	if err != nil {
 		return fmt.Errorf("request probe: %w", err)
 	}
-	if resp == nil || resp.Response == nil {
-		return fmt.Errorf("request probe: empty response")
-	}
-	defer resp.Response.Body.Close()
+	defer resp.Body.Close()
 
-	body, err := io.ReadAll(resp.Response.Body)
+	body, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return fmt.Errorf("read probe response: %w", err)
 	}
@@ -101,16 +98,16 @@ func (c *HealthCmd) Run(ctx context.Context) error {
 		return printJSON(map[string]any{
 			"url":         endpoint,
 			"probe":       c.Probe,
-			"http_status": resp.Response.StatusCode,
-			"ok":          c.probeOK(resp.Response.StatusCode, payload),
+			"http_status": resp.StatusCode,
+			"ok":          c.probeOK(resp.StatusCode, payload),
 			"status":      payload.Status,
 			"checks":      payload.Checks,
 		})
 	}
 
-	c.printHealthReport(endpoint, resp.Response.StatusCode, payload)
-	if c.Fail && !c.probeOK(resp.Response.StatusCode, payload) {
-		return fmt.Errorf("probe reported %s", payloadStatusLabel(payload.Status, resp.Response.StatusCode))
+	c.printHealthReport(endpoint, resp.StatusCode, payload)
+	if c.Fail && !c.probeOK(resp.StatusCode, payload) {
+		return fmt.Errorf("probe reported %s", payloadStatusLabel(payload.Status, resp.StatusCode))
 	}
 	return nil
 }

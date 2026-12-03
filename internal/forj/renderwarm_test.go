@@ -27,6 +27,7 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 	for _, want := range []string{
 		`github.com/goforj/cache/driver/rediscache`,
 		`github.com/goforj/console`,
+		`github.com/goforj/httpclient`,
 		`github.com/goforj/scheduler/v2`,
 		`github.com/klauspost/compress/zstd`,
 	} {
@@ -34,7 +35,7 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 			t.Fatalf("expected renderwarm main to contain %s", want)
 		}
 	}
-	if !strings.Contains(goMod, "github.com/goforj/godump v1.9.1") {
+	if !strings.Contains(goMod, "github.com/goforj/godump v1.10.0") {
 		t.Fatalf("renderwarm should pin the host-validated godump release:\n%s", goMod)
 	}
 	if !strings.Contains(goMod, "github.com/goforj/cache/driver/rediscache v0.4.3") {
@@ -42,6 +43,7 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 	}
 	for _, want := range []string{
 		"github.com/goforj/console v0.2.0",
+		"github.com/goforj/httpclient v0.2.0",
 		"github.com/goforj/str v1.3.0",
 		"github.com/goforj/str/v2 v2.0.1",
 		"github.com/klauspost/compress v1.20.5",
