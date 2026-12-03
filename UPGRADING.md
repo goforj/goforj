@@ -4,6 +4,12 @@ Review the notes for the changes you are adopting before upgrading an existing p
 
 ## Unreleased
 
+### Storage operations take a context
+
+Upgrade the Storage modules together to v0.14.0. Pass the caller's context to each operation, such as `disk.Get(ctx, path)` and `disk.Put(ctx, path, contents)`. Replace calls to `disk.WithContext(ctx)` with a context argument on the operation. Constructors and file counting use `storage.Build(ctx, cfg)` and `storage.CountFiles(ctx, disk, path)`. Object streaming uses `OpenObject`, `PutObject`, and `WalkObjects` with the context as the first argument. For logical paths, pass the generated disk to `storage.ReadStream`, `storage.WriteStream`, or `storage.GetWithLimit`. Check driver support in the [Storage reference](https://github.com/goforj/storage#streaming).
+
+Refresh framework-managed storage providers with `forj render` and rebuild. Update application-owned calls, custom drivers, and test doubles to the new signatures.
+
 ### Contextual application logs in Grafana
 
 Grafana projects now include Loki, Alloy, and a provisioned Logs Overview. Updating the CLI, running `forj render`, and rebuilding the app and generated stack enables local log export when `APP_ENV=local` and the `grafana` profile is active. Review scaffold ownership before a full render. Application logging APIs stay available, and existing console and Lighthouse deduplication remain in place.

@@ -949,50 +949,50 @@ func (s *Server) lighthouseStorageDownload(r web.Context, diskName string, rawPa
 
 // storageList applies request context before invoking a backend directory listing.
 func storageList(ctx context.Context, disk storage.Storage, currentPath string) ([]storage.Entry, error) {
-	return disk.WithContext(ctx).List(currentPath)
+	return disk.List(ctx, currentPath)
 }
 
 // storageListPage uses backend pagination when the selected driver supports it.
 func storageListPage(ctx context.Context, disk storage.Storage, currentPath string, offset int, limit int) (storage.ListPageResult, error) {
-	if diskPaged, ok := disk.WithContext(ctx).(storage.PagedStorage); ok {
-		return diskPaged.ListPage(currentPath, offset, limit)
+	if diskPaged, ok := disk.(storage.PagedStorage); ok {
+		return diskPaged.ListPage(ctx, currentPath, offset, limit)
 	}
 	return storage.ListPageResult{}, fmt.Errorf("%w: paged list not supported", storage.ErrUnsupported)
 }
 
 // storageStat applies request context before reading backend metadata.
 func storageStat(ctx context.Context, disk storage.Storage, currentPath string) (storage.Entry, error) {
-	return disk.WithContext(ctx).Stat(currentPath)
+	return disk.Stat(ctx, currentPath)
 }
 
 // storageGet applies request context before reading backend bytes.
 func storageGet(ctx context.Context, disk storage.Storage, currentPath string) ([]byte, error) {
-	return disk.WithContext(ctx).Get(currentPath)
+	return disk.Get(ctx, currentPath)
 }
 
 // storageURL applies request context before resolving a backend URL.
 func storageURL(ctx context.Context, disk storage.Storage, currentPath string) (string, error) {
-	return disk.WithContext(ctx).URL(currentPath)
+	return disk.URL(ctx, currentPath)
 }
 
 // storagePut applies request context before writing backend bytes.
 func storagePut(ctx context.Context, disk storage.Storage, currentPath string, data []byte) error {
-	return disk.WithContext(ctx).Put(currentPath, data)
+	return disk.Put(ctx, currentPath, data)
 }
 
 // storageMakeDir applies request context before creating a backend directory.
 func storageMakeDir(ctx context.Context, disk storage.Storage, currentPath string) error {
-	return disk.WithContext(ctx).MakeDir(currentPath)
+	return disk.MakeDir(ctx, currentPath)
 }
 
 // storageDelete applies request context before deleting a backend entry.
 func storageDelete(ctx context.Context, disk storage.Storage, currentPath string) error {
-	return disk.WithContext(ctx).Delete(currentPath)
+	return disk.Delete(ctx, currentPath)
 }
 
 // storageMove applies request context before moving a backend entry.
 func storageMove(ctx context.Context, disk storage.Storage, fromPath string, toPath string) error {
-	return disk.WithContext(ctx).Move(fromPath, toPath)
+	return disk.Move(ctx, fromPath, toPath)
 }
 
 // normalizeStoragePath confines Lighthouse operations to a disk-relative path.

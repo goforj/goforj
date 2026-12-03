@@ -75,7 +75,7 @@ func configuredObjectArchiveStore(ctx context.Context, name string) (*objectArch
 	if err != nil {
 		return nil, err
 	}
-	disk, err := storage.BuildContext(ctx, cfg)
+	disk, err := storage.Build(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +129,7 @@ func BackupObjectArchive(ctx context.Context, name, artifact string, maxBytes in
 	if maxBytes == 0 || maxBytes > storageArchiveMaxExpandedBytes {
 		maxBytes = storageArchiveMaxExpandedBytes
 	}
-	err = store.objects.WalkObjectsContext(ctx, "", func(object storagecore.ObjectInfo) error {
+	err = store.objects.WalkObjects(ctx, "", func(object storagecore.ObjectInfo) error {
 		if len(manifest.Objects) >= 100000 {
 			return fmt.Errorf("object backup exceeds 100000 objects")
 		}
@@ -141,7 +141,7 @@ func BackupObjectArchive(ctx context.Context, name, artifact string, maxBytes in
 			return fmt.Errorf("object backup exceeds its size limit")
 		}
 		key := objectPrefix(store.prefix) + object.Key
-		source, err := store.objects.OpenObjectContext(ctx, object.Key, storagecore.OpenObjectOptions{IfMatch: object.ETag})
+		source, err := store.objects.OpenObject(ctx, object.Key, storagecore.OpenObjectOptions{IfMatch: object.ETag})
 		if err != nil {
 			return fmt.Errorf("read source object failed")
 		}
@@ -330,13 +330,13 @@ func RestoreObjectArchive(ctx context.Context, name, artifact string) error {
 			os.Remove(temporary.Name())
 			return err
 		}
-		_, putErr := store.objects.PutObjectContext(ctx, key, temporary, storagecore.PutObjectOptions{Size: object.Size, Metadata: storagecore.ObjectMetadata{ContentType: object.ContentType, ContentEncoding: object.ContentEncoding, ContentDisposition: object.ContentDisposition, CacheControl: object.CacheControl, Values: object.Metadata}})
+		_, putErr := store.objects.PutObject(ctx, key, temporary, storagecore.PutObjectOptions{Size: object.Size, Metadata: storagecore.ObjectMetadata{ContentType: object.ContentType, ContentEncoding: object.ContentEncoding, ContentDisposition: object.ContentDisposition, CacheControl: object.CacheControl, Values: object.Metadata}})
 		temporary.Close()
 		os.Remove(temporary.Name())
 		if putErr != nil {
 			return fmt.Errorf("restore object upload failed")
 		}
-		restored, err := store.objects.OpenObjectContext(ctx, key, storagecore.OpenObjectOptions{})
+		restored, err := store.objects.OpenObject(ctx, key, storagecore.OpenObjectOptions{})
 		if err != nil {
 			return fmt.Errorf("read restored object failed")
 		}
@@ -357,5 +357,5 @@ func PrepareObjectRestore(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	return s3storage.PrepareBucketContext(ctx, cfg)
+	return s3storage.PrepareBucket(ctx, cfg)
 }

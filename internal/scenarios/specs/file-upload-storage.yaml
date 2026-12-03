@@ -246,7 +246,7 @@ steps:
                 }
 
                 storedPath := path.Join("incoming", time.Now().UTC().Format("20060102"), filename)
-                if err := s.disk.WithContext(ctx).Put(storedPath, body); err != nil {
+                if err := s.disk.Put(ctx, storedPath, body); err != nil {
                         return StoredUpload{}, fmt.Errorf("store upload: %w", err)
                 }
 
@@ -423,7 +423,7 @@ steps:
         func newServiceFixture(t *testing.T) serviceFixture {
                 t.Helper()
 
-                disk, err := storage.Build(memorystorage.Config{})
+                disk, err := storage.Build(context.Background(), memorystorage.Config{})
                 if err != nil {
                         t.Fatalf("build storage: %v", err)
                 }
@@ -455,7 +455,7 @@ steps:
                         t.Fatalf("upload size = %d, want 5", upload.Size)
                 }
 
-                body, err := fixture.disk.WithContext(ctx).Get(upload.Path)
+                body, err := fixture.disk.Get(ctx, upload.Path)
                 if err != nil {
                         t.Fatalf("read upload: %v", err)
                 }

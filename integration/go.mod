@@ -49,7 +49,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.5 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.5 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.0 // indirect
-	github.com/aws/smithy-go v1.28.9 // indirect
+	github.com/aws/smithy-go v1.28.10 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/cncf/xds/go v0.0.0-20260202195803-dba9d589def2 // indirect
@@ -73,9 +73,9 @@ require (
 	github.com/goforj/crypt v1.2.0 // indirect
 	github.com/goforj/env/v2 v2.6.1 // indirect
 	github.com/goforj/godump v1.9.1 // indirect
-	github.com/goforj/storage v0.6.1 // indirect
-	github.com/goforj/storage/driver/s3storage v0.6.1 // indirect
-	github.com/goforj/storage/storagecore v0.6.1 // indirect
+	github.com/goforj/storage v0.14.0 // indirect
+	github.com/goforj/storage/driver/s3storage v0.14.0 // indirect
+	github.com/goforj/storage/storagecore v0.14.0 // indirect
 	github.com/goforj/str/v2 v2.0.1 // indirect
 	github.com/goftp/file-driver v0.0.0-20180502053751-5d604a0fc0c9 // indirect
 	github.com/google/renameio/v2 v2.0.0 // indirect

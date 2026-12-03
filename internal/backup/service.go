@@ -110,7 +110,7 @@ func (s *Service) create(ctx context.Context, root string, resourceName string, 
 				continue
 			}
 
-			objectStorage, err := ConfiguredObjectStorage(storage.Name)
+			objectStorage, err := ConfiguredObjectStorage(ctx, storage.Name)
 			if err != nil {
 				return CreatedBackup{}, fmt.Errorf("backup %s: %w", selector, err)
 			}
