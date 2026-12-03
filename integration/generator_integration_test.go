@@ -76,14 +76,14 @@ require (
 	golang.org/x/net v0.62.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
-	github.com/goforj/storage v0.14.0
-	github.com/goforj/storage/driver/ftpstorage v0.14.0
-	github.com/goforj/storage/driver/gcsstorage v0.14.0
-	github.com/goforj/storage/driver/localstorage v0.14.0
-	github.com/goforj/storage/driver/memorystorage v0.14.0
-	github.com/goforj/storage/driver/redisstorage v0.14.0
-	github.com/goforj/storage/driver/s3storage v0.14.0
-	github.com/goforj/storage/driver/sftpstorage v0.14.0
+	github.com/goforj/storage v0.15.0
+	github.com/goforj/storage/driver/ftpstorage v0.15.0
+	github.com/goforj/storage/driver/gcsstorage v0.15.0
+	github.com/goforj/storage/driver/localstorage v0.15.0
+	github.com/goforj/storage/driver/memorystorage v0.15.0
+	github.com/goforj/storage/driver/redisstorage v0.15.0
+	github.com/goforj/storage/driver/s3storage v0.15.0
+	github.com/goforj/storage/driver/sftpstorage v0.15.0
 	github.com/goforj/str/v2 v2.0.1
 )
 `

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -413,23 +414,47 @@ type observedStorage struct {
 	closeErr  error
 }
 
+// observedCursorStorage preserves provider pagination on drivers that support it.
+type observedCursorStorage struct {
+	*observedStorage
+	cursor storage.CursorStorage
+}
+
+// observed returns the shared instrumentation when an observed disk is wrapped again.
+func (s *observedStorage) observed() *observedStorage {
+	return s
+}
+
+// ListCursorPage records one event for one provider page.
+func (s *observedCursorStorage) ListCursorPage(ctx context.Context, p, cursor string, limit int) (storage.CursorPage, error) {
+	start := time.Now()
+	page, err := s.cursor.ListCursorPage(ctx, p, cursor, limit)
+	s.observe(ctx, "list_cursor_page", p, start, err)
+	return page, err
+}
+
 // wrapObservedStorage reuses an existing wrapper so adding observers does not stack duplicate instrumentation.
 func wrapObservedStorage(inner storage.Storage, name string, driver string, observer Observer) storage.Storage {
 	if observer == nil {
 		return inner
 	}
-	if wrapped, ok := inner.(*observedStorage); ok {
+	if existing, ok := inner.(interface{ observed() *observedStorage }); ok {
+		wrapped := existing.observed()
 		wrapped.name = name
 		wrapped.driver = driver
 		wrapped.observer = observer
-		return wrapped
+		return inner
 	}
-	return &observedStorage{
+	wrapped := &observedStorage{
 		inner:    inner,
 		name:     name,
 		driver:   driver,
 		observer: observer,
 	}
+	if cursor, ok := inner.(storage.CursorStorage); ok {
+		return &observedCursorStorage{observedStorage: wrapped, cursor: cursor}
+	}
+	return wrapped
 }
 
 // observe emits one uniform event after a delegated storage operation completes.
@@ -465,6 +490,22 @@ func (s *observedStorage) Put(ctx context.Context, p string, contents []byte) er
 	start := time.Now()
 	err := s.inner.Put(ctx, p, contents)
 	s.observe(ctx, "put", p, start, err)
+	return err
+}
+
+// ReadStream forwards a logical stream and records errors from opening it.
+func (s *observedStorage) ReadStream(ctx context.Context, p string) (io.ReadCloser, error) {
+	start := time.Now()
+	reader, err := storage.ReadStream(ctx, s.inner, p)
+	s.observe(ctx, "read_stream", p, start, err)
+	return reader, err
+}
+
+// WriteStream preserves the driver's write capability and records the transfer result.
+func (s *observedStorage) WriteStream(ctx context.Context, p string, src io.Reader) error {
+	start := time.Now()
+	err := storage.WriteStream(ctx, s.inner, p, src)
+	s.observe(ctx, "write_stream", p, start, err)
 	return err
 }
 
