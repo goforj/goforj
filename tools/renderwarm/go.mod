@@ -2,7 +2,7 @@
 
 module github.com/goforj/goforj/tools/renderwarm
 
-go 1.26.0
+go 1.27.0
 
 require (
 	charm.land/bubbles/v2 v2.2.2
@@ -23,7 +23,7 @@ require (
 	github.com/goforj/events v0.2.2
 	github.com/goforj/events/eventscore v0.2.2
 	github.com/goforj/feature v0.1.1
-	github.com/goforj/httpx v1.1.0
+	github.com/goforj/httpclient v0.2.0
 	github.com/goforj/mail v0.3.1
 	github.com/goforj/metrics v0.2.0
 	github.com/goforj/notification v0.1.0
@@ -128,7 +128,7 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-sql-driver/mysql v1.8.1 // indirect
-	github.com/goforj/godump v1.9.1 // indirect
+	github.com/goforj/godump v1.10.0 // indirect
 	github.com/goforj/storage/storagecore v0.14.0 // indirect
 	github.com/gofrs/flock v0.12.1 // indirect
 	github.com/golang/snappy v1.0.0 // indirect

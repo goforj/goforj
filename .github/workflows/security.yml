@@ -100,7 +100,7 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           # Use the patched compiler while the setup-go version manifest catches up.
-          go-version: "1.26.11"
+          go-version: "1.27"
           check-latest: true
           cache: false
 
@@ -154,7 +154,7 @@ jobs:
       - name: set up go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.26"
+          go-version: "1.27"
           check-latest: true
           cache: false
 
@@ -175,7 +175,7 @@ jobs:
       - name: set up go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.26"
+          go-version: "1.27"
           check-latest: true
           cache: false
 

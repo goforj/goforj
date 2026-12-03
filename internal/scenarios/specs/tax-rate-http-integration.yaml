@@ -24,9 +24,9 @@ markdown:
     - internal/taxrates/client_test.go
     - app/wire/inject_services_app.go
 steps:
-  - id: add-httpx-dependency
+  - id: add-httpclient-dependency
     title: Add the HTTP client dependency
-    command: [go, get, github.com/goforj/httpx/v2@v2.0.1]
+    command: [go, get, github.com/goforj/httpclient@v0.2.0]
   - id: add-tax-rate-client
     title: Add the tax rate client
     write:
@@ -42,7 +42,7 @@ steps:
                 "net/url"
                 "strings"
 
-                "github.com/goforj/httpx/v2"
+                "github.com/goforj/httpclient"
         )
 
         // Rate is the application-facing representation returned by the tax service.
@@ -53,17 +53,17 @@ steps:
 
         // Client keeps outbound transport details outside invoice behavior.
         type Client struct {
-                http *httpx.Client
+                http *httpclient.Client
         }
 
         // NewClient applies the remote base URL once so callers provide only domain inputs.
         func NewClient(baseURL string) *Client {
-                return &Client{http: httpx.New(httpx.BaseURL(strings.TrimRight(baseURL, "/")))}
+                return &Client{http: httpclient.New(httpclient.BaseURL(strings.TrimRight(baseURL, "/")))}
         }
 
         // Find returns a typed rate while preserving the caller's cancellation boundary.
         func (client *Client) Find(ctx context.Context, country string) (Rate, error) {
-                rate, err := httpx.GetCtx[Rate](client.http, ctx, "/rates/"+url.PathEscape(country))
+                rate, err := client.http.Get[Rate](ctx, "/rates/"+url.PathEscape(country))
                 if err != nil {
                         return Rate{}, fmt.Errorf("load tax rate for %s: %w", country, err)
                 }

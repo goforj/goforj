@@ -165,7 +165,7 @@ override_version_for_module() {
     github.com/goforj/events/driver/redisevents) echo "v0.2.2" ;;
     github.com/goforj/events/driver/snsevents) echo "v0.2.2" ;;
     github.com/goforj/godump) echo "v1.9.1" ;;
-    github.com/goforj/httpx) echo "v1.1.0" ;;
+    github.com/goforj/httpclient) echo "v0.2.0" ;;
     github.com/goforj/mail) echo "v0.3.1" ;;
     github.com/goforj/mail/mailses) echo "v0.3.1" ;;
     github.com/goforj/metrics) echo "v0.2.0" ;;
@@ -275,7 +275,7 @@ fi
   while IFS= read -r pkg; do
     module_for_import "$pkg"
   done < "$imports_file"
-  # httpx v1 selects an older godump, so warm builds pin the release validated by the host module.
+  # Align the generated build cache with the GoDump version validated by the host module.
   echo "github.com/goforj/godump"
   # Lip Gloss v1 remains in generated framework graphs and needs the cell buffer compatible with ANSI v0.11.
   echo "github.com/charmbracelet/x/cellbuf"

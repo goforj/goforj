@@ -1,6 +1,6 @@
 module github.com/goforj/goforj
 
-go 1.26.0
+go 1.27.0
 
 require (
 	charm.land/bubbles/v2 v2.2.2
@@ -21,7 +21,7 @@ require (
 	github.com/goforj/crypt v1.2.0
 	github.com/goforj/env/v2 v2.6.1
 	github.com/goforj/execx v1.1.4
-	github.com/goforj/httpx/v2 v2.0.1
+	github.com/goforj/httpclient v0.2.0
 	github.com/goforj/queue v0.2.2
 	github.com/goforj/storage v0.14.0
 	github.com/goforj/storage/driver/localstorage v0.14.0
@@ -31,7 +31,6 @@ require (
 	github.com/goforj/web v0.6.5
 	github.com/goforj/wire v1.3.1
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
-	github.com/imroc/req/v3 v3.61.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/joho/godotenv v1.5.1
 	github.com/klauspost/compress v1.20.5
@@ -99,13 +98,14 @@ require (
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
-	github.com/goforj/godump v1.9.1 // indirect
+	github.com/goforj/godump v1.10.0 // indirect
 	github.com/goforj/str v1.3.0 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
 	github.com/google/jsonschema-go v0.4.2 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/icholy/digest v1.2.0 // indirect
+	github.com/imroc/req/v3 v3.61.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/puddle/v2 v2.2.3 // indirect

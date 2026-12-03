@@ -1,6 +1,6 @@
 module github.com/goforj/goforj/integration
 
-go 1.26.0
+go 1.27.0
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.48.0
@@ -72,7 +72,7 @@ require (
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/goforj/crypt v1.2.0 // indirect
 	github.com/goforj/env/v2 v2.6.1 // indirect
-	github.com/goforj/godump v1.9.1 // indirect
+	github.com/goforj/godump v1.10.0 // indirect
 	github.com/goforj/storage v0.14.0 // indirect
 	github.com/goforj/storage/driver/s3storage v0.14.0 // indirect
 	github.com/goforj/storage/storagecore v0.14.0 // indirect

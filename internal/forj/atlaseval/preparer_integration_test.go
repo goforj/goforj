@@ -887,8 +887,8 @@ func TestAddOutboundHTTPIntegrationVerifierCalibration(t *testing.T) {
 		evaluation:  "add-outbound-http-integration",
 		scenario:    "tax-rate-http-integration",
 		path:        "internal/taxrates/client.go",
-		old:         "httpx.GetCtx[Rate](client.http, ctx,",
-		mutant:      "httpx.GetCtx[Rate](client.http, context.Background(),",
+		old:         "client.http.Get[Rate](ctx,",
+		mutant:      "client.http.Get[Rate](context.Background(),",
 		wantFailed:  "typed-http-client",
 		wantCompile: true,
 		behavior: &evaluationBehaviorMutation{
@@ -898,8 +898,8 @@ func TestAddOutboundHTTPIntegrationVerifierCalibration(t *testing.T) {
 			wantFailed: "tax-rate-http-behavior",
 		},
 		alternates: []evaluationFileMutation{
-			{path: "internal/taxrates/client.go", old: "http *httpx.Client", replacement: "transport *httpx.Client"},
-			{path: "internal/taxrates/client.go", old: "{http: httpx.New", replacement: "{transport: httpx.New"},
+			{path: "internal/taxrates/client.go", old: "http *httpclient.Client", replacement: "transport *httpclient.Client"},
+			{path: "internal/taxrates/client.go", old: "{http: httpclient.New", replacement: "{transport: httpclient.New"},
 			{path: "internal/taxrates/client.go", old: "client.http", replacement: "client.transport"},
 		},
 	})
