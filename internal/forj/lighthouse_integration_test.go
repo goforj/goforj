@@ -16,6 +16,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -1117,6 +1118,193 @@ func TestLighthouseStorageDownloadAuthIntegration(t *testing.T) {
 	}
 	if string(body) != "alpha-download" {
 		t.Fatalf("download body = %q", string(body))
+	}
+}
+
+// TestLighthouseStorageCursorIntegration checks that each cursor command reaches S3 exactly once.
+func TestLighthouseStorageCursorIntegration(t *testing.T) {
+	const (
+		token  = "storage-cursor-token"
+		cursor = "next+/opaque="
+	)
+	requests := make(chan url.Values, 8)
+	s3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead && r.URL.Path == "/test/reports/note.txt" {
+			w.Header().Set("Content-Length", "1")
+			return
+		}
+		query := r.URL.Query()
+		if query.Get("list-type") != "2" {
+			http.Error(w, "expected ListObjectsV2", http.StatusBadRequest)
+			return
+		}
+		select {
+		case requests <- query:
+		default:
+			t.Error("too many S3 list requests")
+		}
+		w.Header().Set("Content-Type", "application/xml")
+		switch query.Get("continuation-token") {
+		case "":
+			// The provider may spend an entire page on the current folder's marker.
+			fmt.Fprintf(w, "<ListBucketResult><Contents><Key>reports/</Key><Size>0</Size></Contents><IsTruncated>true</IsTruncated><NextContinuationToken>%s</NextContinuationToken></ListBucketResult>", cursor)
+		case cursor:
+			fmt.Fprint(w, "<ListBucketResult><Contents><Key>reports/note.txt</Key><Size>4</Size></Contents><IsTruncated>false</IsTruncated></ListBucketResult>")
+		default:
+			http.Error(w, "<Error><Code>InvalidArgument</Code></Error>", http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(s3.Close)
+
+	projectDir := t.TempDir()
+	renderAppAtDir(t, projectDir)
+	if err := os.MkdirAll(filepath.Join(projectDir, "storage", "app", "private", "reports"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	envFiles := []string{filepath.Join(projectDir, ".env"), filepath.Join(projectDir, ".env.host")}
+	if err := testkit.ReplaceOrAppendEnvValues(envFiles, map[string]string{
+		"STORAGE_SUPPORTED_DRIVERS":         "local,s3",
+		"STORAGE_ARCHIVE_DRIVER":            "s3",
+		"STORAGE_ARCHIVE_BUCKET":            "test",
+		"STORAGE_ARCHIVE_REGION":            "us-east-1",
+		"STORAGE_ARCHIVE_ENDPOINT":          s3.URL,
+		"STORAGE_ARCHIVE_ACCESS_KEY_ID":     "test",
+		"STORAGE_ARCHIVE_SECRET_ACCESS_KEY": "test",
+		"STORAGE_ARCHIVE_USE_PATH_STYLE":    "true",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(testkit.EnsureIntegrationForjBinary(t), "generate", "--storage")
+	cmd.Dir = projectDir
+	cmd.Env = testkit.IntegrationGoProcessEnv(t, nil)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generate S3 storage: %v\n%s", err, out)
+	}
+	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build app with S3 storage")
+	_, port, _ := net.SplitHostPort(findFreeAddr(t))
+	server, baseURL := startAppServer(t, projectDir, binPath, port, token)
+	defer func() {
+		stopProcAsync(t, "server", server, time.Second)
+		if t.Failed() {
+			t.Log(server.Output())
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := waitForServerReady(ctx, baseURL, token, 10*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if err := waitForAgents(ctx, baseURL, token, []string{"http"}, 3*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	conn := dialWS(t, baseURL, "/lighthouse/ws/console", token)
+	defer conn.Close()
+	if err := conn.SetReadDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		id, disk, cursor, wantCursor string
+		limit                        int
+		wantPath                     string
+		wantError                    string
+		command                      string
+	}{
+		{id: "first", disk: "archive", limit: 0, wantCursor: cursor},
+		{id: "next", disk: "archive", cursor: cursor, limit: 2000, wantPath: "reports/note.txt"},
+		{id: "expired", disk: "archive", cursor: "expired", limit: 100, wantError: "InvalidArgument"},
+		{id: "local", disk: "default", limit: 100},
+		{id: "local-token", disk: "default", cursor: cursor, limit: 100, wantError: "does not support cursor pagination"},
+		{id: "rename-folder-with-matching-file", disk: "archive", command: "storage:move", wantError: "resolves to a different entry type"},
+		{id: "delete-folder-with-matching-file", disk: "archive", command: "storage:delete", wantError: "resolves to a different entry type"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			command := tc.command
+			params := map[string]any{"disk": tc.disk}
+			if command == "" {
+				command = "storage:list"
+				params["path"] = "reports"
+				params["cursor"] = tc.cursor
+				params["limit"] = tc.limit
+			} else {
+				params["is_dir"] = true
+				if command == "storage:move" {
+					params["from"] = "reports/note.txt"
+					params["to"] = "reports/renamed"
+				} else {
+					params["path"] = "reports/note.txt"
+				}
+			}
+			if err := conn.WriteJSON(map[string]any{
+				"type": "command", "id": tc.id, "destination": "http",
+				"payload": map[string]any{"name": command, "params": params},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			var msg struct {
+				ReplyTo string `json:"reply_to"`
+				Payload struct {
+					OK    bool   `json:"ok"`
+					Error string `json:"error"`
+					Data  struct {
+						NextCursor *string `json:"next_cursor"`
+						Entries    []struct {
+							Path string `json:"path"`
+						} `json:"entries"`
+					} `json:"data"`
+				} `json:"payload"`
+			}
+			for msg.ReplyTo != tc.id {
+				if err := conn.ReadJSON(&msg); err != nil {
+					t.Fatal(err)
+				}
+			}
+			switch {
+			case tc.wantError != "":
+				if msg.Payload.OK || !strings.Contains(msg.Payload.Error, tc.wantError) {
+					t.Fatalf("expected %q, got %+v", tc.wantError, msg.Payload)
+				}
+			case !msg.Payload.OK:
+				t.Fatalf("list failed: %s", msg.Payload.Error)
+			case tc.disk == "default":
+				if msg.Payload.Data.NextCursor != nil {
+					t.Fatal("local disk advertised cursor paging")
+				}
+			default:
+				data := msg.Payload.Data
+				if data.NextCursor == nil || *data.NextCursor != tc.wantCursor {
+					t.Fatalf("unexpected next cursor: %v", data.NextCursor)
+				}
+				if tc.wantPath == "" {
+					if len(data.Entries) != 0 {
+						t.Fatalf("folder marker appeared in results: %+v", data.Entries)
+					}
+				} else if len(data.Entries) != 1 || data.Entries[0].Path != tc.wantPath {
+					t.Fatalf("expected %q, got %+v", tc.wantPath, data.Entries)
+				}
+			}
+			if tc.disk == "archive" && command == "storage:list" {
+				select {
+				case query := <-requests:
+					wantLimit := "100"
+					if tc.limit > 1000 {
+						wantLimit = "1000"
+					}
+					if query.Get("prefix") != "reports/" || query.Get("delimiter") != "/" ||
+						query.Get("continuation-token") != tc.cursor || query.Get("max-keys") != wantLimit {
+						t.Fatalf("unexpected S3 list query: %v", query)
+					}
+				default:
+					t.Fatal("S3 did not receive a list request")
+				}
+			}
+			select {
+			case query := <-requests:
+				t.Fatalf("unexpected extra S3 list request: %v", query)
+			default:
+			}
+		})
 	}
 }
 
