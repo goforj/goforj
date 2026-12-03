@@ -69,6 +69,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -117,13 +119,13 @@ func TestGeneratedAccessors(t *testing.T) {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
 
-	if err := mgr.Default().Put("default.txt", []byte("default")); err != nil {
+	if err := mgr.Default().Put(t.Context(), "default.txt", []byte("default")); err != nil {
 		t.Fatalf("default Put returned error: %v", err)
 	}
-	if err := mgr.Public().Put("public.txt", []byte("public")); err != nil {
+	if err := mgr.Public().Put(t.Context(), "public.txt", []byte("public")); err != nil {
 		t.Fatalf("public Put returned error: %v", err)
 	}
-	if err := mgr.Avatars().Put("avatar.txt", []byte("avatar")); err != nil {
+	if err := mgr.Avatars().Put(t.Context(), "avatar.txt", []byte("avatar")); err != nil {
 		t.Fatalf("avatars Put returned error: %v", err)
 	}
 
@@ -164,11 +166,24 @@ func TestGeneratedAccessors(t *testing.T) {
 		observed = append(observed, event.Disk+":"+event.Operation+":"+event.Driver)
 	}))
 
-	if _, err := mgr.Public().Get("public.txt"); err != nil {
+	if _, err := mgr.Public().Get(t.Context(), "public.txt"); err != nil {
 		t.Fatalf("observer Get returned error: %v", err)
 	}
 	if len(observed) == 0 {
 		t.Fatal("expected observer to capture storage operations")
+	}
+
+	if err := storage.WriteStream(t.Context(), mgr.Public(), "stream.txt", strings.NewReader("streamed")); err != nil {
+		t.Fatalf("observed WriteStream: %v", err)
+	}
+	got, err := storage.GetWithLimit(t.Context(), mgr.Public(), "stream.txt", 8)
+	if err != nil || string(got) != "streamed" {
+		t.Fatalf("observed GetWithLimit = %q, %v", got, err)
+	}
+	for _, event := range []string{"public:write_stream:local", "public:read_stream:local"} {
+		if !slices.Contains(observed, event) {
+			t.Errorf("storage observer events = %v, want %q", observed, event)
+		}
 	}
 
 	t.Run("manager close is idempotent and deduplicates shared disks", func(t *testing.T) {
@@ -317,7 +332,7 @@ func TestObserverChain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
-	if err := mgr.Public().Put("public.txt", []byte("hello")); err != nil {
+	if err := mgr.Public().Put(t.Context(), "public.txt", []byte("hello")); err != nil {
 		t.Fatalf("prime public disk: %v", err)
 	}
 
@@ -340,7 +355,7 @@ func TestObserverChain(t *testing.T) {
 		}
 	}))
 
-	if _, err := mgr.Public().Get("public.txt"); err != nil {
+	if _, err := mgr.Public().Get(t.Context(), "public.txt"); err != nil {
 		t.Fatalf("public Get returned error: %v", err)
 	}
 	if metricsOps != 1 {

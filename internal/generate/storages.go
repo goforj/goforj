@@ -498,6 +498,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -994,6 +995,22 @@ func (s *observedStorage) Put(ctx context.Context, p string, contents []byte) er
 	start := time.Now()
 	err := s.inner.Put(ctx, p, contents)
 	s.observe(ctx, "put", p, start, err)
+	return err
+}
+
+// ReadStream forwards a logical stream and records errors from opening it.
+func (s *observedStorage) ReadStream(ctx context.Context, p string) (io.ReadCloser, error) {
+	start := time.Now()
+	reader, err := storage.ReadStream(ctx, s.inner, p)
+	s.observe(ctx, "read_stream", p, start, err)
+	return reader, err
+}
+
+// WriteStream preserves the driver's write capability and records the transfer result.
+func (s *observedStorage) WriteStream(ctx context.Context, p string, src io.Reader) error {
+	start := time.Now()
+	err := storage.WriteStream(ctx, s.inner, p, src)
+	s.observe(ctx, "write_stream", p, start, err)
 	return err
 }
 

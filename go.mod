@@ -23,10 +23,10 @@ require (
 	github.com/goforj/execx v1.1.4
 	github.com/goforj/httpx/v2 v2.0.1
 	github.com/goforj/queue v0.2.2
-	github.com/goforj/storage v0.6.1
-	github.com/goforj/storage/driver/localstorage v0.6.1
-	github.com/goforj/storage/driver/s3storage v0.6.1
-	github.com/goforj/storage/storagecore v0.6.1
+	github.com/goforj/storage v0.14.0
+	github.com/goforj/storage/driver/localstorage v0.14.0
+	github.com/goforj/storage/driver/s3storage v0.14.0
+	github.com/goforj/storage/storagecore v0.14.0
 	github.com/goforj/str/v2 v2.0.1
 	github.com/goforj/web v0.6.5
 	github.com/goforj/wire v1.3.1
@@ -70,7 +70,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sso v1.39.5 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.44.5 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.0 // indirect
-	github.com/aws/smithy-go v1.28.9 // indirect
+	github.com/aws/smithy-go v1.28.10 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect

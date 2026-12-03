@@ -76,14 +76,14 @@ require (
 	golang.org/x/net v0.62.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
-	github.com/goforj/storage v0.6.1
-	github.com/goforj/storage/driver/ftpstorage v0.6.1
-	github.com/goforj/storage/driver/gcsstorage v0.6.1
-	github.com/goforj/storage/driver/localstorage v0.6.1
-	github.com/goforj/storage/driver/memorystorage v0.6.1
-	github.com/goforj/storage/driver/redisstorage v0.6.1
-	github.com/goforj/storage/driver/s3storage v0.6.1
-	github.com/goforj/storage/driver/sftpstorage v0.6.1
+	github.com/goforj/storage v0.14.0
+	github.com/goforj/storage/driver/ftpstorage v0.14.0
+	github.com/goforj/storage/driver/gcsstorage v0.14.0
+	github.com/goforj/storage/driver/localstorage v0.14.0
+	github.com/goforj/storage/driver/memorystorage v0.14.0
+	github.com/goforj/storage/driver/redisstorage v0.14.0
+	github.com/goforj/storage/driver/s3storage v0.14.0
+	github.com/goforj/storage/driver/sftpstorage v0.14.0
 	github.com/goforj/str/v2 v2.0.1
 )
 `
@@ -175,13 +175,25 @@ func TestGeneratedCacheSmoke(t *testing.T) {
 
 const storageGeneratorSmokeTestSource = `package storages
 
-import "testing"
+import (
+	"context"
+	"testing"
+)
 
 func TestGeneratedStorageSmoke(t *testing.T) {
 	mgr, err := NewManager()
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
+
+	t.Cleanup(func() {
+		if err := mgr.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		if _, err := mgr.redis.Get(context.Background(), "smoke/redis.txt"); err == nil {
+			t.Error("Redis disk still accepts reads after manager shutdown")
+		}
+	})
 
 	names := []string{
 		"default",
