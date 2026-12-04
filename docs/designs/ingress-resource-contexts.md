@@ -25,12 +25,12 @@ func showProduct(r *http.Request) error {
 	return renderProduct(r.Context(), r.Cache())
 }
 
-func handleExport(ctx *jobs.Context, message queue.Message) error {
-	return processExport(ctx, message, ctx.Queues().Named("exports"))
+func handleExport(j *jobs.Context, message queue.Message) error {
+	return processExport(j, message, j.Queues().Named("exports"))
 }
 
-func (c *WarmCacheCommand) Run(ctx *cmd.Context) error {
-	return c.warm(ctx, ctx.Cache())
+func (w *WarmCacheCommand) Run(c *cmd.Context) error {
+	return w.warm(c, c.Cache())
 }
 ```
 
