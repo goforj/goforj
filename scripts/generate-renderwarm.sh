@@ -172,7 +172,7 @@ override_version_for_module() {
     github.com/goforj/null/v6) echo "v6.0.2" ;;
     github.com/goforj/queue) echo "v0.2.2" ;;
     github.com/goforj/scheduler/v2) echo "v2.3.0" ;;
-    github.com/goforj/web) echo "v0.6.8-0.20261204200542-6767f725a038" ;;
+    github.com/goforj/web) echo "v0.6.8-0.20261204201636-265ce6af5542" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
     github.com/labstack/echo/v5) echo "v5.4.7" ;;

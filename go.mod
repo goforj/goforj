@@ -28,7 +28,7 @@ require (
 	github.com/goforj/storage/driver/s3storage v0.15.0
 	github.com/goforj/storage/storagecore v0.15.0
 	github.com/goforj/str/v2 v2.0.1
-	github.com/goforj/web v0.6.8-0.20261204200542-6767f725a038
+	github.com/goforj/web v0.6.8-0.20261204201636-265ce6af5542
 	github.com/goforj/wire v1.3.1
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jackc/pgx/v5 v5.13.0

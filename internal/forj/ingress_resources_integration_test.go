@@ -343,6 +343,9 @@ func TestIngressResources(t *testing.T) {
 	defer cancelHandler()
 	adapted := http.AdaptHandler(func(r *http.Request) error {
 		if err := probe.Check(r); err != nil { return err }
+		if native, ok := echoweb.UnwrapContext(r); !ok || native == nil {
+			return errors.New("typed request lost its native Echo context")
+		}
 		if r.Context().Done() != middlewareContext.Done() || web.RawRequest(r).Context().Done() != request.Context().Done() {
 			return errors.New("request lost the middleware context or raw request")
 		}
@@ -414,3 +417,51 @@ func TestIngressResources(t *testing.T) {
 	if !a.RootCmd().IngressProbe.Ran() { t.Fatal("command did not run") }
 }
 `
+
+// TestRemoveCacheWithIngressCarriers protects owner code and allows removing an unused Cache.
+func TestRemoveCacheWithIngressCarriers(t *testing.T) {
+	root := t.TempDir()
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{
+		Config: project.Config{
+			ProjectName: "Ingress Cache Removal", GoModuleName: "example.com/ingressremoval",
+			Render: project.RenderConfig{Components: project.Components{CLI: true, Cache: true}},
+		},
+	})
+
+	config := readRenderedFile(t, root, ".goforj.yml")
+	writeIngressFixture(t, root, ".goforj.yml", strings.Replace(config, ", cache]", "]", 1))
+	testingEnv := readRenderedFile(t, root, ".env.testing")
+	var kept []string
+	for _, line := range strings.Split(testingEnv, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "CACHE_") {
+			kept = append(kept, line)
+		}
+	}
+	writeIngressFixture(t, root, ".env.testing", strings.Join(kept, "\n"))
+
+	const owner = "app/uses_cache.go"
+	writeIngressFixture(t, root, owner, "package app\nimport \"example.com/ingressremoval/internal/cmd\"\nfunc useCache(c *cmd.Context) error { return c.Cache().Delete(\"probe\") }\n")
+	render := func() ([]byte, error) {
+		command := exec.CommandContext(t.Context(), testkit.EnsureIntegrationForjBinary(t), "render")
+		command.Dir = root
+		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+		return command.CombinedOutput()
+	}
+	if output, err := render(); err == nil || !strings.Contains(string(output), owner) {
+		t.Fatalf("expected the owner source to block removal: %v\n%s", err, output)
+	}
+	manager := filepath.Join(root, "internal/caches/manager_gen.go")
+	if _, err := os.Stat(manager); err != nil {
+		t.Fatalf("Cache manager must survive rejected removal: %v", err)
+	}
+
+	if err := os.Remove(filepath.Join(root, owner)); err != nil {
+		t.Fatal(err)
+	}
+	if output, err := render(); err != nil {
+		t.Fatalf("remove unused Cache: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(manager); !os.IsNotExist(err) {
+		t.Fatalf("Cache manager remains after removal: %v", err)
+	}
+}

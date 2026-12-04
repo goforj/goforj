@@ -31,12 +31,13 @@ type cacheOwnerSourceInspection struct {
 
 // cacheOwnerDependencySearch follows only project packages reachable from one App ownership root.
 type cacheOwnerDependencySearch struct {
-	workspace       projectRenderWorkspace
-	modulePath      string
-	excludedPaths   []cacheOwnerExcludedPath
-	frameworkPaths  map[string]bool
-	packageStates   map[string]bool
-	pendingPackages []string
+	workspace         projectRenderWorkspace
+	modulePath        string
+	excludedPaths     []cacheOwnerExcludedPath
+	frameworkPaths    map[string]bool
+	checkIngressCache bool
+	packageStates     map[string]bool
+	pendingPackages   []string
 }
 
 // cacheOwnerDependencySearch builds a project-local import search without invoking the Go toolchain.
@@ -171,7 +172,10 @@ func (s *cacheOwnerDependencySearch) inspectSource(logical string, physical stri
 	if err != nil {
 		return cacheOwnerSourceInspection{}, fmt.Errorf("parse Cache owner source %s: %w", logical, err)
 	}
-	inspection := cacheOwnerSourceInspection{dependsOnCache: cacheGoFileDependsOnGeneratedAPI(logical, file)}
+	inspection := cacheOwnerSourceInspection{
+		dependsOnCache: cacheGoFileDependsOnGeneratedAPI(logical, file) ||
+			(s.checkIngressCache && cacheGoFileUsesIngressCache(file, s.modulePath)),
+	}
 	for _, imported := range file.Imports {
 		importPath, ok := cacheImportPath(imported.Path.Value)
 		if !ok {
