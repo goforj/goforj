@@ -31,7 +31,7 @@ Each carrier exposes the App's existing resource accessors.
 | Search | `Searches()` |
 | Storage | `Storage()` |
 
-Every App has a logger. The Project emits the other accessors when it generates their resource family. If a family is available in the Project and the current App has it disabled, its accessors return nil. Each carrier returns the concrete managers that its App already builds. For example, `Queues().Exports()` uses the generated queue accessor. `Queue()` calls the manager's `Default()` method.
+Every App has a logger. The Project emits the other accessors when it generates their resource family. If a family is available in the Project and the current App has it disabled, its accessors return nil. Each carrier returns the concrete managers that its App already builds. For example, `Queues().Exports()` uses the generated queue accessor. `Queue()` calls the manager's `Default()` method. `Cache()` returns a handle bound to the current HTTP request, job attempt, or command. That handle uses the app's existing cache store and carries cancellation and deadlines into cache operations.
 
 An HTTP controller can adapt a typed handler to `web.Handler` when it registers a route. A job can adapt its typed handler to the queue callback at registration. The CLI binds `*cmd.Context` alongside the standard context when it runs a command. The existing callback signatures remain supported.
 
