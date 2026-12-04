@@ -1,171 +1,80 @@
 <template>
-  <div>
-    <section class="mb-6">
-      <Card class="card-texture dashboard-card">
-        <CardHeader class="mb-3">
-          <template #title>
-            <div class="flex items-center gap-2">
-              <Package class="h-4 w-4 text-chart-1" />
-              <CardTitle>About</CardTitle>
+  <div class="dashboard">
+    <header class="dashboard-heading">
+      <div>
+        <h1 class="workspace-heading">{{ about.environment.app_name || "Dashboard" }}</h1>
+        <p v-if="about.environment.module" class="workspace-caption font-mono">{{ about.environment.module }}</p>
+      </div>
+      <Button as-child variant="outline" size="sm">
+        <RouterLink to="/inspect/requests">Inspect requests <ArrowRight class="size-4" /></RouterLink>
+      </Button>
+    </header>
+
+    <dl class="dashboard-facts">
+      <div>
+        <dt>Environment</dt>
+        <dd>{{ about.environment.environment || "Unknown" }}</dd>
+        <dd class="dashboard-fact-note">{{ about.network.app_url || "No App URL configured" }}</dd>
+      </div>
+      <div>
+        <dt>Connected agents</dt>
+        <dd>{{ state.agents.length }}</dd>
+      </div>
+      <div>
+        <dt>Go</dt>
+        <dd>{{ about.environment.go_version || "Unknown" }}</dd>
+      </div>
+      <div>
+        <dt>GoForj scaffold</dt>
+        <dd>{{ about.environment.goforj_version || "Unknown" }}</dd>
+        <dd v-if="about.build.wire_generated" class="dashboard-fact-note">Wire {{ about.build.wire_generated }}</dd>
+      </div>
+    </dl>
+
+    <section class="dashboard-resources">
+      <h2>Connected resources</h2>
+      <p v-if="!primitiveSections.length" class="text-sm text-muted">No resources reported.</p>
+      <div v-else class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        <section v-for="section in primitiveSections" :key="section.title" class="dashboard-resource">
+          <h3>
+            <component :is="sectionIcon(section.title)" class="size-4 shrink-0" aria-hidden="true" />
+            {{ section.title }}
+          </h3>
+          <dl class="divide-y divide-divider">
+            <div v-for="connection in section.connections" :key="connection.name" class="dashboard-connection">
+              <dt>{{ connection.name }} <span v-if="connection.is_default">Default</span></dt>
+              <dd>{{ formatConnectionDetails(connection.details) }}</dd>
             </div>
-          </template>
-        </CardHeader>
-        <CardContent>
-          <div class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            <div class="rounded-md border border-border/60 bg-muted/20 px-2.5 py-2">
-              <div class="flex items-start gap-2.5">
-                <Package class="mt-0.5 h-4 w-4 text-chart-1" />
-                <div>
-                  <p class="text-[10px] uppercase tracking-[0.2em] text-muted">Project</p>
-                  <p class="mt-0.5 text-sm font-semibold text-foreground">{{ about.environment.app_name || "Unknown" }}</p>
-                  <p class="mt-0.5 text-[11px] text-muted break-all">{{ about.environment.module || "No module configured" }}</p>
-                </div>
-              </div>
-            </div>
-            <div class="rounded-md border border-border/60 bg-muted/20 px-2.5 py-2">
-              <div class="flex items-start gap-2.5">
-                <Cpu class="mt-0.5 h-4 w-4 text-chart-3" />
-                <div>
-                  <p class="text-[10px] uppercase tracking-[0.2em] text-muted">Environment</p>
-                  <p class="mt-0.5 text-sm font-semibold text-foreground">{{ about.environment.environment || "Unknown" }}</p>
-                  <p class="mt-0.5 text-[11px] text-muted">Go {{ about.environment.go_version || "unknown" }}</p>
-                </div>
-              </div>
-            </div>
-            <div class="rounded-md border border-border/60 bg-muted/20 px-2.5 py-2">
-              <div class="flex items-start gap-2.5">
-                <Blocks class="mt-0.5 h-4 w-4 text-chart-2" />
-                <div>
-                  <p class="text-[10px] uppercase tracking-[0.2em] text-muted">Framework</p>
-                  <p class="mt-0.5 text-sm font-semibold text-foreground">{{ about.environment.goforj_version || "Unknown" }}</p>
-                  <p class="mt-0.5 text-[11px] text-muted">Wire {{ about.build.wire_generated || "unknown" }}</p>
-                </div>
-              </div>
-            </div>
-            <div class="rounded-md border border-border/60 bg-muted/20 px-2.5 py-2">
-              <div class="flex items-start gap-2.5">
-                <Globe class="mt-0.5 h-4 w-4 text-chart-4" />
-                <div>
-                  <p class="text-[10px] uppercase tracking-[0.2em] text-muted">Runtime</p>
-                  <p class="mt-0.5 text-sm font-semibold text-foreground">{{ state.agents.length }} connected agent{{ state.agents.length === 1 ? "" : "s" }}</p>
-                  <p class="mt-0.5 text-[11px] text-muted">{{ about.network.app_url || "No app URL configured" }}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="mt-2.5">
-            <p class="text-[10px] uppercase tracking-[0.2em] text-muted">Enabled Components</p>
-            <div class="mt-1 flex flex-wrap gap-1">
-              <span
-                v-for="component in about.build.components"
-                :key="component"
-                class="rounded-full border border-border/70 bg-muted/30 px-2 py-0.5 text-[10px] text-foreground"
-              >
-                {{ component }}
-              </span>
-              <span
-                v-if="about.build.components.length === 0"
-                class="text-xs text-muted"
-              >
-                No components reported.
-              </span>
-            </div>
-          </div>
-          <div class="mt-2.5 columns-1 [column-gap:0.5rem] lg:columns-2 xl:columns-3 2xl:columns-4">
-            <section
-              v-for="section in primitiveSections"
-              :key="section.title"
-              class="mb-2 inline-block w-full break-inside-avoid overflow-hidden rounded-md border border-border/60 bg-muted/10"
-            >
-              <div class="flex items-center justify-between gap-2.5 border-b border-border/60 px-2 py-1.5">
-                <div class="flex items-center gap-2">
-                  <component :is="sectionIcon(section.title)" class="h-3.5 w-3.5 text-chart-1" />
-                  <h3 class="text-[12px] font-semibold text-foreground">{{ section.title }}</h3>
-                </div>
-                <p class="text-[10px] text-muted">
-                  {{ section.connections.length }} instance{{ section.connections.length === 1 ? "" : "s" }}
-                </p>
-              </div>
-              <div class="divide-y divide-border/50">
-                <div
-                  v-for="connection in section.connections"
-                  :key="section.title + connection.name"
-                  class="bg-background/35 px-2 py-1.5 text-xs"
-                >
-                  <div class="flex items-start gap-2">
-                    <div class="min-w-0 shrink-0 basis-28">
-                      <div class="flex flex-wrap items-center gap-1">
-                        <span class="text-[12px] font-semibold text-foreground">{{ connection.name }}</span>
-                        <span
-                          v-if="connection.is_default"
-                          class="rounded-full border border-chart-2/35 bg-chart-2/10 px-1 py-0.5 text-[8px] uppercase tracking-[0.15em] text-chart-2"
-                        >
-                          Default
-                        </span>
-                      </div>
-                    </div>
-                    <p class="min-w-0 flex-1 text-[10px] leading-4 text-muted">
-                      {{ formatConnectionDetails(connection.details) }}
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-        </CardContent>
-      </Card>
+          </dl>
+        </section>
+      </div>
     </section>
 
-    <section class="grid gap-4 lg:grid-cols-3">
-      <Card class="card-texture dashboard-card dashboard-card-hero">
-        <CardHeader class="mb-3">
-          <template #title>
-            <div class="flex items-center gap-3">
-              <div class="dashboard-stat-icon dashboard-stat-icon-jobs">
-                <Server class="h-4 w-4" />
-              </div>
-              <div>
-                <p class="text-[10px] uppercase tracking-[0.2em] text-muted">Jobs</p>
-                <CardTitle>Queue totals</CardTitle>
-              </div>
-            </div>
-          </template>
+    <section class="grid gap-4 lg:grid-cols-3" aria-label="Runtime activity">
+      <Card class="card-texture">
+        <CardHeader>
+          <template #title><CardTitle>Job queues</CardTitle></template>
         </CardHeader>
-        <CardContent class="flex h-full flex-col">
-          <div class="flex flex-wrap gap-2">
-            <span class="dashboard-metric-chip dashboard-metric-chip-pending">
-              <span class="dashboard-metric-dot dashboard-metric-dot-pending" />
-              Pending {{ jobTotals.pending }}
-            </span>
-            <span class="dashboard-metric-chip dashboard-metric-chip-active">
-              <span class="dashboard-metric-dot dashboard-metric-dot-active" />
-              Active {{ jobTotals.active }}
-            </span>
-            <span class="dashboard-metric-chip dashboard-metric-chip-scheduled">
-              <span class="dashboard-metric-dot dashboard-metric-dot-scheduled" />
-              Scheduled {{ jobTotals.scheduled }}
-            </span>
-            <span class="dashboard-metric-chip dashboard-metric-chip-retry">
-              <span class="dashboard-metric-dot dashboard-metric-dot-retry" />
-              Retry {{ jobTotals.retry }}
-            </span>
+        <dl class="dashboard-queues">
+          <div v-for="(value, label) in jobTotals" :key="label">
+            <dt>{{ label }}</dt>
+            <dd>{{ value }}</dd>
           </div>
-          <div class="mt-3 flex flex-wrap gap-2">
-            <span class="dashboard-metric-chip dashboard-metric-chip-processed">
-              <CheckCircle2 class="h-3.5 w-3.5 text-chart-3" />
-              Processed {{ jobTotals.processed }}
-            </span>
-            <span class="dashboard-metric-chip dashboard-metric-chip-failed">
-              <CircleX class="h-3.5 w-3.5 text-chart-5" />
-              Failed {{ jobTotals.failed }}
-            </span>
-          </div>
-        </CardContent>
+        </dl>
+        <RouterLink to="/queues" class="mt-4 inline-flex items-center gap-1 text-xs font-medium text-chart-2">
+          View queues <ArrowRight class="size-3.5" />
+        </RouterLink>
       </Card>
-
       <RoutesSummaryCard :routes="state.routes" detail-to="/routes" />
       <SchedulesSummaryCard :schedules="state.schedules" detail-to="/schedules" />
     </section>
+
+    <details v-if="about.build.components.length" class="dashboard-components">
+      <summary>Enabled components</summary>
+      <ul class="mt-3 flex flex-wrap gap-2">
+        <li v-for="component in about.build.components" :key="component">{{ component }}</li>
+      </ul>
+    </details>
   </div>
 </template>
 
@@ -173,9 +82,9 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useLighthouseStore } from "../stores/lighthouse";
 import { lighthousePath } from "../lib/base-path";
-import { Blocks, Boxes, CheckCircle2, CircleX, Cpu, Database, Globe, HardDrive, Mail, Package, Server, Workflow } from "lucide-vue-next";
+import { ArrowRight, Boxes, Database, HardDrive, Mail, Package, Server, Workflow } from "lucide-vue-next";
 import Card from "../components/ui/card/Card.vue";
-import CardContent from "../components/ui/card/CardContent.vue";
+import Button from "../components/ui/button/Button.vue";
 import CardHeader from "../components/ui/card/CardHeader.vue";
 import CardTitle from "../components/ui/card/CardTitle.vue";
 import RoutesSummaryCard from "../components/RoutesSummaryCard.vue";
@@ -292,80 +201,128 @@ watch(
 </script>
 
 <style scoped>
-.dashboard-card {
-  position: relative;
+.dashboard {
+  display: grid;
+  gap: 1.25rem;
+}
+
+.dashboard-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.dashboard-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1px;
   overflow: hidden;
-  animation: dashFade 220ms ease-out both;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--divider);
 }
 
-.dashboard-card-hero {
-  min-height: 190px;
+.dashboard-facts > div {
+  min-width: 0;
+  padding: 0.875rem 1rem;
+  background: var(--card);
+  overflow-wrap: anywhere;
 }
 
-.dashboard-card:nth-of-type(1) { animation-delay: 0ms; }
-.dashboard-card:nth-of-type(2) { animation-delay: 60ms; }
-.dashboard-card:nth-of-type(3) { animation-delay: 120ms; }
+.dashboard-facts dt,
+.dashboard-queues dt {
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
 
-.dashboard-stat-icon {
-  display: inline-flex;
+.dashboard-facts dd {
+  margin: 0.25rem 0;
+  font: 600 1.25rem/1.3 var(--font-display);
+}
+
+.dashboard-facts .dashboard-fact-note,
+.dashboard-connection dd {
+  color: var(--muted-foreground);
+  font: 400 0.6875rem/1.55 var(--font-mono);
+}
+
+.dashboard-resources h2 {
+  margin-bottom: 0.75rem;
+  font: 600 1.125rem/1.3 var(--font-display);
+}
+
+.dashboard-resource {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.dashboard-resource h3 {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: 0.75rem;
-  border: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
-  background: color-mix(in oklab, var(--muted) 35%, transparent);
-  color: var(--foreground);
-  box-shadow: inset 0 1px 0 color-mix(in oklab, white 8%, transparent);
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  border-bottom: 1px solid var(--divider);
+  background: var(--secondary);
+  font-size: 0.8125rem;
+  font-weight: 600;
 }
 
-.dashboard-stat-icon-jobs {
-  color: color-mix(in oklab, var(--chart-1) 82%, var(--foreground));
-  background: color-mix(in oklab, var(--chart-1) 16%, transparent);
+.dashboard-resource h3 svg {
+  color: var(--muted-foreground);
 }
 
-.dashboard-metric-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  border-radius: 999px;
-  border: 1px solid color-mix(in oklab, var(--border) 68%, transparent);
-  background: color-mix(in oklab, var(--background) 72%, transparent);
-  padding: 0.38rem 0.7rem;
-  font-size: 11px;
-  line-height: 1;
-  color: var(--foreground);
-  white-space: nowrap;
+.dashboard-connection {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.625rem 0.875rem;
+  overflow-wrap: anywhere;
 }
 
-.dashboard-metric-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  flex: 0 0 auto;
+.dashboard-connection dt {
+  font-size: 0.8125rem;
+  font-weight: 500;
 }
 
-.dashboard-metric-dot-pending { background: var(--chart-1); }
-.dashboard-metric-dot-active { background: var(--chart-3); }
-.dashboard-metric-dot-scheduled { background: var(--chart-4); }
-.dashboard-metric-dot-retry { background: var(--chart-2); }
-
-.dashboard-metric-chip-processed {
-  border-color: color-mix(in oklab, var(--chart-3) 35%, var(--border));
+.dashboard-connection dt span {
+  margin-left: 0.375rem;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+  font-weight: 400;
 }
 
-.dashboard-metric-chip-failed {
-  border-color: color-mix(in oklab, var(--chart-5) 35%, var(--border));
+.dashboard-queues {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  text-transform: capitalize;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .dashboard-card {
-    animation: none;
-  }
+.dashboard-queues dd {
+  font: 500 0.875rem/1.5 var(--font-mono);
 }
 
-@keyframes dashFade {
-  from { opacity: 0; transform: translateY(6px); }
-  to { opacity: 1; transform: translateY(0); }
+.dashboard-components {
+  border-top: 1px solid var(--divider);
+  padding-block: 0.875rem;
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.dashboard-components summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.dashboard-components li {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--divider);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
 }
 </style>

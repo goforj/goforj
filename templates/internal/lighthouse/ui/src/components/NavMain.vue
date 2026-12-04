@@ -5,7 +5,7 @@
       <SidebarMenu>
         <SidebarMenuItem v-for="item in section.items" :key="item.title">
           <SidebarMenuButton as-child :is-active="isRouteActive(item.url)" :tooltip="item.title">
-            <RouterLink :to="item.url">
+            <RouterLink :to="item.url" @click="setOpenMobile(false)">
               <component :is="item.icon" v-if="item.icon" />
               <span>{{ item.title }}</span>
             </RouterLink>
@@ -18,7 +18,7 @@
 
 <script setup lang="ts">
 import { RouterLink, useRoute } from "vue-router";
-import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "./ui/sidebar";
+import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from "./ui/sidebar";
 
 type NavItem = {
   title: string;
@@ -36,11 +36,9 @@ defineProps<{
 }>();
 
 const route = useRoute();
+const { setOpenMobile } = useSidebar();
 
 const isRouteActive = (url: string) => {
-  if (url === "/") {
-    return route.path === "/";
-  }
-  return route.path.startsWith(url);
+  return route.path === url;
 };
 </script>
