@@ -277,6 +277,8 @@ fi
   done < "$imports_file"
   # Align the generated build cache with the GoDump version validated by the host module.
   echo "github.com/goforj/godump"
+  # Keep the Storage core on the same revision as the root when warming generated builds.
+  echo "github.com/goforj/storage/storagecore"
   # Lip Gloss v1 remains in generated framework graphs and needs the cell buffer compatible with ANSI v0.11.
   echo "github.com/charmbracelet/x/cellbuf"
   echo "google.golang.org/grpc"
