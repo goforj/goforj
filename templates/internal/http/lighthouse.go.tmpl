@@ -572,53 +572,47 @@ func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName str
 	var (
 		entries    []storage.Entry
 		hasMore    bool
-		pageErr    error
 		nextCursor *string
 	)
 	if offset < 0 {
 		offset = 0
 	}
 	// An empty cursor requests the first provider page. An omitted cursor keeps offset paging.
-	cursorDisk, supportsCursor := disk.(storage.CursorStorage)
-	if cursor != nil && supportsCursor {
-		if limit <= 0 {
-			limit = 100
+	if cursor != nil {
+		cursorLimit := limit
+		if cursorLimit <= 0 {
+			cursorLimit = 100
 		}
-		limit = min(limit, 1000)
-		page, err := cursorDisk.ListCursorPage(ctx, currentPath, *cursor, limit)
-		if err != nil {
+		cursorLimit = min(cursorLimit, 1000)
+		page, err := storage.ListCursorPage(ctx, disk, currentPath, *cursor, cursorLimit)
+		switch {
+		case err == nil:
+			entries = page.Entries
+			nextCursor = &page.NextCursor
+			hasMore = page.NextCursor != ""
+			offset = 0
+			limit = cursorLimit
+		case !errors.Is(err, storage.ErrUnsupported):
 			return nil, err
+		case *cursor != "":
+			return nil, fmt.Errorf("storage: disk %q does not support cursor pagination", selectedDisk)
 		}
-		entries = page.Entries
-		nextCursor = &page.NextCursor
-		hasMore = page.NextCursor != ""
-		offset = 0
-	} else if cursor != nil && *cursor != "" {
-		return nil, fmt.Errorf("storage: disk %q does not support cursor pagination", selectedDisk)
-	} else if limit > 0 {
-		var page storage.ListPageResult
-		page, pageErr = storageListPage(ctx, disk, currentPath, offset, limit)
-		if pageErr == nil {
+	}
+	if nextCursor == nil {
+		if limit > 0 {
+			page, err := storage.ListPage(ctx, disk, currentPath, offset, limit)
+			if err != nil {
+				return nil, err
+			}
 			entries = page.Entries
 			hasMore = page.HasMore
 			offset = page.Offset
 			limit = page.Limit
 		} else {
-			entries, err = storageList(ctx, disk, currentPath)
+			entries, err = disk.List(ctx, currentPath)
 			if err != nil {
 				return nil, err
 			}
-			if offset > len(entries) {
-				offset = len(entries)
-			}
-			end := offset + min(limit, len(entries)-offset)
-			hasMore = end < len(entries)
-			entries = entries[offset:end]
-		}
-	} else {
-		entries, err = storageList(ctx, disk, currentPath)
-		if err != nil {
-			return nil, err
 		}
 	}
 	items := make([]storageEntryInfo, 0, len(entries))
@@ -652,7 +646,7 @@ func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName str
 		"offset":        offset,
 		"limit":         limit,
 		"has_more":      hasMore,
-		"backend_paged": pageErr == nil && limit > 0,
+		"backend_paged": limit > 0,
 		"next_cursor":   nextCursor,
 		"entries":       items,
 	}, nil
@@ -990,19 +984,6 @@ func (s *Server) lighthouseStorageDownload(r web.Context, diskName string, rawPa
 	r.ResponseWriter().Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
 	r.ResponseWriter().Header().Set("X-Lighthouse-Storage-Disk", selectedDisk)
 	return r.Blob(http.StatusOK, contentType, data)
-}
-
-// storageList applies request context before invoking a backend directory listing.
-func storageList(ctx context.Context, disk storage.Storage, currentPath string) ([]storage.Entry, error) {
-	return disk.List(ctx, currentPath)
-}
-
-// storageListPage uses backend pagination when the selected driver supports it.
-func storageListPage(ctx context.Context, disk storage.Storage, currentPath string, offset int, limit int) (storage.ListPageResult, error) {
-	if diskPaged, ok := disk.(storage.PagedStorage); ok {
-		return diskPaged.ListPage(ctx, currentPath, offset, limit)
-	}
-	return storage.ListPageResult{}, fmt.Errorf("%w: paged list not supported", storage.ErrUnsupported)
 }
 
 // storageStat applies request context before reading backend metadata.

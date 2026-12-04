@@ -23,10 +23,10 @@ require (
 	github.com/goforj/execx v1.1.4
 	github.com/goforj/httpclient v0.2.0
 	github.com/goforj/queue v0.2.2
-	github.com/goforj/storage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/driver/localstorage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/driver/s3storage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/storagecore v0.17.2-0.20261204022033-2e478f289269
+	github.com/goforj/storage v0.19.0
+	github.com/goforj/storage/driver/localstorage v0.19.0
+	github.com/goforj/storage/driver/s3storage v0.19.0
+	github.com/goforj/storage/storagecore v0.19.0
 	github.com/goforj/str/v2 v2.0.1
 	github.com/goforj/web v0.6.5
 	github.com/goforj/wire v1.3.1
