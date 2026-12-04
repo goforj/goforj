@@ -24,12 +24,6 @@ type cacheOwnerExcludedPath struct {
 	descendants bool
 }
 
-// cacheOwnerSource pairs a parsed owner file with its project-relative path.
-type cacheOwnerSource struct {
-	path string
-	file *ast.File
-}
-
 // cacheOwnerDependencySearch follows only project packages reachable from one App ownership root.
 type cacheOwnerDependencySearch struct {
 	workspace         projectRenderWorkspace
@@ -136,7 +130,7 @@ func (s *cacheOwnerDependencySearch) scanPackage(logicalDirectory string, exclud
 	if err != nil {
 		return "", fmt.Errorf("inspect Cache owner package %s: %w", logicalDirectory, s.workspace.logicalError(err))
 	}
-	var files []cacheOwnerSource
+	var files []ownerGoSource
 	pendingBefore := len(s.pendingPackages)
 	for _, entry := range entries {
 		logical := filepath.Join(logicalDirectory, entry.Name())
@@ -154,7 +148,7 @@ func (s *cacheOwnerDependencySearch) scanPackage(logicalDirectory string, exclud
 			return logical, nil
 		}
 		if s.checkIngressCache {
-			files = append(files, cacheOwnerSource{path: logical, file: file})
+			files = append(files, ownerGoSource{path: logical, file: file})
 		}
 		for _, imported := range file.Imports {
 			importPath, ok := cacheImportPath(imported.Path.Value)
@@ -169,7 +163,7 @@ func (s *cacheOwnerDependencySearch) scanPackage(logicalDirectory string, exclud
 	if len(s.pendingPackages) > pendingBefore {
 		sort.Strings(s.pendingPackages)
 	}
-	return cacheIngressDependency(files, s.modulePath), nil
+	return ingressResourceDependency(files, s.modulePath, project.ResourceCache), nil
 }
 
 // parseOwnerSource skips source the framework will regenerate before the next build.

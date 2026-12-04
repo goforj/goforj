@@ -4,6 +4,8 @@ import (
 	"go/parser"
 	"go/token"
 	"testing"
+
+	"github.com/goforj/goforj/project"
 )
 
 // TestCacheIngressDependency checks type identity for cache access on ingress carriers.
@@ -30,7 +32,7 @@ func TestCacheIngressDependency(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := cacheIngressDependency([]cacheOwnerSource{{path: "command.go", file: file}}, "example.com/app") != ""; got != tc.want {
+			if got := ingressResourceDependency([]ownerGoSource{{path: "command.go", file: file}}, "example.com/app", project.ResourceCache) != ""; got != tc.want {
 				t.Fatalf("cache dependency = %t, want %t", got, tc.want)
 			}
 		})
@@ -50,7 +52,7 @@ func TestCacheIngressDependencyAcrossFiles(t *testing.T) {
 		{"recursive wrapper", `package app; type Wrapper struct { *Alias }`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			var files []cacheOwnerSource
+			var files []ownerGoSource
 			for _, input := range []struct{ path, source string }{
 				{"command.go", "package app; func run(c *Alias) { c.Cache() }"},
 				{"alias.go", "package app; type Alias = Wrapper"},
@@ -60,9 +62,9 @@ func TestCacheIngressDependencyAcrossFiles(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				files = append(files, cacheOwnerSource{path: input.path, file: file})
+				files = append(files, ownerGoSource{path: input.path, file: file})
 			}
-			if got := cacheIngressDependency(files, "example.com/app"); got != tc.want {
+			if got := ingressResourceDependency(files, "example.com/app", project.ResourceCache); got != tc.want {
 				t.Fatalf("cache dependency = %q, want %q", got, tc.want)
 			}
 		})
