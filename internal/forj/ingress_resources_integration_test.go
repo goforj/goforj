@@ -38,7 +38,7 @@ func TestRenderedIngressResources(t *testing.T) {
 			Render: project.RenderConfig{Components: full},
 			Apps: map[string]project.AppConfig{
 				"admin":   {Components: full},
-				"billing": {Components: project.Components{CLI: true}},
+				"billing": {Components: project.Components{CLI: true, WebAPI: true}},
 			},
 		},
 		EnvOverrides: queueEnv,
@@ -62,11 +62,11 @@ func TestRenderedIngressResources(t *testing.T) {
 		pkg := strings.SplitN(source[strings.Index(source, "package "):], "\n", 2)[0]
 		writeIngressFixture(t, root, filepath.Join(dir, "ingress_probe.go"), pkg+"\n"+ingressProbeCommand)
 		probe := ingressActiveProbe
-		if dir == "app/billing" {
+		fullResources := dir != "app/billing"
+		if !fullResources {
 			probe = ingressDisabledProbe
-		} else {
-			wireIngressFixture(t, root, dir)
 		}
+		wireIngressFixture(t, root, dir, fullResources)
 		writeIngressFixture(t, root, filepath.Join(dir, "wire/ingress_test.go"), probe)
 	}
 
@@ -83,21 +83,27 @@ func TestRenderedIngressResources(t *testing.T) {
 }
 
 // wireIngressFixture checks that existing App registration hooks can request the typed resources from Wire.
-func wireIngressFixture(t *testing.T, root, dir string) {
+func wireIngressFixture(t *testing.T, root, dir string, fullResources bool) {
 	t.Helper()
 
 	routes := filepath.Join(dir, "routes.go")
 	routeSource := readRenderedFile(t, root, routes)
 	routeSource = strings.Replace(routeSource, "import (", "import (\n\t\"example.com/ingressresources/internal/http\"", 1)
 	routeSource = strings.Replace(routeSource, "func ProvideRoutes(", "func ProvideRoutes(\n\tresources http.Resources,", 1)
-	routeSource = strings.Replace(routeSource, ") []web.RouteGroup {", ") []web.RouteGroup {\n\tif resources.Logger == nil || resources.Searches == nil { panic(\"missing HTTP resources\") }", 1)
+	resourceCheck := "resources.Searches != nil || resources.Caches != nil || resources.Queues != nil"
+	if fullResources {
+		resourceCheck = "resources.Searches == nil || resources.Caches == nil || resources.Queues == nil"
+	}
+	routeSource = strings.Replace(routeSource, ") []web.RouteGroup {", ") []web.RouteGroup {\n\tif resources.Logger == nil || "+resourceCheck+" { panic(\"incorrect HTTP resources\") }", 1)
 	writeIngressFixture(t, root, routes, routeSource)
 
-	jobWiring := filepath.Join(dir, "wire/inject_jobs_app.go")
-	jobSource := readRenderedFile(t, root, jobWiring)
-	jobSource = strings.Replace(jobSource, "func registerJobHandlers(", "func registerJobHandlers(\n\tresources jobs.Resources,", 1)
-	jobSource = strings.Replace(jobSource, ") *jobHandlerRegistration {", ") *jobHandlerRegistration {\n\tif resources.Queues != queueManager || resources.Searches == nil { panic(\"missing job resources\") }", 1)
-	writeIngressFixture(t, root, jobWiring, jobSource)
+	if fullResources {
+		jobWiring := filepath.Join(dir, "wire/inject_jobs_app.go")
+		jobSource := readRenderedFile(t, root, jobWiring)
+		jobSource = strings.Replace(jobSource, "func registerJobHandlers(", "func registerJobHandlers(\n\tresources jobs.Resources,", 1)
+		jobSource = strings.Replace(jobSource, ") *jobHandlerRegistration {", ") *jobHandlerRegistration {\n\tif resources.Queues != queueManager || resources.Searches == nil { panic(\"missing job resources\") }", 1)
+		writeIngressFixture(t, root, jobWiring, jobSource)
+	}
 
 	command := exec.CommandContext(t.Context(), filepath.Join(testkit.EnsureIntegrationToolsDir(t), "wire"))
 	command.Dir = filepath.Join(root, dir, "wire")
@@ -197,6 +203,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"example.com/ingressresources/internal/cmd"
 	"example.com/ingressresources/internal/http"
 	"example.com/ingressresources/internal/jobs"
 	"example.com/ingressresources/internal/runtime"
@@ -214,8 +221,18 @@ func TestIngressResources(t *testing.T) {
 		a.Notifications() == nil || a.Searches() == nil || a.Storage() == nil {
 		t.Fatal("the App must configure each resource")
 	}
-	resources := provideIngressResources(a.Logger(), a.Caches(), a.DB(), a.Events(), a.Features(),
-		a.Mail(), a.Notifications(), a.Queues(), a.Searches(), a.Storage())
+	resources := cmd.Resources{
+		Logger: a.Logger(),
+		Caches: a.Caches(),
+		DB: a.DB(),
+		Events: a.Events(),
+		Features: a.Features(),
+		Mail: a.Mail(),
+		Notifications: a.Notifications(),
+		Queues: a.Queues(),
+		Searches: a.Searches(),
+		Storage: a.Storage(),
+	}
 	probe := &a.RootCmd().IngressProbe
 	probe.Expect(resources)
 
@@ -226,7 +243,7 @@ func TestIngressResources(t *testing.T) {
 			return errors.New("request received the wrong cache or context")
 		}
 		return r.Text(stdhttp.StatusOK, "ok")
-	}, provideHTTPResources(resources))
+	}, http.Resources(resources))
 	server, err := echoweb.NewServer(echoweb.ServerConfig{
 		RouteGroups: []web.RouteGroup{web.NewRouteGroup("", []web.Route{web.NewRoute(stdhttp.MethodGet, "/probe", handler)})},
 	})
@@ -251,7 +268,7 @@ func TestIngressResources(t *testing.T) {
 		}
 		jobRan = true
 		return nil
-	}, provideJobResources(resources)))
+	}, jobs.Resources(resources)))
 	if err := a.Queue().StartWorkers(t.Context()); err != nil { t.Fatal(err) }
 	t.Cleanup(func() {
 		if err := a.Queue().Shutdown(context.Background()); err != nil { t.Error(err) }
@@ -268,13 +285,17 @@ func TestIngressResources(t *testing.T) {
 
 const ingressDisabledProbe = `package wire
 
-import "testing"
+import (
+	"testing"
+
+	"example.com/ingressresources/internal/cmd"
+)
 
 // TestIngressResources verifies the current App owns the supplied resources.
 func TestIngressResources(t *testing.T) {
 	a, err := InitializeApplication()
 	if err != nil { t.Fatal(err) }
-	a.RootCmd().IngressProbe.Expect(provideIngressResources(a.Logger()))
+	a.RootCmd().IngressProbe.Expect(cmd.Resources{Logger: a.Logger()})
 	if err := a.Run(t.Context(), []string{"ingress-probe"}); err != nil { t.Fatal(err) }
 	if !a.RootCmd().IngressProbe.Ran() { t.Fatal("command did not run") }
 }

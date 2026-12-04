@@ -8,12 +8,8 @@ import (
 
 	"github.com/goforj/wire"
 
-	"{{.GoModuleName}}/internal/cmd"
 {{- if or .Components.WebAPI .Components.WebUI }}
 	"{{.GoModuleName}}/internal/http"
-{{- end }}
-{{- if .Components.HasDatabase }}
-	"{{.GoModuleName}}/internal/database"
 {{- end }}
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/runtime"
@@ -56,12 +52,13 @@ import (
 )
 
 var managerSet = wire.NewSet(
-	provideIngressResources,
 {{- if or .Components.WebAPI .Components.WebUI }}
-	provideHTTPResources,
+	wire.Struct(new(http.Resources),{{ template "ingress-wire-fields" . }}
+	),
 {{- end }}
 {{- if .Components.Jobs }}
-	provideJobResources,
+	wire.Struct(new(jobs.Resources),{{ template "ingress-wire-fields" . }}
+	),
 {{- end }}
 {{- if .Components.Feature }}
 	provideFeatureManager,
@@ -271,78 +268,33 @@ func provideSearchManager() (*searches.Manager, func(), error) {
 }
 {{- end }}
 
-// provideIngressResources collects the managers already constructed by this App's graph.
-func provideIngressResources(
-	logger *logger.AppLogger,
+{{ define "ingress-wire-fields" }}
+		"Logger",
 {{- if .Components.Cache }}
-	cache *caches.Manager,
+		"Caches",
 {{- end }}
 {{- if .Components.HasDatabase }}
-	db *database.Connections,
+		"DB",
 {{- end }}
 {{- if .Components.Events }}
-	events *events.Manager,
+		"Events",
 {{- end }}
 {{- if .Components.Feature }}
-	features *features.Manager,
+		"Features",
 {{- end }}
 {{- if .Components.Mail }}
-	mail *mail.Manager,
+		"Mail",
 {{- end }}
 {{- if .Components.Notification }}
-	notifications *notifications.Manager,
+		"Notifications",
 {{- end }}
 {{- if .Components.Jobs }}
-	queues *queues.Manager,
+		"Queues",
 {{- end }}
 {{- if .Components.Search }}
-	search *searches.Manager,
+		"Searches",
 {{- end }}
 {{- if .Components.Storage }}
-	storage *storages.Manager,
+		"Storage",
 {{- end }}
-) cmd.Resources {
-	return cmd.Resources{
-		Logger: logger,
-{{- if .Components.Cache }}
-		Caches: cache,
 {{- end }}
-{{- if .Components.HasDatabase }}
-		DB: db,
-{{- end }}
-{{- if .Components.Events }}
-		Events: events,
-{{- end }}
-{{- if .Components.Feature }}
-		Features: features,
-{{- end }}
-{{- if .Components.Mail }}
-		Mail: mail,
-{{- end }}
-{{- if .Components.Notification }}
-		Notifications: notifications,
-{{- end }}
-{{- if .Components.Jobs }}
-		Queues: queues,
-{{- end }}
-{{- if .Components.Search }}
-		Searches: search,
-{{- end }}
-{{- if .Components.Storage }}
-		Storage: storage,
-{{- end }}
-	}
-}
-
-{{ if or .Components.WebAPI .Components.WebUI }}
-// provideHTTPResources gives the route provider this App's configured resources.
-func provideHTTPResources(resources cmd.Resources) http.Resources {
-	return http.Resources(resources)
-}
-{{ end }}
-{{ if .Components.Jobs }}
-// provideJobResources gives the job registrar this App's configured resources.
-func provideJobResources(resources cmd.Resources) jobs.Resources {
-	return jobs.Resources(resources)
-}
-{{ end }}

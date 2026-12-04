@@ -270,36 +270,36 @@ func (a *App) Run(ctx context.Context, args []string) error {
 		"command": command,
 	})
 	parseCtx.BindTo(ctx, (*context.Context)(nil))
-	parseCtx.Bind(cmd.NewContext(ctx, provideIngressResources(
-		a.logger,
+	parseCtx.Bind(cmd.NewContext(ctx, cmd.Resources{
+		Logger: a.logger,
 {{- if .Components.Cache }}
-		a.cache,
+		Caches: a.cache,
 {{- end }}
 {{- if .Components.HasDatabase }}
-		a.db,
+		DB: a.db,
 {{- end }}
 {{- if .Components.Events }}
-		a.events,
+		Events: a.events,
 {{- end }}
 {{- if .Components.Feature }}
-		a.features,
+		Features: a.features,
 {{- end }}
 {{- if .Components.Mail }}
-		a.mail,
+		Mail: a.mail,
 {{- end }}
 {{- if .Components.Notification }}
-		a.notifications,
+		Notifications: a.notifications,
 {{- end }}
 {{- if .Components.Jobs }}
-		a.queues,
+		Queues: a.queues,
 {{- end }}
 {{- if .Components.Search }}
-		a.search,
+		Searches: a.search,
 {{- end }}
 {{- if .Components.Storage }}
-		a.storage,
+		Storage: a.storage,
 {{- end }}
-	)))
+	}))
 	defer func() {
 		a.inspects.Finish(ctx, "", nil)
 	}()
