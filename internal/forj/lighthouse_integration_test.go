@@ -1133,6 +1133,11 @@ func TestLighthouseStorageCursorIntegration(t *testing.T) {
 			w.Header().Set("Content-Length", "1")
 			return
 		}
+		if r.Method == http.MethodGet && r.URL.Path == "/test/reports/note.txt" {
+			// The object can grow after Stat. The body must still be bounded.
+			_, _ = w.Write(bytes.Repeat([]byte("x"), (32<<20)+1))
+			return
+		}
 		query := r.URL.Query()
 		if query.Get("list-type") != "2" {
 			http.Error(w, "expected ListObjectsV2", http.StatusBadRequest)
@@ -1215,6 +1220,7 @@ func TestLighthouseStorageCursorIntegration(t *testing.T) {
 		{id: "next", disk: "archive", cursor: cursor, limit: 2000, wantPath: "reports/note.txt"},
 		{id: "expired", disk: "archive", cursor: "expired", limit: 100, wantError: "InvalidArgument"},
 		{id: "local", disk: "default", limit: 100},
+		{id: "preview-grew-after-stat", disk: "archive", command: "storage:get", wantError: "file exceeds byte limit"},
 		{id: "local-token", disk: "default", cursor: cursor, limit: 100, wantError: "does not support cursor pagination"},
 		{id: "rename-folder-with-matching-file", disk: "archive", command: "storage:move", wantError: "resolves to a different entry type"},
 		{id: "delete-folder-with-matching-file", disk: "archive", command: "storage:delete", wantError: "resolves to a different entry type"},
@@ -1306,6 +1312,23 @@ func TestLighthouseStorageCursorIntegration(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("download grew after stat", func(t *testing.T) {
+		endpoint := baseURL + "/lighthouse/api/storage/download?disk=archive&path=" + url.QueryEscape("reports/note.txt")
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, endpoint, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Fatalf("download status = %d, want 413", resp.StatusCode)
+		}
+	})
 }
 
 func TestLighthouseStorageDownloadSizeLimitIntegration(t *testing.T) {

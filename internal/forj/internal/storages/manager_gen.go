@@ -485,6 +485,14 @@ func (s *observedStorage) Get(ctx context.Context, p string) ([]byte, error) {
 	return body, err
 }
 
+// GetWithLimit records the bounded read and preserves driver-specific limit enforcement.
+func (s *observedStorage) GetWithLimit(ctx context.Context, p string, limit int64) ([]byte, error) {
+	start := time.Now()
+	body, err := storage.GetWithLimit(ctx, s.inner, p, limit)
+	s.observe(ctx, "get_with_limit", p, start, err)
+	return body, err
+}
+
 // Put records write telemetry around the underlying driver without changing its behavior.
 func (s *observedStorage) Put(ctx context.Context, p string, contents []byte) error {
 	start := time.Now()
