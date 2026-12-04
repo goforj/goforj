@@ -16,7 +16,7 @@ The carriers live for one invocation and borrow long-lived managers. A carrier p
 
 ## First implementation
 
-Start with the existing cache and queue managers. Expose `Cache()` and `Queue()` for defaults and `Caches()` and `Queues()` for named selection. Emit an accessor family when the Project generates that family. An accessor returns nil if the Project supports that family but the current App has it disabled. An App can check the accessor before using an optional resource. The shared runtime binding holds the manager references through typed interfaces.
+Start with the existing cache and queue managers. Expose `Cache()` and `Queue()` for defaults and `Caches()` and `Queues()` for named selection. Emit an accessor family when the Project generates that family. An accessor returns nil if the Project supports that family but the current App has it disabled. An App can check the accessor before using an optional resource. Each carrier holds the concrete managers that its App already builds. The plural accessors return those managers, so a handler can use generated methods such as `Queues().Exports()`. The singular accessors call the manager's `Default()` method.
 
 An HTTP controller can adapt a typed handler to `web.Handler` when it registers a route. A job can adapt its typed handler to the queue callback at registration. The CLI binds `*cmd.Context` alongside the standard context when it runs a command. The existing callback signatures remain supported.
 
@@ -26,7 +26,7 @@ func showProduct(r *http.Request) error {
 }
 
 func handleExport(j *jobs.Context, message queue.Message) error {
-	return processExport(j, message, j.Queues().Named("exports"))
+	return processExport(j, message, j.Queues().Exports())
 }
 
 func (w *WarmCacheCommand) Run(c *cmd.Context) error {
@@ -34,11 +34,15 @@ func (w *WarmCacheCommand) Run(c *cmd.Context) error {
 }
 ```
 
-Wire can supply `runtime.IngressResources` to the App's route and job providers. The provider passes it to the adapter when it registers the handler.
+Wire supplies the existing managers to the App's route and job providers. Each adapter receives the managers the provider chooses to expose.
 
 ```go
-route := web.NewRoute("GET", "/products", http.AdaptHandler(resources, showProduct))
-queueManager.Register("export", jobs.AdaptHandler(resources, handleExport))
+route := web.NewRoute("GET", "/products", http.AdaptHandler(showProduct, http.Resources{
+	Caches: cacheManager,
+}))
+queueManager.Register("export", jobs.AdaptHandler(handleExport, jobs.Resources{
+	Queues: queueManager,
+}))
 ```
 
 The proposed carrier types depend on their respective boundary packages. A domain package that a boundary package already imports would create an import cycle if it imported the carrier. Keep typed entry points at the invocation boundary and let them call domain code. Existing handlers using library callbacks can continue to use those signatures.
