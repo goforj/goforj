@@ -18,10 +18,10 @@ test("Events captures have navigation and an Events-filtered inspect route", asy
   const inspect = appNavSections.find((section) => section.title === "Inspect");
   assert.deepEqual(inspect.items.map(({ title, url }) => [title, url]), [
     ["Requests", "/inspect/requests"],
-    ["Commands", "/inspect/commands"],
     ["Jobs", "/inspect/jobs"],
     ["Events", "/inspect/events"],
     ["Schedule", "/inspect/schedule"],
+    ["Commands", "/inspect/commands"],
   ]);
   const router = await readFile(new URL("../router.ts", import.meta.url), "utf8");
   assert.match(router, /path: "\/inspect\/events", component: InspectsView, meta: inspectMeta\("\/inspect\/events", "Events", "events"\)/);

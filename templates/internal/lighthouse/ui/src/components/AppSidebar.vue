@@ -1,15 +1,11 @@
 <script setup lang="ts">
 import type { SidebarProps } from "./ui/sidebar";
-import { computed } from "vue";
 import {
   BookOpen,
   Github,
-  Command,
 } from "lucide-vue-next";
-import TeamSwitcher from "./TeamSwitcher.vue";
 import NavDocuments from "./NavDocuments.vue";
 import NavMain from "./NavMain.vue";
-import NavSecondary from "./NavSecondary.vue";
 import NavUser from "./NavUser.vue";
 import LighthouseMark from "./LighthouseMark.vue";
 import goforjMarkDark from "../assets/goforj-mark-dark.svg";
@@ -34,28 +30,6 @@ const navDocuments = [
   { title: "Documentation", url: "https://goforj.dev", icon: BookOpen, external: true },
 ];
 
-const isMac = computed(() => {
-  if (typeof navigator === "undefined") return false;
-  return /Mac|iPhone|iPad|iPod/.test(navigator.platform);
-});
-
-const commandShortcut = computed(() => (isMac.value ? "⌘ + K" : "Ctrl + K"));
-
-const navSecondary = computed(
-  () =>
-    [
-      { title: "Command Menu", url: "#", icon: Command, action: "command", shortcut: commandShortcut.value },
-    ] as Array<{ title: string; url: string; icon: any; action?: "logout" | "command"; shortcut?: string }>
-);
-
-const teams = [
-  {
-    name: "GoForj Lighthouse",
-    logo: LighthouseMark,
-    plan: "GoForj Lighthouse",
-  },
-];
-
 const user = {
   name: "goforj",
   email: "lighthouse",
@@ -65,23 +39,24 @@ const user = {
 
 defineEmits<{
   (event: "logout"): void;
-  (event: "command"): void;
 }>();
 </script>
 
 <template>
   <Sidebar v-bind="props">
     <SidebarHeader>
-      <TeamSwitcher :teams="teams" />
+      <RouterLink
+        to="/"
+        aria-label="Lighthouse dashboard"
+        class="flex items-center gap-2.5 rounded-md px-2 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+      >
+        <LighthouseMark class="size-7 shrink-0" aria-hidden="true" />
+        <span class="font-display text-[17px] font-bold tracking-tight group-data-[collapsible=icon]:hidden">Lighthouse</span>
+      </RouterLink>
     </SidebarHeader>
     <SidebarContent>
       <NavMain :sections="navSections" />
       <NavDocuments :items="navDocuments" />
-      <NavSecondary
-        :items="navSecondary"
-        class="mt-auto"
-        @command="$emit('command')"
-      />
     </SidebarContent>
     <SidebarFooter>
       <NavUser :user="user" @logout="$emit('logout')" />

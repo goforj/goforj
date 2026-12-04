@@ -1,9 +1,36 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "tw-animate-css";
+
+/* Keep the generated bundle out of Tailwind's source scan on rebuilds. */
+@source "./";
+
+@font-face {
+  font-family: "Inter";
+  src: url("./assets/inter.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("./assets/spacegrotesk.woff2") format("woff2");
+  font-weight: 500 700;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("./assets/jetbrainsmono.woff2") format("woff2");
+  font-weight: 400 600;
+  font-display: swap;
+}
 
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -24,6 +51,7 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-border: var(--border);
+  --color-divider: var(--divider);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
@@ -42,84 +70,71 @@
 }
 
 :root {
-  --radius: 0.65rem;
-  --background: #ffffff;
-  --foreground: #0c0a0e;
-  --card: #faf8fc;
-  --card-foreground: #0c0a0e;
-  --popover: #faf8fc;
-  --popover-foreground: #0c0a0e;
+  color-scheme: light;
+  --radius: 0.5rem;
+  --background: #f6f8fa;
+  --foreground: #1f2328;
+  --card: #ffffff;
+  --card-foreground: var(--foreground);
+  --popover: var(--card);
+  --popover-foreground: var(--foreground);
   --primary: #d6351a;
   --primary-foreground: #ffffff;
-  --secondary: #f7f5f9;
-  --secondary-foreground: #5f5868;
-  --muted: #f5f2f8;
-  --muted-foreground: #5f5868;
-  --accent: #f5f2f8;
-  --accent-foreground: #0c0a0e;
+  --secondary: #f6f8fa;
+  --secondary-foreground: #59636e;
+  --muted: #f0f2f4;
+  --muted-foreground: #59636e;
+  --accent: var(--muted);
+  --accent-foreground: var(--foreground);
   --destructive: #b3213c;
-  --border: #e6e2ec;
-  --divider: #e6e2ec;
-  --input: #cec7d8;
-  --ring: #8f5d00;
-  --chart-1: #d6351a;
-  --chart-2: #8f5d00;
+  --border: #dfe3e8;
+  --divider: var(--border);
+  --input: #c8cfd7;
+  --ring: var(--sidebar-primary);
+  --chart-1: var(--primary);
+  --chart-2: var(--sidebar-primary);
   --chart-3: #0f6e52;
   --chart-4: #8a5a00;
-  --chart-5: #b3213c;
-  --sidebar: #f7f5f9;
-  --sidebar-foreground: #0c0a0e;
+  --chart-5: var(--destructive);
+  --sidebar: #ffffff;
+  --sidebar-foreground: var(--foreground);
   --sidebar-primary: #8f5d00;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #f7f0e2;
-  --sidebar-accent-foreground: #0c0a0e;
-  --sidebar-border: #e6e2ec;
-  --sidebar-ring: #8f5d00;
-  --terminal-bg: #0c0c12;
+  --sidebar-accent: color-mix(in srgb, var(--sidebar-primary) 8%, var(--sidebar));
+  --sidebar-accent-foreground: var(--sidebar-primary);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
+  --reference: #9f2c19;
+  --code-well: #f6f8fa;
+  --terminal-bg: #0c0a0e;
   --terminal-fg: #ffffff;
-  --surface-shadow:
-    0 18px 48px rgba(38, 26, 48, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.82);
+  --surface-shadow: 0 1px 2px rgb(31 35 40 / 5%);
 }
 
 .dark {
+  color-scheme: dark;
   --background: #1a1620;
   --foreground: #ffffff;
-  --card: #2c2734;
-  --card-foreground: #ffffff;
+  --card: #1d1923;
   --popover: #2c2734;
-  --popover-foreground: #ffffff;
   --primary: #ff5e3a;
   --primary-foreground: #08070a;
-  --secondary: #1d1923;
+  --secondary: #131017;
   --secondary-foreground: #a9a1b3;
   --muted: #2d2835;
   --muted-foreground: #a9a1b3;
-  --accent: #2d2835;
-  --accent-foreground: #ffffff;
   --destructive: #ff6b85;
   --border: #3d3349;
   --divider: #2a2333;
-  --input: #3d3349;
-  --ring: #ffc24d;
-  --chart-1: #ff5e3a;
-  --chart-2: #ffc24d;
+  --input: var(--border);
   --chart-3: #5fcfa8;
   --chart-4: #ffb454;
-  --chart-5: #ff6b85;
-  --sidebar: #0c0a0e;
-  --sidebar-foreground: #ffffff;
+  --sidebar: #131017;
   --sidebar-primary: #ffc24d;
   --sidebar-primary-foreground: #08070a;
-  --sidebar-accent: #272018;
-  --sidebar-accent-foreground: #ffffff;
-  --sidebar-border: #2a2333;
-  --sidebar-ring: #ffc24d;
-  --terminal-bg: #0c0a0e;
-  --terminal-fg: #ffffff;
-  --surface-shadow:
-    0 18px 50px rgba(0, 0, 0, 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --reference: #ffaa91;
+  --code-well: #0c0a0e;
+  --surface-shadow: 0 1px 2px rgb(0 0 0 / 18%);
 }
 
 @layer base {
@@ -127,17 +142,30 @@
     @apply border-border outline-ring/50;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background font-sans text-foreground;
     position: relative;
   }
 }
 
 [data-slot="app-header"] {
-  top: 0;
-  z-index: 110;
-  border-color: var(--sidebar-border);
-  background-color: var(--sidebar);
-  box-shadow: 0 8px 24px color-mix(in oklab, black 10%, transparent);
+  background-color: var(--card);
+}
+
+.header-command {
+  display: inline-flex;
+  height: 2rem;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0 0.375rem;
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+}
+
+.header-command:hover {
+  color: var(--foreground);
+  background: var(--muted);
 }
 
 #app {
@@ -153,24 +181,8 @@
   align-items: center;
   justify-content: center;
   padding: 2rem;
-  background:
-    linear-gradient(180deg, color-mix(in oklab, var(--background) 72%, transparent), color-mix(in oklab, var(--background) 88%, transparent)),
-    radial-gradient(64rem 64rem at 50% 48%, color-mix(in oklab, var(--primary) 8%, transparent) 0%, transparent 62%),
-    url("./assets/goforj-wallpaper.webp"),
-    color-mix(in oklab, black 46%, transparent);
-  background-size:
-    auto,
-    auto,
-    cover,
-    auto;
-  background-position:
-    center,
-    center,
-    center,
-    center;
-  background-repeat: no-repeat;
-  background-blend-mode: normal, screen, soft-light, normal;
-  backdrop-filter: blur(12px) saturate(0.82);
+  background: color-mix(in srgb, var(--background) 82%, transparent);
+  backdrop-filter: blur(8px);
 }
 
 .reconnect-overlay__panel {
@@ -180,13 +192,10 @@
   align-items: center;
   gap: 0.9rem;
   border: 1px solid color-mix(in oklab, var(--border) 92%, transparent);
-  border-radius: 1.25rem;
+  border-radius: var(--radius);
   padding: 1.75rem 1.5rem;
-  background:
-    linear-gradient(180deg, color-mix(in oklab, var(--card) 92%, transparent), color-mix(in oklab, var(--card) 86%, transparent));
-  box-shadow:
-    0 24px 80px rgba(0, 0, 0, 0.32),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: var(--card);
+  box-shadow: var(--surface-shadow);
   text-align: center;
 }
 
@@ -245,13 +254,6 @@
   color: var(--muted-foreground);
 }
 
-.lighthouse-app [class*="tracking-"] {
-  letter-spacing: normal !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-}
-
 @keyframes dashFade {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
@@ -303,6 +305,49 @@
   @apply flex-1 min-w-0 bg-background;
 }
 
+[data-slot="sidebar-header"] {
+  min-height: var(--header-height, 3.5rem);
+  justify-content: center;
+  border-bottom: 1px solid var(--sidebar-border);
+}
+
+[data-slot="sidebar-footer"] {
+  border-top: 1px solid var(--sidebar-border);
+}
+
+[data-slot="sidebar-content"] {
+  scrollbar-width: thin;
+}
+
+[data-slot="sidebar-group-label"] {
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+[data-slot="sidebar-menu-button"][data-active="true"] {
+  color: var(--sidebar-primary);
+  background: var(--sidebar-accent);
+  box-shadow: inset 2px 0 var(--sidebar-primary);
+}
+
+.workspace-heading {
+  color: var(--foreground);
+  font-family: var(--font-display);
+  font-size: clamp(1.75rem, 2.6vw, 2.25rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.035em;
+}
+
+.workspace-caption {
+  margin-top: 0.375rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}
+
+
 .main-surface-login {
   @apply flex w-full bg-background p-0;
   position: relative;
@@ -325,12 +370,17 @@
 
 [data-slot="input"],
 [data-slot="select-trigger"] {
-  border-color: var(--line-strong, var(--input));
-  background-color: color-mix(in oklab, var(--secondary) 76%, var(--card));
+  border-color: var(--input);
+  background-color: var(--card);
+}
+
+[data-slot="card-title"] {
+  font-family: var(--font-display);
+  letter-spacing: -0.025em;
 }
 
 [data-slot="card-title"] > svg {
-  color: var(--chart-2);
+  color: var(--muted-foreground);
 }
 
 .pill-toggle {
@@ -465,6 +515,10 @@
   .goforj-mode-switch__thumb {
     transition: none;
   }
+
+  .reconnect-overlay__pulse {
+    animation: none;
+  }
 }
 
 .devwatch-action-button {
@@ -506,22 +560,22 @@
 
 .card-texture {
   border-color: var(--border);
-  background: color-mix(in oklab, var(--background) 70%, var(--card));
+  background: var(--card);
   box-shadow: var(--surface-shadow);
 }
 
 .card-texture > [data-slot="card-header"] {
   padding-bottom: 1rem;
-  border-bottom: 1px solid color-mix(in oklab, var(--border) 72%, transparent);
+  border-bottom: 1px solid var(--divider);
 }
 
 .card-texture table {
-  background: color-mix(in oklab, var(--background) 54%, var(--card));
+  background: var(--card);
 }
 
 .terminal-pane {
   @apply relative mt-3 max-h-[58vh] min-h-[280px] overflow-auto rounded-xl border border-border p-4 text-xs;
-  font-family: "JetBrains Mono", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono", monospace;
+  font-family: var(--font-mono);
   white-space: pre;
   background-color: var(--terminal-bg);
   color: var(--terminal-fg);
@@ -594,7 +648,7 @@
 
 .terminal-output-block {
   @apply rounded-xl border border-border p-4 text-xs;
-  font-family: "JetBrains Mono", "SFMono-Regular", "Menlo", "Monaco", "Consolas", "Liberation Mono", monospace;
+  font-family: var(--font-mono);
   white-space: pre-wrap;
   background-color: var(--terminal-bg);
   color: var(--terminal-fg);
