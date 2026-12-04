@@ -164,7 +164,7 @@ func (s *cacheOwnerDependencySearch) scanPackage(logicalDirectory string, exclud
 		sort.Strings(s.pendingPackages)
 	}
 	if s.ingressCache != nil {
-		return s.ingressCache.dependency(files, project.ResourceCache), nil
+		return s.ingressCache.dependency(files), nil
 	}
 	return "", nil
 }

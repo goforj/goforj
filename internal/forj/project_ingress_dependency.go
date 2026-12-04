@@ -3,11 +3,13 @@ package forj
 import (
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"go/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/goforj/goforj/project"
@@ -19,154 +21,221 @@ type ownerGoSource struct {
 	file *ast.File
 }
 
-// ingressResourceCheck resolves selected methods using project-local source.
+// ingressResourceCheck compares project-local types before and after removing the generated accessors.
 type ingressResourceCheck struct {
-	search  *cacheOwnerDependencySearch
-	fset    *token.FileSet
-	imports map[string]*types.Package
+	search   *cacheOwnerDependencySearch
+	resource project.ResourceKey
+	builds   []ingressBuildCheck
+	planned  bool
+	exports  map[string]string
 }
 
-// newIngressResourceCheck prepares a source-only check without running Go commands.
-func newIngressResourceCheck(search *cacheOwnerDependencySearch) *ingressResourceCheck {
-	return &ingressResourceCheck{
-		search: search, fset: token.NewFileSet(), imports: make(map[string]*types.Package),
-	}
+// ingressBuildCheck keeps the two type universes for one project build.
+type ingressBuildCheck struct {
+	before *ingressImporter
+	after  *ingressImporter
 }
 
-// dependency finds owner calls to generated accessors while preserving the caller's ownership exclusions.
-func (c *ingressResourceCheck) dependency(files []ownerGoSource, resource project.ResourceKey) string {
-	if c.search.modulePath == "" {
+// newIngressResourceCheck prepares a source-only check for a single resource family.
+func newIngressResourceCheck(search *cacheOwnerDependencySearch, resource project.ResourceKey) *ingressResourceCheck {
+	return &ingressResourceCheck{search: search, resource: resource}
+}
+
+// dependency finds owner code that would fail to type-check after the generated accessors disappear.
+func (c *ingressResourceCheck) dependency(files []ownerGoSource) string {
+	if c.search.modulePath == "" || len(files) == 0 {
 		return ""
 	}
-	checked := make(map[string]string)
+	if !c.planned {
+		c.planBuilds()
+	}
+	if len(c.builds) == 0 {
+		return ""
+	}
+
+	directory := filepath.Dir(files[0].path)
+	importPath := c.search.modulePath
+	if directory != "." {
+		importPath += "/" + filepath.ToSlash(directory)
+	}
+	var packages []string
 	for _, source := range files {
-		if !hasResourceSelector(source.file, resource) {
+		name := source.file.Name.Name
+		if !slices.Contains(packages, name) {
+			packages = append(packages, name)
+		}
+	}
+	for _, build := range c.builds {
+		for _, name := range packages {
+			original := build.before.errors(importPath, directory, name)
+			removed := build.after.errors(importPath, directory, name)
+			for _, owner := range files {
+				for _, diagnostic := range removed[owner.path] {
+					if !slices.Contains(original[owner.path], diagnostic) {
+						return owner.path
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// planBuilds skips projects that have no generated ingress accessors to remove.
+func (c *ingressResourceCheck) planBuilds() {
+	c.planned = true
+	var imports []string
+	var hasAccessor bool
+	for _, template := range []string{ingressCommandTemplate, ingressHTTPTemplate, ingressJobTemplate} {
+		path := strings.TrimSuffix(template, ".tmpl")
+		content, err := c.search.workspace.readFile(path)
+		if err != nil || !strings.HasPrefix(string(content), ingressGeneratedMarker+"\n") {
 			continue
 		}
-		name := source.file.Name.Name
-		directory := filepath.Dir(source.path)
-		importPath := c.search.modulePath
-		if directory != "." {
-			importPath += "/" + filepath.ToSlash(directory)
+		file, err := parser.ParseFile(token.NewFileSet(), path, content, parser.SkipObjectResolution)
+		if err != nil || !slices.ContainsFunc(file.Decls, c.resourceMethod) {
+			continue
 		}
-		key := importPath + ":" + name
-		dependency, ok := checked[key]
-		if !ok {
-			dependency = c.checkPackage(importPath, directory, name, files, resource)
-			checked[key] = dependency
-		}
-		if dependency != "" {
-			return dependency
+		hasAccessor = true
+		for _, spec := range file.Imports {
+			if importPath, ok := cacheImportPath(spec.Path.Value); ok {
+				if _, local := c.search.localImportDirectory(importPath); !local {
+					imports = append(imports, importPath)
+				}
+			}
 		}
 	}
-	return ""
+	if !hasAccessor {
+		return
+	}
+	if len(imports) != 0 {
+		c.exports = ingressExportFiles(c.search.workspace, imports)
+	}
+	for _, profile := range ingressBuildProfiles(c.search.workspace) {
+		c.builds = append(c.builds, ingressBuildCheck{
+			before: c.newImporter(profile, false), after: c.newImporter(profile, true),
+		})
+	}
 }
 
-// hasResourceSelector limits type checking to packages that might access the resource.
-func hasResourceSelector(file *ast.File, resource project.ResourceKey) bool {
-	for node := range ast.Preorder(file) {
-		if selector, ok := node.(*ast.SelectorExpr); ok && appResourceGetterMatches(resource, selector.Sel.Name) {
-			return true
+// resourceMethod identifies the generated accessors that the proposed component set removes.
+func (c *ingressResourceCheck) resourceMethod(declaration ast.Decl) bool {
+	method, ok := declaration.(*ast.FuncDecl)
+	return ok && method.Recv != nil && appResourceGetterMatches(c.resource, method.Name.Name)
+}
+
+// removeResource removes the accessor methods and their matching field from the generated API.
+func (c *ingressResourceCheck) removeResource(file *ast.File) {
+	file.Decls = slices.DeleteFunc(file.Decls, c.resourceMethod)
+	for _, decl := range file.Decls {
+		group, ok := decl.(*ast.GenDecl)
+		if !ok || group.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range group.Specs {
+			typ := spec.(*ast.TypeSpec)
+			if typ.Name.Name != "Resources" {
+				continue
+			}
+			if resource, ok := typ.Type.(*ast.StructType); ok {
+				resource.Fields.List = slices.DeleteFunc(resource.Fields.List, func(field *ast.Field) bool {
+					return len(field.Names) == 1 && appResourceGetterMatches(c.resource, field.Names[0].Name)
+				})
+			}
 		}
 	}
-	return false
 }
 
-// checkPackage reports the first owner file whose selected method comes from the generated carrier.
-func (c *ingressResourceCheck) checkPackage(importPath, directory, name string, owners []ownerGoSource, resource project.ResourceKey) string {
+// ingressImporter resolves one build's project-local packages without calling the Go toolchain.
+type ingressImporter struct {
+	check    *ingressResourceCheck
+	profile  build.Context
+	remove   bool
+	fset     *token.FileSet
+	imports  map[string]*types.Package
+	external types.Importer
+}
+
+// newImporter creates an independent type universe for one side of the comparison.
+func (c *ingressResourceCheck) newImporter(profile build.Context, remove bool) *ingressImporter {
+	fset := token.NewFileSet()
+	return &ingressImporter{
+		check: c, profile: profile, remove: remove,
+		fset: fset, imports: make(map[string]*types.Package),
+		external: ingressExportImporter(fset, c.exports),
+	}
+}
+
+// errors records project-relative diagnostics while allowing unrelated external imports to remain unresolved.
+func (c *ingressImporter) errors(importPath, directory, name string) map[string][]string {
 	files := c.readPackage(directory, name, true)
-	info := &types.Info{Selections: make(map[*ast.SelectorExpr]*types.Selection)}
-	c.check(importPath, files, info)
-
-	matches := make(map[string]bool)
-	for expr, selection := range info.Selections {
-		if appResourceGetterMatches(resource, expr.Sel.Name) && c.isCarrierMethod(selection.Obj()) {
-			matches[c.fset.PositionFor(expr.Pos(), false).Filename] = true
+	diagnostics := make(map[string][]string)
+	c.typeCheck(importPath, files, func(err error) {
+		if err, ok := err.(types.Error); ok {
+			position := c.fset.PositionFor(err.Pos, false)
+			diagnostics[position.Filename] = append(diagnostics[position.Filename], fmt.Sprintf("%d:%d: %s", position.Line, position.Column, err.Msg))
 		}
-	}
-	for _, owner := range owners {
-		if matches[owner.path] {
-			return owner.path
-		}
-	}
-	return ""
+	})
+	return diagnostics
 }
 
-// isCarrierMethod checks the method's declared receiver, including methods promoted from embedded carriers.
-func (c *ingressResourceCheck) isCarrierMethod(obj types.Object) bool {
-	method, ok := obj.(*types.Func)
-	if !ok || method.Pkg() == nil {
-		return false
-	}
-	switch method.Pkg().Path() {
-	case c.search.modulePath + "/internal/http":
-		return receiverNamed(method, "Request")
-	case c.search.modulePath + "/internal/jobs", c.search.modulePath + "/internal/cmd":
-		return receiverNamed(method, "Context")
-	default:
-		return false
-	}
-}
-
-// receiverNamed matches the defined receiver after removing its pointer or alias.
-func receiverNamed(method *types.Func, name string) bool {
-	receiver := method.Signature().Recv()
-	if receiver == nil {
-		return false
-	}
-	typ := types.Unalias(receiver.Type())
-	if pointer, ok := typ.(*types.Pointer); ok {
-		typ = types.Unalias(pointer.Elem())
-	}
-	named, ok := typ.(*types.Named)
-	return ok && named.Obj().Name() == name
-}
-
-// Import resolves project-local packages so wrappers can embed carriers from another package.
-func (c *ingressResourceCheck) Import(path string) (*types.Package, error) {
+// Import resolves project-owned wrappers and carriers in the same build profile as their callers.
+func (c *ingressImporter) Import(path string) (*types.Package, error) {
 	if pkg, seen := c.imports[path]; seen {
 		if pkg == nil {
 			return nil, fmt.Errorf("import cycle through %s", path)
 		}
 		return pkg, nil
 	}
-	directory, ok := c.search.localImportDirectory(path)
+	directory, ok := c.check.search.localImportDirectory(path)
 	if !ok {
-		return nil, fmt.Errorf("package %s is outside the project", path)
+		return c.external.Import(path)
 	}
 	files := c.readPackage(directory, "", false)
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no Go source in %s", path)
 	}
 	c.imports[path] = nil
-	pkg := c.check(path, files, nil)
+	pkg := c.typeCheck(path, files, nil)
 	c.imports[path] = pkg
 	return pkg, nil
 }
 
-// check retains method selections even when an unrelated dependency cannot be resolved from source.
-func (c *ingressResourceCheck) check(path string, files []*ast.File, info *types.Info) *types.Package {
-	config := types.Config{Importer: c, IgnoreFuncBodies: info == nil, Error: func(error) {}}
-	pkg, _ := config.Check(path, c.fset, files, info)
+// typeCheck keeps checking project code after unrelated errors.
+func (c *ingressImporter) typeCheck(path string, files []*ast.File, report func(error)) *types.Package {
+	config := types.Config{Importer: c, IgnoreFuncBodies: report == nil, Error: func(err error) {
+		if report != nil {
+			report(err)
+		}
+	}}
+	pkg, _ := config.Check(path, c.fset, files, nil)
 	return pkg
 }
 
-// readPackage loads declarations and optionally test files from one project directory.
-func (c *ingressResourceCheck) readPackage(directory, name string, includeTests bool) []*ast.File {
-	entries, _ := os.ReadDir(c.search.workspace.path(directory))
+// readPackage uses Go's file selection and removes only the affected generated methods in the proposed API.
+func (c *ingressImporter) readPackage(directory, name string, includeTests bool) []*ast.File {
+	physical := c.check.search.workspace.path(directory)
+	entries, _ := os.ReadDir(physical)
 	var files []*ast.File
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || (!includeTests && strings.HasSuffix(entry.Name(), "_test.go")) {
 			continue
 		}
+		matches, err := c.profile.MatchFile(physical, entry.Name())
+		if err != nil || !matches {
+			continue
+		}
 		logical := filepath.Join(directory, entry.Name())
-		source, err := c.search.workspace.readFile(logical)
+		source, err := c.check.search.workspace.readFile(logical)
 		if err != nil {
 			continue
 		}
 		file, err := parser.ParseFile(c.fset, logical, source, parser.SkipObjectResolution)
 		if err != nil || (name != "" && file.Name.Name != name) {
 			continue
+		}
+		if c.remove && strings.HasPrefix(string(source), ingressGeneratedMarker+"\n") {
+			c.check.removeResource(file)
 		}
 		name = file.Name.Name
 		files = append(files, file)

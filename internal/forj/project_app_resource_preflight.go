@@ -307,9 +307,9 @@ func (p *ProjectRenderer) appResourceOwnerDependency(family appResourceFamily, a
 	if err != nil {
 		return "", fmt.Errorf("inspect App resource owner dependencies: %w", err)
 	}
-	ingress := newIngressResourceCheck(search)
+	ingress := newIngressResourceCheck(search, family.key)
 	for _, files := range ownerPackages {
-		if path := ingress.dependency(files, family.key); path != "" {
+		if path := ingress.dependency(files); path != "" {
 			directOwners[path] = true
 		}
 	}

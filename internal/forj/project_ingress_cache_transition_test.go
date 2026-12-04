@@ -24,6 +24,8 @@ func TestCacheIngressDependency(t *testing.T) {
 		{"wrapper", `import "example.com/app/internal/jobs"; type Custom struct { *jobs.Context }; func f(j *Custom) { j.Cache() }`, true},
 		{"wrapper literal", `import "example.com/app/internal/jobs"; type Custom struct { *jobs.Context }; func f(j *jobs.Context) { c := &Custom{Context: j}; c.Cache() }`, true},
 		{"local alias", `import "example.com/app/internal/jobs"; func f(j *jobs.Context) { x := j; x.Cache() }`, true},
+		{"carrier field", `import "example.com/app/internal/cmd"; var _ = cmd.Resources{Caches: nil}`, true},
+		{"other carrier field", `import "example.com/app/internal/cmd"; var _ = cmd.Resources{Logger: nil}`, false},
 		{"other carrier method", `import "example.com/app/internal/cmd"; func f(c *cmd.Context) { c.Logger() }`, false},
 		{"unrelated receiver", `type Custom struct{}; func (*Custom) Cache() {}; func f(c *Custom) { c.Cache() }`, false},
 		{"other module", `import "example.com/other/internal/http"; func f(r *http.Request) { r.Cache() }`, false},
@@ -36,9 +38,9 @@ func TestCacheIngressDependency(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
 			for name, source := range map[string]string{
-				"internal/cmd/context.go":  "package cmd; type Context struct {}; func (*Context) Cache() {}; func (*Context) Logger() {}",
-				"internal/jobs/context.go": "package jobs; type Context struct {}; func (*Context) Cache() {}; func (*Context) Caches() {}",
-				"internal/http/request.go": "package http; type Request struct {}; func (*Request) Cache() {}",
+				"internal/cmd/ingress_context_gen.go":  ingressGeneratedMarker + "\npackage cmd; type Context struct {}; type Resources struct { Caches any; Logger any }; func (*Context) Cache() {}; func (*Context) Logger() {}",
+				"internal/jobs/ingress_context_gen.go": ingressGeneratedMarker + "\npackage jobs; type Context struct {}; func (*Context) Cache() {}; func (*Context) Caches() {}",
+				"internal/http/ingress_request_gen.go": ingressGeneratedMarker + "\npackage http; type Request struct {}; func (*Request) Cache() {}",
 				"internal/reporting/context.go": `package reporting
 import "example.com/app/internal/cmd"
 type Context struct { *cmd.Context }
@@ -61,7 +63,7 @@ func (*OwnContext) Cache() {}
 				t.Fatal(err)
 			}
 			search := &cacheOwnerDependencySearch{workspace: projectRenderWorkspace{root: root}, modulePath: "example.com/app"}
-			got := newIngressResourceCheck(search).dependency([]ownerGoSource{{path: command, file: file}}, project.ResourceCache)
+			got := newIngressResourceCheck(search, project.ResourceCache).dependency([]ownerGoSource{{path: command, file: file}})
 			if (got == command) != tc.want {
 				t.Fatalf("cache dependency = %q, want dependency %t", got, tc.want)
 			}

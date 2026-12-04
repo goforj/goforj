@@ -14,7 +14,7 @@ func (p *ProjectRenderer) cacheOwnerCodeDependency(components project.Components
 	frameworkPaths := p.cacheReconciledGoPaths(components)
 	if !components.Cache {
 		search := p.cacheOwnerDependencySearch(ignoredApps, frameworkPaths)
-		search.ingressCache = newIngressResourceCheck(search)
+		search.ingressCache = newIngressResourceCheck(search, project.ResourceCache)
 		return search.find(".")
 	}
 	allApps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)

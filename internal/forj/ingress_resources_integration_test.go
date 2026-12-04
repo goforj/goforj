@@ -439,9 +439,10 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 	}
 	writeIngressFixture(t, root, ".env.testing", strings.Join(kept, "\n"))
 
-	buildApp := func() {
+	buildApp := func(flags ...string) {
 		t.Helper()
-		command := exec.CommandContext(t.Context(), "go", "test", "./app")
+		args := append([]string{"test"}, flags...)
+		command := exec.CommandContext(t.Context(), "go", append(args, "./app")...)
 		command.Dir = root
 		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		if output, err := command.CombinedOutput(); err != nil {
@@ -494,6 +495,46 @@ func useCache(c *reporting.Context) error {
 
 	writeIngressFixture(t, root, owner, `package app
 
+import (
+	"example.com/ingressremoval/internal/cmd"
+	"github.com/goforj/cache"
+)
+
+var _ interface{ Cache() *cache.Cache } = (*cmd.Context)(nil)
+`)
+	buildApp()
+	if output, err := render(); err == nil || !strings.Contains(string(output), owner) {
+		t.Fatalf("expected Cache interface conformance to block removal: %v\n%s", err, output)
+	}
+
+	writeIngressFixture(t, root, shared+"/a_default.go", `//go:build !reporting || !enterprise
+
+package reporting
+
+type Context struct{}
+`)
+	wrapper := shared + "/context.go"
+	writeIngressFixture(t, root, wrapper, "//go:build reporting && enterprise\n\n"+readRenderedFile(t, root, wrapper))
+	writeIngressFixture(t, root, owner, `//go:build reporting && enterprise
+
+package app
+
+import "example.com/ingressremoval/internal/reporting"
+
+func useCache(c *reporting.Context) error {
+	return c.Cache().Delete("probe")
+}
+`)
+	buildApp("-tags=reporting,enterprise")
+	if output, err := render(); err == nil || !strings.Contains(string(output), owner) {
+		t.Fatalf("expected the Cache call in the tagged build to block removal: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(manager); err != nil {
+		t.Fatalf("Cache manager must survive rejected removal: %v", err)
+	}
+
+	writeIngressFixture(t, root, owner, `package app
+
 import "example.com/ingressremoval/internal/reporting"
 
 type reportContext struct {
@@ -515,4 +556,5 @@ func reportState(c *reportContext) string {
 		t.Fatalf("Cache manager remains after removal: %v", err)
 	}
 	buildApp()
+	buildApp("-tags=reporting,enterprise")
 }
