@@ -1,0 +1,22 @@
+package jobs
+
+import (
+	"context"
+
+	"github.com/goforj/queue"
+
+	"{{.GoModuleName}}/internal/runtime"
+)
+
+// Context carries one job attempt's context and the worker App's resources.
+type Context struct {
+	context.Context
+	runtime.IngressResources
+}
+
+// AdaptHandler binds the worker App's resources to each call of a queue handler.
+func AdaptHandler(resources runtime.IngressResources, handler func(*Context, queue.Message) error) func(context.Context, queue.Message) error {
+	return func(ctx context.Context, message queue.Message) error {
+		return handler(&Context{Context: ctx, IngressResources: resources}, message)
+	}
+}

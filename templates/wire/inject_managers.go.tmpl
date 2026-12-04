@@ -5,6 +5,9 @@ package wire
 
 import (
 	"context"
+{{- if .Components.Jobs }}
+	"strings"
+{{- end }}
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/runtime"
 	"github.com/goforj/wire"
@@ -24,6 +27,7 @@ import (
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Jobs }}
+	"github.com/goforj/queue"
 	"{{.GoModuleName}}/internal/jobs"
 {{- end }}
 {{- if .Components.Notification }}
@@ -47,6 +51,7 @@ import (
 )
 
 var managerSet = wire.NewSet(
+	provideIngressResources,
 {{- if .Components.Feature }}
 	provideFeatureManager,
 {{- end }}
@@ -254,3 +259,51 @@ func provideSearchManager() (*searches.Manager, func(), error) {
  return manager, func() { _ = manager.Close() }, nil
 }
 {{- end }}
+
+// provideIngressResources projects the current App's managers into typed carrier bindings.
+func provideIngressResources(
+{{- if .Components.Cache }}
+	cacheManager *caches.Manager,
+{{- end }}
+{{- if .Components.Jobs }}
+	queueManager *queues.Manager,
+{{- end }}
+) runtime.IngressResources {
+	return runtime.NewIngressResources(
+{{- if .ProjectComponents.Cache }}
+{{- if .Components.Cache }}
+		cacheManager,
+{{- else }}
+		nil,
+{{- end }}
+{{- end }}
+{{- if .ProjectComponents.Jobs }}
+{{- if .Components.Jobs }}
+		ingressQueues{queueManager},
+{{- else }}
+		nil,
+{{- end }}
+{{- end }}
+	)
+}
+
+{{ if .Components.Jobs }}
+// ingressQueues exposes named lookup without changing the generated queue manager API.
+type ingressQueues struct {
+	*queues.Manager
+}
+
+// Named returns the App's queue for a configured name.
+func (q ingressQueues) Named(name string) *queue.Queue {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return q.Default()
+	}
+	for _, instance := range q.Instances() {
+		if strings.EqualFold(instance.Name, name) {
+			return instance.Queue
+		}
+	}
+	return nil
+}
+{{ end }}

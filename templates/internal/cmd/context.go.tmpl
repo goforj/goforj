@@ -1,0 +1,18 @@
+package cmd
+
+import (
+	"context"
+
+	"{{.GoModuleName}}/internal/runtime"
+)
+
+// Context carries one command's context and the App's resources.
+type Context struct {
+	context.Context
+	runtime.IngressResources
+}
+
+// NewContext constructs the context bound to a command by the App runner.
+func NewContext(ctx context.Context, resources runtime.IngressResources) *Context {
+	return &Context{Context: ctx, IngressResources: resources}
+}

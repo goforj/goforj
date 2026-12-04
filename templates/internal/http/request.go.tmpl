@@ -1,0 +1,23 @@
+package http
+
+import (
+	"github.com/goforj/web"
+
+	"{{.GoModuleName}}/internal/runtime"
+)
+
+// requestContext preserves the promoted Context method on Request.
+type requestContext = web.Context
+
+// Request carries the web request and the App's resources for one HTTP handler.
+type Request struct {
+	requestContext
+	runtime.IngressResources
+}
+
+// AdaptHandler binds App resources while preserving the web router's handler signature.
+func AdaptHandler(resources runtime.IngressResources, handler func(*Request) error) web.Handler {
+	return func(ctx web.Context) error {
+		return handler(&Request{requestContext: ctx, IngressResources: resources})
+	}
+}
