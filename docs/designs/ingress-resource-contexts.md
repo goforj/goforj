@@ -52,8 +52,12 @@ func (w *WarmCacheCommand) Run(c *cmd.Context) error {
 Wire supplies `http.Resources` to route providers and `jobs.Resources` to job providers. The providers pass that value when they register typed handlers.
 
 ```go
-func productRoute(resources http.Resources) web.Route {
-	return web.NewRoute("GET", "/products", http.AdaptHandler(showProduct, resources))
+func ProvideRoutes(resources http.Resources) []web.RouteGroup {
+	return []web.RouteGroup{
+		web.NewRouteGroup("/api/v1", []web.Route{
+			web.NewRoute("GET", "/products", http.AdaptHandler(showProduct, resources)),
+		}),
+	}
 }
 
 func registerExport(manager *queues.Manager, resources jobs.Resources) {
@@ -69,5 +73,6 @@ The current manager import paths remain in use. [Internal resource layout](https
 
 - A CLI-only Project renders without cache, queue, or HTTP dependencies introduced by the carriers.
 - A Project with multiple Apps supplies each invocation with the appropriate manager references, including an App with a resource disabled.
-- A typed HTTP handler preserves access to `web.Context`. A typed job handler receives its original message. A typed command receives the standard context through the CLI runner.
+- A typed HTTP handler preserves Web context rebinding and its OpenAPI contract. A typed job handler receives its original message. A typed command receives the standard context through the CLI runner.
 - Existing callback forms continue to work. Verify the generated code with the Project's pinned Wire version.
+- Rerendering preserves existing application files and rejects conflicts at generated ingress paths.
