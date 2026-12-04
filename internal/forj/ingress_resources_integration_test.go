@@ -25,6 +25,17 @@ func TestRenderedIngressResources(t *testing.T) {
 		CLI: true, WebAPI: true, Cache: true, Jobs: true, DatabaseSQLite: true,
 		Events: true, Feature: true, Mail: true, Notification: true, Search: true, Storage: true,
 	}
+	preserved := map[string]string{
+		"internal/http/request.go": "package http\n\nconst appOwnedRequest = true\n",
+		"internal/jobs/context.go": "package jobs\n\nconst appOwnedJobContext = true\n",
+		"internal/cmd/context.go":  "package cmd\n\nconst appOwnedCommandContext = true\n",
+	}
+	for file, source := range preserved {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, file)), 0755); err != nil {
+			t.Fatal(err)
+		}
+		writeIngressFixture(t, root, file, source)
+	}
 	queueEnv := map[string]string{
 		"QUEUE_DRIVER":               "sync",
 		"ADMIN_QUEUE_DRIVER":         "sync",
@@ -43,6 +54,11 @@ func TestRenderedIngressResources(t *testing.T) {
 		},
 		EnvOverrides: queueEnv,
 	})
+	for file, source := range preserved {
+		if got := readRenderedFile(t, root, file); got != source {
+			t.Fatalf("render replaced App-owned file %s", file)
+		}
+	}
 	if err := testkit.ReplaceOrAppendEnvValues([]string{filepath.Join(root, ".env")}, queueEnv); err != nil {
 		t.Fatal(err)
 	}
@@ -80,6 +96,45 @@ func TestRenderedIngressResources(t *testing.T) {
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("generated ingress tests: %v\n%s", err, output)
 	}
+
+	index := exec.CommandContext(t.Context(), testkit.EnsureIntegrationForjBinary(t), "build:api-index", "--strict")
+	index.Dir = root
+	index.Env = command.Env
+	if output, err := index.CombinedOutput(); err != nil {
+		t.Fatalf("index typed ingress routes: %v\n%s", err, output)
+	}
+	manifest := readRenderedFile(t, root, "build/api_index.json")
+	for _, evidence := range []string{"/api/v1/ingress/:id", `"function": "ingressRoute"`, `"type_name": "IngressResult"`} {
+		if !strings.Contains(manifest, evidence) {
+			t.Fatalf("typed route contract lacks %q", evidence)
+		}
+	}
+}
+
+// TestAddingAppUpgradesIngressCarriers checks that adding an App refreshes shared carriers on an older Project.
+func TestAddingAppUpgradesIngressCarriers(t *testing.T) {
+	root := t.TempDir()
+	components := project.Components{CLI: true, WebAPI: true, Jobs: true, Cache: true}
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{
+		Config: project.Config{
+			ProjectName: "Ingress Upgrade", GoModuleName: "example.com/ingressupgrade",
+			Render: project.RenderConfig{Components: components},
+		},
+	})
+	for _, templatePath := range ingressTemplates(components) {
+		if err := os.Remove(filepath.Join(root, strings.TrimSuffix(templatePath, ".tmpl"))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	makeApp := exec.CommandContext(t.Context(), testkit.EnsureIntegrationForjBinary(t), "make:app", "operations", "--components", "cli")
+	makeApp.Dir = root
+	makeApp.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	if output, err := makeApp.CombinedOutput(); err != nil {
+		t.Fatalf("add App to older render: %v\n%s", err, output)
+	}
+	for _, templatePath := range ingressTemplates(components) {
+		readRenderedFile(t, root, strings.TrimSuffix(templatePath, ".tmpl"))
+	}
 }
 
 // wireIngressFixture checks that existing App registration hooks can request the typed resources from Wire.
@@ -94,8 +149,12 @@ func wireIngressFixture(t *testing.T, root, dir string, fullResources bool) {
 	if fullResources {
 		resourceCheck = "resources.Searches == nil || resources.Caches == nil || resources.Queues == nil"
 	}
-	routeSource = strings.Replace(routeSource, ") []web.RouteGroup {", ") []web.RouteGroup {\n\tif resources.Logger == nil || "+resourceCheck+" { panic(\"incorrect HTTP resources\") }", 1)
-	writeIngressFixture(t, root, routes, routeSource)
+	routeSource = strings.Replace(routeSource, ") []web.RouteGroup {", ") []web.RouteGroup {\n\tcheckIngressResources(resources)", 1)
+	routeSource += "\nfunc checkIngressResources(resources http.Resources) {\n\tif resources.Logger == nil || " +
+		resourceCheck + " { panic(\"incorrect HTTP resources\") }\n}\n"
+	routeSource = strings.Replace(routeSource, "publicRoutes := slices.Concat(",
+		"publicRoutes := slices.Concat([]web.Route{web.NewRoute(\"GET\", \"/ingress/:id\", http.AdaptHandler(ingressRoute, resources))},", 1)
+	writeIngressFixture(t, root, routes, routeSource+ingressRouteSource)
 
 	if fullResources {
 		jobWiring := filepath.Join(dir, "wire/inject_jobs_app.go")
@@ -112,6 +171,14 @@ func wireIngressFixture(t *testing.T, root, dir string, fullResources bool) {
 		t.Fatalf("wire %s: %v\n%s", dir, err, output)
 	}
 }
+
+const ingressRouteSource = `
+type IngressResult struct { ID string }
+
+func ingressRoute(r *http.Request) error {
+	return r.JSON(http.StatusOK, IngressResult{ID: r.Param("id")})
+}
+`
 
 // writeIngressFixture adds App-owned sources to the disposable rendered Project.
 func writeIngressFixture(t *testing.T, root, name, source string) {
@@ -270,14 +337,26 @@ func TestIngressResources(t *testing.T) {
 	if err := a.Cache().SetString("ingress-probe", "ready", time.Minute); err != nil { t.Fatal(err) }
 
 	request := httptest.NewRequest(stdhttp.MethodGet, "/probe", nil).WithContext(t.Context())
-	handler := http.AdaptHandler(func(r *http.Request) error {
+	middlewareContext, cancelMiddleware := context.WithCancel(request.Context())
+	defer cancelMiddleware()
+	handlerContext, cancelHandler := context.WithCancel(middlewareContext)
+	defer cancelHandler()
+	adapted := http.AdaptHandler(func(r *http.Request) error {
 		if err := probe.Check(r); err != nil { return err }
-		if err := probe.CheckCache(r.Cache(), r.Context()); err != nil { return err }
-		if r.Bus() == nil || r.Context().Done() != request.Context().Done() {
-			return errors.New("request received the wrong cache or context")
+		if r.Context().Done() != middlewareContext.Done() || web.RawRequest(r).Context().Done() != request.Context().Done() {
+			return errors.New("request lost the middleware context or raw request")
 		}
+		web.BindContext(r, handlerContext)
+		if r.Bus() == nil || r.Context().Done() != handlerContext.Done() {
+			return errors.New("request did not rebind its context")
+		}
+		if err := probe.CheckCache(r.Cache(), handlerContext); err != nil { return err }
 		return r.Text(stdhttp.StatusOK, "ok")
 	}, http.Resources(resources))
+	handler := func(ctx web.Context) error {
+		web.BindContext(ctx, middlewareContext)
+		return adapted(ctx)
+	}
 	server, err := echoweb.NewServer(echoweb.ServerConfig{
 		RouteGroups: []web.RouteGroup{web.NewRouteGroup("", []web.Route{web.NewRoute(stdhttp.MethodGet, "/probe", handler)})},
 	})
