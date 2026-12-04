@@ -40,6 +40,7 @@
     command:
       - -promscrape.config=/etc/vmagent/prometheus.yml
       - -remoteWrite.url=http://victoriametrics:8428/api/v1/write
+      - -remoteWrite.tmpDataPath=/tmp/vmagent-remotewrite-data
     networks:
       - backend
 {{- end }}
