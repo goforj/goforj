@@ -464,17 +464,23 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 		t.Fatalf("Cache manager must survive rejected removal: %v", err)
 	}
 
-	writeIngressFixture(t, root, "app/cache_context.go", `package app
+	const shared = "internal/reporting"
+	if err := os.MkdirAll(filepath.Join(root, shared), 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeIngressFixture(t, root, shared+"/context.go", `package reporting
 
 import "example.com/ingressremoval/internal/cmd"
 
-type cacheContext struct {
+type Context struct {
 	*cmd.Context
 }
 `)
 	writeIngressFixture(t, root, owner, `package app
 
-func useCache(c *cacheContext) error {
+import "example.com/ingressremoval/internal/reporting"
+
+func useCache(c *reporting.Context) error {
 	return c.Cache().Delete("probe")
 }
 `)
@@ -486,11 +492,24 @@ func useCache(c *cacheContext) error {
 	}
 	buildApp()
 
-	if err := os.Remove(filepath.Join(root, owner)); err != nil {
-		t.Fatal(err)
-	}
+	writeIngressFixture(t, root, owner, `package app
+
+import "example.com/ingressremoval/internal/reporting"
+
+type reportContext struct {
+	*reporting.Context
+}
+
+func (*reportContext) Cache() string {
+	return "report state"
+}
+
+func reportState(c *reportContext) string {
+	return c.Cache()
+}
+`)
 	if output, err := render(); err != nil {
-		t.Fatalf("remove unused Cache: %v\n%s", err, output)
+		t.Fatalf("remove unused Cache while retaining the app-owned Cache method: %v\n%s", err, output)
 	}
 	if _, err := os.Stat(manager); !os.IsNotExist(err) {
 		t.Fatalf("Cache manager remains after removal: %v", err)

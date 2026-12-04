@@ -1,9 +1,14 @@
 package forj
 
 import (
+	"fmt"
 	"go/ast"
+	"go/parser"
 	"go/token"
+	"go/types"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/goforj/goforj/project"
 )
@@ -14,154 +19,157 @@ type ownerGoSource struct {
 	file *ast.File
 }
 
-// ingressResourceType identifies a package-level type and the imports in its declaring file.
-type ingressResourceType struct {
-	object  *ast.Object
-	imports map[string]string
+// ingressResourceCheck resolves selected methods using project-local source.
+type ingressResourceCheck struct {
+	search  *cacheOwnerDependencySearch
+	fset    *token.FileSet
+	imports map[string]*types.Package
 }
 
-// ingressResourceScope resolves carrier types using file-local imports and package-level declarations.
-type ingressResourceScope struct {
-	imports map[string]string
-	types   map[string][]ingressResourceType
+// newIngressResourceCheck prepares a source-only check without running Go commands.
+func newIngressResourceCheck(search *cacheOwnerDependencySearch) *ingressResourceCheck {
+	return &ingressResourceCheck{
+		search: search, fset: token.NewFileSet(), imports: make(map[string]*types.Package),
+	}
 }
 
-// ingressResourceDependency returns the first owner file that uses an ingress accessor for the resource.
-func ingressResourceDependency(files []ownerGoSource, modulePath string, resource project.ResourceKey) string {
-	if modulePath == "" || len(files) == 0 {
+// dependency finds owner calls to generated accessors while preserving the caller's ownership exclusions.
+func (c *ingressResourceCheck) dependency(files []ownerGoSource, resource project.ResourceKey) string {
+	if c.search.modulePath == "" {
 		return ""
 	}
-	scopes := make([]ingressResourceScope, len(files))
-	packages := make(map[string]map[string][]ingressResourceType)
-	for i, source := range files {
+	checked := make(map[string]string)
+	for _, source := range files {
+		if !hasResourceSelector(source.file, resource) {
+			continue
+		}
 		name := source.file.Name.Name
-		types := packages[name]
-		if types == nil {
-			types = make(map[string][]ingressResourceType)
-			packages[name] = types
+		directory := filepath.Dir(source.path)
+		importPath := c.search.modulePath
+		if directory != "." {
+			importPath += "/" + filepath.ToSlash(directory)
 		}
-		imports := ingressCarrierImports(source.file, modulePath)
-		scopes[i] = ingressResourceScope{imports: imports, types: types}
-		for name, object := range source.file.Scope.Objects {
-			if _, ok := object.Decl.(*ast.TypeSpec); ok {
-				types[name] = append(types[name], ingressResourceType{object: object, imports: imports})
-			}
+		key := importPath + ":" + name
+		dependency, ok := checked[key]
+		if !ok {
+			dependency = c.checkPackage(importPath, directory, name, files, resource)
+			checked[key] = dependency
 		}
-	}
-	for i, source := range files {
-		if scopes[i].usesResource(source.file, resource) {
-			return source.path
+		if dependency != "" {
+			return dependency
 		}
 	}
 	return ""
 }
 
-// ingressCarrierImports identifies carrier names under the aliases chosen by one source file.
-func ingressCarrierImports(file *ast.File, modulePath string) map[string]string {
-	imports := make(map[string]string)
-	for _, imported := range file.Imports {
-		path, ok := cacheImportPath(imported.Path.Value)
-		if !ok {
-			continue
-		}
-		var typeName string
-		switch path {
-		case modulePath + "/internal/http":
-			typeName = "Request"
-		case modulePath + "/internal/jobs", modulePath + "/internal/cmd":
-			typeName = "Context"
-		default:
-			continue
-		}
-		qualifier := filepath.Base(path)
-		if imported.Name != nil {
-			qualifier = imported.Name.Name
-		}
-		imports[qualifier] = typeName
-	}
-	return imports
-}
-
-// usesResource recognizes accessors for the resource tracked by preflight.
-func (s ingressResourceScope) usesResource(file *ast.File, resource project.ResourceKey) bool {
-	found := false
-	ast.Inspect(file, func(node ast.Node) bool {
-		if found {
-			return false
-		}
-		selector, ok := node.(*ast.SelectorExpr)
-		if ok && appResourceGetterMatches(resource, selector.Sel.Name) {
-			found = s.receiver(selector.X, make(map[*ast.Object]bool))
-		}
-		return !found
-	})
-	return found
-}
-
-// receiver follows explicit receiver types, including wrappers that embed a carrier.
-func (s ingressResourceScope) receiver(expr ast.Expr, seen map[*ast.Object]bool) bool {
-	switch node := ast.Unparen(expr).(type) {
-	case *ast.StarExpr:
-		return s.receiver(node.X, seen)
-	case *ast.UnaryExpr:
-		return node.Op == token.AND && s.receiver(node.X, seen)
-	case *ast.CompositeLit:
-		return s.receiver(node.Type, seen)
-	case *ast.TypeAssertExpr:
-		return s.receiver(node.Type, seen)
-	case *ast.SelectorExpr:
-		pkg, ok := node.X.(*ast.Ident)
-		return ok && pkg.Obj == nil && s.imports[pkg.Name] == node.Sel.Name
-	case *ast.StructType:
-		for _, field := range node.Fields.List {
-			if len(field.Names) == 0 && s.receiver(field.Type, seen) {
-				return true
-			}
-		}
-	case *ast.Ident:
-		if node.Obj != nil {
-			return s.receiverObject(node.Obj, seen)
-		}
-		for _, candidate := range s.types[node.Name] {
-			scope := ingressResourceScope{imports: candidate.imports, types: s.types}
-			if scope.receiverObject(candidate.object, seen) {
-				return true
-			}
+// hasResourceSelector limits type checking to packages that might access the resource.
+func hasResourceSelector(file *ast.File, resource project.ResourceKey) bool {
+	for node := range ast.Preorder(file) {
+		if selector, ok := node.(*ast.SelectorExpr); ok && appResourceGetterMatches(resource, selector.Sel.Name) {
+			return true
 		}
 	}
 	return false
 }
 
-// receiverObject follows a declaration while stopping recursive embedding.
-func (s ingressResourceScope) receiverObject(object *ast.Object, seen map[*ast.Object]bool) bool {
-	if seen[object] {
+// checkPackage reports the first owner file whose selected method comes from the generated carrier.
+func (c *ingressResourceCheck) checkPackage(importPath, directory, name string, owners []ownerGoSource, resource project.ResourceKey) string {
+	files := c.readPackage(directory, name, true)
+	info := &types.Info{Selections: make(map[*ast.SelectorExpr]*types.Selection)}
+	c.check(importPath, files, info)
+
+	matches := make(map[string]bool)
+	for expr, selection := range info.Selections {
+		if appResourceGetterMatches(resource, expr.Sel.Name) && c.isCarrierMethod(selection.Obj()) {
+			matches[c.fset.PositionFor(expr.Pos(), false).Filename] = true
+		}
+	}
+	for _, owner := range owners {
+		if matches[owner.path] {
+			return owner.path
+		}
+	}
+	return ""
+}
+
+// isCarrierMethod checks the method's declared receiver, including methods promoted from embedded carriers.
+func (c *ingressResourceCheck) isCarrierMethod(obj types.Object) bool {
+	method, ok := obj.(*types.Func)
+	if !ok || method.Pkg() == nil {
 		return false
 	}
-	seen[object] = true
-	defer delete(seen, object)
-
-	switch decl := object.Decl.(type) {
-	case *ast.Field:
-		return s.receiver(decl.Type, seen)
-	case *ast.TypeSpec:
-		return s.receiver(decl.Type, seen)
-	case *ast.ValueSpec:
-		if decl.Type != nil {
-			return s.receiver(decl.Type, seen)
-		}
-		for i, name := range decl.Names {
-			if name.Obj == object && len(decl.Names) == len(decl.Values) {
-				return s.receiver(decl.Values[i], seen)
-			}
-		}
-	case *ast.AssignStmt:
-		if len(decl.Lhs) == len(decl.Rhs) {
-			for i, lhs := range decl.Lhs {
-				if name, ok := lhs.(*ast.Ident); ok && name.Obj == object {
-					return s.receiver(decl.Rhs[i], seen)
-				}
-			}
-		}
+	switch method.Pkg().Path() {
+	case c.search.modulePath + "/internal/http":
+		return receiverNamed(method, "Request")
+	case c.search.modulePath + "/internal/jobs", c.search.modulePath + "/internal/cmd":
+		return receiverNamed(method, "Context")
+	default:
+		return false
 	}
-	return false
+}
+
+// receiverNamed matches the defined receiver after removing its pointer or alias.
+func receiverNamed(method *types.Func, name string) bool {
+	receiver := method.Signature().Recv()
+	if receiver == nil {
+		return false
+	}
+	typ := types.Unalias(receiver.Type())
+	if pointer, ok := typ.(*types.Pointer); ok {
+		typ = types.Unalias(pointer.Elem())
+	}
+	named, ok := typ.(*types.Named)
+	return ok && named.Obj().Name() == name
+}
+
+// Import resolves project-local packages so wrappers can embed carriers from another package.
+func (c *ingressResourceCheck) Import(path string) (*types.Package, error) {
+	if pkg, seen := c.imports[path]; seen {
+		if pkg == nil {
+			return nil, fmt.Errorf("import cycle through %s", path)
+		}
+		return pkg, nil
+	}
+	directory, ok := c.search.localImportDirectory(path)
+	if !ok {
+		return nil, fmt.Errorf("package %s is outside the project", path)
+	}
+	files := c.readPackage(directory, "", false)
+	if len(files) == 0 {
+		return nil, fmt.Errorf("no Go source in %s", path)
+	}
+	c.imports[path] = nil
+	pkg := c.check(path, files, nil)
+	c.imports[path] = pkg
+	return pkg, nil
+}
+
+// check retains method selections even when an unrelated dependency cannot be resolved from source.
+func (c *ingressResourceCheck) check(path string, files []*ast.File, info *types.Info) *types.Package {
+	config := types.Config{Importer: c, IgnoreFuncBodies: info == nil, Error: func(error) {}}
+	pkg, _ := config.Check(path, c.fset, files, info)
+	return pkg
+}
+
+// readPackage loads declarations and optionally test files from one project directory.
+func (c *ingressResourceCheck) readPackage(directory, name string, includeTests bool) []*ast.File {
+	entries, _ := os.ReadDir(c.search.workspace.path(directory))
+	var files []*ast.File
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || (!includeTests && strings.HasSuffix(entry.Name(), "_test.go")) {
+			continue
+		}
+		logical := filepath.Join(directory, entry.Name())
+		source, err := c.search.workspace.readFile(logical)
+		if err != nil {
+			continue
+		}
+		file, err := parser.ParseFile(c.fset, logical, source, parser.SkipObjectResolution)
+		if err != nil || (name != "" && file.Name.Name != name) {
+			continue
+		}
+		name = file.Name.Name
+		files = append(files, file)
+	}
+	return files
 }

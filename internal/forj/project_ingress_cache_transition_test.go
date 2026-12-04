@@ -3,69 +3,67 @@ package forj
 import (
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/goforj/goforj/project"
 )
 
-// TestCacheIngressDependency checks type identity for cache access on ingress carriers.
+// TestCacheIngressDependency checks the declared method selected by each owner call.
 func TestCacheIngressDependency(t *testing.T) {
+	const command = "app/command.go"
 	cases := []struct {
 		name   string
 		source string
 		want   bool
 	}{
-		{"command", "import \"example.com/app/internal/cmd\"; func f(c *cmd.Context) { c.Cache() }", true},
-		{"job alias", "import j \"example.com/app/internal/jobs\"; func f(c *j.Context) { _ = c.Caches }", true},
-		{"http", "import \"example.com/app/internal/http\"; func f(r *http.Request) { r.Cache() }", true},
-		{"wrapper", "import \"example.com/app/internal/jobs\"; type Custom struct { *jobs.Context }; func f(j *Custom) { j.Cache() }", true},
-		{"wrapper literal", "import \"example.com/app/internal/jobs\"; type Custom struct { *jobs.Context }; func f(j *jobs.Context) { c := &Custom{Context: j}; c.Cache() }", true},
-		{"local alias", "import \"example.com/app/internal/jobs\"; func f(j *jobs.Context) { x := j; x.Cache() }", true},
-		{"unrelated receiver", "import \"example.com/app/internal/cmd\"; type Custom struct{}; func f(_ *cmd.Context, c *Custom) { c.Cache() }", false},
-		{"other module", "import \"example.com/other/internal/http\"; func f(r *http.Request) { r.Cache() }", false},
-		{"other accessor", "import \"example.com/app/internal/cmd\"; func f(c *cmd.Context) { c.Logger() }", false},
-		{"no ingress imports", "func f(c any) { c.Cache() }", false},
+		{"command", `import "example.com/app/internal/cmd"; func f(c *cmd.Context) { c.Cache() }`, true},
+		{"job alias", `import j "example.com/app/internal/jobs"; func f(c *j.Context) { _ = c.Caches }`, true},
+		{"http", `import "example.com/app/internal/http"; func f(r *http.Request) { r.Cache() }`, true},
+		{"wrapper", `import "example.com/app/internal/jobs"; type Custom struct { *jobs.Context }; func f(j *Custom) { j.Cache() }`, true},
+		{"wrapper literal", `import "example.com/app/internal/jobs"; type Custom struct { *jobs.Context }; func f(j *jobs.Context) { c := &Custom{Context: j}; c.Cache() }`, true},
+		{"local alias", `import "example.com/app/internal/jobs"; func f(j *jobs.Context) { x := j; x.Cache() }`, true},
+		{"other carrier method", `import "example.com/app/internal/cmd"; func f(c *cmd.Context) { c.Logger() }`, false},
+		{"unrelated receiver", `type Custom struct{}; func (*Custom) Cache() {}; func f(c *Custom) { c.Cache() }`, false},
+		{"other module", `import "example.com/other/internal/http"; func f(r *http.Request) { r.Cache() }`, false},
+		{"same package alias", `func f(c *Local) { c.Cache() }`, true},
+		{"cross-package wrapper", `import "example.com/app/internal/reporting"; func f(c *reporting.Context) { c.Cache() }`, true},
+		{"cross-package override", `import "example.com/app/internal/reporting"; func f(c *reporting.OwnContext) { c.Cache() }`, false},
+		{"same package override", `import "example.com/app/internal/cmd"; type Own struct { *cmd.Context }; func (*Own) Cache() {}; func f(c *Own) { c.Cache() }`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			file, err := parser.ParseFile(token.NewFileSet(), "command.go", "package app; "+tc.source, 0)
+			root := t.TempDir()
+			for name, source := range map[string]string{
+				"internal/cmd/context.go":  "package cmd; type Context struct {}; func (*Context) Cache() {}; func (*Context) Logger() {}",
+				"internal/jobs/context.go": "package jobs; type Context struct {}; func (*Context) Cache() {}; func (*Context) Caches() {}",
+				"internal/http/request.go": "package http; type Request struct {}; func (*Request) Cache() {}",
+				"internal/reporting/context.go": `package reporting
+import "example.com/app/internal/cmd"
+type Context struct { *cmd.Context }
+type OwnContext struct { *cmd.Context }
+func (*OwnContext) Cache() {}
+`,
+				"app/alias.go": `package app; import "example.com/app/internal/reporting"; type Local = reporting.Context`,
+				command:        "package app; " + tc.source,
+			} {
+				path := filepath.Join(root, name)
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), command, "package app; "+tc.source, parser.SkipObjectResolution)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := ingressResourceDependency([]ownerGoSource{{path: "command.go", file: file}}, "example.com/app", project.ResourceCache) != ""; got != tc.want {
-				t.Fatalf("cache dependency = %t, want %t", got, tc.want)
-			}
-		})
-	}
-}
-
-// TestCacheIngressDependencyAcrossFiles verifies that only declarations in the receiver's package are visible.
-func TestCacheIngressDependencyAcrossFiles(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		wrapper string
-		want    string
-	}{
-		{"same package", `package app; import cli "example.com/app/internal/cmd"; type Wrapper struct { *cli.Context }`, "command.go"},
-		{"external test package", `package app_test; import cli "example.com/app/internal/cmd"; type Wrapper struct { *cli.Context }`, ""},
-		{"other carrier", `package app; import cli "example.com/other/internal/cmd"; type Wrapper struct { *cli.Context }`, ""},
-		{"recursive wrapper", `package app; type Wrapper struct { *Alias }`, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var files []ownerGoSource
-			for _, input := range []struct{ path, source string }{
-				{"command.go", "package app; func run(c *Alias) { c.Cache() }"},
-				{"alias.go", "package app; type Alias = Wrapper"},
-				{"wrapper.go", tc.wrapper},
-			} {
-				file, err := parser.ParseFile(token.NewFileSet(), input.path, input.source, 0)
-				if err != nil {
-					t.Fatal(err)
-				}
-				files = append(files, ownerGoSource{path: input.path, file: file})
-			}
-			if got := ingressResourceDependency(files, "example.com/app", project.ResourceCache); got != tc.want {
-				t.Fatalf("cache dependency = %q, want %q", got, tc.want)
+			search := &cacheOwnerDependencySearch{workspace: projectRenderWorkspace{root: root}, modulePath: "example.com/app"}
+			got := newIngressResourceCheck(search).dependency([]ownerGoSource{{path: command, file: file}}, project.ResourceCache)
+			if (got == command) != tc.want {
+				t.Fatalf("cache dependency = %q, want dependency %t", got, tc.want)
 			}
 		})
 	}
