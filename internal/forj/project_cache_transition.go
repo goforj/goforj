@@ -131,12 +131,51 @@ func cacheGoFileDependsOnGeneratedAPI(path string, file *ast.File) bool {
 	return depends
 }
 
-// cacheGoFileUsesIngressCache recognizes accessors that disappear when Cache leaves the Project.
-func cacheGoFileUsesIngressCache(file *ast.File, modulePath string) bool {
-	if modulePath == "" {
-		return false
+// cacheIngressType identifies a package-level type and the imports in its declaring file.
+type cacheIngressType struct {
+	object  *ast.Object
+	imports map[string]string
+}
+
+// cacheIngressScope resolves carrier types using file-local imports and package-level declarations.
+type cacheIngressScope struct {
+	imports map[string]string
+	types   map[string][]cacheIngressType
+}
+
+// cacheIngressDependency returns the first owner file that uses a generated ingress Cache accessor.
+func cacheIngressDependency(files []cacheOwnerSource, modulePath string) string {
+	if modulePath == "" || len(files) == 0 {
+		return ""
 	}
-	types := make(map[string]string)
+	scopes := make([]cacheIngressScope, len(files))
+	packages := make(map[string]map[string][]cacheIngressType)
+	for i, source := range files {
+		name := source.file.Name.Name
+		types := packages[name]
+		if types == nil {
+			types = make(map[string][]cacheIngressType)
+			packages[name] = types
+		}
+		imports := cacheIngressImports(source.file, modulePath)
+		scopes[i] = cacheIngressScope{imports: imports, types: types}
+		for name, object := range source.file.Scope.Objects {
+			if _, ok := object.Decl.(*ast.TypeSpec); ok {
+				types[name] = append(types[name], cacheIngressType{object: object, imports: imports})
+			}
+		}
+	}
+	for i, source := range files {
+		if scopes[i].usesCache(source.file) {
+			return source.path
+		}
+	}
+	return ""
+}
+
+// cacheIngressImports identifies carrier names under the aliases chosen by one source file.
+func cacheIngressImports(file *ast.File, modulePath string) map[string]string {
+	imports := make(map[string]string)
 	for _, imported := range file.Imports {
 		path, ok := cacheImportPath(imported.Path.Value)
 		if !ok {
@@ -155,11 +194,13 @@ func cacheGoFileUsesIngressCache(file *ast.File, modulePath string) bool {
 		if imported.Name != nil {
 			qualifier = imported.Name.Name
 		}
-		types[qualifier] = typeName
+		imports[qualifier] = typeName
 	}
-	if len(types) == 0 {
-		return false
-	}
+	return imports
+}
+
+// usesCache recognizes accessors that disappear when Cache leaves the Project.
+func (s cacheIngressScope) usesCache(file *ast.File) bool {
 	found := false
 	ast.Inspect(file, func(node ast.Node) bool {
 		if found {
@@ -167,58 +208,74 @@ func cacheGoFileUsesIngressCache(file *ast.File, modulePath string) bool {
 		}
 		selector, ok := node.(*ast.SelectorExpr)
 		if ok && (selector.Sel.Name == "Cache" || selector.Sel.Name == "Caches") {
-			found = cacheIngressReceiver(selector.X, types, make(map[*ast.Object]bool))
+			found = s.receiver(selector.X, make(map[*ast.Object]bool))
 		}
 		return !found
 	})
 	return found
 }
 
-// cacheIngressReceiver follows explicit local types, including wrappers that embed a carrier.
-func cacheIngressReceiver(expr ast.Expr, types map[string]string, seen map[*ast.Object]bool) bool {
+// receiver follows explicit receiver types, including wrappers that embed a carrier.
+func (s cacheIngressScope) receiver(expr ast.Expr, seen map[*ast.Object]bool) bool {
 	switch node := ast.Unparen(expr).(type) {
 	case *ast.StarExpr:
-		return cacheIngressReceiver(node.X, types, seen)
+		return s.receiver(node.X, seen)
 	case *ast.UnaryExpr:
-		return node.Op == token.AND && cacheIngressReceiver(node.X, types, seen)
+		return node.Op == token.AND && s.receiver(node.X, seen)
 	case *ast.CompositeLit:
-		return cacheIngressReceiver(node.Type, types, seen)
+		return s.receiver(node.Type, seen)
 	case *ast.TypeAssertExpr:
-		return cacheIngressReceiver(node.Type, types, seen)
+		return s.receiver(node.Type, seen)
 	case *ast.SelectorExpr:
 		pkg, ok := node.X.(*ast.Ident)
-		return ok && pkg.Obj == nil && types[pkg.Name] == node.Sel.Name
+		return ok && pkg.Obj == nil && s.imports[pkg.Name] == node.Sel.Name
 	case *ast.StructType:
 		for _, field := range node.Fields.List {
-			if len(field.Names) == 0 && cacheIngressReceiver(field.Type, types, seen) {
+			if len(field.Names) == 0 && s.receiver(field.Type, seen) {
 				return true
 			}
 		}
 	case *ast.Ident:
-		if node.Obj == nil || seen[node.Obj] {
-			return false
+		if node.Obj != nil {
+			return s.receiverObject(node.Obj, seen)
 		}
-		seen[node.Obj] = true
-		switch decl := node.Obj.Decl.(type) {
-		case *ast.Field:
-			return cacheIngressReceiver(decl.Type, types, seen)
-		case *ast.TypeSpec:
-			return cacheIngressReceiver(decl.Type, types, seen)
-		case *ast.ValueSpec:
-			if decl.Type != nil {
-				return cacheIngressReceiver(decl.Type, types, seen)
+		for _, candidate := range s.types[node.Name] {
+			scope := cacheIngressScope{imports: candidate.imports, types: s.types}
+			if scope.receiverObject(candidate.object, seen) {
+				return true
 			}
-			for i, name := range decl.Names {
-				if name.Obj == node.Obj && len(decl.Names) == len(decl.Values) {
-					return cacheIngressReceiver(decl.Values[i], types, seen)
-				}
+		}
+	}
+	return false
+}
+
+// receiverObject follows a declaration while stopping recursive embedding.
+func (s cacheIngressScope) receiverObject(object *ast.Object, seen map[*ast.Object]bool) bool {
+	if seen[object] {
+		return false
+	}
+	seen[object] = true
+	defer delete(seen, object)
+
+	switch decl := object.Decl.(type) {
+	case *ast.Field:
+		return s.receiver(decl.Type, seen)
+	case *ast.TypeSpec:
+		return s.receiver(decl.Type, seen)
+	case *ast.ValueSpec:
+		if decl.Type != nil {
+			return s.receiver(decl.Type, seen)
+		}
+		for i, name := range decl.Names {
+			if name.Obj == object && len(decl.Names) == len(decl.Values) {
+				return s.receiver(decl.Values[i], seen)
 			}
-		case *ast.AssignStmt:
-			if len(decl.Lhs) == len(decl.Rhs) {
-				for i, lhs := range decl.Lhs {
-					if name, ok := lhs.(*ast.Ident); ok && name.Obj == node.Obj {
-						return cacheIngressReceiver(decl.Rhs[i], types, seen)
-					}
+		}
+	case *ast.AssignStmt:
+		if len(decl.Lhs) == len(decl.Rhs) {
+			for i, lhs := range decl.Lhs {
+				if name, ok := lhs.(*ast.Ident); ok && name.Obj == object {
+					return s.receiver(decl.Rhs[i], seen)
 				}
 			}
 		}

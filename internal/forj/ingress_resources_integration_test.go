@@ -439,6 +439,15 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 	}
 	writeIngressFixture(t, root, ".env.testing", strings.Join(kept, "\n"))
 
+	buildApp := func() {
+		t.Helper()
+		command := exec.CommandContext(t.Context(), "go", "test", "./app")
+		command.Dir = root
+		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("build generated App: %v\n%s", err, output)
+		}
+	}
 	const owner = "app/uses_cache.go"
 	writeIngressFixture(t, root, owner, "package app\nimport \"example.com/ingressremoval/internal/cmd\"\nfunc useCache(c *cmd.Context) error { return c.Cache().Delete(\"probe\") }\n")
 	render := func() ([]byte, error) {
@@ -455,6 +464,28 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 		t.Fatalf("Cache manager must survive rejected removal: %v", err)
 	}
 
+	writeIngressFixture(t, root, "app/cache_context.go", `package app
+
+import "example.com/ingressremoval/internal/cmd"
+
+type cacheContext struct {
+	*cmd.Context
+}
+`)
+	writeIngressFixture(t, root, owner, `package app
+
+func useCache(c *cacheContext) error {
+	return c.Cache().Delete("probe")
+}
+`)
+	if output, err := render(); err == nil || !strings.Contains(string(output), owner) {
+		t.Fatalf("expected the wrapped Cache call to block removal: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(manager); err != nil {
+		t.Fatalf("Cache manager must survive rejected wrapper removal: %v", err)
+	}
+	buildApp()
+
 	if err := os.Remove(filepath.Join(root, owner)); err != nil {
 		t.Fatal(err)
 	}
@@ -464,4 +495,5 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 	if _, err := os.Stat(manager); !os.IsNotExist(err) {
 		t.Fatalf("Cache manager remains after removal: %v", err)
 	}
+	buildApp()
 }

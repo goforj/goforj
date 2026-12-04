@@ -2,6 +2,7 @@ package forj
 
 import (
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -23,10 +24,10 @@ type cacheOwnerExcludedPath struct {
 	descendants bool
 }
 
-// cacheOwnerSourceInspection retains the local imports discovered while checking one owner source file.
-type cacheOwnerSourceInspection struct {
-	dependsOnCache    bool
-	importDirectories []string
+// cacheOwnerSource pairs a parsed owner file with its project-relative path.
+type cacheOwnerSource struct {
+	path string
+	file *ast.File
 }
 
 // cacheOwnerDependencySearch follows only project packages reachable from one App ownership root.
@@ -81,7 +82,7 @@ func (s *cacheOwnerDependencySearch) find(root string) (string, error) {
 			continue
 		}
 		s.packageStates[logicalDirectory] = true
-		dependency, err = s.scanPackage(logicalDirectory)
+		dependency, err = s.scanPackage(logicalDirectory, s.frameworkSourceExcluded)
 		if err != nil || dependency != "" {
 			return dependency, err
 		}
@@ -102,29 +103,22 @@ func (s *cacheOwnerDependencySearch) scanTree(root string) (string, error) {
 		if walkErr != nil {
 			return walkErr
 		}
+		if !entry.IsDir() {
+			return nil
+		}
 		logical := filepath.Clean(s.workspace.logicalLabel(path))
-		if entry.IsDir() {
-			if logical != "." && cacheTransitionSkippedDirectory(entry.Name()) {
-				return filepath.SkipDir
-			}
-			if s.directoryExcluded(logical) {
-				return filepath.SkipDir
-			}
-			s.packageStates[logical] = true
-			return nil
+		if (logical != "." && cacheTransitionSkippedDirectory(entry.Name())) || s.directoryExcluded(logical) {
+			return filepath.SkipDir
 		}
-		if filepath.Ext(entry.Name()) != ".go" || s.ownerSourceExcluded(logical) {
-			return nil
-		}
-		inspection, err := s.inspectSource(logical, path)
+		s.packageStates[logical] = true
+		found, err := s.scanPackage(logical, s.ownerSourceExcluded)
 		if err != nil {
 			return err
 		}
-		if inspection.dependsOnCache {
-			dependency = logical
+		if found != "" {
+			dependency = found
 			return fs.SkipAll
 		}
-		s.enqueuePackages(inspection.importDirectories)
 		return nil
 	})
 	if err != nil {
@@ -133,8 +127,8 @@ func (s *cacheOwnerDependencySearch) scanTree(root string) (string, error) {
 	return dependency, nil
 }
 
-// scanPackage checks one reachable Go package without widening traversal into unrelated subpackages.
-func (s *cacheOwnerDependencySearch) scanPackage(logicalDirectory string) (string, error) {
+// scanPackage checks owner files together so ingress calls can resolve wrappers declared in another file.
+func (s *cacheOwnerDependencySearch) scanPackage(logicalDirectory string, excluded func(string) bool) (string, error) {
 	entries, err := os.ReadDir(s.workspace.path(logicalDirectory))
 	if os.IsNotExist(err) {
 		return "", nil
@@ -142,50 +136,56 @@ func (s *cacheOwnerDependencySearch) scanPackage(logicalDirectory string) (strin
 	if err != nil {
 		return "", fmt.Errorf("inspect Cache owner package %s: %w", logicalDirectory, s.workspace.logicalError(err))
 	}
+	var files []cacheOwnerSource
+	pendingBefore := len(s.pendingPackages)
 	for _, entry := range entries {
 		logical := filepath.Join(logicalDirectory, entry.Name())
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" || s.frameworkSourceExcluded(logical) {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" || excluded(logical) {
 			continue
 		}
-		inspection, err := s.inspectSource(logical, s.workspace.path(logical))
+		file, err := s.parseOwnerSource(logical)
 		if err != nil {
-			return "", fmt.Errorf("inspect Cache owner source: %w", s.workspace.logicalError(err))
+			return "", err
 		}
-		if inspection.dependsOnCache {
-			return filepath.Clean(logical), nil
+		if file == nil {
+			continue
 		}
-		s.enqueuePackages(inspection.importDirectories)
+		if cacheGoFileDependsOnGeneratedAPI(logical, file) {
+			return logical, nil
+		}
+		if s.checkIngressCache {
+			files = append(files, cacheOwnerSource{path: logical, file: file})
+		}
+		for _, imported := range file.Imports {
+			importPath, ok := cacheImportPath(imported.Path.Value)
+			if !ok {
+				continue
+			}
+			if directory, ok := s.localImportDirectory(importPath); ok {
+				s.enqueuePackage(directory)
+			}
+		}
 	}
-	return "", nil
+	if len(s.pendingPackages) > pendingBefore {
+		sort.Strings(s.pendingPackages)
+	}
+	return cacheIngressDependency(files, s.modulePath), nil
 }
 
-// inspectSource parses one owner file once so dependency and traversal decisions share the same syntax tree.
-func (s *cacheOwnerDependencySearch) inspectSource(logical string, physical string) (cacheOwnerSourceInspection, error) {
-	source, err := os.ReadFile(physical)
+// parseOwnerSource skips source the framework will regenerate before the next build.
+func (s *cacheOwnerDependencySearch) parseOwnerSource(logical string) (*ast.File, error) {
+	source, err := os.ReadFile(s.workspace.path(logical))
 	if err != nil {
-		return cacheOwnerSourceInspection{}, err
+		return nil, fmt.Errorf("read Cache owner source %s: %w", logical, s.workspace.logicalError(err))
 	}
 	if cacheTransitionGeneratedGoSource(source) {
-		return cacheOwnerSourceInspection{}, nil
+		return nil, nil
 	}
 	file, err := parser.ParseFile(token.NewFileSet(), logical, source, 0)
 	if err != nil {
-		return cacheOwnerSourceInspection{}, fmt.Errorf("parse Cache owner source %s: %w", logical, err)
+		return nil, fmt.Errorf("parse Cache owner source %s: %w", logical, err)
 	}
-	inspection := cacheOwnerSourceInspection{
-		dependsOnCache: cacheGoFileDependsOnGeneratedAPI(logical, file) ||
-			(s.checkIngressCache && cacheGoFileUsesIngressCache(file, s.modulePath)),
-	}
-	for _, imported := range file.Imports {
-		importPath, ok := cacheImportPath(imported.Path.Value)
-		if !ok {
-			continue
-		}
-		if directory, ok := s.localImportDirectory(importPath); ok {
-			inspection.importDirectories = append(inspection.importDirectories, directory)
-		}
-	}
-	return inspection, nil
+	return file, nil
 }
 
 // cacheImportPath decodes both quoted and raw Go import literals after syntax parsing has validated the file.
@@ -213,17 +213,13 @@ func (s *cacheOwnerDependencySearch) localImportDirectory(importPath string) (st
 	return directory, true
 }
 
-// enqueuePackages adds newly reached packages once while retaining deterministic traversal order.
-func (s *cacheOwnerDependencySearch) enqueuePackages(directories []string) {
-	for _, directory := range directories {
-		directory = filepath.Clean(directory)
-		if _, tracked := s.packageStates[directory]; tracked {
-			continue
-		}
-		s.packageStates[directory] = false
-		s.pendingPackages = append(s.pendingPackages, directory)
+// enqueuePackage adds a newly reached package once.
+func (s *cacheOwnerDependencySearch) enqueuePackage(directory string) {
+	if _, tracked := s.packageStates[directory]; tracked {
+		return
 	}
-	sort.Strings(s.pendingPackages)
+	s.packageStates[directory] = false
+	s.pendingPackages = append(s.pendingPackages, directory)
 }
 
 // directoryExcluded identifies recursive App exclusions that can prune a filesystem walk safely.

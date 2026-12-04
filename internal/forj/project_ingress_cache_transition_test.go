@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// TestCacheGoFileUsesIngressCache checks type identity for cache access on ingress carriers.
-func TestCacheGoFileUsesIngressCache(t *testing.T) {
+// TestCacheIngressDependency checks type identity for cache access on ingress carriers.
+func TestCacheIngressDependency(t *testing.T) {
 	cases := []struct {
 		name   string
 		source string
@@ -30,8 +30,40 @@ func TestCacheGoFileUsesIngressCache(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := cacheGoFileUsesIngressCache(file, "example.com/app"); got != tc.want {
+			if got := cacheIngressDependency([]cacheOwnerSource{{path: "command.go", file: file}}, "example.com/app") != ""; got != tc.want {
 				t.Fatalf("cache dependency = %t, want %t", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestCacheIngressDependencyAcrossFiles verifies that only declarations in the receiver's package are visible.
+func TestCacheIngressDependencyAcrossFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		wrapper string
+		want    string
+	}{
+		{"same package", `package app; import cli "example.com/app/internal/cmd"; type Wrapper struct { *cli.Context }`, "command.go"},
+		{"external test package", `package app_test; import cli "example.com/app/internal/cmd"; type Wrapper struct { *cli.Context }`, ""},
+		{"other carrier", `package app; import cli "example.com/other/internal/cmd"; type Wrapper struct { *cli.Context }`, ""},
+		{"recursive wrapper", `package app; type Wrapper struct { *Alias }`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var files []cacheOwnerSource
+			for _, input := range []struct{ path, source string }{
+				{"command.go", "package app; func run(c *Alias) { c.Cache() }"},
+				{"alias.go", "package app; type Alias = Wrapper"},
+				{"wrapper.go", tc.wrapper},
+			} {
+				file, err := parser.ParseFile(token.NewFileSet(), input.path, input.source, 0)
+				if err != nil {
+					t.Fatal(err)
+				}
+				files = append(files, cacheOwnerSource{path: input.path, file: file})
+			}
+			if got := cacheIngressDependency(files, "example.com/app"); got != tc.want {
+				t.Fatalf("cache dependency = %q, want %q", got, tc.want)
 			}
 		})
 	}
