@@ -369,7 +369,11 @@ func TestDeveloperServiceDataConditionalExtensions(t *testing.T) {
 		vmagent.Build == nil || vmagent.Build.Context != "./containers/observability/vmagent" || vmagent.Build.Dockerfile != "" ||
 		!reflect.DeepEqual(vmagent.DependsOn, []string{"victoriametrics"}) ||
 		!reflect.DeepEqual(vmagent.ExtraHosts, []string{"host.docker.internal:host-gateway"}) ||
-		!reflect.DeepEqual(vmagent.Command, []string{"-promscrape.config=/etc/vmagent/prometheus.yml", "-remoteWrite.url=http://victoriametrics:8428/api/v1/write"}) ||
+		!reflect.DeepEqual(vmagent.Command, []string{
+			"-promscrape.config=/etc/vmagent/prometheus.yml",
+			"-remoteWrite.url=http://victoriametrics:8428/api/v1/write",
+			"-remoteWrite.tmpDataPath=/tmp/vmagent-remotewrite-data",
+		}) ||
 		!reflect.DeepEqual(vmagent.SecurityOptions, []string{"no-new-privileges:true"}) {
 		t.Fatalf("vmagent extension contract = %#v", vmagent)
 	}
