@@ -1,6 +1,6 @@
 # Ingress resource contexts
 
-HTTP handlers, job handlers, and commands can use the current App's configured cache or queue for work at the entry point. A typed carrier makes those resources available through the same object that represents the entry point. Services and repositories continue to declare their own dependencies through constructors.
+HTTP handlers, job handlers, and commands can use the current App's configured resources for work at the entry point. A typed carrier makes those resources available through the same object that represents the entry point. Services and repositories continue to declare their own dependencies through constructors.
 
 ## Package ownership
 
@@ -16,7 +16,22 @@ The carriers live for one invocation and borrow long-lived managers. A carrier p
 
 ## First implementation
 
-Start with the existing cache and queue managers. Expose `Cache()` and `Queue()` for defaults and `Caches()` and `Queues()` for named selection. Emit an accessor family when the Project generates that family. An accessor returns nil if the Project supports that family but the current App has it disabled. An App can check the accessor before using an optional resource. Each carrier holds the concrete managers that its App already builds. The plural accessors return those managers, so a handler can use generated methods such as `Queues().Exports()`. The singular accessors call the manager's `Default()` method.
+Each carrier exposes the App's existing resource accessors.
+
+| Resource | Accessors |
+| --- | --- |
+| Cache | `Cache()`, `Caches()` |
+| Database | `DB()` |
+| Events | `Bus()`, `Events()` |
+| Feature flags | `Features()` |
+| Logging | `Logger()` |
+| Mail | `Mail()` |
+| Notifications | `Notifications()` |
+| Queues | `Queue()`, `Queues()` |
+| Search | `Searches()` |
+| Storage | `Storage()` |
+
+Every App has a logger. The Project emits the other accessors when it generates their resource family. If a family is available in the Project and the current App has it disabled, its accessors return nil. Each carrier returns the concrete managers that its App already builds. For example, `Queues().Exports()` uses the generated queue accessor. `Queue()` calls the manager's `Default()` method.
 
 An HTTP controller can adapt a typed handler to `web.Handler` when it registers a route. A job can adapt its typed handler to the queue callback at registration. The CLI binds `*cmd.Context` alongside the standard context when it runs a command. The existing callback signatures remain supported.
 
@@ -34,15 +49,16 @@ func (w *WarmCacheCommand) Run(c *cmd.Context) error {
 }
 ```
 
-Wire supplies the existing managers to the App's route and job providers. Each adapter receives the managers the provider chooses to expose.
+Wire supplies `http.Resources` to route providers and `jobs.Resources` to job providers. The providers pass that value when they register typed handlers.
 
 ```go
-route := web.NewRoute("GET", "/products", http.AdaptHandler(showProduct, http.Resources{
-	Caches: cacheManager,
-}))
-queueManager.Register("export", jobs.AdaptHandler(handleExport, jobs.Resources{
-	Queues: queueManager,
-}))
+func productRoute(resources http.Resources) web.Route {
+	return web.NewRoute("GET", "/products", http.AdaptHandler(showProduct, resources))
+}
+
+func registerExport(manager *queues.Manager, resources jobs.Resources) {
+	manager.Register("export", jobs.AdaptHandler(handleExport, resources))
+}
 ```
 
 The proposed carrier types depend on their respective boundary packages. A domain package that a boundary package already imports would create an import cycle if it imported the carrier. Keep typed entry points at the invocation boundary and let them call domain code. Existing handlers using library callbacks can continue to use those signatures.
