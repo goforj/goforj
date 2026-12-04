@@ -562,7 +562,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/runtime/lifecycle_test.go.tmpl",
 				"internal/runtime/runtime.go.tmpl",
 				"internal/runtime/source.go.tmpl",
-				"internal/runtime/ingress_resources.go.tmpl",
 				"internal/runtime/apps.go.tmpl",
 				"internal/runtime/apps_test.go.tmpl",
 				"internal/runtime/runtime_host.go.tmpl",

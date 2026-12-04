@@ -112,7 +112,8 @@ func (p *IngressProbe) Ran() bool { return p.ran }
 // Run verifies the App supplied the expected managers and context.
 func (p *IngressProbe) Run(c *cmd.Context, ctx context.Context) error {
 	p.ran = true
-	if c.Cache() != p.wantCache || c.Queue() != p.wantQueue || c.Done() != ctx.Done() {
+	if c.Cache() != p.wantCache || c.Queue() != p.wantQueue || c.Done() != ctx.Done() ||
+		(p.wantCache == nil && c.Caches() != nil) || (p.wantQueue == nil && c.Queues() != nil) {
 		return fmt.Errorf("command binding mismatch: cache=%t queue=%t context=%t",
 			c.Cache() == p.wantCache, c.Queue() == p.wantQueue, c.Done() == ctx.Done())
 	}
@@ -141,18 +142,17 @@ import (
 func TestIngressResources(t *testing.T) {
 	a, err := InitializeApplication()
 	if err != nil { t.Fatal(err) }
-	resources := provideIngressResources(a.Caches(), a.Queues())
 	if a.Cache() == nil || a.Queue() == nil {
 		t.Fatal("the App must configure a cache and queue")
 	}
 
 	request := httptest.NewRequest(stdhttp.MethodGet, "/probe", nil).WithContext(t.Context())
-	handler := http.AdaptHandler(resources, func(r *http.Request) error {
-		if r.Cache() != a.Cache() || r.Caches().Named("default") != a.Cache() || r.Context().Done() != request.Context().Done() {
+	handler := http.AdaptHandler(func(r *http.Request) error {
+		if r.Cache() != a.Cache() || r.Caches() != a.Caches() || r.Context().Done() != request.Context().Done() {
 			return errors.New("request received the wrong cache or context")
 		}
 		return r.Text(stdhttp.StatusOK, "ok")
-	})
+	}, http.Resources{Caches: a.Caches(), Queues: a.Queues()})
 	server, err := echoweb.NewServer(echoweb.ServerConfig{
 		RouteGroups: []web.RouteGroup{web.NewRouteGroup("", []web.Route{web.NewRoute(stdhttp.MethodGet, "/probe", handler)})},
 	})
@@ -164,20 +164,19 @@ func TestIngressResources(t *testing.T) {
 	}
 
 	jobRan := false
-	a.Queues().Register("ingress-probe", jobs.AdaptHandler(resources, func(j *jobs.Context, message queue.Message) error {
+	a.Queues().Register("ingress-probe", jobs.AdaptHandler(func(j *jobs.Context, message queue.Message) error {
 		var payload string
 		if err := message.Bind(&payload); err != nil {
 			return err
 		}
-		named := j.Queues().Named("  EXPORTS ")
-		if j.Queue() != a.Queue() || j.Queues().Named("") != a.Queue() ||
-			named == nil || named != a.Queues().Exports() || j.Queues().Named("missing") != nil ||
+		if j.Queue() != a.Queue() || j.Queues() != a.Queues() ||
+			j.Queues().Exports() == nil || j.Queues().Exports() != a.Queues().Exports() ||
 			payload != "probe" || runtime.SourceFromContext(j) != runtime.SourceJobs {
 			return errors.New("job received the wrong resources, payload, or context")
 		}
 		jobRan = true
 		return nil
-	}))
+	}, jobs.Resources{Caches: a.Caches(), Queues: a.Queues()}))
 	if err := a.Queue().StartWorkers(t.Context()); err != nil { t.Fatal(err) }
 	t.Cleanup(func() {
 		if err := a.Queue().Shutdown(context.Background()); err != nil { t.Error(err) }
@@ -202,10 +201,6 @@ import "testing"
 func TestIngressResources(t *testing.T) {
 	a, err := InitializeApplication()
 	if err != nil { t.Fatal(err) }
-	resources := provideIngressResources()
-	if resources.Cache() != nil || resources.Caches() != nil || resources.Queue() != nil || resources.Queues() != nil {
-		t.Fatal("the App inherited a sibling resource")
-	}
 	if err := a.Run(t.Context(), []string{"ingress-probe"}); err != nil { t.Fatal(err) }
 	if !a.RootCmd().IngressProbe.Ran() { t.Fatal("command did not run") }
 }

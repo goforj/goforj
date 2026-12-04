@@ -3,20 +3,68 @@ package jobs
 import (
 	"context"
 
+{{- if .ProjectComponents.Cache }}
+	"github.com/goforj/cache"
+{{- end }}
 	"github.com/goforj/queue"
+{{- if or .ProjectComponents.Cache .ProjectComponents.Jobs }}
 
-	"{{.GoModuleName}}/internal/runtime"
+{{- if .ProjectComponents.Cache }}
+	"{{.GoModuleName}}/internal/caches"
+{{- end }}
+{{- if .ProjectComponents.Jobs }}
+	"{{.GoModuleName}}/internal/queues"
+{{- end }}
+{{- end }}
 )
 
 // Context carries one job attempt's context and the worker App's resources.
 type Context struct {
 	context.Context
-	runtime.IngressResources
+	resources Resources
+}
+
+// Resources holds the configured managers borrowed by an ingress handler.
+type Resources struct {
+{{- if .ProjectComponents.Cache }}
+	Caches *caches.Manager
+{{- end }}
+{{- if .ProjectComponents.Jobs }}
+	Queues *queues.Manager
+{{- end }}
 }
 
 // AdaptHandler binds the worker App's resources to each call of a queue handler.
-func AdaptHandler(resources runtime.IngressResources, handler func(*Context, queue.Message) error) func(context.Context, queue.Message) error {
+func AdaptHandler(handler func(*Context, queue.Message) error, resources Resources) func(context.Context, queue.Message) error {
 	return func(ctx context.Context, message queue.Message) error {
-		return handler(&Context{Context: ctx, IngressResources: resources}, message)
+		return handler(&Context{
+			Context: ctx,
+			resources: resources,
+		}, message)
 	}
 }
+
+{{ if .ProjectComponents.Cache }}
+// Cache returns the App's default cache, or nil when cache is disabled.
+func (j *Context) Cache() *cache.Cache {
+	if j.resources.Caches == nil {
+		return nil
+	}
+	return j.resources.Caches.Default()
+}
+
+// Caches returns the App's existing cache manager, or nil when cache is disabled.
+func (j *Context) Caches() *caches.Manager { return j.resources.Caches }
+{{ end }}
+{{ if .ProjectComponents.Jobs }}
+// Queue returns the App's default queue, or nil when jobs are disabled.
+func (j *Context) Queue() *queue.Queue {
+	if j.resources.Queues == nil {
+		return nil
+	}
+	return j.resources.Queues.Default()
+}
+
+// Queues returns the App's existing queue manager, or nil when jobs are disabled.
+func (j *Context) Queues() *queues.Manager { return j.resources.Queues }
+{{ end }}
