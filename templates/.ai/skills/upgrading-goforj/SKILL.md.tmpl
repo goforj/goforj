@@ -1,0 +1,24 @@
+---
+name: upgrading-goforj
+description: Plan, apply, or review an upgrade of a generated GoForj Project to a newer framework release. Use the target CLI's render plan, tagged release notes, and the Project's own build and tests.
+---
+
+# Upgrading GoForj
+
+## Establish the Versions
+
+Identify the requested target release and the last renderer known to have updated the Project. Check repository history, documented CLI pins, and `go.mod` for evidence. `render.goforj_version` in `.goforj.yml` records a scaffold version. The CLI on `PATH` can also differ from the last renderer. Record an unknown baseline when the evidence is incomplete.
+
+Read the [GoForj releases](https://github.com/goforj/goforj/releases) between the baseline and target in order, including any linked migration instructions and `UPGRADING.md` at the relevant tags. Check the target release's Go requirement before installing its CLI. When both binaries are needed, install each exact tag with `go install github.com/goforj/goforj/cmd/forj@<tag>` and a separate temporary `GOBIN`.
+
+## Inspect the Project
+
+Record the starting `git status --short` and inspect any existing changes. From the Project root, run the target `forj` binary with `render --plan --json` before running any render that writes files. Use `--from-renderer /path/to/previous/forj` when you have a compatible previous renderer. The comparison uses current Project selections for both versions. A supplied baseline is an unverified reference. If the previous renderer is missing or incompatible, run the target-only plan and treat unversioned differences as unresolved until you review them.
+
+Read the plan's notes and review changes by path and ownership. Check overlaps and ownership transitions against the Project's code. `review-unversioned` can include local customization, upstream changes, or both. `review-semantic` calls for reviewing settings or dependencies against the release notes. Driver-dependent output needs a separate check against the Project's actual configuration. The plan is read-only and its declaration hints establish where to look.
+
+## Apply and Verify
+
+For a planning request, report the relevant changes and verification steps after inspection. For an upgrade request, apply the release-specific migrations that affect the Project. Prefer a targeted command when documented. For framework files that need reconciliation, the target binary's experimental `render --snapshot` can show template source under `artifacts`. If a full render is needed, run it in a disposable Project copy and review the diff before bringing changes back. Preserve App registrations, custom providers, starter-kit edits, private environment values, and migration history. Review module pins, environment key changes, and deployment defaults using the release notes.
+
+Regenerate wiring and derived output from the reconciled Project with the target CLI. Run `forj build` for the default App and `forj <app> build` for affected additional Apps. Run `go test ./...`, the Project's integration checks for changed behavior, and `forj route:list` or `forj <app> route:list` for affected HTTP Apps. Review the final diff and report the versions used, checks completed, unresolved changes, and any settings or migrations that need deployment follow-up.

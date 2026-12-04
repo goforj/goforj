@@ -1,6 +1,6 @@
 # Upgrade Notes
 
-Review the notes for the changes you are adopting before upgrading an existing project.
+Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) to inspect and verify an upgrade. Review the release notes for each version you are adopting and read this file at the corresponding release tag.
 
 ## Unreleased
 

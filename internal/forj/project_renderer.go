@@ -540,7 +540,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		{
 			title:               "Project Documentation Initialization",
 			enabled:             input.initializeProject,
-			renderOnceTemplates: []string{"README.md.tmpl"},
+			renderOnceTemplates: []string{"README.md.tmpl", ".ai/skills/upgrading-goforj/SKILL.md.tmpl"},
 		},
 		{
 			title:   "Core Components Rendering",
