@@ -34,6 +34,13 @@ func (w *WarmCacheCommand) Run(c *cmd.Context) error {
 }
 ```
 
+Wire can supply `runtime.IngressResources` to the App's route and job providers. The provider passes it to the adapter when it registers the handler.
+
+```go
+route := web.NewRoute("GET", "/products", http.AdaptHandler(resources, showProduct))
+queueManager.Register("export", jobs.AdaptHandler(resources, handleExport))
+```
+
 The proposed carrier types depend on their respective boundary packages. A domain package that a boundary package already imports would create an import cycle if it imported the carrier. Keep typed entry points at the invocation boundary and let them call domain code. Existing handlers using library callbacks can continue to use those signatures.
 
 The current manager import paths remain in use. [Internal resource layout](https://github.com/goforj/goforj/pull/282) covers package relocation separately.
