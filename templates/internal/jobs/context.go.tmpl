@@ -29,4 +29,5 @@ func AdaptHandler(handler func(*Context, queue.Message) error, resources Resourc
 
 {{ define "ingress-receiver" }}j *Context{{ end }}
 {{ define "ingress-resource-owner" }}j{{ end }}
+{{ define "ingress-context" }}j.Context{{ end }}
 {{ template "ingress-resources" . }}

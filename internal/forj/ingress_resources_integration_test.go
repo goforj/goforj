@@ -126,6 +126,8 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/goforj/cache"
+
 	"example.com/ingressresources/internal/cmd"
 	"example.com/ingressresources/internal/logger"
 	"example.com/ingressresources/internal/caches"
@@ -184,13 +186,42 @@ func (p *IngressProbe) Check(carrier resourceCarrier) error {
 	return nil
 }
 
+// CheckCache verifies the cache shares the App store and receives the invocation context.
+func (p *IngressProbe) CheckCache(bound *cache.Cache, ctx context.Context) error {
+	if p.want.Caches == nil {
+		if bound != nil {
+			return fmt.Errorf("disabled cache was bound")
+		}
+		return nil
+	}
+	if bound == nil || bound == p.want.Caches.Default() {
+		return fmt.Errorf("expected a separate context-bound cache handle")
+	}
+
+	matched := false
+	bound.WithObserver(cache.ObserverFunc(func(observed context.Context, _ cache.CacheOpEvent) {
+		matched = observed.Done() == ctx.Done()
+	}))
+	value, found, err := bound.GetString("ingress-probe")
+	if err != nil {
+		return err
+	}
+	if !found || value != "ready" || !matched {
+		return fmt.Errorf("cache lookup used the wrong store or context")
+	}
+	return nil
+}
+
 // Run verifies the App supplied the expected managers and context.
 func (p *IngressProbe) Run(c *cmd.Context, ctx context.Context) error {
 	p.ran = true
 	if c.Done() != ctx.Done() {
 		return fmt.Errorf("command binding changed the cancellation context")
 	}
-	return p.Check(c)
+	if err := p.Check(c); err != nil {
+		return err
+	}
+	return p.CheckCache(c.Cache(), ctx)
 }
 `
 
@@ -202,6 +233,7 @@ import (
 	stdhttp "net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"example.com/ingressresources/internal/cmd"
 	"example.com/ingressresources/internal/http"
@@ -235,11 +267,13 @@ func TestIngressResources(t *testing.T) {
 	}
 	probe := &a.RootCmd().IngressProbe
 	probe.Expect(resources)
+	if err := a.Cache().SetString("ingress-probe", "ready", time.Minute); err != nil { t.Fatal(err) }
 
 	request := httptest.NewRequest(stdhttp.MethodGet, "/probe", nil).WithContext(t.Context())
 	handler := http.AdaptHandler(func(r *http.Request) error {
 		if err := probe.Check(r); err != nil { return err }
-		if r.Cache() != a.Cache() || r.Bus() == nil || r.Context().Done() != request.Context().Done() {
+		if err := probe.CheckCache(r.Cache(), r.Context()); err != nil { return err }
+		if r.Bus() == nil || r.Context().Done() != request.Context().Done() {
 			return errors.New("request received the wrong cache or context")
 		}
 		return r.Text(stdhttp.StatusOK, "ok")
@@ -261,6 +295,7 @@ func TestIngressResources(t *testing.T) {
 			return err
 		}
 		if err := probe.Check(j); err != nil { return err }
+		if err := probe.CheckCache(j.Cache(), j.Context); err != nil { return err }
 		if j.Queue() != a.Queue() ||
 			j.Queues().Exports() == nil || j.Queues().Exports() != a.Queues().Exports() ||
 			payload != "probe" || runtime.SourceFromContext(j) != runtime.SourceJobs {
