@@ -18,7 +18,8 @@ func (p *ProjectRenderer) cacheOwnerCodeDependency(components project.Components
 		if path, err := search.find("."); err != nil || path != "" {
 			return path, err
 		}
-		return search.compileIngressRemoval()
+		apps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config, ignoredApps...)
+		return search.compileIngressRemoval(apps)
 	}
 	allApps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)
 	for _, app := range disabledApps {
@@ -58,6 +59,8 @@ func (p *ProjectRenderer) cacheReconciledGoPaths(components project.Components) 
 	}
 	if components.WebAPI || components.WebUI {
 		paths[filepath.Join("internal", "http", "lighthouse.go")] = true
+		paths[filepath.Join("internal", "maintenance", "state.go")] = true
+		paths[filepath.Join("internal", "maintenance", "state_test.go")] = true
 	}
 	if components.Jobs {
 		for _, name := range []string{"benchmark_run_cmd.go", "lighthouse.go", "lighthouse_benchmark.go"} {

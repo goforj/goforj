@@ -424,12 +424,35 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{
 		Config: project.Config{
 			ProjectName: "Ingress Cache Removal", GoModuleName: "example.com/ingressremoval",
-			Render: project.RenderConfig{Components: project.Components{CLI: true, Cache: true}},
+			Render: project.RenderConfig{Components: project.Components{CLI: true, WebAPI: true, Cache: true, Jobs: true}},
 		},
+		EnvOverrides: map[string]string{"QUEUE_DRIVER": "sync", "QUEUE_SUPPORTED_DRIVERS": "sync"},
 	})
 
+	const routes = "app/routes.go"
+	routeSource := readRenderedFile(t, root, routes)
+	routeSource = strings.Replace(routeSource, "import (", "import (\n\t\"example.com/ingressremoval/internal/http\"", 1)
+	routeSource = strings.Replace(routeSource, "func ProvideRoutes(", "func ProvideRoutes(\n\tresources http.Resources,", 1)
+	writeIngressFixture(t, root, routes, routeSource)
+	const jobs = "app/wire/inject_jobs_app.go"
+	jobSource := readRenderedFile(t, root, jobs)
+	jobSource = strings.Replace(jobSource, "func registerJobHandlers(", "func registerJobHandlers(\n\tresources jobs.Resources,", 1)
+	writeIngressFixture(t, root, jobs, jobSource)
+	wire := exec.CommandContext(t.Context(), filepath.Join(testkit.EnsureIntegrationToolsDir(t), "wire"))
+	wire.Dir = filepath.Join(root, "app", "wire")
+	wire.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	if output, err := wire.CombinedOutput(); err != nil {
+		t.Fatalf("wire both resource providers: %v\n%s", err, output)
+	}
+	generatedWire := readRenderedFile(t, root, "app/wire/wire_gen.go")
+	for _, want := range []string{"http.Resources{", "jobs.Resources{", "Caches:"} {
+		if !strings.Contains(generatedWire, want) {
+			t.Fatalf("fixture Wire output does not contain %s", want)
+		}
+	}
+
 	config := readRenderedFile(t, root, ".goforj.yml")
-	writeIngressFixture(t, root, ".goforj.yml", strings.Replace(config, ", cache]", "]", 1))
+	writeIngressFixture(t, root, ".goforj.yml", strings.Replace(config, ", cache", "", 1))
 	testingEnv := readRenderedFile(t, root, ".env.testing")
 	var kept []string
 	for _, line := range strings.Split(testingEnv, "\n") {
@@ -442,7 +465,7 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 	buildApp := func(flags ...string) {
 		t.Helper()
 		args := append([]string{"test"}, flags...)
-		command := exec.CommandContext(t.Context(), "go", append(args, "./app")...)
+		command := exec.CommandContext(t.Context(), "go", append(args, "-run", "^$", "./...")...)
 		command.Dir = root
 		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		if output, err := command.CombinedOutput(); err != nil {
@@ -616,6 +639,33 @@ func useCache(c *cmd.Context) error {
 		t.Fatal(err)
 	}
 
+	const fieldOwner = "internal/fieldprobe/uses_cache_test.go"
+	if err := os.MkdirAll(filepath.Join(root, filepath.Dir(fieldOwner)), 0755); err != nil {
+		t.Fatal(err)
+	}
+	writeIngressFixture(t, root, fieldOwner, `package fieldprobe
+
+import (
+	_ "example.com/ingressremoval/app/wire"
+	"example.com/ingressremoval/internal/cmd"
+	"example.com/optional"
+)
+
+func usesCacheField(resources cmd.Resources) bool {
+	return optional.Some(resources).Value().Caches != nil
+}
+`)
+	buildApp()
+	if output, err := render(""); err == nil || !strings.Contains(string(output), fieldOwner) {
+		t.Fatalf("expected the Cache field through another Go module to block removal: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(manager); err != nil {
+		t.Fatalf("Cache manager must survive rejected cross-module field removal: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, fieldOwner)); err != nil {
+		t.Fatal(err)
+	}
+
 	writeIngressFixture(t, root, owner, `package app
 
 import "example.com/ingressremoval/internal/reporting"
@@ -632,6 +682,15 @@ func reportState(c *reportContext) string {
 	return c.Cache()
 }
 `)
+	const maintenanceEnv = ".env.maintenance-test"
+	writeIngressFixture(t, root, maintenanceEnv, "APP_MAINTENANCE_DRIVER=cache\n")
+	if output, err := render(""); err == nil || !strings.Contains(string(output), "APP_MAINTENANCE_DRIVER") {
+		t.Fatalf("expected cache-backed maintenance to block removal: %v\n%s", err, output)
+	}
+	if err := os.Remove(filepath.Join(root, maintenanceEnv)); err != nil {
+		t.Fatal(err)
+	}
+
 	if output, err := render("-tags=backend,reporting"); err != nil {
 		t.Fatalf("remove unused Cache while retaining the app-owned Cache method: %v\n%s", err, output)
 	}

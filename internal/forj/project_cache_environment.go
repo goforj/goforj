@@ -36,6 +36,11 @@ func (p *ProjectRenderer) cacheOwnerEnvironmentDependency(components project.Com
 		if components.Cache {
 			continue
 		}
+		if components.WebAPI || components.WebUI {
+			if value, ok := envfile.Lookup(strings.Split(string(source), "\n"), "APP_MAINTENANCE_DRIVER"); ok && strings.EqualFold(strings.TrimSpace(value), "cache") {
+				return path, "APP_MAINTENANCE_DRIVER", nil
+			}
+		}
 		cleaned := source
 		if generatedDefaults {
 			cleaned, _ = resourceenv.RemoveGeneratedAssignments(source, project.Components{}, runtimeApps)
