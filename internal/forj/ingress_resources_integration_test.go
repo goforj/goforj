@@ -576,6 +576,46 @@ func useCache(c *reporting.Context) error {
 		t.Fatal(err)
 	}
 
+	helper := t.TempDir()
+	writeIngressFixture(t, helper, "go.mod", "module example.com/optional\n\ngo 1.27\n")
+	writeIngressFixture(t, helper, "optional.go", `package optional
+
+type Option[T any] struct{ value T }
+
+func Some[T any](value T) Option[T] { return Option[T]{value: value} }
+
+func (o Option[T]) Value() T { return o.value }
+`)
+	module := exec.CommandContext(t.Context(), "go", "mod", "edit",
+		"-require=example.com/optional@v0.0.0", "-replace=example.com/optional="+helper)
+	module.Dir = root
+	module.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	if output, err := module.CombinedOutput(); err != nil {
+		t.Fatalf("add module wrapping the carrier: %v\n%s", err, output)
+	}
+	writeIngressFixture(t, root, taggedOwner, `package app
+
+import (
+	"example.com/ingressremoval/internal/cmd"
+	"example.com/optional"
+)
+
+func useCache(c *cmd.Context) error {
+	current := optional.Some(c)
+	return current.Value().Cache().Delete("probe")
+}
+`)
+	buildApp()
+	if output, err := render(""); err == nil || !strings.Contains(string(output), taggedOwner) {
+		t.Fatalf("expected the Cache call through another Go module to block removal: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(manager); err != nil {
+		t.Fatalf("Cache manager must survive rejected cross-module removal: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, taggedOwner)); err != nil {
+		t.Fatal(err)
+	}
+
 	writeIngressFixture(t, root, owner, `package app
 
 import "example.com/ingressremoval/internal/reporting"

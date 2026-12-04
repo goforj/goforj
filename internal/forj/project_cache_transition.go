@@ -15,7 +15,10 @@ func (p *ProjectRenderer) cacheOwnerCodeDependency(components project.Components
 	if !components.Cache {
 		search := p.cacheOwnerDependencySearch(ignoredApps, frameworkPaths)
 		search.ingressCache = newIngressResourceCheck(search, project.ResourceCache)
-		return search.find(".")
+		if path, err := search.find("."); err != nil || path != "" {
+			return path, err
+		}
+		return search.compileIngressRemoval()
 	}
 	allApps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)
 	for _, app := range disabledApps {
