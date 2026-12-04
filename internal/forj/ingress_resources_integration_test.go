@@ -451,13 +451,13 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 	}
 	const owner = "app/uses_cache.go"
 	writeIngressFixture(t, root, owner, "package app\nimport \"example.com/ingressremoval/internal/cmd\"\nfunc useCache(c *cmd.Context) error { return c.Cache().Delete(\"probe\") }\n")
-	render := func() ([]byte, error) {
+	render := func(goFlags string) ([]byte, error) {
 		command := exec.CommandContext(t.Context(), testkit.EnsureIntegrationForjBinary(t), "render")
 		command.Dir = root
-		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off", "GOFLAGS": goFlags})
 		return command.CombinedOutput()
 	}
-	if output, err := render(); err == nil || !strings.Contains(string(output), owner) {
+	if output, err := render(""); err == nil || !strings.Contains(string(output), owner) {
 		t.Fatalf("expected the owner source to block removal: %v\n%s", err, output)
 	}
 	manager := filepath.Join(root, "internal/caches/manager_gen.go")
@@ -485,7 +485,7 @@ func useCache(c *reporting.Context) error {
 	return c.Cache().Delete("probe")
 }
 `)
-	if output, err := render(); err == nil || !strings.Contains(string(output), owner) {
+	if output, err := render(""); err == nil || !strings.Contains(string(output), owner) {
 		t.Fatalf("expected the wrapped Cache call to block removal: %v\n%s", err, output)
 	}
 	if _, err := os.Stat(manager); err != nil {
@@ -503,7 +503,7 @@ import (
 var _ interface{ Cache() *cache.Cache } = (*cmd.Context)(nil)
 `)
 	buildApp()
-	if output, err := render(); err == nil || !strings.Contains(string(output), owner) {
+	if output, err := render(""); err == nil || !strings.Contains(string(output), owner) {
 		t.Fatalf("expected Cache interface conformance to block removal: %v\n%s", err, output)
 	}
 
@@ -526,11 +526,54 @@ func useCache(c *reporting.Context) error {
 }
 `)
 	buildApp("-tags=reporting,enterprise")
-	if output, err := render(); err == nil || !strings.Contains(string(output), owner) {
+	if output, err := render(""); err == nil || !strings.Contains(string(output), owner) {
 		t.Fatalf("expected the Cache call in the tagged build to block removal: %v\n%s", err, output)
 	}
 	if _, err := os.Stat(manager); err != nil {
 		t.Fatalf("Cache manager must survive rejected removal: %v", err)
+	}
+
+	writeIngressFixture(t, root, shared+"/a_default.go", `//go:build !backend
+
+package reporting
+
+import "github.com/goforj/cache"
+
+type Context struct{ cache *cache.Cache }
+
+func (c *Context) Cache() *cache.Cache { return c.cache }
+`)
+	writeIngressFixture(t, root, wrapper, `//go:build backend
+
+package reporting
+
+import "example.com/ingressremoval/internal/cmd"
+
+type Context struct{ *cmd.Context }
+`)
+	if err := os.Remove(filepath.Join(root, owner)); err != nil {
+		t.Fatal(err)
+	}
+	const taggedOwner = "app/uses_cache_test.go"
+	writeIngressFixture(t, root, taggedOwner, `//go:build reporting
+
+package app
+
+import "example.com/ingressremoval/internal/reporting"
+
+func useCache(c *reporting.Context) error {
+	return c.Cache().Delete("probe")
+}
+`)
+	buildApp("-tags=backend,reporting")
+	if output, err := render("-tags=backend,reporting"); err == nil || !strings.Contains(string(output), taggedOwner) {
+		t.Fatalf("expected the active GOFLAGS build to block removal: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(manager); err != nil {
+		t.Fatalf("Cache manager must survive rejected GOFLAGS removal: %v", err)
+	}
+	if err := os.Remove(filepath.Join(root, taggedOwner)); err != nil {
+		t.Fatal(err)
 	}
 
 	writeIngressFixture(t, root, owner, `package app
@@ -549,12 +592,12 @@ func reportState(c *reportContext) string {
 	return c.Cache()
 }
 `)
-	if output, err := render(); err != nil {
+	if output, err := render("-tags=backend,reporting"); err != nil {
 		t.Fatalf("remove unused Cache while retaining the app-owned Cache method: %v\n%s", err, output)
 	}
 	if _, err := os.Stat(manager); !os.IsNotExist(err) {
 		t.Fatalf("Cache manager remains after removal: %v", err)
 	}
 	buildApp()
-	buildApp("-tags=reporting,enterprise")
+	buildApp("-tags=backend,reporting")
 }

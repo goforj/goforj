@@ -3,7 +3,6 @@ package forj
 import (
 	"fmt"
 	"go/ast"
-	"go/build"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -149,7 +148,7 @@ func (c *ingressResourceCheck) removeResource(file *ast.File) {
 // ingressImporter resolves one build's project-local packages without calling the Go toolchain.
 type ingressImporter struct {
 	check    *ingressResourceCheck
-	profile  build.Context
+	profile  ingressBuildProfile
 	remove   bool
 	fset     *token.FileSet
 	imports  map[string]*types.Package
@@ -157,7 +156,7 @@ type ingressImporter struct {
 }
 
 // newImporter creates an independent type universe for one side of the comparison.
-func (c *ingressResourceCheck) newImporter(profile build.Context, remove bool) *ingressImporter {
+func (c *ingressResourceCheck) newImporter(profile ingressBuildProfile, remove bool) *ingressImporter {
 	fset := token.NewFileSet()
 	return &ingressImporter{
 		check: c, profile: profile, remove: remove,
@@ -168,7 +167,7 @@ func (c *ingressResourceCheck) newImporter(profile build.Context, remove bool) *
 
 // errors records project-relative diagnostics while allowing unrelated external imports to remain unresolved.
 func (c *ingressImporter) errors(importPath, directory, name string) map[string][]string {
-	files := c.readPackage(directory, name, true)
+	files := c.readPackage(importPath, directory, name, true)
 	diagnostics := make(map[string][]string)
 	c.typeCheck(importPath, files, func(err error) {
 		if err, ok := err.(types.Error); ok {
@@ -191,7 +190,7 @@ func (c *ingressImporter) Import(path string) (*types.Package, error) {
 	if !ok {
 		return c.external.Import(path)
 	}
-	files := c.readPackage(directory, "", false)
+	files := c.readPackage(path, directory, "", false)
 	if len(files) == 0 {
 		return nil, fmt.Errorf("no Go source in %s", path)
 	}
@@ -213,7 +212,7 @@ func (c *ingressImporter) typeCheck(path string, files []*ast.File, report func(
 }
 
 // readPackage uses Go's file selection and removes only the affected generated methods in the proposed API.
-func (c *ingressImporter) readPackage(directory, name string, includeTests bool) []*ast.File {
+func (c *ingressImporter) readPackage(importPath, directory, name string, includeTests bool) []*ast.File {
 	physical := c.check.search.workspace.path(directory)
 	entries, _ := os.ReadDir(physical)
 	var files []*ast.File
@@ -221,8 +220,7 @@ func (c *ingressImporter) readPackage(directory, name string, includeTests bool)
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || (!includeTests && strings.HasSuffix(entry.Name(), "_test.go")) {
 			continue
 		}
-		matches, err := c.profile.MatchFile(physical, entry.Name())
-		if err != nil || !matches {
+		if !c.profile.includes(importPath, physical, entry.Name()) {
 			continue
 		}
 		logical := filepath.Join(directory, entry.Name())

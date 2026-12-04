@@ -1,18 +1,73 @@
 package forj
 
 import (
+	"bytes"
+	"encoding/json"
 	"go/build"
 	"go/build/constraint"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 )
 
+// ingressBuildProfile selects either the Go command's active files or a source-declared build variant.
+type ingressBuildProfile struct {
+	context build.Context
+	active  map[string]map[string]bool
+}
+
+// includes reports whether the package's file belongs to this build.
+func (p ingressBuildProfile) includes(importPath, directory, name string) bool {
+	if p.active != nil {
+		return p.active[importPath][name]
+	}
+	matches, err := p.context.MatchFile(directory, name)
+	return err == nil && matches
+}
+
+// activeIngressFiles uses Go's effective configuration, including flags set with go env or GOFLAGS.
+func activeIngressFiles(workspace projectRenderWorkspace) map[string]map[string]bool {
+	if _, err := os.Stat(workspace.path("go.mod")); err != nil {
+		return nil
+	}
+	command := exec.Command("go", "list", "-mod=readonly", "-find", "-e",
+		"-json=ImportPath,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles", "./...")
+	command.Dir = workspace.path()
+	output, err := command.Output()
+	if err != nil {
+		return nil
+	}
+	decoder := json.NewDecoder(bytes.NewReader(output))
+	active := make(map[string]map[string]bool)
+	for decoder.More() {
+		var entry struct {
+			ImportPath                                   string
+			GoFiles, CgoFiles, TestGoFiles, XTestGoFiles []string
+		}
+		if err := decoder.Decode(&entry); err != nil {
+			return nil
+		}
+		files := make(map[string]bool)
+		for _, group := range [][]string{entry.GoFiles, entry.CgoFiles, entry.TestGoFiles, entry.XTestGoFiles} {
+			for _, name := range group {
+				files[name] = true
+			}
+		}
+		active[entry.ImportPath] = files
+	}
+	return active
+}
+
 // ingressBuildProfiles includes the default build and the tag combinations declared by project source.
-func ingressBuildProfiles(workspace projectRenderWorkspace) []build.Context {
-	profiles := []build.Context{build.Default}
+func ingressBuildProfiles(workspace projectRenderWorkspace) []ingressBuildProfile {
+	var profiles []ingressBuildProfile
+	if active := activeIngressFiles(workspace); len(active) != 0 {
+		profiles = append(profiles, ingressBuildProfile{active: active})
+	}
+	profiles = append(profiles, ingressBuildProfile{context: build.Default})
 	seen := map[string]bool{"": true}
 	expressions := make(map[string]bool)
 	_ = filepath.WalkDir(workspace.root, func(path string, entry fs.DirEntry, err error) error {
@@ -52,7 +107,7 @@ func ingressBuildProfiles(workspace projectRenderWorkspace) []build.Context {
 					seen[key] = true
 					profile := build.Default
 					profile.BuildTags = tags
-					profiles = append(profiles, profile)
+					profiles = append(profiles, ingressBuildProfile{context: profile})
 				}
 			}
 		}
