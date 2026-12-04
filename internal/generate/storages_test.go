@@ -18,7 +18,7 @@ func TestGenerateStorageFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	t.Setenv("STORAGE_AVATARS_ROOT", "storage/app/avatars")
 
 	root := mustTempGeneratedModuleRoot(t, "forj-storage-generation-*", filepath.Join("internal", "storages"))
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storagegeneration", []string{"github.com/goforj/storage", "github.com/goforj/storage/driver/localstorage", "github.com/goforj/env/v2"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storagegeneration", []string{"github.com/goforj/storage", "github.com/goforj/storage/storagecore", "github.com/goforj/storage/driver/localstorage", "github.com/goforj/env/v2"}, nil, nil))
 
 	written, err := GenerateStorageFiles(root)
 	if err != nil {
@@ -77,6 +77,14 @@ import (
 	"github.com/goforj/storage"
 	"github.com/goforj/storage/driver/localstorage"
 )
+
+// boundedStorage implements bounded reads without a stream, as some remote drivers do.
+type boundedStorage struct{ storage.Storage }
+
+// GetWithLimit rejects a file that grew after a successful preflight.
+func (d boundedStorage) GetWithLimit(context.Context, string, int64) ([]byte, error) {
+	return nil, storage.ErrTooLarge
+}
 
 // trackedStorage records generated-manager ownership without reimplementing storage operations.
 type trackedStorage struct {
@@ -180,11 +188,26 @@ func TestGeneratedAccessors(t *testing.T) {
 	if err != nil || string(got) != "streamed" {
 		t.Fatalf("observed GetWithLimit = %q, %v", got, err)
 	}
-	for _, event := range []string{"public:write_stream:local", "public:read_stream:local"} {
+	for _, event := range []string{"public:write_stream:local", "public:get_with_limit:local"} {
 		if !slices.Contains(observed, event) {
 			t.Errorf("storage observer events = %v, want %q", observed, event)
 		}
 	}
+
+	t.Run("observer preserves driver-specific bounded reads", func(t *testing.T) {
+		raw := boundedStorage{Storage: mgr.Public()}
+		var event StorageOpEvent
+		disk := wrapObservedStorage(raw, "bounded", "remote", ObserverFunc(func(_ context.Context, got StorageOpEvent) {
+			event = got
+		}))
+		got, err := storage.GetWithLimit(t.Context(), disk, "stream.txt", 7)
+		if got != nil || !errors.Is(err, storage.ErrTooLarge) {
+			t.Fatalf("bounded read returned %q, %v", got, err)
+		}
+		if event.Operation != "get_with_limit" || !errors.Is(event.Err, storage.ErrTooLarge) {
+			t.Fatalf("observer event = %+v", event)
+		}
+	})
 
 	t.Run("manager close is idempotent and deduplicates shared disks", func(t *testing.T) {
 		firstInner, err := storage.Build(t.Context(), localstorage.Config{Root: t.TempDir()})
@@ -604,6 +627,7 @@ func TestGenerateStorageFilesDriverMatrixCompiles(t *testing.T) {
 		[]string{
 			"github.com/goforj/env/v2",
 			"github.com/goforj/storage",
+			"github.com/goforj/storage/storagecore",
 			"github.com/goforj/str/v2",
 		},
 		driverModules,
