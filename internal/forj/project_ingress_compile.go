@@ -8,10 +8,10 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -19,24 +19,21 @@ import (
 	"github.com/goforj/goforj/project"
 )
 
-// ingressCompilerPosition identifies the source position on a Go compiler diagnostic line.
-var ingressCompilerPosition = regexp.MustCompile(`^(.+\.go):[0-9]+(?::[0-9]+)?:\s`)
-
 // compileIngressRemoval checks the active module graph against the proposed carrier API before files are changed.
-func (s *cacheOwnerDependencySearch) compileIngressRemoval(apps []project.App) (string, error) {
+func (s *cacheOwnerDependencySearch) compileIngressRemoval(apps []project.App) error {
 	if _, err := os.Stat(s.workspace.path("go.mod")); os.IsNotExist(err) {
-		return "", nil
+		return nil
 	} else if err != nil {
-		return "", s.workspace.logicalError(err)
+		return s.workspace.logicalError(err)
 	}
 
 	replacements, err := s.ingressRemovalSources(apps)
 	if err != nil || len(replacements) == 0 {
-		return "", err
+		return err
 	}
 	stage, err := os.MkdirTemp("", "forj-ingress-check-*")
 	if err != nil {
-		return "", err
+		return err
 	}
 	defer os.RemoveAll(stage)
 
@@ -44,55 +41,37 @@ func (s *cacheOwnerDependencySearch) compileIngressRemoval(apps []project.App) (
 	for path, source := range replacements {
 		copyPath := filepath.Join(stage, filepath.Dir(path), filepath.Base(path))
 		if err := os.MkdirAll(filepath.Dir(copyPath), 0o700); err != nil {
-			return "", err
+			return err
 		}
 		if err := os.WriteFile(copyPath, source, 0o600); err != nil {
-			return "", err
+			return err
 		}
 		overlay.Replace[s.workspace.path(path)] = copyPath
 	}
 	data, err := json.Marshal(overlay)
 	if err != nil {
-		return "", err
+		return err
 	}
 	overlayPath := filepath.Join(stage, "overlay.json")
 	if err := os.WriteFile(overlayPath, data, 0o600); err != nil {
-		return "", err
+		return err
 	}
 	proposed, err := s.ingressCompileDiagnostics("-overlay=" + overlayPath)
 	if err != nil || len(proposed) == 0 {
-		return "", err
+		return err
 	}
 	current, err := s.ingressCompileDiagnostics()
 	if err != nil {
-		return "", err
+		return err
 	}
-	paths := make([]string, 0, len(proposed))
-	for path := range proposed {
-		paths = append(paths, path)
-	}
-	slices.Sort(paths)
-	for _, path := range paths {
-		if s.directoryExcluded(filepath.Dir(path)) || s.ownerSourceExcluded(path) {
+	for _, pkg := range slices.Sorted(maps.Keys(proposed)) {
+		failure := proposed[pkg]
+		if s.directoryExcluded(failure.directory) || current[pkg].diagnostic == failure.diagnostic {
 			continue
 		}
-		source, err := s.workspace.readFile(path)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
-			return "", err
-		}
-		if cacheTransitionGeneratedGoSource(source) {
-			continue
-		}
-		for line := range proposed[path] {
-			if !current[path][line] {
-				return path, nil
-			}
-		}
+		return fmt.Errorf("cannot disable Cache because the proposed ingress API fails to compile %s\n%s", pkg, failure.diagnostic)
 	}
-	return "", nil
+	return nil
 }
 
 // ingressRemovalSources stages the carrier API and matching generated initializer changes together.
@@ -221,9 +200,16 @@ func (s *cacheOwnerDependencySearch) removeWiredCache(file *ast.File) bool {
 	return changed
 }
 
+// ingressCompileFailure retains the package and its compiler diagnostic, including remapped source positions.
+type ingressCompileFailure struct {
+	directory  string
+	diagnostic string
+}
+
 // ingressCompileDiagnostics compiles packages and test packages for export data without running their code.
-func (s *cacheOwnerDependencySearch) ingressCompileDiagnostics(flags ...string) (map[string]map[string]bool, error) {
-	args := append([]string{"list", "-mod=readonly", "-test", "-export", "-e", "-json=Dir,Error"}, flags...)
+func (s *cacheOwnerDependencySearch) ingressCompileDiagnostics(flags ...string) (map[string]ingressCompileFailure, error) {
+	args := append([]string{"list", "-mod=readonly", "-test", "-export", "-e",
+		"-json=ImportPath,Dir,Incomplete,Error,DepsErrors"}, flags...)
 	command := exec.Command("go", append(args, "./...")...)
 	command.Dir = s.workspace.path()
 	output, err := command.Output()
@@ -231,39 +217,37 @@ func (s *cacheOwnerDependencySearch) ingressCompileDiagnostics(flags ...string) 
 		return nil, fmt.Errorf("compile Cache removal preflight: %w", err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(output))
-	diagnostics := make(map[string]map[string]bool)
+	failures := make(map[string]ingressCompileFailure)
 	for decoder.More() {
 		var entry struct {
-			Dir   string
-			Error *struct{ Err string }
+			ImportPath string
+			Dir        string
+			Incomplete bool
+			Error      *struct{ Pos, Err string }
+			DepsErrors []struct{ Pos, Err string }
 		}
 		if err := decoder.Decode(&entry); err != nil {
 			return nil, fmt.Errorf("decode Cache removal compiler diagnostics: %w", err)
 		}
-		if entry.Error == nil {
+		if entry.Error == nil && len(entry.DepsErrors) == 0 && !entry.Incomplete {
 			continue
 		}
-		for _, line := range strings.Split(entry.Error.Err, "\n") {
-			location := ingressCompilerPosition.FindStringSubmatchIndex(line)
-			if location == nil {
-				continue
+		var messages []string
+		if entry.Error != nil {
+			messages = append(messages, strings.TrimSpace(entry.Error.Pos+" "+entry.Error.Err))
+		} else {
+			for _, dependency := range entry.DepsErrors {
+				messages = append(messages, strings.TrimSpace(dependency.Pos+" "+dependency.Err))
 			}
-			name := line[location[2]:location[3]]
-			switch {
-			case filepath.IsAbs(name):
-				name = s.workspace.logicalLabel(name)
-			case strings.HasPrefix(name, "./"):
-				name = s.workspace.logicalLabel(filepath.Join(entry.Dir, name))
-			}
-			name = filepath.Clean(name)
-			if !cacheTransitionPathContains(".", name) {
-				continue
-			}
-			if diagnostics[name] == nil {
-				diagnostics[name] = make(map[string]bool)
-			}
-			diagnostics[name][line[location[3]:]] = true
+		}
+		slices.Sort(messages)
+		diagnostic := strings.Join(slices.Compact(messages), "\n")
+		if diagnostic == "" {
+			diagnostic = "Go could not compile this package or one of its dependencies"
+		}
+		failures[entry.ImportPath] = ingressCompileFailure{
+			directory: s.workspace.logicalLabel(entry.Dir), diagnostic: diagnostic,
 		}
 	}
-	return diagnostics, nil
+	return failures, nil
 }

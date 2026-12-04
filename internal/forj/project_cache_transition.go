@@ -19,7 +19,7 @@ func (p *ProjectRenderer) cacheOwnerCodeDependency(components project.Components
 			return path, err
 		}
 		apps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config, ignoredApps...)
-		return search.compileIngressRemoval(apps)
+		return "", search.compileIngressRemoval(apps)
 	}
 	allApps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)
 	for _, app := range disabledApps {

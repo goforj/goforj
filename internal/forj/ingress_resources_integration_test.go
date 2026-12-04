@@ -635,6 +635,18 @@ func useCache(c *cmd.Context) error {
 	if _, err := os.Stat(manager); err != nil {
 		t.Fatalf("Cache manager must survive rejected cross-module removal: %v", err)
 	}
+	// The compiler reports the original template location for generated code.
+	source := readRenderedFile(t, root, taggedOwner)
+	source = strings.Replace(source, "\treturn current.Value()", "//line reports.schema:7:1\n\treturn current.Value()", 1)
+	writeIngressFixture(t, root, taggedOwner, source)
+	buildApp()
+	if output, err := render(""); err == nil || !strings.Contains(string(output), "reports.schema:7:") {
+		t.Fatalf("expected the compiler error at the mapped source to block removal: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(manager); err != nil {
+		t.Fatalf("Cache manager must survive rejected mapped-source removal: %v", err)
+	}
+
 	if err := os.Remove(filepath.Join(root, taggedOwner)); err != nil {
 		t.Fatal(err)
 	}
@@ -691,12 +703,19 @@ func reportState(c *reportContext) string {
 		t.Fatal(err)
 	}
 
+	// Keep an unrelated baseline error while checking whether Cache removal introduces a new failure.
+	const baselineOwner = "internal/fieldprobe/baseline_test.go"
+	writeIngressFixture(t, root, baselineOwner, "package fieldprobe\nvar _ = preexistingCompileError\n")
 	if output, err := render("-tags=backend,reporting"); err != nil {
 		t.Fatalf("remove unused Cache while retaining the app-owned Cache method: %v\n%s", err, output)
 	}
 	if _, err := os.Stat(manager); !os.IsNotExist(err) {
 		t.Fatalf("Cache manager remains after removal: %v", err)
 	}
+	if err := os.Remove(filepath.Join(root, baselineOwner)); err != nil {
+		t.Fatal(err)
+	}
+
 	buildApp()
 	buildApp("-tags=backend,reporting")
 }
