@@ -3916,9 +3916,19 @@ func (p *ProjectRenderer) renderPrivateTemplateFileAtomically(destPath, tmpl str
 	return p.renderTemplateFileWithAtomicWrite(destPath, tmpl, data, true, 0o600, "private")
 }
 
-// parseProjectTemplate composes catalog fragments only for the generated Compose surface.
+// parseProjectTemplate loads the partials required by the selected template.
 func parseProjectTemplate(tmplPath string, source []byte) (*template.Template, error) {
 	t := template.New("")
+	switch tmplPath {
+	case "internal/http/request.go.tmpl", "internal/jobs/context.go.tmpl", "internal/cmd/context.go.tmpl":
+		partial, err := templatesFS.ReadFile("partials/ingress-resources.tmpl")
+		if err != nil {
+			return nil, err
+		}
+		if _, err := t.Parse(string(partial)); err != nil {
+			return nil, err
+		}
+	}
 	if tmplPath != "docker-compose.yml.tmpl" {
 		return t.Parse(string(source))
 	}

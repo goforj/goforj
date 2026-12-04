@@ -21,7 +21,10 @@ func TestRenderedIngressResources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	full := project.Components{CLI: true, WebAPI: true, Cache: true, Jobs: true}
+	full := project.Components{
+		CLI: true, WebAPI: true, Cache: true, Jobs: true, DatabaseSQLite: true,
+		Events: true, Feature: true, Mail: true, Notification: true, Search: true, Storage: true,
+	}
 	queueEnv := map[string]string{
 		"QUEUE_DRIVER":               "sync",
 		"ADMIN_QUEUE_DRIVER":         "sync",
@@ -61,6 +64,8 @@ func TestRenderedIngressResources(t *testing.T) {
 		probe := ingressActiveProbe
 		if dir == "app/billing" {
 			probe = ingressDisabledProbe
+		} else {
+			wireIngressFixture(t, root, dir)
 		}
 		writeIngressFixture(t, root, filepath.Join(dir, "wire/ingress_test.go"), probe)
 	}
@@ -77,6 +82,31 @@ func TestRenderedIngressResources(t *testing.T) {
 	}
 }
 
+// wireIngressFixture checks that existing App registration hooks can request the typed resources from Wire.
+func wireIngressFixture(t *testing.T, root, dir string) {
+	t.Helper()
+
+	routes := filepath.Join(dir, "routes.go")
+	routeSource := readRenderedFile(t, root, routes)
+	routeSource = strings.Replace(routeSource, "import (", "import (\n\t\"example.com/ingressresources/internal/http\"", 1)
+	routeSource = strings.Replace(routeSource, "func ProvideRoutes(", "func ProvideRoutes(\n\tresources http.Resources,", 1)
+	routeSource = strings.Replace(routeSource, ") []web.RouteGroup {", ") []web.RouteGroup {\n\tif resources.Logger == nil || resources.Searches == nil { panic(\"missing HTTP resources\") }", 1)
+	writeIngressFixture(t, root, routes, routeSource)
+
+	jobWiring := filepath.Join(dir, "wire/inject_jobs_app.go")
+	jobSource := readRenderedFile(t, root, jobWiring)
+	jobSource = strings.Replace(jobSource, "func registerJobHandlers(", "func registerJobHandlers(\n\tresources jobs.Resources,", 1)
+	jobSource = strings.Replace(jobSource, ") *jobHandlerRegistration {", ") *jobHandlerRegistration {\n\tif resources.Queues != queueManager || resources.Searches == nil { panic(\"missing job resources\") }", 1)
+	writeIngressFixture(t, root, jobWiring, jobSource)
+
+	command := exec.CommandContext(t.Context(), filepath.Join(testkit.EnsureIntegrationToolsDir(t), "wire"))
+	command.Dir = filepath.Join(root, dir, "wire")
+	command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("wire %s: %v\n%s", dir, err, output)
+	}
+}
+
 // writeIngressFixture adds App-owned sources to the disposable rendered Project.
 func writeIngressFixture(t *testing.T, root, name, source string) {
 	t.Helper()
@@ -89,35 +119,72 @@ const ingressProbeCommand = `
 import (
 	"context"
 	"fmt"
+
 	"example.com/ingressresources/internal/cmd"
-	"github.com/goforj/cache"
-	"github.com/goforj/queue"
+	"example.com/ingressresources/internal/logger"
+	"example.com/ingressresources/internal/caches"
+	"example.com/ingressresources/internal/database"
+	"example.com/ingressresources/internal/events"
+	"example.com/ingressresources/internal/features"
+	"example.com/ingressresources/internal/mail"
+	"example.com/ingressresources/internal/notifications"
+	"example.com/ingressresources/internal/queues"
+	"example.com/ingressresources/internal/searches"
+	"example.com/ingressresources/internal/storages"
 )
+
+type resourceCarrier interface {
+	Logger() *logger.AppLogger
+	Caches() *caches.Manager
+	DB() *database.Connections
+	Events() *events.Manager
+	Features() *features.Manager
+	Mail() *mail.Manager
+	Notifications() *notifications.Manager
+	Queues() *queues.Manager
+	Searches() *searches.Manager
+	Storage() *storages.Manager
+}
 
 // IngressProbe checks the typed and standard context bindings in the same command.
 type IngressProbe struct {
-	wantCache *cache.Cache
-	wantQueue *queue.Queue
+	want cmd.Resources
 	ran bool
 }
 
 // Expect records the managers supplied by the App under test.
-func (p *IngressProbe) Expect(cache *cache.Cache, queue *queue.Queue) {
-	p.wantCache, p.wantQueue = cache, queue
-}
+func (p *IngressProbe) Expect(resources cmd.Resources) { p.want = resources }
 
 // Ran reports whether Kong ran the command.
 func (p *IngressProbe) Ran() bool { return p.ran }
 
+// Check verifies the carrier returned the App's existing manager instances.
+func (p *IngressProbe) Check(carrier resourceCarrier) error {
+	got := cmd.Resources{
+		Logger: carrier.Logger(),
+		Caches: carrier.Caches(),
+		DB: carrier.DB(),
+		Events: carrier.Events(),
+		Features: carrier.Features(),
+		Mail: carrier.Mail(),
+		Notifications: carrier.Notifications(),
+		Queues: carrier.Queues(),
+		Searches: carrier.Searches(),
+		Storage: carrier.Storage(),
+	}
+	if got != p.want {
+		return fmt.Errorf("carrier returned the wrong App resources")
+	}
+	return nil
+}
+
 // Run verifies the App supplied the expected managers and context.
 func (p *IngressProbe) Run(c *cmd.Context, ctx context.Context) error {
 	p.ran = true
-	if c.Cache() != p.wantCache || c.Queue() != p.wantQueue || c.Done() != ctx.Done() ||
-		(p.wantCache == nil && c.Caches() != nil) || (p.wantQueue == nil && c.Queues() != nil) {
-		return fmt.Errorf("command binding mismatch: cache=%t queue=%t context=%t",
-			c.Cache() == p.wantCache, c.Queue() == p.wantQueue, c.Done() == ctx.Done())
+	if c.Done() != ctx.Done() {
+		return fmt.Errorf("command binding changed the cancellation context")
 	}
-	return nil
+	return p.Check(c)
 }
 `
 
@@ -142,17 +209,24 @@ import (
 func TestIngressResources(t *testing.T) {
 	a, err := InitializeApplication()
 	if err != nil { t.Fatal(err) }
-	if a.Cache() == nil || a.Queue() == nil {
-		t.Fatal("the App must configure a cache and queue")
+	if a.Logger() == nil || a.Cache() == nil || a.Queue() == nil || a.DB() == nil ||
+		a.Events() == nil || a.Features() == nil || a.Mail() == nil ||
+		a.Notifications() == nil || a.Searches() == nil || a.Storage() == nil {
+		t.Fatal("the App must configure each resource")
 	}
+	resources := provideIngressResources(a.Logger(), a.Caches(), a.DB(), a.Events(), a.Features(),
+		a.Mail(), a.Notifications(), a.Queues(), a.Searches(), a.Storage())
+	probe := &a.RootCmd().IngressProbe
+	probe.Expect(resources)
 
 	request := httptest.NewRequest(stdhttp.MethodGet, "/probe", nil).WithContext(t.Context())
 	handler := http.AdaptHandler(func(r *http.Request) error {
-		if r.Cache() != a.Cache() || r.Caches() != a.Caches() || r.Context().Done() != request.Context().Done() {
+		if err := probe.Check(r); err != nil { return err }
+		if r.Cache() != a.Cache() || r.Bus() == nil || r.Context().Done() != request.Context().Done() {
 			return errors.New("request received the wrong cache or context")
 		}
 		return r.Text(stdhttp.StatusOK, "ok")
-	}, http.Resources{Caches: a.Caches(), Queues: a.Queues()})
+	}, provideHTTPResources(resources))
 	server, err := echoweb.NewServer(echoweb.ServerConfig{
 		RouteGroups: []web.RouteGroup{web.NewRouteGroup("", []web.Route{web.NewRoute(stdhttp.MethodGet, "/probe", handler)})},
 	})
@@ -169,14 +243,15 @@ func TestIngressResources(t *testing.T) {
 		if err := message.Bind(&payload); err != nil {
 			return err
 		}
-		if j.Queue() != a.Queue() || j.Queues() != a.Queues() ||
+		if err := probe.Check(j); err != nil { return err }
+		if j.Queue() != a.Queue() ||
 			j.Queues().Exports() == nil || j.Queues().Exports() != a.Queues().Exports() ||
 			payload != "probe" || runtime.SourceFromContext(j) != runtime.SourceJobs {
 			return errors.New("job received the wrong resources, payload, or context")
 		}
 		jobRan = true
 		return nil
-	}, jobs.Resources{Caches: a.Caches(), Queues: a.Queues()}))
+	}, provideJobResources(resources)))
 	if err := a.Queue().StartWorkers(t.Context()); err != nil { t.Fatal(err) }
 	t.Cleanup(func() {
 		if err := a.Queue().Shutdown(context.Background()); err != nil { t.Error(err) }
@@ -186,8 +261,6 @@ func TestIngressResources(t *testing.T) {
 	}
 	if !jobRan { t.Fatal("job did not run") }
 
-	probe := &a.RootCmd().IngressProbe
-	probe.Expect(a.Cache(), a.Queue())
 	if err := a.Run(t.Context(), []string{"ingress-probe"}); err != nil { t.Fatal(err) }
 	if !probe.Ran() { t.Fatal("command did not run") }
 }
@@ -201,6 +274,7 @@ import "testing"
 func TestIngressResources(t *testing.T) {
 	a, err := InitializeApplication()
 	if err != nil { t.Fatal(err) }
+	a.RootCmd().IngressProbe.Expect(provideIngressResources(a.Logger()))
 	if err := a.Run(t.Context(), []string{"ingress-probe"}); err != nil { t.Fatal(err) }
 	if !a.RootCmd().IngressProbe.Ran() { t.Fatal("command did not run") }
 }

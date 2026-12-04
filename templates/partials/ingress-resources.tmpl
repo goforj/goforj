@@ -1,0 +1,144 @@
+{{- define "ingress-resource-imports" -}}
+	"{{.GoModuleName}}/internal/logger"
+{{- if .ProjectComponents.Cache }}
+	"{{.GoModuleName}}/internal/caches"
+{{- end }}
+{{- if .ProjectComponents.HasDatabase }}
+	"{{.GoModuleName}}/internal/database"
+{{- end }}
+{{- if .ProjectComponents.Events }}
+	"{{.GoModuleName}}/internal/events"
+{{- end }}
+{{- if .ProjectComponents.Feature }}
+	"{{.GoModuleName}}/internal/features"
+{{- end }}
+{{- if .ProjectComponents.Mail }}
+	"{{.GoModuleName}}/internal/mail"
+{{- end }}
+{{- if .ProjectComponents.Notification }}
+	"{{.GoModuleName}}/internal/notifications"
+{{- end }}
+{{- if .ProjectComponents.Jobs }}
+	"{{.GoModuleName}}/internal/queues"
+{{- end }}
+{{- if .ProjectComponents.Search }}
+	"{{.GoModuleName}}/internal/searches"
+{{- end }}
+{{- if .ProjectComponents.Storage }}
+	"{{.GoModuleName}}/internal/storages"
+{{- end }}
+{{- end }}
+
+{{ define "ingress-resources" -}}
+// Resources holds the App managers available to the handler.
+type Resources struct {
+	Logger *logger.AppLogger
+{{- if .ProjectComponents.Cache }}
+	Caches *caches.Manager
+{{- end }}
+{{- if .ProjectComponents.HasDatabase }}
+	DB *database.Connections
+{{- end }}
+{{- if .ProjectComponents.Events }}
+	Events *events.Manager
+{{- end }}
+{{- if .ProjectComponents.Feature }}
+	Features *features.Manager
+{{- end }}
+{{- if .ProjectComponents.Mail }}
+	Mail *mail.Manager
+{{- end }}
+{{- if .ProjectComponents.Notification }}
+	Notifications *notifications.Manager
+{{- end }}
+{{- if .ProjectComponents.Jobs }}
+	Queues *queues.Manager
+{{- end }}
+{{- if .ProjectComponents.Search }}
+	Searches *searches.Manager
+{{- end }}
+{{- if .ProjectComponents.Storage }}
+	Storage *storages.Manager
+{{- end }}
+}
+
+
+// Logger returns the App's logger.
+func ({{ template "ingress-receiver" . }}) Logger() *logger.AppLogger { return {{ template "ingress-resource-owner" . }}.resources.Logger }
+
+{{- if .ProjectComponents.Cache }}
+// Caches returns the App's cache manager, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Caches() *caches.Manager { return {{ template "ingress-resource-owner" . }}.resources.Caches }
+{{- end }}
+
+{{- if .ProjectComponents.HasDatabase }}
+// DB returns the App's database connections, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) DB() *database.Connections { return {{ template "ingress-resource-owner" . }}.resources.DB }
+{{- end }}
+
+{{- if .ProjectComponents.Events }}
+// Events returns the App's event bus manager, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Events() *events.Manager { return {{ template "ingress-resource-owner" . }}.resources.Events }
+{{- end }}
+
+{{- if .ProjectComponents.Feature }}
+// Features returns the App's feature manager, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Features() *features.Manager { return {{ template "ingress-resource-owner" . }}.resources.Features }
+{{- end }}
+
+{{- if .ProjectComponents.Mail }}
+// Mail returns the App's mail manager, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Mail() *mail.Manager { return {{ template "ingress-resource-owner" . }}.resources.Mail }
+{{- end }}
+
+{{- if .ProjectComponents.Notification }}
+// Notifications returns the App's notification manager, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Notifications() *notifications.Manager { return {{ template "ingress-resource-owner" . }}.resources.Notifications }
+{{- end }}
+
+{{- if .ProjectComponents.Jobs }}
+// Queues returns the App's queue manager, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Queues() *queues.Manager { return {{ template "ingress-resource-owner" . }}.resources.Queues }
+{{- end }}
+
+{{- if .ProjectComponents.Search }}
+// Searches returns the App's search manager, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Searches() *searches.Manager { return {{ template "ingress-resource-owner" . }}.resources.Searches }
+{{- end }}
+
+{{- if .ProjectComponents.Storage }}
+// Storage returns the App's storage manager, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Storage() *storages.Manager { return {{ template "ingress-resource-owner" . }}.resources.Storage }
+{{- end }}
+
+{{- if .ProjectComponents.Cache }}
+// Cache returns the App's default cache, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Cache() *cache.Cache {
+	if {{ template "ingress-resource-owner" . }}.resources.Caches == nil {
+		return nil
+	}
+	return {{ template "ingress-resource-owner" . }}.resources.Caches.Default()
+}
+{{- end }}
+
+{{- if .ProjectComponents.Events }}
+// Bus returns the App's default event bus, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Bus() events.Bus {
+	if {{ template "ingress-resource-owner" . }}.resources.Events == nil {
+		return nil
+	}
+	return {{ template "ingress-resource-owner" . }}.resources.Events.Default()
+}
+{{- end }}
+
+{{- if .ProjectComponents.Jobs }}
+// Queue returns the App's default queue, or nil when disabled.
+func ({{ template "ingress-receiver" . }}) Queue() *queue.Queue {
+	if {{ template "ingress-resource-owner" . }}.resources.Queues == nil {
+		return nil
+	}
+	return {{ template "ingress-resource-owner" . }}.resources.Queues.Default()
+}
+{{- end }}
+
+{{- end }}

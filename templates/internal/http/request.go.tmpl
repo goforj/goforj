@@ -8,15 +8,8 @@ import (
 	"github.com/goforj/queue"
 {{- end }}
 	"github.com/goforj/web"
-{{- if or .ProjectComponents.Cache .ProjectComponents.Jobs }}
 
-{{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/internal/caches"
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
-{{- end }}
-{{- end }}
+{{ template "ingress-resource-imports" . }}
 )
 
 // requestContext preserves the promoted Context method on Request.
@@ -26,16 +19,6 @@ type requestContext = web.Context
 type Request struct {
 	requestContext
 	resources Resources
-}
-
-// Resources holds the configured managers borrowed by an ingress handler.
-type Resources struct {
-{{- if .ProjectComponents.Cache }}
-	Caches *caches.Manager
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-	Queues *queues.Manager
-{{- end }}
 }
 
 // AdaptHandler binds App resources while preserving the web router's handler signature.
@@ -48,27 +31,6 @@ func AdaptHandler(handler func(*Request) error, resources Resources) web.Handler
 	}
 }
 
-{{ if .ProjectComponents.Cache }}
-// Cache returns the App's default cache, or nil when cache is disabled.
-func (r *Request) Cache() *cache.Cache {
-	if r.resources.Caches == nil {
-		return nil
-	}
-	return r.resources.Caches.Default()
-}
-
-// Caches returns the App's existing cache manager, or nil when cache is disabled.
-func (r *Request) Caches() *caches.Manager { return r.resources.Caches }
-{{ end }}
-{{ if .ProjectComponents.Jobs }}
-// Queue returns the App's default queue, or nil when jobs are disabled.
-func (r *Request) Queue() *queue.Queue {
-	if r.resources.Queues == nil {
-		return nil
-	}
-	return r.resources.Queues.Default()
-}
-
-// Queues returns the App's existing queue manager, or nil when jobs are disabled.
-func (r *Request) Queues() *queues.Manager { return r.resources.Queues }
-{{ end }}
+{{ define "ingress-receiver" }}r *Request{{ end }}
+{{ define "ingress-resource-owner" }}r{{ end }}
+{{ template "ingress-resources" . }}

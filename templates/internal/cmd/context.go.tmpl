@@ -9,70 +9,21 @@ import (
 {{- if .ProjectComponents.Jobs }}
 	"github.com/goforj/queue"
 {{- end }}
-{{- if or .ProjectComponents.Cache .ProjectComponents.Jobs }}
 
-{{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/internal/caches"
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
-{{- end }}
-{{- end }}
+{{ template "ingress-resource-imports" . }}
 )
 
 // Context carries one command's context and the App's resources.
 type Context struct {
 	context.Context
-{{- if .ProjectComponents.Cache }}
-	caches *caches.Manager
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-	queues *queues.Manager
-{{- end }}
+	resources Resources
 }
 
 // NewContext constructs the context bound to a command by the App runner.
-func NewContext(
-	ctx context.Context,
-{{- if .ProjectComponents.Cache }}
-	caches *caches.Manager,
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-	queues *queues.Manager,
-{{- end }}
-) *Context {
-	return &Context{
-		Context: ctx,
-{{- if .ProjectComponents.Cache }}
-		caches: caches,
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-		queues: queues,
-{{- end }}
-	}
+func NewContext(ctx context.Context, resources Resources) *Context {
+	return &Context{Context: ctx, resources: resources}
 }
 
-{{ if .ProjectComponents.Cache }}
-// Cache returns the App's default cache, or nil when cache is disabled.
-func (c *Context) Cache() *cache.Cache {
-	if c.caches == nil {
-		return nil
-	}
-	return c.caches.Default()
-}
-
-// Caches returns the App's existing cache manager, or nil when cache is disabled.
-func (c *Context) Caches() *caches.Manager { return c.caches }
-{{ end }}
-{{ if .ProjectComponents.Jobs }}
-// Queue returns the App's default queue, or nil when jobs are disabled.
-func (c *Context) Queue() *queue.Queue {
-	if c.queues == nil {
-		return nil
-	}
-	return c.queues.Default()
-}
-
-// Queues returns the App's existing queue manager, or nil when jobs are disabled.
-func (c *Context) Queues() *queues.Manager { return c.queues }
-{{ end }}
+{{ define "ingress-receiver" }}c *Context{{ end }}
+{{ define "ingress-resource-owner" }}c{{ end }}
+{{ template "ingress-resources" . }}
