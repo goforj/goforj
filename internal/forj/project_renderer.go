@@ -456,6 +456,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		return err
 	}
 	projectComponents = p.projectRenderComponents()
+	if err := p.validateNamespacedResourceResidue(projectComponents); err != nil {
+		return err
+	}
 	p.config.Render.StarterKit = project.NormalizeStarterKit(p.config.Render.StarterKit)
 	if !p.config.Render.Components.WebUI {
 		p.config.Render.StarterKit = project.StarterKitNone
@@ -1678,6 +1681,9 @@ func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
 	}
 	before := project.ProjectComponents(p.config)
 	after := project.ProjectComponents(&prospective)
+	if err := p.validateNamespacedResourceResidue(after); err != nil {
+		return fmt.Errorf("cannot remove App %q: %w", app.Name, err)
+	}
 	checks := []struct {
 		name     string
 		removed  bool

@@ -202,3 +202,18 @@ func TestResourceMigrationRecoveryRestoresModesAndIdentity(t *testing.T) {
 		t.Fatalf("layout was not restored: %v, %v", config, err)
 	}
 }
+
+// TestNamespacedDisabledResourceResidueRefusesBeforeMutation keeps disabled facilities from silently retaining source.
+func TestNamespacedDisabledResourceResidueRefusesBeforeMutation(t *testing.T) {
+	root := t.TempDir()
+	writeResourceMigrationFixture(t, root, ".goforj.yml", "resource_layout: resources-v1\nrender: {components: [cli]}\n")
+	writeResourceMigrationFixture(t, root, "internal/resources/mail/manager_gen.go", "package mail\n")
+	renderer := unitProjectRenderer(t)
+	err := renderer.Render(ComponentRenderInput{root: root, renderAll: true})
+	if err == nil || !strings.Contains(err.Error(), "cannot disable Mail while generated resource artifact internal/resources/mail/manager_gen.go exists") {
+		t.Fatalf("disabled Mail transition: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "go.mod")); !os.IsNotExist(err) {
+		t.Fatalf("renderer wrote go.mod before rejecting stale resources: %v", err)
+	}
+}

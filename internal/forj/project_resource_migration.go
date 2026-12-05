@@ -433,11 +433,13 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 		}
 	}
 	for _, module := range modules {
-		build := exec.Command("go", "build", "-mod=readonly", "./...")
-		build.Dir = filepath.Join(stage, module)
-		build.Env = migrationGoEnvironment()
-		if output, err := build.CombinedOutput(); err != nil {
-			return fmt.Errorf("build migrated module %s: %w\n%s", module, err, output)
+		for _, arguments := range [][]string{{"mod", "tidy", "-diff"}, {"build", "-mod=readonly", "./..."}} {
+			command := exec.Command("go", arguments...)
+			command.Dir = filepath.Join(stage, module)
+			command.Env = migrationGoEnvironment()
+			if output, err := command.CombinedOutput(); err != nil {
+				return fmt.Errorf("validate migrated module %s with go %s: %w\n%s", module, strings.Join(arguments, " "), err, output)
+			}
 		}
 	}
 	return nil
