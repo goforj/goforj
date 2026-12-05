@@ -136,12 +136,24 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 			}
 		}
 		unqualified := false
+		literalTypes := make(map[*ast.KeyValueExpr]ast.Expr)
+		var ambiguousKey error
 		astutil.Apply(file, func(cursor *astutil.Cursor) bool {
+			if ambiguousKey != nil {
+				return false
+			}
+			if literal, ok := cursor.Node().(*ast.CompositeLit); ok {
+				for _, element := range literal.Elts {
+					if pair, ok := element.(*ast.KeyValueExpr); ok {
+						literalTypes[pair] = resourceLiteralType(literal.Type)
+					}
+				}
+			}
 			identifier, ok := cursor.Node().(*ast.Ident)
 			if !ok || identifier.Obj != nil || !samePackageNames[identifier.Name] {
 				return true
 			}
-			switch cursor.Parent().(type) {
+			switch parent := cursor.Parent().(type) {
 			case *ast.SelectorExpr:
 				// A moved type can be the receiver in a method expression.
 				if cursor.Name() != "X" || imports[identifier.Name] {
@@ -155,13 +167,24 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 				return true
 			case *ast.KeyValueExpr:
 				if cursor.Name() == "Key" {
-					return true
+					switch literalTypes[parent].(type) {
+					case *ast.MapType, *ast.ArrayType:
+						// A map key or array index can refer to a moved declaration.
+					case *ast.StructType:
+						return true
+					default:
+						ambiguousKey = fmt.Errorf("%s: cannot classify literal key %s before moving the event bus; use an explicit literal type", set.Position(identifier.Pos()), identifier.Name)
+						return false
+					}
 				}
 			}
 			cursor.Replace(&ast.SelectorExpr{X: ast.NewIdent(alias), Sel: ast.NewIdent(identifier.Name)})
 			unqualified = true
 			return false
 		}, nil)
+		if ambiguousKey != nil {
+			return nil, ambiguousKey
+		}
 		if unqualified {
 			addResourceImport(set, file, alias, fallbackEvents)
 			changed = true
@@ -175,6 +198,17 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 		return nil, err
 	}
 	return formatted.Bytes(), nil
+}
+
+// resourceLiteralType resolves composite literal types declared in the same file.
+func resourceLiteralType(expression ast.Expr) ast.Expr {
+	identifier, ok := expression.(*ast.Ident)
+	if ok && identifier.Obj != nil {
+		if declaration, ok := identifier.Obj.Decl.(*ast.TypeSpec); ok {
+			return declaration.Type
+		}
+	}
+	return expression
 }
 
 // resourceImportAlias reuses an existing import and avoids colliding with owner identifiers.

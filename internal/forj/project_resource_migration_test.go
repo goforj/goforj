@@ -17,7 +17,7 @@ import (
 func TestResourceMigrationSeparatesMixedEventsAndMail(t *testing.T) {
 	const module = "example.com/shop"
 	const eventbus = module + "/internal/resources/eventbus"
-	eventNames := map[string]bool{"Manager": true, "Bus": true, "NewManager": true}
+	eventNames := map[string]bool{"Manager": true, "Bus": true, "NewManager": true, "DriverInproc": true}
 	moves := resourceImportMoves(module, []string{"events", "mail", "caches"}, eventNames)
 	for _, test := range []struct {
 		name, source, fallback string
@@ -40,6 +40,24 @@ var _ = Bus.Start
 `,
 			fallback: eventbus,
 			want:     []string{`"example.com/shop/internal/resources/eventbus"`, "*eventbus.Manager", "eventbus.Bus.Start"},
+		},
+		{
+			name: "tagged map keys and struct fields",
+			source: `//go:build integrationprobe
+
+package events
+
+type config struct{ DriverInproc int }
+type namedMap map[int]int
+
+var _ = map[int]int{DriverInproc: 1}
+var _ = namedMap{DriverInproc: 2}
+var _ = []int{DriverInproc: 3}
+var _ = config{DriverInproc: 4}
+`,
+			fallback: eventbus,
+			want: []string{"//go:build integrationprobe", "eventbus.DriverInproc: 1",
+				"eventbus.DriverInproc: 2", "eventbus.DriverInproc: 3", "config{DriverInproc: 4}"},
 		},
 		{
 			name: "auth and resource mail",
@@ -85,6 +103,15 @@ func TestResourceMigrationDeclinesAmbiguousImports(t *testing.T) {
 		if _, err := rewriteResourceImports("app.go", source, moves, "", nil); err == nil {
 			t.Fatalf("accepted %q import of the mixed package", name)
 		}
+	}
+}
+
+// TestResourceMigrationDeclinesAmbiguousLiteralKeys prevents publishing an unresolved tagged package reference.
+func TestResourceMigrationDeclinesAmbiguousLiteralKeys(t *testing.T) {
+	source := []byte("package events\nvar _ = externalType{DriverInproc: 1}\n")
+	_, err := rewriteResourceImports("owner.go", source, nil, "example.com/shop/internal/resources/eventbus", map[string]bool{"DriverInproc": true})
+	if err == nil || !strings.Contains(err.Error(), "cannot classify literal key DriverInproc") {
+		t.Fatalf("ambiguous literal key: %v", err)
 	}
 }
 
