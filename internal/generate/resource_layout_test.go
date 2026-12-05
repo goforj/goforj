@@ -52,6 +52,9 @@ func TestResourceLayoutRequiresExplicitArtifactReconciliation(t *testing.T) {
 	if err := ValidateResourceLayout(root, ""); err == nil || !strings.Contains(err.Error(), "internal/resources/events/manager_gen.go") {
 		t.Fatalf("flat layout accepted namespaced output: %v", err)
 	}
+	if _, err := GenerateEventFiles(root); err == nil || !strings.Contains(err.Error(), "internal/resources/events/manager_gen.go") {
+		t.Fatalf("generation accepted namespaced output without Project config: %v", err)
+	}
 	write("internal/events/event.go", "package events\ntype OwnerEvent struct{}\n")
 	if err := ValidateResourceLayout(root, project.NamespacedResourceLayout); err != nil {
 		t.Fatal(err)

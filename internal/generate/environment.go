@@ -250,9 +250,8 @@ func isDirectGenerationEnvironmentKey(key string) bool {
 func readGenerationConfig(projectDir string) (*project.Config, error) {
 	config, err := project.LoadProjectConfigAt(projectDir)
 	if errors.Is(err, os.ErrNotExist) {
-		return &project.Config{}, nil
-	}
-	if err != nil {
+		config = &project.Config{}
+	} else if err != nil {
 		return nil, fmt.Errorf("load project generation config: %w", err)
 	}
 	if err := ValidateResourceLayout(projectDir, config.ResourceLayout); err != nil {
