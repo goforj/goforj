@@ -8,8 +8,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -207,7 +209,7 @@ func retireResourceMigrationJournal(live *os.Root) error {
 }
 
 // publishResourceMigration reserves the Project journal and records old bytes before replacing any owner files.
-func publishResourceMigration(root, stage string, changes []resourceMigrationChange) error {
+func publishResourceMigration(root, stage string, initial map[string]resourceMigrationFile, changes []resourceMigrationChange) error {
 	live, err := os.OpenRoot(root)
 	if err != nil {
 		return err
@@ -250,6 +252,9 @@ func publishResourceMigration(root, stage string, changes []resourceMigrationCha
 			}
 		}
 	}
+	if err := verifyResourceMigrationInputs(live, initial); err != nil {
+		return err
+	}
 	manifest, err := json.Marshal(changes)
 	if err != nil {
 		return err
@@ -272,6 +277,37 @@ func publishResourceMigration(root, stage string, changes []resourceMigrationCha
 		}
 	}
 	return retireResourceMigrationJournal(live)
+}
+
+// verifyResourceMigrationInputs rejects additions, edits, and deletions outside the publication list.
+func verifyResourceMigrationInputs(root *os.Root, initial map[string]resourceMigrationFile) error {
+	missing := maps.Clone(initial)
+	if err := walkResourceMigrationProject(root, func(name string, entry fs.DirEntry) error {
+		if entry.IsDir() {
+			return nil
+		}
+		local := filepath.FromSlash(name)
+		want, ok := initial[local]
+		if !ok {
+			return fmt.Errorf("%s changed while validating the migration; rerun the plan", name)
+		}
+		current, err := captureResourceMigrationFile(root, local, nil)
+		if err != nil {
+			return err
+		}
+		if current != want {
+			return fmt.Errorf("%s changed while validating the migration; rerun the plan", name)
+		}
+		delete(missing, local)
+		return nil
+	}); err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		name := slices.Sorted(maps.Keys(missing))[0]
+		return fmt.Errorf("%s changed while validating the migration; rerun the plan", filepath.ToSlash(name))
+	}
+	return nil
 }
 
 // resourceJournalFile addresses a private file by its manifest position.

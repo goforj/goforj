@@ -54,10 +54,7 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 			continue
 		}
 
-		reference := path.Base(old)
-		if spec.Name != nil {
-			reference = spec.Name.Name
-		}
+		reference := resourceImportQualifier(spec, old)
 		if reference == "." || reference == "_" {
 			return nil, fmt.Errorf("%s imports the mixed package %s as %q; use a named import before migrating", name, old, reference)
 		}
@@ -205,32 +202,39 @@ func resourceLiteralType(expression ast.Expr) ast.Expr {
 	return expression
 }
 
-// resourceImportAlias reuses an existing import and avoids colliding with owner identifiers.
+// resourceImportAlias uses a fresh qualifier when an existing import could be shadowed.
 func resourceImportAlias(file *ast.File, target string) (string, error) {
+	used := map[string]bool{}
+	mayShadow := map[string]bool{}
+	astutil.Apply(file, func(cursor *astutil.Cursor) bool {
+		identifier, ok := cursor.Node().(*ast.Ident)
+		if !ok {
+			return true
+		}
+		used[identifier.Name] = true
+		switch cursor.Parent().(type) {
+		case *ast.ImportSpec:
+			return true
+		case *ast.SelectorExpr:
+			if cursor.Name() == "X" && identifier.Obj == nil {
+				return true
+			}
+		}
+		mayShadow[identifier.Name] = true
+		return true
+	}, nil)
 	for _, spec := range file.Imports {
 		current, _ := strconv.Unquote(spec.Path.Value)
+		alias := resourceImportQualifier(spec, current)
+		used[alias] = true
 		if current != target {
 			continue
 		}
-		if spec.Name == nil {
-			return path.Base(target), nil
+		if alias == "." || alias == "_" {
+			return "", fmt.Errorf("cannot reference %s through its %q import", target, alias)
 		}
-		if spec.Name.Name == "." || spec.Name.Name == "_" {
-			return "", fmt.Errorf("cannot reference %s through its %q import", target, spec.Name.Name)
-		}
-		return spec.Name.Name, nil
-	}
-	used := map[string]bool{}
-	ast.Inspect(file, func(node ast.Node) bool {
-		if identifier, ok := node.(*ast.Ident); ok {
-			used[identifier.Name] = true
-		}
-		return true
-	})
-	for _, spec := range file.Imports {
-		if spec.Name == nil {
-			current, _ := strconv.Unquote(spec.Path.Value)
-			used[path.Base(current)] = true
+		if !mayShadow[alias] {
+			return alias, nil
 		}
 	}
 	preferred := path.Base(target)
@@ -245,6 +249,14 @@ func resourceImportAlias(file *ast.File, target string) (string, error) {
 	}
 }
 
+// resourceImportQualifier returns the name used to access a resource import.
+func resourceImportQualifier(spec *ast.ImportSpec, target string) string {
+	if spec.Name != nil {
+		return spec.Name.Name
+	}
+	return path.Base(target)
+}
+
 // collectResourceDeclarations reads package-level names without resolving driver dependencies.
 func collectResourceDeclarations(name string, source []byte, destination string, names map[string]string) error {
 	file, err := parser.ParseFile(token.NewFileSet(), name, source, 0)
@@ -257,11 +269,11 @@ func collectResourceDeclarations(name string, source []byte, destination string,
 	return nil
 }
 
-// addResourceImport keeps an existing import spelling when a mixed package already imports the destination.
+// addResourceImport preserves existing selectors by allowing a distinct, unshadowed alias for the same package.
 func addResourceImport(set *token.FileSet, file *ast.File, alias, target string) {
 	for _, spec := range file.Imports {
 		current, _ := strconv.Unquote(spec.Path.Value)
-		if current == target {
+		if current == target && resourceImportQualifier(spec, current) == alias {
 			return
 		}
 	}

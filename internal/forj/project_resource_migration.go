@@ -78,7 +78,14 @@ func migrateResourceLayout(root string, apply, diff bool, output io.Writer) erro
 	if err != nil {
 		return err
 	}
-	changed, err := stageResourceMigration(staging, *config)
+	stagedConfig, err := project.LoadProjectConfigAt(staging)
+	if err != nil {
+		return err
+	}
+	if stagedConfig.ResourceLayout.Namespaced() {
+		return fmt.Errorf("Project layout changed while staging the migration; rerun the plan")
+	}
+	changed, err := stageResourceMigration(staging, *stagedConfig)
 	if err != nil {
 		return err
 	}
@@ -110,7 +117,7 @@ func migrateResourceLayout(root string, apply, diff bool, output io.Writer) erro
 		_, err := fmt.Fprintln(output, "Staged build and test compilation passed. Run forj resources:migrate --apply to publish these changes.")
 		return err
 	}
-	if err := publishResourceMigration(root, staging, changes); err != nil {
+	if err := publishResourceMigration(root, staging, initial, changes); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(output, "Project now uses internal/resources.")
@@ -167,8 +174,26 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 	}
 	defer source.Close()
 	initial := map[string]resourceMigrationFile{}
-	files := projectupgrade.InspectionFS(source)
-	err = fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, walkErr error) error {
+	err = walkResourceMigrationProject(source, func(name string, entry fs.DirEntry) error {
+		local := filepath.FromSlash(name)
+		destination := filepath.Join(stage, local)
+		if entry.IsDir() {
+			return os.MkdirAll(destination, 0o700)
+		}
+		state, err := copyResourceMigrationFile(source, local, destination)
+		if err != nil {
+			return fmt.Errorf("stage %s: %w", name, err)
+		}
+		initial[local] = state
+		return nil
+	})
+	return initial, err
+}
+
+// walkResourceMigrationProject applies the same input boundary to staging and prepublication verification.
+func walkResourceMigrationProject(root *os.Root, visit func(string, fs.DirEntry) error) error {
+	files := projectupgrade.InspectionFS(root)
+	return fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -182,7 +207,7 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 			if entry.Name() == ".git" || entry.Name() == "node_modules" || name == project.ResourceMigrationJournal || strings.HasPrefix(name, resourceReservationPrefix) {
 				return fs.SkipDir
 			}
-			return os.MkdirAll(filepath.Join(stage, filepath.FromSlash(name)), 0o700)
+			return visit(name, entry)
 		}
 		if entry.Type()&os.ModeSymlink != 0 && strings.HasSuffix(name, ".go") {
 			return fmt.Errorf("cannot migrate symlinked Go source %s; replace the link with a regular file before migrating", name)
@@ -191,15 +216,8 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 			// Never dereference a Project symlink in staging.
 			return nil
 		}
-		local := filepath.FromSlash(name)
-		state, err := copyResourceMigrationFile(source, local, filepath.Join(stage, local))
-		if err != nil {
-			return fmt.Errorf("stage %s: %w", name, err)
-		}
-		initial[local] = state
-		return nil
+		return visit(name, entry)
 	})
-	return initial, err
 }
 
 // validateMigrationDataDirectory excludes runtime data and binaries without hiding Go packages from validation.
@@ -595,6 +613,15 @@ func writeResourceLayoutMarker(stage string) error {
 
 // validateStagedResources builds the migrated tree with the Project's own module declarations.
 func validateStagedResources(root, stage string, changed map[string]bool) error {
+	// Go compares workspace paths against the physical command directory.
+	root, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return err
+	}
+	stage, err = filepath.EvalSymlinks(stage)
+	if err != nil {
+		return err
+	}
 	modules, err := stagedResourceModules(stage)
 	if err != nil {
 		return err
@@ -603,6 +630,10 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 		if err := stageRelativeModuleReplacements(root, stage, module); err != nil {
 			return err
 		}
+	}
+	workspace, err := stageResourceWorkspace(root, stage)
+	if err != nil {
+		return err
 	}
 	config, err := project.LoadProjectConfigAt(stage)
 	if err != nil {
@@ -628,7 +659,7 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 	// graph before compilation so preserved owner providers are type-checked.
 	wireDirs := renderer.wireGenerateDirs()
 	if len(wireDirs) != 0 {
-		renderer.wire.env = migrationGoEnvironment()
+		renderer.wire.env = resourceMigrationGoEnvironment(workspace, ".")
 		if err := renderer.runWireGenerate(); err != nil {
 			return fmt.Errorf("validate staged Wire graph: %w", err)
 		}
@@ -637,10 +668,15 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 		}
 	}
 	for _, module := range modules {
-		for _, arguments := range [][]string{{"mod", "tidy", "-diff"}, {"build", "-mod=readonly", "./..."}, {"test", "-mod=readonly", "-c", "-o", os.DevNull, "./..."}} {
+		commands := [][]string{{"build", "-mod=readonly", "./..."}, {"test", "-mod=readonly", "-c", "-o", os.DevNull, "./..."}}
+		if workspace[module] == "" {
+			// A standalone tidy cannot resolve dependencies supplied only by go.work.
+			commands = append([][]string{{"mod", "tidy", "-diff"}}, commands...)
+		}
+		for _, arguments := range commands {
 			command := exec.Command("go", arguments...)
 			command.Dir = filepath.Join(stage, module)
-			command.Env = migrationGoEnvironment()
+			command.Env = resourceMigrationGoEnvironment(workspace, module)
 			if output, err := command.CombinedOutput(); err != nil {
 				return fmt.Errorf("validate migrated module %s with go %s: %w\n%s", module, strings.Join(arguments, " "), err, output)
 			}
@@ -649,9 +685,71 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 	return nil
 }
 
-// migrationGoEnvironment disables ambient workspace overlays during migration validation.
-func migrationGoEnvironment() []string {
-	return append(os.Environ(), "GOWORK=off")
+// resourceMigrationGoEnvironment selects the staged Project workspace and ignores ambient overlays.
+func resourceMigrationGoEnvironment(workspace map[string]string, module string) []string {
+	path := workspace[module]
+	if path == "" {
+		path = "off"
+	}
+	return append(os.Environ(), "GOWORK="+path)
+}
+
+// stageResourceWorkspace keeps Go's workspace writes inside staging and preserves its dependency resolution.
+func stageResourceWorkspace(root, stage string) (map[string]string, error) {
+	name := filepath.Join(stage, "go.work")
+	source, err := os.ReadFile(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	work, err := modfile.ParseWork("go.work", source, nil)
+	if err != nil {
+		return nil, err
+	}
+	members := make(map[string]string, len(work.Use))
+	for _, use := range append([]*modfile.Use(nil), work.Use...) {
+		target := stagedResourceDependency(root, stage, root, use.Path)
+		if relative, err := filepath.Rel(stage, target); err == nil && filepath.IsLocal(relative) {
+			members[relative] = name
+		}
+		if filepath.ToSlash(target) != use.Path {
+			modulePath := use.ModulePath
+			if err := work.DropUse(use.Path); err != nil {
+				return nil, err
+			}
+			if err := work.AddUse(filepath.ToSlash(target), modulePath); err != nil {
+				return nil, err
+			}
+		}
+	}
+	for _, replace := range append([]*modfile.Replace(nil), work.Replace...) {
+		if replace.New.Version != "" {
+			continue
+		}
+		target := stagedResourceDependency(root, stage, root, replace.New.Path)
+		if err := work.AddReplace(replace.Old.Path, replace.Old.Version, filepath.ToSlash(target), ""); err != nil {
+			return nil, err
+		}
+	}
+	work.Cleanup()
+	return members, os.WriteFile(name, modfile.Format(work.Syntax), 0o600)
+}
+
+// stagedResourceDependency keeps local dependencies on the staged tree while retaining external dependencies.
+func stagedResourceDependency(root, stage, directory, name string) string {
+	target := filepath.FromSlash(name)
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(directory, target)
+	}
+	if physical, err := filepath.EvalSymlinks(target); err == nil {
+		target = physical
+	}
+	if relative, err := filepath.Rel(root, target); err == nil && filepath.IsLocal(relative) {
+		return filepath.Join(stage, relative)
+	}
+	return target
 }
 
 // stagedResourceModules finds Go modules whose source must compile before publication.
@@ -708,13 +806,7 @@ func stageRelativeModuleReplacements(root, stage, moduleDir string) error {
 		if replacement.New.Version != "" {
 			continue
 		}
-		target := filepath.FromSlash(replacement.New.Path)
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(root, moduleDir, target)
-		}
-		if relative, err := filepath.Rel(root, target); err == nil && filepath.IsLocal(relative) {
-			target = filepath.Join(stage, relative)
-		}
+		target := stagedResourceDependency(root, stage, filepath.Join(root, moduleDir), replacement.New.Path)
 		if filepath.ToSlash(target) == replacement.New.Path {
 			continue
 		}
