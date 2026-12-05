@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/goforj/goforj/internal/testkit"
 )
 
 // metricsTargetWant keeps endpoint and label expectations readable in generated target assertions.
@@ -556,14 +554,13 @@ func observabilityTestProjectDir(t *testing.T, roles ...string) string {
 	return projectDir
 }
 
-// writeObservabilityAppMarker uses the command entrypoint convention so tests cover filesystem-driven App discovery.
+// writeObservabilityAppMarker creates an App composition marker for filesystem discovery.
 func writeObservabilityAppMarker(t *testing.T, projectDir string, appName string) {
 	t.Helper()
-	path := filepath.Join(projectDir, "cmd", appName, "main.go")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	path := filepath.Join(projectDir, "app", appName, "wire")
+	if err := os.MkdirAll(path, 0o755); err != nil {
 		t.Fatalf("mkdir app marker %s: %v", path, err)
 	}
-	testkit.WriteAppLauncher(t, path)
 }
 
 // readMetricsTargets decodes the generated discovery file for behavior-focused assertions.
