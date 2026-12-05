@@ -1,0 +1,40 @@
+package forj
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/goforj/goforj/internal/projectlayout"
+	"github.com/goforj/goforj/project"
+)
+
+// validateAppLaunchers detects conflicting entry points before scaffold writes.
+func (p *ProjectRenderer) validateAppLaunchers(apps []project.App) error {
+	root, err := os.OpenRoot(p.workspace.root)
+	if err != nil {
+		return p.workspace.logicalError(err)
+	}
+	defer root.Close()
+
+	for _, app := range apps {
+		path := projectlayout.Entrypoint(".", app)
+		info, err := root.Lstat(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return p.workspace.logicalError(err)
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("App launcher %s must be a regular file", path)
+		}
+		source, err := root.ReadFile(path)
+		if err != nil {
+			return p.workspace.logicalError(err)
+		}
+		if !projectlayout.GeneratedAppLauncher(source, p.config.GoModuleName, app) {
+			return fmt.Errorf("App launcher %s contains custom code. Move standalone commands outside cmd/ or move App customizations into App registration files before rendering", path)
+		}
+	}
+	return nil
+}

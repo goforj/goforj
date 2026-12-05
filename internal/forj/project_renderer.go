@@ -392,6 +392,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		}
 	}
 	if input.renderAll {
+		if err := p.validateAppLaunchers(projectlayout.ConventionalApps(p.workspace.discoveryRoot())); err != nil {
+			return err
+		}
 		if err := p.prepareExample(&input); err != nil {
 			return err
 		}
@@ -1373,6 +1376,13 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		projectCapabilitiesChanged = changed
 		appConfigChanged = true
 		p.setAppDevRun(app.Name, opts.DevRunCommand)
+	}
+	launchers := []project.App{app}
+	if projectCapabilitiesChanged {
+		launchers = append(launchers, projectlayout.ConventionalApps(p.workspace.discoveryRoot())...)
+	}
+	if err := p.validateAppLaunchers(launchers); err != nil {
+		return err
 	}
 	components := project.ProjectComponents(p.config)
 	if err := p.validateIngressDestinations(components); err != nil {
@@ -3053,7 +3063,7 @@ func (p *ProjectRenderer) appFrameworkMappings(app project.App) []templateMappin
 	appDir := projectlayout.AppDir(".", app)
 	wireDir := projectlayout.WireDir(".", app)
 	mappings := []templateMapping{
-		mapTemplateTo("cmd/app/main.go.tmpl", projectlayout.Entrypoint(".", app)),
+		mapTemplateTo(projectlayout.AppLauncherTemplate, projectlayout.Entrypoint(".", app)),
 		mapTemplateTo("app/root_cmd.go.tmpl", filepath.Join(appDir, "root_cmd.go")),
 		mapTemplateTo("wire/app.go.tmpl", filepath.Join(wireDir, "app.go")),
 		mapTemplateTo("wire/app_test.go.tmpl", filepath.Join(wireDir, "app_test.go")),

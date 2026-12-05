@@ -125,6 +125,7 @@ func TestFrameworkSnapshotDiscoveredDemoApp(t *testing.T) {
 	for _, artifact := range snapshot.Artifacts {
 		artifacts[artifact.Path] = artifact
 	}
+	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/worker/main.go"), artifacts["cmd/worker/main.go"].Source)
 	renderer := NewProjectRenderer(logger.NewSilentLogger())
 	renderer.inspection = &frameworkRenderInventory{artifacts: map[string]projectupgrade.Artifact{}}
 	if err := renderer.Render(ComponentRenderInput{root: root, renderAll: true}); err != nil {

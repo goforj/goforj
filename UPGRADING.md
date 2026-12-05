@@ -4,6 +4,10 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 ## Unreleased
 
+### App launcher conflicts stop a render
+
+If `forj render --plan` reports a launcher conflict, move standalone commands from `cmd/<name>/` to a directory such as `tools/<name>/`. Move App startup customizations into the App's registration or lifecycle files. Review the launcher path in the plan before rendering again. GoForj stops before updating the Project when it cannot recognize an App launcher.
+
 ### Go 1.27 and the outbound HTTP client
 
 Install Go 1.27 or newer before upgrading the CLI and rebuilding generated apps. GoForj now uses `github.com/goforj/httpclient` v0.2.0, which uses Go 1.27 generic methods for typed responses.
