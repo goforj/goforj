@@ -16,8 +16,9 @@ import (
 
 // resourceImportMove maps one legacy import and any declarations that move to a separate package.
 type resourceImportMove struct {
-	resource   string
-	splitNames map[string]string
+	resource         string
+	splitNames       map[string]string
+	keepLegacyImport bool
 }
 
 // legacyResourcePackagePath identifies a flat-layout import for the one-time migration.
@@ -87,6 +88,10 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 					explicit = spec.Name.Name
 				}
 				astutil.DeleteNamedImport(set, file, explicit, old)
+				if move.keepLegacyImport {
+					// Imports of the retained package can initialize its dependencies.
+					astutil.AddNamedImport(set, file, "_", old)
+				}
 			}
 			for _, item := range split {
 				alias, err := resourceImportAlias(file, item.destination)

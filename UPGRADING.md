@@ -16,6 +16,8 @@ GoForj v0.44.1 is the last release that renders the flat resource layout. Keep t
 
 Stop the App and dev watcher. Run `forj resources:migrate --diff` from the Project root with the target CLI. Review the source diff and resolve any ownership conflicts. Run `forj resources:migrate --apply` to publish the changes. The CLI builds the staged Go project and compiles its tests before publication. It prepares missing scaffold frontend embeds in staging. Run the normal App build after migration to produce the frontend assets.
 
+The migration stops if a package split could change the order of initialization in retained source. Move the indicated initialization into a separate application package and rerun the preview. If the Project has a `go.work` file, the staged build also checks its workspace modules. Keep `GOWORK=off` if you build in module mode.
+
 If publication is interrupted, wait for the applying process to stop, then run `forj resources:migrate --recover` from the Project root. Recovery checks the current and saved file states before restoring the original layout. Physical database, queue, cache, search, and storage data keep their existing locations.
 
 Removing an App preserves shared Mail and database packages for existing Project code. App-local registration and Wire files retire with the App.
