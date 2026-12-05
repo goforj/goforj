@@ -171,13 +171,22 @@ func TestDevWatcherPollingStress(t *testing.T) {
 	waitForDevWatcherChurnTaskIdle(t, buildTask)
 	assertDevWatcherPollingBuildCountStable(t, paths.buildLog, overlapBuild)
 
+	// A poll can see the source disappear before its directory is removed.
+	// Exercise that failed build explicitly before testing root recovery.
+	if err := os.Remove(filepath.Join(watchRoot, "main.go")); err != nil {
+		t.Fatalf("remove polling source: %v", err)
+	}
+	missingSourceBuild := overlapBuild + 1
+	waitForDevWatcherChurnBuildLine(t, paths.buildLog, fmt.Sprintf("build-failed:%d", missingSourceBuild))
+	waitForDevWatcherChurnHeartbeat(t, paths.state, overlapped)
+
 	if err := os.RemoveAll(watchRoot); err != nil {
 		t.Fatalf("remove polling watch root: %v", err)
 	}
 	waitForDevWatcherPollingHealth(t, engine, devwatch.HealthDegraded)
 	mustWriteDevWatcherPollingSource(t, paths.root, "root-recreated", true)
 	waitForDevWatcherPollingHealth(t, engine, devwatch.HealthHealthy)
-	recreatedBuild := overlapBuild + 1
+	recreatedBuild := missingSourceBuild + 1
 	waitForDevWatcherChurnBuildLine(t, paths.buildLog, fmt.Sprintf("build-success:%d", recreatedBuild))
 	recreated := waitForDevWatcherChurnState(t, paths.state, func(state devWatcherChurnState) bool {
 		return state.version == "root-recreated" && state.pid != overlapped.pid
