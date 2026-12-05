@@ -12,7 +12,7 @@ Refresh the generated health command and demo monitoring code with `forj render`
 
 ### Cache and Events operations take context
 
-GoForj uses Cache v0.6.0 and Events v0.3.0. Pass context directly to cache operations and event calls. For example, use `app.Cache().Get[User](ctx, key)` and `app.Events().Default().Publish(ctx, event)`. Lock acquisition and release also take context.
+GoForj uses Cache v0.6.0 and Events v0.3.0. Pass context directly to cache operations and event calls. For example, use `app.Cache().GetString(ctx, key)` and `app.Events().Default().Publish(ctx, event)`. Lock acquisition and release also take context.
 
 Run `forj render` to refresh framework-managed code, then update application-owned calls and test doubles. When regenerating Events, GoForj updates the original event transport scaffold. If you customized that file, update its bus methods and forward the caller context to the Events library.
 
