@@ -4,9 +4,9 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 ## Unreleased
 
-### App launcher conflicts stop a render
+### Customized App launchers
 
-If `forj render --plan` reports a launcher conflict, move standalone commands from `cmd/<name>/` to a directory such as `tools/<name>/`. Move App startup customizations into the App's registration or lifecycle files. Review the launcher path in the plan before rendering again. GoForj stops before updating the Project when it cannot recognize an App launcher.
+Standalone commands can stay under `cmd/`. If `forj render --plan` reports a conflict at `cmd/<name>/main.go`, that path belongs to a configured or discovered App. GoForj stops before rendering or removing the App. Move custom startup code into the App's registration or lifecycle files. If a standalone command shares the App's name, rename the command before rendering again.
 
 ### Go 1.27 and the outbound HTTP client
 

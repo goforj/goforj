@@ -15,10 +15,20 @@ import (
 
 // TestRenderRejectsLauncherConflict verifies the plan and render agree without touching the Project.
 func TestRenderRejectsLauncherConflict(t *testing.T) {
-	for _, app := range []string{"app", "upgradeprobe"} {
+	for _, app := range []string{"app", "configured", "composed"} {
 		t.Run(app, func(t *testing.T) {
 			root := frameworkUpgradeFixture(t, true)
 			t.Chdir(root)
+			if app == "configured" {
+				config, err := os.ReadFile(".goforj.yml")
+				if err != nil {
+					t.Fatal(err)
+				}
+				writeProjectRendererTestFile(t, ".goforj.yml", string(config)+"\napps:\n  configured:\n    components: [cli]\n")
+			}
+			if app == "composed" {
+				writeProjectRendererTestFile(t, "app/composed/commands.go", "package composedapp\n")
+			}
 			path := "cmd/" + app + "/main.go"
 			writeProjectRendererTestFile(t, filepath.Join(root, filepath.FromSlash(path)), "package main\nfunc main() { println(\"custom command\") }\n")
 			before := openAPIUpgradeSnapshot(t, root)
@@ -46,8 +56,14 @@ func TestRenderRejectsLauncherConflict(t *testing.T) {
 			if err := render.Run(); err == nil || !strings.Contains(err.Error(), path) {
 				t.Fatalf("expected render to reject %s, got %v", path, err)
 			}
+			if app != project.DefaultAppName {
+				_, err := NewProjectRenderer(log).RemoveApp(project.AppForName(app))
+				if err == nil || !strings.Contains(err.Error(), path) {
+					t.Fatalf("expected removal to reject %s, got %v", path, err)
+				}
+			}
 			if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
-				t.Fatal("inspection or rejected render modified the Project")
+				t.Fatal("inspection, render, or removal modified the Project")
 			}
 		})
 	}
@@ -136,5 +152,49 @@ func TestRenderRejectsNonRegularLauncher(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
 		t.Fatal("rejected render modified the Project")
+	}
+}
+
+// TestStandaloneCommandIsOutsideAppOwnership keeps standalone commands out of plans, rendering, and removal.
+func TestStandaloneCommandIsOutsideAppOwnership(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	intent := &frameworkRenderIntent{Config: &project.Config{
+		ProjectName:  "Standalone command",
+		GoModuleName: "example.com/standalone",
+		Render:       project.RenderConfig{Components: project.Components{CLI: true}},
+	}}
+	if err := writeFrameworkProjection(root, intent); err != nil {
+		t.Fatal(err)
+	}
+	const path = "cmd/upgradeprobe/main.go"
+	const source = "package main\nfunc main() { println(\"standalone\") }\n"
+	writeProjectRendererTestFile(t, filepath.FromSlash(path), source)
+	before := openAPIUpgradeSnapshot(t, root)
+	plan := RenderCmd{Plan: true}
+	var output bytes.Buffer
+	if err := plan.runFrameworkUpgradeInspection(&output); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(output.String(), path) {
+		t.Fatalf("plan treated %s as an App launcher", path)
+	}
+	renderer := unitProjectRenderer(t)
+	result, err := renderer.RemoveApp(project.AppForName("upgradeprobe"))
+	if err != nil || result.Changed() {
+		t.Fatalf("remove returned %v, %v for a standalone command", result, err)
+	}
+	if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
+		t.Fatal("inspection or removal modified the Project")
+	}
+	if err := renderer.Render(ComponentRenderInput{renderAll: true}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(filepath.FromSlash(path))
+	if err != nil || string(after) != source {
+		t.Fatalf("standalone command changed: %v", err)
+	}
+	if _, err := os.Stat("app/upgradeprobe"); !os.IsNotExist(err) {
+		t.Fatalf("standalone command acquired App composition: %v", err)
 	}
 }

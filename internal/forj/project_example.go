@@ -3,8 +3,6 @@ package forj
 import (
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 
 	"github.com/goforj/goforj/project"
@@ -93,19 +91,6 @@ func (p *ProjectRenderer) prepareExample(input *ComponentRenderInput) error {
 		p.config.Dev.Pre = []project.DevTask{{Name: "Run Docker Compose", Cmd: dockerComposeUpDevCommand(p.config.Render.Components)}}
 		if len(p.config.Dev.Down) == 0 {
 			p.config.Dev.Down = []project.DevTask{{Name: "Docker Compose Down", Cmd: dockerComposeDownDevCommand()}}
-		}
-	}
-	for _, name := range []string{"kitchen", "delivery"} {
-		path := filepath.Join("cmd", name, "main.go")
-		if exists, err := p.workspace.exists(path); err != nil {
-			return err
-		} else if !exists {
-			if err := os.MkdirAll(p.workspace.path(filepath.Dir(path)), 0755); err != nil {
-				return err
-			}
-			if err := p.workspace.writeFile(path, []byte("package main\n"), 0644); err != nil {
-				return err
-			}
 		}
 	}
 	if exists, err := p.workspace.exists(".env"); err != nil {

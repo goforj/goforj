@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/internal/testkit"
 )
 
 // metricsTargetWant keeps endpoint and label expectations readable in generated target assertions.
@@ -561,9 +563,7 @@ func writeObservabilityAppMarker(t *testing.T, projectDir string, appName string
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("mkdir app marker %s: %v", path, err)
 	}
-	if err := os.WriteFile(path, []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write app marker %s: %v", path, err)
-	}
+	testkit.WriteAppLauncher(t, path)
 }
 
 // readMetricsTargets decodes the generated discovery file for behavior-focused assertions.

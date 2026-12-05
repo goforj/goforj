@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -392,10 +393,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		}
 	}
 	if input.renderAll {
-		if err := p.validateAppLaunchers(projectlayout.ConventionalApps(p.workspace.discoveryRoot())); err != nil {
+		if err := p.prepareExample(&input); err != nil {
 			return err
 		}
-		if err := p.prepareExample(&input); err != nil {
+		if err := p.validateAppLaunchers(projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)); err != nil {
 			return err
 		}
 	}
@@ -1379,7 +1380,7 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	}
 	launchers := []project.App{app}
 	if projectCapabilitiesChanged {
-		launchers = append(launchers, projectlayout.ConventionalApps(p.workspace.discoveryRoot())...)
+		launchers = projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config, app)
 	}
 	if err := p.validateAppLaunchers(launchers); err != nil {
 		return err
@@ -1476,6 +1477,16 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 		return makeapp.RemoveResult{}, err
 	}
 	p.config = cfg
+	discovery, err := projectlayout.Discover(p.workspace.discoveryRoot())
+	if err != nil {
+		return makeapp.RemoveResult{}, err
+	}
+	if !slices.ContainsFunc(discovery.RuntimeApps(cfg), func(known project.App) bool { return known.Name == app.Name }) {
+		return makeapp.RemoveResult{}, nil
+	}
+	if err := p.validateAppLaunchers([]project.App{app}); err != nil {
+		return makeapp.RemoveResult{}, err
+	}
 	beforeProjectComponents := project.ProjectComponents(p.config)
 	if err := p.validateRemoveAppTransition(app); err != nil {
 		return makeapp.RemoveResult{}, err
@@ -1491,6 +1502,11 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 	preserveResourceSetting := p.appRemovalResourceSettingPredicate(app, &candidate)
 	if err := p.validateAppRemovalResourceOwnership(app, &candidate, preserveResourceSetting); err != nil {
 		return makeapp.RemoveResult{}, err
+	}
+	if beforeProjectComponents.Cache && !afterProjectComponents.Cache {
+		if err := p.validateAppLaunchers(discovery.RuntimeApps(&candidate)); err != nil {
+			return makeapp.RemoveResult{}, err
+		}
 	}
 	p.config = &candidate
 
@@ -2770,9 +2786,9 @@ func removeLegacyInitialBuildTask(tasks *[]project.DevTask) bool {
 	return removed
 }
 
-// renderNamedApps renders every non-default app discovered from conventional project layout.
+// renderNamedApps renders the configured and discovered named Apps.
 func (p *ProjectRenderer) renderNamedApps() error {
-	apps := projectlayout.DiscoveredNamedApps(p.workspace.discoveryRoot())
+	apps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)[1:]
 	if len(apps) == 1 {
 		app := apps[0]
 		if err := p.renderApp(app); err != nil {

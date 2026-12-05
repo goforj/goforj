@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/goforj/goforj/internal/coredeps"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 	"gopkg.in/yaml.v3"
 )
@@ -34,9 +35,7 @@ func TestProjectRendererExplicitRootScopesDiscoveryAndPublication(t *testing.T) 
 		filepath.Join(projectRoot, "cmd", "worker", "main.go"),
 		filepath.Join(sentinelRoot, "cmd", "intruder", "main.go"),
 	} {
-		if err := os.WriteFile(path, []byte("package main\n"), 0o644); err != nil {
-			t.Fatalf("write fixture %s: %v", path, err)
-		}
+		testkit.WriteAppLauncher(t, path)
 	}
 
 	renderer := unitProjectRenderer(t)
@@ -809,9 +808,7 @@ func TestRunWireGenerateRunsAppDirsInParallel(t *testing.T) {
 			t.Fatalf("mkdir %s: %v", path, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(root, "cmd", "billing", "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write billing main: %v", err)
-	}
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd", "billing", "main.go"))
 	t.Chdir(t.TempDir())
 
 	toolsDir := t.TempDir()
@@ -867,8 +864,8 @@ func TestRuntimeAppMetadataUsesCompiledAppOrder(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(originalWD) }()
 
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "customer-portal", "main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "customer-portal", "main.go"))
 
 	components := project.Components{CLI: true, WebAPI: true}
 	config := &project.Config{Render: project.RenderConfig{Components: components}}
@@ -900,7 +897,7 @@ func TestRuntimeAppMetadataUsesStableConfiguredAppComponents(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(originalWD) }()
 
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
 	config := &project.Config{
 		Render: project.RenderConfig{Components: project.Components{CLI: true}},
 		Apps: map[string]project.AppConfig{
@@ -1335,7 +1332,7 @@ func projectRendererMigrationWorkspace(t *testing.T, appNames ...string) project
 		t.Fatalf("resolve migration workspace: %v", err)
 	}
 	for _, appName := range appNames {
-		writeProjectRendererTestFile(t, workspace.path("cmd", appName, "main.go"), "package main\n")
+		testkit.WriteAppLauncher(t, workspace.path("cmd", appName, "main.go"))
 	}
 	return workspace
 }

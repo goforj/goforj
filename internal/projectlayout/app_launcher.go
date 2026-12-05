@@ -36,6 +36,17 @@ func GeneratedAppLauncher(source []byte, module string, app project.App) bool {
 	if err != nil || module == "" {
 		return false
 	}
+	for _, webUI := range []bool{false, true} {
+		generated, err := RenderAppLauncher(module, app, webUI)
+		if err == nil && bytes.Equal(formatted, generated) {
+			return true
+		}
+	}
+	return false
+}
+
+// RenderAppLauncher returns the formatted launcher for the App's Web UI setting.
+func RenderAppLauncher(module string, app project.App, webUI bool) ([]byte, error) {
 	data := struct {
 		GoModuleName   string
 		WireImportPath string
@@ -43,19 +54,13 @@ func GeneratedAppLauncher(source []byte, module string, app project.App) bool {
 	}{
 		GoModuleName:   module,
 		WireImportPath: filepath.ToSlash(WireDir(".", app)),
+		Components:     project.Components{WebUI: webUI},
 	}
-	for _, webUI := range []bool{false, true} {
-		data.Components.WebUI = webUI
-		var source bytes.Buffer
-		if err := appLauncherTemplate.Execute(&source, data); err != nil {
-			return false
-		}
-		generated, err := format.Source(source.Bytes())
-		if err == nil && bytes.Equal(formatted, generated) {
-			return true
-		}
+	var source bytes.Buffer
+	if err := appLauncherTemplate.Execute(&source, data); err != nil {
+		return nil, err
 	}
-	return false
+	return format.Source(source.Bytes())
 }
 
 // AppLauncherModule identifies the module of a rendered launcher from its App's Wire import.

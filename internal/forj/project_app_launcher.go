@@ -33,7 +33,7 @@ func (p *ProjectRenderer) validateAppLaunchers(apps []project.App) error {
 			return p.workspace.logicalError(err)
 		}
 		if !projectlayout.GeneratedAppLauncher(source, p.config.GoModuleName, app) {
-			return fmt.Errorf("App launcher %s contains custom code. Move standalone commands outside cmd/ or move App customizations into App registration files before rendering", path)
+			return fmt.Errorf("App launcher %s contains custom code. Move App customizations into registration or lifecycle files, or rename the standalone command if it shares the App name", path)
 		}
 	}
 	return nil

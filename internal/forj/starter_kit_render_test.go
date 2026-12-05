@@ -10,6 +10,7 @@ import (
 
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectlayout"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -747,9 +748,7 @@ func TestFrontendDistPlaceholderUsesNamedApps(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join("cmd", "customer-portal"), 0o755); err != nil {
 		t.Fatalf("mkdir named app entrypoint: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join("cmd", "customer-portal", "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write named app entrypoint: %v", err)
-	}
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "customer-portal", "main.go"))
 
 	renderer := &ProjectRenderer{
 		workspace: currentProjectRenderWorkspace(t),

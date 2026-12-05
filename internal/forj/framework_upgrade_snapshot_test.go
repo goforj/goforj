@@ -11,6 +11,7 @@ import (
 	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectupgrade"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 	"gopkg.in/yaml.v3"
 )
@@ -95,7 +96,7 @@ func TestFrameworkSnapshotDiscoveredDemoApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeProjectRendererTestFile(t, filepath.Join(root, ".env"), "APP_ENV=local\nDB_DRIVER=mysql\nDB_SUPPORTED_DRIVERS=sqlite,mysql\n")
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/worker/main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/worker/main.go"))
 	before, err := os.ReadFile(filepath.Join(root, ".goforj.yml"))
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +126,6 @@ func TestFrameworkSnapshotDiscoveredDemoApp(t *testing.T) {
 	for _, artifact := range snapshot.Artifacts {
 		artifacts[artifact.Path] = artifact
 	}
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/worker/main.go"), artifacts["cmd/worker/main.go"].Source)
 	renderer := NewProjectRenderer(logger.NewSilentLogger())
 	renderer.inspection = &frameworkRenderInventory{artifacts: map[string]projectupgrade.Artifact{}}
 	if err := renderer.Render(ComponentRenderInput{root: root, renderAll: true}); err != nil {
