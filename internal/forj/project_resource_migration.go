@@ -115,12 +115,19 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 	}
 	defer source.Close()
 	initial := map[string]resourceMigrationFile{}
-	err = fs.WalkDir(projectupgrade.InspectionFS(source), ".", func(name string, entry fs.DirEntry, walkErr error) error {
+	files := projectupgrade.InspectionFS(source)
+	err = fs.WalkDir(files, ".", func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		if entry.IsDir() {
-			if entry.Name() == ".git" || entry.Name() == "node_modules" || name == project.ResourceMigrationJournal || strings.HasPrefix(name, resourceReservationPrefix) || name == "storage" {
+			if name == "storage" {
+				if err := validateMigrationStorage(files, name); err != nil {
+					return err
+				}
+				return fs.SkipDir
+			}
+			if entry.Name() == ".git" || entry.Name() == "node_modules" || name == project.ResourceMigrationJournal || strings.HasPrefix(name, resourceReservationPrefix) {
 				return fs.SkipDir
 			}
 			return os.MkdirAll(filepath.Join(stage, filepath.FromSlash(name)), 0o700)
@@ -141,6 +148,19 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 		return nil
 	})
 	return initial, err
+}
+
+// validateMigrationStorage keeps runtime data out of staging without hiding Go packages from validation.
+func validateMigrationStorage(files fs.FS, directory string) error {
+	return fs.WalkDir(files, directory, func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if !entry.IsDir() && (entry.Name() == "go.mod" || strings.HasSuffix(entry.Name(), ".go")) {
+			return fmt.Errorf("cannot migrate while %s is in storage/; move Go source and modules outside the application data directory", name)
+		}
+		return nil
+	})
 }
 
 // stageResourceMigration moves exact resource artifacts and reconciles imports in preserved source.

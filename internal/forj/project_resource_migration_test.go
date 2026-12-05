@@ -185,6 +185,39 @@ func TestResourceMigrationRejectsSymlinkedGoSource(t *testing.T) {
 	}
 }
 
+// TestResourceMigrationKeepsStorageForData verifies the excluded directory cannot hide build inputs.
+func TestResourceMigrationKeepsStorageForData(t *testing.T) {
+	for _, test := range []struct {
+		name, contents string
+		reject         bool
+	}{
+		{"storage/uploads/example.txt", "application data", false},
+		{"storage/tooling/main.go", "package tooling\n", true},
+		{"storage/tooling/go.mod", "module example.com/tooling\n", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root, stage := t.TempDir(), t.TempDir()
+			writeResourceMigrationFixture(t, root, test.name, test.contents)
+			initial, err := copyResourceMigrationProject(root, stage)
+			if test.reject {
+				if err == nil || !strings.Contains(err.Error(), test.name) {
+					t.Fatalf("staging accepted a build input outside validation: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(initial) != 0 {
+				t.Fatalf("staging copied application data: %v", initial)
+			}
+			if _, err := os.Stat(filepath.Join(stage, "storage")); !os.IsNotExist(err) {
+				t.Fatalf("staging retained the application data directory: %v", err)
+			}
+		})
+	}
+}
+
 // TestStageResourceMigrationUpdatesMakerDatabaseStubs keeps tagged model tests usable after migration.
 func TestStageResourceMigrationUpdatesMakerDatabaseStubs(t *testing.T) {
 	root := t.TempDir()
