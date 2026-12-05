@@ -267,7 +267,7 @@ func TestAsyncProcessRole(t *testing.T) {
 			if attempts.Add(1) == 1 {
 				return errors.New("transient acceptance failure")
 			}
-			return buses.Default().WithContext(jobContext).Publish(processTraceEvent{ID: "order-42"})
+			return buses.Default().Publish(jobContext, processTraceEvent{ID: "order-42"})
 		})
 		if err := jobs.Default().StartWorkers(ctx); err != nil {
 			t.Fatal(err)
@@ -291,7 +291,7 @@ func TestAsyncProcessRole(t *testing.T) {
 	var logBody []byte
 	appLogger.AddSink(func(entry logger.LogEntry) { logMu.Lock(); defer logMu.Unlock(); logBody, _ = json.Marshal(entry) })
 	handled := make(chan error, 1)
-	subscription, err := buses.Default().Subscribe(func(eventContext context.Context, event processTraceEvent) error {
+	subscription, err := buses.Default().Subscribe(ctx, func(eventContext context.Context, event processTraceEvent) error {
 		if event.ID != "order-42" || runtime.SourceFromContext(eventContext) != runtime.SourceEvents {
 			err := fmt.Errorf("event payload or source lost: %+v", event)
 			handled <- err

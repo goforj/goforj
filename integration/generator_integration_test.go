@@ -141,17 +141,18 @@ func TestGeneratedCacheSmoke(t *testing.T) {
 				store = mgr.nats
 			}
 
-			if err := store.Ready(); err != nil {
+			ctx := t.Context()
+			if err := store.Ready(ctx); err != nil {
 				t.Fatalf("Ready: %v", err)
 			}
 
 			key := "smoke/" + tc.name
 			want := "value-" + tc.name
-			if err := store.SetString(key, want, 0); err != nil {
+			if err := store.SetString(ctx, key, want, 0); err != nil {
 				t.Fatalf("SetString: %v", err)
 			}
 
-			got, ok, err := store.GetString(key)
+			got, ok, err := store.GetString(ctx, key)
 			if err != nil {
 				t.Fatalf("GetString: %v", err)
 			}
