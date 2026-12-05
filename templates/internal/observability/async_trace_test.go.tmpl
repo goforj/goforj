@@ -92,7 +92,7 @@ func TestAsyncTraceContinuity(t *testing.T) {
   return buses.Default().Publish(ctx, asyncTraceEvent{ID: "order-42"})
 	})
 	ctx := manager.Begin(context.Background(), runtime.SourceHTTP, "POST /orders", nil)
-	if _, err := jobs.WithContext(ctx).Dispatch(queue.NewJob("orders.process").Payload(map[string]string{"id": "order-42"}).Retry(1)); err != nil {
+	if _, err := jobs.Dispatch(ctx, queue.NewJob("orders.process").Payload(map[string]string{"id": "order-42"}).Retry(1)); err != nil {
 		t.Fatal(err)
 	}
 	manager.Finish(ctx, "ok", nil)

@@ -32,7 +32,7 @@ func (t *{{ .StructName }}) Queue(ctx context.Context, payload {{ .StructName }}
 	if err != nil {
 		return err
 	}
-	_, err = t.queues.WithContext(ctx).Dispatch(
+	_, err = t.queues.Dispatch(ctx,
 		queue.NewJob({{ .StructName }}TypeName).Payload(data).OnQueue({{ printf "%q" .QueueName }}),
 		// queue.NewJob({{ .StructName }}TypeName).Payload(data).OnQueue({{ printf "%q" .QueueName }}).Timeout(1*time.Minute), // uncomment if you want to set a timeout
 	)

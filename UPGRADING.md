@@ -16,6 +16,10 @@ GoForj uses Cache v0.6.0 and Events v0.3.0. Pass context directly to cache opera
 
 Run `forj render` to refresh framework-managed code, then update application-owned calls and test doubles. When regenerating Events, GoForj updates the original event transport scaffold. If you customized that file, update its bus methods and forward the caller context to the Events library.
 
+### Queue dispatch takes context
+
+Pass the caller's context to `app.Queues().Dispatch(ctx, job)` or a named Queue's `Dispatch(ctx, job)`. Generated Queue managers send trace metadata to the worker and continue to use legacy delivery envelopes while producers and workers roll forward. Shut down old SQL workers before starting new SQL workers. Follow the [Queue delivery migration guide](https://github.com/goforj/queue/blob/main/docs/direct-delivery-migration.md) for driver-specific rollout steps.
+
 ### Storage operations take a context
 
 Upgrade the Storage modules together to v0.14.0. Pass the caller's context to each operation, such as `disk.Get(ctx, path)` and `disk.Put(ctx, path, contents)`. Replace calls to `disk.WithContext(ctx)` with a context argument on the operation. Constructors and file counting use `storage.Build(ctx, cfg)` and `storage.CountFiles(ctx, disk, path)`. Object streaming uses `OpenObject`, `PutObject`, and `WalkObjects` with the context as the first argument. For logical paths, pass the generated disk to `storage.ReadStream`, `storage.WriteStream`, or `storage.GetWithLimit`. Check driver support in the [Storage reference](https://github.com/goforj/storage#streaming).

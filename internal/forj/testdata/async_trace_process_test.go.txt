@@ -229,7 +229,7 @@ func TestAsyncProcessRole(t *testing.T) {
 		}
 		defer jobs.Default().Shutdown(context.Background())
 		request := manager.Begin(ctx, runtime.SourceHTTP, "POST /orders", nil)
-		_, err = jobs.WithContext(request).Dispatch(queue.NewJob("acceptance.orders.process").Payload(map[string]string{"id": "order-42"}).Retry(1))
+		_, err = jobs.Dispatch(request, queue.NewJob("acceptance.orders.process").Payload(map[string]string{"id": "order-42"}).Retry(1))
 		manager.Finish(request, "ok", nil)
 		if err != nil {
 			t.Fatal(err)

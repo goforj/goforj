@@ -37,7 +37,7 @@ func (k *Kitchen) accept(c web.Context) error {
 	if err := c.Bind(&order); err != nil || !validOrder(order) {
 		return c.JSON(400, map[string]string{"error": "invalid order"})
 	}
-	if _, err := k.queues.WithContext(c.Context()).Dispatch(queue.NewJob("eats.cook").Payload(order).Retry(1)); err != nil {
+	if _, err := k.queues.Dispatch(c.Context(), queue.NewJob("eats.cook").Payload(order).Retry(1)); err != nil {
 		return c.JSON(503, map[string]string{"error": "kitchen queue unavailable"})
 	}
 	return c.NoContent(http.StatusAccepted)
