@@ -725,8 +725,8 @@ func TestAddCachedRepositoryVerifierCalibration(t *testing.T) {
 		mutant:     "manager.Default()",
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/users/repository.go",
-			old:        "cache.Set(cacheForRequest, key, user, profileCacheTTL)",
-			mutant:     `cache.Set(cacheForRequest, "wrong:"+key, user, profileCacheTTL)`,
+			old:        "r.profileCache.Set(ctx, key, user, profileCacheTTL)",
+			mutant:     `r.profileCache.Set(ctx, "wrong:"+key, user, profileCacheTTL)`,
 			wantFailed: "cache-aside-behavior",
 		},
 		wantFailed: "profiles-cache-access",

@@ -87,7 +87,7 @@ func (r *AuthSessionRepo) connection() (*gorm.DB, error) {
 // ByID loads a session by its stable session identifier.
 func (r *AuthSessionRepo) ByID(ctx context.Context, id string) (*AuthSession, error) {
 	if r.cache != nil {
-		if snapshot, ok, err := cache.Get[cachedSession](r.cache.WithContext(ctx), cacheSessionKey(id)); err == nil && ok {
+		if snapshot, ok, err := cache.Get[cachedSession](ctx, r.cache, cacheSessionKey(id)); err == nil && ok {
 			return hydrateSession(snapshot), nil
 		}
 	}
@@ -300,14 +300,14 @@ func (r *AuthSessionRepo) cacheSession(ctx context.Context, session *AuthSession
 	if session == nil || strings.TrimSpace(session.ID) == "" {
 		return
 	}
-	_ = cache.Set(r.cache.WithContext(ctx), cacheSessionKey(session.ID), snapshotSession(session), authCacheTTL)
+	_ = cache.Set(ctx, r.cache, cacheSessionKey(session.ID), snapshotSession(session), authCacheTTL)
 }
 
 func (r *AuthSessionRepo) invalidateSession(ctx context.Context, sessionID string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return
 	}
-	_ = r.cache.WithContext(ctx).Delete(cacheSessionKey(sessionID))
+	_ = r.cache.Delete(ctx, cacheSessionKey(sessionID))
 }
 
 func (r *AuthSessionRepo) invalidateSessions(ctx context.Context, sessions []AuthSession) {
@@ -320,5 +320,5 @@ func (r *AuthSessionRepo) invalidateSessions(ctx context.Context, sessions []Aut
 	if len(keys) == 0 {
 		return
 	}
-	_ = r.cache.WithContext(ctx).DeleteMany(keys...)
+	_ = r.cache.DeleteMany(ctx, keys...)
 }

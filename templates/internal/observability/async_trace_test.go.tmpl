@@ -62,7 +62,7 @@ func TestAsyncTraceContinuity(t *testing.T) {
 	var entries []logger.LogEntry
 	appLogger.AddSink(func(entry logger.LogEntry) { entries = append(entries, entry) })
 	handled := false
-	subscription, err := buses.Default().Subscribe(func(ctx context.Context, event asyncTraceEvent) error {
+	subscription, err := buses.Default().Subscribe(context.Background(), func(ctx context.Context, event asyncTraceEvent) error {
 		handled = true
 		if event.ID != "order-42" || runtime.SourceFromContext(ctx) != runtime.SourceEvents {
 			t.Error("handler lost payload or source")
@@ -89,10 +89,10 @@ func TestAsyncTraceContinuity(t *testing.T) {
 		{{- if and .ProjectComponents.Cache .ProjectComponents.Storage }}
   if err := probe(ctx,"job"); err != nil { return err }
 {{- end }}
-  return buses.Default().WithContext(ctx).Publish(asyncTraceEvent{ID: "order-42"})
+  return buses.Default().Publish(ctx, asyncTraceEvent{ID: "order-42"})
 	})
 	ctx := manager.Begin(context.Background(), runtime.SourceHTTP, "POST /orders", nil)
-	if _, err := jobs.WithContext(ctx).Dispatch(queue.NewJob("orders.process").Payload(map[string]string{"id": "order-42"}).Retry(1)); err != nil {
+	if _, err := jobs.Dispatch(ctx, queue.NewJob("orders.process").Payload(map[string]string{"id": "order-42"}).Retry(1)); err != nil {
 		t.Fatal(err)
 	}
 	manager.Finish(ctx, "ok", nil)
@@ -158,9 +158,9 @@ func newAsyncResourceProbe(t *testing.T, manager *inspects.Manager) func(context
  t.Cleanup(func(){if err:=storageManager.Close();err!=nil {t.Error(err)}})
  return func(ctx context.Context,phase string)error {
   key:="order-"+phase
-  cache:=cacheManager.Default().WithContext(ctx)
-  if err:=cache.SetString(key,"order-42",0);err!=nil {return err}
-  cached,found,err:=cache.GetString(key)
+  cache:=cacheManager.Default()
+  if err:=cache.SetString(ctx,key,"order-42",0);err!=nil {return err}
+  cached,found,err:=cache.GetString(ctx,key)
   if err!=nil {return err}
   if !found || cached!="order-42" {return errors.New("cache changed business data")}
   disk:=storageManager.Default()

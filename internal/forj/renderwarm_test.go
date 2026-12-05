@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/internal/coredeps"
 )
 
 // TestRenderwarmUsesCurrentTemplateDependencies verifies warm builds exclude legacy modules and pin current sibling releases.
@@ -38,7 +40,8 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 	if !strings.Contains(goMod, "github.com/goforj/godump v1.10.0") {
 		t.Fatalf("renderwarm should pin the host-validated godump release:\n%s", goMod)
 	}
-	if !strings.Contains(goMod, "github.com/goforj/cache/driver/rediscache v0.4.3") {
+	const redisCacheModule = "github.com/goforj/cache/driver/rediscache"
+	if !strings.Contains(goMod, redisCacheModule+" "+coredeps.MustVersionFor(redisCacheModule)) {
 		t.Fatalf("renderwarm should pin the current Redis cache driver release:\n%s", goMod)
 	}
 	for _, want := range []string{
@@ -47,7 +50,7 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 		"github.com/goforj/str v1.3.0",
 		"github.com/goforj/str/v2 v2.0.1",
 		"github.com/klauspost/compress v1.20.5",
-		"github.com/labstack/echo/v5 v5.4.4",
+		"github.com/labstack/echo/v5 v5.4.7",
 	} {
 		if !strings.Contains(goMod, want) {
 			t.Fatalf("renderwarm should pin %q:\n%s", want, goMod)

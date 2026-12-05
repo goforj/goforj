@@ -50,17 +50,17 @@ go 1.26.0
 require (
 	github.com/klauspost/compress v1.20.5
 	golang.org/x/text v0.44.0
-	github.com/goforj/cache v0.4.0
-	github.com/goforj/cache/cachecore v0.4.3
-	github.com/goforj/cache/cachetest v0.4.3
-	github.com/goforj/cache/driver/dynamocache v0.4.3
-	github.com/goforj/cache/driver/memcachedcache v0.4.3
-	github.com/goforj/cache/driver/mysqlcache v0.4.3
-	github.com/goforj/cache/driver/natscache v0.4.3
-	github.com/goforj/cache/driver/postgrescache v0.4.3
-	github.com/goforj/cache/driver/rediscache v0.4.3
-	github.com/goforj/cache/driver/sqlcore v0.4.3
-	github.com/goforj/cache/driver/sqlitecache v0.4.3
+	github.com/goforj/cache v0.6.0
+	github.com/goforj/cache/cachecore v0.6.0
+	github.com/goforj/cache/cachetest v0.6.0
+	github.com/goforj/cache/driver/dynamocache v0.6.0
+	github.com/goforj/cache/driver/memcachedcache v0.6.0
+	github.com/goforj/cache/driver/mysqlcache v0.6.0
+	github.com/goforj/cache/driver/natscache v0.6.0
+	github.com/goforj/cache/driver/postgrescache v0.6.0
+	github.com/goforj/cache/driver/rediscache v0.6.0
+	github.com/goforj/cache/driver/sqlcore v0.6.0
+	github.com/goforj/cache/driver/sqlitecache v0.6.0
 	github.com/goforj/env/v2 v2.6.1
 	github.com/goforj/str/v2 v2.0.1
 )
@@ -76,15 +76,15 @@ require (
 	golang.org/x/net v0.62.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
-	github.com/goforj/storage v0.19.0
-	github.com/goforj/storage/driver/ftpstorage v0.19.0
-	github.com/goforj/storage/driver/gcsstorage v0.19.0
-	github.com/goforj/storage/driver/localstorage v0.19.0
-	github.com/goforj/storage/driver/memorystorage v0.19.0
-	github.com/goforj/storage/driver/redisstorage v0.19.0
-	github.com/goforj/storage/driver/s3storage v0.19.0
-	github.com/goforj/storage/driver/sftpstorage v0.19.0
-	github.com/goforj/storage/storagecore v0.19.0
+	github.com/goforj/storage v0.19.1
+	github.com/goforj/storage/driver/ftpstorage v0.19.1
+	github.com/goforj/storage/driver/gcsstorage v0.19.1
+	github.com/goforj/storage/driver/localstorage v0.19.1
+	github.com/goforj/storage/driver/memorystorage v0.19.1
+	github.com/goforj/storage/driver/redisstorage v0.19.1
+	github.com/goforj/storage/driver/s3storage v0.19.1
+	github.com/goforj/storage/driver/sftpstorage v0.19.1
+	github.com/goforj/storage/storagecore v0.19.1
 	github.com/goforj/str/v2 v2.0.1
 )
 `
@@ -141,17 +141,18 @@ func TestGeneratedCacheSmoke(t *testing.T) {
 				store = mgr.nats
 			}
 
-			if err := store.Ready(); err != nil {
+			ctx := t.Context()
+			if err := store.Ready(ctx); err != nil {
 				t.Fatalf("Ready: %v", err)
 			}
 
 			key := "smoke/" + tc.name
 			want := "value-" + tc.name
-			if err := store.SetString(key, want, 0); err != nil {
+			if err := store.SetString(ctx, key, want, 0); err != nil {
 				t.Fatalf("SetString: %v", err)
 			}
 
-			got, ok, err := store.GetString(key)
+			got, ok, err := store.GetString(ctx, key)
 			if err != nil {
 				t.Fatalf("GetString: %v", err)
 			}
