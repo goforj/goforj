@@ -90,7 +90,7 @@ func TestNotificationGenerationOmitsDisabledAndRemovedConventionalApps(t *testin
 	if strings.Contains(manager, `"REPORTS":`) || strings.Contains(manager, `"MISSING":`) || strings.Contains(accessors, "Disabled()") || strings.Contains(accessors, "Stale()") {
 		t.Fatal("disabled or nonexistent App overlay retained")
 	}
-	if err := os.RemoveAll(filepath.Join(root, "app", "billing")); err != nil {
+	if err := os.Remove(filepath.Join(root, "app", "billing", "wire")); err != nil {
 		t.Fatal(err)
 	}
 	generate()
