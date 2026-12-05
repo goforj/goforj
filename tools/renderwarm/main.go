@@ -38,7 +38,7 @@ import (
 	_ "github.com/goforj/str/v2"
 	_ "github.com/goforj/web"
 	_ "github.com/goforj/web/adapter/echoweb"
-	_ "github.com/goforj/web/webmiddleware"
+	_ "github.com/goforj/web/middleware"
 	_ "github.com/goforj/web/webtest"
 	_ "github.com/goforj/wire"
 	_ "github.com/golang-jwt/jwt/v5"
