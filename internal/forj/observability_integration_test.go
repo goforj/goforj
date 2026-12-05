@@ -386,6 +386,7 @@ func TestRenderedObservabilityStack(t *testing.T) {
 		"Mail Overview",
 		"mail_sends_total",
 		"mail_send_duration_seconds_bucket",
+		"or vector(0)) / clamp_min(sum(rate(mail_sends_total",
 	} {
 		if !strings.Contains(mailDashboardJSON, token) {
 			t.Fatalf("mail dashboard missing %q\n%s", token, mailDashboardJSON)
@@ -404,10 +405,16 @@ func TestRenderedObservabilityStack(t *testing.T) {
 		"storage_operations_total",
 		"events_publishes_total",
 		"mail_sends_total",
+		"or vector(0)) / clamp_min(sum(rate(mail_sends_total",
 	} {
 		if !strings.Contains(platformDashboardJSON, token) {
 			t.Fatalf("platform dashboard missing %q\n%s", token, platformDashboardJSON)
 		}
+	}
+
+	logsDashboardJSON := readRenderedFile(t, projectDir, "containers/observability/grafana/dashboards/logs-overview.json")
+	if !strings.Contains(logsDashboardJSON, `"allValue": ".+"`) {
+		t.Fatalf("logs dashboard All services matcher must exclude empty label values\n%s", logsDashboardJSON)
 	}
 
 	observabilityReadme := readRenderedFile(t, projectDir, "internal/observability/README.md")
@@ -525,7 +532,7 @@ func assertGrafanaLogPayloads(t *testing.T, projectDir, projectName string) {
 	deadline := time.Now().Add(time.Minute)
 	for time.Now().Before(deadline) {
 		output := dockerComposeOutput(t, projectDir, projectName, "run", "--rm", "--no-deps", "--entrypoint", "curl", "grafana-seed",
-			"-sS", "-G", "--data-urlencode", fmt.Sprintf("query={service_name=%q}", serviceName), "http://loki:3100/loki/api/v1/query_range")
+			"-sS", "-G", "--data-urlencode", `query={service_name=~".+"}`, "http://loki:3100/loki/api/v1/query_range")
 		var response struct {
 			Data struct {
 				Result []struct{ Values [][2]string }

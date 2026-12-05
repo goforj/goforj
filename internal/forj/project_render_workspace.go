@@ -9,12 +9,14 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/project"
 )
 
 // projectRenderWorkspace anchors one renderer invocation without changing process-wide working-directory state.
 type projectRenderWorkspace struct {
-	root string
+	root      string
+	discovery *projectlayout.Discovery
 }
 
 // projectRenderLogicalError preserves boundary context while exposing only project-relative path details.
@@ -236,4 +238,18 @@ func (w projectRenderWorkspace) move(source string, target string) error {
 // discoveryRoot supplies the resolved invocation root to project layout discovery.
 func (w projectRenderWorkspace) discoveryRoot() string {
 	return w.path()
+}
+
+// discoverApps reuses the inventory captured before a full render writes to the workspace.
+func (w projectRenderWorkspace) discoverApps() (projectlayout.Discovery, error) {
+	if w.discovery != nil {
+		return *w.discovery, nil
+	}
+	return projectlayout.Discover(w.discoveryRoot())
+}
+
+// runtimeApps includes configured and pending Apps in the workspace inventory.
+func (w projectRenderWorkspace) runtimeApps(config *project.Config, pending ...project.App) []project.App {
+	discovery, _ := w.discoverApps()
+	return discovery.RuntimeApps(config, pending...)
 }

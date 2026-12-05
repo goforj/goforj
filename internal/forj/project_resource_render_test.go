@@ -426,7 +426,7 @@ func TestDefaultEnvironmentIsCompactAndIntentional(t *testing.T) {
 	}
 
 	wantKeys := []string{
-		"APP_NAME", "APP_KEY", "APP_DIAG_TOKEN", "APP_ENV", "TZ", "APP_DEBUG", "APP_MAINTENANCE_ENABLED", "APP_MAINTENANCE_DRIVER", "APP_MAINTENANCE_STORE", "APP_URL",
+		"APP_NAME", "APP_KEY", "APP_DIAG_TOKEN", "APP_ENV", "APP_TZ", "APP_DEBUG", "APP_MAINTENANCE_ENABLED", "APP_MAINTENANCE_DRIVER", "APP_MAINTENANCE_STORE", "APP_URL",
 		"APP_LOG_FORMAT", "APP_LOG_TIME",
 		"LIGHTHOUSE_ENABLED", "LIGHTHOUSE_URL", "LIGHTHOUSE_SECRET",
 		"API_JWT_SECRET_KEY", "API_OPENAPI_ENABLED", "API_HTTP_HOST", "API_HTTP_PORT",
@@ -489,8 +489,8 @@ func TestDefaultEnvironmentIsCompactAndIntentional(t *testing.T) {
 	if !strings.Contains(environment, "## Compose settings: https://goforj.dev/reference/env-vars#development-service-compose-settings\n") {
 		t.Fatalf("default environment omitted the development-service settings reference:\n%s", environment)
 	}
-	if !strings.Contains(environment, "APP_ENV=local\nTZ=UTC\nAPP_DEBUG=0\n") {
-		t.Fatalf("default environment omitted the UTC application default:\n%s", environment)
+	if !strings.Contains(environment, "APP_ENV=local\nAPP_TZ=\nAPP_DEBUG=0\n") {
+		t.Fatalf("default environment omitted the application timezone setting:\n%s", environment)
 	}
 }
 
@@ -499,8 +499,8 @@ func TestResourceTemplatesDefaultComposeServicesToUTC(t *testing.T) {
 	components := project.DefaultSelectedComponents()
 	plan := defaultResourcePlanForTest(t, components)
 	environment, compose := renderResourceTemplates(t, components, plan, project.LocalServiceIntent{})
-	if strings.Count(environment, "TZ=UTC\n") != 1 {
-		t.Fatalf("default environment must define TZ=UTC exactly once:\n%s", environment)
+	if strings.Count(environment, "APP_TZ=\n") != 1 {
+		t.Fatalf("default environment must leave APP_TZ unset exactly once so TZ can still supply the timezone:\n%s", environment)
 	}
 
 	var document struct {
@@ -514,7 +514,7 @@ func TestResourceTemplatesDefaultComposeServicesToUTC(t *testing.T) {
 	for serviceName, service := range document.Services {
 		found := false
 		for _, value := range service.Environment {
-			if value == "TZ=${TZ:-UTC}" {
+			if value == "TZ=${APP_TZ:-${TZ:-UTC}}" {
 				found = true
 				break
 			}
@@ -532,7 +532,7 @@ func TestResourceTemplatesDefaultComposeServicesToUTC(t *testing.T) {
 		t.Fatalf("decode rendered Postgres Compose: %v\n%s", err, postgresCompose)
 	}
 	postgres, ok := document.Services["postgres"]
-	if !ok || !slices.Contains(postgres.Environment, "TZ=${TZ:-UTC}") {
+	if !ok || !slices.Contains(postgres.Environment, "TZ=${APP_TZ:-${TZ:-UTC}}") {
 		t.Fatalf("rendered Postgres service omitted the UTC timezone default: %#v", postgres.Environment)
 	}
 }

@@ -1,10 +1,10 @@
 <template>
-  <div class="inline-flex min-w-max items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs">
+  <div class="inline-flex min-w-max items-center gap-2 text-xs font-medium" role="status">
     <span
       class="inline-flex h-2 w-2 rounded-full"
-      :class="connected ? 'bg-emerald-400' : 'bg-rose-400'"
+      :class="connected ? 'bg-chart-3' : 'bg-destructive'"
     />
-    <span :class="connected ? 'text-foreground' : 'text-rose-300'">{{ connected ? "Live" : "Offline" }}</span>
+    <span :class="connected ? 'text-foreground' : 'text-destructive'">{{ connected ? "Live" : "Offline" }}</span>
   </div>
 </template>
 

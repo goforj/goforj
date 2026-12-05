@@ -1172,7 +1172,7 @@ func TestMonitorFavicon_CachesNotFoundOnDisk(t *testing.T) {
 	}
 	cacheKey := fmt.Sprintf("%d|%s|%s://%s", monitor.Id, monitor.MonitorType, parsed.Scheme, parsed.Host)
 	metaPath := faviconCachePath(cacheKey) + ".json"
-	metaExists, err := h.storage.Favicons().WithContext(context.Background()).Exists(metaPath)
+	metaExists, err := h.storage.Favicons().Exists(t.Context(), metaPath)
 	if err != nil {
 		t.Fatalf("favicon meta exists: %v", err)
 	}

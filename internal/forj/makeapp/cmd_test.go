@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/goforj/goforj/internal/logger"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -256,9 +257,7 @@ func TestCmdRunTreatsExistingAppAsNormalExit(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join("cmd", "billing"), 0o755); err != nil {
 		t.Fatalf("mkdir app: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join("cmd", "billing", "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write app file: %v", err)
-	}
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
 	renderer := &recordingRenderer{}
 	cmd := NewCmd(logger.NewSilentLogger(), renderer)
 	cmd.Name = "billing"

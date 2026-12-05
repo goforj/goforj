@@ -10,7 +10,7 @@
     image: rabbitmq:4.3.2-management
     hostname: rabbitmq
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
       - RABBITMQ_DEFAULT_USER=${RABBITMQ_USERNAME:-goforj}
       - RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-goforj}
     ports:

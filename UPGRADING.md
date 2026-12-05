@@ -1,8 +1,34 @@
 # Upgrade Notes
 
-Review the notes for the changes you are adopting before upgrading an existing project.
+Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) to inspect and verify an upgrade. Review the release notes for each version you are adopting and read this file at the corresponding release tag.
 
 ## Unreleased
+
+### Customized App launchers
+
+Standalone commands can stay under `cmd/`. If `forj render --plan` reports a conflict at `cmd/<name>/main.go`, that path belongs to a configured or discovered App. GoForj stops before rendering or removing the App. Move custom startup code into the App's registration or lifecycle files. If a standalone command shares the App's name, rename the command before rendering again.
+
+### Go 1.27 and the outbound HTTP client
+
+Install Go 1.27 or newer before upgrading the CLI and rebuilding generated apps. GoForj now uses `github.com/goforj/httpclient` v0.2.0, which uses Go 1.27 generic methods for typed responses.
+
+Refresh the generated health command and demo monitoring code with `forj render` and rebuild. Application-owned code can migrate separately. To adopt httpclient in an app, pass the caller's context as the first argument, for example `client.Get[Order](ctx, path)`. See the [httpclient migration guide](https://github.com/goforj/httpclient/blob/main/docs/migration/from-httpx.md) for package-level calls and existing Httpx versions.
+
+### Cache and Events operations take context
+
+GoForj uses Cache v0.6.0 and Events v0.3.0. Pass context directly to cache operations and event calls. For example, use `app.Cache().GetString(ctx, key)` and `app.Events().Default().Publish(ctx, event)`. Lock acquisition and release also take context.
+
+Run `forj render` to refresh framework-managed code, then update application-owned calls and test doubles. When regenerating Events, GoForj updates the original event transport scaffold. If you customized that file, update its bus methods and forward the caller context to the Events library.
+
+### Queue dispatch takes context
+
+Pass the caller's context to `app.Queues().Dispatch(ctx, job)` or a named Queue's `Dispatch(ctx, job)`. Generated Queue managers send trace metadata to the worker and continue to use legacy delivery envelopes while producers and workers roll forward. Shut down old SQL workers before starting new SQL workers. Follow the [Queue delivery migration guide](https://github.com/goforj/queue/blob/main/docs/direct-delivery-migration.md) for driver-specific rollout steps.
+
+### Storage operations take a context
+
+Upgrade the Storage modules together to v0.14.0. Pass the caller's context to each operation, such as `disk.Get(ctx, path)` and `disk.Put(ctx, path, contents)`. Replace calls to `disk.WithContext(ctx)` with a context argument on the operation. Constructors and file counting use `storage.Build(ctx, cfg)` and `storage.CountFiles(ctx, disk, path)`. Object streaming uses `OpenObject`, `PutObject`, and `WalkObjects` with the context as the first argument. For logical paths, pass the generated disk to `storage.ReadStream`, `storage.WriteStream`, or `storage.GetWithLimit`. Check driver support in the [Storage reference](https://github.com/goforj/storage#streaming).
+
+Refresh framework-managed storage providers with `forj render` and rebuild. Update application-owned calls, custom drivers, and test doubles to the new signatures.
 
 ### Contextual application logs in Grafana
 
@@ -14,7 +40,7 @@ Alloy now receives both signals on the existing host ports `14318` and `14317`, 
 
 Explicit `OTEL_LOGS_EXPORTER=none` keeps logs local to existing outputs. Remote logs require `OTEL_LOGS_EXPORTER=otlp` or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`; an existing generic trace endpoint does not silently enable remote log export. Production, staging, and tests have no automatic log destination. `OTEL_SDK_DISABLED=true` disables both signals.
 
-OpenTelemetry API and SDK pins move from 1.45 to 1.47 for the stable Logs API and SDK. Their minimum Go requirement remains compatible with GoForj's Go 1.26 minimum. The generated logging README documents bounded batching, dropped-record behavior, flush deadlines, and the application's responsibility for exported log contents.
+OpenTelemetry API and SDK pins move from 1.45 to 1.47 for the stable Logs API and SDK. They require Go 1.26 or newer. The generated logging README documents bounded batching, dropped-record behavior, flush deadlines, and the application's responsibility for exported log contents.
 
 Standard `OTEL_BLRP_*` settings tune the queue, batch size, export interval, and timeout without editing generated code. The local Loki configuration leaves room for the bridge's bounded nested metadata, avoiding rejection by Loki's smaller upstream defaults.
 

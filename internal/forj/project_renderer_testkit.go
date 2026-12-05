@@ -38,26 +38,58 @@ func appTestkitMappings(app project.App) []templateMapping {
 	}
 }
 
-// renderAppTestkit installs the generated harness or reconciles a change in capabilities.
-func (p *ProjectRenderer) renderAppTestkit(app project.App) error {
-	if !supportsAppTestkit(p.config, app) {
-		_, err := p.removeAppTestkit(app)
-		return err
-	}
-	mappings := append(appTestkitMappings(app), mapTemplateTo("internal/testhttp/client.go.tmpl", testHTTPClientPath))
-	for _, mapping := range mappings {
-		content, err := p.workspace.readFile(mapping.dest)
-		if os.IsNotExist(err) {
-			continue
-		}
-		if err != nil {
+// validateAppTestkitDestinations checks owner files before either render path writes its first artifact.
+func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) error {
+	if p.projectUsesAppTestkit() {
+		if err := p.validateAppTestkitDestination(testHTTPClientPath); err != nil {
 			return err
 		}
-		if !isGeneratedAppTestkitSource(content) {
-			return fmt.Errorf("generate App tests: %s is already owned by the application", mapping.dest)
+	}
+	for _, app := range apps {
+		if !supportsAppTestkit(p.config, app) {
+			continue
+		}
+		for _, mapping := range appTestkitMappings(projectlayout.NormalizeApp(app)) {
+			if err := p.validateAppTestkitDestination(mapping.dest); err != nil {
+				return err
+			}
 		}
 	}
+	return nil
+}
+
+// validateAppTestkitDestination protects sources already owned by the App.
+func (p *ProjectRenderer) validateAppTestkitDestination(path string) error {
+	content, err := p.workspace.readFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !isGeneratedAppTestkitSource(content) {
+		return fmt.Errorf("generate App tests: %s is already owned by the application", path)
+	}
+	return nil
+}
+
+// renderAppTestkit reconciles only the test files belonging to one App.
+func (p *ProjectRenderer) renderAppTestkit(app project.App) error {
+	mappings := appTestkitMappings(app)
+	if !supportsAppTestkit(p.config, app) {
+		_, err := p.removeGeneratedAppTestkitFiles(mappings)
+		return err
+	}
 	return p.writeTemplateMappingsForApp(app, mappings)
+}
+
+// reconcileAppTestkitClient writes the shared client before parallel App rendering starts.
+func (p *ProjectRenderer) reconcileAppTestkitClient() error {
+	if p.projectUsesAppTestkit() {
+		return p.renderTemplateFileAtomically(testHTTPClientPath, "internal/testhttp/client.go.tmpl", p.config)
+	}
+	_, err := p.removeGeneratedAppTestkitFiles([]templateMapping{{dest: testHTTPClientPath}})
+	return err
 }
 
 // isGeneratedAppTestkitSource identifies the generator's header before changing a file.
@@ -75,6 +107,11 @@ func (p *ProjectRenderer) removeAppTestkit(app project.App) ([]string, error) {
 	if !p.projectUsesAppTestkit() {
 		mappings = append(mappings, templateMapping{dest: testHTTPClientPath})
 	}
+	return p.removeGeneratedAppTestkitFiles(mappings)
+}
+
+// removeGeneratedAppTestkitFiles removes only sources that still carry the generator header.
+func (p *ProjectRenderer) removeGeneratedAppTestkitFiles(mappings []templateMapping) ([]string, error) {
 	var removed []string
 	for _, mapping := range mappings {
 		content, err := p.workspace.readFile(mapping.dest)
@@ -100,7 +137,7 @@ func (p *ProjectRenderer) removeAppTestkit(app project.App) ([]string, error) {
 
 // projectUsesAppTestkit reports whether another configured App still needs the shared client.
 func (p *ProjectRenderer) projectUsesAppTestkit() bool {
-	for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, app := range p.workspace.runtimeApps(p.config) {
 		if supportsAppTestkit(p.config, app) {
 			return true
 		}

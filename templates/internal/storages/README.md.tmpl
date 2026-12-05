@@ -144,9 +144,11 @@ To use a driver that is not built in, add it to `STORAGE_SUPPORTED_DRIVERS`, run
 
 ## Usage
 
+Pass your request or job context to each storage operation.
+
 ```go
 disk := app.Storage().Default()
-err := disk.Put("avatars/1.txt", []byte("hello"))
+err := disk.Put(ctx, "avatars/1.txt", []byte("hello"))
 ```
 
 Resolve a named disk:

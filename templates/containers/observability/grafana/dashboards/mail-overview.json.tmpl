@@ -173,7 +173,7 @@
       "targets": [
         {
           "editorMode": "code",
-          "expr": "100 * sum(rate(mail_sends_total{app=~\"$app\", mailer=~\"$mailer\", status=~\"error|timeout\"}[$__rate_interval])) / clamp_min(sum(rate(mail_sends_total{app=~\"$app\", mailer=~\"$mailer\"}[$__rate_interval])), 0.001)",
+          "expr": "100 * (sum(rate(mail_sends_total{app=~\"$app\", mailer=~\"$mailer\", status=~\"error|timeout\"}[$__rate_interval])) or vector(0)) / clamp_min(sum(rate(mail_sends_total{app=~\"$app\", mailer=~\"$mailer\"}[$__rate_interval])), 0.001)",
           "legendFormat": "failure rate",
           "range": true,
           "refId": "A"

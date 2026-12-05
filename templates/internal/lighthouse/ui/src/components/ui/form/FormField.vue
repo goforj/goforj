@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-1">
-    <p v-if="$slots.label || label" class="text-[10px] uppercase tracking-[0.3em] text-muted">
+    <p v-if="$slots.label || label" class="font-mono text-[10px] uppercase tracking-wider text-muted">
       <slot name="label">{{ label }}</slot>
     </p>
     <slot />

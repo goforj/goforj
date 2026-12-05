@@ -28,6 +28,7 @@ Read:
 Read:
 
 - [App Structure](app-structure.md)
+- [Ingress resource contexts](../designs/ingress-resource-contexts.md)
 - [Generated App Extension Points](generated-app-extension-points.md)
 
 Add if the task touches runtime ownership, lifecycle, scheduler, jobs, or process startup:

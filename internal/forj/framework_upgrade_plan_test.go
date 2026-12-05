@@ -17,6 +17,7 @@ import (
 
 	"github.com/alecthomas/kong"
 	"github.com/goforj/goforj/internal/projectupgrade"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 	"gopkg.in/yaml.v3"
 )
@@ -537,8 +538,8 @@ func TestFrameworkUpgradeWithoutAuthPlansCoreAndNamedApps(t *testing.T) {
 	writeProjectRendererTestFile(t, filepath.Join(root, ".goforj.yml"), string(encoded))
 	writeProjectRendererTestFile(t, filepath.Join(root, "internal/logger/app.go"), "package logger\nfunc OwnerLogging() {}\n")
 	writeProjectRendererTestFile(t, filepath.Join(root, "app/worker/wire/wire_gen.go"), "package wire\nfunc OwnerWorkerAccessor() {}\n")
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/worker/main.go"), "package main\n")
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/admin/main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/worker/main.go"))
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/admin/main.go"))
 	before := openAPIUpgradeSnapshot(t, root)
 	snapshot, err := frameworkUpgradeSnapshot(root)
 	if err != nil {

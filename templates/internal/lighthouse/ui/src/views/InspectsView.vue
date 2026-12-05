@@ -1,27 +1,21 @@
 <template>
-  <div class="h-[calc(100vh-6rem)] overflow-hidden">
-    <section class="grid h-full min-h-0 gap-4 xl:grid-cols-[31rem_minmax(0,1fr)]">
-      <Card class="card-texture flex min-h-0 flex-col overflow-hidden border-border/70 bg-card/95">
-        <CardHeader class="pb-2">
-          <template #title>
-            <CardTitle class="inline-flex items-center gap-2">
-              <Workflow class="h-4 w-4 text-muted-foreground" />
-              {{ inspectTitle }}
-            </CardTitle>
-          </template>
-          <template #action>
-            <RefreshButton :refreshing="refreshing" :on-click="refresh" />
-          </template>
-        </CardHeader>
-        <CardContent class="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden pb-3">
+  <div class="inspector">
+    <header class="inspector-heading">
+      <h1 class="workspace-heading">{{ inspectTitle }}</h1>
+      <RefreshButton variant="outline" :refreshing="refreshing" :on-click="refresh" />
+    </header>
+    <div class="inspector-grid">
+      <section class="inspect-browser" aria-label="Browse inspects">
+        <div class="inspect-filters">
           <div class="grid gap-2.5">
             <div class="relative">
               <Search class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
               <Input
                 ref="searchInputRef"
+                :aria-label="searchPlaceholder"
                 v-model="query"
                 :placeholder="searchPlaceholder"
-                class="h-9 rounded-xl border-border/60 bg-muted/10 pl-9 pr-11 text-[12px] shadow-none placeholder:text-muted-foreground/80 focus-visible:border-border/60 focus-visible:ring-0"
+                class="h-9 pl-9 pr-11 text-[13px] shadow-none"
               />
               <span
                 class="pointer-events-none absolute right-2.5 top-1/2 inline-flex h-5 min-w-5 -translate-y-1/2 items-center justify-center rounded-md border border-border/60 bg-background/70 px-1.5 text-[11px] font-medium text-muted"
@@ -31,7 +25,7 @@
             </div>
             <FormField v-if="showSourceFilter" label="Source">
               <Select v-model="sourceFilterModel">
-                <SelectTrigger class="w-full border-border/70">
+                <SelectTrigger aria-label="Source" class="w-full">
                   <SelectValue placeholder="All sources" />
                 </SelectTrigger>
                 <SelectContent>
@@ -45,7 +39,7 @@
             <div class="grid gap-2.5 sm:grid-cols-2">
               <FormField label="Status">
                 <Select v-model="statusFilterModel">
-                  <SelectTrigger class="w-full border-border/70">
+                  <SelectTrigger aria-label="Status" class="w-full">
                     <SelectValue placeholder="All statuses" />
                   </SelectTrigger>
                   <SelectContent>
@@ -58,7 +52,7 @@
               </FormField>
               <FormField label="Window">
                 <Select v-model="timeWindowModel">
-                  <SelectTrigger class="w-full border-border/70">
+                  <SelectTrigger aria-label="Time window" class="w-full">
                     <SelectValue placeholder="Any time" />
                   </SelectTrigger>
                   <SelectContent>
@@ -72,52 +66,45 @@
                 </Select>
               </FormField>
             </div>
-            <div class="flex items-center justify-between rounded-xl border border-border/60 bg-muted/10 px-4 py-2.5">
-              <div>
-                <p class="text-[11px] font-medium text-foreground">Show internal inspects</p>
-                <p class="text-[10px] text-muted">Include Lighthouse API and websocket requests.</p>
-              </div>
-              <Switch v-model="showInternal" aria-label="Show internal inspects" />
+            <div class="flex items-center justify-between gap-2 text-xs text-muted">
+              <label for="internal-inspects">{{ inspectSource === "http" ? "Include internal requests" : "Include internal inspects" }}</label>
+              <Switch id="internal-inspects" v-model="showInternal" />
             </div>
           </div>
+        </div>
 
-          <div class="flex items-center justify-between gap-3 text-[10px] text-muted">
-            <div class="flex items-center gap-3">
-              <span>{{ filteredInspects.length }} requests</span>
-              <span v-if="!showInternal">{{ internalInspectCount }} internal hidden</span>
-            </div>
-            <div class="flex items-center gap-3">
-              <button
-                type="button"
-                class="text-[10px] font-medium transition hover:text-foreground disabled:cursor-default disabled:opacity-50"
-                :disabled="!hasActiveFormInputs"
-                @click="clearFormInputs"
-              >
-                Clear inputs
-              </button>
-              <div class="flex items-center gap-2">
-                <span class="text-[10px]">Live 5s</span>
-                <Switch v-model="liveRefreshEnabled" aria-label="Enable live refresh" />
-              </div>
-            </div>
+        <div class="inspect-list-toolbar">
+          <span class="font-medium text-foreground">{{ inspectCountLabel }}</span>
+          <button
+            v-if="hasActiveFormInputs"
+            type="button"
+            class="inspect-clear"
+            @click="clearFormInputs"
+          >
+            Clear filters
+          </button>
+          <div class="ml-auto flex items-center gap-2 whitespace-nowrap">
+            <label for="live-inspects">Auto-refresh</label>
+            <Switch id="live-inspects" v-model="liveRefreshEnabled" />
           </div>
+        </div>
 
           <div class="relative min-h-0 flex-1">
             <div
               ref="inspectListRef"
-              class="minimal-scrollbar min-h-0 h-full overflow-y-auto outline-none"
+              class="inspect-list minimal-scrollbar"
               tabindex="0"
               role="listbox"
               aria-label="Inspect list"
               @keydown="handleInspectListKeydown"
               @scroll="handleInspectListScroll"
             >
-              <div class="grid gap-2 border-b border-border/60 px-3 py-1 text-[9px] font-semibold uppercase tracking-[0.1em] text-muted" :class="inspectListGridColumnsClass">
+              <div aria-hidden="true" class="inspect-list-labels inspect-list-grid" :class="inspectListGridColumnsClass">
                 <span>{{ inspectListLeadHeader }}</span>
                 <span>{{ inspectListPrimaryHeader }}</span>
                 <span class="text-right">Duration</span>
-                <span class="text-right">Time</span>
-                <span class="text-right"></span>
+                <span class="text-right">Age</span>
+                <span class="text-right">Result</span>
               </div>
               <div v-if="inspectListTopSpacerHeight > 0" :style="{ height: `${inspectListTopSpacerHeight}px` }" aria-hidden="true"></div>
               <button
@@ -127,46 +114,28 @@
                 :ref="(el) => setInspectRowRef(inspect.trace_id, el)"
                 role="option"
                 :aria-selected="inspect.trace_id === selectedInspectId"
-                class="relative grid w-full items-center gap-2 border-b border-border/50 px-3 py-1 text-left transition-[background-color,border-color,box-shadow] duration-700 ease-out outline-none focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-                :class="[inspectListGridColumnsClass, inspectRowClass(inspect)]"
-                @click="selectInspect(inspect.trace_id)"
+                class="inspect-row inspect-list-grid"
+                :class="inspectListGridColumnsClass"
+                :data-new="newInspectIds.has(inspect.trace_id)"
+                @click="openInspect(inspect.trace_id)"
               >
-                <span
-                  class="absolute inset-y-1 left-0 w-0.5 rounded-full"
-                  :class="{
-                    'bg-emerald-400': String(inspect.status || '').toLowerCase() === 'ok',
-                    'bg-amber-400': String(inspect.status || '').toLowerCase() === 'warning',
-                    'bg-rose-400': String(inspect.status || '').toLowerCase() === 'error',
-                    'bg-border': !['ok', 'warning', 'error'].includes(String(inspect.status || '').toLowerCase()),
-                  }"
-                />
-                <div class="flex items-center">
-                  <span
-                    class="inline-flex h-5 items-center justify-center rounded-md border px-1.5 text-[10px] font-semibold leading-none"
-                    :class="[inspectListLeadPillSizeClass, listLeadPillClass(inspect)]"
-                  >
-                    {{ inspectListLeadValue(inspect) }}
-                  </span>
-                </div>
-                <div class="min-w-0">
-                  <p class="block truncate text-[11px] font-medium leading-tight text-foreground" :title="inspectListPrimaryValue(inspect)">
-                    {{ inspectListPrimaryValue(inspect) }}
-                  </p>
-                </div>
-                <div class="text-right text-[10px] font-semibold tabular-nums whitespace-nowrap" :class="durationClass(inspect.duration_ms)">
+                <span class="inspect-method" :class="activeInspectListSource === 'http' ? methodTextClass(inspectListLeadValue(inspect)) : ''">
+                  {{ inspectListLeadValue(inspect) }}
+                </span>
+                <span class="truncate font-medium" :title="inspectListPrimaryValue(inspect)">
+                  {{ inspectListPrimaryValue(inspect) }}
+                </span>
+                <span class="inspect-metric" :class="durationClass(inspect.duration_ms)">
                   {{ formatDuration(inspect.duration_ms) }}
-                </div>
-                <div class="text-right text-[10px] text-muted tabular-nums whitespace-nowrap">
-                  {{ formatTimeAgo(inspect.started_at) || "now" }}
-                </div>
-                <div class="flex justify-end">
-                  <span class="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full border border-fuchsia-500/30 bg-fuchsia-500/10 px-1 text-[9px] text-fuchsia-700 dark:text-fuchsia-200">
-                    {{ inspect.event_count }}
-                  </span>
-                </div>
+                </span>
+                <span class="inspect-metric text-muted">{{ formatTimeAgo(inspect.started_at) || "now" }}</span>
+                <span
+                  class="inspect-status justify-self-end"
+                  :class="inspectStatusCode(inspect) ? statusPillClass(Number(inspectStatusCode(inspect))) : executionStatusClass(inspect.status)"
+                >{{ inspectStatusCode(inspect) || inspect.status || "Unknown" }}</span>
               </button>
               <div v-if="filteredInspects.length === 0" class="mx-3 mt-2 rounded-2xl border border-dashed border-border/60 px-4 py-8 text-sm text-muted">
-                No inspects matched the current filters.
+                {{ hasActiveFormInputs ? "No inspects match these filters." : "No recent inspects. New activity will appear here." }}
               </div>
               <div v-else-if="inspectListBottomSpacerHeight > 0" :style="{ height: `${inspectListBottomSpacerHeight}px` }" aria-hidden="true"></div>
             </div>
@@ -180,10 +149,9 @@
               <ChevronUp class="h-4 w-4" />
             </button>
             <button
-              v-if="selectedInspectId"
+              v-if="showScrollToSelectedPill"
               type="button"
               class="absolute bottom-3 left-1/2 inline-flex h-9 -translate-x-1/2 items-center gap-2 rounded-full border border-border/70 bg-background/90 px-3 text-[11px] font-medium text-foreground shadow-lg backdrop-blur transition-[opacity,transform] duration-200 hover:bg-background"
-              :class="showScrollToSelectedPill ? 'pointer-events-auto opacity-100 translate-y-0' : 'pointer-events-none opacity-0 translate-y-2'"
               aria-label="Scroll request list to selected inspect"
               @click="scrollInspectListToSelected"
             >
@@ -191,131 +159,67 @@
               Scroll to selected
             </button>
           </div>
-        </CardContent>
-      </Card>
+      </section>
 
-      <Card class="card-texture flex min-h-0 flex-col overflow-hidden border-border/70 bg-card/95">
-        <CardHeader class="pb-2.5">
-          <template #title>
-            <CardTitle class="flex flex-wrap items-center gap-3 text-[clamp(1rem,1.55vw,1.28rem)] leading-tight">
-              <span
-                v-if="selectedInspectRecord && requestExchange?.method"
-                class="text-[0.9rem] font-semibold"
-                :class="methodTextClass(requestExchange.method)"
-              >
+      <section ref="inspectDetailRef" class="inspect-detail" aria-label="Inspect detail" tabindex="-1">
+        <template v-if="selectedInspectRecord">
+          <header class="inspect-detail-header">
+            <div class="inspect-detail-title">
+              <span v-if="requestExchange?.method" class="inspect-method" :class="methodTextClass(requestExchange.method)">
                 {{ requestExchange.method }}
               </span>
-              <span>{{ selectedInspectRecord ? inspectDisplayName(selectedInspectRecord.summary) : `${inspectTitle} detail` }}</span>
-            </CardTitle>
-          </template>
-          <template #action>
-            <div v-if="selectedInspectRecord" class="flex flex-wrap items-center gap-2">
-              <button
-                v-if="requestExchange"
-                type="button"
-                class="inline-flex h-9 items-center gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 text-sm font-medium text-foreground transition hover:bg-muted"
-                @click="copyCurl"
-              >
-                <Copy class="h-4 w-4" />
-                Copy as cURL
-              </button>
-              <span class="inline-flex h-8 items-center rounded-full border border-border/60 bg-background/30 px-3 text-[11px] font-medium text-foreground">
-                {{ selectedInspectRecord.summary.source || "app" }}
-              </span>
-              <span
-                class="inline-flex h-8 items-center rounded-full px-3 text-[11px] font-medium"
-                :class="requestStatusCode > 0 ? statusPillClass(requestStatusCode) : 'border-border/60 bg-background/30 text-foreground'"
-              >
-                {{ requestStatusCode > 0 ? `${requestStatusCode} OK` : (selectedInspectRecord.summary.status || "running") }}
+              <h2>{{ requestPathOnly || inspectDisplayName(selectedInspectRecord.summary) }}</h2>
+              <span class="inspect-status" :class="requestStatusCode ? statusPillClass(requestStatusCode) : executionStatusClass(selectedInspectRecord.summary.status)">
+                {{ requestStatusCode || selectedInspectRecord.summary.status || "running" }}
               </span>
             </div>
-          </template>
-          <template #description>
-            <CardDescription v-if="!selectedInspectRecord">{{ inspectUnavailable ? "This inspect is unavailable or is no longer retained." : "Select an inspect to view its event timeline." }}</CardDescription>
-          </template>
-        </CardHeader>
-        <CardContent class="min-h-0 flex-1 overflow-hidden">
-          <div v-if="selectedInspectRecord" class="flex h-full min-h-0 flex-col gap-4">
-            <section class="flex flex-wrap items-center gap-2 text-[11px]">
-              <button
-                type="button"
-                class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] transition hover:bg-background/80 hover:text-foreground"
-                :class="inspectIDPillClass"
-                @click="copyInspectID(selectedInspectRecord.summary.trace_id)"
-              >
-                <span class="break-all text-left">{{ selectedInspectRecord.summary.trace_id }}</span>
-                <Copy class="h-3 w-3" />
-              </button>
-              <button
-                v-if="selectedInspectRecord.summary.otel_trace_id"
-                type="button"
-                class="inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1 font-mono text-[11px] transition hover:bg-background/80"
-                :class="valuePillClass"
-                title="Copy OpenTelemetry trace ID"
-                @click="copyInspectID(selectedInspectRecord.summary.otel_trace_id, 'Trace ID')"
-              >
-                <span class="break-all text-left">trace {{ selectedInspectRecord.summary.otel_trace_id }}</span>
-                <Copy class="h-3 w-3" />
-              </button>
-              <span
-                v-if="selectedInspectRecord.summary.span_id"
-                :class="['inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1 font-mono', valuePillClass]"
-              >
-                span {{ selectedInspectRecord.summary.span_id }}
-              </span>
-              <span
-                v-if="requestHostname"
-                :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', valuePillClass]"
-              >
-                {{ requestHostname }}
-              </span>
-              <span
-                v-if="requestExchange?.method"
-                :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', methodValuePillClass]"
-              >
-                {{ requestExchange.method }}
-              </span>
-              <span
-                v-if="requestStatusCode > 0"
-                :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', statusPillClass(requestStatusCode)]"
-              >
-                <span class="font-medium">{{ requestStatusCode }} OK</span>
-              </span>
-              <span :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', startedPillClass]">
-                started <span class="opacity-60">•</span> <span class="font-medium">{{ formatDateTime(selectedInspectRecord.summary.started_at) }}</span><span class="opacity-70">({{ formatTimeAgo(selectedInspectRecord.summary.started_at) }})</span>
-              </span>
-              <span :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', durationPillClass(selectedInspectRecord.summary.duration_ms)]">
-                duration <span class="opacity-60">•</span> <span class="font-medium">{{ formatDuration(selectedInspectRecord.summary.duration_ms) }}</span>
-              </span>
-              <span :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', eventsPillClass]">
-                events <span class="opacity-60">•</span> <span class="font-medium">{{ selectedInspectRecord.events.length }}</span>
-              </span>
-              <span v-if="requestHostname" :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', hostPillClass]">
-                host <span class="opacity-60">•</span> <span class="font-medium">{{ requestHostname }}</span>
-              </span>
-              <span
-                v-if="requestExchange?.method"
-                :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', labelPillClass('method')]"
-              >
-                method <span class="opacity-60">•</span> <span class="font-medium">{{ requestExchange.method }}</span>
-              </span>
-              <span
-                v-if="requestPathOnly"
-                :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', labelPillClass('path')]"
-              >
-                path <span class="opacity-60">•</span> <span class="font-medium">{{ requestPathOnly }}</span>
-              </span>
-              <span
-                v-if="inspectStatusCode(selectedInspectRecord.summary)"
-                :class="['inline-flex items-center gap-1.5 rounded-full border px-3 py-1', labelPillClass('status_code')]"
-              >
-                status_code <span class="opacity-60">•</span> <span class="font-medium">{{ inspectStatusCode(selectedInspectRecord.summary) }}</span>
-              </span>
-            </section>
+            <Button v-if="requestExchange" variant="outline" size="sm" class="shrink-0" @click="copyCurl">
+              <Copy class="size-4" />
+              Copy as cURL
+            </Button>
+          </header>
 
-            <Tabs v-if="showInspectTabs" v-model="activeInspectTab" class="min-h-0 flex-1 gap-3">
-              <div class="flex items-center justify-between gap-3">
-                <TabsList class="w-fit rounded-2xl border border-border/60 bg-muted/40 p-1">
+          <dl class="inspect-details">
+            <div>
+              <dt>Duration</dt>
+              <dd class="font-mono" :class="durationClass(selectedInspectRecord.summary.duration_ms)">
+                {{ formatDuration(selectedInspectRecord.summary.duration_ms) }}
+              </dd>
+            </div>
+            <div>
+              <dt>Started</dt>
+              <dd class="font-mono" :title="formatDateTime(selectedInspectRecord.summary.started_at)">
+                {{ formatTime(selectedInspectRecord.summary.started_at) }}
+              </dd>
+            </div>
+            <div>
+              <dt>{{ requestHostname ? "Host" : "Source" }}</dt>
+              <dd class="font-mono">{{ requestHostname || selectedInspectRecord.summary.source || "app" }}</dd>
+            </div>
+            <div>
+              <dt>Inspect ID</dt>
+              <dd>
+                <button class="inspect-copy" type="button" aria-label="Copy inspect ID" @click="copyInspectID(selectedInspectRecord.summary.trace_id)">
+                  <span>{{ selectedInspectRecord.summary.trace_id }}</span><Copy class="size-3.5 shrink-0" />
+                </button>
+              </dd>
+            </div>
+            <div v-if="selectedInspectRecord.summary.otel_trace_id">
+              <dt>Trace ID</dt>
+              <dd>
+                <button class="inspect-copy" type="button" aria-label="Copy OpenTelemetry trace ID" @click="copyInspectID(selectedInspectRecord.summary.otel_trace_id, 'Trace ID')">
+                  <span>{{ selectedInspectRecord.summary.otel_trace_id }}</span><Copy class="size-3.5 shrink-0" />
+                </button>
+              </dd>
+            </div>
+            <div v-if="selectedInspectRecord.summary.span_id">
+              <dt>Span ID</dt>
+              <dd class="font-mono break-all">{{ selectedInspectRecord.summary.span_id }}</dd>
+            </div>
+          </dl>
+
+          <Tabs v-model="activeInspectTab" class="inspect-tabs">
+                <TabsList class="inspect-tabs-list" aria-label="Inspect sections">
                   <TabsTrigger value="timeline" class="inline-flex items-center gap-1.5">
                     <Workflow class="h-3.5 w-3.5" />
                     Timeline
@@ -333,16 +237,12 @@
                     Response
                   </TabsTrigger>
                 </TabsList>
-                <div class="w-[11.5rem]"></div>
-              </div>
-              <TabsContent value="timeline" class="min-h-0 mt-0 pt-1">
-                <div class="relative h-full">
-                <div ref="timelineScrollRef" class="max-h-full overflow-y-auto rounded-2xl border border-border/60 bg-muted/10" @scroll="handleDetailScroll">
-                  <div class="border-b border-border/60 px-4 py-2.5">
-                    <div class="flex items-center justify-between gap-3">
-                      <p class="text-xs font-medium text-foreground">Event timeline</p>
-                      <p class="text-[11px] text-muted">ordered capture</p>
-                    </div>
+              <TabsContent value="timeline" class="inspect-tab-panel">
+                <div class="relative">
+                <div ref="timelineScrollRef" class="inspect-events minimal-scrollbar" @scroll="handleDetailScroll">
+                  <div class="inspect-events-heading">
+                    <h3>Event timeline</h3>
+                    <span>{{ timelineEvents.length }} {{ timelineEvents.length === 1 ? "event" : "events" }}</span>
                   </div>
                   <div v-if="timelineEvents.length === 0" class="px-4 py-10">
                     <div class="rounded-xl border border-dashed border-border/60 bg-background/40 px-4 py-8 text-center">
@@ -350,46 +250,36 @@
                       <p class="mt-1 text-[11px] text-muted">This inspect does not have any captured timeline events yet.</p>
                     </div>
                   </div>
-                  <div v-else class="relative divide-y divide-border/60">
-                    <div class="pointer-events-none absolute bottom-0 left-[8rem] top-0 hidden w-px bg-border/70 lg:block" />
-                    <div
-                      v-for="event in timelineEvents"
-                      :key="`${event.seq}-${event.at}`"
-                      class="relative grid items-center gap-1.5 px-4 py-0.5 lg:grid-cols-[7.4rem_minmax(0,1fr)]"
-                    >
-                      <span class="absolute left-[8.02rem] top-1/2 z-10 hidden h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-zinc-300/75 bg-background/70 shadow-[0_0_0_2px_rgba(23,23,26,0.96)] lg:block" />
-                      <div class="relative pr-5 text-[11px] text-muted">
-                        <p class="flex h-7 items-center whitespace-nowrap font-medium">
-                          <span :class="inspectOffsetClass(selectedInspectRecord.summary.started_at, event.at)">
-                            {{ formatInspectOffset(selectedInspectRecord.summary.started_at, event.at) }}
-                          </span>
-                          <span class="ml-1 tabular-nums text-muted">{{ formatTime(event.at) }}</span>
-                        </p>
+                  <ol v-else class="inspect-event-list">
+                    <li v-for="event in timelineEvents" :key="`${event.seq}-${event.at}`" class="inspect-event">
+                      <div class="inspect-event-offset" :title="formatTime(event.at)">
+                        {{ formatInspectOffset(selectedInspectRecord.summary.started_at, event.at) }}
                       </div>
                       <div class="min-w-0 space-y-1">
                         <div class="pb-0.5">
-                          <div class="flex min-w-0 items-center gap-1.5 text-[11px] leading-none">
+                          <div class="inspect-event-heading">
                             <span
-                              class="inline-flex h-6 shrink-0 items-center gap-1.25 rounded-full border px-2 text-[10px] font-medium capitalize"
+                              class="inspect-event-kind"
                               :class="eventKindPillClass(event.kind)"
                             >
-                              <component :is="eventKindIcon(event.kind)" class="h-3.25 w-3.25" />
+                              <component :is="eventKindIcon(event.kind)" class="size-3.5" />
                               {{ event.kind }}
                             </span>
                             <Badge v-if="event.level" class="shrink-0 self-center" variant="secondary">{{ event.level }}</Badge>
-                            <Badge v-if="event.status" class="shrink-0 self-center" :variant="statusBadgeVariant(event.status)">{{ event.status }}</Badge>
-                            <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                              <p class="shrink-0 text-[13px] font-semibold leading-none text-foreground">{{ eventHeadline(event) }}</p>
+                            <Badge v-if="event.status && event.status !== 'ok'" :variant="statusBadgeVariant(event.status)">{{ event.status }}</Badge>
+                            <div class="inspect-event-name">
+                              <p class="inspect-event-title" :title="eventHeadline(event)">{{ eventHeadline(event) }}</p>
                               <span
                                 v-if="eventInlineSummary(event)"
-                                class="truncate text-[11px] text-muted"
+                                class="inspect-event-summary"
+                                :title="eventInlineSummary(event)"
                               >
                                 {{ eventInlineSummary(event) }}
                               </span>
                             </div>
                             <span
                               v-if="eventInlineDuration(event)"
-                              class="shrink-0 text-[11px]"
+                              class="shrink-0 font-mono text-[11px]"
                               :class="eventInlineDurationClass(event)"
                             >
                               {{ eventInlineDuration(event) }}
@@ -444,7 +334,7 @@
                           v-if="eventShapePreview(event)"
                           class="space-y-1.5"
                         >
-                          <div class="group/query relative rounded-md border border-border/50 bg-background/80 px-2.5 py-1.5">
+                          <div class="inspect-query group/query relative rounded-md border border-divider px-3 py-2">
                             <div
                               v-if="event.kind === 'query'"
                               class="absolute right-2 top-1 flex items-center gap-1 opacity-0 transition group-hover/query:opacity-100 focus-within:opacity-100"
@@ -472,7 +362,7 @@
                         <div v-if="showEventExtraFields(event)" class="rounded-lg border border-border/50 bg-background/60 px-2.5 py-1.5">
                           <div
                             v-if="isSingleErrorField(event)"
-                            class="text-[11px] leading-5 text-slate-200"
+                            class="text-xs leading-5 text-destructive"
                             :title="singleErrorFieldValue(event)"
                           >
                             {{ singleErrorFieldValue(event) }}
@@ -487,8 +377,8 @@
                           </dl>
                         </div>
                       </div>
-                    </div>
-                  </div>
+                    </li>
+                  </ol>
                 </div>
                 <button
                   v-if="showDetailScrollTop"
@@ -509,7 +399,7 @@
                       <div>
                         <p class="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted">Job payload</p>
                         <div class="mt-3 flex flex-wrap items-center gap-3">
-                          <span :class="['inline-flex rounded-lg border px-2.5 py-1 text-sm font-semibold leading-none', listLeadPillClass(selectedInspectRecord.summary)]">
+                          <span class="inspect-status border-divider bg-secondary text-foreground">
                             {{ inspectListLeadValue(selectedInspectRecord.summary) }}
                           </span>
                           <p class="text-xl font-semibold leading-tight text-foreground">
@@ -857,139 +747,16 @@
                 </div>
               </TabsContent>
             </Tabs>
-            <div v-else class="relative h-full">
-            <div ref="fallbackTimelineScrollRef" class="max-h-full overflow-y-auto rounded-2xl border border-border/60 bg-muted/10" @scroll="handleDetailScroll">
-              <div class="border-b border-border/60 px-4 py-2.5">
-                <div class="flex items-center justify-between gap-3">
-                  <p class="text-xs font-medium text-foreground">Event timeline</p>
-                  <p class="text-[11px] text-muted">ordered capture</p>
-                </div>
-              </div>
-              <div v-if="timelineEvents.length === 0" class="px-4 py-10">
-                <div class="rounded-xl border border-dashed border-border/60 bg-background/40 px-4 py-8 text-center">
-                  <p class="text-sm font-medium text-foreground">No events found</p>
-                  <p class="mt-1 text-[11px] text-muted">This inspect does not have any captured timeline events yet.</p>
-                </div>
-              </div>
-              <div v-else class="relative divide-y divide-border/60">
-                <div class="pointer-events-none absolute bottom-0 left-[8rem] top-0 hidden w-px bg-border/70 lg:block" />
-                <div
-                  v-for="event in timelineEvents"
-                  :key="`${event.seq}-${event.at}`"
-                  class="relative grid items-center gap-1.5 px-4 py-1 lg:grid-cols-[7.4rem_minmax(0,1fr)]"
-                >
-                  <span class="absolute left-[8.02rem] top-1/2 z-10 hidden h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border border-zinc-300/75 bg-background/70 shadow-[0_0_0_2px_rgba(23,23,26,0.96)] lg:block" />
-                  <div class="relative pr-5 text-[11px] text-muted">
-                    <p class="flex h-8 items-center whitespace-nowrap font-medium">
-                      <span :class="inspectOffsetClass(selectedInspectRecord.summary.started_at, event.at)">
-                        {{ formatInspectOffset(selectedInspectRecord.summary.started_at, event.at) }}
-                      </span>
-                      <span class="ml-1 tabular-nums text-muted">{{ formatTime(event.at) }}</span>
-                    </p>
-                  </div>
-                  <div class="min-w-0 space-y-1">
-                    <div class="pb-0.5">
-                      <div class="flex min-w-0 items-center gap-1.5 text-[11px] leading-none">
-                        <span
-                          class="inline-flex h-7 shrink-0 items-center gap-1.25 rounded-full border px-2.25 text-[10px] font-medium capitalize"
-                          :class="eventKindPillClass(event.kind)"
-                        >
-                          <component :is="eventKindIcon(event.kind)" class="h-3.25 w-3.25" />
-                          {{ event.kind }}
-                        </span>
-                        <Badge v-if="event.level" class="shrink-0 self-center" variant="secondary">{{ event.level }}</Badge>
-                        <Badge v-if="event.status" class="shrink-0 self-center" :variant="statusBadgeVariant(event.status)">{{ event.status }}</Badge>
-                        <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
-                          <p class="shrink-0 text-sm font-semibold leading-none text-foreground">{{ eventHeadline(event) }}</p>
-                          <span
-                            v-if="eventInlineSummary(event)"
-                            class="truncate text-[11px] text-muted"
-                          >
-                            {{ eventInlineSummary(event) }}
-                          </span>
-                        </div>
-                        <span
-                          v-if="eventInlineDuration(event)"
-                          class="shrink-0 text-[11px]"
-                          :class="eventInlineDurationClass(event)"
-                        >
-                          {{ eventInlineDuration(event) }}
-                        </span>
-                      </div>
-                    </div>
-                    <div
-                      v-if="eventSummaryLine(event)"
-                      class="text-[11px] text-muted"
-                    >
-                      {{ eventSummaryLine(event) }}
-                    </div>
-                    <div
-                      v-if="eventShapePreview(event)"
-                      class="space-y-1.5"
-                    >
-                      <div class="group/query relative rounded-md border border-border/50 bg-background/80 px-2.5 py-1.5">
-                        <div
-                          v-if="event.kind === 'query'"
-                          class="absolute right-2 top-1 flex items-center gap-1 opacity-0 transition group-hover/query:opacity-100 focus-within:opacity-100"
-                        >
-                          <button
-                            type="button"
-                            class="inline-flex h-6 items-center gap-1 rounded-md border border-border/50 bg-background/90 px-2 text-[11px] text-muted shadow-sm backdrop-blur transition hover:bg-background hover:text-foreground"
-                            @click="copyRawQuery(event)"
-                          >
-                            <Copy class="h-3 w-3" />
-                            Raw
-                          </button>
-                          <button
-                            type="button"
-                            class="inline-flex h-6 items-center gap-1 rounded-md border border-border/50 bg-background/90 px-2 text-[11px] text-muted shadow-sm backdrop-blur transition hover:bg-background hover:text-foreground"
-                            @click="copyQueryShape(event)"
-                          >
-                            <Copy class="h-3 w-3" />
-                            Normalized
-                          </button>
-                        </div>
-                        <pre class="whitespace-pre-wrap break-words text-[11px] leading-5 text-muted"><code v-html="eventShapePreviewHTML(event)"></code></pre>
-                      </div>
-                    </div>
-                    <div v-if="showEventExtraFields(event)" class="rounded-lg border border-border/50 bg-background/60 px-2.5 py-1.5">
-                      <div
-                        v-if="isSingleErrorField(event)"
-                        class="text-[11px] leading-5 text-slate-200"
-                        :title="singleErrorFieldValue(event)"
-                      >
-                        {{ singleErrorFieldValue(event) }}
-                      </div>
-                      <dl class="grid gap-x-4 gap-y-1 text-[11px] sm:grid-cols-2 xl:grid-cols-3">
-                        <template v-if="!isSingleErrorField(event)">
-                        <template v-for="[key, value] in eventExtraFields(event)" :key="`${event.seq}-extra-${key}`">
-                          <dt class="text-muted">{{ key }}</dt>
-                              <dd class="break-words whitespace-pre-wrap" :class="genericValueClass(value)" :title="value">{{ value }}</dd>
-                        </template>
-                        </template>
-                      </dl>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <button
-              v-if="showDetailScrollTop"
-              type="button"
-              class="absolute bottom-3 right-3 inline-flex h-9 w-9 items-center justify-center rounded-full border border-border/70 bg-background/85 text-foreground shadow-lg backdrop-blur transition hover:bg-background"
-              aria-label="Scroll timeline to top"
-              @click="scrollDetailToTop"
-            >
-              <ChevronUp class="h-4 w-4" />
-            </button>
-            </div>
-          </div>
-          <div v-else class="rounded-2xl border border-dashed border-border/60 px-4 py-12 text-sm text-muted">
-            {{ loadingSelectedInspect ? "Loading inspect detail..." : inspectUnavailable ? "This inspect is unavailable or is no longer retained." : "Select an inspect from the list to view its event timeline." }}
-          </div>
-        </CardContent>
-      </Card>
-    </section>
+        </template>
+        <div v-else class="inspect-empty">
+          <Workflow class="size-6 text-muted" />
+          <h2>{{ loadingSelectedInspect ? "Loading inspect" : inspectUnavailable ? "Inspect unavailable" : "Select an inspect" }}</h2>
+          <p v-if="!loadingSelectedInspect">
+            {{ inspectUnavailable ? "The record may have expired from the retained history." : "Open a record to see its timeline and captured data." }}
+          </p>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
@@ -1001,11 +768,7 @@ import { selectInspectID } from "../lib/inspect-links";
 import { toast } from "vue-sonner";
 import { lighthousePath } from "../lib/base-path";
 import { formatJSONDisplay, maybePrettyJSON, renderBodyHTML } from "../lib/json-preview";
-import Card from "../components/ui/card/Card.vue";
-import CardContent from "../components/ui/card/CardContent.vue";
-import CardDescription from "../components/ui/card/CardDescription.vue";
-import CardHeader from "../components/ui/card/CardHeader.vue";
-import CardTitle from "../components/ui/card/CardTitle.vue";
+import Button from "../components/ui/button/Button.vue";
 import FormField from "../components/ui/form/FormField.vue";
 import Input from "../components/ui/input/Input.vue";
 import RefreshButton from "../components/ui/button/RefreshButton.vue";
@@ -1114,7 +877,7 @@ const timelineScrollRef = ref<HTMLElement | null>(null);
 const payloadScrollRef = ref<HTMLElement | null>(null);
 const requestScrollRef = ref<HTMLElement | null>(null);
 const responseScrollRef = ref<HTMLElement | null>(null);
-const fallbackTimelineScrollRef = ref<HTMLElement | null>(null);
+const inspectDetailRef = ref<HTMLElement | null>(null);
 const query = ref("");
 const sourceFilter = ref("");
 const statusFilter = ref("");
@@ -1138,8 +901,8 @@ const showDetailScrollTop = ref(false);
 const inspectListScrollTop = ref(0);
 const inspectListViewportHeight = ref(0);
 let selectedInspectLoadToken = 0;
-const inspectListHeaderHeightPx = 24;
-const inspectListRowHeightPx = 29;
+const inspectListHeaderHeightPx = 32;
+const inspectListRowHeightPx = 42;
 const inspectListOverscan = 12;
 const newInspectHighlightMs = 3_000;
 const newInspectIds = ref(new Set<string>());
@@ -1339,23 +1102,10 @@ const inspectListGridColumnsClass = computed(() => {
     case "jobs":
     case "events":
     case "scheduler":
-      return "grid-cols-[5.4rem_minmax(0,1fr)_3.25rem_3.25rem_2.15rem]";
+      return "grid-cols-[3.7rem_minmax(0,1fr)_3.6rem_2.75rem_3.9rem]";
     case "http":
     default:
-      return "grid-cols-[3.55rem_minmax(0,1fr)_3.25rem_3.25rem_2.15rem]";
-  }
-});
-
-const inspectListLeadPillSizeClass = computed(() => {
-  switch (activeInspectListSource.value) {
-    case "cli":
-    case "jobs":
-    case "events":
-    case "scheduler":
-      return "min-w-[4.75rem]";
-    case "http":
-    default:
-      return "min-w-[2.7rem]";
+      return "grid-cols-[2.85rem_minmax(0,1fr)_3.6rem_2.75rem_3.5rem]";
   }
 });
 
@@ -1377,8 +1127,6 @@ const statusOptions = computed(() =>
   Array.from(new Set(inspects.value.map((inspect) => String(inspect.status || "").trim().toLowerCase()).filter(Boolean))).sort()
 );
 
-const internalInspectCount = computed(() => inspects.value.filter((inspect) => inspect._is_internal).length);
-
 const statusFilterModel = computed({
   get: () => statusFilter.value || allStatusValue,
   set: (value: string) => {
@@ -1396,6 +1144,11 @@ const timeWindowModel = computed({
 const hasActiveFormInputs = computed(() =>
   Boolean(query.value.trim() || sourceFilter.value || statusFilter.value || timeWindow.value)
 );
+
+const inspectCountLabel = computed(() => {
+  const count = filteredInspects.value.length;
+  return count + " " + inspectRecordLabel.value + (count === 1 ? "" : "s");
+});
 
 const filteredInspectIndexMap = computed(() => {
   const map = new Map<string, number>();
@@ -1653,7 +1406,6 @@ const jobPayloadEvent = computed<InspectEvent | null>(() => {
 const showPayloadTab = computed(() => !!jobPayloadEvent.value);
 const showRequestTab = computed(() => !!requestExchange.value);
 const showResponseTab = computed(() => !!requestExchange.value);
-const showInspectTabs = computed(() => true);
 
 const normalizeInspectTab = (value: unknown) => {
   const tab = typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -2026,7 +1778,6 @@ const loadSelectedInspect = async () => {
 const scrollTopThresholdPx = 160;
 
 const activeDetailScrollContainer = computed(() => {
-  if (!showInspectTabs.value) return fallbackTimelineScrollRef.value;
   switch (activeInspectTab.value) {
     case "payload":
       return payloadScrollRef.value;
@@ -2084,6 +1835,13 @@ const syncLiveRefresh = () => {
     if (refreshing.value) return;
     void refresh();
   }, liveRefreshIntervalMs);
+};
+
+const openInspect = async (inspectID: string) => {
+  await selectInspect(inspectID);
+  if (inspectDetailRef.value && getComputedStyle(inspectDetailRef.value).getPropertyValue("--inspect-stacked").trim() === "1") {
+    inspectDetailRef.value.focus();
+  }
 };
 
 const selectInspect = async (inspectID: string) => {
@@ -2394,28 +2152,13 @@ const formatDuration = (durationMs?: number, durationNs?: number) => {
 
 const durationClass = (durationMs?: number) => {
   const ms = Number(durationMs) || 0;
-  if (ms < 10) return "text-emerald-600 dark:text-emerald-400";
-  if (ms < 50) return "text-sky-600 dark:text-sky-400";
-  if (ms < 150) return "text-amber-600 dark:text-amber-400";
-  if (ms < 500) return "text-orange-600 dark:text-orange-400";
-  return "text-rose-600 dark:text-rose-400";
+  if (ms < 10) return "text-emerald-700 dark:text-emerald-400";
+  if (ms < 50) return "text-sky-700 dark:text-sky-400";
+  if (ms < 150) return "text-amber-700 dark:text-amber-400";
+  if (ms < 500) return "text-orange-700 dark:text-orange-400";
+  return "text-rose-700 dark:text-rose-400";
 };
 
-const durationPillClass = (durationMs?: number) => {
-  const ms = Number(durationMs) || 0;
-  if (ms < 10) return "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-200";
-  if (ms < 50) return "border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-200";
-  if (ms < 150) return "border-amber-500/35 bg-amber-500/10 text-amber-700 dark:text-amber-200";
-  if (ms < 500) return "border-orange-500/35 bg-orange-500/10 text-orange-700 dark:text-orange-200";
-  return "border-rose-500/35 bg-rose-500/10 text-rose-700 dark:text-rose-200";
-};
-
-const inspectIDPillClass = "border-violet-500/30 bg-violet-500/10 text-violet-700 dark:text-violet-100";
-const valuePillClass = "border-slate-400/35 bg-slate-500/8 text-slate-700 dark:text-slate-100";
-const methodValuePillClass = "border-slate-400/35 bg-slate-500/8 text-slate-700 dark:text-slate-100";
-const startedPillClass = "border-slate-400/35 bg-slate-500/8 text-slate-700 dark:text-slate-100";
-const eventsPillClass = "border-fuchsia-500/35 bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-200";
-const hostPillClass = "border-cyan-500/35 bg-cyan-500/10 text-cyan-700 dark:text-cyan-200";
 const ipPillClass = "border-indigo-500/35 bg-indigo-500/10 text-indigo-700 dark:text-indigo-200";
 
 const methodPillClass = (method?: string) => {
@@ -2431,43 +2174,6 @@ const methodPillClass = (method?: string) => {
       return "border-sky-500/40 bg-sky-500/8 text-sky-700 dark:text-sky-100";
     case "DELETE":
       return "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-100";
-    default:
-      return "border-border/60 bg-background/40 text-foreground";
-  }
-};
-
-const listMethodPillClass = (method?: string) => {
-  switch (String(method || "").trim().toUpperCase()) {
-    case "GET":
-    case "HEAD":
-    case "OPTIONS":
-      return "border-emerald-500/40 bg-emerald-500/8 text-emerald-700 dark:text-emerald-100";
-    case "POST":
-      return "border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-100";
-    case "PUT":
-    case "PATCH":
-      return "border-sky-500/40 bg-sky-500/8 text-sky-700 dark:text-sky-100";
-    case "DELETE":
-      return "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-100";
-    default:
-      return "border-border/60 bg-background/40 text-foreground";
-  }
-};
-
-const listLeadPillClass = (inspect: InspectSummary) => {
-  const source = String(inspect.source || "").trim().toLowerCase();
-  if (source === "http") {
-    return listMethodPillClass(inspectMethod(inspect) || inspect.source);
-  }
-  switch (source) {
-    case "cli":
-      return "border-violet-500/35 bg-violet-500/8 text-violet-700 dark:text-violet-100";
-    case "jobs":
-      return "border-amber-500/35 bg-amber-500/8 text-amber-700 dark:text-amber-100";
-    case "events":
-      return "border-teal-500/35 bg-teal-500/8 text-teal-700 dark:text-teal-100";
-    case "scheduler":
-      return "border-cyan-500/35 bg-cyan-500/8 text-cyan-700 dark:text-cyan-100";
     default:
       return "border-border/60 bg-background/40 text-foreground";
   }
@@ -2499,16 +2205,12 @@ const statusPillClass = (statusCode?: number) => {
   return "border-border/60 bg-background/40 text-foreground";
 };
 
-const labelPillClass = (key?: string) => {
-  switch (String(key || "").trim().toLowerCase()) {
-    case "path":
-      return "border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-200";
-    case "job_name":
-    case "command":
-    case "command_name":
-      return "border-violet-500/35 bg-violet-500/10 text-violet-700 dark:text-violet-200";
-    default:
-      return "border-slate-400/35 bg-slate-500/8 text-slate-700 dark:text-slate-100";
+const executionStatusClass = (status: string) => {
+  switch (status.toLowerCase()) {
+    case "ok": return "border-chart-3/30 bg-chart-3/10 text-chart-3";
+    case "warning": return "border-chart-4/30 bg-chart-4/10 text-chart-4";
+    case "error": return "border-destructive/30 bg-destructive/10 text-destructive";
+    default: return "border-border bg-secondary text-muted";
   }
 };
 
@@ -2518,19 +2220,6 @@ const formatInspectOffset = (startedAt?: string, eventAt?: string) => {
   const at = new Date(eventAt).getTime();
   if (Number.isNaN(start) || Number.isNaN(at)) return "+0 ms";
   return `+${formatDuration(Math.max(0, at - start))}`;
-};
-
-const inspectOffsetClass = (startedAt?: string, eventAt?: string) => {
-  if (!startedAt || !eventAt) return "text-muted";
-  const start = new Date(startedAt).getTime();
-  const at = new Date(eventAt).getTime();
-  if (Number.isNaN(start) || Number.isNaN(at)) return "text-muted";
-  const delta = Math.max(0, at - start);
-  if (delta < 10) return "text-emerald-600 dark:text-emerald-400";
-  if (delta < 50) return "text-sky-600 dark:text-sky-400";
-  if (delta < 150) return "text-amber-600 dark:text-amber-400";
-  if (delta < 500) return "text-orange-600 dark:text-orange-400";
-  return "text-rose-600 dark:text-rose-400";
 };
 
 const labelEntries = (labels?: Record<string, string>) =>
@@ -2950,7 +2639,7 @@ const highlightSQL = (sql: string) => {
       let j = i + 1;
       while (j < sql.length && sql[j] !== "`") j += 1;
       if (j < sql.length) j += 1;
-      out += wrapSQLToken("text-violet-300", sql.slice(i, j));
+      out += wrapSQLToken("text-violet-700 dark:text-violet-300", sql.slice(i, j));
       i = j;
       continue;
     }
@@ -2968,14 +2657,14 @@ const highlightSQL = (sql: string) => {
       continue;
     }
     if (ch === "?") {
-      out += wrapSQLToken("text-rose-300", ch);
+      out += wrapSQLToken("text-rose-700 dark:text-rose-300", ch);
       i += 1;
       continue;
     }
     if (/\d/.test(ch)) {
       let j = i + 1;
       while (j < sql.length && /[\d.]/.test(sql[j])) j += 1;
-      out += wrapSQLToken("text-amber-300", sql.slice(i, j));
+      out += wrapSQLToken("text-amber-700 dark:text-amber-300", sql.slice(i, j));
       i = j;
       continue;
     }
@@ -3077,28 +2766,6 @@ const statusBadgeVariant = (status?: string) => {
       return "outline";
     default:
       return "outline";
-  }
-};
-
-const inspectRowClass = (inspect: InspectSummary) => {
-  const selected = inspect.trace_id === selectedInspectId.value;
-  const isNew = newInspectIds.value.has(inspect.trace_id);
-  const base = selected
-    ? "bg-sky-500/10 ring-1 ring-sky-500/55 shadow-[inset_0_0_0_1px_rgba(14,165,233,0.12)] dark:ring-sky-400/75 dark:shadow-[inset_0_0_0_1px_rgba(125,211,252,0.16)]"
-    : "bg-transparent hover:bg-white/[0.025]";
-  const highlight = !selected && isNew
-    ? "bg-emerald-500/10 ring-1 ring-emerald-500/35 shadow-[inset_0_0_0_1px_rgba(16,185,129,0.12)] dark:bg-emerald-500/8 dark:ring-emerald-400/35 dark:shadow-[inset_0_0_0_1px_rgba(52,211,153,0.1)]"
-    : "";
-  const surface = [base, highlight].filter(Boolean).join(" ");
-  switch ((inspect.status || "").toLowerCase()) {
-    case "ok":
-      return `${surface} border-emerald-400/30`;
-    case "error":
-      return `${surface} border-destructive/30`;
-    case "warning":
-      return `${surface} border-amber-400/30`;
-    default:
-      return `${surface} border-border/55`;
   }
 };
 
@@ -3206,3 +2873,425 @@ watch(activeInspectTab, async () => {
   updateDetailScrollTopVisibility();
 });
 </script>
+
+<style scoped>
+.inspector {
+  container: inspector / inline-size;
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+}
+
+.inspector-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding-bottom: 1.125rem;
+}
+
+.inspector-grid {
+  display: grid;
+  flex: 1;
+  align-items: start;
+  grid-template-columns: minmax(20rem, 0.85fr) minmax(0, 1.4fr);
+  gap: 1rem;
+  min-height: 0;
+}
+
+.inspect-browser,
+.inspect-detail {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: var(--surface-shadow);
+}
+
+.inspect-filters {
+  padding: 0.875rem;
+}
+
+.inspect-list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.625rem 0.875rem;
+  border-block: 1px solid var(--divider);
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.inspect-clear,
+.inspect-copy:hover {
+  color: var(--sidebar-primary);
+}
+
+.inspect-list {
+  height: min(31rem, max(14rem, calc(100dvh - 22rem)));
+  overflow-y: auto;
+}
+
+.inspect-list-grid {
+  display: grid;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 0.875rem;
+}
+
+.inspect-list-labels {
+  height: 32px;
+  background: var(--secondary);
+  color: var(--muted-foreground);
+  font-family: var(--font-mono);
+  font-size: 0.625rem;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.inspect-row {
+  width: 100%;
+  height: 42px;
+  border-bottom: 1px solid var(--divider);
+  font-size: 0.8125rem;
+  text-align: left;
+  transition: background-color 250ms;
+}
+
+.inspect-row:hover {
+  background: var(--muted);
+}
+
+.inspect-row[data-new="true"] {
+  background: color-mix(in srgb, var(--chart-3) 8%, var(--card));
+}
+
+.inspect-row[aria-selected="true"] {
+  background: var(--sidebar-accent);
+  box-shadow: inset 3px 0 var(--sidebar-primary);
+}
+
+.inspect-list:focus-visible,
+.inspect-row:focus-visible,
+.inspect-detail:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+
+.inspect-metric {
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.inspect-status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 0.125rem 0.375rem;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 4px;
+  font: 500 0.6875rem/1.25 var(--font-mono);
+}
+
+.inspect-method {
+  font: 600 0.6875rem/1.3 var(--font-mono);
+}
+
+.inspect-detail {
+  --inspect-stacked: 0;
+  scroll-margin-top: 1rem;
+}
+
+.inspect-detail-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 1rem 1.125rem;
+}
+
+.inspect-detail-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.inspect-detail-title h2 {
+  min-width: 0;
+  color: var(--foreground);
+  font: 600 1.2rem/1.25 var(--font-display);
+  overflow-wrap: anywhere;
+}
+
+.inspect-detail-title .inspect-method {
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--divider);
+  border-radius: 4px;
+  background: var(--secondary);
+  color: var(--reference);
+}
+
+.inspect-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1.25rem;
+  padding: 0.75rem 1.125rem;
+  border-block: 1px solid var(--divider);
+  background: var(--secondary);
+  font-size: 0.75rem;
+}
+
+.inspect-details > div {
+  min-width: 0;
+}
+
+.inspect-details dt {
+  margin-bottom: 0.25rem;
+  color: var(--muted-foreground);
+  font-size: 0.6875rem;
+}
+
+.inspect-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font: 400 0.75rem/1.4 var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.inspect-tabs {
+  min-width: 0;
+  gap: 0;
+}
+
+.inspect-tabs-list {
+  justify-content: flex-start;
+  gap: 1rem;
+  width: 100%;
+  min-height: 2.75rem;
+  overflow-x: auto;
+  padding: 0 1.125rem;
+  border-bottom: 1px solid var(--divider);
+  border-radius: 0;
+  background: transparent;
+}
+
+.inspect-tabs-list :deep([role="tab"]) {
+  height: 100%;
+  flex: none;
+  padding-inline: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  color: var(--muted-foreground);
+  box-shadow: none;
+  font-size: 0.8125rem;
+}
+
+.inspect-tabs-list :deep([role="tab"][data-state="active"]) {
+  border-bottom-color: var(--sidebar-primary);
+  background: transparent;
+  color: var(--sidebar-primary);
+}
+
+.inspect-tabs-list :deep([role="tab"]:focus-visible) {
+  outline-offset: -2px;
+}
+
+.inspect-tabs > :deep([role="tabpanel"]) {
+  min-width: 0;
+  padding: 0.875rem 1.125rem 1rem;
+}
+
+.inspect-events {
+  max-height: max(22rem, calc(100dvh - 20rem));
+  overflow-y: auto;
+}
+
+.inspect-tabs > :deep([role="tabpanel"]:not(.inspect-tab-panel)) {
+  height: max(22rem, calc(100dvh - 20rem));
+}
+
+.inspect-events-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.625rem;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.inspect-events-heading h3 {
+  color: var(--foreground);
+  font: 600 1rem/1.4 var(--font-display);
+}
+
+.inspect-event-list {
+  border-top: 1px solid var(--divider);
+}
+
+.inspect-event {
+  display: grid;
+  grid-template-columns: 4.75rem minmax(0, 1fr);
+  border-bottom: 1px solid var(--divider);
+}
+
+.inspect-event-offset {
+  position: relative;
+  align-self: stretch;
+  margin-right: 0.875rem;
+  padding-top: 0.825rem;
+  border-right: 1px solid var(--divider);
+  color: var(--muted-foreground);
+  font: 500 0.6875rem/1 var(--font-mono);
+  white-space: nowrap;
+}
+
+.inspect-event-offset::after {
+  position: absolute;
+  top: 0.9rem;
+  right: -4px;
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--muted-foreground);
+  border-radius: 50%;
+  background: var(--card);
+  content: "";
+}
+
+.inspect-event > div:nth-child(2) {
+  padding-block: 0.5rem;
+}
+
+.inspect-event-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.375rem 0.625rem;
+}
+
+.inspect-event-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.18rem 0.375rem;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: 4px;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  text-transform: capitalize;
+}
+
+.inspect-event-name {
+  display: flex;
+  flex: 1 1 9rem;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.inspect-event-title,
+.inspect-event-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inspect-event-title {
+  flex: 0 1 auto;
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+
+.inspect-event-summary {
+  flex: 1 3 0;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+
+.inspect-query {
+  background: var(--code-well);
+}
+
+.inspect-empty {
+  display: grid;
+  justify-items: center;
+  gap: 0.625rem;
+  padding: 4rem 1rem;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+.inspect-empty h2 {
+  color: var(--foreground);
+  font: 600 1.25rem/1.4 var(--font-display);
+}
+
+@container inspector (width < 49rem) {
+  .inspector-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .inspect-list {
+    height: auto;
+    max-height: 17rem;
+  }
+
+  .inspect-detail {
+    --inspect-stacked: 1;
+  }
+
+  .inspect-events {
+    max-height: none;
+  }
+}
+
+@container inspector (width < 24rem) {
+  .inspect-list-grid {
+    gap: 0.375rem;
+    padding-inline: 0.625rem;
+  }
+
+  .inspect-event {
+    grid-template-columns: 3.6rem minmax(0, 1fr);
+  }
+
+  .inspect-event-offset {
+    margin-right: 0.5rem;
+  }
+
+  .inspect-event-name {
+    display: block;
+  }
+
+  .inspect-event-title,
+  .inspect-event-summary {
+    display: block;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspect-row {
+    transition: none;
+  }
+}
+</style>

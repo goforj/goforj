@@ -20,6 +20,7 @@ import (
 	"github.com/goforj/goforj/internal/devwatch"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectlayout"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -813,9 +814,7 @@ func TestDevAppWatcherDetectsNewConventionalApp(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(appMain), 0o755); err != nil {
 		t.Fatalf("mkdir app: %v", err)
 	}
-	if err := os.WriteFile(appMain, []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write app main: %v", err)
-	}
+	testkit.WriteAppLauncher(t, appMain)
 
 	select {
 	case <-triggered:
@@ -1300,9 +1299,7 @@ func withConventionalApp(t *testing.T, name string) {
 	if err := os.MkdirAll(filepath.Dir(appMain), 0o755); err != nil {
 		t.Fatalf("mkdir app: %v", err)
 	}
-	if err := os.WriteFile(appMain, []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write app main: %v", err)
-	}
+	testkit.WriteAppLauncher(t, appMain)
 }
 
 func TestSplitWatcherEnvAssignments(t *testing.T) {

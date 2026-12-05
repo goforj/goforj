@@ -9,7 +9,7 @@
       - no-new-privileges:true
     command: ["memcached", "--memory-limit=${MEMCACHED_MEMORY_MB:-64}"]
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
     ports:
       - ${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${MEMCACHED_PORT:-11211}:11211
     healthcheck:

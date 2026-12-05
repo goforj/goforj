@@ -40,9 +40,9 @@ export const highlightJSON = (value: string) => {
       let k = j;
       while (k < text.length && /\s/.test(text[k])) k += 1;
       if (text[k] === ":") {
-        out += wrapToken("text-sky-300", token);
+        out += wrapToken("text-sky-700 dark:text-sky-300", token);
       } else {
-        out += wrapToken("text-emerald-300", token);
+        out += wrapToken("text-emerald-700 dark:text-emerald-300", token);
       }
       i = j;
       continue;
@@ -50,7 +50,7 @@ export const highlightJSON = (value: string) => {
     if (ch === "-" || /\d/.test(ch)) {
       let j = i + 1;
       while (j < text.length && /[\d.eE+-]/.test(text[j])) j += 1;
-      out += wrapToken("text-amber-300", text.slice(i, j));
+      out += wrapToken("text-amber-700 dark:text-amber-300", text.slice(i, j));
       i = j;
       continue;
     }
@@ -59,7 +59,7 @@ export const highlightJSON = (value: string) => {
       while (j < text.length && /[A-Za-z]/.test(text[j])) j += 1;
       const word = text.slice(i, j);
       if (jsonKeywords.has(word)) {
-        out += wrapToken("text-fuchsia-300", word);
+        out += wrapToken("text-fuchsia-700 dark:text-fuchsia-300", word);
       } else {
         out += escapeHTML(word);
       }

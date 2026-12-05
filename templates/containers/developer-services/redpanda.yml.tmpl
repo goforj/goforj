@@ -23,7 +23,7 @@
       - --smp 1
       - --default-log-level=info
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
     ports:
       - ${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${REDPANDA_SCHEMA_REGISTRY_PORT:-18081}:18081
       - ${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${REDPANDA_PANDAPROXY_PORT:-18082}:18082
@@ -51,7 +51,7 @@
     entrypoint: /bin/sh
     command: -c 'echo "$$CONSOLE_CONFIG_FILE" > /tmp/config.yml; /app/console'
     environment:
-      TZ: ${TZ:-UTC}
+      TZ: ${APP_TZ:-${TZ:-UTC}}
       CONFIG_FILEPATH: /tmp/config.yml
       CONSOLE_CONFIG_FILE: |
         kafka:

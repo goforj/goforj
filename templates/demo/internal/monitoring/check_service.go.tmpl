@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/httpx"
+	"github.com/goforj/httpclient"
 	"github.com/goforj/null/v6"
 	"github.com/goforj/str/v2"
 	"github.com/gorilla/websocket"
@@ -71,9 +71,9 @@ type policyBatchContext struct {
 
 type CheckService struct {
 	logger              *logger.AppLogger
-	httpxPrimary        *httpx.Client
-	httpxChrome         *httpx.Client
-	httpxHTTP1          *httpx.Client
+	primaryHTTPClient        *httpclient.Client
+	chromeHTTPClient         *httpclient.Client
+	http1Client          *httpclient.Client
 	monitorRepo         *models.MonitorRepo
 	monitorCheckRepo    *models.MonitorCheckRepo
 	appSettingRepo      *appsettings.AppSettingRepo
@@ -91,14 +91,14 @@ func NewCheckService(
 	alertDispatch *alerts.DispatchJob,
 	events *events.Manager,
 ) *CheckService {
-	http1Client := httpx.New(httpx.UserAgent(monitorPrimaryUserAgent))
+	http1Client := httpclient.New(httpclient.UserAgent(monitorPrimaryUserAgent))
 	http1Client.Req().EnableForceHTTP1()
 
 	return &CheckService{
 		logger:              logger,
-		httpxPrimary:        httpx.New(httpx.UserAgent(monitorPrimaryUserAgent)),
-		httpxChrome:         httpx.New(httpx.AsChrome()),
-		httpxHTTP1:          http1Client,
+		primaryHTTPClient:        httpclient.New(httpclient.UserAgent(monitorPrimaryUserAgent)),
+		chromeHTTPClient:         httpclient.New(httpclient.AsChrome()),
+		http1Client:          http1Client,
 		monitorRepo:         monitorRepo,
 		monitorCheckRepo:    monitorCheckRepo,
 		appSettingRepo:      appSettingRepo,
@@ -270,7 +270,7 @@ func (s *CheckService) executeMonitorCheck(ctx context.Context, m *models.Monito
 }
 
 func (s *CheckService) publishMonitorPolling(ctx context.Context, payload events.MonitorPolling) {
-	if err := s.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := s.events.Default().Publish(ctx, payload); err != nil {
 		s.logger.Debug().
 			Err(err).
 			Str("monitor_id", payload.MonitorID).
@@ -1061,13 +1061,13 @@ func monitorDockerTarget(m *models.Monitor) string {
 
 func (s *CheckService) primeHTTPConnection(ctx context.Context, target string, timeout time.Duration) {
 	warmTimeout := monitorWarmupTimeout(timeout)
-	statusCode, _, err := s.runHTTPCheckWithClient(ctx, s.httpxPrimary, "GET", target, warmTimeout)
+	statusCode, _, err := s.runHTTPCheckWithClient(ctx, s.primaryHTTPClient, "GET", target, warmTimeout)
 	if shouldRetryWithChromeProfile(statusCode, err) {
-		_, _, _ = s.runHTTPCheckWithClient(ctx, s.httpxChrome, "GET", target, warmTimeout)
+		_, _, _ = s.runHTTPCheckWithClient(ctx, s.chromeHTTPClient, "GET", target, warmTimeout)
 		return
 	}
 	if shouldRetryWithHTTP1(err) {
-		_, _, _ = s.runHTTPCheckWithClient(ctx, s.httpxHTTP1, "GET", target, warmTimeout)
+		_, _, _ = s.runHTTPCheckWithClient(ctx, s.http1Client, "GET", target, warmTimeout)
 	}
 }
 
@@ -1172,10 +1172,10 @@ func (s *CheckService) primeDockerConnection(ctx context.Context, target string,
 }
 
 func (s *CheckService) runHTTPCheck(ctx context.Context, target string, timeout time.Duration) (int, int64, error) {
-	statusCode, duration, err := s.runHTTPCheckWithClient(ctx, s.httpxPrimary, "GET", target, timeout)
+	statusCode, duration, err := s.runHTTPCheckWithClient(ctx, s.primaryHTTPClient, "GET", target, timeout)
 	if !shouldRetryWithChromeProfile(statusCode, err) {
 		if shouldRetryWithHTTP1(err) {
-			http1Status, http1Duration, http1Err := s.runHTTPCheckWithClient(ctx, s.httpxHTTP1, "GET", target, timeout)
+			http1Status, http1Duration, http1Err := s.runHTTPCheckWithClient(ctx, s.http1Client, "GET", target, timeout)
 			if http1Err == nil {
 				return http1Status, http1Duration, nil
 			}
@@ -1184,13 +1184,13 @@ func (s *CheckService) runHTTPCheck(ctx context.Context, target string, timeout 
 		return statusCode, duration, err
 	}
 
-	fallbackStatus, fallbackDuration, fallbackErr := s.runHTTPCheckWithClient(ctx, s.httpxChrome, "GET", target, timeout)
+	fallbackStatus, fallbackDuration, fallbackErr := s.runHTTPCheckWithClient(ctx, s.chromeHTTPClient, "GET", target, timeout)
 	if fallbackErr == nil {
 		return fallbackStatus, fallbackDuration, nil
 	}
 
 	if shouldRetryWithHTTP1(fallbackErr) {
-		http1Status, http1Duration, http1Err := s.runHTTPCheckWithClient(ctx, s.httpxHTTP1, "GET", target, timeout)
+		http1Status, http1Duration, http1Err := s.runHTTPCheckWithClient(ctx, s.http1Client, "GET", target, timeout)
 		if http1Err == nil {
 			return http1Status, http1Duration, nil
 		}
@@ -1201,10 +1201,10 @@ func (s *CheckService) runHTTPCheck(ctx context.Context, target string, timeout 
 }
 
 func (s *CheckService) runHTTPBodyCheck(ctx context.Context, target string, timeout time.Duration) (int, int64, string, error) {
-	statusCode, duration, body, err := s.runHTTPBodyCheckWithClient(ctx, s.httpxPrimary, target, timeout)
+	statusCode, duration, body, err := s.runHTTPBodyCheckWithClient(ctx, s.primaryHTTPClient, target, timeout)
 	if !shouldRetryWithChromeProfile(statusCode, err) {
 		if shouldRetryWithHTTP1(err) {
-			http1Status, http1Duration, http1Body, http1Err := s.runHTTPBodyCheckWithClient(ctx, s.httpxHTTP1, target, timeout)
+			http1Status, http1Duration, http1Body, http1Err := s.runHTTPBodyCheckWithClient(ctx, s.http1Client, target, timeout)
 			if http1Err == nil {
 				return http1Status, http1Duration, http1Body, nil
 			}
@@ -1213,13 +1213,13 @@ func (s *CheckService) runHTTPBodyCheck(ctx context.Context, target string, time
 		return statusCode, duration, body, err
 	}
 
-	fallbackStatus, fallbackDuration, fallbackBody, fallbackErr := s.runHTTPBodyCheckWithClient(ctx, s.httpxChrome, target, timeout)
+	fallbackStatus, fallbackDuration, fallbackBody, fallbackErr := s.runHTTPBodyCheckWithClient(ctx, s.chromeHTTPClient, target, timeout)
 	if fallbackErr == nil {
 		return fallbackStatus, fallbackDuration, fallbackBody, nil
 	}
 
 	if shouldRetryWithHTTP1(fallbackErr) {
-		http1Status, http1Duration, http1Body, http1Err := s.runHTTPBodyCheckWithClient(ctx, s.httpxHTTP1, target, timeout)
+		http1Status, http1Duration, http1Body, http1Err := s.runHTTPBodyCheckWithClient(ctx, s.http1Client, target, timeout)
 		if http1Err == nil {
 			return http1Status, http1Duration, http1Body, nil
 		}
@@ -1229,58 +1229,36 @@ func (s *CheckService) runHTTPBodyCheck(ctx context.Context, target string, time
 	return fallbackStatus, fallbackDuration, fallbackBody, fallbackErr
 }
 
-func (s *CheckService) runHTTPCheckWithClient(ctx context.Context, client *httpx.Client, method, target string, timeout time.Duration) (int, int64, error) {
+func (s *CheckService) runHTTPCheckWithClient(ctx context.Context, client *httpclient.Client, method, target string, timeout time.Duration) (int, int64, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	r := client.Req().R()
-	r.SetContext(reqCtx)
-
 	start := time.Now()
-	switch method {
-	case "HEAD":
-		resp, err := r.Head(target)
-		duration := time.Since(start).Milliseconds()
-		if resp != nil && resp.Response != nil {
-			return resp.StatusCode, duration, err
-		}
-		if err != nil {
-			return 0, duration, err
-		}
-		return 0, duration, nil
-	default:
-		resp, err := r.Get(target)
-		duration := time.Since(start).Milliseconds()
-		if resp != nil && resp.Response != nil {
-			return resp.StatusCode, duration, err
-		}
-		if err != nil {
-			return 0, duration, err
-		}
-		return 0, duration, nil
+	resp, err := client.Send(reqCtx, method, target)
+	if err != nil {
+		return 0, time.Since(start).Milliseconds(), err
 	}
+	defer resp.Body.Close()
+
+	_, err = io.Copy(io.Discard, resp.Body)
+	return resp.StatusCode, time.Since(start).Milliseconds(), err
 }
 
-func (s *CheckService) runHTTPBodyCheckWithClient(ctx context.Context, client *httpx.Client, target string, timeout time.Duration) (int, int64, string, error) {
+func (s *CheckService) runHTTPBodyCheckWithClient(ctx context.Context, client *httpclient.Client, target string, timeout time.Duration) (int, int64, string, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	start := time.Now()
-	resp, err := client.Req().R().SetContext(reqCtx).Get(target)
+	resp, err := client.Send(reqCtx, http.MethodGet, target)
+	if err != nil {
+		return 0, time.Since(start).Milliseconds(), "", err
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(resp.Body)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
-		if resp != nil && resp.Response != nil {
-			return resp.StatusCode, duration, "", err
-		}
-		return 0, duration, "", err
-	}
-	if resp == nil || resp.Response == nil || resp.Response.Body == nil {
-		return 0, duration, "", fmt.Errorf("empty body")
-	}
-	defer resp.Response.Body.Close()
-	data, readErr := io.ReadAll(resp.Response.Body)
-	if readErr != nil {
-		return resp.StatusCode, duration, "", readErr
+		return resp.StatusCode, duration, "", err
 	}
 	return resp.StatusCode, duration, string(data), nil
 }
@@ -2086,7 +2064,7 @@ func (s *CheckService) enqueueAlert(ctx context.Context, payload alerts.Dispatch
 }
 
 func (s *CheckService) publishMonitorDown(ctx context.Context, payload events.MonitorDown) {
-	if err := s.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := s.events.Default().Publish(ctx, payload); err != nil {
 		s.logger.Debug().
 			Err(err).
 			Str("monitor_id", payload.MonitorID).
@@ -2095,7 +2073,7 @@ func (s *CheckService) publishMonitorDown(ctx context.Context, payload events.Mo
 }
 
 func (s *CheckService) publishMonitorRecovered(ctx context.Context, payload events.MonitorRecovered) {
-	if err := s.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := s.events.Default().Publish(ctx, payload); err != nil {
 		s.logger.Debug().
 			Err(err).
 			Str("monitor_id", payload.MonitorID).
@@ -2104,7 +2082,7 @@ func (s *CheckService) publishMonitorRecovered(ctx context.Context, payload even
 }
 
 func (s *CheckService) publishMonitorStatusChanged(ctx context.Context, payload events.MonitorStatusChanged) {
-	if err := s.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := s.events.Default().Publish(ctx, payload); err != nil {
 		s.logger.Debug().
 			Err(err).
 			Str("monitor_id", payload.MonitorID).

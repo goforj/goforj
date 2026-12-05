@@ -1,6 +1,6 @@
 <template>
   <SidebarGroup>
-    <SidebarGroupLabel>Resources</SidebarGroupLabel>
+    <SidebarGroupLabel>Help</SidebarGroupLabel>
     <SidebarMenu>
       <SidebarMenuItem v-for="item in items" :key="item.title">
         <SidebarMenuButton as-child :tooltip="item.title">

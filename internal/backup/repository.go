@@ -36,7 +36,7 @@ type StorageRepository struct {
 	Prefix string
 }
 
-// repositoryBinding keeps the context-bound disk and its resolved path together.
+// repositoryBinding keeps the disk and its resolved path together.
 type repositoryBinding struct {
 	disk   storage.Storage
 	prefix string
@@ -44,7 +44,7 @@ type repositoryBinding struct {
 
 // Upload copies a completed local backup directory into the storage backend.
 func (r StorageRepository) Upload(ctx context.Context, name string, source string) error {
-	binding, err := r.bound(ctx, name)
+	binding, err := r.bind(name)
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func (r StorageRepository) Upload(ctx context.Context, name string, source strin
 			return err
 		}
 		key := filepath.ToSlash(filepath.Join(binding.prefix, filepath.ToSlash(relative)))
-		if err := binding.disk.Put(key, data); err != nil {
+		if err := binding.disk.Put(ctx, key, data); err != nil {
 			return fmt.Errorf("upload %s: %w", key, err)
 		}
 		return nil
@@ -81,7 +81,7 @@ func (r StorageRepository) Upload(ctx context.Context, name string, source strin
 
 // Download copies a remote backup directory into a local destination.
 func (r StorageRepository) Download(ctx context.Context, name string, destination string) error {
-	binding, err := r.bound(ctx, name)
+	binding, err := r.bind(name)
 	if err != nil {
 		return err
 	}
@@ -96,7 +96,7 @@ func (r StorageRepository) Download(ctx context.Context, name string, destinatio
 	entries := 0
 	var downloadedBytes int64
 	objects := make([]storage.Entry, 0)
-	if err := binding.disk.Walk(binding.prefix, func(entry storage.Entry) error {
+	if err := binding.disk.Walk(ctx, binding.prefix, func(entry storage.Entry) error {
 		if entry.IsDir {
 			return nil
 		}
@@ -136,7 +136,7 @@ func (r StorageRepository) Download(ctx context.Context, name string, destinatio
 		if err != nil {
 			return err
 		}
-		data, err := binding.disk.Get(entry.Path)
+		data, err := binding.disk.Get(ctx, entry.Path)
 		if err != nil {
 			return fmt.Errorf("download %s: %w", entry.Path, err)
 		}
@@ -155,7 +155,7 @@ func (r StorageRepository) Download(ctx context.Context, name string, destinatio
 
 // List returns manifest-backed backup names below the repository prefix.
 func (r StorageRepository) List(ctx context.Context, prefix string) ([]string, error) {
-	binding, err := r.bound(ctx, "")
+	binding, err := r.bind("")
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +168,7 @@ func (r StorageRepository) List(ctx context.Context, prefix string) ([]string, e
 		root = path.Join(root, prefix)
 	}
 	names := map[string]struct{}{}
-	if err := binding.disk.Walk(root, func(entry storage.Entry) error {
+	if err := binding.disk.Walk(ctx, root, func(entry storage.Entry) error {
 		if entry.IsDir {
 			return nil
 		}
@@ -198,12 +198,12 @@ func (r StorageRepository) List(ctx context.Context, prefix string) ([]string, e
 
 // Delete removes all files belonging to one remote backup directory.
 func (r StorageRepository) Delete(ctx context.Context, name string) error {
-	binding, err := r.bound(ctx, name)
+	binding, err := r.bind(name)
 	if err != nil {
 		return err
 	}
 	objects := []string{}
-	if err := binding.disk.Walk(binding.prefix, func(entry storage.Entry) error {
+	if err := binding.disk.Walk(ctx, binding.prefix, func(entry storage.Entry) error {
 		if entry.IsDir {
 			return nil
 		}
@@ -216,20 +216,17 @@ func (r StorageRepository) Delete(ctx context.Context, name string) error {
 		return err
 	}
 	for _, object := range objects {
-		if err := binding.disk.Delete(object); err != nil {
+		if err := binding.disk.Delete(ctx, object); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// bound validates repository state and returns a context-bound storage handle and path.
-func (r StorageRepository) bound(ctx context.Context, name string) (repositoryBinding, error) {
+// bind validates repository state and returns a storage handle and path.
+func (r StorageRepository) bind(name string) (repositoryBinding, error) {
 	if r.Disk == nil {
 		return repositoryBinding{}, fmt.Errorf("backup repository storage is required")
-	}
-	if ctx == nil {
-		ctx = context.Background()
 	}
 	prefix, err := safeRepositoryPrefix(r.Prefix)
 	if err != nil {
@@ -242,7 +239,7 @@ func (r StorageRepository) bound(ctx context.Context, name string) (repositoryBi
 		}
 		prefix = path.Join(prefix, name)
 	}
-	return repositoryBinding{disk: r.Disk.WithContext(ctx), prefix: prefix}, nil
+	return repositoryBinding{disk: r.Disk, prefix: prefix}, nil
 }
 
 // safeRepositoryPrefix normalizes a configured logical key prefix without allowing parent traversal.

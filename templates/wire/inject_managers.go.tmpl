@@ -5,9 +5,14 @@ package wire
 
 import (
 	"context"
+
+	"github.com/goforj/wire"
+
+{{- if or .Components.WebAPI .Components.WebUI }}
+	"{{.GoModuleName}}/internal/http"
+{{- end }}
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/runtime"
-	"github.com/goforj/wire"
 {{- if .Components.Search }}
  "{{.GoModuleName}}/{{.AppImportPath}}"
  "{{.GoModuleName}}/internal/searches"
@@ -47,6 +52,14 @@ import (
 )
 
 var managerSet = wire.NewSet(
+{{- if or .Components.WebAPI .Components.WebUI }}
+	wire.Struct(new(http.Resources),{{ template "ingress-wire-fields" . }}
+	),
+{{- end }}
+{{- if .Components.Jobs }}
+	wire.Struct(new(jobs.Resources),{{ template "ingress-wire-fields" . }}
+	),
+{{- end }}
 {{- if .Components.Feature }}
 	provideFeatureManager,
 {{- end }}
@@ -253,4 +266,35 @@ func provideSearchManager() (*searches.Manager, func(), error) {
  if err != nil { return nil, nil, err }
  return manager, func() { _ = manager.Close() }, nil
 }
+{{- end }}
+
+{{ define "ingress-wire-fields" }}
+		"Logger",
+{{- if .Components.Cache }}
+		"Caches",
+{{- end }}
+{{- if .Components.HasDatabase }}
+		"DB",
+{{- end }}
+{{- if .Components.Events }}
+		"Events",
+{{- end }}
+{{- if .Components.Feature }}
+		"Features",
+{{- end }}
+{{- if .Components.Mail }}
+		"Mail",
+{{- end }}
+{{- if .Components.Notification }}
+		"Notifications",
+{{- end }}
+{{- if .Components.Jobs }}
+		"Queues",
+{{- end }}
+{{- if .Components.Search }}
+		"Searches",
+{{- end }}
+{{- if .Components.Storage }}
+		"Storage",
+{{- end }}
 {{- end }}

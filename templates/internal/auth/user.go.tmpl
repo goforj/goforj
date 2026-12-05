@@ -122,7 +122,7 @@ func (r *UserRepo) connection() (*gorm.DB, error) {
 // ByID loads a user by primary key.
 func (r *UserRepo) ByID(ctx context.Context, id int64) (*User, error) {
 	if r.cache != nil {
-		if snapshot, ok, err := cache.Get[cachedUser](r.cache.WithContext(ctx), cacheUserKey(id)); err == nil && ok {
+		if snapshot, ok, err := cache.Get[cachedUser](ctx, r.cache, cacheUserKey(id)); err == nil && ok {
 			return hydrateUser(snapshot), nil
 		}
 	}
@@ -132,7 +132,7 @@ func (r *UserRepo) ByID(ctx context.Context, id int64) (*User, error) {
 // ByIDProfile loads a user profile payload suitable for cached request-auth reads.
 func (r *UserRepo) ByIDProfile(ctx context.Context, id int64) (*User, error) {
 	if r.cache != nil {
-		if snapshot, ok, err := cache.Get[cachedProfileUser](r.cache.WithContext(ctx), cacheUserProfileKey(id)); err == nil && ok {
+		if snapshot, ok, err := cache.Get[cachedProfileUser](ctx, r.cache, cacheUserProfileKey(id)); err == nil && ok {
 			return hydrateProfileUser(snapshot), nil
 		}
 	}
@@ -189,7 +189,7 @@ func (r *UserRepo) ByIDProfileFresh(ctx context.Context, id int64) (*User, error
 // Active reports the current account active flag without hydrating the full user row.
 func (r *UserRepo) Active(ctx context.Context, id int64) (bool, error) {
 	if r.cache != nil {
-		if snapshot, ok, err := cache.Get[cachedSecurityUser](r.cache.WithContext(ctx), cacheUserSecurityKey(id)); err == nil && ok {
+		if snapshot, ok, err := cache.Get[cachedSecurityUser](ctx, r.cache, cacheUserSecurityKey(id)); err == nil && ok {
 			return snapshot.Active, nil
 		}
 	}
@@ -424,21 +424,21 @@ func (r *UserRepo) cacheUser(ctx context.Context, user *User) {
 	if user == nil || user.ID == 0 {
 		return
 	}
-	_ = cache.Set(r.cache.WithContext(ctx), cacheUserKey(user.ID), snapshotUser(user), authCacheTTL)
+	_ = cache.Set(ctx, r.cache, cacheUserKey(user.ID), snapshotUser(user), authCacheTTL)
 }
 
 func (r *UserRepo) cacheProfileUser(ctx context.Context, user *User) {
 	if user == nil || user.ID == 0 {
 		return
 	}
-	_ = cache.Set(r.cache.WithContext(ctx), cacheUserProfileKey(user.ID), snapshotProfileUser(user), authCacheTTL)
+	_ = cache.Set(ctx, r.cache, cacheUserProfileKey(user.ID), snapshotProfileUser(user), authCacheTTL)
 }
 
 func (r *UserRepo) cacheSecurityUser(ctx context.Context, user *User) {
 	if user == nil || user.ID == 0 {
 		return
 	}
-	_ = cache.Set(r.cache.WithContext(ctx), cacheUserSecurityKey(user.ID), cachedSecurityUser{
+	_ = cache.Set(ctx, r.cache, cacheUserSecurityKey(user.ID), cachedSecurityUser{
 		ID:     user.ID,
 		Active: user.Active,
 	}, authSecurityCacheTTL)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/internal/generate"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -97,7 +98,7 @@ func TestFeatureRemoveAppRefreshesOwnership(t *testing.T) {
 	if err := writeProjectConfig(".goforj.yml", config); err != nil {
 		t.Fatal(err)
 	}
-	writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
+	testkit.WriteAppLauncher(t, app.Entrypoint)
 	writePrimitiveRendererFile(t, ".env", "FEATURE_DRIVER=memory\nFEATURE_SHARED_DRIVER=memory\nBILLING_FEATURE_ONLY_DRIVER=memory\n")
 	if _, err := generate.GenerateProjectFiles(".", generate.GenerationSelection{Feature: true}); err != nil {
 		t.Fatal(err)

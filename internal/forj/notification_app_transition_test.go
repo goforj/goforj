@@ -9,6 +9,7 @@ import (
 
 	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/internal/generate"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -49,7 +50,7 @@ func TestNotificationRemoveAppRefreshesOwnership(t *testing.T) {
 	if err := writeProjectConfig(".goforj.yml", config); err != nil {
 		t.Fatal(err)
 	}
-	writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
+	testkit.WriteAppLauncher(t, app.Entrypoint)
 	writePrimitiveRendererFile(t, ".env", "NOTIFICATION_DRIVER=log\nNOTIFICATION_SHARED_DRIVER=log\nBILLING_NOTIFICATION_ONLY_DRIVER=log\n")
 	if _, err := generate.GenerateProjectFiles(".", generate.GenerationSelection{Notification: true}); err != nil {
 		t.Fatal(err)

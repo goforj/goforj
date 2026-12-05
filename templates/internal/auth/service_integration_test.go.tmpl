@@ -3731,7 +3731,7 @@ func TestUserRepoActiveCachesSecurityStateAndSaveRefreshesItIntegration(t *testi
 		Active:   true,
 	})
 
-	if err := h.users.cache.WithContext(context.Background()).Delete(cacheUserSecurityKey(user.ID)); err != nil {
+	if err := h.users.cache.Delete(context.Background(), cacheUserSecurityKey(user.ID)); err != nil {
 		t.Fatalf("clear security cache: %v", err)
 	}
 

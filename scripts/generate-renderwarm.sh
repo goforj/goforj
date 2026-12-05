@@ -153,33 +153,33 @@ override_version_for_module() {
     github.com/goforj/feature) echo "v0.1.1" ;;
     github.com/goforj/notification) echo "v0.1.0" ;;
     github.com/goforj/search|github.com/goforj/search/driver/blevesearch) echo "v0.1.1" ;;
-    github.com/goforj/cache) echo "v0.4.0" ;;
-    github.com/goforj/cache/cachecore) echo "v0.4.3" ;;
-    github.com/goforj/cache/driver/rediscache) echo "v0.4.3" ;;
-    github.com/goforj/events) echo "v0.2.2" ;;
-    github.com/goforj/events/eventscore) echo "v0.2.2" ;;
-    github.com/goforj/events/driver/gcppubsubevents) echo "v0.2.2" ;;
-    github.com/goforj/events/driver/kafkaevents) echo "v0.2.2" ;;
-    github.com/goforj/events/driver/natsevents) echo "v0.2.2" ;;
-    github.com/goforj/events/driver/natsjetstreamevents) echo "v0.2.2" ;;
-    github.com/goforj/events/driver/redisevents) echo "v0.2.2" ;;
-    github.com/goforj/events/driver/snsevents) echo "v0.2.2" ;;
-    github.com/goforj/godump) echo "v1.9.1" ;;
-    github.com/goforj/httpx) echo "v1.1.0" ;;
+    github.com/goforj/cache) echo "v0.6.0" ;;
+    github.com/goforj/cache/cachecore) echo "v0.6.0" ;;
+    github.com/goforj/cache/driver/rediscache) echo "v0.6.0" ;;
+    github.com/goforj/events) echo "v0.3.0" ;;
+    github.com/goforj/events/eventscore) echo "v0.3.0" ;;
+    github.com/goforj/events/driver/gcppubsubevents) echo "v0.3.0" ;;
+    github.com/goforj/events/driver/kafkaevents) echo "v0.3.0" ;;
+    github.com/goforj/events/driver/natsevents) echo "v0.3.0" ;;
+    github.com/goforj/events/driver/natsjetstreamevents) echo "v0.3.0" ;;
+    github.com/goforj/events/driver/redisevents) echo "v0.3.0" ;;
+    github.com/goforj/events/driver/snsevents) echo "v0.3.0" ;;
+    github.com/goforj/godump) echo "v1.10.0" ;;
+    github.com/goforj/httpclient) echo "v0.2.0" ;;
     github.com/goforj/mail) echo "v0.3.1" ;;
     github.com/goforj/mail/mailses) echo "v0.3.1" ;;
     github.com/goforj/metrics) echo "v0.2.0" ;;
     github.com/goforj/null/v6) echo "v6.0.2" ;;
-    github.com/goforj/queue) echo "v0.2.2" ;;
-    github.com/goforj/scheduler/v2) echo "v2.1.4" ;;
-    github.com/goforj/web) echo "v0.6.5" ;;
+    github.com/goforj/queue) echo "v0.4.1" ;;
+    github.com/goforj/scheduler/v2) echo "v2.3.0" ;;
+    github.com/goforj/web) echo "v0.6.8-0.20261205041534-c01779ad035b" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
-    github.com/labstack/echo/v5) echo "v5.4.4" ;;
+    github.com/labstack/echo/v5) echo "v5.4.7" ;;
     github.com/redis/go-redis/v9) echo "v9.17.2" ;;
     github.com/shirou/gopsutil/v4) echo "v4.26.2" ;;
-    golang.org/x/net) echo "v0.62.0" ;;
-    golang.org/x/tools) echo "v0.52.0" ;;
+    golang.org/x/net) echo "v0.63.0" ;;
+    golang.org/x/tools) echo "v0.53.0" ;;
     gorm.io/driver/mysql) echo "v1.6.0" ;;
     gorm.io/driver/postgres) echo "v1.6.0" ;;
     *)
@@ -275,8 +275,10 @@ fi
   while IFS= read -r pkg; do
     module_for_import "$pkg"
   done < "$imports_file"
-  # httpx v1 selects an older godump, so warm builds pin the release validated by the host module.
+  # Align the generated build cache with the GoDump version validated by the host module.
   echo "github.com/goforj/godump"
+  # Keep the Storage core on the same revision as the root when warming generated builds.
+  echo "github.com/goforj/storage/storagecore"
   # Lip Gloss v1 remains in generated framework graphs and needs the cell buffer compatible with ANSI v0.11.
   echo "github.com/charmbracelet/x/cellbuf"
   echo "google.golang.org/grpc"

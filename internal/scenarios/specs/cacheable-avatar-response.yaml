@@ -54,7 +54,7 @@ steps:
 
         // Find loads the current avatar and derives a content validator from its bytes.
         func (service *Service) Find(ctx context.Context, userID string) (Image, error) {
-                body, err := service.disk.WithContext(ctx).Get(path.Join("users", userID, "avatars", "current.png"))
+                body, err := service.disk.Get(ctx, path.Join("users", userID, "avatars", "current.png"))
                 if err != nil {
                         return Image{}, fmt.Errorf("read avatar: %w", err)
                 }

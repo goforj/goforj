@@ -498,6 +498,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -582,11 +583,6 @@ type Manager struct {
 type ownedStorageDisk struct {
 	name string
 	disk storage.Storage
-}
-
-// storageCloser captures the optional lifecycle exposed by resource-backed storage drivers.
-type storageCloser interface {
-	Close() error
 }
 
 // storageCloserIdentity distinguishes shared pointer-backed closers without assuming every implementation is comparable.
@@ -767,13 +763,13 @@ func newManagerFromEnv() (*Manager, error) {
 }
 
 // newManagerFromEnvWithBuilder keeps partial-construction cleanup testable without replacing the production builder.
-func newManagerFromEnvWithBuilder(build func(storage.DriverConfig) (storage.Storage, error)) (*Manager, error) {
+func newManagerFromEnvWithBuilder(build func(context.Context, storage.DriverConfig) (storage.Storage, error)) (*Manager, error) {
 	storageScope := env.WithPrefix("STORAGE")
 	defaultCfg, err := buildDiskConfig(defaultDiskName, storageScope)
 	if err != nil {
 		return nil, err
 	}
-	defaultDisk, err := build(defaultCfg)
+	defaultDisk, err := build(context.Background(), defaultCfg)
 	if err != nil {
 		return nil, fmt.Errorf("storage: initialize disk %q: %w", defaultDiskName, err)
 	}
@@ -801,13 +797,13 @@ func newManagerFromEnvWithBuilder(build func(storage.DriverConfig) (storage.Stor
 }
 
 // optionalDiskFromScope keeps expected infrastructure outages nonfatal for non-default disks while retaining diagnostics.
-func optionalDiskFromScope(storageScope env.Scope, name storage.DiskName, build func(storage.DriverConfig) (storage.Storage, error)) (storage.Storage, *OptionalDiskWarning, error) {
+func optionalDiskFromScope(storageScope env.Scope, name storage.DiskName, build func(context.Context, storage.DriverConfig) (storage.Storage, error)) (storage.Storage, *OptionalDiskWarning, error) {
 	childScope := storageScope.Child(str.Of(string(name)).Snake().ToUpper().String())
 	cfg, err := buildDiskConfig(name, childScope)
 	if err != nil {
 		return nil, nil, err
 	}
-	disk, err := build(cfg)
+	disk, err := build(context.Background(), cfg)
 	if err == nil {
 		return disk, nil, nil
 	}
@@ -835,10 +831,7 @@ func closeOwnedStorageDisks(disks []ownedStorageDisk) error {
 	seen := map[storageCloserIdentity]struct{}{}
 	var closeErrs []error
 	for i := len(disks) - 1; i >= 0; i-- {
-		closer, ok := disks[i].disk.(storageCloser)
-		if !ok {
-			continue
-		}
+		closer := disks[i].disk
 		if identity, identifiable := storageCloseIdentity(closer); identifiable {
 			if _, duplicate := seen[identity]; duplicate {
 				continue
@@ -853,7 +846,7 @@ func closeOwnedStorageDisks(disks []ownedStorageDisk) error {
 }
 
 // storageCloseIdentity returns stable identity only for pointer-backed closers that can represent a shared resource.
-func storageCloseIdentity(closer storageCloser) (storageCloserIdentity, bool) {
+func storageCloseIdentity(closer storage.Storage) (storageCloserIdentity, bool) {
 	value := reflect.ValueOf(closer)
 	if !value.IsValid() || value.Kind() != reflect.Pointer || value.IsNil() {
 		return storageCloserIdentity{}, false
@@ -936,7 +929,7 @@ func storageReadinessCheck(ctx context.Context, disk storage.Storage) error {
 	if ready, ok := any(disk).(interface{ Ready() error }); ok {
 		return ready.Ready()
 	}
-	_, err := disk.WithContext(ctx).List("")
+	_, err := disk.List(ctx, "")
 	return err
 }
 
@@ -946,15 +939,27 @@ type observedStorage struct {
 	name     string
 	driver   string
 	observer Observer
-	ctx      context.Context
-	lifecycle *observedStorageLifecycle
+	closeOnce sync.Once
+	closeErr  error
 }
 
-// observedStorageLifecycle shares one close result across every context-derived observer wrapper.
-type observedStorageLifecycle struct {
-	closer storageCloser
-	once   sync.Once
-	err    error
+// observedCursorStorage preserves provider pagination on drivers that support it.
+type observedCursorStorage struct {
+	*observedStorage
+	cursor storage.CursorStorage
+}
+
+// observed returns the shared instrumentation when an observed disk is wrapped again.
+func (s *observedStorage) observed() *observedStorage {
+	return s
+}
+
+// ListCursorPage records one event for one provider page.
+func (s *observedCursorStorage) ListCursorPage(ctx context.Context, p, cursor string, limit int) (storage.CursorPage, error) {
+	start := time.Now()
+	page, err := s.cursor.ListCursorPage(ctx, p, cursor, limit)
+	s.observe(ctx, "list_cursor_page", p, start, err)
+	return page, err
 }
 
 // wrapObservedStorage reuses an existing wrapper so adding observers does not stack duplicate instrumentation.
@@ -962,11 +967,12 @@ func wrapObservedStorage(inner storage.Storage, name string, driver string, obse
 	if observer == nil {
 		return inner
 	}
-	if wrapped, ok := inner.(*observedStorage); ok {
+	if existing, ok := inner.(interface{ observed() *observedStorage }); ok {
+		wrapped := existing.observed()
 		wrapped.name = name
 		wrapped.driver = driver
 		wrapped.observer = observer
-		return wrapped
+		return inner
 	}
 	wrapped := &observedStorage{
 		inner:    inner,
@@ -974,8 +980,8 @@ func wrapObservedStorage(inner storage.Storage, name string, driver string, obse
 		driver:   driver,
 		observer: observer,
 	}
-	if closer, ok := inner.(storageCloser); ok {
-		wrapped.lifecycle = &observedStorageLifecycle{closer: closer}
+	if cursor, ok := inner.(storage.CursorStorage); ok {
+		return &observedCursorStorage{observedStorage: wrapped, cursor: cursor}
 	}
 	return wrapped
 }
@@ -992,145 +998,130 @@ func (s *observedStorage) observe(ctx context.Context, op string, path string, s
 	})
 }
 
-// WithContext clones the wrapper so request contexts cannot leak between storage callers.
-func (s *observedStorage) WithContext(ctx context.Context) storage.Storage {
-	clone := *s
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	clone.ctx = ctx
-	return &clone
-}
-
-// Close releases the underlying driver once across the root wrapper and every context-derived clone.
+// Close releases the underlying driver once.
 func (s *observedStorage) Close() error {
-	if s.lifecycle == nil || s.lifecycle.closer == nil {
-		return nil
-	}
-	s.lifecycle.once.Do(func() {
-		s.lifecycle.err = s.lifecycle.closer.Close()
+	s.closeOnce.Do(func() {
+		s.closeErr = s.inner.Close()
 	})
-	return s.lifecycle.err
-}
-
-// context supplies a background context for callers that use the context-free storage API.
-func (s *observedStorage) context() context.Context {
-	if s.ctx == nil {
-		return context.Background()
-	}
-	return s.ctx
+	return s.closeErr
 }
 
 // Get records read telemetry around the underlying driver without changing its behavior.
-func (s *observedStorage) Get(p string) ([]byte, error) {
+func (s *observedStorage) Get(ctx context.Context, p string) ([]byte, error) {
 	start := time.Now()
-	ctx := s.context()
-	body, err := s.inner.WithContext(ctx).Get(p)
+	body, err := s.inner.Get(ctx, p)
 	s.observe(ctx, "get", p, start, err)
 	return body, err
 }
 
-// Put records write telemetry around the underlying driver without changing its behavior.
-func (s *observedStorage) Put(p string, contents []byte) error {
+// GetWithLimit records the bounded read and preserves driver-specific limit enforcement.
+func (s *observedStorage) GetWithLimit(ctx context.Context, p string, limit int64) ([]byte, error) {
 	start := time.Now()
-	ctx := s.context()
-	err := s.inner.WithContext(ctx).Put(p, contents)
+	body, err := storage.GetWithLimit(ctx, s.inner, p, limit)
+	s.observe(ctx, "get_with_limit", p, start, err)
+	return body, err
+}
+
+// Put records write telemetry around the underlying driver without changing its behavior.
+func (s *observedStorage) Put(ctx context.Context, p string, contents []byte) error {
+	start := time.Now()
+	err := s.inner.Put(ctx, p, contents)
 	s.observe(ctx, "put", p, start, err)
 	return err
 }
 
-// MakeDir records directory-creation telemetry around the underlying driver.
-func (s *observedStorage) MakeDir(p string) error {
+// ReadStream forwards a logical stream and records errors from opening it.
+func (s *observedStorage) ReadStream(ctx context.Context, p string) (io.ReadCloser, error) {
 	start := time.Now()
-	ctx := s.context()
-	err := s.inner.WithContext(ctx).MakeDir(p)
+	reader, err := storage.ReadStream(ctx, s.inner, p)
+	s.observe(ctx, "read_stream", p, start, err)
+	return reader, err
+}
+
+// WriteStream preserves the driver's write capability and records the transfer result.
+func (s *observedStorage) WriteStream(ctx context.Context, p string, src io.Reader) error {
+	start := time.Now()
+	err := storage.WriteStream(ctx, s.inner, p, src)
+	s.observe(ctx, "write_stream", p, start, err)
+	return err
+}
+
+// MakeDir records directory-creation telemetry around the underlying driver.
+func (s *observedStorage) MakeDir(ctx context.Context, p string) error {
+	start := time.Now()
+	err := s.inner.MakeDir(ctx, p)
 	s.observe(ctx, "make_dir", p, start, err)
 	return err
 }
 
 // Delete records deletion telemetry around the underlying driver without changing its behavior.
-func (s *observedStorage) Delete(p string) error {
+func (s *observedStorage) Delete(ctx context.Context, p string) error {
 	start := time.Now()
-	ctx := s.context()
-	err := s.inner.WithContext(ctx).Delete(p)
+	err := s.inner.Delete(ctx, p)
 	s.observe(ctx, "delete", p, start, err)
 	return err
 }
 
 // Stat records metadata-read telemetry around the underlying driver.
-func (s *observedStorage) Stat(p string) (storage.Entry, error) {
+func (s *observedStorage) Stat(ctx context.Context, p string) (storage.Entry, error) {
 	start := time.Now()
-	ctx := s.context()
-	entry, err := s.inner.WithContext(ctx).Stat(p)
+	entry, err := s.inner.Stat(ctx, p)
 	s.observe(ctx, "stat", p, start, err)
 	return entry, err
 }
 
 // Exists records existence-check telemetry around the underlying driver.
-func (s *observedStorage) Exists(p string) (bool, error) {
+func (s *observedStorage) Exists(ctx context.Context, p string) (bool, error) {
 	start := time.Now()
-	ctx := s.context()
-	exists, err := s.inner.WithContext(ctx).Exists(p)
+	exists, err := s.inner.Exists(ctx, p)
 	s.observe(ctx, "exists", p, start, err)
 	return exists, err
 }
 
 // List records directory-listing telemetry around the underlying driver.
-func (s *observedStorage) List(p string) ([]storage.Entry, error) {
+func (s *observedStorage) List(ctx context.Context, p string) ([]storage.Entry, error) {
 	start := time.Now()
-	ctx := s.context()
-	entries, err := s.inner.WithContext(ctx).List(p)
+	entries, err := s.inner.List(ctx, p)
 	s.observe(ctx, "list", p, start, err)
 	return entries, err
 }
 
 // Walk records traversal telemetry around the underlying driver.
-func (s *observedStorage) Walk(p string, fn func(storage.Entry) error) error {
+func (s *observedStorage) Walk(ctx context.Context, p string, fn func(storage.Entry) error) error {
 	start := time.Now()
-	ctx := s.context()
-	err := s.inner.WithContext(ctx).Walk(p, fn)
+	err := s.inner.Walk(ctx, p, fn)
 	s.observe(ctx, "walk", p, start, err)
 	return err
 }
 
 // Copy records both paths in telemetry so cross-location operations remain diagnosable.
-func (s *observedStorage) Copy(src, dst string) error {
+func (s *observedStorage) Copy(ctx context.Context, src, dst string) error {
 	start := time.Now()
-	ctx := s.context()
-	err := s.inner.WithContext(ctx).Copy(src, dst)
+	err := s.inner.Copy(ctx, src, dst)
 	s.observe(ctx, "copy", src+" -> "+dst, start, err)
 	return err
 }
 
 // Move records both paths in telemetry so cross-location operations remain diagnosable.
-func (s *observedStorage) Move(src, dst string) error {
+func (s *observedStorage) Move(ctx context.Context, src, dst string) error {
 	start := time.Now()
-	ctx := s.context()
-	err := s.inner.WithContext(ctx).Move(src, dst)
+	err := s.inner.Move(ctx, src, dst)
 	s.observe(ctx, "move", src+" -> "+dst, start, err)
 	return err
 }
 
 // URL records URL-generation telemetry around the underlying driver.
-func (s *observedStorage) URL(p string) (string, error) {
+func (s *observedStorage) URL(ctx context.Context, p string) (string, error) {
 	start := time.Now()
-	ctx := s.context()
-	url, err := s.inner.WithContext(ctx).URL(p)
+	url, err := s.inner.URL(ctx, p)
 	s.observe(ctx, "url", p, start, err)
 	return url, err
 }
 
-// ListPage preserves paged-storage capability checks while recording the result uniformly.
-func (s *observedStorage) ListPage(p string, offset, limit int) (storage.ListPageResult, error) {
+// ListPage records telemetry for a paged listing, including the fallback for drivers that only implement List.
+func (s *observedStorage) ListPage(ctx context.Context, p string, offset, limit int) (storage.ListPageResult, error) {
 	start := time.Now()
-	ctx := s.context()
-	paged, ok := s.inner.WithContext(ctx).(storage.PagedStorage)
-	if !ok {
-		err := storage.ErrUnsupported
-		s.observe(ctx, "list_page", p, start, err)
-		return storage.ListPageResult{}, err
-	}
-	result, err := paged.ListPage(p, offset, limit)
+	result, err := storage.ListPage(ctx, s.inner, p, offset, limit)
 	s.observe(ctx, "list_page", p, start, err)
 	return result, err
 }`

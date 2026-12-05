@@ -136,23 +136,20 @@ func buildQueue(_ string, scope env.Scope, observer queue.Observer, logger queue
 		return queue.New(queue.Config{
 			Driver:       queue.DriverNull,
 			DefaultQueue: defaultQueue,
-			Observer:     observer,
 			Logger:       logger,
-		}, options...)
+		}, append(options, queue.WithObserver(observer))...)
 	case driverSync:
 		return queue.New(queue.Config{
 			Driver:       queue.DriverSync,
 			DefaultQueue: defaultQueue,
-			Observer:     observer,
 			Logger:       logger,
-		}, options...)
+		}, append(options, queue.WithObserver(observer))...)
 	case driverWorkerpool:
 		return queue.New(queue.Config{
 			Driver:       queue.DriverWorkerpool,
 			DefaultQueue: defaultQueue,
-			Observer:     observer,
 			Logger:       logger,
-		}, options...)
+		}, append(options, queue.WithObserver(observer))...)
 	default:
 		return nil, fmt.Errorf("queue: unsupported driver %q", driver)
 	}
