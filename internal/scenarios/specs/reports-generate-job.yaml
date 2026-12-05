@@ -329,7 +329,7 @@ steps:
                         return fmt.Errorf("encode generate report payload: %w", err)
                 }
 
-                _, err = j.queues.WithContext(ctx).Dispatch(
+                _, err = j.queues.Dispatch(ctx,
                         queue.NewJob(GenerateJobTypeName).
                                 Payload(payload).
                                 OnQueue("default").
@@ -669,7 +669,7 @@ steps:
                         t.Fatalf("start queue workers: %v", err)
                 }
 
-                _, err = queueManager.WithContext(ctx).Dispatch(
+                _, err = queueManager.Dispatch(ctx,
                         queue.NewJob(GenerateJobTypeName).
                                 Payload([]byte(`{"user_id":"42"}`)).
                                 OnQueue("default"),

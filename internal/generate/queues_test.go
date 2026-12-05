@@ -136,8 +136,7 @@ func TestGenerateQueueFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	}
 	for _, snippet := range []string{
 		"func (m *Manager) Register(",
-		"func (m *Manager) Dispatch(",
-		"func (m *Manager) WithContext(",
+		"func (m *Manager) Dispatch(ctx context.Context,",
 		"func recordJobPayload(",
 	} {
 		if strings.Contains(string(queuesGen), snippet) {
@@ -152,8 +151,7 @@ func TestGenerateQueueFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 		`Name: "queue_critical"`,
 		`func (m *Manager) ReadinessChecks() []ReadinessCheck`,
 		"func (m *Manager) Register(",
-		"func (m *Manager) Dispatch(",
-		"func (m *Manager) WithContext(",
+		"func (m *Manager) Dispatch(ctx context.Context,",
 		"func recordJobPayload(",
 	} {
 		if !strings.Contains(string(managerGen), snippet) {
@@ -191,7 +189,7 @@ func TestGeneratedAccessors(t *testing.T) {
 	if got := mgr.Instances()[1].queueName; got != "production-critical-jobs" {
 		t.Fatalf("critical instance queue name = %q, want production-critical-jobs", got)
 	}
-	if _, err := mgr.Dispatch(queue.NewJob("jobs:smoke")); err != nil {
+	if _, err := mgr.Dispatch(context.Background(), queue.NewJob("jobs:smoke")); err != nil {
 		t.Fatalf("Dispatch returned error: %v", err)
 	}
 	handledCritical := false
@@ -207,7 +205,7 @@ func TestGeneratedAccessors(t *testing.T) {
 			t.Errorf("shutdown critical workers: %v", err)
 		}
 	})
-	if _, err := mgr.Dispatch(queue.NewJob("jobs:critical").OnQueue("critical")); err != nil {
+	if _, err := mgr.Dispatch(context.Background(), queue.NewJob("jobs:critical").OnQueue("critical")); err != nil {
 		t.Fatalf("named Dispatch returned error: %v", err)
 	}
 	if !handledCritical {
@@ -227,7 +225,7 @@ func TestGeneratedAccessors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManagerWithObserver returned error: %v", err)
 	}
-	if _, err := observedManager.Dispatch(queue.NewJob("jobs:default").OnQueue("default")); err != nil {
+	if _, err := observedManager.Dispatch(context.Background(), queue.NewJob("jobs:default").OnQueue("default")); err != nil {
 		t.Fatalf("explicit default Dispatch returned error: %v", err)
 	}
 	select {

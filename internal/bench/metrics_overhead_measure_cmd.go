@@ -577,7 +577,7 @@ func newProbeEnv() (*probeEnv, []string, error) {
 	if metricsManager.EventsEnabled() {
 		eventManager = eventManager.WithObserver(eventMetricsObserver{metrics: metricsManager})
 	}
-	if _, err := eventManager.Default().Subscribe(func(_ context.Context, payload probeEvent) error {
+	if _, err := eventManager.Default().Subscribe(context.Background(), func(_ context.Context, payload probeEvent) error {
 		if payload.ID == "" {
 			return fmt.Errorf("empty probe event id")
 		}
@@ -754,11 +754,12 @@ func runHTTP(p *probeEnv) error {
 }
 
 func runCache(p *probeEnv) error {
-	store := p.cache.Default().WithContext(context.Background())
-	if err := cacheapi.Set(store, "probe", map[string]string{"v": "x"}, time.Minute); err != nil {
+	ctx := context.Background()
+	store := p.cache.Default()
+	if err := cacheapi.Set(ctx, store, "probe", map[string]string{"v": "x"}, time.Minute); err != nil {
 		return err
 	}
-	_, _, err := cacheapi.Get[map[string]string](store, "probe")
+	_, _, err := cacheapi.Get[map[string]string](ctx, store, "probe")
 	return err
 }
 
@@ -775,7 +776,7 @@ func runStorage(p *probeEnv) error {
 }
 
 func runEvents(p *probeEnv) error {
-	return p.events.Default().Publish(probeEvent{ID: "123"})
+	return p.events.Default().Publish(context.Background(), probeEvent{ID: "123"})
 }
 
 func runMail(p *probeEnv) error {

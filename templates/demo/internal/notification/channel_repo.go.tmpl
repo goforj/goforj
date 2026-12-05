@@ -107,7 +107,7 @@ func (r *ChannelRepo) connection() (*gorm.DB, error) {
 
 // ListRuntimeEnabled returns enabled channels with decrypted secrets for runtime delivery.
 func (r *ChannelRepo) ListRuntimeEnabled(ctx context.Context) ([]RuntimeChannel, error) {
-	out, err := cache.Remember[[]RuntimeChannel](r.caches.Default().WithContext(ctx), r.runtimeCacheKey(), 0, func() ([]RuntimeChannel, error) {
+	out, err := cache.Remember[[]RuntimeChannel](ctx, r.caches.Default(), r.runtimeCacheKey(), 0, func() ([]RuntimeChannel, error) {
 		conn, err := r.connection()
 		if err != nil {
 			return nil, err
@@ -367,7 +367,7 @@ func runtimeChannelsFromRows(rows []Channel) []RuntimeChannel {
 }
 
 func (r *ChannelRepo) invalidateRuntimeCache(ctx context.Context) {
-	_ = r.caches.Default().WithContext(ctx).Delete(r.runtimeCacheKey())
+	_ = r.caches.Default().Delete(ctx, r.runtimeCacheKey())
 }
 
 func (r *ChannelRepo) runtimeCacheKey() string {

@@ -515,7 +515,6 @@ type Manager struct {
 	defaultQueue *queue.Queue
 	defaultQueueName string
 	defaultWorkers int
-	ctx context.Context
 	inspects *inspects.Manager
 {{- range .Names }}
 	{{ .Queue }} *queue.Queue
@@ -678,7 +677,7 @@ func (m *Manager) instrumentJobHandler(jobType string, fn func(context.Context, 
 }
 
 // Dispatch routes generated named resources through their own driver and physical queue configuration.
-func (m *Manager) Dispatch(job queue.Job) (queue.DispatchResult, error) {
+func (m *Manager) Dispatch(ctx context.Context, job queue.Job) (queue.DispatchResult, error) {
 	queueName := strings.TrimSpace(queue.DriverOptions(job).QueueName)
 	if queueName == "" || strings.EqualFold(queueName, defaultQueueName) {
 		queueName = strings.TrimSpace(m.defaultQueueName)
@@ -687,26 +686,25 @@ func (m *Manager) Dispatch(job queue.Job) (queue.DispatchResult, error) {
 		}
 		job = job.OnQueue(queueName)
 
-		return m.dispatchJob(m.defaultQueue, job)
+		return m.dispatchJob(ctx, m.defaultQueue, job)
 	}
 
 	for _, instance := range m.Instances() {
 		if !instance.IsDefault && strings.EqualFold(instance.Name, queueName) {
-			return m.dispatchJob(instance.Queue, job.OnQueue(instance.queueName))
+			return m.dispatchJob(ctx, instance.Queue, job.OnQueue(instance.queueName))
 		}
 	}
-	return m.dispatchJob(m.defaultQueue, job)
+	return m.dispatchJob(ctx, m.defaultQueue, job)
 }
 
 // dispatchJob scopes one resolved enqueue operation and propagates its producer identity through the queue metadata channel.
-func (m *Manager) dispatchJob(instance *queue.Queue, job queue.Job) (result queue.DispatchResult, err error) {
-	ctx := m.ctx
+func (m *Manager) dispatchJob(ctx context.Context, instance *queue.Queue, job queue.Job) (result queue.DispatchResult, err error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if m.inspects == nil || !m.inspects.TracingEnabled() {
 		recordQueuedJobPayload(ctx, job)
-		return instance.WithContext(ctx).Dispatch(job)
+		return instance.Dispatch(ctx, job)
 	}
 	ctx, span := m.inspects.TracerProvider().Tracer("goforj/queue").Start(ctx, "send "+queue.DriverOptions(job).QueueName, trace.WithSpanKind(trace.SpanKindProducer), trace.WithAttributes(
 		attribute.String("messaging.system", string(instance.Driver())),
@@ -726,19 +724,8 @@ func (m *Manager) dispatchJob(instance *queue.Queue, job queue.Job) (result queu
 		}
 	}()
 	recordQueuedJobPayload(ctx, job)
-	return instance.WithContext(ctx).Dispatch(job)
+	return instance.Dispatch(ctx, job)
 }
-// WithContext clones the manager so per-call context binding cannot mutate shared queue handles.
-func (m *Manager) WithContext(ctx context.Context) *Manager {
-	clone := *m
-	clone.ctx = ctx
-	clone.defaultQueue = m.defaultQueue.WithContext(ctx)
-{{- range .Names }}
-	clone.{{ .Queue }} = m.{{ .Queue }}.WithContext(ctx)
-{{- end }}
-	return &clone
-}
-
 // newManagerFromEnv keeps default and named queues on the same scoped configuration path.
 func newManagerFromEnv(queueScope env.Scope, observer queue.Observer, logger queue.Logger, inspectManager *inspects.Manager) (*Manager, error) {
 	defaultQueue, err := buildQueue(string(defaultQueueName), queueScope, queueScope, observer, logger)
@@ -786,6 +773,7 @@ func buildQueue(name string, scope env.Scope, rootScope env.Scope, observer queu
 {{- end }}
 	options := []queue.Option{
 		queue.WithContextPropagator(inspects.MessageContextPropagator{}),
+		queue.WithLegacyDirectEnvelope(),
 		queue.WithWorkers(workerCount),
 		queue.WithHandlerContextDecorator(func(ctx context.Context) context.Context {
 			return runtime.WithSource(ctx, runtime.SourceJobs)
@@ -799,9 +787,8 @@ func buildQueue(name string, scope env.Scope, rootScope env.Scope, observer queu
 		return queue.New(queue.Config{
 			Driver: {{ .DriverLiteral }},
 			DefaultQueue: defaultQueue,
-			Observer: observer,
 			Logger: logger,
-		}, options...)
+		}, append(options, queue.WithObserver(observer))...)
 {{- else }}
 		return {{ .Constructor }}({{ .ConfigType }}{
 {{- range .Fields }}

@@ -124,7 +124,7 @@ func TestGeneratedRequirementsPreserveConsumerConstraints(t *testing.T) {
 	for _, replacement := range []string{"", "replace github.com/goforj/queue => ../queue\n", "replace github.com/goforj/queue v0.1.0 => ../queue\n"} {
 		t.Run(strings.TrimSpace(replacement), func(t *testing.T) {
 			root := t.TempDir()
-			queueVersion := "v0.3.0"
+			queueVersion := "v0.99.0"
 			if replacement != "" {
 				queueVersion = "v0.1.0"
 			}

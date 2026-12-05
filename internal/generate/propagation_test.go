@@ -27,7 +27,14 @@ func TestGenerateAsyncManagersUpgradesLegacySources(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					owned[filepath.Join(root, "internal", resource, name)] = source
+					path := filepath.Join(root, "internal", resource, name)
+					if name == "bus_transport.go" {
+						if err := os.WriteFile(path, source, 0o644); err != nil {
+							t.Fatal(err)
+						}
+						continue
+					}
+					owned[path] = source
 				}
 			} else {
 				generate = generateQueueFiles
@@ -63,6 +70,26 @@ func TestGenerateAsyncManagersUpgradesLegacySources(t *testing.T) {
 			runFixtureGoModTidy(t, root, nil)
 			runFixtureGoTest(t, root, "./internal/"+resource, "TestDoesNotExist", nil)
 		})
+	}
+}
+
+// TestUpgradeLegacyEventTransportPreservesCustomSource keeps application transport edits intact.
+func TestUpgradeLegacyEventTransportPreservesCustomSource(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "internal", "events", "bus_transport.go")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source := []byte("package events\n// Custom transport.\n")
+	if err := os.WriteFile(path, source, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := upgradeLegacyEventTransport(root); err != nil || changed {
+		t.Fatalf("custom transport changed=%v, error=%v", changed, err)
+	}
+	actual, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(source, actual) {
+		t.Fatalf("custom transport contents changed: %v", err)
 	}
 }
 
