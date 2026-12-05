@@ -455,7 +455,7 @@ import (
 	goforjmail "github.com/goforj/mail"
 	"github.com/goforj/queue"
 	"github.com/goforj/scheduler/v2"
-	"github.com/goforj/web/webmiddleware"
+	"github.com/goforj/web/middleware"
 	"github.com/goforj/web/webtest"
 
 	"__MODULE__/internal/auth"
@@ -749,7 +749,7 @@ func runHTTP(p *probeEnv) error {
 	}
 	ctx := webtest.NewContext(req, nil, "/api/v1/hello", nil)
 	p.metrics.RecordHTTPRequest(ctx, http.StatusOK, 2*time.Millisecond)
-	_ = webmiddleware.RequestLoggerValues{Status: http.StatusOK, URI: "/api/v1/hello", Method: http.MethodGet, Latency: 2 * time.Millisecond}
+	_ = middleware.RequestLoggerValues{Status: http.StatusOK, URI: "/api/v1/hello", Method: http.MethodGet, Latency: 2 * time.Millisecond}
 	return nil
 }
 
