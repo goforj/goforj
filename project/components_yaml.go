@@ -124,10 +124,21 @@ func (c ProjectConfig) NeedsComponentMigration() bool {
 
 // UnmarshalYAML uses the render component shape to distinguish legacy omission defaults from explicit modern selections.
 func (c *ProjectConfig) UnmarshalYAML(value *yaml.Node) error {
+	if marker := yamlMappingValue(value, "resource_layout"); marker != nil {
+		if marker.Kind != yaml.ScalarNode || marker.Tag != "!!str" || marker.Value == "" {
+			return fmt.Errorf("resource_layout must be %q or %q", FlatResourceLayout, NamespacedResourceLayout)
+		}
+		if err := ResourceLayout(marker.Value).Validate(); err != nil {
+			return err
+		}
+	}
 	type projectConfigFields ProjectConfig
 	var fields projectConfigFields
 	if err := value.Decode(&fields); err != nil {
 		return fmt.Errorf("decode project config: %w", err)
+	}
+	if err := fields.ResourceLayout.Validate(); err != nil {
+		return err
 	}
 	*c = ProjectConfig(fields)
 	render := yamlMappingValue(value, "render")

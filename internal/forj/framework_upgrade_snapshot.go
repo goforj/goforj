@@ -77,7 +77,7 @@ func frameworkUpgradeConfig(root string) (*frameworkRenderIntent, error) {
 	if err := prepareExampleConfig(original); err != nil {
 		return nil, err
 	}
-	config := &project.Config{ProjectName: original.ProjectName, GoModuleName: original.GoModuleName,
+	config := &project.Config{ProjectName: original.ProjectName, GoModuleName: original.GoModuleName, ResourceLayout: original.ResourceLayout,
 		Render: project.RenderConfig{Components: original.Render.Components, StarterKit: original.Render.StarterKit,
 			StarterKitOptions: original.Render.StarterKitOptions, HelpFormat: original.Render.HelpFormat, AgentGuidance: project.AgentGuidanceNone},
 		Apps: map[string]project.AppConfig{},
@@ -172,7 +172,8 @@ func frameworkSnapshotForConfig(config *frameworkRenderIntent) (projectupgrade.S
 		return projectupgrade.Snapshot{}, err
 	}
 	snapshot := projectupgrade.Snapshot{Protocol: projectupgrade.ProtocolVersion, Scope: "framework", InputsDigest: inputsDigest,
-		Engine: projectupgrade.Engine{Version: version.Version, Commit: version.Commit, Dirty: version.Dirty}, Artifacts: []projectupgrade.Artifact{}}
+		ResourceLayout: config.ResourceLayout,
+		Engine:         projectupgrade.Engine{Version: version.Version, Commit: version.Commit, Dirty: version.Dirty}, Artifacts: []projectupgrade.Artifact{}}
 	derivedPaths := frameworkDerivedPaths(&frameworkRenderIntent{Config: &effective, DiscoveredApps: config.DiscoveredApps})
 	derived := map[string]bool{}
 	for _, name := range derivedPaths {

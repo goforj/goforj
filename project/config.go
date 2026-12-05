@@ -216,12 +216,13 @@ type AppConfig struct {
 
 // ProjectConfig represents the configuration for a project.
 type ProjectConfig struct {
-	ProjectName  string               `yaml:"project_name" json:"project_name"`
-	GoModuleName string               `yaml:"module_name" json:"module_name"`
-	UpdatedAt    string               `yaml:"updated_at" json:"updated_at"`
-	Dev          DevConfig            `yaml:"dev" json:"dev"`
-	Render       RenderConfig         `yaml:"render" json:"render"`
-	Apps         map[string]AppConfig `yaml:"apps,omitempty" json:"apps,omitempty"`
+	ProjectName    string               `yaml:"project_name" json:"project_name"`
+	GoModuleName   string               `yaml:"module_name" json:"module_name"`
+	ResourceLayout ResourceLayout       `yaml:"resource_layout,omitempty" json:"resource_layout,omitempty"`
+	UpdatedAt      string               `yaml:"updated_at" json:"updated_at"`
+	Dev            DevConfig            `yaml:"dev" json:"dev"`
+	Render         RenderConfig         `yaml:"render" json:"render"`
+	Apps           map[string]AppConfig `yaml:"apps,omitempty" json:"apps,omitempty"`
 	// Extra preserves project settings introduced by newer GoForj versions during config migration.
 	Extra map[string]any `yaml:",inline" json:"-"`
 
