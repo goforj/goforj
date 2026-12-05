@@ -9,11 +9,15 @@ import (
 	"go/token"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+
+	"github.com/pmezard/go-difflib/difflib"
 
 	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/logger"
@@ -25,6 +29,7 @@ import (
 // ResourceMigrationCmd plans and applies a validated Project resource layout migration.
 type ResourceMigrationCmd struct {
 	Apply   bool `help:"Apply the validated migration. Without this flag, print the plan only."`
+	Diff    bool `help:"Show the source diff for the validated migration."`
 	Recover bool `help:"Roll back an interrupted resource layout migration."`
 }
 
@@ -35,8 +40,8 @@ func (*ResourceMigrationCmd) Signature() string {
 
 // Run keeps dry runs read-only and requires an explicit option before publication.
 func (cmd *ResourceMigrationCmd) Run() error {
-	if cmd.Apply && cmd.Recover {
-		return fmt.Errorf("--apply and --recover are mutually exclusive")
+	if cmd.Recover && (cmd.Apply || cmd.Diff) {
+		return fmt.Errorf("--recover cannot be combined with --apply or --diff")
 	}
 	root, err := os.Getwd()
 	if err != nil {
@@ -45,11 +50,11 @@ func (cmd *ResourceMigrationCmd) Run() error {
 	if cmd.Recover {
 		return recoverResourceMigration(root)
 	}
-	return migrateResourceLayout(root, cmd.Apply, os.Stdout)
+	return migrateResourceLayout(root, cmd.Apply, cmd.Diff, os.Stdout)
 }
 
 // migrateResourceLayout verifies the whole candidate before advancing the recorded layout.
-func migrateResourceLayout(root string, apply bool, output io.Writer) error {
+func migrateResourceLayout(root string, apply, diff bool, output io.Writer) error {
 	config, err := project.LoadProjectConfigAt(root)
 	if err != nil {
 		return err
@@ -85,6 +90,11 @@ func migrateResourceLayout(root string, apply bool, output io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if diff {
+		if err := writeResourceMigrationDiff(output, root, staging, changes); err != nil {
+			return err
+		}
+	}
 	for _, change := range changes {
 		operation := "Update"
 		if !change.Before.Exists {
@@ -107,6 +117,48 @@ func migrateResourceLayout(root string, apply bool, output io.Writer) error {
 	return err
 }
 
+// writeResourceMigrationDiff shows the exact validated source changes before publication.
+func writeResourceMigrationDiff(output io.Writer, root, stage string, changes []resourceMigrationChange) error {
+	beforeRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer beforeRoot.Close()
+	afterRoot, err := os.OpenRoot(stage)
+	if err != nil {
+		return err
+	}
+	defer afterRoot.Close()
+	for _, change := range changes {
+		var before, after bytes.Buffer
+		previous, err := captureResourceMigrationFile(beforeRoot, change.Path, &before)
+		if err != nil {
+			return err
+		}
+		candidate, err := captureResourceMigrationFile(afterRoot, change.Path, &after)
+		if err != nil {
+			return err
+		}
+		if previous != change.Before || candidate.Exists != change.After.Exists || candidate.Digest != change.After.Digest {
+			return fmt.Errorf("%s changed while preparing the migration diff; rerun the plan", change.Path)
+		}
+		from, to := "/dev/null", "/dev/null"
+		if previous.Exists {
+			from = "a/" + filepath.ToSlash(change.Path)
+		}
+		if candidate.Exists {
+			to = "b/" + filepath.ToSlash(change.Path)
+		}
+		if err := difflib.WriteUnifiedDiff(output, difflib.UnifiedDiff{
+			A: slices.Collect(strings.Lines(before.String())), B: slices.Collect(strings.Lines(after.String())),
+			FromFile: from, ToFile: to, Context: 3,
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // copyResourceMigrationProject isolates staged tooling and records original bytes without retaining a second in-memory tree.
 func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrationFile, error) {
 	source, err := os.OpenRoot(root)
@@ -121,8 +173,8 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 			return walkErr
 		}
 		if entry.IsDir() {
-			if name == "storage" {
-				if err := validateMigrationStorage(files, name); err != nil {
+			if name == "storage" || name == "_data" || name == "bin" {
+				if err := validateMigrationDataDirectory(files, name); err != nil {
 					return err
 				}
 				return fs.SkipDir
@@ -150,14 +202,14 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 	return initial, err
 }
 
-// validateMigrationStorage keeps runtime data out of staging without hiding Go packages from validation.
-func validateMigrationStorage(files fs.FS, directory string) error {
+// validateMigrationDataDirectory excludes runtime data and binaries without hiding Go packages from validation.
+func validateMigrationDataDirectory(files fs.FS, directory string) error {
 	return fs.WalkDir(files, directory, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		if !entry.IsDir() && (entry.Name() == "go.mod" || strings.HasSuffix(entry.Name(), ".go")) {
-			return fmt.Errorf("cannot migrate while %s is in storage/; move Go source and modules outside the application data directory", name)
+			return fmt.Errorf("cannot migrate while %s is in %s/; move Go source and modules outside the build output or application data directory", name, directory)
 		}
 		return nil
 	})
@@ -166,8 +218,7 @@ func validateMigrationStorage(files fs.FS, directory string) error {
 // stageResourceMigration moves exact resource artifacts and reconciles imports in preserved source.
 func stageResourceMigration(stage string, config project.Config) (map[string]bool, error) {
 	changed := map[string]bool{}
-	movedFamilies := map[string]bool{}
-	eventNames := map[string]bool{}
+	movedDeclarations := map[string]map[string]string{}
 	selected := generate.GenerationSelectionFromComponents(project.ProjectComponents(&config))
 	enabled := map[string]bool{}
 	for _, output := range generate.OutputPaths(selected) {
@@ -191,13 +242,16 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 			return nil, fmt.Errorf("cannot migrate %s: expected a regular file", old)
 		}
 		family := filepath.Base(filepath.Dir(old))
-		movedFamilies[family] = true
-		if family == "events" && filepath.Ext(old) == ".go" && !strings.HasSuffix(old, "_test.go") {
+		if movedDeclarations[family] == nil {
+			movedDeclarations[family] = map[string]string{}
+		}
+		if filepath.Ext(old) == ".go" && !strings.HasSuffix(old, "_test.go") {
 			content, err := os.ReadFile(before)
 			if err != nil {
 				return nil, err
 			}
-			if err := collectResourceDeclarations(old, content, eventNames); err != nil {
+			destination := config.GoModuleName + "/" + project.ResourcePackagePath(family)
+			if err := collectResourceDeclarations(old, content, destination, movedDeclarations[family]); err != nil {
 				return nil, err
 			}
 		}
@@ -212,17 +266,20 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 		changed[old], changed[next] = true, true
 	}
 
-	families := make([]string, 0, len(movedFamilies))
-	for family := range movedFamilies {
-		families = append(families, family)
-	}
-	moves := resourceImportMoves(config.GoModuleName, families, eventNames)
-	if movedFamilies["mail"] && project.ProjectComponents(&config).Auth {
+	if movedDeclarations["mail"] != nil && project.ProjectComponents(&config).Auth {
 		if err := stageAuthResourceMove(stage, config, changed); err != nil {
 			return nil, err
 		}
+		if changed[filepath.Join("internal", "mail", "auth_delivery.go")] {
+			for _, name := range []string{"AuthDelivery", "NewAuthDelivery"} {
+				movedDeclarations["mail"][name] = config.GoModuleName + "/internal/auth"
+			}
+		}
 	}
-	legacyEventPath := legacyResourcePackagePath("events")
+	moves, err := resourceImportMoves(stage, config.GoModuleName, movedDeclarations)
+	if err != nil {
+		return nil, err
+	}
 	eventBusPath := project.ResourcePackagePath("events")
 	if err := filepath.WalkDir(stage, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -240,9 +297,9 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 			return err
 		}
 		dir := filepath.ToSlash(filepath.Dir(relative))
-		fallback := ""
-		if dir == legacyEventPath {
-			fallback = config.GoModuleName + "/" + eventBusPath
+		var samePackageNames map[string]string
+		if family, legacy := strings.CutPrefix(dir, "internal/"); legacy {
+			samePackageNames = movedDeclarations[family]
 		}
 		updated := source
 		if dir == eventBusPath && changed[relative] {
@@ -251,7 +308,7 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 				return err
 			}
 		}
-		updated, err = rewriteResourceImports(relative, updated, moves, fallback, eventNames)
+		updated, err = rewriteResourceImports(relative, updated, moves, samePackageNames)
 		if err != nil {
 			return err
 		}
@@ -275,6 +332,53 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 	}
 	changed[".goforj.yml"] = true
 	return changed, nil
+}
+
+// resourceImportMoves routes selectors by the source files that remain or move to a new package.
+func resourceImportMoves(stage, module string, declarations map[string]map[string]string) (map[string]resourceImportMove, error) {
+	moves := make(map[string]resourceImportMove, len(declarations))
+	for _, family := range slices.Sorted(maps.Keys(declarations)) {
+		moved := declarations[family]
+		legacyDir := legacyResourcePackagePath(family)
+		legacy := module + "/" + legacyDir
+		target := module + "/" + project.ResourcePackagePath(family)
+		entries, err := os.ReadDir(filepath.Join(stage, filepath.FromSlash(legacyDir)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		for _, entry := range entries {
+			if !entry.Type().IsRegular() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+				continue
+			}
+			target = legacy
+			name := filepath.Join(filepath.FromSlash(legacyDir), entry.Name())
+			source, err := os.ReadFile(filepath.Join(stage, name))
+			if err != nil {
+				return nil, err
+			}
+			retained := map[string]string{}
+			if err := collectResourceDeclarations(name, source, legacy, retained); err != nil {
+				return nil, err
+			}
+			for _, declaration := range slices.Sorted(maps.Keys(retained)) {
+				if moved[declaration] != "" {
+					return nil, fmt.Errorf("%s: %s is also declared in a moved file; separate the declarations before migrating", name, declaration)
+				}
+			}
+		}
+		// The event bus has a different package name, so its selectors need new qualifiers.
+		if family == "events" {
+			target = legacy
+		}
+		move := resourceImportMove{resource: target, splitNames: map[string]string{}}
+		for name, destination := range moved {
+			if destination != target {
+				move.splitNames[name] = destination
+			}
+		}
+		moves[legacy] = move
+	}
+	return moves, nil
 }
 
 // migrateMakerDatabaseStub updates only the known model test fixture path and preserves owner changes.
@@ -437,6 +541,7 @@ func refreshResourceMigrationMakers(stage string, config project.Config, changed
 
 // matchesReleasedResourceFile checks known GoForj v0.44.1 output independently of the Project module name.
 func matchesReleasedResourceFile(source []byte, moduleName, digest string) bool {
+	source = bytes.ReplaceAll(source, []byte("\r\n"), []byte("\n"))
 	for _, suffix := range []string{"/internal/resources/database", "/internal/database", "/internal/auth"} {
 		target := suffix
 		if suffix == "/internal/resources/database" {
@@ -516,6 +621,9 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 		}
 	}
 	renderer.config = config
+	if err := renderer.ensureFrontendDistPlaceholder(); err != nil {
+		return fmt.Errorf("prepare staged frontend embeds: %w", err)
+	}
 	// Source imports were rewritten in existing derived outputs. Rebuild the
 	// graph before compilation so preserved owner providers are type-checked.
 	wireDirs := renderer.wireGenerateDirs()
@@ -572,9 +680,21 @@ func stagedResourceModules(stage string) ([]string, error) {
 	return modules, err
 }
 
-// stageRelativeModuleReplacements resolves local replacements against the real module and maps in-Project paths to staging.
+// stageRelativeModuleReplacements prepares module metadata for Go tooling without changing the live Project.
 func stageRelativeModuleReplacements(root, stage, moduleDir string) error {
-	name := filepath.Join(stage, moduleDir, "go.mod")
+	directory := filepath.Join(stage, moduleDir)
+	checksums := filepath.Join(directory, "go.sum")
+	if source, err := os.ReadFile(checksums); err == nil {
+		normalized := bytes.ReplaceAll(source, []byte("\r\n"), []byte("\n"))
+		if !bytes.Equal(source, normalized) {
+			if err := os.WriteFile(checksums, normalized, 0o600); err != nil {
+				return err
+			}
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	name := filepath.Join(directory, "go.mod")
 	source, err := os.ReadFile(name)
 	if err != nil {
 		return err
@@ -583,7 +703,7 @@ func stageRelativeModuleReplacements(root, stage, moduleDir string) error {
 	if err != nil {
 		return err
 	}
-	changed := false
+	changed := bytes.Contains(source, []byte("\r\n"))
 	for _, replacement := range append([]*modfile.Replace(nil), module.Replace...) {
 		if replacement.New.Version != "" {
 			continue

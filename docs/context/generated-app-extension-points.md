@@ -80,7 +80,7 @@ Do not patch only the rendered app if the intent is to change how disks are disc
 
 Common generated files worth inspecting during storage issues:
 
-- `internal/storages/manager_gen.go`
+- `internal/resources/storages/manager_gen.go`
 - `internal/runtime/discovery.go`
 
 ## Environment Policy

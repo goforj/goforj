@@ -9,16 +9,15 @@ import (
 	"go/token"
 	"path"
 	"strconv"
+	"strings"
 
-	"github.com/goforj/goforj/project"
 	"golang.org/x/tools/go/ast/astutil"
 )
 
 // resourceImportMove maps one legacy import and any declarations that move to a separate package.
 type resourceImportMove struct {
 	resource   string
-	split      string
-	splitNames map[string]bool
+	splitNames map[string]string
 }
 
 // legacyResourcePackagePath identifies a flat-layout import for the one-time migration.
@@ -26,31 +25,9 @@ func legacyResourcePackagePath(family string) string {
 	return "internal/" + family
 }
 
-// resourceImportMoves derives package moves from the same family layout used by rendering.
-func resourceImportMoves(module string, families []string, events map[string]bool) map[string]resourceImportMove {
-	moves := make(map[string]resourceImportMove, len(families))
-	for _, family := range families {
-		legacy := module + "/" + legacyResourcePackagePath(family)
-		target := module + "/" + project.ResourcePackagePath(family)
-		moves[legacy] = resourceImportMove{resource: target}
-	}
-	if legacy := module + "/" + legacyResourcePackagePath("events"); moves[legacy].resource != "" {
-		moves[legacy] = resourceImportMove{
-			resource: legacy, split: moves[legacy].resource, splitNames: events,
-		}
-	}
-	if legacy := module + "/internal/mail"; moves[legacy].resource != "" {
-		moves[legacy] = resourceImportMove{
-			resource: module + "/internal/resources/mail", split: module + "/internal/auth",
-			splitNames: map[string]bool{"AuthDelivery": true, "NewAuthDelivery": true},
-		}
-	}
-	return moves
-}
-
 // rewriteResourceImports preserves owner declarations and distinguishes selectors in the old mixed packages.
-func rewriteResourceImports(name string, source []byte, moves map[string]resourceImportMove, fallbackEvents string, samePackageNames map[string]bool) ([]byte, error) {
-	if !bytes.Contains(source, []byte("/internal/")) && fallbackEvents == "" {
+func rewriteResourceImports(name string, source []byte, moves map[string]resourceImportMove, samePackageNames map[string]string) ([]byte, error) {
+	if !bytes.Contains(source, []byte("/internal/")) && len(samePackageNames) == 0 {
 		return source, nil
 	}
 	set := token.NewFileSet()
@@ -68,7 +45,10 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 		if !ok {
 			continue
 		}
-		if move.split == "" {
+		if len(move.splitNames) == 0 {
+			if move.resource == old {
+				continue
+			}
 			spec.Path.Value = strconv.Quote(move.resource)
 			changed = true
 			continue
@@ -81,7 +61,11 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 		if reference == "." || reference == "_" {
 			return nil, fmt.Errorf("%s imports the mixed package %s as %q; use a named import before migrating", name, old, reference)
 		}
-		var split []*ast.SelectorExpr
+		type relocatedSelector struct {
+			selector    *ast.SelectorExpr
+			destination string
+		}
+		var split []relocatedSelector
 		usedOriginal := false
 		ast.Inspect(file, func(node ast.Node) bool {
 			selector, ok := node.(*ast.SelectorExpr)
@@ -92,28 +76,28 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 			if !ok || qualifier.Obj != nil || qualifier.Name != reference {
 				return true
 			}
-			if move.splitNames[selector.Sel.Name] {
-				split = append(split, selector)
+			if destination := move.splitNames[selector.Sel.Name]; destination != "" {
+				split = append(split, relocatedSelector{selector, destination})
 			} else {
 				usedOriginal = true
 			}
 			return true
 		})
 		if len(split) > 0 {
-			alias, err := resourceImportAlias(file, move.split)
-			if err != nil {
-				return nil, err
-			}
-			addResourceImport(set, file, alias, move.split)
-			for _, selector := range split {
-				selector.X = ast.NewIdent(alias)
-			}
 			if !usedOriginal {
 				explicit := ""
 				if spec.Name != nil {
 					explicit = spec.Name.Name
 				}
 				astutil.DeleteNamedImport(set, file, explicit, old)
+			}
+			for _, item := range split {
+				alias, err := resourceImportAlias(file, item.destination)
+				if err != nil {
+					return nil, err
+				}
+				addResourceImport(set, file, alias, item.destination)
+				item.selector.X = ast.NewIdent(alias)
 			}
 			changed = true
 		}
@@ -122,11 +106,7 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 			changed = true
 		}
 	}
-	if fallbackEvents != "" && len(samePackageNames) > 0 {
-		alias, err := resourceImportAlias(file, fallbackEvents)
-		if err != nil {
-			return nil, err
-		}
+	if len(samePackageNames) > 0 && !strings.HasSuffix(file.Name.Name, "_test") {
 		imports := make(map[string]bool, len(file.Imports))
 		for _, spec := range file.Imports {
 			if spec.Name != nil {
@@ -135,11 +115,12 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 				imports[path.Base(imported)] = true
 			}
 		}
-		unqualified := false
+		aliases := make(map[string]string)
+		var targets []string
 		literalTypes := make(map[*ast.KeyValueExpr]ast.Expr)
-		var ambiguousKey error
+		var rewriteErr error
 		astutil.Apply(file, func(cursor *astutil.Cursor) bool {
-			if ambiguousKey != nil {
+			if rewriteErr != nil {
 				return false
 			}
 			if literal, ok := cursor.Node().(*ast.CompositeLit); ok {
@@ -150,7 +131,7 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 				}
 			}
 			identifier, ok := cursor.Node().(*ast.Ident)
-			if !ok || identifier.Obj != nil || !samePackageNames[identifier.Name] {
+			if !ok || identifier.Obj != nil || samePackageNames[identifier.Name] == "" {
 				return true
 			}
 			switch parent := cursor.Parent().(type) {
@@ -173,21 +154,34 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 					case *ast.StructType:
 						return true
 					default:
-						ambiguousKey = fmt.Errorf("%s: cannot classify literal key %s before moving the event bus; use an explicit literal type", set.Position(identifier.Pos()), identifier.Name)
+						rewriteErr = fmt.Errorf("%s: cannot classify literal key %s before moving the resource; use an explicit literal type", set.Position(identifier.Pos()), identifier.Name)
 						return false
 					}
 				}
 			}
+			target := samePackageNames[identifier.Name]
+			if !ast.IsExported(identifier.Name) {
+				rewriteErr = fmt.Errorf("%s: %s moves to %s and is unexported; reconcile this reference before migrating", set.Position(identifier.Pos()), identifier.Name, target)
+				return false
+			}
+			alias := aliases[target]
+			if alias == "" {
+				alias, rewriteErr = resourceImportAlias(file, target)
+				if rewriteErr != nil {
+					return false
+				}
+				aliases[target] = alias
+				targets = append(targets, target)
+			}
 			cursor.Replace(&ast.SelectorExpr{X: ast.NewIdent(alias), Sel: ast.NewIdent(identifier.Name)})
-			unqualified = true
+			changed = true
 			return false
 		}, nil)
-		if ambiguousKey != nil {
-			return nil, ambiguousKey
+		if rewriteErr != nil {
+			return nil, rewriteErr
 		}
-		if unqualified {
-			addResourceImport(set, file, alias, fallbackEvents)
-			changed = true
+		for _, target := range targets {
+			addResourceImport(set, file, aliases[target], target)
 		}
 	}
 	if !changed {
@@ -252,13 +246,13 @@ func resourceImportAlias(file *ast.File, target string) (string, error) {
 }
 
 // collectResourceDeclarations reads package-level names without resolving driver dependencies.
-func collectResourceDeclarations(name string, source []byte, names map[string]bool) error {
+func collectResourceDeclarations(name string, source []byte, destination string, names map[string]string) error {
 	file, err := parser.ParseFile(token.NewFileSet(), name, source, 0)
 	if err != nil {
 		return err
 	}
-	for name := range file.Scope.Objects {
-		names[name] = true
+	for declaration := range file.Scope.Objects {
+		names[declaration] = destination
 	}
 	return nil
 }

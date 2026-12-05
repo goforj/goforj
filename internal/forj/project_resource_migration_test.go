@@ -2,7 +2,9 @@ package forj
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -17,8 +20,13 @@ import (
 func TestResourceMigrationSeparatesMixedEventsAndMail(t *testing.T) {
 	const module = "example.com/shop"
 	const eventbus = module + "/internal/resources/eventbus"
-	eventNames := map[string]bool{"Manager": true, "Bus": true, "NewManager": true, "DriverInproc": true}
-	moves := resourceImportMoves(module, []string{"events", "mail", "caches"}, eventNames)
+	eventNames := map[string]string{"Manager": eventbus, "Bus": eventbus, "NewManager": eventbus, "DriverInproc": eventbus}
+	moves := map[string]resourceImportMove{
+		module + "/internal/events": {resource: module + "/internal/events", splitNames: eventNames},
+		module + "/internal/mail": {resource: module + "/internal/resources/mail", splitNames: map[string]string{
+			"AuthDelivery": module + "/internal/auth", "NewAuthDelivery": module + "/internal/auth",
+		}},
+	}
 	for _, test := range []struct {
 		name, source, fallback string
 		want                   []string
@@ -79,7 +87,11 @@ func owner(events Custom) { events.Manager() }
 		},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			result, err := rewriteResourceImports("owner.go", []byte(test.source), moves, test.fallback, eventNames)
+			var samePackageNames map[string]string
+			if test.fallback != "" {
+				samePackageNames = eventNames
+			}
+			result, err := rewriteResourceImports("owner.go", []byte(test.source), moves, samePackageNames)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -97,10 +109,13 @@ func owner(events Custom) { events.Manager() }
 
 // TestResourceMigrationDeclinesAmbiguousImports verifies uncertainty produces a reviewable conflict.
 func TestResourceMigrationDeclinesAmbiguousImports(t *testing.T) {
-	moves := resourceImportMoves("example.com/shop", []string{"events"}, nil)
+	const events = "example.com/shop/internal/events"
+	moves := map[string]resourceImportMove{events: {
+		resource: events, splitNames: map[string]string{"Manager": "example.com/shop/internal/resources/eventbus"},
+	}}
 	for _, name := range []string{".", "_"} {
 		source := []byte("package app\nimport " + name + " \"example.com/shop/internal/events\"\n")
-		if _, err := rewriteResourceImports("app.go", source, moves, "", nil); err == nil {
+		if _, err := rewriteResourceImports("app.go", source, moves, nil); err == nil {
 			t.Fatalf("accepted %q import of the mixed package", name)
 		}
 	}
@@ -109,7 +124,7 @@ func TestResourceMigrationDeclinesAmbiguousImports(t *testing.T) {
 // TestResourceMigrationDeclinesAmbiguousLiteralKeys prevents publishing an unresolved tagged package reference.
 func TestResourceMigrationDeclinesAmbiguousLiteralKeys(t *testing.T) {
 	source := []byte("package events\nvar _ = externalType{DriverInproc: 1}\n")
-	_, err := rewriteResourceImports("owner.go", source, nil, "example.com/shop/internal/resources/eventbus", map[string]bool{"DriverInproc": true})
+	_, err := rewriteResourceImports("owner.go", source, nil, map[string]string{"DriverInproc": "example.com/shop/internal/resources/eventbus"})
 	if err == nil || !strings.Contains(err.Error(), "cannot classify literal key DriverInproc") {
 		t.Fatalf("ambiguous literal key: %v", err)
 	}
@@ -199,7 +214,7 @@ func TestResourceMigrationRejectsSymlinkedGoSource(t *testing.T) {
 	if err := os.Symlink("owner.txt", filepath.Join(root, "owner.go")); err != nil {
 		t.Skipf("cannot create symlinks: %v", err)
 	}
-	err := migrateResourceLayout(root, true, io.Discard)
+	err := migrateResourceLayout(root, true, false, io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "symlinked Go source owner.go") {
 		t.Fatalf("migration of symlinked Go source: %v", err)
 	}
@@ -221,6 +236,9 @@ func TestResourceMigrationKeepsStorageForData(t *testing.T) {
 		{"storage/uploads/example.txt", "application data", false},
 		{"storage/tooling/main.go", "package tooling\n", true},
 		{"storage/tooling/go.mod", "module example.com/tooling\n", true},
+		{"_data/sqlite/app.db", "database bytes", false},
+		{"_data/tool/main.go", "package main\n", true},
+		{"bin/app", "compiled binary", false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root, stage := t.TempDir(), t.TempDir()
@@ -238,7 +256,8 @@ func TestResourceMigrationKeepsStorageForData(t *testing.T) {
 			if len(initial) != 0 {
 				t.Fatalf("staging copied application data: %v", initial)
 			}
-			if _, err := os.Stat(filepath.Join(stage, "storage")); !os.IsNotExist(err) {
+			directory, _, _ := strings.Cut(test.name, "/")
+			if _, err := os.Stat(filepath.Join(stage, directory)); !os.IsNotExist(err) {
 				t.Fatalf("staging retained the application data directory: %v", err)
 			}
 		})
@@ -420,17 +439,132 @@ func TestResourceMigrationRecoveryHandlesReservationAndCleanup(t *testing.T) {
 	}
 }
 
-// TestNamespacedDisabledResourceResidueRefusesBeforeMutation keeps disabled facilities from silently retaining source.
-func TestNamespacedDisabledResourceResidueRefusesBeforeMutation(t *testing.T) {
+// TestResourceMigrationFromCleanCheckout preserves mixed packages and prepares frontend embeds only in staging.
+func TestResourceMigrationFromCleanCheckout(t *testing.T) {
 	root := t.TempDir()
-	writeResourceMigrationFixture(t, root, ".goforj.yml", "resource_layout: resources-v1\nrender: {components: [cli]}\n")
-	writeResourceMigrationFixture(t, root, "internal/resources/mail/manager_gen.go", "package mail\n")
-	renderer := unitProjectRenderer(t)
-	err := renderer.Render(ComponentRenderInput{root: root, renderAll: true})
-	if err == nil || !strings.Contains(err.Error(), "cannot disable Mail while generated resource artifact internal/resources/mail/manager_gen.go exists") {
-		t.Fatalf("disabled Mail transition: %v", err)
+	writeResourceMigrationFixture(t, root, ".goforj.yml", "module_name: example.com/shop\nrender: {components: [web_api, web_ui, notification]}\n")
+	writeResourceMigrationFixture(t, root, "go.mod", "module example.com/shop\n\ngo 1.27.0\n")
+	writeResourceMigrationFixture(t, root, "cmd/app/main.go", `package main
+import "embed"
+//go:embed all:frontend/dist/*
+var page embed.FS
+func main() {}
+`)
+	writeResourceMigrationFixture(t, root, "internal/notifications/manager_gen.go", `// Code generated by forj generate --notification. DO NOT EDIT.
+package notifications
+type Manager struct{}
+`)
+	writeResourceMigrationFixture(t, root, "internal/notifications/welcome.go", `package notifications
+func Welcome(*Manager) string { return "Welcome" }
+`)
+	writeResourceMigrationFixture(t, root, "internal/billing/send.go", `package billing
+import "example.com/shop/internal/notifications"
+func Send(manager *notifications.Manager) string { return notifications.Welcome(manager) }
+`)
+	const frontend = "cmd/app/frontend/dist/index.html"
+	const retired = "internal/notifications/manager_gen.go"
+	const resource = "internal/resources/notifications/manager_gen.go"
+	var preview bytes.Buffer
+	if err := migrateResourceLayout(root, false, true, &preview); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, "go.mod")); !os.IsNotExist(err) {
-		t.Fatalf("renderer wrote go.mod before rejecting stale resources: %v", err)
+	if _, err := os.Stat(filepath.Join(root, retired)); err != nil {
+		t.Fatalf("preview modified the source tree: %v", err)
+	}
+	for _, want := range []string{"+resource_layout: resources-v1", "+\tnotifications2 \"example.com/shop/internal/resources/notifications\"", "notifications.Welcome(manager)", "Staged build"} {
+		if !strings.Contains(preview.String(), want) {
+			t.Errorf("preview is missing %q:\n%s", want, &preview)
+		}
+	}
+	if err := migrateResourceLayout(root, true, false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{retired, frontend} {
+		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s should be absent after migration: %v", name, err)
+		}
+	}
+	for _, name := range []string{resource, "internal/notifications/welcome.go"} {
+		if _, err := os.Stat(filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := migrateResourceLayout(root, true, false, io.Discard); err != nil {
+		t.Fatalf("reapplying migration: %v", err)
+	}
+}
+
+// TestMatchesReleasedResourceFileIgnoresCheckoutLineEndings still rejects actual edits to released files.
+func TestMatchesReleasedResourceFileIgnoresCheckoutLineEndings(t *testing.T) {
+	source := "package mail\n\nfunc NewAuthDelivery() {}\n"
+	digest := fmt.Sprintf("%x", sha256.Sum256([]byte(source)))
+	for _, input := range []string{source, strings.ReplaceAll(source, "\n", "\r\n")} {
+		if !matchesReleasedResourceFile([]byte(input), "example.com/shop", digest) {
+			t.Fatal("unchanged generated file did not match")
+		}
+	}
+	if matchesReleasedResourceFile([]byte(source+"// Owner customization.\r\n"), "example.com/shop", digest) {
+		t.Fatal("accepted customized source as stock")
+	}
+}
+
+// TestResourceMigrationDeclinesOverlappingDeclarations covers platform-specific files with different ownership.
+func TestResourceMigrationDeclinesOverlappingDeclarations(t *testing.T) {
+	stage := t.TempDir()
+	writeResourceMigrationFixture(t, stage, "internal/notifications/owner_windows.go", "package notifications\ntype Manager struct{}\n")
+	_, err := resourceImportMoves(stage, "example.com/shop", map[string]map[string]string{
+		"notifications": {"Manager": "example.com/shop/internal/resources/notifications"},
+	})
+	if err == nil || !strings.Contains(err.Error(), "Manager is also declared in a moved file") {
+		t.Fatalf("overlapping declarations: %v", err)
+	}
+}
+
+// TestStageResourceModuleNormalizesCRLF keeps tidy validation independent of checkout line endings.
+func TestStageResourceModuleNormalizesCRLF(t *testing.T) {
+	stage := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/shop\r\n\r\ngo 1.27.0\r\n",
+		"go.sum": "example.com/library v1.0.0 h1:checksum\r\n",
+	}
+	for name, source := range files {
+		writeResourceMigrationFixture(t, stage, name, source)
+	}
+	if err := stageRelativeModuleReplacements(t.TempDir(), stage, "."); err != nil {
+		t.Fatal(err)
+	}
+	for name, source := range files {
+		got, err := os.ReadFile(filepath.Join(stage, name))
+		if err != nil || string(got) != strings.ReplaceAll(source, "\r\n", "\n") {
+			t.Fatalf("staged %s = %q, %v", name, got, err)
+		}
+	}
+}
+
+// TestRemoveLastMailAppPreservesSharedResourceFiles keeps App removal independent of shared package ownership.
+func TestRemoveLastMailAppPreservesSharedResourceFiles(t *testing.T) {
+	usePrimitiveRendererRoot(t)
+	app := project.DefaultNamedApp("sender")
+	config := &project.Config{
+		GoModuleName:   "example.com/shop",
+		ResourceLayout: project.NamespacedResourceLayout,
+		Render:         project.RenderConfig{Components: project.Components{CLI: true}},
+		Apps:           map[string]project.AppConfig{"sender": {Components: project.Components{CLI: true, Mail: true}}},
+	}
+	if err := writeProjectConfig(".goforj.yml", config); err != nil {
+		t.Fatal(err)
+	}
+	testkit.WriteAppLauncher(t, app.Entrypoint)
+	const manager = "internal/resources/mail/manager_gen.go"
+	const source = "// Code generated by forj generate --mail. DO NOT EDIT.\npackage mail\n"
+	writePrimitiveRendererFile(t, manager, source)
+	if _, err := unitProjectRenderer(t).RemoveApp(app); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(app.Entrypoint); !os.IsNotExist(err) {
+		t.Fatalf("removed App launcher still exists: %v", err)
+	}
+	if got := readPrimitiveRendererFile(t, manager); got != source {
+		t.Fatalf("shared Mail manager changed: %q", got)
 	}
 }

@@ -12,9 +12,19 @@ These changes are available on the development branch.
 
 New Projects put configured resource packages under `internal/resources`. For example, import `example.com/shop/internal/resources/caches` for the Cache manager. Import `example.com/shop/internal/resources/eventbus` for the configured event bus. Domain events and subscribers can live in `internal/events` or their owning domain packages.
 
-If your Project still has generated resource packages directly under `internal/`, migrate it before running `forj render` or `forj generate`. Stop the App and dev watcher, then run `forj resources:migrate` from the Project root. Review the file changes and resolve any ownership conflicts. Run `forj resources:migrate --apply` to apply the migration. The CLI builds the staged Project and compiles its tests before publishing the changes. If the CLI flags an older generated maker, review your local changes and render the Project with GoForj v0.44.1 before retrying.
+GoForj v0.44.1 is the last release that renders the flat resource layout. Keep that CLI pin while preparing an existing Project for the layout upgrade. If its generated makers predate v0.44.1, review your changes and render the Project with that release first. The new CLI requires migration before `forj build`, `forj dev`, `forj render`, or `forj generate` can refresh a flat layout.
+
+Stop the App and dev watcher. Run `forj resources:migrate --diff` from the Project root with the target CLI. Review the source diff and resolve any ownership conflicts. Run `forj resources:migrate --apply` to publish the changes. The CLI builds the staged Go project and compiles its tests before publication. It prepares missing scaffold frontend embeds in staging. Run the normal App build after migration to produce the frontend assets.
 
 If publication is interrupted, wait for the applying process to stop, then run `forj resources:migrate --recover` from the Project root. Recovery checks the current and saved file states before restoring the original layout. Physical database, queue, cache, search, and storage data keep their existing locations.
+
+Removing an App preserves shared Mail and database packages for existing Project code. App-local registration and Wire files retire with the App.
+
+## v0.44.1
+
+### Web middleware imports
+
+GoForj uses Web v0.8.0. In application-owned Go files, import `github.com/goforj/web/middleware` and use the `middleware` qualifier. Render the Project to update framework-owned HTTP files, then run `go test ./...`. [GoForj v0.44.1 release](https://github.com/goforj/goforj/releases/tag/v0.44.1)
 
 ## v0.43.1
 
