@@ -15,7 +15,7 @@ func TestProjectResourceLayout(t *testing.T) {
 	}{
 		{name: "omitted", packagePath: "internal/events"},
 		{name: "flat", field: "resource_layout: flat\n", layout: FlatResourceLayout, packagePath: "internal/events"},
-		{name: "namespaced", field: "resource_layout: resources-v1\n", layout: NamespacedResourceLayout, packagePath: "internal/resources/events"},
+		{name: "namespaced", field: "resource_layout: resources-v1\n", layout: NamespacedResourceLayout, packagePath: "internal/resources/eventbus"},
 		{name: "null", field: "resource_layout: null\n", invalid: true},
 		{name: "blank", field: "resource_layout: ''\n", invalid: true},
 		{name: "number", field: "resource_layout: 1\n", invalid: true},

@@ -847,10 +847,10 @@ func testEventSharedExamples(t *testing.T) {
 		Components:        project.Components{Events: true},
 		ProjectComponents: project.Components{Events: true},
 	}
-	integration := renderSharedTemplate(t, "internal/resources/events/bus_integration_test.go.tmpl", data)
-	assertFormattedGoTemplate(t, "internal/resources/events/bus_integration_test.go.tmpl", integration)
-	assertTemplateMarker(t, "internal/resources/events/bus_integration_test.go.tmpl", integration, "type inprocIntegrationEvent struct", true)
-	assertTemplateMarker(t, "internal/resources/events/bus_integration_test.go.tmpl", integration, "MonitorDown", false)
+	integration := renderSharedTemplate(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", data)
+	assertFormattedGoTemplate(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", integration)
+	assertTemplateMarker(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", integration, "type inprocIntegrationEvent struct", true)
+	assertTemplateMarker(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", integration, "MonitorDown", false)
 }
 
 // testPrimitiveDashboardProjection verifies optional dashboard fragments remain valid JSON in both component states.

@@ -945,7 +945,7 @@ type controllerLifecycleHarness struct {
 	conns                  *database.Connections
 	storage                *storages.Manager
 	cache                  *cachespkg.Manager
-	events                 *events.Manager
+	events                 *{{.ResourceLayout.PackageName "events"}}.Manager
 	controller             *Controller
 	monitorRepo            *models.MonitorRepo
 	monitorCheckRepo       *models.MonitorCheckRepo
@@ -1001,7 +1001,7 @@ func newControllerLifecycleHarness(t *testing.T) controllerLifecycleHarness {
 	channelRepo := notification.NewChannelRepo(conns, cacheManager)
 	appSettingRepo := appsettings.NewAppSettingRepo(conns, cacheManager)
 	alertDispatchEventRepo := models.NewAlertDispatchEventRepo(conns)
-	eventManager, err := events.NewManager()
+	eventManager, err := {{.ResourceLayout.PackageName "events"}}.NewManager()
 	if err != nil {
 		t.Fatalf("new events manager: %v", err)
 	}

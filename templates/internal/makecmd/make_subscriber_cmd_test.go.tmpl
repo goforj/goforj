@@ -24,7 +24,7 @@ var appSubscriberSet = wire.NewSet(
 type EventSubscribersReady struct{}
 
 func ProvideEventSubscribers(
-	eventManager *events.Manager,
+	eventManager *{{.ResourceLayout.PackageName "events"}}.Manager,
 ) (*EventSubscribersReady, error) {
 	return &EventSubscribersReady{}, nil
 }
@@ -83,7 +83,7 @@ var appSubscriberSet = wire.NewSet(
 type EventSubscribersReady struct{}
 
 func ProvideEventSubscribers(
-	eventManager *events.Manager,
+	eventManager *{{.ResourceLayout.PackageName "events"}}.Manager,
 ) (*EventSubscribersReady, error) {
 	return &EventSubscribersReady{}, nil
 }
@@ -102,7 +102,7 @@ var appSubscriberSet = wire.NewSet(
 type EventSubscribersReady struct{}
 
 func ProvideEventSubscribers(
-	eventManager *events.Manager,
+	eventManager *{{.ResourceLayout.PackageName "events"}}.Manager,
 ) (*EventSubscribersReady, error) {
 	return &EventSubscribersReady{}, nil
 }

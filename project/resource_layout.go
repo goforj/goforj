@@ -28,10 +28,18 @@ func (layout ResourceLayout) Validate() error {
 	}
 }
 
+// PackageName returns the Go package name for a configured resource family.
+func (layout ResourceLayout) PackageName(family string) string {
+	if family == "events" && layout.Namespaced() {
+		return "eventbus"
+	}
+	return family
+}
+
 // PackagePath returns the slash-separated import suffix for a configured resource family.
 func (layout ResourceLayout) PackagePath(family string) string {
 	if layout.Namespaced() {
-		return "internal/resources/" + family
+		return "internal/resources/" + layout.PackageName(family)
 	}
 	return "internal/" + family
 }
@@ -39,6 +47,28 @@ func (layout ResourceLayout) PackagePath(family string) string {
 // Namespaced reports whether generated resource packages share the resources namespace.
 func (layout ResourceLayout) Namespaced() bool {
 	return layout == NamespacedResourceLayout
+}
+
+// TemplateArtifactPath maps a resource template's namespaced output to the active layout.
+func (layout ResourceLayout) TemplateArtifactPath(output string) string {
+	if layout.Namespaced() {
+		return output
+	}
+	relative, ok := strings.CutPrefix(output, "internal/resources/")
+	if !ok {
+		return output
+	}
+	name, artifact, ok := strings.Cut(relative, "/")
+	if !ok {
+		return output
+	}
+	for _, resource := range resourceCatalog {
+		family := resource.PackageName
+		if NamespacedResourceLayout.PackageName(family) == name {
+			return layout.PackagePath(family) + "/" + artifact
+		}
+	}
+	return output
 }
 
 // ArtifactPath resolves a known resource artifact while retaining paths owned by other packages.

@@ -76,7 +76,7 @@ type App struct {
 	storage *storages.Manager
 {{- end }}
 {{- if .Components.Events }}
-	events *events.Manager
+	events *{{.ResourceLayout.PackageName "events"}}.Manager
 {{- end }}
 	inspects *inspects.Manager
 	{{- if .Components.Metrics }}
@@ -147,12 +147,12 @@ func (a *App) Mail() *mail.Manager {
 
 {{- if .Components.Events }}
 // Bus returns the default event bus of the application.
-func (a *App) Bus() events.Bus {
+func (a *App) Bus() {{.ResourceLayout.PackageName "events"}}.Bus {
 	return a.events.Default()
 }
 
 // Events returns the named event bus manager of the application.
-func (a *App) Events() *events.Manager {
+func (a *App) Events() *{{.ResourceLayout.PackageName "events"}}.Manager {
 	return a.events
 }
 {{- end }}
@@ -425,7 +425,7 @@ func NewApplication(
 	storage *storages.Manager,
 {{- end }}
 {{- if .Components.Events }}
-	eventsManager *events.Manager,
+	eventsManager *{{.ResourceLayout.PackageName "events"}}.Manager,
 	_ *EventSubscribersReady,
 {{- end }}
 	inspectManager *inspects.Manager,
@@ -588,8 +588,8 @@ func registerDatabaseShutdown(lifecycleManager *runtime.Lifecycle, appLogger *lo
 
 {{ if .Components.Events }}
 // registerEventBusLifecycle starts and stops each unique event bus with the application lifecycle.
-func registerEventBusLifecycle(lifecycleManager *runtime.Lifecycle, appLogger *logger.AppLogger, eventsManager *events.Manager) {
-	seenEventBuses := map[events.Bus]struct{}{}
+func registerEventBusLifecycle(lifecycleManager *runtime.Lifecycle, appLogger *logger.AppLogger, eventsManager *{{.ResourceLayout.PackageName "events"}}.Manager) {
+	seenEventBuses := map[{{.ResourceLayout.PackageName "events"}}.Bus]struct{}{}
 	for _, instance := range eventsManager.Instances() {
 		bus := instance.Bus
 		if bus == nil {

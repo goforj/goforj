@@ -21,7 +21,7 @@ internal/  # what the app does
 
 Do not move business logic into `app/`. The `app/` package should compose and expose behavior; it should not become the domain layer.
 
-New Projects keep configured Cache, Database, Events, Feature, Mail, Notification, Queue, Search, and Storage handles under `internal/resources/`. Business behavior still belongs in domain packages under `internal/`. For example, a subscriber in `internal/events` can use a bus from `internal/resources/events`.
+New Projects keep configured Cache, Database, Events, Feature, Mail, Notification, Queue, Search, and Storage handles under `internal/resources/`. Business behavior still belongs in domain packages under `internal/`. For example, a subscriber in `internal/events` can use a bus from `internal/resources/eventbus`.
 
 The Project-wide `resource_layout` field in `.goforj.yml` selects the package paths. Projects with no field keep the flat resource paths. The [upgrade notes](../../UPGRADING.md#internal-resource-packages) describe how to review and apply the migration.
 

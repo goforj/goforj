@@ -16,7 +16,7 @@ type TestEventPipelineCmd struct {
 	TimeoutMs int    `help:"Timeout in milliseconds for round-trip delivery" default:"3000"`
 	JSON      bool   `help:"Print command result as JSON"`
 
-	events *events.Manager
+	events *{{.ResourceLayout.PackageName "events"}}.Manager
 }
 
 var testEventPipelineTopic = "test.pipeline"
@@ -35,7 +35,7 @@ func (*TestEventPipelineCmd) Signature() string {
 }
 
 // NewTestEventPipelineCmd creates a new TestEventPipelineCmd.
-func NewTestEventPipelineCmd(events *events.Manager) *TestEventPipelineCmd {
+func NewTestEventPipelineCmd(events *{{.ResourceLayout.PackageName "events"}}.Manager) *TestEventPipelineCmd {
 	return &TestEventPipelineCmd{events: events}
 }
 

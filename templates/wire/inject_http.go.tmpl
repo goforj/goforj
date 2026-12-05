@@ -62,7 +62,7 @@ func provideReadinessChecks(
 	storage *storages.Manager,
 {{- end }}
 {{- if .Components.Events }}
-	events *events.Manager,
+	events *{{.ResourceLayout.PackageName "events"}}.Manager,
 {{- end }}
 {{- if .Components.Jobs }}
 	queues *queues.Manager,

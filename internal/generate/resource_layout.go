@@ -58,10 +58,12 @@ func collectResourceArtifacts() []ResourceArtifact {
 		if !ok || family == "" || path.Base(name) != name || !strings.HasSuffix(name, ".tmpl") {
 			return fmt.Errorf("unclassified resource template %s", source)
 		}
-		flat := project.FlatResourceLayout.PackagePath(family) + "/" + strings.TrimSuffix(name, ".tmpl")
-		artifacts = append(artifacts, ResourceArtifact{
-			Flat: flat, Namespaced: project.NamespacedResourceLayout.ArtifactPath(flat), Template: source,
-		})
+		namespaced := strings.TrimSuffix(source, ".tmpl")
+		flat := project.FlatResourceLayout.TemplateArtifactPath(namespaced)
+		if flat == namespaced {
+			return fmt.Errorf("unknown resource family in template %s", source)
+		}
+		artifacts = append(artifacts, ResourceArtifact{Flat: flat, Namespaced: namespaced, Template: source})
 		return nil
 	})
 	if err != nil {

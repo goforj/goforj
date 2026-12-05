@@ -25,7 +25,7 @@ func TestResourceLayoutInventory(t *testing.T) {
 		seen[artifact.Namespaced] = true
 	}
 	for _, owner := range []string{
-		"internal/resources/events/topics.go", "internal/resources/mail/auth_delivery.go",
+		"internal/resources/eventbus/topics.go", "internal/resources/mail/auth_delivery.go",
 		"internal/resources/database/README.md", "internal/resources/database/connections_integration_test.go",
 		"internal/resources/database/connections_generated_integration_test.go",
 	} {
@@ -48,11 +48,11 @@ func TestResourceLayoutRequiresExplicitArtifactReconciliation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	write("internal/resources/events/manager_gen.go", "package events\n")
-	if err := ValidateResourceLayout(root, ""); err == nil || !strings.Contains(err.Error(), "internal/resources/events/manager_gen.go") {
+	write("internal/resources/eventbus/manager_gen.go", "package eventbus\n")
+	if err := ValidateResourceLayout(root, ""); err == nil || !strings.Contains(err.Error(), "internal/resources/eventbus/manager_gen.go") {
 		t.Fatalf("flat layout accepted namespaced output: %v", err)
 	}
-	if _, err := GenerateEventFiles(root); err == nil || !strings.Contains(err.Error(), "internal/resources/events/manager_gen.go") {
+	if _, err := GenerateEventFiles(root); err == nil || !strings.Contains(err.Error(), "internal/resources/eventbus/manager_gen.go") {
 		t.Fatalf("generation accepted namespaced output without Project config: %v", err)
 	}
 	write("internal/events/event.go", "package events\ntype OwnerEvent struct{}\n")

@@ -24,7 +24,7 @@ func TestResourceSwitchingDocumentationPreservesOperationalContract(t *testing.T
 		},
 		{
 			name: "events",
-			path: "internal/resources/events/README.md.tmpl",
+			path: "internal/resources/eventbus/README.md.tmpl",
 			want: []string{"which of them are active", "restart or redeploy", "build a new artifact", "delivery, ordering, replay, and durability", "not durable event storage"},
 		},
 		{

@@ -145,8 +145,8 @@ func provideEventManager(
 {{- if .ProjectComponents.Metrics }}
 	metricsManager *metrics.Manager,
 {{- end }}
-) (*events.Manager, error) {
-	manager, err := events.NewManager()
+) (*{{.ResourceLayout.PackageName "events"}}.Manager, error) {
+	manager, err := {{.ResourceLayout.PackageName "events"}}.NewManager()
 	if err != nil {
 		return nil, err
 	}

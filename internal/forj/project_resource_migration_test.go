@@ -15,7 +15,7 @@ import (
 // TestResourceMigrationSeparatesMixedEventsAndMail protects owner imports and in-package references.
 func TestResourceMigrationSeparatesMixedEventsAndMail(t *testing.T) {
 	const module = "example.com/shop"
-	const eventbus = module + "/internal/resources/events"
+	const eventbus = module + "/internal/resources/eventbus"
 	eventNames := map[string]bool{"Manager": true, "Bus": true, "NewManager": true}
 	moves := resourceImportMoves(module, []string{"events", "mail", "caches"}, eventNames)
 	for _, test := range []struct {
@@ -29,7 +29,7 @@ import record "example.com/shop/internal/events"
 import "example.com/shop/internal/eventbus"
 func observe(v *record.Manager, payload record.Payment, a eventbus.App) record.Bus { return v.Default() }
 `,
-			want: []string{`record "example.com/shop/internal/events"`, `eventbus2 "example.com/shop/internal/resources/events"`, "payload record.Payment", "*eventbus2.Manager", "eventbus2.Bus"},
+			want: []string{`record "example.com/shop/internal/events"`, `eventbus2 "example.com/shop/internal/resources/eventbus"`, "payload record.Payment", "*eventbus2.Manager", "eventbus2.Bus"},
 		},
 		{
 			name: "same package references",
@@ -37,7 +37,7 @@ func observe(v *record.Manager, payload record.Payment, a eventbus.App) record.B
 func owner(manager *Manager) Bus { return manager.Default() }
 `,
 			fallback: eventbus,
-			want:     []string{`eventbus "example.com/shop/internal/resources/events"`, "*eventbus.Manager", "eventbus.Bus"},
+			want:     []string{`"example.com/shop/internal/resources/eventbus"`, "*eventbus.Manager", "eventbus.Bus"},
 		},
 		{
 			name: "auth and resource mail",
@@ -82,6 +82,65 @@ func TestResourceMigrationDeclinesAmbiguousImports(t *testing.T) {
 		source := []byte("package app\nimport " + name + " \"example.com/shop/internal/events\"\n")
 		if _, err := rewriteResourceImports("app.go", source, moves, "", nil); err == nil {
 			t.Fatalf("accepted %q import of the mixed package", name)
+		}
+	}
+}
+
+// TestRenameMigratedEventPackage preserves source outside of the package clause.
+func TestRenameMigratedEventPackage(t *testing.T) {
+	for _, test := range []struct {
+		old, new string
+	}{
+		{"events", "eventbus"},
+		{"events_test", "eventbus_test"},
+		{"unrelated", ""},
+		{"", ""},
+	} {
+		source := []byte("//go:build smoke\n\npackage " + test.old + "\n\n// Owner extension.\n")
+		got, err := renameMigratedEventPackage("bus_transport.go", source)
+		if test.new == "" {
+			if err == nil {
+				t.Fatalf("accepted invalid package clause %q", source)
+			}
+			continue
+		}
+		want := bytes.Replace(source, []byte("package "+test.old), []byte("package "+test.new), 1)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("package rename = %q, %v; want %q", got, err, want)
+		}
+	}
+}
+
+// TestRefreshMigratedEventReadme updates stock examples and keeps owner edits.
+func TestRefreshMigratedEventReadme(t *testing.T) {
+	const template = "internal/resources/eventbus/README.md.tmpl"
+	config := project.Config{ResourceLayout: project.FlatResourceLayout}
+	stock, err := renderResourceMigrationTemplate(template, &config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, customized := range []bool{false, true} {
+		source := bytes.Clone(stock)
+		if customized {
+			source = append(source, []byte("\nApplication notes.\n")...)
+		}
+		destination := filepath.Join(t.TempDir(), "README.md")
+		if err := os.WriteFile(destination, source, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := refreshMigratedEventReadme(destination, template, config); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(destination)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if customized && !bytes.Equal(got, source) {
+			t.Fatal("customized README changed")
+		}
+		if !customized && (!bytes.Contains(got, []byte("eventbus.NewManager()")) ||
+			!bytes.Contains(got, []byte("internal/resources/eventbus/manager_gen.go"))) {
+			t.Fatal("generated README still references the legacy bus")
 		}
 	}
 }

@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"io"
 	"io/fs"
 	"os"
@@ -175,6 +177,11 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 		if err := stageResourceMove(stage, old, next); err != nil {
 			return nil, err
 		}
+		if family == "events" && filepath.Base(next) == "README.md" {
+			if err := refreshMigratedEventReadme(filepath.Join(stage, next), artifact.Template, config); err != nil {
+				return nil, err
+			}
+		}
 		changed[old], changed[next] = true, true
 	}
 
@@ -188,6 +195,8 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 			return nil, err
 		}
 	}
+	legacyEventPath := project.FlatResourceLayout.PackagePath("events")
+	eventBusPath := project.NamespacedResourceLayout.PackagePath("events")
 	if err := filepath.WalkDir(stage, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -203,11 +212,19 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 		if err != nil {
 			return err
 		}
+		dir := filepath.ToSlash(filepath.Dir(relative))
 		fallback := ""
-		if filepath.ToSlash(filepath.Dir(relative)) == "internal/events" {
-			fallback = config.GoModuleName + "/internal/resources/events"
+		if dir == legacyEventPath {
+			fallback = config.GoModuleName + "/" + eventBusPath
 		}
-		updated, err := rewriteResourceImports(relative, source, moves, fallback, eventNames)
+		updated := source
+		if dir == eventBusPath && changed[relative] {
+			updated, err = renameMigratedEventPackage(relative, source)
+			if err != nil {
+				return err
+			}
+		}
+		updated, err = rewriteResourceImports(relative, updated, moves, fallback, eventNames)
 		if err != nil {
 			return err
 		}
@@ -230,6 +247,45 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 	}
 	changed[".goforj.yml"] = true
 	return changed, nil
+}
+
+// renameMigratedEventPackage updates the bus's package clause while preserving owner edits.
+func renameMigratedEventPackage(name string, source []byte) ([]byte, error) {
+	set := token.NewFileSet()
+	file, err := parser.ParseFile(set, name, source, parser.PackageClauseOnly)
+	if err != nil {
+		return nil, err
+	}
+	legacy := project.FlatResourceLayout.PackageName("events")
+	current := project.NamespacedResourceLayout.PackageName("events")
+	switch file.Name.Name {
+	case legacy:
+	case legacy + "_test":
+		current += "_test"
+	default:
+		return nil, fmt.Errorf("cannot migrate %s: unexpected package %q", name, file.Name.Name)
+	}
+	start := set.Position(file.Name.Pos()).Offset
+	end := set.Position(file.Name.End()).Offset
+	return bytes.Join([][]byte{source[:start], []byte(current), source[end:]}, nil), nil
+}
+
+// refreshMigratedEventReadme updates package examples while preserving customized READMEs.
+func refreshMigratedEventReadme(destination, template string, config project.Config) error {
+	content, err := os.ReadFile(destination)
+	if err != nil {
+		return err
+	}
+	expected, err := renderResourceMigrationTemplate(template, &config)
+	if err != nil || !bytes.Equal(content, expected) {
+		return err
+	}
+	config.ResourceLayout = project.NamespacedResourceLayout
+	updated, err := renderResourceMigrationTemplate(template, &config)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(destination, updated, 0o600)
 }
 
 // stageResourceMove avoids replacing an existing destination when the Project already owns that path.

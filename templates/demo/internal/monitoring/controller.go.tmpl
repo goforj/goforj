@@ -32,7 +32,7 @@ import (
 	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 	"{{.GoModuleName}}/internal/events"
 	{{- if .ResourceLayout.Namespaced }}
-	eventbus "{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
 	{{- end }}
 	"{{.GoModuleName}}/internal/logger"
 	{{- if .Components.Metrics }}
@@ -60,7 +60,7 @@ type Controller struct {
 	channelRepo      *notification.ChannelRepo
 	appSettingRepo   *appsettings.AppSettingRepo
 	alertDispatchEventRepo *models.AlertDispatchEventRepo
-	events           *{{if .ResourceLayout.Namespaced}}eventbus{{else}}events{{end}}.Manager
+	events           *{{.ResourceLayout.PackageName "events"}}.Manager
 	{{- if .Components.Jobs }}
 	monitorCheck  *MonitorCheckJob
 	alertDispatch *alerts.DispatchJob
@@ -126,7 +126,7 @@ func NewController(
 	channelRepo *notification.ChannelRepo,
 	appSettingRepo *appsettings.AppSettingRepo,
 	alertDispatchEventRepo *models.AlertDispatchEventRepo,
-	events *{{if .ResourceLayout.Namespaced}}eventbus{{else}}events{{end}}.Manager,
+	events *{{.ResourceLayout.PackageName "events"}}.Manager,
 	{{- if .Components.Jobs }}
 	monitorCheck *MonitorCheckJob,
 	alertDispatch *alerts.DispatchJob,

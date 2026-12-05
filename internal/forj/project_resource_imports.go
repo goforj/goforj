@@ -16,10 +16,9 @@ import (
 
 // resourceImportMove maps one legacy import and any declarations that move to a separate package.
 type resourceImportMove struct {
-	resource       string
-	split          string
-	splitNames     map[string]bool
-	retainOriginal bool
+	resource   string
+	split      string
+	splitNames map[string]bool
 }
 
 // resourceImportMoves derives package moves from the same family layout used by rendering.
@@ -30,10 +29,9 @@ func resourceImportMoves(module string, families []string, events map[string]boo
 		target := module + "/" + project.NamespacedResourceLayout.PackagePath(family)
 		moves[legacy] = resourceImportMove{resource: target}
 	}
-	if legacy := module + "/internal/events"; moves[legacy].resource != "" {
+	if legacy := module + "/" + project.FlatResourceLayout.PackagePath("events"); moves[legacy].resource != "" {
 		moves[legacy] = resourceImportMove{
-			resource: legacy, split: module + "/internal/resources/events",
-			splitNames: events, retainOriginal: true,
+			resource: legacy, split: moves[legacy].resource, splitNames: events,
 		}
 	}
 	if legacy := module + "/internal/mail"; moves[legacy].resource != "" {
@@ -97,11 +95,7 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 			return true
 		})
 		if len(split) > 0 {
-			preferred := path.Base(move.split)
-			if move.retainOriginal {
-				preferred = "eventbus"
-			}
-			alias, err := resourceImportAlias(file, move.split, preferred)
+			alias, err := resourceImportAlias(file, move.split)
 			if err != nil {
 				return nil, err
 			}
@@ -124,7 +118,7 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 		}
 	}
 	if fallbackEvents != "" && len(samePackageNames) > 0 {
-		alias, err := resourceImportAlias(file, fallbackEvents, "eventbus")
+		alias, err := resourceImportAlias(file, fallbackEvents)
 		if err != nil {
 			return nil, err
 		}
@@ -166,7 +160,7 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 }
 
 // resourceImportAlias reuses an existing import and avoids colliding with owner identifiers.
-func resourceImportAlias(file *ast.File, target, preferred string) (string, error) {
+func resourceImportAlias(file *ast.File, target string) (string, error) {
 	for _, spec := range file.Imports {
 		current, _ := strconv.Unquote(spec.Path.Value)
 		if current != target {
@@ -193,6 +187,7 @@ func resourceImportAlias(file *ast.File, target, preferred string) (string, erro
 			used[path.Base(current)] = true
 		}
 	}
+	preferred := path.Base(target)
 	if !used[preferred] {
 		return preferred, nil
 	}
@@ -223,6 +218,10 @@ func addResourceImport(set *token.FileSet, file *ast.File, alias, target string)
 		if current == target {
 			return
 		}
+	}
+	if alias == path.Base(target) {
+		astutil.AddImport(set, file, target)
+		return
 	}
 	astutil.AddNamedImport(set, file, alias, target)
 }

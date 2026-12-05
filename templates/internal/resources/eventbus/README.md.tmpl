@@ -53,11 +53,11 @@ To use a driver that is not built in, add it to `EVENTS_SUPPORTED_DRIVERS`, run 
 
 ## API
 
-- `events.NewManager()`
+- `{{.ResourceLayout.PackageName "events"}}.NewManager()`
 - `manager.Default()`
 - `manager.Named(name)`
 - `manager.Instances()`
-- `events.NewBus(ctx)`
+- `{{.ResourceLayout.PackageName "events"}}.NewBus(ctx)`
 - `bus.Publish(ctx, event)`
 - `bus.Subscribe(ctx, handler)`
 - `bus.Close(ctx)`
@@ -67,7 +67,7 @@ To use a driver that is not built in, add it to `EVENTS_SUPPORTED_DRIVERS`, run 
 ### Bootstrap
 
 ```go
-manager, err := events.NewManager()
+manager, err := {{.ResourceLayout.PackageName "events"}}.NewManager()
 if err != nil {
 	return err
 }

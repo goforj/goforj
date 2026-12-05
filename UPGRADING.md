@@ -6,7 +6,7 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 ### Internal resource packages
 
-New Projects put configured resource packages under `internal/resources`. For example, import `example.com/shop/internal/resources/caches` for the Cache manager. Domain events and subscribers can still live in `internal/events` or their owning domain packages.
+New Projects put configured resource packages under `internal/resources`. For example, import `example.com/shop/internal/resources/caches` for the Cache manager. Import `example.com/shop/internal/resources/eventbus` for the configured event bus. Domain events and subscribers can live in `internal/events` or their owning domain packages.
 
 Existing Projects keep their current package paths. To migrate, stop the App and dev watcher, then run `forj resources:migrate` from the Project root. Review the listed file changes and resolve any ownership conflicts. Run `forj resources:migrate --apply` to repeat validation and publish the migration. The command builds the staged Project and records `resource_layout: resources-v1` after publication succeeds.
 

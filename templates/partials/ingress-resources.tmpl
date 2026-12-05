@@ -40,7 +40,7 @@ type Resources struct {
 	DB *database.Connections
 {{- end }}
 {{- if .ProjectComponents.Events }}
-	Events *events.Manager
+	Events *{{.ResourceLayout.PackageName "events"}}.Manager
 {{- end }}
 {{- if .ProjectComponents.Feature }}
 	Features *features.Manager
@@ -78,7 +78,7 @@ func ({{ template "ingress-receiver" . }}) DB() *database.Connections { return {
 
 {{- if .ProjectComponents.Events }}
 // Events returns the App's event bus manager, or nil when disabled.
-func ({{ template "ingress-receiver" . }}) Events() *events.Manager { return {{ template "ingress-resource-owner" . }}.resources.Events }
+func ({{ template "ingress-receiver" . }}) Events() *{{.ResourceLayout.PackageName "events"}}.Manager { return {{ template "ingress-resource-owner" . }}.resources.Events }
 {{- end }}
 
 {{- if .ProjectComponents.Feature }}
@@ -123,7 +123,7 @@ func ({{ template "ingress-receiver" . }}) Cache() *cache.Cache {
 
 {{- if .ProjectComponents.Events }}
 // Bus returns the App's default event bus, or nil when disabled.
-func ({{ template "ingress-receiver" . }}) Bus() events.Bus {
+func ({{ template "ingress-receiver" . }}) Bus() {{.ResourceLayout.PackageName "events"}}.Bus {
 	if {{ template "ingress-resource-owner" . }}.resources.Events == nil {
 		return nil
 	}

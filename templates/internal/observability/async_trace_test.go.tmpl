@@ -50,7 +50,7 @@ func TestAsyncTraceContinuity(t *testing.T) {
 		}
 		defer instance.Queue.Shutdown(context.Background())
 	}
-	buses, err := events.NewManager()
+	buses, err := {{.ResourceLayout.PackageName "events"}}.NewManager()
 	if err != nil {
 		t.Fatal(err)
 	}
