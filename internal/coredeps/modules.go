@@ -84,19 +84,19 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/storage/storagetest":                           "v0.17.2-0.20261204022033-2e478f289269",
 	"github.com/goforj/str":                                           "v1.3.0",
 	"github.com/goforj/str/v2":                                        "v2.0.1",
-	"github.com/goforj/web":                                           "v0.6.5",
+	"github.com/goforj/web":                                           "v0.6.8-0.20261205041534-c01779ad035b",
 	"github.com/goforj/wire":                                          "v1.3.1",
 	"github.com/gorilla/websocket":                                    "v1.5.4-0.20240701034025-d67f41855da4",
 	"github.com/klauspost/compress":                                   "v1.20.5",
-	"github.com/labstack/echo/v5":                                     "v5.4.4",
+	"github.com/labstack/echo/v5":                                     "v5.4.7",
 	"github.com/nats-io/nats.go":                                      "v1.56.0",
 	"github.com/rabbitmq/amqp091-go":                                  "v1.15.0",
 	"github.com/rclone/rclone":                                        "v1.75.2",
 	"go.opentelemetry.io/otel/sdk":                                    "v1.47.0",
 	"go.opentelemetry.io/otel/sdk/metric":                             "v1.47.0",
-	"golang.org/x/net":                                                "v0.62.0",
+	"golang.org/x/net":                                                "v0.63.0",
 	"golang.org/x/text":                                               "v0.44.0",
-	"golang.org/x/tools":                                              "v0.52.0",
+	"golang.org/x/tools":                                              "v0.53.0",
 }
 
 // UsesMinimumVersion identifies ecosystem fixes that must not downgrade a caller-selected newer version.
