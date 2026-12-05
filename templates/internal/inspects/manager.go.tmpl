@@ -402,7 +402,16 @@ func NewConfig() Config {
 
 // NewManager creates an inspect manager with bounded process-local history.
 func NewManager() *Manager {
-	config := NewConfig()
+	return newManager(NewConfig())
+}
+
+// NewLocalManager supplies a disabled inspect manager without reading process telemetry configuration.
+func NewLocalManager() *Manager {
+	return newManager(Config{MaxTotal: defaultInspectMaxTotal, MaxInflight: defaultInspectMaxInflight, MaxEvents: defaultInspectMaxEvents})
+}
+
+// newManager creates the local tracing state shared by runtime and test compositions.
+func newManager(config Config) *Manager {
 	manager := &Manager{
 		store:    newInspectStore(config.MaxTotal),
 		config:   config,

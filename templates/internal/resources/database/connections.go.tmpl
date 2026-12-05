@@ -2,9 +2,11 @@ package database
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,6 +31,9 @@ type Connections struct {
 	metrics *metrics.Manager
 {{- end }}
 	inspectManager *inspects.Manager
+	isolatedRoot string
+	isolatedDefault string
+	isolatedClosed bool
 }
 
 // NewConnections creates a new lazy connection registry.
@@ -47,8 +52,20 @@ func NewConnections(
 	}
 }
 
+// NewIsolatedSQLiteConnections binds all connection lookups to the harness's temporary directory.
+func NewIsolatedSQLiteConnections(root, app string) *Connections {
+	name := "default"
+	if app != "app" {
+		name = str.Of(app).Snake().String()
+	}
+	return &Connections{opened: make(map[string]*gorm.DB), isolatedRoot: root, isolatedDefault: name}
+}
+
 // Default returns the default connection.
 func (c *Connections) Default() (*gorm.DB, error) {
+	if c.isolatedDefault != "" {
+		return c.get(c.isolatedDefault)
+	}
 	return c.get(defaultConnectionName())
 }
 
@@ -63,6 +80,9 @@ func (c *Connections) Connection(name string) (*gorm.DB, error) {
 // Close closes any opened sql.DB handles managed by the registry.
 func (c *Connections) Close(ctx context.Context) error {
 	c.mu.Lock()
+	if c.isolatedDefault != "" {
+		c.isolatedClosed = true
+	}
 	opened := make(map[string]*gorm.DB, len(c.opened))
 	for name, db := range c.opened {
 		opened[name] = db
@@ -97,20 +117,20 @@ func (c *Connections) Close(ctx context.Context) error {
 // Callers should pass normalized lowercase names.
 func (c *Connections) get(name string) (*gorm.DB, error) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.isolatedClosed {
+		return nil, errors.New("isolated SQLite connections are closed")
+	}
 	if db, ok := c.opened[name]; ok {
-		c.mu.Unlock()
 		return db, nil
 	}
-	c.mu.Unlock()
 
 	db, err := c.openConnection(name)
 	if err != nil {
 		return nil, err
 	}
 
-	c.mu.Lock()
 	c.opened[name] = db
-	c.mu.Unlock()
 	return db, nil
 }
 
@@ -157,6 +177,17 @@ func databaseEnvOr(name, driver string) string {
 
 // openConnection opens a new database connection for the name.
 func (c *Connections) openConnection(name string) (*gorm.DB, error) {
+	if c.isolatedDefault != "" {
+		if !filepath.IsAbs(c.isolatedRoot) {
+			return nil, errors.New("isolated SQLite requires an absolute temporary directory")
+		}
+		file := filepath.ToSlash(filepath.Join(c.isolatedRoot, fmt.Sprintf("%x.db", sha256.Sum256([]byte(name)))))
+		if !strings.HasPrefix(file, "/") {
+			file = "/" + file
+		}
+		dsn := (&url.URL{Scheme: "file", Path: file}).String()
+		return c.openConfiguredConnection(name, connectionConfig{driver: "sqlite", dsn: dsn, logMode: gormLogger.Silent, slowThreshold: 250 * time.Millisecond, lifetime: 3 * time.Minute})
+	}
 	driver := str.Of(envOr(name, "DRIVER")).Trim().ToLower().String()
 	if driver == "" {
 		driver = "sqlite"
@@ -178,24 +209,45 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 		logMode = gormLogger.Info
 	}
 
-	dialector, err := openDialector(driver, dsn)
-	if err != nil {
-		return nil, err
-	}
-
 	slowQueryThreshold := dbScope(name).GetDuration("SLOW_QUERY_THRESHOLD", env.Get("DB_SLOW_QUERY_THRESHOLD", ""))
 	if slowQueryThreshold <= 0 {
 		slowQueryThreshold = 250 * time.Millisecond
 	}
 
-	queryLogger := newGORMQueryLogger(logMode, slowQueryThreshold)
+	lifetimeMinutes := getIntEnv(name, "CONN_MAX_LIFETIME_MINUTES", "DB_CONN_MAX_LIFETIME_MINUTES")
+	if lifetimeMinutes == 0 {
+		lifetimeMinutes = 3
+	}
+	return c.openConfiguredConnection(name, connectionConfig{
+		driver: driver, dsn: dsn, logMode: logMode, slowThreshold: slowQueryThreshold,
+		maxIdle: getIntEnv(name, "MAX_IDLE_CONNECTIONS", "DB_MAX_IDLE_CONNECTIONS", "MYSQL_MAX_IDLE_CONNECTIONS"),
+		maxOpen: getIntEnv(name, "MAX_OPEN_CONNECTIONS", "DB_MAX_OPEN_CONNECTIONS", "MYSQL_MAX_OPEN_CONNECTIONS"),
+		lifetime: time.Minute * time.Duration(lifetimeMinutes),
+	})
+}
+
+// connectionConfig captures the inputs needed to open one GORM pool.
+type connectionConfig struct {
+	driver, dsn string
+	logMode gormLogger.LogLevel
+	slowThreshold, lifetime time.Duration
+	maxIdle, maxOpen int
+}
+
+// openConfiguredConnection keeps production and isolated databases on the same GORM path.
+func (c *Connections) openConfiguredConnection(name string, cfg connectionConfig) (*gorm.DB, error) {
+	dialector, err := openDialector(cfg.driver, cfg.dsn)
+	if err != nil {
+		return nil, err
+	}
+	queryLogger := newGORMQueryLogger(cfg.logMode, cfg.slowThreshold)
 {{- if .Components.Metrics }}
 	if c != nil && (c.inspectManager != nil || (c.metrics != nil && c.metrics.DatabaseEnabled())) {
 		var metricsManager *metrics.Manager
 		if c.metrics != nil && c.metrics.DatabaseEnabled() {
 			metricsManager = c.metrics
 		}
-		queryLogger = newMetricsQueryLogger(queryLogger, metricsManager, c.inspectManager, name, driver, slowQueryThreshold)
+		queryLogger = newMetricsQueryLogger(queryLogger, metricsManager, c.inspectManager, name, cfg.driver, cfg.slowThreshold)
 	}
 {{- end }}
 
@@ -214,24 +266,17 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 	}
 {{- end }}
 
-	maxIdle := getIntEnv(name, "MAX_IDLE_CONNECTIONS", "DB_MAX_IDLE_CONNECTIONS", "MYSQL_MAX_IDLE_CONNECTIONS")
-	if maxIdle > 0 {
-		sqlDB.SetMaxIdleConns(maxIdle)
+	if cfg.maxIdle > 0 {
+		sqlDB.SetMaxIdleConns(cfg.maxIdle)
 	}
 
-	maxOpen := getIntEnv(name, "MAX_OPEN_CONNECTIONS", "DB_MAX_OPEN_CONNECTIONS", "MYSQL_MAX_OPEN_CONNECTIONS")
-	if maxOpen > 0 {
-		sqlDB.SetMaxOpenConns(maxOpen)
+	if cfg.maxOpen > 0 {
+		sqlDB.SetMaxOpenConns(cfg.maxOpen)
 	}
 
-	lifetimeMinutes := getIntEnv(name, "CONN_MAX_LIFETIME_MINUTES", "DB_CONN_MAX_LIFETIME_MINUTES")
-	if lifetimeMinutes == 0 {
-		lifetimeMinutes = 3
-	}
-	sqlDB.SetConnMaxLifetime(time.Minute * time.Duration(lifetimeMinutes))
-
+	sqlDB.SetConnMaxLifetime(cfg.lifetime)
 	if err := sqlDB.Ping(); err != nil {
-		return nil, err
+		return nil, errors.Join(err, sqlDB.Close())
 	}
 
 	return db, nil
@@ -324,9 +369,18 @@ func ensureSQLitePath(dsn string) error {
 	}
 	path := dsn
 	if strings.HasPrefix(path, "file:") {
+		uri := strings.HasPrefix(path, "file:///")
 		path = strings.TrimPrefix(path, "file:")
 		if idx := strings.Index(path, "?"); idx != -1 {
 			path = path[:idx]
+		}
+		if uri {
+			if parsed, err := url.Parse(dsn); err == nil {
+				path = parsed.Path
+				if len(path) > 2 && filepath.VolumeName(path[1:]) != "" {
+					path = path[1:]
+				}
+			}
 		}
 	}
 	dir := filepath.Dir(path)

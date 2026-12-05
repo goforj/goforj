@@ -301,8 +301,13 @@ func NewManager() *Manager {
 
 // NewManagerWithConfig creates a metrics manager with the provided config.
 func NewManagerWithConfig(config Config) *Manager {
+	return NewManagerForApp(runtime.CurrentApp().Name, config)
+}
+
+// NewManagerForApp creates an independent registry for an explicitly selected App.
+func NewManagerForApp(app string, config Config) *Manager {
 	baseRegistry := gmetrics.NewRegistry()
-	appName := metricAppLabel(runtime.CurrentApp().Name)
+	appName := metricAppLabel(app)
 	registry := metricRegistry{appName: appName, registry: baseRegistry}
 
 	return &Manager{

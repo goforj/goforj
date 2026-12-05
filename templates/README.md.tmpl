@@ -33,6 +33,11 @@ Run the Go test suite:
 ```sh
 go test ./...
 ```
+{{ if .Render.Components.WebAPI }}
+If GoForj generated a package under `internal/testing/<app>`, its health test
+shows how to use `app.New(t)` with the App's real routes. See
+[in-process App tests](internal/http/README.md#in-process-app-tests).
+{{ end }}
 
 ## Upgrading GoForj
 

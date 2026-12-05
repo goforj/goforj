@@ -447,6 +447,11 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	if err := p.validateCacheRenderTransition(projectComponents); err != nil {
 		return err
 	}
+	if input.renderAll {
+		if err := p.validateAppTestkitDestinations(p.workspace.runtimeApps(p.config)); err != nil {
+			return err
+		}
+	}
 	if err := p.prepareResourceRenderState(input, projectComponents); err != nil {
 		return err
 	}
@@ -484,6 +489,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Default App Rendering",
 			enabled: input.renderAll,
 			action: func() error {
+				if err := p.reconcileAppTestkitClient(); err != nil {
+					return err
+				}
 				return p.renderApp(project.DefaultApp())
 			},
 		},
@@ -1399,6 +1407,9 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	if err := p.validateAppLaunchers(launchers); err != nil {
 		return err
 	}
+	if err := p.validateAppTestkitDestinations(launchers); err != nil {
+		return err
+	}
 	components := project.ProjectComponents(p.config)
 	if err := p.validateIngressDestinations(components); err != nil {
 		return err
@@ -1425,10 +1436,12 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	}
 
 	if projectCapabilitiesChanged {
-		// A new App has no conventional files for the full renderer to discover yet, so this reconciles shared capabilities while the App-specific render below materializes its graph.
+		// The full render reconciles both shared capabilities and the configured App.
 		if err := p.Render(ComponentRenderInput{renderAll: true, root: p.workspace.root}); err != nil {
 			return err
 		}
+	} else if err := p.reconcileAppTestkitClient(); err != nil {
+		return err
 	}
 	if err := p.writeTemplates(ingressTemplates(components)); err != nil {
 		return err
@@ -1518,12 +1531,16 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 	if err := p.validateAppRemovalResourceOwnership(app, &candidate, preserveResourceSetting); err != nil {
 		return makeapp.RemoveResult{}, err
 	}
+	p.config = &candidate
 	if beforeProjectComponents.Cache && !afterProjectComponents.Cache {
-		if err := p.validateAppLaunchers(discovery.RuntimeApps(&candidate)); err != nil {
+		remaining := slices.DeleteFunc(discovery.RuntimeApps(&candidate), func(known project.App) bool { return known.Name == app.Name })
+		if err := p.validateAppLaunchers(remaining); err != nil {
+			return makeapp.RemoveResult{}, err
+		}
+		if err := p.validateAppTestkitDestinations(remaining); err != nil {
 			return makeapp.RemoveResult{}, err
 		}
 	}
-	p.config = &candidate
 
 	var result makeapp.RemoveResult
 	for _, path := range []string{
@@ -1550,6 +1567,11 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 			result.Removed = append(result.Removed, path)
 		}
 	}
+	removedTestkit, err := p.removeAppTestkit(app)
+	if err != nil {
+		return result, err
+	}
+	result.Removed = append(result.Removed, removedTestkit...)
 
 	cmdDir := projectlayout.CommandDir(".", app)
 	removed, err := p.workspace.removeEmptyDir(cmdDir)
@@ -2965,6 +2987,9 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 		return err
 	}
 	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
+		return err
+	}
+	if err := p.renderAppTestkit(app); err != nil {
 		return err
 	}
 	if err := p.ensureFrontendPlaceholderAssets(app); err != nil {
