@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -70,6 +71,7 @@ type generationEnvironmentFilter struct {
 // generationInput keeps project ownership and its environment snapshot together across generator tasks.
 type generationInput struct {
 	projectDir  string
+	layout      project.ResourceLayout
 	environment generationEnvironment
 	appPrefixes []string
 	config      *project.Config
@@ -102,6 +104,10 @@ func (input generationInput) knownAppNames(config *project.Config) []string {
 
 // loadProjectGenerationInput reads one project-owned environment snapshot without changing process state.
 func loadProjectGenerationInput(projectDir string) (generationInput, error) {
+	config, err := readGenerationConfig(projectDir)
+	if err != nil {
+		return generationInput{}, err
+	}
 	example, err := readOptionalGenerationEnvironment(filepath.Join(projectDir, ".env.example"))
 	if err != nil {
 		return generationInput{}, fmt.Errorf("read generation environment fallback: %w", err)
@@ -129,6 +135,7 @@ func loadProjectGenerationInput(projectDir string) (generationInput, error) {
 	}
 	return generationInput{
 		projectDir:  projectDir,
+		layout:      config.ResourceLayout,
 		environment: generationEnvironment{values: values},
 		appPrefixes: filter.sortedAppPrefixes(),
 	}, nil
@@ -237,4 +244,30 @@ func isDirectGenerationEnvironmentKey(key string) bool {
 		}
 	}
 	return false
+}
+
+// readGenerationConfig preserves pre-config callers and fails closed for invalid Project configuration.
+func readGenerationConfig(projectDir string) (*project.Config, error) {
+	config, err := project.LoadProjectConfigAt(projectDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return &project.Config{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load project generation config: %w", err)
+	}
+	if err := ValidateResourceLayout(projectDir, config.ResourceLayout); err != nil {
+		return nil, err
+	}
+	return config, nil
+}
+
+// generateFromAmbient runs direct generator calls with the same layout contract as coordinated generation.
+func generateFromAmbient(projectDir string, generate func(generationInput) (int, error)) (int, error) {
+	config, err := readGenerationConfig(projectDir)
+	if err != nil {
+		return 0, err
+	}
+	input := ambientGenerationInput(projectDir)
+	input.layout = config.ResourceLayout
+	return generate(input)
 }

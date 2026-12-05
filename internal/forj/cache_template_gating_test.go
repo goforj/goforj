@@ -132,7 +132,7 @@ func TestRemoveLastCacheAppReconcilesSharedSurface(t *testing.T) {
 	}, "\n")
 	writePrimitiveRendererFile(t, ".env", environment)
 	writePrimitiveRendererFile(t, ".env.example", environment)
-	cacheArtifacts := cacheGeneratedCleanupArtifacts()
+	cacheArtifacts := cacheGeneratedCleanupArtifacts("")
 	for _, artifact := range cacheArtifacts {
 		writePrimitiveRendererFile(t, artifact.path, artifact.marker+"\n")
 	}

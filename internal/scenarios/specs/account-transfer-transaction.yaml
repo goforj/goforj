@@ -49,7 +49,7 @@ steps:
                 "errors"
                 "fmt"
 
-                "example.com/transactioneval/internal/database"
+                "example.com/transactioneval/internal/resources/database"
                 "gorm.io/gorm"
         )
 

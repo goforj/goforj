@@ -30,7 +30,7 @@ steps:
                 "encoding/json"
                 "fmt"
 
-                "example.com/invoiceeval/internal/queues"
+                "example.com/invoiceeval/internal/resources/queues"
                 "github.com/goforj/queue"
         )
 

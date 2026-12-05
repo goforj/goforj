@@ -1,6 +1,6 @@
 # Events
 
-`internal/events` provides app-local event types and bus construction on top of `github.com/goforj/events`.
+`{{.ResourceLayout.PackagePath "events"}}` provides bus construction on top of `github.com/goforj/events`.
 
 ## Drivers
 
@@ -28,7 +28,7 @@ EVENTS_INPROC_WORKERS=0                 # <=0 defaults to CPU count
 EVENTS_INPROC_BUFFER=1024               # in-process publish buffer
 ```
 
-Driver-specific env vars are only valid for the selected backend and are generated into `internal/events/manager_gen.go`.
+Driver-specific env vars are only valid for the selected backend and are generated into `{{.ResourceLayout.PackagePath "events"}}/manager_gen.go`.
 
 Example:
 

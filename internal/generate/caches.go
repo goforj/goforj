@@ -3,6 +3,7 @@ package generate
 import (
 	"bytes"
 	"fmt"
+	"github.com/goforj/goforj/project"
 	"go/format"
 	"path/filepath"
 	"sort"
@@ -196,7 +197,7 @@ var cacheLocalDrivers = []string{"file", "memory", "null"}
 
 // GenerateCacheFiles writes cache accessors whose imports and manifest reflect the project-owned build contract.
 func GenerateCacheFiles(projectDir string) (int, error) {
-	return generateCacheFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateCacheFiles)
 }
 
 // generateCacheFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -233,27 +234,29 @@ func generateCacheFiles(input generationInput) (int, error) {
 		return 0, fmt.Errorf("failed to format generated cache accessors: %w", err)
 	}
 	written := 0
-	changed, err := writeGeneratedSource(filepath.Join(input.projectDir, CacheManagerPath), formattedManager)
+	changed, err := writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(CacheManagerPath)), formattedManager)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, CacheAccessorsPath), formattedAccessors)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(CacheAccessorsPath)), formattedAccessors)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	for _, name := range cacheLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "caches", name))
-		if err != nil {
-			return written, err
-		}
-		if changed {
-			written++
+	if input.layout != project.NamespacedResourceLayout {
+		for _, name := range cacheLegacyGeneratedFiles {
+			changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "caches", name))
+			if err != nil {
+				return written, err
+			}
+			if changed {
+				written++
+			}
 		}
 	}
 	return written, nil

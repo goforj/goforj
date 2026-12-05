@@ -25,6 +25,9 @@ import (
 	"{{.GoModuleName}}/internal/alerts"
 	"{{.GoModuleName}}/internal/appsettings"
 	"{{.GoModuleName}}/internal/events"
+	{{- if .ResourceLayout.Namespaced }}
+	eventbus "{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
+	{{- end }}
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/models"
 )
@@ -79,7 +82,7 @@ type CheckService struct {
 	appSettingRepo      *appsettings.AppSettingRepo
 	incidentTransitions *IncidentTransitionService
 	alertDispatch       *alerts.DispatchJob
-	events              *events.Manager
+	events              *{{if .ResourceLayout.Namespaced}}eventbus{{else}}events{{end}}.Manager
 }
 
 func NewCheckService(
@@ -89,7 +92,7 @@ func NewCheckService(
 	appSettingRepo *appsettings.AppSettingRepo,
 	incidentTransitions *IncidentTransitionService,
 	alertDispatch *alerts.DispatchJob,
-	events *events.Manager,
+	events *{{if .ResourceLayout.Namespaced}}eventbus{{else}}events{{end}}.Manager,
 ) *CheckService {
 	http1Client := httpclient.New(httpclient.UserAgent(monitorPrimaryUserAgent))
 	http1Client.Req().EnableForceHTTP1()

@@ -7,9 +7,11 @@ import (
 	"github.com/goforj/cache"
 	"github.com/goforj/wire"
 	"{{.GoModuleName}}/internal/auth"
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
 	"{{.GoModuleName}}/internal/logger"
+	{{- if not .ResourceLayout.Namespaced }}
 	"{{.GoModuleName}}/internal/mail"
+	{{- end }}
 )
 
 // authSet provides auth-owned repositories and services.
@@ -30,7 +32,7 @@ var authSet = wire.NewSet(
 	auth.NewService,
 	auth.NewSetPasswordCmd,
 	auth.NewUserRepo,
-	mail.NewAuthDelivery,
+	{{if .ResourceLayout.Namespaced}}auth{{else}}mail{{end}}.NewAuthDelivery,
 	preseedAuthDefaults,
 	provideAuthSessionCache,
 )

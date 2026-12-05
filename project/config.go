@@ -499,6 +499,7 @@ func IsNativeFrameworkCommandName(name string) bool {
 		"help",
 		"new",
 		"render",
+		"resources:migrate",
 		"run",
 		"version",
 		"x":

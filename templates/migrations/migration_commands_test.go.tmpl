@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 	"{{.GoModuleName}}/internal/inspects"
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Metrics }}

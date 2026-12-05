@@ -58,7 +58,7 @@ prepare:
               "context"
               "fmt"
 
-              "example.com/invoiceeval/internal/features"
+              "example.com/invoiceeval/internal/resources/features"
               "github.com/goforj/feature"
           )
 
@@ -103,7 +103,7 @@ steps:
             "context"
             "fmt"
 
-            "example.com/invoiceeval/internal/features"
+            "example.com/invoiceeval/internal/resources/features"
             "github.com/goforj/feature"
         )
 
@@ -146,7 +146,7 @@ steps:
             "context"
             "testing"
 
-            "example.com/invoiceeval/internal/features"
+            "example.com/invoiceeval/internal/resources/features"
             "github.com/goforj/feature"
         )
 

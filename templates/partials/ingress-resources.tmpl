@@ -1,31 +1,31 @@
 {{- define "ingress-resource-imports" -}}
 	"{{.GoModuleName}}/internal/logger"
 {{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
 {{- end }}
 {{- if .ProjectComponents.HasDatabase }}
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 {{- end }}
 {{- if .ProjectComponents.Events }}
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
 {{- end }}
 {{- if .ProjectComponents.Feature }}
-	"{{.GoModuleName}}/internal/features"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "features"}}"
 {{- end }}
 {{- if .ProjectComponents.Mail }}
-	"{{.GoModuleName}}/internal/mail"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "mail"}}"
 {{- end }}
 {{- if .ProjectComponents.Notification }}
-	"{{.GoModuleName}}/internal/notifications"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "notifications"}}"
 {{- end }}
 {{- if .ProjectComponents.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
 {{- end }}
 {{- if .ProjectComponents.Search }}
-	"{{.GoModuleName}}/internal/searches"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "searches"}}"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
 {{- end }}
 {{- end }}
 

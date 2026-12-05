@@ -7,25 +7,25 @@ import (
 	"github.com/goforj/wire"
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 {{- if .Components.Feature }}
-	"{{.GoModuleName}}/internal/features"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "features"}}"
 {{- end }}
 {{- if .Components.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
 {{- end }}
 {{- if .Components.HasDatabase }}
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 {{- end }}
 {{- if .Components.Events }}
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
 {{- end }}
 	"{{.GoModuleName}}/internal/http"
 {{- if .Components.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
 {{- end }}
 	"{{.GoModuleName}}/internal/lighthouse"
 	"{{.GoModuleName}}/internal/maintenance"
 {{- if .Components.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
 {{- end }}
 )
 

@@ -9,7 +9,7 @@ import (
 
 	"github.com/goforj/queue"
 	"{{.GoModuleName}}/internal/lighthouse"
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
 )
 
 func (c *LighthouseRuntime) registerQueueCommands(ctx context.Context) {

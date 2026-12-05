@@ -4,7 +4,7 @@ import (
 	"context"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
 {{- end }}
 {{- if .ProjectComponents.HasDatabase }}
 	"database/sql"

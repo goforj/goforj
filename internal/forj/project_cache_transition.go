@@ -70,7 +70,7 @@ func (p *ProjectRenderer) cacheReconciledGoPaths(components project.Components) 
 	if components.Metrics {
 		paths[filepath.Join("internal", "metrics", "manager.go")] = true
 	}
-	for _, artifact := range cacheGeneratedCleanupArtifacts() {
+	for _, artifact := range cacheGeneratedCleanupArtifacts(p.config.ResourceLayout) {
 		paths[filepath.Clean(artifact.path)] = true
 	}
 	for _, app := range p.workspace.runtimeApps(p.config) {
@@ -108,7 +108,7 @@ func cacheGoFileDependsOnGeneratedAPI(path string, file *ast.File) bool {
 		if !ok {
 			continue
 		}
-		if strings.HasSuffix(importPath, "/internal/caches") {
+		if isResourcePackageImport(importPath, "caches") {
 			return true
 		}
 		importsAppWire = importsAppWire || strings.HasSuffix(importPath, "/app/wire") ||

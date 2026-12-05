@@ -133,7 +133,7 @@ func (c *Cmd) run(tidy moduleTidyRunner) error {
 		return err
 	}
 	if run.dependencyTaskRan {
-		if _, err := syncGeneratedModuleRequirements(".", selection); err != nil {
+		if _, err := syncGeneratedModuleRequirements(".", selection, input.layout); err != nil {
 			return err
 		}
 		if err := tidy("."); err != nil {
@@ -160,7 +160,7 @@ func generateProjectFiles(projectDir string, selection GenerationSelection, tidy
 		return result, err
 	}
 	if run.dependencyFilesChanged {
-		if _, err := syncGeneratedModuleRequirements(projectDir, selection); err != nil {
+		if _, err := syncGeneratedModuleRequirements(projectDir, selection, input.layout); err != nil {
 			return result, err
 		}
 		if err := tidy(projectDir); err != nil {

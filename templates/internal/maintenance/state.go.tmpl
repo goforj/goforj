@@ -16,7 +16,7 @@ import (
 {{- end }}
 	"github.com/goforj/env/v2"
 {{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
 {{- end }}
 )
 

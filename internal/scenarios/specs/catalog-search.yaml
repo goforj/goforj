@@ -51,7 +51,7 @@ steps:
                 "context"
                 "fmt"
                 "github.com/goforj/search"
-                "example.com/invoiceeval/internal/searches"
+                "example.com/invoiceeval/internal/resources/searches"
         )
 
         // Service indexes already committed records and queries their rebuildable projection.
@@ -98,7 +98,7 @@ steps:
 
         import (
                 "context"
-                "example.com/invoiceeval/internal/searches"
+                "example.com/invoiceeval/internal/resources/searches"
                 "github.com/goforj/search"
                 "path/filepath"
                 "testing"

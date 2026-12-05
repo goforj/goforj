@@ -6,13 +6,13 @@ import (
 	"testing"
 {{- if .ProjectComponents.Jobs }}
 	"github.com/goforj/queue"
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
 {{- end }}
 
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
 	"{{.GoModuleName}}/internal/inspects"
 	"{{.GoModuleName}}/internal/runtime"
 )

@@ -1,0 +1,335 @@
+package forj
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/goforj/goforj/internal/projectupgrade"
+	"github.com/goforj/goforj/project"
+	"gopkg.in/yaml.v3"
+)
+
+const resourceMigrationJournal = ".goforj-resource-migration"
+
+// resourceMigrationFile captures the exact file state used for compare-before-publication and rollback.
+type resourceMigrationFile struct {
+	Digest string
+	Mode   fs.FileMode
+	Exists bool
+}
+
+// resourceMigrationChange describes an explicit mutation in a staged resource migration.
+type resourceMigrationChange struct {
+	Path   string
+	Before resourceMigrationFile
+	After  resourceMigrationFile
+}
+
+// replaceResourceLayoutYAML preserves owner configuration formatting and advances only resource_layout.
+func replaceResourceLayoutYAML(source []byte) ([]byte, error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(source, &document); err != nil {
+		return nil, err
+	}
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode || document.Content[0].Style&yaml.FlowStyle != 0 {
+		return nil, fmt.Errorf(".goforj.yml must use a top-level YAML block mapping for migration")
+	}
+	fields := document.Content[0].Content
+	lines := strings.Split(string(source), "\n")
+	value := string(project.NamespacedResourceLayout)
+	for index := 0; index+1 < len(fields); index += 2 {
+		if fields[index].Value != "resource_layout" {
+			continue
+		}
+		node := fields[index+1]
+		if node.Value != string(project.FlatResourceLayout) || node.Line != fields[index].Line {
+			return nil, fmt.Errorf("expected resource_layout: flat on one line")
+		}
+		line := []rune(lines[node.Line-1])
+		start := node.Column - 1
+		length := len(node.Value)
+		if node.Style == yaml.DoubleQuotedStyle || node.Style == yaml.SingleQuotedStyle {
+			start++
+		}
+		if start+length > len(line) || string(line[start:start+length]) != node.Value {
+			return nil, fmt.Errorf("cannot preserve the layout marker's YAML formatting")
+		}
+		lines[node.Line-1] = string(line[:start]) + value + string(line[start+length:])
+		return []byte(strings.Join(lines, "\n")), nil
+	}
+	ending := "\n"
+	if strings.Contains(string(source), "\r\n") {
+		ending = "\r\n"
+	}
+	// Insert after an optional YAML document-start marker.
+	firstField := document.Content[0].Line - 1
+	if len(fields) > 0 {
+		firstField = fields[0].Line - 1
+	}
+	lines = append(lines[:firstField], append([]string{"resource_layout: " + value + strings.TrimSuffix(ending, "\n")}, lines[firstField:]...)...)
+	return []byte(strings.Join(lines, "\n")), nil
+}
+
+// captureResourceMigrationFile reads a regular file through the confined inspection boundary.
+func captureResourceMigrationFile(root *os.Root, name string, copyTo io.Writer) (resourceMigrationFile, error) {
+	info, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return resourceMigrationFile{}, nil
+	}
+	if err != nil {
+		return resourceMigrationFile{}, err
+	}
+	if !info.Mode().IsRegular() {
+		return resourceMigrationFile{}, fmt.Errorf("expected a regular file at %s", name)
+	}
+	file, err := projectupgrade.InspectionFS(root).Open(filepath.ToSlash(name))
+	if err != nil {
+		return resourceMigrationFile{}, err
+	}
+	defer file.Close()
+	before, err := file.Stat()
+	if err != nil {
+		return resourceMigrationFile{}, err
+	}
+	if !os.SameFile(before, info) {
+		return resourceMigrationFile{}, fmt.Errorf("%s changed while opening it", name)
+	}
+	digest := sha256.New()
+	writer := io.Writer(digest)
+	if copyTo != nil {
+		writer = io.MultiWriter(digest, copyTo)
+	}
+	size, err := io.Copy(writer, file)
+	if err != nil {
+		return resourceMigrationFile{}, err
+	}
+	after, err := file.Stat()
+	if err != nil {
+		return resourceMigrationFile{}, err
+	}
+	if size != before.Size() || size != after.Size() || after.Mode() != before.Mode() || !before.ModTime().Equal(after.ModTime()) {
+		return resourceMigrationFile{}, fmt.Errorf("%s changed while reading it", name)
+	}
+	return resourceMigrationFile{Digest: hex.EncodeToString(digest.Sum(nil)), Mode: after.Mode().Perm(), Exists: true}, nil
+}
+
+// copyResourceMigrationFile stages a byte-for-byte copy without requiring allocation proportional to file size.
+func copyResourceMigrationFile(root *os.Root, name, destination string) (resourceMigrationFile, error) {
+	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return resourceMigrationFile{}, err
+	}
+	state, err := captureResourceMigrationFile(root, name, file)
+	if err == nil && !state.Exists {
+		err = fmt.Errorf("%s disappeared while staging", name)
+	}
+	if err == nil {
+		err = file.Chmod(state.Mode)
+	}
+	return state, errors.Join(err, file.Close())
+}
+
+// resourceMigrationChanges names only artifacts the migration staged, even when tooling updates other scratch files.
+func resourceMigrationChanges(stage string, initial map[string]resourceMigrationFile, touched map[string]bool) ([]resourceMigrationChange, error) {
+	root, err := os.OpenRoot(stage)
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	var changes []resourceMigrationChange
+	for _, name := range resourceMigrationOrder(touched) {
+		after, err := captureResourceMigrationFile(root, name, nil)
+		if err != nil {
+			return nil, err
+		}
+		before := initial[name]
+		if before.Exists && after.Exists {
+			after.Mode = before.Mode
+		}
+		if after != before {
+			changes = append(changes, resourceMigrationChange{Path: name, Before: before, After: after})
+		}
+	}
+	return changes, nil
+}
+
+// rejectPendingResourceMigration keeps ordinary rendering away from an incomplete migration.
+func rejectPendingResourceMigration(root string) error {
+	if _, err := os.Lstat(filepath.Join(root, resourceMigrationJournal)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return fmt.Errorf("a resource layout migration is pending; run forj resources:migrate --recover after the applying process stops")
+}
+
+// publishResourceMigration reserves the Project journal and records old bytes before replacing any owner files.
+func publishResourceMigration(root, stage string, changes []resourceMigrationChange) error {
+	live, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer live.Close()
+	candidate, err := os.OpenRoot(stage)
+	if err != nil {
+		return err
+	}
+	defer candidate.Close()
+	if err := live.Mkdir(resourceMigrationJournal, 0o700); err != nil {
+		return fmt.Errorf("reserve resource migration journal: %w", err)
+	}
+	prepared := false
+	defer func() {
+		if !prepared {
+			_ = live.RemoveAll(resourceMigrationJournal)
+		}
+	}()
+
+	for i, change := range changes {
+		before, err := captureResourceMigrationFile(live, change.Path, nil)
+		if err != nil {
+			return err
+		}
+		if before != change.Before {
+			return fmt.Errorf("%s changed while validating the migration; rerun the plan", change.Path)
+		}
+		if before.Exists {
+			if err := writeResourceJournalFile(live, live, change.Path, resourceJournalFile("before", i), before); err != nil {
+				return err
+			}
+		}
+		if change.After.Exists {
+			if err := writeResourceJournalFile(live, candidate, change.Path, resourceJournalFile("after", i), change.After); err != nil {
+				return err
+			}
+		}
+	}
+	manifest, err := json.Marshal(changes)
+	if err != nil {
+		return err
+	}
+	if err := live.WriteFile(filepath.Join(resourceMigrationJournal, "manifest.json"), manifest, 0o600); err != nil {
+		return err
+	}
+	prepared = true
+
+	for i, change := range changes {
+		if err := publishResourceChange(live, i, change); err != nil {
+			if rollbackErr := rollbackResourceChanges(live, changes[:i]); rollbackErr != nil {
+				return errors.Join(err, fmt.Errorf("rollback requires recovery: %w", rollbackErr))
+			}
+			return errors.Join(err, live.RemoveAll(resourceMigrationJournal))
+		}
+	}
+	return live.RemoveAll(resourceMigrationJournal)
+}
+
+// resourceJournalFile addresses a private file by its manifest position.
+func resourceJournalFile(phase string, index int) string {
+	return filepath.Join(resourceMigrationJournal, fmt.Sprintf("%s-%d", phase, index))
+}
+
+// writeResourceJournalFile prepares one verified backup or candidate under the Project journal.
+func writeResourceJournalFile(journal, source *os.Root, name, target string, expected resourceMigrationFile) error {
+	file, err := journal.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	state, err := captureResourceMigrationFile(source, name, file)
+	if err == nil && (!state.Exists || state.Digest != expected.Digest) {
+		err = fmt.Errorf("%s changed while preparing migration", name)
+	}
+	if err == nil {
+		err = file.Chmod(expected.Mode)
+	}
+	if err == nil {
+		err = file.Sync()
+	}
+	return errors.Join(err, file.Close())
+}
+
+// publishResourceChange compares the live file again immediately before its atomic mutation.
+func publishResourceChange(root *os.Root, index int, change resourceMigrationChange) error {
+	current, err := captureResourceMigrationFile(root, change.Path, nil)
+	if err != nil {
+		return err
+	}
+	if current != change.Before {
+		return fmt.Errorf("%s changed during migration", change.Path)
+	}
+	if !change.After.Exists {
+		return root.Remove(change.Path)
+	}
+	if err := root.MkdirAll(filepath.Dir(change.Path), 0o755); err != nil {
+		return err
+	}
+	return root.Rename(resourceJournalFile("after", index), change.Path)
+}
+
+// recoverResourceMigration restores the old source and layout after an interrupted publication.
+func recoverResourceMigration(root string) error {
+	projectRoot, err := os.OpenRoot(root)
+	if err != nil {
+		return err
+	}
+	defer projectRoot.Close()
+	source, err := projectRoot.ReadFile(filepath.Join(resourceMigrationJournal, "manifest.json"))
+	if err != nil {
+		return fmt.Errorf("read resource migration journal: %w", err)
+	}
+	var changes []resourceMigrationChange
+	if err := json.Unmarshal(source, &changes); err != nil {
+		return err
+	}
+	if len(changes) == 0 || changes[len(changes)-1].Path != ".goforj.yml" {
+		return fmt.Errorf("invalid resource migration journal")
+	}
+	if err := rollbackResourceChanges(projectRoot, changes); err != nil {
+		return err
+	}
+	return projectRoot.RemoveAll(resourceMigrationJournal)
+}
+
+// rollbackResourceChanges restores only files that still match the staged transaction.
+func rollbackResourceChanges(root *os.Root, changes []resourceMigrationChange) error {
+	for index := len(changes) - 1; index >= 0; index-- {
+		change := changes[index]
+		if !filepath.IsLocal(change.Path) || change.Path == "." || strings.HasPrefix(change.Path, resourceMigrationJournal) {
+			return fmt.Errorf("invalid resource migration journal path %q", change.Path)
+		}
+		current, err := captureResourceMigrationFile(root, change.Path, nil)
+		if err != nil {
+			return err
+		}
+		if current == change.Before {
+			continue
+		}
+		if current != change.After {
+			return fmt.Errorf("%s differs from both migration versions; preserve or reconcile it before recovery", change.Path)
+		}
+		if change.Before.Exists {
+			backup := resourceJournalFile("before", index)
+			before, err := captureResourceMigrationFile(root, backup, nil)
+			if err != nil {
+				return err
+			}
+			if before != change.Before {
+				return fmt.Errorf("invalid resource migration backup for %s", change.Path)
+			}
+			if err := root.Rename(backup, change.Path); err != nil {
+				return err
+			}
+		} else if err := root.Remove(change.Path); err != nil {
+			return err
+		}
+	}
+	return nil
+}

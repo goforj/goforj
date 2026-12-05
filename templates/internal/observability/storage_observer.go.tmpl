@@ -7,7 +7,7 @@ import (
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
 )
 
 // StorageObserver records storage operations through the configured observability sinks.

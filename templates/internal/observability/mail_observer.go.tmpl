@@ -5,7 +5,7 @@ import (
 	"context"
 
 	"{{.GoModuleName}}/internal/inspects"
-	"{{.GoModuleName}}/internal/mail"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "mail"}}"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}

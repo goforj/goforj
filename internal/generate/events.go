@@ -179,7 +179,7 @@ var eventLocalDrivers = []string{"inproc", "null"}
 
 // GenerateEventFiles writes event accessors whose runtime choices are bounded by the generated manifest.
 func GenerateEventFiles(projectDir string) (int, error) {
-	return generateEventFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateEventFiles)
 }
 
 // generateEventFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -223,34 +223,36 @@ func generateEventFiles(input generationInput) (int, error) {
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, EventsManagerPath), formattedManager)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(EventsManagerPath)), formattedManager)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, EventsAccessorsPath), formattedAccessors)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(EventsAccessorsPath)), formattedAccessors)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	changed, err = upgradeLegacyEventTransport(input.projectDir)
-	if err != nil {
-		return written, err
-	}
-	if changed {
-		written++
-	}
-	for _, name := range eventLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "events", name))
+	if !input.layout.Namespaced() {
+		changed, err = upgradeLegacyEventTransport(input.projectDir)
 		if err != nil {
 			return written, err
 		}
 		if changed {
 			written++
+		}
+		for _, name := range eventLegacyGeneratedFiles {
+			changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "events", name))
+			if err != nil {
+				return written, err
+			}
+			if changed {
+				written++
+			}
 		}
 	}
 	return written, nil
@@ -270,7 +272,7 @@ func upgradeLegacyEventTransport(projectDir string) (bool, error) {
 	if fmt.Sprintf("%x", sha256.Sum256(source)) != legacySHA {
 		return false, nil
 	}
-	replacement, err := templates.FS.ReadFile("internal/events/bus_transport.go.tmpl")
+	replacement, err := templates.FS.ReadFile("internal/resources/events/bus_transport.go.tmpl")
 	if err != nil {
 		return false, err
 	}

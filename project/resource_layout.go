@@ -1,6 +1,9 @@
 package project
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // ResourceLayout identifies the package layout used by every App in a Project.
 type ResourceLayout string
@@ -24,8 +27,35 @@ func (layout ResourceLayout) Validate() error {
 
 // PackagePath returns the slash-separated import suffix for a configured resource family.
 func (layout ResourceLayout) PackagePath(family string) string {
-	if layout == NamespacedResourceLayout {
+	if layout.Namespaced() {
 		return "internal/resources/" + family
 	}
 	return "internal/" + family
+}
+
+// Namespaced reports whether generated resource packages share the resources namespace.
+func (layout ResourceLayout) Namespaced() bool {
+	return layout == NamespacedResourceLayout
+}
+
+// ArtifactPath resolves a known resource artifact while retaining paths owned by other packages.
+func (layout ResourceLayout) ArtifactPath(flat string) string {
+	if !layout.Namespaced() {
+		return flat
+	}
+	relative, ok := strings.CutPrefix(flat, "internal/")
+	if !ok {
+		return flat
+	}
+	family, name, nested := strings.Cut(relative, "/")
+	for _, resource := range resourceCatalog {
+		if resource.PackageName == family {
+			result := layout.PackagePath(family)
+			if nested {
+				return result + "/" + name
+			}
+			return result
+		}
+	}
+	return flat
 }

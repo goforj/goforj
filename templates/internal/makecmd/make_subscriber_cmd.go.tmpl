@@ -128,6 +128,11 @@ func (c *SubscriberCmd) target() subscriberTarget {
 
 // writeSubscriberFile renders the subscriber implementation.
 func (c *SubscriberCmd) writeSubscriberFile(target subscriberTarget) error {
+{{if .ResourceLayout.Namespaced -}}
+	if err := validateBehaviorDestination(filepath.Dir(target.outputPath)); err != nil {
+		return err
+	}
+{{end -}}
 	if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
 		return err
 	}

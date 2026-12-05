@@ -48,8 +48,9 @@ func (cmd *TestRenderCmd) Run() error {
 	}
 
 	cfg := project.Config{
-		ProjectName:  "Test Render",
-		GoModuleName: "github.com/test/project",
+		ProjectName:    "Test Render",
+		ResourceLayout: project.NamespacedResourceLayout,
+		GoModuleName:   "github.com/test/project",
 		Dev: project.DevConfig{
 			Pre:               []project.DevTask{},
 			Down:              []project.DevTask{},

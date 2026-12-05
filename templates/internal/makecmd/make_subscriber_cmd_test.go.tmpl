@@ -13,7 +13,7 @@ func TestSubscriberCmdRemoveDeletesFileAndWiring(t *testing.T) {
 	writeMakeCmdTestFile(t, filepath.Join("wire", "inject_subscribers_app.go"), `package wire
 
 import (
-	"example.com/testapp/internal/events"
+	"example.com/testapp/{{.ResourceLayout.PackagePath "events"}}"
 	"github.com/goforj/wire"
 )
 
@@ -72,7 +72,7 @@ func TestSubscriberCmdUsesActiveApp(t *testing.T) {
 	writeMakeCmdTestFile(t, filepath.Join("app", "wire", "inject_subscribers_app.go"), `package wire
 
 import (
-	"example.com/testapp/internal/events"
+	"example.com/testapp/{{.ResourceLayout.PackagePath "events"}}"
 	"github.com/goforj/wire"
 )
 
@@ -91,7 +91,7 @@ func ProvideEventSubscribers(
 	writeMakeCmdTestFile(t, filepath.Join("app", "reporting", "wire", "inject_subscribers_app.go"), `package wire
 
 import (
-	"example.com/testapp/internal/events"
+	"example.com/testapp/{{.ResourceLayout.PackagePath "events"}}"
 	"github.com/goforj/wire"
 )
 

@@ -3,6 +3,7 @@ package generate
 import (
 	"bytes"
 	"fmt"
+	"github.com/goforj/goforj/project"
 	"go/format"
 	"os"
 	"path/filepath"
@@ -207,7 +208,7 @@ var queueLocalDrivers = []string{"null", "sync", "workerpool"}
 
 // GenerateQueueFiles writes queue accessors whose selectable transports are fixed by the generation snapshot.
 func GenerateQueueFiles(projectDir string) (int, error) {
-	return generateQueueFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateQueueFiles)
 }
 
 // generateQueueFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -251,27 +252,29 @@ func generateQueueFiles(input generationInput) (int, error) {
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, QueueManagerPath), formattedManager)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(QueueManagerPath)), formattedManager)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, QueueAccessorsPath), formattedAccessors)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(QueueAccessorsPath)), formattedAccessors)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	for _, name := range queueLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "queues", name))
-		if err != nil {
-			return written, err
-		}
-		if changed {
-			written++
+	if input.layout != project.NamespacedResourceLayout {
+		for _, name := range queueLegacyGeneratedFiles {
+			changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "queues", name))
+			if err != nil {
+				return written, err
+			}
+			if changed {
+				written++
+			}
 		}
 	}
 	return written, nil

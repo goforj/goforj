@@ -71,9 +71,9 @@ markdown:
   generated_files:
     intro: "The queue and storage generators update generated manager and accessor files."
     files:
-      - internal/queues/manager_gen.go
-      - internal/storages/accessors_gen.go
-      - internal/storages/manager_gen.go
+      - internal/resources/queues/manager_gen.go
+      - internal/resources/storages/accessors_gen.go
+      - internal/resources/storages/manager_gen.go
     note: "Do not edit generated queue or storage files by hand."
   manual_check: |
     The default `workerpool` driver is process-local, so start the combined App to keep the API and Jobs runtime together:
@@ -295,7 +295,7 @@ steps:
 
                 "github.com/goforj/queue"
 
-                "{{module}}/internal/queues"
+                "{{module}}/internal/resources/queues"
         )
 
         // GenerateJobTypeName is the stable queue identity shared by dispatchers and workers.
@@ -416,7 +416,7 @@ steps:
         import (
                 "context"
 
-                "{{module}}/internal/events"
+                "{{module}}/internal/resources/events"
                 "{{module}}/internal/notifications"
                 "{{module}}/internal/runtime"
         )
@@ -638,7 +638,7 @@ steps:
 
                 "github.com/goforj/queue"
 
-                "{{module}}/internal/queues"
+                "{{module}}/internal/resources/queues"
                 "{{module}}/internal/users"
         )
 

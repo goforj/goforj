@@ -8,8 +8,8 @@ import (
 
 	"github.com/goforj/null/v6"
 	"{{.GoModuleName}}/internal/appsettings"
-	"{{.GoModuleName}}/internal/caches"
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/models"
 	"{{.GoModuleName}}/internal/inspects"

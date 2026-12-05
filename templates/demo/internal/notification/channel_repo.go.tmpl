@@ -10,8 +10,8 @@ import (
 	"github.com/goforj/cache"
 	"github.com/goforj/crypt"
 	"github.com/goforj/str/v2"
-	"{{.GoModuleName}}/internal/caches"
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 	"gorm.io/gorm"
 )
 

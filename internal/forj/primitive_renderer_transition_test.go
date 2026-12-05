@@ -311,11 +311,11 @@ func primitiveRendererConfig(components project.Components) *project.Config {
 func primitiveResiduePaths(key project.ComponentKey) []string {
 	switch key {
 	case project.ComponentEvents:
-		return projectEventsResiduePaths()
+		return projectEventsResiduePaths("")
 	case project.ComponentStorage:
-		return projectStorageResiduePaths()
+		return projectStorageResiduePaths("")
 	case project.ComponentJobs:
-		return projectJobsResiduePaths()
+		return projectJobsResiduePaths("")
 	default:
 		panic("unsupported primitive component: " + string(key))
 	}

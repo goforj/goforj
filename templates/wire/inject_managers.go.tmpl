@@ -15,27 +15,27 @@ import (
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .Components.Search }}
  "{{.GoModuleName}}/{{.AppImportPath}}"
- "{{.GoModuleName}}/internal/searches"
+ "{{.GoModuleName}}/{{.ResourceLayout.PackagePath "searches"}}"
 {{- end }}
 
 {{- if .Components.Feature }}
-	"{{.GoModuleName}}/internal/features"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "features"}}"
 {{- end }}
 {{- if .Components.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
 {{- end }}
 {{- if .Components.Events }}
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/jobs"
 {{- end }}
 {{- if .Components.Notification }}
-	"{{.GoModuleName}}/internal/notifications"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "notifications"}}"
 {{- end }}
 {{- if .Components.Mail }}
-	"{{.GoModuleName}}/internal/mail"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "mail"}}"
 {{- end }}
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -44,10 +44,10 @@ import (
 	"{{.GoModuleName}}/internal/observability"
 {{- end }}
 {{- if .Components.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
 {{- end }}
 )
 

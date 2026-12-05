@@ -230,7 +230,7 @@ func TestStorageTemplatesExposeBackendDeleteCapabilities(t *testing.T) {
 		token string
 	}{
 		{path: "internal/lighthouse/ui/src/views/StorageView.vue", token: `v-if="entry.deletable !== false"`},
-		{path: "internal/storages/README.md.tmpl", token: "Dropbox supports file deletion only"},
+		{path: "internal/resources/storages/README.md.tmpl", token: "Dropbox supports file deletion only"},
 	} {
 		content, err := templatesFS.ReadFile(check.path)
 		if err != nil {
@@ -837,9 +837,9 @@ func testEventSharedExamples(t *testing.T) {
 			Components:        project.Components{Events: true},
 			ProjectComponents: project.Components{Events: true, DemoApp: demoEnabled},
 		}
-		topics := renderSharedTemplate(t, "internal/events/topics.go.tmpl", data)
-		assertFormattedGoTemplate(t, "internal/events/topics.go.tmpl", topics)
-		assertTemplateMarker(t, "internal/events/topics.go.tmpl", topics, "type MonitorDown struct", demoEnabled)
+		topics := renderSharedTemplate(t, "demo/internal/events/topics.go.tmpl", data)
+		assertFormattedGoTemplate(t, "demo/internal/events/topics.go.tmpl", topics)
+		assertTemplateMarker(t, "demo/internal/events/topics.go.tmpl", topics, "type MonitorDown struct", demoEnabled)
 	}
 
 	data := templateRenderConfig{
@@ -847,10 +847,10 @@ func testEventSharedExamples(t *testing.T) {
 		Components:        project.Components{Events: true},
 		ProjectComponents: project.Components{Events: true},
 	}
-	integration := renderSharedTemplate(t, "internal/events/bus_integration_test.go.tmpl", data)
-	assertFormattedGoTemplate(t, "internal/events/bus_integration_test.go.tmpl", integration)
-	assertTemplateMarker(t, "internal/events/bus_integration_test.go.tmpl", integration, "type inprocIntegrationEvent struct", true)
-	assertTemplateMarker(t, "internal/events/bus_integration_test.go.tmpl", integration, "MonitorDown", false)
+	integration := renderSharedTemplate(t, "internal/resources/events/bus_integration_test.go.tmpl", data)
+	assertFormattedGoTemplate(t, "internal/resources/events/bus_integration_test.go.tmpl", integration)
+	assertTemplateMarker(t, "internal/resources/events/bus_integration_test.go.tmpl", integration, "type inprocIntegrationEvent struct", true)
+	assertTemplateMarker(t, "internal/resources/events/bus_integration_test.go.tmpl", integration, "MonitorDown", false)
 }
 
 // testPrimitiveDashboardProjection verifies optional dashboard fragments remain valid JSON in both component states.

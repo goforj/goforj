@@ -63,8 +63,8 @@ markdown:
   generated_files:
     intro: "The cache generator updates:"
     files:
-      - internal/caches/accessors_gen.go
-      - internal/caches/manager_gen.go
+      - internal/resources/caches/accessors_gen.go
+      - internal/resources/caches/manager_gen.go
     note: "Do not edit generated cache files by hand."
   manual_check: |
     Run the HTTP server:
@@ -298,7 +298,7 @@ steps:
         import (
                 "github.com/goforj/cache"
 
-                "{{module}}/internal/caches"
+                "{{module}}/internal/resources/caches"
 
   - id: add-repository-providers
     title: Add Repository Providers

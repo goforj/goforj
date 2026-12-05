@@ -136,7 +136,7 @@ func TestGeneratedRequirementsPreserveConsumerConstraints(t *testing.T) {
 			if err := os.Chmod(filepath.Join(root, "go.mod"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Queue: true})
+			changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Queue: true}, "")
 			if err != nil || !changed {
 				t.Fatalf("changed=%v error=%v", changed, err)
 			}
@@ -157,7 +157,7 @@ func TestGeneratedRequirementsPreserveConsumerConstraints(t *testing.T) {
 			if err != nil || info.Mode().Perm() != 0o600 {
 				t.Fatalf("manifest permissions changed: %v %v", info, err)
 			}
-			if changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Queue: true}); err != nil || changed {
+			if changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Queue: true}, ""); err != nil || changed {
 				t.Fatalf("repeat changed=%v error=%v", changed, err)
 			}
 		})
@@ -207,7 +207,7 @@ func TestGeneratedRequirementsPreserveMissingRequirementReplacements(t *testing.
 					"high/driver.go":                 "package natsevents\n",
 				})
 				if seeded {
-					if changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Events: true}); changed || err != nil {
+					if changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Events: true}, ""); changed || err != nil {
 						t.Fatalf("replacement should resolve through tidy: changed=%v error=%v", changed, err)
 					}
 				}
@@ -277,7 +277,7 @@ func TestGeneratedRequirementsSelectionAndMissingManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, selection := range []GenerationSelection{{}, {Queue: true}, {Observability: true}} {
-		if changed, err := syncGeneratedModuleRequirements(root, selection); err != nil || changed {
+		if changed, err := syncGeneratedModuleRequirements(root, selection, ""); err != nil || changed {
 			t.Fatalf("disabled selection=%+v changed=%v error=%v", selection, changed, err)
 		}
 	}
@@ -287,7 +287,7 @@ func TestGeneratedRequirementsSelectionAndMissingManifest(t *testing.T) {
 	}
 	artifactRoot := t.TempDir()
 	writeModuleRequirementsFixture(t, artifactRoot, map[string]string{".env": "EVENTS_DRIVER=inproc\nEVENTS_SUPPORTED_DRIVERS=inproc\n"})
-	if changed, err := syncGeneratedModuleRequirements(artifactRoot, GenerationSelection{Events: true}); err != nil || changed {
+	if changed, err := syncGeneratedModuleRequirements(artifactRoot, GenerationSelection{Events: true}, ""); err != nil || changed {
 		t.Fatalf("missing manifest changed=%v error=%v", changed, err)
 	}
 	if _, err := os.Stat(filepath.Join(artifactRoot, "go.mod")); !os.IsNotExist(err) {
@@ -311,7 +311,7 @@ func TestGeneratedRequirementFailures(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			root := t.TempDir()
 			writeModuleRequirementsFixture(t, root, scenario.files)
-			if changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Queue: true}); err == nil || changed || !strings.Contains(err.Error(), scenario.want) {
+			if changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Queue: true}, ""); err == nil || changed || !strings.Contains(err.Error(), scenario.want) {
 				t.Fatalf("changed=%v error=%v want=%s", changed, err, scenario.want)
 			}
 		})
@@ -360,7 +360,7 @@ func TestGeneratedRequirementsResolveLongestModulePrefix(t *testing.T) {
 	writeModuleRequirementsFixture(t, root, map[string]string{
 		"internal/queues/manager_gen.go": "package queues\nimport (\n _ \"context\"\n _ \"example.com/user\"\n _ \"github.com/goforj/queue/queueconfig\"\n _ \"github.com/goforj/queue/driver/natsqueue\"\n)\n",
 	})
-	got, err := generatedModuleRequirements(root, GenerationSelection{Queue: true})
+	got, err := generatedModuleRequirements(root, GenerationSelection{Queue: true}, "")
 	want := []string{"github.com/goforj/queue", "github.com/goforj/queue/driver/natsqueue"}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("requirements=%v want=%v error=%v", got, want, err)
@@ -382,7 +382,7 @@ func TestGeneratedRequirementsReportWriteFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
-	if changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Queue: true}); changed || err == nil || !strings.Contains(err.Error(), "write generated module requirements") {
+	if changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Queue: true}, ""); changed || err == nil || !strings.Contains(err.Error(), "write generated module requirements") {
 		t.Fatalf("changed=%v error=%v", changed, err)
 	}
 }
@@ -402,7 +402,7 @@ var _ propagation.TextMapCarrier
 var _ trace.TracerProvider
 `,
 		})
-		changed, err := syncGeneratedModuleRequirements(root, selection)
+		changed, err := syncGeneratedModuleRequirements(root, selection, "")
 		want := selection.Queue || selection.Events
 		if err != nil || changed != want {
 			t.Fatalf("selection=%+v changed=%v want=%v error=%v", selection, changed, want, err)
@@ -413,7 +413,7 @@ var _ trace.TracerProvider
 				t.Fatalf("selection=%+v %s=%q", selection, module, versions[module])
 			}
 		}
-		if changed, err := syncGeneratedModuleRequirements(root, selection); err != nil || changed {
+		if changed, err := syncGeneratedModuleRequirements(root, selection, ""); err != nil || changed {
 			t.Fatalf("stable repeat selection=%+v changed=%v error=%v", selection, changed, err)
 		}
 	}

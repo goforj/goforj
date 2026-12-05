@@ -1,5 +1,7 @@
 package generate
 
+import "github.com/goforj/goforj/project"
+
 const (
 	// FeatureManagerPath identifies the generated feature configuration lifecycle.
 	FeatureManagerPath = "internal/features/manager_gen.go"
@@ -42,7 +44,7 @@ const (
 )
 
 // OutputPaths exposes the same selected output contracts used by generator publication and upgrade inspection.
-func OutputPaths(selection GenerationSelection) []string {
+func OutputPaths(selection GenerationSelection, layout project.ResourceLayout) []string {
 	var paths []string
 	for _, group := range []struct {
 		enabled bool
@@ -61,8 +63,15 @@ func OutputPaths(selection GenerationSelection) []string {
 		{selection.Observability, []string{ObservabilityTargetsPath}},
 	} {
 		if group.enabled {
-			paths = append(paths, group.paths...)
+			for _, path := range group.paths {
+				paths = append(paths, layout.ArtifactPath(path))
+			}
 		}
 	}
 	return paths
+}
+
+// outputPath resolves a selected artifact against the layout loaded for the generation run.
+func (input generationInput) outputPath(flatPath string) string {
+	return input.layout.ArtifactPath(flatPath)
 }

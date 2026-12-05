@@ -18,15 +18,15 @@ import (
 	"github.com/goforj/storage"
 {{- end }}
 {{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
 {{- end }}
 {{- if .ProjectComponents.HasDatabase }}
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 {{- end }}
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
 {{- end }}
 )
 

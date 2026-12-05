@@ -20,16 +20,16 @@ import (
 	{{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/alerts"
 	{{- end }}
-	cachespkg "{{.GoModuleName}}/internal/caches"
-	"{{.GoModuleName}}/internal/database"
-	"{{.GoModuleName}}/internal/events"
+	cachespkg "{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
 	{{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 	{{- end }}
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/models"
 	"{{.GoModuleName}}/internal/notification"
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
 	"{{.GoModuleName}}/internal/inspects"
 )
 

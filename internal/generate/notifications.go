@@ -52,7 +52,7 @@ func discoverNotificationNames(input generationInput) []string {
 
 // GenerateNotificationFiles captures the same environment boundary used by other resource generators.
 func GenerateNotificationFiles(projectDir string) (int, error) {
-	return generateNotificationFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateNotificationFiles)
 }
 
 // generateNotificationFiles publishes both artifacts only after validating the complete snapshot.
@@ -118,7 +118,7 @@ func generateNotificationFiles(input generationInput) (int, error) {
 	}
 	written := 0
 	for index, output := range outputs {
-		changed, err := writeGeneratedSource(filepath.Join(input.projectDir, output.path), bodies[index])
+		changed, err := writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(output.path)), bodies[index])
 		if err != nil {
 			return written, err
 		}

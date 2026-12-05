@@ -1,0 +1,146 @@
+package forj
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/goforj/goforj/project"
+)
+
+// TestResourceMigrationSeparatesMixedEventsAndMail protects owner imports and in-package references.
+func TestResourceMigrationSeparatesMixedEventsAndMail(t *testing.T) {
+	const module = "example.com/shop"
+	const eventbus = module + "/internal/resources/events"
+	eventNames := map[string]bool{"Manager": true, "Bus": true, "NewManager": true}
+	moves := resourceImportMoves(module, []string{"events", "mail", "caches"}, eventNames)
+	for _, test := range []struct {
+		name, source, fallback string
+		want                   []string
+	}{
+		{
+			name: "mixed events and existing alias",
+			source: `package billing
+import record "example.com/shop/internal/events"
+import "example.com/shop/internal/eventbus"
+func observe(v *record.Manager, payload record.Payment, a eventbus.App) record.Bus { return v.Default() }
+`,
+			want: []string{`record "example.com/shop/internal/events"`, `eventbus2 "example.com/shop/internal/resources/events"`, "payload record.Payment", "*eventbus2.Manager", "eventbus2.Bus"},
+		},
+		{
+			name: "same package references",
+			source: `package events
+func owner(manager *Manager) Bus { return manager.Default() }
+`,
+			fallback: eventbus,
+			want:     []string{`eventbus "example.com/shop/internal/resources/events"`, "*eventbus.Manager", "eventbus.Bus"},
+		},
+		{
+			name: "auth and resource mail",
+			source: `package wire
+import "example.com/shop/internal/auth"
+import "example.com/shop/internal/mail"
+func register(manager *mail.Manager) auth.Delivery { return mail.NewAuthDelivery(manager) }
+`,
+			want: []string{`"example.com/shop/internal/resources/mail"`, "*mail.Manager", "auth.NewAuthDelivery(manager)"},
+		},
+		{
+			name: "owner shadowing",
+			source: `package billing
+import "example.com/shop/internal/events"
+func record(payload events.Payment) {}
+func owner(events Custom) { events.Manager() }
+`,
+			want: []string{`"example.com/shop/internal/events"`, "events.Manager()"},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			result, err := rewriteResourceImports("owner.go", []byte(test.source), moves, test.fallback, eventNames)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, want := range test.want {
+				if !bytes.Contains(result, []byte(want)) {
+					t.Errorf("missing %q in:\n%s", want, result)
+				}
+			}
+			if strings.Count(string(result), `"example.com/shop/internal/auth"`) > 1 {
+				t.Fatalf("rewriting added a duplicate auth import:\n%s", result)
+			}
+		})
+	}
+}
+
+// TestResourceMigrationDeclinesAmbiguousImports verifies uncertainty produces a reviewable conflict.
+func TestResourceMigrationDeclinesAmbiguousImports(t *testing.T) {
+	moves := resourceImportMoves("example.com/shop", []string{"events"}, nil)
+	for _, name := range []string{".", "_"} {
+		source := []byte("package app\nimport " + name + " \"example.com/shop/internal/events\"\n")
+		if _, err := rewriteResourceImports("app.go", source, moves, "", nil); err == nil {
+			t.Fatalf("accepted %q import of the mixed package", name)
+		}
+	}
+}
+
+// TestResourceMigrationMarkerPreservesOwnerYAML verifies both legacy identities round-trip with owner settings intact.
+func TestResourceMigrationMarkerPreservesOwnerYAML(t *testing.T) {
+	tests := []struct{ before, after string }{
+		{"# Owner note\nrender: {components: []}\n", "# Owner note\nresource_layout: resources-v1\nrender: {components: []}\n"},
+		{"---\r\nrender: {components: []}\r\n", "---\r\nresource_layout: resources-v1\r\nrender: {components: []}\r\n"},
+		{"resource_layout: 'flat' # retained\nrender: {components: []}\n", "resource_layout: 'resources-v1' # retained\nrender: {components: []}\n"},
+	}
+	for _, test := range tests {
+		got, err := replaceResourceLayoutYAML([]byte(test.before))
+		if err != nil || string(got) != test.after {
+			t.Fatalf("marker rewrite = %q, %v; want %q", got, err, test.after)
+		}
+	}
+}
+
+// TestResourceMigrationPublicationChecksConcurrentEdits checks that a stale plan cannot advance the identity.
+func TestResourceMigrationPublicationChecksConcurrentEdits(t *testing.T) {
+	live, stage := t.TempDir(), t.TempDir()
+	writeResourceMigrationFixture(t, live, ".goforj.yml", "render: {components: []}\n")
+	writeResourceMigrationFixture(t, live, "app.go", "package shop\n")
+	initial, err := copyResourceMigrationProject(live, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeResourceMigrationFixture(t, stage, "app.go", "package shop\nvar Staged = true\n")
+	if err := writeResourceLayoutMarker(stage); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := resourceMigrationChanges(stage, initial, map[string]bool{"app.go": true, ".goforj.yml": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeResourceMigrationFixture(t, live, "app.go", "package shop\nvar Owner = true\n")
+	if err := publishResourceMigration(live, stage, changes); err == nil {
+		t.Fatal("published an obsolete migration")
+	}
+	config, err := project.LoadProjectConfigAt(live)
+	if err != nil || config.ResourceLayout != "" {
+		t.Fatalf("layout advanced without publication: %v, %v", config, err)
+	}
+	source, err := os.ReadFile(filepath.Join(live, "app.go"))
+	if err != nil || !strings.Contains(string(source), "Owner = true") {
+		t.Fatalf("owner edit lost: %s, %v", source, err)
+	}
+	if err := rejectPendingResourceMigration(live); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// writeResourceMigrationFixture creates only the files owned by a test Project.
+func writeResourceMigrationFixture(t *testing.T, root, name, contents string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}

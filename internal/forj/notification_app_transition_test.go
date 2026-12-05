@@ -98,7 +98,7 @@ func TestGenerateAppResourcesReconcilesLegacyManagers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := generate.OutputPaths(generate.GenerationSelection{Feature: test.feature, Notification: test.notification, Cache: test.feature || test.notification})
+			want := generate.OutputPaths(generate.GenerationSelection{Feature: test.feature, Notification: test.notification, Cache: test.feature || test.notification}, "")
 			if !slices.Equal(paths, want) {
 				t.Fatalf("paths=%v want=%v", paths, want)
 			}

@@ -28,16 +28,19 @@ import (
 	{{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/alerts"
 	{{- end }}
-	"{{.GoModuleName}}/internal/caches"
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 	"{{.GoModuleName}}/internal/events"
+	{{- if .ResourceLayout.Namespaced }}
+	eventbus "{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
+	{{- end }}
 	"{{.GoModuleName}}/internal/logger"
 	{{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 	{{- end }}
 	"{{.GoModuleName}}/internal/models"
 	"{{.GoModuleName}}/internal/notification"
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
 	"gorm.io/gorm"
 )
 
@@ -57,7 +60,7 @@ type Controller struct {
 	channelRepo      *notification.ChannelRepo
 	appSettingRepo   *appsettings.AppSettingRepo
 	alertDispatchEventRepo *models.AlertDispatchEventRepo
-	events           *events.Manager
+	events           *{{if .ResourceLayout.Namespaced}}eventbus{{else}}events{{end}}.Manager
 	{{- if .Components.Jobs }}
 	monitorCheck  *MonitorCheckJob
 	alertDispatch *alerts.DispatchJob
@@ -123,7 +126,7 @@ func NewController(
 	channelRepo *notification.ChannelRepo,
 	appSettingRepo *appsettings.AppSettingRepo,
 	alertDispatchEventRepo *models.AlertDispatchEventRepo,
-	events *events.Manager,
+	events *{{if .ResourceLayout.Namespaced}}eventbus{{else}}events{{end}}.Manager,
 	{{- if .Components.Jobs }}
 	monitorCheck *MonitorCheckJob,
 	alertDispatch *alerts.DispatchJob,

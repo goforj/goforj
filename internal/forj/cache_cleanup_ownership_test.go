@@ -34,7 +34,7 @@ func TestValidateCacheRenderTransitionRejectsUnmarkedCleanupArtifact(t *testing.
 // TestCleanupDisabledCacheGeneratedFilesRequiresAndRemovesMarkers verifies cleanup is independently safe and removes only marked output.
 func TestCleanupDisabledCacheGeneratedFilesRequiresAndRemovesMarkers(t *testing.T) {
 	t.Chdir(t.TempDir())
-	artifacts := cacheGeneratedCleanupArtifacts()
+	artifacts := cacheGeneratedCleanupArtifacts("")
 	for _, artifact := range artifacts {
 		writeCacheCleanupFixture(t, artifact.path, artifact.marker+"\n")
 	}
@@ -311,7 +311,7 @@ func TestLastCacheRemovalRejectsProjectOwnerDependencies(t *testing.T) {
 			if test.ownerPath != "" {
 				writePrimitiveRendererFile(t, test.ownerPath, test.ownerSource)
 			}
-			for _, artifact := range cacheGeneratedCleanupArtifacts() {
+			for _, artifact := range cacheGeneratedCleanupArtifacts("") {
 				writePrimitiveRendererFile(t, artifact.path, artifact.marker+"\n")
 			}
 			configBefore := readPrimitiveRendererFile(t, ".goforj.yml")

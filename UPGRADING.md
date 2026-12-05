@@ -4,6 +4,14 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 ## Unreleased
 
+### Internal resource packages
+
+New Projects put configured resource packages under `internal/resources`. For example, import `example.com/shop/internal/resources/caches` for the Cache manager. Domain events and subscribers can still live in `internal/events` or their owning domain packages.
+
+Existing Projects keep their current package paths. To migrate, stop the App and dev watcher, then run `forj resources:migrate` from the Project root. Review the listed file changes and resolve any ownership conflicts. Run `forj resources:migrate --apply` to repeat validation and publish the migration. The command builds the staged Project and records `resource_layout: resources-v1` after publication succeeds.
+
+If publication is interrupted, wait for the applying process to stop, then run `forj resources:migrate --recover` from the Project root. Recovery checks the current and saved file states before restoring the original layout. Physical database, queue, cache, search, and storage data keep their existing locations.
+
 ### Customized App launchers
 
 Standalone commands can stay under `cmd/`. If `forj render --plan` reports a conflict at `cmd/<name>/main.go`, that path belongs to a configured or discovered App. GoForj stops before rendering or removing the App. Move custom startup code into the App's registration or lifecycle files. If a standalone command shares the App's name, rename the command before rendering again.

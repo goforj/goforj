@@ -104,6 +104,7 @@ type resourceRenderState struct {
 
 // wireTool keeps Wire discovery and replacement scoped to one renderer invocation owner.
 type wireTool struct {
+	env      []string
 	mu       sync.Mutex
 	resolved bool
 	path     string
@@ -386,11 +387,19 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			return err
 		}
 		p.config = cfg
+		p.workspace.resourceLayout = cfg.ResourceLayout
 		p.removeLegacyQueueDriver = cfg.Render.HasLegacyQueueDriver()
 	} else {
-		p.config = &project.Config{
-			Render: project.RenderConfig{Components: input.components},
+		cfg, err := p.workspace.loadProjectConfig()
+		if err != nil && !os.IsNotExist(err) {
+			return err
 		}
+		if cfg == nil {
+			cfg = &project.Config{}
+		}
+		cfg.Render.Components = input.components
+		p.config = cfg
+		p.workspace.resourceLayout = cfg.ResourceLayout
 	}
 	if input.renderAll {
 		if err := p.prepareExample(&input); err != nil {
@@ -662,7 +671,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Cache Components Rendering",
 			enabled: projectComponents.Cache,
 			templates: []string{
-				"internal/caches/README.md.tmpl",
+				"internal/resources/caches/README.md.tmpl",
 				"internal/observability/cache_observer.go.tmpl",
 				"internal/observability/cache_observer_test.go.tmpl",
 				"internal/cmd/cache_shell_cmd.go.tmpl",
@@ -681,11 +690,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Events Components Rendering",
 			enabled: projectComponents.Events,
 			templates: []string{
-				"internal/events/event.go.tmpl",
-				"internal/events/topics.go.tmpl",
-				"internal/events/bus_transport.go.tmpl",
-				"internal/events/bus_integration_test.go.tmpl",
-				"internal/events/README.md.tmpl",
+				"internal/resources/events/event.go.tmpl",
+				"internal/resources/events/bus_transport.go.tmpl",
+				"internal/resources/events/bus_integration_test.go.tmpl",
+				"internal/resources/events/README.md.tmpl",
 				"internal/makecmd/make_event_cmd.go.tmpl",
 				"internal/makecmd/make_event_cmd_test.go.tmpl",
 				"internal/makecmd/make_subscriber_cmd.go.tmpl",
@@ -702,18 +710,18 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		},
 		{
 			title: "Search Components Rendering", enabled: projectComponents.Search,
-			templates: []string{"internal/searches/README.md.tmpl"},
+			templates: []string{"internal/resources/searches/README.md.tmpl"},
 		},
 		{
 			title:     "Feature Components Rendering",
 			enabled:   projectComponents.Feature,
-			templates: []string{"internal/features/README.md.tmpl"},
+			templates: []string{"internal/resources/features/README.md.tmpl"},
 		},
 		{
 			title:   "Storage Components Rendering",
 			enabled: projectComponents.Storage,
 			templates: []string{
-				"internal/storages/README.md.tmpl",
+				"internal/resources/storages/README.md.tmpl",
 				"internal/observability/storage_observer.go.tmpl",
 				"internal/observability/storage_observer_test.go.tmpl",
 			},
@@ -925,19 +933,19 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				return p.writeTemplates(templates)
 			},
 		},
-		{title: "Notification Components Rendering", enabled: projectComponents.Notification, templates: []string{"internal/notifications/README.md.tmpl"}},
+		{title: "Notification Components Rendering", enabled: projectComponents.Notification, templates: []string{"internal/resources/notifications/README.md.tmpl"}},
 		{
 			title:   "Mail Components Rendering",
 			enabled: projectComponents.Mail,
 			templates: []string{
-				"internal/mail/README.md.tmpl",
+				"internal/resources/mail/README.md.tmpl",
 			},
 		},
 		{
 			title:   "Auth Components Rendering",
 			enabled: projectComponents.Auth && projectComponents.HasDatabase(),
 			templates: []string{
-				"internal/mail/auth_delivery.go.tmpl",
+				"internal/auth/mail_delivery.go.tmpl",
 				"internal/auth/README.md.tmpl",
 				"internal/auth/controller.go.tmpl",
 				"internal/auth/delivery.go.tmpl",
@@ -1075,11 +1083,11 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Database Components Rendering",
 			enabled: projectComponents.HasDatabase(),
 			templates: append([]string{
-				"internal/database/connections.go.tmpl",
-				"internal/database/fingerprinting.go.tmpl",
-				"internal/database/gorm_log_writer.go.tmpl",
-				"internal/database/connections_test.go.tmpl",
-				"internal/database/fingerprinting_test.go.tmpl",
+				"internal/resources/database/connections.go.tmpl",
+				"internal/resources/database/fingerprinting.go.tmpl",
+				"internal/resources/database/gorm_log_writer.go.tmpl",
+				"internal/resources/database/connections_test.go.tmpl",
+				"internal/resources/database/fingerprinting_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",
 				"internal/cmd/db_shell_cmd_test.go.tmpl",
 				"internal/makecmd/make_model_cmd.go.tmpl",
@@ -1089,7 +1097,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/makecmd/repository_wire_test.go.tmpl",
 			}, func() []string {
 				if projectComponents.Metrics {
-					return []string{"internal/database/metrics_logger.go.tmpl"}
+					return []string{"internal/resources/database/metrics_logger.go.tmpl"}
 				}
 				return nil
 			}()...),
@@ -1151,7 +1159,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Job Components Rendering",
 			enabled: projectComponents.Jobs,
 			templates: []string{
-				"internal/queues/README.md.tmpl",
+				"internal/resources/queues/README.md.tmpl",
 				"internal/jobs/example_hello_job.go.tmpl",
 				"internal/jobs/example_hello_job_cmd.go.tmpl",
 				"internal/jobs/benchmark_run_cmd.go.tmpl",
@@ -1313,6 +1321,7 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		return err
 	}
 	p.config = cfg
+	p.workspace.resourceLayout = cfg.ResourceLayout
 	normalizeRenderComponents(&p.config.Render)
 	if err := p.config.Render.Components.ValidateRenderContract(); err != nil {
 		return err
@@ -1482,6 +1491,7 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 		return makeapp.RemoveResult{}, err
 	}
 	p.config = cfg
+	p.workspace.resourceLayout = cfg.ResourceLayout
 	discovery, err := projectlayout.Discover(p.workspace.discoveryRoot())
 	if err != nil {
 		return makeapp.RemoveResult{}, err
@@ -1651,9 +1661,9 @@ func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
 		removed  bool
 		residues []string
 	}{
-		{name: "Events", removed: before.Events && !after.Events, residues: projectEventsResiduePaths()},
-		{name: "Feature", removed: before.Feature && !after.Feature, residues: []string{filepath.Join("internal", "features")}},
-		{name: "Storage", removed: before.Storage && !after.Storage, residues: projectStorageResiduePaths()},
+		{name: "Events", removed: before.Events && !after.Events, residues: projectEventsResiduePaths(p.config.ResourceLayout)},
+		{name: "Feature", removed: before.Feature && !after.Feature, residues: []string{filepath.FromSlash(p.config.ResourceLayout.PackagePath("features"))}},
+		{name: "Storage", removed: before.Storage && !after.Storage, residues: projectStorageResiduePaths(p.config.ResourceLayout)},
 	}
 	for _, check := range checks {
 		if !check.removed {
@@ -3515,7 +3525,7 @@ func (p *ProjectRenderer) wireGenerateDirs() []string {
 func (p *ProjectRenderer) runWireCommand(wirePath string, dir string) ([]byte, error) {
 	cmd := exec.Command(wirePath)
 	cmd.Dir = p.workspace.path(dir)
-	cmd.Env = os.Environ()
+	cmd.Env = p.wire.env
 	output, err := cmd.CombinedOutput()
 	return output, p.workspace.logicalError(err)
 }
@@ -3558,7 +3568,7 @@ func (p *ProjectRenderer) runGenerateAppResources() ([]string, error) {
 	if err := p.runGenerateAll(); err != nil {
 		return nil, err
 	}
-	return generate.OutputPaths(generate.GenerationSelectionFromComponents(components)), nil
+	return generate.OutputPaths(generate.GenerationSelectionFromComponents(components), p.config.ResourceLayout), nil
 }
 
 // scaffoldDemoFrontend centralizes scaffold demo frontend behavior so callers follow the same contract.
@@ -4327,7 +4337,7 @@ func runtimeAppMetadataForAppFromApps(app project.App, apps []project.App) runti
 // writeTemplates renders ordinary templates to their conventional suffix-free destinations.
 func (p *ProjectRenderer) writeTemplates(tmpls []string) error {
 	for _, path := range tmpls {
-		dest := strings.TrimSuffix(path, ".tmpl")
+		dest := resourceTemplateDestination(p.config.ResourceLayout, path)
 		if err := p.renderTemplateFile(dest, path, p.config); err != nil {
 			return err
 		}

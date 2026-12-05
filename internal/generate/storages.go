@@ -3,6 +3,7 @@ package generate
 import (
 	"bytes"
 	"fmt"
+	"github.com/goforj/goforj/project"
 	"go/format"
 	"os"
 	"path/filepath"
@@ -218,7 +219,7 @@ var storageLocalDrivers = []string{"local"}
 
 // GenerateStorageFiles writes disk accessors whose selectable backends are fixed by the generation snapshot.
 func GenerateStorageFiles(projectDir string) (int, error) {
-	return generateStorageFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateStorageFiles)
 }
 
 // generateStorageFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -255,27 +256,29 @@ func generateStorageFiles(input generationInput) (int, error) {
 		return 0, fmt.Errorf("failed to format generated storage accessors: %w", err)
 	}
 	written := 0
-	changed, err := writeGeneratedSource(filepath.Join(input.projectDir, StorageManagerPath), formattedManager)
+	changed, err := writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(StorageManagerPath)), formattedManager)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, StorageAccessorsPath), formattedAccessors)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(StorageAccessorsPath)), formattedAccessors)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	for _, name := range storageLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "storages", name))
-		if err != nil {
-			return written, err
-		}
-		if changed {
-			written++
+	if input.layout != project.NamespacedResourceLayout {
+		for _, name := range storageLegacyGeneratedFiles {
+			changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "storages", name))
+			if err != nil {
+				return written, err
+			}
+			if changed {
+				written++
+			}
 		}
 	}
 	return written, nil

@@ -9,7 +9,7 @@ import (
 	"github.com/goforj/cache"
 	"github.com/goforj/str/v2"
 	"gorm.io/gorm"
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 )
 
 const authCacheTTL = 5 * time.Minute

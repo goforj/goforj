@@ -140,7 +140,7 @@ func validateRenderedComponentContracts(root string, config *project.Config, app
 	violations := make([]string, 0)
 	for _, contract := range renderedPrimitiveContracts {
 		enabled := projectComponents.Enabled(contract.key)
-		violations = append(violations, contract.validateProject(root, enabled, projectComponents.Grafana, directModules, environments)...)
+		violations = append(violations, contract.validateProject(root, config.ResourceLayout, enabled, projectComponents.Grafana, directModules, environments)...)
 		for _, app := range apps {
 			components := renderedAppComponents(config, app)
 			enabled := components.Enabled(contract.key)
@@ -156,9 +156,10 @@ func validateRenderedComponentContracts(root string, config *project.Config, app
 }
 
 // validateProject checks the shared package, environment, module, documentation, dashboard, and runtime surfaces for one primitive.
-func (contract renderedPrimitiveContract) validateProject(root string, enabled bool, grafanaEnabled bool, directModules map[string]bool, environments map[string]map[string]bool) []string {
+func (contract renderedPrimitiveContract) validateProject(root string, layout project.ResourceLayout, enabled bool, grafanaEnabled bool, directModules map[string]bool, environments map[string]map[string]bool) []string {
 	violations := make([]string, 0)
 	checkPath := func(path string, required bool, category string) {
+		path = layout.ArtifactPath(path)
 		exists, err := renderedPathExists(root, path)
 		if err != nil {
 			violations = append(violations, fmt.Sprintf("%s cannot inspect %s %s: %v", contract.label, category, path, err))

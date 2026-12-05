@@ -44,7 +44,7 @@ func TestFeatureAppCreationReconcilesLegacyResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range generate.OutputPaths(selection) {
+	for _, path := range generate.OutputPaths(selection, "") {
 		if !slices.Contains(result.Updated, path) {
 			t.Fatalf("App removal omitted reconciled resource artifact %s", path)
 		}

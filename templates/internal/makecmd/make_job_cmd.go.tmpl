@@ -138,6 +138,11 @@ var jobTmpl []byte
 
 // writeJobFile renders the job implementation into the jobs package.
 func (c *JobCmd) writeJobFile(structName, taskName, outputPath string) error {
+{{if .ResourceLayout.Namespaced -}}
+	if err := validateBehaviorDestination(filepath.Dir(outputPath)); err != nil {
+		return err
+	}
+{{end -}}
 	if err := os.MkdirAll(filepath.Dir(outputPath), os.ModePerm); err != nil {
 		return err
 	}
@@ -153,7 +158,11 @@ func (c *JobCmd) writeJobFile(structName, taskName, outputPath string) error {
 		"PackageName": generatedPackageName(c.OutputDir, "jobs"),
 		"StructName":  structName,
 		"TaskName":    taskName,
-		"ModulePath":  moduleName,
+        {{- if .ResourceLayout.Namespaced }}
+        "QueueImportPath": moduleName + "/{{.ResourceLayout.PackagePath "queues"}}",
+        {{- else }}
+        "ModulePath": moduleName,
+        {{- end }}
 		"QueueName":   c.queueName(),
 	})
 	if err != nil {

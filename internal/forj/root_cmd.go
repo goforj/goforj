@@ -49,6 +49,7 @@ type RootCmd struct {
 	ScenarioGenerateCmd       ScenarioGenerateCmd             `cmd:""`
 	ScenarioTestCmd           ScenarioTestCmd                 `cmd:""`
 	RenderCmd                 RenderCmd                       `cmd:""`
+	ResourceMigrationCmd      ResourceMigrationCmd            `cmd:""`
 	EnvInitCmd                EnvInitCmd                      `cmd:""`
 	EnvSetCmd                 EnvSetCmd                       `cmd:""`
 	EnvCheckCmd               EnvCheckCmd                     `cmd:""`

@@ -5,7 +5,7 @@ package wire
 
 import (
 	"github.com/goforj/wire"
-	"{{.GoModuleName}}/internal/events"
+	{{if .ResourceLayout.Namespaced}}eventbus {{end}}"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
 )
 
 // appSubscriberSet contains application-owned event subscriber providers.
@@ -18,7 +18,7 @@ type EventSubscribersReady struct{}
 
 // ProvideEventSubscribers registers application subscribers with configured event buses.
 func ProvideEventSubscribers(
-	eventManager *events.Manager,
+	eventManager *{{if .ResourceLayout.Namespaced}}eventbus{{else}}events{{end}}.Manager,
 ) (*EventSubscribersReady, error) {
 	_ = eventManager
 	return &EventSubscribersReady{}, nil

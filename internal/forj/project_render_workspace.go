@@ -9,14 +9,16 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/project"
 )
 
 // projectRenderWorkspace anchors one renderer invocation without changing process-wide working-directory state.
 type projectRenderWorkspace struct {
-	root      string
-	discovery *projectlayout.Discovery
+	root           string
+	resourceLayout project.ResourceLayout
+	discovery      *projectlayout.Discovery
 }
 
 // projectRenderLogicalError preserves boundary context while exposing only project-relative path details.
@@ -136,8 +138,17 @@ func (w projectRenderWorkspace) writeFileAtomically(path string, data []byte, mo
 
 // loadProjectConfig keeps configuration discovery on the invocation root and reports its conventional filename.
 func (w projectRenderWorkspace) loadProjectConfig() (*project.Config, error) {
+	if err := rejectPendingResourceMigration(w.root); err != nil {
+		return nil, err
+	}
 	config, err := project.LoadProjectConfigAt(w.path())
-	return config, w.logicalError(err)
+	if err != nil {
+		return nil, w.logicalError(err)
+	}
+	if err := generate.ValidateResourceLayout(w.root, config.ResourceLayout); err != nil {
+		return nil, w.logicalError(err)
+	}
+	return config, nil
 }
 
 // writeProjectConfig publishes the renderer-owned configuration through the workspace error boundary.
