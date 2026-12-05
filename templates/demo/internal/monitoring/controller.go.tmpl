@@ -299,7 +299,7 @@ func (c *Controller) MonitorStream(r web.Context, conn web.WebSocketConn) error 
 
 	var downSub io.Closer
 	err := subscribe(events.MonitorStatusChangedTopic, func(subscribeCtx stdcontext.Context) error {
-		sub, err := c.events.Default().WithContext(subscribeCtx).Subscribe(func(_ stdcontext.Context, payload events.MonitorStatusChanged) error {
+		sub, err := c.events.Default().Subscribe(subscribeCtx, func(_ stdcontext.Context, payload events.MonitorStatusChanged) error {
 			envelopeType := events.MonitorDownTopic
 			if normalizeLower(payload.Status) == "up" {
 				envelopeType = events.MonitorRecoveredTopic
@@ -332,7 +332,7 @@ func (c *Controller) MonitorStream(r web.Context, conn web.WebSocketConn) error 
 
 	var pollingSub io.Closer
 	err = subscribe(events.MonitorPollingTopic, func(subscribeCtx stdcontext.Context) error {
-		sub, err := c.events.Default().WithContext(subscribeCtx).Subscribe(func(_ stdcontext.Context, payload events.MonitorPolling) error {
+		sub, err := c.events.Default().Subscribe(subscribeCtx, func(_ stdcontext.Context, payload events.MonitorPolling) error {
 			return write(monitorStreamEnvelope{
 				Type:        events.MonitorPollingTopic,
 				MonitorID:   payload.MonitorID,
@@ -364,7 +364,7 @@ func (c *Controller) MonitorStream(r web.Context, conn web.WebSocketConn) error 
 
 func (c *Controller) Summary(r web.Context) error {
 	payload, err := cache.Remember[monitoringSummaryPayload](
-		c.caches.Default().WithContext(r.Context()),
+		r.Context(), c.caches.Default(),
 		c.summaryCacheKey(),
 		monitoringSummaryCacheTTL,
 		func() (monitoringSummaryPayload, error) {
@@ -2884,7 +2884,7 @@ func (c *Controller) publishMonitorDown(ctx stdcontext.Context, transition monit
 		DurationMs:   transition.DurationMs,
 		CheckedAt:    transition.CheckedAt.Format(time.RFC3339),
 	}
-	if err := c.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := c.events.Default().Publish(ctx, payload); err != nil {
 		c.logger.Debug().
 			Err(err).
 			Str("monitor_id", transition.MonitorID).
@@ -2904,7 +2904,7 @@ func (c *Controller) publishMonitorRecovered(ctx stdcontext.Context, transition 
 		DurationMs:  transition.DurationMs,
 		CheckedAt:   transition.CheckedAt.Format(time.RFC3339),
 	}
-	if err := c.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := c.events.Default().Publish(ctx, payload); err != nil {
 		c.logger.Debug().
 			Err(err).
 			Str("monitor_id", transition.MonitorID).

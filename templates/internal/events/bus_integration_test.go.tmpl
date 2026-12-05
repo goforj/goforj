@@ -26,7 +26,7 @@ func TestInprocBusIntegration(t *testing.T) {
 	t.Cleanup(func() { _ = bus.Close(context.Background()) })
 
 	received := make(chan string, 1)
-	sub, err := bus.WithContext(context.Background()).Subscribe(func(_ context.Context, payload inprocIntegrationEvent) error {
+	sub, err := bus.Subscribe(context.Background(), func(_ context.Context, payload inprocIntegrationEvent) error {
 		received <- payload.ID
 		return nil
 	})
@@ -35,7 +35,7 @@ func TestInprocBusIntegration(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = sub.Close() })
 
-	err = bus.WithContext(context.Background()).Publish(inprocIntegrationEvent{
+	err = bus.Publish(context.Background(), inprocIntegrationEvent{
 		ID: "event_1",
 	})
 	if err != nil {

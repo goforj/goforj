@@ -15,8 +15,8 @@ require (
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.10.2
 	github.com/goforj/atlas v0.4.14
-	github.com/goforj/cache v0.4.0
-	github.com/goforj/cache/cachecore v0.4.3
+	github.com/goforj/cache v0.6.0
+	github.com/goforj/cache/cachecore v0.6.0
 	github.com/goforj/console v0.2.0
 	github.com/goforj/crypt v1.2.0
 	github.com/goforj/env/v2 v2.6.1

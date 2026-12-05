@@ -50,17 +50,17 @@ go 1.26.0
 require (
 	github.com/klauspost/compress v1.20.5
 	golang.org/x/text v0.44.0
-	github.com/goforj/cache v0.4.0
-	github.com/goforj/cache/cachecore v0.4.3
-	github.com/goforj/cache/cachetest v0.4.3
-	github.com/goforj/cache/driver/dynamocache v0.4.3
-	github.com/goforj/cache/driver/memcachedcache v0.4.3
-	github.com/goforj/cache/driver/mysqlcache v0.4.3
-	github.com/goforj/cache/driver/natscache v0.4.3
-	github.com/goforj/cache/driver/postgrescache v0.4.3
-	github.com/goforj/cache/driver/rediscache v0.4.3
-	github.com/goforj/cache/driver/sqlcore v0.4.3
-	github.com/goforj/cache/driver/sqlitecache v0.4.3
+	github.com/goforj/cache v0.6.0
+	github.com/goforj/cache/cachecore v0.6.0
+	github.com/goforj/cache/cachetest v0.6.0
+	github.com/goforj/cache/driver/dynamocache v0.6.0
+	github.com/goforj/cache/driver/memcachedcache v0.6.0
+	github.com/goforj/cache/driver/mysqlcache v0.6.0
+	github.com/goforj/cache/driver/natscache v0.6.0
+	github.com/goforj/cache/driver/postgrescache v0.6.0
+	github.com/goforj/cache/driver/rediscache v0.6.0
+	github.com/goforj/cache/driver/sqlcore v0.6.0
+	github.com/goforj/cache/driver/sqlitecache v0.6.0
 	github.com/goforj/env/v2 v2.6.1
 	github.com/goforj/str/v2 v2.0.1
 )

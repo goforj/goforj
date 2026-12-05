@@ -2,6 +2,7 @@ package maintenance
 
 import (
 	{{- if .ProjectComponents.Cache }}
+	"context"
 	"crypto/sha256"
 	{{- end }}
 	"fmt"
@@ -124,7 +125,7 @@ func (s *State) Enabled() (bool, error) {
 		return snapshot.enabled, snapshot.err
 	}
 {{- if .ProjectComponents.Cache }}
-	value, found, err := s.store.GetString(s.cacheKey())
+	value, found, err := s.store.GetString(context.Background(), s.cacheKey())
 	if err != nil {
 		s.snapshot.Store(&stateSnapshot{err: err, checkedAt: time.Now()})
 		return false, err
@@ -144,7 +145,7 @@ func (s *State) Enable() error {
 		return nil
 	}
 {{- if .ProjectComponents.Cache }}
-	if err := s.store.SetString(s.cacheKey(), "enabled", maintenanceCacheTTL); err != nil {
+	if err := s.store.SetString(context.Background(), s.cacheKey(), "enabled", maintenanceCacheTTL); err != nil {
 		return err
 	}
 	s.invalidate(true)
@@ -161,7 +162,7 @@ func (s *State) Disable() error {
 		return nil
 	}
 {{- if .ProjectComponents.Cache }}
-	if err := s.store.Delete(s.cacheKey()); err != nil {
+	if err := s.store.Delete(context.Background(), s.cacheKey()); err != nil {
 		return err
 	}
 	s.invalidate(false)

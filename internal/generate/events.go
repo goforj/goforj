@@ -2,12 +2,15 @@ package generate
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"go/format"
+	"os"
 	"path/filepath"
 	"sort"
 	"text/template"
 
+	"github.com/goforj/goforj/templates"
 	"github.com/goforj/str/v2"
 )
 
@@ -234,6 +237,13 @@ func generateEventFiles(input generationInput) (int, error) {
 	if changed {
 		written++
 	}
+	changed, err = upgradeLegacyEventTransport(input.projectDir)
+	if err != nil {
+		return written, err
+	}
+	if changed {
+		written++
+	}
 	for _, name := range eventLegacyGeneratedFiles {
 		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "events", name))
 		if err != nil {
@@ -244,6 +254,27 @@ func generateEventFiles(input generationInput) (int, error) {
 		}
 	}
 	return written, nil
+}
+
+// upgradeLegacyEventTransport refreshes the old scaffold when it still matches the original template.
+func upgradeLegacyEventTransport(projectDir string) (bool, error) {
+	const legacySHA = "bc916f671ce266112fd10f03a3f8487d2496c9107e1a3c4867bd38e93009539e"
+	path := filepath.Join(projectDir, "internal", "events", "bus_transport.go")
+	source, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(source)) != legacySHA {
+		return false, nil
+	}
+	replacement, err := templates.FS.ReadFile("internal/events/bus_transport.go.tmpl")
+	if err != nil {
+		return false, err
+	}
+	return writeGeneratedSource(path, replacement)
 }
 
 // renderEventConfig derives imports and compiled choices from the same validated event-driver snapshot.
@@ -806,7 +837,7 @@ func driverKind(value Driver) eventscore.Driver {
 
 // eventsReadinessCheck binds readiness work to the caller's context before probing the transport.
 func eventsReadinessCheck(ctx context.Context, bus Bus) error {
-	return bus.WithContext(normalizeEventsContext(ctx)).Ready()
+	return bus.Ready(normalizeEventsContext(ctx))
 }
 
 // observedBus decorates any event transport with context-aware lifecycle telemetry.
@@ -814,7 +845,6 @@ type observedBus struct {
 	name     string
 	inner    Bus
 	observer Observer
-	ctx      context.Context
 }
 
 // observedSubscription emits one unsubscribe event even when callers close repeatedly.
@@ -851,28 +881,21 @@ func (b *observedBus) Driver() Driver {
 	return b.inner.Driver()
 }
 
-// Ready probes the underlying bus with the context bound to this wrapper.
-func (b *observedBus) Ready() error {
-	return b.inner.WithContext(b.context()).Ready()
-}
-
-// WithContext clones the wrapper so per-call context binding cannot mutate a shared bus.
-func (b *observedBus) WithContext(ctx context.Context) API {
-	clone := *b
-	clone.ctx = normalizeEventsContext(ctx)
-	return &clone
+// Ready probes the underlying bus with the caller context.
+func (b *observedBus) Ready(ctx context.Context) error {
+	return b.inner.Ready(ctx)
 }
 
 // Publish reports the delegated publish outcome and duration to the configured observer.
-func (b *observedBus) Publish(event any) error {
+func (b *observedBus) Publish(ctx context.Context, event any) error {
 	startedAt := time.Now()
 	topic := eventTopicLabel(event)
 	bus := eventBusLabel(b.name)
 	driver := b.inner.Driver()
-	ctx, finish := beginObservedEvent(b.context(), b.observer, "send", EventDeliveryEvent{Bus: bus, Topic: topic, Driver: driver})
+	ctx, finish := beginObservedEvent(normalizeEventsContext(ctx), b.observer, "send", EventDeliveryEvent{Bus: bus, Topic: topic, Driver: driver})
 	var err error
 	defer finishObservedEvent(finish, &err)
-	err = b.inner.WithContext(ctx).Publish(event)
+	err = b.inner.Publish(ctx, event)
 	b.observer.OnEventPublish(ctx, EventPublishEvent{
 		Bus:      bus,
 		Topic:    topic,
@@ -884,8 +907,8 @@ func (b *observedBus) Publish(event any) error {
 }
 
 // Subscribe instruments delivery and lifecycle notifications while preserving the handler's original signature.
-func (b *observedBus) Subscribe(handler any) (Subscription, error) {
-	ctx := b.context()
+func (b *observedBus) Subscribe(ctx context.Context, handler any) (Subscription, error) {
+	ctx = normalizeEventsContext(ctx)
 	wrappedHandler, topic, handlerName, err := wrapObservedHandler(handler, b.observer, b.name, b.inner.Driver())
 	if err != nil {
 		b.observer.OnEventSubscribe(ctx, EventSubscriptionEvent{
@@ -897,7 +920,7 @@ func (b *observedBus) Subscribe(handler any) (Subscription, error) {
 		})
 		return nil, err
 	}
-	sub, err := b.inner.WithContext(ctx).Subscribe(wrappedHandler)
+	sub, err := b.inner.Subscribe(ctx, wrappedHandler)
 	b.observer.OnEventSubscribe(ctx, EventSubscriptionEvent{
 		Bus:     eventBusLabel(b.name),
 		Topic:   topic,
@@ -917,14 +940,6 @@ func (b *observedBus) Subscribe(handler any) (Subscription, error) {
 		handler:  handlerName,
 		driver:   b.inner.Driver(),
 	}, nil
-}
-
-// context guarantees that observer callbacks and delegated calls always receive a usable context.
-func (b *observedBus) context() context.Context {
-	if b.ctx == nil {
-		return context.Background()
-	}
-	return b.ctx
 }
 
 // Start preserves the managed lifecycle behavior of the wrapped bus.

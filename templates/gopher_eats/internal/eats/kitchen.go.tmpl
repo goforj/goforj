@@ -103,7 +103,7 @@ func (k *Kitchen) cook(ctx context.Context, message queue.Message) error {
 	if err := pause(ctx, 2); err != nil {
 		return err
 	}
-	return k.service.bus.WithContext(ctx).Publish(Ready{Order: order})
+	return k.service.bus.Publish(ctx, Ready{Order: order})
 }
 
 // rememberOvenFault burns an order once per demo shift and bounds fault-injection memory.

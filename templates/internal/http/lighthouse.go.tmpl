@@ -431,7 +431,7 @@ func (r *LighthouseRuntime) cacheGetPayload(ctx context.Context, storeName strin
 	if key == "" {
 		return nil, fmt.Errorf("cache: key is required")
 	}
-	body, ok, err := cacheStore.WithContext(ctx).GetBytes(key)
+	body, ok, err := cacheStore.GetBytes(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -458,7 +458,7 @@ func (r *LighthouseRuntime) cacheDeletePayload(ctx context.Context, storeName st
 	if key == "" {
 		return nil, fmt.Errorf("cache: key is required")
 	}
-	if err := cacheStore.WithContext(ctx).Delete(key); err != nil {
+	if err := cacheStore.Delete(ctx, key); err != nil {
 		return nil, err
 	}
 	return map[string]any{
@@ -482,7 +482,7 @@ func (r *LighthouseRuntime) cacheSetPayload(ctx context.Context, storeName strin
 	if ttlSeconds > 0 {
 		ttl = time.Duration(ttlSeconds) * time.Second
 	}
-	if err := cacheStore.WithContext(ctx).SetBytes(key, data, ttl); err != nil {
+	if err := cacheStore.SetBytes(ctx, key, data, ttl); err != nil {
 		return nil, err
 	}
 	return map[string]any{

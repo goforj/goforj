@@ -14,14 +14,14 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-co-op/gocron/v2 v2.23.2
-	github.com/goforj/cache v0.4.0
-	github.com/goforj/cache/cachecore v0.4.3
-	github.com/goforj/cache/driver/rediscache v0.4.3
+	github.com/goforj/cache v0.6.0
+	github.com/goforj/cache/cachecore v0.6.0
+	github.com/goforj/cache/driver/rediscache v0.6.0
 	github.com/goforj/console v0.2.0
 	github.com/goforj/crypt v1.2.0
 	github.com/goforj/env/v2 v2.6.1
-	github.com/goforj/events v0.2.2
-	github.com/goforj/events/eventscore v0.2.2
+	github.com/goforj/events v0.3.0
+	github.com/goforj/events/eventscore v0.3.0
 	github.com/goforj/feature v0.1.1
 	github.com/goforj/httpclient v0.2.0
 	github.com/goforj/mail v0.3.1

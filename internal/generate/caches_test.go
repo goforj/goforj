@@ -94,23 +94,23 @@ func TestGeneratedAccessors(t *testing.T) {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
 
-	if err := mgr.Default().SetString("default", "alpha", 0); err != nil {
+	if err := mgr.Default().SetString(context.Background(), "default", "alpha", 0); err != nil {
 		t.Fatalf("default SetString returned error: %v", err)
 	}
-	if err := mgr.Sessions().SetString("session", "bravo", 0); err != nil {
+	if err := mgr.Sessions().SetString(context.Background(), "session", "bravo", 0); err != nil {
 		t.Fatalf("sessions SetString returned error: %v", err)
 	}
-	if err := mgr.Pages().SetString("page", "charlie", 0); err != nil {
+	if err := mgr.Pages().SetString(context.Background(), "page", "charlie", 0); err != nil {
 		t.Fatalf("pages SetString returned error: %v", err)
 	}
 
-	if got, ok, err := mgr.Default().GetString("default"); err != nil || !ok || got != "alpha" {
+	if got, ok, err := mgr.Default().GetString(context.Background(), "default"); err != nil || !ok || got != "alpha" {
 		t.Fatalf("default GetString = (%q, %v, %v), want (%q, true, nil)", got, ok, err, "alpha")
 	}
-	if got, ok, err := mgr.Sessions().GetString("session"); err != nil || !ok || got != "bravo" {
+	if got, ok, err := mgr.Sessions().GetString(context.Background(), "session"); err != nil || !ok || got != "bravo" {
 		t.Fatalf("sessions GetString = (%q, %v, %v), want (%q, true, nil)", got, ok, err, "bravo")
 	}
-	if _, ok, err := mgr.Pages().GetString("page"); err != nil || ok {
+	if _, ok, err := mgr.Pages().GetString(context.Background(), "page"); err != nil || ok {
 		t.Fatalf("pages GetString = (ok=%v, err=%v), want (false, nil)", ok, err)
 	}
 
@@ -135,7 +135,7 @@ func TestGeneratedAccessors(t *testing.T) {
 		}
 	}))
 
-	if _, ok, err := mgr.Sessions().GetString("session"); err != nil || !ok {
+	if _, ok, err := mgr.Sessions().GetString(context.Background(), "session"); err != nil || !ok {
 		t.Fatalf("observer get string = (ok=%v, err=%v), want (true, nil)", ok, err)
 	}
 	if len(observed) == 0 {
@@ -168,10 +168,10 @@ func TestGeneratedAccessorsFallbackWithoutRuntimeEnv(t *testing.T) {
 	if mgr.Pages() == nil {
 		t.Fatal("expected pages cache fallback")
 	}
-	if err := mgr.Sessions().SetString("session", "fallback", 0); err != nil {
+	if err := mgr.Sessions().SetString(context.Background(), "session", "fallback", 0); err != nil {
 		t.Fatalf("sessions fallback SetString returned error: %v", err)
 	}
-	if got, ok, err := mgr.Sessions().GetString("session"); err != nil || !ok || got != "fallback" {
+	if got, ok, err := mgr.Sessions().GetString(context.Background(), "session"); err != nil || !ok || got != "fallback" {
 		t.Fatalf("sessions fallback GetString = (%q, %v, %v), want (%q, true, nil)", got, ok, err, "fallback")
 	}
 }
@@ -224,7 +224,7 @@ func TestObserverChain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
-	if err := mgr.Sessions().SetString("session", "alpha", 0); err != nil {
+	if err := mgr.Sessions().SetString(context.Background(), "session", "alpha", 0); err != nil {
 		t.Fatalf("prime session cache: %v", err)
 	}
 
@@ -247,7 +247,7 @@ func TestObserverChain(t *testing.T) {
 		}
 	}))
 
-	if _, ok, err := mgr.Sessions().GetString("session"); err != nil || !ok {
+	if _, ok, err := mgr.Sessions().GetString(context.Background(), "session"); err != nil || !ok {
 		t.Fatalf("sessions GetString = (ok=%v, err=%v), want (true, nil)", ok, err)
 	}
 	if metricsOps != 1 {

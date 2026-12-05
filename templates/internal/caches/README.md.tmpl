@@ -216,7 +216,7 @@ forj cache --store sessions -- SCAN 0 MATCH 'session:*'
 ## Usage
 
 ```go
-err := app.Cache().SetString("health", "ok", 0)
+err := app.Cache().SetString(ctx, "health", "ok", 0)
 ```
 
 Resolve a named cache:
