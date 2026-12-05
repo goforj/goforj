@@ -86,12 +86,13 @@ var appHttpControllerSet = wire.NewSet(adminapp.NewReports)
 
 	failureEnv = testkit.WithEnvOverrides(isolatedEnv, map[string]string{"TESTKIT_REJECT_RESPONSE": "1"})
 	output, err = runAppTestkitCommand(t, dir, failureEnv, "go", "test", "./internal/testing/app", "-run", "^TestAppTestkitResponseFailure$")
-	if err == nil || strings.Contains(output, "fixture-confidential") {
+	if err == nil || strings.Contains(output, "fixture-confidential") || strings.Contains(output, "fixture confidential") || strings.Contains(output, "panic:") {
 		t.Fatalf("expected a redacted assertion failure, got %v\n%s", err, output)
 	}
 	for _, diagnosis := range []string{
 		"GET response status: got 200, want 201",
 		"HTTP test requests require a local path beginning with /",
+		"HTTP test request paths and queries must escape whitespace",
 		"encode HTTP request as JSON",
 		"GET response could not be decoded as *map[string]string",
 		"GET response exceeded the 1048576 byte capture limit",

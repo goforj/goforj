@@ -50,6 +50,9 @@ func (c *Client) PostJSON(target string, value any) *Response {
 // request dispatches a local route and records a bounded response.
 func (c *Client) request(method, target string, body io.Reader) *Response {
 	c.t.Helper()
+	if strings.ContainsAny(target, " \t\r\n") {
+		c.t.Fatal("HTTP test request paths and queries must escape whitespace")
+	}
 	u, err := url.ParseRequestURI(target)
 	if err != nil || !strings.HasPrefix(target, "/") || strings.HasPrefix(target, "//") || u.IsAbs() {
 		c.t.Fatal("HTTP test requests require a local path beginning with /")

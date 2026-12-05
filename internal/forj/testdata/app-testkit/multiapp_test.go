@@ -31,7 +31,7 @@ func TestAppTestkit(t *testing.T) {
 			}
 
 			admin.PostJSON("/reports", map[string]string{"title": title}).RequireStatus(http.StatusCreated)
-			response := admin.Get("/reports").RequireStatus(http.StatusOK)
+			response := admin.Get("/reports?title=hello%20world").RequireStatus(http.StatusOK)
 			if got := response.Header().Get("X-Admin"); got != "reports" {
 				t.Fatalf("middleware header = %q", got)
 			}
@@ -81,6 +81,9 @@ func TestAppTestkitResponseFailure(t *testing.T) {
 	})
 	t.Run("url", func(t *testing.T) {
 		app.New(t).Get("https://example.test/fixture-confidential")
+	})
+	t.Run("unescaped whitespace", func(t *testing.T) {
+		app.New(t).Get("/api/v1/hello?token=fixture confidential")
 	})
 	t.Run("encoding", func(t *testing.T) {
 		app.New(t).PostJSON("/reports", make(chan string))
