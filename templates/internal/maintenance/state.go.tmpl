@@ -53,7 +53,7 @@ type stateSnapshot struct {
 // NewState builds the configured maintenance backend.
 //
 // APP_MAINTENANCE_DRIVER selects the maintenance mechanism. When it is cache,
-// APP_MAINTENANCE_STORE selects one of the named stores generated under internal/caches;
+// APP_MAINTENANCE_STORE selects one of the named stores generated under {{.ResourceLayout.PackagePath "caches"}};
 // the selected store keeps its own CACHE_* driver and connection configuration.
 func NewState() (*State, error) {
 	driver := strings.ToLower(strings.TrimSpace(env.Get("APP_MAINTENANCE_DRIVER", driverMemory)))

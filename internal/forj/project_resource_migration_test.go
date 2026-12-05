@@ -2,8 +2,10 @@ package forj
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -129,7 +131,7 @@ func TestResourceMigrationPublicationChecksConcurrentEdits(t *testing.T) {
 	if err != nil || !strings.Contains(string(source), "Owner = true") {
 		t.Fatalf("owner edit lost: %s, %v", source, err)
 	}
-	if err := rejectPendingResourceMigration(live); err != nil {
+	if err := project.CheckResourceMigration(live); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -143,5 +145,60 @@ func writeResourceMigrationFixture(t *testing.T, root, name, contents string) {
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestResourceMigrationRecoveryRestoresModesAndIdentity simulates a process interruption after publication.
+func TestResourceMigrationRecoveryRestoresModesAndIdentity(t *testing.T) {
+	live, stage := t.TempDir(), t.TempDir()
+	const owner = "package shop\nconst Local = true\n"
+	writeResourceMigrationFixture(t, live, ".goforj.yml", "render: {components: []}\n")
+	writeResourceMigrationFixture(t, live, "app.go", owner)
+	initial, err := copyResourceMigrationProject(live, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeResourceMigrationFixture(t, stage, "app.go", "package shop\nconst Moved = true\n")
+	if err := writeResourceLayoutMarker(stage); err != nil {
+		t.Fatal(err)
+	}
+	changes, err := resourceMigrationChanges(stage, initial, map[string]bool{"app.go": true, ".goforj.yml": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := json.Marshal(changes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for index, change := range changes {
+		before, err := os.ReadFile(filepath.Join(live, change.Path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeResourceMigrationFixture(t, live, resourceJournalFile("before", index), string(before))
+		after, err := os.ReadFile(filepath.Join(stage, change.Path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeResourceMigrationFixture(t, live, change.Path, string(after))
+	}
+	writeResourceMigrationFixture(t, live, filepath.Join(project.ResourceMigrationJournal, "manifest.json"), string(manifest))
+	writeResourceMigrationFixture(t, live, filepath.Join(project.ResourceMigrationJournal, "pid"), strconv.Itoa(os.Getpid()))
+	if err := recoverResourceMigration(live); err == nil {
+		t.Fatal("recovery raced the applying process")
+	}
+	if err := os.Remove(filepath.Join(live, project.ResourceMigrationJournal, "pid")); err != nil {
+		t.Fatal(err)
+	}
+	if err := recoverResourceMigration(live); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := os.ReadFile(filepath.Join(live, "app.go"))
+	if err != nil || string(restored) != owner {
+		t.Fatalf("restored %q, %v", restored, err)
+	}
+	config, err := project.LoadProjectConfigAt(live)
+	if err != nil || config.ResourceLayout != "" {
+		t.Fatalf("layout was not restored: %v, %v", config, err)
 	}
 }

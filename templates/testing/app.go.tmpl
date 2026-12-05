@@ -10,7 +10,7 @@ import (
 
 	"{{.GoModuleName}}/{{.WireImportPath}}"
 {{- if .Components.DatabaseSQLite }}
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 	"{{.GoModuleName}}/migrations"
 {{- end }}
 	"{{.GoModuleName}}/internal/http"

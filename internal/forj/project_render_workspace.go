@@ -138,9 +138,6 @@ func (w projectRenderWorkspace) writeFileAtomically(path string, data []byte, mo
 
 // loadProjectConfig keeps configuration discovery on the invocation root and reports its conventional filename.
 func (w projectRenderWorkspace) loadProjectConfig() (*project.Config, error) {
-	if err := rejectPendingResourceMigration(w.root); err != nil {
-		return nil, err
-	}
 	config, err := project.LoadProjectConfigAt(w.path())
 	if err != nil {
 		return nil, w.logicalError(err)

@@ -1,7 +1,10 @@
 package project
 
 import (
+	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -58,4 +61,19 @@ func (layout ResourceLayout) ArtifactPath(flat string) string {
 		}
 	}
 	return flat
+}
+
+// ResourceMigrationJournal is reserved for an interrupted resource layout publication.
+const ResourceMigrationJournal = ".goforj-resource-migration"
+
+// CheckResourceMigration prevents Project mutations while a resource layout publication is pending.
+func CheckResourceMigration(root string) error {
+	_, err := os.Lstat(filepath.Join(root, ResourceMigrationJournal))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("a resource layout migration is pending; run forj resources:migrate --recover after the applying process stops")
 }

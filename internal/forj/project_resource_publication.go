@@ -18,8 +18,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-const resourceMigrationJournal = ".goforj-resource-migration"
-
 // resourceMigrationFile captures the exact file state used for compare-before-publication and rollback.
 type resourceMigrationFile struct {
 	Digest string
@@ -177,16 +175,6 @@ func resourceMigrationChanges(stage string, initial map[string]resourceMigration
 	return changes, nil
 }
 
-// rejectPendingResourceMigration keeps ordinary rendering away from an incomplete migration.
-func rejectPendingResourceMigration(root string) error {
-	if _, err := os.Lstat(filepath.Join(root, resourceMigrationJournal)); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	return fmt.Errorf("a resource layout migration is pending; run forj resources:migrate --recover after the applying process stops")
-}
-
 // publishResourceMigration reserves the Project journal and records old bytes before replacing any owner files.
 func publishResourceMigration(root, stage string, changes []resourceMigrationChange) error {
 	live, err := os.OpenRoot(root)
@@ -199,17 +187,17 @@ func publishResourceMigration(root, stage string, changes []resourceMigrationCha
 		return err
 	}
 	defer candidate.Close()
-	if err := live.Mkdir(resourceMigrationJournal, 0o700); err != nil {
+	if err := live.Mkdir(project.ResourceMigrationJournal, 0o700); err != nil {
 		return fmt.Errorf("reserve resource migration journal: %w", err)
 	}
 	prepared := false
 	defer func() {
 		if !prepared {
-			_ = live.RemoveAll(resourceMigrationJournal)
+			_ = live.RemoveAll(project.ResourceMigrationJournal)
 		}
 	}()
 
-	if err := live.WriteFile(filepath.Join(resourceMigrationJournal, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+	if err := live.WriteFile(filepath.Join(project.ResourceMigrationJournal, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
 		return err
 	}
 	for i, change := range changes {
@@ -238,7 +226,7 @@ func publishResourceMigration(root, stage string, changes []resourceMigrationCha
 	if err != nil {
 		return err
 	}
-	manifestPath := filepath.Join(resourceMigrationJournal, "manifest.json")
+	manifestPath := filepath.Join(project.ResourceMigrationJournal, "manifest.json")
 	if err := live.WriteFile(manifestPath+".tmp", manifest, 0o600); err != nil {
 		return err
 	}
@@ -252,15 +240,15 @@ func publishResourceMigration(root, stage string, changes []resourceMigrationCha
 			if rollbackErr := rollbackResourceChanges(live, changes[:i]); rollbackErr != nil {
 				return errors.Join(err, fmt.Errorf("rollback requires recovery: %w", rollbackErr))
 			}
-			return errors.Join(err, live.RemoveAll(resourceMigrationJournal))
+			return errors.Join(err, live.RemoveAll(project.ResourceMigrationJournal))
 		}
 	}
-	return live.RemoveAll(resourceMigrationJournal)
+	return live.RemoveAll(project.ResourceMigrationJournal)
 }
 
 // resourceJournalFile addresses a private file by its manifest position.
 func resourceJournalFile(phase string, index int) string {
-	return filepath.Join(resourceMigrationJournal, fmt.Sprintf("%s-%d", phase, index))
+	return filepath.Join(project.ResourceMigrationJournal, fmt.Sprintf("%s-%d", phase, index))
 }
 
 // writeResourceJournalFile prepares one verified backup or candidate under the Project journal.
@@ -310,7 +298,7 @@ func recoverResourceMigration(root string) error {
 		return err
 	}
 	defer projectRoot.Close()
-	owner, err := projectRoot.ReadFile(filepath.Join(resourceMigrationJournal, "pid"))
+	owner, err := projectRoot.ReadFile(filepath.Join(project.ResourceMigrationJournal, "pid"))
 	if err == nil {
 		pid, err := strconv.Atoi(string(owner))
 		if err != nil || pid <= 0 {
@@ -322,10 +310,10 @@ func recoverResourceMigration(root string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	source, err := projectRoot.ReadFile(filepath.Join(resourceMigrationJournal, "manifest.json"))
+	source, err := projectRoot.ReadFile(filepath.Join(project.ResourceMigrationJournal, "manifest.json"))
 	if errors.Is(err, os.ErrNotExist) && len(owner) > 0 {
 		// Publication starts only after the complete staged manifest is in place.
-		return projectRoot.RemoveAll(resourceMigrationJournal)
+		return projectRoot.RemoveAll(project.ResourceMigrationJournal)
 	}
 	if err != nil {
 		return fmt.Errorf("read resource migration journal: %w", err)
@@ -340,14 +328,14 @@ func recoverResourceMigration(root string) error {
 	if err := rollbackResourceChanges(projectRoot, changes); err != nil {
 		return err
 	}
-	return projectRoot.RemoveAll(resourceMigrationJournal)
+	return projectRoot.RemoveAll(project.ResourceMigrationJournal)
 }
 
 // rollbackResourceChanges restores only files that still match the staged transaction.
 func rollbackResourceChanges(root *os.Root, changes []resourceMigrationChange) error {
 	for index := len(changes) - 1; index >= 0; index-- {
 		change := changes[index]
-		if !filepath.IsLocal(change.Path) || change.Path == "." || strings.HasPrefix(change.Path, resourceMigrationJournal) {
+		if !filepath.IsLocal(change.Path) || change.Path == "." || strings.HasPrefix(change.Path, project.ResourceMigrationJournal) {
 			return fmt.Errorf("invalid resource migration journal path %q", change.Path)
 		}
 		if err := validateResourceMigrationParents(root, change.Path); err != nil {

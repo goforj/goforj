@@ -456,6 +456,9 @@ func LoadProjectConfig() (*Config, error) {
 
 // LoadProjectConfigAt loads project configuration without requiring callers to change process working directory.
 func LoadProjectConfigAt(root string) (*Config, error) {
+	if err := CheckResourceMigration(root); err != nil {
+		return nil, err
+	}
 	config := &ProjectConfig{}
 	configFile := filepath.Join(root, ".goforj.yml")
 	if _, err := os.Stat(configFile); os.IsNotExist(err) {

@@ -47,9 +47,6 @@ func (cmd *ResourceMigrationCmd) Run() error {
 
 // migrateResourceLayout verifies the whole candidate before advancing the recorded layout.
 func migrateResourceLayout(root string, apply bool, output io.Writer) error {
-	if err := rejectPendingResourceMigration(root); err != nil {
-		return err
-	}
 	config, err := project.LoadProjectConfigAt(root)
 	if err != nil {
 		return err
@@ -117,7 +114,7 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 			return walkErr
 		}
 		if entry.IsDir() {
-			if entry.Name() == ".git" || entry.Name() == "node_modules" || name == resourceMigrationJournal || name == "storage" {
+			if entry.Name() == ".git" || entry.Name() == "node_modules" || name == project.ResourceMigrationJournal || name == "storage" {
 				return fs.SkipDir
 			}
 			return os.MkdirAll(filepath.Join(stage, filepath.FromSlash(name)), 0o700)
@@ -396,8 +393,14 @@ func writeResourceLayoutMarker(stage string) error {
 
 // validateStagedResources builds the migrated tree with the Project's own module declarations.
 func validateStagedResources(root, stage string, changed map[string]bool) error {
-	if err := stageRelativeModuleReplacements(root, stage); err != nil {
+	modules, err := stagedResourceModules(stage)
+	if err != nil {
 		return err
+	}
+	for _, module := range modules {
+		if err := stageRelativeModuleReplacements(root, stage, module); err != nil {
+			return err
+		}
 	}
 	config, err := project.LoadProjectConfigAt(stage)
 	if err != nil {
@@ -429,11 +432,13 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 			changed[filepath.Join(dir, "wire_gen.go")] = true
 		}
 	}
-	build := exec.Command("go", "build", "-mod=readonly", "./...")
-	build.Dir = stage
-	build.Env = migrationGoEnvironment()
-	if output, err := build.CombinedOutput(); err != nil {
-		return fmt.Errorf("build migrated Project: %w\n%s", err, output)
+	for _, module := range modules {
+		build := exec.Command("go", "build", "-mod=readonly", "./...")
+		build.Dir = filepath.Join(stage, module)
+		build.Env = migrationGoEnvironment()
+		if output, err := build.CombinedOutput(); err != nil {
+			return fmt.Errorf("build migrated module %s: %w\n%s", module, err, output)
+		}
 	}
 	return nil
 }
@@ -443,9 +448,35 @@ func migrationGoEnvironment() []string {
 	return append(os.Environ(), "GOWORK=off")
 }
 
-// stageRelativeModuleReplacements resolves local replacements relative to the actual Project instead of staging.
-func stageRelativeModuleReplacements(root, stage string) error {
-	name := filepath.Join(stage, "go.mod")
+// stagedResourceModules finds Go modules whose source must compile before publication.
+func stagedResourceModules(stage string) ([]string, error) {
+	var modules []string
+	err := filepath.WalkDir(stage, func(name string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() && entry.Name() == "vendor" {
+			return filepath.SkipDir
+		}
+		if entry.Type().IsRegular() && entry.Name() == "go.mod" {
+			relative, err := filepath.Rel(stage, filepath.Dir(name))
+			if err != nil {
+				return err
+			}
+			modules = append(modules, relative)
+		}
+		return nil
+	})
+	sort.Strings(modules)
+	if err == nil && (len(modules) == 0 || modules[0] != ".") {
+		return nil, fmt.Errorf("resource migration requires a Project go.mod")
+	}
+	return modules, err
+}
+
+// stageRelativeModuleReplacements resolves local replacements against the real module and maps in-Project paths to staging.
+func stageRelativeModuleReplacements(root, stage, moduleDir string) error {
+	name := filepath.Join(stage, moduleDir, "go.mod")
 	source, err := os.ReadFile(name)
 	if err != nil {
 		return err
@@ -456,12 +487,18 @@ func stageRelativeModuleReplacements(root, stage string) error {
 	}
 	changed := false
 	for _, replacement := range append([]*modfile.Replace(nil), module.Replace...) {
-		if replacement.New.Version != "" || filepath.IsAbs(replacement.New.Path) {
+		if replacement.New.Version != "" {
 			continue
 		}
-		target := filepath.Join(root, filepath.FromSlash(replacement.New.Path))
+		target := filepath.FromSlash(replacement.New.Path)
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(root, moduleDir, target)
+		}
 		if relative, err := filepath.Rel(root, target); err == nil && filepath.IsLocal(relative) {
 			target = filepath.Join(stage, relative)
+		}
+		if filepath.ToSlash(target) == replacement.New.Path {
+			continue
 		}
 		if err := module.AddReplace(replacement.Old.Path, replacement.Old.Version, filepath.ToSlash(target), ""); err != nil {
 			return err

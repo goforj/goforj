@@ -8,7 +8,7 @@ import (
 	"github.com/goforj/wire"
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 {{- if .Components.DatabaseSQLite }}
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
 {{- end }}
 	"{{.GoModuleName}}/internal/http"
 	"{{.GoModuleName}}/internal/inspects"
