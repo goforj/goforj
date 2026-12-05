@@ -1424,7 +1424,7 @@ func runTempModuleTidy(dir string) error {
 }
 
 func ensureDbconnsStub(dir string) error {
-	path := filepath.Join(dir, "internal", "database", "connections.go")
+	path := filepath.Join(dir, "internal", "resources", "database", "connections.go")
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	}

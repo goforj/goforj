@@ -1106,7 +1106,7 @@ func loadCacheManagerFixture(t *testing.T) []byte {
 	if !ok {
 		t.Fatal("unable to resolve test file path")
 	}
-	fixturePath := filepath.Join(filepath.Dir(currentFile), "..", "internal", "forj", "internal", "resources", "caches", "manager_gen.go")
+	fixturePath := filepath.Join(filepath.Dir(currentFile), "..", "internal", "forj", "internal", "caches", "manager_gen.go")
 	content, err := os.ReadFile(fixturePath)
 	if err != nil {
 		t.Fatalf("read cache manager fixture: %v", err)
@@ -1121,7 +1121,7 @@ func loadStorageManagerFixture(t *testing.T) []byte {
 	if !ok {
 		t.Fatal("unable to resolve test file path")
 	}
-	fixturePath := filepath.Join(filepath.Dir(currentFile), "..", "internal", "forj", "internal", "resources", "storages", "manager_gen.go")
+	fixturePath := filepath.Join(filepath.Dir(currentFile), "..", "internal", "forj", "internal", "storages", "manager_gen.go")
 	content, err := os.ReadFile(fixturePath)
 	if err != nil {
 		t.Fatalf("read storage manager fixture: %v", err)

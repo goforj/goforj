@@ -125,6 +125,9 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 			}
 			return os.MkdirAll(filepath.Join(stage, filepath.FromSlash(name)), 0o700)
 		}
+		if entry.Type()&os.ModeSymlink != 0 && strings.HasSuffix(name, ".go") {
+			return fmt.Errorf("cannot migrate symlinked Go source %s; replace the link with a regular file before migrating", name)
+		}
 		if !entry.Type().IsRegular() {
 			// Never dereference a Project symlink in staging.
 			return nil
@@ -232,6 +235,7 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 		if err != nil {
 			return err
 		}
+		updated = migrateMakerDatabaseStub(filepath.ToSlash(relative), updated)
 		if !bytes.Equal(source, updated) {
 			if err := os.WriteFile(name, updated, 0o600); err != nil {
 				return err
@@ -251,6 +255,20 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 	}
 	changed[".goforj.yml"] = true
 	return changed, nil
+}
+
+// migrateMakerDatabaseStub updates only the known model test fixture path and preserves owner changes.
+func migrateMakerDatabaseStub(name string, source []byte) []byte {
+	switch name {
+	case "internal/makecmd/make_model_mysql_integration_test.go",
+		"internal/makecmd/make_model_postgres_integration_test.go",
+		"internal/makecmd/make_model_sqlite_integration_test.go":
+		return bytes.Replace(source,
+			[]byte(`filepath.Join(dir, "internal", "database", "connections.go")`),
+			[]byte(`filepath.Join(dir, "internal", "resources", "database", "connections.go")`), 1)
+	default:
+		return source
+	}
 }
 
 // renameMigratedEventPackage updates the bus's package clause while preserving owner edits.

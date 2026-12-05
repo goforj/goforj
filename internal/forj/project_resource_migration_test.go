@@ -3,6 +3,7 @@ package forj
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -158,6 +159,60 @@ func TestResourceMigrationMarkerPreservesOwnerYAML(t *testing.T) {
 		got, err := replaceResourceLayoutYAML([]byte(test.before))
 		if err != nil || string(got) != test.after {
 			t.Fatalf("marker rewrite = %q, %v; want %q", got, err, test.after)
+		}
+	}
+}
+
+// TestResourceMigrationRejectsSymlinkedGoSource verifies staging cannot hide live Go source.
+func TestResourceMigrationRejectsSymlinkedGoSource(t *testing.T) {
+	root := t.TempDir()
+	const config = "render: {components: []}\n"
+	writeResourceMigrationFixture(t, root, ".goforj.yml", config)
+	writeResourceMigrationFixture(t, root, "owner.txt", "package shop\n")
+	if err := os.Symlink("owner.txt", filepath.Join(root, "owner.go")); err != nil {
+		t.Skipf("cannot create symlinks: %v", err)
+	}
+	err := migrateResourceLayout(root, true, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "symlinked Go source owner.go") {
+		t.Fatalf("migration of symlinked Go source: %v", err)
+	}
+	source, err := os.ReadFile(filepath.Join(root, ".goforj.yml"))
+	if err != nil || string(source) != config {
+		t.Fatalf("project configuration after rejected migration = %q, %v", source, err)
+	}
+	if err := project.CheckResourceMigration(root); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStageResourceMigrationUpdatesMakerDatabaseStubs keeps tagged model tests usable after migration.
+func TestStageResourceMigrationUpdatesMakerDatabaseStubs(t *testing.T) {
+	root := t.TempDir()
+	writeResourceMigrationFixture(t, root, ".goforj.yml", "render: {components: []}\n")
+	const legacy = `package makecmd
+
+import "path/filepath"
+
+// Owner test note.
+func stub(dir string) string {
+	return filepath.Join(dir, "internal", "database", "connections.go")
+}
+`
+	var fixtures []string
+	for _, driver := range []string{"mysql", "postgres", "sqlite"} {
+		name := filepath.Join("internal", "makecmd", "make_model_"+driver+"_integration_test.go")
+		fixtures = append(fixtures, name)
+		writeResourceMigrationFixture(t, root, name, legacy)
+	}
+	changed, err := stageResourceMigration(root, project.Config{GoModuleName: "example.com/shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range fixtures {
+		source, err := os.ReadFile(filepath.Join(root, name))
+		want := strings.Replace(legacy, `"internal", "database"`, `"internal", "resources", "database"`, 1)
+		if err != nil || string(source) != want || !changed[name] {
+			t.Errorf("migrated %s = %q, %v, changed = %v", name, source, err, changed[name])
 		}
 	}
 }
