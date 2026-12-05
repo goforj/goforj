@@ -72,7 +72,7 @@ GoForj and generated Apps retain Go 1.26. The all-driver Cache integration fixtu
 
 Security exceptions must be narrow, owned, expiring, and machine-checkable. A vulnerability exception must bind an advisory to the expected dependency and exact package or package prefix. New findings, expanded reachability, scanner errors, and expired entries must fail the workflow.
 
-The current `goforj` govulncheck exceptions cover two Docker daemon advisories. GoForj imports client-side packages and does not embed the affected daemon behavior. Both records expire on December 4, 2026 and are owned by `@cmilesio`.
+GoForj retired the two Docker daemon exceptions when they expired on December 4, 2026. The checked Go modules use the Moby API and client modules.
 
 An exception is not a permanent acceptance. Review it when the upstream project publishes a fix, the dependency graph changes, a new package path becomes reachable, or its expiry approaches.
 
