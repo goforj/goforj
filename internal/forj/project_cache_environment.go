@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/internal/resourceenv"
 	"github.com/goforj/goforj/project"
 )
@@ -14,7 +13,7 @@ import (
 // cacheOwnerEnvironmentDependency finds owner Cache assignments that generated cleanup cannot safely claim.
 func (p *ProjectRenderer) cacheOwnerEnvironmentDependency(components project.Components, disabledApps []project.App, ignoredApps []project.App) (string, string, error) {
 	ignored := cacheTransitionAppNames(ignoredApps)
-	runtimeApps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)
+	runtimeApps := p.workspace.runtimeApps(p.config)
 	paths, err := p.workspace.cacheOwnerEnvironmentPaths()
 	if err != nil {
 		return "", "", err

@@ -109,7 +109,7 @@ func (p *ProjectRenderer) validateCacheRenderTransition(components project.Compo
 // cacheDisabledApps returns only Apps whose generated Cache API is being removed by the prospective component contract.
 func (p *ProjectRenderer) cacheDisabledApps(ignoredApps []project.App) []project.App {
 	ignored := cacheTransitionAppNames(ignoredApps)
-	apps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)
+	apps := p.workspace.runtimeApps(p.config)
 	disabled := make([]project.App, 0, len(apps))
 	for _, app := range apps {
 		if ignored[app.Name] || appRenderComponents(p.config, app).Cache {
@@ -155,7 +155,7 @@ func (p *ProjectRenderer) validateEventsRenderTransition(projectComponents proje
 			}
 		}
 	}
-	for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, app := range p.workspace.runtimeApps(p.config) {
 		if err := p.workspace.validateLegacyEventOwnerSource(app); err != nil {
 			return err
 		}
@@ -205,7 +205,7 @@ func (p *ProjectRenderer) validateStorageRenderTransition(projectComponents proj
 			}
 		}
 	}
-	for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, app := range p.workspace.runtimeApps(p.config) {
 		if appRenderComponents(p.config, app).Storage {
 			continue
 		}
@@ -232,7 +232,7 @@ func (p *ProjectRenderer) validateJobsRenderTransition(projectComponents project
 			return fmt.Errorf("cannot disable Jobs while %s exists; automatic Jobs removal is not supported", path)
 		}
 	}
-	for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, app := range p.workspace.runtimeApps(p.config) {
 		if appRenderComponents(p.config, app).Jobs {
 			continue
 		}
@@ -634,7 +634,7 @@ func (p *ProjectRenderer) validateFeatureRenderTransition(components project.Com
 			}
 		}
 	}
-	for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, app := range p.workspace.runtimeApps(p.config) {
 		if appRenderComponents(p.config, app).Feature {
 			continue
 		}
@@ -701,7 +701,7 @@ func (p *ProjectRenderer) validateNotificationRenderTransition(components projec
 			return fmt.Errorf("cannot disable Notifications while %s exists; automatic Notifications removal is not supported", path)
 		}
 	}
-	for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, app := range p.workspace.runtimeApps(p.config) {
 		if appRenderComponents(p.config, app).Notification {
 			continue
 		}
@@ -790,7 +790,7 @@ func (p *ProjectRenderer) validateSearchRenderTransition(components project.Comp
 			return fmt.Errorf("cannot disable Search while %s owns generated resources; move application definitions and remove Search resources explicitly before rendering", path)
 		}
 	}
-	for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, app := range p.workspace.runtimeApps(p.config) {
 		if appRenderComponents(p.config, app).Search {
 			continue
 		}

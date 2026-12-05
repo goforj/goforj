@@ -172,34 +172,8 @@ func discoverConventionalAppNames(root string, files discoveryFiles) (map[string
 		}
 	}
 
-	commandRoot := rootedPath(root, "cmd")
-	entries, err := readDirectory(commandRoot, files)
-	if err != nil && !os.IsNotExist(err) {
-		recordError(fmt.Errorf("discover Apps in %s: %w", commandRoot, err))
-	}
-	if err == nil {
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			name := entry.Name()
-			if name == project.DefaultAppName || !project.IsSafeAppName(name) || project.IsReservedAppName(name) {
-				continue
-			}
-			app := project.AppForName(name)
-			marker := Entrypoint(root, app)
-			generated, err := hasGeneratedAppLauncher(marker, app, files)
-			if err != nil {
-				recordError(fmt.Errorf("inspect App marker %s: %w", marker, err))
-			}
-			if generated {
-				names[name] = struct{}{}
-			}
-		}
-	}
-
 	appRoot := rootedPath(root, "app")
-	entries, err = readDirectory(appRoot, files)
+	entries, err := readDirectory(appRoot, files)
 	if err != nil && !os.IsNotExist(err) {
 		recordError(fmt.Errorf("discover Apps in %s: %w", appRoot, err))
 	}
@@ -221,6 +195,36 @@ func discoverConventionalAppNames(root string, files discoveryFiles) (map[string
 			}
 		}
 	}
+
+	commandRoot := rootedPath(root, "cmd")
+	entries, err = readDirectory(commandRoot, files)
+	if err != nil && !os.IsNotExist(err) {
+		recordError(fmt.Errorf("discover Apps in %s: %w", commandRoot, err))
+	}
+	if err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if name == project.DefaultAppName || !project.IsSafeAppName(name) || project.IsReservedAppName(name) {
+				continue
+			}
+			if _, known := names[name]; known {
+				continue
+			}
+			app := project.AppForName(name)
+			marker := Entrypoint(root, app)
+			generated, err := hasGeneratedAppLauncher(marker, app, files)
+			if err != nil {
+				recordError(fmt.Errorf("inspect App marker %s: %w", marker, err))
+			}
+			if generated {
+				names[name] = struct{}{}
+			}
+		}
+	}
+
 	return names, discoveryErr
 }
 

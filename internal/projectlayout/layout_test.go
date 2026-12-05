@@ -144,6 +144,32 @@ func TestDiscoverUsesConventionalOwnershipMarkers(t *testing.T) {
 	}
 }
 
+// TestDiscoverSkipsLauncherReadsForComposedApps verifies launcher inspection is only a fallback for discovery.
+func TestDiscoverSkipsLauncherReadsForComposedApps(t *testing.T) {
+	root := t.TempDir()
+	writeLayoutTestFile(t, filepath.Join(root, "app", "billing", "routes.go"))
+	composedLauncher := filepath.Join(root, "cmd", "billing", "main.go")
+	writeLayoutTestFile(t, composedLauncher)
+	writeLayoutTestLauncher(t, root, "reporting")
+
+	discovery, err := discover(root, discoveryFiles{
+		stat: os.Stat, readDir: os.ReadDir,
+		readFile: func(path string) ([]byte, error) {
+			if path == composedLauncher {
+				t.Fatalf("discovery read a launcher for an App already identified by composition: %s", path)
+			}
+			return os.ReadFile(path)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []project.App{project.DefaultNamedApp("billing"), project.DefaultNamedApp("reporting")}
+	if apps := discovery.NamedApps(); !reflect.DeepEqual(apps, want) {
+		t.Fatalf("discovered Apps = %v, want %v", apps, want)
+	}
+}
+
 // TestAppInventoriesKeepTheirDistinctSources verifies render/dev discovery stays physical while runtime inventory includes configured and pending Apps.
 func TestAppInventoriesKeepTheirDistinctSources(t *testing.T) {
 	root := t.TempDir()

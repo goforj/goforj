@@ -32,8 +32,11 @@ func AppLauncherAt(name string) (project.App, bool) {
 // Formatting changes are harmless. Additional code, comments, and directives
 // require the owner to reconcile the file before rendering.
 func GeneratedAppLauncher(source []byte, module string, app project.App) bool {
+	if module == "" {
+		return false
+	}
 	formatted, err := format.Source(source)
-	if err != nil || module == "" {
+	if err != nil {
 		return false
 	}
 	for _, webUI := range []bool{false, true} {

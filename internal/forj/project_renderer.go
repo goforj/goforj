@@ -396,7 +396,12 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		if err := p.prepareExample(&input); err != nil {
 			return err
 		}
-		if err := p.validateAppLaunchers(projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)); err != nil {
+		discovery, err := p.workspace.discoverApps()
+		if err != nil {
+			return fmt.Errorf("discover Apps for render: %w", p.workspace.logicalError(err))
+		}
+		p.workspace.discovery = &discovery
+		if err := p.validateAppLaunchers(p.workspace.runtimeApps(p.config)); err != nil {
 			return err
 		}
 	}
@@ -523,7 +528,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 						return err
 					}
 				}
-				for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+				for _, app := range p.workspace.runtimeApps(p.config) {
 					if appRenderComponents(p.config, app).Cache {
 						continue
 					}
@@ -1380,7 +1385,7 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	}
 	launchers := []project.App{app}
 	if projectCapabilitiesChanged {
-		launchers = projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config, app)
+		launchers = p.workspace.runtimeApps(p.config, app)
 	}
 	if err := p.validateAppLaunchers(launchers); err != nil {
 		return err
@@ -1598,7 +1603,7 @@ func (p *ProjectRenderer) appRemovalResourceSettingPredicate(app project.App, ca
 	afterProjectComponents := project.ProjectComponents(candidate)
 	removedPrefix := project.AppEnvironmentPrefix(app.Name)
 	knownAppNames := []string{app.Name}
-	for _, knownApp := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, knownApp := range p.workspace.runtimeApps(p.config) {
 		knownAppNames = append(knownAppNames, knownApp.Name)
 	}
 	removedComponents := appRenderComponents(p.config, app)
@@ -2788,7 +2793,7 @@ func removeLegacyInitialBuildTask(tasks *[]project.DevTask) bool {
 
 // renderNamedApps renders the configured and discovered named Apps.
 func (p *ProjectRenderer) renderNamedApps() error {
-	apps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)[1:]
+	apps := p.workspace.runtimeApps(p.config)[1:]
 	if len(apps) == 1 {
 		app := apps[0]
 		if err := p.renderApp(app); err != nil {
@@ -4261,7 +4266,7 @@ func appRenderComponentLibrary(config *project.Config, app project.App) bool {
 
 // runtimeAppMetadataForRender creates the compiled App table from one project's discovered and configured Apps.
 func (w projectRenderWorkspace) runtimeAppMetadataForRender(config *project.Config) []runtimeAppMetadata {
-	apps := projectlayout.RuntimeApps(w.discoveryRoot(), config)
+	apps := w.runtimeApps(config)
 	out := make([]runtimeAppMetadata, 0, len(apps))
 	for i, app := range apps {
 		out = append(out, runtimeAppMetadata{
@@ -4278,7 +4283,7 @@ func (w projectRenderWorkspace) runtimeAppMetadataForRender(config *project.Conf
 
 // runtimeAppMetadataForConfiguredApp includes persisted app config before new conventional files are discoverable in one project workspace.
 func (w projectRenderWorkspace) runtimeAppMetadataForConfiguredApp(config *project.Config, app project.App) runtimeAppMetadata {
-	metadata := runtimeAppMetadataForAppFromApps(app, projectlayout.RuntimeApps(w.discoveryRoot(), config, app))
+	metadata := runtimeAppMetadataForAppFromApps(app, w.runtimeApps(config, app))
 	metadata.Components = appRenderComponents(config, app)
 	return metadata
 }

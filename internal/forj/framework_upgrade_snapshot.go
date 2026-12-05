@@ -73,6 +73,10 @@ func frameworkUpgradeConfig(root string) (*frameworkRenderIntent, error) {
 	if err := validateNewProjectModulePath(original.GoModuleName); err != nil {
 		return nil, fmt.Errorf("framework inspection requires a valid module_name: %w", err)
 	}
+	// Project the example's App layout without adding example-owned files to the framework recipe.
+	if err := prepareExampleConfig(original); err != nil {
+		return nil, err
+	}
 	config := &project.Config{ProjectName: original.ProjectName, GoModuleName: original.GoModuleName,
 		Render: project.RenderConfig{Components: original.Render.Components, StarterKit: original.Render.StarterKit,
 			StarterKitOptions: original.Render.StarterKitOptions, HelpFormat: original.Render.HelpFormat, AgentGuidance: project.AgentGuidanceNone},

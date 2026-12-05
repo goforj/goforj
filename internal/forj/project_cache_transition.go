@@ -18,10 +18,10 @@ func (p *ProjectRenderer) cacheOwnerCodeDependency(components project.Components
 		if path, err := search.find("."); err != nil || path != "" {
 			return path, err
 		}
-		apps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config, ignoredApps...)
+		apps := p.workspace.runtimeApps(p.config, ignoredApps...)
 		return "", search.compileIngressRemoval(apps)
 	}
-	allApps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)
+	allApps := p.workspace.runtimeApps(p.config)
 	for _, app := range disabledApps {
 		otherApps := make([]project.App, 0, len(allApps)-1)
 		for _, candidate := range allApps {
@@ -73,7 +73,7 @@ func (p *ProjectRenderer) cacheReconciledGoPaths(components project.Components) 
 	for _, artifact := range cacheGeneratedCleanupArtifacts() {
 		paths[filepath.Clean(artifact.path)] = true
 	}
-	for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, app := range p.workspace.runtimeApps(p.config) {
 		for _, mapping := range p.appFrameworkMappings(app) {
 			paths[filepath.Clean(mapping.dest)] = true
 		}

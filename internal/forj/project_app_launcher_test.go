@@ -69,6 +69,34 @@ func TestRenderRejectsLauncherConflict(t *testing.T) {
 	}
 }
 
+// TestExampleRenderPlanReportsLauncherConflict verifies implicit example Apps use the same inventory in plan and render.
+func TestExampleRenderPlanReportsLauncherConflict(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeProjectRendererTestFile(t, ".goforj.yml", "project_name: Example\nmodule_name: example.com/eats\nrender:\n  example: gopher_eats\n  components: [cli]\n")
+	const path = "cmd/kitchen/main.go"
+	writeProjectRendererTestFile(t, filepath.FromSlash(path), "package main\nfunc main() { println(\"custom kitchen command\") }\n")
+	before := openAPIUpgradeSnapshot(t, root)
+
+	snapshot, err := frameworkUpgradeSnapshot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := projectupgrade.Build(root, snapshot, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertLauncherPlanAction(t, plan, path, "resolve-launcher-conflict-before-render")
+	assertLauncherPlanAction(t, plan, "cmd/delivery/main.go", "review-missing")
+
+	if err := unitProjectRenderer(t).Render(ComponentRenderInput{renderAll: true}); err == nil || !strings.Contains(filepath.ToSlash(err.Error()), path) {
+		t.Fatalf("expected render to reject %s, got %v", path, err)
+	}
+	if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
+		t.Fatal("inspection or rejected render modified the Project")
+	}
+}
+
 // TestRenderRefreshesGeneratedLauncher verifies an existing Web UI launcher can become CLI-only.
 func TestRenderRefreshesGeneratedLauncher(t *testing.T) {
 	root := t.TempDir()

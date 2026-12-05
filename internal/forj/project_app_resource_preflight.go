@@ -214,7 +214,7 @@ func (p *ProjectRenderer) appResourceOwnerDependency(family appResourceFamily, a
 	}
 	ownerPackages := map[string][]ownerGoSource{}
 	wireOutputs := map[string]bool{}
-	for _, knownApp := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, knownApp := range p.workspace.runtimeApps(p.config) {
 		wireOutputs[filepath.Clean(filepath.Join(projectlayout.WireDir(".", knownApp), "wire_gen.go"))] = true
 	}
 	for _, path := range generate.OutputPaths(generate.GenerationSelectionFromComponents(components)) {
