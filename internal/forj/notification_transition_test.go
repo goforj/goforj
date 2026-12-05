@@ -43,7 +43,7 @@ func TestNotificationGeneratedResidueReadFailureRefusesBeforeMutation(t *testing
 	}
 	before := appResourcePreflightSnapshot(t, root)
 	err := unitProjectRenderer(t).Render(ComponentRenderInput{components: project.Components{CLI: true}})
-	if err == nil || !strings.Contains(err.Error(), "inspect Notifications transition path") {
+	if err == nil || !strings.Contains(err.Error(), "resource layout expects a regular file at "+filepath.ToSlash(path)) {
 		t.Fatalf("render = %v", err)
 	}
 	if !reflect.DeepEqual(before, appResourcePreflightSnapshot(t, root)) {

@@ -175,7 +175,7 @@ steps:
                                 t.Errorf("manager.Close(): %v", err)
                         }
                 })
-                if err := manager.Avatars().Put("users/42/avatars/current.png", []byte("avatar")); err != nil {
+                if err := manager.Avatars().Put(t.Context(), "users/42/avatars/current.png", []byte("avatar")); err != nil {
                         t.Fatalf("store avatar: %v", err)
                 }
 

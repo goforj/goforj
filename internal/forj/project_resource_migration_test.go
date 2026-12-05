@@ -87,6 +87,7 @@ func TestResourceMigrationDeclinesAmbiguousImports(t *testing.T) {
 // TestResourceMigrationMarkerPreservesOwnerYAML verifies both legacy identities round-trip with owner settings intact.
 func TestResourceMigrationMarkerPreservesOwnerYAML(t *testing.T) {
 	tests := []struct{ before, after string }{
+		{"{render: {components: []}}\n", "{resource_layout: resources-v1, render: {components: []}}\n"},
 		{"# Owner note\nrender: {components: []}\n", "# Owner note\nresource_layout: resources-v1\nrender: {components: []}\n"},
 		{"---\r\nrender: {components: []}\r\n", "---\r\nresource_layout: resources-v1\r\nrender: {components: []}\r\n"},
 		{"resource_layout: 'flat' # retained\nrender: {components: []}\n", "resource_layout: 'resources-v1' # retained\nrender: {components: []}\n"},

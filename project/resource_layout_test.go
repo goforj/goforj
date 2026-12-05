@@ -21,6 +21,7 @@ func TestProjectResourceLayout(t *testing.T) {
 		{name: "number", field: "resource_layout: 1\n", invalid: true},
 		{name: "list", field: "resource_layout: [resources-v1]\n", invalid: true},
 		{name: "unknown", field: "resource_layout: resources-v2\n", invalid: true},
+		{name: "merged", field: "other: &layout {resource_layout: resources-v1}\n<<: *layout\n", invalid: true},
 		{name: "duplicate", field: "resource_layout: flat\nresource_layout: resources-v1\n", invalid: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {

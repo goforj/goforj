@@ -4,6 +4,11 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
+{{- if .ResourceLayout.Namespaced }}
+"go/parser"
+"go/token"
+"strconv"
+{{- end }}
 	"os"
 	"path/filepath"
 	"strings"
@@ -165,9 +170,24 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 	}
 
 	packageName := generatedPackageName(target.outputDir, "events")
-	packageRef := generatedPackageRef(target.outputDir, "cmd")
-	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
-	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
+{{if .ResourceLayout.Namespaced -}}
+    relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
+    importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
+    lines, text, err := readGeneratorGoFile(injectPath)
+    if err != nil {
+        return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
+    }
+    packageRef, err := subscriberImportReference(text, importPath, generatedPackageRef(target.outputDir, "cmd"))
+    if err != nil {
+        return err
+    }
+{{else -}}
+	lines, _, err := readGeneratorGoFile(injectPath)
+	if err != nil {
+		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
+	}
+
+{{- end }}
 	constructor := fmt.Sprintf("%s.New%s", packageRef, target.structName)
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
 	paramName := str.Of(packageRef + target.structName).Camel().String()
@@ -185,10 +205,12 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 		"\t}",
 	}
 
+{{if not .ResourceLayout.Namespaced -}}
 	lines, _, err := readGeneratorGoFile(injectPath)
 	if err != nil {
 		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
 	}
+{{end -}}
 	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
 	lines = insertImportIfMissing(lines, "fmt")
 	lines = insertImportIfMissing(lines, "context")
@@ -216,9 +238,24 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 		return err
 	}
 
-	packageRef := generatedPackageRef(target.outputDir, "cmd")
-	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
-	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
+{{if .ResourceLayout.Namespaced -}}
+    relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
+    importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
+    lines, text, err := readGeneratorGoFile(injectPath)
+    if err != nil {
+        return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
+    }
+    packageRef, err := subscriberImportReference(text, importPath, generatedPackageRef(target.outputDir, "cmd"))
+    if err != nil {
+        return err
+    }
+{{else -}}
+	lines, _, err := readGeneratorGoFile(injectPath)
+	if err != nil {
+		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
+	}
+
+{{- end }}
 	constructor := fmt.Sprintf("%s.New%s", packageRef, target.structName)
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
 	paramName := str.Of(packageRef + target.structName).Camel().String()
@@ -236,10 +273,12 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 		"\t}",
 	}
 
+{{if not .ResourceLayout.Namespaced -}}
 	lines, _, err := readGeneratorGoFile(injectPath)
 	if err != nil {
 		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
 	}
+{{end -}}
 	original := append([]string{}, lines...)
 	var removed bool
 	lines, removedConstructor := removeExactLine(lines, constructorLine)
@@ -305,3 +344,41 @@ func subscriberInsertBeforeReturn(lines []string, insert []string) []string {
 //
 //go:embed subscriber.tmpl
 var subscriberTmpl []byte
+
+{{- if .ResourceLayout.Namespaced }}
+
+// subscriberImportReference reserves one reference per path and reuses it on removal.
+func subscriberImportReference(source, importPath, preferred string) (string, error) {
+    file, err := parser.ParseFile(token.NewFileSet(), "inject_subscribers_app.go", source, parser.ImportsOnly)
+    if err != nil {
+        return "", err
+    }
+    used := make(map[string]bool, len(file.Imports))
+    for _, spec := range file.Imports {
+        path, err := strconv.Unquote(spec.Path.Value)
+        if err != nil {
+            return "", err
+        }
+        reference := filepath.Base(path)
+        if spec.Name != nil {
+            reference = spec.Name.Name
+        }
+        if path == importPath {
+            if reference == "_" || reference == "." {
+                return "", fmt.Errorf("use a named import for the subscriber package %s", importPath)
+            }
+            return reference, nil
+        }
+        used[reference] = true
+    }
+    if !used[preferred] {
+        return preferred, nil
+    }
+    for index := 2; ; index++ {
+        candidate := preferred + strconv.Itoa(index)
+        if !used[candidate] {
+            return candidate, nil
+        }
+    }
+}
+{{- end }}

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/goforj/goforj/internal/projectupgrade"
@@ -39,8 +40,8 @@ func replaceResourceLayoutYAML(source []byte) ([]byte, error) {
 	if err := yaml.Unmarshal(source, &document); err != nil {
 		return nil, err
 	}
-	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode || document.Content[0].Style&yaml.FlowStyle != 0 {
-		return nil, fmt.Errorf(".goforj.yml must use a top-level YAML block mapping for migration")
+	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
+		return nil, fmt.Errorf(".goforj.yml must use a top-level YAML mapping for migration")
 	}
 	fields := document.Content[0].Content
 	lines := strings.Split(string(source), "\n")
@@ -65,6 +66,21 @@ func replaceResourceLayoutYAML(source []byte) ([]byte, error) {
 		lines[node.Line-1] = string(line[:start]) + value + string(line[start+length:])
 		return []byte(strings.Join(lines, "\n")), nil
 	}
+	mapping := document.Content[0]
+	if mapping.Style&yaml.FlowStyle != 0 {
+		line := []rune(lines[mapping.Line-1])
+		start := mapping.Column
+		separator := ""
+		if len(fields) > 0 {
+			separator = ", "
+		}
+		if start < 1 || start > len(line) || line[start-1] != '{' {
+			return nil, fmt.Errorf("cannot preserve the Project's YAML mapping formatting")
+		}
+		lines[mapping.Line-1] = string(line[:start]) + "resource_layout: " + value + separator + string(line[start:])
+		return []byte(strings.Join(lines, "\n")), nil
+	}
+
 	ending := "\n"
 	if strings.Contains(string(source), "\r\n") {
 		ending = "\r\n"
@@ -193,7 +209,13 @@ func publishResourceMigration(root, stage string, changes []resourceMigrationCha
 		}
 	}()
 
+	if err := live.WriteFile(filepath.Join(resourceMigrationJournal, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		return err
+	}
 	for i, change := range changes {
+		if err := validateResourceMigrationParents(live, change.Path); err != nil {
+			return err
+		}
 		before, err := captureResourceMigrationFile(live, change.Path, nil)
 		if err != nil {
 			return err
@@ -216,7 +238,11 @@ func publishResourceMigration(root, stage string, changes []resourceMigrationCha
 	if err != nil {
 		return err
 	}
-	if err := live.WriteFile(filepath.Join(resourceMigrationJournal, "manifest.json"), manifest, 0o600); err != nil {
+	manifestPath := filepath.Join(resourceMigrationJournal, "manifest.json")
+	if err := live.WriteFile(manifestPath+".tmp", manifest, 0o600); err != nil {
+		return err
+	}
+	if err := live.Rename(manifestPath+".tmp", manifestPath); err != nil {
 		return err
 	}
 	prepared = true
@@ -258,6 +284,9 @@ func writeResourceJournalFile(journal, source *os.Root, name, target string, exp
 
 // publishResourceChange compares the live file again immediately before its atomic mutation.
 func publishResourceChange(root *os.Root, index int, change resourceMigrationChange) error {
+	if err := validateResourceMigrationParents(root, change.Path); err != nil {
+		return err
+	}
 	current, err := captureResourceMigrationFile(root, change.Path, nil)
 	if err != nil {
 		return err
@@ -281,7 +310,23 @@ func recoverResourceMigration(root string) error {
 		return err
 	}
 	defer projectRoot.Close()
+	owner, err := projectRoot.ReadFile(filepath.Join(resourceMigrationJournal, "pid"))
+	if err == nil {
+		pid, err := strconv.Atoi(string(owner))
+		if err != nil || pid <= 0 {
+			return fmt.Errorf("invalid resource migration journal owner")
+		}
+		if isProcessRunning(pid) {
+			return fmt.Errorf("resource migration process %d is still running", pid)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	source, err := projectRoot.ReadFile(filepath.Join(resourceMigrationJournal, "manifest.json"))
+	if errors.Is(err, os.ErrNotExist) && len(owner) > 0 {
+		// Publication starts only after the complete staged manifest is in place.
+		return projectRoot.RemoveAll(resourceMigrationJournal)
+	}
 	if err != nil {
 		return fmt.Errorf("read resource migration journal: %w", err)
 	}
@@ -304,6 +349,9 @@ func rollbackResourceChanges(root *os.Root, changes []resourceMigrationChange) e
 		change := changes[index]
 		if !filepath.IsLocal(change.Path) || change.Path == "." || strings.HasPrefix(change.Path, resourceMigrationJournal) {
 			return fmt.Errorf("invalid resource migration journal path %q", change.Path)
+		}
+		if err := validateResourceMigrationParents(root, change.Path); err != nil {
+			return err
 		}
 		current, err := captureResourceMigrationFile(root, change.Path, nil)
 		if err != nil {
@@ -329,6 +377,31 @@ func rollbackResourceChanges(root *os.Root, changes []resourceMigrationChange) e
 			}
 		} else if err := root.Remove(change.Path); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// validateResourceMigrationParents rejects changes through a replaced or symlinked directory.
+func validateResourceMigrationParents(root *os.Root, name string) error {
+	if !filepath.IsLocal(name) || name == "." {
+		return fmt.Errorf("invalid resource migration path %q", name)
+	}
+	var parents []string
+	for parent := filepath.Dir(name); parent != "."; parent = filepath.Dir(parent) {
+		parents = append(parents, parent)
+	}
+	for index := len(parents) - 1; index >= 0; index-- {
+		parent := parents[index]
+		info, err := root.Lstat(parent)
+		if errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("resource migration expects a real directory at %s", parent)
 		}
 	}
 	return nil
