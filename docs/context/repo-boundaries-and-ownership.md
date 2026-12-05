@@ -98,7 +98,7 @@ It owns:
 - middleware abstractions
 - framework adapter logic in `adapter/echoweb`
 - support packages such as:
-  - `webmiddleware`
+  - `middleware`
   - `webindex`
   - `webprometheus`
 
