@@ -73,9 +73,9 @@ require (
 	github.com/goforj/crypt v1.2.0 // indirect
 	github.com/goforj/env/v2 v2.6.1 // indirect
 	github.com/goforj/godump v1.10.0 // indirect
-	github.com/goforj/storage v0.15.0 // indirect
-	github.com/goforj/storage/driver/s3storage v0.15.0 // indirect
-	github.com/goforj/storage/storagecore v0.15.0 // indirect
+	github.com/goforj/storage v0.17.2-0.20261204022033-2e478f289269 // indirect
+	github.com/goforj/storage/driver/s3storage v0.17.2-0.20261204022033-2e478f289269 // indirect
+	github.com/goforj/storage/storagecore v0.17.2-0.20261204022033-2e478f289269 // indirect
 	github.com/goforj/str/v2 v2.0.1 // indirect
 	github.com/goftp/file-driver v0.0.0-20180502053751-5d604a0fc0c9 // indirect
 	github.com/google/renameio/v2 v2.0.0 // indirect
@@ -148,10 +148,10 @@ require (
 	google.golang.org/grpc v1.83.2 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	modernc.org/libc v1.79.0 // indirect
+	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
-	modernc.org/sqlite v1.61.0 // indirect
+	modernc.org/sqlite v1.63.0 // indirect
 )
 
 replace github.com/goforj/goforj => ../

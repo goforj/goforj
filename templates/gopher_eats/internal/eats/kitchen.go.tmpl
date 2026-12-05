@@ -37,7 +37,7 @@ func (k *Kitchen) accept(c web.Context) error {
 	if err := c.Bind(&order); err != nil || !validOrder(order) {
 		return c.JSON(400, map[string]string{"error": "invalid order"})
 	}
-	if _, err := k.queues.WithContext(c.Context()).Dispatch(queue.NewJob("eats.cook").Payload(order).Retry(1)); err != nil {
+	if _, err := k.queues.Dispatch(c.Context(), queue.NewJob("eats.cook").Payload(order).Retry(1)); err != nil {
 		return c.JSON(503, map[string]string{"error": "kitchen queue unavailable"})
 	}
 	return c.NoContent(http.StatusAccepted)
@@ -103,7 +103,7 @@ func (k *Kitchen) cook(ctx context.Context, message queue.Message) error {
 	if err := pause(ctx, 2); err != nil {
 		return err
 	}
-	return k.service.bus.WithContext(ctx).Publish(Ready{Order: order})
+	return k.service.bus.Publish(ctx, Ready{Order: order})
 }
 
 // rememberOvenFault burns an order once per demo shift and bounds fault-injection memory.

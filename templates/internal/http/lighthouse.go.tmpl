@@ -15,6 +15,7 @@ import (
 {{- end }}
 	"github.com/goforj/web"
 {{- if .ProjectComponents.Storage }}
+	"errors"
 	"net/http"
 	pathpkg "path"
 {{- end }}
@@ -430,7 +431,7 @@ func (r *LighthouseRuntime) cacheGetPayload(ctx context.Context, storeName strin
 	if key == "" {
 		return nil, fmt.Errorf("cache: key is required")
 	}
-	body, ok, err := cacheStore.WithContext(ctx).GetBytes(key)
+	body, ok, err := cacheStore.GetBytes(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -457,7 +458,7 @@ func (r *LighthouseRuntime) cacheDeletePayload(ctx context.Context, storeName st
 	if key == "" {
 		return nil, fmt.Errorf("cache: key is required")
 	}
-	if err := cacheStore.WithContext(ctx).Delete(key); err != nil {
+	if err := cacheStore.Delete(ctx, key); err != nil {
 		return nil, err
 	}
 	return map[string]any{
@@ -481,7 +482,7 @@ func (r *LighthouseRuntime) cacheSetPayload(ctx context.Context, storeName strin
 	if ttlSeconds > 0 {
 		ttl = time.Duration(ttlSeconds) * time.Second
 	}
-	if err := cacheStore.WithContext(ctx).SetBytes(key, data, ttl); err != nil {
+	if err := cacheStore.SetBytes(ctx, key, data, ttl); err != nil {
 		return nil, err
 	}
 	return map[string]any{
@@ -680,7 +681,7 @@ func (r *LighthouseRuntime) storageDownloadPayload(ctx context.Context, diskName
 	if entry.Size > lighthouseStoragePreviewMaxBytes {
 		return nil, fmt.Errorf("storage: preview limit exceeded (%s > %s)", formatStorageBytes(entry.Size), formatStorageBytes(lighthouseStoragePreviewMaxBytes))
 	}
-	data, err := storageGet(ctx, disk, currentPath)
+	data, err := storage.GetWithLimit(ctx, disk, currentPath, lighthouseStoragePreviewMaxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -688,7 +689,7 @@ func (r *LighthouseRuntime) storageDownloadPayload(ctx context.Context, diskName
 		"disk":         selectedDisk,
 		"path":         currentPath,
 		"name":         pathpkg.Base(currentPath),
-		"size":         entry.Size,
+		"size":         len(data),
 		"content_type": http.DetectContentType(data),
 		"data":         data,
 	}, nil
@@ -975,7 +976,10 @@ func (s *Server) lighthouseStorageDownload(r web.Context, diskName string, rawPa
 			"error": fmt.Sprintf("storage: download limit exceeded (%s > %s)", formatStorageBytes(entry.Size), formatStorageBytes(lighthouseStorageDownloadMaxBytes)),
 		})
 	}
-	data, err := storageGet(r.Request().Context(), disk, currentPath)
+	data, err := storage.GetWithLimit(r.Request().Context(), disk, currentPath, lighthouseStorageDownloadMaxBytes)
+	if errors.Is(err, storage.ErrTooLarge) {
+		return r.JSON(http.StatusRequestEntityTooLarge, map[string]any{"error": err.Error()})
+	}
 	if err != nil {
 		return r.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
@@ -1004,11 +1008,6 @@ func storageListPage(ctx context.Context, disk storage.Storage, currentPath stri
 // storageStat applies request context before reading backend metadata.
 func storageStat(ctx context.Context, disk storage.Storage, currentPath string) (storage.Entry, error) {
 	return disk.Stat(ctx, currentPath)
-}
-
-// storageGet applies request context before reading backend bytes.
-func storageGet(ctx context.Context, disk storage.Storage, currentPath string) ([]byte, error) {
-	return disk.Get(ctx, currentPath)
 }
 
 // storageURL applies request context before resolving a backend URL.

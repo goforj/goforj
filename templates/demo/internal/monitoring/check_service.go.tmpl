@@ -270,7 +270,7 @@ func (s *CheckService) executeMonitorCheck(ctx context.Context, m *models.Monito
 }
 
 func (s *CheckService) publishMonitorPolling(ctx context.Context, payload events.MonitorPolling) {
-	if err := s.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := s.events.Default().Publish(ctx, payload); err != nil {
 		s.logger.Debug().
 			Err(err).
 			Str("monitor_id", payload.MonitorID).
@@ -2064,7 +2064,7 @@ func (s *CheckService) enqueueAlert(ctx context.Context, payload alerts.Dispatch
 }
 
 func (s *CheckService) publishMonitorDown(ctx context.Context, payload events.MonitorDown) {
-	if err := s.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := s.events.Default().Publish(ctx, payload); err != nil {
 		s.logger.Debug().
 			Err(err).
 			Str("monitor_id", payload.MonitorID).
@@ -2073,7 +2073,7 @@ func (s *CheckService) publishMonitorDown(ctx context.Context, payload events.Mo
 }
 
 func (s *CheckService) publishMonitorRecovered(ctx context.Context, payload events.MonitorRecovered) {
-	if err := s.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := s.events.Default().Publish(ctx, payload); err != nil {
 		s.logger.Debug().
 			Err(err).
 			Str("monitor_id", payload.MonitorID).
@@ -2082,7 +2082,7 @@ func (s *CheckService) publishMonitorRecovered(ctx context.Context, payload even
 }
 
 func (s *CheckService) publishMonitorStatusChanged(ctx context.Context, payload events.MonitorStatusChanged) {
-	if err := s.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := s.events.Default().Publish(ctx, payload); err != nil {
 		s.logger.Debug().
 			Err(err).
 			Str("monitor_id", payload.MonitorID).
