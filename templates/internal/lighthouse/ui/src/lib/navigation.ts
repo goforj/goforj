@@ -30,19 +30,9 @@ export type AppNavSection = {
 
 export const appNavSections: AppNavSection[] = [
   {
-    title: "Platform",
+    title: "Workspace",
     items: [
       { title: "Dashboard", url: "/", icon: LayoutDashboard },
-      { title: "Routes", url: "/routes", icon: Route },
-      { title: "Schedules", url: "/schedules", icon: CalendarClock },
-      { title: "Job Queues", url: "/queues", icon: ListChecks },
-      { title: "Cache", url: "/cache", icon: KeyRound },
-      { title: "Storage", url: "/storage", icon: FolderTree },
-      { title: "Benchmarks", url: "/benchmarks", icon: Gauge },
-      { title: "Dev Watcher", url: "/devwatch", icon: Activity },
-      { title: "Project Config", url: "/config", icon: Settings },
-      { title: "CLI Commands", url: "/commands", icon: Terminal },
-      { title: "Env", url: "/env", icon: FileText },
       { title: "Logs", url: "/logs", icon: ScrollText },
     ],
   },
@@ -50,10 +40,30 @@ export const appNavSections: AppNavSection[] = [
     title: "Inspect",
     items: [
       { title: "Requests", url: "/inspect/requests", icon: Route },
-      { title: "Commands", url: "/inspect/commands", icon: Terminal },
       { title: "Jobs", url: "/inspect/jobs", icon: Bot },
       { title: "Events", url: "/inspect/events", icon: Radio },
       { title: "Schedule", url: "/inspect/schedule", icon: ClipboardList },
+      { title: "Commands", url: "/inspect/commands", icon: Terminal },
+    ],
+  },
+  {
+    title: "Resources",
+    items: [
+      { title: "Routes", url: "/routes", icon: Route },
+      { title: "Schedules", url: "/schedules", icon: CalendarClock },
+      { title: "Job Queues", url: "/queues", icon: ListChecks },
+      { title: "Cache", url: "/cache", icon: KeyRound },
+      { title: "Storage", url: "/storage", icon: FolderTree },
+    ],
+  },
+  {
+    title: "Project",
+    items: [
+      { title: "Benchmarks", url: "/benchmarks", icon: Gauge },
+      { title: "Dev Watcher", url: "/devwatch", icon: Activity },
+      { title: "Project Config", url: "/config", icon: Settings },
+      { title: "CLI Commands", url: "/commands", icon: Terminal },
+      { title: "Env", url: "/env", icon: FileText },
     ],
   },
 ];

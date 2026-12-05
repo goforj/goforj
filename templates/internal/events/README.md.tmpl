@@ -58,10 +58,8 @@ To use a driver that is not built in, add it to `EVENTS_SUPPORTED_DRIVERS`, run 
 - `manager.Named(name)`
 - `manager.Instances()`
 - `events.NewBus(ctx)`
-- `bus.Publish(event)`
-- `bus.WithContext(ctx).Publish(event)`
-- `bus.Subscribe(handler)`
-- `bus.WithContext(ctx).Subscribe(handler)`
+- `bus.Publish(ctx, event)`
+- `bus.Subscribe(ctx, handler)`
 - `bus.Close(ctx)`
 
 ## Examples
@@ -88,7 +86,7 @@ type UserRegistered struct {
 // Topic returns the stable routing key for user registration events.
 func (UserRegistered) Topic() string { return "users.registered" }
 
-sub, err := bus.WithContext(ctx).Subscribe(func(_ context.Context, payload UserRegistered) error {
+sub, err := bus.Subscribe(ctx, func(_ context.Context, payload UserRegistered) error {
 	log.Printf("user registered: %s", payload.UserID)
 	return nil
 })
@@ -97,7 +95,7 @@ if err != nil {
 }
 defer sub.Close()
 
-if err := bus.WithContext(ctx).Publish(UserRegistered{UserID: "user_123"}); err != nil {
+if err := bus.Publish(ctx, UserRegistered{UserID: "user_123"}); err != nil {
 	return err
 }
 ```

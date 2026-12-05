@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -114,7 +115,7 @@ func TestRemoveLastCacheAppReconcilesSharedSurface(t *testing.T) {
 	if err := writeProjectConfig(".goforj.yml", config); err != nil {
 		t.Fatalf("write Cache removal config: %v", err)
 	}
-	writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
+	testkit.WriteAppLauncher(t, app.Entrypoint)
 	writePrimitiveRendererFile(t, filepath.Join(app.AppDir, "owner.go"), "package workerapp\n")
 	environment := strings.Join([]string{
 		"OWNER_SENTINEL=keep",

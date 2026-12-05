@@ -7,6 +7,7 @@ import (
 
 	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/internal/generate"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -44,7 +45,7 @@ func TestSearchRemoveAppRefreshesOwnership(t *testing.T) {
 	if err := writeProjectConfig(".goforj.yml", config); err != nil {
 		t.Fatal(err)
 	}
-	writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
+	testkit.WriteAppLauncher(t, app.Entrypoint)
 	writePrimitiveRendererFile(t, ".env", "SEARCH_DRIVER=bleve\nSEARCH_SHARED_PATH=shared\nSEARCH_SEARCH_ONLY_PATH=only\n")
 	if _, err := generate.GenerateProjectFiles(".", generate.GenerationSelection{Search: true}); err != nil {
 		t.Fatal(err)
@@ -80,7 +81,7 @@ func TestSearchEnvironmentRemovalOwnership(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"search", "search-worker", "search-search"} {
-		writePrimitiveRendererFile(t, project.DefaultNamedApp(name).Entrypoint, "package main\n")
+		testkit.WriteAppLauncher(t, project.DefaultNamedApp(name).Entrypoint)
 	}
 	contents := "SEARCH_DRIVER=bleve\nSEARCH_SHARED_PATH=shared\nSEARCH_SEARCH_DRIVER=bleve\nSEARCH_SEARCH_ONLY_PATH=only\nSEARCH_WORKER_SEARCH_PATH=worker\nSEARCH_SEARCH_SEARCH_PATH=nested\nSEARCH_WORKER_CUSTOM_VALUE=keep\nSEARCH_CUSTOM_SETTING=remove\nUNRELATED=keep\n"
 	for _, path := range []string{".env", ".env.host", ".env.example"} {

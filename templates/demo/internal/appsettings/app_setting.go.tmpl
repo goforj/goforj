@@ -127,7 +127,7 @@ func (r *AppSettingRepo) Get(ctx context.Context, key string) (*AppSetting, erro
 }
 
 func (r *AppSettingRepo) settingsMap(ctx context.Context) (map[string]AppSetting, error) {
-	return cache.Remember[map[string]AppSetting](r.caches.Settings().WithContext(ctx), r.cacheKeyAll(), 0, func() (map[string]AppSetting, error) {
+	return cache.Remember[map[string]AppSetting](ctx, r.caches.Settings(), r.cacheKeyAll(), 0, func() (map[string]AppSetting, error) {
 		conn, err := r.connection()
 		if err != nil {
 			return nil, err
@@ -310,12 +310,12 @@ func (r *AppSettingRepo) writeCache(ctx context.Context, row AppSetting) {
 	if row.KeyName == "" {
 		return
 	}
-	settings, ok, err := cache.Get[map[string]AppSetting](r.caches.Settings().WithContext(ctx), r.cacheKeyAll())
+	settings, ok, err := cache.Get[map[string]AppSetting](ctx, r.caches.Settings(), r.cacheKeyAll())
 	if err != nil || !ok {
 		return
 	}
 	settings[str.Of(row.KeyName).Trim().String()] = row
-	_ = cache.Set(r.caches.Settings().WithContext(ctx), r.cacheKeyAll(), settings, 0)
+	_ = cache.Set(ctx, r.caches.Settings(), r.cacheKeyAll(), settings, 0)
 }
 
 func isMissingAppSettingsTableError(err error) bool {

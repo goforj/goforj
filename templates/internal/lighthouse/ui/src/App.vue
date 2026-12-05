@@ -2,48 +2,50 @@
   <div class="lighthouse-app min-h-screen w-full bg-background text-foreground">
     <SidebarProvider
       :style="{
-        '--sidebar-width': 'calc(var(--spacing) * 72)',
-        '--header-height': 'calc(var(--spacing) * 12)',
+        '--sidebar-width': '13rem',
+        '--header-height': '3.5rem',
       }"
     >
       <AppSidebar
         v-if="!isLogin"
         @logout="handleLogout"
-        @command="commandOpen = true"
       />
 
       <SidebarInset :class="isLogin ? 'main-surface-login' : 'main-surface'">
         <header
           v-if="!isLogin"
           data-slot="app-header"
-          class="shrink-0 border-b border-border transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-(--header-height)"
+          class="shrink-0 border-b border-divider"
         >
-          <div class="flex h-(--header-height) w-full items-center gap-1 px-4 lg:gap-2 lg:px-6">
+          <div class="flex h-(--header-height) w-full items-center gap-2 px-4 lg:px-6">
             <SidebarTrigger class="-ml-1" />
             <Separator orientation="vertical" class="mx-2 data-[orientation=vertical]:h-4" />
-            <Breadcrumb>
+            <Breadcrumb class="min-w-0">
               <BreadcrumbList>
-                <BreadcrumbItem class="hidden md:block">
-                  <BreadcrumbLink href="#">Platform</BreadcrumbLink>
+                <BreadcrumbItem v-if="pageSection" class="hidden md:block">
+                  <span>{{ pageSection }}</span>
                 </BreadcrumbItem>
-                <BreadcrumbSeparator class="hidden md:block" />
+                <BreadcrumbSeparator v-if="pageSection" class="hidden md:block" />
                 <BreadcrumbItem>
                   <BreadcrumbPage class="inline-flex items-center gap-1.5">
-                    <component :is="pageIcon" v-if="pageIcon" class="size-4 text-chart-2" />
                     {{ pageTitle }}
                   </BreadcrumbPage>
                 </BreadcrumbItem>
               </BreadcrumbList>
             </Breadcrumb>
-            <div class="ml-auto flex items-center gap-2 pr-2">
-              <div class="hidden items-center gap-2 overflow-x-auto md:flex">
+            <div class="ml-auto flex min-w-0 items-center gap-3">
+              <div class="hidden min-w-0 items-center lg:flex">
                 <AgentPills />
-                <LivePill />
               </div>
+              <LivePill />
+              <Separator orientation="vertical" class="hidden data-[orientation=vertical]:h-4 sm:block" />
+              <button type="button" class="header-command" aria-label="Open command menu" @click="commandOpen = true">
+                <Search class="size-4" aria-hidden="true" />
+                <span class="hidden lg:inline">Search</span>
+              </button>
               <button
                 type="button"
                 class="goforj-mode-switch"
-                :aria-pressed="isDark"
                 role="switch"
                 :aria-checked="isDark"
                 :aria-label="isDark ? 'Switch to light mode' : 'Switch to dark mode'"
@@ -57,7 +59,7 @@
             </div>
           </div>
         </header>
-        <div :class="isLogin ? 'flex flex-1' : 'main-content-area flex flex-1 flex-col gap-4 p-4 pt-4'">
+        <div :class="isLogin ? 'flex flex-1' : 'main-content-area flex flex-1 flex-col p-4 lg:p-6'">
           <RouterView v-if="isLogin || (ready && authenticated)" />
         </div>
       </SidebarInset>
@@ -89,9 +91,9 @@
 <script setup lang="ts">
 import { RouterView, useRoute, useRouter } from "vue-router";
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { Moon, Sun } from "lucide-vue-next";
+import { Moon, Search, Sun } from "lucide-vue-next";
 import { useLighthouseStore } from "./stores/lighthouse";
-import { findAppNavItem } from "./lib/navigation";
+import { appNavSections } from "./lib/navigation";
 import AppSidebar from "./components/AppSidebar.vue";
 import AgentPills from "./components/AgentPills.vue";
 import LivePill from "./components/LivePill.vue";
@@ -100,7 +102,6 @@ import { Toaster } from "./components/ui/sonner";
 import {
   Breadcrumb,
   BreadcrumbItem,
-  BreadcrumbLink,
   BreadcrumbList,
   BreadcrumbPage,
   BreadcrumbSeparator,
@@ -119,7 +120,9 @@ const isLogin = computed(() => route.path === "/login");
 const ready = computed(() => store.state.bootstrapped);
 const authenticated = computed(() => store.state.authenticated);
 const pageTitle = computed(() => (route.meta?.title as string) || "Dashboard");
-const pageIcon = computed(() => findAppNavItem(route.path)?.icon);
+const pageSection = computed(() => appNavSections.find(
+  (section) => section.items.some((item) => item.url === route.path)
+)?.title);
 const showReconnectOverlay = computed(
   () => !isLogin.value && ready.value && authenticated.value && store.state.reconnecting
 );

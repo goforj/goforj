@@ -169,7 +169,7 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 	typeRef := fmt.Sprintf("%s.%s", packageRef, target.structName)
 	paramLine := fmt.Sprintf("\t%s *%s,", paramName, typeRef)
 	busVar := paramName + "Bus"
-	handlerLine := fmt.Sprintf("\tif _, err := %s.Subscribe(%s.Handle); err != nil {", busVar, paramName)
+	handlerLine := fmt.Sprintf("\tif _, err := %s.Subscribe(context.Background(), %s.Handle); err != nil {", busVar, paramName)
 	subscriptionLines := []string{
 		fmt.Sprintf("\t%s := eventManager.Named(%q)", busVar, busName),
 		fmt.Sprintf("\tif %s == nil {", busVar),
@@ -186,6 +186,7 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 	}
 	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
 	lines = insertImportIfMissing(lines, "fmt")
+	lines = insertImportIfMissing(lines, "context")
 	lines = insertIntoCallBlock(lines, "var appSubscriberSet = wire.NewSet(", constructorLine)
 	if !containsLine(lines, paramLine) {
 		lines = insertIntoFuncParams(lines, "ProvideEventSubscribers", paramLine)
@@ -219,7 +220,7 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 	typeRef := fmt.Sprintf("%s.%s", packageRef, target.structName)
 	paramLine := fmt.Sprintf("\t%s *%s,", paramName, typeRef)
 	busVar := paramName + "Bus"
-	handlerLine := fmt.Sprintf("\tif _, err := %s.Subscribe(%s.Handle); err != nil {", busVar, paramName)
+	handlerLine := fmt.Sprintf("\tif _, err := %s.Subscribe(context.Background(), %s.Handle); err != nil {", busVar, paramName)
 	subscriptionLines := []string{
 		fmt.Sprintf("\t%s := eventManager.Named(%q)", busVar, busName),
 		fmt.Sprintf("\tif %s == nil {", busVar),
@@ -242,6 +243,7 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 	removed = removedConstructor || removedParam || removedBlock
 	lines = removeGoImportIfUnused(lines, importPath, packageRef+".")
 	lines = removeGoImportIfUnused(lines, "fmt", "fmt.")
+	lines = removeGoImportIfUnused(lines, "context", "context.")
 
 	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.DryRun)
 	if err != nil {

@@ -114,7 +114,7 @@ func PlanGuidanceIntent(root string, intent install.GuidanceReconciliation) (Rec
 	if err != nil {
 		return ReconcileGuidanceResult{}, fmt.Errorf("load Project configuration: %w", err)
 	}
-	content := guidelines.Compose(Project(root))
+	content := composeProjectGuidance(root)
 	result := ReconcileGuidanceResult{}
 	if projectConfig.Render.AgentGuidance != selection || !projectConfig.Render.HasAgentGuidance() {
 		result.Updated = append(result.Updated, filepath.Join(root, ".goforj.yml"))
@@ -161,7 +161,7 @@ func reconcileAgentGuidanceTargets(root string, selection project.AgentGuidance,
 	if err != nil {
 		return ReconcileGuidanceResult{}, err
 	}
-	content := guidelines.Compose(Project(root))
+	content := composeProjectGuidance(root)
 	result := ReconcileGuidanceResult{}
 	for _, agent := range agents.Builtins() {
 		path := agent.GuidelinesPath(root)
@@ -178,6 +178,13 @@ func reconcileAgentGuidanceTargets(root string, selection project.AgentGuidance,
 		}
 	}
 	return result, nil
+}
+
+// composeProjectGuidance adds GoForj's upgrade entry point to the shared Atlas baseline.
+func composeProjectGuidance(root string) string {
+	return strings.TrimRight(guidelines.Compose(Project(root)), "\n") + "\n\n## Upgrading GoForj\n\n" +
+		"For a framework upgrade, use `.ai/skills/upgrading-goforj/SKILL.md` if present, or follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading). " +
+		"Start by inspecting the Project with the target CLI's `forj render --plan`.\n"
 }
 
 // validatedGuidanceTargets rejects unsupported projections before callers mutate durable project state.

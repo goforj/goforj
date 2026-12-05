@@ -89,7 +89,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				ports:            []string{"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${DYNAMODB_PORT:-8000}:8000"},
 				volumes:          []string{"dynamodb:/home/dynamodblocal/data"},
 				namedVolumes:     []string{"dynamodb"},
-				environment:      []string{"TZ=${TZ:-UTC}"},
+				environment:      []string{"TZ=${APP_TZ:-${TZ:-UTC}}"},
 				command:          []string{"-jar", "DynamoDBLocal.jar", "-sharedDb", "-dbPath", "./data", "-disableTelemetry"},
 				user:             "root",
 				workingDirectory: "/home/dynamodblocal",
@@ -109,7 +109,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				image:       "memcached:1.6.44-alpine",
 				profiles:    []string{"memcached"},
 				ports:       []string{"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${MEMCACHED_PORT:-11211}:11211"},
-				environment: []string{"TZ=${TZ:-UTC}"},
+				environment: []string{"TZ=${APP_TZ:-${TZ:-UTC}}"},
 				command:     []string{"memcached", "--memory-limit=${MEMCACHED_MEMORY_MB:-64}"},
 				healthcheck: &developerServiceDataHealthcheck{
 					Test:        []string{"CMD-SHELL", "printf 'version\\r\\n' | nc -w 1 127.0.0.1 11211 | grep -q '^VERSION '"},
@@ -129,7 +129,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				volumes:      []string{"sftpgo-data:/var/lib/sftpgo", "sftpgo-home:/srv/sftpgo"},
 				namedVolumes: []string{"sftpgo-data", "sftpgo-home"},
 				environment: []string{
-					"TZ=${TZ:-UTC}",
+					"TZ=${APP_TZ:-${TZ:-UTC}}",
 					"SFTPGO_DATA_PROVIDER__CREATE_DEFAULT_ADMIN=true",
 					"SFTPGO_DEFAULT_ADMIN_USERNAME=${SFTPGO_ADMIN_USERNAME:-goforj}",
 					"SFTPGO_DEFAULT_ADMIN_PASSWORD=${SFTPGO_ADMIN_PASSWORD:-goforj-local}",
@@ -150,7 +150,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				image:       "adminer:5.4.2",
 				profiles:    []string{"adminer"},
 				ports:       []string{"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${ADMINER_PORT:-8080}:8080"},
-				environment: []string{"TZ=${TZ:-UTC}"},
+				environment: []string{"TZ=${APP_TZ:-${TZ:-UTC}}"},
 				healthcheck: &developerServiceDataHealthcheck{
 					Test:        []string{"CMD", "php", "-r", "exit(@fsockopen('127.0.0.1',8080)?0:1);"},
 					Interval:    "10s",
@@ -168,7 +168,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				ports:           []string{"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${QDRANT_HTTP_PORT:-6333}:6333", "${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${QDRANT_GRPC_PORT:-6334}:6334"},
 				volumes:         []string{"qdrant:/qdrant/storage"},
 				namedVolumes:    []string{"qdrant"},
-				environment:     []string{"TZ=${TZ:-UTC}"},
+				environment:     []string{"TZ=${APP_TZ:-${TZ:-UTC}}"},
 				renderedTestOff: true,
 				healthContains:  "/readyz",
 			},
@@ -182,7 +182,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				volumes:      []string{"clickhouse:/var/lib/clickhouse"},
 				namedVolumes: []string{"clickhouse"},
 				environment: []string{
-					"TZ=${TZ:-UTC}",
+					"TZ=${APP_TZ:-${TZ:-UTC}}",
 					"CLICKHOUSE_DB=${CLICKHOUSE_DATABASE:-app}",
 					"CLICKHOUSE_USER=${CLICKHOUSE_USERNAME:-goforj}",
 					"CLICKHOUSE_PASSWORD=${CLICKHOUSE_PASSWORD:-goforj-local}",
@@ -206,7 +206,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				ports:           []string{"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${MEILISEARCH_PORT:-7700}:7700"},
 				volumes:         []string{"meilisearch:/meili_data"},
 				namedVolumes:    []string{"meilisearch"},
-				environment:     []string{"TZ=${TZ:-UTC}", "MEILI_ENV=development", "MEILI_NO_ANALYTICS=true"},
+				environment:     []string{"TZ=${APP_TZ:-${TZ:-UTC}}", "MEILI_ENV=development", "MEILI_NO_ANALYTICS=true"},
 				renderedTestOff: true,
 				healthcheck: &developerServiceDataHealthcheck{
 					Test:        []string{"CMD", "curl", "-fsS", "http://127.0.0.1:7700/health"},
@@ -223,7 +223,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				image:       "axllent/mailpit:v1.30.4",
 				profiles:    []string{"mailpit"},
 				ports:       []string{"${IP_ADDRESS:-127.0.0.1}:${MAILPIT_SMTP_PORT:-1025}:1025", "${IP_ADDRESS:-127.0.0.1}:${MAILPIT_HTTP_PORT:-8025}:8025"},
-				environment: []string{"TZ=${TZ:-UTC}"},
+				environment: []string{"TZ=${APP_TZ:-${TZ:-UTC}}"},
 			},
 		},
 		{
@@ -234,7 +234,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				ports:        []string{"${IP_ADDRESS:-127.0.0.1}:${OBSERVABILITY_VM_PORT:-8428}:8428"},
 				volumes:      []string{"victoriametrics:/victoria-metrics-data"},
 				namedVolumes: []string{"victoriametrics"},
-				environment:  []string{"TZ=${TZ:-UTC}"},
+				environment:  []string{"TZ=${APP_TZ:-${TZ:-UTC}}"},
 				command:      []string{"--storageDataPath=/victoria-metrics-data", "--httpListenAddr=:8428", "--retentionPeriod=30d"},
 			},
 		},
@@ -247,7 +247,7 @@ func TestDeveloperServiceDataContracts(t *testing.T) {
 				volumes:      []string{"grafana:/var/lib/grafana"},
 				namedVolumes: []string{"grafana"},
 				environment: []string{
-					"TZ=${TZ:-UTC}",
+					"TZ=${APP_TZ:-${TZ:-UTC}}",
 					"GF_SECURITY_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}",
 					"GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}",
 					"GF_USERS_ALLOW_SIGN_UP=false",
@@ -369,7 +369,11 @@ func TestDeveloperServiceDataConditionalExtensions(t *testing.T) {
 		vmagent.Build == nil || vmagent.Build.Context != "./containers/observability/vmagent" || vmagent.Build.Dockerfile != "" ||
 		!reflect.DeepEqual(vmagent.DependsOn, []string{"victoriametrics"}) ||
 		!reflect.DeepEqual(vmagent.ExtraHosts, []string{"host.docker.internal:host-gateway"}) ||
-		!reflect.DeepEqual(vmagent.Command, []string{"-promscrape.config=/etc/vmagent/prometheus.yml", "-remoteWrite.url=http://victoriametrics:8428/api/v1/write"}) ||
+		!reflect.DeepEqual(vmagent.Command, []string{
+			"-promscrape.config=/etc/vmagent/prometheus.yml",
+			"-remoteWrite.url=http://victoriametrics:8428/api/v1/write",
+			"-remoteWrite.tmpDataPath=/tmp/vmagent-remotewrite-data",
+		}) ||
 		!reflect.DeepEqual(vmagent.SecurityOptions, []string{"no-new-privileges:true"}) {
 		t.Fatalf("vmagent extension contract = %#v", vmagent)
 	}
@@ -402,7 +406,7 @@ func TestDeveloperServiceDataConditionalExtensions(t *testing.T) {
 		!reflect.DeepEqual(seed.DependsOn, []string{"grafana"}) || !reflect.DeepEqual(seed.EntryPoint, []string{"sh"}) ||
 		!reflect.DeepEqual(seed.Command, []string{"/seed-dashboards.sh"}) ||
 		!reflect.DeepEqual(seed.Environment, []string{
-			"TZ=${TZ:-UTC}",
+			"TZ=${APP_TZ:-${TZ:-UTC}}",
 			"GRAFANA_URL=http://grafana:3000",
 			"GRAFANA_ADMIN_USER=${GRAFANA_ADMIN_USER:-admin}",
 			"GRAFANA_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}",

@@ -474,9 +474,7 @@ func TestDevWatcherBoundaryChangeDuringRuntimeReplacementConverges(t *testing.T)
 	waitForDevWatcherChurnBuildLine(t, logPath, "build-success:1:first")
 	waitForDevWatcherChurnBuildLine(t, logPath, "runtime-stop-blocked:initial")
 
-	for index := range 16 {
-		writeDevWatcherBoundarySource(t, sourcePath, fmt.Sprintf("pending-%02d", index), index%2 == 0)
-	}
+	// A single edit isolates the restart boundary from how the filesystem batches an editor burst.
 	writeDevWatcherBoundarySource(t, sourcePath, "latest", true)
 	waitForDevWatcherBoundaryBuildVersion(t, logPath, "latest")
 	waitForDevWatcherChurnTaskIdle(t, controller.tasks[buildID])

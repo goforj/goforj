@@ -31,11 +31,11 @@ func TestSelectedLocalPrefixMatchesAppStorage(t *testing.T) {
 		t.Run(prefix, func(t *testing.T) {
 			scopedStorageContract(t)
 			root := filepath.Join("storage", "source")
-			disk, err := localstorage.New(localstorage.Config{Root: root, Prefix: prefix})
+			disk, err := localstorage.New(context.Background(), localstorage.Config{Root: root, Prefix: prefix})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := disk.Put("note.txt", []byte("App data")); err != nil {
+			if err := disk.Put(context.Background(), "note.txt", []byte("App data")); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("STORAGE_PRIVATE_ROOT", root)
@@ -171,11 +171,11 @@ func TestScopedStorageHandleSurvivesPrefixSwap(t *testing.T) {
 func TestNamedLocalDiskDoesNotInheritDefaultPrefix(t *testing.T) {
 	scopedStorageContract(t)
 	source := t.TempDir()
-	disk, err := localstorage.New(localstorage.Config{Root: source})
+	disk, err := localstorage.New(context.Background(), localstorage.Config{Root: source})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := disk.Put("note.txt", []byte("named disk contents")); err != nil {
+	if err := disk.Put(context.Background(), "note.txt", []byte("named disk contents")); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("STORAGE_PREFIX", "default-only")

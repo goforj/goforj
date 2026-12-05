@@ -15,6 +15,7 @@ import (
 {{- end }}
 	"github.com/goforj/web"
 {{- if .ProjectComponents.Storage }}
+	"errors"
 	"net/http"
 	pathpkg "path"
 {{- end }}
@@ -202,15 +203,16 @@ func (r *LighthouseRuntime) Start(ctx context.Context) {
 		r.agent.RegisterCapability("storage")
 	r.agent.RegisterCommand("storage:list", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
-			Disk   string `json:"disk"`
-			Path   string `json:"path"`
-			Offset int    `json:"offset"`
-			Limit  int    `json:"limit"`
+			Disk   string  `json:"disk"`
+			Path   string  `json:"path"`
+			Offset int     `json:"offset"`
+			Limit  int     `json:"limit"`
+			Cursor *string `json:"cursor"`
 		}](cmd)
 		if err != nil {
 			return nil, err
 		}
-		return r.storageListPayload(ctx, params.Disk, params.Path, params.Offset, params.Limit)
+		return r.storageListPayload(ctx, params.Disk, params.Path, params.Offset, params.Limit, params.Cursor)
 	})
 	r.agent.RegisterCommand("storage:get", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
@@ -256,24 +258,26 @@ func (r *LighthouseRuntime) Start(ctx context.Context) {
 	})
 	r.agent.RegisterCommand("storage:delete", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
-			Disk string `json:"disk"`
-			Path string `json:"path"`
+			Disk  string `json:"disk"`
+			Path  string `json:"path"`
+			IsDir *bool  `json:"is_dir"`
 		}](cmd)
 		if err != nil {
 			return nil, err
 		}
-		return r.storageDeletePayload(ctx, params.Disk, params.Path)
+		return r.storageDeletePayload(ctx, params.Disk, params.Path, params.IsDir)
 	})
 	r.agent.RegisterCommand("storage:move", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
-			Disk string `json:"disk"`
-			From string `json:"from"`
-			To   string `json:"to"`
+			Disk  string `json:"disk"`
+			From  string `json:"from"`
+			To    string `json:"to"`
+			IsDir *bool  `json:"is_dir"`
 		}](cmd)
 		if err != nil {
 			return nil, err
 		}
-		return r.storageMovePayload(ctx, params.Disk, params.From, params.To)
+		return r.storageMovePayload(ctx, params.Disk, params.From, params.To, params.IsDir)
 	})
 	}
 {{- end }}
@@ -427,7 +431,7 @@ func (r *LighthouseRuntime) cacheGetPayload(ctx context.Context, storeName strin
 	if key == "" {
 		return nil, fmt.Errorf("cache: key is required")
 	}
-	body, ok, err := cacheStore.WithContext(ctx).GetBytes(key)
+	body, ok, err := cacheStore.GetBytes(ctx, key)
 	if err != nil {
 		return nil, err
 	}
@@ -454,7 +458,7 @@ func (r *LighthouseRuntime) cacheDeletePayload(ctx context.Context, storeName st
 	if key == "" {
 		return nil, fmt.Errorf("cache: key is required")
 	}
-	if err := cacheStore.WithContext(ctx).Delete(key); err != nil {
+	if err := cacheStore.Delete(ctx, key); err != nil {
 		return nil, err
 	}
 	return map[string]any{
@@ -478,7 +482,7 @@ func (r *LighthouseRuntime) cacheSetPayload(ctx context.Context, storeName strin
 	if ttlSeconds > 0 {
 		ttl = time.Duration(ttlSeconds) * time.Second
 	}
-	if err := cacheStore.WithContext(ctx).SetBytes(key, data, ttl); err != nil {
+	if err := cacheStore.SetBytes(ctx, key, data, ttl); err != nil {
 		return nil, err
 	}
 	return map[string]any{
@@ -556,7 +560,7 @@ func storageDisks(manager *storages.Manager) []storageDiskInfo {
 }
 
 // storageListPayload returns one normalized directory page for the Lighthouse Storage browser.
-func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName string, rawPath string, offset int, limit int) (map[string]any, error) {
+func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName string, rawPath string, offset int, limit int, cursor *string) (map[string]any, error) {
 	selectedDisk, disk, err := resolveStorageDisk(r.storage, diskName)
 	if err != nil {
 		return nil, err
@@ -566,40 +570,49 @@ func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName str
 		return nil, err
 	}
 	var (
-		entries []storage.Entry
-		hasMore bool
-		pageErr error
+		entries    []storage.Entry
+		hasMore    bool
+		nextCursor *string
 	)
 	if offset < 0 {
 		offset = 0
 	}
-	if limit > 0 {
-		var page storage.ListPageResult
-		page, pageErr = storageListPage(ctx, disk, currentPath, offset, limit)
-		if pageErr == nil {
+	// An empty cursor requests the first provider page. An omitted cursor keeps offset paging.
+	if cursor != nil {
+		cursorLimit := limit
+		if cursorLimit <= 0 {
+			cursorLimit = 100
+		}
+		cursorLimit = min(cursorLimit, 1000)
+		page, err := storage.ListCursorPage(ctx, disk, currentPath, *cursor, cursorLimit)
+		switch {
+		case err == nil:
+			entries = page.Entries
+			nextCursor = &page.NextCursor
+			hasMore = page.NextCursor != ""
+			offset = 0
+			limit = cursorLimit
+		case !errors.Is(err, storage.ErrUnsupported):
+			return nil, err
+		case *cursor != "":
+			return nil, fmt.Errorf("storage: disk %q does not support cursor pagination", selectedDisk)
+		}
+	}
+	if nextCursor == nil {
+		if limit > 0 {
+			page, err := storage.ListPage(ctx, disk, currentPath, offset, limit)
+			if err != nil {
+				return nil, err
+			}
 			entries = page.Entries
 			hasMore = page.HasMore
 			offset = page.Offset
 			limit = page.Limit
 		} else {
-			entries, err = storageList(ctx, disk, currentPath)
+			entries, err = disk.List(ctx, currentPath)
 			if err != nil {
 				return nil, err
 			}
-			if offset > len(entries) {
-				offset = len(entries)
-			}
-			end := offset + limit
-			if end > len(entries) {
-				end = len(entries)
-			}
-			hasMore = end < len(entries)
-			entries = entries[offset:end]
-		}
-	} else {
-		entries, err = storageList(ctx, disk, currentPath)
-		if err != nil {
-			return nil, err
 		}
 	}
 	items := make([]storageEntryInfo, 0, len(entries))
@@ -633,7 +646,8 @@ func (r *LighthouseRuntime) storageListPayload(ctx context.Context, diskName str
 		"offset":        offset,
 		"limit":         limit,
 		"has_more":      hasMore,
-		"backend_paged": pageErr == nil && limit > 0,
+		"backend_paged": limit > 0,
+		"next_cursor":   nextCursor,
 		"entries":       items,
 	}, nil
 }
@@ -661,7 +675,7 @@ func (r *LighthouseRuntime) storageDownloadPayload(ctx context.Context, diskName
 	if entry.Size > lighthouseStoragePreviewMaxBytes {
 		return nil, fmt.Errorf("storage: preview limit exceeded (%s > %s)", formatStorageBytes(entry.Size), formatStorageBytes(lighthouseStoragePreviewMaxBytes))
 	}
-	data, err := storageGet(ctx, disk, currentPath)
+	data, err := storage.GetWithLimit(ctx, disk, currentPath, lighthouseStoragePreviewMaxBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -669,7 +683,7 @@ func (r *LighthouseRuntime) storageDownloadPayload(ctx context.Context, diskName
 		"disk":         selectedDisk,
 		"path":         currentPath,
 		"name":         pathpkg.Base(currentPath),
-		"size":         entry.Size,
+		"size":         len(data),
 		"content_type": http.DetectContentType(data),
 		"data":         data,
 	}, nil
@@ -748,7 +762,7 @@ func (r *LighthouseRuntime) storagePutPayload(ctx context.Context, diskName stri
 }
 
 // storageDeletePayload rejects root deletion and returns the normalized deleted path.
-func (r *LighthouseRuntime) storageDeletePayload(ctx context.Context, diskName string, rawPath string) (map[string]any, error) {
+func (r *LighthouseRuntime) storageDeletePayload(ctx context.Context, diskName string, rawPath string, isDir *bool) (map[string]any, error) {
 	selectedDisk, disk, err := resolveStorageDisk(r.storage, diskName)
 	if err != nil {
 		return nil, err
@@ -759,6 +773,11 @@ func (r *LighthouseRuntime) storageDeletePayload(ctx context.Context, diskName s
 	}
 	if currentPath == "" {
 		return nil, fmt.Errorf("storage: path is required")
+	}
+	if isDir != nil {
+		if err := checkStorageEntryType(ctx, disk, currentPath, *isDir); err != nil {
+			return nil, err
+		}
 	}
 	if err := storageDelete(ctx, disk, currentPath); err != nil {
 		return nil, err
@@ -805,7 +824,7 @@ func (r *LighthouseRuntime) storageMkdirPayload(ctx context.Context, diskName st
 }
 
 // storageMovePayload validates both paths before moving an entry within one disk.
-func (r *LighthouseRuntime) storageMovePayload(ctx context.Context, diskName string, rawFrom string, rawTo string) (map[string]any, error) {
+func (r *LighthouseRuntime) storageMovePayload(ctx context.Context, diskName string, rawFrom string, rawTo string, isDir *bool) (map[string]any, error) {
 	selectedDisk, disk, err := resolveStorageDisk(r.storage, diskName)
 	if err != nil {
 		return nil, err
@@ -823,6 +842,11 @@ func (r *LighthouseRuntime) storageMovePayload(ctx context.Context, diskName str
 	}
 	if fromPath == toPath {
 		return nil, fmt.Errorf("storage: destination path must differ from source path")
+	}
+	if isDir != nil {
+		if err := checkStorageEntryType(ctx, disk, fromPath, *isDir); err != nil {
+			return nil, err
+		}
 	}
 	if err := storageMove(ctx, disk, fromPath, toPath); err != nil {
 		return nil, err
@@ -845,6 +869,18 @@ func (r *LighthouseRuntime) storageMovePayload(ctx context.Context, diskName str
 			Deletable:    storageEntryDeletable(driverNameForDisk(r.storage, selectedDisk), movedEntry),
 		},
 	}, nil
+}
+
+// checkStorageEntryType catches S3 paths that resolve to a file when the user selected a folder.
+func checkStorageEntryType(ctx context.Context, disk storage.Storage, path string, isDir bool) error {
+	entry, err := storageStat(ctx, disk, path)
+	if err != nil {
+		return err
+	}
+	if entry.IsDir != isDir {
+		return fmt.Errorf("storage: %q resolves to a different entry type", path)
+	}
+	return nil
 }
 
 // resolveStorageDisk selects the generated default or an exact named disk without hiding unavailable managers.
@@ -934,7 +970,10 @@ func (s *Server) lighthouseStorageDownload(r web.Context, diskName string, rawPa
 			"error": fmt.Sprintf("storage: download limit exceeded (%s > %s)", formatStorageBytes(entry.Size), formatStorageBytes(lighthouseStorageDownloadMaxBytes)),
 		})
 	}
-	data, err := storageGet(r.Request().Context(), disk, currentPath)
+	data, err := storage.GetWithLimit(r.Request().Context(), disk, currentPath, lighthouseStorageDownloadMaxBytes)
+	if errors.Is(err, storage.ErrTooLarge) {
+		return r.JSON(http.StatusRequestEntityTooLarge, map[string]any{"error": err.Error()})
+	}
 	if err != nil {
 		return r.JSON(http.StatusInternalServerError, map[string]any{"error": err.Error()})
 	}
@@ -947,52 +986,34 @@ func (s *Server) lighthouseStorageDownload(r web.Context, diskName string, rawPa
 	return r.Blob(http.StatusOK, contentType, data)
 }
 
-// storageList applies request context before invoking a backend directory listing.
-func storageList(ctx context.Context, disk storage.Storage, currentPath string) ([]storage.Entry, error) {
-	return disk.WithContext(ctx).List(currentPath)
-}
-
-// storageListPage uses backend pagination when the selected driver supports it.
-func storageListPage(ctx context.Context, disk storage.Storage, currentPath string, offset int, limit int) (storage.ListPageResult, error) {
-	if diskPaged, ok := disk.WithContext(ctx).(storage.PagedStorage); ok {
-		return diskPaged.ListPage(currentPath, offset, limit)
-	}
-	return storage.ListPageResult{}, fmt.Errorf("%w: paged list not supported", storage.ErrUnsupported)
-}
-
 // storageStat applies request context before reading backend metadata.
 func storageStat(ctx context.Context, disk storage.Storage, currentPath string) (storage.Entry, error) {
-	return disk.WithContext(ctx).Stat(currentPath)
-}
-
-// storageGet applies request context before reading backend bytes.
-func storageGet(ctx context.Context, disk storage.Storage, currentPath string) ([]byte, error) {
-	return disk.WithContext(ctx).Get(currentPath)
+	return disk.Stat(ctx, currentPath)
 }
 
 // storageURL applies request context before resolving a backend URL.
 func storageURL(ctx context.Context, disk storage.Storage, currentPath string) (string, error) {
-	return disk.WithContext(ctx).URL(currentPath)
+	return disk.URL(ctx, currentPath)
 }
 
 // storagePut applies request context before writing backend bytes.
 func storagePut(ctx context.Context, disk storage.Storage, currentPath string, data []byte) error {
-	return disk.WithContext(ctx).Put(currentPath, data)
+	return disk.Put(ctx, currentPath, data)
 }
 
 // storageMakeDir applies request context before creating a backend directory.
 func storageMakeDir(ctx context.Context, disk storage.Storage, currentPath string) error {
-	return disk.WithContext(ctx).MakeDir(currentPath)
+	return disk.MakeDir(ctx, currentPath)
 }
 
 // storageDelete applies request context before deleting a backend entry.
 func storageDelete(ctx context.Context, disk storage.Storage, currentPath string) error {
-	return disk.WithContext(ctx).Delete(currentPath)
+	return disk.Delete(ctx, currentPath)
 }
 
 // storageMove applies request context before moving a backend entry.
 func storageMove(ctx context.Context, disk storage.Storage, fromPath string, toPath string) error {
-	return disk.WithContext(ctx).Move(fromPath, toPath)
+	return disk.Move(ctx, fromPath, toPath)
 }
 
 // normalizeStoragePath confines Lighthouse operations to a disk-relative path.

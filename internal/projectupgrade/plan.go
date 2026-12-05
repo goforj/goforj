@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/goforj/goforj/internal/projectlayout"
 )
 
 // ProtocolVersion identifies the experimental renderer snapshot contract.
@@ -328,6 +330,17 @@ func Build(root string, target Snapshot, baseline *Snapshot) (Plan, error) {
 				file.Action = "preserve-local-relative-to-baseline"
 			default:
 				file.Action = "reconcile"
+			}
+			if exists && hasNext && ownership == "framework-template" {
+				if app, launcher := projectlayout.AppLauncherAt(name); launcher {
+					module := projectlayout.AppLauncherModule([]byte(next.Source), app)
+					switch {
+					case !projectlayout.GeneratedAppLauncher(current, module, app):
+						file.Action = "resolve-launcher-conflict-before-render"
+					case file.CurrentDigest != file.TargetDigest:
+						file.Action = "refresh-generated-launcher"
+					}
+				}
 			}
 			if exists && hasNext && ownership == "framework-template" && strings.HasSuffix(name, ".go") {
 				file.TargetDifferences, file.InvalidGo = changedDeclarations(string(current), next.Source)

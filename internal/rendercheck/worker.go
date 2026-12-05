@@ -114,12 +114,6 @@ func (worker renderComboWorker) run(combo renderCombo) *renderComboFailure {
 	}); err != nil {
 		return newRenderComboFailure("failed to write config", comboID, &cfg, err)
 	}
-	if err := timer.Track("seed_apps", func() error {
-		return seedRenderComboApps(worker.workspaceRoot, apps)
-	}); err != nil {
-		return newRenderComboFailure("failed to seed configured Apps", comboID, &cfg, err)
-	}
-
 	if err := timer.Track("forj_render", func() error {
 		return worker.runForj("render")
 	}); err != nil {
@@ -237,23 +231,6 @@ func renderComboApps(combo renderCombo) ([]project.App, error) {
 		apps = append(apps, project.AppForName(name))
 	}
 	return apps, nil
-}
-
-// seedRenderComboApps makes configured additional apps discoverable before the first clean render replaces their markers.
-func seedRenderComboApps(root string, apps []project.App) error {
-	for _, app := range apps {
-		if app.Name == project.DefaultAppName {
-			continue
-		}
-		entrypoint := filepath.Join(root, app.Entrypoint)
-		if err := os.MkdirAll(filepath.Dir(entrypoint), 0o755); err != nil {
-			return fmt.Errorf("create App %s entrypoint directory: %w", app.Name, err)
-		}
-		if err := os.WriteFile(entrypoint, []byte("package main\n"), 0o644); err != nil {
-			return fmt.Errorf("seed App %s entrypoint: %w", app.Name, err)
-		}
-	}
-	return nil
 }
 
 // runRenderedGoTests clears inherited workspace flags so generated projects are tested as independent modules.

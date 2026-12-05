@@ -86,7 +86,7 @@ func (c *CreateCmd) Run() error {
 
 // uploadCompletedBackup publishes a verified backup when a remote repository is configured.
 func uploadCompletedBackup(ctx context.Context, dir string) error {
-	repository, err := ConfiguredBackupRepository()
+	repository, err := ConfiguredBackupRepository(ctx)
 	if err != nil {
 		return err
 	}

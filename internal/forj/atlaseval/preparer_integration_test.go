@@ -725,8 +725,8 @@ func TestAddCachedRepositoryVerifierCalibration(t *testing.T) {
 		mutant:     "manager.Default()",
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/users/repository.go",
-			old:        "cache.Set(cacheForRequest, key, user, profileCacheTTL)",
-			mutant:     `cache.Set(cacheForRequest, "wrong:"+key, user, profileCacheTTL)`,
+			old:        "r.profileCache.Set(ctx, key, user, profileCacheTTL)",
+			mutant:     `r.profileCache.Set(ctx, "wrong:"+key, user, profileCacheTTL)`,
 			wantFailed: "cache-aside-behavior",
 		},
 		wantFailed: "profiles-cache-access",
@@ -743,13 +743,13 @@ func TestAddUploadWorkflowVerifierCalibration(t *testing.T) {
 		mutant:     "manager.Default()",
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/uploads/service.go",
-			old:        "s.disk.WithContext(ctx).Put(storedPath, body)",
+			old:        "s.disk.Put(ctx, storedPath, body)",
 			mutant:     "func() error { return nil }()",
 			wantFailed: "upload-workflow-behavior",
 		},
 		alternates: []evaluationFileMutation{
 			{path: "internal/uploads/service.go", old: "func (s *Service) Store", replacement: "func (service *Service) Store"},
-			{path: "internal/uploads/service.go", old: "s.disk.WithContext", replacement: "service.disk.WithContext"},
+			{path: "internal/uploads/service.go", old: "s.disk.Put", replacement: "service.disk.Put"},
 		},
 		wantFailed: "uploads-storage-registration",
 	})
@@ -887,8 +887,8 @@ func TestAddOutboundHTTPIntegrationVerifierCalibration(t *testing.T) {
 		evaluation:  "add-outbound-http-integration",
 		scenario:    "tax-rate-http-integration",
 		path:        "internal/taxrates/client.go",
-		old:         "httpx.GetCtx[Rate](client.http, ctx,",
-		mutant:      "httpx.GetCtx[Rate](client.http, context.Background(),",
+		old:         "client.http.Get[Rate](ctx,",
+		mutant:      "client.http.Get[Rate](context.Background(),",
 		wantFailed:  "typed-http-client",
 		wantCompile: true,
 		behavior: &evaluationBehaviorMutation{
@@ -898,8 +898,8 @@ func TestAddOutboundHTTPIntegrationVerifierCalibration(t *testing.T) {
 			wantFailed: "tax-rate-http-behavior",
 		},
 		alternates: []evaluationFileMutation{
-			{path: "internal/taxrates/client.go", old: "http *httpx.Client", replacement: "transport *httpx.Client"},
-			{path: "internal/taxrates/client.go", old: "{http: httpx.New", replacement: "{transport: httpx.New"},
+			{path: "internal/taxrates/client.go", old: "http *httpclient.Client", replacement: "transport *httpclient.Client"},
+			{path: "internal/taxrates/client.go", old: "{http: httpclient.New", replacement: "{transport: httpclient.New"},
 			{path: "internal/taxrates/client.go", old: "client.http", replacement: "client.transport"},
 		},
 	})

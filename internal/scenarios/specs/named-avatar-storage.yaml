@@ -51,7 +51,7 @@ steps:
 
         // Store persists avatar bytes through the selected avatars disk.
         func (avatars *AvatarStorage) Store(ctx context.Context, path string, body []byte) error {
-                return avatars.storage.WithContext(ctx).Put(path, body)
+                return avatars.storage.Put(ctx, path, body)
         }
   - id: register-avatar-storage
     title: Register the application storage owner

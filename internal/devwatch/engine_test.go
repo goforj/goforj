@@ -573,19 +573,27 @@ func TestDevWatchPollingKeepsBackendAndSPAFileTriggersIndependent(t *testing.T) 
 	}
 	assertNoDevWatchEvent(t, engine.Events(), 100*time.Millisecond)
 
-	backendPath := filepath.Join(root, "main.go")
-	if err := os.WriteFile(backendPath, []byte("package main\n"), 0o600); err != nil {
-		t.Fatalf("create backend source: %v", err)
+	// Publish complete files so polling cannot see both an empty creation and a subsequent write.
+	publish := func(path, content string) {
+		t.Helper()
+		draft := path + ".tmp"
+		if err := os.WriteFile(draft, []byte(content), 0o600); err != nil {
+			t.Fatalf("write source draft: %v", err)
+		}
+		if err := os.Rename(draft, path); err != nil {
+			t.Fatalf("publish source file: %v", err)
+		}
 	}
+
+	backendPath := filepath.Join(root, "main.go")
+	publish(backendPath, "package main\n")
 	backendEvent := awaitDevWatchEvent(t, engine.Events(), 2*time.Second)
 	if backendEvent.Watcher != "backend" || len(backendEvent.Changes) != 1 || backendEvent.Changes[0].Path != backendPath || backendEvent.Changes[0].Op&OpCreate == 0 {
 		t.Fatalf("backend create event = %#v, want backend create for %q", backendEvent, backendPath)
 	}
 
 	spaPath := filepath.Join(frontend, "src", "main.ts")
-	if err := os.WriteFile(spaPath, []byte("export const value = 1\n"), 0o600); err != nil {
-		t.Fatalf("create SPA source: %v", err)
-	}
+	publish(spaPath, "export const value = 1\n")
 	spaEvent := awaitDevWatchEvent(t, engine.Events(), 2*time.Second)
 	if spaEvent.Watcher != "spa" || len(spaEvent.Changes) != 1 || spaEvent.Changes[0].Path != spaPath || spaEvent.Changes[0].Op&OpCreate == 0 {
 		t.Fatalf("SPA create event = %#v, want SPA create for %q", spaEvent, spaPath)

@@ -38,7 +38,7 @@
           </span>
         </div>
         <div v-if="detailTo" class="mt-auto pt-1">
-          <RouterLink :to="detailTo" class="inline-flex items-center gap-1 text-xs font-medium text-chart-1 transition hover:text-primary">
+          <RouterLink :to="detailTo" class="inline-flex items-center gap-1 text-xs font-medium text-chart-2 transition hover:text-foreground">
             {{ detailLabel }}
             <ArrowRight class="h-3.5 w-3.5" />
           </RouterLink>

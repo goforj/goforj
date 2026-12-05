@@ -37,7 +37,7 @@ type dbShellCommandOwnerMigration struct {
 
 // migrateAppOwnedWireFilenames preserves user-owned injector contents while adopting clearer app/wire names.
 func (p *ProjectRenderer) migrateAppOwnedWireFilenames() error {
-	discovery, err := projectlayout.Discover(p.workspace.discoveryRoot())
+	discovery, err := p.workspace.discoverApps()
 	if err != nil {
 		return fmt.Errorf("discover Apps for owner migrations: %w", p.workspace.logicalError(err))
 	}

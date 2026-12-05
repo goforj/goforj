@@ -257,13 +257,9 @@ func renderedAPIIndexArtifactPaths(root string, appName string) []string {
 	}
 }
 
-// writeConventionalAppMarker makes additional-app selection exercise the same cmd/<name> convention used by real rendered projects.
+// writeConventionalAppMarker makes additional-app selection exercise App discovery before its launcher exists.
 func writeConventionalAppMarker(root string, name string) error {
-	mainPath := filepath.Join(root, "cmd", name, "main.go")
-	if err := os.MkdirAll(filepath.Dir(mainPath), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(mainPath, []byte("package main\n"), 0o644)
+	return os.MkdirAll(filepath.Join(root, "app", name, "wire"), 0o755)
 }
 
 // assertGlobExists verifies a generated artifact was published under its timestamped name.

@@ -22,7 +22,7 @@ func (*PruneCmd) Signature() string { return `name:"backup:prune" help:"Prune ol
 
 // Run prunes old backup sets according to the retention policy.
 func (c *PruneCmd) Run() error {
-	if repository, err := ConfiguredBackupRepository(); err != nil {
+	if repository, err := ConfiguredBackupRepository(context.Background()); err != nil {
 		return err
 	} else if repository != nil {
 		names, err := repository.List(context.Background(), "")

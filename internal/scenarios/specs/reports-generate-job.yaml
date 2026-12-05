@@ -253,7 +253,7 @@ steps:
                 }
 
                 reportPath := path.Join("users", userID, "profile.json")
-                if err := s.disk.WithContext(ctx).Put(reportPath, body); err != nil {
+                if err := s.disk.Put(ctx, reportPath, body); err != nil {
                         return "", fmt.Errorf("store user report: %w", err)
                 }
 
@@ -329,7 +329,7 @@ steps:
                         return fmt.Errorf("encode generate report payload: %w", err)
                 }
 
-                _, err = j.queues.WithContext(ctx).Dispatch(
+                _, err = j.queues.Dispatch(ctx,
                         queue.NewJob(GenerateJobTypeName).
                                 Payload(payload).
                                 OnQueue("default").
@@ -536,7 +536,7 @@ steps:
         func newTestDisk(t *testing.T) storage.Storage {
                 t.Helper()
 
-                disk, err := storage.Build(memorystorage.Config{})
+                disk, err := storage.Build(context.Background(), memorystorage.Config{})
                 if err != nil {
                         t.Fatalf("build storage: %v", err)
                 }
@@ -547,7 +547,7 @@ steps:
         func readTestReport(t *testing.T, disk storage.Storage, reportPath string) UserReport {
                 t.Helper()
 
-                body, err := disk.WithContext(context.Background()).Get(reportPath)
+                body, err := disk.Get(context.Background(), reportPath)
                 if err != nil {
                         t.Fatalf("read report: %v", err)
                 }
@@ -669,7 +669,7 @@ steps:
                         t.Fatalf("start queue workers: %v", err)
                 }
 
-                _, err = queueManager.WithContext(ctx).Dispatch(
+                _, err = queueManager.Dispatch(ctx,
                         queue.NewJob(GenerateJobTypeName).
                                 Payload([]byte(`{"user_id":"42"}`)).
                                 OnQueue("default"),

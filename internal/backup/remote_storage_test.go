@@ -15,8 +15,8 @@ func TestConfiguredStorageRejectsInvalidBooleanFlags(t *testing.T) {
 		{
 			name: "App storage",
 			key:  "STORAGE_USE_PATH_STYLE",
-			open: func(*testing.T) error {
-				_, err := ConfiguredObjectStorage("default")
+			open: func(t *testing.T) error {
+				_, err := ConfiguredObjectStorage(t.Context(), "default")
 				return err
 			},
 		},
@@ -25,7 +25,7 @@ func TestConfiguredStorageRejectsInvalidBooleanFlags(t *testing.T) {
 			key:  "APP_BACKUP_S3_USE_PATH_STYLE",
 			open: func(t *testing.T) error {
 				t.Setenv("APP_BACKUP_DRIVER", "s3")
-				_, err := ConfiguredBackupRepository()
+				_, err := ConfiguredBackupRepository(t.Context())
 				return err
 			},
 		},

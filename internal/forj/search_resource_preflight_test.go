@@ -7,6 +7,7 @@ import (
 
 	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/internal/generate"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -48,7 +49,7 @@ func TestSearchAppRemovalProtectsSurvivingConsumers(t *testing.T) {
 	if err := writeProjectConfig(".goforj.yml", config); err != nil {
 		t.Fatal(err)
 	}
-	writePrimitiveRendererFile(t, "cmd/search/main.go", "package main\n")
+	testkit.WriteAppLauncher(t, "cmd/search/main.go")
 	writePrimitiveRendererFile(t, ".env", "SEARCH_DRIVER=bleve\nSEARCH_SEARCH_ONLY_PATH=only\n")
 	if _, err := generate.GenerateProjectFiles(".", generate.GenerationSelectionFromComponents(config.Render.Components)); err != nil {
 		t.Fatal(err)

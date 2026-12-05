@@ -107,7 +107,7 @@ func resolveBackupSource(ctx context.Context, from string) (backupSource, error)
 	} else if !os.IsNotExist(err) {
 		return backupSource{}, fmt.Errorf("inspect backup source %q: %w", from, err)
 	}
-	repository, err := ConfiguredBackupRepository()
+	repository, err := ConfiguredBackupRepository(ctx)
 	if err != nil {
 		return backupSource{}, err
 	}

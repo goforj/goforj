@@ -402,7 +402,7 @@ func TestApplyRenderedIntegrationEnvironmentPublishesTimezone(t *testing.T) {
 		t.Run(variant, func(t *testing.T) {
 			projectDir := t.TempDir()
 			envPath := filepath.Join(projectDir, ".env")
-			if err := os.WriteFile(envPath, []byte("TZ=UTC\n"), 0o644); err != nil {
+			if err := os.WriteFile(envPath, []byte("APP_TZ=\n"), 0o644); err != nil {
 				t.Fatalf("write env: %v", err)
 			}
 			if err := applyRenderedIntegrationEnvironment(projectDir, dbIntegrationVariantSpecs[variant].testEnv); err != nil {
@@ -412,7 +412,7 @@ func TestApplyRenderedIntegrationEnvironmentPublishesTimezone(t *testing.T) {
 			if err != nil {
 				t.Fatalf("read env: %v", err)
 			}
-			if !strings.Contains(string(body), "TZ=America/Los_Angeles") {
+			if !strings.Contains(string(body), "APP_TZ=America/Los_Angeles") {
 				t.Fatalf("expected non-UTC timezone, got:\n%s", body)
 			}
 		})
@@ -428,7 +428,7 @@ func TestApplyRenderedIntegrationEnvironmentSkipsMissingTimezone(t *testing.T) {
 
 // TestApplyRenderedIntegrationEnvironmentReturnsEnvWriteFailure verifies setup errors are not hidden.
 func TestApplyRenderedIntegrationEnvironmentReturnsEnvWriteFailure(t *testing.T) {
-	err := applyRenderedIntegrationEnvironment(t.TempDir(), map[string]string{"TZ": "America/Los_Angeles"})
+	err := applyRenderedIntegrationEnvironment(t.TempDir(), map[string]string{"APP_TZ": "America/Los_Angeles"})
 	if err == nil {
 		t.Fatal("expected missing env file error")
 	}

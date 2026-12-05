@@ -147,7 +147,7 @@ func TestQueueObserverJobPanicMarksExecutionError(t *testing.T) {
 				t.Errorf("panic=%v want original job panic", value)
 			}
 		}()
-		_, _ = jobs.Dispatch(queue.NewJob("orders.panic"))
+		_, _ = jobs.Dispatch(context.Background(), queue.NewJob("orders.panic"))
 	}()
 	spans := exporter.GetSpans()
 	if len(spans) != 2 {
@@ -176,7 +176,7 @@ func TestQueueObserverFailedDispatchMarksProducerError(t *testing.T) {
 	for _, instance := range jobs.Instances() {
 		defer instance.Queue.Shutdown(context.Background())
 	}
-	if _, err := jobs.Dispatch(queue.NewJob("")); err == nil {
+	if _, err := jobs.Dispatch(context.Background(), queue.NewJob("")); err == nil {
 		t.Fatal("invalid job dispatched")
 	}
 	spans := exporter.GetSpans()

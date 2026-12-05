@@ -141,7 +141,7 @@ func TestDeveloperServiceMessagingContracts(t *testing.T) {
 		"--user=${NATS_USERNAME:-goforj}",
 		"--pass=${NATS_PASSWORD:-goforj}",
 	})
-	assertSequence("nats", "environment", nats.Environment, []string{"TZ=${TZ:-UTC}"})
+	assertSequence("nats", "environment", nats.Environment, []string{"TZ=${APP_TZ:-${TZ:-UTC}}"})
 	if want := []string{
 		"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${NATS_CLIENT_PORT:-4222}:4222",
 		"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${NATS_MONITORING_PORT:-8222}:8222",
@@ -164,7 +164,7 @@ func TestDeveloperServiceMessagingContracts(t *testing.T) {
 		t.Fatalf("rabbitmq hostname = %q, want stable persisted node identity", rabbitMQ.Hostname)
 	}
 	assertSequence("rabbitmq", "environment", rabbitMQ.Environment, []string{
-		"TZ=${TZ:-UTC}",
+		"TZ=${APP_TZ:-${TZ:-UTC}}",
 		"RABBITMQ_DEFAULT_USER=${RABBITMQ_USERNAME:-goforj}",
 		"RABBITMQ_DEFAULT_PASS=${RABBITMQ_PASSWORD:-goforj}",
 	})
@@ -200,7 +200,7 @@ func TestDeveloperServiceMessagingContracts(t *testing.T) {
 		"--smp 1",
 		"--default-log-level=info",
 	})
-	assertSequence("redpanda", "environment", redpanda.Environment, []string{"TZ=${TZ:-UTC}"})
+	assertSequence("redpanda", "environment", redpanda.Environment, []string{"TZ=${APP_TZ:-${TZ:-UTC}}"})
 	if want := []string{
 		"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${REDPANDA_SCHEMA_REGISTRY_PORT:-18081}:18081",
 		"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${REDPANDA_PANDAPROXY_PORT:-18082}:18082",
@@ -232,7 +232,7 @@ func TestDeveloperServiceMessagingContracts(t *testing.T) {
 		t.Fatalf("decode redpanda-console environment: %v", err)
 	}
 	wantConsoleEnvironment := map[string]string{
-		"TZ":              "${TZ:-UTC}",
+		"TZ":              "${APP_TZ:-${TZ:-UTC}}",
 		"CONFIG_FILEPATH": "/tmp/config.yml",
 		"CONSOLE_CONFIG_FILE": "kafka:\n  brokers: [\"redpanda:9092\"]\nschemaRegistry:\n  enabled: true\n" +
 			"  urls: [\"http://redpanda:8081\"]\nredpanda:\n  adminApi:\n    enabled: true\n" +
@@ -249,7 +249,7 @@ func TestDeveloperServiceMessagingContracts(t *testing.T) {
 	}
 
 	elasticMQ := mustService("elasticmq")
-	assertSequence("elasticmq", "environment", elasticMQ.Environment, []string{"TZ=${TZ:-UTC}"})
+	assertSequence("elasticmq", "environment", elasticMQ.Environment, []string{"TZ=${APP_TZ:-${TZ:-UTC}}"})
 	if !reflect.DeepEqual(elasticMQ.Ports, []string{"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${ELASTICMQ_PORT:-9324}:9324"}) {
 		t.Fatalf("elasticmq ports = %#v, want API-only provider mapping", elasticMQ.Ports)
 	}
@@ -269,7 +269,7 @@ func TestDeveloperServiceMessagingContracts(t *testing.T) {
 
 	elasticMQUI := mustService("elasticmq-ui")
 	assertSequence("elasticmq-ui", "environment", elasticMQUI.Environment, []string{
-		"TZ=${TZ:-UTC}",
+		"TZ=${APP_TZ:-${TZ:-UTC}}",
 		"SQS_ENDPOINT=http://elasticmq:9324",
 		"AWS_REGION=elasticmq",
 		"AWS_ACCESS_KEY_ID=x",
@@ -292,7 +292,7 @@ func TestDeveloperServiceMessagingContracts(t *testing.T) {
 		"--host-port=0.0.0.0:8085",
 		"--project=${EVENTS_PROJECT_ID:-goforj-local}",
 	})
-	assertSequence("gcppubsub", "environment", pubSub.Environment, []string{"TZ=${TZ:-UTC}"})
+	assertSequence("gcppubsub", "environment", pubSub.Environment, []string{"TZ=${APP_TZ:-${TZ:-UTC}}"})
 	if !reflect.DeepEqual(pubSub.Ports, []string{"${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${PUBSUB_PORT:-8085}:8085"}) {
 		t.Fatalf("pubsub ports = %#v, want loopback emulator mapping", pubSub.Ports)
 	}
