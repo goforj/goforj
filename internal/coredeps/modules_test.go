@@ -134,7 +134,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "github.com/goforj/console", version: "v0.2.0"},
 		{module: "github.com/goforj/mail", version: "v0.3.1"},
 		{module: "github.com/goforj/mail/mailses", version: "v0.3.1"},
-		{module: "github.com/goforj/execx", version: "v1.1.4"},
+		{module: "github.com/goforj/execx", version: "v1.2.0"},
 		{module: "github.com/goforj/godump", version: "v1.10.0"},
 		{module: "github.com/goforj/httpclient", version: "v0.2.0"},
 		{module: "github.com/goforj/web", version: "v0.6.8-0.20261205041534-c01779ad035b"},
