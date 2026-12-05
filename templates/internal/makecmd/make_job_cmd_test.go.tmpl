@@ -11,7 +11,7 @@ const jobWireFixture = `package wire
 
 import (
 	"github.com/goforj/wire"
-	"example.com/testapp/{{.ResourceLayout.PackagePath "queues"}}"
+	"example.com/testapp/internal/resources/queues"
 )
 
 var appJobSet = wire.NewSet(

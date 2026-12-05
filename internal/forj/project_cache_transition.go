@@ -70,7 +70,7 @@ func (p *ProjectRenderer) cacheReconciledGoPaths(components project.Components) 
 	if components.Metrics {
 		paths[filepath.Join("internal", "metrics", "manager.go")] = true
 	}
-	for _, artifact := range cacheGeneratedCleanupArtifacts(p.config.ResourceLayout) {
+	for _, artifact := range cacheGeneratedCleanupArtifacts() {
 		paths[filepath.Clean(artifact.path)] = true
 	}
 	for _, app := range p.workspace.runtimeApps(p.config) {

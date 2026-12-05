@@ -66,7 +66,7 @@ func TestGenerateProjectFilesLegacyFeatureWordCache(t *testing.T) {
 			if _, err := GenerateProjectFiles(root, GenerationSelection{Cache: true}); err != nil {
 				t.Fatal(err)
 			}
-			source, err := os.ReadFile(filepath.Join(root, "internal", "caches", "accessors_gen.go"))
+			source, err := os.ReadFile(filepath.Join(root, "internal", "resources", "caches", "accessors_gen.go"))
 			if err != nil {
 				t.Fatal(err)
 			}

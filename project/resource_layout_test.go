@@ -9,13 +9,13 @@ import (
 // TestProjectResourceLayout keeps format selection independent of resource enablement.
 func TestProjectResourceLayout(t *testing.T) {
 	for _, test := range []struct {
-		name, field, packagePath string
-		layout                   ResourceLayout
-		invalid                  bool
+		name, field string
+		layout      ResourceLayout
+		invalid     bool
 	}{
-		{name: "omitted", packagePath: "internal/events"},
-		{name: "flat", field: "resource_layout: flat\n", layout: FlatResourceLayout, packagePath: "internal/events"},
-		{name: "namespaced", field: "resource_layout: resources-v1\n", layout: NamespacedResourceLayout, packagePath: "internal/resources/eventbus"},
+		{name: "omitted"},
+		{name: "flat", field: "resource_layout: flat\n", layout: FlatResourceLayout},
+		{name: "namespaced", field: "resource_layout: resources-v1\n", layout: NamespacedResourceLayout},
 		{name: "null", field: "resource_layout: null\n", invalid: true},
 		{name: "blank", field: "resource_layout: ''\n", invalid: true},
 		{name: "number", field: "resource_layout: 1\n", invalid: true},
@@ -36,8 +36,8 @@ func TestProjectResourceLayout(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if config.ResourceLayout != test.layout || config.ResourceLayout.PackagePath("events") != test.packagePath {
-				t.Fatalf("layout = %q, path = %q", config.ResourceLayout, config.ResourceLayout.PackagePath("events"))
+			if config.ResourceLayout != test.layout {
+				t.Fatalf("layout = %q, want %q", config.ResourceLayout, test.layout)
 			}
 			encoded, err := yaml.Marshal(config)
 			if err != nil {

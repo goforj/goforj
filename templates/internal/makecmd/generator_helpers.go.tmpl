@@ -197,12 +197,10 @@ func writeGeneratorGoLinesIfChanged(path string, original []string, updated []st
 }
 
 func removeGeneratedFile(path string, dryRun bool) error {
-{{if .ResourceLayout.Namespaced -}}
-	if err := validateBehaviorDestination(path); err != nil {
+if err := validateBehaviorDestination(path); err != nil {
 		return err
 	}
-{{end -}}
-	if _, err := os.Stat(path); err != nil {
+if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
 			console.Infof("No generated file found: %s", path)
 			return nil
@@ -693,8 +691,6 @@ func insertAfterMarkerIfMissing(lines []string, marker string, insert string) []
 	return lines
 }
 
-{{- if .ResourceLayout.Namespaced }}
-
 // validateBehaviorDestination keeps application makers out of the configured dependency namespace.
 func validateBehaviorDestination(destination string) error {
     root, err := filepath.EvalSymlinks(".")
@@ -735,4 +731,3 @@ func validateBehaviorDestination(destination string) error {
     }
     return nil
 }
-{{- end }}

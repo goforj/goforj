@@ -44,7 +44,7 @@ func TestSearchAppCreationRemovalRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(forj, "generate", "--search")
-	accessors, err := os.ReadFile(filepath.Join(root, "internal/searches/accessors_gen.go"))
+	accessors, err := os.ReadFile(filepath.Join(root, "internal/resources/searches/accessors_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,14 +56,14 @@ func TestSearchAppCreationRemovalRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(forj, "make:app", "search", "--remove")
-	manager, err := os.ReadFile(filepath.Join(root, "internal/searches/manager_gen.go"))
+	manager, err := os.ReadFile(filepath.Join(root, "internal/resources/searches/manager_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(manager), `[]string{"SEARCH"}`) {
 		t.Fatal("removed App retained compiled ownership")
 	}
-	accessors, err = os.ReadFile(filepath.Join(root, "internal/searches/accessors_gen.go"))
+	accessors, err = os.ReadFile(filepath.Join(root, "internal/resources/searches/accessors_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ import (
  "context"
  "log"
  "example.com/searchlifecycle/internal/cmd"
- "example.com/searchlifecycle/internal/searches"
+ "example.com/searchlifecycle/internal/resources/searches"
 )
 // main verifies that root and named managers remain inert without schema declarations.
 func main() {
@@ -148,7 +148,7 @@ import (
  "sync/atomic"
  "testing"
  "github.com/goforj/search"
- "example.com/searchstartup/internal/searches"
+ "example.com/searchstartup/internal/resources/searches"
 )
 // TestSearchLoadEnvManager isolates startup so dotenv loading uses the case's own source configuration.
 func TestSearchLoadEnvManager(t *testing.T) {

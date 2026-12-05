@@ -2,6 +2,7 @@ package forj
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"go/parser"
@@ -53,11 +54,14 @@ func migrateResourceLayout(root string, apply bool, output io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if err := generate.ValidateResourceLayout(root, config.ResourceLayout); err != nil {
+	if config.ResourceLayout.Namespaced() {
+		if err := generate.ValidateResourceLayout(root, config.ResourceLayout); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(output, "Project already uses internal/resources.")
 		return err
 	}
-	if config.ResourceLayout.Namespaced() {
-		_, err := fmt.Fprintln(output, "Project already uses internal/resources.")
+	if err := generate.ValidateResourceMigrationInput(root); err != nil {
 		return err
 	}
 	staging, err := os.MkdirTemp("", "goforj-resource-migration-")
@@ -93,7 +97,7 @@ func migrateResourceLayout(root string, apply bool, output io.Writer) error {
 		}
 	}
 	if !apply {
-		_, err := fmt.Fprintln(output, "Staged build passed. Run forj resources:migrate --apply to publish these changes.")
+		_, err := fmt.Fprintln(output, "Staged build and test compilation passed. Run forj resources:migrate --apply to publish these changes.")
 		return err
 	}
 	if err := publishResourceMigration(root, staging, changes); err != nil {
@@ -116,7 +120,7 @@ func copyResourceMigrationProject(root, stage string) (map[string]resourceMigrat
 			return walkErr
 		}
 		if entry.IsDir() {
-			if entry.Name() == ".git" || entry.Name() == "node_modules" || name == project.ResourceMigrationJournal || name == "storage" {
+			if entry.Name() == ".git" || entry.Name() == "node_modules" || name == project.ResourceMigrationJournal || strings.HasPrefix(name, resourceReservationPrefix) || name == "storage" {
 				return fs.SkipDir
 			}
 			return os.MkdirAll(filepath.Join(stage, filepath.FromSlash(name)), 0o700)
@@ -143,11 +147,11 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 	eventNames := map[string]bool{}
 	selected := generate.GenerationSelectionFromComponents(project.ProjectComponents(&config))
 	enabled := map[string]bool{}
-	for _, output := range generate.OutputPaths(selected, project.FlatResourceLayout) {
+	for _, output := range generate.OutputPaths(selected) {
 		enabled[filepath.ToSlash(filepath.Dir(output))] = true
 	}
 	for _, artifact := range generate.ResourceArtifacts() {
-		if !enabled[filepath.ToSlash(filepath.Dir(artifact.Flat))] {
+		if !enabled[filepath.ToSlash(filepath.Dir(artifact.Namespaced))] {
 			continue
 		}
 		old := filepath.FromSlash(artifact.Flat)
@@ -195,8 +199,8 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 			return nil, err
 		}
 	}
-	legacyEventPath := project.FlatResourceLayout.PackagePath("events")
-	eventBusPath := project.NamespacedResourceLayout.PackagePath("events")
+	legacyEventPath := legacyResourcePackagePath("events")
+	eventBusPath := project.ResourcePackagePath("events")
 	if err := filepath.WalkDir(stage, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
@@ -256,8 +260,8 @@ func renameMigratedEventPackage(name string, source []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	legacy := project.FlatResourceLayout.PackageName("events")
-	current := project.NamespacedResourceLayout.PackageName("events")
+	legacy := "events"
+	current := project.ResourcePackageName("events")
 	switch file.Name.Name {
 	case legacy:
 	case legacy + "_test":
@@ -276,11 +280,9 @@ func refreshMigratedEventReadme(destination, template string, config project.Con
 	if err != nil {
 		return err
 	}
-	expected, err := renderResourceMigrationTemplate(template, &config)
-	if err != nil || !bytes.Equal(content, expected) {
-		return err
+	if !matchesReleasedResourceFile(content, config.GoModuleName, "b97f9897fb544b6a9db1526686067bc7d473e04e7f0a826c18c11dd666ff4f84") {
+		return nil
 	}
-	config.ResourceLayout = project.NamespacedResourceLayout
 	updated, err := renderResourceMigrationTemplate(template, &config)
 	if err != nil {
 		return err
@@ -314,14 +316,9 @@ func stageAuthResourceMove(stage string, config project.Config, changed map[stri
 		return err
 	}
 	template := "internal/auth/mail_delivery.go.tmpl"
-	expected, err := renderResourceMigrationTemplate(template, &config)
-	if err != nil {
-		return err
-	}
-	if !bytes.Equal(content, expected) {
+	if !matchesReleasedResourceFile(content, config.GoModuleName, "5812ab488bead45a96a900cafb46f38661db1d3651a75c78375f04d4c4197153") {
 		return fmt.Errorf("cannot move customized %s automatically; reconcile its auth adapter before migrating", old)
 	}
-	config.ResourceLayout = project.NamespacedResourceLayout
 	updated, err := renderResourceMigrationTemplate(template, &config)
 	if err != nil {
 		return err
@@ -355,12 +352,20 @@ func renderResourceMigrationTemplate(name string, config *project.Config) ([]byt
 
 // refreshResourceMigrationMakers updates the maker contracts that cannot be expressed as Go import changes.
 func refreshResourceMigrationMakers(stage string, config project.Config, changed map[string]bool) error {
-	makers := []string{
-		"generator_helpers.go", "make_command_cmd.go", "make_controller_cmd.go", "make_event_cmd.go",
-		"make_job_cmd.go", "make_model_cmd.go", "make_schedule_cmd.go", "make_subscriber_cmd.go",
+	// These files came from the last flat-layout release. Known bytes allow
+	// replacing renderer-owned code without silently discarding owner edits.
+	makers := []struct{ name, digest string }{
+		{"generator_helpers.go", "f22661a54c35a0ed2c395a38ac88a0521d015775f834610a4f6e49ccf3fa0c33"},
+		{"make_command_cmd.go", "8fb2a4140aa102c113545192122655f6a6aad220052958d7589da83bf0441377"},
+		{"make_controller_cmd.go", "12530b090155276f73b7a6369d4ca5f2bab27997f285ca699bb91986142fabd9"},
+		{"make_event_cmd.go", "f25c2899e59146c9e5441cf4ab8ff254cac8f1a4bff6bc2aa48cc5524ae8411a"},
+		{"make_job_cmd.go", "d0a359a2a7327df0e5901770155afe99115395d47b03bc602d0b7563e42ad247"},
+		{"make_model_cmd.go", "b5a73dde721ef9352b89d3d25aa2935f3024f8c10049d8af775371a098395396"},
+		{"make_schedule_cmd.go", "966ef8f4cc5087adf3f8c97350717d450ae8182db802dcd3b29e4633e42a01f8"},
+		{"make_subscriber_cmd.go", "85432e7d40b26f94aa0120a714d0c9956369d76a96655079f8965f4baa2563ec"},
 	}
-	for _, name := range makers {
-		relative := filepath.Join("internal", "makecmd", name)
+	for _, maker := range makers {
+		relative := filepath.Join("internal", "makecmd", maker.name)
 		target := filepath.Join(stage, relative)
 		info, err := os.Stat(target)
 		if errors.Is(err, os.ErrNotExist) {
@@ -373,29 +378,16 @@ func refreshResourceMigrationMakers(stage string, config project.Config, changed
 		if err != nil {
 			return err
 		}
-		// The maker templates are renderer-owned. Compare the exact target layout
-		// baseline before replacing anything that may be an owner customization.
-		wantConfig := config
-		wantConfig.ResourceLayout = project.NamespacedResourceLayout
 		template := filepath.ToSlash(relative) + ".tmpl"
-		expected, err := renderResourceMigrationTemplate(template, &wantConfig)
+		expected, err := renderResourceMigrationTemplate(template, &config)
 		if err != nil {
 			return err
 		}
 		if bytes.Equal(old, expected) {
 			continue
 		}
-		baseline, err := renderResourceMigrationTemplate(template, &config)
-		if err != nil {
-			return err
-		}
-		moves := resourceImportMoves(config.GoModuleName, []string{"database"}, nil)
-		rewritten, err := rewriteResourceImports(relative, baseline, moves, "", nil)
-		if err != nil {
-			return err
-		}
-		if !bytes.Equal(old, baseline) && !bytes.Equal(old, rewritten) {
-			return fmt.Errorf("cannot reconcile %s with the resource layout; run forj render with the flat layout and review the file before migrating", relative)
+		if !matchesReleasedResourceFile(old, config.GoModuleName, maker.digest) {
+			return fmt.Errorf("cannot reconcile %s; rerender with GoForj v0.44.1 and review the file before migrating", relative)
 		}
 		if err := os.WriteFile(target, expected, info.Mode().Perm()); err != nil {
 			return err
@@ -403,6 +395,18 @@ func refreshResourceMigrationMakers(stage string, config project.Config, changed
 		changed[relative] = true
 	}
 	return refreshResourceMigrationJobTemplate(stage, changed)
+}
+
+// matchesReleasedResourceFile checks known GoForj v0.44.1 output independently of the Project module name.
+func matchesReleasedResourceFile(source []byte, moduleName, digest string) bool {
+	for _, suffix := range []string{"/internal/resources/database", "/internal/database", "/internal/auth"} {
+		target := suffix
+		if suffix == "/internal/resources/database" {
+			target = "/internal/database"
+		}
+		source = bytes.ReplaceAll(source, []byte(moduleName+suffix), []byte("example.invalid/project"+target))
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(source)) == digest
 }
 
 // refreshResourceMigrationJobTemplate keeps the maker and its embedded template on the same contract.
@@ -422,8 +426,7 @@ func refreshResourceMigrationJobTemplate(stage string, changed map[string]bool) 
 	if bytes.Equal(current, template) {
 		return nil
 	}
-	baseline := bytes.Replace(template, []byte(`{{if .QueueImportPath}}{{.QueueImportPath}}{{else}}{{.ModulePath}}/internal/queues{{end}}`), []byte(`{{.ModulePath}}/internal/queues`), 1)
-	if !bytes.Equal(current, baseline) {
+	if !matchesReleasedResourceFile(current, "", "6757d10536c992310ca405de34453cdef706b5901dfde2e07de43e1c1812cf63") {
 		return fmt.Errorf("cannot migrate customized %s; reconcile the maker template first", name)
 	}
 	if err := os.WriteFile(filepath.Join(stage, name), template, 0o600); err != nil {
@@ -475,7 +478,6 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 		}
 	}
 	renderer.config = config
-	renderer.workspace.resourceLayout = config.ResourceLayout
 	// Source imports were rewritten in existing derived outputs. Rebuild the
 	// graph before compilation so preserved owner providers are type-checked.
 	wireDirs := renderer.wireGenerateDirs()
@@ -489,7 +491,7 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 		}
 	}
 	for _, module := range modules {
-		for _, arguments := range [][]string{{"mod", "tidy", "-diff"}, {"build", "-mod=readonly", "./..."}} {
+		for _, arguments := range [][]string{{"mod", "tidy", "-diff"}, {"build", "-mod=readonly", "./..."}, {"test", "-mod=readonly", "-c", "-o", os.DevNull, "./..."}} {
 			command := exec.Command("go", arguments...)
 			command.Dir = filepath.Join(stage, module)
 			command.Env = migrationGoEnvironment()

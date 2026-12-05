@@ -33,10 +33,10 @@ import (
 	"github.com/goforj/storage"
 {{- end }}
 {{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 {{- if .ProjectComponents.HasDatabase }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
+	"{{.GoModuleName}}/internal/resources/database"
 	"gorm.io/gorm"
 {{- end }}
 	"{{.GoModuleName}}/internal/lighthouse"
@@ -45,10 +45,10 @@ import (
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
+	"{{.GoModuleName}}/internal/resources/queues"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 

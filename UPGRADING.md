@@ -12,7 +12,7 @@ These changes are available on the development branch.
 
 New Projects put configured resource packages under `internal/resources`. For example, import `example.com/shop/internal/resources/caches` for the Cache manager. Import `example.com/shop/internal/resources/eventbus` for the configured event bus. Domain events and subscribers can live in `internal/events` or their owning domain packages.
 
-Existing Projects keep their current package paths. To migrate, stop the App and dev watcher, then run `forj resources:migrate` from the Project root. Review the listed file changes and resolve any ownership conflicts. Run `forj resources:migrate --apply` to repeat validation and publish the migration. The command builds the staged Project and records `resource_layout: resources-v1` after publication succeeds.
+If your Project still has generated resource packages directly under `internal/`, migrate it before running `forj render` or `forj generate`. Stop the App and dev watcher, then run `forj resources:migrate` from the Project root. Review the file changes and resolve any ownership conflicts. Run `forj resources:migrate --apply` to apply the migration. The CLI builds the staged Project and compiles its tests before publishing the changes. If the CLI flags an older generated maker, review your local changes and render the Project with GoForj v0.44.1 before retrying.
 
 If publication is interrupted, wait for the applying process to stop, then run `forj resources:migrate --recover` from the Project root. Recovery checks the current and saved file states before restoring the original layout. Physical database, queue, cache, search, and storage data keep their existing locations.
 

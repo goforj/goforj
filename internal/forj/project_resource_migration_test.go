@@ -35,9 +35,10 @@ func observe(v *record.Manager, payload record.Payment, a eventbus.App) record.B
 			name: "same package references",
 			source: `package events
 func owner(manager *Manager) Bus { return manager.Default() }
+var _ = Bus.Start
 `,
 			fallback: eventbus,
-			want:     []string{`"example.com/shop/internal/resources/eventbus"`, "*eventbus.Manager", "eventbus.Bus"},
+			want:     []string{`"example.com/shop/internal/resources/eventbus"`, "*eventbus.Manager", "eventbus.Bus.Start"},
 		},
 		{
 			name: "auth and resource mail",
@@ -259,6 +260,48 @@ func TestResourceMigrationRecoveryRestoresModesAndIdentity(t *testing.T) {
 	config, err := project.LoadProjectConfigAt(live)
 	if err != nil || config.ResourceLayout != "" {
 		t.Fatalf("layout was not restored: %v, %v", config, err)
+	}
+}
+
+// TestValidateStagedResourcesCompilesOwnerTests prevents publishing a migration with broken tests.
+func TestValidateStagedResourcesCompilesOwnerTests(t *testing.T) {
+	stage := t.TempDir()
+	writeResourceMigrationFixture(t, stage, ".goforj.yml", "resource_layout: resources-v1\nrender: {components: []}\n")
+	writeResourceMigrationFixture(t, stage, "go.mod", "module example.com/shop\n\ngo 1.27.0\n")
+	writeResourceMigrationFixture(t, stage, "app.go", "package shop\n")
+	writeResourceMigrationFixture(t, stage, "app_test.go", "package shop\nvar _ = Unresolved\n")
+	err := validateStagedResources(stage, stage, map[string]bool{})
+	if err == nil || !strings.Contains(err.Error(), "go test -mod=readonly -c") || !strings.Contains(err.Error(), "undefined: Unresolved") {
+		t.Fatalf("staged test compilation: %v", err)
+	}
+}
+
+// TestResourceMigrationRecoveryHandlesReservationAndCleanup covers absent manifests before and after publication.
+func TestResourceMigrationRecoveryHandlesReservationAndCleanup(t *testing.T) {
+	for _, published := range []bool{false, true} {
+		root := t.TempDir()
+		active := filepath.Join(root, project.ResourceMigrationJournal)
+		if err := os.Mkdir(active, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		layout := "render: {components: []}\n"
+		if published {
+			writeResourceMigrationFixture(t, root, resourceJournalFile("before", 0), layout)
+			layout = "resource_layout: resources-v1\n" + layout
+		}
+		writeResourceMigrationFixture(t, root, ".goforj.yml", layout)
+		for range 2 {
+			if err := recoverResourceMigration(root); err != nil {
+				t.Fatal(err)
+			}
+			if err := project.CheckResourceMigration(root); err != nil {
+				t.Fatal(err)
+			}
+		}
+		source, err := os.ReadFile(filepath.Join(root, ".goforj.yml"))
+		if err != nil || string(source) != layout {
+			t.Fatalf("layout after journal cleanup = %q, %v", source, err)
+		}
 	}
 }
 

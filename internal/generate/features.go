@@ -110,7 +110,7 @@ func generateFeatureFiles(input generationInput) (int, error) {
 	}
 	written := 0
 	for _, artifact := range prepared {
-		changed, err := writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(artifact.path)), artifact.source)
+		changed, err := writeGeneratedSource(filepath.Join(input.projectDir, artifact.path), artifact.source)
 		if err != nil {
 			return written, err
 		}

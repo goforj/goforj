@@ -133,7 +133,7 @@ func (c *Cmd) run(tidy moduleTidyRunner) error {
 		return err
 	}
 	if run.dependencyTaskRan {
-		if _, err := syncGeneratedModuleRequirements(".", selection, input.layout); err != nil {
+		if _, err := syncGeneratedModuleRequirements(".", selection); err != nil {
 			return err
 		}
 		if err := tidy("."); err != nil {
@@ -160,7 +160,7 @@ func generateProjectFiles(projectDir string, selection GenerationSelection, tidy
 		return result, err
 	}
 	if run.dependencyFilesChanged {
-		if _, err := syncGeneratedModuleRequirements(projectDir, selection, input.layout); err != nil {
+		if _, err := syncGeneratedModuleRequirements(projectDir, selection); err != nil {
 			return result, err
 		}
 		if err := tidy(projectDir); err != nil {
@@ -266,11 +266,11 @@ func legacyCommandGenerationSelection(projectDir string) (GenerationSelection, e
 		selected *bool
 		paths    []string
 	}{
-		{selected: &selection.Cache, paths: []string{filepath.Join("internal", "caches")}},
-		{selected: &selection.Notification, paths: []string{filepath.Join("internal", "notifications")}},
-		{selected: &selection.Mail, paths: []string{filepath.Join("internal", "mail")}},
-		{selected: &selection.Queue, paths: []string{filepath.Join("internal", "jobs"), filepath.Join("internal", "queues")}},
-		{selected: &selection.Database, paths: []string{filepath.Join("internal", "database")}},
+		{selected: &selection.Cache, paths: []string{filepath.FromSlash(project.ResourcePackagePath("caches"))}},
+		{selected: &selection.Notification, paths: []string{filepath.FromSlash(project.ResourcePackagePath("notifications"))}},
+		{selected: &selection.Mail, paths: []string{filepath.FromSlash(project.ResourcePackagePath("mail"))}},
+		{selected: &selection.Queue, paths: []string{filepath.Join("internal", "jobs"), filepath.FromSlash(project.ResourcePackagePath("queues"))}},
+		{selected: &selection.Database, paths: []string{filepath.FromSlash(project.ResourcePackagePath("database"))}},
 		{selected: &selection.Observability, paths: []string{filepath.Join("containers", "observability", "vmagent")}},
 	}
 	for _, directory := range legacyDirectories {

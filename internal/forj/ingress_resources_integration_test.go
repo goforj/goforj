@@ -63,7 +63,7 @@ func TestRenderedIngressResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	generateRenderedProject(t, root, queueEnv)
-	queueAccessors := "internal/queues/accessors_gen.go"
+	queueAccessors := "internal/resources/queues/accessors_gen.go"
 	before := readRenderedFile(t, root, queueAccessors)
 	generateRenderedProject(t, root, queueEnv)
 	if readRenderedFile(t, root, queueAccessors) != before {
@@ -197,22 +197,22 @@ import (
 
 	"example.com/ingressresources/internal/cmd"
 	"example.com/ingressresources/internal/logger"
-	"example.com/ingressresources/internal/caches"
-	"example.com/ingressresources/internal/database"
-	"example.com/ingressresources/internal/events"
-	"example.com/ingressresources/internal/features"
-	"example.com/ingressresources/internal/mail"
-	"example.com/ingressresources/internal/notifications"
-	"example.com/ingressresources/internal/queues"
-	"example.com/ingressresources/internal/searches"
-	"example.com/ingressresources/internal/storages"
+	"example.com/ingressresources/internal/resources/caches"
+	"example.com/ingressresources/internal/resources/database"
+	"example.com/ingressresources/internal/resources/eventbus"
+	"example.com/ingressresources/internal/resources/features"
+	"example.com/ingressresources/internal/resources/mail"
+	"example.com/ingressresources/internal/resources/notifications"
+	"example.com/ingressresources/internal/resources/queues"
+	"example.com/ingressresources/internal/resources/searches"
+	"example.com/ingressresources/internal/resources/storages"
 )
 
 type resourceCarrier interface {
 	Logger() *logger.AppLogger
 	Caches() *caches.Manager
 	DB() *database.Connections
-	Events() *events.Manager
+	Events() *eventbus.Manager
 	Features() *features.Manager
 	Mail() *mail.Manager
 	Notifications() *notifications.Manager
@@ -483,7 +483,7 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 	if output, err := render(""); err == nil || !strings.Contains(string(output), owner) {
 		t.Fatalf("expected the owner source to block removal: %v\n%s", err, output)
 	}
-	manager := filepath.Join(root, "internal/caches/manager_gen.go")
+	manager := filepath.Join(root, "internal/resources/caches/manager_gen.go")
 	if _, err := os.Stat(manager); err != nil {
 		t.Fatalf("Cache manager must survive rejected removal: %v", err)
 	}

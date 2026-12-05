@@ -4,11 +4,9 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-{{- if .ResourceLayout.Namespaced }}
 "go/parser"
 "go/token"
 "strconv"
-{{- end }}
 	"os"
 	"path/filepath"
 	"strings"
@@ -133,12 +131,10 @@ func (c *SubscriberCmd) target() subscriberTarget {
 
 // writeSubscriberFile renders the subscriber implementation.
 func (c *SubscriberCmd) writeSubscriberFile(target subscriberTarget) error {
-{{if .ResourceLayout.Namespaced -}}
-	if err := validateBehaviorDestination(filepath.Dir(target.outputPath)); err != nil {
+if err := validateBehaviorDestination(filepath.Dir(target.outputPath)); err != nil {
 		return err
 	}
-{{end -}}
-	if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
+if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
 		return err
 	}
 
@@ -170,8 +166,7 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 	}
 
 	packageName := generatedPackageName(target.outputDir, "events")
-{{if .ResourceLayout.Namespaced -}}
-    relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
+relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
     importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
     lines, text, err := readGeneratorGoFile(injectPath)
     if err != nil {
@@ -181,11 +176,7 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
     if err != nil {
         return err
     }
-{{else -}}
-	packageRef := generatedPackageRef(target.outputDir, "cmd")
-	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
-	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
-{{- end }}
+
 	constructor := fmt.Sprintf("%s.New%s", packageRef, target.structName)
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
 	paramName := str.Of(packageRef + target.structName).Camel().String()
@@ -203,13 +194,7 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 		"\t}",
 	}
 
-{{if not .ResourceLayout.Namespaced -}}
-	lines, _, err := readGeneratorGoFile(injectPath)
-	if err != nil {
-		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
-	}
-{{end -}}
-	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
+lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
 	lines = insertImportIfMissing(lines, "fmt")
 	lines = insertImportIfMissing(lines, "context")
 	lines = insertIntoCallBlock(lines, "var appSubscriberSet = wire.NewSet(", constructorLine)
@@ -236,8 +221,7 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 		return err
 	}
 
-{{if .ResourceLayout.Namespaced -}}
-    relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
+relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
     importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
     lines, text, err := readGeneratorGoFile(injectPath)
     if err != nil {
@@ -247,11 +231,7 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
     if err != nil {
         return err
     }
-{{else -}}
-	packageRef := generatedPackageRef(target.outputDir, "cmd")
-	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
-	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
-{{- end }}
+
 	constructor := fmt.Sprintf("%s.New%s", packageRef, target.structName)
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
 	paramName := str.Of(packageRef + target.structName).Camel().String()
@@ -269,13 +249,7 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 		"\t}",
 	}
 
-{{if not .ResourceLayout.Namespaced -}}
-	lines, _, err := readGeneratorGoFile(injectPath)
-	if err != nil {
-		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
-	}
-{{end -}}
-	original := append([]string{}, lines...)
+original := append([]string{}, lines...)
 	var removed bool
 	lines, removedConstructor := removeExactLine(lines, constructorLine)
 	lines, removedParam := removeExactLine(lines, paramLine)
@@ -341,8 +315,6 @@ func subscriberInsertBeforeReturn(lines []string, insert []string) []string {
 //go:embed subscriber.tmpl
 var subscriberTmpl []byte
 
-{{- if .ResourceLayout.Namespaced }}
-
 // subscriberImportReference reserves one reference per path and reuses it on removal.
 func subscriberImportReference(source, importPath, preferred string) (string, error) {
     file, err := parser.ParseFile(token.NewFileSet(), "inject_subscribers_app.go", source, parser.ImportsOnly)
@@ -377,4 +349,3 @@ func subscriberImportReference(source, importPath, preferred string) (string, er
         }
     }
 }
-{{- end }}

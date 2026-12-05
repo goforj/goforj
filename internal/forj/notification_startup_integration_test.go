@@ -44,7 +44,7 @@ import (
  "path/filepath"
  "strings"
  "testing"
- "example.com/notificationstartup/internal/notifications"
+ "example.com/notificationstartup/internal/resources/notifications"
  "github.com/goforj/notification"
 )
 // TestNotificationStartup checks actual startup and transport routing in isolated processes.

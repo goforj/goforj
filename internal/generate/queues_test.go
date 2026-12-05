@@ -90,7 +90,7 @@ func (m *Manager) Finish(context.Context, string, error) {}
 // writeQueueFixtureModule centralizes write queue fixture module persistence for the surrounding workflow.
 func writeQueueFixtureModule(t *testing.T, root, moduleName string, requires []string, replaces []fixtureReplace) {
 	t.Helper()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "queues"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "queues"), 0o755); err != nil {
 		t.Fatalf("mkdir queue package: %v", err)
 	}
 	writeFixtureGoMod(t, root, fixtureModuleSpec(moduleName, requires, []string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace"}, replaces))
@@ -105,7 +105,7 @@ func TestGenerateQueueFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 		"QUEUE_CRITICAL_NAME":   "critical",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-generation-*", filepath.Join("internal", "queues"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-generation-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queuegenerationtest",
 		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"},
@@ -121,7 +121,7 @@ func TestGenerateQueueFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 		t.Fatal("expected generated queue files to be written")
 	}
 
-	queuesGen, err := os.ReadFile(filepath.Join(root, "internal", "queues", "accessors_gen.go"))
+	queuesGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "queues", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read accessors_gen.go: %v", err)
 	}
@@ -143,7 +143,7 @@ func TestGenerateQueueFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 			t.Fatalf("expected generated accessors not to contain %q", snippet)
 		}
 	}
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "queues", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "queues", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -297,12 +297,12 @@ func TestGeneratedAccessorsFallbackWithoutRuntimeEnv(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "queues", "generated_accessors_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "queues", "generated_accessors_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/queues", "TestGeneratedAccessors", nil)
+	runFixtureGoTest(t, root, "./internal/resources/queues", "TestGeneratedAccessors", nil)
 }
 
 func TestGenerateQueueFilesAcceptsDefaultQueueCompatibilityAlias(t *testing.T) {
@@ -313,7 +313,7 @@ func TestGenerateQueueFilesAcceptsDefaultQueueCompatibilityAlias(t *testing.T) {
 		"QUEUE_CRITICAL_DEFAULT_QUEUE": "critical",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-legacy-name-*", filepath.Join("internal", "queues"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-legacy-name-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queuelegacytest",
 		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"},
@@ -343,12 +343,12 @@ func TestLegacyDefaultQueueAlias(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "queues", "legacy_default_queue_alias_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "queues", "legacy_default_queue_alias_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/queues", "TestLegacyDefaultQueueAlias", nil)
+	runFixtureGoTest(t, root, "./internal/resources/queues", "TestLegacyDefaultQueueAlias", nil)
 }
 
 func TestGenerateQueueFilesNamedQueuesInheritRootConfig(t *testing.T) {
@@ -359,7 +359,7 @@ func TestGenerateQueueFilesNamedQueuesInheritRootConfig(t *testing.T) {
 		"QUEUE_REPORTS_WORKERS": "2",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-inheritance-*", filepath.Join("internal", "queues"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-inheritance-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queueinheritancetest",
 		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"},
@@ -403,12 +403,12 @@ func TestNamedQueueInheritsRootConfig(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "queues", "generated_inheritance_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "queues", "generated_inheritance_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/queues", "TestNamedQueueInheritsRootConfig", nil)
+	runFixtureGoTest(t, root, "./internal/resources/queues", "TestNamedQueueInheritsRootConfig", nil)
 }
 
 func TestGenerateQueueFilesUsesSupportedDriverImports(t *testing.T) {
@@ -426,7 +426,7 @@ func TestGenerateQueueFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("GenerateQueueFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "queues", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "queues", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -447,7 +447,7 @@ func TestGenerateQueueFilesDerivesAccessorNamesFromQueueNames(t *testing.T) {
 	t.Setenv("QUEUE_CRITICAL_WORKER_DRIVER", "sync")
 	t.Setenv("QUEUE_BULK_IMPORT_DRIVER", "workerpool")
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-accessor-names-*", filepath.Join("internal", "queues"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-accessor-names-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queueaccessornametest",
 		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"},
@@ -463,7 +463,7 @@ func TestGenerateQueueFilesDerivesAccessorNamesFromQueueNames(t *testing.T) {
 		t.Fatal("expected generated queue files to be written")
 	}
 
-	queuesGen, err := os.ReadFile(filepath.Join(root, "internal", "queues", "accessors_gen.go"))
+	queuesGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "queues", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read accessors_gen.go: %v", err)
 	}
@@ -482,7 +482,7 @@ func TestGenerateQueueFilesIgnoresUnknownEnvVars(t *testing.T) {
 	t.Setenv("QUEUE_DRIVER", "null")
 	t.Setenv("QUEUE_CRITICAL_DRVIER", "redis")
 	root := t.TempDir()
-	prepareManifestPackage(filepath.Join("internal", "queues"), true)(t, root)
+	prepareManifestPackage(filepath.Join("internal", "resources", "queues"), true)(t, root)
 
 	if _, err := GenerateQueueFiles(root); err != nil {
 		t.Fatalf("GenerateQueueFiles() rejected an unrecognized application env var: %v", err)
@@ -540,7 +540,7 @@ func TestGenerateQueueFilesRedisIncludesShutdownTimeout(t *testing.T) {
 		t.Fatalf("GenerateQueueFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "queues", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "queues", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -555,7 +555,7 @@ func TestGenerateQueueFilesAlwaysIncludesNativeDrivers(t *testing.T) {
 	t.Setenv("QUEUE_DRIVER", "redis")
 	t.Setenv("QUEUE_ADDR", "127.0.0.1:6379")
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-native-drivers-*", filepath.Join("internal", "queues"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-native-drivers-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queuenativedriverstest",
 		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/queue/driver/redisqueue", "github.com/goforj/str/v2"},
@@ -568,7 +568,7 @@ func TestGenerateQueueFilesAlwaysIncludesNativeDrivers(t *testing.T) {
 		t.Fatalf("GenerateQueueFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "queues", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "queues", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -614,7 +614,7 @@ func TestGenerateQueueFilesDriverMatrixCompiles(t *testing.T) {
 		"QUEUE_MYSQL_DSN":         "queue:queue@tcp(127.0.0.1:3306)/queue?parseTime=true",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-driver-imports-*", filepath.Join("internal", "queues"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-driver-imports-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queueimporttest",
 		[]string{
@@ -642,7 +642,7 @@ func TestGenerateQueueFilesDriverMatrixCompiles(t *testing.T) {
 		t.Fatal("expected generated queue files to be written")
 	}
 
-	configGenPath := filepath.Join(root, "internal", "queues", "manager_gen.go")
+	configGenPath := filepath.Join(root, "internal", "resources", "queues", "manager_gen.go")
 	configGen, err := os.ReadFile(configGenPath)
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
@@ -673,5 +673,5 @@ func TestGenerateQueueFilesDriverMatrixCompiles(t *testing.T) {
 	} {
 		assertFixtureGoModContains(t, root, module)
 	}
-	runFixtureGoTest(t, root, "./internal/queues", "TestDoesNotExist", nil)
+	runFixtureGoTest(t, root, "./internal/resources/queues", "TestDoesNotExist", nil)
 }

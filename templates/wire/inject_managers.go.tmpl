@@ -15,27 +15,27 @@ import (
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .Components.Search }}
  "{{.GoModuleName}}/{{.AppImportPath}}"
- "{{.GoModuleName}}/{{.ResourceLayout.PackagePath "searches"}}"
+ "{{.GoModuleName}}/internal/resources/searches"
 {{- end }}
 
 {{- if .Components.Feature }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "features"}}"
+	"{{.GoModuleName}}/internal/resources/features"
 {{- end }}
 {{- if .Components.Cache }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 {{- if .Components.Events }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/jobs"
 {{- end }}
 {{- if .Components.Notification }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "notifications"}}"
+	"{{.GoModuleName}}/internal/resources/notifications"
 {{- end }}
 {{- if .Components.Mail }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "mail"}}"
+	"{{.GoModuleName}}/internal/resources/mail"
 {{- end }}
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -44,10 +44,10 @@ import (
 	"{{.GoModuleName}}/internal/observability"
 {{- end }}
 {{- if .Components.Jobs }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
+	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 
@@ -145,8 +145,8 @@ func provideEventManager(
 {{- if .ProjectComponents.Metrics }}
 	metricsManager *metrics.Manager,
 {{- end }}
-) (*{{.ResourceLayout.PackageName "events"}}.Manager, error) {
-	manager, err := {{.ResourceLayout.PackageName "events"}}.NewManager()
+) (*eventbus.Manager, error) {
+	manager, err := eventbus.NewManager()
 	if err != nil {
 		return nil, err
 	}

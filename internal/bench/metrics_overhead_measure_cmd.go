@@ -459,14 +459,14 @@ import (
 	"github.com/goforj/web/webtest"
 
 	"__MODULE__/internal/auth"
-	"__MODULE__/internal/caches"
-	"__MODULE__/internal/database"
-	"__MODULE__/internal/events"
+	"__MODULE__/internal/resources/caches"
+	"__MODULE__/internal/resources/database"
+	"__MODULE__/internal/resources/eventbus"
 	"__MODULE__/internal/logger"
-	"__MODULE__/internal/mail"
+	"__MODULE__/internal/resources/mail"
 	"__MODULE__/internal/metrics"
 	"__MODULE__/migrations"
-	"__MODULE__/internal/storages"
+	"__MODULE__/internal/resources/storages"
 )
 
 type probeOutput struct {
@@ -492,7 +492,7 @@ type probeEnv struct {
 	auth    *auth.Service
 	cache   *caches.Manager
 	storage *storages.Manager
-	events  *events.Manager
+	events  *eventbus.Manager
 	mail    *mail.Manager
 	db      *database.Connections
 }
@@ -570,7 +570,7 @@ func newProbeEnv() (*probeEnv, []string, error) {
 		}))
 	}
 
-	eventManager, err := events.NewManager()
+	eventManager, err := eventbus.NewManager()
 	if err != nil {
 		return nil, nil, fmt.Errorf("new event manager: %w", err)
 	}
@@ -654,7 +654,7 @@ type eventMetricsObserver struct {
 	metrics *metrics.Manager
 }
 
-func (o eventMetricsObserver) OnEventPublish(ctx context.Context, event events.EventPublishEvent) {
+func (o eventMetricsObserver) OnEventPublish(ctx context.Context, event eventbus.EventPublishEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventPublish(ctx, metrics.EventPublishMetricEvent{
 			Bus:      event.Bus,
@@ -666,7 +666,7 @@ func (o eventMetricsObserver) OnEventPublish(ctx context.Context, event events.E
 	}
 }
 
-func (o eventMetricsObserver) OnEventSubscribe(ctx context.Context, event events.EventSubscriptionEvent) {
+func (o eventMetricsObserver) OnEventSubscribe(ctx context.Context, event eventbus.EventSubscriptionEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventSubscribe(ctx, metrics.EventSubscriptionMetricEvent{
 			Bus:     event.Bus,
@@ -678,7 +678,7 @@ func (o eventMetricsObserver) OnEventSubscribe(ctx context.Context, event events
 	}
 }
 
-func (o eventMetricsObserver) OnEventUnsubscribe(ctx context.Context, event events.EventSubscriptionEvent) {
+func (o eventMetricsObserver) OnEventUnsubscribe(ctx context.Context, event eventbus.EventSubscriptionEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventUnsubscribe(ctx, metrics.EventSubscriptionMetricEvent{
 			Bus:     event.Bus,
@@ -689,7 +689,7 @@ func (o eventMetricsObserver) OnEventUnsubscribe(ctx context.Context, event even
 	}
 }
 
-func (o eventMetricsObserver) OnEventDeliveryStart(ctx context.Context, event events.EventDeliveryEvent) {
+func (o eventMetricsObserver) OnEventDeliveryStart(ctx context.Context, event eventbus.EventDeliveryEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventDeliveryStart(ctx, metrics.EventDeliveryMetricEvent{
 			Bus:     event.Bus,
@@ -700,7 +700,7 @@ func (o eventMetricsObserver) OnEventDeliveryStart(ctx context.Context, event ev
 	}
 }
 
-func (o eventMetricsObserver) OnEventDeliveryFinish(ctx context.Context, event events.EventDeliveryEvent) {
+func (o eventMetricsObserver) OnEventDeliveryFinish(ctx context.Context, event eventbus.EventDeliveryEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventDeliveryFinish(ctx, metrics.EventDeliveryMetricEvent{
 			Bus:      event.Bus,

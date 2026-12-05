@@ -19,7 +19,7 @@ func TestResourceLayoutInventory(t *testing.T) {
 	for _, artifact := range artifacts {
 		if seen[artifact.Namespaced] ||
 			!strings.HasPrefix(artifact.Namespaced, "internal/resources/") ||
-			artifact.Namespaced != project.NamespacedResourceLayout.ArtifactPath(artifact.Flat) {
+			artifact.Flat == artifact.Namespaced || !strings.HasPrefix(artifact.Flat, "internal/") {
 			t.Fatalf("invalid resource artifact: %+v", artifact)
 		}
 		seen[artifact.Namespaced] = true
@@ -49,11 +49,11 @@ func TestResourceLayoutRequiresExplicitArtifactReconciliation(t *testing.T) {
 		}
 	}
 	write("internal/resources/eventbus/manager_gen.go", "package eventbus\n")
-	if err := ValidateResourceLayout(root, ""); err == nil || !strings.Contains(err.Error(), "internal/resources/eventbus/manager_gen.go") {
-		t.Fatalf("flat layout accepted namespaced output: %v", err)
+	if err := ValidateResourceLayout(root, ""); err != nil {
+		t.Fatalf("canonical output with omitted metadata: %v", err)
 	}
-	if _, err := GenerateEventFiles(root); err == nil || !strings.Contains(err.Error(), "internal/resources/eventbus/manager_gen.go") {
-		t.Fatalf("generation accepted namespaced output without Project config: %v", err)
+	if err := ValidateResourceLayout(root, project.FlatResourceLayout); err == nil || !strings.Contains(err.Error(), "resources:migrate") {
+		t.Fatalf("expected migration guidance for flat metadata: %v", err)
 	}
 	write("internal/events/event.go", "package events\ntype OwnerEvent struct{}\n")
 	if err := ValidateResourceLayout(root, project.NamespacedResourceLayout); err != nil {

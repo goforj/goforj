@@ -21,15 +21,20 @@ type resourceImportMove struct {
 	splitNames map[string]bool
 }
 
+// legacyResourcePackagePath identifies a flat-layout import for the one-time migration.
+func legacyResourcePackagePath(family string) string {
+	return "internal/" + family
+}
+
 // resourceImportMoves derives package moves from the same family layout used by rendering.
 func resourceImportMoves(module string, families []string, events map[string]bool) map[string]resourceImportMove {
 	moves := make(map[string]resourceImportMove, len(families))
 	for _, family := range families {
-		legacy := module + "/" + project.FlatResourceLayout.PackagePath(family)
-		target := module + "/" + project.NamespacedResourceLayout.PackagePath(family)
+		legacy := module + "/" + legacyResourcePackagePath(family)
+		target := module + "/" + project.ResourcePackagePath(family)
 		moves[legacy] = resourceImportMove{resource: target}
 	}
-	if legacy := module + "/" + project.FlatResourceLayout.PackagePath("events"); moves[legacy].resource != "" {
+	if legacy := module + "/" + legacyResourcePackagePath("events"); moves[legacy].resource != "" {
 		moves[legacy] = resourceImportMove{
 			resource: legacy, split: moves[legacy].resource, splitNames: events,
 		}
@@ -122,6 +127,14 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 		if err != nil {
 			return nil, err
 		}
+		imports := make(map[string]bool, len(file.Imports))
+		for _, spec := range file.Imports {
+			if spec.Name != nil {
+				imports[spec.Name.Name] = true
+			} else if imported, err := strconv.Unquote(spec.Path.Value); err == nil {
+				imports[path.Base(imported)] = true
+			}
+		}
 		unqualified := false
 		astutil.Apply(file, func(cursor *astutil.Cursor) bool {
 			identifier, ok := cursor.Node().(*ast.Ident)
@@ -129,7 +142,12 @@ func rewriteResourceImports(name string, source []byte, moves map[string]resourc
 				return true
 			}
 			switch cursor.Parent().(type) {
-			case *ast.SelectorExpr, *ast.ImportSpec, *ast.Field, *ast.LabeledStmt, *ast.BranchStmt:
+			case *ast.SelectorExpr:
+				// A moved type can be the receiver in a method expression.
+				if cursor.Name() != "X" || imports[identifier.Name] {
+					return true
+				}
+			case *ast.ImportSpec, *ast.Field, *ast.LabeledStmt, *ast.BranchStmt:
 				if cursor.Name() != "Type" {
 					return true
 				}

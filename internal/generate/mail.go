@@ -3,7 +3,6 @@ package generate
 import (
 	"bytes"
 	"fmt"
-	"github.com/goforj/goforj/project"
 	"go/format"
 	"path/filepath"
 	"sort"
@@ -215,29 +214,27 @@ func generateMailFiles(input generationInput) (int, error) {
 	}
 
 	written := 0
-	changed, err := writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(MailManagerPath)), formattedManager)
+	changed, err := writeGeneratedSource(filepath.Join(input.projectDir, MailManagerPath), formattedManager)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(MailAccessorsPath)), formattedAccessors)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, MailAccessorsPath), formattedAccessors)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	if input.layout != project.NamespacedResourceLayout {
-		for _, name := range mailLegacyGeneratedFiles {
-			changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "mail", name))
-			if err != nil {
-				return written, err
-			}
-			if changed {
-				written++
-			}
+	for _, name := range mailLegacyGeneratedFiles {
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(MailManagerPath), name))
+		if err != nil {
+			return written, err
+		}
+		if changed {
+			written++
 		}
 	}
 	return written, nil

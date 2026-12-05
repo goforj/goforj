@@ -608,7 +608,7 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 		{
 			key: project.ComponentEvents,
 			appMarkers: []primitiveTemplateMarker{
-				{path: "wire/app.go.tmpl", token: "func (a *App) Events() *events.Manager"},
+				{path: "wire/app.go.tmpl", token: "func (a *App) Events() *eventbus.Manager"},
 				{path: "app/root_cmd.go.tmpl", token: "MakeEventCmd makecmd.EventCmd"},
 				{path: "wire/inject_managers.go.tmpl", token: "func provideEventManager("},
 				{path: "wire/inject_http.go.tmpl", token: "for _, check := range events.ReadinessChecks()"},

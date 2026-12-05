@@ -33,7 +33,7 @@ import (
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 

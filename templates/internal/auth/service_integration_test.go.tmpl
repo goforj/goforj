@@ -26,8 +26,8 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
+	"{{.GoModuleName}}/internal/resources/caches"
+	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/logger"
 	{{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"

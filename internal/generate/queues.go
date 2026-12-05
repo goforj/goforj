@@ -3,7 +3,6 @@ package generate
 import (
 	"bytes"
 	"fmt"
-	"github.com/goforj/goforj/project"
 	"go/format"
 	"os"
 	"path/filepath"
@@ -252,29 +251,27 @@ func generateQueueFiles(input generationInput) (int, error) {
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(QueueManagerPath)), formattedManager)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, QueueManagerPath), formattedManager)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(QueueAccessorsPath)), formattedAccessors)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, QueueAccessorsPath), formattedAccessors)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	if input.layout != project.NamespacedResourceLayout {
-		for _, name := range queueLegacyGeneratedFiles {
-			changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "queues", name))
-			if err != nil {
-				return written, err
-			}
-			if changed {
-				written++
-			}
+	for _, name := range queueLegacyGeneratedFiles {
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(QueueManagerPath), name))
+		if err != nil {
+			return written, err
+		}
+		if changed {
+			written++
 		}
 	}
 	return written, nil

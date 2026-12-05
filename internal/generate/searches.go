@@ -111,7 +111,7 @@ func generateSearchFiles(input generationInput) (int, error) {
 	}
 	written := 0
 	for index, output := range outputs {
-		changed, err := writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(output.path)), bodies[index])
+		changed, err := writeGeneratedSource(filepath.Join(input.projectDir, output.path), bodies[index])
 		if err != nil {
 			return written, err
 		}

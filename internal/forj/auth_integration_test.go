@@ -110,7 +110,7 @@ func TestGeneratedAuthRenderedIntegration(t *testing.T) {
 func assertRenderedMailComponent(t *testing.T, projectDir string, enabled bool) {
 	t.Helper()
 
-	managerPath := filepath.Join(projectDir, "internal", "mail", "manager_gen.go")
+	managerPath := filepath.Join(projectDir, "internal", "resources", "mail", "manager_gen.go")
 	_, managerErr := os.Stat(managerPath)
 	if enabled && managerErr != nil {
 		t.Fatalf("expected %s to be rendered: %v", managerPath, managerErr)

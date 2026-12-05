@@ -121,9 +121,6 @@ func (p *ProjectRenderer) cleanupLegacyGeneratedFiles() error {
 		filepath.Join("app", "wire", "inject_scheduler_schedules.go"),
 		filepath.Join("app", "wire", "inject_storage.go"),
 	}
-	if !p.config.ResourceLayout.Namespaced() {
-		legacyPaths = append(legacyPaths, filepath.Join("internal", "database", "generate_cmd.go"), filepath.Join("internal", "database", "generate_cmd_test.go"))
-	}
 	legacyPaths = append(legacyPaths, legacyJobsFrameworkPaths()...)
 	for _, path := range legacyPaths {
 		if _, err := p.workspace.removeFileIfExists(path); err != nil {
@@ -151,7 +148,7 @@ func (p *ProjectRenderer) cleanupLegacyGeneratedFiles() error {
 				switch filepath.Base(path) {
 				case "inject_jobs_app.go":
 					updated = syncDemoAppJobInjector(updated, p.config.GoModuleName, components)
-					updated, err = syncLegacyJobHandlerRegistration(updated, p.config.GoModuleName, components, p.config.ResourceLayout)
+					updated, err = syncLegacyJobHandlerRegistration(updated, p.config.GoModuleName, components)
 					if err != nil {
 						return fmt.Errorf("migrate %s: %w", path, err)
 					}

@@ -20,7 +20,7 @@ import (
 	"github.com/goforj/str/v2"
 	"golang.org/x/mod/modfile"
 	"gorm.io/gorm"
-	appdb "{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
+	appdb "{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"

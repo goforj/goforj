@@ -32,8 +32,8 @@ func TestGeneratedResourceManagersEmbedLocalDrivers(t *testing.T) {
 			localDrivers:   []string{"file", "memory", "null"},
 			fallbackCase:   "case driverMemory:",
 			manifestName:   "compiledCacheDrivers",
-			managerPath:    filepath.Join("internal", "caches", "manager_gen.go"),
-			prepare:        prepareManifestPackage(filepath.Join("internal", "caches"), false),
+			managerPath:    filepath.Join("internal", "resources", "caches", "manager_gen.go"),
+			prepare:        prepareManifestPackage(filepath.Join("internal", "resources", "caches"), false),
 			generate:       GenerateCacheFiles,
 		},
 		{
@@ -45,8 +45,8 @@ func TestGeneratedResourceManagersEmbedLocalDrivers(t *testing.T) {
 			localDrivers:   []string{"null", "sync", "workerpool"},
 			fallbackCase:   "case driverWorkerpool:",
 			manifestName:   "compiledQueueDrivers",
-			managerPath:    filepath.Join("internal", "queues", "manager_gen.go"),
-			prepare:        prepareManifestPackage(filepath.Join("internal", "queues"), true),
+			managerPath:    filepath.Join("internal", "resources", "queues", "manager_gen.go"),
+			prepare:        prepareManifestPackage(filepath.Join("internal", "resources", "queues"), true),
 			generate:       GenerateQueueFiles,
 		},
 		{
@@ -58,8 +58,8 @@ func TestGeneratedResourceManagersEmbedLocalDrivers(t *testing.T) {
 			localDrivers:   []string{"inproc", "null"},
 			fallbackCase:   "activeDriverForScope(scope) == DriverInproc",
 			manifestName:   "compiledEventDrivers",
-			managerPath:    filepath.Join("internal", "events", "manager_gen.go"),
-			prepare:        prepareManifestPackage(filepath.Join("internal", "events"), true),
+			managerPath:    filepath.Join("internal", "resources", "eventbus", "manager_gen.go"),
+			prepare:        prepareManifestPackage(filepath.Join("internal", "resources", "eventbus"), true),
 			generate:       GenerateEventFiles,
 		},
 		{
@@ -71,8 +71,8 @@ func TestGeneratedResourceManagersEmbedLocalDrivers(t *testing.T) {
 			localDrivers:   []string{"local"},
 			fallbackCase:   "case driverLocal:",
 			manifestName:   "compiledStorageDrivers",
-			managerPath:    filepath.Join("internal", "storages", "manager_gen.go"),
-			prepare:        prepareManifestPackage(filepath.Join("internal", "storages"), false),
+			managerPath:    filepath.Join("internal", "resources", "storages", "manager_gen.go"),
+			prepare:        prepareManifestPackage(filepath.Join("internal", "resources", "storages"), false),
 			generate:       GenerateStorageFiles,
 		},
 		{
@@ -84,8 +84,8 @@ func TestGeneratedResourceManagersEmbedLocalDrivers(t *testing.T) {
 			localDrivers:   []string{"log"},
 			fallbackCase:   "case driverLog:",
 			manifestName:   "compiledMailDrivers",
-			managerPath:    filepath.Join("internal", "mail", "manager_gen.go"),
-			prepare:        prepareManifestPackage(filepath.Join("internal", "mail"), false),
+			managerPath:    filepath.Join("internal", "resources", "mail", "manager_gen.go"),
+			prepare:        prepareManifestPackage(filepath.Join("internal", "resources", "mail"), false),
 			generate:       GenerateMailFiles,
 		},
 		{
@@ -97,8 +97,8 @@ func TestGeneratedResourceManagersEmbedLocalDrivers(t *testing.T) {
 			localDrivers:   []string{"sqlite"},
 			fallbackCase:   `case "sqlite", "sqlite3":`,
 			manifestName:   "compiledDatabaseDrivers",
-			managerPath:    filepath.Join("internal", "database", "connections_gen.go"),
-			prepare:        prepareManifestPackage(filepath.Join("internal", "database"), false),
+			managerPath:    filepath.Join("internal", "resources", "database", "connections_gen.go"),
+			prepare:        prepareManifestPackage(filepath.Join("internal", "resources", "database"), false),
 			generate:       GenerateDBFiles,
 		},
 	}
@@ -173,8 +173,8 @@ func TestGeneratePrimitiveFilesAllowsLocalDefaultsOutsideSupportedDrivers(t *tes
 			supportedKey:    "CACHE_SUPPORTED_DRIVERS",
 			supportedDriver: "redis",
 			manifestName:    "compiledCacheDrivers",
-			managerPath:     filepath.Join("internal", "caches", "manager_gen.go"),
-			prepare:         prepareManifestPackage(filepath.Join("internal", "caches"), false),
+			managerPath:     filepath.Join("internal", "resources", "caches", "manager_gen.go"),
+			prepare:         prepareManifestPackage(filepath.Join("internal", "resources", "caches"), false),
 			generate:        GenerateCacheFiles,
 		},
 		{
@@ -184,8 +184,8 @@ func TestGeneratePrimitiveFilesAllowsLocalDefaultsOutsideSupportedDrivers(t *tes
 			supportedKey:    "QUEUE_SUPPORTED_DRIVERS",
 			supportedDriver: "redis",
 			manifestName:    "compiledQueueDrivers",
-			managerPath:     filepath.Join("internal", "queues", "manager_gen.go"),
-			prepare:         prepareManifestPackage(filepath.Join("internal", "queues"), true),
+			managerPath:     filepath.Join("internal", "resources", "queues", "manager_gen.go"),
+			prepare:         prepareManifestPackage(filepath.Join("internal", "resources", "queues"), true),
 			generate:        GenerateQueueFiles,
 		},
 		{
@@ -195,8 +195,8 @@ func TestGeneratePrimitiveFilesAllowsLocalDefaultsOutsideSupportedDrivers(t *tes
 			supportedKey:    "EVENTS_SUPPORTED_DRIVERS",
 			supportedDriver: "redis",
 			manifestName:    "compiledEventDrivers",
-			managerPath:     filepath.Join("internal", "events", "manager_gen.go"),
-			prepare:         prepareManifestPackage(filepath.Join("internal", "events"), true),
+			managerPath:     filepath.Join("internal", "resources", "eventbus", "manager_gen.go"),
+			prepare:         prepareManifestPackage(filepath.Join("internal", "resources", "eventbus"), true),
 			generate:        GenerateEventFiles,
 		},
 		{
@@ -206,8 +206,8 @@ func TestGeneratePrimitiveFilesAllowsLocalDefaultsOutsideSupportedDrivers(t *tes
 			supportedKey:    "STORAGE_SUPPORTED_DRIVERS",
 			supportedDriver: "s3",
 			manifestName:    "compiledStorageDrivers",
-			managerPath:     filepath.Join("internal", "storages", "manager_gen.go"),
-			prepare:         prepareManifestPackage(filepath.Join("internal", "storages"), false),
+			managerPath:     filepath.Join("internal", "resources", "storages", "manager_gen.go"),
+			prepare:         prepareManifestPackage(filepath.Join("internal", "resources", "storages"), false),
 			generate:        GenerateStorageFiles,
 		},
 		{
@@ -217,8 +217,8 @@ func TestGeneratePrimitiveFilesAllowsLocalDefaultsOutsideSupportedDrivers(t *tes
 			supportedKey:    "MAIL_SUPPORTED_DRIVERS",
 			supportedDriver: "resend",
 			manifestName:    "compiledMailDrivers",
-			managerPath:     filepath.Join("internal", "mail", "manager_gen.go"),
-			prepare:         prepareManifestPackage(filepath.Join("internal", "mail"), false),
+			managerPath:     filepath.Join("internal", "resources", "mail", "manager_gen.go"),
+			prepare:         prepareManifestPackage(filepath.Join("internal", "resources", "mail"), false),
 			generate:        GenerateMailFiles,
 		},
 		{
@@ -228,8 +228,8 @@ func TestGeneratePrimitiveFilesAllowsLocalDefaultsOutsideSupportedDrivers(t *tes
 			supportedKey:    "DB_SUPPORTED_DRIVERS",
 			supportedDriver: "mysql",
 			manifestName:    "compiledDatabaseDrivers",
-			managerPath:     filepath.Join("internal", "database", "connections_gen.go"),
-			prepare:         prepareManifestPackage(filepath.Join("internal", "database"), false),
+			managerPath:     filepath.Join("internal", "resources", "database", "connections_gen.go"),
+			prepare:         prepareManifestPackage(filepath.Join("internal", "resources", "database"), false),
 			generate:        GenerateDBFiles,
 		},
 	}
@@ -283,9 +283,9 @@ func TestGeneratePrimitiveFilesCompilesDefaultsForBlankDrivers(t *testing.T) {
 			omittedDriver:     "redis",
 			manifestName:      "compiledCacheDrivers",
 			regenerateCommand: "forj generate --cache",
-			managerPath:       filepath.Join("internal", "caches", "manager_gen.go"),
+			managerPath:       filepath.Join("internal", "resources", "caches", "manager_gen.go"),
 			fallbackCase:      "case driverMemory:",
-			prepare:           prepareManifestPackage(filepath.Join("internal", "caches"), false),
+			prepare:           prepareManifestPackage(filepath.Join("internal", "resources", "caches"), false),
 			generate:          GenerateCacheFiles,
 		},
 		{
@@ -296,9 +296,9 @@ func TestGeneratePrimitiveFilesCompilesDefaultsForBlankDrivers(t *testing.T) {
 			omittedDriver:     "redis",
 			manifestName:      "compiledQueueDrivers",
 			regenerateCommand: "forj generate --queue",
-			managerPath:       filepath.Join("internal", "queues", "manager_gen.go"),
+			managerPath:       filepath.Join("internal", "resources", "queues", "manager_gen.go"),
 			fallbackCase:      "case driverWorkerpool:",
-			prepare:           prepareManifestPackage(filepath.Join("internal", "queues"), true),
+			prepare:           prepareManifestPackage(filepath.Join("internal", "resources", "queues"), true),
 			generate:          GenerateQueueFiles,
 		},
 		{
@@ -309,9 +309,9 @@ func TestGeneratePrimitiveFilesCompilesDefaultsForBlankDrivers(t *testing.T) {
 			omittedDriver:     "redis",
 			manifestName:      "compiledEventDrivers",
 			regenerateCommand: "forj generate --events",
-			managerPath:       filepath.Join("internal", "events", "manager_gen.go"),
+			managerPath:       filepath.Join("internal", "resources", "eventbus", "manager_gen.go"),
 			fallbackCase:      "activeDriverForScope(scope) == DriverInproc",
-			prepare:           prepareManifestPackage(filepath.Join("internal", "events"), true),
+			prepare:           prepareManifestPackage(filepath.Join("internal", "resources", "eventbus"), true),
 			generate:          GenerateEventFiles,
 		},
 		{
@@ -322,9 +322,9 @@ func TestGeneratePrimitiveFilesCompilesDefaultsForBlankDrivers(t *testing.T) {
 			omittedDriver:     "s3",
 			manifestName:      "compiledStorageDrivers",
 			regenerateCommand: "forj generate --storage",
-			managerPath:       filepath.Join("internal", "storages", "manager_gen.go"),
+			managerPath:       filepath.Join("internal", "resources", "storages", "manager_gen.go"),
 			fallbackCase:      "case driverLocal:",
-			prepare:           prepareManifestPackage(filepath.Join("internal", "storages"), false),
+			prepare:           prepareManifestPackage(filepath.Join("internal", "resources", "storages"), false),
 			generate:          GenerateStorageFiles,
 		},
 		{
@@ -335,9 +335,9 @@ func TestGeneratePrimitiveFilesCompilesDefaultsForBlankDrivers(t *testing.T) {
 			omittedDriver:     "resend",
 			manifestName:      "compiledMailDrivers",
 			regenerateCommand: "forj generate --mail",
-			managerPath:       filepath.Join("internal", "mail", "manager_gen.go"),
+			managerPath:       filepath.Join("internal", "resources", "mail", "manager_gen.go"),
 			fallbackCase:      "case driverLog:",
-			prepare:           prepareManifestPackage(filepath.Join("internal", "mail"), false),
+			prepare:           prepareManifestPackage(filepath.Join("internal", "resources", "mail"), false),
 			generate:          GenerateMailFiles,
 		},
 	}
@@ -444,7 +444,7 @@ func TestAppPrefixedActiveDriversDoNotClassifyResourceFirstScopes(t *testing.T) 
 // TestGenerateStorageFilesIgnoresDisabledAppOverlays verifies stale App env cannot widen a shared Storage manifest or accessor set.
 func TestGenerateStorageFilesIgnoresDisabledAppOverlays(t *testing.T) {
 	root := t.TempDir()
-	prepareManifestPackage(filepath.Join("internal", "storages"), false)(t, root)
+	prepareManifestPackage(filepath.Join("internal", "resources", "storages"), false)(t, root)
 	config := `project_name: Storage overlays
 module_name: example.com/storage-overlays
 render:
@@ -466,7 +466,7 @@ apps:
 	if _, err := GenerateStorageFiles(root); err != nil {
 		t.Fatalf("generate Storage with stale disabled-App overlay: %v", err)
 	}
-	manager, err := os.ReadFile(filepath.Join(root, "internal", "storages", "manager_gen.go"))
+	manager, err := os.ReadFile(filepath.Join(root, "internal", "resources", "storages", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read generated Storage manager: %v", err)
 	}
@@ -479,7 +479,7 @@ apps:
 	if strings.Contains(manifest, `"ftp"`) || strings.Contains(string(manager), "ftpstorage") {
 		t.Fatalf("Storage manifest retained a disabled-App driver:\n%s", manager)
 	}
-	accessors, err := os.ReadFile(filepath.Join(root, "internal", "storages", "accessors_gen.go"))
+	accessors, err := os.ReadFile(filepath.Join(root, "internal", "resources", "storages", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read generated Storage accessors: %v", err)
 	}
@@ -504,13 +504,13 @@ type resourceAppDriverManifestTest struct {
 // resourceAppDriverManifestTests returns equivalent cases for every generated resource manager.
 func resourceAppDriverManifestTests() []resourceAppDriverManifestTest {
 	return []resourceAppDriverManifestTest{
-		{name: "cache", activeKey: "CACHE_DRIVER", baseDriver: "memory", appDriver: "redis", supportedKey: "CACHE_SUPPORTED_DRIVERS", manifestName: "compiledCacheDrivers", managerPath: filepath.Join("internal", "caches", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "caches"), false), generate: GenerateCacheFiles},
-		{name: "queue", activeKey: "QUEUE_DRIVER", baseDriver: "workerpool", appDriver: "redis", supportedKey: "QUEUE_SUPPORTED_DRIVERS", manifestName: "compiledQueueDrivers", managerPath: filepath.Join("internal", "queues", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "queues"), true), generate: GenerateQueueFiles},
-		{name: "events", activeKey: "EVENTS_DRIVER", baseDriver: "inproc", appDriver: "redis", supportedKey: "EVENTS_SUPPORTED_DRIVERS", manifestName: "compiledEventDrivers", managerPath: filepath.Join("internal", "events", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "events"), true), generate: GenerateEventFiles},
-		{name: "storage", activeKey: "STORAGE_DRIVER", baseDriver: "local", appDriver: "s3", supportedKey: "STORAGE_SUPPORTED_DRIVERS", manifestName: "compiledStorageDrivers", managerPath: filepath.Join("internal", "storages", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "storages"), false), generate: GenerateStorageFiles},
-		{name: "notification", activeKey: "NOTIFICATION_DRIVER", baseDriver: "log", appDriver: "webhook", supportedKey: "NOTIFICATION_SUPPORTED_DRIVERS", manifestName: "compiledNotificationDrivers", managerPath: filepath.Join("internal", "notifications", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "notifications"), false), generate: GenerateNotificationFiles},
-		{name: "mail", activeKey: "MAIL_DRIVER", baseDriver: "log", appDriver: "resend", supportedKey: "MAIL_SUPPORTED_DRIVERS", manifestName: "compiledMailDrivers", managerPath: filepath.Join("internal", "mail", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "mail"), false), generate: GenerateMailFiles},
-		{name: "database", activeKey: "DB_DRIVER", baseDriver: "sqlite", appDriver: "mysql", supportedKey: "DB_SUPPORTED_DRIVERS", manifestName: "compiledDatabaseDrivers", managerPath: filepath.Join("internal", "database", "connections_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "database"), false), generate: GenerateDBFiles},
+		{name: "cache", activeKey: "CACHE_DRIVER", baseDriver: "memory", appDriver: "redis", supportedKey: "CACHE_SUPPORTED_DRIVERS", manifestName: "compiledCacheDrivers", managerPath: filepath.Join("internal", "resources", "caches", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "resources", "caches"), false), generate: GenerateCacheFiles},
+		{name: "queue", activeKey: "QUEUE_DRIVER", baseDriver: "workerpool", appDriver: "redis", supportedKey: "QUEUE_SUPPORTED_DRIVERS", manifestName: "compiledQueueDrivers", managerPath: filepath.Join("internal", "resources", "queues", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "resources", "queues"), true), generate: GenerateQueueFiles},
+		{name: "events", activeKey: "EVENTS_DRIVER", baseDriver: "inproc", appDriver: "redis", supportedKey: "EVENTS_SUPPORTED_DRIVERS", manifestName: "compiledEventDrivers", managerPath: filepath.Join("internal", "resources", "eventbus", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "resources", "eventbus"), true), generate: GenerateEventFiles},
+		{name: "storage", activeKey: "STORAGE_DRIVER", baseDriver: "local", appDriver: "s3", supportedKey: "STORAGE_SUPPORTED_DRIVERS", manifestName: "compiledStorageDrivers", managerPath: filepath.Join("internal", "resources", "storages", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "resources", "storages"), false), generate: GenerateStorageFiles},
+		{name: "notification", activeKey: "NOTIFICATION_DRIVER", baseDriver: "log", appDriver: "webhook", supportedKey: "NOTIFICATION_SUPPORTED_DRIVERS", manifestName: "compiledNotificationDrivers", managerPath: filepath.Join("internal", "resources", "notifications", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "resources", "notifications"), false), generate: GenerateNotificationFiles},
+		{name: "mail", activeKey: "MAIL_DRIVER", baseDriver: "log", appDriver: "resend", supportedKey: "MAIL_SUPPORTED_DRIVERS", manifestName: "compiledMailDrivers", managerPath: filepath.Join("internal", "resources", "mail", "manager_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "resources", "mail"), false), generate: GenerateMailFiles},
+		{name: "database", activeKey: "DB_DRIVER", baseDriver: "sqlite", appDriver: "mysql", supportedKey: "DB_SUPPORTED_DRIVERS", manifestName: "compiledDatabaseDrivers", managerPath: filepath.Join("internal", "resources", "database", "connections_gen.go"), prepare: prepareManifestPackage(filepath.Join("internal", "resources", "database"), false), generate: GenerateDBFiles},
 	}
 }
 

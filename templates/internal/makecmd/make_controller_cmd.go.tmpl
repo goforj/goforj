@@ -125,12 +125,10 @@ func (c *ControllerCmd) remove(target controllerTarget) error {
 
 // writeControllerFile renders the controller implementation into its package.
 func writeControllerFile(name, path, routePath string) error {
-{{if .ResourceLayout.Namespaced -}}
-	if err := validateBehaviorDestination(filepath.Dir(path)); err != nil {
+if err := validateBehaviorDestination(filepath.Dir(path)); err != nil {
 		return err
 	}
-{{end -}}
-	if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
+if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
 		return err
 	}
 

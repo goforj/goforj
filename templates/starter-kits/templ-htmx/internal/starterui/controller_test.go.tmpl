@@ -24,8 +24,8 @@ import (
 	"github.com/goforj/web/webtest"
 {{- if and .Components.Auth .Components.HasDatabase }}
 	"{{.GoModuleName}}/internal/auth"
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
+	"{{.GoModuleName}}/internal/resources/caches"
+	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"

@@ -146,7 +146,7 @@ func TestDemoAppRenderIntegration(t *testing.T) {
 			t.Fatalf("expected %q in %s", token, schedulerPath)
 		}
 	}
-	queueManagerPath := filepath.Join("internal", "queues", "manager_gen.go")
+	queueManagerPath := filepath.Join("internal", "resources", "queues", "manager_gen.go")
 	queueManagerSrc, err := os.ReadFile(queueManagerPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", queueManagerPath, err)

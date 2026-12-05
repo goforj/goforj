@@ -25,7 +25,7 @@ import (
 	{{- end }}
 	{{- if .ProjectComponents.Cache }}
 	"time"
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/internal/resources/caches"
 	{{- end }}
 	"{{.GoModuleName}}/internal/lighthouse"
 	"{{.GoModuleName}}/internal/logger"
@@ -34,7 +34,7 @@ import (
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 

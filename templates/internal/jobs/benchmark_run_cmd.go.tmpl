@@ -12,15 +12,15 @@ import (
 	"github.com/goforj/str/v2"
 
 {{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 {{- if .ProjectComponents.HasDatabase }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
+	"{{.GoModuleName}}/internal/resources/database"
 {{- end }}
 	"{{.GoModuleName}}/internal/logger"
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
+	"{{.GoModuleName}}/internal/resources/queues"
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 

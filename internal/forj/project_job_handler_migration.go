@@ -26,7 +26,7 @@ type legacyJobRegistrationPlan struct {
 }
 
 // syncLegacyJobHandlerRegistration adds the stable registration seam missing from older App-owned Jobs injectors.
-func syncLegacyJobHandlerRegistration(content string, moduleName string, components project.Components, layout project.ResourceLayout) (string, error) {
+func syncLegacyJobHandlerRegistration(content string, moduleName string, components project.Components) (string, error) {
 	if !components.Jobs || strings.TrimSpace(moduleName) == "" {
 		return content, nil
 	}
@@ -41,7 +41,7 @@ func syncLegacyJobHandlerRegistration(content string, moduleName string, compone
 		return updated, nil
 	}
 
-	queueImport := moduleName + "/" + layout.PackagePath("queues")
+	queueImport := moduleName + "/" + project.ResourcePackagePath("queues")
 	plan, err := legacyJobRegistrationPlanFor(content, moduleName, queueImport)
 	if err != nil {
 		return content, err

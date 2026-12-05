@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"{{if .QueueImportPath}}{{.QueueImportPath}}{{else}}{{.ModulePath}}/internal/queues{{end}}"
+	"{{.ModulePath}}/internal/resources/queues"
 	"github.com/goforj/queue"
 )
 

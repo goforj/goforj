@@ -28,7 +28,7 @@ var appJobSet = wire.NewSet(
 )
 `
 
-	updated, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{Jobs: true}, "")
+	updated, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{Jobs: true})
 	if err != nil {
 		t.Fatalf("syncLegacyJobHandlerRegistration() error: %v", err)
 	}
@@ -38,7 +38,7 @@ var appJobSet = wire.NewSet(
 	}
 	text := string(formatted)
 	for _, want := range []string{
-		`"example.com/app/internal/queues"`,
+		`"example.com/app/internal/resources/queues"`,
 		"registerJobHandlers,",
 		"importsProcessOCRJob *imports.ProcessOCRJob,",
 		"jobsExampleHelloJob *jobs.ExampleHelloJob,",
@@ -56,7 +56,7 @@ var appJobSet = wire.NewSet(
 			t.Errorf("migrated injector treated unrelated provider as a job: %s", excluded)
 		}
 	}
-	second, err := syncLegacyJobHandlerRegistration(text, "example.com/app", project.Components{Jobs: true}, "")
+	second, err := syncLegacyJobHandlerRegistration(text, "example.com/app", project.Components{Jobs: true})
 	if err != nil {
 		t.Fatalf("second syncLegacyJobHandlerRegistration() error: %v", err)
 	}
@@ -71,7 +71,7 @@ func TestSyncLegacyJobHandlerRegistrationPreservesQueueImportAliases(t *testing.
 
 import (
 	"example.com/app/internal/jobs"
-	queueRuntime "example.com/app/internal/queues"
+	queueRuntime "example.com/app/internal/resources/queues"
 	"github.com/goforj/wire"
 )
 
@@ -79,7 +79,7 @@ var appJobSet = wire.NewSet(
 	jobs.NewExampleHelloJob,
 )
 `
-	updated, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{Jobs: true}, "")
+	updated, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{Jobs: true})
 	if err != nil {
 		t.Fatalf("syncLegacyJobHandlerRegistration() error: %v", err)
 	}
@@ -105,7 +105,7 @@ import "github.com/goforj/wire"
 var appJobSet = wire.NewSet(
 )
 `
-	updated, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{Jobs: true}, "")
+	updated, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{Jobs: true})
 	if err != nil {
 		t.Fatalf("syncLegacyJobHandlerRegistration() error: %v", err)
 	}
@@ -129,7 +129,7 @@ package wire
 var appJobSet = wire.NewSet(
 )
 `
-	updated, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{Jobs: true}, "")
+	updated, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{Jobs: true})
 	if err != nil {
 		t.Fatalf("syncLegacyJobHandlerRegistration() error: %v", err)
 	}
@@ -146,7 +146,7 @@ var appJobSet = wire.NewSet(
 // TestSyncLegacyJobHandlerRegistrationLeavesDisabledAppsUntouched verifies project support never widens an App without Jobs.
 func TestSyncLegacyJobHandlerRegistrationLeavesDisabledAppsUntouched(t *testing.T) {
 	const source = "package wire\n"
-	got, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{}, "")
+	got, err := syncLegacyJobHandlerRegistration(source, "example.com/app", project.Components{})
 	if err != nil {
 		t.Fatalf("syncLegacyJobHandlerRegistration() error: %v", err)
 	}

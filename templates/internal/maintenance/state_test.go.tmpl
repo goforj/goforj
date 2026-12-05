@@ -8,7 +8,7 @@ import (
 	"testing"
 
 {{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 )
 

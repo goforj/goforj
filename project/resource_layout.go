@@ -5,20 +5,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // ResourceLayout identifies the package layout used by every App in a Project.
 type ResourceLayout string
 
 const (
-	// FlatResourceLayout preserves the package paths used by existing Projects.
+	// FlatResourceLayout identifies Projects that require migration.
 	FlatResourceLayout ResourceLayout = "flat"
 	// NamespacedResourceLayout places configured families beneath internal/resources.
 	NamespacedResourceLayout ResourceLayout = "resources-v1"
 )
 
-// Validate accepts the legacy omission and the explicitly supported identities.
+// Validate checks the layout marker before rendering or migration.
 func (layout ResourceLayout) Validate() error {
 	switch layout {
 	case "", FlatResourceLayout, NamespacedResourceLayout:
@@ -28,69 +27,22 @@ func (layout ResourceLayout) Validate() error {
 	}
 }
 
-// PackageName returns the Go package name for a configured resource family.
-func (layout ResourceLayout) PackageName(family string) string {
-	if family == "events" && layout.Namespaced() {
+// ResourcePackageName returns the Go package name for a configured resource family.
+func ResourcePackageName(family string) string {
+	if family == "events" {
 		return "eventbus"
 	}
 	return family
 }
 
-// PackagePath returns the slash-separated import suffix for a configured resource family.
-func (layout ResourceLayout) PackagePath(family string) string {
-	if layout.Namespaced() {
-		return "internal/resources/" + layout.PackageName(family)
-	}
-	return "internal/" + family
+// ResourcePackagePath returns the canonical import suffix for a configured resource family.
+func ResourcePackagePath(family string) string {
+	return "internal/resources/" + ResourcePackageName(family)
 }
 
-// Namespaced reports whether generated resource packages share the resources namespace.
+// Namespaced reports whether the Project has recorded the current resource layout.
 func (layout ResourceLayout) Namespaced() bool {
 	return layout == NamespacedResourceLayout
-}
-
-// TemplateArtifactPath maps a resource template's namespaced output to the active layout.
-func (layout ResourceLayout) TemplateArtifactPath(output string) string {
-	if layout.Namespaced() {
-		return output
-	}
-	relative, ok := strings.CutPrefix(output, "internal/resources/")
-	if !ok {
-		return output
-	}
-	name, artifact, ok := strings.Cut(relative, "/")
-	if !ok {
-		return output
-	}
-	for _, resource := range resourceCatalog {
-		family := resource.PackageName
-		if NamespacedResourceLayout.PackageName(family) == name {
-			return layout.PackagePath(family) + "/" + artifact
-		}
-	}
-	return output
-}
-
-// ArtifactPath resolves a known resource artifact while retaining paths owned by other packages.
-func (layout ResourceLayout) ArtifactPath(flat string) string {
-	if !layout.Namespaced() {
-		return flat
-	}
-	relative, ok := strings.CutPrefix(flat, "internal/")
-	if !ok {
-		return flat
-	}
-	family, name, nested := strings.Cut(relative, "/")
-	for _, resource := range resourceCatalog {
-		if resource.PackageName == family {
-			result := layout.PackagePath(family)
-			if nested {
-				return result + "/" + name
-			}
-			return result
-		}
-	}
-	return flat
 }
 
 // ResourceMigrationJournal is reserved for an interrupted resource layout publication.

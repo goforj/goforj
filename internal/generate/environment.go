@@ -71,7 +71,6 @@ type generationEnvironmentFilter struct {
 // generationInput keeps project ownership and its environment snapshot together across generator tasks.
 type generationInput struct {
 	projectDir  string
-	layout      project.ResourceLayout
 	environment generationEnvironment
 	appPrefixes []string
 	config      *project.Config
@@ -104,7 +103,7 @@ func (input generationInput) knownAppNames(config *project.Config) []string {
 
 // loadProjectGenerationInput reads one project-owned environment snapshot without changing process state.
 func loadProjectGenerationInput(projectDir string) (generationInput, error) {
-	config, err := readGenerationConfig(projectDir)
+	_, err := readGenerationConfig(projectDir)
 	if err != nil {
 		return generationInput{}, err
 	}
@@ -135,7 +134,6 @@ func loadProjectGenerationInput(projectDir string) (generationInput, error) {
 	}
 	return generationInput{
 		projectDir:  projectDir,
-		layout:      config.ResourceLayout,
 		environment: generationEnvironment{values: values},
 		appPrefixes: filter.sortedAppPrefixes(),
 	}, nil
@@ -262,11 +260,10 @@ func readGenerationConfig(projectDir string) (*project.Config, error) {
 
 // generateFromAmbient runs direct generator calls with the same layout contract as coordinated generation.
 func generateFromAmbient(projectDir string, generate func(generationInput) (int, error)) (int, error) {
-	config, err := readGenerationConfig(projectDir)
+	_, err := readGenerationConfig(projectDir)
 	if err != nil {
 		return 0, err
 	}
 	input := ambientGenerationInput(projectDir)
-	input.layout = config.ResourceLayout
 	return generate(input)
 }

@@ -5,7 +5,7 @@ package observability
 import (
 	"context"
 
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/internal/resources/caches"
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"

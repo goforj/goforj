@@ -387,7 +387,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			return err
 		}
 		p.config = cfg
-		p.workspace.resourceLayout = cfg.ResourceLayout
 		p.removeLegacyQueueDriver = cfg.Render.HasLegacyQueueDriver()
 	} else {
 		cfg, err := p.workspace.loadProjectConfig()
@@ -399,7 +398,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		}
 		cfg.Render.Components = input.components
 		p.config = cfg
-		p.workspace.resourceLayout = cfg.ResourceLayout
 	}
 	if input.renderAll {
 		if err := p.prepareExample(&input); err != nil {
@@ -1332,7 +1330,6 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		return err
 	}
 	p.config = cfg
-	p.workspace.resourceLayout = cfg.ResourceLayout
 	normalizeRenderComponents(&p.config.Render)
 	if err := p.config.Render.Components.ValidateRenderContract(); err != nil {
 		return err
@@ -1507,7 +1504,6 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 		return makeapp.RemoveResult{}, err
 	}
 	p.config = cfg
-	p.workspace.resourceLayout = cfg.ResourceLayout
 	discovery, err := projectlayout.Discover(p.workspace.discoveryRoot())
 	if err != nil {
 		return makeapp.RemoveResult{}, err
@@ -1689,9 +1685,9 @@ func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
 		removed  bool
 		residues []string
 	}{
-		{name: "Events", removed: before.Events && !after.Events, residues: projectEventsResiduePaths(p.config.ResourceLayout)},
-		{name: "Feature", removed: before.Feature && !after.Feature, residues: []string{filepath.FromSlash(p.config.ResourceLayout.PackagePath("features"))}},
-		{name: "Storage", removed: before.Storage && !after.Storage, residues: projectStorageResiduePaths(p.config.ResourceLayout)},
+		{name: "Events", removed: before.Events && !after.Events, residues: projectEventsResiduePaths()},
+		{name: "Feature", removed: before.Feature && !after.Feature, residues: []string{filepath.FromSlash(project.ResourcePackagePath("features"))}},
+		{name: "Storage", removed: before.Storage && !after.Storage, residues: projectStorageResiduePaths()},
 	}
 	for _, check := range checks {
 		if !check.removed {
@@ -3599,7 +3595,7 @@ func (p *ProjectRenderer) runGenerateAppResources() ([]string, error) {
 	if err := p.runGenerateAll(); err != nil {
 		return nil, err
 	}
-	return generate.OutputPaths(generate.GenerationSelectionFromComponents(components), p.config.ResourceLayout), nil
+	return generate.OutputPaths(generate.GenerationSelectionFromComponents(components)), nil
 }
 
 // scaffoldDemoFrontend centralizes scaffold demo frontend behavior so callers follow the same contract.
@@ -4368,7 +4364,7 @@ func runtimeAppMetadataForAppFromApps(app project.App, apps []project.App) runti
 // writeTemplates renders ordinary templates to their conventional suffix-free destinations.
 func (p *ProjectRenderer) writeTemplates(tmpls []string) error {
 	for _, path := range tmpls {
-		dest := resourceTemplateDestination(p.config.ResourceLayout, path)
+		dest := strings.TrimSuffix(path, ".tmpl")
 		if err := p.renderTemplateFile(dest, path, p.config); err != nil {
 			return err
 		}

@@ -9,31 +9,18 @@ import (
 	"github.com/goforj/goforj/project"
 )
 
-// resourceTemplateDestination keeps one source for each artifact even while Projects use both layouts.
-func resourceTemplateDestination(layout project.ResourceLayout, source string) string {
-	output := strings.TrimSuffix(source, ".tmpl")
-	if output == "internal/auth/mail_delivery.go" && !layout.Namespaced() {
-		return layout.PackagePath("mail") + "/auth_delivery.go"
-	}
-	return layout.TemplateArtifactPath(output)
-}
-
-// isResourcePackageImport recognizes both layouts when checking existing source dependencies.
+// isResourcePackageImport checks source dependencies on the generated resource package.
 func isResourcePackageImport(importPath, family string) bool {
-	return strings.HasSuffix(importPath, "/"+project.FlatResourceLayout.PackagePath(family)) ||
-		strings.HasSuffix(importPath, "/"+project.NamespacedResourceLayout.PackagePath(family))
+	return strings.HasSuffix(importPath, "/"+project.ResourcePackagePath(family))
 }
 
 // validateNamespacedResourceResidue blocks disabled resources that still have framework-owned files.
 func (p *ProjectRenderer) validateNamespacedResourceResidue(components project.Components) error {
-	if !p.config.ResourceLayout.Namespaced() {
-		return nil
-	}
 	inactive := make(map[string]string)
 	for _, family := range project.ResourceCatalog() {
 		// Other families already have component transition checks.
 		if (family.Key == project.ResourceMail || family.Key == project.ResourceDatabase) && !family.AppliesTo(components) {
-			inactive[p.config.ResourceLayout.PackagePath(family.PackageName)] = family.Label
+			inactive[project.ResourcePackagePath(family.PackageName)] = family.Label
 		}
 	}
 	if len(inactive) == 0 {

@@ -3,7 +3,6 @@ package generate
 import (
 	"bytes"
 	"fmt"
-	"github.com/goforj/goforj/project"
 	"go/format"
 	"path/filepath"
 	"sort"
@@ -234,29 +233,27 @@ func generateCacheFiles(input generationInput) (int, error) {
 		return 0, fmt.Errorf("failed to format generated cache accessors: %w", err)
 	}
 	written := 0
-	changed, err := writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(CacheManagerPath)), formattedManager)
+	changed, err := writeGeneratedSource(filepath.Join(input.projectDir, CacheManagerPath), formattedManager)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(CacheAccessorsPath)), formattedAccessors)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, CacheAccessorsPath), formattedAccessors)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	if input.layout != project.NamespacedResourceLayout {
-		for _, name := range cacheLegacyGeneratedFiles {
-			changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "caches", name))
-			if err != nil {
-				return written, err
-			}
-			if changed {
-				written++
-			}
+	for _, name := range cacheLegacyGeneratedFiles {
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(CacheManagerPath), name))
+		if err != nil {
+			return written, err
+		}
+		if changed {
+			written++
 		}
 	}
 	return written, nil

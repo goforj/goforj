@@ -11,13 +11,12 @@ import (
 	"strings"
 
 	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/project"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 )
 
 // syncGeneratedModuleRequirements seeds validated imported modules before tidy can resolve an optional driver to its latest release.
-func syncGeneratedModuleRequirements(projectDir string, selection GenerationSelection, layout project.ResourceLayout) (bool, error) {
+func syncGeneratedModuleRequirements(projectDir string, selection GenerationSelection) (bool, error) {
 	path := filepath.Join(projectDir, "go.mod")
 	content, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
@@ -33,7 +32,7 @@ func syncGeneratedModuleRequirements(projectDir string, selection GenerationSele
 	if manifest.Module == nil {
 		return false, fmt.Errorf("parse generated module requirements: module directive is missing")
 	}
-	desired, err := generatedModuleRequirements(projectDir, selection, layout)
+	desired, err := generatedModuleRequirements(projectDir, selection)
 	if err != nil {
 		return false, err
 	}
@@ -78,10 +77,10 @@ func syncGeneratedModuleRequirements(projectDir string, selection GenerationSele
 }
 
 // generatedModuleRequirements limits pins to catalog modules actually imported by the selected generated artifacts.
-func generatedModuleRequirements(projectDir string, selection GenerationSelection, layout project.ResourceLayout) ([]string, error) {
+func generatedModuleRequirements(projectDir string, selection GenerationSelection) ([]string, error) {
 	catalog := coredeps.AllPinnedModules()
 	modules := make(map[string]bool)
-	for _, output := range OutputPaths(selection, layout) {
+	for _, output := range OutputPaths(selection) {
 		if filepath.Ext(output) != ".go" {
 			continue
 		}

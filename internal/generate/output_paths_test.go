@@ -23,13 +23,13 @@ func TestOutputPathsSelectsOnlyEnabledGenerators(t *testing.T) {
 		{"observability", GenerationSelection{Observability: true}, []string{ObservabilityTargetsPath}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := OutputPaths(test.selection, ""); !reflect.DeepEqual(got, test.want) {
+			if got := OutputPaths(test.selection); !reflect.DeepEqual(got, test.want) {
 				t.Fatalf("output contracts=%v, want %v", got, test.want)
 			}
 		})
 	}
 	selection := GenerationSelection{Cache: true, Queue: true, Storage: true, Events: true, Mail: true, Database: true, Observability: true}
-	paths := OutputPaths(selection, "")
+	paths := OutputPaths(selection)
 	seen := map[string]bool{}
 	for _, name := range paths {
 		if seen[name] {
@@ -41,7 +41,7 @@ func TestOutputPathsSelectsOnlyEnabledGenerators(t *testing.T) {
 		t.Fatalf("combined output contracts=%v", paths)
 	}
 	paths[0] = "owner mutation"
-	if OutputPaths(selection, "")[0] == "owner mutation" {
+	if OutputPaths(selection)[0] == "owner mutation" {
 		t.Fatal("output catalogue shares mutable caller state")
 	}
 }

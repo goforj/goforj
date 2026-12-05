@@ -2,16 +2,13 @@ package generate
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"fmt"
 	"go/format"
-	"os"
 	"path/filepath"
 	"sort"
 	"text/template"
 
 	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/templates"
 	"github.com/goforj/str/v2"
 )
 
@@ -226,66 +223,31 @@ func generateEventFiles(input generationInput) (int, error) {
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(EventsManagerPath)), formattedManager)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, EventsManagerPath), formattedManager)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, input.outputPath(EventsAccessorsPath)), formattedAccessors)
+	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, EventsAccessorsPath), formattedAccessors)
 	if err != nil {
 		return written, err
 	}
 	if changed {
 		written++
 	}
-	if !input.layout.Namespaced() {
-		changed, err = upgradeLegacyEventTransport(input.projectDir)
+	for _, name := range eventLegacyGeneratedFiles {
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(EventsManagerPath), name))
 		if err != nil {
 			return written, err
 		}
 		if changed {
 			written++
 		}
-		for _, name := range eventLegacyGeneratedFiles {
-			changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "events", name))
-			if err != nil {
-				return written, err
-			}
-			if changed {
-				written++
-			}
-		}
 	}
-	return written, nil
-}
 
-// upgradeLegacyEventTransport refreshes the old scaffold when it still matches the original template.
-func upgradeLegacyEventTransport(projectDir string) (bool, error) {
-	const legacySHA = "bc916f671ce266112fd10f03a3f8487d2496c9107e1a3c4867bd38e93009539e"
-	path := filepath.Join(projectDir, "internal", "events", "bus_transport.go")
-	source, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if fmt.Sprintf("%x", sha256.Sum256(source)) != legacySHA {
-		return false, nil
-	}
-	const sourceTemplate = "internal/resources/eventbus/bus_transport.go.tmpl"
-	tmpl, err := template.ParseFS(templates.FS, sourceTemplate)
-	if err != nil {
-		return false, err
-	}
-	data := struct{ ResourceLayout project.ResourceLayout }{ResourceLayout: project.FlatResourceLayout}
-	var replacement bytes.Buffer
-	if err := tmpl.Execute(&replacement, data); err != nil {
-		return false, err
-	}
-	return writeGeneratedSource(path, replacement.Bytes())
+	return written, nil
 }
 
 // renderEventConfig derives imports and compiled choices from the same validated event-driver snapshot.
@@ -312,7 +274,7 @@ func renderEventConfig(input generationInput) ([]byte, error) {
 		drivers = append(drivers, spec)
 	}
 	data := eventConfigTemplateData{
-		PackageName:     input.layout.PackageName("events"),
+		PackageName:     project.ResourcePackageName("events"),
 		GoModuleName:    moduleName,
 		CompiledDrivers: selectedDrivers,
 		Drivers:         drivers,
@@ -347,7 +309,7 @@ func renderEventConfig(input generationInput) ([]byte, error) {
 func renderEventAccessors(input generationInput) ([]byte, error) {
 	names := discoverEventNames(input)
 	data := eventAccessorTemplateData{
-		PackageName: input.layout.PackageName("events"),
+		PackageName: project.ResourcePackageName("events"),
 		Names:       make([]eventAccessorName, 0, len(names)),
 	}
 	for _, name := range names {

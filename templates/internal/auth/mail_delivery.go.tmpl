@@ -1,37 +1,25 @@
-{{- $auth := "auth." -}}
-{{- $mail := "" -}}
-{{- if .ResourceLayout.Namespaced -}}
-{{- $auth = "" -}}
-{{- $mail = "mail." -}}
 package auth
-{{- else }}
-package mail
-{{- end }}
 
 import (
 	"context"
 	"strings"
 
-{{if .ResourceLayout.Namespaced -}}
-    "{{.GoModuleName}}/{{.ResourceLayout.PackagePath "mail"}}"
-{{else -}}
-    "{{.GoModuleName}}/internal/auth"
-{{end -}}
+	"{{.GoModuleName}}/internal/resources/mail"
 )
 
 // AuthDelivery sends auth-owned notifications through the configured mail manager.
 type AuthDelivery struct {
-	mail *{{$mail}}Manager
+	mail *mail.Manager
 }
 
 // NewAuthDelivery creates the mail-backed auth delivery implementation.
-func NewAuthDelivery(mail *{{$mail}}Manager) {{$auth}}Delivery {
+func NewAuthDelivery(mail *mail.Manager) Delivery {
 	return &AuthDelivery{mail: mail}
 }
 
 // SendPasswordReset sends the password reset email.
-func (d *AuthDelivery) SendPasswordReset(ctx context.Context, payload {{$auth}}PasswordResetDelivery) error {
-	subject, textBody, htmlBody := {{$auth}}PasswordResetMessage(payload)
+func (d *AuthDelivery) SendPasswordReset(ctx context.Context, payload PasswordResetDelivery) error {
+	subject, textBody, htmlBody := PasswordResetMessage(payload)
 	return d.mail.Default().
 		Message().
 		To(payload.User.Email, authDeliveryName(payload.User)).
@@ -42,8 +30,8 @@ func (d *AuthDelivery) SendPasswordReset(ctx context.Context, payload {{$auth}}P
 }
 
 // SendEmailVerification sends the email verification email.
-func (d *AuthDelivery) SendEmailVerification(ctx context.Context, payload {{$auth}}EmailVerificationDelivery) error {
-	subject, textBody, htmlBody := {{$auth}}EmailVerificationMessage(payload)
+func (d *AuthDelivery) SendEmailVerification(ctx context.Context, payload EmailVerificationDelivery) error {
+	subject, textBody, htmlBody := EmailVerificationMessage(payload)
 	return d.mail.Default().
 		Message().
 		To(payload.User.Email, authDeliveryName(payload.User)).
@@ -53,7 +41,7 @@ func (d *AuthDelivery) SendEmailVerification(ctx context.Context, payload {{$aut
 		Send(ctx)
 }
 
-func authDeliveryName(user *{{$auth}}User) string {
+func authDeliveryName(user *User) string {
 	if user == nil {
 		return ""
 	}

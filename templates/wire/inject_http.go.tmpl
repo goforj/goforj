@@ -7,25 +7,25 @@ import (
 	"github.com/goforj/wire"
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 {{- if .Components.Feature }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "features"}}"
+	"{{.GoModuleName}}/internal/resources/features"
 {{- end }}
 {{- if .Components.Cache }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "caches"}}"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 {{- if .Components.HasDatabase }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "database"}}"
+	"{{.GoModuleName}}/internal/resources/database"
 {{- end }}
 {{- if .Components.Events }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "events"}}"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/http"
 {{- if .Components.Jobs }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "queues"}}"
+	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
 	"{{.GoModuleName}}/internal/lighthouse"
 	"{{.GoModuleName}}/internal/maintenance"
 {{- if .Components.Storage }}
-	"{{.GoModuleName}}/{{.ResourceLayout.PackagePath "storages"}}"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 
@@ -62,7 +62,7 @@ func provideReadinessChecks(
 	storage *storages.Manager,
 {{- end }}
 {{- if .Components.Events }}
-	events *{{.ResourceLayout.PackageName "events"}}.Manager,
+	events *eventbus.Manager,
 {{- end }}
 {{- if .Components.Jobs }}
 	queues *queues.Manager,

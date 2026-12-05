@@ -34,7 +34,7 @@ func TestValidateCacheRenderTransitionRejectsUnmarkedCleanupArtifact(t *testing.
 // TestCleanupDisabledCacheGeneratedFilesRequiresAndRemovesMarkers verifies cleanup is independently safe and removes only marked output.
 func TestCleanupDisabledCacheGeneratedFilesRequiresAndRemovesMarkers(t *testing.T) {
 	t.Chdir(t.TempDir())
-	artifacts := cacheGeneratedCleanupArtifacts("")
+	artifacts := cacheGeneratedCleanupArtifacts()
 	for _, artifact := range artifacts {
 		writeCacheCleanupFixture(t, artifact.path, artifact.marker+"\n")
 	}
@@ -197,7 +197,7 @@ func TestNamedAppCacheDeselectionRejectsOwnerDependencies(t *testing.T) {
 		{
 			name:        "App source import",
 			ownerPath:   filepath.Join("app", "worker", "wire", "inject_services_app.go"),
-			ownerSource: "package wire\n\nimport \"example.test/cache-owner/internal/caches\"\n\nvar ownerCache *caches.Manager\n",
+			ownerSource: "package wire\n\nimport \"example.test/cache-owner/internal/resources/caches\"\n\nvar ownerCache *caches.Manager\n",
 			want:        "inject_services_app.go",
 		},
 		{
@@ -311,7 +311,7 @@ func TestLastCacheRemovalRejectsProjectOwnerDependencies(t *testing.T) {
 			if test.ownerPath != "" {
 				writePrimitiveRendererFile(t, test.ownerPath, test.ownerSource)
 			}
-			for _, artifact := range cacheGeneratedCleanupArtifacts("") {
+			for _, artifact := range cacheGeneratedCleanupArtifacts() {
 				writePrimitiveRendererFile(t, artifact.path, artifact.marker+"\n")
 			}
 			configBefore := readPrimitiveRendererFile(t, ".goforj.yml")

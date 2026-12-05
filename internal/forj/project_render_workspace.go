@@ -16,9 +16,8 @@ import (
 
 // projectRenderWorkspace anchors one renderer invocation without changing process-wide working-directory state.
 type projectRenderWorkspace struct {
-	root           string
-	resourceLayout project.ResourceLayout
-	discovery      *projectlayout.Discovery
+	root      string
+	discovery *projectlayout.Discovery
 }
 
 // projectRenderLogicalError preserves boundary context while exposing only project-relative path details.

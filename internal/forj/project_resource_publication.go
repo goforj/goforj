@@ -175,6 +175,37 @@ func resourceMigrationChanges(stage string, initial map[string]resourceMigration
 	return changes, nil
 }
 
+// resourceReservationPrefix identifies private preparation and cleanup directories.
+const resourceReservationPrefix = ".goforj-resource-journal-"
+
+// reserveResourceMigrationJournal publishes an owner and its reservation together.
+func reserveResourceMigrationJournal(root string, live *os.Root) error {
+	temporary, err := os.MkdirTemp(root, resourceReservationPrefix)
+	if err != nil {
+		return err
+	}
+	name := filepath.Base(temporary)
+	defer live.RemoveAll(name)
+	if err := live.WriteFile(filepath.Join(name, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		return err
+	}
+	if _, err := live.Lstat(project.ResourceMigrationJournal); err == nil {
+		return fmt.Errorf("resource migration journal already exists")
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return live.Rename(name, project.ResourceMigrationJournal)
+}
+
+// retireResourceMigrationJournal commits cleanup before removing any recoverable backup.
+func retireResourceMigrationJournal(live *os.Root) error {
+	manifest := filepath.Join(project.ResourceMigrationJournal, "manifest.json")
+	if err := live.Remove(manifest); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return live.RemoveAll(project.ResourceMigrationJournal)
+}
+
 // publishResourceMigration reserves the Project journal and records old bytes before replacing any owner files.
 func publishResourceMigration(root, stage string, changes []resourceMigrationChange) error {
 	live, err := os.OpenRoot(root)
@@ -187,19 +218,16 @@ func publishResourceMigration(root, stage string, changes []resourceMigrationCha
 		return err
 	}
 	defer candidate.Close()
-	if err := live.Mkdir(project.ResourceMigrationJournal, 0o700); err != nil {
+	if err := reserveResourceMigrationJournal(root, live); err != nil {
 		return fmt.Errorf("reserve resource migration journal: %w", err)
 	}
 	prepared := false
 	defer func() {
 		if !prepared {
-			_ = live.RemoveAll(project.ResourceMigrationJournal)
+			_ = retireResourceMigrationJournal(live)
 		}
 	}()
 
-	if err := live.WriteFile(filepath.Join(project.ResourceMigrationJournal, "pid"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
-		return err
-	}
 	for i, change := range changes {
 		if err := validateResourceMigrationParents(live, change.Path); err != nil {
 			return err
@@ -240,10 +268,10 @@ func publishResourceMigration(root, stage string, changes []resourceMigrationCha
 			if rollbackErr := rollbackResourceChanges(live, changes[:i]); rollbackErr != nil {
 				return errors.Join(err, fmt.Errorf("rollback requires recovery: %w", rollbackErr))
 			}
-			return errors.Join(err, live.RemoveAll(project.ResourceMigrationJournal))
+			return errors.Join(err, retireResourceMigrationJournal(live))
 		}
 	}
-	return live.RemoveAll(project.ResourceMigrationJournal)
+	return retireResourceMigrationJournal(live)
 }
 
 // resourceJournalFile addresses a private file by its manifest position.
@@ -298,6 +326,11 @@ func recoverResourceMigration(root string) error {
 		return err
 	}
 	defer projectRoot.Close()
+	if _, err := projectRoot.Lstat(project.ResourceMigrationJournal); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
 	owner, err := projectRoot.ReadFile(filepath.Join(project.ResourceMigrationJournal, "pid"))
 	if err == nil {
 		pid, err := strconv.Atoi(string(owner))
@@ -311,9 +344,9 @@ func recoverResourceMigration(root string) error {
 		return err
 	}
 	source, err := projectRoot.ReadFile(filepath.Join(project.ResourceMigrationJournal, "manifest.json"))
-	if errors.Is(err, os.ErrNotExist) && len(owner) > 0 {
-		// Publication starts only after the complete staged manifest is in place.
-		return projectRoot.RemoveAll(project.ResourceMigrationJournal)
+	if errors.Is(err, os.ErrNotExist) {
+		// The manifest is present from the start of publication until it finishes or rolls back.
+		return retireResourceMigrationJournal(projectRoot)
 	}
 	if err != nil {
 		return fmt.Errorf("read resource migration journal: %w", err)
@@ -328,7 +361,7 @@ func recoverResourceMigration(root string) error {
 	if err := rollbackResourceChanges(projectRoot, changes); err != nil {
 		return err
 	}
-	return projectRoot.RemoveAll(project.ResourceMigrationJournal)
+	return retireResourceMigrationJournal(projectRoot)
 }
 
 // rollbackResourceChanges restores only files that still match the staged transaction.
