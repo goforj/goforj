@@ -10,7 +10,6 @@ import (
 
 	"github.com/goforj/goforj/internal/devservices"
 	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/internal/resourceenv"
 	"github.com/goforj/goforj/project"
 )
@@ -173,7 +172,7 @@ func (p *ProjectRenderer) prepareResourceEnvironment() error {
 		source, removedDisabledAppCacheDefaults = removeDisabledAppCacheDriverDefaults(
 			source,
 			p.config,
-			projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config),
+			p.workspace.runtimeApps(p.config),
 		)
 		p.resources.pendingEnvironmentWrite = removedDisabledAppCacheDefaults
 	}
@@ -214,7 +213,7 @@ func (p *ProjectRenderer) prepareResourceEnvironment() error {
 		source, removedCacheEnvironment = resourceenv.RemoveGeneratedAssignments(
 			source,
 			projectComponents,
-			projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config),
+			p.workspace.runtimeApps(p.config),
 		)
 		p.resources.pendingEnvironmentWrite = p.resources.pendingEnvironmentWrite || removedCacheEnvironment
 	}
@@ -228,7 +227,7 @@ func (p *ProjectRenderer) prepareResourceEnvironment() error {
 		return err
 	}
 	p.resources.plan = reconciled.EffectivePlan
-	knownApps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)
+	knownApps := p.workspace.runtimeApps(p.config)
 	knownAppNames := make([]string, 0, len(knownApps))
 	for _, app := range knownApps {
 		knownAppNames = append(knownAppNames, app.Name)

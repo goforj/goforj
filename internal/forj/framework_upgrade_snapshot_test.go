@@ -11,6 +11,7 @@ import (
 	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectupgrade"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 	"gopkg.in/yaml.v3"
 )
@@ -95,7 +96,7 @@ func TestFrameworkSnapshotDiscoveredDemoApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeProjectRendererTestFile(t, filepath.Join(root, ".env"), "APP_ENV=local\nDB_DRIVER=mysql\nDB_SUPPORTED_DRIVERS=sqlite,mysql\n")
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/worker/main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/worker/main.go"))
 	before, err := os.ReadFile(filepath.Join(root, ".goforj.yml"))
 	if err != nil {
 		t.Fatal(err)

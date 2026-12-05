@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/goforj/goforj/internal/forj/makeapp"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -202,6 +203,7 @@ func testPrimitiveLastAppRemoval(t *testing.T) {
 			appComponents := components
 			appComponents.SetEnabled(contract.key, true)
 			config := primitiveRendererConfig(components)
+			config.GoModuleName = "example.com/primitive-removal"
 			config.Apps = map[string]project.AppConfig{app.Name: {Components: appComponents}}
 			if err := writeProjectConfig(".goforj.yml", config); err != nil {
 				t.Fatalf("write project config: %v", err)
@@ -209,7 +211,7 @@ func testPrimitiveLastAppRemoval(t *testing.T) {
 			configBefore := readPrimitiveRendererFile(t, ".goforj.yml")
 			appSentinel := filepath.Join(app.AppDir, "owner.go")
 			writePrimitiveRendererFile(t, appSentinel, "package workerapp\n\nvar ownerSentinel = true\n")
-			writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
+			testkit.WriteAppLauncher(t, app.Entrypoint)
 			writePrimitiveRendererFile(t, ".env", primitiveRootEnvironment(contract.key))
 			residuePath, residueSource := primitiveLastOwnerResidue(contract.key)
 			writePrimitiveRendererFile(t, residuePath, residueSource)

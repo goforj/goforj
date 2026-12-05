@@ -9,6 +9,7 @@ import (
 
 	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/internal/logger"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -832,7 +833,7 @@ func TestMakeAppCmdRemovesNamedApp(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	writeMakeAppTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
 	writeMakeAppTestFile(t, filepath.Join("cmd", "billing", "custom.go"), "package main\n")
 	writeMakeAppTestFile(t, filepath.Join("cmd", "billing", "frontend", "dist", "index.html"), "<html></html>\n")
 	writeMakeAppTestFile(t, filepath.Join("app", "billing", "root_cmd.go"), "package billingapp\n")
