@@ -182,11 +182,9 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
         return err
     }
 {{else -}}
-	lines, _, err := readGeneratorGoFile(injectPath)
-	if err != nil {
-		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
-	}
-
+	packageRef := generatedPackageRef(target.outputDir, "cmd")
+	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
+	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
 {{- end }}
 	constructor := fmt.Sprintf("%s.New%s", packageRef, target.structName)
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
@@ -250,11 +248,9 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
         return err
     }
 {{else -}}
-	lines, _, err := readGeneratorGoFile(injectPath)
-	if err != nil {
-		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
-	}
-
+	packageRef := generatedPackageRef(target.outputDir, "cmd")
+	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
+	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
 {{- end }}
 	constructor := fmt.Sprintf("%s.New%s", packageRef, target.structName)
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
