@@ -1,8 +1,12 @@
 # Upgrade Notes
 
-Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) to inspect and verify an upgrade. Review the release notes for each version you are adopting and read this file at the corresponding release tag.
+Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) for the upgrade workflow. Review the release notes for every version you adopt and use the copy of this file at your target tag.
+
+<!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
 ## Unreleased
+
+These changes are available on the development branch.
 
 ### Internal resource packages
 
@@ -12,15 +16,13 @@ Existing Projects keep their current package paths. To migrate, stop the App and
 
 If publication is interrupted, wait for the applying process to stop, then run `forj resources:migrate --recover` from the Project root. Recovery checks the current and saved file states before restoring the original layout. Physical database, queue, cache, search, and storage data keep their existing locations.
 
+## v0.43.1
+
 ### Customized App launchers
 
 Standalone commands can stay under `cmd/`. If `forj render --plan` reports a conflict at `cmd/<name>/main.go`, that path belongs to a configured or discovered App. GoForj stops before rendering or removing the App. Move custom startup code into the App's registration or lifecycle files. If a standalone command shares the App's name, rename the command before rendering again.
 
-### Go 1.27 and the outbound HTTP client
-
-Install Go 1.27 or newer before upgrading the CLI and rebuilding generated apps. GoForj now uses `github.com/goforj/httpclient` v0.2.0, which uses Go 1.27 generic methods for typed responses.
-
-Refresh the generated health command and demo monitoring code with `forj render` and rebuild. Application-owned code can migrate separately. To adopt httpclient in an app, pass the caller's context as the first argument, for example `client.Get[Order](ctx, path)`. See the [httpclient migration guide](https://github.com/goforj/httpclient/blob/main/docs/migration/from-httpx.md) for package-level calls and existing Httpx versions.
+## v0.43.0
 
 ### Cache and Events operations take context
 
@@ -32,11 +34,23 @@ Run `forj render` to refresh framework-managed code, then update application-own
 
 Pass the caller's context to `app.Queues().Dispatch(ctx, job)` or a named Queue's `Dispatch(ctx, job)`. Generated Queue managers send trace metadata to the worker and continue to use legacy delivery envelopes while producers and workers roll forward. Shut down old SQL workers before starting new SQL workers. Follow the [Queue delivery migration guide](https://github.com/goforj/queue/blob/main/docs/direct-delivery-migration.md) for driver-specific rollout steps.
 
+## v0.42.0
+
+### Go 1.27 and the outbound HTTP client
+
+Install Go 1.27 or newer before upgrading the CLI and rebuilding generated apps. GoForj now uses `github.com/goforj/httpclient` v0.2.0, which uses Go 1.27 generic methods for typed responses.
+
+Refresh the generated health command and demo monitoring code with `forj render` and rebuild. Application-owned code can migrate separately. To adopt httpclient in an app, pass the caller's context as the first argument, for example `client.Get[Order](ctx, path)`. See the [httpclient migration guide](https://github.com/goforj/httpclient/blob/main/docs/migration/from-httpx.md) for package-level calls and existing Httpx versions.
+
+## v0.41.0
+
 ### Storage operations take a context
 
-Upgrade the Storage modules together to v0.14.0. Pass the caller's context to each operation, such as `disk.Get(ctx, path)` and `disk.Put(ctx, path, contents)`. Replace calls to `disk.WithContext(ctx)` with a context argument on the operation. Constructors and file counting use `storage.Build(ctx, cfg)` and `storage.CountFiles(ctx, disk, path)`. Object streaming uses `OpenObject`, `PutObject`, and `WalkObjects` with the context as the first argument. For logical paths, pass the generated disk to `storage.ReadStream`, `storage.WriteStream`, or `storage.GetWithLimit`. Check driver support in the [Storage reference](https://github.com/goforj/storage#streaming).
+GoForj v0.41.0 pins the Storage modules to v0.15.0. If your Project pins Storage modules directly, update them together. Pass the caller's context to each operation, such as `disk.Get(ctx, path)` and `disk.Put(ctx, path, contents)`. Replace calls to `disk.WithContext(ctx)` with a context argument on the operation. Constructors and file counting use `storage.Build(ctx, cfg)` and `storage.CountFiles(ctx, disk, path)`. Object streaming uses `OpenObject`, `PutObject`, and `WalkObjects` with the context as the first argument. For logical paths, pass the generated disk to `storage.ReadStream`, `storage.WriteStream`, or `storage.GetWithLimit`. Check driver support in the [Storage reference](https://github.com/goforj/storage#streaming).
 
 Refresh framework-managed storage providers with `forj render` and rebuild. Update application-owned calls, custom drivers, and test doubles to the new signatures.
+
+## v0.37.0
 
 ### Contextual application logs in Grafana
 
@@ -60,6 +74,8 @@ With `APP_ENV=local` and that profile active, apps send traces to Tempo automati
 
 Tempo adds host ports `13200` (query), `14317` (OTLP gRPC), and `14318` (OTLP HTTP). Override them with `TEMPO_HTTP_PORT`, `TEMPO_OTLP_GRPC_PORT`, and `TEMPO_OTLP_HTTP_PORT`; host apps follow the ingestion overrides automatically. Trace data lives in a separate named Docker volume. Existing metrics and Lighthouse storage are unchanged.
 
+## v0.36.0
+
 ### Lighthouse tracing uses OpenTelemetry
 
 Framework execution boundaries now create standard OTel spans. Lighthouse builds inspect records from those spans and retains its bounded, richer debugging payloads. Existing inspect lookup IDs and `LIGHTHOUSE_INSPECT_*` retention settings remain supported; records add `otel_trace_id`, `span_id`, and `parent_span_id` for correlation.
@@ -73,7 +89,6 @@ Malformed OTLP endpoint URLs, header names, or percent-encoding now fail constru
 OTel head sampling now governs whether an execution is recorded, including inherited remote sampling decisions. Lighthouse's sample rate, capacity, and connection gate only reduce its local enrichment and retention. Nested `Begin` calls create independently finished child executions; retain the returned context and pair each call with `Finish`. Standard custom spans use normal OTel APIs.
 
 This change adds HTTP propagation and tracing for existing runtime boundaries. Queue and event transports do not yet carry standard trace metadata across brokers. Prometheus metrics and existing logging contracts continue independently.
-
 
 ### Swagger terminology is now OpenAPI
 
