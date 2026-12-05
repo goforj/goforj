@@ -28,5 +28,4 @@ func NewContext(ctx context.Context, resources Resources) *Context {
 
 {{ define "ingress-receiver" }}c *Context{{ end }}
 {{ define "ingress-resource-owner" }}c{{ end }}
-{{ define "ingress-context" }}c.Context{{ end }}
 {{ template "ingress-resources" . }}

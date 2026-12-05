@@ -48,5 +48,4 @@ func AdaptHandler(handler func(*Request) error, resources Resources) web.Handler
 
 {{ define "ingress-receiver" }}r *Request{{ end }}
 {{ define "ingress-resource-owner" }}r{{ end }}
-{{ define "ingress-context" }}r.Context(){{ end }}
 {{ template "ingress-resources" . }}

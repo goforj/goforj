@@ -254,22 +254,22 @@ func (p *IngressProbe) Check(carrier resourceCarrier) error {
 }
 
 // CheckCache verifies the cache shares the App store and receives the invocation context.
-func (p *IngressProbe) CheckCache(bound *cache.Cache, ctx context.Context) error {
+func (p *IngressProbe) CheckCache(store *cache.Cache, ctx context.Context) error {
 	if p.want.Caches == nil {
-		if bound != nil {
-			return fmt.Errorf("disabled cache was bound")
+		if store != nil {
+			return fmt.Errorf("disabled cache was available")
 		}
 		return nil
 	}
-	if bound == nil || bound == p.want.Caches.Default() {
-		return fmt.Errorf("expected a separate context-bound cache handle")
+	if store != p.want.Caches.Default() {
+		return fmt.Errorf("expected the App default cache")
 	}
 
 	matched := false
-	bound.WithObserver(cache.ObserverFunc(func(observed context.Context, _ cache.CacheOpEvent) {
+	store.WithObserver(cache.ObserverFunc(func(observed context.Context, _ cache.CacheOpEvent) {
 		matched = observed.Done() == ctx.Done()
 	}))
-	value, found, err := bound.GetString("ingress-probe")
+	value, found, err := store.GetString(ctx, "ingress-probe")
 	if err != nil {
 		return err
 	}
@@ -288,7 +288,7 @@ func (p *IngressProbe) Run(c *cmd.Context, ctx context.Context) error {
 	if err := p.Check(c); err != nil {
 		return err
 	}
-	return p.CheckCache(c.Cache(), ctx)
+	return p.CheckCache(c.Cache(), c)
 }
 `
 
@@ -334,7 +334,7 @@ func TestIngressResources(t *testing.T) {
 	}
 	probe := &a.RootCmd().IngressProbe
 	probe.Expect(resources)
-	if err := a.Cache().SetString("ingress-probe", "ready", time.Minute); err != nil { t.Fatal(err) }
+	if err := a.Cache().SetString(t.Context(), "ingress-probe", "ready", time.Minute); err != nil { t.Fatal(err) }
 
 	request := httptest.NewRequest(stdhttp.MethodGet, "/probe", nil).WithContext(t.Context())
 	middlewareContext, cancelMiddleware := context.WithCancel(request.Context())
@@ -353,7 +353,7 @@ func TestIngressResources(t *testing.T) {
 		if r.Bus() == nil || r.Context().Done() != handlerContext.Done() {
 			return errors.New("request did not rebind its context")
 		}
-		if err := probe.CheckCache(r.Cache(), handlerContext); err != nil { return err }
+		if err := probe.CheckCache(r.Cache(), r.Context()); err != nil { return err }
 		return r.Text(stdhttp.StatusOK, "ok")
 	}, http.Resources(resources))
 	handler := func(ctx web.Context) error {
@@ -377,7 +377,7 @@ func TestIngressResources(t *testing.T) {
 			return err
 		}
 		if err := probe.Check(j); err != nil { return err }
-		if err := probe.CheckCache(j.Cache(), j.Context); err != nil { return err }
+		if err := probe.CheckCache(j.Cache(), j); err != nil { return err }
 		if j.Queue() != a.Queue() ||
 			j.Queues().Exports() == nil || j.Queues().Exports() != a.Queues().Exports() ||
 			payload != "probe" || runtime.SourceFromContext(j) != runtime.SourceJobs {
@@ -390,7 +390,7 @@ func TestIngressResources(t *testing.T) {
 	t.Cleanup(func() {
 		if err := a.Queue().Shutdown(context.Background()); err != nil { t.Error(err) }
 	})
-	if _, err := a.Queue().WithContext(t.Context()).Dispatch(queue.NewJob("ingress-probe").Payload([]byte("\"probe\""))); err != nil {
+	if _, err := a.Queue().Dispatch(t.Context(), queue.NewJob("ingress-probe").Payload([]byte("\"probe\""))); err != nil {
 		t.Fatal(err)
 	}
 	if !jobRan { t.Fatal("job did not run") }
@@ -473,7 +473,7 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 		}
 	}
 	const owner = "app/uses_cache.go"
-	writeIngressFixture(t, root, owner, "package app\nimport \"example.com/ingressremoval/internal/cmd\"\nfunc useCache(c *cmd.Context) error { return c.Cache().Delete(\"probe\") }\n")
+	writeIngressFixture(t, root, owner, "package app\nimport \"example.com/ingressremoval/internal/cmd\"\nfunc useCache(c *cmd.Context) error { return c.Cache().Delete(c, \"probe\") }\n")
 	render := func(goFlags string) ([]byte, error) {
 		command := exec.CommandContext(t.Context(), testkit.EnsureIntegrationForjBinary(t), "render")
 		command.Dir = root
@@ -505,7 +505,7 @@ type Context struct {
 import "example.com/ingressremoval/internal/reporting"
 
 func useCache(c *reporting.Context) error {
-	return c.Cache().Delete("probe")
+	return c.Cache().Delete(c, "probe")
 }
 `)
 	if output, err := render(""); err == nil || !strings.Contains(string(output), owner) {
@@ -545,7 +545,7 @@ package app
 import "example.com/ingressremoval/internal/reporting"
 
 func useCache(c *reporting.Context) error {
-	return c.Cache().Delete("probe")
+	return c.Cache().Delete(c, "probe")
 }
 `)
 	buildApp("-tags=reporting,enterprise")
@@ -585,7 +585,7 @@ package app
 import "example.com/ingressremoval/internal/reporting"
 
 func useCache(c *reporting.Context) error {
-	return c.Cache().Delete("probe")
+	return c.Cache().Delete(c, "probe")
 }
 `)
 	buildApp("-tags=backend,reporting")
@@ -625,7 +625,7 @@ import (
 
 func useCache(c *cmd.Context) error {
 	current := optional.Some(c)
-	return current.Value().Cache().Delete("probe")
+	return current.Value().Cache().Delete(c, "probe")
 }
 `)
 	buildApp()

@@ -112,12 +112,12 @@ func ({{ template "ingress-receiver" . }}) Storage() *storages.Manager { return 
 {{- end }}
 
 {{- if .ProjectComponents.Cache }}
-// Cache returns the App's default cache bound to the current context, or nil when disabled.
+// Cache returns the App's default cache, or nil when disabled.
 func ({{ template "ingress-receiver" . }}) Cache() *cache.Cache {
 	if {{ template "ingress-resource-owner" . }}.resources.Caches == nil {
 		return nil
 	}
-	return {{ template "ingress-resource-owner" . }}.resources.Caches.Default().WithContext({{ template "ingress-context" . }})
+	return {{ template "ingress-resource-owner" . }}.resources.Caches.Default()
 }
 {{- end }}
 
