@@ -97,7 +97,7 @@ type InProcessConfig struct {
 // NewInProcessServer assembles the App's HTTP routes with local infrastructure.
 func NewInProcessServer(
 	config InProcessConfig,
-	logger *logger.AppLogger,
+	resources Resources,
 	appTimeouts *runtime.Timeouts,
 	groups []web.RouteGroup,
 	readinessChecks []ReadinessCheck,
@@ -106,7 +106,7 @@ func NewInProcessServer(
 	metricsManager *metrics.Manager,
 {{- end }}
 ) *Server {
-	return newServer(logger, appTimeouts, groups, readinessChecks, nil, maintenance.NewMemoryState(),
+	return newServer(resources.Logger, appTimeouts, groups, readinessChecks, nil, maintenance.NewMemoryState(),
 {{- if .ProjectComponents.Storage }}
 		nil,
 {{- end }}

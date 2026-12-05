@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"example.com/app-testkit/internal/database"
+	apphttp "example.com/app-testkit/internal/http"
 	"github.com/goforj/web"
 	"gorm.io/gorm"
 )
@@ -33,12 +34,22 @@ func NewReports(connections *database.Connections) (*Reports, error) {
 }
 
 // ProvideRoutes registers admin-only routes and middleware.
-func ProvideRoutes(reports *Reports) []web.RouteGroup {
+func ProvideRoutes(reports *Reports, resources apphttp.Resources) ([]web.RouteGroup, error) {
+	if resources.Logger == nil || resources.DB == nil {
+		return nil, errors.New("test App resources are missing")
+	}
+	db, err := resources.DB.Default()
+	if err != nil {
+		return nil, err
+	}
+	if db != reports.db {
+		return nil, errors.New("route resources do not share the controller's test database")
+	}
 	return []web.RouteGroup{web.NewRouteGroup("/reports", []web.Route{
 		web.NewRoute(http.MethodPost, "", reports.create),
 		web.NewRoute(http.MethodGet, "", reports.list),
 		web.NewRoute(http.MethodGet, "/large", large),
-	}, testHeader)}
+	}, testHeader)}, nil
 }
 
 // testHeader lets the fixture check that the App's registered middleware ran.
