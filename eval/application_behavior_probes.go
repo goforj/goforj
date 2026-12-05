@@ -439,7 +439,20 @@ func TestAtlasDomainEventBehavior(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = bus.Close(context.Background()) })
 	receivedUserID := ""
-	subscription, err := bus.WithContext(ctx).Subscribe(func(_ context.Context, event {{USER_EVENT_TYPE}}) error {
+	var subscribe func(any) (appevents.Subscription, error)
+	switch events := any(bus).(type) {
+	case interface{ Subscribe(context.Context, any) (appevents.Subscription, error) }:
+		subscribe = func(handler any) (appevents.Subscription, error) { return events.Subscribe(ctx, handler) }
+	case interface{ WithContext(context.Context) appevents.API }:
+		legacy, ok := any(events.WithContext(ctx)).(interface{ Subscribe(any) (appevents.Subscription, error) })
+		if !ok {
+			t.Fatal("context-bound event bus has no subscription API")
+		}
+		subscribe = legacy.Subscribe
+	default:
+		t.Fatal("event bus has no supported subscription API")
+	}
+	subscription, err := subscribe(func(_ context.Context, event {{USER_EVENT_TYPE}}) error {
 		receivedUserID = event.UserID
 		return nil
 	})

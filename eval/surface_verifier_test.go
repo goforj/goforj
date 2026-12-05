@@ -899,7 +899,7 @@ func TestApplicationBehaviorProbesExerciseDisclosedWorkflows(t *testing.T) {
 	if strings.Contains(lifecycleReadinessBehaviorProbe, `"readiness"`) || !strings.Contains(lifecycleReadinessBehaviorProbe, "lifecycle.Start(ctx)") || !strings.Contains(lifecycleReadinessBehaviorProbe, "errors.Is(err, failure)") {
 		t.Fatalf("lifecycle probe must execute the registered hook without a reserved fixture ID:\n%s", lifecycleReadinessBehaviorProbe)
 	}
-	if strings.Contains(domainEventBehaviorProbe, ".Publish(") || strings.Contains(domainEventBehaviorProbe, "NewSubscribers(") || !strings.Contains(domainEventBehaviorProbe, "bus.WithContext(ctx).Subscribe") || !strings.Contains(domainEventBehaviorProbe, "service.Create(") {
+	if strings.Contains(domainEventBehaviorProbe, ".Publish(") || strings.Contains(domainEventBehaviorProbe, "NewSubscribers(") || !strings.Contains(domainEventBehaviorProbe, "events.Subscribe(ctx, handler)") || !strings.Contains(domainEventBehaviorProbe, "events.WithContext(ctx)") || !strings.Contains(domainEventBehaviorProbe, "service.Create(") {
 		t.Fatalf("event probe must observe typed publication without prescribing the candidate's handler constructor:\n%s", domainEventBehaviorProbe)
 	}
 	if strings.Contains(receiptMailBehaviorProbe, "receiptContent(") || !strings.Contains(receiptMailBehaviorProbe, "delivery.To[0].Email != recipient") || !strings.Contains(receiptMailBehaviorProbe, `strings.Contains(delivery.Subject, "invoice-42")`) || !strings.Contains(receiptMailBehaviorProbe, `strings.Contains(delivery.Text, "125.00")`) {
