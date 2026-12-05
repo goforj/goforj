@@ -1166,6 +1166,11 @@ func TestLighthouseStorageCursorIntegration(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(projectDir, "storage", "app", "private", "reports"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := os.WriteFile(filepath.Join(projectDir, "storage", "app", "private", "reports", name), []byte("note"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
 	envFiles := []string{filepath.Join(projectDir, ".env"), filepath.Join(projectDir, ".env.host")}
 	if err := testkit.ReplaceOrAppendEnvValues(envFiles, map[string]string{
 		"STORAGE_SUPPORTED_DRIVERS":         "local,s3",
@@ -1211,7 +1216,7 @@ func TestLighthouseStorageCursorIntegration(t *testing.T) {
 
 	for _, tc := range []struct {
 		id, disk, cursor, wantCursor string
-		limit                        int
+		offset, limit                int
 		wantPath                     string
 		wantError                    string
 		command                      string
@@ -1219,7 +1224,7 @@ func TestLighthouseStorageCursorIntegration(t *testing.T) {
 		{id: "first", disk: "archive", limit: 0, wantCursor: cursor},
 		{id: "next", disk: "archive", cursor: cursor, limit: 2000, wantPath: "reports/note.txt"},
 		{id: "expired", disk: "archive", cursor: "expired", limit: 100, wantError: "InvalidArgument"},
-		{id: "local", disk: "default", limit: 100},
+		{id: "local", disk: "default", offset: 1, limit: 1, wantPath: "reports/b.txt"},
 		{id: "preview-grew-after-stat", disk: "archive", command: "storage:get", wantError: "file exceeds byte limit"},
 		{id: "local-token", disk: "default", cursor: cursor, limit: 100, wantError: "does not support cursor pagination"},
 		{id: "rename-folder-with-matching-file", disk: "archive", command: "storage:move", wantError: "resolves to a different entry type"},
@@ -1233,6 +1238,7 @@ func TestLighthouseStorageCursorIntegration(t *testing.T) {
 				params["path"] = "reports"
 				params["cursor"] = tc.cursor
 				params["limit"] = tc.limit
+				params["offset"] = tc.offset
 			} else {
 				params["is_dir"] = true
 				if command == "storage:move" {
@@ -1255,6 +1261,7 @@ func TestLighthouseStorageCursorIntegration(t *testing.T) {
 					Error string `json:"error"`
 					Data  struct {
 						NextCursor *string `json:"next_cursor"`
+						HasMore    bool    `json:"has_more"`
 						Entries    []struct {
 							Path string `json:"path"`
 						} `json:"entries"`
@@ -1276,6 +1283,10 @@ func TestLighthouseStorageCursorIntegration(t *testing.T) {
 			case tc.disk == "default":
 				if msg.Payload.Data.NextCursor != nil {
 					t.Fatal("local disk advertised cursor paging")
+				}
+				data := msg.Payload.Data
+				if !data.HasMore || len(data.Entries) != 1 || data.Entries[0].Path != tc.wantPath {
+					t.Fatalf("expected offset page containing %q with more results, got %+v", tc.wantPath, data)
 				}
 			default:
 				data := msg.Payload.Data

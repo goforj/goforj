@@ -1118,16 +1118,10 @@ func (s *observedStorage) URL(ctx context.Context, p string) (string, error) {
 	return url, err
 }
 
-// ListPage preserves paged-storage capability checks while recording the result uniformly.
+// ListPage records telemetry for a paged listing, including the fallback for drivers that only implement List.
 func (s *observedStorage) ListPage(ctx context.Context, p string, offset, limit int) (storage.ListPageResult, error) {
 	start := time.Now()
-	paged, ok := s.inner.(storage.PagedStorage)
-	if !ok {
-		err := storage.ErrUnsupported
-		s.observe(ctx, "list_page", p, start, err)
-		return storage.ListPageResult{}, err
-	}
-	result, err := paged.ListPage(ctx, p, offset, limit)
+	result, err := storage.ListPage(ctx, s.inner, p, offset, limit)
 	s.observe(ctx, "list_page", p, start, err)
 	return result, err
 }`

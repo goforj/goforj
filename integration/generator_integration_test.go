@@ -76,15 +76,15 @@ require (
 	golang.org/x/net v0.62.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
-	github.com/goforj/storage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/driver/ftpstorage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/driver/gcsstorage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/driver/localstorage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/driver/memorystorage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/driver/redisstorage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/driver/s3storage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/driver/sftpstorage v0.17.2-0.20261204022033-2e478f289269
-	github.com/goforj/storage/storagecore v0.17.2-0.20261204022033-2e478f289269
+	github.com/goforj/storage v0.19.1
+	github.com/goforj/storage/driver/ftpstorage v0.19.1
+	github.com/goforj/storage/driver/gcsstorage v0.19.1
+	github.com/goforj/storage/driver/localstorage v0.19.1
+	github.com/goforj/storage/driver/memorystorage v0.19.1
+	github.com/goforj/storage/driver/redisstorage v0.19.1
+	github.com/goforj/storage/driver/s3storage v0.19.1
+	github.com/goforj/storage/driver/sftpstorage v0.19.1
+	github.com/goforj/storage/storagecore v0.19.1
 	github.com/goforj/str/v2 v2.0.1
 )
 `
