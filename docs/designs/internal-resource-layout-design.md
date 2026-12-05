@@ -10,7 +10,7 @@
 
 ## Decision
 
-Standardize framework resource families under `./internal/resources/<family>` in generated Projects. Preserve the existing leaf package names and keep application domains flat under `internal/`.
+Standardize framework resource families under `./internal/resources/<family>` in generated Projects. Keep application domains flat under `internal/`. The configured event bus uses the package name `eventbus`, leaving `events` available for application event types and subscribers.
 
 The governing rule is:
 
@@ -29,7 +29,7 @@ internal/
   resources/
     caches/
     database/
-    events/
+    eventbus/
     features/
     mail/
     notifications/
@@ -40,6 +40,7 @@ internal/
   billing/
   catalog/
   checkout/
+  events/
   http/
   logger/
   metrics/
@@ -55,7 +56,7 @@ The tree illustrates responsibilities, rather than a mandatory component selecti
 | --- | --- | --- |
 | `caches` | Configured stores and reusable cache handles | Keys, invalidation, and application cache policy |
 | `database` | Configured connections, pools, and named connection access | Models, repositories, and transaction workflows |
-| `events` | Configured buses, transport integration, and subscription mechanisms | Domain event types, subscribers, and reactions |
+| `eventbus` | Configured buses, transport integration, and subscription mechanisms | Domain event types, subscribers, and reactions |
 | `features` | Configured evaluators, source loading, and refresh | Flag definitions, targeting inputs, and rollout decisions |
 | `mail` | Configured mailers and transport integration | Templates, recipients, and decisions about sending mail |
 | `notifications` | Configured senders and transport lifetime | Audience selection, preferences, escalation, and fallback workflows |
@@ -87,7 +88,7 @@ internal/resources/
     fingerprinting_test.go
     gorm_log_writer.go
     metrics_logger.go
-  events/
+  eventbus/
     README.md
     accessors_gen.go
     bus_integration_test.go
@@ -124,13 +125,13 @@ Driver-specific imports and construction branches remain within their family's g
 
 ### Authoritative Sources and Destination Mapping
 
-Every file in the tree currently has the corresponding flat output path `internal/<family>/<filename>`. Its destination inserts `resources` between `internal` and the existing family name, preserving the filename and declared package name.
+Resource files currently use flat output paths of the form `internal/<family>/<filename>`. The destination preserves each filename. The bus moves from `internal/events` to `internal/resources/eventbus` and declares `package eventbus`. The other resource families keep their existing package names.
 
 | Family | Focused generator source in GoForj | Focused generator output files | Additional active template output files |
 | --- | --- | --- | --- |
 | `caches` | `internal/generate/caches.go` | `manager_gen.go`, `accessors_gen.go` | `README.md` |
 | `database` | `internal/generate/db.go` | `connections_gen.go` | `connections.go`, `connections_test.go`, `fingerprinting.go`, `fingerprinting_test.go`, `gorm_log_writer.go`, conditional `metrics_logger.go` |
-| `events` | `internal/generate/events.go` | `manager_gen.go`, `accessors_gen.go` | `event.go`, `bus_transport.go`, `bus_integration_test.go`, `README.md` |
+| `eventbus` | `internal/generate/events.go` | `manager_gen.go`, `accessors_gen.go` | `event.go`, `bus_transport.go`, `bus_integration_test.go`, `README.md` |
 | `features` | `internal/generate/features.go` | `manager_gen.go`, `accessors_gen.go` | `README.md` |
 | `mail` | `internal/generate/mail.go` | `manager_gen.go`, `accessors_gen.go` | `README.md` |
 | `notifications` | `internal/generate/notifications.go` | `manager_gen.go`, `accessors_gen.go` | `README.md` |
@@ -138,7 +139,7 @@ Every file in the tree currently has the corresponding flat output path `interna
 | `searches` | `internal/generate/searches.go` | `manager_gen.go`, `accessors_gen.go` | `README.md` |
 | `storages` | `internal/generate/storages.go` | `manager_gen.go`, `accessors_gen.go` | `README.md` |
 
-The focused generators account for 17 of the current inventory's files. They emit source directly; moving template directories does not relocate these outputs. The other 17 files come from active renderer mappings, with source under `templates/internal/<family>/`. Their template source moves to `templates/internal/resources/<family>/`, preserving each template basename and the usual removal of `.tmpl` when publishing it. Generator implementation and generator tests stay in the GoForj repository's tooling packages.
+The focused generators account for 17 of the current inventory's files. They emit source directly; moving template directories does not relocate these outputs. The other 17 files come from active renderer mappings, with source under `templates/internal/<family>/`. Their template source moves to `templates/internal/resources/<package>/`, including `templates/internal/resources/eventbus/`. Publishing preserves each template basename and removes the `.tmpl` suffix. Generator implementation and generator tests stay in the GoForj repository's tooling packages.
 
 Database connection fingerprinting, GORM log formatting, and the private query metrics logger stay together in `resources/database`. They adapt the database handle and its SQL operations to shared logging, metrics, and inspect services. Likewise, family observer interfaces, operation-event metadata, and observer chaining move with their generated managers. The namespace admission rule classifies the package's primary responsibility; it does not require extracting every private instrumentation helper from a resource implementation.
 
@@ -160,7 +161,7 @@ Two source files currently stored beside resource implementations belong outside
 
 | Current source and output | Source and output after the split | Responsibility |
 | --- | --- | --- |
-| `templates/internal/events/topics.go.tmpl` -> `internal/events/topics.go` | `templates/demo/internal/events/topics.go.tmpl` -> `internal/events/topics.go` for the selected demo | Monitoring payloads and topic constants remain application event contracts. They do not follow the bus into `resources/events`. |
+| `templates/internal/events/topics.go.tmpl` -> `internal/events/topics.go` | `templates/demo/internal/events/topics.go.tmpl` -> `internal/events/topics.go` for the selected demo | Monitoring payloads and topic constants remain application event contracts. They stay in the application event package when the bus moves to `resources/eventbus`. |
 | `templates/internal/mail/auth_delivery.go.tmpl` -> `internal/mail/auth_delivery.go` | `templates/internal/auth/mail_delivery.go.tmpl` -> `internal/auth/mail_delivery.go` | The auth-specific implementation of `auth.Delivery` consumes `resources/mail`; generic mail transport no longer imports auth. |
 
 The monitoring payloads are `MonitorPolling`, `MonitorStatusChanged`, `MonitorDown`, and `MonitorRecovered`, with their corresponding topic constants and methods. They remain in the application event fallback so consumers can retain the payload package while changing bus references separately. Demo-owned file reconciliation remains distinct from preserved user-created events in the same directory; moving a template source does not change its overwrite policy by implication. A non-demo Project needs no empty `topics.go` solely to accompany a bus.
@@ -263,11 +264,11 @@ Adopting the namespace requires a clean responsibility boundary within the packa
 
 The current `internal/events` package contains bus support alongside application event types. Ungrouped `make:event` and `make:subscriber` output also defaults there.
 
-Move framework bus support to `internal/resources/events`. Keep application event payloads and subscribers under their owning domains. Preserve `internal/events` as an application-owned fallback for ungrouped event and subscriber makers; grouped commands continue to select domain packages such as `internal/billing`.
+Move framework bus support to `internal/resources/eventbus` with the package name `eventbus`. Keep application event payloads and subscribers under their owning domains. Preserve `internal/events` as an application-owned fallback for ungrouped event and subscriber makers; grouped commands continue to select domain packages such as `internal/billing`.
 
 Generated application code imports the resource bus package where needed. It must not be moved wholesale into the resource namespace merely because its current package also contains bus support.
 
-An ungrouped subscriber's Wire set can import both `internal/events` and `internal/resources/events`, whose declared package names are both `events`. Generators must assign distinct, stable import references, for example `events` for application constructors and `eventbus` for the resource manager. Import insertion, constructor references, Wire generation, and removal must agree on those references and identify packages by import path.
+An ungrouped subscriber's Wire set can import `internal/events` and `internal/resources/eventbus` with ordinary Go imports. It refers to application constructors through `events` and the configured manager through `eventbus.Manager`. Import insertion, constructor references, Wire generation, and removal identify packages by import path.
 
 Existing source can use a single `internal/events` import for both framework bus symbols and application payload symbols. Migration must distinguish those references and split the import where needed. Application files already inside `internal/events` may also reference framework bus types without an import qualifier. Those references need explicit reconciliation when bus support moves. A blanket package-path replacement cannot perform this separation safely.
 
@@ -340,7 +341,7 @@ Implementation is complete when all of the following hold:
 3. All path-producing and path-inspecting surfaces agree for the recorded Project layout. Repeated rendering and generation produce no further diff.
 4. Default and additional Apps retain independent manager graphs, existing named-resource inheritance, and correct lifecycle behavior.
 5. Fresh maximum-component and mixed-App compositions compile, build, and execute relevant resource behavior tests.
-6. Application makers create and remove domain code in the intended packages while importing the correct resource types. Ungrouped event/subscriber tests exercise the two `events` packages through creation, Wire generation, compilation, and removal without losing the bus import or confusing constructors.
+6. Application makers create and remove domain code in the intended packages while importing the correct resource types. Ungrouped event and subscriber tests exercise the `events` and `eventbus` packages through creation, Wire generation, compilation, and removal without losing the bus import or confusing constructors.
 7. Customized legacy Projects retain working imports until migration. Migration preserves owner files, separates mixed framework/domain references, handles conflicts without partial publication, and is repeatable after success.
 8. Disable/re-enable transitions and generated-file retirement preserve application-owned neighbors.
 9. Backup, local-provider switching, inspection, and shell commands retain resource identity and storage semantics.
