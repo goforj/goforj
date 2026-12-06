@@ -6,9 +6,9 @@ The replay runs the same observations through the generated metrics manager in G
 
 The 31 Prometheus exports in each build matched byte for byte. Each comparison includes 44 metric families, 272 labeled time series, and 8,431 samples. The exports include histogram buckets, sums, and counts. The candidate replay exercises bound Cache and Storage observers and records Scheduler lifecycle events. [Released-build replay](replay_test.go) · [Candidate replay](replay_bound_test.go) · [Comparison report](fidelity-report.json)
 
-The Grafana dashboard overlays the released build and the combined candidate. The replay import adds a `revision` label for the overlay after the exact comparison. You can compare Storage read rates, completed Scheduler runs, and exported SQL fingerprint metadata in the dashboard.
+The Grafana dashboard overlays the released build and the combined candidate. The replay import adds a `revision` label for the overlay after the exact comparison. You can compare throughput and p95 latency for HTTP requests and Events deliveries, along with Storage read rates, completed Scheduler runs, and SQL fingerprint metadata.
 
-![Grafana comparison with overlapping Storage, Scheduler, and other replay series and zero mismatched samples](grafana-metrics-fidelity.webp)
+![Grafana comparison with matching HTTP and Events throughput and latency, matching Storage and Scheduler series, and zero mismatched samples](grafana-metrics-fidelity.webp)
 
 ## Open the dashboard
 

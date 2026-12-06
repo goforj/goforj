@@ -441,11 +441,225 @@
     },
     {
       "id": 8,
-      "title": "Cache operations per second",
+      "title": "Event deliveries per second",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
         "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "replay-prometheus"
+      },
+      "description": "Includes delivery outcomes for the replay topic and handler.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "replay-prometheus"
+          },
+          "expr": "sum by (revision) (rate(events_deliveries_total[2m]))",
+          "legendFormat": "{{revision}}",
+          "instant": false,
+          "range": true,
+          "refId": "A",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/GoForj v0\\.45\\.1/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "light-blue"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 4
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    8,
+                    5
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/Combined candidate/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 9,
+      "title": "Event delivery latency p95",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 15,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "replay-prometheus"
+      },
+      "description": "Computed from the exported delivery latency histogram buckets.",
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "replay-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, revision) (rate(events_delivery_duration_seconds_bucket[2m])))",
+          "legendFormat": "{{revision}}",
+          "instant": false,
+          "range": true,
+          "refId": "A",
+          "format": "time_series"
+        }
+      ],
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/GoForj v0\\.45\\.1/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "light-blue"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 4
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    8,
+                    5
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/Combined candidate/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": 10,
+      "title": "Cache operations per second",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 23,
         "w": 12,
         "h": 8
       },
@@ -547,12 +761,12 @@
       }
     },
     {
-      "id": 9,
+      "id": 11,
       "title": "Database connections in use",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 15,
+        "y": 23,
         "w": 12,
         "h": 8
       },
@@ -654,12 +868,12 @@
       }
     },
     {
-      "id": 10,
+      "id": 12,
       "title": "Storage reads per second",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
-        "y": 23,
+        "y": 31,
         "w": 12,
         "h": 8
       },
@@ -761,12 +975,12 @@
       }
     },
     {
-      "id": 11,
+      "id": 13,
       "title": "Scheduler runs completed",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
-        "y": 23,
+        "y": 31,
         "w": 12,
         "h": 8
       },
@@ -868,12 +1082,12 @@
       }
     },
     {
-      "id": 12,
+      "id": 14,
       "title": "SQL fingerprint metadata",
       "type": "table",
       "gridPos": {
         "x": 0,
-        "y": 31,
+        "y": 39,
         "w": 24,
         "h": 6
       },
