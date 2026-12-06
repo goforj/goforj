@@ -21,8 +21,9 @@
   "end": 1796596590000,
   "revisions": {
     "releasedFramework": "ff8261592b2ff9e0b000615190421912f703b7f1",
-    "frameworkCandidate": "1bd6c4e8ce6e8c00a382518c0283677671bb3392",
+    "frameworkCandidate": "e97a042c6875b481a86e9794246311b64fe10ade",
     "releasedMetrics": "v0.2.0",
-    "metricsCandidate": "9862d62e66d7ce1152252cc29022318d3261bfd6"
+    "metricsCandidate": "9862d62e66d7ce1152252cc29022318d3261bfd6",
+    "benchmarkedFramework": "1bd6c4e8ce6e8c00a382518c0283677671bb3392"
   }
 }
