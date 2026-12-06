@@ -214,7 +214,31 @@ func TestGenerateCacheFilesChainsMultipleObservers(t *testing.T) {
 import (
 	"context"
 	"testing"
+
+	"github.com/goforj/cache"
+	"github.com/goforj/cache/cachecore"
 )
+
+type boundObserverSpy struct {
+	t     *testing.T
+	calls *int
+}
+
+func (spy boundObserverSpy) OnCacheOp(context.Context, CacheOpEvent) {
+	spy.t.Fatal("expected the bound observer to handle the event")
+}
+
+func (spy boundObserverSpy) BindCacheObserver(name string, driver cachecore.Driver) cache.Observer {
+	if name == "default" {
+		return nil
+	}
+	return cache.ObserverFunc(func(_ context.Context, event cache.CacheOpEvent) {
+		if name != "sessions" || driver != cachecore.DriverMemory || (event.Operation != "get" && event.Operation != "get_string") || event.Err != nil {
+			spy.t.Fatalf("bound observer received unexpected store or event: %q %q %#v", name, driver, event)
+		}
+		*spy.calls += 1
+	})
+}
 
 func TestObserverChain(t *testing.T) {
 	t.Setenv("CACHE_DRIVER", "memory")
@@ -230,31 +254,30 @@ func TestObserverChain(t *testing.T) {
 
 	var metricsOps int
 	var inspectOps int
-	mgr = mgr.WithObserver(ObserverFunc(func(_ context.Context, event CacheOpEvent) {
-		if event.Err != nil {
-			t.Fatalf("metrics observer saw error: %v", event.Err)
-		}
-		if event.Name == "sessions" && event.Operation == "get_string" {
-			metricsOps++
-		}
-	}))
+	mgr = mgr.WithObserver(boundObserverSpy{t: t, calls: &metricsOps})
 	mgr = mgr.WithObserver(ObserverFunc(func(_ context.Context, event CacheOpEvent) {
 		if event.Err != nil {
 			t.Fatalf("inspect observer saw error: %v", event.Err)
 		}
-		if event.Name == "sessions" && event.Operation == "get_string" {
+		if event.Name == "sessions" && (event.Operation == "get" || event.Operation == "get_string") {
+			if metricsOps != inspectOps+1 {
+				t.Fatalf("observer order changed: metric observer count = %d", metricsOps)
+			}
 			inspectOps++
 		}
 	}))
 
+	if err := mgr.Default().SetString(context.Background(), "default", "beta", 0); err != nil {
+		t.Fatalf("write default cache with an opted-out observer: %v", err)
+	}
 	if _, ok, err := mgr.Sessions().GetString(context.Background(), "session"); err != nil || !ok {
 		t.Fatalf("sessions GetString = (ok=%v, err=%v), want (true, nil)", ok, err)
 	}
-	if metricsOps != 1 {
-		t.Fatalf("metrics observer count = %d, want 1", metricsOps)
+	if metricsOps != 2 {
+		t.Fatalf("metrics observer count = %d, want 2", metricsOps)
 	}
-	if inspectOps != 1 {
-		t.Fatalf("inspect observer count = %d, want 1", inspectOps)
+	if inspectOps != 2 {
+		t.Fatalf("inspect observer count = %d, want 2", inspectOps)
 	}
 }
 `

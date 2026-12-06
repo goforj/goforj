@@ -9,6 +9,8 @@ import (
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
+	"github.com/goforj/cache"
+	"github.com/goforj/cache/cachecore"
 {{- end }}
 )
 
@@ -20,14 +22,35 @@ func CacheMetricsObserver(metricsManager *metrics.Manager) caches.Observer {
 	})
 }
 
-// CacheObserver sends each operation to the enabled sinks through one callback.
+// cacheObserver connects cache telemetry to the App's inspect and metric sinks.
+type cacheObserver struct {
+	inspectManager *inspects.Manager
+	metricsManager *metrics.Manager
+}
+
+// CacheObserver keeps both sinks on the same observer so stores can bind their fixed labels once.
 func CacheObserver(inspectManager *inspects.Manager, metricsManager *metrics.Manager) caches.Observer {
-	if !metricsManager.CacheEnabled() {
-		return CacheInspectObserver(inspectManager)
+	return cacheObserver{inspectManager: inspectManager, metricsManager: metricsManager}
+}
+
+// OnCacheOp records telemetry for callers that supply the store on each event.
+func (observer cacheObserver) OnCacheOp(ctx context.Context, event caches.CacheOpEvent) {
+	observer.inspectManager.RecordCacheEvent(ctx, cacheInspectEvent(event))
+	observer.metricsManager.RecordCacheOperation(ctx, event)
+}
+
+// BindCacheObserver prepares the callback for one configured cache store.
+func (observer cacheObserver) BindCacheObserver(name string, driver cachecore.Driver) cache.Observer {
+	inspect := observer.inspectManager
+	if !observer.metricsManager.CacheEnabled() {
+		return cache.ObserverFunc(func(ctx context.Context, event cache.CacheOpEvent) {
+			inspect.RecordCacheEvent(ctx, cacheInspectEvent(caches.CacheOpEvent{Name: name, CacheOpEvent: event}))
+		})
 	}
-	return caches.ObserverFunc(func(ctx context.Context, event caches.CacheOpEvent) {
-		inspectManager.RecordCacheEvent(ctx, cacheInspectEvent(event))
-		metricsManager.RecordCacheOperation(ctx, event)
+	record := observer.metricsManager.BindCacheMetrics(name, driver)
+	return cache.ObserverFunc(func(ctx context.Context, event cache.CacheOpEvent) {
+		inspect.RecordCacheEvent(ctx, cacheInspectEvent(caches.CacheOpEvent{Name: name, CacheOpEvent: event}))
+		record(ctx, event)
 	})
 }
 {{- end }}

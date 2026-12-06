@@ -3,6 +3,7 @@
 package metrics
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"sync"
@@ -177,6 +178,71 @@ func TestCacheMetricsNormalizeUnknownSourceLabel(t *testing.T) {
 		{Key: "hit", Value: "hit"},
 	}); got != 1 {
 		t.Fatalf("fallback source-labeled count: got %d want 1", got)
+	}
+}
+
+// TestBoundCacheMetricsMatchesRegistryRecording covers the warmed slots and their fallback paths.
+func TestBoundCacheMetricsMatchesRegistryRecording(t *testing.T) {
+	config := Config{Cache: true}
+	baseline := NewManagerForApp("app", config)
+	candidate := NewManagerForApp("app", config)
+	ctx := t.Context()
+
+	for _, name := range []string{"default", "sessions"} {
+		record := candidate.BindCacheMetrics(name, cachecore.DriverMemory)
+		cold := cacheOperationEvent(name, "get", true, nil, 0)
+		timed := cacheOperationEvent(name, "get", true, nil, time.Microsecond)
+		baseline.RecordCacheOperation(ctx, cold)
+		record(ctx, cold.CacheOpEvent)
+
+		var workers sync.WaitGroup
+		for range 16 {
+			baseline.RecordCacheOperation(ctx, timed)
+			workers.Go(func() { record(ctx, timed.CacheOpEvent) })
+		}
+		workers.Wait()
+		baseline.RecordCacheOperation(ctx, cold)
+		record(ctx, cold.CacheOpEvent)
+
+		for _, source := range []runtime.Source{runtime.SourceApp, runtime.SourceHTTP, runtime.SourceJobs, runtime.SourceScheduler, runtime.SourceCLI, runtime.SourceEvents, runtime.SourceLighthouse, runtime.SourceStartup, "custom"} {
+			scoped := runtime.WithSource(ctx, source)
+			for _, operation := range []string{"get", "get_string", "get_bytes", "get_json", "pull", "remember", "remember_json", "set", " GET "} {
+				for _, hit := range []bool{true, false} {
+					event := cacheOperationEvent(name, operation, hit, nil, time.Microsecond)
+					for range 2 {
+						baseline.RecordCacheOperation(scoped, event)
+						record(scoped, event.CacheOpEvent)
+					}
+				}
+			}
+		}
+		failed := cacheOperationEvent(name, "get", false, context.DeadlineExceeded, time.Millisecond)
+		otherDriver := cacheOperationEvent(name, "get", true, nil, time.Millisecond)
+		otherDriver.Driver = cachecore.Driver("redis")
+		for _, event := range []caches.CacheOpEvent{failed, otherDriver} {
+			baseline.RecordCacheOperation(ctx, event)
+			record(ctx, event.CacheOpEvent)
+		}
+	}
+
+	var expected, actual bytes.Buffer
+	if err := gmetrics.EncodePrometheus(&expected, baseline.Registry().Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if err := gmetrics.EncodePrometheus(&actual, candidate.Registry().Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(expected.Bytes(), actual.Bytes()) {
+		t.Fatal("bound Cache metrics changed the Prometheus payload")
+	}
+}
+
+// TestBindCacheMetricsRespectsDisabledMetrics covers callers that bind a store before checking configuration.
+func TestBindCacheMetricsRespectsDisabledMetrics(t *testing.T) {
+	manager := NewManagerForApp("app", Config{})
+	manager.BindCacheMetrics("default", cachecore.DriverMemory)(t.Context(), cacheOperationEvent("default", "get", true, nil, time.Microsecond).CacheOpEvent)
+	if len(manager.Registry().Snapshot().Counters) != 0 {
+		t.Fatal("disabled Cache metrics recorded an operation")
 	}
 }
 

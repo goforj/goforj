@@ -76,15 +76,14 @@ func TestCacheObserverKeepsInspectCaptureWithEitherMetricsSetting(t *testing.T) 
 				t.Fatal("expected active inspect recorder")
 			}
 			id := recorder.InspectID()
-			CacheObserver(inspections, measurements).OnCacheOp(ctx, caches.CacheOpEvent{
-				Name: "sessions",
-				CacheOpEvent: cache.CacheOpEvent{
-					Operation: "get",
-					Key:       "session:42",
-					Driver:    cachecore.DriverMemory,
-					Hit:       true,
-					Duration:  time.Microsecond,
-				},
+			observer := CacheObserver(inspections, measurements)
+			bound := observer.(cacheObserver).BindCacheObserver("sessions", cachecore.DriverMemory)
+			bound.OnCacheOp(ctx, cache.CacheOpEvent{
+				Operation: "get",
+				Key:       "session:42",
+				Driver:    cachecore.DriverMemory,
+				Hit:       true,
+				Duration:  time.Microsecond,
 			})
 			inspections.Finish(ctx, "ok", nil)
 			record, found, err := inspections.ByID(t.Context(), id)
