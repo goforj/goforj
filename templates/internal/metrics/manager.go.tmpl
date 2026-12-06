@@ -202,7 +202,7 @@ type httpRouteStatusMetricKey struct {
 	source string
 	method string
 	route  string
-	status string
+	status int
 }
 
 type sourceNameRequestContext interface {
@@ -258,16 +258,28 @@ func (r metricRegistry) MustDurationHistogramVec(desc gmetrics.Descriptor, label
 	}
 }
 
+// metricLabelBufferSize covers the app label and the largest current framework label set.
+const metricLabelBufferSize = 8
+
+// WithLabelValues adds the App label without allocating for the usual counter label sets.
 func (v *metricCounterVec) WithLabelValues(values ...string) *gmetrics.Counter {
-	return v.vec.WithLabelValues(metricLabelValues(v.appName, values...)...)
+	var labels [metricLabelBufferSize]string
+	labels[0] = v.appName
+	return v.vec.WithLabelValues(append(labels[:1], values...)...)
 }
 
+// WithLabelValues adds the App label without allocating for the usual gauge label sets.
 func (v *metricGaugeVec) WithLabelValues(values ...string) *gmetrics.Gauge {
-	return v.vec.WithLabelValues(metricLabelValues(v.appName, values...)...)
+	var labels [metricLabelBufferSize]string
+	labels[0] = v.appName
+	return v.vec.WithLabelValues(append(labels[:1], values...)...)
 }
 
+// WithLabelValues adds the App label without allocating for the usual histogram label sets.
 func (v *metricHistogramVec) WithLabelValues(values ...string) *gmetrics.Histogram {
-	return v.vec.WithLabelValues(metricLabelValues(v.appName, values...)...)
+	var labels [metricLabelBufferSize]string
+	labels[0] = v.appName
+	return v.vec.WithLabelValues(append(labels[:1], values...)...)
 }
 
 // NewConfig resolves framework metrics config from environment.
@@ -823,10 +835,9 @@ func (m *Manager) RecordHTTPRequest(r web.Context, status int, latency time.Dura
 	sourceMetrics.duration.ObserveDuration(latency)
 	method := httpMethodLabel(r)
 	route := httpRouteLabel(r)
-	statusLabel := strconv.Itoa(status)
 	routeMetrics := m.httpRouteMetrics(source, method, route)
 	routeMetrics.duration.ObserveDuration(latency)
-	m.httpRouteStatusCounter(source, method, route, statusLabel).Inc()
+	m.httpRouteStatusCounter(source, method, route, status).Inc()
 	switch {
 	case status >= 500:
 		sourceMetrics.serverErrors.Inc()
@@ -1343,7 +1354,7 @@ func requestMetricSource(r web.Context) string {
 			return source
 		}
 	}
-	return metricSourceContextLabel(requestContext(r), "http")
+	return metricSourceContextLabel(requestContext(r), runtime.SourceHTTP)
 }
 
 func (m *Manager) httpSourceMetrics(source string) httpSourceMetrics {
@@ -1396,7 +1407,8 @@ func (m *Manager) httpRouteMetrics(source string, method string, route string) h
 	return metrics
 }
 
-func (m *Manager) httpRouteStatusCounter(source string, method string, route string, status string) *gmetrics.Counter {
+// httpRouteStatusCounter formats the status label only when registering a new series.
+func (m *Manager) httpRouteStatusCounter(source string, method string, route string, status int) *gmetrics.Counter {
 	key := httpRouteStatusMetricKey{
 		source: source,
 		method: method,
@@ -1416,13 +1428,13 @@ func (m *Manager) httpRouteStatusCounter(source string, method string, route str
 	if counter, ok = m.httpRouteStatusSeries[key]; ok {
 		return counter
 	}
-	counter = m.httpRequestsByRoute.WithLabelValues(source, method, route, status)
+	counter = m.httpRequestsByRoute.WithLabelValues(source, method, route, strconv.Itoa(status))
 	m.httpRouteStatusSeries[key] = counter
 	return counter
 }
 
 func (m *Manager) metricSource(ctx context.Context) string {
-	return metricSourceContextLabel(ctx, "app")
+	return metricSourceContextLabel(ctx, runtime.SourceApp)
 }
 
 func (m *Manager) observeDuration(histogram *metricHistogramVec, duration time.Duration, labels ...string) {
@@ -1485,12 +1497,13 @@ func (m *Manager) mailMetricLabels(ctx context.Context, event MailSendMetricEven
 }
 {{- end }}
 
-func metricSourceContextLabel(ctx context.Context, fallback string) string {
+// metricSourceContextLabel maps a normalized runtime source to a bounded metric label.
+func metricSourceContextLabel(ctx context.Context, fallback runtime.Source) string {
 	source := runtime.SourceFromContext(ctx)
-	if strings.TrimSpace(string(source)) == "" {
-		return metricSourceLabel(fallback)
+	if source == "" {
+		source = fallback
 	}
-	return metricSourceLabel(string(source))
+	return boundedMetricSourceLabel(source)
 }
 
 func shouldTrackHTTPRequest(r web.Context) bool {
@@ -1526,13 +1539,18 @@ func shouldTrackHTTPRequest(r web.Context) bool {
 	return true
 }
 
+// metricSourceLabel normalizes source names supplied outside the runtime context.
 func metricSourceLabel(source string) string {
-	source = str.Of(source).ToLower().Trim().String()
+	return boundedMetricSourceLabel(runtime.NormalizeSource(source))
+}
+
+// boundedMetricSourceLabel keeps unrecognized runtime sources off metric series.
+func boundedMetricSourceLabel(source runtime.Source) string {
 	switch source {
-	case "http", "scheduler", "jobs", "events", "cli", "lighthouse", "startup", "app":
-		return source
+	case runtime.SourceHTTP, runtime.SourceScheduler, runtime.SourceJobs, runtime.SourceEvents, runtime.SourceCLI, runtime.SourceLighthouse, runtime.SourceStartup, runtime.SourceApp:
+		return string(source)
 	default:
-		return "app"
+		return string(runtime.SourceApp)
 	}
 }
 
@@ -1548,13 +1566,6 @@ func metricLabelKeys(keys ...string) []string {
 	out := make([]string, 0, len(keys)+1)
 	out = append(out, "app")
 	out = append(out, keys...)
-	return out
-}
-
-func metricLabelValues(appName string, values ...string) []string {
-	out := make([]string, 0, len(values)+1)
-	out = append(out, metricAppLabel(appName))
-	out = append(out, values...)
 	return out
 }
 
@@ -1856,7 +1867,7 @@ func storageDiskLabel(name string) string {
 
 // storageDriverLabel normalizes absent Storage drivers without introducing an empty label.
 func storageDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = strings.TrimSpace(strings.ToLower(driver))
 	if driver == "" {
 		return "unknown"
 	}
@@ -1865,7 +1876,7 @@ func storageDriverLabel(driver string) string {
 
 // storageOperationLabel normalizes absent Storage operations into a bounded fallback.
 func storageOperationLabel(operation string) string {
-	operation = str.Of(operation).ToLower().Trim().String()
+	operation = strings.TrimSpace(strings.ToLower(operation))
 	if operation == "" {
 		return "other"
 	}

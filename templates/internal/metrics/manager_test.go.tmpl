@@ -453,6 +453,16 @@ func TestRecordHTTPRequestReusesHTTPMetricChildren(t *testing.T) {
 	if got := len(manager.httpRouteStatusSeries); got != 1 {
 		t.Fatalf("httpRouteStatusSeries len = %d, want 1", got)
 	}
+
+	manager.RecordHTTPRequest(ctx, http.StatusAccepted, 2*time.Millisecond)
+	if got := counterValueByLabels(t, manager, "http.requests.by_route", []gmetrics.Label{
+		{Key: "source", Value: "http"},
+		{Key: "method", Value: "GET"},
+		{Key: "route", Value: "/users/:id"},
+		{Key: "status", Value: "202"},
+	}); got != 1 {
+		t.Fatalf("accepted request count = %d, want 1", got)
+	}
 }
 
 {{- if .ProjectComponents.Auth }}
