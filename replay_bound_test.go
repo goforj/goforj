@@ -32,6 +32,7 @@ func TestExportFidelityReplay(t *testing.T) {
 		Mail: true, Queue: true, Auth: true, Scheduler: true,
 	})
 	cacheRecord := m.BindCacheMetrics("host_status", cachecore.DriverMemory)
+	storageRecord := m.BindStorageMetrics("reports", "memory")
 	jobs := runtime.WithSource(context.Background(), runtime.SourceJobs)
 	httpSource := runtime.WithSource(context.Background(), runtime.SourceHTTP)
 	schedules := runtime.WithSource(context.Background(), runtime.SourceScheduler)
@@ -62,7 +63,7 @@ func TestExportFidelityReplay(t *testing.T) {
 			if i%13 == 0 {
 				cacheRecord(jobs, cacheOperationEvent("host_status", "set_string", false, nil, 0).CacheOpEvent)
 			}
-			m.RecordStorageOperation(jobs, storages.StorageOpEvent{Disk: "reports", Driver: "memory", Operation: "get", Duration: 160 * time.Microsecond})
+			storageRecord(jobs, storages.StorageOpEvent{Disk: "reports", Driver: "memory", Operation: "get", Duration: 160 * time.Microsecond})
 			m.RecordDatabaseStatement(DatabaseStatementMetricEvent{Connection: "default", Driver: "sqlite", Operation: "select", Target: "checks", Status: "ok", Duration: latency / 4})
 			m.RecordDatabaseQueryFingerprint(fingerprint)
 			m.RecordEventPublish(jobs, EventPublishMetricEvent{Bus: event.Bus, Driver: event.Driver, Topic: event.Topic, Duration: 230 * time.Microsecond})
@@ -79,7 +80,7 @@ func TestExportFidelityReplay(t *testing.T) {
 				}
 			}
 		}
-		m.RecordStorageOperation(jobs, storages.StorageOpEvent{Disk: "reports", Driver: "memory", Operation: "get", Err: storage.ErrNotFound})
+		storageRecord(jobs, storages.StorageOpEvent{Disk: "reports", Driver: "memory", Operation: "get", Err: storage.ErrNotFound})
 		m.RecordDatabaseQueryFingerprintInfo(fingerprint)
 		m.RecordDatabasePoolStats("default", "sqlite", sql.DBStats{OpenConnections: 8, InUse: 2 + frame%5, Idle: 6 - frame%5, WaitCount: int64(frame * 3)})
 		m.RecordSchedulerJob(schedules, scheduler.JobEvent{Type: scheduler.JobStarted, Name: "poll:hosts"})

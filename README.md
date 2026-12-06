@@ -4,11 +4,11 @@
 
 The replay runs the same observations through the generated metrics manager in GoForj v0.45.1, the Metrics library candidate, the framework candidate, and both candidates together. The fixtures cover HTTP, Cache, Storage, Database, Events, Queue, Scheduler, Auth, and Mail. They include cache hits and misses, an untimed operation, HTTP errors, SQL fingerprints, and changing pool gauges.
 
-The 31 Prometheus exports in each build matched byte for byte. Each comparison includes 44 metric families, 272 labeled time series, and 8,431 samples. The exports include histogram buckets, sums, and counts. The [released-build replay](replay_test.go) and [store-bound replay](replay_bound_test.go) show the inputs. The [comparison report](fidelity-report.json) records the export hash and tested revisions.
+The 31 Prometheus exports in each build matched byte for byte. Each comparison includes 44 metric families, 272 labeled time series, and 8,431 samples. The exports include histogram buckets, sums, and counts. The candidate replay exercises bound Cache and Storage observers and records Scheduler lifecycle events. [Released-build replay](replay_test.go) · [Candidate replay](replay_bound_test.go) · [Comparison report](fidelity-report.json)
 
-The Grafana dashboard overlays the released build and the combined candidate. The replay import adds a `revision` label for the overlay after the exact comparison. The dashboard also shows the exported SQL fingerprint metadata.
+The Grafana dashboard overlays the released build and the combined candidate. The replay import adds a `revision` label for the overlay after the exact comparison. You can compare Storage read rates, completed Scheduler runs, and exported SQL fingerprint metadata in the dashboard.
 
-![Grafana comparison with overlaid replay series and zero mismatched samples](grafana-metrics-fidelity.webp)
+![Grafana comparison with overlapping Storage, Scheduler, and other replay series and zero mismatched samples](grafana-metrics-fidelity.webp)
 
 ## Open the dashboard
 

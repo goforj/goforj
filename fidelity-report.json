@@ -2,8 +2,8 @@
   "variants": {
     "candidate": "GoForj v0.45.1",
     "app-vector": "Metrics library only",
-    "app-bound-framework": "Framework only with store binding",
-    "app-bound-final": "Combined candidate with store binding"
+    "app-storage-scheduler-framework": "Framework only",
+    "app-storage-scheduler-final": "Combined candidate"
   },
   "frames": 31,
   "durationMinutes": 15,
@@ -21,7 +21,7 @@
   "end": 1796596590000,
   "revisions": {
     "releasedFramework": "ff8261592b2ff9e0b000615190421912f703b7f1",
-    "frameworkCandidate": "2bab71ece47ca951e279ebae8ee2ed36743fb0ce",
+    "frameworkCandidate": "cc348bab9355d3870feddc90edb7125084d179b1",
     "releasedMetrics": "v0.2.0",
     "metricsCandidate": "9862d62e66d7ce1152252cc29022318d3261bfd6"
   }
