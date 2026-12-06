@@ -170,7 +170,7 @@ override_version_for_module() {
     github.com/goforj/mail/mailses) echo "v0.3.1" ;;
     github.com/goforj/metrics) echo "v0.2.0" ;;
     github.com/goforj/null/v6) echo "v6.0.2" ;;
-    github.com/goforj/queue) echo "v0.4.1" ;;
+    github.com/goforj/queue) echo "v0.5.0" ;;
     github.com/goforj/scheduler/v2) echo "v2.3.0" ;;
     github.com/goforj/web) echo "v0.8.0" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
@@ -289,6 +289,9 @@ fi
   echo "github.com/labstack/echo/v5"
   echo "github.com/imroc/req/v3"
   echo "github.com/moby/go-archive"
+  # Pin the SQLite dependencies used by generated applications.
+  echo "modernc.org/sqlite"
+  echo "github.com/mattn/go-isatty"
   echo "github.com/quic-go/quic-go"
   echo "github.com/refraction-networking/utls"
   echo "golang.org/x/mod"
