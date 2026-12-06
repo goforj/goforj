@@ -1,0 +1,22 @@
+{
+  "variants": {
+    "candidate": "GoForj v0.45.1",
+    "app-vector": "Metrics library only",
+    "app-labels": "Framework only",
+    "app-verified": "Combined candidate"
+  },
+  "frames": 31,
+  "durationMinutes": 15,
+  "families": 44,
+  "familyTypes": {
+    "counter": 22,
+    "gauge": 10,
+    "histogram": 12
+  },
+  "series": 272,
+  "samplesPerComparison": 8431,
+  "mismatches": 0,
+  "sha256": "554c0f397f7b3490f6fdfd10ff814d384a24b49e846b558598bd50283242a702",
+  "start": 1796595690000,
+  "end": 1796596590000
+}
