@@ -1011,7 +1011,18 @@ func TestRecordDatabasePoolStatsTracksSeries(t *testing.T) {
 func TestRecordStorageOperationTracksLabeledSeries(t *testing.T) {
 	manager := NewManagerWithConfig(Config{Storage: true})
 
-	manager.RecordStorageOperation(context.Background(), storages.StorageOpEvent{Disk: "public", Driver: "local", Operation: "get", Err: storage.ErrNotFound, Duration: 2 * time.Second})
+	event := storages.StorageOpEvent{Disk: "public", Driver: "local", Operation: "get", Err: storage.ErrNotFound}
+	manager.RecordStorageOperation(context.Background(), event)
+	for _, histogram := range manager.Registry().Snapshot().Histograms {
+		if histogram.Descriptor.Name == "storage.operation.duration" {
+			t.Fatal("untimed operation created a duration series")
+		}
+	}
+	event.Duration = 2 * time.Second
+	manager.RecordStorageOperation(context.Background(), event)
+	manager.RecordStorageOperation(context.Background(), event)
+	event.Duration = 0
+	manager.RecordStorageOperation(context.Background(), event)
 	manager.RecordStorageOperation(context.Background(), storages.StorageOpEvent{Disk: "public", Driver: "local", Operation: "url", Err: storage.ErrUnsupported})
 	manager.RecordStorageOperation(context.Background(), storages.StorageOpEvent{Disk: "public", Driver: "local", Operation: "put"})
 
@@ -1022,8 +1033,8 @@ func TestRecordStorageOperationTracksLabeledSeries(t *testing.T) {
 		{Key: "operation", Value: "get"},
 		{Key: "category", Value: "read"},
 		{Key: "status", Value: "not_found"},
-	}); got != 1 {
-		t.Fatalf("storage get not_found count: got %d want 1", got)
+	}); got != 4 {
+		t.Fatalf("storage get not_found count: got %d want 4", got)
 	}
 	if got := counterValueByLabels(t, manager, "storage.operations", []gmetrics.Label{
 		{Key: "source", Value: "app"},
@@ -1051,8 +1062,8 @@ func TestRecordStorageOperationTracksLabeledSeries(t *testing.T) {
 		{Key: "driver", Value: "local"},
 		{Key: "operation", Value: "get"},
 		{Key: "category", Value: "read"},
-	}); got != 1 {
-		t.Fatalf("storage duration count: got %d want 1", got)
+	}); got != 2 {
+		t.Fatalf("storage duration count: got %d want 2", got)
 	}
 }
 {{- end }}

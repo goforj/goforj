@@ -5,6 +5,7 @@ package metrics
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
@@ -95,6 +96,44 @@ func TestRecordCacheOperationTracksLabeledSeries(t *testing.T) {
 		{Key: "category", Value: "read"},
 	}); got != 1 {
 		t.Fatalf("cache duration count: got %d want 1", got)
+	}
+}
+
+// TestRecordCacheOperationReusesSeries keeps first and repeated observations on the same labeled instruments.
+func TestRecordCacheOperationReusesSeries(t *testing.T) {
+	manager := NewManagerWithConfig(Config{Cache: true})
+	ctx := runtime.WithSource(context.Background(), runtime.SourceJobs)
+	event := cacheOperationEvent("sessions", "get", true, nil, 0)
+	manager.RecordCacheOperation(ctx, event)
+	for _, histogram := range manager.Registry().Snapshot().Histograms {
+		if histogram.Descriptor.Name == "cache.operation.duration" {
+			t.Fatal("untimed operation created a duration series")
+		}
+	}
+
+	const observations = 16
+	timed := event
+	timed.Duration = time.Microsecond
+	var workers sync.WaitGroup
+	for range observations {
+		workers.Go(func() { manager.RecordCacheOperation(ctx, timed) })
+	}
+	workers.Wait()
+	manager.RecordCacheOperation(ctx, event)
+
+	labels := []gmetrics.Label{
+		{Key: "source", Value: "jobs"},
+		{Key: "cache", Value: "sessions"},
+		{Key: "driver", Value: "memory"},
+		{Key: "operation", Value: "get"},
+		{Key: "category", Value: "read"},
+	}
+	operationLabels := append(labels, gmetrics.Label{Key: "status", Value: "ok"}, gmetrics.Label{Key: "hit", Value: "hit"})
+	if got := counterValueByLabels(t, manager, "cache.operations", operationLabels); got != observations+2 {
+		t.Fatalf("cache operation count = %d, want %d", got, observations+2)
+	}
+	if got := histogramCountByLabels(t, manager, "cache.operation.duration", labels); got != observations {
+		t.Fatalf("cache duration count = %d, want %d", got, observations)
 	}
 }
 

@@ -35,8 +35,27 @@ func (m *Manager) RecordCacheOperation(ctx context.Context, event caches.CacheOp
 		return
 	}
 	labels := m.cacheMetricLabels(ctx, event)
-	m.cacheOperations.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, labels.Category, labels.Status, labels.HitLabel).Inc()
-	m.observeDuration(m.cacheOperationLatency, event.Duration, labels.Source, labels.Name, labels.Driver, labels.Operation, labels.Category)
+	series := m.cacheMetricsFor(labels, event.Duration)
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
+	}
+}
+
+// cacheMetricsFor reuses series handles so repeated cache operations avoid allocating label keys.
+func (m *Manager) cacheMetricsFor(labels cacheMetricLabelSet, duration time.Duration) operationMetricSeries {
+	if cached, ok := m.cacheSeries.Load(labels); ok {
+		return cached.(operationMetricSeries)
+	}
+	series := operationMetricSeries{
+		operations: m.cacheOperations.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, labels.Category, labels.Status, labels.HitLabel),
+	}
+	if duration <= 0 {
+		return series
+	}
+	series.latency = m.cacheOperationLatency.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, labels.Category)
+	cached, _ := m.cacheSeries.LoadOrStore(labels, series)
+	return cached.(operationMetricSeries)
 }
 
 // cacheMetricLabels normalizes Cache operation dimensions into bounded metric labels.

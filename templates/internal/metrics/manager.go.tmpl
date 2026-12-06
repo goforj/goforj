@@ -112,10 +112,12 @@ type Manager struct {
 	{{- if .ProjectComponents.Cache }}
 	cacheOperations       *metricCounterVec
 	cacheOperationLatency *metricHistogramVec
+	cacheSeries           sync.Map
 	{{- end }}
 {{- if .ProjectComponents.Storage }}
 	storageOperations       *metricCounterVec
 	storageOperationLatency *metricHistogramVec
+	storageSeries           sync.Map
 {{- end }}
 {{- if .ProjectComponents.Events }}
 	eventPublishes          *metricCounterVec
@@ -169,6 +171,14 @@ type Config struct {
 	Scheduler bool
 {{- end }}
 }
+
+{{- if or .ProjectComponents.Cache .ProjectComponents.Storage }}
+// operationMetricSeries pairs the resolved instruments for an observed operation.
+type operationMetricSeries struct {
+	operations *gmetrics.Counter
+	latency    *gmetrics.Histogram
+}
+{{- end }}
 
 type httpSourceMetrics struct {
 	inflight     *gmetrics.Gauge
@@ -1182,8 +1192,27 @@ func (m *Manager) RecordStorageOperation(ctx context.Context, event storages.Sto
 		return
 	}
 	labels := m.storageMetricLabels(ctx, event)
-	m.storageOperations.WithLabelValues(labels.Source, labels.Disk, labels.Driver, labels.Operation, labels.Category, labels.Status).Inc()
-	m.observeDuration(m.storageOperationLatency, event.Duration, labels.Source, labels.Disk, labels.Driver, labels.Operation, labels.Category)
+	series := m.storageMetricsFor(labels, event.Duration)
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
+	}
+}
+
+// storageMetricsFor reuses series handles so established disks avoid rebuilding vector lookup keys.
+func (m *Manager) storageMetricsFor(labels storageMetricLabelSet, duration time.Duration) operationMetricSeries {
+	if cached, ok := m.storageSeries.Load(labels); ok {
+		return cached.(operationMetricSeries)
+	}
+	series := operationMetricSeries{
+		operations: m.storageOperations.WithLabelValues(labels.Source, labels.Disk, labels.Driver, labels.Operation, labels.Category, labels.Status),
+	}
+	if duration <= 0 {
+		return series
+	}
+	series.latency = m.storageOperationLatency.WithLabelValues(labels.Source, labels.Disk, labels.Driver, labels.Operation, labels.Category)
+	cached, _ := m.storageSeries.LoadOrStore(labels, series)
+	return cached.(operationMetricSeries)
 }
 {{- end }}
 
