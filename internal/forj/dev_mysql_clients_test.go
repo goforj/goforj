@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
+	"github.com/goforj/goforj/internal/testkit/process"
 )
 
 // TestDevMySQLClientCompatibility protects both official image environment families and client names.
@@ -63,7 +63,7 @@ func TestDevMySQLClientCompatibility(t *testing.T) {
 				}
 				// An isolated PATH prevents an installed host client from hiding a missing fixture client.
 				environment := append([]string{"PATH=" + t.TempDir(), "EXPECTED_PASSWORD=" + test.password, "CLIENT_OPERATION=" + operation}, test.environment...)
-				output, err := testkit.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
+				output, err := process.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
 					command := exec.CommandContext(t.Context(), shell, "-c", client+script, "mysql-compatibility", "billing", "db")
 					command.Env = environment
 					return command
@@ -99,7 +99,7 @@ func TestDevMySQLPreparationRequiresApplicationUser(t *testing.T) {
 		t.Skip("POSIX shell unavailable")
 	}
 	environment := []string{"PATH=" + t.TempDir(), "MYSQL_ROOT_PASSWORD=fake"}
-	output, err := testkit.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
+	output, err := process.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
 		command := exec.CommandContext(t.Context(), shell, "-c", "mysql() { printf '%s\\n' 'unexpected SQL execution'; }\n"+devMySQLPreparationScript, "mysql-preparation", "db")
 		command.Env = environment
 		return command

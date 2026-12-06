@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/testkit"
+	"github.com/goforj/goforj/internal/testkit/process"
 )
 
 const fixtureGoVersion = "1.24"
@@ -188,7 +188,7 @@ func runFixtureGoTest(t *testing.T, root, pkg, run string, extra map[string]stri
 	if strings.TrimSpace(run) != "" {
 		args = append(args, "-run", run)
 	}
-	output, err := testkit.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
+	output, err := process.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
 		command := exec.CommandContext(t.Context(), "go", args...)
 		command.Dir = root
 		command.Env = fixtureGoEnv(extra)

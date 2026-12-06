@@ -1,4 +1,5 @@
-package testkit
+// Package process runs subprocesses for test fixtures.
+package process
 
 import (
 	"errors"

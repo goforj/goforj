@@ -13,7 +13,7 @@ import (
 
 	"github.com/goforj/execx"
 	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/testkit"
+	"github.com/goforj/goforj/internal/testkit/process"
 	"github.com/goforj/goforj/project"
 )
 
@@ -127,9 +127,9 @@ func runDevEnvironmentFixtureTask(t *testing.T, goos string, run func() (execx.R
 	t.Helper()
 	var result execx.Result
 	var err error
-	testkit.RetryWindowsStartup(t, goos, func() bool {
+	process.RetryWindowsStartup(t, goos, func() bool {
 		result, err = run()
-		return err == nil && testkit.IsWindowsDLLInitFailure(result.ExitCode) && result.Stdout == "" && result.Stderr == ""
+		return err == nil && process.IsWindowsDLLInitFailure(result.ExitCode) && result.Stdout == "" && result.Stderr == ""
 	})
 	return result, err
 }
