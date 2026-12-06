@@ -1,301 +1,301 @@
 round,build,mode,workload,iterations,ns/op,bytes/op,allocs/op
-1,Combined candidate,metrics,http,209329,1341,1057,11
-1,Combined candidate,metrics,database,17792,16605,6008,113
-1,Combined candidate,metrics,cache,1238558,244.0,5,1
-1,Combined candidate,metrics,storage,1259698,237.8,24,1
-1,Combined candidate,metrics,events,183418,1644,392,15
-1,Combined candidate,metrics,queue,22832,13158,8691,137
-1,Combined candidate,metrics,scheduler,29246,10110,3511,47
-1,Combined candidate,metrics,mail,133900,2325,1184,28
-1,Combined candidate,metrics,mixed,5506,53868,12845,195
-1,Combined candidate,off,http,308515,1029,1057,11
-1,Combined candidate,off,database,18632,15714,6008,113
-1,Combined candidate,off,cache,2416930,123.0,5,1
-1,Combined candidate,off,storage,1938213,156.0,24,1
-1,Combined candidate,off,events,214905,1300,392,15
-1,Combined candidate,off,queue,24826,12210,8691,137
-1,Combined candidate,off,scheduler,36540,7825,3504,46
-1,Combined candidate,off,mail,141715,2226,1184,28
-1,Combined candidate,off,mixed,5985,50905,12845,195
-1,Framework only,metrics,http,201612,1363,1057,11
-1,Framework only,metrics,database,17650,16717,6616,130
-1,Framework only,metrics,cache,1285041,233.3,5,1
-1,Framework only,metrics,storage,1220676,244.8,24,1
-1,Framework only,metrics,events,125574,2392,1624,43
-1,Framework only,metrics,queue,20251,14821,10348,198
-1,Framework only,metrics,scheduler,26378,10866,4280,75
-1,Framework only,metrics,mail,118935,2506,1360,35
-1,Framework only,metrics,mixed,5146,57371,13453,212
-1,Metrics library only,metrics,http,232167,1289,1060,12
-1,Metrics library only,metrics,database,18278,16645,6360,117
-1,Metrics library only,metrics,cache,1000000,276.0,5,1
-1,Metrics library only,metrics,storage,1000000,276.5,24,1
-1,Metrics library only,metrics,events,122394,2202,1000,21
-1,Metrics library only,metrics,queue,21232,13974,9780,154
-1,Metrics library only,metrics,scheduler,26720,11110,4039,55
-1,Metrics library only,metrics,mail,15890,17055,1344,30
-1,Metrics library only,metrics,mixed,4731,55522,13213,200
-1,v0.45.1,metrics,http,234340,1359,1060,12
-1,v0.45.1,metrics,database,17616,17061,6968,134
-1,v0.45.1,metrics,cache,1000000,271.9,5,1
-1,v0.45.1,metrics,storage,1000000,274.1,24,1
-1,v0.45.1,metrics,events,100863,2858,2232,49
-1,v0.45.1,metrics,queue,19502,15323,11436,215
-1,v0.45.1,metrics,scheduler,26130,11478,4808,83
-1,v0.45.1,metrics,mail,95157,2711,1520,37
-1,v0.45.1,metrics,mixed,5913,49333,13821,217
-1,v0.45.1,off,http,253296,1181,1057,11
-1,v0.45.1,off,database,12241,23200,6008,113
-1,v0.45.1,off,cache,2214820,134.6,5,1
-1,v0.45.1,off,storage,1789405,168.4,24,1
-1,v0.45.1,off,events,211676,1398,392,15
-1,v0.45.1,off,queue,22856,12739,8691,137
-1,v0.45.1,off,scheduler,28995,10030,3511,47
-1,v0.45.1,off,mail,135867,2320,1184,28
-1,v0.45.1,off,mixed,5745,49854,12845,195
-2,Combined candidate,metrics,http,234577,1284,1057,11
-2,Combined candidate,metrics,database,19569,15083,6008,113
-2,Combined candidate,metrics,cache,1283602,234.7,5,1
-2,Combined candidate,metrics,storage,1248345,239.6,24,1
-2,Combined candidate,metrics,events,179044,1622,392,15
-2,Combined candidate,metrics,queue,22476,13066,8691,137
-2,Combined candidate,metrics,scheduler,30732,9745,3511,47
-2,Combined candidate,metrics,mail,138717,2250,1184,28
-2,Combined candidate,metrics,mixed,6135,50055,12845,195
-2,Combined candidate,off,http,306014,1067,1057,11
-2,Combined candidate,off,database,20654,14573,6008,113
-2,Combined candidate,off,cache,2437698,123.8,5,1
-2,Combined candidate,off,storage,2010830,149.8,24,1
-2,Combined candidate,off,events,227956,1287,392,15
-2,Combined candidate,off,queue,26007,11420,8691,137
-2,Combined candidate,off,scheduler,40930,7292,3504,46
-2,Combined candidate,off,mail,152498,2088,1184,28
-2,Combined candidate,off,mixed,5647,52845,12845,195
-2,Framework only,metrics,http,243363,1300,1057,11
-2,Framework only,metrics,database,18106,16018,6616,130
-2,Framework only,metrics,cache,1282432,234.1,5,1
-2,Framework only,metrics,storage,1269057,237.0,24,1
-2,Framework only,metrics,events,129576,2305,1624,43
-2,Framework only,metrics,queue,20196,14018,10348,198
-2,Framework only,metrics,scheduler,27378,10921,4280,75
-2,Framework only,metrics,mail,118640,2537,1360,35
-2,Framework only,metrics,mixed,5510,53677,13453,212
-2,Metrics library only,metrics,http,237301,1288,1060,12
-2,Metrics library only,metrics,database,18802,15504,6360,117
-2,Metrics library only,metrics,cache,1000000,273.3,5,1
-2,Metrics library only,metrics,storage,1000000,274.5,24,1
-2,Metrics library only,metrics,events,143955,2073,1000,21
-2,Metrics library only,metrics,queue,21495,13723,9779,154
-2,Metrics library only,metrics,scheduler,27054,10790,4039,55
-2,Metrics library only,metrics,mail,120481,2407,1344,30
-2,Metrics library only,metrics,mixed,5895,51124,13213,200
-2,v0.45.1,metrics,http,233220,1311,1060,12
-2,v0.45.1,metrics,database,17160,17467,6968,134
-2,v0.45.1,metrics,cache,934642,283.1,5,1
-2,v0.45.1,metrics,storage,1000000,277.1,24,1
-2,v0.45.1,metrics,events,108514,2793,2232,49
-2,v0.45.1,metrics,queue,18756,15814,11436,215
-2,v0.45.1,metrics,scheduler,25038,11709,4808,83
-2,v0.45.1,metrics,mail,115588,2657,1520,37
-2,v0.45.1,metrics,mixed,5868,51692,13821,217
-2,v0.45.1,off,http,291549,1123,1057,11
-2,v0.45.1,off,database,19528,15174,6008,113
-2,v0.45.1,off,cache,2262460,134.5,5,1
-2,v0.45.1,off,storage,1811145,167.8,24,1
-2,v0.45.1,off,events,212677,1367,392,15
-2,v0.45.1,off,queue,24135,12371,8691,137
-2,v0.45.1,off,scheduler,30044,9658,3511,47
-2,v0.45.1,off,mail,144956,2139,1184,28
-2,v0.45.1,off,mixed,5625,52013,12845,195
-3,Combined candidate,metrics,http,250059,1229,1057,11
-3,Combined candidate,metrics,database,19923,14887,6008,113
-3,Combined candidate,metrics,cache,1288610,232.8,5,1
-3,Combined candidate,metrics,storage,1272841,234.7,24,1
-3,Combined candidate,metrics,events,189235,1588,392,15
-3,Combined candidate,metrics,queue,24324,12563,8691,137
-3,Combined candidate,metrics,scheduler,30124,9922,3511,47
-3,Combined candidate,metrics,mail,141880,2191,1184,28
-3,Combined candidate,metrics,mixed,5547,52597,12845,195
-3,Combined candidate,off,http,307250,1037,1057,11
-3,Combined candidate,off,database,20496,14510,6008,113
-3,Combined candidate,off,cache,2455789,122.6,5,1
-3,Combined candidate,off,storage,1986577,150.2,24,1
-3,Combined candidate,off,events,219976,1303,392,15
-3,Combined candidate,off,queue,26088,11741,8691,137
-3,Combined candidate,off,scheduler,39474,7411,3504,46
-3,Combined candidate,off,mail,151695,2086,1184,28
-3,Combined candidate,off,mixed,5629,51857,12845,195
-3,Framework only,metrics,http,247065,1255,1057,11
-3,Framework only,metrics,database,18003,16471,6616,130
-3,Framework only,metrics,cache,1255711,239.1,5,1
-3,Framework only,metrics,storage,1235626,241.3,24,1
-3,Framework only,metrics,events,126636,2422,1624,43
-3,Framework only,metrics,queue,20652,14659,10348,198
-3,Framework only,metrics,scheduler,27236,11288,4280,75
-3,Framework only,metrics,mail,118036,2424,1360,35
-3,Framework only,metrics,mixed,5538,53183,13453,212
-3,Metrics library only,metrics,http,252876,1227,1060,12
-3,Metrics library only,metrics,database,19971,15311,6360,117
-3,Metrics library only,metrics,cache,1000000,272.8,5,1
-3,Metrics library only,metrics,storage,1000000,268.9,24,1
-3,Metrics library only,metrics,events,136731,2207,1000,21
-3,Metrics library only,metrics,queue,21284,13927,9780,154
-3,Metrics library only,metrics,scheduler,27012,11035,4039,55
-3,Metrics library only,metrics,mail,124426,2399,1344,30
-3,Metrics library only,metrics,mixed,5192,57122,13213,200
-3,v0.45.1,metrics,http,238882,1350,1060,12
-3,v0.45.1,metrics,database,17997,16871,6968,134
-3,v0.45.1,metrics,cache,1000000,271.0,5,1
-3,v0.45.1,metrics,storage,1000000,275.0,24,1
-3,v0.45.1,metrics,events,99766,2834,2232,49
-3,v0.45.1,metrics,queue,19225,15453,11436,215
-3,v0.45.1,metrics,scheduler,25995,11360,4808,83
-3,v0.45.1,metrics,mail,120667,2585,1520,37
-3,v0.45.1,metrics,mixed,5004,57514,13821,217
-3,v0.45.1,off,http,302520,1119,1057,11
-3,v0.45.1,off,database,19731,15155,6008,113
-3,v0.45.1,off,cache,2260904,132.6,5,1
-3,v0.45.1,off,storage,1869573,163.9,24,1
-3,v0.45.1,off,events,218755,1334,392,15
-3,v0.45.1,off,queue,26128,11519,8691,137
-3,v0.45.1,off,scheduler,31124,9670,3512,47
-3,v0.45.1,off,mail,147968,2191,1184,28
-3,v0.45.1,off,mixed,5775,52269,12845,195
-4,Combined candidate,metrics,http,252819,1297,1057,11
-4,Combined candidate,metrics,database,19634,15068,6008,113
-4,Combined candidate,metrics,cache,1293091,232.5,5,1
-4,Combined candidate,metrics,storage,1258213,238.1,24,1
-4,Combined candidate,metrics,events,186870,1607,392,15
-4,Combined candidate,metrics,queue,24787,12160,8691,137
-4,Combined candidate,metrics,scheduler,31317,9588,3511,47
-4,Combined candidate,metrics,mail,141980,2199,1184,28
-4,Combined candidate,metrics,mixed,5498,52793,12845,195
-4,Combined candidate,off,http,307808,1031,1057,11
-4,Combined candidate,off,database,20390,14609,6008,113
-4,Combined candidate,off,cache,2478583,121.5,5,1
-4,Combined candidate,off,storage,1958136,153.3,24,1
-4,Combined candidate,off,events,228536,1318,392,15
-4,Combined candidate,off,queue,23976,12316,8691,137
-4,Combined candidate,off,scheduler,38487,7750,3504,46
-4,Combined candidate,off,mail,126639,2245,1184,28
-4,Combined candidate,off,mixed,5900,54474,12845,195
-4,Framework only,metrics,http,241599,1255,1057,11
-4,Framework only,metrics,database,18600,16570,6616,130
-4,Framework only,metrics,cache,1283143,234.3,5,1
-4,Framework only,metrics,storage,1270276,235.7,24,1
-4,Framework only,metrics,events,130749,2400,1624,43
-4,Framework only,metrics,queue,19772,14952,10348,198
-4,Framework only,metrics,scheduler,27328,11019,4280,75
-4,Framework only,metrics,mail,120660,2548,1360,35
-4,Framework only,metrics,mixed,5005,59005,13453,212
-4,Metrics library only,metrics,http,250030,1278,1060,12
-4,Metrics library only,metrics,database,18739,15804,6360,117
-4,Metrics library only,metrics,cache,1000000,269.7,5,1
-4,Metrics library only,metrics,storage,1000000,272.9,24,1
-4,Metrics library only,metrics,events,146442,2052,1000,21
-4,Metrics library only,metrics,queue,22498,13893,9779,154
-4,Metrics library only,metrics,scheduler,28132,10385,4040,55
-4,Metrics library only,metrics,mail,127988,2336,1344,30
-4,Metrics library only,metrics,mixed,5635,53050,13213,200
-4,v0.45.1,metrics,http,254644,1304,1060,12
-4,v0.45.1,metrics,database,18602,15857,6968,134
-4,v0.45.1,metrics,cache,1000000,270.9,5,1
-4,v0.45.1,metrics,storage,1000000,269.8,24,1
-4,v0.45.1,metrics,events,110947,2798,2232,49
-4,v0.45.1,metrics,queue,19957,15050,11436,215
-4,v0.45.1,metrics,scheduler,25320,11371,4808,83
-4,v0.45.1,metrics,mail,122116,2522,1520,37
-4,v0.45.1,metrics,mixed,5312,54653,13821,217
-4,v0.45.1,off,http,292964,1126,1057,11
-4,v0.45.1,off,database,19640,15277,6008,113
-4,v0.45.1,off,cache,2176653,135.7,5,1
-4,v0.45.1,off,storage,1834479,164.0,24,1
-4,v0.45.1,off,events,220446,1367,392,15
-4,v0.45.1,off,queue,23728,12465,8691,137
-4,v0.45.1,off,scheduler,29650,9962,3511,47
-4,v0.45.1,off,mail,143216,2198,1184,28
-4,v0.45.1,off,mixed,5406,53402,12845,195
-5,Combined candidate,metrics,http,260928,1232,1057,11
-5,Combined candidate,metrics,database,19216,21708,6008,113
-5,Combined candidate,metrics,cache,1083852,262.8,5,1
-5,Combined candidate,metrics,storage,1205184,248.6,24,1
-5,Combined candidate,metrics,events,131246,2003,392,15
-5,Combined candidate,metrics,queue,23152,13101,8691,137
-5,Combined candidate,metrics,scheduler,30108,10021,3511,47
-5,Combined candidate,metrics,mail,139357,2360,1184,28
-5,Combined candidate,metrics,mixed,5497,54616,12845,195
-5,Combined candidate,off,http,290194,1186,1057,11
-5,Combined candidate,off,database,19022,15646,6008,113
-5,Combined candidate,off,cache,2439024,123.9,5,1
-5,Combined candidate,off,storage,1957852,152.9,24,1
-5,Combined candidate,off,events,212365,1352,392,15
-5,Combined candidate,off,queue,23060,12629,8691,137
-5,Combined candidate,off,scheduler,38064,7853,3504,47
-5,Combined candidate,off,mail,140917,2235,1184,28
-5,Combined candidate,off,mixed,5445,53640,12845,195
-5,Framework only,metrics,http,186644,1524,1057,11
-5,Framework only,metrics,database,12248,21998,6616,130
-5,Framework only,metrics,cache,1280394,234.4,5,1
-5,Framework only,metrics,storage,1245596,240.3,24,1
-5,Framework only,metrics,events,123188,2436,1624,43
-5,Framework only,metrics,queue,19597,15139,10348,198
-5,Framework only,metrics,scheduler,26530,12320,4280,75
-5,Framework only,metrics,mail,119534,2493,1360,35
-5,Framework only,metrics,mixed,5445,56983,13453,212
-5,Metrics library only,metrics,http,10000,30438,1060,12
-5,Metrics library only,metrics,database,10000,63399,6360,117
-5,Metrics library only,metrics,cache,1000000,269.7,5,1
-5,Metrics library only,metrics,storage,1000000,273.3,24,1
-5,Metrics library only,metrics,events,135272,2158,1000,21
-5,Metrics library only,metrics,queue,20194,14375,9780,154
-5,Metrics library only,metrics,scheduler,27112,11001,4039,55
-5,Metrics library only,metrics,mail,120423,2535,1344,30
-5,Metrics library only,metrics,mixed,6188,48875,13213,200
-5,v0.45.1,metrics,http,228600,1363,1060,12
-5,v0.45.1,metrics,database,16908,17327,6968,134
-5,v0.45.1,metrics,cache,1000000,275.0,5,1
-5,v0.45.1,metrics,storage,836727,300.9,24,1
-5,v0.45.1,metrics,events,103449,2874,2232,49
-5,v0.45.1,metrics,queue,18488,16154,11436,215
-5,v0.45.1,metrics,scheduler,24930,11864,4808,83
-5,v0.45.1,metrics,mail,114423,2689,1520,37
-5,v0.45.1,metrics,mixed,5518,53340,13821,217
-5,v0.45.1,off,http,283135,1119,1057,11
-5,v0.45.1,off,database,18079,16288,6008,113
-5,v0.45.1,off,cache,2230362,134.9,5,1
-5,v0.45.1,off,storage,1794327,166.5,24,1
-5,v0.45.1,off,events,210698,1373,392,15
-5,v0.45.1,off,queue,23318,12735,8691,137
-5,v0.45.1,off,scheduler,31580,9615,3511,47
-5,v0.45.1,off,mail,145296,2180,1184,28
-5,v0.45.1,off,mixed,6214,47331,12845,195
-1,Combined candidate,metrics,auth,8,51664552,189490,1690
-1,Combined candidate,off,auth,8,51158568,188767,1686
-1,Framework only,metrics,auth,8,50797104,191368,1762
-1,Metrics library only,metrics,auth,8,51050740,190840,1706
-1,v0.45.1,metrics,auth,8,51105854,192938,1780
-1,v0.45.1,off,auth,8,51960339,188778,1686
-2,Combined candidate,metrics,auth,8,51005625,189290,1688
-2,Combined candidate,off,auth,8,51432312,188762,1686
-2,Framework only,metrics,auth,8,51071865,191381,1762
-2,Metrics library only,metrics,auth,8,51093625,190829,1706
-2,v0.45.1,metrics,auth,8,50787688,192933,1780
-2,v0.45.1,off,auth,8,51443964,188761,1686
-3,Combined candidate,metrics,auth,8,51208755,189266,1688
-3,Combined candidate,off,auth,8,51418385,188785,1686
-3,Framework only,metrics,auth,8,51227089,191383,1762
-3,Metrics library only,metrics,auth,8,51769703,190804,1706
-3,v0.45.1,metrics,auth,8,51282380,192938,1780
-3,v0.45.1,off,auth,8,51391896,188759,1686
-4,Combined candidate,metrics,auth,8,51318615,189249,1688
-4,Combined candidate,off,auth,8,51285797,188767,1686
-4,Framework only,metrics,auth,8,51228734,192076,1763
-4,Metrics library only,metrics,auth,8,51135510,190809,1706
-4,v0.45.1,metrics,auth,8,51037359,192899,1780
-4,v0.45.1,off,auth,8,51342312,188764,1686
-5,Combined candidate,metrics,auth,8,51387260,189287,1688
-5,Combined candidate,off,auth,8,51371755,188755,1686
-5,Framework only,metrics,auth,8,51433620,191311,1762
-5,Metrics library only,metrics,auth,8,51735401,190827,1706
-5,v0.45.1,metrics,auth,8,51323589,193620,1781
-5,v0.45.1,off,auth,8,51400922,188775,1686
+1,Combined candidate,metrics,http,243860,1206,1057,11
+1,Combined candidate,metrics,database,20241,14893,6008,113
+1,Combined candidate,metrics,cache,1609062,186.4,5,1
+1,Combined candidate,metrics,storage,1259732,237.5,24,1
+1,Combined candidate,metrics,events,186868,1603,392,15
+1,Combined candidate,metrics,queue,24531,12454,8691,137
+1,Combined candidate,metrics,scheduler,30426,9820,3511,47
+1,Combined candidate,metrics,mail,140384,2246,1184,28
+1,Combined candidate,metrics,mixed,5324,55653,12845,195
+1,Combined candidate,off,http,301011,1052,1057,11
+1,Combined candidate,off,database,20295,14893,6008,113
+1,Combined candidate,off,cache,2451394,123.2,5,1
+1,Combined candidate,off,storage,1991293,151.0,24,1
+1,Combined candidate,off,events,217378,1325,392,15
+1,Combined candidate,off,queue,24925,12093,8691,137
+1,Combined candidate,off,scheduler,38390,7473,3504,46
+1,Combined candidate,off,mail,149746,2077,1184,28
+1,Combined candidate,off,mixed,5758,50813,12845,195
+1,Framework only,metrics,http,242016,1203,1057,11
+1,Framework only,metrics,database,19250,15597,6616,130
+1,Framework only,metrics,cache,1601833,187.7,5,1
+1,Framework only,metrics,storage,1248818,239.2,24,1
+1,Framework only,metrics,events,132213,2254,1624,43
+1,Framework only,metrics,queue,22119,13479,10348,198
+1,Framework only,metrics,scheduler,29157,10162,4280,75
+1,Framework only,metrics,mail,129625,2352,1360,35
+1,Framework only,metrics,mixed,5502,53193,13453,212
+1,Metrics library only,metrics,http,235954,1262,1060,12
+1,Metrics library only,metrics,database,19393,15322,6360,117
+1,Metrics library only,metrics,cache,1000000,266.3,5,1
+1,Metrics library only,metrics,storage,1000000,269.6,24,1
+1,Metrics library only,metrics,events,141842,2069,1000,21
+1,Metrics library only,metrics,queue,21717,13684,9779,154
+1,Metrics library only,metrics,scheduler,28596,10390,4040,55
+1,Metrics library only,metrics,mail,125036,2339,1344,30
+1,Metrics library only,metrics,mixed,5682,52327,13213,200
+1,v0.45.1,metrics,http,255663,1243,1060,12
+1,v0.45.1,metrics,database,19288,15559,6968,134
+1,v0.45.1,metrics,cache,1000000,268.3,5,1
+1,v0.45.1,metrics,storage,1000000,270.0,24,1
+1,v0.45.1,metrics,events,106084,2798,2232,49
+1,v0.45.1,metrics,queue,19209,15634,11436,215
+1,v0.45.1,metrics,scheduler,25816,11573,4808,83
+1,v0.45.1,metrics,mail,113229,2626,1520,37
+1,v0.45.1,metrics,mixed,5343,54637,13821,217
+1,v0.45.1,off,http,284643,1049,1057,11
+1,v0.45.1,off,database,20245,14632,6008,113
+1,v0.45.1,off,cache,2285208,132.0,5,1
+1,v0.45.1,off,storage,1878916,159.5,24,1
+1,v0.45.1,off,events,211634,1325,392,15
+1,v0.45.1,off,queue,25797,11654,8691,137
+1,v0.45.1,off,scheduler,31995,9317,3512,47
+1,v0.45.1,off,mail,145659,2101,1184,28
+1,v0.45.1,off,mixed,5750,51514,12845,195
+2,Combined candidate,metrics,http,262596,1200,1057,11
+2,Combined candidate,metrics,database,20215,14761,6008,113
+2,Combined candidate,metrics,cache,1612070,186.3,5,1
+2,Combined candidate,metrics,storage,1276033,234.8,24,1
+2,Combined candidate,metrics,events,184108,1612,392,15
+2,Combined candidate,metrics,queue,24484,12375,8691,137
+2,Combined candidate,metrics,scheduler,30838,9900,3511,47
+2,Combined candidate,metrics,mail,137344,2308,1184,28
+2,Combined candidate,metrics,mixed,5134,57406,12845,195
+2,Combined candidate,off,http,284204,1123,1057,11
+2,Combined candidate,off,database,20424,14591,6008,113
+2,Combined candidate,off,cache,2458370,122.0,5,1
+2,Combined candidate,off,storage,1996011,149.7,24,1
+2,Combined candidate,off,events,230200,1297,392,15
+2,Combined candidate,off,queue,25994,11536,8691,137
+2,Combined candidate,off,scheduler,37792,7503,3504,46
+2,Combined candidate,off,mail,152991,2059,1184,28
+2,Combined candidate,off,mixed,5750,51418,12845,195
+2,Framework only,metrics,http,249440,1218,1057,11
+2,Framework only,metrics,database,19574,15141,6616,130
+2,Framework only,metrics,cache,1612831,186.0,5,1
+2,Framework only,metrics,storage,1278254,233.5,24,1
+2,Framework only,metrics,events,134757,2226,1624,43
+2,Framework only,metrics,queue,21754,13701,10348,198
+2,Framework only,metrics,scheduler,28688,10411,4280,75
+2,Framework only,metrics,mail,125415,2342,1360,35
+2,Framework only,metrics,mixed,5485,53816,13453,212
+2,Metrics library only,metrics,http,254937,1243,1060,12
+2,Metrics library only,metrics,database,19354,15618,6360,117
+2,Metrics library only,metrics,cache,1000000,266.8,5,1
+2,Metrics library only,metrics,storage,1000000,269.4,24,1
+2,Metrics library only,metrics,events,141321,2100,1000,21
+2,Metrics library only,metrics,queue,22334,13343,9780,154
+2,Metrics library only,metrics,scheduler,29018,10289,4040,55
+2,Metrics library only,metrics,mail,131872,2307,1344,30
+2,Metrics library only,metrics,mixed,5520,53707,13213,200
+2,v0.45.1,metrics,http,254907,1224,1060,12
+2,v0.45.1,metrics,database,19202,15733,6968,134
+2,v0.45.1,metrics,cache,1000000,268.8,5,1
+2,v0.45.1,metrics,storage,1000000,268.5,24,1
+2,v0.45.1,metrics,events,112834,2675,2232,49
+2,v0.45.1,metrics,queue,20481,14643,11436,215
+2,v0.45.1,metrics,scheduler,27058,10995,4808,83
+2,v0.45.1,metrics,mail,120616,2507,1520,37
+2,v0.45.1,metrics,mixed,5070,57242,13821,217
+2,v0.45.1,off,http,311341,1036,1057,11
+2,v0.45.1,off,database,20766,14328,6008,113
+2,v0.45.1,off,cache,2272911,132.5,5,1
+2,v0.45.1,off,storage,1840056,163.0,24,1
+2,v0.45.1,off,events,224604,1342,392,15
+2,v0.45.1,off,queue,25557,11768,8691,137
+2,v0.45.1,off,scheduler,31718,9513,3512,47
+2,v0.45.1,off,mail,147477,2132,1184,28
+2,v0.45.1,off,mixed,5715,51037,12845,195
+3,Combined candidate,metrics,http,259720,1230,1057,11
+3,Combined candidate,metrics,database,18730,16094,6008,113
+3,Combined candidate,metrics,cache,1589678,189.1,5,1
+3,Combined candidate,metrics,storage,1250344,242.8,24,1
+3,Combined candidate,metrics,events,176028,1638,392,15
+3,Combined candidate,metrics,queue,24378,12427,8691,137
+3,Combined candidate,metrics,scheduler,30901,9647,3511,47
+3,Combined candidate,metrics,mail,141895,2224,1184,28
+3,Combined candidate,metrics,mixed,5702,51207,12845,195
+3,Combined candidate,off,http,306270,1031,1057,11
+3,Combined candidate,off,database,20366,14689,6008,113
+3,Combined candidate,off,cache,2460112,122.8,5,1
+3,Combined candidate,off,storage,2007026,149.7,24,1
+3,Combined candidate,off,events,226254,1301,392,15
+3,Combined candidate,off,queue,25873,11590,8691,137
+3,Combined candidate,off,scheduler,40195,7392,3504,46
+3,Combined candidate,off,mail,152190,2118,1184,28
+3,Combined candidate,off,mixed,5809,50750,12845,195
+3,Framework only,metrics,http,254038,1208,1057,11
+3,Framework only,metrics,database,19869,15154,6616,130
+3,Framework only,metrics,cache,1600292,187.8,5,1
+3,Framework only,metrics,storage,1313244,228.0,24,1
+3,Framework only,metrics,events,135022,2217,1624,43
+3,Framework only,metrics,queue,22069,13583,10348,198
+3,Framework only,metrics,scheduler,28678,10330,4280,75
+3,Framework only,metrics,mail,127790,2362,1360,35
+3,Framework only,metrics,mixed,5427,53515,13453,212
+3,Metrics library only,metrics,http,258290,1241,1060,12
+3,Metrics library only,metrics,database,19778,15224,6360,117
+3,Metrics library only,metrics,cache,1000000,267.9,5,1
+3,Metrics library only,metrics,storage,1000000,269.6,24,1
+3,Metrics library only,metrics,events,146401,2065,1000,21
+3,Metrics library only,metrics,queue,22321,13514,9780,154
+3,Metrics library only,metrics,scheduler,28432,10423,4040,55
+3,Metrics library only,metrics,mail,128500,2324,1344,30
+3,Metrics library only,metrics,mixed,5581,52971,13213,200
+3,v0.45.1,metrics,http,240417,1264,1060,12
+3,v0.45.1,metrics,database,19080,15707,6968,134
+3,v0.45.1,metrics,cache,1000000,266.7,5,1
+3,v0.45.1,metrics,storage,1000000,274.1,24,1
+3,v0.45.1,metrics,events,109185,2734,2232,49
+3,v0.45.1,metrics,queue,19952,15074,11436,215
+3,v0.45.1,metrics,scheduler,27384,10946,4808,83
+3,v0.45.1,metrics,mail,122059,2478,1520,37
+3,v0.45.1,metrics,mixed,5518,53918,13821,217
+3,v0.45.1,off,http,286815,1041,1057,11
+3,v0.45.1,off,database,20670,14473,6008,113
+3,v0.45.1,off,cache,2281023,131.6,5,1
+3,v0.45.1,off,storage,1868186,160.9,24,1
+3,v0.45.1,off,events,222771,1331,392,15
+3,v0.45.1,off,queue,25170,11807,8691,137
+3,v0.45.1,off,scheduler,31372,9546,3511,47
+3,v0.45.1,off,mail,146750,2123,1184,28
+3,v0.45.1,off,mixed,5724,50718,12845,195
+4,Combined candidate,metrics,http,252378,1219,1057,11
+4,Combined candidate,metrics,database,19828,14988,6008,113
+4,Combined candidate,metrics,cache,1606700,186.9,5,1
+4,Combined candidate,metrics,storage,1292206,233.6,24,1
+4,Combined candidate,metrics,events,182637,1623,392,15
+4,Combined candidate,metrics,queue,24637,12152,8691,137
+4,Combined candidate,metrics,scheduler,30966,9520,3512,47
+4,Combined candidate,metrics,mail,144571,2189,1184,28
+4,Combined candidate,metrics,mixed,5690,51609,12845,195
+4,Combined candidate,off,http,295965,1022,1057,11
+4,Combined candidate,off,database,20661,14420,6008,113
+4,Combined candidate,off,cache,2497964,120.6,5,1
+4,Combined candidate,off,storage,2037420,146.8,24,1
+4,Combined candidate,off,events,228606,1305,392,15
+4,Combined candidate,off,queue,24304,12035,8691,137
+4,Combined candidate,off,scheduler,39518,7498,3504,46
+4,Combined candidate,off,mail,149283,2120,1184,28
+4,Combined candidate,off,mixed,5962,49697,12845,195
+4,Framework only,metrics,http,254841,1213,1057,11
+4,Framework only,metrics,database,19530,15505,6616,130
+4,Framework only,metrics,cache,1616055,185.7,5,1
+4,Framework only,metrics,storage,1283558,233.2,24,1
+4,Framework only,metrics,events,135228,2308,1624,43
+4,Framework only,metrics,queue,20733,14437,10348,198
+4,Framework only,metrics,scheduler,27289,10916,4280,75
+4,Framework only,metrics,mail,122526,2476,1360,35
+4,Framework only,metrics,mixed,5349,54415,13453,212
+4,Metrics library only,metrics,http,242270,1338,1060,12
+4,Metrics library only,metrics,database,19024,15724,6360,117
+4,Metrics library only,metrics,cache,1000000,268.4,5,1
+4,Metrics library only,metrics,storage,1000000,264.2,24,1
+4,Metrics library only,metrics,events,147650,2035,1000,21
+4,Metrics library only,metrics,queue,22485,13292,9780,154
+4,Metrics library only,metrics,scheduler,28982,10276,4040,55
+4,Metrics library only,metrics,mail,129860,2293,1344,30
+4,Metrics library only,metrics,mixed,5685,52481,13213,200
+4,v0.45.1,metrics,http,247760,1251,1060,12
+4,v0.45.1,metrics,database,19176,15549,6968,134
+4,v0.45.1,metrics,cache,1000000,269.8,5,1
+4,v0.45.1,metrics,storage,1000000,276.3,24,1
+4,v0.45.1,metrics,events,111508,2665,2232,49
+4,v0.45.1,metrics,queue,20472,14619,11436,215
+4,v0.45.1,metrics,scheduler,27000,10988,4808,83
+4,v0.45.1,metrics,mail,120776,2479,1520,37
+4,v0.45.1,metrics,mixed,5032,58039,13821,217
+4,v0.45.1,off,http,308430,1047,1057,11
+4,v0.45.1,off,database,20798,14375,6008,113
+4,v0.45.1,off,cache,2272322,132.5,5,1
+4,v0.45.1,off,storage,1837994,163.6,24,1
+4,v0.45.1,off,events,219276,1309,392,15
+4,v0.45.1,off,queue,26086,11628,8691,137
+4,v0.45.1,off,scheduler,32068,9300,3512,47
+4,v0.45.1,off,mail,150530,2086,1184,28
+4,v0.45.1,off,mixed,5474,52994,12845,195
+5,Combined candidate,metrics,http,261537,1217,1057,11
+5,Combined candidate,metrics,database,20089,15096,6008,113
+5,Combined candidate,metrics,cache,1605816,187.0,5,1
+5,Combined candidate,metrics,storage,1266057,235.8,24,1
+5,Combined candidate,metrics,events,186206,1607,392,15
+5,Combined candidate,metrics,queue,23829,12446,8691,137
+5,Combined candidate,metrics,scheduler,31066,10190,3512,47
+5,Combined candidate,metrics,mail,124802,2374,1184,28
+5,Combined candidate,metrics,mixed,5377,54125,12845,195
+5,Combined candidate,off,http,307418,1044,1057,11
+5,Combined candidate,off,database,20827,14433,6008,113
+5,Combined candidate,off,cache,2473351,122.1,5,1
+5,Combined candidate,off,storage,2035596,146.8,24,1
+5,Combined candidate,off,events,224998,1280,392,15
+5,Combined candidate,off,queue,25332,11594,8691,137
+5,Combined candidate,off,scheduler,41647,7460,3504,46
+5,Combined candidate,off,mail,155862,2031,1184,28
+5,Combined candidate,off,mixed,5691,51939,12845,195
+5,Framework only,metrics,http,261237,1206,1057,11
+5,Framework only,metrics,database,19750,15103,6616,130
+5,Framework only,metrics,cache,1604847,186.6,5,1
+5,Framework only,metrics,storage,1282990,233.0,24,1
+5,Framework only,metrics,events,136455,2266,1624,43
+5,Framework only,metrics,queue,21828,13651,10348,198
+5,Framework only,metrics,scheduler,29083,10187,4280,75
+5,Framework only,metrics,mail,129432,2331,1360,35
+5,Framework only,metrics,mixed,5516,53213,13453,212
+5,Metrics library only,metrics,http,252914,1258,1060,12
+5,Metrics library only,metrics,database,19690,15212,6360,117
+5,Metrics library only,metrics,cache,1000000,268.8,5,1
+5,Metrics library only,metrics,storage,1000000,264.4,24,1
+5,Metrics library only,metrics,events,145272,2049,1000,21
+5,Metrics library only,metrics,queue,21867,13507,9779,154
+5,Metrics library only,metrics,scheduler,28881,10287,4040,55
+5,Metrics library only,metrics,mail,125257,2377,1344,30
+5,Metrics library only,metrics,mixed,5545,53035,13213,200
+5,v0.45.1,metrics,http,239606,1255,1060,12
+5,v0.45.1,metrics,database,19516,15381,6968,134
+5,v0.45.1,metrics,cache,1000000,270.8,5,1
+5,v0.45.1,metrics,storage,1000000,280.2,24,1
+5,v0.45.1,metrics,events,106461,2841,2232,49
+5,v0.45.1,metrics,queue,18835,15931,11436,215
+5,v0.45.1,metrics,scheduler,24968,11496,4808,83
+5,v0.45.1,metrics,mail,122380,2501,1520,37
+5,v0.45.1,metrics,mixed,5484,54007,13821,217
+5,v0.45.1,off,http,316830,1014,1057,11
+5,v0.45.1,off,database,21130,14328,6008,113
+5,v0.45.1,off,cache,2307038,130.6,5,1
+5,v0.45.1,off,storage,1857487,162.4,24,1
+5,v0.45.1,off,events,224320,1322,392,15
+5,v0.45.1,off,queue,25686,11658,8691,137
+5,v0.45.1,off,scheduler,31345,9548,3512,47
+5,v0.45.1,off,mail,152476,2099,1184,28
+5,v0.45.1,off,mixed,5698,51599,12845,195
+1,Combined candidate,metrics,auth,8,51110828,189287,1688
+1,Combined candidate,off,auth,8,51341984,188767,1686
+1,Framework only,metrics,auth,8,51295365,191385,1762
+1,Metrics library only,metrics,auth,8,51162495,190826,1706
+1,v0.45.1,metrics,auth,8,51038151,192915,1780
+1,v0.45.1,off,auth,8,51327396,188756,1686
+2,Combined candidate,metrics,auth,8,51120135,189279,1688
+2,Combined candidate,off,auth,8,51108854,188753,1686
+2,Framework only,metrics,auth,8,51514786,191374,1762
+2,Metrics library only,metrics,auth,8,51907354,190829,1706
+2,v0.45.1,metrics,auth,8,51353984,192927,1780
+2,v0.45.1,off,auth,8,50932688,188773,1686
+3,Combined candidate,metrics,auth,8,51283078,189292,1688
+3,Combined candidate,off,auth,8,51288354,188780,1686
+3,Framework only,metrics,auth,8,51468594,191390,1762
+3,Metrics library only,metrics,auth,8,51168911,190817,1706
+3,v0.45.1,metrics,auth,8,51492797,192927,1780
+3,v0.45.1,off,auth,8,51035922,188754,1686
+4,Combined candidate,metrics,auth,8,51125667,189279,1688
+4,Combined candidate,off,auth,8,51175167,188756,1686
+4,Framework only,metrics,auth,8,51259412,191371,1762
+4,Metrics library only,metrics,auth,8,51442406,190837,1706
+4,v0.45.1,metrics,auth,8,51445328,192915,1780
+4,v0.45.1,off,auth,8,51287677,188735,1686
+5,Combined candidate,metrics,auth,8,51145307,189291,1688
+5,Combined candidate,off,auth,8,51077193,188775,1686
+5,Framework only,metrics,auth,8,51785760,191367,1762
+5,Metrics library only,metrics,auth,8,51374964,190817,1706
+5,v0.45.1,metrics,auth,8,51528792,192940,1780
+5,v0.45.1,off,auth,8,51756932,188759,1686
