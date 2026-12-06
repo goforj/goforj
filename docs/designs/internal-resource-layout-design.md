@@ -2,11 +2,12 @@
 
 ## Status
 
-- Design status: proposed
+- Design status: implemented in [PR #313](https://github.com/goforj/goforj/pull/313) and released in [GoForj v0.45.0](https://github.com/goforj/goforj/releases/tag/v0.45.0)
 - Planning date: 2026-11-14
 - Target repository: `goforj`
 - Decision scope: package layout and responsibility boundaries in generated Projects
-- Implementation scope: a separate framework layout change; this design does not relocate code
+
+The file inventory records the planning revision and the intended destinations. Follow the [tagged upgrade notes](https://github.com/goforj/goforj/blob/v0.45.0/UPGRADING.md#internal-resource-packages) to migrate a Project.
 
 ## Decision
 
@@ -125,7 +126,7 @@ Driver-specific imports and construction branches remain within their family's g
 
 ### Authoritative Sources and Destination Mapping
 
-Resource files currently use flat output paths of the form `internal/<family>/<filename>`. The destination preserves each filename. The bus moves from `internal/events` to `internal/resources/eventbus` and declares `package eventbus`. The other resource families keep their existing package names.
+At the planning revision, resource files used flat output paths of the form `internal/<family>/<filename>`. The destination preserves each filename. The bus moves from `internal/events` to `internal/resources/eventbus` and declares `package eventbus`. The other resource families keep their existing package names.
 
 | Family | Focused generator source in GoForj | Focused generator output files | Additional active template output files |
 | --- | --- | --- | --- |
@@ -314,9 +315,9 @@ The destination architecture is one consistent nine-family namespace. Compatibil
 | Operations | Existing Projects need a reviewable source migration and a recoverable failure path. |
 | Minimum Go version | This layout change introduces no minimum Go version increase. |
 
-New Projects use the namespaced layout once implementation is complete. Existing Projects retain their established layout until an explicit migration reconciles framework output and application-owned imports. Supporting existing Projects is a transition contract, not a second recommended architecture.
+Starting in v0.45.0, new Projects use the namespaced layout. Existing Projects with the flat layout run an explicit migration to reconcile framework output and application-owned imports.
 
-The implementation must record one Project-wide layout identity durably, including Projects with every resource component disabled. Apps and resource families within one Project share that layout. Empty directories cannot distinguish a legacy Project from a namespaced one. The implementation PR must specify storage in Project/render provenance and the explicit migration command contract before enabling the new default; those details are not introduced by this documentation PR.
+The CLI records the Project-wide layout as `resource_layout: resources-v1` in `.goforj.yml`, including Projects with every resource component disabled. Apps and resource families within one Project share that layout. Use `forj resources:migrate --diff` to preview the migration and `forj resources:migrate --apply` to publish it.
 
 Every mutating surface must apply the same interpretation contract:
 
@@ -336,7 +337,7 @@ Compatibility forwarding packages may be used only when they refer to one canoni
 
 Implementation is complete when all of the following hold:
 
-1. Every enabled resource family in a namespaced Project follows the namespace contract, with disabled families absent and no empty umbrella package emitted. Legacy Projects retain their selected layout until explicit migration.
+1. Every enabled resource family in a namespaced Project follows the namespace contract. Fresh Projects omit disabled families and the generator emits no umbrella package. Legacy Projects retain their recorded layout until explicit migration.
 2. Domain packages remain flat; application events, schemas, job handlers, and auth delivery policy stay outside resource implementations.
 3. All path-producing and path-inspecting surfaces agree for the recorded Project layout. Repeated rendering and generation produce no further diff.
 4. Default and additional Apps retain independent manager graphs, existing named-resource inheritance, and correct lifecycle behavior.
