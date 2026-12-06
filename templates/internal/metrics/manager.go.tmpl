@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+{{- if .ProjectComponents.Storage }}
+	"sync/atomic"
+{{- end }}
 	"time"
 
 	"github.com/goforj/env/v2"
@@ -83,6 +86,8 @@ type Manager struct {
 	queueDurationByJob   *metricHistogramVec
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
+	schedulerSeriesMu sync.RWMutex
+	schedulerSeries map[schedulerMetricKey]*schedulerMetricSeries
 	schedulerStarted       *metricCounterVec
 	schedulerRuns          *metricCounterVec
 	schedulerFailures      *metricCounterVec
@@ -490,6 +495,7 @@ func NewManagerForApp(app string, config Config) *Manager {
 		}, metricLabelKeys("source", "queue", "job_name", "driver"), queueDurationBounds()),
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
+		schedulerSeries: make(map[schedulerMetricKey]*schedulerMetricSeries),
 		schedulerStarted: registry.MustCounterVec(gmetrics.Descriptor{
 			Name: "scheduler.started",
 			Help: "Total scheduler job attempts that started execution.",
@@ -941,40 +947,121 @@ func (m *Manager) RecordQueueEvent(ctx context.Context, event queue.Event) {
 {{- end }}
 
 {{- if .ProjectComponents.Scheduler }}
-// RecordSchedulerJob updates framework-owned scheduler metrics from scheduler job observer events.
+// schedulerMetricKey describes the labels and timer availability of one lifecycle event.
+type schedulerMetricKey struct {
+	source     string
+	name       string
+	targetKind string
+	reason     string
+	kind       scheduler.JobEventType
+	timed      bool
+}
+
+// schedulerMetricSeries groups the instruments that a lifecycle event updates together.
+type schedulerMetricSeries struct {
+	total    *gmetrics.Counter
+	inflight *gmetrics.Gauge
+	runs     *gmetrics.Counter
+	events   *gmetrics.Counter
+	duration *gmetrics.Histogram
+}
+
+// RecordSchedulerJob updates the metrics for a job lifecycle event.
 func (m *Manager) RecordSchedulerJob(ctx context.Context, event scheduler.JobEvent) {
 	if !m.SchedulerEnabled() {
 		return
 	}
-	source := m.metricSource(ctx)
-	jobName := schedulerJobLabel(event.Name)
-	targetKind := schedulerTargetKindLabel(event.TargetKind)
-	reason := schedulerReasonLabel(event.Reason)
-	switch event.Type {
+	reason := event.Reason
+	if reason == "" {
+		reason = "na"
+	}
+	key := schedulerMetricKey{
+		source:     m.metricSource(ctx),
+		name:       event.Name,
+		targetKind: event.TargetKind,
+		reason:     reason,
+		kind:       event.Type,
+		timed:      event.Duration > 0 && (event.Type == scheduler.JobSucceeded || event.Type == scheduler.JobFailed),
+	}
+	m.schedulerSeriesMu.RLock()
+	resolved, ok := m.schedulerSeries[key]
+	m.schedulerSeriesMu.RUnlock()
+	if !ok {
+		m.resolveSchedulerMetrics(key, event.Duration)
+		return
+	}
+	resolved.record(key.kind, event.Duration)
+}
+
+// resolveSchedulerMetrics normalizes cold events and shares the resolved handles across observers.
+func (m *Manager) resolveSchedulerMetrics(key schedulerMetricKey, duration time.Duration) {
+	labels := key
+	labels.name = schedulerJobLabel(key.name)
+	labels.targetKind = schedulerTargetKindLabel(key.targetKind)
+	labels.reason = schedulerReasonLabel(key.reason)
+	if labels != key {
+		m.schedulerSeriesMu.RLock()
+		cached, ok := m.schedulerSeries[labels]
+		m.schedulerSeriesMu.RUnlock()
+		if ok {
+			cached.record(labels.kind, duration)
+			return
+		}
+	}
+	series := &schedulerMetricSeries{}
+	var status string
+	switch labels.kind {
 	case scheduler.JobStarted:
-		m.schedulerStarted.WithLabelValues(source).Inc()
-		m.schedulerInflight.WithLabelValues(source, jobName, targetKind).Add(1)
-		m.schedulerEventsByJob.WithLabelValues(source, jobName, targetKind, "started", reason).Inc()
+		status = "started"
+		series.total = m.schedulerStarted.WithLabelValues(labels.source)
 	case scheduler.JobSucceeded:
-		m.schedulerInflight.WithLabelValues(source, jobName, targetKind).Add(-1)
-		m.schedulerRuns.WithLabelValues(source).Inc()
-		m.schedulerRunsByJob.WithLabelValues(source, jobName, "succeeded").Inc()
-		m.schedulerEventsByJob.WithLabelValues(source, jobName, targetKind, "succeeded", reason).Inc()
-		if event.Duration > 0 {
-			m.schedulerDurationByJob.WithLabelValues(source, jobName, targetKind, "succeeded").ObserveDuration(event.Duration)
-		}
+		status = "succeeded"
+		series.total = m.schedulerRuns.WithLabelValues(labels.source)
 	case scheduler.JobFailed:
-		m.schedulerInflight.WithLabelValues(source, jobName, targetKind).Add(-1)
-		m.schedulerFailures.WithLabelValues(source).Inc()
-		m.schedulerRunsByJob.WithLabelValues(source, jobName, "failed").Inc()
-		m.schedulerEventsByJob.WithLabelValues(source, jobName, targetKind, "failed", reason).Inc()
-		if event.Duration > 0 {
-			m.schedulerDurationByJob.WithLabelValues(source, jobName, targetKind, "failed").ObserveDuration(event.Duration)
-		}
+		status = "failed"
+		series.total = m.schedulerFailures.WithLabelValues(labels.source)
 	case scheduler.JobSkipped:
-		m.schedulerSkips.WithLabelValues(source).Inc()
-		m.schedulerRunsByJob.WithLabelValues(source, jobName, "skipped").Inc()
-		m.schedulerEventsByJob.WithLabelValues(source, jobName, targetKind, "skipped", reason).Inc()
+		status = "skipped"
+		series.total = m.schedulerSkips.WithLabelValues(labels.source)
+	default:
+		return
+	}
+	if labels.kind != scheduler.JobSkipped {
+		series.inflight = m.schedulerInflight.WithLabelValues(labels.source, labels.name, labels.targetKind)
+	}
+	if labels.kind != scheduler.JobStarted {
+		series.runs = m.schedulerRunsByJob.WithLabelValues(labels.source, labels.name, status)
+	}
+	series.events = m.schedulerEventsByJob.WithLabelValues(labels.source, labels.name, labels.targetKind, status, labels.reason)
+	if labels.timed {
+		series.duration = m.schedulerDurationByJob.WithLabelValues(labels.source, labels.name, labels.targetKind, status)
+	}
+	m.schedulerSeriesMu.Lock()
+	if cached, ok := m.schedulerSeries[labels]; ok {
+		series = cached
+	} else {
+		m.schedulerSeries[labels] = series
+	}
+	m.schedulerSeriesMu.Unlock()
+	series.record(labels.kind, duration)
+}
+
+// record applies one lifecycle transition and observes a duration when the event has one.
+func (series *schedulerMetricSeries) record(kind scheduler.JobEventType, duration time.Duration) {
+	if kind == scheduler.JobStarted {
+		series.total.Inc()
+		series.inflight.Add(1)
+		series.events.Inc()
+		return
+	}
+	if series.inflight != nil {
+		series.inflight.Add(-1)
+	}
+	series.total.Inc()
+	series.runs.Inc()
+	series.events.Inc()
+	if series.duration != nil {
+		series.duration.ObserveDuration(duration)
 	}
 }
 {{- end }}
@@ -1202,7 +1289,12 @@ func (m *Manager) RecordStorageOperation(ctx context.Context, event storages.Sto
 	if !m.StorageEnabled() {
 		return
 	}
-	labels := m.storageMetricLabels(ctx, event)
+	m.recordStorageOperation(m.metricSource(ctx), event)
+}
+
+// recordStorageOperation keeps the full label resolution path for unbound disks and unusual operations.
+func (m *Manager) recordStorageOperation(source string, event storages.StorageOpEvent) {
+	labels := storageMetricLabels(source, event)
 	series := m.storageMetricsFor(labels, event.Duration)
 	series.operations.Inc()
 	if event.Duration > 0 {
@@ -1224,6 +1316,85 @@ func (m *Manager) storageMetricsFor(labels storageMetricLabelSet, duration time.
 	series.latency = m.storageOperationLatency.WithLabelValues(labels.Source, labels.Disk, labels.Driver, labels.Operation, labels.Category)
 	cached, _ := m.storageSeries.LoadOrStore(labels, series)
 	return cached.(operationMetricSeries)
+}
+
+// storageReadOperationCount covers the reads the observed Storage wrapper emits.
+const storageReadOperationCount = 8
+
+// storageReadMetrics keeps the resolved read series for one configured disk.
+type storageReadMetrics struct {
+	manager *Manager
+	disk    string
+	driver  string
+	reads   [storageReadOperationCount][metricSourceSlotCount]atomic.Pointer[operationMetricSeries]
+}
+
+// BindStorageMetrics prepares one disk observer without resolving its labels on every read.
+func (m *Manager) BindStorageMetrics(disk, driver string) storages.ObserverFunc {
+	if !m.StorageEnabled() {
+		return func(context.Context, storages.StorageOpEvent) {}
+	}
+	store := &storageReadMetrics{manager: m, disk: disk, driver: driver}
+	return store.record
+}
+
+// record reuses warmed instruments for successful reads from the bound disk.
+func (store *storageReadMetrics) record(ctx context.Context, event storages.StorageOpEvent) {
+	operation := storageReadIndex(event.Operation)
+	if operation < 0 || event.Err != nil || event.Driver != store.driver || event.Disk != store.disk {
+		store.manager.RecordStorageOperation(ctx, event)
+		return
+	}
+	source := runtime.SourceFromContext(ctx)
+	index := metricSourceSlot(source)
+	if index < 0 {
+		store.manager.recordStorageOperation(boundedMetricSourceLabel(source), event)
+		return
+	}
+	slot := &store.reads[operation][index]
+	series := slot.Load()
+	if series == nil {
+		store.recordFirst(source, event, slot)
+		return
+	}
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
+	}
+}
+
+// recordFirst keeps one series per source once the first duration has been observed.
+func (store *storageReadMetrics) recordFirst(source runtime.Source, event storages.StorageOpEvent, slot *atomic.Pointer[operationMetricSeries]) {
+	series := store.manager.storageMetricsFor(storageMetricLabels(boundedMetricSourceLabel(source), event), event.Duration)
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
+		slot.CompareAndSwap(nil, &series)
+	}
+}
+
+// storageReadIndex groups the successful read operations that use the warmed disk observer.
+func storageReadIndex(operation string) int {
+	switch operation {
+	case "get":
+		return 0
+	case "get_with_limit":
+		return 1
+	case "read_stream":
+		return 2
+	case "exists":
+		return 3
+	case "stat":
+		return 4
+	case "list":
+		return 5
+	case "list_page":
+		return 6
+	case "list_cursor_page":
+		return 7
+	default:
+		return -1
+	}
 }
 {{- end }}
 
@@ -1447,9 +1618,9 @@ func (m *Manager) observeDuration(histogram *metricHistogramVec, duration time.D
 
 {{ if .ProjectComponents.Storage }}
 // storageMetricLabels normalizes Storage operation dimensions into bounded metric labels.
-func (m *Manager) storageMetricLabels(ctx context.Context, event storages.StorageOpEvent) storageMetricLabelSet {
+func storageMetricLabels(source string, event storages.StorageOpEvent) storageMetricLabelSet {
 	labels := storageMetricLabelSet{
-		Source:    m.metricSource(ctx),
+		Source:    source,
 		Disk:      storageDiskLabel(event.Disk),
 		Driver:    storageDriverLabel(event.Driver),
 		Operation: storageOperationLabel(event.Operation),
@@ -1553,6 +1724,35 @@ func boundedMetricSourceLabel(source runtime.Source) string {
 		return string(runtime.SourceApp)
 	}
 }
+
+{{- if or .ProjectComponents.Cache .ProjectComponents.Storage }}
+// metricSourceSlotCount covers the App and the seven named runtime sources.
+const metricSourceSlotCount = 8
+
+// metricSourceSlot leaves custom sources to the registry's existing source normalization.
+func metricSourceSlot(source runtime.Source) int {
+	switch source {
+	case "", runtime.SourceApp:
+		return 0
+	case runtime.SourceCLI:
+		return 1
+	case runtime.SourceHTTP:
+		return 2
+	case runtime.SourceJobs:
+		return 3
+	case runtime.SourceScheduler:
+		return 4
+	case runtime.SourceEvents:
+		return 5
+	case runtime.SourceLighthouse:
+		return 6
+	case runtime.SourceStartup:
+		return 7
+	default:
+		return -1
+	}
+}
+{{- end }}
 
 func metricAppLabel(target string) string {
 	target = str.Of(target).ToLower().Trim().String()

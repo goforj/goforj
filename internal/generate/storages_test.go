@@ -329,15 +329,8 @@ func TestGenerateStorageFilesChainsMultipleObservers(t *testing.T) {
 	t.Setenv("STORAGE_PUBLIC_DRIVER", "local")
 	t.Setenv("STORAGE_PUBLIC_ROOT", "storage/app/public")
 
-	repoRoot := repoRoot(t)
-	root, err := os.MkdirTemp(repoRoot, ".tmp-storage-observer-chain-*")
-	if err != nil {
-		t.Fatalf("mkdir temp generation root: %v", err)
-	}
-	defer os.RemoveAll(root)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "storages"), 0o755); err != nil {
-		t.Fatalf("mkdir storage package: %v", err)
-	}
+	root := mustTempGeneratedModuleRoot(t, "forj-storage-observer-chain-*", filepath.Join("internal", "resources", "storages"))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storageobserverchain", []string{"github.com/goforj/storage", "github.com/goforj/storage/storagecore", "github.com/goforj/storage/driver/localstorage", "github.com/goforj/env/v2"}, nil, nil))
 
 	if _, err := GenerateStorageFiles(root); err != nil {
 		t.Fatalf("GenerateStorageFiles returned error: %v", err)
@@ -350,6 +343,35 @@ import (
 	"testing"
 )
 
+// boundStorageObserverSpy accepts named disks and declines binding the default disk.
+type boundStorageObserverSpy struct {
+	t *testing.T
+	boundCalls *int
+	unboundCalls *int
+}
+
+// OnStorageOp verifies the default disk falls back to the original observer.
+func (spy boundStorageObserverSpy) OnStorageOp(_ context.Context, event StorageOpEvent) {
+	if event.Disk != "default" || event.Operation != "put" || event.Err != nil {
+		spy.t.Fatalf("unbound observer received unexpected event: %#v", event)
+	}
+	*spy.unboundCalls += 1
+}
+
+// BindStorageObserver verifies the named disk carries its bound metadata to the observer.
+func (spy boundStorageObserverSpy) BindStorageObserver(disk, driver string) Observer {
+	if disk == "default" {
+		return nil
+	}
+	return ObserverFunc(func(_ context.Context, event StorageOpEvent) {
+		if event.Err != nil || disk != "public" || driver != "local" || event.Disk != disk || event.Driver != driver || event.Operation != "get" {
+			spy.t.Fatalf("bound observer received unexpected disk or event: %q %q %#v", disk, driver, event)
+		}
+		*spy.boundCalls += 1
+	})
+}
+
+// TestObserverChain verifies binding preserves observer order and the unbound fallback.
 func TestObserverChain(t *testing.T) {
 	mgr, err := NewManager()
 	if err != nil {
@@ -360,24 +382,27 @@ func TestObserverChain(t *testing.T) {
 	}
 
 	var metricsOps int
+	var unboundOps int
 	var inspectOps int
-	mgr = mgr.WithObserver(ObserverFunc(func(_ context.Context, event StorageOpEvent) {
-		if event.Err != nil {
-			t.Fatalf("metrics observer saw error: %v", event.Err)
-		}
-		if event.Disk == "public" && event.Operation == "get" && event.Driver == "local" {
-			metricsOps++
-		}
-	}))
+	mgr = mgr.WithObserver(boundStorageObserverSpy{t: t, boundCalls: &metricsOps, unboundCalls: &unboundOps})
 	mgr = mgr.WithObserver(ObserverFunc(func(_ context.Context, event StorageOpEvent) {
 		if event.Err != nil {
 			t.Fatalf("inspect observer saw error: %v", event.Err)
 		}
 		if event.Disk == "public" && event.Operation == "get" && event.Driver == "local" {
+			if metricsOps != 1 {
+				t.Fatalf("observer order changed: metric observer count = %d", metricsOps)
+			}
 			inspectOps++
 		}
 	}))
 
+	if err := mgr.Default().Put(t.Context(), "default.txt", []byte("hello")); err != nil {
+		t.Fatalf("default Put returned error: %v", err)
+	}
+	if unboundOps != 1 {
+		t.Fatalf("unbound observer saw %d default operations, want 1", unboundOps)
+	}
 	if _, err := mgr.Public().Get(t.Context(), "public.txt"); err != nil {
 		t.Fatalf("public Get returned error: %v", err)
 	}
@@ -393,17 +418,8 @@ func TestObserverChain(t *testing.T) {
 		t.Fatalf("write generated test: %v", err)
 	}
 
-	relRoot, err := filepath.Rel(repoRoot, root)
-	if err != nil {
-		t.Fatalf("relative temp path: %v", err)
-	}
-	pkgPath := "./" + filepath.ToSlash(filepath.Join(relRoot, "internal", "resources", "storages"))
-	cmd := exec.Command("go", "test", pkgPath, "-run", "TestObserverChain", "-count=1")
-	cmd.Dir = repoRoot
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("generated storage package observer-chain test failed: %v\n%s", err, strings.TrimSpace(string(output)))
-	}
+	runFixtureGoModTidy(t, root, nil)
+	runFixtureGoTest(t, root, "./internal/resources/storages", "TestObserverChain", nil)
 }
 
 func TestGenerateStorageFilesTracksOptionalDiskWarnings(t *testing.T) {

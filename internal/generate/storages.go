@@ -652,6 +652,30 @@ func (c observerChain) OnStorageOp(ctx context.Context, event StorageOpEvent) {
 	}
 }
 
+// bindStorageObserver prepares disk-specific observers when an observer supports it.
+func bindStorageObserver(disk, driver string, observer Observer) Observer {
+	switch observer := observer.(type) {
+	case interface {
+		Observer
+		BindStorageObserver(string, string) Observer
+	}:
+		if bound := observer.BindStorageObserver(disk, driver); bound != nil {
+			return bound
+		}
+		return observer
+	case observerChain:
+		bound := make(observerChain, 0, len(observer))
+		for _, child := range observer {
+			if child != nil {
+				bound = append(bound, bindStorageObserver(disk, driver, child))
+			}
+		}
+		return bound
+	default:
+		return observer
+	}
+}
+
 // NewManager builds storage disks from the environment contract captured by this generated artifact.
 func NewManager() (*Manager, error) {
 	return newManagerFromEnv()
@@ -967,6 +991,7 @@ func wrapObservedStorage(inner storage.Storage, name string, driver string, obse
 	if observer == nil {
 		return inner
 	}
+	observer = bindStorageObserver(name, driver, observer)
 	if existing, ok := inner.(interface{ observed() *observedStorage }); ok {
 		wrapped := existing.observed()
 		wrapped.name = name

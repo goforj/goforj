@@ -111,16 +111,13 @@ func newCacheMetricKey(source string, event caches.CacheOpEvent) cacheMetricKey 
 // cacheReadOperationCount bounds the per-store lookup table to hit-labeled operations.
 const cacheReadOperationCount = 7
 
-// cacheReadSourceCount covers the App and the seven named runtime sources.
-const cacheReadSourceCount = 8
-
 // cacheStoreMetrics retains lazily resolved series for successful reads on one configured store.
 // Each slot represents one operation, source, and hit state.
 type cacheStoreMetrics struct {
 	manager *Manager
 	name    string
 	driver  cachecore.Driver
-	reads   [cacheReadOperationCount][cacheReadSourceCount][2]atomic.Pointer[operationMetricSeries]
+	reads   [cacheReadOperationCount][metricSourceSlotCount][2]atomic.Pointer[operationMetricSeries]
 }
 
 // BindCacheMetrics prepares a cache observer with the store and driver labels fixed at setup.
@@ -144,7 +141,7 @@ func (store *cacheStoreMetrics) record(ctx context.Context, event cache.CacheOpE
 		return
 	}
 	source := runtime.SourceFromContext(ctx)
-	index := cacheReadSourceIndex(source)
+	index := metricSourceSlot(source)
 	if index < 0 {
 		store.manager.recordCacheOperation(boundedMetricSourceLabel(source), caches.CacheOpEvent{Name: store.name, CacheOpEvent: event})
 		return
@@ -194,30 +191,6 @@ func cacheReadOperationIndex(operation string) int {
 		return 5
 	case "remember_json":
 		return 6
-	default:
-		return -1
-	}
-}
-
-// cacheReadSourceIndex leaves custom sources to the registry's existing source normalization.
-func cacheReadSourceIndex(source runtime.Source) int {
-	switch source {
-	case "", runtime.SourceApp:
-		return 0
-	case runtime.SourceCLI:
-		return 1
-	case runtime.SourceHTTP:
-		return 2
-	case runtime.SourceJobs:
-		return 3
-	case runtime.SourceScheduler:
-		return 4
-	case runtime.SourceEvents:
-		return 5
-	case runtime.SourceLighthouse:
-		return 6
-	case runtime.SourceStartup:
-		return 7
 	default:
 		return -1
 	}

@@ -1,6 +1,9 @@
 package metrics
 
 import (
+{{- if .ProjectComponents.Storage }}
+	"bytes"
+{{- end }}
 	"context"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Storage }}
@@ -10,6 +13,9 @@ import (
 	"database/sql"
 {{- end }}
 	"net/http"
+{{- if or .ProjectComponents.Scheduler .ProjectComponents.Storage }}
+	"sync"
+{{- end }}
 	"testing"
 	"time"
 
@@ -792,6 +798,54 @@ func TestRecordSchedulerJobTracksOutcomesAndDuration(t *testing.T) {
 	}
 }
 
+// TestRecordSchedulerJobReusesLifecycleSeries verifies concurrency, aliases, and lazy duration registration.
+func TestRecordSchedulerJobReusesLifecycleSeries(t *testing.T) {
+	manager := NewManagerForApp("app", Config{Scheduler: true})
+	ctx := runtime.WithSource(t.Context(), runtime.SourceScheduler)
+	labels := []gmetrics.Label{
+		{Key: "source", Value: "scheduler"},
+		{Key: "job_name", Value: "monitor:poll"},
+		{Key: "target_kind", Value: "handler"},
+	}
+	start := scheduler.JobEvent{Type: scheduler.JobStarted, Name: "monitor:poll", TargetKind: "handler"}
+	finished := start
+	finished.Type = scheduler.JobSucceeded
+	manager.RecordSchedulerJob(ctx, start)
+	manager.RecordSchedulerJob(ctx, finished)
+	manager.RecordSchedulerJob(ctx, scheduler.JobEvent{Type: "unknown lifecycle event"})
+	if len(manager.Registry().Snapshot().Histograms) != 0 || len(manager.schedulerSeries) != 2 {
+		t.Fatal("untimed or unknown events registered an unexpected series")
+	}
+
+	finished.Duration = time.Millisecond
+	const runs = 16
+	var workers sync.WaitGroup
+	for range runs {
+		workers.Go(func() {
+			manager.RecordSchedulerJob(ctx, start)
+			manager.RecordSchedulerJob(ctx, finished)
+		})
+	}
+	workers.Wait()
+	alias := finished
+	alias.Name = " monitor:poll "
+	alias.TargetKind = " HANDLER "
+	alias.Reason = " NA "
+	manager.RecordSchedulerJob(ctx, start)
+	manager.RecordSchedulerJob(ctx, alias)
+
+	if got := gaugeValueByLabels(t, manager, "scheduler.jobs.inflight", labels); got != 0 {
+		t.Fatalf("scheduler inflight = %d, want 0", got)
+	}
+	labels = append(labels, gmetrics.Label{Key: "status", Value: "succeeded"})
+	if got := histogramCountByLabels(t, manager, "scheduler.job.duration.by_job", labels); got != runs+1 {
+		t.Fatalf("scheduler duration count = %d, want %d", got, runs+1)
+	}
+	if got := len(manager.schedulerSeries); got != 3 {
+		t.Fatalf("resolved scheduler series = %d, want 3", got)
+	}
+}
+
 func TestRecordSchedulerJobUsesSourceLabelFromContext(t *testing.T) {
 	manager := NewManagerWithConfig(Config{Scheduler: true})
 	ctx := runtime.WithSource(context.Background(), runtime.SourceScheduler)
@@ -1017,6 +1071,73 @@ func TestRecordDatabasePoolStatsTracksSeries(t *testing.T) {
 
 
 {{ if .ProjectComponents.Storage }}
+// TestBoundStorageMetricsMatchesRegistryRecording covers lazy read slots and their fallback paths.
+func TestBoundStorageMetricsMatchesRegistryRecording(t *testing.T) {
+	baseline := NewManagerForApp("app", Config{Storage: true})
+	candidate := NewManagerForApp("app", Config{Storage: true})
+	ctx := t.Context()
+
+	for _, disk := range []string{"default", "public"} {
+		record := candidate.BindStorageMetrics(disk, "memory")
+		untimed := storages.StorageOpEvent{Disk: disk, Driver: "memory", Operation: "get"}
+		baseline.RecordStorageOperation(ctx, untimed)
+		record(ctx, untimed)
+
+		timed := untimed
+		timed.Duration = time.Microsecond
+		var workers sync.WaitGroup
+		for range 16 {
+			baseline.RecordStorageOperation(ctx, timed)
+			workers.Go(func() { record(ctx, timed) })
+		}
+		workers.Wait()
+		baseline.RecordStorageOperation(ctx, untimed)
+		record(ctx, untimed)
+
+		for _, source := range []runtime.Source{runtime.SourceHTTP, runtime.SourceJobs, runtime.SourceScheduler, "custom"} {
+			scoped := runtime.WithSource(ctx, source)
+			for _, operation := range []string{"get", "get_with_limit", "read_stream", "exists", "stat", "list", "list_page", "list_cursor_page", "put", " GET "} {
+				event := storages.StorageOpEvent{Disk: disk, Driver: "memory", Operation: operation, Duration: time.Microsecond}
+				for range 2 {
+					baseline.RecordStorageOperation(scoped, event)
+					record(scoped, event)
+				}
+			}
+		}
+
+		for _, event := range []storages.StorageOpEvent{
+			{Disk: disk, Driver: "memory", Operation: "get", Err: storage.ErrNotFound},
+			{Disk: disk, Driver: "local", Operation: "get", Duration: time.Millisecond},
+			{Disk: "another", Driver: "memory", Operation: "get", Duration: time.Millisecond},
+		} {
+			baseline.RecordStorageOperation(ctx, event)
+			record(ctx, event)
+		}
+	}
+
+	var expected, actual bytes.Buffer
+	if err := gmetrics.EncodePrometheus(&expected, baseline.Registry().Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if err := gmetrics.EncodePrometheus(&actual, candidate.Registry().Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(expected.Bytes(), actual.Bytes()) {
+		t.Fatal("bound Storage metrics changed the Prometheus payload")
+	}
+}
+
+// TestBindStorageMetricsRespectsDisabledMetrics verifies a bound observer honors the App toggle.
+func TestBindStorageMetricsRespectsDisabledMetrics(t *testing.T) {
+	manager := NewManagerForApp("app", Config{})
+	manager.BindStorageMetrics("default", "memory")(t.Context(), storages.StorageOpEvent{Disk: "default", Driver: "memory", Operation: "get", Duration: time.Microsecond})
+	for _, counter := range manager.Registry().Snapshot().Counters {
+		if counter.Descriptor.Name == "storage.operations" {
+			t.Fatal("disabled Storage metrics recorded a read")
+		}
+	}
+}
+
 // TestRecordStorageOperationTracksLabeledSeries verifies Storage metrics retain bounded dimensions.
 func TestRecordStorageOperationTracksLabeledSeries(t *testing.T) {
 	manager := NewManagerWithConfig(Config{Storage: true})
