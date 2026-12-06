@@ -119,7 +119,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		module  string
 		version string
 	}{
-		{module: "github.com/goforj/metrics", version: "v0.2.0"},
+		{module: "github.com/goforj/metrics", version: "v0.2.1"},
 		{module: "github.com/goforj/cache", version: "v0.6.0"},
 		{module: "github.com/goforj/cache/cachecore", version: "v0.6.0"},
 		{module: "github.com/goforj/cache/cachetest", version: "v0.6.0"},
