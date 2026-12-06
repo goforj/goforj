@@ -23,7 +23,7 @@ require (
 	github.com/goforj/env/v2 v2.6.1
 	github.com/goforj/execx v1.2.0
 	github.com/goforj/httpclient v0.2.0
-	github.com/goforj/queue v0.4.1
+	github.com/goforj/queue v0.5.0
 	github.com/goforj/storage v0.19.1
 	github.com/goforj/storage/driver/localstorage v0.19.1
 	github.com/goforj/storage/driver/s3storage v0.19.1

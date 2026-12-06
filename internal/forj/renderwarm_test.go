@@ -51,6 +51,8 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 		"github.com/goforj/str/v2 v2.0.1",
 		"github.com/klauspost/compress v1.20.5",
 		"github.com/labstack/echo/v5 v5.4.7",
+		"github.com/mattn/go-isatty v0.0.24",
+		"modernc.org/sqlite v1.63.0",
 	} {
 		if !strings.Contains(goMod, want) {
 			t.Fatalf("renderwarm should pin %q:\n%s", want, goMod)
