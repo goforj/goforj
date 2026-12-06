@@ -19,6 +19,17 @@ func CacheMetricsObserver(metricsManager *metrics.Manager) caches.Observer {
 		metricsManager.RecordCacheOperation(ctx, event)
 	})
 }
+
+// CacheObserver sends each operation to the enabled sinks through one callback.
+func CacheObserver(inspectManager *inspects.Manager, metricsManager *metrics.Manager) caches.Observer {
+	if !metricsManager.CacheEnabled() {
+		return CacheInspectObserver(inspectManager)
+	}
+	return caches.ObserverFunc(func(ctx context.Context, event caches.CacheOpEvent) {
+		inspectManager.RecordCacheEvent(ctx, cacheInspectEvent(event))
+		metricsManager.RecordCacheOperation(ctx, event)
+	})
+}
 {{- end }}
 
 // CacheInspectObserver records cache operations in the inspect timeline.

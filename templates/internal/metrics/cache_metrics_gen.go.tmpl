@@ -4,23 +4,35 @@ package metrics
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"strings"
 	"time"
 
-	"github.com/goforj/cache"
 	"{{.GoModuleName}}/internal/resources/caches"
+	"github.com/goforj/cache"
 )
 
-// cacheMetricLabelSet keeps cache metric dimensions consistent across counters and histograms.
-type cacheMetricLabelSet struct {
+// cacheMetricKeyBufferSize accommodates common keys without limiting label lengths.
+const cacheMetricKeyBufferSize = 128
+
+// cacheMetricKey omits the category because the normalized operation determines it.
+type cacheMetricKey struct {
 	Source    string
 	Name      string
 	Driver    string
 	Operation string
-	Category  string
 	Status    string
 	HitLabel  string
+}
+
+// appendTo serializes a cache key without constraining the label values.
+func (key cacheMetricKey) appendTo(buffer []byte) []byte {
+	for _, label := range [...]string{key.Source, key.Name, key.Driver, key.Operation, key.Status, key.HitLabel} {
+		buffer = binary.AppendUvarint(buffer, uint64(len(label)))
+		buffer = append(buffer, label...)
+	}
+	return buffer
 }
 
 // CacheEnabled reports whether Cache metrics are enabled for this runtime.
@@ -33,42 +45,59 @@ func (m *Manager) RecordCacheOperation(ctx context.Context, event caches.CacheOp
 	if !m.CacheEnabled() {
 		return
 	}
-	labels := m.cacheMetricLabels(ctx, event)
-	series := m.cacheMetricsFor(labels, event.Duration)
+	key := m.cacheMetricKeyFor(ctx, event)
+	series := m.cacheMetricsFor(key, event)
 	series.operations.Inc()
 	if event.Duration > 0 {
 		series.latency.ObserveDuration(event.Duration)
 	}
 }
 
-// cacheMetricsFor reuses series handles so repeated cache operations avoid allocating label keys.
-func (m *Manager) cacheMetricsFor(labels cacheMetricLabelSet, duration time.Duration) operationMetricSeries {
-	if cached, ok := m.cacheSeries.Load(labels); ok {
+// cacheMetricsFor looks up established series before normalizing the cache operation metadata.
+func (m *Manager) cacheMetricsFor(key cacheMetricKey, event caches.CacheOpEvent) operationMetricSeries {
+	var scratch [cacheMetricKeyBufferSize]byte
+	if cached, ok := m.cacheSeries.Load(string(key.appendTo(scratch[:0]))); ok {
 		return cached.(operationMetricSeries)
 	}
-	series := operationMetricSeries{
-		operations: m.cacheOperations.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, labels.Category, labels.Status, labels.HitLabel),
+	return m.resolveCacheMetrics(key, event)
+}
+
+// resolveCacheMetrics stores only canonical keys so input variants share the same instruments.
+func (m *Manager) resolveCacheMetrics(key cacheMetricKey, event caches.CacheOpEvent) operationMetricSeries {
+	labels := key
+	labels.Name = cacheNameLabel(key.Name)
+	labels.Driver = cacheDriverLabel(key.Driver)
+	labels.Operation = cacheOperationLabel(key.Operation)
+	labels.HitLabel = cacheHitLabel(labels.Operation, event.Hit, event.Err)
+	if labels != key {
+		var scratch [cacheMetricKeyBufferSize]byte
+		if cached, ok := m.cacheSeries.Load(string(labels.appendTo(scratch[:0]))); ok {
+			return cached.(operationMetricSeries)
+		}
 	}
-	if duration <= 0 {
+	category := cacheCategoryLabel(labels.Operation)
+	series := operationMetricSeries{
+		operations: m.cacheOperations.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, category, labels.Status, labels.HitLabel),
+	}
+	if event.Duration <= 0 {
 		return series
 	}
-	series.latency = m.cacheOperationLatency.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, labels.Category)
-	cached, _ := m.cacheSeries.LoadOrStore(labels, series)
+	series.latency = m.cacheOperationLatency.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, category)
+	var scratch [cacheMetricKeyBufferSize]byte
+	cached, _ := m.cacheSeries.LoadOrStore(string(labels.appendTo(scratch[:0])), series)
 	return cached.(operationMetricSeries)
 }
 
-// cacheMetricLabels normalizes Cache operation dimensions into bounded metric labels.
-func (m *Manager) cacheMetricLabels(ctx context.Context, event caches.CacheOpEvent) cacheMetricLabelSet {
-	labels := cacheMetricLabelSet{
+// cacheMetricKeyFor describes the operation metadata supplied by the cache observer.
+func (m *Manager) cacheMetricKeyFor(ctx context.Context, event caches.CacheOpEvent) cacheMetricKey {
+	return cacheMetricKey{
 		Source:    m.metricSource(ctx),
-		Name:      cacheNameLabel(event.Name),
-		Driver:    cacheDriverLabel(string(event.Driver)),
-		Operation: cacheOperationLabel(event.Operation),
+		Name:      event.Name,
+		Driver:    string(event.Driver),
+		Operation: event.Operation,
 		Status:    cacheStatusLabel(event.Err),
+		HitLabel:  cacheHitLabel(event.Operation, event.Hit, event.Err),
 	}
-	labels.Category = cacheCategoryLabel(labels.Operation)
-	labels.HitLabel = cacheHitLabel(labels.Operation, event.Hit, event.Err)
-	return labels
 }
 
 // cacheNameLabel supplies a stable label for the default Cache store.
