@@ -4,9 +4,7 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-## Unreleased
-
-These changes are available on the development branch.
+## v0.45.0
 
 ### Internal resource packages
 
