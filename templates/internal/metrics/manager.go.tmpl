@@ -1214,17 +1214,6 @@ type eventHandlerMetricLabelSet struct {
 	Topic   string
 	Handler string
 }
-{{- end }}
-
-{{- if .ProjectComponents.Mail }}
-// mailMetricLabelSet contains bounded Mail dimensions for metric instruments.
-type mailMetricLabelSet struct {
-	Source string
-	Name   string
-	Driver string
-	Status string
-	Reason string
-}
 
 // eventPublishMetrics groups the instruments updated by a successful timed publication.
 type eventPublishMetrics struct {
@@ -1237,6 +1226,17 @@ type eventDeliveryMetrics struct {
 	inflight *gmetrics.Gauge
 	total    *gmetrics.Counter
 	latency  *gmetrics.Histogram
+}
+{{- end }}
+
+{{- if .ProjectComponents.Mail }}
+// mailMetricLabelSet contains bounded Mail dimensions for metric instruments.
+type mailMetricLabelSet struct {
+	Source string
+	Name   string
+	Driver string
+	Status string
+	Reason string
 }
 
 // MailSendMetricEvent contains the bounded Mail operation data recorded by the observer seam.
