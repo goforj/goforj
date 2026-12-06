@@ -1,8 +1,66 @@
 # Upgrade Notes
 
-Review the notes for the changes you are adopting before upgrading an existing project.
+Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) for the upgrade workflow. Review the release notes for every version you adopt and use the copy of this file at your target tag.
 
-## Unreleased
+<!-- When cutting a release, move the notes that ship with it under its version heading. -->
+
+## v0.45.0
+
+### Internal resource packages
+
+New Projects put configured resource packages under `internal/resources`. For example, import `example.com/shop/internal/resources/caches` for the Cache manager. Import `example.com/shop/internal/resources/eventbus` for the configured event bus. Domain events and subscribers can live in `internal/events` or their owning domain packages.
+
+GoForj v0.44.1 is the last release that renders the flat resource layout. Keep that CLI pin while preparing an existing Project for the layout upgrade. If its generated makers predate v0.44.1, review your changes and render the Project with that release first. The new CLI requires migration before `forj build`, `forj dev`, `forj render`, or `forj generate` can refresh a flat layout.
+
+Stop the App and dev watcher. Run `forj resources:migrate --diff` from the Project root with the target CLI. Review the source diff and resolve any ownership conflicts. Run `forj resources:migrate --apply` to publish the changes. The CLI builds the staged Go project and compiles its tests before publication. It prepares missing scaffold frontend embeds in staging. Run the normal App build after migration to produce the frontend assets.
+
+The migration stops if a package split could change the order of initialization in retained source. Move the indicated initialization into a separate application package and rerun the preview. If the Project has a `go.work` file, the staged build also checks its workspace modules. Keep `GOWORK=off` if you build in module mode.
+
+If publication is interrupted, wait for the applying process to stop, then run `forj resources:migrate --recover` from the Project root. Recovery checks the current and saved file states before restoring the original layout. Physical database, queue, cache, search, and storage data keep their existing locations.
+
+Removing an App preserves shared Mail and database packages for existing Project code. App-local registration and Wire files retire with the App.
+
+## v0.44.1
+
+### Web middleware imports
+
+GoForj uses Web v0.8.0. In application-owned Go files, import `github.com/goforj/web/middleware` and use the `middleware` qualifier. Render the Project to update framework-owned HTTP files, then run `go test ./...`. [GoForj v0.44.1 release](https://github.com/goforj/goforj/releases/tag/v0.44.1)
+
+## v0.43.1
+
+### Customized App launchers
+
+Standalone commands can stay under `cmd/`. If `forj render --plan` reports a conflict at `cmd/<name>/main.go`, that path belongs to a configured or discovered App. GoForj stops before rendering or removing the App. Move custom startup code into the App's registration or lifecycle files. If a standalone command shares the App's name, rename the command before rendering again.
+
+## v0.43.0
+
+### Cache and Events operations take context
+
+GoForj uses Cache v0.6.0 and Events v0.3.0. Pass context directly to cache operations and event calls. For example, use `app.Cache().GetString(ctx, key)` and `app.Events().Default().Publish(ctx, event)`. Lock acquisition and release also take context.
+
+Run `forj render` to refresh framework-managed code, then update application-owned calls and test doubles. When regenerating Events, GoForj updates the original event transport scaffold. If you customized that file, update its bus methods and forward the caller context to the Events library.
+
+### Queue dispatch takes context
+
+Pass the caller's context to `app.Queues().Dispatch(ctx, job)` or a named Queue's `Dispatch(ctx, job)`. Generated Queue managers send trace metadata to the worker and continue to use legacy delivery envelopes while producers and workers roll forward. Shut down old SQL workers before starting new SQL workers. Follow the [Queue delivery migration guide](https://github.com/goforj/queue/blob/main/docs/direct-delivery-migration.md) for driver-specific rollout steps.
+
+## v0.42.0
+
+### Go 1.27 and the outbound HTTP client
+
+Install Go 1.27 or newer before upgrading the CLI and rebuilding generated apps. GoForj now uses `github.com/goforj/httpclient` v0.2.0, which uses Go 1.27 generic methods for typed responses.
+
+Refresh the generated health command and demo monitoring code with `forj render` and rebuild. Application-owned code can migrate separately. To adopt httpclient in an app, pass the caller's context as the first argument, for example `client.Get[Order](ctx, path)`. See the [httpclient migration guide](https://github.com/goforj/httpclient/blob/main/docs/migration/from-httpx.md) for package-level calls and existing Httpx versions.
+
+## v0.41.0
+
+### Storage operations take a context
+
+GoForj v0.41.0 pins the Storage modules to v0.15.0. If your Project pins Storage modules directly, update them together. Pass the caller's context to each operation, such as `disk.Get(ctx, path)` and `disk.Put(ctx, path, contents)`. Replace calls to `disk.WithContext(ctx)` with a context argument on the operation. Constructors and file counting use `storage.Build(ctx, cfg)` and `storage.CountFiles(ctx, disk, path)`. Object streaming uses `OpenObject`, `PutObject`, and `WalkObjects` with the context as the first argument. For logical paths, pass the generated disk to `storage.ReadStream`, `storage.WriteStream`, or `storage.GetWithLimit`. Check driver support in the [Storage reference](https://github.com/goforj/storage#streaming).
+
+Refresh framework-managed storage providers with `forj render` and rebuild. Update application-owned calls, custom drivers, and test doubles to the new signatures.
+
+## v0.37.0
 
 ### Contextual application logs in Grafana
 
@@ -14,7 +72,7 @@ Alloy now receives both signals on the existing host ports `14318` and `14317`, 
 
 Explicit `OTEL_LOGS_EXPORTER=none` keeps logs local to existing outputs. Remote logs require `OTEL_LOGS_EXPORTER=otlp` or `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`; an existing generic trace endpoint does not silently enable remote log export. Production, staging, and tests have no automatic log destination. `OTEL_SDK_DISABLED=true` disables both signals.
 
-OpenTelemetry API and SDK pins move from 1.45 to 1.47 for the stable Logs API and SDK. Their minimum Go requirement remains compatible with GoForj's Go 1.26 minimum. The generated logging README documents bounded batching, dropped-record behavior, flush deadlines, and the application's responsibility for exported log contents.
+OpenTelemetry API and SDK pins move from 1.45 to 1.47 for the stable Logs API and SDK. They require Go 1.26 or newer. The generated logging README documents bounded batching, dropped-record behavior, flush deadlines, and the application's responsibility for exported log contents.
 
 Standard `OTEL_BLRP_*` settings tune the queue, batch size, export interval, and timeout without editing generated code. The local Loki configuration leaves room for the bridge's bounded nested metadata, avoiding rejection by Loki's smaller upstream defaults.
 
@@ -25,6 +83,8 @@ Projects with Grafana, Observability, and Docker now render Tempo, a provisioned
 With `APP_ENV=local` and that profile active, apps send traces to Tempo automatically. Explicit OTLP endpoint settings keep their existing destination, and `OTEL_TRACES_EXPORTER=none` keeps export disabled. Staging, production, and test processes have no automatic destination. This is a local runtime behavior change for existing Grafana projects after regeneration, not an API or persisted-data migration.
 
 Tempo adds host ports `13200` (query), `14317` (OTLP gRPC), and `14318` (OTLP HTTP). Override them with `TEMPO_HTTP_PORT`, `TEMPO_OTLP_GRPC_PORT`, and `TEMPO_OTLP_HTTP_PORT`; host apps follow the ingestion overrides automatically. Trace data lives in a separate named Docker volume. Existing metrics and Lighthouse storage are unchanged.
+
+## v0.36.0
 
 ### Lighthouse tracing uses OpenTelemetry
 
@@ -39,7 +99,6 @@ Malformed OTLP endpoint URLs, header names, or percent-encoding now fail constru
 OTel head sampling now governs whether an execution is recorded, including inherited remote sampling decisions. Lighthouse's sample rate, capacity, and connection gate only reduce its local enrichment and retention. Nested `Begin` calls create independently finished child executions; retain the returned context and pair each call with `Finish`. Standard custom spans use normal OTel APIs.
 
 This change adds HTTP propagation and tracing for existing runtime boundaries. Queue and event transports do not yet carry standard trace metadata across brokers. Prometheus metrics and existing logging contracts continue independently.
-
 
 ### Swagger terminology is now OpenAPI
 

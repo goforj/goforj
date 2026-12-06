@@ -111,7 +111,7 @@ var dbIntegrationVariantSpecs = map[string]dbIntegrationVariantSpec{
 			"DB_DATABASE_INTEGRATION": "db",
 			"DB_USERNAME_INTEGRATION": "user",
 			"DB_PASSWORD_INTEGRATION": "password",
-			"TZ":                      "America/Los_Angeles",
+			"APP_TZ":                  "America/Los_Angeles",
 		},
 	},
 	"postgres": {
@@ -130,7 +130,7 @@ var dbIntegrationVariantSpecs = map[string]dbIntegrationVariantSpec{
 			"DB_DATABASE_INTEGRATION": "app",
 			"DB_USERNAME_INTEGRATION": "postgres",
 			"DB_PASSWORD_INTEGRATION": "postgres",
-			"TZ":                      "America/Los_Angeles",
+			"APP_TZ":                  "America/Los_Angeles",
 		},
 	},
 	"sqlite": {
@@ -539,7 +539,7 @@ func renderedIntegrationSteps(tag, target string) ([]integrationStep, error) {
 		{name: "auth", args: []string{"go", "test", "./internal/auth", "-tags=integration," + tag}},
 		{name: "makecmd", args: []string{"go", "test", "./internal/makecmd", "-tags=integration," + tag}},
 		{name: "migrations", args: []string{"go", "test", "./migrations", "-tags=integration," + tag}},
-		{name: "database", args: []string{"go", "test", "./internal/database", "-tags=integration," + tag}},
+		{name: "database", args: []string{"go", "test", "./internal/resources/database", "-tags=integration," + tag}},
 	}
 	target = str.Of(target).ToLower().Trim().String()
 	if target == "modelgen" {
@@ -634,7 +634,7 @@ func (cmd *TestIntegrationCmd) runRenderedVariant(executor integrationExecutor, 
 
 // applyRenderedIntegrationEnvironment publishes service-level test overrides before containers start.
 func applyRenderedIntegrationEnvironment(projectDir string, testEnv map[string]string) error {
-	timezone := testEnv["TZ"]
+	timezone := testEnv["APP_TZ"]
 	if timezone == "" {
 		return nil
 	}
@@ -642,7 +642,7 @@ func applyRenderedIntegrationEnvironment(projectDir string, testEnv map[string]s
 	// database assertions verify the generated session contract directly.
 	return testkit.ReplaceOrAppendEnvValues(
 		[]string{filepath.Join(projectDir, ".env")},
-		map[string]string{"TZ": timezone},
+		map[string]string{"APP_TZ": timezone},
 	)
 }
 

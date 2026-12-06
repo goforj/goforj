@@ -337,7 +337,7 @@ apps:
 func newGenerationCacheProject(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "caches"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "caches"), 0o755); err != nil {
 		t.Fatalf("mkdir cache package: %v", err)
 	}
 	return root
@@ -354,7 +354,7 @@ func writeGenerationEnvironmentFile(t *testing.T, root string, name string, cont
 // readGeneratedCacheManager reads the artifact whose imports encode the compiled driver manifest.
 func readGeneratedCacheManager(t *testing.T, root string) string {
 	t.Helper()
-	contents, err := os.ReadFile(filepath.Join(root, "internal", "caches", "manager_gen.go"))
+	contents, err := os.ReadFile(filepath.Join(root, "internal", "resources", "caches", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read generated cache manager: %v", err)
 	}

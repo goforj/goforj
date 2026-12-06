@@ -2,20 +2,17 @@
   <div class="flex max-w-[min(52vw,720px)] items-center gap-2 overflow-x-auto whitespace-nowrap">
     <span
       v-if="agentGroups.length === 0"
-      class="inline-flex min-w-max items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs text-muted-foreground"
+      class="inline-flex min-w-max items-center gap-1.5 rounded-md border border-divider px-2 py-1 font-mono text-[11px] text-muted-foreground"
     >
       No agents
     </span>
     <span
       v-for="group in agentGroups"
       :key="group.key"
-      class="inline-flex min-w-max items-center gap-1.5 rounded-full border border-border px-2.5 py-1 text-xs"
+      class="inline-flex min-w-max items-center gap-2 rounded-md border border-divider px-2 py-1 font-mono text-[11px]"
       :title="groupTooltip(group)"
     >
-      <span
-        class="inline-flex h-2 w-2 rounded-full"
-        :class="group.stale ? 'bg-amber-400/70' : 'bg-emerald-400/80'"
-      ></span>
+      <span v-if="group.stale" class="text-chart-4">Stale</span>
       <span class="text-muted-foreground">{{ group.label }}</span>
       <span
         v-if="group.count > 1"

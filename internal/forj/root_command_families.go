@@ -37,17 +37,19 @@ func NewProjectAuthoringCommands(appLogger *logger.AppLogger, renderer *ProjectR
 
 // buildCommands carries commands that compile GoForj or prepare build artifacts.
 type buildCommands struct {
-	build       build.Cmd
-	apiIndex    apiindex.Cmd
-	buildBinary BuildBinaryCmd
+	build           build.Cmd
+	apiIndex        apiindex.Cmd
+	validateOpenAPI apiindex.ValidateOpenAPICmd
+	buildBinary     BuildBinaryCmd
 }
 
 // NewBuildCommands constructs the build family around one API index runner.
 func NewBuildCommands(appLogger *logger.AppLogger, runner *apiindex.Runner) *buildCommands {
 	return &buildCommands{
-		build:       *build.NewCmd(appLogger, runner),
-		apiIndex:    *apiindex.NewCmd(runner),
-		buildBinary: *NewBuildBinaryCmd(appLogger),
+		build:           *build.NewCmd(appLogger, runner),
+		apiIndex:        *apiindex.NewCmd(runner),
+		validateOpenAPI: *apiindex.NewValidateOpenAPICmd(build.ActiveApp),
+		buildBinary:     *NewBuildBinaryCmd(appLogger),
 	}
 }
 

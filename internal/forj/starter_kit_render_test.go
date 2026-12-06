@@ -10,6 +10,7 @@ import (
 
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectlayout"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -113,7 +114,7 @@ func TestScaffoldStarterKitPreservesExistingFrontendFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Vue starter package: %v", err)
 	}
-	for _, expected := range []string{"@internationalized/date", "@lucide/vue", `"vite":`, `"vue-router": "^5.4.0"`, `"zod": "^4.6.7"`} {
+	for _, expected := range []string{"@internationalized/date", "@lucide/vue", `"vite":`, `"vue-router": "^5.5.1"`, `"zod": "^4.6.7"`} {
 		if !strings.Contains(string(packageJSON), expected) {
 			t.Errorf("Vue starter package omitted %q:\n%s", expected, packageJSON)
 		}
@@ -490,7 +491,7 @@ func TestScaffoldTemplHTMXStarterKit(t *testing.T) {
 			t.Fatalf("templ starter missing frontend styling marker %q", expected)
 		}
 	}
-	for _, expected := range []string{`"basecoat-css": "^1.1.0"`, `sidebar?.toggle?.()`, `toaster?.toast?.({`, `"htmx:historyRestore"`, `initAll({ force: true })`, `boot(document, { force: true })`} {
+	for _, expected := range []string{`"basecoat-css": "^1.3.0"`, `sidebar?.toggle?.()`, `toaster?.toast?.({`, `"htmx:historyRestore"`, `initAll({ force: true })`, `boot(document, { force: true })`} {
 		if !strings.Contains(string(packageJSON)+"\n"+string(frontendSource), expected) {
 			t.Fatalf("templ starter missing Basecoat 1 migration marker %q", expected)
 		}
@@ -747,9 +748,7 @@ func TestFrontendDistPlaceholderUsesNamedApps(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join("cmd", "customer-portal"), 0o755); err != nil {
 		t.Fatalf("mkdir named app entrypoint: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join("cmd", "customer-portal", "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write named app entrypoint: %v", err)
-	}
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "customer-portal", "main.go"))
 
 	renderer := &ProjectRenderer{
 		workspace: currentProjectRenderWorkspace(t),

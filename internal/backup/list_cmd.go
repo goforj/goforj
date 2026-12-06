@@ -18,7 +18,7 @@ func (*ListCmd) Signature() string { return `name:"backup:list" help:"List datab
 
 // Run lists completed backup sets in newest-first order.
 func (c *ListCmd) Run() error {
-	if repository, err := ConfiguredBackupRepository(); err != nil {
+	if repository, err := ConfiguredBackupRepository(context.Background()); err != nil {
 		return err
 	} else if repository != nil {
 		names, err := repository.List(context.Background(), "")

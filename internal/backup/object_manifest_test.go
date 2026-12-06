@@ -16,11 +16,11 @@ func (fakeObjectLister) ListObjects(context.Context, string) ([]ObjectInfo, erro
 }
 
 func TestStorageObjectListerBuildsInventoryFromAStorageDisk(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := disk.Put("uploads/avatar.txt", []byte("avatar")); err != nil {
+	if err := disk.Put(context.Background(), "uploads/avatar.txt", []byte("avatar")); err != nil {
 		t.Fatal(err)
 	}
 	manifest, err := BuildObjectManifest(context.Background(), StorageObjectLister{Disk: disk}, "uploads")

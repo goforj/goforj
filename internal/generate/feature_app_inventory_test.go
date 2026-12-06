@@ -90,7 +90,7 @@ func TestFeatureGenerationOmitsDisabledAndRemovedConventionalApps(t *testing.T) 
 	if strings.Contains(manager, `"REPORTS":`) || strings.Contains(manager, `"MISSING":`) || strings.Contains(accessors, "Disabled()") || strings.Contains(accessors, "Stale()") {
 		t.Fatal("disabled or nonexistent App overlay retained")
 	}
-	if err := os.RemoveAll(filepath.Join(root, "cmd", "billing")); err != nil {
+	if err := os.Remove(filepath.Join(root, "app", "billing", "wire")); err != nil {
 		t.Fatal(err)
 	}
 	generate()
@@ -107,11 +107,7 @@ func featureInventoryProject(t *testing.T, appConfig string, apps ...string) str
 		t.Fatal(err)
 	}
 	for _, app := range apps {
-		dir := filepath.Join(root, "cmd", app)
-		if err := os.MkdirAll(dir, 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0600); err != nil {
+		if err := os.MkdirAll(filepath.Join(root, "app", app, "wire"), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}

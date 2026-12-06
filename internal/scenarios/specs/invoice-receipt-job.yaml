@@ -30,7 +30,7 @@ steps:
                 "encoding/json"
                 "fmt"
 
-                "example.com/invoiceeval/internal/queues"
+                "example.com/invoiceeval/internal/resources/queues"
                 "github.com/goforj/queue"
         )
 
@@ -59,7 +59,7 @@ steps:
                 if err != nil {
                         return err
                 }
-                _, err = job.queues.WithContext(ctx).Dispatch(queue.NewJob(ReceiptJobTypeName).Payload(body))
+                _, err = job.queues.Dispatch(ctx, queue.NewJob(ReceiptJobTypeName).Payload(body))
                 return err
         }
 

@@ -15,7 +15,7 @@
       - --host-port=0.0.0.0:8085
       - --project=${EVENTS_PROJECT_ID:-goforj-local}
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
     ports:
       - ${DEV_SERVICE_IP_ADDRESS:-127.0.0.1}:${PUBSUB_PORT:-8085}:8085
     healthcheck:

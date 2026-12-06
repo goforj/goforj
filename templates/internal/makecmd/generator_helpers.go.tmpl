@@ -197,7 +197,10 @@ func writeGeneratorGoLinesIfChanged(path string, original []string, updated []st
 }
 
 func removeGeneratedFile(path string, dryRun bool) error {
-	if _, err := os.Stat(path); err != nil {
+if err := validateBehaviorDestination(path); err != nil {
+		return err
+	}
+if _, err := os.Stat(path); err != nil {
 		if os.IsNotExist(err) {
 			console.Infof("No generated file found: %s", path)
 			return nil
@@ -686,4 +689,45 @@ func insertAfterMarkerIfMissing(lines []string, marker string, insert string) []
 		}
 	}
 	return lines
+}
+
+// validateBehaviorDestination keeps application makers out of the configured dependency namespace.
+func validateBehaviorDestination(destination string) error {
+    root, err := filepath.EvalSymlinks(".")
+    if err != nil {
+        return err
+    }
+    root, err = filepath.Abs(root)
+    if err != nil {
+        return err
+    }
+    namespace := filepath.Join(root, "internal", "resources")
+    if resolved, err := filepath.EvalSymlinks(namespace); err == nil {
+        namespace = resolved
+    } else if !os.IsNotExist(err) {
+        return err
+    }
+    absolute, err := filepath.Abs(destination)
+    if err != nil {
+        return err
+    }
+    for current := absolute; ; current = filepath.Dir(current) {
+        if resolved, err := filepath.EvalSymlinks(current); err == nil {
+            remainder, err := filepath.Rel(current, absolute)
+            if err != nil {
+                return err
+            }
+            relative, err := filepath.Rel(namespace, filepath.Join(resolved, remainder))
+            if err == nil && filepath.IsLocal(relative) {
+                return fmt.Errorf("application source belongs in a domain package under internal, outside internal/resources: %s", destination)
+            }
+            break
+        } else if !os.IsNotExist(err) {
+            return err
+        }
+        if current == filepath.Dir(current) {
+            break
+        }
+    }
+    return nil
 }

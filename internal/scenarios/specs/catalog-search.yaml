@@ -1,5 +1,6 @@
 schema_version: 2
 id: catalog-search
+evaluation_only: true
 title: Portable Catalog Search
 description: Add lexical catalog search with category filtering, stable pages, and visible updates.
 depends_on: [catalog-search-domain]
@@ -50,7 +51,7 @@ steps:
                 "context"
                 "fmt"
                 "github.com/goforj/search"
-                "example.com/invoiceeval/internal/searches"
+                "example.com/invoiceeval/internal/resources/searches"
         )
 
         // Service indexes already committed records and queries their rebuildable projection.
@@ -97,7 +98,7 @@ steps:
 
         import (
                 "context"
-                "example.com/invoiceeval/internal/searches"
+                "example.com/invoiceeval/internal/resources/searches"
                 "github.com/goforj/search"
                 "path/filepath"
                 "testing"

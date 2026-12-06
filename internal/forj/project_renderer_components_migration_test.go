@@ -55,7 +55,7 @@ render:
 	if renderer.config.Render.Components != want.WithResolvedDependencies() {
 		t.Fatalf("effective render components were not restored: %#v", renderer.config.Render.Components)
 	}
-	if _, err := os.Stat(filepath.Join(root, "internal", "mail", "manager_gen.go")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "internal", "resources", "mail", "manager_gen.go")); err != nil {
 		t.Fatalf("resolved mail dependency was not rendered: %v", err)
 	}
 }

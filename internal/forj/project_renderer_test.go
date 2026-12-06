@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/goforj/goforj/internal/coredeps"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 	"gopkg.in/yaml.v3"
 )
@@ -34,9 +35,7 @@ func TestProjectRendererExplicitRootScopesDiscoveryAndPublication(t *testing.T) 
 		filepath.Join(projectRoot, "cmd", "worker", "main.go"),
 		filepath.Join(sentinelRoot, "cmd", "intruder", "main.go"),
 	} {
-		if err := os.WriteFile(path, []byte("package main\n"), 0o644); err != nil {
-			t.Fatalf("write fixture %s: %v", path, err)
-		}
+		testkit.WriteAppLauncher(t, path)
 	}
 
 	renderer := unitProjectRenderer(t)
@@ -51,10 +50,10 @@ func TestProjectRendererExplicitRootScopesDiscoveryAndPublication(t *testing.T) 
 		t.Fatalf("Render error exposed physical root instead of logical path: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(projectRoot, "internal", "caches", "README.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(projectRoot, "internal", "resources", "caches", "README.md")); err != nil {
 		t.Fatalf("rooted Cache publication missing: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(sentinelRoot, "internal", "caches", "README.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(sentinelRoot, "internal", "resources", "caches", "README.md")); !os.IsNotExist(err) {
 		t.Fatalf("sentinel cwd received renderer output: %v", err)
 	}
 	metadata := renderer.workspace.runtimeAppMetadataForRender(renderer.config)
@@ -809,9 +808,7 @@ func TestRunWireGenerateRunsAppDirsInParallel(t *testing.T) {
 			t.Fatalf("mkdir %s: %v", path, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(root, "cmd", "billing", "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write billing main: %v", err)
-	}
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd", "billing", "main.go"))
 	t.Chdir(t.TempDir())
 
 	toolsDir := t.TempDir()
@@ -867,8 +864,8 @@ func TestRuntimeAppMetadataUsesCompiledAppOrder(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(originalWD) }()
 
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "customer-portal", "main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "customer-portal", "main.go"))
 
 	components := project.Components{CLI: true, WebAPI: true}
 	config := &project.Config{Render: project.RenderConfig{Components: components}}
@@ -900,7 +897,7 @@ func TestRuntimeAppMetadataUsesStableConfiguredAppComponents(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(originalWD) }()
 
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
 	config := &project.Config{
 		Render: project.RenderConfig{Components: project.Components{CLI: true}},
 		Apps: map[string]project.AppConfig{
@@ -994,7 +991,7 @@ func TestRenderExpandsDefaultMigrationsWhenNamedAppExists(t *testing.T) {
 	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.down.sql"), "-- down\n")
 	writeProjectRendererTestFile(t, filepath.Join("migrations", "analytics", "2026_01_02_000001_create_reports.up.sql"), "-- up\n")
 	writeProjectRendererTestFile(t, filepath.Join("migrations", "analytics", "2026_01_02_000001_create_reports.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
+	writeProjectRendererTestFile(t, filepath.Join("app", "billing", "root_cmd.go"), "package billingapp\n")
 
 	renderer := unitProjectRenderer(t)
 	if err := renderer.Render(ComponentRenderInput{renderAll: true}); err != nil {
@@ -1335,7 +1332,7 @@ func projectRendererMigrationWorkspace(t *testing.T, appNames ...string) project
 		t.Fatalf("resolve migration workspace: %v", err)
 	}
 	for _, appName := range appNames {
-		writeProjectRendererTestFile(t, workspace.path("cmd", appName, "main.go"), "package main\n")
+		testkit.WriteAppLauncher(t, workspace.path("cmd", appName, "main.go"))
 	}
 	return workspace
 }
@@ -2655,7 +2652,7 @@ func TestCoreModulesNeedingSyncPreservesNewerMinimums(t *testing.T) {
 		{name: "newer minimum", module: "golang.org/x/net", current: "v0.62.0", desired: "v0.61.0"},
 		{name: "newer prerelease", module: "golang.org/x/net", current: "v0.62.0-rc.1", desired: "v0.61.0"},
 		{name: "replacement", module: "golang.org/x/net", current: "v0.58.0", desired: "v0.61.0", replacement: "\nreplace golang.org/x/net => ../net\n"},
-		{name: "exact framework pin", module: "github.com/goforj/web", current: "v0.7.0", desired: "v0.6.2", pending: true},
+		{name: "exact framework pin", module: "github.com/goforj/web", current: "v0.8.0", desired: "v0.7.0", pending: true},
 		{name: "missing minimum", module: "golang.org/x/net", desired: "v0.61.0", pending: true},
 		{name: "older Echo minimum", module: "github.com/labstack/echo/v5", current: "v5.2.0", desired: "v5.4.0", pending: true},
 		{name: "equal Echo minimum", module: "github.com/labstack/echo/v5", current: "v5.4.0", desired: "v5.4.0"},

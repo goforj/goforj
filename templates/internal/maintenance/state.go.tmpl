@@ -2,6 +2,7 @@ package maintenance
 
 import (
 	{{- if .ProjectComponents.Cache }}
+	"context"
 	"crypto/sha256"
 	{{- end }}
 	"fmt"
@@ -15,7 +16,7 @@ import (
 {{- end }}
 	"github.com/goforj/env/v2"
 {{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 )
 
@@ -52,7 +53,7 @@ type stateSnapshot struct {
 // NewState builds the configured maintenance backend.
 //
 // APP_MAINTENANCE_DRIVER selects the maintenance mechanism. When it is cache,
-// APP_MAINTENANCE_STORE selects one of the named stores generated under internal/caches;
+// APP_MAINTENANCE_STORE selects one of the named stores generated under internal/resources/caches;
 // the selected store keeps its own CACHE_* driver and connection configuration.
 func NewState() (*State, error) {
 	driver := strings.ToLower(strings.TrimSpace(env.Get("APP_MAINTENANCE_DRIVER", driverMemory)))
@@ -68,6 +69,11 @@ func NewState() (*State, error) {
 	default:
 		return nil, fmt.Errorf("maintenance: unsupported driver %q; expected memory or cache", driver)
 	}
+}
+
+// NewMemoryState supplies isolated maintenance state for in-process application tests.
+func NewMemoryState() *State {
+	return &State{driver: driverMemory}
 }
 
 {{- if .ProjectComponents.Cache }}
@@ -124,7 +130,7 @@ func (s *State) Enabled() (bool, error) {
 		return snapshot.enabled, snapshot.err
 	}
 {{- if .ProjectComponents.Cache }}
-	value, found, err := s.store.GetString(s.cacheKey())
+	value, found, err := s.store.GetString(context.Background(), s.cacheKey())
 	if err != nil {
 		s.snapshot.Store(&stateSnapshot{err: err, checkedAt: time.Now()})
 		return false, err
@@ -144,7 +150,7 @@ func (s *State) Enable() error {
 		return nil
 	}
 {{- if .ProjectComponents.Cache }}
-	if err := s.store.SetString(s.cacheKey(), "enabled", maintenanceCacheTTL); err != nil {
+	if err := s.store.SetString(context.Background(), s.cacheKey(), "enabled", maintenanceCacheTTL); err != nil {
 		return err
 	}
 	s.invalidate(true)
@@ -161,7 +167,7 @@ func (s *State) Disable() error {
 		return nil
 	}
 {{- if .ProjectComponents.Cache }}
-	if err := s.store.Delete(s.cacheKey()); err != nil {
+	if err := s.store.Delete(context.Background(), s.cacheKey()); err != nil {
 		return err
 	}
 	s.invalidate(false)

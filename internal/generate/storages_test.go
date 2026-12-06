@@ -17,8 +17,8 @@ func TestGenerateStorageFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	t.Setenv("STORAGE_AVATARS_DRIVER", "local")
 	t.Setenv("STORAGE_AVATARS_ROOT", "storage/app/avatars")
 
-	root := mustTempGeneratedModuleRoot(t, "forj-storage-generation-*", filepath.Join("internal", "storages"))
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storagegeneration", []string{"github.com/goforj/storage", "github.com/goforj/storage/driver/localstorage", "github.com/goforj/env/v2"}, nil, nil))
+	root := mustTempGeneratedModuleRoot(t, "forj-storage-generation-*", filepath.Join("internal", "resources", "storages"))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storagegeneration", []string{"github.com/goforj/storage", "github.com/goforj/storage/storagecore", "github.com/goforj/storage/driver/localstorage", "github.com/goforj/env/v2"}, nil, nil))
 
 	written, err := GenerateStorageFiles(root)
 	if err != nil {
@@ -29,15 +29,15 @@ func TestGenerateStorageFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	}
 
 	for _, generatedPath := range []string{
-		filepath.Join(root, "internal", "storages", "manager_gen.go"),
-		filepath.Join(root, "internal", "storages", "accessors_gen.go"),
+		filepath.Join(root, "internal", "resources", "storages", "manager_gen.go"),
+		filepath.Join(root, "internal", "resources", "storages", "accessors_gen.go"),
 	} {
 		if _, err := os.Stat(generatedPath); err != nil {
 			t.Fatalf("expected generated file %s: %v", generatedPath, err)
 		}
 	}
 
-	disksGen, err := os.ReadFile(filepath.Join(root, "internal", "storages", "accessors_gen.go"))
+	disksGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "storages", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read accessors_gen.go: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestGenerateStorageFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 			t.Fatalf("expected generated accessors to contain %q", snippet)
 		}
 	}
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "storages", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "storages", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -69,12 +69,22 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
 	"github.com/goforj/storage"
 	"github.com/goforj/storage/driver/localstorage"
 )
+
+// boundedStorage implements bounded reads without a stream, as some remote drivers do.
+type boundedStorage struct{ storage.Storage }
+
+// GetWithLimit rejects a file that grew after a successful preflight.
+func (d boundedStorage) GetWithLimit(context.Context, string, int64) ([]byte, error) {
+	return nil, storage.ErrTooLarge
+}
 
 // trackedStorage records generated-manager ownership without reimplementing storage operations.
 type trackedStorage struct {
@@ -117,13 +127,13 @@ func TestGeneratedAccessors(t *testing.T) {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
 
-	if err := mgr.Default().Put("default.txt", []byte("default")); err != nil {
+	if err := mgr.Default().Put(t.Context(), "default.txt", []byte("default")); err != nil {
 		t.Fatalf("default Put returned error: %v", err)
 	}
-	if err := mgr.Public().Put("public.txt", []byte("public")); err != nil {
+	if err := mgr.Public().Put(t.Context(), "public.txt", []byte("public")); err != nil {
 		t.Fatalf("public Put returned error: %v", err)
 	}
-	if err := mgr.Avatars().Put("avatar.txt", []byte("avatar")); err != nil {
+	if err := mgr.Avatars().Put(t.Context(), "avatar.txt", []byte("avatar")); err != nil {
 		t.Fatalf("avatars Put returned error: %v", err)
 	}
 
@@ -164,19 +174,47 @@ func TestGeneratedAccessors(t *testing.T) {
 		observed = append(observed, event.Disk+":"+event.Operation+":"+event.Driver)
 	}))
 
-	if _, err := mgr.Public().Get("public.txt"); err != nil {
+	if _, err := mgr.Public().Get(t.Context(), "public.txt"); err != nil {
 		t.Fatalf("observer Get returned error: %v", err)
 	}
 	if len(observed) == 0 {
 		t.Fatal("expected observer to capture storage operations")
 	}
 
+	if err := storage.WriteStream(t.Context(), mgr.Public(), "stream.txt", strings.NewReader("streamed")); err != nil {
+		t.Fatalf("observed WriteStream: %v", err)
+	}
+	got, err := storage.GetWithLimit(t.Context(), mgr.Public(), "stream.txt", 8)
+	if err != nil || string(got) != "streamed" {
+		t.Fatalf("observed GetWithLimit = %q, %v", got, err)
+	}
+	for _, event := range []string{"public:write_stream:local", "public:get_with_limit:local"} {
+		if !slices.Contains(observed, event) {
+			t.Errorf("storage observer events = %v, want %q", observed, event)
+		}
+	}
+
+	t.Run("observer preserves driver-specific bounded reads", func(t *testing.T) {
+		raw := boundedStorage{Storage: mgr.Public()}
+		var event StorageOpEvent
+		disk := wrapObservedStorage(raw, "bounded", "remote", ObserverFunc(func(_ context.Context, got StorageOpEvent) {
+			event = got
+		}))
+		got, err := storage.GetWithLimit(t.Context(), disk, "stream.txt", 7)
+		if got != nil || !errors.Is(err, storage.ErrTooLarge) {
+			t.Fatalf("bounded read returned %q, %v", got, err)
+		}
+		if event.Operation != "get_with_limit" || !errors.Is(event.Err, storage.ErrTooLarge) {
+			t.Fatalf("observer event = %+v", event)
+		}
+	})
+
 	t.Run("manager close is idempotent and deduplicates shared disks", func(t *testing.T) {
-		firstInner, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+		firstInner, err := storage.Build(t.Context(), localstorage.Config{Root: t.TempDir()})
 		if err != nil {
 			t.Fatalf("build first disk: %v", err)
 		}
-		secondInner, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+		secondInner, err := storage.Build(t.Context(), localstorage.Config{Root: t.TempDir()})
 		if err != nil {
 			t.Fatalf("build second disk: %v", err)
 		}
@@ -206,20 +244,19 @@ func TestGeneratedAccessors(t *testing.T) {
 		}
 	})
 
-	t.Run("observer context wrappers share close lifecycle", func(t *testing.T) {
-		inner, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	t.Run("observer closes the driver once", func(t *testing.T) {
+		inner, err := storage.Build(t.Context(), localstorage.Config{Root: t.TempDir()})
 		if err != nil {
 			t.Fatalf("build observed disk: %v", err)
 		}
 		var closeCalls atomic.Int32
 		tracked := &trackedStorage{Storage: inner, closeCalls: &closeCalls}
 		wrapped := wrapObservedStorage(tracked, "default", "local", ObserverFunc(func(context.Context, StorageOpEvent) {}))
-		derived := wrapped.WithContext(t.Context())
-		if err := derived.(interface{ Close() error }).Close(); err != nil {
-			t.Fatalf("close derived observer: %v", err)
+		if err := wrapped.Close(); err != nil {
+			t.Fatalf("close observed disk: %v", err)
 		}
-		if err := wrapped.(interface{ Close() error }).Close(); err != nil {
-			t.Fatalf("close root observer: %v", err)
+		if err := wrapped.Close(); err != nil {
+			t.Fatalf("close observed disk again: %v", err)
 		}
 		if got := closeCalls.Load(); got != 1 {
 			t.Fatalf("observed disk close calls = %d, want 1", got)
@@ -227,7 +264,7 @@ func TestGeneratedAccessors(t *testing.T) {
 	})
 
 	t.Run("later initialization failure closes prior disks", func(t *testing.T) {
-		inner, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+		inner, err := storage.Build(t.Context(), localstorage.Config{Root: t.TempDir()})
 		if err != nil {
 			t.Fatalf("build cleanup disk: %v", err)
 		}
@@ -236,7 +273,7 @@ func TestGeneratedAccessors(t *testing.T) {
 		var closeCalls atomic.Int32
 		opened := &trackedStorage{Storage: inner, closeCalls: &closeCalls, closeErr: cleanupErr}
 		buildCalls := 0
-		_, err = newManagerFromEnvWithBuilder(func(storage.DriverConfig) (storage.Storage, error) {
+		_, err = newManagerFromEnvWithBuilder(func(context.Context, storage.DriverConfig) (storage.Storage, error) {
 			buildCalls++
 			if buildCalls == 1 {
 				return opened, nil
@@ -252,12 +289,12 @@ func TestGeneratedAccessors(t *testing.T) {
 	})
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "storages", "generated_accessors_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "storages", "generated_accessors_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/storages", "TestGeneratedAccessors", nil)
+	runFixtureGoTest(t, root, "./internal/resources/storages", "TestGeneratedAccessors", nil)
 }
 
 func TestGenerateStorageFilesUsesSupportedDriverImports(t *testing.T) {
@@ -265,7 +302,7 @@ func TestGenerateStorageFilesUsesSupportedDriverImports(t *testing.T) {
 	t.Setenv("STORAGE_SUPPORTED_DRIVERS", "s3")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "storages"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "storages"), 0o755); err != nil {
 		t.Fatalf("mkdir storage package: %v", err)
 	}
 
@@ -273,7 +310,7 @@ func TestGenerateStorageFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("GenerateStorageFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "storages", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "storages", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -298,7 +335,7 @@ func TestGenerateStorageFilesChainsMultipleObservers(t *testing.T) {
 		t.Fatalf("mkdir temp generation root: %v", err)
 	}
 	defer os.RemoveAll(root)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "storages"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "storages"), 0o755); err != nil {
 		t.Fatalf("mkdir storage package: %v", err)
 	}
 
@@ -318,7 +355,7 @@ func TestObserverChain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
-	if err := mgr.Public().Put("public.txt", []byte("hello")); err != nil {
+	if err := mgr.Public().Put(t.Context(), "public.txt", []byte("hello")); err != nil {
 		t.Fatalf("prime public disk: %v", err)
 	}
 
@@ -341,7 +378,7 @@ func TestObserverChain(t *testing.T) {
 		}
 	}))
 
-	if _, err := mgr.Public().Get("public.txt"); err != nil {
+	if _, err := mgr.Public().Get(t.Context(), "public.txt"); err != nil {
 		t.Fatalf("public Get returned error: %v", err)
 	}
 	if metricsOps != 1 {
@@ -352,7 +389,7 @@ func TestObserverChain(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "storages", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "storages", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
@@ -360,7 +397,7 @@ func TestObserverChain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("relative temp path: %v", err)
 	}
-	pkgPath := "./" + filepath.ToSlash(filepath.Join(relRoot, "internal", "storages"))
+	pkgPath := "./" + filepath.ToSlash(filepath.Join(relRoot, "internal", "resources", "storages"))
 	cmd := exec.Command("go", "test", pkgPath, "-run", "TestObserverChain", "-count=1")
 	cmd.Dir = repoRoot
 	output, err := cmd.CombinedOutput()
@@ -375,7 +412,7 @@ func TestGenerateStorageFilesTracksOptionalDiskWarnings(t *testing.T) {
 	t.Setenv("STORAGE_REDIS_BACKED_DRIVER", "redis")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "storages"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "storages"), 0o755); err != nil {
 		t.Fatalf("mkdir storage package: %v", err)
 	}
 
@@ -383,7 +420,7 @@ func TestGenerateStorageFilesTracksOptionalDiskWarnings(t *testing.T) {
 		t.Fatalf("GenerateStorageFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "storages", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "storages", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -394,7 +431,7 @@ func TestGenerateStorageFilesTracksOptionalDiskWarnings(t *testing.T) {
 		`func (m *Manager) Warnings() []OptionalDiskWarning {`,
 		`diskRedisBacked, warningRedisBacked, err := optionalDiskFromScope(storageScope, storage.DiskName("redis_backed"), build)`,
 		`manager.warnings = append(manager.warnings, *warningRedisBacked)`,
-		`func optionalDiskFromScope(storageScope env.Scope, name storage.DiskName, build func(storage.DriverConfig) (storage.Storage, error)) (storage.Storage, *OptionalDiskWarning, error) {`,
+		`func optionalDiskFromScope(storageScope env.Scope, name storage.DiskName, build func(context.Context, storage.DriverConfig) (storage.Storage, error)) (storage.Storage, *OptionalDiskWarning, error) {`,
 		`Error:  err.Error(),`,
 	} {
 		if !strings.Contains(source, snippet) {
@@ -452,7 +489,7 @@ func TestGenerateStorageFilesLocalManagerCreatesMissingRoots(t *testing.T) {
 		t.Fatalf("mkdir temp generation root: %v", err)
 	}
 	defer os.RemoveAll(root)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "storages"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "storages"), 0o755); err != nil {
 		t.Fatalf("mkdir storage package: %v", err)
 	}
 
@@ -509,7 +546,7 @@ func TestNewManagerCreatesMissingLocalRoots(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "storages", "generated_local_root_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "storages", "generated_local_root_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
@@ -517,7 +554,7 @@ func TestNewManagerCreatesMissingLocalRoots(t *testing.T) {
 	if err != nil {
 		t.Fatalf("relative temp path: %v", err)
 	}
-	pkgPath := "./" + filepath.ToSlash(filepath.Join(relRoot, "internal", "storages"))
+	pkgPath := "./" + filepath.ToSlash(filepath.Join(relRoot, "internal", "resources", "storages"))
 	cmd := exec.Command("go", "test", pkgPath, "-run", "TestNewManagerCreatesMissingLocalRoots", "-count=1")
 	cmd.Dir = repoRoot
 	output, err := cmd.CombinedOutput()
@@ -584,12 +621,13 @@ func TestGenerateStorageFilesDriverMatrixCompiles(t *testing.T) {
 		"STORAGE_RCLONE_RCLONE_CONFIG_DATA":     "[remote]",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-storage-driver-matrix-*", filepath.Join("internal", "storages"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-storage-driver-matrix-*", filepath.Join("internal", "resources", "storages"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/storagedrivermatrix",
 		[]string{
 			"github.com/goforj/env/v2",
 			"github.com/goforj/storage",
+			"github.com/goforj/storage/storagecore",
 			"github.com/goforj/str/v2",
 		},
 		driverModules,
@@ -603,7 +641,7 @@ func TestGenerateStorageFilesDriverMatrixCompiles(t *testing.T) {
 		t.Fatal("expected generated storage files to be written")
 	}
 
-	configGenPath := filepath.Join(root, "internal", "storages", "manager_gen.go")
+	configGenPath := filepath.Join(root, "internal", "resources", "storages", "manager_gen.go")
 	configGen, err := os.ReadFile(configGenPath)
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
@@ -626,7 +664,7 @@ func TestGenerateStorageFilesDriverMatrixCompiles(t *testing.T) {
 
 	runFixtureGoModTidy(t, root, nil)
 	assertFixtureGoModPins(t, root, driverModules...)
-	runFixtureGoTest(t, root, "./internal/storages", "TestDoesNotExist", nil)
+	runFixtureGoTest(t, root, "./internal/resources/storages", "TestDoesNotExist", nil)
 }
 
 // repoRoot centralizes repo root behavior so callers follow the same contract.

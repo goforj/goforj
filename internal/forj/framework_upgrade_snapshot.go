@@ -73,7 +73,11 @@ func frameworkUpgradeConfig(root string) (*frameworkRenderIntent, error) {
 	if err := validateNewProjectModulePath(original.GoModuleName); err != nil {
 		return nil, fmt.Errorf("framework inspection requires a valid module_name: %w", err)
 	}
-	config := &project.Config{ProjectName: original.ProjectName, GoModuleName: original.GoModuleName,
+	// Project the example's App layout without adding example-owned files to the framework recipe.
+	if err := prepareExampleConfig(original); err != nil {
+		return nil, err
+	}
+	config := &project.Config{ProjectName: original.ProjectName, GoModuleName: original.GoModuleName, ResourceLayout: original.ResourceLayout,
 		Render: project.RenderConfig{Components: original.Render.Components, StarterKit: original.Render.StarterKit,
 			StarterKitOptions: original.Render.StarterKitOptions, HelpFormat: original.Render.HelpFormat, AgentGuidance: project.AgentGuidanceNone},
 		Apps: map[string]project.AppConfig{},
@@ -118,14 +122,14 @@ func writeFrameworkProjection(root string, config *frameworkRenderIntent) error 
 		}
 	}
 	for _, name := range config.DiscoveredApps {
+		// A composition marker records discovery without creating a fake launcher.
 		app := project.AppForName(name)
-		for _, marker := range []string{app.Entrypoint, filepath.Join(app.AppDir, "root_cmd.go")} {
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(root, marker)), 0o700); err != nil {
-				return err
-			}
-			if err := os.WriteFile(filepath.Join(root, marker), []byte("package main\n"), 0o600); err != nil {
-				return err
-			}
+		dir := filepath.Join(root, app.AppDir)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "root_cmd.go"), nil, 0o600); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -168,7 +172,8 @@ func frameworkSnapshotForConfig(config *frameworkRenderIntent) (projectupgrade.S
 		return projectupgrade.Snapshot{}, err
 	}
 	snapshot := projectupgrade.Snapshot{Protocol: projectupgrade.ProtocolVersion, Scope: "framework", InputsDigest: inputsDigest,
-		Engine: projectupgrade.Engine{Version: version.Version, Commit: version.Commit, Dirty: version.Dirty}, Artifacts: []projectupgrade.Artifact{}}
+		ResourceLayout: config.ResourceLayout,
+		Engine:         projectupgrade.Engine{Version: version.Version, Commit: version.Commit, Dirty: version.Dirty}, Artifacts: []projectupgrade.Artifact{}}
 	derivedPaths := frameworkDerivedPaths(&frameworkRenderIntent{Config: &effective, DiscoveredApps: config.DiscoveredApps})
 	derived := map[string]bool{}
 	for _, name := range derivedPaths {

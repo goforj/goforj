@@ -18,8 +18,7 @@ import (
 
 	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
-	"github.com/goforj/httpx/v2"
-	"github.com/imroc/req/v3"
+	"github.com/goforj/httpclient"
 )
 
 type authRenderedIntegrationCase struct {
@@ -111,7 +110,7 @@ func TestGeneratedAuthRenderedIntegration(t *testing.T) {
 func assertRenderedMailComponent(t *testing.T, projectDir string, enabled bool) {
 	t.Helper()
 
-	managerPath := filepath.Join(projectDir, "internal", "mail", "manager_gen.go")
+	managerPath := filepath.Join(projectDir, "internal", "resources", "mail", "manager_gen.go")
 	_, managerErr := os.Stat(managerPath)
 	if enabled && managerErr != nil {
 		t.Fatalf("expected %s to be rendered: %v", managerPath, managerErr)
@@ -780,7 +779,7 @@ type authEmailVerificationRequestResponse struct {
 
 type renderedAuthHTTPClient struct {
 	t      *testing.T
-	client *httpx.Client
+	client *httpclient.Client
 	jar    http.CookieJar
 }
 
@@ -794,10 +793,10 @@ func newRenderedAuthHTTPClient(t *testing.T, baseURL string) *renderedAuthHTTPCl
 	}
 	return &renderedAuthHTTPClient{
 		t: t,
-		client: httpx.New(
-			httpx.BaseURL(baseURL),
-			httpx.CookieJar(jar),
-			httpx.Timeout(2*time.Second),
+		client: httpclient.New(
+			httpclient.BaseURL(baseURL),
+			httpclient.CookieJar(jar),
+			httpclient.Timeout(2*time.Second),
 		),
 		jar: jar,
 	}
@@ -807,7 +806,7 @@ func newRenderedAuthHTTPClient(t *testing.T, baseURL string) *renderedAuthHTTPCl
 func (c *renderedAuthHTTPClient) login(input authLoginRequest) authUserResponse {
 	c.t.Helper()
 
-	resp, err := httpx.Post[authLoginRequest, authUserResponse](c.client, "/api/v1/auth/login", input)
+	resp, err := c.client.Post[authUserResponse](c.t.Context(), "/api/v1/auth/login", input)
 	if err != nil {
 		c.t.Fatalf("POST /api/v1/auth/login failed: %v", err)
 	}
@@ -821,7 +820,7 @@ func (c *renderedAuthHTTPClient) login(input authLoginRequest) authUserResponse 
 func (c *renderedAuthHTTPClient) me() authUserResponse {
 	c.t.Helper()
 
-	resp, err := httpx.Get[authUserResponse](c.client, "/api/v1/auth/me")
+	resp, err := c.client.Get[authUserResponse](c.t.Context(), "/api/v1/auth/me")
 	if err != nil {
 		c.t.Fatalf("GET /api/v1/auth/me failed: %v", err)
 	}
@@ -835,7 +834,7 @@ func (c *renderedAuthHTTPClient) me() authUserResponse {
 func (c *renderedAuthHTTPClient) sessions() authSessionsResponse {
 	c.t.Helper()
 
-	resp, err := httpx.Get[authSessionsResponse](c.client, "/api/v1/auth/sessions")
+	resp, err := c.client.Get[authSessionsResponse](c.t.Context(), "/api/v1/auth/sessions")
 	if err != nil {
 		c.t.Fatalf("GET /api/v1/auth/sessions failed: %v", err)
 	}
@@ -849,7 +848,7 @@ func (c *renderedAuthHTTPClient) sessions() authSessionsResponse {
 func (c *renderedAuthHTTPClient) logout() {
 	c.t.Helper()
 
-	resp, err := httpx.Post[any, authOKResponse](c.client, "/api/v1/auth/logout", nil)
+	resp, err := c.client.Post[authOKResponse](c.t.Context(), "/api/v1/auth/logout", nil)
 	if err != nil {
 		c.t.Fatalf("POST /api/v1/auth/logout failed: %v", err)
 	}
@@ -862,7 +861,7 @@ func (c *renderedAuthHTTPClient) logout() {
 func (c *renderedAuthHTTPClient) logoutAll() {
 	c.t.Helper()
 
-	resp, err := httpx.Post[any, authOKResponse](c.client, "/api/v1/auth/logout-all", nil)
+	resp, err := c.client.Post[authOKResponse](c.t.Context(), "/api/v1/auth/logout-all", nil)
 	if err != nil {
 		c.t.Fatalf("POST /api/v1/auth/logout-all failed: %v", err)
 	}
@@ -875,7 +874,7 @@ func (c *renderedAuthHTTPClient) logoutAll() {
 func (c *renderedAuthHTTPClient) changePassword(currentPassword, newPassword string) {
 	c.t.Helper()
 
-	resp, err := httpx.Post[map[string]string, authUserResponse](c.client, "/api/v1/auth/change-password", map[string]string{
+	resp, err := c.client.Post[authUserResponse](c.t.Context(), "/api/v1/auth/change-password", map[string]string{
 		"current_password": currentPassword,
 		"new_password":     newPassword,
 	})
@@ -891,7 +890,7 @@ func (c *renderedAuthHTTPClient) changePassword(currentPassword, newPassword str
 func (c *renderedAuthHTTPClient) revokeSession(id string) {
 	c.t.Helper()
 
-	resp, err := httpx.Post[any, authOKResponse](c.client, "/api/v1/auth/sessions/"+id+"/revoke", nil)
+	resp, err := c.client.Post[authOKResponse](c.t.Context(), "/api/v1/auth/sessions/"+id+"/revoke", nil)
 	if err != nil {
 		c.t.Fatalf("POST /api/v1/auth/sessions/%s/revoke failed: %v", id, err)
 	}
@@ -904,7 +903,7 @@ func (c *renderedAuthHTTPClient) revokeSession(id string) {
 func (c *renderedAuthHTTPClient) requestPasswordReset(login string) string {
 	c.t.Helper()
 
-	resp, err := httpx.Post[map[string]string, authPasswordResetRequestResponse](c.client, "/api/v1/auth/password-reset/request", map[string]string{
+	resp, err := c.client.Post[authPasswordResetRequestResponse](c.t.Context(), "/api/v1/auth/password-reset/request", map[string]string{
 		"login": login,
 	})
 	if err != nil {
@@ -923,7 +922,7 @@ func (c *renderedAuthHTTPClient) requestPasswordReset(login string) string {
 func (c *renderedAuthHTTPClient) confirmPasswordReset(token, newPassword string) {
 	c.t.Helper()
 
-	resp, err := httpx.Post[map[string]string, authOKResponse](c.client, "/api/v1/auth/password-reset/confirm", map[string]string{
+	resp, err := c.client.Post[authOKResponse](c.t.Context(), "/api/v1/auth/password-reset/confirm", map[string]string{
 		"token":        token,
 		"new_password": newPassword,
 	})
@@ -939,7 +938,7 @@ func (c *renderedAuthHTTPClient) confirmPasswordReset(token, newPassword string)
 func (c *renderedAuthHTTPClient) requestEmailVerification() string {
 	c.t.Helper()
 
-	resp, err := httpx.Post[any, authEmailVerificationRequestResponse](c.client, "/api/v1/auth/email-verification/request", nil)
+	resp, err := c.client.Post[authEmailVerificationRequestResponse](c.t.Context(), "/api/v1/auth/email-verification/request", nil)
 	if err != nil {
 		c.t.Fatalf("POST /api/v1/auth/email-verification/request failed: %v", err)
 	}
@@ -956,7 +955,7 @@ func (c *renderedAuthHTTPClient) requestEmailVerification() string {
 func (c *renderedAuthHTTPClient) confirmEmailVerification(token string) {
 	c.t.Helper()
 
-	resp, err := httpx.Post[map[string]string, authUserResponse](c.client, "/api/v1/auth/email-verification/confirm", map[string]string{
+	resp, err := c.client.Post[authUserResponse](c.t.Context(), "/api/v1/auth/email-verification/confirm", map[string]string{
 		"token": token,
 	})
 	if err != nil {
@@ -974,7 +973,7 @@ func (c *renderedAuthHTTPClient) confirmEmailVerification(token string) {
 func (c *renderedAuthHTTPClient) getText(path string) string {
 	c.t.Helper()
 
-	resp, err := httpx.Get[string](c.client, path)
+	resp, err := c.client.Get[string](c.t.Context(), path)
 	if err != nil {
 		c.t.Fatalf("GET %s failed: %v", path, err)
 	}
@@ -992,27 +991,15 @@ func (c *renderedAuthHTTPClient) assertStatus(method, path string, body any, wan
 	return responseBody
 }
 
-// do centralizes do behavior so callers follow the same contract.
-func (c *renderedAuthHTTPClient) do(method, path string, body any) (*req.Response, string) {
+// do reads the response body even when the server returns an error status.
+func (c *renderedAuthHTTPClient) do(method, path string, body any) (*http.Response, string) {
 	c.t.Helper()
 
-	request := c.client.Raw().R()
+	var options []httpclient.Option
 	if body != nil {
-		request.SetBody(body)
+		options = append(options, httpclient.Body(body))
 	}
-
-	var (
-		resp *req.Response
-		err  error
-	)
-	switch method {
-	case http.MethodGet:
-		resp, err = request.Get(path)
-	case http.MethodPost:
-		resp, err = request.Post(path)
-	default:
-		c.t.Fatalf("unsupported method %s", method)
-	}
+	resp, err := c.client.Send(c.t.Context(), method, path, options...)
 	if err != nil {
 		c.t.Fatalf("%s %s failed: %v", method, path, err)
 	}

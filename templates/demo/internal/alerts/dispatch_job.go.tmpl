@@ -11,7 +11,7 @@ import (
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/models"
 	"{{.GoModuleName}}/internal/notification"
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/internal/resources/queues"
 	"github.com/goforj/queue"
 )
 
@@ -65,7 +65,7 @@ func (j *DispatchJob) Enqueue(ctx context.Context, payload DispatchPayload) erro
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	_, err = j.queues.WithContext(ctx).Dispatch(
+	_, err = j.queues.Dispatch(ctx,
 		queue.NewJob(DispatchJobTypeName).
 			Payload(body).
 			Retry(2).

@@ -101,6 +101,11 @@ func ensureLogEntryFields(entry *LogEntry) map[string]any {
 // LogSink receives parsed log entries.
 type LogSink func(LogEntry)
 
+// init sets the process-wide format before any App or component creates a logger.
+func init() {
+	zerolog.TimeFieldFormat = time.RFC3339Nano
+}
+
 // NewAppLogger returns a new AppLogger.
 func NewAppLogger() *AppLogger {
 	config := loadLogConfig()
@@ -116,7 +121,6 @@ func newAppLoggerWithConfig(config logConfig, debugLevel int) *AppLogger {
 // outputWriter is used by the normal fluent event path. pipelineWriter is used
 // by legacy raw zerolog writer access such as GetWriter().
 func newAppLoggerWithWriters(config logConfig, debugLevel int, outputWriter io.Writer, pipelineWriter io.Writer) *AppLogger {
-	zerolog.TimeFieldFormat = time.RFC3339Nano
 	writerMu := &sync.Mutex{}
 	appLogger := &AppLogger{
 		debugLevel:   debugLevel,

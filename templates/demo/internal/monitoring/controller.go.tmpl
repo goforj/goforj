@@ -28,16 +28,17 @@ import (
 	{{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/alerts"
 	{{- end }}
-	"{{.GoModuleName}}/internal/caches"
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/internal/resources/caches"
+	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 	"{{.GoModuleName}}/internal/logger"
 	{{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 	{{- end }}
 	"{{.GoModuleName}}/internal/models"
 	"{{.GoModuleName}}/internal/notification"
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 	"gorm.io/gorm"
 )
 
@@ -57,7 +58,7 @@ type Controller struct {
 	channelRepo      *notification.ChannelRepo
 	appSettingRepo   *appsettings.AppSettingRepo
 	alertDispatchEventRepo *models.AlertDispatchEventRepo
-	events           *events.Manager
+	events           *eventbus.Manager
 	{{- if .Components.Jobs }}
 	monitorCheck  *MonitorCheckJob
 	alertDispatch *alerts.DispatchJob
@@ -123,7 +124,7 @@ func NewController(
 	channelRepo *notification.ChannelRepo,
 	appSettingRepo *appsettings.AppSettingRepo,
 	alertDispatchEventRepo *models.AlertDispatchEventRepo,
-	events *events.Manager,
+	events *eventbus.Manager,
 	{{- if .Components.Jobs }}
 	monitorCheck *MonitorCheckJob,
 	alertDispatch *alerts.DispatchJob,
@@ -299,7 +300,7 @@ func (c *Controller) MonitorStream(r web.Context, conn web.WebSocketConn) error 
 
 	var downSub io.Closer
 	err := subscribe(events.MonitorStatusChangedTopic, func(subscribeCtx stdcontext.Context) error {
-		sub, err := c.events.Default().WithContext(subscribeCtx).Subscribe(func(_ stdcontext.Context, payload events.MonitorStatusChanged) error {
+		sub, err := c.events.Default().Subscribe(subscribeCtx, func(_ stdcontext.Context, payload events.MonitorStatusChanged) error {
 			envelopeType := events.MonitorDownTopic
 			if normalizeLower(payload.Status) == "up" {
 				envelopeType = events.MonitorRecoveredTopic
@@ -332,7 +333,7 @@ func (c *Controller) MonitorStream(r web.Context, conn web.WebSocketConn) error 
 
 	var pollingSub io.Closer
 	err = subscribe(events.MonitorPollingTopic, func(subscribeCtx stdcontext.Context) error {
-		sub, err := c.events.Default().WithContext(subscribeCtx).Subscribe(func(_ stdcontext.Context, payload events.MonitorPolling) error {
+		sub, err := c.events.Default().Subscribe(subscribeCtx, func(_ stdcontext.Context, payload events.MonitorPolling) error {
 			return write(monitorStreamEnvelope{
 				Type:        events.MonitorPollingTopic,
 				MonitorID:   payload.MonitorID,
@@ -364,7 +365,7 @@ func (c *Controller) MonitorStream(r web.Context, conn web.WebSocketConn) error 
 
 func (c *Controller) Summary(r web.Context) error {
 	payload, err := cache.Remember[monitoringSummaryPayload](
-		c.caches.Default().WithContext(r.Context()),
+		r.Context(), c.caches.Default(),
 		c.summaryCacheKey(),
 		monitoringSummaryCacheTTL,
 		func() (monitoringSummaryPayload, error) {
@@ -1258,13 +1259,12 @@ func faviconCachePath(cacheKey string) string {
 }
 
 func readFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey string, ttl time.Duration) (string, []byte, bool, bool) {
-	disk = disk.WithContext(ctx)
 	metaPath := faviconCachePath(cacheKey) + ".json"
-	metaExists, err := disk.Exists(metaPath)
+	metaExists, err := disk.Exists(ctx, metaPath)
 	if err != nil || !metaExists {
 		return "", nil, false, false
 	}
-	metaBytes, err := disk.Get(metaPath)
+	metaBytes, err := disk.Get(ctx, metaPath)
 	if err != nil {
 		return "", nil, false, false
 	}
@@ -1288,11 +1288,11 @@ func readFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey str
 		return "", nil, false, false
 	}
 	bodyPath := faviconCachePath(cacheKey) + ".bin"
-	bodyExists, err := disk.Exists(bodyPath)
+	bodyExists, err := disk.Exists(ctx, bodyPath)
 	if err != nil || !bodyExists {
 		return "", nil, false, false
 	}
-	body, err := disk.Get(bodyPath)
+	body, err := disk.Get(ctx, bodyPath)
 	if err != nil || len(body) == 0 {
 		return "", nil, false, false
 	}
@@ -1301,7 +1301,6 @@ func readFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey str
 
 // writeFaviconCache stores favicon bytes and metadata separately so metadata can be read without loading the image.
 func writeFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey, contentType string, body []byte) {
-	disk = disk.WithContext(ctx)
 	meta := faviconCacheMeta{
 		ContentType: str.Of(contentType).Trim().String(),
 		CachedUnix:  time.Now().Unix(),
@@ -1311,13 +1310,12 @@ func writeFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey, c
 		return
 	}
 	basePath := faviconCachePath(cacheKey)
-	_ = disk.Put(basePath+".bin", body)
-	_ = disk.Put(basePath+".json", metaBytes)
+	_ = disk.Put(ctx, basePath+".bin", body)
+	_ = disk.Put(ctx, basePath+".json", metaBytes)
 }
 
 // writeMissingFaviconCache records a negative lookup to avoid repeatedly fetching missing favicon assets.
 func writeMissingFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey string) {
-	disk = disk.WithContext(ctx)
 	meta := faviconCacheMeta{
 		CachedUnix: time.Now().Unix(),
 		NotFound:   true,
@@ -1327,8 +1325,8 @@ func writeMissingFaviconCache(ctx stdcontext.Context, disk storage.Storage, cach
 		return
 	}
 	basePath := faviconCachePath(cacheKey)
-	_ = disk.Delete(basePath + ".bin")
-	_ = disk.Put(basePath+".json", metaBytes)
+	_ = disk.Delete(ctx, basePath + ".bin")
+	_ = disk.Put(ctx, basePath+".json", metaBytes)
 }
 
 // faviconCacheTTL reads the user-configured cache duration while preserving a safe fallback.
@@ -2887,7 +2885,7 @@ func (c *Controller) publishMonitorDown(ctx stdcontext.Context, transition monit
 		DurationMs:   transition.DurationMs,
 		CheckedAt:    transition.CheckedAt.Format(time.RFC3339),
 	}
-	if err := c.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := c.events.Default().Publish(ctx, payload); err != nil {
 		c.logger.Debug().
 			Err(err).
 			Str("monitor_id", transition.MonitorID).
@@ -2907,7 +2905,7 @@ func (c *Controller) publishMonitorRecovered(ctx stdcontext.Context, transition 
 		DurationMs:  transition.DurationMs,
 		CheckedAt:   transition.CheckedAt.Format(time.RFC3339),
 	}
-	if err := c.events.Default().WithContext(ctx).Publish(payload); err != nil {
+	if err := c.events.Default().Publish(ctx, payload); err != nil {
 		c.logger.Debug().
 			Err(err).
 			Str("monitor_id", transition.MonitorID).

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/goforj/goforj/internal/forj/makeapp"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -196,7 +197,7 @@ func TestNamedAppCacheDeselectionRejectsOwnerDependencies(t *testing.T) {
 		{
 			name:        "App source import",
 			ownerPath:   filepath.Join("app", "worker", "wire", "inject_services_app.go"),
-			ownerSource: "package wire\n\nimport \"example.test/cache-owner/internal/caches\"\n\nvar ownerCache *caches.Manager\n",
+			ownerSource: "package wire\n\nimport \"example.test/cache-owner/internal/resources/caches\"\n\nvar ownerCache *caches.Manager\n",
 			want:        "inject_services_app.go",
 		},
 		{
@@ -301,7 +302,7 @@ func TestLastCacheRemovalRejectsProjectOwnerDependencies(t *testing.T) {
 			if err := writeProjectConfig(".goforj.yml", config); err != nil {
 				t.Fatalf("write final Cache owner config: %v", err)
 			}
-			writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
+			testkit.WriteAppLauncher(t, app.Entrypoint)
 			environment := "CACHE_DRIVER=memory\nCACHE_SUPPORTED_DRIVERS=memory\n" + test.envExtra + "\n# Worker\nWORKER_CACHE_DRIVER=memory\n"
 			writePrimitiveRendererFile(t, ".env", environment)
 			if test.overlayPath != "" {

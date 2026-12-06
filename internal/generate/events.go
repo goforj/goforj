@@ -8,11 +8,13 @@ import (
 	"sort"
 	"text/template"
 
+	"github.com/goforj/goforj/project"
 	"github.com/goforj/str/v2"
 )
 
 // eventConfigTemplateData keeps compiled transports and named buses aligned while rendering the manager.
 type eventConfigTemplateData struct {
+	PackageName      string
 	GoModuleName     string
 	CompiledDrivers  []string
 	Drivers          []eventDriverSpec
@@ -23,7 +25,8 @@ type eventConfigTemplateData struct {
 
 // eventAccessorTemplateData carries the named bus methods emitted for one project snapshot.
 type eventAccessorTemplateData struct {
-	Names []eventAccessorName
+	PackageName string
+	Names       []eventAccessorName
 }
 
 // eventAccessorName binds an environment bus name to its generated field and Go method.
@@ -176,7 +179,7 @@ var eventLocalDrivers = []string{"inproc", "null"}
 
 // GenerateEventFiles writes event accessors whose runtime choices are bounded by the generated manifest.
 func GenerateEventFiles(projectDir string) (int, error) {
-	return generateEventFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateEventFiles)
 }
 
 // generateEventFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -235,7 +238,7 @@ func generateEventFiles(input generationInput) (int, error) {
 		written++
 	}
 	for _, name := range eventLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "events", name))
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(EventsManagerPath), name))
 		if err != nil {
 			return written, err
 		}
@@ -243,6 +246,7 @@ func generateEventFiles(input generationInput) (int, error) {
 			written++
 		}
 	}
+
 	return written, nil
 }
 
@@ -270,6 +274,7 @@ func renderEventConfig(input generationInput) ([]byte, error) {
 		drivers = append(drivers, spec)
 	}
 	data := eventConfigTemplateData{
+		PackageName:     project.ResourcePackageName("events"),
 		GoModuleName:    moduleName,
 		CompiledDrivers: selectedDrivers,
 		Drivers:         drivers,
@@ -304,7 +309,8 @@ func renderEventConfig(input generationInput) ([]byte, error) {
 func renderEventAccessors(input generationInput) ([]byte, error) {
 	names := discoverEventNames(input)
 	data := eventAccessorTemplateData{
-		Names: make([]eventAccessorName, 0, len(names)),
+		PackageName: project.ResourcePackageName("events"),
+		Names:       make([]eventAccessorName, 0, len(names)),
 	}
 	for _, name := range names {
 		data.Names = append(data.Names, eventAccessorName{
@@ -355,7 +361,7 @@ func discoverEventNames(input generationInput) []string {
 	return names
 }
 
-const eventsConfigTemplate = `package events
+const eventsConfigTemplate = `package {{.PackageName}}
 
 import (
 	"context"
@@ -806,7 +812,7 @@ func driverKind(value Driver) eventscore.Driver {
 
 // eventsReadinessCheck binds readiness work to the caller's context before probing the transport.
 func eventsReadinessCheck(ctx context.Context, bus Bus) error {
-	return bus.WithContext(normalizeEventsContext(ctx)).Ready()
+	return bus.Ready(normalizeEventsContext(ctx))
 }
 
 // observedBus decorates any event transport with context-aware lifecycle telemetry.
@@ -814,7 +820,6 @@ type observedBus struct {
 	name     string
 	inner    Bus
 	observer Observer
-	ctx      context.Context
 }
 
 // observedSubscription emits one unsubscribe event even when callers close repeatedly.
@@ -851,28 +856,21 @@ func (b *observedBus) Driver() Driver {
 	return b.inner.Driver()
 }
 
-// Ready probes the underlying bus with the context bound to this wrapper.
-func (b *observedBus) Ready() error {
-	return b.inner.WithContext(b.context()).Ready()
-}
-
-// WithContext clones the wrapper so per-call context binding cannot mutate a shared bus.
-func (b *observedBus) WithContext(ctx context.Context) API {
-	clone := *b
-	clone.ctx = normalizeEventsContext(ctx)
-	return &clone
+// Ready probes the underlying bus with the caller context.
+func (b *observedBus) Ready(ctx context.Context) error {
+	return b.inner.Ready(ctx)
 }
 
 // Publish reports the delegated publish outcome and duration to the configured observer.
-func (b *observedBus) Publish(event any) error {
+func (b *observedBus) Publish(ctx context.Context, event any) error {
 	startedAt := time.Now()
 	topic := eventTopicLabel(event)
 	bus := eventBusLabel(b.name)
 	driver := b.inner.Driver()
-	ctx, finish := beginObservedEvent(b.context(), b.observer, "send", EventDeliveryEvent{Bus: bus, Topic: topic, Driver: driver})
+	ctx, finish := beginObservedEvent(normalizeEventsContext(ctx), b.observer, "send", EventDeliveryEvent{Bus: bus, Topic: topic, Driver: driver})
 	var err error
 	defer finishObservedEvent(finish, &err)
-	err = b.inner.WithContext(ctx).Publish(event)
+	err = b.inner.Publish(ctx, event)
 	b.observer.OnEventPublish(ctx, EventPublishEvent{
 		Bus:      bus,
 		Topic:    topic,
@@ -884,8 +882,8 @@ func (b *observedBus) Publish(event any) error {
 }
 
 // Subscribe instruments delivery and lifecycle notifications while preserving the handler's original signature.
-func (b *observedBus) Subscribe(handler any) (Subscription, error) {
-	ctx := b.context()
+func (b *observedBus) Subscribe(ctx context.Context, handler any) (Subscription, error) {
+	ctx = normalizeEventsContext(ctx)
 	wrappedHandler, topic, handlerName, err := wrapObservedHandler(handler, b.observer, b.name, b.inner.Driver())
 	if err != nil {
 		b.observer.OnEventSubscribe(ctx, EventSubscriptionEvent{
@@ -897,7 +895,7 @@ func (b *observedBus) Subscribe(handler any) (Subscription, error) {
 		})
 		return nil, err
 	}
-	sub, err := b.inner.WithContext(ctx).Subscribe(wrappedHandler)
+	sub, err := b.inner.Subscribe(ctx, wrappedHandler)
 	b.observer.OnEventSubscribe(ctx, EventSubscriptionEvent{
 		Bus:     eventBusLabel(b.name),
 		Topic:   topic,
@@ -917,14 +915,6 @@ func (b *observedBus) Subscribe(handler any) (Subscription, error) {
 		handler:  handlerName,
 		driver:   b.inner.Driver(),
 	}, nil
-}
-
-// context guarantees that observer callbacks and delegated calls always receive a usable context.
-func (b *observedBus) context() context.Context {
-	if b.ctx == nil {
-		return context.Background()
-	}
-	return b.ctx
 }
 
 // Start preserves the managed lifecycle behavior of the wrapped bus.
@@ -1176,7 +1166,7 @@ const eventsAccessorsTemplate = `// Code generated by forj generate --events. DO
 // These event manager accessors are derived from the current .env file
 // and environment variables available when generation ran.
 // Named accessors are generated from EVENTS_<NAME>_<KEY> environment variables.
-package events
+package {{.PackageName}}
 
 import "github.com/goforj/str/v2"
 

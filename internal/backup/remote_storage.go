@@ -32,7 +32,7 @@ func (l StorageObjectLister) ListObjects(ctx context.Context, prefix string) ([]
 		ctx = context.Background()
 	}
 	objects := []ObjectInfo{}
-	err := l.Disk.WithContext(ctx).Walk(str.Of(prefix).Trim().TrimChars("/").String(), func(entry storage.Entry) error {
+	err := l.Disk.Walk(ctx, str.Of(prefix).Trim().TrimChars("/").String(), func(entry storage.Entry) error {
 		if entry.IsDir {
 			return nil
 		}
@@ -46,12 +46,12 @@ func (l StorageObjectLister) ListObjects(ctx context.Context, prefix string) ([]
 }
 
 // ConfiguredObjectStorage opens a configured S3-compatible App disk.
-func ConfiguredObjectStorage(name string) (ObjectStorage, error) {
+func ConfiguredObjectStorage(ctx context.Context, name string) (ObjectStorage, error) {
 	cfg, err := configuredObjectStorageConfig(name)
 	if err != nil {
 		return ObjectStorage{}, err
 	}
-	disk, err := storage.Build(cfg)
+	disk, err := storage.Build(ctx, cfg)
 	if err != nil {
 		return ObjectStorage{}, fmt.Errorf("open S3 storage %s: %w", name, err)
 	}
@@ -77,7 +77,7 @@ func configuredObjectStorageConfig(name string) (s3storage.Config, error) {
 }
 
 // ConfiguredBackupRepository opens the configured S3 backup repository when one is enabled.
-func ConfiguredBackupRepository() (BackupRepository, error) {
+func ConfiguredBackupRepository(ctx context.Context) (BackupRepository, error) {
 	backupScope := env.WithPrefix("APP_BACKUP")
 	driver := str.Of(backupScope.Get("DRIVER", "")).Trim().ToLower().String()
 	if driver == "" || driver == "local" {
@@ -100,7 +100,7 @@ func ConfiguredBackupRepository() (BackupRepository, error) {
 		UsePathStyle:    usePathStyle,
 		Prefix:          s3Scope.Get("PREFIX", ""),
 	}
-	disk, err := storage.Build(cfg)
+	disk, err := storage.Build(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open backup repository: %w", err)
 	}

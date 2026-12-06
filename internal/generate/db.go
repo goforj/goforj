@@ -65,7 +65,7 @@ var dbLocalDrivers = []string{"sqlite"}
 
 // GenerateDBFiles writes database accessors whose selectable drivers are fixed by the generation snapshot.
 func GenerateDBFiles(projectDir string) (int, error) {
-	return generateDBFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateDBFiles)
 }
 
 // generateDBFiles uses one captured environment for validation, rendering, and named-resource discovery.

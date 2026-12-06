@@ -394,11 +394,14 @@ func TestDefaultEnvironmentIsCompactAndIntentional(t *testing.T) {
 		"# API",
 		"# Metrics",
 		"# Auth",
+		"# Notifications",
 		"# Mail",
 		"# Mailpit",
 		"# Observability",
 		"# Database",
 		"# Cache",
+		"# Feature evaluator resources (flag names remain in each definition document).",
+		"# Search indexes are defined in each App's search.go. Provision schemas explicitly before starting.",
 		"# File Storage",
 		"# Events",
 		"# Queue",
@@ -423,18 +426,21 @@ func TestDefaultEnvironmentIsCompactAndIntentional(t *testing.T) {
 	}
 
 	wantKeys := []string{
-		"APP_NAME", "APP_KEY", "APP_DIAG_TOKEN", "APP_ENV", "TZ", "APP_DEBUG", "APP_MAINTENANCE_ENABLED", "APP_MAINTENANCE_DRIVER", "APP_MAINTENANCE_STORE", "APP_URL",
+		"APP_NAME", "APP_KEY", "APP_DIAG_TOKEN", "APP_ENV", "APP_TZ", "APP_DEBUG", "APP_MAINTENANCE_ENABLED", "APP_MAINTENANCE_DRIVER", "APP_MAINTENANCE_STORE", "APP_URL",
 		"APP_LOG_FORMAT", "APP_LOG_TIME",
 		"LIGHTHOUSE_ENABLED", "LIGHTHOUSE_URL", "LIGHTHOUSE_SECRET",
 		"API_JWT_SECRET_KEY", "API_OPENAPI_ENABLED", "API_HTTP_HOST", "API_HTTP_PORT",
 		"METRICS_PORT", "METRICS_SCHEDULER_PORT", "METRICS_JOBS_PORT",
 		"AUTH_BOOTSTRAP_USERNAME", "AUTH_BOOTSTRAP_EMAIL", "AUTH_BOOTSTRAP_PASSWORD",
+		"NOTIFICATION_DRIVER", "NOTIFICATION_SUPPORTED_DRIVERS",
 		"MAIL_DRIVER", "MAIL_SUPPORTED_DRIVERS", "MAIL_SMTP_HOST", "MAIL_SMTP_PORT",
 		"MAIL_FROM_ADDRESS", "MAIL_FROM_NAME", "MAILPIT_SMTP_PORT", "MAILPIT_HTTP_PORT",
 		"OBSERVABILITY_VM_PORT", "GRAFANA_ADMIN_USER", "GRAFANA_ADMIN_PASSWORD", "GRAFANA_PORT",
 		"DB_DRIVER", "DB_SUPPORTED_DRIVERS", "DB_HOST", "DB_PORT", "DB_DATABASE",
 		"DB_USERNAME", "DB_PASSWORD", "DB_ROOT_PASSWORD",
 		"CACHE_DRIVER", "CACHE_SUPPORTED_DRIVERS", "CACHE_SESSIONS_DRIVER",
+		"FEATURE_DRIVER", "FEATURE_SUPPORTED_DRIVERS",
+		"SEARCH_DRIVER", "SEARCH_SUPPORTED_DRIVERS", "SEARCH_PATH",
 		"STORAGE_DRIVER", "STORAGE_SUPPORTED_DRIVERS", "STORAGE_ROOT",
 		"STORAGE_PUBLIC_DRIVER", "STORAGE_PUBLIC_ROOT",
 		"EVENTS_DRIVER", "EVENTS_SUPPORTED_DRIVERS", "EVENTS_CONTEXT_PROPAGATION_ENABLED",
@@ -449,15 +455,15 @@ func TestDefaultEnvironmentIsCompactAndIntentional(t *testing.T) {
 	for _, want := range []string{
 		"# OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318",
 		"# OTEL_SERVICE_NAME=",
-		"# OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf",
 		"# OTEL_EXPORTER_OTLP_HEADERS=",
-		"# OTEL_TRACES_EXPORTER=otlp",
-		"# OTEL_TRACES_SAMPLER=parentbased_always_on",
-		"# OTEL_TRACES_SAMPLER_ARG=1.0 # used by traceidratio and parentbased_traceidratio",
-		"# OTEL_SDK_DISABLED=false",
+		"# OTEL_TRACES_EXPORTER=otlp # options: otlp, none",
+		"# OTEL_LOGS_EXPORTER=otlp # options: otlp, none",
 		"# Available drivers: log,smtp,resend,postmark,mailgun,sendgrid,ses\nMAIL_DRIVER=smtp\nMAIL_SUPPORTED_DRIVERS=log,smtp",
 		"# Available drivers: sqlite,mysql,postgres\nDB_DRIVER=mysql\nDB_SUPPORTED_DRIVERS=mysql",
 		"# Available drivers: memory,file,null,redis,memcached,dynamodb,sqlite,postgres,mysql,nats\nCACHE_DRIVER=memory\nCACHE_SUPPORTED_DRIVERS=memory,redis",
+		"# Available drivers: log,webhook\nNOTIFICATION_DRIVER=log\nNOTIFICATION_SUPPORTED_DRIVERS=log",
+		"FEATURE_DRIVER=memory\nFEATURE_SUPPORTED_DRIVERS=memory,file",
+		"SEARCH_DRIVER=bleve\nSEARCH_SUPPORTED_DRIVERS=bleve\nSEARCH_PATH=storage/search",
 		"# Available drivers: local,memory,redis,ftp,sftp,s3,gcs,dropbox,rclone\nSTORAGE_DRIVER=local\nSTORAGE_SUPPORTED_DRIVERS=local",
 		"# Available drivers: inproc,null,redis,nats,natsjetstream,kafka,gcppubsub,sns\nEVENTS_DRIVER=inproc\nEVENTS_SUPPORTED_DRIVERS=inproc,redis",
 		"# Available drivers: null,sync,workerpool,redis,nats,sqs,rabbitmq,sqlite,postgres,mysql\nQUEUE_DRIVER=workerpool\nQUEUE_SUPPORTED_DRIVERS=workerpool,redis",
@@ -483,8 +489,8 @@ func TestDefaultEnvironmentIsCompactAndIntentional(t *testing.T) {
 	if !strings.Contains(environment, "## Compose settings: https://goforj.dev/reference/env-vars#development-service-compose-settings\n") {
 		t.Fatalf("default environment omitted the development-service settings reference:\n%s", environment)
 	}
-	if !strings.Contains(environment, "APP_ENV=local\nTZ=UTC\nAPP_DEBUG=0\n") {
-		t.Fatalf("default environment omitted the UTC application default:\n%s", environment)
+	if !strings.Contains(environment, "APP_ENV=local\nAPP_TZ=\nAPP_DEBUG=0\n") {
+		t.Fatalf("default environment omitted the application timezone setting:\n%s", environment)
 	}
 }
 
@@ -493,8 +499,8 @@ func TestResourceTemplatesDefaultComposeServicesToUTC(t *testing.T) {
 	components := project.DefaultSelectedComponents()
 	plan := defaultResourcePlanForTest(t, components)
 	environment, compose := renderResourceTemplates(t, components, plan, project.LocalServiceIntent{})
-	if strings.Count(environment, "TZ=UTC\n") != 1 {
-		t.Fatalf("default environment must define TZ=UTC exactly once:\n%s", environment)
+	if strings.Count(environment, "APP_TZ=\n") != 1 {
+		t.Fatalf("default environment must leave APP_TZ unset exactly once so TZ can still supply the timezone:\n%s", environment)
 	}
 
 	var document struct {
@@ -508,7 +514,7 @@ func TestResourceTemplatesDefaultComposeServicesToUTC(t *testing.T) {
 	for serviceName, service := range document.Services {
 		found := false
 		for _, value := range service.Environment {
-			if value == "TZ=${TZ:-UTC}" {
+			if value == "TZ=${APP_TZ:-${TZ:-UTC}}" {
 				found = true
 				break
 			}
@@ -526,7 +532,7 @@ func TestResourceTemplatesDefaultComposeServicesToUTC(t *testing.T) {
 		t.Fatalf("decode rendered Postgres Compose: %v\n%s", err, postgresCompose)
 	}
 	postgres, ok := document.Services["postgres"]
-	if !ok || !slices.Contains(postgres.Environment, "TZ=${TZ:-UTC}") {
+	if !ok || !slices.Contains(postgres.Environment, "TZ=${APP_TZ:-${TZ:-UTC}}") {
 		t.Fatalf("rendered Postgres service omitted the UTC timezone default: %#v", postgres.Environment)
 	}
 }
@@ -816,7 +822,7 @@ func TestProjectRendererConsumesExplicitResourcePlan(t *testing.T) {
 	if strings.Count(string(compose), "\n  redis:\n") != 2 || !strings.Contains(string(compose), "profiles: [redis]") {
 		t.Fatalf("rendered Compose did not contain one Redis volume and service:\n%s", compose)
 	}
-	cacheManager, err := os.ReadFile(filepath.Join("internal", "caches", "manager_gen.go"))
+	cacheManager, err := os.ReadFile(filepath.Join("internal", "resources", "caches", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read generated cache manager: %v", err)
 	}

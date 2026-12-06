@@ -52,7 +52,7 @@ func discoverNotificationNames(input generationInput) []string {
 
 // GenerateNotificationFiles captures the same environment boundary used by other resource generators.
 func GenerateNotificationFiles(projectDir string) (int, error) {
-	return generateNotificationFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateNotificationFiles)
 }
 
 // generateNotificationFiles publishes both artifacts only after validating the complete snapshot.

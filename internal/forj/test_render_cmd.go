@@ -48,8 +48,9 @@ func (cmd *TestRenderCmd) Run() error {
 	}
 
 	cfg := project.Config{
-		ProjectName:  "Test Render",
-		GoModuleName: "github.com/test/project",
+		ProjectName:    "Test Render",
+		ResourceLayout: project.NamespacedResourceLayout,
+		GoModuleName:   "github.com/test/project",
 		Dev: project.DevConfig{
 			Pre:               []project.DevTask{},
 			Down:              []project.DevTask{},
@@ -118,16 +119,23 @@ func (cmd *TestRenderCmd) Run() error {
 	if err := workspace.Run("render", forjExec, "render"); err != nil {
 		return err
 	}
+	// Validate the named App before generating default artifacts so dispatch cannot silently fall back.
+	if err := workspace.Run("customer-portal API index", forjExec, "customer-portal", "build:api-index", "--strict"); err != nil {
+		return err
+	}
+	if err := assertRenderedAPIIndexArtifacts(dir, "customer-portal"); err != nil {
+		return err
+	}
+	if err := workspace.Run("customer-portal OpenAPI validation", forjExec, "customer-portal", "openapi:validate"); err != nil {
+		return err
+	}
 	if err := workspace.Run("default API index", forjExec, "build:api-index", "--strict"); err != nil {
 		return err
 	}
 	if err := assertRenderedAPIIndexArtifacts(dir, project.DefaultAppName); err != nil {
 		return err
 	}
-	if err := workspace.Run("customer-portal API index", forjExec, "customer-portal", "build:api-index", "--strict"); err != nil {
-		return err
-	}
-	if err := assertRenderedAPIIndexArtifacts(dir, "customer-portal"); err != nil {
+	if err := workspace.Run("default OpenAPI validation", forjExec, "openapi:validate"); err != nil {
 		return err
 	}
 	if err := workspace.Run("build", "go", "build", "./..."); err != nil {
@@ -250,13 +258,9 @@ func renderedAPIIndexArtifactPaths(root string, appName string) []string {
 	}
 }
 
-// writeConventionalAppMarker makes additional-app selection exercise the same cmd/<name> convention used by real rendered projects.
+// writeConventionalAppMarker makes additional-app selection exercise App discovery before its launcher exists.
 func writeConventionalAppMarker(root string, name string) error {
-	mainPath := filepath.Join(root, "cmd", name, "main.go")
-	if err := os.MkdirAll(filepath.Dir(mainPath), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(mainPath, []byte("package main\n"), 0o644)
+	return os.MkdirAll(filepath.Join(root, "app", name, "wire"), 0o755)
 }
 
 // assertGlobExists verifies a generated artifact was published under its timestamped name.

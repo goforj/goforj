@@ -38,7 +38,7 @@ func TestGenerateEventFilesUsesSelectedDriverImports(t *testing.T) {
 	t.Setenv("EVENTS_DRIVER", "redis")
 
 	root := eventGenerationRoot(t)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "events"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "eventbus"), 0o755); err != nil {
 		t.Fatalf("mkdir events package: %v", err)
 	}
 
@@ -50,7 +50,7 @@ func TestGenerateEventFilesUsesSelectedDriverImports(t *testing.T) {
 		t.Fatal("expected generated event files to be written")
 	}
 
-	driverGen, err := os.ReadFile(filepath.Join(root, "internal", "events", "manager_gen.go"))
+	driverGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "eventbus", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestGenerateEventFilesRedisAlwaysEnablesHeaderDecoding(t *testing.T) {
 			if _, err := GenerateEventFiles(root); err != nil {
 				t.Fatal(err)
 			}
-			source, err := os.ReadFile(filepath.Join(root, "internal", "events", "manager_gen.go"))
+			source, err := os.ReadFile(filepath.Join(root, "internal", "resources", "eventbus", "manager_gen.go"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +114,7 @@ func TestGenerateEventFilesUsesSupportedDriverImports(t *testing.T) {
 	t.Setenv("EVENTS_SUPPORTED_DRIVERS", "inproc,redis")
 
 	root := eventGenerationRoot(t)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "events"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "eventbus"), 0o755); err != nil {
 		t.Fatalf("mkdir events package: %v", err)
 	}
 
@@ -122,7 +122,7 @@ func TestGenerateEventFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("GenerateEventFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "events", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "eventbus", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestGenerateEventFilesBuildsNamedAccessors(t *testing.T) {
 	t.Setenv("EVENTS_AUDIT_DRIVER", "null")
 
 	root := eventGenerationRoot(t)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "events"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "eventbus"), 0o755); err != nil {
 		t.Fatalf("mkdir events package: %v", err)
 	}
 
@@ -145,7 +145,7 @@ func TestGenerateEventFilesBuildsNamedAccessors(t *testing.T) {
 		t.Fatalf("GenerateEventFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "events", "accessors_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "eventbus", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read accessors_gen.go: %v", err)
 	}
@@ -165,7 +165,7 @@ func TestGenerateEventFilesChainsMultipleObservers(t *testing.T) {
 	t.Setenv("EVENTS_DRIVER", "inproc")
 	t.Setenv("EVENTS_AUDIT_DRIVER", "null")
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-events-observer-chain-*", filepath.Join("internal", "events"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-events-observer-chain-*", filepath.Join("internal", "resources", "eventbus"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/eventsobserverchaintest",
 		[]string{
@@ -182,7 +182,7 @@ func TestGenerateEventFilesChainsMultipleObservers(t *testing.T) {
 		t.Fatalf("GenerateEventFiles returned error: %v", err)
 	}
 
-	supportSource := `package events
+	supportSource := `package eventbus
 
 import (
 	"context"
@@ -297,15 +297,14 @@ func (o observerRecorder) OnEventDeliveryFinish(ctx context.Context, event Event
 }
 
 func (b *managedBus) Driver() eventscore.Driver                   { return b.api.Driver() }
-func (b *managedBus) Ready() error                                { return b.api.Ready() }
-func (b *managedBus) WithContext(ctx context.Context) API         { return b.api.WithContext(normalizeEventsContext(ctx)) }
-func (b *managedBus) Publish(event any) error                     { return b.api.Publish(event) }
-func (b *managedBus) Subscribe(handler any) (Subscription, error) { return b.api.Subscribe(handler) }
+func (b *managedBus) Ready(ctx context.Context) error                                { return b.api.Ready(ctx) }
+func (b *managedBus) Publish(ctx context.Context, event any) error                     { return b.api.Publish(ctx, event) }
+func (b *managedBus) Subscribe(ctx context.Context, handler any) (Subscription, error) { return b.api.Subscribe(ctx, handler) }
 func (b *managedBus) Start(ctx context.Context) error {
 	if b.start != nil {
 		return b.start(normalizeEventsContext(ctx))
 	}
-	return b.api.WithContext(normalizeEventsContext(ctx)).Ready()
+	return b.api.Ready(normalizeEventsContext(ctx))
 }
 func (b *managedBus) Close(ctx context.Context) error {
 	if b.close != nil {
@@ -317,10 +316,9 @@ func (b *managedBus) Close(ctx context.Context) error {
 func (b *errorBus) Driver() Driver                                   { return b.driver }
 func (b *errorBus) Start(context.Context) error                      { return b.err }
 func (b *errorBus) Close(context.Context) error                      { return nil }
-func (b *errorBus) Ready() error                                     { return b.err }
-func (b *errorBus) WithContext(context.Context) API                  { return b }
-func (b *errorBus) Publish(any) error                                { return b.err }
-func (b *errorBus) Subscribe(any) (Subscription, error)              { return nil, b.err }
+func (b *errorBus) Ready(context.Context) error                                     { return b.err }
+func (b *errorBus) Publish(context.Context, any) error                                { return b.err }
+func (b *errorBus) Subscribe(context.Context, any) (Subscription, error)              { return nil, b.err }
 
 func normalizeEventsContext(ctx context.Context) context.Context {
 	if ctx == nil {
@@ -329,11 +327,11 @@ func normalizeEventsContext(ctx context.Context) context.Context {
 	return ctx
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "events", "support_testtypes.go"), []byte(supportSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "eventbus", "support_testtypes.go"), []byte(supportSource), 0o644); err != nil {
 		t.Fatalf("write support source: %v", err)
 	}
 
-	testSource := `package events
+	testSource := `package eventbus
 
 import (
 	"context"
@@ -376,7 +374,7 @@ func TestObserverChain(t *testing.T) {
 		},
 	})
 
-	if err := mgr.Audit().Publish(userCreated{ID: "123"}); err != nil {
+	if err := mgr.Audit().Publish(context.Background(), userCreated{ID: "123"}); err != nil {
 		t.Fatalf("audit Publish returned error: %v", err)
 	}
 	if metricsPublishes != 1 {
@@ -412,19 +410,19 @@ func TestGeneratedAccessorsFallbackWithoutRuntimeEnv(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "events", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "eventbus", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/events", "TestObserverChain", nil)
+	runFixtureGoTest(t, root, "./internal/resources/eventbus", "TestObserverChain", nil)
 }
 
 func TestGenerateEventFilesSupportsObserverWrapping(t *testing.T) {
 	t.Setenv("EVENTS_DRIVER", "inproc")
 	t.Setenv("EVENTS_AUDIT_DRIVER", "null")
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-events-generation-*", filepath.Join("internal", "events"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-events-generation-*", filepath.Join("internal", "resources", "eventbus"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/eventsobservertest",
 		[]string{
@@ -441,7 +439,7 @@ func TestGenerateEventFilesSupportsObserverWrapping(t *testing.T) {
 		t.Fatalf("GenerateEventFiles returned error: %v", err)
 	}
 
-	supportSource := `package events
+	supportSource := `package eventbus
 
 import (
 	"context"
@@ -556,15 +554,14 @@ func (o observerRecorder) OnEventDeliveryFinish(ctx context.Context, event Event
 }
 
 func (b *managedBus) Driver() eventscore.Driver                   { return b.api.Driver() }
-func (b *managedBus) Ready() error                                { return b.api.Ready() }
-func (b *managedBus) WithContext(ctx context.Context) API         { return b.api.WithContext(normalizeEventsContext(ctx)) }
-func (b *managedBus) Publish(event any) error                     { return b.api.Publish(event) }
-func (b *managedBus) Subscribe(handler any) (Subscription, error) { return b.api.Subscribe(handler) }
+func (b *managedBus) Ready(ctx context.Context) error                                { return b.api.Ready(ctx) }
+func (b *managedBus) Publish(ctx context.Context, event any) error                     { return b.api.Publish(ctx, event) }
+func (b *managedBus) Subscribe(ctx context.Context, handler any) (Subscription, error) { return b.api.Subscribe(ctx, handler) }
 func (b *managedBus) Start(ctx context.Context) error {
 	if b.start != nil {
 		return b.start(normalizeEventsContext(ctx))
 	}
-	return b.api.WithContext(normalizeEventsContext(ctx)).Ready()
+	return b.api.Ready(normalizeEventsContext(ctx))
 }
 func (b *managedBus) Close(ctx context.Context) error {
 	if b.close != nil {
@@ -576,10 +573,9 @@ func (b *managedBus) Close(ctx context.Context) error {
 func (b *errorBus) Driver() Driver                                   { return b.driver }
 func (b *errorBus) Start(context.Context) error                      { return b.err }
 func (b *errorBus) Close(context.Context) error                      { return nil }
-func (b *errorBus) Ready() error                                     { return b.err }
-func (b *errorBus) WithContext(context.Context) API                  { return b }
-func (b *errorBus) Publish(any) error                                { return b.err }
-func (b *errorBus) Subscribe(any) (Subscription, error)              { return nil, b.err }
+func (b *errorBus) Ready(context.Context) error                                     { return b.err }
+func (b *errorBus) Publish(context.Context, any) error                                { return b.err }
+func (b *errorBus) Subscribe(context.Context, any) (Subscription, error)              { return nil, b.err }
 
 func normalizeEventsContext(ctx context.Context) context.Context {
 	if ctx == nil {
@@ -588,11 +584,11 @@ func normalizeEventsContext(ctx context.Context) context.Context {
 	return ctx
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "events", "support_testtypes.go"), []byte(supportSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "eventbus", "support_testtypes.go"), []byte(supportSource), 0o644); err != nil {
 		t.Fatalf("write support source: %v", err)
 	}
 
-	testSource := `package events
+	testSource := `package eventbus
 
 import (
 	"context"
@@ -643,7 +639,7 @@ func TestGeneratedObserver(t *testing.T) {
 		},
 	})
 
-	defaultSub, err := mgr.Default().Subscribe(func(_ context.Context, payload userCreated) error {
+	defaultSub, err := mgr.Default().Subscribe(context.Background(), func(_ context.Context, payload userCreated) error {
 		if payload.ID == "" {
 			t.Fatal("default handler received empty id")
 		}
@@ -654,7 +650,7 @@ func TestGeneratedObserver(t *testing.T) {
 	}
 	defer defaultSub.Close()
 
-	auditSub, err := mgr.Audit().Subscribe(func(payload userCreated) {
+	auditSub, err := mgr.Audit().Subscribe(context.Background(), func(payload userCreated) {
 		if payload.ID == "" {
 			t.Fatal("audit handler received empty id")
 		}
@@ -664,10 +660,10 @@ func TestGeneratedObserver(t *testing.T) {
 	}
 	defer auditSub.Close()
 
-	if err := mgr.Default().Publish(userCreated{ID: "123"}); err != nil {
+	if err := mgr.Default().Publish(context.Background(), userCreated{ID: "123"}); err != nil {
 		t.Fatalf("default Publish returned error: %v", err)
 	}
-	if err := mgr.Audit().Publish(userCreated{ID: "456"}); err != nil {
+	if err := mgr.Audit().Publish(context.Background(), userCreated{ID: "456"}); err != nil {
 		t.Fatalf("audit Publish returned error: %v", err)
 	}
 	if err := defaultSub.Close(); err != nil {
@@ -761,10 +757,10 @@ func TestGeneratedObserverRejectsInvalidContextHandlers(t *testing.T) {
 				t.Fatal(err)
 			}
 			manager.WithObserver(observerRecorder{})
-			if subscription, err := manager.Default().Subscribe(handler); err == nil || subscription != nil {
+			if subscription, err := manager.Default().Subscribe(context.Background(), handler); err == nil || subscription != nil {
 				t.Fatalf("invalid handler registered: subscription=%v error=%v", subscription, err)
 			}
-			if err := manager.Default().Publish(userCreated{}); err != nil {
+			if err := manager.Default().Publish(context.Background(), userCreated{}); err != nil {
 				t.Fatalf("invalid registration changed delivery: %v", err)
 			}
 		})
@@ -795,7 +791,7 @@ func TestGeneratedObserverComposesTracingScopes(t *testing.T) {
 	var sequence []string
 	manager.WithObserver(scopedObserver{name: "first", sequence: &sequence})
 	manager.WithObserver(scopedObserver{name: "second", sequence: &sequence})
-	subscription, err := manager.Default().Subscribe(func(ctx context.Context, _ userCreated) {
+	subscription, err := manager.Default().Subscribe(context.Background(), func(ctx context.Context, _ userCreated) {
 		if ctx.Value(observerKey("first")) != true || ctx.Value(observerKey("second")) != true {
 			t.Fatal("composed observer context lost")
 		}
@@ -804,7 +800,7 @@ func TestGeneratedObserverComposesTracingScopes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer subscription.Close()
-	if err := manager.Default().Publish(userCreated{}); err != nil {
+	if err := manager.Default().Publish(context.Background(), userCreated{}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{"begin first send", "begin second send", "begin first process", "begin second process", "end second process", "end first process", "end second send", "end first send"}
@@ -825,7 +821,7 @@ func TestGeneratedObserverFinishesFailedPublication(t *testing.T) {
 		}
 	}}, ended: &ended}
 	bus := wrapObservedBus("default", newErrorBus(DriverInproc, want), observer)
-	if err := bus.Publish(userCreated{}); err != want {
+	if err := bus.Publish(context.Background(), userCreated{}); err != want {
 		t.Fatalf("publish error=%v want=%v", err, want)
 	}
 	if !published || len(ended) != 1 || ended[0] != want {
@@ -848,12 +844,12 @@ func TestGeneratedObserverContextConfiguration(t *testing.T) {
  if err!=nil || len(options)!=1 {t.Fatalf("named override options=%d err=%v",len(options),err)}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "events", "generated_observer_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "eventbus", "generated_observer_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/events", "TestGeneratedObserver", nil)
+	runFixtureGoTest(t, root, "./internal/resources/eventbus", "TestGeneratedObserver", nil)
 }
 
 // TestGenerateEventFilesIgnoresUnknownPrefixedEnvVars keeps application settings outside GoForj's recognized contract.

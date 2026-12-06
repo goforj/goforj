@@ -1,5 +1,6 @@
 schema_version: 2
 id: catalog-search-domain
+evaluation_only: true
 title: Catalog Search Resource Boundary
 description: Prepare an App-owned catalog schema and generated named search resource.
 app:
@@ -29,7 +30,7 @@ markdown:
   files:
     - internal/catalog/product.go
     - app/search.go
-    - internal/searches/accessors_gen.go
+    - internal/resources/searches/accessors_gen.go
     - tools/search-provision/main.go
 steps:
   - id: add-catalog-projection
@@ -93,7 +94,7 @@ steps:
         import (
                 "context"
                 "example.com/invoiceeval/app"
-                "example.com/invoiceeval/internal/searches"
+                "example.com/invoiceeval/internal/resources/searches"
                 "github.com/goforj/env/v2"
                 "log"
                 "time"

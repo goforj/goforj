@@ -3,18 +3,19 @@
     <main class="login-panel">
       <div class="login-brand">
         <LighthouseMark class="login-brand-mark" />
-        <span class="sr-only">GoForj Lighthouse</span>
+        <span>GoForj Lighthouse</span>
       </div>
 
       <div class="login-heading">
-        <h1>Log in to Lighthouse</h1>
-        <p>Enter the project admin credentials to open the local development console.</p>
+        <h1 class="workspace-heading">Log in</h1>
+        <p>Use the Lighthouse credentials for your Project.</p>
       </div>
 
       <form class="login-form" @submit.prevent="submit">
         <FormField label="Username">
           <Input
             v-model="username"
+            aria-label="Username"
             autocomplete="username"
             placeholder="admin"
           />
@@ -25,6 +26,7 @@
             <Input
               ref="passwordInput"
               v-model="password"
+              aria-label="Password"
               :type="showPassword ? 'text' : 'password'"
               autocomplete="current-password"
               placeholder="LIGHTHOUSE_SECRET"
@@ -42,6 +44,7 @@
 
         <p
           v-if="error"
+          role="alert"
           class="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
         >
           {{ error }}
@@ -104,104 +107,51 @@ onMounted(() => {
 
 <style scoped>
 .login-shell {
-  position: relative;
-  display: flex;
-  min-height: 100%;
+  display: grid;
+  min-height: 100dvh;
   width: 100%;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  padding: 1.5rem;
+  place-items: center;
+  padding: 1.5rem 1rem;
   background:
-    linear-gradient(180deg, rgba(12, 10, 14, 0.62), rgba(12, 10, 14, 0.8)),
-    url("../assets/lighthouse-wallpaper.png");
-  background-position: center;
-  background-repeat: no-repeat;
-  background-size: cover;
-  animation: loginFadeDown 420ms ease-out both;
-}
-
-.login-shell::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 50% 44%, transparent 0 12rem, rgba(12, 10, 14, 0.18) 34rem),
-    linear-gradient(90deg, rgba(12, 10, 14, 0.16), transparent 36%, rgba(12, 10, 14, 0.12));
+    linear-gradient(90deg, var(--divider) 1px, transparent 1px) center / 2.5rem 2.5rem,
+    linear-gradient(var(--divider) 1px, transparent 1px) center / 2.5rem 2.5rem,
+    radial-gradient(ellipse at 50% 10%, color-mix(in srgb, var(--primary) 8%, transparent), transparent 60%),
+    var(--background);
 }
 
 .login-panel {
-  position: relative;
-  z-index: 1;
-  width: min(100%, 25rem);
-  border: 1px solid color-mix(in oklab, var(--border) 78%, transparent);
-  border-radius: 1.15rem;
-  padding: 2rem;
-  background: color-mix(in oklab, var(--card) 88%, transparent);
-  box-shadow:
-    0 28px 80px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.055);
-  backdrop-filter: blur(18px) saturate(0.86);
+  width: min(100%, 26rem);
+  padding: clamp(1.5rem, 5vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--card);
+  box-shadow: var(--surface-shadow);
 }
 
 .login-brand {
   display: flex;
-  justify-content: center;
+  align-items: center;
+  gap: 0.625rem;
+  margin-bottom: 1.75rem;
+  color: var(--foreground);
+  font-family: var(--font-display);
+  font-weight: 600;
 }
 
 .login-brand-mark {
-  width: 4rem;
-  height: 4rem;
-  filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.34));
-}
-
-.login-heading {
-  margin-top: 1.1rem;
-  text-align: center;
-}
-
-.login-heading h1 {
-  font-size: 1.45rem;
-  font-weight: 650;
-  letter-spacing: -0.035em;
-  color: var(--foreground);
+  width: 2rem;
+  height: 2rem;
 }
 
 .login-heading p {
-  margin: 0.45rem auto 0;
-  max-width: 21rem;
-  font-size: 0.875rem;
-  line-height: 1.55;
+  margin-top: 0.5rem;
   color: var(--muted-foreground);
+  font-size: 0.875rem;
 }
 
 .login-form {
   display: grid;
-  gap: 1.15rem;
-  margin-top: 1.75rem;
-}
-
-@keyframes loginFadeDown {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (max-width: 520px) {
-  .login-shell {
-    padding: 1rem;
-    background-position: 38% center;
-  }
-
-  .login-panel {
-    padding: 1.5rem;
-  }
+  gap: 1rem;
+  margin-top: 1.5rem;
 }
 </style>

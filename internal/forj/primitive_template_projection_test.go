@@ -230,7 +230,7 @@ func TestStorageTemplatesExposeBackendDeleteCapabilities(t *testing.T) {
 		token string
 	}{
 		{path: "internal/lighthouse/ui/src/views/StorageView.vue", token: `v-if="entry.deletable !== false"`},
-		{path: "internal/storages/README.md.tmpl", token: "Dropbox supports file deletion only"},
+		{path: "internal/resources/storages/README.md.tmpl", token: "Dropbox supports file deletion only"},
 	} {
 		content, err := templatesFS.ReadFile(check.path)
 		if err != nil {
@@ -422,7 +422,7 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 	if err := json.Unmarshal(packageJSON, &manifest); err != nil {
 		t.Fatalf("decode template %s: %v", packagePath, err)
 	}
-	if got, want := manifest.DevDependencies["vite"], "^8.3.5"; got != want {
+	if got, want := manifest.DevDependencies["vite"], "^8.3.8"; got != want {
 		t.Fatalf("Vite dependency = %q, want %q", got, want)
 	}
 
@@ -441,7 +441,7 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		t.Fatalf("decode template %s: %v", lockPath, err)
 	}
 	vite := lock.Packages["node_modules/vite"]
-	if got, want := vite.Version, "8.3.5"; got != want {
+	if got, want := vite.Version, "8.3.8"; got != want {
 		t.Fatalf("locked Vite version = %q, want %q", got, want)
 	}
 	if got, want := vite.Engines["node"], "^20.19.0 || >=22.12.0"; got != want {
@@ -608,7 +608,7 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 		{
 			key: project.ComponentEvents,
 			appMarkers: []primitiveTemplateMarker{
-				{path: "wire/app.go.tmpl", token: "func (a *App) Events() *events.Manager"},
+				{path: "wire/app.go.tmpl", token: "func (a *App) Events() *eventbus.Manager"},
 				{path: "app/root_cmd.go.tmpl", token: "MakeEventCmd makecmd.EventCmd"},
 				{path: "wire/inject_managers.go.tmpl", token: "func provideEventManager("},
 				{path: "wire/inject_http.go.tmpl", token: "for _, check := range events.ReadinessChecks()"},
@@ -837,9 +837,9 @@ func testEventSharedExamples(t *testing.T) {
 			Components:        project.Components{Events: true},
 			ProjectComponents: project.Components{Events: true, DemoApp: demoEnabled},
 		}
-		topics := renderSharedTemplate(t, "internal/events/topics.go.tmpl", data)
-		assertFormattedGoTemplate(t, "internal/events/topics.go.tmpl", topics)
-		assertTemplateMarker(t, "internal/events/topics.go.tmpl", topics, "type MonitorDown struct", demoEnabled)
+		topics := renderSharedTemplate(t, "demo/internal/events/topics.go.tmpl", data)
+		assertFormattedGoTemplate(t, "demo/internal/events/topics.go.tmpl", topics)
+		assertTemplateMarker(t, "demo/internal/events/topics.go.tmpl", topics, "type MonitorDown struct", demoEnabled)
 	}
 
 	data := templateRenderConfig{
@@ -847,10 +847,10 @@ func testEventSharedExamples(t *testing.T) {
 		Components:        project.Components{Events: true},
 		ProjectComponents: project.Components{Events: true},
 	}
-	integration := renderSharedTemplate(t, "internal/events/bus_integration_test.go.tmpl", data)
-	assertFormattedGoTemplate(t, "internal/events/bus_integration_test.go.tmpl", integration)
-	assertTemplateMarker(t, "internal/events/bus_integration_test.go.tmpl", integration, "type inprocIntegrationEvent struct", true)
-	assertTemplateMarker(t, "internal/events/bus_integration_test.go.tmpl", integration, "MonitorDown", false)
+	integration := renderSharedTemplate(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", data)
+	assertFormattedGoTemplate(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", integration)
+	assertTemplateMarker(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", integration, "type inprocIntegrationEvent struct", true)
+	assertTemplateMarker(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", integration, "MonitorDown", false)
 }
 
 // testPrimitiveDashboardProjection verifies optional dashboard fragments remain valid JSON in both component states.

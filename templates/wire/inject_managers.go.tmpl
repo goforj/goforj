@@ -5,32 +5,37 @@ package wire
 
 import (
 	"context"
+
+	"github.com/goforj/wire"
+
+{{- if or .Components.WebAPI .Components.WebUI }}
+	"{{.GoModuleName}}/internal/http"
+{{- end }}
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/runtime"
-	"github.com/goforj/wire"
 {{- if .Components.Search }}
  "{{.GoModuleName}}/{{.AppImportPath}}"
- "{{.GoModuleName}}/internal/searches"
+ "{{.GoModuleName}}/internal/resources/searches"
 {{- end }}
 
 {{- if .Components.Feature }}
-	"{{.GoModuleName}}/internal/features"
+	"{{.GoModuleName}}/internal/resources/features"
 {{- end }}
 {{- if .Components.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 {{- if .Components.Events }}
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/jobs"
 {{- end }}
 {{- if .Components.Notification }}
-	"{{.GoModuleName}}/internal/notifications"
+	"{{.GoModuleName}}/internal/resources/notifications"
 {{- end }}
 {{- if .Components.Mail }}
-	"{{.GoModuleName}}/internal/mail"
+	"{{.GoModuleName}}/internal/resources/mail"
 {{- end }}
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -39,14 +44,22 @@ import (
 	"{{.GoModuleName}}/internal/observability"
 {{- end }}
 {{- if .Components.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 
 var managerSet = wire.NewSet(
+{{- if or .Components.WebAPI .Components.WebUI }}
+	wire.Struct(new(http.Resources),{{ template "ingress-wire-fields" . }}
+	),
+{{- end }}
+{{- if .Components.Jobs }}
+	wire.Struct(new(jobs.Resources),{{ template "ingress-wire-fields" . }}
+	),
+{{- end }}
 {{- if .Components.Feature }}
 	provideFeatureManager,
 {{- end }}
@@ -132,8 +145,8 @@ func provideEventManager(
 {{- if .ProjectComponents.Metrics }}
 	metricsManager *metrics.Manager,
 {{- end }}
-) (*events.Manager, error) {
-	manager, err := events.NewManager()
+) (*eventbus.Manager, error) {
+	manager, err := eventbus.NewManager()
 	if err != nil {
 		return nil, err
 	}
@@ -253,4 +266,35 @@ func provideSearchManager() (*searches.Manager, func(), error) {
  if err != nil { return nil, nil, err }
  return manager, func() { _ = manager.Close() }, nil
 }
+{{- end }}
+
+{{ define "ingress-wire-fields" }}
+		"Logger",
+{{- if .Components.Cache }}
+		"Caches",
+{{- end }}
+{{- if .Components.HasDatabase }}
+		"DB",
+{{- end }}
+{{- if .Components.Events }}
+		"Events",
+{{- end }}
+{{- if .Components.Feature }}
+		"Features",
+{{- end }}
+{{- if .Components.Mail }}
+		"Mail",
+{{- end }}
+{{- if .Components.Notification }}
+		"Notifications",
+{{- end }}
+{{- if .Components.Jobs }}
+		"Queues",
+{{- end }}
+{{- if .Components.Search }}
+		"Searches",
+{{- end }}
+{{- if .Components.Storage }}
+		"Storage",
+{{- end }}
 {{- end }}

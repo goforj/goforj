@@ -103,10 +103,10 @@ func TestExcludedRuntime(t *testing.T) {
  if closer!=nil {if err:=closer.Close();err!=nil {t.Fatal(err)}}
 }
 `, name, name)
-	if err := os.WriteFile(filepath.Join(root, "internal/notifications/excluded_test.go"), []byte(source), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/excluded_test.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command("go", "test", "-mod=mod", "./internal/notifications")
+	command := exec.Command("go", "test", "-mod=mod", "./internal/resources/notifications")
 	command.Dir = root
 	environment := os.Environ()
 	for key, value := range values {

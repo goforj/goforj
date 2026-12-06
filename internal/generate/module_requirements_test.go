@@ -124,13 +124,13 @@ func TestGeneratedRequirementsPreserveConsumerConstraints(t *testing.T) {
 	for _, replacement := range []string{"", "replace github.com/goforj/queue => ../queue\n", "replace github.com/goforj/queue v0.1.0 => ../queue\n"} {
 		t.Run(strings.TrimSpace(replacement), func(t *testing.T) {
 			root := t.TempDir()
-			queueVersion := "v0.3.0"
+			queueVersion := "v0.99.0"
 			if replacement != "" {
 				queueVersion = "v0.1.0"
 			}
 			writeModuleRequirementsFixture(t, root, map[string]string{
-				"go.mod":                         "module example.com/pins\n\ngo 1.24.6\n\nrequire (\n github.com/goforj/queue " + queueVersion + "\n example.com/user v1.2.3 // indirect\n)\n\n" + replacement + "replace example.com/user => ../custom\nreplace github.com/goforj/queue/driver/natsqueue => ../natsqueue\n",
-				"internal/queues/manager_gen.go": "package queues\nimport (\n _ \"github.com/goforj/queue/queueconfig\"\n _ \"github.com/goforj/queue/driver/natsqueue\"\n _ \"github.com/goforj/queue/driver/redisqueue\"\n)\n",
+				"go.mod": "module example.com/pins\n\ngo 1.24.6\n\nrequire (\n github.com/goforj/queue " + queueVersion + "\n example.com/user v1.2.3 // indirect\n)\n\n" + replacement + "replace example.com/user => ../custom\nreplace github.com/goforj/queue/driver/natsqueue => ../natsqueue\n",
+				"internal/resources/queues/manager_gen.go": "package queues\nimport (\n _ \"github.com/goforj/queue/queueconfig\"\n _ \"github.com/goforj/queue/driver/natsqueue\"\n _ \"github.com/goforj/queue/driver/redisqueue\"\n)\n",
 			})
 			before := readModuleRequirementsFixture(t, root)
 			if err := os.Chmod(filepath.Join(root, "go.mod"), 0o600); err != nil {
@@ -199,12 +199,12 @@ func TestGeneratedRequirementsPreserveMissingRequirementReplacements(t *testing.
 					t.Fatal(err)
 				}
 				writeModuleRequirementsFixture(t, root, map[string]string{
-					"go.mod":                         "module example.com/replacements\n\ngo 1.24.6\n\n" + scenario.directives,
-					"internal/events/manager_gen.go": "package events\nimport _ \"" + module + "\"\n",
-					"low/go.mod":                     "module " + module + "\n\ngo 1.24.6\n",
-					"low/driver.go":                  "package natsevents\n",
-					"high/go.mod":                    "module " + module + "\n\ngo 1.24.6\n",
-					"high/driver.go":                 "package natsevents\n",
+					"go.mod": "module example.com/replacements\n\ngo 1.24.6\n\n" + scenario.directives,
+					"internal/resources/eventbus/manager_gen.go": "package events\nimport _ \"" + module + "\"\n",
+					"low/go.mod":     "module " + module + "\n\ngo 1.24.6\n",
+					"low/driver.go":  "package natsevents\n",
+					"high/go.mod":    "module " + module + "\n\ngo 1.24.6\n",
+					"high/driver.go": "package natsevents\n",
 				})
 				if seeded {
 					if changed, err := syncGeneratedModuleRequirements(root, GenerationSelection{Events: true}); changed || err != nil {
@@ -269,8 +269,8 @@ func TestGeneratedRequirementsPreserveMissingRequirementReplacements(t *testing.
 func TestGeneratedRequirementsSelectionAndMissingManifest(t *testing.T) {
 	root := t.TempDir()
 	writeModuleRequirementsFixture(t, root, map[string]string{
-		"go.mod":                         "module example.com/pins\n\ngo 1.24\n",
-		"internal/events/manager_gen.go": "package events\nimport _ \"github.com/goforj/events\"\n",
+		"go.mod": "module example.com/pins\n\ngo 1.24\n",
+		"internal/resources/eventbus/manager_gen.go": "package events\nimport _ \"github.com/goforj/events\"\n",
 	})
 	before, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
@@ -305,8 +305,8 @@ func TestGeneratedRequirementFailures(t *testing.T) {
 		{name: "manifest read", files: map[string]string{"go.mod/child": ""}, want: "read generated module requirements"},
 		{name: "manifest module missing", files: map[string]string{"go.mod": "go 1.24\n"}, want: "module directive is missing"},
 		{name: "manifest parse", files: map[string]string{"go.mod": "module example.com/pins\ninvalid directive\n"}, want: "parse generated module requirements"},
-		{name: "imports read", files: map[string]string{"go.mod": "module example.com/pins\n", "internal/queues/manager_gen.go/child": ""}, want: "read generated imports"},
-		{name: "imports parse", files: map[string]string{"go.mod": "module example.com/pins\n", "internal/queues/manager_gen.go": "package queues\nimport (\n"}, want: "parse generated imports"},
+		{name: "imports read", files: map[string]string{"go.mod": "module example.com/pins\n", "internal/resources/queues/manager_gen.go/child": ""}, want: "read generated imports"},
+		{name: "imports parse", files: map[string]string{"go.mod": "module example.com/pins\n", "internal/resources/queues/manager_gen.go": "package queues\nimport (\n"}, want: "parse generated imports"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -358,7 +358,7 @@ func TestGenerationPinFailuresSkipTidy(t *testing.T) {
 func TestGeneratedRequirementsResolveLongestModulePrefix(t *testing.T) {
 	root := t.TempDir()
 	writeModuleRequirementsFixture(t, root, map[string]string{
-		"internal/queues/manager_gen.go": "package queues\nimport (\n _ \"context\"\n _ \"example.com/user\"\n _ \"github.com/goforj/queue/queueconfig\"\n _ \"github.com/goforj/queue/driver/natsqueue\"\n)\n",
+		"internal/resources/queues/manager_gen.go": "package queues\nimport (\n _ \"context\"\n _ \"example.com/user\"\n _ \"github.com/goforj/queue/queueconfig\"\n _ \"github.com/goforj/queue/driver/natsqueue\"\n)\n",
 	})
 	got, err := generatedModuleRequirements(root, GenerationSelection{Queue: true})
 	want := []string{"github.com/goforj/queue", "github.com/goforj/queue/driver/natsqueue"}
@@ -374,8 +374,8 @@ func TestGeneratedRequirementsReportWriteFailure(t *testing.T) {
 	}
 	root := t.TempDir()
 	writeModuleRequirementsFixture(t, root, map[string]string{
-		"go.mod":                         "module example.com/pins\n\ngo 1.24\n",
-		"internal/queues/manager_gen.go": "package queues\nimport _ \"github.com/goforj/queue\"\n",
+		"go.mod": "module example.com/pins\n\ngo 1.24\n",
+		"internal/resources/queues/manager_gen.go": "package queues\nimport _ \"github.com/goforj/queue\"\n",
 	})
 	path := filepath.Join(root, "go.mod")
 	if err := os.Chmod(path, 0o400); err != nil {

@@ -28,6 +28,7 @@ Read:
 Read:
 
 - [App Structure](app-structure.md)
+- [Ingress resource contexts](../designs/ingress-resource-contexts.md)
 - [Generated App Extension Points](generated-app-extension-points.md)
 
 Add if the task touches runtime ownership, lifecycle, scheduler, jobs, or process startup:
@@ -65,7 +66,7 @@ Read:
 
 Read:
 
-- [Generated Database README](../../templates/internal/database/README.md)
+- [Generated Database README](../../templates/internal/resources/database/README.md)
 - [Rendering And Smoke Workflow](rendering-and-smoke-workflow.md) when changing generated behavior
 
 ### Auth, login, sessions, cookies, JWT, or future provider support
@@ -213,7 +214,7 @@ Add if the issue mentions `forj dev`, Ctrl+C, watcher shutdown, Docker Compose s
   - command prefix routing for additional apps
 - [Generated App Extension Points](generated-app-extension-points.md)
   - where app-level customizations should go
-- [Generated Database README](../../templates/internal/database/README.md)
+- [Generated Database README](../../templates/internal/resources/database/README.md)
   - database environment, DSN, time zone, and migration behavior emitted into generated apps
 - [Auth](auth.md)
   - current auth model

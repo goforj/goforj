@@ -27,8 +27,6 @@ func (p *ProjectRenderer) cleanupLegacyGeneratedFiles() error {
 		"main.go",
 		filepath.Join("app", "providers.go"),
 		filepath.Join("internal", "storage", "generate_cmd.go"),
-		filepath.Join("internal", "database", "generate_cmd.go"),
-		filepath.Join("internal", "database", "generate_cmd_test.go"),
 		filepath.Join("internal", "lighthouse", "project_config.go"),
 		filepath.Join("internal", "cmd", "demo_push_monitor_trigger_cmd.go"),
 		filepath.Join("internal", "cmd", "monitor_seed_cmd.go"),

@@ -11,7 +11,7 @@
     security_opt:
       - no-new-privileges:true
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
     ports:
       - ${IP_ADDRESS:-127.0.0.1}:${OBSERVABILITY_VM_PORT:-8428}:8428
     volumes:
@@ -32,7 +32,7 @@
     build:
       context: ./containers/observability/vmagent
     environment:
-      - TZ=${TZ:-UTC}
+      - TZ=${APP_TZ:-${TZ:-UTC}}
     depends_on:
       - victoriametrics
     extra_hosts:
@@ -40,6 +40,7 @@
     command:
       - -promscrape.config=/etc/vmagent/prometheus.yml
       - -remoteWrite.url=http://victoriametrics:8428/api/v1/write
+      - -remoteWrite.tmpDataPath=/tmp/vmagent-remotewrite-data
     networks:
       - backend
 {{- end }}

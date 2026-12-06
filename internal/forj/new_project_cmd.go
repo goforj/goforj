@@ -16,6 +16,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/goforj/console"
 	"github.com/goforj/goforj/internal/forj/atlas"
+	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/konghelp"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectlayout"
@@ -624,6 +625,11 @@ func (m model) selectedResourcePreparation() (newProjectResourcePreparation, err
 	if m.resourcePreparation != nil {
 		return cloneNewProjectResourcePreparation(*m.resourcePreparation), nil
 	}
+	return m.defaultResourcePreparation()
+}
+
+// defaultResourcePreparation keeps fresh wizard proposals independent of a previous target's owner configuration.
+func (m model) defaultResourcePreparation() (newProjectResourcePreparation, error) {
 	components := m.config.Render.Components
 	if m.config.Render.Example == "gopher_eats" {
 		components = project.ProjectComponents(&m.config)
@@ -632,12 +638,14 @@ func (m model) selectedResourcePreparation() (newProjectResourcePreparation, err
 	if err != nil {
 		return newProjectResourcePreparation{}, err
 	}
+	intent := project.LocalServiceIntent{}
 	if m.config.Render.Example == "gopher_eats" {
 		for _, key := range []project.ResourceKey{project.ResourceQueue, project.ResourceEvents} {
 			plan = plan.WithSelection(key, project.DriverSelection{Active: "nats", Supported: []string{"nats"}})
 		}
+		intent = gopherEatsServiceIntent(intent)
 	}
-	return resolveNewProjectResourcePreparation(plan, components, project.LocalServiceIntent{}, nil)
+	return resolveNewProjectResourcePreparation(plan, components, intent, nil)
 }
 
 // applyAtlasModeSelection centralizes apply atlas mode selection behavior so callers follow the same contract.
@@ -1047,16 +1055,20 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.targetPath = m.projectPath()
-				resourcePlan, err := project.DefaultResourcePlan(m.config.Render.Components)
+				proposal, err := m.defaultResourcePreparation()
 				if err != nil {
 					m.errorMsg = fmt.Sprintf("resolve App resources: %v", err)
 					return m, nil
 				}
+				components := m.config.Render.Components
+				if m.config.Render.Example == "gopher_eats" {
+					components = project.ProjectComponents(&m.config)
+				}
 				preparation, err := prepareNewProjectTargetResources(
 					m.targetPath,
-					resourcePlan,
-					m.config.Render.Components,
-					project.LocalServiceIntent{},
+					proposal.plan,
+					components,
+					proposal.serviceIntent,
 				)
 				if err != nil {
 					m.errorMsg = err.Error()
@@ -2576,6 +2588,10 @@ func (c *NewProjectCmd) createProject(m model) error {
 		return fmt.Errorf("resolve target path: %w", err)
 	}
 
+	m.config.ResourceLayout = project.NamespacedResourceLayout
+	if err := validateNewResourceLayout(targetPath); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(targetPath, 0755); err != nil {
 		return fmt.Errorf("failed to create target path: %w", err)
 	}
@@ -2649,4 +2665,19 @@ func runWithLoader(message string, fn func() error) error {
 	}
 	defer loader.Stop()
 	return fn()
+}
+
+// validateNewResourceLayout protects existing source when a Project is created in a nonempty directory.
+func validateNewResourceLayout(root string) error {
+	if err := generate.ValidateResourceLayout(root, project.NamespacedResourceLayout); err != nil {
+		return err
+	}
+	for _, artifact := range generate.ResourceArtifacts() {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(artifact.Namespaced))); err == nil {
+			return fmt.Errorf("target already contains resource source %s", artifact.Namespaced)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }

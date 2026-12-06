@@ -123,7 +123,7 @@ If timestamps seem present but only show `.000`, the likely issue is emitted tim
 
 Current important pieces in `web`:
 
-- `webmiddleware`
+- `middleware`
   - request logging
   - body dump
   - other request/response middleware

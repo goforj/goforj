@@ -7,7 +7,7 @@ import (
 	"github.com/goforj/wire"
 {{- if .ProjectComponents.HasDatabase }}
 {{- if not .Components.HasDatabase }}
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/internal/resources/database"
 {{- end }}
 {{- end }}
 	"{{.GoModuleName}}/internal/jobs"

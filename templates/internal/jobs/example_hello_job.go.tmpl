@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/internal/resources/queues"
 	"github.com/goforj/queue"
 	"time"
 )
@@ -35,7 +35,7 @@ func (t *ExampleHelloJob) Queue(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.queues.WithContext(ctx).Dispatch(
+	_, err = t.queues.Dispatch(ctx,
 		queue.NewJob(ExampleHelloJobTypeName).
 			Payload(payload).
 			OnQueue("default").

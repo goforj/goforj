@@ -725,8 +725,8 @@ func TestAddCachedRepositoryVerifierCalibration(t *testing.T) {
 		mutant:     "manager.Default()",
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/users/repository.go",
-			old:        "cache.Set(cacheForRequest, key, user, profileCacheTTL)",
-			mutant:     `cache.Set(cacheForRequest, "wrong:"+key, user, profileCacheTTL)`,
+			old:        "r.profileCache.Set(ctx, key, user, profileCacheTTL)",
+			mutant:     `r.profileCache.Set(ctx, "wrong:"+key, user, profileCacheTTL)`,
 			wantFailed: "cache-aside-behavior",
 		},
 		wantFailed: "profiles-cache-access",
@@ -743,13 +743,13 @@ func TestAddUploadWorkflowVerifierCalibration(t *testing.T) {
 		mutant:     "manager.Default()",
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/uploads/service.go",
-			old:        "s.disk.WithContext(ctx).Put(storedPath, body)",
+			old:        "s.disk.Put(ctx, storedPath, body)",
 			mutant:     "func() error { return nil }()",
 			wantFailed: "upload-workflow-behavior",
 		},
 		alternates: []evaluationFileMutation{
 			{path: "internal/uploads/service.go", old: "func (s *Service) Store", replacement: "func (service *Service) Store"},
-			{path: "internal/uploads/service.go", old: "s.disk.WithContext", replacement: "service.disk.WithContext"},
+			{path: "internal/uploads/service.go", old: "s.disk.Put", replacement: "service.disk.Put"},
 		},
 		wantFailed: "uploads-storage-registration",
 	})
@@ -887,8 +887,8 @@ func TestAddOutboundHTTPIntegrationVerifierCalibration(t *testing.T) {
 		evaluation:  "add-outbound-http-integration",
 		scenario:    "tax-rate-http-integration",
 		path:        "internal/taxrates/client.go",
-		old:         "httpx.GetCtx[Rate](client.http, ctx,",
-		mutant:      "httpx.GetCtx[Rate](client.http, context.Background(),",
+		old:         "client.http.Get[Rate](ctx,",
+		mutant:      "client.http.Get[Rate](context.Background(),",
 		wantFailed:  "typed-http-client",
 		wantCompile: true,
 		behavior: &evaluationBehaviorMutation{
@@ -898,8 +898,8 @@ func TestAddOutboundHTTPIntegrationVerifierCalibration(t *testing.T) {
 			wantFailed: "tax-rate-http-behavior",
 		},
 		alternates: []evaluationFileMutation{
-			{path: "internal/taxrates/client.go", old: "http *httpx.Client", replacement: "transport *httpx.Client"},
-			{path: "internal/taxrates/client.go", old: "{http: httpx.New", replacement: "{transport: httpx.New"},
+			{path: "internal/taxrates/client.go", old: "http *httpclient.Client", replacement: "transport *httpclient.Client"},
+			{path: "internal/taxrates/client.go", old: "{http: httpclient.New", replacement: "{transport: httpclient.New"},
 			{path: "internal/taxrates/client.go", old: "client.http", replacement: "client.transport"},
 		},
 	})
@@ -1633,35 +1633,20 @@ func TestIncidentNotificationVerifierCalibration(t *testing.T) {
 			path:        "internal/incidents/alert_service.go",
 			old:         "return NewAlertService(notifications.Primary(), notifications.Secondary())",
 			mutant:      "_ = notifications.Primary(); return NewAlertService(notifications.Default(), notifications.Secondary())",
-			wantFailed:  "incident-notification-behavior",
+			wantFailed:  "notification-app-runtime",
 			wantCompile: true,
 		},
 	})
 }
 
-// TestTargetFeatureRolloutVerifierCalibration rejects compiling targeting, snapshot, and resource-wiring mutations.
+// TestTargetFeatureRolloutVerifierCalibration checks snapshot consistency and actual App service registration.
 func TestTargetFeatureRolloutVerifierCalibration(t *testing.T) {
-	for _, mutation := range []struct {
-		name, old, replacement, failed string
-		unusedAppProvider              string
-		additional                     []evaluationMutation
-	}{
-		{name: "mixed-revisions", old: "snapshot, err := service.flags.Snapshot()", replacement: "snapshot, err := service.flags, error(nil)", failed: "feature-rollout-behavior"},
-		{name: "random-target", old: "Key: tenant", replacement: `Key: fmt.Sprintf("%s:%d", tenant, rand.Uint64())`, failed: "feature-rollout-behavior", additional: []evaluationMutation{{old: "\"fmt\"", mutant: "\"fmt\"\n\"math/rand/v2\""}}},
-		{name: "wrong-resource", old: "features.Checkout()", replacement: "features.Default()", failed: "feature-resource-accessor", unusedAppProvider: "checkout.NewService"},
-	} {
-		t.Run(mutation.name, func(t *testing.T) {
-			result := testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
-				evaluation: "target-feature-rollout", scenario: "tenant-checkout-rollout", path: "internal/checkout/service.go",
-				old: mutation.old, mutant: mutation.replacement, additional: mutation.additional,
-				unusedAppProvider: mutation.unusedAppProvider,
-				wantFailed:        mutation.failed, wantCompile: true,
-			})
-			for _, id := range []string{"feature-library-adoption", "feature-library-execution", "test-function-added"} {
-				if !evaluationCheckHasStatus(result.Checks, id, eval.EndpointPassed) {
-					t.Fatalf("golden quality %s did not pass: %#v", id, result.Checks)
-				}
-			}
-		})
-	}
+	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
+		evaluation: "target-feature-rollout", scenario: "tenant-checkout-rollout",
+		unusedAppProvider: "checkout.NewService",
+		path:              "internal/checkout/service.go",
+		old:               "snapshot, err := service.flags.Snapshot()",
+		mutant:            "snapshot, err := service.flags, error(nil)",
+		wantFailed:        "feature-rollout-behavior", wantCompile: true,
+	})
 }

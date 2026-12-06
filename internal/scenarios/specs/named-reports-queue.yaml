@@ -33,7 +33,7 @@ steps:
                 "encoding/json"
                 "fmt"
 
-                "example.com/invoiceeval/internal/queues"
+                "example.com/invoiceeval/internal/resources/queues"
                 "github.com/goforj/queue"
         )
 
@@ -56,7 +56,7 @@ steps:
                 if err != nil {
                         return fmt.Errorf("encode report request: %w", err)
                 }
-                _, err = dispatcher.queue.WithContext(ctx).Dispatch(queue.NewJob("reports:generate").Payload(payload))
+                _, err = dispatcher.queue.Dispatch(ctx, queue.NewJob("reports:generate").Payload(payload))
                 return err
         }
   - id: register-report-dispatcher

@@ -202,7 +202,7 @@ var frameworkContractKeys = map[string]bool{
 	"API_HTTP_HOST": true, "API_HTTP_PORT": true, "API_JWT_SECRET_KEY": true, "API_OPENAPI_ENABLED": true, "API_SWAGGER_ENABLED": true,
 	"APP_DEBUG": true, "APP_DIAG_TOKEN": true, "APP_ENV": true, "APP_KEY": true, "APP_LOG_FORMAT": true,
 	"APP_MAINTENANCE_DRIVER": true, "APP_MAINTENANCE_ENABLED": true, "APP_MAINTENANCE_STORE": true,
-	"APP_LOG_TIME": true, "APP_NAME": true, "APP_URL": true, "AUTH_BOOTSTRAP_EMAIL": true,
+	"APP_LOG_TIME": true, "APP_NAME": true, "APP_TZ": true, "APP_URL": true, "AUTH_BOOTSTRAP_EMAIL": true,
 	"AUTH_BOOTSTRAP_PASSWORD": true, "AUTH_BOOTSTRAP_USERNAME": true, "CACHE_ADDRESSES": true,
 	"CACHE_DRIVER": true, "CACHE_ENDPOINT": true, "CACHE_REGION": true, "CACHE_SESSIONS_DRIVER": true,
 	"CACHE_SETTINGS_DRIVER": true, "CACHE_SUPPORTED_DRIVERS": true, "CACHE_URL": true, "COMPOSE_PROFILES": true,
@@ -263,7 +263,7 @@ func appendBeforeTerminalEmpty(lines []string, line string) []string {
 // containsExactLine reports whether a generated ownership note is already present.
 func containsExactLine(lines []string, want string) bool {
 	for _, line := range lines {
-		if line == want {
+		if strings.TrimSuffix(line, "\r") == want {
 			return true
 		}
 	}

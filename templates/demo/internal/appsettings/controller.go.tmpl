@@ -10,7 +10,7 @@ import (
 	"github.com/goforj/web"
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/notification"
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 	"net/http"
 )
 
@@ -253,8 +253,7 @@ func (c *Controller) ClearFaviconCache(r web.Context) error {
 }
 
 func clearStorageEntries(ctx context.Context, disk storage.Storage, path string) (int, error) {
-	disk = disk.WithContext(ctx)
-	entries, err := disk.List(path)
+	entries, err := disk.List(ctx, path)
 	if err != nil {
 		return 0, err
 	}
@@ -268,7 +267,7 @@ func clearStorageEntries(ctx context.Context, disk storage.Storage, path string)
 			}
 			continue
 		}
-		if err := disk.Delete(entry.Path); err != nil {
+		if err := disk.Delete(ctx, entry.Path); err != nil {
 			return removed, err
 		}
 		removed++

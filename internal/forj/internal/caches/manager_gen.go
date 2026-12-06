@@ -207,13 +207,7 @@ func cacheEncryptionKey(scope env.Scope) []byte {
 	return []byte(value)
 }
 
-// cacheReadinessCheck adapts both wrapper and driver readiness contracts to one generated probe.
+// cacheReadinessCheck probes the cache with the caller context.
 func cacheReadinessCheck(ctx context.Context, store *cache.Cache) error {
-	if ready, ok := any(store).(interface{ Ready() error }); ok {
-		return ready.Ready()
-	}
-	if ready, ok := any(store.Store()).(interface{ Ready(context.Context) error }); ok {
-		return ready.Ready(ctx)
-	}
-	return nil
+	return store.Ready(ctx)
 }

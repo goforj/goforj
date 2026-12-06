@@ -16,7 +16,7 @@ func TestGenerateCacheFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 		"CACHE_PAGES_DRIVER":      "null",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-generation-*", filepath.Join("internal", "caches"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-generation-*", filepath.Join("internal", "resources", "caches"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cachegeneration",
 		[]string{
@@ -39,15 +39,15 @@ func TestGenerateCacheFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	}
 
 	for _, generatedPath := range []string{
-		filepath.Join(root, "internal", "caches", "manager_gen.go"),
-		filepath.Join(root, "internal", "caches", "accessors_gen.go"),
+		filepath.Join(root, "internal", "resources", "caches", "manager_gen.go"),
+		filepath.Join(root, "internal", "resources", "caches", "accessors_gen.go"),
 	} {
 		if _, err := os.Stat(generatedPath); err != nil {
 			t.Fatalf("expected generated file %s: %v", generatedPath, err)
 		}
 	}
 
-	storesGen, err := os.ReadFile(filepath.Join(root, "internal", "caches", "accessors_gen.go"))
+	storesGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "caches", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read accessors_gen.go: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestGenerateCacheFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 			t.Fatalf("expected generated accessors to contain %q", snippet)
 		}
 	}
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "caches", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "caches", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -94,23 +94,23 @@ func TestGeneratedAccessors(t *testing.T) {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
 
-	if err := mgr.Default().SetString("default", "alpha", 0); err != nil {
+	if err := mgr.Default().SetString(context.Background(), "default", "alpha", 0); err != nil {
 		t.Fatalf("default SetString returned error: %v", err)
 	}
-	if err := mgr.Sessions().SetString("session", "bravo", 0); err != nil {
+	if err := mgr.Sessions().SetString(context.Background(), "session", "bravo", 0); err != nil {
 		t.Fatalf("sessions SetString returned error: %v", err)
 	}
-	if err := mgr.Pages().SetString("page", "charlie", 0); err != nil {
+	if err := mgr.Pages().SetString(context.Background(), "page", "charlie", 0); err != nil {
 		t.Fatalf("pages SetString returned error: %v", err)
 	}
 
-	if got, ok, err := mgr.Default().GetString("default"); err != nil || !ok || got != "alpha" {
+	if got, ok, err := mgr.Default().GetString(context.Background(), "default"); err != nil || !ok || got != "alpha" {
 		t.Fatalf("default GetString = (%q, %v, %v), want (%q, true, nil)", got, ok, err, "alpha")
 	}
-	if got, ok, err := mgr.Sessions().GetString("session"); err != nil || !ok || got != "bravo" {
+	if got, ok, err := mgr.Sessions().GetString(context.Background(), "session"); err != nil || !ok || got != "bravo" {
 		t.Fatalf("sessions GetString = (%q, %v, %v), want (%q, true, nil)", got, ok, err, "bravo")
 	}
-	if _, ok, err := mgr.Pages().GetString("page"); err != nil || ok {
+	if _, ok, err := mgr.Pages().GetString(context.Background(), "page"); err != nil || ok {
 		t.Fatalf("pages GetString = (ok=%v, err=%v), want (false, nil)", ok, err)
 	}
 
@@ -135,7 +135,7 @@ func TestGeneratedAccessors(t *testing.T) {
 		}
 	}))
 
-	if _, ok, err := mgr.Sessions().GetString("session"); err != nil || !ok {
+	if _, ok, err := mgr.Sessions().GetString(context.Background(), "session"); err != nil || !ok {
 		t.Fatalf("observer get string = (ok=%v, err=%v), want (true, nil)", ok, err)
 	}
 	if len(observed) == 0 {
@@ -168,20 +168,20 @@ func TestGeneratedAccessorsFallbackWithoutRuntimeEnv(t *testing.T) {
 	if mgr.Pages() == nil {
 		t.Fatal("expected pages cache fallback")
 	}
-	if err := mgr.Sessions().SetString("session", "fallback", 0); err != nil {
+	if err := mgr.Sessions().SetString(context.Background(), "session", "fallback", 0); err != nil {
 		t.Fatalf("sessions fallback SetString returned error: %v", err)
 	}
-	if got, ok, err := mgr.Sessions().GetString("session"); err != nil || !ok || got != "fallback" {
+	if got, ok, err := mgr.Sessions().GetString(context.Background(), "session"); err != nil || !ok || got != "fallback" {
 		t.Fatalf("sessions fallback GetString = (%q, %v, %v), want (%q, true, nil)", got, ok, err, "fallback")
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "caches", "generated_accessors_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "caches", "generated_accessors_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/caches", "TestGeneratedAccessors", nil)
+	runFixtureGoTest(t, root, "./internal/resources/caches", "TestGeneratedAccessors", nil)
 }
 
 func TestGenerateCacheFilesChainsMultipleObservers(t *testing.T) {
@@ -191,7 +191,7 @@ func TestGenerateCacheFilesChainsMultipleObservers(t *testing.T) {
 		"CACHE_SESSIONS_DRIVER": "memory",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-observer-chain-*", filepath.Join("internal", "caches"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-observer-chain-*", filepath.Join("internal", "resources", "caches"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cacheobserverchain",
 		[]string{
@@ -224,7 +224,7 @@ func TestObserverChain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
-	if err := mgr.Sessions().SetString("session", "alpha", 0); err != nil {
+	if err := mgr.Sessions().SetString(context.Background(), "session", "alpha", 0); err != nil {
 		t.Fatalf("prime session cache: %v", err)
 	}
 
@@ -247,7 +247,7 @@ func TestObserverChain(t *testing.T) {
 		}
 	}))
 
-	if _, ok, err := mgr.Sessions().GetString("session"); err != nil || !ok {
+	if _, ok, err := mgr.Sessions().GetString(context.Background(), "session"); err != nil || !ok {
 		t.Fatalf("sessions GetString = (ok=%v, err=%v), want (true, nil)", ok, err)
 	}
 	if metricsOps != 1 {
@@ -258,12 +258,12 @@ func TestObserverChain(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "caches", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "caches", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/caches", "TestObserverChain", nil)
+	runFixtureGoTest(t, root, "./internal/resources/caches", "TestObserverChain", nil)
 }
 
 // TestGenerateCacheFilesRejectsInvalidShapingConfiguration proves invalid shaping cannot hide behind fail-closed stores.
@@ -271,7 +271,7 @@ func TestGenerateCacheFilesRejectsInvalidShapingConfiguration(t *testing.T) {
 	t.Parallel()
 	environment := map[string]string{"CACHE_DRIVER": "memory"}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-shaping-validation-*", filepath.Join("internal", "caches"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-shaping-validation-*", filepath.Join("internal", "resources", "caches"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cacheshapingvalidation",
 		[]string{
@@ -332,12 +332,12 @@ func TestInvalidShapingConfiguration(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "caches", "shaping_validation_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "caches", "shaping_validation_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/caches", "TestInvalidShapingConfiguration", nil)
+	runFixtureGoTest(t, root, "./internal/resources/caches", "TestInvalidShapingConfiguration", nil)
 }
 
 func TestGenerateCacheFilesUsesSupportedDriverImports(t *testing.T) {
@@ -345,7 +345,7 @@ func TestGenerateCacheFilesUsesSupportedDriverImports(t *testing.T) {
 	t.Setenv("CACHE_SUPPORTED_DRIVERS", "redis")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "caches"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "caches"), 0o755); err != nil {
 		t.Fatalf("mkdir cache package: %v", err)
 	}
 
@@ -353,7 +353,7 @@ func TestGenerateCacheFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("GenerateCacheFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "caches", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "caches", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -374,7 +374,7 @@ func TestGeneratedCacheManifestIncludesLocalFallbacks(t *testing.T) {
 		"CACHE_SUPPORTED_DRIVERS": "redis",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-driver-manifest-*", filepath.Join("internal", "caches"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-driver-manifest-*", filepath.Join("internal", "resources", "caches"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cachedrivermanifest",
 		[]string{
@@ -424,19 +424,19 @@ func TestRuntimeManifestAuthority(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "caches", "driver_manifest_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "caches", "driver_manifest_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated manifest test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/caches", "TestRuntimeManifestAuthority", nil)
+	runFixtureGoTest(t, root, "./internal/resources/caches", "TestRuntimeManifestAuthority", nil)
 }
 
 func TestGenerateCacheFilesAlwaysExposesSessionsAccessor(t *testing.T) {
 	t.Parallel()
 	environment := map[string]string{"CACHE_DRIVER": "memory"}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-sessions-accessor-*", filepath.Join("internal", "caches"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-sessions-accessor-*", filepath.Join("internal", "resources", "caches"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cachesessionsaccessor",
 		[]string{
@@ -458,7 +458,7 @@ func TestGenerateCacheFilesAlwaysExposesSessionsAccessor(t *testing.T) {
 		t.Fatal("expected generated cache files to be written")
 	}
 
-	accessorsGen, err := os.ReadFile(filepath.Join(root, "internal", "caches", "accessors_gen.go"))
+	accessorsGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "caches", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read accessors_gen.go: %v", err)
 	}
@@ -480,12 +480,12 @@ func TestSessionsAccessorExistsWithoutNamedStore(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "caches", "sessions_accessor_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "caches", "sessions_accessor_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/caches", "TestSessionsAccessorExistsWithoutNamedStore", nil)
+	runFixtureGoTest(t, root, "./internal/resources/caches", "TestSessionsAccessorExistsWithoutNamedStore", nil)
 }
 
 func TestGenerateCacheFilesDerivesAccessorNamesFromCacheNames(t *testing.T) {
@@ -498,7 +498,7 @@ func TestGenerateCacheFilesDerivesAccessorNamesFromCacheNames(t *testing.T) {
 		"CACHE_USER_SESSIONS_DSN":    "file::memory:?cache=shared",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-accessor-names-*", filepath.Join("internal", "caches"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-accessor-names-*", filepath.Join("internal", "resources", "caches"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cacheaccessornametest",
 		[]string{
@@ -528,7 +528,7 @@ func TestGenerateCacheFilesDerivesAccessorNamesFromCacheNames(t *testing.T) {
 		t.Fatal("expected generated cache files to be written")
 	}
 
-	storesGen, err := os.ReadFile(filepath.Join(root, "internal", "caches", "accessors_gen.go"))
+	storesGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "caches", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read accessors_gen.go: %v", err)
 	}
@@ -552,12 +552,12 @@ func TestGeneratedAccessorNames(t *testing.T) {
 	_ = (*Manager).UserSessions
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "caches", "generated_accessor_names_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "caches", "generated_accessor_names_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/caches", "TestGeneratedAccessorNames", nil)
+	runFixtureGoTest(t, root, "./internal/resources/caches", "TestGeneratedAccessorNames", nil)
 }
 
 // TestGenerateCacheFilesIgnoresUnknownEnvVars leaves similarly prefixed application settings unclaimed.
@@ -645,7 +645,7 @@ func TestGenerateCacheFilesDriverMatrixCompiles(t *testing.T) {
 		"CACHE_NATS_COMPRESSED":            "true",
 	}
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-driver-matrix-*", filepath.Join("internal", "caches"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-cache-driver-matrix-*", filepath.Join("internal", "resources", "caches"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cachedrivermatrix",
 		[]string{
@@ -667,7 +667,7 @@ func TestGenerateCacheFilesDriverMatrixCompiles(t *testing.T) {
 		t.Fatal("expected generated cache files to be written")
 	}
 
-	configGenPath := filepath.Join(root, "internal", "caches", "manager_gen.go")
+	configGenPath := filepath.Join(root, "internal", "resources", "caches", "manager_gen.go")
 	configGen, err := os.ReadFile(configGenPath)
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
@@ -689,5 +689,5 @@ func TestGenerateCacheFilesDriverMatrixCompiles(t *testing.T) {
 
 	runFixtureGoModTidy(t, root, nil)
 	assertFixtureGoModPins(t, root, driverModules...)
-	runFixtureGoTest(t, root, "./internal/caches", "TestDoesNotExist", nil)
+	runFixtureGoTest(t, root, "./internal/resources/caches", "TestDoesNotExist", nil)
 }

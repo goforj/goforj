@@ -455,18 +455,18 @@ import (
 	goforjmail "github.com/goforj/mail"
 	"github.com/goforj/queue"
 	"github.com/goforj/scheduler/v2"
-	"github.com/goforj/web/webmiddleware"
+	"github.com/goforj/web/middleware"
 	"github.com/goforj/web/webtest"
 
 	"__MODULE__/internal/auth"
-	"__MODULE__/internal/caches"
-	"__MODULE__/internal/database"
-	"__MODULE__/internal/events"
+	"__MODULE__/internal/resources/caches"
+	"__MODULE__/internal/resources/database"
+	"__MODULE__/internal/resources/eventbus"
 	"__MODULE__/internal/logger"
-	"__MODULE__/internal/mail"
+	"__MODULE__/internal/resources/mail"
 	"__MODULE__/internal/metrics"
 	"__MODULE__/migrations"
-	"__MODULE__/internal/storages"
+	"__MODULE__/internal/resources/storages"
 )
 
 type probeOutput struct {
@@ -492,7 +492,7 @@ type probeEnv struct {
 	auth    *auth.Service
 	cache   *caches.Manager
 	storage *storages.Manager
-	events  *events.Manager
+	events  *eventbus.Manager
 	mail    *mail.Manager
 	db      *database.Connections
 }
@@ -570,14 +570,14 @@ func newProbeEnv() (*probeEnv, []string, error) {
 		}))
 	}
 
-	eventManager, err := events.NewManager()
+	eventManager, err := eventbus.NewManager()
 	if err != nil {
 		return nil, nil, fmt.Errorf("new event manager: %w", err)
 	}
 	if metricsManager.EventsEnabled() {
 		eventManager = eventManager.WithObserver(eventMetricsObserver{metrics: metricsManager})
 	}
-	if _, err := eventManager.Default().Subscribe(func(_ context.Context, payload probeEvent) error {
+	if _, err := eventManager.Default().Subscribe(context.Background(), func(_ context.Context, payload probeEvent) error {
 		if payload.ID == "" {
 			return fmt.Errorf("empty probe event id")
 		}
@@ -654,7 +654,7 @@ type eventMetricsObserver struct {
 	metrics *metrics.Manager
 }
 
-func (o eventMetricsObserver) OnEventPublish(ctx context.Context, event events.EventPublishEvent) {
+func (o eventMetricsObserver) OnEventPublish(ctx context.Context, event eventbus.EventPublishEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventPublish(ctx, metrics.EventPublishMetricEvent{
 			Bus:      event.Bus,
@@ -666,7 +666,7 @@ func (o eventMetricsObserver) OnEventPublish(ctx context.Context, event events.E
 	}
 }
 
-func (o eventMetricsObserver) OnEventSubscribe(ctx context.Context, event events.EventSubscriptionEvent) {
+func (o eventMetricsObserver) OnEventSubscribe(ctx context.Context, event eventbus.EventSubscriptionEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventSubscribe(ctx, metrics.EventSubscriptionMetricEvent{
 			Bus:     event.Bus,
@@ -678,7 +678,7 @@ func (o eventMetricsObserver) OnEventSubscribe(ctx context.Context, event events
 	}
 }
 
-func (o eventMetricsObserver) OnEventUnsubscribe(ctx context.Context, event events.EventSubscriptionEvent) {
+func (o eventMetricsObserver) OnEventUnsubscribe(ctx context.Context, event eventbus.EventSubscriptionEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventUnsubscribe(ctx, metrics.EventSubscriptionMetricEvent{
 			Bus:     event.Bus,
@@ -689,7 +689,7 @@ func (o eventMetricsObserver) OnEventUnsubscribe(ctx context.Context, event even
 	}
 }
 
-func (o eventMetricsObserver) OnEventDeliveryStart(ctx context.Context, event events.EventDeliveryEvent) {
+func (o eventMetricsObserver) OnEventDeliveryStart(ctx context.Context, event eventbus.EventDeliveryEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventDeliveryStart(ctx, metrics.EventDeliveryMetricEvent{
 			Bus:     event.Bus,
@@ -700,7 +700,7 @@ func (o eventMetricsObserver) OnEventDeliveryStart(ctx context.Context, event ev
 	}
 }
 
-func (o eventMetricsObserver) OnEventDeliveryFinish(ctx context.Context, event events.EventDeliveryEvent) {
+func (o eventMetricsObserver) OnEventDeliveryFinish(ctx context.Context, event eventbus.EventDeliveryEvent) {
 	if o.metrics != nil {
 		o.metrics.RecordEventDeliveryFinish(ctx, metrics.EventDeliveryMetricEvent{
 			Bus:      event.Bus,
@@ -749,16 +749,17 @@ func runHTTP(p *probeEnv) error {
 	}
 	ctx := webtest.NewContext(req, nil, "/api/v1/hello", nil)
 	p.metrics.RecordHTTPRequest(ctx, http.StatusOK, 2*time.Millisecond)
-	_ = webmiddleware.RequestLoggerValues{Status: http.StatusOK, URI: "/api/v1/hello", Method: http.MethodGet, Latency: 2 * time.Millisecond}
+	_ = middleware.RequestLoggerValues{Status: http.StatusOK, URI: "/api/v1/hello", Method: http.MethodGet, Latency: 2 * time.Millisecond}
 	return nil
 }
 
 func runCache(p *probeEnv) error {
-	store := p.cache.Default().WithContext(context.Background())
-	if err := cacheapi.Set(store, "probe", map[string]string{"v": "x"}, time.Minute); err != nil {
+	ctx := context.Background()
+	store := p.cache.Default()
+	if err := cacheapi.Set(ctx, store, "probe", map[string]string{"v": "x"}, time.Minute); err != nil {
 		return err
 	}
-	_, _, err := cacheapi.Get[map[string]string](store, "probe")
+	_, _, err := cacheapi.Get[map[string]string](ctx, store, "probe")
 	return err
 }
 
@@ -775,7 +776,7 @@ func runStorage(p *probeEnv) error {
 }
 
 func runEvents(p *probeEnv) error {
-	return p.events.Default().Publish(probeEvent{ID: "123"})
+	return p.events.Default().Publish(context.Background(), probeEvent{ID: "123"})
 }
 
 func runMail(p *probeEnv) error {

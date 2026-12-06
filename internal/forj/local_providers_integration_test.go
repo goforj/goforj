@@ -210,13 +210,13 @@ func TestDriverSwitchRuntimeDSN(t *testing.T) {
  }
 }
 `
-	for path, source := range map[string]string{"internal/cmd/provider_overlay_test.go": overlayProbe, "internal/database/driver_switch_test.go": databaseProbe} {
+	for path, source := range map[string]string{"internal/cmd/provider_overlay_test.go": overlayProbe, "internal/resources/database/driver_switch_test.go": databaseProbe} {
 		if err := os.WriteFile(filepath.Join(root, path), []byte(source), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, app := range []string{"app", "admin"} {
-		for _, probe := range []struct{ path, name string }{{"./internal/cmd", "TestDriverSwitchAppOverlay"}, {"./internal/database", "TestDriverSwitchRuntimeDSN"}} {
+		for _, probe := range []struct{ path, name string }{{"./internal/cmd", "TestDriverSwitchAppOverlay"}, {"./internal/resources/database", "TestDriverSwitchRuntimeDSN"}} {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			command := exec.CommandContext(ctx, "go", "test", probe.path, "-run", "^"+probe.name+"$", "-count=1")
 			command.Dir = root

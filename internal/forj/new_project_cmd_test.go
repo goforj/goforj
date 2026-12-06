@@ -496,12 +496,24 @@ func TestNewProjectCreationKeepsWorkInsideTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read generated project README: %v", err)
 	}
-	for _, expected := range []string{"twitter-banner.png", "# Rooted App", "forj dev", "forj build"} {
+	const upgradeSkill = ".ai/skills/upgrading-goforj/SKILL.md"
+	for _, expected := range []string{"twitter-banner.png", "# Rooted App", "forj dev", "forj build", upgradeSkill} {
 		if !strings.Contains(string(readme), expected) {
 			t.Errorf("generated project README missing %q", expected)
 		}
 	}
 	assertNewProjectCommandsRootedAt(t, commandLog, target)
+	skill, err := os.ReadFile(filepath.Join(target, upgradeSkill))
+	if err != nil {
+		t.Fatalf("read Project upgrade skill: %v", err)
+	}
+	nativeSkill, err := os.ReadFile(filepath.Join(target, ".agents", "skills", "upgrading-goforj", "SKILL.md"))
+	if err != nil {
+		t.Fatalf("read Codex upgrade skill: %v", err)
+	}
+	if string(nativeSkill) != string(skill) {
+		t.Fatal("Codex upgrade skill differs from the Project copy")
+	}
 	for _, path := range []string{
 		"AGENTS.md",
 		filepath.Join(".agents", "skills"),
@@ -517,6 +529,9 @@ func TestNewProjectCreationKeepsWorkInsideTarget(t *testing.T) {
 	}
 	if !strings.Contains(string(guidance), "flat, self-contained, and portable") || !strings.Contains(string(guidance), "can stand on its own") {
 		t.Fatalf("selected Codex guidance omitted package-boundary guidance:\n%s", guidance)
+	}
+	if !strings.Contains(string(guidance), upgradeSkill) {
+		t.Fatalf("selected Codex guidance omitted Project upgrade skill:\n%s", guidance)
 	}
 	for _, path := range []string{
 		"CLAUDE.md",
@@ -689,10 +704,13 @@ func TestNewProjectComponentsExposeConcreteDatabaseEngines(t *testing.T) {
 func TestNewProjectExposesPrimitiveDefaultsAsComponents(t *testing.T) {
 	m := initialModel()
 	want := map[project.ComponentKey]string{
-		project.ComponentCache:   "Cache",
-		project.ComponentEvents:  "Events",
-		project.ComponentStorage: "File Storage",
-		project.ComponentJobs:    "Background Jobs",
+		project.ComponentFeature:      "Feature Flags",
+		project.ComponentNotification: "Notifications",
+		project.ComponentSearch:       "Search",
+		project.ComponentCache:        "Cache",
+		project.ComponentEvents:       "Events",
+		project.ComponentStorage:      "File Storage",
+		project.ComponentJobs:         "Background Jobs",
 	}
 	for _, raw := range m.componentList.Items() {
 		item := raw.(ListItem)
@@ -709,8 +727,15 @@ func TestNewProjectExposesPrimitiveDefaultsAsComponents(t *testing.T) {
 		t.Fatalf("new project wizard is missing primitive rows: %#v", want)
 	}
 	m.applyComponentSelection()
-	if !m.config.Render.Components.Cache || !m.config.Render.Components.Events || !m.config.Render.Components.Storage || !m.config.Render.Components.Jobs {
+	if !m.config.Render.Components.Feature || !m.config.Render.Components.Notification || !m.config.Render.Components.Search || !m.config.Render.Components.Cache || !m.config.Render.Components.Events || !m.config.Render.Components.Storage || !m.config.Render.Components.Jobs {
 		t.Fatalf("primitive defaults were lost while applying wizard selections: %#v", m.config.Render.Components)
+	}
+	for _, key := range []project.ComponentKey{project.ComponentFeature, project.ComponentNotification, project.ComponentSearch} {
+		setComponentSelectedByKey(t, &m, key, false)
+	}
+	m.applyComponentSelection()
+	if m.config.Render.Components.Feature || m.config.Render.Components.Notification || m.config.Render.Components.Search {
+		t.Fatalf("explicitly deselected primitives were re-enabled: %#v", m.config.Render.Components)
 	}
 }
 

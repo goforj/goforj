@@ -116,7 +116,7 @@ func TestCurrentRootPathsPreserveCommandSpelling(t *testing.T) {
 func TestDiscoverUsesConventionalOwnershipMarkers(t *testing.T) {
 	root := t.TempDir()
 	for _, path := range []string{
-		filepath.Join("cmd", "reporting", "main.go"),
+		filepath.Join("cmd", "standalone", "main.go"),
 		filepath.Join("cmd", "customer-portal", "main.go"),
 		filepath.Join("app", "customer-portal", "wire", "wire.go"),
 		filepath.Join("app", "billing", "routes.go"),
@@ -126,6 +126,8 @@ func TestDiscoverUsesConventionalOwnershipMarkers(t *testing.T) {
 	} {
 		writeLayoutTestFile(t, filepath.Join(root, path))
 	}
+
+	writeLayoutTestLauncher(t, root, "reporting")
 
 	discovery, err := Discover(root)
 	if err != nil {
@@ -142,10 +144,36 @@ func TestDiscoverUsesConventionalOwnershipMarkers(t *testing.T) {
 	}
 }
 
+// TestDiscoverSkipsLauncherReadsForComposedApps verifies launcher inspection is only a fallback for discovery.
+func TestDiscoverSkipsLauncherReadsForComposedApps(t *testing.T) {
+	root := t.TempDir()
+	writeLayoutTestFile(t, filepath.Join(root, "app", "billing", "routes.go"))
+	composedLauncher := filepath.Join(root, "cmd", "billing", "main.go")
+	writeLayoutTestFile(t, composedLauncher)
+	writeLayoutTestLauncher(t, root, "reporting")
+
+	discovery, err := discover(root, discoveryFiles{
+		stat: os.Stat, readDir: os.ReadDir,
+		readFile: func(path string) ([]byte, error) {
+			if path == composedLauncher {
+				t.Fatalf("discovery read a launcher for an App already identified by composition: %s", path)
+			}
+			return os.ReadFile(path)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []project.App{project.DefaultNamedApp("billing"), project.DefaultNamedApp("reporting")}
+	if apps := discovery.NamedApps(); !reflect.DeepEqual(apps, want) {
+		t.Fatalf("discovered Apps = %v, want %v", apps, want)
+	}
+}
+
 // TestAppInventoriesKeepTheirDistinctSources verifies render/dev discovery stays physical while runtime inventory includes configured and pending Apps.
 func TestAppInventoriesKeepTheirDistinctSources(t *testing.T) {
 	root := t.TempDir()
-	writeLayoutTestFile(t, filepath.Join(root, "cmd", "billing", "main.go"))
+	writeLayoutTestLauncher(t, root, "billing")
 	config := &project.Config{Apps: map[string]project.AppConfig{
 		"accounts":  {},
 		"reporting": {},
@@ -204,7 +232,7 @@ func TestDiscoverReturnsFilesystemErrors(t *testing.T) {
 			name: "App root is not a directory",
 			setup: func(t *testing.T, root string) {
 				t.Helper()
-				writeLayoutTestFile(t, filepath.Join(root, "cmd", "billing", "main.go"))
+				writeLayoutTestLauncher(t, root, "billing")
 				writeLayoutTestFile(t, filepath.Join(root, "app"))
 			},
 			wantError: "discover Apps in",
@@ -273,12 +301,23 @@ func writeLayoutTestFile(t *testing.T, path string) {
 	}
 }
 
+// writeLayoutTestLauncher writes the stock launcher used by Apps without composition files.
+func writeLayoutTestLauncher(t *testing.T, root, name string) {
+	t.Helper()
+	path := Entrypoint(root, project.AppForName(name))
+	writeLayoutTestFile(t, path)
+	source := "package main\n\nimport (\n\"example.com/layout/app/" + name + "/wire\"\n)\n\nfunc main() {\n// Launch the App after its required generated registrations are complete.\nwire.LaunchApplication()\n}\n"
+	if err := os.WriteFile(path, []byte(source), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestDiscoverFSKeepsMarkerSemantics shares one discovery policy with callers that supply confined filesystems.
 func TestDiscoverFSKeepsMarkerSemantics(t *testing.T) {
 	for _, badRoot := range []string{"", "cmd", "app"} {
 		t.Run("root-"+badRoot, func(t *testing.T) {
 			root := t.TempDir()
-			writeLayoutTestFile(t, filepath.Join(root, "cmd/billing/main.go"))
+			writeLayoutTestLauncher(t, root, "billing")
 			writeLayoutTestFile(t, filepath.Join(root, "app/worker/lifecycle.go"))
 			writeLayoutTestFile(t, filepath.Join(root, "app/helpers/helper.go"))
 			if badRoot != "" {

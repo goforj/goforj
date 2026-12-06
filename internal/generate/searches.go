@@ -32,7 +32,7 @@ type searchTemplateData struct {
 
 // GenerateSearchFiles generates portable search composition from the current environment contract.
 func GenerateSearchFiles(projectDir string) (int, error) {
-	return generateSearchFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateSearchFiles)
 }
 
 // generateSearchFiles validates driver selection before publishing either generated file.

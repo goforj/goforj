@@ -175,7 +175,7 @@ var mailLocalDrivers = []string{"log"}
 
 // GenerateMailFiles writes mail accessors whose selectable providers are fixed by the generation snapshot.
 func GenerateMailFiles(projectDir string) (int, error) {
-	return generateMailFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateMailFiles)
 }
 
 // generateMailFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -229,7 +229,7 @@ func generateMailFiles(input generationInput) (int, error) {
 		written++
 	}
 	for _, name := range mailLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "mail", name))
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(MailManagerPath), name))
 		if err != nil {
 			return written, err
 		}

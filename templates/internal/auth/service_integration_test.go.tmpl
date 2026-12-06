@@ -26,8 +26,8 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
-	"{{.GoModuleName}}/internal/caches"
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/internal/resources/caches"
+	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/logger"
 	{{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -3731,7 +3731,7 @@ func TestUserRepoActiveCachesSecurityStateAndSaveRefreshesItIntegration(t *testi
 		Active:   true,
 	})
 
-	if err := h.users.cache.WithContext(context.Background()).Delete(cacheUserSecurityKey(user.ID)); err != nil {
+	if err := h.users.cache.Delete(context.Background(), cacheUserSecurityKey(user.ID)); err != nil {
 		t.Fatalf("clear security cache: %v", err)
 	}
 

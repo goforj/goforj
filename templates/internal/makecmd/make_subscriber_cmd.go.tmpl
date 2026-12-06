@@ -4,6 +4,9 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
+"go/parser"
+"go/token"
+"strconv"
 	"os"
 	"path/filepath"
 	"strings"
@@ -128,7 +131,10 @@ func (c *SubscriberCmd) target() subscriberTarget {
 
 // writeSubscriberFile renders the subscriber implementation.
 func (c *SubscriberCmd) writeSubscriberFile(target subscriberTarget) error {
-	if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
+if err := validateBehaviorDestination(filepath.Dir(target.outputPath)); err != nil {
+		return err
+	}
+if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
 		return err
 	}
 
@@ -160,16 +166,24 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 	}
 
 	packageName := generatedPackageName(target.outputDir, "events")
-	packageRef := generatedPackageRef(target.outputDir, "cmd")
-	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
-	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
+relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
+    importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
+    lines, text, err := readGeneratorGoFile(injectPath)
+    if err != nil {
+        return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
+    }
+    packageRef, err := subscriberImportReference(text, importPath, generatedPackageRef(target.outputDir, "cmd"))
+    if err != nil {
+        return err
+    }
+
 	constructor := fmt.Sprintf("%s.New%s", packageRef, target.structName)
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
 	paramName := str.Of(packageRef + target.structName).Camel().String()
 	typeRef := fmt.Sprintf("%s.%s", packageRef, target.structName)
 	paramLine := fmt.Sprintf("\t%s *%s,", paramName, typeRef)
 	busVar := paramName + "Bus"
-	handlerLine := fmt.Sprintf("\tif _, err := %s.Subscribe(%s.Handle); err != nil {", busVar, paramName)
+	handlerLine := fmt.Sprintf("\tif _, err := %s.Subscribe(context.Background(), %s.Handle); err != nil {", busVar, paramName)
 	subscriptionLines := []string{
 		fmt.Sprintf("\t%s := eventManager.Named(%q)", busVar, busName),
 		fmt.Sprintf("\tif %s == nil {", busVar),
@@ -180,12 +194,9 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 		"\t}",
 	}
 
-	lines, _, err := readGeneratorGoFile(injectPath)
-	if err != nil {
-		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
-	}
-	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
+lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
 	lines = insertImportIfMissing(lines, "fmt")
+	lines = insertImportIfMissing(lines, "context")
 	lines = insertIntoCallBlock(lines, "var appSubscriberSet = wire.NewSet(", constructorLine)
 	if !containsLine(lines, paramLine) {
 		lines = insertIntoFuncParams(lines, "ProvideEventSubscribers", paramLine)
@@ -210,16 +221,24 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 		return err
 	}
 
-	packageRef := generatedPackageRef(target.outputDir, "cmd")
-	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
-	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
+relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
+    importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
+    lines, text, err := readGeneratorGoFile(injectPath)
+    if err != nil {
+        return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
+    }
+    packageRef, err := subscriberImportReference(text, importPath, generatedPackageRef(target.outputDir, "cmd"))
+    if err != nil {
+        return err
+    }
+
 	constructor := fmt.Sprintf("%s.New%s", packageRef, target.structName)
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
 	paramName := str.Of(packageRef + target.structName).Camel().String()
 	typeRef := fmt.Sprintf("%s.%s", packageRef, target.structName)
 	paramLine := fmt.Sprintf("\t%s *%s,", paramName, typeRef)
 	busVar := paramName + "Bus"
-	handlerLine := fmt.Sprintf("\tif _, err := %s.Subscribe(%s.Handle); err != nil {", busVar, paramName)
+	handlerLine := fmt.Sprintf("\tif _, err := %s.Subscribe(context.Background(), %s.Handle); err != nil {", busVar, paramName)
 	subscriptionLines := []string{
 		fmt.Sprintf("\t%s := eventManager.Named(%q)", busVar, busName),
 		fmt.Sprintf("\tif %s == nil {", busVar),
@@ -230,11 +249,7 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 		"\t}",
 	}
 
-	lines, _, err := readGeneratorGoFile(injectPath)
-	if err != nil {
-		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
-	}
-	original := append([]string{}, lines...)
+original := append([]string{}, lines...)
 	var removed bool
 	lines, removedConstructor := removeExactLine(lines, constructorLine)
 	lines, removedParam := removeExactLine(lines, paramLine)
@@ -242,6 +257,7 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 	removed = removedConstructor || removedParam || removedBlock
 	lines = removeGoImportIfUnused(lines, importPath, packageRef+".")
 	lines = removeGoImportIfUnused(lines, "fmt", "fmt.")
+	lines = removeGoImportIfUnused(lines, "context", "context.")
 
 	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.DryRun)
 	if err != nil {
@@ -298,3 +314,38 @@ func subscriberInsertBeforeReturn(lines []string, insert []string) []string {
 //
 //go:embed subscriber.tmpl
 var subscriberTmpl []byte
+
+// subscriberImportReference reserves one reference per path and reuses it on removal.
+func subscriberImportReference(source, importPath, preferred string) (string, error) {
+    file, err := parser.ParseFile(token.NewFileSet(), "inject_subscribers_app.go", source, parser.ImportsOnly)
+    if err != nil {
+        return "", err
+    }
+    used := make(map[string]bool, len(file.Imports))
+    for _, spec := range file.Imports {
+        path, err := strconv.Unquote(spec.Path.Value)
+        if err != nil {
+            return "", err
+        }
+        reference := filepath.Base(path)
+        if spec.Name != nil {
+            reference = spec.Name.Name
+        }
+        if path == importPath {
+            if reference == "_" || reference == "." {
+                return "", fmt.Errorf("use a named import for the subscriber package %s", importPath)
+            }
+            return reference, nil
+        }
+        used[reference] = true
+    }
+    if !used[preferred] {
+        return preferred, nil
+    }
+    for index := 2; ; index++ {
+        candidate := preferred + strconv.Itoa(index)
+        if !used[candidate] {
+            return candidate, nil
+        }
+    }
+}

@@ -14,7 +14,7 @@ import (
 )
 
 func TestStorageRepositoryRoundTripAndListing(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,11 +71,11 @@ func TestStorageRepositoryRoundTripAndListing(t *testing.T) {
 
 // TestStorageRepositoryDownloadContainsDestinationSymlinks verifies remote object names cannot write through an escaping local link.
 func TestStorageRepositoryDownloadContainsDestinationSymlinks(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := disk.Put("backups/backup-1/linked/escaped.txt", []byte("blocked")); err != nil {
+	if err := disk.Put(context.Background(), "backups/backup-1/linked/escaped.txt", []byte("blocked")); err != nil {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
@@ -94,7 +94,7 @@ func TestStorageRepositoryDownloadContainsDestinationSymlinks(t *testing.T) {
 
 // TestStorageRepositoryDownloadRejectsOversizedMetadata verifies size limits apply before object contents are allocated.
 func TestStorageRepositoryDownloadRejectsOversizedMetadata(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestStorageRepositoryDownloadRejectsOversizedMetadata(t *testing.T) {
 
 // TestStorageRepositoryDownloadMetadataLimits verifies every remote metadata bound before downloads begin.
 func TestStorageRepositoryDownloadMetadataLimits(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestStorageRepositoryDownloadMetadataLimits(t *testing.T) {
 
 // TestStorageRepositoryDownloadRejectsChangedObjectSize verifies metadata cannot understate downloaded memory and disk use.
 func TestStorageRepositoryDownloadRejectsChangedObjectSize(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestStorageRepositoryDownloadRejectsChangedObjectSize(t *testing.T) {
 
 // TestStorageRepositoryDownloadRejectsEscapingListings verifies invalid remote keys are rejected before any object is fetched.
 func TestStorageRepositoryDownloadRejectsEscapingListings(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestStorageRepositoryDownloadRejectsEscapingListings(t *testing.T) {
 
 // TestStorageRepositoryListRejectsEscapingListings verifies invalid remote keys cannot create misleading backup names.
 func TestStorageRepositoryListRejectsEscapingListings(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +200,7 @@ func TestStorageRepositoryListRejectsEscapingListings(t *testing.T) {
 
 // TestStorageRepositoryDeleteRejectsEscapingListings verifies untrusted object keys cannot drive deletion outside a backup prefix.
 func TestStorageRepositoryDeleteRejectsEscapingListings(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestStorageRepositoryDeleteRejectsEscapingListings(t *testing.T) {
 
 // TestStorageRepositoryDeleteValidatesEveryObjectBeforeDeletion verifies a late invalid key cannot leave a partial deletion.
 func TestStorageRepositoryDeleteValidatesEveryObjectBeforeDeletion(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestStorageRepositoryDeleteValidatesEveryObjectBeforeDeletion(t *testing.T)
 
 // TestStorageRepositoryDeleteRejectsInvalidObjectPaths verifies destructive calls reject every unsafe key form.
 func TestStorageRepositoryDeleteRejectsInvalidObjectPaths(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -273,7 +273,7 @@ func TestStorageRepositoryDeleteRejectsInvalidObjectPaths(t *testing.T) {
 
 // TestStorageRepositoryRejectsUnsafeNames verifies callers cannot escape a configured repository prefix.
 func TestStorageRepositoryRejectsUnsafeNames(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestStorageRepositoryRejectsUnsafeNames(t *testing.T) {
 
 // TestStorageRepositoryRejectsUnsafePrefixes verifies configured storage roots cannot traverse logical key boundaries.
 func TestStorageRepositoryRejectsUnsafePrefixes(t *testing.T) {
-	disk, err := storage.Build(localstorage.Config{Root: t.TempDir()})
+	disk, err := storage.Build(context.Background(), localstorage.Config{Root: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,14 +308,8 @@ type repositorySizeStorage struct {
 	fetched *[]string
 }
 
-// WithContext preserves controlled metadata while forwarding context binding to the real storage implementation.
-func (s repositorySizeStorage) WithContext(ctx context.Context) storage.Storage {
-	s.Storage = s.Storage.WithContext(ctx)
-	return s
-}
-
 // Walk reports controlled entries used by repository limit tests.
-func (s repositorySizeStorage) Walk(_ string, fn func(storage.Entry) error) error {
+func (s repositorySizeStorage) Walk(_ context.Context, _ string, fn func(storage.Entry) error) error {
 	for _, entry := range s.entries {
 		if err := fn(entry); err != nil {
 			return err
@@ -325,21 +319,21 @@ func (s repositorySizeStorage) Walk(_ string, fn func(storage.Entry) error) erro
 }
 
 // Get returns controlled object data when a test needs metadata and contents to diverge.
-func (s repositorySizeStorage) Get(path string) ([]byte, error) {
+func (s repositorySizeStorage) Get(_ context.Context, path string) ([]byte, error) {
 	if s.fetched != nil {
 		*s.fetched = append(*s.fetched, path)
 	}
 	if data, ok := s.data[path]; ok {
 		return data, nil
 	}
-	return s.Storage.Get(path)
+	return s.Storage.Get(context.Background(), path)
 }
 
 // Delete records attempted deletions so traversal tests can prove no destructive call was made.
-func (s repositorySizeStorage) Delete(path string) error {
+func (s repositorySizeStorage) Delete(_ context.Context, path string) error {
 	if s.deleted != nil {
 		*s.deleted = append(*s.deleted, path)
 		return nil
 	}
-	return s.Storage.Delete(path)
+	return s.Storage.Delete(context.Background(), path)
 }
