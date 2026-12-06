@@ -13,9 +13,7 @@ import (
 	"database/sql"
 {{- end }}
 	"net/http"
-{{- if or .ProjectComponents.Scheduler .ProjectComponents.Storage }}
 	"sync"
-{{- end }}
 	"testing"
 	"time"
 
@@ -441,6 +439,7 @@ func TestRecordHTTPRequestUsesDirectSourceCarrier(t *testing.T) {
 	}
 }
 
+// TestRecordHTTPRequestReusesHTTPMetricChildren verifies status changes share the route histogram.
 func TestRecordHTTPRequestReusesHTTPMetricChildren(t *testing.T) {
 	manager := NewManager()
 	req := httptestNewRequest(http.MethodGet, "/users/42")
@@ -450,14 +449,8 @@ func TestRecordHTTPRequestReusesHTTPMetricChildren(t *testing.T) {
 		manager.RecordHTTPRequest(ctx, http.StatusOK, 2*time.Millisecond)
 	}
 
-	if got := len(manager.httpSourceSeries); got != 1 {
-		t.Fatalf("httpSourceSeries len = %d, want 1", got)
-	}
-	if got := len(manager.httpRouteSeries); got != 1 {
-		t.Fatalf("httpRouteSeries len = %d, want 1", got)
-	}
-	if got := len(manager.httpRouteStatusSeries); got != 1 {
-		t.Fatalf("httpRouteStatusSeries len = %d, want 1", got)
+	if got := len(manager.httpRequestSeries); got != 1 {
+		t.Fatalf("HTTP request instrument groups = %d, want 1", got)
 	}
 
 	manager.RecordHTTPRequest(ctx, http.StatusAccepted, 2*time.Millisecond)
@@ -468,6 +461,57 @@ func TestRecordHTTPRequestReusesHTTPMetricChildren(t *testing.T) {
 		{Key: "status", Value: "202"},
 	}); got != 1 {
 		t.Fatalf("accepted request count = %d, want 1", got)
+	}
+	if got := histogramCountByLabels(t, manager, "http.request.duration.by_route", []gmetrics.Label{
+		{Key: "source", Value: "http"},
+		{Key: "method", Value: "GET"},
+		{Key: "route", Value: "/users/:id"},
+	}); got != 4 {
+		t.Fatalf("route duration count = %d, want 4", got)
+	}
+}
+
+// TestHTTPMetricsResolveConcurrentRequests verifies concurrent first use and upgrade handling.
+func TestHTTPMetricsResolveConcurrentRequests(t *testing.T) {
+	manager := NewManagerWithConfig(Config{HTTP: true})
+	statuses := []int{http.StatusOK, http.StatusBadRequest, http.StatusInternalServerError}
+
+	const requestsPerStatus = 12
+	var workers sync.WaitGroup
+	for _, status := range statuses {
+		for range requestsPerStatus {
+			workers.Go(func() {
+				req := httptestNewRequest("get", "/items?limit=10")
+				req.Header.Set("Upgrade", "h2c")
+				ctx := webtest.NewContext(req, nil, "", nil)
+				ctx.SetAppSourceName(" CLI ")
+				manager.RecordHTTPRequest(ctx, status, time.Millisecond)
+			})
+		}
+	}
+	workers.Wait()
+
+	upgraded := httptestNewRequest(http.MethodGet, "/items")
+	upgraded.Header.Set("Upgrade", " WebSocket ")
+	upgradeContext := webtest.NewContext(upgraded, nil, "/items", nil)
+	upgradeContext.SetAppSourceName("cli")
+	manager.RecordHTTPRequest(upgradeContext, http.StatusSwitchingProtocols, time.Millisecond)
+
+	labels := []gmetrics.Label{
+		{Key: "source", Value: "cli"},
+	}
+	for metricName, want := range map[string]uint64{
+		"http.requests": requestsPerStatus * uint64(len(statuses)),
+		"http.responses.client_errors": requestsPerStatus,
+		"http.responses.server_errors": requestsPerStatus,
+	} {
+		if got := counterValueByLabels(t, manager, metricName, labels); got != want {
+			t.Fatalf("%s count = %d, want %d", metricName, got, want)
+		}
+	}
+	labels = append(labels, gmetrics.Label{Key: "method", Value: "GET"}, gmetrics.Label{Key: "route", Value: "/items"})
+	if got := histogramCountByLabels(t, manager, "http.request.duration.by_route", labels); got != requestsPerStatus*uint64(len(statuses)) {
+		t.Fatalf("route duration count = %d, want %d", got, requestsPerStatus*len(statuses))
 	}
 }
 
@@ -1200,6 +1244,54 @@ func TestRecordStorageOperationTracksLabeledSeries(t *testing.T) {
 {{- end }}
 
 {{- if .ProjectComponents.Events }}
+// TestEventMetricsResolveConcurrentDeliveries verifies successful observations share series with untimed events.
+func TestEventMetricsResolveConcurrentDeliveries(t *testing.T) {
+	manager := NewManagerWithConfig(Config{Events: true})
+	ctx := runtime.WithSource(t.Context(), runtime.SourceEvents)
+	publication := EventPublishMetricEvent{Bus: " audit ", Driver: " SYNC ", Topic: " users.created "}
+	delivery := EventDeliveryMetricEvent{Bus: publication.Bus, Driver: publication.Driver, Topic: publication.Topic, Handler: " events.handle "}
+	manager.RecordEventPublish(ctx, publication)
+	manager.RecordEventDeliveryStart(ctx, delivery)
+	manager.RecordEventDeliveryFinish(ctx, delivery)
+	if len(manager.Registry().Snapshot().Histograms) != 0 {
+		t.Fatal("untimed observations registered an Events histogram")
+	}
+	publication.Duration = time.Microsecond
+	delivery.Duration = 2 * time.Microsecond
+
+	const runs = 16
+	var workers sync.WaitGroup
+	for range runs {
+		workers.Go(func() {
+			manager.RecordEventPublish(ctx, publication)
+			manager.RecordEventDeliveryStart(ctx, delivery)
+			manager.RecordEventDeliveryFinish(ctx, delivery)
+		})
+	}
+	workers.Wait()
+
+	labels := []gmetrics.Label{
+		{Key: "source", Value: "events"},
+		{Key: "bus", Value: "audit"},
+		{Key: "driver", Value: "sync"},
+		{Key: "topic", Value: "users.created"},
+	}
+	if got := histogramCountByLabels(t, manager, "events.publish.duration", labels); got != runs {
+		t.Fatalf("publish duration count = %d, want %d", got, runs)
+	}
+	labels = append(labels, gmetrics.Label{Key: "handler", Value: "events.handle"})
+	if got := gaugeValueByLabels(t, manager, "events.deliveries.inflight", labels); got != 0 {
+		t.Fatalf("deliveries inflight = %d, want 0", got)
+	}
+	if got := histogramCountByLabels(t, manager, "events.delivery.duration", labels); got != runs {
+		t.Fatalf("delivery duration count = %d, want %d", got, runs)
+	}
+	labels = append(labels, gmetrics.Label{Key: "status", Value: "ok"}, gmetrics.Label{Key: "reason", Value: "ok"})
+	if got := counterValueByLabels(t, manager, "events.deliveries", labels); got != runs+1 {
+		t.Fatalf("delivery count = %d, want %d", got, runs+1)
+	}
+}
+
 func TestRecordEventPublishTracksLabeledSeries(t *testing.T) {
 	manager := NewManagerWithConfig(Config{Events: true})
 
