@@ -17,7 +17,7 @@ func TestGenerateDBFilesUsesDatabasePackageAndSelectedDrivers(t *testing.T) {
 		t.Fatalf("mkdir temp module root: %v", err)
 	}
 	defer os.RemoveAll(root)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "database"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "database"), 0o755); err != nil {
 		t.Fatalf("mkdir database package: %v", err)
 	}
 
@@ -29,7 +29,7 @@ func TestGenerateDBFilesUsesDatabasePackageAndSelectedDrivers(t *testing.T) {
 		t.Fatal("expected generated db files to be written")
 	}
 
-	genPath := filepath.Join(root, "internal", "database", "connections_gen.go")
+	genPath := filepath.Join(root, "internal", "resources", "database", "connections_gen.go")
 	src, err := os.ReadFile(genPath)
 	if err != nil {
 		t.Fatalf("read connections_gen.go: %v", err)
@@ -59,7 +59,7 @@ func TestGenerateDBFilesUsesSupportedDrivers(t *testing.T) {
 	t.Setenv("DB_SUPPORTED_DRIVERS", "mysql")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "database"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "database"), 0o755); err != nil {
 		t.Fatalf("mkdir database package: %v", err)
 	}
 
@@ -67,7 +67,7 @@ func TestGenerateDBFilesUsesSupportedDrivers(t *testing.T) {
 		t.Fatalf("GenerateDBFiles returned error: %v", err)
 	}
 
-	src, err := os.ReadFile(filepath.Join(root, "internal", "database", "connections_gen.go"))
+	src, err := os.ReadFile(filepath.Join(root, "internal", "resources", "database", "connections_gen.go"))
 	if err != nil {
 		t.Fatalf("read connections_gen.go: %v", err)
 	}
@@ -86,7 +86,7 @@ func TestGenerateDBFilesIgnoresDriverHelperDatabaseKeys(t *testing.T) {
 	t.Setenv("DB_SQLITE_DATABASE", "./_data/sqlite/app.db")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "database"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "database"), 0o755); err != nil {
 		t.Fatalf("mkdir database package: %v", err)
 	}
 
@@ -94,7 +94,7 @@ func TestGenerateDBFilesIgnoresDriverHelperDatabaseKeys(t *testing.T) {
 		t.Fatalf("GenerateDBFiles returned error: %v", err)
 	}
 
-	src, err := os.ReadFile(filepath.Join(root, "internal", "database", "connections_gen.go"))
+	src, err := os.ReadFile(filepath.Join(root, "internal", "resources", "database", "connections_gen.go"))
 	if err != nil {
 		t.Fatalf("read connections_gen.go: %v", err)
 	}

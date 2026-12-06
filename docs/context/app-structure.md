@@ -21,6 +21,10 @@ internal/  # what the app does
 
 Do not move business logic into `app/`. The `app/` package should compose and expose behavior; it should not become the domain layer.
 
+New Projects keep configured Cache, Database, Events, Feature, Mail, Notification, Queue, Search, and Storage handles under `internal/resources/`. Business behavior still belongs in domain packages under `internal/`. For example, a subscriber in `internal/events` can use a bus from `internal/resources/eventbus`.
+
+GoForj generates framework resource packages under `internal/resources/`. If you have a Project with generated resource packages directly under `internal/`, follow the [upgrade notes](../../UPGRADING.md#internal-resource-packages) before rendering or generating.
+
 ## Default App Entry Point
 
 The default app binary lives at:

@@ -539,7 +539,7 @@ func renderedIntegrationSteps(tag, target string) ([]integrationStep, error) {
 		{name: "auth", args: []string{"go", "test", "./internal/auth", "-tags=integration," + tag}},
 		{name: "makecmd", args: []string{"go", "test", "./internal/makecmd", "-tags=integration," + tag}},
 		{name: "migrations", args: []string{"go", "test", "./migrations", "-tags=integration," + tag}},
-		{name: "database", args: []string{"go", "test", "./internal/database", "-tags=integration," + tag}},
+		{name: "database", args: []string{"go", "test", "./internal/resources/database", "-tags=integration," + tag}},
 	}
 	target = str.Of(target).ToLower().Trim().String()
 	if target == "modelgen" {

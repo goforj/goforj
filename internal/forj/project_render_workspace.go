@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/project"
 )
@@ -137,7 +138,13 @@ func (w projectRenderWorkspace) writeFileAtomically(path string, data []byte, mo
 // loadProjectConfig keeps configuration discovery on the invocation root and reports its conventional filename.
 func (w projectRenderWorkspace) loadProjectConfig() (*project.Config, error) {
 	config, err := project.LoadProjectConfigAt(w.path())
-	return config, w.logicalError(err)
+	if err != nil {
+		return nil, w.logicalError(err)
+	}
+	if err := generate.ValidateResourceLayout(w.root, config.ResourceLayout); err != nil {
+		return nil, w.logicalError(err)
+	}
+	return config, nil
 }
 
 // writeProjectConfig publishes the renderer-owned configuration through the workspace error boundary.

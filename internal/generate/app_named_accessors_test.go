@@ -102,7 +102,7 @@ func TestGenerateResourceFilesAllowsImplicitAppNamedLocalFallback(t *testing.T) 
 // TestGenerateDBFilesAcceptsAppPrefixedSlowQueryThreshold keeps validation aligned with root and named runtime database scopes.
 func TestGenerateDBFilesAcceptsAppPrefixedSlowQueryThreshold(t *testing.T) {
 	root := t.TempDir()
-	prepareManifestPackage(filepath.Join("internal", "database"), false)(t, root)
+	prepareManifestPackage(filepath.Join("internal", "resources", "database"), false)(t, root)
 	t.Setenv("DB_DRIVER", "sqlite")
 	t.Setenv("DB_SUPPORTED_DRIVERS", "sqlite")
 	t.Setenv("BILLING_DB_DRIVER", "sqlite")
@@ -143,21 +143,21 @@ func appNamedAccessorTests() []appNamedAccessorTest {
 		case "cache":
 			test.configKey = "BILLING_CACHE_ARCHIVE_MEMORY_CLEANUP_SECONDS"
 			test.configValue = "60"
-			test.generatedPath = filepath.Join("internal", "caches", "accessors_gen.go")
+			test.generatedPath = filepath.Join("internal", "resources", "caches", "accessors_gen.go")
 			test.requiredAccessor = "func (m *Manager) Reports()"
 			test.configAccessor = "func (m *Manager) Archive()"
 			test.forbiddenAccessor = "func (m *Manager) Billing()"
 		case "database":
 			test.configKey = "BILLING_DB_ARCHIVE_DSN"
 			test.configValue = "archive.db"
-			test.generatedPath = filepath.Join("internal", "database", "connections_gen.go")
+			test.generatedPath = filepath.Join("internal", "resources", "database", "connections_gen.go")
 			test.requiredAccessor = "func (c *Connections) GetReports()"
 			test.configAccessor = "func (c *Connections) GetArchive()"
 			test.forbiddenAccessor = "func (c *Connections) GetBilling()"
 		case "events":
 			test.configKey = "BILLING_EVENTS_ARCHIVE_INPROC_WORKERS"
 			test.configValue = "2"
-			test.generatedPath = filepath.Join("internal", "events", "accessors_gen.go")
+			test.generatedPath = filepath.Join("internal", "resources", "eventbus", "accessors_gen.go")
 			test.requiredAccessor = "func (m *Manager) Reports() Bus"
 			test.configAccessor = "func (m *Manager) Archive() Bus"
 			test.forbiddenAccessor = "func (m *Manager) Billing() Bus"
@@ -171,21 +171,21 @@ func appNamedAccessorTests() []appNamedAccessorTest {
 		case "mail":
 			test.configKey = "BILLING_MAIL_ARCHIVE_LOG_BODIES"
 			test.configValue = "true"
-			test.generatedPath = filepath.Join("internal", "mail", "accessors_gen.go")
+			test.generatedPath = filepath.Join("internal", "resources", "mail", "accessors_gen.go")
 			test.requiredAccessor = "func (m *Manager) Reports() *goforjmail.Mailer"
 			test.configAccessor = "func (m *Manager) Archive() *goforjmail.Mailer"
 			test.forbiddenAccessor = "func (m *Manager) Billing() *goforjmail.Mailer"
 		case "queue":
 			test.configKey = "BILLING_QUEUE_ARCHIVE_WORKERPOOL_WORKERS"
 			test.configValue = "2"
-			test.generatedPath = filepath.Join("internal", "queues", "accessors_gen.go")
+			test.generatedPath = filepath.Join("internal", "resources", "queues", "accessors_gen.go")
 			test.requiredAccessor = "func (m *Manager) Reports()"
 			test.configAccessor = "func (m *Manager) Archive()"
 			test.forbiddenAccessor = "func (m *Manager) Billing()"
 		case "storage":
 			test.configKey = "BILLING_STORAGE_ARCHIVE_ROOT"
 			test.configValue = "storage/app/archive"
-			test.generatedPath = filepath.Join("internal", "storages", "accessors_gen.go")
+			test.generatedPath = filepath.Join("internal", "resources", "storages", "accessors_gen.go")
 			test.requiredAccessor = "func (m *Manager) Reports() storage.Storage"
 			test.configAccessor = "func (m *Manager) Archive() storage.Storage"
 			test.forbiddenAccessor = "func (m *Manager) Billing() storage.Storage"

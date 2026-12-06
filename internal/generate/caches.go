@@ -196,7 +196,7 @@ var cacheLocalDrivers = []string{"file", "memory", "null"}
 
 // GenerateCacheFiles writes cache accessors whose imports and manifest reflect the project-owned build contract.
 func GenerateCacheFiles(projectDir string) (int, error) {
-	return generateCacheFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateCacheFiles)
 }
 
 // generateCacheFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -248,7 +248,7 @@ func generateCacheFiles(input generationInput) (int, error) {
 		written++
 	}
 	for _, name := range cacheLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "caches", name))
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(CacheManagerPath), name))
 		if err != nil {
 			return written, err
 		}

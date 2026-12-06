@@ -822,7 +822,7 @@ func TestProjectRendererConsumesExplicitResourcePlan(t *testing.T) {
 	if strings.Count(string(compose), "\n  redis:\n") != 2 || !strings.Contains(string(compose), "profiles: [redis]") {
 		t.Fatalf("rendered Compose did not contain one Redis volume and service:\n%s", compose)
 	}
-	cacheManager, err := os.ReadFile(filepath.Join("internal", "caches", "manager_gen.go"))
+	cacheManager, err := os.ReadFile(filepath.Join("internal", "resources", "caches", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read generated cache manager: %v", err)
 	}

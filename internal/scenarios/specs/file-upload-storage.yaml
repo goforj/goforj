@@ -65,8 +65,8 @@ markdown:
   generated_files:
     intro: "The storage generator updates:"
     files:
-      - internal/storages/accessors_gen.go
-      - internal/storages/manager_gen.go
+      - internal/resources/storages/accessors_gen.go
+      - internal/resources/storages/manager_gen.go
     note: "Do not edit generated storage files by hand."
   manual_check: |
     Run the HTTP server:
@@ -354,7 +354,7 @@ steps:
                 "{{module}}/internal/runtime"
       new: |
                 "{{module}}/internal/runtime"
-                "{{module}}/internal/storages"
+                "{{module}}/internal/resources/storages"
                 "{{module}}/internal/uploads"
 
   - id: add-upload-providers

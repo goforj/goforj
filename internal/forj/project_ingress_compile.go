@@ -150,7 +150,7 @@ func (s *cacheOwnerDependencySearch) removeCarrierCache(file *ast.File) bool {
 		}
 		imports.Specs = slices.DeleteFunc(imports.Specs, func(spec ast.Spec) bool {
 			path, _ := cacheImportPath(spec.(*ast.ImportSpec).Path.Value)
-			return path == "github.com/goforj/cache" || path == s.modulePath+"/internal/caches"
+			return path == "github.com/goforj/cache" || path == s.modulePath+"/"+project.ResourcePackagePath("caches")
 		})
 	}
 	return true

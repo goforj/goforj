@@ -218,7 +218,7 @@ var storageLocalDrivers = []string{"local"}
 
 // GenerateStorageFiles writes disk accessors whose selectable backends are fixed by the generation snapshot.
 func GenerateStorageFiles(projectDir string) (int, error) {
-	return generateStorageFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateStorageFiles)
 }
 
 // generateStorageFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -270,7 +270,7 @@ func generateStorageFiles(input generationInput) (int, error) {
 		written++
 	}
 	for _, name := range storageLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "storages", name))
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(StorageManagerPath), name))
 		if err != nil {
 			return written, err
 		}

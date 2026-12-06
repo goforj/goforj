@@ -85,10 +85,10 @@ func TestGenerateProjectFilesUsesPluralServicePackageDirs(t *testing.T) {
 	}
 
 	for _, dir := range []string{
-		filepath.Join(projectDir, "internal", "caches"),
-		filepath.Join(projectDir, "internal", "queues"),
+		filepath.Join(projectDir, "internal", "resources", "caches"),
+		filepath.Join(projectDir, "internal", "resources", "queues"),
 		filepath.Join(projectDir, "internal", "runtime"),
-		filepath.Join(projectDir, "internal", "storages"),
+		filepath.Join(projectDir, "internal", "resources", "storages"),
 	} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
@@ -126,10 +126,10 @@ func TestGenerateProjectFilesUsesPluralServicePackageDirs(t *testing.T) {
 	}
 
 	for _, path := range []string{
-		filepath.Join(projectDir, "internal", "caches", "manager_gen.go"),
-		filepath.Join(projectDir, "internal", "mail", "manager_gen.go"),
-		filepath.Join(projectDir, "internal", "queues", "manager_gen.go"),
-		filepath.Join(projectDir, "internal", "storages", "manager_gen.go"),
+		filepath.Join(projectDir, "internal", "resources", "caches", "manager_gen.go"),
+		filepath.Join(projectDir, "internal", "resources", "mail", "manager_gen.go"),
+		filepath.Join(projectDir, "internal", "resources", "queues", "manager_gen.go"),
+		filepath.Join(projectDir, "internal", "resources", "storages", "manager_gen.go"),
 	} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("expected %s: %v", path, err)
@@ -210,7 +210,7 @@ func TestCmdRunRunsGoModTidyWhenDBGenerationRuns(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/test\n\ngo 1.24\n"), 0o644); err != nil {
 		t.Fatalf("write go.mod: %v", err)
 	}
-	if err := os.MkdirAll(filepath.Join(root, "internal", "database"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "database"), 0o755); err != nil {
 		t.Fatalf("mkdir database dir: %v", err)
 	}
 
@@ -263,36 +263,36 @@ func TestCmdRunFollowsPrimitiveComponentIntent(t *testing.T) {
 	enabled := true
 	resources := []primitiveGenerationResource{
 		{
-			name: "Notifications", componentKey: "notification", generatedPackage: filepath.Join("internal", "notifications"),
-			stalePackages: []string{filepath.Join("internal", "notifications")},
+			name: "Notifications", componentKey: "notification", generatedPackage: filepath.Join("internal", "resources", "notifications"),
+			stalePackages: []string{filepath.Join("internal", "resources", "notifications")},
 			environment:   "NOTIFICATION_DRIVER=log\nNOTIFICATION_SUPPORTED_DRIVERS=log\n",
 			disabledError: "Notifications component is disabled", legacyDirectoryFallback: true,
 			selectExplicitly: func(cmd *Cmd) { cmd.Notification = true },
 		},
 		{
-			name: "Cache", componentKey: "cache", generatedPackage: filepath.Join("internal", "caches"),
-			stalePackages: []string{filepath.Join("internal", "caches")},
+			name: "Cache", componentKey: "cache", generatedPackage: filepath.Join("internal", "resources", "caches"),
+			stalePackages: []string{filepath.Join("internal", "resources", "caches")},
 			environment:   "CACHE_DRIVER=memory\nCACHE_SUPPORTED_DRIVERS=memory\n",
 			disabledError: "Cache component is disabled", legacyDirectoryFallback: true,
 			selectExplicitly: func(cmd *Cmd) { cmd.Cache = true },
 		},
 		{
-			name: "Storage", componentKey: "storage", generatedPackage: filepath.Join("internal", "storages"),
-			stalePackages:    []string{filepath.Join("internal", "storages")},
+			name: "Storage", componentKey: "storage", generatedPackage: filepath.Join("internal", "resources", "storages"),
+			stalePackages:    []string{filepath.Join("internal", "resources", "storages")},
 			environment:      "STORAGE_DRIVER=local\nSTORAGE_SUPPORTED_DRIVERS=local\n",
 			disabledError:    "Storage component is disabled",
 			selectExplicitly: func(cmd *Cmd) { cmd.Storage = true },
 		},
 		{
-			name: "Events", componentKey: "events", generatedPackage: filepath.Join("internal", "events"),
-			stalePackages:    []string{filepath.Join("internal", "events")},
+			name: "Events", componentKey: "events", generatedPackage: filepath.Join("internal", "resources", "eventbus"),
+			stalePackages:    []string{filepath.Join("internal", "resources", "eventbus")},
 			environment:      "EVENTS_DRIVER=inproc\nEVENTS_SUPPORTED_DRIVERS=inproc\n",
 			disabledError:    "Events component is disabled",
 			selectExplicitly: func(cmd *Cmd) { cmd.Events = true },
 		},
 		{
-			name: "Background Jobs", componentKey: "jobs", generatedPackage: filepath.Join("internal", "queues"),
-			stalePackages: []string{filepath.Join("internal", "jobs"), filepath.Join("internal", "queues")},
+			name: "Background Jobs", componentKey: "jobs", generatedPackage: filepath.Join("internal", "resources", "queues"),
+			stalePackages: []string{filepath.Join("internal", "jobs"), filepath.Join("internal", "resources", "queues")},
 			environment:   "QUEUE_DRIVER=workerpool\nQUEUE_SUPPORTED_DRIVERS=workerpool\n",
 			disabledError: "Background Jobs component is disabled", legacyDirectoryFallback: true,
 			selectExplicitly: func(cmd *Cmd) { cmd.Queue = true },
@@ -446,7 +446,7 @@ func TestCmdRunGeneratesObservabilityTargetsWithoutGoModTidy(t *testing.T) {
 func TestGenerateProjectFilesSkipsGoModTidyForObservabilityOnlyChanges(t *testing.T) {
 	projectDir := t.TempDir()
 	for _, dir := range []string{
-		filepath.Join(projectDir, "internal", "storages"),
+		filepath.Join(projectDir, "internal", "resources", "storages"),
 		filepath.Join(projectDir, "internal", "http"),
 	} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {

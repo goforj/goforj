@@ -101,7 +101,7 @@ Do not treat those edits as the durable fix unless they are intentionally local-
 Useful generated files worth inspecting when behavior diverges:
 
 - generated `wire` files
-- `internal/storages/manager_gen.go`
+- `internal/resources/storages/manager_gen.go`
 - `internal/runtime/discovery.go`
 - generated `internal/jobs/lighthouse.go`
 - generated `internal/schedules/lighthouse.go`

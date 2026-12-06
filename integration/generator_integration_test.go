@@ -315,19 +315,19 @@ func TestGenerateCacheFilesIntegrationSmoke(t *testing.T) {
 	setEnv(t, envs)
 
 	root := newTempModule(t, ".tmp-cache-generator-integration-*")
-	mkdirAll(t, filepath.Join(root, "internal", "caches"))
+	mkdirAll(t, filepath.Join(root, "internal", "resources", "caches"))
 	writeFile(t, filepath.Join(root, "go.mod"), cacheGeneratorIntegrationGoMod)
-	writeFile(t, filepath.Join(root, "internal", "caches", "manager.go"), string(loadCacheManagerFixture(t)))
+	writeFile(t, filepath.Join(root, "internal", "resources", "caches", "manager.go"), string(loadCacheManagerFixture(t)))
 
 	if written, err := generate.GenerateCacheFiles(root); err != nil {
 		t.Fatalf("GenerateCacheFiles: %v", err)
 	} else if written == 0 {
 		t.Fatal("expected generated cache files to be written")
 	}
-	writeFile(t, filepath.Join(root, "internal", "caches", "generator_smoke_test.go"), cacheGeneratorSmokeTestSource)
+	writeFile(t, filepath.Join(root, "internal", "resources", "caches", "generator_smoke_test.go"), cacheGeneratorSmokeTestSource)
 
 	t.Log("running cache generated smoke test")
-	runGoCommand(t, root, envs, "test", "-mod=mod", "./internal/caches", "-run", "TestGeneratedCacheSmoke", "-count=1", "-v")
+	runGoCommand(t, root, envs, "test", "-mod=mod", "./internal/resources/caches", "-run", "TestGeneratedCacheSmoke", "-count=1", "-v")
 }
 
 // cacheContainerStartSpecs defines independent cache services so the smoke test can start them as one concurrent group.
@@ -434,19 +434,19 @@ func TestGenerateStorageFilesIntegrationSmoke(t *testing.T) {
 	setEnv(t, envs)
 
 	root := newTempModule(t, ".tmp-storage-generator-integration-*")
-	mkdirAll(t, filepath.Join(root, "internal", "storages"))
+	mkdirAll(t, filepath.Join(root, "internal", "resources", "storages"))
 	writeFile(t, filepath.Join(root, "go.mod"), storageGeneratorIntegrationGoMod)
-	writeFile(t, filepath.Join(root, "internal", "storages", "manager.go"), string(loadStorageManagerFixture(t)))
+	writeFile(t, filepath.Join(root, "internal", "resources", "storages", "manager.go"), string(loadStorageManagerFixture(t)))
 
 	if written, err := generate.GenerateStorageFiles(root); err != nil {
 		t.Fatalf("GenerateStorageFiles: %v", err)
 	} else if written == 0 {
 		t.Fatal("expected generated storage files to be written")
 	}
-	writeFile(t, filepath.Join(root, "internal", "storages", "generator_smoke_test.go"), storageGeneratorSmokeTestSource)
+	writeFile(t, filepath.Join(root, "internal", "resources", "storages", "generator_smoke_test.go"), storageGeneratorSmokeTestSource)
 
 	t.Log("running storage generated smoke test")
-	runGoCommand(t, root, envs, "test", "-mod=mod", "./internal/storages", "-run", "TestGeneratedStorageSmoke", "-count=1", "-v")
+	runGoCommand(t, root, envs, "test", "-mod=mod", "./internal/resources/storages", "-run", "TestGeneratedStorageSmoke", "-count=1", "-v")
 }
 
 type startedContainer struct {

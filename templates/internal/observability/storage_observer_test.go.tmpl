@@ -8,7 +8,7 @@ import (
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/inspects"
 {{- end }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 )
 
 // TestStorageInspectEventPreservesObservedOperation verifies the observer adapter does not lose storage event fields.

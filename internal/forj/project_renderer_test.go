@@ -50,10 +50,10 @@ func TestProjectRendererExplicitRootScopesDiscoveryAndPublication(t *testing.T) 
 		t.Fatalf("Render error exposed physical root instead of logical path: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(projectRoot, "internal", "caches", "README.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(projectRoot, "internal", "resources", "caches", "README.md")); err != nil {
 		t.Fatalf("rooted Cache publication missing: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(sentinelRoot, "internal", "caches", "README.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(sentinelRoot, "internal", "resources", "caches", "README.md")); !os.IsNotExist(err) {
 		t.Fatalf("sentinel cwd received renderer output: %v", err)
 	}
 	metadata := renderer.workspace.runtimeAppMetadataForRender(renderer.config)

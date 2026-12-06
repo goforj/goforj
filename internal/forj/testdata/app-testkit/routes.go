@@ -7,7 +7,7 @@ import (
 	"os"
 	"strings"
 
-	"example.com/app-testkit/internal/database"
+	"example.com/app-testkit/internal/resources/database"
 	apphttp "example.com/app-testkit/internal/http"
 	"github.com/goforj/web"
 	"gorm.io/gorm"

@@ -21,7 +21,7 @@ import (
 	"strings"
 	"text/template"
 	"github.com/goforj/console"
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/internal/resources/database"
 )
 
 // Model generator constants define default names and relationship syntax tokens.
@@ -236,7 +236,10 @@ func (c *ModelCmd) run() (bool, string, error) {
 	def.Imports["gorm.io/gorm"] = true
 
 	outputDir := c.outputDir()
-	if err := os.MkdirAll(outputDir, os.ModePerm); err != nil {
+if err := validateBehaviorDestination(outputDir); err != nil {
+		return false, "", err
+	}
+if err := os.MkdirAll(outputDir, os.ModePerm); err != nil {
 		return false, "", err
 	}
 
@@ -1778,7 +1781,7 @@ func (c *ModelCmd) databaseImportPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("%s/%s/database", mod, internalPackagePrefix), nil
+    return mod + "/internal/resources/database", nil
 }
 
 // moduleName reads the go.mod file and returns the module name.

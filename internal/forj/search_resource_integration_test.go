@@ -50,7 +50,7 @@ func TestSearchResourceFullComposition(t *testing.T) {
 			t.Fatalf("%v: %v\n%s", arguments, err, output)
 		}
 	}
-	for _, path := range []string{"app/search.go", "app/catalog/search.go", "internal/searches/manager_gen.go", "internal/searches/accessors_gen.go"} {
+	for _, path := range []string{"app/search.go", "app/catalog/search.go", "internal/resources/searches/manager_gen.go", "internal/resources/searches/accessors_gen.go"} {
 		if _, err := os.Stat(filepath.Join(root, path)); err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +70,7 @@ func TestSearchResourceFullComposition(t *testing.T) {
 		t.Fatal(err)
 	}
 	bootstrap := strings.ReplaceAll(searchProvisionBootstrap, "your/module", config.GoModuleName)
-	documentation, err := os.ReadFile(filepath.Join(root, "internal/searches/README.md"))
+	documentation, err := os.ReadFile(filepath.Join(root, "internal/resources/searches/README.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestSearchResourceFullComposition(t *testing.T) {
 		if attempt == 0 {
 			// Capture the configured inventory before requiring the next generation to remain byte stable.
 			for _, name := range []string{"manager_gen.go", "accessors_gen.go"} {
-				path := filepath.Join(root, "internal/searches", name)
+				path := filepath.Join(root, "internal/resources/searches", name)
 				body, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
@@ -172,7 +172,7 @@ import (
 
  "your/module/app"
  "your/module/internal/cmd"
- "your/module/internal/searches"
+ "your/module/internal/resources/searches"
 )
 
 // main provisions declared schemas without initializing the App runtime or its index manager.
@@ -252,7 +252,7 @@ import (
  "example.com/scopedsearch/app/admin"
  defaultwire "example.com/scopedsearch/app/wire"
  adminwire "example.com/scopedsearch/app/admin/wire"
- "example.com/scopedsearch/internal/searches"
+ "example.com/scopedsearch/internal/resources/searches"
 )
 // main proves disjoint App schemas can initialize and close without sharing a Bleve owner.
 func main() {
@@ -288,7 +288,7 @@ func TestSearchResourceWordAppRuntime(t *testing.T) {
 		}
 	}
 	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"github.com/goforj/goforj": repository}})
-	accessors, err := os.ReadFile(filepath.Join(root, "internal/searches/accessors_gen.go"))
+	accessors, err := os.ReadFile(filepath.Join(root, "internal/resources/searches/accessors_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,7 +321,7 @@ import (
  searchwire "example.com/searchappnames/app/search/wire"
  workerwire "example.com/searchappnames/app/search-worker/wire"
  nestedwire "example.com/searchappnames/app/search-search/wire"
- "example.com/searchappnames/internal/searches"
+ "example.com/searchappnames/internal/resources/searches"
 )
 // main provisions empty declarations and initializes the independently rendered App graphs.
 func main() {

@@ -16,6 +16,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/goforj/console"
 	"github.com/goforj/goforj/internal/forj/atlas"
+	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/konghelp"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectlayout"
@@ -2587,6 +2588,10 @@ func (c *NewProjectCmd) createProject(m model) error {
 		return fmt.Errorf("resolve target path: %w", err)
 	}
 
+	m.config.ResourceLayout = project.NamespacedResourceLayout
+	if err := validateNewResourceLayout(targetPath); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(targetPath, 0755); err != nil {
 		return fmt.Errorf("failed to create target path: %w", err)
 	}
@@ -2660,4 +2665,19 @@ func runWithLoader(message string, fn func() error) error {
 	}
 	defer loader.Stop()
 	return fn()
+}
+
+// validateNewResourceLayout protects existing source when a Project is created in a nonempty directory.
+func validateNewResourceLayout(root string) error {
+	if err := generate.ValidateResourceLayout(root, project.NamespacedResourceLayout); err != nil {
+		return err
+	}
+	for _, artifact := range generate.ResourceArtifacts() {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(artifact.Namespaced))); err == nil {
+			return fmt.Errorf("target already contains resource source %s", artifact.Namespaced)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }

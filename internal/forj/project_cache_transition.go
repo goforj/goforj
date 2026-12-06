@@ -108,7 +108,7 @@ func cacheGoFileDependsOnGeneratedAPI(path string, file *ast.File) bool {
 		if !ok {
 			continue
 		}
-		if strings.HasSuffix(importPath, "/internal/caches") {
+		if isResourcePackageImport(importPath, "caches") {
 			return true
 		}
 		importsAppWire = importsAppWire || strings.HasSuffix(importPath, "/app/wire") ||

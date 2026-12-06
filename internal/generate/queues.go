@@ -207,7 +207,7 @@ var queueLocalDrivers = []string{"null", "sync", "workerpool"}
 
 // GenerateQueueFiles writes queue accessors whose selectable transports are fixed by the generation snapshot.
 func GenerateQueueFiles(projectDir string) (int, error) {
-	return generateQueueFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateQueueFiles)
 }
 
 // generateQueueFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -266,7 +266,7 @@ func generateQueueFiles(input generationInput) (int, error) {
 		written++
 	}
 	for _, name := range queueLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "queues", name))
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(QueueManagerPath), name))
 		if err != nil {
 			return written, err
 		}

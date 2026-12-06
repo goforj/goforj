@@ -38,7 +38,7 @@ type featureTemplateData struct {
 
 // GenerateFeatureFiles generates managed native evaluators from the environment build contract.
 func GenerateFeatureFiles(projectDir string) (int, error) {
-	return generateFeatureFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateFeatureFiles)
 }
 
 // discoverFeatureNames includes evaluator resources declared only in enabled App overlays.

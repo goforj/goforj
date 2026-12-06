@@ -75,9 +75,9 @@ func TestInferredApps(t *testing.T) {
  if len(root.Instances())!=1 {t.Fatal("App sender leaked into root")}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal/notifications/compatibility_test.go"), []byte(source), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/compatibility_test.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/notifications", "", nil)
+	runFixtureGoTest(t, root, "./internal/resources/notifications", "", nil)
 }

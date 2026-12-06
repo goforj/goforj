@@ -50,7 +50,10 @@ func (c *EventCmd) Run() error {
 		return err
 	}
 
-	if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
+if err := validateBehaviorDestination(filepath.Dir(target.outputPath)); err != nil {
+		return err
+	}
+if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
 		return err
 	}
 

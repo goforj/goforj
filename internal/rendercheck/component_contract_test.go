@@ -183,7 +183,7 @@ func TestValidateRenderedComponentContractsRejectsUnownedDashboardAndScopedEnvir
 // TestValidateRenderedComponentContractsReportsHighSignalLeaks verifies one validation pass reports every user-visible contract category.
 func TestValidateRenderedComponentContractsReportsHighSignalLeaks(t *testing.T) {
 	root, config, apps := writeRenderedContractFixture(t, project.Components{CLI: true}, nil)
-	writeRenderedContractFile(t, root, "internal/events/leaked.go", "package events\n")
+	writeRenderedContractFile(t, root, "internal/resources/eventbus/leaked.go", "package events\n")
 	writeRenderedContractFile(t, root, "containers/observability/grafana/dashboards/events-overview.json", "{}\n")
 	writeRenderedContractFile(t, root, ".env", "EVENTS_DRIVER=inproc\n")
 	writeRenderedContractFile(t, root, ".env.example", "EVENTS_DRIVER=inproc\n")
@@ -196,7 +196,7 @@ func TestValidateRenderedComponentContractsReportsHighSignalLeaks(t *testing.T) 
 		t.Fatal("validateRenderedComponentContracts() error = nil, want disabled Events violations")
 	}
 	for _, want := range []string{
-		"internal/events",
+		"internal/resources/eventbus",
 		"dashboard",
 		".env defines EVENTS_DRIVER",
 		"directly requires module github.com/goforj/events",
@@ -213,8 +213,8 @@ func TestValidateRenderedComponentContractsReportsHighSignalLeaks(t *testing.T) 
 func TestValidateRenderedComponentContractsReportsMissingEnabledSurface(t *testing.T) {
 	root, config, apps := writeRenderedContractFixture(t, project.Components{CLI: true, Cache: true}, nil)
 	for _, path := range []string{
-		"internal/caches/manager_gen.go",
-		"internal/caches/README.md",
+		"internal/resources/caches/manager_gen.go",
+		"internal/resources/caches/README.md",
 		"internal/runtime/discovery.go",
 		filepath.Join(apps[0].WireDir, "app.go"),
 	} {
@@ -231,8 +231,8 @@ func TestValidateRenderedComponentContractsReportsMissingEnabledSurface(t *testi
 		t.Fatal("validateRenderedComponentContracts() error = nil, want missing Cache violations")
 	}
 	for _, want := range []string{
-		"requires file internal/caches/manager_gen.go",
-		"requires documentation internal/caches/README.md",
+		"requires file internal/resources/caches/manager_gen.go",
+		"requires documentation internal/resources/caches/README.md",
 		"requires CACHE_DRIVER in .env",
 		"requires direct module github.com/goforj/cache",
 		"cannot inspect internal/runtime/discovery.go",

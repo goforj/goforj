@@ -101,6 +101,7 @@ func TestValidateIngressDestinations(t *testing.T) {
 		wantError  bool
 	}{
 		{name: "generated", path: "internal/cmd/ingress_context_gen.go", source: generated},
+		{name: "generated with CRLF", path: "internal/cmd/ingress_context_gen.go", source: strings.ReplaceAll(generated, "\n", "\r\n")},
 		{name: "app file", path: "internal/cmd/ingress_context_gen.go", source: "package cmd", wantError: true},
 		{name: "non-file", path: "internal/cmd/ingress_context_gen.go", directory: true, wantError: true},
 		{name: "http conflict", path: "internal/http/ingress_request_gen.go", source: "package http", components: project.Components{WebUI: true}, wantError: true},

@@ -133,7 +133,7 @@ func TestNotificationRemovalProtectsSurvivingCallers(t *testing.T) {
 	if _, err := generate.GenerateProjectFiles(".", generate.GenerationSelectionFromComponents(components)); err != nil {
 		t.Fatal(err)
 	}
-	writePrimitiveRendererFile(t, "internal/owner/service.go", "package owner\nimport \"example.com/notificationguard/internal/notifications\"\nfunc use(manager *notifications.Manager) { _ = manager.Checkout() }\n")
+	writePrimitiveRendererFile(t, "internal/owner/service.go", "package owner\nimport \"example.com/notificationguard/internal/resources/notifications\"\nfunc use(manager *notifications.Manager) { _ = manager.Checkout() }\n")
 	before := appResourcePreflightSnapshot(t, root)
 	result, err := unitProjectRenderer(t).RemoveApp(project.DefaultNamedApp("billing"))
 	if err == nil || !strings.Contains(err.Error(), "checkout") || result.Changed() {

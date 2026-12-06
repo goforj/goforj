@@ -263,7 +263,7 @@ func appendBeforeTerminalEmpty(lines []string, line string) []string {
 // containsExactLine reports whether a generated ownership note is already present.
 func containsExactLine(lines []string, want string) bool {
 	for _, line := range lines {
-		if line == want {
+		if strings.TrimSuffix(line, "\r") == want {
 			return true
 		}
 	}

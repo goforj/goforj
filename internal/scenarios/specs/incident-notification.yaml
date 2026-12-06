@@ -85,7 +85,7 @@ steps:
         import (
             "context"
             "github.com/goforj/notification"
-            "example.com/invoiceeval/internal/notifications"
+            "example.com/invoiceeval/internal/resources/notifications"
         )
 
         // AlertService keeps conservative acceptance policy behind injected senders.

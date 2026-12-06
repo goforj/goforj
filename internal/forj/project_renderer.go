@@ -104,6 +104,7 @@ type resourceRenderState struct {
 
 // wireTool keeps Wire discovery and replacement scoped to one renderer invocation owner.
 type wireTool struct {
+	env      []string
 	mu       sync.Mutex
 	resolved bool
 	path     string
@@ -388,9 +389,15 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		p.config = cfg
 		p.removeLegacyQueueDriver = cfg.Render.HasLegacyQueueDriver()
 	} else {
-		p.config = &project.Config{
-			Render: project.RenderConfig{Components: input.components},
+		cfg, err := p.workspace.loadProjectConfig()
+		if err != nil && !os.IsNotExist(err) {
+			return err
 		}
+		if cfg == nil {
+			cfg = &project.Config{}
+		}
+		cfg.Render.Components = input.components
+		p.config = cfg
 	}
 	if input.renderAll {
 		if err := p.prepareExample(&input); err != nil {
@@ -670,7 +677,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Cache Components Rendering",
 			enabled: projectComponents.Cache,
 			templates: []string{
-				"internal/caches/README.md.tmpl",
+				"internal/resources/caches/README.md.tmpl",
 				"internal/observability/cache_observer.go.tmpl",
 				"internal/observability/cache_observer_test.go.tmpl",
 				"internal/cmd/cache_shell_cmd.go.tmpl",
@@ -689,11 +696,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Events Components Rendering",
 			enabled: projectComponents.Events,
 			templates: []string{
-				"internal/events/event.go.tmpl",
-				"internal/events/topics.go.tmpl",
-				"internal/events/bus_transport.go.tmpl",
-				"internal/events/bus_integration_test.go.tmpl",
-				"internal/events/README.md.tmpl",
+				"internal/resources/eventbus/event.go.tmpl",
+				"internal/resources/eventbus/bus_transport.go.tmpl",
+				"internal/resources/eventbus/bus_integration_test.go.tmpl",
+				"internal/resources/eventbus/README.md.tmpl",
 				"internal/makecmd/make_event_cmd.go.tmpl",
 				"internal/makecmd/make_event_cmd_test.go.tmpl",
 				"internal/makecmd/make_subscriber_cmd.go.tmpl",
@@ -710,18 +716,18 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		},
 		{
 			title: "Search Components Rendering", enabled: projectComponents.Search,
-			templates: []string{"internal/searches/README.md.tmpl"},
+			templates: []string{"internal/resources/searches/README.md.tmpl"},
 		},
 		{
 			title:     "Feature Components Rendering",
 			enabled:   projectComponents.Feature,
-			templates: []string{"internal/features/README.md.tmpl"},
+			templates: []string{"internal/resources/features/README.md.tmpl"},
 		},
 		{
 			title:   "Storage Components Rendering",
 			enabled: projectComponents.Storage,
 			templates: []string{
-				"internal/storages/README.md.tmpl",
+				"internal/resources/storages/README.md.tmpl",
 				"internal/observability/storage_observer.go.tmpl",
 				"internal/observability/storage_observer_test.go.tmpl",
 			},
@@ -933,19 +939,19 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				return p.writeTemplates(templates)
 			},
 		},
-		{title: "Notification Components Rendering", enabled: projectComponents.Notification, templates: []string{"internal/notifications/README.md.tmpl"}},
+		{title: "Notification Components Rendering", enabled: projectComponents.Notification, templates: []string{"internal/resources/notifications/README.md.tmpl"}},
 		{
 			title:   "Mail Components Rendering",
 			enabled: projectComponents.Mail,
 			templates: []string{
-				"internal/mail/README.md.tmpl",
+				"internal/resources/mail/README.md.tmpl",
 			},
 		},
 		{
 			title:   "Auth Components Rendering",
 			enabled: projectComponents.Auth && projectComponents.HasDatabase(),
 			templates: []string{
-				"internal/mail/auth_delivery.go.tmpl",
+				"internal/auth/mail_delivery.go.tmpl",
 				"internal/auth/README.md.tmpl",
 				"internal/auth/controller.go.tmpl",
 				"internal/auth/delivery.go.tmpl",
@@ -1083,11 +1089,11 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Database Components Rendering",
 			enabled: projectComponents.HasDatabase(),
 			templates: append([]string{
-				"internal/database/connections.go.tmpl",
-				"internal/database/fingerprinting.go.tmpl",
-				"internal/database/gorm_log_writer.go.tmpl",
-				"internal/database/connections_test.go.tmpl",
-				"internal/database/fingerprinting_test.go.tmpl",
+				"internal/resources/database/connections.go.tmpl",
+				"internal/resources/database/fingerprinting.go.tmpl",
+				"internal/resources/database/gorm_log_writer.go.tmpl",
+				"internal/resources/database/connections_test.go.tmpl",
+				"internal/resources/database/fingerprinting_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",
 				"internal/cmd/db_shell_cmd_test.go.tmpl",
 				"internal/makecmd/make_model_cmd.go.tmpl",
@@ -1097,7 +1103,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/makecmd/repository_wire_test.go.tmpl",
 			}, func() []string {
 				if projectComponents.Metrics {
-					return []string{"internal/database/metrics_logger.go.tmpl"}
+					return []string{"internal/resources/database/metrics_logger.go.tmpl"}
 				}
 				return nil
 			}()...),
@@ -1159,7 +1165,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Job Components Rendering",
 			enabled: projectComponents.Jobs,
 			templates: []string{
-				"internal/queues/README.md.tmpl",
+				"internal/resources/queues/README.md.tmpl",
 				"internal/jobs/example_hello_job.go.tmpl",
 				"internal/jobs/example_hello_job_cmd.go.tmpl",
 				"internal/jobs/benchmark_run_cmd.go.tmpl",
@@ -1674,7 +1680,7 @@ func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
 		residues []string
 	}{
 		{name: "Events", removed: before.Events && !after.Events, residues: projectEventsResiduePaths()},
-		{name: "Feature", removed: before.Feature && !after.Feature, residues: []string{filepath.Join("internal", "features")}},
+		{name: "Feature", removed: before.Feature && !after.Feature, residues: []string{filepath.FromSlash(project.ResourcePackagePath("features"))}},
 		{name: "Storage", removed: before.Storage && !after.Storage, residues: projectStorageResiduePaths()},
 	}
 	for _, check := range checks {
@@ -3540,7 +3546,7 @@ func (p *ProjectRenderer) wireGenerateDirs() []string {
 func (p *ProjectRenderer) runWireCommand(wirePath string, dir string) ([]byte, error) {
 	cmd := exec.Command(wirePath)
 	cmd.Dir = p.workspace.path(dir)
-	cmd.Env = os.Environ()
+	cmd.Env = p.wire.env
 	output, err := cmd.CombinedOutput()
 	return output, p.workspace.logicalError(err)
 }
@@ -4020,7 +4026,8 @@ func (p *ProjectRenderer) validateIngressDestinations(components project.Compone
 		if err != nil {
 			return fmt.Errorf("read ingress destination %s: %w", name, err)
 		}
-		if !bytes.HasPrefix(source, []byte(ingressGeneratedMarker+"\n")) {
+		first, _, found := bytes.Cut(source, []byte("\n"))
+		if !found || string(bytes.TrimSuffix(first, []byte("\r"))) != ingressGeneratedMarker {
 			return fmt.Errorf("ingress destination %s already exists without the GoForj ingress generation marker", name)
 		}
 	}

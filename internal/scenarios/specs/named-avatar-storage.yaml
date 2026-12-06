@@ -37,7 +37,7 @@ steps:
         import (
                 "context"
 
-                "example.com/invoiceeval/internal/storages"
+                "example.com/invoiceeval/internal/resources/storages"
                 "github.com/goforj/storage"
         )
 

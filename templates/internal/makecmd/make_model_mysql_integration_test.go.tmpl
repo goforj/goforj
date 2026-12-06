@@ -19,7 +19,7 @@ import (
 	"github.com/goforj/env/v2"
 	"github.com/goforj/str/v2"
 	"gorm.io/gorm"
-	appdb "{{.GoModuleName}}/internal/database"
+	appdb "{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -1427,7 +1427,7 @@ func runTempModuleTidy(dir string) error {
 }
 
 func ensureDbconnsStub(dir string) error {
-	path := filepath.Join(dir, "internal", "database", "connections.go")
+	path := filepath.Join(dir, "internal", "resources", "database", "connections.go")
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	}

@@ -88,11 +88,11 @@ func TestGeneratedNotificationOverlayOwnership(t *testing.T) {
 		t.Fatalf("names=%v", names)
 	}
 	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationoverlayownership", []string{"github.com/goforj/notification", "github.com/goforj/env/v2"}, nil, nil))
-	if err := os.WriteFile(filepath.Join(root, "internal/notifications/overlay_ownership_test.go"), []byte(notificationOverlayOwnershipRuntimeTests), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/overlay_ownership_test.go"), []byte(notificationOverlayOwnershipRuntimeTests), 0600); err != nil {
 		t.Fatal(err)
 	}
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/notifications", "", nil)
+	runFixtureGoTest(t, root, "./internal/resources/notifications", "", nil)
 	source := readNotificationInventoryArtifact(t, root, NotificationManagerPath)
 	if !strings.Contains(source, `"WRAP":`) || strings.Contains(source, `"WRAP_NOTIFICATION":`) {
 		t.Fatal("incorrect active App scopes")

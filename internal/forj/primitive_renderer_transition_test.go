@@ -324,10 +324,10 @@ func primitiveResiduePaths(key project.ComponentKey) []string {
 // primitiveResidueFixturePath turns component directories into meaningful source fixtures.
 func primitiveResidueFixturePath(path string) string {
 	for _, directory := range []string{
-		filepath.Join("internal", "events"),
-		filepath.Join("internal", "storages"),
+		filepath.Join("internal", "resources", "eventbus"),
+		filepath.Join("internal", "resources", "storages"),
 		filepath.Join("internal", "jobs"),
-		filepath.Join("internal", "queues"),
+		filepath.Join("internal", "resources", "queues"),
 	} {
 		if path == directory {
 			return filepath.Join(path, "owner.go")
@@ -425,9 +425,9 @@ func primitiveAdditiveExpectedPaths(app project.App, key project.ComponentKey) [
 		return []string{
 			filepath.Join(app.WireDir, "app.go"),
 			filepath.Join(app.WireDir, "inject_managers.go"),
-			filepath.Join("internal", "caches", "README.md"),
-			filepath.Join("internal", "caches", "accessors_gen.go"),
-			filepath.Join("internal", "caches", "manager_gen.go"),
+			filepath.Join("internal", "resources", "caches", "README.md"),
+			filepath.Join("internal", "resources", "caches", "accessors_gen.go"),
+			filepath.Join("internal", "resources", "caches", "manager_gen.go"),
 			filepath.Join("internal", "cmd", "cache_shell_cmd.go"),
 			filepath.Join("internal", "observability", "cache_observer.go"),
 		}
@@ -440,7 +440,7 @@ func primitiveAdditiveExpectedPaths(app project.App, key project.ComponentKey) [
 			filepath.Join(app.WireDir, "inject_jobs.go"),
 			filepath.Join(app.WireDir, "inject_jobs_app.go"),
 			filepath.Join("internal", "jobs", "runtime.go"),
-			filepath.Join("internal", "queues", "manager_gen.go"),
+			filepath.Join("internal", "resources", "queues", "manager_gen.go"),
 		}
 	default:
 		panic("unsupported primitive component: " + string(key))
@@ -528,9 +528,9 @@ func primitiveAdditiveRootEnvironment(key project.ComponentKey) []string {
 func primitiveLastOwnerResidue(key project.ComponentKey) (string, string) {
 	switch key {
 	case project.ComponentEvents:
-		return filepath.Join("internal", "events", "event.go"), "package events\n"
+		return filepath.Join("internal", "resources", "eventbus", "event.go"), "package events\n"
 	case project.ComponentStorage:
-		return filepath.Join("internal", "storages", "manager_gen.go"), "package storages\n"
+		return filepath.Join("internal", "resources", "storages", "manager_gen.go"), "package storages\n"
 	case project.ComponentJobs:
 		return filepath.Join("internal", "jobs", "custom_job.go"), "package jobs\n"
 	default:

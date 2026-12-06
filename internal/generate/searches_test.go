@@ -131,24 +131,24 @@ func TestSearchAppRootDriverPrecedence(t *testing.T) {
 
 // TestGeneratedSearchManagerBehavior exercises real Bleve schemas and explicit provisioning in an independent consumer module.
 func TestGeneratedSearchManagerBehavior(t *testing.T) {
-	root := mustTempGeneratedModuleRoot(t, "forj-search-generation-*", filepath.Join("internal", "searches"))
+	root := mustTempGeneratedModuleRoot(t, "forj-search-generation-*", filepath.Join("internal", "resources", "searches"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/searchgeneration", []string{"github.com/goforj/search", "github.com/goforj/search/driver/blevesearch", "github.com/goforj/env/v2"}, nil, nil))
 	input := generationInput{projectDir: root, environment: generationEnvironment{values: map[string]string{"SEARCH_DRIVER": "bleve", "SEARCH_SUPPORTED_DRIVERS": "bleve,meilisearch", "SEARCH_CATALOG_DRIVER": "bleve", "SEARCH_ARCHIVE_DRIVER": "bleve", "SEARCH_CATALOG_V2_DRIVER": "bleve"}}, appPrefixes: []string{"SEARCH", "SEARCH_WORKER", "SEARCH_SEARCH"}}
 	if _, err := generateSearchFiles(input); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "internal/searches/manager_test.go"), []byte(searchManagerBehaviorTest), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal/resources/searches/manager_test.go"), []byte(searchManagerBehaviorTest), 0600); err != nil {
 		t.Fatal(err)
 	}
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/searches", "TestSearchManager", nil)
+	runFixtureGoTest(t, root, "./internal/resources/searches", "TestSearchManager", nil)
 }
 
 // TestSearchDriverManifests compiles each advertised driver independently without requiring an external service.
 func TestSearchDriverManifests(t *testing.T) {
 	for _, driver := range []string{"bleve", "meilisearch"} {
 		t.Run(driver, func(t *testing.T) {
-			root := mustTempGeneratedModuleRoot(t, "forj-search-manifest-*", filepath.Join("internal", "searches"))
+			root := mustTempGeneratedModuleRoot(t, "forj-search-manifest-*", filepath.Join("internal", "resources", "searches"))
 			writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/searchmanifest", []string{"github.com/goforj/search", "github.com/goforj/search/driver/blevesearch", "github.com/goforj/env/v2"}, nil, nil))
 			input := fixtureGenerationInput(root, map[string]string{"SEARCH_DRIVER": driver, "SEARCH_SUPPORTED_DRIVERS": driver})
 			if _, err := generateSearchFiles(input); err != nil {
@@ -166,7 +166,7 @@ func TestSearchDriverManifests(t *testing.T) {
 				t.Fatalf("disabled driver import %q", forbidden)
 			}
 			runFixtureGoModTidy(t, root, nil)
-			runFixtureGoTest(t, root, "./internal/searches", "TestDoesNotExist", nil)
+			runFixtureGoTest(t, root, "./internal/resources/searches", "TestDoesNotExist", nil)
 		})
 	}
 }

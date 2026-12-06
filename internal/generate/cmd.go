@@ -266,11 +266,11 @@ func legacyCommandGenerationSelection(projectDir string) (GenerationSelection, e
 		selected *bool
 		paths    []string
 	}{
-		{selected: &selection.Cache, paths: []string{filepath.Join("internal", "caches")}},
-		{selected: &selection.Notification, paths: []string{filepath.Join("internal", "notifications")}},
-		{selected: &selection.Mail, paths: []string{filepath.Join("internal", "mail")}},
-		{selected: &selection.Queue, paths: []string{filepath.Join("internal", "jobs"), filepath.Join("internal", "queues")}},
-		{selected: &selection.Database, paths: []string{filepath.Join("internal", "database")}},
+		{selected: &selection.Cache, paths: []string{filepath.FromSlash(project.ResourcePackagePath("caches"))}},
+		{selected: &selection.Notification, paths: []string{filepath.FromSlash(project.ResourcePackagePath("notifications"))}},
+		{selected: &selection.Mail, paths: []string{filepath.FromSlash(project.ResourcePackagePath("mail"))}},
+		{selected: &selection.Queue, paths: []string{filepath.Join("internal", "jobs"), filepath.FromSlash(project.ResourcePackagePath("queues"))}},
+		{selected: &selection.Database, paths: []string{filepath.FromSlash(project.ResourcePackagePath("database"))}},
 		{selected: &selection.Observability, paths: []string{filepath.Join("containers", "observability", "vmagent")}},
 	}
 	for _, directory := range legacyDirectories {

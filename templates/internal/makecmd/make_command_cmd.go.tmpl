@@ -162,7 +162,10 @@ func (c *CommandCmd) resolveCommandName(rawName string, structName string) strin
 
 // writeCommandFile renders the command implementation into its owning package.
 func (c *CommandCmd) writeCommandFile(target commandTarget) error {
-	if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
+if err := validateBehaviorDestination(filepath.Dir(target.outputPath)); err != nil {
+		return err
+	}
+if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
 		return err
 	}
 
