@@ -782,20 +782,35 @@ func TestMakeModelFlowIntegration(t *testing.T) {
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 
 	"example.com/testapp/internal/resources/database"
 )
 
-// TestRepositoryContext verifies cancellation reaches SQLite and stays scoped to one operation.
+// TestRepositoryContext verifies cancellation skips connection setup and stays scoped to one operation.
 func TestRepositoryContext(t *testing.T) {
-	connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
+	root := t.TempDir()
+	connections := database.NewIsolatedSQLiteConnections(root, "app")
 	t.Cleanup(func() {
 		if err := connections.Close(context.Background()); err != nil {
 			t.Error(err)
 		}
 	})
 	repo := NewWidgetRepo(connections)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := repo.ByID(ctx, 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled first lookup returned %v", err)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("canceled first lookup opened SQLite: %v", entries)
+	}
+
 	db, err := repo.Builder(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -808,11 +823,6 @@ func TestRepositoryContext(t *testing.T) {
 	}
 	if err := db.Exec("INSERT INTO widgets (id, name) VALUES (1, 'widget')").Error; err != nil {
 		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := repo.ByID(ctx, 1); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled lookup returned %v", err)
 	}
 	if _, err := repo.ByID(t.Context(), 1); err != nil {
 		t.Fatalf("next lookup inherited a canceled context: %v", err)
