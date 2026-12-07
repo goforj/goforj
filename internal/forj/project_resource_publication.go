@@ -103,6 +103,10 @@ func removeFlowResourceLayout(lines []string, index int, before, after string) {
 	}
 	if prefix, found := strings.CutSuffix(strings.TrimRight(before, " \t"), ","); found {
 		before = prefix
+		if strings.HasPrefix(after, "#") {
+			// A plain YAML value needs whitespace before its comment.
+			before += " "
+		}
 	}
 	lines[index] = before + after
 }

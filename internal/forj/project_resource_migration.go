@@ -316,6 +316,7 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 	if err != nil {
 		return nil, err
 	}
+	databaseMoved := changed[filepath.Join("internal", "database", "connections.go")]
 	eventBusPath := project.ResourcePackagePath("events")
 	if err := filepath.WalkDir(stage, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -356,7 +357,9 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 				return err
 			}
 		}
-		updated = migrateMakerDatabaseStub(filepath.ToSlash(relative), updated)
+		if databaseMoved {
+			updated = migrateMakerDatabaseStub(filepath.ToSlash(relative), updated)
+		}
 		if !bytes.Equal(source, updated) {
 			if err := os.WriteFile(name, updated, 0o600); err != nil {
 				return err
