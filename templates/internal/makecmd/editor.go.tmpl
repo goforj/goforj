@@ -103,6 +103,7 @@ func maybeOpenGeneratedFile(options generatedFileOpenOptions) error {
 	return nil
 }
 
+// generatedFileOpenDecisionFor applies explicit flags before the editor-opening preference.
 func generatedFileOpenDecisionFor(open, noOpen bool, mode string, interactive, ci bool) (generatedFileOpenDecision, string) {
 	if noOpen {
 		return generatedFileOpenDecision{open: false, explicit: true}, ""
@@ -112,19 +113,15 @@ func generatedFileOpenDecisionFor(open, noOpen bool, mode string, interactive, c
 	}
 
 	normalizedMode := str.Of(mode).Trim().ToLower().String()
-	if normalizedMode == "" {
-		normalizedMode = generatedFileOpenAuto
-	}
-
 	switch normalizedMode {
-	case generatedFileOpenNever:
+	case "", generatedFileOpenNever:
 		return generatedFileOpenDecision{open: false, explicit: true}, ""
 	case generatedFileOpenAlways:
 		return generatedFileOpenDecision{open: true, explicit: true}, ""
 	case generatedFileOpenAuto:
 		return generatedFileOpenDecision{open: interactive && !ci, explicit: false}, ""
 	default:
-		return generatedFileOpenDecision{open: interactive && !ci, explicit: false}, mode
+		return generatedFileOpenDecision{}, mode
 	}
 }
 

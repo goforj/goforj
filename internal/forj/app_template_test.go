@@ -416,7 +416,7 @@ func TestMakeControllerOpenHookTemplateIsWired(t *testing.T) {
 	files := map[string][]string{
 		filepath.Join(root, "templates", "internal", "makecmd", "README.md.tmpl"): {
 			`## Opening Generated Files`,
-			`FORJ_MAKE_OPEN=auto # options: auto, always, never`,
+			`FORJ_MAKE_OPEN=auto`,
 			`FORJ_EDITOR=code`,
 		},
 		filepath.Join(root, "templates", "internal", "makecmd", "editor.go.tmpl"): {
@@ -464,7 +464,7 @@ func TestMakeControllerOpenHookTemplateIsWired(t *testing.T) {
 			`func (c *ControllerCmd) remove(`,
 			`Open          bool   ` + "`short:\"o\" help:\"Open the generated controller in your editor.\"`",
 			`NoOpen        bool   ` + "`name:\"no-open\" help:\"Do not open the generated controller, even when FORJ_MAKE_OPEN would.\"`",
-			`MakeOpen      string ` + "`name:\"make-open\" env:\"FORJ_MAKE_OPEN\" default:\"auto\" hidden:\"\"`",
+			`MakeOpen      string ` + "`name:\"make-open\" env:\"FORJ_MAKE_OPEN\" default:\"never\" hidden:\"\"`",
 			`EditorCommand string ` + "`name:\"editor\" env:\"FORJ_EDITOR\" hidden:\"\"`",
 			`validateGeneratedFileOpenFlags(c.Open, c.NoOpen)`,
 			`maybeOpenGeneratedFile(generatedFileOpenOptions{`,
@@ -528,7 +528,7 @@ func TestMakeFileGeneratorsExposeOpenHook(t *testing.T) {
 			`short:"o"`,
 			`NoOpen`,
 			`MakeOpen`,
-			`env:"FORJ_MAKE_OPEN"`,
+			`env:"FORJ_MAKE_OPEN" default:"never"`,
 			`EditorCommand`,
 			`env:"FORJ_EDITOR"`,
 			`validateGeneratedFileOpenFlags(c.Open, c.NoOpen)`,
