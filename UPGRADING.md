@@ -10,6 +10,8 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 New repositories created by `forj make:model` take `context.Context` as the first argument to `Builder`, `ByID`, `GetWhere`, `All`, `FirstWhere`, `Create`, `Update`, `DeleteByID`, and `DeleteWhere`. They pass that context to the database so cancellation and deadlines follow each call.
 
+Before generating new models in an existing Project, refresh `internal/makecmd/model.tmpl`. Run the target CLI's `forj render` in a disposable copy and review the diff before bringing the template back. For a template-only update, review `templates/internal/makecmd/model.tmpl` at the target tag and apply its changes to the Project's copy. `forj build` embeds the template already in the Project.
+
 Existing Project repositories keep their signatures when you update the CLI, render, or rerun `make:model`. To adopt the new signatures, update the repository and its callers together:
 
 1. Remove the repository's stored context and clone method. Add `ctx context.Context` as the first parameter to database methods, including any custom query helpers that used the cloned repository. Pass it to the connection helper and use `conn.WithContext(ctx)` on the selected GORM connection. Keep existing query logic, transaction handles, hooks, and constructor registrations.
