@@ -4,7 +4,7 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-## Unreleased
+## v0.45.3
 
 ### Model repository methods take context
 
