@@ -9,6 +9,7 @@ import (
 )
 {{end}}
 
+// {{.ModelName}} maps to the {{.TableName}} table.
 type {{.ModelName}} struct {
 {{- range .Fields }}
 	{{.Name}} {{.Type}} `{{.Tags}}`
@@ -42,8 +43,7 @@ func (*{{.ModelName}}) Relationships() []string {
 
 // {{.ModelName}}Repo provides persistence helpers for {{.ModelName}}.
 type {{.ModelName}}Repo struct {
-	db  *database.Connections
-	ctx context.Context
+	db *database.Connections
 }
 
 // New{{.ModelName}}Repo creates a new {{.ModelName}} repository.
@@ -51,37 +51,33 @@ func New{{.ModelName}}Repo(db *database.Connections) *{{.ModelName}}Repo {
 	return &{{.ModelName}}Repo{db: db}
 }
 
-// WithContext returns a shallow repo clone bound to one execution context.
-func (r *{{.ModelName}}Repo) WithContext(ctx context.Context) *{{.ModelName}}Repo {
-	if r == nil {
-		return nil
-	}
-	clone := *r
-	clone.ctx = ctx
-	return &clone
-}
-
 // Builder returns a query builder for {{.ModelName}}.
 // Treat this as an escape hatch for quick manual querying; prefer repository methods.
-func (r *{{.ModelName}}Repo) Builder() (*gorm.DB, error) {
-	return r.connection()
+func (r *{{.ModelName}}Repo) Builder(ctx context.Context) (*gorm.DB, error) {
+	return r.connection(ctx)
 }
 
 // connection resolves the default database connection for repository actions.
-func (r *{{.ModelName}}Repo) connection() (*gorm.DB, error) {
+func (r *{{.ModelName}}Repo) connection(ctx context.Context) (*gorm.DB, error) {
+	if ctx != nil {
+		// The first lookup can open and ping a new connection pool.
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 	conn, err := r.db.Default()
 	if err != nil {
 		return nil, err
 	}
-	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
+	if ctx != nil {
+		conn = conn.WithContext(ctx)
 	}
 	return conn, nil
 }
 
 // ByID fetches a {{.ModelName}} by primary key.
-func (r *{{.ModelName}}Repo) ByID(id any) (*{{.ModelName}}, error) {
-	conn, err := r.connection()
+func (r *{{.ModelName}}Repo) ByID(ctx context.Context, id any) (*{{.ModelName}}, error) {
+	conn, err := r.connection(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -97,8 +93,8 @@ func (r *{{.ModelName}}Repo) ByID(id any) (*{{.ModelName}}, error) {
 }
 
 // GetWhere fetches matching {{.ModelName}} rows by a where map.
-func (r *{{.ModelName}}Repo) GetWhere(where map[string]any) ([]{{.ModelName}}, error) {
-	conn, err := r.connection()
+func (r *{{.ModelName}}Repo) GetWhere(ctx context.Context, where map[string]any) ([]{{.ModelName}}, error) {
+	conn, err := r.connection(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -110,8 +106,8 @@ func (r *{{.ModelName}}Repo) GetWhere(where map[string]any) ([]{{.ModelName}}, e
 }
 
 // All fetches all {{.ModelName}} rows.
-func (r *{{.ModelName}}Repo) All() ([]{{.ModelName}}, error) {
-	conn, err := r.connection()
+func (r *{{.ModelName}}Repo) All(ctx context.Context) ([]{{.ModelName}}, error) {
+	conn, err := r.connection(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -123,8 +119,8 @@ func (r *{{.ModelName}}Repo) All() ([]{{.ModelName}}, error) {
 }
 
 // FirstWhere fetches the first {{.ModelName}} matching a where map.
-func (r *{{.ModelName}}Repo) FirstWhere(where map[string]any) (*{{.ModelName}}, error) {
-	conn, err := r.connection()
+func (r *{{.ModelName}}Repo) FirstWhere(ctx context.Context, where map[string]any) (*{{.ModelName}}, error) {
+	conn, err := r.connection(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -136,8 +132,8 @@ func (r *{{.ModelName}}Repo) FirstWhere(where map[string]any) (*{{.ModelName}}, 
 }
 
 // Create inserts a new {{.ModelName}} row.
-func (r *{{.ModelName}}Repo) Create(model *{{.ModelName}}) error {
-	conn, err := r.connection()
+func (r *{{.ModelName}}Repo) Create(ctx context.Context, model *{{.ModelName}}) error {
+	conn, err := r.connection(ctx)
 	if err != nil {
 		return err
 	}
@@ -145,8 +141,8 @@ func (r *{{.ModelName}}Repo) Create(model *{{.ModelName}}) error {
 }
 
 // Update persists changes to an existing {{.ModelName}} row.
-func (r *{{.ModelName}}Repo) Update(model *{{.ModelName}}) error {
-	conn, err := r.connection()
+func (r *{{.ModelName}}Repo) Update(ctx context.Context, model *{{.ModelName}}) error {
+	conn, err := r.connection(ctx)
 	if err != nil {
 		return err
 	}
@@ -154,8 +150,8 @@ func (r *{{.ModelName}}Repo) Update(model *{{.ModelName}}) error {
 }
 
 // DeleteByID removes a {{.ModelName}} row by primary key.
-func (r *{{.ModelName}}Repo) DeleteByID(id any) error {
-	conn, err := r.connection()
+func (r *{{.ModelName}}Repo) DeleteByID(ctx context.Context, id any) error {
+	conn, err := r.connection(ctx)
 	if err != nil {
 		return err
 	}
@@ -163,8 +159,8 @@ func (r *{{.ModelName}}Repo) DeleteByID(id any) error {
 }
 
 // DeleteWhere removes {{.ModelName}} rows matching a where map.
-func (r *{{.ModelName}}Repo) DeleteWhere(where map[string]any) error {
-	conn, err := r.connection()
+func (r *{{.ModelName}}Repo) DeleteWhere(ctx context.Context, where map[string]any) error {
+	conn, err := r.connection(ctx)
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,22 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Model repository methods take context
+
+New repositories created by `forj make:model` take `context.Context` as the first argument to `Builder`, `ByID`, `GetWhere`, `All`, `FirstWhere`, `Create`, `Update`, `DeleteByID`, and `DeleteWhere`. Queries and writes use the caller's cancellation and deadline. If the context is already canceled, the method returns before looking up a connection.
+
+Before generating new models in an existing Project, refresh `internal/makecmd/model.tmpl`. Run the target CLI's `forj render` in a disposable copy and review the diff before bringing the template back. For a template-only update, review `templates/internal/makecmd/model.tmpl` at the target tag and apply its changes to the Project's copy. `forj build` embeds the template already in the Project.
+
+Existing Project repositories keep their signatures when you update the CLI, render, or rerun `make:model`. To adopt the new signatures, update the repository and its callers together:
+
+1. Remove the repository's stored context and clone method. Add `ctx context.Context` as the first parameter to database methods, including any custom query helpers that used the cloned repository. Pass it to the connection helper. Check `ctx.Err()` before looking up the connection, then use `conn.WithContext(ctx)` on the selected GORM connection. Keep existing query logic, transaction handles, hooks, and constructor registrations.
+2. Replace `repo.WithContext(ctx).ByID(id)` with `repo.ByID(ctx, id)` and `repo.WithContext(ctx).Builder()` with `repo.Builder(ctx)`. For calls through a previously bound repository variable, pass its context at each operation. Thread the caller's context through controllers, services, jobs, commands, and schedules. Use `t.Context()` in tests when available.
+3. Update repository interfaces, method values, test doubles, and callers that previously omitted context. Update any architecture tests that assert the generated method signatures. Run `forj build` and `go test ./...`. Exercise the affected queries and transactions with the Project's integration tests.
+
+Direct GORM calls keep `db.WithContext(ctx)`, including calls that start a transaction. This change requires no database schema migration.
+
 ## v0.45.0
 
 ### Internal resource packages
