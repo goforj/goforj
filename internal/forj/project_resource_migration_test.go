@@ -190,19 +190,25 @@ func TestRefreshMigratedEventReadme(t *testing.T) {
 	}
 }
 
-// TestResourceMigrationMarkerPreservesOwnerYAML verifies both legacy identities round-trip with owner settings intact.
+// TestResourceMigrationMarkerPreservesOwnerYAML keeps owner settings when the redundant key is removed.
 func TestResourceMigrationMarkerPreservesOwnerYAML(t *testing.T) {
 	tests := []struct{ before, after string }{
-		{"{render: {components: []}}\n", "{resource_layout: resources-v1, render: {components: []}}\n"},
-		{"# Owner note\nrender: {components: []}\n", "# Owner note\nresource_layout: resources-v1\nrender: {components: []}\n"},
-		{"---\r\nrender: {components: []}\r\n", "---\r\nresource_layout: resources-v1\r\nrender: {components: []}\r\n"},
-		{"resource_layout: 'flat' # retained\nrender: {components: []}\n", "resource_layout: 'resources-v1' # retained\nrender: {components: []}\n"},
+		{"{render: {components: []}}\n", "{render: {components: []}}\n"},
+		{"{resource_layout: resources-v1, render: {components: []}}\n", "{render: {components: []}}\n"},
+		{"{render: {components: []}, resource_layout: flat}\n", "{render: {components: []}}\n"},
+		{"{project_name: Café, resource_layout: \"resources-v1\", render: {components: []}}\n", "{project_name: Café, render: {components: []}}\n"},
+		{"{resource_layout: flat # Owner note\n  , render: {components: []}}\n", "{# Owner note\n  render: {components: []}}\n"},
+		{"---\r\nresource_layout: resources-v1\r\nrender: {components: []}\r\n", "---\r\nrender: {components: []}\r\n"},
+		{"resource_layout: 'flat' # Owner note\nrender: {components: []}\n", "# Owner note\nrender: {components: []}\n"},
 	}
 	for _, test := range tests {
-		got, err := replaceResourceLayoutYAML([]byte(test.before))
+		got, err := removeResourceLayoutYAML([]byte(test.before))
 		if err != nil || string(got) != test.after {
 			t.Fatalf("marker rewrite = %q, %v; want %q", got, err, test.after)
 		}
+	}
+	if _, err := removeResourceLayoutYAML([]byte("resource_layout:\n  flat\n")); err == nil || !strings.Contains(err.Error(), "on one line") {
+		t.Fatalf("removed a multiline layout marker: %v", err)
 	}
 }
 
@@ -300,14 +306,14 @@ func stub(dir string) string {
 // TestResourceMigrationPublicationChecksConcurrentEdits checks that a stale plan cannot advance the identity.
 func TestResourceMigrationPublicationChecksConcurrentEdits(t *testing.T) {
 	live, stage := t.TempDir(), t.TempDir()
-	writeResourceMigrationFixture(t, live, ".goforj.yml", "render: {components: []}\n")
+	writeResourceMigrationFixture(t, live, ".goforj.yml", "resource_layout: flat\nrender: {components: []}\n")
 	writeResourceMigrationFixture(t, live, "app.go", "package shop\n")
 	initial, err := copyResourceMigrationProject(live, stage)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeResourceMigrationFixture(t, stage, "app.go", "package shop\nvar Staged = true\n")
-	if err := writeResourceLayoutMarker(stage); err != nil {
+	if err := removeResourceLayoutMarker(stage); err != nil {
 		t.Fatal(err)
 	}
 	changes, err := resourceMigrationChanges(stage, initial, map[string]bool{"app.go": true, ".goforj.yml": true})
@@ -319,8 +325,8 @@ func TestResourceMigrationPublicationChecksConcurrentEdits(t *testing.T) {
 		t.Fatal("published an obsolete migration")
 	}
 	config, err := project.LoadProjectConfigAt(live)
-	if err != nil || config.ResourceLayout != "" {
-		t.Fatalf("layout advanced without publication: %v, %v", config, err)
+	if err != nil || config.ResourceLayout != project.FlatResourceLayout {
+		t.Fatalf("layout marker changed without publication: %v, %v", config, err)
 	}
 	source, err := os.ReadFile(filepath.Join(live, "app.go"))
 	if err != nil || !strings.Contains(string(source), "Owner = true") {
@@ -347,14 +353,14 @@ func writeResourceMigrationFixture(t *testing.T, root, name, contents string) {
 func TestResourceMigrationRecoveryRestoresModesAndIdentity(t *testing.T) {
 	live, stage := t.TempDir(), t.TempDir()
 	const owner = "package shop\nconst Local = true\n"
-	writeResourceMigrationFixture(t, live, ".goforj.yml", "render: {components: []}\n")
+	writeResourceMigrationFixture(t, live, ".goforj.yml", "resource_layout: flat\nrender: {components: []}\n")
 	writeResourceMigrationFixture(t, live, "app.go", owner)
 	initial, err := copyResourceMigrationProject(live, stage)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeResourceMigrationFixture(t, stage, "app.go", "package shop\nconst Moved = true\n")
-	if err := writeResourceLayoutMarker(stage); err != nil {
+	if err := removeResourceLayoutMarker(stage); err != nil {
 		t.Fatal(err)
 	}
 	changes, err := resourceMigrationChanges(stage, initial, map[string]bool{"app.go": true, ".goforj.yml": true})
@@ -393,7 +399,7 @@ func TestResourceMigrationRecoveryRestoresModesAndIdentity(t *testing.T) {
 		t.Fatalf("restored %q, %v", restored, err)
 	}
 	config, err := project.LoadProjectConfigAt(live)
-	if err != nil || config.ResourceLayout != "" {
+	if err != nil || config.ResourceLayout != project.FlatResourceLayout {
 		t.Fatalf("layout was not restored: %v, %v", config, err)
 	}
 }
@@ -443,7 +449,8 @@ func TestResourceMigrationRecoveryHandlesReservationAndCleanup(t *testing.T) {
 // TestResourceMigrationFromCleanCheckout preserves mixed packages and prepares frontend embeds only in staging.
 func TestResourceMigrationFromCleanCheckout(t *testing.T) {
 	root := t.TempDir()
-	writeResourceMigrationFixture(t, root, ".goforj.yml", "module_name: example.com/shop\nrender: {components: [web_api, web_ui, notification]}\n")
+	const config = "module_name: example.com/shop\nrender: {components: [web_api, web_ui, notification]}\n"
+	writeResourceMigrationFixture(t, root, ".goforj.yml", config)
 	writeResourceMigrationFixture(t, root, "go.mod", "module example.com/shop\n\ngo 1.27.0\n")
 	writeResourceMigrationFixture(t, root, "cmd/app/main.go", `package main
 import "embed"
@@ -472,7 +479,7 @@ func Send(manager *notifications.Manager) string { return notifications.Welcome(
 	if _, err := os.Stat(filepath.Join(root, retired)); err != nil {
 		t.Fatalf("preview modified the source tree: %v", err)
 	}
-	for _, want := range []string{"+resource_layout: resources-v1", "+\tnotifications2 \"example.com/shop/internal/resources/notifications\"", "notifications.Welcome(manager)", "Staged build"} {
+	for _, want := range []string{"+\tnotifications2 \"example.com/shop/internal/resources/notifications\"", "notifications.Welcome(manager)", "Staged build"} {
 		if !strings.Contains(preview.String(), want) {
 			t.Errorf("preview is missing %q:\n%s", want, &preview)
 		}
@@ -490,9 +497,54 @@ func Send(manager *notifications.Manager) string { return notifications.Welcome(
 			t.Fatal(err)
 		}
 	}
-	if err := migrateResourceLayout(root, true, false, io.Discard); err != nil {
+	assertResourceBoundaryFile(t, root, ".goforj.yml", config)
+	preview.Reset()
+	if err := migrateResourceLayout(root, true, false, &preview); err != nil {
 		t.Fatalf("reapplying migration: %v", err)
 	}
+	if !strings.Contains(preview.String(), "Project already uses internal/resources.") {
+		t.Fatalf("reapplied migration changed the Project: %s", &preview)
+	}
+}
+
+// TestResourceMigrationRemovesCurrentMarker preserves files that already use the latest layout.
+func TestResourceMigrationRemovesCurrentMarker(t *testing.T) {
+	root := t.TempDir()
+	const config = "module_name: example.com/shop\nrender: {components: [notification]}\n"
+	const marker = "resource_layout: resources-v1\n"
+	const resource = "internal/resources/notifications/manager_gen.go"
+	const owner = "internal/notifications/manager_gen.go"
+	const makerTest = "internal/makecmd/make_model_sqlite_integration_test.go"
+	const ownerTest = `//go:build integration
+
+package makecmd
+
+import "path/filepath"
+
+func stub(dir string) string {
+	return filepath.Join(dir, "internal", "database", "connections.go")
+}
+`
+	writeResourceMigrationFixture(t, root, ".goforj.yml", marker+config)
+	writeResourceMigrationFixture(t, root, "go.mod", "module example.com/shop\n\ngo 1.27.0\n")
+	writeResourceMigrationFixture(t, root, resource, "package notifications\n")
+	writeResourceMigrationFixture(t, root, owner, "package notifications\nconst Owner = true\n")
+	writeResourceMigrationFixture(t, root, makerTest, ownerTest)
+	var preview bytes.Buffer
+	if err := migrateResourceLayout(root, false, true, &preview); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(preview.String(), "-"+marker) {
+		t.Fatalf("preview omitted the marker removal: %s", &preview)
+	}
+	assertResourceBoundaryFile(t, root, ".goforj.yml", marker+config)
+	if err := migrateResourceLayout(root, true, false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	assertResourceBoundaryFile(t, root, ".goforj.yml", config)
+	assertResourceBoundaryFile(t, root, resource, "package notifications\n")
+	assertResourceBoundaryFile(t, root, owner, "package notifications\nconst Owner = true\n")
+	assertResourceBoundaryFile(t, root, makerTest, ownerTest)
 }
 
 // TestMatchesReleasedResourceFileIgnoresCheckoutLineEndings still rejects actual edits to released files.

@@ -2588,7 +2588,6 @@ func (c *NewProjectCmd) createProject(m model) error {
 		return fmt.Errorf("resolve target path: %w", err)
 	}
 
-	m.config.ResourceLayout = project.NamespacedResourceLayout
 	if err := validateNewResourceLayout(targetPath); err != nil {
 		return err
 	}
@@ -2669,7 +2668,7 @@ func runWithLoader(message string, fn func() error) error {
 
 // validateNewResourceLayout protects existing source when a Project is created in a nonempty directory.
 func validateNewResourceLayout(root string) error {
-	if err := generate.ValidateResourceLayout(root, project.NamespacedResourceLayout); err != nil {
+	if err := generate.ValidateResourceLayout(root, ""); err != nil {
 		return err
 	}
 	for _, artifact := range generate.ResourceArtifacts() {

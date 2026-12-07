@@ -552,6 +552,9 @@ func TestNewProjectCreationKeepsWorkInsideTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load target config: %v", err)
 	}
+	if config.ResourceLayout != "" {
+		t.Fatalf("new Project saved resource_layout: %q", config.ResourceLayout)
+	}
 	if len(config.Dev.Watches) != 1 || config.Dev.Watches[0].Name != "NPM" {
 		t.Fatalf("target package.json was not used for lifecycle discovery: %#v", config.Dev.Watches)
 	}

@@ -24,6 +24,8 @@ type ResourceArtifact struct {
 
 var resourceArtifactCatalog = sync.OnceValue(collectResourceArtifacts)
 
+var errResourceMigrationRequired = errors.New("run forj resources:migrate before rendering or generating")
+
 // ResourceArtifacts returns a copy of the resource output inventory for inspection and migration.
 func ResourceArtifacts() []ResourceArtifact {
 	return append([]ResourceArtifact(nil), resourceArtifactCatalog()...)
@@ -94,14 +96,18 @@ func ValidateResourceLayout(root string, layout project.ResourceLayout) error {
 		return err
 	}
 	if layout == project.FlatResourceLayout {
-		return fmt.Errorf("legacy resource layout; run forj resources:migrate before rendering or generating")
+		return fmt.Errorf("legacy resource layout: %w", errResourceMigrationRequired)
 	}
 	return inspectResourceArtifacts(root, false)
 }
 
-// ValidateResourceMigrationInput checks the legacy Project without enabling legacy generation.
-func ValidateResourceMigrationInput(root string) error {
-	return inspectResourceArtifacts(root, true)
+// ResourceMigrationNeeded recognizes legacy resources without relying on a marker in current Projects.
+func ResourceMigrationNeeded(root string, layout project.ResourceLayout) (bool, error) {
+	err := ValidateResourceLayout(root, layout)
+	if layout.Namespaced() || !errors.Is(err, errResourceMigrationRequired) {
+		return false, err
+	}
+	return true, inspectResourceArtifacts(root, true)
 }
 
 // inspectResourceArtifacts protects destinations and distinguishes old generated files from app packages.
@@ -148,7 +154,7 @@ func inspectResourceArtifacts(root string, migrating bool) error {
 			if !IsGeneratedResourceArtifact(source) {
 				continue
 			}
-			return fmt.Errorf("legacy resource artifact %s; run forj resources:migrate before rendering or generating", other)
+			return fmt.Errorf("legacy resource artifact %s: %w", other, errResourceMigrationRequired)
 		}
 		return fmt.Errorf("resource layout conflicts with %s; reconcile the existing artifacts before migration", other)
 	}

@@ -98,9 +98,6 @@ func (worker renderComboWorker) run(combo renderCombo) *renderComboFailure {
 			StarterKitOptions: combo.starterKitOptions,
 		},
 	}
-	if !combo.legacyConfig {
-		cfg.ResourceLayout = project.NamespacedResourceLayout
-	}
 	if repoRoot, err := os.Getwd(); err == nil {
 		if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err == nil {
 			cfg.Render.ModuleReplaces = map[string]string{"github.com/goforj/goforj": repoRoot}

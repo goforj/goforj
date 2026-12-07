@@ -309,7 +309,7 @@ The destination architecture is one consistent nine-family namespace. Compatibil
 | Concern | Contract |
 | --- | --- |
 | Source and API | Moving package import paths changes application source, including preserved Wire providers and resource types exposed through App methods. Reconcile these explicitly. |
-| Configuration | Resource names, component flags, environment keys, provider selection, and App inheritance retain their meanings. Record layout identity independently of which components happen to be enabled. |
+| Configuration | Resource names, component flags, environment keys, provider selection, and App inheritance retain their meanings. The current layout is the default regardless of which components are enabled. |
 | Persisted data | Database schemas, queue identities, cache keys, object paths, and search index locations retain their meanings. A Go source path move does not justify changing them. |
 | Runtime behavior | Preserve construction, lazy initialization where supported, readiness, refresh, shutdown, and cleanup behavior for each family. |
 | Operations | Existing Projects need a reviewable source migration and a recoverable failure path. |
@@ -317,19 +317,18 @@ The destination architecture is one consistent nine-family namespace. Compatibil
 
 Starting in v0.45.0, new Projects use the namespaced layout. Existing Projects with the flat layout run an explicit migration to reconcile framework output and application-owned imports.
 
-The CLI records the Project-wide layout as `resource_layout: resources-v1` in `.goforj.yml`, including Projects with every resource component disabled. Apps and resource families within one Project share that layout. Use `forj resources:migrate --diff` to preview the migration and `forj resources:migrate --apply` to publish it.
+Apps and resource families within one Project share the `internal/resources` layout. New Projects omit `resource_layout` in `.goforj.yml`. The CLI reads existing `resources-v1` and `flat` values for compatibility. Use `forj resources:migrate --diff` to preview changes and `forj resources:migrate --apply` to publish them, including removal of the historical field when present.
 
 Every mutating surface must apply the same interpretation contract:
 
-- New Project creation records the namespaced identity before publishing its resource output.
-- An existing Project with absent identity retains legacy interpretation. Absence is not permission to rewrite source or overwrite conflicting namespaced artifacts.
-- A supported explicit identity selects its recorded layout independently of enabled components.
-- Malformed, unsupported, or conflicting identities fail before Project filesystem or configuration mutation. If multiple provenance records carry identity, disagreement blocks publication.
-- Existing artifacts that contradict the selected identity require explicit reconciliation. Their presence may reveal a conflict, but must not silently select a different layout.
+- Generation writes resource packages under `internal/resources`.
+- Recognized legacy generated files or an explicit `flat` value require migration before generation.
+- A legacy file in a Project marked `resources-v1` requires reconciliation. Mixed generated layouts also require reconciliation before migration.
+- Malformed or unsupported historical values fail before Project files change.
 
-Configuration loading, frozen upgrade inputs, render input digests, and artifact snapshots must preserve and account for layout identity. Keeping an unknown field during one config read is insufficient if a later projection discards it.
+Configuration loading and upgrade inspection account for historical values so renderer comparisons can use the same inputs.
 
-Migration must plan framework-owned moves, import rewrites in preserved App/domain source, ownership conflicts, application event retention, and old artifact retirement before publication. It must validate the staged result and advance recorded layout only after success. Existing read-only upgrade inspection is not an automatic import migration engine. Follow the transaction and preservation requirements in [Render Ownership And Upgrade Reconciliation](render-upgrade-reconciliation-design.md).
+Migration plans framework-owned moves, import rewrites in preserved App source, ownership conflicts, application event retention, and old artifact retirement. It validates the staged source and configuration before publication. Follow the transaction and preservation requirements in [Render Ownership And Upgrade Reconciliation](render-upgrade-reconciliation-design.md).
 
 Compatibility forwarding packages may be used only when they refer to one canonical implementation and preserve type identity. They must not construct parallel managers or duplicate clients, refresh workers, subscriptions, or cleanup ownership. They cannot be assumed to preserve arbitrary same-package application extensions.
 
@@ -337,7 +336,7 @@ Compatibility forwarding packages may be used only when they refer to one canoni
 
 Implementation is complete when all of the following hold:
 
-1. Every enabled resource family in a namespaced Project follows the namespace contract. Fresh Projects omit disabled families and the generator emits no umbrella package. Legacy Projects retain their recorded layout until explicit migration.
+1. Every enabled resource family in a namespaced Project follows the namespace contract. Fresh Projects omit disabled families and the generator emits no umbrella package. Legacy Projects keep their flat paths until migration.
 2. Domain packages remain flat; application events, schemas, job handlers, and auth delivery policy stay outside resource implementations.
 3. All path-producing and path-inspecting surfaces agree for the recorded Project layout. Repeated rendering and generation produce no further diff.
 4. Default and additional Apps retain independent manager graphs, existing named-resource inheritance, and correct lifecycle behavior.
