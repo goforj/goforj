@@ -168,7 +168,7 @@ override_version_for_module() {
     github.com/goforj/httpclient) echo "v0.2.0" ;;
     github.com/goforj/mail) echo "v0.3.1" ;;
     github.com/goforj/mail/mailses) echo "v0.3.1" ;;
-    github.com/goforj/metrics) echo "v0.2.0" ;;
+    github.com/goforj/metrics) echo "v0.2.1" ;;
     github.com/goforj/null/v6) echo "v6.0.2" ;;
     github.com/goforj/queue) echo "v0.5.0" ;;
     github.com/goforj/scheduler/v2) echo "v2.3.0" ;;

@@ -113,13 +113,11 @@ func provideCacheManager(
 	if err != nil {
 		return nil, err
 	}
-	manager = manager.WithObserver(observability.CacheInspectObserver(inspectManager))
 {{- if .Components.Metrics }}
-	if metricsManager.CacheEnabled() {
-		manager = manager.WithObserver(observability.CacheMetricsObserver(metricsManager))
-	}
+	return manager.WithObserver(observability.CacheObserver(inspectManager, metricsManager)), nil
+{{- else }}
+	return manager.WithObserver(observability.CacheInspectObserver(inspectManager)), nil
 {{- end }}
-	return manager, nil
 }
 {{- end }}
 

@@ -23,7 +23,16 @@ func (m *Manager) Sessions() *cache.Cache {
 
 // Names returns the generated cache names derived from CACHE_* configuration.
 func (m *Manager) Names() []string {
-	return []string{"default"}
+	names := []string{"default"}
+	return names
+}
+
+// Instances returns the generated cache instances derived from CACHE_* configuration.
+func (m *Manager) Instances() []Instance {
+	instances := []Instance{
+		{Name: "default", Store: m.defaultStore, IsDefault: true},
+	}
+	return instances
 }
 
 // Named returns the generated cache instance for a configured cache name.

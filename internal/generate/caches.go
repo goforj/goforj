@@ -581,22 +581,40 @@ func (m *Manager) WithObserver(observer Observer) *Manager {
 			m.observer = observerChain{existing, observer}
 		}
 	}
-	combined := m.observer
-	m.defaultStore = m.defaultStore.WithObserver(cache.ObserverFunc(func(ctx context.Context, event cache.CacheOpEvent) {
-		combined.OnCacheOp(ctx, CacheOpEvent{Name: "default", CacheOpEvent: event})
-	}))
+	m.defaultStore = m.defaultStore.WithObserver(bindCacheObserver("default", m.defaultStore.Driver(), m.observer))
 {{- range .Names }}
-{{- if eq .Store "sessions" }}
-	m.sessions = m.sessions.WithObserver(cache.ObserverFunc(func(ctx context.Context, event cache.CacheOpEvent) {
-		combined.OnCacheOp(ctx, CacheOpEvent{Name: "sessions", CacheOpEvent: event})
-	}))
-{{- else }}
-	m.{{ .Store }} = m.{{ .Store }}.WithObserver(cache.ObserverFunc(func(ctx context.Context, event cache.CacheOpEvent) {
-		combined.OnCacheOp(ctx, CacheOpEvent{Name: "{{ .Store }}", CacheOpEvent: event})
-	}))
-{{- end }}
+	m.{{ .Store }} = m.{{ .Store }}.WithObserver(bindCacheObserver("{{ .Store }}", m.{{ .Store }}.Driver(), m.observer))
 {{- end }}
 	return m
+}
+
+// bindCacheObserver resolves store metadata during setup and keeps observers in registration order.
+func bindCacheObserver(name string, driver cachecore.Driver, observer Observer) cache.Observer {
+	switch observer := observer.(type) {
+	case interface {
+		BindCacheObserver(string, cachecore.Driver) cache.Observer
+	}:
+		return observer.BindCacheObserver(name, driver)
+	case observerChain:
+		bound := make([]cache.Observer, 0, len(observer))
+		for _, child := range observer {
+			if child == nil {
+				continue
+			}
+			if callback := bindCacheObserver(name, driver, child); callback != nil {
+				bound = append(bound, callback)
+			}
+		}
+		return cache.ObserverFunc(func(ctx context.Context, event cache.CacheOpEvent) {
+			for _, child := range bound {
+				child.OnCacheOp(ctx, event)
+			}
+		})
+	default:
+		return cache.ObserverFunc(func(ctx context.Context, event cache.CacheOpEvent) {
+			observer.OnCacheOp(ctx, CacheOpEvent{Name: name, CacheOpEvent: event})
+		})
+	}
 }
 
 // ReadinessChecks exposes one probe per generated cache so health reflects every configured store.
