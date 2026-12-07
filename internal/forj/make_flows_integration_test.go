@@ -685,6 +685,7 @@ func TestMakeAppBuildsNamedAppAfterFullRender(t *testing.T) {
 	}
 }
 
+// TestMakeModelFlowIntegration verifies repository wiring and per-query context in a generated App.
 func TestMakeModelFlowIntegration(t *testing.T) {
 	projectDir := t.TempDir()
 	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
@@ -774,6 +775,55 @@ func TestMakeModelFlowIntegration(t *testing.T) {
 	cmd.Stderr = &out
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("forj build failed after make:model: %v\n%s", err, out.String())
+	}
+
+	writeMakeFlowFile(t, filepath.Join(projectDir, "internal", "models", "widget_context_test.go"), `package models
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"example.com/testapp/internal/resources/database"
+)
+
+// TestRepositoryContext verifies cancellation reaches SQLite and stays scoped to one operation.
+func TestRepositoryContext(t *testing.T) {
+	connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
+	t.Cleanup(func() {
+		if err := connections.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	repo := NewWidgetRepo(connections)
+	db, err := repo.Builder(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db.Statement.Context != t.Context() {
+		t.Fatal("builder did not receive the caller context")
+	}
+	if err := db.Exec("CREATE TABLE widgets (id INTEGER PRIMARY KEY, name TEXT, enabled BOOLEAN, created_at DATETIME)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("INSERT INTO widgets (id, name) VALUES (1, 'widget')").Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := repo.ByID(ctx, 1); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled lookup returned %v", err)
+	}
+	if _, err := repo.ByID(t.Context(), 1); err != nil {
+		t.Fatalf("next lookup inherited a canceled context: %v", err)
+	}
+}
+`)
+	cmd = exec.CommandContext(ctx, "go", "test", "./internal/models")
+	cmd.Dir = projectDir
+	cmd.Env = testkit.IntegrationGoProcessEnv(t, nil)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("generated repository tests: %v\n%s", err, output)
 	}
 }
 
