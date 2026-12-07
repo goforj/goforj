@@ -77,7 +77,7 @@ steps:
     command: [forj, migrate]
   - id: generate-photo-model
     title: Generate the photo model and repository
-    command: [forj, make:model, photos, --package, photos, --no-open]
+    command: [forj, make:model, photos, --package, photos]
   - id: extend-photo-repository
     title: Add the application query
     append:

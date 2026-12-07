@@ -4,6 +4,14 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## v0.45.4
+
+### Editor opening is opt-in
+
+File-generating `make:*` commands print their output paths. Pass `--open` to open a file for one run. Set `FORJ_MAKE_OPEN=auto` to keep automatic opening in interactive terminals outside CI. Existing `--no-open` flags continue to override your preference.
+
+Existing Projects pick up the default when you refresh the generated files under `internal/makecmd`. Review `forj render --plan` with the target CLI. Render a disposable copy and review the changes before bringing them back, then run `forj build`.
+
 ## v0.45.3
 
 ### Model repository methods take context

@@ -26,14 +26,14 @@ Resource makers such as `make:queue` update App configuration instead of creatin
 
 ## Opening Generated Files
 
-File-generating commands try to open new files when a supported desktop editor is available. Override that behavior in your environment when needed:
+File-generating commands print the file path. Pass `--open` to open the result in your editor. To opt in to automatic opening in interactive terminals outside CI, set these values in your environment.
 
 ```env
-FORJ_MAKE_OPEN=auto # options: auto, always, never
+FORJ_MAKE_OPEN=auto
 FORJ_EDITOR=code
 ```
 
-`FORJ_EDITOR` accepts an editor command. Leave it unset to use the normal editor discovery order.
+`FORJ_MAKE_OPEN` defaults to `never`. Use `always` to open even outside an interactive terminal, or add `--no-open` to skip opening for one run. `FORJ_EDITOR` accepts an editor command. Leave it unset to use editor discovery.
 
 ## Quick Start
 
