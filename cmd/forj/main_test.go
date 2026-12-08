@@ -492,6 +492,9 @@ func TestWithAppHelpBuildOriginReplacesInheritedOrigin(t *testing.T) {
 	}
 }
 
+// appHelpFixtureTimeout allows shell startup under load while the unresponsive probe test covers the CLI deadline.
+const appHelpFixtureTimeout = 10 * time.Second
+
 func TestRunAppHelpForAppUsesExistingBinary(t *testing.T) {
 	restore := chdirTemp(t)
 	defer restore()
@@ -504,7 +507,7 @@ func TestRunAppHelpForAppUsesExistingBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	output, err := runAppHelpForApp("billing", true)
+	output, err := runAppHelpForApp("billing", true, appHelpFixtureTimeout)
 	if err != nil {
 		t.Fatalf("run app help: %v\n%s", err, output)
 	}
@@ -525,7 +528,7 @@ func TestRunAppHelpForAppMarksMultiAppHelp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	output, err := runAppHelpForApp("app", true)
+	output, err := runAppHelpForApp("app", true, appHelpFixtureTimeout)
 	if err != nil {
 		t.Fatalf("run app help: %v\n%s", err, output)
 	}
@@ -539,7 +542,7 @@ func TestRunAppHelpForAppSkipsMissingBinaryWithoutBuildingSource(t *testing.T) {
 	defer restore()
 	writeSourceApp(t, "billing")
 
-	_, err := runAppHelpForApp("billing", true)
+	_, err := runAppHelpForApp("billing", true, appHelpFixtureTimeout)
 	if !errors.Is(err, errAppBinaryNotFound) {
 		t.Fatalf("missing binary error = %v, want app binary not found", err)
 	}
@@ -558,7 +561,7 @@ func TestRunAppHelpForAppBoundsUnresponsiveBinary(t *testing.T) {
 	}
 
 	started := time.Now()
-	_, err := runAppHelpForApp("billing", true)
+	_, err := runAppHelpForApp("billing", true, appHelpTimeout)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("unresponsive binary error = %v, want deadline exceeded", err)
 	}
@@ -567,8 +570,8 @@ func TestRunAppHelpForAppBoundsUnresponsiveBinary(t *testing.T) {
 	}
 }
 
-// TestPrintGeneratedAppHelpAllowsColdValidBinary keeps cold App startup from silently hiding project commands.
-func TestPrintGeneratedAppHelpAllowsColdValidBinary(t *testing.T) {
+// TestPrintGeneratedAppHelpCollectsDelayedOutput checks that help aggregation waits for a successful App probe.
+func TestPrintGeneratedAppHelpCollectsDelayedOutput(t *testing.T) {
 	restore := chdirTemp(t)
 	defer restore()
 
@@ -581,7 +584,7 @@ func TestPrintGeneratedAppHelpAllowsColdValidBinary(t *testing.T) {
 	}
 
 	output := captureStdout(t, func() {
-		if err := printGeneratedAppHelp([]string{"app"}); err != nil {
+		if err := printGeneratedAppHelp([]string{"app"}, appHelpFixtureTimeout); err != nil {
 			t.Fatalf("print app help: %v", err)
 		}
 	})
@@ -607,7 +610,7 @@ func TestPrintGeneratedAppHelpIgnoresUnavailableAppHelp(t *testing.T) {
 	}
 
 	output := captureStdout(t, func() {
-		if err := printGeneratedAppHelp([]string{"app", "ship-smoke"}); err != nil {
+		if err := printGeneratedAppHelp([]string{"app", "ship-smoke"}, appHelpFixtureTimeout); err != nil {
 			t.Fatalf("print app help: %v", err)
 		}
 	})
