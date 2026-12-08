@@ -190,18 +190,19 @@ var legacyResourceScaffoldDigests = map[string][]string{
 // legacyResourceScaffoldImport normalizes variable Project module names in the released database templates.
 var legacyResourceScaffoldImport = regexp.MustCompile(`(?m)^(\t(?:\w+ )?")[^"\s]+(/internal/(?:inspects|logger|metrics)")$`)
 
-// IsLegacyResourceArtifact recognizes a flat resource file by its generator marker or released scaffold bytes.
+// IsLegacyResourceArtifact recognizes a flat resource file by its generator marker or released scaffold.
 func IsLegacyResourceArtifact(name string, source []byte) bool {
-	if hasLegacyResourceHeader(name, source) || hasLegacyScaffoldFunctions(name, source) {
+	if hasLegacyResourceHeader(name, source) {
 		return true
 	}
-	digests := legacyResourceScaffoldDigests[name]
-	if len(digests) == 0 {
-		return false
+	if digests := legacyResourceScaffoldDigests[name]; len(digests) > 0 {
+		normalized := bytes.ReplaceAll(source, []byte("\r\n"), []byte("\n"))
+		normalized = legacyResourceScaffoldImport.ReplaceAll(normalized, []byte("${1}example.invalid/project${2}"))
+		if slices.Contains(digests, fmt.Sprintf("%x", sha256.Sum256(normalized))) {
+			return true
+		}
 	}
-	source = bytes.ReplaceAll(source, []byte("\r\n"), []byte("\n"))
-	source = legacyResourceScaffoldImport.ReplaceAll(source, []byte("${1}example.invalid/project${2}"))
-	return slices.Contains(digests, fmt.Sprintf("%x", sha256.Sum256(source)))
+	return hasLegacyScaffoldDeclarations(name, source)
 }
 
 // hasLegacyResourceHeader checks Go file headers so comments and strings in application code cannot claim ownership.
@@ -228,16 +229,23 @@ func hasLegacyResourceHeader(name string, source []byte) bool {
 	}
 }
 
-// legacyScaffoldFunctions identifies released files whose bytes vary with the selected components or drivers.
-var legacyScaffoldFunctions = map[string][]string{
-	"internal/database/connections.go":      {"NewIsolatedSQLiteConnections", "openConfiguredConnection"},
-	"internal/database/connections_test.go": {"TestDatabaseEnvOrUsesNamedSQLiteSpecificPath", "TestGORMConfigUsesUTCClock"},
-	"internal/events/manager_gen.go":        {"newManagerFromEnv", "eventDriverCompiled"},
+// legacyScaffoldDeclarations identifies released Go scaffolds whose contents vary by configuration or local edits.
+var legacyScaffoldDeclarations = map[string][]string{
+	"internal/database/connections.go":         {"NewIsolatedSQLiteConnections", "openConfiguredConnection"},
+	"internal/database/connections_test.go":    {"TestDatabaseEnvOrUsesNamedSQLiteSpecificPath", "TestGORMConfigUsesUTCClock"},
+	"internal/database/fingerprinting.go":      {"normalizeDBQueryFingerprint", "dbQueryInspectShape"},
+	"internal/database/fingerprinting_test.go": {"TestNormalizeDBQueryFingerprint", "TestDBQueryInspectShapeDoesNotFallBackForUnsafeShapes"},
+	"internal/database/gorm_log_writer.go":     {"gormSingleLineWriter", "splitGORMMeta"},
+	"internal/database/metrics_logger.go":      {"newMetricsQueryLogger", "sanitizeDBIdentifier"},
+	"internal/events/event.go":                 {"EventPublishEvent", "EventSubscriptionEvent", "EventDeliveryEvent"},
+	"internal/events/bus_transport.go":         {"newManagedBus", "newErrorBus", "normalizeEventsContext"},
+	"internal/events/bus_integration_test.go":  {"TestInprocBusIntegration", "TestUnknownDriverReturnsErrorBus"},
+	"internal/events/manager_gen.go":           {"newManagerFromEnv", "eventDriverCompiled"},
 }
 
-// hasLegacyScaffoldFunctions identifies framework code by declarations instead of a shared package name or filename.
-func hasLegacyScaffoldFunctions(name string, source []byte) bool {
-	names := legacyScaffoldFunctions[name]
+// hasLegacyScaffoldDeclarations distinguishes a customized scaffold from application code at the same path.
+func hasLegacyScaffoldDeclarations(name string, source []byte) bool {
+	names := legacyScaffoldDeclarations[name]
 	if len(names) == 0 {
 		return false
 	}
@@ -247,8 +255,15 @@ func hasLegacyScaffoldFunctions(name string, source []byte) bool {
 	}
 	found := make(map[string]bool, len(names))
 	for _, declaration := range file.Decls {
-		if fn, ok := declaration.(*ast.FuncDecl); ok {
-			found[fn.Name.Name] = true
+		switch declaration := declaration.(type) {
+		case *ast.FuncDecl:
+			found[declaration.Name.Name] = true
+		case *ast.GenDecl:
+			for _, spec := range declaration.Specs {
+				if typ, ok := spec.(*ast.TypeSpec); ok {
+					found[typ.Name.Name] = true
+				}
+			}
 		}
 	}
 	for _, name := range names {

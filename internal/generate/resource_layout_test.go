@@ -131,3 +131,22 @@ func TestLegacyResourceArtifactChecksGoOwnershipHeader(t *testing.T) {
 		})
 	}
 }
+
+// TestLegacyEventScaffoldRecognizesLocalEdits protects customization while distinguishing App-owned event declarations.
+func TestLegacyEventScaffoldRecognizesLocalEdits(t *testing.T) {
+	const scaffold = `// Application notes for event integration.
+package events
+
+type EventPublishEvent struct{}
+type EventSubscriptionEvent struct{}
+type EventDeliveryEvent struct{}
+`
+	const name = "internal/events/event.go"
+	if !IsLegacyResourceArtifact(name, []byte(scaffold)) {
+		t.Fatal("customized event scaffold was not recognized")
+	}
+	owner := strings.Replace(scaffold, "EventDeliveryEvent", "CustomerSignedUp", 1)
+	if IsLegacyResourceArtifact(name, []byte(owner)) {
+		t.Fatal("application event was classified as framework-owned")
+	}
+}
