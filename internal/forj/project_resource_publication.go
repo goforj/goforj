@@ -94,7 +94,7 @@ func removeResourceLayoutYAML(source []byte) ([]byte, error) {
 // removeBlockResourceLayout removes a block entry while retaining comments and blank lines.
 func removeBlockResourceLayout(lines []string, key, value *yaml.Node, onlyField bool) ([]byte, error) {
 	first, last := key.Line-1, value.Line-1
-	if value.Style == yaml.LiteralStyle || value.Style == yaml.FoldedStyle {
+	if value.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
 		// The decoded marker is one word, even when YAML uses a block scalar.
 		for last++; last < len(lines) && strings.TrimSpace(lines[last]) == ""; last++ {
 		}

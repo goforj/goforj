@@ -423,12 +423,15 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 	return changed, nil
 }
 
-// resourceMigrationFamilies includes retained framework packages even after their last App is removed.
+// resourceMigrationFamilies requires ownership evidence for each inferred flat resource family.
 func resourceMigrationFamilies(stage string, config *project.Config, artifacts []generate.ResourceArtifact) (map[string]bool, error) {
 	families := map[string]bool{}
-	selected := generate.GenerationSelectionFromComponents(project.ProjectComponents(config))
-	for _, output := range generate.OutputPaths(selected) {
-		families[filepath.ToSlash(filepath.Dir(output))] = true
+	if config.ResourceLayout == project.FlatResourceLayout {
+		// Honor the historical Project-wide override for customized flat scaffolds.
+		selected := generate.GenerationSelectionFromComponents(project.ProjectComponents(config))
+		for _, output := range generate.OutputPaths(selected) {
+			families[filepath.ToSlash(filepath.Dir(output))] = true
+		}
 	}
 	for _, artifact := range artifacts {
 		family := filepath.ToSlash(filepath.Dir(artifact.Namespaced))
