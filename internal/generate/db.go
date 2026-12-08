@@ -68,6 +68,16 @@ func GenerateDBFiles(projectDir string) (int, error) {
 	return generateFromAmbient(projectDir, generateDBFiles)
 }
 
+// RestoreDatabaseAccessors derives missing migration input from the staged Project's environment.
+func RestoreDatabaseAccessors(projectDir string) error {
+	input, err := loadProjectGenerationInput(projectDir)
+	if err != nil {
+		return err
+	}
+	_, err = generateDBFiles(input)
+	return err
+}
+
 // generateDBFiles uses one captured environment for validation, rendering, and named-resource discovery.
 func generateDBFiles(input generationInput) (int, error) {
 	names := discoverDBConnectionNames(input)

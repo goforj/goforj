@@ -7,13 +7,13 @@ import (
 	"path/filepath"
 )
 
-// ResourceLayout identifies the package layout used by every App in a Project.
+// ResourceLayout represents a historical Project resource layout marker.
 type ResourceLayout string
 
 const (
 	// FlatResourceLayout identifies Projects that require migration.
 	FlatResourceLayout ResourceLayout = "flat"
-	// NamespacedResourceLayout places configured families beneath internal/resources.
+	// NamespacedResourceLayout identifies the historical marker for internal/resources.
 	NamespacedResourceLayout ResourceLayout = "resources-v1"
 )
 

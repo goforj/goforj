@@ -16,12 +16,14 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pmezard/go-difflib/difflib"
 
 	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/logger"
+	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/internal/projectupgrade"
 	"github.com/goforj/goforj/project"
 	"golang.org/x/mod/modfile"
@@ -54,28 +56,39 @@ func (cmd *ResourceMigrationCmd) Run() error {
 	return migrateResourceLayout(root, cmd.Apply, cmd.Diff, os.Stdout)
 }
 
-// migrateResourceLayout verifies the whole candidate before advancing the recorded layout.
+// migrateResourceLayout verifies the whole candidate before publishing source changes.
 func migrateResourceLayout(root string, apply, diff bool, output io.Writer) error {
 	config, err := project.LoadProjectConfigAt(root)
 	if err != nil {
 		return err
 	}
-	if config.ResourceLayout.Namespaced() {
-		if err := generate.ValidateResourceLayout(root, config.ResourceLayout); err != nil {
+	needsMoves, err := generate.ResourceMigrationNeeded(root, config.ResourceLayout)
+	if err != nil {
+		return err
+	}
+	configOnly := config.ResourceLayout.Namespaced()
+	if !needsMoves {
+		if err := validateResourceMigrationWiring(root, config); err != nil {
 			return err
 		}
-		_, err := fmt.Fprintln(output, "Project already uses internal/resources.")
-		return err
 	}
-	if err := generate.ValidateResourceMigrationInput(root); err != nil {
-		return err
+	if !needsMoves && !configOnly {
+		updates, err := resourceMigrationMakerUpdates(root, *config, false)
+		if err != nil {
+			return err
+		}
+		if len(updates) == 0 {
+			_, err := fmt.Fprintln(output, "Project already uses internal/resources.")
+			return err
+		}
 	}
+
 	staging, err := os.MkdirTemp("", "goforj-resource-migration-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(staging)
-	initial, err := copyResourceMigrationProject(root, staging)
+	initial, err := copyResourceMigrationInputs(root, staging, configOnly)
 	if err != nil {
 		return err
 	}
@@ -83,15 +96,32 @@ func migrateResourceLayout(root string, apply, diff bool, output io.Writer) erro
 	if err != nil {
 		return err
 	}
-	if stagedConfig.ResourceLayout.Namespaced() {
+	if stagedConfig.ResourceLayout != config.ResourceLayout {
 		return fmt.Errorf("Project layout changed while staging the migration; rerun the plan")
 	}
 	changed, err := stageResourceMigration(staging, *stagedConfig)
 	if err != nil {
 		return err
 	}
-	if err := validateStagedResources(root, staging, changed); err != nil {
+	if len(changed) == 0 {
+		_, err := fmt.Fprintln(output, "Project already uses internal/resources.")
 		return err
+	}
+	validation := "Staged configuration checked."
+	verify := func(live *os.Root) error {
+		if err := generate.ValidateResourceLayout(live.Name(), config.ResourceLayout); err != nil {
+			return err
+		}
+		return validateResourceMigrationWiring(live.Name(), config)
+	}
+	if !configOnly {
+		if err := validateStagedResources(root, staging, changed); err != nil {
+			return err
+		}
+		validation = "Staged build and test compilation passed."
+		verify = func(live *os.Root) error {
+			return verifyResourceMigrationInputs(live, initial)
+		}
 	}
 
 	changes, err := resourceMigrationChanges(staging, initial, changed)
@@ -115,10 +145,10 @@ func migrateResourceLayout(root string, apply, diff bool, output io.Writer) erro
 		}
 	}
 	if !apply {
-		_, err := fmt.Fprintln(output, "Staged build and test compilation passed. Run forj resources:migrate --apply to publish these changes.")
+		_, err := fmt.Fprintf(output, "%s Run forj resources:migrate --apply to publish these changes.\n", validation)
 		return err
 	}
-	if err := publishResourceMigration(root, staging, initial, changes); err != nil {
+	if err := publishResourceMigration(root, staging, changes, verify); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(output, "Project now uses internal/resources.")
@@ -165,6 +195,24 @@ func writeResourceMigrationDiff(output io.Writer, root, stage string, changes []
 		}
 	}
 	return nil
+}
+
+// copyResourceMigrationInputs limits marker cleanup to its only publication input.
+func copyResourceMigrationInputs(root, stage string, configOnly bool) (map[string]resourceMigrationFile, error) {
+	if !configOnly {
+		return copyResourceMigrationProject(root, stage)
+	}
+	source, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	const name = ".goforj.yml"
+	state, err := copyResourceMigrationFile(source, name, filepath.Join(stage, name))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]resourceMigrationFile{name: state}, nil
 }
 
 // copyResourceMigrationProject isolates staged tooling and records original bytes without retaining a second in-memory tree.
@@ -237,37 +285,46 @@ func validateMigrationDataDirectory(files fs.FS, directory string) error {
 // stageResourceMigration moves exact resource artifacts and reconciles imports in preserved source.
 func stageResourceMigration(stage string, config project.Config) (map[string]bool, error) {
 	changed := map[string]bool{}
-	movedDeclarations := map[string]map[string]string{}
-	artifacts := generate.ResourceArtifacts()
-	families, err := resourceMigrationFamilies(stage, &config, artifacts)
+	needsMoves, err := generate.ResourceMigrationNeeded(stage, config.ResourceLayout)
 	if err != nil {
 		return nil, err
 	}
-	for _, artifact := range artifacts {
-		if !families[filepath.ToSlash(filepath.Dir(artifact.Namespaced))] {
-			continue
+	if config.ResourceLayout != "" {
+		if err := removeResourceLayoutMarker(stage); err != nil {
+			return nil, err
 		}
+		changed[".goforj.yml"] = true
+		if !needsMoves {
+			return changed, nil
+		}
+	}
+	movedDeclarations := map[string]map[string]string{}
+	var artifacts []generate.ResourceArtifact
+	if needsMoves {
+		artifacts = generate.ResourceArtifacts()
+	}
+	databaseScaffoldMoved := false
+	for _, artifact := range artifacts {
 		old := filepath.FromSlash(artifact.Flat)
 		next := filepath.FromSlash(artifact.Namespaced)
 		before := filepath.Join(stage, old)
-		info, err := os.Stat(before)
+		content, err := os.ReadFile(before)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("cannot migrate %s: expected a regular file", old)
+		if !generate.IsLegacyResourceArtifact(artifact.Flat, content) {
+			continue
 		}
 		family := filepath.Base(filepath.Dir(old))
 		if filepath.Ext(old) == ".go" && !strings.HasSuffix(old, "_test.go") {
 			if movedDeclarations[family] == nil {
 				movedDeclarations[family] = map[string]string{}
 			}
-			content, err := os.ReadFile(before)
-			if err != nil {
-				return nil, err
+			if family == "database" && artifact.Template != "" {
+				databaseScaffoldMoved = true
 			}
 			destination := config.GoModuleName + "/" + project.ResourcePackagePath(family)
 			if err := collectResourceDeclarations(old, content, destination, movedDeclarations[family]); err != nil {
@@ -299,6 +356,7 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 	if err != nil {
 		return nil, err
 	}
+	databaseMoved := changed[filepath.Join("internal", "database", "connections.go")]
 	eventBusPath := project.ResourcePackagePath("events")
 	if err := filepath.WalkDir(stage, func(name string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -333,11 +391,15 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 				return err
 			}
 		}
-		updated, err = rewriteResourceImports(relative, updated, moves, samePackageNames)
-		if err != nil {
-			return err
+		if len(moves) > 0 {
+			updated, err = rewriteResourceImports(relative, updated, moves, samePackageNames)
+			if err != nil {
+				return err
+			}
 		}
-		updated = migrateMakerDatabaseStub(filepath.ToSlash(relative), updated)
+		if databaseMoved {
+			updated = migrateMakerDatabaseStub(filepath.ToSlash(relative), updated)
+		}
 		if !bytes.Equal(source, updated) {
 			if err := os.WriteFile(name, updated, 0o600); err != nil {
 				return err
@@ -349,40 +411,73 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 		return nil, err
 	}
 
-	if err := refreshResourceMigrationMakers(stage, config, changed); err != nil {
+	if err := validateResourceMigrationWiring(stage, &config); err != nil {
 		return nil, err
 	}
-	if err := writeResourceLayoutMarker(stage); err != nil {
+	if err := refreshResourceMigrationMakers(stage, config, changed, needsMoves); err != nil {
 		return nil, err
 	}
-	changed[".goforj.yml"] = true
+	if databaseMoved && databaseScaffoldMoved {
+		if err := restoreMigratedDatabaseAccessors(stage, changed); err != nil {
+			return nil, err
+		}
+	}
 	return changed, nil
 }
 
-// resourceMigrationFamilies includes retained framework packages even after their last App is removed.
-func resourceMigrationFamilies(stage string, config *project.Config, artifacts []generate.ResourceArtifact) (map[string]bool, error) {
-	families := map[string]bool{}
-	selected := generate.GenerationSelectionFromComponents(project.ProjectComponents(config))
-	for _, output := range generate.OutputPaths(selected) {
-		families[filepath.ToSlash(filepath.Dir(output))] = true
+// validateResourceMigrationWiring stops publication when framework providers still depend on an unresolved flat package.
+func validateResourceMigrationWiring(root string, config *project.Config) error {
+	filesystem, err := os.OpenRoot(root)
+	if err != nil {
+		return err
 	}
-	for _, artifact := range artifacts {
-		family := filepath.ToSlash(filepath.Dir(artifact.Namespaced))
-		if families[family] {
-			continue
-		}
-		source, err := os.ReadFile(filepath.Join(stage, filepath.FromSlash(artifact.Flat)))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
+	defer filesystem.Close()
+	files := projectupgrade.InspectionFS(filesystem)
+	dirs := slices.Clone(config.Dev.WirePaths)
+	for _, app := range projectlayout.RuntimeApps(root, config) {
+		dir, err := filepath.Rel(root, projectlayout.WireDir(root, app))
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if generate.IsGeneratedResourceArtifact(source) {
-			families[family] = true
+		dirs = append(dirs, dir)
+	}
+	sort.Strings(dirs)
+	flat := make(map[string]bool)
+	for _, artifact := range generate.ResourceArtifacts() {
+		flat[config.GoModuleName+"/"+filepath.ToSlash(filepath.Dir(artifact.Flat))] = true
+	}
+	for _, dir := range slices.Compact(dirs) {
+		if !filepath.IsLocal(dir) || dir == "." {
+			return fmt.Errorf("Wire path must stay inside the Project: %q", dir)
+		}
+		for _, provider := range []string{"inject_db.go", "inject_managers.go"} {
+			name := filepath.ToSlash(filepath.Join(dir, provider))
+			source, err := fs.ReadFile(files, name)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !generate.IsLegacyResourceArtifact(name, source) {
+				continue
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			for _, spec := range file.Imports {
+				importPath, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					return err
+				}
+				if flat[importPath] {
+					return fmt.Errorf("cannot migrate %s: framework wiring imports unresolved flat resource %s", name, importPath)
+				}
+			}
 		}
 	}
-	return families, nil
+	return nil
 }
 
 // migrationIgnoresGoDirectory preserves vendor and fixture contents excluded from Go package discovery.
@@ -585,9 +680,23 @@ func renderResourceMigrationTemplate(name string, config *project.Config) ([]byt
 }
 
 // refreshResourceMigrationMakers updates the maker contracts that cannot be expressed as Go import changes.
-func refreshResourceMigrationMakers(stage string, config project.Config, changed map[string]bool) error {
-	// These files came from the last flat-layout release. Known bytes allow
-	// replacing renderer-owned code without silently discarding owner edits.
+func refreshResourceMigrationMakers(stage string, config project.Config, changed map[string]bool, needsMoves bool) error {
+	updates, err := resourceMigrationMakerUpdates(stage, config, needsMoves)
+	if err != nil {
+		return err
+	}
+	for name, content := range updates {
+		if err := os.WriteFile(filepath.Join(stage, name), content, 0o600); err != nil {
+			return err
+		}
+		changed[name] = true
+	}
+	return nil
+}
+
+// resourceMigrationMakerUpdates checks known flat-layout makers without scanning unrelated Project files.
+func resourceMigrationMakerUpdates(root string, config project.Config, needsMoves bool) (map[string][]byte, error) {
+	// Match the last flat-layout release before replacing renderer-owned code.
 	makers := []struct{ name, digest string }{
 		{"generator_helpers.go", "f22661a54c35a0ed2c395a38ac88a0521d015775f834610a4f6e49ccf3fa0c33"},
 		{"make_command_cmd.go", "8fb2a4140aa102c113545192122655f6a6aad220052958d7589da83bf0441377"},
@@ -597,38 +706,68 @@ func refreshResourceMigrationMakers(stage string, config project.Config, changed
 		{"make_model_cmd.go", "b5a73dde721ef9352b89d3d25aa2935f3024f8c10049d8af775371a098395396"},
 		{"make_schedule_cmd.go", "966ef8f4cc5087adf3f8c97350717d450ae8182db802dcd3b29e4633e42a01f8"},
 		{"make_subscriber_cmd.go", "85432e7d40b26f94aa0120a714d0c9956369d76a96655079f8965f4baa2563ec"},
+		{"job.tmpl", "6757d10536c992310ca405de34453cdef706b5901dfde2e07de43e1c1812cf63"},
 	}
+	source, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	dir := filepath.Join("internal", "makecmd")
+	info, err := source.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, nil
+	}
+	files := projectupgrade.InspectionFS(source)
+	updates := make(map[string][]byte)
 	for _, maker := range makers {
-		relative := filepath.Join("internal", "makecmd", maker.name)
-		target := filepath.Join(stage, relative)
-		info, err := os.Stat(target)
+		relative := filepath.Join(dir, maker.name)
+		info, err := source.Lstat(relative)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		old, err := os.ReadFile(target)
-		if err != nil {
-			return err
+		if !info.Mode().IsRegular() {
+			continue
 		}
-		template := filepath.ToSlash(relative) + ".tmpl"
-		expected, err := renderResourceMigrationTemplate(template, &config)
+		old, err := fs.ReadFile(files, filepath.ToSlash(relative))
 		if err != nil {
-			return err
+			return nil, err
+		}
+		historical := matchesReleasedResourceFile(old, config.GoModuleName, maker.digest)
+		if !historical && !needsMoves {
+			continue
+		}
+		template := filepath.ToSlash(relative)
+		var expected []byte
+		if maker.name == "job.tmpl" {
+			expected, err = templatesFS.ReadFile(template)
+		} else {
+			expected, err = renderResourceMigrationTemplate(template+".tmpl", &config)
+		}
+		if err != nil {
+			return nil, err
 		}
 		if bytes.Equal(old, expected) {
 			continue
 		}
-		if !matchesReleasedResourceFile(old, config.GoModuleName, maker.digest) {
-			return fmt.Errorf("cannot reconcile %s; rerender with GoForj v0.44.1 and review the file before migrating", relative)
+		if !historical {
+			if maker.name == "job.tmpl" {
+				return nil, fmt.Errorf("cannot migrate customized %s; reconcile the maker template first", relative)
+			}
+			return nil, fmt.Errorf("cannot reconcile %s; rerender with GoForj v0.44.1 and review the file before migrating", relative)
 		}
-		if err := os.WriteFile(target, expected, info.Mode().Perm()); err != nil {
-			return err
-		}
-		changed[relative] = true
+		updates[relative] = expected
 	}
-	return refreshResourceMigrationJobTemplate(stage, changed)
+	return updates, nil
 }
 
 // matchesReleasedResourceFile checks known GoForj v0.44.1 output independently of the Project module name.
@@ -644,45 +783,22 @@ func matchesReleasedResourceFile(source []byte, moduleName, digest string) bool 
 	return fmt.Sprintf("%x", sha256.Sum256(source)) == digest
 }
 
-// refreshResourceMigrationJobTemplate keeps the maker and its embedded template on the same contract.
-func refreshResourceMigrationJobTemplate(stage string, changed map[string]bool) error {
-	name := filepath.Join("internal", "makecmd", "job.tmpl")
-	current, err := os.ReadFile(filepath.Join(stage, name))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	template, err := templatesFS.ReadFile(filepath.ToSlash(name))
-	if err != nil {
-		return err
-	}
-	if bytes.Equal(current, template) {
-		return nil
-	}
-	if !matchesReleasedResourceFile(current, "", "6757d10536c992310ca405de34453cdef706b5901dfde2e07de43e1c1812cf63") {
-		return fmt.Errorf("cannot migrate customized %s; reconcile the maker template first", name)
-	}
-	if err := os.WriteFile(filepath.Join(stage, name), template, 0o600); err != nil {
-		return err
-	}
-	changed[name] = true
-	return nil
-}
-
-// writeResourceLayoutMarker edits just the supported top-level identity field.
-func writeResourceLayoutMarker(stage string) error {
+// removeResourceLayoutMarker retires a historical marker within the staged migration.
+func removeResourceLayoutMarker(stage string) error {
 	name := filepath.Join(stage, ".goforj.yml")
 	source, err := os.ReadFile(name)
 	if err != nil {
 		return err
 	}
-	updated, err := replaceResourceLayoutYAML(source)
+	updated, err := removeResourceLayoutYAML(source)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(name, updated, 0o600)
+	if err := os.WriteFile(name, updated, 0o600); err != nil {
+		return err
+	}
+	_, err = project.LoadProjectConfigAt(stage)
+	return err
 }
 
 // validateStagedResources builds the migrated tree with the Project's own module declarations.
@@ -769,6 +885,19 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 			}
 		}
 	}
+	return nil
+}
+
+// restoreMigratedDatabaseAccessors completes a released scaffold that was checked out without its derived source.
+func restoreMigratedDatabaseAccessors(stage string, changed map[string]bool) error {
+	name := filepath.FromSlash(generate.DatabaseConnectionsPath)
+	if _, err := os.Lstat(filepath.Join(stage, name)); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := generate.RestoreDatabaseAccessors(stage); err != nil {
+		return fmt.Errorf("restore missing database accessors: %w", err)
+	}
+	changed[name] = true
 	return nil
 }
 

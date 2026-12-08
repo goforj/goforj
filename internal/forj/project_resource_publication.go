@@ -34,8 +34,8 @@ type resourceMigrationChange struct {
 	After  resourceMigrationFile
 }
 
-// replaceResourceLayoutYAML preserves owner configuration formatting and advances only resource_layout.
-func replaceResourceLayoutYAML(source []byte) ([]byte, error) {
+// removeResourceLayoutYAML removes the historical marker without reformatting owner settings.
+func removeResourceLayoutYAML(source []byte) ([]byte, error) {
 	var document yaml.Node
 	if err := yaml.Unmarshal(source, &document); err != nil {
 		return nil, err
@@ -43,55 +43,121 @@ func replaceResourceLayoutYAML(source []byte) ([]byte, error) {
 	if len(document.Content) != 1 || document.Content[0].Kind != yaml.MappingNode {
 		return nil, fmt.Errorf(".goforj.yml must use a top-level YAML mapping for migration")
 	}
-	fields := document.Content[0].Content
+	mapping := document.Content[0]
+	fields := mapping.Content
 	lines := strings.Split(string(source), "\n")
-	value := string(project.NamespacedResourceLayout)
 	for index := 0; index+1 < len(fields); index += 2 {
-		if fields[index].Value != "resource_layout" {
+		key, value := fields[index], fields[index+1]
+		if key.Value != "resource_layout" {
 			continue
 		}
-		node := fields[index+1]
-		if node.Value != string(project.FlatResourceLayout) || node.Line != fields[index].Line {
-			return nil, fmt.Errorf("expected resource_layout: flat on one line")
+		if key.Line < 1 || value.Line < key.Line || value.Line > len(lines) {
+			return nil, fmt.Errorf("cannot locate the layout marker in the original YAML")
 		}
-		line := []rune(lines[node.Line-1])
-		start := node.Column - 1
-		length := len(node.Value)
-		if node.Style == yaml.DoubleQuotedStyle || node.Style == yaml.SingleQuotedStyle {
-			start++
+		if mapping.Style&yaml.FlowStyle == 0 {
+			return removeBlockResourceLayout(lines, key, value, len(fields) == 2)
 		}
-		if start+length > len(line) || string(line[start:start+length]) != node.Value {
+		first, last := key.Line-1, value.Line-1
+		keyLine := []rune(lines[first])
+		valueLine := []rune(lines[last])
+		start := value.Column - 1
+		literal := value.Value
+		switch value.Style {
+		case yaml.DoubleQuotedStyle:
+			literal = `"` + literal + `"`
+		case yaml.SingleQuotedStyle:
+			literal = "'" + literal + "'"
+		}
+		end := start + len([]rune(literal))
+		if start < 0 || end > len(valueLine) || string(valueLine[start:end]) != literal ||
+			key.Column < 1 || key.Column > len(keyLine) {
 			return nil, fmt.Errorf("cannot preserve the layout marker's YAML formatting")
 		}
-		lines[node.Line-1] = string(line[:start]) + value + string(line[start+length:])
+		before := string(keyLine[:key.Column-1])
+		after := strings.TrimLeft(string(valueLine[end:]), " \t")
+		if first != last {
+			_, comment, found := strings.Cut(string(keyLine[key.Column-1:]), "#")
+			lines[first] = before
+			if found {
+				lines[first] += " #" + comment
+			} else if strings.HasSuffix(string(keyLine), "\r") {
+				lines[first] += "\r"
+			}
+			before = yamlLineIndent(lines[last])
+		}
+		removeFlowResourceLayout(lines, last, before, after)
 		return []byte(strings.Join(lines, "\n")), nil
 	}
-	mapping := document.Content[0]
-	if mapping.Style&yaml.FlowStyle != 0 {
-		line := []rune(lines[mapping.Line-1])
-		start := mapping.Column
-		separator := ""
-		if len(fields) > 0 {
-			separator = ", "
-		}
-		if start < 1 || start > len(line) || line[start-1] != '{' {
-			return nil, fmt.Errorf("cannot preserve the Project's YAML mapping formatting")
-		}
-		lines[mapping.Line-1] = string(line[:start]) + "resource_layout: " + value + separator + string(line[start:])
-		return []byte(strings.Join(lines, "\n")), nil
-	}
+	return source, nil
+}
 
-	ending := "\n"
-	if strings.Contains(string(source), "\r\n") {
-		ending = "\r\n"
+// removeBlockResourceLayout removes a block entry while retaining comments and blank lines.
+func removeBlockResourceLayout(lines []string, key, value *yaml.Node, onlyField bool) ([]byte, error) {
+	first, last := key.Line-1, value.Line-1
+	if value.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0 {
+		// The decoded marker is one word, even when YAML uses a block scalar.
+		for last++; last < len(lines) && strings.TrimSpace(lines[last]) == ""; last++ {
+		}
+		if last == len(lines) || strings.TrimSpace(lines[last]) != value.Value {
+			return nil, fmt.Errorf("cannot locate the resource_layout block scalar")
+		}
 	}
-	// Insert after an optional YAML document-start marker.
-	firstField := document.Content[0].Line - 1
-	if len(fields) > 0 {
-		firstField = fields[0].Line - 1
+	preserved := make([]string, 0, last-first+1)
+	for index := first; index <= last; index++ {
+		line := lines[index]
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			preserved = append(preserved, line)
+			continue
+		}
+		if _, comment, found := strings.Cut(line, "#"); found {
+			preserved = append(preserved, yamlLineIndent(line)+"#"+comment)
+		}
 	}
-	lines = append(lines[:firstField], append([]string{"resource_layout: " + value + strings.TrimSuffix(ending, "\n")}, lines[firstField:]...)...)
+	if onlyField {
+		emptyMapping := "{}"
+		if strings.HasSuffix(lines[last], "\r") {
+			emptyMapping += "\r"
+		}
+		preserved = append(preserved, emptyMapping)
+	}
+	lines = slices.Replace(lines, first, last+1, preserved...)
 	return []byte(strings.Join(lines, "\n")), nil
+}
+
+// yamlLineIndent preserves the original indentation of surviving YAML comments.
+func yamlLineIndent(line string) string {
+	return line[:len(line)-len(strings.TrimLeft(line, " \t"))]
+}
+
+// removeFlowResourceLayout keeps adjacent mapping entries and comments when the separator spans lines.
+func removeFlowResourceLayout(lines []string, index int, before, after string) {
+	if suffix, found := strings.CutPrefix(after, ","); found {
+		lines[index] = before + strings.TrimLeft(suffix, " \t")
+		return
+	}
+	if after == "" || after == "\r" || strings.HasPrefix(after, "#") {
+		for next := index + 1; next < len(lines); next++ {
+			line := strings.TrimLeft(lines[next], " \t")
+			if line == "" || line == "\r" || strings.HasPrefix(line, "#") {
+				continue
+			}
+			if suffix, found := strings.CutPrefix(line, ","); found {
+				lines[next] = lines[next][:len(lines[next])-len(line)] + strings.TrimLeft(suffix, " \t")
+				lines[index] = before + after
+				return
+			}
+			break
+		}
+	}
+	if prefix, found := strings.CutSuffix(strings.TrimRight(before, " \t"), ","); found {
+		before = prefix
+		if strings.HasPrefix(after, "#") {
+			// A plain YAML value needs whitespace before its comment.
+			before += " "
+		}
+	}
+	lines[index] = before + after
 }
 
 // captureResourceMigrationFile reads a regular file through the confined inspection boundary.
@@ -209,7 +275,7 @@ func retireResourceMigrationJournal(live *os.Root) error {
 }
 
 // publishResourceMigration reserves the Project journal and records old bytes before replacing any owner files.
-func publishResourceMigration(root, stage string, initial map[string]resourceMigrationFile, changes []resourceMigrationChange) error {
+func publishResourceMigration(root, stage string, changes []resourceMigrationChange, verify func(*os.Root) error) error {
 	live, err := os.OpenRoot(root)
 	if err != nil {
 		return err
@@ -252,7 +318,7 @@ func publishResourceMigration(root, stage string, initial map[string]resourceMig
 			}
 		}
 	}
-	if err := verifyResourceMigrationInputs(live, initial); err != nil {
+	if err := verify(live); err != nil {
 		return err
 	}
 	manifest, err := json.Marshal(changes)

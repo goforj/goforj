@@ -254,10 +254,9 @@ func writeScenarioProjectConfig(root string, spec ScenarioSpec) error {
 // scenarioProjectConfig projects scenario semantics without coupling preparation metadata to YAML serialization.
 func scenarioProjectConfig(spec ScenarioSpec) project.Config {
 	return project.Config{
-		ProjectName:    spec.Title,
-		ResourceLayout: project.NamespacedResourceLayout,
-		GoModuleName:   spec.App.ModuleName,
-		UpdatedAt:      "2026-01-01 00:00:00 UTC",
+		ProjectName:  spec.Title,
+		GoModuleName: spec.App.ModuleName,
+		UpdatedAt:    "2026-01-01 00:00:00 UTC",
 		Render: project.RenderConfig{
 			Components: spec.App.Components,
 		},

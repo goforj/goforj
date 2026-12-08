@@ -4,6 +4,12 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Resource layout settings
+
+New Projects use `internal/resources` without a `resource_layout` setting. Existing settings still load. `forj resources:migrate --apply` removes the old key as part of the validated migration, including for Projects already on the current layout.
+
 ## v0.45.4
 
 ### Editor opening is opt-in

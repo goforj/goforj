@@ -111,7 +111,7 @@ func main() {
 			printRootHelp(parser)
 			if inGeneratedApp {
 				printAppUsageHelp(apps)
-				if err := printGeneratedAppHelp(apps); err != nil {
+				if err := printGeneratedAppHelp(apps, appHelpTimeout); err != nil {
 					if code, ok := build.ChildExitCode(err); ok {
 						os.Exit(code)
 					}
@@ -650,8 +650,8 @@ func renderAppUsageRow(command string, help string) {
 }
 
 // printGeneratedAppHelp prints generated app help screens in app order after collecting them concurrently.
-func printGeneratedAppHelp(apps []string) error {
-	results := generatedAppHelpResults(collectGeneratedAppHelp(apps))
+func printGeneratedAppHelp(apps []string, timeout time.Duration) error {
+	results := generatedAppHelpResults(collectGeneratedAppHelp(apps, timeout))
 	if output, ok := compactGeneratedAppHelp(results); ok {
 		fmt.Print(output)
 		return nil
@@ -894,7 +894,7 @@ func stripANSI(value string) string {
 }
 
 // collectGeneratedAppHelp shells out per app so help rendering can run in parallel without sharing parser state.
-func collectGeneratedAppHelp(apps []string) []appHelpResult {
+func collectGeneratedAppHelp(apps []string, timeout time.Duration) []appHelpResult {
 	results := make([]appHelpResult, len(apps))
 	multi := len(apps) > 1
 	var wait sync.WaitGroup
@@ -902,7 +902,7 @@ func collectGeneratedAppHelp(apps []string) []appHelpResult {
 		wait.Add(1)
 		go func(index int, appName string, multi bool) {
 			defer wait.Done()
-			output, err := runAppHelpForApp(appName, multi)
+			output, err := runAppHelpForApp(appName, multi, timeout)
 			results[index] = appHelpResult{app: appName, output: output, err: err}
 		}(index, appName, multi)
 	}
@@ -911,7 +911,7 @@ func collectGeneratedAppHelp(apps []string) []appHelpResult {
 }
 
 // runAppHelpForApp reads help only from an existing app binary so root help remains a read-only operation.
-func runAppHelpForApp(appName string, multi bool) (string, error) {
+func runAppHelpForApp(appName string, multi bool, timeout time.Duration) (string, error) {
 	appName = strings.TrimSpace(appName)
 	if appName == "" {
 		appName = project.DefaultAppName
@@ -920,7 +920,7 @@ func runAppHelpForApp(appName string, multi bool) (string, error) {
 	if !regularFileExists(binPath) {
 		return "", errAppBinaryNotFound
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), appHelpTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, binPath, "--help")
 	command.WaitDelay = appHelpWaitDelay
