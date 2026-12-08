@@ -163,20 +163,22 @@ func TestDevWatcherPollingStress(t *testing.T) {
 	if overlapResult.err != nil {
 		t.Fatalf("continuous compile-overlap writes: %v", overlapResult.err)
 	}
-	overlapBuild := blockedBuild + 1
-	waitForDevWatcherChurnBuildLine(t, paths.buildLog, fmt.Sprintf("build-success:%d", overlapBuild))
 	overlapped := waitForDevWatcherChurnState(t, paths.state, func(state devWatcherChurnState) bool {
 		return state.version == overlapResult.version && state.pid != continuous.pid
 	})
-	waitForDevWatcherChurnTaskIdle(t, buildTask)
-	assertDevWatcherPollingBuildCountStable(t, paths.buildLog, overlapBuild)
+	// If polling sees a pause longer than debounce, it can schedule another
+	// build before the writer finishes. Check convergence before counting builds.
+	overlapBuilds := waitForDevWatcherPollingBuildQuiescence(t, buildTask, paths.buildLog)
+	if overlapBuilds <= blockedBuild {
+		t.Fatalf("compile-overlap writes produced %d builds, want a follow-up after build %d", overlapBuilds, blockedBuild)
+	}
 
 	// A poll can see the source disappear before its directory is removed.
 	// Exercise that failed build explicitly before testing root recovery.
 	if err := os.Remove(filepath.Join(watchRoot, "main.go")); err != nil {
 		t.Fatalf("remove polling source: %v", err)
 	}
-	missingSourceBuild := overlapBuild + 1
+	missingSourceBuild := overlapBuilds + 1
 	waitForDevWatcherChurnBuildLine(t, paths.buildLog, fmt.Sprintf("build-failed:%d", missingSourceBuild))
 	waitForDevWatcherChurnHeartbeat(t, paths.state, overlapped)
 
