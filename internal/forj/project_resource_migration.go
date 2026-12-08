@@ -60,15 +60,28 @@ func migrateResourceLayout(root string, apply, diff bool, output io.Writer) erro
 	if err != nil {
 		return err
 	}
-	if _, err := generate.ResourceMigrationNeeded(root, config.ResourceLayout); err != nil {
+	needsMoves, err := generate.ResourceMigrationNeeded(root, config.ResourceLayout)
+	if err != nil {
 		return err
 	}
+	configOnly := config.ResourceLayout.Namespaced()
+	if !needsMoves && !configOnly {
+		updates, err := resourceMigrationMakerUpdates(root, *config, false)
+		if err != nil {
+			return err
+		}
+		if len(updates) == 0 {
+			_, err := fmt.Fprintln(output, "Project already uses internal/resources.")
+			return err
+		}
+	}
+
 	staging, err := os.MkdirTemp("", "goforj-resource-migration-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(staging)
-	initial, err := copyResourceMigrationProject(root, staging)
+	initial, err := copyResourceMigrationInputs(root, staging, configOnly)
 	if err != nil {
 		return err
 	}
@@ -88,11 +101,17 @@ func migrateResourceLayout(root string, apply, diff bool, output io.Writer) erro
 		return err
 	}
 	validation := "Staged configuration checked."
-	if !stagedConfig.ResourceLayout.Namespaced() {
+	verify := func(live *os.Root) error {
+		return generate.ValidateResourceLayout(live.Name(), config.ResourceLayout)
+	}
+	if !configOnly {
 		if err := validateStagedResources(root, staging, changed); err != nil {
 			return err
 		}
 		validation = "Staged build and test compilation passed."
+		verify = func(live *os.Root) error {
+			return verifyResourceMigrationInputs(live, initial)
+		}
 	}
 
 	changes, err := resourceMigrationChanges(staging, initial, changed)
@@ -119,7 +138,7 @@ func migrateResourceLayout(root string, apply, diff bool, output io.Writer) erro
 		_, err := fmt.Fprintf(output, "%s Run forj resources:migrate --apply to publish these changes.\n", validation)
 		return err
 	}
-	if err := publishResourceMigration(root, staging, initial, changes); err != nil {
+	if err := publishResourceMigration(root, staging, changes, verify); err != nil {
 		return err
 	}
 	_, err = fmt.Fprintln(output, "Project now uses internal/resources.")
@@ -166,6 +185,24 @@ func writeResourceMigrationDiff(output io.Writer, root, stage string, changes []
 		}
 	}
 	return nil
+}
+
+// copyResourceMigrationInputs limits marker cleanup to its only publication input.
+func copyResourceMigrationInputs(root, stage string, configOnly bool) (map[string]resourceMigrationFile, error) {
+	if !configOnly {
+		return copyResourceMigrationProject(root, stage)
+	}
+	source, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	const name = ".goforj.yml"
+	state, err := copyResourceMigrationFile(source, name, filepath.Join(stage, name))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]resourceMigrationFile{name: state}, nil
 }
 
 // copyResourceMigrationProject isolates staged tooling and records original bytes without retaining a second in-memory tree.
@@ -260,6 +297,7 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 			return nil, err
 		}
 	}
+	databaseScaffoldMoved := false
 	for _, artifact := range artifacts {
 		if !families[filepath.ToSlash(filepath.Dir(artifact.Namespaced))] {
 			continue
@@ -285,6 +323,9 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 			content, err := os.ReadFile(before)
 			if err != nil {
 				return nil, err
+			}
+			if family == "database" && artifact.Template != "" && generate.IsLegacyResourceArtifact(artifact.Flat, content) {
+				databaseScaffoldMoved = true
 			}
 			destination := config.GoModuleName + "/" + project.ResourcePackagePath(family)
 			if err := collectResourceDeclarations(old, content, destination, movedDeclarations[family]); err != nil {
@@ -374,6 +415,11 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 	if err := refreshResourceMigrationMakers(stage, config, changed, needsMoves); err != nil {
 		return nil, err
 	}
+	if databaseMoved && databaseScaffoldMoved {
+		if err := restoreMigratedDatabaseAccessors(stage, changed); err != nil {
+			return nil, err
+		}
+	}
 	return changed, nil
 }
 
@@ -396,7 +442,7 @@ func resourceMigrationFamilies(stage string, config *project.Config, artifacts [
 		if err != nil {
 			return nil, err
 		}
-		if generate.IsGeneratedResourceArtifact(source) {
+		if generate.IsLegacyResourceArtifact(artifact.Flat, source) {
 			families[family] = true
 		}
 	}
@@ -604,8 +650,22 @@ func renderResourceMigrationTemplate(name string, config *project.Config) ([]byt
 
 // refreshResourceMigrationMakers updates the maker contracts that cannot be expressed as Go import changes.
 func refreshResourceMigrationMakers(stage string, config project.Config, changed map[string]bool, needsMoves bool) error {
-	// These files came from the last flat-layout release. Known bytes allow
-	// replacing renderer-owned code without silently discarding owner edits.
+	updates, err := resourceMigrationMakerUpdates(stage, config, needsMoves)
+	if err != nil {
+		return err
+	}
+	for name, content := range updates {
+		if err := os.WriteFile(filepath.Join(stage, name), content, 0o600); err != nil {
+			return err
+		}
+		changed[name] = true
+	}
+	return nil
+}
+
+// resourceMigrationMakerUpdates checks known flat-layout makers without scanning unrelated Project files.
+func resourceMigrationMakerUpdates(root string, config project.Config, needsMoves bool) (map[string][]byte, error) {
+	// Match the last flat-layout release before replacing renderer-owned code.
 	makers := []struct{ name, digest string }{
 		{"generator_helpers.go", "f22661a54c35a0ed2c395a38ac88a0521d015775f834610a4f6e49ccf3fa0c33"},
 		{"make_command_cmd.go", "8fb2a4140aa102c113545192122655f6a6aad220052958d7589da83bf0441377"},
@@ -615,41 +675,68 @@ func refreshResourceMigrationMakers(stage string, config project.Config, changed
 		{"make_model_cmd.go", "b5a73dde721ef9352b89d3d25aa2935f3024f8c10049d8af775371a098395396"},
 		{"make_schedule_cmd.go", "966ef8f4cc5087adf3f8c97350717d450ae8182db802dcd3b29e4633e42a01f8"},
 		{"make_subscriber_cmd.go", "85432e7d40b26f94aa0120a714d0c9956369d76a96655079f8965f4baa2563ec"},
+		{"job.tmpl", "6757d10536c992310ca405de34453cdef706b5901dfde2e07de43e1c1812cf63"},
 	}
+	source, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer source.Close()
+	dir := filepath.Join("internal", "makecmd")
+	info, err := source.Lstat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, nil
+	}
+	files := projectupgrade.InspectionFS(source)
+	updates := make(map[string][]byte)
 	for _, maker := range makers {
-		relative := filepath.Join("internal", "makecmd", maker.name)
-		target := filepath.Join(stage, relative)
-		info, err := os.Stat(target)
+		relative := filepath.Join(dir, maker.name)
+		info, err := source.Lstat(relative)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
-		old, err := os.ReadFile(target)
-		if err != nil {
-			return err
+		if !info.Mode().IsRegular() {
+			continue
 		}
-		template := filepath.ToSlash(relative) + ".tmpl"
-		expected, err := renderResourceMigrationTemplate(template, &config)
+		old, err := fs.ReadFile(files, filepath.ToSlash(relative))
 		if err != nil {
-			return err
+			return nil, err
+		}
+		historical := matchesReleasedResourceFile(old, config.GoModuleName, maker.digest)
+		if !historical && !needsMoves {
+			continue
+		}
+		template := filepath.ToSlash(relative)
+		var expected []byte
+		if maker.name == "job.tmpl" {
+			expected, err = templatesFS.ReadFile(template)
+		} else {
+			expected, err = renderResourceMigrationTemplate(template+".tmpl", &config)
+		}
+		if err != nil {
+			return nil, err
 		}
 		if bytes.Equal(old, expected) {
 			continue
 		}
-		if !matchesReleasedResourceFile(old, config.GoModuleName, maker.digest) {
-			if !needsMoves {
-				continue
+		if !historical {
+			if maker.name == "job.tmpl" {
+				return nil, fmt.Errorf("cannot migrate customized %s; reconcile the maker template first", relative)
 			}
-			return fmt.Errorf("cannot reconcile %s; rerender with GoForj v0.44.1 and review the file before migrating", relative)
+			return nil, fmt.Errorf("cannot reconcile %s; rerender with GoForj v0.44.1 and review the file before migrating", relative)
 		}
-		if err := os.WriteFile(target, expected, info.Mode().Perm()); err != nil {
-			return err
-		}
-		changed[relative] = true
+		updates[relative] = expected
 	}
-	return refreshResourceMigrationJobTemplate(stage, changed, needsMoves)
+	return updates, nil
 }
 
 // matchesReleasedResourceFile checks known GoForj v0.44.1 output independently of the Project module name.
@@ -663,36 +750,6 @@ func matchesReleasedResourceFile(source []byte, moduleName, digest string) bool 
 		source = bytes.ReplaceAll(source, []byte(moduleName+suffix), []byte("example.invalid/project"+target))
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(source)) == digest
-}
-
-// refreshResourceMigrationJobTemplate keeps the maker and its embedded template on the same contract.
-func refreshResourceMigrationJobTemplate(stage string, changed map[string]bool, needsMoves bool) error {
-	name := filepath.Join("internal", "makecmd", "job.tmpl")
-	current, err := os.ReadFile(filepath.Join(stage, name))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	template, err := templatesFS.ReadFile(filepath.ToSlash(name))
-	if err != nil {
-		return err
-	}
-	if bytes.Equal(current, template) {
-		return nil
-	}
-	if !matchesReleasedResourceFile(current, "", "6757d10536c992310ca405de34453cdef706b5901dfde2e07de43e1c1812cf63") {
-		if !needsMoves {
-			return nil
-		}
-		return fmt.Errorf("cannot migrate customized %s; reconcile the maker template first", name)
-	}
-	if err := os.WriteFile(filepath.Join(stage, name), template, 0o600); err != nil {
-		return err
-	}
-	changed[name] = true
-	return nil
 }
 
 // removeResourceLayoutMarker retires a historical marker within the staged migration.
@@ -797,6 +854,19 @@ func validateStagedResources(root, stage string, changed map[string]bool) error 
 			}
 		}
 	}
+	return nil
+}
+
+// restoreMigratedDatabaseAccessors completes a released scaffold that was checked out without its derived source.
+func restoreMigratedDatabaseAccessors(stage string, changed map[string]bool) error {
+	name := filepath.FromSlash(generate.DatabaseConnectionsPath)
+	if _, err := os.Lstat(filepath.Join(stage, name)); !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := generate.RestoreDatabaseAccessors(stage); err != nil {
+		return fmt.Errorf("restore missing database accessors: %w", err)
+	}
+	changed[name] = true
 	return nil
 }
 

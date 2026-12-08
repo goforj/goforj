@@ -51,10 +51,15 @@ func removeResourceLayoutYAML(source []byte) ([]byte, error) {
 		if key.Value != "resource_layout" {
 			continue
 		}
-		if value.Line != key.Line {
-			return nil, fmt.Errorf("expected the resource_layout marker on one line")
+		if key.Line < 1 || value.Line < key.Line || value.Line > len(lines) {
+			return nil, fmt.Errorf("cannot locate the layout marker in the original YAML")
 		}
-		line := []rune(lines[key.Line-1])
+		if mapping.Style&yaml.FlowStyle == 0 {
+			return removeBlockResourceLayout(lines, key, value, len(fields) == 2)
+		}
+		first, last := key.Line-1, value.Line-1
+		keyLine := []rune(lines[first])
+		valueLine := []rune(lines[last])
 		start := value.Column - 1
 		literal := value.Value
 		switch value.Style {
@@ -64,21 +69,65 @@ func removeResourceLayoutYAML(source []byte) ([]byte, error) {
 			literal = "'" + literal + "'"
 		}
 		end := start + len([]rune(literal))
-		if end > len(line) || string(line[start:end]) != literal {
+		if start < 0 || end > len(valueLine) || string(valueLine[start:end]) != literal ||
+			key.Column < 1 || key.Column > len(keyLine) {
 			return nil, fmt.Errorf("cannot preserve the layout marker's YAML formatting")
 		}
-		before := string(line[:key.Column-1])
-		after := strings.TrimLeft(string(line[end:]), " \t")
-		if mapping.Style&yaml.FlowStyle != 0 {
-			removeFlowResourceLayout(lines, key.Line-1, before, after)
-		} else if strings.HasPrefix(after, "#") {
-			lines[key.Line-1] = before + after
-		} else {
-			lines = slices.Delete(lines, key.Line-1, key.Line)
+		before := string(keyLine[:key.Column-1])
+		after := strings.TrimLeft(string(valueLine[end:]), " \t")
+		if first != last {
+			_, comment, found := strings.Cut(string(keyLine[key.Column-1:]), "#")
+			lines[first] = before
+			if found {
+				lines[first] += " #" + comment
+			} else if strings.HasSuffix(string(keyLine), "\r") {
+				lines[first] += "\r"
+			}
+			before = yamlLineIndent(lines[last])
 		}
+		removeFlowResourceLayout(lines, last, before, after)
 		return []byte(strings.Join(lines, "\n")), nil
 	}
 	return source, nil
+}
+
+// removeBlockResourceLayout removes a block entry while retaining comments and blank lines.
+func removeBlockResourceLayout(lines []string, key, value *yaml.Node, onlyField bool) ([]byte, error) {
+	first, last := key.Line-1, value.Line-1
+	if value.Style == yaml.LiteralStyle || value.Style == yaml.FoldedStyle {
+		// The decoded marker is one word, even when YAML uses a block scalar.
+		for last++; last < len(lines) && strings.TrimSpace(lines[last]) == ""; last++ {
+		}
+		if last == len(lines) || strings.TrimSpace(lines[last]) != value.Value {
+			return nil, fmt.Errorf("cannot locate the resource_layout block scalar")
+		}
+	}
+	preserved := make([]string, 0, last-first+1)
+	for index := first; index <= last; index++ {
+		line := lines[index]
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			preserved = append(preserved, line)
+			continue
+		}
+		if _, comment, found := strings.Cut(line, "#"); found {
+			preserved = append(preserved, yamlLineIndent(line)+"#"+comment)
+		}
+	}
+	if onlyField {
+		emptyMapping := "{}"
+		if strings.HasSuffix(lines[last], "\r") {
+			emptyMapping += "\r"
+		}
+		preserved = append(preserved, emptyMapping)
+	}
+	lines = slices.Replace(lines, first, last+1, preserved...)
+	return []byte(strings.Join(lines, "\n")), nil
+}
+
+// yamlLineIndent preserves the original indentation of surviving YAML comments.
+func yamlLineIndent(line string) string {
+	return line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 }
 
 // removeFlowResourceLayout keeps adjacent mapping entries and comments when the separator spans lines.
@@ -226,7 +275,7 @@ func retireResourceMigrationJournal(live *os.Root) error {
 }
 
 // publishResourceMigration reserves the Project journal and records old bytes before replacing any owner files.
-func publishResourceMigration(root, stage string, initial map[string]resourceMigrationFile, changes []resourceMigrationChange) error {
+func publishResourceMigration(root, stage string, changes []resourceMigrationChange, verify func(*os.Root) error) error {
 	live, err := os.OpenRoot(root)
 	if err != nil {
 		return err
@@ -269,7 +318,7 @@ func publishResourceMigration(root, stage string, initial map[string]resourceMig
 			}
 		}
 	}
-	if err := verifyResourceMigrationInputs(live, initial); err != nil {
+	if err := verify(live); err != nil {
 		return err
 	}
 	manifest, err := json.Marshal(changes)

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
@@ -201,6 +202,12 @@ func TestResourceMigrationMarkerPreservesOwnerYAML(t *testing.T) {
 		{"{project_name: Original, resource_layout: resources-v1 # Owner note\n}\n", "{project_name: Original # Owner note\n}\n"},
 		{"---\r\nresource_layout: resources-v1\r\nrender: {components: []}\r\n", "---\r\nrender: {components: []}\r\n"},
 		{"resource_layout: 'flat' # Owner note\nrender: {components: []}\n", "# Owner note\nrender: {components: []}\n"},
+		{"resource_layout:\n  flat\nrender: {components: []}\n", "render: {components: []}\n"},
+		{"resource_layout: # Key note\r\n  # Owner note\r\n  'resources-v1' # Value note\r\nrender: {components: []}\r\n",
+			"# Key note\r\n  # Owner note\r\n  # Value note\r\nrender: {components: []}\r\n"},
+		{"resource_layout: >- # Owner note\n  resources-v1\n\nrender: {components: []}\n", "# Owner note\n\nrender: {components: []}\n"},
+		{"{resource_layout: # Owner note\n  flat, render: {components: []}}\n", "{ # Owner note\n  render: {components: []}}\n"},
+		{"---\r\nresource_layout:\r\n  flat\r\n...\r\n", "---\r\n{}\r\n...\r\n"},
 	}
 	for _, test := range tests {
 		got, err := removeResourceLayoutYAML([]byte(test.before))
@@ -208,15 +215,12 @@ func TestResourceMigrationMarkerPreservesOwnerYAML(t *testing.T) {
 			t.Fatalf("marker rewrite = %q, %v; want %q", got, err, test.after)
 		}
 	}
-	if _, err := removeResourceLayoutYAML([]byte("resource_layout:\n  flat\n")); err == nil || !strings.Contains(err.Error(), "on one line") {
-		t.Fatalf("removed a multiline layout marker: %v", err)
-	}
 }
 
 // TestResourceMigrationRejectsSymlinkedGoSource verifies staging cannot hide live Go source.
 func TestResourceMigrationRejectsSymlinkedGoSource(t *testing.T) {
 	root := t.TempDir()
-	const config = "render: {components: []}\n"
+	const config = "resource_layout: flat\nrender: {components: []}\n"
 	writeResourceMigrationFixture(t, root, ".goforj.yml", config)
 	writeResourceMigrationFixture(t, root, "owner.txt", "package shop\n")
 	if err := os.Symlink("owner.txt", filepath.Join(root, "owner.go")); err != nil {
@@ -325,7 +329,10 @@ func TestResourceMigrationPublicationChecksConcurrentEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeResourceMigrationFixture(t, live, "app.go", "package shop\nvar Owner = true\n")
-	if err := publishResourceMigration(live, stage, initial, changes); err == nil {
+	verify := func(root *os.Root) error {
+		return verifyResourceMigrationInputs(root, initial)
+	}
+	if err := publishResourceMigration(live, stage, changes, verify); err == nil {
 		t.Fatal("published an obsolete migration")
 	}
 	config, err := project.LoadProjectConfigAt(live)
@@ -556,6 +563,94 @@ func stub(dir string) string {
 		t.Fatalf("reapplied migration changed the Project: %s", &retry)
 	}
 	assertResourceBoundaryFile(t, root, makerTest, ownerTest)
+}
+
+// TestResourceMigrationCurrentProjectIgnoresUnrelatedGoSymlinks exercises config-only cleanup and its no-op retry.
+func TestResourceMigrationCurrentProjectIgnoresUnrelatedGoSymlinks(t *testing.T) {
+	root := t.TempDir()
+	const config = "module_name: example.com/shop\nrender: {components: []}\n"
+	const marker = "resource_layout:\n  resources-v1\n"
+	writeResourceMigrationFixture(t, root, ".goforj.yml", marker+config)
+	writeResourceMigrationFixture(t, root, "owner.txt", "package shop\n")
+	link := filepath.Join(root, "owner.go")
+	if err := os.Symlink("owner.txt", link); err != nil {
+		t.Skipf("cannot create symlinks: %v", err)
+	}
+	var preview bytes.Buffer
+	if err := migrateResourceLayout(root, false, true, &preview); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(preview.String(), "-resource_layout:\n-  resources-v1\n") {
+		t.Fatalf("preview omitted the marker: %s", &preview)
+	}
+	assertResourceBoundaryFile(t, root, ".goforj.yml", marker+config)
+	if err := migrateResourceLayout(root, true, false, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	assertResourceBoundaryFile(t, root, ".goforj.yml", config)
+	preview.Reset()
+	if err := migrateResourceLayout(root, true, false, &preview); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(preview.String(), "Project already uses internal/resources.") {
+		t.Fatalf("reapplied migration changed the Project: %s", &preview)
+	}
+	if target, err := os.Readlink(link); err != nil || target != "owner.txt" {
+		t.Fatalf("owner symlink = %q, %v", target, err)
+	}
+}
+
+// TestResourceMigrationRestoresDatabaseAccessors migrates the last flat database scaffold without a derived companion.
+func TestResourceMigrationRestoresDatabaseAccessors(t *testing.T) {
+	root := t.TempDir()
+	writeResourceBoundaryFixture(t, root, "[database_sqlite]")
+	writeResourceMigrationFixture(t, root, ".env.example", "DB_DRIVER=sqlite\n")
+	config, err := project.LoadProjectConfigAt(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const current = "internal/resources/database/connections.go"
+	const flat = "internal/database/connections.go"
+	// The database scaffold bytes in this template are identical to the last flat release.
+	template, err := templatesFS.ReadFile(current + ".tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := parseProjectTemplate(current+".tmpl", template)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rendered bytes.Buffer
+	if err := parsed.Execute(&rendered, struct {
+		GoModuleName string
+		Components   project.Components
+	}{config.GoModuleName, config.Render.Components}); err != nil {
+		t.Fatal(err)
+	}
+	scaffold, err := maybeFormatGoSource(current, rendered.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeResourceMigrationFixture(t, root, flat, string(scaffold))
+	if err := generate.ValidateResourceLayout(root, config.ResourceLayout); err == nil || !strings.Contains(err.Error(), flat) {
+		t.Fatalf("render accepted the legacy scaffold: %v", err)
+	}
+	const app = "package shop\n\nimport \"example.com/shop/internal/database\"\n\nvar _ *database.Connections\n"
+	writeResourceMigrationFixture(t, root, "app.go", app)
+	changed, err := stageResourceMigration(root, *config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := filepath.FromSlash(generate.DatabaseConnectionsPath)
+	source, err := os.ReadFile(filepath.Join(root, name))
+	if err != nil || !changed[name] || !bytes.Contains(source, []byte("Code generated by forj generate --db")) {
+		t.Fatalf("database accessors were not staged: changed = %v, err = %v", changed[name], err)
+	}
+	assertResourceBoundaryFile(t, root, current, string(scaffold))
+	assertResourceBoundaryFile(t, root, "app.go", strings.Replace(app, "/internal/database", "/internal/resources/database", 1))
+	if _, err := os.Stat(filepath.Join(root, flat)); !os.IsNotExist(err) {
+		t.Fatalf("legacy scaffold still exists: %v", err)
+	}
 }
 
 // TestMatchesReleasedResourceFileIgnoresCheckoutLineEndings still rejects actual edits to released files.

@@ -56,6 +56,7 @@ func TestResourceLayoutRequiresExplicitArtifactReconciliation(t *testing.T) {
 		t.Fatalf("expected migration guidance for flat metadata: %v", err)
 	}
 	write("internal/events/event.go", "package events\ntype OwnerEvent struct{}\n")
+	write("internal/database/connections.go", "package database\ntype OwnerConnections struct{}\n")
 	if err := ValidateResourceLayout(root, project.NamespacedResourceLayout); err != nil {
 		t.Fatal(err)
 	}
