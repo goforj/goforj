@@ -16,12 +16,14 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pmezard/go-difflib/difflib"
 
 	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/logger"
+	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/internal/projectupgrade"
 	"github.com/goforj/goforj/project"
 	"golang.org/x/mod/modfile"
@@ -65,6 +67,11 @@ func migrateResourceLayout(root string, apply, diff bool, output io.Writer) erro
 		return err
 	}
 	configOnly := config.ResourceLayout.Namespaced()
+	if !needsMoves {
+		if err := validateResourceMigrationWiring(root, config); err != nil {
+			return err
+		}
+	}
 	if !needsMoves && !configOnly {
 		updates, err := resourceMigrationMakerUpdates(root, *config, false)
 		if err != nil {
@@ -102,7 +109,10 @@ func migrateResourceLayout(root string, apply, diff bool, output io.Writer) erro
 	}
 	validation := "Staged configuration checked."
 	verify := func(live *os.Root) error {
-		return generate.ValidateResourceLayout(live.Name(), config.ResourceLayout)
+		if err := generate.ValidateResourceLayout(live.Name(), config.ResourceLayout); err != nil {
+			return err
+		}
+		return validateResourceMigrationWiring(live.Name(), config)
 	}
 	if !configOnly {
 		if err := validateStagedResources(root, staging, changed); err != nil {
@@ -289,42 +299,31 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 		}
 	}
 	movedDeclarations := map[string]map[string]string{}
-	artifacts := generate.ResourceArtifacts()
-	var families map[string]bool
+	var artifacts []generate.ResourceArtifact
 	if needsMoves {
-		families, err = resourceMigrationFamilies(stage, &config, artifacts)
-		if err != nil {
-			return nil, err
-		}
+		artifacts = generate.ResourceArtifacts()
 	}
 	databaseScaffoldMoved := false
 	for _, artifact := range artifacts {
-		if !families[filepath.ToSlash(filepath.Dir(artifact.Namespaced))] {
-			continue
-		}
 		old := filepath.FromSlash(artifact.Flat)
 		next := filepath.FromSlash(artifact.Namespaced)
 		before := filepath.Join(stage, old)
-		info, err := os.Stat(before)
+		content, err := os.ReadFile(before)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("cannot migrate %s: expected a regular file", old)
+		if !generate.IsLegacyResourceArtifact(artifact.Flat, content) {
+			continue
 		}
 		family := filepath.Base(filepath.Dir(old))
 		if filepath.Ext(old) == ".go" && !strings.HasSuffix(old, "_test.go") {
 			if movedDeclarations[family] == nil {
 				movedDeclarations[family] = map[string]string{}
 			}
-			content, err := os.ReadFile(before)
-			if err != nil {
-				return nil, err
-			}
-			if family == "database" && artifact.Template != "" && generate.IsLegacyResourceArtifact(artifact.Flat, content) {
+			if family == "database" && artifact.Template != "" {
 				databaseScaffoldMoved = true
 			}
 			destination := config.GoModuleName + "/" + project.ResourcePackagePath(family)
@@ -412,6 +411,9 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 		return nil, err
 	}
 
+	if err := validateResourceMigrationWiring(stage, &config); err != nil {
+		return nil, err
+	}
 	if err := refreshResourceMigrationMakers(stage, config, changed, needsMoves); err != nil {
 		return nil, err
 	}
@@ -423,33 +425,59 @@ func stageResourceMigration(stage string, config project.Config) (map[string]boo
 	return changed, nil
 }
 
-// resourceMigrationFamilies requires ownership evidence for each inferred flat resource family.
-func resourceMigrationFamilies(stage string, config *project.Config, artifacts []generate.ResourceArtifact) (map[string]bool, error) {
-	families := map[string]bool{}
-	if config.ResourceLayout == project.FlatResourceLayout {
-		// Honor the historical Project-wide override for customized flat scaffolds.
-		selected := generate.GenerationSelectionFromComponents(project.ProjectComponents(config))
-		for _, output := range generate.OutputPaths(selected) {
-			families[filepath.ToSlash(filepath.Dir(output))] = true
-		}
+// validateResourceMigrationWiring stops publication when framework providers still depend on an unresolved flat package.
+func validateResourceMigrationWiring(root string, config *project.Config) error {
+	filesystem, err := os.OpenRoot(root)
+	if err != nil {
+		return err
 	}
-	for _, artifact := range artifacts {
-		family := filepath.ToSlash(filepath.Dir(artifact.Namespaced))
-		if families[family] {
-			continue
-		}
-		source, err := os.ReadFile(filepath.Join(stage, filepath.FromSlash(artifact.Flat)))
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
+	defer filesystem.Close()
+	files := projectupgrade.InspectionFS(filesystem)
+	dirs := slices.Clone(config.Dev.WirePaths)
+	for _, app := range projectlayout.RuntimeApps(root, config) {
+		dir, err := filepath.Rel(root, projectlayout.WireDir(root, app))
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if generate.IsLegacyResourceArtifact(artifact.Flat, source) {
-			families[family] = true
+		dirs = append(dirs, dir)
+	}
+	sort.Strings(dirs)
+	flat := make(map[string]bool)
+	for _, artifact := range generate.ResourceArtifacts() {
+		flat[config.GoModuleName+"/"+filepath.ToSlash(filepath.Dir(artifact.Flat))] = true
+	}
+	for _, dir := range slices.Compact(dirs) {
+		if !filepath.IsLocal(dir) || dir == "." {
+			return fmt.Errorf("Wire path must stay inside the Project: %q", dir)
+		}
+		for _, provider := range []string{"inject_db.go", "inject_managers.go"} {
+			name := filepath.ToSlash(filepath.Join(dir, provider))
+			source, err := fs.ReadFile(files, name)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !generate.IsLegacyResourceArtifact(name, source) {
+				continue
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), name, source, parser.ImportsOnly)
+			if err != nil {
+				return err
+			}
+			for _, spec := range file.Imports {
+				importPath, err := strconv.Unquote(spec.Path.Value)
+				if err != nil {
+					return err
+				}
+				if flat[importPath] {
+					return fmt.Errorf("cannot migrate %s: framework wiring imports unresolved flat resource %s", name, importPath)
+				}
+			}
 		}
 	}
-	return families, nil
+	return nil
 }
 
 // migrationIgnoresGoDirectory preserves vendor and fixture contents excluded from Go package discovery.
