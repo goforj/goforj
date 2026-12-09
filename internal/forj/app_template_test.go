@@ -249,7 +249,6 @@ func TestWireInjectorTemplatesDeclareOwnership(t *testing.T) {
 
 	frameworkOwned := []string{
 		"inject_services.go.tmpl",
-		"inject_services_legacy.go.tmpl",
 		"inject_auth.go.tmpl",
 		"inject_cmd.go.tmpl",
 		"inject_db.go.tmpl",
@@ -337,9 +336,10 @@ func TestWireInjectorRendererOwnershipMatchesHeaders(t *testing.T) {
 		assertRendererTemplateOwnership(t, source, tmpl, true)
 	}
 
+	// The generated service set preserves the provider ownership chosen on first render.
+	assertRendererTemplateOwnership(t, source, "wire/inject_services.go.tmpl", true)
+
 	frameworkOwned := []string{
-		"inject_services.go.tmpl",
-		"inject_services_legacy.go.tmpl",
 		"wire/app.go.tmpl",
 		"wire/app_test.go.tmpl",
 		"wire/inject_auth.go.tmpl",
