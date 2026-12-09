@@ -983,6 +983,7 @@ func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
 		legacyRoot bool
 	}{
 		{"old module", "v0.45.5", false},
+		{"module with makers but no Lighthouse mount", coredeps.MakerModuleMinimum, false},
 		{"new module with old registration", coredeps.MustVersionFor("github.com/goforj/goforj"), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -999,6 +1000,8 @@ func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
 				writeMakeAppTestFile(t, filepath.Join("app", "root_cmd.go"), "package app\nimport _ \"example.com/store/internal/makecmd\"\n")
 			}
 			renderer := unitProjectRenderer(t)
+			// Exercise the published upgrade without the test harness replacing the framework.
+			renderer.configureModule = (*ProjectRenderer).applyModuleReplaces
 			renderer.generateWire = func(*ProjectRenderer) error {
 				t.Fatal("make:app --skip-wire invoked Wire")
 				return nil

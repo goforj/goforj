@@ -13,6 +13,9 @@ import (
 // MakerModuleMinimum is the first published module with the flat makecmd API used by generated Apps.
 const MakerModuleMinimum = "v0.45.6-0.20261209094404-199c0f19e420"
 
+// frameworkModuleMinimum includes the packages imported by generated Apps, including Lighthouse.
+const frameworkModuleMinimum = "v0.45.6-0.20261209204104-69403e82edbd"
+
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
 	"github.com/fsnotify/fsnotify":                                    "v1.10.1",
@@ -46,7 +49,7 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/cache/driver/rediscache":                       "v0.6.0",
 	"github.com/goforj/cache/driver/sqlcore":                          "v0.6.0",
 	"github.com/goforj/cache/driver/sqlitecache":                      "v0.6.0",
-	"github.com/goforj/goforj":                                        MakerModuleMinimum,
+	"github.com/goforj/goforj":                                        frameworkModuleMinimum,
 	"github.com/goforj/console":                                       "v0.2.0",
 	"github.com/goforj/crypt":                                         "v1.2.0",
 	"github.com/goforj/env/v2":                                        "v2.6.1",
@@ -242,8 +245,8 @@ var jobsRendererSyncModules = []string{
 // VersionFor returns the framework-pinned version for module when it is known.
 func VersionFor(path string) (string, bool) {
 	pinned, ok := pinnedModuleVersions[path]
-	// A local go build can report a pseudo-version for an unpublished commit. Only release tags override the published minimum.
-	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && !module.IsPseudoVersion(version.Version) && semver.Compare(version.Version, pinned) > 0 {
+	// A local go build can report a pseudo-version for an unpublished commit. Use a pseudo-version only for a module build without a local VCS stamp.
+	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && (!module.IsPseudoVersion(version.Version) || version.Commit == "none") && semver.Compare(version.Version, pinned) > 0 {
 		return version.Version, true
 	}
 	return pinned, ok

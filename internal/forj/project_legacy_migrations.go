@@ -383,6 +383,12 @@ func (p *ProjectRenderer) syncLegacyGeneratedTemplates() error {
 		if !needsRewrite {
 			continue
 		}
+		// Partial App renders must migrate the embedded bundle together with its server.
+		if sync.tmpl == "internal/lighthouse/server.go.tmpl" {
+			if err := p.renderLighthouseUI(); err != nil {
+				return err
+			}
+		}
 		if err := p.renderTemplateFile(sync.dest, sync.tmpl, p.config); err != nil {
 			return err
 		}

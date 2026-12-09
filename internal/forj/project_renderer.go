@@ -37,7 +37,6 @@ import (
 	"github.com/goforj/goforj/internal/resourceenv"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/templates"
-	"github.com/goforj/goforj/version"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
@@ -1380,11 +1379,11 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		appConfigChanged = true
 		p.setAppDevRun(app.Name, opts.DevRunCommand)
 	}
-	upgradeMakers, err := p.requiresMakerUpgrade()
+	upgradeFramework, err := p.requiresFrameworkUpgrade()
 	if err != nil {
 		return err
 	}
-	fullRender := projectCapabilitiesChanged || upgradeMakers
+	fullRender := projectCapabilitiesChanged || upgradeFramework
 	launchers := []project.App{app}
 	if fullRender {
 		launchers = p.workspace.runtimeApps(p.config, app)
@@ -1465,8 +1464,8 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	return nil
 }
 
-// requiresMakerUpgrade recognizes existing modules that predate the import used by new Apps.
-func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
+// requiresFrameworkUpgrade recognizes Projects that need newer framework imports before wiring another App.
+func (p *ProjectRenderer) requiresFrameworkUpgrade() (bool, error) {
 	// A Project may have updated its dependency (or replaced it locally) while its generated registration still uses local makers.
 	source, err := p.workspace.readFile("app", "root_cmd.go")
 	if err != nil && !os.IsNotExist(err) {
@@ -1483,7 +1482,7 @@ func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
 	if err != nil {
 		return false, p.workspace.logicalError(err)
 	}
-	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.MakerModuleMinimum})
+	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.MustVersionFor("github.com/goforj/goforj")})
 	return len(pending) != 0, p.workspace.logicalError(err)
 }
 
@@ -3317,10 +3316,6 @@ func (p *ProjectRenderer) syncCoreLibrariesInDir(dir string) error {
 		components = project.ProjectComponents(p.config)
 	}
 	modules := coredeps.SyncCoreLibraries(components)
-	// A published CLI and its rendered imports share the same module release.
-	if semver.IsValid(version.Version) && semver.Canonical(version.Version) == version.Version {
-		modules = append(modules, "github.com/goforj/goforj@"+version.Version)
-	}
 	if p.config != nil && p.config.Render.StarterKit == project.StarterKitTemplHTMX {
 		modules = append(modules, "github.com/a-h/templ@"+coredeps.MustVersionFor("github.com/a-h/templ"))
 	}

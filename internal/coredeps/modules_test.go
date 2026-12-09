@@ -264,13 +264,13 @@ func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
 		dirty   bool
 		want    string
 	}{
-		{"dev", false, MakerModuleMinimum},
-		{"v0.45.5", false, MakerModuleMinimum},
+		{"dev", false, frameworkModuleMinimum},
+		{"v0.45.5", false, frameworkModuleMinimum},
 		{"v1.0.0", false, "v1.0.0"},
 		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
-		{"v1.0.0", true, MakerModuleMinimum},
-		{"v1.0.0+dirty", false, MakerModuleMinimum},
-		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, MakerModuleMinimum},
+		{"v1.0.0", true, frameworkModuleMinimum},
+		{"v1.0.0+dirty", false, frameworkModuleMinimum},
+		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, frameworkModuleMinimum},
 	} {
 		value, want := tc.version, tc.want
 		version.Version, version.Dirty = value, tc.dirty

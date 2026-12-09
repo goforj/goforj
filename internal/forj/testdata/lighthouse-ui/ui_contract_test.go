@@ -21,7 +21,7 @@ import (
 // TestUIResponses checks the actual router for both the stock and local dashboards.
 func TestUIResponses(t *testing.T) {
 	t.Setenv("LIGHTHOUSE_ENABLED", "true")
-	t.Setenv("LIGHTHOUSE_ALLOW_REMOTE", "false")
+	t.Setenv("LIGHTHOUSE_ALLOW_REMOTE", "")
 	server, err := echoweb.NewServer(echoweb.ServerConfig{Mounts: []web.RouterMount{func(r web.Router) error {
 		Attach(r, NewHub(), ServerConfig{Secret: "console-test"})
 		r.GET("/*", func(c web.Context) error { return c.Text(200, "App frontend") })
@@ -32,6 +32,12 @@ func TestUIResponses(t *testing.T) {
 	}
 	listener := httptest.NewServer(server)
 	defer listener.Close()
+	header := http.Header{"Authorization": {"Bearer console-test"}}
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(listener.URL, "http")+"/lighthouse/ws/agent", header)
+	if err != nil {
+		t.Fatalf("local agent upgrade: %v", err)
+	}
+	conn.Close()
 	read := lighthouseui.ReadAsset
 	if _, err := os.Stat("ui/dist"); err == nil {
 		read = func(name string) ([]byte, error) { return os.ReadFile("ui/dist/" + name) }
