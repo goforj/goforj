@@ -3,7 +3,9 @@ package testkit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"os/exec"
@@ -16,7 +18,7 @@ import (
 	"golang.org/x/mod/zip"
 )
 
-// UsePublishedIntegrationForj supplies the checked-out commit as a downloaded module
+// UsePublishedIntegrationForj supplies the working tree as a downloaded module
 // and a matching release CLI without replacements or shared-cache fixture entries.
 func UsePublishedIntegrationForj(t *testing.T) {
 	t.Helper()
@@ -36,7 +38,8 @@ func UsePublishedIntegrationForj(t *testing.T) {
 		priorProxy = "https://proxy.golang.org,direct"
 	}
 	t.Setenv("GOPROXY", fileProxyURL(proxy)+","+fileProxyURL(filepath.Join(priorCache, "cache", "download"))+","+priorProxy)
-	t.Setenv("GOMODCACHE", filepath.Join(fixture, "modcache"))
+	fixtureCache := filepath.Join(fixture, "modcache")
+	t.Setenv("GOMODCACHE", fixtureCache)
 	noSumDB := goEnv("GONOSUMDB")
 	if noSumDB != "" {
 		noSumDB += ","
@@ -44,7 +47,7 @@ func UsePublishedIntegrationForj(t *testing.T) {
 	t.Setenv("GONOSUMDB", noSumDB+modulePath)
 	t.Cleanup(func() {
 		command := exec.Command("go", "clean", "-modcache")
-		command.Env = BuildEnv()
+		command.Env = WithEnvOverrides(BuildEnv(), map[string]string{"GOMODCACHE": fixtureCache})
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Errorf("clean published fixture cache: %v\n%s", err, output)
 		}
@@ -71,15 +74,48 @@ func UsePublishedIntegrationForj(t *testing.T) {
 	t.Setenv("FORJ_INTEGRATION_FORJ_PATH", binary)
 }
 
-// writePublishedForjProxy archives HEAD through Go's module rules, including linked worktrees.
+// worktreeModuleFile supplies current source bytes using Git's repository-relative paths.
+type worktreeModuleFile struct {
+	root *os.Root
+	name string
+	info os.FileInfo
+}
+
+// Path returns the slash-separated path required by the module zip format.
+func (f worktreeModuleFile) Path() string { return f.name }
+
+// Lstat preserves file modes so the module archiver can exclude symbolic links.
+func (f worktreeModuleFile) Lstat() (os.FileInfo, error) { return f.info, nil }
+
+// Open reads pending changes from the same checkout used by ordinary framework tests.
+func (f worktreeModuleFile) Open() (io.ReadCloser, error) { return f.root.Open(f.name) }
+
+// writePublishedForjProxy packages tracked and nonignored working files, including pending edits.
 func writePublishedForjProxy(root, proxy, version string) error {
-	revision, err := exec.Command("git", "-C", root, "rev-parse", "HEAD").Output()
+	command := exec.Command("git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate", "-z")
+	names, err := command.Output()
 	if err != nil {
-		return fmt.Errorf("resolve fixture commit: %w", err)
+		return fmt.Errorf("list framework fixture sources: %w", err)
 	}
-	common, err := exec.Command("git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	checkout, err := os.OpenRoot(root)
 	if err != nil {
-		return fmt.Errorf("resolve fixture Git directory: %w", err)
+		return err
+	}
+	defer checkout.Close()
+	manifest, err := checkout.ReadFile("go.mod")
+	if err != nil {
+		return err
+	}
+	var files []zip.File
+	for name := range strings.SplitSeq(strings.TrimSuffix(string(names), "\x00"), "\x00") {
+		info, err := checkout.Lstat(name)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // A tracked file can be deleted in the working tree.
+		}
+		if err != nil {
+			return fmt.Errorf("read framework fixture source %q: %w", name, err)
+		}
+		files = append(files, worktreeModuleFile{checkout, name, info})
 	}
 	const modulePath = "github.com/goforj/goforj"
 	directory := filepath.Join(proxy, modulePath, "@v")
@@ -90,18 +126,13 @@ func writePublishedForjProxy(root, proxy, version string) error {
 	if err != nil {
 		return err
 	}
-	archiveErr := zip.CreateFromVCS(archive, module.Version{Path: modulePath, Version: version}, filepath.Dir(strings.TrimSpace(string(common))), strings.TrimSpace(string(revision)), "")
+	archiveErr := zip.Create(archive, module.Version{Path: modulePath, Version: version}, files)
 	closeErr := archive.Close()
 	if archiveErr != nil {
 		return archiveErr
 	}
 	if closeErr != nil {
 		return closeErr
-	}
-	// Read go.mod from the same commit as the archive, including when the worktree is dirty.
-	manifest, err := exec.Command("git", "-C", root, "show", "HEAD:go.mod").Output()
-	if err != nil {
-		return err
 	}
 	info, err := json.Marshal(struct {
 		Version string
