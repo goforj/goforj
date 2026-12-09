@@ -27,7 +27,6 @@ func UsePublishedIntegrationForj(t *testing.T) {
 	root := integrationRepoRoot(t)
 	fixture := t.TempDir()
 	proxy := filepath.Join(fixture, "proxy")
-	const modulePath = "github.com/goforj/goforj"
 	const version = "v0.0.0-integration"
 	if err := writePublishedForjProxy(root, proxy, version); err != nil {
 		t.Fatal(err)
@@ -44,7 +43,7 @@ func UsePublishedIntegrationForj(t *testing.T) {
 	if noSumDB != "" {
 		noSumDB += ","
 	}
-	t.Setenv("GONOSUMDB", noSumDB+modulePath)
+	t.Setenv("GONOSUMDB", noSumDB+frameworkModule)
 	t.Cleanup(func() {
 		command := exec.Command("go", "clean", "-modcache")
 		command.Env = WithEnvOverrides(BuildEnv(), map[string]string{"GOMODCACHE": fixtureCache})
@@ -53,7 +52,7 @@ func UsePublishedIntegrationForj(t *testing.T) {
 		}
 	})
 	// Only the fixture download bypasses GONOPROXY. Other modules keep their auth routing.
-	download := exec.CommandContext(ctx, "go", "mod", "download", "-json", modulePath+"@"+version)
+	download := exec.CommandContext(ctx, "go", "mod", "download", "-json", frameworkModule+"@"+version)
 	download.Dir = fixture
 	download.Env = WithEnvOverrides(BuildEnv(), map[string]string{"GONOPROXY": "none"})
 	output, err := download.Output()
@@ -117,8 +116,7 @@ func writePublishedForjProxy(root, proxy, version string) error {
 		}
 		files = append(files, worktreeModuleFile{checkout, name, info})
 	}
-	const modulePath = "github.com/goforj/goforj"
-	directory := filepath.Join(proxy, modulePath, "@v")
+	directory := filepath.Join(proxy, frameworkModule, "@v")
 	if err := os.MkdirAll(directory, 0o755); err != nil {
 		return err
 	}
@@ -126,7 +124,7 @@ func writePublishedForjProxy(root, proxy, version string) error {
 	if err != nil {
 		return err
 	}
-	archiveErr := zip.Create(archive, module.Version{Path: modulePath, Version: version}, files)
+	archiveErr := zip.Create(archive, module.Version{Path: frameworkModule, Version: version}, files)
 	closeErr := archive.Close()
 	if archiveErr != nil {
 		return archiveErr
