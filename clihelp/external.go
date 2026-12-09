@@ -1,4 +1,4 @@
-package konghelp
+package clihelp
 
 import (
 	"fmt"
@@ -12,12 +12,10 @@ import (
 func renderExternalCLIFormatter(out io.Writer, _ kong.HelpOptions, ctx *kong.Context) {
 	node := selectedNode(ctx)
 	maintainerHelp := maintainerHelpEnabled()
-
 	if node.Type == kong.CommandNode && (node != ctx.Model.Node || len(node.Children) == 0) {
 		PrintExternalCLICommandHelp(out, node)
 		return
 	}
-
 	printExternalCLIRootHelp(out, ctx.Model.Help, node, maintainerHelp)
 }
 

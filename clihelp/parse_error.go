@@ -1,4 +1,4 @@
-package konghelp
+package clihelp
 
 import (
 	"fmt"

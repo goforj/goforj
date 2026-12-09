@@ -2703,6 +2703,8 @@ func TestCoreModulesNeedingSyncPreservesNewerMinimums(t *testing.T) {
 		{name: "equal minimum", module: "golang.org/x/net", current: "v0.61.0", desired: "v0.61.0"},
 		{name: "newer minimum", module: "golang.org/x/net", current: "v0.62.0", desired: "v0.61.0"},
 		{name: "newer prerelease", module: "golang.org/x/net", current: "v0.62.0-rc.1", desired: "v0.61.0"},
+		{name: "framework replacement for selected version", module: "github.com/goforj/goforj", current: "v0.45.5", desired: "v0.46.0", replacement: "\nreplace github.com/goforj/goforj v0.45.5 => ../framework\n"},
+		{name: "framework replacement for another version", module: "github.com/goforj/goforj", current: "v0.45.5", desired: "v0.46.0", replacement: "\nreplace (\n github.com/goforj/goforj v0.45.4 => ../framework\n)\n", pending: true},
 		{name: "replacement", module: "golang.org/x/net", current: "v0.58.0", desired: "v0.61.0", replacement: "\nreplace golang.org/x/net => ../net\n"},
 		{name: "exact framework pin", module: "github.com/goforj/web", current: "v0.8.0", desired: "v0.7.0", pending: true},
 		{name: "missing minimum", module: "golang.org/x/net", desired: "v0.61.0", pending: true},

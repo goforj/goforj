@@ -9,6 +9,7 @@ import (
 
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/project"
+	"github.com/goforj/goforj/version"
 )
 
 // TestCreateGoModCreatesAndThenSkips verifies only a pre-existing module is treated as an ordinary skip.
@@ -163,4 +164,73 @@ func projectRendererForGoModTest(t *testing.T, module string) *ProjectRenderer {
 	renderer.workspace = workspace
 	renderer.stats = &renderStats{}
 	return renderer
+}
+
+// TestRendererPinsPublishedFramework exercises the module used by external generated code before tidy resolves its imports.
+func TestRendererPinsPublishedFramework(t *testing.T) {
+	previous := version.Version
+	t.Cleanup(func() { version.Version = previous })
+	for _, tc := range []struct{ name, cli, existing, want string }{
+		{"release", "v0.46.0", "", "v0.46.0"},
+		{"prerelease", "v0.46.0-rc.1", "", "v0.46.0-rc.1"},
+		{"published commit", "v0.45.6-0.20261208000000-abcdefabcdef", "", "v0.45.6-0.20261208000000-abcdefabcdef"},
+		{"upgrade", "v0.46.0", "v0.45.5", "v0.46.0"},
+		{"retain newer", "v0.46.0", "v0.47.0", "v0.47.0"},
+		{"development", "(devel)", "", ""},
+		{"dirty checkout", "v0.45.5+dirty", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			version.Version = tc.cli
+			renderer := projectRendererForGoModTest(t, "example.com/frameworkpin")
+			if err := renderer.createGoMod(); err != nil {
+				t.Fatal(err)
+			}
+			const module = "github.com/goforj/goforj"
+			if tc.existing != "" {
+				if err := renderer.workspace.runGoModEdit("-require", module+"@"+tc.existing); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := renderer.syncCoreLibraries(); err != nil {
+				t.Fatal(err)
+			}
+			state, err := readGoModModuleState(renderer.workspace.path("go.mod"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := state.requires[module]; got != tc.want {
+				t.Errorf("framework version = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestFrameworkSyncReadsGoModuleSyntax preserves owner pins written with valid quoted paths or tabs.
+func TestFrameworkSyncReadsGoModuleSyntax(t *testing.T) {
+	const target = "github.com/goforj/goforj@v0.46.0"
+	for _, tc := range []struct {
+		name, directives string
+		wantError        bool
+	}{
+		{"quoted newer requirement", "require\t\"github.com/goforj/goforj\" v0.47.0\n", false},
+		{"quoted versioned replacement", "require github.com/goforj/goforj v0.45.5\nreplace\t\"github.com/goforj/goforj\" v0.45.5 => ../framework\n", false},
+		{"malformed requirement", "require github.com/goforj/goforj\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "go.mod")
+			if err := os.WriteFile(path, []byte("module example.com/project\n"+tc.directives), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			pending, skipped, err := coreModulesNeedingSync(path, []string{target})
+			if tc.wantError {
+				if err == nil {
+					t.Fatal("sync accepted a malformed module requirement")
+				}
+				return
+			}
+			if err != nil || len(pending) != 0 || skipped != 1 {
+				t.Fatalf("sync pending=%v skipped=%d error=%v", pending, skipped, err)
+			}
+		})
+	}
 }

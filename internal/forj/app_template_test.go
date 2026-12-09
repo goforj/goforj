@@ -366,16 +366,21 @@ func assertRendererTemplateOwnership(t *testing.T, source string, tmpl string, w
 		if idx == -1 {
 			break
 		}
-		found = true
 		absoluteIdx := searchFrom + idx
-		callName := nearestRendererWriteCall(source[:absoluteIdx])
+		searchFrom = absoluteIdx + len(tmpl)
+		prefix := source[:absoluteIdx]
+		// Comparing a template name to select its data does not perform a write.
+		if strings.HasSuffix(prefix, `== "`) {
+			continue
+		}
+		found = true
+		callName := nearestRendererWriteCall(prefix)
 		if wantOnce && !strings.Contains(callName, "Once") {
 			t.Fatalf("expected %s to render once, got %s", tmpl, callName)
 		}
 		if !wantOnce && (callName == "" || strings.Contains(callName, "Once")) {
 			t.Fatalf("expected %s to render overwrite, got %s", tmpl, callName)
 		}
-		searchFrom = absoluteIdx + len(tmpl)
 	}
 	if !found {
 		t.Fatalf("expected renderer to map %s", tmpl)
