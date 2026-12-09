@@ -27,6 +27,7 @@ func TestLocalPackageDeclares(t *testing.T) {
 		{name: "ignore tag", files: map[string]string{"owner.go": "//go:build ignore\n\npackage owner\nfunc New() {}\n"}},
 		{name: "legacy ignore tag", files: map[string]string{"owner.go": "// +build ignore\n\npackage owner\nfunc New() {}\n"}},
 		{name: "block comment example", files: map[string]string{"owner.go": "/*\n//go:build ignore\n*/\npackage owner\nfunc New() {}\n"}, want: true},
+		{name: "modern tag precedence", files: map[string]string{"owner.go": "//go:build linux\n// +build ignore\n\npackage owner\nfunc New() {}\n"}, want: true},
 		{name: "legacy package doc", files: map[string]string{"owner.go": "// +build ignore\npackage owner\nfunc New() {}\n"}, want: true},
 		{name: "linux source", files: map[string]string{"owner_linux.go": "//go:build linux && owner\n\npackage owner\nfunc New() {}\n"}, want: true},
 		{name: "windows source", files: map[string]string{"owner_windows.go": "//go:build windows\n\npackage owner\nfunc New() {}\n"}, want: true},

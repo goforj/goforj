@@ -96,10 +96,12 @@ func hasIgnoredGoBuildTag(source []byte) bool {
 		if err != nil {
 			continue
 		}
-		if tag, ok := expression.(*constraint.TagExpr); ok && tag.Tag == "ignore" {
-			if constraint.IsGoBuild(text) {
-				return true
-			}
+		tag, ignored := expression.(*constraint.TagExpr)
+		ignored = ignored && tag.Tag == "ignore"
+		if constraint.IsGoBuild(text) {
+			return ignored
+		}
+		if ignored {
 			legacyEnd = file.Offset(position) + len(text)
 		}
 	}
