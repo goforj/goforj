@@ -3,11 +3,15 @@ package coredeps
 import (
 	"sort"
 
+	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/version"
 )
+
+// MakerModuleMinimum is the first published module with the flat makecmd API used by generated Apps.
+const MakerModuleMinimum = "v0.45.6-0.20261209094404-199c0f19e420"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
@@ -42,7 +46,7 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/cache/driver/rediscache":                       "v0.6.0",
 	"github.com/goforj/cache/driver/sqlcore":                          "v0.6.0",
 	"github.com/goforj/cache/driver/sqlitecache":                      "v0.6.0",
-	"github.com/goforj/goforj":                                        "v0.45.6-0.20261209094404-199c0f19e420",
+	"github.com/goforj/goforj":                                        MakerModuleMinimum,
 	"github.com/goforj/console":                                       "v0.2.0",
 	"github.com/goforj/crypt":                                         "v1.2.0",
 	"github.com/goforj/env/v2":                                        "v2.6.1",
@@ -236,10 +240,10 @@ var jobsRendererSyncModules = []string{
 }
 
 // VersionFor returns the framework-pinned version for module when it is known.
-func VersionFor(module string) (string, bool) {
-	pinned, ok := pinnedModuleVersions[module]
-	// Released CLIs render their own maker implementation. Local builds use the first published revision with these packages.
-	if module == "github.com/goforj/goforj" && semver.IsValid(version.Version) && semver.Compare(version.Version, pinned) > 0 {
+func VersionFor(path string) (string, bool) {
+	pinned, ok := pinnedModuleVersions[path]
+	// A local go build can report a pseudo-version for an unpublished commit. Only release tags override the published minimum.
+	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && !module.IsPseudoVersion(version.Version) && semver.Compare(version.Version, pinned) > 0 {
 		return version.Version, true
 	}
 	return pinned, ok

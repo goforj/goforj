@@ -337,6 +337,9 @@ func Build(root string, target Snapshot, baseline *Snapshot) (Plan, error) {
 				file.Action = "reconcile"
 			}
 			if exists && hasNext && ownership == "framework-template" {
+				if next.Template == projectlayout.MakerGroupTemplate && !projectlayout.GeneratedMakerGroup(current) {
+					file.Action = "resolve-maker-group-conflict-before-render"
+				}
 				if app, launcher := projectlayout.AppLauncherAt(name); launcher {
 					module := projectlayout.AppLauncherModule([]byte(next.Source), app)
 					switch {

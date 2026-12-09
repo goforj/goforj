@@ -14,6 +14,8 @@ The generated `RootCmd` embeds `MakeCommands` alongside the App-owned `Commands`
 
 #### Remove the local `internal/makecmd` package
 
+If the Project already has a handwritten `app/make_commands.go`, rename it before rendering. The same applies to `app/<name>/make_commands.go` in a named App. The CLI reports the conflicting path before writing files.
+
 From the Project root, check for local edits and render with the new CLI.
 
 ```sh

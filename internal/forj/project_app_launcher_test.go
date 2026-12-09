@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectupgrade"
 	"github.com/goforj/goforj/project"
@@ -224,5 +225,62 @@ func TestStandaloneCommandIsOutsideAppOwnership(t *testing.T) {
 	}
 	if _, err := os.Stat("app/upgradeprobe"); !os.IsNotExist(err) {
 		t.Fatalf("standalone command acquired App composition: %v", err)
+	}
+}
+
+// TestMakerGroupPreflight verifies that both render paths reject an occupied maker registry before changing the Project.
+func TestMakerGroupPreflight(t *testing.T) {
+	for _, name := range []string{"app", "billing"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			writeProjectRendererTestFile(t, ".goforj.yml", "project_name: Store\nmodule_name: example.com/store\nrender:\n  components: [cli]\n")
+			app := project.AppForName(name)
+			if name != "app" {
+				writeProjectRendererTestFile(t, filepath.Join(app.AppDir, "commands.go"), "package billingapp\n")
+			}
+			path := filepath.Join(app.AppDir, "make_commands.go")
+			writeProjectRendererTestFile(t, path, "package app\nconst StoreTaskPrefix = \"store\"\n")
+			before := openAPIUpgradeSnapshot(t, root)
+
+			target, err := frameworkUpgradeSnapshot(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := projectupgrade.Build(root, target, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertLauncherPlanAction(t, plan, filepath.ToSlash(path), "resolve-maker-group-conflict-before-render")
+			renderer := unitProjectRenderer(t)
+			for _, err := range []error{
+				renderer.Render(ComponentRenderInput{renderAll: true}),
+				renderer.RenderAppOnly(app, makeapp.RenderOptions{SkipWire: true}),
+			} {
+				if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), filepath.ToSlash(path)) {
+					t.Fatalf("expected the collision at %s, got %v", path, err)
+				}
+			}
+			if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
+				t.Fatal("rejected maker registry collision changed the Project")
+			}
+		})
+	}
+}
+
+// TestMakerGroupRejectsLinkedFile prevents the registry writer from following a link to unrelated generated source.
+func TestMakerGroupRejectsLinkedFile(t *testing.T) {
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	const path = "make_commands.go"
+	if err := root.Symlink("missing.go", path); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := validateMakerGroupDestination(root, path); err == nil || !strings.Contains(err.Error(), path) {
+		t.Fatalf("accepted linked destination: %v", err)
 	}
 }

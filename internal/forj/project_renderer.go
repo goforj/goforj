@@ -85,6 +85,7 @@ func (e *wireGenerateError) Unwrap() error {
 type ComponentRenderInput struct {
 	components         project.Components
 	renderAll          bool
+	skipWire           bool
 	initializeProject  bool
 	root               string
 	resourcePlan       project.ResourcePlan
@@ -408,7 +409,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			return fmt.Errorf("discover Apps for render: %w", p.workspace.logicalError(err))
 		}
 		p.workspace.discovery = &discovery
-		if err := p.validateAppLaunchers(p.workspace.runtimeApps(p.config)); err != nil {
+		if err := p.validateAppComposition(p.workspace.runtimeApps(p.config)); err != nil {
 			return err
 		}
 	}
@@ -418,7 +419,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		if err != nil {
 			return err
 		}
-		if input.renderAll {
+		if input.renderAll && !input.skipWire {
 			legacyMakers = files
 		}
 	}
@@ -1250,8 +1251,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	}
 
 	// Run wire install + generate to make main runnable immediately.
-	if err := p.timeRenderStage("runWireGenerate", func() error { return p.generateWire(p) }); err != nil {
-		return fmt.Errorf("wire generate: %w", err)
+	if !input.skipWire {
+		if err := p.timeRenderStage("runWireGenerate", func() error { return p.generateWire(p) }); err != nil {
+			return fmt.Errorf("wire generate: %w", err)
+		}
 	}
 	if input.renderAll {
 		if _, err := atlas.ReconcileAgentGuidance(p.workspace.root, p.config.Render.AgentGuidance); err != nil {
@@ -1379,11 +1382,16 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		appConfigChanged = true
 		p.setAppDevRun(app.Name, opts.DevRunCommand)
 	}
+	upgradeMakers, err := p.requiresMakerUpgrade()
+	if err != nil {
+		return err
+	}
+	fullRender := projectCapabilitiesChanged || upgradeMakers
 	launchers := []project.App{app}
-	if projectCapabilitiesChanged {
+	if fullRender {
 		launchers = p.workspace.runtimeApps(p.config, app)
 	}
-	if err := p.validateAppLaunchers(launchers); err != nil {
+	if err := p.validateAppComposition(launchers); err != nil {
 		return err
 	}
 	if err := p.validateAppTestkitDestinations(launchers); err != nil {
@@ -1414,12 +1422,11 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		}
 	}
 
-	if projectCapabilitiesChanged {
-		// The full render reconciles both shared capabilities and the configured App.
-		if err := p.Render(ComponentRenderInput{renderAll: true, root: p.workspace.root}); err != nil {
-			return err
-		}
-	} else if err := p.reconcileAppTestkitClient(); err != nil {
+	if fullRender {
+		// Shared type changes need both the framework module and database accessors before Wire runs.
+		return p.Render(ComponentRenderInput{renderAll: true, root: p.workspace.root, skipWire: opts.SkipWire})
+	}
+	if err := p.reconcileAppTestkitClient(); err != nil {
 		return err
 	}
 	if err := p.writeTemplates(ingressTemplates(components)); err != nil {
@@ -1428,7 +1435,7 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	if err := p.renderApp(app); err != nil {
 		return err
 	}
-	if appConfigChanged && !projectCapabilitiesChanged {
+	if appConfigChanged {
 		// App ownership changes even when adding an App leaves the project capability union unchanged.
 		if _, err := p.runGenerateAppResources(); err != nil {
 			return err
@@ -1458,6 +1465,28 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		}
 	}
 	return nil
+}
+
+// requiresMakerUpgrade recognizes existing modules that predate the import used by new Apps.
+func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
+	// A Project may have updated its dependency (or replaced it locally) while its generated registration still uses local makers.
+	source, err := p.workspace.readFile("app", "root_cmd.go")
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	if bytes.Contains(source, []byte(strconv.Quote(p.config.GoModuleName+"/internal/makecmd"))) {
+		return true, nil
+	}
+	path := p.workspace.path("go.mod")
+	_, err = os.Stat(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, p.workspace.logicalError(err)
+	}
+	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.MakerModuleMinimum})
+	return len(pending) != 0, p.workspace.logicalError(err)
 }
 
 // RemoveApp removes conventional app-owned files and refreshes generated app metadata.
@@ -1512,7 +1541,7 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 	p.config = &candidate
 	if beforeProjectComponents.Cache && !afterProjectComponents.Cache {
 		remaining := slices.DeleteFunc(discovery.RuntimeApps(&candidate), func(known project.App) bool { return known.Name == app.Name })
-		if err := p.validateAppLaunchers(remaining); err != nil {
+		if err := p.validateAppComposition(remaining); err != nil {
 			return makeapp.RemoveResult{}, err
 		}
 		if err := p.validateAppTestkitDestinations(remaining); err != nil {
@@ -3114,7 +3143,7 @@ func (p *ProjectRenderer) appFrameworkMappings(app project.App) []templateMappin
 	wireDir := projectlayout.WireDir(".", app)
 	mappings := []templateMapping{
 		mapTemplateTo(projectlayout.AppLauncherTemplate, projectlayout.Entrypoint(".", app)),
-		mapTemplateTo("app/make_commands.go.tmpl", filepath.Join(appDir, "make_commands.go")),
+		mapTemplateTo(projectlayout.MakerGroupTemplate, filepath.Join(appDir, "make_commands.go")),
 		mapTemplateTo("app/root_cmd.go.tmpl", filepath.Join(appDir, "root_cmd.go")),
 		mapTemplateTo("wire/app.go.tmpl", filepath.Join(wireDir, "app.go")),
 		mapTemplateTo("wire/app_test.go.tmpl", filepath.Join(wireDir, "app_test.go")),
