@@ -1,4 +1,4 @@
-package modelcmd
+package makecmd
 
 import (
 	"database/sql"
@@ -22,7 +22,6 @@ import (
 	"github.com/goforj/null/v6"
 	"github.com/goforj/str/v2"
 	"gopkg.in/yaml.v3"
-	"gorm.io/gorm"
 
 	"github.com/goforj/goforj/makecmd/internal/maker"
 )
@@ -44,12 +43,6 @@ const (
 	relationshipKeySeparator   = ":"
 )
 
-// Connections supplies the default database selected by the App.
-type Connections interface {
-	// Default opens the connection selected by the App for schema inspection.
-	Default() (*gorm.DB, error)
-}
-
 // ModelCmd generates models and repository helpers from database tables.
 type ModelCmd struct {
 	Config        string   `help:"Optional path to YAML relationship config" default:".db-relationships.yaml"`
@@ -65,12 +58,12 @@ type ModelCmd struct {
 	MakeOpen      string   `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
 	EditorCommand string   `name:"editor" env:"FORJ_EDITOR" hidden:""`
 
-	db Connections
+	openDatabase func() (*sql.DB, string, error)
 }
 
-// NewModelCmd builds a ModelCmd with dependencies wired.
-func NewModelCmd(db Connections) *ModelCmd {
-	return &ModelCmd{db: db}
+// NewModelCmd defers opening the App database until a command needs to inspect its schema.
+func NewModelCmd(openDatabase func() (*sql.DB, string, error)) *ModelCmd {
+	return &ModelCmd{openDatabase: openDatabase}
 }
 
 // Signature defines CLI metadata for this command.
@@ -203,15 +196,10 @@ func (c *ModelCmd) modelName() string {
 
 // run executes model generation and returns whether it updated an existing file.
 func (c *ModelCmd) run() (bool, string, error) {
-	conn, err := c.db.Default()
+	sqlDB, driver, err := c.openDatabase()
 	if err != nil {
 		return false, "", err
 	}
-	sqlDB, err := conn.DB()
-	if err != nil {
-		return false, "", err
-	}
-	driver := conn.Dialector.Name()
 	columns, err := c.inspectTable(sqlDB, driver, c.Table)
 	if err != nil {
 		return false, "", err
@@ -224,7 +212,7 @@ func (c *ModelCmd) run() (bool, string, error) {
 	if err != nil {
 		return false, "", err
 	}
-	if err := c.validateRelationshipKeys(relConfig, driver); err != nil {
+	if err := validateRelationshipKeys(sqlDB, relConfig, driver); err != nil {
 		return false, "", fmt.Errorf("relationship config validation failed: %w", err)
 	}
 
@@ -1831,16 +1819,7 @@ func currentSchema(db *sql.DB, driver string) (string, error) {
 }
 
 // validateRelationshipKeys verifies that configured keys exist in the schema.
-func (c *ModelCmd) validateRelationshipKeys(relMap map[string][]Relationship, driver string) error {
-	conn, err := c.db.Default()
-	if err != nil {
-		return err
-	}
-	sqlDB, err := conn.DB()
-	if err != nil {
-		return err
-	}
-
+func validateRelationshipKeys(sqlDB *sql.DB, relMap map[string][]Relationship, driver string) error {
 	schema, err := currentSchema(sqlDB, driver)
 	if err != nil {
 		return err

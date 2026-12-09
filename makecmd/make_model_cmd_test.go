@@ -1,12 +1,30 @@
-package modelcmd
+package makecmd
 
 import (
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
+
+// TestModelCmdOpensDatabaseOnRun keeps App construction independent of database availability.
+func TestModelCmdOpensDatabaseOnRun(t *testing.T) {
+	want := errors.New("connection unavailable")
+	calls := 0
+	cmd := NewModelCmd(func() (*sql.DB, string, error) {
+		calls++
+		return nil, "", want
+	})
+	if calls != 0 {
+		t.Fatal("creating the command opened a database connection")
+	}
+	if err := cmd.Run(); !errors.Is(err, want) || calls != 1 {
+		t.Fatalf("Run() returned %v after %d connection attempts", err, calls)
+	}
+}
 
 // writeTempConfig writes config content and returns the file path.
 func writeTempConfig(t *testing.T, content string) string {
