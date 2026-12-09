@@ -1,6 +1,6 @@
 # Migrate SQL query fingerprints and labels
 
-Move SQL query normalization into `github.com/goforj/goforj/sqlshape` while keeping the database adapters in your Project. The shared package preserves the existing eight-character fingerprints, redaction rules, 160-byte metric labels, and 2048-byte inspection labels.
+During the upgrade, replace the stock SQL normalization implementation with calls to `github.com/goforj/goforj/sqlshape`. Keep the two database adapter files that the target CLI renders. They provide the App's existing call sites and tests. The shared package preserves eight-character fingerprints, redaction rules, 160-byte metric labels, and 2048-byte inspection labels.
 
 Use a GoForj CLI release that includes `sqlshape`. For an unreleased checkout, configure [`render.module_replaces`](../context/rendering-and-smoke-workflow.md#module_replaces) to use that checkout before rendering. If your helpers still live under `internal/database`, complete the [resource namespace migration](../../UPGRADING.md#internal-resource-packages) first.
 
