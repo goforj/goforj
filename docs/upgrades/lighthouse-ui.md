@@ -1,6 +1,6 @@
 # Lighthouse UI bundles
 
-During the upgrade, switch Lighthouse to the bundle in `github.com/goforj/goforj/lighthouseui` and remove the stock `internal/lighthouse/ui/dist` directory from the Project. The target renderer switches the default asset lookup and leaves old assets on disk. If your App serves a customized bundle, follow [Keep a customized bundle](#keep-a-customized-bundle) before the first render.
+Fresh Projects serve the bundle in `github.com/goforj/goforj/lighthouseui`. Existing Projects keep serving `internal/lighthouse/ui/dist` after a render, including customized bundles. To adopt the shared bundle, verify and archive the old stock directory, then render again. Keep a customized bundle until you deliberately retire it.
 
 ## Remove an old stock bundle
 
@@ -25,13 +25,13 @@ diff -ru -- "$reference/framework/templates/internal/lighthouse/ui/dist" \
 
 ```sh
 rg --hidden --no-ignore -n \
-  'lighthouse/ui|ui/dist|uiAssets|uiFS|lookupUIAsset' \
+  'lighthouse/ui|ui/dist|uiAssets|uiFS|readAsset|lookupUIAsset' \
   . --glob '!.git/**'
 ```
 
-Review each result, especially `go:embed` directives, `ui_custom.go`, frontend build output paths, package scripts, CI, Dockerfiles, and owner hooks in `.goforj.yml`. The new `internal/lighthouse/ui.go` uses `lighthouseui.Lookup` by default. A custom lookup, embed, or build hook can still depend on the old directory even when its contents match stock. Update or retire those owner references deliberately before removing the directory. Keep unrelated frontend bundles and their build hooks.
+Review each result, especially `go:embed` directives, `ui_custom.go`, frontend build output paths, package scripts, CI, Dockerfiles, and owner hooks in `.goforj.yml`. When the old directory is absent, `internal/lighthouse/ui.go` selects `lighthouseui.Lookup`. When it exists, the renderer keeps a local embed and the original `uiFS`, `uiAssets`, and byte-oriented `readAsset` helpers. A custom lookup, embed, or build hook can still depend on the old directory even when its contents match stock. Update or retire those owner references deliberately before removing the directory. The shared `readAsset` compatibility helper returns a byte copy. If owner code mutates its result to change the dashboard, move that customization into an owner lookup before retiring the local bundle. Keep unrelated frontend bundles and their build hooks.
 
-4. After adopting the shared lookup and resolving owner references, move the entire old directory to an archive outside the Project:
+4. After verifying the stock contents and resolving owner references, move the entire old directory to an archive outside the Project:
 
 ```sh
 archive=$(mktemp -d /tmp/goforj-ui-archive.XXXXXX)
@@ -49,29 +49,26 @@ forj build
 go test ./internal/lighthouse -count=1
 ```
 
-Confirm that `internal/lighthouse/ui/dist` remains absent after rerender and build. If a hook recreates it, inspect that hook before repeating cleanup. Review the rendered diff and check that unrelated frontend assets remain intact.
+Confirm that `internal/lighthouse/ui/dist` remains absent after rerender and build, and that `ui.go` selects `lighthouseui.Lookup`. If a hook recreates the directory, inspect that hook before repeating cleanup. Review the rendered diff and check that unrelated frontend assets remain intact.
 
-6. Start the rebuilt App using your normal development configuration. Open `/lighthouse` and authenticate as usual. In the browser's Network panel, verify that the HTML and its referenced `/lighthouse/assets/*.js` and `*.css` requests return 200 with the expected UI. Request `/lighthouse/assets/missing-cleanup-check.js` in the same authenticated session and verify a 404. The generated Lighthouse tests also check HTML and asset bytes, content types, and missing-asset responses. Commit the reviewed Project changes after these checks. Keep or remove the external archive according to your backup needs.
+If verification fails, preserve the failure diff, restore the archived bundle, and restore owner files you changed to their saved pre-cleanup contents. Render and rebuild again. Confirm the previous dashboard before retrying the migration.
+
+6. Start the rebuilt App using your normal development configuration. Open `/lighthouse` and authenticate as usual. In the browser's Network panel, verify that the HTML and its referenced `/lighthouse/assets/*.js` and `*.css` requests return 200 with the expected UI. Request `/lighthouse/assets/missing-cleanup-check.js` in the same authenticated session and verify a 404. GoForj's temporary-project integration tests check HTML and asset bytes, content types, and missing-asset responses. Rendering preserves application-owned `ui_test.go` files and does not install that framework regression suite. Commit the reviewed Project changes after these checks. Keep or remove the external archive according to your backup needs.
 
 ## Keep a customized bundle
 
-If you customized that bundle, preserve its current serving behavior before rendering:
+Leave `internal/lighthouse/ui/dist` in place. An ordinary render keeps that directory active without requiring an owner hook. The local lookup retains the released scope of root files and immediate `assets/` files, regardless of extension. Nested files do not become asset routes. The directory must contain a regular `index.html` and a nonempty `assets` directory. If the directory or index is malformed, rendering fails instead of selecting the stock dashboard. Repair the bundle, or review and archive it before rendering again.
 
-1. Rename `internal/lighthouse/ui.go` to `internal/lighthouse/ui_custom.go`. Keep its existing embed, asset map, and initialization code.
-2. Add `bytes`, `fmt`, and `io` to that file's imports alongside `embed`.
-3. Append this initializer to `ui_custom.go`:
+After rendering, inspect `internal/lighthouse/ui.go`. A `go:embed ui/dist/* ui/dist/assets/*` directive and `lookupLocalUIAsset` select the local bundle. A `lighthouseui.Lookup` assignment selects the shared bundle. The presence of old assets on disk, a successful build, or matching screenshots alone does not prove which lookup serves requests. The clean render snapshot shows the shared adapter, so verify the actual generated `ui.go` and a known dashboard asset in an existing Project.
 
-```go
-// init selects the App-owned bundle after its asset cache is populated.
-func init() {
-	lookupUIAsset = func(name string) (io.WriterTo, error) {
-		data, ok := uiAssets[name]
-		if !ok {
-			return nil, fmt.Errorf("asset not found: %s", name)
-		}
-		return bytes.NewReader(data), nil
-	}
-}
-```
+Run `forj build` and `go test ./internal/lighthouse`. Open Lighthouse and verify a marker unique to your customized UI and the bytes of its referenced assets. Render again and check that the bundle and application-owned files remain unchanged.
 
-Run `forj render`, then `forj build` and `go test ./internal/lighthouse`. Open Lighthouse and verify your customized UI. Rendering preserves `ui_custom.go` and your bundle. Keep the bundle's build process and asset paths aligned with its embed directive.
+### Retain an explicit owner override
+
+The renderer preserves `ui_custom.go` and other application-owned files. The local or shared default lookup is initialized before owner `init` functions run. An existing initializer that assigns `lookupUIAsset` keeps precedence. A file named `ui_custom.go` with unrelated helpers does not select the shared bundle.
+
+Keep override code separate from generated `ui.go`. Use distinct names for an owner cache or embed instead of redeclaring `uiFS`, `uiAssets`, or `readAsset`. Return an `io.WriterTo` from the lookup and create a new reader for each request. Reusing one `bytes.Reader` would share its position across requests.
+
+If an application-owned file duplicates the generated `uiFS`, `uiAssets`, or `readAsset` declarations, save a copy and remove those duplicate declarations. Retain your owner helpers and lookup assignment. The generated `ui.go` supplies those names for local bundles. Existing `readAsset` callers still receive `[]byte`.
+
+An explicit override can continue serving local assets after the old directory is archived. Review that initializer and its embed before treating the Project as converted. Retire the override deliberately if you want the shared lookup to handle requests.

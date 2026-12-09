@@ -791,9 +791,8 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/lighthouse/protocol.go.tmpl",
 				"internal/lighthouse/server.go.tmpl",
 				"internal/lighthouse/editor.go.tmpl",
-				"internal/lighthouse/ui.go.tmpl",
-				"internal/lighthouse/ui_test.go.tmpl",
 			},
+			action: p.renderLighthouseUI,
 		},
 		{
 			title:   "Web API Components Rendering",

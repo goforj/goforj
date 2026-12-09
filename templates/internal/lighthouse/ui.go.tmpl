@@ -1,28 +1,23 @@
 package lighthouse
 
 import (
-	"io"
-	"net/http"
+	"bytes"
 
 	"github.com/goforj/goforj/lighthouseui"
-	"github.com/goforj/web"
 )
 
 // lookupUIAsset can be replaced during initialization by an App-owned UI bundle.
 var lookupUIAsset = lighthouseui.Lookup
 
-// readAsset reuses the framework's compiled UI without embedding renderer templates.
-func readAsset(name string) (io.WriterTo, error) {
-	return lookupUIAsset(name)
-}
-
-// writeAsset preserves Blob response headers while writing cached, immutable asset contents.
-func writeAsset(r web.Context, contentType string, asset io.WriterTo) error {
-	writer := r.ResponseWriter()
-	if writer.Header().Get("Content-Type") == "" {
-		writer.Header().Set("Content-Type", contentType)
+// readAsset preserves byte-oriented callers while HTTP responses use lookupUIAsset directly.
+func readAsset(name string) ([]byte, error) {
+	asset, err := lighthouseui.Lookup(name)
+	if err != nil {
+		return nil, err
 	}
-	writer.WriteHeader(http.StatusOK)
-	_, err := asset.WriteTo(writer)
-	return err
+	var body bytes.Buffer
+	if _, err := asset.WriteTo(&body); err != nil {
+		return nil, err
+	}
+	return body.Bytes(), nil
 }

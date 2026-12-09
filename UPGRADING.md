@@ -10,7 +10,7 @@ When a release moves generated code into a framework package, remove each stock 
 
 ### Lighthouse UI bundles
 
-Rendered Apps use the framework's compiled Lighthouse UI. Existing `internal/lighthouse/ui/dist` files remain on disk but are no longer served by default. Compare an old stock bundle against the release that produced it, review owner references and hidden or untracked files, then archive it outside the Project and verify the rebuilt UI and rerender. Follow the [Lighthouse bundle cleanup procedure](docs/upgrades/lighthouse-ui.md#remove-an-old-stock-bundle). If you customized those assets, [retain your App-owned UI bundle](docs/upgrades/lighthouse-ui.md#keep-a-customized-bundle) before rendering, then rebuild the App.
+Fresh Projects use the framework's compiled Lighthouse UI. Existing `internal/lighthouse/ui/dist` bundles remain active after rendering, including customized dashboards. To adopt the shared bundle, compare an old stock bundle against the release that produced it, resolve owner references, archive the directory outside the Project, and rerender. Follow the [Lighthouse bundle cleanup procedure](docs/upgrades/lighthouse-ui.md#remove-an-old-stock-bundle), then verify the rebuilt UI. Customized dashboards can [keep their local bundle](docs/upgrades/lighthouse-ui.md#keep-a-customized-bundle) and existing byte-oriented helpers.
 
 ## v0.45.5
 

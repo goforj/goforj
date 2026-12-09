@@ -73,3 +73,24 @@ func TestAssetLookupAndWriteDoNotAllocate(t *testing.T) {
 		t.Fatalf("allocations per asset request = %v, want 0", got)
 	}
 }
+
+// TestAssetConcurrentWrites verifies that a cached writer has no shared cursor across requests.
+func TestAssetConcurrentWrites(t *testing.T) {
+	asset, err := Lookup("index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := files.ReadFile("dist/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 16 {
+		t.Run("request", func(t *testing.T) {
+			t.Parallel()
+			var body bytes.Buffer
+			if n, err := asset.WriteTo(&body); err != nil || n != int64(len(want)) || !bytes.Equal(body.Bytes(), want) {
+				t.Fatalf("concurrent response = %d bytes, %v", n, err)
+			}
+		})
+	}
+}

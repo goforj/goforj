@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 	"hash/fnv"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -744,7 +745,7 @@ func handleDevwatchWS(r web.Context, conn web.WebSocketConn, hub *Hub) error {
 // serveIndex returns the embedded dev console UI.
 // serveIndex renders the main dev console SPA.
 func serveIndex(r web.Context, config ServerConfig) error {
-	data, err := readAsset("index.html")
+	data, err := lookupUIAsset("index.html")
 	if err != nil {
 		return err
 	}
@@ -758,7 +759,7 @@ func serveAssets(r web.Context) error {
 	if path == "" {
 		return r.NoContent(http.StatusNotFound)
 	}
-	data, err := readAsset("assets/" + path)
+	data, err := lookupUIAsset("assets/" + path)
 	if err != nil {
 		return r.NoContent(http.StatusNotFound)
 	}
@@ -769,4 +770,15 @@ func serveAssets(r web.Context) error {
 		contentType = "text/javascript"
 	}
 	return writeAsset(r, contentType, data)
+}
+
+// writeAsset preserves Blob response headers while writing immutable asset contents.
+func writeAsset(r web.Context, contentType string, asset io.WriterTo) error {
+	writer := r.ResponseWriter()
+	if writer.Header().Get("Content-Type") == "" {
+		writer.Header().Set("Content-Type", contentType)
+	}
+	writer.WriteHeader(http.StatusOK)
+	_, err := asset.WriteTo(writer)
+	return err
 }
