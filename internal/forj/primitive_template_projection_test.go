@@ -198,34 +198,6 @@ func TestSharedMetricsFollowProjectAndAppProjection(t *testing.T) {
 
 // TestStorageTemplatesExposeBackendDeleteCapabilities keeps generated docs, server payloads, and Lighthouse actions aligned.
 func TestStorageTemplatesExposeBackendDeleteCapabilities(t *testing.T) {
-	workspace := currentProjectRenderWorkspace(t)
-	config := &project.Config{
-		GoModuleName: "example.com/storage-capabilities",
-		Render: project.RenderConfig{Components: project.Components{
-			CLI: true, WebAPI: true, Storage: true,
-		}},
-	}
-	data := workspace.templateDataForApp(config, project.DefaultApp())
-	lighthouse := renderSharedTemplate(t, "internal/http/lighthouse.go.tmpl", data)
-	serverTests := renderSharedTemplate(t, "internal/http/server_test.go.tmpl", data)
-	assertFormattedGoTemplate(t, "internal/http/lighthouse.go.tmpl", lighthouse)
-	assertFormattedGoTemplate(t, "internal/http/server_test.go.tmpl", serverTests)
-	for _, token := range []string{
-		`Deletable    bool   ` + "`json:\"deletable\"`",
-		"func storageEntryDeletable(driver string, entry storage.Entry) bool",
-		`!entry.IsDir || !strings.EqualFold(strings.TrimSpace(driver), "dropbox")`,
-	} {
-		assertTemplateMarker(t, "internal/http/lighthouse.go.tmpl", lighthouse, token, true)
-	}
-	for _, token := range []string{
-		"func TestStorageEntryDeletableFollowsBackendContract",
-		`{name: "Dropbox directory", driver: "dropbox", entry: storage.Entry{IsDir: true}, want: false}`,
-		`{name: "Dropbox file", driver: "dropbox", entry: storage.Entry{IsDir: false}, want: true}`,
-		`{name: "S3 directory", driver: "s3", entry: storage.Entry{IsDir: true}, want: true}`,
-	} {
-		assertTemplateMarker(t, "internal/http/server_test.go.tmpl", serverTests, token, true)
-	}
-
 	const storageView = "../../lighthouseui/frontend/src/views/StorageView.vue"
 	view, err := os.ReadFile(storageView)
 	if err != nil {

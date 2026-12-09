@@ -1,6 +1,8 @@
 package jobs
 
 import (
+ "github.com/goforj/goforj/lighthouse/benchmark"
+ "github.com/goforj/goforj/lighthouse"
 	"context"
 {{- if .ProjectComponents.Metrics }}
 	"strings"
@@ -97,3 +99,9 @@ func normalizeRuntimeConfig(cfg RuntimeConfig) RuntimeConfig {
 {{- end }}
 	return cfg
 }
+
+// LighthouseRuntime connects this process to the framework console.
+type LighthouseRuntime = lighthouse.JobsAgent
+
+// BenchmarkRunCmd exposes the configured framework benchmarks on the App root command.
+type BenchmarkRunCmd = benchmark.Command

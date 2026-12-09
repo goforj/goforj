@@ -12,7 +12,7 @@ When a release moves generated code into a framework package, remove each stock 
 
 Lighthouse now accepts loopback connections by default, including agent WebSockets. If you use remote agents, container port publishing, or a reverse proxy, set `LIGHTHOUSE_ALLOW_REMOTE=true` on the server and restart the App. See [Connect to Lighthouse](docs/upgrades/lighthouse-ui.md#connect-to-lighthouse).
 
-The framework now owns the console server, dashboard and agent transport. New Projects import `github.com/goforj/goforj/lighthouse`. Before upgrading an existing Project, save any custom code and archive the whole `internal/lighthouse` directory outside the module. The renderer checks for the old directory before changing the scaffold. To keep a custom dashboard, place its compiled files under `internal/http/lighthouse-ui` before rendering. See [Migrate the local Lighthouse package](docs/upgrades/lighthouse-ui.md#migrate-the-local-lighthouse-package).
+The framework now owns the console, dashboard, agent transport, resource commands and benchmarks. Before rendering an existing Project, archive `internal/lighthouse` and the obsolete jobs and scheduler files listed in the migration guide. The renderer reports any remaining paths so you can preserve local edits. To keep a custom dashboard, place its compiled files under `internal/http/lighthouse-ui` before rendering. See [Migrate the local Lighthouse package](docs/upgrades/lighthouse-ui.md#migrate-the-local-lighthouse-package).
 
 ### Built-in make commands
 

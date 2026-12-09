@@ -1,10 +1,6 @@
 package http
 
 import (
-{{- if .CustomLighthouseDashboard }}
- "embed"
- "github.com/goforj/goforj/lighthouseui"
-{{- end }}
 	"bufio"
 	"bytes"
 	"context"
@@ -40,16 +36,6 @@ import (
 	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
-
-{{- if .CustomLighthouseDashboard }}
-// dashboardFiles embeds the dashboard maintained by this Project.
-//
-//go:embed lighthouse-ui/index.html lighthouse-ui/assets/*
-var dashboardFiles embed.FS
-
-// dashboard mounts the Project dashboard inside the console's access boundary.
-var dashboard = lighthouseui.Embedded(dashboardFiles, "lighthouse-ui")
-{{- end }}
 
 // Server is a struct that represents an HTTP server.
 type Server struct {

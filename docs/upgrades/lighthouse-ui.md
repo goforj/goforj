@@ -1,20 +1,33 @@
 # Lighthouse runtime
 
-The framework serves the Lighthouse dashboard, API and WebSockets. The generated App connects its HTTP, jobs and scheduler processes to the framework agent.
+The framework owns the console, dashboard, resource browsers and benchmarks. Each App wires its routes, resource managers, logger and inspect history into the framework.
 
 ## Migrate the local Lighthouse package
 
-1. Save your work. Review `git status --short -- internal/lighthouse` and inspect the directory for untracked or ignored files, including compiled dashboard assets. Search for imports of your Project's `internal/lighthouse` and any scripts building `internal/lighthouse/ui`.
-2. Move the whole directory to a backup outside the Go module. Use a persistent backup location for custom code. From the Project root, these commands create a sibling directory and print its name.
+1. Save your work. Review local edits, including ignored dashboard assets, under `internal/lighthouse`, `internal/jobs`, `internal/schedules` and `internal/http/lighthouse.go`. Search for owner-written imports of the local Lighthouse package and scripts that build its UI.
+2. Archive the obsolete scaffold files before rendering. From the Project root, this creates a backup alongside the module and prints its location. Projects with fewer components have fewer files to move.
 
    ```sh
-   backup=$(mktemp -d ../lighthouse-backup.XXXXXX)
-   mv internal/lighthouse "$backup/"
-   printf '%s\n' "$backup"
+   (
+     set -e
+     backup=$(mktemp -d ../lighthouse-backup.XXXXXX)
+     printf 'Lighthouse backup: %s\n' "$backup"
+     for old in internal/lighthouse \
+       internal/jobs/lighthouse.go internal/jobs/lighthouse_queue.go \
+       internal/jobs/lighthouse_benchmark.go internal/jobs/benchmark_run_cmd.go \
+       internal/jobs/benchmark_system.go internal/schedules/lighthouse.go
+     do
+       if [ -e "$old" ] || [ -L "$old" ]; then
+         mkdir -p "$backup/$(dirname "$old")"
+         mv "$old" "$backup/$old"
+       fi
+     done
+   )
    ```
 
-3. Update owner-written imports to `github.com/goforj/goforj/lighthouse`. Review changes to any private handlers, agent code or tests against the corresponding framework package. The framework still accepts the existing agent protocol. For a custom dashboard, copy the contents of the compiled bundle into `internal/http/lighthouse-ui/` and update your frontend build output to that path. Include `index.html` and the immediate files in `assets/`. Leave this directory absent to use the shipped dashboard.
-4. Run `forj render`, `forj build` and `go test ./...`. Confirm that `internal/lighthouse` is absent and inspect the generated diff. Start the App, open `/lighthouse` and verify that your agents appear. For a custom dashboard, check a distinctive page and a referenced asset before retiring the backup.
+3. Update owner-written imports to `github.com/goforj/goforj/lighthouse`. Port custom resource commands as a `lighthouse.Capability` and pass them to the corresponding process agent. Custom callers that start an agent directly pass their process logger to `Start(ctx, logger)`. The framework supplies the stock benchmark command through `benchmark.NewCommand`.
+4. To keep a custom dashboard, copy its compiled `index.html` and `assets/` into `internal/http/lighthouse-ui/` and update your frontend build output to that path. Leave the directory absent to use the shipped dashboard.
+5. Run `forj render`, `forj build` and `go test ./...`. Review the regenerated HTTP mount and Wire providers. Confirm that `internal/lighthouse` is absent. Start the App, open `/lighthouse`, and check that the expected agents and resources appear. For a custom dashboard, verify a distinctive page and a referenced asset.
 
 ## Connect to Lighthouse
 

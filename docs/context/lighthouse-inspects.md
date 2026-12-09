@@ -71,8 +71,8 @@ Lighthouse UI:
 
 Related generated/runtime glue:
 - `templates/internal/http/lighthouse.go.tmpl`
-- `templates/internal/jobs/lighthouse.go.tmpl`
-- `templates/internal/schedules/lighthouse.go.tmpl`
+- `templates/internal/inspects/lighthouse.go.tmpl`
+- `lighthouse/runtime.go`
 - `lighthouse/inspects.go`
 - `templates/wire/inject_services_app.go.tmpl`
 - `internal/generate/queues.go`

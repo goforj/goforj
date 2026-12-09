@@ -214,8 +214,8 @@ Each runtime creates its own Lighthouse agent with a distinct `Source`:
 Sources:
 
 - [`templates/internal/http/lighthouse.go.tmpl`](../../../templates/internal/http/lighthouse.go.tmpl)
-- [`templates/internal/schedules/lighthouse.go.tmpl`](../../../templates/internal/schedules/lighthouse.go.tmpl)
-- [`templates/internal/jobs/lighthouse.go.tmpl`](../../../templates/internal/jobs/lighthouse.go.tmpl)
+- [`templates/internal/schedules/lighthouse.go.tmpl`](https://github.com/goforj/goforj/blob/v0.45.5/templates/internal/schedules/lighthouse.go.tmpl)
+- [`templates/internal/jobs/lighthouse.go.tmpl`](https://github.com/goforj/goforj/blob/v0.45.5/templates/internal/jobs/lighthouse.go.tmpl)
 - agent config loader: [`templates/internal/lighthouse/agent.go.tmpl`](../../../templates/internal/lighthouse/agent.go.tmpl)
 
 This identity is worth preserving. It is a product feature, not just an implementation detail.
@@ -538,8 +538,8 @@ Need:
 Likely touched files:
 
 - [`templates/internal/http/lighthouse.go.tmpl`](../../../templates/internal/http/lighthouse.go.tmpl)
-- [`templates/internal/schedules/lighthouse.go.tmpl`](../../../templates/internal/schedules/lighthouse.go.tmpl)
-- [`templates/internal/jobs/lighthouse.go.tmpl`](../../../templates/internal/jobs/lighthouse.go.tmpl)
+- [`templates/internal/schedules/lighthouse.go.tmpl`](https://github.com/goforj/goforj/blob/v0.45.5/templates/internal/schedules/lighthouse.go.tmpl)
+- [`templates/internal/jobs/lighthouse.go.tmpl`](https://github.com/goforj/goforj/blob/v0.45.5/templates/internal/jobs/lighthouse.go.tmpl)
 - [`templates/internal/lighthouse/agent.go.tmpl`](../../../templates/internal/lighthouse/agent.go.tmpl)
 
 ### Runtime Wiring

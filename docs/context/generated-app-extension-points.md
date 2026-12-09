@@ -49,16 +49,7 @@ Avoid:
 
 ## Lighthouse / Operator Glue
 
-Lighthouse integration files are legitimate extension points when the concern is operator-facing rather than runtime-generic.
-
-For scheduler specifically:
-
-- `internal/schedules/lighthouse.go` is the right place for:
-  - Lighthouse command registration
-  - schedule DTO shaping for the UI
-  - editor-oriented metadata such as explicit editor symbols
-
-Do not force those operator concerns into generic runtime files just to reduce file count.
+The framework owns operator commands and their response formats. For example, `lighthouse/scheduleview` translates the App scheduler into console commands and schedule metadata. Generated Wire providers pass the scheduler, route list and configured resource managers to the corresponding framework capabilities.
 
 ## Storage
 
@@ -74,7 +65,7 @@ If a storage capability should exist across apps, the fix usually belongs in one
 
 - `internal/generate/storages.go`
 - `templates/internal/runtime/discovery.go.tmpl`
-- the framework console in `lighthouse/` and its resource bindings in `templates/internal/http/lighthouse.go.tmpl` or `templates/internal/jobs/lighthouse.go.tmpl`
+- the framework storage browser in `lighthouse/storageview/` and storage benchmark in `lighthouse/benchmark/storagebench/`
 
 Do not patch only the rendered app if the intent is to change how disks are discovered, labeled, degraded, or surfaced in Lighthouse for all apps.
 

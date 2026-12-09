@@ -7,8 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
-
 	"testing"
 	"time"
 
@@ -57,23 +57,43 @@ func TestLighthouseUIBundleIntegration(t *testing.T) {
 	runGo("test", "./internal/http", "-run", "^TestProjectDashboard$", "-count=1")
 }
 
-// TestCLIOnlyProjectOmitsLighthouse keeps the console and dashboard out of a command-only App's build.
-func TestCLIOnlyProjectOmitsLighthouse(t *testing.T) {
-	root := t.TempDir()
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{
-		ProjectName: "CLI only", GoModuleName: "example.com/cli-only", Render: project.RenderConfig{Components: project.Components{CLI: true}},
-	}})
-	assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/lighthouse"))
-	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps", "./cmd/app")
-	cmd.Dir = root
-	cmd.Env = testkit.BuildEnv()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("go list: %v\n%s", err, out)
-	}
-	for dep := range strings.Lines(string(out)) {
-		if strings.HasPrefix(dep, "github.com/goforj/goforj/lighthouse") {
-			t.Fatalf("CLI-only App links %s", dep)
-		}
+// TestLighthouseComponentIsolationIntegration compiles each process and checks the framework packages it links.
+func TestLighthouseComponentIsolationIntegration(t *testing.T) {
+	const prefix = "github.com/goforj/goforj/lighthouse"
+	for _, tc := range []struct {
+		name       string
+		components project.Components
+		want, omit []string
+	}{
+		{"cli", project.Components{CLI: true}, nil, []string{"", "ui"}},
+		{"http-storage", project.Components{CLI: true, WebAPI: true, Storage: true}, []string{"", "/storageview"}, []string{"/benchmark", "/cacheview", "/queueview"}},
+		{"jobs", project.Components{CLI: true, Jobs: true}, []string{"/benchmark/queuebench", "/queueview"}, []string{"/benchmark/cachebench", "/benchmark/dbbench", "/benchmark/storagebench", "/scheduleview"}},
+		{"scheduler", project.Components{CLI: true, Scheduler: true}, []string{"/scheduleview"}, []string{"/benchmark", "/queueview", "/storageview"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{
+				ProjectName: "Component isolation", GoModuleName: "example.com/isolation", Render: project.RenderConfig{Components: tc.components},
+			}})
+			assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/lighthouse"))
+			cmd := exec.CommandContext(t.Context(), "go", "list", "-deps", "-export", "./cmd/app")
+			cmd.Dir = root
+			cmd.Env = testkit.BuildEnv()
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				t.Fatalf("go list: %v\n%s", err, out)
+			}
+			deps := strings.Fields(string(out))
+			for _, pkg := range tc.want {
+				if !slices.Contains(deps, prefix+pkg) {
+					t.Errorf("missing package %s%s", prefix, pkg)
+				}
+			}
+			for _, pkg := range tc.omit {
+				if slices.Contains(deps, prefix+pkg) {
+					t.Errorf("unexpected package %s%s", prefix, pkg)
+				}
+			}
+		})
 	}
 }
