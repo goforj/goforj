@@ -1,6 +1,6 @@
 # Move an existing HTTP test client to the shared package
 
-New Projects import `github.com/goforj/goforj/testing/testhttp`. Existing Projects with `internal/testhttp/client.go` keep their local client and its generated App facade imports. Rerendering alone does not migrate that client. You can keep the local package when tests depend on custom behavior.
+During the upgrade, replace a stock `internal/testhttp` package with `github.com/goforj/goforj/testing/testhttp` and remove the local directory. Keep the App-specific test facades under `internal/testing`. While `internal/testhttp/client.go` exists, rendering keeps those facades on the local client.
 
 Use this procedure to migrate an existing Web API Project. Use a target `forj` release that contains the shared package, and keep the previous renderer available for comparison. Run the migration in a disposable copy before applying the reviewed changes to your Project.
 
