@@ -1,3 +1,4 @@
+// Package lighthouse verifies dashboard delivery through a rendered App's HTTP routes.
 package lighthouse
 
 import (

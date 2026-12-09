@@ -752,8 +752,7 @@ func serveIndex(r web.Context, config ServerConfig) error {
 	return writeAsset(r, "text/html; charset=utf-8", data)
 }
 
-// serveAssets serves embedded UI assets.
-// serveAssets responds with embedded static assets.
+// serveAssets serves the dashboard files referenced by its index.
 func serveAssets(r web.Context) error {
 	path := strings.TrimPrefix(r.Param("*"), "/")
 	if path == "" {
