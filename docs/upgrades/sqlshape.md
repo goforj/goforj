@@ -17,9 +17,11 @@ The database render handles these files as a pair:
 - `internal/resources/database/fingerprinting.go`
 - `internal/resources/database/fingerprinting_test.go`
 
-Each existing file must exactly match either the recognized released implementation or the current adapter. Windows line endings are accepted. When both files qualify, the renderer replaces them with adapters and adapter tests. A missing file also qualifies, so a recognized remaining file allows the renderer to recreate both.
+Each existing file must exactly match either the recognized released implementation or the current adapter. Windows line endings are accepted. When both files qualify and no owner code prevents conversion, the renderer replaces them with adapters and adapter tests. A missing file also qualifies, so a recognized remaining file allows the renderer to recreate both.
 
-If either file has edits or unrecognized older contents, the renderer preserves both. A missing counterpart stays missing in that case. A mixture of recognized old and current files converts automatically. Any unrecognized member preserves the pair. A successful render does not prove conversion.
+If either file has edits or unrecognized older contents, the renderer preserves both. A missing counterpart stays missing in that case. A mixture of recognized old and current files can convert when the surrounding database code is compatible.
+
+The renderer also checks other Go files in the database package, including tests and files with build tags. It preserves the pair if those files use private declarations that conversion would remove, declare names that conflict with the adapters, or cannot be parsed for this check. Local variables and methods with matching names do not block conversion. A symlink at either helper path also preserves the pair. A successful render does not prove conversion.
 
 Open `fingerprinting.go` and check all three function bodies:
 

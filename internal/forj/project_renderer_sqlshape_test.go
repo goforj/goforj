@@ -3,10 +3,12 @@ package forj
 import (
 	"bytes"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/goforj/goforj/internal/generate"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 	"gopkg.in/yaml.v3"
 )
@@ -139,5 +141,151 @@ func TestSQLShapeAdaptersReadFailure(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "fingerprinting.go")); !os.IsNotExist(err) {
 		t.Fatalf("other helper was rendered: %v", err)
+	}
+}
+
+// TestSQLShapeAdaptersCompileOwnerConsumers protects stock upgrades and names shared with retired helpers.
+func TestSQLShapeAdaptersCompileOwnerConsumers(t *testing.T) {
+	released, err := os.ReadFile("testdata/sqlshape/released_fingerprinting.go.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !matchesReleasedResourceFile(released, "example.com/sql-shapes", "01fca9c2906cd6ce698059ffc477951fa62a8d3a76f74371acef6cfe7b996526") {
+		t.Fatal("released helper fixture no longer matches the migration fingerprint")
+	}
+	for _, tc := range []struct {
+		name, ownerFile, owner string
+		stock, preserve        bool
+	}{
+		{"stock", "owner.go", "package database\nconst ownerQuery = \"SELECT 1\"\n", true, false},
+		{"stock caller", "owner.go", "package database\nfunc ownerQuery() string { return normalizeDBSQL(\" SELECT 1 \") }\n", true, true},
+		{"stock constant caller", "owner.go", "package database\nconst ownerLimit = dbMaxQueryShapeLength\n", true, true},
+		{"stock pattern caller", "owner.go", "package database\nvar ownerPattern = dbUUIDPattern\n", true, true},
+		{"owner test declaration", "owner_test.go", "package database\nimport \"testing\"\nfunc TestNormalizeDBQueryFingerprint(t *testing.T) {}\n", true, true},
+		{"stock function value", "owner.go", "package database\nvar ownerNormalize = normalizeDBQueryFingerprint\n", true, true},
+		{"stock test caller", "owner_test.go", "package database\nimport \"testing\"\nfunc TestOwner(t *testing.T) { if normalizeDBInspectQuery(\"SELECT 1\") == \"\" { t.Fatal(\"empty shape\") } }\n", true, true},
+		{"import collision", "owner.go", "package database\nvar sqlshape = \"owner\"\n", true, true},
+		{"adapter collision", "owner.go", "package database\nfunc fingerprintDBQuery(string) string { return \"owner\" }\nfunc dbQueryShapeLabel(string) string { return \"owner\" }\nfunc dbQueryInspectShape(string) string { return \"owner\" }\n", false, true},
+		{"local and method names", "owner.go", "package database\ntype ownerSQL struct{}\nfunc (ownerSQL) normalizeDBSQL() string { return \"owner\" }\nfunc ownerQuery() string { normalizeDBSQL := func() string { return \"local\" }; return normalizeDBSQL() + (ownerSQL{}).normalizeDBSQL() }\n", true, false},
+		{"struct field name", "owner.go", "package database\ntype ownerSQL struct { normalizeDBSQL string }\nvar ownerRecord = ownerSQL{normalizeDBSQL: \"owner\"}\n", true, false},
+		{"retained private helper", "owner.go", "package database\nfunc normalizeDBSQL(query string) string { return query }\nvar ownerNormalize = normalizeDBSQL\n", false, false},
+		{"external test collision", "owner_test.go", "package database_test\nimport \"testing\"\nfunc TestNormalizeDBQueryFingerprint(t *testing.T) {}\n", true, false},
+		{"ignored invalid owner", "owner.go", "//go:build ignore\n\npackage database\nfunc ownerQuery(\n", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			directory := filepath.Join(root, "internal/resources/database")
+			implementation := filepath.Join(directory, "fingerprinting.go")
+			if tc.stock {
+				writeProjectRendererTestFile(t, implementation, string(released))
+			}
+			ownerPath := filepath.Join(directory, tc.ownerFile)
+			writeProjectRendererTestFile(t, ownerPath, tc.owner)
+			workspace, err := resolveProjectRenderWorkspace(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			renderer := &ProjectRenderer{workspace: workspace, config: &project.Config{GoModuleName: "example.com/sql-shapes"}, stats: &renderStats{}}
+			for range 2 {
+				if err := renderer.renderSQLShapeAdapters(); err != nil {
+					t.Fatal(err)
+				}
+				got, err := os.ReadFile(implementation)
+				switch {
+				case tc.preserve && !tc.stock:
+					if !os.IsNotExist(err) {
+						t.Fatalf("owner adapters received a duplicate implementation: %v", err)
+					}
+				case tc.preserve:
+					if err != nil || !bytes.Equal(got, released) {
+						t.Fatalf("stock helpers needed by owner code changed: %v", err)
+					}
+				default:
+					if err != nil || !bytes.Contains(got, []byte(`sqlshape.Fingerprint(sql)`)) {
+						t.Fatalf("stock pair did not convert: %v", err)
+					}
+				}
+				if got, err := os.ReadFile(ownerPath); err != nil || string(got) != tc.owner {
+					t.Fatalf("owner source changed: %v", err)
+				}
+			}
+			repoRoot, err := filepath.Abs("../..")
+			if err != nil {
+				t.Fatal(err)
+			}
+			manifest := "module example.com/sql-shapes\n\ngo 1.27.0\n\nrequire (\n github.com/goforj/goforj v0.0.0\n github.com/goforj/str/v2 v2.0.1\n)\n\nreplace github.com/goforj/goforj => " + filepath.ToSlash(repoRoot) + "\n"
+			writeProjectRendererTestFile(t, filepath.Join(root, "go.mod"), manifest)
+			command := exec.Command("go", "test", "-mod=mod", "./...")
+			command.Dir = root
+			command.Env = testkit.BuildEnv()
+			if output, err := command.CombinedOutput(); err != nil {
+				t.Fatalf("compile migrated SQL helper consumer: %v\n%s", err, output)
+			}
+		})
+	}
+}
+
+// TestSQLShapeAdaptersPreserveSymlinks prevents pristine external files from being overwritten through a link.
+func TestSQLShapeAdaptersPreserveSymlinks(t *testing.T) {
+	for _, name := range []string{"fingerprinting.go", "fingerprinting_test.go"} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			external := filepath.Join(t.TempDir(), name)
+			source, err := templatesFS.ReadFile("internal/resources/database/" + name + ".tmpl")
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeProjectRendererTestFile(t, external, string(source))
+			directory := filepath.Join(root, "internal/resources/database")
+			if err := os.MkdirAll(directory, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(external, filepath.Join(directory, name)); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+			workspace, err := resolveProjectRenderWorkspace(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			renderer := &ProjectRenderer{workspace: workspace, config: &project.Config{}, stats: &renderStats{}}
+			if err := renderer.renderSQLShapeAdapters(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(external); err != nil || !bytes.Equal(got, source) {
+				t.Fatalf("external source changed: %v", err)
+			}
+			other := "fingerprinting.go"
+			if name == other {
+				other = "fingerprinting_test.go"
+			}
+			if _, err := os.Stat(filepath.Join(directory, other)); !os.IsNotExist(err) {
+				t.Fatalf("counterpart rendered for a symlink: %v", err)
+			}
+		})
+	}
+}
+
+// TestSQLShapeAdaptersOwnerReadFailure leaves both adapter destinations untouched on an incomplete ownership check.
+func TestSQLShapeAdaptersOwnerReadFailure(t *testing.T) {
+	root := t.TempDir()
+	directory := filepath.Join(root, "internal/resources/database")
+	if err := os.MkdirAll(directory, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "missing-owner.go"), filepath.Join(directory, "owner.go")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	workspace, err := resolveProjectRenderWorkspace(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer := &ProjectRenderer{workspace: workspace, config: &project.Config{}, stats: &renderStats{}}
+	if err := renderer.renderSQLShapeAdapters(); err == nil {
+		t.Fatal("unreadable owner source did not stop adapter publication")
+	}
+	for _, name := range []string{"fingerprinting.go", "fingerprinting_test.go"} {
+		if _, err := os.Stat(filepath.Join(directory, name)); !os.IsNotExist(err) {
+			t.Fatalf("adapter %s was published: %v", name, err)
+		}
 	}
 }
