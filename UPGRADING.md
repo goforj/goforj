@@ -8,7 +8,7 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 ### Go migrations
 
-Port each SQL migration pair to one timestamped Go file before upgrading database-backed Projects. Keep its history name and both directions. Follow the [migration upgrade guide](docs/upgrades/migrations.md).
+Before rerendering a database-backed Project, inventory its SQL migrations, including App-owned edits and driver variants. Port each migration under its existing history name. The [migration upgrade guide](docs/upgrades/migrations.md) shows how to translate DDL and backfills, preserve rollback behavior, and verify the result on fresh and previously migrated databases.
 
 ### Built-in make commands
 

@@ -1,12 +1,75 @@
-# Adopt Go migrations
+# Port SQL migrations to Go
 
-Database-backed Apps compile migrations into the binary. Each App-owned Go type implements `Up(*schema.Editor)` and `Down(*schema.Editor)`. The framework supplies the editor, runner and `make:migration` command.
+The target App compiles its migrations into the binary. Port the Project's SQL files in a disposable checkout before the first full render. Keep the baseline revision available for comparison. Review any custom migration commands, registration code, and tests alongside the SQL. Follow the [maker upgrade instructions](../../UPGRADING.md#built-in-make-commands) for App-owned callers of the old local maker.
 
-1. Back up each deployed database and record its applied names from the `migrations` table. Review customizations to the App's migration commands, registration and maker before rerendering. Port custom behavior and tests. Follow the [maker upgrade instructions](../../UPGRADING.md) for App-owned callers of the old local maker.
-2. For each migration, combine its forward, rollback and dialect files into one Go source in the same App and connection. For example, `2026_01_01_000000_add_status.up.sql` and its rollback become `2026_01_01_000000_add_status.go`. Preserve the timestamp and slug so previously applied entries keep their history. For names ending in a Go build suffix such as `_windows`, add an underscore before `.go` to preserve the recorded name across platforms. If a hand-named migration needs a new timestamped identity, reconcile its applied history row on every deployed database before running the new binary.
-3. Use the editor for portable schema changes. For handwritten statements call `s.SQL(...)` once per statement in the appropriate method. Use `s.Dialect()` for engine-specific behavior. Check both directions against the original SQL, then remove the converted SQL files. The runner reads the compiled Go catalog.
-4. Run `forj render` and commit the Go files and `migrations/migration_catalog_gen.go`. The renderer refreshes the catalog after hand edits or moves. For subsequent changes `forj make:migration add_invoice_status` creates the source and refreshes the catalog together.
-5. On a restored database run `forj migrate --dry-run` for each App and connection. Confirm applied entries stay out of the preview, test a rollback and reapply, and compare the schema with a fresh install before deploying. Take a new backup after upgrading so the backup records the new migration sources.
+## Inventory the existing migrations
+
+From the Project root, list both directions, including files under named Apps and connections.
+
+```sh
+rg --files --hidden --no-ignore migrations -g '*.up.sql' -g '*.down.sql' | sort
+```
+
+Group the files by **App, connection, and history name**. Within each group, identify the generic pair and each driver-specific pair. The old runner selected a matching driver pair in preference to the generic pair. Preserve that choice separately for each engine the Project supports. Include seed data, backfills, triggers, and custom edits to stock migrations.
+
+Record applied names from the `migrations` table on a restored copy of each deployed database. Use the baseline CLI to capture the pending list for each stream. A fresh database has no applied history. Flag unmatched directions, driver-only migrations without an equivalent on another configured engine, and names that would collide on a shared database. Resolve those cases with the App owner before retiring the SQL.
+
+## Translate each pair in place
+
+Write one `package migrations` Go file in the same directory as the SQL pair. Keep the timestamp and slug exactly as recorded. For example, `migrations/billing/ledger/2026_01_01_000000_prioritize_invoices.postgres.up.sql` contributes to `migrations/billing/ledger/2026_01_01_000000_prioritize_invoices.go`. The maker assigns a new timestamp, so create the file under its existing name when porting history. If the name ends in a Go build suffix such as `_windows`, use `_windows_.go` to preserve its identity. If a historical name cannot be represented, document the name mapping and agree on a history update with the owner before deployment.
+
+Suppose the existing forward migration adds a priority column and backfills invoices. Its rollback drops that column.
+
+```sql
+-- Up
+ALTER TABLE invoices ADD COLUMN priority INTEGER NOT NULL DEFAULT 0;
+UPDATE invoices SET priority = 1 WHERE amount_cents >= 10000;
+
+-- Down
+ALTER TABLE invoices DROP COLUMN priority;
+```
+
+The complete Go file preserves the default, backfill condition, statement order, and rollback.
+
+```go
+package migrations
+
+import "github.com/goforj/goforj/schema"
+
+// PrioritizeInvoices records priority for invoices that meet the amount threshold.
+type PrioritizeInvoices struct{}
+
+// Up assigns priority to existing qualifying invoices and defaults new invoices to zero.
+func (PrioritizeInvoices) Up(s *schema.Editor) {
+	s.AddColumn("invoices", schema.Integer("priority").Default(0))
+	s.SQL("UPDATE invoices SET priority = 1 WHERE amount_cents >= 10000")
+}
+
+// Down removes the priority column added by Up.
+func (PrioritizeInvoices) Down(s *schema.Editor) {
+	s.DropColumn("invoices", "priority")
+}
+```
+
+Read each historical statement in order. A current model shows the final schema and can omit earlier backfills, renames, and constraints.
+
+| Original DDL | Translation to check |
+| --- | --- |
+| Generated integer primary key | Use `schema.ID("id")` when its width and generation behavior match. An application-assigned key needs its original type with `.PrimaryKey()`. |
+| Nullable column or literal default | Columns default to `NOT NULL`. Add `.Nullable()` for nullable columns and preserve the original default separately. |
+| Foreign key | Match the parent key's type and preserve its delete and update actions. `schema.ForeignID("user_id")` selects a type. `.References("users", "id")` adds the constraint when creating the table. |
+| Named index | Use `s.Index` or `s.UniqueIndex` with the original name and column order. Preserve predicates, expressions, or sort directions in SQL. |
+
+Keep exact DDL in `s.SQL` when an editor operation changes its meaning, such as a decimal precision, a partial index predicate, or a generated column expression. Pass one complete driver statement per call. A trigger or function body can contain internal semicolons. Omit client directives such as `DELIMITER`.
+
+Where the effective SQL differs, branch on `s.Dialect()` inside the affected method. The editor reports `sqlite` for SQLite, `postgres` for PostgreSQL, and `mysql` for both MySQL and MariaDB. Verify a shared branch on both servers if the Project supports both. Flag SQL that needs separate MySQL and MariaDB behavior or a different transaction mode. Preserve the original rollback order and data effects. Ask the owner to resolve a missing or irreversible rollback.
+
+## Verify before retiring the SQL
+
+1. Run `forj render` with the target CLI in the disposable checkout. Compare every group in the inventory with its App, connection, and history name in `migrations/migration_catalog_gen.go`. Check that customizations survived the render. Build the affected Apps and run the Project's tests.
+2. For each supported engine, apply the old migrations and the converted migrations to separate fresh databases with the same starting data. Compare columns, defaults, constraints, indexes, and affected rows. For the example, check invoices below and at the threshold, then insert a new invoice and check its default. On disposable databases, roll back and reapply the converted migration and compare the result with the original pair.
+3. On a restored database, point the target App at the same stream used for the baseline preview. Run `forj migrate --dry-run --connection default` for the default App, or, for the example above, `forj billing migrate --dry-run --connection ledger`. The pending names should match the baseline. Previously applied names must stay out of the preview.
+4. Remove the converted SQL files after those checks pass. Commit their replacements and the generated catalog together. Record the streams and engines tested and any cases that still need verification. Back up each deployed database before the upgrade and take a new backup afterward so it records the new migration sources.
 
 ## SQLite foreign keys
 
