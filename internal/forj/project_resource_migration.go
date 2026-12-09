@@ -746,7 +746,8 @@ func resourceMigrationMakerUpdates(root string, config project.Config, needsMove
 		if !historical && !needsMoves {
 			continue
 		}
-		template := filepath.ToSlash(relative)
+		// Flat-layout migrations must produce the historical project-local package before a full render retires it.
+		template := "legacy/makecmd/" + maker.name
 		var expected []byte
 		if maker.name == "job.tmpl" {
 			expected, err = templatesFS.ReadFile(template)

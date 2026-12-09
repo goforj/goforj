@@ -18,7 +18,7 @@ import (
 )
 
 var scheduleNamePattern = regexp.MustCompile(`\.Name\("([^"]+)"\)`)
-var routeGroupPattern = regexp.MustCompile(`web\.NewRouteGroup\("([^"]*)"`)
+var routeGroupPattern = regexp.MustCompile(`(?:web\.NewRouteGroup|\w+\.Group)\("([^"]*)"`)
 var commandFieldPattern = regexp.MustCompile(`(?m)^\s*([A-Za-z0-9_]+)\s+[\w.]+\s+` + "`" + `cmd:""` + "`")
 
 var cacheEnvKeys = []string{

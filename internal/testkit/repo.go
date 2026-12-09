@@ -5,7 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+
+	"golang.org/x/mod/modfile"
 )
+
+const frameworkModule = "github.com/goforj/goforj"
 
 // RepoRoot centralizes repo root behavior so callers follow the same contract.
 func RepoRoot() (string, error) {
@@ -40,13 +44,11 @@ func findRepoRoot(start string) (string, bool) {
 	return "", false
 }
 
-// isRepoRoot centralizes the is repo root decision for its callers.
+// isRepoRoot distinguishes the framework sources from consumer modules with a similarly named CLI.
 func isRepoRoot(dir string) bool {
-	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+	if info, err := os.Stat(filepath.Join(dir, "cmd", "forj")); err != nil || !info.IsDir() {
 		return false
 	}
-	if _, err := os.Stat(filepath.Join(dir, "cmd", "forj")); err != nil {
-		return false
-	}
-	return true
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	return err == nil && modfile.ModulePath(data) == frameworkModule
 }

@@ -15,9 +15,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/goforj/console"
+	"github.com/goforj/goforj/clihelp"
 	"github.com/goforj/goforj/internal/forj/atlas"
 	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/konghelp"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/project"
@@ -1757,7 +1757,7 @@ func (m model) selectedHelpFormatSummary() string {
 
 // renderHelpPreview clips real formatter output so wide examples fit inside wizard panels.
 func renderHelpPreview(format project.HelpFormat, width int) string {
-	preview := konghelp.Preview(string(project.NormalizeHelpFormat(format)))
+	preview := clihelp.Preview(string(project.NormalizeHelpFormat(format)))
 	lines := strings.Split(preview, "\n")
 	for i, line := range lines {
 		lines[i] = lipgloss.NewStyle().MaxWidth(maxInt(20, width)).Render(line)

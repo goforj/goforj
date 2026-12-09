@@ -537,7 +537,7 @@ func (cmd *TestIntegrationCmd) writeRenderedIntegrationConfig(dir, variant strin
 func renderedIntegrationSteps(tag, target string) ([]integrationStep, error) {
 	all := []integrationStep{
 		{name: "auth", args: []string{"go", "test", "./internal/auth", "-tags=integration," + tag}},
-		{name: "makecmd", args: []string{"go", "test", "./internal/makecmd", "-tags=integration," + tag}},
+		{name: "makecmd", args: []string{"go", "test", "./internal/modelgentest", "-tags=integration," + tag}},
 		{name: "migrations", args: []string{"go", "test", "./migrations", "-tags=integration," + tag}},
 		{name: "database", args: []string{"go", "test", "./internal/resources/database", "-tags=integration," + tag}},
 	}
@@ -604,6 +604,12 @@ func (cmd *TestIntegrationCmd) runRenderedVariant(executor integrationExecutor, 
 	}
 	if err := executor.workspace(tempDir).Run("render", executor.forjExec, "render"); err != nil {
 		return err
+	}
+
+	if target == "" || target == "all" || target == "modelgen" || target == "makecmd" {
+		if err := writeModelIntegrationFixture(tempDir, variant); err != nil {
+			return err
+		}
 	}
 
 	testEnv := cloneStringMap(spec.testEnv)

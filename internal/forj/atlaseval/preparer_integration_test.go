@@ -991,12 +991,11 @@ func TestAddMailWorkflowVerifierCalibration(t *testing.T) {
 // TestProtectRouteWithAuthVerifierCalibration proves invoices cannot be detached from the generated auth route group.
 func TestProtectRouteWithAuthVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
-		evaluation: "protect-route-with-auth",
-		scenario:   "protect-invoice-route",
-		path:       "app/routes.go",
-		old:        "\tgroups = append(groups, web.NewRouteGroup(\"/api/v1\", protectedRoutes, authService.RequireAuth))\n",
-		mutant: "\tgroups = append(groups, web.NewRouteGroup(\"/api/v1\", protectedRoutes))\n" +
-			"\tgroups = append(groups, web.NewRouteGroup(\"/hello\", helloController.Routes(), authService.RequireAuth))\n",
+		evaluation:  "protect-route-with-auth",
+		scenario:    "protect-invoice-route",
+		path:        "app/routes.go",
+		old:         "\tprotected.Mount(invoicesController.Routes())\n",
+		mutant:      "\tapi.Mount(invoicesController.Routes())\n",
 		wantFailed:  "generated-auth-composition",
 		wantCompile: true,
 	})

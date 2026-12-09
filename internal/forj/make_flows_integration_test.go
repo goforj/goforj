@@ -21,6 +21,9 @@ import (
 func TestMakeFlowsIntegration(t *testing.T) {
 	projectDir := t.TempDir()
 	renderAppAtDir(t, projectDir)
+	if _, err := os.Lstat(filepath.Join(projectDir, "internal", "makecmd")); !os.IsNotExist(err) {
+		t.Fatalf("fresh App contains a local maker package or could not be inspected: %v", err)
+	}
 	binPath := testkit.EnsureIntegrationForjBinary(t)
 	_ = testkit.EnsureIntegrationToolsDir(t)
 
@@ -119,7 +122,7 @@ func TestMakeFlowsIntegration(t *testing.T) {
 	assertFileContains(t, filepath.Join(projectDir, "app", "routes.go"), []string{
 		`"example.com/testapp/internal/audit"`,
 		"auditController *audit.Controller",
-		"auditController.Routes(),",
+		"api.Mount(auditController.Routes())",
 	})
 
 	runForj(t, "make:controller", "Billing:Reports")
@@ -134,7 +137,7 @@ func TestMakeFlowsIntegration(t *testing.T) {
 	assertFileContains(t, filepath.Join(projectDir, "app", "routes.go"), []string{
 		`billingReports "example.com/testapp/internal/billing/reports"`,
 		"billingReportsController *billingReports.Controller",
-		"billingReportsController.Routes(),",
+		"api.Mount(billingReportsController.Routes())",
 	})
 
 	runForj(t, "make:event", "UserRegistered")
@@ -490,7 +493,7 @@ func TestMakeFlowsAppIsolationIntegration(t *testing.T) {
 	assertFileContains(t, filepath.Join(projectDir, "app", "billing", "routes.go"), []string{
 		`billingInvoices "example.com/testapp/internal/billing/invoices"`,
 		"billingInvoicesController *billingInvoices.Controller",
-		"billingInvoicesController.Routes(),",
+		"api.Mount(billingInvoicesController.Routes())",
 	})
 	assertFileContains(t, filepath.Join(projectDir, "app", "billing", "wire", "inject_http_controllers_app.go"), []string{
 		`billingInvoices "example.com/testapp/internal/billing/invoices"`,
@@ -512,7 +515,7 @@ func TestMakeFlowsAppIsolationIntegration(t *testing.T) {
 	assertFileNotContains(t, filepath.Join(projectDir, "app", "routes.go"), []string{
 		"billingInvoicesController",
 		"billingInvoices.Controller",
-		"billingInvoicesController.Routes(),",
+		"api.Mount(billingInvoicesController.Routes())",
 	})
 	assertFileNotContains(t, filepath.Join(projectDir, "app", "wire", "inject_jobs_app.go"), []string{
 		"billing.NewSendInvoicesJob",
@@ -533,7 +536,7 @@ func TestMakeFlowsAppIsolationIntegration(t *testing.T) {
 	assertFileContains(t, filepath.Join(projectDir, "app", "routes.go"), []string{
 		`reportsOverview "example.com/testapp/internal/reports/overview"`,
 		"reportsOverviewController *reportsOverview.Controller",
-		"reportsOverviewController.Routes(),",
+		"api.Mount(reportsOverviewController.Routes())",
 	})
 	assertFileContains(t, filepath.Join(projectDir, "app", "wire", "inject_jobs_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,

@@ -19,7 +19,6 @@ import (
 {{- if or .Components.WebAPI .Components.WebUI }}
 	"{{.GoModuleName}}/internal/maintenance"
 {{- end }}
-	"{{.GoModuleName}}/internal/makecmd"
 {{- if and .Components.HasRuntime .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
@@ -32,6 +31,7 @@ import (
 var cmdSet = wire.NewSet(
 	appCommandSet,
 	{{.AppPackageName}}.NewCommands,
+	{{.AppPackageName}}.NewMakeCommands,
 	{{.AppPackageName}}.NewRootCmd,
 	cmd.NewAboutCmd,
 {{- if or .Components.WebAPI .Components.WebUI }}
@@ -52,17 +52,6 @@ var cmdSet = wire.NewSet(
 	{{- end }}
 	{{- if .Components.HasRuntime }}
 	provideRunCmd,
-	{{- end }}
-	makecmd.NewCommandCmd,
-	{{- if or .Components.WebAPI .Components.WebUI }}
-	makecmd.NewControllerCmd,
-	{{- end }}
-	{{- if .Components.Events }}
-	makecmd.NewEventCmd,
-	{{- end }}
-	makecmd.NewMigrationCmd,
-	{{- if .Components.Events }}
-	makecmd.NewSubscriberCmd,
 	{{- end }}
 )
 
