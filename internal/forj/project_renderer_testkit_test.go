@@ -276,3 +276,22 @@ func TestLegacyClientMarkerDirectoryDoesNotSelectLocalImport(t *testing.T) {
 		t.Fatalf("directory marker selected local import: %t, %v", local, err)
 	}
 }
+
+// TestHTTPClientLookupBelongsToFacadeTemplate avoids parsing local source for unrelated generated artifacts.
+func TestHTTPClientLookupBelongsToFacadeTemplate(t *testing.T) {
+	root := t.TempDir()
+	writeProjectRendererTestFile(t, filepath.Join(root, "internal/testhttp/client.go"), "package testhttp\nfunc New(\n")
+	config := &project.Config{GoModuleName: "example.com/test", Render: project.RenderConfig{Components: project.Components{WebAPI: true}}}
+	renderer := &ProjectRenderer{workspace: projectRenderWorkspace{root: root}, config: config, stats: &renderStats{}}
+	data := renderer.workspace.templateDataForApp(config, project.DefaultApp())
+	if data.LegacyTestHTTPClient {
+		t.Fatal("global template projection inspected local client")
+	}
+	if _, err := renderer.prepareTemplateData("testing/health_generated_test.go.tmpl", data); err != nil {
+		t.Fatalf("unrelated template inspected local client: %v", err)
+	}
+	if err := renderer.renderTemplateFile("internal/testing/app/app_generated.go", "testing/app.go.tmpl", data); err == nil || !strings.Contains(err.Error(), "prepare HTTP test facade") {
+		t.Fatalf("facade did not propagate source error: %v", err)
+	}
+	assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/testing/app/app_generated.go"))
+}

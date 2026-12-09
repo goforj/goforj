@@ -4107,7 +4107,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 		return fmt.Errorf("parse template %s: %w", tmpl, err)
 	}
 
-	templateInput, err := p.prepareTemplateData(data)
+	templateInput, err := p.prepareTemplateData(tmpl, data)
 	if err != nil {
 		return err
 	}
@@ -4151,7 +4151,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 }
 
 // prepareTemplateData adds transient environment and service decisions without placing them in durable project configuration.
-func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
+func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error) {
 	value := data
 	switch config := data.(type) {
 	case *project.Config:
@@ -4167,6 +4167,13 @@ func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
 			return nil, err
 		}
 		config.Resources = resources
+		if tmpl == "testing/app.go.tmpl" {
+			local, err := p.workspace.legacyTestHTTPClient()
+			if err != nil {
+				return nil, fmt.Errorf("prepare HTTP test facade: inspect local HTTP client: %w", err)
+			}
+			config.LegacyTestHTTPClient = local
+		}
 		return config, nil
 	}
 	return value, nil
@@ -4190,11 +4197,6 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 	starterKit := appRenderStarterKit(config, app)
 	helpFormat := appRenderHelpFormat(config, app)
 	runtimeApps := w.runtimeAppMetadataForRender(config)
-	// Supported Apps validate local sources before publishing generated facades.
-	legacyClient := false
-	if supportsAppTestkit(config, app) {
-		legacyClient, _ = w.legacyTestHTTPClient()
-	}
 	return templateRenderConfig{
 		Config:                      config,
 		Components:                  components,
@@ -4212,7 +4214,6 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		AppIsDefault:                app.Name == project.DefaultAppName,
 		HasNamedApps:                app.Name != project.DefaultAppName || len(runtimeApps) > 1,
 		RuntimeApps:                 runtimeApps,
-		LegacyTestHTTPClient:        legacyClient,
 		LegacyEventPipelineField:    w.legacyEventPipelineField(app),
 		LegacyEventPipelineProvider: w.legacyEventPipelineProvider(app),
 	}
