@@ -28,13 +28,18 @@ func editControllerMount(source, param, pkg string, remove bool) ([]string, bool
 		if root == "" {
 			continue
 		}
-		source, err = updateMountedParameter(fset, source, fn, root, param, pkg, remove)
+		var comments ast.CommentMap
+		if remove {
+			comments = ast.NewCommentMap(fset, file, file.Comments)
+		}
+		source, err = updateMountedParameter(fset, file, source, fn, root, param, pkg, remove)
 		if err != nil {
 			return nil, true, err
 		}
 		if !remove {
 			return strings.Split(source, "\n"), true, nil
 		}
+		file.Comments = comments.Filter(file).Comments()
 		var out bytes.Buffer
 		if err := format.Node(&out, fset, file); err != nil {
 			return nil, true, err
@@ -88,7 +93,7 @@ func routeSelector(expr ast.Expr, receiver, member string) bool {
 }
 
 // updateMountedParameter keeps controller registration idempotent even after a mount is moved into an authenticated scope.
-func updateMountedParameter(fset *token.FileSet, source string, fn *ast.FuncDecl, root, param, pkg string, remove bool) (string, error) {
+func updateMountedParameter(fset *token.FileSet, file *ast.File, source string, fn *ast.FuncDecl, root, param, pkg string, remove bool) (string, error) {
 	var field *ast.Field
 	for _, candidate := range fn.Type.Params.List {
 		for _, name := range candidate.Names {
@@ -146,8 +151,15 @@ func updateMountedParameter(fset *token.FileSet, source string, fn *ast.FuncDecl
 		if err != nil {
 			return "", err
 		}
-		offset := fset.Position(fn.Body.List[index].Pos()).Offset
-		source = source[:offset] + receiver + ".Mount(" + param + ".Routes())\n\t" + source[offset:]
+		// Insert after the preceding statement so the next section keeps its heading.
+		end := fn.Body.List[index-1].End()
+		for _, group := range file.Comments {
+			if group.Pos() >= end && group.Pos() < fn.Body.List[index].Pos() && fset.Position(group.Pos()).Line == fset.Position(end).Line {
+				end = group.End()
+			}
+		}
+		offset := fset.Position(end).Offset
+		source = source[:offset] + "\n\t" + receiver + ".Mount(" + param + ".Routes())" + source[offset:]
 	}
 	if field == nil {
 		offset := fset.Position(fn.Type.Params.Opening).Offset + 1

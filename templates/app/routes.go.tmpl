@@ -44,15 +44,20 @@ func ProvideRoutes(
 ) []web.RouteGroup {
 	var routes web.RouteMap
 	{{- if eq .Render.Example "gopher_eats"}}
+
+	// The Eats controllers define the full paths for this App.
 	routes.Mount(eatsController.Routes())
 	{{- if eq .App.Name "kitchen"}}
 	routes.Mount(kitchen.Routes())
 	{{- end}}
 	{{- else}}
 	{{- if eq .StarterKit "templ_htmx"}}
+
+	// Serve browser pages and form actions at the site root.
 	routes.Mount(starterUIController.Routes())
 	{{- end}}
 
+	// API controllers share this prefix and can set middleware on individual routes.
 	api := routes.Group("/api/v1")
 	{{- if and .Components.Auth .Components.HasDatabase}}
 	{{- if ne .StarterKit "templ_htmx"}}
@@ -62,6 +67,7 @@ func ProvideRoutes(
 	api.Mount(monitoringController.PublicRoutes())
 	{{- end}}
 
+	// Every route mounted here requires an authenticated request.
 	protected := api.With(authService.RequireAuth)
 	protected.Mount(helloController.Routes())
 	{{- if .Components.DemoApp}}
@@ -77,5 +83,6 @@ func ProvideRoutes(
 	{{- end}}
 	{{- end}}
 	{{- end}}
+
 	return routes.Groups()
 }

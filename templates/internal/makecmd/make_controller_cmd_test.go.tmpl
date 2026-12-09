@@ -189,20 +189,54 @@ func TestControllerMountEdits(t *testing.T) {
 	}
 }
 
+// TestControllerMountPreservesSectionComments keeps an added public controller above the authentication boundary.
+func TestControllerMountPreservesSectionComments(t *testing.T) {
+	const source = `package app
+import "github.com/goforj/web"
+func ProvideRoutes(hello *hello.Controller) []web.RouteGroup {
+	var routes web.RouteMap
+
+	// API routes.
+	api := routes.Group("/api/v1") // Older clients use this prefix.
+
+	// Authenticated routes.
+	protected := api.With(requireAuth)
+	protected.Mount(hello.Routes())
+
+	return routes.Groups()
+}`
+	lines, recognized, err := editControllerMount(source, "usersController", "users", false)
+	const want = `// API routes.
+	api := routes.Group("/api/v1") // Older clients use this prefix.
+	api.Mount(usersController.Routes())
+
+	// Authenticated routes.
+	protected := api.With(requireAuth)`
+	got := strings.Join(lines, "\n")
+	if err != nil || !recognized || !strings.Contains(got, want) {
+		t.Fatalf("adding a controller changed section comments: %v\n%s", err, got)
+	}
+}
+
 // TestRemoveLastProtectedMount preserves a compiling App when a controller had a dedicated scope.
 func TestRemoveLastProtectedMount(t *testing.T) {
 	source := `package app
 import "github.com/goforj/web"
 func ProvideRoutes(usersController *users.Controller) []web.RouteGroup {
 	var routes web.RouteMap
+
+	// API routes.
 	api := routes.Group("/api/v1")
+
+	// Authenticated routes.
 	protected := api.With(requireAuth)
 	protected.Mount(usersController.Routes())
+
 	return routes.Groups()
 }`
 	lines, recognized, err := editControllerMount(source, "usersController", "users", true)
 	got := strings.Join(lines, "\n")
-	if err != nil || !recognized || strings.Contains(got, "protected") || strings.Contains(got, "api :=") {
+	if err != nil || !recognized || strings.Contains(got, "protected") || strings.Contains(got, "api :=") || strings.Contains(got, "// API routes.") || strings.Contains(got, "// Authenticated routes.") {
 		t.Fatalf("removing last mount: %v\n%s", err, got)
 	}
 }
