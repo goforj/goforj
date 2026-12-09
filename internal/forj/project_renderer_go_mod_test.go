@@ -204,3 +204,33 @@ func TestRendererPinsPublishedFramework(t *testing.T) {
 		})
 	}
 }
+
+// TestFrameworkSyncReadsGoModuleSyntax preserves owner pins written with valid quoted paths or tabs.
+func TestFrameworkSyncReadsGoModuleSyntax(t *testing.T) {
+	const target = "github.com/goforj/goforj@v0.46.0"
+	for _, tc := range []struct {
+		name, directives string
+		wantError        bool
+	}{
+		{"quoted newer requirement", "require\t\"github.com/goforj/goforj\" v0.47.0\n", false},
+		{"quoted versioned replacement", "require github.com/goforj/goforj v0.45.5\nreplace\t\"github.com/goforj/goforj\" v0.45.5 => ../framework\n", false},
+		{"malformed requirement", "require github.com/goforj/goforj\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "go.mod")
+			if err := os.WriteFile(path, []byte("module example.com/project\n"+tc.directives), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			pending, skipped, err := coreModulesNeedingSync(path, []string{target})
+			if tc.wantError {
+				if err == nil {
+					t.Fatal("sync accepted a malformed module requirement")
+				}
+				return
+			}
+			if err != nil || len(pending) != 0 || skipped != 1 {
+				t.Fatalf("sync pending=%v skipped=%d error=%v", pending, skipped, err)
+			}
+		})
+	}
+}
