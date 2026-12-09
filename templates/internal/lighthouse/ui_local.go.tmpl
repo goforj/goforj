@@ -1,63 +1,18 @@
 package lighthouse
 
 import (
-	"bytes"
 	"embed"
-	"fmt"
-	"io"
+
+	"github.com/goforj/goforj/lighthouseui"
 )
 
-// uiFS retains the Project's bundle until its owner deliberately retires it.
+// uiFS retains the Project's dashboard until the owner retires its bundle.
 //
 //go:embed ui/dist/* ui/dist/assets/*
 var uiFS embed.FS
 
-// uiAssets keeps request readers independent of initialization order.
-var uiAssets = loadLocalUIAssets()
+// uiAssets keeps existing Project customizations on the same dashboard served by the router.
+var uiAssets = lighthouseui.Embedded(uiFS, "ui/dist")
 
-// lookupUIAsset selects the local bundle before any App-owned initializer runs.
-var lookupUIAsset = lookupLocalUIAsset
-
-// loadLocalUIAssets preserves the released root and immediate assets lookup scope.
-func loadLocalUIAssets() map[string][]byte {
-	assets := make(map[string][]byte)
-	for _, dir := range []string{"ui/dist", "ui/dist/assets"} {
-		entries, err := uiFS.ReadDir(dir)
-		if err != nil {
-			panic(err)
-		}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				continue
-			}
-			name := entry.Name()
-			data, err := uiFS.ReadFile(dir + "/" + name)
-			if err != nil {
-				panic(err)
-			}
-			if dir == "ui/dist/assets" {
-				name = "assets/" + name
-			}
-			assets[name] = data
-		}
-	}
-	return assets
-}
-
-// readAsset preserves local byte-oriented callers and their existing asset names.
-func readAsset(name string) ([]byte, error) {
-	data, ok := uiAssets[name]
-	if !ok {
-		return nil, fmt.Errorf("asset not found: %s", name)
-	}
-	return data, nil
-}
-
-// lookupLocalUIAsset gives each request its own reader position over the cached bytes.
-func lookupLocalUIAsset(name string) (io.WriterTo, error) {
-	data, err := readAsset(name)
-	if err != nil {
-		return nil, err
-	}
-	return bytes.NewReader(data), nil
-}
+// readAsset preserves byte-oriented callers in older Projects.
+var readAsset = uiAssets.ReadAsset

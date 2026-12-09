@@ -339,7 +339,7 @@ func (p *ProjectRenderer) syncLegacyGeneratedTemplates() error {
 			},
 			requires: []string{
 				`"/auth/dev-session"`,
-				`group.GET("/*"`,
+				`Mount(group)`,
 				"github.com/goforj/goforj/project",
 			},
 		},

@@ -15,7 +15,7 @@ import (
 	"github.com/goforj/goforj/project"
 )
 
-// TestLighthouseUIBundleIntegration verifies shared, local, and owner-selected bundles in a full rendered composition.
+// TestLighthouseUIBundleIntegration verifies stock and Project-owned bundles in a full rendered composition.
 func TestLighthouseUIBundleIntegration(t *testing.T) {
 	root := t.TempDir()
 	request := testkit.RenderProjectRequest{Config: project.Config{
@@ -63,17 +63,18 @@ func TestLighthouseUIBundleIntegration(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, ownerTest)); !os.IsNotExist(err) {
 		t.Fatalf("framework overwrote owner test path: %v", err)
 	}
-	shared := read(adapter)
-	if !strings.Contains(shared, "lighthouseui.Lookup") || strings.Contains(shared, "go:embed") {
-		t.Fatal("fresh Project does not delegate UI assets")
+	const server = "internal/lighthouse/server.go"
+	if _, err := os.Stat(filepath.Join(root, adapter)); !os.IsNotExist(err) {
+		t.Fatal("fresh Project received a UI adapter")
+	}
+	if !strings.Contains(read(server), "lighthouseui.Mount(group)") {
+		t.Fatal("missing stock mount")
 	}
 	fixture, err := os.ReadFile(filepath.Join("testdata", "lighthouse-ui", "ui_contract_test.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	write("internal/lighthouse/framework_ui_contract_test.go", string(fixture))
-	ownerSource := "package lighthouse\n\n// Owner test helpers keep the byte-oriented signature across both bundles.\nvar _ func(string) ([]byte, error) = readAsset\n"
-	write(ownerTest, ownerSource)
 	verify()
 	bundleFiles := map[string]string{
 		"index.html":                `<html><head><script src='/lighthouse/assets/owner.js'></script><link rel="preload" href="/lighthouse/assets/owner.woff2"></head><body>owner-dashboard-marker</body></html>`,
@@ -88,8 +89,10 @@ func TestLighthouseUIBundleIntegration(t *testing.T) {
 	customSource := "package lighthouse\n\n// ownerDashboardMarker belongs to the application.\nconst ownerDashboardMarker = \"owner-dashboard-marker\"\n"
 	write("internal/lighthouse/ui_custom.go", customSource)
 	render()
+	ownerSource := "package lighthouse\n\n// Owner test helpers keep the byte-oriented signature across both bundles.\nvar _ func(string) ([]byte, error) = readAsset\n"
+	write(ownerTest, ownerSource)
 	local := read(adapter)
-	if !strings.Contains(local, "go:embed ui/dist/* ui/dist/assets/*") || strings.Contains(local, "lighthouseui.Lookup") {
+	if !strings.Contains(local, "go:embed ui/dist/* ui/dist/assets/*") || !strings.Contains(read(server), "uiAssets.Mount(group)") {
 		t.Fatal("legacy dashboard switched to shared assets")
 	}
 	verify()
@@ -102,47 +105,17 @@ func TestLighthouseUIBundleIntegration(t *testing.T) {
 			t.Fatalf("owner bundle changed: %s", name)
 		}
 	}
-	write("internal/lighthouse/ui_override.go", `package lighthouse
-import ("bytes"; "io")
-// init keeps explicit owner selection ahead of the generated default.
-func init() {
- fallback := lookupUIAsset
- lookupUIAsset = func(name string) (io.WriterTo, error) {
-  if name != "index.html" { return fallback(name) }
-  data, err := readAsset(name)
-  if err != nil { return nil, err }
-  return bytes.NewReader(bytes.Replace(data, []byte(ownerDashboardMarker), []byte("explicit-owner-dashboard"), 1)), nil
- }
-}
-`)
-	write("internal/lighthouse/ui_override_test.go", `package lighthouse
-import ("bytes"; "testing")
-// TestOwnerOverride checks initialization precedence in the compiled Project.
-func TestOwnerOverride(t *testing.T) {
- asset, err := lookupUIAsset("index.html")
- if err != nil { t.Fatal(err) }
- var body bytes.Buffer
- if _, err := asset.WriteTo(&body); err != nil || !bytes.Contains(body.Bytes(), []byte("explicit-owner-dashboard")) { t.Fatal("owner lookup lost precedence") }
-}
-`)
-	render()
-	verify()
 	archive := t.TempDir()
 	if err := os.Rename(filepath.Join(root, "internal/lighthouse/ui/dist"), filepath.Join(archive, "dist")); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ui_override.go", "ui_override_test.go"} {
-		if err := os.Rename(filepath.Join(root, "internal/lighthouse", name), filepath.Join(archive, name)); err != nil {
-			t.Fatal(err)
-		}
-	}
 	render()
 	verify()
-	if read(adapter) != shared || read(ownerTest) != ownerSource || read("internal/lighthouse/ui_custom.go") != customSource {
+	if !strings.Contains(read(adapter), "lighthouseui.ReadAsset") || !strings.Contains(read(server), "lighthouseui.Mount(group)") || read(ownerTest) != ownerSource || read("internal/lighthouse/ui_custom.go") != customSource {
 		t.Fatal("retirement changed owner files or failed to select shared assets")
 	}
 	render()
-	if read(adapter) != shared {
+	if !strings.Contains(read(adapter), "lighthouseui.ReadAsset") || !strings.Contains(read(server), "lighthouseui.Mount(group)") {
 		t.Fatal("shared rerender changed the adapter")
 	}
 	if _, err := os.Stat(filepath.Join(root, "internal/lighthouse/ui/dist")); !os.IsNotExist(err) {

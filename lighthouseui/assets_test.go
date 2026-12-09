@@ -3,94 +3,51 @@ package lighthouseui
 import (
 	"bytes"
 	"errors"
-	"io"
 	"io/fs"
 	"testing"
+	"testing/fstest"
 )
 
-// TestLookupMatchesCompiledAssets verifies every served file retains its compiled bytes.
-func TestLookupMatchesCompiledAssets(t *testing.T) {
-	for name := range assets {
-		asset, err := Lookup(name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var body bytes.Buffer
-		n, err := asset.WriteTo(&body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want, err := files.ReadFile("dist/" + name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if n != int64(len(want)) || !bytes.Equal(body.Bytes(), want) {
-			t.Fatalf("asset %s differs from compiled output", name)
+// TestEmbeddedBundle keeps the released asset scope and byte-oriented owner customizations.
+func TestEmbeddedBundle(t *testing.T) {
+	files := fstest.MapFS{
+		"dist/index.html":                {Data: []byte("local")},
+		"dist/.root-hidden":              {Data: []byte("root")},
+		"dist/assets/.direct":            {Data: []byte("direct")},
+		"dist/assets/nested/private.txt": {Data: []byte("private")},
+	}
+	bundle := Embedded(files, "dist")
+	for _, name := range []string{"index.html", ".root-hidden", "assets/.direct"} {
+		data, err := bundle.ReadAsset(name)
+		if err != nil || !bytes.Equal(data, files["dist/"+name].Data) {
+			t.Fatalf("%s: %q, %v", name, data, err)
 		}
 	}
-	for _, name := range []string{"", "missing.js", "../dist/index.html", "/index.html", "dist/index.html", "assets/../index.html"} {
-		if _, err := Lookup(name); !errors.Is(err, fs.ErrNotExist) {
-			t.Errorf("Lookup(%q) error = %v", name, err)
-		}
+	if _, err := bundle.ReadAsset("assets/nested/private.txt"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("nested asset visible")
 	}
-}
-
-// assetWriter exercises write failures without modifying the immutable input.
-type assetWriter struct{ err error }
-
-// Write simulates a failed or short destination write.
-func (w assetWriter) Write(p []byte) (int, error) { return 0, w.err }
-
-// TestAssetWriteFailures preserves writer errors and detects incomplete writes.
-func TestAssetWriteFailures(t *testing.T) {
-	asset, err := Lookup("index.html")
-	if err != nil {
-		t.Fatal(err)
+	data, _ := bundle.ReadAsset("index.html")
+	data[0] = 'L'
+	if string(bundle["index.html"]) != "Local" {
+		t.Fatal("lost local byte mutation")
 	}
-	failed := errors.New("write failed")
-	for _, want := range []error{failed, io.ErrShortWrite} {
-		writer := assetWriter{err: failed}
-		if want == io.ErrShortWrite {
-			writer.err = nil
-		}
-		if n, err := asset.WriteTo(writer); n != 0 || !errors.Is(err, want) {
-			t.Errorf("WriteTo = %d, %v; want 0, %v", n, err, want)
-		}
+	if got := testing.AllocsPerRun(100, func() { _, _ = bundle.ReadAsset("index.html") }); got != 0 {
+		t.Fatalf("asset lookup allocated %v times", got)
 	}
 }
 
-// TestAssetLookupAndWriteDoNotAllocate guards the request path against full asset copies.
-func TestAssetLookupAndWriteDoNotAllocate(t *testing.T) {
-	if got := testing.AllocsPerRun(100, func() {
-		asset, err := Lookup("index.html")
-		if err != nil {
-			panic(err)
-		}
-		if _, err := asset.WriteTo(io.Discard); err != nil {
-			panic(err)
-		}
-	}); got != 0 {
-		t.Fatalf("allocations per asset request = %v, want 0", got)
-	}
-}
-
-// TestAssetConcurrentWrites verifies that a cached writer has no shared cursor across requests.
-func TestAssetConcurrentWrites(t *testing.T) {
-	asset, err := Lookup("index.html")
+// TestReadAssetCompatibility keeps callers from modifying the stock dashboard through a returned slice.
+func TestReadAssetCompatibility(t *testing.T) {
+	first, err := ReadAsset("index.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := files.ReadFile("dist/index.html")
-	if err != nil {
-		t.Fatal(err)
+	first[0] ^= 1
+	second, err := ReadAsset("index.html")
+	if err != nil || first[0] == second[0] {
+		t.Fatal("stock contents mutated")
 	}
-	for range 16 {
-		t.Run("request", func(t *testing.T) {
-			t.Parallel()
-			var body bytes.Buffer
-			if n, err := asset.WriteTo(&body); err != nil || n != int64(len(want)) || !bytes.Equal(body.Bytes(), want) {
-				t.Fatalf("concurrent response = %d bytes, %v", n, err)
-			}
-		})
+	if _, err := ReadAsset("missing"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing asset: %v", err)
 	}
 }

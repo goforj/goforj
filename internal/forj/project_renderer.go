@@ -202,6 +202,7 @@ type templateRenderConfig struct {
 	Resources                   resourceRenderValues
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
+	LocalLighthouseUI           bool
 	LocalKongHelp               bool
 	App                         project.App
 	AppEnvPrefix                string
@@ -4139,6 +4140,13 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 		value = p.workspace.templateDataForApp(&config, project.DefaultApp())
 	}
 	if config, ok := value.(templateRenderConfig); ok {
+		if tmpl == "internal/lighthouse/server.go.tmpl" {
+			local, err := p.workspace.hasLocalLighthouseBundle()
+			if err != nil {
+				return nil, err
+			}
+			config.LocalLighthouseUI = local
+		}
 		if tmpl == "wire/app.go.tmpl" || tmpl == "internal/cmd/preboot.go.tmpl" {
 			localKongHelp, err := p.workspace.hasLocalKongHelp()
 			if err != nil {

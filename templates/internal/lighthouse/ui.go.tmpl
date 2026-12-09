@@ -1,23 +1,6 @@
 package lighthouse
 
-import (
-	"bytes"
+import "github.com/goforj/goforj/lighthouseui"
 
-	"github.com/goforj/goforj/lighthouseui"
-)
-
-// lookupUIAsset can be replaced during initialization by an App-owned UI bundle.
-var lookupUIAsset = lighthouseui.Lookup
-
-// readAsset preserves byte-oriented callers while HTTP responses use lookupUIAsset directly.
-func readAsset(name string) ([]byte, error) {
-	asset, err := lighthouseui.Lookup(name)
-	if err != nil {
-		return nil, err
-	}
-	var body bytes.Buffer
-	if _, err := asset.WriteTo(&body); err != nil {
-		return nil, err
-	}
-	return body.Bytes(), nil
-}
+// readAsset preserves byte-oriented callers after the Project retires its local bundle.
+var readAsset = lighthouseui.ReadAsset

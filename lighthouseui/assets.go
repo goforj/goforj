@@ -1,26 +1,36 @@
-// Package lighthouseui provides the compiled Lighthouse console assets.
+// Package lighthouseui serves the embedded Lighthouse dashboard on a web router group.
 package lighthouseui
 
 import (
+	"bytes"
 	"embed"
-	"fmt"
-	"io"
 	"io/fs"
+	"net/http"
+	"path"
+	"strings"
+	"sync"
+
+	"github.com/goforj/web"
 )
 
-// files embeds only the compiled UI, keeping renderer templates out of App binaries.
+// files keeps the stock dashboard in the framework module.
 //
 //go:embed dist/* dist/assets/*
 var files embed.FS
 
-// assets caches file contents once so requests reuse the embedded bytes.
-var assets = loadAssets()
+// stock loads the dashboard once and only for Apps that use the framework bundle.
+var stock = sync.OnceValue(func() Bundle { return Embedded(files, "dist") })
 
-// loadAssets prepares the same root and assets entries served by generated consoles.
-func loadAssets() map[string]io.WriterTo {
-	result := make(map[string]io.WriterTo)
-	for _, dir := range []string{"dist", "dist/assets"} {
-		entries, err := files.ReadDir(dir)
+// Bundle holds the dashboard files available to the browser. Customize local
+// entries during initialization, before the HTTP server starts.
+type Bundle map[string][]byte
+
+// Embedded loads root files and immediate assets from a compiled dashboard.
+// It panics if the embedded build is incomplete or unreadable.
+func Embedded(files fs.FS, root string) Bundle {
+	bundle := make(Bundle)
+	for _, prefix := range []string{"", "assets/"} {
+		entries, err := fs.ReadDir(files, path.Join(root, prefix))
 		if err != nil {
 			panic(err)
 		}
@@ -28,41 +38,62 @@ func loadAssets() map[string]io.WriterTo {
 			if entry.IsDir() {
 				continue
 			}
-			name := entry.Name()
-			data, err := files.ReadFile(dir + "/" + name)
+			name := prefix + entry.Name()
+			data, err := fs.ReadFile(files, path.Join(root, name))
 			if err != nil {
 				panic(err)
 			}
-			if dir == "dist/assets" {
-				name = "assets/" + name
-			}
-			result[name] = &asset{data: data}
+			bundle[name] = data
 		}
 	}
-	return result
+	return bundle
 }
 
-// asset holds immutable compiled UI contents shared by all requests.
-type asset struct {
-	data []byte
+// ReadAsset returns a private copy for older Project code that reads the stock dashboard.
+func ReadAsset(name string) ([]byte, error) {
+	data, err := stock().ReadAsset(name)
+	return bytes.Clone(data), err
 }
 
-// WriteTo writes the cached asset without copying its full contents per request.
-func (a *asset) WriteTo(w io.Writer) (int64, error) {
-	n, err := w.Write(a.data)
-	if n < len(a.data) && err == nil {
-		err = io.ErrShortWrite
-	}
-	return int64(n), err
-}
-
-// Lookup finds an asset relative to the UI root.
-// The returned writer reuses immutable cached contents and supports concurrent calls.
-// Missing assets return an error matching fs.ErrNotExist.
-func Lookup(name string) (io.WriterTo, error) {
-	data, ok := assets[name]
+// ReadAsset returns the underlying bytes so existing local dashboard customizations keep working.
+func (b Bundle) ReadAsset(name string) ([]byte, error) {
+	data, ok := b[name]
 	if !ok {
-		return nil, fmt.Errorf("asset not found: %s: %w", name, fs.ErrNotExist)
+		return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrNotExist}
 	}
 	return data, nil
+}
+
+// Mount serves the stock dashboard on the Lighthouse router group.
+func Mount(group web.Router) {
+	stock().Mount(group)
+}
+
+// Mount serves a Project's dashboard on the Lighthouse router group.
+// The explicit asset route keeps missing files out of the SPA fallback.
+func (b Bundle) Mount(group web.Router) {
+	index := func(r web.Context) error {
+		data, err := b.ReadAsset("index.html")
+		if err != nil {
+			return err
+		}
+		return r.Blob(http.StatusOK, "text/html; charset=utf-8", data)
+	}
+	group.GET("", index)
+	group.GET("/assets/*", func(r web.Context) error {
+		name := strings.TrimPrefix(r.Param("*"), "/")
+		data, ok := b["assets/"+name]
+		if !ok {
+			return r.NoContent(http.StatusNotFound)
+		}
+		contentType := ""
+		switch {
+		case strings.HasSuffix(name, ".css"):
+			contentType = "text/css"
+		case strings.HasSuffix(name, ".js"):
+			contentType = "text/javascript"
+		}
+		return r.Blob(http.StatusOK, contentType, data)
+	})
+	group.GET("/*", index)
 }

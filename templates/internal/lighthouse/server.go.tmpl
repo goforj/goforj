@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 	"gopkg.in/yaml.v3"
 	"hash/fnv"
-	"io"
 	"log"
 	"net/http"
 	"os"
@@ -22,6 +21,9 @@ import (
 	"time"
 	"{{.GoModuleName}}/internal/inspects"
 	"{{.GoModuleName}}/internal/runtime"
+{{- if not .LocalLighthouseUI }}
+	"github.com/goforj/goforj/lighthouseui"
+{{- end }}
 	"github.com/goforj/goforj/project"
 )
 
@@ -82,14 +84,6 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 	if baseURL == "" {
 		baseURL = "http://localhost:3000"
 	}
-
-	group.GET("", func(r web.Context) error {
-		return serveIndex(r, config)
-	})
-
-	group.GET("/assets/*", func(r web.Context) error {
-		return serveAssets(r)
-	})
 
 	group.POST("/auth", func(r web.Context) error {
 		var req struct {
@@ -353,9 +347,11 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 		return handleDevwatchWS(r, conn, hub)
 	})
 
-	group.GET("/*", func(r web.Context) error {
-		return serveIndex(r, config)
-	})
+{{- if .LocalLighthouseUI }}
+	uiAssets.Mount(group)
+{{- else }}
+	lighthouseui.Mount(group)
+{{- end }}
 }
 
 func authorizeWebRequest(r web.Context, token string) bool {
@@ -740,44 +736,4 @@ func handleDevwatchWS(r web.Context, conn web.WebSocketConn, hub *Hub) error {
 		}
 		hub.RecordDevwatch(payload.Line)
 	}
-}
-
-// serveIndex returns the embedded dev console UI.
-// serveIndex renders the main dev console SPA.
-func serveIndex(r web.Context, config ServerConfig) error {
-	data, err := lookupUIAsset("index.html")
-	if err != nil {
-		return err
-	}
-	return writeAsset(r, "text/html; charset=utf-8", data)
-}
-
-// serveAssets serves the dashboard files referenced by its index.
-func serveAssets(r web.Context) error {
-	path := strings.TrimPrefix(r.Param("*"), "/")
-	if path == "" {
-		return r.NoContent(http.StatusNotFound)
-	}
-	data, err := lookupUIAsset("assets/" + path)
-	if err != nil {
-		return r.NoContent(http.StatusNotFound)
-	}
-	contentType := ""
-	if strings.HasSuffix(path, ".css") {
-		contentType = "text/css"
-	} else if strings.HasSuffix(path, ".js") {
-		contentType = "text/javascript"
-	}
-	return writeAsset(r, contentType, data)
-}
-
-// writeAsset preserves Blob response headers while writing immutable asset contents.
-func writeAsset(r web.Context, contentType string, asset io.WriterTo) error {
-	writer := r.ResponseWriter()
-	if writer.Header().Get("Content-Type") == "" {
-		writer.Header().Set("Content-Type", contentType)
-	}
-	writer.WriteHeader(http.StatusOK)
-	_, err := asset.WriteTo(writer)
-	return err
 }
