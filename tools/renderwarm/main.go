@@ -18,7 +18,6 @@ import (
 	_ "github.com/goforj/events/eventscore"
 	_ "github.com/goforj/feature"
 	_ "github.com/goforj/goforj/makecmd"
-	_ "github.com/goforj/goforj/makecmd/modelcmd"
 	_ "github.com/goforj/httpclient"
 	_ "github.com/goforj/mail"
 	_ "github.com/goforj/metrics"

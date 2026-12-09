@@ -71,6 +71,29 @@ func TestIsolatedSQLiteConnectionsOwnOnePool(t *testing.T) {
 	})
 }
 
+// TestDefaultSQLUsesSelectedPool verifies that schema inspection shares the App's connection lifetime.
+func TestDefaultSQLUsesSelectedPool(t *testing.T) {
+	connections := NewIsolatedSQLiteConnections(t.TempDir(), "app")
+	t.Cleanup(func() { _ = connections.Close(context.Background()) })
+	conn, err := connections.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := conn.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db, dialect, err := connections.DefaultSQL(); err != nil || db != want || dialect != "sqlite" {
+		t.Fatalf("DefaultSQL returned pool %p, dialect %q, error %v", db, dialect, err)
+	}
+	if err := connections.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if db, dialect, err := connections.DefaultSQL(); err == nil || db != nil || dialect != "" {
+		t.Fatalf("closed registry returned pool %p, dialect %q, error %v", db, dialect, err)
+	}
+}
+
 // TestIsolatedSQLiteRequiresOwnedRoot prevents a relative path from opening a database.
 func TestIsolatedSQLiteRequiresOwnedRoot(t *testing.T) {
 	connections := NewIsolatedSQLiteConnections("", "app")

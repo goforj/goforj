@@ -10,6 +10,8 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 New Apps import the built-in generators from the framework. The selected App still owns the generated controllers, commands, models, and registrations. Commands such as `forj admin make:controller invoices` and their flags work as before.
 
+The generated `RootCmd` embeds `MakeCommands` alongside the App-owned `Commands`. Existing field access such as `root.MakeControllerCmd` still works. If your code constructs `RootCmd` directly, pass `NewMakeCommands(...)` as the second argument to `NewRootCmd` and remove the individual maker arguments. Pass the App's database connections to `NewMakeCommands` when the App enables a database. In a keyed `RootCmd` literal, set the `MakeCommands` field to the group instead of setting individual maker fields on the root.
+
 #### Remove the local `internal/makecmd` package
 
 From the Project root, check for local edits and render with the new CLI.
@@ -27,7 +29,7 @@ If the directory remains, find consumers of the old package.
 rg -n -F "$(go list -m)/internal/makecmd" --glob '*.go' .
 ```
 
-For code that uses a built-in maker, switch the import to `github.com/goforj/goforj/makecmd`. The database-backed model maker lives in `github.com/goforj/goforj/makecmd/modelcmd`. Run `forj render` again after updating App-owned callers. It regenerates `wire_gen.go` and can now retire the unused package.
+For code that uses a built-in maker, switch the import to `github.com/goforj/goforj/makecmd`. This includes the model maker. If you construct it yourself, pass `connections.DefaultSQL` to `makecmd.NewModelCmd`. Run `forj render` again after updating App-owned callers. It regenerates `wire_gen.go` and can now retire the unused package.
 
 If render reports a customized or unrecognized file, compare the local package with the scaffold from your previous CLI. Restore stock content for changes you intend to discard. To keep custom behavior, move the package to a Project-owned path such as `internal/custommakers`, update references to its old import path, and give your custom command a distinct CLI name. Register it in `app/commands.go` and `app/wire/inject_cmd_app.go`, or the corresponding files under `app/<name>/` for a named App. Rerun `forj render`.
 

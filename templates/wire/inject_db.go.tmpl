@@ -5,7 +5,6 @@ package wire
 
 import (
 	"{{.GoModuleName}}/internal/resources/database"
-	"github.com/goforj/goforj/makecmd/modelcmd"
 	"{{.GoModuleName}}/migrations"
 
 	"github.com/goforj/wire"
@@ -14,8 +13,6 @@ import (
 // databaseSet is a wire set that provides the database connection.
 var databaseSet = wire.NewSet(
 	database.NewConnections,
-	wire.Bind(new(modelcmd.Connections), new(*database.Connections)),
-	modelcmd.NewModelCmd,
 	migrations.NewMigrateCmd,
 	migrations.NewMigrateRollbackCmd,
 	repositorySet,

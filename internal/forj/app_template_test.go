@@ -674,15 +674,19 @@ func TestCommandMetadataLivesInSignatures(t *testing.T) {
 	}
 	source := string(content)
 
+	makers, err := os.ReadFile(filepath.Join(filepath.Dir(templatePath), "make_commands.go.tmpl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Command", "Controller", "Event", "Job", "Migration", "Model", "Queue", "Schedule", "Subscriber"} {
+		field := "Make" + name + "Cmd makecmd." + name + "Cmd `cmd:\"\"`"
+		if !strings.Contains(string(makers), field) {
+			t.Fatalf("maker group omitted %q", field)
+		}
+	}
+
 	for _, snippet := range []string{
-		`MakeCommandCmd    makecmd.CommandCmd    ` + "`cmd:\"\"`",
-		`MakeControllerCmd makecmd.ControllerCmd ` + "`cmd:\"\"`",
-		`MakeEventCmd makecmd.EventCmd ` + "`cmd:\"\"`",
-		`MakeJobCmd       makecmd.JobCmd       ` + "`cmd:\"\"`",
-		`MakeMigrationCmd makecmd.MigrationCmd ` + "`cmd:\"\"`",
-		`MakeQueueCmd makecmd.QueueCmd ` + "`cmd:\"\"`",
-		`MakeScheduleCmd makecmd.ScheduleCmd ` + "`cmd:\"\"`",
-		`MakeSubscriberCmd makecmd.SubscriberCmd ` + "`cmd:\"\"`",
+		"\n\tMakeCommands\n",
 		`TestEventPipelineCmd cmd.TestEventPipelineCmd ` + "`cmd:\"\"`",
 		`BenchmarkRunCmd    jobs.BenchmarkRunCmd    ` + "`cmd:\"\"`",
 		`ExampleHelloJobCmd jobs.ExampleHelloJobCmd ` + "`cmd:\"\"`",

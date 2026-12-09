@@ -11,7 +11,6 @@ import (
 {{- end }}
 {{- end }}
 	"{{.GoModuleName}}/internal/jobs"
-	"github.com/goforj/goforj/makecmd"
 )
 
 // jobSet is a wire set that provides the queue worker and its dependencies.
@@ -32,6 +31,4 @@ var jobSet = wire.NewSet(
 {{- end }}
 	jobs.NewWorker,
 	jobs.NewWorkerCmd,
-	makecmd.NewJobCmd,
-	makecmd.NewQueueCmd,
 )

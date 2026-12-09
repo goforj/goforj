@@ -609,7 +609,7 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 			key: project.ComponentEvents,
 			appMarkers: []primitiveTemplateMarker{
 				{path: "wire/app.go.tmpl", token: "func (a *App) Events() *eventbus.Manager"},
-				{path: "app/root_cmd.go.tmpl", token: "MakeEventCmd makecmd.EventCmd"},
+				{path: "app/make_commands.go.tmpl", token: "MakeEventCmd makecmd.EventCmd"},
 				{path: "wire/inject_managers.go.tmpl", token: "func provideEventManager("},
 				{path: "wire/inject_http.go.tmpl", token: "for _, check := range events.ReadinessChecks()"},
 			},
@@ -804,12 +804,11 @@ func testEventCommandProjection(t *testing.T) {
 			assertFormattedGoTemplate(t, "wire/inject_cmd.go.tmpl", wiring)
 			assertTemplateMarker(t, "app/root_cmd.go.tmpl", root, "TestEventPipelineCmd", test.wantRootPipeline)
 			assertTemplateMarker(t, "wire/inject_cmd.go.tmpl", wiring, "cmd.NewTestEventPipelineCmd,", test.wantPipelineProvider)
+			makers := renderSharedTemplate(t, "app/make_commands.go.tmpl", data)
 			for _, marker := range []string{"MakeEventCmd", "MakeSubscriberCmd"} {
-				assertTemplateMarker(t, "app/root_cmd.go.tmpl", root, marker, true)
+				assertTemplateMarker(t, "app/make_commands.go.tmpl", makers, marker, true)
 			}
-			for _, marker := range []string{"makecmd.NewEventCmd,", "makecmd.NewSubscriberCmd,"} {
-				assertTemplateMarker(t, "wire/inject_cmd.go.tmpl", wiring, marker, true)
-			}
+			assertTemplateMarker(t, "wire/inject_cmd.go.tmpl", wiring, ".NewMakeCommands,", true)
 			for _, marker := range []string{"GeneratedEventCommands", "NewGeneratedEventCommands"} {
 				assertTemplateMarker(t, "app/root_cmd.go.tmpl", root, marker, false)
 				assertTemplateMarker(t, "wire/inject_cmd.go.tmpl", wiring, marker, false)

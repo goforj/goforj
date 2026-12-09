@@ -42,7 +42,7 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/cache/driver/rediscache":                       "v0.6.0",
 	"github.com/goforj/cache/driver/sqlcore":                          "v0.6.0",
 	"github.com/goforj/cache/driver/sqlitecache":                      "v0.6.0",
-	"github.com/goforj/goforj":                                        "v0.45.6-0.20261209092753-ae965e9d8a6d",
+	"github.com/goforj/goforj":                                        "v0.45.6-0.20261209094404-199c0f19e420",
 	"github.com/goforj/console":                                       "v0.2.0",
 	"github.com/goforj/crypt":                                         "v1.2.0",
 	"github.com/goforj/env/v2":                                        "v2.6.1",

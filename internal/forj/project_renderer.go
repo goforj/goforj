@@ -3098,6 +3098,7 @@ func (p *ProjectRenderer) appFrameworkMappings(app project.App) []templateMappin
 	wireDir := projectlayout.WireDir(".", app)
 	mappings := []templateMapping{
 		mapTemplateTo(projectlayout.AppLauncherTemplate, projectlayout.Entrypoint(".", app)),
+		mapTemplateTo("app/make_commands.go.tmpl", filepath.Join(appDir, "make_commands.go")),
 		mapTemplateTo("app/root_cmd.go.tmpl", filepath.Join(appDir, "root_cmd.go")),
 		mapTemplateTo("wire/app.go.tmpl", filepath.Join(wireDir, "app.go")),
 		mapTemplateTo("wire/app_test.go.tmpl", filepath.Join(wireDir, "app_test.go")),

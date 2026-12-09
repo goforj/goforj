@@ -19,7 +19,7 @@ import (
 	"github.com/goforj/env/v2"
 	"github.com/goforj/str/v2"
 	"gorm.io/gorm"
- "github.com/goforj/goforj/makecmd/modelcmd"
+ "github.com/goforj/goforj/makecmd"
 	appdb "{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Metrics }}
@@ -30,13 +30,13 @@ import (
 const relationshipConfigFilename = ".db-relationships.yaml"
 
 // newModelGenCmd builds a ModelCmd with a temp module and optional config.
-func newModelGenCmd(t *testing.T, config string) (string, *modelcmd.ModelCmd) {
+func newModelGenCmd(t *testing.T, config string) (string, *makecmd.ModelCmd) {
 	t.Helper()
 	tempDir := t.TempDir()
 	restore := withTempModule(t, tempDir, "example.com/testmod")
 	t.Cleanup(restore)
 
-	cmd := modelcmd.NewModelCmd(appdb.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil)))
+	cmd := makecmd.NewModelCmd(appdb.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil)).DefaultSQL)
 	cmd.Output = filepath.Join(tempDir, "internal", "models")
 	if config != "" {
 		configPath := filepath.Join(tempDir, relationshipConfigFilename)
@@ -49,7 +49,7 @@ func newModelGenCmd(t *testing.T, config string) (string, *modelcmd.ModelCmd) {
 }
 
 // runModelGen executes model generation for the provided tables.
-func runModelGen(t *testing.T, cmd *modelcmd.ModelCmd, tables ...string) {
+func runModelGen(t *testing.T, cmd *makecmd.ModelCmd, tables ...string) {
 	t.Helper()
 	for _, table := range tables {
 		cmd.Table = table

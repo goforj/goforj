@@ -144,7 +144,7 @@ generated_version_for_module() {
 
 override_version_for_module() {
   case "$1" in
-    github.com/goforj/goforj) echo "v0.45.6-0.20261209092753-ae965e9d8a6d" ;;
+    github.com/goforj/goforj) echo "v0.45.6-0.20261209094404-199c0f19e420" ;;
     google.golang.org/grpc) echo "v1.83.2" ;;
     github.com/andybalholm/brotli) echo "v1.2.7" ;;
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
@@ -220,7 +220,7 @@ if [[ ! -s "$go_files_file" ]]; then
 fi
 
 # Model hooks add imports when a user runs make:model after the initial render.
-echo "makecmd/modelcmd/make_model_cmd.go" >> "$go_files_file"
+echo "makecmd/make_model_cmd.go" >> "$go_files_file"
 
 : > "$raw_imports_file"
 while IFS= read -r path; do
@@ -254,7 +254,6 @@ done < "$go_files_file"
     | grep -E '^(charm\.land|github\.com|go\.opentelemetry\.io|golang\.org/x|gorm\.io|gopkg\.in)/[A-Za-z0-9._/~+-]+(/[A-Za-z0-9._/~+-]+)*$' \
     | grep -Ev '^github\.com/goforj/goforj(/|$)'
   echo "github.com/goforj/goforj/makecmd"
-  echo "github.com/goforj/goforj/makecmd/modelcmd"
   # Feature managers are generated from Go source templates outside the .tmpl inventory.
   echo "github.com/goforj/feature"
   echo "github.com/fsnotify/fsnotify"
