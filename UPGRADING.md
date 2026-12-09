@@ -2,6 +2,8 @@
 
 Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) for the upgrade workflow. Review the release notes for every version you adopt and use the copy of this file at your target tag.
 
+When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
+
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
 ## Unreleased

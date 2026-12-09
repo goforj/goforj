@@ -1,4 +1,4 @@
-package konghelp
+package clihelp
 
 import (
 	"fmt"
@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/str/v2"
 	"github.com/goforj/console"
+	"github.com/goforj/str/v2"
 )
 
 // sectionHeader centralizes section styling so all formatter variants stay visually consistent.

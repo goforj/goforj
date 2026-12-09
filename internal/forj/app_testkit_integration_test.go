@@ -26,8 +26,17 @@ func TestRenderedAppTestkit(t *testing.T) {
 			t.Fatalf("%s %v: %v\n%s", filepath.Base(executable), args, err, output)
 		}
 	}
+	repository, err := testkit.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run(dir, "go", "mod", "init", "example.com/app-testkit")
+	run(dir, "go", "mod", "edit", "-replace=github.com/goforj/goforj="+repository)
 	run(root, forj, "new", "--no-interaction", "--name=Testkit", "--module=example.com/app-testkit",
-		"--path="+dir, "--components=web_api,metrics", "--atlas=skip")
+		"--path="+dir, "--components=web_api,metrics", "--atlas=skip", "--allow-non-empty")
 	run(dir, forj, "make:app", "admin", "--components", "web-api,database-sqlite")
 
 	copyAppTestkitFixture(t, dir, "routes.go", "app/admin/routes.go")

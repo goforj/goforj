@@ -1,4 +1,4 @@
-package konghelp
+package clihelp
 
 import (
 	"os"
@@ -7,11 +7,11 @@ import (
 )
 
 const (
-	// formatFramework keeps formatter string comparisons aligned with project HelpFormat values.
+	// formatFramework keeps formatter string comparisons aligned with project.HelpFormatFramework.
 	formatFramework = "framework"
-	// formatExternalCLI keeps formatter string comparisons aligned with project HelpFormat values.
+	// formatExternalCLI keeps formatter string comparisons aligned with project.HelpFormatExternalCLI.
 	formatExternalCLI = "external_cli"
-	// formatGuided keeps formatter string comparisons aligned with project HelpFormat values.
+	// formatGuided keeps formatter string comparisons aligned with project.HelpFormatGuided.
 	formatGuided = "guided"
 )
 

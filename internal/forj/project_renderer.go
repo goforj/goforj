@@ -38,6 +38,7 @@ import (
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/schema/migrationfile"
 	"github.com/goforj/goforj/templates"
+	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
 )
@@ -153,6 +154,7 @@ type ProjectRenderer struct {
 	wire                    wireTool
 	removeLegacyQueueDriver bool
 	writeEnvironmentFile    func(string, []byte, fs.FileMode) error
+	configureModule         func(*ProjectRenderer) error
 	tidyModule              func(*ProjectRenderer) error
 	generateWire            func(*ProjectRenderer) error
 	inspection              *frameworkRenderInventory
@@ -200,6 +202,7 @@ type templateRenderConfig struct {
 	Resources                   resourceRenderValues
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
+	LocalKongHelp               bool
 	App                         project.App
 	AppEnvPrefix                string
 	AppPackageName              string
@@ -341,6 +344,7 @@ func NewProjectRenderer(logger *logger.AppLogger) *ProjectRenderer {
 		stats:                &renderStats{},
 		writeEnvironmentFile: writeFileAtomically,
 	}
+	renderer.configureModule = (*ProjectRenderer).applyModuleReplaces
 	renderer.tidyModule = (*ProjectRenderer).goModTidy
 	renderer.generateWire = (*ProjectRenderer).runWireGenerate
 	return renderer
@@ -359,6 +363,9 @@ func (p *ProjectRenderer) beginRenderInvocation(root string) error {
 	}
 	if err := envcontract.ValidateMigration(workspace.root); err != nil {
 		return err
+	}
+	if _, err := workspace.hasLocalKongHelp(); err != nil {
+		return fmt.Errorf("inspect local CLI help: %w", err)
 	}
 	p.workspace = workspace
 	p.stats = &renderStats{}
@@ -624,14 +631,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/monitoring/poll_cmd.go.tmpl",
 				"internal/monitoring/push_trigger_cmd.go.tmpl",
 				"internal/monitoring/test_poll_loop_cmd.go.tmpl",
-				"internal/konghelp/help_doc.go.tmpl",
-				"internal/konghelp/help.go.tmpl",
-				"internal/konghelp/help_framework.go.tmpl",
-				"internal/konghelp/help_external.go.tmpl",
-				"internal/konghelp/help_guided.go.tmpl",
-				"internal/konghelp/help_render.go.tmpl",
-				"internal/konghelp/help_parse_error.go.tmpl",
-				"internal/konghelp/help_preview.go.tmpl",
 				"internal/cmd/default_launch.go.tmpl",
 				"internal/cmd/default_launch_test.go.tmpl",
 				"internal/cmd/env_defaults.go.tmpl",
@@ -1204,7 +1203,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	}
 
 	// Run go mod tidy to ensure all dependencies are downloaded
-	if err := p.timeRenderStage("applyModuleReplaces", p.applyModuleReplaces); err != nil {
+	if err := p.timeRenderStage("applyModuleReplaces", func() error { return p.configureModule(p) }); err != nil {
 		return fmt.Errorf("apply module replaces: %w", err)
 	}
 
@@ -3358,7 +3357,7 @@ func coreModulesNeedingSync(path string, desired []string) ([]string, int, error
 			continue
 		}
 		current, required := state.requires[module]
-		if state.replaces[module] && required {
+		if required && (state.replaces[module] || state.replaces[module+"@"+current]) {
 			skipped++
 			continue
 		}
@@ -3376,74 +3375,27 @@ type goModModuleState struct {
 	replaces map[string]bool
 }
 
-// readGoModModuleState reads only the directives needed for dependency sync so render does not pay module graph resolution cost.
+// readGoModModuleState reads the owner's selections without resolving the module graph.
 func readGoModModuleState(path string) (goModModuleState, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return goModModuleState{}, err
 	}
-	state := goModModuleState{
-		requires: map[string]string{},
-		replaces: map[string]bool{},
+	manifest, err := modfile.Parse(path, data, nil)
+	if err != nil {
+		return goModModuleState{}, err
 	}
-	mode := ""
-	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := strings.TrimSpace(stripGoModLineComment(line))
-		if trimmed == "" {
-			continue
-		}
-		if mode != "" {
-			if trimmed == ")" {
-				mode = ""
-				continue
-			}
-			recordGoModDirective(&state, mode, trimmed)
-			continue
-		}
-		switch {
-		case trimmed == "require (":
-			mode = "require"
-		case trimmed == "replace (":
-			mode = "replace"
-		case strings.HasPrefix(trimmed, "require "):
-			recordGoModDirective(&state, "require", str.Of(trimmed).TrimPrefix("require ").Trim().String())
-		case strings.HasPrefix(trimmed, "replace "):
-			recordGoModDirective(&state, "replace", str.Of(trimmed).TrimPrefix("replace ").Trim().String())
-		}
+	state := goModModuleState{
+		requires: make(map[string]string, len(manifest.Require)),
+		replaces: make(map[string]bool, len(manifest.Replace)),
+	}
+	for _, requirement := range manifest.Require {
+		state.requires[requirement.Mod.Path] = requirement.Mod.Version
+	}
+	for _, replacement := range manifest.Replace {
+		state.replaces[replacement.Old.String()] = true
 	}
 	return state, nil
-}
-
-// recordGoModDirective stores minimal require and replace metadata because local replaces intentionally override pinned versions.
-func recordGoModDirective(state *goModModuleState, directive string, line string) {
-	fields := strings.Fields(line)
-	if len(fields) == 0 {
-		return
-	}
-	switch directive {
-	case "require":
-		if len(fields) >= 2 {
-			state.requires[fields[0]] = fields[1]
-		}
-	case "replace":
-		before, _, ok := strings.Cut(line, "=>")
-		if !ok {
-			return
-		}
-		fields = strings.Fields(before)
-		if len(fields) > 0 {
-			state.replaces[fields[0]] = true
-		}
-	}
-}
-
-// stripGoModLineComment lets the lightweight parser ignore inline comments without pulling in a module-file parser dependency.
-func stripGoModLineComment(line string) string {
-	before, _, ok := strings.Cut(line, "//")
-	if !ok {
-		return line
-	}
-	return before
 }
 
 // runTemplGenerate centralizes run templ generate behavior so callers follow the same contract.
@@ -4120,7 +4072,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 		return fmt.Errorf("parse template %s: %w", tmpl, err)
 	}
 
-	templateInput, err := p.prepareTemplateData(data)
+	templateInput, err := p.prepareTemplateData(tmpl, data)
 	if err != nil {
 		return err
 	}
@@ -4164,7 +4116,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 }
 
 // prepareTemplateData adds transient environment and service decisions without placing them in durable project configuration.
-func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
+func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error) {
 	value := data
 	switch config := data.(type) {
 	case *project.Config:
@@ -4173,6 +4125,13 @@ func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
 		value = p.workspace.templateDataForApp(&config, project.DefaultApp())
 	}
 	if config, ok := value.(templateRenderConfig); ok {
+		if tmpl == "wire/app.go.tmpl" || tmpl == "internal/cmd/preboot.go.tmpl" {
+			localKongHelp, err := p.workspace.hasLocalKongHelp()
+			if err != nil {
+				return nil, fmt.Errorf("inspect local CLI help: %w", err)
+			}
+			config.LocalKongHelp = localKongHelp
+		}
 		config.ProjectComponents = project.ProjectComponents(config.Config)
 		applyDatabaseRenderCapabilities(&config.ProjectComponents, p.resources.plan)
 		resources, err := resourceRenderValuesForPlanWithConsumers(p.resources.plan, config.ProjectComponents, p.resources.serviceIntent, p.resources.serviceConsumers)
@@ -4225,7 +4184,16 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 	}
 }
 
-// helpFormatterFunc returns the generated konghelp package function used by Kong.
+// hasLocalKongHelp preserves customized formatter behavior until the Project owner migrates the local package.
+func (w projectRenderWorkspace) hasLocalKongHelp() (bool, error) {
+	found, err := w.localPackageDeclares("internal/konghelp", "FrameworkFormatter", "ExternalCLIFormatter", "GuidedFormatter")
+	if err != nil || found {
+		return found, err
+	}
+	return w.localPackageMarker("internal/konghelp/help.go")
+}
+
+// helpFormatterFunc returns the selected CLI help formatter used by Kong.
 func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:
@@ -4237,7 +4205,7 @@ func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	}
 }
 
-// helpCommandFunc returns the generated konghelp package function used for standalone preboot command help.
+// helpCommandFunc returns the selected CLI help function for standalone preboot command help.
 func helpCommandFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:

@@ -595,6 +595,8 @@ jobs:
             goforj_version: ""
           YAML
           cd "${UPTIME_GOPHER_DEMO_DIR}"
+          go mod init example.com/demomonitoringverify
+          go mod edit "-replace=github.com/goforj/goforj=$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/forj" render
 
       - name: run demo backend monitoring tests

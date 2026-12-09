@@ -257,8 +257,9 @@ func TestSyncCoreLibrariesDeduplicatesSecurityMinimums(t *testing.T) {
 // TestMakerModuleFollowsInstalledCLI keeps generated Apps on the same published maker implementation as the CLI.
 func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
 	const module = "github.com/goforj/goforj"
-	original, originalDirty := version.Version, version.Dirty
-	t.Cleanup(func() { version.Version, version.Dirty = original, originalDirty })
+	original, originalDirty, originalCommit := version.Version, version.Dirty, version.Commit
+	version.Commit = "e20e1d3f07270000000000000000000000000000"
+	t.Cleanup(func() { version.Version, version.Dirty, version.Commit = original, originalDirty, originalCommit })
 	for _, tc := range []struct {
 		version string
 		dirty   bool
@@ -270,7 +271,8 @@ func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
 		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
 		{"v1.0.0", true, MakerModuleMinimum},
 		{"v1.0.0+dirty", false, MakerModuleMinimum},
-		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, MakerModuleMinimum},
+		{"v0.46.0-0.20261209095714-e20e1d3f0727", false, MakerModuleMinimum},
+		{"v0.46.0-0.20261209095714-abcd12345678", false, "v0.46.0-0.20261209095714-abcd12345678"},
 	} {
 		value, want := tc.version, tc.want
 		version.Version, version.Dirty = value, tc.dirty

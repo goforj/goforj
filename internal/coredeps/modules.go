@@ -2,6 +2,7 @@ package coredeps
 
 import (
 	"sort"
+	"strings"
 
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
@@ -10,7 +11,7 @@ import (
 	"github.com/goforj/goforj/version"
 )
 
-// MakerModuleMinimum is the first published module with the flat makecmd API used by generated Apps.
+// MakerModuleMinimum supplies the framework APIs that generated Apps import from a development build.
 const MakerModuleMinimum = "v0.45.6-0.20261209125531-affc9dab4eee"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
@@ -242,9 +243,12 @@ var jobsRendererSyncModules = []string{
 // VersionFor returns the framework-pinned version for module when it is known.
 func VersionFor(path string) (string, bool) {
 	pinned, ok := pinnedModuleVersions[path]
-	// A local go build can report a pseudo-version for an unpublished commit. Only release tags override the published minimum.
-	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && !module.IsPseudoVersion(version.Version) && semver.Compare(version.Version, pinned) > 0 {
-		return version.Version, true
+	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && semver.Compare(version.Version, pinned) > 0 {
+		// Go can assign a local checkout a pseudo-version for a commit absent from module proxies.
+		rev, err := module.PseudoVersionRev(version.Version)
+		if err != nil || !strings.HasPrefix(version.Commit, rev) {
+			return version.Version, true
+		}
 	}
 	return pinned, ok
 }
