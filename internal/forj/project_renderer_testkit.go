@@ -3,8 +3,6 @@ package forj
 import (
 	"bytes"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 
@@ -36,28 +34,7 @@ func (w projectRenderWorkspace) legacyTestHTTPClient() (bool, error) {
 	if err != nil || declares {
 		return declares, err
 	}
-	info, err := w.stat(testHTTPClientPath)
-	if os.IsNotExist(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if !info.Mode().IsRegular() {
-		return false, nil
-	}
-	source, err := w.readFile(testHTTPClientPath)
-	if err != nil {
-		return false, err
-	}
-	if hasIgnoredGoBuildTag(source) {
-		return false, nil
-	}
-	file, err := parser.ParseFile(token.NewFileSet(), testHTTPClientPath, source, parser.PackageClauseOnly)
-	if err != nil {
-		return false, err
-	}
-	return file.Name.Name != "main", nil
+	return w.localPackageMarker(testHTTPClientPath)
 }
 
 // appTestkitMappings keeps test imports stable as an App's production layout evolves.

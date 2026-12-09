@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/build/constraint"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -75,21 +76,57 @@ func (w projectRenderWorkspace) localPackageDeclares(directory string, names ...
 
 // hasIgnoredGoBuildTag excludes conventional standalone generator files while retaining platform-specific owner sources.
 func hasIgnoredGoBuildTag(source []byte) bool {
-	for _, line := range bytes.Split(source, []byte{'\n'}) {
-		line := strings.TrimSpace(string(line))
-		if strings.HasPrefix(line, "package ") {
-			break
+	file := token.NewFileSet().AddFile("", -1, len(source))
+	var lexer scanner.Scanner
+	lexer.Init(file, source, nil, scanner.ScanComments)
+	legacyEnd := -1
+	for {
+		position, kind, text := lexer.Scan()
+		if kind != token.COMMENT {
+			if legacyEnd >= 0 {
+				header := bytes.ReplaceAll(source[legacyEnd:file.Offset(position)], []byte("\r\n"), []byte("\n"))
+				return bytes.Contains(header, []byte("\n\n"))
+			}
+			return false
 		}
-		if !constraint.IsGoBuild(line) && !constraint.IsPlusBuild(line) {
+		if !constraint.IsGoBuild(text) && !constraint.IsPlusBuild(text) {
 			continue
 		}
-		expression, err := constraint.Parse(line)
+		expression, err := constraint.Parse(text)
 		if err != nil {
 			continue
 		}
 		if tag, ok := expression.(*constraint.TagExpr); ok && tag.Tag == "ignore" {
-			return true
+			if constraint.IsGoBuild(text) {
+				return true
+			}
+			legacyEnd = file.Offset(position) + len(text)
 		}
 	}
-	return false
+}
+
+// localPackageMarker preserves a legacy filename without selecting ignored scripts or non-importable commands.
+func (w projectRenderWorkspace) localPackageMarker(path string) (bool, error) {
+	info, err := w.stat(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	source, err := w.readFile(path)
+	if err != nil {
+		return false, err
+	}
+	if hasIgnoredGoBuildTag(source) {
+		return false, nil
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), path, source, parser.PackageClauseOnly)
+	if err != nil {
+		return false, fmt.Errorf("inspect local package %s: %w", path, err)
+	}
+	return file.Name.Name != "main", nil
 }

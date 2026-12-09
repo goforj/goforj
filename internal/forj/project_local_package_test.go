@@ -26,6 +26,8 @@ func TestLocalPackageDeclares(t *testing.T) {
 		{name: "ignored filenames", files: map[string]string{"_owner.go": "package owner\nfunc New() {}\n", ".owner.go": "package owner\nfunc New() {}\n"}},
 		{name: "ignore tag", files: map[string]string{"owner.go": "//go:build ignore\n\npackage owner\nfunc New() {}\n"}},
 		{name: "legacy ignore tag", files: map[string]string{"owner.go": "// +build ignore\n\npackage owner\nfunc New() {}\n"}},
+		{name: "block comment example", files: map[string]string{"owner.go": "/*\n//go:build ignore\n*/\npackage owner\nfunc New() {}\n"}, want: true},
+		{name: "legacy package doc", files: map[string]string{"owner.go": "// +build ignore\npackage owner\nfunc New() {}\n"}, want: true},
 		{name: "linux source", files: map[string]string{"owner_linux.go": "//go:build linux && owner\n\npackage owner\nfunc New() {}\n"}, want: true},
 		{name: "windows source", files: map[string]string{"owner_windows.go": "//go:build windows\n\npackage owner\nfunc New() {}\n"}, want: true},
 		{name: "negated tag", files: map[string]string{"owner.go": "//go:build !owner\n\npackage owner\nfunc New() {}\n"}, want: true},
@@ -89,4 +91,42 @@ func TestLocalPackageDeclaresSourceBoundaries(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestLocalPackageMarker keeps legacy marker semantics limited to importable owner sources.
+func TestLocalPackageMarker(t *testing.T) {
+	for _, test := range []struct {
+		name      string
+		source    string
+		want      bool
+		wantError bool
+	}{
+		{name: "missing"},
+		{name: "owner marker", source: "package owner\n", want: true},
+		{name: "command marker", source: "package main\nfunc New() {}\n"},
+		{name: "ignored marker", source: "//go:build ignore\n\npackage owner\nfunc New() {}\n"},
+		{name: "ignored invalid marker", source: "//go:build ignore\n\nnot Go source"},
+		{name: "invalid marker", source: "not Go source", wantError: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			if test.source != "" {
+				writeProjectRendererTestFile(t, filepath.Join(root, "owner.go"), test.source)
+			}
+			got, err := (projectRenderWorkspace{root: root}).localPackageMarker("owner.go")
+			if got != test.want || (err != nil) != test.wantError {
+				t.Fatalf("localPackageMarker() = %t, %v; want %t, error=%t", got, err, test.want, test.wantError)
+			}
+		})
+	}
+	t.Run("directory marker", func(t *testing.T) {
+		root := t.TempDir()
+		if err := os.Mkdir(filepath.Join(root, "owner.go"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		got, err := (projectRenderWorkspace{root: root}).localPackageMarker("owner.go")
+		if got || err != nil {
+			t.Fatalf("directory marker = %t, %v", got, err)
+		}
+	})
 }
