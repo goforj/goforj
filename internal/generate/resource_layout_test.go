@@ -23,6 +23,9 @@ func TestResourceLayoutInventory(t *testing.T) {
 			t.Fatalf("invalid resource artifact: %+v", artifact)
 		}
 		seen[artifact.Namespaced] = true
+		if strings.HasPrefix(artifact.Flat, "internal/database/fingerprinting") && artifact.Template != "" {
+			t.Fatalf("retired fingerprint helper still has a render template: %+v", artifact)
+		}
 	}
 	for _, owner := range []string{
 		"internal/resources/eventbus/topics.go", "internal/resources/mail/auth_delivery.go",
