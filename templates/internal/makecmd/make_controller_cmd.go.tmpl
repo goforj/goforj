@@ -66,11 +66,12 @@ func (c *ControllerCmd) Run() error {
 		return err
 	}
 
-	if err := c.injectIntoInjectHttp(target.rawName, target.packageDir); err != nil {
+	if err := writeGeneratorGoLines(routePath, routeLines); err != nil {
 		return err
 	}
 
-	if err := writeGeneratorGoLines(routePath, routeLines); err != nil {
+	// Writing the provider set runs Wire, which needs the final route signature.
+	if err := c.injectIntoInjectHttp(target.rawName, target.packageDir); err != nil {
 		return err
 	}
 
@@ -119,6 +120,9 @@ func (c *ControllerCmd) target() controllerTarget {
 }
 
 func (c *ControllerCmd) remove(target controllerTarget) error {
+	if err := validateBehaviorDestination(target.outputPath); err != nil {
+		return err
+	}
 	if err := c.removeFromAppRoutes(target); err != nil {
 		return err
 	}
@@ -332,7 +336,10 @@ func (c *ControllerCmd) removeFromAppRoutes(target controllerTarget) error {
 			return fmt.Errorf("edit %s: %w", injectPath, editErr)
 		}
 		updated = removeGoImportIfUnused(updated, importPath, packageRef+".")
-		_, err := writeGeneratorGoLinesIfChanged(injectPath, original, updated, c.DryRun)
+		changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, updated, c.DryRun)
+		if err == nil && changed && c.DryRun {
+			console.Infof("Would remove %s route wiring from %s", paramName, injectPath)
+		}
 		return err
 	}
 	var removed bool
