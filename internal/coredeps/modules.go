@@ -11,8 +11,8 @@ import (
 	"github.com/goforj/goforj/version"
 )
 
-// MakerModuleMinimum is the first published module with the flat makecmd API used by generated Apps.
-const MakerModuleMinimum = "v0.45.6-0.20261209094404-199c0f19e420"
+// MakerModuleMinimum is the published framework minimum for generated makers, CLI help, and SQL fingerprints.
+const MakerModuleMinimum = "v0.45.6-0.20261209202654-6acc80f1e210"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
