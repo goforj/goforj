@@ -1388,11 +1388,11 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		appConfigChanged = true
 		p.setAppDevRun(app.Name, opts.DevRunCommand)
 	}
-	upgradeMakers, err := p.requiresMakerUpgrade()
+	upgradeFramework, err := p.requiresFrameworkUpgrade()
 	if err != nil {
 		return err
 	}
-	fullRender := projectCapabilitiesChanged || upgradeMakers
+	fullRender := projectCapabilitiesChanged || upgradeFramework
 	launchers := []project.App{app}
 	if fullRender {
 		launchers = p.workspace.runtimeApps(p.config, app)
@@ -1473,8 +1473,8 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	return nil
 }
 
-// requiresMakerUpgrade recognizes existing modules that predate the import used by new Apps.
-func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
+// requiresFrameworkUpgrade refreshes dependency selections and legacy maker registrations before wiring new Apps.
+func (p *ProjectRenderer) requiresFrameworkUpgrade() (bool, error) {
 	// A Project may have updated its dependency (or replaced it locally) while its generated registration still uses local makers.
 	source, err := p.workspace.readFile("app", "root_cmd.go")
 	if err != nil && !os.IsNotExist(err) {
@@ -1491,7 +1491,7 @@ func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
 	if err != nil {
 		return false, p.workspace.logicalError(err)
 	}
-	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.MakerModuleMinimum})
+	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.FrameworkModuleMinimum})
 	return len(pending) != 0, p.workspace.logicalError(err)
 }
 

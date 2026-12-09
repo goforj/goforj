@@ -11,8 +11,8 @@ import (
 	"github.com/goforj/goforj/version"
 )
 
-// MakerModuleMinimum is the published framework minimum for generated makers, CLI help, and SQL fingerprints.
-const MakerModuleMinimum = "v0.45.6-0.20261209202654-6acc80f1e210"
+// FrameworkModuleMinimum is the published framework fallback for packages imported by current generated Apps.
+const FrameworkModuleMinimum = "v0.45.6-0.20261209210942-4c9bd9b674b6"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
@@ -47,7 +47,7 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/cache/driver/rediscache":                       "v0.6.0",
 	"github.com/goforj/cache/driver/sqlcore":                          "v0.6.0",
 	"github.com/goforj/cache/driver/sqlitecache":                      "v0.6.0",
-	"github.com/goforj/goforj":                                        MakerModuleMinimum,
+	"github.com/goforj/goforj":                                        FrameworkModuleMinimum,
 	"github.com/goforj/console":                                       "v0.2.0",
 	"github.com/goforj/crypt":                                         "v1.2.0",
 	"github.com/goforj/env/v2":                                        "v2.6.1",

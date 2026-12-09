@@ -255,8 +255,8 @@ func TestSyncCoreLibrariesDeduplicatesSecurityMinimums(t *testing.T) {
 	}
 }
 
-// TestMakerModuleFollowsInstalledCLI keeps generated Apps on the same published maker implementation as the CLI.
-func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
+// TestFrameworkModuleFollowsInstalledCLI keeps generated Apps on the same published framework implementation as the CLI.
+func TestFrameworkModuleFollowsInstalledCLI(t *testing.T) {
 	const module = "github.com/goforj/goforj"
 	original, originalDirty := version.Version, version.Dirty
 	t.Cleanup(func() { version.Version, version.Dirty = original, originalDirty })
@@ -265,14 +265,14 @@ func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
 		dirty   bool
 		want    string
 	}{
-		{"dev", false, MakerModuleMinimum},
-		{"v0.45.5", false, MakerModuleMinimum},
+		{"dev", false, FrameworkModuleMinimum},
+		{"v0.45.5", false, FrameworkModuleMinimum},
 		{"v0.45.6-integration", false, "v0.45.6-integration"},
 		{"v1.0.0", false, "v1.0.0"},
 		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
-		{"v1.0.0", true, MakerModuleMinimum},
-		{"v1.0.0+dirty", false, MakerModuleMinimum},
-		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, MakerModuleMinimum},
+		{"v1.0.0", true, FrameworkModuleMinimum},
+		{"v1.0.0+dirty", false, FrameworkModuleMinimum},
+		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, FrameworkModuleMinimum},
 	} {
 		value, want := tc.version, tc.want
 		version.Version, version.Dirty = value, tc.dirty

@@ -129,8 +129,8 @@ func TestFileProxyURLPreservesPaths(t *testing.T) {
 
 // TestPublishedFrameworkFixtureVersionSatisfiesMinimum keeps synthetic consumer requirements above the framework fallback.
 func TestPublishedFrameworkFixtureVersionSatisfiesMinimum(t *testing.T) {
-	if semver.Canonical(publishedFrameworkFixtureVersion) != publishedFrameworkFixtureVersion || semver.Compare(publishedFrameworkFixtureVersion, coredeps.MakerModuleMinimum) < 0 {
-		t.Fatalf("fixture %s does not satisfy framework minimum %s", publishedFrameworkFixtureVersion, coredeps.MakerModuleMinimum)
+	if semver.Canonical(publishedFrameworkFixtureVersion) != publishedFrameworkFixtureVersion || semver.Compare(publishedFrameworkFixtureVersion, coredeps.FrameworkModuleMinimum) < 0 {
+		t.Fatalf("fixture %s does not satisfy framework minimum %s", publishedFrameworkFixtureVersion, coredeps.FrameworkModuleMinimum)
 	}
 	if semver.Compare(publishedFrameworkFixtureVersion, "v0.45.6") >= 0 {
 		t.Fatalf("fixture %s must remain a v0.45.6 prerelease", publishedFrameworkFixtureVersion)
