@@ -999,6 +999,8 @@ func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
 				writeMakeAppTestFile(t, filepath.Join("app", "root_cmd.go"), "package app\nimport _ \"example.com/store/internal/makecmd\"\n")
 			}
 			renderer := unitProjectRenderer(t)
+			// Exercise the published dependency upgrade without the unit fixture's checkout replacement.
+			renderer.configureModule = (*ProjectRenderer).applyModuleReplaces
 			renderer.generateWire = func(*ProjectRenderer) error {
 				t.Fatal("make:app --skip-wire invoked Wire")
 				return nil
