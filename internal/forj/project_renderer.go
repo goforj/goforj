@@ -38,6 +38,7 @@ import (
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/templates"
 	"github.com/goforj/goforj/version"
+	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
 )
@@ -3363,79 +3364,27 @@ type goModModuleState struct {
 	replaces map[string]bool
 }
 
-// readGoModModuleState reads only the directives needed for dependency sync so render does not pay module graph resolution cost.
+// readGoModModuleState reads the owner's selections without resolving the module graph.
 func readGoModModuleState(path string) (goModModuleState, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return goModModuleState{}, err
 	}
-	state := goModModuleState{
-		requires: map[string]string{},
-		replaces: map[string]bool{},
+	manifest, err := modfile.Parse(path, data, nil)
+	if err != nil {
+		return goModModuleState{}, err
 	}
-	mode := ""
-	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := strings.TrimSpace(stripGoModLineComment(line))
-		if trimmed == "" {
-			continue
-		}
-		if mode != "" {
-			if trimmed == ")" {
-				mode = ""
-				continue
-			}
-			recordGoModDirective(&state, mode, trimmed)
-			continue
-		}
-		switch {
-		case trimmed == "require (":
-			mode = "require"
-		case trimmed == "replace (":
-			mode = "replace"
-		case strings.HasPrefix(trimmed, "require "):
-			recordGoModDirective(&state, "require", str.Of(trimmed).TrimPrefix("require ").Trim().String())
-		case strings.HasPrefix(trimmed, "replace "):
-			recordGoModDirective(&state, "replace", str.Of(trimmed).TrimPrefix("replace ").Trim().String())
-		}
+	state := goModModuleState{
+		requires: make(map[string]string, len(manifest.Require)),
+		replaces: make(map[string]bool, len(manifest.Replace)),
+	}
+	for _, requirement := range manifest.Require {
+		state.requires[requirement.Mod.Path] = requirement.Mod.Version
+	}
+	for _, replacement := range manifest.Replace {
+		state.replaces[replacement.Old.String()] = true
 	}
 	return state, nil
-}
-
-// recordGoModDirective stores minimal require and replace metadata because local replaces intentionally override pinned versions.
-func recordGoModDirective(state *goModModuleState, directive string, line string) {
-	fields := strings.Fields(line)
-	if len(fields) == 0 {
-		return
-	}
-	switch directive {
-	case "require":
-		if len(fields) >= 2 {
-			state.requires[fields[0]] = fields[1]
-		}
-	case "replace":
-		before, _, ok := strings.Cut(line, "=>")
-		if !ok {
-			return
-		}
-		fields = strings.Fields(before)
-		// An unversioned replacement covers every release. A versioned replacement
-		// only overrides the requirement when its source version is selected.
-		switch len(fields) {
-		case 1:
-			state.replaces[fields[0]] = true
-		case 2:
-			state.replaces[fields[0]+"@"+fields[1]] = true
-		}
-	}
-}
-
-// stripGoModLineComment lets the lightweight parser ignore inline comments without pulling in a module-file parser dependency.
-func stripGoModLineComment(line string) string {
-	before, _, ok := strings.Cut(line, "//")
-	if !ok {
-		return line
-	}
-	return before
 }
 
 // runTemplGenerate centralizes run templ generate behavior so callers follow the same contract.
