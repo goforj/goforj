@@ -2,6 +2,8 @@
 
 Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) for the upgrade workflow. Review the release notes for every version you adopt and use the copy of this file at your target tag.
 
+When a release moves generated code into a framework package, use its [component migration guides](docs/upgrades/) to identify obsolete files, preserve App-owned changes, and verify the new imports.
+
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
 ## v0.45.5
