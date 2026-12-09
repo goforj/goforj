@@ -1547,6 +1547,7 @@ func TestFinalizeConfigInstallsVueStarterDependencies(t *testing.T) {
 	}
 	app := m.config.Dev.Apps[project.DefaultAppName]
 	wantSPA := conventionalDevSPAConfig("./cmd/app/frontend")
+	wantSPA.Vite = true
 	if spa, ok := app.SPAs[generatedFrontendSPAName]; !ok || !reflect.DeepEqual(spa, wantSPA) {
 		t.Fatalf("generated Vue SPA = %#v, want %#v", spa, wantSPA)
 	}
