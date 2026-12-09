@@ -4,6 +4,8 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -18,6 +20,8 @@ func TestReturnedMountUses(t *testing.T) {
 		{group + "api.Mount(users.Routes()); return routes.Groups()", "auth.RequireAuth", false},
 		{group + "api.Mount(users.Routes()); return routes.Groups()", "users.Routes", true},
 		{group + "routes.Mount(users.Routes()); return routes.Groups()", "users.Routes", true},
+		{group + "protected.Mount(users.Routes()); return routes.Groups()", "RequireAuth", false},
+		{group + "api.Mount(other.users.Routes()); return routes.Groups()", "users.Routes", false},
 		{group + "protected.Mount(users.Routes()); return other.Groups()", "auth.RequireAuth", false},
 		{group + "if enabled { protected.Mount(users.Routes()) }; return routes.Groups()", "auth.RequireAuth", false},
 		{"var routes fake.RouteMap; routes.Mount(users.Routes()); return routes.Groups()", "users.Routes", false},
@@ -29,6 +33,49 @@ func TestReturnedMountUses(t *testing.T) {
 		fn := file.Decls[1].(*ast.FuncDecl)
 		if got := returnedMountUses(fn, sourcePolicyImportPaths(file), tt.target); got != tt.want {
 			t.Errorf("%q reaches %q: got %t", tt.body, tt.target, got)
+		}
+	}
+}
+
+// TestGeneratedRoutePoliciesLegacyProvider preserves controller evidence from older App layouts.
+func TestGeneratedRoutePoliciesLegacyProvider(t *testing.T) {
+	const source = `package app
+import ("example.com/app/internal/auth"; "github.com/goforj/web")
+func ProvideRoutes(authService *auth.Service) []web.RouteGroup {
+	var routes web.RouteMap
+	api := routes.Group("/api/v1")
+	protected := api.With(authService.RequireAuth)
+	protected.Mount(hello.Routes())
+	return routes.Groups()
+}
+func ProvideAppRoutes(authController *auth.Controller) []web.RouteGroup {
+	return []web.RouteGroup{web.NewRouteGroup("/api/v1", authController.Routes())}
+}`
+	path := filepath.Join(t.TempDir(), "routes.go")
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	group, controller, err := generatedRoutePolicies(path, "example.com/app/internal/auth")
+	if err != nil || !group || !controller {
+		t.Fatalf("group and controller policy: %t, %t, %v", group, controller, err)
+	}
+}
+
+// TestGeneratedRoutePoliciesUnavailableSource distinguishes an optional route file from a read failure.
+func TestGeneratedRoutePoliciesUnavailableSource(t *testing.T) {
+	dir := t.TempDir()
+	for _, tc := range []struct {
+		path, auth string
+		wantError  bool
+	}{
+		{"", "auth", false},
+		{dir, "", false},
+		{filepath.Join(dir, "missing.go"), "auth", false},
+		{dir, "auth", true},
+	} {
+		group, controller, err := generatedRoutePolicies(tc.path, tc.auth)
+		if group || controller || (err != nil) != tc.wantError {
+			t.Fatalf("%q, %q: group=%t, controller=%t, err=%v", tc.path, tc.auth, group, controller, err)
 		}
 	}
 }

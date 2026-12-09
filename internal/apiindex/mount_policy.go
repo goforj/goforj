@@ -3,7 +3,13 @@ package apiindex
 import (
 	"go/ast"
 	"go/token"
+	"strings"
 )
+
+// routeProviderReturnsPolicy checks the generated mount shape first and also accepts older App providers.
+func routeProviderReturnsPolicy(fn *ast.FuncDecl, imports map[string]string, target string) bool {
+	return returnedMountUses(fn, imports, target) || functionReturnsExpression(fn.Body.List, target)
+}
 
 // returnedMountUses checks whether an exact policy expression reaches a mount on the returned route map.
 // The indexer separately resolves each mount to operations before applying a source-scoped security rule.
@@ -30,10 +36,14 @@ func returnedMountUses(fn *ast.FuncDecl, imports map[string]string, target strin
 		return false
 	}
 	result, ok := ret.Results[0].(*ast.CallExpr)
-	if !ok || selectorExpression(result.Fun) != root+".Groups" || len(result.Args) != 0 {
+	if !ok || !mountSelectorMatches(result.Fun, root, "Groups") || len(result.Args) != 0 {
 		return false
 	}
 
+	receiver, member, ok := strings.Cut(target, ".")
+	if !ok {
+		return false
+	}
 	scopes := map[string]bool{}
 	mounted := false
 	for _, statement := range body[1 : len(body)-1] {
@@ -46,7 +56,7 @@ func returnedMountUses(fn *ast.FuncDecl, imports map[string]string, target strin
 			if !ok {
 				return false
 			}
-			uses, ok := mountScopeUses(stmt.Rhs[0], root, scopes, target)
+			uses, ok := mountScopeUses(stmt.Rhs[0], root, scopes, receiver, member)
 			if !ok {
 				return false
 			}
@@ -60,7 +70,7 @@ func returnedMountUses(fn *ast.FuncDecl, imports map[string]string, target strin
 			if !ok || method.Sel.Name != "Mount" {
 				return false
 			}
-			uses, ok := mountScopeUses(method.X, root, scopes, target)
+			uses, ok := mountScopeUses(method.X, root, scopes, receiver, member)
 			if !ok {
 				return false
 			}
@@ -69,7 +79,7 @@ func returnedMountUses(fn *ast.FuncDecl, imports map[string]string, target strin
 			}
 			for _, arg := range call.Args {
 				provider, ok := arg.(*ast.CallExpr)
-				if ok && selectorExpression(provider.Fun) == target {
+				if ok && mountSelectorMatches(provider.Fun, receiver, member) {
 					mounted = true
 				}
 			}
@@ -81,7 +91,7 @@ func returnedMountUses(fn *ast.FuncDecl, imports map[string]string, target strin
 }
 
 // mountScopeUses traces middleware through derived scopes without attributing unused siblings to a mount.
-func mountScopeUses(expr ast.Expr, root string, scopes map[string]bool, target string) (bool, bool) {
+func mountScopeUses(expr ast.Expr, root string, scopes map[string]bool, receiver, member string) (bool, bool) {
 	if id, ok := expr.(*ast.Ident); ok {
 		if id.Name == root {
 			return false, true
@@ -93,16 +103,26 @@ func mountScopeUses(expr ast.Expr, root string, scopes map[string]bool, target s
 	if !ok {
 		return false, false
 	}
-	if selectorExpression(call.Fun) == root+".Group" && len(call.Args) == 1 {
+	if mountSelectorMatches(call.Fun, root, "Group") && len(call.Args) == 1 {
 		return false, true
 	}
 	method, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || method.Sel.Name != "With" {
 		return false, false
 	}
-	uses, known := mountScopeUses(method.X, root, scopes, target)
+	uses, known := mountScopeUses(method.X, root, scopes, receiver, member)
 	for _, arg := range call.Args {
-		uses = uses || selectorExpression(arg) == target
+		uses = uses || mountSelectorMatches(arg, receiver, member)
 	}
 	return uses, known
+}
+
+// mountSelectorMatches compares a parameter or route map method directly on the syntax tree.
+func mountSelectorMatches(expr ast.Expr, receiver, member string) bool {
+	method, ok := expr.(*ast.SelectorExpr)
+	if !ok || method.Sel.Name != member {
+		return false
+	}
+	id, ok := method.X.(*ast.Ident)
+	return ok && id.Name == receiver
 }
