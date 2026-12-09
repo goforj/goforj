@@ -24,7 +24,9 @@ var (
 )
 
 // runHTTPBenchmark measures requests to the configured App endpoint.
-func runHTTPBenchmark(ctx context.Context, duration time.Duration, concurrency int, started time.Time) Result {
+func runHTTPBenchmark(ctx context.Context, options Options) (Result, error) {
+	duration, started := options.Duration, options.Started
+	concurrency := benchstat.Concurrency(options.Concurrency, 8, 512)
 	baseURL := strings.TrimSpace(env.Get("BENCHMARK_HTTP_URL", env.Get("APP_URL", "http://localhost:3000")))
 	path := strings.TrimSpace(env.Get("BENCHMARK_HTTP_PATH", "/-/health"))
 	target := normalizeHTTPBenchmarkURL(baseURL, path)
@@ -165,7 +167,7 @@ func runHTTPBenchmark(ctx context.Context, duration time.Duration, concurrency i
 		},
 	}
 	benchstat.EnrichBenchmarkResult(&result)
-	return result
+	return result, nil
 }
 
 // benchmarkHTTPClient shares the HTTP transport across workers and runs.

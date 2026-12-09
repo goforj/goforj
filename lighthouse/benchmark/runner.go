@@ -3,13 +3,14 @@ package benchmark
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/goforj/env/v2"
 	"github.com/goforj/goforj/lighthouse"
 	"github.com/goforj/goforj/lighthouse/internal/benchstat"
 	"github.com/goforj/goforj/project/resource"
-	"github.com/goforj/str/v2"
 )
 
 // Request configures one console or CLI benchmark run.
@@ -49,22 +50,59 @@ type Suite struct {
 }
 
 // Runner owns the benchmark suites wired for one App.
-type Runner struct{ suites map[string]Suite }
+type Runner struct{ suites []Suite }
 
-// New installs the App's enabled suites. HTTP requires no resource manager.
+// New installs the App's suites in CLI display order, followed by the built-in HTTP benchmark.
 func New(suites ...Suite) *Runner {
-	r := &Runner{make(map[string]Suite, len(suites))}
-	for _, s := range suites {
-		r.suites[s.Name] = s
+	return &Runner{suites: append(slices.Clone(suites), Suite{Name: "http", Run: runHTTPBenchmark})}
+}
+
+// lookup resolves the suite for both command-line selection and console requests.
+func (r *Runner) lookup(name string) (Suite, error) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		return r.suites[0], nil
 	}
-	return r
+	for _, suite := range r.suites {
+		if suite.Name == name {
+			return suite, nil
+		}
+	}
+	return Suite{}, fmt.Errorf("benchmark suite %q is not configured for this App", name)
+}
+
+// selectSuites validates the whole selection before starting any benchmark.
+func (r *Runner) selectSuites(raw string) ([]string, error) {
+	var names []string
+	add := func(name string) {
+		if !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	for item := range strings.SplitSeq(raw, ",") {
+		item = strings.TrimSpace(item)
+		if item == "" || strings.EqualFold(item, "all") {
+			for _, suite := range r.suites {
+				add(suite.Name)
+			}
+			continue
+		}
+		suite, err := r.lookup(item)
+		if err != nil {
+			return nil, err
+		}
+		add(suite.Name)
+	}
+	return names, nil
 }
 
 // catalog lists the resources an operator can select.
 func (r *Runner) catalog() map[string]any {
 	c := make(map[string]any, len(r.suites))
-	for name, suite := range r.suites {
-		c[name] = map[string]any{"instances": suite.Instances()}
+	for _, suite := range r.suites {
+		if suite.Instances != nil {
+			c[suite.Name] = map[string]any{"instances": suite.Instances()}
+		}
 	}
 	return c
 }
@@ -87,30 +125,11 @@ func (r *Runner) run(ctx context.Context, req Request) (Result, error) {
 	}
 	started := time.Now()
 	instanceName := benchstat.OptionalBenchmarkName(req.Instance)
-	name := r.suiteName(req.Suite)
-	if name == "http" {
-		return runHTTPBenchmark(ctx, duration, benchstat.Concurrency(req.Concurrency, 8, 512), started), nil
-	}
-	suite, ok := r.suites[name]
-	if !ok {
-		if name == "db" {
-			return Result{}, fmt.Errorf("database benchmark unavailable: db connection is not configured")
-		}
-		return Result{}, fmt.Errorf("unsupported benchmark suite: %s", name)
+	suite, err := r.lookup(req.Suite)
+	if err != nil {
+		return Result{}, err
 	}
 	return suite.Run(ctx, Options{Instance: instanceName, Queue: req.Queue, Duration: duration, Concurrency: req.Concurrency, PayloadSize: payloadSize, Started: started})
-}
-
-// suiteName resolves an omitted suite to the App's default.
-func (r *Runner) suiteName(suite string) string {
-	value := str.Of(suite).ToLower().Trim().String()
-	if value == "" {
-		if r.suites["cache"].Run != nil {
-			return "cache"
-		}
-		return "queue"
-	}
-	return value
 }
 
 // runSweep compares throughput across progressively larger worker counts.

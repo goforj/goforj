@@ -3,6 +3,7 @@ package queuebench
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -24,14 +25,13 @@ import (
 
 // backend carries the configured resources for one suite.
 type backend struct {
-	queues       queueview.Manager
-	discover     func() []resource.Instance
-	defaultQueue func(string) string
+	queues   queueview.Manager
+	discover func() []resource.Instance
 }
 
 // Suite exposes the configured queue instances to the CLI and console.
-func Suite(manager queueview.Manager, discover func() []resource.Instance, defaultQueue func(string) string) benchmark.Suite {
-	r := &backend{queues: manager, discover: discover, defaultQueue: defaultQueue}
+func Suite(manager queueview.Manager, discover func() []resource.Instance) benchmark.Suite {
+	r := &backend{queues: manager, discover: discover}
 	return benchmark.Suite{Name: "queue", Instances: r.catalog, Run: func(ctx context.Context, o benchmark.Options) (benchmark.Result, error) {
 		return r.runQueue(ctx, o.Instance, o.Duration, o.Concurrency, o.PayloadSize, o.Queue, o.Started)
 	}}
@@ -69,21 +69,6 @@ func benchmarkQueueCatalogDriver(runtimeDrivers map[string]string, instanceName,
 	return resource.NormalizeQueueDriver(fallback)
 }
 
-// queueInstances indexes the live queues by their configured names.
-func (r *backend) queueInstances() map[string]*queue.Queue {
-	out := map[string]*queue.Queue{}
-	if r.queues == nil {
-		return out
-	}
-	for _, instance := range r.queues.Instances() {
-		if instance.Queue == nil {
-			continue
-		}
-		out[benchstat.NormalizedBenchmarkName(instance.Name)] = instance.Queue
-	}
-	return out
-}
-
 // runQueue selects one queue or the full configured inventory for measurement.
 func (r *backend) runQueue(ctx context.Context, instanceName string, duration time.Duration, concurrency, payloadSize int, queueName string, started time.Time) (benchmark.Result, error) {
 	concurrency = benchstat.Concurrency(concurrency, 8, 1024)
@@ -91,15 +76,12 @@ func (r *backend) runQueue(ctx context.Context, instanceName string, duration ti
 		return benchmark.Result{}, fmt.Errorf("queue benchmark unavailable: queue is not configured")
 	}
 	if instanceName != "" {
-		queueInstance := r.queueInstances()[instanceName]
-		if queueInstance == nil {
-			return benchmark.Result{}, fmt.Errorf("queue benchmark unavailable: queue instance %q is not configured", instanceName)
+		for _, instance := range r.queues.Instances() {
+			if benchstat.NormalizedBenchmarkName(instance.Name) == instanceName && instance.Queue != nil {
+				return r.runQueueBenchmarkInstance(ctx, instance, duration, concurrency, payloadSize, queueName, started)
+			}
 		}
-		queueName = strings.TrimSpace(queueName)
-		if queueName == "" {
-			queueName = r.benchmarkQueueDefaultQueue(instanceName)
-		}
-		return r.runQueueBenchmarkInstance(ctx, queueInstance, duration, concurrency, payloadSize, instanceName, queueName, started)
+		return benchmark.Result{}, fmt.Errorf("queue benchmark unavailable: queue instance %q is not configured", instanceName)
 	}
 	return r.runQueueBenchmark(ctx, r.queues, duration, concurrency, payloadSize, queueName, started)
 }
@@ -122,15 +104,10 @@ func (r *backend) runQueueBenchmark(ctx context.Context, manager queueview.Manag
 	driversSeen := map[string]struct{}{}
 
 	for _, instance := range instances {
-		queueInstance := instance.Queue
-		if queueInstance == nil {
+		if instance.Queue == nil {
 			continue
 		}
-		queueName := strings.TrimSpace(queueOverride)
-		if queueName == "" {
-			queueName = r.benchmarkQueueDefaultQueue(instance.Name)
-		}
-		report, err := r.runQueueBenchmarkInstance(ctx, queueInstance, duration, concurrency, payloadSize, benchstat.NormalizedBenchmarkName(instance.Name), queueName, started)
+		report, err := r.runQueueBenchmarkInstance(ctx, instance, duration, concurrency, payloadSize, queueOverride, started)
 		if err != nil {
 			return benchmark.Result{}, err
 		}
@@ -218,7 +195,10 @@ func (r *backend) runQueueBenchmark(ctx context.Context, manager queueview.Manag
 }
 
 // runQueueBenchmarkInstance measures dispatch and worker completion for one queue.
-func (r *backend) runQueueBenchmarkInstance(ctx context.Context, queueInstance *queue.Queue, duration time.Duration, concurrency, payloadSize int, instanceName, queueName string, started time.Time) (benchmark.Result, error) {
+func (r *backend) runQueueBenchmarkInstance(ctx context.Context, instance resource.Queue[*queue.Queue], duration time.Duration, concurrency, payloadSize int, queueOverride string, started time.Time) (benchmark.Result, error) {
+	queueInstance := instance.Queue
+	instanceName := benchstat.NormalizedBenchmarkName(instance.Name)
+	queueName := cmp.Or(strings.TrimSpace(queueOverride), instance.QueueName)
 	warmup := time.Duration(0)
 	startStats, err := queueInstance.Stats(ctx)
 	if err != nil {
@@ -610,11 +590,6 @@ func (r *backend) benchmarkQueueConfiguredDriver(name string) string {
 		return resource.NormalizeQueueDriver(instance.Driver)
 	}
 	return ""
-}
-
-// benchmarkQueueDefaultQueue resolves the physical queue for the App instance.
-func (r *backend) benchmarkQueueDefaultQueue(name string) string {
-	return r.defaultQueue(name)
 }
 
 // benchmarkQueuePrefillCount bounds the starting backlog for a timed run.

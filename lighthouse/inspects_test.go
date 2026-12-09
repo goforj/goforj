@@ -51,6 +51,7 @@ func (c *captureWSConnection) resetWrites() {
 
 // sampleRecord is a concrete App payload used to verify type-preserving transport.
 type sampleRecord struct {
+	Source   string
 	ID       string
 	AgentKey string
 }
@@ -260,5 +261,25 @@ func TestInspectReconnectDrainsPendingBatch(t *testing.T) {
 		if err != nil || len(batch.Records) != 1 || batch.Records[0].ID != want {
 			t.Fatalf("batch %d: %+v, %v", i, batch, err)
 		}
+	}
+}
+
+// LighthouseSource supplies the source used by the combined-runtime test.
+func (r sampleRecord) LighthouseSource() string { return r.Source }
+
+// TestInspectRouterGatesEachSource keeps unrelated subscribers from enabling another runtime's capture.
+func TestInspectRouterGatesEachSource(t *testing.T) {
+	var router InspectRouter[sampleRecord]
+	httpAgent := NewAgent(AgentConfig{Source: "http"})
+	jobsAgent := NewAgent(AgentConfig{Source: "jobs"})
+	router.start(t.Context(), httpAgent, nil)
+	router.start(t.Context(), jobsAgent, nil)
+	jobsAgent.inspectActive.Store(true)
+	if router.Active("http") || router.Active("scheduler") || !router.Active("jobs") || !router.Active("") || !router.Active("events") {
+		t.Fatal("capture gate ignored its source")
+	}
+	httpAgent.inspectActive.Store(true)
+	if router.publisher("events").agent != httpAgent {
+		t.Fatal("App-wide records should consistently prefer a subscribed HTTP agent")
 	}
 }

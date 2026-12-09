@@ -9,8 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-
-	"github.com/goforj/str/v2"
 )
 
 // Command runs infrastructure benchmarks from the CLI.
@@ -37,15 +35,9 @@ func NewCommand(runner *Runner) *Command { return &Command{runner: runner} }
 
 // Run executes the benchmark command.
 func (c *Command) Run(ctx context.Context) error {
-	_, cacheEnabled := c.runner.suites["cache"]
-	_, storageEnabled := c.runner.suites["storage"]
-	_, databaseEnabled := c.runner.suites["db"]
-	suites, err := parseSuites(c.Suites, cacheEnabled, storageEnabled, databaseEnabled)
+	suites, err := c.runner.selectSuites(c.Suites)
 	if err != nil {
 		return err
-	}
-	if len(suites) == 0 {
-		return fmt.Errorf("no benchmark suites selected")
 	}
 	reports := make(map[string]Result, len(suites))
 	runErrors := make(map[string]string)
@@ -162,79 +154,6 @@ func (c *Command) Run(ctx context.Context) error {
 		return fmt.Errorf("one or more benchmark suites failed")
 	}
 	return nil
-}
-
-// parseSuites expands aliases while keeping unavailable App-local suites out of execution.
-func parseSuites(raw string, cacheEnabled bool, storageEnabled bool, databaseEnabled bool) ([]string, error) {
-	available := availableBenchmarkSuites(cacheEnabled, storageEnabled, databaseEnabled)
-	if strings.TrimSpace(raw) == "" {
-		return available, nil
-	}
-	items := strings.Split(raw, ",")
-	seen := map[string]struct{}{}
-	out := make([]string, 0, len(items))
-	for _, item := range items {
-		key := str.Of(item).Trim().ToLower().String()
-		switch key {
-		case "", "all":
-			for _, suite := range available {
-				if _, ok := seen[suite]; ok {
-					continue
-				}
-				seen[suite] = struct{}{}
-				out = append(out, suite)
-			}
-		case "storage":
-			if !storageEnabled {
-				return nil, fmt.Errorf("storage benchmark unavailable: Storage is not enabled for this App")
-			}
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			seen[key] = struct{}{}
-			out = append(out, key)
-		case "db":
-			if !databaseEnabled {
-				return nil, fmt.Errorf("database benchmark unavailable: Database is not enabled for this App")
-			}
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			seen[key] = struct{}{}
-			out = append(out, key)
-		case "cache":
-			if !cacheEnabled {
-				return nil, fmt.Errorf("cache benchmark unavailable: Cache is not enabled for this App")
-			}
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			seen[key] = struct{}{}
-			out = append(out, key)
-		case "queue", "http":
-			if _, ok := seen[key]; ok {
-				continue
-			}
-			seen[key] = struct{}{}
-			out = append(out, key)
-		}
-	}
-	return out, nil
-}
-
-// availableBenchmarkSuites returns the suites supported by the current App runtime.
-func availableBenchmarkSuites(cacheEnabled bool, storageEnabled bool, databaseEnabled bool) []string {
-	suites := []string{"queue"}
-	if cacheEnabled {
-		suites = append([]string{"cache"}, suites...)
-	}
-	if storageEnabled {
-		suites = append(suites, "storage")
-	}
-	if databaseEnabled {
-		suites = append(suites, "db")
-	}
-	return append(suites, "http")
 }
 
 // humanBytes formats memory and storage measurements for the CLI.

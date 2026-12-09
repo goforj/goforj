@@ -3,6 +3,7 @@ package benchmark
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -33,5 +34,31 @@ func TestRunnerUsesAppSuites(t *testing.T) {
 		if _, err := runner.run(t.Context(), Request{Suite: suite}); err == nil {
 			t.Errorf("unconfigured suite %q was accepted", suite)
 		}
+	}
+}
+
+// TestSuiteSelection checks CLI ordering, deduplication and validation before dispatch.
+func TestSuiteSelection(t *testing.T) {
+	r := New(Suite{Name: "cache"}, Suite{Name: "queue"}, Suite{Name: "storage"}, Suite{Name: "db"})
+	for _, tc := range []struct {
+		input string
+		want  []string
+	}{
+		{"all", []string{"cache", "queue", "storage", "db", "http"}},
+		{"", []string{"cache", "queue", "storage", "db", "http"}},
+		{" DB,all,db ", []string{"db", "cache", "queue", "storage", "http"}},
+	} {
+		got, err := r.selectSuites(tc.input)
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("selectSuites(%q) = %v, %v; want %v", tc.input, got, err, tc.want)
+		}
+	}
+	command := NewCommand(New(Suite{Name: "queue", Run: func(context.Context, Options) (Result, error) {
+		t.Fatal("ran queue before validating suite names")
+		return Result{}, nil
+	}}))
+	command.Suites = "queue,typo"
+	if err := command.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "typo") {
+		t.Fatalf("unexpected CLI error: %v", err)
 	}
 }
