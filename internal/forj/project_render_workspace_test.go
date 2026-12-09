@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/goforj/goforj/internal/logger"
+	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
 
@@ -84,6 +85,20 @@ func projectRendererForTest(t *testing.T, config *project.Config) *ProjectRender
 func unitProjectRenderer(t *testing.T) *ProjectRenderer {
 	t.Helper()
 	renderer := NewProjectRenderer(logger.NewSilentLogger())
+	repository, err := testkit.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer.configureModule = func(active *ProjectRenderer) error {
+		if err := active.applyModuleReplaces(); err != nil {
+			return err
+		}
+		state, err := readGoModModuleState(active.workspace.path("go.mod"))
+		if err != nil || state.replaces["github.com/goforj/goforj"] {
+			return err
+		}
+		return active.workspace.runGoModEdit("-replace", "github.com/goforj/goforj="+repository)
+	}
 	renderer.tidyModule = func(*ProjectRenderer) error { return nil }
 	renderer.generateWire = func(*ProjectRenderer) error { return nil }
 	return renderer

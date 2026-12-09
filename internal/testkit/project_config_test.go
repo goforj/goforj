@@ -146,3 +146,32 @@ func readWrittenProjectConfig(t *testing.T, path string) project.Config {
 	}
 	return loaded
 }
+
+// TestWriteProjectConfigSelectsFrameworkCheckout verifies fixture defaults preserve explicit module choices.
+func TestWriteProjectConfigSelectsFrameworkCheckout(t *testing.T) {
+	const framework = "github.com/goforj/goforj"
+	root, ok := checkoutForRenderFixture()
+	if !ok {
+		t.Skip("test is running outside a Git checkout")
+	}
+	for _, tc := range []struct{ name, override, want string }{
+		{"use checkout", "", root},
+		{"honor explicit fixture", "../custom-framework", "../custom-framework"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			overrides := map[string]string{"example.com/library": "../library"}
+			if tc.override != "" {
+				overrides[framework] = tc.override
+			}
+			config := project.Config{Render: project.RenderConfig{ModuleReplaces: overrides}}
+			path := filepath.Join(t.TempDir(), ".goforj.yml")
+			if err := WriteProjectConfig(path, config); err != nil {
+				t.Fatal(err)
+			}
+			got := readWrittenProjectConfig(t, path).Render.ModuleReplaces
+			if got[framework] != tc.want || got["example.com/library"] != "../library" || overrides[framework] != tc.override {
+				t.Fatalf("fixture replacements = %v, caller map = %v", got, overrides)
+			}
+		})
+	}
+}

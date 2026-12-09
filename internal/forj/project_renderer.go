@@ -37,6 +37,7 @@ import (
 	"github.com/goforj/goforj/internal/resourceenv"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/templates"
+	"github.com/goforj/goforj/version"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
 )
@@ -151,6 +152,7 @@ type ProjectRenderer struct {
 	wire                    wireTool
 	removeLegacyQueueDriver bool
 	writeEnvironmentFile    func(string, []byte, fs.FileMode) error
+	configureModule         func(*ProjectRenderer) error
 	tidyModule              func(*ProjectRenderer) error
 	generateWire            func(*ProjectRenderer) error
 	inspection              *frameworkRenderInventory
@@ -339,6 +341,7 @@ func NewProjectRenderer(logger *logger.AppLogger) *ProjectRenderer {
 		stats:                &renderStats{},
 		writeEnvironmentFile: writeFileAtomically,
 	}
+	renderer.configureModule = (*ProjectRenderer).applyModuleReplaces
 	renderer.tidyModule = (*ProjectRenderer).goModTidy
 	renderer.generateWire = (*ProjectRenderer).runWireGenerate
 	return renderer
@@ -1246,7 +1249,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	}
 
 	// Run go mod tidy to ensure all dependencies are downloaded
-	if err := p.timeRenderStage("applyModuleReplaces", p.applyModuleReplaces); err != nil {
+	if err := p.timeRenderStage("applyModuleReplaces", func() error { return p.configureModule(p) }); err != nil {
 		return fmt.Errorf("apply module replaces: %w", err)
 	}
 
@@ -3291,6 +3294,10 @@ func (p *ProjectRenderer) syncCoreLibrariesInDir(dir string) error {
 		components = project.ProjectComponents(p.config)
 	}
 	modules := coredeps.SyncCoreLibraries(components)
+	// A published CLI and its rendered imports share the same module release.
+	if semver.IsValid(version.Version) && semver.Canonical(version.Version) == version.Version {
+		modules = append(modules, "github.com/goforj/goforj@"+version.Version)
+	}
 	if p.config != nil && p.config.Render.StarterKit == project.StarterKitTemplHTMX {
 		modules = append(modules, "github.com/a-h/templ@"+coredeps.MustVersionFor("github.com/a-h/templ"))
 	}

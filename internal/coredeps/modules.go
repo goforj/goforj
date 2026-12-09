@@ -102,7 +102,7 @@ var pinnedModuleVersions = map[string]string{
 // UsesMinimumVersion identifies ecosystem fixes that must not downgrade a caller-selected newer version.
 func UsesMinimumVersion(module string) bool {
 	switch module {
-	case "google.golang.org/grpc", "github.com/andybalholm/brotli", "github.com/gorilla/websocket":
+	case "github.com/goforj/goforj", "google.golang.org/grpc", "github.com/andybalholm/brotli", "github.com/gorilla/websocket":
 		return true
 	case "go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace",
 		"go.opentelemetry.io/otel/log", "go.opentelemetry.io/otel/sdk/log",
