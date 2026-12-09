@@ -110,22 +110,35 @@ func (s *devViteServers) update(event devFrontendEvent, out io.Writer) {
 		return
 	}
 	s.urls[event.frontend] = event.url
-	s.printFrontend(out, event.frontend)
+	s.printFrontend(out, event.frontend, s.ownerWidth())
+}
+
+// ownerWidth includes pending frontends so columns stay aligned as servers report their URLs.
+func (s *devViteServers) ownerWidth() int {
+	var width int
+	for frontend := range s.urls {
+		width = max(width, len(frontend.app)+1+len(frontend.asset))
+	}
+	return width
 }
 
 // printFrontend identifies the App serving the API for a hot-reloading frontend.
-func (s *devViteServers) printFrontend(out io.Writer, frontend devFrontend) {
+func (s *devViteServers) printFrontend(out io.Writer, frontend devFrontend, ownerWidth int) {
+	const hotReload = "Frontend (hot reload)"
+	const embedded = "Go App (embedded frontend)"
+	const row = "%-*s  %-*s  %s\n"
+	const labelWidth = max(len(hotReload), len(embedded))
 	address := s.urls[frontend]
 	if address == "" {
 		address = "Unavailable"
 	}
-	fmt.Fprintf(out, "%s/%s  Frontend (hot reload)  %s\n", frontend.app, frontend.asset, address)
+	fmt.Fprintf(out, row, ownerWidth, frontend.app+"/"+frontend.asset, labelWidth, hotReload, address)
 	backend := resolveAPIURL(nil)
 	if prefix := project.AppEnvironmentPrefix(frontend.app); prefix != "" {
 		backend = envValue(nil, prefix+"_APP_URL")
 	}
 	if backend != "" {
-		fmt.Fprintf(out, "%s  Go App (embedded frontend)  %s\n", frontend.app, backend)
+		fmt.Fprintf(out, row, ownerWidth, frontend.app, labelWidth, embedded, backend)
 	}
 }
 
@@ -141,8 +154,9 @@ func (s *devViteServers) printURLs(out io.Writer, config *project.Config) {
 		}
 		return keys[i].app < keys[j].app
 	})
+	ownerWidth := s.ownerWidth()
 	for _, key := range keys {
-		s.printFrontend(out, key)
+		s.printFrontend(out, key, ownerWidth)
 	}
 	if len(keys) > 0 {
 		return

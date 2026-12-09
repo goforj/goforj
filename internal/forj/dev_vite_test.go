@@ -40,12 +40,15 @@ func TestViteShowURLs(t *testing.T) {
 	t.Setenv("ADMIN_APP_URL", "http://localhost:3100")
 	defaultUI := devFrontend{"app", "frontend"}
 	adminUI := devFrontend{"admin", "frontend"}
-	servers := devViteServers{urls: make(map[devFrontend]string)}
+	servers := devViteServers{urls: map[devFrontend]string{defaultUI: "", adminUI: ""}}
 	var out bytes.Buffer
 	servers.update(devFrontendEvent{defaultUI, "http://localhost:5174/"}, &out)
 	servers.update(devFrontendEvent{adminUI, "http://localhost:5175/"}, &out)
-	if !strings.Contains(out.String(), "admin  Go App (embedded frontend)  http://localhost:3100") {
-		t.Fatal(out.String())
+	if want := "app/frontend    Frontend (hot reload)       http://localhost:5174/\n" +
+		"app             Go App (embedded frontend)  http://localhost:3000\n" +
+		"admin/frontend  Frontend (hot reload)       http://localhost:5175/\n" +
+		"admin           Go App (embedded frontend)  http://localhost:3100\n"; out.String() != want {
+		t.Fatalf("URL columns:\n%s\nwant:\n%s", out.String(), want)
 	}
 	out.Reset()
 	servers.update(devFrontendEvent{defaultUI, "http://localhost:5174/"}, &out)
@@ -54,8 +57,11 @@ func TestViteShowURLs(t *testing.T) {
 	}
 	servers.update(devFrontendEvent{adminUI, ""}, io.Discard)
 	servers.printURLs(&out, &project.Config{})
-	if !strings.Contains(out.String(), "app/frontend  Frontend (hot reload)  http://localhost:5174/") || strings.Contains(out.String(), "5175") {
-		t.Fatal(out.String())
+	if want := "admin/frontend  Frontend (hot reload)       Unavailable\n" +
+		"admin           Go App (embedded frontend)  http://localhost:3100\n" +
+		"app/frontend    Frontend (hot reload)       http://localhost:5174/\n" +
+		"app             Go App (embedded frontend)  http://localhost:3000\n"; out.String() != want {
+		t.Fatalf("URL columns:\n%s\nwant:\n%s", out.String(), want)
 	}
 	var request devShellCommandRequest
 	m := devBubbleModel{helpVisible: true, requestCommand: func(req devShellCommandRequest) { request = req }}
