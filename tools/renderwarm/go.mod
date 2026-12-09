@@ -19,7 +19,7 @@ require (
 	github.com/goforj/events v0.3.0
 	github.com/goforj/events/eventscore v0.3.0
 	github.com/goforj/feature v0.1.1
-	github.com/goforj/goforj v0.45.6-0.20261209125531-affc9dab4eee
+	github.com/goforj/goforj v0.45.6-0.20261209132537-ce48b256e2c0
 	github.com/goforj/httpclient v0.2.0
 	github.com/goforj/mail v0.3.1
 	github.com/goforj/metrics v0.2.1
