@@ -194,6 +194,7 @@ func TestIngestInspectBatchRejectsUnsupportedVersion(t *testing.T) {
 }
 
 func TestInspectShipIngestAndAPIFlow(t *testing.T) {
+	t.Setenv("LIGHTHOUSE_ALLOW_REMOTE", "true")
 	t.Setenv("LIGHTHOUSE_ENABLED", "true")
 	t.Setenv("LIGHTHOUSE_INSPECT_ENABLED", "true")
 

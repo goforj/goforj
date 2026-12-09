@@ -2,6 +2,14 @@
 
 Fresh Projects serve the bundle in `github.com/goforj/goforj/lighthouseui`. Existing Projects keep serving `internal/lighthouse/ui/dist` after a render, including customized bundles. To adopt the shared bundle, verify and archive the old stock directory, then render again. Keep a customized bundle until you deliberately retire it.
 
+## Connect to Lighthouse
+
+Open `http://localhost:3000/lighthouse` on the host running the App. Use the App's HTTP port if it differs. The dashboard, sign-in, API, and all three WebSocket endpoints accept direct loopback connections by default. The rest of the App keeps its configured listener.
+
+For a deployment with agents on other hosts, a container gateway, or an operator reverse proxy, set `LIGHTHOUSE_ALLOW_REMOTE=true` on the **App serving Lighthouse** and restart it. Keep `LIGHTHOUSE_SECRET` configured on both the server and agents. Restrict ingress to the operator network and use HTTPS and WSS. Existing remote agents receive 404 until the server opts in. Setting `LIGHTHOUSE_URL` on an agent only selects its destination.
+
+In the default mode, use `localhost` or a loopback IP in the URL. The server checks both TCP endpoints and rejects forwarded requests. Keep public proxies from forwarding the Lighthouse path. A local relay that rewrites the host and removes all proxy headers is indistinguishable from a local client.
+
 ## Remove an old stock bundle
 
 The old compiled bundle occupies about 1.66 MiB. Rendering leaves it in place because GoForj cannot determine whether you customized it. Remove it from the Project only after checking its contents and references.

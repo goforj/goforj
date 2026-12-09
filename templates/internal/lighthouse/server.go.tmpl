@@ -24,6 +24,7 @@ import (
 {{- if not .LocalLighthouseUI }}
 	"github.com/goforj/goforj/lighthouseui"
 {{- end }}
+	"github.com/goforj/goforj/lighthouse/access"
 	"github.com/goforj/goforj/project"
 )
 
@@ -80,6 +81,9 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 		return
 	}
 	group := router.Group(lighthouseRouteBase)
+	if !env.GetBool("LIGHTHOUSE_ALLOW_REMOTE", "false") {
+		group.Use(access.LoopbackOnly)
+	}
 	baseURL := strings.TrimRight(str.Of(os.Getenv("APP_URL")).Trim().String(), "/")
 	if baseURL == "" {
 		baseURL = "http://localhost:3000"

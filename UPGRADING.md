@@ -10,6 +10,8 @@ When a release moves generated code into a framework package, remove each stock 
 
 ### Lighthouse UI bundles
 
+Lighthouse now accepts loopback connections by default, including agent WebSockets. If you use remote agents, container port publishing, or a reverse proxy, set `LIGHTHOUSE_ALLOW_REMOTE=true` on the server and restart the App. See [Connect to Lighthouse](docs/upgrades/lighthouse-ui.md#connect-to-lighthouse).
+
 Fresh Projects use the framework's compiled Lighthouse UI. Existing `internal/lighthouse/ui/dist` bundles remain active after rendering, including customized dashboards. To adopt the shared bundle, compare an old stock bundle against the release that produced it, resolve owner references, archive the directory outside the Project, and rerender. Follow the [Lighthouse bundle cleanup procedure](docs/upgrades/lighthouse-ui.md#remove-an-old-stock-bundle), then verify the rebuilt UI. Customized dashboards can [keep their local bundle](docs/upgrades/lighthouse-ui.md#keep-a-customized-bundle) and existing byte-oriented helpers.
 
 ### Built-in make commands
