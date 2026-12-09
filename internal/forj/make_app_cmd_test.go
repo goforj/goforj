@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -977,13 +978,18 @@ func writeMakeAppTestFile(t *testing.T, path string, content string) {
 
 // TestMakeAppUpgradesLegacyMakerDependency covers an App that reuses the Project's existing database capability.
 func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
+	repository, err := testkit.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := coredeps.MustVersionFor("github.com/goforj/goforj")
 	for _, tc := range []struct {
 		name       string
 		version    string
 		legacyRoot bool
 	}{
 		{"old module", "v0.45.5", false},
-		{"new module with old registration", coredeps.MustVersionFor("github.com/goforj/goforj"), true},
+		{"new module with old registration", target, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -994,12 +1000,14 @@ func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
 			if err := writeProjectConfig(".goforj.yml", &cfg); err != nil {
 				t.Fatal(err)
 			}
-			writeMakeAppTestFile(t, "go.mod", "module example.com/store\n\ngo 1.26.0\n\nrequire github.com/goforj/goforj "+tc.version+"\n")
+			// Only the target version uses the checkout, so the old requirement still needs an upgrade.
+			manifest := "module example.com/store\n\ngo 1.26.0\n\nrequire github.com/goforj/goforj " + tc.version +
+				"\nreplace github.com/goforj/goforj " + target + " => " + strconv.Quote(filepath.ToSlash(repository)) + "\n"
+			writeMakeAppTestFile(t, "go.mod", manifest)
 			if tc.legacyRoot {
 				writeMakeAppTestFile(t, filepath.Join("app", "root_cmd.go"), "package app\nimport _ \"example.com/store/internal/makecmd\"\n")
 			}
 			renderer := unitProjectRenderer(t)
-			// Exercise the published dependency upgrade without the unit fixture's checkout replacement.
 			renderer.configureModule = (*ProjectRenderer).applyModuleReplaces
 			renderer.generateWire = func(*ProjectRenderer) error {
 				t.Fatal("make:app --skip-wire invoked Wire")
@@ -1010,7 +1018,13 @@ func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
 			if err := cmd.Run(); err != nil {
 				t.Fatal(err)
 			}
-			assertProjectRendererFileContains(t, "go.mod", "github.com/goforj/goforj "+coredeps.MustVersionFor("github.com/goforj/goforj"))
+			state, err := readGoModModuleState("go.mod")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := state.requires["github.com/goforj/goforj"]; got != target {
+				t.Fatalf("framework requirement = %s, want %s", got, target)
+			}
 			assertProjectRendererFileContains(t, filepath.Join("app", "admin", "make_commands.go"), "makecmd.NewModelCmd(db.DefaultSQL)")
 			assertProjectRendererFileContains(t, filepath.Join("internal", "resources", "database", "connections_gen.go"), "func (c *Connections) DefaultSQL()")
 		})

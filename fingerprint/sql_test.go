@@ -1,36 +1,40 @@
-package database
+package fingerprint
 
 import (
 	"strings"
 	"testing"
 )
 
+// TestNormalizeDBQueryFingerprint preserves the established SQL normalization contract.
 func TestNormalizeDBQueryFingerprint(t *testing.T) {
 	cases := map[string]string{
-		"SELECT * FROM users WHERE email = 'a@example.com' AND org_id = 42":          "select * from users where email = ? and org_id = ?",
-		`SELECT * FROM users WHERE email = "a@example.com" AND status = $1`:          "select * from users where email = ? and status = ?",
-		"SELECT * FROM users WHERE id IN (1, 2, 3, 4)":                               "select * from users where id in (?)",
-		"INSERT INTO users (name, age) VALUES ('chris', 42)":                         "insert into users (name, age) values (?)",
-		"UPDATE users SET last_seen_at = :last_seen_at WHERE id = @id":               "update users set last_seen_at = ? where id = ?",
-		"  SELECT   *  FROM   users\tWHERE id = 1  ":                                 "select * from users where id = ?",
+		"SELECT * FROM users WHERE email = 'a@example.com' AND org_id = 42":                              "select * from users where email = ? and org_id = ?",
+		`SELECT * FROM users WHERE email = "a@example.com" AND status = $1`:                              "select * from users where email = ? and status = ?",
+		"SELECT * FROM users WHERE id IN (1, 2, 3, 4)":                                                   "select * from users where id in (?)",
+		"INSERT INTO users (name, age) VALUES ('chris', 42)":                                             "insert into users (name, age) values (?)",
+		"UPDATE users SET last_seen_at = :last_seen_at WHERE id = @id":                                   "update users set last_seen_at = ? where id = ?",
+		"  SELECT   *  FROM   users\tWHERE id = 1  ":                                                     "select * from users where id = ?",
 		"SELECT c.id,\n c.monitor_id,\n c.checked_at FROM monitor_checks c WHERE c.monitor_id IN (1, 2)": "select c.id, c.monitor_id, c.checked_at from monitor_checks c where c.monitor_id in (?)",
+		"SELECT ((a)), b[1], f(g(x)) FROM t":                                                             "select ( (a)), b [ ?], f (g (x)) from t",
 	}
 	for sql, want := range cases {
-		if got := normalizeDBQueryFingerprint(sql); got != want {
-			t.Fatalf("normalizeDBQueryFingerprint(%q): got %q want %q", sql, got, want)
+		if got := normalize(sql, false); got != want {
+			t.Fatalf("normalize(%q): got %q want %q", sql, got, want)
 		}
 	}
 }
 
+// TestFingerprintDBQueryStableForEquivalentShapes preserves the established SQL normalization contract.
 func TestFingerprintDBQueryStableForEquivalentShapes(t *testing.T) {
 	a := "SELECT * FROM users WHERE email = 'a@example.com' AND org_id = 42"
 	b := "SELECT * FROM users WHERE email = 'b@example.com' AND org_id = 99"
 
-	if gotA, gotB := fingerprintDBQuery(a), fingerprintDBQuery(b); gotA != gotB {
+	if gotA, gotB := SQL(a), SQL(b); gotA != gotB {
 		t.Fatalf("fingerprints differ: %q vs %q", gotA, gotB)
 	}
 }
 
+// TestFingerprintDBQueryHashesSuspiciousResidualEntropy preserves the established SQL normalization contract.
 func TestFingerprintDBQueryHashesSuspiciousResidualEntropy(t *testing.T) {
 	cases := []string{
 		"SELECT * FROM users WHERE request_id = 123e4567-e89b-12d3-a456-426614174000",
@@ -39,40 +43,43 @@ func TestFingerprintDBQueryHashesSuspiciousResidualEntropy(t *testing.T) {
 	}
 
 	for _, sql := range cases {
-		if got := fingerprintDBQuery(sql); got == "unknown" || got == "" {
-			t.Fatalf("fingerprintDBQuery(%q): got %q, want stable hash", sql, got)
+		if got := SQL(sql); got == "unknown" || got == "" {
+			t.Fatalf("SQL(%q): got %q, want stable hash", sql, got)
 		}
 	}
 }
 
+// TestFingerprintDBQueryHashesOversizedNormalizedShape preserves the established SQL normalization contract.
 func TestFingerprintDBQueryHashesOversizedNormalizedShape(t *testing.T) {
 	sql := "SELECT * FROM audit_log WHERE " + strings.Repeat("field = ? OR ", 80) + "id = ?"
-	if got := fingerprintDBQuery(sql); got == "unknown" || got == "" {
-		t.Fatalf("fingerprintDBQuery(oversized): got %q, want stable hash", got)
+	if got := SQL(sql); got == "unknown" || got == "" {
+		t.Fatalf("SQL(oversized): got %q, want stable hash", got)
 	}
 }
 
+// TestDBQueryShapeLabelTruncatesSafeShapes preserves the established SQL normalization contract.
 func TestDBQueryShapeLabelTruncatesSafeShapes(t *testing.T) {
 	sql := "SELECT * FROM audit_log WHERE " + strings.Repeat("status = ? OR ", 12) + "id = ?"
-	got := dbQueryShapeLabel(sql)
+	got := Label(sql)
 	if got == "unknown" {
-		t.Fatalf("dbQueryShapeLabel(%q): got unknown unexpectedly", sql)
+		t.Fatalf("Label(%q): got unknown unexpectedly", sql)
 	}
 	if len(got) > dbMaxQueryShapeLength {
-		t.Fatalf("dbQueryShapeLabel length = %d, want <= %d", len(got), dbMaxQueryShapeLength)
+		t.Fatalf("Label length = %d, want <= %d", len(got), dbMaxQueryShapeLength)
 	}
 	if !strings.HasSuffix(got, "...") {
-		t.Fatalf("dbQueryShapeLabel(%q): expected ellipsis, got %q", sql, got)
+		t.Fatalf("Label(%q): expected ellipsis, got %q", sql, got)
 	}
 }
 
+// TestDBQueryShapeLabelNormalizesRepresentativeQueries preserves the established SQL normalization contract.
 func TestDBQueryShapeLabelNormalizesRepresentativeQueries(t *testing.T) {
 	cases := []struct {
-		name           string
-		sql            string
-		wantContains   []string
-		wantAbsent     []string
-		wantExact      string
+		name         string
+		sql          string
+		wantContains []string
+		wantAbsent   []string
+		wantExact    string
 	}{
 		{
 			name:         "select with aliases and in list",
@@ -167,57 +174,103 @@ func TestDBQueryShapeLabelNormalizesRepresentativeQueries(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := dbQueryShapeLabel(tc.sql)
+			got := Label(tc.sql)
 			if tc.wantExact != "" {
 				if got != tc.wantExact {
-					t.Fatalf("dbQueryShapeLabel(%q): got %q want %q", tc.sql, got, tc.wantExact)
+					t.Fatalf("Label(%q): got %q want %q", tc.sql, got, tc.wantExact)
 				}
 				return
 			}
 			if got == "unknown" {
-				t.Fatalf("dbQueryShapeLabel(%q): got unknown unexpectedly", tc.sql)
+				t.Fatalf("Label(%q): got unknown unexpectedly", tc.sql)
 			}
 			if strings.Contains(got, "\n") {
-				t.Fatalf("dbQueryShapeLabel(%q): got multiline shape %q", tc.sql, got)
+				t.Fatalf("Label(%q): got multiline shape %q", tc.sql, got)
 			}
 			if len(got) > dbMaxQueryShapeLength {
-				t.Fatalf("dbQueryShapeLabel(%q): length = %d, want <= %d", tc.sql, len(got), dbMaxQueryShapeLength)
+				t.Fatalf("Label(%q): length = %d, want <= %d", tc.sql, len(got), dbMaxQueryShapeLength)
 			}
 			for _, want := range tc.wantContains {
 				if !strings.Contains(got, want) {
-					t.Fatalf("dbQueryShapeLabel(%q): got %q, want substring %q", tc.sql, got, want)
+					t.Fatalf("Label(%q): got %q, want substring %q", tc.sql, got, want)
 				}
 			}
 			for _, unwanted := range tc.wantAbsent {
 				if strings.Contains(got, unwanted) {
-					t.Fatalf("dbQueryShapeLabel(%q): got %q, unexpected substring %q", tc.sql, got, unwanted)
+					t.Fatalf("Label(%q): got %q, unexpected substring %q", tc.sql, got, unwanted)
 				}
 			}
 		})
 	}
 }
 
+// TestDBQueryInspectShapeDoesNotFallBackForUnsafeShapes preserves the established SQL normalization contract.
 func TestDBQueryInspectShapeDoesNotFallBackForUnsafeShapes(t *testing.T) {
 	sql := "SELECT * FROM users WHERE request_id = 123e4567-e89b-12d3-a456-426614174000"
-	got := dbQueryInspectShape(sql)
+	got := Inspect(sql)
 	if got == "unknown" {
-		t.Fatalf("dbQueryInspectShape(%q): got unknown unexpectedly", sql)
+		t.Fatalf("Inspect(%q): got unknown unexpectedly", sql)
 	}
 	if !strings.Contains(got, "request_id = ?") {
-		t.Fatalf("dbQueryInspectShape(%q): got %q", sql, got)
+		t.Fatalf("Inspect(%q): got %q", sql, got)
 	}
 }
 
+// TestDBQueryInspectShapeTruncatesOversizedShapes preserves the established SQL normalization contract.
 func TestDBQueryInspectShapeTruncatesOversizedShapes(t *testing.T) {
 	sql := "SELECT * FROM audit_log WHERE " + strings.Repeat("field = ? OR ", 220) + "id = ?"
-	got := dbQueryInspectShape(sql)
+	got := Inspect(sql)
 	if got == "unknown" {
-		t.Fatalf("dbQueryInspectShape(%q): got unknown unexpectedly", sql)
+		t.Fatalf("Inspect(%q): got unknown unexpectedly", sql)
 	}
 	if len(got) > dbMaxInspectQueryShapeLength {
-		t.Fatalf("dbQueryInspectShape length = %d, want <= %d", len(got), dbMaxInspectQueryShapeLength)
+		t.Fatalf("Inspect length = %d, want <= %d", len(got), dbMaxInspectQueryShapeLength)
 	}
 	if !strings.HasSuffix(got, "...") {
-		t.Fatalf("dbQueryInspectShape(%q): expected ellipsis, got %q", sql, got)
+		t.Fatalf("Inspect(%q): expected ellipsis, got %q", sql, got)
+	}
+}
+
+// TestFingerprintGolden protects the exact grouping keys used by existing metric series.
+func TestFingerprintGolden(t *testing.T) {
+	for _, tc := range []struct{ query, want string }{
+		{"", "unknown"},
+		{" \n\t ", "unknown"},
+		{"SELECT * FROM users WHERE email = 'a@example.com' AND org_id = 42", "64a5a730"},
+		{"SELECT * FROM users WHERE request_id = 123e4567-e89b-12d3-a456-426614174000", "4242d5fa"},
+		{"SELECT * FROM users WHERE id IN (1, 2, 3)", "63b53cba"},
+	} {
+		if got := SQL(tc.query); got != tc.want {
+			t.Errorf("SQL(%q) = %q, want %q", tc.query, got, tc.want)
+		}
+	}
+}
+
+// TestShapeBounds preserves separate metric and inspection limits without changing their byte truncation contract.
+func TestShapeBounds(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		shape func(string) string
+		limit int
+	}{
+		{"metric", Label, 160},
+		{"inspect", Inspect, 2048},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.shape(" \n\t"); got != "unknown" {
+				t.Fatalf("blank shape = %q", got)
+			}
+			for _, length := range []int{tc.limit - 1, tc.limit, tc.limit + 1} {
+				query := strings.Repeat("a ", length)[:length-1] + "a"
+				got := tc.shape(query)
+				want := query
+				if len(query) > tc.limit {
+					want = strings.TrimSpace(query[:tc.limit-3]) + "..."
+				}
+				if got != want {
+					t.Fatalf("shape at %d bytes = %q, want %q", len(query), got, want)
+				}
+			}
+		})
 	}
 }

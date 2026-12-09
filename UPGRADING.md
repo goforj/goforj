@@ -12,6 +12,10 @@ When a release moves generated code into a framework package, remove each stock 
 
 Before rerendering a database-backed Project, inventory its SQL migrations, including App-owned edits and driver variants. Port each migration under its existing history name and retain the engines where that name was recorded. The [migration upgrade guide](docs/upgrades/migrations.md) shows how to translate DDL and backfills, preserve rollback behavior, and verify the result on fresh and previously migrated databases.
 
+### SQL query fingerprints
+
+Projects with database metrics can remove the stock fingerprint helpers and their tests. If App code calls the private classifiers in the generated database logger, migrate those calls before rendering. The [fingerprint migration guide](docs/upgrades/fingerprint.md) covers both changes.
+
 ### Built-in make commands
 
 New Apps import the built-in generators from the framework. The selected App still owns the generated controllers, commands, models, and registrations. Commands such as `forj admin make:controller invoices` and their flags work as before.

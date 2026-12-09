@@ -203,6 +203,7 @@ type templateRenderConfig struct {
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
 	LocalKongHelp               bool
+	Fingerprint                 databaseFingerprintRenderValues
 	App                         project.App
 	AppEnvPrefix                string
 	AppPackageName              string
@@ -213,6 +214,14 @@ type templateRenderConfig struct {
 	RuntimeApps                 []runtimeAppMetadata
 	LegacyEventPipelineField    bool
 	LegacyEventPipelineProvider bool
+}
+
+// databaseFingerprintRenderValues keeps shared selectors explicit while preserving owner helper calls.
+type databaseFingerprintRenderValues struct {
+	Package      string
+	LocalSQL     bool
+	LocalLabel   bool
+	LocalInspect bool
 }
 
 type runtimeAppMetadata struct {
@@ -1055,10 +1064,8 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			enabled: projectComponents.HasDatabase(),
 			templates: append([]string{
 				"internal/resources/database/connections.go.tmpl",
-				"internal/resources/database/fingerprinting.go.tmpl",
 				"internal/resources/database/gorm_log_writer.go.tmpl",
 				"internal/resources/database/connections_test.go.tmpl",
-				"internal/resources/database/fingerprinting_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",
 				"internal/cmd/db_shell_cmd_test.go.tmpl",
 			}, func() []string {
@@ -1365,11 +1372,11 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		appConfigChanged = true
 		p.setAppDevRun(app.Name, opts.DevRunCommand)
 	}
-	upgradeMakers, err := p.requiresMakerUpgrade()
+	upgradeFramework, err := p.requiresFrameworkUpgrade()
 	if err != nil {
 		return err
 	}
-	fullRender := projectCapabilitiesChanged || upgradeMakers
+	fullRender := projectCapabilitiesChanged || upgradeFramework
 	launchers := []project.App{app}
 	if fullRender {
 		launchers = p.workspace.runtimeApps(p.config, app)
@@ -1445,8 +1452,8 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	return nil
 }
 
-// requiresMakerUpgrade recognizes existing modules that predate the import used by new Apps.
-func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
+// requiresFrameworkUpgrade refreshes dependency selections and legacy maker registrations before wiring new Apps.
+func (p *ProjectRenderer) requiresFrameworkUpgrade() (bool, error) {
 	// A Project may have updated its dependency (or replaced it locally) while its generated registration still uses local makers.
 	source, err := p.workspace.readFile("app", "root_cmd.go")
 	if err != nil && !os.IsNotExist(err) {
@@ -1463,7 +1470,7 @@ func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
 	if err != nil {
 		return false, p.workspace.logicalError(err)
 	}
-	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.MakerModuleMinimum})
+	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.FrameworkModuleMinimum})
 	return len(pending) != 0, p.workspace.logicalError(err)
 }
 
@@ -4007,6 +4014,21 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 				return nil, fmt.Errorf("inspect local CLI help: %w", err)
 			}
 			config.LocalKongHelp = localKongHelp
+		}
+		if tmpl == "internal/resources/database/metrics_logger.go.tmpl" || (tmpl == "internal/resources/database/connections_test.go.tmpl" && config.Components.Metrics) {
+			symbols, err := p.workspace.inspectLocalPackage("internal/resources/database", "database")
+			if err != nil {
+				return nil, fmt.Errorf("inspect local database helpers: %w", err)
+			}
+			config.Fingerprint = databaseFingerprintRenderValues{
+				LocalSQL:     symbols.production["fingerprintDBQuery"],
+				LocalLabel:   symbols.production["dbQueryShapeLabel"],
+				LocalInspect: symbols.production["dbQueryInspectShape"],
+			}
+			config.Fingerprint.Package = "fingerprint"
+			for symbols.reserved[config.Fingerprint.Package] {
+				config.Fingerprint.Package += "pkg"
+			}
 		}
 		config.ProjectComponents = project.ProjectComponents(config.Config)
 		applyDatabaseRenderCapabilities(&config.ProjectComponents, p.resources.plan)
