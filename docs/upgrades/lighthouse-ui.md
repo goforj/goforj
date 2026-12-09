@@ -12,7 +12,7 @@ The framework owns the console, dashboard, resource browsers and benchmarks. Eac
      set -e
      backup=$(mktemp -d ../lighthouse-backup.XXXXXX)
      printf 'Lighthouse backup: %s\n' "$backup"
-     for old in internal/lighthouse \
+     for old in internal/lighthouse internal/http/lighthouse.go \
        internal/jobs/lighthouse.go internal/jobs/lighthouse_queue.go \
        internal/jobs/lighthouse_benchmark.go internal/jobs/benchmark_run_cmd.go \
        internal/jobs/benchmark_system.go internal/schedules/lighthouse.go

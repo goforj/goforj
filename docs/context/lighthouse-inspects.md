@@ -70,7 +70,7 @@ Lighthouse UI:
 - `lighthouseui/frontend/src/components/ui/tooltip/TooltipContent.vue`
 
 Related generated/runtime glue:
-- `templates/internal/http/lighthouse.go.tmpl`
+- `templates/internal/http/lighthouse_mount.go.tmpl`
 - `templates/internal/inspects/lighthouse.go.tmpl`
 - `lighthouse/runtime.go`
 - `lighthouse/inspects.go`

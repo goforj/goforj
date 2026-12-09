@@ -9,6 +9,7 @@ import (
 func (w *projectRenderWorkspace) inspectLighthouseLayout() error {
 	// These files predate generated ownership markers and can contain custom operator commands.
 	for _, path := range []string{
+		"internal/http/lighthouse.go",
 		"internal/jobs/benchmark_run_cmd.go",
 		"internal/jobs/benchmark_system.go",
 		"internal/jobs/lighthouse.go",

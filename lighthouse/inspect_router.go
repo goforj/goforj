@@ -48,7 +48,7 @@ func (r *InspectRouter[R]) publisher(source string) *InspectPublisher[R] {
 		return slot.Load()
 	}
 	for _, slot := range [...]*atomic.Pointer[InspectPublisher[R]]{&r.http, &r.jobs, &r.scheduler} {
-		if p := slot.Load(); p != nil && p.agent.InspectActive() {
+		if p := slot.Load(); p != nil && p.agent.inspectSubscription.Load() == inspectSubscribed {
 			return p
 		}
 	}

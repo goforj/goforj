@@ -58,7 +58,7 @@ func (p *ProjectRenderer) cacheReconciledGoPaths(components project.Components) 
 		filepath.Join("internal", "runtime", "discovery.go"): true,
 	}
 	if components.WebAPI || components.WebUI {
-		paths[filepath.Join("internal", "http", "lighthouse.go")] = true
+		paths[filepath.Join("internal", "http", "lighthouse_mount.go")] = true
 		paths[filepath.Join("internal", "maintenance", "state.go")] = true
 		paths[filepath.Join("internal", "maintenance", "state_test.go")] = true
 	}

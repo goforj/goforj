@@ -37,13 +37,20 @@ type AgentConfig struct {
 
 // Agent represents a control-plane client embedded in a binary.
 type Agent struct {
-	config        AgentConfig
-	commands      map[string]CommandHandler
-	connMu        sync.RWMutex
-	conn          *wsConn
-	startedAt     time.Time
-	inspectActive atomic.Bool
+	config              AgentConfig
+	commands            map[string]CommandHandler
+	connMu              sync.RWMutex
+	conn                *wsConn
+	startedAt           time.Time
+	inspectSubscription atomic.Uint32
 }
+
+// A runtime retains its own records across a disconnect. Shared records need a current subscription.
+const (
+	inspectUnsubscribed uint32 = iota
+	inspectSubscribed
+	inspectAwaitingReconnect
+)
 
 var errAgentNotConnected = errors.New("lighthouse agent not connected")
 
@@ -336,6 +343,7 @@ func (a *Agent) setConn(conn *wsConn) {
 func (a *Agent) clearConn() {
 	a.connMu.Lock()
 	defer a.connMu.Unlock()
+	a.inspectSubscription.CompareAndSwap(inspectSubscribed, inspectAwaitingReconnect)
 	a.conn = nil
 }
 
@@ -367,13 +375,17 @@ func (a *Agent) handleInspectControl(msg Message) error {
 	if err := json.Unmarshal(msg.Payload, &control); err != nil {
 		return err
 	}
-	a.inspectActive.Store(control.Active)
+	state := inspectUnsubscribed
+	if control.Active {
+		state = inspectSubscribed
+	}
+	a.inspectSubscription.Store(state)
 	return nil
 }
 
-// InspectActive reports whether the hub has requested live inspect capture.
+// InspectActive keeps runtime-owned capture enabled across a previously subscribed session's reconnect.
 func (a *Agent) InspectActive() bool {
-	return a != nil && a.inspectActive.Load()
+	return a != nil && a.inspectSubscription.Load() != inspectUnsubscribed
 }
 
 // EmitLog sends a log entry event to the control plane.

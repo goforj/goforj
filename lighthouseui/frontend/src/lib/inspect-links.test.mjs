@@ -1,18 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import ts from "typescript";
+import { loadSource } from "../../test/load-source.mjs";
 
-// Compile the source with the pinned compiler so tests also run on Vite's Node 20 baseline.
-async function loadSource(name) {
-  const source = await readFile(new URL(name, import.meta.url), "utf8");
-  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } });
-  const code = outputText.replace('"lucide-vue-next"', JSON.stringify(import.meta.resolve("lucide-vue-next")));
-  return import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
-}
-
-const { inspectLogTarget, selectInspectID } = await loadSource("./inspect-links.ts");
-const { appNavSections } = await loadSource("./navigation.ts");
+const { inspectLogTarget, selectInspectID } = await loadSource(new URL("./inspect-links.ts", import.meta.url));
+const { appNavSections } = await loadSource(new URL("./navigation.ts", import.meta.url));
 
 test("Events captures have navigation and an Events-filtered inspect route", async () => {
   const inspect = appNavSections.find((section) => section.title === "Inspect");

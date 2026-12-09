@@ -781,7 +781,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Web API Components Rendering",
 			enabled: projectComponents.WebAPI || projectComponents.WebUI,
 			templates: []string{
-				"internal/http/lighthouse.go.tmpl",
+				"internal/http/lighthouse_mount.go.tmpl",
 				"internal/http/maintenance.go.tmpl",
 				"internal/http/maintenance_test.go.tmpl",
 				"internal/http/README.md.tmpl",

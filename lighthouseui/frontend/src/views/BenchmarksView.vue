@@ -116,42 +116,42 @@
                 <p class="mb-1 text-[10px] uppercase tracking-[0.16em] text-muted">Cache Instances</p>
                 <div class="flex flex-wrap gap-1.5">
                   <span
-                    v-for="item in benchmarkCatalog.cache.instances"
+                    v-for="item in benchmarkCatalog.cache"
                     :key="`cache-${item.name}`"
                     class="inline-flex items-center gap-1 rounded-md border border-border/60 bg-card/40 px-2 py-1"
                   >
                     <span class="font-medium text-foreground">{{ item.name }}</span>
                     <span class="text-muted">· {{ item.driver || "-" }}</span>
                   </span>
-                  <span v-if="benchmarkCatalog.cache.instances.length === 0" class="text-muted">none detected</span>
+                  <span v-if="benchmarkCatalog.cache.length === 0" class="text-muted">none detected</span>
                 </div>
               </div>
               <div>
                 <p class="mb-1 text-[10px] uppercase tracking-[0.16em] text-muted">Queue Instances</p>
                 <div class="flex flex-wrap gap-1.5">
                   <span
-                    v-for="item in benchmarkCatalog.queue.instances"
+                    v-for="item in benchmarkCatalog.queue"
                     :key="`queue-${item.name}`"
                     class="inline-flex items-center gap-1 rounded-md border border-border/60 bg-card/40 px-2 py-1"
                   >
                     <span class="font-medium text-foreground">{{ item.name }}</span>
                     <span class="text-muted">· {{ item.driver || "-" }}</span>
                   </span>
-                  <span v-if="benchmarkCatalog.queue.instances.length === 0" class="text-muted">none detected</span>
+                  <span v-if="benchmarkCatalog.queue.length === 0" class="text-muted">none detected</span>
                 </div>
               </div>
               <div>
                 <p class="mb-1 text-[10px] uppercase tracking-[0.16em] text-muted">Storage Disks</p>
                 <div class="flex flex-wrap gap-1.5">
                   <span
-                    v-for="item in benchmarkCatalog.storage.instances"
+                    v-for="item in benchmarkCatalog.storage"
                     :key="`storage-${item.name}`"
                     class="inline-flex items-center gap-1 rounded-md border border-border/60 bg-card/40 px-2 py-1"
                   >
                     <span class="font-medium text-foreground">{{ item.name }}</span>
                     <span class="text-muted">· {{ item.driver || "-" }}</span>
                   </span>
-                  <span v-if="benchmarkCatalog.storage.instances.length === 0" class="text-muted">none detected</span>
+                  <span v-if="benchmarkCatalog.storage.length === 0" class="text-muted">none detected</span>
                 </div>
               </div>
             </div>
@@ -442,6 +442,7 @@ import {
   Workflow,
 } from "lucide-vue-next";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
+import { benchmarkTargetsFor, normalizeBenchmarkCatalog, type BenchmarkTarget, type SuiteKey } from "../lib/benchmark-catalog";
 import { useLighthouseStore } from "../stores/lighthouse";
 import Button from "../components/ui/button/Button.vue";
 import Card from "../components/ui/card/Card.vue";
@@ -453,23 +454,6 @@ import FormField from "../components/ui/form/FormField.vue";
 import Input from "../components/ui/input/Input.vue";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../components/ui/select";
 
-type SuiteKey = "cache" | "queue" | "storage" | "db" | "http";
-type BenchmarkCatalogItem = {
-  name: string;
-  driver: string;
-};
-type BenchmarkCatalog = {
-  cache: { instances: BenchmarkCatalogItem[] };
-  queue: { instances: BenchmarkCatalogItem[] };
-  storage: { instances: BenchmarkCatalogItem[] };
-  db?: { instances: BenchmarkCatalogItem[] };
-};
-type BenchmarkTarget = {
-  id: string;
-  suite: SuiteKey;
-  instance: string;
-  driver: string;
-};
 type RunConfig = {
   target: string;
   durationMS: number;
@@ -566,12 +550,7 @@ const results = ref<Record<string, BenchmarkReport>>({});
 const runErrors = ref<Record<string, string>>({});
 const systemInfo = ref<BenchmarkSystemInfo | null>(null);
 const lastRunConfig = ref<RunConfig | null>(null);
-const benchmarkCatalog = ref<BenchmarkCatalog>({
-  cache: { instances: [] },
-  queue: { instances: [] },
-  storage: { instances: [] },
-  db: { instances: [] },
-});
+const benchmarkCatalog = ref(normalizeBenchmarkCatalog());
 
 const targetModel = computed({
   get: () => target.value || emptySelectValue,
@@ -587,30 +566,7 @@ const sweepEnabledModel = computed({
   },
 });
 
-const benchmarkTargets = computed<BenchmarkTarget[]>(() => {
-  const targets: BenchmarkTarget[] = [];
-  const pushTargets = (suite: Exclude<SuiteKey, "http">, items: BenchmarkCatalogItem[]) => {
-    for (const item of items) {
-      targets.push({
-        id: `${suite}:${item.name}`,
-        suite,
-        instance: item.name,
-        driver: item.driver || "-",
-      });
-    }
-  };
-  pushTargets("cache", benchmarkCatalog.value.cache.instances || []);
-  pushTargets("queue", benchmarkCatalog.value.queue.instances || []);
-  pushTargets("storage", benchmarkCatalog.value.storage.instances || []);
-  pushTargets("db", benchmarkCatalog.value.db?.instances || []);
-  targets.push({
-    id: "http:default",
-    suite: "http",
-    instance: "default",
-    driver: "-",
-  });
-  return targets;
-});
+const benchmarkTargets = computed(() => benchmarkTargetsFor(benchmarkCatalog.value));
 const selectedTargetsOrdered = computed(() => benchmarkTargets.value.filter((target) => selected.value[target.id]));
 const selectedCount = computed(() => selectedTargetsOrdered.value.length);
 const allTargetsSelected = computed(() => benchmarkTargets.value.length > 0 && selectedCount.value === benchmarkTargets.value.length);
@@ -1014,7 +970,7 @@ const loadBenchmarkCatalog = async () => {
   if (!result?.ok) return;
   const payload = result?.data ? (typeof result.data === "string" ? JSON.parse(result.data) : result.data) : {};
   if (payload?.catalog && typeof payload.catalog === "object") {
-    benchmarkCatalog.value = payload.catalog as BenchmarkCatalog;
+    benchmarkCatalog.value = normalizeBenchmarkCatalog(payload.catalog);
   }
 };
 

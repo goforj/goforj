@@ -68,7 +68,7 @@ func TestInspectDelivery(t *testing.T) {
 	if len(p.buffer) != 0 {
 		t.Fatal("inactive agent buffered an inspect")
 	}
-	agent.inspectActive.Store(true)
+	agent.inspectSubscription.Store(inspectSubscribed)
 	p.Publish(record)
 	batch := []*sampleRecord{<-p.buffer}
 	if p.flush(batch) {
@@ -138,7 +138,7 @@ func TestInspectWireCompatibility(t *testing.T) {
 func TestInspectPublisherDropsWhenBufferFull(t *testing.T) {
 	t.Setenv("LIGHTHOUSE_INSPECT_BUFFER_SIZE", "1")
 	agent := NewAgent(AgentConfig{Source: "jobs"})
-	agent.inspectActive.Store(true)
+	agent.inspectSubscription.Store(inspectSubscribed)
 	p := NewInspectPublisher[sampleRecord](agent, nil)
 	p.Publish(sampleRecord{ID: "first"})
 	p.Publish(sampleRecord{ID: "second"})
@@ -221,7 +221,7 @@ func TestInspectReconnectDrainsPendingBatch(t *testing.T) {
 	t.Setenv("LIGHTHOUSE_INSPECT_FLUSH_BATCH_SIZE", "1")
 	t.Setenv("LIGHTHOUSE_INSPECT_FLUSH_INTERVAL", "5ms")
 	agent := NewAgent(AgentConfig{Source: "http", Secret: "test-secret"})
-	agent.inspectActive.Store(true)
+	agent.inspectSubscription.Store(inspectSubscribed)
 	publisher := NewInspectPublisher[sampleRecord](agent, nil)
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
@@ -274,12 +274,44 @@ func TestInspectRouterGatesEachSource(t *testing.T) {
 	jobsAgent := NewAgent(AgentConfig{Source: "jobs"})
 	router.start(t.Context(), httpAgent, nil)
 	router.start(t.Context(), jobsAgent, nil)
-	jobsAgent.inspectActive.Store(true)
+	subscribe := func(agent *Agent) {
+		t.Helper()
+		agent.setConn(&wsConn{conn: new(captureWSConnection)})
+		if err := agent.handleInspectControl(Message{Payload: json.RawMessage(`{"active":true}`)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	subscribe(jobsAgent)
 	if router.Active("http") || router.Active("scheduler") || !router.Active("jobs") || !router.Active("") || !router.Active("events") {
 		t.Fatal("capture gate ignored its source")
 	}
-	httpAgent.inspectActive.Store(true)
+	subscribe(httpAgent)
 	if router.publisher("events").agent != httpAgent {
 		t.Fatal("App-wide records should consistently prefer a subscribed HTTP agent")
+	}
+	httpAgent.clearConn()
+	if got := router.publisher("events"); got == nil || got.agent != jobsAgent {
+		t.Fatal("App-wide records should fall back to the connected jobs agent")
+	}
+	if !router.Active("http") || router.publisher("http").agent != httpAgent {
+		t.Fatal("HTTP should buffer its own records until reconnect")
+	}
+	jobsAgent.clearConn()
+	httpAgent.setConn(&wsConn{conn: new(captureWSConnection)})
+	if router.Active("events") {
+		t.Fatal("a new connection must receive inspect control before taking App-wide records")
+	}
+	if err := httpAgent.handleInspectControl(Message{Payload: json.RawMessage(`{"active":true}`)}); err != nil {
+		t.Fatal(err)
+	}
+	if !router.Active("events") {
+		t.Fatal("App-wide capture should resume after resubscribing")
+	}
+	if err := httpAgent.handleInspectControl(Message{Payload: json.RawMessage(`{"active":false}`)}); err != nil {
+		t.Fatal(err)
+	}
+	httpAgent.clearConn()
+	if router.Active("events") || router.Active("http") {
+		t.Fatal("an unsubscribed runtime should stay inactive across disconnect")
 	}
 }

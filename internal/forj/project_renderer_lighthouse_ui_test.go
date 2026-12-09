@@ -8,7 +8,7 @@ import (
 
 // TestLegacyLighthousePreservesOwnerFiles ensures migration stops before rendering over user code.
 func TestLegacyLighthousePreservesOwnerFiles(t *testing.T) {
-	for _, path := range []string{"internal/lighthouse/custom.go", "internal/jobs/lighthouse.go", "internal/schedules/lighthouse.go"} {
+	for _, path := range []string{"internal/http/lighthouse.go", "internal/lighthouse/custom.go", "internal/jobs/lighthouse.go", "internal/schedules/lighthouse.go"} {
 		t.Run(path, func(t *testing.T) {
 			root := t.TempDir()
 			owner := filepath.Join(root, path)
