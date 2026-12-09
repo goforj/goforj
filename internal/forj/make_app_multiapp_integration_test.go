@@ -201,12 +201,12 @@ func runMakeAppSmokeBinary(t *testing.T, projectDir string, appName string, args
 func writeTypedSmokeMigration(t *testing.T, root, app, table string) {
 	t.Helper()
 	dir := filepath.Join(root, "migrations", app, "default")
-	args := []string{"make:migration", "create_" + table, "--no-open"}
+	args := []string{"make:migration", "create_widgets", "--no-open"}
 	if app != "app" {
 		args = append([]string{app}, args...)
 	}
 	runMakeAppSmokeForj(t, root, args...)
-	files, err := filepath.Glob(filepath.Join(dir, "*_create_"+table+".go"))
+	files, err := filepath.Glob(filepath.Join(dir, "*_create_widgets.go"))
 	if err != nil || len(files) != 1 {
 		t.Fatal(files, err)
 	}
