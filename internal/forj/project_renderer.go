@@ -362,6 +362,9 @@ func (p *ProjectRenderer) beginRenderInvocation(root string) error {
 	if err := envcontract.ValidateMigration(workspace.root); err != nil {
 		return err
 	}
+	if _, err := workspace.hasLocalKongHelp(); err != nil {
+		return fmt.Errorf("inspect local CLI help: %w", err)
+	}
 	p.workspace = workspace
 	p.stats = &renderStats{}
 	p.lines = nil
@@ -4104,7 +4107,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 		return fmt.Errorf("parse template %s: %w", tmpl, err)
 	}
 
-	templateInput, err := p.prepareTemplateData(data)
+	templateInput, err := p.prepareTemplateData(tmpl, data)
 	if err != nil {
 		return err
 	}
@@ -4148,7 +4151,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 }
 
 // prepareTemplateData adds transient environment and service decisions without placing them in durable project configuration.
-func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
+func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error) {
 	value := data
 	switch config := data.(type) {
 	case *project.Config:
@@ -4157,6 +4160,13 @@ func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
 		value = p.workspace.templateDataForApp(&config, project.DefaultApp())
 	}
 	if config, ok := value.(templateRenderConfig); ok {
+		if tmpl == "wire/app.go.tmpl" || tmpl == "internal/cmd/preboot.go.tmpl" {
+			localKongHelp, err := p.workspace.hasLocalKongHelp()
+			if err != nil {
+				return nil, fmt.Errorf("inspect local CLI help: %w", err)
+			}
+			config.LocalKongHelp = localKongHelp
+		}
 		config.ProjectComponents = project.ProjectComponents(config.Config)
 		applyDatabaseRenderCapabilities(&config.ProjectComponents, p.resources.plan)
 		resources, err := resourceRenderValuesForPlanWithConsumers(p.resources.plan, config.ProjectComponents, p.resources.serviceIntent, p.resources.serviceConsumers)
@@ -4196,7 +4206,6 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		HelpFormat:                  helpFormat,
 		HelpFormatterFunc:           helpFormatterFunc(helpFormat),
 		HelpCommandFunc:             helpCommandFunc(helpFormat),
-		LocalKongHelp:               w.hasLocalKongHelp(),
 		App:                         app,
 		AppEnvPrefix:                project.AppEnvironmentPrefix(app.Name),
 		AppPackageName:              project.AppPackageName(app.Name),
@@ -4211,9 +4220,12 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 }
 
 // hasLocalKongHelp preserves customized formatter behavior until the Project owner migrates the local package.
-func (w projectRenderWorkspace) hasLocalKongHelp() bool {
-	info, err := w.stat("internal", "konghelp", "help.go")
-	return err == nil && info.Mode().IsRegular()
+func (w projectRenderWorkspace) hasLocalKongHelp() (bool, error) {
+	found, err := w.localPackageDeclares("internal/konghelp", "FrameworkFormatter", "ExternalCLIFormatter", "GuidedFormatter")
+	if err != nil || found {
+		return found, err
+	}
+	return w.localPackageMarker("internal/konghelp/help.go")
 }
 
 // helpFormatterFunc returns the selected CLI help formatter used by Kong.

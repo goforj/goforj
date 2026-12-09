@@ -1,11 +1,14 @@
 package forj
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/project"
 	"gopkg.in/yaml.v3"
 )
@@ -274,9 +277,124 @@ func TestLocalKongHelpRequiresFormatterSource(t *testing.T) {
 				}
 			}
 			workspace := projectRenderWorkspace{root: root}
-			if got := workspace.hasLocalKongHelp(); got != (kind == "source") {
-				t.Fatalf("hasLocalKongHelp() = %v for %s", got, kind)
+			got, err := workspace.hasLocalKongHelp()
+			if err != nil || got != (kind == "source") {
+				t.Fatalf("hasLocalKongHelp() = %v, %v for %s", got, err, kind)
 			}
 		})
+	}
+}
+
+// TestRenamedLocalKongHelpPreservesAppImports keeps owner formatters active without the stock marker filename.
+func TestRenamedLocalKongHelpPreservesAppImports(t *testing.T) {
+	root := t.TempDir()
+	config := &project.Config{
+		GoModuleName: "example.com/owner-help",
+		Render:       project.RenderConfig{Components: project.Components{CLI: true}},
+		Apps:         map[string]project.AppConfig{"worker": {Components: project.Components{CLI: true}}},
+	}
+	data, err := yaml.Marshal(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeProjectRendererTestFile(t, filepath.Join(root, ".goforj.yml"), string(data))
+	const source = "package konghelp\n\n// FrameworkFormatter preserves owner output.\nvar FrameworkFormatter = func() {}\n"
+	writeProjectRendererTestFile(t, filepath.Join(root, "internal/konghelp/owner_linux.go"), source)
+	for range 2 {
+		if err := unitProjectRenderer(t).Render(ComponentRenderInput{renderAll: true, root: root}); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
+			assertProjectRendererFileContains(t, filepath.Join(root, path), `clihelp "example.com/owner-help/internal/konghelp"`)
+			assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"github.com/goforj/goforj/clihelp"`)
+		}
+		got, err := os.ReadFile(filepath.Join(root, "internal/konghelp/owner_linux.go"))
+		if err != nil || string(got) != source {
+			t.Fatalf("owner source changed: %v", err)
+		}
+	}
+}
+
+// TestBrokenLocalKongHelpLeavesProjectUntouched rejects owner errors before full or additional-App publication.
+func TestBrokenLocalKongHelpLeavesProjectUntouched(t *testing.T) {
+	for _, incremental := range []bool{false, true} {
+		t.Run(fmt.Sprint(incremental), func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			config := &project.Config{GoModuleName: "example.com/broken-help", Render: project.RenderConfig{Components: project.Components{CLI: true}}}
+			if err := writeProjectConfig(".goforj.yml", config); err != nil {
+				t.Fatal(err)
+			}
+			writeProjectRendererTestFile(t, "internal/konghelp/owner.go", "package konghelp\nfunc FrameworkFormatter(\n")
+			before := openAPIUpgradeSnapshot(t, root)
+			renderer := unitProjectRenderer(t)
+			var err error
+			if incremental {
+				err = renderer.RenderAppOnly(project.DefaultNamedApp("worker"), makeapp.RenderOptions{Components: project.Components{CLI: true}, SkipWire: true})
+			} else {
+				err = renderer.Render(ComponentRenderInput{renderAll: true})
+			}
+			if err == nil || !strings.Contains(err.Error(), "inspect local CLI help") {
+				t.Fatalf("expected owner source error, got %v", err)
+			}
+			if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
+				t.Fatal("rejected render changed Project files")
+			}
+		})
+	}
+}
+
+// TestLocalKongHelpRecognizesOnlyProductionAPIs covers cleanup remnants and alternate owner declaration forms.
+func TestLocalKongHelpRecognizesOnlyProductionAPIs(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		files map[string]string
+		want  bool
+	}{
+		{name: "test-only API", files: map[string]string{"owner_test.go": "package konghelp\nfunc FrameworkFormatter() {}\n"}},
+		{name: "documentation only", files: map[string]string{"help_doc.go": "// Package konghelp documents owner help.\npackage konghelp\n"}},
+		{name: "ignored marker", files: map[string]string{"help.go": "//go:build ignore\n\npackage konghelp\nfunc FrameworkFormatter() {}\n"}},
+		{name: "tagged owner", files: map[string]string{"formatter_windows.go": "//go:build windows && owner\n\npackage konghelp\nfunc FrameworkFormatter() {}\n"}, want: true},
+		{name: "split API", files: map[string]string{"framework.go": "package konghelp\nfunc FrameworkFormatter() {}\n", "external.go": "package konghelp\nvar ExternalCLIFormatter = FrameworkFormatter\n"}, want: true},
+		{name: "method only", files: map[string]string{"owner.go": "package konghelp\ntype Owner struct{}\nfunc (Owner) FrameworkFormatter() {}\n"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, source := range test.files {
+				writeProjectRendererTestFile(t, filepath.Join(root, "internal/konghelp", name), source)
+			}
+			got, err := (projectRenderWorkspace{root: root}).hasLocalKongHelp()
+			if err != nil || got != test.want {
+				t.Fatalf("hasLocalKongHelp() = %t, %v; want %t", got, err, test.want)
+			}
+		})
+	}
+}
+
+// TestPrepareTemplateDataScopesLocalCLIHelp avoids inspecting owner sources for templates that never import CLI help.
+func TestPrepareTemplateDataScopesLocalCLIHelp(t *testing.T) {
+	root := t.TempDir()
+	renderer := unitProjectRenderer(t)
+	renderer.workspace = projectRenderWorkspace{root: root}
+	config := &project.Config{GoModuleName: "example.com/owner-help", Render: project.RenderConfig{Components: project.Components{CLI: true}}}
+	path := filepath.Join(root, "internal/konghelp/owner.go")
+	writeProjectRendererTestFile(t, path, "package konghelp\nfunc FrameworkFormatter(\n")
+	if _, err := renderer.prepareTemplateData("internal/logger/logger.go.tmpl", config); err != nil {
+		t.Fatalf("unrelated template inspected local help: %v", err)
+	}
+	for _, tmpl := range []string{"wire/app.go.tmpl", "internal/cmd/preboot.go.tmpl"} {
+		if _, err := renderer.prepareTemplateData(tmpl, config); err == nil || !strings.Contains(err.Error(), "inspect local CLI help") {
+			t.Fatalf("%s ignored broken owner help: %v", tmpl, err)
+		}
+	}
+	writeProjectRendererTestFile(t, path, "package konghelp\nfunc FrameworkFormatter() {}\n")
+	for _, tmpl := range []string{"wire/app.go.tmpl", "internal/cmd/preboot.go.tmpl", "internal/logger/logger.go.tmpl"} {
+		data, err := renderer.prepareTemplateData(tmpl, config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := data.(templateRenderConfig).LocalKongHelp, tmpl != "internal/logger/logger.go.tmpl"; got != want {
+			t.Fatalf("%s: LocalKongHelp=%t, want %t", tmpl, got, want)
+		}
 	}
 }

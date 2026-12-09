@@ -1,6 +1,18 @@
 # Move CLI help to the framework
 
-During the upgrade, switch Apps with a stock `internal/konghelp` package to `github.com/goforj/goforj/clihelp` and remove the local directory. As long as `internal/konghelp/help.go` exists, rendering keeps the local formatter active. If the App relies on custom help output, preserve that behavior before switching.
+During the upgrade, switch Apps with a stock `internal/konghelp` package to `github.com/goforj/goforj/clihelp` and remove the local directory. Rendering keeps the local formatter active while `internal/konghelp/help.go` is importable or another production Go file declares `FrameworkFormatter`, `ExternalCLIFormatter`, or `GuidedFormatter`. Renamed and split owner implementations remain active. Test files, generator programs, and standalone `ignore`-tagged files do not activate local formatting. Documentation-only remnants do not activate it after the marker is removed. If the App relies on custom help output, preserve that behavior before switching.
+
+## Rehearse in a disposable copy
+
+Record `git status --short`, then copy the Project, including current uncommitted and untracked files, before changing it:
+
+```sh
+migration=$(mktemp -d /tmp/clihelp-migration.XXXXXX)
+cp -R . "$migration/project"
+cd "$migration/project"
+```
+
+Keep required configuration and local module replacements usable in this copy. Run the existing build and tests before migration. Use the previous renderer only in a separate pristine Project to establish a baseline, because rendering over the working Project can overwrite the customizations you need to identify.
 
 ## Remove the local copy
 
@@ -9,13 +21,12 @@ During the upgrade, switch Apps with a stock `internal/konghelp` package to `git
 3. From the Project root, archive the old directory outside the Project and run the target release's CLI.
 
    ```sh
-   archive=$(mktemp -d)
-   mv internal/konghelp "$archive/"
-   forj render
+   mv internal/konghelp "$migration/legacy-konghelp"
+   /path/to/target-forj render
    go build ./...
    go test ./...
    ```
 
-4. Check that generated App assembly and preboot commands import the public package. Repeat the help and invalid-command checks for each App, including named Apps. Compare output and exit status. Render once more and confirm the old directory stays absent.
+4. Check that generated App assembly and preboot commands import the public package. Repeat the help and invalid-command checks for each App, including named Apps. Compare output and exit status. Render once more with the same target CLI, repeat the checks, and confirm the old directory stays absent and no further migration changes appear. Run the build and tests separately in each relevant nested Go module.
 
-To return to the local formatter, restore the archived directory and any App-owned imports you changed, then run `forj render`.
+Apply only the reviewed changes to the original Project, then render and repeat verification there. Keep the local formatter if any behavior remains unresolved. To return to the local formatter in the disposable copy, restore the archived directory and any App-owned imports you changed, then rerender with the target CLI.
