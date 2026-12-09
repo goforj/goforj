@@ -407,7 +407,7 @@ func compileStructuredSPA(app project.App, name string, spa project.DevSPA, buil
 	return devCompiledWatcher{
 		Watch: compiledWatch.spec, ID: id, Name: watchName, Kind: devWatcherSPABuild, App: app.Name, Asset: name,
 		Command: devwatch.Command{Shell: command, Dir: root}, Postpone: true,
-		WatchChanges: true, OnSuccess: onSuccess,
+		WatchChanges: !spa.Vite, OnSuccess: onSuccess,
 	}, nil
 }
 
