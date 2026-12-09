@@ -1,6 +1,7 @@
 package forj
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -37,15 +38,12 @@ func TestRenderAppTestkitPreservesOwnerFiles(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(testHTTPClientPath))); !os.IsNotExist(err) {
 		t.Fatalf("App-specific render touched the shared test client: %v", err)
 	}
-	if err := renderer.reconcileAppTestkitClient(); err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(root, "internal", "testing", customer.Name, "app_generated.go")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"package customerportalapp", "app/customer-portal/wire", "wire.AssembleTestHTTP"} {
+	for _, want := range []string{"package customerportalapp", "app/customer-portal/wire", "wire.AssembleTestHTTP", "github.com/goforj/goforj/testing/testhttp"} {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("named App's test facade missing %q", want)
 		}
@@ -69,18 +67,11 @@ func TestRenderAppTestkitPreservesOwnerFiles(t *testing.T) {
 			t.Fatalf("retired source %q was retained: %v", mapping.dest, err)
 		}
 	}
-	for _, filename := range []string{
-		ownerFile, filepath.Join(root, filepath.FromSlash(testHTTPClientPath)),
-	} {
-		if _, err := os.Stat(filename); err != nil {
-			t.Fatalf("retained file %q: %v", filename, err)
-		}
+	if _, err := os.Stat(ownerFile); err != nil {
+		t.Fatalf("retained owner test: %v", err)
 	}
 	renderer.config.Render.Components = project.Components{CLI: true}
 	if err := renderer.renderAppTestkit(defaultApp); err != nil {
-		t.Fatal(err)
-	}
-	if err := renderer.reconcileAppTestkitClient(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(testHTTPClientPath))); !os.IsNotExist(err) {
@@ -107,9 +98,7 @@ func TestAppTestkitCollisionLeavesProjectUntouched(t *testing.T) {
 		path        string
 		incremental bool
 	}{
-		{name: "shared client", path: testHTTPClientPath},
 		{name: "named App facade", path: "internal/testing/reports/app_generated.go"},
-		{name: "incremental shared client", path: testHTTPClientPath, incremental: true},
 		{name: "incremental named App facade", path: "internal/testing/reports/app_generated.go", incremental: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -142,6 +131,68 @@ func TestAppTestkitCollisionLeavesProjectUntouched(t *testing.T) {
 			}
 			if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
 				t.Fatal("rejected testkit render modified the Project")
+			}
+		})
+	}
+}
+
+// TestAppTestkitClientUpgrade preserves legacy packages and their facade imports across rerenders and retirement.
+func TestAppTestkitClientUpgrade(t *testing.T) {
+	legacy, err := os.ReadFile("testdata/app-testkit/legacy_client.go.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name    string
+		content []byte
+	}{
+		{name: "fresh"},
+		{name: "legacy", content: legacy},
+		{name: "edited legacy", content: append(bytes.Clone(legacy), []byte("\n// Owner customization.\n")...)},
+		{name: "owner", content: []byte("package testhttp\n")},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, filepath.FromSlash(testHTTPClientPath))
+			if test.content != nil {
+				writeProjectRendererTestFile(t, path, string(test.content))
+			}
+			renderer := &ProjectRenderer{
+				workspace: projectRenderWorkspace{root: root},
+				config:    &project.Config{GoModuleName: "example.com/test", Render: project.RenderConfig{Components: project.Components{WebAPI: true}}},
+				stats:     &renderStats{},
+			}
+			app := project.DefaultApp()
+			for range 2 {
+				if err := renderer.validateAppTestkitDestinations([]project.App{app}); err != nil {
+					t.Fatal(err)
+				}
+				if err := renderer.renderAppTestkit(app); err != nil {
+					t.Fatal(err)
+				}
+				facade, err := os.ReadFile(filepath.Join(root, "internal/testing/app/app_generated.go"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := "github.com/goforj/goforj/testing/testhttp"
+				if test.content != nil {
+					want = "example.com/test/internal/testhttp"
+				}
+				if !strings.Contains(string(facade), `"`+want+`"`) {
+					t.Fatalf("facade did not import %s", want)
+				}
+			}
+			renderer.config.Render.Components = project.Components{CLI: true}
+			if _, err := renderer.removeAppTestkit(app); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile(path)
+			if test.content == nil {
+				if !os.IsNotExist(err) {
+					t.Fatalf("fresh Project generated a legacy client: %v", err)
+				}
+			} else if err != nil || !bytes.Equal(data, test.content) {
+				t.Fatalf("render or retirement changed legacy client: %v\n%s", err, data)
 			}
 		})
 	}

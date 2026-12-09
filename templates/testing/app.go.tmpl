@@ -15,7 +15,11 @@ import (
 {{- end }}
 	"{{.GoModuleName}}/internal/http"
 	"{{.GoModuleName}}/internal/inspects"
+{{- if .LegacyTestHTTPClient }}
 	"{{.GoModuleName}}/internal/testhttp"
+{{- else }}
+	"github.com/goforj/goforj/testing/testhttp"
+{{- end }}
 )
 
 // App is an isolated instance of the {{.App.Name}} App's HTTP composition.

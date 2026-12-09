@@ -208,6 +208,7 @@ type templateRenderConfig struct {
 	AppIsDefault                bool
 	HasNamedApps                bool
 	RuntimeApps                 []runtimeAppMetadata
+	LegacyTestHTTPClient        bool
 	LegacyEventPipelineField    bool
 	LegacyEventPipelineProvider bool
 }
@@ -490,9 +491,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Default App Rendering",
 			enabled: input.renderAll,
 			action: func() error {
-				if err := p.reconcileAppTestkitClient(); err != nil {
-					return err
-				}
 				return p.renderApp(project.DefaultApp())
 			},
 		},
@@ -1440,8 +1438,6 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		if err := p.Render(ComponentRenderInput{renderAll: true, root: p.workspace.root}); err != nil {
 			return err
 		}
-	} else if err := p.reconcileAppTestkitClient(); err != nil {
-		return err
 	}
 	if err := p.writeTemplates(ingressTemplates(components)); err != nil {
 		return err
@@ -4194,6 +4190,8 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 	starterKit := appRenderStarterKit(config, app)
 	helpFormat := appRenderHelpFormat(config, app)
 	runtimeApps := w.runtimeAppMetadataForRender(config)
+	// Legacy clients may define owner methods exposed through the generated App facade.
+	_, legacyClientErr := w.stat(testHTTPClientPath)
 	return templateRenderConfig{
 		Config:                      config,
 		Components:                  components,
@@ -4211,6 +4209,7 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		AppIsDefault:                app.Name == project.DefaultAppName,
 		HasNamedApps:                app.Name != project.DefaultAppName || len(runtimeApps) > 1,
 		RuntimeApps:                 runtimeApps,
+		LegacyTestHTTPClient:        !os.IsNotExist(legacyClientErr),
 		LegacyEventPipelineField:    w.legacyEventPipelineField(app),
 		LegacyEventPipelineProvider: w.legacyEventPipelineProvider(app),
 	}

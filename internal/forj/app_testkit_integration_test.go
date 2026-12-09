@@ -37,7 +37,11 @@ func TestRenderedAppTestkit(t *testing.T) {
 	run(dir, "go", "mod", "edit", "-replace=github.com/goforj/goforj="+repository)
 	run(root, forj, "new", "--no-interaction", "--name=Testkit", "--module=example.com/app-testkit",
 		"--path="+dir, "--components=web_api,metrics", "--atlas=skip", "--allow-non-empty")
+	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(testHTTPClientPath))); !os.IsNotExist(err) {
+		t.Fatalf("fresh Project generated a legacy test client: %v", err)
+	}
 	run(dir, forj, "make:app", "admin", "--components", "web-api,database-sqlite")
+	run(dir, "go", "test", "./internal/testing/...")
 
 	copyAppTestkitFixture(t, dir, "routes.go", "app/admin/routes.go")
 	copyAppTestkitFixture(t, dir, "multiapp_test.go", "internal/testing/app/multiapp_test.go")
@@ -52,10 +56,50 @@ var appHttpControllerSet = wire.NewSet(adminapp.NewReports)
 		"CREATE TABLE reports (id INTEGER PRIMARY KEY, title TEXT NOT NULL);\n")
 	writeAppTestkitFile(t, dir, "migrations/app/default/2026_01_01_000001_wrong_app.sqlite.up.sql",
 		"CREATE TABLE wrong_app (id INTEGER PRIMARY KEY);\n")
-	run(dir, forj, "render")
+	legacy, err := os.ReadFile("testdata/app-testkit/legacy_client.go.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy = append(legacy, []byte(`
+// OwnerHealth is a custom method added to the legacy implementation.
+func (c *Client) OwnerHealth() *Response { return c.Get("/-/health") }
+`)...)
+	writeAppTestkitFile(t, dir, testHTTPClientPath, string(legacy))
+	writeAppTestkitFile(t, dir, "internal/testhttp/owner.go", `package testhttp
+// OwnerReady is a custom method defined in a companion owner file.
+func (c *Client) OwnerReady() *Response { return c.Get("/-/ready") }
+// OwnerStatus extends the response type from the companion owner file.
+func (r *Response) OwnerStatus() int { return r.StatusCode() }
+`)
+	writeAppTestkitFile(t, dir, "internal/testing/app/compatibility_test.go", `package app_test
+import (
+	"net/http"
+	"testing"
+	"example.com/app-testkit/internal/testing/app"
+	"example.com/app-testkit/internal/testhttp"
+)
+// TestLegacyClientImport proves owner tests retain imports and methods through the App facade.
+func TestLegacyClientImport(t *testing.T) {
+	a := app.New(t)
+	a.OwnerHealth().RequireStatus(http.StatusOK)
+	if a.OwnerReady().OwnerStatus() != http.StatusOK { t.Fatal("custom response method changed") }
+	var c *testhttp.Client = a.Client
+	var old *testhttp.Response = c.Get("/-/health")
+	old.RequireStatus(http.StatusOK)
+	testhttp.New(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})).Get("/").RequireStatus(http.StatusOK)
+}
+`)
+	for range 2 {
+		run(dir, forj, "render")
+	}
+	retained, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(testHTTPClientPath)))
+	if err != nil || string(retained) != string(legacy) {
+		t.Fatalf("render changed the customized legacy client: %v", err)
+	}
 	run(dir, "go", "test", "./...")
 	dependencies, err := runAppTestkitCommand(t, dir, env, "go", "list", "-deps", "./cmd/app", "./cmd/admin")
 	if err != nil || strings.Contains(dependencies, "example.com/app-testkit/internal/testhttp") ||
+		strings.Contains(dependencies, "github.com/goforj/goforj/testing/testhttp") ||
 		strings.Contains(dependencies, "example.com/app-testkit/internal/testing/") {
 		t.Fatalf("check production dependencies: %v\n%s", err, dependencies)
 	}
