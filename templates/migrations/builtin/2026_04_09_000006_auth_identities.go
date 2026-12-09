@@ -2,6 +2,9 @@ package migrations
 
 import "github.com/goforj/goforj/schema"
 
+// init includes this migration in its connection stream.
+func init() { Migrations.Add(CreateAuthIdentities{}) }
+
 // CreateAuthIdentities owns the initial auth_identities schema.
 type CreateAuthIdentities struct{}
 

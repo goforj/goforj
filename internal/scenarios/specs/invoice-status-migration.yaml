@@ -23,6 +23,9 @@ steps:
 
         import "github.com/goforj/goforj/schema"
 
+        // init includes this migration in its connection stream.
+        func init() { Migrations.Add(AddStatusToInvoices{}) }
+
         // AddStatusToInvoices defines both directions of the migration.
         type AddStatusToInvoices struct{}
 
@@ -36,7 +39,7 @@ steps:
             s.DropColumn("invoices", "status")
         }
   - id: register-migration
-    title: Refresh the compiled migration catalog
+    title: Link the migration stream
     command: [forj, render]
 checks:
   - command: [forj, build]

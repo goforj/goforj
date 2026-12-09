@@ -2,6 +2,9 @@ package migrations
 
 import "github.com/goforj/goforj/schema"
 
+// init includes this migration in its connection stream.
+func init() { Migrations.Add(AlertDispatchEvents{}) }
+
 // AlertDispatchEvents owns the alert dispatch events migration.
 type AlertDispatchEvents struct{}
 

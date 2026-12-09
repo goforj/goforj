@@ -17,7 +17,7 @@ forj make:model users
 Grouped names colocate generated files with their owning package when the command supports file generation. Jobs keep colon-separated operational identities such as `reports:generate`; events convert the same segments to dotted topics, such as `billing:invoice-paid` becoming `billing.invoice-paid`. Ungrouped jobs and events retain their legacy compact identities.
 Resource makers such as `make:queue` update App configuration instead of creating a Go type.
 
-`make:migration` writes one timestamped Go file with `Up` and `Down` methods and refreshes the App's compiled migration catalog. Commit both files.
+`make:migration` writes one timestamped Go file with `init`, `Up`, and `Down`. The first migration in a connection stream also creates its package-level set and links the package to the App's migration commands. Subsequent migrations in that stream change only the new file.
 
 `make:model` inspects your database schema, generates models + repositories, and wires repositories into Wire. It also supports relationships and per-field encryption/compression hooks.
 

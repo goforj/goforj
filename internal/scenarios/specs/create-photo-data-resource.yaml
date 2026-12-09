@@ -65,6 +65,9 @@ steps:
 
         import "github.com/goforj/goforj/schema"
 
+        // init includes this migration in its connection stream.
+        func init() { Migrations.Add(CreatePhotos{}) }
+
         // CreatePhotos defines both directions of the migration.
         type CreatePhotos struct{}
 
@@ -78,7 +81,7 @@ steps:
             s.DropTable("photos")
         }
   - id: register-migration
-    title: Refresh the compiled migration catalog
+    title: Link the migration stream
     command: [forj, render]
   - id: migrate-photos-table
     title: Apply the photos schema

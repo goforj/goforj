@@ -18,7 +18,7 @@ Record applied names from the `migrations` table on a restored copy of each depl
 
 ## Translate each pair into its App and connection
 
-Write one `package migrations` Go file per history name under `migrations/<app>/<connection>/`. For SQL files directly under `migrations/`, use `migrations/app/default/`. For files in a single-App connection directory such as `migrations/analytics/`, use `migrations/app/analytics/`. Keep existing App and connection directories such as `migrations/billing/ledger/`. Put package helpers, tests, and files referenced by `//go:embed` alongside the migrations that use them. Keep the generated command adapters and catalog at the root of `migrations/`. Both `forj make:migration` and `forj render` refresh the catalog. Each entry pairs a relative filename with its Go type. The compiled App uses those filenames to select its stream and apply pending changes in timestamp order. Rollback follows the order recorded in the database.
+Write one `package migrations` Go file per history name under `migrations/<app>/<connection>/`. For SQL files directly under `migrations/`, use `migrations/app/default/`. For files in a single-App connection directory such as `migrations/analytics/`, use `migrations/app/analytics/`. Keep existing App and connection directories such as `migrations/billing/ledger/`. Put package helpers, tests, and files referenced by `//go:embed` alongside the migrations that use them. Keep the generated command adapters and catalog at the root of `migrations/`. Include `func init() { Migrations.Add(YourType{}) }` directly in each timestamped migration file. The first render creates a package-level `Migrations` set and imports the package in the Project catalog. Each subsequent build picks up files added to that stream. The compiled App derives each history name from its source filename and sorts pending names within the selected stream. Rollback follows the order recorded in the database.
 
 Keep the timestamp and slug exactly as recorded. For example, `migrations/billing/ledger/2026_01_01_000000_prioritize_invoices.postgres.up.sql` contributes to `migrations/billing/ledger/2026_01_01_000000_prioritize_invoices.go`. The maker assigns a new timestamp, so create the file under its existing name when porting history. If the name ends in a Go build suffix such as `_windows`, use `_windows_.go` to preserve its identity. If a historical name cannot be represented, document the name mapping and agree on a history update with the owner before deployment.
 
@@ -39,6 +39,9 @@ The complete Go file preserves the default, backfill condition, statement order,
 package migrations
 
 import "github.com/goforj/goforj/schema"
+
+// init includes this migration in the ledger stream.
+func init() { Migrations.Add(PrioritizeInvoices{}) }
 
 // PrioritizeInvoices records priority for invoices that meet the amount threshold.
 type PrioritizeInvoices struct{}
@@ -108,11 +111,11 @@ This example assumes the historical rollback simply dropped the column on each e
 
 ## Verify before retiring the SQL
 
-1. Run `forj render` with the target CLI in the disposable checkout. Compare every group in the inventory with its App, connection, and history name in `migrations/migration_catalog_gen.go`. Check that customizations survived the render. Build the affected Apps and run the Project's tests.
+1. Run `forj render` with the target CLI in the disposable checkout. Check that `migrations/migration_catalog_gen.go` imports each App/connection package. For every history name in the inventory, check its filename in that package and the call to `Migrations.Add` in that file. Check that customizations survived the render. Build the affected Apps and run the Project's tests.
 2. For each supported engine, apply the old migrations and the converted migrations to separate fresh databases with the same starting data. Compare columns, defaults, constraints, indexes, and affected rows. For the example, check invoices below and at the threshold, then insert a new invoice and check its default. On disposable databases, roll back and reapply the converted chain. Exercise populated rollback constraints with rows that should pass and rows that should make the rollback fail. Verify that a refusal preserves the affected rows.
    Check any database image change in the render diff separately. First validate the migration format on the deployed engine version, then rehearse the intended server upgrade on a disposable restore.
 3. On a restored database, point the target App at the same stream used for the baseline preview. Run `forj migrate --dry-run --connection default` for the default App, or, for the example above, `forj billing migrate --dry-run --connection ledger`. The pending names should match the baseline. Previously applied names must stay out of the preview. Also test a baseline database one migration behind. Check that the converted runner applies exactly the remaining name and preserves the previous history rows and application data.
-4. Remove the converted SQL files after those checks pass. Commit their replacements and the generated catalog together. Record the streams and engines tested and any cases that still need verification. Take a new backup of each deployed database after the upgrade and verify that it restores into a disposable database.
+4. Remove the converted SQL files after those checks pass. Commit their replacements, the generated stream declarations, and the Project catalog together. Record the streams and engines tested and any cases that still need verification. Take a new backup of each deployed database after the upgrade and verify that it restores into a disposable database.
 
 ## SQLite foreign keys
 

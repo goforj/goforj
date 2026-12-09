@@ -27,10 +27,13 @@ var segment = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
 // ID returns the timestamped history name of a Go migration source.
 func ID(filename string) (string, bool) { return migrationpath.ID(filename) }
 
-// Create scaffolds one user-owned migration and publishes its catalog entry.
+// Create scaffolds a self-registering migration and links its connection stream.
 func Create(root, module, app, connection, id, typeName string) (string, error) {
 	if _, ok := ID(migrationpath.Filename(id)); !ok || !token.IsExported(typeName) || !token.IsIdentifier(typeName) || !segment.MatchString(app) || !segment.MatchString(connection) {
 		return "", fmt.Errorf("invalid migration name or stream: %q %q %q", id, app, connection)
+	}
+	if typeName == "Migrations" {
+		return "", fmt.Errorf("Migrations is reserved for the connection stream; choose another migration name")
 	}
 	if strings.HasSuffix(id, "_") {
 		return "", fmt.Errorf("migration name cannot end with an underscore")
@@ -48,6 +51,9 @@ func Create(root, module, app, connection, id, typeName string) (string, error) 
 	src := fmt.Sprintf(`package migrations
 
 import "github.com/goforj/goforj/schema"
+
+// init includes this migration in its connection stream.
+func init() { Migrations.Add(%[1]s{}) }
 
 // %[1]s owns the %[2]s migration.
 type %[1]s struct{}
@@ -73,6 +79,10 @@ func (%[1]s) Down(s *schema.Editor) {
 	}
 	if err == nil {
 		err = syncCatalog(root, module)
+	}
+	if err == nil {
+		// CLI-only Projects still need a compilable package before database commands are enabled.
+		err = writeGenerated(filepath.Join(dir, streamFile), []byte(streamSource))
 	}
 	if err != nil {
 		os.Remove(path)
@@ -107,7 +117,7 @@ func lockCatalog(root string) (func(), error) {
 
 // syncCatalog publishes the index after its caller has acquired the project lock.
 func syncCatalog(root, module string) error {
-	// CLI-only Projects can author migrations before adding the database component.
+	// CLI-only Projects can author migration packages before enabling database commands.
 	if _, err := os.Stat(filepath.Join(root, "migrations.go")); os.IsNotExist(err) {
 		return nil
 	} else if err != nil {
@@ -122,10 +132,10 @@ func syncCatalog(root, module string) error {
 			return walkErr
 		}
 		id, ok := ID(d.Name())
-		if d.IsDir() || !ok {
+		if d.IsDir() || (!ok && d.Name() != streamFile) {
 			return nil
 		}
-		if d.Name() != migrationpath.Filename(id) {
+		if ok && d.Name() != migrationpath.Filename(id) {
 			return fmt.Errorf("rename %s to %s so Go compiles the migration on every platform", path, migrationpath.Filename(id))
 		}
 		rel, err := filepath.Rel(root, path)
@@ -138,27 +148,32 @@ func syncCatalog(root, module string) error {
 			return fmt.Errorf("invalid migration path %s: place the file under migrations/<app>/<connection>/", rel)
 		}
 		app, conn := parts[0], parts[1]
-		typeName, err := migrationType(path)
-		if err != nil {
-			return err
-		}
 		dir := filepath.ToSlash(filepath.Dir(rel))
-		if types[dir+"/"+typeName] {
-			return fmt.Errorf("duplicate migration type %s in %s", typeName, dir)
+		if ok {
+			typeName, err := migrationType(path)
+			if err != nil {
+				return err
+			}
+			if types[dir+"/"+typeName] {
+				return fmt.Errorf("duplicate migration type %s in %s", typeName, dir)
+			}
+			types[dir+"/"+typeName] = true
 		}
-		types[dir+"/"+typeName] = true
-		alias := imports[dir]
-		if alias == "" {
-			alias = streamAlias(app, conn, usedAliases)
+		if _, exists := imports[dir]; !exists {
+			alias := streamAlias(app, conn, usedAliases)
 			usedAliases[alias] = true
 			imports[dir] = alias
+			entries = append(entries, fmt.Sprintf("%q: &%s.Migrations,", dir, alias))
 		}
-		typeName = alias + "." + typeName
-		entries = append(entries, fmt.Sprintf("%q: &%s{},", rel, typeName))
 		return nil
 	})
 	if err != nil {
 		return err
+	}
+	for dir := range imports {
+		if err := writeGenerated(filepath.Join(root, dir, streamFile), []byte(streamSource)); err != nil {
+			return err
+		}
 	}
 	path := filepath.Join(root, "migration_catalog_gen.go")
 	var buf bytes.Buffer
@@ -171,15 +186,33 @@ func syncCatalog(root, module string) error {
 	sort.Strings(lines)
 	buf.WriteString(strings.Join(lines, ""))
 	buf.WriteString(")\n")
-	fmt.Fprintf(&buf, "// registry contains the migrations linked into this App by source path.\nvar registry = migrate.Catalog{\n%s\n}\n", strings.Join(entries, "\n"))
+	fmt.Fprintf(&buf, "// registry links each App and connection to its compiled migration package.\nvar registry = migrate.Catalog{\n%s\n}\n", strings.Join(entries, "\n"))
 	data, err := format.Source(buf.Bytes())
 	if err != nil {
 		return err
 	}
+	return writeGenerated(path, data)
+}
+
+// streamFile keeps the package importable even after its last migration is removed.
+const streamFile = "migration_stream_gen.go"
+
+// streamSource declares the set referenced by every migration in the package.
+const streamSource = `// Code generated by GoForj. DO NOT EDIT.
+package migrations
+
+import "github.com/goforj/goforj/migrate"
+
+// Migrations holds the migrations compiled into this connection stream.
+var Migrations migrate.Set
+`
+
+// writeGenerated preserves unchanged files and publishes replacements atomically.
+func writeGenerated(path string, data []byte) error {
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
 		return nil
 	}
-	f, err := os.CreateTemp(root, ".catalog-*")
+	f, err := os.CreateTemp(filepath.Dir(path), ".catalog-*")
 	if err != nil {
 		return err
 	}
@@ -210,7 +243,7 @@ func streamAlias(app, connection string, used map[string]bool) string {
 	return alias
 }
 
-// migrationType uses the Up receiver so authors can rename a type without maintaining generator metadata.
+// migrationType catches duplicate receivers and unregistered files during render or creation.
 func migrationType(path string) (string, error) {
 	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 	if err != nil {
@@ -235,7 +268,33 @@ func migrationType(path string) (string, error) {
 	if typeName == "" {
 		return "", fmt.Errorf("%s has no migration with Up", path)
 	}
-	return typeName, nil
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "init" || fn.Recv != nil || fn.Body == nil {
+			continue
+		}
+		for _, stmt := range fn.Body.List {
+			expr, ok := stmt.(*ast.ExprStmt)
+			if !ok {
+				continue
+			}
+			call, ok := expr.X.(*ast.CallExpr)
+			if ok && len(call.Args) == 1 && isSetAdd(call.Fun) {
+				return typeName, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%s: register %s by calling Migrations.Add directly in init", path, typeName)
+}
+
+// isSetAdd recognizes the stream registration supplied by the migration maker.
+func isSetAdd(expr ast.Expr) bool {
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Add" {
+		return false
+	}
+	set, ok := sel.X.(*ast.Ident)
+	return ok && set.Name == "Migrations"
 }
 
 // Remove deletes matching Go migrations and republishes the catalog.

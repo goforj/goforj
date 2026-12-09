@@ -957,8 +957,8 @@ func TestRenderPreservesStreamPackages(t *testing.T) {
 		t.Fatalf("write .goforj.yml: %v", err)
 	}
 
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.go"), "package migrations\ntype Change struct{}\nfunc (Change) Up() {}\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.go"), "package migrations\ntype Change struct{}\nfunc (Change) Up() {}\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.go"), "package migrations\nfunc init() { Migrations.Add(Change{}) }\ntype Change struct{}\nfunc (Change) Up() {}\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.go"), "package migrations\nfunc init() { Migrations.Add(Change{}) }\ntype Change struct{}\nfunc (Change) Up() {}\n")
 	writeProjectRendererTestFile(t, filepath.Join("app", "billing", "root_cmd.go"), "package billingapp\n")
 
 	writeProjectRendererTestFile(t, "migrations/app/default/helpers.go", "package migrations\nconst tableName = \"users\"\n")

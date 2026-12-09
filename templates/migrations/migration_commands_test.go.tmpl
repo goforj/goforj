@@ -17,9 +17,9 @@ import (
 
 func TestMigrateAppliesByConnectionAndStep(t *testing.T) {
 	useTestCatalog(t)
-	registry["app/default/2026_01_01_000000_first.go"] = testMigration{"CREATE TABLE first (id INTEGER);", "DROP TABLE first;"}
-	registry["app/default/2026_01_02_000000_second.go"] = testMigration{"CREATE TABLE second (id INTEGER);", "DROP TABLE second;"}
-	registry["app/analytics/2026_01_03_000000_metrics.go"] = testMigration{"CREATE TABLE metrics (id INTEGER);", "DROP TABLE metrics;"}
+	addTestMigration("app/default", "2026_01_01_000000_first.go", testMigration{"CREATE TABLE first (id INTEGER);", "DROP TABLE first;"})
+	addTestMigration("app/default", "2026_01_02_000000_second.go", testMigration{"CREATE TABLE second (id INTEGER);", "DROP TABLE second;"})
+	addTestMigration("app/analytics", "2026_01_03_000000_metrics.go", testMigration{"CREATE TABLE metrics (id INTEGER);", "DROP TABLE metrics;"})
 
 	os.Setenv("DB_DRIVER", "sqlite")
 	os.Setenv("DB_DATABASE", ":memory:")
@@ -69,8 +69,8 @@ func TestMigrateAppliesByConnectionAndStep(t *testing.T) {
 
 func TestRollbackUsesConnection(t *testing.T) {
 	useTestCatalog(t)
-	registry["app/analytics/2026_01_10_000000_first.go"] = testMigration{"CREATE TABLE first (id INTEGER);", "DROP TABLE first;"}
-	registry["app/analytics/2026_01_11_000000_second.go"] = testMigration{"CREATE TABLE second (id INTEGER);", "DROP TABLE second;"}
+	addTestMigration("app/analytics", "2026_01_10_000000_first.go", testMigration{"CREATE TABLE first (id INTEGER);", "DROP TABLE first;"})
+	addTestMigration("app/analytics", "2026_01_11_000000_second.go", testMigration{"CREATE TABLE second (id INTEGER);", "DROP TABLE second;"})
 
 	os.Setenv("DB_ANALYTICS_DRIVER", "sqlite")
 	os.Setenv("DB_ANALYTICS_DATABASE", ":memory:")
@@ -106,8 +106,8 @@ func TestRollbackUsesConnection(t *testing.T) {
 
 func TestMigrateRunsAppScopedConnections(t *testing.T) {
 	useTestCatalog(t)
-	registry["billing/default/2026_01_20_000000_billing.go"] = testMigration{"CREATE TABLE billing_rows (id INTEGER);", "DROP TABLE billing_rows;"}
-	registry["billing/ledger/2026_01_21_000000_ledger.go"] = testMigration{"CREATE TABLE ledger_rows (id INTEGER);", "DROP TABLE ledger_rows;"}
+	addTestMigration("billing/default", "2026_01_20_000000_billing.go", testMigration{"CREATE TABLE billing_rows (id INTEGER);", "DROP TABLE billing_rows;"})
+	addTestMigration("billing/ledger", "2026_01_21_000000_ledger.go", testMigration{"CREATE TABLE ledger_rows (id INTEGER);", "DROP TABLE ledger_rows;"})
 
 	t.Setenv("FORJ_APP", "billing")
 	t.Setenv("DB_BILLING_DRIVER", "sqlite")
@@ -150,9 +150,9 @@ func TestMigrateRunsAppScopedConnections(t *testing.T) {
 
 func TestMigrateRunsAllAppStreamsWhenUnqualified(t *testing.T) {
 	useTestCatalog(t)
-	registry["app/default/2026_01_30_000000_app.go"] = testMigration{"CREATE TABLE app_rows (id INTEGER);", "DROP TABLE app_rows;"}
-	registry["billing/default/2026_01_31_000000_billing.go"] = testMigration{"CREATE TABLE billing_rows (id INTEGER);", "DROP TABLE billing_rows;"}
-	registry["billing/ledger/2026_02_01_000000_ledger.go"] = testMigration{"CREATE TABLE ledger_rows (id INTEGER);", "DROP TABLE ledger_rows;"}
+	addTestMigration("app/default", "2026_01_30_000000_app.go", testMigration{"CREATE TABLE app_rows (id INTEGER);", "DROP TABLE app_rows;"})
+	addTestMigration("billing/default", "2026_01_31_000000_billing.go", testMigration{"CREATE TABLE billing_rows (id INTEGER);", "DROP TABLE billing_rows;"})
+	addTestMigration("billing/ledger", "2026_02_01_000000_ledger.go", testMigration{"CREATE TABLE ledger_rows (id INTEGER);", "DROP TABLE ledger_rows;"})
 
 	t.Setenv("FORJ_APP", "app")
 	t.Setenv("FORJ_COMMAND_PREFIX", "forj")
@@ -178,8 +178,8 @@ func TestMigrateRunsAllAppStreamsWhenUnqualified(t *testing.T) {
 
 func TestRollbackUsesAppScopedConnection(t *testing.T) {
 	useTestCatalog(t)
-	registry["billing/ledger/2026_02_10_000000_first.go"] = testMigration{"CREATE TABLE ledger_first (id INTEGER);", "DROP TABLE ledger_first;"}
-	registry["billing/ledger/2026_02_11_000000_second.go"] = testMigration{"CREATE TABLE ledger_second (id INTEGER);", "DROP TABLE ledger_second;"}
+	addTestMigration("billing/ledger", "2026_02_10_000000_first.go", testMigration{"CREATE TABLE ledger_first (id INTEGER);", "DROP TABLE ledger_first;"})
+	addTestMigration("billing/ledger", "2026_02_11_000000_second.go", testMigration{"CREATE TABLE ledger_second (id INTEGER);", "DROP TABLE ledger_second;"})
 
 	t.Setenv("FORJ_APP", "billing")
 	t.Setenv("DB_BILLING_LEDGER_DRIVER", "sqlite")

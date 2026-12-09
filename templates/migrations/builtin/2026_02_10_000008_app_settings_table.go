@@ -2,6 +2,9 @@ package migrations
 
 import "github.com/goforj/goforj/schema"
 
+// init includes this migration in its connection stream.
+func init() { Migrations.Add(AppSettingsTable{}) }
+
 // AppSettingsTable owns the app settings table migration.
 type AppSettingsTable struct{}
 

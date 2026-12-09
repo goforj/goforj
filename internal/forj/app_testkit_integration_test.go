@@ -51,6 +51,8 @@ var appHttpControllerSet = wire.NewSet(adminapp.NewReports)
 	writeAppTestkitFile(t, dir, "migrations/admin/default/2026_01_01_000001_reports.go",
 		`package migrations
 import "github.com/goforj/goforj/schema"
+// init includes the fixture in its connection stream.
+func init() { Migrations.Add(Reports{}) }
 type Reports struct{}
 func (Reports) Up(s *schema.Editor) { s.SQL("CREATE TABLE reports (id INTEGER PRIMARY KEY, title TEXT NOT NULL)") }
 func (Reports) Down(s *schema.Editor) { s.DropTable("reports") }
@@ -58,6 +60,8 @@ func (Reports) Down(s *schema.Editor) { s.DropTable("reports") }
 	writeAppTestkitFile(t, dir, "migrations/app/default/2026_01_01_000001_wrong_app.go",
 		`package migrations
 import "github.com/goforj/goforj/schema"
+// init includes the fixture in its connection stream.
+func init() { Migrations.Add(WrongApp{}) }
 type WrongApp struct{}
 func (WrongApp) Up(s *schema.Editor) { s.SQL("CREATE TABLE wrong_app (id INTEGER PRIMARY KEY)") }
 func (WrongApp) Down(s *schema.Editor) { s.DropTable("wrong_app") }

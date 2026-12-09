@@ -23,3 +23,11 @@ func useTestCatalog(t *testing.T) {
 	registry = make(migrate.Catalog)
 	t.Cleanup(func() { registry = original })
 }
+
+// addTestMigration supplies a stable history name for a command fixture.
+func addTestMigration(stream, file string, m testMigration) {
+	if registry[stream] == nil {
+		registry[stream] = &migrate.Set{}
+	}
+	(*registry[stream])[file] = m
+}

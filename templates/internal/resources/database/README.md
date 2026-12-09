@@ -201,7 +201,7 @@ GoForj adds the configured connection arguments first, then passes your client a
 
 ## Migrations
 
-Run `forj make:migration add_invoice_status` in a Project with an existing `invoices` table. Edit the new `migrations/app/default/<timestamp>_add_invoice_status.go` file. The generator supplies the type and registers it with the App. Choose a name ending in a domain term such as `status` or `invoices`. Go reserves filename endings such as `_test.go`, `_linux.go`, and `_arm64.go` for particular builds.
+Run `forj make:migration add_invoice_status` in a Project with an existing `invoices` table. Edit the new `migrations/app/default/<timestamp>_add_invoice_status.go` file. The maker includes an `init` function that adds the migration to its connection stream. Its timestamped filename determines the history name and apply order. Choose a name ending in a domain term such as `status` or `invoices`. Go reserves filename endings such as `_test.go`, `_linux.go`, and `_arm64.go` for particular builds.
 
 ```go
 func (AddInvoiceStatus) Up(s *schema.Editor) {
@@ -215,7 +215,7 @@ func (AddInvoiceStatus) Down(s *schema.Editor) {
 
 Run `forj migrate --dry-run` to preview the SQL for the active connection. Run `forj migrate` to apply it and `forj migrate:rollback` to reverse the last change. Each call to `s.SQL` sends one complete statement to the driver. Use `s.Dialect()` when raw SQL differs between SQLite, PostgreSQL, and MySQL. MariaDB uses the MySQL dialect.
 
-For a named connection, use `forj make:migration add_invoice_status --connection analytics` and `forj migrate --connection analytics`. In a multi-App Project, `forj billing make:migration add_invoice_status --connection analytics` writes to `migrations/billing/analytics/`. Each database keeps its own history table. The catalog imports each stream by App and connection, so Billing and Reporting can both declare a `CreateInvoices` migration in their own `default` package directory.
+For a named connection, use `forj make:migration add_invoice_status --connection analytics` and `forj migrate --connection analytics`. In a multi-App Project, `forj billing make:migration add_invoice_status --connection analytics` writes to `migrations/billing/analytics/`. Each database keeps its own history table. The first migration in a stream adds its package to the catalog. Subsequent migrations in that stream need only their own source file. The catalog imports each stream by App and connection, so Billing and Reporting can both declare a `CreateInvoices` migration in their own `default` package directory.
 
 ## Testing Notes
 

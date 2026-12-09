@@ -2,6 +2,9 @@ package migrations
 
 import "github.com/goforj/goforj/schema"
 
+// init includes this migration in its connection stream.
+func init() { Migrations.Add(MonitorNotificationChannels{}) }
+
 // MonitorNotificationChannels owns the monitor notification channels migration.
 type MonitorNotificationChannels struct{}
 

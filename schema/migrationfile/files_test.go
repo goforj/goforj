@@ -37,6 +37,9 @@ func TestCreateCommentsBothDirections(t *testing.T) {
 func TestPlainMigrationNames(t *testing.T) {
 	const id = "2026_01_01_000001_add_users"
 	root := filepath.Join(t.TempDir(), "migrations")
+	if _, err := Create(root, "example.com/app", "app", "default", id, "Migrations"); err == nil {
+		t.Fatal("accepted reserved stream declaration name")
+	}
 	if _, err := Create(root, "example.com/app", "app", "default", id+"_", "AddUsers"); err == nil {
 		t.Fatal("accepted an ambiguous trailing underscore")
 	}
@@ -65,7 +68,7 @@ func TestPlainMigrationNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(filepath.Join(root, "migration_catalog_gen.go"))
-	if err != nil || !strings.Contains(string(data), id+".go") {
+	if err != nil || strings.Contains(string(data), id) || !strings.Contains(string(data), "&appDefault.Migrations") {
 		t.Fatal(string(data), err)
 	}
 }
@@ -101,7 +104,7 @@ func TestCatalogTracksStreams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{module + "/migrations/app/default", module + "/migrations/billing/archive", `"billing/archive/`} {
+	for _, want := range []string{module + "/migrations/app/default", module + "/migrations/billing/archive", `"billing/archive"`} {
 		if !strings.Contains(string(before), want) {
 			t.Fatal(string(before))
 		}
@@ -123,6 +126,36 @@ func TestCatalogTracksStreams(t *testing.T) {
 	}
 	if data, err := os.ReadFile(file); err != nil || !strings.Contains(string(data), "var registry = migrate.Catalog{}") {
 		t.Fatal("missing empty catalog", err)
+	}
+}
+
+// TestExistingStreamChangesOnlyTheNewFile keeps the stream wiring stable for ordinary additions.
+func TestExistingStreamChangesOnlyTheNewFile(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "migrations.go"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	const module = "example.com/shop"
+	first, err := Create(root, module, "billing", "default", "2026_01_01_000001_first", "First")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{first, filepath.Join(filepath.Dir(first), streamFile), filepath.Join(root, "migration_catalog_gen.go")}
+	before := make([]os.FileInfo, len(paths))
+	for i, path := range paths {
+		before[i], err = os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Create(root, module, "billing", "default", "2026_01_02_000001_second", "Second"); err != nil {
+		t.Fatal(err)
+	}
+	for i, path := range paths {
+		after, err := os.Stat(path)
+		if err != nil || !os.SameFile(before[i], after) || !before[i].ModTime().Equal(after.ModTime()) {
+			t.Fatalf("adding a migration rewrote %s: %v", path, err)
+		}
 	}
 }
 
@@ -153,7 +186,7 @@ func TestCatalogNamespacesImports(t *testing.T) {
 	}
 	for _, tc := range streams {
 		path := module + "/migrations/" + tc.app + "/" + tc.connection
-		if !strings.Contains(string(body), tc.alias+" "+strconv.Quote(path)) || !strings.Contains(string(body), "&"+tc.alias+".CreateInvoices{}") {
+		if !strings.Contains(string(body), tc.alias+" "+strconv.Quote(path)) || !strings.Contains(string(body), "&"+tc.alias+".Migrations") {
 			t.Fatalf("expected catalog to use %s for %s:\n%s", tc.alias, path, body)
 		}
 	}
@@ -167,6 +200,7 @@ func TestCatalogRejectsMalformedSources(t *testing.T) {
 		{"bad dir/2026_01_01_000000_x.go", "package migrations"},
 		{"2026_01_01_000000_x.go", "package migrations; type Change struct{};func(Change)Up(){}"},
 		{"app/default/2026_01_01_000000_x.go", "bad Go"},
+		{"app/default/2026_01_01_000000_x.go", "package migrations; type Change struct{}; func(Change) Up(){}"},
 		{"app/default/2026_01_01_000000_x.go", "package migrations"},
 		{"app/default/2026_01_01_000000_x.go", "package migrations; type x struct{};func(x)Up(){}"},
 	} {
@@ -210,16 +244,17 @@ func TestConcurrentCreateAndRemove(t *testing.T) {
 	}
 	file := filepath.Join(root, "migration_catalog_gen.go")
 	b, err := os.ReadFile(file)
-	if err != nil || !strings.Contains(string(b), ".First{}") || !strings.Contains(string(b), ".Second{}") {
+	if err != nil || strings.Count(string(b), "&appDefault.Migrations") != 1 {
 		t.Fatal(string(b), err)
 	}
+	before := string(b)
 	for _, preview := range []bool{true, false} {
 		paths, err := Remove(root, "example.com/app", filepath.Join(root, "app", "default"), "first", preview)
 		if err != nil || len(paths) != 1 {
 			t.Fatal(paths, err)
 		}
 		b, err = os.ReadFile(file)
-		if err != nil || strings.Contains(string(b), ".First{}") != preview {
+		if err != nil || string(b) != before {
 			t.Fatal(string(b), err)
 		}
 	}

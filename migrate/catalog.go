@@ -2,6 +2,8 @@ package migrate
 
 import (
 	"fmt"
+	"path"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -16,8 +18,28 @@ type Change struct {
 	migration                   schema.Migration
 }
 
-// Catalog maps each App/connection/filename.go source path to its compiled migration.
-type Catalog map[string]schema.Migration
+// Set holds the migrations declared by one App and connection package.
+type Set map[string]schema.Migration
+
+// Add binds a migration to its timestamped source filename. Call it directly
+// from the file's init function so the recorded name follows file renames.
+func (set *Set) Add(migration schema.Migration) {
+	_, source, _, ok := runtime.Caller(1)
+	file := path.Base(source)
+	if id, valid := migrationpath.ID(file); !ok || !valid || migrationpath.Filename(id) != file {
+		panic(fmt.Sprintf("migration registration must come from a timestamped migration file, got %q", source))
+	}
+	if *set == nil {
+		*set = make(Set)
+	}
+	if _, exists := (*set)[file]; exists {
+		panic(fmt.Sprintf("multiple migrations registered from %s", file))
+	}
+	(*set)[file] = migration
+}
+
+// Catalog links each App/connection package once, regardless of its migration count.
+type Catalog map[string]*Set
 
 // Typed registers a Go migration under the stable name recorded in database history.
 func Typed(app, connection, name, path string, migration schema.Migration) Change {
@@ -29,31 +51,28 @@ func (catalog Catalog) Select(stream Stream) ([]Change, error) {
 	app, conn := normalizeAppName(stream.App), normalizeConnectionName(stream.Connection)
 	var selected []Change
 	names := map[string]bool{}
-	for path, migration := range catalog {
-		owner, connection, file, ok := sourceStream(path)
-		id, typed := migrationpath.ID(file)
-		if !ok || !typed {
-			return nil, fmt.Errorf("invalid migration source path %q", path)
+	for directory, set := range catalog {
+		owner, connection, ok := strings.Cut(directory, "/")
+		if !ok || owner == "" || connection == "" || strings.Contains(connection, "/") {
+			return nil, fmt.Errorf("invalid migration stream %q", directory)
 		}
-		change := Typed(owner, connection, id, path, migration)
-		if change.app != app || change.connection != conn {
+		if normalizeAppName(owner) != app || normalizeConnectionName(connection) != conn {
 			continue
 		}
-		if names[change.name] {
-			return nil, fmt.Errorf("duplicate migration %s in %s/%s", change.name, app, conn)
+		for file, migration := range *set {
+			id, ok := migrationpath.ID(file)
+			if !ok {
+				return nil, fmt.Errorf("invalid migration filename %q in %s", file, directory)
+			}
+			if names[id] {
+				return nil, fmt.Errorf("duplicate migration %s in %s/%s", id, app, conn)
+			}
+			names[id] = true
+			selected = append(selected, Typed(owner, connection, id, directory+"/"+file, migration))
 		}
-		names[change.name] = true
-		selected = append(selected, change)
 	}
 	sort.Slice(selected, func(i, j int) bool { return selected[i].name < selected[j].name })
 	return selected, nil
-}
-
-// sourceStream reads the ownership encoded by the maker in each catalog key.
-func sourceStream(path string) (app, connection, file string, ok bool) {
-	app, tail, _ := strings.Cut(path, "/")
-	connection, file, ok = strings.Cut(tail, "/")
-	return app, connection, file, ok && app != "" && connection != "" && !strings.Contains(file, "/")
 }
 
 // normalizeAppName returns the app name used for migration ownership.
@@ -98,7 +117,7 @@ type Stream struct {
 func (catalog Catalog) knownMigrationStreams() []Stream {
 	seen := map[string]Stream{}
 	for path := range catalog {
-		app, connection, _, _ := sourceStream(path)
+		app, connection, _ := strings.Cut(path, "/")
 		stream := Stream{
 			App:                normalizeAppName(app),
 			Connection:         normalizeConnectionName(connection),

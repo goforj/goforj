@@ -2,6 +2,9 @@ package migrations
 
 import "github.com/goforj/goforj/schema"
 
+// init includes this migration in its connection stream.
+func init() { Migrations.Add(CreateAuthPasswordResets{}) }
+
 // CreateAuthPasswordResets owns the initial auth_password_resets schema.
 type CreateAuthPasswordResets struct{}
 

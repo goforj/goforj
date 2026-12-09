@@ -2,6 +2,9 @@ package migrations
 
 import "github.com/goforj/goforj/schema"
 
+// init includes this migration in its connection stream.
+func init() { Migrations.Add(NotificationChannelUniqueness{}) }
+
 // NotificationChannelUniqueness owns the notification channel uniqueness migration.
 type NotificationChannelUniqueness struct{}
 

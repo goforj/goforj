@@ -24,9 +24,8 @@ func (addStatus) Down(s *schema.Editor) { s.DropColumn("invoices", "status") }
 // TestUpgradeRetainsAppliedNames verifies ported migrations respect existing history and data.
 func TestUpgradeRetainsAppliedNames(t *testing.T) {
 	cat := Catalog{
-		"app/default/2026_01_01_000000_one.go":     addStatus{},
-		"app/default/2026_01_01_000000_three.go":   addStatus{},
-		"billing/archive/2026_01_01_000000_one.go": addStatus{},
+		"app/default":     {"2026_01_01_000000_one.go": addStatus{}, "2026_01_01_000000_three.go": addStatus{}},
+		"billing/archive": {"2026_01_01_000000_one.go": addStatus{}},
 	}
 	if all := cat.Plan("app", "", true); len(all) != 2 || all[1].DatabaseConnection != "billing_archive" {
 		t.Fatal(all)
@@ -72,7 +71,7 @@ func TestUpgradeRetainsAppliedNames(t *testing.T) {
 	if err := db.Raw("SELECT COUNT(*) FROM migrations").Scan(&count).Error; err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
-	cat["APP/default/2026_01_01_000000_one.go"] = addStatus{}
+	cat["APP/default"] = &Set{"2026_01_01_000000_one.go": addStatus{}}
 	for _, selector := range []Stream{stream, {}, {App: " APP ", Connection: "DEFAULT"}} {
 		if _, err := cat.Select(selector); err == nil || !strings.Contains(err.Error(), "duplicate") {
 			t.Fatalf("conflicting migrations accepted for %+v: %v", selector, err)
@@ -119,8 +118,26 @@ func TestRollbackRequiresHistoryDeletion(t *testing.T) {
 // TestInvalidCatalogPath rejects a malformed entry before selecting runnable changes.
 func TestInvalidCatalogPath(t *testing.T) {
 	for _, path := range []string{"invalid", "app//name.go", "app/default/nested/name.go", "app/default/helper.go"} {
-		if _, err := (Catalog{path: addStatus{}}).Select(Stream{}); err == nil {
+		if _, err := (Catalog{path: {}}).Select(Stream{}); err == nil {
 			t.Fatal(path)
 		}
 	}
+}
+
+// TestInvalidSetFilename catches malformed catalog literals before execution.
+func TestInvalidSetFilename(t *testing.T) {
+	if _, err := (Catalog{"app/default": {"helper.go": addStatus{}}}).Select(Stream{}); err == nil {
+		t.Fatal("accepted a helper filename")
+	}
+}
+
+// TestSetRequiresMigrationCaller keeps helper names out of database history.
+func TestSetRequiresMigrationCaller(t *testing.T) {
+	defer func() {
+		if recover() == nil {
+			t.Fatal("accepted registration from a test file")
+		}
+	}()
+	var set Set
+	set.Add(addStatus{})
 }

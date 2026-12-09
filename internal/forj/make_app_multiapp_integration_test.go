@@ -97,6 +97,21 @@ func TestMakeAppMultiAppSQLiteMigrationsSmoke(t *testing.T) {
 	runMakeAppSmokeForj(t, projectDir, "make:app", "reporting", "--components", "web-api,database-sqlite")
 	writeTypedSmokeMigration(t, projectDir, "billing", "billing_widgets")
 	writeTypedSmokeMigration(t, projectDir, "reporting", "reporting_widgets")
+	// A file added by hand to an existing stream must run on the very next Go build.
+	const source = `package migrations
+import "github.com/goforj/goforj/schema"
+// init includes the migration in the billing stream.
+func init() { Migrations.Add(AddBillingNotes{}) }
+// AddBillingNotes extends the billing fixture without invoking the maker.
+type AddBillingNotes struct{}
+// Up creates the notes table for this App.
+func (AddBillingNotes) Up(s *schema.Editor) { s.CreateTable("billing_notes", schema.ID("id")) }
+// Down removes the notes table.
+func (AddBillingNotes) Down(s *schema.Editor) { s.DropTable("billing_notes") }
+`
+	if err := os.WriteFile(filepath.Join(projectDir, "migrations/billing/default/2026_01_01_000000_add_billing_notes.go"), []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
 	buildMultiAppRuntimeBinaries(t, projectDir, []multiAppRuntimeSpec{
 		{name: "app", packagePath: "./cmd/app"},
 		{name: "billing", packagePath: "./cmd/billing"},
@@ -111,9 +126,9 @@ func TestMakeAppMultiAppSQLiteMigrationsSmoke(t *testing.T) {
 	runMakeAppSmokeBinary(t, projectDir, "billing", "migrate")
 	runMakeAppSmokeBinary(t, projectDir, "reporting", "migrate")
 
-	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "app.db"), []string{"app_widgets"}, []string{"billing_widgets", "reporting_widgets"})
-	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "billing.db"), []string{"billing_widgets"}, []string{"app_widgets", "reporting_widgets"})
-	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "reporting.db"), []string{"reporting_widgets"}, []string{"app_widgets", "billing_widgets"})
+	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "app.db"), []string{"app_widgets"}, []string{"billing_widgets", "reporting_widgets", "billing_notes"})
+	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "billing.db"), []string{"billing_widgets", "billing_notes"}, []string{"app_widgets", "reporting_widgets"})
+	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "reporting.db"), []string{"reporting_widgets"}, []string{"app_widgets", "billing_widgets", "billing_notes"})
 }
 
 // renderMakeAppSmokeProject keeps the fixture dependency-light so CI can prove multi-app behavior without Docker.

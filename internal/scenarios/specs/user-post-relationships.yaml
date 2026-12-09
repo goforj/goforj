@@ -21,6 +21,9 @@ prepare:
 
           import "github.com/goforj/goforj/schema"
 
+          // init includes this migration in its connection stream.
+          func init() { Migrations.Add(CreateUsersAndPosts{}) }
+
           // CreateUsersAndPosts defines both directions of the migration.
           type CreateUsersAndPosts struct{}
 
@@ -36,7 +39,7 @@ prepare:
               s.DropTable("users")
           }
     - id: register-migration
-      title: Refresh the compiled migration catalog
+      title: Link the migration stream
       command: [forj, render]
     - id: migrate-related-tables
       title: Create the related tables
