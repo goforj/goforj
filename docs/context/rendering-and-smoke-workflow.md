@@ -13,6 +13,14 @@ If a fix should survive rerender, it belongs in:
 
 The rendered app is a smoke target and integration target.
 
+## CLI and Scaffold Versions
+
+Go module build metadata identifies a released CLI. Run `forj --version` to verify the installed build. Use Project history or an exact CLI pin to choose the baseline for an upgrade plan.
+
+`forj new` copies `version.GoForjConfigVersion` to `render.goforj_version` in the new Project's `.goforj.yml`. A render preserves the creation stamp in an existing Project.
+
+Advance `GoForjConfigVersion` in [`version/version.go`](../../version/version.go) when a generated Project layout or configuration change requires a migration in existing Projects. Verify the stamp in a fresh Project under `/tmp`. Document the migration and its verification steps in [UPGRADING.md](../../UPGRADING.md), then put the notes under the release heading when tagging.
+
 ## Main Smoke Target
 
 During recent work, the common local target has been:

@@ -18,7 +18,7 @@ import (
 {{- end }}
 )
 
-var testHTTPSet = wire.NewSet(appSet, appHttpControllerSet, logger.NewSilentLogger,
+var testHTTPSet = wire.NewSet(serviceSet, appHttpControllerSet, logger.NewSilentLogger,
 	wire.Struct(new(http.Resources), "Logger"{{ if .Components.DatabaseSQLite }}, "DB"{{ end }}),
 	{{.AppPackageName}}.ProvideRoutes,
 {{- if .Components.DatabaseSQLite }}

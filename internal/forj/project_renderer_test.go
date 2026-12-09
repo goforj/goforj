@@ -2016,6 +2016,53 @@ func assertProjectRendererLogoCopied(t *testing.T, path string) {
 	}
 }
 
+// TestAppServiceSetOwnership keeps fresh and existing apps wired the same way after a rerender.
+func TestAppServiceSetOwnership(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%t", legacy), func(t *testing.T) {
+			usePrimitiveRendererRoot(t)
+			config := primitiveRendererConfig(primitiveComponentsWith(project.ComponentWebAPI))
+			renderer := projectRendererForTest(t, config)
+			renderer.resources.plan = defaultResourcePlanForTest(t, project.ProjectComponents(config))
+			renderer.stats = &renderStats{}
+			app := project.DefaultApp()
+			owner := filepath.Join(app.WireDir, "inject_services_app.go")
+			const custom = "package wire\n\nimport \"github.com/goforj/wire\"\n\nvar appSet = wire.NewSet(customTimeouts, customLifecycle)\n"
+			if legacy {
+				if err := os.MkdirAll(app.WireDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(owner, []byte(custom), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 2 {
+				if err := renderer.renderApp(app); err != nil {
+					t.Fatal(err)
+				}
+				services := readPrimitiveRendererFile(t, owner)
+				if legacy && services != custom || !legacy && !strings.Contains(services, "var appSet = wire.NewSet()") {
+					t.Fatalf("unexpected app services:\n%s", services)
+				}
+				runtimeSet := readPrimitiveRendererFile(t, filepath.Join(app.WireDir, "inject_services.go"))
+				for _, provider := range []string{"app.NewLifecycleRegistry", "runtime.NewTimeouts"} {
+					if strings.Contains(runtimeSet, provider) == legacy {
+						t.Fatalf("unexpected runtime provider %s:\n%s", provider, runtimeSet)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestInsertIntoEmptyServiceSet covers enabling demo providers after creating a plain app.
+func TestInsertIntoEmptyServiceSet(t *testing.T) {
+	got := insertIntoWireSet("var appSet = wire.NewSet()\n", "appSet", "\tposts.NewService,")
+	if got != "var appSet = wire.NewSet(\n\tposts.NewService,\n)\n" {
+		t.Fatalf("unexpected service set: %s", got)
+	}
+}
+
 func TestSyncLegacyAppServiceInjectorMovesLifecycleRegistryToCompositionApp(t *testing.T) {
 	legacy := `package wire
 

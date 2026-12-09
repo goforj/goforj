@@ -504,7 +504,9 @@ func (c DevAppCommand) MarshalYAML() (any, error) {
 
 // DevSPA describes a frontend build owned by an app.
 type DevSPA struct {
-	Path   string   `yaml:"path" json:"path"`
+	Path string `yaml:"path" json:"path"`
+	// Vite enables the app-local Vite server for frontend edits during development.
+	Vite   bool     `yaml:"vite,omitempty" json:"vite,omitempty"`
 	Build  string   `yaml:"build,omitempty" json:"build,omitempty"`
 	Watch  []string `yaml:"watch,omitempty" json:"watch,omitempty"`
 	Ignore []string `yaml:"ignore,omitempty" json:"ignore,omitempty"`
@@ -519,9 +521,7 @@ func (s *DevSPA) UnmarshalYAML(value *yaml.Node) error {
 		if value.Tag != "!!str" {
 			return fmt.Errorf("decode dev SPA: expected a path string or mapping")
 		}
-		if err := value.Decode(&s.Path); err != nil {
-			return fmt.Errorf("decode dev SPA path: %w", err)
-		}
+		*s = DevSPA{Path: value.Value}
 		return nil
 	case yaml.MappingNode:
 		type spaFields DevSPA
@@ -538,18 +538,19 @@ func (s *DevSPA) UnmarshalYAML(value *yaml.Node) error {
 
 // MarshalYAML emits conventional path-only SPAs as scalars.
 func (s DevSPA) MarshalYAML() (any, error) {
-	if s.Build == "" && len(s.Watch) == 0 && len(s.Ignore) == 0 && len(s.Extra) == 0 {
+	if !s.Vite && s.Build == "" && len(s.Watch) == 0 && len(s.Ignore) == 0 && len(s.Extra) == 0 {
 		return s.Path, nil
 	}
 	type spaFields struct {
 		Path   string         `yaml:"path"`
+		Vite   bool           `yaml:"vite,omitempty"`
 		Build  string         `yaml:"build,omitempty"`
 		Watch  devFlowStrings `yaml:"watch,omitempty"`
 		Ignore devFlowStrings `yaml:"ignore,omitempty"`
 		Extra  map[string]any `yaml:",inline"`
 	}
 	return spaFields{
-		Path: s.Path, Build: s.Build,
+		Path: s.Path, Build: s.Build, Vite: s.Vite,
 		Watch: devFlowStrings(s.Watch), Ignore: devFlowStrings(s.Ignore),
 		Extra: s.Extra,
 	}, nil
