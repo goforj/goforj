@@ -60,6 +60,7 @@ steps:
       path: migrations/2026_08_20_000001_create_photos.go
       language: go
       content: |
+        // Package migrations contains the schema changes compiled into this App.
         package migrations
 
         import "github.com/goforj/goforj/schema"

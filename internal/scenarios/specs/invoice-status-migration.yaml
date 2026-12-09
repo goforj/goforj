@@ -18,6 +18,7 @@ steps:
       path: migrations/2026_01_01_000000_add_status_to_invoices.go
       language: go
       content: |
+        // Package migrations contains the schema changes compiled into this App.
         package migrations
 
         import "github.com/goforj/goforj/schema"

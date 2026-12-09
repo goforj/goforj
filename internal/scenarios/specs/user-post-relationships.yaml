@@ -16,6 +16,7 @@ prepare:
         path: migrations/2026_08_16_000001_users_posts.go
         language: go
         content: |
+          // Package migrations contains the schema changes compiled into this App.
           package migrations
 
           import "github.com/goforj/goforj/schema"

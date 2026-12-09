@@ -11,7 +11,7 @@ import (
 )
 
 // MakerModuleMinimum is the first published module with the flat makecmd API used by generated Apps.
-const MakerModuleMinimum = "v0.45.6-0.20261209094404-199c0f19e420"
+const MakerModuleMinimum = "v0.45.6-0.20261209125531-affc9dab4eee"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{

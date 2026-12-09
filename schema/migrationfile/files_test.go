@@ -38,6 +38,9 @@ func TestCreateCommentsBothDirections(t *testing.T) {
 func TestPlainMigrationNames(t *testing.T) {
 	const id = "2026_01_01_000001_add_users"
 	root := filepath.Join(t.TempDir(), "migrations")
+	if _, err := Create(root, "example.com/app", "app", "default", id+"_", "AddUsers", false); err == nil {
+		t.Fatal("accepted an ambiguous trailing underscore")
+	}
 	for _, suffix := range []string{"_test", "_linux", "_amd64"} {
 		path, err := Create(root, "example.com/app", "app", "default", id+suffix, "AddUsers", false)
 		if err != nil {
