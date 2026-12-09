@@ -351,9 +351,9 @@ steps:
       path: app/wire/inject_services_app.go
       language: go
       old: |
-                "{{module}}/internal/runtime"
+        import (
       new: |
-                "{{module}}/internal/runtime"
+        import (
                 "{{module}}/internal/resources/storages"
                 "{{module}}/internal/uploads"
 
