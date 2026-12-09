@@ -20,11 +20,9 @@ func TestCreateCommentsBothDirections(t *testing.T) {
 	}
 	for _, example := range []string{
 		`func (CreateOrders) Up(s *schema.Editor) {
-	// Add the schema changes to apply when this migration runs.
 	// s.CreateTable("widgets", schema.ID("id"))
 }`,
 		`func (CreateOrders) Down(s *schema.Editor) {
-	// Undo the changes from Up in reverse order.
 	// s.DropTable("widgets")
 }`,
 	} {

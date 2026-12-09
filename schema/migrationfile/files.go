@@ -88,13 +88,11 @@ type %[1]s struct{}
 
 // Up applies %[2]s.
 func (%[1]s) Up(s *schema.Editor) {
-	// Add the schema changes to apply when this migration runs.
 	// s.CreateTable("widgets", schema.ID("id"))
 }
 
 // Down reverses %[2]s.
 func (%[1]s) Down(s *schema.Editor) {
-	// Undo the changes from Up in reverse order.
 	// s.DropTable("widgets")
 }
 `, typeName, id)
