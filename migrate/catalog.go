@@ -2,9 +2,12 @@ package migrate
 
 import (
 	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/goforj/goforj/internal/migrationpath"
 	"github.com/goforj/goforj/schema"
 	"github.com/goforj/str/v2"
-	"sort"
 )
 
 // Change binds a compiled Go migration to its App, connection and history name.
@@ -13,8 +16,8 @@ type Change struct {
 	migration                   schema.Migration
 }
 
-// Catalog contains the migrations compiled into a Project.
-type Catalog []Change
+// Catalog maps each App/connection/filename.go source path to its compiled migration.
+type Catalog map[string]schema.Migration
 
 // Typed registers a Go migration under the stable name recorded in database history.
 func Typed(app, connection, name, path string, migration schema.Migration) Change {
@@ -26,7 +29,13 @@ func (catalog Catalog) Select(stream Stream) ([]Change, error) {
 	app, conn := normalizeAppName(stream.App), normalizeConnectionName(stream.Connection)
 	var selected []Change
 	names := map[string]bool{}
-	for _, change := range catalog {
+	for path, migration := range catalog {
+		owner, connection, file, ok := sourceStream(path)
+		id, typed := migrationpath.ID(file)
+		if !ok || !typed {
+			return nil, fmt.Errorf("invalid migration source path %q", path)
+		}
+		change := Typed(owner, connection, id, path, migration)
 		if change.app != app || change.connection != conn {
 			continue
 		}
@@ -38,6 +47,13 @@ func (catalog Catalog) Select(stream Stream) ([]Change, error) {
 	}
 	sort.Slice(selected, func(i, j int) bool { return selected[i].name < selected[j].name })
 	return selected, nil
+}
+
+// sourceStream reads the ownership encoded by the maker in each catalog key.
+func sourceStream(path string) (app, connection, file string, ok bool) {
+	app, tail, _ := strings.Cut(path, "/")
+	connection, file, ok = strings.Cut(tail, "/")
+	return app, connection, file, ok && app != "" && connection != "" && !strings.Contains(file, "/")
 }
 
 // normalizeAppName returns the app name used for migration ownership.
@@ -81,11 +97,12 @@ type Stream struct {
 // knownMigrationStreams derives app/connection streams from the registered migration files.
 func (catalog Catalog) knownMigrationStreams() []Stream {
 	seen := map[string]Stream{}
-	for _, m := range catalog {
+	for path := range catalog {
+		app, connection, _, _ := sourceStream(path)
 		stream := Stream{
-			App:                normalizeAppName(m.app),
-			Connection:         normalizeConnectionName(m.connection),
-			DatabaseConnection: databaseConnectionName(m.app, m.connection),
+			App:                normalizeAppName(app),
+			Connection:         normalizeConnectionName(connection),
+			DatabaseConnection: databaseConnectionName(app, connection),
 		}
 		seen[stream.App+"/"+stream.Connection] = stream
 	}

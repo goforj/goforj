@@ -3,6 +3,7 @@ package migrations
 import (
 	"testing"
 
+	"github.com/goforj/goforj/migrate"
 	"github.com/goforj/goforj/schema"
 )
 
@@ -19,6 +20,6 @@ func (m testMigration) Down(s *schema.Editor) { s.SQL(m.down) }
 func useTestCatalog(t *testing.T) {
 	t.Helper()
 	original := registry
-	registry = nil
+	registry = make(migrate.Catalog)
 	t.Cleanup(func() { registry = original })
 }

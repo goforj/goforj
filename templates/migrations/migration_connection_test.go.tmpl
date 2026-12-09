@@ -5,7 +5,7 @@ import "testing"
 // TestNamedMigrationPlan checks the binding used to resolve a named App connection.
 func TestNamedMigrationPlan(t *testing.T) {
 	useTestCatalog(t)
-	registerTyped("billing", "ledger", "add_entries", "add_entries.go", testMigration{})
+	registry["billing/ledger/2026_01_01_000000_add_entries.go"] = testMigration{}
 	streams := registry.ForApp("billing")
 	if len(streams) != 1 || streams[0].DatabaseConnection != "billing_ledger" {
 		t.Fatal(streams)

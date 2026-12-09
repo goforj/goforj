@@ -3,16 +3,7 @@ package migrations
 import (
 	"github.com/goforj/env/v2"
 	"github.com/goforj/goforj/migrate"
-	"github.com/goforj/goforj/schema"
 )
-
-// registry contains the migrations linked into this App.
-var registry migrate.Catalog
-
-// registerTyped connects the generated catalog to the App's commands.
-func registerTyped(app, connection, name, path string, change schema.Migration) {
-	registry = append(registry, migrate.Typed(app, connection, name, path, change))
-}
 
 // migrationPlan maps CLI delegation metadata to App and connection streams.
 func migrationPlan(connection string) []migrate.Stream {

@@ -34,6 +34,11 @@ func Run(ctx context.Context, db *gorm.DB, changes []Change, opts Options) ([]Re
 	var results []Result
 	err := db.Connection(func(conn *gorm.DB) error {
 		conn = conn.Session(&gorm.Session{SkipDefaultTransaction: true})
+		if conn.Dialector.Name() == "sqlite" {
+			var err error
+			results, err = runSQLite(conn, changes, opts)
+			return err
+		}
 		return locked(conn, func(conn *gorm.DB) error {
 			if err := ensureMigrationsTable(conn); err != nil {
 				return err
@@ -43,31 +48,12 @@ func Run(ctx context.Context, db *gorm.DB, changes []Change, opts Options) ([]Re
 			return err
 		})
 	})
-	if err != nil && db.Dialector.Name() == "sqlite" {
-		results = nil
-	}
 	return results, err
 }
 
 // locked pins database locks to the same session that executes the changes.
 func locked(db *gorm.DB, fn func(*gorm.DB) error) (err error) {
 	switch db.Dialector.Name() {
-	case "sqlite":
-		if err = db.Exec("BEGIN IMMEDIATE").Error; err != nil {
-			return err
-		}
-		committed := false
-		defer func() {
-			if !committed {
-				_ = db.WithContext(context.Background()).Exec("ROLLBACK").Error
-			}
-		}()
-		if err = fn(db); err != nil {
-			return err
-		}
-		err = db.Exec("COMMIT").Error
-		committed = err == nil
-		return err
 	case "postgres":
 		if err = db.Exec("SELECT pg_advisory_lock(196832465, 1)").Error; err != nil {
 			return err
@@ -130,16 +116,15 @@ func run(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 	}
 	var results []Result
 	for _, change := range ordered {
-		r := Result{Name: change.name}
-		direction := change.migration.Up
-		if opts.Rollback {
-			direction = change.migration.Down
-		}
-		statements, err := schema.Statements(db.Dialector.Name(), direction)
+		r, err := change.compile(db.Dialector.Name(), opts.Rollback)
 		if err != nil {
-			return results, fmt.Errorf("migration %s: %w", change.name, err)
+			return results, err
 		}
-		r.Statements = statements
+		if opts.Preview && db.Dialector.Name() == "sqlite" {
+			if _, err := sqliteRebuild(r.Statements); err != nil {
+				return results, fmt.Errorf("migration %s: %w", r.Name, err)
+			}
+		}
 		if !opts.Preview {
 			if err := execute(db, change, r.Statements, opts.Rollback); err != nil {
 				return results, fmt.Errorf("migration %s: %w", change.name, err)
@@ -148,6 +133,19 @@ func run(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 		results = append(results, r)
 	}
 	return results, nil
+}
+
+// compile preserves the declaration order for both preview and execution.
+func (c plannedChange) compile(driver string, down bool) (Result, error) {
+	direction := c.migration.Up
+	if down {
+		direction = c.migration.Down
+	}
+	statements, err := schema.Statements(driver, direction)
+	if err != nil {
+		return Result{}, fmt.Errorf("migration %s: %w", c.name, err)
+	}
+	return Result{Name: c.name, Statements: statements}, nil
 }
 
 // execute commits history with transactional DDL and guards MySQL against replay after implicit commits.

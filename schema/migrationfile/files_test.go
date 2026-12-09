@@ -101,7 +101,7 @@ func TestCatalogTracksStreams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{module + "/migrations/app/default", module + "/migrations/billing/archive", `registerTyped("billing", "archive"`} {
+	for _, want := range []string{module + "/migrations/app/default", module + "/migrations/billing/archive", `"billing/archive/`} {
 		if !strings.Contains(string(before), want) {
 			t.Fatal(string(before))
 		}
@@ -121,8 +121,8 @@ func TestCatalogTracksStreams(t *testing.T) {
 	if err := Sync(root, module); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(file); !os.IsNotExist(err) {
-		t.Fatal("stale catalog", err)
+	if data, err := os.ReadFile(file); err != nil || !strings.Contains(string(data), "var registry = migrate.Catalog{}") {
+		t.Fatal("missing empty catalog", err)
 	}
 }
 
@@ -140,7 +140,7 @@ func TestCatalogNamespacesImports(t *testing.T) {
 		{"billing-api", "default", "billingApiDefault"},
 		{"billing_api", "default", "billingApiDefault_2"},
 		{"2fa", "default", "stream2faDefault"},
-		{"register", "typed", "registerTyped_2"},
+		{"migration", "plan", "migrationPlan_2"},
 	}
 	for _, tc := range streams {
 		if _, err := Create(root, module, tc.app, tc.connection, "2026_01_01_000001_create_invoices", "CreateInvoices"); err != nil {

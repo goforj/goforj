@@ -18,7 +18,7 @@ Record applied names from the `migrations` table on a restored copy of each depl
 
 ## Translate each pair into its App and connection
 
-Write one `package migrations` Go file per history name under `migrations/<app>/<connection>/`. For SQL files directly under `migrations/`, use `migrations/app/default/`. For files in a single-App connection directory such as `migrations/analytics/`, use `migrations/app/analytics/`. Keep existing App and connection directories such as `migrations/billing/ledger/`. Put package helpers, tests, and files referenced by `//go:embed` alongside the migrations that use them. Keep the generated command adapters and catalog at the root of `migrations/`.
+Write one `package migrations` Go file per history name under `migrations/<app>/<connection>/`. For SQL files directly under `migrations/`, use `migrations/app/default/`. For files in a single-App connection directory such as `migrations/analytics/`, use `migrations/app/analytics/`. Keep existing App and connection directories such as `migrations/billing/ledger/`. Put package helpers, tests, and files referenced by `//go:embed` alongside the migrations that use them. Keep the generated command adapters and catalog at the root of `migrations/`. Both `forj make:migration` and `forj render` refresh the catalog. Each entry pairs a relative filename with its Go type. The compiled App uses those filenames to select its stream and apply pending changes in timestamp order. Rollback follows the order recorded in the database.
 
 Keep the timestamp and slug exactly as recorded. For example, `migrations/billing/ledger/2026_01_01_000000_prioritize_invoices.postgres.up.sql` contributes to `migrations/billing/ledger/2026_01_01_000000_prioritize_invoices.go`. The maker assigns a new timestamp, so create the file under its existing name when porting history. If the name ends in a Go build suffix such as `_windows`, use `_windows_.go` to preserve its identity. If a historical name cannot be represented, document the name mapping and agree on a history update with the owner before deployment.
 
@@ -117,6 +117,10 @@ This example assumes the historical rollback simply dropped the column on each e
 ## SQLite foreign keys
 
 New database-backed Projects seed `DB_SQLITE_FOREIGN_KEYS=true` in their environment. Existing environments retain their setting. Before enabling enforcement on an existing SQLite database, run `PRAGMA foreign_key_check` and repair any rows it reports. Set `DB_SQLITE_FOREIGN_KEYS=true` and restart the App so every pooled connection opens with enforcement enabled. A custom `DB_DSN` controls its own pragmas. Include `_pragma=foreign_keys(1)` in that DSN when you need enforcement.
+
+When porting a SQLite parent-table rebuild, keep `s.SQL("PRAGMA foreign_keys = OFF")` as the first statement and `s.SQL("PRAGMA foreign_keys = ON")` as the last statement in each direction that needs them. Between them, create the replacement table, copy the rows, replace the old table, and recreate any affected indexes or triggers. The runner switches enforcement on the same connection before taking the write lock, checks foreign keys before commit, and restores the connection setting afterward. A failed rebuild rolls back its data and history together. A change in enforcement mode starts a separate transaction, so earlier groups may already have committed.
+
+Test both directions with rows in a child table that uses `ON DELETE CASCADE`. Check that the same children still reference the same parents. A database with all its children deleted can pass `PRAGMA foreign_key_check`.
 
 ## Interrupted MySQL or MariaDB migrations
 

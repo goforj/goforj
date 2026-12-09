@@ -1,0 +1,216 @@
+package migrate
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/glebarez/sqlite"
+	"github.com/goforj/goforj/schema"
+	"gorm.io/gorm"
+)
+
+// rebuildParent exercises the table-copy sequence used by existing SQLite projects.
+type rebuildParent struct{ omitParent bool }
+
+// Up adds a label while preserving referencing rows.
+func (r rebuildParent) Up(s *schema.Editor) { r.rebuild(s, ", label TEXT") }
+
+// Down restores the original layout on a populated database.
+func (r rebuildParent) Down(s *schema.Editor) { r.rebuild(s, "") }
+
+// rebuild retains the surrounding pragmas from the original migration.
+func (r rebuildParent) rebuild(s *schema.Editor, extra string) {
+	s.SQL("PRAGMA foreign_keys = OFF")
+	s.SQL("CREATE TABLE replacement (id INTEGER PRIMARY KEY" + extra + ")")
+	if !r.omitParent {
+		s.SQL("INSERT INTO replacement (id) SELECT id FROM parent")
+	}
+	s.DropTable("parent")
+	s.SQL("ALTER TABLE replacement RENAME TO parent")
+	s.SQL("PRAGMA foreign_keys = ON")
+}
+
+// parentFixture pins repeat checks to the same pooled connection to detect leaked settings.
+func parentFixture(t *testing.T, fk bool) *gorm.DB {
+	t.Helper()
+	dsn := fmt.Sprintf("%s?_pragma=foreign_keys(%t)&_pragma=busy_timeout(5000)", filepath.Join(t.TempDir(), "parent.db"), fk)
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	t.Cleanup(func() { pool.Close() })
+	for _, stmt := range []string{
+		"CREATE TABLE parent (id INTEGER PRIMARY KEY)",
+		"CREATE TABLE child (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES parent(id) ON DELETE CASCADE)",
+		"INSERT INTO parent VALUES (42)",
+		"INSERT INTO child VALUES (17,42)",
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	return db
+}
+
+// checkParentFixture checks the actual child relationship as well as the connection setting.
+func checkParentFixture(t *testing.T, db *gorm.DB, fk bool) {
+	t.Helper()
+	var children int
+	if err := db.Raw("SELECT COUNT(*) FROM child JOIN parent ON child.parent_id=parent.id WHERE child.id=17 AND parent.id=42").Scan(&children).Error; err != nil || children != 1 {
+		t.Fatalf("surviving child rows = %d, err = %v", children, err)
+	}
+	var enabled bool
+	if err := db.Raw("PRAGMA foreign_keys").Scan(&enabled).Error; err != nil || enabled != fk {
+		t.Fatalf("foreign_keys = %t, want %t, err = %v", enabled, fk, err)
+	}
+}
+
+// TestSQLiteParentRebuild verifies both directions, history and restoration on failure.
+func TestSQLiteParentRebuild(t *testing.T) {
+	for _, fk := range []bool{true, false} {
+		t.Run(fmt.Sprint(fk), func(t *testing.T) {
+			db := parentFixture(t, fk)
+			for _, down := range []bool{false, true} {
+				for _, broken := range []bool{true, false} {
+					changes := []Change{Typed("app", "default", "parent", "parent.go", rebuildParent{broken})}
+					opts := Options{Rollback: down, Preview: true}
+					preview, err := Run(t.Context(), db, changes, opts)
+					if err != nil || len(preview) != 1 || preview[0].Statements[0] != "PRAGMA foreign_keys = OFF" {
+						t.Fatal(preview, err)
+					}
+					opts.Preview = false
+					got, err := Run(t.Context(), db, changes, opts)
+					if broken {
+						if err == nil || !strings.Contains(err.Error(), "foreign_key_check: child") || len(got) != 0 {
+							t.Fatal(got, err)
+						}
+					} else if err != nil || len(got) != 1 {
+						t.Fatal(got, err)
+					}
+					checkParentFixture(t, db, fk)
+					applied := down == broken
+					var count int64
+					if err := db.Table("migrations").Count(&count).Error; err != nil || (count == 1) != applied || db.Migrator().HasColumn("parent", "label") != applied {
+						t.Fatal("schema/history disagree", count, applied, err)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestSQLiteRebuildBoundaries checks pragma syntax separately from ordinary SQL and trigger bodies.
+func TestSQLiteRebuildBoundaries(t *testing.T) {
+	for _, tt := range []struct {
+		sql              []string
+		rebuild, invalid bool
+	}{
+		{[]string{"-- header\n /* note */ PRAGMA main.[foreign_keys] ('false');", "PRAGMA foreign_keys = 1 -- restored"}, true, false},
+		{[]string{"PRAGMA foreign_keys", "SELECT 'pragma foreign_keys=off'", "CREATE TRIGGER t AFTER INSERT ON a BEGIN SELECT 1; END"}, false, false},
+		{[]string{"PRAGMA foreign_keys = OFF"}, false, true},
+		{[]string{"PRAGMA foreign_keys = ON"}, false, true},
+		{[]string{"SELECT 1", "PRAGMA foreign_keys=0", "PRAGMA foreign_keys=1"}, false, true},
+		{[]string{"PRAGMA foreign_keys=0", "PRAGMA foreign_keys=1", "SELECT 1"}, false, true},
+		{[]string{"PRAGMA foreign_keys=maybe"}, false, true},
+		{[]string{"PRAGMA foreign_keys(off"}, false, true},
+	} {
+		got, err := sqliteRebuild(tt.sql)
+		if got != tt.rebuild || (err != nil) != tt.invalid {
+			t.Errorf("%q: %v %v", tt.sql, got, err)
+		}
+	}
+}
+
+// TestSQLiteRebuildCancellation restores the pooled connection independently of the request context.
+func TestSQLiteRebuildCancellation(t *testing.T) {
+	db := parentFixture(t, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err := db.WithContext(ctx).Connection(func(conn *gorm.DB) error {
+		return sqliteTransaction(conn, true, func() error {
+			if err := conn.Exec("DROP TABLE parent").Error; err != nil {
+				return err
+			}
+			cancel()
+			return ctx.Err()
+		})
+	})
+	if err == nil {
+		t.Fatal("expected cancellation")
+	}
+	checkParentFixture(t, db, true)
+}
+
+// sqliteStatement provides an ordinary migration on either side of a rebuild.
+type sqliteStatement string
+
+// Up performs the statement under the normal connection settings.
+func (q sqliteStatement) Up(s *schema.Editor) { s.SQL(string(q)) }
+
+// Down leaves the fixture intact for inspecting history order.
+func (sqliteStatement) Down(s *schema.Editor) { s.Noop() }
+
+// TestSQLiteRebuildBetweenChanges keeps step limits across mode switches and
+// verifies that ordinary writes still enforce foreign keys after a rebuild.
+func TestSQLiteRebuildBetweenChanges(t *testing.T) {
+	db := parentFixture(t, true)
+	changes := []Change{
+		Typed("app", "default", "before", "before.go", sqliteStatement("INSERT INTO parent VALUES (23)")),
+		Typed("app", "default", "rebuild", "rebuild.go", rebuildParent{}),
+		Typed("app", "default", "after", "after.go", sqliteStatement("INSERT INTO child VALUES (99,1234)")),
+	}
+	got, err := Run(t.Context(), db, changes, Options{Step: 2})
+	if err != nil || len(got) != 2 || got[0].Name != "before" || got[1].Name != "rebuild" {
+		t.Fatal(got, err)
+	}
+	got, err = Run(t.Context(), db, changes, Options{})
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "foreign key") || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	checkParentFixture(t, db, true)
+	got, err = Run(t.Context(), db, changes, Options{Rollback: true, Step: 1})
+	if err != nil || len(got) != 1 || got[0].Name != "rebuild" {
+		t.Fatal(got, err)
+	}
+}
+
+// TestConcurrentSQLiteRebuild checks that a competing writer sees the committed history.
+func TestConcurrentSQLiteRebuild(t *testing.T) {
+	db := parentFixture(t, true)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(2)
+	changes := []Change{Typed("app", "default", "rebuild", "rebuild.go", rebuildParent{})}
+	start := make(chan struct{})
+	type outcome struct {
+		n   int
+		err error
+	}
+	done := make(chan outcome, 2)
+	for range 2 {
+		go func() { <-start; got, err := Run(t.Context(), db, changes, Options{}); done <- outcome{len(got), err} }()
+	}
+	close(start)
+	var total int
+	for range 2 {
+		res := <-done
+		if res.err != nil {
+			t.Fatal(res.err)
+		}
+		total += res.n
+	}
+	if total != 1 {
+		t.Fatalf("rebuild ran %d times", total)
+	}
+	checkParentFixture(t, db, true)
+}

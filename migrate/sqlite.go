@@ -1,0 +1,180 @@
+package migrate
+
+import (
+	"context"
+	"database/sql"
+	"database/sql/driver"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"gorm.io/gorm"
+)
+
+// runSQLite groups adjacent changes by enforcement mode. SQLite only accepts
+// changes to foreign_keys outside a transaction on the same physical connection.
+func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
+	var results []Result
+	rebuild := false
+	for {
+		var batch []Result
+		var switchMode bool
+		err := sqliteTransaction(db, rebuild, func() error {
+			if err := ensureMigrationsTable(db); err != nil {
+				return err
+			}
+			// Another runner can advance history between transactions.
+			pending, err := pendingChanges(db, changes, opts)
+			if err != nil {
+				return err
+			}
+			for _, change := range pending {
+				result, err := change.compile("sqlite", opts.Rollback)
+				if err != nil {
+					return err
+				}
+				needsRebuild, err := sqliteRebuild(result.Statements)
+				if err != nil {
+					return fmt.Errorf("migration %s: %w", result.Name, err)
+				}
+				if needsRebuild != rebuild {
+					switchMode = true
+					break
+				}
+				statements := result.Statements
+				if rebuild {
+					statements = statements[1 : len(statements)-1]
+				}
+				if err := execute(db, change, statements, opts.Rollback); err != nil {
+					return fmt.Errorf("migration %s: %w", result.Name, err)
+				}
+				if rebuild {
+					if err := checkSQLiteForeignKeys(db); err != nil {
+						return fmt.Errorf("migration %s: %w", result.Name, err)
+					}
+				}
+				batch = append(batch, result)
+			}
+			return nil
+		})
+		if err != nil {
+			return results, err
+		}
+		results = append(results, batch...)
+		if !switchMode {
+			return results, nil
+		}
+		if opts.Step > 0 {
+			opts.Step -= len(batch)
+		}
+		rebuild = !rebuild
+	}
+}
+
+// sqliteTransaction holds the writer lock through history reconciliation and DDL.
+// A failed cleanup must never return an open transaction or disabled enforcement to the pool.
+func sqliteTransaction(db *gorm.DB, rebuild bool, fn func() error) (err error) {
+	cleanup := db.WithContext(context.WithoutCancel(db.Statement.Context))
+	restore := func(query string) {
+		if cleanupErr := cleanup.Exec(query).Error; cleanupErr != nil {
+			_ = db.Statement.ConnPool.(*sql.Conn).Raw(func(any) error { return driver.ErrBadConn })
+			err = errors.Join(err, fmt.Errorf("%s: %w", query, cleanupErr))
+		}
+	}
+	if rebuild {
+		var enabled bool
+		if err := db.Raw("PRAGMA foreign_keys").Scan(&enabled).Error; err != nil {
+			return err
+		}
+		if enabled {
+			defer restore("PRAGMA foreign_keys = ON")
+			if err := db.Exec("PRAGMA foreign_keys = OFF").Error; err != nil {
+				return err
+			}
+		}
+	}
+	if err := db.Exec("BEGIN IMMEDIATE").Error; err != nil {
+		return err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			restore("ROLLBACK")
+		}
+	}()
+	if err := fn(); err != nil {
+		return err
+	}
+	err = db.Exec("COMMIT").Error
+	committed = err == nil
+	return err
+}
+
+// checkSQLiteForeignKeys reports the first broken reference while the rebuild can still roll back.
+func checkSQLiteForeignKeys(db *gorm.DB) error {
+	var child, parent string
+	err := db.Raw(`SELECT "table", parent FROM pragma_foreign_key_check LIMIT 1`).Row().Scan(&child, &parent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return fmt.Errorf("foreign_key_check: %s references a missing row in %s", child, parent)
+}
+
+// SQLite accepts SQL comments between pragma tokens and quoted identifiers and values.
+const (
+	sqliteSpace       = `(?:\s|--[^\n]*(?:\n|$)|/\*(?s:.*?)\*/)*`
+	sqliteIdentifier  = `(?:[\w]+|"[^"]*"|'[^']*'|\x60[^\x60]*\x60|\[[^\]]*\])`
+	sqliteForeignKeys = `(?:foreign_keys\b|"foreign_keys"|'foreign_keys'|\x60foreign_keys\x60|\[foreign_keys\])`
+)
+
+// sqlitePragmaPrefix leaves the assignment or read after an optional schema qualifier.
+var sqlitePragmaPrefix = regexp.MustCompile(`(?i)^` + sqliteSpace + `(?:;` + sqliteSpace + `)*pragma\b` + sqliteSpace +
+	`(?:` + sqliteIdentifier + sqliteSpace + `\.` + sqliteSpace + `)?` + sqliteForeignKeys + sqliteSpace)
+
+// sqlitePragmaRead permits a statement terminator and trailing comments on a read.
+var sqlitePragmaRead = regexp.MustCompile(`^(?:;` + sqliteSpace + `)*$`)
+
+// sqlitePragmaValue accepts the assignment and parenthesized SQLite pragma forms.
+var sqlitePragmaValue = regexp.MustCompile(`(?i)^(?:=` + sqliteSpace + `(` + sqliteIdentifier + `)|\(` +
+	sqliteSpace + `(` + sqliteIdentifier + `)` + sqliteSpace + `\))` + sqliteSpace + `;?` + sqliteSpace + `$`)
+
+// sqliteRebuild requires an explicit OFF/ON pair around one direction so a
+// misplaced pragma cannot silently turn a parent-table drop into a cascading delete.
+func sqliteRebuild(statements []string) (bool, error) {
+	off, on := false, false
+	for i, statement := range statements {
+		prefix := sqlitePragmaPrefix.FindStringIndex(statement)
+		if prefix == nil {
+			continue
+		}
+		value := statement[prefix[1]:]
+		if sqlitePragmaRead.MatchString(value) {
+			continue
+		}
+		match := sqlitePragmaValue.FindStringSubmatch(value)
+		if match == nil {
+			return false, fmt.Errorf("invalid SQLite foreign_keys assignment %q", value)
+		}
+		switch strings.ToLower(strings.Trim(match[1]+match[2], "'\"`[]")) {
+		case "0", "off", "false", "no":
+			if i == 0 {
+				off = true
+				continue
+			}
+		case "1", "on", "true", "yes":
+			if i == len(statements)-1 {
+				on = true
+				continue
+			}
+		}
+		return false, fmt.Errorf("use PRAGMA foreign_keys = OFF first and PRAGMA foreign_keys = ON last in a SQLite rebuild")
+	}
+	if off != on {
+		return false, fmt.Errorf("SQLite rebuild requires both PRAGMA foreign_keys = OFF and PRAGMA foreign_keys = ON")
+	}
+	return off, nil
+}

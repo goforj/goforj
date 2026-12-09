@@ -39,8 +39,8 @@ func TestMigrationsMultipleConnectionsIntegration(t *testing.T) {
 	}
 
 	useTestCatalog(t)
-	registerTyped("app", "default", "2026_01_01_default", "2026_01_01_default.go", testMigration{"CREATE TABLE default_table (id INTEGER);", "DROP TABLE default_table;"})
-	registerTyped("app", "analytics", "2026_01_02_analytics", "2026_01_02_analytics.go", testMigration{"CREATE TABLE analytics_table (id INTEGER);", "DROP TABLE analytics_table;"})
+	registry["app/default/2026_01_01_000000_default.go"] = testMigration{"CREATE TABLE default_table (id INTEGER);", "DROP TABLE default_table;"}
+	registry["app/analytics/2026_01_02_000000_analytics.go"] = testMigration{"CREATE TABLE analytics_table (id INTEGER);", "DROP TABLE analytics_table;"}
 
 	conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil))
 	log := logger.NewSilentLogger()
@@ -48,14 +48,14 @@ func TestMigrationsMultipleConnectionsIntegration(t *testing.T) {
 	runMigrate(t, log, conns, "default")
 	runMigrate(t, log, conns, "analytics")
 
-	assertMigrationNames(t, conns, "default", []string{"2026_01_01_default"})
-	assertMigrationNames(t, conns, "analytics", []string{"2026_01_02_analytics"})
+	assertMigrationNames(t, conns, "default", []string{"2026_01_01_000000_default"})
+	assertMigrationNames(t, conns, "analytics", []string{"2026_01_02_000000_analytics"})
 
 	runMigrate(t, log, conns, "default")
 	runMigrate(t, log, conns, "analytics")
 
-	assertMigrationNames(t, conns, "default", []string{"2026_01_01_default"})
-	assertMigrationNames(t, conns, "analytics", []string{"2026_01_02_analytics"})
+	assertMigrationNames(t, conns, "default", []string{"2026_01_01_000000_default"})
+	assertMigrationNames(t, conns, "analytics", []string{"2026_01_02_000000_analytics"})
 }
 
 func TestMigrationRollbackAcrossConnectionsIntegration(t *testing.T) {
@@ -72,8 +72,8 @@ func TestMigrationRollbackAcrossConnectionsIntegration(t *testing.T) {
 	}
 
 	useTestCatalog(t)
-	registerTyped("app", "default", "2026_01_05_default", "2026_01_05_default.go", testMigration{"CREATE TABLE default_rollback (id INTEGER);", "DROP TABLE default_rollback;"})
-	registerTyped("app", "analytics", "2026_01_06_analytics", "2026_01_06_analytics.go", testMigration{"CREATE TABLE analytics_rollback (id INTEGER);", "DROP TABLE analytics_rollback;"})
+	registry["app/default/2026_01_05_000000_default.go"] = testMigration{"CREATE TABLE default_rollback (id INTEGER);", "DROP TABLE default_rollback;"}
+	registry["app/analytics/2026_01_06_000000_analytics.go"] = testMigration{"CREATE TABLE analytics_rollback (id INTEGER);", "DROP TABLE analytics_rollback;"}
 
 	conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil))
 	log := logger.NewSilentLogger()
@@ -88,7 +88,7 @@ func TestMigrationRollbackAcrossConnectionsIntegration(t *testing.T) {
 		t.Fatalf("rollback analytics failed: %v", err)
 	}
 
-	assertMigrationNames(t, conns, "default", []string{"2026_01_05_default"})
+	assertMigrationNames(t, conns, "default", []string{"2026_01_05_000000_default"})
 	assertMigrationNames(t, conns, "analytics", []string{})
 
 	dbConn, err := conns.Default()
@@ -115,7 +115,7 @@ func TestDriverSpecificMigrationIntegration(t *testing.T) {
 	if sql == "" {
 		t.Skip("unsupported driver: " + driver)
 	}
-	registerTyped("app", "default", "2026_01_07_driver_feature", "2026_01_07_driver_feature.go", testMigration{sql, "DROP TABLE driver_feature;"})
+	registry["app/default/2026_01_07_000000_driver_feature.go"] = testMigration{sql, "DROP TABLE driver_feature;"}
 
 	conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil))
 	log := logger.NewSilentLogger()

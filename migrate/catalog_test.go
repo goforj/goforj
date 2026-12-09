@@ -23,7 +23,11 @@ func (addStatus) Down(s *schema.Editor) { s.DropColumn("invoices", "status") }
 
 // TestUpgradeRetainsAppliedNames verifies ported migrations respect existing history and data.
 func TestUpgradeRetainsAppliedNames(t *testing.T) {
-	cat := Catalog{Typed("app", "default", "001", "001.go", addStatus{}), Typed("app", "default", "003", "003.go", addStatus{}), Typed("billing", "archive", "001", "001.go", addStatus{})}
+	cat := Catalog{
+		"app/default/2026_01_01_000000_one.go":     addStatus{},
+		"app/default/2026_01_01_000000_three.go":   addStatus{},
+		"billing/archive/2026_01_01_000000_one.go": addStatus{},
+	}
 	if all := cat.Plan("app", "", true); len(all) != 2 || all[1].DatabaseConnection != "billing_archive" {
 		t.Fatal(all)
 	}
@@ -44,7 +48,7 @@ func TestUpgradeRetainsAppliedNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	for _, sql := range []string{"CREATE TABLE migrations(id INTEGER PRIMARY KEY, name TEXT UNIQUE, applied_at DATETIME)", "INSERT INTO migrations(name) VALUES ('001')", "CREATE TABLE invoices(id INTEGER PRIMARY KEY)", "INSERT INTO invoices VALUES(1)"} {
+	for _, sql := range []string{"CREATE TABLE migrations(id INTEGER PRIMARY KEY, name TEXT UNIQUE, applied_at DATETIME)", "INSERT INTO migrations(name) VALUES ('2026_01_01_000000_one')", "CREATE TABLE invoices(id INTEGER PRIMARY KEY)", "INSERT INTO invoices VALUES(1)"} {
 		if err := db.Exec(sql).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -62,15 +66,15 @@ func TestUpgradeRetainsAppliedNames(t *testing.T) {
 		t.Fatal(count, err)
 	}
 	r, err = Run(t.Context(), db, changes, Options{Rollback: true, Step: 1})
-	if err != nil || len(r) != 1 || r[0].Name != "003" || db.Migrator().HasColumn("invoices", "status") {
+	if err != nil || len(r) != 1 || r[0].Name != "2026_01_01_000000_three" || db.Migrator().HasColumn("invoices", "status") {
 		t.Fatal(r, err)
 	}
 	if err := db.Raw("SELECT COUNT(*) FROM migrations").Scan(&count).Error; err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
-	overlap := append(cat, Typed("app", "default", "001", "001.go", addStatus{}))
+	cat["APP/default/2026_01_01_000000_one.go"] = addStatus{}
 	for _, selector := range []Stream{stream, {}, {App: " APP ", Connection: "DEFAULT"}} {
-		if _, err := overlap.Select(selector); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		if _, err := cat.Select(selector); err == nil || !strings.Contains(err.Error(), "duplicate") {
 			t.Fatalf("conflicting migrations accepted for %+v: %v", selector, err)
 		}
 	}
@@ -109,5 +113,14 @@ func TestRollbackRequiresHistoryDeletion(t *testing.T) {
 				t.Fatal("column lost despite rejected rollback")
 			}
 		})
+	}
+}
+
+// TestInvalidCatalogPath rejects a malformed entry before selecting runnable changes.
+func TestInvalidCatalogPath(t *testing.T) {
+	for _, path := range []string{"invalid", "app//name.go", "app/default/nested/name.go", "app/default/helper.go"} {
+		if _, err := (Catalog{path: addStatus{}}).Select(Stream{}); err == nil {
+			t.Fatal(path)
+		}
 	}
 }
