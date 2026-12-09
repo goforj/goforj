@@ -3,7 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
-	"github.com/goforj/goforj/konghelp"
+	{{if .LocalKongHelp}}"{{.GoModuleName}}/internal/konghelp"{{else}}"github.com/goforj/goforj/konghelp"{{end}}
 	"{{.GoModuleName}}/internal/runtime"
 	"github.com/alecthomas/kong"
 	"github.com/goforj/str/v2"

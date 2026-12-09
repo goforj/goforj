@@ -193,6 +193,10 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/konghelp"))
+			for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
+				assertProjectRendererFileContains(t, filepath.Join(root, path), `"github.com/goforj/goforj/konghelp"`)
+				assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
+			}
 			ownerFiles := map[string]string{
 				"internal/konghelp/help.go":   "package konghelp\n\n// Preview is application-customized legacy help.\nfunc Preview(format string) string { return format }\n",
 				"internal/konghelp/custom.go": "package konghelp\n\n// CustomTitle supplies owner-authored help.\nconst CustomTitle = \"Owner help\"\n",
@@ -211,8 +215,8 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if !strings.Contains(string(source), "github.com/goforj/goforj/konghelp") || strings.Contains(string(source), "example.com/shared-help/internal/konghelp") {
-						t.Fatalf("%s does not use shared help", path)
+					if strings.Contains(string(source), "github.com/goforj/goforj/konghelp") || !strings.Contains(string(source), "example.com/shared-help/internal/konghelp") {
+						t.Fatalf("%s does not preserve local help", path)
 					}
 					if !strings.Contains(string(source), "konghelp."+helpFormatterFunc(format)) {
 						t.Fatalf("%s lost formatter %s", path, format)
@@ -232,6 +236,43 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 						t.Fatalf("rerender changed owner file %s", path)
 					}
 				}
+			}
+			if err := os.Rename(filepath.Join(root, "internal/konghelp"), filepath.Join(root, "legacy-help")); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Remove(filepath.Join(root, "app/owner_help.go")); err != nil {
+				t.Fatal(err)
+			}
+			if err := renderer.Render(input); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
+				assertProjectRendererFileContains(t, filepath.Join(root, path), `"github.com/goforj/goforj/konghelp"`)
+				assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
+			}
+
+		})
+	}
+}
+
+// TestLocalKongHelpRequiresFormatterSource distinguishes a previous formatter from unrelated package files.
+func TestLocalKongHelpRequiresFormatterSource(t *testing.T) {
+	for _, kind := range []string{"missing", "unrelated", "source", "directory"} {
+		t.Run(kind, func(t *testing.T) {
+			root := t.TempDir()
+			switch kind {
+			case "unrelated":
+				writeProjectRendererTestFile(t, filepath.Join(root, "internal/konghelp/custom.go"), "package konghelp\n")
+			case "source":
+				writeProjectRendererTestFile(t, filepath.Join(root, "internal/konghelp/help.go"), "package konghelp\n")
+			case "directory":
+				if err := os.MkdirAll(filepath.Join(root, "internal/konghelp/help.go"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			workspace := projectRenderWorkspace{root: root}
+			if got := workspace.hasLocalKongHelp(); got != (kind == "source") {
+				t.Fatalf("hasLocalKongHelp() = %v for %s", got, kind)
 			}
 		})
 	}

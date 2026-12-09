@@ -200,6 +200,7 @@ type templateRenderConfig struct {
 	Resources                   resourceRenderValues
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
+	LocalKongHelp               bool
 	App                         project.App
 	AppEnvPrefix                string
 	AppPackageName              string
@@ -4195,6 +4196,7 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		HelpFormat:                  helpFormat,
 		HelpFormatterFunc:           helpFormatterFunc(helpFormat),
 		HelpCommandFunc:             helpCommandFunc(helpFormat),
+		LocalKongHelp:               w.hasLocalKongHelp(),
 		App:                         app,
 		AppEnvPrefix:                project.AppEnvironmentPrefix(app.Name),
 		AppPackageName:              project.AppPackageName(app.Name),
@@ -4208,7 +4210,13 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 	}
 }
 
-// helpFormatterFunc returns the shared konghelp package function used by Kong.
+// hasLocalKongHelp preserves customized formatter behavior until the Project owner migrates the local package.
+func (w projectRenderWorkspace) hasLocalKongHelp() bool {
+	info, err := w.stat("internal", "konghelp", "help.go")
+	return err == nil && info.Mode().IsRegular()
+}
+
+// helpFormatterFunc returns the selected konghelp formatter used by Kong.
 func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:
@@ -4220,7 +4228,7 @@ func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	}
 }
 
-// helpCommandFunc returns the shared konghelp package function used for standalone preboot command help.
+// helpCommandFunc returns the selected konghelp function for standalone preboot command help.
 func helpCommandFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:
