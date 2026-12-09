@@ -78,6 +78,30 @@ func (PrioritizeInvoices) AppliesTo(dialect string) bool {
 
 When checking temporal columns, MySQL `DATETIME` and `TIMESTAMP` differ in range and time zone handling. Use `schema.DateTime` to preserve a calendar date and time without a time zone. Check automatic update expressions separately.
 
+## Review the converted source
+
+Treat a mechanical SQL-to-Go wrapper as an intermediate draft. Before accepting the port, inspect every `s.Dialect()` switch and `s.SQL` call. Collapse branches with equivalent behavior, including identical no-ops, then express each supported operation with the editor. Preserve the clauses that require raw SQL. For large histories, group repeated SQL shapes and review a representative of each shape against the editor and the old database. Record the reason for each remaining category of raw DDL, such as conditional drops, generated columns, or a table rebuild. Keep SQL readable with multiline literals where appropriate.
+
+For example, suppose MySQL appends a `LONGTEXT` column at a specific position, while PostgreSQL and SQLite add a text column with a literal default. One branch preserves the MySQL clause. The other two engines share the typed change.
+
+```go
+// Up retains the MySQL storage type and column position.
+func (AddProfileData) Up(s *schema.Editor) {
+    if s.Dialect() == "mysql" {
+        s.SQL("ALTER TABLE profiles ADD COLUMN payload LONGTEXT NOT NULL AFTER avatar")
+        return
+    }
+    s.AddColumn("profiles", schema.Text("payload").Default(""))
+}
+
+// Down removes the payload column on each supported engine.
+func (AddProfileData) Down(s *schema.Editor) {
+    s.DropColumn("profiles", "payload")
+}
+```
+
+This example assumes the historical rollback simply dropped the column on each engine. A SQLite rollback that rebuilt a table and copied its rows needs its own branch and a populated fixture.
+
 ## Verify before retiring the SQL
 
 1. Run `forj render` with the target CLI in the disposable checkout. Compare every group in the inventory with its App, connection, and history name in `migrations/migration_catalog_gen.go`. Check that customizations survived the render. Build the affected Apps and run the Project's tests.
