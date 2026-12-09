@@ -2,8 +2,9 @@ package inspects
 
 import (
 	"context"
-	"github.com/goforj/goforj/lighthouse"
 	"strings"
+
+	"github.com/goforj/goforj/lighthouse"
 	"{{.GoModuleName}}/internal/runtime"
 )
 
@@ -30,12 +31,12 @@ func (m *Manager) RecentInspects(ctx context.Context, source string, limit int) 
 	return m.Recent(ctx, RecentQuery{Source: runtime.NormalizeSource(source), Limit: limit})
 }
 
-// StartLighthousePublisher ships completed records while a console is subscribed.
-func (m *Manager) StartLighthousePublisher(ctx context.Context, agent *lighthouse.Agent, metrics lighthouse.InspectMetrics) {
-	publisher := lighthouse.NewInspectPublisher[Record](agent, metrics)
-	m.SetPublisher(publisher)
+// LighthouseSource identifies the runtime that captured this record.
+func (record Record) LighthouseSource() string { return record.Summary.Source }
+
+// BindLighthouse uses the same runtime agent for capture decisions and finished records.
+func (m *Manager) BindLighthouse(router *lighthouse.InspectRouter[Record]) {
+	m.SetPublisher(router)
 	m.SetPublishOnly(true)
-	m.SetCaptureGate(agent.InspectActive)
-	agent.RegisterCapability("inspects")
-	go publisher.Start(ctx)
+	m.captureGate.Store(router.Active)
 }

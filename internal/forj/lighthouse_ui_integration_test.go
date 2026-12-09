@@ -97,3 +97,23 @@ func TestLighthouseComponentIsolationIntegration(t *testing.T) {
 		})
 	}
 }
+
+// TestLighthouseCombinedInspectRoutingIntegration exercises the record adapter selected by a full runtime composition.
+func TestLighthouseCombinedInspectRoutingIntegration(t *testing.T) {
+	root := t.TempDir()
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{
+		ProjectName: "Combined inspects", GoModuleName: "example.com/combined",
+		Render: project.RenderConfig{Components: project.Components{CLI: true, WebAPI: true, Jobs: true, Scheduler: true}},
+	}})
+	fixture, err := os.ReadFile("testdata/lighthouse/combined_inspects_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeProjectRendererTestFile(t, filepath.Join(root, "internal/inspects/combined_inspects_test.go"), string(fixture))
+	cmd := exec.CommandContext(t.Context(), "go", "test", "./internal/inspects", "-run", "^TestCombinedInspectRouting$", "-count=1")
+	cmd.Dir = root
+	cmd.Env = testkit.BuildEnv()
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("combined runtime: %v\n%s", err, out)
+	}
+}

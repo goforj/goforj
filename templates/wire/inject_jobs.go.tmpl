@@ -50,10 +50,10 @@ func provideBenchmarkSuites(
 {{- end }}
 ) *benchmark.Runner {
 	return benchmark.New(
-		queuebench.Suite(queues, runtime.DiscoverQueueInstances, runtime.QueueDefaultQueue),
 {{- if .Components.Cache }}
 		cachebench.Suite(caches, runtime.DiscoverCacheInstances),
 {{- end }}
+		queuebench.Suite(queues, runtime.DiscoverQueueInstances),
 {{- if .Components.Storage }}
 		storagebench.Suite(storage, runtime.DiscoverStorageInstances),
 {{- end }}
