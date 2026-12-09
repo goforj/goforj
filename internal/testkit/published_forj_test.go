@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/internal/coredeps"
+	"golang.org/x/mod/semver"
 )
 
 // TestPublishedForjProxyArchivesWorkingTree keeps release-fixture tests sensitive to local edits.
@@ -35,7 +38,7 @@ func TestPublishedForjProxyArchivesWorkingTree(t *testing.T) {
 		}
 	}
 	const modulePath = "github.com/goforj/goforj"
-	const version = "v0.0.0-integration"
+	const version = publishedFrameworkFixtureVersion
 	const manifest = "module " + modulePath + "\n"
 	run("init", "-q")
 	write("go.mod", manifest)
@@ -102,7 +105,7 @@ func TestPublishedForjProxyArchivesWorkingTree(t *testing.T) {
 func TestPublishedForjProxyRejectsMissingSources(t *testing.T) {
 	root := t.TempDir()
 	proxy := t.TempDir()
-	const version = "v0.0.0-integration"
+	const version = publishedFrameworkFixtureVersion
 	if err := writePublishedForjProxy(root, proxy, version); err == nil {
 		t.Fatal("packaged a directory outside a Git checkout")
 	}
@@ -121,5 +124,15 @@ func TestFileProxyURLPreservesPaths(t *testing.T) {
 		if got := fileProxyURL(path); got != want {
 			t.Errorf("fileProxyURL(%q) = %q, want %q", path, got, want)
 		}
+	}
+}
+
+// TestPublishedFrameworkFixtureVersionSatisfiesMinimum keeps synthetic consumer requirements above the framework fallback.
+func TestPublishedFrameworkFixtureVersionSatisfiesMinimum(t *testing.T) {
+	if semver.Canonical(publishedFrameworkFixtureVersion) != publishedFrameworkFixtureVersion || semver.Compare(publishedFrameworkFixtureVersion, coredeps.FrameworkModuleMinimum) < 0 {
+		t.Fatalf("fixture %s does not satisfy framework minimum %s", publishedFrameworkFixtureVersion, coredeps.FrameworkModuleMinimum)
+	}
+	if semver.Compare(publishedFrameworkFixtureVersion, "v0.45.6") >= 0 {
+		t.Fatalf("fixture %s must remain a v0.45.6 prerelease", publishedFrameworkFixtureVersion)
 	}
 }
