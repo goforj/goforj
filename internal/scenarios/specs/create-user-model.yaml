@@ -13,7 +13,7 @@ prepare:
     - id: add-users-migration
       title: Add the seeded users table
       write:
-        path: migrations/2026_08_16_000001_users.go
+        path: migrations/app/default/2026_08_16_000001_users.go
         language: go
         content: |
           // Package migrations contains the schema changes compiled into this App.

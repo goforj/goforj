@@ -13,8 +13,8 @@ func TestMigrationCmdRemoveDeletesMatchingMigrationFiles(t *testing.T) {
 	t.Chdir(root)
 	makertest.WriteFile(t, "go.mod", "module example.com/app\n")
 
-	path := filepath.Join("migrations", "2026_01_01_000001_create_widgets.go")
-	other := filepath.Join("migrations", "2026_01_01_000002_create_accounts.go")
+	path := filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_widgets.go")
+	other := filepath.Join("migrations", "app", "default", "2026_01_01_000002_create_accounts.go")
 	makertest.WriteFile(t, path, "package migrations")
 	makertest.WriteFile(t, other, "package migrations")
 	if err := (&MigrationCmd{Name: "create_widgets", Remove: true}).Run(); err != nil {
@@ -39,12 +39,11 @@ func TestMigrationCmdUsesActiveApp(t *testing.T) {
 	makertest.AssertGlob(t, filepath.Join("migrations", "billing", "ledger", "*create_invoices.go"))
 }
 
-func TestMigrationCmdExpandedLayoutUsesAppDefault(t *testing.T) {
+func TestMigrationCmdUsesDefaultStreamInNewProject(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 	makertest.WriteFile(t, "go.mod", "module example.com/app\n")
 	t.Setenv("DB_DRIVER", "sqlite")
-	makertest.WriteFile(t, filepath.Join("migrations", "app", "default", ".keep"), "")
 
 	cmd := &MigrationCmd{Name: "create_widgets", NoOpen: true}
 	if err := cmd.Run(); err != nil {

@@ -9,8 +9,8 @@ import (
 	"github.com/goforj/goforj/project"
 )
 
-// TestDemoMigrationsRenderToTopLevelMigrations keeps demo migrations in the project-owned migration directory.
-func TestDemoMigrationsRenderToTopLevelMigrations(t *testing.T) {
+// TestDemoMigrationsRenderToDefaultStream keeps demo migrations in the project-owned migration directory.
+func TestDemoMigrationsRenderToDefaultStream(t *testing.T) {
 	wd, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("getwd: %v", err)
@@ -42,8 +42,8 @@ func TestDemoMigrationsRenderToTopLevelMigrations(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := os.Stat(filepath.Join("migrations", "2026_02_11_000012_monitor_alert_policy_columns.go")); err != nil {
-		t.Fatalf("expected top-level migration: %v", err)
+	if _, err := os.Stat(filepath.Join("migrations", "app", "default", "2026_02_11_000012_monitor_alert_policy_columns.go")); err != nil {
+		t.Fatalf("expected default stream migration: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join("internal", "migrations", "2026_02_11_000012_monitor_alert_policy_columns.go")); !os.IsNotExist(err) {
 		t.Fatalf("expected no internal demo migration file, got err=%v", err)
@@ -55,14 +55,14 @@ func TestSeedTypedMigrationsPreservesAppSources(t *testing.T) {
 	t.Chdir(t.TempDir())
 	renderer := unitProjectRenderer(t)
 	renderer.config = &project.Config{GoModuleName: "example.com/project"}
-	const root = "migrations/"
+	const root = "migrations/app/default/"
 	const sessions = "2026_04_09_000002_auth_sessions"
 	const users = "2026_04_09_000001_auth_users"
 	const resets = "2026_04_09_000003_auth_password_resets"
-	if err := os.MkdirAll(root+"app/default", 0755); err != nil {
+	if err := os.MkdirAll(root, 0755); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{sessions + ".go", "app/default/" + users + ".go"} {
+	for _, name := range []string{sessions + ".go", users + ".go"} {
 		if err := os.WriteFile(root+name, []byte("app-owned"), 0644); err != nil {
 			t.Fatal(err)
 		}
@@ -72,12 +72,7 @@ func TestSeedTypedMigrationsPreservesAppSources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{users} {
-		if _, err := os.Stat(root + name + ".go"); !os.IsNotExist(err) {
-			t.Fatalf("duplicate %s: %v", name, err)
-		}
-	}
-	for _, name := range []string{sessions + ".go", "app/default/" + users + ".go"} {
+	for _, name := range []string{sessions + ".go", users + ".go"} {
 		if data, err := os.ReadFile(root + name); err != nil || string(data) != "app-owned" {
 			t.Fatalf("%s changed: %q, %v", name, data, err)
 		}

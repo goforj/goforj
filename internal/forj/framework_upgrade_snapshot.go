@@ -14,6 +14,7 @@ import (
 	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/internal/projectupgrade"
 	"github.com/goforj/goforj/project"
+	"github.com/goforj/goforj/schema/migrationfile"
 	"github.com/goforj/goforj/version"
 	"gopkg.in/yaml.v3"
 )
@@ -29,7 +30,7 @@ func (inventory *frameworkRenderInventory) record(destination, template string, 
 	if strings.HasPrefix(template, "starter-kits/") || strings.HasPrefix(template, "demo/frontend/") || strings.HasPrefix(template, "gopher_eats/") {
 		ownership = "seed"
 	}
-	if strings.HasPrefix(destination, "migrations/") && isMigrationFile(destination) {
+	if _, typed := migrationfile.ID(filepath.Base(destination)); typed && strings.HasPrefix(destination, "migrations/") {
 		ownership = "migration"
 	}
 	inventory.artifacts[destination] = projectupgrade.Artifact{Path: destination, Ownership: ownership, Template: template, Mode: uint32(mode.Perm())}
@@ -198,9 +199,6 @@ func frameworkSnapshotForConfig(config *frameworkRenderIntent) (projectupgrade.S
 			return nil
 		}
 		artifact, known := inventory.artifacts[name]
-		if !known && strings.HasPrefix(name, "migrations/") {
-			artifact, known = inventory.artifacts["migrations/"+filepath.Base(name)]
-		}
 		artifact.Path = name
 		switch {
 		case strings.HasPrefix(filepath.Base(name), ".env"):

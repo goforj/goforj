@@ -38,11 +38,6 @@ func Run(ctx context.Context, db *gorm.DB, changes []Change, opts Options) ([]Re
 			if err := ensureMigrationsTable(conn); err != nil {
 				return err
 			}
-			if conn.Dialector.Name() == "mysql" {
-				if err := prepareAttempts(conn); err != nil {
-					return err
-				}
-			}
 			var err error
 			results, err = run(conn, changes, opts)
 			return err
@@ -104,7 +99,7 @@ func hasHistory(db *gorm.DB) (bool, error) {
 	case "postgres":
 		query = "SELECT to_regclass('migrations') IS NOT NULL"
 	case "mysql":
-		query = "SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='migrations')"
+		return mysqlTableExists(db, "migrations")
 	case "sqlite":
 		query = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='migrations')"
 	default:
@@ -115,8 +110,20 @@ func hasHistory(db *gorm.DB) (bool, error) {
 	return exists, err
 }
 
+// mysqlTableExists lets previews inspect bookkeeping without creating tables in a fresh database.
+func mysqlTableExists(db *gorm.DB, name string) (bool, error) {
+	var exists bool
+	err := db.Raw("SELECT EXISTS(SELECT 1 FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name=?)", name).Scan(&exists).Error
+	return exists, err
+}
+
 // run reads history under the database lock and applies each pending change in order.
 func run(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
+	if db.Dialector.Name() == "mysql" {
+		if err := checkAttempts(db, opts.Preview); err != nil {
+			return nil, err
+		}
+	}
 	ordered, err := pendingChanges(db, changes, opts)
 	if err != nil {
 		return nil, err
@@ -197,9 +204,14 @@ func execute(db *gorm.DB, c plannedChange, stmts []string, down bool) error {
 	}
 }
 
-// prepareAttempts blocks both directions after a server implicitly committed part of a migration.
-func prepareAttempts(db *gorm.DB) error {
-	if err := db.Exec("CREATE TABLE IF NOT EXISTS migration_attempts (name VARCHAR(255) PRIMARY KEY, direction VARCHAR(4) NOT NULL)").Error; err != nil {
+// checkAttempts blocks replay after an interrupted implicit commit and keeps previews read-only.
+func checkAttempts(db *gorm.DB, preview bool) error {
+	if preview {
+		exists, err := mysqlTableExists(db, "migration_attempts")
+		if err != nil || !exists {
+			return err
+		}
+	} else if err := db.Exec("CREATE TABLE IF NOT EXISTS migration_attempts (name VARCHAR(255) PRIMARY KEY, direction VARCHAR(4) NOT NULL)").Error; err != nil {
 		return err
 	}
 

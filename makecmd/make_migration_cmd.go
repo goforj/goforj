@@ -2,6 +2,7 @@ package makecmd
 
 import (
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/goforj/console"
@@ -68,7 +69,7 @@ func (c *MigrationCmd) Run() error {
 	if err != nil {
 		return err
 	}
-	openPath, err := migrationfile.Create("migrations", module, maker.ActiveAppName(), connName, baseName, str.Of(snake).Pascal().String(), hasNamedApps() || hasAppMigrationLayout())
+	openPath, err := migrationfile.Create("migrations", module, maker.ActiveAppName(), connName, baseName, str.Of(snake).Pascal().String())
 	if err != nil {
 		return err
 	}
@@ -104,7 +105,7 @@ func (c *MigrationCmd) remove() error {
 	if !maker.AppNameIsSafe(connName) || !maker.AppNameIsSafe(maker.ActiveAppName()) {
 		return fmt.Errorf("invalid migration stream %s/%s", maker.ActiveAppName(), connName)
 	}
-	migrationsDir := appMigrationDir(connName)
+	migrationsDir := filepath.Join("migrations", maker.ActiveAppName(), connName)
 
 	module, err := getGoModuleName()
 	if err != nil {

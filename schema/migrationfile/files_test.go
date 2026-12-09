@@ -10,7 +10,7 @@ import (
 // TestCreateCommentsBothDirections keeps the paired examples visible in each new migration.
 func TestCreateCommentsBothDirections(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "migrations")
-	path, err := Create(root, "example.com/shop", "app", "default", "2026_01_01_000001_create_orders", "CreateOrders", false)
+	path, err := Create(root, "example.com/shop", "app", "default", "2026_01_01_000001_create_orders", "CreateOrders")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,11 +38,11 @@ func TestCreateCommentsBothDirections(t *testing.T) {
 func TestPlainMigrationNames(t *testing.T) {
 	const id = "2026_01_01_000001_add_users"
 	root := filepath.Join(t.TempDir(), "migrations")
-	if _, err := Create(root, "example.com/app", "app", "default", id+"_", "AddUsers", false); err == nil {
+	if _, err := Create(root, "example.com/app", "app", "default", id+"_", "AddUsers"); err == nil {
 		t.Fatal("accepted an ambiguous trailing underscore")
 	}
 	for _, suffix := range []string{"_test", "_linux", "_amd64"} {
-		path, err := Create(root, "example.com/app", "app", "default", id+suffix, "AddUsers", false)
+		path, err := Create(root, "example.com/app", "app", "default", id+suffix, "AddUsers")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +53,7 @@ func TestPlainMigrationNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	path, err := Create(root, "example.com/app", "app", "default", id, "AddUsers", false)
+	path, err := Create(root, "example.com/app", "app", "default", id, "AddUsers")
 	if err != nil || filepath.Base(path) != id+".go" {
 		t.Fatal(path, err)
 	}
@@ -79,29 +79,22 @@ func TestCatalogTracksStreams(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "migrations.go"), []byte("package migrations"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	path, err := Create(root, module, "app", "default", id, "AddStatus", false)
+	_, err := Create(root, module, "app", "default", id, "AddStatus")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Create(root, module, "app", "default", id, "AddStatus", false); err == nil {
+	if _, err := Create(root, module, "app", "default", id, "AddStatus"); err == nil {
 		t.Fatal("overwrote existing source")
 	}
-	if _, err := Create(root, module, "app", "default", "2026_01_02_000001_add_status", "AddStatus", false); err == nil {
+	if _, err := Create(root, module, "app", "default", "2026_01_02_000001_add_status", "AddStatus"); err == nil {
 		t.Fatal("duplicate type compiled")
 	}
 	for _, name := range []string{"../bad", "x/y", "."} {
-		if _, err := Create(root, module, "app", name, id, "AddStatus", false); err == nil {
+		if _, err := Create(root, module, "app", name, id, "AddStatus"); err == nil {
 			t.Fatal(name)
 		}
 	}
-	dir := filepath.Join(root, "app", "default")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(path, filepath.Join(dir, filepath.Base(path))); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Create(root, module, "billing", "archive", id, "AddStatus", true); err != nil {
+	if _, err := Create(root, module, "billing", "archive", id, "AddStatus"); err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(root, "migration_catalog_gen.go")
@@ -134,15 +127,42 @@ func TestCatalogTracksStreams(t *testing.T) {
 	}
 }
 
+// TestCatalogNamespacesImports keeps identical migration types from distinct Apps and connections addressable.
+func TestCatalogNamespacesImports(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "migrations.go"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	const module = "example.com/shop"
+	for _, tc := range []struct{ app, connection string }{
+		{"billing", "default"}, {"reporting", "default"}, {"billing", "ledger"}, {"billing-api", "default"},
+		{"billing_api", "default"}, {"2fa", "default"}, {"register", "typed"},
+	} {
+		if _, err := Create(root, module, tc.app, tc.connection, "2026_01_01_000001_create_invoices", "CreateInvoices"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body, err := os.ReadFile(filepath.Join(root, "migration_catalog_gen.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, alias := range []string{"billingDefault", "reportingDefault", "billingLedger", "billingApiDefault", "billingApiDefault_2", "stream2faDefault", "registerTyped_2"} {
+		if !strings.Contains(string(body), "&"+alias+".CreateInvoices{}") {
+			t.Fatalf("missing %s in generated catalog:\n%s", alias, body)
+		}
+	}
+}
+
 // TestCatalogRejectsMalformedSources covers files edited or added outside the generator.
 func TestCatalogRejectsMalformedSources(t *testing.T) {
 	for _, tc := range []struct{ path, source string }{
 		{"2026_01_01_000000_x_linux.go", "package migrations"},
 		{"nested/too/deep/2026_01_01_000000_x.go", "package migrations"},
 		{"bad dir/2026_01_01_000000_x.go", "package migrations"},
-		{"2026_01_01_000000_x.go", "bad Go"},
-		{"2026_01_01_000000_x.go", "package migrations"},
-		{"2026_01_01_000000_x.go", "package migrations; type x struct{};func(x)Up(){}"},
+		{"2026_01_01_000000_x.go", "package migrations; type Change struct{};func(Change)Up(){}"},
+		{"app/default/2026_01_01_000000_x.go", "bad Go"},
+		{"app/default/2026_01_01_000000_x.go", "package migrations"},
+		{"app/default/2026_01_01_000000_x.go", "package migrations; type x struct{};func(x)Up(){}"},
 	} {
 		root := t.TempDir()
 		if err := os.WriteFile(filepath.Join(root, "migrations.go"), nil, 0644); err != nil {
@@ -173,7 +193,7 @@ func TestConcurrentCreateAndRemove(t *testing.T) {
 	errs := make(chan error, 2)
 	for _, name := range []string{"First", "Second"} {
 		go func() {
-			_, err := Create(root, "example.com/app", "app", "default", "2026_01_01_000000_"+strings.ToLower(name), name, false)
+			_, err := Create(root, "example.com/app", "app", "default", "2026_01_01_000000_"+strings.ToLower(name), name)
 			errs <- err
 		}()
 	}
@@ -184,16 +204,16 @@ func TestConcurrentCreateAndRemove(t *testing.T) {
 	}
 	file := filepath.Join(root, "migration_catalog_gen.go")
 	b, err := os.ReadFile(file)
-	if err != nil || !strings.Contains(string(b), "&First{}") || !strings.Contains(string(b), "&Second{}") {
+	if err != nil || !strings.Contains(string(b), ".First{}") || !strings.Contains(string(b), ".Second{}") {
 		t.Fatal(string(b), err)
 	}
 	for _, preview := range []bool{true, false} {
-		paths, err := Remove(root, "example.com/app", root, "first", preview)
+		paths, err := Remove(root, "example.com/app", filepath.Join(root, "app", "default"), "first", preview)
 		if err != nil || len(paths) != 1 {
 			t.Fatal(paths, err)
 		}
 		b, err = os.ReadFile(file)
-		if err != nil || strings.Contains(string(b), "&First{}") != preview {
+		if err != nil || strings.Contains(string(b), ".First{}") != preview {
 			t.Fatal(string(b), err)
 		}
 	}
@@ -204,10 +224,10 @@ func TestConcurrentCreateAndRemove(t *testing.T) {
 	if err := os.WriteFile(broken, []byte("broken Go"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Remove(root, "example.com/app", root, "second", false); err == nil {
+	if _, err := Remove(root, "example.com/app", filepath.Join(root, "app", "default"), "second", false); err == nil {
 		t.Fatal("failed catalog was published")
 	}
-	if _, err := os.Stat(filepath.Join(root, "2026_01_01_000000_second.go")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "app", "default", "2026_01_01_000000_second.go")); err != nil {
 		t.Fatal("source lost during failed removal", err)
 	}
 }

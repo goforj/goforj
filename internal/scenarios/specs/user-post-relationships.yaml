@@ -13,7 +13,7 @@ prepare:
     - id: add-related-tables-migration
       title: Add the related users and posts tables
       write:
-        path: migrations/2026_08_16_000001_users_posts.go
+        path: migrations/app/default/2026_08_16_000001_users_posts.go
         language: go
         content: |
           // Package migrations contains the schema changes compiled into this App.

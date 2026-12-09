@@ -1432,11 +1432,6 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	}); err != nil {
 		return err
 	}
-	if p.projectRenderComponents().HasDatabase() {
-		if err := p.expandDefaultMigrationsForNamedApps(); err != nil {
-			return err
-		}
-	}
 	if !opts.SkipWire {
 		if appRenderStarterKit(p.config, app) == project.StarterKitTemplHTMX {
 			if err := p.runTemplGenerate(); err != nil {
@@ -2846,126 +2841,7 @@ func (p *ProjectRenderer) renderNamedApps() error {
 			}
 		}
 	}
-	if len(apps) > 0 && p.projectRenderComponents().HasDatabase() {
-		if err := p.expandDefaultMigrationsForNamedApps(); err != nil {
-			return err
-		}
-	}
 	return nil
-}
-
-// expandDefaultMigrationsForNamedApps moves single-app migration streams into the explicit default app layout.
-func (p *ProjectRenderer) expandDefaultMigrationsForNamedApps() error {
-	root := "migrations"
-	entries, err := p.workspace.readDir(root)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-
-	for _, entry := range entries {
-		name := entry.Name()
-		source := filepath.Join(root, name)
-		if entry.IsDir() {
-			if shouldSkipMigrationExpansionDir(name) {
-				continue
-			}
-			if err := p.workspace.moveDirectMigrationFiles(source, filepath.Join(root, "app", name)); err != nil {
-				return err
-			}
-			continue
-		}
-		if !isMigrationFile(name) {
-			continue
-		}
-		if err := p.workspace.moveMigrationFile(source, filepath.Join(root, "app", "default", name)); err != nil {
-			return err
-		}
-	}
-	if p.inspection != nil {
-		return nil
-	}
-	return migrationfile.Sync(p.workspace.path("migrations"), p.config.GoModuleName)
-}
-
-// shouldSkipMigrationExpansionDir preserves metadata and already-expanded app directories.
-func shouldSkipMigrationExpansionDir(name string) bool {
-	return name == ".goforj" || name == "app" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
-}
-
-// moveDirectMigrationFiles moves direct migration files within one project workspace and leaves nested app layouts alone.
-func (w projectRenderWorkspace) moveDirectMigrationFiles(sourceDir, destDir string) error {
-	entries, err := w.readDir(sourceDir)
-	if err != nil {
-		return err
-	}
-	moved := false
-	for _, entry := range entries {
-		if entry.IsDir() || !isMigrationFile(entry.Name()) {
-			continue
-		}
-		if err := w.moveMigrationFile(filepath.Join(sourceDir, entry.Name()), filepath.Join(destDir, entry.Name())); err != nil {
-			return err
-		}
-		moved = true
-	}
-	if !moved {
-		return nil
-	}
-
-	remaining, err := w.readDir(sourceDir)
-	if err != nil {
-		return err
-	}
-	if len(remaining) == 0 {
-		_, err := w.removeEmptyDir(sourceDir)
-		return err
-	}
-	return nil
-}
-
-// moveMigrationFile moves one migration file within a project workspace unless a different destination already exists.
-func (w projectRenderWorkspace) moveMigrationFile(source, dest string) error {
-	if err := w.ensureDir(filepath.Dir(dest)); err != nil {
-		return err
-	}
-	destinationExists, err := w.exists(dest)
-	if err != nil {
-		return err
-	}
-	if destinationExists {
-		same, err := w.filesHaveSameContent(source, dest)
-		if err != nil {
-			return err
-		}
-		if same {
-			_, err = w.removeFileIfExists(source)
-			return err
-		}
-		return fmt.Errorf("migration expansion destination already exists with different content: %s", dest)
-	}
-	return w.move(source, dest)
-}
-
-// filesHaveSameContent prevents migration expansion from overwriting user-edited files inside one project workspace.
-func (w projectRenderWorkspace) filesHaveSameContent(left, right string) (bool, error) {
-	leftBytes, err := w.readFile(left)
-	if err != nil {
-		return false, err
-	}
-	rightBytes, err := w.readFile(right)
-	if err != nil {
-		return false, err
-	}
-	return bytes.Equal(leftBytes, rightBytes), nil
-}
-
-// isMigrationFile reports whether a file belongs to a SQL pair or a typed migration.
-func isMigrationFile(name string) bool {
-	_, typed := migrationfile.ID(filepath.Base(name))
-	return typed
 }
 
 // renderApp writes the app entrypoint, composition files, and app-local Wire graph.
@@ -4511,22 +4387,14 @@ func (p *ProjectRenderer) writeTemplatesOnce(tmpls []string) error {
 	return nil
 }
 
-// seedTypedMigrations preserves the existing owner of a migration across re-renders and layout changes.
+// seedTypedMigrations leaves each App-owned migration in its stream package across renders.
 func (p *ProjectRenderer) seedTypedMigrations(paths ...string) error {
+	var mappings []templateMapping
 	for _, path := range paths {
-		name := filepath.Base(path)
-		expanded, err := p.workspace.exists(filepath.Join("migrations", "app", "default", name))
-		if err != nil {
-			return err
-		}
-		if expanded {
-			continue
-		}
-		if err := p.writeTemplateMappingsOnce([]templateMapping{mapTemplateTo(path, filepath.Join("migrations", name))}); err != nil {
-			return err
-		}
+		dest := filepath.Join("migrations", "app", "default", filepath.Base(path))
+		mappings = append(mappings, mapTemplateTo(path, dest))
 	}
-	return nil
+	return p.writeTemplateMappingsOnce(mappings)
 }
 
 // writeTemplateMappingsOnce writes mapped templates only if destination does not yet exist.

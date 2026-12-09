@@ -15,7 +15,7 @@ steps:
   - id: add-invoice-status-column
     title: Add the invoice status column
     write:
-      path: migrations/2026_01_01_000000_add_status_to_invoices.go
+      path: migrations/app/default/2026_01_01_000000_add_status_to_invoices.go
       language: go
       content: |
         // Package migrations contains the schema changes compiled into this App.

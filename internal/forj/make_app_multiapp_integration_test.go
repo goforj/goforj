@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -201,11 +200,10 @@ func runMakeAppSmokeBinary(t *testing.T, projectDir string, appName string, args
 // writeTypedSmokeMigration edits a scaffold through the same files an App owner uses.
 func writeTypedSmokeMigration(t *testing.T, root, app, table string) {
 	t.Helper()
-	dir := filepath.Join(root, "migrations")
+	dir := filepath.Join(root, "migrations", app, "default")
 	args := []string{"make:migration", "create_" + table, "--no-open"}
 	if app != "app" {
 		args = append([]string{app}, args...)
-		dir = filepath.Join(dir, app, "default")
 	}
 	runMakeAppSmokeForj(t, root, args...)
 	files, err := filepath.Glob(filepath.Join(dir, "*_create_"+table+".go"))
@@ -216,8 +214,16 @@ func writeTypedSmokeMigration(t *testing.T, root, app, table string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text := strings.Replace(string(source), "Up(s *schema.Editor) {", "Up(s *schema.Editor) {\n\ts.CreateTable("+strconv.Quote(table)+", schema.ID(\"id\"))", 1)
-	text = strings.Replace(text, "Down(s *schema.Editor) {", "Down(s *schema.Editor) {\n\ts.DropTable("+strconv.Quote(table)+")", 1)
+	// A sibling helper and embedded file must stay in the same package after make:app.
+	if err := os.WriteFile(filepath.Join(dir, "table.txt"), []byte(table), 0644); err != nil {
+		t.Fatal(err)
+	}
+	const helper = "package migrations\nimport _ \"embed\"\n//go:embed table.txt\nvar tableName string\n"
+	if err := os.WriteFile(filepath.Join(dir, "table_name.go"), []byte(helper), 0644); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(source), "Up(s *schema.Editor) {", "Up(s *schema.Editor) {\n\ts.CreateTable(tableName, schema.ID(\"id\"))", 1)
+	text = strings.Replace(text, "Down(s *schema.Editor) {", "Down(s *schema.Editor) {\n\ts.DropTable(tableName)", 1)
 	if err := os.WriteFile(files[0], []byte(text), 0644); err != nil {
 		t.Fatal(err)
 	}

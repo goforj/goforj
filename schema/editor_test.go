@@ -75,3 +75,20 @@ func TestDialectCompilation(t *testing.T) {
 		})
 	}
 }
+
+// TestSignedIntegerDefaults preserves each Go integer width, including full-width BIGINT defaults.
+func TestSignedIntegerDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		value any
+		want  string
+	}{{int(-1), "-1"}, {int8(-128), "-128"}, {int16(-32768), "-32768"}, {int32(-2147483648), "-2147483648"}, {int64(-9223372036854775808), "-9223372036854775808"}} {
+		for _, dialect := range []string{"sqlite", "postgres", "mysql", "mariadb"} {
+			sql, err := Statements(dialect, func(s *Editor) {
+				s.AddColumn("invoices", BigInteger("balance").Default(tc.value))
+			})
+			if err != nil || len(sql) != 1 || !strings.HasSuffix(sql[0], " DEFAULT "+tc.want) {
+				t.Fatalf("%s default %T: %v, %v", dialect, tc.value, sql, err)
+			}
+		}
+	}
+}

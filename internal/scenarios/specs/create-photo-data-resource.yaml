@@ -26,14 +26,14 @@ markdown:
   after: |
     the App has an applied photos schema, a schema-derived model and repository, Wire registration, and an application-owned query that propagates context into the database operation.
   files:
-    - migrations/2026_08_20_000001_create_photos.go
+    - migrations/app/default/2026_08_20_000001_create_photos.go
     - migrations/migration_catalog_gen.go
     - internal/photos/photo.go
     - app/wire/inject_repositories_app.go
   file_groups:
     - title: Database schema
       files:
-        - migrations/2026_08_20_000001_create_photos.go
+        - migrations/app/default/2026_08_20_000001_create_photos.go
         - migrations/migration_catalog_gen.go
     - title: Photos data boundary
       files:
@@ -57,7 +57,7 @@ steps:
   - id: add-photos-migration
     title: Add the photos schema
     write:
-      path: migrations/2026_08_20_000001_create_photos.go
+      path: migrations/app/default/2026_08_20_000001_create_photos.go
       language: go
       content: |
         // Package migrations contains the schema changes compiled into this App.

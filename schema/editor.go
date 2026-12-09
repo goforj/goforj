@@ -83,7 +83,7 @@ func (c Column) PrimaryKey() Column { c.primary = true; return c }
 // Unique requires distinct non-NULL values in this column.
 func (c Column) Unique() Column { c.unique = true; return c }
 
-// Default supplies a string, integer or boolean literal compatible with the column.
+// Default supplies a string, signed integer or boolean literal compatible with the column.
 func (c Column) Default(value any) Column { c.value = value; return c }
 
 // CurrentTimestamp evaluates the clock when a row is inserted.
@@ -360,11 +360,11 @@ func (s *Editor) column(c Column) (string, string, error) {
 	}
 	if c.value != nil {
 		switch v := c.value.(type) {
-		case int:
+		case int, int8, int16, int32, int64:
 			if c.kind != "integer" && c.kind != "bigInteger" {
 				return "", "", fmt.Errorf("integer default requires integer column")
 			}
-			def += " DEFAULT " + strconv.Itoa(v)
+			def += " DEFAULT " + fmt.Sprint(v)
 		case bool:
 			if c.kind != "boolean" {
 				return "", "", fmt.Errorf("boolean default requires boolean column")

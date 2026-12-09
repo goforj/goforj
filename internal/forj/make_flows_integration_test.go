@@ -251,7 +251,7 @@ func NewCommands(
 	})
 
 	runForj(t, "make:migration", "create_widgets")
-	assertGlob(t, filepath.Join(projectDir, "migrations", "*create_widgets.go"))
+	assertGlob(t, filepath.Join(projectDir, "migrations", "app", "default", "*create_widgets.go"))
 	// This fixture can author migrations before its first database connection is configured.
 	if _, err := os.Stat(filepath.Join(projectDir, "migrations", "migration_catalog_gen.go")); !os.IsNotExist(err) {
 		t.Fatalf("unexpected migration catalog before database setup: %v", err)

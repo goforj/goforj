@@ -135,7 +135,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		for i, m := range []schema.Migration{migrations.CreateUsers{}, migrations.CreateAuthSessions{}, migrations.CreateAuthPasswordResets{}, migrations.CreateAuthLoginAttempts{}, migrations.CreateAuthEmailVerifications{}, migrations.CreateAuthIdentities{}, migrations.CreateAuthOauthStates{}} {
 			changes = append(changes, migrate.Typed("app", "default", fmt.Sprintf("auth_%d", i+1), "auth.go", m))
 		}
-		if preview := run(t, changes, migrate.Options{Preview: true}); len(preview) != 7 || len(preview[0].Statements) < 1 || db.Migrator().HasTable("migrations") {
+		if preview := run(t, changes, migrate.Options{Preview: true}); len(preview) != 7 || len(preview[0].Statements) < 1 || db.Migrator().HasTable("migrations") || db.Migrator().HasTable("migration_attempts") {
 			t.Fatalf("preview mutated schema or lost SQL: %v", preview)
 		}
 		if got := len(run(t, changes, migrate.Options{})); got != 7 {
@@ -348,9 +348,11 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 			t.Fatal("unexpected DDL recovery state")
 		}
 		if partial {
-			_, err = migrate.Run(t.Context(), db, broken, migrate.Options{})
-			if err == nil || !strings.Contains(err.Error(), "migration_attempts") {
-				t.Fatalf("unprotected retry: %v", err)
+			for _, options := range []migrate.Options{{}, {Preview: true}, {Preview: true, Rollback: true}} {
+				_, err = migrate.Run(t.Context(), db, broken, options)
+				if err == nil || !strings.Contains(err.Error(), "migration_attempts") {
+					t.Fatalf("unfinished migration with options %+v: %v", options, err)
+				}
 			}
 		}
 	})
