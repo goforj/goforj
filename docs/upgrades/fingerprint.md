@@ -4,7 +4,7 @@ New Projects with database metrics call `github.com/goforj/goforj/fingerprint` d
 
 ## Before rendering an existing Project
 
-The generated logger now calls `operation, target := fingerprint.Statement(query)`. For example, `SELECT id FROM users` returns `"query", "users"`. If App code or App-owned tests call the old logger's private classifiers, update those callers before rendering. From the Project root, find them with:
+The generated logger now calls `operation, target := fingerprint.Statement(query)`. For example, `SELECT id FROM users` returns `"query", "users"`. If App code or App-owned tests call the old logger's private classifiers, update those callers before rendering. From the Project root, run this search. Use `internal/database` if the Project still has the flat layout.
 
 ```sh
 rg -n 'classifyDB(Operation|Target)|firstDBIdentifierAfterKeyword|sanitizeDBIdentifier' internal/resources/database
@@ -15,7 +15,7 @@ The renderer replaces the stock definitions in `metrics_logger.go` and the stock
 ## Remove the stock fingerprint helpers
 
 1. Identify the CLI release that generated the local files. Compare `internal/resources/database/fingerprinting.go` and `fingerprinting_test.go` with the rendered output of that release. Check version control for edits. For Projects that still use `internal/database`, complete the [resource package migration](../../UPGRADING.md#internal-resource-packages) first.
-2. Check the database package for callers of the functions, constants, and variables declared in those files, including App-owned tests. Use the following framework calls in App-owned code. Port any custom logic or private helpers you still need to an App-owned file and keep their tests. A retained helper with its original name continues to supply that result to the logger, even in a renamed file.
+2. Check the database package for callers of the functions, constants, and variables declared in those files, including App-owned tests. Use the following framework calls in App-owned code. Port any custom logic or private helpers you still need to an App-owned file and keep their tests. A retained helper with its original name continues to supply that result to the logger, even in a renamed file. For a build-tagged override, provide the helper on every target your App builds.
 
 | Old local call | Framework call |
 | --- | --- |

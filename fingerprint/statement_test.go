@@ -2,49 +2,22 @@ package fingerprint
 
 import "testing"
 
-// TestStatementOperationMatrix preserves the operation cases from the v0.45.5 database template.
-func TestStatementOperationMatrix(t *testing.T) {
-	cases := map[string]string{
-		"SELECT * FROM users":              "query",
-		"with recent as (select 1) select": "query",
-		"INSERT INTO users VALUES (1)":     "create",
-		"UPDATE users SET name='a'":        "update",
-		"DELETE FROM users":                "delete",
-		"BEGIN":                            "other",
-	}
-	for sql, want := range cases {
-		if got, _ := Statement(sql); got != want {
-			t.Fatalf("Statement(%q) operation = %q, want %q", sql, got, want)
-		}
-	}
-}
-
-// TestStatementTargetMatrix preserves the target cases from the v0.45.5 database template.
-func TestStatementTargetMatrix(t *testing.T) {
-	cases := map[string]string{
-		"SELECT * FROM users":                                             "users",
-		"SELECT * FROM `auth_sessions` WHERE id = 1":                      "auth_sessions",
-		"INSERT INTO users VALUES (1)":                                    "users",
-		"UPDATE users SET name='a'":                                       "users",
-		"DELETE FROM users WHERE id = 1":                                  "users",
-		"WITH recent AS (SELECT 1) SELECT * FROM monitor_checks LIMIT 10": "monitor_checks",
-		"SHOW TABLES":              "tables",
-		"PRAGMA table_info(users)": "table_info",
-		"BEGIN":                    "other",
-		"":                         "unknown",
-	}
-	for sql, want := range cases {
-		if _, got := Statement(sql); got != want {
-			t.Fatalf("Statement(%q) target = %q, want %q", sql, got, want)
-		}
-	}
-}
-
-// TestStatementEdges retains released labels for incomplete SQL, punctuation, and heuristic parsing limits.
-func TestStatementEdges(t *testing.T) {
+// TestStatement preserves the labels emitted by released database loggers, including their SQL parsing limits.
+func TestStatement(t *testing.T) {
 	for _, test := range []struct {
 		name, sql, operation, target string
 	}{
+		{"select", "SELECT * FROM users", "query", "users"},
+		{"quoted table", "SELECT * FROM `auth_sessions` WHERE id = 1", "query", "auth_sessions"},
+		{"with", "with recent as (select 1) select", "query", "other"},
+		{"with target", "WITH recent AS (SELECT 1) SELECT * FROM monitor_checks LIMIT 10", "query", "monitor_checks"},
+		{"insert", "INSERT INTO users VALUES (1)", "create", "users"},
+		{"update", "UPDATE users SET name='a'", "update", "users"},
+		{"delete", "DELETE FROM users", "delete", "users"},
+		{"delete where", "DELETE FROM users WHERE id = 1", "delete", "users"},
+		{"show", "SHOW TABLES", "query", "tables"},
+		{"pragma", "PRAGMA table_info(users)", "query", "table_info"},
+		{"begin", "BEGIN", "other", "other"},
 		{"blank", "", "other", "unknown"},
 		{"unicode whitespace", " \t\n\u00a0\u2003", "other", "unknown"},
 		{"mixed whitespace and case", "\u2003sElEcT\tid\nFrOm\u00a0Users\u2003", "query", "users"},
