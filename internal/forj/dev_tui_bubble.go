@@ -901,6 +901,10 @@ func (m devBubbleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scrollToTop()
 		case "end", "G", "l":
 			m.scrollToBottom()
+		case "u":
+			m.helpVisible = false
+			m.scrollToBottom()
+			m.requestCommand(devShellCommandRequest{ShowURLs: true})
 		case "r":
 			if helpVisible {
 				m.helpVisible = false
