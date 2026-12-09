@@ -369,8 +369,8 @@ func assertRendererTemplateOwnership(t *testing.T, source string, tmpl string, w
 		absoluteIdx := searchFrom + idx
 		searchFrom = absoluteIdx + len(tmpl)
 		prefix := source[:absoluteIdx]
-		// Conditional template preparation does not change a mapping's write ownership.
-		if !strings.HasSuffix(prefix, `mapTemplate("`) && !strings.HasSuffix(prefix, `mapTemplateTo("`) {
+		// Comparing a template name to select its data does not perform a write.
+		if strings.HasSuffix(prefix, `== "`) {
 			continue
 		}
 		found = true
