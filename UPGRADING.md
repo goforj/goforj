@@ -10,7 +10,7 @@ When a release moves generated code into a framework package, remove each stock 
 
 ### SQL query fingerprints
 
-Projects with database metrics can remove the stock fingerprint helpers and their tests. Follow the [fingerprint migration guide](docs/upgrades/fingerprint.md) to check for customizations and switch the database logger to the framework package.
+Projects with database metrics can remove the stock fingerprint helpers and their tests. If App code calls the private classifiers in the generated database logger, migrate those calls before rendering. The [fingerprint migration guide](docs/upgrades/fingerprint.md) covers both changes.
 
 ### Built-in make commands
 
