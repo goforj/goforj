@@ -21,7 +21,9 @@ Read the plan's notes and review changes by path and ownership. Check overlaps a
 
 For a planning request, report the relevant changes and verification steps after inspection. For an upgrade request, apply the release-specific migrations that affect the Project. Prefer a targeted command when documented. For framework files that need reconciliation, the target binary's experimental `render --snapshot` can show template source under `artifacts`. If a full render is needed, run it in a disposable Project copy and review the diff before bringing changes back. Preserve App registrations, custom providers, starter-kit edits, private environment values, and migration history. Review module pins, environment key changes, and deployment defaults using the release notes.
 
-For packages that moved into the framework, follow the applicable guide in the target tag's `docs/upgrades/` directory. Compare the old files with output from the previous renderer and inspect App-owned callers before removing them. Report which copies were removed and which still provide customized behavior.
+For each applicable guide in the target tag's `docs/upgrades/` directory, check whether the Project still contains the old files. During an upgrade, switch App-owned callers to the framework import and remove verified stock copies from the working Project. Include the deletions in the upgrade diff. Follow each guide's order for removal and rendering, and keep its required adapters.
+
+Compare the complete local copy with the previous release's output, including extra files and committed changes. Port App-specific behavior and its tests before removing customized code. If a difference remains unresolved, keep that copy and report the path and the behavior that needs review. After cleanup, render again, verify the framework imports, and check that the retired files stay absent.
 
 When the target upgrade notes cover context-first model repositories, refresh the Project's `internal/makecmd/model.tmpl` as described in `UPGRADING.md` before generating new models. For a selective update, get the template source from the target tag. The render snapshot lists the template's digest.
 
