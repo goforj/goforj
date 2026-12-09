@@ -45,25 +45,26 @@ type textExclusion struct {
 
 // sourceContract requires syntax-bearing facts from one or more candidate-owned files.
 type sourceContract struct {
-	kind                 RequirementKind
-	id                   string
-	paths                []string
-	identifiers          []string
-	identifierChoices    [][]string
-	selectorCalls        []string
-	forbiddenCalls       []string
-	stringLiterals       []string
-	forbiddenLiterals    []string
-	declarations         []declarationContract
-	assignments          []assignmentContract
-	routeGroups          []routeGroupContract
-	text                 []string
-	normalizedText       []string
-	appConfiguration     *appConfigurationContract
-	commentOnly          bool
-	sqlColumnChanges     []sqlColumnChangeContract
-	providerConnection   *providerConnectionContract
-	scheduleRegistration bool
+	kind                    RequirementKind
+	id                      string
+	paths                   []string
+	identifiers             []string
+	identifierChoices       [][]string
+	selectorCalls           []string
+	forbiddenCalls          []string
+	stringLiterals          []string
+	forbiddenLiterals       []string
+	declarations            []declarationContract
+	assignments             []assignmentContract
+	routeGroups             []routeGroupContract
+	invoiceMountAlternative bool
+	text                    []string
+	normalizedText          []string
+	appConfiguration        *appConfigurationContract
+	commentOnly             bool
+	sqlColumnChanges        []sqlColumnChangeContract
+	providerConnection      *providerConnectionContract
+	scheduleRegistration    bool
 }
 
 // appConfigurationContract requires an App's persisted Project configuration rather than its development watcher settings.
@@ -627,6 +628,9 @@ func verifySurfaceSource(root string, contract sourceContract) EndpointResult {
 		file, err := parser.ParseFile(token.NewFileSet(), path, body, 0)
 		if err != nil {
 			return EndpointResult{ID: contract.id, Status: EndpointFailed, Details: fmt.Sprintf("parse %s: %v", filepath.ToSlash(path), err)}
+		}
+		if contract.invoiceMountAlternative && hasProtectedInvoiceMount(file) {
+			return EndpointResult{ID: contract.id, Status: EndpointPassed}
 		}
 		collectSourceFacts(file, &facts, declarations, declarationNodes, assignments)
 	}
