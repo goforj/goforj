@@ -2,11 +2,12 @@ package maker
 
 import (
 	"fmt"
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/goforj/console"
+	"github.com/goforj/str/v2"
 )
 
 // firstExistingGeneratedPath lets generators prefer the current app layout while still supporting older renders.
@@ -77,6 +78,7 @@ func AppNameIsSafe(app string) bool {
 	return true
 }
 
+// RemoveGeneratedFile reports or removes a conventional source file according to the dry-run flag.
 func RemoveGeneratedFile(path string, dryRun bool) error {
 	if err := ValidateBehaviorDestination(path); err != nil {
 		return err

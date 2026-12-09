@@ -2,15 +2,15 @@ package makecmd
 
 import (
 	"fmt"
-	"github.com/goforj/goforj/makecmd/internal/maker"
 	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
 
+	"github.com/goforj/console"
 	"github.com/goforj/str/v2"
 
-	"github.com/goforj/console"
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 // ControllerCmd creates app-owned HTTP controllers and registers them with generated routing.
@@ -97,6 +97,7 @@ type controllerTarget struct {
 	routePath  string
 }
 
+// target derives the source location used by creation and removal.
 func (c *ControllerCmd) target() controllerTarget {
 	rawName := str.Of(c.Name).Trim().TrimSuffix("Controller").String()
 	nameParts := maker.GeneratedPackagePathParts(str.Of(rawName).Split(":"))
@@ -120,6 +121,7 @@ func (c *ControllerCmd) target() controllerTarget {
 	}
 }
 
+// remove deletes the generated artifact and its conventional registration when requested.
 func (c *ControllerCmd) remove(target controllerTarget) error {
 	if err := maker.ValidateBehaviorDestination(target.outputPath); err != nil {
 		return err
@@ -229,6 +231,7 @@ func (c *ControllerCmd) injectIntoInjectHttp(name, outputDir string) error {
 	return nil
 }
 
+// removeFromInjectHttp removes the controller constructor from its HTTP provider set.
 func (c *ControllerCmd) removeFromInjectHttp(target controllerTarget) error {
 	mod, err := getGoModuleName()
 	if err != nil {
@@ -312,6 +315,7 @@ func (c *ControllerCmd) planAppRoutes(outputDir string) (string, []string, error
 	return injectPath, lines, nil
 }
 
+// removeFromAppRoutes unregisters the selected controller from the owning App.
 func (c *ControllerCmd) removeFromAppRoutes(target controllerTarget) error {
 	mod, err := getGoModuleName()
 	if err != nil {

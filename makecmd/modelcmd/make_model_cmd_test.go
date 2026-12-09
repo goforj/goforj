@@ -1,10 +1,11 @@
 package modelcmd
 
 import (
-	"github.com/goforj/goforj/makecmd/internal/makertest"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 // writeTempConfig writes config content and returns the file path.

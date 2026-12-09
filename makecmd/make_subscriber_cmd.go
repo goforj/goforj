@@ -4,7 +4,6 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"github.com/goforj/goforj/makecmd/internal/maker"
 	"go/parser"
 	"go/token"
 	"os"
@@ -13,9 +12,10 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/goforj/console"
 	"github.com/goforj/str/v2"
 
-	"github.com/goforj/console"
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 // SubscriberCmd generates an event subscriber and wires it into the app event buses.
@@ -82,6 +82,7 @@ func (c *SubscriberCmd) Run() error {
 	})
 }
 
+// remove deletes the generated artifact and its conventional registration when requested.
 func (c *SubscriberCmd) remove(target subscriberTarget, busName string) error {
 	if err := maker.RemoveGeneratedFile(target.outputPath, c.DryRun); err != nil {
 		return err
@@ -214,6 +215,7 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 	return nil
 }
 
+// removeFromWireFile unregisters the constructor from the owning App's provider set.
 func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName string) error {
 	injectPath := maker.ActiveAppWireFile("inject_subscribers_app.go", "./app/wire/inject_event_subscribers.go", "./wire/inject_subscribers_app.go", "./wire/inject_event_subscribers.go")
 

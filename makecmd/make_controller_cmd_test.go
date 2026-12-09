@@ -1,10 +1,11 @@
 package makecmd
 
 import (
-	"github.com/goforj/goforj/makecmd/internal/makertest"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 func TestControllerCmdRejectsCreateDryRun(t *testing.T) {

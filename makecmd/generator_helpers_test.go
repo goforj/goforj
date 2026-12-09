@@ -1,11 +1,12 @@
 package makecmd
 
 import (
-	"github.com/goforj/goforj/makecmd/internal/maker"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 func TestGeneratedPackageHelpersUseCompactLowercaseSegments(t *testing.T) {

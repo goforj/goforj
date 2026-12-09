@@ -4,16 +4,16 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"github.com/goforj/goforj/makecmd/internal/maker"
 	"go/format"
 	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
 
+	"github.com/goforj/console"
 	"github.com/goforj/str/v2"
 
-	"github.com/goforj/console"
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 // EventCmd creates a typed event.

@@ -1,9 +1,10 @@
 package makecmd
 
 import (
-	"github.com/goforj/goforj/makecmd/internal/makertest"
 	"path/filepath"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 func TestSubscriberCmdRemoveDeletesFileAndWiring(t *testing.T) {

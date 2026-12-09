@@ -4,15 +4,15 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"github.com/goforj/goforj/makecmd/internal/maker"
 	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
 
+	"github.com/goforj/console"
 	"github.com/goforj/str/v2"
 
-	"github.com/goforj/console"
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 // CommandCmd creates app-owned CLI commands so generated apps keep command wiring close to their source.
@@ -95,6 +95,7 @@ func (c *CommandCmd) Run() error {
 	})
 }
 
+// remove deletes the generated artifact and its conventional registration when requested.
 func (c *CommandCmd) remove(target commandTarget) error {
 	if err := maker.RemoveGeneratedFile(target.outputPath, c.DryRun); err != nil {
 		return err
@@ -105,10 +106,12 @@ func (c *CommandCmd) remove(target commandTarget) error {
 	return c.removeFromRootCmd(target)
 }
 
+// resolveCommandTarget resolves the current CLI inputs into a generation target.
 func (c *CommandCmd) resolveCommandTarget() commandTarget {
 	return c.resolveCommandTargetFromName(c.Name)
 }
 
+// resolveCommandTargetFromName keeps preview, creation and removal on the same target.
 func (c *CommandCmd) resolveCommandTargetFromName(name string) commandTarget {
 	rawName := str.Of(name).Trim().String()
 	structBase, outputDir := c.resolveCommandLocation(rawName)
@@ -126,6 +129,7 @@ func (c *CommandCmd) resolveCommandTargetFromName(name string) commandTarget {
 	}
 }
 
+// resolveCommandLocation maps a grouped command name to its owning package and file.
 func (c *CommandCmd) resolveCommandLocation(rawName string) (string, string) {
 	structBase := rawName
 	outputDir := c.OutputDir
@@ -149,6 +153,7 @@ func (c *CommandCmd) resolveCommandLocation(rawName string) (string, string) {
 	return action, outputDir
 }
 
+// resolveCommandName selects the CLI name independently of the Go type name.
 func (c *CommandCmd) resolveCommandName(rawName string, structName string) string {
 	commandName := str.Of(c.CmdName).Trim().String()
 	if commandName != "" {
@@ -244,6 +249,7 @@ func (c *CommandCmd) injectIntoWireFile(target commandTarget) error {
 	return nil
 }
 
+// removeFromWireFile unregisters the constructor from the owning App's provider set.
 func (c *CommandCmd) removeFromWireFile(target commandTarget) error {
 	injectPath := maker.ActiveAppWireFile("inject_cmd_app.go", "./app/wire/inject_cmd.go", "./app/providers.go", "./internal/cmd/wire.go")
 
@@ -399,6 +405,7 @@ func (c *CommandCmd) injectIntoRootCmd(target commandTarget) error {
 	return nil
 }
 
+// removeFromRootCmd removes the command field and its constructor wiring together.
 func (c *CommandCmd) removeFromRootCmd(target commandTarget) error {
 	rootPath := maker.ActiveAppFile("commands.go", "./internal/cmd/app_commands.go")
 	moduleName, err := getGoModuleName()

@@ -2,14 +2,14 @@ package makecmd
 
 import (
 	"fmt"
-	"github.com/goforj/goforj/makecmd/internal/maker"
 	"os"
 	"strconv"
 	"strings"
 
+	"github.com/goforj/console"
 	"github.com/goforj/str/v2"
 
-	"github.com/goforj/console"
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 const (
@@ -71,6 +71,7 @@ func (c *QueueCmd) Run() error {
 	return nil
 }
 
+// remove deletes the generated artifact and its conventional registration when requested.
 func (c *QueueCmd) remove() error {
 	if err := validateQueueResourceName(c.Name); err != nil {
 		return err

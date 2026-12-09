@@ -4,8 +4,6 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"github.com/goforj/goforj/makecmd/internal/maker"
-	"github.com/goforj/str/v2"
 	"go/format"
 	"os"
 	"path/filepath"
@@ -13,6 +11,9 @@ import (
 	"text/template"
 
 	"github.com/goforj/console"
+	"github.com/goforj/str/v2"
+
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 // JobCmd generates a job type and wires it into the app.

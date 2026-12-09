@@ -1,9 +1,10 @@
 package makecmd
 
 import (
-	"github.com/goforj/goforj/makecmd/internal/makertest"
 	"path/filepath"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 func TestCommandTargetUsesLowercaseSignatureName(t *testing.T) {
@@ -162,4 +163,19 @@ func NewCommands(
 		"ReportsSyncCmd reports.SyncCmd",
 		"reportsSyncCmd *reports.SyncCmd",
 	})
+}
+
+// TestFrameworkMakerNames reserves enabled makers after their implementations move out of Project source.
+func TestFrameworkMakerNames(t *testing.T) {
+	root := t.TempDir()
+	makertest.WriteFile(t, filepath.Join(root, ".goforj.yml"), "project_name: Example\nmodule_name: example.com/app\nrender:\n  components: [cli, web_api]\n")
+	owners := discoverProjectCommandNames(root)
+	for _, name := range []string{"make:command", "make:migration", "make:controller"} {
+		if owners[name] == "" {
+			t.Errorf("%s is available for duplicate registration", name)
+		}
+	}
+	if owners["make:model"] != "" {
+		t.Fatal("reserved a database command in a Project without a database")
+	}
 }

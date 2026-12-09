@@ -1,11 +1,12 @@
 package makecmd
 
 import (
-	"github.com/goforj/goforj/makecmd/internal/makertest"
 	"path/filepath"
 	"testing"
 
 	"github.com/goforj/str/v2"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 func TestEnsureEventSuffix(t *testing.T) {

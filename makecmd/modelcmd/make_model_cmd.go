@@ -5,15 +5,10 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/makecmd/internal/maker"
-	"github.com/goforj/str/v2"
 	"go/ast"
 	"go/format"
 	"go/parser"
 	"go/token"
-	"gopkg.in/yaml.v3"
-	"gorm.io/gorm"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -22,6 +17,14 @@ import (
 	"strconv"
 	"strings"
 	"text/template"
+
+	"github.com/goforj/console"
+	"github.com/goforj/null/v6"
+	"github.com/goforj/str/v2"
+	"gopkg.in/yaml.v3"
+	"gorm.io/gorm"
+
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 // Model generator constants define default names and relationship syntax tokens.
@@ -43,6 +46,7 @@ const (
 
 // Connections supplies the default database selected by the App.
 type Connections interface {
+	// Default opens the connection selected by the App for schema inspection.
 	Default() (*gorm.DB, error)
 }
 
@@ -87,8 +91,8 @@ type ColumnInfo struct {
 	DataType      string
 	IsNullable    string
 	ColumnType    string
-	ColumnKey     sql.NullString
-	ColumnDefault sql.NullString
+	ColumnKey     null.String
+	ColumnDefault null.String
 }
 
 // FieldDefinition describes a Go struct field generated for a model.
@@ -174,6 +178,7 @@ func (c *ModelCmd) Run() error {
 	})
 }
 
+// remove deletes the generated artifact and its conventional registration when requested.
 func (c *ModelCmd) remove() error {
 	modelName := c.modelName()
 	if modelName == "" {
@@ -187,6 +192,7 @@ func (c *ModelCmd) remove() error {
 	return c.removeRepositoryProvider(modelName)
 }
 
+// modelName derives the generated Go type from the selected table.
 func (c *ModelCmd) modelName() string {
 	table := str.Of(c.Table).Trim().String()
 	if table == "" {
@@ -476,9 +482,9 @@ func inspectSQLiteTable(db *sql.DB, table string) ([]ColumnInfo, error) {
 		if notnull == 1 {
 			nullable = "NO"
 		}
-		var columnKey sql.NullString
+		columnKey := null.NewString("", false)
 		if pk == 1 {
-			columnKey = sql.NullString{String: "PRI", Valid: true}
+			columnKey = null.StringFrom("PRI")
 		}
 		cols = append(cols, ColumnInfo{
 			Column:        name,
@@ -486,7 +492,7 @@ func inspectSQLiteTable(db *sql.DB, table string) ([]ColumnInfo, error) {
 			IsNullable:    nullable,
 			ColumnType:    colType,
 			ColumnKey:     columnKey,
-			ColumnDefault: def,
+			ColumnDefault: null.NewString(def.String, def.Valid),
 		})
 	}
 	return cols, nil
@@ -1459,6 +1465,7 @@ func (c *ModelCmd) ensureRepositoryProvider(modelName string) error {
 	return err
 }
 
+// removeRepositoryProvider unregisters the generated repository from the selected App.
 func (c *ModelCmd) removeRepositoryProvider(modelName string) error {
 	repoCtor := "New" + modelName + "Repo"
 	repoPackage := c.packageName()

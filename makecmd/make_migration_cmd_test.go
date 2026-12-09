@@ -1,11 +1,12 @@
 package makecmd
 
 import (
-	"github.com/goforj/goforj/makecmd/internal/makertest"
 	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 // TestResolveSupportedMigrationDriversUsesTypedEnvironmentSlice verifies trimming, alias normalization, and de-duplication remain stable.

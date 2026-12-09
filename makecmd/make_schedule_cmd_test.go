@@ -1,11 +1,12 @@
 package makecmd
 
 import (
-	"github.com/goforj/goforj/makecmd/internal/makertest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 func TestScheduleCmdGeneratesAndWiresSchedule(t *testing.T) {

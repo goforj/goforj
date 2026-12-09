@@ -1,11 +1,12 @@
 package makecmd
 
 import (
-	"github.com/goforj/goforj/makecmd/internal/makertest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 const jobWireFixture = `package wire

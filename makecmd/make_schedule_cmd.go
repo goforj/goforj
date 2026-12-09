@@ -4,8 +4,6 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"github.com/goforj/goforj/makecmd/internal/maker"
-	"github.com/goforj/str/v2"
 	"go/format"
 	"os"
 	"path/filepath"
@@ -15,6 +13,9 @@ import (
 	"time"
 
 	"github.com/goforj/console"
+	"github.com/goforj/str/v2"
+
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 // ScheduleCmd generates a scheduled task and wires it into the app scheduler.
@@ -87,6 +88,7 @@ type scheduleTarget struct {
 	interval     string
 }
 
+// target derives the source location used by creation and removal.
 func (c *ScheduleCmd) target() (scheduleTarget, error) {
 	if str.Of(c.OutputDir).Trim().IsBlank() {
 		c.OutputDir = defaultScheduleOutputDir
@@ -125,6 +127,7 @@ func (c *ScheduleCmd) target() (scheduleTarget, error) {
 	}, nil
 }
 
+// remove deletes the generated artifact and its conventional registration when requested.
 func (c *ScheduleCmd) remove(target scheduleTarget) error {
 	if err := maker.RemoveGeneratedFile(target.outputPath, c.DryRun); err != nil {
 		return err
@@ -230,6 +233,7 @@ func (c *ScheduleCmd) injectIntoWireFile(structName string) error {
 	return nil
 }
 
+// removeFromWireFile unregisters the constructor from the owning App's provider set.
 func (c *ScheduleCmd) removeFromWireFile(structName string) error {
 	injectPath := maker.ActiveAppWireFile("inject_schedules_app.go", "./wire/inject_schedules_app.go")
 	registryPath := maker.ActiveAppFile("schedules.go")

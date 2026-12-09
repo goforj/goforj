@@ -2,17 +2,17 @@ package makecmd
 
 import (
 	"fmt"
-	"github.com/goforj/goforj/makecmd/internal/maker"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/goforj/console"
 	"github.com/goforj/env/v2"
 	"github.com/goforj/str/v2"
 
-	"github.com/goforj/console"
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 // MigrationCmd creates SQL migration pairs using the app's configured database driver set.
@@ -119,6 +119,7 @@ func migrationTimestamp(now time.Time) string {
 	return now.UTC().Format("2006_01_02_150405")
 }
 
+// remove deletes the generated artifact and its conventional registration when requested.
 func (c *MigrationCmd) remove() error {
 	name := str.Of(c.Name).Trim().String()
 	if name == "" {

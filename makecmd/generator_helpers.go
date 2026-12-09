@@ -2,7 +2,6 @@ package makecmd
 
 import (
 	"fmt"
-	"github.com/goforj/goforj/makecmd/internal/maker"
 	"go/format"
 	"os"
 	"os/exec"
@@ -11,6 +10,8 @@ import (
 	"strings"
 
 	"github.com/goforj/str/v2"
+
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 type goImportSpec struct {
@@ -18,6 +19,7 @@ type goImportSpec struct {
 	path  string
 }
 
+// formatGoFile applies Go formatting after the generator edits a source file.
 func formatGoFile(path string) error {
 	src, err := os.ReadFile(path)
 	if err != nil {
@@ -26,6 +28,7 @@ func formatGoFile(path string) error {
 	return writeGeneratorGoFile(path, src)
 }
 
+// readGeneratorGoFile retains the original source for change detection and previews.
 func readGeneratorGoFile(path string) ([]string, string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -76,6 +79,7 @@ func hasAppMigrationLayout() bool {
 	return false
 }
 
+// writeGeneratorGoFile keeps generated Go sources formatted before publication.
 func writeGeneratorGoFile(path string, src []byte) error {
 	formatted, err := format.Source(src)
 	if err != nil {
@@ -87,6 +91,7 @@ func writeGeneratorGoFile(path string, src []byte) error {
 	return refreshWireGeneratedFile(path)
 }
 
+// refreshWireGeneratedFile updates generated wiring after a provider set changes.
 func refreshWireGeneratedFile(path string) error {
 	cleanPath := filepath.Clean(path)
 	if filepath.Base(cleanPath) == "wire_gen.go" || filepath.Base(filepath.Dir(cleanPath)) != "wire" {
@@ -113,10 +118,12 @@ func refreshWireGeneratedFile(path string) error {
 	return nil
 }
 
+// writeGeneratorGoLines writes the result of a line-oriented source edit.
 func writeGeneratorGoLines(path string, lines []string) error {
 	return writeGeneratorGoFile(path, []byte(strings.Join(lines, "\n")))
 }
 
+// writeGeneratorGoLinesIfChanged preserves file contents during previews and skips no-op writes.
 func writeGeneratorGoLinesIfChanged(path string, original []string, updated []string, dryRun bool) (bool, error) {
 	if strings.Join(original, "\n") == strings.Join(updated, "\n") {
 		return false, nil
@@ -127,6 +134,7 @@ func writeGeneratorGoLinesIfChanged(path string, original []string, updated []st
 	return true, writeGeneratorGoLines(path, updated)
 }
 
+// containsLine checks membership before adding an entry to an existing source block.
 func containsLine(lines []string, target string) bool {
 	for _, line := range lines {
 		if strings.TrimSpace(line) == strings.TrimSpace(target) {
@@ -136,6 +144,7 @@ func containsLine(lines []string, target string) bool {
 	return false
 }
 
+// removeExactLine removes a known registration while preserving unrelated lines.
 func removeExactLine(lines []string, target string) ([]string, bool) {
 	removed := false
 	out := make([]string, 0, len(lines))
@@ -149,6 +158,7 @@ func removeExactLine(lines []string, target string) ([]string, bool) {
 	return out, removed
 }
 
+// removeExactBlock removes a known multiline registration while preserving surrounding source.
 func removeExactBlock(lines []string, block []string) ([]string, bool) {
 	if len(block) == 0 || len(lines) < len(block) {
 		return lines, false
@@ -170,6 +180,7 @@ func removeExactBlock(lines []string, block []string) ([]string, bool) {
 	return lines, false
 }
 
+// insertBeforeClosingBrace adds a field to the selected generated struct.
 func insertBeforeClosingBrace(lines []string, structStartMarker string, insert string) []string {
 	inStruct := false
 	for i, line := range lines {
@@ -184,6 +195,7 @@ func insertBeforeClosingBrace(lines []string, structStartMarker string, insert s
 	return lines
 }
 
+// insertIntoFuncParams adds a dependency to the App constructor.
 func insertIntoFuncParams(lines []string, funcName string, insert string) []string {
 	foundFunc := false
 	for i := 0; i < len(lines); i++ {
@@ -200,6 +212,7 @@ func insertIntoFuncParams(lines []string, funcName string, insert string) []stri
 	return lines
 }
 
+// getGoModuleName reads the module directive used for imports in generated source.
 func getGoModuleName() (string, error) {
 	data, err := os.ReadFile("go.mod")
 	if err != nil {
@@ -214,6 +227,7 @@ func getGoModuleName() (string, error) {
 	return "", fmt.Errorf("module name not found")
 }
 
+// ensureCmdSuffix keeps generated command types consistent with their Wire registrations.
 func ensureCmdSuffix(name string) string {
 	clean := str.Of(name).Trim()
 	if clean.IsBlank() {
@@ -225,6 +239,7 @@ func ensureCmdSuffix(name string) string {
 	return clean.String() + "Cmd"
 }
 
+// importAliasForPackageRef preserves the package reference used by generated selectors.
 func importAliasForPackageRef(packageName string, packageRef string) string {
 	if packageName == packageRef {
 		return ""
@@ -272,6 +287,7 @@ func generatedPackageRef(outputDir string, fallback string) string {
 	return b.String()
 }
 
+// insertImportIfMissing preserves existing imports when wiring a new dependency.
 func insertImportIfMissing(lines []string, importPath string, aliases ...string) []string {
 	alias := ""
 	if len(aliases) > 0 {
@@ -346,6 +362,7 @@ func insertImportIfMissing(lines []string, importPath string, aliases ...string)
 	return lines
 }
 
+// parseGoImportSpec reads an import path and its optional source alias.
 func parseGoImportSpec(line string) (goImportSpec, bool) {
 	trimmed := strings.TrimSpace(line)
 	if trimmed == "" || strings.HasPrefix(trimmed, "//") {
@@ -374,6 +391,7 @@ func parseGoImportSpec(line string) (goImportSpec, bool) {
 	return goImportSpec{}, false
 }
 
+// renderGoImportSpec restores any explicit alias when writing an import.
 func renderGoImportSpec(spec goImportSpec) string {
 	if spec.alias == "" {
 		return fmt.Sprintf("\t%q", spec.path)
@@ -381,6 +399,7 @@ func renderGoImportSpec(spec goImportSpec) string {
 	return fmt.Sprintf("\t%s %q", spec.alias, spec.path)
 }
 
+// removeGoImportIfUnused preserves an import shared with an App-owned registration.
 func removeGoImportIfUnused(lines []string, importPath string, reference string) []string {
 	if reference != "" && goBodyContainsReference(lines, reference) {
 		return lines
@@ -388,6 +407,7 @@ func removeGoImportIfUnused(lines []string, importPath string, reference string)
 	return removeGoImport(lines, importPath)
 }
 
+// goBodyContainsReference checks whether a package qualifier survives a source edit.
 func goBodyContainsReference(lines []string, reference string) bool {
 	inImportBlock := false
 	for _, line := range lines {
@@ -412,6 +432,7 @@ func goBodyContainsReference(lines []string, reference string) bool {
 	return false
 }
 
+// removeGoImport removes an import after its generated registration is deleted.
 func removeGoImport(lines []string, importPath string) []string {
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
@@ -458,6 +479,7 @@ func removeGoImport(lines []string, importPath string) []string {
 	return lines
 }
 
+// normalizeImports removes duplicate or empty imports after a registration edit.
 func normalizeImports(lines []string) []string {
 	var blockStart int = -1
 	var blockEnd int = -1
@@ -533,6 +555,7 @@ func normalizeImports(lines []string) []string {
 	return lines
 }
 
+// insertIntoCallBlock adds a Wire provider to single-line and multiline calls.
 func insertIntoCallBlock(lines []string, startMarker string, insert string) []string {
 	if containsLine(lines, insert) {
 		return lines
@@ -562,6 +585,7 @@ func insertIntoCallBlock(lines []string, startMarker string, insert string) []st
 	return lines
 }
 
+// insertAfterMarkerIfMissing keeps repeated registration edits idempotent.
 func insertAfterMarkerIfMissing(lines []string, marker string, insert string) []string {
 	if containsLine(lines, insert) {
 		return lines
