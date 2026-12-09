@@ -2,13 +2,13 @@
 
 package database
 
-import "github.com/goforj/goforj/sqlshape"
+import "github.com/goforj/goforj/fingerprint"
 
 // fingerprintDBQuery keeps database metrics on the shared fingerprint contract.
-func fingerprintDBQuery(sql string) string { return sqlshape.Fingerprint(sql) }
+func fingerprintDBQuery(sql string) string { return fingerprint.SQL(sql) }
 
 // dbQueryShapeLabel bounds diagnostic SQL used in metric labels.
-func dbQueryShapeLabel(sql string) string { return sqlshape.Label(sql) }
+func dbQueryShapeLabel(sql string) string { return fingerprint.Label(sql) }
 
 // dbQueryInspectShape keeps a longer redacted shape for query inspection.
-func dbQueryInspectShape(sql string) string { return sqlshape.Inspect(sql) }
+func dbQueryInspectShape(sql string) string { return fingerprint.Inspect(sql) }

@@ -1111,7 +1111,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			}()...),
 			raw: []string{"internal/makecmd/model.tmpl"},
 			action: func() error {
-				if err := p.renderSQLShapeAdapters(); err != nil {
+				if err := p.renderFingerprintAdapters(); err != nil {
 					return err
 				}
 				if !input.renderAll {

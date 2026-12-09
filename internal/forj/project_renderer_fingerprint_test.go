@@ -14,8 +14,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestRenderSQLShapeAdapters migrates pristine helpers in place and keeps rerenders repeatable.
-func TestRenderSQLShapeAdapters(t *testing.T) {
+// TestRenderFingerprintAdapters migrates pristine helpers in place and keeps rerenders repeatable.
+func TestRenderFingerprintAdapters(t *testing.T) {
 	root := t.TempDir()
 	repoRoot, err := filepath.Abs("../..")
 	if err != nil {
@@ -58,7 +58,7 @@ func TestRenderSQLShapeAdapters(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !bytes.Contains(got, []byte(`"github.com/goforj/goforj/sqlshape"`)) || bytes.Contains(got, []byte("regexp.MustCompile")) {
+			if !bytes.Contains(got, []byte(`"github.com/goforj/goforj/fingerprint"`)) || bytes.Contains(got, []byte("regexp.MustCompile")) {
 				t.Fatalf("expected shared adapter at %s", path)
 			}
 			if attempt == 0 {
@@ -73,8 +73,8 @@ func TestRenderSQLShapeAdapters(t *testing.T) {
 	}
 }
 
-// TestSQLShapeAdaptersPreserveCustomizations keeps both helpers when either member belongs to the application.
-func TestSQLShapeAdaptersPreserveCustomizations(t *testing.T) {
+// TestFingerprintAdaptersPreserveCustomizations keeps both helpers when either member belongs to the application.
+func TestFingerprintAdaptersPreserveCustomizations(t *testing.T) {
 	for _, name := range []string{"fingerprinting.go", "fingerprinting_test.go"} {
 		for _, variant := range []string{"owner", "modified adapter", "crlf adapter"} {
 			t.Run(name+"/"+variant, func(t *testing.T) {
@@ -99,7 +99,7 @@ func TestSQLShapeAdaptersPreserveCustomizations(t *testing.T) {
 					t.Fatal(err)
 				}
 				renderer := &ProjectRenderer{workspace: workspace, config: &project.Config{}, stats: &renderStats{}}
-				if err := renderer.renderSQLShapeAdapters(); err != nil {
+				if err := renderer.renderFingerprintAdapters(); err != nil {
 					t.Fatal(err)
 				}
 				got, err := os.ReadFile(path)
@@ -125,8 +125,8 @@ func TestSQLShapeAdaptersPreserveCustomizations(t *testing.T) {
 	}
 }
 
-// TestSQLShapeAdaptersReadFailure leaves other destinations untouched when a helper cannot be read.
-func TestSQLShapeAdaptersReadFailure(t *testing.T) {
+// TestFingerprintAdaptersReadFailure leaves other destinations untouched when a helper cannot be read.
+func TestFingerprintAdaptersReadFailure(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "internal/resources/database/fingerprinting_test.go")
 	if err := os.MkdirAll(path, 0o755); err != nil {
@@ -137,7 +137,7 @@ func TestSQLShapeAdaptersReadFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	renderer := &ProjectRenderer{workspace: workspace, config: &project.Config{}, stats: &renderStats{}}
-	if err := renderer.renderSQLShapeAdapters(); err == nil {
+	if err := renderer.renderFingerprintAdapters(); err == nil {
 		t.Fatal("expected a read error for a directory")
 	}
 	if _, err := os.Stat(filepath.Join(filepath.Dir(path), "fingerprinting.go")); !os.IsNotExist(err) {
@@ -145,9 +145,9 @@ func TestSQLShapeAdaptersReadFailure(t *testing.T) {
 	}
 }
 
-// TestSQLShapeAdaptersCompileOwnerConsumers protects stock upgrades and names shared with retired helpers.
-func TestSQLShapeAdaptersCompileOwnerConsumers(t *testing.T) {
-	released, err := os.ReadFile("testdata/sqlshape/released_fingerprinting.go.txt")
+// TestFingerprintAdaptersCompileOwnerConsumers protects stock upgrades and names shared with retired helpers.
+func TestFingerprintAdaptersCompileOwnerConsumers(t *testing.T) {
+	released, err := os.ReadFile("testdata/fingerprint/released_fingerprinting.go.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestSQLShapeAdaptersCompileOwnerConsumers(t *testing.T) {
 		{"underscore prefixed invalid leftover", "_owner.go", "not a Go source file\n", false, false},
 		{"stock function value", "owner.go", "package database\nvar ownerNormalize = normalizeDBQueryFingerprint\n", true, true},
 		{"stock test caller", "owner_test.go", "package database\nimport \"testing\"\nfunc TestOwner(t *testing.T) { if normalizeDBInspectQuery(\"SELECT 1\") == \"\" { t.Fatal(\"empty shape\") } }\n", true, true},
-		{"import collision", "owner.go", "package database\nvar sqlshape = \"owner\"\n", true, true},
+		{"import collision", "owner.go", "package database\nvar fingerprint = \"owner\"\n", true, true},
 		{"adapter collision", "owner.go", "package database\nfunc fingerprintDBQuery(string) string { return \"owner\" }\nfunc dbQueryShapeLabel(string) string { return \"owner\" }\nfunc dbQueryInspectShape(string) string { return \"owner\" }\n", false, true},
 		{"local and method names", "owner.go", "package database\ntype ownerSQL struct{}\nfunc (ownerSQL) normalizeDBSQL() string { return \"owner\" }\nfunc ownerQuery() string { normalizeDBSQL := func() string { return \"local\" }; return normalizeDBSQL() + (ownerSQL{}).normalizeDBSQL() }\n", true, false},
 		{"struct field name", "owner.go", "package database\ntype ownerSQL struct { normalizeDBSQL string }\nvar ownerRecord = ownerSQL{normalizeDBSQL: \"owner\"}\n", true, false},
@@ -196,7 +196,7 @@ func TestSQLShapeAdaptersCompileOwnerConsumers(t *testing.T) {
 			}
 			renderer := &ProjectRenderer{workspace: workspace, config: &project.Config{GoModuleName: "example.com/sql-shapes"}, stats: &renderStats{}}
 			for range 2 {
-				if err := renderer.renderSQLShapeAdapters(); err != nil {
+				if err := renderer.renderFingerprintAdapters(); err != nil {
 					t.Fatal(err)
 				}
 				got, err := os.ReadFile(implementation)
@@ -210,7 +210,7 @@ func TestSQLShapeAdaptersCompileOwnerConsumers(t *testing.T) {
 						t.Fatalf("stock helpers needed by owner code changed: %v", err)
 					}
 				default:
-					if err != nil || !bytes.Contains(got, []byte(`sqlshape.Fingerprint(sql)`)) {
+					if err != nil || !bytes.Contains(got, []byte(`fingerprint.SQL(sql)`)) {
 						t.Fatalf("stock pair did not convert: %v", err)
 					}
 				}
@@ -234,8 +234,8 @@ func TestSQLShapeAdaptersCompileOwnerConsumers(t *testing.T) {
 	}
 }
 
-// TestSQLShapeAdaptersPreserveSymlinks prevents pristine external files from being overwritten through a link.
-func TestSQLShapeAdaptersPreserveSymlinks(t *testing.T) {
+// TestFingerprintAdaptersPreserveSymlinks prevents pristine external files from being overwritten through a link.
+func TestFingerprintAdaptersPreserveSymlinks(t *testing.T) {
 	for _, name := range []string{"fingerprinting.go", "fingerprinting_test.go"} {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
@@ -257,7 +257,7 @@ func TestSQLShapeAdaptersPreserveSymlinks(t *testing.T) {
 				t.Fatal(err)
 			}
 			renderer := &ProjectRenderer{workspace: workspace, config: &project.Config{}, stats: &renderStats{}}
-			if err := renderer.renderSQLShapeAdapters(); err != nil {
+			if err := renderer.renderFingerprintAdapters(); err != nil {
 				t.Fatal(err)
 			}
 			if got, err := os.ReadFile(external); err != nil || !bytes.Equal(got, source) {
@@ -274,8 +274,8 @@ func TestSQLShapeAdaptersPreserveSymlinks(t *testing.T) {
 	}
 }
 
-// TestSQLShapeAdaptersOwnerReadFailure leaves both adapter destinations untouched on an incomplete ownership check.
-func TestSQLShapeAdaptersOwnerReadFailure(t *testing.T) {
+// TestFingerprintAdaptersOwnerReadFailure leaves both adapter destinations untouched on an incomplete ownership check.
+func TestFingerprintAdaptersOwnerReadFailure(t *testing.T) {
 	root := t.TempDir()
 	directory := filepath.Join(root, "internal/resources/database")
 	if err := os.MkdirAll(directory, 0o755); err != nil {
@@ -289,7 +289,7 @@ func TestSQLShapeAdaptersOwnerReadFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	renderer := &ProjectRenderer{workspace: workspace, config: &project.Config{}, stats: &renderStats{}}
-	if err := renderer.renderSQLShapeAdapters(); err == nil {
+	if err := renderer.renderFingerprintAdapters(); err == nil {
 		t.Fatal("unreadable owner source did not stop adapter publication")
 	}
 	for _, name := range []string{"fingerprinting.go", "fingerprinting_test.go"} {

@@ -10,8 +10,8 @@ import (
 	"os"
 )
 
-// renderSQLShapeAdapters replaces pristine SQL scaffolds together so application changes keep their matching tests.
-func (p *ProjectRenderer) renderSQLShapeAdapters() error {
+// renderFingerprintAdapters replaces pristine SQL scaffolds together so application changes keep their matching tests.
+func (p *ProjectRenderer) renderFingerprintAdapters() error {
 	artifacts := []struct{ name, digest string }{
 		{"fingerprinting.go", "01fca9c2906cd6ce698059ffc477951fa62a8d3a76f74371acef6cfe7b996526"},
 		{"fingerprinting_test.go", "97458c9d034f381b9942b0770317be6e7b6b1e620a38a7f6cd4cbfe122d0e742"},
@@ -67,8 +67,8 @@ func (p *ProjectRenderer) renderSQLShapeAdapters() error {
 	for name := range declarations {
 		delete(removed, name)
 	}
-	declarations["sqlshape"] = "import"
-	preserve, err := p.sqlShapeOwnerDepends(removed, declarations)
+	declarations["fingerprint"] = "import"
+	preserve, err := p.fingerprintOwnerDepends(removed, declarations)
 	if err != nil {
 		return err
 	}
@@ -79,8 +79,8 @@ func (p *ProjectRenderer) renderSQLShapeAdapters() error {
 	return p.writeTemplates(templates)
 }
 
-// sqlShapeOwnerDepends protects package consumers and names outside the recognized helper pair.
-func (p *ProjectRenderer) sqlShapeOwnerDepends(removed, declarations map[string]string) (bool, error) {
+// fingerprintOwnerDepends protects package consumers and names outside the recognized helper pair.
+func (p *ProjectRenderer) fingerprintOwnerDepends(removed, declarations map[string]string) (bool, error) {
 	const directory = "internal/resources/database"
 	entries, err := p.workspace.readDir(directory)
 	if os.IsNotExist(err) {

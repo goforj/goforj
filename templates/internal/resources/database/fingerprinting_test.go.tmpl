@@ -5,16 +5,16 @@ package database
 import (
 	"testing"
 
-	"github.com/goforj/goforj/sqlshape"
+	"github.com/goforj/goforj/fingerprint"
 )
 
 // TestNormalizeDBQueryFingerprint verifies the generated adapter uses the shared query contract.
 func TestNormalizeDBQueryFingerprint(t *testing.T) {
 	query := "SELECT * FROM users WHERE email = 'a@example.com' AND id = 42"
-	if got := fingerprintDBQuery(query); got != sqlshape.Fingerprint(query) {
+	if got := fingerprintDBQuery(query); got != fingerprint.SQL(query) {
 		t.Fatalf("fingerprint = %q", got)
 	}
-	if got := dbQueryShapeLabel(query); got != sqlshape.Label(query) {
+	if got := dbQueryShapeLabel(query); got != fingerprint.Label(query) {
 		t.Fatalf("metric shape = %q", got)
 	}
 }
@@ -22,7 +22,7 @@ func TestNormalizeDBQueryFingerprint(t *testing.T) {
 // TestDBQueryInspectShapeDoesNotFallBackForUnsafeShapes verifies query inspection delegates to the shared redactor.
 func TestDBQueryInspectShapeDoesNotFallBackForUnsafeShapes(t *testing.T) {
 	query := "SELECT * FROM users WHERE request_id = 123e4567-e89b-12d3-a456-426614174000"
-	if got := dbQueryInspectShape(query); got != sqlshape.Inspect(query) || got == "unknown" {
+	if got := dbQueryInspectShape(query); got != fingerprint.Inspect(query) || got == "unknown" {
 		t.Fatalf("inspection shape = %q", got)
 	}
 }

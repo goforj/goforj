@@ -1,5 +1,5 @@
-// Package sqlshape normalizes SQL for stable query fingerprints and bounded diagnostic labels.
-package sqlshape
+// Package fingerprint normalizes SQL for stable query fingerprints and bounded diagnostic labels.
+package fingerprint
 
 import (
 	"crypto/sha1"
@@ -22,8 +22,8 @@ const (
 	dbMaxInspectQueryShapeLength = 2048
 )
 
-// Fingerprint returns the existing eight-character SHA-1 query grouping key, or unknown for blank SQL.
-func Fingerprint(sql string) string {
+// SQL returns an eight-character SHA-1 grouping key for a query, or "unknown" for blank SQL.
+func SQL(sql string) string {
 	normalized := normalizeFingerprint(sql)
 	if normalized == "" {
 		return "unknown"

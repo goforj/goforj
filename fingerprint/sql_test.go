@@ -1,4 +1,4 @@
-package sqlshape
+package fingerprint
 
 import (
 	"strings"
@@ -28,7 +28,7 @@ func TestFingerprintDBQueryStableForEquivalentShapes(t *testing.T) {
 	a := "SELECT * FROM users WHERE email = 'a@example.com' AND org_id = 42"
 	b := "SELECT * FROM users WHERE email = 'b@example.com' AND org_id = 99"
 
-	if gotA, gotB := Fingerprint(a), Fingerprint(b); gotA != gotB {
+	if gotA, gotB := SQL(a), SQL(b); gotA != gotB {
 		t.Fatalf("fingerprints differ: %q vs %q", gotA, gotB)
 	}
 }
@@ -42,8 +42,8 @@ func TestFingerprintDBQueryHashesSuspiciousResidualEntropy(t *testing.T) {
 	}
 
 	for _, sql := range cases {
-		if got := Fingerprint(sql); got == "unknown" || got == "" {
-			t.Fatalf("Fingerprint(%q): got %q, want stable hash", sql, got)
+		if got := SQL(sql); got == "unknown" || got == "" {
+			t.Fatalf("SQL(%q): got %q, want stable hash", sql, got)
 		}
 	}
 }
@@ -51,8 +51,8 @@ func TestFingerprintDBQueryHashesSuspiciousResidualEntropy(t *testing.T) {
 // TestFingerprintDBQueryHashesOversizedNormalizedShape preserves the established SQL normalization contract.
 func TestFingerprintDBQueryHashesOversizedNormalizedShape(t *testing.T) {
 	sql := "SELECT * FROM audit_log WHERE " + strings.Repeat("field = ? OR ", 80) + "id = ?"
-	if got := Fingerprint(sql); got == "unknown" || got == "" {
-		t.Fatalf("Fingerprint(oversized): got %q, want stable hash", got)
+	if got := SQL(sql); got == "unknown" || got == "" {
+		t.Fatalf("SQL(oversized): got %q, want stable hash", got)
 	}
 }
 
@@ -239,8 +239,8 @@ func TestFingerprintGolden(t *testing.T) {
 		{"SELECT * FROM users WHERE request_id = 123e4567-e89b-12d3-a456-426614174000", "4242d5fa"},
 		{"SELECT * FROM users WHERE id IN (1, 2, 3)", "63b53cba"},
 	} {
-		if got := Fingerprint(tc.query); got != tc.want {
-			t.Errorf("Fingerprint(%q) = %q, want %q", tc.query, got, tc.want)
+		if got := SQL(tc.query); got != tc.want {
+			t.Errorf("SQL(%q) = %q, want %q", tc.query, got, tc.want)
 		}
 	}
 }
