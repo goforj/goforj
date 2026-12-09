@@ -21,7 +21,7 @@ Each existing file must exactly match either the recognized released implementat
 
 If either file has edits or unrecognized older contents, the renderer preserves both. A missing counterpart stays missing in that case. A mixture of recognized old and current files can convert when the surrounding database code is compatible.
 
-The renderer also checks other Go files in the database package, including tests and files with build tags. It preserves the pair if those files use private declarations that conversion would remove, declare names that conflict with the adapters, or cannot be parsed for this check. Local variables and methods with matching names do not block conversion. A symlink at either helper path also preserves the pair. A successful render does not prove conversion.
+The renderer also checks other Go files in the database package, including tests and files with build tags. Files whose names start with `.` or `_` are excluded, as they are from Go package builds. It preserves the pair if those files use private declarations that conversion would remove, declare names that conflict with the adapters, or cannot be parsed for this check. Local variables and methods with matching names do not block conversion. A symlink at either helper path also preserves the pair. A successful render does not prove conversion.
 
 Open `fingerprinting.go` and check all three function bodies:
 

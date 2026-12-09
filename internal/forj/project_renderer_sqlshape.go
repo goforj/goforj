@@ -3,11 +3,11 @@ package forj
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
 	"go/format"
 	"go/parser"
 	"go/token"
 	"os"
-	"strings"
 )
 
 // renderSQLShapeAdapters replaces pristine SQL scaffolds together so application changes keep their matching tests.
@@ -91,7 +91,7 @@ func (p *ProjectRenderer) sqlShapeOwnerDepends(removed, declarations map[string]
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".go") || name == "fingerprinting.go" || name == "fingerprinting_test.go" {
+		if entry.IsDir() || !isPackageGoSource(name) || name == "fingerprinting.go" || name == "fingerprinting_test.go" {
 			continue
 		}
 		source, err := p.workspace.readFile(directory, name)
@@ -110,11 +110,37 @@ func (p *ProjectRenderer) sqlShapeOwnerDepends(removed, declarations map[string]
 				return true, nil
 			}
 		}
-		// Unresolved identifiers exclude local bindings, selectors, and struct literal keys.
+		// Unresolved identifiers exclude local bindings and selector names.
 		for _, identifier := range file.Unresolved {
 			if removed[identifier.Name] != "" {
 				return true, nil
 			}
+		}
+		// The parser omits bare literal keys because they may be struct field names.
+		retiredKey := false
+		ast.Inspect(file, func(node ast.Node) bool {
+			literal, ok := node.(*ast.CompositeLit)
+			if !ok || retiredKey {
+				return !retiredKey
+			}
+			if _, knownStruct := resourceLiteralType(literal.Type).(*ast.StructType); knownStruct {
+				return true
+			}
+			for _, element := range literal.Elts {
+				pair, ok := element.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				identifier, ok := pair.Key.(*ast.Ident)
+				if ok && identifier.Obj == nil && removed[identifier.Name] != "" {
+					retiredKey = true
+					return false
+				}
+			}
+			return true
+		})
+		if retiredKey {
+			return true, nil
 		}
 	}
 	return false, nil
