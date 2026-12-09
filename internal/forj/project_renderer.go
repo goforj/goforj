@@ -4190,8 +4190,11 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 	starterKit := appRenderStarterKit(config, app)
 	helpFormat := appRenderHelpFormat(config, app)
 	runtimeApps := w.runtimeAppMetadataForRender(config)
-	// Legacy clients may define owner methods exposed through the generated App facade.
-	_, legacyClientErr := w.stat(testHTTPClientPath)
+	// Supported Apps validate local sources before publishing generated facades.
+	legacyClient := false
+	if supportsAppTestkit(config, app) {
+		legacyClient, _ = w.legacyTestHTTPClient()
+	}
 	return templateRenderConfig{
 		Config:                      config,
 		Components:                  components,
@@ -4209,7 +4212,7 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		AppIsDefault:                app.Name == project.DefaultAppName,
 		HasNamedApps:                app.Name != project.DefaultAppName || len(runtimeApps) > 1,
 		RuntimeApps:                 runtimeApps,
-		LegacyTestHTTPClient:        !os.IsNotExist(legacyClientErr),
+		LegacyTestHTTPClient:        legacyClient,
 		LegacyEventPipelineField:    w.legacyEventPipelineField(app),
 		LegacyEventPipelineProvider: w.legacyEventPipelineProvider(app),
 	}

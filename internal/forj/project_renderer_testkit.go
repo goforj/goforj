@@ -3,6 +3,8 @@ package forj
 import (
 	"bytes"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 
@@ -28,6 +30,36 @@ func supportsAppTestkit(config *project.Config, app project.App) bool {
 	return components == allowed
 }
 
+// legacyTestHTTPClient retains owner APIs even when their implementation moves out of the original generated filename.
+func (w projectRenderWorkspace) legacyTestHTTPClient() (bool, error) {
+	declares, err := w.localPackageDeclares(filepath.Dir(testHTTPClientPath), "Client", "Response", "New")
+	if err != nil || declares {
+		return declares, err
+	}
+	info, err := w.stat(testHTTPClientPath)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	source, err := w.readFile(testHTTPClientPath)
+	if err != nil {
+		return false, err
+	}
+	if hasIgnoredGoBuildTag(source) {
+		return false, nil
+	}
+	file, err := parser.ParseFile(token.NewFileSet(), testHTTPClientPath, source, parser.PackageClauseOnly)
+	if err != nil {
+		return false, err
+	}
+	return file.Name.Name != "main", nil
+}
+
 // appTestkitMappings keeps test imports stable as an App's production layout evolves.
 func appTestkitMappings(app project.App) []templateMapping {
 	dir := filepath.Join("internal", "testing", app.Name)
@@ -43,6 +75,9 @@ func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) err
 	for _, app := range apps {
 		if !supportsAppTestkit(p.config, app) {
 			continue
+		}
+		if _, err := p.workspace.legacyTestHTTPClient(); err != nil {
+			return fmt.Errorf("generate App tests: inspect local HTTP client: %w", err)
 		}
 		for _, mapping := range appTestkitMappings(projectlayout.NormalizeApp(app)) {
 			if err := p.validateAppTestkitDestination(mapping.dest); err != nil {

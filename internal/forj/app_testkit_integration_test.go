@@ -97,6 +97,25 @@ func TestLegacyClientImport(t *testing.T) {
 		t.Fatalf("render changed the customized legacy client: %v", err)
 	}
 	run(dir, "go", "test", "./...")
+	// Owners can split the stock client without losing methods promoted through App.
+	renamed := filepath.Join(dir, "internal/testhttp/custom_client.go")
+	if err := os.Rename(filepath.Join(dir, filepath.FromSlash(testHTTPClientPath)), renamed); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		run(dir, forj, "render")
+	}
+	for _, app := range []string{"app", "admin"} {
+		facade, err := os.ReadFile(filepath.Join(dir, "internal/testing", app, "app_generated.go"))
+		if err != nil || !strings.Contains(string(facade), `"example.com/app-testkit/internal/testhttp"`) {
+			t.Fatalf("renamed local client lost %s facade: %v", app, err)
+		}
+	}
+	renamedSource, err := os.ReadFile(renamed)
+	if err != nil || string(renamedSource) != string(legacy) {
+		t.Fatalf("renamed owner source changed: %v", err)
+	}
+	run(dir, "go", "test", "./...")
 	dependencies, err := runAppTestkitCommand(t, dir, env, "go", "list", "-deps", "./cmd/app", "./cmd/admin")
 	if err != nil || strings.Contains(dependencies, "example.com/app-testkit/internal/testhttp") ||
 		strings.Contains(dependencies, "github.com/goforj/goforj/testing/testhttp") ||

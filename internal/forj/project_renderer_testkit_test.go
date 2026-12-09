@@ -144,16 +144,32 @@ func TestAppTestkitClientUpgrade(t *testing.T) {
 	}
 	for _, test := range []struct {
 		name    string
+		source  string
 		content []byte
+		shared  bool
 	}{
-		{name: "fresh"},
+		{name: "fresh", shared: true},
 		{name: "legacy", content: legacy},
 		{name: "edited legacy", content: append(bytes.Clone(legacy), []byte("\n// Owner customization.\n")...)},
 		{name: "owner", content: []byte("package testhttp\n")},
+		{name: "renamed legacy", source: "custom_client.go", content: legacy},
+		{name: "renamed response", source: "custom_response.go", content: []byte("package testhttp\n\ntype Response struct{}\n")},
+		{name: "generator marker", content: []byte("package main\n\nfunc New() {}\n"), shared: true},
+		{name: "renamed generator", source: "generate.go", content: []byte("package main\n\nfunc New() {}\n"), shared: true},
+		{name: "platform API", source: "custom_windows.go", content: []byte("package testhttp\n\ntype Client struct{}\n")},
+		{name: "unrelated production", source: "custom.go", content: []byte("package testhttp\n\nconst OwnerTitle = \"owner\"\n"), shared: true},
+		{name: "tests only", source: "client_test.go", content: []byte("package testhttp\n\ntype Client struct{}\n"), shared: true},
+		{name: "ignored filename", source: "_client.go", content: []byte("package testhttp\n\ntype Client struct{}\n"), shared: true},
+		{name: "invalid ignored marker", content: []byte("//go:build ignore\n\nnot a Go source\n"), shared: true},
+		{name: "ignored marker", content: []byte("//go:build ignore\n\npackage testhttp\n\ntype Client struct{}\n"), shared: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
-			path := filepath.Join(root, filepath.FromSlash(testHTTPClientPath))
+			source := test.source
+			if source == "" {
+				source = "client.go"
+			}
+			path := filepath.Join(root, "internal/testhttp", source)
 			if test.content != nil {
 				writeProjectRendererTestFile(t, path, string(test.content))
 			}
@@ -175,7 +191,7 @@ func TestAppTestkitClientUpgrade(t *testing.T) {
 					t.Fatal(err)
 				}
 				want := "github.com/goforj/goforj/testing/testhttp"
-				if test.content != nil {
+				if !test.shared {
 					want = "example.com/test/internal/testhttp"
 				}
 				if !strings.Contains(string(facade), `"`+want+`"`) {
@@ -195,5 +211,68 @@ func TestAppTestkitClientUpgrade(t *testing.T) {
 				t.Fatalf("render or retirement changed legacy client: %v\n%s", err, data)
 			}
 		})
+	}
+}
+
+// TestAppTestkitRejectsMalformedLocalClientBeforeWrites keeps both render entry points from replacing custom client behavior.
+func TestAppTestkitRejectsMalformedLocalClientBeforeWrites(t *testing.T) {
+	for _, mode := range []string{"full", "incremental", "components"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			components := project.Components{CLI: true, WebAPI: true}
+			config := &project.Config{ProjectName: "Local client", GoModuleName: "example.com/testkit", Render: project.RenderConfig{Components: components}}
+			if err := writeProjectConfig(".goforj.yml", config); err != nil {
+				t.Fatal(err)
+			}
+			writeProjectRendererTestFile(t, "internal/testhttp/custom.go", "package testhttp\n\ntype Client struct{}\n")
+			writeProjectRendererTestFile(t, "internal/testhttp/owner.go", "package testhttp\n\nfunc New(\n")
+			before := openAPIUpgradeSnapshot(t, root)
+			renderer := unitProjectRenderer(t)
+			renderer.config = config
+			renderer.workspace = projectRenderWorkspace{root: root}
+			preflightErr := renderer.validateAppTestkitDestinations([]project.App{project.DefaultApp()})
+			if preflightErr == nil || !strings.Contains(preflightErr.Error(), "inspect local HTTP client") {
+				t.Fatalf("expected client preflight error, got %v", preflightErr)
+			}
+			var err error
+			switch mode {
+			case "full":
+				err = renderer.Render(ComponentRenderInput{renderAll: true})
+			case "incremental":
+				err = renderer.RenderAppOnly(project.DefaultNamedApp("reports"), makeapp.RenderOptions{Components: components, SkipWire: true})
+			case "components":
+				err = renderer.Render(ComponentRenderInput{components: components})
+			}
+			if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), "internal/testhttp/owner.go") {
+				t.Fatalf("expected local source error, got %v", err)
+			}
+			if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
+				t.Fatal("malformed local client render changed the Project")
+			}
+		})
+	}
+}
+
+// TestUnsupportedAppTestkitSkipsLocalClientInspection avoids inspecting unrelated local source when no facade is generated.
+func TestUnsupportedAppTestkitSkipsLocalClientInspection(t *testing.T) {
+	root := t.TempDir()
+	writeProjectRendererTestFile(t, filepath.Join(root, "internal/testhttp/client.go"), "package testhttp\nfunc New(\n")
+	renderer := &ProjectRenderer{workspace: projectRenderWorkspace{root: root}, config: &project.Config{Render: project.RenderConfig{Components: project.Components{CLI: true}}}}
+	if err := renderer.validateAppTestkitDestinations([]project.App{project.DefaultApp()}); err != nil {
+		t.Fatalf("unsupported App inspected unused client: %v", err)
+	}
+}
+
+// TestLegacyClientMarkerDirectoryDoesNotSelectLocalImport rejects a directory masquerading as the original source file.
+func TestLegacyClientMarkerDirectoryDoesNotSelectLocalImport(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "internal/testhttp/client.go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	workspace := projectRenderWorkspace{root: root}
+	local, err := workspace.legacyTestHTTPClient()
+	if err != nil || local {
+		t.Fatalf("directory marker selected local import: %t, %v", local, err)
 	}
 }
