@@ -712,6 +712,7 @@ func TestMakeAppCmdCreatesAppVueStarterKit(t *testing.T) {
 	wantBuild := conventionalDevAppBuildCommand(cfg, portal)
 	wantRun := conventionalDevAppRuntimeCommand(portal)
 	wantSPA := conventionalDevSPAConfig("./cmd/portal/frontend")
+	wantSPA.Vite = true
 	if !ok || devApp.Build == nil || !reflect.DeepEqual(*devApp.Build, wantBuild) ||
 		devApp.Run == nil || !reflect.DeepEqual(*devApp.Run, wantRun) ||
 		!reflect.DeepEqual(devApp.SPAs[generatedFrontendSPAName], wantSPA) {

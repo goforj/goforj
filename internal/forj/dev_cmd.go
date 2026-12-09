@@ -51,6 +51,7 @@ type devRuntimeState struct {
 type processEnvironment map[string]string
 
 type devShellCommandRequest struct {
+	ShowURLs     bool
 	DisplayName  string
 	ShellCommand string
 }
@@ -1528,6 +1529,7 @@ watcherLoop:
 			printDevReadySummary(session.outWriter, session.config, snapshotProcessEnv())
 			session.readyAnnounced = true
 		}
+		frontends := runtime.startViteServers()
 		if startupErr == nil && reconciliationSucceeded {
 			session.startupProgress.emit("startup", "Development startup", "completed", time.Since(session.startupStartedAt).Milliseconds())
 		}
@@ -1703,7 +1705,13 @@ watcherLoop:
 				clearDevStatusLine(session.errWriter)
 				drainRenderSignals(session.renderCh)
 				continue watcherLoop
+			case event := <-frontends.events:
+				frontends.update(event, runtime.controller.outWriter)
 			case req := <-session.commandCh:
+				if req.ShowURLs {
+					frontends.printURLs(runtime.controller.outWriter, session.config)
+					continue
+				}
 				if strings.TrimSpace(req.ShellCommand) == "" {
 					continue
 				}

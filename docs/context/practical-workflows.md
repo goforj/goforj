@@ -158,6 +158,8 @@ It should not own process naming policy or app log prefix semantics beyond watch
 
 The child app/process topology belongs lower in `run` and runtime launch logic.
 
+New Vue and React Apps set `vite: true` under `dev.apps.<app>.spas.frontend`. After the initial build, `forj dev` starts Vite and prints the bound **Frontend (hot reload)** URL beside the Go App URL. Press `u` in the interactive session to show the URLs again. Frontend edits update the browser through Vite. Omit `vite` or set it to `false` to rebuild and embed frontend changes on save. In either mode, `forj build` prepares the production assets.
+
 Structured projects keep all setup in the existing `dev.pre` list. GoForj schedules recognized framework bootstrap work such as Compose startup, database readiness, frontend dependency installation, and generators around the SPA build, App build, and auto-migration boundaries. If every task is recognized, frontend assets settle before the App's single cold-start compile. An arbitrary custom pre-task retains the historical binary-ready ordering, which can require the compatibility rebuild. Schema-dependent generators run after auto-migration and cause a final App rebuild.
 
 For shutdown, `forj dev` owns watcher process orchestration:
