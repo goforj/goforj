@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/goforj/goforj/internal/coredeps"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/version"
@@ -168,16 +169,18 @@ func projectRendererForGoModTest(t *testing.T, module string) *ProjectRenderer {
 
 // TestRendererPinsPublishedFramework exercises the module used by external generated code before tidy resolves its imports.
 func TestRendererPinsPublishedFramework(t *testing.T) {
-	previous := version.Version
-	t.Cleanup(func() { version.Version = previous })
+	previous, dirty := version.Version, version.Dirty
+	version.Dirty = false
+	t.Cleanup(func() { version.Version, version.Dirty = previous, dirty })
 	for _, tc := range []struct{ name, cli, existing, want string }{
 		{"release", "v0.46.0", "", "v0.46.0"},
 		{"prerelease", "v0.46.0-rc.1", "", "v0.46.0-rc.1"},
-		{"published commit", "v0.45.6-0.20261208000000-abcdefabcdef", "", "v0.45.6-0.20261208000000-abcdefabcdef"},
+		{"older commit", "v0.45.6-0.20261208000000-abcdefabcdef", "", coredeps.MakerModuleMinimum},
+		{"older CLI and Project", "v0.45.5", "v0.45.4", coredeps.MakerModuleMinimum},
 		{"upgrade", "v0.46.0", "v0.45.5", "v0.46.0"},
 		{"retain newer", "v0.46.0", "v0.47.0", "v0.47.0"},
-		{"development", "(devel)", "", ""},
-		{"dirty checkout", "v0.45.5+dirty", "", ""},
+		{"development", "(devel)", "", coredeps.MakerModuleMinimum},
+		{"dirty checkout", "v0.45.5+dirty", "", coredeps.MakerModuleMinimum},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			version.Version = tc.cli

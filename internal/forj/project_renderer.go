@@ -37,7 +37,6 @@ import (
 	"github.com/goforj/goforj/internal/resourceenv"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/templates"
-	"github.com/goforj/goforj/version"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
@@ -3320,10 +3319,6 @@ func (p *ProjectRenderer) syncCoreLibrariesInDir(dir string) error {
 		components = project.ProjectComponents(p.config)
 	}
 	modules := coredeps.SyncCoreLibraries(components)
-	// A published CLI and its rendered imports share the same module release.
-	if semver.IsValid(version.Version) && semver.Canonical(version.Version) == version.Version {
-		modules = append(modules, "github.com/goforj/goforj@"+version.Version)
-	}
 	if p.config != nil && p.config.Render.StarterKit == project.StarterKitTemplHTMX {
 		modules = append(modules, "github.com/a-h/templ@"+coredeps.MustVersionFor("github.com/a-h/templ"))
 	}

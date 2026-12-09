@@ -27,7 +27,8 @@ func UsePublishedIntegrationForj(t *testing.T) {
 	root := integrationRepoRoot(t)
 	fixture := t.TempDir()
 	proxy := filepath.Join(fixture, "proxy")
-	const version = "v0.0.0-integration"
+	// The synthetic release must satisfy the minimum framework version used by generated Apps.
+	const version = "v1.0.0-integration"
 	if err := writePublishedForjProxy(root, proxy, version); err != nil {
 		t.Fatal(err)
 	}

@@ -1,6 +1,7 @@
 package coredeps
 
 import (
+	"runtime/debug"
 	"sort"
 
 	"golang.org/x/mod/module"
@@ -242,11 +243,21 @@ var jobsRendererSyncModules = []string{
 // VersionFor returns the framework-pinned version for module when it is known.
 func VersionFor(path string) (string, bool) {
 	pinned, ok := pinnedModuleVersions[path]
-	// A local go build can report a pseudo-version for an unpublished commit. Only release tags override the published minimum.
-	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && !module.IsPseudoVersion(version.Version) && semver.Compare(version.Version, pinned) > 0 {
+	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && semver.Compare(version.Version, pinned) > 0 {
+		if module.IsPseudoVersion(version.Version) {
+			info, _ := debug.ReadBuildInfo()
+			if !isDownloadedFramework(info, version.Version) {
+				return pinned, true
+			}
+		}
 		return version.Version, true
 	}
 	return pinned, ok
+}
+
+// isDownloadedFramework distinguishes an installed module from an unpublished checkout with a VCS-derived pseudo-version.
+func isDownloadedFramework(info *debug.BuildInfo, target string) bool {
+	return info != nil && info.Main.Path == "github.com/goforj/goforj" && info.Main.Version == target && info.Main.Sum != "" && info.Main.Replace == nil
 }
 
 // MustVersionFor returns the framework-pinned version for module and panics when it is unknown.
