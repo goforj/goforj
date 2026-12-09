@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/konghelp"
+	"github.com/goforj/goforj/konghelp"
 	"github.com/goforj/goforj/project"
 )
 

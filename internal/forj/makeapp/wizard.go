@@ -8,7 +8,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/goforj/goforj/internal/konghelp"
+	"github.com/goforj/goforj/konghelp"
 	"github.com/goforj/goforj/project"
 )
 

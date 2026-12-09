@@ -2,6 +2,7 @@ package konghelp
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -271,4 +272,44 @@ func renderTestHelp(t *testing.T, format project.HelpFormat, args []string) stri
 		renderFrameworkFormatter(&out, kong.HelpOptions{}, ctx)
 	}
 	return out.String()
+}
+
+// TestCommandParseErrorPreservesCauseAndExamples verifies shared preboot error guidance and alias lookup.
+func TestCommandParseErrorPreservesCauseAndExamples(t *testing.T) {
+	parser, err := kong.New(&previewCLI{}, kong.Name("tasks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause := errors.New("missing title")
+	for _, test := range []struct {
+		name    string
+		parser  *kong.Kong
+		command string
+		cause   error
+		example string
+	}{
+		{name: "nil error", parser: parser, command: "add"},
+		{name: "nil parser", command: "add", cause: cause},
+		{name: "unknown command", parser: parser, command: "missing", cause: cause},
+		{name: "no examples", parser: parser, command: "list", cause: cause},
+		{name: "command example", parser: parser, command: "add", cause: cause, example: `tasks add "Review PR"`},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got := CommandParseError(test.parser, test.command, test.cause)
+			if !errors.Is(got, test.cause) {
+				t.Fatalf("error %v lost original cause %v", got, test.cause)
+			}
+			if test.example == "" {
+				if got != test.cause {
+					t.Fatalf("error = %v, want unchanged %v", got, test.cause)
+				}
+			} else if !strings.HasSuffix(got.Error(), "\nexample: "+test.example) {
+				t.Fatalf("error = %v, want example %q", got, test.example)
+			}
+		})
+	}
+	parser.Model.Children[0].Aliases = []string{"new"}
+	if got := CommandParseError(parser, "new", cause); !strings.Contains(got.Error(), `tasks add "Review PR"`) {
+		t.Fatalf("alias lost example: %v", got)
+	}
 }

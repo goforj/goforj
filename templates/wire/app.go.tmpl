@@ -40,7 +40,7 @@ import (
 	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
-	"{{.GoModuleName}}/internal/konghelp"
+	"github.com/goforj/goforj/konghelp"
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"

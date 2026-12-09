@@ -627,14 +627,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/monitoring/poll_cmd.go.tmpl",
 				"internal/monitoring/push_trigger_cmd.go.tmpl",
 				"internal/monitoring/test_poll_loop_cmd.go.tmpl",
-				"internal/konghelp/help_doc.go.tmpl",
-				"internal/konghelp/help.go.tmpl",
-				"internal/konghelp/help_framework.go.tmpl",
-				"internal/konghelp/help_external.go.tmpl",
-				"internal/konghelp/help_guided.go.tmpl",
-				"internal/konghelp/help_render.go.tmpl",
-				"internal/konghelp/help_parse_error.go.tmpl",
-				"internal/konghelp/help_preview.go.tmpl",
 				"internal/cmd/default_launch.go.tmpl",
 				"internal/cmd/default_launch_test.go.tmpl",
 				"internal/cmd/env_defaults.go.tmpl",
@@ -4216,7 +4208,7 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 	}
 }
 
-// helpFormatterFunc returns the generated konghelp package function used by Kong.
+// helpFormatterFunc returns the shared konghelp package function used by Kong.
 func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:
@@ -4228,7 +4220,7 @@ func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	}
 }
 
-// helpCommandFunc returns the generated konghelp package function used for standalone preboot command help.
+// helpCommandFunc returns the shared konghelp package function used for standalone preboot command help.
 func helpCommandFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:

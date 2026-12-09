@@ -1,9 +1,13 @@
 package forj
 
 import (
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/goforj/goforj/project"
+	"gopkg.in/yaml.v3"
 )
 
 func TestTemplateDataForAppUsesExternalCLIHelpFormatter(t *testing.T) {
@@ -165,5 +169,70 @@ func TestAppRenderComponentsResolvesDefaultAppDependencies(t *testing.T) {
 	}
 	if config.Render.Components.Cache {
 		t.Fatalf("default App projection mutated persisted components: %#v", config.Render.Components)
+	}
+}
+
+// TestRenderUsesSharedHelpPreservesOwnerSources verifies fresh and repeat renders for every formatter.
+func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
+	for _, format := range []project.HelpFormat{project.HelpFormatFramework, project.HelpFormatExternalCLI, project.HelpFormatGuided} {
+		t.Run(string(format), func(t *testing.T) {
+			root := t.TempDir()
+			config := &project.Config{
+				ProjectName: "Shared Help", GoModuleName: "example.com/shared-help",
+				Render: project.RenderConfig{Components: project.Components{CLI: true}, HelpFormat: format},
+				Apps:   map[string]project.AppConfig{"worker": {Components: project.Components{CLI: true}, HelpFormat: format}},
+			}
+			data, err := yaml.Marshal(config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			writeProjectRendererTestFile(t, filepath.Join(root, ".goforj.yml"), string(data))
+			renderer := unitProjectRenderer(t)
+			input := ComponentRenderInput{renderAll: true, root: root}
+			if err := renderer.Render(input); err != nil {
+				t.Fatal(err)
+			}
+			assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/konghelp"))
+			ownerFiles := map[string]string{
+				"internal/konghelp/help.go":   "package konghelp\n\n// Preview is application-customized legacy help.\nfunc Preview(format string) string { return format }\n",
+				"internal/konghelp/custom.go": "package konghelp\n\n// CustomTitle supplies owner-authored help.\nconst CustomTitle = \"Owner help\"\n",
+				"app/owner_help.go":           "package app\n\nimport \"example.com/shared-help/internal/konghelp\"\n\n// OwnerHelp preserves an application-owned help import.\nvar OwnerHelp = konghelp.Preview(\"owner\")\n",
+			}
+			for path, content := range ownerFiles {
+				writeProjectRendererTestFile(t, filepath.Join(root, path), content)
+			}
+			generated := map[string]string{}
+			for attempt := range 2 {
+				if err := renderer.Render(input); err != nil {
+					t.Fatal(err)
+				}
+				for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
+					source, err := os.ReadFile(filepath.Join(root, path))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !strings.Contains(string(source), "github.com/goforj/goforj/konghelp") || strings.Contains(string(source), "example.com/shared-help/internal/konghelp") {
+						t.Fatalf("%s does not use shared help", path)
+					}
+					if !strings.Contains(string(source), "konghelp."+helpFormatterFunc(format)) {
+						t.Fatalf("%s lost formatter %s", path, format)
+					}
+					if attempt == 0 {
+						generated[path] = string(source)
+					} else if generated[path] != string(source) {
+						t.Fatalf("rerender changed %s", path)
+					}
+				}
+				for path, want := range ownerFiles {
+					got, err := os.ReadFile(filepath.Join(root, path))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if string(got) != want {
+						t.Fatalf("rerender changed owner file %s", path)
+					}
+				}
+			}
+		})
 	}
 }

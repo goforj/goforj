@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/goforj/goforj/internal/konghelp"
+	"github.com/goforj/goforj/konghelp"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/version"
 )
