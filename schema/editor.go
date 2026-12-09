@@ -1,0 +1,380 @@
+// Package schema describes GoForj migrations and renders them for the selected database.
+package schema
+
+import (
+	"encoding/hex"
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+// Migration groups both directions under one application-owned type.
+type Migration interface {
+	// Up describes the forward changes.
+	Up(*Editor)
+	// Down describes the rollback.
+	Down(*Editor)
+}
+
+// Editor records the ordered changes in one migration direction.
+type Editor struct {
+	dialect string
+	steps   []operation
+}
+
+// operation retains identifiers and column definitions until the entire direction is ready to validate.
+type operation struct {
+	kind, table, name string
+	columns           []Column
+	keys              []string
+}
+
+// Column describes a stored value and its constraints.
+type Column struct {
+	name, kind                                         string
+	size                                               int
+	nullable, primary, unique, now, cascade, reference bool
+	value                                              any
+	parent, key                                        string
+}
+
+// ID declares a database-generated integer primary key.
+func ID(name string) Column { return Column{name: name, kind: "id", primary: true} }
+
+// ForeignID declares an integer compatible with ID on each engine.
+func ForeignID(name string) Column { return Column{name: name, kind: "foreignID"} }
+
+// Boolean declares a truth value.
+func Boolean(name string) Column { return Column{name: name, kind: "boolean"} }
+
+// BigInteger stores signed 64-bit counters and identifiers across dialects.
+func BigInteger(name string) Column { return Column{name: name, kind: "bigInteger"} }
+
+// Integer declares a signed integer column.
+func Integer(name string) Column { return Column{name: name, kind: "integer"} }
+
+// String declares a variable-length character column.
+func String(name string, length int) Column { return Column{name: name, kind: "string", size: length} }
+
+// Text declares a variable-length text column.
+func Text(name string) Column { return Column{name: name, kind: "text"} }
+
+// Timestamp declares a timestamp column.
+func Timestamp(name string) Column { return Column{name: name, kind: "timestamp"} }
+
+// Nullable permits NULL values.
+func (c Column) Nullable() Column { c.nullable = true; return c }
+
+// PrimaryKey identifies the row by this column.
+func (c Column) PrimaryKey() Column { c.primary = true; return c }
+
+// Unique requires distinct non-NULL values in this column.
+func (c Column) Unique() Column { c.unique = true; return c }
+
+// Default supplies a string, integer or boolean literal compatible with the column.
+func (c Column) Default(value any) Column { c.value = value; return c }
+
+// CurrentTimestamp evaluates the clock when a row is inserted.
+func (c Column) CurrentTimestamp() Column { c.now = true; return c }
+
+// References requires the value to exist in the specified parent column.
+func (c Column) References(table, key string) Column {
+	c.parent = table
+	c.key = key
+	c.reference = true
+	return c
+}
+
+// CascadeOnDelete deletes referencing rows when the parent is removed.
+func (c Column) CascadeOnDelete() Column { c.cascade = true; return c }
+
+// Dialect identifies the compiler for explicit engine-specific SQL.
+func (s *Editor) Dialect() string { return s.dialect }
+
+// CreateTable creates a table with its columns and foreign keys.
+func (s *Editor) CreateTable(name string, columns ...Column) {
+	s.steps = append(s.steps, operation{kind: "create", table: name, columns: slices.Clone(columns)})
+}
+
+// DropTable removes a table.
+func (s *Editor) DropTable(name string) {
+	s.steps = append(s.steps, operation{kind: "drop", table: name})
+}
+
+// AddColumn adds a column to an existing table.
+func (s *Editor) AddColumn(table string, column Column) {
+	s.steps = append(s.steps, operation{kind: "add", table: table, columns: []Column{column}})
+}
+
+// DropColumn removes a column.
+func (s *Editor) DropColumn(table, name string) {
+	s.steps = append(s.steps, operation{kind: "dropColumn", table: table, name: name})
+}
+
+// Index indexes one or more columns in the given order.
+func (s *Editor) Index(table, name string, columns ...string) {
+	s.steps = append(s.steps, operation{kind: "index", table: table, name: name, keys: slices.Clone(columns)})
+}
+
+// UniqueIndex enforces uniqueness of the indexed column combination.
+func (s *Editor) UniqueIndex(table, name string, columns ...string) {
+	s.steps = append(s.steps, operation{kind: "unique", table: table, name: name, keys: slices.Clone(columns)})
+}
+
+// DropIndex removes a named index from its table.
+func (s *Editor) DropIndex(table, name string) {
+	s.steps = append(s.steps, operation{kind: "dropIndex", table: table, name: name})
+}
+
+// SQL passes one complete statement to the driver, including embedded semicolons.
+func (s *Editor) SQL(statement string) {
+	s.steps = append(s.steps, operation{kind: "sql", name: statement})
+}
+
+// Statements validates and renders one direction before any statement executes.
+func Statements(driver string, direction func(*Editor)) ([]string, error) {
+	s := Editor{dialect: driver}
+	switch driver {
+	case "sqlite3":
+		s.dialect = "sqlite"
+	case "postgresql":
+		s.dialect = "postgres"
+	case "mariadb":
+		s.dialect = "mysql"
+	case "sqlite", "postgres", "mysql":
+	default:
+		return nil, fmt.Errorf("unsupported migration driver %q", driver)
+	}
+	direction(&s)
+	if len(s.steps) == 0 {
+		return nil, fmt.Errorf("empty migration direction")
+	}
+	var statements []string
+	for i, step := range s.steps {
+		sql, err := s.render(step)
+		if err != nil {
+			return nil, fmt.Errorf("operation %d: %w", i+1, err)
+		}
+		statements = append(statements, sql)
+	}
+	return statements, nil
+}
+
+// identifier limits portable names to a length every supported engine preserves.
+var identifier = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z_0-9]{0,62}$`)
+
+// quote protects identifiers that are also SQL keywords.
+func (s *Editor) quote(name string) string {
+	if s.dialect == "mysql" {
+		return "`" + name + "`"
+	}
+	return `"` + name + `"`
+}
+
+// render converts one validated operation to its engine-specific statement.
+func (s *Editor) render(op operation) (string, error) {
+	if op.kind == "sql" {
+		if strings.TrimSpace(op.name) == "" {
+			return "", fmt.Errorf("empty SQL statement")
+		}
+		return op.name, nil
+	}
+	if !identifier.MatchString(op.table) {
+		return "", fmt.Errorf("invalid table %q", op.table)
+	}
+	table := s.quote(op.table)
+	switch op.kind {
+	case "create", "add":
+		if len(op.columns) == 0 {
+			return "", fmt.Errorf("table %s needs columns", op.table)
+		}
+		var defs, refs []string
+		seen := map[string]bool{}
+		for _, c := range op.columns {
+			if seen[strings.ToLower(c.name)] {
+				return "", fmt.Errorf("duplicate column %q", c.name)
+			}
+			seen[strings.ToLower(c.name)] = true
+			def, ref, err := s.column(c)
+			if err != nil {
+				return "", err
+			}
+			if c.unique {
+				indexName := "idx_" + op.table + "_" + c.name
+				if s.dialect == "mysql" && identifier.MatchString(indexName) {
+					refs = append(refs, "UNIQUE KEY "+s.quote(indexName)+" ("+s.quote(c.name)+")")
+				} else {
+					def += " UNIQUE"
+				}
+			}
+			defs = append(defs, def)
+			if ref != "" {
+				constraint := "fk_" + op.table + "_" + c.name
+				if s.dialect == "mysql" && identifier.MatchString(constraint) {
+					ref = "CONSTRAINT " + s.quote(constraint) + " " + ref
+				}
+				refs = append(refs, ref)
+			}
+		}
+		if op.kind == "create" {
+			return "CREATE TABLE " + table + " (" + strings.Join(append(defs, refs...), ", ") + ")", nil
+		}
+		c := op.columns[0]
+		if c.primary || c.reference || c.now || c.unique {
+			return "", fmt.Errorf("adding a key, reference or clock default requires a table migration")
+		}
+		return "ALTER TABLE " + table + " ADD COLUMN " + defs[0], nil
+	case "drop":
+		return "DROP TABLE " + table, nil
+	}
+	if !identifier.MatchString(op.name) {
+		return "", fmt.Errorf("invalid name %q", op.name)
+	}
+	name := s.quote(op.name)
+	switch op.kind {
+	case "dropColumn":
+		return "ALTER TABLE " + table + " DROP COLUMN " + name, nil
+	case "dropIndex":
+		sql := "DROP INDEX " + name
+		if s.dialect == "mysql" {
+			sql += " ON " + table
+		}
+		return sql, nil
+	default:
+		if len(op.keys) == 0 {
+			return "", fmt.Errorf("index %s needs columns", op.name)
+		}
+		keys := make([]string, len(op.keys))
+		for i, key := range op.keys {
+			if !identifier.MatchString(key) {
+				return "", fmt.Errorf("invalid index column %q", key)
+			}
+			keys[i] = s.quote(key)
+		}
+		prefix := "CREATE INDEX "
+		if op.kind == "unique" {
+			prefix = "CREATE UNIQUE INDEX "
+		}
+		return prefix + name + " ON " + table + " (" + strings.Join(keys, ", ") + ")", nil
+	}
+}
+
+// column emits the foreign key as a table constraint so MySQL enforces it.
+func (s *Editor) column(c Column) (string, string, error) {
+	if !identifier.MatchString(c.name) {
+		return "", "", fmt.Errorf("invalid column %q", c.name)
+	}
+	kind := ""
+	switch c.kind {
+	case "id":
+		switch s.dialect {
+		case "mysql":
+			kind = "BIGINT UNSIGNED AUTO_INCREMENT"
+		case "postgres":
+			kind = "BIGSERIAL"
+		default:
+			kind = "INTEGER"
+		}
+	case "foreignID":
+		kind = "BIGINT"
+		if s.dialect == "mysql" {
+			kind += " UNSIGNED"
+		} else if s.dialect == "sqlite" {
+			kind = "INTEGER"
+		}
+	case "string":
+		if c.size < 1 || c.size > 65535 {
+			return "", "", fmt.Errorf("invalid string length %d", c.size)
+		}
+		kind = "VARCHAR(" + strconv.Itoa(c.size) + ")"
+		if s.dialect == "sqlite" {
+			kind = "TEXT"
+		}
+	case "boolean":
+		kind = "BOOLEAN"
+		if s.dialect == "sqlite" {
+			kind = "INTEGER"
+		}
+	case "bigInteger":
+		kind = "BIGINT"
+	case "integer":
+		kind = "INTEGER"
+	case "text":
+		kind = "TEXT"
+	case "timestamp":
+		kind = "TIMESTAMP"
+		if s.dialect == "postgres" {
+			kind = "TIMESTAMPTZ"
+		} else if s.dialect == "sqlite" {
+			kind = "DATETIME"
+		}
+	default:
+		return "", "", fmt.Errorf("invalid column type")
+	}
+	def := s.quote(c.name) + " " + kind
+	if c.nullable && c.primary {
+		return "", "", fmt.Errorf("nullable primary key %q", c.name)
+	}
+	if !c.nullable {
+		def += " NOT NULL"
+	} else {
+		def += " NULL"
+	}
+	if c.primary {
+		def += " PRIMARY KEY"
+		if c.kind == "id" && s.dialect == "sqlite" {
+			def += " AUTOINCREMENT"
+		}
+	}
+	if c.now {
+		if c.kind != "timestamp" || c.value != nil {
+			return "", "", fmt.Errorf("invalid timestamp default on %q", c.name)
+		}
+		def += " DEFAULT CURRENT_TIMESTAMP"
+	}
+	if c.value != nil {
+		switch v := c.value.(type) {
+		case int:
+			if c.kind != "integer" && c.kind != "bigInteger" {
+				return "", "", fmt.Errorf("integer default requires integer column")
+			}
+			def += " DEFAULT " + strconv.Itoa(v)
+		case bool:
+			if c.kind != "boolean" {
+				return "", "", fmt.Errorf("boolean default requires boolean column")
+			}
+			def += " DEFAULT " + strconv.FormatBool(v)
+		case string:
+			if c.kind != "string" && c.kind != "text" {
+				return "", "", fmt.Errorf("literal string default requires a text column")
+			}
+
+			if strings.ContainsRune(v, 0) {
+				return "", "", fmt.Errorf("default contains NUL")
+			}
+			if s.dialect == "mysql" && (strings.Contains(v, "\\") || c.kind == "text") {
+				def += " DEFAULT (CONVERT(X'" + hex.EncodeToString([]byte(v)) + "' USING utf8mb4))"
+			} else {
+				def += " DEFAULT '" + strings.ReplaceAll(v, "'", "''") + "'"
+			}
+		default:
+			return "", "", fmt.Errorf("unsupported default type %T", c.value)
+		}
+	}
+	ref := ""
+	if c.reference {
+		if !identifier.MatchString(c.parent) || !identifier.MatchString(c.key) {
+			return "", "", fmt.Errorf("invalid reference on %q", c.name)
+		}
+		ref = "FOREIGN KEY (" + s.quote(c.name) + ") REFERENCES " + s.quote(c.parent) + " (" + s.quote(c.key) + ")"
+	}
+	if c.cascade {
+		if ref == "" {
+			return "", "", fmt.Errorf("cascade requires reference on %q", c.name)
+		}
+		ref += " ON DELETE CASCADE"
+	}
+	return def, ref, nil
+}

@@ -199,23 +199,23 @@ forj db --connection analytics -- -c "select now()"
 
 GoForj adds the configured connection arguments first, then passes your client arguments through.
 
-## Migrations & Multiple Connections
+## Migrations
 
-Migrations can target multiple connections based on directory structure:
+Run `forj make:migration add_invoice_status` in a Project with an existing `invoices` table. Edit the new `migrations/<timestamp>_add_invoice_status.go` file. The generator supplies the type and registers it with the App. Choose a name ending in a domain term such as `status` or `invoices`. Go reserves filename endings such as `_test.go`, `_linux.go`, and `_arm64.go` for particular builds.
 
+```go
+func (AddInvoiceStatus) Up(s *schema.Editor) {
+	s.AddColumn("invoices", schema.String("status", 32).Default("pending"))
+}
+
+func (AddInvoiceStatus) Down(s *schema.Editor) {
+	s.DropColumn("invoices", "status")
+}
 ```
-migrations/2026_01_01_000001_create_users.sqlite.up.sql        -> default (sqlite)
-migrations/2026_01_01_000001_create_users.mysql.up.sql         -> default (mysql)
-migrations/analytics/2026_01_01_000001_add_events.postgres.up.sql -> analytics (postgres)
-```
 
-Rules:
+Run `forj migrate --dry-run` to preview the SQL for the active connection. Run `forj migrate` to apply it and `forj migrate:rollback` to reverse the last change. Each call to `s.SQL` sends one complete statement to the driver. Use `s.Dialect()` when raw SQL differs between SQLite, PostgreSQL, and MySQL. MariaDB uses the MySQL dialect.
 
-- Root migration directory targets the default connection.
-- Subfolders map to named connections (e.g. `analytics` -> `DB_ANALYTICS_*`).
-- Driver-specific files are generated from `DB_SUPPORTED_DRIVERS`. If that env var is unset, generation falls back to the currently active `DB_DRIVER` and `DB_<NAME>_DRIVER` values.
-- If a runtime connection selects a driver that is not listed in `DB_SUPPORTED_DRIVERS`, generation fails fast with a validation error.
-- Each connection maintains its own `migrations` table within that database.
+For a named connection, use `forj make:migration add_invoice_status --connection analytics` and `forj migrate --connection analytics`. In a multi-App Project, `forj billing make:migration add_invoice_status --connection analytics` writes to `migrations/billing/analytics/`. Each connection keeps its own history table.
 
 ## Testing Notes
 

@@ -1,0 +1,242 @@
+package migrationfile
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// TestCreateCommentsBothDirections keeps the paired examples visible in each new migration.
+func TestCreateCommentsBothDirections(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "migrations")
+	path, err := Create(root, "example.com/shop", "app", "default", "2026_01_01_000001_create_orders", "CreateOrders", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, example := range []string{
+		`func (CreateOrders) Up(s *schema.Editor) {
+	// Add the schema changes to apply when this migration runs.
+	// s.CreateTable("widgets", schema.ID("id"))
+}`,
+		`func (CreateOrders) Down(s *schema.Editor) {
+	// Undo the changes from Up in reverse order.
+	// s.DropTable("widgets")
+}`,
+	} {
+		if !strings.Contains(string(source), example) {
+			t.Fatalf("generated migration omitted guidance:\n%s", source)
+		}
+	}
+}
+
+// TestPlainMigrationNames keeps helper and test files out of generated catalogs.
+func TestPlainMigrationNames(t *testing.T) {
+	const id = "2026_01_01_000001_add_users"
+	root := filepath.Join(t.TempDir(), "migrations")
+	for _, suffix := range []string{"_test", "_linux", "_amd64"} {
+		path, err := Create(root, "example.com/app", "app", "default", id+suffix, "AddUsers", false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := ID(filepath.Base(path)); !ok || got != id+suffix || filepath.Base(path) != id+suffix+"_.go" {
+			t.Fatal(path, got, ok)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path, err := Create(root, "example.com/app", "app", "default", id, "AddUsers", false)
+	if err != nil || filepath.Base(path) != id+".go" {
+		t.Fatal(path, err)
+	}
+	for _, name := range []string{"migrations.go", "helper.go", id + "_test.go"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("package migrations"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Sync(root, "example.com/app"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "migration_catalog_gen.go"))
+	if err != nil || !strings.Contains(string(data), id+".go") {
+		t.Fatal(string(data), err)
+	}
+}
+
+// TestCatalogTracksStreams verifies move, removal, duplicate detection and deterministic regeneration.
+func TestCatalogTracksStreams(t *testing.T) {
+	root := t.TempDir()
+	const module = "example.com/app"
+	const id = "2026_01_01_000001_add_status"
+	if err := os.WriteFile(filepath.Join(root, "migrations.go"), []byte("package migrations"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	path, err := Create(root, module, "app", "default", id, "AddStatus", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Create(root, module, "app", "default", id, "AddStatus", false); err == nil {
+		t.Fatal("overwrote existing source")
+	}
+	if _, err := Create(root, module, "app", "default", "2026_01_02_000001_add_status", "AddStatus", false); err == nil {
+		t.Fatal("duplicate type compiled")
+	}
+	for _, name := range []string{"../bad", "x/y", "."} {
+		if _, err := Create(root, module, "app", name, id, "AddStatus", false); err == nil {
+			t.Fatal(name)
+		}
+	}
+	dir := filepath.Join(root, "app", "default")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path, filepath.Join(dir, filepath.Base(path))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Create(root, module, "billing", "archive", id, "AddStatus", true); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, "migration_catalog_gen.go")
+	before, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{module + "/migrations/app/default", module + "/migrations/billing/archive", `registerTyped("billing", "archive"`} {
+		if !strings.Contains(string(before), want) {
+			t.Fatal(string(before))
+		}
+	}
+	if err := Sync(root, module); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := os.ReadFile(file)
+	if string(before) != string(after) {
+		t.Fatal("unstable catalog")
+	}
+	for _, d := range []string{"app", "billing"} {
+		if err := os.RemoveAll(filepath.Join(root, d)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := Sync(root, module); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatal("stale catalog", err)
+	}
+}
+
+// TestCatalogRejectsMalformedSources covers files edited or added outside the generator.
+func TestCatalogRejectsMalformedSources(t *testing.T) {
+	for _, tc := range []struct{ path, source string }{
+		{"2026_01_01_000000_x_linux.go", "package migrations"},
+		{"nested/too/deep/2026_01_01_000000_x.go", "package migrations"},
+		{"bad dir/2026_01_01_000000_x.go", "package migrations"},
+		{"2026_01_01_000000_x.go", "bad Go"},
+		{"2026_01_01_000000_x.go", "package migrations"},
+		{"2026_01_01_000000_x.go", "package migrations; type x struct{};func(x)Up(){}"},
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "migrations.go"), nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+		f := filepath.Join(root, tc.path)
+		if err := os.MkdirAll(filepath.Dir(f), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(f, []byte(tc.source), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := Sync(root, "example.com/app"); err == nil {
+			t.Fatalf("accepted %s: %s", tc.path, tc.source)
+		}
+	}
+}
+
+// TestConcurrentCreateAndRemove retains both sources when separate maker processes refresh the catalog.
+func TestConcurrentCreateAndRemove(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "migrations")
+	if err := os.Mkdir(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "migrations.go"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 2)
+	for _, name := range []string{"First", "Second"} {
+		go func() {
+			_, err := Create(root, "example.com/app", "app", "default", "2026_01_01_000000_"+strings.ToLower(name), name, false)
+			errs <- err
+		}()
+	}
+	for range 2 {
+		if err := <-errs; err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := filepath.Join(root, "migration_catalog_gen.go")
+	b, err := os.ReadFile(file)
+	if err != nil || !strings.Contains(string(b), "&First{}") || !strings.Contains(string(b), "&Second{}") {
+		t.Fatal(string(b), err)
+	}
+	for _, preview := range []bool{true, false} {
+		paths, err := Remove(root, "example.com/app", root, "first", preview)
+		if err != nil || len(paths) != 1 {
+			t.Fatal(paths, err)
+		}
+		b, err = os.ReadFile(file)
+		if err != nil || strings.Contains(string(b), "&First{}") != preview {
+			t.Fatal(string(b), err)
+		}
+	}
+	if _, err := Remove(root, "example.com/app", filepath.Dir(root), "second", false); err == nil {
+		t.Fatal("removed outside migration tree")
+	}
+	broken := filepath.Join(root, "2026_01_01_000000_broken.go")
+	if err := os.WriteFile(broken, []byte("broken Go"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Remove(root, "example.com/app", root, "second", false); err == nil {
+		t.Fatal("failed catalog was published")
+	}
+	if _, err := os.Stat(filepath.Join(root, "2026_01_01_000000_second.go")); err != nil {
+		t.Fatal("source lost during failed removal", err)
+	}
+}
+
+// TestRemoveMatchesCompleteName protects migrations whose name ends with the requested name.
+func TestRemoveMatchesCompleteName(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "migrations")
+	if err := os.Mkdir(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	remove := []string{"2026_01_01_000001_users.go"}
+	keep := []string{"users.up.sql", "001_users.mysql.down.sql", "users.go", "001_users.go", "2026_01_01_000002_users_test.go", "002_drop_users.up.sql", "2026_01_01_000002_create_users.go"}
+	for _, file := range append(remove, keep...) {
+		if err := os.WriteFile(filepath.Join(root, file), []byte("source"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, preview := range []bool{true, false} {
+		paths, err := Remove(root, "example.com/project", root, "users", preview)
+		if err != nil || len(paths) != len(remove) {
+			t.Fatal(paths, err)
+		}
+		for _, file := range remove {
+			_, err := os.Stat(filepath.Join(root, file))
+			if (preview && err != nil) || (!preview && !os.IsNotExist(err)) {
+				t.Fatal(file, err)
+			}
+		}
+	}
+	for _, file := range keep {
+		if data, err := os.ReadFile(filepath.Join(root, file)); err != nil || string(data) != "source" {
+			t.Fatal(file, err)
+		}
+	}
+}

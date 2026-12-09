@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -92,16 +93,20 @@ func TestMakeAppMultiAppRuntimeSmoke(t *testing.T) {
 func TestMakeAppMultiAppSQLiteMigrationsSmoke(t *testing.T) {
 	projectDir := t.TempDir()
 	renderMakeAppMigrationSmokeProject(t, projectDir)
+	writeTypedSmokeMigration(t, projectDir, "app", "app_widgets")
 	runMakeAppSmokeForj(t, projectDir, "make:app", "billing", "--components", "web-api,database-sqlite")
 	runMakeAppSmokeForj(t, projectDir, "make:app", "reporting", "--components", "web-api,database-sqlite")
-	writeMakeAppSmokeMigration(t, projectDir, "app", "app_widgets")
-	writeMakeAppSmokeMigration(t, projectDir, "billing", "billing_widgets")
-	writeMakeAppSmokeMigration(t, projectDir, "reporting", "reporting_widgets")
+	writeTypedSmokeMigration(t, projectDir, "billing", "billing_widgets")
+	writeTypedSmokeMigration(t, projectDir, "reporting", "reporting_widgets")
 	buildMultiAppRuntimeBinaries(t, projectDir, []multiAppRuntimeSpec{
 		{name: "app", packagePath: "./cmd/app"},
 		{name: "billing", packagePath: "./cmd/billing"},
 		{name: "reporting", packagePath: "./cmd/reporting"},
 	})
+
+	if err := os.Rename(filepath.Join(projectDir, "migrations"), filepath.Join(t.TempDir(), "sources")); err != nil {
+		t.Fatal(err)
+	}
 
 	runMakeAppSmokeBinary(t, projectDir, "app", "migrate")
 	runMakeAppSmokeBinary(t, projectDir, "billing", "migrate")
@@ -193,21 +198,28 @@ func runMakeAppSmokeBinary(t *testing.T, projectDir string, appName string, args
 	return out.String()
 }
 
-// writeMakeAppSmokeMigration writes real SQL into the app migration layout that generated apps embed.
-func writeMakeAppSmokeMigration(t *testing.T, projectDir string, appName string, table string) {
+// writeTypedSmokeMigration edits a scaffold through the same files an App owner uses.
+func writeTypedSmokeMigration(t *testing.T, root, app, table string) {
 	t.Helper()
-	dir := filepath.Join(projectDir, "migrations", appName, "default")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("create migration dir %s: %v", dir, err)
+	dir := filepath.Join(root, "migrations")
+	args := []string{"make:migration", "create_" + table, "--no-open"}
+	if app != "app" {
+		args = append([]string{app}, args...)
+		dir = filepath.Join(dir, app, "default")
 	}
-	base := filepath.Join(dir, "2026_06_10_000001_create_"+table)
-	up := "CREATE TABLE " + table + " (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);\n"
-	down := "DROP TABLE " + table + ";\n"
-	if err := os.WriteFile(base+".up.sql", []byte(up), 0o644); err != nil {
-		t.Fatalf("write up migration: %v", err)
+	runMakeAppSmokeForj(t, root, args...)
+	files, err := filepath.Glob(filepath.Join(dir, "*_create_"+table+".go"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
 	}
-	if err := os.WriteFile(base+".down.sql", []byte(down), 0o644); err != nil {
-		t.Fatalf("write down migration: %v", err)
+	source, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(source), "Up(s *schema.Editor) {", "Up(s *schema.Editor) {\n\ts.CreateTable("+strconv.Quote(table)+", schema.ID(\"id\"))", 1)
+	text = strings.Replace(text, "Down(s *schema.Editor) {", "Down(s *schema.Editor) {\n\ts.DropTable("+strconv.Quote(table)+")", 1)
+	if err := os.WriteFile(files[0], []byte(text), 0644); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -840,7 +840,7 @@ func TestMakeAppCmdRemovesNamedApp(t *testing.T) {
 	writeMakeAppTestFile(t, filepath.Join("cmd", "billing", "frontend", "dist", "index.html"), "<html></html>\n")
 	writeMakeAppTestFile(t, filepath.Join("app", "billing", "root_cmd.go"), "package billingapp\n")
 	writeMakeAppTestFile(t, filepath.Join("bin", "billing"), "binary\n")
-	writeMakeAppTestFile(t, filepath.Join("migrations", "billing", "default", "001_create_widgets.up.sql"), "-- user migration\n")
+	writeMakeAppTestFile(t, filepath.Join("migrations", "billing", "default", "2026_01_01_000001_create_widgets.go"), "-- user migration\n")
 	writeMakeAppTestFile(t, ".env", strings.Join([]string{
 		"APP_NAME=TestApp",
 		"",
@@ -880,7 +880,7 @@ func TestMakeAppCmdRemovesNamedApp(t *testing.T) {
 	}
 	for _, path := range []string{
 		filepath.Join("cmd", "billing", "custom.go"),
-		filepath.Join("migrations", "billing", "default", "001_create_widgets.up.sql"),
+		filepath.Join("migrations", "billing", "default", "2026_01_01_000001_create_widgets.go"),
 	} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("expected %s to remain: %v", path, err)

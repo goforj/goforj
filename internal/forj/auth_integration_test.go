@@ -153,10 +153,8 @@ func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabl
 		filepath.Join(projectDir, "internal", "auth", "oauth_provider_google.go"),
 		filepath.Join(projectDir, "internal", "auth", "oauth_provider_microsoft.go"),
 		filepath.Join(projectDir, "internal", "auth", "oauth_integration_test.go"),
-		filepath.Join(projectDir, "migrations", fmt.Sprintf("2026_04_09_000006_auth_identities.%s.up.sql", driver)),
-		filepath.Join(projectDir, "migrations", fmt.Sprintf("2026_04_09_000006_auth_identities.%s.down.sql", driver)),
-		filepath.Join(projectDir, "migrations", fmt.Sprintf("2026_04_09_000007_auth_oauth_states.%s.up.sql", driver)),
-		filepath.Join(projectDir, "migrations", fmt.Sprintf("2026_04_09_000007_auth_oauth_states.%s.down.sql", driver)),
+		filepath.Join(projectDir, "migrations", "2026_04_09_000006_auth_identities.go"),
+		filepath.Join(projectDir, "migrations", "2026_04_09_000007_auth_oauth_states.go"),
 	}
 	for _, path := range requiredFiles {
 		_, statErr := os.Stat(path)

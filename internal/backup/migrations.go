@@ -1,28 +1,43 @@
 package backup
 
 import (
-	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/goforj/goforj/schema/migrationfile"
 )
 
-// MigrationNames returns the ordered SQL migration identities in a project directory.
+// MigrationNames returns the ordered migration identities in a project directory.
 func MigrationNames(root string) ([]string, error) {
-	entries, err := os.ReadDir(filepath.Join(root, "migrations"))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read migrations: %w", err)
+	dir := filepath.Join(root, "migrations")
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return nil, nil
 	}
-	names := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".up.sql") {
-			continue
+	var names []string
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
 		}
-		names = append(names, strings.TrimSuffix(entry.Name(), ".up.sql"))
+		id, typed := migrationfile.ID(entry.Name())
+		if entry.IsDir() || !typed {
+			return nil
+		}
+		rel, err := filepath.Rel(filepath.Join(root, "migrations"), path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(filepath.Join(filepath.Dir(rel), id))
+		if strings.HasPrefix(rel, "app/") {
+			rel = strings.TrimPrefix(strings.TrimPrefix(rel, "app/"), "default/")
+		}
+		names = append(names, rel)
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	sort.Strings(names)
 	return names, nil

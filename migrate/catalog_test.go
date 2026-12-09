@@ -1,0 +1,77 @@
+package migrate
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/glebarez/sqlite"
+	"github.com/goforj/goforj/schema"
+	"gorm.io/gorm"
+)
+
+// addStatus represents a new migration added to an upgraded Project.
+type addStatus struct{}
+
+// Up modifies the table created by a historical SQL migration.
+func (addStatus) Up(s *schema.Editor) {
+	s.AddColumn("invoices", schema.String("status", 16).Default("open"))
+}
+
+// Down preserves historical data when rolling back the typed change.
+func (addStatus) Down(s *schema.Editor) { s.DropColumn("invoices", "status") }
+
+// TestUpgradeRetainsAppliedNames verifies ported migrations respect existing history and data.
+func TestUpgradeRetainsAppliedNames(t *testing.T) {
+	cat := Catalog{Typed("app", "default", "001", "001.go", addStatus{}), Typed("app", "default", "003", "003.go", addStatus{}), Typed("billing", "archive", "001", "001.go", addStatus{})}
+	if all := cat.Plan("app", "", true); len(all) != 2 || all[1].DatabaseConnection != "billing_archive" {
+		t.Fatal(all)
+	}
+	if billing := cat.ForApp("billing"); len(billing) != 1 || billing[0].Connection != "archive" {
+		t.Fatal(billing)
+	}
+	stream := cat.Plan("app", "default", false)[0]
+	changes, err := cat.Select(stream)
+	if err != nil || len(changes) != 2 {
+		t.Fatal(changes, err)
+	}
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "app.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	for _, sql := range []string{"CREATE TABLE migrations(id INTEGER PRIMARY KEY, name TEXT UNIQUE, applied_at DATETIME)", "INSERT INTO migrations(name) VALUES ('001')", "CREATE TABLE invoices(id INTEGER PRIMARY KEY)", "INSERT INTO invoices VALUES(1)"} {
+		if err := db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	preview, err := Run(t.Context(), db, changes, Options{Preview: true})
+	if err != nil || len(preview) != 1 || db.Migrator().HasColumn("migrations", "source_path") {
+		t.Fatal(preview, err)
+	}
+	r, err := Run(t.Context(), db, changes, Options{})
+	if err != nil || len(r) != 1 {
+		t.Fatal(r, err)
+	}
+	var count int
+	if err := db.Raw("SELECT COUNT(*) FROM invoices WHERE id IN (1,2) AND status='open'").Scan(&count).Error; err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	r, err = Run(t.Context(), db, changes, Options{Rollback: true, Step: 1})
+	if err != nil || len(r) != 1 || r[0].Name != "003" || db.Migrator().HasColumn("invoices", "status") {
+		t.Fatal(r, err)
+	}
+	if err := db.Raw("SELECT COUNT(*) FROM migrations").Scan(&count).Error; err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	overlap := append(cat, Typed("app", "default", "001", "001.go", addStatus{}))
+	for _, selector := range []Stream{stream, {}, {App: " APP ", Connection: "DEFAULT"}} {
+		if _, err := overlap.Select(selector); err == nil || !strings.Contains(err.Error(), "duplicate") {
+			t.Fatalf("conflicting migrations accepted for %+v: %v", selector, err)
+		}
+	}
+}

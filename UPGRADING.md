@@ -6,6 +6,10 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 ## Unreleased
 
+### Go migrations
+
+Port each SQL migration pair to one timestamped Go file before upgrading database-backed Projects. Keep its history name and both directions. Follow the [migration upgrade guide](docs/upgrades/migrations.md).
+
 ### Built-in make commands
 
 New Apps import the built-in generators from the framework. The selected App still owns the generated controllers, commands, models, and registrations. Commands such as `forj admin make:controller invoices` and their flags work as before.

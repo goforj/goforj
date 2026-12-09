@@ -29,7 +29,7 @@ func (inventory *frameworkRenderInventory) record(destination, template string, 
 	if strings.HasPrefix(template, "starter-kits/") || strings.HasPrefix(template, "demo/frontend/") || strings.HasPrefix(template, "gopher_eats/") {
 		ownership = "seed"
 	}
-	if strings.HasPrefix(destination, "migrations/") && isMigrationSQLFile(destination) {
+	if strings.HasPrefix(destination, "migrations/") && isMigrationFile(destination) {
 		ownership = "migration"
 	}
 	inventory.artifacts[destination] = projectupgrade.Artifact{Path: destination, Ownership: ownership, Template: template, Mode: uint32(mode.Perm())}

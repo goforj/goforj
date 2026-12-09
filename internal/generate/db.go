@@ -49,6 +49,7 @@ var dbRootKeys = []string{
 	"HOST",
 	"DATABASE",
 	"SQLITE_DATABASE",
+	"SQLITE_FOREIGN_KEYS",
 	"USERNAME",
 	"PASSWORD",
 	"PORT",

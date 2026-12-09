@@ -224,6 +224,43 @@ func TestBuildDSNNamedSQLiteDefaultsDatabasePath(t *testing.T) {
 	}
 }
 
+// TestSQLitePoolEnforcesConfiguredForeignKeys checks the setting on distinct pooled connections.
+func TestSQLitePoolEnforcesConfiguredForeignKeys(t *testing.T) {
+	if !databaseDriverCompiled("sqlite") {
+		t.Skip("SQLite is not compiled")
+	}
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_DSN", "")
+	t.Setenv("DB_SQLITE_DATABASE", filepath.Join(t.TempDir(), "db.sqlite"))
+	t.Setenv("DB_SQLITE_FOREIGN_KEYS", "true")
+	var conns Connections
+	db, err := conns.openConnection("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	pool.SetMaxOpenConns(2)
+	for range 2 {
+		conn, err := pool.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		var enabled int
+		if err := conn.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
+			t.Fatal(enabled, err)
+		}
+	}
+	t.Setenv("DB_SQLITE_FOREIGN_KEYS", "invalid")
+	if _, err := conns.openConnection("default"); err == nil {
+		t.Fatal("invalid SQLite enforcement setting accepted")
+	}
+}
+
 func TestGetIntEnv(t *testing.T) {
 	t.Setenv("DB_ANALYTICS_MAX_IDLE_CONNECTIONS", "5")
 	if got := getIntEnv("analytics", "MAX_IDLE_CONNECTIONS"); got != 5 {

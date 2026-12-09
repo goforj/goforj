@@ -938,23 +938,19 @@ func TestExpandDefaultMigrationsForNamedApps(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(originalWD) }()
 
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "reporting", "2026_01_02_000001_create_reports.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "reporting", "2026_01_02_000001_create_reports.down.sql"), "-- down\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.go"), "package migrations\ntype Change struct{}\nfunc (Change) Up() {}\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "reporting", "2026_01_02_000001_create_reports.go"), "package migrations\ntype Change struct{}\nfunc (Change) Up() {}\n")
 	writeProjectRendererTestFile(t, filepath.Join("migrations", "migrations.go"), "package migrations\n")
 
-	renderer := projectRendererForTest(t, nil)
+	renderer := projectRendererForTest(t, &project.Config{GoModuleName: "example.test/app"})
 	if err := renderer.expandDefaultMigrationsForNamedApps(); err != nil {
 		t.Fatalf("expand migrations: %v", err)
 	}
 
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.down.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "reporting", "2026_01_02_000001_create_reports.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "reporting", "2026_01_02_000001_create_reports.down.sql"))
+	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.go"))
+	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "reporting", "2026_01_02_000001_create_reports.go"))
 	assertProjectRendererTestFile(t, filepath.Join("migrations", "migrations.go"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"))
+	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_users.go"))
 	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "reporting"))
 }
 
@@ -987,10 +983,8 @@ func TestRenderExpandsDefaultMigrationsWhenNamedAppExists(t *testing.T) {
 		t.Fatalf("write .goforj.yml: %v", err)
 	}
 
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "analytics", "2026_01_02_000001_create_reports.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "analytics", "2026_01_02_000001_create_reports.down.sql"), "-- down\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.go"), "package migrations\ntype Change struct{}\nfunc (Change) Up() {}\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "analytics", "2026_01_02_000001_create_reports.go"), "package migrations\ntype Change struct{}\nfunc (Change) Up() {}\n")
 	writeProjectRendererTestFile(t, filepath.Join("app", "billing", "root_cmd.go"), "package billingapp\n")
 
 	renderer := unitProjectRenderer(t)
@@ -998,11 +992,9 @@ func TestRenderExpandsDefaultMigrationsWhenNamedAppExists(t *testing.T) {
 		t.Fatalf("render: %v", err)
 	}
 
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.down.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.down.sql"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"))
+	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.go"))
+	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.go"))
+	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_users.go"))
 	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "analytics"))
 }
 

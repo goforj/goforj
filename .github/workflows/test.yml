@@ -406,15 +406,16 @@ jobs:
   integration:
     name: integration
     if: ${{ always() }}
-    needs: integration-shards
+    needs: [integration-shards, migration-editor]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
         env:
           SHARD_RESULT: ${{ needs.integration-shards.result }}
+          EDITOR_RESULT: ${{ needs.migration-editor.result }}
         run: |
-          if [ "$SHARD_RESULT" != "success" ]; then
-            echo "One or more integration shards failed: $SHARD_RESULT"
+          if [ "$SHARD_RESULT" != "success" ] || [ "$EDITOR_RESULT" != "success" ]; then
+            echo "One or more integration shards failed: $SHARD_RESULT, migration editor: $EDITOR_RESULT"
             exit 1
           fi
 
@@ -451,6 +452,20 @@ jobs:
         env:
           FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/forj
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration framework --framework-profile=lighthouse -v'
+
+  migration-editor:
+    name: migration editor / ${{ matrix.engine }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [sqlite, postgres, mysql, mariadb]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: go test -C integration -tags=integration_migrations . -run '^TestMigrationContract$/^${{ matrix.engine }}$' -count=1 -timeout=6m -v
 
   backup-integration:
     name: backup and restore integration

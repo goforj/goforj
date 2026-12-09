@@ -36,6 +36,7 @@ import (
 	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/internal/resourceenv"
 	"github.com/goforj/goforj/project"
+	"github.com/goforj/goforj/schema/migrationfile"
 	"github.com/goforj/goforj/templates"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
@@ -968,38 +969,13 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 						return err
 					}
 				}
-				return p.writeTemplateMappingsOnce([]templateMapping{
-					mapTemplate("migrations/2026_04_09_000001_auth_users.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.sqlite.down.sql.tmpl"),
-				})
+				return p.seedTypedMigrations(
+					"migrations/builtin/2026_04_09_000001_auth_users.go",
+					"migrations/builtin/2026_04_09_000002_auth_sessions.go",
+					"migrations/builtin/2026_04_09_000003_auth_password_resets.go",
+					"migrations/builtin/2026_04_09_000004_auth_login_attempts.go",
+					"migrations/builtin/2026_04_09_000005_auth_email_verifications.go",
+				)
 			},
 		},
 		{
@@ -1016,20 +992,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/auth/oauth_state.go.tmpl",
 			},
 			action: func() error {
-				return p.writeTemplateMappingsOnce([]templateMapping{
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.sqlite.down.sql.tmpl"),
-				})
+				return p.seedTypedMigrations(
+					"migrations/builtin/2026_04_09_000006_auth_identities.go",
+					"migrations/builtin/2026_04_09_000007_auth_oauth_states.go",
+				)
 			},
 		},
 		{
@@ -1042,12 +1008,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 
 				includeDemoInternal := func(tmpl string) bool {
 					if p.config.Render.Components.Jobs {
-						return !strings.HasPrefix(filepath.ToSlash(tmpl), "demo/internal/migrations/")
+						return true
 					}
 					s := filepath.ToSlash(tmpl)
-					if strings.HasPrefix(s, "demo/internal/migrations/") {
-						return false
-					}
 					if strings.HasPrefix(s, "demo/internal/alerts/") {
 						return false
 					}
@@ -1062,10 +1025,25 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				if err := p.writeTemplatesUnder("demo/internal", "internal", includeDemoInternal); err != nil {
 					return err
 				}
-				if err := p.writeTemplatesUnder("demo/internal/migrations", "migrations", nil); err != nil {
-					return err
-				}
-				return nil
+				return p.seedTypedMigrations(
+					"migrations/builtin/2026_02_06_000001_monitors_table.go",
+					"migrations/builtin/2026_02_06_000002_monitor_checks_table.go",
+					"migrations/builtin/2026_02_06_000003_incidents_table.go",
+					"migrations/builtin/2026_02_06_000004_seed_monitors.go",
+					"migrations/builtin/2026_02_09_000005_stable_defaults.go",
+					"migrations/builtin/2026_02_10_000006_enable_push_monitor.go",
+					"migrations/builtin/2026_02_10_000007_monitor_target_columns.go",
+					"migrations/builtin/2026_02_10_000008_app_settings_table.go",
+					"migrations/builtin/2026_02_10_000009_notification_channels_table.go",
+					"migrations/builtin/2026_02_11_000010_monitor_notification_channels.go",
+					"migrations/builtin/2026_02_11_000011_notification_channel_uniqueness.go",
+					"migrations/builtin/2026_02_11_000012_monitor_alert_policy_columns.go",
+					"migrations/builtin/2026_02_11_000013_incident_open_uniqueness.go",
+					"migrations/builtin/2026_02_11_000014_alert_dispatch_events.go",
+					"migrations/builtin/2026_02_11_000015_monitor_check_rollups.go",
+					"migrations/builtin/2026_02_11_000016_monitor_timeout_sanity.go",
+					"migrations/builtin/2026_04_08_000017_monitor_maintenance_windows_.go",
+				)
 			},
 		},
 		{
@@ -1217,6 +1195,12 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	}
 	if p.inspection != nil {
 		return nil
+	}
+
+	if projectComponents.HasDatabase() {
+		if err := migrationfile.Sync(filepath.Join(p.workspace.root, "migrations"), p.config.GoModuleName); err != nil {
+			return err
+		}
 	}
 
 	// Run go mod tidy to ensure all dependencies are downloaded
@@ -2889,19 +2873,22 @@ func (p *ProjectRenderer) expandDefaultMigrationsForNamedApps() error {
 			if shouldSkipMigrationExpansionDir(name) {
 				continue
 			}
-			if err := p.workspace.moveDirectMigrationSQLFiles(source, filepath.Join(root, "app", name)); err != nil {
+			if err := p.workspace.moveDirectMigrationFiles(source, filepath.Join(root, "app", name)); err != nil {
 				return err
 			}
 			continue
 		}
-		if !isMigrationSQLFile(name) {
+		if !isMigrationFile(name) {
 			continue
 		}
 		if err := p.workspace.moveMigrationFile(source, filepath.Join(root, "app", "default", name)); err != nil {
 			return err
 		}
 	}
-	return nil
+	if p.inspection != nil {
+		return nil
+	}
+	return migrationfile.Sync(p.workspace.path("migrations"), p.config.GoModuleName)
 }
 
 // shouldSkipMigrationExpansionDir preserves metadata and already-expanded app directories.
@@ -2909,15 +2896,15 @@ func shouldSkipMigrationExpansionDir(name string) bool {
 	return name == ".goforj" || name == "app" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
 }
 
-// moveDirectMigrationSQLFiles moves only legacy direct SQL files within one project workspace and leaves nested app layouts alone.
-func (w projectRenderWorkspace) moveDirectMigrationSQLFiles(sourceDir, destDir string) error {
+// moveDirectMigrationFiles moves direct migration files within one project workspace and leaves nested app layouts alone.
+func (w projectRenderWorkspace) moveDirectMigrationFiles(sourceDir, destDir string) error {
 	entries, err := w.readDir(sourceDir)
 	if err != nil {
 		return err
 	}
 	moved := false
 	for _, entry := range entries {
-		if entry.IsDir() || !isMigrationSQLFile(entry.Name()) {
+		if entry.IsDir() || !isMigrationFile(entry.Name()) {
 			continue
 		}
 		if err := w.moveMigrationFile(filepath.Join(sourceDir, entry.Name()), filepath.Join(destDir, entry.Name())); err != nil {
@@ -2976,9 +2963,10 @@ func (w projectRenderWorkspace) filesHaveSameContent(left, right string) (bool, 
 	return bytes.Equal(leftBytes, rightBytes), nil
 }
 
-// isMigrationSQLFile reports whether a file belongs to a generated SQL migration pair.
-func isMigrationSQLFile(name string) bool {
-	return strings.HasSuffix(name, ".up.sql") || strings.HasSuffix(name, ".down.sql")
+// isMigrationFile reports whether a file belongs to a SQL pair or a typed migration.
+func isMigrationFile(name string) bool {
+	_, typed := migrationfile.ID(filepath.Base(name))
+	return typed
 }
 
 // renderApp writes the app entrypoint, composition files, and app-local Wire graph.
@@ -4549,6 +4537,24 @@ func (p *ProjectRenderer) writeTemplatesOnce(tmpls []string) error {
 		}
 
 		if err := p.renderTemplateFileWithAtomicWrite(dest, path, p.config, false, 0o644, "seed"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// seedTypedMigrations preserves the existing owner of a migration across re-renders and layout changes.
+func (p *ProjectRenderer) seedTypedMigrations(paths ...string) error {
+	for _, path := range paths {
+		name := filepath.Base(path)
+		expanded, err := p.workspace.exists(filepath.Join("migrations", "app", "default", name))
+		if err != nil {
+			return err
+		}
+		if expanded {
+			continue
+		}
+		if err := p.writeTemplateMappingsOnce([]templateMapping{mapTemplateTo(path, filepath.Join("migrations", name))}); err != nil {
 			return err
 		}
 	}
