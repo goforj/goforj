@@ -183,15 +183,15 @@ steps:
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: "\t\"example.com/invoiceeval/internal/runtime\"\n"
-      new: "\t\"example.com/invoiceeval/internal/runtime\"\n\t\"example.com/invoiceeval/internal/incidents\"\n"
+      old: "import (\n"
+      new: "import (\n\t\"example.com/invoiceeval/internal/incidents\"\n"
   - id: register-incident-provider
     title: Register configured sender selection with App Wire
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: "\tapp.NewLifecycleRegistry,\n"
-      new: "\tincidents.NewConfiguredAlertService,\n\tapp.NewLifecycleRegistry,\n"
+      old: "var appSet = wire.NewSet("
+      new: "var appSet = wire.NewSet(\n\tincidents.NewConfiguredAlertService,\n"
 checks:
   - command: [go, test, ./internal/incidents]
   - command: [forj, build]

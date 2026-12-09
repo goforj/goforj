@@ -2986,6 +2986,22 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 	if err := p.migrateFrontendDistPlaceholder(app); err != nil {
 		return err
 	}
+	// Choose the runtime providers before creating the owner file. Existing apps
+	// may already supply their own lifecycle registry or timeout policy.
+	wireDir := projectlayout.WireDir(".", app)
+	hasServices, err := p.workspace.exists(wireDir, "inject_services_app.go")
+	if err != nil {
+		return err
+	}
+	servicesTemplate := "wire/inject_services.go.tmpl"
+	if hasServices {
+		servicesTemplate = "wire/inject_services_legacy.go.tmpl"
+	}
+	if err := p.writeTemplateMappingsOnceForApp(app, []templateMapping{
+		mapTemplateTo(servicesTemplate, filepath.Join(wireDir, "inject_services.go")),
+	}); err != nil {
+		return err
+	}
 	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
 		return err
 	}

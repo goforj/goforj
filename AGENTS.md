@@ -18,3 +18,7 @@ GoForj is a composable application stack for Go. The `forj` CLI creates projects
 ## Write and review documentation
 
 When writing or reviewing framework documentation, generated READMEs, scenario prose, or upgrade notes, read [goforj-docs-writing](../goforj-docs/.agents/skills/goforj-docs-writing/SKILL.md) in the sibling `goforj-docs` checkout. That skill points to the `technical-writing` and `unslop` skills in the same checkout. GoForj's documentation rules take precedence. Verify commands, paths, APIs, and examples against the relevant source. Regenerate any affected output and check that a second generation produces no further diff.
+
+## Prepare framework releases
+
+When a change requires existing Projects to migrate, record the steps in [UPGRADING.md](UPGRADING.md). Use `forj --version` to verify the tagged CLI. Review `GoForjConfigVersion` when changing the generated Project layout or configuration contract. See [CLI and scaffold versions](docs/context/rendering-and-smoke-workflow.md#cli-and-scaffold-versions).
