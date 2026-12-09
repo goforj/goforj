@@ -1,57 +1,28 @@
-# Migrate SQL query fingerprints and labels
+# Move SQL fingerprinting to the framework
 
-During the upgrade, replace the stock SQL normalization implementation with calls to `github.com/goforj/goforj/fingerprint`. Keep the two database adapter files that the target CLI renders. They provide the App's existing call sites and tests. The shared package preserves eight-character fingerprints, redaction rules, 160-byte metric labels, and 2048-byte inspection labels.
+New Projects with database metrics call `github.com/goforj/goforj/fingerprint` directly from `internal/resources/database/metrics_logger.go`. Existing Projects keep using each local helper while its declaration is present. Rendering leaves existing helper files and tests in place.
 
-Use a GoForj CLI release that includes `fingerprint`. For an unreleased checkout, configure [`render.module_replaces`](../context/rendering-and-smoke-workflow.md#module_replaces) to use that checkout before rendering. If your helpers still live under `internal/database`, complete the [resource namespace migration](../../UPGRADING.md#internal-resource-packages) first.
+## Remove the stock helpers
 
-## Render and inspect the result
+1. Identify the CLI release that generated the local files. Compare `internal/resources/database/fingerprinting.go` and `fingerprinting_test.go` with the rendered output of that release. Check version control for edits. For Projects that still use `internal/database`, complete the [resource package migration](../../UPGRADING.md#internal-resource-packages) first.
+2. Check the database package for callers of the functions, constants, and variables declared in those files, including App-owned tests. Use the following framework calls in App-owned code. Port any custom logic or private helpers you still need to an App-owned file and keep their tests. A retained helper with its original name continues to supply that result to the logger, even in a renamed file.
 
-Review your working tree before running this command from the Project root:
-
-```sh
-forj render
-```
-
-The database render handles these files as a pair:
-
-- `internal/resources/database/fingerprinting.go`
-- `internal/resources/database/fingerprinting_test.go`
-
-Each existing file must exactly match either the recognized released implementation or the current adapter. Windows line endings are accepted. When both files qualify and no owner code prevents conversion, the renderer replaces them with adapters and adapter tests. A missing file also qualifies, so a recognized remaining file allows the renderer to recreate both.
-
-If either file has edits or unrecognized older contents, the renderer preserves both. A missing counterpart stays missing in that case. A mixture of recognized old and current files can convert when the surrounding database code is compatible.
-
-The renderer also checks other Go files in the database package, including tests and files with build tags. Files whose names start with `.` or `_` are excluded, as they are from Go package builds. It preserves the pair if those files use private declarations that conversion would remove, declare names that conflict with the adapters, or cannot be parsed for this check. Local variables and methods with matching names do not block conversion. A symlink at either helper path also preserves the pair. A successful render does not prove conversion.
-
-Open `fingerprinting.go` and check all three function bodies:
-
-| Local function | Shared call |
+| Old local call | Framework call |
 | --- | --- |
-| `fingerprintDBQuery(sql)` | `fingerprint.SQL(sql)` |
-| `dbQueryShapeLabel(sql)` | `fingerprint.Label(sql)` |
-| `dbQueryInspectShape(sql)` | `fingerprint.Inspect(sql)` |
+| `fingerprintDBQuery(query)` | `fingerprint.SQL(query)` |
+| `dbQueryShapeLabel(query)` | `fingerprint.Label(query)` |
+| `dbQueryInspectShape(query)` | `fingerprint.Inspect(query)` |
 
-Delegation requires the import `github.com/goforj/goforj/fingerprint` and these calls in the implementation. An import in a test, a generated-file header, or unchanged output alone does not establish delegation. If those functions run normalization or hashing code in the Project, their behavior remains local. Check each function if the file mixes local and shared behavior.
-
-## Convert a preserved pair deliberately
-
-Keep the local pair until you have reviewed its differences. An older file can remain local even without application edits. The renderer recognizes specific released contents, not every historical version.
-
-Before replacing the pair, inspect callers and tests in the database package. The three adapter functions above remain available. Private helpers such as `normalizeDBQueryFingerprint`, `normalizeDBInspectQuery`, and `normalizeDBSQL` are removed, along with their scanners, safety checks, and length constants. `fingerprint` exports only `SQL`, `Label`, and `Inspect`.
-
-Rewrite tests around `SQL`, `Label`, and `Inspect` where those results express the required behavior. If application code needs a removed helper or customized normalization, retain that code and its dependencies in an application-owned file, under names that do not duplicate the adapters. Preserve its tests in a separate application-owned test file. Do not replace private normalization calls with a hash or label unless that result meets the caller's needs. Keep the local pair if its custom behavior must still determine the adapter results.
-
-Once those callers and tests are ready, save each existing file in the pair outside the Go source tree. Remove any remaining originals and run `forj render` again. The renderer creates the shared adapters and adapter tests. Recheck the three function bodies and review the complete diff before accepting the conversion. If compatibility is unresolved, restore the saved files.
-
-## Verify behavior and repeatability
-
-From the Project root, run:
+3. Once the remaining files are verified stock and their callers are migrated, move them outside the Project. From the Project root, run:
 
 ```sh
+archive=$(mktemp -d)
+mv internal/resources/database/fingerprinting.go internal/resources/database/fingerprinting_test.go "$archive/"
+forj render
 go test ./...
 go build ./...
 ```
 
-The tests, including database and enabled metrics tests, and the build should pass. Keep application-specific assertions for representative SQL, redacted values, fingerprint keys, and truncation boundaries.
+4. With database metrics enabled, check that `metrics_logger.go` calls the expected functions. Run `forj render` again and verify that both archived files stay absent. Include their removal in the upgrade commit.
 
-Run `forj render` once more and check that the helper pair has no further diff. For a preserved customized pair, verify that both files remain unchanged.
+The shared implementation preserves existing query IDs and redaction. For `SELECT id FROM users WHERE id = 42`, the ID is `9c2dc35a` and both diagnostic strings are `select id from users where id = ?`.

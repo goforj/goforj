@@ -12,6 +12,9 @@ import (
 
 	"github.com/goforj/env/v2"
 {{- if .Components.Metrics }}
+{{- if ne .FingerprintCalls.SQL "fingerprintDBQuery" }}
+	{{.FingerprintImport}}
+{{- end }}
 	"{{.GoModuleName}}/internal/metrics"
 	"{{.GoModuleName}}/internal/inspects"
 	gmetrics "github.com/goforj/metrics"
@@ -368,7 +371,7 @@ func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
 	}
 
 	got = 0
-	fingerprint := fingerprintDBQuery("SELECT * FROM users")
+	queryID := {{.FingerprintCalls.SQL}}("SELECT * FROM users")
 	for _, counter := range manager.Registry().Snapshot().Counters {
 		if counter.Descriptor.Name != "database.queries.by_fingerprint" {
 			continue
@@ -377,7 +380,7 @@ func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
 			{Key: "connection", Value: "default"},
 			{Key: "driver", Value: "mysql"},
 			{Key: "target", Value: "users"},
-			{Key: "fingerprint", Value: fingerprint},
+			{Key: "fingerprint", Value: queryID},
 		}) {
 			got = counter.Value
 			break
@@ -396,7 +399,7 @@ func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
 			{Key: "connection", Value: "default"},
 			{Key: "driver", Value: "mysql"},
 			{Key: "target", Value: "users"},
-			{Key: "fingerprint", Value: fingerprint},
+			{Key: "fingerprint", Value: queryID},
 			{Key: "query_shape", Value: "select * from users"},
 		}) {
 			foundInfo = true
@@ -417,7 +420,7 @@ func TestMetricsQueryLoggerRecordsSlowQueryFingerprint(t *testing.T) {
 		return sql, 1
 	}, nil)
 
-	fingerprint := fingerprintDBQuery(sql)
+	queryID := {{.FingerprintCalls.SQL}}(sql)
 	var got uint64
 	for _, counter := range manager.Registry().Snapshot().Counters {
 		if counter.Descriptor.Name != "database.slow_queries" {
@@ -429,7 +432,7 @@ func TestMetricsQueryLoggerRecordsSlowQueryFingerprint(t *testing.T) {
 			{Key: "operation", Value: "query"},
 			{Key: "target", Value: "users"},
 			{Key: "status", Value: "ok"},
-			{Key: "fingerprint", Value: fingerprint},
+			{Key: "fingerprint", Value: queryID},
 		}) {
 			got = counter.Value
 			break

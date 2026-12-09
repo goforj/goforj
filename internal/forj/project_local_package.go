@@ -10,20 +10,30 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
 // localPackageDeclares recognizes owner APIs across source files without depending on the renderer's platform or build tags.
 func (w projectRenderWorkspace) localPackageDeclares(directory string, names ...string) (bool, error) {
+	declared, err := w.localPackageDeclarations(directory)
+	for _, name := range names {
+		if declared[name] {
+			return true, nil
+		}
+	}
+	return false, err
+}
+
+// localPackageDeclarations collects package-level names so a renderer can resolve several owner helpers in one scan.
+func (w projectRenderWorkspace) localPackageDeclarations(directory string) (map[string]bool, error) {
 	entries, err := w.readDir(directory)
 	if os.IsNotExist(err) {
-		return false, nil
+		return nil, nil
 	}
 	if err != nil {
-		return false, err
+		return nil, err
 	}
-	found := false
+	found := make(map[string]bool)
 	for _, entry := range entries {
 		name := entry.Name()
 		if entry.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
@@ -32,21 +42,21 @@ func (w projectRenderWorkspace) localPackageDeclares(directory string, names ...
 		path := filepath.Join(directory, name)
 		info, err := w.stat(path)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		if !info.Mode().IsRegular() {
-			return false, fmt.Errorf("inspect local package: %s is not a regular file", path)
+			return nil, fmt.Errorf("inspect local package: %s is not a regular file", path)
 		}
 		source, err := w.readFile(path)
 		if err != nil {
-			return false, err
+			return nil, err
 		}
 		if hasIgnoredGoBuildTag(source) {
 			continue
 		}
 		file, err := parser.ParseFile(token.NewFileSet(), path, source, parser.SkipObjectResolution)
 		if err != nil {
-			return false, fmt.Errorf("inspect local package %s: %w", path, err)
+			return nil, fmt.Errorf("inspect local package %s: %w", path, err)
 		}
 		if file.Name.Name == "main" {
 			continue
@@ -54,17 +64,17 @@ func (w projectRenderWorkspace) localPackageDeclares(directory string, names ...
 		for _, declaration := range file.Decls {
 			switch declaration := declaration.(type) {
 			case *ast.FuncDecl:
-				if declaration.Recv == nil && slices.Contains(names, declaration.Name.Name) {
-					found = true
+				if declaration.Recv == nil {
+					found[declaration.Name.Name] = true
 				}
 			case *ast.GenDecl:
 				for _, specification := range declaration.Specs {
 					switch specification := specification.(type) {
 					case *ast.TypeSpec:
-						found = found || slices.Contains(names, specification.Name.Name)
+						found[specification.Name.Name] = true
 					case *ast.ValueSpec:
 						for _, name := range specification.Names {
-							found = found || slices.Contains(names, name.Name)
+							found[name.Name] = true
 						}
 					}
 				}

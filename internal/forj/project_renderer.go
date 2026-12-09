@@ -202,6 +202,8 @@ type templateRenderConfig struct {
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
 	LocalKongHelp               bool
+	FingerprintCalls            map[string]string
+	FingerprintImport           string
 	App                         project.App
 	AppEnvPrefix                string
 	AppPackageName              string
@@ -1088,9 +1090,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				return nil
 			}()...),
 			action: func() error {
-				if err := p.renderFingerprintAdapters(); err != nil {
-					return err
-				}
 				if !input.renderAll {
 					if err := p.writeTemplateMappings([]templateMapping{
 						mapTemplateTo("wire/inject_db.go.tmpl", "app/wire/inject_db.go"),
@@ -4144,6 +4143,28 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 				return nil, fmt.Errorf("inspect local CLI help: %w", err)
 			}
 			config.LocalKongHelp = localKongHelp
+		}
+		if tmpl == "internal/resources/database/metrics_logger.go.tmpl" || (tmpl == "internal/resources/database/connections_test.go.tmpl" && config.Components.Metrics) {
+			declared, err := p.workspace.localPackageDeclarations("internal/resources/database")
+			if err != nil {
+				return nil, fmt.Errorf("inspect local database helpers: %w", err)
+			}
+			packageName := "fingerprint"
+			for declared[packageName] {
+				packageName += "pkg"
+			}
+			config.FingerprintCalls = make(map[string]string, 3)
+			for api, local := range map[string]string{"SQL": "fingerprintDBQuery", "Label": "dbQueryShapeLabel", "Inspect": "dbQueryInspectShape"} {
+				if declared[local] {
+					config.FingerprintCalls[api] = local
+				} else {
+					config.FingerprintCalls[api] = packageName + "." + api
+					config.FingerprintImport = `"github.com/goforj/goforj/fingerprint"`
+					if packageName != "fingerprint" {
+						config.FingerprintImport = packageName + " " + config.FingerprintImport
+					}
+				}
+			}
 		}
 		config.ProjectComponents = project.ProjectComponents(config.Config)
 		applyDatabaseRenderCapabilities(&config.ProjectComponents, p.resources.plan)

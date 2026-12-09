@@ -8,6 +8,10 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Unreleased
 
+### SQL query fingerprints
+
+Projects with database metrics can remove the stock fingerprint helpers and their tests. Follow the [fingerprint migration guide](docs/upgrades/fingerprint.md) to check for customizations and switch the database logger to the framework package.
+
 ### Built-in make commands
 
 New Apps import the built-in generators from the framework. The selected App still owns the generated controllers, commands, models, and registrations. Commands such as `forj admin make:controller invoices` and their flags work as before.
