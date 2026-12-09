@@ -35,7 +35,7 @@ require (
 	github.com/goforj/storage v0.19.1
 	github.com/goforj/str v1.3.0
 	github.com/goforj/str/v2 v2.0.1
-	github.com/goforj/web v0.8.0
+	github.com/goforj/web v0.8.1-0.20261209081727-2115a2cee94a
 	github.com/goforj/wire v1.3.1
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0

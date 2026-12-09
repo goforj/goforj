@@ -836,7 +836,7 @@ func sourceFunctionReturnsTypedParameterExpression(contract sourceReturnContract
 		if !exact || functionShadowsParameterObject(function.Body, contract.parameter.name, parameterObject) {
 			return false, nil
 		}
-		return functionReturnsExpression(function.Body.List, contract.expression), nil
+		return functionReturnsExpression(function.Body.List, contract.expression) || returnedMountUses(function, imports, contract.expression), nil
 	}
 	return false, nil
 }

@@ -2,6 +2,7 @@ package makecmd
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -150,4 +151,39 @@ func ProvideRoutes(
 		`billingReports "example.com/testapp/internal/billing/reports"`,
 		"billingReportsController *billingReports.Controller",
 	})
+}
+
+// TestControllerMountEdits checks structural edits after the App owner renames scopes or moves a mount.
+func TestControllerMountEdits(t *testing.T) {
+	const start = "package app\nimport w \"github.com/goforj/web\"\nfunc ProvideRoutes(hello *hello.Controller) []w.RouteGroup {\nvar m w.RouteMap\n"
+	const end = "\nreturn m.Groups()\n}\n"
+	param := "usersController"
+	for _, tt := range []struct{ name, body, want string }{
+		{"renamed API", "v1 := m.Group(\"/api/v1\")\nv1.Mount(hello.Routes())", "v1.Mount(usersController.Routes())"},
+		{"root App", "m.Mount(hello.Routes())", "m.Mount(usersController.Routes())"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			lines, recognized, err := editControllerMount(start+tt.body+end, param, "users", false)
+			if err != nil || !recognized {
+				t.Fatalf("mount: recognized=%t, error=%v", recognized, err)
+			}
+			source := strings.Join(lines, "\n")
+			if !strings.Contains(source, tt.want) {
+				t.Fatalf("missing %s in %s", tt.want, source)
+			}
+			lines, _, err = editControllerMount(source, param, "users", false)
+			if err != nil || strings.Join(lines, "\n") != source {
+				t.Fatalf("retry changed the mount: %v", err)
+			}
+			lines, _, err = editControllerMount(source, param, "users", true)
+			if err != nil || strings.Contains(strings.Join(lines, "\n"), param) {
+				t.Fatalf("remove failed: %v\n%s", err, lines)
+			}
+		})
+	}
+	for _, body := range []string{"v1 := m.Group(\"/custom\")", "a:=m.Group(\"/api/v1\"); b:=m.Group(\"/api/v1\")"} {
+		if _, _, err := editControllerMount(start+body+end, param, "users", false); err == nil {
+			t.Fatalf("accepted ambiguous mount destination: %s", body)
+		}
+	}
 }

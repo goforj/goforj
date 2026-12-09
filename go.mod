@@ -15,7 +15,7 @@ require (
 	github.com/glebarez/go-sqlite v1.23.0
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/goforj/atlas v0.4.14
+	github.com/goforj/atlas v0.4.16-0.20261209082417-f12cedd543ab
 	github.com/goforj/cache v0.6.0
 	github.com/goforj/cache/cachecore v0.6.0
 	github.com/goforj/console v0.2.0
@@ -29,7 +29,7 @@ require (
 	github.com/goforj/storage/driver/s3storage v0.19.1
 	github.com/goforj/storage/storagecore v0.19.1
 	github.com/goforj/str/v2 v2.0.1
-	github.com/goforj/web v0.8.0
+	github.com/goforj/web v0.8.1-0.20261209081727-2115a2cee94a
 	github.com/goforj/wire v1.3.1
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jackc/pgx/v5 v5.13.0
@@ -121,7 +121,7 @@ require (
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e // indirect
 	github.com/magiconair/properties v1.18.12 // indirect
-	github.com/mark3labs/mcp-go v1.4.0 // indirect
+	github.com/mark3labs/mcp-go v1.6.0 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/mattn/go-runewidth v0.0.31 // indirect

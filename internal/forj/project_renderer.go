@@ -822,6 +822,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/http/types.go.tmpl",
 				"internal/hello/controller.go.tmpl",
 				"internal/makecmd/make_controller_cmd.go.tmpl",
+				"internal/makecmd/controller_mounts.go.tmpl",
 				"internal/makecmd/make_controller_cmd_test.go.tmpl",
 			},
 			action: func() error {
