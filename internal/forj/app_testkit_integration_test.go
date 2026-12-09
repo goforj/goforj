@@ -37,11 +37,12 @@ func TestRenderedAppTestkit(t *testing.T) {
 	run(dir, "go", "mod", "edit", "-replace=github.com/goforj/goforj="+repository)
 	run(root, forj, "new", "--no-interaction", "--name=Testkit", "--module=example.com/app-testkit",
 		"--path="+dir, "--components=web_api,metrics", "--atlas=skip", "--allow-non-empty")
+	run(dir, forj, "make:app", "admin", "--components", "web-api,database-sqlite")
+	run(dir, "go", "test", "./internal/testing/...")
+
 	if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(testHTTPClientPath))); !os.IsNotExist(err) {
 		t.Fatalf("fresh Project generated a legacy test client: %v", err)
 	}
-	run(dir, forj, "make:app", "admin", "--components", "web-api,database-sqlite")
-	run(dir, "go", "test", "./internal/testing/...")
 
 	copyAppTestkitFixture(t, dir, "routes.go", "app/admin/routes.go")
 	copyAppTestkitFixture(t, dir, "multiapp_test.go", "internal/testing/app/multiapp_test.go")
