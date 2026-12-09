@@ -267,6 +267,7 @@ func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
 	}{
 		{"dev", false, MakerModuleMinimum},
 		{"v0.45.5", false, MakerModuleMinimum},
+		{"v0.45.6-integration", false, "v0.45.6-integration"},
 		{"v1.0.0", false, "v1.0.0"},
 		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
 		{"v1.0.0", true, MakerModuleMinimum},
