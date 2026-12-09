@@ -7,8 +7,8 @@ type MonitorMaintenanceWindows struct{}
 
 // Up applies monitor maintenance windows.
 func (MonitorMaintenanceWindows) Up(s *schema.Editor) {
-	s.AddColumn("monitors", schema.Timestamp("maintenance_starts_at").Nullable())
-	s.AddColumn("monitors", schema.Timestamp("maintenance_ends_at").Nullable())
+	s.AddColumn("monitors", schema.DateTime("maintenance_starts_at").Nullable())
+	s.AddColumn("monitors", schema.DateTime("maintenance_ends_at").Nullable())
 }
 
 // Down reverses monitor maintenance windows.

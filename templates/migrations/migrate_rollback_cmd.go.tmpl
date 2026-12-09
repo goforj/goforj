@@ -68,7 +68,7 @@ func (c *MigrateRollbackCmd) rollbackStream(stream migrate.Stream) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	results, err := migrate.Run(context.Background(), dbConn, changes, migrate.Options{Step: c.Step, Rollback: true})
+	results, err := migrate.Run(context.Background(), dbConn, changes, migrate.Options{Stream: stream, Step: c.Step, Rollback: true})
 	for _, r := range results {
 		console.Successf("reverted %s → app=%s connection=%s database=%s", r.Name, stream.App, stream.Connection, stream.DatabaseConnection)
 	}

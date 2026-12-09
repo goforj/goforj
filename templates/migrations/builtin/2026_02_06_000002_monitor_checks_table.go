@@ -10,7 +10,7 @@ func (MonitorChecksTable) Up(s *schema.Editor) {
 	s.CreateTable("monitor_checks",
 		schema.ID("id"),
 		schema.BigInteger("monitor_id"),
-		schema.Timestamp("checked_at").CurrentTimestamp(),
+		schema.DateTime("checked_at").CurrentTimestamp(),
 		schema.String("status", 32),
 		schema.Integer("status_code").Nullable(),
 		schema.Integer("duration_ms").Nullable(),

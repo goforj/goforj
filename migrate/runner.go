@@ -15,6 +15,8 @@ import (
 type Options struct {
 	Rollback, Preview bool
 	Step              int
+	// Stream identifies the owner even when its catalog is empty.
+	Stream Stream
 }
 
 // Result identifies each completed change or its pending SQL in a preview.
@@ -115,37 +117,12 @@ func hasHistory(db *gorm.DB) (bool, error) {
 
 // run reads history under the database lock and applies each pending change in order.
 func run(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
-	var names []string
-	exists := true
-	if opts.Preview {
-		var err error
-		exists, err = hasHistory(db)
-		if err != nil {
-			return nil, err
-		}
-	}
-	if exists {
-		if err := db.Table("migrations").Pluck("name", &names).Error; err != nil {
-			return nil, err
-		}
-	}
-	applied := map[string]bool{}
-	for _, name := range names {
-		applied[name] = true
+	ordered, err := pendingChanges(db, changes, opts)
+	if err != nil {
+		return nil, err
 	}
 	var results []Result
-	for i := range changes {
-		idx := i
-		if opts.Rollback {
-			idx = len(changes) - 1 - i
-		}
-		change := changes[idx]
-		if applied[change.name] != opts.Rollback {
-			continue
-		}
-		if opts.Step > 0 && len(results) >= opts.Step {
-			break
-		}
+	for _, change := range ordered {
 		r := Result{Name: change.name}
 		direction := change.migration.Up
 		if opts.Rollback {
@@ -167,7 +144,7 @@ func run(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 }
 
 // execute commits history with transactional DDL and guards MySQL against replay after implicit commits.
-func execute(db *gorm.DB, c Change, stmts []string, down bool) error {
+func execute(db *gorm.DB, c plannedChange, stmts []string, down bool) error {
 	apply := func(db *gorm.DB) error {
 		for i, stmt := range stmts {
 			if err := db.Exec(stmt).Error; err != nil {
@@ -178,7 +155,14 @@ func execute(db *gorm.DB, c Change, stmts []string, down bool) error {
 	}
 	record := func(db *gorm.DB) error {
 		if down {
-			return db.Exec("DELETE FROM migrations WHERE name = ?", c.name).Error
+			deleted := db.Exec("DELETE FROM migrations WHERE id = ?", c.historyID)
+			if deleted.Error != nil {
+				return deleted.Error
+			}
+			if deleted.RowsAffected != 1 {
+				return fmt.Errorf("history entry disappeared for %s/%s/%s", c.app, c.connection, c.name)
+			}
+			return nil
 		}
 		return db.Table("migrations").Create(&migrationRecord{Name: c.name, App: c.app, Connection: c.connection, SourcePath: c.path, AppliedAt: time.Now().UTC()}).Error
 	}

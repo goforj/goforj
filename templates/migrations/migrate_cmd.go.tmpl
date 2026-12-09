@@ -82,7 +82,7 @@ func (c *MigrateCmd) runStream(ctx context.Context, stream migrate.Stream, repor
 	if err != nil {
 		return 0, err
 	}
-	results, err := migrate.Run(ctx, dbConn, changes, migrate.Options{Step: c.Step, Preview: c.DryRun})
+	results, err := migrate.Run(ctx, dbConn, changes, migrate.Options{Stream: stream, Step: c.Step, Preview: c.DryRun})
 	for _, r := range results {
 		if c.DryRun {
 			console.Infof("would apply %s → app=%s connection=%s database=%s", r.Name, stream.App, stream.Connection, stream.DatabaseConnection)

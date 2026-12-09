@@ -18,6 +18,13 @@ type Migration interface {
 	Down(*Editor)
 }
 
+// DialectMigration restricts a migration to the engines where it owns history.
+type DialectMigration interface {
+	Migration
+	// AppliesTo reports whether the migration belongs in this dialect's history.
+	AppliesTo(dialect string) bool
+}
+
 // Editor records the ordered changes in one migration direction.
 type Editor struct {
 	dialect string
@@ -63,6 +70,9 @@ func Text(name string) Column { return Column{name: name, kind: "text"} }
 
 // Timestamp declares a timestamp column.
 func Timestamp(name string) Column { return Column{name: name, kind: "timestamp"} }
+
+// DateTime stores a calendar date and time without a time zone.
+func DateTime(name string) Column { return Column{name: name, kind: "datetime"} }
 
 // Nullable permits NULL values.
 func (c Column) Nullable() Column { c.nullable = true; return c }
@@ -128,6 +138,9 @@ func (s *Editor) DropIndex(table, name string) {
 	s.steps = append(s.steps, operation{kind: "dropIndex", table: table, name: name})
 }
 
+// Noop preserves an intentionally empty historical direction and its normal history write.
+func (s *Editor) Noop() { s.steps = append(s.steps, operation{kind: "noop"}) }
+
 // SQL passes one complete statement to the driver, including embedded semicolons.
 func (s *Editor) SQL(statement string) {
 	s.steps = append(s.steps, operation{kind: "sql", name: statement})
@@ -153,6 +166,12 @@ func Statements(driver string, direction func(*Editor)) ([]string, error) {
 	}
 	var statements []string
 	for i, step := range s.steps {
+		if step.kind == "noop" {
+			if len(s.steps) != 1 {
+				return nil, fmt.Errorf("Noop must be the only migration operation")
+			}
+			return nil, nil
+		}
 		sql, err := s.render(step)
 		if err != nil {
 			return nil, fmt.Errorf("operation %d: %w", i+1, err)
@@ -303,6 +322,11 @@ func (s *Editor) column(c Column) (string, string, error) {
 		kind = "INTEGER"
 	case "text":
 		kind = "TEXT"
+	case "datetime":
+		kind = "DATETIME"
+		if s.dialect == "postgres" {
+			kind = "TIMESTAMP WITHOUT TIME ZONE"
+		}
 	case "timestamp":
 		kind = "TIMESTAMP"
 		if s.dialect == "postgres" {
@@ -329,7 +353,7 @@ func (s *Editor) column(c Column) (string, string, error) {
 		}
 	}
 	if c.now {
-		if c.kind != "timestamp" || c.value != nil {
+		if (c.kind != "timestamp" && c.kind != "datetime") || c.value != nil {
 			return "", "", fmt.Errorf("invalid timestamp default on %q", c.name)
 		}
 		def += " DEFAULT CURRENT_TIMESTAMP"

@@ -10,7 +10,7 @@ When a release moves generated code into a framework package, remove each stock 
 
 ### Go migrations
 
-Before rerendering a database-backed Project, inventory its SQL migrations, including App-owned edits and driver variants. Port each migration under its existing history name. The [migration upgrade guide](docs/upgrades/migrations.md) shows how to translate DDL and backfills, preserve rollback behavior, and verify the result on fresh and previously migrated databases.
+Before rerendering a database-backed Project, inventory its SQL migrations, including App-owned edits and driver variants. Port each migration under its existing history name and retain the engines where that name was recorded. The [migration upgrade guide](docs/upgrades/migrations.md) shows how to translate DDL and backfills, preserve rollback behavior, and verify the result on fresh and previously migrated databases.
 
 ### Built-in make commands
 
@@ -87,7 +87,7 @@ Direct GORM calls keep `db.WithContext(ctx)`, including calls that start a trans
 
 New Projects put configured resource packages under `internal/resources`. For example, import `example.com/shop/internal/resources/caches` for the Cache manager. Import `example.com/shop/internal/resources/eventbus` for the configured event bus. Domain events and subscribers can live in `internal/events` or their owning domain packages.
 
-GoForj v0.44.1 is the last release that renders the flat resource layout. Keep that CLI pin while preparing an existing Project for the layout upgrade. If its generated makers predate v0.44.1, review your changes and render the Project with that release first. The new CLI requires migration before `forj build`, `forj dev`, `forj render`, or `forj generate` can refresh a flat layout.
+GoForj v0.44.1 is the last release that renders the flat resource layout. Keep that CLI pin while preparing an existing Project for the layout upgrade. If its generated makers predate v0.44.1, review your changes and render the Project with that release first. Before that intermediate render, compare framework-managed files with their output from the previous renderer. Move App-owned methods, fields, tests and registrations into Project-owned files or port them onto the refreshed scaffold. Compile and test the App after this step so a later resource move cannot hide a lost customization. The new CLI requires migration before `forj build`, `forj dev`, `forj render`, or `forj generate` can refresh a flat layout.
 
 Stop the App and dev watcher. Run `forj resources:migrate --diff` from the Project root with the target CLI. Review the source diff and resolve any ownership conflicts. Run `forj resources:migrate --apply` to publish the changes. The CLI builds the staged Go project and compiles its tests before publication. It prepares missing scaffold frontend embeds in staging. Run the normal App build after migration to produce the frontend assets.
 

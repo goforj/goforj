@@ -153,6 +153,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 			t.Fatal("users survived rollback")
 		}
 		run(t, changes, migrate.Options{})
+		run(t, changes, migrate.Options{Rollback: true})
 	})
 	t.Run("demo", func(t *testing.T) {
 		var demo []migrate.Change
@@ -182,6 +183,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 				t.Fatalf("applied %d demo migrations", got)
 			}
 			count(t, "SELECT COUNT(*) FROM monitors", 16)
+			exec(t, "UPDATE monitors SET circuit_open_until='2040-01-01 00:00:00'")
 			if got := len(run(t, demo, migrate.Options{Rollback: true})); got != len(demo) {
 				t.Fatalf("rolled back %d demo migrations", got)
 			}
@@ -189,6 +191,48 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 				t.Fatal("demo monitors survived rollback")
 			}
 		}
+	})
+	t.Run("historical_stream", func(t *testing.T) {
+		noop := func(s *schema.Editor) { s.Noop() }
+		first := change{"later_filename", noop, noop}.registered()
+		late := change{"earlier_filename", noop, noop}.registered()
+		other := migrate.Typed("billing", "default", "earlier_filename", "billing.go", change{"", noop, noop})
+		skip := migrate.Typed("app", "default", "other_engine", "other.go", driverChange{change{"", noop, noop}, "unused"})
+		changes := []migrate.Change{late, first, skip}
+		run(t, []migrate.Change{first}, migrate.Options{})
+		if rows := run(t, changes, migrate.Options{}); len(rows) != 1 || rows[0].Name != "earlier_filename" || len(rows[0].Statements) != 0 {
+			t.Fatalf("late application %v", rows)
+		}
+		for _, opts := range []migrate.Options{{Preview: true}, {}, {Rollback: true, Step: 1}} {
+			for _, tc := range []struct {
+				changes []migrate.Change
+				want    string
+			}{{[]migrate.Change{other}, "recorded for app/default"}, {[]migrate.Change{first}, "is missing"}, {nil, "is missing"}} {
+				if _, err := migrate.Run(t.Context(), db, tc.changes, opts); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("%+v: %v", opts, err)
+				}
+			}
+		}
+		count(t, "SELECT COUNT(*) FROM migrations", 2)
+		if rows := run(t, changes, migrate.Options{Rollback: true, Step: 1}); len(rows) != 1 || rows[0].Name != "earlier_filename" {
+			t.Fatalf("wrong rollback %v", rows)
+		}
+		run(t, changes, migrate.Options{Rollback: true})
+		count(t, "SELECT COUNT(*) FROM migrations", 0)
+		selected := driverChange{change{"", noop, noop}, db.Dialector.Name()}
+		if rows := run(t, []migrate.Change{migrate.Typed("billing", "default", "driver_specific", "driver.go", selected)}, migrate.Options{}); len(rows) != 1 {
+			t.Fatalf("eligible driver skipped: %v", rows)
+		}
+		if _, err := migrate.Run(t.Context(), db, nil, migrate.Options{Stream: migrate.Stream{App: "billing"}, Preview: true}); err == nil {
+			t.Fatal("empty named catalog hid history")
+		}
+		if _, err := migrate.Run(t.Context(), db, []migrate.Change{first, other}, migrate.Options{Preview: true}); err == nil {
+			t.Fatal("mixed streams accepted")
+		}
+		if _, err := migrate.Run(t.Context(), db, []migrate.Change{first, first}, migrate.Options{Preview: true}); err == nil {
+			t.Fatal("duplicate name accepted")
+		}
+		run(t, []migrate.Change{migrate.Typed("billing", "default", "driver_specific", "driver.go", selected)}, migrate.Options{Rollback: true})
 	})
 	t.Run("concurrent_apply", func(t *testing.T) {
 		exec(t, "CREATE TABLE invoices (id INTEGER PRIMARY KEY)")
@@ -232,6 +276,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		if n := <-applied + <-applied; n != 1 {
 			t.Fatalf("concurrent migration applied %d times", n)
 		}
+		run(t, group, migrate.Options{Rollback: true})
 	})
 	t.Run("open_incident_constraint", func(t *testing.T) {
 		exec(t, "CREATE TABLE incidents (monitor_id INTEGER NOT NULL,resolved_at TIMESTAMP NULL)")
@@ -246,6 +291,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		exec(t, "INSERT INTO incidents (monitor_id,resolved_at) VALUES (1,NULL)")
 		run(t, guard, migrate.Options{Rollback: true})
 		run(t, guard, migrate.Options{})
+		run(t, guard, migrate.Options{Rollback: true})
 	})
 	t.Run("failed_history_write", func(t *testing.T) {
 		// Reject the history write after successful DDL to exercise the bookkeeping boundary.
@@ -309,3 +355,12 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		}
 	})
 }
+
+// driverChange scopes historical entries that shipped SQL for specific engines.
+type driverChange struct {
+	change
+	driver string
+}
+
+// AppliesTo preserves the original engine-specific set of history names.
+func (c driverChange) AppliesTo(dialect string) bool { return dialect == c.driver }

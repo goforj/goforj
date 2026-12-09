@@ -17,5 +17,5 @@ WHERE timeout_ms IS NULL
 // Down reverses monitor timeout sanity.
 func (MonitorTimeoutSanity) Down(s *schema.Editor) {
 	// The previous timeout values cannot be reconstructed after normalization.
-	s.SQL("SELECT 1")
+	s.Noop()
 }

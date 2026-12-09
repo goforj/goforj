@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/goforj/goforj/schema"
+
 	"gorm.io/gorm"
 )
 
@@ -83,4 +85,82 @@ func ensureMigrationColumn(dbConn *gorm.DB, column string) error {
 		return fmt.Errorf("failed to add migrations.%s: %w", column, err)
 	}
 	return nil
+}
+
+// plannedChange carries the exact history row to remove on rollback.
+type plannedChange struct {
+	Change
+	historyID uint
+}
+
+// pendingChanges reconciles the entire stream before any DDL can commit.
+func pendingChanges(db *gorm.DB, changes []Change, opts Options) ([]plannedChange, error) {
+	stream := opts.Stream
+	if stream.App == "" && stream.Connection == "" && len(changes) > 0 {
+		stream.App, stream.Connection = changes[0].app, changes[0].connection
+	}
+	app, conn := normalizeAppName(stream.App), normalizeConnectionName(stream.Connection)
+	var eligible []Change
+	byName := make(map[string]Change)
+	for _, change := range changes {
+		if change.app != app || change.connection != conn {
+			return nil, fmt.Errorf("migration %s belongs to %s/%s, expected %s/%s", change.name, change.app, change.connection, app, conn)
+		}
+		if scoped, ok := change.migration.(schema.DialectMigration); ok && !scoped.AppliesTo(db.Dialector.Name()) {
+			continue
+		}
+		if _, exists := byName[change.name]; exists {
+			return nil, fmt.Errorf("duplicate migration %s in %s/%s", change.name, app, conn)
+		}
+		byName[change.name] = change
+		eligible = append(eligible, change)
+	}
+
+	// Selecting all columns lets previews read pre-ownership history without altering its table.
+	var history []struct {
+		ID                    uint
+		Name, App, Connection string
+	}
+	exists := true
+	if opts.Preview {
+		var err error
+		exists, err = hasHistory(db)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if exists {
+		if err := db.Table("migrations").Select("*").Order("id DESC").Scan(&history).Error; err != nil {
+			return nil, err
+		}
+	}
+	var ordered []plannedChange
+	for _, row := range history {
+		change, found := byName[row.Name]
+		owner, connection := normalizeAppName(row.App), normalizeConnectionName(row.Connection)
+		if owner != app || connection != conn {
+			if found {
+				return nil, fmt.Errorf("migration %s is recorded for %s/%s on this database and also declared by %s/%s", row.Name, owner, connection, app, conn)
+			}
+			continue
+		}
+		if !found {
+			return nil, fmt.Errorf("applied migration %s in %s/%s is missing from the %s catalog; restore its original migration before continuing", row.Name, app, conn, db.Dialector.Name())
+		}
+		if opts.Rollback {
+			ordered = append(ordered, plannedChange{Change: change, historyID: row.ID})
+		}
+		delete(byName, row.Name)
+	}
+	if !opts.Rollback {
+		for _, change := range eligible {
+			if _, pending := byName[change.name]; pending {
+				ordered = append(ordered, plannedChange{Change: change})
+			}
+		}
+	}
+	if opts.Step > 0 && opts.Step < len(ordered) {
+		ordered = ordered[:opts.Step]
+	}
+	return ordered, nil
 }

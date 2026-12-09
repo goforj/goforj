@@ -10,8 +10,8 @@ func (IncidentsTable) Up(s *schema.Editor) {
 	s.CreateTable("incidents",
 		schema.String("id", 191).PrimaryKey(),
 		schema.BigInteger("monitor_id"),
-		schema.Timestamp("opened_at").CurrentTimestamp(),
-		schema.Timestamp("resolved_at").Nullable(),
+		schema.DateTime("opened_at").CurrentTimestamp(),
+		schema.DateTime("resolved_at").Nullable(),
 		schema.Text("summary"),
 	)
 	s.SQL("CREATE INDEX idx_incidents_monitor_id_opened_at ON incidents (monitor_id, opened_at DESC)")

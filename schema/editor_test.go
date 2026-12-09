@@ -8,6 +8,8 @@ import (
 // TestStatementsRejectInvalidDirections ensures validation never exposes partial SQL.
 func TestStatementsRejectInvalidDirections(t *testing.T) {
 	cases := map[string]func(*Editor){
+		"noop with DDL":         func(s *Editor) { s.Noop(); s.DropTable("a") },
+		"DDL before noop":       func(s *Editor) { s.DropTable("a"); s.Noop() },
 		"empty direction":       func(*Editor) {},
 		"empty SQL":             func(s *Editor) { s.SQL(" ") },
 		"invalid table":         func(s *Editor) { s.DropTable("a.b") },

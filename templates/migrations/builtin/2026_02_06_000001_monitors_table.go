@@ -19,11 +19,11 @@ func (MonitorsTable) Up(s *schema.Editor) {
 		schema.Integer("schedule_jitter_ms").Default(150),
 		schema.Integer("dns_tls_failure_streak").Default(0),
 		schema.Integer("failure_streak").Default(0),
-		schema.Timestamp("circuit_open_until").Nullable(),
+		schema.DateTime("circuit_open_until").Nullable(),
 		schema.String("circuit_reason", 255).Nullable(),
 		schema.Boolean("enabled").Default(true),
-		schema.Timestamp("created_at").CurrentTimestamp(),
-		schema.Timestamp("updated_at").CurrentTimestamp(),
+		schema.DateTime("created_at").CurrentTimestamp(),
+		schema.DateTime("updated_at").CurrentTimestamp(),
 	)
 	if s.Dialect() == "mysql" {
 		// MySQL needs a bounded key for a TEXT target. Hash the full target so distinct URLs can share a long prefix.

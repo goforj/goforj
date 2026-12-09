@@ -1,6 +1,6 @@
 # Port SQL migrations to Go
 
-The target App compiles its migrations into the binary. Port the Project's SQL files in a disposable checkout before the first full render. Keep the baseline revision available for comparison. Review any custom migration commands, registration code, and tests alongside the SQL. Follow the [maker upgrade instructions](../../UPGRADING.md#built-in-make-commands) for App-owned callers of the old local maker.
+The target App compiles its migrations into the binary. Port the Project's SQL files in a disposable checkout before the first full render. Keep the baseline revision available for comparison. Search App code for `RegisterMigration`, `GetMigrationSQL`, and custom migration commands. Include Go-registered changes in the inventory and port tests that read embedded SQL to exercise the converted methods on the same fixtures. Follow the [maker upgrade instructions](../../UPGRADING.md#built-in-make-commands) for App-owned callers of the old local maker.
 
 ## Inventory the existing migrations
 
@@ -10,9 +10,9 @@ From the Project root, list both directions, including files under named Apps an
 rg --files --hidden --no-ignore migrations -g '*.up.sql' -g '*.down.sql' | sort
 ```
 
-Group the files by **App, connection, and history name**. Within each group, identify the generic pair and each driver-specific pair. The old runner selected a matching driver pair in preference to the generic pair. Preserve that choice separately for each engine the Project supports. Include seed data, backfills, triggers, and custom edits to stock migrations.
+Group the files by **App, connection, and history name**. Within each group, identify the generic pair and each driver-specific pair. The old runner selected a matching driver pair in preference to the generic pair. Preserve that choice separately for each engine the Project supports. Record which names were absent on each engine. Include seed data, backfills, triggers, and custom edits to stock migrations.
 
-Record applied names from the `migrations` table on a restored copy of each deployed database. Use the baseline CLI to capture the pending list for each stream. A fresh database has no applied history. Flag unmatched directions, driver-only migrations without an equivalent on another configured engine, and names that would collide on a shared database. Resolve those cases with the App owner before retiring the SQL.
+Record applied names from the `migrations` table on a restored copy of each deployed database. Use the baseline CLI to capture the pending list for each stream. A fresh database has no applied history. Flag unmatched directions, driver-only migrations without an equivalent on another configured engine, and names that would collide on a shared database. The history table requires a unique name across that database. The target stops when a name belongs to another stream or an applied name is missing from its catalog. Resolve those cases with the App owner before retiring the SQL.
 
 ## Translate each pair in place
 
@@ -60,15 +60,29 @@ Read each historical statement in order. A current model shows the final schema 
 | Foreign key | Match the parent key's type and preserve its delete and update actions. `schema.ForeignID("user_id")` selects a type. `.References("users", "id")` adds the constraint when creating the table. |
 | Named index | Use `s.Index` or `s.UniqueIndex` with the original name and column order. Preserve predicates, expressions, or sort directions in SQL. |
 
-Keep exact DDL in `s.SQL` when an editor operation changes its meaning, such as a decimal precision, a partial index predicate, or a generated column expression. Pass one complete driver statement per call. A trigger or function body can contain internal semicolons. Omit client directives such as `DELIMITER`.
+Share equivalent operations across engines. For example, put a common named index in one `s.Index` call after any driver-specific column definitions. Keep exact DDL in `s.SQL` when an editor operation changes its meaning, such as a decimal precision, a partial index predicate, or a generated column expression. Pass one complete driver statement per call. Read statement boundaries from the original SQL. A semicolon can occur in a comment, a quoted value, a trigger, or a function body. A mechanical split can turn comment text into executable SQL. If the old runner mishandled a statement, reproduce the failure on a disposable database and record the intended correction and its effect. Omit client directives such as `DELIMITER`.
 
-Where the effective SQL differs, branch on `s.Dialect()` inside the affected method. The editor reports `sqlite` for SQLite, `postgres` for PostgreSQL, and `mysql` for both MySQL and MariaDB. Verify a shared branch on both servers if the Project supports both. Flag SQL that needs separate MySQL and MariaDB behavior or a different transaction mode. Preserve the original rollback order and data effects. Ask the owner to resolve a missing or irreversible rollback.
+Where the effective SQL differs, branch on `s.Dialect()` inside the affected method. The editor reports `sqlite` for SQLite, `postgres` for PostgreSQL, and `mysql` for both MySQL and MariaDB. Verify a shared branch on both servers if the Project supports both. Flag SQL that needs separate MySQL and MariaDB behavior or a different transaction mode. Preserve the original rollback order and data effects. Record any documented irreversible cleanup and what restoring its data would require. Ask the owner about a missing or ambiguous rollback.
+
+Two historical cases have different effects on the migrations table.
+
+- A direction containing only an intentional no-op still participates in history. Call `s.Noop()` as its sole operation and keep the original reason in a comment. An empty method is an error. For a one-way data cleanup, rolling back its history entry leaves the cleaned data as it is.
+- A migration that never existed on an engine must stay out of that engine's history. Implement `AppliesTo` on the migration type to select its engines for both directions. For example, this historical migration shipped only for SQLite and the MySQL driver.
+
+```go
+// AppliesTo preserves the two driver variants shipped by this migration.
+func (PrioritizeInvoices) AppliesTo(dialect string) bool {
+    return dialect == "sqlite" || dialect == "mysql"
+}
+```
+
+When checking temporal columns, MySQL `DATETIME` and `TIMESTAMP` differ in range and time zone handling. Use `schema.DateTime` to preserve a calendar date and time without a time zone. Check automatic update expressions separately.
 
 ## Verify before retiring the SQL
 
 1. Run `forj render` with the target CLI in the disposable checkout. Compare every group in the inventory with its App, connection, and history name in `migrations/migration_catalog_gen.go`. Check that customizations survived the render. Build the affected Apps and run the Project's tests.
-2. For each supported engine, apply the old migrations and the converted migrations to separate fresh databases with the same starting data. Compare columns, defaults, constraints, indexes, and affected rows. For the example, check invoices below and at the threshold, then insert a new invoice and check its default. On disposable databases, roll back and reapply the converted migration and compare the result with the original pair.
-3. On a restored database, point the target App at the same stream used for the baseline preview. Run `forj migrate --dry-run --connection default` for the default App, or, for the example above, `forj billing migrate --dry-run --connection ledger`. The pending names should match the baseline. Previously applied names must stay out of the preview.
+2. For each supported engine, apply the old migrations and the converted migrations to separate fresh databases with the same starting data. Compare columns, defaults, constraints, indexes, and affected rows. For the example, check invoices below and at the threshold, then insert a new invoice and check its default. On disposable databases, roll back and reapply the converted chain. Exercise populated rollback constraints with rows that should pass and rows that should make the rollback fail. Verify that a refusal preserves the affected rows.
+3. On a restored database, point the target App at the same stream used for the baseline preview. Run `forj migrate --dry-run --connection default` for the default App, or, for the example above, `forj billing migrate --dry-run --connection ledger`. The pending names should match the baseline. Previously applied names must stay out of the preview. Also test a baseline database one migration behind. Check that the converted runner applies exactly the remaining name and preserves the previous history rows and application data.
 4. Remove the converted SQL files after those checks pass. Commit their replacements and the generated catalog together. Record the streams and engines tested and any cases that still need verification. Back up each deployed database before the upgrade and take a new backup afterward so it records the new migration sources.
 
 ## SQLite foreign keys
