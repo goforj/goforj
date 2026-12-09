@@ -125,7 +125,7 @@ func (s *devViteServers) printFrontend(out io.Writer, frontend devFrontend) {
 		backend = envValue(nil, prefix+"_APP_URL")
 	}
 	if backend != "" {
-		fmt.Fprintf(out, "%s  Go App  %s\n", frontend.app, backend)
+		fmt.Fprintf(out, "%s  Go App (embedded frontend)  %s\n", frontend.app, backend)
 	}
 }
 

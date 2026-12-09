@@ -44,7 +44,7 @@ func TestViteShowURLs(t *testing.T) {
 	var out bytes.Buffer
 	servers.update(devFrontendEvent{defaultUI, "http://localhost:5174/"}, &out)
 	servers.update(devFrontendEvent{adminUI, "http://localhost:5175/"}, &out)
-	if !strings.Contains(out.String(), "admin  Go App  http://localhost:3100") {
+	if !strings.Contains(out.String(), "admin  Go App (embedded frontend)  http://localhost:3100") {
 		t.Fatal(out.String())
 	}
 	out.Reset()
