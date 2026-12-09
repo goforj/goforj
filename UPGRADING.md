@@ -8,7 +8,7 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 ### Lighthouse UI bundles
 
-Rendered Apps use the framework's compiled Lighthouse UI. Existing `internal/lighthouse/ui/dist` files remain on disk but are no longer served by default. If you customized those assets, [retain your App-owned UI bundle](docs/lighthouse-ui.md) before rendering, then rebuild the App. Unmodified Projects can render and rebuild without additional steps.
+Rendered Apps use the framework's compiled Lighthouse UI. Existing `internal/lighthouse/ui/dist` files remain on disk but are no longer served by default. Compare an old stock bundle against the release that produced it, review owner references and hidden or untracked files, then archive it outside the Project and verify the rebuilt UI and rerender. Follow the [Lighthouse bundle cleanup procedure](docs/upgrades/lighthouse-ui.md#remove-an-old-stock-bundle). If you customized those assets, [retain your App-owned UI bundle](docs/upgrades/lighthouse-ui.md#keep-a-customized-bundle) before rendering, then rebuild the App.
 
 ## v0.45.5
 
