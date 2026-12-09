@@ -175,3 +175,24 @@ func TestWriteProjectConfigSelectsFrameworkCheckout(t *testing.T) {
 		})
 	}
 }
+
+// TestWritePublishedProjectConfigPreservesModuleChoices keeps consumer fixtures free of implicit replacements.
+func TestWritePublishedProjectConfigPreservesModuleChoices(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		config := project.Config{}
+		if explicit {
+			config.Render.ModuleReplaces = map[string]string{"example.com/owner": "../owner"}
+		}
+		path := filepath.Join(t.TempDir(), ".goforj.yml")
+		if err := writeProjectConfig(path, config, false); err != nil {
+			t.Fatal(err)
+		}
+		written := readWrittenProjectConfig(t, path)
+		if _, replaced := written.Render.ModuleReplaces["github.com/goforj/goforj"]; replaced {
+			t.Fatal("published fixture added a checkout replacement")
+		}
+		if explicit && written.Render.ModuleReplaces["example.com/owner"] != "../owner" {
+			t.Fatal("published fixture removed an owner replacement")
+		}
+	}
+}

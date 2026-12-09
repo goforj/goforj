@@ -13,6 +13,11 @@ import (
 
 // WriteProjectConfig writes a test project config while preserving raw component selections.
 func WriteProjectConfig(path string, config project.Config) error {
+	return writeProjectConfig(path, config, true)
+}
+
+// writeProjectConfig distinguishes checkout fixtures from published-module consumers.
+func writeProjectConfig(path string, config project.Config, useCheckout bool) error {
 	config.Render.StarterKit = project.NormalizeStarterKit(config.Render.StarterKit)
 	if strings.TrimSpace(config.Render.GoForjVersion) == "" {
 		config.Render.GoForjVersion = version.Semver()
@@ -20,7 +25,7 @@ func WriteProjectConfig(path string, config project.Config) error {
 	// Maintainer fixtures exercise packages in the same checkout as their renderer.
 	// Installed tools can still run these fixtures against their published module.
 	const frameworkModule = "github.com/goforj/goforj"
-	if _, configured := config.Render.ModuleReplaces[frameworkModule]; !configured {
+	if _, configured := config.Render.ModuleReplaces[frameworkModule]; useCheckout && !configured {
 		if root, ok := checkoutForRenderFixture(); ok {
 			replacements := map[string]string{frameworkModule: root}
 			maps.Copy(replacements, config.Render.ModuleReplaces)
