@@ -17,11 +17,11 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/goforj/console"
 	"github.com/goforj/env/v2"
+	"github.com/goforj/goforj/clihelp"
 	"github.com/goforj/goforj/internal/build"
 	"github.com/goforj/goforj/internal/cmd"
 	"github.com/goforj/goforj/internal/envcontract"
 	"github.com/goforj/goforj/internal/launcher"
-	"github.com/goforj/goforj/konghelp"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/version"
 	"github.com/goforj/goforj/wire"
@@ -57,7 +57,7 @@ func main() {
 		app.RootCmd(),
 		kong.Name("goforj"),
 		kong.Description("GoForj CLI\n  The composable stack for building with Go."),
-		kong.Help(konghelp.FrameworkFormatter),
+		kong.Help(clihelp.FrameworkFormatter),
 		kong.Vars{
 			"version": version.String(),
 		},

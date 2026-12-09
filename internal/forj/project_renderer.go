@@ -4216,7 +4216,7 @@ func (w projectRenderWorkspace) hasLocalKongHelp() bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// helpFormatterFunc returns the selected konghelp formatter used by Kong.
+// helpFormatterFunc returns the selected CLI help formatter used by Kong.
 func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:
@@ -4228,7 +4228,7 @@ func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	}
 }
 
-// helpCommandFunc returns the selected konghelp function for standalone preboot command help.
+// helpCommandFunc returns the selected CLI help function for standalone preboot command help.
 func helpCommandFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:
