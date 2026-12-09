@@ -10,10 +10,7 @@ import (
 
 	"{{.GoModuleName}}/internal/metrics"
 	"{{.GoModuleName}}/internal/inspects"
-{{- if .FingerprintImport }}
-	{{.FingerprintImport}}
-{{- end }}
-	"github.com/goforj/str/v2"
+	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"github.com/goforj/goforj/fingerprint"
 	"gorm.io/gorm"
 	gormLogger "gorm.io/gorm/logger"
 )
@@ -84,12 +81,15 @@ func (l *metricsQueryLogger) Trace(ctx context.Context, begin time.Time, fc func
 	}
 	sql, rowsAffected := fc()
 	duration := time.Since(begin)
-	operation := classifyDBOperation(sql)
-	target := classifyDBTarget(sql)
+	operation, target := {{.Fingerprint.Package}}.Statement(sql)
 	status := classifyDBStatus(err)
-	queryID := {{.FingerprintCalls.SQL}}(sql)
-	shape := {{.FingerprintCalls.Label}}(sql)
-	inspectShape := {{.FingerprintCalls.Inspect}}(sql)
+	queryID := {{if .Fingerprint.LocalSQL}}fingerprintDBQuery{{else}}{{.Fingerprint.Package}}.SQL{{end}}(sql)
+{{- if .Fingerprint.LocalLabel }}
+	shape := dbQueryShapeLabel(sql)
+{{- end }}
+{{- if .Fingerprint.LocalInspect }}
+	inspectShape := dbQueryInspectShape(sql)
+{{- end }}
 	if l.metrics != nil {
 		l.metrics.RecordDatabaseStatement(metrics.DatabaseStatementMetricEvent{
 			Connection: l.connection,
@@ -105,7 +105,7 @@ func (l *metricsQueryLogger) Trace(ctx context.Context, begin time.Time, fc func
 				Driver:      l.driver,
 				Target:      target,
 				Fingerprint: queryID,
-				QueryShape:  shape,
+				QueryShape:  {{if .Fingerprint.LocalLabel}}shape{{else}}{{.Fingerprint.Package}}.Label(sql){{end}},
 			}
 			l.metrics.RecordDatabaseQueryFingerprint(queryEvent)
 			l.metrics.RecordDatabaseQueryFingerprintInfo(queryEvent)
@@ -119,7 +119,7 @@ func (l *metricsQueryLogger) Trace(ctx context.Context, begin time.Time, fc func
 			Target:       target,
 			Status:       status,
 			Fingerprint:  queryID,
-			Shape:        inspectShape,
+			Shape:        {{if .Fingerprint.LocalInspect}}inspectShape{{else}}{{.Fingerprint.Package}}.Inspect(sql){{end}},
 			RawSQL:       sql,
 			RowsAffected: rowsAffected,
 			Duration:     duration,
@@ -159,127 +159,6 @@ func (l *metricsQueryLogger) shouldSamplePoolStats(now time.Time) bool {
 	}
 	nextUnix := now.Add(databasePoolStatsSampleInterval).UnixNano()
 	return atomic.CompareAndSwapInt64(&l.nextPoolStatsSampleAt, next, nextUnix)
-}
-
-func classifyDBOperation(sql string) string {
-	sql = strings.TrimSpace(sql)
-	if sql == "" {
-		return "other"
-	}
-	upper := strings.ToUpper(sql)
-	switch {
-	case strings.HasPrefix(upper, "SELECT"), strings.HasPrefix(upper, "WITH"), strings.HasPrefix(upper, "PRAGMA"), strings.HasPrefix(upper, "SHOW"), strings.HasPrefix(upper, "DESCRIBE"), strings.HasPrefix(upper, "EXPLAIN"):
-		return "query"
-	case strings.HasPrefix(upper, "INSERT"), strings.HasPrefix(upper, "REPLACE"):
-		return "create"
-	case strings.HasPrefix(upper, "UPDATE"):
-		return "update"
-	case strings.HasPrefix(upper, "DELETE"):
-		return "delete"
-	default:
-		return "other"
-	}
-}
-
-func classifyDBTarget(sql string) string {
-	sql = strings.Join(strings.Fields(sql), " ")
-	if sql == "" {
-		return "unknown"
-	}
-
-	prefixes := []string{
-		"SELECT * FROM ",
-		"SELECT ",
-		"INSERT INTO ",
-		"UPDATE ",
-		"DELETE FROM ",
-		"REPLACE INTO ",
-		"WITH ",
-		"PRAGMA ",
-		"SHOW ",
-		"DESCRIBE ",
-		"EXPLAIN ",
-	}
-	for _, prefix := range prefixes {
-		if strings.HasPrefix(sql, prefix) {
-			break
-		}
-	}
-
-	upper := strings.ToUpper(sql)
-	switch {
-	case strings.HasPrefix(upper, "SELECT"), strings.HasPrefix(upper, "DELETE"):
-		if target := firstDBIdentifierAfterKeyword(sql, "FROM"); target != "" {
-			return target
-		}
-	case strings.HasPrefix(upper, "INSERT"), strings.HasPrefix(upper, "REPLACE"):
-		if target := firstDBIdentifierAfterKeyword(sql, "INTO"); target != "" {
-			return target
-		}
-	case strings.HasPrefix(upper, "UPDATE"):
-		if target := firstDBIdentifierAfterKeyword(sql, "UPDATE"); target != "" {
-			return target
-		}
-	case strings.HasPrefix(upper, "WITH"):
-		if target := firstDBIdentifierAfterKeyword(sql, "FROM"); target != "" {
-			return target
-		}
-	case strings.HasPrefix(upper, "PRAGMA"):
-		if target := firstDBIdentifierAfterKeyword(sql, "PRAGMA"); target != "" {
-			return target
-		}
-	case strings.HasPrefix(upper, "SHOW"), strings.HasPrefix(upper, "DESCRIBE"), strings.HasPrefix(upper, "EXPLAIN"):
-		fields := strings.Fields(sql)
-		if len(fields) >= 2 {
-			return sanitizeDBIdentifier(fields[1])
-		}
-	}
-	return "other"
-}
-
-func firstDBIdentifierAfterKeyword(sql, keyword string) string {
-	parts := strings.Fields(sql)
-	if len(parts) == 0 {
-		return ""
-	}
-	upperKeyword := strings.ToUpper(keyword)
-	for i := 0; i < len(parts); i++ {
-		if strings.ToUpper(parts[i]) != upperKeyword {
-			continue
-		}
-		if i+1 >= len(parts) {
-			return ""
-		}
-		return sanitizeDBIdentifier(parts[i+1])
-	}
-	return ""
-}
-
-func sanitizeDBIdentifier(raw string) string {
-	raw = str.Of(raw).
-		Trim().
-		TrimChars("`\"'()").
-		TrimSuffix(";").
-		TrimSuffix(",").
-		TrimPrefix(".").
-		String()
-	if raw == "" {
-		return ""
-	}
-	if idx := strings.IndexAny(raw, " \t\n\r"); idx >= 0 {
-		raw = raw[:idx]
-	}
-	if idx := strings.Index(raw, "("); idx >= 0 {
-		raw = raw[:idx]
-	}
-	if idx := strings.Index(raw, "."); idx >= 0 {
-		raw = raw[idx+1:]
-	}
-	raw = str.Of(raw).TrimChars("`\"'()").Trim().ToLower().String()
-	if raw == "" {
-		return ""
-	}
-	return raw
 }
 
 func classifyDBStatus(err error) string {

@@ -1,8 +1,10 @@
 package forj
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/goforj/goforj/project"
@@ -33,7 +35,7 @@ func TestDatabaseFingerprintImports(t *testing.T) {
 			}
 		}
 		assertProjectRendererFileContains(t, filepath.Join(database, "metrics_logger.go"),
-			"fingerprint.SQL(sql)", "fingerprint.Label(sql)", "fingerprint.Inspect(sql)")
+			"fingerprint.SQL(sql)", "fingerprint.Label(sql)", "fingerprint.Inspect(sql)", "fingerprint.Statement(sql)")
 		assertProjectRendererFileContains(t, filepath.Join(database, "connections_test.go"), "fingerprint.SQL(sql)")
 	}
 	render()
@@ -95,5 +97,110 @@ func TestFlatFingerprintHelpersMigrate(t *testing.T) {
 	}
 	for _, name := range files {
 		assertProjectRendererFileContains(t, filepath.Join(root, "internal/resources/database", name), source)
+	}
+}
+
+// TestDatabaseFingerprintLookup separates legacy helpers from import aliases reserved by test declarations.
+func TestDatabaseFingerprintLookup(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		files map[string]string
+		want  databaseFingerprintRenderValues
+	}{
+		{name: "fresh", want: databaseFingerprintRenderValues{Package: "fingerprint"}},
+		{name: "same package tests", files: map[string]string{
+			"owner_test.go": "package database\ntype fingerprint = int\nvar fingerprintpkg = 1\nfunc fingerprintDBQuery(string) string { return \"test only\" }\nfunc dbQueryShapeLabel(string) string { return \"test only\" }\nfunc dbQueryInspectShape(string) string { return \"test only\" }\n",
+		}, want: databaseFingerprintRenderValues{Package: "fingerprintpkgpkg"}},
+		{name: "external package tests", files: map[string]string{
+			"owner_test.go": "package database_test\ntype fingerprint = int\nfunc fingerprintDBQuery(string) string { return \"test only\" }\n",
+		}, want: databaseFingerprintRenderValues{Package: "fingerprint"}},
+		{name: "import alias in another file", files: map[string]string{
+			"owner_test.go": "package database\nimport fingerprint \"fmt\"\nvar _ = fingerprint.Sprint\n",
+		}, want: databaseFingerprintRenderValues{Package: "fingerprint"}},
+		{name: "platform owner overrides", files: map[string]string{
+			"owner_linux.go":   "package database\nfunc fingerprintDBQuery(string) string { return \"linux\" }\n",
+			"owner_windows.go": "package database\nfunc fingerprintDBQuery(string) string { return \"windows\" }\n",
+		}, want: databaseFingerprintRenderValues{Package: "fingerprint", LocalSQL: true}},
+		{name: "all local", files: map[string]string{
+			"owner.go": "package database\nvar fingerprintDBQuery = func(string) string { return \"owner\" }\nfunc dbQueryShapeLabel(string) string { return \"owner\" }\nfunc dbQueryInspectShape(string) string { return \"owner\" }\n",
+		}, want: databaseFingerprintRenderValues{Package: "fingerprint", LocalSQL: true, LocalLabel: true, LocalInspect: true}},
+		{name: "all local with test aliases", files: map[string]string{
+			"owner.go":      "package database\nfunc fingerprintDBQuery(string) string { return \"owner\" }\nfunc dbQueryShapeLabel(string) string { return \"owner\" }\nfunc dbQueryInspectShape(string) string { return \"owner\" }\n",
+			"owner_test.go": "package database\ntype fingerprint = int\nvar fingerprintpkg = 1\n",
+		}, want: databaseFingerprintRenderValues{Package: "fingerprintpkgpkg", LocalSQL: true, LocalLabel: true, LocalInspect: true}},
+		{name: "ignored owner", files: map[string]string{
+			"owner.go": "//go:build ignore\n\npackage database\nfunc fingerprintDBQuery(string) string { return \"ignored\" }\n",
+		}, want: databaseFingerprintRenderValues{Package: "fingerprint"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, source := range test.files {
+				writeProjectRendererTestFile(t, filepath.Join(root, "internal/resources/database", name), source)
+			}
+			renderer := unitProjectRenderer(t)
+			renderer.workspace = projectRenderWorkspace{root: root}
+			config := &project.Config{GoModuleName: "example.com/store", Render: project.RenderConfig{Components: project.Components{Metrics: true}}}
+			for _, tmpl := range []string{"internal/resources/database/metrics_logger.go.tmpl", "internal/resources/database/connections_test.go.tmpl"} {
+				data, err := renderer.prepareTemplateData(tmpl, config)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := data.(templateRenderConfig).Fingerprint; got != test.want {
+					t.Fatalf("%s: Fingerprint = %+v, want %+v", tmpl, got, test.want)
+				}
+				path := strings.TrimSuffix(tmpl, ".tmpl")
+				if err := renderer.renderTemplateFile(path, tmpl, config); err != nil {
+					t.Fatal(err)
+				}
+				if strings.HasSuffix(path, "metrics_logger.go") {
+					assertProjectRendererFileContains(t, filepath.Join(root, path), test.want.Package+".Statement(sql)")
+				} else if test.want.LocalSQL {
+					assertProjectRendererFileNotContains(t, filepath.Join(root, path), "github.com/goforj/goforj/fingerprint")
+				}
+			}
+		})
+	}
+}
+
+// TestDatabaseFingerprintEvaluation preserves legacy call scheduling while keeping shared formatting inside its consumers.
+func TestDatabaseFingerprintEvaluation(t *testing.T) {
+	for _, local := range []bool{false, true} {
+		t.Run(fmt.Sprint(local), func(t *testing.T) {
+			root := t.TempDir()
+			if local {
+				writeProjectRendererTestFile(t, filepath.Join(root, "internal/resources/database/owner.go"), "package database\nfunc dbQueryShapeLabel(string) string { return \"owner\" }\nfunc dbQueryInspectShape(string) string { return \"owner\" }\n")
+			}
+			renderer := unitProjectRenderer(t)
+			renderer.workspace = projectRenderWorkspace{root: root}
+			config := &project.Config{GoModuleName: "example.com/store"}
+			path := "internal/resources/database/metrics_logger.go"
+			if err := renderer.renderTemplateFile(path, path+".tmpl", config); err != nil {
+				t.Fatal(err)
+			}
+			assertProjectRendererFileNotContains(t, filepath.Join(root, path), "func classifyDBOperation", "func classifyDBTarget", "func firstDBIdentifierAfterKeyword", "func sanitizeDBIdentifier", "github.com/goforj/str/v2")
+			if local {
+				assertProjectRendererFileContains(t, filepath.Join(root, path), "shape := dbQueryShapeLabel(sql)", "inspectShape := dbQueryInspectShape(sql)", "fingerprint.Statement(sql)")
+			} else {
+				assertProjectRendererFileContains(t, filepath.Join(root, path), "QueryShape:  fingerprint.Label(sql)", "Shape:        fingerprint.Inspect(sql)")
+				assertProjectRendererFileNotContains(t, filepath.Join(root, path), "shape :=", "inspectShape :=")
+			}
+		})
+	}
+}
+
+// TestDatabaseFingerprintLookupScope avoids inspecting helper sources for unrelated or non-metrics templates.
+func TestDatabaseFingerprintLookupScope(t *testing.T) {
+	root := t.TempDir()
+	writeProjectRendererTestFile(t, filepath.Join(root, "internal/resources/database/owner_test.go"), "package database\nfunc Broken(")
+	renderer := unitProjectRenderer(t)
+	renderer.workspace = projectRenderWorkspace{root: root}
+	for _, tmpl := range []string{"internal/resources/database/connections.go.tmpl", "internal/resources/database/connections_test.go.tmpl"} {
+		if _, err := renderer.prepareTemplateData(tmpl, &project.Config{}); err != nil {
+			t.Fatalf("%s inspected unused helpers: %v", tmpl, err)
+		}
+	}
+	_, err := renderer.prepareTemplateData("internal/resources/database/connections_test.go.tmpl", &project.Config{Render: project.RenderConfig{Components: project.Components{Metrics: true}}})
+	if err == nil {
+		t.Fatal("metrics consumer ignored malformed same-package test")
 	}
 }

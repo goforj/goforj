@@ -202,8 +202,7 @@ type templateRenderConfig struct {
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
 	LocalKongHelp               bool
-	FingerprintCalls            map[string]string
-	FingerprintImport           string
+	Fingerprint                 databaseFingerprintRenderValues
 	App                         project.App
 	AppEnvPrefix                string
 	AppPackageName              string
@@ -214,6 +213,14 @@ type templateRenderConfig struct {
 	RuntimeApps                 []runtimeAppMetadata
 	LegacyEventPipelineField    bool
 	LegacyEventPipelineProvider bool
+}
+
+// databaseFingerprintRenderValues keeps shared selectors explicit while preserving owner helper calls.
+type databaseFingerprintRenderValues struct {
+	Package      string
+	LocalSQL     bool
+	LocalLabel   bool
+	LocalInspect bool
 }
 
 type runtimeAppMetadata struct {
@@ -4145,25 +4152,18 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 			config.LocalKongHelp = localKongHelp
 		}
 		if tmpl == "internal/resources/database/metrics_logger.go.tmpl" || (tmpl == "internal/resources/database/connections_test.go.tmpl" && config.Components.Metrics) {
-			declared, err := p.workspace.localPackageDeclarations("internal/resources/database")
+			symbols, err := p.workspace.inspectLocalPackage("internal/resources/database", "database")
 			if err != nil {
 				return nil, fmt.Errorf("inspect local database helpers: %w", err)
 			}
-			packageName := "fingerprint"
-			for declared[packageName] {
-				packageName += "pkg"
+			config.Fingerprint = databaseFingerprintRenderValues{
+				LocalSQL:     symbols.production["fingerprintDBQuery"],
+				LocalLabel:   symbols.production["dbQueryShapeLabel"],
+				LocalInspect: symbols.production["dbQueryInspectShape"],
 			}
-			config.FingerprintCalls = make(map[string]string, 3)
-			for api, local := range map[string]string{"SQL": "fingerprintDBQuery", "Label": "dbQueryShapeLabel", "Inspect": "dbQueryInspectShape"} {
-				if declared[local] {
-					config.FingerprintCalls[api] = local
-				} else {
-					config.FingerprintCalls[api] = packageName + "." + api
-					config.FingerprintImport = `"github.com/goforj/goforj/fingerprint"`
-					if packageName != "fingerprint" {
-						config.FingerprintImport = packageName + " " + config.FingerprintImport
-					}
-				}
+			config.Fingerprint.Package = "fingerprint"
+			for symbols.reserved[config.Fingerprint.Package] {
+				config.Fingerprint.Package += "pkg"
 			}
 		}
 		config.ProjectComponents = project.ProjectComponents(config.Config)

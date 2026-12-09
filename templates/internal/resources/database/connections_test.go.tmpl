@@ -12,8 +12,8 @@ import (
 
 	"github.com/goforj/env/v2"
 {{- if .Components.Metrics }}
-{{- if ne .FingerprintCalls.SQL "fingerprintDBQuery" }}
-	{{.FingerprintImport}}
+{{- if not .Fingerprint.LocalSQL }}
+	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"github.com/goforj/goforj/fingerprint"
 {{- end }}
 	"{{.GoModuleName}}/internal/metrics"
 	"{{.GoModuleName}}/internal/inspects"
@@ -306,42 +306,6 @@ func TestConnectionsCloseSkipsNilHandles(t *testing.T) {
 }
 
 {{- if .Components.Metrics }}
-func TestClassifyDBOperation(t *testing.T) {
-	cases := map[string]string{
-		"SELECT * FROM users":               "query",
-		"with recent as (select 1) select": "query",
-		"INSERT INTO users VALUES (1)":     "create",
-		"UPDATE users SET name='a'":        "update",
-		"DELETE FROM users":                "delete",
-		"BEGIN":                            "other",
-	}
-	for sql, want := range cases {
-		if got := classifyDBOperation(sql); got != want {
-			t.Fatalf("classifyDBOperation(%q): got %q want %q", sql, got, want)
-		}
-	}
-}
-
-func TestClassifyDBTarget(t *testing.T) {
-	cases := map[string]string{
-		"SELECT * FROM users":                                                 "users",
-		"SELECT * FROM `auth_sessions` WHERE id = 1":                          "auth_sessions",
-		"INSERT INTO users VALUES (1)":                                        "users",
-		"UPDATE users SET name='a'":                                           "users",
-		"DELETE FROM users WHERE id = 1":                                      "users",
-		"WITH recent AS (SELECT 1) SELECT * FROM monitor_checks LIMIT 10":     "monitor_checks",
-		"SHOW TABLES":                                                         "tables",
-		"PRAGMA table_info(users)":                                            "table_info",
-		"BEGIN":                                                               "other",
-		"":                                                                    "unknown",
-	}
-	for sql, want := range cases {
-		if got := classifyDBTarget(sql); got != want {
-			t.Fatalf("classifyDBTarget(%q): got %q want %q", sql, got, want)
-		}
-	}
-}
-
 func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
 	manager := metrics.NewManagerWithConfig(metrics.Config{Database: true})
 	logger := newMetricsQueryLogger(newGORMQueryLogger(gormLogger.Silent, 250*time.Millisecond), manager, nil, "default", "mysql", 250*time.Millisecond)
@@ -371,7 +335,7 @@ func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
 	}
 
 	got = 0
-	queryID := {{.FingerprintCalls.SQL}}("SELECT * FROM users")
+	queryID := {{if .Fingerprint.LocalSQL}}fingerprintDBQuery{{else}}{{.Fingerprint.Package}}.SQL{{end}}("SELECT * FROM users")
 	for _, counter := range manager.Registry().Snapshot().Counters {
 		if counter.Descriptor.Name != "database.queries.by_fingerprint" {
 			continue
@@ -420,7 +384,7 @@ func TestMetricsQueryLoggerRecordsSlowQueryFingerprint(t *testing.T) {
 		return sql, 1
 	}, nil)
 
-	queryID := {{.FingerprintCalls.SQL}}(sql)
+	queryID := {{if .Fingerprint.LocalSQL}}fingerprintDBQuery{{else}}{{.Fingerprint.Package}}.SQL{{end}}(sql)
 	var got uint64
 	for _, counter := range manager.Registry().Snapshot().Counters {
 		if counter.Descriptor.Name != "database.slow_queries" {
