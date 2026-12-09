@@ -93,11 +93,16 @@ func updateMountedParameter(fset *token.FileSet, source string, fn *ast.FuncDecl
 	for _, candidate := range fn.Type.Params.List {
 		for _, name := range candidate.Names {
 			if name.Name == param {
+				pointer, ok := candidate.Type.(*ast.StarExpr)
+				if !ok || !routeSelector(pointer.X, pkg, "Controller") {
+					return "", fmt.Errorf("ProvideRoutes already uses parameter %s for another dependency", param)
+				}
 				field = candidate
 			}
 		}
 	}
 	found := false
+	unusedScopes := map[string]bool{}
 	var statements []ast.Stmt
 	for _, statement := range fn.Body.List {
 		call := controllerMountCall(statement)
@@ -110,6 +115,10 @@ func updateMountedParameter(fset *token.FileSet, source string, fn *ast.FuncDecl
 				return remove && match
 			})
 			if before > 0 && len(call.Args) == 0 {
+				method := call.Fun.(*ast.SelectorExpr)
+				if owner, ok := method.X.(*ast.Ident); ok {
+					unusedScopes[owner.Name] = true
+				}
 				continue
 			}
 		}
@@ -117,6 +126,7 @@ func updateMountedParameter(fset *token.FileSet, source string, fn *ast.FuncDecl
 	}
 	fn.Body.List = statements
 	if remove {
+		pruneEmptyMountScopes(fn, unusedScopes)
 		if field != nil {
 			stillUsed := false
 			ast.Inspect(fn.Body, func(node ast.Node) bool {
@@ -146,6 +156,43 @@ func updateMountedParameter(fset *token.FileSet, source string, fn *ast.FuncDecl
 	return source, nil
 }
 
+// pruneEmptyMountScopes removes scopes that lost their final use with the deleted mount.
+func pruneEmptyMountScopes(fn *ast.FuncDecl, candidates map[string]bool) {
+	for i := len(fn.Body.List) - 1; i >= 0; i-- {
+		assign, ok := fn.Body.List[i].(*ast.AssignStmt)
+		if !ok || assign.Tok != token.DEFINE || len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
+			continue
+		}
+		id, ok := assign.Lhs[0].(*ast.Ident)
+		if !ok || !candidates[id.Name] {
+			continue
+		}
+		used := false
+		for _, stmt := range fn.Body.List[i+1:] {
+			ast.Inspect(stmt, func(node ast.Node) bool {
+				ref, ok := node.(*ast.Ident)
+				used = used || ok && ref.Obj == id.Obj
+				return !used
+			})
+		}
+		if used {
+			continue
+		}
+		call, ok := assign.Rhs[0].(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		method, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || (method.Sel.Name != "Group" && method.Sel.Name != "With") {
+			continue
+		}
+		if parent, ok := method.X.(*ast.Ident); ok {
+			candidates[parent.Name] = true
+		}
+		fn.Body.List = slices.Delete(fn.Body.List, i, i+1)
+	}
+}
+
 // controllerMountCall locates a mount statement independently of its receiver's local name.
 func controllerMountCall(statement ast.Stmt) *ast.CallExpr {
 	expr, ok := statement.(*ast.ExprStmt)
@@ -165,7 +212,8 @@ func controllerMountCall(statement ast.Stmt) *ast.CallExpr {
 
 // defaultMountDestination selects the unprotected API group, or the root for a root-mounted App.
 func defaultMountDestination(fn *ast.FuncDecl, root string) (string, int, error) {
-	receiver, index := "", -1
+	apiName, apiIndex := "", -1
+	soleName, soleIndex, groups := "", -1, 0
 	hasGroups := false
 	ast.Inspect(fn.Body, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
@@ -189,16 +237,24 @@ func defaultMountDestination(fn *ast.FuncDecl, root string) (string, int, error)
 			continue
 		}
 		prefix, err := strconv.Unquote(literal.Value)
-		if err != nil || prefix != "/api/v1" {
+		if err != nil {
 			continue
 		}
-		if receiver != "" {
+		groups++
+		soleName, soleIndex = id.Name, i+1
+		if prefix != "/api/v1" {
+			continue
+		}
+		if apiName != "" {
 			return "", 0, fmt.Errorf("multiple /api/v1 groups in ProvideRoutes; select a single public mount destination")
 		}
-		receiver, index = id.Name, i+1
+		apiName, apiIndex = id.Name, i+1
 	}
-	if receiver != "" {
-		return receiver, index, nil
+	if apiName != "" {
+		return apiName, apiIndex, nil
+	}
+	if groups == 1 {
+		return soleName, soleIndex, nil
 	}
 	if !hasGroups && len(fn.Body.List) > 0 {
 		last := len(fn.Body.List) - 1

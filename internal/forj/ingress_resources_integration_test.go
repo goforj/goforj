@@ -149,11 +149,10 @@ func wireIngressFixture(t *testing.T, root, dir string, fullResources bool) {
 	if fullResources {
 		resourceCheck = "resources.Searches == nil || resources.Caches == nil || resources.Queues == nil"
 	}
-	routeSource = strings.Replace(routeSource, ") []web.RouteGroup {", ") []web.RouteGroup {\n\tcheckIngressResources(resources)", 1)
-	routeSource += "\nfunc checkIngressResources(resources http.Resources) {\n\tif resources.Logger == nil || " +
-		resourceCheck + " { panic(\"incorrect HTTP resources\") }\n}\n"
+	routeSource += "\nfunc checkedIngressResources(resources http.Resources) http.Resources {\n\tif resources.Logger == nil || " +
+		resourceCheck + " { panic(\"incorrect HTTP resources\") }\n\treturn resources\n}\n"
 	routeSource = strings.Replace(routeSource, "api.Mount(helloController.Routes())",
-		"api.Mount(helloController.Routes(), []web.Route{web.NewRoute(\"GET\", \"/ingress/:id\", http.AdaptHandler(ingressRoute, resources))})", 1)
+		"api.Mount(helloController.Routes(), []web.Route{web.NewRoute(\"GET\", \"/ingress/:id\", http.AdaptHandler(ingressRoute, checkedIngressResources(resources)))})", 1)
 	writeIngressFixture(t, root, routes, routeSource+ingressRouteSource)
 
 	if fullResources {

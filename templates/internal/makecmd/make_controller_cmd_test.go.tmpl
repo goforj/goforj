@@ -161,6 +161,7 @@ func TestControllerMountEdits(t *testing.T) {
 	for _, tt := range []struct{ name, body, want string }{
 		{"renamed API", "v1 := m.Group(\"/api/v1\")\nv1.Mount(hello.Routes())", "v1.Mount(usersController.Routes())"},
 		{"root App", "m.Mount(hello.Routes())", "m.Mount(usersController.Routes())"},
+		{"custom prefix", "v2 := m.Group(\"/api/v2\")\nv2.Mount(hello.Routes())", "v2.Mount(usersController.Routes())"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			lines, recognized, err := editControllerMount(start+tt.body+end, param, "users", false)
@@ -181,9 +182,46 @@ func TestControllerMountEdits(t *testing.T) {
 			}
 		})
 	}
-	for _, body := range []string{"v1 := m.Group(\"/custom\")", "a:=m.Group(\"/api/v1\"); b:=m.Group(\"/api/v1\")"} {
+	for _, body := range []string{"a:=m.Group(\"/one\"); b:=m.Group(\"/two\")", "a:=m.Group(\"/api/v1\"); b:=m.Group(\"/api/v1\")"} {
 		if _, _, err := editControllerMount(start+body+end, param, "users", false); err == nil {
 			t.Fatalf("accepted ambiguous mount destination: %s", body)
+		}
+	}
+}
+
+// TestRemoveLastProtectedMount preserves a compiling App when a controller had a dedicated scope.
+func TestRemoveLastProtectedMount(t *testing.T) {
+	source := `package app
+import "github.com/goforj/web"
+func ProvideRoutes(usersController *users.Controller) []web.RouteGroup {
+	var routes web.RouteMap
+	api := routes.Group("/api/v1")
+	protected := api.With(requireAuth)
+	protected.Mount(usersController.Routes())
+	return routes.Groups()
+}`
+	lines, recognized, err := editControllerMount(source, "usersController", "users", true)
+	got := strings.Join(lines, "\n")
+	if err != nil || !recognized || strings.Contains(got, "protected") || strings.Contains(got, "api :=") {
+		t.Fatalf("removing last mount: %v\n%s", err, got)
+	}
+}
+
+// TestControllerMountRejectsCustomDependencyEdits preserves an owner's parameter and custom uses.
+func TestControllerMountRejectsCustomDependencyEdits(t *testing.T) {
+	const head = "package app\nimport \"github.com/goforj/web\"\nfunc ProvideRoutes("
+	const body = ") []web.RouteGroup { var routes web.RouteMap; "
+	for _, tc := range []struct {
+		source string
+		remove bool
+	}{
+		{head + "usersController *custom.Service" + body + "return routes.Groups() }", false},
+		{head + "usersController *users.Controller" + body + "use(usersController); return routes.Groups() }", true},
+		{head + "usersController, other *users.Controller" + body + "return routes.Groups() }", true},
+		{"package app\nfunc ProvideRoutes(", false},
+	} {
+		if _, _, err := editControllerMount(tc.source, "usersController", "users", tc.remove); err == nil {
+			t.Fatalf("expected an edit error for %s", tc.source)
 		}
 	}
 }
