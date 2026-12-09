@@ -505,6 +505,7 @@ func syncDemoAppServiceInjector(content string, moduleName string, components pr
 		}
 	}
 	if !strings.Contains(updated, "type demoPreseedReady struct{}") {
+		updated = ensureGoImport(updated, moduleName+"/internal/runtime", "")
 		updated = strings.TrimRight(updated, "\n") + demoPreseedReadyBlock() + "\n"
 	}
 	return updated
@@ -629,7 +630,9 @@ func syncLegacyAppServiceInjector(content string, moduleName string, appImportPa
 	updated = replaceGoImportPath(updated, legacyRuntimePath, runtimePath, "")
 	updated = replaceGoImportPath(updated, runtimePath, runtimePath, "")
 	updated = replaceGoImportPath(updated, compositionAppPath, compositionAppPath, "")
-	updated = ensureGoImport(updated, compositionAppPath, "")
+	if strings.Contains(updated, appPackageName+".NewLifecycleRegistry") {
+		updated = ensureGoImport(updated, compositionAppPath, "")
+	}
 	updated = removeFrameworkMetricsProviderFromAppServiceInjector(updated, moduleName)
 	updated = removeFrameworkEventCommandProvidersFromAppServiceInjector(updated, moduleName)
 	return updated
@@ -744,10 +747,15 @@ func ensureGoImport(content string, importPath string, alias string) string {
 
 // insertIntoWireSet inserts a provider before the named wire set closes.
 func insertIntoWireSet(content string, setName string, provider string) string {
+	declaration := "var " + setName + " = wire.NewSet("
 	lines := strings.Split(content, "\n")
 	inSet := false
 	for i, line := range lines {
-		if !inSet && strings.Contains(line, "var "+setName+" = wire.NewSet(") {
+		if strings.TrimSpace(line) == declaration+")" {
+			lines[i] = declaration + "\n" + provider + "\n)"
+			return strings.Join(lines, "\n")
+		}
+		if !inSet && strings.Contains(line, declaration) {
 			inSet = true
 			continue
 		}

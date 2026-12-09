@@ -743,11 +743,11 @@ steps:
       path: app/wire/inject_services_app.go
       language: go
       old: |
-                "{{module}}/internal/runtime"
+        import (
       new: |
+        import (
                 "{{module}}/internal/resources/eventbus"
                 "{{module}}/internal/notifications"
-                "{{module}}/internal/runtime"
 
   - id: add-event-providers
     title: Add Event Providers
