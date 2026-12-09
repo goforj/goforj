@@ -15,6 +15,7 @@ import (
 
 // TestRenderedTelemetryContract validates OTel export, Lighthouse projection, HTTP instrumentation, and app shutdown in real generated code.
 func TestRenderedTelemetryContract(t *testing.T) {
+	testkit.UsePublishedIntegrationForj(t)
 
 	for _, full := range []bool{false, true} {
 		name := "minimal"
@@ -34,7 +35,7 @@ func TestRenderedTelemetryContract(t *testing.T) {
 				apps["admin"] = project.AppConfig{Components: components}
 				packages = append(packages, "./app/admin/wire", "./internal/resources/queues", "./internal/resources/eventbus", "./internal/observability", "./internal/metrics", "./internal/lighthouse")
 			}
-			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{
+			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, Config: project.Config{
 				ProjectName: "Telemetry Test", GoModuleName: "example.com/telemetrytest", Render: project.RenderConfig{Components: components}, Apps: apps,
 			}})
 			if !full {
