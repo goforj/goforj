@@ -87,6 +87,7 @@ func (e *wireGenerateError) Unwrap() error {
 type ComponentRenderInput struct {
 	components         project.Components
 	renderAll          bool
+	skipWire           bool
 	initializeProject  bool
 	root               string
 	resourcePlan       project.ResourcePlan
@@ -201,6 +202,7 @@ type templateRenderConfig struct {
 	Resources                   resourceRenderValues
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
+	LocalKongHelp               bool
 	App                         project.App
 	AppEnvPrefix                string
 	AppPackageName              string
@@ -362,6 +364,9 @@ func (p *ProjectRenderer) beginRenderInvocation(root string) error {
 	if err := envcontract.ValidateMigration(workspace.root); err != nil {
 		return err
 	}
+	if _, err := workspace.hasLocalKongHelp(); err != nil {
+		return fmt.Errorf("inspect local CLI help: %w", err)
+	}
 	p.workspace = workspace
 	p.stats = &renderStats{}
 	p.lines = nil
@@ -412,8 +417,18 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			return fmt.Errorf("discover Apps for render: %w", p.workspace.logicalError(err))
 		}
 		p.workspace.discovery = &discovery
-		if err := p.validateAppLaunchers(p.workspace.runtimeApps(p.config)); err != nil {
+		if err := p.validateAppComposition(p.workspace.runtimeApps(p.config)); err != nil {
 			return err
+		}
+	}
+	var legacyMakers []string
+	if p.inspection == nil {
+		files, err := inspectLegacyMakers(p.workspace.root, p.config.GoModuleName)
+		if err != nil {
+			return err
+		}
+		if input.renderAll && !input.skipWire {
+			legacyMakers = files
 		}
 	}
 	configuredComponents := p.config.Render.Components
@@ -584,18 +599,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Core Components Rendering",
 			enabled: input.renderAll,
 			templates: []string{
-				"internal/makecmd/editor.go.tmpl",
-				"internal/makecmd/env_section_editor.go.tmpl",
-				"internal/makecmd/generator_helpers.go.tmpl",
-				"internal/makecmd/generator_helpers_test.go.tmpl",
-				"internal/makecmd/help.go.tmpl",
-				"internal/makecmd/resource_maker.go.tmpl",
-				"internal/makecmd/command_names.go.tmpl",
-				"internal/makecmd/make_command_cmd.go.tmpl",
-				"internal/makecmd/make_command_cmd_test.go.tmpl",
-				"internal/makecmd/README.md.tmpl",
-				"internal/makecmd/make_migration_cmd.go.tmpl",
-				"internal/makecmd/make_migration_cmd_test.go.tmpl",
 				"internal/runtime/lifecycle.go.tmpl",
 				"internal/runtime/lifecycle_test.go.tmpl",
 				"internal/runtime/runtime.go.tmpl",
@@ -628,14 +631,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/monitoring/poll_cmd.go.tmpl",
 				"internal/monitoring/push_trigger_cmd.go.tmpl",
 				"internal/monitoring/test_poll_loop_cmd.go.tmpl",
-				"internal/konghelp/help_doc.go.tmpl",
-				"internal/konghelp/help.go.tmpl",
-				"internal/konghelp/help_framework.go.tmpl",
-				"internal/konghelp/help_external.go.tmpl",
-				"internal/konghelp/help_guided.go.tmpl",
-				"internal/konghelp/help_render.go.tmpl",
-				"internal/konghelp/help_parse_error.go.tmpl",
-				"internal/konghelp/help_preview.go.tmpl",
 				"internal/cmd/default_launch.go.tmpl",
 				"internal/cmd/default_launch_test.go.tmpl",
 				"internal/cmd/env_defaults.go.tmpl",
@@ -673,9 +668,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				".gitignore.tmpl",
 				".db-relationships.yaml.tmpl",
 			},
-			raw: []string{
-				"internal/makecmd/make_command.tmpl",
-			},
+			raw: []string{},
 		},
 		{
 			title:   "Cache Components Rendering",
@@ -704,19 +697,12 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/resources/eventbus/bus_transport.go.tmpl",
 				"internal/resources/eventbus/bus_integration_test.go.tmpl",
 				"internal/resources/eventbus/README.md.tmpl",
-				"internal/makecmd/make_event_cmd.go.tmpl",
-				"internal/makecmd/make_event_cmd_test.go.tmpl",
-				"internal/makecmd/make_subscriber_cmd.go.tmpl",
-				"internal/makecmd/make_subscriber_cmd_test.go.tmpl",
 				"internal/observability/event_observer.go.tmpl",
 				"internal/observability/event_observer_test.go.tmpl",
 				"internal/observability/async_trace_test.go.tmpl",
 				"internal/cmd/test_event_pipeline_cmd.go.tmpl",
 			},
-			raw: []string{
-				"internal/makecmd/event.tmpl",
-				"internal/makecmd/subscriber.tmpl",
-			},
+			raw: []string{},
 		},
 		{
 			title: "Search Components Rendering", enabled: projectComponents.Search,
@@ -822,8 +808,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/http/spa.go.tmpl",
 				"internal/http/types.go.tmpl",
 				"internal/hello/controller.go.tmpl",
-				"internal/makecmd/make_controller_cmd.go.tmpl",
-				"internal/makecmd/make_controller_cmd_test.go.tmpl",
 			},
 			action: func() error {
 				if input.renderAll {
@@ -1097,18 +1081,12 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/resources/database/fingerprinting_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",
 				"internal/cmd/db_shell_cmd_test.go.tmpl",
-				"internal/makecmd/make_model_cmd.go.tmpl",
-				"internal/makecmd/make_model_mysql_integration_test.go.tmpl",
-				"internal/makecmd/make_model_postgres_integration_test.go.tmpl",
-				"internal/makecmd/make_model_sqlite_integration_test.go.tmpl",
-				"internal/makecmd/repository_wire_test.go.tmpl",
 			}, func() []string {
 				if projectComponents.Metrics {
 					return []string{"internal/resources/database/metrics_logger.go.tmpl"}
 				}
 				return nil
 			}()...),
-			raw: []string{"internal/makecmd/model.tmpl"},
 			action: func() error {
 				if !input.renderAll {
 					if err := p.writeTemplateMappings([]templateMapping{
@@ -1144,8 +1122,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/schedules/app_schedules.go.tmpl",
 				"internal/schedules/cmd.go.tmpl",
 				"internal/schedules/registration.go.tmpl",
-				"internal/makecmd/make_schedule_cmd.go.tmpl",
-				"internal/makecmd/make_schedule_cmd_test.go.tmpl",
 			},
 			action: func() error {
 				if input.renderAll {
@@ -1160,7 +1136,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 					mapTemplateTo("wire/inject_schedules_app.go.tmpl", "app/wire/inject_schedules_app.go"),
 				})
 			},
-			raw: []string{"internal/makecmd/schedule.tmpl"},
 		},
 		{
 			title:   "Job Components Rendering",
@@ -1171,10 +1146,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/jobs/example_hello_job_cmd.go.tmpl",
 				"internal/jobs/benchmark_run_cmd.go.tmpl",
 				"internal/jobs/benchmark_system.go.tmpl",
-				"internal/makecmd/make_job_cmd.go.tmpl",
-				"internal/makecmd/make_job_cmd_test.go.tmpl",
-				"internal/makecmd/make_queue_cmd.go.tmpl",
-				"internal/makecmd/make_queue_cmd_test.go.tmpl",
 				"internal/jobs/lighthouse.go.tmpl",
 				"internal/jobs/lighthouse_benchmark.go.tmpl",
 				"internal/jobs/lighthouse_queue.go.tmpl",
@@ -1187,7 +1158,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/observability/queue_observer.go.tmpl",
 				"internal/observability/queue_observer_test.go.tmpl",
 			},
-			raw: []string{"internal/makecmd/job.tmpl"},
 			action: func() error {
 				if input.renderAll {
 					return nil
@@ -1278,13 +1248,19 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	}
 
 	// Run wire install + generate to make main runnable immediately.
-	if err := p.timeRenderStage("runWireGenerate", func() error { return p.generateWire(p) }); err != nil {
-		return fmt.Errorf("wire generate: %w", err)
+	if !input.skipWire {
+		if err := p.timeRenderStage("runWireGenerate", func() error { return p.generateWire(p) }); err != nil {
+			return fmt.Errorf("wire generate: %w", err)
+		}
 	}
 	if input.renderAll {
 		if _, err := atlas.ReconcileAgentGuidance(p.workspace.root, p.config.Render.AgentGuidance); err != nil {
 			return fmt.Errorf("reconcile agent guidance: %w", err)
 		}
+	}
+
+	if err := removeUnusedLegacyMakers(p.workspace.root, p.config.GoModuleName, legacyMakers); err != nil {
+		return err
 	}
 
 	p.printRenderDetails()
@@ -1326,6 +1302,11 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	cfg, err := p.workspace.loadProjectConfig()
 	if err != nil {
 		return err
+	}
+	if p.inspection == nil {
+		if _, err := inspectLegacyMakers(p.workspace.root, cfg.GoModuleName); err != nil {
+			return err
+		}
 	}
 	p.config = cfg
 	normalizeRenderComponents(&p.config.Render)
@@ -1398,11 +1379,16 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		appConfigChanged = true
 		p.setAppDevRun(app.Name, opts.DevRunCommand)
 	}
+	upgradeMakers, err := p.requiresMakerUpgrade()
+	if err != nil {
+		return err
+	}
+	fullRender := projectCapabilitiesChanged || upgradeMakers
 	launchers := []project.App{app}
-	if projectCapabilitiesChanged {
+	if fullRender {
 		launchers = p.workspace.runtimeApps(p.config, app)
 	}
-	if err := p.validateAppLaunchers(launchers); err != nil {
+	if err := p.validateAppComposition(launchers); err != nil {
 		return err
 	}
 	if err := p.validateAppTestkitDestinations(launchers); err != nil {
@@ -1433,12 +1419,11 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		}
 	}
 
-	if projectCapabilitiesChanged {
-		// The full render reconciles both shared capabilities and the configured App.
-		if err := p.Render(ComponentRenderInput{renderAll: true, root: p.workspace.root}); err != nil {
-			return err
-		}
-	} else if err := p.reconcileAppTestkitClient(); err != nil {
+	if fullRender {
+		// Shared type changes need both the framework module and database accessors before Wire runs.
+		return p.Render(ComponentRenderInput{renderAll: true, root: p.workspace.root, skipWire: opts.SkipWire})
+	}
+	if err := p.reconcileAppTestkitClient(); err != nil {
 		return err
 	}
 	if err := p.writeTemplates(ingressTemplates(components)); err != nil {
@@ -1447,7 +1432,7 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	if err := p.renderApp(app); err != nil {
 		return err
 	}
-	if appConfigChanged && !projectCapabilitiesChanged {
+	if appConfigChanged {
 		// App ownership changes even when adding an App leaves the project capability union unchanged.
 		if _, err := p.runGenerateAppResources(); err != nil {
 			return err
@@ -1477,6 +1462,28 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		}
 	}
 	return nil
+}
+
+// requiresMakerUpgrade recognizes existing modules that predate the import used by new Apps.
+func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
+	// A Project may have updated its dependency (or replaced it locally) while its generated registration still uses local makers.
+	source, err := p.workspace.readFile("app", "root_cmd.go")
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	if bytes.Contains(source, []byte(strconv.Quote(p.config.GoModuleName+"/internal/makecmd"))) {
+		return true, nil
+	}
+	path := p.workspace.path("go.mod")
+	_, err = os.Stat(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, p.workspace.logicalError(err)
+	}
+	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.MakerModuleMinimum})
+	return len(pending) != 0, p.workspace.logicalError(err)
 }
 
 // RemoveApp removes conventional app-owned files and refreshes generated app metadata.
@@ -1531,7 +1538,7 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 	p.config = &candidate
 	if beforeProjectComponents.Cache && !afterProjectComponents.Cache {
 		remaining := slices.DeleteFunc(discovery.RuntimeApps(&candidate), func(known project.App) bool { return known.Name == app.Name })
-		if err := p.validateAppLaunchers(remaining); err != nil {
+		if err := p.validateAppComposition(remaining); err != nil {
 			return makeapp.RemoveResult{}, err
 		}
 		if err := p.validateAppTestkitDestinations(remaining); err != nil {
@@ -3133,6 +3140,7 @@ func (p *ProjectRenderer) appFrameworkMappings(app project.App) []templateMappin
 	wireDir := projectlayout.WireDir(".", app)
 	mappings := []templateMapping{
 		mapTemplateTo(projectlayout.AppLauncherTemplate, projectlayout.Entrypoint(".", app)),
+		mapTemplateTo(projectlayout.MakerGroupTemplate, filepath.Join(appDir, "make_commands.go")),
 		mapTemplateTo("app/root_cmd.go.tmpl", filepath.Join(appDir, "root_cmd.go")),
 		mapTemplateTo("wire/app.go.tmpl", filepath.Join(wireDir, "app.go")),
 		mapTemplateTo("wire/app_test.go.tmpl", filepath.Join(wireDir, "app_test.go")),
@@ -4078,7 +4086,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 		return fmt.Errorf("parse template %s: %w", tmpl, err)
 	}
 
-	templateInput, err := p.prepareTemplateData(data)
+	templateInput, err := p.prepareTemplateData(tmpl, data)
 	if err != nil {
 		return err
 	}
@@ -4122,7 +4130,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 }
 
 // prepareTemplateData adds transient environment and service decisions without placing them in durable project configuration.
-func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
+func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error) {
 	value := data
 	switch config := data.(type) {
 	case *project.Config:
@@ -4131,6 +4139,13 @@ func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
 		value = p.workspace.templateDataForApp(&config, project.DefaultApp())
 	}
 	if config, ok := value.(templateRenderConfig); ok {
+		if tmpl == "wire/app.go.tmpl" || tmpl == "internal/cmd/preboot.go.tmpl" {
+			localKongHelp, err := p.workspace.hasLocalKongHelp()
+			if err != nil {
+				return nil, fmt.Errorf("inspect local CLI help: %w", err)
+			}
+			config.LocalKongHelp = localKongHelp
+		}
 		config.ProjectComponents = project.ProjectComponents(config.Config)
 		applyDatabaseRenderCapabilities(&config.ProjectComponents, p.resources.plan)
 		resources, err := resourceRenderValuesForPlanWithConsumers(p.resources.plan, config.ProjectComponents, p.resources.serviceIntent, p.resources.serviceConsumers)
@@ -4183,7 +4198,16 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 	}
 }
 
-// helpFormatterFunc returns the generated konghelp package function used by Kong.
+// hasLocalKongHelp preserves customized formatter behavior until the Project owner migrates the local package.
+func (w projectRenderWorkspace) hasLocalKongHelp() (bool, error) {
+	found, err := w.localPackageDeclares("internal/konghelp", "FrameworkFormatter", "ExternalCLIFormatter", "GuidedFormatter")
+	if err != nil || found {
+		return found, err
+	}
+	return w.localPackageMarker("internal/konghelp/help.go")
+}
+
+// helpFormatterFunc returns the selected CLI help formatter used by Kong.
 func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:
@@ -4195,7 +4219,7 @@ func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	}
 }
 
-// helpCommandFunc returns the generated konghelp package function used for standalone preboot command help.
+// helpCommandFunc returns the selected CLI help function for standalone preboot command help.
 func helpCommandFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:

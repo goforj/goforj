@@ -5,12 +5,10 @@ package wire
 
 import (
 	"github.com/goforj/wire"
-	"{{.GoModuleName}}/internal/makecmd"
 	"{{.GoModuleName}}/internal/schedules"
 )
 
 var schedulerSet = wire.NewSet(
-	makecmd.NewScheduleCmd,
 	appScheduleSet,
 	schedules.NewCmd,
 	schedules.NewLighthouseRuntime,

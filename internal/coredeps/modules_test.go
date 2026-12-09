@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/goforj/goforj/project"
+	"github.com/goforj/goforj/version"
 )
 
 // TestSyncCoreLibrariesIncludesStr verifies every rendered project receives the fluent helper used by shared templates.
@@ -25,6 +26,7 @@ func TestSyncCoreLibrariesIncludesStr(t *testing.T) {
 // TestSyncCoreLibrariesIncludesBaseModules verifies generated Apps pin every always-rendered GoForj dependency explicitly.
 func TestSyncCoreLibrariesIncludesBaseModules(t *testing.T) {
 	modules := []string{
+		"github.com/goforj/goforj",
 		"google.golang.org/grpc", "github.com/andybalholm/brotli",
 		"go.opentelemetry.io/otel/log",
 		"go.opentelemetry.io/otel/sdk/log",
@@ -137,7 +139,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "github.com/goforj/execx", version: "v1.2.0"},
 		{module: "github.com/goforj/godump", version: "v1.10.0"},
 		{module: "github.com/goforj/httpclient", version: "v0.2.0"},
-		{module: "github.com/goforj/web", version: "v0.8.0"},
+		{module: "github.com/goforj/web", version: "v0.8.1-0.20261209081727-2115a2cee94a"},
 		{module: "github.com/goforj/scheduler/v2", version: "v2.3.0"},
 		{module: "github.com/goforj/null/v6", version: "v6.0.2"},
 		{module: "github.com/goforj/wire", version: "v1.3.1"},
@@ -249,5 +251,31 @@ func TestSyncCoreLibrariesDeduplicatesSecurityMinimums(t *testing.T) {
 			t.Fatalf("duplicate module selection %s", spec)
 		}
 		seen[spec] = true
+	}
+}
+
+// TestMakerModuleFollowsInstalledCLI keeps generated Apps on the same published maker implementation as the CLI.
+func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
+	const module = "github.com/goforj/goforj"
+	original, originalDirty := version.Version, version.Dirty
+	t.Cleanup(func() { version.Version, version.Dirty = original, originalDirty })
+	for _, tc := range []struct {
+		version string
+		dirty   bool
+		want    string
+	}{
+		{"dev", false, MakerModuleMinimum},
+		{"v0.45.5", false, MakerModuleMinimum},
+		{"v1.0.0", false, "v1.0.0"},
+		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
+		{"v1.0.0", true, MakerModuleMinimum},
+		{"v1.0.0+dirty", false, MakerModuleMinimum},
+		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, MakerModuleMinimum},
+	} {
+		value, want := tc.version, tc.want
+		version.Version, version.Dirty = value, tc.dirty
+		if got := MustVersionFor(module); got != want || AllPinnedModules()[module] != want {
+			t.Errorf("CLI %s: got %s, want %s", value, got, want)
+		}
 	}
 }
