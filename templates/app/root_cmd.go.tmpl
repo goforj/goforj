@@ -13,11 +13,12 @@ import (
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/jobs"
 {{- end }}
-	"{{.GoModuleName}}/internal/makecmd"
+	"github.com/goforj/goforj/makecmd"
 {{- if or .Components.WebAPI .Components.WebUI }}
 	"{{.GoModuleName}}/internal/maintenance"
 {{- end }}
 {{- if .Components.HasDatabase }}
+	"github.com/goforj/goforj/makecmd/modelcmd"
 	"{{.GoModuleName}}/migrations"
 {{- end }}
 {{- if .Components.Scheduler }}
@@ -25,7 +26,7 @@ import (
 {{- end }}
 )
 
-// RootCmd owns the generated app command surface, including app-local make commands.
+// RootCmd owns the generated app command surface, including the built-in make commands.
 type RootCmd struct {
 	Commands
 
@@ -58,7 +59,7 @@ type RootCmd struct {
 	MaintenanceDisableCmd maintenance.DisableCmd `cmd:""`
 {{- end }}
 {{- if .Components.HasDatabase }}
-	MakeModelCmd       makecmd.ModelCmd             `cmd:""`
+	MakeModelCmd       modelcmd.ModelCmd             `cmd:""`
 {{- end }}
 {{- if .Components.Jobs }}
 	MakeQueueCmd makecmd.QueueCmd `cmd:""`
@@ -122,7 +123,7 @@ func NewRootCmd(
 	maintenanceDisableCmd *maintenance.DisableCmd,
 {{- end }}
 {{- if .Components.HasDatabase }}
-	makeModelCmd *makecmd.ModelCmd,
+	makeModelCmd *modelcmd.ModelCmd,
 {{- end }}
 {{- if .Components.Jobs }}
 	makeQueueCmd *makecmd.QueueCmd,

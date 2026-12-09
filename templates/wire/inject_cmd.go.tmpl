@@ -19,7 +19,7 @@ import (
 {{- if or .Components.WebAPI .Components.WebUI }}
 	"{{.GoModuleName}}/internal/maintenance"
 {{- end }}
-	"{{.GoModuleName}}/internal/makecmd"
+	"github.com/goforj/goforj/makecmd"
 {{- if and .Components.HasRuntime .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}

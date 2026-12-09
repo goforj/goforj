@@ -22,7 +22,7 @@ var (
 // GoForjConfigVersion is the scaffold/config version written to .goforj.yml.
 // Bump this intentionally when config/render behavior changes in a way you
 // want recorded in project config.
-const GoForjConfigVersion = "0.19.0"
+const GoForjConfigVersion = "0.20.0"
 
 // init fills release metadata from Go build information when linker values are unavailable.
 func init() {

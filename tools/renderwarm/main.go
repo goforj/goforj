@@ -3,12 +3,8 @@
 package main
 
 import (
-	_ "charm.land/bubbles/v2/textinput"
-	_ "charm.land/bubbletea/v2"
-	_ "charm.land/lipgloss/v2"
 	_ "github.com/a-h/templ"
 	_ "github.com/alecthomas/kong"
-	_ "github.com/charmbracelet/x/ansi"
 	_ "github.com/fsnotify/fsnotify"
 	_ "github.com/glebarez/sqlite"
 	_ "github.com/go-co-op/gocron/v2"
@@ -21,6 +17,8 @@ import (
 	_ "github.com/goforj/events"
 	_ "github.com/goforj/events/eventscore"
 	_ "github.com/goforj/feature"
+	_ "github.com/goforj/goforj/makecmd"
+	_ "github.com/goforj/goforj/makecmd/modelcmd"
 	_ "github.com/goforj/httpclient"
 	_ "github.com/goforj/mail"
 	_ "github.com/goforj/metrics"
@@ -45,7 +43,6 @@ import (
 	_ "github.com/google/uuid"
 	_ "github.com/gorilla/websocket"
 	_ "github.com/joho/godotenv"
-	_ "github.com/klauspost/compress/zstd"
 	_ "github.com/rs/zerolog"
 	_ "github.com/shirou/gopsutil/v4/cpu"
 	_ "github.com/shirou/gopsutil/v4/disk"
@@ -76,7 +73,6 @@ import (
 	_ "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	_ "go.opentelemetry.io/proto/otlp/trace/v1"
 	_ "golang.org/x/crypto/bcrypt"
-	_ "golang.org/x/mod/modfile"
 	_ "golang.org/x/net/http/httpguts"
 	_ "golang.org/x/net/icmp"
 	_ "golang.org/x/net/ipv4"

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/goforj/goforj/project"
+	"github.com/goforj/goforj/version"
 )
 
 // TestSyncCoreLibrariesIncludesStr verifies every rendered project receives the fluent helper used by shared templates.
@@ -25,6 +26,7 @@ func TestSyncCoreLibrariesIncludesStr(t *testing.T) {
 // TestSyncCoreLibrariesIncludesBaseModules verifies generated Apps pin every always-rendered GoForj dependency explicitly.
 func TestSyncCoreLibrariesIncludesBaseModules(t *testing.T) {
 	modules := []string{
+		"github.com/goforj/goforj",
 		"google.golang.org/grpc", "github.com/andybalholm/brotli",
 		"go.opentelemetry.io/otel/log",
 		"go.opentelemetry.io/otel/sdk/log",
@@ -249,5 +251,22 @@ func TestSyncCoreLibrariesDeduplicatesSecurityMinimums(t *testing.T) {
 			t.Fatalf("duplicate module selection %s", spec)
 		}
 		seen[spec] = true
+	}
+}
+
+// TestMakerModuleFollowsInstalledCLI keeps generated Apps on the same published maker implementation as the CLI.
+func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
+	const module = "github.com/goforj/goforj"
+	original := version.Version
+	t.Cleanup(func() { version.Version = original })
+	for _, value := range []string{"dev", "v0.45.5", "v1.0.0"} {
+		version.Version = value
+		want := pinnedModuleVersions[module]
+		if value == "v1.0.0" {
+			want = value
+		}
+		if got := MustVersionFor(module); got != want || AllPinnedModules()[module] != want {
+			t.Errorf("CLI %s: got %s, want %s", value, got, want)
+		}
 	}
 }

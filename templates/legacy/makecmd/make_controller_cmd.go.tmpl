@@ -58,24 +58,18 @@ func (c *ControllerCmd) Run() error {
 		return err
 	}
 
-	routePath, routeLines, err := c.planAppRoutes(target.packageDir)
-	if err != nil {
-		return err
-	}
 	if err := writeControllerFile(target.rawName, target.outputPath, target.routePath); err != nil {
 		return err
 	}
 
-	if err := writeGeneratorGoLines(routePath, routeLines); err != nil {
-		return err
-	}
-
-	// Writing the provider set runs Wire, which needs the final route signature.
 	if err := c.injectIntoInjectHttp(target.rawName, target.packageDir); err != nil {
 		return err
 	}
 
-	console.Successf("Registered controller in %s", routePath)
+	if err := c.injectIntoAppRoutes(target.rawName, target.packageDir); err != nil {
+		return err
+	}
+
 	console.Successf("Generated controller file: %s", target.outputPath)
 
 	return maybeOpenGeneratedFile(generatedFileOpenOptions{
@@ -120,16 +114,13 @@ func (c *ControllerCmd) target() controllerTarget {
 }
 
 func (c *ControllerCmd) remove(target controllerTarget) error {
-	if err := validateBehaviorDestination(target.outputPath); err != nil {
-		return err
-	}
-	if err := c.removeFromAppRoutes(target); err != nil {
-		return err
-	}
 	if err := removeGeneratedFile(target.outputPath, c.DryRun); err != nil {
 		return err
 	}
-	return c.removeFromInjectHttp(target)
+	if err := c.removeFromInjectHttp(target); err != nil {
+		return err
+	}
+	return c.removeFromAppRoutes(target)
 }
 
 // writeControllerFile renders the controller implementation into its package.
@@ -263,11 +254,11 @@ func (c *ControllerCmd) removeFromInjectHttp(target controllerTarget) error {
 	return nil
 }
 
-// planAppRoutes resolves the mount before any controller or Wire files are written.
-func (c *ControllerCmd) planAppRoutes(outputDir string) (string, []string, error) {
+// injectIntoAppRoutes registers the controller routes with the application route registry.
+func (c *ControllerCmd) injectIntoAppRoutes(name string, outputDir string) error {
 	mod, err := getGoModuleName()
 	if err != nil {
-		return "", nil, err
+		return err
 	}
 
 	packageName := generatedPackageName(outputDir, "cmd")
@@ -275,20 +266,14 @@ func (c *ControllerCmd) planAppRoutes(outputDir string) (string, []string, error
 	importPath := fmt.Sprintf("%s/%s", mod, filepath.ToSlash(outputDir))
 	injectPath := activeAppFile("routes.go", "./internal/router/routes_registry.go")
 
-	lines, source, err := readGeneratorGoFile(injectPath)
+	lines, _, err := readGeneratorGoFile(injectPath)
 	if err != nil {
-		return "", nil, fmt.Errorf("reading %s.go: %w", injectPath, err)
+		return fmt.Errorf("reading %s.go: %w", injectPath, err)
 	}
 
 	paramName := str.Of(packageRef).Camel().String() + "Controller"
 	paramDecl := fmt.Sprintf("\t%s *%s.Controller,", paramName, packageRef)
 
-	if updated, mounted, editErr := editControllerMount(source, paramName, packageRef, false); mounted || editErr != nil {
-		if editErr != nil {
-			return "", nil, fmt.Errorf("edit %s: %w", injectPath, editErr)
-		}
-		return injectPath, insertImportIfMissing(updated, importPath, importAliasForPackageRef(packageName, packageRef)), nil
-	}
 	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
 
 	if strings.Contains(strings.Join(lines, "\n"), "func ProvideAppRoutes(") {
@@ -305,10 +290,11 @@ func (c *ControllerCmd) planAppRoutes(outputDir string) (string, []string, error
 		lines = insertAfterMarkerIfMissing(lines, "publicRoutes := slices.Concat(", routeLine)
 	}
 
-	if !containsLine(lines, paramDecl) || (!containsLine(lines, fmt.Sprintf("%s.Routes(),", paramName)) && !containsLine(lines, fmt.Sprintf("publicRoutes = append(publicRoutes, %s.Routes()...)", paramName))) {
-		return "", nil, fmt.Errorf("cannot identify controller registration in %s", injectPath)
+	if err := writeGeneratorGoLines(injectPath, lines); err != nil {
+		return err
 	}
-	return injectPath, lines, nil
+	console.Successf("Injected into %s: %s", injectPath, paramName)
+	return nil
 }
 
 func (c *ControllerCmd) removeFromAppRoutes(target controllerTarget) error {
@@ -321,7 +307,7 @@ func (c *ControllerCmd) removeFromAppRoutes(target controllerTarget) error {
 	importPath := fmt.Sprintf("%s/%s", mod, filepath.ToSlash(target.packageDir))
 	injectPath := activeAppFile("routes.go", "./internal/router/routes_registry.go")
 
-	lines, source, err := readGeneratorGoFile(injectPath)
+	lines, _, err := readGeneratorGoFile(injectPath)
 	if err != nil {
 		return fmt.Errorf("reading %s.go: %w", injectPath, err)
 	}
@@ -331,17 +317,6 @@ func (c *ControllerCmd) removeFromAppRoutes(target controllerTarget) error {
 	legacyAppendLine := fmt.Sprintf("\tpublicRoutes = append(publicRoutes, %s.Routes()...)", paramName)
 	routeLine := fmt.Sprintf("\t\t%s.Routes(),", paramName)
 
-	if updated, mounted, editErr := editControllerMount(source, paramName, packageRef, true); mounted || editErr != nil {
-		if editErr != nil {
-			return fmt.Errorf("edit %s: %w", injectPath, editErr)
-		}
-		updated = removeGoImportIfUnused(updated, importPath, packageRef+".")
-		changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, updated, c.DryRun)
-		if err == nil && changed && c.DryRun {
-			console.Infof("Would remove %s route wiring from %s", paramName, injectPath)
-		}
-		return err
-	}
 	var removed bool
 	lines, removedParam := removeExactLine(lines, paramDecl)
 	lines, removedLegacyAppend := removeExactLine(lines, legacyAppendLine)

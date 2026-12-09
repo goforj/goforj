@@ -1,6 +1,6 @@
 //go:build integration && postgres
 
-package makecmd
+package modelgen
 
 import (
 	"fmt"
@@ -19,6 +19,7 @@ import (
 	"github.com/goforj/env/v2"
 	"github.com/goforj/str/v2"
 	"gorm.io/gorm"
+ "github.com/goforj/goforj/makecmd/modelcmd"
 	appdb "{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Metrics }}
@@ -29,13 +30,13 @@ import (
 const relationshipConfigFilename = ".db-relationships.yaml"
 
 // newModelGenCmd builds a ModelCmd with a temp module and optional config.
-func newModelGenCmd(t *testing.T, config string) (string, *ModelCmd) {
+func newModelGenCmd(t *testing.T, config string) (string, *modelcmd.ModelCmd) {
 	t.Helper()
 	tempDir := t.TempDir()
 	restore := withTempModule(t, tempDir, "example.com/testmod")
 	t.Cleanup(restore)
 
-	cmd := NewModelCmd(appdb.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil)))
+	cmd := modelcmd.NewModelCmd(appdb.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil)))
 	cmd.Output = filepath.Join(tempDir, "internal", "models")
 	if config != "" {
 		configPath := filepath.Join(tempDir, relationshipConfigFilename)
@@ -48,11 +49,11 @@ func newModelGenCmd(t *testing.T, config string) (string, *ModelCmd) {
 }
 
 // runModelGen executes model generation for the provided tables.
-func runModelGen(t *testing.T, cmd *ModelCmd, tables ...string) {
+func runModelGen(t *testing.T, cmd *modelcmd.ModelCmd, tables ...string) {
 	t.Helper()
 	for _, table := range tables {
 		cmd.Table = table
-		if _, _, err := cmd.run(); err != nil {
+		if err := cmd.Run(); err != nil {
 			t.Fatalf("make:model failed: %v", err)
 		}
 	}
@@ -611,7 +612,7 @@ func TestMakeModelPostgresMissingTableHint(t *testing.T) {
 		inputName = table + "s"
 	}
 	cmd.Table = inputName
-	if _, _, err := cmd.run(); err == nil {
+	if err := cmd.Run(); err == nil {
 		t.Fatalf("expected missing table error")
 	} else if !strings.Contains(err.Error(), fmt.Sprintf("did you mean %q", table)) {
 		t.Fatalf("expected hint for table %q, got %v", table, err)
@@ -642,7 +643,7 @@ func TestMakeModelPostgresUpdateExisting(t *testing.T) {
 	mustExec(t, db, fmt.Sprintf("ALTER TABLE %s DROP COLUMN name", table))
 	mustExec(t, db, fmt.Sprintf("ALTER TABLE %s ADD COLUMN title VARCHAR(255) NOT NULL", table))
 
-	if _, _, err := cmd.run(); err != nil {
+	if err := cmd.Run(); err != nil {
 		t.Fatalf("make:model failed: %v", err)
 	}
 
@@ -778,7 +779,7 @@ func TestMakeModelPostgresUpdateRelationships(t *testing.T) {
 	}
 	cmd.Config = configPathB
 	cmd.Table = postsTable
-	if _, _, err := cmd.run(); err != nil {
+	if err := cmd.Run(); err != nil {
 		t.Fatalf("make:model update failed: %v", err)
 	}
 

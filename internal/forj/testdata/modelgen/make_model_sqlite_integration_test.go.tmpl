@@ -1,6 +1,6 @@
-//go:build integration && mysql
+//go:build integration && sqlite
 
-package makecmd
+package modelgen
 
 import (
 	"fmt"
@@ -18,7 +18,9 @@ import (
 
 	"github.com/goforj/env/v2"
 	"github.com/goforj/str/v2"
+	"golang.org/x/mod/modfile"
 	"gorm.io/gorm"
+ "github.com/goforj/goforj/makecmd/modelcmd"
 	appdb "{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Metrics }}
@@ -29,13 +31,13 @@ import (
 const relationshipConfigFilename = ".db-relationships.yaml"
 
 // newModelGenCmd builds a ModelCmd with a temp module and optional config.
-func newModelGenCmd(t *testing.T, config string) (string, *ModelCmd) {
+func newModelGenCmd(t *testing.T, config string) (string, *modelcmd.ModelCmd) {
 	t.Helper()
 	tempDir := t.TempDir()
 	restore := withTempModule(t, tempDir, "example.com/testmod")
 	t.Cleanup(restore)
 
-	cmd := NewModelCmd(appdb.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil)))
+	cmd := modelcmd.NewModelCmd(appdb.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil)))
 	cmd.Output = filepath.Join(tempDir, "internal", "models")
 	if config != "" {
 		configPath := filepath.Join(tempDir, relationshipConfigFilename)
@@ -48,11 +50,11 @@ func newModelGenCmd(t *testing.T, config string) (string, *ModelCmd) {
 }
 
 // runModelGen executes model generation for the provided tables.
-func runModelGen(t *testing.T, cmd *ModelCmd, tables ...string) {
+func runModelGen(t *testing.T, cmd *modelcmd.ModelCmd, tables ...string) {
 	t.Helper()
 	for _, table := range tables {
 		cmd.Table = table
-		if _, _, err := cmd.run(); err != nil {
+		if err := cmd.Run(); err != nil {
 			t.Fatalf("make:model failed: %v", err)
 		}
 	}
@@ -70,8 +72,8 @@ func modelPathFromTable(tempDir, table string) string {
 	return filepath.Join(tempDir, "internal", "models", filename)
 }
 
-func TestMakeModelMySQLOneToMany(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteOneToMany(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	usersTable := "it_users_" + suffix
@@ -87,20 +89,20 @@ func TestMakeModelMySQLOneToMany(t *testing.T) {
 	defer cleanup()
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		username VARCHAR(255) NOT NULL,
 		email VARCHAR(255) NOT NULL,
 		password_hash VARCHAR(255) NOT NULL,
-		created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP
+		created_at  DATETIME NULL DEFAULT CURRENT_TIMESTAMP
 	)`, usersTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-		user_id BIGINT UNSIGNED NOT NULL,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
 		title VARCHAR(255) NOT NULL
 	)`, postsTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-		post_id BIGINT UNSIGNED NOT NULL,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		post_id INTEGER NOT NULL,
 		body TEXT NOT NULL
 	)`, commentsTable))
 
@@ -146,8 +148,8 @@ func TestMakeModelMySQLOneToMany(t *testing.T) {
 	}
 }
 
-func TestMakeModelMySQLOneToOne(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteOneToOne(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	usersTable := "it_users_o2o_" + suffix
@@ -161,12 +163,12 @@ func TestMakeModelMySQLOneToOne(t *testing.T) {
 	defer cleanup()
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		username VARCHAR(255) NOT NULL
 	)`, usersTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-		user_id BIGINT UNSIGNED NOT NULL,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
 		display_name VARCHAR(255) NOT NULL
 	)`, profileTable))
 
@@ -197,8 +199,8 @@ func TestMakeModelMySQLOneToOne(t *testing.T) {
 	}
 }
 
-func TestMakeModelMySQLMultipleOneToOneSameTable(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteMultipleOneToOneSameTable(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	usersTable := "it_users_multi_" + suffix
@@ -212,13 +214,13 @@ func TestMakeModelMySQLMultipleOneToOneSameTable(t *testing.T) {
 	defer cleanup()
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		username VARCHAR(255) NOT NULL
 	)`, usersTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-		created_by_user BIGINT UNSIGNED NOT NULL,
-		updated_by_user BIGINT UNSIGNED NOT NULL,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		created_by_user INTEGER NOT NULL,
+		updated_by_user INTEGER NOT NULL,
 		title VARCHAR(255) NOT NULL
 	)`, postsTable))
 
@@ -262,16 +264,16 @@ func TestMakeModelMySQLMultipleOneToOneSameTable(t *testing.T) {
 	}
 }
 
-func TestMakeModelMySQLSelfReferential(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteSelfReferential(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	table := "it_categories_" + suffix
 	defer db.Exec("DROP TABLE IF EXISTS " + table)
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-		parent_id BIGINT UNSIGNED NULL,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		parent_id INTEGER NULL,
 		name VARCHAR(255) NOT NULL
 	)`, table))
 
@@ -312,8 +314,8 @@ func TestMakeModelMySQLSelfReferential(t *testing.T) {
 	}
 }
 
-func TestMakeModelMySQLManyToMany(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteManyToMany(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	usersTable := "it_users_m2m_" + suffix
@@ -324,16 +326,16 @@ func TestMakeModelMySQLManyToMany(t *testing.T) {
 	defer db.Exec("DROP TABLE IF EXISTS " + usersTable)
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		username VARCHAR(255) NOT NULL
 	)`, usersTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name VARCHAR(255) NOT NULL
 	)`, rolesTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		user_id BIGINT UNSIGNED NOT NULL,
-		role_id BIGINT UNSIGNED NOT NULL
+		user_id INTEGER NOT NULL,
+		role_id INTEGER NOT NULL
 	)`, joinTable))
 
 	mustExec(t, db, fmt.Sprintf("INSERT INTO %s (username) VALUES ('alice')", usersTable))
@@ -366,8 +368,8 @@ func TestMakeModelMySQLManyToMany(t *testing.T) {
 	}
 }
 
-func TestMakeModelMySQLManyToManyInferredJoinKey(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteManyToManyInferredJoinKey(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	usersTable := "it_users_m2m_infer_" + suffix
@@ -383,16 +385,16 @@ func TestMakeModelMySQLManyToManyInferredJoinKey(t *testing.T) {
 	defer cleanup()
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name VARCHAR(255) NOT NULL
 	)`, usersTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name VARCHAR(255) NOT NULL
 	)`, rolesTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		user_id BIGINT UNSIGNED NOT NULL,
-		role_id BIGINT UNSIGNED NOT NULL
+		user_id INTEGER NOT NULL,
+		role_id INTEGER NOT NULL
 	)`, joinTable))
 
 	relConfig := fmt.Sprintf(`%s:
@@ -415,8 +417,8 @@ func TestMakeModelMySQLManyToManyInferredJoinKey(t *testing.T) {
 	assertFieldTagContains(t, fields, roleFieldName, "joinReferences:RoleId")
 }
 
-func TestMakeModelMySQLPolymorphic(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLitePolymorphic(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	postsTable := "it_posts_poly_" + suffix
@@ -430,12 +432,12 @@ func TestMakeModelMySQLPolymorphic(t *testing.T) {
 	defer cleanup()
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		title VARCHAR(255) NOT NULL
 	)`, postsTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-		commentable_id BIGINT UNSIGNED NOT NULL,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		commentable_id INTEGER NOT NULL,
 		commentable_type VARCHAR(255) NOT NULL,
 		body TEXT NOT NULL
 	)`, commentsTable))
@@ -468,8 +470,8 @@ func TestMakeModelMySQLPolymorphic(t *testing.T) {
 	}
 }
 
-func TestMakeModelMySQLPolymorphicMultiType(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLitePolymorphicMultiType(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	postsTable := "it_posts_poly_multi_" + suffix
@@ -484,12 +486,12 @@ func TestMakeModelMySQLPolymorphicMultiType(t *testing.T) {
 	defer cleanup()
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		title VARCHAR(255) NOT NULL
 	)`, postsTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-		commentable_id BIGINT UNSIGNED NOT NULL,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		commentable_id INTEGER NOT NULL,
 		commentable_type VARCHAR(255) NOT NULL,
 		body TEXT NOT NULL
 	)`, commentsTable))
@@ -533,17 +535,17 @@ func TestMakeModelMySQLPolymorphicMultiType(t *testing.T) {
 	}
 }
 
-func TestMakeModelMySQLNullableTypes(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteNullableTypes(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	table := "it_nullable_" + suffix
 	defer db.Exec("DROP TABLE IF EXISTS " + table)
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		description VARCHAR(255) NULL,
-		updated_at TIMESTAMP NULL DEFAULT NULL
+		updated_at DATETIME NULL DEFAULT NULL
 	)`, table))
 
 	tempDir, cmd := newModelGenCmd(t, "")
@@ -560,19 +562,19 @@ func TestMakeModelMySQLNullableTypes(t *testing.T) {
 	assertFieldTypeContains(t, fields, "UpdatedAt", "*time.Time")
 }
 
-func TestMakeModelMySQLTypeMapping(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteTypeMapping(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	table := "it_types_" + suffix
 	defer db.Exec("DROP TABLE IF EXISTS " + table)
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		amount DECIMAL(10,2) NOT NULL,
 		ratio FLOAT NOT NULL,
 		payload JSON NOT NULL,
-		flag TINYINT NOT NULL,
+		flag BOOLEAN NOT NULL,
 		note TEXT NOT NULL
 	)`, table))
 
@@ -589,19 +591,19 @@ func TestMakeModelMySQLTypeMapping(t *testing.T) {
 	assertFieldTypeContains(t, fields, "Amount", "float64")
 	assertFieldTypeContains(t, fields, "Ratio", "float64")
 	assertFieldTypeContains(t, fields, "Payload", "string")
-	assertFieldTypeContains(t, fields, "Flag", "int")
+	assertFieldTypeContains(t, fields, "Flag", "bool")
 	assertFieldTypeContains(t, fields, "Note", "string")
 }
 
-func TestMakeModelMySQLMissingTableHint(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteMissingTableHint(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	table := "it_users_" + suffix
 	defer db.Exec("DROP TABLE IF EXISTS " + table)
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		username VARCHAR(255) NOT NULL
 	)`, table))
 
@@ -611,22 +613,22 @@ func TestMakeModelMySQLMissingTableHint(t *testing.T) {
 		inputName = table + "s"
 	}
 	cmd.Table = inputName
-	if _, _, err := cmd.run(); err == nil {
+	if err := cmd.Run(); err == nil {
 		t.Fatalf("expected missing table error")
 	} else if !strings.Contains(err.Error(), fmt.Sprintf("did you mean %q", table)) {
 		t.Fatalf("expected hint for table %q, got %v", table, err)
 	}
 }
 
-func TestMakeModelMySQLUpdateExisting(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteUpdateExisting(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	table := "it_update_" + suffix
 	defer db.Exec("DROP TABLE IF EXISTS " + table)
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name VARCHAR(255) NOT NULL
 	)`, table))
 
@@ -639,10 +641,13 @@ func TestMakeModelMySQLUpdateExisting(t *testing.T) {
 		t.Fatalf("customize model failed: %v", err)
 	}
 
-	mustExec(t, db, fmt.Sprintf("ALTER TABLE %s DROP COLUMN name", table))
-	mustExec(t, db, fmt.Sprintf("ALTER TABLE %s ADD COLUMN title VARCHAR(255) NOT NULL", table))
+	if err := db.Exec(fmt.Sprintf("ALTER TABLE %s DROP COLUMN name", table)).Error; err != nil {
+		replaceSQLiteUpdateTable(t, db, table)
+	} else {
+		mustExec(t, db, fmt.Sprintf("ALTER TABLE %s ADD COLUMN title VARCHAR(255) NOT NULL", table))
+	}
 
-	if _, _, err := cmd.run(); err != nil {
+	if err := cmd.Run(); err != nil {
 		t.Fatalf("make:model failed: %v", err)
 	}
 
@@ -662,15 +667,15 @@ func TestMakeModelMySQLUpdateExisting(t *testing.T) {
 	assertTagContains(t, fields, idFieldName, "json:\"-\"")
 }
 
-func TestMakeModelMySQLEncryptCompressHooks(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteEncryptCompressHooks(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	table := "it_encrypt_" + suffix
 	defer db.Exec("DROP TABLE IF EXISTS " + table)
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		config_data TEXT NOT NULL,
 		host_name VARCHAR(255) NOT NULL
 	)`, table))
@@ -737,8 +742,8 @@ func TestMakeModelMySQLEncryptCompressHooks(t *testing.T) {
 	assertTagContains(t, fields, "ConfigData", "forj:\"encrypt,compress\"")
 }
 
-func TestMakeModelMySQLUpdateRelationships(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLiteUpdateRelationships(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	usersTable := "it_users_rel_update_" + suffix
@@ -752,13 +757,13 @@ func TestMakeModelMySQLUpdateRelationships(t *testing.T) {
 	defer cleanup()
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		username VARCHAR(255) NOT NULL
 	)`, usersTable))
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
-		user_id BIGINT UNSIGNED NOT NULL,
-		reviewer_id BIGINT UNSIGNED NOT NULL,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		user_id INTEGER NOT NULL,
+		reviewer_id INTEGER NOT NULL,
 		title VARCHAR(255) NOT NULL
 	)`, postsTable))
 
@@ -778,7 +783,7 @@ func TestMakeModelMySQLUpdateRelationships(t *testing.T) {
 	}
 	cmd.Config = configPathB
 	cmd.Table = postsTable
-	if _, _, err := cmd.run(); err != nil {
+	if err := cmd.Run(); err != nil {
 		t.Fatalf("make:model update failed: %v", err)
 	}
 
@@ -797,15 +802,15 @@ func TestMakeModelMySQLUpdateRelationships(t *testing.T) {
 	}
 }
 
-func TestMakeModelMySQLPackageOutput(t *testing.T) {
-	db := setupMySQL(t)
+func TestMakeModelSQLitePackageOutput(t *testing.T) {
+	db := setupSQLite(t)
 
 	suffix := strconv.FormatInt(time.Now().UnixNano(), 10)
 	table := "it_pkg_" + suffix
 	defer db.Exec("DROP TABLE IF EXISTS " + table)
 
 	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
-		id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name VARCHAR(255) NOT NULL
 	)`, table))
 
@@ -836,20 +841,17 @@ func TestMakeModelMySQLPackageOutput(t *testing.T) {
 	}
 }
 
-func isMySQLDriver() bool {
+func isSQLiteDriver() bool {
 	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
-	return driver == "mysql" || driver == "mariadb"
+	return driver == "sqlite" || driver == "sqlite3"
 }
 
-func hasMySQLConfig() bool {
-	host := str.Of(env.Get("DB_HOST", "")).Trim().String()
-	port := str.Of(env.Get("DB_PORT", "")).Trim().String()
-	user := str.Of(env.Get("DB_USERNAME", "")).Trim().String()
+func hasSQLiteConfig() bool {
 	database := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
-	return host != "" && port != "" && user != "" && database != ""
+	return database != ""
 }
 
-func setupMySQL(t *testing.T) *gorm.DB {
+func setupSQLite(t *testing.T) *gorm.DB {
 	t.Helper()
 
 	_ = os.Setenv("APP_ENV", "local")
@@ -872,11 +874,18 @@ func setupMySQL(t *testing.T) *gorm.DB {
 		t.Fatalf("load env: %v", err)
 	}
 	applyIntegrationEnvOverrides()
-	if !isMySQLDriver() {
-		t.Skip("mysql driver not configured")
+	database := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	if database != "" && !filepath.IsAbs(database) {
+		_ = os.Setenv("DB_DATABASE", filepath.Join(root, database))
 	}
-	if !hasMySQLConfig() {
-		t.Skip("mysql connection env not configured")
+	if !isSQLiteDriver() {
+		t.Skip("sqlite driver not configured")
+	}
+	if !hasSQLiteConfig() {
+		t.Skip("sqlite connection env not configured")
+	}
+	if err := ensureSQLiteDir(); err != nil {
+		t.Fatalf("prepare sqlite path: %v", err)
 	}
 
 	db, err := appdb.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil)).Default()
@@ -887,16 +896,20 @@ func setupMySQL(t *testing.T) *gorm.DB {
 }
 
 func applyIntegrationEnvOverrides() {
-	overrideIfSet("DB_HOST", "DB_HOST_INTEGRATION")
-	overrideIfSet("DB_PORT", "DB_PORT_INTEGRATION")
-	overrideIfSet("DB_USERNAME", "DB_USERNAME_INTEGRATION")
-	overrideIfSet("DB_PASSWORD", "DB_PASSWORD_INTEGRATION")
 	overrideIfSet("DB_DATABASE", "DB_DATABASE_INTEGRATION")
+}
 
-	host := str.Of(env.Get("DB_HOST", "")).Trim().String()
-	if host == "mysql" && str.Of(env.Get("DB_HOST_IN_DOCKER", "")).Trim().ToLower().String() != "true" {
-		_ = os.Setenv("DB_HOST", "localhost")
+// ensureSQLiteDir creates the sqlite database parent directory when needed.
+func ensureSQLiteDir() error {
+	database := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	if database == "" {
+		return nil
 	}
+	dir := filepath.Dir(database)
+	if dir == "." {
+		return nil
+	}
+	return os.MkdirAll(dir, 0755)
 }
 
 func overrideIfSet(targetKey, overrideKey string) {
@@ -944,6 +957,16 @@ func findRepoRoot() (string, error) {
 		dir = parent
 	}
 	return "", fmt.Errorf("go.mod not found")
+}
+
+// replaceSQLiteUpdateTable recreates the update table when DROP COLUMN is unavailable.
+func replaceSQLiteUpdateTable(t *testing.T, db *gorm.DB, table string) {
+	t.Helper()
+	mustExec(t, db, fmt.Sprintf("DROP TABLE IF EXISTS %s", table))
+	mustExec(t, db, fmt.Sprintf(`CREATE TABLE %s (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		title VARCHAR(255) NOT NULL
+	)`, table))
 }
 
 func mustExec(t *testing.T, db *gorm.DB, statement string) {
@@ -1182,6 +1205,7 @@ func customizeModelFile(path, modelName string) error {
 	return os.WriteFile(path, []byte(src), 0644)
 }
 
+// withTempModule reuses the prepared project's full dependency graph instead of resolving older transitive versions during assertions.
 func withTempModule(t *testing.T, dir, moduleName string) func() {
 	t.Helper()
 	wd, err := os.Getwd()
@@ -1191,65 +1215,39 @@ func withTempModule(t *testing.T, dir, moduleName string) func() {
 	if err := os.MkdirAll(dir, os.ModePerm); err != nil {
 		t.Fatalf("mkdir temp module: %v", err)
 	}
-	versions := loadModuleVersions(t, wd)
-	goMod := fmt.Sprintf(`module %s
-
-go 1.23
-
-require (
-	gorm.io/driver/mysql %s
-	gorm.io/gorm %s
-)
-`, moduleName, versions["gorm.io/driver/mysql"], versions["gorm.io/gorm"])
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0644); err != nil {
-		t.Fatalf("write go.mod: %v", err)
+	for _, name := range []string{"go.mod", "go.sum"} {
+		data, err := os.ReadFile(filepath.Join(wd, name))
+		if err != nil {
+			t.Fatalf("read project %s: %v", name, err)
+		}
+		if name == "go.mod" {
+			manifest, err := modfile.Parse(name, data, nil)
+			if err != nil {
+				t.Fatalf("parse project go.mod: %v", err)
+			}
+			if err := manifest.AddModuleStmt(moduleName); err != nil {
+				t.Fatalf("set fixture module: %v", err)
+			}
+			data, err = manifest.Format()
+			if err != nil {
+				t.Fatalf("format fixture go.mod: %v", err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatalf("write fixture %s: %v", name, err)
+		}
 	}
+	// Dependency downloads belong to project preparation; missing fixture pins must fail deterministically.
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOPROXY", "off")
+	t.Setenv("GONOPROXY", "none")
+	t.Setenv("GOSUMDB", "off")
 	if err := os.Chdir(dir); err != nil {
 		t.Fatalf("chdir temp module: %v", err)
 	}
 	return func() {
 		_ = os.Chdir(wd)
 	}
-}
-
-func loadModuleVersions(t *testing.T, root string) map[string]string {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(root, "go.mod"))
-	if err != nil {
-		t.Fatalf("read go.mod: %v", err)
-	}
-	deps := map[string]string{}
-	lines := strings.Split(string(data), "\n")
-	inRequire := false
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(line, "require ("):
-			inRequire = true
-			continue
-		case line == ")":
-			inRequire = false
-			continue
-		}
-		if strings.HasPrefix(line, "require ") {
-			line = str.Of(line).TrimPrefix("require ").Trim().String()
-		} else if !inRequire {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		deps[fields[0]] = fields[1]
-	}
-
-	required := []string{"gorm.io/gorm", "gorm.io/driver/mysql"}
-	for _, mod := range required {
-		if deps[mod] == "" {
-			t.Fatalf("go.mod missing %s version", mod)
-		}
-	}
-	return deps
 }
 
 func runPreloadIntegrationTest(dir, modelName, postFieldName, commentFieldName string) error {
@@ -1463,28 +1461,24 @@ func ensurePreloadDBHelper(dir string) error {
 package models
 
 import (
-	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
-	"gorm.io/driver/mysql"
+	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
 
 func openTestDB(t *testing.T) *gorm.DB {
-	host := os.Getenv("DB_HOST")
-	port := os.Getenv("DB_PORT")
-	user := os.Getenv("DB_USERNAME")
-	pass := os.Getenv("DB_PASSWORD")
 	database := os.Getenv("DB_DATABASE")
-	if host == "" || port == "" || user == "" || database == "" {
+	if database == "" {
 		t.Skip("db env not configured")
 	}
+	if err := os.MkdirAll(filepath.Dir(database), 0755); err != nil {
+		t.Fatalf("prepare sqlite path: %v", err)
+	}
 
-	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%%27%%2B00%%3A00%%27",
-		user, pass, host, port, database,
-	)
-	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
+	db, err := gorm.Open(sqlite.Open(database), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}

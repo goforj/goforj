@@ -412,6 +412,16 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			return err
 		}
 	}
+	var legacyMakers []string
+	if p.inspection == nil {
+		files, err := inspectLegacyMakers(p.workspace.root, p.config.GoModuleName)
+		if err != nil {
+			return err
+		}
+		if input.renderAll {
+			legacyMakers = files
+		}
+	}
 	configuredComponents := p.config.Render.Components
 	normalizeRenderComponents(&p.config.Render)
 	if err := p.config.Render.Components.ValidateRenderContract(); err != nil {
@@ -580,18 +590,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Core Components Rendering",
 			enabled: input.renderAll,
 			templates: []string{
-				"internal/makecmd/editor.go.tmpl",
-				"internal/makecmd/env_section_editor.go.tmpl",
-				"internal/makecmd/generator_helpers.go.tmpl",
-				"internal/makecmd/generator_helpers_test.go.tmpl",
-				"internal/makecmd/help.go.tmpl",
-				"internal/makecmd/resource_maker.go.tmpl",
-				"internal/makecmd/command_names.go.tmpl",
-				"internal/makecmd/make_command_cmd.go.tmpl",
-				"internal/makecmd/make_command_cmd_test.go.tmpl",
-				"internal/makecmd/README.md.tmpl",
-				"internal/makecmd/make_migration_cmd.go.tmpl",
-				"internal/makecmd/make_migration_cmd_test.go.tmpl",
 				"internal/runtime/lifecycle.go.tmpl",
 				"internal/runtime/lifecycle_test.go.tmpl",
 				"internal/runtime/runtime.go.tmpl",
@@ -669,9 +667,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				".gitignore.tmpl",
 				".db-relationships.yaml.tmpl",
 			},
-			raw: []string{
-				"internal/makecmd/make_command.tmpl",
-			},
+			raw: []string{},
 		},
 		{
 			title:   "Cache Components Rendering",
@@ -700,19 +696,12 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/resources/eventbus/bus_transport.go.tmpl",
 				"internal/resources/eventbus/bus_integration_test.go.tmpl",
 				"internal/resources/eventbus/README.md.tmpl",
-				"internal/makecmd/make_event_cmd.go.tmpl",
-				"internal/makecmd/make_event_cmd_test.go.tmpl",
-				"internal/makecmd/make_subscriber_cmd.go.tmpl",
-				"internal/makecmd/make_subscriber_cmd_test.go.tmpl",
 				"internal/observability/event_observer.go.tmpl",
 				"internal/observability/event_observer_test.go.tmpl",
 				"internal/observability/async_trace_test.go.tmpl",
 				"internal/cmd/test_event_pipeline_cmd.go.tmpl",
 			},
-			raw: []string{
-				"internal/makecmd/event.tmpl",
-				"internal/makecmd/subscriber.tmpl",
-			},
+			raw: []string{},
 		},
 		{
 			title: "Search Components Rendering", enabled: projectComponents.Search,
@@ -821,9 +810,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/http/spa.go.tmpl",
 				"internal/http/types.go.tmpl",
 				"internal/hello/controller.go.tmpl",
-				"internal/makecmd/make_controller_cmd.go.tmpl",
-				"internal/makecmd/controller_mounts.go.tmpl",
-				"internal/makecmd/make_controller_cmd_test.go.tmpl",
 			},
 			action: func() error {
 				if input.renderAll {
@@ -1097,18 +1083,12 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/resources/database/fingerprinting_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",
 				"internal/cmd/db_shell_cmd_test.go.tmpl",
-				"internal/makecmd/make_model_cmd.go.tmpl",
-				"internal/makecmd/make_model_mysql_integration_test.go.tmpl",
-				"internal/makecmd/make_model_postgres_integration_test.go.tmpl",
-				"internal/makecmd/make_model_sqlite_integration_test.go.tmpl",
-				"internal/makecmd/repository_wire_test.go.tmpl",
 			}, func() []string {
 				if projectComponents.Metrics {
 					return []string{"internal/resources/database/metrics_logger.go.tmpl"}
 				}
 				return nil
 			}()...),
-			raw: []string{"internal/makecmd/model.tmpl"},
 			action: func() error {
 				if !input.renderAll {
 					if err := p.writeTemplateMappings([]templateMapping{
@@ -1144,8 +1124,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/schedules/app_schedules.go.tmpl",
 				"internal/schedules/cmd.go.tmpl",
 				"internal/schedules/registration.go.tmpl",
-				"internal/makecmd/make_schedule_cmd.go.tmpl",
-				"internal/makecmd/make_schedule_cmd_test.go.tmpl",
 			},
 			action: func() error {
 				if input.renderAll {
@@ -1160,7 +1138,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 					mapTemplateTo("wire/inject_schedules_app.go.tmpl", "app/wire/inject_schedules_app.go"),
 				})
 			},
-			raw: []string{"internal/makecmd/schedule.tmpl"},
 		},
 		{
 			title:   "Job Components Rendering",
@@ -1171,10 +1148,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/jobs/example_hello_job_cmd.go.tmpl",
 				"internal/jobs/benchmark_run_cmd.go.tmpl",
 				"internal/jobs/benchmark_system.go.tmpl",
-				"internal/makecmd/make_job_cmd.go.tmpl",
-				"internal/makecmd/make_job_cmd_test.go.tmpl",
-				"internal/makecmd/make_queue_cmd.go.tmpl",
-				"internal/makecmd/make_queue_cmd_test.go.tmpl",
 				"internal/jobs/lighthouse.go.tmpl",
 				"internal/jobs/lighthouse_benchmark.go.tmpl",
 				"internal/jobs/lighthouse_queue.go.tmpl",
@@ -1187,7 +1160,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/observability/queue_observer.go.tmpl",
 				"internal/observability/queue_observer_test.go.tmpl",
 			},
-			raw: []string{"internal/makecmd/job.tmpl"},
 			action: func() error {
 				if input.renderAll {
 					return nil
@@ -1287,6 +1259,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		}
 	}
 
+	if err := removeUnusedLegacyMakers(p.workspace.root, p.config.GoModuleName, legacyMakers); err != nil {
+		return err
+	}
+
 	p.printRenderDetails()
 	p.printOverallSummary()
 
@@ -1326,6 +1302,11 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	cfg, err := p.workspace.loadProjectConfig()
 	if err != nil {
 		return err
+	}
+	if p.inspection == nil {
+		if _, err := inspectLegacyMakers(p.workspace.root, cfg.GoModuleName); err != nil {
+			return err
+		}
 	}
 	p.config = cfg
 	normalizeRenderComponents(&p.config.Render)
