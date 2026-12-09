@@ -3,14 +3,16 @@ package makecmd
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 func TestSubscriberCmdRemoveDeletesFileAndWiring(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	writeMakeCmdTestFile(t, filepath.Join("wire", "inject_subscribers_app.go"), `package wire
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, filepath.Join("wire", "inject_subscribers_app.go"), `package wire
 
 import (
 	"example.com/testapp/internal/resources/eventbus"
@@ -36,11 +38,11 @@ func ProvideEventSubscribers(
 	}
 
 	outputPath := filepath.Join("internal", "billing", "invoice_paid_subscriber.go")
-	assertMakeCmdTestContains(t, outputPath, []string{
+	makertest.AssertContains(t, outputPath, []string{
 		"package billing",
 		"type InvoicePaidSubscriber struct",
 	})
-	assertMakeCmdTestContains(t, filepath.Join("wire", "inject_subscribers_app.go"), []string{
+	makertest.AssertContains(t, filepath.Join("wire", "inject_subscribers_app.go"), []string{
 		`"example.com/testapp/internal/billing"`,
 		"billing.NewInvoicePaidSubscriber",
 		"billingInvoicePaidSubscriber *billing.InvoicePaidSubscriber",
@@ -53,8 +55,8 @@ func ProvideEventSubscribers(
 		t.Fatalf("remove subscriber: %v", err)
 	}
 
-	assertMakeCmdTestFileMissing(t, outputPath)
-	assertMakeCmdTestNotContains(t, filepath.Join("wire", "inject_subscribers_app.go"), []string{
+	makertest.AssertMissing(t, outputPath)
+	makertest.AssertNotContains(t, filepath.Join("wire", "inject_subscribers_app.go"), []string{
 		`"example.com/testapp/internal/billing"`,
 		"billing.NewInvoicePaidSubscriber",
 		"billingInvoicePaidSubscriber *billing.InvoicePaidSubscriber",
@@ -68,8 +70,8 @@ func TestSubscriberCmdUsesActiveApp(t *testing.T) {
 	t.Chdir(root)
 	t.Setenv("FORJ_APP", "reporting")
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	writeMakeCmdTestFile(t, filepath.Join("app", "wire", "inject_subscribers_app.go"), `package wire
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, filepath.Join("app", "wire", "inject_subscribers_app.go"), `package wire
 
 import (
 	"example.com/testapp/internal/resources/eventbus"
@@ -88,7 +90,7 @@ func ProvideEventSubscribers(
 	return &EventSubscribersReady{}, nil
 }
 `)
-	writeMakeCmdTestFile(t, filepath.Join("app", "reporting", "wire", "inject_subscribers_app.go"), `package wire
+	makertest.WriteFile(t, filepath.Join("app", "reporting", "wire", "inject_subscribers_app.go"), `package wire
 
 import (
 	"example.com/testapp/internal/resources/eventbus"
@@ -113,14 +115,14 @@ func ProvideEventSubscribers(
 		t.Fatalf("create targeted subscriber: %v", err)
 	}
 
-	assertMakeCmdTestContains(t, filepath.Join("app", "reporting", "wire", "inject_subscribers_app.go"), []string{
+	makertest.AssertContains(t, filepath.Join("app", "reporting", "wire", "inject_subscribers_app.go"), []string{
 		`"example.com/testapp/internal/billing"`,
 		"billing.NewInvoicePaidSubscriber",
 		"billingInvoicePaidSubscriber *billing.InvoicePaidSubscriber",
 		`billingInvoicePaidSubscriberBus := eventManager.Named("default")`,
 		"billingInvoicePaidSubscriber.Handle",
 	})
-	assertMakeCmdTestNotContains(t, filepath.Join("app", "wire", "inject_subscribers_app.go"), []string{
+	makertest.AssertNotContains(t, filepath.Join("app", "wire", "inject_subscribers_app.go"), []string{
 		`"example.com/testapp/internal/billing"`,
 		"billing.NewInvoicePaidSubscriber",
 		"billingInvoicePaidSubscriber *billing.InvoicePaidSubscriber",

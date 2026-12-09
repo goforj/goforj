@@ -1,10 +1,30 @@
 package makecmd
 
 import (
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
+
+// TestModelCmdOpensDatabaseOnRun keeps App construction independent of database availability.
+func TestModelCmdOpensDatabaseOnRun(t *testing.T) {
+	want := errors.New("connection unavailable")
+	calls := 0
+	cmd := NewModelCmd(func() (*sql.DB, string, error) {
+		calls++
+		return nil, "", want
+	})
+	if calls != 0 {
+		t.Fatal("creating the command opened a database connection")
+	}
+	if err := cmd.Run(); !errors.Is(err, want) || calls != 1 {
+		t.Fatalf("Run() returned %v after %d connection attempts", err, calls)
+	}
+}
 
 // writeTempConfig writes config content and returns the file path.
 func writeTempConfig(t *testing.T, content string) string {
@@ -55,8 +75,8 @@ func TestModelCmdRemoveDeletesFileAndRepositoryWiring(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	writeMakeCmdTestFile(t, filepath.Join("internal", "models", "widget.go"), `package models
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, filepath.Join("internal", "models", "widget.go"), `package models
 
 type Widget struct{}
 
@@ -78,8 +98,8 @@ type WidgetRepo struct{}
 		t.Fatalf("remove model: %v", err)
 	}
 
-	assertMakeCmdTestFileMissing(t, filepath.Join("internal", "models", "widget.go"))
-	assertMakeCmdTestNotContains(t, filepath.Join("wire", "inject_repositories_app.go"), []string{
+	makertest.AssertMissing(t, filepath.Join("internal", "models", "widget.go"))
+	makertest.AssertNotContains(t, filepath.Join("wire", "inject_repositories_app.go"), []string{
 		`"example.com/testapp/internal/models"`,
 		"models.NewWidgetRepo",
 	})
@@ -90,7 +110,7 @@ func TestModelCmdUsesActiveAppForRepositoryWiring(t *testing.T) {
 	t.Chdir(root)
 	t.Setenv("FORJ_APP", "reporting")
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
 	if err := writeRepositorySetFile(filepath.Join("app", "wire", "inject_repositories_app.go"), map[string]string{
 		"github.com/goforj/wire": "",
 	}, nil, true); err != nil {
@@ -107,11 +127,11 @@ func TestModelCmdUsesActiveAppForRepositoryWiring(t *testing.T) {
 		t.Fatalf("ensure targeted repository provider: %v", err)
 	}
 
-	assertMakeCmdTestContains(t, filepath.Join("app", "reporting", "wire", "inject_repositories_app.go"), []string{
+	makertest.AssertContains(t, filepath.Join("app", "reporting", "wire", "inject_repositories_app.go"), []string{
 		`"example.com/testapp/internal/models"`,
 		"models.NewWidgetRepo",
 	})
-	assertMakeCmdTestNotContains(t, filepath.Join("app", "wire", "inject_repositories_app.go"), []string{
+	makertest.AssertNotContains(t, filepath.Join("app", "wire", "inject_repositories_app.go"), []string{
 		`"example.com/testapp/internal/models"`,
 		"models.NewWidgetRepo",
 	})

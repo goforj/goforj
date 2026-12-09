@@ -1,4 +1,4 @@
-package makecmd
+package maker
 
 import (
 	"os"
@@ -9,8 +9,8 @@ import (
 // commandPrefixEnv lets delegated framework commands control help examples.
 const commandPrefixEnv = "FORJ_COMMAND_PREFIX"
 
-// commandExamples renders a Kong Help examples block.
-func commandExamples(lines ...string) string {
+// CommandExamples renders a Kong Help examples block.
+func CommandExamples(lines ...string) string {
 	clean := make([]string, 0, len(lines))
 	for _, line := range lines {
 		line = strings.TrimSpace(line)
@@ -21,8 +21,8 @@ func commandExamples(lines ...string) string {
 	return strings.TrimSpace("Examples:\n  " + strings.Join(clean, "\n  "))
 }
 
-// commandExample builds an example using the active CLI entrypoint.
-func commandExample(command string, args ...string) string {
+// CommandExample builds an example using the active CLI entrypoint.
+func CommandExample(command string, args ...string) string {
 	parts := []string{currentCommandPrefix(), strings.TrimSpace(command)}
 	for _, arg := range args {
 		if arg = strings.TrimSpace(arg); arg != "" {

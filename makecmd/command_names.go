@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/goforj/str/v2"
+
+	"github.com/goforj/goforj/project"
 )
 
 const nativeCommandNamesEnv = "FORJ_NATIVE_COMMAND_NAMES"
@@ -17,6 +19,7 @@ var commandMetadataPattern = regexp.MustCompile(`\b(name|aliases):"([^"]+)"`)
 // CommandNameOwners supplies existing command ownership lazily so make:command can reject collisions after delegation.
 type CommandNameOwners func() map[string]string
 
+// validateCommandNameAvailable rejects names already owned by the CLI or a Project command.
 func (c *CommandCmd) validateCommandNameAvailable(name string) error {
 	owners := map[string]string{}
 	reserved := c.ReservedCommandNames
@@ -28,6 +31,7 @@ func (c *CommandCmd) validateCommandNameAvailable(name string) error {
 	return validateCommandNameAvailable(name, owners)
 }
 
+// validateCommandNameAvailable rejects names already owned by the CLI or a Project command.
 func validateCommandNameAvailable(name string, owners map[string]string) error {
 	clean := normalizeCommandName(name)
 	if clean == "" {
@@ -39,6 +43,7 @@ func validateCommandNameAvailable(name string, owners map[string]string) error {
 	return nil
 }
 
+// mergeCommandNameOwners normalizes registrations before checking for collisions.
 func mergeCommandNameOwners(dst, src map[string]string) {
 	for name, owner := range src {
 		clean := normalizeCommandName(name)
@@ -49,6 +54,7 @@ func mergeCommandNameOwners(dst, src map[string]string) {
 	}
 }
 
+// mergeCommandNameOwnerFunc includes reservations supplied by the delegating command.
 func mergeCommandNameOwnerFunc(dst map[string]string, src CommandNameOwners) {
 	if src == nil {
 		return
@@ -56,6 +62,7 @@ func mergeCommandNameOwnerFunc(dst map[string]string, src CommandNameOwners) {
 	mergeCommandNameOwners(dst, src())
 }
 
+// delegatedNativeCommandNames reserves the native CLI names supplied by the delegating forj process.
 func delegatedNativeCommandNames() map[string]string {
 	owners := map[string]string{}
 	for _, name := range splitCommandNames(os.Getenv(nativeCommandNamesEnv)) {
@@ -66,8 +73,22 @@ func delegatedNativeCommandNames() map[string]string {
 	return owners
 }
 
+// discoverProjectCommandNames finds commands that would collide with newly generated App commands.
 func discoverProjectCommandNames(root string) map[string]string {
-	owners := map[string]string{}
+	owners := map[string]string{"make:command": "GoForj maker", "make:migration": "GoForj maker"}
+	if config, err := project.LoadProjectConfigAt(root); err == nil {
+		components := project.ProjectComponents(config)
+		for name, enabled := range map[string]bool{
+			"make:controller": components.WebAPI || components.WebUI,
+			"make:event":      components.Events, "make:subscriber": components.Events,
+			"make:job": components.Jobs, "make:queue": components.Jobs,
+			"make:schedule": components.Scheduler, "make:model": components.HasDatabase(),
+		} {
+			if enabled {
+				owners[name] = "GoForj maker"
+			}
+		}
+	}
 	for _, dir := range []string{
 		filepath.Join(root, "internal"),
 		filepath.Join(root, "migrations"),
@@ -77,6 +98,7 @@ func discoverProjectCommandNames(root string) map[string]string {
 	return owners
 }
 
+// discoverCommandNamesInDir collects names and aliases already declared in Project source.
 func discoverCommandNamesInDir(dir string, owners map[string]string) {
 	_ = filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry == nil {
@@ -111,12 +133,14 @@ func discoverCommandNamesInDir(dir string, owners map[string]string) {
 	})
 }
 
+// splitCommandNames accepts the delimiters used in CLI name and alias lists.
 func splitCommandNames(value string) []string {
 	return strings.FieldsFunc(value, func(r rune) bool {
 		return r == ',' || r == ' ' || r == '\t' || r == '\n'
 	})
 }
 
+// normalizeCommandName compares command names independently of case and surrounding whitespace.
 func normalizeCommandName(name string) string {
 	return str.Of(name).Trim().ToLower().String()
 }

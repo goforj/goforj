@@ -8,10 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/goforj/console"
 	"github.com/goforj/env/v2"
 	"github.com/goforj/str/v2"
 
-	"github.com/goforj/console"
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 // MigrationCmd creates SQL migration pairs using the app's configured database driver set.
@@ -38,9 +39,9 @@ func NewMigrationCmd() *MigrationCmd {
 
 // Help shows the direct migration examples that work through both forj delegation and built app binaries.
 func (*MigrationCmd) Help() string {
-	return commandExamples(
-		commandExample("make:migration", "create_users"),
-		commandExample("make:migration", "create_users", "--connection", "default"),
+	return maker.CommandExamples(
+		maker.CommandExample("make:migration", "create_users"),
+		maker.CommandExample("make:migration", "create_users", "--connection", "default"),
 	)
 }
 
@@ -49,7 +50,7 @@ func (c *MigrationCmd) Run() error {
 	if c.Remove {
 		return c.remove()
 	}
-	if err := validateGeneratedFileOpenFlags(c.Open, c.NoOpen); err != nil {
+	if err := maker.ValidateGeneratedFileOpenFlags(c.Open, c.NoOpen); err != nil {
 		return err
 	}
 
@@ -103,7 +104,7 @@ func (c *MigrationCmd) Run() error {
 		}
 	}
 
-	return maybeOpenGeneratedFile(generatedFileOpenOptions{
+	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          openPath,
 		Line:          1,
 		Open:          c.Open,
@@ -118,6 +119,7 @@ func migrationTimestamp(now time.Time) string {
 	return now.UTC().Format("2006_01_02_150405")
 }
 
+// remove deletes the generated artifact and its conventional registration when requested.
 func (c *MigrationCmd) remove() error {
 	name := str.Of(c.Name).Trim().String()
 	if name == "" {

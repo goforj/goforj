@@ -5,22 +5,16 @@ This package powers generated App make commands. Available commands follow the p
 ## Common Commands
 
 ```bash
-{{ if .ProjectComponents.Events }}
 forj make:event billing:invoice-paid
 forj make:subscriber billing:invoice-paid
-{{ end }}
-{{ if .ProjectComponents.Jobs }}
 forj make:job reports:generate --queue reports
 forj make:queue reports --workers 2
-{{ end }}
 forj make:schedule reports:daily --every 24h
 forj make:model users
 ```
 
 Grouped names colocate generated files with their owning package when the command supports file generation. Jobs keep colon-separated operational identities such as `reports:generate`; events convert the same segments to dotted topics, such as `billing:invoice-paid` becoming `billing.invoice-paid`. Ungrouped jobs and events retain their legacy compact identities.
-{{ if .ProjectComponents.Jobs }}
 Resource makers such as `make:queue` update App configuration instead of creating a Go type.
-{{ end }}
 
 `make:model` inspects your database schema, generates models + repositories, and wires repositories into Wire. It also supports relationships and per-field encryption/compression hooks.
 

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 // TestResolveSupportedMigrationDriversUsesTypedEnvironmentSlice verifies trimming, alias normalization, and de-duplication remain stable.
@@ -25,22 +27,22 @@ func TestMigrationCmdRemoveDeletesMatchingMigrationFiles(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 
-	writeMakeCmdTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_widgets.up.sql"), "-- up\n")
-	writeMakeCmdTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_widgets.down.sql"), "-- down\n")
-	writeMakeCmdTestFile(t, filepath.Join("migrations", "2026_01_01_000002_create_widgets.mysql.up.sql"), "-- up\n")
-	writeMakeCmdTestFile(t, filepath.Join("migrations", "2026_01_01_000002_create_widgets.mysql.down.sql"), "-- down\n")
-	writeMakeCmdTestFile(t, filepath.Join("migrations", "2026_01_01_000003_create_accounts.up.sql"), "-- up\n")
+	makertest.WriteFile(t, filepath.Join("migrations", "2026_01_01_000001_create_widgets.up.sql"), "-- up\n")
+	makertest.WriteFile(t, filepath.Join("migrations", "2026_01_01_000001_create_widgets.down.sql"), "-- down\n")
+	makertest.WriteFile(t, filepath.Join("migrations", "2026_01_01_000002_create_widgets.mysql.up.sql"), "-- up\n")
+	makertest.WriteFile(t, filepath.Join("migrations", "2026_01_01_000002_create_widgets.mysql.down.sql"), "-- down\n")
+	makertest.WriteFile(t, filepath.Join("migrations", "2026_01_01_000003_create_accounts.up.sql"), "-- up\n")
 
 	cmd := &MigrationCmd{Name: "create_widgets", Remove: true}
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("remove migration: %v", err)
 	}
 
-	assertMakeCmdTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_widgets.up.sql"))
-	assertMakeCmdTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_widgets.down.sql"))
-	assertMakeCmdTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000002_create_widgets.mysql.up.sql"))
-	assertMakeCmdTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000002_create_widgets.mysql.down.sql"))
-	assertMakeCmdTestContains(t, filepath.Join("migrations", "2026_01_01_000003_create_accounts.up.sql"), []string{"-- up"})
+	makertest.AssertMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_widgets.up.sql"))
+	makertest.AssertMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_widgets.down.sql"))
+	makertest.AssertMissing(t, filepath.Join("migrations", "2026_01_01_000002_create_widgets.mysql.up.sql"))
+	makertest.AssertMissing(t, filepath.Join("migrations", "2026_01_01_000002_create_widgets.mysql.down.sql"))
+	makertest.AssertContains(t, filepath.Join("migrations", "2026_01_01_000003_create_accounts.up.sql"), []string{"-- up"})
 }
 
 func TestMigrationCmdUsesActiveApp(t *testing.T) {
@@ -54,23 +56,23 @@ func TestMigrationCmdUsesActiveApp(t *testing.T) {
 		t.Fatalf("create app migration: %v", err)
 	}
 
-	assertMakeCmdTestGlob(t, filepath.Join("migrations", "billing", "ledger", "*create_invoices.up.sql"))
-	assertMakeCmdTestGlob(t, filepath.Join("migrations", "billing", "ledger", "*create_invoices.down.sql"))
+	makertest.AssertGlob(t, filepath.Join("migrations", "billing", "ledger", "*create_invoices.up.sql"))
+	makertest.AssertGlob(t, filepath.Join("migrations", "billing", "ledger", "*create_invoices.down.sql"))
 }
 
 func TestMigrationCmdExpandedLayoutUsesAppDefault(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 	t.Setenv("DB_DRIVER", "sqlite")
-	writeMakeCmdTestFile(t, filepath.Join("migrations", "app", "default", ".keep"), "")
+	makertest.WriteFile(t, filepath.Join("migrations", "app", "default", ".keep"), "")
 
 	cmd := &MigrationCmd{Name: "create_widgets", NoOpen: true}
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("create app migration: %v", err)
 	}
 
-	assertMakeCmdTestGlob(t, filepath.Join("migrations", "app", "default", "*create_widgets.up.sql"))
-	assertMakeCmdTestGlob(t, filepath.Join("migrations", "app", "default", "*create_widgets.down.sql"))
+	makertest.AssertGlob(t, filepath.Join("migrations", "app", "default", "*create_widgets.up.sql"))
+	makertest.AssertGlob(t, filepath.Join("migrations", "app", "default", "*create_widgets.down.sql"))
 }
 
 // TestMigrationTimestampUsesUTC verifies migration filenames sort consistently across developer locations.

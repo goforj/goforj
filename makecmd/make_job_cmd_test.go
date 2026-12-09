@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 const jobWireFixture = `package wire
@@ -81,7 +83,7 @@ func TestJobCmdStampsQueueName(t *testing.T) {
 	if !strings.Contains(string(body), `const GenerateReportJobTypeName = "generatereport"`) {
 		t.Fatalf("expected ungrouped job identity to remain compatible, got:\n%s", string(body))
 	}
-	assertMakeCmdTestContains(t, filepath.Join("wire", "inject_jobs_app.go"), []string{
+	makertest.AssertContains(t, filepath.Join("wire", "inject_jobs_app.go"), []string{
 		"jobsGenerateReportJob *jobs.GenerateReportJob",
 		"queueManager.Register(jobs.GenerateReportJobTypeName, jobsGenerateReportJob.HandleTask)",
 	})
@@ -91,8 +93,8 @@ func TestJobCmdRemoveDeletesFileAndWiring(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	writeMakeCmdTestFile(t, filepath.Join("wire", "inject_jobs_app.go"), jobWireFixture)
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, filepath.Join("wire", "inject_jobs_app.go"), jobWireFixture)
 
 	create := &JobCmd{Name: "Reports:Generate", Queue: "reports"}
 	if err := create.Run(); err != nil {
@@ -100,13 +102,13 @@ func TestJobCmdRemoveDeletesFileAndWiring(t *testing.T) {
 	}
 
 	outputPath := filepath.Join("internal", "reports", "generate_job.go")
-	assertMakeCmdTestContains(t, outputPath, []string{
+	makertest.AssertContains(t, outputPath, []string{
 		"package reports",
 		`const GenerateJobTypeName = "reports:generate"`,
 		"type GenerateJob struct",
 		`.OnQueue("reports")`,
 	})
-	assertMakeCmdTestContains(t, filepath.Join("wire", "inject_jobs_app.go"), []string{
+	makertest.AssertContains(t, filepath.Join("wire", "inject_jobs_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewGenerateJob",
 		"reportsGenerateJob *reports.GenerateJob",
@@ -118,8 +120,8 @@ func TestJobCmdRemoveDeletesFileAndWiring(t *testing.T) {
 		t.Fatalf("remove job: %v", err)
 	}
 
-	assertMakeCmdTestFileMissing(t, outputPath)
-	assertMakeCmdTestNotContains(t, filepath.Join("wire", "inject_jobs_app.go"), []string{
+	makertest.AssertMissing(t, outputPath)
+	makertest.AssertNotContains(t, filepath.Join("wire", "inject_jobs_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewGenerateJob",
 		"reportsGenerateJob *reports.GenerateJob",
@@ -132,22 +134,22 @@ func TestJobCmdUsesActiveApp(t *testing.T) {
 	t.Chdir(root)
 	t.Setenv("FORJ_APP", "reporting")
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	writeMakeCmdTestFile(t, filepath.Join("app", "wire", "inject_jobs_app.go"), jobWireFixture)
-	writeMakeCmdTestFile(t, filepath.Join("app", "reporting", "wire", "inject_jobs_app.go"), jobWireFixture)
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, filepath.Join("app", "wire", "inject_jobs_app.go"), jobWireFixture)
+	makertest.WriteFile(t, filepath.Join("app", "reporting", "wire", "inject_jobs_app.go"), jobWireFixture)
 
 	cmd := &JobCmd{Name: "Reports:Generate", Queue: "reports"}
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("create targeted job: %v", err)
 	}
 
-	assertMakeCmdTestContains(t, filepath.Join("app", "reporting", "wire", "inject_jobs_app.go"), []string{
+	makertest.AssertContains(t, filepath.Join("app", "reporting", "wire", "inject_jobs_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewGenerateJob",
 		"reportsGenerateJob *reports.GenerateJob",
 		"queueManager.Register(reports.GenerateJobTypeName, reportsGenerateJob.HandleTask)",
 	})
-	assertMakeCmdTestNotContains(t, filepath.Join("app", "wire", "inject_jobs_app.go"), []string{
+	makertest.AssertNotContains(t, filepath.Join("app", "wire", "inject_jobs_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewGenerateJob",
 	})

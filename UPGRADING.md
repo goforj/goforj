@@ -4,6 +4,45 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Built-in make commands
+
+New Apps import the built-in generators from the framework. The selected App still owns the generated controllers, commands, models, and registrations. Commands such as `forj admin make:controller invoices` and their flags work as before.
+
+The generated `RootCmd` embeds `MakeCommands` alongside the App-owned `Commands`. Existing field access such as `root.MakeControllerCmd` still works. If your code constructs `RootCmd` directly, pass `NewMakeCommands(...)` as the second argument to `NewRootCmd` and remove the individual maker arguments. Pass the App's database connections to `NewMakeCommands` when the App enables a database. In a keyed `RootCmd` literal, set the `MakeCommands` field to the group instead of setting individual maker fields on the root.
+
+#### Remove the local `internal/makecmd` package
+
+If the Project already has a handwritten `app/make_commands.go`, rename it before rendering. The same applies to `app/<name>/make_commands.go` in a named App. The CLI reports the conflicting path before writing files.
+
+From the Project root, check for local edits and render with the new CLI.
+
+```sh
+git status --short -- internal/makecmd
+forj render
+```
+
+A successful full render updates the App command imports, regenerates Wire, and removes `internal/makecmd/` when every file matches the shipped scaffold and no Go source still references it. Review the deletions alongside the changes under `app/` and `go.mod`.
+
+If the directory remains, find consumers of the old package.
+
+```sh
+rg -n -F "$(go list -m)/internal/makecmd" --glob '*.go' .
+```
+
+For code that uses a built-in maker, switch the import to `github.com/goforj/goforj/makecmd`. This includes the model maker. If you construct it yourself, pass `connections.DefaultSQL` to `makecmd.NewModelCmd`. Run `forj render` again after updating App-owned callers. It regenerates `wire_gen.go` and can now retire the unused package.
+
+If render reports a customized or unrecognized file, compare the local package with the scaffold from your previous CLI. Restore stock content for changes you intend to discard. To keep custom behavior, move the package to a Project-owned path such as `internal/custommakers`, update references to its old import path, and give your custom command a distinct CLI name. Register it in `app/commands.go` and `app/wire/inject_cmd_app.go`, or the corresponding files under `app/<name>/` for a named App. Rerun `forj render`.
+
+For a tracked copy that you have reviewed and explicitly chosen to retire by hand, use `git rm -r -- internal/makecmd` once the import search is clear and any custom code has been moved. Verify the result and commit the wiring changes together with the deletions.
+
+```sh
+test ! -e internal/makecmd
+forj build
+forj make:command --help
+```
+
 ## v0.45.5
 
 ### Resource layout settings

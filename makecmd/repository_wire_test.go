@@ -75,6 +75,7 @@ func TestUpdateRepositorySetCreatesFile(t *testing.T) {
 	}
 }
 
+// containsRepoCtor checks whether the generated Wire set still includes a repository.
 func containsRepoCtor(src, ctor string) bool {
 	return strings.Contains(src, ctor)
 }

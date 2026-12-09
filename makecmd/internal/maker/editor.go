@@ -1,4 +1,4 @@
-package makecmd
+package maker
 
 import (
 	"fmt"
@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/goforj/console"
 	"github.com/goforj/str/v2"
 	"golang.org/x/term"
-	"github.com/goforj/console"
 )
 
 const (
@@ -20,7 +20,8 @@ const (
 	generatedFileOpenNever  = "never"
 )
 
-type generatedFileOpenOptions struct {
+// GeneratedFileOpenOptions carries the editor settings and source location for a generated file.
+type GeneratedFileOpenOptions struct {
 	Path          string
 	Line          int
 	Open          bool
@@ -52,7 +53,8 @@ type generatedFileEditorCandidate struct {
 	macApp       string
 }
 
-func validateGeneratedFileOpenFlags(open, noOpen bool) error {
+// ValidateGeneratedFileOpenFlags rejects conflicting editor preferences before writing any files.
+func ValidateGeneratedFileOpenFlags(open, noOpen bool) error {
 	if open && noOpen {
 		return fmt.Errorf("--open and --no-open cannot be used together")
 	}
@@ -60,8 +62,9 @@ func validateGeneratedFileOpenFlags(open, noOpen bool) error {
 	return nil
 }
 
-func maybeOpenGeneratedFile(options generatedFileOpenOptions) error {
-	if err := validateGeneratedFileOpenFlags(options.Open, options.NoOpen); err != nil {
+// MaybeOpenGeneratedFile honors the user's editor preference after a file is generated.
+func MaybeOpenGeneratedFile(options GeneratedFileOpenOptions) error {
+	if err := ValidateGeneratedFileOpenFlags(options.Open, options.NoOpen); err != nil {
 		return err
 	}
 
@@ -125,15 +128,18 @@ func generatedFileOpenDecisionFor(open, noOpen bool, mode string, interactive, c
 	}
 }
 
+// generatedFileOpenIsInteractive checks whether automatic editor opening has an interactive terminal.
 func generatedFileOpenIsInteractive() bool {
 	return term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stdin.Fd()))
 }
 
+// generatedFileOpenIsCI identifies unattended builds for automatic editor selection.
 func generatedFileOpenIsCI() bool {
 	value := strings.TrimSpace(os.Getenv("CI"))
 	return value != "" && value != "0" && strings.ToLower(value) != "false"
 }
 
+// resolveGeneratedFileEditorCommand selects an editor for the generated source location.
 func resolveGeneratedFileEditorCommand(configured, path string, line int, lookPath func(string) (string, error)) (generatedFileEditorCommand, bool) {
 	return resolveGeneratedFileEditorCommandWith(configured, path, line, generatedFileEditorResolver{
 		lookPath:  lookPath,
@@ -142,6 +148,7 @@ func resolveGeneratedFileEditorCommand(configured, path string, line int, lookPa
 	})
 }
 
+// resolveGeneratedFileEditorCommandWith resolves launch settings using the supplied environment and process list.
 func resolveGeneratedFileEditorCommandWith(configured, path string, line int, resolver generatedFileEditorResolver) (generatedFileEditorCommand, bool) {
 	path = generatedFileOpenPath(path)
 	projectRoot := generatedFileOpenProjectRoot(path)
@@ -194,6 +201,7 @@ func resolveGeneratedFileEditorCommandWith(configured, path string, line int, re
 	return generatedFileEditorCommand{}, false
 }
 
+// resolveGeneratedFileEditorCandidate checks which launch mechanism is available for an editor.
 func resolveGeneratedFileEditorCandidate(candidate generatedFileEditorCandidate, path string, line int, lookPath func(string) (string, error), allowMacOpen bool) (generatedFileEditorCommand, bool) {
 	projectRoot := generatedFileOpenProjectRoot(path)
 	for _, commandName := range candidate.commands {
@@ -213,6 +221,7 @@ func resolveGeneratedFileEditorCandidate(candidate generatedFileEditorCandidate,
 	return generatedFileEditorCommand{}, false
 }
 
+// generatedFileTerminalEditorCandidates consults terminal settings before falling back to editor discovery.
 func generatedFileTerminalEditorCandidates(env func(string) string) []generatedFileEditorCandidate {
 	termProgram := str.Of(env("TERM_PROGRAM")).Trim().ToLower().String()
 	terminalEmulator := str.Of(env("TERMINAL_EMULATOR")).Trim().ToLower().String()
@@ -234,6 +243,7 @@ func generatedFileTerminalEditorCandidates(env func(string) string) []generatedF
 	}
 }
 
+// generatedFileEditorProcessIsRunning checks whether an editor is already active.
 func generatedFileEditorProcessIsRunning(candidate generatedFileEditorCandidate, processes []string) bool {
 	for _, process := range processes {
 		processName := generatedFileEditorName(process)
@@ -247,6 +257,7 @@ func generatedFileEditorProcessIsRunning(candidate generatedFileEditorCandidate,
 	return false
 }
 
+// generatedFileRunningProcessNames discovers active editors for automatic selection.
 func generatedFileRunningProcessNames() []string {
 	if runtime.GOOS == "windows" {
 		return nil
@@ -272,6 +283,7 @@ func generatedFileRunningProcessNames() []string {
 	return processes
 }
 
+// buildGeneratedFileEditorCommand adapts file and line arguments to the selected editor.
 func buildGeneratedFileEditorCommand(command string, baseArgs []string, path string, line int, projectRoot string) generatedFileEditorCommand {
 	args, handledPath := generatedFileEditorTemplateArgs(baseArgs, path, line, projectRoot)
 	if handledPath {
@@ -293,6 +305,7 @@ func buildGeneratedFileEditorCommand(command string, baseArgs []string, path str
 	return generatedFileEditorCommand{command: command, args: args}
 }
 
+// generatedFileEditorTemplateArgs expands file, line and project placeholders in editor arguments.
 func generatedFileEditorTemplateArgs(args []string, path string, line int, projectRoot string) ([]string, bool) {
 	resolved := make([]string, 0, len(args))
 	handledPath := false
@@ -316,6 +329,7 @@ func generatedFileEditorTemplateArgs(args []string, path string, line int, proje
 	return resolved, handledPath
 }
 
+// generatedFileEditorName normalizes an executable path for editor lookup.
 func generatedFileEditorName(command string) string {
 	name := strings.ToLower(filepath.Base(command))
 	if runtime.GOOS == "windows" {
@@ -325,6 +339,7 @@ func generatedFileEditorName(command string) string {
 	return name
 }
 
+// generatedFileEditorCandidates lists supported editors in discovery order.
 func generatedFileEditorCandidates() []generatedFileEditorCandidate {
 	return []generatedFileEditorCandidate{
 		{
@@ -360,6 +375,7 @@ func generatedFileEditorCandidates() []generatedFileEditorCandidate {
 	}
 }
 
+// generatedFileEditorCandidateByName looks up editor-specific launch settings.
 func generatedFileEditorCandidateByName(name string) generatedFileEditorCandidate {
 	for _, candidate := range generatedFileEditorCandidates() {
 		if candidate.name == name {
@@ -370,6 +386,7 @@ func generatedFileEditorCandidateByName(name string) generatedFileEditorCandidat
 	return generatedFileEditorCandidate{}
 }
 
+// generatedFileOpenPath resolves the editor target independently of its working directory.
 func generatedFileOpenPath(path string) string {
 	absolute, err := filepath.Abs(path)
 	if err != nil {
@@ -379,6 +396,7 @@ func generatedFileOpenPath(path string) string {
 	return absolute
 }
 
+// generatedFileOpenProjectRoot finds the Project directory for workspace-aware editors.
 func generatedFileOpenProjectRoot(path string) string {
 	start := path
 	if info, err := os.Stat(start); err == nil && !info.IsDir() {
@@ -416,6 +434,7 @@ func generatedFileOpenProjectRoot(path string) string {
 	return absolute
 }
 
+// generatedFileOpenLine selects a valid first line when the caller omits a location.
 func generatedFileOpenLine(line int) int {
 	if line < 1 {
 		return 1

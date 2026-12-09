@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/goforj/str/v2"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 func TestEnsureEventSuffix(t *testing.T) {
@@ -57,7 +59,7 @@ func TestEventCmdRemoveDeletesGeneratedFile(t *testing.T) {
 	}
 
 	outputPath := filepath.Join("internal", "billing", "invoice_paid_event.go")
-	assertMakeCmdTestContains(t, outputPath, []string{
+	makertest.AssertContains(t, outputPath, []string{
 		"package billing",
 		`const InvoicePaidEventTopic = "billing.invoice-paid"`,
 		"type InvoicePaidEvent struct",
@@ -68,5 +70,5 @@ func TestEventCmdRemoveDeletesGeneratedFile(t *testing.T) {
 		t.Fatalf("remove event: %v", err)
 	}
 
-	assertMakeCmdTestFileMissing(t, outputPath)
+	makertest.AssertMissing(t, outputPath)
 }

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 func TestScheduleCmdGeneratesAndWiresSchedule(t *testing.T) {
@@ -94,8 +96,8 @@ func TestScheduleCmdRemoveDeletesFileAndWiring(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	writeMakeCmdTestFile(t, filepath.Join("wire", "inject_schedules_app.go"), `package wire
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, filepath.Join("wire", "inject_schedules_app.go"), `package wire
 
 import (
 	"github.com/goforj/wire"
@@ -113,7 +115,7 @@ func ProvideAppSchedules() *schedules.AppSchedules {
 	return schedules.NewAppSchedules()
 }
 `)
-	writeMakeCmdTestFile(t, filepath.Join("app", "schedules.go"), `package app
+	makertest.WriteFile(t, filepath.Join("app", "schedules.go"), `package app
 
 import "example.com/testapp/internal/schedules"
 
@@ -136,11 +138,11 @@ func (r *ScheduleRegistry) Register(s *schedules.Scheduler) error {
 	}
 
 	outputPath := filepath.Join("internal", "reports", "daily_schedule.go")
-	assertMakeCmdTestContains(t, outputPath, []string{
+	makertest.AssertContains(t, outputPath, []string{
 		"package reports",
 		"type DailySchedule struct",
 	})
-	assertMakeCmdTestContains(t, filepath.Join("wire", "inject_schedules_app.go"), []string{
+	makertest.AssertContains(t, filepath.Join("wire", "inject_schedules_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewDailySchedule",
 		"dailySchedule *reports.DailySchedule",
@@ -152,8 +154,8 @@ func (r *ScheduleRegistry) Register(s *schedules.Scheduler) error {
 		t.Fatalf("remove schedule: %v", err)
 	}
 
-	assertMakeCmdTestFileMissing(t, outputPath)
-	assertMakeCmdTestNotContains(t, filepath.Join("wire", "inject_schedules_app.go"), []string{
+	makertest.AssertMissing(t, outputPath)
+	makertest.AssertNotContains(t, filepath.Join("wire", "inject_schedules_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewDailySchedule",
 		"dailySchedule *reports.DailySchedule",
@@ -166,8 +168,8 @@ func TestScheduleCmdUsesActiveApp(t *testing.T) {
 	t.Chdir(root)
 	t.Setenv("FORJ_APP", "reporting")
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	writeMakeCmdTestFile(t, filepath.Join("app", "wire", "inject_schedules_app.go"), `package wire
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, filepath.Join("app", "wire", "inject_schedules_app.go"), `package wire
 
 import (
 	"github.com/goforj/wire"
@@ -185,7 +187,7 @@ func ProvideAppSchedules() *schedules.AppSchedules {
 	return schedules.NewAppSchedules()
 }
 `)
-	writeMakeCmdTestFile(t, filepath.Join("app", "schedules.go"), `package app
+	makertest.WriteFile(t, filepath.Join("app", "schedules.go"), `package app
 
 import "example.com/testapp/internal/schedules"
 
@@ -201,7 +203,7 @@ func (r *ScheduleRegistry) Register(s *schedules.Scheduler) error {
 	return nil
 }
 `)
-	writeMakeCmdTestFile(t, filepath.Join("app", "reporting", "wire", "inject_schedules_app.go"), `package wire
+	makertest.WriteFile(t, filepath.Join("app", "reporting", "wire", "inject_schedules_app.go"), `package wire
 
 import (
 	"github.com/goforj/wire"
@@ -219,7 +221,7 @@ func ProvideAppSchedules() *schedules.AppSchedules {
 	return schedules.NewAppSchedules()
 }
 `)
-	writeMakeCmdTestFile(t, filepath.Join("app", "reporting", "schedules.go"), `package reportingapp
+	makertest.WriteFile(t, filepath.Join("app", "reporting", "schedules.go"), `package reportingapp
 
 import "example.com/testapp/internal/schedules"
 
@@ -241,17 +243,17 @@ func (r *ScheduleRegistry) Register(s *schedules.Scheduler) error {
 		t.Fatalf("create targeted schedule: %v", err)
 	}
 
-	assertMakeCmdTestContains(t, filepath.Join("app", "reporting", "wire", "inject_schedules_app.go"), []string{
+	makertest.AssertContains(t, filepath.Join("app", "reporting", "wire", "inject_schedules_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewDailySchedule",
 		"dailySchedule *reports.DailySchedule",
 		"dailySchedule,",
 	})
-	assertMakeCmdTestNotContains(t, filepath.Join("app", "wire", "inject_schedules_app.go"), []string{
+	makertest.AssertNotContains(t, filepath.Join("app", "wire", "inject_schedules_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewDailySchedule",
 	})
-	assertMakeCmdTestNotContains(t, filepath.Join("app", "schedules.go"), []string{
+	makertest.AssertNotContains(t, filepath.Join("app", "schedules.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"dailySchedule *reports.DailySchedule",
 	})

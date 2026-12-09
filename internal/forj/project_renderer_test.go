@@ -1543,6 +1543,11 @@ func TestRenderAppsDeriveBareBehaviorIndependently(t *testing.T) {
 		`provideRunCmd,`,
 	)
 
+	assertProjectRendererFileContains(t, filepath.Join("app", "make_commands.go"), "makecmd.ControllerCmd")
+	cliMakers := filepath.Join("app", "ship", "make_commands.go")
+	assertProjectRendererFileContains(t, cliMakers, "makecmd.CommandCmd", "makecmd.MigrationCmd")
+	assertProjectRendererFileNotContains(t, cliMakers, "makecmd.ControllerCmd", "makecmd.ModelCmd", "/database")
+
 	assertProjectRendererFileContains(t, filepath.Join("app", "ship", "wire", "app.go"),
 		`HasRuntime:  false`,
 	)

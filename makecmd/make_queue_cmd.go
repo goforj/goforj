@@ -6,9 +6,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/goforj/console"
 	"github.com/goforj/str/v2"
 
-	"github.com/goforj/console"
+	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
 const (
@@ -42,9 +43,9 @@ func (*QueueCmd) Signature() string {
 
 // Help defines extended CLI help for this command.
 func (*QueueCmd) Help() string {
-	return commandExamples(
-		commandExample("make:queue", "emails", "--workers", "6"),
-		commandExample("make:queue", "reports", "--workers", "2", "--name", "production-report-jobs"),
+	return maker.CommandExamples(
+		maker.CommandExample("make:queue", "emails", "--workers", "6"),
+		maker.CommandExample("make:queue", "reports", "--workers", "2", "--name", "production-report-jobs"),
 	)
 }
 
@@ -70,6 +71,7 @@ func (c *QueueCmd) Run() error {
 	return nil
 }
 
+// remove deletes the generated artifact and its conventional registration when requested.
 func (c *QueueCmd) remove() error {
 	if err := validateQueueResourceName(c.Name); err != nil {
 		return err
@@ -190,7 +192,7 @@ func queueResourceMaker(envFile string) ResourceMaker {
 			InsertAfter: queueNamedInsertAfter,
 		},
 		Examples: []string{
-			commandExample("make:queue", "emails", "--workers", "6"),
+			maker.CommandExample("make:queue", "emails", "--workers", "6"),
 		},
 		BuildWrites: queueEnvWrites,
 	}

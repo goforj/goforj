@@ -283,6 +283,7 @@ package database
 {{- if .NeedsGormImport }}
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	{{- if .Drivers }}
@@ -298,6 +299,16 @@ var compiledDatabaseDrivers = []string{
 {{- range .CompiledDrivers }}
 	"{{ . }}",
 {{- end }}
+}
+
+// DefaultSQL supplies the selected connection and its SQL dialect for schema inspection.
+func (c *Connections) DefaultSQL() (*sql.DB, string, error) {
+	conn, err := c.Default()
+	if err != nil {
+		return nil, "", err
+	}
+	db, err := conn.DB()
+	return db, conn.Dialector.Name(), err
 }
 
 // ReadinessCheck gives health aggregation a stable label and deferred probe without exposing connection internals.

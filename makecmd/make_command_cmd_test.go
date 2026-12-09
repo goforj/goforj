@@ -3,6 +3,8 @@ package makecmd
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
 func TestCommandTargetUsesLowercaseSignatureName(t *testing.T) {
@@ -38,15 +40,15 @@ func TestCommandCmdRemoveDeletesFileAndWiring(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	writeMakeCmdTestFile(t, filepath.Join("internal", "cmd", "wire.go"), `package cmd
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, filepath.Join("internal", "cmd", "wire.go"), `package cmd
 
 import "github.com/goforj/wire"
 
 var AppCommandSet = wire.NewSet(
 )
 `)
-	writeMakeCmdTestFile(t, filepath.Join("internal", "cmd", "app_commands.go"), `package cmd
+	makertest.WriteFile(t, filepath.Join("internal", "cmd", "app_commands.go"), `package cmd
 
 type Commands struct {
 }
@@ -64,15 +66,15 @@ func NewCommands(
 	}
 
 	outputPath := filepath.Join("internal", "reports", "sync_cmd.go")
-	assertMakeCmdTestContains(t, outputPath, []string{
+	makertest.AssertContains(t, outputPath, []string{
 		"package reports",
 		`name:"reports:sync"`,
 	})
-	assertMakeCmdTestContains(t, filepath.Join("internal", "cmd", "wire.go"), []string{
+	makertest.AssertContains(t, filepath.Join("internal", "cmd", "wire.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewSyncCmd",
 	})
-	assertMakeCmdTestContains(t, filepath.Join("internal", "cmd", "app_commands.go"), []string{
+	makertest.AssertContains(t, filepath.Join("internal", "cmd", "app_commands.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"ReportsSyncCmd reports.SyncCmd",
 		"reportsSyncCmd *reports.SyncCmd",
@@ -83,12 +85,12 @@ func NewCommands(
 		t.Fatalf("remove command: %v", err)
 	}
 
-	assertMakeCmdTestFileMissing(t, outputPath)
-	assertMakeCmdTestNotContains(t, filepath.Join("internal", "cmd", "wire.go"), []string{
+	makertest.AssertMissing(t, outputPath)
+	makertest.AssertNotContains(t, filepath.Join("internal", "cmd", "wire.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewSyncCmd",
 	})
-	assertMakeCmdTestNotContains(t, filepath.Join("internal", "cmd", "app_commands.go"), []string{
+	makertest.AssertNotContains(t, filepath.Join("internal", "cmd", "app_commands.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"ReportsSyncCmd reports.SyncCmd",
 		"reportsSyncCmd *reports.SyncCmd",
@@ -100,15 +102,15 @@ func TestCommandCmdUsesActiveApp(t *testing.T) {
 	t.Chdir(root)
 	t.Setenv("FORJ_APP", "reporting")
 
-	writeMakeCmdTestFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	writeMakeCmdTestFile(t, filepath.Join("app", "wire", "inject_cmd_app.go"), `package wire
+	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
+	makertest.WriteFile(t, filepath.Join("app", "wire", "inject_cmd_app.go"), `package wire
 
 import "github.com/goforj/wire"
 
 var appCommandSet = wire.NewSet(
 )
 `)
-	writeMakeCmdTestFile(t, filepath.Join("app", "commands.go"), `package app
+	makertest.WriteFile(t, filepath.Join("app", "commands.go"), `package app
 
 type Commands struct {
 }
@@ -119,14 +121,14 @@ func NewCommands(
 	}
 }
 `)
-	writeMakeCmdTestFile(t, filepath.Join("app", "reporting", "wire", "inject_cmd_app.go"), `package wire
+	makertest.WriteFile(t, filepath.Join("app", "reporting", "wire", "inject_cmd_app.go"), `package wire
 
 import "github.com/goforj/wire"
 
 var appCommandSet = wire.NewSet(
 )
 `)
-	writeMakeCmdTestFile(t, filepath.Join("app", "reporting", "commands.go"), `package reportingapp
+	makertest.WriteFile(t, filepath.Join("app", "reporting", "commands.go"), `package reportingapp
 
 type Commands struct {
 }
@@ -143,22 +145,37 @@ func NewCommands(
 		t.Fatalf("create targeted command: %v", err)
 	}
 
-	assertMakeCmdTestContains(t, filepath.Join("app", "reporting", "wire", "inject_cmd_app.go"), []string{
+	makertest.AssertContains(t, filepath.Join("app", "reporting", "wire", "inject_cmd_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewSyncCmd",
 	})
-	assertMakeCmdTestContains(t, filepath.Join("app", "reporting", "commands.go"), []string{
+	makertest.AssertContains(t, filepath.Join("app", "reporting", "commands.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"ReportsSyncCmd reports.SyncCmd",
 		"reportsSyncCmd *reports.SyncCmd",
 	})
-	assertMakeCmdTestNotContains(t, filepath.Join("app", "wire", "inject_cmd_app.go"), []string{
+	makertest.AssertNotContains(t, filepath.Join("app", "wire", "inject_cmd_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"reports.NewSyncCmd",
 	})
-	assertMakeCmdTestNotContains(t, filepath.Join("app", "commands.go"), []string{
+	makertest.AssertNotContains(t, filepath.Join("app", "commands.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"ReportsSyncCmd reports.SyncCmd",
 		"reportsSyncCmd *reports.SyncCmd",
 	})
+}
+
+// TestFrameworkMakerNames reserves enabled makers after their implementations move out of Project source.
+func TestFrameworkMakerNames(t *testing.T) {
+	root := t.TempDir()
+	makertest.WriteFile(t, filepath.Join(root, ".goforj.yml"), "project_name: Example\nmodule_name: example.com/app\nrender:\n  components: [cli, web_api]\n")
+	owners := discoverProjectCommandNames(root)
+	for _, name := range []string{"make:command", "make:migration", "make:controller"} {
+		if owners[name] == "" {
+			t.Errorf("%s is available for duplicate registration", name)
+		}
+	}
+	if owners["make:model"] != "" {
+		t.Fatal("reserved a database command in a Project without a database")
+	}
 }
