@@ -1,6 +1,6 @@
 # Lighthouse UI bundles
 
-Generated Projects import the compiled Lighthouse UI from `github.com/goforj/goforj/lighthouseui`. Run `forj render` and rebuild the App to adopt the shared bundle. Rendering preserves existing `internal/lighthouse/ui/dist` files but stops serving them by default.
+During the upgrade, switch Lighthouse to the bundle in `github.com/goforj/goforj/lighthouseui` and remove the stock `internal/lighthouse/ui/dist` directory from the Project. The target renderer switches the default asset lookup and leaves old assets on disk. If your App serves a customized bundle, follow [Keep a customized bundle](#keep-a-customized-bundle) before the first render.
 
 ## Remove an old stock bundle
 
