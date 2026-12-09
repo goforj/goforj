@@ -1,4 +1,5 @@
-// Package fingerprint normalizes SQL for stable query fingerprints and bounded diagnostic labels.
+// Package fingerprint groups SQL statements for database metrics and inspection.
+// Diagnostic shapes may contain SQL comments and PostgreSQL dollar-quoted text.
 package fingerprint
 
 import (
@@ -24,7 +25,7 @@ const (
 
 // SQL returns an eight-character SHA-1 grouping key for a query, or "unknown" for blank SQL.
 func SQL(sql string) string {
-	normalized := normalizeFingerprint(sql)
+	normalized := normalize(sql, false)
 	if normalized == "" {
 		return "unknown"
 	}
@@ -32,170 +33,78 @@ func SQL(sql string) string {
 	return hex.EncodeToString(sum[:4])
 }
 
-// normalizeFingerprint redacts SQL literals and collapses lists while preserving the fingerprint contract.
-func normalizeFingerprint(sql string) string {
-	sql = normalizeDBSQL(sql)
-	if sql == "" {
-		return ""
-	}
-	sql = normalizeDBSQLTokens(sql, false)
-	sql = dbInListPattern.ReplaceAllStringFunc(sql, func(_ string) string {
-		return "IN (?)"
-	})
-	sql = dbValuesPattern.ReplaceAllStringFunc(sql, func(match string) string {
-		upper := strings.ToUpper(match)
-		if !strings.HasPrefix(upper, "VALUES") {
-			return match
-		}
-		return "VALUES (?)"
-	})
-	sql = strings.ToLower(sql)
+// normalize collapses SQL lists after tokenization. Diagnostic output also redacts opaque numeric tokens.
+func normalize(sql string, inspectMode bool) string {
 	sql = strings.Join(strings.Fields(sql), " ")
-	return sql
+	sql = redactTokens(sql, inspectMode)
+	sql = dbInListPattern.ReplaceAllString(sql, "in (?)")
+	sql = dbValuesPattern.ReplaceAllString(sql, "values (?)")
+	return strings.Join(strings.Fields(sql), " ")
 }
 
-// normalizeInspect redacts SQL literals and opaque numeric tokens for diagnostic display.
-func normalizeInspect(sql string) string {
-	sql = normalizeDBSQL(sql)
-	if sql == "" {
-		return ""
-	}
-	sql = normalizeDBSQLTokens(sql, true)
-	sql = dbInListPattern.ReplaceAllStringFunc(sql, func(_ string) string {
-		return "IN (?)"
-	})
-	sql = dbValuesPattern.ReplaceAllStringFunc(sql, func(match string) string {
-		upper := strings.ToUpper(match)
-		if !strings.HasPrefix(upper, "VALUES") {
-			return match
-		}
-		return "VALUES (?)"
-	})
-	sql = strings.ToLower(sql)
-	sql = strings.Join(strings.Fields(sql), " ")
-	return sql
-}
-
-// normalizeDBSQL collapses whitespace before tokenization.
-func normalizeDBSQL(sql string) string {
-	sql = strings.Join(strings.Fields(sql), " ")
-	if sql == "" {
-		return ""
-	}
-	return sql
-}
-
-// normalizeDBSQLTokens keeps SQL structure while replacing literals and parameter names.
-func normalizeDBSQLTokens(sql string, inspectMode bool) string {
-	tokens := make([]string, 0, len(sql)/4)
+// redactTokens preserves the spacing and case used to derive existing query IDs.
+func redactTokens(sql string, inspectMode bool) string {
+	var b strings.Builder
 	for i := 0; i < len(sql); {
 		ch := sql[i]
+		var token string
 		switch {
 		case isDBWhitespace(ch):
 			i++
+			continue
 		case ch == '\'' || ch == '"':
-			tokens = append(tokens, "?")
+			token = "?"
 			i = consumeDBQuotedLiteral(sql, i)
 		case ch == '`':
-			token, next := consumeDBBacktickIdentifier(sql, i)
-			if token != "" {
-				tokens = append(tokens, token)
-			}
-			i = next
+			token, i = consumeDBBacktickIdentifier(sql, i)
 		case ch == '$' && i+1 < len(sql) && isDBDigit(sql[i+1]):
-			tokens = append(tokens, "?")
+			token = "?"
 			i = consumeDBDollarPlaceholder(sql, i)
 		case (ch == ':' || ch == '@') && i+1 < len(sql) && isDBIdentStart(sql[i+1]):
-			tokens = append(tokens, "?")
+			token = "?"
 			i = consumeDBNamedPlaceholder(sql, i)
 		case isDBDigit(ch):
-			token, next := consumeDBNumericOrOpaque(sql, i, inspectMode)
-			tokens = append(tokens, token)
-			i = next
+			token, i = consumeDBNumericOrOpaque(sql, i, inspectMode)
 		case isDBIdentStart(ch):
-			token, next := consumeDBIdentifier(sql, i)
-			tokens = append(tokens, token)
-			i = next
+			token, i = consumeDBIdentifier(sql, i)
 		default:
-			tokens = append(tokens, string(ch))
+			token = string(ch)
 			i++
 		}
+
+		switch token {
+		case ",", ")", "]":
+			// Closing punctuation attaches to the previous token.
+		default:
+			if b.Len() > 0 && (token == "(" || b.String()[b.Len()-1] != '(') {
+				b.WriteByte(' ')
+			}
+		}
+		b.WriteString(strings.ToLower(token))
 	}
-	return compactDBSQLTokens(tokens)
+	return b.String()
 }
 
 // Label returns a redacted query shape bounded to 160 bytes for metric labels.
 func Label(sql string) string {
-	normalized := normalizeInspect(sql)
-	if normalized == "" {
-		return "unknown"
-	}
-	if len(normalized) <= dbMaxQueryShapeLength {
-		return normalized
-	}
-	return strings.TrimSpace(normalized[:dbMaxQueryShapeLength-3]) + "..."
+	return diagnosticLabel(sql, dbMaxQueryShapeLength)
 }
 
 // Inspect returns a redacted query shape bounded to 2048 bytes for inspection.
 func Inspect(sql string) string {
-	normalized := normalizeInspect(sql)
-	if normalized == "" {
+	return diagnosticLabel(sql, dbMaxInspectQueryShapeLength)
+}
+
+// diagnosticLabel uses the same redaction for metrics and inspection, with separate byte limits.
+func diagnosticLabel(sql string, limit int) string {
+	shape := normalize(sql, true)
+	if shape == "" {
 		return "unknown"
 	}
-	if len(normalized) <= dbMaxInspectQueryShapeLength {
-		return normalized
+	if len(shape) <= limit {
+		return shape
 	}
-	return strings.TrimSpace(normalized[:dbMaxInspectQueryShapeLength-3]) + "..."
-}
-
-// compactDBSQLTokens keeps punctuation spacing stable so existing hashes remain unchanged.
-func compactDBSQLTokens(tokens []string) string {
-	if len(tokens) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for _, token := range tokens {
-		token = strings.TrimSpace(token)
-		if token == "" {
-			continue
-		}
-		switch token {
-		case ",", ")", "]":
-			trimDBBuilderTrailingSpace(&b)
-			b.WriteString(token)
-			b.WriteByte(' ')
-		case "(":
-			if b.Len() > 0 {
-				last := b.String()[b.Len()-1]
-				if last != ' ' {
-					b.WriteByte(' ')
-				}
-			}
-			b.WriteString(token)
-		default:
-			if b.Len() > 0 {
-				last := b.String()[b.Len()-1]
-				if last != '(' && last != ' ' {
-					b.WriteByte(' ')
-				}
-			}
-			b.WriteString(strings.ToLower(token))
-		}
-	}
-	return strings.TrimSpace(b.String())
-}
-
-// trimDBBuilderTrailingSpace removes padding before punctuation without changing token contents.
-func trimDBBuilderTrailingSpace(b *strings.Builder) {
-	if b.Len() == 0 {
-		return
-	}
-	s := b.String()
-	if s[len(s)-1] != ' ' {
-		return
-	}
-	b.Reset()
-	b.WriteString(strings.TrimRight(s, " "))
+	return strings.TrimSpace(shape[:limit-3]) + "..."
 }
 
 // isDBWhitespace recognizes whitespace while scanning SQL bytes.
@@ -309,11 +218,6 @@ func consumeDBIdentifier(sql string, start int) (string, int) {
 
 // isDBNumericLiteral uses floating-point syntax to recognize supported numeric literals.
 func isDBNumericLiteral(token string) bool {
-	if token == "" {
-		return false
-	}
-	if _, err := strconv.ParseFloat(token, 64); err == nil {
-		return true
-	}
-	return false
+	_, err := strconv.ParseFloat(token, 64)
+	return err == nil
 }

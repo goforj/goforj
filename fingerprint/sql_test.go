@@ -15,10 +15,11 @@ func TestNormalizeDBQueryFingerprint(t *testing.T) {
 		"UPDATE users SET last_seen_at = :last_seen_at WHERE id = @id":                                   "update users set last_seen_at = ? where id = ?",
 		"  SELECT   *  FROM   users\tWHERE id = 1  ":                                                     "select * from users where id = ?",
 		"SELECT c.id,\n c.monitor_id,\n c.checked_at FROM monitor_checks c WHERE c.monitor_id IN (1, 2)": "select c.id, c.monitor_id, c.checked_at from monitor_checks c where c.monitor_id in (?)",
+		"SELECT ((a)), b[1], f(g(x)) FROM t":                                                             "select ( (a)), b [ ?], f (g (x)) from t",
 	}
 	for sql, want := range cases {
-		if got := normalizeFingerprint(sql); got != want {
-			t.Fatalf("normalizeFingerprint(%q): got %q want %q", sql, got, want)
+		if got := normalize(sql, false); got != want {
+			t.Fatalf("normalize(%q): got %q want %q", sql, got, want)
 		}
 	}
 }
