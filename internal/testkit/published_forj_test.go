@@ -2,8 +2,10 @@ package testkit
 
 import (
 	"archive/zip"
-	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,39 +13,63 @@ import (
 	"testing"
 )
 
-// TestPublishedForjProxyArchivesCommit validates module metadata and archive contents from a linked checkout.
-func TestPublishedForjProxyArchivesCommit(t *testing.T) {
-	root, err := RepoRoot()
-	if err != nil {
+// TestPublishedForjProxyArchivesWorkingTree keeps release-fixture tests sensitive to local edits.
+func TestPublishedForjProxyArchivesWorkingTree(t *testing.T) {
+	root := t.TempDir()
+	run := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	write := func(path, body string) {
+		t.Helper()
+		target := filepath.Join(root, path)
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const modulePath = "github.com/goforj/goforj"
+	const version = "v0.0.0-integration"
+	const manifest = "module " + modulePath + "\n"
+	run("init", "-q")
+	write("go.mod", manifest)
+	write("cmd/forj/main.go", "previous")
+	write("retired.go", "removed")
+	write(".gitignore", "/ignored/\n")
+	run("add", "--", "go.mod", "cmd", "retired.go", ".gitignore")
+	write("go.mod", manifest+"go 1.27.0\n")
+	write("cmd/forj/main.go", "edited")
+	write("clihelp/help.go", "new")
+	write("nested/go.mod", "module example.com/nested\n")
+	write("nested/local.go", "nested module")
+	write("ignored/local.go", "ignored")
+	if err := os.Remove(filepath.Join(root, "retired.go")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, ".git")); os.IsNotExist(err) {
-		t.Skip("module archive validation requires a Git checkout")
-	}
+
 	proxy := t.TempDir()
-	const version = "v0.0.0-integration"
 	if err := writePublishedForjProxy(root, proxy, version); err != nil {
 		t.Fatal(err)
 	}
-	directory := filepath.Join(proxy, "github.com/goforj/goforj/@v")
-	want, err := exec.Command("git", "-C", root, "show", "HEAD:go.mod").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	manifest, err := os.ReadFile(filepath.Join(directory, version+".mod"))
-	if err != nil || !bytes.Equal(manifest, want) {
-		t.Fatalf("proxy manifest differs from HEAD: %v", err)
+	directory := filepath.Join(proxy, modulePath, "@v")
+	want := map[string]string{"go.mod": manifest + "go 1.27.0\n", ".gitignore": "/ignored/\n", "cmd/forj/main.go": "edited", "clihelp/help.go": "new"}
+	mod, err := os.ReadFile(filepath.Join(directory, version+".mod"))
+	if err != nil || string(mod) != want["go.mod"] {
+		t.Fatalf("proxy manifest = %q, error %v", mod, err)
 	}
 	info, err := os.ReadFile(filepath.Join(directory, version+".info"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var metadata struct{ Version string }
-	if err := json.Unmarshal(info, &metadata); err != nil {
-		t.Fatal(err)
-	}
-	if metadata.Version != version {
-		t.Fatalf("proxy version = %s", metadata.Version)
+	if err := json.Unmarshal(info, &metadata); err != nil || metadata.Version != version {
+		t.Fatalf("proxy info = %s, error %v", info, err)
 	}
 	list, err := os.ReadFile(filepath.Join(directory, "list"))
 	if err != nil || string(list) != version+"\n" {
@@ -54,22 +80,38 @@ func TestPublishedForjProxyArchivesCommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer archive.Close()
-	found := false
-	prefix := "github.com/goforj/goforj@" + version + "/"
+	got := make(map[string]string)
 	for _, file := range archive.File {
-		if !strings.HasPrefix(file.Name, prefix) {
-			t.Fatalf("invalid module path: %s", file.Name)
+		reader, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
 		}
-		name := strings.TrimPrefix(file.Name, prefix)
-		if strings.HasPrefix(name, ".git/") || name == "tools/renderwarm/go.mod" {
-			t.Fatalf("archive includes excluded file: %s", name)
+		data, err := io.ReadAll(reader)
+		reader.Close()
+		if err != nil {
+			t.Fatal(err)
 		}
-		if name == "cmd/forj/main.go" {
-			found = true
-		}
+		got[strings.TrimPrefix(file.Name, modulePath+"@"+version+"/")] = string(data)
 	}
-	if !found {
-		t.Fatal("module archive omits the CLI")
+	if !maps.Equal(got, want) {
+		t.Fatalf("archived files = %v, want %v", got, want)
+	}
+}
+
+// TestPublishedForjProxyRejectsMissingSources identifies incomplete fixtures before building a CLI.
+func TestPublishedForjProxyRejectsMissingSources(t *testing.T) {
+	root := t.TempDir()
+	proxy := t.TempDir()
+	const version = "v0.0.0-integration"
+	if err := writePublishedForjProxy(root, proxy, version); err == nil {
+		t.Fatal("packaged a directory outside a Git checkout")
+	}
+	cmd := exec.Command("git", "-C", root, "init", "-q")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	if err := writePublishedForjProxy(root, proxy, version); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing go.mod: %v", err)
 	}
 }
 
