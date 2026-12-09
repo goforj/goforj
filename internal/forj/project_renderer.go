@@ -1093,10 +1093,8 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			enabled: projectComponents.HasDatabase(),
 			templates: append([]string{
 				"internal/resources/database/connections.go.tmpl",
-				"internal/resources/database/fingerprinting.go.tmpl",
 				"internal/resources/database/gorm_log_writer.go.tmpl",
 				"internal/resources/database/connections_test.go.tmpl",
-				"internal/resources/database/fingerprinting_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",
 				"internal/cmd/db_shell_cmd_test.go.tmpl",
 				"internal/makecmd/make_model_cmd.go.tmpl",
@@ -1112,6 +1110,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			}()...),
 			raw: []string{"internal/makecmd/model.tmpl"},
 			action: func() error {
+				if err := p.renderSQLShapeAdapters(); err != nil {
+					return err
+				}
 				if !input.renderAll {
 					if err := p.writeTemplateMappings([]templateMapping{
 						mapTemplateTo("wire/inject_db.go.tmpl", "app/wire/inject_db.go"),

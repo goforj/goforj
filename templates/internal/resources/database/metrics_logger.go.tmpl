@@ -179,7 +179,7 @@ func classifyDBOperation(sql string) string {
 }
 
 func classifyDBTarget(sql string) string {
-	sql = normalizeDBSQL(sql)
+	sql = strings.Join(strings.Fields(sql), " ")
 	if sql == "" {
 		return "unknown"
 	}
