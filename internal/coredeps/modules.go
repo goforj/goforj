@@ -12,7 +12,7 @@ import (
 )
 
 // MakerModuleMinimum supplies the framework APIs that generated Apps import from a development build.
-const MakerModuleMinimum = "v0.45.6-0.20261209204555-b771e180a3f4"
+const MakerModuleMinimum = "v0.45.6-0.20261209212532-5b8a996ced93"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
