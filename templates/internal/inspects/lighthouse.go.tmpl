@@ -1,0 +1,41 @@
+package inspects
+
+import (
+	"context"
+	"github.com/goforj/goforj/lighthouse"
+	"strings"
+	"{{.GoModuleName}}/internal/runtime"
+)
+
+// LighthouseRecord snapshots a finished inspect before its capture buffers are reused.
+func (record Record) LighthouseRecord(agentInfo lighthouse.AgentInfo) Record {
+	record = CloneRecord(record)
+	if strings.TrimSpace(record.Summary.App) == "" {
+		record.Summary.App = agentInfo.App
+	}
+	if strings.TrimSpace(record.Summary.AgentKey) == "" {
+		record.Summary.AgentKey = agentInfo.Key
+	}
+	if strings.TrimSpace(record.Summary.GroupKey) == "" {
+		record.Summary.GroupKey = agentInfo.GroupKey
+	}
+	if strings.TrimSpace(record.Summary.InstanceKey) == "" {
+		record.Summary.InstanceKey = agentInfo.InstanceKey
+	}
+	return record
+}
+
+// RecentInspects applies the same source normalization as local inspect queries.
+func (m *Manager) RecentInspects(ctx context.Context, source string, limit int) ([]InspectSummary, error) {
+	return m.Recent(ctx, RecentQuery{Source: runtime.NormalizeSource(source), Limit: limit})
+}
+
+// StartLighthousePublisher ships completed records while a console is subscribed.
+func (m *Manager) StartLighthousePublisher(ctx context.Context, agent *lighthouse.Agent, metrics lighthouse.InspectMetrics) {
+	publisher := lighthouse.NewInspectPublisher[Record](agent, metrics)
+	m.SetPublisher(publisher)
+	m.SetPublishOnly(true)
+	m.SetCaptureGate(agent.InspectActive)
+	agent.RegisterCapability("inspects")
+	go publisher.Start(ctx)
+}

@@ -1,4 +1,4 @@
-LIGHTHOUSE_UI_DIR := templates/internal/lighthouse/ui
+LIGHTHOUSE_UI_DIR := lighthouseui/frontend
 DEMO_UI_DIR := templates/demo/frontend
 NODE_CACHE_DIR := $(HOME)/.cache/goforj
 DEMO_NODE_CACHE_DIR := $(NODE_CACHE_DIR)/demo-frontend/node_modules

@@ -22,7 +22,7 @@ import (
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
-	"{{.GoModuleName}}/internal/lighthouse"
+	"github.com/goforj/goforj/lighthouse"
 	"{{.GoModuleName}}/internal/maintenance"
 {{- if .Components.Storage }}
 	"{{.GoModuleName}}/internal/resources/storages"

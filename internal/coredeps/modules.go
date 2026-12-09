@@ -14,7 +14,7 @@ import (
 const MakerModuleMinimum = "v0.45.6-0.20261209094404-199c0f19e420"
 
 // frameworkModuleMinimum includes the packages imported by generated Apps, including Lighthouse.
-const frameworkModuleMinimum = "v0.45.6-0.20261209204104-69403e82edbd"
+const frameworkModuleMinimum = "v0.45.6-0.20261209210458-6f51358f2e9b"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{

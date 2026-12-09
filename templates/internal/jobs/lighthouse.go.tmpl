@@ -39,7 +39,7 @@ import (
 	"{{.GoModuleName}}/internal/resources/database"
 	"gorm.io/gorm"
 {{- end }}
-	"{{.GoModuleName}}/internal/lighthouse"
+	"github.com/goforj/goforj/lighthouse"
 	"{{.GoModuleName}}/internal/logger"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -150,13 +150,8 @@ func (c *LighthouseRuntime) Start(ctx context.Context) {
 	if !lighthouse.Enabled() {
 		return
 	}
-	c.logger.AddSink(lighthouse.NewLogSink(c.agent))
-	publisher := lighthouse.NewInspectPublisher(c.agent{{- if .ProjectComponents.Metrics }}, c.metrics{{- end }})
-	c.inspects.SetPublisher(publisher)
-	c.inspects.SetPublishOnly(true)
-	c.inspects.SetCaptureGate(c.agent.InspectActive)
-	go publisher.Start(ctx)
-	c.agent.RegisterCapability("inspects")
+	c.logger.AddLighthouseSink(c.agent)
+	c.inspects.StartLighthousePublisher(ctx, c.agent, {{if .ProjectComponents.Metrics}}c.metrics{{else}}nil{{end}})
 	c.agent.RegisterCapability("cli")
 	c.agent.RegisterCapability("jobs")
 	c.agent.RegisterCapability("benchmark")

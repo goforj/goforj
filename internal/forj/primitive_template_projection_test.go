@@ -226,19 +226,18 @@ func TestStorageTemplatesExposeBackendDeleteCapabilities(t *testing.T) {
 		assertTemplateMarker(t, "internal/http/server_test.go.tmpl", serverTests, token, true)
 	}
 
-	for _, check := range []struct {
-		path  string
-		token string
-	}{
-		{path: "internal/lighthouse/ui/src/views/StorageView.vue", token: `v-if="entry.deletable !== false"`},
-		{path: "internal/resources/storages/README.md.tmpl", token: "Dropbox supports file deletion only"},
-	} {
-		content, err := templatesFS.ReadFile(check.path)
-		if err != nil {
-			t.Fatalf("read template %s: %v", check.path, err)
-		}
-		assertTemplateMarker(t, check.path, string(content), check.token, true)
+	const storageView = "../../lighthouseui/frontend/src/views/StorageView.vue"
+	view, err := os.ReadFile(storageView)
+	if err != nil {
+		t.Fatal(err)
 	}
+	assertTemplateMarker(t, storageView, string(view), `v-if="entry.deletable !== false"`, true)
+	const storageReadme = "internal/resources/storages/README.md.tmpl"
+	readme, err := templatesFS.ReadFile(storageReadme)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertTemplateMarker(t, storageReadme, string(readme), "Dropbox supports file deletion only", true)
 }
 
 // TestReactStarterUsesTypeScriptSevenToolchain keeps the starter compiler and configuration on the reviewed native generation.
@@ -412,8 +411,8 @@ func TestDemoFrontendUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
 
 // TestLighthouseUIUsesViteEightToolchain keeps the embedded frontend on the reviewed Vite generation and config API.
 func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
-	const packagePath = "internal/lighthouse/ui/package.json"
-	packageJSON, err := templatesFS.ReadFile(packagePath)
+	const packagePath = "../../lighthouseui/frontend/package.json"
+	packageJSON, err := os.ReadFile(packagePath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", packagePath, err)
 	}
@@ -427,8 +426,8 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		t.Fatalf("Vite dependency = %q, want %q", got, want)
 	}
 
-	const lockPath = "internal/lighthouse/ui/package-lock.json"
-	packageLock, err := templatesFS.ReadFile(lockPath)
+	const lockPath = "../../lighthouseui/frontend/package-lock.json"
+	packageLock, err := os.ReadFile(lockPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", lockPath, err)
 	}
@@ -449,8 +448,8 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		t.Fatalf("locked Vite Node requirement = %q, want %q", got, want)
 	}
 
-	const configPath = "internal/lighthouse/ui/vite.config.ts"
-	config, err := templatesFS.ReadFile(configPath)
+	const configPath = "../../lighthouseui/frontend/vite.config.ts"
+	config, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", configPath, err)
 	}
@@ -489,8 +488,8 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 
 // TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain keeps native checking and Vue compiler API consumers on their supported runtimes.
 func TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
-	const packagePath = "internal/lighthouse/ui/package.json"
-	packageJSON, err := templatesFS.ReadFile(packagePath)
+	const packagePath = "../../lighthouseui/frontend/package.json"
+	packageJSON, err := os.ReadFile(packagePath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", packagePath, err)
 	}
@@ -509,8 +508,8 @@ func TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
 		}
 	}
 
-	const lockPath = "internal/lighthouse/ui/package-lock.json"
-	packageLock, err := templatesFS.ReadFile(lockPath)
+	const lockPath = "../../lighthouseui/frontend/package-lock.json"
+	packageLock, err := os.ReadFile(lockPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", lockPath, err)
 	}
@@ -536,8 +535,8 @@ func TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
 		}
 	}
 
-	const configPath = "internal/lighthouse/ui/tsconfig.json"
-	config, err := templatesFS.ReadFile(configPath)
+	const configPath = "../../lighthouseui/frontend/tsconfig.json"
+	config, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", configPath, err)
 	}

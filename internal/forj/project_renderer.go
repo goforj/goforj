@@ -201,8 +201,8 @@ type templateRenderConfig struct {
 	Resources                   resourceRenderValues
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
-	LocalLighthouseUI           bool
 	LocalKongHelp               bool
+	CustomLighthouseDashboard   bool
 	App                         project.App
 	AppEnvPrefix                string
 	AppPackageName              string
@@ -366,6 +366,9 @@ func (p *ProjectRenderer) beginRenderInvocation(root string) error {
 	}
 	if _, err := workspace.hasLocalKongHelp(); err != nil {
 		return fmt.Errorf("inspect local CLI help: %w", err)
+	}
+	if err := workspace.inspectLighthouseLayout(); err != nil {
+		return err
 	}
 	p.workspace = workspace
 	p.stats = &renderStats{}
@@ -662,7 +665,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/inspects/store_test.go.tmpl",
 				"internal/inspects/manager_test.go.tmpl",
 				"internal/inspects/manager_bench_test.go.tmpl",
-				"internal/lighthouse/project_config_patch.go.tmpl",
 			},
 			renderOnceTemplates: []string{
 				".gitignore.tmpl",
@@ -762,24 +764,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			},
 		},
 		{
-			title:   "Dev Console Components Rendering",
-			enabled: projectComponents.HasRuntime(),
-			templates: []string{
-				"internal/lighthouse/agent.go.tmpl",
-				"internal/lighthouse/cli.go.tmpl",
-				"internal/lighthouse/conn.go.tmpl",
-				"internal/lighthouse/conn_test.go.tmpl",
-				"internal/lighthouse/enable.go.tmpl",
-				"internal/lighthouse/hub.go.tmpl",
-				"internal/lighthouse/hub_test.go.tmpl",
-				"internal/lighthouse/inspects.go.tmpl",
-				"internal/lighthouse/inspects_test.go.tmpl",
-				"internal/lighthouse/log_hook.go.tmpl",
-				"internal/lighthouse/protocol.go.tmpl",
-				"internal/lighthouse/server.go.tmpl",
-				"internal/lighthouse/editor.go.tmpl",
-			},
-			action: p.renderLighthouseUI,
+			title:     "Lighthouse App bindings",
+			enabled:   projectComponents.HasRuntime(),
+			templates: []string{"internal/inspects/lighthouse.go.tmpl", "internal/logger/lighthouse.go.tmpl"},
 		},
 		{
 			title:   "Web API Components Rendering",
@@ -3877,9 +3864,9 @@ const (
 	frontendPlaceholderLogoName          = "goforj-logo.png"
 	frontendPlaceholderLogoTemplate      = "starter-kits/vue/frontend/public/goforj-logo.png"
 	frontendPlaceholderDarkMarkName      = "goforj-mark-dark.svg"
-	frontendPlaceholderDarkMarkTemplate  = "internal/lighthouse/ui/src/assets/goforj-mark-dark.svg"
+	frontendPlaceholderDarkMarkTemplate  = "frontend/placeholder/goforj-mark-dark.svg"
 	frontendPlaceholderLightMarkName     = "goforj-mark-light.svg"
-	frontendPlaceholderLightMarkTemplate = "internal/lighthouse/ui/src/assets/goforj-mark-light.svg"
+	frontendPlaceholderLightMarkTemplate = "frontend/placeholder/goforj-mark-light.svg"
 )
 
 var frontendPlaceholderAssets = []struct {
@@ -4135,13 +4122,6 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 		value = p.workspace.templateDataForApp(&config, project.DefaultApp())
 	}
 	if config, ok := value.(templateRenderConfig); ok {
-		if tmpl == "internal/lighthouse/server.go.tmpl" {
-			local, err := p.workspace.hasLocalLighthouseBundle()
-			if err != nil {
-				return nil, err
-			}
-			config.LocalLighthouseUI = local
-		}
 		if tmpl == "wire/app.go.tmpl" || tmpl == "internal/cmd/preboot.go.tmpl" {
 			localKongHelp, err := p.workspace.hasLocalKongHelp()
 			if err != nil {
@@ -4186,6 +4166,7 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		StarterKit:                  starterKit,
 		ComponentLibrary:            appRenderComponentLibrary(config, app),
 		HelpFormat:                  helpFormat,
+		CustomLighthouseDashboard:   w.customLighthouseDashboard,
 		HelpFormatterFunc:           helpFormatterFunc(helpFormat),
 		HelpCommandFunc:             helpCommandFunc(helpFormat),
 		App:                         app,

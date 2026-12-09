@@ -33,7 +33,7 @@ func TestRenderedTelemetryContract(t *testing.T) {
 					t.Fatal(err)
 				}
 				apps["admin"] = project.AppConfig{Components: components}
-				packages = append(packages, "./app/admin/wire", "./internal/resources/queues", "./internal/resources/eventbus", "./internal/observability", "./internal/metrics", "./internal/lighthouse")
+				packages = append(packages, "./app/admin/wire", "./internal/resources/queues", "./internal/resources/eventbus", "./internal/observability", "./internal/metrics")
 			}
 			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, Config: project.Config{
 				ProjectName: "Telemetry Test", GoModuleName: "example.com/telemetrytest", Render: project.RenderConfig{Components: components}, Apps: apps,

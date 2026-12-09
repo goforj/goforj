@@ -27,8 +27,9 @@ import (
 	"time"
 	"{{.GoModuleName}}/internal/resources/caches"
 	{{- end }}
-	"{{.GoModuleName}}/internal/lighthouse"
+	"github.com/goforj/goforj/lighthouse"
 	"{{.GoModuleName}}/internal/logger"
+ "{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
@@ -130,13 +131,8 @@ func (r *LighthouseRuntime) Start(ctx context.Context) {
 	if !lighthouse.Enabled() {
 		return
 	}
-	r.logger.AddSink(lighthouse.NewLogSink(r.agent))
-	publisher := lighthouse.NewInspectPublisher(r.agent{{- if .ProjectComponents.Metrics }}, r.metrics{{- end }})
-	r.inspects.SetPublisher(publisher)
-	r.inspects.SetPublishOnly(true)
-	r.inspects.SetCaptureGate(r.agent.InspectActive)
-	go publisher.Start(ctx)
-	r.agent.RegisterCapability("inspects")
+	r.logger.AddLighthouseSink(r.agent)
+	r.inspects.StartLighthousePublisher(ctx, r.agent, {{if .ProjectComponents.Metrics}}r.metrics{{else}}nil{{end}})
 	r.agent.RegisterCapability("cli")
 	r.agent.RegisterCapability("routes")
 	{{- if .ProjectComponents.Cache }}
@@ -1060,3 +1056,20 @@ func storageParentPath(currentPath string) string {
 	return parent
 }
 {{- end }}
+
+// mountLighthouse supplies the App services used by the framework console.
+func (s *Server) mountLighthouse(router web.Router) error {
+ config := lighthouse.ServerConfig{
+  Secret: lighthouse.SharedSecretFromEnv(),
+  About: func() any { return runtime.NewAboutService().Build() },
+  Inspects: lighthouse.NewInspectStore(s.inspectManager),
+{{- if .CustomLighthouseDashboard }}
+  Dashboard: dashboard.Mount,
+{{- end }}
+ }
+{{- if .ProjectComponents.Storage }}
+ if s.storage != nil { config.StorageDownload = s.lighthouseStorageDownload }
+{{- end }}
+ lighthouse.Attach(router,s.consoleHub,config)
+ return nil
+}

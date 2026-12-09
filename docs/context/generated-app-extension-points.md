@@ -74,7 +74,7 @@ If a storage capability should exist across apps, the fix usually belongs in one
 
 - `internal/generate/storages.go`
 - `templates/internal/runtime/discovery.go.tmpl`
-- Lighthouse templates under `templates/internal/lighthouse/...`
+- the framework console in `lighthouse/` and its resource bindings in `templates/internal/http/lighthouse.go.tmpl` or `templates/internal/jobs/lighthouse.go.tmpl`
 
 Do not patch only the rendered app if the intent is to change how disks are discovered, labeled, degraded, or surfaced in Lighthouse for all apps.
 

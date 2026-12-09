@@ -144,7 +144,7 @@ generated_version_for_module() {
 
 override_version_for_module() {
   case "$1" in
-    github.com/goforj/goforj) echo "v0.45.6-0.20261209204104-69403e82edbd" ;;
+    github.com/goforj/goforj) echo "v0.45.6-0.20261209210458-6f51358f2e9b" ;;
     google.golang.org/grpc) echo "v1.83.2" ;;
     github.com/andybalholm/brotli) echo "v1.2.7" ;;
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
@@ -253,7 +253,7 @@ done < "$go_files_file"
     | grep -Ev '^$' \
     | grep -E '^(charm\.land|github\.com|go\.opentelemetry\.io|golang\.org/x|gorm\.io|gopkg\.in)/[A-Za-z0-9._/~+-]+(/[A-Za-z0-9._/~+-]+)*$' \
     | grep -Ev '^github\.com/goforj/goforj(/|$)'
-  echo "github.com/goforj/goforj/lighthouse/access"
+  echo "github.com/goforj/goforj/lighthouse"
   echo "github.com/goforj/goforj/lighthouseui"
   echo "github.com/goforj/goforj/makecmd"
   # Feature managers are generated from Go source templates outside the .tmpl inventory.

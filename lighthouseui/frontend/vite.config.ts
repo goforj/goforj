@@ -29,7 +29,7 @@ export default defineConfig({
     },
   },
   build: {
-    outDir: resolve(import.meta.dirname, "../../../../lighthouseui/dist"),
+    outDir: resolve(import.meta.dirname, "../dist"),
     emptyOutDir: true,
   },
 });

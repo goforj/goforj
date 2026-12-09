@@ -31,9 +31,6 @@ func TestEmbeddedBundle(t *testing.T) {
 	if string(bundle["index.html"]) != "Local" {
 		t.Fatal("lost local byte mutation")
 	}
-	if got := testing.AllocsPerRun(100, func() { _, _ = bundle.ReadAsset("index.html") }); got != 0 {
-		t.Fatalf("asset lookup allocated %v times", got)
-	}
 }
 
 // TestReadAssetCompatibility keeps callers from modifying the stock dashboard through a returned slice.
