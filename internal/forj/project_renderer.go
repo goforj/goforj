@@ -3345,7 +3345,7 @@ func coreModulesNeedingSync(path string, desired []string) ([]string, int, error
 			continue
 		}
 		current, required := state.requires[module]
-		if state.replaces[module] && required {
+		if required && (state.replaces[module] || state.replaces[module+"@"+current]) {
 			skipped++
 			continue
 		}
@@ -3418,8 +3418,13 @@ func recordGoModDirective(state *goModModuleState, directive string, line string
 			return
 		}
 		fields = strings.Fields(before)
-		if len(fields) > 0 {
+		// An unversioned replacement covers every release. A versioned replacement
+		// only overrides the requirement when its source version is selected.
+		switch len(fields) {
+		case 1:
 			state.replaces[fields[0]] = true
+		case 2:
+			state.replaces[fields[0]+"@"+fields[1]] = true
 		}
 	}
 }
