@@ -10,7 +10,7 @@ The generated logger now calls `operation, target := fingerprint.Statement(query
 rg -n 'classifyDB(Operation|Target)|firstDBIdentifierAfterKeyword|sanitizeDBIdentifier' internal/resources/database
 ```
 
-The renderer replaces the stock definitions in `metrics_logger.go` and the stock classifier tests in `connections_test.go`. For other callers, use `operation, _ := fingerprint.Statement(query)` or `_, target := fingerprint.Statement(query)` if you only need one label. If owner code calls either lower-level identifier helper or depends on a customized classifier, copy the behavior it needs into an App-owned file before rendering. Keep its tests there too.
+The renderer replaces the stock definitions in `metrics_logger.go` and the stock classifier tests in `connections_test.go`. For other callers, use `operation, _ := fingerprint.Statement(query)` or `_, target := fingerprint.Statement(query)` if you only need one label. If owner code calls either lower-level identifier helper or depends on a customized classifier, copy the behavior it needs into an App-owned file before rendering. Keep its tests there too. A Project that intentionally changed operation or target labels in the generated logger must also carry that customization into its logger wiring. The stock logger takes both labels from `fingerprint.Statement`.
 
 ## Remove the stock fingerprint helpers
 
