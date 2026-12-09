@@ -1,6 +1,6 @@
 # Move CLI help to the framework
 
-New Apps import `github.com/goforj/goforj/clihelp`. Existing Apps keep using their local formatter as long as `internal/konghelp/help.go` exists. If your App relies on a customized formatter, you can upgrade GoForj and run `forj render` with the directory in place.
+During the upgrade, switch Apps with a stock `internal/konghelp` package to `github.com/goforj/goforj/clihelp` and remove the local directory. As long as `internal/konghelp/help.go` exists, rendering keeps the local formatter active. If the App relies on custom help output, preserve that behavior before switching.
 
 ## Remove the local copy
 
