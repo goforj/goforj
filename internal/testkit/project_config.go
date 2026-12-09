@@ -24,7 +24,6 @@ func writeProjectConfig(path string, config project.Config, useCheckout bool) er
 	}
 	// Maintainer fixtures exercise packages in the same checkout as their renderer.
 	// Installed tools can still run these fixtures against their published module.
-	const frameworkModule = "github.com/goforj/goforj"
 	if _, configured := config.Render.ModuleReplaces[frameworkModule]; useCheckout && !configured {
 		if root, ok := checkoutForRenderFixture(); ok {
 			replacements := map[string]string{frameworkModule: root}
