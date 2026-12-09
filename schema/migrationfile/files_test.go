@@ -3,6 +3,7 @@ package migrationfile
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -132,10 +133,16 @@ func TestCatalogNamespacesImports(t *testing.T) {
 		t.Fatal(err)
 	}
 	const module = "example.com/shop"
-	for _, tc := range []struct{ app, connection string }{
-		{"billing", "default"}, {"reporting", "default"}, {"billing", "ledger"}, {"billing-api", "default"},
-		{"billing_api", "default"}, {"2fa", "default"}, {"register", "typed"},
-	} {
+	streams := []struct{ app, connection, alias string }{
+		{"billing", "default", "billingDefault"},
+		{"reporting", "default", "reportingDefault"},
+		{"billing", "ledger", "billingLedger"},
+		{"billing-api", "default", "billingApiDefault"},
+		{"billing_api", "default", "billingApiDefault_2"},
+		{"2fa", "default", "stream2faDefault"},
+		{"register", "typed", "registerTyped_2"},
+	}
+	for _, tc := range streams {
 		if _, err := Create(root, module, tc.app, tc.connection, "2026_01_01_000001_create_invoices", "CreateInvoices"); err != nil {
 			t.Fatal(err)
 		}
@@ -144,9 +151,10 @@ func TestCatalogNamespacesImports(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, alias := range []string{"billingDefault", "reportingDefault", "billingLedger", "billingApiDefault", "billingApiDefault_2", "stream2faDefault", "registerTyped_2"} {
-		if !strings.Contains(string(body), "&"+alias+".CreateInvoices{}") {
-			t.Fatalf("missing %s in generated catalog:\n%s", alias, body)
+	for _, tc := range streams {
+		path := module + "/migrations/" + tc.app + "/" + tc.connection
+		if !strings.Contains(string(body), tc.alias+" "+strconv.Quote(path)) || !strings.Contains(string(body), "&"+tc.alias+".CreateInvoices{}") {
+			t.Fatalf("expected catalog to use %s for %s:\n%s", tc.alias, path, body)
 		}
 	}
 }
