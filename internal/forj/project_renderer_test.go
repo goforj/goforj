@@ -2040,10 +2040,12 @@ func TestAppServiceSetOwnership(t *testing.T) {
 					t.Fatalf("unexpected app services:\n%s", services)
 				}
 				runtimeSet := readPrimitiveRendererFile(t, filepath.Join(app.WireDir, "inject_services.go"))
-				for _, provider := range []string{"app.NewLifecycleRegistry", "runtime.NewTimeouts"} {
-					if strings.Contains(runtimeSet, provider) == legacy {
-						t.Fatalf("unexpected runtime provider %s:\n%s", provider, runtimeSet)
-					}
+				wantSet := "var serviceSet = wire.NewSet(\n\tappSet,\n"
+				if !legacy {
+					wantSet += "\tapp.NewLifecycleRegistry,\n\truntime.NewTimeouts,\n"
+				}
+				if !strings.Contains(runtimeSet, wantSet+")") {
+					t.Fatalf("unexpected service set after render:\n%s", runtimeSet)
 				}
 			}
 		})

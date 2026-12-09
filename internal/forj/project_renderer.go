@@ -206,6 +206,7 @@ type templateRenderConfig struct {
 	AppIsDefault                bool
 	HasNamedApps                bool
 	RuntimeApps                 []runtimeAppMetadata
+	IncludeRuntimeDefaults      bool
 	LegacyEventPipelineField    bool
 	LegacyEventPipelineProvider bool
 }
@@ -2989,16 +2990,14 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 	if err != nil {
 		return err
 	}
-	servicesTemplate := "wire/inject_services.go.tmpl"
-	if hasServices {
-		servicesTemplate = "wire/inject_services_legacy.go.tmpl"
-	}
-	if err := p.writeTemplateMappingsOnceForApp(app, []templateMapping{
-		mapTemplateTo(servicesTemplate, filepath.Join(wireDir, "inject_services.go")),
+	data := p.workspace.templateDataForApp(p.config, app)
+	data.IncludeRuntimeDefaults = !hasServices
+	if err := p.writeTemplateMappingsOnceForApp(data, []templateMapping{
+		mapTemplateTo("wire/inject_services.go.tmpl", filepath.Join(wireDir, "inject_services.go")),
 	}); err != nil {
 		return err
 	}
-	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
+	if err := p.writeTemplateMappingsOnceForApp(data, p.appOwnedMappings(app)); err != nil {
 		return err
 	}
 	if err := p.renderAppTestkit(app); err != nil {
@@ -3864,7 +3863,8 @@ func (p *ProjectRenderer) scaffoldTemplHTMXStarterKitForApp(app project.App, ove
 	if overwriteGeneratedTemplates {
 		return p.writeTemplateMappingsForApp(app, mappings)
 	}
-	return p.writeTemplateMappingsOnceForApp(app, mappings)
+	data := p.workspace.templateDataForApp(p.config, projectlayout.NormalizeApp(app))
+	return p.writeTemplateMappingsOnceForApp(data, mappings)
 }
 
 // starterKitFrontendSource centralizes starter kit frontend source behavior so callers follow the same contract.
@@ -4561,9 +4561,8 @@ func (p *ProjectRenderer) writeTemplateMappingsOnce(mappings []templateMapping) 
 	return nil
 }
 
-// writeTemplateMappingsOnceForApp preserves app-owned files after their first render.
-func (p *ProjectRenderer) writeTemplateMappingsOnceForApp(app project.App, mappings []templateMapping) error {
-	data := p.workspace.templateDataForApp(p.config, projectlayout.NormalizeApp(app))
+// writeTemplateMappingsOnceForApp preserves App files whose contents are established on their first render.
+func (p *ProjectRenderer) writeTemplateMappingsOnceForApp(data templateRenderConfig, mappings []templateMapping) error {
 	for _, mapping := range mappings {
 		exists, err := p.workspace.exists(mapping.dest)
 		if err != nil {
