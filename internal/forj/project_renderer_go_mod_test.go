@@ -2,12 +2,12 @@ package forj
 
 import (
 	"errors"
-	"github.com/goforj/goforj/internal/coredeps"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/goforj/goforj/internal/coredeps"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/version"
@@ -169,19 +169,18 @@ func projectRendererForGoModTest(t *testing.T, module string) *ProjectRenderer {
 
 // TestRendererPinsPublishedFramework exercises the module used by external generated code before tidy resolves its imports.
 func TestRendererPinsPublishedFramework(t *testing.T) {
-	previous, dirty, commit := version.Version, version.Dirty, version.Commit
-	t.Cleanup(func() { version.Version, version.Dirty, version.Commit = previous, dirty, commit })
-	version.Version, version.Dirty, version.Commit = "dev", false, "none"
-	minimum := coredeps.MustVersionFor("github.com/goforj/goforj")
+	previous, dirty := version.Version, version.Dirty
+	version.Dirty = false
+	t.Cleanup(func() { version.Version, version.Dirty = previous, dirty })
 	for _, tc := range []struct{ name, cli, existing, want string }{
 		{"release", "v0.46.0", "", "v0.46.0"},
 		{"prerelease", "v0.46.0-rc.1", "", "v0.46.0-rc.1"},
-		{"published commit", "v0.46.1-0.20261210000000-abcdefabcdef", "", "v0.46.1-0.20261210000000-abcdefabcdef"},
+		{"older commit", "v0.45.6-0.20261208000000-abcdefabcdef", "", coredeps.FrameworkModuleMinimum},
+		{"older CLI and Project", "v0.45.5", "v0.45.4", coredeps.FrameworkModuleMinimum},
 		{"upgrade", "v0.46.0", "v0.45.5", "v0.46.0"},
 		{"retain newer", "v0.46.0", "v0.47.0", "v0.47.0"},
-		{"development", "(devel)", "", minimum},
-		{"dirty checkout", "v0.45.5+dirty", "", minimum},
-		{"older release", "v0.45.5", "", minimum},
+		{"development", "(devel)", "", coredeps.FrameworkModuleMinimum},
+		{"dirty checkout", "v0.45.5+dirty", "", coredeps.FrameworkModuleMinimum},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			version.Version = tc.cli
@@ -234,6 +233,31 @@ func TestFrameworkSyncReadsGoModuleSyntax(t *testing.T) {
 			}
 			if err != nil || len(pending) != 0 || skipped != 1 {
 				t.Fatalf("sync pending=%v skipped=%d error=%v", pending, skipped, err)
+			}
+		})
+	}
+}
+
+// TestFrameworkUpgradeRetainsLocalMakerMarker updates dependencies for current imports without losing legacy maker migration.
+func TestFrameworkUpgradeRetainsLocalMakerMarker(t *testing.T) {
+	for _, test := range []struct {
+		name, required, ownerSource string
+		want                        bool
+	}{
+		{name: "flat makers without current framework imports", required: "v0.45.6-0.20261209094404-199c0f19e420", want: true},
+		{name: "pre makers", required: "v0.45.5", want: true},
+		{name: "current framework", required: coredeps.FrameworkModuleMinimum},
+		{name: "local registration marker", required: coredeps.FrameworkModuleMinimum, ownerSource: "package app\nimport \"example.com/rendered/internal/makecmd\"\n", want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			renderer := projectRendererForGoModTest(t, "example.com/rendered")
+			writeProjectRendererTestFile(t, renderer.workspace.path("go.mod"), "module example.com/rendered\nrequire github.com/goforj/goforj "+test.required+"\n")
+			if test.ownerSource != "" {
+				writeProjectRendererTestFile(t, renderer.workspace.path("app/root_cmd.go"), test.ownerSource)
+			}
+			got, err := renderer.requiresFrameworkUpgrade()
+			if err != nil || got != test.want {
+				t.Fatalf("requiresFrameworkUpgrade() = %t, %v; want %t", got, err, test.want)
 			}
 		})
 	}

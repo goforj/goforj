@@ -1,6 +1,7 @@
 package coredeps
 
 import (
+	"runtime/debug"
 	"sort"
 
 	"golang.org/x/mod/module"
@@ -10,11 +11,8 @@ import (
 	"github.com/goforj/goforj/version"
 )
 
-// MakerModuleMinimum is the first published module with the flat makecmd API used by generated Apps.
-const MakerModuleMinimum = "v0.45.6-0.20261209094404-199c0f19e420"
-
-// frameworkModuleMinimum includes the packages imported by generated Apps, including Lighthouse.
-const frameworkModuleMinimum = "v0.45.6-0.20261209213035-7ae2c7f3c22d"
+// FrameworkModuleMinimum is the published framework fallback for packages imported by current generated Apps.
+const FrameworkModuleMinimum = "v0.45.6-0.20261209213035-7ae2c7f3c22d"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
@@ -49,7 +47,7 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/cache/driver/rediscache":                       "v0.6.0",
 	"github.com/goforj/cache/driver/sqlcore":                          "v0.6.0",
 	"github.com/goforj/cache/driver/sqlitecache":                      "v0.6.0",
-	"github.com/goforj/goforj":                                        frameworkModuleMinimum,
+	"github.com/goforj/goforj":                                        FrameworkModuleMinimum,
 	"github.com/goforj/console":                                       "v0.2.0",
 	"github.com/goforj/crypt":                                         "v1.2.0",
 	"github.com/goforj/env/v2":                                        "v2.6.1",
@@ -245,11 +243,21 @@ var jobsRendererSyncModules = []string{
 // VersionFor returns the framework-pinned version for module when it is known.
 func VersionFor(path string) (string, bool) {
 	pinned, ok := pinnedModuleVersions[path]
-	// A local go build can report a pseudo-version for an unpublished commit. Use a pseudo-version only for a module build without a local VCS stamp.
-	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && (!module.IsPseudoVersion(version.Version) || version.Commit == "none") && semver.Compare(version.Version, pinned) > 0 {
+	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && semver.Compare(version.Version, pinned) > 0 {
+		if module.IsPseudoVersion(version.Version) {
+			info, _ := debug.ReadBuildInfo()
+			if !isDownloadedFramework(info, version.Version) {
+				return pinned, true
+			}
+		}
 		return version.Version, true
 	}
 	return pinned, ok
+}
+
+// isDownloadedFramework distinguishes an installed module from an unpublished checkout with a VCS-derived pseudo-version.
+func isDownloadedFramework(info *debug.BuildInfo, target string) bool {
+	return info != nil && info.Main.Path == "github.com/goforj/goforj" && info.Main.Version == target && info.Main.Sum != "" && info.Main.Replace == nil
 }
 
 // MustVersionFor returns the framework-pinned version for module and panics when it is unknown.

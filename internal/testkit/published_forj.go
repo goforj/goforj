@@ -18,6 +18,9 @@ import (
 	"golang.org/x/mod/zip"
 )
 
+// publishedFrameworkFixtureVersion stays above timestamped v0.45.6 framework minimums without claiming a future major release.
+const publishedFrameworkFixtureVersion = "v0.45.6-integration"
+
 // UsePublishedIntegrationForj supplies the working tree as a downloaded module
 // and a matching release CLI without replacements or shared-cache fixture entries.
 func UsePublishedIntegrationForj(t *testing.T) {
@@ -27,8 +30,8 @@ func UsePublishedIntegrationForj(t *testing.T) {
 	root := integrationRepoRoot(t)
 	fixture := t.TempDir()
 	proxy := filepath.Join(fixture, "proxy")
-	// The fixture must satisfy the generated App's minimum framework version.
-	const version = "v0.99.0-integration"
+	// The synthetic release must satisfy the minimum framework version used by generated Apps.
+	const version = publishedFrameworkFixtureVersion
 	if err := writePublishedForjProxy(root, proxy, version); err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +68,7 @@ func UsePublishedIntegrationForj(t *testing.T) {
 		t.Fatal(err)
 	}
 	binary := filepath.Join(fixture, "forj")
-	build := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-ldflags", "-X github.com/goforj/goforj/version.Version="+version, "-o", binary, "./cmd/forj")
+	build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X github.com/goforj/goforj/version.Version="+version, "-o", binary, "./cmd/forj")
 	build.Dir = downloaded.Dir
 	build.Env = WithEnvOverrides(BuildEnv(), map[string]string{"GOCACHE": buildCache})
 	if output, err := build.CombinedOutput(); err != nil {

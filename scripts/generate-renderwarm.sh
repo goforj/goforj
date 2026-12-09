@@ -255,7 +255,15 @@ done < "$go_files_file"
     | grep -Ev '^github\.com/goforj/goforj(/|$)'
   # Framework import paths also occur in telemetry scope strings. Select actual import lines.
   while IFS= read -r path; do
-    sed -nE 's/^[[:space:]]*(import[[:space:]]+)?([_[:alnum:]]+[[:space:]]+)?"(github\.com\/goforj\/goforj\/[^"]+)".*$/\3/p' "$path"
+    awk '
+      /^[[:space:]]*import[[:space:]]*\(/ { imports = 1 }
+      /^[[:space:]]*\)/ { imports = 0 }
+      imports || /^[[:space:]]*import[[:space:]]+/ {
+        if (match($0, /"github\.com\/goforj\/goforj\/[^"]+"/)) {
+          print substr($0, RSTART + 1, RLENGTH - 2)
+        }
+      }
+    ' "$path"
   done < "$go_files_file" | grep -v '/internal/'
   # Feature managers are generated from Go source templates outside the .tmpl inventory.
   echo "github.com/goforj/feature"

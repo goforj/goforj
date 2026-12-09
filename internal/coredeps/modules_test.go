@@ -1,6 +1,7 @@
 package coredeps
 
 import (
+	"runtime/debug"
 	"slices"
 	"testing"
 
@@ -254,8 +255,8 @@ func TestSyncCoreLibrariesDeduplicatesSecurityMinimums(t *testing.T) {
 	}
 }
 
-// TestMakerModuleFollowsInstalledCLI keeps generated Apps on the same published maker implementation as the CLI.
-func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
+// TestFrameworkModuleFollowsInstalledCLI keeps generated Apps on the same published framework implementation as the CLI.
+func TestFrameworkModuleFollowsInstalledCLI(t *testing.T) {
 	const module = "github.com/goforj/goforj"
 	original, originalDirty := version.Version, version.Dirty
 	t.Cleanup(func() { version.Version, version.Dirty = original, originalDirty })
@@ -264,18 +265,43 @@ func TestMakerModuleFollowsInstalledCLI(t *testing.T) {
 		dirty   bool
 		want    string
 	}{
-		{"dev", false, frameworkModuleMinimum},
-		{"v0.45.5", false, frameworkModuleMinimum},
+		{"dev", false, FrameworkModuleMinimum},
+		{"v0.45.5", false, FrameworkModuleMinimum},
+		{"v0.45.6-integration", false, "v0.45.6-integration"},
 		{"v1.0.0", false, "v1.0.0"},
 		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
-		{"v1.0.0", true, frameworkModuleMinimum},
-		{"v1.0.0+dirty", false, frameworkModuleMinimum},
-		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, frameworkModuleMinimum},
+		{"v1.0.0", true, FrameworkModuleMinimum},
+		{"v1.0.0+dirty", false, FrameworkModuleMinimum},
+		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, FrameworkModuleMinimum},
 	} {
 		value, want := tc.version, tc.want
 		version.Version, version.Dirty = value, tc.dirty
 		if got := MustVersionFor(module); got != want || AllPinnedModules()[module] != want {
 			t.Errorf("CLI %s: got %s, want %s", value, got, want)
 		}
+	}
+}
+
+// TestIsDownloadedFramework checks which build provenance permits pinning a CLI's pseudo-version.
+func TestIsDownloadedFramework(t *testing.T) {
+	const target = "v0.45.6-0.20261209095714-e20e1d3f0727"
+	const path = "github.com/goforj/goforj"
+	for _, tc := range []struct {
+		name string
+		info *debug.BuildInfo
+		want bool
+	}{
+		{"installed", &debug.BuildInfo{Main: debug.Module{Path: path, Version: target, Sum: "h1:fixture"}}, true},
+		{"missing build info", nil, false},
+		{"other module", &debug.BuildInfo{Main: debug.Module{Path: "example.com/app", Version: target, Sum: "h1:fixture"}}, false},
+		{"other version", &debug.BuildInfo{Main: debug.Module{Path: path, Version: "v0.45.5", Sum: "h1:fixture"}}, false},
+		{"checkout", &debug.BuildInfo{Main: debug.Module{Path: path, Version: target}}, false},
+		{"replacement", &debug.BuildInfo{Main: debug.Module{Path: path, Version: target, Sum: "h1:fixture", Replace: &debug.Module{Path: "../framework"}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isDownloadedFramework(tc.info, target); got != tc.want {
+				t.Errorf("isDownloadedFramework = %t, want %t", got, tc.want)
+			}
+		})
 	}
 }
