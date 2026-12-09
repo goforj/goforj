@@ -17,6 +17,8 @@ import (
 	_ "github.com/goforj/events"
 	_ "github.com/goforj/events/eventscore"
 	_ "github.com/goforj/feature"
+	_ "github.com/goforj/goforj/clihelp"
+	_ "github.com/goforj/goforj/fingerprint"
 	_ "github.com/goforj/goforj/lighthouse"
 	_ "github.com/goforj/goforj/lighthouse/benchmark"
 	_ "github.com/goforj/goforj/lighthouse/benchmark/cachebench"
