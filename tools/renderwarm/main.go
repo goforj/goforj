@@ -43,6 +43,7 @@ import (
 	_ "github.com/google/uuid"
 	_ "github.com/gorilla/websocket"
 	_ "github.com/joho/godotenv"
+	_ "github.com/klauspost/compress/zstd"
 	_ "github.com/rs/zerolog"
 	_ "github.com/shirou/gopsutil/v4/cpu"
 	_ "github.com/shirou/gopsutil/v4/disk"

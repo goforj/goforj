@@ -219,6 +219,9 @@ if [[ ! -s "$go_files_file" ]]; then
   exit 1
 fi
 
+# Model hooks add imports when a user runs make:model after the initial render.
+echo "makecmd/modelcmd/make_model_cmd.go" >> "$go_files_file"
+
 : > "$raw_imports_file"
 while IFS= read -r path; do
   if [[ "$path" == *_test.go.tmpl ]]; then

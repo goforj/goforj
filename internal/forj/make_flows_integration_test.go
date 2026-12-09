@@ -21,6 +21,9 @@ import (
 func TestMakeFlowsIntegration(t *testing.T) {
 	projectDir := t.TempDir()
 	renderAppAtDir(t, projectDir)
+	if _, err := os.Lstat(filepath.Join(projectDir, "internal", "makecmd")); !os.IsNotExist(err) {
+		t.Fatalf("fresh App contains a local maker package or could not be inspected: %v", err)
+	}
 	binPath := testkit.EnsureIntegrationForjBinary(t)
 	_ = testkit.EnsureIntegrationToolsDir(t)
 
