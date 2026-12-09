@@ -75,3 +75,39 @@ func TestUpgradeRetainsAppliedNames(t *testing.T) {
 		}
 	}
 }
+
+// TestRollbackRequiresHistoryDeletion verifies that a rejected history delete also undoes transactional DDL.
+func TestRollbackRequiresHistoryDeletion(t *testing.T) {
+	for _, failure := range []struct{ sql, want string }{
+		{"SELECT RAISE(IGNORE)", "history entry disappeared"},
+		{"SELECT RAISE(ABORT,'history protected')", "history protected"},
+	} {
+		t.Run(failure.want, func(t *testing.T) {
+			db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "db")), &gorm.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			pool, err := db.DB()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { pool.Close() })
+			if err := db.Exec("CREATE TABLE invoices(id INTEGER PRIMARY KEY)").Error; err != nil {
+				t.Fatal(err)
+			}
+			changes := []Change{Typed("app", "default", "status", "status.go", addStatus{})}
+			if _, err := Run(t.Context(), db, changes, Options{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Exec("CREATE TRIGGER protect_history BEFORE DELETE ON migrations BEGIN " + failure.sql + "; END").Error; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Run(t.Context(), db, changes, Options{Rollback: true}); err == nil || !strings.Contains(err.Error(), failure.want) {
+				t.Fatalf("rollback error = %v", err)
+			}
+			if !db.Migrator().HasColumn("invoices", "status") {
+				t.Fatal("column lost despite rejected rollback")
+			}
+		})
+	}
+}
