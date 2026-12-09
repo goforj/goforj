@@ -4,6 +4,12 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Lighthouse UI bundles
+
+Rendered Apps use the framework's compiled Lighthouse UI. Existing `internal/lighthouse/ui/dist` files remain on disk but are no longer served by default. If you customized those assets, [retain your App-owned UI bundle](docs/lighthouse-ui.md) before rendering, then rebuild the App. Unmodified Projects can render and rebuild without additional steps.
+
 ## v0.45.5
 
 ### Resource layout settings

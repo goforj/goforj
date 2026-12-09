@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"go/format"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -458,13 +459,13 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		assertTemplateMarker(t, configPath, string(config), obsolete, false)
 	}
 
-	const indexPath = "internal/lighthouse/ui/dist/index.html"
-	indexHTML, err := templatesFS.ReadFile(indexPath)
+	const indexPath = "../../lighthouseui/dist/index.html"
+	indexHTML, err := os.ReadFile(indexPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", indexPath, err)
 	}
-	const assetsPath = "internal/lighthouse/ui/dist/assets"
-	assets, err := templatesFS.ReadDir(assetsPath)
+	const assetsPath = "../../lighthouseui/dist/assets"
+	assets, err := os.ReadDir(assetsPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", assetsPath, err)
 	}

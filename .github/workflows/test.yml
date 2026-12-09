@@ -90,7 +90,7 @@ jobs:
         working-directory: templates/internal/lighthouse/ui
         run: npm run build
       - name: check asset parity
-        run: git diff --exit-code -- templates/internal/lighthouse/ui/dist
+        run: git diff --exit-code -- lighthouseui/dist
 
   test:
     runs-on: ubuntu-latest

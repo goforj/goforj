@@ -792,9 +792,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/lighthouse/server.go.tmpl",
 				"internal/lighthouse/editor.go.tmpl",
 				"internal/lighthouse/ui.go.tmpl",
-			},
-			raw: []string{
-				"internal/lighthouse/ui/dist",
+				"internal/lighthouse/ui_test.go.tmpl",
 			},
 		},
 		{

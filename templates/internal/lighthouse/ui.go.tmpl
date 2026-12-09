@@ -1,36 +1,28 @@
 package lighthouse
 
-import "embed"
+import (
+	"io"
+	"net/http"
 
-//go:embed ui/dist/* ui/dist/assets/*
-var uiFS embed.FS
+	"github.com/goforj/goforj/lighthouseui"
+	"github.com/goforj/web"
+)
 
-var uiAssets = map[string][]byte{}
+// lookupUIAsset can be replaced during initialization by an App-owned UI bundle.
+var lookupUIAsset = lighthouseui.Lookup
 
-func init() {
-	entries, _ := uiFS.ReadDir("ui/dist")
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		data, err := uiFS.ReadFile("ui/dist/" + name)
-		if err != nil {
-			continue
-		}
-		uiAssets[name] = data
+// readAsset reuses the framework's compiled UI without embedding renderer templates.
+func readAsset(name string) (io.WriterTo, error) {
+	return lookupUIAsset(name)
+}
+
+// writeAsset preserves Blob response headers while writing cached, immutable asset contents.
+func writeAsset(r web.Context, contentType string, asset io.WriterTo) error {
+	writer := r.ResponseWriter()
+	if writer.Header().Get("Content-Type") == "" {
+		writer.Header().Set("Content-Type", contentType)
 	}
-
-	assetEntries, _ := uiFS.ReadDir("ui/dist/assets")
-	for _, entry := range assetEntries {
-		if entry.IsDir() {
-			continue
-		}
-		name := entry.Name()
-		data, err := uiFS.ReadFile("ui/dist/assets/" + name)
-		if err != nil {
-			continue
-		}
-		uiAssets["assets/"+name] = data
-	}
+	writer.WriteHeader(http.StatusOK)
+	_, err := asset.WriteTo(writer)
+	return err
 }

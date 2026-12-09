@@ -748,7 +748,7 @@ func serveIndex(r web.Context, config ServerConfig) error {
 	if err != nil {
 		return err
 	}
-	return r.Blob(http.StatusOK, "text/html; charset=utf-8", data)
+	return writeAsset(r, "text/html; charset=utf-8", data)
 }
 
 // serveAssets serves embedded UI assets.
@@ -768,14 +768,5 @@ func serveAssets(r web.Context) error {
 	} else if strings.HasSuffix(path, ".js") {
 		contentType = "text/javascript"
 	}
-	return r.Blob(http.StatusOK, contentType, data)
-}
-
-// readAsset loads an asset from the embedded filesystem.
-func readAsset(name string) ([]byte, error) {
-	data, ok := uiAssets[name]
-	if !ok {
-		return nil, fmt.Errorf("asset not found: %s", name)
-	}
-	return data, nil
+	return writeAsset(r, contentType, data)
 }
