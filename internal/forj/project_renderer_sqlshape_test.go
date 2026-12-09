@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/goforj/goforj/internal/generate"
@@ -221,7 +222,7 @@ func TestSQLShapeAdaptersCompileOwnerConsumers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			manifest := "module example.com/sql-shapes\n\ngo 1.27.0\n\nrequire (\n github.com/goforj/goforj v0.0.0\n github.com/goforj/str/v2 v2.0.1\n)\n\nreplace github.com/goforj/goforj => " + filepath.ToSlash(repoRoot) + "\n"
+			manifest := "module example.com/sql-shapes\n\ngo 1.27.0\n\nrequire (\n github.com/goforj/goforj v0.0.0\n github.com/goforj/str/v2 v2.0.1\n)\n\nreplace github.com/goforj/goforj => " + strconv.Quote(filepath.ToSlash(repoRoot)) + "\n"
 			writeProjectRendererTestFile(t, filepath.Join(root, "go.mod"), manifest)
 			command := exec.Command("go", "test", "-mod=mod", "./...")
 			command.Dir = root
