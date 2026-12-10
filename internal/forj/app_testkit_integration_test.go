@@ -16,6 +16,7 @@ import (
 
 // TestRenderedAppTestkit verifies that an app owner can use the generated harnesses with plain Go tests.
 func TestRenderedAppTestkit(t *testing.T) {
+	testkit.UsePublishedIntegrationForj(t)
 	root := t.TempDir()
 	dir := filepath.Join(root, "project")
 	forj := testkit.EnsureIntegrationForjBinary(t)
@@ -26,18 +27,15 @@ func TestRenderedAppTestkit(t *testing.T) {
 			t.Fatalf("%s %v: %v\n%s", filepath.Base(executable), args, err, output)
 		}
 	}
-	repository, err := testkit.RepoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	run(dir, "go", "mod", "init", "example.com/app-testkit")
-	run(dir, "go", "mod", "edit", "-replace=github.com/goforj/goforj="+repository)
 	run(root, forj, "new", "--no-interaction", "--name=Testkit", "--module=example.com/app-testkit",
-		"--path="+dir, "--components=web_api,metrics", "--atlas=skip", "--allow-non-empty")
+		"--path="+dir, "--components=web_api,metrics", "--atlas=skip")
 	run(dir, forj, "make:app", "admin", "--components", "web-api,database-sqlite")
+	run(dir, "go", "test", "./internal/testing/...")
+	module, err := runAppTestkitCommand(t, dir, env, "go", "list", "-m", "-f", "{{if .Replace}}replaced{{else}}downloaded{{end}}", "github.com/goforj/goforj")
+	if err != nil || strings.TrimSpace(module) != "downloaded" {
+		t.Fatalf("check generated Project framework module: %v\n%s", err, module)
+	}
+	verifyAppTestkitClientMigration(t, dir, forj, run)
 
 	copyAppTestkitFixture(t, dir, "routes.go", "app/admin/routes.go")
 	copyAppTestkitFixture(t, dir, "multiapp_test.go", "internal/testing/app/multiapp_test.go")
@@ -70,6 +68,7 @@ func (WrongApp) Down(s *schema.Editor) { s.DropTable("wrong_app") }
 	run(dir, "go", "test", "./...")
 	dependencies, err := runAppTestkitCommand(t, dir, env, "go", "list", "-deps", "./cmd/app", "./cmd/admin")
 	if err != nil || strings.Contains(dependencies, "example.com/app-testkit/internal/testhttp") ||
+		strings.Contains(dependencies, "github.com/goforj/goforj/testing/testhttp") ||
 		strings.Contains(dependencies, "example.com/app-testkit/internal/testing/") {
 		t.Fatalf("check production dependencies: %v\n%s", err, dependencies)
 	}
@@ -123,6 +122,50 @@ func (WrongApp) Down(s *schema.Editor) { s.DropTable("wrong_app") }
 		if !strings.Contains(output, diagnosis) {
 			t.Fatalf("missing diagnostic %q\n%s", diagnosis, output)
 		}
+	}
+}
+
+// verifyAppTestkitClientMigration exercises local and framework clients through the same generated App tests.
+func verifyAppTestkitClientMigration(t *testing.T, dir, forj string, run func(string, string, ...string)) {
+	t.Helper()
+	local := filepath.Join(dir, "internal", "testhttp")
+	if _, err := os.Stat(local); !os.IsNotExist(err) {
+		t.Fatalf("fresh Project contains a local HTTP client: %v", err)
+	}
+	copyAppTestkitFixture(t, dir, "legacy_client.go.txt", "internal/testhttp/custom_client.go")
+	writeAppTestkitFile(t, dir, "internal/testhttp/owner.go", `package testhttp
+// OwnerHealth reads the HTTP status through the owner's local client.
+func (c *Client) OwnerHealth() int { return c.Get("/-/health").StatusCode() }
+`)
+	const ownerTest = "internal/testing/app/owner_test.go"
+	writeAppTestkitFile(t, dir, ownerTest, `package app_test
+import (
+	"net/http"
+	"testing"
+	"example.com/app-testkit/internal/testing/app"
+	"example.com/app-testkit/internal/testhttp"
+)
+// TestOwnerHealth keeps the local type usable through the App facade.
+func TestOwnerHealth(t *testing.T) {
+	var client *testhttp.Client = app.New(t).Client
+	if got := client.OwnerHealth(); got != http.StatusOK { t.Fatal(got) }
+}
+`)
+	run(dir, forj, "render")
+	run(dir, "go", "test", "./internal/testing/...")
+	if err := os.Rename(local, filepath.Join(t.TempDir(), "old-client")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, ownerTest)); err != nil {
+		t.Fatal(err)
+	}
+	run(dir, forj, "render")
+	for _, app := range []string{"app", "admin"} {
+		path := filepath.Join(dir, "internal", "testing", app, "app_generated.go")
+		assertProjectRendererFileContains(t, path, `"github.com/goforj/goforj/testing/testhttp"`)
+	}
+	if _, err := os.Stat(local); !os.IsNotExist(err) {
+		t.Fatalf("render recreated the archived HTTP client: %v", err)
 	}
 }
 

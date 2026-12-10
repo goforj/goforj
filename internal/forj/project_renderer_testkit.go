@@ -10,7 +10,7 @@ import (
 	"github.com/goforj/goforj/project"
 )
 
-const testHTTPClientPath = "internal/testhttp/client.go"
+const legacyTestHTTPDir = "internal/testhttp"
 
 // supportsAppTestkit limits generation to API Apps whose framework dependencies run locally.
 func supportsAppTestkit(config *project.Config, app project.App) bool {
@@ -28,6 +28,15 @@ func supportsAppTestkit(config *project.Config, app project.App) bool {
 	return components == allowed
 }
 
+// legacyTestHTTPClient retains owner APIs even when their implementation moves out of the original generated filename.
+func (w projectRenderWorkspace) legacyTestHTTPClient() (bool, error) {
+	declarations, err := w.localPackageDeclarations(legacyTestHTTPDir)
+	if err != nil {
+		return false, err
+	}
+	return declarations["Client"] && declarations["New"], nil
+}
+
 // appTestkitMappings keeps test imports stable as an App's production layout evolves.
 func appTestkitMappings(app project.App) []templateMapping {
 	dir := filepath.Join("internal", "testing", app.Name)
@@ -40,14 +49,16 @@ func appTestkitMappings(app project.App) []templateMapping {
 
 // validateAppTestkitDestinations checks owner files before either render path writes its first artifact.
 func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) error {
-	if p.projectUsesAppTestkit() {
-		if err := p.validateAppTestkitDestination(testHTTPClientPath); err != nil {
-			return err
-		}
-	}
+	inspectedClient := false
 	for _, app := range apps {
 		if !supportsAppTestkit(p.config, app) {
 			continue
+		}
+		if !inspectedClient {
+			if _, err := p.workspace.legacyTestHTTPClient(); err != nil {
+				return fmt.Errorf("generate App tests: inspect local HTTP client: %w", err)
+			}
+			inspectedClient = true
 		}
 		for _, mapping := range appTestkitMappings(projectlayout.NormalizeApp(app)) {
 			if err := p.validateAppTestkitDestination(mapping.dest); err != nil {
@@ -83,15 +94,6 @@ func (p *ProjectRenderer) renderAppTestkit(app project.App) error {
 	return p.writeTemplateMappingsForApp(app, mappings)
 }
 
-// reconcileAppTestkitClient writes the shared client before parallel App rendering starts.
-func (p *ProjectRenderer) reconcileAppTestkitClient() error {
-	if p.projectUsesAppTestkit() {
-		return p.renderTemplateFileAtomically(testHTTPClientPath, "internal/testhttp/client.go.tmpl", p.config)
-	}
-	_, err := p.removeGeneratedAppTestkitFiles([]templateMapping{{dest: testHTTPClientPath}})
-	return err
-}
-
 // isGeneratedAppTestkitSource identifies the generator's header before changing a file.
 func isGeneratedAppTestkitSource(content []byte) bool {
 	first, rest, _ := bytes.Cut(content, []byte{'\n'})
@@ -103,11 +105,7 @@ func isGeneratedAppTestkitSource(content []byte) bool {
 
 // removeAppTestkit removes retired generated sources while preserving tests and fixtures authored by the App owner.
 func (p *ProjectRenderer) removeAppTestkit(app project.App) ([]string, error) {
-	mappings := appTestkitMappings(app)
-	if !p.projectUsesAppTestkit() {
-		mappings = append(mappings, templateMapping{dest: testHTTPClientPath})
-	}
-	return p.removeGeneratedAppTestkitFiles(mappings)
+	return p.removeGeneratedAppTestkitFiles(appTestkitMappings(app))
 }
 
 // removeGeneratedAppTestkitFiles removes only sources that still carry the generator header.
@@ -133,14 +131,4 @@ func (p *ProjectRenderer) removeGeneratedAppTestkitFiles(mappings []templateMapp
 		}
 	}
 	return removed, nil
-}
-
-// projectUsesAppTestkit reports whether another configured App still needs the shared client.
-func (p *ProjectRenderer) projectUsesAppTestkit() bool {
-	for _, app := range p.workspace.runtimeApps(p.config) {
-		if supportsAppTestkit(p.config, app) {
-			return true
-		}
-	}
-	return false
 }
