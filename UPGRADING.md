@@ -8,6 +8,23 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Unreleased
 
+### Move runtime providers out of App service registrations
+
+Starting with scaffold version `0.22.0`, GoForj supplies the lifecycle registry and timeout policy in the framework-owned `inject_services.go`. Before the first render with the target CLI, migrate the default App and each named App. Leaving a second provider for either type in the App's Wire graph causes a multiple-bindings error.
+
+1. Open `app/wire/inject_services_app.go` and each `app/<name>/wire/inject_services_app.go`. Start at `appSet` and follow any nested provider sets. Remove the stock registrations for the App package's `NewLifecycleRegistry` and `runtime.NewTimeouts`. Remove imports made unused by those edits. Keep the constructor definitions and all App service registrations. For example, a blog App keeps its posts service.
+
+   ```diff
+    var appSet = wire.NewSet(
+   -    app.NewLifecycleRegistry,
+   -    runtime.NewTimeouts,
+        posts.NewService,
+    )
+   ```
+
+2. If a different provider returns `*LifecycleRegistry` from the App package or `*runtime.Timeouts`, inspect its behavior before removing the registration. Move custom lifecycle construction into the App-owned `NewLifecycleRegistry` in `app/lifecycle.go` or `app/<name>/lifecycle.go`. Wire can inject its parameters. For a timeout override that only sets durations, configure the corresponding `APP_SHUTDOWN_TIMEOUT`, `QUEUE_SHUTDOWN_TIMEOUT`, `SCHEDULER_SUBPROCESS_TIMEOUT`, or `SCHEDULER_COMMAND_TIMEOUT` for the process. If these settings cannot reproduce a custom policy, keep the override and report the behavior that needs a migration decision before proceeding.
+3. Run `forj render`. Confirm the generated `inject_services.go` includes `appSet` and both stock constructors. Build the default App with `forj build` and each affected named App with `forj <name> build`. Run `go test ./...` and any tests covering custom startup or shutdown behavior.
+
 ### Lighthouse runtime
 
 Lighthouse now accepts loopback connections by default, including agent WebSockets. If you use remote agents, container port publishing, or a reverse proxy, set `LIGHTHOUSE_ALLOW_REMOTE=true` on the server and restart the App. See [Connect to Lighthouse](docs/upgrades/lighthouse-ui.md#connect-to-lighthouse).

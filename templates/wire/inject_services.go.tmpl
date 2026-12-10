@@ -4,18 +4,14 @@ package wire
 
 import (
 	"github.com/goforj/wire"
-{{- if .IncludeRuntimeDefaults }}
 
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 	"{{.GoModuleName}}/internal/runtime"
-{{- end }}
 )
 
 // serviceSet supplies both production and in-process HTTP test injectors.
 var serviceSet = wire.NewSet(
 	appSet,
-{{- if .IncludeRuntimeDefaults }}
 	{{.AppPackageName}}.NewLifecycleRegistry,
 	runtime.NewTimeouts,
-{{- end }}
 )

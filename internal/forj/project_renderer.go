@@ -212,7 +212,6 @@ type templateRenderConfig struct {
 	AppIsDefault                bool
 	HasNamedApps                bool
 	RuntimeApps                 []runtimeAppMetadata
-	IncludeRuntimeDefaults      bool
 	LegacyEventPipelineField    bool
 	LegacyEventPipelineProvider bool
 }
@@ -2979,21 +2978,7 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 	if err := p.migrateFrontendDistPlaceholder(app); err != nil {
 		return err
 	}
-	// Choose the runtime providers before creating the owner file. Existing apps
-	// may already supply their own lifecycle registry or timeout policy.
-	wireDir := projectlayout.WireDir(".", app)
-	hasServices, err := p.workspace.exists(wireDir, "inject_services_app.go")
-	if err != nil {
-		return err
-	}
-	data := p.workspace.templateDataForApp(p.config, app)
-	data.IncludeRuntimeDefaults = !hasServices
-	if err := p.writeTemplateMappingsOnceForApp(data, []templateMapping{
-		mapTemplateTo("wire/inject_services.go.tmpl", filepath.Join(wireDir, "inject_services.go")),
-	}); err != nil {
-		return err
-	}
-	if err := p.writeTemplateMappingsOnceForApp(data, p.appOwnedMappings(app)); err != nil {
+	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
 		return err
 	}
 	if err := p.renderAppTestkit(app); err != nil {
@@ -3133,6 +3118,7 @@ func (p *ProjectRenderer) appFrameworkMappings(app project.App) []templateMappin
 		mapTemplateTo("wire/app_test.go.tmpl", filepath.Join(wireDir, "app_test.go")),
 		mapTemplateTo("wire/inject_cmd.go.tmpl", filepath.Join(wireDir, "inject_cmd.go")),
 		mapTemplateTo("wire/inject_managers.go.tmpl", filepath.Join(wireDir, "inject_managers.go")),
+		mapTemplateTo("wire/inject_services.go.tmpl", filepath.Join(wireDir, "inject_services.go")),
 		mapTemplateTo("wire/wire.go.tmpl", filepath.Join(wireDir, "wire.go")),
 	}
 	if components.HasDatabase() {
@@ -3813,8 +3799,7 @@ func (p *ProjectRenderer) scaffoldTemplHTMXStarterKitForApp(app project.App, ove
 	if overwriteGeneratedTemplates {
 		return p.writeTemplateMappingsForApp(app, mappings)
 	}
-	data := p.workspace.templateDataForApp(p.config, projectlayout.NormalizeApp(app))
-	return p.writeTemplateMappingsOnceForApp(data, mappings)
+	return p.writeTemplateMappingsOnceForApp(app, mappings)
 }
 
 // starterKitFrontendSource centralizes starter kit frontend source behavior so callers follow the same contract.
@@ -4547,8 +4532,9 @@ func (p *ProjectRenderer) writeTemplateMappingsOnce(mappings []templateMapping) 
 	return nil
 }
 
-// writeTemplateMappingsOnceForApp preserves App files whose contents are established on their first render.
-func (p *ProjectRenderer) writeTemplateMappingsOnceForApp(data templateRenderConfig, mappings []templateMapping) error {
+// writeTemplateMappingsOnceForApp preserves app-owned files after their first render.
+func (p *ProjectRenderer) writeTemplateMappingsOnceForApp(app project.App, mappings []templateMapping) error {
+	data := p.workspace.templateDataForApp(p.config, projectlayout.NormalizeApp(app))
 	for _, mapping := range mappings {
 		exists, err := p.workspace.exists(mapping.dest)
 		if err != nil {

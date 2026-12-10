@@ -25,6 +25,8 @@ For each applicable guide in the target tag's `docs/upgrades/` directory, check 
 
 Compare the complete local copy with the previous release's output, including extra files and committed changes. Port App-specific behavior and its tests before removing customized code. If a difference remains unresolved, keep that copy and report the path and the behavior that needs review. After cleanup, render again, verify the framework imports, and check that the retired files stay absent.
 
+When the target upgrade notes move runtime providers out of App service registrations, apply that migration to every App before rendering. Follow nested Wire sets, preserve App services, and verify any custom lifecycle or timeout behavior using the steps in `UPGRADING.md`.
+
 When the target upgrade notes cover context-first model repositories, refresh the Project's `internal/makecmd/model.tmpl` as described in `UPGRADING.md` before generating new models. For a selective update, get the template source from the target tag. The render snapshot lists the template's digest.
 
 If adopting the signatures in an existing repository, follow the manual migration in `UPGRADING.md`. Update the repository, its custom queries, interfaces, and call sites together. Pass the existing caller context through to GORM and leave transaction handles intact. Check calls through bound repository variables and test doubles before building.
