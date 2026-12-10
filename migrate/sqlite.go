@@ -124,19 +124,40 @@ func sqliteTransaction(db *gorm.DB, rebuild bool, fn func() error) (err error) {
 	return err
 }
 
-// checkSQLiteForeignKeys reports the first broken reference while the rebuild can still roll back.
+// sqliteDatabase identifies a namespace attached to the physical migration connection.
+type sqliteDatabase struct {
+	Seq  int
+	Name string
+}
+
+// sqliteDatabases includes temporary and attached objects visible to a migration on this connection.
+func sqliteDatabases(db *gorm.DB) ([]sqliteDatabase, error) {
+	var databases []sqliteDatabase
+	err := db.Raw("PRAGMA database_list").Scan(&databases).Error
+	return databases, err
+}
+
+// checkSQLiteForeignKeys checks every database because SQLite suspends enforcement for the entire connection.
 func checkSQLiteForeignKeys(db *gorm.DB) error {
-	var child, parent string
-	var rowID sql.NullInt64 // WITHOUT ROWID child tables report NULL.
-	var constraint int
-	err := db.Raw("PRAGMA main.foreign_key_check").Row().Scan(&child, &rowID, &parent, &constraint)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
+	databases, err := sqliteDatabases(db)
 	if err != nil {
 		return err
 	}
-	return fmt.Errorf("foreign_key_check: %s references a missing row in %s", child, parent)
+	for _, namespace := range databases {
+		var child, parent string
+		var rowID sql.NullInt64 // WITHOUT ROWID child tables report NULL.
+		var constraint int
+		query := "PRAGMA " + quoteIdentifier(namespace.Name) + ".foreign_key_check"
+		err := db.Statement.ConnPool.QueryRowContext(db.Statement.Context, query).Scan(&child, &rowID, &parent, &constraint)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("foreign_key_check in %s: %w", namespace.Name, err)
+		}
+		return fmt.Errorf("foreign_key_check: %s references a missing row in %s (database %s)", child, parent, namespace.Name)
+	}
+	return nil
 }
 
 // SQLite accepts SQL comments between pragma tokens and quoted identifiers and values.

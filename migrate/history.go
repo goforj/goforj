@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/goforj/goforj/schema"
@@ -98,19 +99,24 @@ CREATE TABLE IF NOT EXISTS migrations (
 
 // upgradeHistory adds metadata to the same table the runner uses for preview and history writes.
 func upgradeHistory(db *gorm.DB) error {
-	query := `SELECT col FROM unnest(ARRAY['app', 'connection', 'source_path']) AS col
-WHERE NOT EXISTS (SELECT 1 FROM pg_attribute
-                  WHERE attrelid = 'migrations'::regclass AND attname = col AND NOT attisdropped)`
+	query := `SELECT attname AS name FROM pg_attribute WHERE attrelid = 'migrations'::regclass
+AND attname IN ('app', 'connection', 'source_path') AND NOT attisdropped`
 	if db.Dialector.Name() == "sqlite" {
-		query = `WITH metadata(col) AS (VALUES ('app'), ('connection'), ('source_path'))
-SELECT col FROM metadata WHERE NOT EXISTS (
-    SELECT 1 FROM pragma_table_info('migrations', 'main') WHERE name = col COLLATE NOCASE)`
+		// An application table can shadow the table-valued pragma_table_info function.
+		query = "PRAGMA main.table_info(migrations)"
 	}
-	var missing []string
-	if err := db.Raw(query).Scan(&missing).Error; err != nil {
+	var columns []struct{ Name string }
+	if err := db.Raw(query).Scan(&columns).Error; err != nil {
 		return err
 	}
-	for _, column := range missing {
+	present := make(map[string]bool, len(columns))
+	for _, column := range columns {
+		present[strings.ToLower(column.Name)] = true
+	}
+	for _, column := range []string{"app", "connection", "source_path"} {
+		if present[column] {
+			continue
+		}
 		if err := db.Exec("ALTER TABLE " + historyTable(db) + " ADD COLUMN " + column + " TEXT").Error; err != nil {
 			return fmt.Errorf("failed to add migrations.%s: %w", column, err)
 		}

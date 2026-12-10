@@ -42,11 +42,8 @@ WHERE tbl.oid = to_regclass(quote_ident(?::text))`
 
 // sqliteIndexTarget follows SQLite's table lookup order across temp, main, and attached databases.
 func sqliteIndexTarget(db *gorm.DB, target schema.IndexTarget) (string, bool, error) {
-	var databases []struct {
-		Seq  int
-		Name string
-	}
-	if err := db.Raw("PRAGMA database_list").Scan(&databases).Error; err != nil {
+	databases, err := sqliteDatabases(db)
+	if err != nil {
 		return "", false, err
 	}
 	sort.Slice(databases, func(i, j int) bool {

@@ -2,6 +2,7 @@ package migrate
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -229,6 +230,77 @@ func TestSQLiteRebuildChecksNativePragma(t *testing.T) {
 	checkParentFixture(t, db, true)
 }
 
+// sqliteRebuildStatement runs one data change with foreign key enforcement suspended.
+type sqliteRebuildStatement struct{ sqliteStatement }
+
+// Up uses the same enforcement boundary as a table-copy migration.
+func (q sqliteRebuildStatement) Up(s *schema.Editor) {
+	s.SQL("PRAGMA foreign_keys = OFF")
+	q.sqliteStatement.Up(s)
+	s.SQL("PRAGMA foreign_keys = ON")
+}
+
+// TestSQLiteRebuildChecksEveryDatabase verifies that a rebuild cannot commit orphaned rows outside main.
+func TestSQLiteRebuildChecksEveryDatabase(t *testing.T) {
+	for _, namespace := range []string{"temp", `archive?"2026`} {
+		t.Run(namespace, func(t *testing.T) {
+			db := parentFixture(t, true)
+			prefix := quoteIdentifier(namespace) + "."
+			if namespace != "temp" {
+				if err := db.Exec("ATTACH ':memory:' AS " + quoteIdentifier(namespace)).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, stmt := range []string{
+				"CREATE TABLE " + prefix + "accounts (id INTEGER PRIMARY KEY)",
+				"CREATE TABLE " + prefix + "invoices (account_id INTEGER REFERENCES accounts(id))",
+				"INSERT INTO " + prefix + "accounts VALUES (42)",
+				"INSERT INTO " + prefix + "invoices VALUES (42)",
+			} {
+				if err := db.Exec(stmt).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			change := sqliteRebuildStatement{sqliteStatement("DELETE FROM " + prefix + "accounts")}
+			got, err := Run(t.Context(), db, []Change{Typed("app", "default", "rebuild_accounts", "", change)}, Options{})
+			if err == nil || !strings.Contains(err.Error(), "foreign_key_check") || !strings.Contains(err.Error(), namespace) || len(got) != 0 {
+				t.Fatalf("rebuild returned %v, %v", got, err)
+			}
+			for query, want := range map[string]int{
+				"SELECT count(*) FROM " + prefix + "accounts WHERE id=42": 1,
+				"SELECT count(*) FROM main.migrations":                    0,
+				"PRAGMA foreign_keys":                                     1,
+			} {
+				var got int
+				if err := db.Raw(query).Row().Scan(&got); err != nil || got != want {
+					t.Fatalf("%s returned %d, %v", query, got, err)
+				}
+			}
+		})
+	}
+}
+
+// TestSQLiteForeignKeyInspectionErrors keeps canceled and malformed checks distinct from a clean database.
+func TestSQLiteForeignKeyInspectionErrors(t *testing.T) {
+	db := parentFixture(t, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := checkSQLiteForeignKeys(db.WithContext(ctx)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled inspection returned %v", err)
+	}
+	for _, ddl := range []string{
+		"CREATE TEMP TABLE parent_without_key (id INTEGER)",
+		"CREATE TEMP TABLE child_without_key (id INTEGER REFERENCES parent_without_key(id))",
+	} {
+		if err := db.Exec(ddl).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := checkSQLiteForeignKeys(db); err == nil || !strings.Contains(err.Error(), "foreign_key_check in temp") || !strings.Contains(err.Error(), "foreign key mismatch") {
+		t.Fatalf("malformed temporary foreign key returned %v", err)
+	}
+}
+
 // countedMigration tracks editor invocations across SQLite transaction boundaries.
 type countedMigration struct {
 	schema.Migration
@@ -351,6 +423,9 @@ func TestSQLiteHistoryUsesMain(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if err := db.Exec("CREATE TABLE pragma_table_info (payload TEXT)").Error; err != nil {
+				t.Fatal(err)
+			}
 			if err := db.Exec("CREATE TEMP TABLE migrations (payload TEXT)").Error; err != nil {
 				t.Fatal(err)
 			}
@@ -374,8 +449,8 @@ func TestSQLiteHistoryUsesMain(t *testing.T) {
 			if err := db.Raw("SELECT count(*) FROM main.migrations").Row().Scan(&rows); err != nil || rows != 0 {
 				t.Fatal(rows, err)
 			}
-			var columns int
-			if err := db.Raw("SELECT count(*) FROM pragma_table_info('migrations', 'temp')").Row().Scan(&columns); err != nil || columns != 1 {
+			var columns []struct{ Name string }
+			if err := db.Raw("PRAGMA temp.table_info(migrations)").Scan(&columns).Error; err != nil || len(columns) != 1 || columns[0].Name != "payload" {
 				t.Fatal(columns, err)
 			}
 		})
