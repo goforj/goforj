@@ -1434,13 +1434,17 @@ func ensureDbconnsStub(dir string) error {
 	}
 	content := `package database
 
-import "gorm.io/gorm"
+import (
+	"context"
+
+	"gorm.io/gorm"
+)
 
 // Connections is a stub for integration tests.
 type Connections struct{}
 
-// Default returns a nil connection for test compilation.
-func (c *Connections) Default() (*gorm.DB, error) {
+// Resolve satisfies the generated repository connection lookup for preload tests.
+func (*Connections) Resolve(context.Context, string) (*gorm.DB, error) {
 	return nil, nil
 }
 `
