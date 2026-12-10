@@ -84,12 +84,12 @@ func (c *RunCmd) Run() error {
 }
 
 // runBinary starts the source app process without waiting for it to finish.
-func (c *RunCmd) runBinary(root string) (string, error) {
+func (c *RunCmd) runBinary(root string, buildFlags []string) (string, error) {
 	args, err := c.runArgsAt(root)
 	if err != nil {
 		return "", err
 	}
-	prepared, err := c.preflightBinary(root, args[0])
+	prepared, err := c.preflightBinary(root, args[0], buildFlags)
 	if err != nil {
 		return "", err
 	}
@@ -148,14 +148,15 @@ func (p preparedRunBinary) cleanup() {
 }
 
 // preflightBinary proves the selected run package compiles before a candidate API contract can be published.
-func (c *RunCmd) preflightBinary(root string, packagePath string) (preparedRunBinary, error) {
+func (c *RunCmd) preflightBinary(root string, packagePath string, buildFlags []string) (preparedRunBinary, error) {
 	outputDir, err := os.MkdirTemp("", "forj-run-preflight-")
 	if err != nil {
 		return preparedRunBinary{}, fmt.Errorf("prepare app compilation: %w", err)
 	}
 	prepared := preparedRunBinary{executable: filepath.Join(outputDir, runPreflightExecutableName())}
 
-	cmd := exec.Command("go", "build", "-o", prepared.executable, packagePath)
+	args := append([]string{"build"}, buildFlags...)
+	cmd := exec.Command("go", append(args, "-o", prepared.executable, packagePath)...)
 	cmd.Dir = root
 	if c.Env != nil {
 		cmd.Env = c.Env

@@ -104,11 +104,12 @@ func appHelpBuildTransientProgress() bool {
 }
 
 // buildBinary compiles and publishes the selected App beneath the pipeline's validated project root.
-func (c *Cmd) buildBinary(root string) (string, error) {
+func (c *Cmd) buildBinary(root string, buildFlags []string) (string, error) {
 	args, err := c.buildArgs(root)
 	if err != nil {
 		return "", err
 	}
+	args = append(buildFlags, args...)
 	if outIndex := outputArgIndex(args); outIndex >= 0 {
 		if err := os.MkdirAll(rootedBuildPath(root, filepath.Dir(outputPath(args[outIndex]))), 0o755); err != nil {
 			return "", err

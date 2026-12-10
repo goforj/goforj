@@ -1,6 +1,7 @@
 package http
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,6 +12,11 @@ import (
 	"github.com/goforj/env/v2"
 	"github.com/goforj/web"
 )
+
+// compiledOpenAPI contains the selected App's contract when compiled by forj build.
+//
+//go:embed openapi.embed
+var compiledOpenAPI []byte
 
 // defaultOpenAPISpecPath keeps the default App artifact compatible with existing GoForj projects.
 const defaultOpenAPISpecPath = "build/openapi.json"
@@ -69,6 +75,9 @@ func (s *Server) openapiUIHandler(r web.Context) error {
 func (s *Server) openapiSpecHandler(r web.Context) error {
 	specPath := os.Getenv("OPENAPI_SPEC_PATH")
 	if specPath == "" {
+		if len(compiledOpenAPI) > 0 {
+			return r.Blob(http.StatusOK, "application/json", compiledOpenAPI)
+		}
 		specPath = defaultOpenAPISpecPathForApp()
 	}
 	info, err := os.Stat(specPath)

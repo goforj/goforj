@@ -64,11 +64,9 @@ This package exposes two classes of health probes for deployment tooling:
   - compatibility fallbacks: `API_SWAGGER_ENABLED`, then `SWAGGER_ENABLED`
 
 - `GET /openapi/doc.json`
-  - serves the active App's OpenAPI JSON
-  - defaults to `build/openapi.json` for the default app and `build/<app>/openapi.json` for an additional app
-  - accepts only a conventional lowercase App slug from `FORJ_APP`; unsafe path-like values fall back to `app`
-  - can be overridden with `OPENAPI_SPEC_PATH`
-  - returns a JSON `404` with the exact indexing command when the artifact is missing
+  - serves the selected App's OpenAPI JSON directly from the executable produced by `forj build`
+  - uses `OPENAPI_SPEC_PATH` when set, and returns HTTP 404 if that file is missing
+  - for a plain `go build`, reads `build/openapi.json` for the default App or `build/<app>/openapi.json` for a named App
 
 {{- if .ProjectComponents.Metrics }}
 - `GET /metrics`

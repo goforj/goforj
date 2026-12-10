@@ -42,14 +42,14 @@ func renderOpenAPI(root string) error {
 		return err
 	}
 
-	// Prepare both templates before publication so unsupported source cannot leave a partial upgrade.
+	// Prepare the handler and its build input before publication so unsupported source cannot leave a partial upgrade.
 	data := struct {
 		GoModuleName      string
 		ProjectComponents project.Components
 	}{config.GoModuleName, components}
-	paths := []string{"internal/http/openapi.go", "internal/http/openapi_test.go", serverPath}
-	contents := [][]byte{nil, nil, updatedServer}
-	for index, path := range paths[:2] {
+	paths := []string{"internal/http/openapi.go", "internal/http/openapi_test.go", "internal/http/openapi.embed", serverPath}
+	contents := [][]byte{nil, nil, nil, updatedServer}
+	for index, path := range paths[:len(paths)-1] {
 		source, err := templatesFS.ReadFile(path + ".tmpl")
 		if err != nil {
 			return err
@@ -72,7 +72,7 @@ func renderOpenAPI(root string) error {
 		if err != nil && !os.IsNotExist(err) {
 			return err
 		}
-		if bytes.Equal(existing, contents[index]) {
+		if err == nil && bytes.Equal(existing, contents[index]) {
 			continue
 		}
 		if err := workspace.writeFileAtomically(path, contents[index], 0o644); err != nil {
@@ -98,7 +98,7 @@ func validateOpenAPIUpgradePaths(workspace projectRenderWorkspace) error {
 			return fmt.Errorf("%s must be an existing directory for an OpenAPI upgrade", path)
 		}
 	}
-	for _, path := range []string{"internal/http/server.go", "internal/http/swagger.go", "internal/http/swagger_test.go", "internal/http/openapi.go", "internal/http/openapi_test.go"} {
+	for _, path := range []string{"internal/http/server.go", "internal/http/swagger.go", "internal/http/swagger_test.go", "internal/http/openapi.go", "internal/http/openapi_test.go", "internal/http/openapi.embed"} {
 		info, err := os.Lstat(workspace.path(filepath.FromSlash(path)))
 		if os.IsNotExist(err) {
 			continue

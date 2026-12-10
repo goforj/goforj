@@ -21,8 +21,14 @@ import (
 	"golang.org/x/term"
 )
 
-// Step names one observable pipeline action whose runner receives the validated project root.
+// Step builds or launches the App using Go flags for the prepared contract.
 type Step struct {
+	Name string
+	Run  func(root string, buildFlags []string) (string, error)
+}
+
+// pipelineStep runs one stage against the validated project root.
+type pipelineStep struct {
 	Name string
 	Run  func(root string) (string, error)
 }
@@ -151,21 +157,21 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 	defer func() {
 		progress.State(progressState)
 	}()
-	var pendingAPIIndex apiindex.Candidate
+	var prepared apiindex.Preparation
 	defer func() {
-		if pendingAPIIndex != nil {
-			if discardErr := pendingAPIIndex.Discard(); discardErr != nil {
+		if prepared.Candidate != nil {
+			if discardErr := prepared.Candidate.Discard(); discardErr != nil {
 				progressState = "failed"
 				err = errors.Join(err, discardErr)
 			}
 		}
 	}()
-	steps := make([]Step, 0, 4)
+	steps := make([]pipelineStep, 0, 4)
 	var assets []appassets.Asset
 	if !opts.SkipPreparation {
-		steps = append(steps, Step{Name: "generate", Run: p.generateProjectFiles})
+		steps = append(steps, pipelineStep{Name: "generate", Run: p.generateProjectFiles})
 		if buildUsesTemplHTMX(absRoot) {
-			steps = append(steps, Step{Name: "templ", Run: p.runTemplGenerate})
+			steps = append(steps, pipelineStep{Name: "templ", Run: p.runTemplGenerate})
 		}
 		if !opts.PreparationOnly {
 			var assetErr error
@@ -175,7 +181,7 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 			}
 		}
 		if !opts.SkipWire && (opts.PreparationOnly || len(assets) == 0) {
-			steps = append(steps, Step{Name: "wire", Run: p.prepareWire})
+			steps = append(steps, pipelineStep{Name: "wire", Run: p.prepareWire})
 		}
 	}
 	if !opts.PreparationOnly {
@@ -184,19 +190,22 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 			if !opts.SkipWire {
 				stepName = "assets + wire + api-index"
 			}
-			steps = append(steps, Step{Name: stepName, Run: func(root string) (string, error) {
-				status, candidate, err := p.prepareAssetsWireAndAPIIndex(root, assets, !opts.SkipWire, opts.APIIndexStrict, opts.BuildTags...)
-				pendingAPIIndex = candidate
+			steps = append(steps, pipelineStep{Name: stepName, Run: func(root string) (string, error) {
+				var status string
+				var err error
+				status, prepared, err = p.prepareAssetsWireAndAPIIndex(root, assets, !opts.SkipWire, opts.APIIndexStrict, opts.BuildTags...)
 				return status, err
 			}})
 		} else {
-			steps = append(steps, Step{Name: "build:api-index", Run: func(root string) (string, error) {
-				preparation, err := p.prepareAPIIndex(root, opts.APIIndexStrict, opts.BuildTags...)
-				pendingAPIIndex = preparation.Candidate
-				return preparation.Status, err
+			steps = append(steps, pipelineStep{Name: "build:api-index", Run: func(root string) (string, error) {
+				var err error
+				prepared, err = p.prepareAPIIndex(root, opts.APIIndexStrict, opts.BuildTags...)
+				return prepared.Status, err
 			}})
 		}
-		steps = append(steps, final)
+		steps = append(steps, pipelineStep{Name: final.Name, Run: func(root string) (string, error) {
+			return runFinalAndPublishAPIIndex(root, final, prepared)
+		}})
 	}
 	for index, step := range steps {
 		if debug {
@@ -207,12 +216,7 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 			progress.State("done")
 		}
 		startedAt := time.Now()
-		var status string
-		if !opts.PreparationOnly && index == len(steps)-1 {
-			status, err = runFinalAndPublishAPIIndex(absRoot, step, pendingAPIIndex)
-		} else {
-			status, err = step.Run(absRoot)
-		}
+		status, err := step.Run(absRoot)
 		if err != nil {
 			progressState = "failed"
 			return err
@@ -238,7 +242,7 @@ type apiIndexPreparationResult struct {
 }
 
 // prepareAssetsWireAndAPIIndex overlaps assets with Go preparation while keeping Wire's writes ahead of API-index reads.
-func (p Pipeline) prepareAssetsWireAndAPIIndex(root string, assets []appassets.Asset, runWire bool, strict bool, buildTags ...string) (string, apiindex.Candidate, error) {
+func (p Pipeline) prepareAssetsWireAndAPIIndex(root string, assets []appassets.Asset, runWire bool, strict bool, buildTags ...string) (string, apiindex.Preparation, error) {
 	assetResults := make(chan assetPreparationResult, 1)
 	go func() {
 		status, err := p.prepareAssets(root, assets)
@@ -264,7 +268,7 @@ func (p Pipeline) prepareAssetsWireAndAPIIndex(root string, assets []appassets.A
 	if strings.TrimSpace(apiIndexResult.preparation.Status) != "" {
 		statuses = append(statuses, "api-index "+apiIndexResult.preparation.Status)
 	}
-	return strings.Join(statuses, ", "), apiIndexResult.preparation.Candidate, errors.Join(assetsResult.err, wireErr, apiIndexResult.err)
+	return strings.Join(statuses, ", "), apiIndexResult.preparation, errors.Join(assetsResult.err, wireErr, apiIndexResult.err)
 }
 
 // resolveProjectRoot validates the explicit command root once so every pipeline step shares one stable absolute path.
@@ -287,13 +291,26 @@ func resolveProjectRoot(root string) (string, error) {
 }
 
 // runFinalAndPublishAPIIndex keeps the previous active contract until compilation or process startup succeeds.
-func runFinalAndPublishAPIIndex(root string, final Step, pending apiindex.Candidate) (string, error) {
-	status, err := final.Run(root)
+func runFinalAndPublishAPIIndex(root string, final Step, prepared apiindex.Preparation) (string, error) {
+	var flags []string
+	if len(prepared.OpenAPI) > 0 {
+		dir, err := os.MkdirTemp("", "forj-openapi-build-")
+		if err != nil {
+			return "", err
+		}
+		defer os.RemoveAll(dir)
+		overlay, err := writeOpenAPIOverlay(dir, root, prepared.OpenAPI)
+		if err != nil {
+			return "", err
+		}
+		flags = []string{"-overlay=" + overlay}
+	}
+	status, err := final.Run(root, flags)
 	if err != nil {
 		return "", err
 	}
-	if pending != nil {
-		if err := pending.Publish(); err != nil {
+	if prepared.Candidate != nil {
+		if err := prepared.Candidate.Publish(); err != nil {
 			return "", err
 		}
 	}

@@ -51,6 +51,7 @@ type runReport struct {
 
 // preparedRun keeps a staged candidate and its report on the same preparation boundary.
 type preparedRun struct {
+	openAPI   []byte
 	candidate *preparedCandidate
 	report    runReport
 }
@@ -75,6 +76,8 @@ type Candidate interface {
 
 // Preparation keeps a staged candidate and its user-facing status together as one indexing outcome.
 type Preparation struct {
+	// OpenAPI holds the validated document for this build, including an unchanged generation.
+	OpenAPI []byte
 	// Candidate remains unpublished until the caller's surrounding operation succeeds.
 	Candidate Candidate
 	// Status summarizes analysis even when no candidate is needed or preparation fails.
@@ -114,7 +117,7 @@ func (r *Runner) Prepare(options Options) (Preparation, error) {
 		strict:    options.Strict,
 		buildTags: append([]string(nil), options.BuildTags...),
 	})
-	preparation := Preparation{Status: prepared.report.status()}
+	preparation := Preparation{Status: prepared.report.status(), OpenAPI: prepared.openAPI}
 	if prepared.candidate != nil {
 		preparation.Candidate = prepared.candidate
 	}
@@ -251,6 +254,7 @@ func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared 
 	if err != nil {
 		return prepared, errors.Join(err, candidate.Discard())
 	}
+	prepared.openAPI = candidate.candidates.openAPI.content
 	if before.equal(candidate.candidates) {
 		prepared.report.outcome = outcomeUnchanged
 		unchanged, err := candidate.discardIfActiveUnchanged()

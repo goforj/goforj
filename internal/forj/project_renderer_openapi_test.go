@@ -98,8 +98,11 @@ func TestRenderOnlyOpenAPIChangesOnlyDocumentation(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := openAPIUpgradeSnapshot(t, root)
+	if stub, ok := after["internal/http/openapi.embed"]; !ok || stub != "" {
+		t.Fatal("scoped upgrade must install an empty OpenAPI embed file for plain Go builds")
+	}
 	allowed := map[string]bool{
-		"internal/http/server.go": true, "internal/http/openapi.go": true, "internal/http/openapi_test.go": true,
+		"internal/http/server.go": true, "internal/http/openapi.go": true, "internal/http/openapi_test.go": true, "internal/http/openapi.embed": true,
 		"internal/http/swagger.go": true, "internal/http/swagger_test.go": true,
 	}
 	for path, contents := range before {
@@ -186,7 +189,7 @@ func TestRenderOnlyOpenAPIPreflightPreservesFiles(t *testing.T) {
 
 // TestRenderOnlyOpenAPIRejectsSpecialPaths prevents redirects through generated paths before existing files can be removed.
 func TestRenderOnlyOpenAPIRejectsSpecialPaths(t *testing.T) {
-	for _, path := range []string{"internal", "internal/http", "internal/http/server.go", "internal/http/swagger.go", "internal/http/swagger_test.go", "internal/http/openapi.go", "internal/http/openapi_test.go"} {
+	for _, path := range []string{"internal", "internal/http", "internal/http/server.go", "internal/http/swagger.go", "internal/http/swagger_test.go", "internal/http/openapi.go", "internal/http/openapi_test.go", "internal/http/openapi.embed"} {
 		t.Run(path, func(t *testing.T) {
 			root := openAPIUpgradeFixture(t)
 			fullPath := filepath.Join(root, path)

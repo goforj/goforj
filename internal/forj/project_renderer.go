@@ -796,6 +796,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/http/runtime_test.go.tmpl",
 				"internal/http/server_test.go.tmpl",
 				"internal/http/openapi.go.tmpl",
+				"internal/http/openapi.embed.tmpl",
 				"internal/http/openapi_test.go.tmpl",
 				"internal/http/readiness_checks.go.tmpl",
 				"internal/http/runtime.go.tmpl",

@@ -8,6 +8,10 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Unreleased
 
+### Package the OpenAPI document with the App
+
+With the updated CLI, run `forj render --only openapi` once to refresh the HTTP handlers and create `internal/http/openapi.embed`. Commit the generated files, including the empty embed file. Then run `forj build` or `forj <app> build`. The executable serves its own document at `/openapi/doc.json`. Remove `OPENAPI_SPEC_PATH` from deployments that should serve the embedded document. Keep the variable when you intend to serve an external file.
+
 ### Go migrations
 
 Before rerendering a database-backed Project, inventory its SQL migrations, including App-owned edits and driver variants. Port each migration under its existing history name and retain the engines where that name was recorded. The [migration upgrade guide](docs/upgrades/migrations.md) shows how to translate DDL and backfills, preserve rollback behavior, and verify the result on fresh and previously migrated databases.
