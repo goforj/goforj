@@ -374,7 +374,7 @@ func atlasUserResponse(t *testing.T, controller *Controller, id string) *httptes
 }
 `
 
-const domainEventBehaviorProbe = `package notifications
+const domainEventBehaviorProbe = `package notifications_test
 
 import (
 	"context"
@@ -453,9 +453,15 @@ func domainEventTypeExpression(root string) (string, error) {
 	var expressions []string
 	for _, parsedPackage := range packages {
 		for _, name := range []string{"UserCreated", "UserCreatedEvent"} {
-			if packageDeclaresType(parsedPackage, name) {
-				expressions = append(expressions, "appevents."+name)
+			spec := packageTypeDeclaration(parsedPackage, name)
+			if spec == nil {
+				continue
 			}
+			// A public alias for the other spelling publishes the same typed event.
+			if target, ok := ast.Unparen(spec.Type).(*ast.Ident); spec.Assign.IsValid() && ok && (target.Name == "UserCreated" || target.Name == "UserCreatedEvent") {
+				continue
+			}
+			expressions = append(expressions, "appevents."+name)
 		}
 	}
 	if len(expressions) != 1 {
@@ -506,8 +512,8 @@ func packageDeclaresFunction(parsedPackage *ast.Package, name string) bool {
 	return false
 }
 
-// packageDeclaresType reports whether one package exposes the requested event type.
-func packageDeclaresType(parsedPackage *ast.Package, name string) bool {
+// packageTypeDeclaration locates the event declaration so the probe can distinguish aliases from distinct types.
+func packageTypeDeclaration(parsedPackage *ast.Package, name string) *ast.TypeSpec {
 	for _, file := range sortedPackageFiles(parsedPackage) {
 		for _, declaration := range file.Decls {
 			general, ok := declaration.(*ast.GenDecl)
@@ -517,12 +523,12 @@ func packageDeclaresType(parsedPackage *ast.Package, name string) bool {
 			for _, specification := range general.Specs {
 				typeSpec, ok := specification.(*ast.TypeSpec)
 				if ok && typeSpec.Name.Name == name {
-					return true
+					return typeSpec
 				}
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 const eventFollowupJobBehaviorProbe = `package reports

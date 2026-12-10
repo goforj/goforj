@@ -809,6 +809,9 @@ func TestApplicationBehaviorProbesExerciseDisclosedWorkflows(t *testing.T) {
 	if strings.Contains(lifecycleReadinessBehaviorProbe, `"readiness"`) || !strings.Contains(lifecycleReadinessBehaviorProbe, "lifecycle.Start(ctx)") || !strings.Contains(lifecycleReadinessBehaviorProbe, "errors.Is(err, failure)") {
 		t.Fatalf("lifecycle probe must execute the registered hook without a reserved fixture ID:\n%s", lifecycleReadinessBehaviorProbe)
 	}
+	if !strings.HasPrefix(domainEventBehaviorProbe, "package notifications_test\n") {
+		t.Fatal("the publication observer must compile outside notifications so application imports cannot create a test cycle")
+	}
 	if strings.Contains(domainEventBehaviorProbe, ".Publish(") || strings.Contains(domainEventBehaviorProbe, "NewSubscribers(") || !strings.Contains(domainEventBehaviorProbe, "bus.Subscribe(ctx,") || !strings.Contains(domainEventBehaviorProbe, "service.Create(") {
 		t.Fatalf("event probe must observe typed publication without prescribing the candidate's handler constructor:\n%s", domainEventBehaviorProbe)
 	}
@@ -896,12 +899,15 @@ func TestDomainEventTypeExpressionAcceptsDisclosedNames(t *testing.T) {
 	}
 }
 
-// TestDomainEventTypeExpressionRejectsMissingOrAmbiguousTypes prevents the probe from guessing an undisclosed candidate shape.
-func TestDomainEventTypeExpressionRejectsMissingOrAmbiguousTypes(t *testing.T) {
+// TestDomainEventTypeExpressionResolvesOneIdentity distinguishes two spellings for one event from two independent events.
+func TestDomainEventTypeExpressionResolvesOneIdentity(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		body string
+		want string
 	}{
+		{name: "alias", body: "package events\ntype UserCreated struct{}\ntype UserCreatedEvent = UserCreated\n", want: "appevents.UserCreated"},
+		{name: "reverse alias", body: "package events\ntype UserCreatedEvent struct{}\ntype UserCreated = UserCreatedEvent\n", want: "appevents.UserCreatedEvent"},
 		{name: "missing", body: "package events\n"},
 		{name: "ambiguous", body: "package events\ntype UserCreated struct{}\ntype UserCreatedEvent struct{}\n"},
 	} {
@@ -914,8 +920,8 @@ func TestDomainEventTypeExpressionRejectsMissingOrAmbiguousTypes(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(directory, "event.go"), []byte(test.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if expression, err := domainEventTypeExpression(root); err == nil {
-				t.Fatalf("domainEventTypeExpression() = %q, want error", expression)
+			if expression, err := domainEventTypeExpression(root); expression != test.want || (err != nil) != (test.want == "") {
+				t.Fatalf("expression = %q, err = %v, want %q", expression, err, test.want)
 			}
 		})
 	}
