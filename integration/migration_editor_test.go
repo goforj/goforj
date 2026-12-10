@@ -369,6 +369,9 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 			}
 		})
 	}
+	if engine != "sqlite" {
+		t.Run("named_constraints", func(t *testing.T) { testNamedConstraints(t, engine, db) })
+	}
 	t.Run("literal_defaults", func(t *testing.T) {
 		// Exercise defaults whose encoding differs with MySQL string escaping modes.
 		literals := change{"literal_defaults", func(s *schema.Editor) {

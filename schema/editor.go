@@ -37,6 +37,7 @@ type operation struct {
 	columns           []Column
 	keys              []string
 	concurrent        bool
+	constraint        *constraintDefinition
 }
 
 // Column describes a stored value and its constraints.
@@ -101,7 +102,8 @@ func (c Column) References(table, key string) Column {
 // CascadeOnDelete deletes referencing rows when the parent is removed.
 func (c Column) CascadeOnDelete() Column { c.cascade = true; return c }
 
-// Dialect identifies the compiler for explicit engine-specific SQL.
+// Dialect reports "postgres", "sqlite", or "mysql" for engine-specific operations.
+// MySQL and MariaDB share the "mysql" dialect.
 func (s *Editor) Dialect() string { return s.dialect }
 
 // CreateTable creates a table with its columns and foreign keys.
@@ -130,23 +132,26 @@ type IndexChange struct {
 	step   int
 }
 
-// Concurrently builds or drops a PostgreSQL index while the table remains writable.
-// The index must be the only operation in this migration direction.
+// Concurrently builds or drops an index while the table remains writable. PostgreSQL only.
+// The index must be the only operation in this direction and runs outside the migration transaction.
 func (index IndexChange) Concurrently() {
 	index.editor.steps[index.step].concurrent = true
 }
 
-// Index indexes one or more columns in the given order.
+// Index indexes one or more columns in the given order on every supported database.
+// On PostgreSQL, call Concurrently to keep the table writable.
 func (s *Editor) Index(table, name string, columns ...string) IndexChange {
 	return s.index("index", table, name, columns)
 }
 
-// UniqueIndex enforces uniqueness of the indexed column combination.
+// UniqueIndex enforces uniqueness of the indexed column combination on every supported database.
+// On PostgreSQL, call Concurrently to keep the table writable.
 func (s *Editor) UniqueIndex(table, name string, columns ...string) IndexChange {
 	return s.index("unique", table, name, columns)
 }
 
-// DropIndex removes a named index from its table.
+// DropIndex removes a named index from its table on every supported database.
+// On PostgreSQL, call Concurrently to keep the table writable.
 func (s *Editor) DropIndex(table, name string) IndexChange {
 	return s.index("dropIndex", table, name, nil)
 }
@@ -160,7 +165,9 @@ func (s *Editor) index(kind, table, name string, keys []string) IndexChange {
 // Noop preserves an intentionally empty historical direction and its normal history write.
 func (s *Editor) Noop() { s.steps = append(s.steps, operation{kind: "noop"}) }
 
-// SQL passes one complete statement to the driver, including embedded semicolons.
+// SQL passes one complete statement to the active driver, including embedded semicolons.
+// On PostgreSQL and SQLite the runner manages the transaction. Use Concurrently on a PostgreSQL
+// index operation when the index must build or drop outside that transaction.
 func (s *Editor) SQL(statement string) {
 	s.steps = append(s.steps, operation{kind: "sql", name: statement})
 }
@@ -313,6 +320,8 @@ func (s *Editor) render(op operation) (string, error) {
 		name = "CONCURRENTLY " + name
 	}
 	switch op.kind {
+	case "foreignKey", "check", "validateConstraint", "dropConstraint":
+		return s.renderConstraint(op, table, name)
 	case "dropColumn":
 		return "ALTER TABLE " + table + " DROP COLUMN " + name, nil
 	case "dropIndex":

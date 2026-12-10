@@ -69,6 +69,7 @@ Read each historical statement in order. A current model shows the final schema 
 | Generated integer primary key | Use `schema.ID("id")` when its width and generation behavior match. An application-assigned key needs its original type with `.PrimaryKey()`. |
 | Nullable column or literal default | Columns default to `NOT NULL`. Add `.Nullable()` for nullable columns and preserve the original default separately. |
 | Foreign key | Match the parent key's type and preserve its delete and update actions. `schema.ForeignID("user_id")` selects a type. `.References("users", "id")` adds the constraint when creating the table. |
+| Named foreign key or CHECK on an existing table | On PostgreSQL, MySQL, and MariaDB use `s.AddForeignKey`, `s.AddCheck`, and `s.DropConstraint`. Keep composite key columns in their original order. On SQLite, preserve the table rebuild. |
 | Named index | Use `s.Index` or `s.UniqueIndex` with the original name and column order. Preserve predicates, expressions, or sort directions in SQL. |
 
 Share equivalent operations across engines. For example, put a common named index in one `s.Index` call after any driver-specific column definitions. Keep exact DDL in `s.SQL` when an editor operation changes its meaning, such as a decimal precision, a partial index predicate, or a generated column expression. Pass one complete driver statement per call. Read statement boundaries from the original SQL. A semicolon can occur in a comment, a quoted value, a trigger, or a function body. A mechanical split can turn comment text into executable SQL. If the old runner mishandled a statement, reproduce the failure on a disposable database and record the intended correction and its effect. Omit client directives such as `DELIMITER`.
@@ -90,6 +91,23 @@ func (IndexInvoicesByAccount) Down(s *schema.Editor) {
 ```
 
 The runner holds its migration lock while PostgreSQL changes the index outside a transaction, then writes history. If the process stops between those steps, rerun the same command. A valid index with the requested definition, or an already completed drop, lets the runner finish the history write. An invalid or conflicting index stops the migration for inspection. For Projects supporting other drivers, select their regular index operation in a dialect branch. Other PostgreSQL statements that require execution outside a transaction still need a separate deployment step.
+
+When porting a PostgreSQL `NOT VALID` foreign key or `CHECK`, call `.NotValid()` on the constraint. PostgreSQL enforces it on new writes immediately. Keep the historical validation in its own migration, for example:
+
+```go
+// Up checks historical invoices after the backfill has corrected their amounts.
+func (ValidateInvoiceAmounts) Up(s *schema.Editor) {
+	s.ValidateConstraint("invoices", "check_invoice_amount")
+}
+
+// Down restores enforcement for new writes with historical validation pending.
+func (ValidateInvoiceAmounts) Down(s *schema.Editor) {
+	s.DropConstraint("invoices", "check_invoice_amount")
+	s.AddCheck("invoices", "check_invoice_amount", "amount_cents >= 0").NotValid()
+}
+```
+
+The earlier migration adds `check_invoice_amount` with that same `AddCheck(...).NotValid()` call. In a multi-database Project, retain the engine scope of the original migrations.
 
 Where the effective SQL differs, branch on `s.Dialect()` inside the affected method. The editor reports `sqlite` for SQLite, `postgres` for PostgreSQL, and `mysql` for both MySQL and MariaDB. Verify a shared branch on both servers if the Project supports both. Flag SQL that needs separate MySQL and MariaDB behavior or a different transaction mode. Preserve the original rollback order and data effects. Record any documented irreversible cleanup and what restoring its data would require. Ask the owner about a missing or ambiguous rollback.
 
