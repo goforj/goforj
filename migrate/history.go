@@ -30,6 +30,13 @@ func ensureMigrationsTable(dbConn *gorm.DB) error {
 	ddl := ""
 	switch driver {
 	case "postgres":
+		exists, err := hasHistory(dbConn)
+		if err != nil {
+			return err
+		}
+		if exists {
+			return upgradePostgresHistory(dbConn)
+		}
 		ddl = `
 CREATE TABLE IF NOT EXISTS migrations (
 	id BIGSERIAL PRIMARY KEY,
@@ -63,6 +70,9 @@ CREATE TABLE IF NOT EXISTS migrations (
 	if err := dbConn.Exec(ddl).Error; err != nil {
 		return fmt.Errorf("failed to create migrations table: %w", err)
 	}
+	if driver == "postgres" {
+		return nil
+	}
 	if err := ensureMigrationColumn(dbConn, "app"); err != nil {
 		return err
 	}
@@ -73,6 +83,24 @@ CREATE TABLE IF NOT EXISTS migrations (
 		return err
 	}
 
+	return nil
+}
+
+// upgradePostgresHistory upgrades the same visible relation that preview and history writes use.
+// CREATE TABLE IF NOT EXISTS would create a shadow table when history lives later on the search path.
+func upgradePostgresHistory(db *gorm.DB) error {
+	const query = `SELECT col FROM unnest(ARRAY['app', 'connection', 'source_path']) AS col
+WHERE NOT EXISTS (SELECT 1 FROM pg_attribute
+                  WHERE attrelid = 'migrations'::regclass AND attname = col AND NOT attisdropped)`
+	var missing []string
+	if err := db.Raw(query).Scan(&missing).Error; err != nil {
+		return err
+	}
+	for _, column := range missing {
+		if err := db.Migrator().AddColumn(&migrationRecord{}, column); err != nil {
+			return fmt.Errorf("failed to add migrations.%s: %w", column, err)
+		}
+	}
 	return nil
 }
 
@@ -116,7 +144,7 @@ func pendingChanges(db *gorm.DB, changes []Change, opts Options) ([]plannedChang
 		eligible = append(eligible, change)
 	}
 
-	// Selecting all columns lets previews read pre-ownership history without altering its table.
+	// Previews also read history created before migrations recorded their stream ownership.
 	var history []struct {
 		ID                    uint
 		Name, App, Connection string
@@ -130,7 +158,15 @@ func pendingChanges(db *gorm.DB, changes []Change, opts Options) ([]plannedChang
 		}
 	}
 	if exists {
-		if err := db.Table("migrations").Select("*").Order("id DESC").Scan(&history).Error; err != nil {
+		fields := "*"
+		if db.Dialector.Name() == "postgres" {
+			fields = "id, name, app, connection"
+			if opts.Preview {
+				// Keep the prepared result type stable across an in-place history upgrade.
+				fields = "id, name, to_jsonb(migrations)->>'app' AS app, to_jsonb(migrations)->>'connection' AS connection"
+			}
+		}
+		if err := db.Table("migrations").Select(fields).Order("id DESC").Scan(&history).Error; err != nil {
 			return nil, err
 		}
 	}

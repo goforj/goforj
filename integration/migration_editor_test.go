@@ -339,6 +339,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		})
 	}
 	if engine == "postgres" {
+		t.Run("concurrent_index", func(t *testing.T) { testPostgresConcurrentIndex(t, db) })
 		t.Run("postgres_escape_modes", func(t *testing.T) {
 			const literal = `path\new\it's`
 			for _, mode := range []string{"on", "off"} {

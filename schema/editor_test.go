@@ -128,3 +128,33 @@ func TestTransactionOwnership(t *testing.T) {
 		}
 	}
 }
+
+// TestConcurrentIndexes validates transaction mode before returning any executable SQL.
+func TestConcurrentIndexes(t *testing.T) {
+	for _, tc := range []struct {
+		direction func(*Editor)
+		want      string
+	}{
+		{func(s *Editor) { s.Index("orders", "idx", "amount").Concurrently() }, `CREATE INDEX CONCURRENTLY "idx" ON "orders" ("amount")`},
+		{func(s *Editor) { s.UniqueIndex("orders", "idx", "amount").Concurrently() }, `CREATE UNIQUE INDEX CONCURRENTLY "idx" ON "orders" ("amount")`},
+		{func(s *Editor) { s.DropIndex("orders", "idx").Concurrently() }, `DROP INDEX CONCURRENTLY "idx"`},
+	} {
+		plan, err := Compile("postgresql", tc.direction)
+		if err != nil || plan.ConcurrentIndex == nil || len(plan.Statements) != 1 || plan.Statements[0] != tc.want {
+			t.Fatal(plan, err)
+		}
+		for _, driver := range []string{"mysql", "mariadb", "sqlite"} {
+			if _, err := Compile(driver, tc.direction); err == nil || !strings.Contains(err.Error(), "requires PostgreSQL") {
+				t.Fatalf("%s: %v", driver, err)
+			}
+		}
+	}
+	mixed := func(s *Editor) {
+		first := s.Index("orders", "idx", "amount")
+		s.SQL("SELECT 1")
+		first.Concurrently()
+	}
+	if plan, err := Compile("postgres", mixed); err == nil || !strings.Contains(err.Error(), "only operation") || len(plan.Statements) != 0 {
+		t.Fatal(plan, err)
+	}
+}

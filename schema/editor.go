@@ -36,6 +36,7 @@ type operation struct {
 	kind, table, name string
 	columns           []Column
 	keys              []string
+	concurrent        bool
 }
 
 // Column describes a stored value and its constraints.
@@ -123,19 +124,37 @@ func (s *Editor) DropColumn(table, name string) {
 	s.steps = append(s.steps, operation{kind: "dropColumn", table: table, name: name})
 }
 
+// IndexChange configures the index operation at its original position in the direction.
+type IndexChange struct {
+	editor *Editor
+	step   int
+}
+
+// Concurrently builds or drops a PostgreSQL index while the table remains writable.
+// The index must be the only operation in this migration direction.
+func (index IndexChange) Concurrently() {
+	index.editor.steps[index.step].concurrent = true
+}
+
 // Index indexes one or more columns in the given order.
-func (s *Editor) Index(table, name string, columns ...string) {
-	s.steps = append(s.steps, operation{kind: "index", table: table, name: name, keys: slices.Clone(columns)})
+func (s *Editor) Index(table, name string, columns ...string) IndexChange {
+	return s.index("index", table, name, columns)
 }
 
 // UniqueIndex enforces uniqueness of the indexed column combination.
-func (s *Editor) UniqueIndex(table, name string, columns ...string) {
-	s.steps = append(s.steps, operation{kind: "unique", table: table, name: name, keys: slices.Clone(columns)})
+func (s *Editor) UniqueIndex(table, name string, columns ...string) IndexChange {
+	return s.index("unique", table, name, columns)
 }
 
 // DropIndex removes a named index from its table.
-func (s *Editor) DropIndex(table, name string) {
-	s.steps = append(s.steps, operation{kind: "dropIndex", table: table, name: name})
+func (s *Editor) DropIndex(table, name string) IndexChange {
+	return s.index("dropIndex", table, name, nil)
+}
+
+// index binds modifiers to the declared operation even if more steps are appended.
+func (s *Editor) index(kind, table, name string, keys []string) IndexChange {
+	s.steps = append(s.steps, operation{kind: kind, table: table, name: name, keys: slices.Clone(keys)})
+	return IndexChange{editor: s, step: len(s.steps) - 1}
 }
 
 // Noop preserves an intentionally empty historical direction and its normal history write.
@@ -148,6 +167,25 @@ func (s *Editor) SQL(statement string) {
 
 // Statements validates and renders one direction before any statement executes.
 func Statements(driver string, direction func(*Editor)) ([]string, error) {
+	plan, err := Compile(driver, direction)
+	return plan.Statements, err
+}
+
+// Plan describes the SQL and execution requirements of one validated migration direction.
+type Plan struct {
+	Statements      []string
+	ConcurrentIndex *ConcurrentIndex
+}
+
+// ConcurrentIndex identifies the PostgreSQL index to reconcile before recording history.
+type ConcurrentIndex struct {
+	Table, Name  string
+	Columns      []string
+	Unique, Drop bool
+}
+
+// Compile validates the whole direction before the runner chooses a transaction boundary.
+func Compile(driver string, direction func(*Editor)) (Plan, error) {
 	s := Editor{dialect: driver}
 	switch driver {
 	case "sqlite3":
@@ -158,27 +196,36 @@ func Statements(driver string, direction func(*Editor)) ([]string, error) {
 		s.dialect = "mysql"
 	case "sqlite", "postgres", "mysql":
 	default:
-		return nil, fmt.Errorf("unsupported migration driver %q", driver)
+		return Plan{}, fmt.Errorf("unsupported migration driver %q", driver)
 	}
 	direction(&s)
 	if len(s.steps) == 0 {
-		return nil, fmt.Errorf("empty migration direction")
+		return Plan{}, fmt.Errorf("empty migration direction")
 	}
-	var statements []string
+	var plan Plan
 	for i, step := range s.steps {
 		if step.kind == "noop" {
 			if len(s.steps) != 1 {
-				return nil, fmt.Errorf("Noop must be the only migration operation")
+				return Plan{}, fmt.Errorf("Noop must be the only migration operation")
 			}
-			return nil, nil
+			return Plan{}, nil
+		}
+		if step.concurrent {
+			if s.dialect != "postgres" {
+				return Plan{}, fmt.Errorf("Concurrently requires PostgreSQL, got %s", s.dialect)
+			}
+			if len(s.steps) != 1 {
+				return Plan{}, fmt.Errorf("a concurrent index must be the only operation in its migration direction")
+			}
+			plan.ConcurrentIndex = &ConcurrentIndex{Table: step.table, Name: step.name, Columns: step.keys, Unique: step.kind == "unique", Drop: step.kind == "dropIndex"}
 		}
 		sql, err := s.render(step)
 		if err != nil {
-			return nil, fmt.Errorf("operation %d: %w", i+1, err)
+			return Plan{}, fmt.Errorf("operation %d: %w", i+1, err)
 		}
-		statements = append(statements, sql)
+		plan.Statements = append(plan.Statements, sql)
 	}
-	return statements, nil
+	return plan, nil
 }
 
 // identifier limits portable names to a length every supported engine preserves.
@@ -262,6 +309,9 @@ func (s *Editor) render(op operation) (string, error) {
 		return "", fmt.Errorf("invalid name %q", op.name)
 	}
 	name := s.quote(op.name)
+	if op.concurrent {
+		name = "CONCURRENTLY " + name
+	}
 	switch op.kind {
 	case "dropColumn":
 		return "ALTER TABLE " + table + " DROP COLUMN " + name, nil

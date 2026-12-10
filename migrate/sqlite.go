@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/goforj/goforj/schema"
 	"gorm.io/gorm"
 )
 
@@ -37,10 +38,11 @@ func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 					// Reuse only the SQL. The locked history read supplies the current rollback ID.
 					result = *previous
 				} else {
-					result, err = change.compile("sqlite", opts.Rollback)
+					plan, err := change.compile("sqlite", opts.Rollback)
 					if err != nil {
 						return err
 					}
+					result = Result{Name: change.name, Statements: plan.Statements}
 				}
 				needsRebuild, err := sqliteRebuild(result.Statements)
 				if err != nil {
@@ -54,7 +56,7 @@ func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 				if rebuild {
 					statements = statements[1 : len(statements)-1]
 				}
-				if err := execute(db, change, statements, opts.Rollback); err != nil {
+				if err := execute(db, change, schema.Plan{Statements: statements}, opts.Rollback); err != nil {
 					return fmt.Errorf("migration %s: %w", result.Name, err)
 				}
 				if rebuild {

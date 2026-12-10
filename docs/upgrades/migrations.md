@@ -73,7 +73,23 @@ Read each historical statement in order. A current model shows the final schema 
 
 Share equivalent operations across engines. For example, put a common named index in one `s.Index` call after any driver-specific column definitions. Keep exact DDL in `s.SQL` when an editor operation changes its meaning, such as a decimal precision, a partial index predicate, or a generated column expression. Pass one complete driver statement per call. Read statement boundaries from the original SQL. A semicolon can occur in a comment, a quoted value, a trigger, or a function body. A mechanical split can turn comment text into executable SQL. If the old runner mishandled a statement, reproduce the failure on a disposable database and record the intended correction and its effect. Omit client directives such as `DELIMITER`.
 
-The runner owns the PostgreSQL and SQLite transaction that records each migration. Remove standalone transaction wrappers such as `BEGIN` and `COMMIT` when porting SQL. Keep trigger and function bodies intact. PostgreSQL operations that must run outside a transaction, such as `CREATE INDEX CONCURRENTLY`, need a separate deployment step. Agree on that step and its rollback before converting the migration.
+The runner manages transactions on PostgreSQL and SQLite. Remove standalone transaction wrappers such as `BEGIN` and `COMMIT` when porting SQL. Keep trigger and function bodies intact.
+
+For a PostgreSQL migration that builds an index while the table remains writable, add `.Concurrently()` to `Index` or `UniqueIndex`. Use the same modifier on `DropIndex` for a concurrent drop. The index must be the only operation in that direction.
+
+```go
+// Up indexes invoices for account lookups while new invoices are written.
+func (IndexInvoicesByAccount) Up(s *schema.Editor) {
+	s.Index("invoices", "idx_invoices_account", "account_id").Concurrently()
+}
+
+// Down removes the account index while invoices are still being written.
+func (IndexInvoicesByAccount) Down(s *schema.Editor) {
+	s.DropIndex("invoices", "idx_invoices_account").Concurrently()
+}
+```
+
+The runner holds its migration lock while PostgreSQL changes the index outside a transaction, then writes history. If the process stops between those steps, rerun the same command. A valid index with the requested definition, or an already completed drop, lets the runner finish the history write. An invalid or conflicting index stops the migration for inspection. For Projects supporting other drivers, select their regular index operation in a dialect branch. Other PostgreSQL statements that require execution outside a transaction still need a separate deployment step.
 
 Where the effective SQL differs, branch on `s.Dialect()` inside the affected method. The editor reports `sqlite` for SQLite, `postgres` for PostgreSQL, and `mysql` for both MySQL and MariaDB. Verify a shared branch on both servers if the Project supports both. Flag SQL that needs separate MySQL and MariaDB behavior or a different transaction mode. Preserve the original rollback order and data effects. Record any documented irreversible cleanup and what restoring its data would require. Ask the owner about a missing or ambiguous rollback.
 

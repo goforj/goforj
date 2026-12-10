@@ -120,44 +120,51 @@ func run(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 	}
 	var results []Result
 	for _, change := range ordered {
-		r, err := change.compile(db.Dialector.Name(), opts.Rollback)
+		plan, err := change.compile(db.Dialector.Name(), opts.Rollback)
 		if err != nil {
 			return results, err
 		}
 		if opts.Preview && db.Dialector.Name() == "sqlite" {
-			if _, err := sqliteRebuild(r.Statements); err != nil {
-				return results, fmt.Errorf("migration %s: %w", r.Name, err)
-			}
-		}
-		if !opts.Preview {
-			if err := execute(db, change, r.Statements, opts.Rollback); err != nil {
+			if _, err := sqliteRebuild(plan.Statements); err != nil {
 				return results, fmt.Errorf("migration %s: %w", change.name, err)
 			}
 		}
-		results = append(results, r)
+		if opts.Preview && plan.ConcurrentIndex != nil && plan.ConcurrentIndex.Drop {
+			sql, err := previewConcurrentDrop(db, *plan.ConcurrentIndex, plan.Statements[0])
+			if err != nil {
+				return results, fmt.Errorf("migration %s: %w", change.name, err)
+			}
+			plan.Statements[0] = sql
+		}
+		if !opts.Preview {
+			if err := execute(db, change, plan, opts.Rollback); err != nil {
+				return results, fmt.Errorf("migration %s: %w", change.name, err)
+			}
+		}
+		results = append(results, Result{Name: change.name, Statements: plan.Statements})
 	}
 	return results, nil
 }
 
 // compile preserves the declaration order for both preview and execution.
-func (c plannedChange) compile(driver string, down bool) (Result, error) {
+func (c plannedChange) compile(driver string, down bool) (schema.Plan, error) {
 	direction := c.migration.Up
 	if down {
 		direction = c.migration.Down
 	}
-	statements, err := schema.Statements(driver, direction)
+	plan, err := schema.Compile(driver, direction)
 	if err != nil {
-		return Result{}, fmt.Errorf("migration %s: %w", c.name, err)
+		return schema.Plan{}, fmt.Errorf("migration %s: %w", c.name, err)
 	}
-	return Result{Name: c.name, Statements: statements}, nil
+	return plan, nil
 }
 
 // execute commits history with transactional DDL and guards MySQL against replay after implicit commits.
-func execute(db *gorm.DB, c plannedChange, stmts []string, down bool) error {
+func execute(db *gorm.DB, c plannedChange, plan schema.Plan, down bool) error {
 	apply := func(db *gorm.DB) error {
-		for i, stmt := range stmts {
+		for i, stmt := range plan.Statements {
 			if err := db.Exec(stmt).Error; err != nil {
-				return fmt.Errorf("statement %d of %d: %w", i+1, len(stmts), err)
+				return fmt.Errorf("statement %d of %d: %w", i+1, len(plan.Statements), err)
 			}
 		}
 		return nil
@@ -190,6 +197,12 @@ func execute(db *gorm.DB, c plannedChange, stmts []string, down bool) error {
 	}
 	switch db.Dialector.Name() {
 	case "postgres":
+		if plan.ConcurrentIndex != nil {
+			if err := applyConcurrentIndex(db, *plan.ConcurrentIndex, plan.Statements[0]); err != nil {
+				return err
+			}
+			return record(db)
+		}
 		return db.Transaction(fn)
 	case "mysql":
 		dir := "up"
@@ -204,7 +217,7 @@ func execute(db *gorm.DB, c plannedChange, stmts []string, down bool) error {
 		}
 		return db.Transaction(func(tx *gorm.DB) error {
 			if err := record(tx); err != nil {
-				return fmt.Errorf("history write after %d completed statements: %w", len(stmts), err)
+				return fmt.Errorf("history write after %d completed statements: %w", len(plan.Statements), err)
 			}
 			return tx.Exec("DELETE FROM migration_attempts WHERE name = ?", c.name).Error
 		})
