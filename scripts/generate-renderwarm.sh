@@ -178,11 +178,10 @@ override_version_for_module() {
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
     github.com/labstack/echo/v5) echo "v5.4.7" ;;
     github.com/redis/go-redis/v9) echo "v9.17.2" ;;
-    github.com/shirou/gopsutil/v4) echo "v4.26.2" ;;
     golang.org/x/net) echo "v0.63.0" ;;
     golang.org/x/tools) echo "v0.53.0" ;;
     gorm.io/driver/mysql) echo "v1.6.0" ;;
-    gorm.io/driver/postgres) echo "v1.6.0" ;;
+    gorm.io/driver/postgres) echo "v1.6.3" ;;
     *)
       return 1
       ;;
@@ -297,6 +296,10 @@ fi
   echo "github.com/goforj/godump"
   # Keep the Storage core on the same revision as the root when warming generated builds.
   echo "github.com/goforj/storage/storagecore"
+  # The published framework can still require older versions of these host dependencies.
+  echo "github.com/rogpeppe/go-internal"
+  echo "github.com/shirou/gopsutil/v4"
+  echo "golang.org/x/sys"
   # Lip Gloss v1 remains in generated framework graphs and needs the cell buffer compatible with ANSI v0.11.
   echo "github.com/charmbracelet/x/cellbuf"
   echo "google.golang.org/grpc"
