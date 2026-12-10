@@ -20,29 +20,9 @@ func Block(marker string, content string) string {
 
 // UpdateMarkerBlock changes complete, standalone marker pairs and preserves surrounding native instructions.
 func UpdateMarkerBlock(existing, marker, generated string, selected bool) (string, error) {
-	marker = normalizeMarker(marker)
-	start, end := "<!-- "+marker+":start -->", "<!-- "+marker+":end -->"
-	type span struct{ from, to int }
-	var blocks []span
-	opening, offset := -1, 0
-	for line := range strings.SplitAfterSeq(existing, "\n") {
-		switch strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") {
-		case start:
-			if opening >= 0 {
-				return existing, fmt.Errorf("nested %s start marker", marker)
-			}
-			opening = offset
-		case end:
-			if opening < 0 {
-				return existing, fmt.Errorf("unmatched %s end marker", marker)
-			}
-			blocks = append(blocks, span{opening, offset + len(line)})
-			opening = -1
-		}
-		offset += len(line)
-	}
-	if opening >= 0 {
-		return existing, fmt.Errorf("missing %s end marker", marker)
+	blocks, err := markerBlocks(existing, marker)
+	if err != nil {
+		return existing, err
 	}
 	newline := "\n"
 	if first := strings.IndexByte(existing, '\n'); first > 0 && existing[first-1] == '\r' {
@@ -82,6 +62,42 @@ func UpdateMarkerBlock(existing, marker, generated string, selected bool) (strin
 		existing = prefix + suffix
 	}
 	return existing, nil
+}
+
+// HasMarkerBlock reports whether native instructions contain complete Atlas-owned guidance.
+func HasMarkerBlock(existing, marker string) (bool, error) {
+	blocks, err := markerBlocks(existing, marker)
+	return len(blocks) > 0, err
+}
+
+type markerSpan struct{ from, to int }
+
+// markerBlocks locates the exact lines owned by Atlas and rejects ambiguous edits.
+func markerBlocks(existing, marker string) ([]markerSpan, error) {
+	marker = normalizeMarker(marker)
+	start, end := "<!-- "+marker+":start -->", "<!-- "+marker+":end -->"
+	var blocks []markerSpan
+	opening, offset := -1, 0
+	for line := range strings.SplitAfterSeq(existing, "\n") {
+		switch strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") {
+		case start:
+			if opening >= 0 {
+				return nil, fmt.Errorf("nested %s start marker", marker)
+			}
+			opening = offset
+		case end:
+			if opening < 0 {
+				return nil, fmt.Errorf("unmatched %s end marker", marker)
+			}
+			blocks = append(blocks, markerSpan{opening, offset + len(line)})
+			opening = -1
+		}
+		offset += len(line)
+	}
+	if opening >= 0 {
+		return nil, fmt.Errorf("missing %s end marker", marker)
+	}
+	return blocks, nil
 }
 
 // normalizeMarker centralizes the default marker so callers can pass an empty marker safely.

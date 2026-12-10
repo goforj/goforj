@@ -164,7 +164,7 @@ func TestApplyGuidanceRejectsTargetsBeforeMutation(t *testing.T) {
 // TestInferAgentGuidanceUsesOnlyManagedLegacyEvidence avoids claiming user-authored instructions as GoForj-owned.
 func TestInferAgentGuidanceUsesOnlyManagedLegacyEvidence(t *testing.T) {
 	root := writeGuidanceTestProject(t)
-	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("# User instructions\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("The marker is <!-- goforj-atlas:start -->.\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	guidance, err := InferAgentGuidance(root)
@@ -173,6 +173,12 @@ func TestInferAgentGuidanceUsesOnlyManagedLegacyEvidence(t *testing.T) {
 	}
 	if guidance != project.AgentGuidanceNone {
 		t.Fatalf("user-authored guidance inferred as %q", guidance)
+	}
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte("<!-- goforj-atlas:start -->\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := InferAgentGuidance(root); err == nil {
+		t.Fatal("accepted incomplete legacy guidance")
 	}
 	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(files.Block(files.DefaultMarker, "legacy")+"\n"), 0o644); err != nil {
 		t.Fatal(err)

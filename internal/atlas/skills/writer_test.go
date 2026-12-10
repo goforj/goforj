@@ -3,6 +3,7 @@ package skills
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -252,5 +253,37 @@ func writeSkillTestFile(t *testing.T, path string, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// TestSkillPreviewMatchesInstalledFiles keeps repository playbooks and support files visible in a dry run.
+func TestSkillPreviewMatchesInstalledFiles(t *testing.T) {
+	for _, agent := range agents.Builtins() {
+		t.Run(agent.Name(), func(t *testing.T) {
+			root := t.TempDir()
+			for _, name := range []string{"on-call.md", "billing/SKILL.md", "billing/examples/tax.txt"} {
+				writeSkillTestFile(t, filepath.Join(root, ".ai", "skills", name), "owned")
+			}
+			opts := WriteOptions{Root: root, Agent: agent, IncludePrompts: true, DryRun: true}
+			plan, err := Write(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(agent.SkillsPath(root)); !os.IsNotExist(err) {
+				t.Fatal("preview wrote native skills")
+			}
+			opts.DryRun = false
+			actual, err := Write(opts)
+			if err != nil || !slices.Equal(plan, actual) {
+				t.Fatalf("preview differs from live: %v", err)
+			}
+			custom := "billing/examples/tax.txt"
+			if agent.Name() == "copilot" {
+				custom = "billing.instructions.md"
+			}
+			if !slices.Contains(plan, filepath.Join(agent.SkillsPath(root), custom)) {
+				t.Fatalf("missing Project file %s", custom)
+			}
+		})
 	}
 }

@@ -150,20 +150,13 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 			result.Files = append(result.Files, agent.MCPConfigPath(opts.Root))
 		}
 		if features.Skills {
-			paths := skills.PlannedPaths(opts.Root, agent, true, opts.Project)
-			if !opts.DryRun {
-				var err error
-				paths, err = skills.Write(skills.WriteOptions{
-					Root:           opts.Root,
-					Agent:          agent,
-					Project:        opts.Project,
-					IncludePrompts: true,
-					PreviousSkills: previousSkills,
-					PreviousFiles:  previousGeneratedFiles(prior, agent.Name()),
-				})
-				if err != nil {
-					return Result{}, err
-				}
+			paths, err := skills.Write(skills.WriteOptions{
+				Root: opts.Root, Agent: agent, Project: opts.Project,
+				IncludePrompts: true, DryRun: opts.DryRun,
+				PreviousSkills: previousSkills, PreviousFiles: previousGeneratedFiles(prior, agent.Name()),
+			})
+			if err != nil {
+				return Result{}, err
 			}
 			result.Files = append(result.Files, paths...)
 		}

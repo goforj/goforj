@@ -40,15 +40,27 @@ func InferAgentGuidance(root string) (project.AgentGuidance, error) {
 		return "", fmt.Errorf("inspect Atlas state: %w", err)
 	}
 	for _, agent := range agents.Builtins() {
-		content, err := os.ReadFile(agent.GuidelinesPath(root))
-		if err == nil && strings.Contains(string(content), "<!-- "+files.DefaultMarker+":start -->") {
-			return project.AgentGuidanceBaseline, nil
-		}
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
+		present, err := nativeGuidancePresent(agent.GuidelinesPath(root))
+		if err != nil {
 			return "", fmt.Errorf("inspect %s guidance: %w", agent.Name(), err)
+		}
+		if present {
+			return project.AgentGuidanceBaseline, nil
 		}
 	}
 	return project.AgentGuidanceNone, nil
+}
+
+// nativeGuidancePresent distinguishes the managed baseline from a Project's own instructions.
+func nativeGuidancePresent(path string) (bool, error) {
+	content, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return files.HasMarkerBlock(string(content), files.DefaultMarker)
 }
 
 // ReconcileAgentGuidance projects the canonical Atlas baseline only into committed native targets.

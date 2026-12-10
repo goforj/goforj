@@ -87,10 +87,14 @@ func Status(ctx context.Context, opts StatusOptions) (StatusResult, error) {
 		if configured && cfg.Features.MCP && err != nil {
 			result.Warnings = append(result.Warnings, fmt.Sprintf("Cannot read %s MCP configuration: %v", agent.Name(), err))
 		}
+		guidancePresent, err := nativeGuidancePresent(agent.GuidelinesPath(opts.Root))
+		if configured && cfg.Features.Guidelines && err != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("Cannot read %s guidance: %v", agent.Name(), err))
+		}
 		result.Agents = append(result.Agents, AgentStatus{
 			Name:              agent.Name(),
 			Configured:        configured,
-			GuidelinesPresent: fileExists(agent.GuidelinesPath(opts.Root)),
+			GuidelinesPresent: guidancePresent,
 			MCPPresent:        mcpPresent,
 			SkillsPresent:     allGeneratedSkillsExist(opts.Root, agent, skills.RecommendedNames(opts.Project)),
 		})

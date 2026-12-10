@@ -16,51 +16,139 @@ type WriteOptions struct {
 	Root           string
 	Agent          agents.Agent
 	Project        project.Project
+	DryRun         bool
 	IncludePrompts bool
 	PreviousSkills []string
 	PreviousFiles  []string
 }
 
-// PlannedPaths returns the files Write would manage without touching the filesystem.
-func PlannedPaths(root string, agent agents.Agent, includePrompts bool, project project.Project) []string {
-	opts := WriteOptions{Root: root, Agent: agent, Project: project, IncludePrompts: includePrompts}
-	switch agent.Name() {
-	case "copilot":
-		paths := []string{}
-		skillRoot := agent.SkillsPath(root)
-		for _, skill := range Recommended(opts.Project) {
-			paths = append(paths, filepath.Join(skillRoot, skill.Name+".instructions.md"))
-		}
-		if includePrompts {
-			if copilot, ok := agent.(agents.Copilot); ok {
-				promptRoot := copilot.PromptsPath(root)
-				for _, prompt := range Prompts() {
-					paths = append(paths, filepath.Join(promptRoot, prompt.Name+".prompt.md"))
-				}
-			}
-		}
-		return paths
-	default:
-		paths := []string{}
-		root := opts.Agent.SkillsPath(opts.Root)
-		for _, skill := range Recommended(opts.Project) {
-			paths = append(paths, filepath.Join(root, skill.Name, "SKILL.md"))
-		}
-		return paths
-	}
+// projection describes one native skill file or Project-owned source directory.
+type projection struct {
+	path      string
+	source    string
+	content   string
+	directory bool
 }
 
-// Write writes built-in skills using the selected agent's native shape.
+// Write synchronizes the selected agent or previews the same built-in and Project-owned paths.
 func Write(opts WriteOptions) ([]string, error) {
-	if err := cleanRecordedFiles(opts); err != nil {
+	overlays, err := ProjectSkills(opts.Root)
+	if err != nil {
 		return nil, err
 	}
-	switch opts.Agent.Name() {
-	case "copilot":
-		return writeCopilot(opts)
-	default:
-		return writeSkillMD(opts)
+	plan, err := planSkills(opts, overlays)
+	if err != nil {
+		return nil, err
 	}
+	if !opts.DryRun {
+		if err := prepareSkillDirectories(opts, overlays); err != nil {
+			return nil, err
+		}
+	}
+	var paths []string
+	for _, file := range plan {
+		if file.directory {
+			if !opts.DryRun {
+				if err := os.MkdirAll(file.path, 0o755); err != nil {
+					return nil, err
+				}
+			}
+			continue
+		}
+		if !opts.DryRun {
+			if file.source != "" {
+				err = copyFile(file.source, file.path)
+			} else {
+				err = files.WriteFile(file.path, []byte(file.content))
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		paths = append(paths, file.path)
+	}
+	return paths, nil
+}
+
+// planSkills maps a Project skill's supporting files alongside its Markdown entrypoint.
+func planSkills(opts WriteOptions, overlays []ProjectSkill) ([]projection, error) {
+	root := opts.Agent.SkillsPath(opts.Root)
+	copilot, isCopilot := opts.Agent.(agents.Copilot)
+	var plan []projection
+	for _, skill := range Recommended(opts.Project) {
+		if isCopilot {
+			plan = append(plan, projection{path: filepath.Join(root, skill.Name+".instructions.md"), content: copilotInstruction(skill)})
+		} else {
+			plan = append(plan, projection{path: filepath.Join(root, skill.Name, "SKILL.md"), content: skillMarkdown(skill)})
+		}
+	}
+	for _, skill := range overlays {
+		switch {
+		case isCopilot:
+			plan = append(plan, projection{path: filepath.Join(root, skill.Name+".instructions.md"), source: skill.Path})
+		case skill.File:
+			plan = append(plan, projection{path: filepath.Join(root, filepath.Base(skill.Path)), source: skill.Path})
+		default:
+			source := filepath.Dir(skill.Path)
+			err := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+				if err != nil {
+					return err
+				}
+				rel, err := filepath.Rel(source, path)
+				if err != nil {
+					return err
+				}
+				plan = append(plan, projection{path: filepath.Join(root, skill.Name, rel), source: path, directory: entry.IsDir()})
+				return nil
+			})
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	if isCopilot && opts.IncludePrompts {
+		for _, prompt := range Prompts() {
+			plan = append(plan, projection{path: filepath.Join(copilot.PromptsPath(opts.Root), prompt.Name+".prompt.md"), content: copilotPrompt(prompt)})
+		}
+	}
+	return plan, nil
+}
+
+// prepareSkillDirectories prunes prior managed output only after Project skill discovery has succeeded.
+func prepareSkillDirectories(opts WriteOptions, overlays []ProjectSkill) error {
+	if err := cleanRecordedFiles(opts); err != nil {
+		return err
+	}
+	root := opts.Agent.SkillsPath(opts.Root)
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return err
+	}
+	names := append([]string{}, opts.PreviousSkills...)
+	for _, skill := range Recommended(opts.Project) {
+		names = append(names, skill.Name)
+	}
+	for _, skill := range overlays {
+		names = append(names, skill.Name)
+	}
+	suffix := ".md"
+	if opts.Agent.Name() == "gemini" {
+		if err := cleanLegacyGeminiGenerated(root, names); err != nil {
+			return err
+		}
+	}
+	if copilot, ok := opts.Agent.(agents.Copilot); ok {
+		suffix = ".instructions.md"
+		if opts.IncludePrompts {
+			prompts := copilot.PromptsPath(opts.Root)
+			if err := os.MkdirAll(prompts, 0o755); err != nil {
+				return err
+			}
+			if err := cleanGenerated(prompts, ".prompt.md", promptNames()); err != nil {
+				return err
+			}
+		}
+	}
+	return cleanGenerated(root, suffix, names)
 }
 
 // cleanRecordedFiles removes exact prior Atlas projections while preserving untracked native content.
@@ -94,132 +182,6 @@ func withinAnyRoot(path string, roots []string) bool {
 		}
 	}
 	return false
-}
-
-// writeSkillMD writes Codex/Claude-style SKILL.md directories.
-func writeSkillMD(opts WriteOptions) ([]string, error) {
-	root := opts.Agent.SkillsPath(opts.Root)
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return nil, err
-	}
-	if opts.Agent.Name() == "gemini" {
-		if err := cleanLegacyGeminiGenerated(root, managedSkillNames(opts)); err != nil {
-			return nil, err
-		}
-	}
-	if err := cleanGenerated(root, ".md", managedSkillNames(opts)); err != nil {
-		return nil, err
-	}
-
-	paths := []string{}
-	for _, skill := range Recommended(opts.Project) {
-		dir := filepath.Join(root, skill.Name)
-		path := filepath.Join(dir, "SKILL.md")
-		content := skillMarkdown(skill)
-		if err := files.WriteFile(path, []byte(content)); err != nil {
-			return nil, err
-		}
-		paths = append(paths, path)
-	}
-	userPaths, err := copyUserSkills(opts.Root, root)
-	if err != nil {
-		return nil, err
-	}
-	paths = append(paths, userPaths...)
-	return paths, nil
-}
-
-// writeCopilot maps Atlas skills into Copilot instruction and prompt files.
-func writeCopilot(opts WriteOptions) ([]string, error) {
-	root := opts.Agent.SkillsPath(opts.Root)
-	if err := os.MkdirAll(root, 0o755); err != nil {
-		return nil, err
-	}
-	if err := cleanGenerated(root, ".instructions.md", managedSkillNames(opts)); err != nil {
-		return nil, err
-	}
-
-	paths := []string{}
-	for _, skill := range Recommended(opts.Project) {
-		path := filepath.Join(root, skill.Name+".instructions.md")
-		if err := files.WriteFile(path, []byte(copilotInstruction(skill))); err != nil {
-			return nil, err
-		}
-		paths = append(paths, path)
-	}
-	userPaths, err := writeCopilotUserSkills(opts.Root, root)
-	if err != nil {
-		return nil, err
-	}
-	paths = append(paths, userPaths...)
-
-	if opts.IncludePrompts {
-		copilot, ok := opts.Agent.(agents.Copilot)
-		if ok {
-			promptRoot := copilot.PromptsPath(opts.Root)
-			if err := os.MkdirAll(promptRoot, 0o755); err != nil {
-				return nil, err
-			}
-			if err := cleanGenerated(promptRoot, ".prompt.md", promptNames()); err != nil {
-				return nil, err
-			}
-			for _, prompt := range Prompts() {
-				path := filepath.Join(promptRoot, prompt.Name+".prompt.md")
-				if err := files.WriteFile(path, []byte(copilotPrompt(prompt))); err != nil {
-					return nil, err
-				}
-				paths = append(paths, path)
-			}
-		}
-	}
-
-	return paths, nil
-}
-
-// copyUserSkills preserves project-owned skills alongside generated Atlas skills.
-func copyUserSkills(projectRoot string, targetRoot string) ([]string, error) {
-	projectSkills, err := ProjectSkills(projectRoot)
-	if err != nil {
-		return nil, err
-	}
-
-	paths := []string{}
-	for _, skill := range projectSkills {
-		if skill.File {
-			target := filepath.Join(targetRoot, filepath.Base(skill.Path))
-			if err := copyFile(skill.Path, target); err != nil {
-				return nil, err
-			}
-			paths = append(paths, target)
-			continue
-		}
-		source := filepath.Dir(skill.Path)
-		target := filepath.Join(targetRoot, skill.Name)
-		copied, err := copyDir(source, target)
-		if err != nil {
-			return nil, err
-		}
-		paths = append(paths, copied...)
-	}
-	return paths, nil
-}
-
-// writeCopilotUserSkills adapts project-owned SKILL.md files to Copilot instructions.
-func writeCopilotUserSkills(projectRoot string, targetRoot string) ([]string, error) {
-	projectSkills, err := ProjectSkills(projectRoot)
-	if err != nil {
-		return nil, err
-	}
-
-	paths := []string{}
-	for _, skill := range projectSkills {
-		target := filepath.Join(targetRoot, skill.Name+".instructions.md")
-		if err := copyFile(skill.Path, target); err != nil {
-			return nil, err
-		}
-		paths = append(paths, target)
-	}
-	return paths, nil
 }
 
 // cleanGenerated removes only known Atlas projections before writing the current catalog.
@@ -270,21 +232,6 @@ func cleanLegacyGeminiGenerated(root string, managedNames []string) error {
 	return nil
 }
 
-// managedSkillNames combines current, previous, and project-owned names so stale Atlas output can be replaced safely.
-func managedSkillNames(opts WriteOptions) []string {
-	names := append([]string{}, opts.PreviousSkills...)
-	for _, skill := range Recommended(opts.Project) {
-		names = append(names, skill.Name)
-	}
-	projectSkills, err := ProjectSkills(opts.Root)
-	if err == nil {
-		for _, skill := range projectSkills {
-			names = append(names, skill.Name)
-		}
-	}
-	return names
-}
-
 // promptNames returns Atlas-owned Copilot prompt names.
 func promptNames() []string {
 	names := make([]string, 0, len(Prompts()))
@@ -303,30 +250,6 @@ func nameSet(names []string) map[string]bool {
 	return set
 }
 
-// copyDir copies user-owned skill directories without interpreting their contents.
-func copyDir(source string, target string) ([]string, error) {
-	paths := []string{}
-	err := filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(source, path)
-		if err != nil {
-			return err
-		}
-		targetPath := filepath.Join(target, rel)
-		if entry.IsDir() {
-			return os.MkdirAll(targetPath, 0o755)
-		}
-		if err := copyFile(path, targetPath); err != nil {
-			return err
-		}
-		paths = append(paths, targetPath)
-		return nil
-	})
-	return paths, err
-}
-
 // copyFile keeps user-owned skill sync simple and platform-neutral.
 func copyFile(source string, target string) error {
 	in, err := os.Open(source)
@@ -342,10 +265,11 @@ func copyFile(source string, target string) error {
 	if err != nil {
 		return err
 	}
-	defer out.Close()
-
-	_, err = io.Copy(out, in)
-	return err
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // skillMarkdown renders a built-in skill in the common SKILL.md shape.

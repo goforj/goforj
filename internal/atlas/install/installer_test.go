@@ -119,12 +119,19 @@ func TestStatusWarnsWhenLegacyGuidanceIsMissing(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "AGENTS.md")); err != nil {
 		t.Fatal(err)
 	}
-	status, err := Status(context.Background(), StatusOptions{Root: root, Project: projectInfo})
-	if err != nil {
-		t.Fatalf("status failed: %v", err)
-	}
-	if len(status.Warnings) == 0 || status.Agents[0].GuidelinesPresent {
-		t.Fatalf("missing guidance status = %#v", status)
+	for _, content := range []string{"", "Project instructions only", "<!-- goforj-atlas:start -->\n"} {
+		if content != "" {
+			if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		status, err := Status(t.Context(), StatusOptions{Root: root, Project: projectInfo})
+		if err != nil {
+			t.Fatalf("status failed: %v", err)
+		}
+		if len(status.Warnings) == 0 || status.Agents[0].GuidelinesPresent {
+			t.Fatalf("guidance %q status = %#v", content, status)
+		}
 	}
 }
 
