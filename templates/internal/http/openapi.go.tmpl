@@ -12,6 +12,9 @@ import (
 	"github.com/goforj/web"
 )
 
+// EmbeddedOpenAPI holds the document supplied by the selected App's entrypoint.
+var EmbeddedOpenAPI []byte
+
 // defaultOpenAPISpecPath keeps the default App artifact compatible with existing GoForj projects.
 const defaultOpenAPISpecPath = "build/openapi.json"
 
@@ -69,6 +72,9 @@ func (s *Server) openapiUIHandler(r web.Context) error {
 func (s *Server) openapiSpecHandler(r web.Context) error {
 	specPath := os.Getenv("OPENAPI_SPEC_PATH")
 	if specPath == "" {
+		if len(EmbeddedOpenAPI) > 0 {
+			return r.Blob(http.StatusOK, "application/json", EmbeddedOpenAPI)
+		}
 		specPath = defaultOpenAPISpecPathForApp()
 	}
 	info, err := os.Stat(specPath)

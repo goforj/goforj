@@ -18,6 +18,9 @@ type fileSnapshot struct {
 
 // preparedCandidate keeps validated candidates isolated until the final build step proves they are safe to expose.
 type preparedCandidate struct {
+	buildLock             artifactPublicationLock
+	embedPath             string
+	previousEmbed         fileSnapshot
 	paths                 paths
 	stagedPaths           paths
 	stagingDir            string
@@ -270,6 +273,13 @@ func (p *preparedCandidate) Publish() error {
 
 // publish serializes the complete compare-and-swap transaction with direct webindex publishers.
 func (p *preparedCandidate) publish() (err error) {
+	if p.buildLock != nil {
+		if err := p.publishLocked(); err != nil {
+			return err
+		}
+		p.embedPath = ""
+		return nil
+	}
 	if !p.remove && p.stagingDir == "" {
 		return fmt.Errorf("publish API index: candidate has no staging directory")
 	}
@@ -463,50 +473,81 @@ func rollbackArtifacts(artifacts []publication) error {
 		if !artifact.wasPublished {
 			continue
 		}
-		if err := restoreFileSnapshot(artifact.activePath, artifact.active); err != nil {
+		if err := writeFileSnapshot(artifact.activePath, artifact.active); err != nil {
 			rollbackErr = errors.Join(rollbackErr, err)
 		}
 	}
 	return rollbackErr
 }
 
-// restoreFileSnapshot uses a sibling temporary file so rollback never exposes partially written JSON.
-func restoreFileSnapshot(path string, snapshot fileSnapshot) error {
+// writeFileSnapshot uses a sibling temporary file so readers always see a complete JSON document.
+func writeFileSnapshot(path string, snapshot fileSnapshot) error {
 	if !snapshot.exists {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("remove newly published API index artifact %q: %w", path, err)
 		}
 		return nil
 	}
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".forj-api-index-rollback-")
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".forj-api-index-write-")
 	if err != nil {
-		return fmt.Errorf("create rollback artifact for %q: %w", path, err)
+		return fmt.Errorf("create temporary artifact for %q: %w", path, err)
 	}
 	temporaryPath := temporary.Name()
 	defer func() { _ = os.Remove(temporaryPath) }()
 	if err := temporary.Chmod(0o644); err != nil {
 		_ = temporary.Close()
-		return fmt.Errorf("set rollback artifact permissions for %q: %w", path, err)
+		return fmt.Errorf("set temporary artifact permissions for %q: %w", path, err)
 	}
 	if _, err := temporary.Write(snapshot.content); err != nil {
 		_ = temporary.Close()
-		return fmt.Errorf("write rollback artifact for %q: %w", path, err)
+		return fmt.Errorf("write temporary artifact for %q: %w", path, err)
 	}
 	if err := temporary.Sync(); err != nil {
 		_ = temporary.Close()
-		return fmt.Errorf("sync rollback artifact for %q: %w", path, err)
+		return fmt.Errorf("sync temporary artifact for %q: %w", path, err)
 	}
 	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("close rollback artifact for %q: %w", path, err)
+		return fmt.Errorf("close temporary artifact for %q: %w", path, err)
 	}
 	if err := os.Rename(temporaryPath, path); err != nil {
-		return fmt.Errorf("restore API index artifact %q: %w", path, err)
+		return fmt.Errorf("replace API index artifact %q: %w", path, err)
 	}
 	return nil
 }
 
+// prepareEmbed exposes the candidate to the compiler and remembers a changed input until the build commits.
+func (p *preparedCandidate) prepareEmbed(path string) error {
+	current, err := readFileSnapshot(path)
+	if err != nil || current.equal(p.candidates.openAPI) {
+		return err
+	}
+	if err := writeFileSnapshot(path, p.candidates.openAPI); err != nil {
+		return err
+	}
+	p.embedPath, p.previousEmbed = path, current
+	return nil
+}
+
+// restoreEmbed restores the previous compiler input unless another writer has already replaced it.
+func (p *preparedCandidate) restoreEmbed() error {
+	if p.embedPath == "" {
+		return nil
+	}
+	current, err := readFileSnapshot(p.embedPath)
+	if err != nil || !current.equal(p.candidates.openAPI) {
+		return err
+	}
+	return writeFileSnapshot(p.embedPath, p.previousEmbed)
+}
+
 // Discard removes staged artifacts without changing the active generation and reports leaks callers may need to retry.
-func (p *preparedCandidate) Discard() error {
+func (p *preparedCandidate) Discard() (err error) {
+	if p.buildLock != nil {
+		defer func() {
+			err = errors.Join(err, p.restoreEmbed(), p.buildLock.Release())
+			p.buildLock = nil
+		}()
+	}
 	if p.stagingDir == "" {
 		return nil
 	}

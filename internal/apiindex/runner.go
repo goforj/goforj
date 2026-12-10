@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/web/webindex"
 )
@@ -209,11 +211,11 @@ func (r *Runner) prepareDefault(options runOptions) (prepared preparedRun, err e
 		return preparedRun{report: report}, nil
 	}
 	paths.root = absRoot
-	return r.prepareDefaultPaths(paths, options)
+	return r.prepareDefaultPaths(target, paths, options)
 }
 
 // prepareDefaultPaths generates and validates all candidate artifacts in a directory on the active artifacts' filesystem.
-func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared preparedRun, err error) {
+func (r *Runner) prepareDefaultPaths(target project.App, paths paths, options runOptions) (prepared preparedRun, err error) {
 	defer func() {
 		if err != nil {
 			prepared.report.outcome = outcomeRejected
@@ -224,10 +226,7 @@ func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared 
 	if err != nil {
 		return preparedRun{report: runReport{appName: appName}}, err
 	}
-	before, err := readSnapshots(paths)
-	if err != nil {
-		return preparedRun{report: runReport{appName: paths.appName}}, err
-	}
+	prepared.report.appName = paths.appName
 	stagingDir, err := createStagingDir(paths)
 	if err != nil {
 		return preparedRun{report: runReport{appName: paths.appName}}, err
@@ -236,31 +235,58 @@ func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared 
 		paths:       paths,
 		stagedPaths: stagedPaths(paths, stagingDir),
 		stagingDir:  stagingDir,
-		active:      before,
 		locks:       webindexArtifactLockCoordinator{},
 	}
-	if err := seedStagedArtifacts(paths, candidate.stagedPaths, before); err != nil {
-		return prepared, errors.Join(err, candidate.Discard())
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, candidate.Discard())
+		}
+	}()
+
+	// Serialize builds of this App while Go reads its file embed. Legacy Apps have no embed input.
+	embed, err := projectlayout.InspectOpenAPIEmbed(paths.root, target)
+	if err != nil {
+		return prepared, err
+	}
+	if embed.Generated {
+		candidate.buildLock, err = candidate.locks.acquire(paths)
+		if err != nil {
+			return prepared, err
+		}
+	}
+	candidate.active, err = readSnapshots(paths)
+	if err != nil {
+		return prepared, err
+	}
+	if err := seedStagedArtifacts(paths, candidate.stagedPaths, candidate.active); err != nil {
+		return prepared, err
 	}
 	manifest, err := r.runIndex(candidate.stagedPaths, options)
 	prepared.report = reportFromManifest(paths.appName, outcomeChanged, manifest)
 	if err != nil {
-		return prepared, errors.Join(err, candidate.Discard())
+		return prepared, err
 	}
 	candidate.candidates, err = readValidatedSnapshots(candidate.stagedPaths)
 	if err != nil {
-		return prepared, errors.Join(err, candidate.Discard())
+		return prepared, err
 	}
-	if before.equal(candidate.candidates) {
-		prepared.report.outcome = outcomeUnchanged
-		unchanged, err := candidate.discardIfActiveUnchanged()
-		if err != nil {
+	if candidate.buildLock != nil {
+		if err := candidate.prepareEmbed(filepath.Join(paths.root, embed.Document)); err != nil {
 			return prepared, err
 		}
-		if unchanged {
-			return prepared, nil
+	}
+	if candidate.active.equal(candidate.candidates) {
+		prepared.report.outcome = outcomeUnchanged
+		if candidate.buildLock == nil {
+			unchanged, err := candidate.discardIfActiveUnchanged()
+			if err != nil {
+				return prepared, err
+			}
+			if unchanged {
+				return prepared, nil
+			}
+			prepared.report.outcome = outcomeChanged
 		}
-		prepared.report.outcome = outcomeChanged
 	}
 	candidate.report = prepared.report
 	prepared.candidate = candidate
