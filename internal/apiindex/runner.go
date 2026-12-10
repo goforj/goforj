@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/web/webindex"
 )
@@ -211,11 +211,11 @@ func (r *Runner) prepareDefault(options runOptions) (prepared preparedRun, err e
 		return preparedRun{report: report}, nil
 	}
 	paths.root = absRoot
-	return r.prepareDefaultPaths(paths, options)
+	return r.prepareDefaultPaths(target, paths, options)
 }
 
 // prepareDefaultPaths generates and validates all candidate artifacts in a directory on the active artifacts' filesystem.
-func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared preparedRun, err error) {
+func (r *Runner) prepareDefaultPaths(target project.App, paths paths, options runOptions) (prepared preparedRun, err error) {
 	defer func() {
 		if err != nil {
 			prepared.report.outcome = outcomeRejected
@@ -244,14 +244,15 @@ func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared 
 	}()
 
 	// Serialize builds of this App while Go reads its file embed. Legacy Apps have no embed input.
-	cmdDir := filepath.Join(paths.root, "cmd", paths.appName)
-	if _, err := os.Stat(filepath.Join(cmdDir, "openapi_gen.go")); err == nil {
+	embed, err := projectlayout.InspectOpenAPIEmbed(paths.root, target)
+	if err != nil {
+		return prepared, err
+	}
+	if embed.Generated {
 		candidate.buildLock, err = candidate.locks.acquire(paths)
 		if err != nil {
 			return prepared, err
 		}
-	} else if !os.IsNotExist(err) {
-		return prepared, err
 	}
 	candidate.active, err = readSnapshots(paths)
 	if err != nil {
@@ -270,12 +271,7 @@ func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared 
 		return prepared, err
 	}
 	if candidate.buildLock != nil {
-		document := filepath.Join(cmdDir, "openapi.json")
-		current, err := readFileSnapshot(document)
-		if err == nil && !current.equal(candidate.candidates.openAPI) {
-			err = writeFileSnapshot(document, candidate.candidates.openAPI)
-		}
-		if err != nil {
+		if err := candidate.prepareEmbed(filepath.Join(paths.root, embed.Document)); err != nil {
 			return prepared, err
 		}
 	}

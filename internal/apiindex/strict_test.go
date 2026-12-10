@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/goforj/goforj/project"
 	"github.com/goforj/web/webindex"
 )
 
@@ -38,7 +39,7 @@ func TestRunnerStrictFailurePreservesActiveArtifacts(t *testing.T) {
 		}
 	}
 
-	prepared, err := newTestRunner().prepareDefaultPaths(paths, runOptions{strict: true})
+	prepared, err := newTestRunner().prepareDefaultPaths(project.DefaultApp(), paths, runOptions{strict: true})
 	if prepared.candidate != nil {
 		t.Fatal("strict diagnostics unexpectedly returned a publishable candidate")
 	}

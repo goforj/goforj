@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/goforj/goforj/project"
+	"github.com/goforj/goforj/templates"
 )
 
 // TestCandidateRemainsIsolatedUntilPublication verifies preparation alone cannot replace active artifacts.
@@ -786,14 +787,7 @@ func discardCandidate(t *testing.T, candidate *preparedCandidate) {
 // TestBuildPreparesEmbeddedDocument checks what a compiler sees before and after publication.
 func TestBuildPreparesEmbeddedDocument(t *testing.T) {
 	fixture := writeStagedFixture(t)
-	dir := filepath.Join(fixture.root, "cmd", "app")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "openapi_gen.go"), []byte("package main\n"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	document := filepath.Join(dir, "openapi.json")
+	document := writeTestOpenAPIEmbed(t, fixture.root)
 	runner := newTestRunner()
 	prepared, err := runner.Prepare(Options{Root: fixture.root})
 	if err != nil {
@@ -826,5 +820,84 @@ func TestBuildPreparesEmbeddedDocument(t *testing.T) {
 	repaired, err := os.ReadFile(document)
 	if err != nil || string(repaired) != string(published) {
 		t.Fatalf("compiler input was not restored: %v", err)
+	}
+}
+
+// writeTestOpenAPIEmbed uses the scaffold declaration so the test exercises the same ownership check as a generated App.
+func writeTestOpenAPIEmbed(t *testing.T, root string) string {
+	t.Helper()
+	dir := filepath.Join(root, "cmd", "app")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	source, err := templates.FS.ReadFile("cmd/app/openapi_gen.go.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	declaration := strings.ReplaceAll(string(source), "{{.GoModuleName}}", "example.com/test")
+	if err := os.WriteFile(filepath.Join(dir, "openapi_gen.go"), []byte(declaration), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, "openapi.json")
+}
+
+// TestDiscardRestoresEmbed keeps rejected builds out of subsequent plain Go builds without clobbering later edits.
+func TestDiscardRestoresEmbed(t *testing.T) {
+	for _, tc := range []struct{ name, before, edit string }{
+		{"missing input", "", ""}, {"previous input", "previous", ""}, {"concurrent edit", "previous", "owner edit"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixture := writeStagedFixture(t)
+			document := writeTestOpenAPIEmbed(t, fixture.root)
+			if tc.before != "" {
+				if err := os.WriteFile(document, []byte(tc.before), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			prepared, err := newTestRunner().Prepare(Options{Root: fixture.root})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := prepared.Candidate.Discard(); err != nil {
+					t.Error(err)
+				}
+			})
+			want := tc.before
+			if tc.edit != "" {
+				if err := os.WriteFile(document, []byte(tc.edit), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				want = tc.edit
+			}
+			if err := prepared.Candidate.Discard(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := readFileSnapshot(document)
+			if err != nil || got.exists != (want != "") || string(got.content) != want {
+				t.Fatalf("input after failed build = %+v, %v; want %q", got, err, want)
+			}
+			assertArtifactContents(t, fixture.paths, fixture.previous)
+		})
+	}
+}
+
+// TestIndexPreservesOwnerOpenAPI verifies indexing an existing Project cannot claim a file by its name alone.
+func TestIndexPreservesOwnerOpenAPI(t *testing.T) {
+	fixture := writeStagedFixture(t)
+	document := writeTestOpenAPIEmbed(t, fixture.root)
+	declaration := filepath.Join(filepath.Dir(document), "openapi_gen.go")
+	if err := os.WriteFile(declaration, []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(document, []byte("owner document"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newTestRunner().RunDefault(Options{Root: fixture.root}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(document)
+	if err != nil || string(got) != "owner document" {
+		t.Fatalf("owner document = %q, %v", got, err)
 	}
 }

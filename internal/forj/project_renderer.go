@@ -1486,8 +1486,9 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 	if err := p.validateAppLaunchers([]project.App{app}); err != nil {
 		return makeapp.RemoveResult{}, err
 	}
-	if err := p.validateAppOpenAPI(app); err != nil {
-		return makeapp.RemoveResult{}, err
+	embed, err := projectlayout.InspectOpenAPIEmbed(p.workspace.path(), app)
+	if err != nil {
+		return makeapp.RemoveResult{}, p.workspace.logicalError(err)
 	}
 	beforeProjectComponents := project.ProjectComponents(p.config)
 	if err := p.validateRemoveAppTransition(app); err != nil {
@@ -1530,11 +1531,8 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 		}
 	}
 	commandFiles := []string{projectlayout.Entrypoint(".", app), projectlayout.RuntimeBinary(".", app)}
-	dir := projectlayout.CommandDir(".", app)
-	if exists, err := p.workspace.exists(filepath.Join(dir, "openapi_gen.go")); err != nil {
-		return result, err
-	} else if exists {
-		commandFiles = append(commandFiles, filepath.Join(dir, "openapi_gen.go"), filepath.Join(dir, "openapi.json"))
+	if embed.Generated {
+		commandFiles = append(commandFiles, embed.Document, embed.Declaration)
 	}
 	for _, path := range commandFiles {
 		removed, err := p.workspace.removeFileIfExists(path)

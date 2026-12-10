@@ -62,7 +62,7 @@ func TestFrameworkSnapshotEffectiveComponents(t *testing.T) {
 			for _, artifact := range snapshot.Artifacts {
 				ownership[artifact.Path] = artifact.Ownership
 			}
-			for _, name := range append(apiindex.OutputPaths(app), generate.MailManagerPath, generate.MailAccessorsPath) {
+			for _, name := range append(apiindex.OutputPaths(app), "cmd/"+app.Name+"/openapi.json", generate.MailManagerPath, generate.MailAccessorsPath) {
 				if ownership[name] != "app-derived" {
 					t.Errorf("effective output %s ownership = %q, want app-derived", name, ownership[name])
 				}
@@ -162,7 +162,7 @@ func TestFrameworkSnapshotDiscoveredDemoApp(t *testing.T) {
 	if compared < 100 {
 		t.Fatalf("insufficient managed artifact parity coverage: %d", compared)
 	}
-	for _, name := range append(apiindex.OutputPaths(project.AppForName("worker")), generate.MailManagerPath, generate.MailAccessorsPath) {
+	for _, name := range append(apiindex.OutputPaths(project.AppForName("worker")), "cmd/worker/openapi.json", generate.MailManagerPath, generate.MailAccessorsPath) {
 		if artifacts[name].Ownership != "app-derived" {
 			t.Errorf("discovered output %s ownership = %q, want app-derived", name, artifacts[name].Ownership)
 		}

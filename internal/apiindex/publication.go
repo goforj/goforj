@@ -19,6 +19,8 @@ type fileSnapshot struct {
 // preparedCandidate keeps validated candidates isolated until the final build step proves they are safe to expose.
 type preparedCandidate struct {
 	buildLock             artifactPublicationLock
+	embedPath             string
+	previousEmbed         fileSnapshot
 	paths                 paths
 	stagedPaths           paths
 	stagingDir            string
@@ -272,7 +274,11 @@ func (p *preparedCandidate) Publish() error {
 // publish serializes the complete compare-and-swap transaction with direct webindex publishers.
 func (p *preparedCandidate) publish() (err error) {
 	if p.buildLock != nil {
-		return p.publishLocked()
+		if err := p.publishLocked(); err != nil {
+			return err
+		}
+		p.embedPath = ""
+		return nil
 	}
 	if !p.remove && p.stagingDir == "" {
 		return fmt.Errorf("publish API index: candidate has no staging directory")
@@ -509,11 +515,36 @@ func writeFileSnapshot(path string, snapshot fileSnapshot) error {
 	return nil
 }
 
+// prepareEmbed exposes the candidate to the compiler and remembers a changed input until the build commits.
+func (p *preparedCandidate) prepareEmbed(path string) error {
+	current, err := readFileSnapshot(path)
+	if err != nil || current.equal(p.candidates.openAPI) {
+		return err
+	}
+	if err := writeFileSnapshot(path, p.candidates.openAPI); err != nil {
+		return err
+	}
+	p.embedPath, p.previousEmbed = path, current
+	return nil
+}
+
+// restoreEmbed restores the previous compiler input unless another writer has already replaced it.
+func (p *preparedCandidate) restoreEmbed() error {
+	if p.embedPath == "" {
+		return nil
+	}
+	current, err := readFileSnapshot(p.embedPath)
+	if err != nil || !current.equal(p.candidates.openAPI) {
+		return err
+	}
+	return writeFileSnapshot(p.embedPath, p.previousEmbed)
+}
+
 // Discard removes staged artifacts without changing the active generation and reports leaks callers may need to retry.
 func (p *preparedCandidate) Discard() (err error) {
 	if p.buildLock != nil {
 		defer func() {
-			err = errors.Join(err, p.buildLock.Release())
+			err = errors.Join(err, p.restoreEmbed(), p.buildLock.Release())
 			p.buildLock = nil
 		}()
 	}
