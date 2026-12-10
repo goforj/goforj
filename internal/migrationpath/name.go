@@ -1,4 +1,4 @@
-// Package migrationpath defines the filename identity shared by the maker and runner.
+// Package migrationpath maps migration history identities to their compiled Go source paths.
 package migrationpath
 
 import (
@@ -42,4 +42,27 @@ func Filename(id string) string {
 		return id + "_.go"
 	}
 	return id + ".go"
+}
+
+// Directory returns the Go import path below migrations for a logical stream.
+// A vendor ancestor rewrites imports, and a nested internal package excludes the root catalog.
+func Directory(app, connection string) string {
+	if app == "vendor" {
+		app = "vendor.migrations"
+	}
+	if connection == "internal" {
+		connection = "internal.migrations"
+	}
+	return app + "/" + connection
+}
+
+// Stream recovers the database identifiers used for history and backup fingerprints.
+func Stream(appDir, connectionDir string) (string, string) {
+	if appDir == "vendor.migrations" {
+		appDir = "vendor"
+	}
+	if connectionDir == "internal.migrations" {
+		connectionDir = "internal"
+	}
+	return appDir, connectionDir
 }

@@ -40,7 +40,7 @@ func Create(root, module, app, connection, id, typeName string) (string, error) 
 	if strings.HasSuffix(id, "_") {
 		return "", fmt.Errorf("migration name cannot end with an underscore")
 	}
-	dir := filepath.Join(root, app, connection)
+	dir := filepath.Join(root, filepath.FromSlash(migrationpath.Directory(app, connection)))
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return "", err
 	}
@@ -149,11 +149,17 @@ func syncCatalog(root, module, createdDir string) error {
 		}
 		rel = filepath.ToSlash(rel)
 		parts := strings.Split(rel, "/")
-		if len(parts) != 3 || !segment.MatchString(parts[0]) || !segment.MatchString(parts[1]) {
+		if len(parts) != 3 {
 			return fmt.Errorf("invalid migration path %s: place the file under migrations/<app>/<connection>/", rel)
 		}
-		app, conn := parts[0], parts[1]
-		dir := filepath.ToSlash(filepath.Dir(rel))
+		app, conn := migrationpath.Stream(parts[0], parts[1])
+		if !segment.MatchString(app) || !segment.MatchString(conn) {
+			return fmt.Errorf("invalid migration stream directory %s", rel)
+		}
+		dir := parts[0] + "/" + parts[1]
+		if want := migrationpath.Directory(app, conn); dir != want {
+			return fmt.Errorf("move migrations/%s to migrations/%s so the catalog can import the stream", dir, want)
+		}
 		if ok {
 			typeName, err := migrationType(path)
 			if err != nil {
@@ -168,7 +174,7 @@ func syncCatalog(root, module, createdDir string) error {
 			alias := streamAlias(app, conn, usedAliases)
 			usedAliases[alias] = true
 			imports[dir] = alias
-			entries = append(entries, fmt.Sprintf("%q: &%s.Migrations,", dir, alias))
+			entries = append(entries, fmt.Sprintf("%q: &%s.Migrations,", app+"/"+conn, alias))
 		}
 		return nil
 	})

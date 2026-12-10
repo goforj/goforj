@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/schema/migrationfile"
+	"github.com/goforj/goforj/internal/migrationpath"
 )
 
 // MigrationNames returns the ordered migration identities in a project directory.
@@ -21,7 +21,7 @@ func MigrationNames(root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		id, typed := migrationfile.ID(entry.Name())
+		id, typed := migrationpath.ID(entry.Name())
 		if entry.IsDir() || !typed {
 			return nil
 		}
@@ -30,6 +30,10 @@ func MigrationNames(root string) ([]string, error) {
 			return err
 		}
 		rel = filepath.ToSlash(filepath.Join(filepath.Dir(rel), id))
+		if parts := strings.Split(rel, "/"); len(parts) == 3 {
+			app, connection := migrationpath.Stream(parts[0], parts[1])
+			rel = app + "/" + connection + "/" + id
+		}
 		if strings.HasPrefix(rel, "app/") {
 			rel = strings.TrimPrefix(strings.TrimPrefix(rel, "app/"), "default/")
 		}

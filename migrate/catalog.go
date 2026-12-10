@@ -88,7 +88,7 @@ func (catalog Catalog) Select(stream Stream) ([]Change, error) {
 				return nil, fmt.Errorf("duplicate migration %s in %s/%s", id, app, conn)
 			}
 			names[id] = true
-			selected = append(selected, Typed(owner, connection, id, directory+"/"+file, migration))
+			selected = append(selected, Typed(owner, connection, id, migrationpath.Directory(owner, connection)+"/"+file, migration))
 		}
 	}
 	sort.Slice(selected, func(i, j int) bool { return selected[i].name < selected[j].name })

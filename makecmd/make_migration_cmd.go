@@ -8,6 +8,7 @@ import (
 	"github.com/goforj/console"
 	"github.com/goforj/str/v2"
 
+	"github.com/goforj/goforj/internal/migrationpath"
 	"github.com/goforj/goforj/makecmd/internal/maker"
 	"github.com/goforj/goforj/schema/migrationfile"
 )
@@ -105,7 +106,7 @@ func (c *MigrationCmd) remove() error {
 	if !maker.AppNameIsSafe(connName) || !maker.AppNameIsSafe(maker.ActiveAppName()) {
 		return fmt.Errorf("invalid migration stream %s/%s", maker.ActiveAppName(), connName)
 	}
-	migrationsDir := filepath.Join("migrations", maker.ActiveAppName(), connName)
+	migrationsDir := filepath.Join("migrations", filepath.FromSlash(migrationpath.Directory(maker.ActiveAppName(), connName)))
 
 	module, err := getGoModuleName()
 	if err != nil {

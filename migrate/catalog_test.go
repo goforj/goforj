@@ -173,3 +173,21 @@ func TestNegativeStepPreservesHistory(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+// TestReservedStreamSourcePath keeps stored ownership independent of Go import restrictions.
+func TestReservedStreamSourcePath(t *testing.T) {
+	const file = "2026_01_01_000001_add_status.go"
+	catalog := Catalog{"vendor/internal": {file: addStatus{}}}
+	streams := catalog.ForApp("vendor")
+	if len(streams) != 1 || streams[0].DatabaseConnection != "vendor_internal" {
+		t.Fatal(streams)
+	}
+	changes, err := catalog.Select(streams[0])
+	if err != nil || len(changes) != 1 {
+		t.Fatal(changes, err)
+	}
+	change := changes[0]
+	if change.app != "vendor" || change.connection != "internal" || change.path != "vendor.migrations/internal.migrations/"+file {
+		t.Fatal(change)
+	}
+}

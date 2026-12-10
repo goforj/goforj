@@ -358,3 +358,26 @@ func TestCreateBeforeDatabaseSetupRejectsDuplicateTypes(t *testing.T) {
 		t.Fatal("catalog created before database setup", err)
 	}
 }
+
+// TestSyncRejectsUnimportableStreams directs hand-ported sources to the correct directory.
+func TestSyncRejectsUnimportableStreams(t *testing.T) {
+	for _, tc := range []struct{ dir, want string }{
+		{"vendor/default", "vendor.migrations/default"},
+		{"billing/internal", "billing/internal.migrations"},
+	} {
+		root := t.TempDir()
+		if err := os.WriteFile(filepath.Join(root, "migrations.go"), nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(root, tc.dir)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, streamFile), nil, 0644); err != nil {
+			t.Fatal(err)
+		}
+		if err := Sync(root, "example.com/app"); err == nil || !strings.Contains(err.Error(), "to migrations/"+tc.want) {
+			t.Fatalf("sync %s: %v", tc.dir, err)
+		}
+	}
+}

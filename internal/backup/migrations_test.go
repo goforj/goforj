@@ -38,3 +38,20 @@ func TestTypedBackupIdentitySurvivesStreamRelocation(t *testing.T) {
 		}
 	}
 }
+
+// TestReservedStreamBackupIdentity keeps backup fingerprints compatible with pre-upgrade stream names.
+func TestReservedStreamBackupIdentity(t *testing.T) {
+	root := t.TempDir()
+	const id = "2026_01_01_000001_add_status"
+	dir := filepath.Join(root, "migrations", "vendor.migrations", "internal.migrations")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, id+".go"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	names, err := MigrationNames(root)
+	if err != nil || len(names) != 1 || names[0] != "vendor/internal/"+id {
+		t.Fatal(names, err)
+	}
+}
