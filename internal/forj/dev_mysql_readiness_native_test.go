@@ -33,7 +33,7 @@ func TestNativeMySQLAuthenticatedReadiness(t *testing.T) {
 		{"mariadb", "10.11", "mariadb:10.11.19@sha256:0d0945c57f75b3a3b9ebe71aedaaad005fa5305054e8fca3d2e42a8c92b43b5e", "mariadb", "MARIADB"},
 		{"mariadb", "11.4", "mariadb:11.4.13@sha256:250e1609e93c0e6aecf64bfbab2d84d5e89d2481540fe77447ff6c855c3b1873", "mariadb", "MARIADB"},
 		{"mariadb", "11.8", "mariadb:11.8.9@sha256:f16d7a344413e519dff518f27bdb221388f84b0d274c97c4fb5f2cb0dc1b34fa", "mariadb", "MARIADB"},
-		{"mariadb", "12.3", "mariadb:12.3.3@sha256:dd9b303aed4f4890ed09f766d8ca9ddfd176c0c6f6267feff53b3192ec65a979", "mariadb", "MARIADB"},
+		{"mariadb", "12.3", "mariadb:12.3.4@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba", "mariadb", "MARIADB"},
 		{"mariadb", "13.0", "mariadb:13.0.2@sha256:0e4bb0f339feba125d1154fbacd36c16ec8518f52e44e1f82ecec7d6771caf39", "mariadb", "MARIADB"},
 		{"mysql", "5.7", "mysql:5.7@sha256:4bc6bc963e6d8443453676cae56536f4b8156d78bae03c0145cbe47c2aad73bb", "mysql", "MYSQL"},
 		{"mysql", "8.0", "mysql:8.0@sha256:7dcddc01f13bab2f15cde676d44d01f61fc9f99fe7785e86196dfc07d358ae2b", "mysql", "MYSQL"},
