@@ -21,6 +21,31 @@ Go module build metadata identifies a released CLI. Run `forj --version` to veri
 
 Advance `GoForjConfigVersion` in [`version/version.go`](../../version/version.go) when a generated Project layout or configuration change requires a migration in existing Projects. Verify the stamp in a fresh Project under `/tmp`. Document the migration and its verification steps in [UPGRADING.md](../../UPGRADING.md), then put the notes under the release heading when tagging.
 
+### Publish the short CLI install path
+
+Publish the framework tag first. Both installers use the same `cmd/forj/main.go`. Package that entry point from the released commit in a detached worktree so that the GitHub install path stays part of the root module on `main`.
+
+From the framework repository, set `release` to the published tag. Use the Go version declared in that release's root `go.mod`.
+
+```sh
+checkout=$(mktemp -d)
+git worktree add --detach "$checkout/cli" "$release"
+(
+  set -e
+  cd "$checkout/cli/cmd/forj"
+  export GOWORK=off
+  go mod init goforj.dev/forj
+  go get "github.com/goforj/goforj/cli@$release"
+  go mod tidy
+  go build -mod=readonly -o "$checkout/forj" .
+  git add -- go.mod go.sum
+  git commit -m "chore: package forj $release"
+  git tag "cmd/forj/$release"
+)
+```
+
+Review the packaging commit and confirm its only changes are `cmd/forj/go.mod` and `cmd/forj/go.sum`. Push the package tag with `git push origin "refs/tags/cmd/forj/$release"`. The docs site serves the matching Go discovery tag at `/forj?go-get=1`. Install each path at the published version and verify that both binaries report the framework release with `forj --version`.
+
 ## Main Smoke Target
 
 During recent work, the common local target has been:
