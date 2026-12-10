@@ -28,6 +28,7 @@ import (
 	_ "github.com/goforj/goforj/lighthouse/cacheview"
 	_ "github.com/goforj/goforj/lighthouse/scheduleview"
 	_ "github.com/goforj/goforj/lighthouse/storageview"
+	_ "github.com/goforj/goforj/lighthouse/telemetry"
 	_ "github.com/goforj/goforj/lighthouseui"
 	_ "github.com/goforj/goforj/makecmd"
 	_ "github.com/goforj/goforj/project/resource"
