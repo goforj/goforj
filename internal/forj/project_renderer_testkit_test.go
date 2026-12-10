@@ -35,7 +35,7 @@ func TestRenderAppTestkitPreservesOwnerFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(testHTTPClientPath))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, legacyTestHTTPDir)); !os.IsNotExist(err) {
 		t.Fatalf("App-specific render touched the shared test client: %v", err)
 	}
 	path := filepath.Join(root, "internal", "testing", customer.Name, "app_generated.go")
@@ -74,7 +74,7 @@ func TestRenderAppTestkitPreservesOwnerFiles(t *testing.T) {
 	if err := renderer.renderAppTestkit(defaultApp); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(testHTTPClientPath))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, legacyTestHTTPDir)); !os.IsNotExist(err) {
 		t.Fatalf("unused shared test client was retained: %v", err)
 	}
 	const ownerSource = "package customerportalapp\n"
@@ -159,6 +159,7 @@ func TestAppTestkitClientUpgrade(t *testing.T) {
 		{name: "renamed generator", source: "generate.go", content: []byte("package main\n\nfunc New() {}\n"), shared: true},
 		{name: "platform API", source: "custom_windows.go", content: []byte("package testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n")},
 		{name: "split API", source: "custom_client.go", content: []byte("package testhttp\n\ntype Client struct{}\n"), companion: "package testhttp\n\nfunc New() *Client { return nil }\n"},
+		{name: "forwarded API", source: "custom.go", content: []byte("package testhttp\nimport shared \"github.com/goforj/goforj/testing/testhttp\"\ntype Client = shared.Client\nvar New = shared.New\n")},
 		{name: "constructor method", content: []byte("package testhttp\n\ntype Client struct{}\nfunc (*Client) New() {}\n"), shared: true},
 		{name: "client only", content: []byte("package testhttp\n\ntype Client struct{}\n"), shared: true},
 		{name: "constructor only", content: []byte("package testhttp\n\nfunc New() {}\n"), shared: true},

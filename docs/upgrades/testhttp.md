@@ -18,6 +18,8 @@ go build ./...
 
 Run the tests in any nested App modules as well. Check that the supported App facades import the framework client. Render once more and confirm the old directory stays absent. Include its removal and the import updates in the upgrade commit.
 
+If a handler inspects incoming requests, the shared client now passes the path and query in `r.RequestURI`, just as an HTTP server does. For `Get("/items?page=2")`, that value is `/items?page=2`. Use `r.Host` for the host and `r.TLS` to check for HTTPS.
+
 ## Keep custom client behavior
 
 The renderer keeps using the local package when its production sources declare both `Client` and `New`, including declarations split across files. Keep that package if your tests depend on custom behavior. Rendering leaves its files alone.

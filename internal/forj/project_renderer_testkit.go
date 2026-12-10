@@ -10,7 +10,7 @@ import (
 	"github.com/goforj/goforj/project"
 )
 
-const testHTTPClientPath = "internal/testhttp/client.go"
+const legacyTestHTTPDir = "internal/testhttp"
 
 // supportsAppTestkit limits generation to API Apps whose framework dependencies run locally.
 func supportsAppTestkit(config *project.Config, app project.App) bool {
@@ -30,7 +30,7 @@ func supportsAppTestkit(config *project.Config, app project.App) bool {
 
 // legacyTestHTTPClient retains owner APIs even when their implementation moves out of the original generated filename.
 func (w projectRenderWorkspace) legacyTestHTTPClient() (bool, error) {
-	declarations, err := w.localPackageDeclarations(filepath.Dir(testHTTPClientPath))
+	declarations, err := w.localPackageDeclarations(legacyTestHTTPDir)
 	if err != nil {
 		return false, err
 	}
