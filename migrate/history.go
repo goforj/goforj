@@ -24,19 +24,29 @@ func (migrationRecord) TableName() string {
 	return "migrations"
 }
 
+// historyTable keeps SQLite bookkeeping in the database that persists after the session closes.
+func historyTable(db *gorm.DB) string {
+	if db.Dialector.Name() == "sqlite" {
+		return "main.migrations"
+	}
+	return "migrations"
+}
+
 // ensureMigrationsTable creates the migration table and adds app metadata columns for older databases.
 func ensureMigrationsTable(dbConn *gorm.DB) error {
 	driver := dbConn.Dialector.Name()
-	ddl := ""
-	switch driver {
-	case "postgres":
+	if driver == "postgres" || driver == "sqlite" {
 		exists, err := hasHistory(dbConn)
 		if err != nil {
 			return err
 		}
 		if exists {
-			return upgradePostgresHistory(dbConn)
+			return upgradeHistory(dbConn)
 		}
+	}
+	var ddl string
+	switch driver {
+	case "postgres":
 		ddl = `
 CREATE TABLE IF NOT EXISTS migrations (
 	id BIGSERIAL PRIMARY KEY,
@@ -48,7 +58,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 );`
 	case "sqlite":
 		ddl = `
-CREATE TABLE IF NOT EXISTS migrations (
+CREATE TABLE IF NOT EXISTS main.migrations (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	name TEXT NOT NULL UNIQUE,
 	app TEXT NOT NULL DEFAULT 'app',
@@ -70,7 +80,7 @@ CREATE TABLE IF NOT EXISTS migrations (
 	if err := dbConn.Exec(ddl).Error; err != nil {
 		return fmt.Errorf("failed to create migrations table: %w", err)
 	}
-	if driver == "postgres" {
+	if driver != "mysql" {
 		return nil
 	}
 	if err := ensureMigrationColumn(dbConn, "app"); err != nil {
@@ -86,18 +96,22 @@ CREATE TABLE IF NOT EXISTS migrations (
 	return nil
 }
 
-// upgradePostgresHistory upgrades the same visible relation that preview and history writes use.
-// CREATE TABLE IF NOT EXISTS would create a shadow table when history lives later on the search path.
-func upgradePostgresHistory(db *gorm.DB) error {
-	const query = `SELECT col FROM unnest(ARRAY['app', 'connection', 'source_path']) AS col
+// upgradeHistory adds metadata to the same table the runner uses for preview and history writes.
+func upgradeHistory(db *gorm.DB) error {
+	query := `SELECT col FROM unnest(ARRAY['app', 'connection', 'source_path']) AS col
 WHERE NOT EXISTS (SELECT 1 FROM pg_attribute
                   WHERE attrelid = 'migrations'::regclass AND attname = col AND NOT attisdropped)`
+	if db.Dialector.Name() == "sqlite" {
+		query = `WITH metadata(col) AS (VALUES ('app'), ('connection'), ('source_path'))
+SELECT col FROM metadata WHERE NOT EXISTS (
+    SELECT 1 FROM pragma_table_info('migrations', 'main') WHERE name = col COLLATE NOCASE)`
+	}
 	var missing []string
 	if err := db.Raw(query).Scan(&missing).Error; err != nil {
 		return err
 	}
 	for _, column := range missing {
-		if err := db.Migrator().AddColumn(&migrationRecord{}, column); err != nil {
+		if err := db.Exec("ALTER TABLE " + historyTable(db) + " ADD COLUMN " + column + " TEXT").Error; err != nil {
 			return fmt.Errorf("failed to add migrations.%s: %w", column, err)
 		}
 	}
@@ -166,7 +180,7 @@ func pendingChanges(db *gorm.DB, changes []Change, opts Options) ([]plannedChang
 				fields = "id, name, to_jsonb(migrations)->>'app' AS app, to_jsonb(migrations)->>'connection' AS connection"
 			}
 		}
-		if err := db.Table("migrations").Select(fields).Order("id DESC").Scan(&history).Error; err != nil {
+		if err := db.Table(historyTable(db)).Select(fields).Order("id DESC").Scan(&history).Error; err != nil {
 			return nil, err
 		}
 	}

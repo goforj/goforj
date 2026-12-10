@@ -340,3 +340,44 @@ func TestSQLiteDropIndexUsesOwningTable(t *testing.T) {
 		t.Fatal(rows, err)
 	}
 }
+
+// TestSQLiteHistoryUsesMain keeps a temporary staging table from shadowing durable migration history.
+func TestSQLiteHistoryUsesMain(t *testing.T) {
+	for _, legacy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("legacy=%t", legacy), func(t *testing.T) {
+			db := parentFixture(t, true)
+			if legacy {
+				if err := db.Exec("CREATE TABLE main.migrations (id INTEGER PRIMARY KEY, name TEXT UNIQUE, applied_at DATETIME)").Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := db.Exec("CREATE TEMP TABLE migrations (payload TEXT)").Error; err != nil {
+				t.Fatal(err)
+			}
+			change := []Change{Typed("app", "default", "record_parent", "", sqliteStatement("INSERT INTO parent VALUES (23)"))}
+			for _, tc := range []struct {
+				options Options
+				count   int
+			}{
+				{Options{Preview: true}, 1},
+				{Options{}, 1},
+				{Options{Preview: true}, 0},
+				{Options{}, 0},
+				{Options{Rollback: true}, 1},
+			} {
+				got, err := Run(t.Context(), db, change, tc.options)
+				if err != nil || len(got) != tc.count {
+					t.Fatalf("Run(%+v) returned %v, %v", tc.options, got, err)
+				}
+			}
+			var rows int
+			if err := db.Raw("SELECT count(*) FROM main.migrations").Row().Scan(&rows); err != nil || rows != 0 {
+				t.Fatal(rows, err)
+			}
+			var columns int
+			if err := db.Raw("SELECT count(*) FROM pragma_table_info('migrations', 'temp')").Row().Scan(&columns); err != nil || columns != 1 {
+				t.Fatal(columns, err)
+			}
+		})
+	}
+}

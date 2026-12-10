@@ -155,6 +155,36 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		run(t, changes, migrate.Options{})
 		run(t, changes, migrate.Options{Rollback: true})
 	})
+	t.Run("caller_connection", func(t *testing.T) {
+		edit := change{"read_staging", func(s *schema.Editor) { s.SQL("INSERT INTO migration_staging VALUES (23)") }, func(s *schema.Editor) { s.Noop() }}
+		group := []migrate.Change{edit.registered()}
+		err := db.Connection(func(conn *gorm.DB) error {
+			if err := conn.Exec("CREATE TEMPORARY TABLE migration_staging (id INTEGER)").Error; err != nil {
+				return err
+			}
+			if _, err := migrate.Run(t.Context(), conn, group, migrate.Options{}); err != nil {
+				return err
+			}
+			return conn.Exec("DROP TABLE migration_staging").Error
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Transaction(func(tx *gorm.DB) error {
+			_, err := migrate.Run(t.Context(), tx, group, migrate.Options{Rollback: true})
+			if err == nil || !strings.Contains(err.Error(), "outside the caller's transaction") {
+				return fmt.Errorf("rollback inside a caller transaction returned %v", err)
+			}
+			preview, err := migrate.Run(t.Context(), tx, group, migrate.Options{Preview: true, Rollback: true})
+			if err == nil && len(preview) != 1 {
+				return fmt.Errorf("expected one rollback in preview, got %v", preview)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		run(t, group, migrate.Options{Rollback: true})
+	})
 	t.Run("demo", func(t *testing.T) {
 		var demo []migrate.Change
 		for i, migration := range []schema.Migration{

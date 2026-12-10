@@ -10,6 +10,7 @@ import (
 
 	"github.com/goforj/goforj/schema"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Options controls the direction, preview and maximum number of changes on one connection.
@@ -28,42 +29,47 @@ type Result struct {
 }
 
 // Run executes an already ordered migration stream on the resolved connection.
+// A pinned connection keeps its session settings. Inside a caller-owned transaction only previews are supported.
 func Run(ctx context.Context, db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 	if opts.Step < 0 {
 		return nil, fmt.Errorf("migration step must be nonnegative, got %d", opts.Step)
 	}
 	db = db.WithContext(ctx)
-	if opts.Preview {
-		if db.Dialector.Name() != "sqlite" {
+	switch db.Statement.ConnPool.(type) {
+	case *sql.Conn:
+		return runOnConnection(db, changes, opts)
+	case gorm.TxCommitter:
+		if opts.Preview {
 			return run(db, changes, opts)
 		}
-		switch db.Statement.ConnPool.(type) {
-		case *sql.Conn, gorm.TxCommitter:
-			return run(db, changes, opts)
-		}
+		return nil, errors.New("run migrations outside the caller's transaction so the runner can manage commits and locks")
 	}
 	var results []Result
 	err := db.Connection(func(conn *gorm.DB) error {
-		if opts.Preview {
-			// SQLite temporary objects and database attachments belong to the physical connection.
-			var err error
-			results, err = run(conn, changes, opts)
+		var err error
+		results, err = runOnConnection(conn, changes, opts)
+		return err
+	})
+	return results, err
+}
+
+// runOnConnection keeps catalog lookups, execution, and history on the same database session.
+func runOnConnection(conn *gorm.DB, changes []Change, opts Options) ([]Result, error) {
+	if opts.Preview {
+		return run(conn, changes, opts)
+	}
+	conn = conn.Session(&gorm.Session{SkipDefaultTransaction: true})
+	if conn.Dialector.Name() == "sqlite" {
+		return runSQLite(conn, changes, opts)
+	}
+	var results []Result
+	err := locked(conn, func(conn *gorm.DB) error {
+		if err := ensureMigrationsTable(conn); err != nil {
 			return err
 		}
-		conn = conn.Session(&gorm.Session{SkipDefaultTransaction: true})
-		if conn.Dialector.Name() == "sqlite" {
-			var err error
-			results, err = runSQLite(conn, changes, opts)
-			return err
-		}
-		return locked(conn, func(conn *gorm.DB) error {
-			if err := ensureMigrationsTable(conn); err != nil {
-				return err
-			}
-			var err error
-			results, err = run(conn, changes, opts)
-			return err
-		})
+		var err error
+		results, err = run(conn, changes, opts)
+		return err
 	})
 	return results, err
 }
@@ -104,7 +110,7 @@ func hasHistory(db *gorm.DB) (bool, error) {
 	case "mysql":
 		return mysqlTableExists(db, "migrations")
 	case "sqlite":
-		query = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='migrations')"
+		query = "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='migrations' COLLATE NOCASE)"
 	default:
 		return false, fmt.Errorf("unsupported migration driver %q", db.Dialector.Name())
 	}
@@ -196,7 +202,7 @@ func applyStatements(db *gorm.DB, plan schema.Plan, start, end int) error {
 // recordHistory requires exactly one history row to change after a successful migration direction.
 func recordHistory(db *gorm.DB, c plannedChange, down bool) error {
 	if down {
-		deleted := db.Exec("DELETE FROM migrations WHERE id = ?", c.historyID)
+		deleted := db.Exec("DELETE FROM "+historyTable(db)+" WHERE id = ?", c.historyID)
 		if deleted.Error != nil {
 			return deleted.Error
 		}
@@ -205,7 +211,9 @@ func recordHistory(db *gorm.DB, c plannedChange, down bool) error {
 		}
 		return nil
 	}
-	inserted := db.Table("migrations").Create(&migrationRecord{Name: c.name, App: c.app, Connection: c.connection, SourcePath: c.path, AppliedAt: time.Now().UTC()})
+	// SQLite's GORM driver reads the target from the INSERT clause when the table is qualified.
+	target := clause.Insert{Table: clause.Table{Name: historyTable(db)}}
+	inserted := db.Clauses(target).Create(&migrationRecord{Name: c.name, App: c.app, Connection: c.connection, SourcePath: c.path, AppliedAt: time.Now().UTC()})
 	if inserted.Error != nil {
 		return inserted.Error
 	}
