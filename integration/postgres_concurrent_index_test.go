@@ -116,6 +116,32 @@ func testPostgresConcurrentIndex(t *testing.T, shared *gorm.DB) {
 	count(history, 0)
 	count("SELECT COUNT(*) FROM pg_index WHERE indexrelid=to_regclass('online_case.online_idx')", 1)
 
+	// Ordinary drops must resolve the same owning table, including after earlier operations in a direction.
+	ordinary := change{"ordinary_index", func(s *schema.Editor) {
+		s.Index("online_orders", "online_idx", "sequence")
+	}, func(s *schema.Editor) {
+		s.SQL("SELECT 1")
+		s.DropIndex("online_orders", "online_idx")
+	}}
+	online := changes
+	changes = []migrate.Change{ordinary.registered()}
+	run(up, "")
+	preview = run(migrate.Options{Preview: true, Rollback: true}, "")
+	if len(preview) != 1 || len(preview[0].Statements) != 2 || preview[0].Statements[1] != `DROP INDEX "online_store"."online_idx"` {
+		t.Fatal(preview)
+	}
+	run(down, "")
+	count(valid, 0)
+	count("SELECT COUNT(*) FROM pg_index WHERE indexrelid=to_regclass('online_case.online_idx')", 1)
+	exec("CREATE TABLE online_store.other_table (id int)")
+	exec("CREATE INDEX online_idx ON online_store.other_table (id)")
+	changes = []migrate.Change{change{"wrong_owner", func(s *schema.Editor) { s.DropIndex("online_orders", "online_idx") }, nil}.registered()}
+	run(up, "does not belong")
+	count("SELECT COUNT(*) FROM pg_index WHERE indexrelid=to_regclass('online_store.online_idx')", 1)
+	count("SELECT COUNT(*) FROM migrations WHERE name='wrong_owner'", 0)
+	exec("DROP TABLE online_store.other_table")
+	changes = online
+
 	for _, definition := range []string{
 		`CREATE INDEX online_idx ON online_orders ("Customer",sequence)`,
 		`CREATE UNIQUE INDEX online_idx ON online_orders (sequence,"Customer")`,

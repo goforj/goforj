@@ -267,3 +267,76 @@ func TestSQLiteCompilesOnceAcrossModeSwitches(t *testing.T) {
 		}
 	}
 }
+
+// sqliteIndexDrop exercises an ordinary drop inside the SQLite rebuild transaction.
+type sqliteIndexDrop struct{ table string }
+
+// Up defers ownership resolution until the transaction that actually executes the drop.
+func (m sqliteIndexDrop) Up(s *schema.Editor) {
+	s.SQL("PRAGMA foreign_keys = OFF")
+	s.SQL("SELECT 1")
+	s.DropIndex(m.table, "idx_account")
+	s.SQL("PRAGMA foreign_keys = ON")
+}
+
+// Down keeps the fixture independent of database-specific index creation syntax.
+func (m sqliteIndexDrop) Down(s *schema.Editor) { s.Noop() }
+
+// TestSQLiteDropIndexUsesOwningTable verifies temp precedence, attached aliases, and history on error.
+func TestSQLiteDropIndexUsesOwningTable(t *testing.T) {
+	db := parentFixture(t, true)
+	for _, stmt := range []string{
+		"CREATE TEMP TABLE unrelated(account_id INT)",
+		"CREATE INDEX temp.idx_account ON unrelated(account_id)",
+		`ATTACH ':memory:' AS "shop?""db"`,
+		`CREATE TABLE "shop?""db".Invoices(account_id INT)`,
+		`CREATE INDEX "shop?""db".idx_account ON Invoices(account_id)`,
+		"CREATE TABLE another_table(account_id INT)",
+		"CREATE TABLE local_owner(account_id INT)",
+		"CREATE INDEX main.idx_account ON local_owner(account_id)",
+	} {
+		if err := db.Exec(stmt).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := Typed("app", "default", "drop_index", "", sqliteIndexDrop{table: "invoices"})
+	preview, err := Run(t.Context(), db, []Change{m}, Options{Preview: true})
+	if err != nil || len(preview) != 1 || len(preview[0].Statements) != 4 || preview[0].Statements[2] != `DROP INDEX "shop?""db"."idx_account"` {
+		t.Fatal(preview, err)
+	}
+	// The caller may already hold the pool's only connection or an open transaction.
+	for _, pinned := range []func(func(*gorm.DB) error) error{db.Connection, func(fn func(*gorm.DB) error) error { return db.Transaction(fn) }} {
+		err := pinned(func(conn *gorm.DB) error {
+			_, err := Run(t.Context(), conn, []Change{m}, Options{Preview: true})
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Run(t.Context(), db, []Change{m}, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		catalog string
+		want    int
+	}{
+		{"main.sqlite_schema", 1}, {"temp.sqlite_schema", 1}, {`"shop?""db".sqlite_schema`, 0},
+	} {
+		var got int
+		err := db.Raw("SELECT count(*) FROM " + tc.catalog + " WHERE name='idx_account'").Row().Scan(&got)
+		if err != nil || got != tc.want {
+			t.Fatal(tc.catalog, got, err)
+		}
+	}
+	for _, table := range []string{"another_table", "missing_table"} {
+		bad := Typed("app", "default", "wrong_owner", "", sqliteIndexDrop{table: table})
+		if _, err := Run(t.Context(), db, []Change{m, bad}, Options{}); err == nil {
+			t.Fatalf("accepted drop on %s", table)
+		}
+	}
+	var rows int
+	if err := db.Raw("SELECT count(*) FROM migrations WHERE name='wrong_owner'").Row().Scan(&rows); err != nil || rows != 0 {
+		t.Fatal(rows, err)
+	}
+}

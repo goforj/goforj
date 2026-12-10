@@ -3,6 +3,7 @@ package migrate
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
@@ -33,10 +34,22 @@ func Run(ctx context.Context, db *gorm.DB, changes []Change, opts Options) ([]Re
 	}
 	db = db.WithContext(ctx)
 	if opts.Preview {
-		return run(db, changes, opts)
+		if db.Dialector.Name() != "sqlite" {
+			return run(db, changes, opts)
+		}
+		switch db.Statement.ConnPool.(type) {
+		case *sql.Conn, gorm.TxCommitter:
+			return run(db, changes, opts)
+		}
 	}
 	var results []Result
 	err := db.Connection(func(conn *gorm.DB) error {
+		if opts.Preview {
+			// SQLite temporary objects and database attachments belong to the physical connection.
+			var err error
+			results, err = run(conn, changes, opts)
+			return err
+		}
 		conn = conn.Session(&gorm.Session{SkipDefaultTransaction: true})
 		if conn.Dialector.Name() == "sqlite" {
 			var err error
@@ -129,17 +142,20 @@ func run(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 				return results, fmt.Errorf("migration %s: %w", change.name, err)
 			}
 		}
-		if opts.Preview && plan.ConcurrentIndex != nil && plan.ConcurrentIndex.Drop {
-			sql, err := previewConcurrentDrop(db, *plan.ConcurrentIndex, plan.Statements[0])
-			if err != nil {
-				return results, fmt.Errorf("migration %s: %w", change.name, err)
+		if opts.Preview {
+			for i := range plan.Statements {
+				target, dropsIndex := plan.IndexDrops[i]
+				if !dropsIndex {
+					continue
+				}
+				statement, err := resolveIndexDrop(db, target, plan.ConcurrentIndex != nil, true)
+				if err != nil {
+					return results, fmt.Errorf("migration %s: %w", change.name, err)
+				}
+				plan.Statements[i] = statement
 			}
-			plan.Statements[0] = sql
-		}
-		if !opts.Preview {
-			if err := execute(db, change, plan, opts.Rollback); err != nil {
-				return results, fmt.Errorf("migration %s: %w", change.name, err)
-			}
+		} else if err := execute(db, change, plan, opts.Rollback); err != nil {
+			return results, fmt.Errorf("migration %s: %w", change.name, err)
 		}
 		results = append(results, Result{Name: change.name, Statements: plan.Statements})
 	}
@@ -159,41 +175,53 @@ func (c plannedChange) compile(driver string, down bool) (schema.Plan, error) {
 	return plan, nil
 }
 
-// execute commits history with transactional DDL and guards MySQL against replay after implicit commits.
+// applyStatements resolves table-owned index names at the point of execution, after preceding DDL.
+func applyStatements(db *gorm.DB, plan schema.Plan, start, end int) error {
+	for i := start; i < end; i++ {
+		statement := plan.Statements[i]
+		if target, ok := plan.IndexDrops[i]; ok {
+			resolved, err := resolveIndexDrop(db, target, false, false)
+			if err != nil {
+				return fmt.Errorf("statement %d of %d: %w", i-start+1, end-start, err)
+			}
+			statement = resolved
+		}
+		if err := db.Exec(statement).Error; err != nil {
+			return fmt.Errorf("statement %d of %d: %w", i-start+1, end-start, err)
+		}
+	}
+	return nil
+}
+
+// recordHistory requires exactly one history row to change after a successful migration direction.
+func recordHistory(db *gorm.DB, c plannedChange, down bool) error {
+	if down {
+		deleted := db.Exec("DELETE FROM migrations WHERE id = ?", c.historyID)
+		if deleted.Error != nil {
+			return deleted.Error
+		}
+		if deleted.RowsAffected != 1 {
+			return fmt.Errorf("history entry disappeared for %s/%s/%s", c.app, c.connection, c.name)
+		}
+		return nil
+	}
+	inserted := db.Table("migrations").Create(&migrationRecord{Name: c.name, App: c.app, Connection: c.connection, SourcePath: c.path, AppliedAt: time.Now().UTC()})
+	if inserted.Error != nil {
+		return inserted.Error
+	}
+	if inserted.RowsAffected != 1 {
+		return fmt.Errorf("history insert for %s/%s/%s affected %d rows", c.app, c.connection, c.name, inserted.RowsAffected)
+	}
+	return nil
+}
+
+// execute commits PostgreSQL history with ordinary DDL and guards against replay after implicit commits.
 func execute(db *gorm.DB, c plannedChange, plan schema.Plan, down bool) error {
-	apply := func(db *gorm.DB) error {
-		for i, stmt := range plan.Statements {
-			if err := db.Exec(stmt).Error; err != nil {
-				return fmt.Errorf("statement %d of %d: %w", i+1, len(plan.Statements), err)
-			}
-		}
-		return nil
-	}
-	record := func(db *gorm.DB) error {
-		if down {
-			deleted := db.Exec("DELETE FROM migrations WHERE id = ?", c.historyID)
-			if deleted.Error != nil {
-				return deleted.Error
-			}
-			if deleted.RowsAffected != 1 {
-				return fmt.Errorf("history entry disappeared for %s/%s/%s", c.app, c.connection, c.name)
-			}
-			return nil
-		}
-		inserted := db.Table("migrations").Create(&migrationRecord{Name: c.name, App: c.app, Connection: c.connection, SourcePath: c.path, AppliedAt: time.Now().UTC()})
-		if inserted.Error != nil {
-			return inserted.Error
-		}
-		if inserted.RowsAffected != 1 {
-			return fmt.Errorf("history insert for %s/%s/%s affected %d rows", c.app, c.connection, c.name, inserted.RowsAffected)
-		}
-		return nil
-	}
 	fn := func(db *gorm.DB) error {
-		if err := apply(db); err != nil {
+		if err := applyStatements(db, plan, 0, len(plan.Statements)); err != nil {
 			return err
 		}
-		return record(db)
+		return recordHistory(db, c, down)
 	}
 	switch db.Dialector.Name() {
 	case "postgres":
@@ -201,7 +229,7 @@ func execute(db *gorm.DB, c plannedChange, plan schema.Plan, down bool) error {
 			if err := applyConcurrentIndex(db, *plan.ConcurrentIndex, plan.Statements[0]); err != nil {
 				return err
 			}
-			return record(db)
+			return recordHistory(db, c, down)
 		}
 		return db.Transaction(fn)
 	case "mysql":
@@ -212,11 +240,11 @@ func execute(db *gorm.DB, c plannedChange, plan schema.Plan, down bool) error {
 		if err := db.Exec("INSERT INTO migration_attempts (name,direction) VALUES (?,?)", c.name, dir).Error; err != nil {
 			return fmt.Errorf("cannot start %s: inspect migration_attempts and reconcile previous DDL before retry: %w", dir, err)
 		}
-		if err := apply(db); err != nil {
+		if err := applyStatements(db, plan, 0, len(plan.Statements)); err != nil {
 			return fmt.Errorf("inspect completed statements and migration_attempts before retry: %w", err)
 		}
 		return db.Transaction(func(tx *gorm.DB) error {
-			if err := record(tx); err != nil {
+			if err := recordHistory(tx, c, down); err != nil {
 				return fmt.Errorf("history write after %d completed statements: %w", len(plan.Statements), err)
 			}
 			return tx.Exec("DELETE FROM migration_attempts WHERE name = ?", c.name).Error

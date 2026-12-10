@@ -55,16 +55,3 @@ WHERE tbl.oid = quote_ident(?::text)::regclass`
 	}
 	return nil
 }
-
-// previewConcurrentDrop shows the same qualified target as execution when the table exists.
-// A preceding pending change can create the table, so a fresh preview can only show the logical name.
-func previewConcurrentDrop(db *gorm.DB, index schema.ConcurrentIndex, fallback string) (string, error) {
-	const query = `SELECT COALESCE((
-    SELECT format('DROP INDEX CONCURRENTLY %I.%I', ns.nspname, ?::text)
-    FROM pg_class tbl JOIN pg_namespace ns ON ns.oid = tbl.relnamespace
-    WHERE tbl.oid = to_regclass(quote_ident(?::text))
-), ?::text)`
-	var statement string
-	err := db.Raw(query, index.Name, index.Table, fallback).Row().Scan(&statement)
-	return statement, err
-}

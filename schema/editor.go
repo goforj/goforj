@@ -151,6 +151,7 @@ func (s *Editor) UniqueIndex(table, name string, columns ...string) IndexChange 
 }
 
 // DropIndex removes a named index from its table on every supported database.
+// The runner uses the owning table to resolve same-named indexes in different schemas.
 // On PostgreSQL, call Concurrently to keep the table writable.
 func (s *Editor) DropIndex(table, name string) IndexChange {
 	return s.index("dropIndex", table, name, nil)
@@ -182,6 +183,13 @@ func Statements(driver string, direction func(*Editor)) ([]string, error) {
 type Plan struct {
 	Statements      []string
 	ConcurrentIndex *ConcurrentIndex
+	// IndexDrops maps statement positions to the owning tables on engines whose DROP INDEX syntax omits the table.
+	IndexDrops map[int]IndexTarget
+}
+
+// IndexTarget identifies a named index within its declared table's namespace.
+type IndexTarget struct {
+	Table, Name string
 }
 
 // ConcurrentIndex identifies the PostgreSQL index to reconcile before recording history.
@@ -229,6 +237,12 @@ func Compile(driver string, direction func(*Editor)) (Plan, error) {
 		sql, err := s.render(step)
 		if err != nil {
 			return Plan{}, fmt.Errorf("operation %d: %w", i+1, err)
+		}
+		if step.kind == "dropIndex" && s.dialect != "mysql" {
+			if plan.IndexDrops == nil {
+				plan.IndexDrops = make(map[int]IndexTarget)
+			}
+			plan.IndexDrops[i] = IndexTarget{Table: step.table, Name: step.name}
 		}
 		plan.Statements = append(plan.Statements, sql)
 	}

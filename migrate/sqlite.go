@@ -18,7 +18,8 @@ import (
 func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 	var results []Result
 	rebuild := false
-	var next *Result
+	var next *schema.Plan
+	var nextName string
 	for {
 		var batch []Result
 		previous := next
@@ -33,38 +34,40 @@ func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 				return err
 			}
 			for _, change := range pending {
-				var result Result
-				if previous != nil && previous.Name == change.name {
-					// Reuse only the SQL. The locked history read supplies the current rollback ID.
-					result = *previous
+				var plan schema.Plan
+				if previous != nil && nextName == change.name {
+					// Reuse only the compiled direction. The locked history read supplies the current rollback ID.
+					plan = *previous
 				} else {
-					plan, err := change.compile("sqlite", opts.Rollback)
+					plan, err = change.compile("sqlite", opts.Rollback)
 					if err != nil {
 						return err
 					}
-					result = Result{Name: change.name, Statements: plan.Statements}
 				}
-				needsRebuild, err := sqliteRebuild(result.Statements)
+				needsRebuild, err := sqliteRebuild(plan.Statements)
 				if err != nil {
-					return fmt.Errorf("migration %s: %w", result.Name, err)
+					return fmt.Errorf("migration %s: %w", change.name, err)
 				}
 				if needsRebuild != rebuild {
-					next = &result
+					next, nextName = &plan, change.name
 					break
 				}
-				statements := result.Statements
+				start, end := 0, len(plan.Statements)
 				if rebuild {
-					statements = statements[1 : len(statements)-1]
+					start, end = 1, end-1
 				}
-				if err := execute(db, change, schema.Plan{Statements: statements}, opts.Rollback); err != nil {
-					return fmt.Errorf("migration %s: %w", result.Name, err)
+				if err := applyStatements(db, plan, start, end); err != nil {
+					return fmt.Errorf("migration %s: %w", change.name, err)
+				}
+				if err := recordHistory(db, change, opts.Rollback); err != nil {
+					return fmt.Errorf("migration %s: %w", change.name, err)
 				}
 				if rebuild {
 					if err := checkSQLiteForeignKeys(db); err != nil {
-						return fmt.Errorf("migration %s: %w", result.Name, err)
+						return fmt.Errorf("migration %s: %w", change.name, err)
 					}
 				}
-				batch = append(batch, result)
+				batch = append(batch, Result{Name: change.name, Statements: plan.Statements})
 			}
 			return nil
 		})
