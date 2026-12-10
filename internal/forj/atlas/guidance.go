@@ -4,17 +4,18 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"github.com/goforj/goforj/atlas"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
-	"github.com/goforj/atlas/agents"
-	"github.com/goforj/atlas/config"
-	"github.com/goforj/atlas/files"
-	"github.com/goforj/atlas/guidelines"
-	"github.com/goforj/atlas/install"
+	"github.com/goforj/goforj/atlas/agents"
+	"github.com/goforj/goforj/atlas/config"
+	"github.com/goforj/goforj/atlas/files"
+	"github.com/goforj/goforj/atlas/guidelines"
+	"github.com/goforj/goforj/atlas/install"
 	"github.com/goforj/goforj/project"
 	"gopkg.in/yaml.v3"
 )
@@ -182,7 +183,7 @@ func reconcileAgentGuidanceTargets(root string, selection project.AgentGuidance,
 
 // composeProjectGuidance adds GoForj's upgrade entry point to the shared Atlas baseline.
 func composeProjectGuidance(root string) string {
-	return strings.TrimRight(guidelines.Compose(Project(root)), "\n") + "\n\n## Upgrading GoForj\n\n" +
+	return strings.TrimRight(guidelines.Compose(atlas.Project(root)), "\n") + "\n\n## Upgrading GoForj\n\n" +
 		"For a framework upgrade, use `.ai/skills/upgrading-goforj/SKILL.md` if present, or follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading). " +
 		"Start by inspecting the Project with the target CLI's `forj render --plan`.\n"
 }

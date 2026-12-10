@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/atlas/eval"
+	"github.com/goforj/goforj/atlas/eval"
 	"github.com/goforj/goforj/internal/scenarios"
 )
 

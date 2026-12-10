@@ -3,7 +3,7 @@ package atlas
 import (
 	"context"
 
-	"github.com/goforj/atlas/agents"
+	"github.com/goforj/goforj/atlas/agents"
 )
 
 // AgentOption describes one local AI agent GoForj can configure.

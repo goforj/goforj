@@ -3,17 +3,17 @@ package atlas
 import (
 	"context"
 	"errors"
+	"github.com/goforj/goforj/atlas"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/goforj/atlas/diagnostics"
-	atlasproject "github.com/goforj/atlas/project"
-	"github.com/goforj/atlas/skills"
-	"github.com/goforj/atlas/workflows"
-	"github.com/goforj/goforj/project"
+	"github.com/goforj/goforj/atlas/diagnostics"
+	atlasproject "github.com/goforj/goforj/atlas/project"
+	"github.com/goforj/goforj/atlas/skills"
+	"github.com/goforj/goforj/atlas/workflows"
 )
 
 func TestProjectUsesGoForjConfig(t *testing.T) {
@@ -37,7 +37,7 @@ render:
 	writeFile(t, filepath.Join(root, "cmd", "marketplace", "main.go"), "package main\n")
 	writeFile(t, filepath.Join(root, "app", "marketplace", "routes.go"), "package marketplace\n")
 
-	project := Project(root)
+	project := atlas.Project(root)
 	if project.Name != "demo" {
 		t.Fatalf("project name = %q", project.Name)
 	}
@@ -83,7 +83,7 @@ apps:
 	writeFile(t, filepath.Join(root, "app", "worker", "commands.go"), "package workerapp\n")
 	writeFile(t, filepath.Join(root, ".env"), "QUEUE_DRIVER=redis\n")
 
-	discovered := Project(root)
+	discovered := atlas.Project(root)
 	if !containsString(discovered.Components, "jobs") || !containsString(discovered.Components, "database-postgres") {
 		t.Fatalf("project component envelope = %#v", discovered.Components)
 	}
@@ -125,7 +125,7 @@ render:
     jobs: true
 `)
 
-	discovered := Project(root)
+	discovered := atlas.Project(root)
 	if discovered.QueueDriver == "nats" {
 		t.Fatal("Atlas treated legacy queue_driver YAML as active deployment state")
 	}
@@ -170,7 +170,7 @@ func ProvideRoutes() {
 	writeFile(t, filepath.Join(root, "app", "commands.go"), "package app\n\ntype Commands struct {\n\tHealthCmd cmd.HealthCmd `cmd:\"\"`\n}\n")
 	writeFile(t, filepath.Join(root, "app", "schedules.go"), "package app\n\nfunc (r *ScheduleRegistry) Register() {\n\ts.Daily().Name(\"reports:daily\")\n}\n")
 
-	inventory := Inventory(root)
+	inventory := atlas.Inventory(root)
 	if !containsString(inventory.Queues, "reports") || !containsString(inventory.Caches, "sessions") ||
 		!containsString(inventory.Disks, "public") || !containsString(inventory.EventBuses, "audit") {
 		t.Fatalf("inventory resources = queues %#v caches %#v disks %#v events %#v", inventory.Queues, inventory.Caches, inventory.Disks, inventory.EventBuses)
@@ -206,7 +206,7 @@ render:
 `)
 	writeFile(t, filepath.Join(root, ".env"), "CACHE_SESSIONS_DRIVER=redis\nEVENTS_AUDIT_DRIVER=redis\n")
 
-	inventory := Inventory(root)
+	inventory := atlas.Inventory(root)
 	if len(inventory.Caches) != 0 {
 		t.Fatalf("stale Cache env resurrected Atlas caches: %#v", inventory.Caches)
 	}
@@ -229,7 +229,7 @@ apps:
 `)
 	writeFile(t, filepath.Join(root, ".env"), "CACHE_REPORTS_DRIVER=memory\nEVENTS_AUDIT_DRIVER=inproc\n")
 
-	inventory := Inventory(root)
+	inventory := atlas.Inventory(root)
 	if !containsString(inventory.Caches, "reports") {
 		t.Fatalf("named Cache App did not expose Atlas caches: %#v", inventory.Caches)
 	}
@@ -249,7 +249,7 @@ render:
 `)
 	writeFile(t, filepath.Join(root, ".env"), "STORAGE_PUBLIC_DRIVER=s3\n")
 
-	inventory := Inventory(root)
+	inventory := atlas.Inventory(root)
 	if len(inventory.Disks) != 0 {
 		t.Fatalf("stale Storage env resurrected Atlas disks: %#v", inventory.Disks)
 	}
@@ -272,7 +272,7 @@ apps:
 `)
 	writeFile(t, filepath.Join(root, ".env"), "STORAGE_PUBLIC_DRIVER=local\n")
 
-	inventory := Inventory(root)
+	inventory := atlas.Inventory(root)
 	if !containsString(inventory.Disks, "public") {
 		t.Fatalf("named Storage App did not expose Atlas disks: %#v", inventory.Disks)
 	}
@@ -300,7 +300,7 @@ QUEUE_REPORTS_DRIVER=redis
 WORKER_QUEUE_EMAILS_DRIVER=redis
 `)
 
-	inventory := Inventory(root)
+	inventory := atlas.Inventory(root)
 	if len(inventory.Queues) != 0 {
 		t.Fatalf("stale Queue env resurrected Atlas queues: %#v", inventory.Queues)
 	}
@@ -332,7 +332,7 @@ API_QUEUE_EXPORTS_DRIVER=redis
 WORKER_QUEUE_EMAILS_DRIVER=redis
 `)
 
-	inventory := Inventory(root)
+	inventory := atlas.Inventory(root)
 	if len(inventory.Queues) != 3 {
 		t.Fatalf("named Jobs App queues = %#v, want exactly default, emails, and reports", inventory.Queues)
 	}
@@ -343,34 +343,6 @@ WORKER_QUEUE_EMAILS_DRIVER=redis
 	}
 	if containsString(inventory.Queues, "exports") {
 		t.Fatalf("disabled API App Queue overlay leaked into Atlas inventory: %#v", inventory.Queues)
-	}
-}
-
-// TestMetricsMetadataKeepsJobsProjectionAppLocal verifies Jobs counters are advertised only for participating Apps.
-func TestMetricsMetadataKeepsJobsProjectionAppLocal(t *testing.T) {
-	config := &project.Config{
-		Render: project.RenderConfig{Components: project.Components{
-			CLI: true, WebAPI: true, Metrics: true, Cache: true,
-		}},
-		Apps: map[string]project.AppConfig{
-			"worker": {Components: project.Components{CLI: true, Jobs: true}},
-		},
-	}
-	metadata := metricsMetadata([]atlasproject.App{
-		{Name: project.DefaultAppName, Default: true},
-		{Name: "worker"},
-	}, config, nil)
-	if counters := metadata["app/http"].Counters; containsString(counters, "queue_jobs_total") {
-		t.Fatalf("default App advertised Jobs counters without Jobs: %#v", counters)
-	}
-	if counters := metadata["app/http"].Counters; !containsString(counters, "cache_operations_total") {
-		t.Fatalf("default App omitted its Cache counters: %#v", counters)
-	}
-	if counters := metadata["worker/jobs"].Counters; !containsString(counters, "queue_jobs_total") {
-		t.Fatalf("worker App omitted its Jobs counters: %#v", counters)
-	}
-	if counters := metadata["worker/jobs"].Counters; containsString(counters, "cache_operations_total") {
-		t.Fatalf("worker App advertised Cache counters without Cache: %#v", counters)
 	}
 }
 
@@ -395,7 +367,7 @@ METRICS_API_PORT=19100
 	writeFile(t, filepath.Join(root, "cmd", "app", "main.go"), "package main\n")
 	writeFile(t, filepath.Join(root, "app", "routes.go"), "package app\n")
 
-	provider := Diagnostics(root)
+	provider := atlas.Diagnostics(root)
 	connections, err := provider.DatabaseConnections(t.Context())
 	if err != nil {
 		t.Fatalf("database connections: %v", err)

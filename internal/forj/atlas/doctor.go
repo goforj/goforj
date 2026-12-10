@@ -3,9 +3,10 @@ package atlas
 import (
 	"context"
 	"fmt"
+	"github.com/goforj/goforj/atlas"
 	"os"
 
-	"github.com/goforj/atlas/install"
+	"github.com/goforj/goforj/atlas/install"
 )
 
 // DoctorCmd reports local Atlas install health.
@@ -28,7 +29,7 @@ func (c *DoctorCmd) Run() error {
 	ctx := context.Background()
 	status, err := install.Status(ctx, install.StatusOptions{
 		Root:    ".",
-		Project: Project("."),
+		Project: atlas.Project("."),
 	})
 	if err != nil {
 		return err

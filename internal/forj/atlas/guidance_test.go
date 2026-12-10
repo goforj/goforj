@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/atlas/agents"
-	"github.com/goforj/atlas/config"
-	"github.com/goforj/atlas/files"
-	"github.com/goforj/atlas/install"
+	"github.com/goforj/goforj/atlas/agents"
+	"github.com/goforj/goforj/atlas/config"
+	"github.com/goforj/goforj/atlas/files"
+	"github.com/goforj/goforj/atlas/install"
 	"github.com/goforj/goforj/project"
 )
 

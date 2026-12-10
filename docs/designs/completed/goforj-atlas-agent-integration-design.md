@@ -16,11 +16,7 @@ The working GoForj name remains `Atlas`.
 ## Reference material
 
 - Local GoForj MCP design: `docs/designs/completed/go-mcp-server-design.md`
-- Implementation spec: `goforj/atlas` repository `IMPLEMENTATION.md`
-
-The implementation spec in `github.com/goforj/atlas` is the execution source of
-truth. This design explains the product and architecture; the Atlas repo spec
-tracks phases, package layout, acceptance tests, and continuation state.
+- Current implementation and contributor guide: [Atlas](../../../atlas/README.md)
 
 ## Core recommendation
 

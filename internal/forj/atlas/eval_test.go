@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/atlas/eval"
+	"github.com/goforj/goforj/atlas/eval"
 	"github.com/goforj/goforj/internal/forj/atlaseval"
 	"github.com/goforj/goforj/internal/scenarios"
 	"github.com/goforj/goforj/project"
@@ -1722,7 +1722,7 @@ func TestEvaluationRuntimeIdentityRecordsReconstructableComponents(t *testing.T)
 	if err != nil {
 		t.Fatalf("evaluationRuntimeIdentity(): %v", err)
 	}
-	if identity.Framework.Module != "github.com/goforj/goforj" || identity.Framework.Version == "" || identity.Supervisor.Module != "github.com/goforj/atlas" || identity.Supervisor.Version == "" {
+	if identity.Framework.Module != "github.com/goforj/goforj" || identity.Framework.Version == "" || identity.Supervisor != identity.Framework {
 		t.Fatalf("runtime identity is incomplete: %#v", identity)
 	}
 	if identity.Framework.Commit != version.Commit || !identity.Framework.Dirty {

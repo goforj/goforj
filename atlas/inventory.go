@@ -9,10 +9,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/atlas/diagnostics"
-	"github.com/goforj/atlas/mcp"
-	atlasproject "github.com/goforj/atlas/project"
-	"github.com/goforj/atlas/workflows"
+	"github.com/goforj/goforj/atlas/diagnostics"
+	"github.com/goforj/goforj/atlas/mcp"
+	atlasproject "github.com/goforj/goforj/atlas/project"
+	"github.com/goforj/goforj/atlas/workflows"
 	"github.com/goforj/goforj/internal/forj/resources"
 	"github.com/goforj/goforj/project"
 )

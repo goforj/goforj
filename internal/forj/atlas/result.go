@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/goforj/atlas/install"
+	"github.com/goforj/goforj/atlas/install"
 )
 
 // printResult writes a compact summary of files touched by Atlas.

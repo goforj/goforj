@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/atlas/install"
+	"github.com/goforj/goforj/atlas/install"
 )
 
 // TestProbeMCPReportsMissingExecutable covers the configured command lookup failure.

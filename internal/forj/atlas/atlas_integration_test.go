@@ -3,11 +3,12 @@
 package atlas
 
 import (
+	"github.com/goforj/goforj/atlas"
 	"os"
 	"path/filepath"
 	"testing"
 
-	atlasmcp "github.com/goforj/atlas/mcp"
+	atlasmcp "github.com/goforj/goforj/atlas/mcp"
 	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
 )
@@ -73,12 +74,12 @@ EVENTS_AUDIT_DRIVER=inproc
 		t.Fatalf("rendered app missing: %v", err)
 	}
 
-	project := Project(root)
+	project := atlas.Project(root)
 	if project.FrontendKit != "vue" || !containsApp(project.Apps, "app") {
 		t.Fatalf("project = %#v", project)
 	}
 
-	inventory := Inventory(root)
+	inventory := atlas.Inventory(root)
 	if !containsString(inventory.Routes["app"], "group /api/v1") {
 		t.Fatalf("routes = %#v", inventory.Routes)
 	}
@@ -89,7 +90,7 @@ EVENTS_AUDIT_DRIVER=inproc
 		t.Fatalf("inventory = %#v", inventory)
 	}
 
-	diagnostics := Diagnostics(root)
+	diagnostics := atlas.Diagnostics(root)
 	connections, err := diagnostics.DatabaseConnections(t.Context())
 	if err != nil {
 		t.Fatalf("database connections: %v", err)

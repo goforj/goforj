@@ -6,22 +6,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/goforj/goforj/atlas"
 	"io"
 	"os"
 	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 	"unicode"
 
-	"github.com/goforj/atlas/agents"
-	"github.com/goforj/atlas/eval"
-	"github.com/goforj/atlas/skills"
+	"github.com/goforj/goforj/atlas/agents"
+	"github.com/goforj/goforj/atlas/eval"
+	"github.com/goforj/goforj/atlas/skills"
 	"github.com/goforj/goforj/internal/forj/atlaseval"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/version"
@@ -1321,44 +1321,22 @@ func evaluationRuntimeIdentity(tools evaluationTools) (eval.RuntimeIdentity, err
 	if err != nil {
 		return eval.RuntimeIdentity{}, err
 	}
+	// Both roles ship in the same module and are built from the same source.
+	source := eval.SoftwareIdentity{
+		Module:  "github.com/goforj/goforj",
+		Version: frameworkVersion,
+		Commit:  frameworkCommit,
+		Dirty:   frameworkDirty,
+	}
 	return eval.RuntimeIdentity{
-		Supervisor: atlasSoftwareIdentity(),
-		Framework: eval.SoftwareIdentity{
-			Module:  "github.com/goforj/goforj",
-			Version: frameworkVersion,
-			Commit:  frameworkCommit,
-			Dirty:   frameworkDirty,
-		},
+		Supervisor:         source,
+		Framework:          source,
 		GoVersion:          tools.goVersion,
 		GoExecutableDigest: tools.goDigest,
 		GoRootDigest:       tools.goRootDigest,
 		GOOS:               runtime.GOOS,
 		GOARCH:             runtime.GOARCH,
 	}, nil
-}
-
-// atlasSoftwareIdentity reports the exact dependency selected into the current GoForj binary.
-func atlasSoftwareIdentity() eval.SoftwareIdentity {
-	identity := eval.SoftwareIdentity{Module: "github.com/goforj/atlas", Version: "unknown"}
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return identity
-	}
-	for _, dependency := range info.Deps {
-		if dependency.Path != identity.Module {
-			continue
-		}
-		identity.Version = dependency.Version
-		if dependency.Replace != nil {
-			replacement := dependency.Replace.Version
-			if replacement == "" {
-				replacement = "local"
-			}
-			identity.Version += " => " + replacement
-		}
-		return identity
-	}
-	return identity
 }
 
 // materializeEvaluationGuidance uses the production render setting and native guidance reconciliation path so evaluation treatments cannot drift from normal Projects.
@@ -1392,7 +1370,7 @@ func materializeEvaluationGuidance(ctx context.Context, prepared eval.PreparedPr
 		return eval.Guidance{}, err
 	}
 	if len(guidance.Skills) > 0 {
-		paths, err := skills.Write(skills.WriteOptions{Root: root, Agent: agents.Codex{}, Project: Project(root)})
+		paths, err := skills.Write(skills.WriteOptions{Root: root, Agent: agents.Codex{}, Project: atlas.Project(root)})
 		if err != nil {
 			return eval.Guidance{}, fmt.Errorf("write evaluation skills: %w", err)
 		}

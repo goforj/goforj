@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/goforj/atlas/skills"
+	"github.com/goforj/goforj/atlas/skills"
 )
 
 // ListSkillsCmd lists Atlas skills.

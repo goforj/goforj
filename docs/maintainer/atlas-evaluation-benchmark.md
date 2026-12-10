@@ -291,8 +291,7 @@ make eval-runner EVAL_RUNNER=/tmp/forj-eval
 go version -m /tmp/forj-eval
 ```
 
-Verify the expected Atlas module in that metadata before starting paid
-sessions. Then run the smallest adjacent treatment comparison that answers the
+Verify that the runner reports the expected GoForj revision with `/tmp/forj-eval --version` before starting paid sessions. GoForj builds the supervisor and the framework from that same revision. Then run the smallest adjacent treatment comparison that answers the
 question:
 
 ```sh

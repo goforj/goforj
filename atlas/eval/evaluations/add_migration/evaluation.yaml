@@ -1,0 +1,12 @@
+schema_version: 1
+id: add-migration
+summary: Scaffold a database migration pair for an App.
+suite: core
+task_kind: scaffold
+project_scenario: invoice-status-migration
+workflow: goforj-add-migration/v1
+verifier: add-migration/v1
+limits:
+  wall_time: 6m
+  commands: 35
+  shell_network: off

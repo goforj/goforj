@@ -2,8 +2,9 @@ package atlas
 
 import (
 	"context"
+	"github.com/goforj/goforj/atlas"
 
-	"github.com/goforj/atlas/install"
+	"github.com/goforj/goforj/atlas/install"
 )
 
 // UpdateCmd refreshes previously installed Atlas integration files.
@@ -33,7 +34,7 @@ func (c *UpdateCmd) Run() error {
 	ctx := context.Background()
 	request := install.HostRequest{
 		Root:          ".",
-		Project:       Project("."),
+		Project:       atlas.Project("."),
 		Agents:        c.Agent,
 		AllAgents:     c.AllAgents,
 		Discover:      c.Discover,
@@ -44,20 +45,16 @@ func (c *UpdateCmd) Run() error {
 		DryRun:        c.DryRun,
 	}
 	hostResult, err := install.NewHostUpdater().Update(ctx, request)
-	result := install.Result{Agents: hostResult.Agents, Files: hostResult.Files}
+	if err != nil {
+		return err
+	}
+	result, err := finishGuidance(".", hostResult, c.DryRun)
 	if err != nil {
 		return err
 	}
 	if c.DryRun {
-		result, err = includePlannedGuidance(".", result, hostResult.Guidance)
-		if err != nil {
-			return err
-		}
 		printResult("Would update Atlas", result)
 		return nil
-	}
-	if _, err := reconcileInstalledGuidance(".", hostResult.Guidance); err != nil {
-		return err
 	}
 	printResult("Updated Atlas", result)
 	printActivationHint(result)

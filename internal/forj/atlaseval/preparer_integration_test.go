@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/atlas/eval"
+	"github.com/goforj/goforj/atlas/eval"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/scenarios"
 	"github.com/goforj/goforj/internal/testkit"
