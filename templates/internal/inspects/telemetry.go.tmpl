@@ -641,7 +641,12 @@ func (m *Manager) Capturing(ctx context.Context) bool {
 
 // TracingEnabled skips span work when neither an external consumer nor active Lighthouse capture needs it.
 func (m *Manager) TracingEnabled() bool {
-	return m.tracing.enabled && (m.tracing.external || m.CaptureAllowed())
+	return m.TracingEnabledFor("")
+}
+
+// TracingEnabledFor preserves external tracing and checks the Lighthouse agent that owns this source.
+func (m *Manager) TracingEnabledFor(source runtime.Source) bool {
+	return m.tracing.enabled && (m.tracing.external || (m.Enabled() && m.captureAllowed(source.String())))
 }
 
 // executionStartOptions reuses immutable SDK options for the framework's bounded runtime roles.

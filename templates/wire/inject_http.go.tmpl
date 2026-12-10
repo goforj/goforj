@@ -4,6 +4,13 @@
 package wire
 
 import (
+{{- if .Components.Cache }}
+	"github.com/goforj/goforj/lighthouse/cacheview"
+{{- end }}
+{{- if .Components.Storage }}
+	"github.com/goforj/goforj/lighthouse/storageview"
+{{- end }}
+
 	"github.com/goforj/wire"
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 {{- if .Components.Feature }}
@@ -22,7 +29,7 @@ import (
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
-	"{{.GoModuleName}}/internal/lighthouse"
+	"github.com/goforj/goforj/lighthouse"
 	"{{.GoModuleName}}/internal/maintenance"
 {{- if .Components.Storage }}
 	"{{.GoModuleName}}/internal/resources/storages"
@@ -32,11 +39,7 @@ import (
 // httpServerSet is a wire set that provides the HTTP server and its routes.
 var httpServerSet = wire.NewSet(
 	{{.AppPackageName}}.ProvideRoutes,
-{{- if .Components.Cache }}
-	http.NewCachedLighthouseRuntime,
-{{- else }}
-	http.NewLighthouseRuntime,
-{{- end }}
+	provideHTTPLighthouse,
 	http.NewRouteListCmd,
 	http.NewRuntime,
 	http.NewServeCmd,
@@ -118,4 +121,26 @@ func provideReadinessChecks(
 	}
 {{- end }}
 	return checks
+}
+
+// provideHTTPLighthouse attaches only the resource browsers enabled for this App.
+func provideHTTPLighthouse(
+	agents *lighthouse.Agents,
+	server *http.Server,
+{{- if .Components.Cache }}
+	cache *caches.Manager,
+{{- end }}
+{{- if .Components.Storage }}
+	storage *storages.Manager,
+{{- end }}
+) *lighthouse.HTTPAgent {
+	return agents.HTTP(
+		lighthouse.Routes(server.GetRoutes),
+{{- if .Components.Cache }}
+		cacheview.Commands(cache),
+{{- end }}
+{{- if .Components.Storage }}
+		storageview.Commands(storage),
+{{- end }}
+	)
 }

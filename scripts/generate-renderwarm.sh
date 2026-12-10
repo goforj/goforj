@@ -144,7 +144,7 @@ generated_version_for_module() {
 
 override_version_for_module() {
   case "$1" in
-    github.com/goforj/goforj) echo "v0.45.6-0.20261209094404-199c0f19e420" ;;
+    github.com/goforj/goforj) echo "v0.45.6-0.20261210000113-adfa69599241" ;;
     google.golang.org/grpc) echo "v1.83.2" ;;
     github.com/andybalholm/brotli) echo "v1.2.7" ;;
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
@@ -253,7 +253,18 @@ done < "$go_files_file"
     | grep -Ev '^$' \
     | grep -E '^(charm\.land|github\.com|go\.opentelemetry\.io|golang\.org/x|gorm\.io|gopkg\.in)/[A-Za-z0-9._/~+-]+(/[A-Za-z0-9._/~+-]+)*$' \
     | grep -Ev '^github\.com/goforj/goforj(/|$)'
-  echo "github.com/goforj/goforj/makecmd"
+  # Framework import paths also occur in telemetry scope strings. Select actual import lines.
+  while IFS= read -r path; do
+    awk '
+      /^[[:space:]]*import[[:space:]]*\(/ { imports = 1 }
+      /^[[:space:]]*\)/ { imports = 0 }
+      imports || /^[[:space:]]*import[[:space:]]+/ {
+        if (match($0, /"github\.com\/goforj\/goforj\/[^"]+"/)) {
+          print substr($0, RSTART + 1, RLENGTH - 2)
+        }
+      }
+    ' "$path"
+  done < "$go_files_file" | grep -v '/internal/'
   # Feature managers are generated from Go source templates outside the .tmpl inventory.
   echo "github.com/goforj/feature"
   echo "github.com/fsnotify/fsnotify"

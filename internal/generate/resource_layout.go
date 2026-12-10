@@ -38,13 +38,17 @@ func ResourceArtifacts() []ResourceArtifact {
 	return append([]ResourceArtifact(nil), resourceArtifactCatalog()...)
 }
 
-// collectResourceArtifacts inventories the focused generators and active resource template sources.
+// collectResourceArtifacts includes both current outputs and retired files that legacy Projects can still migrate.
 func collectResourceArtifacts() []ResourceArtifact {
 	selection := GenerationSelection{
 		Feature: true, Search: true, Storage: true, Cache: true, Mail: true,
 		Notification: true, Queue: true, Events: true, Database: true,
 	}
-	var artifacts []ResourceArtifact
+	// Existing flat-layout Projects may still own these retired SQL helpers.
+	artifacts := []ResourceArtifact{
+		{Flat: "internal/database/fingerprinting.go", Namespaced: "internal/resources/database/fingerprinting.go"},
+		{Flat: "internal/database/fingerprinting_test.go", Namespaced: "internal/resources/database/fingerprinting_test.go"},
+	}
 	for _, canonical := range OutputPaths(selection) {
 		flat := legacyResourceArtifactPath(canonical)
 		if flat != canonical {

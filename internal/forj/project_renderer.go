@@ -37,7 +37,6 @@ import (
 	"github.com/goforj/goforj/internal/resourceenv"
 	"github.com/goforj/goforj/project"
 	"github.com/goforj/goforj/templates"
-	"github.com/goforj/goforj/version"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
@@ -203,6 +202,8 @@ type templateRenderConfig struct {
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
 	LocalKongHelp               bool
+	CustomLighthouseDashboard   bool
+	Fingerprint                 databaseFingerprintRenderValues
 	App                         project.App
 	AppEnvPrefix                string
 	AppPackageName              string
@@ -214,6 +215,14 @@ type templateRenderConfig struct {
 	IncludeRuntimeDefaults      bool
 	LegacyEventPipelineField    bool
 	LegacyEventPipelineProvider bool
+}
+
+// databaseFingerprintRenderValues keeps shared selectors explicit while preserving owner helper calls.
+type databaseFingerprintRenderValues struct {
+	Package      string
+	LocalSQL     bool
+	LocalLabel   bool
+	LocalInspect bool
 }
 
 type runtimeAppMetadata struct {
@@ -367,6 +376,9 @@ func (p *ProjectRenderer) beginRenderInvocation(root string) error {
 	}
 	if _, err := workspace.hasLocalKongHelp(); err != nil {
 		return fmt.Errorf("inspect local CLI help: %w", err)
+	}
+	if err := workspace.inspectLighthouseLayout(); err != nil {
+		return err
 	}
 	p.workspace = workspace
 	p.stats = &renderStats{}
@@ -663,7 +675,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/inspects/store_test.go.tmpl",
 				"internal/inspects/manager_test.go.tmpl",
 				"internal/inspects/manager_bench_test.go.tmpl",
-				"internal/lighthouse/project_config_patch.go.tmpl",
 			},
 			renderOnceTemplates: []string{
 				".gitignore.tmpl",
@@ -763,33 +774,15 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			},
 		},
 		{
-			title:   "Dev Console Components Rendering",
-			enabled: projectComponents.HasRuntime(),
-			templates: []string{
-				"internal/lighthouse/agent.go.tmpl",
-				"internal/lighthouse/cli.go.tmpl",
-				"internal/lighthouse/conn.go.tmpl",
-				"internal/lighthouse/conn_test.go.tmpl",
-				"internal/lighthouse/enable.go.tmpl",
-				"internal/lighthouse/hub.go.tmpl",
-				"internal/lighthouse/hub_test.go.tmpl",
-				"internal/lighthouse/inspects.go.tmpl",
-				"internal/lighthouse/inspects_test.go.tmpl",
-				"internal/lighthouse/log_hook.go.tmpl",
-				"internal/lighthouse/protocol.go.tmpl",
-				"internal/lighthouse/server.go.tmpl",
-				"internal/lighthouse/editor.go.tmpl",
-				"internal/lighthouse/ui.go.tmpl",
-			},
-			raw: []string{
-				"internal/lighthouse/ui/dist",
-			},
+			title:     "Lighthouse App bindings",
+			enabled:   projectComponents.HasRuntime(),
+			templates: []string{"internal/inspects/lighthouse.go.tmpl", "internal/logger/lighthouse.go.tmpl"},
 		},
 		{
 			title:   "Web API Components Rendering",
 			enabled: projectComponents.WebAPI || projectComponents.WebUI,
 			templates: []string{
-				"internal/http/lighthouse.go.tmpl",
+				"internal/http/lighthouse_mount.go.tmpl",
 				"internal/http/maintenance.go.tmpl",
 				"internal/http/maintenance_test.go.tmpl",
 				"internal/http/README.md.tmpl",
@@ -1079,10 +1072,8 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			enabled: projectComponents.HasDatabase(),
 			templates: append([]string{
 				"internal/resources/database/connections.go.tmpl",
-				"internal/resources/database/fingerprinting.go.tmpl",
 				"internal/resources/database/gorm_log_writer.go.tmpl",
 				"internal/resources/database/connections_test.go.tmpl",
-				"internal/resources/database/fingerprinting_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",
 				"internal/cmd/db_shell_cmd_test.go.tmpl",
 			}, func() []string {
@@ -1119,7 +1110,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Scheduler Components Rendering",
 			enabled: projectComponents.Scheduler,
 			templates: []string{
-				"internal/schedules/lighthouse.go.tmpl",
 				"internal/schedules/runtime.go.tmpl",
 				"internal/schedules/scheduler.go.tmpl",
 				"internal/schedules/scheduler_test.go.tmpl",
@@ -1148,11 +1138,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/resources/queues/README.md.tmpl",
 				"internal/jobs/example_hello_job.go.tmpl",
 				"internal/jobs/example_hello_job_cmd.go.tmpl",
-				"internal/jobs/benchmark_run_cmd.go.tmpl",
-				"internal/jobs/benchmark_system.go.tmpl",
-				"internal/jobs/lighthouse.go.tmpl",
-				"internal/jobs/lighthouse_benchmark.go.tmpl",
-				"internal/jobs/lighthouse_queue.go.tmpl",
 				"internal/jobs/runtime.go.tmpl",
 				"internal/jobs/worker.go.tmpl",
 				ingressJobTemplate,
@@ -1383,11 +1368,11 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		appConfigChanged = true
 		p.setAppDevRun(app.Name, opts.DevRunCommand)
 	}
-	upgradeMakers, err := p.requiresMakerUpgrade()
+	upgradeFramework, err := p.requiresFrameworkUpgrade()
 	if err != nil {
 		return err
 	}
-	fullRender := projectCapabilitiesChanged || upgradeMakers
+	fullRender := projectCapabilitiesChanged || upgradeFramework
 	launchers := []project.App{app}
 	if fullRender {
 		launchers = p.workspace.runtimeApps(p.config, app)
@@ -1468,8 +1453,8 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	return nil
 }
 
-// requiresMakerUpgrade recognizes existing modules that predate the import used by new Apps.
-func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
+// requiresFrameworkUpgrade refreshes dependency selections and legacy maker registrations before wiring new Apps.
+func (p *ProjectRenderer) requiresFrameworkUpgrade() (bool, error) {
 	// A Project may have updated its dependency (or replaced it locally) while its generated registration still uses local makers.
 	source, err := p.workspace.readFile("app", "root_cmd.go")
 	if err != nil && !os.IsNotExist(err) {
@@ -1486,7 +1471,7 @@ func (p *ProjectRenderer) requiresMakerUpgrade() (bool, error) {
 	if err != nil {
 		return false, p.workspace.logicalError(err)
 	}
-	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.MakerModuleMinimum})
+	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.FrameworkModuleMinimum})
 	return len(pending) != 0, p.workspace.logicalError(err)
 }
 
@@ -3318,10 +3303,6 @@ func (p *ProjectRenderer) syncCoreLibrariesInDir(dir string) error {
 		components = project.ProjectComponents(p.config)
 	}
 	modules := coredeps.SyncCoreLibraries(components)
-	// A published CLI and its rendered imports share the same module release.
-	if semver.IsValid(version.Version) && semver.Canonical(version.Version) == version.Version {
-		modules = append(modules, "github.com/goforj/goforj@"+version.Version)
-	}
 	if p.config != nil && p.config.Render.StarterKit == project.StarterKitTemplHTMX {
 		modules = append(modules, "github.com/a-h/templ@"+coredeps.MustVersionFor("github.com/a-h/templ"))
 	}
@@ -3884,9 +3865,9 @@ const (
 	frontendPlaceholderLogoName          = "goforj-logo.png"
 	frontendPlaceholderLogoTemplate      = "starter-kits/vue/frontend/public/goforj-logo.png"
 	frontendPlaceholderDarkMarkName      = "goforj-mark-dark.svg"
-	frontendPlaceholderDarkMarkTemplate  = "internal/lighthouse/ui/src/assets/goforj-mark-dark.svg"
+	frontendPlaceholderDarkMarkTemplate  = "frontend/placeholder/goforj-mark-dark.svg"
 	frontendPlaceholderLightMarkName     = "goforj-mark-light.svg"
-	frontendPlaceholderLightMarkTemplate = "internal/lighthouse/ui/src/assets/goforj-mark-light.svg"
+	frontendPlaceholderLightMarkTemplate = "frontend/placeholder/goforj-mark-light.svg"
 )
 
 var frontendPlaceholderAssets = []struct {
@@ -4149,6 +4130,21 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 			}
 			config.LocalKongHelp = localKongHelp
 		}
+		if tmpl == "internal/resources/database/metrics_logger.go.tmpl" || (tmpl == "internal/resources/database/connections_test.go.tmpl" && config.Components.Metrics) {
+			symbols, err := p.workspace.inspectLocalPackage("internal/resources/database", "database")
+			if err != nil {
+				return nil, fmt.Errorf("inspect local database helpers: %w", err)
+			}
+			config.Fingerprint = databaseFingerprintRenderValues{
+				LocalSQL:     symbols.production["fingerprintDBQuery"],
+				LocalLabel:   symbols.production["dbQueryShapeLabel"],
+				LocalInspect: symbols.production["dbQueryInspectShape"],
+			}
+			config.Fingerprint.Package = "fingerprint"
+			for symbols.reserved[config.Fingerprint.Package] {
+				config.Fingerprint.Package += "pkg"
+			}
+		}
 		config.ProjectComponents = project.ProjectComponents(config.Config)
 		applyDatabaseRenderCapabilities(&config.ProjectComponents, p.resources.plan)
 		resources, err := resourceRenderValuesForPlanWithConsumers(p.resources.plan, config.ProjectComponents, p.resources.serviceIntent, p.resources.serviceConsumers)
@@ -4186,6 +4182,7 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		StarterKit:                  starterKit,
 		ComponentLibrary:            appRenderComponentLibrary(config, app),
 		HelpFormat:                  helpFormat,
+		CustomLighthouseDashboard:   w.customLighthouseDashboard,
 		HelpFormatterFunc:           helpFormatterFunc(helpFormat),
 		HelpCommandFunc:             helpCommandFunc(helpFormat),
 		App:                         app,

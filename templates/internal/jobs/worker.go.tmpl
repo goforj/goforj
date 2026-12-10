@@ -53,7 +53,7 @@ func (s *Worker) StartWithContext(runCtx context.Context, queueNames ...string) 
 		runCtx = context.Background()
 	}
 
-	s.lighthouse.Start(runCtx)
+	s.lighthouse.Start(runCtx, s.logger)
 	managed, err := selectManagedQueues(s.queues, queueNames...)
 	if err != nil {
 		return err

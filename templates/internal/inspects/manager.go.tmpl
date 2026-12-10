@@ -453,7 +453,7 @@ func (m *Manager) SetCaptureGate(gate func() bool) {
 	if m == nil || gate == nil {
 		return
 	}
-	m.captureGate.Store(gate)
+	m.captureGate.Store(func(string) bool { return gate() })
 }
 
 func (m *Manager) publisherSnapshot() Publisher {
@@ -474,7 +474,8 @@ func (m *Manager) publishModeSnapshot() (Publisher, bool) {
 	return m.publisher, m.publishOnly
 }
 
-func (m *Manager) captureAllowed() bool {
+// captureAllowed preserves local capture until a publisher installs a subscription gate.
+func (m *Manager) captureAllowed(source string) bool {
 	if m == nil {
 		return false
 	}
@@ -482,16 +483,12 @@ func (m *Manager) captureAllowed() bool {
 	if raw == nil {
 		return true
 	}
-	gate, ok := raw.(func() bool)
-	if !ok || gate == nil {
-		return true
-	}
-	return gate()
+	return raw.(func(string) bool)(source)
 }
 
 // CaptureAllowed reports whether the manager would start a new inspect capture now.
 func (m *Manager) CaptureAllowed() bool {
-	return m.Enabled() && m.captureAllowed()
+	return m.Enabled() && m.captureAllowed("")
 }
 
 // WithInspectID annotates ctx with inspectID.
@@ -550,15 +547,15 @@ func (m *Manager) Begin(ctx context.Context, source runtime.Source, name string,
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if !m.TracingEnabled() {
-		return withoutInspectRecorder(ctx, runtime.SourceFromContext(ctx))
-	}
 	previousSource := runtime.SourceFromContext(ctx)
 	if source == "" {
 		source = previousSource
 	}
 	if source == "" {
 		source = runtime.SourceApp
+	}
+	if !m.TracingEnabledFor(source) {
+		return withoutInspectRecorder(ctx, previousSource)
 	}
 	name = normalizeInspectName(name)
 	ctx, span := m.tracing.tracer.Start(ctx, name, executionStartOptions(source)...)
@@ -571,7 +568,7 @@ func (m *Manager) Begin(ctx context.Context, source runtime.Source, name string,
 	inspectCtx.recorder = Recorder{
 		manager: m, inspectID: newInspectID(), span: span, spanContext: inspectCtx,
 	}
-	if m.Enabled() && m.captureAllowed() && m.shouldSample() && m.tryAcquireInflight() {
+	if m.Enabled() && m.captureAllowed(source.String()) && m.shouldSample() && m.tryAcquireInflight() {
 		inspectCtx.recorder.state = m.beginRecord(&inspectCtx.recorder, source, name, labels)
 		m.trackSpan(span.SpanContext(), &inspectCtx.recorder)
 	} else {
