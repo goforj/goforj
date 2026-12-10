@@ -41,13 +41,3 @@ func (Gemini) SkillsPath(root string) string { return filepath.Join(root, ".gemi
 func (Gemini) MCPConfigPath(root string) string {
 	return filepath.Join(root, ".gemini", "settings.json")
 }
-
-// WriteMCPConfig writes the Gemini MCP server configuration.
-func (g Gemini) WriteMCPConfig(_ context.Context, root string, server MCPServerConfig) error {
-	return writeJSONServer(g.MCPConfigPath(root), "mcpServers", server)
-}
-
-// RemoveMCPConfig removes Atlas's Gemini MCP server while preserving unrelated settings.
-func (g Gemini) RemoveMCPConfig(_ context.Context, root string, serverName string) error {
-	return removeJSONServer(g.MCPConfigPath(root), "mcpServers", serverName)
-}

@@ -44,3 +44,6 @@ func (p StaticProvider) Manifest(context.Context) (Manifest, error) {
 func (p StaticProvider) Documents(context.Context) ([]Document, error) {
 	return append([]Document(nil), p.Docs...), nil
 }
+
+// KnownRevision reports the revision supplied with the in-memory documents.
+func (p StaticProvider) KnownRevision() string { return p.DocsMeta.Revision }

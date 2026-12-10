@@ -104,20 +104,33 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 		return Result{}, err
 	}
 	result := Result{}
-	server := agents.DefaultMCPServerConfig(opts.Root)
+	for _, agent := range selected {
+		result.Agents = append(result.Agents, agent.Name())
+	}
+	guidance, err := planGuidance(opts.Root, projectConfig, frameworkGuidance(features.Guidelines), result.Agents)
+	if err != nil {
+		return Result{}, err
+	}
+	mcp, err := planLaunchers(opts.Root, selected, result.Agents, features.MCP, prior)
+	if err != nil {
+		return Result{}, err
+	}
 	previousSkills := []string{}
 	if prior != nil {
 		previousSkills = prior.Skills
 		for _, agent := range selected {
+			if !slices.Contains(prior.Agents, agent.Name()) {
+				continue
+			}
 			removed, err := removeAgentSurfaces(
-				ctx,
 				agent,
 				*prior,
 				agentRemovalOptions{
-					Root:   opts.Root,
-					MCP:    prior.Features.MCP && !features.MCP,
-					Skills: prior.Features.Skills && !features.Skills,
-					DryRun: opts.DryRun,
+					Root:      opts.Root,
+					MCP:       mcp[agent.Name()],
+					RemoveMCP: prior.Features.MCP && !features.MCP,
+					Skills:    prior.Features.Skills && !features.Skills,
+					DryRun:    opts.DryRun,
 				},
 			)
 			if err != nil {
@@ -128,10 +141,9 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 	}
 
 	for _, agent := range selected {
-		result.Agents = append(result.Agents, agent.Name())
 		if features.MCP {
 			if !opts.DryRun {
-				if err := agent.WriteMCPConfig(ctx, opts.Root, server); err != nil {
+				if err := mcp[agent.Name()].Apply(); err != nil {
 					return Result{}, err
 				}
 			}
@@ -175,11 +187,12 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 			if !ok {
 				continue
 			}
-			removed, err := removeAgentSurfaces(ctx, agent, *prior, agentRemovalOptions{
-				Root:   opts.Root,
-				MCP:    true,
-				Skills: true,
-				DryRun: opts.DryRun,
+			removed, err := removeAgentSurfaces(agent, *prior, agentRemovalOptions{
+				Root:      opts.Root,
+				MCP:       mcp[name],
+				RemoveMCP: prior.Features.MCP,
+				Skills:    prior.Features.Skills,
+				DryRun:    opts.DryRun,
 			})
 			if err != nil {
 				return Result{}, err
@@ -197,19 +210,44 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 		paths = enabledSurfacePaths(opts.Root, agent, cfg.Features, paths)
 		cfg.GeneratedFiles[agent.Name()] = existingRelativePaths(opts.Root, paths)
 	}
-	if !opts.DryRun {
-		if err := config.Save(opts.Root, cfg); err != nil {
-			return Result{}, err
+	result.Files = append(result.Files, config.FilePath(opts.Root))
+	applied, err := guidance.apply(opts.DryRun)
+	if err != nil {
+		return result, err
+	}
+	if opts.DryRun {
+		result.Files = append(result.Files, applied.Updated...)
+	} else if err := config.Save(opts.Root, cfg); err != nil {
+		return result, err
+	}
+	return result, nil
+}
+
+// planLaunchers validates every affected agent file before installation changes guidance, skills, or MCP configuration.
+func planLaunchers(root string, selected []agents.Agent, names []string, enabled bool, prior *config.Config) (map[string]agents.MCPConfigEdit, error) {
+	edits := make(map[string]agents.MCPConfigEdit)
+	toPlan := slices.Clone(selected)
+	if prior != nil {
+		for _, name := range prior.Agents {
+			if agent, ok := agents.ByName(name); ok && !slices.Contains(names, name) {
+				toPlan = append(toPlan, agent)
+			}
 		}
 	}
-	result.Files = append(result.Files, config.FilePath(opts.Root))
-
-	selection := frameworkGuidance(features.Guidelines)
-	guidance, err := applyGuidance(opts.Root, projectConfig, selection, result.Agents, opts.DryRun)
-	if opts.DryRun && err == nil {
-		result.Files = append(result.Files, guidance.Updated...)
+	for _, agent := range toPlan {
+		keep := slices.Contains(names, agent.Name())
+		install := keep && enabled
+		owned := prior != nil && prior.Features.MCP && slices.Contains(prior.Agents, agent.Name())
+		if !install && !owned {
+			continue
+		}
+		edit, err := agents.PlanMCPConfig(agent, root, agents.DefaultMCPServerConfig(), install)
+		if err != nil {
+			return nil, err
+		}
+		edits[agent.Name()] = edit
 	}
-	return result, err
+	return edits, nil
 }
 
 // selectAgents keeps non-interactive installs deterministic while still honoring existing project files.
@@ -225,7 +263,9 @@ func (i Installer) selectAgents(ctx context.Context, opts Options) ([]agents.Age
 			if !ok {
 				return nil, fmt.Errorf("unknown agent %q", name)
 			}
-			selected = append(selected, agent)
+			if !slices.ContainsFunc(selected, func(existing agents.Agent) bool { return existing.Name() == agent.Name() }) {
+				selected = append(selected, agent)
+			}
 		}
 		return selected, nil
 	}

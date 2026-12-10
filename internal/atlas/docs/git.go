@@ -132,7 +132,7 @@ func (p *GitProvider) sync(ctx context.Context) (string, string, error) {
 		}
 	}
 	if ref != "" {
-		if err := client.Checkout(ctx, cacheDir, ref); err != nil && !hasUsableDocs(cacheDir) {
+		if err := client.Checkout(ctx, cacheDir, ref); err != nil {
 			return "", "", err
 		}
 		if ref == DefaultRef {

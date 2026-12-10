@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +17,7 @@ func TestGeminiWriteMCPConfigPreservesExistingSettings(t *testing.T) {
 		t.Fatalf("write settings: %v", err)
 	}
 
-	err := Gemini{}.WriteMCPConfig(context.Background(), root, MCPServerConfig{
+	err := applyTestMCPConfig(Gemini{}, root, true, MCPServerConfig{
 		Name:    "goforj-atlas",
 		Command: "forj",
 		CWD:     root,
@@ -60,11 +59,10 @@ func TestJSONAdaptersPreserveUnrelatedMCPServers(t *testing.T) {
 				t.Fatalf("write fixture: %v", err)
 			}
 			server := MCPServerConfig{Name: "goforj-atlas", Command: "forj", CWD: "."}
-			if err := test.agent.WriteMCPConfig(context.Background(), root, server); err != nil {
+			if err := applyTestMCPConfig(test.agent, root, true, server); err != nil {
 				t.Fatalf("write MCP config: %v", err)
 			}
-			remover := test.agent.(MCPConfigRemover)
-			if err := remover.RemoveMCPConfig(context.Background(), root, server.Name); err != nil {
+			if err := applyTestMCPConfig(test.agent, root, false, server); err != nil {
 				t.Fatalf("remove MCP config: %v", err)
 			}
 			got := string(mustReadAgentFile(t, path))
@@ -91,14 +89,14 @@ func TestCodexMCPConfigPreservesUnrelatedTables(t *testing.T) {
 		t.Fatalf("write fixture: %v", err)
 	}
 	server := MCPServerConfig{Name: "goforj-atlas", Command: "forj", CWD: "."}
-	if err := (Codex{}).WriteMCPConfig(context.Background(), root, server); err != nil {
+	if err := applyTestMCPConfig(Codex{}, root, true, server); err != nil {
 		t.Fatalf("write MCP config: %v", err)
 	}
 	written := string(mustReadAgentFile(t, path))
 	if strings.Contains(written, "required = true") {
 		t.Fatalf("Codex MCP update retained the old startup requirement:\n%s", written)
 	}
-	if err := (Codex{}).RemoveMCPConfig(context.Background(), root, server.Name); err != nil {
+	if err := applyTestMCPConfig(Codex{}, root, false, server); err != nil {
 		t.Fatalf("remove MCP config: %v", err)
 	}
 	got := string(mustReadAgentFile(t, path))
@@ -120,4 +118,133 @@ func mustReadAgentFile(t *testing.T, path string) []byte {
 		t.Fatalf("read %s: %v", path, err)
 	}
 	return content
+}
+
+// applyTestMCPConfig exercises the same planning and publication steps used by the installer.
+func applyTestMCPConfig(agent Agent, root string, install bool, cfg MCPServerConfig) error {
+	edit, err := PlanMCPConfig(agent, root, cfg, install)
+	if err != nil {
+		return err
+	}
+	return edit.Apply()
+}
+
+// TestDoctorChecksNativeLauncher verifies registration, arguments and enabled state independently of file existence.
+func TestDoctorChecksNativeLauncher(t *testing.T) {
+	for _, agent := range Builtins() {
+		t.Run(agent.Name(), func(t *testing.T) {
+			root := t.TempDir()
+			cfg := DefaultMCPServerConfig()
+			path := agent.MCPConfigPath(root)
+			if ok, err := ProjectMCPConfigured(agent, root); err != nil || ok {
+				t.Fatalf("missing: %t, %v", ok, err)
+			}
+			if err := applyTestMCPConfig(agent, root, true, cfg); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := ProjectMCPConfigured(agent, root); err != nil || !ok {
+				t.Fatalf("installed: %t, %v", ok, err)
+			}
+			orig := string(mustReadAgentFile(t, path))
+			for _, bad := range []string{strings.Replace(orig, cfg.Name, "other", 1), strings.Replace(orig, "atlas:mcp", "atlas:doctor", 1), strings.Replace(orig, "\"forj\"", "\"unavailable\"", 1)} {
+				if err := os.WriteFile(path, []byte(bad), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := ProjectMCPConfigured(agent, root); err != nil || ok {
+					t.Fatalf("unregistered launcher: %t, %v", ok, err)
+				}
+			}
+			if agent.Name() == "codex" {
+				if err := os.WriteFile(path, []byte(orig+"enabled = false\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := ProjectMCPConfigured(agent, root); err != nil || ok {
+					t.Fatalf("disabled: %t, %v", ok, err)
+				}
+			}
+			if err := os.WriteFile(path, []byte("invalid !"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if ok, err := ProjectMCPConfigured(agent, root); ok || err == nil {
+				t.Fatalf("invalid: %t, %v", ok, err)
+			}
+		})
+	}
+}
+
+// TestMCPConfigUpdatesPreserveNativeValues exercises quoted TOML tables and full-size JSON numbers.
+func TestMCPConfigUpdatesPreserveNativeValues(t *testing.T) {
+	root := t.TempDir()
+	cfg := DefaultMCPServerConfig()
+	other := "[mcp_servers.other] # other server\ncommand = \"other\"\nnotes = \"\"\"\n[mcp_servers.goforj-atlas]\n\"\"\"\n"
+	fixture := "[mcp_servers.'goforj-atlas'] # managed\ncommand = \"old\"\n" + other
+	path := Codex{}.MCPConfigPath(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyTestMCPConfig(Codex{}, root, true, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyTestMCPConfig(Codex{}, root, false, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustReadAgentFile(t, path)); !strings.Contains(got, other) || strings.Contains(got, "old") {
+		t.Fatalf("unrelated table changed: %s", got)
+	}
+	path = Claude{}.MCPConfigPath(root)
+	original := "{\"limit\":9007199254740993}"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := applyTestMCPConfig(Claude{}, root, false, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(mustReadAgentFile(t, path)); got != original {
+		t.Fatalf("unowned config changed: %s", got)
+	}
+	if err := applyTestMCPConfig(Claude{}, root, true, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(mustReadAgentFile(t, path)), "9007199254740993") {
+		t.Fatal("lost integer precision")
+	}
+	for _, bad := range []string{"null", "{", "{\"mcpServers\":null}", "{\"mcpServers\":9}"} {
+		if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := applyTestMCPConfig(Claude{}, root, true, cfg); err == nil {
+			t.Fatalf("accepted %s", bad)
+		}
+		if string(mustReadAgentFile(t, path)) != bad {
+			t.Fatal("rewrote invalid JSON")
+		}
+	}
+}
+
+// TestInlineCodexServerMap keeps an inline map valid through install, refresh, and removal.
+func TestInlineCodexServerMap(t *testing.T) {
+	root := t.TempDir()
+	path := Codex{}.MCPConfigPath(root)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fixture := "mcp_servers = { other = { command = 'other' } } # keep\nmodel = 'local'\n"
+	if err := os.WriteFile(path, []byte(fixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, install := range []bool{true, true, false} {
+		if err := applyTestMCPConfig(Codex{}, root, install, DefaultMCPServerConfig()); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := ProjectMCPConfigured(Codex{}, root); err != nil || ok != install {
+			t.Fatalf("registration: %v, %v", ok, err)
+		}
+		got := string(mustReadAgentFile(t, path))
+		if !strings.Contains(got, "other") || !strings.Contains(got, "# keep\nmodel = 'local'") {
+			t.Fatal(got)
+		}
+	}
 }

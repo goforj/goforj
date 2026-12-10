@@ -312,3 +312,70 @@ func readGuidanceTestFile(t *testing.T, path string) string {
 	}
 	return string(content)
 }
+
+// TestInstallPreservesProjectYAML checks that updating guidance leaves pending migrations and private file modes intact.
+func TestInstallPreservesProjectYAML(t *testing.T) {
+	for name, input := range map[string]string{
+		"legacy":  "render:\n  queue_driver: redis # keep until render\n  components: {cli: true}\n",
+		"alias":   "settings: &defaults {queue_driver: redis}\nrender: *defaults\n",
+		"merged":  "defaults: &defaults {render: {queue_driver: redis}}\n<<: *defaults\n",
+		"missing": "project_name: demo\n",
+		"null":    "render: null\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, ".goforj.yml")
+			original := "# Project-owned metadata\n" + input + "---\nother: retained\n"
+			if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := NewInstaller().Install(t.Context(), Options{Root: root, Agents: []string{"codex"}, Guidelines: new(true), DryRun: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := readGuidanceTestFile(t, path); got != original {
+				t.Fatal("preview wrote the Project config")
+			}
+			if _, err := NewInstaller().Install(t.Context(), Options{Root: root, Agents: []string{"codex"}, Guidelines: new(true)}); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := project.LoadProjectConfigAt(root)
+			if err != nil || cfg.Render.AgentGuidance != project.AgentGuidanceBaseline {
+				t.Fatalf("reload: %v, %v", cfg, err)
+			}
+			if strings.Contains(input, "redis") && cfg.Render.LegacyQueueDriver() != "redis" {
+				t.Fatalf("lost legacy queue driver in %s", readGuidanceTestFile(t, path))
+			}
+			got := readGuidanceTestFile(t, path)
+			for _, want := range []string{"# Project-owned metadata", "other: retained"} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("lost %q: %s", want, got)
+				}
+			}
+			stat, err := os.Stat(path)
+			if err != nil || stat.Mode().Perm() != 0o600 {
+				t.Fatalf("Project mode: %v, %v", stat, err)
+			}
+		})
+	}
+}
+
+// TestInstallRejectsIncompleteNativeMarkersBeforeWriting protects files for every agent in a mixed selection.
+func TestInstallRejectsIncompleteNativeMarkersBeforeWriting(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	file := filepath.Join(root, "CLAUDE.md")
+	contents := "<!-- goforj-atlas:start -->\nLocal instructions"
+	if err := os.WriteFile(file, []byte(contents), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := readGuidanceTestFile(t, filepath.Join(root, ".goforj.yml"))
+	for _, dry := range []bool{true, false} {
+		_, err := NewInstaller().Install(t.Context(), Options{Root: root, AllAgents: true, DryRun: dry})
+		if err == nil || !strings.Contains(err.Error(), "CLAUDE.md") {
+			t.Fatalf("missing marker diagnostic: %v", err)
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil || len(entries) != 2 || readGuidanceTestFile(t, file) != contents || readGuidanceTestFile(t, filepath.Join(root, ".goforj.yml")) != before {
+			t.Fatalf("partial install: %v, %v", entries, err)
+		}
+	}
+}

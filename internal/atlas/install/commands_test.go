@@ -163,3 +163,27 @@ func writeFile(t *testing.T, path string, content string) {
 		t.Fatalf("write %s: %v", path, err)
 	}
 }
+
+// TestDoctorDoesNotProbeAnUnregisteredLauncher prevents an unrelated MCP server from making Atlas appear ready.
+func TestDoctorDoesNotProbeAnUnregisteredLauncher(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	t.Chdir(root)
+	if err := (&InstallCmd{Agent: []string{"codex"}}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(".codex", "config.toml"), []byte("[mcp_servers.other]\ncommand = 'other'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := DoctorCmd{probe: func(context.Context, string) mcpProbeResult {
+		t.Fatal("probed an unregistered launcher")
+		return mcpProbeResult{}
+	}}
+	output := testkit.CaptureStdout(t, func() {
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(output, "mcp_config=false") || !strings.Contains(output, "forj atlas:update") || strings.Contains(output, "ready=true") {
+		t.Fatal(output)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 )
 
 // CachingProvider loads docs once and serves them from memory afterward.
@@ -11,8 +12,7 @@ type CachingProvider struct {
 	Provider Provider
 
 	mu        sync.Mutex
-	loaded    bool
-	manifest  Manifest
+	manifest  atomic.Pointer[Manifest]
 	documents []Document
 }
 
@@ -21,7 +21,7 @@ func (p *CachingProvider) Manifest(ctx context.Context) (Manifest, error) {
 	if err := p.load(ctx); err != nil {
 		return Manifest{}, err
 	}
-	return p.manifest, nil
+	return *p.manifest.Load(), nil
 }
 
 // Documents returns cached Markdown documents.
@@ -37,7 +37,7 @@ func (p *CachingProvider) load(ctx context.Context) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.loaded {
+	if p.manifest.Load() != nil {
 		return nil
 	}
 
@@ -53,7 +53,14 @@ func (p *CachingProvider) load(ctx context.Context) error {
 		return err
 	}
 	p.documents = append([]Document(nil), documents...)
-	p.manifest = manifest
-	p.loaded = true
+	p.manifest.Store(&manifest)
 	return nil
+}
+
+// KnownRevision reports the loaded docs revision without waiting for network or disk access.
+func (p *CachingProvider) KnownRevision() string {
+	if manifest := p.manifest.Load(); manifest != nil {
+		return manifest.Revision
+	}
+	return ""
 }

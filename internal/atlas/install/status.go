@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,11 +83,15 @@ func Status(ctx context.Context, opts StatusOptions) (StatusResult, error) {
 	}
 	for _, agent := range opts.Agents {
 		configured := slices.Contains(cfg.Agents, agent.Name())
+		mcpPresent, err := agents.ProjectMCPConfigured(agent, opts.Root)
+		if configured && cfg.Features.MCP && err != nil {
+			result.Warnings = append(result.Warnings, fmt.Sprintf("Cannot read %s MCP configuration: %v", agent.Name(), err))
+		}
 		result.Agents = append(result.Agents, AgentStatus{
 			Name:              agent.Name(),
 			Configured:        configured,
 			GuidelinesPresent: fileExists(agent.GuidelinesPath(opts.Root)),
-			MCPPresent:        fileExists(agent.MCPConfigPath(opts.Root)),
+			MCPPresent:        mcpPresent,
 			SkillsPresent:     allGeneratedSkillsExist(opts.Root, agent, skills.RecommendedNames(opts.Project)),
 		})
 	}
@@ -97,8 +102,10 @@ func Status(ctx context.Context, opts StatusOptions) (StatusResult, error) {
 		result.Warnings = append(result.Warnings, "Installed skill list differs from the current Atlas catalog. Run forj atlas:update.")
 	}
 	for _, agent := range result.Agents {
+		if agent.Configured && cfg.Features.MCP && !agent.MCPPresent {
+			result.Warnings = append(result.Warnings, "The "+agent.Name+" configuration does not enable the Project launcher forj atlas:mcp. Run forj atlas:update to restore it.")
+		}
 		missingConfiguredSurface := (cfg.Features.Guidelines && !agent.GuidelinesPresent) ||
-			(cfg.Features.MCP && !agent.MCPPresent) ||
 			(cfg.Features.Skills && !agent.SkillsPresent)
 		if agent.Configured && missingConfiguredSurface {
 			result.Warnings = append(result.Warnings, "Configured agent "+agent.Name+" is missing one or more Atlas files.")

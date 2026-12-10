@@ -131,7 +131,7 @@ func TestStdioStartsWithoutDocs(t *testing.T) {
 	root := t.TempDir()
 	t.Setenv("ATLAS_MCP_TEST_OFFLINE", "1")
 	t.Setenv(docs.EnvPath, "")
-	t.Setenv(docs.EnvCacheDir, filepath.Join(root, "cache"))
+	t.Setenv(docs.EnvCacheDir, filepath.Join(root, "docs-parent", "cache"))
 	t.Setenv(docs.EnvRepo, filepath.Join(root, "missing-repo"))
 	client := startStdioProtocolServer(t)
 	defer client.close(t)
@@ -141,11 +141,15 @@ func TestStdioStartsWithoutDocs(t *testing.T) {
 	if !strings.Contains(jsonString(t, tools), `"name":"search-docs"`) {
 		t.Fatalf("missing docs tool: %v", tools)
 	}
+	info := client.request(t, "tools/call", map[string]any{"name": "application-info", "arguments": map[string]any{}})
+	if !strings.Contains(jsonString(t, info), "demo") {
+		t.Fatalf("offline application info: %v", info)
+	}
 	before := client.request(t, "tools/call", map[string]any{"name": "project-layout", "arguments": map[string]any{}})
 	if !strings.Contains(jsonString(t, before), "cmd/app/main.go") {
 		t.Fatalf("offline Project layout: %v", before)
 	}
-	if _, err := os.Stat(filepath.Join(root, "cache")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "docs-parent")); !os.IsNotExist(err) {
 		t.Fatalf("startup touched docs cache: %v", err)
 	}
 	unavailable := client.request(t, "tools/call", map[string]any{"name": "search-docs", "arguments": map[string]any{"query": "routing"}})

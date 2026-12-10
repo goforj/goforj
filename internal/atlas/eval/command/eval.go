@@ -1379,12 +1379,17 @@ func materializeEvaluationGuidance(ctx context.Context, prepared eval.PreparedPr
 			return eval.Guidance{}, fmt.Errorf("unsupported evaluation MCP selection %v", guidance.MCP)
 		}
 		codex := agents.Codex{}
-		server := agents.DefaultMCPServerConfig(root)
+		server := agents.DefaultMCPServerConfig()
+		server.Required = true
 		server.Command = prepared.Result().ForjExecutable
 		if strings.TrimSpace(server.Command) == "" {
 			return eval.Guidance{}, fmt.Errorf("prepared GoForj executable is required for Atlas MCP")
 		}
-		if err := codex.WriteMCPConfig(ctx, root, server); err != nil {
+		edit, err := agents.PlanMCPConfig(codex, root, server, true)
+		if err != nil {
+			return eval.Guidance{}, err
+		}
+		if err := edit.Apply(); err != nil {
 			return eval.Guidance{}, fmt.Errorf("write evaluation MCP configuration: %w", err)
 		}
 		if err := recordEvaluationGuidanceFile(root, codex.MCPConfigPath(root), result.Files); err != nil {

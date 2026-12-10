@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -59,7 +60,11 @@ func ReconcileAgentGuidance(root string, selection project.AgentGuidance) (Recon
 	if err != nil {
 		return ReconcileGuidanceResult{}, err
 	}
-	return reconcileAgentGuidanceTargets(root, selection, targets, false)
+	plan, err := planNativeGuidance(root, selection, targets)
+	if err != nil {
+		return ReconcileGuidanceResult{}, err
+	}
+	return plan.apply(false)
 }
 
 // SetAgentGuidance persists a render selection and updates the Project's configured targets.
@@ -94,47 +99,100 @@ func frameworkGuidance(enabled bool) project.AgentGuidance {
 
 // applyGuidance validates targets before publishing the render policy and projecting native files.
 func applyGuidance(root string, cfg *project.Config, selection project.AgentGuidance, targets []string, dryRun bool) (ReconcileGuidanceResult, error) {
-	if !selection.Valid() {
-		return ReconcileGuidanceResult{}, fmt.Errorf("unsupported agent guidance %q", selection)
-	}
-	selected, err := validatedGuidanceTargets(targets)
+	plan, err := planGuidance(root, cfg, selection, targets)
 	if err != nil {
 		return ReconcileGuidanceResult{}, err
 	}
-	configPath := filepath.Join(root, ".goforj.yml")
-	changed := cfg.Render.AgentGuidance != selection || !cfg.Render.HasAgentGuidance()
-	if changed && !dryRun {
-		cfg.Render.AgentGuidance = selection
-		if err := writeProjectGuidanceConfig(configPath, cfg); err != nil {
-			return ReconcileGuidanceResult{}, fmt.Errorf("persist agent guidance: %w", err)
-		}
-	}
-	result, err := reconcileAgentGuidanceTargets(root, selection, selected, dryRun)
-	if changed && dryRun {
-		result.Updated = append([]string{configPath}, result.Updated...)
-	}
-	return result, err
+	return plan.apply(dryRun)
 }
 
-// reconcileAgentGuidanceTargets projects one validated selection in the same order for updates and dry runs.
-func reconcileAgentGuidanceTargets(root string, selection project.AgentGuidance, targets []string, dryRun bool) (ReconcileGuidanceResult, error) {
-	content := composeProjectGuidance(root)
-	result := ReconcileGuidanceResult{}
-	for _, agent := range agents.Builtins() {
-		path := agent.GuidelinesPath(root)
-		selected := selection == project.AgentGuidanceBaseline && slices.Contains(targets, agent.Name())
-		changed, removed, err := reconcileGuidanceFile(path, selected, content, dryRun)
-		if err != nil {
-			return result, fmt.Errorf("reconcile %s guidance: %w", agent.Name(), err)
+// guidanceEdit contains a complete replacement or a deletion of a managed file.
+type guidanceEdit struct {
+	path    string
+	content []byte
+	mode    fs.FileMode
+	remove  bool
+}
+
+// guidancePlan lists the validated changes shared by previews and live updates.
+type guidancePlan []guidanceEdit
+
+// planGuidance checks the Project and all native files before an install can change any managed state.
+func planGuidance(root string, cfg *project.Config, selection project.AgentGuidance, targets []string) (guidancePlan, error) {
+	if !selection.Valid() {
+		return nil, fmt.Errorf("unsupported agent guidance %q", selection)
+	}
+	selected, err := validatedGuidanceTargets(targets)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := planNativeGuidance(root, selection, selected)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Render.AgentGuidance == selection && cfg.Render.HasAgentGuidance() {
+		return plan, nil
+	}
+	edit, err := planProjectGuidanceConfig(filepath.Join(root, ".goforj.yml"), selection)
+	if err != nil {
+		return nil, err
+	}
+	return append(guidancePlan{edit}, plan...), nil
+}
+
+// apply reports the same changes for preview and execution.
+func (plan guidancePlan) apply(dryRun bool) (ReconcileGuidanceResult, error) {
+	var result ReconcileGuidanceResult
+	for _, edit := range plan {
+		if !dryRun {
+			var err error
+			if edit.remove {
+				err = os.Remove(edit.path)
+			} else {
+				if err = os.MkdirAll(filepath.Dir(edit.path), 0o755); err == nil {
+					err = writeGuidanceAtomically(edit.path, edit.content, edit.mode)
+				}
+			}
+			if err != nil {
+				return result, fmt.Errorf("apply guidance to %s: %w", edit.path, err)
+			}
 		}
-		if changed {
-			result.Updated = append(result.Updated, path)
-		}
-		if removed {
-			result.Removed = append(result.Removed, path)
+		result.Updated = append(result.Updated, edit.path)
+		if edit.remove {
+			result.Removed = append(result.Removed, edit.path)
 		}
 	}
 	return result, nil
+}
+
+// planNativeGuidance reads every target before publishing a change to any agent.
+func planNativeGuidance(root string, selection project.AgentGuidance, targets []string) (guidancePlan, error) {
+	content := composeProjectGuidance(root)
+	var plan guidancePlan
+	for _, agent := range agents.Builtins() {
+		path := agent.GuidelinesPath(root)
+		selected := selection == project.AgentGuidanceBaseline && slices.Contains(targets, agent.Name())
+		existing, err := os.ReadFile(path)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		current := string(existing)
+		next, err := files.UpdateMarkerBlock(current, files.DefaultMarker, content, selected)
+		if err != nil {
+			return nil, fmt.Errorf("reconcile %s guidance (%s): %w", agent.Name(), path, err)
+		}
+		if next == current {
+			continue
+		}
+		mode := fs.FileMode(0o644)
+		if info, err := os.Stat(path); err == nil {
+			mode = info.Mode().Perm()
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		plan = append(plan, guidanceEdit{path: path, content: []byte(next), mode: mode, remove: next == ""})
+	}
+	return plan, nil
 }
 
 // composeProjectGuidance adds GoForj's upgrade entry point to the shared Atlas baseline.
@@ -182,47 +240,6 @@ func guidanceTargets(root string) ([]string, error) {
 	return targets, nil
 }
 
-// reconcileGuidanceFile replaces one managed marker or removes only that marker when unselected.
-func reconcileGuidanceFile(path string, selected bool, generated string, dryRun bool) (bool, bool, error) {
-	existing, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return false, false, err
-	}
-	current := string(existing)
-	next := files.RemoveMarkerBlock(current, files.DefaultMarker)
-	if selected {
-		next = files.MergeMarkerBlock(current, files.DefaultMarker, generated)
-	}
-	if next == current {
-		return false, false, nil
-	}
-	if dryRun {
-		return true, strings.TrimSpace(next) == "" && err == nil, nil
-	}
-	if strings.TrimSpace(next) == "" {
-		if errors.Is(err, os.ErrNotExist) {
-			return false, false, nil
-		}
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return false, false, err
-		}
-		return true, true, nil
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, false, err
-	}
-	mode := fs.FileMode(0o644)
-	if info, statErr := os.Stat(path); statErr == nil {
-		mode = info.Mode().Perm()
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		return false, false, statErr
-	}
-	if err := writeGuidanceAtomically(path, []byte(next), mode); err != nil {
-		return false, false, err
-	}
-	return true, false, nil
-}
-
 // writeGuidanceAtomically prevents an interrupted projection from publishing partial native instructions.
 func writeGuidanceAtomically(path string, content []byte, mode fs.FileMode) error {
 	temporary, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+"-*")
@@ -249,13 +266,71 @@ func writeGuidanceAtomically(path string, content []byte, mode fs.FileMode) erro
 	return os.Rename(temporaryPath, path)
 }
 
-// writeProjectGuidanceConfig uses the renderer's complete-file publication boundary.
-func writeProjectGuidanceConfig(path string, cfg *project.Config) error {
+// planProjectGuidanceConfig edits only the policy field so installing Atlas cannot consume pending Project migrations.
+func planProjectGuidanceConfig(path string, selection project.AgentGuidance) (guidanceEdit, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return guidanceEdit{}, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return guidanceEdit{}, err
+	}
+	decoder := yaml.NewDecoder(f)
+	var document yaml.Node
+	if err := decoder.Decode(&document); err != nil {
+		return guidanceEdit{}, err
+	}
+	mapping := document.Content[0]
+	if mapping.ShortTag() == "!!null" {
+		*mapping = yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+	}
+	// A Project can inherit its entire render mapping through a YAML merge key.
+	var inherited struct {
+		Render map[string]any `yaml:"render"`
+	}
+	if err := mapping.Decode(&inherited); err != nil {
+		return guidanceEdit{}, err
+	}
+	render := mappingField(mapping, "render")
+	// Atlas gives an inherited render mapping its own value before changing the policy.
+	// The Project loader reads legacy migration keys directly from this mapping.
+	if render.Kind == 0 || render.Kind == yaml.AliasNode || render.ShortTag() == "!!null" {
+		if err := render.Encode(inherited.Render); err != nil {
+			return guidanceEdit{}, err
+		}
+	}
+	field := mappingField(render, "agent_guidance")
+	field.Kind, field.Tag, field.Value, field.Alias = yaml.ScalarNode, "!!str", string(selection), nil
 	var content bytes.Buffer
 	encoder := yaml.NewEncoder(&content)
 	encoder.SetIndent(2)
-	if err := encoder.Encode(cfg); err != nil {
-		return err
+	for {
+		if err := encoder.Encode(&document); err != nil {
+			return guidanceEdit{}, err
+		}
+		document = yaml.Node{}
+		if err := decoder.Decode(&document); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			return guidanceEdit{}, err
+		}
 	}
-	return writeGuidanceAtomically(path, content.Bytes(), 0o644)
+	if err := encoder.Close(); err != nil {
+		return guidanceEdit{}, err
+	}
+	return guidanceEdit{path: path, content: content.Bytes(), mode: info.Mode().Perm()}, nil
+}
+
+// mappingField returns a direct YAML value, adding a key for an explicit override when absent.
+func mappingField(mapping *yaml.Node, key string) *yaml.Node {
+	for i := 0; i < len(mapping.Content); i += 2 {
+		if mapping.Content[i].Value == key {
+			return mapping.Content[i+1]
+		}
+	}
+	value := &yaml.Node{}
+	mapping.Content = append(mapping.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: key}, value)
+	return value
 }

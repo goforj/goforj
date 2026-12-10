@@ -41,6 +41,10 @@ func TestGitProviderLoadsDocsFromCache(t *testing.T) {
 		t.Fatalf("unexpected documents %#v", documents)
 	}
 
+	wrongRef := &GitProvider{CacheDir: provider.CacheDir, Repo: source, Ref: "unavailable-docs-ref"}
+	if _, err := wrongRef.Manifest(t.Context()); err == nil {
+		t.Fatal("served cached main docs as an unavailable ref")
+	}
 	manifest, err := provider.Manifest(context.Background())
 	if err != nil {
 		t.Fatalf("manifest: %v", err)

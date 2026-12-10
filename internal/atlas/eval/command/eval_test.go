@@ -1320,7 +1320,8 @@ func TestMaterializeEvaluationGuidanceUsesProductionDurablePath(t *testing.T) {
 			t.Fatalf("atlas guidance missing %q: %#v", path, atlasGuidance.Files)
 		}
 	}
-	if !strings.Contains(string(atlasGuidance.Files[filepath.Join(".codex", "config.toml")]), `/tools/forj`) {
+	cfg := string(atlasGuidance.Files[filepath.Join(".codex", "config.toml")])
+	if !strings.Contains(cfg, "/tools/forj") || !strings.Contains(cfg, "required = true") {
 		t.Fatalf("Atlas MCP config did not use the sealed GoForj executable: %s", atlasGuidance.Files[filepath.Join(".codex", "config.toml")])
 	}
 	none, err := materializeEvaluationGuidance(context.Background(), prepared, eval.Guidance{Profile: eval.GuidanceProfileNone}, project.AgentGuidanceNone)

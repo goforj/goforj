@@ -31,15 +31,17 @@ type projectLayoutResult struct {
 }
 
 // applicationInfo reports the project facts agents should request before guessing.
-func (s Server) applicationInfo(ctx context.Context, _ mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-	ctx = _context(ctx)
+func (s Server) applicationInfo(_ context.Context, _ mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	p := s.projectWithDefaults()
-	manifest, _ := s.docsProvider().Manifest(ctx)
+	revision := p.DocsRevision
+	if source, ok := s.Docs.(interface{ KnownRevision() string }); ok {
+		revision = source.KnownRevision()
+	}
 	return jsonResult(applicationInfoResult{
 		Project:       p.Name,
 		GoForjVersion: p.GoForjVersion,
 		GoVersion:     p.GoVersion,
-		DocsRevision:  manifest.Revision,
+		DocsRevision:  revision,
 		Apps:          p.Apps,
 		Components:    p.Components,
 	})

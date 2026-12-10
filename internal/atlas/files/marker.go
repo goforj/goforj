@@ -1,6 +1,7 @@
 package files
 
 import (
+	"fmt"
 	"strings"
 )
 
@@ -17,101 +18,70 @@ func Block(marker string, content string) string {
 	return "<!-- " + marker + ":start -->\n" + content + "<!-- " + marker + ":end -->"
 }
 
-// MergeMarkerBlock replaces generated marker content while preserving user text.
-func MergeMarkerBlock(existing string, marker string, generated string) string {
+// UpdateMarkerBlock changes complete, standalone marker pairs and preserves surrounding native instructions.
+func UpdateMarkerBlock(existing, marker, generated string, selected bool) (string, error) {
 	marker = normalizeMarker(marker)
-	block := Block(marker, generated)
-
-	start := "<!-- " + marker + ":start -->"
-	end := "<!-- " + marker + ":end -->"
-	startIndex := strings.Index(existing, start)
-	if startIndex < 0 {
-		base := strings.TrimRight(existing, "\n")
-		if base == "" {
-			return block + "\n"
+	start, end := "<!-- "+marker+":start -->", "<!-- "+marker+":end -->"
+	type span struct{ from, to int }
+	var blocks []span
+	opening, offset := -1, 0
+	for line := range strings.SplitAfterSeq(existing, "\n") {
+		switch strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") {
+		case start:
+			if opening >= 0 {
+				return existing, fmt.Errorf("nested %s start marker", marker)
+			}
+			opening = offset
+		case end:
+			if opening < 0 {
+				return existing, fmt.Errorf("unmatched %s end marker", marker)
+			}
+			blocks = append(blocks, span{opening, offset + len(line)})
+			opening = -1
 		}
-		return base + "\n\n" + block + "\n"
+		offset += len(line)
 	}
-
-	endIndex := strings.Index(existing[startIndex:], end)
-	if endIndex < 0 {
-		base := strings.TrimRight(existing[:startIndex], "\n")
-		if base == "" {
-			return block + "\n"
+	if opening >= 0 {
+		return existing, fmt.Errorf("missing %s end marker", marker)
+	}
+	newline := "\n"
+	if first := strings.IndexByte(existing, '\n'); first > 0 && existing[first-1] == '\r' {
+		newline = "\r\n"
+	}
+	block := strings.ReplaceAll(Block(marker, generated), "\n", newline)
+	if len(blocks) == 0 {
+		if !selected {
+			return existing, nil
 		}
-		return base + "\n\n" + block + "\n"
-	}
-	endIndex += startIndex + len(end)
-
-	prefix := strings.TrimRight(existing[:startIndex], "\n")
-	suffix := removeDuplicateBlocks(existing[endIndex:], marker)
-	suffix = strings.TrimLeft(suffix, "\n")
-
-	var out strings.Builder
-	if prefix != "" {
-		out.WriteString(prefix)
-		out.WriteString("\n\n")
-	}
-	out.WriteString(block)
-	if strings.TrimSpace(suffix) != "" {
-		out.WriteString("\n\n")
-		out.WriteString(strings.TrimRight(suffix, "\n"))
-	}
-	out.WriteString("\n")
-	return out.String()
-}
-
-// RemoveMarkerBlock removes generated marker blocks while preserving surrounding user content.
-func RemoveMarkerBlock(existing string, marker string) string {
-	marker = normalizeMarker(marker)
-	start := "<!-- " + marker + ":start -->"
-	end := "<!-- " + marker + ":end -->"
-	remaining := existing
-	for {
-		startIndex := strings.Index(remaining, start)
-		if startIndex < 0 {
-			break
+		prefix := existing
+		if prefix != "" {
+			if !strings.HasSuffix(prefix, newline) {
+				prefix += newline
+			}
+			prefix += newline
 		}
-		endOffset := strings.Index(remaining[startIndex:], end)
-		if endOffset < 0 {
-			remaining = strings.TrimRight(remaining[:startIndex], "\n")
-			break
-		}
-		endIndex := startIndex + endOffset + len(end)
-		prefix := strings.TrimRight(remaining[:startIndex], "\n")
-		suffix := strings.TrimLeft(remaining[endIndex:], "\n")
-		switch {
-		case prefix == "":
-			remaining = suffix
-		case suffix == "":
-			remaining = prefix
-		default:
-			remaining = prefix + "\n\n" + suffix
-		}
+		return prefix + block + newline, nil
 	}
-	remaining = strings.TrimSpace(remaining)
-	if remaining == "" {
-		return ""
-	}
-	return remaining + "\n"
-}
-
-// removeDuplicateBlocks keeps repeated Atlas runs from accumulating generated blocks.
-func removeDuplicateBlocks(content string, marker string) string {
-	start := "<!-- " + marker + ":start -->"
-	end := "<!-- " + marker + ":end -->"
-	for {
-		startIndex := strings.Index(content, start)
-		if startIndex < 0 {
-			return content
+	// Edit from the end so offsets still refer to the original file when duplicates are removed.
+	for i := len(blocks) - 1; i >= 0; i-- {
+		at := blocks[i]
+		prefix, suffix := existing[:at.from], existing[at.to:]
+		if selected && i == 0 {
+			ending := ""
+			if strings.HasSuffix(existing[at.from:at.to], "\n") {
+				ending = newline
+			}
+			existing = prefix + block + ending + suffix
+			continue
 		}
-		endIndex := strings.Index(content[startIndex:], end)
-		if endIndex < 0 {
-			return content[:startIndex]
+		if strings.HasSuffix(prefix, newline+newline) {
+			prefix = strings.TrimSuffix(prefix, newline)
+		} else if prefix == "" {
+			suffix = strings.TrimPrefix(suffix, newline)
 		}
-		endIndex += startIndex + len(end)
-		content = content[:startIndex] + content[endIndex:]
+		existing = prefix + suffix
 	}
+	return existing, nil
 }
 
 // normalizeMarker centralizes the default marker so callers can pass an empty marker safely.

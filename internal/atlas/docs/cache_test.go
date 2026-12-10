@@ -14,6 +14,9 @@ func TestCachingProviderLoadsDocumentsOnce(t *testing.T) {
 	}
 	provider := &CachingProvider{Provider: source}
 
+	if got := provider.KnownRevision(); got != "" || source.documentCalls != 0 {
+		t.Fatal("cold revision loaded docs")
+	}
 	for i := 0; i < 3; i++ {
 		documents, err := provider.Documents(context.Background())
 		if err != nil {
@@ -22,6 +25,9 @@ func TestCachingProviderLoadsDocumentsOnce(t *testing.T) {
 		if len(documents) != 1 {
 			t.Fatalf("expected one document, got %d", len(documents))
 		}
+	}
+	if got := provider.KnownRevision(); got != "rev1" {
+		t.Fatalf("loaded revision = %q", got)
 	}
 	if source.documentCalls != 1 {
 		t.Fatalf("expected one source document load, got %d", source.documentCalls)

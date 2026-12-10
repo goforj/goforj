@@ -40,6 +40,7 @@ require (
 	github.com/klauspost/compress v1.20.5
 	github.com/mark3labs/mcp-go v1.6.0
 	github.com/moby/moby/api v1.57.0
+	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pmezard/go-difflib v1.0.1-0.20181226105442-5d4384ee4fb2
 	github.com/rogpeppe/go-internal v1.16.0
 	github.com/rs/zerolog v1.35.1

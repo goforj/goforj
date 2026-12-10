@@ -34,13 +34,3 @@ func (Claude) SkillsPath(root string) string { return filepath.Join(root, ".clau
 
 // MCPConfigPath returns the Claude MCP config path.
 func (Claude) MCPConfigPath(root string) string { return filepath.Join(root, ".mcp.json") }
-
-// WriteMCPConfig writes the Claude MCP server configuration.
-func (c Claude) WriteMCPConfig(_ context.Context, root string, server MCPServerConfig) error {
-	return writeJSONServer(c.MCPConfigPath(root), "mcpServers", server)
-}
-
-// RemoveMCPConfig removes Atlas's Claude MCP server while preserving unrelated entries.
-func (c Claude) RemoveMCPConfig(_ context.Context, root string, serverName string) error {
-	return removeJSONServer(c.MCPConfigPath(root), "mcpServers", serverName)
-}

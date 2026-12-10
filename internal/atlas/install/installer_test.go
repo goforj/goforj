@@ -419,3 +419,71 @@ func readFile(t *testing.T, path string) string {
 	}
 	return string(content)
 }
+
+// TestInstallPreflightsAllLaunchers validates later agents before installing anything for earlier ones.
+func TestInstallPreflightsAllLaunchers(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	path := filepath.Join(root, ".mcp.json")
+	if err := os.WriteFile(path, []byte("null"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, dry := range []bool{true, false} {
+		_, err := NewInstaller().Install(t.Context(), Options{Root: root, AllAgents: true, DryRun: dry})
+		if err == nil || !strings.Contains(err.Error(), ".mcp.json") {
+			t.Fatalf("invalid launcher: %v", err)
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil || len(entries) != 2 {
+			t.Fatalf("partial install: %v %v", entries, err)
+		}
+	}
+}
+
+// TestDeselectionPreservesDisabledSurfaces checks files the user installed independently of Atlas.
+func TestDeselectionPreservesDisabledSurfaces(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	if _, err := NewInstaller().Install(t.Context(), Options{Root: root, Agents: []string{"claude"}, Guidelines: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	skill := filepath.Join(root, ".claude", "skills", "goforj-app-architecture", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(skill), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(skill, []byte("# Custom skill"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	launcher := filepath.Join(root, ".mcp.json")
+	if err := os.WriteFile(launcher, []byte("user-managed"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result, err := NewInstaller().Update(t.Context(), Options{Root: root, Agents: []string{"codex", "codex"}})
+	if err != nil || !slices.Equal(result.Agents, []string{"codex"}) {
+		t.Fatalf("selection: %v %v", result.Agents, err)
+	}
+	if readFile(t, skill) != "# Custom skill" || readFile(t, launcher) != "user-managed" {
+		t.Fatal("removed unowned Claude configuration")
+	}
+}
+
+// TestSwitchToNewAgentWithDisabledSurfacesLeavesExistingFiles protects a native client that Atlas has never managed.
+func TestSwitchToNewAgentWithDisabledSurfacesLeavesExistingFiles(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	if _, err := NewInstaller().Install(t.Context(), Options{Root: root, Agents: []string{"codex"}}); err != nil {
+		t.Fatal(err)
+	}
+	skill := filepath.Join(root, ".claude", "skills", "goforj-app-architecture", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(skill), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{skill, filepath.Join(root, ".mcp.json")} {
+		if err := os.WriteFile(path, []byte("hand-maintained"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := NewInstaller().Update(t.Context(), Options{Root: root, Agents: []string{"claude"}, Skills: new(false), MCP: new(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, skill) != "hand-maintained" || readFile(t, filepath.Join(root, ".mcp.json")) != "hand-maintained" {
+		t.Fatal("modified a previously unmanaged agent")
+	}
+}

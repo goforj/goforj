@@ -1,7 +1,6 @@
 package install
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,35 +13,31 @@ import (
 
 // agentRemovalOptions identifies the Atlas-owned surfaces that should be removed for one agent.
 type agentRemovalOptions struct {
-	Root   string
-	MCP    bool
-	Skills bool
-	DryRun bool
+	Root      string
+	MCP       agents.MCPConfigEdit
+	RemoveMCP bool
+	Skills    bool
+	DryRun    bool
 }
 
 // removeAgentSurfaces removes selected Atlas surfaces while leaving every unselected surface untouched.
-func removeAgentSurfaces(ctx context.Context, agent agents.Agent, cfg config.Config, opts agentRemovalOptions) ([]string, error) {
+func removeAgentSurfaces(agent agents.Agent, cfg config.Config, opts agentRemovalOptions) ([]string, error) {
 	paths := []string{}
 	guidelinePath := agent.GuidelinesPath(opts.Root)
 	mcpPath := agent.MCPConfigPath(opts.Root)
-	if _, err := os.Stat(mcpPath); opts.MCP && err == nil {
+	if opts.RemoveMCP && opts.MCP.Changed {
 		paths = append(paths, mcpPath)
 		if !opts.DryRun {
-			if remover, ok := agent.(agents.MCPConfigRemover); ok {
-				if err := remover.RemoveMCPConfig(ctx, opts.Root, "goforj-atlas"); err != nil {
-					return nil, err
-				}
+			if err := opts.MCP.Apply(); err != nil {
+				return nil, err
 			}
+			removeEmptyParents(filepath.Dir(mcpPath), opts.Root)
 		}
-	} else if opts.MCP && !os.IsNotExist(err) {
-		return nil, err
 	}
-
-	managed := managedFiles(opts.Root, agent, cfg)
-	for _, path := range managed {
-		if !opts.Skills {
-			break
-		}
+	if !opts.Skills {
+		return paths, nil
+	}
+	for _, path := range managedFiles(opts.Root, agent, cfg) {
 		if path == guidelinePath || path == mcpPath {
 			continue
 		}
@@ -59,22 +54,20 @@ func removeAgentSurfaces(ctx context.Context, agent agents.Agent, cfg config.Con
 			removeEmptyParents(filepath.Dir(path), opts.Root)
 		}
 	}
-	if opts.MCP && !opts.DryRun {
-		removeEmptyParents(filepath.Dir(mcpPath), opts.Root)
-	}
 	return paths, nil
 }
 
 // managedFiles resolves recorded generated files and safely falls back to the v1 skill catalog.
 func managedFiles(root string, agent agents.Agent, cfg config.Config) []string {
 	paths := []string{}
-	for _, relative := range cfg.GeneratedFiles[agent.Name()] {
+	recorded, tracked := cfg.GeneratedFiles[agent.Name()]
+	for _, relative := range recorded {
 		if path, ok := projectPath(root, relative); ok {
 			paths = append(paths, path)
 		}
 	}
-	if len(paths) > 0 {
-		return paths
+	if tracked {
+		return enabledSurfacePaths(root, agent, config.Features{Skills: true}, paths)
 	}
 	for _, name := range cfg.Skills {
 		switch agent.Name() {

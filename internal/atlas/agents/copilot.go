@@ -58,13 +58,3 @@ func (Copilot) PromptsPath(root string) string {
 
 // MCPConfigPath returns the VS Code MCP config path used by Copilot.
 func (Copilot) MCPConfigPath(root string) string { return filepath.Join(root, ".vscode", "mcp.json") }
-
-// WriteMCPConfig writes the VS Code MCP server configuration.
-func (c Copilot) WriteMCPConfig(_ context.Context, root string, server MCPServerConfig) error {
-	return writeJSONServer(c.MCPConfigPath(root), "servers", server)
-}
-
-// RemoveMCPConfig removes Atlas's VS Code MCP server while preserving unrelated entries.
-func (c Copilot) RemoveMCPConfig(_ context.Context, root string, serverName string) error {
-	return removeJSONServer(c.MCPConfigPath(root), "servers", serverName)
-}

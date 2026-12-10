@@ -4,8 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-
-	"github.com/goforj/goforj/internal/atlas/files"
 )
 
 // Codex writes project-local integration files for OpenAI Codex.
@@ -36,30 +34,3 @@ func (Codex) SkillsPath(root string) string { return filepath.Join(root, ".agent
 
 // MCPConfigPath returns the Codex MCP config path.
 func (Codex) MCPConfigPath(root string) string { return filepath.Join(root, ".codex", "config.toml") }
-
-// WriteMCPConfig writes the Codex MCP server configuration.
-func (c Codex) WriteMCPConfig(_ context.Context, root string, server MCPServerConfig) error {
-	path := c.MCPConfigPath(root)
-	content, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return files.WriteFile(path, []byte(replaceTOMLServer(string(content), server)))
-}
-
-// RemoveMCPConfig removes Atlas's Codex MCP table while preserving other project configuration.
-func (c Codex) RemoveMCPConfig(_ context.Context, root string, serverName string) error {
-	path := c.MCPConfigPath(root)
-	content, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	remaining := removeTOMLServer(string(content), serverName)
-	if remaining == "" {
-		return os.Remove(path)
-	}
-	return files.WriteFile(path, []byte(remaining+"\n"))
-}

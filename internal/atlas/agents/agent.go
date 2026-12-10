@@ -6,9 +6,10 @@ import (
 
 // MCPServerConfig describes the project-level Atlas MCP server for an agent.
 type MCPServerConfig struct {
-	Name    string `json:"name"`
-	Command string `json:"command"`
-	CWD     string `json:"cwd"`
+	Name     string `json:"name"`
+	Command  string `json:"command"`
+	CWD      string `json:"cwd"`
+	Required bool   `json:"-"` // Evaluation treatments require a live server at startup.
 }
 
 // Args returns the stable command arguments for running Atlas through GoForj.
@@ -17,7 +18,7 @@ func (c MCPServerConfig) Args() []string {
 }
 
 // DefaultMCPServerConfig returns the conventional GoForj Atlas MCP server config.
-func DefaultMCPServerConfig(root string) MCPServerConfig {
+func DefaultMCPServerConfig() MCPServerConfig {
 	return MCPServerConfig{
 		Name:    "goforj-atlas",
 		Command: "forj",
@@ -41,14 +42,6 @@ type Agent interface {
 	SkillsPath(root string) string
 	// MCPConfigPath returns the project-local MCP configuration file path.
 	MCPConfigPath(root string) string
-	// WriteMCPConfig writes the agent-specific MCP server configuration.
-	WriteMCPConfig(ctx context.Context, root string, server MCPServerConfig) error
-}
-
-// MCPConfigRemover removes only Atlas-owned MCP configuration for an agent.
-type MCPConfigRemover interface {
-	// RemoveMCPConfig removes this integration's server entry while preserving the agent's other settings.
-	RemoveMCPConfig(ctx context.Context, root string, serverName string) error
 }
 
 // ByName returns the supported agent adapter for name.
