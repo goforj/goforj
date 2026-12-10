@@ -210,7 +210,6 @@ func TestWireInjectorTemplatesDeclareOwnership(t *testing.T) {
 
 	frameworkOwned := []string{
 		"inject_services.go.tmpl",
-		"inject_services_legacy.go.tmpl",
 		"inject_auth.go.tmpl",
 		"inject_cmd.go.tmpl",
 		"inject_db.go.tmpl",
@@ -299,8 +298,6 @@ func TestWireInjectorRendererOwnershipMatchesHeaders(t *testing.T) {
 	}
 
 	frameworkOwned := []string{
-		"inject_services.go.tmpl",
-		"inject_services_legacy.go.tmpl",
 		"wire/app.go.tmpl",
 		"wire/app_test.go.tmpl",
 		"wire/inject_auth.go.tmpl",
@@ -309,6 +306,7 @@ func TestWireInjectorRendererOwnershipMatchesHeaders(t *testing.T) {
 		"wire/inject_http.go.tmpl",
 		"wire/inject_jobs.go.tmpl",
 		"wire/inject_managers.go.tmpl",
+		"wire/inject_services.go.tmpl",
 		"wire/inject_scheduler.go.tmpl",
 		"wire/wire.go.tmpl",
 	}

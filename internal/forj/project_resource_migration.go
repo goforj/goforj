@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/format"
 	"go/parser"
 	"go/token"
 	"io"
@@ -780,6 +781,10 @@ func matchesReleasedResourceFile(source []byte, moduleName, digest string) bool 
 			target = "/internal/database"
 		}
 		source = bytes.ReplaceAll(source, []byte(moduleName+suffix), []byte("example.invalid/project"+target))
+	}
+	// The real module path can sort in a different position than the reference import.
+	if formatted, err := format.Source(source); err == nil {
+		source = formatted
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(source)) == digest
 }

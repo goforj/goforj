@@ -31,9 +31,9 @@ As of September 5, 2026, the baseline is merged in all 22 non-docs repositories.
 | --- | --- | --- |
 | Security inventory | `scripts/check-security-inventory.sh` and the security workflow discover every `go.mod` and `package-lock.json`, then require Dependabot parity | It does not discover undeclared runtime dependencies |
 | Go vulnerability analysis | `scripts/check-vulnerabilities.sh` runs pinned govulncheck across modules, build tags, tests, and supported platform paths | It cannot find private advisories, unknown flaws, or application logic vulnerabilities |
-| npm vulnerability analysis | The security workflow audits every discovered lockfile | It does not analyze browser behavior or dependencies absent from the lockfile |
+| npm vulnerability analysis | PRs audit changed npm manifests and lockfiles. Weekly and manual runs audit every lockfile | It does not analyze browser behavior or dependencies absent from the lockfile |
 | Dependency Review | Pull-request dependency deltas fail at the configured severity | It does not replace default-branch vulnerability reconciliation |
-| Secret scanning | Gitleaks scans full Git history with redacted output | Pattern matching cannot prove that no secret exists or inspect external secret stores |
+| Secret scanning | Gitleaks scans incoming commits on PRs and pushes, and full Git history on weekly and manual runs | Pattern matching cannot prove that no secret exists or inspect external secret stores |
 | Code scanning | Organization-managed CodeQL analyzes Go, JavaScript, TypeScript, and Actions where configured | Organization enrollment is an administrator-owned setting, and static analysis is not penetration testing |
 | SBOM generation | Validated CycloneDX artifacts cover every discovered Go module and nonempty npm application | Fourteen-day CI artifacts are not signed release attestations |
 | Container checks | Trivy inventories framework build images and generated template images; policy checks inspect generated container configuration | Image scans do not prove deployment admission, network policy, or runtime hardening |
@@ -112,6 +112,10 @@ CI remains authoritative for the full build-tag, platform, integration, containe
 | Repository files cannot prove organization security settings | An administrator must verify two-factor enforcement, workflow token defaults, branch rules, protected tags, private reporting, Dependabot, secret scanning, push protection, and CodeQL | Organization administrator review required |
 
 ## Release Acceptance
+
+PRs run Linux unit tests, both frontend checks, and a rendered SQLite App. Each push to `main` also runs the platform, render, and integration matrices. To run those tests before merging, run `gh workflow run test.yml --ref <branch>`.
+
+Before tagging, run `gh workflow run security.yml --ref <branch>` and `gh workflow run container-security.yml --ref <branch>` on the release candidate. Verify both runs passed for the commit you will tag. These manual runs scan the full dependency and image inventories and produce the release review artifacts.
 
 A GoForj release requires no unaccepted reachable vulnerability finding, successful required tests, full secret-history scanning, verified SBOM coverage for each discovered manifest, immutable CI dependencies, and explicit disposition of container findings.
 

@@ -1,4 +1,4 @@
-FROM mariadb:12.3.3@sha256:dd9b303aed4f4890ed09f766d8ca9ddfd176c0c6f6267feff53b3192ec65a979
+FROM mariadb:12.3.4@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba
 
 COPY my.cnf /etc/mysql/conf.d/my.cnf
 

@@ -38,47 +38,6 @@ func readGeneratorGoFile(path string) ([]string, string, error) {
 	return strings.Split(content, "\n"), content, nil
 }
 
-// appMigrationDir resolves where migration files belong for the active app.
-func appMigrationDir(connection string) string {
-	connection = str.Of(connection).Trim().ToLower().String()
-	if connection == "" {
-		connection = "default"
-	}
-	app := maker.ActiveAppName()
-	if app != "app" || hasNamedApps() || hasAppMigrationLayout() {
-		return filepath.Join("migrations", app, connection)
-	}
-	if connection == "default" {
-		return "migrations"
-	}
-	return filepath.Join("migrations", connection)
-}
-
-// hasNamedApps detects conventional app entrypoints without requiring project config.
-func hasNamedApps() bool {
-	entries, err := os.ReadDir("cmd")
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || entry.Name() == "app" || !maker.AppNameIsSafe(entry.Name()) {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join("cmd", entry.Name(), "main.go")); err == nil {
-			return true
-		}
-	}
-	return false
-}
-
-// hasAppMigrationLayout keeps generators in expanded layout after migrations have been moved.
-func hasAppMigrationLayout() bool {
-	if _, err := os.Stat(filepath.Join("migrations", "app")); err == nil {
-		return true
-	}
-	return false
-}
-
 // writeGeneratorGoFile keeps generated Go sources formatted before publication.
 func writeGeneratorGoFile(path string, src []byte) error {
 	formatted, err := format.Source(src)

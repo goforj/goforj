@@ -1,0 +1,145 @@
+name: software inventory
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**/go.mod'
+      - '**/go.sum'
+      - '**/package.json'
+      - '**/package-lock.json'
+      - internal/coredeps/modules.go
+      - scripts/generate-renderwarm.sh
+      - .github/workflows/sbom.yml
+      - .github/workflows/security.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - '**/go.mod'
+      - '**/go.sum'
+      - '**/package.json'
+      - '**/package-lock.json'
+      - internal/coredeps/modules.go
+      - scripts/generate-renderwarm.sh
+      - .github/workflows/sbom.yml
+      - .github/workflows/security.yml
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: software-inventory-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sbom:
+    name: software bills of materials
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: set up go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+          check-latest: true
+          cache: false
+
+      - name: set up node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+
+      - name: generate Go SBOMs
+        run: |
+          set -euo pipefail
+          mkdir -p sbom
+          go install github.com/CycloneDX/cyclonedx-gomod/cmd/cyclonedx-gomod@v1.12.0
+          bash scripts/generate-renderwarm.sh
+          git diff --exit-code -- tools/renderwarm/go.mod tools/renderwarm/go.sum tools/renderwarm/main.go
+          while IFS= read -r manifest
+          do
+            directory="$(dirname "$manifest")"
+            name="${directory#./}"
+            if [[ "$directory" == "." ]]
+            then
+              name="root"
+            fi
+            name="$(printf '%s' "$name" | tr '/.' '--')"
+            module_path="$(cd "$directory" && GOWORK=off go list -m -f '{{.Path}}')"
+            package_names="$(cd "$directory" && GOWORK=off go list -f '{{.Name}}' ./...)"
+            component_type="library"
+            if grep -Fqx main <<<"$package_names"
+            then
+              component_type="application"
+            fi
+            output="$GITHUB_WORKSPACE/sbom/go-$name.cdx.json"
+            (cd "$directory" && cyclonedx-gomod mod -test -json -type "$component_type" -licenses -noserial -notimestamp -output "$output" .)
+            jq -e --arg module_path "$module_path" --arg component_type "$component_type" --arg purl_prefix "pkg:golang/$module_path" '
+              .bomFormat == "CycloneDX" and
+              .metadata.component.name == $module_path and
+              .metadata.component.type == $component_type and
+              (.metadata.component.purl as $purl |
+                ($purl | startswith($purl_prefix)) and
+                (($purl | ltrimstr($purl_prefix)) | startswith("?") or startswith("@"))) and
+              (.components | type == "array") and
+              (.components | length > 0) and
+              all(.components[]?; .name != ".." and (.purl // "" | contains("pkg:golang/..") | not))
+            ' "$output" >/dev/null
+          done < <(find . -name go.mod -not -path './.git/*' -not -path '*/node_modules/*' | sort)
+
+      - name: generate npm SBOMs
+        run: |
+          set -euo pipefail
+          while IFS= read -r lockfile
+          do
+            directory="$(dirname "$lockfile")"
+            if ! jq -e '(.packages // {}) | length > 1' "$lockfile" >/dev/null
+            then
+              continue
+            fi
+            name="$(printf '%s' "$directory" | sed 's#^\.$#root#; s#[/.]#-#g')"
+            output="$PWD/sbom/npm-$name.cdx.json"
+            package_name="$(jq -er '.packages[""].name // .name' "$lockfile")"
+            npx --yes @cyclonedx/cyclonedx-npm@6.0.1 \
+              --package-lock-only \
+              --output-reproducible \
+              --output-file "$output" \
+              "$directory/package.json"
+            jq -e --arg package_name "$package_name" '
+              .bomFormat == "CycloneDX" and
+              .metadata.component.name == $package_name and
+              .metadata.component.type == "application" and
+              (.components | type == "array") and
+              (.components | length > 0)
+            ' "$output" >/dev/null
+          done < <(find . -name package-lock.json -not -path './.git/*' -not -path '*/node_modules/*' | sort)
+
+      - name: verify SBOM coverage
+        run: |
+          set -euo pipefail
+          for bill in sbom/*.cdx.json
+          do
+            jq -e '.bomFormat == "CycloneDX" and ((.components // []) | length > 0)' "$bill" >/dev/null
+          done
+          npm_expected=0
+          while IFS= read -r lockfile
+          do
+            if jq -e '(.packages // {}) | length > 1' "$lockfile" >/dev/null
+            then
+              npm_expected="$((npm_expected + 1))"
+            fi
+          done < <(find . -name package-lock.json -not -path './.git/*' -not -path '*/node_modules/*' | sort)
+          expected="$(($(find . -name go.mod -not -path './.git/*' -not -path '*/node_modules/*' | wc -l) + npm_expected))"
+          actual="$(find sbom -name '*.cdx.json' | wc -l)"
+          test "$actual" -eq "$expected"
+          jq -e 'any(.components[]?; .name == "github.com/testcontainers/testcontainers-go")' sbom/go-integration.cdx.json >/dev/null
+
+      - name: upload SBOMs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: sbom/*.cdx.json
+          retention-days: 14

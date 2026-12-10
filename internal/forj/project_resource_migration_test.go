@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"go/format"
 	"io"
 	"os"
 	"os/exec"
@@ -875,6 +876,25 @@ var _, _ = utility.Value, notifications.Value
 		got, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil || string(got) != want {
 			t.Fatalf("%s changed: %s, %v", name, got, err)
+		}
+	}
+}
+
+// TestReleasedMakerImportOrder recognizes a stock file across module paths with different sort positions.
+func TestReleasedMakerImportOrder(t *testing.T) {
+	raw := "package maker\nimport (\n\"fmt\"\n\"MODULE/internal/database\"\n)\n"
+	formatted := func(module string) []byte {
+		t.Helper()
+		src, err := format.Source([]byte(strings.ReplaceAll(raw, "MODULE", module)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return src
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(formatted("example.invalid/project")))
+	for _, module := range []string{"github.com/acme/shop", "app.local/site"} {
+		if !matchesReleasedResourceFile(formatted(module), module, digest) {
+			t.Fatalf("stock maker rejected for %s", module)
 		}
 	}
 }

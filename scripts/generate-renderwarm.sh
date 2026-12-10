@@ -144,7 +144,7 @@ generated_version_for_module() {
 
 override_version_for_module() {
   case "$1" in
-    github.com/goforj/goforj) echo "v0.45.6-0.20261210000113-adfa69599241" ;;
+    github.com/goforj/goforj) echo "v0.45.6-0.20261210042020-27c8646bfb89" ;;
     google.golang.org/grpc) echo "v1.83.2" ;;
     github.com/andybalholm/brotli) echo "v1.2.7" ;;
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
@@ -265,6 +265,8 @@ done < "$go_files_file"
       }
     ' "$path"
   done < "$go_files_file" | grep -v '/internal/'
+  # The database generator selects the SQLite driver outside the embedded templates.
+  echo "github.com/glebarez/sqlite"
   # Feature managers are generated from Go source templates outside the .tmpl inventory.
   echo "github.com/goforj/feature"
   echo "github.com/fsnotify/fsnotify"
