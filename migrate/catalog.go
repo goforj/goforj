@@ -3,6 +3,7 @@ package migrate
 import (
 	"fmt"
 	"path"
+	"reflect"
 	"runtime"
 	"sort"
 	"strings"
@@ -29,6 +30,10 @@ func (set *Set) Add(migration schema.Migration) {
 	if id, valid := migrationpath.ID(file); !ok || !valid || migrationpath.Filename(id) != file {
 		panic(fmt.Sprintf("migration registration must come from a timestamped migration file, got %q", source))
 	}
+	// A copied init can otherwise run another file's DDL under this history name.
+	if migration == nil || upSource(migration) != source {
+		panic(fmt.Sprintf("%s: register the migration whose Up method is declared in this file, got %T", file, migration))
+	}
 	if *set == nil {
 		*set = make(Set)
 	}
@@ -36,6 +41,21 @@ func (set *Set) Add(migration schema.Migration) {
 		panic(fmt.Sprintf("multiple migrations registered from %s", file))
 	}
 	(*set)[file] = migration
+}
+
+// upSource locates the declared method rather than the compiler-generated
+// pointer wrapper when a migration with a value receiver is registered by pointer.
+func upSource(migration schema.Migration) string {
+	receiver := reflect.TypeOf(migration)
+	method, _ := receiver.MethodByName("Up")
+	if receiver.Kind() == reflect.Pointer {
+		if valueMethod, ok := receiver.Elem().MethodByName("Up"); ok {
+			method = valueMethod
+		}
+	}
+	pc := method.Func.Pointer()
+	file, _ := runtime.FuncForPC(pc).FileLine(pc)
+	return file
 }
 
 // Catalog links each App/connection package once, regardless of its migration count.

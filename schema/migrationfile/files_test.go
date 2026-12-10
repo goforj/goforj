@@ -304,3 +304,32 @@ func TestRemoveMatchesCompleteName(t *testing.T) {
 		}
 	}
 }
+
+// TestMigrationRegistrationChecks catches repeated registration and excluded files before publishing a stream.
+func TestMigrationRegistrationChecks(t *testing.T) {
+	for _, tc := range []struct{ name, prefix, imports, registration, want string }{
+		{name: "value", registration: "Migrations.Add(First{})"},
+		{name: "pointer", registration: "Migrations.Add(&First{})"},
+		{name: "constructor", registration: "Migrations.Add(new(First))"},
+		{name: "twice", registration: "Migrations.Add(First{}); Migrations.Add(First{})", want: "only once"},
+		{name: "tagged", prefix: "//go:build linux\n\n", registration: "Migrations.Add(First{})", want: "build constraints"},
+		{name: "old tag", prefix: "// +build linux\n\n", registration: "Migrations.Add(First{})", want: "build constraints"},
+		{name: "cgo", imports: "import \"C\"\n", registration: "Migrations.Add(First{})", want: "cgo import"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "2026_01_01_000000_first.go")
+			src := tc.prefix + "package migrations\n" + tc.imports + "type First struct{}\nfunc (First) Up(){}\nfunc init(){" + tc.registration + "}"
+			if err := os.WriteFile(file, []byte(src), 0644); err != nil {
+				t.Fatal(err)
+			}
+			got, err := migrationType(file)
+			if tc.want == "" {
+				if err != nil || got != "First" {
+					t.Fatal(got, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

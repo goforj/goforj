@@ -141,3 +141,35 @@ func TestSetRequiresMigrationCaller(t *testing.T) {
 	var set Set
 	set.Add(addStatus{})
 }
+
+// TestNegativeStepPreservesHistory prevents a bad limit from expanding into an unlimited rollback.
+func TestNegativeStepPreservesHistory(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "step.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	if err := db.Exec("CREATE TABLE invoices(id INTEGER PRIMARY KEY)").Error; err != nil {
+		t.Fatal(err)
+	}
+	changes := []Change{Typed("app", "default", "status", "status.go", addStatus{})}
+	for _, opts := range []Options{{Step: -1}, {Preview: true, Step: -1}} {
+		if _, err := Run(t.Context(), db, changes, opts); err == nil || db.Migrator().HasTable("migrations") {
+			t.Fatal(opts, err)
+		}
+	}
+	if _, err := Run(t.Context(), db, changes, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(t.Context(), db, changes, Options{Rollback: true, Step: -1}); err == nil {
+		t.Fatal("accepted a negative rollback limit")
+	}
+	var n int64
+	if err := db.Table("migrations").Count(&n).Error; err != nil || n != 1 || !db.Migrator().HasColumn("invoices", "status") {
+		t.Fatal(n, err)
+	}
+}

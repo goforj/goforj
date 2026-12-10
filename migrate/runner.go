@@ -14,7 +14,8 @@ import (
 // Options controls the direction, preview and maximum number of changes on one connection.
 type Options struct {
 	Rollback, Preview bool
-	Step              int
+	// Step caps the number of changes. Zero processes the full stream.
+	Step int
 	// Stream identifies the owner even when its catalog is empty.
 	Stream Stream
 }
@@ -27,6 +28,9 @@ type Result struct {
 
 // Run executes an already ordered migration stream on the resolved connection.
 func Run(ctx context.Context, db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
+	if opts.Step < 0 {
+		return nil, fmt.Errorf("migration step must be nonnegative, got %d", opts.Step)
+	}
 	db = db.WithContext(ctx)
 	if opts.Preview {
 		return run(db, changes, opts)

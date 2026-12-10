@@ -61,7 +61,7 @@ func (c *MigrateRollbackCmd) rollbackStream(stream migrate.Stream) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	if c.Step <= 0 {
+	if c.Step == 0 {
 		return 0, nil
 	}
 	changes, err := registry.Select(stream)

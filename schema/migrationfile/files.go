@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"go/ast"
+	"go/build/constraint"
 	"go/format"
 	"go/parser"
 	"go/token"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/goforj/goforj/internal/migrationpath"
@@ -245,9 +247,25 @@ func streamAlias(app, connection string, used map[string]bool) string {
 
 // migrationType catches duplicate receivers and unregistered files during render or creation.
 func migrationType(path string) (string, error) {
-	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution|parser.ParseComments)
 	if err != nil {
 		return "", err
+	}
+	// All builds of the App must see the same migration history.
+	for _, group := range file.Comments {
+		if group.Pos() >= file.Package {
+			break
+		}
+		for _, comment := range group.List {
+			if constraint.IsGoBuild(comment.Text) || constraint.IsPlusBuild(comment.Text) {
+				return "", fmt.Errorf("%s: move build constraints to a helper; the migration must be included in every build", path)
+			}
+		}
+	}
+	for _, imp := range file.Imports {
+		if name, _ := strconv.Unquote(imp.Path.Value); name == "C" {
+			return "", fmt.Errorf("%s: move the cgo import to a helper; the migration must be included in every build", path)
+		}
 	}
 	typeName := ""
 	for _, decl := range file.Decls {
@@ -268,6 +286,7 @@ func migrationType(path string) (string, error) {
 	if typeName == "" {
 		return "", fmt.Errorf("%s has no migration with Up", path)
 	}
+	registered := false
 	for _, decl := range file.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok || fn.Name.Name != "init" || fn.Recv != nil || fn.Body == nil {
@@ -279,10 +298,17 @@ func migrationType(path string) (string, error) {
 				continue
 			}
 			call, ok := expr.X.(*ast.CallExpr)
-			if ok && len(call.Args) == 1 && isSetAdd(call.Fun) {
-				return typeName, nil
+			if !ok || len(call.Args) != 1 || !isSetAdd(call.Fun) {
+				continue
 			}
+			if registered {
+				return "", fmt.Errorf("%s: call Migrations.Add only once", path)
+			}
+			registered = true
 		}
+	}
+	if registered {
+		return typeName, nil
 	}
 	return "", fmt.Errorf("%s: register %s by calling Migrations.Add directly in init", path, typeName)
 }
