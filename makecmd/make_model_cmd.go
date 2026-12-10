@@ -23,6 +23,7 @@ import (
 	"github.com/goforj/str/v2"
 	"gopkg.in/yaml.v3"
 
+	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/makecmd/internal/maker"
 )
 
@@ -249,6 +250,13 @@ func (c *ModelCmd) run() (bool, string, error) {
 			return false, "", err
 		}
 	} else {
+		scoped, err := projectlayout.HasScopedDatabase(".")
+		if err != nil && !os.IsNotExist(err) {
+			return false, "", fmt.Errorf("inspect database scaffold: %w", err)
+		}
+		if !scoped {
+			return false, "", fmt.Errorf("run forj render to update the database scaffold before creating a repository")
+		}
 		src, err := c.renderModel(def)
 		if err != nil {
 			return false, "", err

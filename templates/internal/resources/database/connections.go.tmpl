@@ -135,7 +135,8 @@ func (s ScopedConnections) Connection(name string) (*gorm.DB, error) {
 }
 
 // Transaction runs fn on the default connection and commits when fn returns nil.
-// Pass the callback context to every participating repository. Nested calls return an error.
+// Pass the callback context to repositories that use For(ctx). Raw pool access and cache writes
+// are outside the transaction. Nested calls return an error.
 func (c *Connections) Transaction(ctx context.Context, fn func(context.Context) error) error {
 	if ctx == nil {
 		ctx = context.Background()

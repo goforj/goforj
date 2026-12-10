@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	_ "github.com/glebarez/go-sqlite"
 	"github.com/goforj/goforj/makecmd/internal/makertest"
 )
 
@@ -23,6 +25,38 @@ func TestModelCmdOpensDatabaseOnRun(t *testing.T) {
 	}
 	if err := cmd.Run(); !errors.Is(err, want) || calls != 1 {
 		t.Fatalf("Run() returned %v after %d connection attempts", err, calls)
+	}
+}
+
+// TestModelCmdRequiresCurrentScaffoldForNewRepositories preserves source and wiring during partial upgrades.
+func TestModelCmdRequiresCurrentScaffoldForNewRepositories(t *testing.T) {
+	t.Chdir(t.TempDir())
+	sqlDB, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	if _, err := sqlDB.Exec("CREATE TABLE widgets (id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	makertest.WriteFile(t, "go.mod", "module example.com/shop\n")
+	cmd := NewModelCmd(func() (*sql.DB, string, error) { return sqlDB, "sqlite", nil })
+	cmd.Table = "widgets"
+	cmd.Output = filepath.Join("internal", "models")
+	path := filepath.Join("internal", "resources", "database", "connections.go")
+	for _, tc := range []struct{ source, want string }{
+		{"", "forj render"},
+		{"package database\ntype Connections struct{}\n", "forj render"},
+		{"package", "inspect database scaffold"},
+	} {
+		if tc.source != "" {
+			makertest.WriteFile(t, path, tc.source)
+		}
+		if err := cmd.Run(); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("Run() = %v, want %q", err, tc.want)
+		}
+		makertest.AssertMissing(t, filepath.Join("internal", "models", "widget.go"))
+		makertest.AssertMissing(t, filepath.Join("app", "wire", "inject_repositories_app.go"))
 	}
 }
 
