@@ -1,4 +1,4 @@
-import {operations, parameters, resolve, sample, schemaID, schemaName, typeName} from './model.mjs'
+import {operations, parameters, parameterShape, resolve, responseCodes, sample, schemaID, schemaName, typeName} from './model.mjs'
 
 const $ = selector => document.querySelector(selector)
 const content = $('#content')
@@ -110,8 +110,9 @@ function currentID() {
 }
 
 function markActive() {
+  const active = currentID()
   for (const row of nav.querySelectorAll('a')) {
-    if (row.hash === currentID()) row.setAttribute('aria-current', 'page')
+    if (row.hash === active) row.setAttribute('aria-current', 'page')
     else row.removeAttribute('aria-current')
   }
 }
@@ -121,31 +122,41 @@ function schemaType(schema, depth = 0) {
   if (name && Object.hasOwn(schemas, name)) return link(name, schemaID(name), 'schema-ref')
   if (schema?.$ref && depth < 12) {
     const target = resolve(spec, schema)
-    if (target !== undefined) {
-      const details = el('details')
-      details.append(el('summary', schema.$ref))
-      const nested = el('div', undefined, 'nested')
-      details.ontoggle = () => {
-        if (details.open && !nested.hasChildNodes()) schemaFields(nested, target, depth + 1)
-      }
-      details.append(nested)
-      return details
-    }
+    if (target !== undefined) return expandSchema(schema.$ref, target, depth)
   }
   return el('span', typeName(schema), 'meta')
 }
 
-function field(parent, name, schema, required, note, description) {
+function expandSchema(label, schema, depth) {
+  const details = el('details')
+  const nested = el('div', undefined, 'nested')
+  details.append(el('summary', label), nested)
+  details.ontoggle = () => {
+    if (details.open && !nested.hasChildNodes()) schemaFields(nested, schema, depth + 1)
+  }
+  return details
+}
+
+function field(parent, {name, schema, required, note, description}, depth = 0) {
   const row = el('div', undefined, 'field')
   const head = el('div', undefined, 'field-head')
   head.append(el('span', name, 'field-name'))
   if (note) head.append(el('span', note, 'meta'))
-  if (typeName(schema)) head.append(schemaType(schema))
+  if (typeName(schema)) head.append(schemaType(schema, depth))
+  if (schema?.format) head.append(el('span', schema.format, 'meta'))
   if (required) head.append(el('span', 'required', 'required'))
   row.append(head)
   if (description) row.append(el('p', description, 'small'))
+  if (schema?.enum) enumValues(row, schema.enum)
+  if (schema && Object.hasOwn(schema, 'default')) row.append(el('p', 'Default: ' + JSON.stringify(schema.default), 'small'))
+  const nestedSchema = schema && (schema.properties || schema.items !== undefined || schema.oneOf || schema.allOf || schema.anyOf || schema.additionalProperties !== undefined)
+  if (nestedSchema && depth < 12) row.append(expandSchema('Details', schema, depth))
   parent.append(row)
   return row
+}
+
+function enumValues(parent, values) {
+  parent.append(el('p', 'Allowed values: ' + values.map(value => JSON.stringify(value)).join(', '), 'small'))
 }
 
 function schemaFields(parent, schema, depth = 0) {
@@ -157,18 +168,7 @@ function schemaFields(parent, schema, depth = 0) {
   if (typeof schema === 'boolean') { parent.append(el('span', typeName(schema), 'meta')); return }
   const fields = el('div', undefined, 'fields')
   function child(name, value, required) {
-    const row = field(fields, name, value, required, value?.format, value?.description)
-    const composite = value && (value.properties || value.items || value.enum || value.oneOf || value.allOf || value.anyOf || value.additionalProperties)
-    if (composite && depth < 12) {
-      const details = el('details')
-      details.append(el('summary', 'Details'))
-      const nested = el('div', undefined, 'nested')
-      details.ontoggle = () => {
-        if (details.open && !nested.hasChildNodes()) schemaFields(nested, value, depth + 1)
-      }
-      details.append(nested)
-      row.append(details)
-    }
+    field(fields, {name, schema: value, required, description: value?.description}, depth)
   }
   for (const [name, value] of Object.entries(schema.properties || {})) child(name, value, schema.required?.includes(name))
   if (schema.items !== undefined) child('items', schema.items)
@@ -178,7 +178,7 @@ function schemaFields(parent, schema, depth = 0) {
   }
   if (fields.children.length) parent.append(fields)
   else if (typeName(schema)) parent.append(schemaType(schema))
-  if (schema.enum) parent.append(el('p', 'Allowed values: ' + schema.enum.map(v => JSON.stringify(v)).join(', '), 'small'))
+  if (schema.enum) enumValues(parent, schema.enum)
 }
 
 function codePanel(parent, title, value, footer) {
@@ -234,6 +234,15 @@ function hero(group, kind, title, description) {
   if (description) content.append(el('p', description, 'description'))
 }
 
+function parameterField(parent, name, parameter) {
+  const {schema, mediaType} = parameterShape(parameter)
+  const note = [parameter.in, mediaType].filter(Boolean).join(' · ')
+  const row = field(parent, {...parameter, name, schema, note})
+  const media = mediaType ? parameter.content[mediaType] : parameter
+  const output = sample(spec, media)
+  if (output?.label === 'example') row.append(el('p', 'Example: ' + JSON.stringify(output.value), 'small'))
+}
+
 function renderOperation(entry) {
   const op = entry.operation
   hero((op.tags || [])[0] || 'Endpoints', 'Endpoint', op.summary || op.operationId || entry.verb + ' ' + entry.path, op.description)
@@ -249,7 +258,9 @@ function renderOperation(entry) {
   if (params.length) {
     const block = section(detail, 'Parameters')
     const list = el('div', undefined, 'fields')
-    for (const p of params) field(list, p.name || p.$ref, p.schema, p.required, p.in, p.description)
+    for (const parameter of params) {
+      parameterField(list, parameter.name || parameter.$ref, parameter)
+    }
     block.append(list)
   }
   if (op.requestBody) {
@@ -259,7 +270,7 @@ function renderOperation(entry) {
     if (body?.description || !body) block.append(el('p', body?.description || op.requestBody.$ref, 'small'))
     if (body) showMedia(block, requestExample, body.content, 'Request')
   }
-  const codes = Object.keys(op.responses || {})
+  const codes = responseCodes(op.responses)
   if (codes.length) {
     const block = section(detail, 'Responses')
     const choices = el('div', undefined, 'choices'), details = el('div')
@@ -270,6 +281,10 @@ function renderOperation(entry) {
       const value = op.responses[code]
       const response = resolve(spec, value)
       details.append(el('p', response?.description || value?.$ref || '', 'small'))
+      for (const [name, header] of Object.entries(response?.headers || {})) {
+        if (name.toLowerCase() === 'content-type') continue
+        parameterField(details, name, {...(resolve(spec, header) ?? header), in: 'header'})
+      }
       if (response) showMedia(details, responseExample, response.content, 'Response')
     }
     for (const code of codes) {

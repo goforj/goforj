@@ -27,6 +27,7 @@ export function resolve(document, value) {
 export function operations(document) {
   const entries = []
   for (const [path, raw] of Object.entries(document.paths || {})) {
+    if (!path.startsWith('/')) continue
     const item = resolve(document, raw)
     for (const [method, operation] of Object.entries(item || {})) {
       if (!verbs.has(method) || !operation || typeof operation !== 'object') continue
@@ -47,6 +48,16 @@ export function parameters(document, entry) {
   return [...combined.values()]
 }
 
+// A Parameter Object declares either a schema or one media type with its own schema.
+export function parameterShape(parameter) {
+  const [mediaType, media] = Object.entries(parameter.content || {})[0] || []
+  return {schema: media?.schema ?? parameter.schema, mediaType}
+}
+
+export function responseCodes(responses) {
+  return Object.keys(responses || {}).filter(code => code === 'default' || /^[1-5](?:[0-9]{2}|XX)$/.test(code))
+}
+
 export function schemaID(name) { return '#schema/' + encodeURIComponent(name) }
 
 export function schemaName(ref) {
@@ -61,10 +72,14 @@ export function typeName(schema) {
   if (typeof schema === 'boolean') return schema ? 'any' : 'never'
   if (!schema) return ''
   if (schema.$ref) return schemaName(schema.$ref) || schema.$ref
-  if (schema.type === 'array' || schema.items) return 'array'
-  if (schema.type) return [schema.type].flat().join(' | ')
-  if (schema.properties || schema.additionalProperties) return 'object'
-  return ['oneOf', 'anyOf', 'allOf'].find(key => key in schema) || ''
+  let types = [schema.type].flat().filter(Boolean)
+  if (!types.length) {
+    if (schema.items !== undefined) types = ['array']
+    else if (schema.properties || schema.additionalProperties !== undefined) types = ['object']
+    else return ['oneOf', 'anyOf', 'allOf'].find(key => key in schema) || ''
+  }
+  if (schema.nullable && !types.includes('null')) types.push('null')
+  return types.join(' | ')
 }
 
 export function sample(document, media) {

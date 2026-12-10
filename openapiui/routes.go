@@ -38,7 +38,7 @@ func Routes(document web.Handler) []web.RouteGroup {
 // page keeps scripts, fonts, and contract requests local even when displaying an overridden document.
 func page(ctx web.Context) error {
 	w := ctx.ResponseWriter()
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'")
+	w.Header().Add("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'")
 	return ctx.HTML(http.StatusOK, index)
 }
 

@@ -48,3 +48,18 @@ func TestAssetRejectsNonFiles(t *testing.T) {
 		}
 	}
 }
+
+// TestPagePreservesAppPolicy keeps the App's middleware policy in force alongside the viewer's offline policy.
+func TestPagePreservesAppPolicy(t *testing.T) {
+	w := httptest.NewRecorder()
+	const appPolicy = "frame-ancestors 'none'"
+	w.Header().Set("Content-Security-Policy", appPolicy)
+	req := httptest.NewRequest(http.MethodGet, "/openapi", nil)
+	if err := page(webtest.NewContext(req, w, "", nil)); err != nil {
+		t.Fatal(err)
+	}
+	policies := w.Result().Header.Values("Content-Security-Policy")
+	if len(policies) != 2 || policies[0] != appPolicy || !strings.Contains(policies[1], "script-src 'self'") {
+		t.Fatalf("unexpected content security policies: %q", policies)
+	}
+}
