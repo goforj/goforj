@@ -57,8 +57,7 @@ def plan(files, changed):
     all_npm = full or bool(paths & {Path(".github/workflows/security.yml"), Path("scripts/ci-security-plan.py")})
     npm = sorted(str(f.parent) for f in lockfiles
                  if all_npm or f in paths or f.with_name("package.json") in paths)
-    sbom = shared or any(p.name in {"package.json", "package-lock.json"} for p in paths)
-    return {"go": go, "npm": npm, "sbom": sbom}
+    return {"go": go, "npm": npm}
 
 
 if __name__ == "__main__":

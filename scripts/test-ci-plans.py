@@ -26,21 +26,19 @@ class SecurityPlanTest(unittest.TestCase):
         result = self.selection("integration/new_test.go", "docs/guide.md")
         self.assertEqual([entry["module"] for entry in result["go"]], ["integration"])
         self.assertIn(("linux", "amd64", "integration_backup"), result["go"][0]["scans"])
-        self.assertFalse(result["sbom"])
 
     def test_lockfile_selects_only_its_frontend(self):
         result = self.selection("frontend/package-lock.json")
-        self.assertEqual(result, {"go": [], "npm": ["frontend"], "sbom": True})
+        self.assertEqual(result, {"go": [], "npm": ["frontend"]})
 
     def test_docs_select_no_dependency_scans(self):
-        self.assertEqual(self.selection("docs/example.md"), {"go": [], "npm": [], "sbom": False})
+        self.assertEqual(self.selection("docs/example.md"), {"go": [], "npm": []})
 
     def test_shared_dependencies_and_full_runs_cover_every_module(self):
         full = security.plan(self.files, None)
         self.assertEqual(len(full["go"]), 3)
         self.assertEqual(sum(len(m["scans"]) for m in full["go"]), 10)
         self.assertEqual(full["npm"], [".", "frontend"])
-        self.assertTrue(full["sbom"])
         self.assertEqual(self.selection("go.sum")["go"], full["go"])
         self.assertEqual(self.selection(".github/workflows/security.yml"), full)
 
