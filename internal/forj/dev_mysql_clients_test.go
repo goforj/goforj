@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit/process"
+	"goforj.dev/internal/testkit/process"
 )
 
 // TestDevMySQLClientCompatibility protects both official image environment families and client names.

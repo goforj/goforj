@@ -42,7 +42,7 @@ The complete Go file preserves the default, backfill condition, statement order,
 ```go
 package migrations
 
-import "github.com/goforj/goforj/schema"
+import "goforj.dev/schema"
 
 // init includes this migration in the ledger stream.
 func init() { Migrations.Add(PrioritizeInvoices{}) }

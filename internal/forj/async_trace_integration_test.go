@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedAsyncTraceSeparateProcesses verifies generated tracing across independent NATS clients and process lifetimes.
@@ -101,14 +101,14 @@ func TestRenderedAsyncTraceDriverRegenerationPins(t *testing.T) {
 	generateRenderedProject(t, root, env)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "list", "-m", "-f", "{{.Path}} {{.Version}}", "github.com/goforj/queue", "github.com/goforj/queue/driver/natsqueue")
+	cmd := exec.CommandContext(ctx, "go", "list", "-m", "-f", "{{.Path}} {{.Version}}", "goforj.dev/queue", "goforj.dev/queue/driver/natsqueue")
 	cmd.Dir = root
 	cmd.Env = testkit.IntegrationGoProcessEnv(t, env)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("inspect regenerated transport modules: %v\n%s", err, output)
 	}
-	for _, module := range []string{"github.com/goforj/queue", "github.com/goforj/queue/driver/natsqueue"} {
+	for _, module := range []string{"goforj.dev/queue", "goforj.dev/queue/driver/natsqueue"} {
 		want := module + " " + coredeps.MustVersionFor(module)
 		if !strings.Contains(string(output), want+"\n") {
 			t.Errorf("regeneration must seed validated transport pins before tidy; want %s; got:\n%s", want, output)

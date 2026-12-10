@@ -12,10 +12,10 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/makecmd/internal/maker"
+	"goforj.dev/makecmd/internal/maker"
 )
 
 // SubscriberCmd generates an event subscriber and wires it into the app event buses.
@@ -100,15 +100,15 @@ type subscriberTarget struct {
 
 // target resolves grouped subscriber names into colocated package output.
 func (c *SubscriberCmd) target() subscriberTarget {
-	if str.Of(c.OutputDir).Trim().IsBlank() {
+	if str.Of(c.OutputDir).TrimSpace().IsBlank() {
 		c.OutputDir = defaultSubscriberOutputDir
 	}
 
-	rawName := str.Of(c.Name).Trim().String()
+	rawName := str.Of(c.Name).TrimSpace().String()
 	structBase := rawName
 	parts := str.Of(rawName).Split(":")
 	if len(parts) > 1 {
-		action := str.Of(parts[len(parts)-1]).Trim().String()
+		action := str.Of(parts[len(parts)-1]).TrimSpace().String()
 		if action != "" && isDefaultSubscriberOutputDir(c.OutputDir) {
 			if packageParts := maker.GeneratedPackagePathParts(parts[:len(parts)-1]); len(packageParts) > 0 {
 				c.OutputDir = filepath.Join(append([]string{".", "internal"}, packageParts...)...)
@@ -280,7 +280,7 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 
 // ensureSubscriberSuffix appends Subscriber when name does not already use that suffix.
 func ensureSubscriberSuffix(name string) string {
-	clean := str.Of(name).Trim()
+	clean := str.Of(name).TrimSpace()
 	if clean.IsBlank() {
 		return "ExampleSubscriber"
 	}
@@ -297,7 +297,7 @@ func isDefaultSubscriberOutputDir(outputDir string) bool {
 
 // subscriberBusName returns the event bus selected for subscriber registration.
 func subscriberBusName(busName string) string {
-	if clean := str.Of(busName).Trim().ToLower(); !clean.IsBlank() {
+	if clean := str.Of(busName).TrimSpace().ToLower(); !clean.IsBlank() {
 		return clean.String()
 	}
 	return "default"

@@ -317,7 +317,7 @@ Resolve data required for the initial page contract before rendering that page. 
 const testingValidation = `
 # GoForj Testing And Validation
 
-For HTTP integration tests, use the generated 'internal/testing/<app-name>' facade. Its in-process client exercises the selected App's routes. Use 'github.com/goforj/web/webtest' for an isolated handler or middleware test.
+For HTTP integration tests, use the generated 'internal/testing/<app-name>' facade. Its in-process client exercises the selected App's routes. Use 'goforj.dev/web/webtest' for an isolated handler or middleware test.
 
 When validating GoForj framework renders, render test projects in '/tmp'. Never render test projects inside the GoForj repo.
 
@@ -343,7 +343,7 @@ Prefer the make-command path:
 
 Keep the controller thin. Put business behavior in an application service under 'internal/<domain>'. Wire service constructors through the selected app's service set. Do not edit 'wire_gen.go'.
 
-For a JSON create endpoint on a generated model, check that the Project's pinned web and validation modules provide 'web.BindValid' and 'input.Define'. Declare its writable fields with 'github.com/goforj/validation/input' and pass that definition to 'web.BindValid(ctx, definition)'. Set server-owned values after binding. When extending an existing endpoint, preserve its public error codes and response shape.
+For a JSON create endpoint on a generated model, check that the Project's pinned web and validation modules provide 'web.BindValid' and 'input.Define'. Declare its writable fields with 'goforj.dev/validation/input' and pass that definition to 'web.BindValid(ctx, definition)'. Set server-owned values after binding. When extending an existing endpoint, preserve its public error codes and response shape.
 
 Run the selected App's build after changing its HTTP contract. Check the operation in its generated OpenAPI document at 'build/openapi.json' for the default App or 'build/<app>/openapi.json' for a named App. The App embeds that document in its executable.
 
@@ -567,9 +567,9 @@ Do not treat a narrow green check as proof for a broad workflow. Match verificat
 const catalogSearch = `
 # GoForj Catalog Search
 
-Use this skill when an App needs lexical text matching, typed filters, facets, pagination, or highlights. Consider 'github.com/goforj/search' for a portable typed index boundary. It provides literal all-terms lexical search, not vector or semantic search. Retain adequate database queries or an explicit existing search dependency when the task does not justify another index.
+Use this skill when an App needs lexical text matching, typed filters, facets, pagination, or highlights. Consider 'goforj.dev/search' for a portable typed index boundary. It provides literal all-terms lexical search, not vector or semantic search. Retain adequate database queries or an explicit existing search dependency when the task does not justify another index.
 
-Inspect the owning App, existing imports, go.mod versions, supported generators, and library documentation before selecting a backend. Search roots and drivers are independently versioned modules: verify both pins and their minimum Go versions. Start with Atlas 'search-docs' for search, then 'read-doc-section' for the selected API. Use 'go list -m github.com/goforj/search github.com/goforj/search/driver/blevesearch' to check the modules selected for an embedded Bleve backend.
+Inspect the owning App, existing imports, go.mod versions, supported generators, and library documentation before selecting a backend. Search roots and drivers are independently versioned modules: verify both pins and their minimum Go versions. Start with Atlas 'search-docs' for search, then 'read-doc-section' for the selected API. Use 'go list -m goforj.dev/search goforj.dev/search/driver/blevesearch' to check the modules selected for an embedded Bleve backend.
 
 Keep an authoritative source such as database records or Markdown files. Build or rebuild the index from that source. When adding or deleting records, update the source first and decide when search results should reflect the change. An accepted Upsert receipt does not prove visibility: call Index.Wait with the caller context and inspect Outcome.State, including terminal failure and unknown outcomes, before promising a searchable update. Do not blindly retry an uncertain accepted write.
 

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestLegacyFeatureWordAppPrefixes preserves historical App boundaries in configless resource generators.
@@ -74,7 +74,7 @@ func TestGenerateProjectFilesLegacyFeatureWordCache(t *testing.T) {
 				t.Fatal("missing Reports accessor")
 			}
 			manager := readGeneratedCacheManager(t, root)
-			for _, want := range []string{`"github.com/goforj/cache/driver/rediscache"`, "rediscache.New(", `"redis"`} {
+			for _, want := range []string{`"goforj.dev/cache/driver/rediscache"`, "rediscache.New(", `"redis"`} {
 				if !strings.Contains(manager, want) {
 					t.Fatalf("missing %q", want)
 				}

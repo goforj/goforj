@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestValidateRenderedComponentContractsAcceptsProjectAndAppSelections verifies the compact contract handles disabled, enabled, dashboard, and named-App projections.
@@ -187,7 +187,7 @@ func TestValidateRenderedComponentContractsReportsHighSignalLeaks(t *testing.T) 
 	writeRenderedContractFile(t, root, "containers/observability/grafana/dashboards/events-overview.json", "{}\n")
 	writeRenderedContractFile(t, root, ".env", "EVENTS_DRIVER=inproc\n")
 	writeRenderedContractFile(t, root, ".env.example", "EVENTS_DRIVER=inproc\n")
-	writeRenderedContractFile(t, root, "go.mod", "module example.com/render\n\ngo 1.26\n\nrequire github.com/goforj/events v0.1.0\n")
+	writeRenderedContractFile(t, root, "go.mod", "module example.com/render\n\ngo 1.26\n\nrequire goforj.dev/events v0.1.0\n")
 	writeRenderedContractFile(t, root, "internal/runtime/discovery.go", "package runtime\n\nfunc DiscoverEventInstances() {}\n")
 	writeRenderedContractFile(t, root, filepath.Join(apps[0].WireDir, "app.go"), "package wire\n\nfunc (a *App) Events() {}\n")
 
@@ -199,7 +199,7 @@ func TestValidateRenderedComponentContractsReportsHighSignalLeaks(t *testing.T) 
 		"internal/resources/eventbus",
 		"dashboard",
 		".env defines EVENTS_DRIVER",
-		"directly requires module github.com/goforj/events",
+		"directly requires module goforj.dev/events",
 		"runtime marker",
 		"App app is disabled but retains marker",
 	} {
@@ -234,7 +234,7 @@ func TestValidateRenderedComponentContractsReportsMissingEnabledSurface(t *testi
 		"requires file internal/resources/caches/manager_gen.go",
 		"requires documentation internal/resources/caches/README.md",
 		"requires CACHE_DRIVER in .env",
-		"requires direct module github.com/goforj/cache",
+		"requires direct module goforj.dev/cache",
 		"cannot inspect internal/runtime/discovery.go",
 		"App app cannot inspect app/wire/app.go",
 	} {
@@ -250,21 +250,21 @@ func TestRenderedDirectModuleRequirementsIgnoresIndirectModules(t *testing.T) {
 
 go 1.26
 
-require github.com/goforj/cache v0.3.0
+require goforj.dev/cache v0.3.0
 
 require (
-	github.com/goforj/events v0.1.0
-	github.com/goforj/storage v0.4.6 // indirect
+	goforj.dev/events v0.1.0
+	goforj.dev/storage v0.4.6 // indirect
 )
 `)
 	direct, err := renderedDirectModuleRequirements(path)
 	if err != nil {
 		t.Fatalf("renderedDirectModuleRequirements() error: %v", err)
 	}
-	if !direct["github.com/goforj/cache"] || !direct["github.com/goforj/events"] {
+	if !direct["goforj.dev/cache"] || !direct["goforj.dev/events"] {
 		t.Fatalf("direct requirements = %#v, want cache and events", direct)
 	}
-	if direct["github.com/goforj/storage"] {
+	if direct["goforj.dev/storage"] {
 		t.Fatalf("direct requirements = %#v, want indirect storage omitted", direct)
 	}
 }

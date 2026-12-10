@@ -8,9 +8,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/goforj/goforj/clihelp"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/clihelp"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 // NewProjectOption describes a catalog choice without exposing TUI implementation details.

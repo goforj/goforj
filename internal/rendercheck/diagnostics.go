@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

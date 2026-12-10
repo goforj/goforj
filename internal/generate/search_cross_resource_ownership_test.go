@@ -1,7 +1,7 @@
 package generate
 
 import (
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 	"os"
 	"path/filepath"
 	"slices"

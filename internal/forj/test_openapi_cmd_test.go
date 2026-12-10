@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/logger"
 )
 
 // TestTestOpenAPICmdRunValidatesGeneratesAndCompilesClient verifies the complete stage order while replacing only Docker-backed work.

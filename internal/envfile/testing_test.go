@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/envfile"
+	"goforj.dev/internal/envfile"
 )
 
 // TestIsManagedTestingContractAfterCheckout accepts an exact marker on CRLF checkouts.

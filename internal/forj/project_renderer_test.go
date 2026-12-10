@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -215,30 +215,30 @@ func TestCoreModulesNeedingSyncSkipsPinnedAndReplacedModules(t *testing.T) {
 go 1.25
 
 require (
-	github.com/goforj/web v0.5.2
-	github.com/goforj/queue v0.1.0
-	github.com/goforj/cache v0.1.0
+	goforj.dev/web v0.5.2
+	goforj.dev/queue v0.1.0
+	goforj.dev/cache v0.1.0
 )
 
-replace github.com/goforj/cache => ../cache
+replace goforj.dev/cache => ../cache
 `
 	if err := os.WriteFile(goModPath, []byte(body), 0o644); err != nil {
 		t.Fatalf("write go.mod: %v", err)
 	}
 
 	pending, skipped, err := coreModulesNeedingSync(goModPath, []string{
-		"github.com/goforj/web@v0.5.2",
-		"github.com/goforj/queue@v0.2.1",
-		"github.com/goforj/cache@" + coredeps.MustVersionFor("github.com/goforj/cache"),
-		"github.com/goforj/storage@" + coredeps.MustVersionFor("github.com/goforj/storage"),
+		"goforj.dev/web@v0.5.2",
+		"goforj.dev/queue@v0.2.1",
+		"goforj.dev/cache@" + coredeps.MustVersionFor("goforj.dev/cache"),
+		"goforj.dev/storage@" + coredeps.MustVersionFor("goforj.dev/storage"),
 	})
 	if err != nil {
 		t.Fatalf("coreModulesNeedingSync returned error: %v", err)
 	}
 
 	want := []string{
-		"github.com/goforj/queue@v0.2.1",
-		"github.com/goforj/storage@" + coredeps.MustVersionFor("github.com/goforj/storage"),
+		"goforj.dev/queue@v0.2.1",
+		"goforj.dev/storage@" + coredeps.MustVersionFor("goforj.dev/storage"),
 	}
 	if !reflect.DeepEqual(pending, want) {
 		t.Fatalf("pending modules = %#v, want %#v", pending, want)
@@ -268,17 +268,17 @@ func TestSyncCoreLibrariesUsesGoModEditWithoutResolvingGraph(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"github.com/goforj/web " + coredeps.MustVersionFor("github.com/goforj/web"),
-		"github.com/goforj/cache " + coredeps.MustVersionFor("github.com/goforj/cache"),
+		"goforj.dev/web " + coredeps.MustVersionFor("goforj.dev/web"),
+		"goforj.dev/cache " + coredeps.MustVersionFor("goforj.dev/cache"),
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("expected go.mod to contain %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "github.com/goforj/events ") {
+	if strings.Contains(text, "goforj.dev/events ") {
 		t.Fatalf("Events-disabled renderer added Events modules:\n%s", text)
 	}
-	if strings.Contains(text, "github.com/goforj/queue ") {
+	if strings.Contains(text, "goforj.dev/queue ") {
 		t.Fatalf("Jobs-disabled renderer added Queue modules:\n%s", text)
 	}
 	if len(renderer.lines) != 1 || !strings.Contains(renderer.lines[0], "sync core libs") {
@@ -2670,10 +2670,10 @@ func TestCoreModulesNeedingSyncPreservesNewerMinimums(t *testing.T) {
 		{name: "equal minimum", module: "golang.org/x/net", current: "v0.61.0", desired: "v0.61.0"},
 		{name: "newer minimum", module: "golang.org/x/net", current: "v0.62.0", desired: "v0.61.0"},
 		{name: "newer prerelease", module: "golang.org/x/net", current: "v0.62.0-rc.1", desired: "v0.61.0"},
-		{name: "framework replacement for selected version", module: "github.com/goforj/goforj", current: "v0.45.5", desired: "v0.46.0", replacement: "\nreplace github.com/goforj/goforj v0.45.5 => ../framework\n"},
-		{name: "framework replacement for another version", module: "github.com/goforj/goforj", current: "v0.45.5", desired: "v0.46.0", replacement: "\nreplace (\n github.com/goforj/goforj v0.45.4 => ../framework\n)\n", pending: true},
+		{name: "framework replacement for selected version", module: "goforj.dev", current: "v0.45.5", desired: "v0.46.0", replacement: "\nreplace goforj.dev v0.45.5 => ../framework\n"},
+		{name: "framework replacement for another version", module: "goforj.dev", current: "v0.45.5", desired: "v0.46.0", replacement: "\nreplace (\n goforj.dev v0.45.4 => ../framework\n)\n", pending: true},
 		{name: "replacement", module: "golang.org/x/net", current: "v0.58.0", desired: "v0.61.0", replacement: "\nreplace golang.org/x/net => ../net\n"},
-		{name: "exact framework pin", module: "github.com/goforj/web", current: "v0.8.0", desired: "v0.7.0", pending: true},
+		{name: "exact framework pin", module: "goforj.dev/web", current: "v0.8.0", desired: "v0.7.0", pending: true},
 		{name: "missing minimum", module: "golang.org/x/net", desired: "v0.61.0", pending: true},
 		{name: "older Echo minimum", module: "github.com/labstack/echo/v5", current: "v5.2.0", desired: "v5.4.0", pending: true},
 		{name: "equal Echo minimum", module: "github.com/labstack/echo/v5", current: "v5.4.0", desired: "v5.4.0"},

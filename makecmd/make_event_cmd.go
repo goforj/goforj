@@ -10,10 +10,10 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/makecmd/internal/maker"
+	"goforj.dev/makecmd/internal/maker"
 )
 
 // EventCmd creates a typed event.
@@ -95,11 +95,11 @@ type eventTarget struct {
 
 // target resolves file placement and the event's stable operator-facing topic.
 func (c *EventCmd) target() eventTarget {
-	rawName := str.Of(c.Name).Trim().String()
+	rawName := str.Of(c.Name).TrimSpace().String()
 	structBase := rawName
 	parts := str.Of(rawName).Split(":")
 	if len(parts) > 1 {
-		action := str.Of(parts[len(parts)-1]).Trim().String()
+		action := str.Of(parts[len(parts)-1]).TrimSpace().String()
 		if action != "" && isDefaultEventOutputDir(c.OutputDir) {
 			if packageParts := maker.GeneratedPackagePathParts(parts[:len(parts)-1]); len(packageParts) > 0 {
 				c.OutputDir = filepath.Join(append([]string{".", "internal"}, packageParts...)...)
@@ -121,14 +121,14 @@ func (c *EventCmd) target() eventTarget {
 
 // generatedEventTopic converts grouped generator names into dotted event topics.
 func generatedEventTopic(rawName string, structName string) string {
-	parts := str.Of(rawName).Trim().Split(":")
+	parts := str.Of(rawName).TrimSpace().Split(":")
 	if len(parts) < 2 {
 		return str.Of(structName).TrimSuffix("Event").ToLower().String()
 	}
 
 	names := make([]string, 0, len(parts))
 	for _, part := range parts {
-		name := str.Of(part).Trim().Kebab().ToLower().String()
+		name := str.Of(part).TrimSpace().Kebab().ToLower().String()
 		if name != "" {
 			names = append(names, name)
 		}
@@ -141,7 +141,7 @@ func generatedEventTopic(rawName string, structName string) string {
 
 // ensureEventSuffix appends Event when name does not already use that suffix.
 func ensureEventSuffix(name string) string {
-	clean := str.Of(name).Trim()
+	clean := str.Of(name).TrimSpace()
 	if clean.IsBlank() {
 		return "ExampleEvent"
 	}

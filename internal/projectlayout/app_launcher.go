@@ -10,8 +10,8 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/templates"
+	"goforj.dev/project"
+	"goforj.dev/templates"
 )
 
 // AppLauncherTemplate is the template for conventional App entry points.

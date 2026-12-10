@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
+	"goforj.dev/version"
 	"gopkg.in/yaml.v3"
 )
 

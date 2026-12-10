@@ -2,8 +2,8 @@ package wire
 
 import (
 	"context"
-	"github.com/goforj/goforj/internal/cmd"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/cmd"
+	"goforj.dev/internal/logger"
 )
 
 // App is the root application resource.

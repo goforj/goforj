@@ -12,11 +12,11 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testexec"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testexec"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // MetricsOverheadMeasureCmd renders a temp app and compares telemetry overhead with metrics on vs off.
@@ -449,14 +449,14 @@ import (
 	"strings"
 	"time"
 
-	cacheapi "github.com/goforj/cache"
-	"github.com/goforj/cache/cachecore"
-	"github.com/goforj/env/v2"
-	goforjmail "github.com/goforj/mail"
-	"github.com/goforj/queue"
-	"github.com/goforj/scheduler/v2"
-	"github.com/goforj/web/middleware"
-	"github.com/goforj/web/webtest"
+	cacheapi "goforj.dev/cache"
+	"goforj.dev/cache/cachecore"
+	"goforj.dev/env/v2"
+	goforjmail "goforj.dev/mail"
+	"goforj.dev/queue"
+	"goforj.dev/scheduler/v2"
+	"goforj.dev/web/middleware"
+	"goforj.dev/web/webtest"
 
 	"__MODULE__/internal/auth"
 	"__MODULE__/internal/resources/caches"

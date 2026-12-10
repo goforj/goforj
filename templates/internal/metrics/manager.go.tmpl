@@ -18,25 +18,25 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
-	gmetrics "github.com/goforj/metrics"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
+	gmetrics "goforj.dev/metrics"
 {{- if .ProjectComponents.Jobs }}
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
-	"github.com/goforj/scheduler/v2"
+	"goforj.dev/scheduler/v2"
 {{- end }}
 {{- if .ProjectComponents.Events }}
-	goforjevents "github.com/goforj/events"
+	goforjevents "goforj.dev/events"
 {{- end }}
 {{- if .ProjectComponents.Mail }}
-	goforjmail "github.com/goforj/mail"
+	goforjmail "goforj.dev/mail"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"github.com/goforj/storage"
+	"goforj.dev/storage"
 {{- end }}
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 
 // Manager owns the app metrics registry and framework-owned metric handles.
@@ -1805,7 +1805,7 @@ func metricSourceSlot(source runtime.Source) int {
 }
 
 func metricAppLabel(target string) string {
-	target = str.Of(target).ToLower().Trim().String()
+	target = str.Of(target).ToLower().TrimSpace().String()
 	if target == "" {
 		return "app"
 	}
@@ -1845,7 +1845,7 @@ func httpRouteLabel(r web.Context, route string) string {
 
 {{- if .ProjectComponents.Auth }}
 func authFlowLabel(flow string) string {
-	flow = str.Of(flow).ToLower().Trim().String()
+	flow = str.Of(flow).ToLower().TrimSpace().String()
 	if flow == "" {
 		return "unknown"
 	}
@@ -1853,16 +1853,16 @@ func authFlowLabel(flow string) string {
 }
 
 func authStatusLabel(status string) string {
-	switch str.Of(status).ToLower().Trim().String() {
+	switch str.Of(status).ToLower().TrimSpace().String() {
 	case "succeeded", "unauthorized", "invalid", "rate_limited", "locked", "conflict", "not_found", "noop", "failed":
-		return str.Of(status).ToLower().Trim().String()
+		return str.Of(status).ToLower().TrimSpace().String()
 	default:
 		return "failed"
 	}
 }
 
 func authReasonLabel(reason string) string {
-	reason = str.Of(reason).ToLower().Trim().String()
+	reason = str.Of(reason).ToLower().TrimSpace().String()
 	if reason == "" {
 		return "na"
 	}
@@ -1870,7 +1870,7 @@ func authReasonLabel(reason string) string {
 }
 
 func authProviderLabel(provider string) string {
-	provider = str.Of(provider).ToLower().Trim().String()
+	provider = str.Of(provider).ToLower().TrimSpace().String()
 	if provider == "" {
 		return "na"
 	}
@@ -1922,7 +1922,7 @@ func queueJobLabel(name string) string {
 
 // queueDriverLabel normalizes absent Queue drivers without introducing an empty label.
 func queueDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = str.Of(driver).ToLower().TrimSpace().String()
 	if driver == "" {
 		return "unknown"
 	}
@@ -1961,7 +1961,7 @@ func schedulerJobLabel(name string) string {
 }
 
 func schedulerTargetKindLabel(kind string) string {
-	kind = str.Of(kind).ToLower().Trim().String()
+	kind = str.Of(kind).ToLower().TrimSpace().String()
 	if kind == "" {
 		return "unknown"
 	}
@@ -1969,7 +1969,7 @@ func schedulerTargetKindLabel(kind string) string {
 }
 
 func schedulerReasonLabel(reason string) string {
-	reason = str.Of(reason).ToLower().Trim().String()
+	reason = str.Of(reason).ToLower().TrimSpace().String()
 	if reason == "" {
 		return "na"
 	}
@@ -2013,7 +2013,7 @@ func databaseConnectionLabel(name string) string {
 }
 
 func databaseDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = str.Of(driver).ToLower().TrimSpace().String()
 	if driver == "" {
 		return "unknown"
 	}
@@ -2021,7 +2021,7 @@ func databaseDriverLabel(driver string) string {
 }
 
 func databaseOperationLabel(operation string) string {
-	operation = str.Of(operation).ToLower().Trim().String()
+	operation = str.Of(operation).ToLower().TrimSpace().String()
 	switch operation {
 	case "query", "create", "update", "delete", "other":
 		return operation
@@ -2031,7 +2031,7 @@ func databaseOperationLabel(operation string) string {
 }
 
 func databaseTargetLabel(target string) string {
-	target = str.Of(target).ToLower().Trim().String()
+	target = str.Of(target).ToLower().TrimSpace().String()
 	if target == "" {
 		return "unknown"
 	}
@@ -2039,7 +2039,7 @@ func databaseTargetLabel(target string) string {
 }
 
 func databaseStatusLabel(status string) string {
-	status = str.Of(status).ToLower().Trim().String()
+	status = str.Of(status).ToLower().TrimSpace().String()
 	switch status {
 	case "ok", "error", "not_found":
 		return status
@@ -2049,7 +2049,7 @@ func databaseStatusLabel(status string) string {
 }
 
 func databaseFingerprintLabel(fingerprint string) string {
-	fingerprint = str.Of(fingerprint).Trim().ToLower().String()
+	fingerprint = str.Of(fingerprint).TrimSpace().ToLower().String()
 	if fingerprint == "" {
 		return "unknown"
 	}
@@ -2172,7 +2172,7 @@ func storageStatusLabel(err error) string {
 {{- end }}
 
 func lighthouseInspectReasonLabel(value string) string {
-	normalized := str.Of(value).ToLower().Trim().String()
+	normalized := str.Of(value).ToLower().TrimSpace().String()
 	switch normalized {
 	case "", "ok":
 		return "ok"
@@ -2370,7 +2370,7 @@ func eventDurationBounds() []time.Duration {
 {{- if .ProjectComponents.Mail }}
 // mailerNameLabel supplies a stable label for the default Mail sender.
 func mailerNameLabel(name string) string {
-	name = str.Of(name).ToLower().Trim().String()
+	name = str.Of(name).ToLower().TrimSpace().String()
 	if name == "" {
 		return "default"
 	}
@@ -2379,7 +2379,7 @@ func mailerNameLabel(name string) string {
 
 // mailDriverLabel normalizes absent Mail drivers without introducing an empty label.
 func mailDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = str.Of(driver).ToLower().TrimSpace().String()
 	if driver == "" {
 		return "unknown"
 	}

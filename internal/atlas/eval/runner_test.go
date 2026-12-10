@@ -1362,7 +1362,7 @@ func fakeAttemptRequest() AttemptRequest {
 		GuidanceProfile: "none",
 		Runtime: RuntimeIdentity{
 			Supervisor: SoftwareIdentity{Module: "github.com/goforj/atlas", Version: "v0.4.0"},
-			Framework:  SoftwareIdentity{Module: "github.com/goforj/goforj", Version: "v0.25.0"},
+			Framework:  SoftwareIdentity{Module: "goforj.dev", Version: "v0.25.0"},
 			GoVersion:  "go1.25.0",
 			GOOS:       "linux",
 			GOARCH:     "amd64",

@@ -53,7 +53,7 @@ func editControllerMount(source, param, pkg string, remove bool) ([]string, bool
 func routeMapRoot(file *ast.File, fn *ast.FuncDecl) string {
 	qualifier := ""
 	for _, imp := range file.Imports {
-		if path, _ := strconv.Unquote(imp.Path.Value); path == "github.com/goforj/web" {
+		if path, _ := strconv.Unquote(imp.Path.Value); path == "goforj.dev/web" {
 			qualifier = "web"
 			if imp.Name != nil {
 				qualifier = imp.Name.Name

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/httpclient"
-	"github.com/goforj/str/v2"
-	"github.com/goforj/console"
+	"goforj.dev/env/v2"
+	"goforj.dev/httpclient"
+	"goforj.dev/str/v3"
+	"goforj.dev/console"
 	"{{.GoModuleName}}/internal/runtime"
 )
 
@@ -185,7 +185,7 @@ func (c *HealthCmd) renderCheckStatus(status string) string {
 }
 
 func (c *HealthCmd) statusSymbol(status string, statusCode int) string {
-	switch str.Of(status).Trim().ToLower().String() {
+	switch str.Of(status).TrimSpace().ToLower().String() {
 	case "ok", "ready":
 		return "✓"
 	case "failed", "not_ready":
@@ -201,7 +201,7 @@ func (c *HealthCmd) statusSymbol(status string, statusCode int) string {
 }
 
 func (c *HealthCmd) statusColor(status string, statusCode int) string {
-	switch str.Of(status).Trim().ToLower().String() {
+	switch str.Of(status).TrimSpace().ToLower().String() {
 	case "ok", "ready":
 		return console.ColorGreen
 	case "failed", "not_ready":
@@ -313,7 +313,7 @@ func computeHealthReportColumnWidths(rows []healthReportRow) healthReportColumnW
 }
 
 func healthSectionTitle(value string) string {
-	switch str.Of(value).Trim().ToLower().String() {
+	switch str.Of(value).TrimSpace().ToLower().String() {
 	case "cache", "caches":
 		return "Caches"
 	case "db", "database", "databases":

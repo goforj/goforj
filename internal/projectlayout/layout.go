@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // Discovery is an immutable inventory of Apps proven by conventional filesystem ownership markers.

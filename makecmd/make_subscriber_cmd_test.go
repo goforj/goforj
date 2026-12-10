@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goforj/goforj/makecmd/internal/makertest"
+	"goforj.dev/makecmd/internal/makertest"
 )
 
 func TestSubscriberCmdRemoveDeletesFileAndWiring(t *testing.T) {

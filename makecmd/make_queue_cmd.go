@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/makecmd/internal/maker"
+	"goforj.dev/makecmd/internal/maker"
 )
 
 const (
@@ -209,12 +209,12 @@ func queueEnvWrites(values ResourceValues) []EnvWrite {
 
 // queueResourceEnvKey normalizes a queue resource name for env key construction.
 func queueResourceEnvKey(name string) string {
-	return str.Of(name).Trim().Snake().ToUpper().String()
+	return str.Of(name).TrimSpace().Snake().ToUpper().String()
 }
 
 // validateQueueResourceName validates the App-facing queue resource name.
 func validateQueueResourceName(value string) error {
-	if str.Of(value).Trim().IsBlank() {
+	if str.Of(value).TrimSpace().IsBlank() {
 		return fmt.Errorf("queue name is required")
 	}
 	if queueResourceEnvKey(value) == "" {
@@ -225,7 +225,7 @@ func validateQueueResourceName(value string) error {
 
 // validateQueueBackendName validates the backend queue name.
 func validateQueueBackendName(value string) error {
-	if str.Of(value).Trim().IsBlank() {
+	if str.Of(value).TrimSpace().IsBlank() {
 		return fmt.Errorf("backend queue name is required")
 	}
 	return nil

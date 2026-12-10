@@ -41,7 +41,7 @@ steps:
                 "path"
 
                 "example.com/invoiceeval/internal/resources/storages"
-                "github.com/goforj/storage"
+                "goforj.dev/storage"
         )
 
         // ErrAttachmentInputInvalid rejects paths that cannot identify one invoice attachment.

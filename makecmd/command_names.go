@@ -7,9 +7,9 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 const nativeCommandNamesEnv = "FORJ_NATIVE_COMMAND_NAMES"
@@ -142,5 +142,5 @@ func splitCommandNames(value string) []string {
 
 // normalizeCommandName compares command names independently of case and surrounding whitespace.
 func normalizeCommandName(name string) string {
-	return str.Of(name).Trim().ToLower().String()
+	return str.Of(name).TrimSpace().ToLower().String()
 }

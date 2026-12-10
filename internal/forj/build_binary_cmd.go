@@ -2,7 +2,7 @@ package forj
 
 import (
 	"fmt"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/logger"
 	"os"
 	"os/exec"
 	"path/filepath"

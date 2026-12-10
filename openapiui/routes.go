@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 
 // files contains every resource the reference needs on an offline deployment.

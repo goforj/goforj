@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestValidateOpenAPICmdReadsSelectedArtifact verifies App scoping and read-only validation.

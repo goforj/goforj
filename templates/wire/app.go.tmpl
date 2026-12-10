@@ -15,10 +15,10 @@ import (
 
 	"github.com/alecthomas/kong"
 {{- if .Components.Cache }}
-	"github.com/goforj/cache"
+	"goforj.dev/cache"
 {{- end }}
 {{- if .Components.Jobs }}
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 {{- end }}
 
 	"{{.GoModuleName}}/{{.AppImportPath}}"
@@ -40,7 +40,7 @@ import (
 	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
-	{{if .LocalKongHelp}}clihelp "{{.GoModuleName}}/internal/konghelp"{{else}}"github.com/goforj/goforj/clihelp"{{end}}
+	{{if .LocalKongHelp}}clihelp "{{.GoModuleName}}/internal/konghelp"{{else}}"goforj.dev/clihelp"{{end}}
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"

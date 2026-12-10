@@ -18,7 +18,7 @@ func TestProtectedInvoiceMount(t *testing.T) {
 		{"if false { guard.Mount(invoicesController.Routes()) }", false},
 		{"guard.Mount(helloController.Routes())", false},
 	} {
-		file, err := parser.ParseFile(token.NewFileSet(), "routes.go", "package app\nimport w \"github.com/goforj/web\"\nfunc ProvideRoutes() []w.RouteGroup { var routes w.RouteMap; api := routes.Group(\"/api/v1\"); guard := api.With(authService.RequireAuth); "+tc.mount+"; return routes.Groups() }", 0)
+		file, err := parser.ParseFile(token.NewFileSet(), "routes.go", "package app\nimport w \"goforj.dev/web\"\nfunc ProvideRoutes() []w.RouteGroup { var routes w.RouteMap; api := routes.Group(\"/api/v1\"); guard := api.With(authService.RequireAuth); "+tc.mount+"; return routes.Groups() }", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

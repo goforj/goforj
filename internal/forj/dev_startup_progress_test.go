@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestDevStartupProgressRecordsBoundedOrderedSpans verifies independent machine diagnostics without child output.

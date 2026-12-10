@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedNotificationResourceScopesAndDisabledSurface verifies both App ownership and absent opt-in output.
@@ -42,7 +42,7 @@ func TestRenderedNotificationResourceScopesAndDisabledSurface(t *testing.T) {
 			environment := readRenderedFile(t, root, ".env")
 			module := readRenderedFile(t, root, "go.mod")
 			wiring := readRenderedFile(t, root, "app/wire/app.go")
-			for token, content := range map[string]string{"NOTIFICATION_DRIVER": environment, "github.com/goforj/notification": module, "Notifications()": wiring} {
+			for token, content := range map[string]string{"NOTIFICATION_DRIVER": environment, "goforj.dev/notification": module, "Notifications()": wiring} {
 				if strings.Contains(content, token) != enabled {
 					t.Fatalf("%s presence does not match component", token)
 				}
@@ -60,7 +60,7 @@ import (
 
     "example.com/notificationresource/internal/cmd"
     "example.com/notificationresource/internal/resources/notifications"
-    "github.com/goforj/notification"
+    "goforj.dev/notification"
 )
 
 // TestAppScopedNotificationManager uses the existing App overlay before constructing each immutable manager.

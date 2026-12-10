@@ -3,9 +3,9 @@ package skills
 const featureRollouts = `
 # GoForj Feature Rollouts
 
-Use github.com/goforj/feature for stable targeted rollouts, typed decisions, or file-backed flags that can refresh while the App is running. Plain configuration is sufficient for a setting that applies to everyone and changes at deployment time. Authorize the tenant separately from the rollout.
+Use goforj.dev/feature for stable targeted rollouts, typed decisions, or file-backed flags that can refresh while the App is running. Plain configuration is sufficient for a setting that applies to everyone and changes at deployment time. Authorize the tenant separately from the rollout.
 
-For a supported CLI, check the component selection for the owning App in .goforj.yml. When adding feature, enable it there and run forj render from the Project root to install the App's Wire providers. For a named evaluator, declare its FEATURE_<NAME>_* settings in .env or the App overlay and run forj generate --feature to update the typed accessors. The generated internal/resources/features/README.md covers file setup, startup, refresh, and cleanup. On older framework versions, inspect the Project's selected API with 'go doc github.com/goforj/feature' before composing a provider.
+For a supported CLI, check the component selection for the owning App in .goforj.yml. When adding feature, enable it there and run forj render from the Project root to install the App's Wire providers. For a named evaluator, declare its FEATURE_<NAME>_* settings in .env or the App overlay and run forj generate --feature to update the typed accessors. The generated internal/resources/features/README.md covers file setup, startup, refresh, and cleanup. On older framework versions, inspect the Project's selected API with 'go doc goforj.dev/feature' before composing a provider.
 
 Register the service constructor in the owning App's inject_services_app.go. Wire supplies *features.Manager. Select Default() or the named evaluator once in the constructor and retain the resulting *feature.Features. The App owns the sources and refresh workers. For a routine boolean check, bind a stable identity with flags.For(feature.Target{Key: tenantID}).Enabled(ctx, key). Enabled defaults to false. Evaluate accepts a caller-selected fallback and returns decision metadata.
 

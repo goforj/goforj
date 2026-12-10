@@ -18,8 +18,8 @@ import (
 	"golang.org/x/mod/zip"
 )
 
-// publishedFrameworkFixtureVersion stays above timestamped v0.45.6 framework minimums without claiming a future major release.
-const publishedFrameworkFixtureVersion = "v0.45.6-integration"
+// publishedFrameworkFixtureVersion stays above the published framework minimum without claiming a future major release.
+const publishedFrameworkFixtureVersion = "v0.47.1-integration"
 
 // UsePublishedIntegrationForj supplies the working tree as a downloaded module
 // and a matching release CLI without replacements or shared-cache fixture entries.
@@ -68,7 +68,7 @@ func UsePublishedIntegrationForj(t *testing.T) {
 		t.Fatal(err)
 	}
 	binary := filepath.Join(fixture, "forj")
-	build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X github.com/goforj/goforj/version.Version="+version, "-o", binary, "./cmd/forj")
+	build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X goforj.dev/version.Version="+version, "-o", binary, "./cmd/forj")
 	build.Dir = downloaded.Dir
 	build.Env = WithEnvOverrides(BuildEnv(), map[string]string{"GOCACHE": buildCache})
 	if output, err := build.CombinedOutput(); err != nil {

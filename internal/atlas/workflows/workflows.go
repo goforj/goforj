@@ -6,9 +6,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/goforj/goforj/internal/atlas/diagnostics"
-	atlasdocs "github.com/goforj/goforj/internal/atlas/docs"
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas/diagnostics"
+	atlasdocs "goforj.dev/internal/atlas/docs"
+	"goforj.dev/internal/atlas/project"
 )
 
 // Inventory contains app-aware project facts used by workflow planning.

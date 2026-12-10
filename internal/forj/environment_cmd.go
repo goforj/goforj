@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/envcontract"
-	"github.com/goforj/goforj/internal/envfile"
+	"goforj.dev/console"
+	"goforj.dev/internal/envcontract"
+	"goforj.dev/internal/envfile"
 )
 
 // EnvInitCmd creates a private local environment from the committed project contract.

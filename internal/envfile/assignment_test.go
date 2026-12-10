@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/envfile"
+	"goforj.dev/internal/envfile"
 )
 
 // TestValidatePortableDocumentRejectsAmbiguousKeys verifies commit-boundary transforms fail closed on broader parser syntax.

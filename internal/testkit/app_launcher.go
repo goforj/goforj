@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // WriteAppLauncher creates a stock launcher for tests that discover or remove an App by its entrypoint.

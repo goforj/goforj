@@ -3,7 +3,7 @@ package forj
 import (
 	"fmt"
 
-	"github.com/goforj/console"
+	"goforj.dev/console"
 )
 
 // TestConsoleCmd prints semantic console output samples.

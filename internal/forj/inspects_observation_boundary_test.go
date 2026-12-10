@@ -21,8 +21,8 @@ func TestInspectsTemplateOwnsPrimitiveObservationTypes(t *testing.T) {
 	for _, forbidden := range []string{
 		`"{{.GoModuleName}}/internal/caches"`,
 		`"{{.GoModuleName}}/internal/storages"`,
-		`"github.com/goforj/cache"`,
-		`"github.com/goforj/queue"`,
+		`"goforj.dev/cache"`,
+		`"goforj.dev/queue"`,
 	} {
 		if strings.Contains(dependencySource, forbidden) {
 			t.Errorf("Inspects templates import optional primitive package %s", forbidden)

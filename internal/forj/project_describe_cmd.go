@@ -12,10 +12,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 const (

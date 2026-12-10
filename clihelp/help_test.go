@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 func TestSortedKeysReturnsAlphabeticalNamespaces(t *testing.T) {

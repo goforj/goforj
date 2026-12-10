@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 	"golang.org/x/oauth2"
 )
 
@@ -48,7 +48,7 @@ func (p *GoogleProvider) ResolveIdentity(ctx context.Context, callback OAuthCall
 	return ProviderIdentity{
 		Provider:      p.Name(),
 		Subject:       strings.TrimSpace(user.Sub),
-		Email:         str.Of(user.Email).ToLower().Trim().String(),
+		Email:         str.Of(user.Email).ToLower().TrimSpace().String(),
 		EmailVerified: user.EmailVerified,
 		Username:      strings.TrimSpace(user.PreferredUsername),
 		DisplayName:   coalesceOAuthName(user.Name, user.PreferredUsername),

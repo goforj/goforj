@@ -10,7 +10,7 @@ import (
     "testing"
     "time"
 
-    "github.com/goforj/feature"
+    "goforj.dev/feature"
     "example.com/invoiceeval/internal/resources/features"
 )
 
@@ -90,7 +90,7 @@ func TestAtlasFeatureRolloutBehavior(t *testing.T) {
 const featureManagerFixtureSource = `// Package features owns generated evaluator resources.
 package features
 
-import "github.com/goforj/feature"
+import "goforj.dev/feature"
 
 // AtlasEvaluationManager binds the real generated Checkout accessor to the supervisor-owned native source and clock.
 func AtlasEvaluationManager(client *feature.Client, flags *feature.Features) *Manager {

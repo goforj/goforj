@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/str/v2"
+	"goforj.dev/cache"
+	"goforj.dev/str/v3"
 	"gorm.io/gorm"
 	"{{.GoModuleName}}/internal/resources/database"
 )
@@ -216,7 +216,7 @@ func (r *UserRepo) ByLogin(login string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	normalized := str.Of(login).Trim().ToLower().String()
+	normalized := str.Of(login).TrimSpace().ToLower().String()
 	if normalized == "" {
 		return nil, gorm.ErrRecordNotFound
 	}
@@ -236,7 +236,7 @@ func (r *UserRepo) ByEmail(email string) (*User, error) {
 	if err != nil {
 		return nil, err
 	}
-	normalized := str.Of(email).Trim().ToLower().String()
+	normalized := str.Of(email).TrimSpace().ToLower().String()
 	if normalized == "" {
 		return nil, gorm.ErrRecordNotFound
 	}

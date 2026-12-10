@@ -26,9 +26,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
 	"github.com/gorilla/websocket"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 type testAgentInfo struct {

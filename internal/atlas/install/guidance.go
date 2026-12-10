@@ -11,11 +11,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas"
-	"github.com/goforj/goforj/internal/atlas/agents"
-	"github.com/goforj/goforj/internal/atlas/config"
-	"github.com/goforj/goforj/internal/atlas/guidelines"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/atlas"
+	"goforj.dev/internal/atlas/agents"
+	"goforj.dev/internal/atlas/config"
+	"goforj.dev/internal/atlas/guidelines"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

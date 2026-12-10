@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
+	"goforj.dev/internal/testkit"
 )
 
 func TestMakeCommandIntegration(t *testing.T) {

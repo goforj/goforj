@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/project"
 )
 
 // TestResourceSingleDriverEditPreservesSiblingSupport keeps inferred contracts valid when only one root, named resource, or App changes.

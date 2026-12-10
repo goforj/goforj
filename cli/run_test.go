@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/cmd"
-	"github.com/goforj/goforj/internal/launcher"
+	"goforj.dev/console"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/cmd"
+	"goforj.dev/internal/launcher"
 )
 
 type cliConsoleTestWriter struct {

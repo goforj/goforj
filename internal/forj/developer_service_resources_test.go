@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/project"
 )
 
 // TestResourceBackedDeveloperServicesProjectOnlyExplicitLocalConnections keeps profile and App configuration decisions aligned.

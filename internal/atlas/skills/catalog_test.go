@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas/project"
 )
 
 // TestCatalogContainsFoundationSkills covers the catalog entries outside the workflow section checks.

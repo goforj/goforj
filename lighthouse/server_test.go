@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/lighthouseui"
-	"github.com/goforj/web"
-	"github.com/goforj/web/adapter/echoweb"
 	"github.com/gorilla/websocket"
+	"goforj.dev/lighthouseui"
+	"goforj.dev/web"
+	"goforj.dev/web/adapter/echoweb"
 )
 
 // TestUIResponses checks the actual router for both the stock and local dashboards.

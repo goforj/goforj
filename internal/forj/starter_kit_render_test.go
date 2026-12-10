@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // starterKitFrontendDir keeps starter-kit assertions on the canonical default-App layout.

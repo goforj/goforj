@@ -9,9 +9,9 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // projectRenderWorkspace anchors one renderer invocation without changing process-wide working-directory state.

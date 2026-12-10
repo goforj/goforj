@@ -18,8 +18,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/templates"
+	"goforj.dev/project"
+	"goforj.dev/templates"
 )
 
 // ResourceArtifact maps a legacy framework-owned file to its canonical path.

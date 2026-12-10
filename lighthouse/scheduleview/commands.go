@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/goforj/lighthouse"
-	"github.com/goforj/scheduler/v2"
-	"github.com/goforj/str/v2"
 	"github.com/google/uuid"
+	"goforj.dev/lighthouse"
+	"goforj.dev/scheduler/v2"
+	"goforj.dev/str/v3"
 )
 
 // ScheduleInfo describes a scheduled job for the dev console.
@@ -243,7 +243,7 @@ func scheduleEditorSymbol(raw string) string {
 
 // normalizeScheduleType returns the display type for a scheduler target kind.
 func normalizeScheduleType(value string) string {
-	trimmed := str.Of(value).ToLower().Trim().String()
+	trimmed := str.Of(value).ToLower().TrimSpace().String()
 	if trimmed == "" {
 		return "function"
 	}

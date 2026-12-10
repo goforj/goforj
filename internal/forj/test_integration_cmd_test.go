@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testexec"
-	"github.com/goforj/goforj/internal/testkit"
+	"goforj.dev/internal/testexec"
+	"goforj.dev/internal/testkit"
 )
 
 func TestRunFrameworkTestListCommandSeparatesDiagnostics(t *testing.T) {

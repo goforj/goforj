@@ -13,13 +13,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/goforj/lighthouse/access"
-	"github.com/goforj/goforj/lighthouseui"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
-	"github.com/goforj/web"
 	"github.com/google/uuid"
+	"goforj.dev/env/v2"
+	"goforj.dev/lighthouse/access"
+	"goforj.dev/lighthouseui"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
+	"goforj.dev/web"
 	"gopkg.in/yaml.v3"
 )
 
@@ -81,7 +81,7 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 	if !env.GetBool("LIGHTHOUSE_ALLOW_REMOTE", "false") {
 		group.Use(access.LoopbackOnly)
 	}
-	baseURL := strings.TrimRight(str.Of(os.Getenv("APP_URL")).Trim().String(), "/")
+	baseURL := strings.TrimRight(str.Of(os.Getenv("APP_URL")).TrimSpace().String(), "/")
 	if baseURL == "" {
 		baseURL = "http://localhost:3000"
 	}
@@ -372,7 +372,7 @@ func authorizeWebBearerToken(r web.Context, token string) bool {
 	if !strings.HasPrefix(auth, "Bearer ") {
 		return false
 	}
-	return str.Of(auth).TrimPrefix("Bearer ").Trim().String() == token
+	return str.Of(auth).TrimPrefix("Bearer ").TrimSpace().String() == token
 }
 
 // store retains a short-lived sign-in code and expires older entries.
@@ -413,7 +413,7 @@ func logLighthouseWebAuthFailure(r web.Context) {
 		return
 	}
 	remote := strings.TrimSpace(r.RealIP())
-	bearer := str.Of(r.Header("Authorization")).TrimPrefix("Bearer ").Trim().String()
+	bearer := str.Of(r.Header("Authorization")).TrimPrefix("Bearer ").TrimSpace().String()
 	hasCookie := false
 	if cookie, err := r.Cookie(lighthouseAuthCookie); err == nil && cookie != nil && strings.TrimSpace(cookie.Value) != "" {
 		hasCookie = true

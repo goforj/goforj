@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/internal/localproviders"
+	"goforj.dev/internal/localproviders"
 )
 
 // localProvidersFixture models the original MySQL and Redis use case.

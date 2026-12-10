@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/goforj/goforj/internal/atlas/config"
-	"github.com/goforj/goforj/internal/atlas/workflows"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
+	"goforj.dev/internal/atlas/config"
+	"goforj.dev/internal/atlas/workflows"
 )
 
 // workflowPlan returns the deterministic framework workflow for a task.

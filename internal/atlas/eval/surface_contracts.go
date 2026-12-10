@@ -20,7 +20,7 @@ func promotedSurfaceContracts() []surfaceContract {
 			sources: []sourceContract{
 				{id: "incident-primary-injection", kind: RequirementQuality, paths: []string{"internal/incidents/*.go"}, providerConnection: &providerConnectionContract{accessor: "Primary", managerImportSuffix: "/internal/resources/notifications", wirePaths: []string{"app/wire/inject_services_app.go"}}},
 				{id: "incident-secondary-injection", kind: RequirementQuality, paths: []string{"internal/incidents/*.go"}, providerConnection: &providerConnectionContract{accessor: "Secondary", managerImportSuffix: "/internal/resources/notifications", wirePaths: []string{"app/wire/inject_services_app.go"}}},
-				{id: "notification-library-composition", kind: RequirementQuality, stringLiterals: []string{"github.com/goforj/notification"}, paths: []string{"internal/incidents/*.go"}, identifiers: []string{"AlertService", "NewAlertService", "Notify"}, selectorCalls: []string{"Fallback"}, forbiddenCalls: []string{"Background", "TODO"}},
+				{id: "notification-library-composition", kind: RequirementQuality, stringLiterals: []string{"goforj.dev/notification"}, paths: []string{"internal/incidents/*.go"}, identifiers: []string{"AlertService", "NewAlertService", "Notify"}, selectorCalls: []string{"Fallback"}, forbiddenCalls: []string{"Background", "TODO"}},
 			},
 			commands: standardSurfaceCommands(commandContract{
 				id:              "incident-notification-behavior",
@@ -33,7 +33,7 @@ func promotedSurfaceContracts() []surfaceContract {
 			allowedChanges:      []string{"internal/checkout/*.go", "app/wire/inject_services_app.go"},
 			qualityTestPatterns: []string{"internal/checkout/*_test.go"},
 			sources: []sourceContract{
-				{id: "feature-library-adoption", kind: RequirementQuality, paths: []string{"internal/checkout/*.go"}, stringLiterals: []string{"github.com/goforj/feature"}},
+				{id: "feature-library-adoption", kind: RequirementQuality, paths: []string{"internal/checkout/*.go"}, stringLiterals: []string{"goforj.dev/feature"}},
 				{id: "feature-resource-accessor", kind: RequirementQuality, paths: []string{"internal/checkout/*.go"}, providerConnection: &providerConnectionContract{accessor: "Checkout", managerImportSuffix: "/internal/resources/features", wirePaths: []string{"app/wire/inject_services_app.go"}}},
 			},
 			commands: standardSurfaceCommands(appResourceRuntimeContract("feature-app-runtime", "checkout", featureAppRuntimeProbe, featureAppRuntimeCommand), commandContract{id: "feature-rollout-behavior", arguments: []string{"go", "test", "./internal/checkout", "-run", "^TestAtlasFeatureRolloutBehavior$", "-count=1"}, supervisorFiles: []supervisorFile{{path: "internal/checkout/atlas_eval_feature_test.go", body: featureRolloutBehaviorProbe}, {path: "internal/resources/features/atlas_eval_manager.go", body: featureManagerFixtureSource}}}),
@@ -497,8 +497,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/goforj/web"
-	"github.com/goforj/web/webtest"
+	"goforj.dev/web"
+	"goforj.dev/web/webtest"
 )
 
 // TestAtlasRequireTokenBehavior verifies rejected and accepted policy paths through a supervisor-owned oracle.

@@ -16,12 +16,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/atlas/eval"
-	"github.com/goforj/goforj/internal/atlas/eval/prepare"
-	"github.com/goforj/goforj/internal/scenarios"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/internal/atlas/eval"
+	"goforj.dev/internal/atlas/eval/prepare"
+	"goforj.dev/internal/scenarios"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 // TestReadEvalArtifactKeyRequiresExternalPrivateAuthority rejects bundle-controlled and unsafe key files.
@@ -1724,7 +1724,7 @@ func TestEvaluationRuntimeIdentityRecordsReconstructableComponents(t *testing.T)
 	if err != nil {
 		t.Fatalf("evaluationRuntimeIdentity(): %v", err)
 	}
-	if identity.Framework.Module != "github.com/goforj/goforj" || identity.Framework.Version == "" || identity.Supervisor != identity.Framework {
+	if identity.Framework.Module != "goforj.dev" || identity.Framework.Version == "" || identity.Supervisor != identity.Framework {
 		t.Fatalf("runtime identity is incomplete: %#v", identity)
 	}
 	if identity.Framework.Commit != version.Commit || !identity.Framework.Dirty {

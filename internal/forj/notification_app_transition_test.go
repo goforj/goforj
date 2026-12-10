@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestNotificationMakeAppRefreshesOwnership updates compiled App registration before wiring a new App.

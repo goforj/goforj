@@ -43,7 +43,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/goforj/cache"
+	"goforj.dev/cache"
 )
 
 // atlasCacheSource makes cache misses observable without relying on a candidate-owned source implementation.

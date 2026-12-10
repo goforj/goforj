@@ -1,7 +1,7 @@
 # Console Output
 
 This document describes the boundary between GoForj and
-`github.com/goforj/console`.
+`goforj.dev/console`.
 
 ## Current Package
 
@@ -65,7 +65,7 @@ integration boundary between GoForj's build pipeline and dev TUI.
 
 ## Current Integration
 
-Framework commands and supporting packages import `github.com/goforj/console`
+Framework commands and supporting packages import `goforj.dev/console`
 directly. Important examples include:
 
 - the root `forj` CLI and command diagnostics
@@ -89,7 +89,7 @@ package. That source belongs to the rendered application and is separate from
 GoForj's former framework-internal console package.
 
 Do not assume a new sibling-package feature automatically exists in rendered
-apps. Moving generated applications onto `github.com/goforj/console` would be a
+apps. Moving generated applications onto `goforj.dev/console` would be a
 separate dependency and template migration requiring render and compatibility
 coverage.
 

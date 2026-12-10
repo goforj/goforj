@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
+	"goforj.dev/internal/testkit"
 )
 
 // TestConventionalAppFeatureRoundTrip keeps provider switches aligned with runtime App discovery without persisting inferred Apps.

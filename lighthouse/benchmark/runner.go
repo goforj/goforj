@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/goforj/lighthouse"
-	"github.com/goforj/goforj/lighthouse/internal/benchstat"
-	"github.com/goforj/goforj/project/resource"
+	"goforj.dev/env/v2"
+	"goforj.dev/lighthouse"
+	"goforj.dev/lighthouse/internal/benchstat"
+	"goforj.dev/project/resource"
 )
 
 // Request configures one console or CLI benchmark run.

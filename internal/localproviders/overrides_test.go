@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 )
 
 // TestOverridesMatchesRuntimeAncestorDiscovery compares a portable activation preview with the real dotenv loader in an isolated process.

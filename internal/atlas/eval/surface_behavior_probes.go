@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"example.com/invoiceeval/internal/resources/queues"
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 )
 
 // TestAtlasNamedQueueBehavior proves the dispatcher sends report work through the configured reports queue.
@@ -227,7 +227,7 @@ import (
 	"testing"
 
 	"example.com/invoiceeval/internal/resources/storages"
-	"github.com/goforj/web/webtest"
+	"goforj.dev/web/webtest"
 )
 
 // TestAtlasAvatarRevalidationBehavior proves matching validators return an empty 304 response.
@@ -281,7 +281,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/web/webtest"
+	"goforj.dev/web/webtest"
 )
 
 // TestAtlasInvoiceValidationBehavior proves malformed, invalid, and valid payloads remain distinct.
@@ -398,7 +398,7 @@ import (
 	"testing"
 
 	_ "github.com/glebarez/go-sqlite"
-	"github.com/goforj/goforj/schema"
+	"goforj.dev/schema"
 )
 
 // TestAtlasMigrationRoundTrip checks both directions through the compiled App catalog.

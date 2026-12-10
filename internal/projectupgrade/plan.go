@@ -21,8 +21,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // ProtocolVersion identifies the experimental renderer snapshot contract.

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestPrimitiveRendererMigrations verifies compatibility migrations preserve owner code and reject collisions.

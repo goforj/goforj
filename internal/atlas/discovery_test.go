@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas"
-	"github.com/goforj/goforj/internal/atlas/diagnostics"
-	"github.com/goforj/goforj/internal/atlas/workflows"
+	"goforj.dev/internal/atlas"
+	"goforj.dev/internal/atlas/diagnostics"
+	"goforj.dev/internal/atlas/workflows"
 )
 
 // TestProjectUsesGoForjConfig checks that the framework config supplies overrides for disk discovery.

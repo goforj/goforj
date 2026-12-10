@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/docs"
+	"goforj.dev/internal/atlas/docs"
 )
 
 // TestCatalogSearchPlanUsesAppResources verifies discovery without a preinstalled dependency and App-aware generation.

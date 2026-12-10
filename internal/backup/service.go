@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 )
 
 // Service orchestrates native backup creation and verification.
@@ -324,7 +324,7 @@ func normalizeResourceName(name string) string {
 
 // normalizeDriver maps driver aliases to stable manifest names.
 func normalizeDriver(driver string) string {
-	switch str.Of(driver).Trim().ToLower().String() {
+	switch str.Of(driver).TrimSpace().ToLower().String() {
 	case "sqlite3":
 		return "sqlite"
 	case "mariadb":
@@ -332,6 +332,6 @@ func normalizeDriver(driver string) string {
 	case "postgresql", "pgx":
 		return "postgres"
 	default:
-		return str.Of(driver).Trim().ToLower().String()
+		return str.Of(driver).TrimSpace().ToLower().String()
 	}
 }

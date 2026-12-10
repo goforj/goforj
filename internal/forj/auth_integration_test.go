@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/httpclient"
+	"goforj.dev/httpclient"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 type authRenderedIntegrationCase struct {
@@ -293,8 +293,8 @@ func renderAuthIntegrationApp(t *testing.T, tc authRenderedIntegrationCase) stri
 					}
 					mailRoot := testkit.LocalSiblingRepoPath(t, "mail")
 					return map[string]string{
-						"github.com/goforj/mail":         mailRoot,
-						"github.com/goforj/mail/mailses": filepath.Join(mailRoot, "mailses"),
+						"goforj.dev/mail":         mailRoot,
+						"goforj.dev/mail/mailses": filepath.Join(mailRoot, "mailses"),
 					}
 				}(),
 			},

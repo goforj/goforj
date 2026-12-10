@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/devservices"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/devservices"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

@@ -6,8 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/envfile"
 	"github.com/joho/godotenv"
+	"goforj.dev/internal/envfile"
 )
 
 // document retains original assignment spans so unrelated owner text survives activation.

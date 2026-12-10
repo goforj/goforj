@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/goforj/internal/atlas/internal/codexappserver"
+	"goforj.dev/internal/atlas/internal/codexappserver"
 )
 
 const (

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/web/webtest"
+	"goforj.dev/web/webtest"
 )
 
 // TestAssetsServeOffline checks the response bytes and browser MIME types of the embedded resources.

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/eval"
-	"github.com/goforj/goforj/internal/scenarios"
+	"goforj.dev/internal/atlas/eval"
+	"goforj.dev/internal/scenarios"
 )
 
 // TestPreparerPrepareStopsBeforeMutationWhenCanceled keeps canceled requests from creating a destination Project.

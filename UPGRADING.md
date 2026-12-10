@@ -6,6 +6,19 @@ When a release moves generated code into a framework package, remove each stock 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## v0.47.0
+
+### Move an existing Project to the new Go module paths
+
+Install the matching CLI with `go install goforj.dev/forj@v0.47.0`. Projects staying on v0.46.1 can keep their GitHub imports and their existing CLI.
+
+1. In the Project's Go files, custom templates, and tools, replace the framework prefix `github.com/goforj/goforj` with `goforj.dev`. For example, `github.com/goforj/goforj/clihelp` becomes `goforj.dev/clihelp`. The framework CLI's own wiring package moved to `goforj.dev/cli/wire`. App-owned wiring stays in `app/wire`.
+2. Switch the standalone libraries used by the Project to their tagged `goforj.dev` paths, including imported drivers. For example, use `goforj.dev/web` and `goforj.dev/cache/driver/rediscache`. Preserve major-version suffixes such as `/env/v2` and `/scheduler/v2`. When moving `github.com/goforj/str/v2` to `goforj.dev/str/v3`, change whitespace trimming from `Trim()` to `TrimSpace()` and check other calls against the [str v3 migration guide](https://github.com/goforj/str/blob/v3.1.0/MIGRATING.md). Keep `github.com/goforj/wire`, `github.com/goforj/execx`, and `github.com/goforj/null/v6` at their existing paths.
+3. Update matching module names in `go.mod` and in any `render.module_replaces` entries in `.goforj.yml`. Set the framework requirement to `goforj.dev v0.47.0`. For each library requirement you rename, select a tag that declares the new module path. Apply the same changes to any nested app or tooling modules.
+4. Run `forj render`, `go mod tidy`, `forj build`, and `go test ./...` from the Project root. Run tidy and tests from each nested module as well. Check that `go list -m goforj.dev` reports the target release and that each named App builds with `forj <app> build`.
+
+Git remote URLs and GitHub source links stay the same. The renderer preserves the creation stamp in an existing Project's `.goforj.yml`.
+
 ## v0.46.0
 
 ### Bind writable fields in Web API Apps

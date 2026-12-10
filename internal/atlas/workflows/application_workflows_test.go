@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/docs"
+	"goforj.dev/internal/atlas/docs"
 )
 
 // applicationPlanningCases fixes natural language and docs expectations independently from registered metadata.

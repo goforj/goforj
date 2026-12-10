@@ -10,9 +10,9 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestProjectDescribeCmdReportsDeterministicStaticTopology verifies dotenv topology is read without exposing values or changing process state.

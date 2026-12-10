@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedGrafanaTraceDefaults exercises real SDK delivery from a generated non-test binary without requiring Docker.

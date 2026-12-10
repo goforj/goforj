@@ -5,12 +5,12 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/internal/migrationpath"
-	"github.com/goforj/goforj/makecmd/internal/maker"
-	"github.com/goforj/goforj/schema/migrationfile"
+	"goforj.dev/internal/migrationpath"
+	"goforj.dev/makecmd/internal/maker"
+	"goforj.dev/schema/migrationfile"
 )
 
 // MigrationCmd creates a Go migration in the active App and connection.
@@ -52,7 +52,7 @@ func (c *MigrationCmd) Run() error {
 		return err
 	}
 
-	name := str.Of(c.Name).Trim().String()
+	name := str.Of(c.Name).TrimSpace().String()
 	if name == "" {
 		return fmt.Errorf("migration name cannot be empty")
 	}
@@ -61,7 +61,7 @@ func (c *MigrationCmd) Run() error {
 	snake := str.Of(name).Snake().String()
 	baseName := fmt.Sprintf("%s_%s", timestamp, snake)
 
-	connName := str.Of(c.Connection).Trim().ToLower().String()
+	connName := str.Of(c.Connection).TrimSpace().ToLower().String()
 	if connName == "" {
 		connName = "default"
 	}
@@ -93,13 +93,13 @@ func migrationTimestamp(now time.Time) string {
 
 // remove retires the selected source files and refreshes compiled registration.
 func (c *MigrationCmd) remove() error {
-	name := str.Of(c.Name).Trim().String()
+	name := str.Of(c.Name).TrimSpace().String()
 	if name == "" {
 		return fmt.Errorf("migration name cannot be empty")
 	}
 	snake := str.Of(name).Snake().String()
 
-	connName := str.Of(c.Connection).Trim().ToLower().String()
+	connName := str.Of(c.Connection).TrimSpace().ToLower().String()
 	if connName == "" {
 		connName = "default"
 	}

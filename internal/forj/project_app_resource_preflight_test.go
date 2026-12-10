@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/generate"
+	"goforj.dev/project"
 )
 
 // TestAppResourceOwnershipRejectsSurvivingDependencies preserves every project byte and renderer config when an App claims an established name.
@@ -129,8 +129,8 @@ func TestAppResourceOwnershipPreservesCompilingCaller(t *testing.T) {
 		t.Skip("compiles a generated owner fixture")
 	}
 	root, _ := appResourcePreflightFixture(t)
-	writePrimitiveRendererFile(t, "go.mod", "module example.com/ownership\n\ngo 1.26.0\n\nrequire (\n github.com/goforj/cache v0.4.0\n github.com/goforj/cache/cachecore v0.4.3\n github.com/goforj/env/v2 v2.6.1\n github.com/goforj/str/v2 v2.0.1\n)\n")
-	writePrimitiveRendererFile(t, "internal/owner/service.go", "package owner\nimport (\n \"example.com/ownership/internal/resources/caches\"\n \"github.com/goforj/cache\"\n)\ntype Service struct { Caches *caches.Manager }\nfunc (s *Service) Cache() *cache.Cache { return s.Caches.Feature() }\n")
+	writePrimitiveRendererFile(t, "go.mod", "module example.com/ownership\n\ngo 1.26.0\n\nrequire (\n goforj.dev/cache v0.7.0\n goforj.dev/cache/cachecore v0.7.0\n goforj.dev/env/v2 v2.7.0\n goforj.dev/str/v3 v3.1.0\n)\n")
+	writePrimitiveRendererFile(t, "internal/owner/service.go", "package owner\nimport (\n \"example.com/ownership/internal/resources/caches\"\n \"goforj.dev/cache\"\n)\ntype Service struct { Caches *caches.Manager }\nfunc (s *Service) Cache() *cache.Cache { return s.Caches.Feature() }\n")
 	if err := unitProjectRenderer(t).Render(ComponentRenderInput{renderAll: true}); err != nil {
 		t.Fatal(err)
 	}

@@ -23,7 +23,7 @@ Advance `GoForjConfigVersion` in [`version/version.go`](../../version/version.go
 
 ### Publish the short CLI install path
 
-Publish the framework tag first. Both installers use the same `cmd/forj/main.go`. Package that entry point from the released commit in a detached worktree so that the GitHub install path stays part of the root module on `main`.
+Publish the `goforj.dev` framework tag first. Package its `cmd/forj/main.go` from that exact commit in a detached worktree for the `goforj.dev/forj` install path.
 
 From the framework repository, set `release` to the published tag. Use the Go version declared in that release's root `go.mod`.
 
@@ -35,7 +35,8 @@ git worktree add --detach "$checkout/cli" "$release"
   cd "$checkout/cli/cmd/forj"
   export GOWORK=off
   go mod init goforj.dev/forj
-  go get "github.com/goforj/goforj/cli@$release"
+  go mod edit -go="$(awk '/^go / {print $2; exit}' ../../go.mod)"
+  go get "goforj.dev/cli@$release"
   go mod tidy
   go build -mod=readonly -o "$checkout/forj" .
   git add -- go.mod go.sum
@@ -44,7 +45,7 @@ git worktree add --detach "$checkout/cli" "$release"
 )
 ```
 
-Review the packaging commit and confirm its only changes are `cmd/forj/go.mod` and `cmd/forj/go.sum`. Push the package tag with `git push origin "refs/tags/cmd/forj/$release"`. The docs site serves the matching Go discovery tag at `/forj?go-get=1`. Install each path at the published version and verify that both binaries report the framework release with `forj --version`.
+Review the packaging commit and confirm its only changes are `cmd/forj/go.mod` and `cmd/forj/go.sum`. Push the package tag with `git push origin "refs/tags/cmd/forj/$release"`. Install `goforj.dev/forj@$release` and `goforj.dev/cmd/forj@$release` into separate temporary directories. Run each binary with `--version` and verify that both report the framework release.
 
 ## Main Smoke Target
 
@@ -253,7 +254,7 @@ Example:
 ```yaml
 render:
   module_replaces:
-    github.com/goforj/web: ../web
+    goforj.dev/web: ../web
 ```
 
 Important:

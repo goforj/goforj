@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 	"golang.org/x/oauth2"
 )
 
@@ -46,7 +46,7 @@ func (p *GitHubProvider) ResolveIdentity(ctx context.Context, callback OAuthCall
 	if err := oauthGetJSON(ctx, p.userInfoURL, token.AccessToken, &user); err != nil {
 		return ProviderIdentity{}, err
 	}
-	email := str.Of(user.Email).ToLower().Trim().String()
+	email := str.Of(user.Email).ToLower().TrimSpace().String()
 	emailVerified := false
 	if email == "" {
 		var emails []struct {
@@ -59,12 +59,12 @@ func (p *GitHubProvider) ResolveIdentity(ctx context.Context, callback OAuthCall
 		}
 		for _, candidate := range emails {
 			if candidate.Primary {
-				email = str.Of(candidate.Email).ToLower().Trim().String()
+				email = str.Of(candidate.Email).ToLower().TrimSpace().String()
 				emailVerified = candidate.Verified
 				break
 			}
 			if email == "" {
-				email = str.Of(candidate.Email).ToLower().Trim().String()
+				email = str.Of(candidate.Email).ToLower().TrimSpace().String()
 				emailVerified = candidate.Verified
 			}
 		}

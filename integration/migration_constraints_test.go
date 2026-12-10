@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/migrate"
-	"github.com/goforj/goforj/schema"
+	"goforj.dev/migrate"
+	"goforj.dev/schema"
 	"gorm.io/gorm"
 )
 

@@ -5,8 +5,8 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

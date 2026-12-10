@@ -6,7 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // OpenAPIEmbed records the project-relative files for one executable's OpenAPI document.

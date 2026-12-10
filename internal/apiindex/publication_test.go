@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/templates"
+	"goforj.dev/project"
+	"goforj.dev/templates"
 )
 
 // TestCandidateRemainsIsolatedUntilPublication verifies preparation alone cannot replace active artifacts.

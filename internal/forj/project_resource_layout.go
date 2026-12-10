@@ -3,7 +3,7 @@ package forj
 import (
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // isResourcePackageImport checks source dependencies on the generated resource package.

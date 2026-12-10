@@ -30,7 +30,7 @@ steps:
         import (
                 "net/http"
 
-                "github.com/goforj/web"
+                "goforj.dev/web"
         )
 
         // Controller exposes admin audit routes.

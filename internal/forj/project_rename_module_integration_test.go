@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/creack/pty"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestProjectRenameModuleRenderedIntegration exercises real CLI dispatch, generated code, and later rendering on a full project.
@@ -37,7 +37,7 @@ func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 				Events: true, Storage: true, Jobs: true,
 			}},
 		},
-		ModuleReplaces: map[string]string{"github.com/goforj/goforj": repo},
+		ModuleReplaces: map[string]string{"goforj.dev": repo},
 	})
 	forj := testkit.EnsureIntegrationForjBinary(t)
 	runModuleRenameIntegration(t, root, forj, "make:app", "admin", "--components", "web-api,jobs,scheduler,cache,events,storage")
@@ -133,7 +133,7 @@ func TestProjectRenameModuleTemplIntegration(t *testing.T) {
 				Components: project.Components{CLI: true, WebAPI: true, WebUI: true},
 			},
 		},
-		ModuleReplaces: map[string]string{"github.com/goforj/goforj": repo},
+		ModuleReplaces: map[string]string{"goforj.dev": repo},
 	})
 	forj := testkit.EnsureIntegrationForjBinary(t)
 	runModuleRenamePromptIntegration(t, root, forj, "example.org/templ-renamed\nyes\n")

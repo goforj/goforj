@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // RegistryForProject returns a base registry for config and env-derived resources.
@@ -88,12 +88,12 @@ func resolveAPIURL(env map[string]string) string {
 
 // resolveOpenAPIURL derives the documentation path from the same externally reachable API origin.
 func resolveOpenAPIURL(env map[string]string) string {
-	enabled := str.Of(envValue(env, "API_OPENAPI_ENABLED")).Trim().ToLower().String()
+	enabled := str.Of(envValue(env, "API_OPENAPI_ENABLED")).TrimSpace().ToLower().String()
 	if enabled == "" {
-		enabled = str.Of(envValue(env, "API_SWAGGER_ENABLED")).Trim().ToLower().String()
+		enabled = str.Of(envValue(env, "API_SWAGGER_ENABLED")).TrimSpace().ToLower().String()
 	}
 	if enabled == "" {
-		enabled = str.Of(envValue(env, "SWAGGER_ENABLED")).Trim().ToLower().String()
+		enabled = str.Of(envValue(env, "SWAGGER_ENABLED")).TrimSpace().ToLower().String()
 	}
 	if enabled == "false" || enabled == "0" || enabled == "off" || enabled == "no" {
 		return ""
@@ -108,7 +108,7 @@ func resolveOpenAPIURL(env map[string]string) string {
 
 // resolveLighthouseURL projects websocket configuration onto its browser-facing HTTP endpoint.
 func resolveLighthouseURL(env map[string]string) string {
-	enabled := str.Of(envValue(env, "LIGHTHOUSE_ENABLED")).Trim().ToLower().String()
+	enabled := str.Of(envValue(env, "LIGHTHOUSE_ENABLED")).TrimSpace().ToLower().String()
 	if enabled == "false" || enabled == "0" || enabled == "off" || enabled == "no" {
 		return ""
 	}

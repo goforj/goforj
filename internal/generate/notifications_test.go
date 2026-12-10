@@ -82,7 +82,7 @@ func TestGeneratedNotificationManagerBehavior(t *testing.T) {
 	t.Setenv("NOTIFICATION_SUPPORTED_DRIVERS", "log,webhook")
 	t.Setenv("NOTIFICATION_ALERTS_DRIVER", "log")
 	root := mustTempGeneratedModuleRoot(t, "notification-generation-*", "internal/resources/notifications")
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationtest", []string{"github.com/goforj/env/v2", "github.com/goforj/notification"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationtest", []string{"goforj.dev/env/v2", "goforj.dev/notification"}, nil, nil))
 	if _, err := GenerateNotificationFiles(root); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ import (
     "net/http/httptest"
     "testing"
 
-    "github.com/goforj/notification"
+    "goforj.dev/notification"
 )
 
 // closeRecorder reports ownership and failure propagation without a live provider.
@@ -208,7 +208,7 @@ func TestInvalidRuntimeConfigurationFailsBeforeSending(t *testing.T) {
 // TestNotificationManagerScopesAppOnlySenders prevents undeclared resources from silently becoming local capture in another App.
 func TestNotificationManagerScopesAppOnlySenders(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, "notification-app-scope-*", "internal/resources/notifications")
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationscope", []string{"github.com/goforj/env/v2", "github.com/goforj/notification"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationscope", []string{"goforj.dev/env/v2", "goforj.dev/notification"}, nil, nil))
 	config := "project_name: scoped\nmodule_name: example.com/notificationscope\nrender:\n  components: [cli,notification]\napps:\n  admin:\n    components: [cli,notification]\n"
 	if err := os.WriteFile(filepath.Join(root, ".goforj.yml"), []byte(config), 0600); err != nil {
 		t.Fatal(err)
@@ -253,7 +253,7 @@ import (
     "sync/atomic"
     "testing"
 
-    "github.com/goforj/notification"
+    "goforj.dev/notification"
 )
 
 // TestAppOnlySenderMembership keeps App-specific destinations out of default initialization and discovery.

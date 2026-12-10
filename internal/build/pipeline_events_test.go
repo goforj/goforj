@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/logger"
 )
 
 // TestPipelineGenerationIgnoresStaleCacheDirectoryWhenComponentDisabled verifies builds cannot resurrect Cache generation from package residue.

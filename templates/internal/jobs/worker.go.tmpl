@@ -13,8 +13,8 @@ import (
 	"{{.GoModuleName}}/internal/runtime"
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/resources/queues"
-	"github.com/goforj/queue"
-	"github.com/goforj/str/v2"
+	"goforj.dev/queue"
+	"goforj.dev/str/v3"
 )
 
 // Worker owns the generated Queue instances for one Jobs runtime.
@@ -237,5 +237,5 @@ func pluralizeQueueWorkers(count int) string {
 
 // normalizeQueueResourceName applies the same case-insensitive lookup convention as generated accessors.
 func normalizeQueueResourceName(name string) string {
-	return str.Of(name).Trim().ToLower().String()
+	return str.Of(name).TrimSpace().ToLower().String()
 }

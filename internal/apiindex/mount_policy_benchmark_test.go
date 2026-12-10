@@ -52,7 +52,7 @@ func BenchmarkRoutePolicy(b *testing.B) {
 // routePolicyBenchmarkSource splits the same controllers evenly between public and authenticated routes.
 func routePolicyBenchmarkSource(count int, style string) string {
 	var s strings.Builder
-	s.WriteString("package app\nimport (\"github.com/goforj/web\"; \"example.com/app/internal/auth\"; \"example.com/app/internal/resource\"")
+	s.WriteString("package app\nimport (\"goforj.dev/web\"; \"example.com/app/internal/auth\"; \"example.com/app/internal/resource\"")
 	if style == "legacy" {
 		s.WriteString("; \"slices\"")
 	}

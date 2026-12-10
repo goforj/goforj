@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestSyncLegacyJobHandlerRegistrationMigratesGeneratedJobConstructors verifies old make:job providers regain the handler wiring their generated contract requires.

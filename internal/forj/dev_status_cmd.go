@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 const (

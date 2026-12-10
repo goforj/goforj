@@ -39,7 +39,7 @@ prepare:
           // Package incidents owns operator alert policy without provisioning transports.
           package incidents
 
-          import "github.com/goforj/notification"
+          import "goforj.dev/notification"
 
           // Incident carries the operator-facing facts needed for one alert.
           type Incident struct { ID, Severity, Summary string }
@@ -84,7 +84,7 @@ steps:
 
         import (
             "context"
-            "github.com/goforj/notification"
+            "goforj.dev/notification"
             "example.com/invoiceeval/internal/resources/notifications"
         )
 
@@ -122,7 +122,7 @@ steps:
             "errors"
             "testing"
 
-            "github.com/goforj/notification"
+            "goforj.dev/notification"
         )
 
         // incidentContextKey distinguishes caller propagation from a replacement context.

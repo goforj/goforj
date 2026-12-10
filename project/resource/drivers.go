@@ -3,7 +3,7 @@ package resource
 import (
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 )
 
 // Instance describes a configured primitive instance for app metadata and tooling.
@@ -15,7 +15,7 @@ type Instance struct {
 
 // NormalizeCacheDriver reduces Cache driver aliases to their generated canonical names.
 func NormalizeCacheDriver(v string) string {
-	driver := str.Of(v).ToLower().Trim().String()
+	driver := str.Of(v).ToLower().TrimSpace().String()
 	switch {
 	case driver == "", driver == "-", driver == "nil", driver == "<nil>":
 		return ""
@@ -48,7 +48,7 @@ func NormalizeCacheDriver(v string) string {
 
 // NormalizeQueueDriver reduces Queue driver aliases to their generated canonical names.
 func NormalizeQueueDriver(v string) string {
-	driver := str.Of(v).ToLower().Trim().String()
+	driver := str.Of(v).ToLower().TrimSpace().String()
 	switch {
 	case driver == "", driver == "-", driver == "nil", driver == "<nil>":
 		return ""
@@ -79,7 +79,7 @@ func NormalizeQueueDriver(v string) string {
 
 // NormalizeStorageDriver reduces Storage driver aliases to their generated canonical names.
 func NormalizeStorageDriver(v string) string {
-	driver := str.Of(v).ToLower().Trim().String()
+	driver := str.Of(v).ToLower().TrimSpace().String()
 	switch {
 	case driver == "", driver == "-", driver == "nil", driver == "<nil>":
 		return ""
@@ -108,7 +108,7 @@ func NormalizeStorageDriver(v string) string {
 
 // NormalizeDBDriver canonicalizes database driver names used by discovery and benchmarks.
 func NormalizeDBDriver(v string) string {
-	driver := str.Of(v).ToLower().Trim().String()
+	driver := str.Of(v).ToLower().TrimSpace().String()
 	switch {
 	case driver == "", driver == "-", driver == "db", driver == "nil", driver == "<nil>":
 		return ""

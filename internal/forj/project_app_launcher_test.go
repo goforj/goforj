@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectupgrade"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectupgrade"
+	"goforj.dev/project"
 )
 
 // TestRenderRejectsLauncherConflict verifies the plan and render agree without touching the Project.

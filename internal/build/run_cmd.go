@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/logger"
 	"golang.org/x/term"
 )
 

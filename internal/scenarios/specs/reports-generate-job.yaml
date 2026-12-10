@@ -188,7 +188,7 @@ steps:
                 "strings"
                 "time"
 
-                "github.com/goforj/storage"
+                "goforj.dev/storage"
 
                 "{{module}}/internal/users"
         )
@@ -293,7 +293,7 @@ steps:
                 "fmt"
                 "time"
 
-                "github.com/goforj/queue"
+                "goforj.dev/queue"
 
                 "{{module}}/internal/resources/queues"
         )
@@ -526,8 +526,8 @@ steps:
                 "errors"
                 "testing"
 
-                "github.com/goforj/storage"
-                "github.com/goforj/storage/driver/memorystorage"
+                "goforj.dev/storage"
+                "goforj.dev/storage/driver/memorystorage"
 
                 "{{module}}/internal/users"
         )
@@ -636,7 +636,7 @@ steps:
                 "context"
                 "testing"
 
-                "github.com/goforj/queue"
+                "goforj.dev/queue"
 
                 "{{module}}/internal/resources/queues"
                 "{{module}}/internal/users"

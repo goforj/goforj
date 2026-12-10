@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/goforj/internal/appassets"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 type devWatcherKind string

@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/internal/devwatch"
+	"goforj.dev/internal/devwatch"
 )
 
 // TestIsolateDevRuntimeEnvironmentsKeepsDotenvStateOutOfAppChildren proves framework configuration

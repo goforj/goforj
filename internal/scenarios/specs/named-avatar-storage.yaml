@@ -38,7 +38,7 @@ steps:
                 "context"
 
                 "example.com/invoiceeval/internal/resources/storages"
-                "github.com/goforj/storage"
+                "goforj.dev/storage"
         )
 
         // AvatarStorage owns the App-facing avatar disk selection.

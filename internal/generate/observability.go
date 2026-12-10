@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // observabilityMetricsModeAuto and its related constants constrain target layouts before environment values reach planning logic.

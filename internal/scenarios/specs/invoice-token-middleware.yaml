@@ -37,7 +37,7 @@ steps:
         import (
                 "net/http"
 
-                "github.com/goforj/web"
+                "goforj.dev/web"
         )
 
         // RequireToken rejects requests without the configured invoice token.
@@ -65,8 +65,8 @@ steps:
                 "net/http/httptest"
                 "testing"
 
-                "github.com/goforj/web"
-                "github.com/goforj/web/webtest"
+                "goforj.dev/web"
+                "goforj.dev/web/webtest"
         )
 
         // TestRequireToken proves the policy stops unauthorized requests and continues authorized ones.
@@ -119,7 +119,7 @@ steps:
       path: app/wire/inject_http_controllers_app.go
       language: go
       old: "import (\n"
-      new: "import (\n\t\"github.com/goforj/env/v2\"\n"
+      new: "import (\n\t\"goforj.dev/env/v2\"\n"
   - id: use-invoice-controller-provider
     title: Use the configured controller provider
     replace:

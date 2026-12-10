@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestPlanNewProjectServiceTasksSkipsAvailableRedis verifies a support-only profiled definition does not create an empty Compose startup.

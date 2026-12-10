@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // cacheGeneratedCleanupArtifact describes the ownership marker required before Cache cleanup may remove a file.
@@ -869,7 +869,7 @@ func searchSchemaDeclaration(file *ast.File) bool {
 				continue
 			}
 			key, ok := mapping.Key.(*ast.Ident)
-			if ok && key.Name == "string" && searchTypeReference(file, mapping.Value, "github.com/goforj/search", "Definition") {
+			if ok && key.Name == "string" && searchTypeReference(file, mapping.Value, "goforj.dev/search", "Definition") {
 				return true
 			}
 		}

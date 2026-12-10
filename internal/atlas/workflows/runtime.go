@@ -3,7 +3,7 @@ package workflows
 import (
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/diagnostics"
+	"goforj.dev/internal/atlas/diagnostics"
 )
 
 // RuntimeSnapshotRequest describes local runtime evidence the agent wants to inspect.

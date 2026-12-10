@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/web/webindex"
+	"goforj.dev/web/webindex"
 )
 
 // TestArtifactLockSharesWebindexProcessLock verifies framework promotion cannot interleave with a direct publisher in the same process.

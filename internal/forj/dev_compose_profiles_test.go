@@ -6,7 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // effectiveDevPreTasksForTest keeps lifecycle expectations independent from tools installed on the test host.

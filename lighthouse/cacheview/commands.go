@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/cache/cachecore"
-	"github.com/goforj/goforj/lighthouse"
+	"goforj.dev/cache"
+	"goforj.dev/cache/cachecore"
+	"goforj.dev/lighthouse"
 )
 
 const (

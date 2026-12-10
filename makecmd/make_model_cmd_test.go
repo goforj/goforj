@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	_ "github.com/glebarez/go-sqlite"
-	"github.com/goforj/goforj/makecmd/internal/makertest"
+	"goforj.dev/makecmd/internal/makertest"
 )
 
 // TestModelCmdOpensDatabaseOnRun keeps App construction independent of database availability.

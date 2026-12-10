@@ -18,13 +18,13 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/goforj/console"
 	"github.com/goforj/null/v6"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 	"gopkg.in/yaml.v3"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/makecmd/internal/maker"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/makecmd/internal/maker"
 )
 
 // Model generator constants define default names and relationship syntax tokens.
@@ -188,7 +188,7 @@ func (c *ModelCmd) remove() error {
 
 // modelName derives the generated Go type from the selected table.
 func (c *ModelCmd) modelName() string {
-	table := str.Of(c.Table).Trim().String()
+	table := str.Of(c.Table).TrimSpace().String()
 	if table == "" {
 		return ""
 	}
@@ -300,15 +300,15 @@ func (c *ModelCmd) parseRelationshipConfig() (map[string][]Relationship, error) 
 			if len(parts) != 2 {
 				return nil, fmt.Errorf("invalid relationship line %q", line)
 			}
-			relType := str.Of(parts[0]).Trim().String()
-			segments := strings.SplitN(str.Of(parts[1]).Trim().String(), relationshipViaSeparator, 2)
-			arrow := str.Of(segments[0]).Trim().String()
+			relType := str.Of(parts[0]).TrimSpace().String()
+			segments := strings.SplitN(str.Of(parts[1]).TrimSpace().String(), relationshipViaSeparator, 2)
+			arrow := str.Of(segments[0]).TrimSpace().String()
 			arrowParts := strings.SplitN(arrow, relationshipArrowSeparator, 2)
 			if len(arrowParts) != 2 {
 				return nil, fmt.Errorf("invalid relationship arrow %q", line)
 			}
-			localKey := str.Of(arrowParts[0]).Trim().String()
-			rightTokens := strings.Fields(str.Of(arrowParts[1]).Trim().String())
+			localKey := str.Of(arrowParts[0]).TrimSpace().String()
+			rightTokens := strings.Fields(str.Of(arrowParts[1]).TrimSpace().String())
 			if len(rightTokens) == 0 {
 				return nil, fmt.Errorf("invalid relationship target %q", line)
 			}
@@ -319,17 +319,17 @@ func (c *ModelCmd) parseRelationshipConfig() (map[string][]Relationship, error) 
 			rel := Relationship{
 				Type:        relType,
 				LocalKey:    localKey,
-				RemoteTable: str.Of(targetParts[0]).Trim().String(),
-				RemoteKey:   str.Of(targetParts[1]).Trim().String(),
+				RemoteTable: str.Of(targetParts[0]).TrimSpace().String(),
+				RemoteKey:   str.Of(targetParts[1]).TrimSpace().String(),
 			}
 			if relType == relationshipTypePoly {
 				idTypeParts := strings.Split(localKey, ",")
 				if len(idTypeParts) != 2 {
 					return nil, fmt.Errorf("invalid polymorphic keys %q", line)
 				}
-				rel.PolyIDKey = str.Of(idTypeParts[0]).Trim().String()
-				rel.PolyTypeKey = str.Of(idTypeParts[1]).Trim().String()
-				rel.PolyValue = str.Of(rel.RemoteTable).Trim().String()
+				rel.PolyIDKey = str.Of(idTypeParts[0]).TrimSpace().String()
+				rel.PolyTypeKey = str.Of(idTypeParts[1]).TrimSpace().String()
+				rel.PolyValue = str.Of(rel.RemoteTable).TrimSpace().String()
 				if len(rightTokens) > 1 {
 					for i := 1; i < len(rightTokens); i++ {
 						if rightTokens[i] == "as" && i+1 < len(rightTokens) {
@@ -338,7 +338,7 @@ func (c *ModelCmd) parseRelationshipConfig() (map[string][]Relationship, error) 
 							continue
 						}
 						if strings.HasPrefix(rightTokens[i], "value=") {
-							rel.PolyValue = str.Of(rightTokens[i]).TrimPrefix("value=").Trim().String()
+							rel.PolyValue = str.Of(rightTokens[i]).TrimPrefix("value=").TrimSpace().String()
 						}
 					}
 				}
@@ -347,15 +347,15 @@ func (c *ModelCmd) parseRelationshipConfig() (map[string][]Relationship, error) 
 				return nil, fmt.Errorf("missing join table in relationship %q", line)
 			}
 			if len(segments) == 2 {
-				viaParts := strings.Split(str.Of(segments[1]).Trim().String(), relationshipKeySeparator)
+				viaParts := strings.Split(str.Of(segments[1]).TrimSpace().String(), relationshipKeySeparator)
 				if len(viaParts) < 2 {
 					return nil, fmt.Errorf("invalid join clause %q", line)
 				}
 				if len(viaParts) >= 2 {
-					rel.JoinTable = str.Of(viaParts[0]).Trim().String()
-					rel.JoinLocalKey = str.Of(viaParts[1]).Trim().String()
+					rel.JoinTable = str.Of(viaParts[0]).TrimSpace().String()
+					rel.JoinLocalKey = str.Of(viaParts[1]).TrimSpace().String()
 					if len(viaParts) >= 3 {
-						rel.JoinRemoteKey = str.Of(viaParts[2]).Trim().String()
+						rel.JoinRemoteKey = str.Of(viaParts[2]).TrimSpace().String()
 					}
 				}
 			}
@@ -531,11 +531,11 @@ func sqliteTableColumnNames(db *sql.DB, table string) ([]string, error) {
 
 // sqliteDataType normalizes the SQLite column type to a base name.
 func sqliteDataType(typeName string) string {
-	base := str.Of(typeName).Before("(").Trim().String()
+	base := str.Of(typeName).Before("(").TrimSpace().String()
 	if base == "" {
 		base = typeName
 	}
-	return str.Of(base).Trim().ToLower().String()
+	return str.Of(base).TrimSpace().ToLower().String()
 }
 
 // buildModelDefinition constructs fields, tags, and relationships for a model.
@@ -667,7 +667,7 @@ func (c *ModelCmd) buildModelDefinition(table string, columns []ColumnInfo, relM
 	hookSource := buildHookSource(modelName, hookFields)
 	if hookSource != "" {
 		if usesEncrypt(hookFields) {
-			imports["github.com/goforj/crypt"] = true
+			imports["goforj.dev/crypt"] = true
 		}
 		if usesCompress(hookFields) {
 			imports["github.com/klauspost/compress/zstd"] = true
@@ -743,7 +743,7 @@ func parseFieldSelectors(values []string) map[string]bool {
 
 // normalizeSelector converts a field selector to a canonical form.
 func normalizeSelector(value string) string {
-	trimmed := str.Of(value).Trim().String()
+	trimmed := str.Of(value).TrimSpace().String()
 	if trimmed == "" {
 		return ""
 	}
@@ -1200,9 +1200,9 @@ func extractColumnTagFromString(tag string) string {
 	}
 	parts := strings.Split(gormTag, ";")
 	for _, part := range parts {
-		part = str.Of(part).Trim().String()
+		part = str.Of(part).TrimSpace().String()
 		if str.Of(part).HasPrefix("column:") {
-			return str.Of(part).TrimPrefix("column:").Trim().String()
+			return str.Of(part).TrimPrefix("column:").TrimSpace().String()
 		}
 	}
 	return ""
@@ -1220,7 +1220,7 @@ func updateForjTag(existingLiteral, forjValue string) (string, bool) {
 		return "", false
 	}
 	clean := removeTagKey(raw, "forj")
-	if str.Of(clean).Trim().IsBlank() {
+	if str.Of(clean).TrimSpace().IsBlank() {
 		return fmt.Sprintf("forj:%q", forjValue), true
 	}
 	return clean + " " + fmt.Sprintf("forj:%q", forjValue), true
@@ -1736,23 +1736,23 @@ func renderRepositorySetFile(imports map[string]string, providers []string, incl
 
 // outputDir resolves the output directory for the generated model.
 func (c *ModelCmd) outputDir() string {
-	pkg := str.Of(c.Package).Trim().String()
+	pkg := str.Of(c.Package).TrimSpace().String()
 	if str.Of(pkg).IsEmpty() {
 		return c.Output
 	}
 
-	pkg = str.Of(pkg).TrimChars("/").TrimPrefix(internalPackagePrefix + "/").String()
+	pkg = str.Of(pkg).Trim("/").TrimPrefix(internalPackagePrefix + "/").String()
 	return filepath.Join(append([]string{internalPackagePrefix}, maker.GeneratedPackagePathPartsFromPath(pkg)...)...)
 }
 
 // packageName resolves the package name for the generated model.
 func (c *ModelCmd) packageName() string {
-	pkg := str.Of(c.Package).Trim().String()
+	pkg := str.Of(c.Package).TrimSpace().String()
 	if str.Of(pkg).IsEmpty() {
 		return defaultModelPackage
 	}
 
-	pkg = str.Of(pkg).TrimChars("/").TrimPrefix(internalPackagePrefix + "/").String()
+	pkg = str.Of(pkg).Trim("/").TrimPrefix(internalPackagePrefix + "/").String()
 	parts := maker.GeneratedPackagePathPartsFromPath(pkg)
 	if len(parts) == 0 {
 		return defaultModelPackage
@@ -1767,11 +1767,11 @@ func (c *ModelCmd) repositoryImportPath() (string, error) {
 		return "", err
 	}
 
-	pkg := str.Of(c.Package).Trim().String()
+	pkg := str.Of(c.Package).TrimSpace().String()
 	if str.Of(pkg).IsEmpty() {
 		pkg = defaultModelPackage
 	} else {
-		pkg = str.Of(pkg).TrimChars("/").TrimPrefix(internalPackagePrefix + "/").String()
+		pkg = str.Of(pkg).Trim("/").TrimPrefix(internalPackagePrefix + "/").String()
 		parts := maker.GeneratedPackagePathPartsFromPath(pkg)
 		if len(parts) == 0 {
 			pkg = defaultModelPackage
@@ -1800,7 +1800,7 @@ func (c *ModelCmd) moduleName() (string, error) {
 
 	for _, line := range strings.Split(string(data), "\n") {
 		if str.Of(line).HasPrefix(moduleLinePrefix) {
-			return str.Of(line).TrimPrefix(moduleLinePrefix).Trim().String(), nil
+			return str.Of(line).TrimPrefix(moduleLinePrefix).TrimSpace().String(), nil
 		}
 	}
 

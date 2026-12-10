@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestNormalizeAppPreservesOverrides verifies convention filling never replaces owner-specified paths.

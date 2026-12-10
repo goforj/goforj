@@ -8,9 +8,9 @@ import (
 	"slices"
 	"testing"
 
-	atlasmcp "github.com/goforj/goforj/internal/atlas/mcp"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	atlasmcp "goforj.dev/internal/atlas/mcp"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestMain releases suite-scoped integration tools after the Atlas smoke test.

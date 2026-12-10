@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/testkit/process"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/testkit/process"
 )
 
 const fixtureGoVersion = "1.24"
@@ -67,7 +67,7 @@ func writeFixtureGoMod(t *testing.T, root string, spec fixtureGoModSpec) {
 		t.Fatalf("write go.mod: %v", err)
 	}
 	// The generated resource managers use the instance types from the same framework checkout.
-	addFixtureReplaceIfPresent(t, root, fixtureReplace{"github.com/goforj/goforj", repoRoot(t)})
+	addFixtureReplaceIfPresent(t, root, fixtureReplace{"goforj.dev", repoRoot(t)})
 	for _, replace := range spec.replaces {
 		addFixtureReplaceIfPresent(t, root, replace)
 	}
@@ -247,8 +247,8 @@ func queueLocalReplaces(t *testing.T) []fixtureReplace {
 
 	repoRoot := repoRoot(t)
 	return []fixtureReplace{
-		{module: "github.com/goforj/queue", path: filepath.Join(repoRoot, "..", "queue")},
-		{module: "github.com/goforj/queue/driver/redisqueue", path: filepath.Join(repoRoot, "..", "queue", "driver", "redisqueue")},
+		{module: "goforj.dev/queue", path: filepath.Join(repoRoot, "..", "queue")},
+		{module: "goforj.dev/queue/driver/redisqueue", path: filepath.Join(repoRoot, "..", "queue", "driver", "redisqueue")},
 	}
 }
 
@@ -259,17 +259,17 @@ func cacheLocalReplaces(t *testing.T) []fixtureReplace {
 	repoRoot := repoRoot(t)
 	cacheRoot := filepath.Join(repoRoot, "..", "cache")
 	return []fixtureReplace{
-		{module: "github.com/goforj/cache", path: cacheRoot},
-		{module: "github.com/goforj/cache/cachecore", path: filepath.Join(cacheRoot, "cachecore")},
-		{module: "github.com/goforj/cache/cachetest", path: filepath.Join(cacheRoot, "cachetest")},
-		{module: "github.com/goforj/cache/driver/dynamocache", path: filepath.Join(cacheRoot, "driver", "dynamocache")},
-		{module: "github.com/goforj/cache/driver/memcachedcache", path: filepath.Join(cacheRoot, "driver", "memcachedcache")},
-		{module: "github.com/goforj/cache/driver/mysqlcache", path: filepath.Join(cacheRoot, "driver", "mysqlcache")},
-		{module: "github.com/goforj/cache/driver/natscache", path: filepath.Join(cacheRoot, "driver", "natscache")},
-		{module: "github.com/goforj/cache/driver/postgrescache", path: filepath.Join(cacheRoot, "driver", "postgrescache")},
-		{module: "github.com/goforj/cache/driver/rediscache", path: filepath.Join(cacheRoot, "driver", "rediscache")},
-		{module: "github.com/goforj/cache/driver/sqlcore", path: filepath.Join(cacheRoot, "driver", "sqlcore")},
-		{module: "github.com/goforj/cache/driver/sqlitecache", path: filepath.Join(cacheRoot, "driver", "sqlitecache")},
+		{module: "goforj.dev/cache", path: cacheRoot},
+		{module: "goforj.dev/cache/cachecore", path: filepath.Join(cacheRoot, "cachecore")},
+		{module: "goforj.dev/cache/cachetest", path: filepath.Join(cacheRoot, "cachetest")},
+		{module: "goforj.dev/cache/driver/dynamocache", path: filepath.Join(cacheRoot, "driver", "dynamocache")},
+		{module: "goforj.dev/cache/driver/memcachedcache", path: filepath.Join(cacheRoot, "driver", "memcachedcache")},
+		{module: "goforj.dev/cache/driver/mysqlcache", path: filepath.Join(cacheRoot, "driver", "mysqlcache")},
+		{module: "goforj.dev/cache/driver/natscache", path: filepath.Join(cacheRoot, "driver", "natscache")},
+		{module: "goforj.dev/cache/driver/postgrescache", path: filepath.Join(cacheRoot, "driver", "postgrescache")},
+		{module: "goforj.dev/cache/driver/rediscache", path: filepath.Join(cacheRoot, "driver", "rediscache")},
+		{module: "goforj.dev/cache/driver/sqlcore", path: filepath.Join(cacheRoot, "driver", "sqlcore")},
+		{module: "goforj.dev/cache/driver/sqlitecache", path: filepath.Join(cacheRoot, "driver", "sqlitecache")},
 	}
 }
 
@@ -280,8 +280,8 @@ func eventsLocalReplaces(t *testing.T) []fixtureReplace {
 	repoRoot := repoRoot(t)
 	eventsRoot := filepath.Join(repoRoot, "..", "events")
 	return []fixtureReplace{
-		{module: "github.com/goforj/events", path: eventsRoot},
-		{module: "github.com/goforj/events/eventscore", path: filepath.Join(eventsRoot, "eventscore")},
+		{module: "goforj.dev/events", path: eventsRoot},
+		{module: "goforj.dev/events/eventscore", path: filepath.Join(eventsRoot, "eventscore")},
 	}
 }
 
@@ -291,7 +291,7 @@ func mailLocalReplaces(t *testing.T) []fixtureReplace {
 
 	repoRoot := repoRoot(t)
 	return []fixtureReplace{
-		{module: "github.com/goforj/mail", path: filepath.Join(repoRoot, "..", "mail")},
+		{module: "goforj.dev/mail", path: filepath.Join(repoRoot, "..", "mail")},
 	}
 }
 

@@ -18,11 +18,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/storage"
+	"goforj.dev/cache"
+	"goforj.dev/storage"
 	"github.com/goforj/null/v6"
-	"github.com/goforj/str/v2"
-	"github.com/goforj/web"
+	"goforj.dev/str/v3"
+	"goforj.dev/web"
 	"{{.GoModuleName}}/internal/runtime"
 	"{{.GoModuleName}}/internal/appsettings"
 	{{- if .Components.Jobs }}
@@ -98,15 +98,15 @@ type monitoringSummaryPayload struct {
 }
 
 func normalizeLower(value string) string {
-	return str.Of(value).Trim().ToLower().String()
+	return str.Of(value).TrimSpace().ToLower().String()
 }
 
 func normalizeTrim(value string) string {
-	return str.Of(value).Trim().String()
+	return str.Of(value).TrimSpace().String()
 }
 
 func normalizeUpper(value string) string {
-	return str.Of(value).Trim().ToUpper().String()
+	return str.Of(value).TrimSpace().ToUpper().String()
 }
 
 func NewController(
@@ -1251,7 +1251,7 @@ type faviconCacheMeta struct {
 }
 
 func faviconCachePath(cacheKey string) string {
-	slug := str.Of(cacheKey).Trim().ToLower().Kebab().String()
+	slug := str.Of(cacheKey).TrimSpace().ToLower().Kebab().String()
 	if slug == "" {
 		slug = "favicon"
 	}
@@ -1284,7 +1284,7 @@ func readFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey str
 	if meta.NotFound {
 		return "", nil, false, true
 	}
-	if str.Of(meta.ContentType).Trim().String() == "" {
+	if str.Of(meta.ContentType).TrimSpace().String() == "" {
 		return "", nil, false, false
 	}
 	bodyPath := faviconCachePath(cacheKey) + ".bin"
@@ -1302,7 +1302,7 @@ func readFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey str
 // writeFaviconCache stores favicon bytes and metadata separately so metadata can be read without loading the image.
 func writeFaviconCache(ctx stdcontext.Context, disk storage.Storage, cacheKey, contentType string, body []byte) {
 	meta := faviconCacheMeta{
-		ContentType: str.Of(contentType).Trim().String(),
+		ContentType: str.Of(contentType).TrimSpace().String(),
 		CachedUnix:  time.Now().Unix(),
 	}
 	metaBytes, err := json.Marshal(meta)
@@ -1339,7 +1339,7 @@ func (c *Controller) faviconCacheTTL(ctx stdcontext.Context) time.Duration {
 		c.logger.Warn().Err(err).Msg("favicon cache ttl setting read failed")
 		return 7 * 24 * time.Hour
 	}
-	seconds, convErr := strconv.Atoi(str.Of(raw).Trim().String())
+	seconds, convErr := strconv.Atoi(str.Of(raw).TrimSpace().String())
 	if convErr != nil || seconds <= 0 {
 		return 7 * 24 * time.Hour
 	}
@@ -1370,7 +1370,7 @@ func extractIconLinks(pageURL, htmlDoc string) []string {
 		matches := attrPairRegex.FindAllStringSubmatch(tag, -1)
 		attrs := map[string]string{}
 		for _, match := range matches {
-			key := str.Of(match[1]).Trim().ToLower().String()
+			key := str.Of(match[1]).TrimSpace().ToLower().String()
 			value := strings.TrimSpace(match[3])
 			if value == "" {
 				value = strings.TrimSpace(match[4])
@@ -1381,7 +1381,7 @@ func extractIconLinks(pageURL, htmlDoc string) []string {
 			attrs[key] = html.UnescapeString(value)
 		}
 
-		rel := str.Of(attrs["rel"]).Trim().ToLower().String()
+		rel := str.Of(attrs["rel"]).TrimSpace().ToLower().String()
 		href := strings.TrimSpace(attrs["href"])
 		if href == "" || !strings.Contains(rel, "icon") {
 			continue
@@ -1427,10 +1427,10 @@ func fetchURL(client *http.Client, targetURL, accept string) (int, string, []byt
 }
 
 func normalizeImageContentType(contentType string, body []byte) string {
-	normalized := str.Of(strings.Split(contentType, ";")[0]).Trim().ToLower().String()
+	normalized := str.Of(strings.Split(contentType, ";")[0]).TrimSpace().ToLower().String()
 	if normalized == "" || strings.HasPrefix(normalized, "text/") || normalized == "application/xml" || normalized == "text/xml" {
 		sniffed := http.DetectContentType(body)
-		normalized = str.Of(strings.Split(sniffed, ";")[0]).Trim().ToLower().String()
+		normalized = str.Of(strings.Split(sniffed, ";")[0]).TrimSpace().ToLower().String()
 	}
 	if normalized == "text/plain" && bytes.Contains(bytes.ToLower(body), []byte("<svg")) {
 		normalized = "image/svg+xml"
@@ -2344,7 +2344,7 @@ func parseDNSMonitorTarget(target string) (string, string, error) {
 	}
 	recordType := "A"
 	if len(parts) == 2 {
-		recordType = str.Of(parts[1]).Trim().ToUpper().String()
+		recordType = str.Of(parts[1]).TrimSpace().ToUpper().String()
 	}
 	return host, recordType, nil
 }
@@ -2831,7 +2831,7 @@ func (c *Controller) consecutiveStatusCount(ctx stdcontext.Context, monitorID, t
 	}
 	count := 0
 	for _, row := range rows {
-		state := str.Of(row.Status).Trim().ToLower().String()
+		state := str.Of(row.Status).TrimSpace().ToLower().String()
 		if state == "paused" || state == "unknown" || state == "" || state == "pending" {
 			continue
 		}

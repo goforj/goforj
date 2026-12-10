@@ -13,8 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/projectupgrade"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/projectupgrade"
 )
 
 // boundedSnapshotOutput prevents incompatible child renderers from producing unbounded protocol diagnostics.

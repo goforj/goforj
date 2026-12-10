@@ -1,6 +1,6 @@
 package lighthouse
 
-import "github.com/goforj/goforj/project"
+import "goforj.dev/project"
 
 // devConfigUpdate represents the fields a Lighthouse client explicitly sends
 // so omitted framework lifecycle configuration survives settings saves.

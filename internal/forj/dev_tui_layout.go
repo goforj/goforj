@@ -9,7 +9,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/goforj/console"
+	"goforj.dev/console"
 	"golang.org/x/term"
 )
 

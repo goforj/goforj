@@ -12,10 +12,10 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/makecmd/internal/maker"
+	"goforj.dev/makecmd/internal/maker"
 )
 
 // ScheduleCmd generates a scheduled task and wires it into the app scheduler.
@@ -90,10 +90,10 @@ type scheduleTarget struct {
 
 // target derives the source location used by creation and removal.
 func (c *ScheduleCmd) target() (scheduleTarget, error) {
-	if str.Of(c.OutputDir).Trim().IsBlank() {
+	if str.Of(c.OutputDir).TrimSpace().IsBlank() {
 		c.OutputDir = defaultScheduleOutputDir
 	}
-	interval := str.Of(c.Every).Trim().String()
+	interval := str.Of(c.Every).TrimSpace().String()
 	if interval == "" {
 		interval = "1h"
 	}
@@ -101,11 +101,11 @@ func (c *ScheduleCmd) target() (scheduleTarget, error) {
 		return scheduleTarget{}, fmt.Errorf("invalid --every duration %q: %w", interval, err)
 	}
 
-	rawName := str.Of(c.Name).Trim().String()
+	rawName := str.Of(c.Name).TrimSpace().String()
 	structBase := rawName
 	parts := str.Of(rawName).Split(":")
 	if len(parts) > 1 {
-		action := str.Of(parts[len(parts)-1]).Trim().String()
+		action := str.Of(parts[len(parts)-1]).TrimSpace().String()
 		if action != "" && isDefaultScheduleOutputDir(c.OutputDir) {
 			if packageParts := maker.GeneratedPackagePathParts(parts[:len(parts)-1]); len(packageParts) > 0 {
 				c.OutputDir = filepath.Join(append([]string{".", "internal"}, packageParts...)...)
@@ -305,7 +305,7 @@ func (c *ScheduleCmd) removeFromWireFile(structName string) error {
 
 // ensureScheduleSuffix appends Schedule when name does not already use that suffix.
 func ensureScheduleSuffix(name string) string {
-	clean := str.Of(name).Trim()
+	clean := str.Of(name).TrimSpace()
 	if clean.IsBlank() {
 		return "ExampleSchedule"
 	}
@@ -327,7 +327,7 @@ func scheduleNameFromParts(parts []string, structName string) string {
 	}
 	names := make([]string, 0, len(parts))
 	for _, part := range parts {
-		clean := str.Of(part).Trim().Kebab().String()
+		clean := str.Of(part).TrimSpace().Kebab().String()
 		if clean == "" {
 			continue
 		}
@@ -347,7 +347,7 @@ func getScheduleGoModuleName() (string, error) {
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		if strings.HasPrefix(line, "module ") {
-			return str.Of(line).TrimPrefix("module ").Trim().String(), nil
+			return str.Of(line).TrimPrefix("module ").TrimSpace().String(), nil
 		}
 	}
 	return "", fmt.Errorf("module name not found in go.mod")

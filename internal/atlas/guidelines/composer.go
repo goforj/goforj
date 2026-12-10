@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas/project"
 )
 
 // Compose builds the short generated guideline block for local agents.

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/project"
 )
 
 // TestRenderAppTestkitPreservesOwnerFiles proves App-local generation and cleanup across component changes.
@@ -43,7 +43,7 @@ func TestRenderAppTestkitPreservesOwnerFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"package customerportalapp", "app/customer-portal/wire", "wire.AssembleTestHTTP", "github.com/goforj/goforj/testing/testhttp"} {
+	for _, want := range []string{"package customerportalapp", "app/customer-portal/wire", "wire.AssembleTestHTTP", "goforj.dev/testing/testhttp"} {
 		if !strings.Contains(string(data), want) {
 			t.Fatalf("named App's test facade missing %q", want)
 		}
@@ -159,7 +159,7 @@ func TestAppTestkitClientUpgrade(t *testing.T) {
 		{name: "renamed generator", source: "generate.go", content: []byte("package main\n\nfunc New() {}\n"), shared: true},
 		{name: "platform API", source: "custom_windows.go", content: []byte("package testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n")},
 		{name: "split API", source: "custom_client.go", content: []byte("package testhttp\n\ntype Client struct{}\n"), companion: "package testhttp\n\nfunc New() *Client { return nil }\n"},
-		{name: "forwarded API", source: "custom.go", content: []byte("package testhttp\nimport shared \"github.com/goforj/goforj/testing/testhttp\"\ntype Client = shared.Client\nvar New = shared.New\n")},
+		{name: "forwarded API", source: "custom.go", content: []byte("package testhttp\nimport shared \"goforj.dev/testing/testhttp\"\ntype Client = shared.Client\nvar New = shared.New\n")},
 		{name: "constructor method", content: []byte("package testhttp\n\ntype Client struct{}\nfunc (*Client) New() {}\n"), shared: true},
 		{name: "client only", content: []byte("package testhttp\n\ntype Client struct{}\n"), shared: true},
 		{name: "constructor only", content: []byte("package testhttp\n\nfunc New() {}\n"), shared: true},
@@ -201,7 +201,7 @@ func TestAppTestkitClientUpgrade(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				want := "github.com/goforj/goforj/testing/testhttp"
+				want := "goforj.dev/testing/testhttp"
 				if !test.shared {
 					want = "example.com/test/internal/testhttp"
 				}

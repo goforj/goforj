@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 
 // files keeps the stock dashboard in the framework module.

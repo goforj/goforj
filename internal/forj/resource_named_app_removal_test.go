@@ -4,9 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRemoveCacheNamedAppPreservesDefaultResources keeps generated caller APIs available when removal refreshes resources.
@@ -126,6 +126,7 @@ func TestRemoveCatalogNamedAppPreservesDefaultAccessors(t *testing.T) {
 					}
 					app := project.DefaultNamedApp(test.name)
 					writePrimitiveRendererFile(t, "go.mod", "module example.com/removal\n\ngo 1.26\n")
+					testkit.UseFrameworkCheckout(t, ".")
 					writePrimitiveRendererFile(t, "internal/runtime/runtime.go", "package runtime\n")
 					preserved := []string{test.prefix + "_DRIVER=" + test.driver, test.prefix + "_SUPPORTED_DRIVERS=" + test.driver, test.prefix + "_REPORTS_DRIVER=" + test.driver}
 					removed := test.prefix + "_FEATURE_DRIVER=memory"

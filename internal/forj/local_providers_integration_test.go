@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/localproviders"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/localproviders"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestLocalProvidersRenderedComposition builds the complete feature composition before and after restoring service settings.

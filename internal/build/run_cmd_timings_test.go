@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/logger"
 )
 
 // TestRunCmdWithTimingsPrintsStepDurations verifies run-mode timing diagnostics survive the transactional build-and-launch path.

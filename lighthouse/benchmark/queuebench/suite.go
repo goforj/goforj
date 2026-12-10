@@ -14,13 +14,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/goforj/lighthouse"
-	"github.com/goforj/goforj/lighthouse/benchmark"
-	"github.com/goforj/goforj/lighthouse/internal/benchstat"
-	"github.com/goforj/goforj/lighthouse/queueview"
-	"github.com/goforj/goforj/project/resource"
-	"github.com/goforj/queue"
+	"goforj.dev/env/v2"
+	"goforj.dev/lighthouse"
+	"goforj.dev/lighthouse/benchmark"
+	"goforj.dev/lighthouse/internal/benchstat"
+	"goforj.dev/lighthouse/queueview"
+	"goforj.dev/project/resource"
+	"goforj.dev/queue"
 )
 
 // backend carries the configured resources for one suite.

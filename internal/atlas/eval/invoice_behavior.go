@@ -58,7 +58,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/web/webtest"
+	"goforj.dev/web/webtest"
 {{- if .InvoiceImport}}
 	{{.InvoiceImport}}
 {{- end}}

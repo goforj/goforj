@@ -5,21 +5,21 @@ package wire
 
 import (
 {{- if .Components.Cache }}
-	"github.com/goforj/goforj/lighthouse/benchmark/cachebench"
+	"goforj.dev/lighthouse/benchmark/cachebench"
 	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 {{- if .Components.Storage }}
-	"github.com/goforj/goforj/lighthouse/benchmark/storagebench"
+	"goforj.dev/lighthouse/benchmark/storagebench"
 	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 {{- if .Components.HasDatabase }}
-	"github.com/goforj/goforj/lighthouse/benchmark/dbbench"
+	"goforj.dev/lighthouse/benchmark/dbbench"
 	"{{.GoModuleName}}/internal/resources/database"
 {{- end }}
 
-	"github.com/goforj/goforj/lighthouse"
-	"github.com/goforj/goforj/lighthouse/benchmark"
-	"github.com/goforj/goforj/lighthouse/benchmark/queuebench"
+	"goforj.dev/lighthouse"
+	"goforj.dev/lighthouse/benchmark"
+	"goforj.dev/lighthouse/benchmark/queuebench"
 	"{{.GoModuleName}}/internal/resources/queues"
 	"{{.GoModuleName}}/internal/runtime"
 	"github.com/goforj/wire"

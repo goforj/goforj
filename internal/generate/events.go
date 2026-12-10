@@ -8,8 +8,8 @@ import (
 	"sort"
 	"text/template"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 // eventConfigTemplateData keeps compiled transports and named buses aligned while rendering the manager.
@@ -58,7 +58,7 @@ var eventDriverSpecs = map[string]eventDriverSpec{
 	"redis": {
 		CaseName:    "DriverRedis",
 		DriverName:  "redis",
-		ImportPath:  "github.com/goforj/events/driver/redisevents",
+		ImportPath:  "goforj.dev/events/driver/redisevents",
 		PackageName: "redisevents",
 		ConfigType:  "redisevents.Config",
 		Constructor: "redisevents.New",
@@ -70,7 +70,7 @@ var eventDriverSpecs = map[string]eventDriverSpec{
 	"nats": {
 		CaseName:    "DriverNATS",
 		DriverName:  "nats",
-		ImportPath:  "github.com/goforj/events/driver/natsevents",
+		ImportPath:  "goforj.dev/events/driver/natsevents",
 		PackageName: "natsevents",
 		ConfigType:  "natsevents.Config",
 		Constructor: "natsevents.New",
@@ -81,7 +81,7 @@ var eventDriverSpecs = map[string]eventDriverSpec{
 	"natsjetstream": {
 		CaseName:    "DriverNATSJetStream",
 		DriverName:  "natsjetstream",
-		ImportPath:  "github.com/goforj/events/driver/natsjetstreamevents",
+		ImportPath:  "goforj.dev/events/driver/natsjetstreamevents",
 		PackageName: "natsjetstreamevents",
 		ConfigType:  "natsjetstreamevents.Config",
 		Constructor: "natsjetstreamevents.New",
@@ -98,7 +98,7 @@ var eventDriverSpecs = map[string]eventDriverSpec{
 	"kafka": {
 		CaseName:    "DriverKafka",
 		DriverName:  "kafka",
-		ImportPath:  "github.com/goforj/events/driver/kafkaevents",
+		ImportPath:  "goforj.dev/events/driver/kafkaevents",
 		PackageName: "kafkaevents",
 		ConfigType:  "kafkaevents.Config",
 		Constructor: "kafkaevents.New",
@@ -109,7 +109,7 @@ var eventDriverSpecs = map[string]eventDriverSpec{
 	"gcppubsub": {
 		CaseName:     "DriverGCPPubSub",
 		DriverName:   "gcppubsub",
-		ImportPath:   "github.com/goforj/events/driver/gcppubsubevents",
+		ImportPath:   "goforj.dev/events/driver/gcppubsubevents",
 		PackageName:  "gcppubsubevents",
 		ConfigType:   "gcppubsubevents.Config",
 		Constructor:  "gcppubsubevents.New",
@@ -122,7 +122,7 @@ var eventDriverSpecs = map[string]eventDriverSpec{
 	"sns": {
 		CaseName:    "DriverSNS",
 		DriverName:  "sns",
-		ImportPath:  "github.com/goforj/events/driver/snsevents",
+		ImportPath:  "goforj.dev/events/driver/snsevents",
 		PackageName: "snsevents",
 		ConfigType:  "snsevents.Config",
 		Constructor: "snsevents.New",
@@ -355,7 +355,7 @@ func uniqueEventDrivers(input generationInput) ([]string, error) {
 func discoverEventNames(input generationInput) []string {
 	names := discoverPrimitiveChildNames(input, "EVENTS", eventRootKeys)
 	for i := range names {
-		names[i] = str.Of(names[i]).Trim().ToLower().String()
+		names[i] = str.Of(names[i]).TrimSpace().ToLower().String()
 	}
 	sort.Strings(names)
 	return names
@@ -375,10 +375,10 @@ import (
 
 	"{{ .GoModuleName }}/internal/inspects"
 
-	goforjevents "github.com/goforj/events"
-	eventscore "github.com/goforj/events/eventscore"
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	goforjevents "goforj.dev/events"
+	eventscore "goforj.dev/events/eventscore"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 {{- range .Drivers }}
 	"{{ .ImportPath }}"
 {{- end }}
@@ -604,7 +604,7 @@ func ActiveDriver() Driver {
 
 // activeDriverNameForScope preserves invalid runtime values so startup can report the actual selection.
 func activeDriverNameForScope(scope env.Scope) string {
-	value := str.Of(scope.Get("DRIVER", "inproc")).Trim().ToLower().String()
+	value := str.Of(scope.Get("DRIVER", "inproc")).TrimSpace().ToLower().String()
 	if value == "" {
 		return "inproc"
 	}
@@ -731,7 +731,7 @@ func eventDriverCompiled(driver string) bool {
 
 // eventsRedisAddr preserves resource-specific endpoints while sharing the global Redis fallback contract.
 func eventsRedisAddr(scope env.Scope) string {
-	addr := str.Of(scope.Get("ADDR", "")).Trim().String()
+	addr := str.Of(scope.Get("ADDR", "")).TrimSpace().String()
 	if addr != "" {
 		return addr
 	}
@@ -751,14 +751,14 @@ func eventsRedisClient(scope env.Scope) *redis.Client {
 
 // eventsCSV normalizes list-valued settings so blank entries never reach a driver.
 func eventsCSV(scope env.Scope, key string, fallback string) []string {
-	raw := str.Of(scope.Get(key, fallback)).Trim().String()
+	raw := str.Of(scope.Get(key, fallback)).TrimSpace().String()
 	if raw == "" {
 		return nil
 	}
 	parts := strings.Split(raw, ",")
 	values := make([]string, 0, len(parts))
 	for _, part := range parts {
-		value := str.Of(part).Trim().String()
+		value := str.Of(part).TrimSpace().String()
 		if value != "" {
 			values = append(values, value)
 		}
@@ -779,7 +779,7 @@ func eventsDurationMilliseconds(scope env.Scope, key string, fallback int) time.
 {{- if .HasNATSJetStream }}
 // eventsJetStreamStorage defaults unknown values to memory so local event buses remain self-contained.
 func eventsJetStreamStorage(value string) jetstream.StorageType {
-	switch str.Of(value).Trim().ToLower().String() {
+	switch str.Of(value).TrimSpace().ToLower().String() {
 	case "file":
 		return jetstream.FileStorage
 	default:
@@ -1168,7 +1168,7 @@ const eventsAccessorsTemplate = `// Code generated by forj generate --events. DO
 // Named accessors are generated from EVENTS_<NAME>_<KEY> environment variables.
 package {{.PackageName}}
 
-import "github.com/goforj/str/v2"
+import "goforj.dev/str/v3"
 
 // Default returns the default event bus instance derived from EVENTS_* configuration.
 func (m *Manager) Default() Bus {
@@ -1177,7 +1177,7 @@ func (m *Manager) Default() Bus {
 
 // Named returns the event bus instance generated for a configured bus name.
 func (m *Manager) Named(name string) Bus {
-	switch str.Of(name).Trim().ToLower().String() {
+	switch str.Of(name).TrimSpace().ToLower().String() {
 	case "", "default":
 		return m.defaultBus
 {{- range .Names }}

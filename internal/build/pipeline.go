@@ -10,14 +10,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/appassets"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
 	"golang.org/x/term"
 )
 
@@ -472,7 +472,7 @@ func runWireCommandQuiet(wirePath string) (wireCommandResult, error) {
 
 // shouldRetryWire recognizes the transient import failure that a second incremental Wire pass can resolve.
 func shouldRetryWire(detail string) bool {
-	detail = str.Of(detail).Trim().ToLower().String()
+	detail = str.Of(detail).TrimSpace().ToLower().String()
 	if detail == "" {
 		return false
 	}

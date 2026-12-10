@@ -12,9 +12,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
 )
 
 //go:embed specs/*.yaml

@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/internal/commanddiag"
-	"github.com/goforj/goforj/internal/envcontract"
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/commanddiag"
+	"goforj.dev/internal/envcontract"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 )
 
 // moduleTidyRunner names the dependency publication boundary used after generated imports change.

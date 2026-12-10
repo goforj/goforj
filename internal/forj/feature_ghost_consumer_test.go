@@ -3,8 +3,8 @@ package forj
 import (
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/project"
 )
 
 // TestFeatureStaleAppOverlayDoesNotBlockDescribe keeps service discovery aligned with generation after an App is removed.

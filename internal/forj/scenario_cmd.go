@@ -3,8 +3,8 @@ package forj
 import (
 	"fmt"
 
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/scenarios"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/scenarios"
 )
 
 // ScenarioListCmd lists known executable scenario specs.

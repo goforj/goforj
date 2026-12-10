@@ -9,7 +9,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/goforj/goforj/schema"
+	"goforj.dev/schema"
 	"gorm.io/gorm"
 )
 

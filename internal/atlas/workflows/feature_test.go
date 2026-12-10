@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/docs"
+	"goforj.dev/internal/atlas/docs"
 )
 
 // TestFeaturePlansUseEvaluatorResources keeps stable tenant rollouts out of controller and database scaffolding.

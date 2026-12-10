@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -29,7 +29,7 @@ func TestMigrationsMultipleConnectionsIntegration(t *testing.T) {
 		t.Fatalf("load env: %v", err)
 	}
 
-	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
+	driver := str.Of(env.Get("DB_DRIVER", "")).TrimSpace().ToLower().String()
 	if driver == "" {
 		t.Skip("db driver not configured")
 	}
@@ -63,7 +63,7 @@ func TestMigrationRollbackAcrossConnectionsIntegration(t *testing.T) {
 	if err := env.Load(); err != nil {
 		t.Fatalf("load env: %v", err)
 	}
-	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
+	driver := str.Of(env.Get("DB_DRIVER", "")).TrimSpace().ToLower().String()
 	if driver == "" {
 		t.Skip("db driver not configured")
 	}
@@ -105,7 +105,7 @@ func TestDriverSpecificMigrationIntegration(t *testing.T) {
 	if err := env.Load(); err != nil {
 		t.Fatalf("load env: %v", err)
 	}
-	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
+	driver := str.Of(env.Get("DB_DRIVER", "")).TrimSpace().ToLower().String()
 	if driver == "" {
 		t.Skip("db driver not configured")
 	}
@@ -133,11 +133,11 @@ func TestDriverSpecificMigrationIntegration(t *testing.T) {
 func configureAnalyticsConnection(t *testing.T, driver string) error {
 	t.Helper()
 
-	host := str.Of(env.Get("DB_HOST", "")).Trim().String()
-	port := str.Of(env.Get("DB_PORT", "")).Trim().String()
-	user := str.Of(env.Get("DB_USERNAME", "")).Trim().String()
+	host := str.Of(env.Get("DB_HOST", "")).TrimSpace().String()
+	port := str.Of(env.Get("DB_PORT", "")).TrimSpace().String()
+	user := str.Of(env.Get("DB_USERNAME", "")).TrimSpace().String()
 	password := env.Get("DB_PASSWORD", "")
-	database := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	database := str.Of(env.Get("DB_DATABASE", "")).TrimSpace().String()
 	if host == "" || port == "" || user == "" || database == "" {
 		t.Skip("db env not configured")
 		return nil
@@ -198,7 +198,7 @@ func ensureMySQLDatabase(host, port, name string) error {
 }
 
 func ensurePostgresDatabase(host, port, user, pass, name string) error {
-	dbName := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	dbName := str.Of(env.Get("DB_DATABASE", "")).TrimSpace().String()
 	if dbName == "" {
 		dbName = "postgres"
 	}

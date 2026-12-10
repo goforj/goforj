@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestBaselineGuidanceSurvivesProjectLifecycle proves ordinary framework workflows preserve the selected native instructions.

@@ -11,10 +11,10 @@ import (
 	"os"
 	"strings"
 
-	"github.com/goforj/storage"
-	"github.com/goforj/storage/driver/s3storage"
-	"github.com/goforj/storage/storagecore"
 	"github.com/klauspost/compress/zstd"
+	"goforj.dev/storage"
+	"goforj.dev/storage/driver/s3storage"
+	"goforj.dev/storage/storagecore"
 )
 
 // objectArchiveMaxObjectBytes matches the single-PUT transport used by the storage streaming API.

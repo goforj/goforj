@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/goforj/execx"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestDevDatabasePreparationUsesNativeArguments checks the same runner contract for both supported database services.

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas/project"
 )
 
 // TestComposeCarriesTheBaselineFrameworkContract protects the standalone guidance treatment from silent dilution.

@@ -10,13 +10,13 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testexec"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testexec"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // HTTPRuntimeProfileCmd renders a temp app and profiles HTTP runtime benchmark modes.
@@ -158,7 +158,7 @@ func parseHTTPRuntimeProfileModes(raw string) ([]string, error) {
 	out := make([]string, 0, len(items))
 	seen := map[string]struct{}{}
 	for _, item := range items {
-		mode := str.Of(item).Trim().ToLower().String()
+		mode := str.Of(item).TrimSpace().ToLower().String()
 		if mode == "" {
 			continue
 		}

@@ -6,9 +6,9 @@ import (
 	"time"
 	{{- end }}
 
-	"github.com/goforj/console"
+	"goforj.dev/console"
 	{{- if and .Components.DemoApp .Components.HasDatabase .Components.Jobs }}
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 	{{- end }}
 )
 

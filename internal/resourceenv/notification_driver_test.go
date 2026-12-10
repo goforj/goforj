@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestConsumersKnownNotificationAppBoundaries keeps resource words inside known App names before inferring legacy scopes.

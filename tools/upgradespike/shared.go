@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/goforj/internal/devwatch"
+	"goforj.dev/internal/devwatch"
 )
 
 // fileState fingerprints public files without opening private layers or symlink targets.

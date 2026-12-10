@@ -3,8 +3,8 @@ package workflows
 import (
 	"strings"
 
-	atlasdocs "github.com/goforj/goforj/internal/atlas/docs"
-	"github.com/goforj/goforj/internal/atlas/project"
+	atlasdocs "goforj.dev/internal/atlas/docs"
+	"goforj.dev/internal/atlas/project"
 )
 
 // VersionAlignmentResult compares project, Atlas, and docs versions.

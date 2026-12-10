@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestProjectRenderWorkspaceLogicalErrorPreservesWrappedContext verifies path normalization does not discard useful boundary context or causes.
@@ -94,10 +94,10 @@ func unitProjectRenderer(t *testing.T) *ProjectRenderer {
 			return err
 		}
 		state, err := readGoModModuleState(active.workspace.path("go.mod"))
-		if err != nil || state.replaces["github.com/goforj/goforj"] {
+		if err != nil || state.replaces["goforj.dev"] {
 			return err
 		}
-		return active.workspace.runGoModEdit("-replace", "github.com/goforj/goforj="+repository)
+		return active.workspace.runGoModEdit("-replace", "goforj.dev="+repository)
 	}
 	renderer.tidyModule = func(*ProjectRenderer) error { return nil }
 	renderer.generateWire = func(*ProjectRenderer) error { return nil }

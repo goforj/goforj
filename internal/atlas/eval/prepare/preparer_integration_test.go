@@ -16,11 +16,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/eval"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/scenarios"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/atlas/eval"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/scenarios"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestPreparerMaterializesEveryPromotedStartingState verifies every promoted fixture satisfies its declared pre-target contract without invoking target checks.
@@ -1573,7 +1573,7 @@ import (
 	"net/http"
 
 	"example.com/invoiceeval/internal/invoices"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 
 // InvoiceController translates invoice application behavior into HTTP responses.

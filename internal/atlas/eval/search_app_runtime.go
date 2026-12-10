@@ -32,7 +32,7 @@ import (
  "time"
 
  "example.com/invoiceeval/internal/catalog"
- "github.com/goforj/search"
+ "goforj.dev/search"
 )
 
 // HelloWorldCmd exercises the catalog service constructed by the native App graph.

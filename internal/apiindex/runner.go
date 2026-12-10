@@ -7,9 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/web/webindex"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
+	"goforj.dev/web/webindex"
 )
 
 // noRouteCompositionReason explains why a convention-only app produced no contract.

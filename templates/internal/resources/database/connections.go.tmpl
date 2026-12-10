@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
@@ -217,7 +217,7 @@ func (c *Connections) get(name string) (*gorm.DB, error) {
 
 // defaultConnectionName returns the default connection name from the environment.
 func defaultConnectionName() string {
-	if name := str.Of(env.WithPrefix("DB").Get("DEFAULT", "")).Trim().ToLower().String(); name != "" {
+	if name := str.Of(env.WithPrefix("DB").Get("DEFAULT", "")).TrimSpace().ToLower().String(); name != "" {
 		return name
 	}
 	return "default"
@@ -269,14 +269,14 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 		dsn := (&url.URL{Scheme: "file", Path: file, RawQuery: "_pragma=foreign_keys(1)"}).String()
 		return c.openConfiguredConnection(name, connectionConfig{driver: "sqlite", dsn: dsn, logMode: gormLogger.Silent, slowThreshold: 250 * time.Millisecond, lifetime: 3 * time.Minute})
 	}
-	driver := str.Of(envOr(name, "DRIVER")).Trim().ToLower().String()
+	driver := str.Of(envOr(name, "DRIVER")).TrimSpace().ToLower().String()
 	if driver == "" {
 		driver = "sqlite"
 	}
 
 	// Custom DSNs remain verbatim as the driver-specific escape hatch, so their
 	// parse location and session timezone are the caller's responsibility.
-	dsn := str.Of(envOr(name, "DSN")).Trim().String()
+	dsn := str.Of(envOr(name, "DSN")).TrimSpace().String()
 	if dsn == "" {
 		var err error
 		dsn, err = buildDSN(name, driver)
@@ -299,7 +299,7 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 	}
 
 	logMode := gormLogger.Silent
-	if str.Of(envOr(name, "QUERY_LOGGING")).Trim().ToLower().String() == "true" {
+	if str.Of(envOr(name, "QUERY_LOGGING")).TrimSpace().ToLower().String() == "true" {
 		logMode = gormLogger.Info
 	}
 
@@ -449,7 +449,7 @@ func buildDSN(name, driver string) (string, error) {
 
 // defaultSQLiteDatabase returns the local SQLite path used when DB env is absent.
 func defaultSQLiteDatabase(name string) string {
-	name = str.Of(name).Trim().ToLower().String()
+	name = str.Of(name).TrimSpace().ToLower().String()
 	if name == "" || name == "default" {
 		return filepath.Join("_data", "sqlite", "app.db")
 	}

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/goforj/web/webindex"
+	"goforj.dev/web/webindex"
 )
 
 // artifactPublicationLock limits publication ownership to the release operation required by the transaction.

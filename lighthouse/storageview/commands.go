@@ -10,10 +10,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/lighthouse"
-	"github.com/goforj/storage"
-	"github.com/goforj/str/v2"
-	"github.com/goforj/web"
+	"goforj.dev/lighthouse"
+	"goforj.dev/storage"
+	"goforj.dev/str/v3"
+	"goforj.dev/web"
 )
 
 const (
@@ -491,7 +491,7 @@ func resolveStorageDisk(manager Manager, name string) (string, storage.Storage, 
 	if manager == nil {
 		return "", nil, fmt.Errorf("storage: manager unavailable")
 	}
-	requested := str.Of(name).Trim().ToLower().String()
+	requested := str.Of(name).TrimSpace().ToLower().String()
 	instances := manager.Instances()
 	if requested == "" {
 		for _, instance := range instances {
@@ -504,7 +504,7 @@ func resolveStorageDisk(manager Manager, name string) (string, storage.Storage, 
 		if instance.Disk == nil {
 			continue
 		}
-		candidate := str.Of(instance.Name).Trim().ToLower().String()
+		candidate := str.Of(instance.Name).TrimSpace().ToLower().String()
 		if candidate == requested {
 			return strings.TrimSpace(instance.Name), instance.Disk, nil
 		}
@@ -517,9 +517,9 @@ func driverNameForDisk(manager Manager, name string) string {
 	if manager == nil {
 		return ""
 	}
-	requested := str.Of(name).Trim().ToLower().String()
+	requested := str.Of(name).TrimSpace().ToLower().String()
 	for _, instance := range manager.Instances() {
-		if str.Of(instance.Name).Trim().ToLower().String() == requested {
+		if str.Of(instance.Name).TrimSpace().ToLower().String() == requested {
 			return strings.TrimSpace(instance.Driver)
 		}
 	}
@@ -535,7 +535,7 @@ func driverNameForDisk(manager Manager, name string) string {
 
 // storageDriverSupportsPublicURL limits URL actions to drivers with generated public URL support.
 func storageDriverSupportsPublicURL(driver string) bool {
-	switch str.Of(driver).Trim().ToLower().String() {
+	switch str.Of(driver).TrimSpace().ToLower().String() {
 	case "dropbox", "gcs", "rclone", "s3":
 		return true
 	default:

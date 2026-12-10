@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedNotificationLoadEnvScopes exercises file loading before constructing App-aware senders.
@@ -45,7 +45,7 @@ import (
  "strings"
  "testing"
  "example.com/notificationstartup/internal/resources/notifications"
- "github.com/goforj/notification"
+ "goforj.dev/notification"
 )
 // TestNotificationStartup checks actual startup and transport routing in isolated processes.
 func TestNotificationStartup(t *testing.T) {

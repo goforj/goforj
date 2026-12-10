@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
@@ -118,7 +118,7 @@ func (l *AppLogger) ConfigureTelemetry(ctx context.Context) error {
 	provider := sdklog.NewLoggerProvider(sdklog.WithResource(res),
 		sdklog.WithAttributeCountLimit(64), sdklog.WithAttributeValueLengthLimit(4096), sdklog.WithAttributeValueDepthLimit(8),
 		sdklog.WithProcessor(processor))
-	state := &logTelemetry{provider: provider, logger: provider.Logger("github.com/goforj/goforj/logger"), processor: processor}
+	state := &logTelemetry{provider: provider, logger: provider.Logger("goforj.dev/logger"), processor: processor}
 	if !l.telemetry.current.CompareAndSwap(nil, state) {
 		_ = provider.Shutdown(ctx)
 		return fmt.Errorf("log telemetry is already configured")

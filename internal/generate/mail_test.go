@@ -25,13 +25,13 @@ func TestGenerateMailFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(managerGen)
-	if !strings.Contains(source, `"github.com/goforj/mail/mailresend"`) {
+	if !strings.Contains(source, `"goforj.dev/mail/mailresend"`) {
 		t.Fatal("expected generated mail manager to import mailresend from MAIL_SUPPORTED_DRIVERS")
 	}
-	if !strings.Contains(source, `"github.com/goforj/mail/maillog"`) {
+	if !strings.Contains(source, `"goforj.dev/mail/maillog"`) {
 		t.Fatal("expected generated mail manager to keep maillog as the no-env fallback")
 	}
-	if strings.Contains(source, `"github.com/goforj/mail/mailses"`) {
+	if strings.Contains(source, `"goforj.dev/mail/mailses"`) {
 		t.Fatal("did not expect generated mail manager to import mailses when it is not supported")
 	}
 }
@@ -53,7 +53,7 @@ func TestGenerateMailFilesUsesActiveDriverImportsWhenSupportedUnset(t *testing.T
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(managerGen)
-	if !strings.Contains(source, `"github.com/goforj/mail/mailsmtp"`) {
+	if !strings.Contains(source, `"goforj.dev/mail/mailsmtp"`) {
 		t.Fatal("expected generated mail manager to import mailsmtp from MAIL_DRIVER")
 	}
 }
@@ -117,9 +117,9 @@ func TestGenerateMailFilesSupportsObserverWrapping(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/mailobservertest",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/mail",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/mail",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		mailLocalReplaces(t),
@@ -136,7 +136,7 @@ import (
 	"os"
 	"testing"
 
-	goforjmail "github.com/goforj/mail"
+	goforjmail "goforj.dev/mail"
 )
 
 func TestGeneratedObserver(t *testing.T) {
@@ -230,9 +230,9 @@ func TestGenerateMailFilesChainsMultipleObservers(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/mailobserverchaintest",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/mail",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/mail",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		mailLocalReplaces(t),
@@ -248,7 +248,7 @@ import (
 	"context"
 	"testing"
 
-	goforjmail "github.com/goforj/mail"
+	goforjmail "goforj.dev/mail"
 )
 
 func TestObserverChain(t *testing.T) {

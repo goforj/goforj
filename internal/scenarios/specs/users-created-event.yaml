@@ -194,7 +194,7 @@ steps:
                 "sync"
                 "time"
 
-                "github.com/goforj/cache"
+                "goforj.dev/cache"
         )
 
         // profileCacheTTL bounds how long this runnable example can serve a profile without consulting its source of truth.
@@ -668,7 +668,7 @@ steps:
                 "errors"
                 "net/http"
 
-                "github.com/goforj/web"
+                "goforj.dev/web"
         )
 
         // Controller translates HTTP requests into user service calls without owning workflow behavior.
@@ -801,7 +801,7 @@ steps:
                 "context"
                 "testing"
 
-                "github.com/goforj/cache"
+                "goforj.dev/cache"
         )
 
         // recordingUserEvents records published users so service tests stay independent of event runtime startup.

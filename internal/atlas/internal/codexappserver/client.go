@@ -16,7 +16,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/goforj/internal/atlas/internal/processgroup"
+	"goforj.dev/internal/atlas/internal/processgroup"
 )
 
 const (

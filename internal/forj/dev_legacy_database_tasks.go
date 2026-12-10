@@ -3,7 +3,7 @@ package forj
 import (
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // These exact historical identities keep owner-written commands out of compatibility handling.

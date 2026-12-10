@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 	"gorm.io/gorm"
 )
 
@@ -99,7 +99,7 @@ func TestMakeAppMultiAppSQLiteMigrationsSmoke(t *testing.T) {
 	writeTypedSmokeMigration(t, projectDir, "reporting", "reporting_widgets")
 	// A file added by hand to an existing stream must run on the very next Go build.
 	const source = `package migrations
-import "github.com/goforj/goforj/schema"
+import "goforj.dev/schema"
 // init includes the migration in the billing stream.
 func init() { Migrations.Add(AddBillingNotes{}) }
 // AddBillingNotes extends the billing fixture without invoking the maker.

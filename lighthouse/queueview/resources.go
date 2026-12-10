@@ -1,8 +1,8 @@
 package queueview
 
 import (
-	"github.com/goforj/goforj/project/resource"
-	"github.com/goforj/queue"
+	"goforj.dev/project/resource"
+	"goforj.dev/queue"
 )
 
 // Manager supplies the queue instances selected by the App.

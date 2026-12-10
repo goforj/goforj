@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/goforj/goforj/schema"
+	"goforj.dev/schema"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )

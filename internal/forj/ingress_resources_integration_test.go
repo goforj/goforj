@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedIngressResources exercises the typed carriers in a mixed-App Project.
@@ -192,7 +192,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/goforj/cache"
+	"goforj.dev/cache"
 
 	"example.com/ingressresources/internal/cmd"
 	"example.com/ingressresources/internal/logger"
@@ -305,9 +305,9 @@ import (
 	"example.com/ingressresources/internal/http"
 	"example.com/ingressresources/internal/jobs"
 	"example.com/ingressresources/internal/runtime"
-	"github.com/goforj/queue"
-	"github.com/goforj/web"
-	"github.com/goforj/web/adapter/echoweb"
+	"goforj.dev/queue"
+	"goforj.dev/web"
+	"goforj.dev/web/adapter/echoweb"
 )
 
 // TestIngressResources verifies the current App owns the supplied resources.
@@ -519,7 +519,7 @@ func useCache(c *reporting.Context) error {
 
 import (
 	"example.com/ingressremoval/internal/cmd"
-	"github.com/goforj/cache"
+	"goforj.dev/cache"
 )
 
 var _ interface{ Cache() *cache.Cache } = (*cmd.Context)(nil)
@@ -559,7 +559,7 @@ func useCache(c *reporting.Context) error {
 
 package reporting
 
-import "github.com/goforj/cache"
+import "goforj.dev/cache"
 
 type Context struct{ cache *cache.Cache }
 

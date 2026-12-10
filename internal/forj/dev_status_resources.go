@@ -10,8 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/goforj/goforj/internal/forj/resources"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/resources"
+	"goforj.dev/project"
 )
 
 const (

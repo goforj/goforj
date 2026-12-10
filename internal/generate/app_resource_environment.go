@@ -4,7 +4,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // generationKnownAppEnvPrefixes includes every known App so disabled Apps cannot become default resource names.

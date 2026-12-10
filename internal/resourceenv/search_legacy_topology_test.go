@@ -1,7 +1,7 @@
 package resourceenv
 
 import (
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 	"strings"
 	"testing"
 )

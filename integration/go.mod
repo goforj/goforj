@@ -1,4 +1,4 @@
-module github.com/goforj/goforj/integration
+module goforj.dev/integration
 
 go 1.27.0
 
@@ -11,12 +11,12 @@ require (
 	github.com/glebarez/go-sqlite v1.23.0
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/goforj/goforj v0.0.0
 	github.com/goftp/server v0.0.0-20200708154336-f64f7c2d8a42
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/johannesboyne/gofakes3 v1.4.0
 	github.com/pkg/sftp v1.13.13
 	github.com/testcontainers/testcontainers-go v0.45.0
+	goforj.dev v0.0.0
 	golang.org/x/crypto v0.60.0
 	gorm.io/driver/mysql v1.6.0
 	gorm.io/driver/postgres v1.6.3
@@ -74,13 +74,7 @@ require (
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
-	github.com/goforj/crypt v1.2.0 // indirect
-	github.com/goforj/env/v2 v2.6.1 // indirect
-	github.com/goforj/godump v1.10.0 // indirect
-	github.com/goforj/storage v0.19.1 // indirect
-	github.com/goforj/storage/driver/s3storage v0.19.1 // indirect
-	github.com/goforj/storage/storagecore v0.19.1 // indirect
-	github.com/goforj/str/v2 v2.0.1 // indirect
+	github.com/goforj/execx v1.2.2 // indirect
 	github.com/goftp/file-driver v0.0.0-20180502053751-5d604a0fc0c9 // indirect
 	github.com/google/renameio/v2 v2.0.0 // indirect
 	github.com/google/s2a-go v0.1.9 // indirect
@@ -118,6 +112,7 @@ require (
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
+	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/ryszard/goskiplist v0.0.0-20150312221310-2dfbae5fcf46 // indirect
 	github.com/shirou/gopsutil/v4 v4.26.11 // indirect
 	github.com/sirupsen/logrus v1.9.4 // indirect
@@ -139,11 +134,20 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.shabbyrobe.org/gocovmerge v0.0.0-20230507111327-fa4f82cfbf4d // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	goforj.dev/console v0.5.0 // indirect
+	goforj.dev/crypt v1.3.0 // indirect
+	goforj.dev/env/v2 v2.7.0 // indirect
+	goforj.dev/godump v1.11.0 // indirect
+	goforj.dev/storage v0.20.0 // indirect
+	goforj.dev/storage/driver/s3storage v0.20.0 // indirect
+	goforj.dev/storage/storagecore v0.20.0 // indirect
+	goforj.dev/str/v3 v3.1.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/oauth2 v0.36.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/term v0.48.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	golang.org/x/tools v0.53.0 // indirect
@@ -160,4 +164,4 @@ require (
 	modernc.org/sqlite v1.63.0 // indirect
 )
 
-replace github.com/goforj/goforj => ../
+replace goforj.dev => ../

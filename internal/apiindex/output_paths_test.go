@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestOutputPathsMatchesAppPublication keeps framework upgrade ownership on the API indexer's own public output contract.

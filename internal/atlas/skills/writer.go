@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/agents"
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas/agents"
+	"goforj.dev/internal/atlas/project"
 )
 
 // WriteOptions controls how skills are synchronized for an agent.

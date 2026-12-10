@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"sort"
 
-	"github.com/goforj/goforj/internal/projectupgrade"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectupgrade"
+	"goforj.dev/project"
 )
 
 // frameworkAppInputs fixes the renderer protocol's supported input shape independently of evolving project configuration structs.

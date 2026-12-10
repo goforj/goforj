@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/migrate"
-	"github.com/goforj/goforj/migrate/testdata/registration"
-	"github.com/goforj/goforj/schema"
+	"goforj.dev/migrate"
+	"goforj.dev/migrate/testdata/registration"
+	"goforj.dev/schema"
 )
 
 // elsewhere represents a valid migration accidentally registered from another file.

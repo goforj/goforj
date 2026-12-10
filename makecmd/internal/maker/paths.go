@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 )
 
 // firstExistingGeneratedPath lets generators prefer the current app layout while still supporting older renders.
@@ -25,7 +25,7 @@ func firstExistingGeneratedPath(paths ...string) string {
 
 // ActiveAppName lets delegated app commands scope app-owned registration without adding generator flags.
 func ActiveAppName() string {
-	app := str.Of(os.Getenv("FORJ_APP")).Trim()
+	app := str.Of(os.Getenv("FORJ_APP")).TrimSpace()
 	if !app.IsBlank() && AppNameIsSafe(app.String()) {
 		return app.String()
 	}
@@ -124,7 +124,7 @@ func GeneratedPackagePathPartsFromPath(pkg string) []string {
 // GeneratedPackageSegment converts one user-provided name segment into a compact lowercase Go package segment.
 // For example, BillingPortal and billing_portal both become billingportal.
 func GeneratedPackageSegment(part string) string {
-	return str.Of(part).Trim().Snake().ReplaceAll("_", "").String()
+	return str.Of(part).TrimSpace().Snake().ReplaceAll("_", "").String()
 }
 
 // ValidateBehaviorDestination keeps application makers out of the configured dependency namespace.

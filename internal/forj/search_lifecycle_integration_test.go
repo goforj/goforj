@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestSearchAppCreationRemovalRuntime keeps compiled Search ownership current when the project component union is unchanged.
@@ -20,7 +20,7 @@ func TestSearchAppCreationRemovalRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{ProjectName: "Search lifecycle", GoModuleName: "example.com/searchlifecycle", Render: project.RenderConfig{Components: project.Components{CLI: true, Search: true}}}, ModuleReplaces: map[string]string{"github.com/goforj/goforj": repository}})
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{ProjectName: "Search lifecycle", GoModuleName: "example.com/searchlifecycle", Render: project.RenderConfig{Components: project.Components{CLI: true, Search: true}}}, ModuleReplaces: map[string]string{"goforj.dev": repository}})
 	forj := testkit.EnsureIntegrationForjBinary(t)
 	run := func(arguments ...string) {
 		t.Helper()
@@ -114,7 +114,7 @@ func TestSearchLoadEnvManagerFallback(t *testing.T) {
 	if err := writeConventionalAppMarker(root, "billing"); err != nil {
 		t.Fatal(err)
 	}
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"github.com/goforj/goforj": repository}})
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"goforj.dev": repository}})
 	if err := testkit.ReplaceOrAppendEnvValue(filepath.Join(root, ".env"), "SEARCH_SUPPORTED_DRIVERS", "bleve,meilisearch"); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ import (
  "strings"
  "sync/atomic"
  "testing"
- "github.com/goforj/search"
+ "goforj.dev/search"
  "example.com/searchstartup/internal/resources/searches"
 )
 // TestSearchLoadEnvManager isolates startup so dotenv loading uses the case's own source configuration.

@@ -21,7 +21,7 @@ steps:
         // Package migrations contains the schema changes compiled into this App.
         package migrations
 
-        import "github.com/goforj/goforj/schema"
+        import "goforj.dev/schema"
 
         // init includes this migration in its connection stream.
         func init() { Migrations.Add(AddStatusToInvoices{}) }

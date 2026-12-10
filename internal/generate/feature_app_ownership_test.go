@@ -76,7 +76,7 @@ func TestGeneratedFeatureResourceWordAppRuntime(t *testing.T) {
 	if _, err := generateFeatureFiles(input); err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureGoMod(t, root, fixtureGoModSpec{module: "example.com/featureownership", required: []string{"github.com/goforj/feature", "github.com/goforj/env/v2", "github.com/fsnotify/fsnotify", "golang.org/x/text"}})
+	writeFixtureGoMod(t, root, fixtureGoModSpec{module: "example.com/featureownership", required: []string{"goforj.dev/feature", "goforj.dev/env/v2", "github.com/fsnotify/fsnotify", "golang.org/x/text"}})
 	if err := os.WriteFile(filepath.Join(root, "internal/resources/features/ownership_test.go"), []byte(featureOwnershipRuntimeTests), 0600); err != nil {
 		t.Fatal(err)
 	}

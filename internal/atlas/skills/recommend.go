@@ -3,7 +3,7 @@ package skills
 import (
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas/project"
 )
 
 // Recommended returns the built-in skills enabled for a project.

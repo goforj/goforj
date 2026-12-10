@@ -6,13 +6,13 @@ import (
 {{- if .CustomLighthouseDashboard }}
 	"embed"
 
-	"github.com/goforj/goforj/lighthouseui"
+	"goforj.dev/lighthouseui"
 {{- end }}
-	"github.com/goforj/goforj/lighthouse"
-	"github.com/goforj/web"
+	"goforj.dev/lighthouse"
+	"goforj.dev/web"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Storage }}
-	"github.com/goforj/goforj/lighthouse/storageview"
+	"goforj.dev/lighthouse/storageview"
 {{- end }}
 )
 

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"goforj.dev/internal/testkit"
 )
 
 // TestPostgresCreateDatabasesScriptAuthenticates verifies the generated pre-dev script can create a database over password-authenticated TCP.

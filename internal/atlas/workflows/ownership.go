@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/project"
-	"github.com/goforj/goforj/internal/generate"
+	"goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/generate"
 )
 
 // FilePolicyRequest asks Atlas to classify a project path.

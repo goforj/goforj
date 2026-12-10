@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/storage"
+	"goforj.dev/storage"
 )
 
 // repositoryDownloadMaxEntries prevents a remote prefix from creating an unbounded number of local files.

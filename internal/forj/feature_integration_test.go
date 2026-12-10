@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedFeatureResourceComposition verifies the optional resource in disabled and complete generated Projects.
@@ -25,7 +25,7 @@ func TestRenderedFeatureResourceComposition(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, marker := range []string{"github.com/goforj/feature", "FEATURE_", "internal/resources/features"} {
+			for _, marker := range []string{"goforj.dev/feature", "FEATURE_", "internal/resources/features"} {
 				if strings.Contains(string(body), marker) {
 					t.Fatalf("disabled feature leaked %s into %s", marker, path)
 				}
@@ -146,7 +146,7 @@ func TestRemovedAppFeatureOwnership(t *testing.T) {
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("compile complete feature composition: %v\n%s", err, output)
 		}
-		command = exec.Command("go", "list", "-m", "-json", "github.com/goforj/feature")
+		command = exec.Command("go", "list", "-m", "-json", "goforj.dev/feature")
 		command.Dir = root
 		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		output, err := command.CombinedOutput()

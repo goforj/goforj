@@ -11,7 +11,7 @@ import (
 	"testing"
 	"text/template"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // primitiveTemplateMarker describes one token whose source shape follows either App or project participation.
@@ -173,7 +173,7 @@ func TestSharedMetricsFollowProjectAndAppProjection(t *testing.T) {
 
 	for _, token := range []string{
 		`"database/sql"`,
-		`"github.com/goforj/scheduler/v2"`,
+		`"goforj.dev/scheduler/v2"`,
 		"authFlows",
 		"MustDurationHistogramVec",
 		"func (m *Manager) RecordSchedulerJob",

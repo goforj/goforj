@@ -3,7 +3,7 @@ package forj
 import (
 	"fmt"
 
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/logger"
 )
 
 // RenderCmd is the command used to run the scaffolder.

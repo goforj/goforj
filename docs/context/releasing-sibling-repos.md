@@ -15,7 +15,7 @@ Example:
 ```yaml
 render:
   module_replaces:
-    github.com/goforj/web: ../web
+    goforj.dev/web: ../web
 ```
 
 ## Standard Release Flow

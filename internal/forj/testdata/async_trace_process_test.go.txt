@@ -25,7 +25,7 @@ import (
 	"example.com/asynctracing/internal/logger"
 	"example.com/asynctracing/internal/resources/queues"
 	"example.com/asynctracing/internal/runtime"
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 	"go.opentelemetry.io/otel/sdk/trace"
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"

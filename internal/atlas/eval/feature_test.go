@@ -13,7 +13,7 @@ func TestFeatureSelectionQualityDoesNotGateBehavior(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "service.go"), []byte("package checkout\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	verifier := newSurfaceVerifier(&fakeCommandRunner{}, surfaceContract{id: "quality-test/v1", sources: []sourceContract{{id: "library-selection", kind: RequirementQuality, paths: []string{"service.go"}, stringLiterals: []string{"github.com/goforj/feature"}}}})
+	verifier := newSurfaceVerifier(&fakeCommandRunner{}, surfaceContract{id: "quality-test/v1", sources: []sourceContract{{id: "library-selection", kind: RequirementQuality, paths: []string{"service.go"}, stringLiterals: []string{"goforj.dev/feature"}}}})
 	result, err := verifier.Verify(context.Background(), VerificationInput{ProjectRoot: root})
 	if err != nil {
 		t.Fatal(err)

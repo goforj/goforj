@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestDatabaseFingerprintImports exercises fresh renders, owner customizations, and removal of legacy helpers.
@@ -155,7 +155,7 @@ func TestDatabaseFingerprintLookup(t *testing.T) {
 				if strings.HasSuffix(path, "metrics_logger.go") {
 					assertProjectRendererFileContains(t, filepath.Join(root, path), test.want.Package+".Statement(sql)")
 				} else if test.want.LocalSQL {
-					assertProjectRendererFileNotContains(t, filepath.Join(root, path), "github.com/goforj/goforj/fingerprint")
+					assertProjectRendererFileNotContains(t, filepath.Join(root, path), "goforj.dev/fingerprint")
 				}
 			}
 		})
@@ -177,7 +177,7 @@ func TestDatabaseFingerprintEvaluation(t *testing.T) {
 			if err := renderer.renderTemplateFile(path, path+".tmpl", config); err != nil {
 				t.Fatal(err)
 			}
-			assertProjectRendererFileNotContains(t, filepath.Join(root, path), "func classifyDBOperation", "func classifyDBTarget", "func firstDBIdentifierAfterKeyword", "func sanitizeDBIdentifier", "github.com/goforj/str/v2")
+			assertProjectRendererFileNotContains(t, filepath.Join(root, path), "func classifyDBOperation", "func classifyDBTarget", "func firstDBIdentifierAfterKeyword", "func sanitizeDBIdentifier", "goforj.dev/str/v3")
 			if local {
 				assertProjectRendererFileContains(t, filepath.Join(root, path), "shape := dbQueryShapeLabel(sql)", "inspectShape := dbQueryInspectShape(sql)", "fingerprint.Statement(sql)")
 			} else {

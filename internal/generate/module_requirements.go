@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/goforj/internal/coredeps"
+	"goforj.dev/internal/coredeps"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 )

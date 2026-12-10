@@ -7,11 +7,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas"
-	"github.com/goforj/goforj/internal/atlas/agents"
-	"github.com/goforj/goforj/internal/atlas/config"
-	"github.com/goforj/goforj/internal/atlas/project"
-	"github.com/goforj/goforj/internal/atlas/skills"
+	"goforj.dev/internal/atlas"
+	"goforj.dev/internal/atlas/agents"
+	"goforj.dev/internal/atlas/config"
+	"goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/atlas/skills"
 )
 
 // Options controls an Atlas install or update run.
