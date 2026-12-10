@@ -399,4 +399,9 @@ func (c *Connections) Get{{ .Method }}() (*gorm.DB, error) {
 	return c.get("{{ .Name }}")
 }
 
+// Get{{ .Method }} returns the "{{ .Name }}" connection for this operation.
+func (s ScopedConnections) Get{{ .Method }}() (*gorm.DB, error) {
+	return s.Connection("{{ .Name }}")
+}
+
 {{ end }}`

@@ -1446,8 +1446,13 @@ import (
 // Connections is a stub for integration tests.
 type Connections struct{}
 
-// Resolve satisfies the generated repository connection lookup for preload tests.
-func (*Connections) Resolve(context.Context) (*gorm.DB, error) {
+// For scopes repository access to the preload test operation.
+func (c *Connections) For(context.Context) *Connections {
+	return c
+}
+
+// Default supplies the generated repository connection lookup for preload tests.
+func (*Connections) Default() (*gorm.DB, error) {
 	return nil, nil
 }
 `

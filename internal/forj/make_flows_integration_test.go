@@ -694,6 +694,7 @@ func TestMakeAppBuildsNamedAppAfterFullRender(t *testing.T) {
 // TestMakeModelFlowIntegration verifies repository wiring and per-query context in a generated App.
 func TestMakeModelFlowIntegration(t *testing.T) {
 	projectDir := t.TempDir()
+	writeMakeFlowFile(t, filepath.Join(projectDir, ".env"), "DB_ANALYTICS_DRIVER=sqlite\n")
 	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
 		Config: project.Config{
 			ProjectName:  "TestApp",
@@ -857,7 +858,13 @@ func TestRepositoryTransaction(t *testing.T) {
 	if err := db.Exec("CREATE TABLE receipts (code TEXT NOT NULL PRIMARY KEY)").Error; err != nil {
 		t.Fatal(err)
 	}
+	if _, err := connections.For(ctx).GetAnalytics(); err != nil {
+		t.Fatalf("named accessor outside transaction: %v", err)
+	}
 	place := func(ctx context.Context) error {
+		if _, err := connections.For(ctx).GetAnalytics(); err == nil {
+			t.Fatal("named accessor opened another database inside the transaction")
+		}
 		if err := widgets.Create(ctx, &Widget{}); err != nil {
 			t.Fatalf("first repository write: %v", err)
 		}

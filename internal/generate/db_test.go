@@ -42,6 +42,8 @@ func TestGenerateDBFilesUsesDatabasePackageAndSelectedDrivers(t *testing.T) {
 		`return postgres.Open(dsn), nil`,
 		`return sqlite.Open(dsn), nil`,
 		`func (c *Connections) GetAnalytics()`,
+		`func (s ScopedConnections) GetAnalytics()`,
+		`return s.Connection("analytics")`,
 		`func (c *Connections) ReadinessChecks() []ReadinessCheck`,
 		`Name: "db_analytics"`,
 	} {

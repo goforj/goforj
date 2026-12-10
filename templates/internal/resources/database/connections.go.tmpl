@@ -93,14 +93,25 @@ type transactionScope struct {
 	tx    *gorm.DB
 }
 
-// Resolve returns the default connection for the operation, including its active transaction.
-func (c *Connections) Resolve(ctx context.Context) (*gorm.DB, error) {
-	return c.ResolveNamed(ctx, "default")
+// For selects database connections for one operation.
+func (c *Connections) For(ctx context.Context) ScopedConnections {
+	return ScopedConnections{connections: c, ctx: ctx}
 }
 
-// ResolveNamed returns a context-bound connection by name.
-// Inside a Transaction callback, only the participating connection can be resolved.
-func (c *Connections) ResolveNamed(ctx context.Context, name string) (*gorm.DB, error) {
+// ScopedConnections provides the default and generated named accessors for one context.
+type ScopedConnections struct {
+	connections *Connections
+	ctx         context.Context
+}
+
+// Default returns the default database for this operation.
+func (s ScopedConnections) Default() (*gorm.DB, error) {
+	return s.Connection("default")
+}
+
+// Connection resolves a runtime-selected name and enforces the callback's transaction boundary.
+func (s ScopedConnections) Connection(name string) (*gorm.DB, error) {
+	c, ctx := s.connections, s.ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
