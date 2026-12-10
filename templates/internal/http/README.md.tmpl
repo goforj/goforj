@@ -58,8 +58,8 @@ This package exposes two classes of health probes for deployment tooling:
 ```
 
 - `GET /openapi` and `GET /openapi/`
-  - serves the version-pinned Scalar API reference
-  - loads spec from `/openapi/doc.json`
+  - serves the embedded GoForj API reference, including its scripts, styles, and fonts
+  - loads `/openapi/doc.json` to browse endpoints, parameters, responses, and schemas
   - gated by `API_OPENAPI_ENABLED` (default: `true`)
   - compatibility fallbacks: `API_SWAGGER_ENABLED`, then `SWAGGER_ENABLED`
 

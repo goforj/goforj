@@ -32,6 +32,7 @@ import (
 	_ "github.com/goforj/goforj/lighthouseui"
 	_ "github.com/goforj/goforj/makecmd"
 	_ "github.com/goforj/goforj/migrate"
+	_ "github.com/goforj/goforj/openapiui"
 	_ "github.com/goforj/goforj/project/resource"
 	_ "github.com/goforj/goforj/schema"
 	_ "github.com/goforj/httpclient"

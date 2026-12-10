@@ -8,6 +8,18 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Unreleased
 
+### Use the embedded API reference
+
+With the updated CLI, run these commands from the Project root. If your Project already uses a later framework version, skip the first command.
+
+```sh
+go get github.com/goforj/goforj@v0.45.6-0.20261210061357-e1da84d20d55
+forj render --only openapi
+forj build
+```
+
+For named Apps, run `forj <app> build` for each API-enabled App. Open `/openapi` or `/swagger` to browse the reference offline. The viewer is read-only. Use your API client to send requests.
+
 ### Package the OpenAPI document with the App
 
 Run `forj render --only openapi` with the updated CLI, then run `forj build` for each API-enabled App (use `forj <app> build` for a named App). Commit the generated `cmd/<app>/openapi_gen.go` and `cmd/<app>/openapi.json` files. Each executable serves its own document at `/openapi/doc.json`. Remove `OPENAPI_SPEC_PATH` from deployments that should use the embedded document.

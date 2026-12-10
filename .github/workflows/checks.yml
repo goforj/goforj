@@ -66,6 +66,8 @@ jobs:
         run: npm run build
       - name: check asset parity
         run: git diff --exit-code -- lighthouseui/dist
+      - name: test OpenAPI reference document handling
+        run: node --test openapiui/model.test.mjs
 
   test:
     runs-on: ubuntu-latest
