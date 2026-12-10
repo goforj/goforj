@@ -86,7 +86,7 @@ func TestCodexMCPConfigPreservesUnrelatedTables(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatalf("mkdir config dir: %v", err)
 	}
-	fixture := "# keep this\n[features]\nweb_search = true\n\n[mcp_servers.other]\ncommand = \"other\"\n"
+	fixture := "# keep this\n[features]\nweb_search = true\n\n[mcp_servers.other]\ncommand = \"other\"\n\n[mcp_servers.goforj-atlas]\ncommand = \"forj\"\nrequired = true\n"
 	if err := os.WriteFile(path, []byte(fixture), 0o644); err != nil {
 		t.Fatalf("write fixture: %v", err)
 	}
@@ -95,8 +95,8 @@ func TestCodexMCPConfigPreservesUnrelatedTables(t *testing.T) {
 		t.Fatalf("write MCP config: %v", err)
 	}
 	written := string(mustReadAgentFile(t, path))
-	if !strings.Contains(written, "required = true") {
-		t.Fatalf("Codex MCP config does not require successful startup:\n%s", written)
+	if strings.Contains(written, "required = true") {
+		t.Fatalf("Codex MCP update retained the old startup requirement:\n%s", written)
 	}
 	if err := (Codex{}).RemoveMCPConfig(context.Background(), root, server.Name); err != nil {
 		t.Fatalf("remove MCP config: %v", err)

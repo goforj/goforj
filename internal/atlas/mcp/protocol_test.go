@@ -8,8 +8,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/internal/atlas/docs"
 )
 
 // TestStdioProtocolToolDiscoveryAndCriticalCalls exercises workflow and docs routing over the real stdio protocol.
@@ -123,11 +126,47 @@ func TestStdioProtocolRejectsUnsupportedModernVersion(t *testing.T) {
 	}
 }
 
+// TestStdioStartsWithoutDocs exercises a fresh agent container with an unreachable docs repository.
+func TestStdioStartsWithoutDocs(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("ATLAS_MCP_TEST_OFFLINE", "1")
+	t.Setenv(docs.EnvPath, "")
+	t.Setenv(docs.EnvCacheDir, filepath.Join(root, "cache"))
+	t.Setenv(docs.EnvRepo, filepath.Join(root, "missing-repo"))
+	client := startStdioProtocolServer(t)
+	defer client.close(t)
+	client.request(t, "initialize", map[string]any{"protocolVersion": "2025-06-18", "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "offline-test", "version": "1"}})
+	client.notify(t, "notifications/initialized", nil)
+	tools := client.request(t, "tools/list", map[string]any{})
+	if !strings.Contains(jsonString(t, tools), `"name":"search-docs"`) {
+		t.Fatalf("missing docs tool: %v", tools)
+	}
+	before := client.request(t, "tools/call", map[string]any{"name": "project-layout", "arguments": map[string]any{}})
+	if !strings.Contains(jsonString(t, before), "cmd/app/main.go") {
+		t.Fatalf("offline Project layout: %v", before)
+	}
+	if _, err := os.Stat(filepath.Join(root, "cache")); !os.IsNotExist(err) {
+		t.Fatalf("startup touched docs cache: %v", err)
+	}
+	unavailable := client.request(t, "tools/call", map[string]any{"name": "search-docs", "arguments": map[string]any{"query": "routing"}})
+	if !strings.Contains(jsonString(t, unavailable), "missing-repo") {
+		t.Fatalf("expected docs source error: %v", unavailable)
+	}
+	after := client.request(t, "tools/call", map[string]any{"name": "project-layout", "arguments": map[string]any{}})
+	if !strings.Contains(jsonString(t, after), "cmd/app/main.go") {
+		t.Fatalf("docs error interrupted Project layout: %v", after)
+	}
+}
+
 func TestMCPStdioHelperProcess(t *testing.T) {
 	if os.Getenv("ATLAS_MCP_TEST_SERVER") != "1" {
 		return
 	}
-	if err := ServeStdio(fixtureServer()); err != nil {
+	cfg := fixtureServer()
+	if os.Getenv("ATLAS_MCP_TEST_OFFLINE") == "1" {
+		cfg.Docs = nil
+	}
+	if err := ServeStdio(cfg); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(2)
 	}

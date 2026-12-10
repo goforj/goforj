@@ -48,10 +48,6 @@ func New(cfg Server) *server.MCPServer {
 
 // ServeStdio starts the Atlas MCP server over stdio.
 func ServeStdio(cfg Server) error {
-	cfg = cfg.withDefaults()
-	if err := cfg.warmDocs(context.Background()); err != nil {
-		return err
-	}
 	return server.ServeStdio(New(cfg))
 }
 
@@ -64,12 +60,6 @@ func (s Server) withDefaults() Server {
 		s.Docs = atlasdocs.DefaultProvider(s.Version)
 	}
 	return s
-}
-
-// warmDocs pays docs loading cost before MCP begins serving requests.
-func (s Server) warmDocs(ctx context.Context) error {
-	_, err := s.docsProvider().Documents(ctx)
-	return err
 }
 
 // register keeps tool registration explicit so MCP capabilities remain auditable.

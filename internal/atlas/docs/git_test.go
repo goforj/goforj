@@ -10,6 +10,17 @@ import (
 
 func TestGitProviderLoadsDocsFromCache(t *testing.T) {
 	source := t.TempDir()
+	provider := &GitProvider{
+		CacheDir: filepath.Join(t.TempDir(), "cache"),
+		Repo:     source,
+		Ref:      "main",
+		Version:  "test-version",
+		Refresh:  true,
+	}
+
+	if _, err := provider.Documents(t.Context()); err == nil {
+		t.Fatal("expected an error before the source repository exists")
+	}
 	runTestGit(t, source, "init", "-b", "main")
 
 	docsRoot := filepath.Join(source, "docs")
@@ -21,14 +32,6 @@ func TestGitProviderLoadsDocsFromCache(t *testing.T) {
 	}
 	runTestGit(t, source, "add", ".")
 	runTestGit(t, source, "-c", "user.name=Atlas Test", "-c", "user.email=atlas@example.test", "commit", "-m", "Add docs")
-
-	provider := &GitProvider{
-		CacheDir: filepath.Join(t.TempDir(), "cache"),
-		Repo:     source,
-		Ref:      "main",
-		Version:  "test-version",
-		Refresh:  true,
-	}
 
 	documents, err := provider.Documents(context.Background())
 	if err != nil {

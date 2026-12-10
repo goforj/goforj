@@ -39,10 +39,8 @@ type GitProvider struct {
 	Refresh  bool
 
 	mu       sync.Mutex
-	synced   bool
 	root     string
 	revision string
-	err      error
 	git      gitClient
 }
 
@@ -93,18 +91,20 @@ func (p *GitProvider) Documents(ctx context.Context) ([]Document, error) {
 	return FSProvider{Root: root, Version: p.Version, Revision: revision}.Documents(ctx)
 }
 
-// ensure synchronizes the git cache once per provider instance.
+// ensure reuses a successful checkout and lets a later tool call retry after a temporary failure.
 func (p *GitProvider) ensure(ctx context.Context) (string, string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if p.synced {
-		return p.root, p.revision, p.err
+	if p.root != "" {
+		return p.root, p.revision, nil
 	}
 
-	p.root, p.revision, p.err = p.sync(ctx)
-	p.synced = true
-	return p.root, p.revision, p.err
+	root, revision, err := p.sync(ctx)
+	if err == nil {
+		p.root, p.revision = root, revision
+	}
+	return root, revision, err
 }
 
 // sync prefers fresh docs but keeps an existing cache usable when refresh fails.
