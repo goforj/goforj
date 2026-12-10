@@ -2842,22 +2842,6 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 	if err := p.migrateFrontendDistPlaceholder(app); err != nil {
 		return err
 	}
-	// Choose the runtime providers before creating the owner file. Existing apps
-	// may already supply their own lifecycle registry or timeout policy.
-	wireDir := projectlayout.WireDir(".", app)
-	hasServices, err := p.workspace.exists(wireDir, "inject_services_app.go")
-	if err != nil {
-		return err
-	}
-	servicesTemplate := "wire/inject_services.go.tmpl"
-	if hasServices {
-		servicesTemplate = "wire/inject_services_legacy.go.tmpl"
-	}
-	if err := p.writeTemplateMappingsOnceForApp(app, []templateMapping{
-		mapTemplateTo(servicesTemplate, filepath.Join(wireDir, "inject_services.go")),
-	}); err != nil {
-		return err
-	}
 	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
 		return err
 	}
@@ -2998,6 +2982,7 @@ func (p *ProjectRenderer) appFrameworkMappings(app project.App) []templateMappin
 		mapTemplateTo("wire/app_test.go.tmpl", filepath.Join(wireDir, "app_test.go")),
 		mapTemplateTo("wire/inject_cmd.go.tmpl", filepath.Join(wireDir, "inject_cmd.go")),
 		mapTemplateTo("wire/inject_managers.go.tmpl", filepath.Join(wireDir, "inject_managers.go")),
+		mapTemplateTo("wire/inject_services.go.tmpl", filepath.Join(wireDir, "inject_services.go")),
 		mapTemplateTo("wire/wire.go.tmpl", filepath.Join(wireDir, "wire.go")),
 	}
 	if components.HasDatabase() {
@@ -3949,6 +3934,10 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 		return err
 	}
 	newContent = formatted
+	if tmpl == "wire/inject_services_app.go.tmpl" {
+		// gofmt aligns a comment in an empty argument list with the closing parenthesis.
+		newContent = bytes.Replace(newContent, []byte("wire.NewSet(\n//"), []byte("wire.NewSet(\n\t//"), 1)
+	}
 	if p.inspection != nil {
 		p.inspection.record(destPath, tmpl, ownership, mode)
 	}
