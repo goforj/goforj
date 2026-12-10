@@ -4,7 +4,7 @@
 
 - Design status: proposed
 - Design date: 2026-09-05
-- Target repository: `github.com/goforj/atlas`
+- Target repository: `github.com/goforj/goforj`, package `internal/atlas/docs`
 - Related design:
   [`completed/goforj-atlas-agent-integration-design.md`](completed/goforj-atlas-agent-integration-design.md)
 
@@ -31,7 +31,7 @@ it recursively, skips hidden directories, `node_modules`, and `dist`, and loads
 every lowercase `.md` file as a document containing its relative path, title,
 and complete Markdown body.
 
-The MCP server warms a caching provider before serving stdio requests. The
+The first tool that requests docs loads the caching provider. The
 provider retains every document for the lifetime of the process and returns a
 copy of the document slice to callers. Document strings continue to share their
 immutable backing data.

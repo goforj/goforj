@@ -361,17 +361,17 @@ func (executor integrationExecutor) listFrameworkTests(tags string) ([]integrati
 	if err != nil {
 		return nil, fmt.Errorf("resolve repository root for framework tests: %w", err)
 	}
-	return executor.listGoTests(repoRoot, "./internal/forj/...", tags)
+	return executor.listGoTests(repoRoot, tags, "./internal/forj/...", "./internal/atlas/...")
 }
 
 // listGoTests returns the package-qualified names that go test itself considers runnable.
 // Packages in scope must keep init and TestMain output free of test-shaped standalone lines because Go reports names as output events.
-func (executor integrationExecutor) listGoTests(dir, packagePattern, tags string) ([]integrationTestName, error) {
+func (executor integrationExecutor) listGoTests(dir, tags string, packages ...string) ([]integrationTestName, error) {
 	args := []string{"test", "-json", "-vet=off", "-list=^(Test|Fuzz|Example)"}
 	if tags != "" {
 		args = append(args, "-tags="+tags)
 	}
-	args = append(args, packagePattern)
+	args = append(args, packages...)
 	command := exec.Command("go", args...)
 	command.Dir = dir
 	command.Env = testkit.WithEnvOverrides(os.Environ(), map[string]string{
@@ -382,7 +382,7 @@ func (executor integrationExecutor) listGoTests(dir, packagePattern, tags string
 	})
 	output, err := runFrameworkTestListCommand(command)
 	if err != nil {
-		return nil, fmt.Errorf("list Go tests for %s with tags %q: %w", packagePattern, tags, err)
+		return nil, fmt.Errorf("list Go tests for %s with tags %q: %w", packages, tags, err)
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(output)))
 	tests := make([]integrationTestName, 0)
@@ -391,7 +391,7 @@ func (executor integrationExecutor) listGoTests(dir, packagePattern, tags string
 		if err := decoder.Decode(&event); err == io.EOF {
 			break
 		} else if err != nil {
-			return nil, fmt.Errorf("decode Go test list for %s with tags %q: %w", packagePattern, tags, err)
+			return nil, fmt.Errorf("decode Go test list for %s with tags %q: %w", packages, tags, err)
 		}
 		if event.Action != "output" || event.Package == "" {
 			continue

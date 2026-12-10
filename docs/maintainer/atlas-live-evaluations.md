@@ -14,12 +14,12 @@ The command requires a clean checkout, exports the selected commit into a privat
 
 ## Resuming the Work
 
-The evaluation system spans Atlas and GoForj. Atlas owns prompts, treatments, workflow expectations, verifiers, behavior probes, artifacts, and the capability catalog. GoForj owns rendered scenario Projects, native guidance materialization, the command surface, and executable calibration against real framework output.
+GoForj ships evaluation commands, prompts, and verifiers under `internal/atlas/eval/`. The `prepare/` package there builds the starting Project and calibrates each verifier. Change the evaluation and its starting Project together in one framework PR. New reports record the same GoForj source identity for the supervisor and framework. Older reports retain their original Atlas module identity.
 
 Read these sources in order before changing the portfolio:
 
 1. `docs/designs/atlas-live-agent-evaluation-design.md` for the normative architecture and trust boundaries.
-2. Atlas's `docs/live-agent-evaluation-plan.md` for implementation ownership and the maintainer checklist.
+2. [Codex adapter qualification](../../internal/atlas/docs/codex-adapter-feasibility.md) for the evaluation runner's current evidence limits.
 3. [The benchmark](atlas-evaluation-benchmark.md) for the latest completed provider measurement and its exact identity.
 4. The current coverage report for promoted behavior and planned gaps:
 
@@ -28,7 +28,7 @@ forj atlas:eval coverage
 forj atlas:eval coverage --format markdown
 ```
 
-Current shipping checkpoint, recorded 2026-08-23: Atlas `v0.4.13` points to
+Historical shipping checkpoint, recorded 2026-08-23: Atlas `v0.4.13` points to
 `5c9fe023`; GoForj `main` at `d40562ee` selects it and contains the matching
 data-resource scenario and verifier calibration. The latest GoForj tag remains
 `v0.26.1` and predates that integration. Final release-qualified evidence must
@@ -63,7 +63,7 @@ Use the evaluation program at three cadences:
 | Provider smoke | Fresh sessions over the smallest release-critical tier | Detect tool-discovery and agent-behavior regressions early. |
 | Release benchmark | Repeated paired trials over the promoted portfolio | Publish reliability, per-capability outcomes, failure classes, and treatment attribution. |
 
-The `verifier calibration` workflow runs when a pull request changes Atlas integration, scenario, template, or module inputs. Maintainers can also start it manually. The ordinary framework integration profile deliberately excludes these exhaustive fixture permutations:
+Start the `verifier calibration` workflow manually for changes to verifiers, scenario inputs, or the framework behavior they measure. The ordinary framework integration profile deliberately excludes these exhaustive fixture permutations:
 
 ```sh
 forj test:integration framework --framework-profile=verifiercalibration --shard=1/24
@@ -106,13 +106,13 @@ Run `none` against `atlas` only to measure the combined experience. The CLI prin
 Prefer one realistic task that crosses related surfaces over several narrow tests. The retry-safe report job is the reference shape: it measures typed generator use, an ID-only payload, retry and timeout policy, current-state repository lookup, deterministic storage, event follow-up registration, and cancellation in one coherent workflow.
 
 1. Add or extend the reviewed target Project in `internal/scenarios/specs/`.
-2. Add the natural prompt and manifest in Atlas without revealing the expected generator invocation.
-3. Map the evaluation to named capabilities in Atlas's `eval/coverage.yaml`.
+2. Add the natural prompt and manifest under `internal/atlas/eval/evaluations/` without revealing the expected generator invocation.
+3. Map the evaluation to named capabilities in `internal/atlas/eval/coverage.yaml`.
 4. Add structural contracts only for durable framework and application boundaries.
 5. Add a supervisor-owned behavior probe when the outcome cannot be established from compilation and registration.
-6. Calibrate the golden Project and at least one compiling semantic mutant in `internal/forj/atlaseval/preparer_integration_test.go`.
+6. Calibrate the golden Project and at least one compiling semantic mutant in `internal/atlas/eval/prepare/preparer_integration_test.go`.
 7. Run at least one fresh provider attempt after deterministic calibration. A golden Project proves the verifier accepts reviewed code; it does not prove an agent can discover the workflow.
-8. Run all relevant modules with `GOWORK=off`, using a released Atlas version and no local replacement for final evidence.
+8. Run all relevant modules with `GOWORK=off`, using the GoForj revision that contains both the scenario and its verifier.
 
 Render scenario Projects only under `/tmp`. Keep unrelated worktree files out of commits, and validate the root, `integration`, and `tools/renderwarm` modules independently when their dependency boundary is affected.
 

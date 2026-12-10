@@ -2,10 +2,13 @@ package forj
 
 import (
 	"github.com/goforj/goforj/internal/apiindex"
+	"github.com/goforj/goforj/internal/atlas"
+	"github.com/goforj/goforj/internal/atlas/eval/command"
+	"github.com/goforj/goforj/internal/atlas/install"
+	"github.com/goforj/goforj/internal/atlas/skills"
 	"github.com/goforj/goforj/internal/backup"
 	"github.com/goforj/goforj/internal/bench"
 	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/forj/atlas"
 	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/logger"
@@ -73,26 +76,18 @@ func NewRuntimeCommands(appLogger *logger.AppLogger, runner *apiindex.Runner) *r
 
 // atlasCommands carries the Atlas support commands as one composition unit.
 type atlasCommands struct {
-	install    atlas.InstallCmd
-	update     atlas.UpdateCmd
-	doctor     atlas.DoctorCmd
-	listSkills atlas.ListSkillsCmd
-	makeSkill  atlas.MakeSkillCmd
+	install    install.InstallCmd
+	update     install.UpdateCmd
+	doctor     install.DoctorCmd
+	listSkills skills.ListSkillsCmd
+	makeSkill  skills.MakeSkillCmd
 	mcp        atlas.MCPCmd
-	eval       atlas.EvalCmd
+	eval       command.EvalCmd
 }
 
 // NewAtlasCommands constructs the complete dependency-free Atlas command family.
 func NewAtlasCommands() *atlasCommands {
-	return &atlasCommands{
-		install:    *atlas.NewInstallCmd(),
-		update:     *atlas.NewUpdateCmd(),
-		doctor:     *atlas.NewDoctorCmd(),
-		listSkills: *atlas.NewListSkillsCmd(),
-		makeSkill:  *atlas.NewMakeSkillCmd(),
-		mcp:        *atlas.NewMCPCmd(),
-		eval:       atlas.EvalCmd{},
-	}
+	return &atlasCommands{}
 }
 
 // testCommands carries framework test and diagnostic commands as one composition unit.

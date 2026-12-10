@@ -307,7 +307,7 @@ func writeIntegrationDiscoveryFixture(t *testing.T, path, source string) {
 // listGoTestsForTest loads one tagged inventory from a test-owned temporary module.
 func listGoTestsForTest(t *testing.T, executor integrationExecutor, rootDir, tags string) []integrationTestName {
 	t.Helper()
-	tests, err := executor.listGoTests(rootDir, "./...", tags)
+	tests, err := executor.listGoTests(rootDir, tags, "./...")
 	if err != nil {
 		t.Fatalf("list Go tests for tags %q: %v", tags, err)
 	}

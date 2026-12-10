@@ -58,7 +58,7 @@ PATH="/tmp:$PATH" GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache \
 go run ./cmd/forj --dev test:integration framework -v
 ```
 
-The framework command discovers tests contributed by integration-tagged files across `internal/forj/...`. It does not rerun ordinary unit tests. `wire` must be on `PATH` because those tests render and build temp apps.
+The framework command discovers tests contributed by integration-tagged files across `internal/forj/...` and `internal/atlas/...`. It does not rerun ordinary unit tests. `wire` must be on `PATH` because those tests render and build temp apps.
 
 Current default behavior matters:
 

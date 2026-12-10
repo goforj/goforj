@@ -16,11 +16,7 @@ The working GoForj name remains `Atlas`.
 ## Reference material
 
 - Local GoForj MCP design: `docs/designs/completed/go-mcp-server-design.md`
-- Implementation spec: `goforj/atlas` repository `IMPLEMENTATION.md`
-
-The implementation spec in `github.com/goforj/atlas` is the execution source of
-truth. This design explains the product and architecture; the Atlas repo spec
-tracks phases, package layout, acceptance tests, and continuation state.
+- Current implementation and contributor guide: [Atlas](../../../internal/atlas/README.md)
 
 ## Core recommendation
 
@@ -444,13 +440,12 @@ GoForj should install one project-level MCP server by default:
 command = "forj"
 args = ["atlas:mcp"]
 cwd = "."
-required = true
 ```
 
 The relative working directory keeps committed project configuration portable
-across clones. Codex must treat Atlas as required so a failed MCP handshake is
-reported when a thread starts or resumes instead of silently removing the
-framework tools from the session.
+across clones. Atlas is optional at Codex startup so a Project can open in an
+environment that lacks the CLI. Run `forj atlas:doctor` in the agent environment
+to check MCP readiness.
 
 Adapters should write the same server shape using each agent's native config
 format. For VS Code GitHub Copilot, that means workspace JSON:

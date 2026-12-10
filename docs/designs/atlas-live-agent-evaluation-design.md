@@ -10,16 +10,13 @@
   persistent cross-command caching, capability-slice experiments, and release
   automation remain intentionally incomplete.
 - Planning date: 2026-08-15
-- Target repositories: `atlas` and `goforj`
+- Target repository: `goforj/goforj`
 - Primary ownership: Atlas evaluation library, agent adapters, guidance
   profiles, verification, and reports
 - GoForj ownership: the `forj atlas:eval` CLI, executable Project scenarios,
   Project rendering, and the baseline `AGENTS.md`
 - Related design: `docs/designs/completed/goforj-atlas-agent-integration-design.md`
-- Cross-repository execution plan: this checked-in design is normative until
-  Atlas has a checked-in implementation plan or tracked issues that reference
-  it. The ignored local `IMPLEMENTATION.md` in the Atlas repository is not a
-  reviewable source of truth and must not direct this work in its current form.
+- Maintainer workflow: [Atlas live evaluations](../maintainer/atlas-live-evaluations.md).
 
 ## Summary
 

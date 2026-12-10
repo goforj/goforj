@@ -3,10 +3,13 @@ package forj
 import (
 	"github.com/alecthomas/kong"
 	"github.com/goforj/goforj/internal/apiindex"
+	"github.com/goforj/goforj/internal/atlas"
+	"github.com/goforj/goforj/internal/atlas/eval/command"
+	"github.com/goforj/goforj/internal/atlas/install"
+	"github.com/goforj/goforj/internal/atlas/skills"
 	"github.com/goforj/goforj/internal/backup"
 	"github.com/goforj/goforj/internal/bench"
 	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/forj/atlas"
 	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/internal/generate"
 )
@@ -20,13 +23,13 @@ type RootCmd struct {
 	ValidateOpenAPICmd        apiindex.ValidateOpenAPICmd     `cmd:""`
 	GenerateCmd               generate.Cmd                    `cmd:""`
 	NewProjectCmd             NewProjectCmd                   `cmd:""`
-	AtlasInstallCmd           atlas.InstallCmd                `cmd:""`
-	AtlasUpdateCmd            atlas.UpdateCmd                 `cmd:""`
-	AtlasDoctorCmd            atlas.DoctorCmd                 `cmd:""`
-	AtlasListSkillsCmd        atlas.ListSkillsCmd             `cmd:""`
-	AtlasMakeSkillCmd         atlas.MakeSkillCmd              `cmd:""`
+	AtlasInstallCmd           install.InstallCmd              `cmd:""`
+	AtlasUpdateCmd            install.UpdateCmd               `cmd:""`
+	AtlasDoctorCmd            install.DoctorCmd               `cmd:""`
+	AtlasListSkillsCmd        skills.ListSkillsCmd            `cmd:""`
+	AtlasMakeSkillCmd         skills.MakeSkillCmd             `cmd:""`
 	AtlasMCPCmd               atlas.MCPCmd                    `cmd:""`
-	AtlasEvalCmd              atlas.EvalCmd                   `cmd:""`
+	AtlasEvalCmd              command.EvalCmd                 `cmd:""`
 	MakeAppCmd                makeapp.Cmd                     `cmd:""`
 	ProjectDescribeCmd        ProjectDescribeCmd              `cmd:""`
 	LocalProvidersCmd         LocalProvidersCmd               `cmd:""`

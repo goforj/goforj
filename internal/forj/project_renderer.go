@@ -29,7 +29,8 @@ import (
 	"github.com/goforj/goforj/internal/devservices"
 	"github.com/goforj/goforj/internal/envcontract"
 	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/forj/atlas"
+
+	"github.com/goforj/goforj/internal/atlas/install"
 	"github.com/goforj/goforj/internal/forj/makeapp"
 	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/logger"
@@ -1224,7 +1225,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		}
 	}
 	if input.renderAll {
-		if _, err := atlas.ReconcileAgentGuidance(p.workspace.root, p.config.Render.AgentGuidance); err != nil {
+		if _, err := install.ReconcileAgentGuidance(p.workspace.root, p.config.Render.AgentGuidance); err != nil {
 			return fmt.Errorf("reconcile agent guidance: %w", err)
 		}
 	}
@@ -2530,7 +2531,7 @@ func (p *ProjectRenderer) syncProjectConfigForRender(configuredComponents projec
 	}
 	changed := p.config.Render.Example != ""
 	if !p.config.Render.HasAgentGuidance() {
-		guidance, err := atlas.InferAgentGuidance(p.workspace.root)
+		guidance, err := install.InferAgentGuidance(p.workspace.root)
 		if err != nil {
 			return err
 		}

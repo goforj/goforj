@@ -133,7 +133,7 @@ jobs:
       - name: race-test Atlas MCP readiness
         env:
           GORACE: atexit_sleep_ms=0
-        run: go test -race ./internal/forj/atlas -run '^TestProbeMCPCommand' -count=10
+        run: go test -race ./internal/atlas/install -run '^TestProbeMCPCommand' -count=10
 
   rendered-sqlite:
     name: rendered SQLite app
