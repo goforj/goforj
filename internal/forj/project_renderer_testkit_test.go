@@ -143,25 +143,31 @@ func TestAppTestkitClientUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, test := range []struct {
-		name    string
-		source  string
-		content []byte
-		shared  bool
+		name      string
+		source    string
+		content   []byte
+		companion string
+		shared    bool
 	}{
 		{name: "fresh", shared: true},
 		{name: "legacy", content: legacy},
 		{name: "edited legacy", content: append(bytes.Clone(legacy), []byte("\n// Owner customization.\n")...)},
-		{name: "owner", content: []byte("package testhttp\n")},
+		{name: "owner", content: []byte("package testhttp\n"), shared: true},
 		{name: "renamed legacy", source: "custom_client.go", content: legacy},
-		{name: "renamed response", source: "custom_response.go", content: []byte("package testhttp\n\ntype Response struct{}\n")},
+		{name: "renamed response", source: "custom_response.go", content: []byte("package testhttp\n\ntype Response struct{}\n"), shared: true},
 		{name: "generator marker", content: []byte("package main\n\nfunc New() {}\n"), shared: true},
 		{name: "renamed generator", source: "generate.go", content: []byte("package main\n\nfunc New() {}\n"), shared: true},
-		{name: "platform API", source: "custom_windows.go", content: []byte("package testhttp\n\ntype Client struct{}\n")},
+		{name: "platform API", source: "custom_windows.go", content: []byte("package testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n")},
+		{name: "split API", source: "custom_client.go", content: []byte("package testhttp\n\ntype Client struct{}\n"), companion: "package testhttp\n\nfunc New() *Client { return nil }\n"},
+		{name: "constructor method", content: []byte("package testhttp\n\ntype Client struct{}\nfunc (*Client) New() {}\n"), shared: true},
+		{name: "client only", content: []byte("package testhttp\n\ntype Client struct{}\n"), shared: true},
+		{name: "constructor only", content: []byte("package testhttp\n\nfunc New() {}\n"), shared: true},
+		{name: "response only", content: []byte("package testhttp\n\ntype Response struct{}\n"), shared: true},
 		{name: "unrelated production", source: "custom.go", content: []byte("package testhttp\n\nconst OwnerTitle = \"owner\"\n"), shared: true},
-		{name: "tests only", source: "client_test.go", content: []byte("package testhttp\n\ntype Client struct{}\n"), shared: true},
-		{name: "ignored filename", source: "_client.go", content: []byte("package testhttp\n\ntype Client struct{}\n"), shared: true},
+		{name: "tests only", source: "client_test.go", content: []byte("package testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n"), shared: true},
+		{name: "ignored filename", source: "_client.go", content: []byte("package testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n"), shared: true},
 		{name: "invalid ignored marker", content: []byte("//go:build ignore\n\nnot a Go source\n"), shared: true},
-		{name: "ignored marker", content: []byte("//go:build ignore\n\npackage testhttp\n\ntype Client struct{}\n"), shared: true},
+		{name: "ignored marker", content: []byte("//go:build ignore\n\npackage testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n"), shared: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -172,6 +178,10 @@ func TestAppTestkitClientUpgrade(t *testing.T) {
 			path := filepath.Join(root, "internal/testhttp", source)
 			if test.content != nil {
 				writeProjectRendererTestFile(t, path, string(test.content))
+			}
+			companion := filepath.Join(root, "internal/testhttp/constructor.go")
+			if test.companion != "" {
+				writeProjectRendererTestFile(t, companion, test.companion)
 			}
 			renderer := &ProjectRenderer{
 				workspace: projectRenderWorkspace{root: root},
@@ -201,6 +211,12 @@ func TestAppTestkitClientUpgrade(t *testing.T) {
 			renderer.config.Render.Components = project.Components{CLI: true}
 			if _, err := renderer.removeAppTestkit(app); err != nil {
 				t.Fatal(err)
+			}
+			if test.companion != "" {
+				data, err := os.ReadFile(companion)
+				if err != nil || string(data) != test.companion {
+					t.Fatalf("render or retirement changed companion client source: %v", err)
+				}
 			}
 			data, err := os.ReadFile(path)
 			if test.content == nil {

@@ -61,10 +61,14 @@ func (c *Client) request(method, target string, body io.Reader) *Response {
 	ctx, cancel := context.WithCancel(c.t.Context())
 	defer cancel()
 	req := httptest.NewRequestWithContext(ctx, method, "https://app.test"+target, body)
+	// The jar needs an absolute URL, while handlers receive an origin-form HTTPS request.
+	cookieURL := req.URL
+	req.URL = u
+	req.RequestURI = target
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	for _, cookie := range c.cookies.Cookies(req.URL) {
+	for _, cookie := range c.cookies.Cookies(cookieURL) {
 		req.AddCookie(cookie)
 	}
 
@@ -72,7 +76,7 @@ func (c *Client) request(method, target string, body io.Reader) *Response {
 	c.handler.ServeHTTP(writer, req)
 	raw := writer.Result()
 	_ = raw.Body.Close()
-	c.cookies.SetCookies(req.URL, raw.Cookies())
+	c.cookies.SetCookies(cookieURL, raw.Cookies())
 	return &Response{t: c.t, method: method, code: raw.StatusCode, header: raw.Header, body: writer.Body.Bytes(), truncated: writer.truncated}
 }
 

@@ -69,10 +69,6 @@ var renderedPrimitiveContracts = []renderedPrimitiveContract{
 		corePaths:    []string{"internal/resources/eventbus/manager_gen.go"},
 		supportPaths: []string{
 			"internal/cmd/test_event_pipeline_cmd.go",
-			"internal/makecmd/event.tmpl",
-			"internal/makecmd/make_event_cmd.go",
-			"internal/makecmd/make_subscriber_cmd.go",
-			"internal/makecmd/subscriber.tmpl",
 			"internal/observability/event_observer.go",
 		},
 		documentationPath: "internal/resources/eventbus/README.md",
@@ -107,9 +103,6 @@ var renderedPrimitiveContracts = []renderedPrimitiveContract{
 		packageRoots: []string{"internal/resources/queues", "internal/jobs"},
 		corePaths:    []string{"internal/resources/queues/manager_gen.go", "internal/jobs/worker.go"},
 		supportPaths: []string{
-			"internal/makecmd/job.tmpl",
-			"internal/makecmd/make_job_cmd.go",
-			"internal/makecmd/make_queue_cmd.go",
 			"internal/observability/queue_observer.go",
 		},
 		documentationPath: "internal/resources/queues/README.md",

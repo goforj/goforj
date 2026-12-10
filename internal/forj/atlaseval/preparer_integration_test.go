@@ -412,6 +412,7 @@ func prepareInvoiceHTTPVerifierFixture(t *testing.T) invoiceHTTPVerifierFixture 
 
 // majorSurfaceVerifierCase binds one promoted contract to its executable golden Project and a targeted semantic defect.
 type majorSurfaceVerifierCase struct {
+	specDir              string
 	evaluation           string
 	scenario             string
 	path                 string
@@ -497,6 +498,8 @@ func TestAddJobVerifierCalibration(t *testing.T) {
 // TestAddMigrationVerifierCalibration proves the migration contract accepts formatting variants while rejecting the wrong schema effect.
 func TestAddMigrationVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
+		// The pinned Atlas verifier grades its original SQL-pair task.
+		specDir:    "testdata/sql-verifier",
 		evaluation: "add-migration",
 		scenario:   "invoice-status-migration",
 		path:       "migrations/*_add_status_to_invoices.up.sql",
@@ -991,12 +994,11 @@ func TestAddMailWorkflowVerifierCalibration(t *testing.T) {
 // TestProtectRouteWithAuthVerifierCalibration proves invoices cannot be detached from the generated auth route group.
 func TestProtectRouteWithAuthVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
-		evaluation: "protect-route-with-auth",
-		scenario:   "protect-invoice-route",
-		path:       "app/routes.go",
-		old:        "\tgroups = append(groups, web.NewRouteGroup(\"/api/v1\", protectedRoutes, authService.RequireAuth))\n",
-		mutant: "\tgroups = append(groups, web.NewRouteGroup(\"/api/v1\", protectedRoutes))\n" +
-			"\tgroups = append(groups, web.NewRouteGroup(\"/hello\", helloController.Routes(), authService.RequireAuth))\n",
+		evaluation:  "protect-route-with-auth",
+		scenario:    "protect-invoice-route",
+		path:        "app/routes.go",
+		old:         "\tprotected.Mount(invoicesController.Routes())\n",
+		mutant:      "\tapi.Mount(invoicesController.Routes())\n",
 		wantFailed:  "generated-auth-composition",
 		wantCompile: true,
 	})
@@ -1032,7 +1034,7 @@ func testMajorSurfaceVerifierCalibration(t *testing.T, test majorSurfaceVerifier
 	}
 	t.Cleanup(func() { _ = prepared.Close(context.Background()) })
 	workRoot := t.TempDir()
-	if err := scenarios.Validate(scenarios.ValidateOptions{Logger: logger.NewAppLogger(), WorkDir: workRoot, Keep: true, IDs: []string{test.scenario}, ForjExec: forjExecutable, Environment: environment}); err != nil {
+	if err := scenarios.Validate(scenarios.ValidateOptions{SpecDir: test.specDir, Logger: logger.NewAppLogger(), WorkDir: workRoot, Keep: true, IDs: []string{test.scenario}, ForjExec: forjExecutable, Environment: environment}); err != nil {
 		t.Fatalf("build %s scenario: %v", test.scenario, err)
 	}
 	projectRoot := findEvaluationScenarioRoot(t, workRoot, test.scenario)

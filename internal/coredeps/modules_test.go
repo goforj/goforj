@@ -1,10 +1,12 @@
 package coredeps
 
 import (
+	"runtime/debug"
 	"slices"
 	"testing"
 
 	"github.com/goforj/goforj/project"
+	"github.com/goforj/goforj/version"
 )
 
 // TestSyncCoreLibrariesIncludesStr verifies every rendered project receives the fluent helper used by shared templates.
@@ -25,6 +27,7 @@ func TestSyncCoreLibrariesIncludesStr(t *testing.T) {
 // TestSyncCoreLibrariesIncludesBaseModules verifies generated Apps pin every always-rendered GoForj dependency explicitly.
 func TestSyncCoreLibrariesIncludesBaseModules(t *testing.T) {
 	modules := []string{
+		"github.com/goforj/goforj",
 		"google.golang.org/grpc", "github.com/andybalholm/brotli",
 		"go.opentelemetry.io/otel/log",
 		"go.opentelemetry.io/otel/sdk/log",
@@ -137,7 +140,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "github.com/goforj/execx", version: "v1.2.0"},
 		{module: "github.com/goforj/godump", version: "v1.10.0"},
 		{module: "github.com/goforj/httpclient", version: "v0.2.0"},
-		{module: "github.com/goforj/web", version: "v0.8.0"},
+		{module: "github.com/goforj/web", version: "v0.8.1-0.20261209081727-2115a2cee94a"},
 		{module: "github.com/goforj/scheduler/v2", version: "v2.3.0"},
 		{module: "github.com/goforj/null/v6", version: "v6.0.2"},
 		{module: "github.com/goforj/wire", version: "v1.3.1"},
@@ -249,5 +252,56 @@ func TestSyncCoreLibrariesDeduplicatesSecurityMinimums(t *testing.T) {
 			t.Fatalf("duplicate module selection %s", spec)
 		}
 		seen[spec] = true
+	}
+}
+
+// TestFrameworkModuleFollowsInstalledCLI keeps generated Apps on the same published framework implementation as the CLI.
+func TestFrameworkModuleFollowsInstalledCLI(t *testing.T) {
+	const module = "github.com/goforj/goforj"
+	original, originalDirty := version.Version, version.Dirty
+	t.Cleanup(func() { version.Version, version.Dirty = original, originalDirty })
+	for _, tc := range []struct {
+		version string
+		dirty   bool
+		want    string
+	}{
+		{"dev", false, FrameworkModuleMinimum},
+		{"v0.45.5", false, FrameworkModuleMinimum},
+		{"v0.45.6-integration", false, "v0.45.6-integration"},
+		{"v1.0.0", false, "v1.0.0"},
+		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
+		{"v1.0.0", true, FrameworkModuleMinimum},
+		{"v1.0.0+dirty", false, FrameworkModuleMinimum},
+		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, FrameworkModuleMinimum},
+	} {
+		value, want := tc.version, tc.want
+		version.Version, version.Dirty = value, tc.dirty
+		if got := MustVersionFor(module); got != want || AllPinnedModules()[module] != want {
+			t.Errorf("CLI %s: got %s, want %s", value, got, want)
+		}
+	}
+}
+
+// TestIsDownloadedFramework checks which build provenance permits pinning a CLI's pseudo-version.
+func TestIsDownloadedFramework(t *testing.T) {
+	const target = "v0.45.6-0.20261209095714-e20e1d3f0727"
+	const path = "github.com/goforj/goforj"
+	for _, tc := range []struct {
+		name string
+		info *debug.BuildInfo
+		want bool
+	}{
+		{"installed", &debug.BuildInfo{Main: debug.Module{Path: path, Version: target, Sum: "h1:fixture"}}, true},
+		{"missing build info", nil, false},
+		{"other module", &debug.BuildInfo{Main: debug.Module{Path: "example.com/app", Version: target, Sum: "h1:fixture"}}, false},
+		{"other version", &debug.BuildInfo{Main: debug.Module{Path: path, Version: "v0.45.5", Sum: "h1:fixture"}}, false},
+		{"checkout", &debug.BuildInfo{Main: debug.Module{Path: path, Version: target}}, false},
+		{"replacement", &debug.BuildInfo{Main: debug.Module{Path: path, Version: target, Sum: "h1:fixture", Replace: &debug.Module{Path: "../framework"}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isDownloadedFramework(tc.info, target); got != tc.want {
+				t.Errorf("isDownloadedFramework = %t, want %t", got, tc.want)
+			}
+		})
 	}
 }

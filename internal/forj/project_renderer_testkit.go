@@ -30,11 +30,11 @@ func supportsAppTestkit(config *project.Config, app project.App) bool {
 
 // legacyTestHTTPClient retains owner APIs even when their implementation moves out of the original generated filename.
 func (w projectRenderWorkspace) legacyTestHTTPClient() (bool, error) {
-	declares, err := w.localPackageDeclares(filepath.Dir(testHTTPClientPath), "Client", "Response", "New")
-	if err != nil || declares {
-		return declares, err
+	declarations, err := w.localPackageDeclarations(filepath.Dir(testHTTPClientPath))
+	if err != nil {
+		return false, err
 	}
-	return w.localPackageMarker(testHTTPClientPath)
+	return declarations["Client"] && declarations["New"], nil
 }
 
 // appTestkitMappings keeps test imports stable as an App's production layout evolves.
@@ -49,12 +49,16 @@ func appTestkitMappings(app project.App) []templateMapping {
 
 // validateAppTestkitDestinations checks owner files before either render path writes its first artifact.
 func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) error {
+	inspectedClient := false
 	for _, app := range apps {
 		if !supportsAppTestkit(p.config, app) {
 			continue
 		}
-		if _, err := p.workspace.legacyTestHTTPClient(); err != nil {
-			return fmt.Errorf("generate App tests: inspect local HTTP client: %w", err)
+		if !inspectedClient {
+			if _, err := p.workspace.legacyTestHTTPClient(); err != nil {
+				return fmt.Errorf("generate App tests: inspect local HTTP client: %w", err)
+			}
+			inspectedClient = true
 		}
 		for _, mapping := range appTestkitMappings(projectlayout.NormalizeApp(app)) {
 			if err := p.validateAppTestkitDestination(mapping.dest); err != nil {

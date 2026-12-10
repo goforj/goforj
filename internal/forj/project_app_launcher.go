@@ -3,6 +3,7 @@ package forj
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 
 	"github.com/goforj/goforj/internal/projectlayout"
 	"github.com/goforj/goforj/project"
@@ -37,4 +38,47 @@ func (p *ProjectRenderer) validateAppLaunchers(apps []project.App) error {
 		}
 	}
 	return nil
+}
+
+// validateAppComposition protects the destinations that a render can replace in existing Apps.
+func (p *ProjectRenderer) validateAppComposition(apps []project.App) error {
+	if err := p.validateAppLaunchers(apps); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(p.workspace.root)
+	if err != nil {
+		return p.workspace.logicalError(err)
+	}
+	defer root.Close()
+	for _, app := range apps {
+		if _, err := p.appOpenAPIEmbed(app); err != nil {
+			return err
+		}
+		path := filepath.Join(projectlayout.AppDir(".", app), "make_commands.go")
+		if err := validateMakerGroupDestination(root, path); err != nil {
+			return p.workspace.logicalError(err)
+		}
+	}
+	return nil
+}
+
+// validateMakerGroupDestination protects files Projects could own before MakeCommands was generated.
+func validateMakerGroupDestination(root *os.Root, path string) error {
+	info, err := root.Lstat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if info.Mode().IsRegular() {
+		source, err := root.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if projectlayout.GeneratedMakerGroup(source) {
+			return nil
+		}
+	}
+	return fmt.Errorf("App maker destination %s is already in use. Move the existing file before rendering", path)
 }

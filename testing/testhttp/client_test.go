@@ -57,6 +57,52 @@ func TestClientRequests(t *testing.T) {
 	}
 }
 
+// TestClientIncomingRequest preserves the origin-form target seen by HTTPS handlers.
+func TestClientIncomingRequest(t *testing.T) {
+	for _, target := range []string{"/", "/?", "/files/a%2Fb?title=hello%20world&next=%2Fhome"} {
+		t.Run(target, func(t *testing.T) {
+			client := New(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.RequestURI != target || r.URL.RequestURI() != target {
+					t.Fatalf("request target: RequestURI=%q URL.RequestURI()=%q, want %q", r.RequestURI, r.URL.RequestURI(), target)
+				}
+				if r.URL.Scheme != "" || r.URL.Host != "" || r.Host != "app.test" {
+					t.Fatalf("incoming URL=%q Host=%q", r.URL, r.Host)
+				}
+				if r.TLS == nil || r.TLS.ServerName != "app.test" || !r.TLS.HandshakeComplete {
+					t.Fatalf("HTTPS state = %+v", r.TLS)
+				}
+			}))
+			client.Get(target).RequireStatus(http.StatusOK)
+		})
+	}
+}
+
+// TestClientCookieScope keeps secure cookies bound to the original request despite handler rewrites.
+func TestClientCookieScope(t *testing.T) {
+	client := New(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/account/login" {
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: "created", Secure: true})
+			r.URL.Path = "/rewritten/login"
+			r.URL.Scheme = "http"
+			r.URL.Host = "other.test"
+			r.Host = "other.test"
+			return
+		}
+		cookie, err := r.Cookie("session")
+		if r.URL.Path == "/account/profile" {
+			if err != nil || cookie.Value != "created" {
+				t.Fatalf("secure cookie missing at original path: %v", err)
+			}
+		} else if err != http.ErrNoCookie {
+			t.Fatalf("session cookie escaped its default path: cookie=%v err=%v", cookie, err)
+		}
+	}))
+	client.Get("/account/login").RequireStatus(http.StatusOK)
+	client.Get("/account/profile").RequireStatus(http.StatusOK)
+	client.Get("/rewritten/profile").RequireStatus(http.StatusOK)
+	client.Get("/elsewhere").RequireStatus(http.StatusOK)
+}
+
 // TestClientCookieIsolation ensures each client starts with its own session.
 func TestClientCookieIsolation(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

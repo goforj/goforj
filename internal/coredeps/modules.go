@@ -1,10 +1,18 @@
 package coredeps
 
 import (
+	"runtime/debug"
 	"sort"
 
+	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
+
 	"github.com/goforj/goforj/project"
+	"github.com/goforj/goforj/version"
 )
+
+// FrameworkModuleMinimum is the published framework fallback for packages imported by current generated Apps.
+const FrameworkModuleMinimum = "v0.45.6-0.20261210042020-27c8646bfb89"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
@@ -39,6 +47,7 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/cache/driver/rediscache":                       "v0.6.0",
 	"github.com/goforj/cache/driver/sqlcore":                          "v0.6.0",
 	"github.com/goforj/cache/driver/sqlitecache":                      "v0.6.0",
+	"github.com/goforj/goforj":                                        FrameworkModuleMinimum,
 	"github.com/goforj/console":                                       "v0.2.0",
 	"github.com/goforj/crypt":                                         "v1.2.0",
 	"github.com/goforj/env/v2":                                        "v2.6.1",
@@ -84,7 +93,7 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/storage/storagetest":                           "v0.19.1",
 	"github.com/goforj/str":                                           "v1.3.0",
 	"github.com/goforj/str/v2":                                        "v2.0.1",
-	"github.com/goforj/web":                                           "v0.8.0",
+	"github.com/goforj/web":                                           "v0.8.1-0.20261209081727-2115a2cee94a",
 	"github.com/goforj/wire":                                          "v1.3.1",
 	"github.com/gorilla/websocket":                                    "v1.5.4-0.20240701034025-d67f41855da4",
 	"github.com/klauspost/compress":                                   "v1.20.5",
@@ -125,6 +134,7 @@ var webRendererSyncModules = []string{
 }
 
 var rendererSyncModules = []string{
+	"github.com/goforj/goforj",
 	"google.golang.org/grpc",
 	"github.com/andybalholm/brotli",
 	"go.opentelemetry.io/otel/log",
@@ -231,9 +241,23 @@ var jobsRendererSyncModules = []string{
 }
 
 // VersionFor returns the framework-pinned version for module when it is known.
-func VersionFor(module string) (string, bool) {
-	version, ok := pinnedModuleVersions[module]
-	return version, ok
+func VersionFor(path string) (string, bool) {
+	pinned, ok := pinnedModuleVersions[path]
+	if path == "github.com/goforj/goforj" && !version.Dirty && semver.Canonical(version.Version) == version.Version && semver.Compare(version.Version, pinned) > 0 {
+		if module.IsPseudoVersion(version.Version) {
+			info, _ := debug.ReadBuildInfo()
+			if !isDownloadedFramework(info, version.Version) {
+				return pinned, true
+			}
+		}
+		return version.Version, true
+	}
+	return pinned, ok
+}
+
+// isDownloadedFramework distinguishes an installed module from an unpublished checkout with a VCS-derived pseudo-version.
+func isDownloadedFramework(info *debug.BuildInfo, target string) bool {
+	return info != nil && info.Main.Path == "github.com/goforj/goforj" && info.Main.Version == target && info.Main.Sum != "" && info.Main.Replace == nil
 }
 
 // MustVersionFor returns the framework-pinned version for module and panics when it is unknown.
@@ -296,8 +320,8 @@ func SyncCoreLibraries(components project.Components) []string {
 // AllPinnedModules returns a copy of the complete framework module version catalog.
 func AllPinnedModules() map[string]string {
 	out := make(map[string]string, len(pinnedModuleVersions))
-	for module, version := range pinnedModuleVersions {
-		out[module] = version
+	for module := range pinnedModuleVersions {
+		out[module] = MustVersionFor(module)
 	}
 	return out
 }

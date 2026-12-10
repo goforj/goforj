@@ -144,6 +144,7 @@ generated_version_for_module() {
 
 override_version_for_module() {
   case "$1" in
+    github.com/goforj/goforj) echo "v0.45.6-0.20261210042020-27c8646bfb89" ;;
     google.golang.org/grpc) echo "v1.83.2" ;;
     github.com/andybalholm/brotli) echo "v1.2.7" ;;
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
@@ -172,7 +173,7 @@ override_version_for_module() {
     github.com/goforj/null/v6) echo "v6.0.2" ;;
     github.com/goforj/queue) echo "v0.5.0" ;;
     github.com/goforj/scheduler/v2) echo "v2.3.0" ;;
-    github.com/goforj/web) echo "v0.8.0" ;;
+    github.com/goforj/web) echo "v0.8.1-0.20261209081727-2115a2cee94a" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
     github.com/labstack/echo/v5) echo "v5.4.7" ;;
@@ -211,12 +212,15 @@ version_for_module() {
 
 cd "$repo_root"
 
-find templates -type f \( -name '*.go.tmpl' -o -name 'embed.go' \) | sort > "$go_files_file"
+find templates -path templates/legacy -prune -o -type f \( -name '*.go.tmpl' -o -name 'embed.go' \) -print | sort > "$go_files_file"
 
 if [[ ! -s "$go_files_file" ]]; then
   echo "no Go template files found" >&2
   exit 1
 fi
+
+# Model hooks add imports when a user runs make:model after the initial render.
+echo "makecmd/make_model_cmd.go" >> "$go_files_file"
 
 : > "$raw_imports_file"
 while IFS= read -r path; do
@@ -249,6 +253,20 @@ done < "$go_files_file"
     | grep -Ev '^$' \
     | grep -E '^(charm\.land|github\.com|go\.opentelemetry\.io|golang\.org/x|gorm\.io|gopkg\.in)/[A-Za-z0-9._/~+-]+(/[A-Za-z0-9._/~+-]+)*$' \
     | grep -Ev '^github\.com/goforj/goforj(/|$)'
+  # Framework import paths also occur in telemetry scope strings. Select actual import lines.
+  while IFS= read -r path; do
+    awk '
+      /^[[:space:]]*import[[:space:]]*\(/ { imports = 1 }
+      /^[[:space:]]*\)/ { imports = 0 }
+      imports || /^[[:space:]]*import[[:space:]]+/ {
+        if (match($0, /"github\.com\/goforj\/goforj\/[^"]+"/)) {
+          print substr($0, RSTART + 1, RLENGTH - 2)
+        }
+      }
+    ' "$path"
+  done < "$go_files_file" | grep -v '/internal/'
+  # The database generator selects the SQLite driver outside the embedded templates.
+  echo "github.com/glebarez/sqlite"
   # Feature managers are generated from Go source templates outside the .tmpl inventory.
   echo "github.com/goforj/feature"
   echo "github.com/fsnotify/fsnotify"

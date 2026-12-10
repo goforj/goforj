@@ -2,18 +2,17 @@ package runtime
 
 import (
 	"sort"
+"github.com/goforj/goforj/project/resource"
+{{- if or .ProjectComponents.Jobs .ProjectComponents.Events }}
 	"strings"
+{{- end }}
 
 	"github.com/goforj/env/v2"
 	"github.com/goforj/str/v2"
 )
 
 // PrimitiveInstance describes a configured primitive instance for app metadata and tooling.
-type PrimitiveInstance struct {
-	Name      string `json:"name"`
-	Driver    string `json:"driver"`
-	IsDefault bool   `json:"is_default"`
-}
+type PrimitiveInstance = resource.Instance
 
 {{ if .ProjectComponents.Cache }}
 // DiscoverCacheInstances returns configured cache instances with normalized driver names.
@@ -174,118 +173,20 @@ func normalizedAppInstanceName(name string) string {
 
 {{ if .ProjectComponents.Cache }}
 // NormalizeCacheDriver reduces Cache driver aliases to their generated canonical names.
-func NormalizeCacheDriver(v string) string {
-	driver := str.Of(v).ToLower().Trim().String()
-	switch {
-	case driver == "", driver == "-", driver == "nil", driver == "<nil>":
-		return ""
-	case driver == "dynamodb" || strings.Contains(driver, "dynamo"):
-		return "dynamodb"
-	case strings.Contains(driver, "postgres"):
-		return "postgres"
-	case strings.Contains(driver, "sqlite"):
-		return "sqlite"
-	case strings.Contains(driver, "mysql"):
-		return "mysql"
-	case strings.Contains(driver, "memcached"):
-		return "memcached"
-	case strings.Contains(driver, "redis"):
-		return "redis"
-	case strings.Contains(driver, "file"):
-		return "file"
-	case strings.Contains(driver, "null"):
-		return "null"
-	case strings.Contains(driver, "nats"):
-		return "nats"
-	case strings.Contains(driver, "sql"):
-		return "sql"
-	case strings.Contains(driver, "memory"), strings.Contains(driver, "inmem"), strings.Contains(driver, "in_memory"):
-		return "memory"
-	default:
-		return driver
-	}
-}
+func NormalizeCacheDriver(v string) string { return resource.NormalizeCacheDriver(v) }
 {{- end }}
 
 {{ if .ProjectComponents.Jobs }}
 // NormalizeQueueDriver reduces Queue driver aliases to their generated canonical names.
-func NormalizeQueueDriver(v string) string {
-	driver := str.Of(v).ToLower().Trim().String()
-	switch {
-	case driver == "", driver == "-", driver == "nil", driver == "<nil>":
-		return ""
-	case strings.Contains(driver, "workerpool"):
-		return "workerpool"
-	case strings.Contains(driver, "redis"):
-		return "redis"
-	case strings.Contains(driver, "rabbit"):
-		return "rabbitmq"
-	case strings.Contains(driver, "sqlite"):
-		return "sqlite"
-	case strings.Contains(driver, "postgres"):
-		return "postgres"
-	case strings.Contains(driver, "mysql"):
-		return "mysql"
-	case strings.Contains(driver, "sqs"):
-		return "sqs"
-	case strings.Contains(driver, "nats"):
-		return "nats"
-	case strings.Contains(driver, "sync"):
-		return "sync"
-	case strings.Contains(driver, "null"):
-		return "null"
-	default:
-		return driver
-	}
-}
+func NormalizeQueueDriver(v string) string { return resource.NormalizeQueueDriver(v) }
 {{- end }}
 
 {{ if .ProjectComponents.Storage }}
 // NormalizeStorageDriver reduces Storage driver aliases to their generated canonical names.
-func NormalizeStorageDriver(v string) string {
-	driver := str.Of(v).ToLower().Trim().String()
-	switch {
-	case driver == "", driver == "-", driver == "nil", driver == "<nil>":
-		return ""
-	case strings.Contains(driver, "dropbox"):
-		return "dropbox"
-	case strings.Contains(driver, "rclone"):
-		return "rclone"
-	case strings.Contains(driver, "redis"):
-		return "redis"
-	case strings.Contains(driver, "local"):
-		return "local"
-	case strings.Contains(driver, "memory"):
-		return "memory"
-	case strings.Contains(driver, "sftp"):
-		return "sftp"
-	case strings.Contains(driver, "ftp"):
-		return "ftp"
-	case driver == "gcs" || strings.Contains(driver, "google"):
-		return "gcs"
-	case driver == "s3" || strings.Contains(driver, "minio"):
-		return "s3"
-	default:
-		return driver
-	}
-}
+func NormalizeStorageDriver(v string) string { return resource.NormalizeStorageDriver(v) }
 {{- end }}
 
-func NormalizeDBDriver(v string) string {
-	driver := str.Of(v).ToLower().Trim().String()
-	switch {
-	case driver == "", driver == "-", driver == "db", driver == "nil", driver == "<nil>":
-		return ""
-	case driver == "postgresql" || driver == "pgx" || strings.Contains(driver, "postgres"):
-		return "postgres"
-	case driver == "sqlite3" || strings.Contains(driver, "sqlite"):
-		return "sqlite"
-	case driver == "mariadb" || strings.Contains(driver, "mysql"):
-		return "mysql"
-	default:
-		return driver
-	}
-}
+func NormalizeDBDriver(v string) string { return resource.NormalizeDBDriver(v) }
 
 {{ if .ProjectComponents.Events }}
 // NormalizeEventDriver reduces Events driver aliases to their generated canonical names.

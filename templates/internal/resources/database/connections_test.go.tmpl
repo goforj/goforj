@@ -12,6 +12,9 @@ import (
 
 	"github.com/goforj/env/v2"
 {{- if .Components.Metrics }}
+{{- if not .Fingerprint.LocalSQL }}
+	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"github.com/goforj/goforj/fingerprint"
+{{- end }}
 	"{{.GoModuleName}}/internal/metrics"
 	"{{.GoModuleName}}/internal/inspects"
 	gmetrics "github.com/goforj/metrics"
@@ -69,6 +72,29 @@ func TestIsolatedSQLiteConnectionsOwnOnePool(t *testing.T) {
 			t.Error("closed test connection registry opened a pool")
 		}
 	})
+}
+
+// TestDefaultSQLUsesSelectedPool verifies that schema inspection shares the App's connection lifetime.
+func TestDefaultSQLUsesSelectedPool(t *testing.T) {
+	connections := NewIsolatedSQLiteConnections(t.TempDir(), "app")
+	t.Cleanup(func() { _ = connections.Close(context.Background()) })
+	conn, err := connections.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := conn.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db, dialect, err := connections.DefaultSQL(); err != nil || db != want || dialect != "sqlite" {
+		t.Fatalf("DefaultSQL returned pool %p, dialect %q, error %v", db, dialect, err)
+	}
+	if err := connections.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if db, dialect, err := connections.DefaultSQL(); err == nil || db != nil || dialect != "" {
+		t.Fatalf("closed registry returned pool %p, dialect %q, error %v", db, dialect, err)
+	}
 }
 
 // TestIsolatedSQLiteRequiresOwnedRoot prevents a relative path from opening a database.
@@ -201,6 +227,43 @@ func TestBuildDSNNamedSQLiteDefaultsDatabasePath(t *testing.T) {
 	}
 }
 
+// TestSQLitePoolEnforcesConfiguredForeignKeys checks the setting on distinct pooled connections.
+func TestSQLitePoolEnforcesConfiguredForeignKeys(t *testing.T) {
+	if !databaseDriverCompiled("sqlite") {
+		t.Skip("SQLite is not compiled")
+	}
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_DSN", "")
+	t.Setenv("DB_SQLITE_DATABASE", filepath.Join(t.TempDir(), "db.sqlite"))
+	t.Setenv("DB_SQLITE_FOREIGN_KEYS", "true")
+	var conns Connections
+	db, err := conns.openConnection("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	pool.SetMaxOpenConns(2)
+	for range 2 {
+		conn, err := pool.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		var enabled int
+		if err := conn.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
+			t.Fatal(enabled, err)
+		}
+	}
+	t.Setenv("DB_SQLITE_FOREIGN_KEYS", "invalid")
+	if _, err := conns.openConnection("default"); err == nil {
+		t.Fatal("invalid SQLite enforcement setting accepted")
+	}
+}
+
 func TestGetIntEnv(t *testing.T) {
 	t.Setenv("DB_ANALYTICS_MAX_IDLE_CONNECTIONS", "5")
 	if got := getIntEnv("analytics", "MAX_IDLE_CONNECTIONS"); got != 5 {
@@ -280,42 +343,6 @@ func TestConnectionsCloseSkipsNilHandles(t *testing.T) {
 }
 
 {{- if .Components.Metrics }}
-func TestClassifyDBOperation(t *testing.T) {
-	cases := map[string]string{
-		"SELECT * FROM users":               "query",
-		"with recent as (select 1) select": "query",
-		"INSERT INTO users VALUES (1)":     "create",
-		"UPDATE users SET name='a'":        "update",
-		"DELETE FROM users":                "delete",
-		"BEGIN":                            "other",
-	}
-	for sql, want := range cases {
-		if got := classifyDBOperation(sql); got != want {
-			t.Fatalf("classifyDBOperation(%q): got %q want %q", sql, got, want)
-		}
-	}
-}
-
-func TestClassifyDBTarget(t *testing.T) {
-	cases := map[string]string{
-		"SELECT * FROM users":                                                 "users",
-		"SELECT * FROM `auth_sessions` WHERE id = 1":                          "auth_sessions",
-		"INSERT INTO users VALUES (1)":                                        "users",
-		"UPDATE users SET name='a'":                                           "users",
-		"DELETE FROM users WHERE id = 1":                                      "users",
-		"WITH recent AS (SELECT 1) SELECT * FROM monitor_checks LIMIT 10":     "monitor_checks",
-		"SHOW TABLES":                                                         "tables",
-		"PRAGMA table_info(users)":                                            "table_info",
-		"BEGIN":                                                               "other",
-		"":                                                                    "unknown",
-	}
-	for sql, want := range cases {
-		if got := classifyDBTarget(sql); got != want {
-			t.Fatalf("classifyDBTarget(%q): got %q want %q", sql, got, want)
-		}
-	}
-}
-
 func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
 	manager := metrics.NewManagerWithConfig(metrics.Config{Database: true})
 	logger := newMetricsQueryLogger(newGORMQueryLogger(gormLogger.Silent, 250*time.Millisecond), manager, nil, "default", "mysql", 250*time.Millisecond)
@@ -345,7 +372,7 @@ func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
 	}
 
 	got = 0
-	fingerprint := fingerprintDBQuery("SELECT * FROM users")
+	queryID := {{if .Fingerprint.LocalSQL}}fingerprintDBQuery{{else}}{{.Fingerprint.Package}}.SQL{{end}}("SELECT * FROM users")
 	for _, counter := range manager.Registry().Snapshot().Counters {
 		if counter.Descriptor.Name != "database.queries.by_fingerprint" {
 			continue
@@ -354,7 +381,7 @@ func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
 			{Key: "connection", Value: "default"},
 			{Key: "driver", Value: "mysql"},
 			{Key: "target", Value: "users"},
-			{Key: "fingerprint", Value: fingerprint},
+			{Key: "fingerprint", Value: queryID},
 		}) {
 			got = counter.Value
 			break
@@ -373,7 +400,7 @@ func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
 			{Key: "connection", Value: "default"},
 			{Key: "driver", Value: "mysql"},
 			{Key: "target", Value: "users"},
-			{Key: "fingerprint", Value: fingerprint},
+			{Key: "fingerprint", Value: queryID},
 			{Key: "query_shape", Value: "select * from users"},
 		}) {
 			foundInfo = true
@@ -394,7 +421,7 @@ func TestMetricsQueryLoggerRecordsSlowQueryFingerprint(t *testing.T) {
 		return sql, 1
 	}, nil)
 
-	fingerprint := fingerprintDBQuery(sql)
+	queryID := {{if .Fingerprint.LocalSQL}}fingerprintDBQuery{{else}}{{.Fingerprint.Package}}.SQL{{end}}(sql)
 	var got uint64
 	for _, counter := range manager.Registry().Snapshot().Counters {
 		if counter.Descriptor.Name != "database.slow_queries" {
@@ -406,7 +433,7 @@ func TestMetricsQueryLoggerRecordsSlowQueryFingerprint(t *testing.T) {
 			{Key: "operation", Value: "query"},
 			{Key: "target", Value: "users"},
 			{Key: "status", Value: "ok"},
-			{Key: "fingerprint", Value: fingerprint},
+			{Key: "fingerprint", Value: queryID},
 		}) {
 			got = counter.Value
 			break

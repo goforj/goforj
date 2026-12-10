@@ -103,8 +103,7 @@ Useful generated files worth inspecting when behavior diverges:
 - generated `wire` files
 - `internal/resources/storages/manager_gen.go`
 - `internal/runtime/discovery.go`
-- generated `internal/jobs/lighthouse.go`
-- generated `internal/schedules/lighthouse.go`
+- the App’s `wire/inject_jobs.go` and `wire/inject_scheduler.go` providers for Lighthouse
 - generated `app/schedules.go`
 
 ## Working With Environment Contracts

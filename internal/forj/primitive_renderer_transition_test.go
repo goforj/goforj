@@ -432,7 +432,7 @@ func primitiveAdditiveExpectedPaths(app project.App, key project.ComponentKey) [
 			filepath.Join("internal", "observability", "cache_observer.go"),
 		}
 	case project.ComponentEvents:
-		return []string{filepath.Join(app.AppDir, "root_cmd.go"), filepath.Join(app.WireDir, "inject_subscribers_app.go")}
+		return []string{filepath.Join(app.AppDir, "root_cmd.go"), filepath.Join(app.AppDir, "make_commands.go"), filepath.Join(app.WireDir, "inject_subscribers_app.go")}
 	case project.ComponentStorage:
 		return []string{filepath.Join(app.WireDir, "app.go")}
 	case project.ComponentJobs:
@@ -465,9 +465,13 @@ func assertPrimitiveAdditiveSurface(t *testing.T, app project.App, key project.C
 	}
 	if key == project.ComponentEvents {
 		body := readPrimitiveRendererFile(t, filepath.Join(app.AppDir, "root_cmd.go"))
-		for _, command := range []string{"MakeEventCmd", "MakeSubscriberCmd", "TestEventPipelineCmd"} {
-			if !strings.Contains(body, command) {
-				t.Fatalf("additive Events render omitted %s from RootCmd:\n%s", command, body)
+		if !strings.Contains(body, "TestEventPipelineCmd") || !strings.Contains(body, "\n\tMakeCommands\n") {
+			t.Fatalf("RootCmd omitted the Events command or maker group:\n%s", body)
+		}
+		makers := readPrimitiveRendererFile(t, filepath.Join(app.AppDir, "make_commands.go"))
+		for _, name := range []string{"MakeEventCmd", "MakeSubscriberCmd"} {
+			if !strings.Contains(makers, name) {
+				t.Fatalf("MakeCommands omitted %s:\n%s", name, makers)
 			}
 		}
 		legacyPath := filepath.Join(app.AppDir, "event_commands.go")

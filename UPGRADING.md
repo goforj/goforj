@@ -6,6 +6,84 @@ When a release moves generated code into a framework package, remove each stock 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Share the in-process HTTP test client
+
+API Apps can remove their stock `internal/testhttp` package. The [HTTP test client migration guide](docs/upgrades/testhttp.md) covers direct imports and custom methods. Keep the App facades under `internal/testing`.
+
+### Package the OpenAPI document with the App
+
+Run `forj render --only openapi` with the updated CLI, then run `forj build` for each API-enabled App (use `forj <app> build` for a named App). Commit the generated `cmd/<app>/openapi_gen.go` and `cmd/<app>/openapi.json` files. Each executable serves its own document at `/openapi/doc.json`. Remove `OPENAPI_SPEC_PATH` from deployments that should use the embedded document.
+
+### Go migrations
+
+Before rerendering a database-backed Project, inventory its SQL migrations, including App-owned edits and driver variants. Port each migration under its existing history name and retain the engines where that name was recorded. The [migration upgrade guide](docs/upgrades/migrations.md) shows how to translate DDL and backfills, preserve rollback behavior, and verify the result on fresh and previously migrated databases.
+
+### Move runtime providers out of App service registrations
+
+Starting with scaffold version `0.22.0`, GoForj supplies the lifecycle registry and timeout policy in the framework-owned `inject_services.go`. Before the first render with the target CLI, migrate the default App and each named App. Leaving a second provider for either type in the App's Wire graph causes a multiple-bindings error.
+
+1. Open `app/wire/inject_services_app.go` and each `app/<name>/wire/inject_services_app.go`. Start at `appSet` and follow any nested provider sets. Remove the stock registrations for the App package's `NewLifecycleRegistry` and `runtime.NewTimeouts`. Remove imports made unused by those edits. Keep the constructor definitions and all App service registrations. For example, a blog App keeps its posts service.
+
+   ```diff
+    var appSet = wire.NewSet(
+   -    app.NewLifecycleRegistry,
+   -    runtime.NewTimeouts,
+        posts.NewService,
+    )
+   ```
+
+2. If a different provider returns `*LifecycleRegistry` from the App package or `*runtime.Timeouts`, inspect its behavior before removing the registration. Move custom lifecycle construction into the App-owned `NewLifecycleRegistry` in `app/lifecycle.go` or `app/<name>/lifecycle.go`. Wire can inject its parameters. For a timeout override that only sets durations, configure the corresponding `APP_SHUTDOWN_TIMEOUT`, `QUEUE_SHUTDOWN_TIMEOUT`, `SCHEDULER_SUBPROCESS_TIMEOUT`, or `SCHEDULER_COMMAND_TIMEOUT` for the process. If these settings cannot reproduce a custom policy, keep the override and report the behavior that needs a migration decision before proceeding.
+3. Run `forj render`. Confirm the generated `inject_services.go` includes `appSet` and both stock constructors. Build the default App with `forj build` and each affected named App with `forj <name> build`. Run `go test ./...` and any tests covering custom startup or shutdown behavior.
+
+### Lighthouse runtime
+
+Lighthouse now accepts loopback connections by default, including agent WebSockets. If you use remote agents, container port publishing, or a reverse proxy, set `LIGHTHOUSE_ALLOW_REMOTE=true` on the server and restart the App. See [Connect to Lighthouse](docs/upgrades/lighthouse-ui.md#connect-to-lighthouse).
+
+The framework now owns the console, dashboard, agent transport, resource commands and benchmarks. Before rendering an existing Project, archive `internal/lighthouse` and the obsolete jobs and scheduler files listed in the migration guide. The renderer reports any remaining paths so you can preserve local edits. To keep a custom dashboard, place its compiled files under `internal/http/lighthouse-ui` before rendering. See [Migrate the local Lighthouse package](docs/upgrades/lighthouse-ui.md#migrate-the-local-lighthouse-package).
+
+### SQL query fingerprints
+
+Projects with database metrics can remove the stock fingerprint helpers and their tests. If App code calls the private classifiers in the generated database logger, migrate those calls before rendering. The [fingerprint migration guide](docs/upgrades/fingerprint.md) covers both changes.
+
+### Built-in make commands
+
+New Apps import the built-in generators from the framework. The selected App still owns the generated controllers, commands, models, and registrations. Commands such as `forj admin make:controller invoices` and their flags work as before.
+
+The generated `RootCmd` embeds `MakeCommands` alongside the App-owned `Commands`. Existing field access such as `root.MakeControllerCmd` still works. If your code constructs `RootCmd` directly, pass `NewMakeCommands(...)` as the second argument to `NewRootCmd` and remove the individual maker arguments. Pass the App's database connections to `NewMakeCommands` when the App enables a database. In a keyed `RootCmd` literal, set the `MakeCommands` field to the group instead of setting individual maker fields on the root.
+
+#### Remove the local `internal/makecmd` package
+
+If the Project already has a handwritten `app/make_commands.go`, rename it before rendering. The same applies to `app/<name>/make_commands.go` in a named App. The CLI reports the conflicting path before writing files.
+
+From the Project root, check for local edits and render with the new CLI.
+
+```sh
+git status --short -- internal/makecmd
+forj render
+```
+
+A successful full render updates the App command imports, regenerates Wire, and removes `internal/makecmd/` when every file matches the shipped scaffold and no Go source still references it. Review the deletions alongside the changes under `app/` and `go.mod`.
+
+If the directory remains, find consumers of the old package.
+
+```sh
+rg -n -F "$(go list -m)/internal/makecmd" --glob '*.go' .
+```
+
+For code that uses a built-in maker, switch the import to `github.com/goforj/goforj/makecmd`. This includes the model maker. If you construct it yourself, pass `connections.DefaultSQL` to `makecmd.NewModelCmd`. Run `forj render` again after updating App-owned callers. It regenerates `wire_gen.go` and can now retire the unused package.
+
+If render reports a customized or unrecognized file, compare the local package with the scaffold from your previous CLI. Restore stock content for changes you intend to discard. To keep custom behavior, move the package to a Project-owned path such as `internal/custommakers`, update references to its old import path, and give your custom command a distinct CLI name. Register it in `app/commands.go` and `app/wire/inject_cmd_app.go`, or the corresponding files under `app/<name>/` for a named App. Rerun `forj render`.
+
+For a tracked copy that you have reviewed and explicitly chosen to retire by hand, use `git rm -r -- internal/makecmd` once the import search is clear and any custom code has been moved. Verify the result and commit the wiring changes together with the deletions.
+
+```sh
+test ! -e internal/makecmd
+forj build
+forj make:command --help
+```
+
 ## v0.45.5
 
 ### Resource layout settings
@@ -44,7 +122,7 @@ Direct GORM calls keep `db.WithContext(ctx)`, including calls that start a trans
 
 New Projects put configured resource packages under `internal/resources`. For example, import `example.com/shop/internal/resources/caches` for the Cache manager. Import `example.com/shop/internal/resources/eventbus` for the configured event bus. Domain events and subscribers can live in `internal/events` or their owning domain packages.
 
-GoForj v0.44.1 is the last release that renders the flat resource layout. Keep that CLI pin while preparing an existing Project for the layout upgrade. If its generated makers predate v0.44.1, review your changes and render the Project with that release first. The new CLI requires migration before `forj build`, `forj dev`, `forj render`, or `forj generate` can refresh a flat layout.
+GoForj v0.44.1 is the last release that renders the flat resource layout. Keep that CLI pin while preparing an existing Project for the layout upgrade. If its generated makers predate v0.44.1, review your changes and render the Project with that release first. Before that intermediate render, compare framework-managed files with their output from the previous renderer. Move added methods and tests into Project-owned files. For edits inside generated structs, methods, routes or Wire constructors, preserve the App diff against the old scaffold and reconcile it with the new scaffold. Check the authentication flows and runtime services that rely on those edits. Compile and test the App after the intermediate render. The new CLI requires migration before `forj build`, `forj dev`, `forj render`, or `forj generate` can refresh a flat layout.
 
 Stop the App and dev watcher. Run `forj resources:migrate --diff` from the Project root with the target CLI. Review the source diff and resolve any ownership conflicts. Run `forj resources:migrate --apply` to publish the changes. The CLI builds the staged Go project and compiles its tests before publication. It prepares missing scaffold frontend embeds in staging. Run the normal App build after migration to produce the frontend assets.
 

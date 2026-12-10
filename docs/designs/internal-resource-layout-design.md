@@ -69,7 +69,7 @@ A resource name identifies a configured instance, such as the `checkout` evaluat
 
 ## Exhaustive Current Placement
 
-This inventory is dated 2026-11-26 and covers framework main at `083b2d9dd6000adfe990284d908168b00010f3dd`. All nine families, including Feature, Search, and Notification, are present on that revision. The six families in the earlier baseline account for 25 possible emitted files. The other three families add nine, giving 34 resource files in the current inventory, including READMEs and tests. Enabled components and instrumentation determine the subset emitted for a particular Project.
+This inventory is dated 2026-11-26 and covers framework main at `083b2d9dd6000adfe990284d908168b00010f3dd`. All nine families, including Feature, Search, and Notification, are present on that revision. The six families in the earlier baseline account for 25 possible emitted files. The other three families add nine, giving 34 resource files in the current inventory, including READMEs and tests. Enabled components and instrumentation determine the subset emitted for a particular Project. New Projects now import SQL fingerprinting from the framework. The two fingerprint files in this historical inventory remain eligible for layout migration. See the [fingerprint upgrade guide](../upgrades/fingerprint.md).
 
 ### Complete Emitted File Tree
 

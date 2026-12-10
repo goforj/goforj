@@ -131,3 +131,57 @@ func TestLocalPackageMarker(t *testing.T) {
 		}
 	})
 }
+
+// TestInspectLocalPackageReservesTestNames separates production helpers from same-package test collisions.
+func TestInspectLocalPackageReservesTestNames(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		files      map[string]string
+		production []string
+		reserved   []string
+		excluded   []string
+		wantError  bool
+	}{
+		{name: "missing", excluded: []string{"New"}},
+		{name: "same package tests", files: map[string]string{
+			"owner.go":      "package owner\nfunc New() {}\n",
+			"owner_test.go": "package owner\ntype fingerprint = int\nvar fingerprintpkg = 1\nfunc TestOnly() {}\n",
+		}, production: []string{"New"}, reserved: []string{"New", "fingerprint", "fingerprintpkg", "TestOnly"}},
+		{name: "external tests", files: map[string]string{"owner_test.go": "package owner_test\ntype fingerprint = int\nfunc New() {}\n"}, excluded: []string{"New", "fingerprint"}},
+		{name: "external incomplete body", files: map[string]string{"owner_test.go": "package owner_test\nfunc Broken("}},
+		{name: "import aliases are file scoped", files: map[string]string{"owner_test.go": "package owner\nimport fingerprint \"fmt\"\nvar _ = fingerprint.Sprint\n"}, excluded: []string{"fingerprint"}},
+		{name: "tagged tests", files: map[string]string{"owner_windows_test.go": "//go:build windows && owner\n\npackage owner\nvar fingerprint = 1\n"}, reserved: []string{"fingerprint"}},
+		{name: "ignored test", files: map[string]string{"owner_test.go": "//go:build ignore\n\npackage owner\nfunc New() {}\n"}, excluded: []string{"New"}},
+		{name: "malformed same package tests", files: map[string]string{"owner_test.go": "package owner\nfunc Broken("}, wantError: true},
+		{name: "invalid test package", files: map[string]string{"owner_test.go": "not Go source"}, wantError: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, source := range test.files {
+				writeProjectRendererTestFile(t, filepath.Join(root, "internal/owner", name), source)
+			}
+			symbols, err := (projectRenderWorkspace{root: root}).inspectLocalPackage("internal/owner", "owner")
+			if (err != nil) != test.wantError {
+				t.Fatalf("inspectLocalPackage() error = %v, want error=%t", err, test.wantError)
+			}
+			for _, name := range test.production {
+				if !symbols.production[name] {
+					t.Errorf("production name %s missing", name)
+				}
+			}
+			for _, name := range test.reserved {
+				if !symbols.reserved[name] {
+					t.Errorf("reserved name %s missing", name)
+				}
+				if name != "New" && symbols.production[name] {
+					t.Errorf("test name %s selected as production helper", name)
+				}
+			}
+			for _, name := range test.excluded {
+				if symbols.production[name] || symbols.reserved[name] {
+					t.Errorf("excluded name %s selected", name)
+				}
+			}
+		})
+	}
+}

@@ -134,7 +134,7 @@ func (s *cacheOwnerDependencySearch) scanPackage(logicalDirectory string, exclud
 	pendingBefore := len(s.pendingPackages)
 	for _, entry := range entries {
 		logical := filepath.Join(logicalDirectory, entry.Name())
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" || excluded(logical) {
+		if entry.IsDir() || !isPackageGoSource(entry.Name()) || excluded(logical) {
 			continue
 		}
 		file, err := s.parseOwnerSource(logical)
