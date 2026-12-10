@@ -59,20 +59,7 @@ func (r *{{.ModelName}}Repo) Builder(ctx context.Context) (*gorm.DB, error) {
 
 // connection resolves the default database connection for repository actions.
 func (r *{{.ModelName}}Repo) connection(ctx context.Context) (*gorm.DB, error) {
-	if ctx != nil {
-		// The first lookup can open and ping a new connection pool.
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-	}
-	conn, err := r.db.Default()
-	if err != nil {
-		return nil, err
-	}
-	if ctx != nil {
-		conn = conn.WithContext(ctx)
-	}
-	return conn, nil
+	return r.db.For(ctx).Default()
 }
 
 // ByID fetches a {{.ModelName}} by primary key.

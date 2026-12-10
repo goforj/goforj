@@ -8,6 +8,16 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Unreleased
 
+### Share a transaction across repositories
+
+Update the Project's framework module and CLI to the release containing this change, then run `forj render` to update `internal/resources/database`. Newly generated repositories participate in `Connections.Transaction` when you pass the callback context to their methods.
+
+For each existing repository that should participate, replace the body of its `connection(ctx)` helper with `return r.db.For(ctx).Default()`. For an App-owned query that uses a named connection, use its generated accessor, such as `r.db.For(ctx).GetAnalytics()`. Direct calls to `Default()`, `Connection(name)`, or an unscoped named accessor use the pool outside the transaction. Finish all transactional work before returning from the callback.
+
+The built-in auth repositories open their own database handles, and some auth operations also update the cache. Call them outside this callback. A rollback covers only SQL executed through the scoped connection.
+
+Verify the change with a test that writes through two repositories, returns an error from the second write, and checks that the first write rolled back.
+
 ### Use the embedded API reference
 
 API-enabled Apps can replace the Scalar CDN viewer with the read-only GoForj reference and serve their OpenAPI document from the binary. Use the CLI and Project dependency from the release you are adopting. To use the reviewed revision before it is tagged, run the following from the Project root. Keep any later version you already use.
