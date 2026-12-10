@@ -412,6 +412,7 @@ func prepareInvoiceHTTPVerifierFixture(t *testing.T) invoiceHTTPVerifierFixture 
 
 // majorSurfaceVerifierCase binds one promoted contract to its executable golden Project and a targeted semantic defect.
 type majorSurfaceVerifierCase struct {
+	specDir              string
 	evaluation           string
 	scenario             string
 	path                 string
@@ -497,6 +498,8 @@ func TestAddJobVerifierCalibration(t *testing.T) {
 // TestAddMigrationVerifierCalibration proves the migration contract accepts formatting variants while rejecting the wrong schema effect.
 func TestAddMigrationVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
+		// The pinned Atlas verifier grades its original SQL-pair task.
+		specDir:    "testdata/sql-verifier",
 		evaluation: "add-migration",
 		scenario:   "invoice-status-migration",
 		path:       "migrations/*_add_status_to_invoices.up.sql",
@@ -1031,7 +1034,7 @@ func testMajorSurfaceVerifierCalibration(t *testing.T, test majorSurfaceVerifier
 	}
 	t.Cleanup(func() { _ = prepared.Close(context.Background()) })
 	workRoot := t.TempDir()
-	if err := scenarios.Validate(scenarios.ValidateOptions{Logger: logger.NewAppLogger(), WorkDir: workRoot, Keep: true, IDs: []string{test.scenario}, ForjExec: forjExecutable, Environment: environment}); err != nil {
+	if err := scenarios.Validate(scenarios.ValidateOptions{SpecDir: test.specDir, Logger: logger.NewAppLogger(), WorkDir: workRoot, Keep: true, IDs: []string{test.scenario}, ForjExec: forjExecutable, Environment: environment}); err != nil {
 		t.Fatalf("build %s scenario: %v", test.scenario, err)
 	}
 	projectRoot := findEvaluationScenarioRoot(t, workRoot, test.scenario)

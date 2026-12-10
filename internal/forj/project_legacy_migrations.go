@@ -85,8 +85,6 @@ func (p *ProjectRenderer) cleanupLegacyGeneratedFiles() error {
 		filepath.Join("internal", "scheduler", "scheduler.go"),
 		filepath.Join("internal", "scheduler", "scheduler_registry.go"),
 		filepath.Join("internal", "schedules", "scheduler_registry.go"),
-		filepath.Join("migrations", "2025_04_25_235625_new_user_table.up.sql"),
-		filepath.Join("migrations", "2025_04_25_235625_new_user_table.down.sql"),
 		filepath.Join("wire", "app.go"),
 		filepath.Join("wire", "app_test.go"),
 		filepath.Join("wire", "inject_app_services.go"),

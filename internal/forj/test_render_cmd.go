@@ -158,10 +158,10 @@ func (cmd *TestRenderCmd) Run() error {
 	if err := workspace.Run("make customer-portal migration", forjExec, "customer-portal", "make:migration", "create_sessions", "--connection", "archive", "--no-open"); err != nil {
 		return err
 	}
-	if err := assertGlobExists(filepath.Join(dir, "migrations", "customer-portal", "archive", "*create_sessions.up.sql")); err != nil {
+	if err := assertGlobExists(filepath.Join(dir, "migrations", "customer-portal", "archive", "*create_sessions.go")); err != nil {
 		return err
 	}
-	if err := assertGlobExists(filepath.Join(dir, "migrations", "customer-portal", "archive", "*create_sessions.down.sql")); err != nil {
+	if err := assertGlobExists(filepath.Join(dir, "migrations", "migration_catalog_gen.go")); err != nil {
 		return err
 	}
 	if err := workspace.Run("test", "go", "test", "./..."); err != nil {

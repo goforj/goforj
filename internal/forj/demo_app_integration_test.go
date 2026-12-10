@@ -60,8 +60,8 @@ func TestDemoAppRenderIntegration(t *testing.T) {
 		filepath.Join("internal", "runtime", "README.md"),
 		filepath.Join("cmd", "app", "frontend", "src", "views", "MonitoringView.vue"),
 		filepath.Join("cmd", "app", "frontend", "src", "views", "StatusPublicView.vue"),
-		filepath.Join("migrations", "2026_02_11_000012_monitor_alert_policy_columns.sqlite.up.sql"),
-		filepath.Join("migrations", "2026_02_11_000013_incident_open_uniqueness.sqlite.up.sql"),
+		filepath.Join("migrations", "app", "default", "2026_02_11_000012_monitor_alert_policy_columns.go"),
+		filepath.Join("migrations", "app", "default", "2026_02_11_000013_incident_open_uniqueness.go"),
 	}
 	for _, path := range required {
 		if _, err := os.Stat(path); err != nil {

@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -185,7 +186,7 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 		if !strings.HasPrefix(file, "/") {
 			file = "/" + file
 		}
-		dsn := (&url.URL{Scheme: "file", Path: file}).String()
+		dsn := (&url.URL{Scheme: "file", Path: file, RawQuery: "_pragma=foreign_keys(1)"}).String()
 		return c.openConfiguredConnection(name, connectionConfig{driver: "sqlite", dsn: dsn, logMode: gormLogger.Silent, slowThreshold: 250 * time.Millisecond, lifetime: 3 * time.Minute})
 	}
 	driver := str.Of(envOr(name, "DRIVER")).Trim().ToLower().String()
@@ -201,6 +202,19 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 		dsn, err = buildDSN(name, driver)
 		if err != nil {
 			return nil, err
+		}
+		if setting := envOr(name, "SQLITE_FOREIGN_KEYS"); setting != "" && (driver == "sqlite" || driver == "sqlite3") {
+			enforce, err := strconv.ParseBool(setting)
+			if err != nil {
+				return nil, fmt.Errorf("SQLite foreign key enforcement: %w", err)
+			}
+			if enforce {
+				separator := "?"
+				if strings.Contains(dsn, "?") {
+					separator = "&"
+				}
+				dsn += separator + "_pragma=foreign_keys(1)"
+			}
 		}
 	}
 

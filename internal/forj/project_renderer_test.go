@@ -927,38 +927,8 @@ func TestRuntimeAppMetadataUsesStableConfiguredAppComponents(t *testing.T) {
 	}
 }
 
-func TestExpandDefaultMigrationsForNamedApps(t *testing.T) {
-	root := t.TempDir()
-	originalWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	if err := os.Chdir(root); err != nil {
-		t.Fatalf("chdir: %v", err)
-	}
-	defer func() { _ = os.Chdir(originalWD) }()
-
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "reporting", "2026_01_02_000001_create_reports.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "reporting", "2026_01_02_000001_create_reports.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "migrations.go"), "package migrations\n")
-
-	renderer := projectRendererForTest(t, nil)
-	if err := renderer.expandDefaultMigrationsForNamedApps(); err != nil {
-		t.Fatalf("expand migrations: %v", err)
-	}
-
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.down.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "reporting", "2026_01_02_000001_create_reports.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "reporting", "2026_01_02_000001_create_reports.down.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "migrations.go"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "reporting"))
-}
-
-func TestRenderExpandsDefaultMigrationsWhenNamedAppExists(t *testing.T) {
+// TestRenderPreservesStreamPackages keeps helpers and embedded assets with the migrations that use them.
+func TestRenderPreservesStreamPackages(t *testing.T) {
 	root := t.TempDir()
 	originalWD, err := os.Getwd()
 	if err != nil {
@@ -987,23 +957,22 @@ func TestRenderExpandsDefaultMigrationsWhenNamedAppExists(t *testing.T) {
 		t.Fatalf("write .goforj.yml: %v", err)
 	}
 
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "analytics", "2026_01_02_000001_create_reports.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "analytics", "2026_01_02_000001_create_reports.down.sql"), "-- down\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.go"), "package migrations\nfunc init() { Migrations.Add(Change{}) }\ntype Change struct{}\nfunc (Change) Up() {}\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.go"), "package migrations\nfunc init() { Migrations.Add(Change{}) }\ntype Change struct{}\nfunc (Change) Up() {}\n")
 	writeProjectRendererTestFile(t, filepath.Join("app", "billing", "root_cmd.go"), "package billingapp\n")
 
+	writeProjectRendererTestFile(t, "migrations/app/default/helpers.go", "package migrations\nconst tableName = \"users\"\n")
+	writeProjectRendererTestFile(t, "migrations/app/default/data/seed.sql", "SELECT 1")
 	renderer := unitProjectRenderer(t)
 	if err := renderer.Render(ComponentRenderInput{renderAll: true}); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.down.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.down.sql"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "analytics"))
+	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.go"))
+	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.go"))
+	assertProjectRendererFileContains(t, "migrations/app/default/helpers.go", "tableName")
+	assertProjectRendererFileContains(t, "migrations/app/default/data/seed.sql", "SELECT 1")
+	assertProjectRendererFileContains(t, "migrations/migration_catalog_gen.go", "/migrations/app/default", "/migrations/app/analytics")
 }
 
 func TestRenderAppWritesNamedAppPackagesAndImports(t *testing.T) {
