@@ -17,9 +17,11 @@ import (
 func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 	var results []Result
 	rebuild := false
+	var next *Result
 	for {
 		var batch []Result
-		var switchMode bool
+		previous := next
+		next = nil
 		err := sqliteTransaction(db, rebuild, func() error {
 			if err := ensureMigrationsTable(db); err != nil {
 				return err
@@ -30,16 +32,22 @@ func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 				return err
 			}
 			for _, change := range pending {
-				result, err := change.compile("sqlite", opts.Rollback)
-				if err != nil {
-					return err
+				var result Result
+				if previous != nil && previous.Name == change.name {
+					// Reuse only the SQL. The locked history read supplies the current rollback ID.
+					result = *previous
+				} else {
+					result, err = change.compile("sqlite", opts.Rollback)
+					if err != nil {
+						return err
+					}
 				}
 				needsRebuild, err := sqliteRebuild(result.Statements)
 				if err != nil {
 					return fmt.Errorf("migration %s: %w", result.Name, err)
 				}
 				if needsRebuild != rebuild {
-					switchMode = true
+					next = &result
 					break
 				}
 				statements := result.Statements
@@ -62,7 +70,7 @@ func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 			return results, err
 		}
 		results = append(results, batch...)
-		if !switchMode {
+		if next == nil {
 			return results, nil
 		}
 		if opts.Step > 0 {
@@ -114,7 +122,9 @@ func sqliteTransaction(db *gorm.DB, rebuild bool, fn func() error) (err error) {
 // checkSQLiteForeignKeys reports the first broken reference while the rebuild can still roll back.
 func checkSQLiteForeignKeys(db *gorm.DB) error {
 	var child, parent string
-	err := db.Raw(`SELECT "table", parent FROM pragma_foreign_key_check LIMIT 1`).Row().Scan(&child, &parent)
+	var rowID sql.NullInt64 // WITHOUT ROWID child tables report NULL.
+	var constraint int
+	err := db.Raw("PRAGMA main.foreign_key_check").Row().Scan(&child, &rowID, &parent, &constraint)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}

@@ -198,6 +198,9 @@ func (s *Editor) render(op operation) (string, error) {
 		if strings.TrimSpace(op.name) == "" {
 			return "", fmt.Errorf("empty SQL statement")
 		}
+		if controlsTransaction(op.name, s.dialect) {
+			return "", fmt.Errorf("the migration runner manages the %s transaction; remove the transaction-control statement", s.dialect)
+		}
 		return op.name, nil
 	}
 	if !identifier.MatchString(op.table) {
@@ -211,7 +214,14 @@ func (s *Editor) render(op operation) (string, error) {
 		}
 		var defs, refs []string
 		seen := map[string]bool{}
+		primary := ""
 		for _, c := range op.columns {
+			if c.primary {
+				if primary != "" {
+					return "", fmt.Errorf("columns %q and %q each declare a primary key; use a table-level constraint in SQL for a composite key", primary, c.name)
+				}
+				primary = c.name
+			}
 			if seen[strings.ToLower(c.name)] {
 				return "", fmt.Errorf("duplicate column %q", c.name)
 			}
@@ -381,7 +391,13 @@ func (s *Editor) column(c Column) (string, string, error) {
 			if s.dialect == "mysql" && (strings.Contains(v, "\\") || c.kind == "text") {
 				def += " DEFAULT (CONVERT(X'" + hex.EncodeToString([]byte(v)) + "' USING utf8mb4))"
 			} else {
-				def += " DEFAULT '" + strings.ReplaceAll(v, "'", "''") + "'"
+				prefix := " DEFAULT '"
+				if s.dialect == "postgres" && strings.Contains(v, "\\") {
+					// Escape strings preserve backslashes in either standard_conforming_strings mode.
+					prefix = " DEFAULT E'"
+					v = strings.ReplaceAll(v, "\\", "\\\\")
+				}
+				def += prefix + strings.ReplaceAll(v, "'", "''") + "'"
 			}
 		default:
 			return "", "", fmt.Errorf("unsupported default type %T", c.value)

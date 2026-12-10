@@ -214,3 +214,56 @@ func TestConcurrentSQLiteRebuild(t *testing.T) {
 	}
 	checkParentFixture(t, db, true)
 }
+
+// TestSQLiteRebuildChecksNativePragma ensures an application table cannot mask a broken reference.
+func TestSQLiteRebuildChecksNativePragma(t *testing.T) {
+	db := parentFixture(t, true)
+	if err := db.Exec(`CREATE TABLE pragma_foreign_key_check ("table" TEXT, parent TEXT)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	changes := []Change{Typed("app", "default", "rebuild", "rebuild.go", rebuildParent{omitParent: true})}
+	got, err := Run(t.Context(), db, changes, Options{})
+	if err == nil || !strings.Contains(err.Error(), "foreign_key_check: child") || len(got) != 0 {
+		t.Fatal(got, err)
+	}
+	checkParentFixture(t, db, true)
+}
+
+// countedMigration tracks editor invocations across SQLite transaction boundaries.
+type countedMigration struct {
+	schema.Migration
+	upCalls, downCalls int
+}
+
+// Up records how often the runner asks for the forward plan.
+func (m *countedMigration) Up(s *schema.Editor) {
+	m.upCalls++
+	m.Migration.Up(s)
+}
+
+// Down records how often the runner asks for the rollback plan.
+func (m *countedMigration) Down(s *schema.Editor) {
+	m.downCalls++
+	m.Migration.Down(s)
+}
+
+// TestSQLiteCompilesOnceAcrossModeSwitches verifies both transitions in each direction.
+func TestSQLiteCompilesOnceAcrossModeSwitches(t *testing.T) {
+	db := parentFixture(t, true)
+	steps := []*countedMigration{{Migration: sqliteStatement("SELECT 1")}, {Migration: rebuildParent{}}, {Migration: sqliteStatement("SELECT 1")}}
+	var changes []Change
+	for i, m := range steps {
+		changes = append(changes, Typed("app", "default", fmt.Sprint(i), "", m))
+	}
+	for _, down := range []bool{false, true} {
+		results, err := Run(t.Context(), db, changes, Options{Rollback: down})
+		if err != nil || len(results) != len(steps) {
+			t.Fatal(results, err)
+		}
+	}
+	for i, m := range steps {
+		if m.upCalls != 1 || m.downCalls != 1 {
+			t.Errorf("migration %d: Up called %d times, Down called %d times", i, m.upCalls, m.downCalls)
+		}
+	}
+}

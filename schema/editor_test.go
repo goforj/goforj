@@ -14,6 +14,7 @@ func TestStatementsRejectInvalidDirections(t *testing.T) {
 		"empty SQL":             func(s *Editor) { s.SQL(" ") },
 		"invalid table":         func(s *Editor) { s.DropTable("a.b") },
 		"empty table":           func(s *Editor) { s.CreateTable("a") },
+		"two primary columns":   func(s *Editor) { s.CreateTable("a", ID("id"), Integer("key").PrimaryKey()) },
 		"duplicate column":      func(s *Editor) { s.CreateTable("a", Text("id"), Text("ID")) },
 		"invalid column":        func(s *Editor) { s.AddColumn("a", Text("bad name")) },
 		"invalid type":          func(s *Editor) { s.AddColumn("a", Column{name: "x"}) },
@@ -89,6 +90,41 @@ func TestSignedIntegerDefaults(t *testing.T) {
 			if err != nil || len(sql) != 1 || !strings.HasSuffix(sql[0], " DEFAULT "+tc.want) {
 				t.Fatalf("%s default %T: %v, %v", dialect, tc.value, sql, err)
 			}
+		}
+	}
+}
+
+// TestTransactionOwnership rejects standalone boundaries before any SQL in the direction executes.
+func TestTransactionOwnership(t *testing.T) {
+	for _, tc := range []struct {
+		dialect, statement string
+		reject             bool
+	}{
+		{"sqlite", "; -- keep the comment\n/* original wrapper */ coMmit;", true},
+		{"sqlite", "END TRANSACTION", true},
+		{"sqlite", "ROLLBACK TRANSACTION", true},
+		{"sqlite", "ROLLBACK TRANSACTION TO SAVEPOINT checkpoint", false},
+		{"sqlite", "CREATE TRIGGER audit AFTER INSERT ON items BEGIN SELECT 1; END", false},
+		{"sqlite", "/* /* closed here */ COMMIT", true},
+		{"postgres", "-- original\rBEGIN WORK", true},
+		{"postgres", "/* outer /* nested */ outer */ COMMIT AND CHAIN", true},
+		{"postgres", "START /* wrapper */ TRANSACTION", true},
+		{"postgres", "PREPARE TRANSACTION 'tx'", true},
+		{"postgres", "ABORT", true},
+		{"postgres", "ROLLBACK WORK TO checkpoint", false},
+		{"postgres", "ROLLBACK", true},
+		{"postgres", "PREPARE query AS SELECT 'COMMIT'", false},
+		{"postgres", "DO $$ BEGIN PERFORM 1; END; $$", false},
+		{"postgres", "-- only a comment about COMMIT", false},
+		{"mysql", "START TRANSACTION", false},
+	} {
+		out, err := Statements(tc.dialect, func(s *Editor) { s.CreateTable("first", ID("id")); s.SQL(tc.statement) })
+		if tc.reject {
+			if len(out) != 0 || err == nil || !strings.Contains(err.Error(), "manages the") {
+				t.Errorf("%s %q: %v %v", tc.dialect, tc.statement, out, err)
+			}
+		} else if err != nil || len(out) != 2 || out[1] != tc.statement {
+			t.Errorf("%s %q: %v %v", tc.dialect, tc.statement, out, err)
 		}
 	}
 }

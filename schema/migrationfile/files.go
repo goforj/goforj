@@ -80,11 +80,7 @@ func (%[1]s) Down(s *schema.Editor) {
 		err = closeErr
 	}
 	if err == nil {
-		err = syncCatalog(root, module)
-	}
-	if err == nil {
-		// CLI-only Projects still need a compilable package before database commands are enabled.
-		err = writeGenerated(filepath.Join(dir, streamFile), []byte(streamSource))
+		err = syncCatalog(root, module, dir)
 	}
 	if err != nil {
 		os.Remove(path)
@@ -105,7 +101,7 @@ func Sync(root, module string) error {
 		return err
 	}
 	defer unlock()
-	return syncCatalog(root, module)
+	return syncCatalog(root, module, "")
 }
 
 // lockCatalog serializes source creation and catalog publication across concurrent maker commands.
@@ -117,19 +113,26 @@ func lockCatalog(root string) (func(), error) {
 	return lockedfile.MutexAt(filepath.Join(dir, "migration_catalog.lock")).Lock()
 }
 
-// syncCatalog publishes the index after its caller has acquired the project lock.
-func syncCatalog(root, module string) error {
-	// CLI-only Projects can author migration packages before enabling database commands.
-	if _, err := os.Stat(filepath.Join(root, "migrations.go")); os.IsNotExist(err) {
-		return nil
-	} else if err != nil {
-		return err
+// syncCatalog publishes stream declarations and the App catalog under the project lock.
+// Before database commands exist, the maker still validates the package it is creating.
+func syncCatalog(root, module, createdDir string) error {
+	_, err := os.Stat(filepath.Join(root, "migrations.go"))
+	withCommands := err == nil
+	scanDir := root
+	if !withCommands {
+		if !os.IsNotExist(err) {
+			return err
+		}
+		if createdDir == "" {
+			return nil
+		}
+		scanDir = createdDir
 	}
 	var entries []string
 	imports := map[string]string{}
 	usedAliases := map[string]bool{"registry": true, "migrate": true, "migrationPlan": true}
 	types := map[string]bool{}
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(scanDir, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -176,6 +179,9 @@ func syncCatalog(root, module string) error {
 		if err := writeGenerated(filepath.Join(root, dir, streamFile), []byte(streamSource)); err != nil {
 			return err
 		}
+	}
+	if !withCommands {
+		return nil
 	}
 	path := filepath.Join(root, "migration_catalog_gen.go")
 	var buf bytes.Buffer
@@ -368,7 +374,7 @@ func Remove(root, module, dir, name string, preview bool) ([]string, error) {
 		moved = append(moved, path)
 	}
 	if err == nil {
-		err = syncCatalog(root, module)
+		err = syncCatalog(root, module, "")
 	}
 	if err != nil {
 		for _, path := range moved {

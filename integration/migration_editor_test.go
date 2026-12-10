@@ -320,6 +320,54 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 			exec(t, "DELETE FROM migration_attempts WHERE name='history_failure'")
 		}
 	})
+	if engine == "sqlite" || engine == "postgres" {
+		t.Run("ignored_history_insert", func(t *testing.T) {
+			if engine == "postgres" {
+				exec(t, "CREATE FUNCTION skip_history() RETURNS TRIGGER LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'")
+				exec(t, "CREATE TRIGGER skip_history BEFORE INSERT ON migrations FOR EACH ROW EXECUTE FUNCTION skip_history()")
+				t.Cleanup(func() { exec(t, "DROP TRIGGER skip_history ON migrations"); exec(t, "DROP FUNCTION skip_history()") })
+			} else {
+				exec(t, "CREATE TRIGGER skip_history BEFORE INSERT ON migrations BEGIN SELECT RAISE(IGNORE); END")
+				t.Cleanup(func() { exec(t, "DROP TRIGGER skip_history") })
+			}
+			edit := change{"ignored_history", func(s *schema.Editor) { s.CreateTable("ignored_probe", schema.ID("id")) }, nil}
+			got, err := migrate.Run(t.Context(), db, []migrate.Change{edit.registered()}, migrate.Options{})
+			if err == nil || !strings.Contains(err.Error(), "history insert for app/default/ignored_history affected 0 rows") || len(got) != 0 || db.Migrator().HasTable("ignored_probe") {
+				t.Fatalf("skipped history insert: results=%v, error=%v", got, err)
+			}
+			count(t, "SELECT COUNT(*) FROM migrations WHERE name='ignored_history'", 0)
+		})
+	}
+	if engine == "postgres" {
+		t.Run("postgres_escape_modes", func(t *testing.T) {
+			const literal = `path\new\it's`
+			for _, mode := range []string{"on", "off"} {
+				err := db.Transaction(func(tx *gorm.DB) error {
+					if err := tx.Exec("SET LOCAL standard_conforming_strings = " + mode).Error; err != nil {
+						return err
+					}
+					stmts, err := schema.Statements("postgres", func(s *schema.Editor) { s.CreateTable("escape_probe", schema.Text("value").Default(literal)) })
+					if err != nil {
+						return err
+					}
+					if err := tx.Exec(stmts[0]).Error; err != nil {
+						return err
+					}
+					var stored string
+					if err := tx.Raw("INSERT INTO escape_probe DEFAULT VALUES RETURNING value").Row().Scan(&stored); err != nil {
+						return err
+					}
+					if stored != literal {
+						return fmt.Errorf("standard_conforming_strings=%s: got %q, want %q", mode, stored, literal)
+					}
+					return tx.Exec("DROP TABLE escape_probe").Error
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
 	t.Run("literal_defaults", func(t *testing.T) {
 		// Exercise defaults whose encoding differs with MySQL string escaping modes.
 		literals := change{"literal_defaults", func(s *schema.Editor) {

@@ -333,3 +333,28 @@ func TestMigrationRegistrationChecks(t *testing.T) {
 		})
 	}
 }
+
+// TestCreateBeforeDatabaseSetupRejectsDuplicateTypes keeps CLI-only migration packages buildable.
+func TestCreateBeforeDatabaseSetupRejectsDuplicateTypes(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "migrations")
+	const module = "example.com/cli"
+	original, err := Create(root, module, "app", "default", "2026_01_01_000001_first", "AddInvoices")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Create(root, module, "app", "default", "2026_01_02_000001_second", "AddInvoices"); err == nil || !strings.Contains(err.Error(), "duplicate migration type") {
+		t.Fatalf("duplicate receiver: %v", err)
+	}
+	if _, err := os.Stat(original); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(original), "2026_01_02_000001_second.go")); !os.IsNotExist(err) {
+		t.Fatal("duplicate source survived", err)
+	}
+	if _, err := Create(root, module, "billing", "default", "2026_01_02_000001_second", "AddInvoices"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "migration_catalog_gen.go")); !os.IsNotExist(err) {
+		t.Fatal("catalog created before database setup", err)
+	}
+}

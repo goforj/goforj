@@ -173,7 +173,14 @@ func execute(db *gorm.DB, c plannedChange, stmts []string, down bool) error {
 			}
 			return nil
 		}
-		return db.Table("migrations").Create(&migrationRecord{Name: c.name, App: c.app, Connection: c.connection, SourcePath: c.path, AppliedAt: time.Now().UTC()}).Error
+		inserted := db.Table("migrations").Create(&migrationRecord{Name: c.name, App: c.app, Connection: c.connection, SourcePath: c.path, AppliedAt: time.Now().UTC()})
+		if inserted.Error != nil {
+			return inserted.Error
+		}
+		if inserted.RowsAffected != 1 {
+			return fmt.Errorf("history insert for %s/%s/%s affected %d rows", c.app, c.connection, c.name, inserted.RowsAffected)
+		}
+		return nil
 	}
 	fn := func(db *gorm.DB) error {
 		if err := apply(db); err != nil {
