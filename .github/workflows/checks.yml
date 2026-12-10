@@ -81,9 +81,10 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      # The full suite owns this key so faster jobs cannot publish a partial immutable cache first.
-      - name: cache go test dependencies and builds
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Each PR can restore the main cache. Only main publishes this multi-gigabyte archive.
+      - name: restore Go test dependencies and builds
+        id: test-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
@@ -100,13 +101,35 @@ jobs:
       - name: run go tests
         run: go test ./... -count=1 -v
 
+      - name: build goforj binary
+        run: go install ./cmd/forj
+
+      - name: save main Go test cache
+        if: github.ref == 'refs/heads/main' && steps.test-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.test-cache.outputs.cache-primary-key }}
+
+  atlas-race:
+    name: Atlas MCP readiness (race)
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: set up go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
       - name: race-test Atlas MCP readiness
         env:
           GORACE: atexit_sleep_ms=0
         run: go test -race ./internal/forj/atlas -run '^TestProbeMCPCommand' -count=10
-
-      - name: build goforj binary
-        run: go install ./cmd/forj
 
   rendered-sqlite:
     name: rendered SQLite app
