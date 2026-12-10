@@ -10,23 +10,22 @@ When a release moves generated code into a framework package, remove each stock 
 
 ### Use the embedded API reference
 
-With the updated CLI, run these commands from the Project root. If your Project already uses a later framework version, skip the first command.
+API-enabled Apps can replace the Scalar CDN viewer with the read-only GoForj reference and serve their OpenAPI document from the binary. Use the CLI and Project dependency from the release you are adopting. To use the reviewed revision before it is tagged, run the following from the Project root. Keep any later version you already use.
 
 ```sh
-go get github.com/goforj/goforj@v0.45.6-0.20261210063934-45df52e7b41a
-forj render --only openapi
-forj build
+go install github.com/goforj/goforj/cmd/forj@v0.45.6-0.20261210181928-6f08ca153ec6
+go get github.com/goforj/goforj@v0.45.6-0.20261210181928-6f08ca153ec6
 ```
 
-For named Apps, run `forj <app> build` for each API-enabled App. Open `/openapi` or `/swagger` to browse the reference offline. The viewer is read-only. Use your API client to send requests.
+If the App still registers the Scalar viewer or uses the old generated Swagger files, run `forj render --only openapi`. The scoped render updates HTTP registration and installs the file embed for each API-enabled App. It uses the dependency already selected in `go.mod`. If the App already imports `github.com/goforj/goforj/openapiui` and embeds its document, skip the render for viewer-only fixes.
+
+Run `forj build` for the default API App and `forj <app> build` for each named API App. Review and commit the generated changes, including `cmd/<app>/openapi_gen.go` and `cmd/<app>/openapi.json`. Remove `OPENAPI_SPEC_PATH` from deployments that should use the embedded document. Keep it when the deployment deliberately serves a separate file.
+
+Start the rebuilt App. With the reference enabled, open `/openapi` and check that `/openapi/doc.json` contains its routes. Existing `/swagger` links and documentation enablement settings still work. Use an API client to send requests.
 
 ### Share the in-process HTTP test client
 
 API Apps can remove their stock `internal/testhttp` package. The [HTTP test client migration guide](docs/upgrades/testhttp.md) covers direct imports and custom methods. Keep the App facades under `internal/testing`.
-
-### Package the OpenAPI document with the App
-
-Run `forj render --only openapi` with the updated CLI, then run `forj build` for each API-enabled App (use `forj <app> build` for a named App). Commit the generated `cmd/<app>/openapi_gen.go` and `cmd/<app>/openapi.json` files. Each executable serves its own document at `/openapi/doc.json`. Remove `OPENAPI_SPEC_PATH` from deployments that should use the embedded document.
 
 ### Go migrations
 

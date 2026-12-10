@@ -95,7 +95,8 @@ function renderNav() {
       const {verb, path, operation, id} = entry
       if (![tag, verb + ' ' + path, operation.summary, operation.operationId].some(v => String(v || '').toLowerCase().includes(query))) continue
       const row = link('', id, 'nav-item')
-      row.append(pill(verb), el('span', path))
+      row.title = verb + ' ' + path
+      row.append(pill(verb), el('span', path, 'route-path'))
       rows.push(row)
     }
     addGroup(tag, rows)
