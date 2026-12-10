@@ -6,7 +6,17 @@ When a release moves generated code into a framework package, remove each stock 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-## Unreleased
+## v0.46.0
+
+### Bind writable fields in Web API Apps
+
+To adopt field-first binding in an existing App, update the Project dependencies from its root.
+
+```sh
+go get github.com/goforj/web@v0.9.0 github.com/goforj/validation@v0.3.0
+```
+
+Declare the fields clients can write with `input.Define`, then pass the declaration to `web.BindValid` in the handler. The returned model is ready for the repository. Existing handlers can adopt binding individually.
 
 ### Atlas ships with the CLI
 
@@ -26,11 +36,11 @@ Verify the change with a test that writes through two repositories, returns an e
 
 ### Use the embedded API reference
 
-API-enabled Apps can replace the Scalar CDN viewer with the read-only GoForj reference and serve their OpenAPI document from the binary. Use the CLI and Project dependency from the release you are adopting. To use the reviewed revision before it is tagged, run the following from the Project root. Keep any later version you already use.
+API-enabled Apps can replace the Scalar CDN viewer with the read-only GoForj reference and serve their OpenAPI document from the binary. From the Project root, install the CLI and select the matching framework version. Keep any later version you already use.
 
 ```sh
-go install github.com/goforj/goforj/cmd/forj@v0.45.6-0.20261210181928-6f08ca153ec6
-go get github.com/goforj/goforj@v0.45.6-0.20261210181928-6f08ca153ec6
+go install github.com/goforj/goforj/cmd/forj@v0.46.0
+go get github.com/goforj/goforj@v0.46.0
 ```
 
 If the App still registers the Scalar viewer or uses the old generated Swagger files, run `forj render --only openapi`. The scoped render updates HTTP registration and installs the file embed for each API-enabled App. It uses the dependency already selected in `go.mod`. If the App already imports `github.com/goforj/goforj/openapiui` and embeds its document, skip the render for viewer-only fixes.
