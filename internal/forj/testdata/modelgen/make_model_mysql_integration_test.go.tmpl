@@ -1447,7 +1447,7 @@ import (
 type Connections struct{}
 
 // Resolve satisfies the generated repository connection lookup for preload tests.
-func (*Connections) Resolve(context.Context, string) (*gorm.DB, error) {
+func (*Connections) Resolve(context.Context) (*gorm.DB, error) {
 	return nil, nil
 }
 `
