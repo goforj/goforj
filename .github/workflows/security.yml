@@ -35,10 +35,10 @@ jobs:
           DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         shell: bash
         run: |
-          python3 -B scripts/test-ci-plans.py
+          bash scripts/test-ci-plans.sh
           bash scripts/test-security-inventory.sh
           bash scripts/check-security-inventory.sh
-          python3 scripts/ci-security-plan.py >> "$GITHUB_OUTPUT"
+          bash scripts/ci-security-plan.sh >> "$GITHUB_OUTPUT"
 
       - name: review dependency changes
         if: github.event_name == 'pull_request'
@@ -54,7 +54,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.security-inventory.outputs.go) }}
+        module: ${{ fromJSON(needs.security-inventory.outputs.go) }}
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -79,11 +79,24 @@ jobs:
       - name: scan module
         env:
           MODULE: ${{ matrix.module }}
-          SCANS: ${{ toJSON(matrix.scans) }}
         run: |
-          while IFS=$'\t' read -r os arch tags; do
-            GOOS="$os" GOARCH="$arch" bash scripts/check-vulnerabilities.sh "$MODULE" "$tags"
-          done < <(jq -r '.[] | @tsv' <<< "$SCANS")
+          scan() {
+            GOOS="$1" GOARCH="$2" bash scripts/check-vulnerabilities.sh "$MODULE" "${3:-}"
+          }
+          scan linux amd64
+          case "$MODULE" in
+            .)
+              scan linux amd64 integration,lighthouse,multiapp,verifiercalibration
+              scan linux amd64 watcherstress
+              scan linux amd64 wireinject
+              scan darwin arm64
+              scan windows amd64
+              ;;
+            integration)
+              scan linux amd64 integration_backup
+              scan linux amd64 integration_generator
+              ;;
+          esac
 
   frontend-vulnerabilities:
     name: frontend vulnerabilities
