@@ -3,11 +3,12 @@
 package atlas
 
 import (
-	"github.com/goforj/goforj/atlas"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/goforj/goforj/atlas"
 	atlasmcp "github.com/goforj/goforj/atlas/mcp"
 	"github.com/goforj/goforj/internal/testkit"
 	"github.com/goforj/goforj/project"
@@ -75,18 +76,18 @@ EVENTS_AUDIT_DRIVER=inproc
 	}
 
 	project := atlas.Project(root)
-	if project.FrontendKit != "vue" || !containsApp(project.Apps, "app") {
+	if _, found := project.AppByName("app"); project.FrontendKit != "vue" || !found {
 		t.Fatalf("project = %#v", project)
 	}
 
 	inventory := atlas.Inventory(root)
-	if !containsString(inventory.Routes["app"], "group /api/v1") {
+	if !slices.Contains(inventory.Routes["app"], "group /api/v1") {
 		t.Fatalf("routes = %#v", inventory.Routes)
 	}
-	if !containsString(inventory.Queues, "reports") ||
-		!containsString(inventory.Caches, "sessions") ||
-		!containsString(inventory.Disks, "public") ||
-		!containsString(inventory.EventBuses, "audit") {
+	if !slices.Contains(inventory.Queues, "reports") ||
+		!slices.Contains(inventory.Caches, "sessions") ||
+		!slices.Contains(inventory.Disks, "public") ||
+		!slices.Contains(inventory.EventBuses, "audit") {
 		t.Fatalf("inventory = %#v", inventory)
 	}
 

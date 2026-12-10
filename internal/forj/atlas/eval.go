@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/goforj/goforj/atlas"
 	"io"
 	"os"
 	"os/exec"
@@ -19,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/goforj/goforj/atlas"
 	"github.com/goforj/goforj/atlas/agents"
 	"github.com/goforj/goforj/atlas/eval"
 	"github.com/goforj/goforj/atlas/skills"

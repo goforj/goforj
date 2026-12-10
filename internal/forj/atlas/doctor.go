@@ -3,9 +3,9 @@ package atlas
 import (
 	"context"
 	"fmt"
-	"github.com/goforj/goforj/atlas"
 	"os"
 
+	"github.com/goforj/goforj/atlas"
 	"github.com/goforj/goforj/atlas/install"
 )
 

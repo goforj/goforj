@@ -43,11 +43,6 @@ var eventEnvKeys = []string{
 	"FETCH_MAX_WAIT_MS", "STORAGE", "INPROC_WORKERS", "INPROC_BUFFER",
 }
 
-var dbEnvKeys = []string{
-	"DEFAULT", "DRIVER", "DSN", "HOST", "DATABASE", "USERNAME", "PASSWORD", "PORT", "QUERY_LOGGING",
-	"MAX_IDLE_CONNECTIONS", "MAX_OPEN_CONNECTIONS", "CONN_MAX_LIFETIME_MINUTES", "ROOT_PASSWORD",
-}
-
 // Inventory discovers safe project resource names for the Atlas MCP server.
 func Inventory(root string) mcp.Inventory {
 	root = firstNonEmpty(root, ".")
@@ -74,8 +69,8 @@ func Inventory(root string) mcp.Inventory {
 	links := resourceLinks(cfg, env)
 	return mcp.Inventory{
 		Routes:     discoverAppSymbols(root, apps, "routes.go", routeGroupPattern, routeLabel),
-		Schedules:  discoverAppSymbols(root, apps, "schedules.go", scheduleNamePattern, identityLabel),
-		Commands:   discoverAppSymbols(root, apps, "commands.go", commandFieldPattern, identityLabel),
+		Schedules:  discoverAppSymbols(root, apps, "schedules.go", scheduleNamePattern, strings.TrimSpace),
+		Commands:   discoverAppSymbols(root, apps, "commands.go", commandFieldPattern, strings.TrimSpace),
 		Queues:     resourceLinkLabels(links, "queue"),
 		Caches:     caches,
 		Disks:      disks,
@@ -97,7 +92,7 @@ func Diagnostics(root string) diagnostics.Provider {
 	}
 }
 
-// atlasAppsFromConfig centralizes atlas apps from config behavior so callers follow the same contract.
+// atlasAppsFromConfig combines on-disk Apps with configured runtime selections in stable order.
 func atlasAppsFromConfig(root string, cfg *project.Config, discovered []atlasproject.App) []atlasproject.App {
 	if cfg == nil {
 		return discovered
@@ -137,7 +132,7 @@ func atlasAppsFromConfig(root string, cfg *project.Config, discovered []atlaspro
 	return apps
 }
 
-// appComponents centralizes app components behavior so callers follow the same contract.
+// appComponents resolves named App overrides against the Project component defaults.
 func appComponents(cfg *project.Config, appName string) project.Components {
 	if cfg == nil {
 		return project.Components{}
@@ -150,7 +145,7 @@ func appComponents(cfg *project.Config, appName string) project.Components {
 	return cfg.Render.Components.WithResolvedDependencies()
 }
 
-// runtimeNames centralizes runtime names behavior so callers follow the same contract.
+// runtimeNames describes the runtimes available to an agent in one App.
 func runtimeNames(components project.Components) []string {
 	runtimes := []string{}
 	if components.WebAPI || components.WebUI {
@@ -171,7 +166,7 @@ func runtimeNames(components project.Components) []string {
 	return runtimes
 }
 
-// appExists centralizes app exists behavior so callers follow the same contract.
+// appExists requires a named App to have both an entrypoint and an App directory.
 func appExists(root string, name string) bool {
 	if name == "" || name == project.DefaultAppName {
 		return true
@@ -181,7 +176,7 @@ func appExists(root string, name string) bool {
 	return cmdErr == nil && appErr == nil
 }
 
-// loadAtlasEnv centralizes load atlas env lookup for the surrounding workflow.
+// loadAtlasEnv overlays Project environment files on process values for local resource discovery.
 func loadAtlasEnv(root string) map[string]string {
 	env := map[string]string{}
 	for _, kv := range os.Environ() {
@@ -196,7 +191,7 @@ func loadAtlasEnv(root string) map[string]string {
 	return env
 }
 
-// loadEnvFile centralizes load env file lookup for the surrounding workflow.
+// loadEnvFile applies dotenv assignments in file order so later Project files can override earlier values.
 func loadEnvFile(path string, env map[string]string) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -227,11 +222,11 @@ func loadEnvFile(path string, env map[string]string) {
 	}
 }
 
-// discoverAppSymbols centralizes discover app symbols lookup for the surrounding workflow.
+// discoverAppSymbols groups registered routes, schedules, or commands by the App that declares them.
 func discoverAppSymbols(root string, apps []atlasproject.App, filename string, pattern *regexp.Regexp, label func(string) string) map[string][]string {
 	out := map[string][]string{}
 	for _, app := range apps {
-		path := filepath.Join(root, appDir(app.Name), filename)
+		path := filepath.Join(root, project.AppForName(app.Name).AppDir, filename)
 		content, err := os.ReadFile(path)
 		if err != nil {
 			continue
@@ -256,15 +251,7 @@ func discoverAppSymbols(root string, apps []atlasproject.App, filename string, p
 	return out
 }
 
-// appDir centralizes app dir behavior so callers follow the same contract.
-func appDir(name string) string {
-	if name == "" || name == project.DefaultAppName {
-		return "app"
-	}
-	return filepath.Join("app", name)
-}
-
-// routeLabel centralizes route label behavior so callers follow the same contract.
+// routeLabel displays an unnamed route group at the root path.
 func routeLabel(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return "group /"
@@ -272,12 +259,7 @@ func routeLabel(value string) string {
 	return "group " + strings.TrimSpace(value)
 }
 
-// identityLabel centralizes identity label behavior so callers follow the same contract.
-func identityLabel(value string) string {
-	return strings.TrimSpace(value)
-}
-
-// resourceNames centralizes resource names behavior so callers follow the same contract.
+// resourceNames extracts resource names from environment keys without exposing their values.
 func resourceNames(env map[string]string, prefix string, rootKeys []string) []string {
 	names := []string{"default"}
 	keySet := map[string]struct{}{}
@@ -305,7 +287,7 @@ func resourceNames(env map[string]string, prefix string, rootKeys []string) []st
 	return uniqueSorted(names)
 }
 
-// databaseConnections centralizes database connections behavior so callers follow the same contract.
+// databaseConnections exposes database names and drivers for Apps that enable a database.
 func databaseConnections(apps []atlasproject.App, cfg *project.Config, env map[string]string) []diagnostics.DatabaseConnection {
 	connections := []diagnostics.DatabaseConnection{}
 	for _, app := range apps {
@@ -327,7 +309,7 @@ func databaseConnections(apps []atlasproject.App, cfg *project.Config, env map[s
 	return connections
 }
 
-// projectName centralizes project name behavior so callers follow the same contract.
+// projectName supplies the configured fallback database name when a Project file is available.
 func projectName(cfg *project.Config) string {
 	if cfg == nil {
 		return ""
@@ -335,7 +317,7 @@ func projectName(cfg *project.Config) string {
 	return cfg.ProjectName
 }
 
-// appBaseURLs centralizes app base urls behavior so callers follow the same contract.
+// appBaseURLs resolves the read-only HTTP target for each web-enabled App.
 func appBaseURLs(apps []atlasproject.App, cfg *project.Config, env map[string]string) map[string]string {
 	baseURLs := map[string]string{}
 	for _, app := range apps {
@@ -360,7 +342,7 @@ func appBaseURLs(apps []atlasproject.App, cfg *project.Config, env map[string]st
 	return baseURLs
 }
 
-// metricsMetadata centralizes metrics metadata behavior so callers follow the same contract.
+// metricsMetadata describes metric families and scrape targets for each participating App runtime.
 func metricsMetadata(apps []atlasproject.App, cfg *project.Config, env map[string]string) map[string]diagnostics.MetricsMetadata {
 	metadata := map[string]diagnostics.MetricsMetadata{}
 	for _, app := range apps {
@@ -402,7 +384,7 @@ func metricsCounters(components project.Components) []string {
 	return counters
 }
 
-// metricsTarget centralizes metrics target behavior so callers follow the same contract.
+// metricsTarget prefers the runtime-specific metrics port over the App-wide port.
 func metricsTarget(appName string, runtime string, env map[string]string) string {
 	envKey := map[string]string{
 		"http":      "METRICS_API_PORT",
@@ -416,7 +398,7 @@ func metricsTarget(appName string, runtime string, env map[string]string) string
 	return "http://localhost:" + port + "/metrics"
 }
 
-// resourceLinks centralizes resource links behavior so callers follow the same contract.
+// resourceLinks projects the framework resource registry into the inventory returned by MCP.
 func resourceLinks(cfg *project.Config, env map[string]string) []workflows.ResourceLink {
 	registryResources, err := resources.RegistryForProject(cfg, env).List(context.Background())
 	if err != nil && len(registryResources) == 0 {
@@ -451,7 +433,7 @@ func resourceLinkLabels(links []workflows.ResourceLink, category string) []strin
 	return uniqueSorted(labels)
 }
 
-// appScopedKey centralizes app scoped key behavior so callers follow the same contract.
+// appScopedKey selects the environment override for a named App while retaining default App keys.
 func appScopedKey(appName string, key string) string {
 	if appName == "" || appName == project.DefaultAppName {
 		return key
@@ -460,7 +442,7 @@ func appScopedKey(appName string, key string) string {
 	return prefix + "_" + key
 }
 
-// uniqueSorted centralizes unique sorted behavior so callers follow the same contract.
+// uniqueSorted keeps inventory output stable across environment and map iteration order.
 func uniqueSorted(values []string) []string {
 	seen := map[string]struct{}{}
 	out := make([]string, 0, len(values))

@@ -38,7 +38,7 @@ func Project(root string) atlasproject.Project {
 	return discovered.WithDiscoveredDefaults()
 }
 
-// loadProjectConfig centralizes load project config lookup for the surrounding workflow.
+// loadProjectConfig loads the requested Project without changing the process working directory.
 func loadProjectConfig(root string) (*project.Config, error) {
 	content, err := os.ReadFile(filepath.Join(root, ".goforj.yml"))
 	if err != nil {
@@ -51,7 +51,7 @@ func loadProjectConfig(root string) (*project.Config, error) {
 	return &cfg, nil
 }
 
-// componentNames centralizes component names behavior so callers follow the same contract.
+// componentNames converts enabled framework component keys to the labels used in agent guidance.
 func componentNames(components project.Components) []string {
 	names := []string{}
 	for _, definition := range project.ComponentCatalog() {
@@ -62,7 +62,7 @@ func componentNames(components project.Components) []string {
 	return names
 }
 
-// firstNonEmpty centralizes first non empty behavior so callers follow the same contract.
+// firstNonEmpty selects the first nonblank value in precedence order.
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
 		if strings.TrimSpace(value) != "" {
