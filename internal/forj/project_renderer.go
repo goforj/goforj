@@ -1486,6 +1486,10 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 	if err := p.validateAppLaunchers([]project.App{app}); err != nil {
 		return makeapp.RemoveResult{}, err
 	}
+	embed, err := projectlayout.InspectOpenAPIEmbed(p.workspace.path(), app)
+	if err != nil {
+		return makeapp.RemoveResult{}, p.workspace.logicalError(err)
+	}
 	beforeProjectComponents := project.ProjectComponents(p.config)
 	if err := p.validateRemoveAppTransition(app); err != nil {
 		return makeapp.RemoveResult{}, err
@@ -1526,10 +1530,11 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 			result.Removed = append(result.Removed, path)
 		}
 	}
-	for _, path := range []string{
-		projectlayout.Entrypoint(".", app),
-		projectlayout.RuntimeBinary(".", app),
-	} {
+	commandFiles := []string{projectlayout.Entrypoint(".", app), projectlayout.RuntimeBinary(".", app)}
+	if embed.Generated {
+		commandFiles = append(commandFiles, embed.Document, embed.Declaration)
+	}
+	for _, path := range commandFiles {
 		removed, err := p.workspace.removeFileIfExists(path)
 		if err != nil {
 			return result, err
@@ -2837,6 +2842,9 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 		return err
 	}
 	if _, err := p.workspace.removeFileIfExists(filepath.Join(projectlayout.AppDir(".", app), "event_commands.go")); err != nil {
+		return err
+	}
+	if err := p.renderAppOpenAPI(app); err != nil {
 		return err
 	}
 	if err := p.migrateFrontendDistPlaceholder(app); err != nil {

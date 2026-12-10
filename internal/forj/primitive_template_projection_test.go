@@ -6,6 +6,7 @@ import (
 	"go/format"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"text/template"
@@ -99,7 +100,7 @@ func TestMariaDBTwelveContainerContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "FROM mariadb:12.3.3@sha256:dd9b303aed4f4890ed09f766d8ca9ddfd176c0c6f6267feff53b3192ec65a979"; !strings.Contains(string(dockerfile), want) {
+	if want := "FROM mariadb:12.3.4@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba"; !strings.Contains(string(dockerfile), want) {
 		t.Fatalf("MariaDB Dockerfile missing %q\n%s", want, dockerfile)
 	}
 
@@ -394,7 +395,7 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 	if err := json.Unmarshal(packageJSON, &manifest); err != nil {
 		t.Fatalf("decode template %s: %v", packagePath, err)
 	}
-	if got, want := manifest.DevDependencies["vite"], "^8.3.8"; got != want {
+	if got, want := manifest.DevDependencies["vite"], "^8.4.1"; got != want {
 		t.Fatalf("Vite dependency = %q, want %q", got, want)
 	}
 
@@ -413,7 +414,7 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		t.Fatalf("decode template %s: %v", lockPath, err)
 	}
 	vite := lock.Packages["node_modules/vite"]
-	if got, want := vite.Version, "8.3.8"; got != want {
+	if got, want := vite.Version, "8.4.1"; got != want {
 		t.Fatalf("locked Vite version = %q, want %q", got, want)
 	}
 	if got, want := vite.Engines["node"], "^20.19.0 || >=22.12.0"; got != want {
@@ -435,25 +436,19 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read template %s: %v", indexPath, err)
 	}
-	const assetsPath = "../../lighthouseui/dist/assets"
-	assets, err := os.ReadDir(assetsPath)
-	if err != nil {
-		t.Fatalf("read template %s: %v", assetsPath, err)
-	}
-	bundleCounts := map[string]int{".css": 0, ".js": 0}
-	for _, asset := range assets {
-		extension := filepath.Ext(asset.Name())
-		if _, tracked := bundleCounts[extension]; !tracked {
-			continue
+	// Vite can split lazy imports into chunks that only the entry module references.
+	entryAssets := regexp.MustCompile(`(?:src|href)="/lighthouse/(assets/[^"]+)"`)
+	extensions := make(map[string]bool)
+	for _, match := range entryAssets.FindAllStringSubmatch(string(indexHTML), -1) {
+		asset := match[1]
+		if _, err := os.Stat(filepath.Join(filepath.Dir(indexPath), asset)); err != nil {
+			t.Errorf("Lighthouse entry asset %s: %v", asset, err)
 		}
-		bundleCounts[extension]++
-		if !strings.Contains(string(indexHTML), "/lighthouse/assets/"+asset.Name()) {
-			t.Errorf("%s does not reference built asset %s", indexPath, asset.Name())
-		}
+		extensions[filepath.Ext(asset)] = true
 	}
-	for extension, count := range bundleCounts {
-		if count != 1 {
-			t.Errorf("built Lighthouse %s bundle count = %d, want 1", extension, count)
+	for _, extension := range []string{".js", ".css"} {
+		if !extensions[extension] {
+			t.Errorf("%s is missing a %s entry asset", indexPath, extension)
 		}
 	}
 }
