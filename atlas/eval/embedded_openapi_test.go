@@ -16,6 +16,10 @@ func TestChangedOpenAPIEmbeds(t *testing.T) {
 	for _, kind := range []string{"directory", "symlink", ""} {
 		changes = append(changes, ProjectChange{Path: "cmd/app/openapi.json", After: ProjectPathState{Kind: kind}})
 	}
+	for _, before := range []ProjectPathState{{Kind: "symlink"}, {Kind: "file", Mode: 0o600}} {
+		changes = append(changes, ProjectChange{Path: "cmd/app/openapi.json", Before: before, After: ProjectPathState{Kind: "file", Mode: 0o644}})
+	}
+	changes = append(changes, ProjectChange{Path: "cmd/app/openapi.json", After: ProjectPathState{Kind: "file", Mode: 0o755}})
 	got := changedOpenAPIEmbeds(commands, changes)
 	if len(got) != 2 || got[0].change != changes[0] || got[0].index != "build/openapi.json" || got[1].change != changes[1] || got[1].index != "build/admin/openapi.json" {
 		t.Fatalf("derived documents = %#v", got)

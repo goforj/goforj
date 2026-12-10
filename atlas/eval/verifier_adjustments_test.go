@@ -351,6 +351,10 @@ func TestCorrectedVerifierContractsPreserveBehaviorOverImplementationSpelling(t 
 	if route := contracts["add-named-app-route/v1"]; !slices.Contains(route.allowedChanges, "internal/audit/*.go") || !slices.Contains(route.allowedChanges, "internal/audits/*.go") {
 		t.Fatalf("route ownership does not accept singular and plural feature packages: %#v", route.allowedChanges)
 	}
+	adminDocument := ProjectChange{Path: "cmd/admin/openapi.json", After: ProjectPathState{Kind: "file", Mode: 0o644}}
+	if docs := changedOpenAPIEmbeds(contracts["add-named-app-route/v1"].commands, []ProjectChange{adminDocument}); len(docs) != 1 || docs[0].index != "build/admin/openapi.json" {
+		t.Fatalf("admin route verifier must regenerate its App's OpenAPI document: %v", docs)
+	}
 	if model := contracts["create-model/v1"]; !slices.Contains(model.allowedChanges, "internal/users/*.go") || !slices.Contains(model.sources[0].paths, "internal/users/*.go") {
 		t.Fatalf("model contract rejects a cohesive table package: %#v", model)
 	}

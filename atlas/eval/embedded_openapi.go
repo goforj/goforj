@@ -26,13 +26,21 @@ func changedOpenAPIEmbeds(commands []commandContract, changes []ProjectChange) [
 				continue
 			}
 			for _, change := range changes {
-				if change.Path == path.Join("cmd", app, "openapi.json") && change.After.Kind == "file" {
+				if change.Path == path.Join("cmd", app, "openapi.json") && generatedDocumentChange(change) {
 					documents = append(documents, embeddedOpenAPI{change: change, index: index})
 				}
 			}
 		}
 	}
 	return documents
+}
+
+// generatedDocumentChange accepts generated data while preserving the type and permissions of an existing document.
+func generatedDocumentChange(change ProjectChange) bool {
+	if change.After.Kind != "file" || change.After.Mode&0o111 != 0 {
+		return false
+	}
+	return change.Before.Kind == "" || (change.Before.Kind == "file" && change.Before.Mode == change.After.Mode)
 }
 
 // verifyOpenAPIEmbeds compares sealed candidate bytes with the index emitted during isolated regeneration.

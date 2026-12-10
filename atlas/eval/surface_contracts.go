@@ -144,7 +144,10 @@ func promotedSurfaceContracts() []surfaceContract {
 				{id: "admin-registration", paths: []string{"app/admin/routes.go", "app/admin/wire/inject_http_controllers_app.go"}, identifiers: []string{"NewController", "Routes"}},
 			},
 			forbiddenText: []textExclusion{{id: "default-app-unchanged", paths: []string{"app/routes.go"}, text: "/api/v1/audits"}},
-			commands:      append(standardSurfaceCommands(), commandContract{id: "admin-route-visible", arguments: []string{"forj", "admin", "route:list"}, contains: []string{"/api/v1/audits"}}),
+			commands: standardSurfaceCommandsWithBuilds(
+				[][]string{{"forj", "build"}, {"forj", "admin", "build"}},
+				commandContract{id: "admin-route-visible", arguments: []string{"forj", "admin", "route:list"}, contains: []string{"/api/v1/audits"}},
+			),
 		},
 		{
 			id:              "add-named-resource/v1",
