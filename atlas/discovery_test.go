@@ -1,3 +1,4 @@
+// Package atlas_test exercises Project discovery through the public Atlas API.
 package atlas_test
 
 import (

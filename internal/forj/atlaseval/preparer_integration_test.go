@@ -421,6 +421,7 @@ type majorSurfaceVerifierCase struct {
 	additional           []evaluationMutation
 	behavior             *evaluationBehaviorMutation
 	alternates           []evaluationFileMutation
+	reindexAlternate     bool
 	alternateRenames     []evaluationPathRename
 	disconnectedProvider string
 	unusedAppProvider    string
@@ -698,12 +699,13 @@ func TestRuntimeObservabilityVerifierCalibration(t *testing.T) {
 // TestBuildJSONAPIFeatureVerifierCalibration proves the complete API contract rejects lookup detached from request cancellation.
 func TestBuildJSONAPIFeatureVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
-		evaluation: "build-json-api-feature",
-		scenario:   "json-api-route",
-		path:       "internal/users/controller.go",
-		old:        "c.service.Find(ctx.Context(), ctx.Param(\"id\"))",
-		mutant:     "c.service.Find(context.Background(), ctx.Param(\"id\"))",
-		additional: []evaluationMutation{{old: `"errors"`, mutant: "\"context\"\n\t\"errors\""}},
+		evaluation:       "build-json-api-feature",
+		reindexAlternate: true,
+		scenario:         "json-api-route",
+		path:             "internal/users/controller.go",
+		old:              "c.service.Find(ctx.Context(), ctx.Param(\"id\"))",
+		mutant:           "c.service.Find(context.Background(), ctx.Param(\"id\"))",
+		additional:       []evaluationMutation{{old: `"errors"`, mutant: "\"context\"\n\t\"errors\""}},
 		alternates: []evaluationFileMutation{
 			{path: "internal/users/controller.go", old: "Show", replacement: "Get"},
 		},
@@ -1056,6 +1058,9 @@ func testMajorSurfaceVerifierCalibration(t *testing.T, test majorSurfaceVerifier
 	}
 	if len(test.alternates) > 0 {
 		originals := applyEvaluationAlternates(t, projectRoot, test.alternates)
+		if test.reindexAlternate {
+			rebuildCalibrationAPIIndex(t, projectRoot, forjExecutable, environment)
+		}
 		alternateChanges := evaluationProjectChanges(t, prepared.Result().ProjectRoot, projectRoot)
 		alternateResult, verifyErr := resolved.Verifier.Verify(t.Context(), eval.VerificationInput{ProjectRoot: projectRoot, Changes: alternateChanges})
 		if verifyErr != nil {
@@ -1065,6 +1070,9 @@ func testMajorSurfaceVerifierCalibration(t *testing.T, test majorSurfaceVerifier
 			t.Fatalf("alternate outcome = %#v; checks = %#v", alternateResult.FrameworkOutcome, alternateResult.Checks)
 		}
 		restoreEvaluationAlternates(t, originals)
+		if test.reindexAlternate {
+			rebuildCalibrationAPIIndex(t, projectRoot, forjExecutable, environment)
+		}
 	}
 	if len(test.alternateRenames) > 0 {
 		func() {
@@ -1284,6 +1292,17 @@ func verifyEvaluationBehaviorMutant(t *testing.T, verifier eval.Verifier, baseli
 	}
 	if result.FrameworkOutcome.Status != eval.EndpointFailed || !evaluationCheckFailed(result.Checks, mutation.wantFailed) {
 		t.Fatalf("behavior mutant outcome = %#v; checks = %#v; want %q to fail", result.FrameworkOutcome, result.Checks, mutation.wantFailed)
+	}
+}
+
+// rebuildCalibrationAPIIndex keeps the embedded operation IDs in sync when a valid fixture renames its route handler.
+func rebuildCalibrationAPIIndex(t *testing.T, root, forjExecutable string, environment []string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), forjExecutable, "build:api-index")
+	cmd.Dir = root
+	cmd.Env = environment
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("rebuild API index for alternate handler: %v\n%s", err, output)
 	}
 }
 
