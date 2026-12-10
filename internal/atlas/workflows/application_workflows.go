@@ -23,9 +23,25 @@ var applicationWorkflowDefinitions = map[string]applicationWorkflowDefinition{}
 var applicationChangePattern = regexp.MustCompile(`\b(add|create|implement|update|change|configure|bind|wire|inject|use|validate|normalize|preserve|distinguish|encrypt|decrypt|rotate|read|resolve|fetch|load|protect|reject|require|introduce|integrate|fix|repair|support|ensure|make|set up|look up|declare|harden|build|improve|send|notify|search|index|target|evaluate|enable|disable|roll out|instrument|increment|record|observe|measure)\b`)
 var applicationSurfacePattern = regexp.MustCompile(`\b(add|create|generate|introduce|expose)\s+(?:[a-z0-9_-]+\s+){0,4}(routes?|endpoints?|controllers?|jobs?|schedules?|commands?)\b`)
 
-// init makes explicit docs requests addressable without turning them into source work.
+// init registers documentation retrieval and database transaction workflows.
 func init() {
 	WorkflowDocsMap["goforj-read-docs"] = []DocReference{{Path: "developer-tools/wiring-recipes.md", Heading: "Quick Map"}}
+	registerApplicationWorkflow(applicationWorkflowDefinition{
+		id: "goforj-add-database-transaction", matches: isDatabaseTransactionTask, docsTopic: isDatabaseTransactionTask,
+		commands: []string{"{build}", "go test ./..."},
+		docs:     []DocReference{{Path: "data/transactions.md", Heading: "Verify Rollback"}, {Path: "data/transactions.md", Heading: "After Commit {#side-effects}"}},
+		steps: []PlanStep{
+			{Action: "inspect the App's database connections and the repositories that participate in the operation", Purpose: "confirm that each repository resolves its handle from the same connections and context"},
+			{Action: "call Connections.Transaction in the service and pass the callback context to each repository", Purpose: "commit or roll back the default-connection writes together"},
+			{Action: "exercise a successful commit and a failure after the first write against isolated SQLite connections", Purpose: "verify persisted state after the transaction returns"},
+		},
+	})
+
+}
+
+// isDatabaseTransactionTask distinguishes multi-write database workflows from schema generation.
+func isDatabaseTransactionTask(task string) bool {
+	return containsAny(task, "database transaction", "transaction across repositories", "transaction between repositories", "atomic account transfer")
 }
 
 // registerApplicationWorkflow installs immutable package-owned definitions before planning starts.

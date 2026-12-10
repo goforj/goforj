@@ -141,7 +141,7 @@ import (
 	"strings"
 	"testing"
 
-	appmail "example.com/invoiceeval/internal/mail"
+	appmail "example.com/invoiceeval/internal/resources/mail"
 )
 
 // atlasReceiptRepository provides invoice state without depending on a scenario fixture identity.
@@ -211,7 +211,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/scenarioapp/internal/storages"
+	"example.com/scenarioapp/internal/resources/storages"
 	"github.com/goforj/storage"
 )
 
@@ -581,7 +581,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"example.com/scenarioapp/internal/queues"
+	"example.com/scenarioapp/internal/resources/queues"
 	"example.com/scenarioapp/internal/users"
 	"github.com/goforj/queue"
 	"github.com/goforj/storage"
@@ -637,7 +637,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/scenarioapp/internal/queues"
+	"example.com/scenarioapp/internal/resources/queues"
 	"example.com/scenarioapp/internal/users"
 	"github.com/goforj/storage"
 	"github.com/goforj/storage/driver/memorystorage"

@@ -45,7 +45,7 @@ func TestRegisteredToolResults(t *testing.T) {
 			want: []string{`"workflow_id":"goforj-add-http-route"`, "forj marketplace make:controller"},
 		},
 		{tool: "registration-points", args: map[string]any{"app": "marketplace"}, want: []string{"app/marketplace/routes.go"}},
-		{tool: "validation-plan", args: map[string]any{"task": "add schedule"}, want: []string{"GOCACHE=/tmp/gocache", "schedule-list"}},
+		{tool: "validation-plan", args: map[string]any{"task": "add schedule"}, want: []string{"go test ./...", "schedule-list"}},
 		{tool: "wire-diagnostics", args: map[string]any{"output": "wire: no provider found for *users.Service"}, want: []string{"missing-provider"}},
 		{tool: "scenario-guide", args: map[string]any{"query": "job"}, want: []string{"scenarios/reports-generate-job.md"}},
 		{tool: "resource-inventory", want: []string{`"databases"`, `"routes"`, `"queues"`, `"frontend_kit":"vue"`}},
@@ -62,7 +62,7 @@ func TestRegisteredToolResults(t *testing.T) {
 		{
 			tool: "docs-section-pack",
 			args: map[string]any{"workflow_id": "goforj-add-http-route"},
-			want: []string{`"workflow_id":"goforj-add-http-route"`, "Where Routes Live", `"alignment"`},
+			want: []string{`"workflow_id":"goforj-add-http-route"`, "Register a Route {#follow-the-complete-users-route}", `"alignment"`},
 		},
 		{tool: "version-alignment", want: []string{`"project_goforj_version":"0.18.0"`, `"docs_version":"0.18.0"`, `"aligned":`}},
 		{tool: "workflow-scorecard", args: map[string]any{"capture_transcript": true}, want: []string{`"failed":0`, `"transcript"`}},
@@ -221,7 +221,7 @@ Dispatch durable reports:generate work from a users.created subscriber and proce
 					Title: "Routes",
 					Content: `# Routes
 
-## Where Routes Live
+## Register a Route {#follow-the-complete-users-route}
 
 Application route composition lives in app routes.
 `,
@@ -231,13 +231,13 @@ Application route composition lives in app routes.
 					Title: "Controllers",
 					Content: `# Controllers
 
-## Controller Shape
+## Generate a Controller
 
 Controllers translate HTTP into service calls.
 `,
 				},
 				{
-					Path:  "core/wiring-recipes.md",
+					Path:  "developer-tools/wiring-recipes.md",
 					Title: "Wiring Recipes",
 					Content: `# Wiring Recipes
 

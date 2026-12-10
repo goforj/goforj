@@ -24,7 +24,7 @@ func TestCatalogSearchPlanUsesAppResources(t *testing.T) {
 			command = "forj " + app + " generate --search"
 			schema = "app/" + app + "/search.go"
 		}
-		if !slices.Contains(result.Commands, command) || !slices.Contains(result.Files, schema) || !slices.Contains(result.Files, "internal/searches/accessors_gen.go") {
+		if !slices.Contains(result.Commands, command) || !slices.Contains(result.Files, schema) || !slices.Contains(result.Files, "internal/resources/searches/accessors_gen.go") {
 			t.Fatalf("resource plan: %#v", result)
 		}
 		for _, cmd := range result.Commands {
@@ -66,11 +66,12 @@ func TestCatalogSearchRoutingComposesHTTPAndRejectsLookupCues(t *testing.T) {
 // TestCatalogSearchDocsPackUsesResourceGuide verifies the MCP docs-pack surface chooses the new workflow sections.
 func TestCatalogSearchDocsPackUsesResourceGuide(t *testing.T) {
 	provider := docs.StaticProvider{Docs: []docs.Document{
+		{Path: "applications/search.md", Content: "## Provision and Query the Index\n\nUse the generated manager."},
 		{Path: "developer-tools/wiring-recipes.md", Content: "# Resources\n\n## Named Resource\n\nDeclare an App schema and provision explicitly.\n"},
 		{Path: "libraries/search.md", Content: "# Search\n\n## Quick Start {#quick-start}\n\nLexical search uses typed filters.\n"},
 	}}
 	pack, err := DocsSectionPack(context.Background(), provider, "", "add lexical search for a product catalog", 300)
-	if err != nil || pack.WorkflowID != "goforj-catalog-search" || len(pack.Sections) != 2 {
+	if err != nil || pack.WorkflowID != "goforj-catalog-search" || len(pack.Sections) != 3 {
 		t.Fatalf("docs pack: %#v, %v", pack, err)
 	}
 	for _, section := range pack.Sections {
@@ -101,7 +102,7 @@ func TestCatalogSearchUnknownSupportInspectsBeforeGeneration(t *testing.T) {
 
 // TestCatalogSearchOwnershipPreservesSchemaAndGeneratedBoundaries keeps agents from patching derived managers.
 func TestCatalogSearchOwnershipPreservesSchemaAndGeneratedBoundaries(t *testing.T) {
-	for _, path := range []string{"internal/searches/manager_gen.go", "internal/searches/accessors_gen.go"} {
+	for _, path := range []string{"internal/resources/searches/manager_gen.go", "internal/resources/searches/accessors_gen.go"} {
 		policy := FilePolicy(FilePolicyRequest{Path: path})
 		if policy.Editable || policy.ChangeThrough != "forj generate --search" {
 			t.Fatalf("generated ownership: %#v", policy)

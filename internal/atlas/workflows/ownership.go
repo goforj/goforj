@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/goforj/goforj/internal/atlas/project"
+	"github.com/goforj/goforj/internal/generate"
 )
 
 // FilePolicyRequest asks Atlas to classify a project path.
@@ -69,15 +70,12 @@ func FilePolicy(req FilePolicyRequest) FilePolicyResult {
 	appName, appScoped := appForPath(clean)
 	namedApp := appName != "" && appName != project.DefaultAppName
 	frontendKit := strings.TrimSpace(req.Project.FrontendKit)
+	if flag := resourceGeneratorFlag(clean); flag != "" {
+		return FilePolicyResult{Path: clean, Classification: "generated", PreferredAction: "regenerate", ChangeThrough: "forj generate --" + flag, Owner: "framework-generator", Reason: "Resource accessors and managers are generated from Project configuration."}
+	}
 	switch {
-	case clean == "internal/searches/manager_gen.go" || clean == "internal/searches/accessors_gen.go":
-		return FilePolicyResult{Path: clean, Classification: "generated", Editable: false, PreferredAction: "regenerate", ChangeThrough: "forj generate --search", Owner: "framework-generator", Reason: "Search managers and named accessors are derived from App resource configuration."}
 	case appScoped && strings.HasSuffix(clean, "/search.go"):
 		return FilePolicyResult{Path: clean, Classification: appScopedClassification(namedApp, "schema"), Editable: true, PreferredAction: "direct edit schema declarations", ChangeThrough: "SearchDefinitions() and explicit provisioning", App: appName, Owner: "app", Reason: "The owning App declares domain search schemas in Go; schema changes require an explicit rebuild policy."}
-	case strings.HasPrefix(clean, "internal/notifications/") && strings.HasSuffix(clean, "_gen.go"):
-		return FilePolicyResult{Path: clean, Classification: "generated", Editable: false, PreferredAction: "regenerate", ChangeThrough: "NOTIFICATION_* configuration and forj generate --notification", Owner: "framework-generator", Reason: "Sender managers and typed accessors are generated from the configured resource contract."}
-	case strings.HasPrefix(clean, "internal/features/") && strings.HasSuffix(clean, "_gen.go"):
-		return FilePolicyResult{Path: clean, Classification: "generated", Editable: false, PreferredAction: "regenerate", ChangeThrough: "FEATURE_* configuration and forj generate --feature", Owner: "framework-generator", Reason: "Evaluator managers and typed accessors are generated from the configured resource contract."}
 	case strings.HasSuffix(clean, "wire_gen.go"):
 		return FilePolicyResult{Path: clean, Classification: "generated", Editable: false, PreferredAction: "regenerate", ChangeThrough: "forj build", App: appName, Owner: "framework-generator", Reason: "Wire generated output must not be edited by hand.", Warnings: []string{"Fix provider sets, then regenerate with forj build."}}
 	case strings.Contains(clean, "/wire/") && strings.HasPrefix(clean, "app/"):
@@ -108,8 +106,10 @@ func FilePolicy(req FilePolicyRequest) FilePolicyResult {
 		}
 	case strings.HasPrefix(clean, "internal/"):
 		return FilePolicyResult{Path: clean, Classification: "user-owned-domain", Editable: true, PreferredAction: "direct edit", Owner: "user", Reason: "Business behavior belongs in cohesive packages under internal."}
+	case clean == "migrations/migration_catalog_gen.go" || (strings.HasPrefix(clean, "migrations/") && strings.HasSuffix(clean, "/migration_stream_gen.go")):
+		return FilePolicyResult{Path: clean, Classification: "generated", Editable: false, PreferredAction: "regenerate", ChangeThrough: "forj render", Owner: "framework-generator", Reason: "The renderer links compiled App and connection migration streams."}
 	case strings.HasPrefix(clean, "migrations/"):
-		return FilePolicyResult{Path: clean, Classification: "migration-owned", Editable: true, PreferredAction: "prefer forj make:migration", ChangeThrough: "forj make:migration when creating or removing migrations", Owner: "app", Reason: "Migration SQL is application-owned and should remain explicit."}
+		return FilePolicyResult{Path: clean, Classification: "migration-owned", Editable: true, PreferredAction: "prefer forj make:migration", ChangeThrough: "forj make:migration when creating or removing migrations", Owner: "app", Reason: "The Project owns its migration source."}
 	case clean == ".goforj.yml" || clean == ".goforj/atlas.json" || strings.HasPrefix(clean, ".env"):
 		return FilePolicyResult{Path: clean, Classification: "config-owned", Editable: true, PreferredAction: "direct edit", ChangeThrough: "configuration plus forj build when generated resources change", Owner: "project", Reason: "Configuration selects components, apps, drivers, agent settings, and named resources."}
 	case strings.HasPrefix(clean, "docs/"):
@@ -262,6 +262,31 @@ func firstNonEmptyString(values ...string) string {
 		if strings.TrimSpace(value) != "" {
 			return value
 		}
+	}
+	return ""
+}
+
+// resourceGeneratorFlag maps generator-owned files back to the command that publishes them.
+func resourceGeneratorFlag(path string) string {
+	switch path {
+	case generate.FeatureManagerPath, generate.FeatureAccessorsPath:
+		return "feature"
+	case generate.NotificationManagerPath, generate.NotificationAccessorsPath:
+		return "notification"
+	case generate.SearchManagerPath, generate.SearchAccessorsPath:
+		return "search"
+	case generate.CacheManagerPath, generate.CacheAccessorsPath:
+		return "cache"
+	case generate.QueueManagerPath, generate.QueueAccessorsPath:
+		return "queue"
+	case generate.StorageManagerPath, generate.StorageAccessorsPath:
+		return "storage"
+	case generate.MailManagerPath, generate.MailAccessorsPath:
+		return "mail"
+	case generate.EventsManagerPath, generate.EventsAccessorsPath:
+		return "events"
+	case generate.DatabaseConnectionsPath:
+		return "db"
 	}
 	return ""
 }

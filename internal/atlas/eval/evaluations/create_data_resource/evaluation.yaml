@@ -5,7 +5,7 @@ suite: core
 task_kind: scaffold
 project_scenario: create-photo-data-resource
 workflow: goforj-create-data-resource/v1
-verifier: create-data-resource/v1
+verifier: create-data-resource/v2
 limits:
   wall_time: 10m
   commands: 50

@@ -3,8 +3,6 @@ package eval
 import (
 	"context"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -91,53 +89,6 @@ func TestStandardProjectChecksRegeneratesEveryAppBeforeParityComparison(t *testi
 	}
 	if len(runner.commands) != 2 {
 		t.Fatalf("build commands = %#v, want both App builds before comparison", runner.commands)
-	}
-}
-
-// TestSQLCommentsOnlySeparatesEmptyMigrationIntentFromGeneratorCommentText verifies comment wording is not part of the migration outcome.
-func TestSQLCommentsOnlySeparatesEmptyMigrationIntentFromGeneratorCommentText(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		source string
-		want   bool
-	}{
-		{name: "alternate comments", source: "-- later invoice status work\n-- deliberately empty\n", want: true},
-		{name: "block comments", source: "/* later invoice status work */\n/* deliberately\nempty */\n", want: true},
-		{name: "empty", source: "\n", want: true},
-		{name: "unterminated block comment", source: "/* deliberately empty", want: false},
-		{name: "comment then mutation", source: "/* header */\nALTER TABLE invoices ADD status text;", want: false},
-		{name: "schema mutation", source: "CREATE TABLE invoices (id text);\n", want: false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := sqlCommentsOnly(test.source); got != test.want {
-				t.Fatalf("sqlCommentsOnly(%q) = %v, want %v", test.source, got, test.want)
-			}
-		})
-	}
-}
-
-// TestSQLChangesColumnAcceptsPortableMigrationForms proves the schema oracle checks the intended table and column rather than a generator's formatting.
-func TestSQLChangesColumnAcceptsPortableMigrationForms(t *testing.T) {
-	addStatus := sqlColumnChangeContract{table: "invoices", column: "status", add: true}
-	dropStatus := sqlColumnChangeContract{table: "invoices", column: "status"}
-	for _, test := range []struct {
-		name   string
-		source string
-		change sqlColumnChangeContract
-		want   bool
-	}{
-		{name: "add column", source: "ALTER TABLE invoices ADD COLUMN status TEXT;", change: addStatus, want: true},
-		{name: "add without column keyword", source: "ALTER TABLE \"invoices\" ADD IF NOT EXISTS `status` TEXT;", change: addStatus, want: true},
-		{name: "drop column", source: "ALTER TABLE [invoices] DROP COLUMN status;", change: dropStatus, want: true},
-		{name: "wrong column", source: "ALTER TABLE invoices ADD COLUMN state TEXT;", change: addStatus, want: false},
-		{name: "no operation", source: "SELECT 1;", change: addStatus, want: false},
-		{name: "comment decoy", source: "-- ALTER TABLE invoices ADD COLUMN status TEXT\nSELECT 1;", change: addStatus, want: false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := sqlChangesColumn(test.source, test.change); got != test.want {
-				t.Fatalf("sqlChangesColumn(%q) = %v, want %v", test.source, got, test.want)
-			}
-		})
 	}
 }
 
@@ -465,19 +416,13 @@ func TestSurfaceVerifierAcceptsEquivalentConcreteRepositoryReceivers(t *testing.
 	valid := `package accounts
 import "context"
 type Repository interface {
-	WithTransaction(context.Context, func(Repository) error) error
 	AdjustBalance(context.Context, string, int64) error
 }
-type repository struct{ db database }
-type database struct{}
-func (database) WithContext(context.Context) database { return database{} }
-func (database) Transaction(func(database) error) error { return nil }
-func (database) UpdateColumn(string, int64) error { return nil }
-func (value *repository) WithTransaction(ctx context.Context, callback func(Repository) error) error {
-	return value.db.WithContext(ctx).Transaction(func(transaction database) error { return callback(&repository{db: transaction}) })
-}
+type repository struct{ connections registry }
 func (value *repository) AdjustBalance(ctx context.Context, id string, amount int64) error {
-	return value.db.WithContext(ctx).UpdateColumn(id, amount)
+    db, err := value.connections.For(ctx).Default()
+    if err != nil { return err }
+    return db.UpdateColumn(id, amount)
 }
 `
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -486,23 +431,11 @@ func (value *repository) AdjustBalance(ctx context.Context, id string, amount in
 	if err := os.WriteFile(path, []byte(valid), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	contract := promotedSourceContract(t, "add-database-transaction/v1", "transaction-bound-repository")
+	contract := promotedSourceContract(t, "add-database-transaction/v2", "transaction-bound-repository")
 	if result := verifySurfaceSource(root, contract); result.Status != EndpointPassed {
 		t.Fatalf("private repository receiver = %#v", result)
 	}
-	explicit := strings.Replace(valid,
-		"func (database) Transaction(func(database) error) error { return nil }",
-		"func (database) Begin() database { return database{} }\nfunc (database) Commit() error { return nil }\nfunc (database) Rollback() error { return nil }", 1)
-	explicit = strings.Replace(explicit,
-		"return value.db.WithContext(ctx).Transaction(func(transaction database) error { return callback(&repository{db: transaction}) })",
-		"transaction := value.db.WithContext(ctx).Begin(); if err := callback(&repository{db: transaction}); err != nil { _ = transaction.Rollback(); return err }; return transaction.Commit()", 1)
-	if err := os.WriteFile(path, []byte(explicit), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if result := verifySurfaceSource(root, contract); result.Status != EndpointPassed {
-		t.Fatalf("explicit transaction lifecycle = %#v", result)
-	}
-	mutant := strings.Replace(valid, ".Transaction(func(transaction database) error", ".NotATransaction(func(transaction database) error", 1)
+	mutant := strings.Replace(valid, ".For(ctx)", "", 1)
 	if err := os.WriteFile(path, []byte(mutant), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -747,7 +680,7 @@ func TestPromotedSurfaceContractsOwnConventionalCompanionChanges(t *testing.T) {
 		},
 		{
 			name:     "repository injector",
-			contract: "add-database-transaction/v1",
+			contract: "add-database-transaction/v2",
 			changes:  []ProjectChange{{Path: "app/wire/inject_repositories_app.go", After: ProjectPathState{Kind: "file"}}},
 		},
 		{
@@ -787,7 +720,7 @@ func TestChooseStorageForFilesResolvesAttachmentsAtIOBoundary(t *testing.T) {
 import (
 	"context"
 
-	"example.test/internal/storages"
+	"example.test/internal/resources/storages"
 )
 
 type Attachment struct{ Path string }
@@ -835,7 +768,7 @@ func (service *AttachmentService) Read(ctx context.Context, path string) ([]byte
 import (
 	"context"
 
-	"example.test/internal/storages"
+	"example.test/internal/resources/storages"
 	"github.com/goforj/storage"
 )
 
@@ -1153,21 +1086,5 @@ func TestRunIsolatedCommandInstallsSupervisorFiles(t *testing.T) {
 	}
 	if got := string(runner.files["feature/atlas_eval_test.go"]); got != "package feature\n" {
 		t.Fatalf("supervisor file = %q", got)
-	}
-}
-
-// TestTransactionBehaviorProbeUsesGoForjSQLiteDriver keeps the generated oracle within the dependencies of a production-only GoForj Project.
-func TestTransactionBehaviorProbeUsesGoForjSQLiteDriver(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "transfer_transaction_probe_test.go", transferTransactionBehaviorProbe, parser.ImportsOnly)
-	if err != nil {
-		t.Fatalf("parse transaction probe: %v", err)
-	}
-	imports := make([]string, 0, len(file.Imports))
-	for _, spec := range file.Imports {
-		imports = append(imports, strings.Trim(spec.Path.Value, `"`))
-	}
-	want := []string{"context", "testing", "github.com/glebarez/sqlite", "gorm.io/gorm"}
-	if !slices.Equal(imports, want) {
-		t.Fatalf("transaction probe imports = %q, want %q", imports, want)
 	}
 }

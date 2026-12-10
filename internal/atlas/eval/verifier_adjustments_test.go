@@ -64,7 +64,7 @@ func TestNamedResourceProbeResolutionDoesNotMutateReviewedContract(t *testing.T)
 	contract := promotedContract(t, "add-named-cache/v1").commands[1]
 	first := t.TempDir()
 	writeVerifierFile(t, first, "app/cache.go", `package app
-import "example.test/internal/caches"
+import "example.test/internal/resources/caches"
 func NewProfileCache(manager *caches.Manager) any { return manager.Profiles() }
 `)
 	writeVerifierFile(t, first, "app/wire/inject_services_app.go", `package wire
@@ -84,7 +84,7 @@ var appSet = wire.NewSet(app.NewProfileCache)
 
 	second := t.TempDir()
 	writeVerifierFile(t, second, "internal/profiles/cache.go", `package profiles
-import "example.test/internal/caches"
+import "example.test/internal/resources/caches"
 func NewProfileCache(manager *caches.Manager) any { return manager.Profiles() }
 `)
 	writeVerifierFile(t, second, "app/wire/inject_services_app.go", `package wire
@@ -361,13 +361,13 @@ func TestCorrectedVerifierContractsPreserveBehaviorOverImplementationSpelling(t 
 	if mail := contracts["add-mail-workflow/v1"]; !slices.Contains(mail.qualityTestPatterns, "app/wire/*_test.go") {
 		t.Fatalf("mail contract rejects a focused App composition test: %#v", mail.qualityTestPatterns)
 	}
-	if storage := contracts["choose-storage-for-files/v1"]; !slices.Contains(storage.allowedChanges, "internal/storages/README.md") {
+	if storage := contracts["choose-storage-for-files/v1"]; !slices.Contains(storage.allowedChanges, "internal/resources/storages/README.md") {
 		t.Fatalf("storage contract rejects generated resource documentation: %#v", storage.allowedChanges)
 	}
 	if observability := contracts["runtime-observability/v1"]; !slices.Contains(observability.allowedChanges, "internal/inspects/README.md") {
 		t.Fatalf("observability contract rejects the operator documentation named by its prompt: %#v", observability.allowedChanges)
 	}
-	if transaction := contracts["add-database-transaction/v1"]; !slices.Contains(transaction.allowedChanges, "app/wire/app.go") || slices.Contains(transaction.sources[0].forbiddenCalls, "Background") {
+	if transaction := contracts["add-database-transaction/v2"]; !slices.Contains(transaction.allowedChanges, "app/wire/app.go") || slices.Contains(transaction.sources[0].forbiddenCalls, "Background") {
 		t.Fatalf("transaction contract rejects supported app wiring or nil-context normalization: %#v", transaction)
 	}
 	if resilient := contracts["add-resilient-job/v1"]; !slices.Contains(resilient.allowedChanges, "internal/users/repository.go") {
@@ -473,7 +473,7 @@ func TestNamedResourceProbesFollowWireConnectedPackages(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			root := t.TempDir()
 			wirePath := filepath.Join(root, "app", "wire", "inject_services_app.go")
-			writeVerifierFile(t, root, filepath.ToSlash(filepath.Join(test.directory, "boundary.go")), "package "+test.packageName+"\n\nimport \"project/internal/"+test.manager+"\"\n\nfunc "+test.provider+"(manager *"+test.manager+".Manager) any { return manager."+test.accessor+"() }\n")
+			writeVerifierFile(t, root, filepath.ToSlash(filepath.Join(test.directory, "boundary.go")), "package "+test.packageName+"\n\nimport \"project/internal/resources/"+test.manager+"\"\n\nfunc "+test.provider+"(manager *"+test.manager+".Manager) any { return manager."+test.accessor+"() }\n")
 			if err := os.MkdirAll(filepath.Dir(wirePath), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -741,7 +741,7 @@ type User struct{ Posts []Post }
 type UserRepo struct{}
 type PostRepo struct{}
 func (UserRepo) Relationships() []string { return []string{"Posts"} }
-func (UserRepo) WithContext() UserRepo { return UserRepo{} }
+func (UserRepo) Builder() UserRepo { return UserRepo{} }
 `)
 	writeVerifierFile(t, root, "app/wire/inject_repositories_app.go", `package wire
 func NewUserRepo() {}
@@ -771,7 +771,7 @@ type UserRepo struct{}
 
 func (UserRepo) TableName() string { return "users" }
 func (UserRepo) ByID() *User { return nil }
-func (UserRepo) WithContext() UserRepo { return UserRepo{} }
+func (UserRepo) Builder() UserRepo { return UserRepo{} }
 `)
 
 	result := verifySurfaceSource(root, promotedSourceContract(t, "create-model/v1", "model-shape"))

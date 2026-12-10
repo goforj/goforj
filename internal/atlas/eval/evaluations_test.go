@@ -77,7 +77,7 @@ func TestPromotedEvaluationPromptsDiscloseProbeContracts(t *testing.T) {
 		{
 			id: "add-database-transaction",
 			required: []string{
-				"internal/accounts/repository.go", "internal/accounts/service.go", "WithTransaction", "AdjustBalance", "Transfer(ctx, fromID, toID string, amount",
+				"internal/accounts/repository.go", "internal/accounts/service.go", "NewService(connections, NewRepository(connections))", "AdjustBalance", "Transfer(ctx, fromID, toID string, amount",
 			},
 		},
 		{

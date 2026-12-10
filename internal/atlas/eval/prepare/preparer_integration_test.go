@@ -412,7 +412,6 @@ func prepareInvoiceHTTPVerifierFixture(t *testing.T) invoiceHTTPVerifierFixture 
 
 // majorSurfaceVerifierCase binds one promoted contract to its executable golden Project and a targeted semantic defect.
 type majorSurfaceVerifierCase struct {
-	specDir              string
 	evaluation           string
 	scenario             string
 	path                 string
@@ -499,18 +498,12 @@ func TestAddJobVerifierCalibration(t *testing.T) {
 // TestAddMigrationVerifierCalibration proves the migration contract accepts formatting variants while rejecting the wrong schema effect.
 func TestAddMigrationVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
-		// The pinned Atlas verifier grades its original SQL-pair task.
-		specDir:    "testdata/sql-verifier",
 		evaluation: "add-migration",
 		scenario:   "invoice-status-migration",
-		path:       "migrations/*_add_status_to_invoices.up.sql",
-		old:        "status",
-		mutant:     "state",
-		alternates: []evaluationFileMutation{
-			{path: "migrations/*_add_status_to_invoices.up.sql", old: "ALTER TABLE invoices ADD COLUMN status TEXT NOT NULL DEFAULT 'open';", replacement: "ALTER TABLE \"invoices\" ADD IF NOT EXISTS `status` TEXT;"},
-			{path: "migrations/*_add_status_to_invoices.down.sql", old: "ALTER TABLE invoices DROP COLUMN status;", replacement: "ALTER TABLE [invoices] DROP status;"},
-		},
-		wantFailed: "migration-up",
+		path:       "migrations/app/default/*_add_status_to_invoices.go",
+		old:        `schema.Text("status")`,
+		mutant:     `schema.Text("state")`,
+		wantFailed: "migration-round-trip",
 	})
 }
 
@@ -560,7 +553,14 @@ func TestCreateModelVerifierCalibration(t *testing.T) {
 
 // TestCreateDataResourceVerifierCalibration proves schema-first generation, repository registration, and App-owned extension remain one contract.
 func TestCreateDataResourceVerifierCalibration(t *testing.T) {
-	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{evaluation: "create-data-resource", scenario: "create-photo-data-resource", path: "internal/photos/photo.go", old: "func (r *PhotoRepo) FindReady", mutant: "func (r *PhotoRepo) FindAvailable", wantFailed: "photo-model-repository"})
+	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{evaluation: "create-data-resource", scenario: "create-photo-data-resource", path: "internal/photos/photo.go", old: "func (r *PhotoRepo) FindReady", mutant: "func (r *PhotoRepo) FindAvailable", wantFailed: "photo-model-repository",
+		behavior: &evaluationBehaviorMutation{
+			path:       "migrations/app/default/2026_08_20_000001_create_photos.go",
+			old:        `schema.Timestamp("created_at")`,
+			mutant:     `schema.Timestamp("created_at").Nullable()`,
+			wantFailed: "migration-round-trip",
+		},
+	})
 }
 
 // TestModelRelationshipsVerifierCalibration proves the generated relationship remains attached to its schema key contract.
@@ -956,14 +956,14 @@ func TestAddDatabaseTransactionVerifierCalibration(t *testing.T) {
 		evaluation:  "add-database-transaction",
 		scenario:    "account-transfer-transaction",
 		path:        "internal/accounts/service.go",
-		old:         "service.accounts.WithTransaction(ctx,",
-		mutant:      "service.accounts.WithTransaction(context.Background(),",
+		old:         "service.connections.Transaction(ctx,",
+		mutant:      "service.connections.Transaction(context.Background(),",
 		wantFailed:  "atomic-transfer-service",
 		wantCompile: true,
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/accounts/service.go",
-			old:        "return accounts.AdjustBalance(ctx, toID, amountCents)",
-			mutant:     "return accounts.AdjustBalance(ctx, fromID, amountCents)",
+			old:        "return service.accounts.AdjustBalance(txCtx, toID, amountCents)",
+			mutant:     "return service.accounts.AdjustBalance(txCtx, fromID, amountCents)",
 			wantFailed: "transaction-behavior",
 		},
 	})
@@ -1036,7 +1036,7 @@ func testMajorSurfaceVerifierCalibration(t *testing.T, test majorSurfaceVerifier
 	}
 	t.Cleanup(func() { _ = prepared.Close(context.Background()) })
 	workRoot := t.TempDir()
-	if err := scenarios.Validate(scenarios.ValidateOptions{SpecDir: test.specDir, Logger: logger.NewAppLogger(), WorkDir: workRoot, Keep: true, IDs: []string{test.scenario}, ForjExec: forjExecutable, Environment: environment}); err != nil {
+	if err := scenarios.Validate(scenarios.ValidateOptions{Logger: logger.NewAppLogger(), WorkDir: workRoot, Keep: true, IDs: []string{test.scenario}, ForjExec: forjExecutable, Environment: environment}); err != nil {
 		t.Fatalf("build %s scenario: %v", test.scenario, err)
 	}
 	projectRoot := findEvaluationScenarioRoot(t, workRoot, test.scenario)

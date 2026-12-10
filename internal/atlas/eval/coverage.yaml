@@ -87,7 +87,7 @@ capabilities:
     evaluations: [model-relationships]
   - id: data.transactions
     area: data
-    summary: Keep a multi-write application operation atomic through a transaction-bound repository.
+    summary: Keep a multi-write application operation atomic through the shared database connections.
     tier: smoke
     evaluations: [add-database-transaction]
   - id: frontend.asset-build

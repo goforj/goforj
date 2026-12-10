@@ -373,7 +373,7 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 	workflowIDs := ClassifyAll(req.Task)
 	scope := makeScope(app)
 	steps := []ValidationStep{
-		{Command: "GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache go test ./...", Purpose: "run Go tests with repo cache policy", Required: true},
+		{Command: "go test ./...", Purpose: "run Project tests", Required: true},
 		{Command: "test -z \"$(gofmt -l $(find . -type f -name '*.go' -not -path './vendor/*'))\"", Purpose: "reject unformatted Go source before accepting the change", Required: true},
 		{Command: scope.build, Purpose: "refresh generated code, Wire, API index, and binary", Required: true},
 	}
@@ -424,22 +424,27 @@ func DiagnoseWire(output string) []WireDiagnostic {
 
 // ScenarioGuide returns verified scenario references relevant to a query.
 func ScenarioGuide(ctx context.Context, provider atlasdocs.Provider, query string) (ScenarioGuideResult, error) {
-	refs := workflowScenarioRefs(ClassifyAll(query))
-	if len(refs) > 0 {
-		return ScenarioGuideResult{Query: query, Scenarios: refs}, nil
-	}
-	results, err := atlasdocs.Search(ctx, provider, atlasdocs.SearchOptions{Query: "scenarios " + query, Limit: 5, TokenLimit: 40})
-	if err != nil {
-		return ScenarioGuideResult{}, err
-	}
-	refs = []DocReference{}
-	for _, result := range results {
-		if strings.HasPrefix(result.Path, "scenarios/") {
-			refs = append(refs, DocReference{Path: result.Path, Heading: result.Heading, Reason: result.Snippet})
+	workflowIDs := ClassifyAll(query)
+	var refs []DocReference
+	for _, ref := range workflowScenarioRefs(workflowIDs) {
+		_, found, err := atlasdocs.ReadSection(ctx, provider, ref.Path, ref.Heading, 1)
+		if err != nil {
+			return ScenarioGuideResult{}, err
+		}
+		if found {
+			refs = append(refs, ref)
 		}
 	}
 	if len(refs) == 0 {
-		refs = defaultScenarioRefs(query)
+		results, err := atlasdocs.Search(ctx, provider, atlasdocs.SearchOptions{Query: query, Limit: 5, TokenLimit: 40})
+		if err != nil {
+			return ScenarioGuideResult{}, err
+		}
+		for _, result := range results {
+			if strings.HasPrefix(result.Path, "scenarios/") || result.Path == "cookbook.md" {
+				refs = append(refs, DocReference{Path: result.Path, Heading: result.Heading, Reason: result.Snippet})
+			}
+		}
 	}
 	return ScenarioGuideResult{Query: query, Scenarios: refs}, nil
 }
@@ -573,9 +578,9 @@ func workflowFiles(workflowID string, layout layout) []string {
 		if !layout.searchConfirmed {
 			return []string{"internal/<domain>/service.go", "internal/<domain>/service_test.go"}
 		}
-		return []string{".goforj.yml", ".env", layout.composition + "/search.go", "internal/searches/manager_gen.go", "internal/searches/accessors_gen.go", "internal/<domain>/service.go", "internal/<domain>/service_test.go", layout.wire + "/inject_services_app.go"}
+		return []string{".goforj.yml", ".env", layout.composition + "/search.go", "internal/resources/searches/manager_gen.go", "internal/resources/searches/accessors_gen.go", "internal/<domain>/service.go", "internal/<domain>/service_test.go", layout.wire + "/inject_services_app.go"}
 	case "goforj-feature-rollouts":
-		return []string{".goforj.yml", ".env", "internal/features/manager_gen.go", "internal/features/accessors_gen.go", "internal/<domain>/service.go", "internal/<domain>/service_test.go", layout.wire + "/inject_services_app.go"}
+		return []string{".goforj.yml", ".env", "internal/resources/features/manager_gen.go", "internal/resources/features/accessors_gen.go", "internal/<domain>/service.go", "internal/<domain>/service_test.go", layout.wire + "/inject_services_app.go"}
 	case "goforj-add-http-route":
 		return []string{"internal/<domain>/controller.go", "internal/<domain>/service.go", "internal/<domain>/repository.go", layout.composition + "/routes.go", layout.wire + "/inject_http_controllers_app.go", layout.wire + "/inject_services_app.go", layout.wire + "/inject_repositories_app.go"}
 	case "goforj-add-app-command":
@@ -637,7 +642,7 @@ func workflowDocs(workflowID string) []DocReference {
 	if refs := WorkflowDocsMap[workflowID]; len(refs) > 0 {
 		return append([]DocReference(nil), refs...)
 	}
-	return []DocReference{{Path: "core/make-commands.md", Heading: "Command Map"}}
+	return []DocReference{{Path: "reference/make-commands.md", Heading: "Choose a Command or Workflow"}}
 }
 
 // workflowWarnings identifies mistakes relevant to the selected task.
@@ -671,25 +676,6 @@ func workflowWarnings(workflowID string) []string {
 	}
 }
 
-// defaultScenarioRefs maps a workflow to its executable scenario references.
-func defaultScenarioRefs(query string) []DocReference {
-	workflowID := Classify(query)
-	switch workflowID {
-	case "goforj-catalog-search", "goforj-feature-rollouts", "goforj-notification-delivery", "goforj-email-notifications":
-		return nil
-	case "goforj-add-job":
-		return []DocReference{{Path: "scenarios/reports-generate-job.md", Heading: "What You Will Build"}}
-	case "goforj-add-schedule":
-		return []DocReference{{Path: "scenarios/reports-daily-schedule.md", Heading: "What You Will Build"}}
-	case "goforj-add-data-resource":
-		return []DocReference{{Path: "scenarios/cached-user-profile.md", Heading: "What You Will Build"}, {Path: "scenarios/file-upload-storage.md", Heading: "What You Will Build"}}
-	case "goforj-debug-runtime":
-		return []DocReference{{Path: "scenarios/runtime-observability.md", Heading: "What You Will Observe"}}
-	default:
-		return []DocReference{{Path: "scenarios/json-api-route.md", Heading: "What You Will Build"}}
-	}
-}
-
 // workflowScenarioRefs returns verified scenarios in workflow order before fuzzy search can introduce unrelated results.
 func workflowScenarioRefs(workflowIDs []string) []DocReference {
 	refs := []DocReference{}
@@ -697,17 +683,17 @@ func workflowScenarioRefs(workflowIDs []string) []DocReference {
 		var candidates []DocReference
 		switch workflowID {
 		case "goforj-add-data-resource":
-			candidates = []DocReference{{Path: "scenarios/create-user-model.md", Heading: "What You Will Build"}, {Path: "scenarios/create-photo-data-resource.md", Heading: "Starting State"}, {Path: "scenarios/user-post-relationships.md", Heading: "What You Will Build"}}
+			candidates = []DocReference{{Path: "scenarios/create-user-model.md", Heading: "What You Will Build"}, {Path: "scenarios/create-photo-data-resource.md", Heading: "Starting State"}, {Path: "scenarios/user-post-relationships.md", Heading: "What You Will Build"}, {Path: "cookbook.md", Heading: "Data"}}
 		case "goforj-add-http-route":
-			candidates = []DocReference{{Path: "scenarios/json-api-route.md", Heading: "What You Will Build"}}
+			candidates = []DocReference{{Path: "scenarios/json-api-route.md", Heading: "What You Will Build"}, {Path: "cookbook.md", Heading: "HTTP"}}
 		case "goforj-add-job":
-			candidates = []DocReference{{Path: "scenarios/reports-generate-job.md", Heading: "What You Will Build"}}
+			candidates = []DocReference{{Path: "scenarios/reports-generate-job.md", Heading: "What You Will Build"}, {Path: "cookbook.md", Heading: "Background Work"}}
 		case "goforj-add-event-workflow":
-			candidates = []DocReference{{Path: "scenarios/users-created-event.md", Heading: "What You Will Build"}}
+			candidates = []DocReference{{Path: "scenarios/users-created-event.md", Heading: "What You Will Build"}, {Path: "cookbook.md", Heading: "Background Work"}}
 		case "goforj-add-schedule":
-			candidates = []DocReference{{Path: "scenarios/reports-daily-schedule.md", Heading: "What You Will Build"}}
+			candidates = []DocReference{{Path: "scenarios/reports-daily-schedule.md", Heading: "What You Will Build"}, {Path: "cookbook.md", Heading: "Background Work"}}
 		case "goforj-debug-runtime":
-			candidates = []DocReference{{Path: "scenarios/runtime-observability.md", Heading: "What You Will Observe"}}
+			candidates = []DocReference{{Path: "scenarios/runtime-observability.md", Heading: "What You Will Observe"}, {Path: "cookbook.md", Heading: "Operations"}}
 		}
 		for _, candidate := range candidates {
 			if !docRefsContain(refs, candidate.Path) {
@@ -857,8 +843,8 @@ func workflowSteps(workflowID string, scope appScope) []PlanStep {
 	}
 	if workflowID == "goforj-add-data-resource" {
 		return []PlanStep{
-			{WorkflowID: workflowID, Action: strings.Replace(scope.make, "*", "migration <name>", 1), Purpose: "create the connection-specific up/down migration pair"},
-			{WorkflowID: workflowID, Action: "edit the generated migration SQL", Purpose: "define a domain-native schema without unnecessary project-name prefixes"},
+			{WorkflowID: workflowID, Action: strings.Replace(scope.make, "*", "migration <name>", 1), Purpose: "create the Go migration for the App and connection"},
+			{WorkflowID: workflowID, Action: "implement Up and Down with schema.Editor", Purpose: "define a domain-native schema without unnecessary project-name prefixes"},
 			{WorkflowID: workflowID, Action: scope.command("migrate"), Purpose: "apply the schema before model introspection"},
 			{WorkflowID: workflowID, Action: "Atlas database-schema", Purpose: "inspect the applied table and confirm its columns"},
 			{WorkflowID: workflowID, Action: "declare relationships in .db-relationships.yaml when needed", Purpose: "make relationship generation explicit"},
@@ -916,7 +902,7 @@ func cloneMap(values map[string][]string) map[string][]string {
 
 // isFeatureRolloutTask recognizes evaluator and targeting concerns before generic feature development vocabulary.
 func isFeatureRolloutTask(task string) bool {
-	if containsAny(task, "feature flag", "feature-flag", "flag resource", "feature evaluator", "flag evaluator", "generate --feature", "internal/features", "feature_") {
+	if containsAny(task, "feature flag", "feature-flag", "flag resource", "feature evaluator", "flag evaluator", "generate --feature", "internal/resources/features", "feature_") {
 		return true
 	}
 	if strings.Contains(task, "feature resource") && !hasTaskWord(task, "frontend", "ui", "react", "vue") && !strings.Contains(task, "feature-local") {
