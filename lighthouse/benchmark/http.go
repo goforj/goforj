@@ -13,9 +13,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/goforj/lighthouse/internal/benchstat"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/lighthouse/internal/benchstat"
+	"goforj.dev/str/v3"
 )
 
 var (
@@ -223,7 +223,7 @@ func classifyHTTPError(err error) string {
 	if err == nil {
 		return "unknown"
 	}
-	msg := str.Of(err.Error()).Trim().ToLower().String()
+	msg := str.Of(err.Error()).TrimSpace().ToLower().String()
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(msg, "deadline exceeded") || strings.Contains(msg, "timeout"):
 		return "timeout"

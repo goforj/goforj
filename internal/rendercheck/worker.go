@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/project"
 )
 
 // renderWorkspaceFS isolates the destructive preparation checks that workers must report rather than ignore.
@@ -100,7 +100,7 @@ func (worker renderComboWorker) run(combo renderCombo) *renderComboFailure {
 	}
 	if repoRoot, err := os.Getwd(); err == nil {
 		if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err == nil {
-			cfg.Render.ModuleReplaces = map[string]string{"github.com/goforj/goforj": repoRoot}
+			cfg.Render.ModuleReplaces = map[string]string{"goforj.dev": repoRoot}
 		}
 	}
 

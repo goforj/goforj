@@ -3,7 +3,7 @@ package generate
 import (
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestNotificationAppResourceEnvironmentOwner protects only enabled managed settings and their longest App owner.

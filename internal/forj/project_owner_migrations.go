@@ -13,8 +13,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // eventSubscriberOwnerMigration describes one unambiguous legacy owner move.

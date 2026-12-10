@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
+	"goforj.dev/internal/testkit"
 )
 
 func TestInstallCmdWritesDefaultCodexFiles(t *testing.T) {

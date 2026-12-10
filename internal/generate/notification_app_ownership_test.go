@@ -76,7 +76,7 @@ func TestGeneratedNotificationResourceWordAppRuntime(t *testing.T) {
 	if _, err := generateNotificationFiles(input); err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationownership", []string{"github.com/goforj/notification", "github.com/goforj/env/v2"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationownership", []string{"goforj.dev/notification", "goforj.dev/env/v2"}, nil, nil))
 	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/ownership_test.go"), []byte(notificationOwnershipRuntimeTests), 0600); err != nil {
 		t.Fatal(err)
 	}

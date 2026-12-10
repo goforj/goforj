@@ -1,8 +1,8 @@
 package cacheview
 
 import (
-	"github.com/goforj/cache"
-	"github.com/goforj/goforj/project/resource"
+	"goforj.dev/cache"
+	"goforj.dev/project/resource"
 )
 
 // Manager supplies the cache instances selected by the App.

@@ -11,7 +11,7 @@ func hasProtectedInvoiceMount(file *ast.File) bool {
 	webPackage := ""
 	for _, spec := range file.Imports {
 		path, _ := strconv.Unquote(spec.Path.Value)
-		if path == "github.com/goforj/web" {
+		if path == "goforj.dev/web" {
 			webPackage = "web"
 			if spec.Name != nil {
 				webPackage = spec.Name.Name

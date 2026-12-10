@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
+	"goforj.dev/internal/testkit"
 )
 
 // TestRenderedAppTestkit verifies that an app owner can use the generated harnesses with plain Go tests.
@@ -31,7 +31,7 @@ func TestRenderedAppTestkit(t *testing.T) {
 		"--path="+dir, "--components=web_api,metrics", "--atlas=skip")
 	run(dir, forj, "make:app", "admin", "--components", "web-api,database-sqlite")
 	run(dir, "go", "test", "./internal/testing/...")
-	module, err := runAppTestkitCommand(t, dir, env, "go", "list", "-m", "-f", "{{if .Replace}}replaced{{else}}downloaded{{end}}", "github.com/goforj/goforj")
+	module, err := runAppTestkitCommand(t, dir, env, "go", "list", "-m", "-f", "{{if .Replace}}replaced{{else}}downloaded{{end}}", "goforj.dev")
 	if err != nil || strings.TrimSpace(module) != "downloaded" {
 		t.Fatalf("check generated Project framework module: %v\n%s", err, module)
 	}
@@ -48,7 +48,7 @@ var appHttpControllerSet = wire.NewSet(adminapp.NewReports)
 `)
 	writeAppTestkitFile(t, dir, "migrations/admin/default/2026_01_01_000001_reports.go",
 		`package migrations
-import "github.com/goforj/goforj/schema"
+import "goforj.dev/schema"
 // init includes the fixture in its connection stream.
 func init() { Migrations.Add(Reports{}) }
 type Reports struct{}
@@ -57,7 +57,7 @@ func (Reports) Down(s *schema.Editor) { s.DropTable("reports") }
 `)
 	writeAppTestkitFile(t, dir, "migrations/app/default/2026_01_01_000001_wrong_app.go",
 		`package migrations
-import "github.com/goforj/goforj/schema"
+import "goforj.dev/schema"
 // init includes the fixture in its connection stream.
 func init() { Migrations.Add(WrongApp{}) }
 type WrongApp struct{}
@@ -68,7 +68,7 @@ func (WrongApp) Down(s *schema.Editor) { s.DropTable("wrong_app") }
 	run(dir, "go", "test", "./...")
 	dependencies, err := runAppTestkitCommand(t, dir, env, "go", "list", "-deps", "./cmd/app", "./cmd/admin")
 	if err != nil || strings.Contains(dependencies, "example.com/app-testkit/internal/testhttp") ||
-		strings.Contains(dependencies, "github.com/goforj/goforj/testing/testhttp") ||
+		strings.Contains(dependencies, "goforj.dev/testing/testhttp") ||
 		strings.Contains(dependencies, "example.com/app-testkit/internal/testing/") {
 		t.Fatalf("check production dependencies: %v\n%s", err, dependencies)
 	}
@@ -162,7 +162,7 @@ func TestOwnerHealth(t *testing.T) {
 	run(dir, forj, "render")
 	for _, app := range []string{"app", "admin"} {
 		path := filepath.Join(dir, "internal", "testing", app, "app_generated.go")
-		assertProjectRendererFileContains(t, path, `"github.com/goforj/goforj/testing/testhttp"`)
+		assertProjectRendererFileContains(t, path, `"goforj.dev/testing/testhttp"`)
 	}
 	if _, err := os.Stat(local); !os.IsNotExist(err) {
 		t.Fatalf("render recreated the archived HTTP client: %v", err)

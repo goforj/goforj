@@ -23,7 +23,7 @@ The `forj` CLI creates the project structure and wires the components you select
 Requires Go 1.27 or newer. Make sure Go's binary directory is on your `PATH`.
 
 ```sh
-go install github.com/goforj/goforj/cmd/forj@latest
+go install goforj.dev/forj@latest
 forj --help
 ```
 

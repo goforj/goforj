@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/agents"
-	"github.com/goforj/goforj/internal/atlas/config"
-	atlasdocs "github.com/goforj/goforj/internal/atlas/docs"
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas/agents"
+	"goforj.dev/internal/atlas/config"
+	atlasdocs "goforj.dev/internal/atlas/docs"
+	"goforj.dev/internal/atlas/project"
 )
 
 func TestInstallerWritesAgentFilesAndConfig(t *testing.T) {

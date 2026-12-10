@@ -3,7 +3,7 @@ package forj
 import (
 	"os"
 
-	"github.com/goforj/goforj/internal/rendercheck"
+	"goforj.dev/internal/rendercheck"
 )
 
 // TestRendersCmd exposes generated-project render coverage through the framework CLI.

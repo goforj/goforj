@@ -2,7 +2,7 @@
 
 # Cache
 
-This app ships with a cache manager backed by `github.com/goforj/cache`.
+This app ships with a cache manager backed by `goforj.dev/cache`.
 
 The generated setup uses:
 
@@ -137,15 +137,15 @@ Then it generates cache config code that imports only the optional drivers enabl
 
 Examples:
 
-- memory-only apps pull only the root `github.com/goforj/cache` module
+- memory-only apps pull only the root `goforj.dev/cache` module
 - memory + file apps still use only the root cache module
-- apps that add Memcached pull `github.com/goforj/cache/driver/memcachedcache` only when needed
-- apps that add DynamoDB pull `github.com/goforj/cache/driver/dynamocache` only when needed
-- apps that add SQLite pull `github.com/goforj/cache/driver/sqlitecache` only when needed
-- apps that add Postgres pull `github.com/goforj/cache/driver/postgrescache` only when needed
-- apps that add MySQL pull `github.com/goforj/cache/driver/mysqlcache` only when needed
-- apps that add NATS pull `github.com/goforj/cache/driver/natscache` only when needed
-- apps that add Redis pull `github.com/goforj/cache/driver/rediscache` only when needed
+- apps that add Memcached pull `goforj.dev/cache/driver/memcachedcache` only when needed
+- apps that add DynamoDB pull `goforj.dev/cache/driver/dynamocache` only when needed
+- apps that add SQLite pull `goforj.dev/cache/driver/sqlitecache` only when needed
+- apps that add Postgres pull `goforj.dev/cache/driver/postgrescache` only when needed
+- apps that add MySQL pull `goforj.dev/cache/driver/mysqlcache` only when needed
+- apps that add NATS pull `goforj.dev/cache/driver/natscache` only when needed
+- apps that add Redis pull `goforj.dev/cache/driver/rediscache` only when needed
 
 If a runtime cache selects a driver that is not listed in `CACHE_SUPPORTED_DRIVERS`, generation fails fast with a validation error.
 

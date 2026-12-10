@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestValidateCacheRenderTransitionRejectsUnmarkedCleanupArtifact verifies owner edits cannot be mistaken for disposable Cache output.

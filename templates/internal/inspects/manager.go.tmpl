@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"{{.GoModuleName}}/internal/runtime"
@@ -689,7 +689,7 @@ func (m *Manager) RecordLog(ctx context.Context, event LogInspectEvent) {
 	recorder := RecorderFromContext(ctx)
 	inspectEvent := InspectEvent{
 		Kind:       EventKindLog,
-		Level:      str.Of(event.Level).Trim().ToLower().String(),
+		Level:      str.Of(event.Level).TrimSpace().ToLower().String(),
 		Message:    strings.TrimSpace(event.Message),
 		Attributes: event.Fields,
 	}
@@ -1320,7 +1320,7 @@ func normalizeStatus(status string, err error) string {
 	case err != nil:
 		return statusError
 	}
-	status = str.Of(status).Trim().ToLower().String()
+	status = str.Of(status).TrimSpace().ToLower().String()
 	switch status {
 	case statusOK, statusError, statusCanceled, statusRunning:
 		return status

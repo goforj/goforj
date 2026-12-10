@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	atlasproject "github.com/goforj/goforj/internal/atlas/project"
-	"github.com/goforj/goforj/project"
+	atlasproject "goforj.dev/internal/atlas/project"
+	"goforj.dev/project"
 )
 
 // TestMetricsMetadataKeepsJobsProjectionAppLocal verifies Jobs counters are advertised only for participating Apps.

@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 {{- if .Components.Metrics }}
 {{- if not .Fingerprint.LocalSQL }}
-	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"github.com/goforj/goforj/fingerprint"
+	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"goforj.dev/fingerprint"
 {{- end }}
 	"{{.GoModuleName}}/internal/metrics"
 	"{{.GoModuleName}}/internal/inspects"
-	gmetrics "github.com/goforj/metrics"
+	gmetrics "goforj.dev/metrics"
 	gormLogger "gorm.io/gorm/logger"
 {{- end }}
 	"gorm.io/gorm"

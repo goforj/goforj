@@ -22,11 +22,11 @@ import (
 
 	"github.com/pmezard/go-difflib/difflib"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/projectupgrade"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/projectupgrade"
+	"goforj.dev/project"
 	"golang.org/x/mod/modfile"
 )
 

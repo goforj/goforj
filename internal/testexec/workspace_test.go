@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testexec"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testexec"
 )
 
 const (

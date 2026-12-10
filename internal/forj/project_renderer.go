@@ -19,26 +19,26 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
 	"charm.land/lipgloss/v2"
-	"github.com/goforj/console"
-	"github.com/goforj/crypt"
-	"github.com/goforj/goforj/internal/commanddiag"
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/devservices"
-	"github.com/goforj/goforj/internal/envcontract"
-	"github.com/goforj/goforj/internal/envfile"
+	"goforj.dev/console"
+	"goforj.dev/crypt"
+	"goforj.dev/internal/commanddiag"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/devservices"
+	"goforj.dev/internal/envcontract"
+	"goforj.dev/internal/envfile"
 
-	"github.com/goforj/goforj/internal/atlas/install"
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/schema/migrationfile"
-	"github.com/goforj/goforj/templates"
+	"goforj.dev/internal/atlas/install"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
+	"goforj.dev/schema/migrationfile"
+	"goforj.dev/templates"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
@@ -1445,7 +1445,7 @@ func (p *ProjectRenderer) requiresFrameworkUpgrade() (bool, error) {
 	if err != nil {
 		return false, p.workspace.logicalError(err)
 	}
-	pending, _, err := coreModulesNeedingSync(path, []string{"github.com/goforj/goforj@" + coredeps.FrameworkModuleMinimum})
+	pending, _, err := coreModulesNeedingSync(path, []string{"goforj.dev@" + coredeps.FrameworkModuleMinimum})
 	return len(pending) != 0, p.workspace.logicalError(err)
 }
 
@@ -2322,7 +2322,7 @@ func isEnvSectionHeader(line string, appName string) bool {
 	if !strings.HasPrefix(trimmed, "#") {
 		return false
 	}
-	title := str.Of(trimmed).TrimPrefix("#").Trim().String()
+	title := str.Of(trimmed).TrimPrefix("#").TrimSpace().String()
 	return strings.EqualFold(title, envSectionTitle(appName)) || strings.EqualFold(title, appName)
 }
 
@@ -2423,14 +2423,14 @@ func appendDriver(value string, driver string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, part := range strings.Split(value, ",") {
-		normalized := str.Of(part).Trim().ToLower().String()
+		normalized := str.Of(part).TrimSpace().ToLower().String()
 		if normalized == "" || seen[normalized] {
 			continue
 		}
 		seen[normalized] = true
 		out = append(out, normalized)
 	}
-	driver = str.Of(driver).Trim().ToLower().String()
+	driver = str.Of(driver).TrimSpace().ToLower().String()
 	if driver != "" && !seen[driver] {
 		out = append(out, driver)
 	}

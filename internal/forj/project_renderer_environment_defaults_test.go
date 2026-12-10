@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestEnsureEnvironmentDefaultsIgnoresCommentedAndSimilarKeys verifies only active exact dotenv assignments satisfy required defaults.

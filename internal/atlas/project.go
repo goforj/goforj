@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	atlasproject "github.com/goforj/goforj/internal/atlas/project"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	atlasproject "goforj.dev/internal/atlas/project"
+	"goforj.dev/project"
+	"goforj.dev/version"
 	"gopkg.in/yaml.v3"
 )
 

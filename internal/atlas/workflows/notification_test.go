@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/docs"
+	"goforj.dev/internal/atlas/docs"
 )
 
 // TestNotificationPlanPreservesAcceptanceBoundaries keeps senders separate from generated jobs.

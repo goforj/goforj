@@ -10,7 +10,7 @@ import (
 
 	"{{.GoModuleName}}/internal/metrics"
 	"{{.GoModuleName}}/internal/inspects"
-	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"github.com/goforj/goforj/fingerprint"
+	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"goforj.dev/fingerprint"
 	"gorm.io/gorm"
 	gormLogger "gorm.io/gorm/logger"
 )

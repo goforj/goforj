@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/logger"
 	"io"
 	"os"
 	"regexp"

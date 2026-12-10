@@ -10,9 +10,9 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/internal/projectlayout"
+	"goforj.dev/internal/projectlayout"
 )
 
 // dbTemplateData keeps manifest, import, and accessor decisions together so emitted database source stays internally consistent.
@@ -116,7 +116,7 @@ func discoverDBConnectionNames(input generationInput) []string {
 	names := discoverPrimitiveChildNames(input, "DB", dbRootKeys)
 	out := make([]string, 0, len(names))
 	for _, name := range names {
-		normalized := str.Of(name).Trim().ToLower().String()
+		normalized := str.Of(name).TrimSpace().ToLower().String()
 		if normalized == "" || normalized == "root" || dbHelperConnectionName(normalized) {
 			continue
 		}
@@ -128,7 +128,7 @@ func discoverDBConnectionNames(input generationInput) []string {
 
 // dbHelperConnectionName skips driver-specific helper keys such as DB_SQLITE_DATABASE.
 func dbHelperConnectionName(name string) bool {
-	switch str.Of(name).ToLower().Trim().String() {
+	switch str.Of(name).ToLower().TrimSpace().String() {
 	case "mysql", "postgres", "postgresql", "sqlite", "sqlite3":
 		return true
 	default:
@@ -174,7 +174,7 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 		compiled[driver] = struct{}{}
 		recordDBDriver(drivers, driver)
 	}
-	rootDriver := str.Of(input.environment.Get("DB_DRIVER", "sqlite")).Trim().ToLower().String()
+	rootDriver := str.Of(input.environment.Get("DB_DRIVER", "sqlite")).TrimSpace().ToLower().String()
 	if rootDriver == "" {
 		rootDriver = "sqlite"
 	}
@@ -186,7 +186,7 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 	}
 	for _, name := range names {
 		prefix := "DB_" + str.Of(name).Snake().ToUpper().String()
-		driver := str.Of(input.environment.Get(prefix+"_DRIVER", "")).Trim().ToLower().String()
+		driver := str.Of(input.environment.Get(prefix+"_DRIVER", "")).TrimSpace().ToLower().String()
 		if driver == "" {
 			continue
 		}
@@ -196,11 +196,11 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 		})
 	}
 	activeDrivers = append(activeDrivers, appPrefixedActiveDrivers(input, "DB", "sqlite", true)...)
-	rawSupported := str.Of(input.environment.Get("DB_SUPPORTED_DRIVERS", "")).Trim().ToLower().String()
+	rawSupported := str.Of(input.environment.Get("DB_SUPPORTED_DRIVERS", "")).TrimSpace().ToLower().String()
 	if rawSupported != "" {
 		supportedCount := 0
 		for _, part := range strings.Split(rawSupported, ",") {
-			driver := str.Of(part).Trim().ToLower().String()
+			driver := str.Of(part).TrimSpace().ToLower().String()
 			if driver == "" {
 				continue
 			}
@@ -236,7 +236,7 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 
 // canonicalDBDriver normalizes accepted compatibility aliases to the generated manifest name.
 func canonicalDBDriver(driver string) string {
-	switch str.Of(driver).ToLower().Trim().String() {
+	switch str.Of(driver).ToLower().TrimSpace().String() {
 	case "mariadb":
 		return "mysql"
 	case "postgresql":
@@ -244,7 +244,7 @@ func canonicalDBDriver(driver string) string {
 	case "sqlite3":
 		return "sqlite"
 	default:
-		return str.Of(driver).ToLower().Trim().String()
+		return str.Of(driver).ToLower().TrimSpace().String()
 	}
 }
 
@@ -294,7 +294,7 @@ import (
 	"fmt"
 	"strings"
 	{{- if .Drivers }}
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 	{{- range .Drivers }}
 	"{{ .ImportPath }}"
 	{{- end }}
@@ -362,7 +362,7 @@ func (c *Connections) readinessCheck(ctx context.Context, name string) error {
 
 // openDialector rejects drivers outside the generated manifest before GORM initializes a connection.
 func openDialector(driver, dsn string) (gorm.Dialector, error) {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = str.Of(driver).ToLower().TrimSpace().String()
 	if !databaseDriverCompiled(driver) {
 		return nil, fmt.Errorf("database: active driver %q is not built in; compiled choices: %s; run forj generate --db after updating DB_SUPPORTED_DRIVERS", driver, strings.Join(compiledDatabaseDrivers, ", "))
 	}

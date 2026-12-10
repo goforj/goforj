@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 // legacyJobProvider describes one constructor whose generated job convention exposes a matching handler and type name.

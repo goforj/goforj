@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/logger"
 )
 
 const (

@@ -14,10 +14,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/storage"
-	"github.com/goforj/storage/driver/localstorage"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/storage"
+	"goforj.dev/storage/driver/localstorage"
+	"goforj.dev/str/v3"
 )
 
 const defaultDiskName storage.DiskName = "default"
@@ -256,7 +256,7 @@ func loadDisksFromEnv(storageScope env.Scope) (map[storage.DiskName]storage.Driv
 	disks[defaultDiskName] = defaultCfg
 
 	for _, child := range storageScope.ChildNames(storageRootKeys) {
-		name := storage.DiskName(str.Of(child).Trim().ToLower().String())
+		name := storage.DiskName(str.Of(child).TrimSpace().ToLower().String())
 		cfg, err := buildDiskConfig(name, storageScope.Child(child))
 		if err != nil {
 			return nil, err
@@ -367,7 +367,7 @@ func isOptionalStorageDiskError(err error) bool {
 
 // storageDriverNameFromScope normalizes driver labels shared by diagnostics and operation observers.
 func storageDriverNameFromScope(scope env.Scope) string {
-	driver := str.Of(scope.Get("DRIVER", driverLocal)).Trim().ToLower().String()
+	driver := str.Of(scope.Get("DRIVER", driverLocal)).TrimSpace().ToLower().String()
 	if driver == "" {
 		return driverLocal
 	}
@@ -378,7 +378,7 @@ func storageDriverNameFromScope(scope env.Scope) string {
 // The local driver is always compiled; optional drivers come from STORAGE_SUPPORTED_DRIVERS,
 // falling back to active root and named Storage scopes when that list is unset.
 func buildDiskConfig(name storage.DiskName, scope env.Scope) (storage.DriverConfig, error) {
-	driver := str.Of(scope.Get("DRIVER", driverLocal)).Trim().ToLower().String()
+	driver := str.Of(scope.Get("DRIVER", driverLocal)).TrimSpace().ToLower().String()
 	if driver == "" {
 		driver = driverLocal
 	}

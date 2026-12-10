@@ -49,7 +49,7 @@ def main():
             if target.exists() and target.read_bytes() != fixture.read_bytes():
                 raise RuntimeError(f'refusing to overwrite a different fixture: {target}')
             target.write_bytes(fixture.read_bytes())
-            result['modules'][label] = command(['go', 'list', '-m', 'github.com/goforj/web'], project, environment).strip()
+            result['modules'][label] = command(['go', 'list', '-m', 'goforj.dev/web'], project, environment).strip()
             command(['go', 'test', '-c', '-o', str(Path(binaries) / label), './internal/http'], project, environment)
         for sample in range(args.runs):
             for label in (['base', 'candidate'] if sample % 2 == 0 else ['candidate', 'base']):

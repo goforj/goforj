@@ -1,8 +1,8 @@
 package storageview
 
 import (
-	"github.com/goforj/goforj/project/resource"
-	"github.com/goforj/storage"
+	"goforj.dev/project/resource"
+	"goforj.dev/storage"
 )
 
 // Manager supplies the storage instances selected by the App.

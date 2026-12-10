@@ -3,8 +3,8 @@ package mcp
 import (
 	"context"
 
-	atlasdocs "github.com/goforj/goforj/internal/atlas/docs"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
+	atlasdocs "goforj.dev/internal/atlas/docs"
 )
 
 // searchDocs runs bounded section-aware docs search.

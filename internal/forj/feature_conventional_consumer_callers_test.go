@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestProjectDescribeConventionalResourceNamedApps includes filesystem App ownership in service discovery.

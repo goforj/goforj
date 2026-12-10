@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 func TestMakeAppCmdCreatesNamedApp(t *testing.T) {
@@ -982,7 +982,7 @@ func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := coredeps.MustVersionFor("github.com/goforj/goforj")
+	target := coredeps.MustVersionFor("goforj.dev")
 	for _, tc := range []struct {
 		name       string
 		version    string
@@ -1001,8 +1001,8 @@ func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
 				t.Fatal(err)
 			}
 			// Only the target version uses the checkout, so the old requirement still needs an upgrade.
-			manifest := "module example.com/store\n\ngo 1.26.0\n\nrequire github.com/goforj/goforj " + tc.version +
-				"\nreplace github.com/goforj/goforj " + target + " => " + strconv.Quote(filepath.ToSlash(repository)) + "\n"
+			manifest := "module example.com/store\n\ngo 1.26.0\n\nrequire goforj.dev " + tc.version +
+				"\nreplace goforj.dev " + target + " => " + strconv.Quote(filepath.ToSlash(repository)) + "\n"
 			writeMakeAppTestFile(t, "go.mod", manifest)
 			if tc.legacyRoot {
 				writeMakeAppTestFile(t, filepath.Join("app", "root_cmd.go"), "package app\nimport _ \"example.com/store/internal/makecmd\"\n")
@@ -1022,7 +1022,7 @@ func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := state.requires["github.com/goforj/goforj"]; got != target {
+			if got := state.requires["goforj.dev"]; got != target {
 				t.Fatalf("framework requirement = %s, want %s", got, target)
 			}
 			assertProjectRendererFileContains(t, filepath.Join("app", "admin", "make_commands.go"), "makecmd.NewModelCmd(db.DefaultSQL)")

@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedDefaultLaunchUsesEachAppsRuntimeCapability proves mixed App binaries keep independent no-argument behavior.

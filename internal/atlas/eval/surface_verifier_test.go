@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas"
-	"github.com/goforj/goforj/internal/atlas/guidelines"
+	"goforj.dev/internal/atlas"
+	"goforj.dev/internal/atlas/guidelines"
 )
 
 // TestWireOutputParityRequiresAuthoritativeRegeneration verifies generated output is compared only inside a disposable verifier clone.
@@ -774,7 +774,7 @@ import (
 	"context"
 
 	"example.test/internal/resources/storages"
-	"github.com/goforj/storage"
+	"goforj.dev/storage"
 )
 
 type Attachment struct{ Path string }

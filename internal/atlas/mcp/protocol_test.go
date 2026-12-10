@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/docs"
+	"goforj.dev/internal/atlas/docs"
 )
 
 // TestStdioProtocolToolDiscoveryAndCriticalCalls exercises workflow and docs routing over the real stdio protocol.

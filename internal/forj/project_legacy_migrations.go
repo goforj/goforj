@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // cleanupLegacyGeneratedFiles removes obsolete framework-owned artifacts while preserving App-owned source.

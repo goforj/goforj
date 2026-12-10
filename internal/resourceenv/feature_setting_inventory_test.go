@@ -7,10 +7,10 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
 	"github.com/joho/godotenv"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 )
 
 // TestFeatureSettingConsumerInventory matches generation for evaluators declared without a driver override.

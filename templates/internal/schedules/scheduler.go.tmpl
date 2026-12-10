@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/go-co-op/gocron/v2"
-	"github.com/goforj/scheduler/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/scheduler/v2"
+	"goforj.dev/str/v3"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -177,7 +177,7 @@ func schedulerCommandEnv(base []string) []string {
 	for _, entry := range base {
 		switch {
 		case strings.HasPrefix(entry, "APP_LOG_PREFIX="):
-			logPrefix = str.Of(entry).TrimPrefix("APP_LOG_PREFIX=").Trim().String()
+			logPrefix = str.Of(entry).TrimPrefix("APP_LOG_PREFIX=").TrimSpace().String()
 		case strings.HasPrefix(entry, "FORJ_SUBPROCESS="):
 		case strings.HasPrefix(entry, "FORJ_COMMAND_ORIGIN="):
 		default:

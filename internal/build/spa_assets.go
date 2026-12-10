@@ -9,9 +9,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/appassets"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/project"
 )
 
 const (

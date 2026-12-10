@@ -212,7 +212,7 @@ import (
 	"testing"
 
 	"example.com/scenarioapp/internal/resources/storages"
-	"github.com/goforj/storage"
+	"goforj.dev/storage"
 )
 
 // atlasUploadStorage records the context-bound write without selecting a storage driver the scenario did not declare.
@@ -336,7 +336,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/goforj/web/webtest"
+	"goforj.dev/web/webtest"
 )
 
 // TestAtlasJSONAPIFeatureBehavior proves the registered HTTP route returns the requested user and rejects invalid identities.
@@ -540,9 +540,9 @@ import (
 
 	"example.com/scenarioapp/internal/resources/queues"
 	"example.com/scenarioapp/internal/users"
-	"github.com/goforj/queue"
-	"github.com/goforj/storage"
-	"github.com/goforj/storage/driver/memorystorage"
+	"goforj.dev/queue"
+	"goforj.dev/storage"
+	"goforj.dev/storage/driver/memorystorage"
 )
 
 // TestAtlasEventFollowupJobBehavior proves an ID-only payload reloads current state before writing the report.
@@ -596,8 +596,8 @@ import (
 
 	"example.com/scenarioapp/internal/resources/queues"
 	"example.com/scenarioapp/internal/users"
-	"github.com/goforj/storage"
-	"github.com/goforj/storage/driver/memorystorage"
+	"goforj.dev/storage"
+	"goforj.dev/storage/driver/memorystorage"
 )
 
 // atlasReportQueuer captures the original reviewed job boundary.

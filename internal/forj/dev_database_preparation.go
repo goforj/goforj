@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/goforj/execx"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 const devDatabaseTimeout = 30 * time.Second

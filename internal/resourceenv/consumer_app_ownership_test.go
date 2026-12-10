@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestConsumersCrossFamilyAppOwnership prevents resource-like App names from creating default or sibling named connections.

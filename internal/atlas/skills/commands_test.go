@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
+	"goforj.dev/internal/testkit"
 )
 
 func TestListSkillsIncludesMakeCommands(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/makecmd/internal/makertest"
+	"goforj.dev/makecmd/internal/makertest"
 )
 
 func TestMigrationCmdRemoveDeletesMatchingMigrationFiles(t *testing.T) {

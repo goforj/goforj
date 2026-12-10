@@ -3,7 +3,7 @@ package generate
 import (
 	"slices"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // BaselineDrivers shares the generators' always-available providers with configuration tooling.

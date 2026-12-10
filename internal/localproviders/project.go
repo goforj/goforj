@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/generate"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 // Resource identifies an editable root or named resource within an App.

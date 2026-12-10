@@ -9,8 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // renderOpenAPI limits an upgrade to documentation handlers, their tests, and the existing server registration.

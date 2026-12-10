@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"text/template"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // modelIntegrationFixtures exercise the App's actual database provider only inside temporary integration Projects.

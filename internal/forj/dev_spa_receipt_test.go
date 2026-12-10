@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goforj/goforj/internal/appassets"
-	"github.com/goforj/goforj/internal/devwatch"
+	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/devwatch"
 )
 
 // TestRecordDevSPABuildSharesSuccessfulOutputWithForjBuild verifies dev and build use the same freshness receipt.

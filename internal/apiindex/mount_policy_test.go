@@ -26,7 +26,7 @@ func TestReturnedMountUses(t *testing.T) {
 		{group + "if enabled { protected.Mount(users.Routes()) }; return routes.Groups()", "auth.RequireAuth", false},
 		{"var routes fake.RouteMap; routes.Mount(users.Routes()); return routes.Groups()", "users.Routes", false},
 	} {
-		file, err := parser.ParseFile(token.NewFileSet(), "routes.go", "package app\nimport w \"github.com/goforj/web\"\nfunc ProvideRoutes() []w.RouteGroup {"+tt.body+"}", 0)
+		file, err := parser.ParseFile(token.NewFileSet(), "routes.go", "package app\nimport w \"goforj.dev/web\"\nfunc ProvideRoutes() []w.RouteGroup {"+tt.body+"}", 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,7 +40,7 @@ func TestReturnedMountUses(t *testing.T) {
 // TestGeneratedRoutePoliciesLegacyProvider preserves controller evidence from older App layouts.
 func TestGeneratedRoutePoliciesLegacyProvider(t *testing.T) {
 	const source = `package app
-import ("example.com/app/internal/auth"; "github.com/goforj/web")
+import ("example.com/app/internal/auth"; "goforj.dev/web")
 func ProvideRoutes(authService *auth.Service) []web.RouteGroup {
 	var routes web.RouteMap
 	api := routes.Group("/api/v1")

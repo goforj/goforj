@@ -5,8 +5,8 @@ import (
 	"regexp"
 	"strings"
 
-	atlasdocs "github.com/goforj/goforj/internal/atlas/docs"
-	"github.com/goforj/goforj/internal/atlas/project"
+	atlasdocs "goforj.dev/internal/atlas/docs"
+	"goforj.dev/internal/atlas/project"
 )
 
 // WorkflowDocsMap maps workflow ids to the docs sections agents should read first.

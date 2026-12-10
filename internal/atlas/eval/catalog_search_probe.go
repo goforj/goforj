@@ -8,7 +8,7 @@ import (
  "testing"
  "path/filepath"
 
- "github.com/goforj/search"
+ "goforj.dev/search"
  "example.com/invoiceeval/internal/resources/searches"
 )
 
@@ -91,7 +91,7 @@ const catalogSearchManagerProbe = `// Package searches composes App-owned lexica
 package searches
 import (
  "fmt"
- "github.com/goforj/search"
+ "goforj.dev/search"
 )
 // AtlasEvalWrapIndex instruments only the supervisor's sealed clone while preserving actual backend ownership.
 func AtlasEvalWrapIndex(manager *Manager, name string, wrap func(search.Backend) search.Backend) error {

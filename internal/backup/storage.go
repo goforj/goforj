@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/storage/storagecore"
 	"github.com/klauspost/compress/zstd"
+	"goforj.dev/storage/storagecore"
 )
 
 // storageArchiveMaxEntries prevents archives from creating an unbounded number of filesystem objects.

@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/localproviders"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/localproviders"
+	"goforj.dev/project"
 )
 
 // LocalProvidersCmd switches project resources to local providers with one private restore point.

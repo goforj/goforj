@@ -11,10 +11,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/goforj/goforj/internal/atlas/eval"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/scenarios"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/atlas/eval"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/scenarios"
+	"goforj.dev/project"
 )
 
 // ErrPreparationCachePoisoned identifies a failed shared-base eviction that makes further preparation unsafe for this command.

@@ -50,7 +50,7 @@ steps:
         import (
                 "context"
                 "fmt"
-                "github.com/goforj/search"
+                "goforj.dev/search"
                 "example.com/invoiceeval/internal/resources/searches"
         )
 
@@ -99,7 +99,7 @@ steps:
         import (
                 "context"
                 "example.com/invoiceeval/internal/resources/searches"
-                "github.com/goforj/search"
+                "goforj.dev/search"
                 "path/filepath"
                 "testing"
         )

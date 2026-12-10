@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 var (

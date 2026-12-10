@@ -18,7 +18,7 @@ func TestGenerateStorageFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	t.Setenv("STORAGE_AVATARS_ROOT", "storage/app/avatars")
 
 	root := mustTempGeneratedModuleRoot(t, "forj-storage-generation-*", filepath.Join("internal", "resources", "storages"))
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storagegeneration", []string{"github.com/goforj/storage", "github.com/goforj/storage/storagecore", "github.com/goforj/storage/driver/localstorage", "github.com/goforj/env/v2"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storagegeneration", []string{"goforj.dev/storage", "goforj.dev/storage/storagecore", "goforj.dev/storage/driver/localstorage", "goforj.dev/env/v2"}, nil, nil))
 
 	written, err := GenerateStorageFiles(root)
 	if err != nil {
@@ -74,8 +74,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/goforj/storage"
-	"github.com/goforj/storage/driver/localstorage"
+	"goforj.dev/storage"
+	"goforj.dev/storage/driver/localstorage"
 )
 
 // boundedStorage implements bounded reads without a stream, as some remote drivers do.
@@ -315,10 +315,10 @@ func TestGenerateStorageFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(managerGen)
-	if !strings.Contains(source, `"github.com/goforj/storage/driver/s3storage"`) {
+	if !strings.Contains(source, `"goforj.dev/storage/driver/s3storage"`) {
 		t.Fatal("expected generated storage manager to import s3storage from STORAGE_SUPPORTED_DRIVERS")
 	}
-	if !strings.Contains(source, `"github.com/goforj/storage/driver/localstorage"`) {
+	if !strings.Contains(source, `"goforj.dev/storage/driver/localstorage"`) {
 		t.Fatal("expected generated storage manager to keep localstorage as the no-env fallback")
 	}
 }
@@ -330,7 +330,7 @@ func TestGenerateStorageFilesChainsMultipleObservers(t *testing.T) {
 	t.Setenv("STORAGE_PUBLIC_ROOT", "storage/app/public")
 
 	root := mustTempGeneratedModuleRoot(t, "forj-storage-observer-chain-*", filepath.Join("internal", "resources", "storages"))
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storageobserverchain", []string{"github.com/goforj/storage", "github.com/goforj/storage/storagecore", "github.com/goforj/storage/driver/localstorage", "github.com/goforj/env/v2"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storageobserverchain", []string{"goforj.dev/storage", "goforj.dev/storage/storagecore", "goforj.dev/storage/driver/localstorage", "goforj.dev/env/v2"}, nil, nil))
 
 	if _, err := GenerateStorageFiles(root); err != nil {
 		t.Fatalf("GenerateStorageFiles returned error: %v", err)
@@ -583,15 +583,15 @@ func TestNewManagerCreatesMissingLocalRoots(t *testing.T) {
 func TestGenerateStorageFilesDriverMatrixCompiles(t *testing.T) {
 	t.Parallel()
 	driverModules := []string{
-		"github.com/goforj/storage/driver/dropboxstorage",
-		"github.com/goforj/storage/driver/ftpstorage",
-		"github.com/goforj/storage/driver/gcsstorage",
-		"github.com/goforj/storage/driver/localstorage",
-		"github.com/goforj/storage/driver/memorystorage",
-		"github.com/goforj/storage/driver/rclonestorage",
-		"github.com/goforj/storage/driver/redisstorage",
-		"github.com/goforj/storage/driver/s3storage",
-		"github.com/goforj/storage/driver/sftpstorage",
+		"goforj.dev/storage/driver/dropboxstorage",
+		"goforj.dev/storage/driver/ftpstorage",
+		"goforj.dev/storage/driver/gcsstorage",
+		"goforj.dev/storage/driver/localstorage",
+		"goforj.dev/storage/driver/memorystorage",
+		"goforj.dev/storage/driver/rclonestorage",
+		"goforj.dev/storage/driver/redisstorage",
+		"goforj.dev/storage/driver/s3storage",
+		"goforj.dev/storage/driver/sftpstorage",
 	}
 	environment := map[string]string{
 		"STORAGE_DRIVER":                        "local",
@@ -641,10 +641,10 @@ func TestGenerateStorageFilesDriverMatrixCompiles(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/storagedrivermatrix",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/storage",
-			"github.com/goforj/storage/storagecore",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/storage",
+			"goforj.dev/storage/storagecore",
+			"goforj.dev/str/v3",
 		},
 		driverModules,
 		nil,
@@ -663,15 +663,15 @@ func TestGenerateStorageFilesDriverMatrixCompiles(t *testing.T) {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	for _, importPath := range []string{
-		`"github.com/goforj/storage/driver/localstorage"`,
-		`"github.com/goforj/storage/driver/memorystorage"`,
-		`"github.com/goforj/storage/driver/redisstorage"`,
-		`"github.com/goforj/storage/driver/ftpstorage"`,
-		`"github.com/goforj/storage/driver/sftpstorage"`,
-		`"github.com/goforj/storage/driver/s3storage"`,
-		`"github.com/goforj/storage/driver/gcsstorage"`,
-		`"github.com/goforj/storage/driver/dropboxstorage"`,
-		`"github.com/goforj/storage/driver/rclonestorage"`,
+		`"goforj.dev/storage/driver/localstorage"`,
+		`"goforj.dev/storage/driver/memorystorage"`,
+		`"goforj.dev/storage/driver/redisstorage"`,
+		`"goforj.dev/storage/driver/ftpstorage"`,
+		`"goforj.dev/storage/driver/sftpstorage"`,
+		`"goforj.dev/storage/driver/s3storage"`,
+		`"goforj.dev/storage/driver/gcsstorage"`,
+		`"goforj.dev/storage/driver/dropboxstorage"`,
+		`"goforj.dev/storage/driver/rclonestorage"`,
 	} {
 		if !strings.Contains(string(configGen), importPath) {
 			t.Fatalf("expected manager_gen.go to import %s", importPath)

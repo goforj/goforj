@@ -5,7 +5,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestResourceCatalogMatchesGeneratorInventories prevents the wizard from advertising a driver generation cannot build.

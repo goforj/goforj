@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestNotificationProviderBindsOwningAppPrefix prevents correctly scoped managers from being wired to another App's membership.

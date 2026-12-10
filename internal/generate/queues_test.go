@@ -108,7 +108,7 @@ func TestGenerateQueueFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-generation-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queuegenerationtest",
-		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"},
+		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"},
 		nil,
 		queueLocalReplaces(t),
 	))
@@ -166,8 +166,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/queue"
+	"goforj.dev/env/v2"
+	"goforj.dev/queue"
 )
 
 func TestGeneratedAccessors(t *testing.T) {
@@ -316,7 +316,7 @@ func TestGenerateQueueFilesAcceptsDefaultQueueCompatibilityAlias(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-legacy-name-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queuelegacytest",
-		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"},
+		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"},
 		nil,
 		queueLocalReplaces(t),
 	))
@@ -362,7 +362,7 @@ func TestGenerateQueueFilesNamedQueuesInheritRootConfig(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-inheritance-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queueinheritancetest",
-		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"},
+		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"},
 		nil,
 		queueLocalReplaces(t),
 	))
@@ -418,7 +418,7 @@ func TestGenerateQueueFilesUsesSupportedDriverImports(t *testing.T) {
 	root := t.TempDir()
 	writeQueueFixtureModule(t, root,
 		"example.com/queuesupportedtest",
-		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/queue/driver/redisqueue", "github.com/goforj/str/v2"},
+		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/queue/driver/redisqueue", "goforj.dev/str/v3"},
 		queueLocalReplaces(t),
 	)
 
@@ -431,7 +431,7 @@ func TestGenerateQueueFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(managerGen)
-	if !strings.Contains(source, `"github.com/goforj/queue/driver/redisqueue"`) {
+	if !strings.Contains(source, `"goforj.dev/queue/driver/redisqueue"`) {
 		t.Fatal("expected generated queue manager to import redisqueue from QUEUE_SUPPORTED_DRIVERS")
 	}
 	if !strings.Contains(source, `case driverRedis:`) {
@@ -450,7 +450,7 @@ func TestGenerateQueueFilesDerivesAccessorNamesFromQueueNames(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-accessor-names-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queueaccessornametest",
-		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"},
+		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"},
 		nil,
 		nil,
 	))
@@ -511,7 +511,7 @@ func TestGenerateQueueFilesAllowsShutdownTimeoutEnvVar(t *testing.T) {
 	t.Setenv("QUEUE_SHUTDOWN_TIMEOUT", "90s")
 
 	root := t.TempDir()
-	writeQueueFixtureModule(t, root, "example.com/queueshutdowntest", []string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"}, nil)
+	writeQueueFixtureModule(t, root, "example.com/queueshutdowntest", []string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"}, nil)
 	if _, err := GenerateQueueFiles(root); err != nil {
 		t.Fatalf("expected GenerateQueueFiles to allow QUEUE_SHUTDOWN_TIMEOUT, got %v", err)
 	}
@@ -523,7 +523,7 @@ func TestGenerateQueueFilesAllowsInactiveRootDriverEnvVars(t *testing.T) {
 	t.Setenv("QUEUE_QUEUES", "critical=6,default=3,low=1")
 
 	root := t.TempDir()
-	writeQueueFixtureModule(t, root, "example.com/queueinactiveroottest", []string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/str/v2"}, nil)
+	writeQueueFixtureModule(t, root, "example.com/queueinactiveroottest", []string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"}, nil)
 	if _, err := GenerateQueueFiles(root); err != nil {
 		t.Fatalf("expected GenerateQueueFiles to allow documented inactive root queue env vars, got %v", err)
 	}
@@ -535,7 +535,7 @@ func TestGenerateQueueFilesRedisIncludesShutdownTimeout(t *testing.T) {
 	t.Setenv("QUEUE_SHUTDOWN_TIMEOUT", "7s")
 
 	root := t.TempDir()
-	writeQueueFixtureModule(t, root, "example.com/queueredistimeouttest", []string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/queue/driver/redisqueue", "github.com/goforj/str/v2"}, queueLocalReplaces(t))
+	writeQueueFixtureModule(t, root, "example.com/queueredistimeouttest", []string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/queue/driver/redisqueue", "goforj.dev/str/v3"}, queueLocalReplaces(t))
 	if _, err := GenerateQueueFiles(root); err != nil {
 		t.Fatalf("GenerateQueueFiles returned error: %v", err)
 	}
@@ -558,7 +558,7 @@ func TestGenerateQueueFilesAlwaysIncludesNativeDrivers(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-native-drivers-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queuenativedriverstest",
-		[]string{"github.com/goforj/env/v2", "github.com/goforj/queue", "github.com/goforj/queue/driver/redisqueue", "github.com/goforj/str/v2"},
+		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/queue/driver/redisqueue", "goforj.dev/str/v3"},
 		nil,
 		nil,
 	))
@@ -618,17 +618,17 @@ func TestGenerateQueueFilesDriverMatrixCompiles(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queueimporttest",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/queue",
-			"github.com/goforj/queue/driver/mysqlqueue",
-			"github.com/goforj/queue/driver/natsqueue",
-			"github.com/goforj/queue/driver/postgresqueue",
-			"github.com/goforj/queue/driver/rabbitmqqueue",
-			"github.com/goforj/queue/driver/redisqueue",
-			"github.com/goforj/queue/driver/sqlitequeue",
-			"github.com/goforj/queue/driver/sqlqueuecore",
-			"github.com/goforj/queue/driver/sqsqueue",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/queue",
+			"goforj.dev/queue/driver/mysqlqueue",
+			"goforj.dev/queue/driver/natsqueue",
+			"goforj.dev/queue/driver/postgresqueue",
+			"goforj.dev/queue/driver/rabbitmqqueue",
+			"goforj.dev/queue/driver/redisqueue",
+			"goforj.dev/queue/driver/sqlitequeue",
+			"goforj.dev/queue/driver/sqlqueuecore",
+			"goforj.dev/queue/driver/sqsqueue",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		queueLocalReplaces(t),
@@ -648,13 +648,13 @@ func TestGenerateQueueFilesDriverMatrixCompiles(t *testing.T) {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	for _, importPath := range []string{
-		`"github.com/goforj/queue/driver/redisqueue"`,
-		`"github.com/goforj/queue/driver/natsqueue"`,
-		`"github.com/goforj/queue/driver/sqsqueue"`,
-		`"github.com/goforj/queue/driver/rabbitmqqueue"`,
-		`"github.com/goforj/queue/driver/sqlitequeue"`,
-		`"github.com/goforj/queue/driver/postgresqueue"`,
-		`"github.com/goforj/queue/driver/mysqlqueue"`,
+		`"goforj.dev/queue/driver/redisqueue"`,
+		`"goforj.dev/queue/driver/natsqueue"`,
+		`"goforj.dev/queue/driver/sqsqueue"`,
+		`"goforj.dev/queue/driver/rabbitmqqueue"`,
+		`"goforj.dev/queue/driver/sqlitequeue"`,
+		`"goforj.dev/queue/driver/postgresqueue"`,
+		`"goforj.dev/queue/driver/mysqlqueue"`,
 	} {
 		if !strings.Contains(string(configGen), importPath) {
 			t.Fatalf("expected manager_gen.go to import %s", importPath)
@@ -663,13 +663,13 @@ func TestGenerateQueueFilesDriverMatrixCompiles(t *testing.T) {
 
 	runFixtureGoModTidy(t, root, nil)
 	for _, module := range []string{
-		"github.com/goforj/queue/driver/redisqueue",
-		"github.com/goforj/queue/driver/natsqueue",
-		"github.com/goforj/queue/driver/sqsqueue",
-		"github.com/goforj/queue/driver/rabbitmqqueue",
-		"github.com/goforj/queue/driver/sqlitequeue",
-		"github.com/goforj/queue/driver/postgresqueue",
-		"github.com/goforj/queue/driver/mysqlqueue",
+		"goforj.dev/queue/driver/redisqueue",
+		"goforj.dev/queue/driver/natsqueue",
+		"goforj.dev/queue/driver/sqsqueue",
+		"goforj.dev/queue/driver/rabbitmqqueue",
+		"goforj.dev/queue/driver/sqlitequeue",
+		"goforj.dev/queue/driver/postgresqueue",
+		"goforj.dev/queue/driver/mysqlqueue",
 	} {
 		assertFixtureGoModContains(t, root, module)
 	}

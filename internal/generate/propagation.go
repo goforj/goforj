@@ -5,7 +5,7 @@ import (
 	"go/format"
 	"path/filepath"
 
-	"github.com/goforj/goforj/templates"
+	"goforj.dev/templates"
 )
 
 // generateMessageContextPropagator supplies the shared adapter when an existing app regenerates either async manager.

@@ -8,8 +8,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/env/v2"
 	"github.com/google/uuid"
+	"goforj.dev/env/v2"
 )
 
 const (

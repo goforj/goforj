@@ -6,7 +6,7 @@
 // Named accessors are generated from STORAGE_<NAME>_<KEY> environment variables.
 package storages
 
-import "github.com/goforj/storage"
+import "goforj.dev/storage"
 
 // Default returns the default storage disk instance derived from STORAGE_* configuration.
 func (m *Manager) Default() storage.Storage {

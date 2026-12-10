@@ -1,4 +1,4 @@
-module github.com/goforj/goforj
+module goforj.dev
 
 go 1.27.0
 
@@ -16,22 +16,8 @@ require (
 	github.com/glebarez/sqlite v1.11.0
 	github.com/go-git/go-git/v5 v5.19.3
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/goforj/cache v0.6.0
-	github.com/goforj/cache/cachecore v0.6.0
-	github.com/goforj/console v0.4.0
-	github.com/goforj/crypt v1.2.0
-	github.com/goforj/env/v2 v2.6.1
 	github.com/goforj/execx v1.2.2
-	github.com/goforj/httpclient v0.2.0
 	github.com/goforj/null/v6 v6.0.2
-	github.com/goforj/queue v0.5.0
-	github.com/goforj/scheduler/v2 v2.3.0
-	github.com/goforj/storage v0.19.1
-	github.com/goforj/storage/driver/localstorage v0.19.1
-	github.com/goforj/storage/driver/s3storage v0.19.1
-	github.com/goforj/storage/storagecore v0.19.1
-	github.com/goforj/str/v2 v2.0.1
-	github.com/goforj/web v0.9.0
 	github.com/goforj/wire v1.3.1
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
@@ -48,6 +34,20 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/vmihailenco/msgpack/v5 v5.4.1
+	goforj.dev/cache v0.7.0
+	goforj.dev/cache/cachecore v0.7.0
+	goforj.dev/console v0.5.0
+	goforj.dev/crypt v1.3.0
+	goforj.dev/env/v2 v2.7.0
+	goforj.dev/httpclient v0.4.0
+	goforj.dev/queue v0.6.0
+	goforj.dev/scheduler/v2 v2.4.0
+	goforj.dev/storage v0.20.0
+	goforj.dev/storage/driver/localstorage v0.20.0
+	goforj.dev/storage/driver/s3storage v0.20.0
+	goforj.dev/storage/storagecore v0.20.0
+	goforj.dev/str/v3 v3.1.0
+	goforj.dev/web v0.10.1
 	golang.org/x/mod v0.43.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
@@ -116,7 +116,6 @@ require (
 	github.com/go-openapi/jsonpointer v0.22.5 // indirect
 	github.com/go-openapi/swag/jsonname v0.25.5 // indirect
 	github.com/goforj/godump v1.10.0 // indirect
-	github.com/goforj/str v1.3.0 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
 	github.com/google/jsonschema-go v0.4.2 // indirect
@@ -183,6 +182,7 @@ require (
 	go.uber.org/atomic v1.12.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
+	goforj.dev/godump v1.11.0 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect

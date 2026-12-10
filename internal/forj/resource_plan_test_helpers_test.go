@@ -3,7 +3,7 @@ package forj
 import (
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // defaultResourcePlanForTest builds the same concrete driver plan used by a new project.

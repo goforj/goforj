@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/config"
-	"github.com/goforj/goforj/internal/atlas/diagnostics"
-	atlasdocs "github.com/goforj/goforj/internal/atlas/docs"
-	"github.com/goforj/goforj/internal/atlas/project"
-	"github.com/goforj/goforj/internal/atlas/workflows"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
+	"goforj.dev/internal/atlas/config"
+	"goforj.dev/internal/atlas/diagnostics"
+	atlasdocs "goforj.dev/internal/atlas/docs"
+	"goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/atlas/workflows"
 )
 
 // TestRegisteredToolResults checks the published tool names, request arguments, and Project evidence returned to agents.

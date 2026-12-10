@@ -4,9 +4,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/makecmd/internal/makertest"
+	"goforj.dev/makecmd/internal/makertest"
 )
 
 func TestEnsureEventSuffix(t *testing.T) {

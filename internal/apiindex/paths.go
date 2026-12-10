@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // apiIndexCacheFilename stays private because the cache is an implementation detail rather than a generated contract artifact.

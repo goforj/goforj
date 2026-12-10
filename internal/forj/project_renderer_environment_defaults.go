@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/goforj/crypt"
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/crypt"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/project"
 )
 
 // environmentAssignment retains the decoded value and source position of one controlling dotenv assignment.

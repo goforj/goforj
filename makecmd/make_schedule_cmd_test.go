@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/makecmd/internal/makertest"
+	"goforj.dev/makecmd/internal/makertest"
 )
 
 func TestScheduleCmdGeneratesAndWiresSchedule(t *testing.T) {
@@ -74,7 +74,7 @@ func (r *ScheduleRegistry) Register(s *schedules.Scheduler) error {
 		"func (s *DailySchedule) Interval() (time.Duration, error)",
 		`return time.ParseDuration("24h")`,
 	})
-	if strings.Contains(body, "schedulerx") || strings.Contains(body, "github.com/goforj/scheduler") {
+	if strings.Contains(body, "schedulerx") || strings.Contains(body, "goforj.dev/scheduler") {
 		t.Fatalf("expected generated app schedule not to import scheduler package, got:\n%s", body)
 	}
 

@@ -42,7 +42,7 @@ steps:
         // Package catalog owns the rebuildable product search projection.
         package catalog
 
-        import "github.com/goforj/search"
+        import "goforj.dev/search"
 
         // Product is a projection of a durable catalog record, not its persistence model.
         type Product struct {
@@ -64,8 +64,8 @@ steps:
     replace:
       path: app/search.go
       language: go
-      old: 'import "github.com/goforj/search"'
-      new: 'import ("github.com/goforj/search"; "example.com/invoiceeval/internal/catalog")'
+      old: 'import "goforj.dev/search"'
+      new: 'import ("goforj.dev/search"; "example.com/invoiceeval/internal/catalog")'
   - id: declare-catalog-schema
     title: Bind the logical catalog name to its explicit schema
     replace:
@@ -95,7 +95,7 @@ steps:
                 "context"
                 "example.com/invoiceeval/app"
                 "example.com/invoiceeval/internal/resources/searches"
-                "github.com/goforj/env/v2"
+                "goforj.dev/env/v2"
                 "log"
                 "time"
         )

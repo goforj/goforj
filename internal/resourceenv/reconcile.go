@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/internal/devservices"
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/devservices"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/project"
 )
 
 // Reconciliation keeps the rewritten owner contract and its effective plan together as one validated outcome.
@@ -194,7 +194,7 @@ func splitDriverList(value string) []string {
 	drivers := []string{}
 	seen := map[string]bool{}
 	for _, part := range strings.Split(value, ",") {
-		driver := str.Of(part).Trim().ToLower().String()
+		driver := str.Of(part).TrimSpace().ToLower().String()
 		if driver == "" || seen[driver] {
 			continue
 		}

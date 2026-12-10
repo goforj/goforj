@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/agents"
-	"github.com/goforj/goforj/internal/atlas/config"
-	"github.com/goforj/goforj/internal/atlas/skills"
+	"goforj.dev/internal/atlas/agents"
+	"goforj.dev/internal/atlas/config"
+	"goforj.dev/internal/atlas/skills"
 )
 
 // agentRemovalOptions identifies the Atlas-owned surfaces that should be removed for one agent.

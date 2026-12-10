@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/makecmd/internal/makertest"
+	"goforj.dev/makecmd/internal/makertest"
 )
 
 func TestControllerCmdRejectsCreateDryRun(t *testing.T) {
@@ -34,7 +34,7 @@ var appHttpControllerSet = wire.NewSet(
 `)
 	makertest.WriteFile(t, filepath.Join("internal", "router", "routes_registry.go"), `package router
 
-import "github.com/goforj/web"
+import "goforj.dev/web"
 
 func ProvideAppRoutes(
 ) []web.Route {
@@ -96,7 +96,7 @@ var appHttpControllerSet = wire.NewSet(
 	makertest.WriteFile(t, filepath.Join("app", "routes.go"), `package app
 
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"slices"
 )
 
@@ -118,7 +118,7 @@ var appHttpControllerSet = wire.NewSet(
 	makertest.WriteFile(t, filepath.Join("app", "reporting", "routes.go"), `package reportingapp
 
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"slices"
 )
 
@@ -157,7 +157,7 @@ func ProvideRoutes(
 
 // TestControllerMountEdits checks structural edits after the App owner renames scopes or moves a mount.
 func TestControllerMountEdits(t *testing.T) {
-	const start = "package app\nimport w \"github.com/goforj/web\"\nfunc ProvideRoutes(hello *hello.Controller) []w.RouteGroup {\nvar m w.RouteMap\n"
+	const start = "package app\nimport w \"goforj.dev/web\"\nfunc ProvideRoutes(hello *hello.Controller) []w.RouteGroup {\nvar m w.RouteMap\n"
 	const end = "\nreturn m.Groups()\n}\n"
 	param := "usersController"
 	for _, tt := range []struct{ name, body, want string }{
@@ -194,7 +194,7 @@ func TestControllerMountEdits(t *testing.T) {
 // TestControllerMountPreservesSectionComments keeps an added public controller above the authentication boundary.
 func TestControllerMountPreservesSectionComments(t *testing.T) {
 	const source = `package app
-import "github.com/goforj/web"
+import "goforj.dev/web"
 func ProvideRoutes(hello *hello.Controller) []web.RouteGroup {
 	var routes web.RouteMap
 
@@ -223,7 +223,7 @@ func ProvideRoutes(hello *hello.Controller) []web.RouteGroup {
 // TestRemoveLastProtectedMount preserves a compiling App when a controller had a dedicated scope.
 func TestRemoveLastProtectedMount(t *testing.T) {
 	source := `package app
-import "github.com/goforj/web"
+import "goforj.dev/web"
 func ProvideRoutes(usersController *users.Controller) []web.RouteGroup {
 	var routes web.RouteMap
 
@@ -245,7 +245,7 @@ func ProvideRoutes(usersController *users.Controller) []web.RouteGroup {
 
 // TestControllerMountRejectsCustomDependencyEdits preserves an owner's parameter and custom uses.
 func TestControllerMountRejectsCustomDependencyEdits(t *testing.T) {
-	const head = "package app\nimport \"github.com/goforj/web\"\nfunc ProvideRoutes("
+	const head = "package app\nimport \"goforj.dev/web\"\nfunc ProvideRoutes("
 	const body = ") []web.RouteGroup { var routes web.RouteMap; "
 	for _, tc := range []struct {
 		source string

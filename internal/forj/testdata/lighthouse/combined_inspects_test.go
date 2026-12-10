@@ -11,10 +11,10 @@ import (
 	"time"
 
 	"example.com/combined/internal/runtime"
-	"github.com/goforj/goforj/lighthouse"
-	"github.com/goforj/web"
-	"github.com/goforj/web/adapter/echoweb"
 	"github.com/gorilla/websocket"
+	"goforj.dev/lighthouse"
+	"goforj.dev/web"
+	"goforj.dev/web/adapter/echoweb"
 )
 
 type discardLogs struct{}

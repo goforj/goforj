@@ -1,7 +1,7 @@
 package lighthouse
 
 import (
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 	"testing"
 )
 

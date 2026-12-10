@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 func TestRenderedObservabilityStack(t *testing.T) {

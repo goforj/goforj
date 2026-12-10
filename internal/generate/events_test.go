@@ -56,10 +56,10 @@ func TestGenerateEventFilesUsesSelectedDriverImports(t *testing.T) {
 	}
 	source := string(driverGen)
 
-	if !strings.Contains(source, `"github.com/goforj/events/driver/redisevents"`) {
+	if !strings.Contains(source, `"goforj.dev/events/driver/redisevents"`) {
 		t.Fatal("expected generated events config to import redisevents")
 	}
-	if strings.Contains(source, `"github.com/goforj/events/driver/natsevents"`) {
+	if strings.Contains(source, `"goforj.dev/events/driver/natsevents"`) {
 		t.Fatal("did not expect generated events config to import natsevents")
 	}
 	if !strings.Contains(source, `goforjevents.New(goforjevents.Config{`) {
@@ -127,7 +127,7 @@ func TestGenerateEventFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(managerGen)
-	if !strings.Contains(source, `"github.com/goforj/events/driver/redisevents"`) {
+	if !strings.Contains(source, `"goforj.dev/events/driver/redisevents"`) {
 		t.Fatal("expected generated events manager to import redisevents from EVENTS_SUPPORTED_DRIVERS")
 	}
 }
@@ -169,10 +169,10 @@ func TestGenerateEventFilesChainsMultipleObservers(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/eventsobserverchaintest",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/events",
-			"github.com/goforj/events/eventscore",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/events",
+			"goforj.dev/events/eventscore",
+			"goforj.dev/str/v3",
 		},
 		[]string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace"},
 		eventsLocalReplaces(t),
@@ -188,8 +188,8 @@ import (
 	"context"
 	"time"
 
-	goforjevents "github.com/goforj/events"
-	"github.com/goforj/events/eventscore"
+	goforjevents "goforj.dev/events"
+	"goforj.dev/events/eventscore"
 )
 
 type API = goforjevents.API
@@ -426,10 +426,10 @@ func TestGenerateEventFilesSupportsObserverWrapping(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/eventsobservertest",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/events",
-			"github.com/goforj/events/eventscore",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/events",
+			"goforj.dev/events/eventscore",
+			"goforj.dev/str/v3",
 		},
 		[]string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace"},
 		eventsLocalReplaces(t),
@@ -445,8 +445,8 @@ import (
 	"context"
 	"time"
 
-	goforjevents "github.com/goforj/events"
-	"github.com/goforj/events/eventscore"
+	goforjevents "goforj.dev/events"
+	"goforj.dev/events/eventscore"
 )
 
 type API = goforjevents.API
@@ -595,7 +595,7 @@ import (
 	"strings"
 	"testing"
  "reflect"
- "github.com/goforj/env/v2"
+ "goforj.dev/env/v2"
 )
 
 type userCreated struct {

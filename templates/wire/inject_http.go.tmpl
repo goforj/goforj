@@ -5,10 +5,10 @@ package wire
 
 import (
 {{- if .Components.Cache }}
-	"github.com/goforj/goforj/lighthouse/cacheview"
+	"goforj.dev/lighthouse/cacheview"
 {{- end }}
 {{- if .Components.Storage }}
-	"github.com/goforj/goforj/lighthouse/storageview"
+	"goforj.dev/lighthouse/storageview"
 {{- end }}
 
 	"github.com/goforj/wire"
@@ -29,7 +29,7 @@ import (
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
-	"github.com/goforj/goforj/lighthouse"
+	"goforj.dev/lighthouse"
 	"{{.GoModuleName}}/internal/maintenance"
 {{- if .Components.Storage }}
 	"{{.GoModuleName}}/internal/resources/storages"

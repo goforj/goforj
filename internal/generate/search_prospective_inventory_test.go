@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestSearchProspectiveInventoryKeepsAppRegistrations distinguishes lost App registrations from surviving global accessors.

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/goforj/lighthouse"
-	"github.com/goforj/queue"
+	"goforj.dev/lighthouse"
+	"goforj.dev/queue"
 )
 
 type console struct {

@@ -1,11 +1,11 @@
 # Move HTTP tests to the framework client
 
-Tests that call `app.New(t).Get(...)` can keep that call. The generated App facade under `internal/testing/<app-name>` now embeds the client from `github.com/goforj/goforj/testing/testhttp`.
+Tests that call `app.New(t).Get(...)` can keep that call. The generated App facade under `internal/testing/<app-name>` now embeds the client from `goforj.dev/testing/testhttp`.
 
 ## Remove a stock client
 
 1. Compare the entire `internal/testhttp` directory, including untracked files, with a pristine render from the CLI version that generated it. Check the Project history for App-specific edits. If you find a difference or cannot verify the original, review the custom-client guidance below.
-2. Search for direct imports with `rg -n '/internal/testhttp"' --glob '*.go'`. In App-owned code, switch those imports to `github.com/goforj/goforj/testing/testhttp`. Both packages use the name `testhttp`. The renderer updates generated facades for you.
+2. Search for direct imports with `rg -n '/internal/testhttp"' --glob '*.go'`. In App-owned code, switch those imports to `goforj.dev/testing/testhttp`. Both packages use the name `testhttp`. The renderer updates generated facades for you.
 3. Move the verified stock directory outside the Project. From the Project root, run the following commands using the upgraded CLI.
 
 ```sh
@@ -30,7 +30,7 @@ To retire a customized package, move the behavior and its tests to App-owned hel
 // Package httphelpers contains the App's HTTP test helpers.
 package httphelpers
 
-import "github.com/goforj/goforj/testing/testhttp"
+import "goforj.dev/testing/testhttp"
 
 // Ready requests the App's readiness endpoint.
 func Ready(client *testhttp.Client) *testhttp.Response {

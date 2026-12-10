@@ -16,9 +16,9 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/internal/projectupgrade"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectupgrade"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

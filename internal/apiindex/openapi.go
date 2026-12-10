@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/web/webindex"
+	"goforj.dev/project"
+	"goforj.dev/web/webindex"
 )
 
 const (
@@ -139,7 +139,7 @@ func projectSourcePath(root string, sourcePath string) (string, error) {
 
 // generatedAuthImportPath resolves the one project-owned package whose Service middleware GoForj is authorized to document as generated cookie auth.
 func generatedAuthImportPath(root string, configuredModule string) (string, error) {
-	configuredModule = str.Of(configuredModule).Trim().TrimSuffix("/").String()
+	configuredModule = str.Of(configuredModule).TrimSpace().TrimSuffix("/").String()
 	activeModule := ""
 	content, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -153,7 +153,7 @@ func generatedAuthImportPath(root string, configuredModule string) (string, erro
 				break
 			}
 		}
-		activeModule = str.Of(activeModule).Trim().TrimSuffix("/").String()
+		activeModule = str.Of(activeModule).TrimSpace().TrimSuffix("/").String()
 	}
 	if configuredModule != "" && activeModule != "" && configuredModule != activeModule {
 		return "", fmt.Errorf("project module_name %q does not match active go.mod module %q", configuredModule, activeModule)
@@ -405,7 +405,7 @@ func sourceFrameworkContextParameter(functionType *ast.FuncType, imports map[str
 		return nil, false
 	}
 	qualifier, ok := selector.X.(*ast.Ident)
-	if !ok || qualifier.Obj != nil || imports[qualifier.Name] != "github.com/goforj/web" {
+	if !ok || qualifier.Obj != nil || imports[qualifier.Name] != "goforj.dev/web" {
 		return nil, false
 	}
 	return field.Names[0].Obj, true
@@ -486,7 +486,7 @@ func sourceFieldListHasOneFrameworkHandler(fields *ast.FieldList, imports map[st
 		return false
 	}
 	qualifier, ok := selector.X.(*ast.Ident)
-	return ok && qualifier.Obj == nil && imports[qualifier.Name] == "github.com/goforj/web"
+	return ok && qualifier.Obj == nil && imports[qualifier.Name] == "goforj.dev/web"
 }
 
 // exactSourceMethodReceiver returns the parser object used to distinguish method-receiver selectors from same-named lexical shadows.
@@ -567,7 +567,7 @@ func directGeneratedAuthRouteCalls(function *ast.FuncDecl, imports map[string]st
 	calls := make([]*ast.CallExpr, 0, len(routes.Elts))
 	for _, element := range routes.Elts {
 		call, ok := element.(*ast.CallExpr)
-		if !ok || call.Ellipsis != token.NoPos || !sourcePolicyCallIs(call, imports, "github.com/goforj/web", "NewRoute") {
+		if !ok || call.Ellipsis != token.NoPos || !sourcePolicyCallIs(call, imports, "goforj.dev/web", "NewRoute") {
 			return nil, false
 		}
 		calls = append(calls, call)
@@ -586,7 +586,7 @@ func sourceFrameworkRouteSlice(expression ast.Expr, imports map[string]string) b
 		return false
 	}
 	qualifier, ok := selector.X.(*ast.Ident)
-	return ok && qualifier.Obj == nil && imports[qualifier.Name] == "github.com/goforj/web"
+	return ok && qualifier.Obj == nil && imports[qualifier.Name] == "goforj.dev/web"
 }
 
 // sourceGeneratedAuthRefreshRoute matches the one middleware-free POST route that generated auth reserves for refresh-cookie rotation.

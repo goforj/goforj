@@ -11,8 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedCLIHelpPreservesRenamedOwnerFormatters proves real App and preboot help retain custom output until migration.
@@ -28,7 +28,7 @@ import (
 	"io"
 	"os"
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/clihelp"
+	"goforj.dev/clihelp"
 )
 // FrameworkFormatter preserves the owner's root and selected-command output.
 func FrameworkFormatter(options kong.HelpOptions, ctx *kong.Context) error {
@@ -52,7 +52,7 @@ var CommandParseError = clihelp.CommandParseError
 		Render: project.RenderConfig{Components: project.Components{CLI: true}},
 		Apps:   map[string]project.AppConfig{"worker": {Components: project.Components{CLI: true}}},
 	}
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"github.com/goforj/goforj": repository}})
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"goforj.dev": repository}})
 	environment := testkit.IntegrationGoProcessEnv(t, map[string]string{"NO_COLOR": "1", "GOWORK": "off"})
 	run := func(executable string, args ...string) string {
 		t.Helper()

@@ -14,14 +14,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 func TestBuildWatcherExecUsesExec(t *testing.T) {
@@ -2289,11 +2289,11 @@ func main() {
 
 go 1.25.0
 
-require github.com/goforj/web v0.0.0
+require goforj.dev/web v0.0.0
 
-replace github.com/goforj/web => ./webstub
+replace goforj.dev/web => ./webstub
 `,
-		"webstub/go.mod": "module github.com/goforj/web\n\ngo 1.25.0\n",
+		"webstub/go.mod": "module goforj.dev/web\n\ngo 1.25.0\n",
 		"webstub/web.go": `package web
 type Route struct{}
 type RouteGroup struct{}
@@ -2303,7 +2303,7 @@ func NewRouteGroup(prefix string, routes []any, middleware ...any) RouteGroup { 
 		"internal/hello/controller.go": `package hello
 import (
 	"net/http"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 type Controller struct{}
 func (c *Controller) Routes() []any {
@@ -2313,7 +2313,7 @@ func (c *Controller) Hello(ctx any) error { return nil }
 `,
 		"app/routes.go": `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/dev-wave/internal/hello"
 )
 func ProvideRoutes(controller *hello.Controller) []web.RouteGroup {

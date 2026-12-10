@@ -17,24 +17,24 @@ import (
 	"testing"
 	"time"
 
-	gmetrics "github.com/goforj/metrics"
+	gmetrics "goforj.dev/metrics"
 {{- if .ProjectComponents.Jobs }}
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
-	"github.com/goforj/scheduler/v2"
+	"goforj.dev/scheduler/v2"
 {{- end }}
 {{- if .ProjectComponents.Events }}
-	goforjevents "github.com/goforj/events"
+	goforjevents "goforj.dev/events"
 {{- end }}
 {{- if .ProjectComponents.Mail }}
-	goforjmail "github.com/goforj/mail"
+	goforjmail "goforj.dev/mail"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"github.com/goforj/storage"
+	"goforj.dev/storage"
 {{- end }}
-	"github.com/goforj/web"
-	"github.com/goforj/web/webtest"
+	"goforj.dev/web"
+	"goforj.dev/web/webtest"
 	"github.com/stretchr/testify/assert"
 )
 

@@ -12,14 +12,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testexec"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/console"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testexec"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 // TestIntegrationCmd runs integration tests for the GoForj CLI.
@@ -166,10 +166,10 @@ func (cmd *TestIntegrationCmd) Run() error {
 			BuildPath:  buildCache,
 		},
 	}
-	suite := str.Of(cmd.Suite).ToLower().Trim().String()
-	target := str.Of(cmd.Target).ToLower().Trim().String()
-	variant := str.Of(cmd.Variant).ToLower().Trim().String()
-	frameworkProfile := str.Of(cmd.FrameworkProfile).ToLower().Trim().String()
+	suite := str.Of(cmd.Suite).ToLower().TrimSpace().String()
+	target := str.Of(cmd.Target).ToLower().TrimSpace().String()
+	variant := str.Of(cmd.Variant).ToLower().TrimSpace().String()
+	frameworkProfile := str.Of(cmd.FrameworkProfile).ToLower().TrimSpace().String()
 	shard, err := parseFrameworkShard(cmd.Shard)
 	if err != nil {
 		return err
@@ -541,7 +541,7 @@ func renderedIntegrationSteps(tag, target string) ([]integrationStep, error) {
 		{name: "migrations", args: []string{"go", "test", "./migrations", "-tags=integration," + tag}},
 		{name: "database", args: []string{"go", "test", "./internal/resources/database", "-tags=integration," + tag}},
 	}
-	target = str.Of(target).ToLower().Trim().String()
+	target = str.Of(target).ToLower().TrimSpace().String()
 	if target == "modelgen" {
 		target = "makecmd"
 	}

@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestLegacyWatcherHasNoOverridesRejectsUnknownFields prevents migration from deleting newer watcher controls.

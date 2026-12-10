@@ -34,7 +34,7 @@ steps:
                 "fmt"
 
                 "example.com/invoiceeval/internal/resources/queues"
-                "github.com/goforj/queue"
+                "goforj.dev/queue"
         )
 
         // ReportDispatcher owns the App-facing reports queue selection.

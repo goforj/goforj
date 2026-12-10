@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"testing"
 
-	"github.com/goforj/console"
+	"goforj.dev/console"
 )
 
 // TestBuildProgressTTYReporterUsesConsoleLoader verifies pipeline steps share the package loader lifecycle.

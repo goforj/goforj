@@ -11,11 +11,11 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/goforj/lighthouse/benchmark"
-	"github.com/goforj/goforj/lighthouse/internal/benchstat"
-	"github.com/goforj/goforj/lighthouse/storageview"
-	"github.com/goforj/goforj/project/resource"
-	"github.com/goforj/storage"
+	"goforj.dev/lighthouse/benchmark"
+	"goforj.dev/lighthouse/internal/benchstat"
+	"goforj.dev/lighthouse/storageview"
+	"goforj.dev/project/resource"
+	"goforj.dev/storage"
 )
 
 // backend carries the configured resources for one suite.

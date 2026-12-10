@@ -1,6 +1,6 @@
 # Metrics
 
-This app exposes framework-owned metrics through `github.com/goforj/metrics`.
+This app exposes framework-owned metrics through `goforj.dev/metrics`.
 
 Metrics are emitted by the generated framework wiring, not by ad-hoc application code. The goal is to make the app observable by default while keeping labels bounded and safe for production.
 
@@ -127,7 +127,7 @@ Avoid adding labels for user IDs, emails, session IDs, cache keys, filenames, re
 
 ## Custom App Metrics
 
-The generated framework metrics cover enabled platform behavior. Your application can add its own business metrics on top through the same `github.com/goforj/metrics` registry.
+The generated framework metrics cover enabled platform behavior. Your application can add its own business metrics on top through the same `goforj.dev/metrics` registry.
 
 The flow is:
 
@@ -160,7 +160,7 @@ Application-owned metric wrapper:
 package billing
 
 import (
-	gmetrics "github.com/goforj/metrics"
+	gmetrics "goforj.dev/metrics"
 	"example.com/app/internal/metrics"
 )
 
@@ -228,7 +228,7 @@ Application-owned metric wrapper:
 package syncer
 
 import (
-	gmetrics "github.com/goforj/metrics"
+	gmetrics "goforj.dev/metrics"
 	"example.com/app/internal/metrics"
 )
 
@@ -289,7 +289,7 @@ package checkout
 import (
 	"time"
 
-	gmetrics "github.com/goforj/metrics"
+	gmetrics "goforj.dev/metrics"
 	"example.com/app/internal/metrics"
 )
 

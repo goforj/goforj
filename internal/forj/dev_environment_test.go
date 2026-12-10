@@ -12,9 +12,9 @@ import (
 	"testing"
 
 	"github.com/goforj/execx"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/testkit/process"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/testkit/process"
+	"goforj.dev/project"
 )
 
 const (

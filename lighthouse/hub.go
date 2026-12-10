@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/goforj/lighthouse/telemetry"
-	"github.com/goforj/str/v2"
+	"goforj.dev/lighthouse/telemetry"
+	"goforj.dev/str/v3"
 )
 
 // AgentInfo represents a connected agent.
@@ -549,7 +549,7 @@ func agentInstanceKey(info AgentInfo) string {
 
 // agentKeyPart normalizes whitespace in components of a console target.
 func agentKeyPart(value string) string {
-	value = str.Of(value).Trim().ReplaceAll("/", "_").String()
+	value = str.Of(value).TrimSpace().ReplaceAll("/", "_").String()
 	value = strings.Join(strings.Fields(value), "_")
 	return value
 }

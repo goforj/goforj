@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestLighthouseUIBundleIntegration verifies stock and Project-owned bundles in a full rendered composition.
@@ -59,7 +59,7 @@ func TestLighthouseUIBundleIntegration(t *testing.T) {
 
 // TestLighthouseComponentIsolationIntegration compiles each process and checks the framework packages it links.
 func TestLighthouseComponentIsolationIntegration(t *testing.T) {
-	const prefix = "github.com/goforj/goforj/lighthouse"
+	const prefix = "goforj.dev/lighthouse"
 	for _, tc := range []struct {
 		name       string
 		components project.Components
@@ -117,7 +117,7 @@ func TestLighthouseMixedCLIIsolationIntegration(t *testing.T) {
 		}
 		if args[0] == "list" {
 			for _, pkg := range strings.Fields(string(out)) {
-				if pkg == "github.com/goforj/goforj/lighthouse" || pkg == "github.com/goforj/goforj/lighthouseui" {
+				if pkg == "goforj.dev/lighthouse" || pkg == "goforj.dev/lighthouseui" {
 					t.Fatalf("CLI-only App depends on %s", pkg)
 				}
 			}

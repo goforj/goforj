@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"strings"
 
-	"github.com/goforj/str/v2"
 	"github.com/joho/godotenv"
+	"goforj.dev/str/v3"
 )
 
 // RedactExample derives a commit-safe environment contract without discarding runtime-shaping values or comments.
@@ -159,7 +159,7 @@ func splitLineEnding(line []byte) ([]byte, []byte) {
 
 // isSensitiveKey identifies values that must never be copied from an owner-controlled environment into a committed example.
 func isSensitiveKey(key string) bool {
-	normalized := str.Of(key).Trim().ToUpper().String()
+	normalized := str.Of(key).TrimSpace().ToUpper().String()
 	if normalized == "APP_KEY" {
 		return true
 	}

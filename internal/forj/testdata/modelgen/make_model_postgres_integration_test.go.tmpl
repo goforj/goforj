@@ -16,10 +16,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 	"gorm.io/gorm"
- "github.com/goforj/goforj/makecmd"
+ "goforj.dev/makecmd"
 	appdb "{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Metrics }}
@@ -841,15 +841,15 @@ func TestMakeModelPostgresPackageOutput(t *testing.T) {
 }
 
 func isPostgresDriver() bool {
-	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
+	driver := str.Of(env.Get("DB_DRIVER", "")).TrimSpace().ToLower().String()
 	return driver == "postgres" || driver == "postgresql"
 }
 
 func hasPostgresConfig() bool {
-	host := str.Of(env.Get("DB_HOST", "")).Trim().String()
-	port := str.Of(env.Get("DB_PORT", "")).Trim().String()
-	user := str.Of(env.Get("DB_USERNAME", "")).Trim().String()
-	database := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	host := str.Of(env.Get("DB_HOST", "")).TrimSpace().String()
+	port := str.Of(env.Get("DB_PORT", "")).TrimSpace().String()
+	user := str.Of(env.Get("DB_USERNAME", "")).TrimSpace().String()
+	database := str.Of(env.Get("DB_DATABASE", "")).TrimSpace().String()
 	return host != "" && port != "" && user != "" && database != ""
 }
 
@@ -897,14 +897,14 @@ func applyIntegrationEnvOverrides() {
 	overrideIfSet("DB_PASSWORD", "DB_PASSWORD_INTEGRATION")
 	overrideIfSet("DB_DATABASE", "DB_DATABASE_INTEGRATION")
 
-	host := str.Of(env.Get("DB_HOST", "")).Trim().String()
-	if host == "postgres" && str.Of(env.Get("DB_HOST_IN_DOCKER", "")).Trim().ToLower().String() != "true" {
+	host := str.Of(env.Get("DB_HOST", "")).TrimSpace().String()
+	if host == "postgres" && str.Of(env.Get("DB_HOST_IN_DOCKER", "")).TrimSpace().ToLower().String() != "true" {
 		_ = os.Setenv("DB_HOST", "localhost")
 	}
 }
 
 func overrideIfSet(targetKey, overrideKey string) {
-	value := str.Of(env.Get(overrideKey, "")).Trim().String()
+	value := str.Of(env.Get(overrideKey, "")).TrimSpace().String()
 	if value == "" {
 		return
 	}
@@ -1236,7 +1236,7 @@ func loadModuleVersions(t *testing.T, root string) map[string]string {
 			continue
 		}
 		if strings.HasPrefix(line, "require ") {
-			line = str.Of(line).TrimPrefix("require ").Trim().String()
+			line = str.Of(line).TrimPrefix("require ").TrimSpace().String()
 		} else if !inRequire {
 			continue
 		}

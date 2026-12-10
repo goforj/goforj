@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // failAfterWriter exposes buffered list flush failures after a fixed number of successful writes.

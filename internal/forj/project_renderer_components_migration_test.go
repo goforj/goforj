@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 func TestProjectRendererMigratesComponentsWithoutPersistingResolvedDependencies(t *testing.T) {

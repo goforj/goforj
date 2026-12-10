@@ -3,13 +3,13 @@ package mcp
 import (
 	"context"
 
-	"github.com/goforj/goforj/internal/atlas/diagnostics"
-	atlasdocs "github.com/goforj/goforj/internal/atlas/docs"
-	"github.com/goforj/goforj/internal/atlas/project"
-	"github.com/goforj/goforj/internal/atlas/skills"
-	"github.com/goforj/goforj/internal/atlas/workflows"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+	"goforj.dev/internal/atlas/diagnostics"
+	atlasdocs "goforj.dev/internal/atlas/docs"
+	"goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/atlas/skills"
+	"goforj.dev/internal/atlas/workflows"
 )
 
 // Inventory contains app-aware read-only project facts exposed by Atlas.

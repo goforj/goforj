@@ -19,14 +19,14 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/goforj/goforj/internal/atlas"
-	"github.com/goforj/goforj/internal/atlas/agents"
-	"github.com/goforj/goforj/internal/atlas/eval"
-	"github.com/goforj/goforj/internal/atlas/eval/prepare"
-	"github.com/goforj/goforj/internal/atlas/install"
-	"github.com/goforj/goforj/internal/atlas/skills"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/internal/atlas"
+	"goforj.dev/internal/atlas/agents"
+	"goforj.dev/internal/atlas/eval"
+	"goforj.dev/internal/atlas/eval/prepare"
+	"goforj.dev/internal/atlas/install"
+	"goforj.dev/internal/atlas/skills"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 const (
@@ -1315,7 +1315,7 @@ func evaluationRuntimeIdentity(tools evaluationTools) (eval.RuntimeIdentity, err
 	}
 	// Both roles ship in the same module and are built from the same source.
 	source := eval.SoftwareIdentity{
-		Module:  "github.com/goforj/goforj",
+		Module:  "goforj.dev",
 		Version: frameworkVersion,
 		Commit:  frameworkCommit,
 		Dirty:   frameworkDirty,

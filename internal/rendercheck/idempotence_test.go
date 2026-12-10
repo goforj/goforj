@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestCaptureAppOwnedFileSnapshotsMarksRepresentativeFiles proves the sentinel stays intentionally narrow across default and named Apps.

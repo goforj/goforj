@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/devservices"
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/devservices"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

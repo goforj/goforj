@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	goforjevents "github.com/goforj/events"
-	"github.com/goforj/events/eventscore"
+	goforjevents "goforj.dev/events"
+	"goforj.dev/events/eventscore"
 )
 
 type API = goforjevents.API

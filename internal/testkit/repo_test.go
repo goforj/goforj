@@ -21,7 +21,7 @@ func TestFindRepoRootDistinguishesFrameworkCheckout(t *testing.T) {
 	if got, ok := findRepoRoot(consumer); ok {
 		t.Fatalf("selected the consumer as a framework checkout: %q", got)
 	}
-	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module github.com/goforj/goforj\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module goforj.dev\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if got, ok := findRepoRoot(consumer); !ok || got != root {

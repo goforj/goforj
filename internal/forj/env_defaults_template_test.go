@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestEnvDefaultsHelperStartsInFixtureDirectory prevents generated package initialization from loading the project environment before the helper scenario runs.

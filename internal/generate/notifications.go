@@ -10,7 +10,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 )
 
 // notificationAccessorName keeps configured names separate from generated Go identifiers.
@@ -143,11 +143,11 @@ import (
 {{- if .Webhook }}
     "strconv"
     "time"
-    "github.com/goforj/notification/driver/webhook"
+    "goforj.dev/notification/driver/webhook"
 {{- end }}
-    "github.com/goforj/env/v2"
-    "github.com/goforj/notification"
-    "github.com/goforj/notification/driver/log"
+    "goforj.dev/env/v2"
+    "goforj.dev/notification"
+    "goforj.dev/notification/driver/log"
 )
 
 var compiledNotificationDrivers = []string{
@@ -283,7 +283,7 @@ package notifications
 
 import (
     "strings"
-    "github.com/goforj/notification"
+    "goforj.dev/notification"
 )
 
 // Default returns this App's configured default sender.

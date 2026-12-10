@@ -1,6 +1,6 @@
 # Move SQL fingerprinting to the framework
 
-New Projects with database metrics call `github.com/goforj/goforj/fingerprint` directly from `internal/resources/database/metrics_logger.go`. Existing Projects keep using each of the three fingerprint helpers below while its declaration is present. Rendering leaves existing helper files and tests in place.
+New Projects with database metrics call `goforj.dev/fingerprint` directly from `internal/resources/database/metrics_logger.go`. Existing Projects keep using each of the three fingerprint helpers below while its declaration is present. Rendering leaves existing helper files and tests in place.
 
 ## Before rendering an existing Project
 

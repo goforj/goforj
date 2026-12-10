@@ -42,7 +42,7 @@ Avoid:
 
 ## Console Presentation Boundary
 
-The GoForj CLI uses `github.com/goforj/console` for semantic, line-oriented
+The GoForj CLI uses `goforj.dev/console` for semantic, line-oriented
 presentation. That package owns marks, terminal-aware layout, prompts, loaders,
 progress, and coordination between durable writes and one transient line.
 
@@ -115,7 +115,7 @@ Generated application console timestamps are gated by:
 - `APP_LOG_TIME`
 
 This setting belongs to the generated app's `internal/logger` console renderer;
-it is not configuration for the sibling `github.com/goforj/console` package.
+it is not configuration for the sibling `goforj.dev/console` package.
 
 If timestamps seem present but only show `.000`, the likely issue is emitted timestamp precision, not the renderer.
 

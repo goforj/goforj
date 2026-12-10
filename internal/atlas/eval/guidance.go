@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/guidelines"
-	"github.com/goforj/goforj/internal/atlas/project"
-	"github.com/goforj/goforj/internal/atlas/skills"
+	"goforj.dev/internal/atlas/guidelines"
+	"goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/atlas/skills"
 )
 
 // ProjectGuidanceResolver composes treatments from the exact prepared Project rather than caller-supplied facts.

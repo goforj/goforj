@@ -27,7 +27,7 @@ func returnedMountUses(fn *ast.FuncDecl, imports map[string]string, target strin
 		return false
 	}
 	spec, ok := gen.Specs[0].(*ast.ValueSpec)
-	if !ok || len(spec.Names) != 1 || len(spec.Values) != 0 || !sourcePolicySelectorIs(spec.Type, imports, "github.com/goforj/web", "RouteMap") {
+	if !ok || len(spec.Names) != 1 || len(spec.Values) != 0 || !sourcePolicySelectorIs(spec.Type, imports, "goforj.dev/web", "RouteMap") {
 		return false
 	}
 	root := spec.Names[0].Name

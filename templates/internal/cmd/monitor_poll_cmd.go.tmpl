@@ -8,12 +8,12 @@ import (
 	{{- end }}
 
 	{{- if not (and .Components.DemoApp .Components.HasDatabase .Components.Jobs) }}
-	"github.com/goforj/console"
+	"goforj.dev/console"
 	{{- end }}
 	{{- if and .Components.DemoApp .Components.HasDatabase .Components.Jobs }}
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/monitoring"
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 	{{- end }}
 )
 

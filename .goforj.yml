@@ -3,7 +3,7 @@ module_name: forj
 updated_at: 2025-04-27 18:54:57 CDT
 pre_dev:
   - name: Run Wire generate
-    cmd: go install github.com/goforj/wire/cmd/wire@v1.2.0 && cd wire && wire
+    cmd: go install github.com/goforj/wire/cmd/wire@v1.3.1 && cd cli/wire && wire
   - name: Watcher Go Install
     cmd: go install github.com/goforj/wgo@v0.7.1
 dev_watches:
@@ -11,7 +11,7 @@ dev_watches:
     watch: -file .env -file .go -file .tmpl
     exec: go run ./cmd/forj/main.go build
   - name: Wire
-    watch: -file .go -cd ./wire -xfile ./wire/wire_gen.go -postpone
+    watch: -file .go -cd ./cli/wire -xfile ./cli/wire/wire_gen.go -postpone
     exec: wire
 components:
   cli: true

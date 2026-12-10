@@ -9,7 +9,7 @@ import (
 	"testing"
 	"text/template"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 func TestAboutCommandTemplateIsWired(t *testing.T) {
@@ -55,7 +55,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`type HealthCmd struct {`,
 			`Probe`,
 			`TimeoutMs`,
-			`github.com/goforj/httpclient`,
+			`goforj.dev/httpclient`,
 			`healthSectionMarker = "♦"`,
 			`func (c *HealthCmd) probeURL() (string, error)`,
 			`func (c *HealthCmd) renderHealthSectionHeader(`,
@@ -495,7 +495,7 @@ func TestMainTemplateUsesSharedLaunch(t *testing.T) {
 		`cmd.Launch`,
 		`cmd.LaunchConfig`,
 		`handleCommandError`,
-		`github.com/goforj/console`,
+		`goforj.dev/console`,
 		`"{{.GoModuleName}}/{{.AppImportPath}}"`,
 		`"{{.GoModuleName}}/internal/cmd"`,
 		`"os"`,

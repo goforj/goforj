@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/coredeps"
+	"goforj.dev/internal/coredeps"
 	"golang.org/x/mod/modfile"
 )
 
@@ -64,7 +64,7 @@ func TestGenerationPinsBeforeTidy(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			writeModuleRequirementsFixture(t, root, map[string]string{
-				"go.mod":      "module example.com/pins\n\ngo 1.24\n\nrequire (\n github.com/goforj/queue v0.2.1\n github.com/goforj/events v0.2.1\n)\n",
+				"go.mod":      "module example.com/pins\n\ngo 1.24\n\nrequire (\n goforj.dev/queue v0.2.1\n goforj.dev/events v0.2.1\n)\n",
 				".goforj.yml": "project_name: Pins\nmodule_name: example.com/pins\nrender:\n  components: [cli, jobs, events]\n",
 				".env":        "QUEUE_DRIVER=nats\nQUEUE_SUPPORTED_DRIVERS=sync,nats\nEVENTS_DRIVER=nats\nEVENTS_SUPPORTED_DRIVERS=inproc,nats\n",
 			})
@@ -73,12 +73,12 @@ func TestGenerationPinsBeforeTidy(t *testing.T) {
 				called++
 				manifest := readModuleRequirementsFixture(t, root)
 				versions := moduleRequirementsFixtureVersions(manifest)
-				for _, module := range []string{"github.com/goforj/queue", "github.com/goforj/queue/driver/natsqueue", "github.com/goforj/events", "github.com/goforj/events/eventscore", "github.com/goforj/events/driver/natsevents"} {
+				for _, module := range []string{"goforj.dev/queue", "goforj.dev/queue/driver/natsqueue", "goforj.dev/events", "goforj.dev/events/eventscore", "goforj.dev/events/driver/natsevents"} {
 					if versions[module] != coredeps.MustVersionFor(module) {
 						t.Errorf("tidy saw %s@%s want validated %s", module, versions[module], coredeps.MustVersionFor(module))
 					}
 				}
-				for _, module := range []string{"github.com/goforj/cache", "github.com/goforj/storage", "github.com/goforj/mail", "github.com/goforj/queue/driver/redisqueue"} {
+				for _, module := range []string{"goforj.dev/cache", "goforj.dev/storage", "goforj.dev/mail", "goforj.dev/queue/driver/redisqueue"} {
 					if versions[module] != "" {
 						t.Errorf("unimported feature dependency added: %s", module)
 					}
@@ -121,7 +121,7 @@ func TestGenerationPinsBeforeTidy(t *testing.T) {
 
 // TestGeneratedRequirementsPreserveConsumerConstraints keeps newer requirements and active replacements in control of user resolution.
 func TestGeneratedRequirementsPreserveConsumerConstraints(t *testing.T) {
-	for _, replacement := range []string{"", "replace github.com/goforj/queue => ../queue\n", "replace github.com/goforj/queue v0.1.0 => ../queue\n"} {
+	for _, replacement := range []string{"", "replace goforj.dev/queue => ../queue\n", "replace goforj.dev/queue v0.1.0 => ../queue\n"} {
 		t.Run(strings.TrimSpace(replacement), func(t *testing.T) {
 			root := t.TempDir()
 			queueVersion := "v0.99.0"
@@ -129,8 +129,8 @@ func TestGeneratedRequirementsPreserveConsumerConstraints(t *testing.T) {
 				queueVersion = "v0.1.0"
 			}
 			writeModuleRequirementsFixture(t, root, map[string]string{
-				"go.mod": "module example.com/pins\n\ngo 1.24.6\n\nrequire (\n github.com/goforj/queue " + queueVersion + "\n example.com/user v1.2.3 // indirect\n)\n\n" + replacement + "replace example.com/user => ../custom\nreplace github.com/goforj/queue/driver/natsqueue => ../natsqueue\n",
-				"internal/resources/queues/manager_gen.go": "package queues\nimport (\n _ \"github.com/goforj/queue/queueconfig\"\n _ \"github.com/goforj/queue/driver/natsqueue\"\n _ \"github.com/goforj/queue/driver/redisqueue\"\n)\n",
+				"go.mod": "module example.com/pins\n\ngo 1.24.6\n\nrequire (\n goforj.dev/queue " + queueVersion + "\n example.com/user v1.2.3 // indirect\n)\n\n" + replacement + "replace example.com/user => ../custom\nreplace goforj.dev/queue/driver/natsqueue => ../natsqueue\n",
+				"internal/resources/queues/manager_gen.go": "package queues\nimport (\n _ \"goforj.dev/queue/queueconfig\"\n _ \"goforj.dev/queue/driver/natsqueue\"\n _ \"goforj.dev/queue/driver/redisqueue\"\n)\n",
 			})
 			before := readModuleRequirementsFixture(t, root)
 			if err := os.Chmod(filepath.Join(root, "go.mod"), 0o600); err != nil {
@@ -142,10 +142,10 @@ func TestGeneratedRequirementsPreserveConsumerConstraints(t *testing.T) {
 			}
 			after := readModuleRequirementsFixture(t, root)
 			versions := moduleRequirementsFixtureVersions(after)
-			if versions["github.com/goforj/queue"] != queueVersion || versions["example.com/user"] != "v1.2.3" || after.Go.Version != "1.24.6" {
+			if versions["goforj.dev/queue"] != queueVersion || versions["example.com/user"] != "v1.2.3" || after.Go.Version != "1.24.6" {
 				t.Fatalf("consumer requirements changed: versions=%v go=%s", versions, after.Go.Version)
 			}
-			if versions["github.com/goforj/queue/driver/natsqueue"] != "" || versions["github.com/goforj/queue/driver/redisqueue"] != coredeps.MustVersionFor("github.com/goforj/queue/driver/redisqueue") {
+			if versions["goforj.dev/queue/driver/natsqueue"] != "" || versions["goforj.dev/queue/driver/redisqueue"] != coredeps.MustVersionFor("goforj.dev/queue/driver/redisqueue") {
 				t.Fatalf("replacement or catalog default changed: versions=%v", versions)
 			}
 			for index, replace := range before.Replace {
@@ -166,7 +166,7 @@ func TestGeneratedRequirementsPreserveConsumerConstraints(t *testing.T) {
 
 // TestGeneratedRequirementsPreserveMissingRequirementReplacements compares seeded resolution with Go's own replacement selection.
 func TestGeneratedRequirementsPreserveMissingRequirementReplacements(t *testing.T) {
-	const module = "github.com/goforj/events/driver/natsevents"
+	const module = "goforj.dev/events/driver/natsevents"
 	goBinary := filepath.Join(runtime.GOROOT(), "bin", "go")
 	if runtime.GOOS == "windows" {
 		goBinary += ".exe"
@@ -270,7 +270,7 @@ func TestGeneratedRequirementsSelectionAndMissingManifest(t *testing.T) {
 	root := t.TempDir()
 	writeModuleRequirementsFixture(t, root, map[string]string{
 		"go.mod": "module example.com/pins\n\ngo 1.24\n",
-		"internal/resources/eventbus/manager_gen.go": "package events\nimport _ \"github.com/goforj/events\"\n",
+		"internal/resources/eventbus/manager_gen.go": "package events\nimport _ \"goforj.dev/events\"\n",
 	})
 	before, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil {
@@ -358,10 +358,10 @@ func TestGenerationPinFailuresSkipTidy(t *testing.T) {
 func TestGeneratedRequirementsResolveLongestModulePrefix(t *testing.T) {
 	root := t.TempDir()
 	writeModuleRequirementsFixture(t, root, map[string]string{
-		"internal/resources/queues/manager_gen.go": "package queues\nimport (\n _ \"context\"\n _ \"example.com/user\"\n _ \"github.com/goforj/queue/queueconfig\"\n _ \"github.com/goforj/queue/driver/natsqueue\"\n)\n",
+		"internal/resources/queues/manager_gen.go": "package queues\nimport (\n _ \"context\"\n _ \"example.com/user\"\n _ \"goforj.dev/queue/queueconfig\"\n _ \"goforj.dev/queue/driver/natsqueue\"\n)\n",
 	})
 	got, err := generatedModuleRequirements(root, GenerationSelection{Queue: true})
-	want := []string{"github.com/goforj/queue", "github.com/goforj/queue/driver/natsqueue"}
+	want := []string{"goforj.dev/queue", "goforj.dev/queue/driver/natsqueue"}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("requirements=%v want=%v error=%v", got, want, err)
 	}
@@ -375,7 +375,7 @@ func TestGeneratedRequirementsReportWriteFailure(t *testing.T) {
 	root := t.TempDir()
 	writeModuleRequirementsFixture(t, root, map[string]string{
 		"go.mod": "module example.com/pins\n\ngo 1.24\n",
-		"internal/resources/queues/manager_gen.go": "package queues\nimport _ \"github.com/goforj/queue\"\n",
+		"internal/resources/queues/manager_gen.go": "package queues\nimport _ \"goforj.dev/queue\"\n",
 	})
 	path := filepath.Join(root, "go.mod")
 	if err := os.Chmod(path, 0o400); err != nil {

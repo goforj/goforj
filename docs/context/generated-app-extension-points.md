@@ -22,7 +22,7 @@ If a route registration pattern should change for all apps, fix the template/fra
 
 ### Create JSON endpoints
 
-Declare writable fields beside the controller method with `github.com/goforj/validation/input`. Select fields on the model that `make:model` generated.
+Declare writable fields beside the controller method with `goforj.dev/validation/input`. Select fields on the model that `make:model` generated.
 
 ```go
 var createPost = input.Define(func(p *Post, r *input.Rules) {

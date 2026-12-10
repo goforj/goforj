@@ -12,11 +12,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/console"
 	"github.com/goforj/execx"
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/web/webindex"
+	"goforj.dev/console"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/logger"
+	"goforj.dev/web/webindex"
 )
 
 // openAPIToolsImage pins validation and client generation to the same known CLI release.
@@ -130,15 +130,15 @@ func (cmd *TestOpenAPICmd) Run() error {
 // writeOpenAPIFixture creates a native web.Context app whose returned route groups define the indexed API surface.
 func writeOpenAPIFixture(root string, webModuleDir string) error {
 	files := map[string]string{
-		"go.mod": "module example.com/openapi-fixture\n\ngo 1.26.0\n\nrequire github.com/goforj/web " + coredeps.MustVersionFor("github.com/goforj/web") + "\nrequire github.com/goforj/validation " + coredeps.MustVersionFor("github.com/goforj/validation") + "\n\nreplace github.com/goforj/web => " + strconv.Quote(filepath.ToSlash(webModuleDir)) + "\n",
+		"go.mod": "module example.com/openapi-fixture\n\ngo 1.26.0\n\nrequire goforj.dev/web " + coredeps.MustVersionFor("goforj.dev/web") + "\nrequire goforj.dev/validation " + coredeps.MustVersionFor("goforj.dev/validation") + "\n\nreplace goforj.dev/web => " + strconv.Quote(filepath.ToSlash(webModuleDir)) + "\n",
 		".env":   "APP_NAME=OpenAPI Validation Fixture\n",
 		filepath.Join("internal", "hello", "controller.go"): `package hello
 
 import (
 	"net/http"
 
-	"github.com/goforj/validation/input"
-	"github.com/goforj/web"
+	"goforj.dev/validation/input"
+	"goforj.dev/web"
 )
 
 type payload struct {
@@ -180,7 +180,7 @@ func (c *Controller) Create(ctx web.Context) error {
 		filepath.Join("app", "routes.go"): `package app
 
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 
 	"example.com/openapi-fixture/internal/hello"
 )
@@ -208,7 +208,7 @@ func ProvideRoutes(controller *hello.Controller) []web.RouteGroup {
 
 // resolveOpenAPIFixtureWebModule reuses the exact web module selected by the current GoForj build so strict type loading cannot drift.
 func resolveOpenAPIFixtureWebModule() (string, error) {
-	command := exec.Command("go", "list", "-f", "{{.Module.Dir}}", "github.com/goforj/web")
+	command := exec.Command("go", "list", "-f", "{{.Module.Dir}}", "goforj.dev/web")
 	command.Env = append(os.Environ(), "GOWORK=off")
 	var stderr strings.Builder
 	// Cold-cache download progress belongs on stderr so stdout remains a usable filesystem path.

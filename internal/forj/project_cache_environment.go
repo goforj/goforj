@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 )
 
 // cacheOwnerEnvironmentDependency finds owner Cache assignments that generated cleanup cannot safely claim.

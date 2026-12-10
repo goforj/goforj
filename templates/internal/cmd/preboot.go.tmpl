@@ -3,10 +3,10 @@ package cmd
 import (
 	"context"
 	"fmt"
-	{{if .LocalKongHelp}}clihelp "{{.GoModuleName}}/internal/konghelp"{{else}}"github.com/goforj/goforj/clihelp"{{end}}
+	{{if .LocalKongHelp}}clihelp "{{.GoModuleName}}/internal/konghelp"{{else}}"goforj.dev/clihelp"{{end}}
 	"{{.GoModuleName}}/internal/runtime"
 	"github.com/alecthomas/kong"
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 	"os"
 	"reflect"
 	"strings"
@@ -64,7 +64,7 @@ func rootHelpRequested(args []string) bool {
 
 // AppHelpName qualifies generated app help only when the project has multiple app binaries.
 func AppHelpName() string {
-	name := str.Of(os.Getenv("APP_NAME")).Trim().ToLower().String()
+	name := str.Of(os.Getenv("APP_NAME")).TrimSpace().ToLower().String()
 	if name == "" {
 		name = "app"
 	}

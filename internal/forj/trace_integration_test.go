@@ -14,9 +14,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/str/v2"
 	"github.com/gorilla/websocket"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/str/v3"
 )
 
 type renderedTraceSummary struct {
@@ -304,7 +304,7 @@ func renderedEnvValue(t *testing.T, root, key string) string {
 	for _, line := range strings.Split(readRenderedFile(t, root, ".env"), "\n") {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, prefix) {
-			return str.Of(line).TrimPrefix(prefix).Trim().String()
+			return str.Of(line).TrimPrefix(prefix).TrimSpace().String()
 		}
 	}
 	return ""

@@ -7,8 +7,8 @@
 package queues
 
 import (
-	"github.com/goforj/queue"
-	"github.com/goforj/str/v2"
+	"goforj.dev/queue"
+	"goforj.dev/str/v3"
 )
 
 // Default returns the default queue instance derived from QUEUE_* configuration.
@@ -32,7 +32,7 @@ func (m *Manager) Names() []string {
 
 // Named returns the generated queue instance for a configured queue name.
 func (m *Manager) Named(name string) *queue.Queue {
-	switch str.Of(name).Trim().ToLower().String() {
+	switch str.Of(name).TrimSpace().ToLower().String() {
 	case "", "default":
 		return m.defaultQueue
 	case "critical":

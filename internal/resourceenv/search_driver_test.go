@@ -3,7 +3,7 @@ package resourceenv
 import (
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestConsumersSearchDriverFallback mirrors Search's App-root and named driver precedence without changing legacy resources.

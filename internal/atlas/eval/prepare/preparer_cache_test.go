@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/scenarios"
+	"goforj.dev/internal/scenarios"
 )
 
 // TestPreparationCacheCapacityFollowsEffectiveWorkers keeps filtered suites from retaining the eight-worker maximum.

@@ -3,7 +3,7 @@ package workflows
 import (
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas/project"
 )
 
 // projectHasNotificationComponent treats declared component metadata as capability evidence without guessing a release threshold.
@@ -18,7 +18,7 @@ func projectHasNotificationComponent(p project.Project) bool {
 
 // isNotificationTask selects sender composition when the request calls for a notification resource or a non-email channel.
 func isNotificationTask(lower string) bool {
-	if containsAny(lower, "notification resource", "notification component", "notification library", "notification_", "notifications.manager", "github.com/goforj/notification") {
+	if containsAny(lower, "notification resource", "notification component", "notification library", "notification_", "notifications.manager", "goforj.dev/notification") {
 		return true
 	}
 	if !mentionsAlertDelivery(lower) {

@@ -10,10 +10,10 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/makecmd/internal/maker"
+	"goforj.dev/makecmd/internal/maker"
 )
 
 // JobCmd generates a job type and wires it into the app.
@@ -78,14 +78,14 @@ type jobTarget struct {
 
 // target resolves one conventional identity so creation and removal address the same job files.
 func (c *JobCmd) target() jobTarget {
-	if str.Of(c.OutputDir).Trim().IsBlank() {
+	if str.Of(c.OutputDir).TrimSpace().IsBlank() {
 		c.OutputDir = defaultJobOutputDir
 	}
-	rawName := str.Of(c.Name).Trim().String()
+	rawName := str.Of(c.Name).TrimSpace().String()
 	structBase := rawName
 	parts := str.Of(rawName).Split(":")
 	if len(parts) > 1 {
-		action := str.Of(parts[len(parts)-1]).Trim().String()
+		action := str.Of(parts[len(parts)-1]).TrimSpace().String()
 		if action != "" && isDefaultJobOutputDir(c.OutputDir) {
 			if packageParts := maker.GeneratedPackagePathParts(parts[:len(parts)-1]); len(packageParts) > 0 {
 				c.OutputDir = filepath.Join(append([]string{".", "internal"}, packageParts...)...)
@@ -107,14 +107,14 @@ func (c *JobCmd) target() jobTarget {
 
 // generatedJobTypeName preserves grouped names as stable operator-facing job identities.
 func generatedJobTypeName(rawName string, structName string) string {
-	parts := str.Of(rawName).Trim().Split(":")
+	parts := str.Of(rawName).TrimSpace().Split(":")
 	if len(parts) < 2 {
 		return str.Of(structName).TrimSuffix("Job").ToLower().String()
 	}
 
 	names := make([]string, 0, len(parts))
 	for _, part := range parts {
-		name := str.Of(part).Trim().Kebab().ToLower().String()
+		name := str.Of(part).TrimSpace().Kebab().ToLower().String()
 		if name != "" {
 			names = append(names, name)
 		}
@@ -292,7 +292,7 @@ func insertJobHandlerRegistration(lines []string, handlerLine string) ([]string,
 
 // ensureJobSuffix appends Job when name does not already use that suffix.
 func ensureJobSuffix(name string) string {
-	clean := str.Of(name).Trim()
+	clean := str.Of(name).TrimSpace()
 	if clean.IsBlank() {
 		return "ExampleJob"
 	}
@@ -309,7 +309,7 @@ func isDefaultJobOutputDir(outputDir string) bool {
 
 // queueName returns the queue name stamped into generated dispatch helpers.
 func (c *JobCmd) queueName() string {
-	queueName := str.Of(c.Queue).Trim()
+	queueName := str.Of(c.Queue).TrimSpace()
 	if queueName.IsBlank() {
 		return "default"
 	}

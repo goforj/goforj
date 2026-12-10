@@ -37,7 +37,7 @@ steps:
                 "context"
 
                 "example.com/invoiceeval/internal/resources/caches"
-                "github.com/goforj/cache"
+                "goforj.dev/cache"
         )
 
         // ProfileCache owns the App-facing profiles cache selection.

@@ -7,10 +7,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/project"
 	"github.com/joho/godotenv"
+	"goforj.dev/project"
 )
 
 // resourceConsumerResolver keeps the project-wide inputs together because every App scope must use the same plan and service placement policy.
@@ -56,7 +56,7 @@ func ResolveConsumers(source []byte, plan project.ResourcePlan, projectComponent
 	if config != nil {
 		defaultComponents = config.Render.Components.WithResolvedDependencies()
 		for configuredName, appConfig := range config.Apps {
-			name := str.Of(configuredName).Trim().ToLower().String()
+			name := str.Of(configuredName).TrimSpace().ToLower().String()
 			if name == "" || name == project.DefaultAppName {
 				continue
 			}
@@ -192,7 +192,7 @@ type resourceAppPrefix struct {
 func KnownAppNames(config *project.Config, suppliedNames ...string) []string {
 	seen := map[string]bool{}
 	add := func(name string) {
-		name = str.Of(name).Trim().ToLower().String()
+		name = str.Of(name).TrimSpace().ToLower().String()
 		if name != "" && name != project.DefaultAppName {
 			seen[name] = true
 		}
@@ -227,7 +227,7 @@ func resourceEnvironmentAssignments(source []byte) (map[string]string, error) {
 	}
 	values := map[string]string{}
 	for key, value := range parsed {
-		values[str.Of(key).Trim().ToUpper().String()] = strings.TrimSpace(value)
+		values[str.Of(key).TrimSpace().ToUpper().String()] = strings.TrimSpace(value)
 	}
 	return values, nil
 }
@@ -236,7 +236,7 @@ func resourceEnvironmentAssignments(source []byte) (map[string]string, error) {
 func resourceAppPrefixes(values map[string]string, appNames []string, components project.Components, appComponents map[string]project.Components) []resourceAppPrefix {
 	prefixNames := map[string]string{}
 	for _, appName := range appNames {
-		appName = str.Of(appName).Trim().ToLower().String()
+		appName = str.Of(appName).TrimSpace().ToLower().String()
 		if appName == "" || appName == project.DefaultAppName {
 			continue
 		}
@@ -376,7 +376,7 @@ func (resolver resourceConsumerResolver) namedDrivers(scope resourceConsumerScop
 		if value, set := resolver.overlayValue(scope, named.EnvironmentKey); set && strings.TrimSpace(value) != "" {
 			fallback = value
 		}
-		drivers[strings.ToLower(named.Name)] = str.Of(fallback).Trim().ToLower().String()
+		drivers[strings.ToLower(named.Name)] = str.Of(fallback).TrimSpace().ToLower().String()
 	}
 
 	prefix := definition.EnvironmentPrefix + "_"
@@ -428,7 +428,7 @@ func (resolver resourceConsumerResolver) namedDrivers(scope resourceConsumerScop
 			driver = resolver.searchScopedDriver(scope, strings.ToLower(name), definition.DefaultDriver)
 		}
 
-		drivers[strings.ToLower(name)] = str.Of(driver).Trim().ToLower().String()
+		drivers[strings.ToLower(name)] = str.Of(driver).TrimSpace().ToLower().String()
 	}
 	return drivers
 }
@@ -459,7 +459,7 @@ func resourceSettingSuffixes(definition project.ResourceDefinition) []string {
 	suffixes := []string{}
 	seen := map[string]bool{}
 	add := func(suffix string) {
-		suffix = str.Of(suffix).Trim().ToUpper().String()
+		suffix = str.Of(suffix).TrimSpace().ToUpper().String()
 		if suffix == "" || seen[suffix] {
 			return
 		}
@@ -508,9 +508,9 @@ func (resolver resourceConsumerResolver) effectiveDriver(scope resourceConsumerS
 	}
 	value, set := resolver.overlayValue(scope, key)
 	if !set {
-		return str.Of(fallback).Trim().ToLower().String()
+		return str.Of(fallback).TrimSpace().ToLower().String()
 	}
-	value = str.Of(value).Trim().ToLower().String()
+	value = str.Of(value).TrimSpace().ToLower().String()
 	if value != "" {
 		return value
 	}
@@ -621,7 +621,7 @@ func (resolver resourceConsumerResolver) resolveEndpoint(scope resourceConsumerS
 			}
 			addr = strings.TrimSpace(host) + ":" + strings.TrimSpace(port)
 		}
-		addr = str.Of(addr).Trim().ToLower().String()
+		addr = str.Of(addr).TrimSpace().ToLower().String()
 		if resolver.projectComponents.Docker && addr == "redis:6379" {
 			return resourceEndpointResolution{local: true}, nil
 		}
@@ -650,7 +650,7 @@ func (resolver resourceConsumerResolver) resolveEndpoint(scope resourceConsumerS
 		if port == "" {
 			port = "1025"
 		}
-		endpoint := str.Of(host).Trim().ToLower().String() + ":" + strings.TrimSpace(port)
+		endpoint := str.Of(host).TrimSpace().ToLower().String() + ":" + strings.TrimSpace(port)
 		if resolver.projectComponents.Docker && endpoint == "mailpit:1025" {
 			return resourceEndpointResolution{local: true}, nil
 		}
@@ -678,7 +678,7 @@ func (resolver resourceConsumerResolver) resolveEndpoint(scope resourceConsumerS
 // resolveDeveloperServiceEndpoint recognizes exact catalog network identities without capturing neighboring external endpoints.
 func (resolver resourceConsumerResolver) resolveDeveloperServiceEndpoint(scope resourceConsumerScope, connection resourceConnection, driver project.DriverDefinition) (resourceEndpointResolution, bool) {
 	localAddress := func(value string, want string) resourceEndpointResolution {
-		value = str.Of(value).Trim().ToLower().String()
+		value = str.Of(value).TrimSpace().ToLower().String()
 		if resolver.projectComponents.Docker && value == want {
 			return resourceEndpointResolution{local: true}
 		}
@@ -791,7 +791,7 @@ func (resolver resourceConsumerResolver) resolveDatabaseEndpoint(scope resourceC
 	if port == "" {
 		port = defaultPort
 	}
-	endpoint := str.Of(host).Trim().ToLower().String() + ":" + strings.TrimSpace(port)
+	endpoint := str.Of(host).TrimSpace().ToLower().String() + ":" + strings.TrimSpace(port)
 	if sameLocalEngine && endpoint == string(driver.Service)+":"+defaultPort {
 		return resourceEndpointResolution{local: true}, nil
 	}
@@ -881,7 +881,7 @@ func (resolver resourceConsumerResolver) searchScopedValue(scope resourceConsume
 
 // overlayValue applies runtime overlay precedence, retaining resource-first lookup for legacy managers.
 func (resolver resourceConsumerResolver) overlayValue(scope resourceConsumerScope, key string) (string, bool) {
-	key = str.Of(key).Trim().ToUpper().String()
+	key = str.Of(key).TrimSpace().ToUpper().String()
 	appAware := strings.HasPrefix(key, "FEATURE_") || strings.HasPrefix(key, "NOTIFICATION_") || strings.HasPrefix(key, "SEARCH_")
 	if scope.app.prefix != "" {
 		appKey := scope.app.prefix + "_" + key

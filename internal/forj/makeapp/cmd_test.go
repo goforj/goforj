@@ -10,9 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 func TestCmdRunsWizardByDefaultInInteractiveTerminal(t *testing.T) {

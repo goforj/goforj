@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestNamedAppCacheTransitionFollowsProjectLocalImports verifies provider dependencies cannot hide behind shared package boundaries.

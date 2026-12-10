@@ -19,9 +19,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/goforj/goforj/internal/atlas"
-	"github.com/goforj/goforj/internal/atlas/guidelines"
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas"
+	"goforj.dev/internal/atlas/guidelines"
+	"goforj.dev/internal/atlas/project"
 	"gopkg.in/yaml.v3"
 )
 

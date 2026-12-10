@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/agents"
+	"goforj.dev/internal/atlas/agents"
 )
 
 func TestWriteSkillMDFiles(t *testing.T) {

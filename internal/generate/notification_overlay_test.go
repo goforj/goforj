@@ -79,7 +79,7 @@ func TestGeneratedNotificationOverlayRuntime(t *testing.T) {
 	if _, err := generateNotificationFiles(input); err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationoverlay", []string{"github.com/goforj/env/v2", "github.com/goforj/notification"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationoverlay", []string{"goforj.dev/env/v2", "goforj.dev/notification"}, nil, nil))
 	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/overlay_test.go"), []byte(notificationOverlayRuntimeTests), 0600); err != nil {
 		t.Fatal(err)
 	}

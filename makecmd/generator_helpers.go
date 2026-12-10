@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/makecmd/internal/maker"
+	"goforj.dev/makecmd/internal/maker"
 )
 
 type goImportSpec struct {
@@ -178,9 +178,9 @@ func getGoModuleName() (string, error) {
 		return "", err
 	}
 	for _, line := range strings.Split(string(data), "\n") {
-		line := str.Of(line).Trim()
+		line := str.Of(line).TrimSpace()
 		if line.HasPrefix("module ") {
-			return line.TrimPrefix("module ").Trim().String(), nil
+			return line.TrimPrefix("module ").TrimSpace().String(), nil
 		}
 	}
 	return "", fmt.Errorf("module name not found")
@@ -188,7 +188,7 @@ func getGoModuleName() (string, error) {
 
 // ensureCmdSuffix keeps generated command types consistent with their Wire registrations.
 func ensureCmdSuffix(name string) string {
-	clean := str.Of(name).Trim()
+	clean := str.Of(name).TrimSpace()
 	if clean.IsBlank() {
 		return "ExampleCmd"
 	}
@@ -313,7 +313,7 @@ func insertImportIfMissing(lines []string, importPath string, aliases ...string)
 
 	for i, line := range lines {
 		if strings.HasPrefix(line, "package ") {
-			insert := []string{"", str.Of(renderGoImportSpec(spec)).Trim().Prepend("import ").Trim().String(), ""}
+			insert := []string{"", str.Of(renderGoImportSpec(spec)).TrimSpace().Prepend("import ").TrimSpace().String(), ""}
 			lines = append(lines[:i+1], append(insert, lines[i+1:]...)...)
 			return normalizeImports(lines)
 		}
@@ -328,7 +328,7 @@ func parseGoImportSpec(line string) (goImportSpec, bool) {
 		return goImportSpec{}, false
 	}
 	if strings.HasPrefix(trimmed, "import ") {
-		trimmed = str.Of(trimmed).TrimPrefix("import ").Trim().String()
+		trimmed = str.Of(trimmed).TrimPrefix("import ").TrimSpace().String()
 	}
 	if trimmed == "(" || trimmed == ")" {
 		return goImportSpec{}, false

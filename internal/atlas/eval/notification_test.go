@@ -25,7 +25,7 @@ func TestIncidentEvaluationPromotesNaturalAcceptanceTask(t *testing.T) {
 	if resolved.Definition.ProjectScenario != "incident-notification" {
 		t.Fatal("wrong prepared scenario")
 	}
-	for _, leaked := range []string{"github.com/goforj/notification", "make:notification", "notification.Fallback", "TestAtlas"} {
+	for _, leaked := range []string{"goforj.dev/notification", "make:notification", "notification.Fallback", "TestAtlas"} {
 		if strings.Contains(definition.Prompt, leaked) {
 			t.Errorf("prompt leaks %q", leaked)
 		}
@@ -43,7 +43,7 @@ func TestNotificationSelectionQualityDoesNotGateBehavior(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "service.go"), []byte("package incidents\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	verifier := newSurfaceVerifier(&fakeCommandRunner{}, surfaceContract{id: "quality-test/v1", sources: []sourceContract{{id: "library-selection", kind: RequirementQuality, paths: []string{"service.go"}, stringLiterals: []string{"github.com/goforj/notification"}}}})
+	verifier := newSurfaceVerifier(&fakeCommandRunner{}, surfaceContract{id: "quality-test/v1", sources: []sourceContract{{id: "library-selection", kind: RequirementQuality, paths: []string{"service.go"}, stringLiterals: []string{"goforj.dev/notification"}}}})
 	result, err := verifier.Verify(context.Background(), VerificationInput{ProjectRoot: root})
 	if err != nil {
 		t.Fatal(err)

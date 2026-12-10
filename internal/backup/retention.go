@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 )
 
 // RetentionPolicy defines completed backup counts by calendar age.

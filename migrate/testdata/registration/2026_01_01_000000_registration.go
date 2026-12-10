@@ -2,8 +2,8 @@
 package registration
 
 import (
-	"github.com/goforj/goforj/migrate"
-	"github.com/goforj/goforj/schema"
+	"goforj.dev/migrate"
+	"goforj.dev/schema"
 )
 
 // Register exercises the same direct call made by a generated init.

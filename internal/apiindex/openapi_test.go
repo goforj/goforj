@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/web/webindex"
+	"goforj.dev/web/webindex"
 )
 
 // TestOpenAPIOptionsUsesProjectAppMetadataAndGeneratedAuth verifies GoForj supplies identity and exact cookie policy.
@@ -26,7 +26,7 @@ render:
 	composition := filepath.Join(root, "app", "routes.go")
 	writeOpenAPIFile(t, composition, `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/commerce/internal/auth"
 )
 func ProvideRoutes(authController *auth.Controller, authService *auth.Service) []web.RouteGroup {
@@ -39,14 +39,14 @@ func ProvideRoutes(authController *auth.Controller, authService *auth.Service) [
 }
 `)
 	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), `package auth
-import "github.com/goforj/web"
+import "goforj.dev/web"
 type Controller struct{ auth *Service }
 func (c *Controller) Routes() []web.Route {
 	return []web.Route{web.NewRoute("GET", "/me", c.Me, c.auth.RequireAuth)}
 }
 func (*Controller) Me(web.Context) error { return nil }
 `)
-	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"github.com/goforj/web\"\n)\n"+generatedAuthServiceDeclarations())
+	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"goforj.dev/web\"\n)\n"+generatedAuthServiceDeclarations())
 
 	options, err := openAPIOptions(paths{root: root, appName: "app", routeComposition: composition}, nil)
 	if err != nil {
@@ -88,7 +88,7 @@ func TestOpenAPIOptionsRejectsSameNamedCustomAuthMiddleware(t *testing.T) {
 	tests := map[string]string{
 		"custom parameter type": `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	customauth "example.com/security/customauth"
 )
 func ProvideRoutes(authService *customauth.Service) []web.RouteGroup {
@@ -97,7 +97,7 @@ func ProvideRoutes(authService *customauth.Service) []web.RouteGroup {
 `,
 		"nested shadow": `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/security/internal/auth"
 	customauth "example.com/security/customauth"
 )
@@ -125,7 +125,7 @@ render:
 `)
 			composition := filepath.Join(root, "app", "routes.go")
 			writeOpenAPIFile(t, composition, compositionSource)
-			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"github.com/goforj/web\"\n)\n"+generatedAuthServiceDeclarations()+"type Controller struct{ auth *Service }\n")
+			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"goforj.dev/web\"\n)\n"+generatedAuthServiceDeclarations()+"type Controller struct{ auth *Service }\n")
 
 			options, err := openAPIOptions(paths{root: root, appName: "app", routeComposition: composition}, nil)
 			if err != nil {
@@ -146,7 +146,7 @@ func TestOpenAPIOptionsIgnoresExcludedAuthProof(t *testing.T) {
 	}{
 		"ignored filename": {
 			name:   "_generated_proof.go",
-			source: "package auth\nimport (\n\t\"net/http\"\n\t\"github.com/goforj/web\"\n)\n" + generatedAuthServiceDeclarations() + "type Controller struct{ auth *Service }\n",
+			source: "package auth\nimport (\n\t\"net/http\"\n\t\"goforj.dev/web\"\n)\n" + generatedAuthServiceDeclarations() + "type Controller struct{ auth *Service }\n",
 		},
 		"inactive build constraint": {
 			name: "generated_proof.go",
@@ -155,7 +155,7 @@ func TestOpenAPIOptionsIgnoresExcludedAuthProof(t *testing.T) {
 package auth
 import (
 	"net/http"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 ` + generatedAuthServiceDeclarations() + `type Controller struct{ auth *Service }
 `,
@@ -176,7 +176,7 @@ render:
 			composition := filepath.Join(root, "app", "routes.go")
 			writeOpenAPIFile(t, composition, `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/security/internal/auth"
 )
 func ProvideRoutes(authController *auth.Controller) []web.RouteGroup {
@@ -184,7 +184,7 @@ func ProvideRoutes(authController *auth.Controller) []web.RouteGroup {
 }
 `)
 			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), `package auth
-import "github.com/goforj/web"
+import "goforj.dev/web"
 type CustomService struct{}
 func (*CustomService) RequireAuth(next web.Handler) web.Handler { return next }
 type Controller struct{ auth *CustomService }
@@ -258,7 +258,7 @@ render:
 			composition := filepath.Join(root, "app", "routes.go")
 			writeOpenAPIFile(t, composition, `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/security/internal/auth"
 )
 func ProvideRoutes(authController *auth.Controller, authService *auth.Service) []web.RouteGroup {
@@ -266,14 +266,14 @@ func ProvideRoutes(authController *auth.Controller, authService *auth.Service) [
 }
 `)
 			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), `package auth
-import "github.com/goforj/web"
+import "goforj.dev/web"
 type Controller struct{ auth *Service }
 func (c *Controller) Routes() []web.Route {
 	return []web.Route{web.NewRoute("GET", "/me", c.Me, c.auth.RequireAuth)}
 }
 func (*Controller) Me(web.Context) error { return nil }
 `)
-			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"github.com/goforj/web\"\n)\n"+serviceSource)
+			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"goforj.dev/web\"\n)\n"+serviceSource)
 
 			options, err := openAPIOptions(paths{root: root, appName: "app", routeComposition: composition}, nil)
 			if err != nil {
@@ -300,7 +300,7 @@ render:
 	composition := filepath.Join(root, "app", "routes.go")
 	writeOpenAPIFile(t, composition, `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/security/internal/auth"
 )
 func ProvideRoutes(authController *auth.Controller, authService *auth.Service) []web.RouteGroup {
@@ -308,14 +308,14 @@ func ProvideRoutes(authController *auth.Controller, authService *auth.Service) [
 }
 `)
 	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), `package auth
-import "github.com/goforj/web"
+import "goforj.dev/web"
 type Controller struct{ auth *Service }
 func (c *Controller) Routes() []web.Route {
 	return []web.Route{web.NewRoute("GET", "/me", c.Me, c.auth.RequireAuth)}
 }
 func (*Controller) Me(web.Context) error { return nil }
 `)
-	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service_secure.go"), "//go:build secure\n\npackage auth\nimport (\n\t\"net/http\"\n\t\"github.com/goforj/web\"\n)\n"+generatedAuthServiceDeclarations())
+	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service_secure.go"), "//go:build secure\n\npackage auth\nimport (\n\t\"net/http\"\n\t\"goforj.dev/web\"\n)\n"+generatedAuthServiceDeclarations())
 
 	withoutTags, err := openAPIOptions(paths{root: root, appName: "app", routeComposition: composition}, nil)
 	if err != nil {
@@ -377,7 +377,7 @@ render:
 			composition := filepath.Join(root, "app", "routes.go")
 			writeOpenAPIFile(t, composition, `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/security/internal/auth"
 )
 func ProvideRoutes(authController *auth.Controller) []web.RouteGroup {
@@ -387,7 +387,7 @@ func ProvideRoutes(authController *auth.Controller) []web.RouteGroup {
 			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), `package auth
 import (
 	"net/http"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 type Controller struct{ auth *Service }
 func (c *Controller) Routes() []web.Route {
@@ -396,7 +396,7 @@ func (c *Controller) Routes() []web.Route {
 func (c *Controller) Refresh(r web.Context) error {`+test.body+`
 }
 `)
-			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"github.com/goforj/web\"\n)\n"+generatedAuthServiceDeclarations())
+			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"goforj.dev/web\"\n)\n"+generatedAuthServiceDeclarations())
 
 			options, err := openAPIOptions(paths{root: root, appName: "app", routeComposition: composition}, nil)
 			if err != nil {
@@ -430,7 +430,7 @@ render:
 	composition := filepath.Join(root, "app", "routes.go")
 	writeOpenAPIFile(t, composition, `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/security/internal/auth"
 )
 func ProvideRoutes(authController *auth.Controller, otherController *auth.OtherController) []web.RouteGroup {
@@ -441,7 +441,7 @@ func ProvideRoutes(authController *auth.Controller, otherController *auth.OtherC
 	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), `package auth
 import (
 	"net/http"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 type Controller struct{ auth *Service }
 func (c *Controller) Routes() []web.Route {
@@ -454,7 +454,7 @@ func (c *OtherController) Routes() []web.Route {
 }
 func (*OtherController) Other(r web.Context) error { return r.NoContent(http.StatusNoContent) }
 `)
-	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"github.com/goforj/web\"\n)\n"+generatedAuthServiceDeclarations())
+	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"goforj.dev/web\"\n)\n"+generatedAuthServiceDeclarations())
 	paths := paths{
 		root:             root,
 		appName:          "app",
@@ -506,7 +506,7 @@ render:
 			composition := filepath.Join(root, "app", "routes.go")
 			writeOpenAPIFile(t, composition, `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/security/internal/auth"
 )
 func ProvideRoutes(authController *auth.Controller) []web.RouteGroup {
@@ -514,13 +514,13 @@ func ProvideRoutes(authController *auth.Controller) []web.RouteGroup {
 }
 `)
 			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), `package auth
-import "github.com/goforj/web"
+import "goforj.dev/web"
 type Controller struct{ auth *Service }
 func (c *Controller) Routes() []web.Route {`+body+`
 }
 func (*Controller) Me(web.Context) error { return nil }
 `)
-			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"github.com/goforj/web\"\n)\n"+generatedAuthServiceDeclarations())
+			writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "service.go"), "package auth\nimport (\n\t\"net/http\"\n\t\"goforj.dev/web\"\n)\n"+generatedAuthServiceDeclarations())
 
 			options, err := openAPIOptions(paths{root: root, appName: "app", routeComposition: composition}, nil)
 			if err != nil {
@@ -637,7 +637,7 @@ render:
 	composition := filepath.Join(root, "app", "routes.go")
 	writeOpenAPIFile(t, composition, `package app
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/portal/internal/auth"
 	"example.com/portal/internal/hello"
 )
@@ -651,7 +651,7 @@ func ProvideRoutes(helloController *hello.Controller, authService *auth.Service)
 	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), `package auth
 import (
 	"net/http"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 `+generatedAuthServiceDeclarations()+`type Controller struct{ auth *Service }
 func (c *Controller) Routes() []web.Route {
@@ -682,7 +682,7 @@ func (*Controller) Me(web.Context) error { return nil }
 	writeOpenAPIFile(t, filepath.Join(root, "internal", "hello", "controller.go"), `package hello
 import (
 	"net/http"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 // Controller owns the protected templ fixture route.
 type Controller struct{}
@@ -762,7 +762,7 @@ render:
 	writeOpenAPIFile(t, filepath.Join(root, "internal", "auth", "controller.go"), `package auth
 import (
 	"net/http"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 `+generatedAuthServiceDeclarations()+`
 // Controller owns generated session routes.
@@ -788,7 +788,7 @@ func (*Controller) Me(ctx web.Context) error { return ctx.NoContent(http.StatusN
 	writeOpenAPIFile(t, filepath.Join(root, "internal", "hello", "controller.go"), `package hello
 import (
 	"net/http"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 // Controller owns the protected hello route.
 type Controller struct{}
@@ -802,7 +802,7 @@ func hello(ctx web.Context) error { return ctx.NoContent(http.StatusNoContent) }
 	writeOpenAPIFile(t, filepath.Join(root, "internal", "custom", "controller.go"), `package custom
 import (
 	"net/http"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 // Service owns a custom policy whose source spelling intentionally collides with generated auth.
 type Service struct{}
@@ -827,7 +827,7 @@ func providerHandler(ctx web.Context) error { return ctx.NoContent(http.StatusNo
 	writeOpenAPIFile(t, composition, `package app
 import (
 	"slices"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"example.com/commerce/internal/auth"
 	"example.com/commerce/internal/custom"
 	"example.com/commerce/internal/hello"

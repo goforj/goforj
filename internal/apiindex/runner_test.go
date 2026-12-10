@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/web/webindex"
+	"goforj.dev/project"
+	"goforj.dev/web/webindex"
 )
 
 // newTestRunner mirrors the CLI's late-bound App selection without coupling this package back to build.
@@ -121,7 +121,7 @@ func TestRunIndexSkipsRuntimeDataDir(t *testing.T) {
 import (
 	"net/http"
 
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 type Controller struct{}
 func (c *Controller) Routes() []any {
@@ -356,7 +356,7 @@ func writeFixture(t *testing.T, root string) {
 import (
 	"net/http"
 
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 type Controller struct{}
 func (c *Controller) Routes() []any {
@@ -386,7 +386,7 @@ func writeRouteComposition(t *testing.T, root string, appName string) {
 	}
 	source := `package customerportal
 
-import "github.com/goforj/web"
+import "goforj.dev/web"
 
 func ProvideRoutes() []web.RouteGroup {
 	return nil

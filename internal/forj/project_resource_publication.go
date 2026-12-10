@@ -15,8 +15,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectupgrade"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectupgrade"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

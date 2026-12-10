@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goforj/goforj/internal/appassets"
+	"goforj.dev/internal/appassets"
 )
 
 // TestAppAssetCommandWritersHideSuccessfulPreparation verifies npm's routine success chatter stays behind build progress.

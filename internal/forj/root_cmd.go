@@ -2,16 +2,16 @@ package forj
 
 import (
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/atlas"
-	"github.com/goforj/goforj/internal/atlas/eval/command"
-	"github.com/goforj/goforj/internal/atlas/install"
-	"github.com/goforj/goforj/internal/atlas/skills"
-	"github.com/goforj/goforj/internal/backup"
-	"github.com/goforj/goforj/internal/bench"
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/generate"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/atlas"
+	"goforj.dev/internal/atlas/eval/command"
+	"goforj.dev/internal/atlas/install"
+	"goforj.dev/internal/atlas/skills"
+	"goforj.dev/internal/backup"
+	"goforj.dev/internal/bench"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/generate"
 )
 
 // RootCmd owns framework-level commands while app-owned commands are reached through delegation.

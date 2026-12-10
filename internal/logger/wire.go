@@ -1,7 +1,7 @@
 package logger
 
 import (
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 	"os"
 	"strings"
 )

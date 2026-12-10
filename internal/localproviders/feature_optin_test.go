@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestDisabledFeatureNamespaceRemainsApplicationOwned protects unrelated settings throughout a provider switch and restore.

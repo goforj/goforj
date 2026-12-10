@@ -7,10 +7,10 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/makecmd/internal/maker"
+	"goforj.dev/makecmd/internal/maker"
 )
 
 // ControllerCmd creates app-owned HTTP controllers and registers them with generated routing.
@@ -99,7 +99,7 @@ type controllerTarget struct {
 
 // target derives the source location used by creation and removal.
 func (c *ControllerCmd) target() controllerTarget {
-	rawName := str.Of(c.Name).Trim().TrimSuffix("Controller").String()
+	rawName := str.Of(c.Name).TrimSpace().TrimSuffix("Controller").String()
 	nameParts := maker.GeneratedPackagePathParts(str.Of(rawName).Split(":"))
 	if len(nameParts) == 0 {
 		nameParts = []string{"controller"}
@@ -173,7 +173,7 @@ func writeControllerFile(name, path, routePath string) error {
 const controllerTemplate = `package {{ .Package }}
 
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"{{ .ModulePath }}/internal/logger"
 	"net/http"
 )

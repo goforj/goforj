@@ -3,7 +3,7 @@ package generate
 import (
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // ResourceNames exposes the generator's named-resource discovery to configuration tooling.

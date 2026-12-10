@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/lighthouse/benchmark"
-	"github.com/goforj/goforj/project/resource"
-	"github.com/goforj/queue"
+	"goforj.dev/lighthouse/benchmark"
+	"goforj.dev/project/resource"
+	"goforj.dev/queue"
 )
 
 type testQueueManager struct{ instance resource.Queue[*queue.Queue] }

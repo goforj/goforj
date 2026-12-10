@@ -2,7 +2,7 @@ package {{.AppPackageName}}
 
 import (
 {{- if and .Components.DemoApp .Components.Jobs }}
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 {{- end }}
 {{- if and .Components.Auth .Components.HasDatabase }}
 	"{{.GoModuleName}}/internal/auth"

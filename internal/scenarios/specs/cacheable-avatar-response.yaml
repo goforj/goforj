@@ -32,7 +32,7 @@ steps:
                 "fmt"
                 "path"
 
-                "github.com/goforj/storage"
+                "goforj.dev/storage"
         )
 
         // Image is the application result required by cache-aware HTTP delivery.
@@ -73,7 +73,7 @@ steps:
         import (
                 "net/http"
 
-                "github.com/goforj/web"
+                "goforj.dev/web"
         )
 
         // Controller translates avatar application results into cache-aware HTTP responses.
@@ -117,7 +117,7 @@ steps:
                 "example.com/invoiceeval/internal/invoices"
                 "example.com/invoiceeval/internal/resources/storages"
 
-                "github.com/goforj/storage"
+                "goforj.dev/storage"
   - id: register-avatar-service-provider
     title: Register the avatar service provider
     replace:
@@ -156,7 +156,7 @@ steps:
                 "testing"
 
                 "example.com/invoiceeval/internal/resources/storages"
-                "github.com/goforj/web/webtest"
+                "goforj.dev/web/webtest"
         )
 
         // TestControllerShowReturnsNotModified proves a matching validator avoids retransferring avatar bytes.

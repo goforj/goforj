@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 func TestApplyModuleReplacesAddsAndRemovesManagedEntries(t *testing.T) {
@@ -29,8 +29,8 @@ func TestApplyModuleReplacesAddsAndRemovesManagedEntries(t *testing.T) {
 		workspace: currentProjectRenderWorkspace(t),
 		config: &project.Config{Render: project.RenderConfig{
 			ModuleReplaces: map[string]string{
-				"github.com/goforj/web":   "../web",
-				"github.com/goforj/cache": "../cache",
+				"goforj.dev/web":   "../web",
+				"goforj.dev/cache": "../cache",
 			},
 		}},
 	}
@@ -44,10 +44,10 @@ func TestApplyModuleReplacesAddsAndRemovesManagedEntries(t *testing.T) {
 		t.Fatalf("read go.mod: %v", err)
 	}
 	text := string(content)
-	if !strings.Contains(text, "replace github.com/goforj/web => ../web") {
+	if !strings.Contains(text, "replace goforj.dev/web => ../web") {
 		t.Fatalf("expected web replace, got:\n%s", text)
 	}
-	if !strings.Contains(text, "replace github.com/goforj/cache => ../cache") {
+	if !strings.Contains(text, "replace goforj.dev/cache => ../cache") {
 		t.Fatalf("expected cache replace, got:\n%s", text)
 	}
 	if !strings.Contains(text, "replace github.com/example/manual => ../manual") {
@@ -55,7 +55,7 @@ func TestApplyModuleReplacesAddsAndRemovesManagedEntries(t *testing.T) {
 	}
 
 	renderer.config.Render.ModuleReplaces = map[string]string{
-		"github.com/goforj/cache": "../cache-v2",
+		"goforj.dev/cache": "../cache-v2",
 	}
 	if err := renderer.applyModuleReplaces(); err != nil {
 		t.Fatalf("reapply replaces: %v", err)
@@ -66,10 +66,10 @@ func TestApplyModuleReplacesAddsAndRemovesManagedEntries(t *testing.T) {
 		t.Fatalf("read go.mod after reapply: %v", err)
 	}
 	text = string(content)
-	if strings.Contains(text, "replace github.com/goforj/web => ../web") {
+	if strings.Contains(text, "replace goforj.dev/web => ../web") {
 		t.Fatalf("expected managed web replace to be removed, got:\n%s", text)
 	}
-	if !strings.Contains(text, "replace github.com/goforj/cache => ../cache-v2") {
+	if !strings.Contains(text, "replace goforj.dev/cache => ../cache-v2") {
 		t.Fatalf("expected cache replace to update, got:\n%s", text)
 	}
 	if !strings.Contains(text, "replace github.com/example/manual => ../manual") {
@@ -96,7 +96,7 @@ func TestApplyModuleReplacesRemovesStateFileWhenEmpty(t *testing.T) {
 		workspace: currentProjectRenderWorkspace(t),
 		config: &project.Config{Render: project.RenderConfig{
 			ModuleReplaces: map[string]string{
-				"github.com/goforj/web": "../web",
+				"goforj.dev/web": "../web",
 			},
 		}},
 	}

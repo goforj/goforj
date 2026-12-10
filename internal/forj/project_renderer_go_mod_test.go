@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 // TestCreateGoModCreatesAndThenSkips verifies only a pre-existing module is treated as an ordinary skip.
@@ -173,12 +173,12 @@ func TestRendererPinsPublishedFramework(t *testing.T) {
 	version.Dirty = false
 	t.Cleanup(func() { version.Version, version.Dirty = previous, dirty })
 	for _, tc := range []struct{ name, cli, existing, want string }{
-		{"release", "v0.46.0", "", "v0.46.0"},
-		{"prerelease", "v0.46.0-rc.1", "", "v0.46.0-rc.1"},
+		{"release", "v0.48.0", "", "v0.48.0"},
+		{"prerelease", "v0.48.0-rc.1", "", "v0.48.0-rc.1"},
 		{"older commit", "v0.45.6-0.20261208000000-abcdefabcdef", "", coredeps.FrameworkModuleMinimum},
 		{"older CLI and Project", "v0.45.5", "v0.45.4", coredeps.FrameworkModuleMinimum},
-		{"upgrade", "v0.46.0", "v0.45.5", "v0.46.0"},
-		{"retain newer", "v0.46.0", "v0.47.0", "v0.47.0"},
+		{"upgrade", "v0.48.0", "v0.45.5", "v0.48.0"},
+		{"retain newer", "v0.48.0", "v0.49.0", "v0.49.0"},
 		{"development", "(devel)", "", coredeps.FrameworkModuleMinimum},
 		{"dirty checkout", "v0.45.5+dirty", "", coredeps.FrameworkModuleMinimum},
 	} {
@@ -188,7 +188,7 @@ func TestRendererPinsPublishedFramework(t *testing.T) {
 			if err := renderer.createGoMod(); err != nil {
 				t.Fatal(err)
 			}
-			const module = "github.com/goforj/goforj"
+			const module = "goforj.dev"
 			if tc.existing != "" {
 				if err := renderer.workspace.runGoModEdit("-require", module+"@"+tc.existing); err != nil {
 					t.Fatal(err)
@@ -210,14 +210,14 @@ func TestRendererPinsPublishedFramework(t *testing.T) {
 
 // TestFrameworkSyncReadsGoModuleSyntax preserves owner pins written with valid quoted paths or tabs.
 func TestFrameworkSyncReadsGoModuleSyntax(t *testing.T) {
-	const target = "github.com/goforj/goforj@v0.46.0"
+	const target = "goforj.dev@v0.46.0"
 	for _, tc := range []struct {
 		name, directives string
 		wantError        bool
 	}{
-		{"quoted newer requirement", "require\t\"github.com/goforj/goforj\" v0.47.0\n", false},
-		{"quoted versioned replacement", "require github.com/goforj/goforj v0.45.5\nreplace\t\"github.com/goforj/goforj\" v0.45.5 => ../framework\n", false},
-		{"malformed requirement", "require github.com/goforj/goforj\n", true},
+		{"quoted newer requirement", "require\t\"goforj.dev\" v0.47.0\n", false},
+		{"quoted versioned replacement", "require goforj.dev v0.45.5\nreplace\t\"goforj.dev\" v0.45.5 => ../framework\n", false},
+		{"malformed requirement", "require goforj.dev\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "go.mod")
@@ -251,7 +251,7 @@ func TestFrameworkUpgradeRetainsLocalMakerMarker(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			renderer := projectRendererForGoModTest(t, "example.com/rendered")
-			writeProjectRendererTestFile(t, renderer.workspace.path("go.mod"), "module example.com/rendered\nrequire github.com/goforj/goforj "+test.required+"\n")
+			writeProjectRendererTestFile(t, renderer.workspace.path("go.mod"), "module example.com/rendered\nrequire goforj.dev "+test.required+"\n")
 			if test.ownerSource != "" {
 				writeProjectRendererTestFile(t, renderer.workspace.path("app/root_cmd.go"), test.ownerSource)
 			}

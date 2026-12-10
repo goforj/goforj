@@ -20,11 +20,11 @@ func TestGenerateCacheFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cachegeneration",
 		[]string{
-			"github.com/goforj/cache",
-			"github.com/goforj/cache/cachecore",
-			"github.com/goforj/cache/cachetest",
-			"github.com/goforj/env/v2",
-			"github.com/goforj/str/v2",
+			"goforj.dev/cache",
+			"goforj.dev/cache/cachecore",
+			"goforj.dev/cache/cachetest",
+			"goforj.dev/env/v2",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		cacheLocalReplaces(t),
@@ -195,11 +195,11 @@ func TestGenerateCacheFilesChainsMultipleObservers(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cacheobserverchain",
 		[]string{
-			"github.com/goforj/cache",
-			"github.com/goforj/cache/cachecore",
-			"github.com/goforj/cache/cachetest",
-			"github.com/goforj/env/v2",
-			"github.com/goforj/str/v2",
+			"goforj.dev/cache",
+			"goforj.dev/cache/cachecore",
+			"goforj.dev/cache/cachetest",
+			"goforj.dev/env/v2",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		cacheLocalReplaces(t),
@@ -215,8 +215,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/cache/cachecore"
+	"goforj.dev/cache"
+	"goforj.dev/cache/cachecore"
 )
 
 type boundObserverSpy struct {
@@ -298,11 +298,11 @@ func TestGenerateCacheFilesRejectsInvalidShapingConfiguration(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cacheshapingvalidation",
 		[]string{
-			"github.com/goforj/cache",
-			"github.com/goforj/cache/cachecore",
-			"github.com/goforj/cache/cachetest",
-			"github.com/goforj/env/v2",
-			"github.com/goforj/str/v2",
+			"goforj.dev/cache",
+			"goforj.dev/cache/cachecore",
+			"goforj.dev/cache/cachetest",
+			"goforj.dev/env/v2",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		cacheLocalReplaces(t),
@@ -319,7 +319,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/cache/cachecore"
+	"goforj.dev/cache/cachecore"
 )
 
 // TestInvalidShapingConfiguration verifies manager construction identifies configuration errors before returning a store.
@@ -381,7 +381,7 @@ func TestGenerateCacheFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(managerGen)
-	if !strings.Contains(source, `"github.com/goforj/cache/driver/rediscache"`) {
+	if !strings.Contains(source, `"goforj.dev/cache/driver/rediscache"`) {
 		t.Fatal("expected generated cache manager to import rediscache from CACHE_SUPPORTED_DRIVERS")
 	}
 	if !strings.Contains(source, `case driverMemory:`) {
@@ -401,12 +401,12 @@ func TestGeneratedCacheManifestIncludesLocalFallbacks(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cachedrivermanifest",
 		[]string{
-			"github.com/goforj/cache",
-			"github.com/goforj/cache/cachecore",
-			"github.com/goforj/cache/cachetest",
-			"github.com/goforj/cache/driver/rediscache",
-			"github.com/goforj/env/v2",
-			"github.com/goforj/str/v2",
+			"goforj.dev/cache",
+			"goforj.dev/cache/cachecore",
+			"goforj.dev/cache/cachetest",
+			"goforj.dev/cache/driver/rediscache",
+			"goforj.dev/env/v2",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		cacheLocalReplaces(t),
@@ -463,11 +463,11 @@ func TestGenerateCacheFilesAlwaysExposesSessionsAccessor(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cachesessionsaccessor",
 		[]string{
-			"github.com/goforj/cache",
-			"github.com/goforj/cache/cachecore",
-			"github.com/goforj/cache/cachetest",
-			"github.com/goforj/env/v2",
-			"github.com/goforj/str/v2",
+			"goforj.dev/cache",
+			"goforj.dev/cache/cachecore",
+			"goforj.dev/cache/cachetest",
+			"goforj.dev/env/v2",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		cacheLocalReplaces(t),
@@ -525,20 +525,20 @@ func TestGenerateCacheFilesDerivesAccessorNamesFromCacheNames(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cacheaccessornametest",
 		[]string{
-			"github.com/goforj/cache",
-			"github.com/goforj/cache/cachecore",
-			"github.com/goforj/cache/cachetest",
-			"github.com/goforj/cache/driver/dynamocache",
-			"github.com/goforj/cache/driver/memcachedcache",
-			"github.com/goforj/cache/driver/mysqlcache",
-			"github.com/goforj/cache/driver/natscache",
-			"github.com/goforj/cache/driver/postgrescache",
-			"github.com/goforj/cache/driver/rediscache",
-			"github.com/goforj/cache/driver/sqlcore",
-			"github.com/goforj/cache/driver/sqlitecache",
-			"github.com/goforj/env/v2",
+			"goforj.dev/cache",
+			"goforj.dev/cache/cachecore",
+			"goforj.dev/cache/cachetest",
+			"goforj.dev/cache/driver/dynamocache",
+			"goforj.dev/cache/driver/memcachedcache",
+			"goforj.dev/cache/driver/mysqlcache",
+			"goforj.dev/cache/driver/natscache",
+			"goforj.dev/cache/driver/postgrescache",
+			"goforj.dev/cache/driver/rediscache",
+			"goforj.dev/cache/driver/sqlcore",
+			"goforj.dev/cache/driver/sqlitecache",
+			"goforj.dev/env/v2",
 			"github.com/nats-io/nats.go",
-			"github.com/goforj/str/v2",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		cacheLocalReplaces(t),
@@ -624,13 +624,13 @@ func TestGenerateCacheFilesAllowsInactiveRootDriverEnvVars(t *testing.T) {
 func TestGenerateCacheFilesDriverMatrixCompiles(t *testing.T) {
 	t.Parallel()
 	driverModules := []string{
-		"github.com/goforj/cache/driver/dynamocache",
-		"github.com/goforj/cache/driver/memcachedcache",
-		"github.com/goforj/cache/driver/mysqlcache",
-		"github.com/goforj/cache/driver/natscache",
-		"github.com/goforj/cache/driver/postgrescache",
-		"github.com/goforj/cache/driver/rediscache",
-		"github.com/goforj/cache/driver/sqlitecache",
+		"goforj.dev/cache/driver/dynamocache",
+		"goforj.dev/cache/driver/memcachedcache",
+		"goforj.dev/cache/driver/mysqlcache",
+		"goforj.dev/cache/driver/natscache",
+		"goforj.dev/cache/driver/postgrescache",
+		"goforj.dev/cache/driver/rediscache",
+		"goforj.dev/cache/driver/sqlitecache",
 		"github.com/nats-io/nats.go",
 	}
 	environment := map[string]string{
@@ -672,12 +672,12 @@ func TestGenerateCacheFilesDriverMatrixCompiles(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/cachedrivermatrix",
 		[]string{
-			"github.com/goforj/cache",
-			"github.com/goforj/cache/cachecore",
-			"github.com/goforj/cache/cachetest",
-			"github.com/goforj/cache/driver/sqlcore",
-			"github.com/goforj/env/v2",
-			"github.com/goforj/str/v2",
+			"goforj.dev/cache",
+			"goforj.dev/cache/cachecore",
+			"goforj.dev/cache/cachetest",
+			"goforj.dev/cache/driver/sqlcore",
+			"goforj.dev/env/v2",
+			"goforj.dev/str/v3",
 		},
 		driverModules,
 		cacheLocalReplaces(t),
@@ -696,13 +696,13 @@ func TestGenerateCacheFilesDriverMatrixCompiles(t *testing.T) {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	for _, importPath := range []string{
-		`"github.com/goforj/cache/driver/rediscache"`,
-		`"github.com/goforj/cache/driver/memcachedcache"`,
-		`"github.com/goforj/cache/driver/dynamocache"`,
-		`"github.com/goforj/cache/driver/sqlitecache"`,
-		`"github.com/goforj/cache/driver/postgrescache"`,
-		`"github.com/goforj/cache/driver/mysqlcache"`,
-		`"github.com/goforj/cache/driver/natscache"`,
+		`"goforj.dev/cache/driver/rediscache"`,
+		`"goforj.dev/cache/driver/memcachedcache"`,
+		`"goforj.dev/cache/driver/dynamocache"`,
+		`"goforj.dev/cache/driver/sqlitecache"`,
+		`"goforj.dev/cache/driver/postgrescache"`,
+		`"goforj.dev/cache/driver/mysqlcache"`,
+		`"goforj.dev/cache/driver/natscache"`,
 		`"github.com/nats-io/nats.go"`,
 	} {
 		if !strings.Contains(string(configGen), importPath) {

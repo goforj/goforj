@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -149,7 +149,7 @@ func readWrittenProjectConfig(t *testing.T, path string) project.Config {
 
 // TestWriteProjectConfigSelectsFrameworkCheckout verifies fixture defaults preserve explicit module choices.
 func TestWriteProjectConfigSelectsFrameworkCheckout(t *testing.T) {
-	const framework = "github.com/goforj/goforj"
+	const framework = "goforj.dev"
 	root, ok := checkoutForRenderFixture()
 	if !ok {
 		t.Skip("test is running outside a Git checkout")
@@ -188,7 +188,7 @@ func TestWritePublishedProjectConfigPreservesModuleChoices(t *testing.T) {
 			t.Fatal(err)
 		}
 		written := readWrittenProjectConfig(t, path)
-		if _, replaced := written.Render.ModuleReplaces["github.com/goforj/goforj"]; replaced {
+		if _, replaced := written.Render.ModuleReplaces["goforj.dev"]; replaced {
 			t.Fatal("published fixture added a checkout replacement")
 		}
 		if explicit && written.Render.ModuleReplaces["example.com/owner"] != "../owner" {

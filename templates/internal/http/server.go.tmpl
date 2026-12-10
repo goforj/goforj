@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
-	"github.com/goforj/web"
-	"github.com/goforj/web/adapter/echoweb"
-	"github.com/goforj/web/middleware"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
+	"goforj.dev/web"
+	"goforj.dev/web/adapter/echoweb"
+	"goforj.dev/web/middleware"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -25,7 +25,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 	"{{.GoModuleName}}/internal/runtime"
-	"github.com/goforj/goforj/lighthouse"
+	"goforj.dev/lighthouse"
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/maintenance"
 	"{{.GoModuleName}}/internal/inspects"
@@ -874,7 +874,7 @@ func formatInspectBodyString(body []byte, maxBodyBytes int) string {
 }
 
 func redactHTTPBodyForInspect(contentType string, body []byte) []byte {
-	contentType = str.Of(contentType).Trim().ToLower().String()
+	contentType = str.Of(contentType).TrimSpace().ToLower().String()
 	if strings.Contains(contentType, "application/json") || strings.Contains(contentType, "+json") {
 		if !mayContainSensitiveJSONInspectField(body) {
 			return body
@@ -940,7 +940,7 @@ func redactFormBodyForInspect(body []byte) []byte {
 }
 
 func isSensitiveInspectField(key string) bool {
-	normalized := str.Of(key).Trim().ToLower().String()
+	normalized := str.Of(key).TrimSpace().ToLower().String()
 	if normalized == "" {
 		return false
 	}
@@ -1055,7 +1055,7 @@ func asciiToLower(b byte) byte {
 }
 
 func isInspectableHTTPBody(contentType string, body []byte) bool {
-	contentType = str.Of(contentType).Trim().ToLower().String()
+	contentType = str.Of(contentType).TrimSpace().ToLower().String()
 	if contentType == "" {
 		return isLikelyText(body)
 	}

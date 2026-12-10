@@ -87,7 +87,7 @@ func TestGeneratedNotificationOverlayOwnership(t *testing.T) {
 	if names := discoverNotificationNames(input); !reflect.DeepEqual(names, []string{"cache", "notification", "shared"}) {
 		t.Fatalf("names=%v", names)
 	}
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationoverlayownership", []string{"github.com/goforj/notification", "github.com/goforj/env/v2"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationoverlayownership", []string{"goforj.dev/notification", "goforj.dev/env/v2"}, nil, nil))
 	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/overlay_ownership_test.go"), []byte(notificationOverlayOwnershipRuntimeTests), 0600); err != nil {
 		t.Fatal(err)
 	}

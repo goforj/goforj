@@ -16,11 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 	"golang.org/x/mod/modfile"
 	"gorm.io/gorm"
- "github.com/goforj/goforj/makecmd"
+ "goforj.dev/makecmd"
 	appdb "{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Metrics }}
@@ -845,12 +845,12 @@ func TestMakeModelSQLitePackageOutput(t *testing.T) {
 }
 
 func isSQLiteDriver() bool {
-	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
+	driver := str.Of(env.Get("DB_DRIVER", "")).TrimSpace().ToLower().String()
 	return driver == "sqlite" || driver == "sqlite3"
 }
 
 func hasSQLiteConfig() bool {
-	database := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	database := str.Of(env.Get("DB_DATABASE", "")).TrimSpace().String()
 	return database != ""
 }
 
@@ -877,7 +877,7 @@ func setupSQLite(t *testing.T) *gorm.DB {
 		t.Fatalf("load env: %v", err)
 	}
 	applyIntegrationEnvOverrides()
-	database := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	database := str.Of(env.Get("DB_DATABASE", "")).TrimSpace().String()
 	if database != "" && !filepath.IsAbs(database) {
 		_ = os.Setenv("DB_DATABASE", filepath.Join(root, database))
 	}
@@ -904,7 +904,7 @@ func applyIntegrationEnvOverrides() {
 
 // ensureSQLiteDir creates the sqlite database parent directory when needed.
 func ensureSQLiteDir() error {
-	database := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	database := str.Of(env.Get("DB_DATABASE", "")).TrimSpace().String()
 	if database == "" {
 		return nil
 	}
@@ -916,7 +916,7 @@ func ensureSQLiteDir() error {
 }
 
 func overrideIfSet(targetKey, overrideKey string) {
-	value := str.Of(env.Get(overrideKey, "")).Trim().String()
+	value := str.Of(env.Get(overrideKey, "")).TrimSpace().String()
 	if value == "" {
 		return
 	}

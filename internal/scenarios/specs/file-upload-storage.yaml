@@ -178,7 +178,7 @@ steps:
                 "strings"
                 "time"
 
-                "github.com/goforj/storage"
+                "goforj.dev/storage"
         )
 
         const maxUploadBytes = 2 * 1024 * 1024
@@ -287,7 +287,7 @@ steps:
                 "errors"
                 "net/http"
 
-                "github.com/goforj/web"
+                "goforj.dev/web"
         )
 
         // Controller keeps HTTP binding and response policy outside the storage service.
@@ -409,8 +409,8 @@ steps:
                 "strings"
                 "testing"
 
-                "github.com/goforj/storage"
-                "github.com/goforj/storage/driver/memorystorage"
+                "goforj.dev/storage"
+                "goforj.dev/storage/driver/memorystorage"
         )
 
         // serviceFixture keeps the service and its observable memory disk together for behavior-focused tests.

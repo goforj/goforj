@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/migrationpath"
-	"github.com/goforj/goforj/schema"
-	"github.com/goforj/str/v2"
+	"goforj.dev/internal/migrationpath"
+	"goforj.dev/schema"
+	"goforj.dev/str/v3"
 )
 
 // Change binds a compiled Go migration to its App, connection and history name.
@@ -97,7 +97,7 @@ func (catalog Catalog) Select(stream Stream) ([]Change, error) {
 
 // normalizeAppName returns the app name used for migration ownership.
 func normalizeAppName(value string) string {
-	name := str.Of(value).Trim().ToLower()
+	name := str.Of(value).TrimSpace().ToLower()
 	if name.IsEmpty() {
 		return "app"
 	}
@@ -106,7 +106,7 @@ func normalizeAppName(value string) string {
 
 // normalizeConnectionName returns a trimmed, lowercase connection name.
 func normalizeConnectionName(value string) string {
-	name := str.Of(value).Trim().ToLower()
+	name := str.Of(value).TrimSpace().ToLower()
 	if name.IsEmpty() {
 		return "default"
 	}
@@ -196,7 +196,7 @@ func (catalog Catalog) ForApp(app string) []Stream {
 // Plan chooses the streams a migrate command should run for the active invocation.
 func (catalog Catalog) Plan(activeApp, connection string, unqualified bool) []Stream {
 	activeApp = normalizeAppName(activeApp)
-	connection = str.Of(connection).Trim().ToLower().String()
+	connection = str.Of(connection).TrimSpace().ToLower().String()
 	if connection != "" {
 		return []Stream{
 			{

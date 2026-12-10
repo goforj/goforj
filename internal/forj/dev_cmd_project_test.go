@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/console"
+	"goforj.dev/console"
 )
 
 // TestDevCmdExplainsMissingProject verifies normal directory navigation does not become a fatal filesystem error.

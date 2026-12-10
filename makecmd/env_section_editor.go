@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 )
 
 // EnvWrite describes one env key/value pair to upsert.
@@ -253,7 +253,7 @@ func commentedEnvKey(line string) string {
 	if !strings.HasPrefix(clean, "#") {
 		return ""
 	}
-	clean = str.Of(clean).TrimPrefix("#").Trim().String()
+	clean = str.Of(clean).TrimPrefix("#").TrimSpace().String()
 	key, _, ok := strings.Cut(clean, "=")
 	if !ok {
 		return ""

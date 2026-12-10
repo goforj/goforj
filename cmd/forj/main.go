@@ -1,8 +1,8 @@
 package main
 
-import "github.com/goforj/goforj/cli"
+import "goforj.dev/cli"
 
-// main starts the CLI installed through its GitHub package path.
+// main starts the CLI for both supported install paths.
 func main() {
 	cli.Run()
 }

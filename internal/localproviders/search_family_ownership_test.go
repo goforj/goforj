@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestSearchProviderFamilyOwnership keeps provider choices and validation aligned with generated App ownership.

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestResourceNamesSharesGeneratorDiscovery includes implicit children and App overlays while excluding driver helper keys.

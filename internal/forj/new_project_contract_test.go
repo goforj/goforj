@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/clihelp"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/clihelp"
+	"goforj.dev/project"
 )
 
 // TestProjectCreationSchemaUsesCanonicalCatalogs keeps terminal and graphical choices aligned.

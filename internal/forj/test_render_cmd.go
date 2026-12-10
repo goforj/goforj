@@ -6,11 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testexec"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testexec"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderCmd renders a full project to a temp dir and verifies build + tests.
@@ -89,10 +89,10 @@ func (cmd *TestRenderCmd) Run() error {
 	}
 	if repoRoot, err := os.Getwd(); err == nil {
 		if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err == nil {
-			cfg.Render.ModuleReplaces = map[string]string{"github.com/goforj/goforj": repoRoot}
+			cfg.Render.ModuleReplaces = map[string]string{"goforj.dev": repoRoot}
 			webRoot := filepath.Clean(filepath.Join(repoRoot, "..", "web"))
 			if _, err := os.Stat(filepath.Join(webRoot, "go.mod")); err == nil {
-				cfg.Render.ModuleReplaces["github.com/goforj/web"] = webRoot
+				cfg.Render.ModuleReplaces["goforj.dev/web"] = webRoot
 			}
 		}
 	}

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestFeatureDisabledRenderPreservesUnrelatedSource keeps ordinary application packages available during upgrades.

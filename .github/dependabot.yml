@@ -22,7 +22,7 @@ updates:
       - dependency-name: "*"
         update-types: [version-update:semver-major]
       # Newer Cache roots require Go 1.27; core and drivers remain independently updatable.
-      - dependency-name: github.com/goforj/cache
+      - dependency-name: goforj.dev/cache
         versions: [">=0.4.1"]
       # Kong v1.16.1 changes passthrough parsing used by GoForj commands.
       - dependency-name: github.com/alecthomas/kong

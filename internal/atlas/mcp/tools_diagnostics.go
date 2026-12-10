@@ -4,9 +4,9 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/goforj/goforj/internal/atlas/diagnostics"
-	"github.com/goforj/goforj/internal/atlas/workflows"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
+	"goforj.dev/internal/atlas/diagnostics"
+	"goforj.dev/internal/atlas/workflows"
 )
 
 // databaseConnections returns safe connection metadata without secrets.

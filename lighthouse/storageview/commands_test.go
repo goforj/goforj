@@ -3,8 +3,8 @@ package storageview
 import (
 	"testing"
 
-	"github.com/goforj/storage"
 	"github.com/stretchr/testify/assert"
+	"goforj.dev/storage"
 )
 
 // TestStorageEntryDeletableFollowsBackendContract verifies Lighthouse suppresses unsupported Dropbox directory deletion without hiding valid deletes.

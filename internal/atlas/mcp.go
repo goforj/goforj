@@ -1,8 +1,8 @@
 package atlas
 
 import (
-	"github.com/goforj/goforj/internal/atlas/mcp"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/internal/atlas/mcp"
+	"goforj.dev/version"
 )
 
 // MCPCmd starts the Atlas MCP server over stdio.

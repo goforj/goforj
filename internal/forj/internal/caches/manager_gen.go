@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/cache/cachecore"
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/cache"
+	"goforj.dev/cache/cachecore"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 )
 
 const defaultCacheName = "default"
@@ -210,7 +210,7 @@ func newManagerFromEnv(cacheScope env.Scope) (*Manager, error) {
 // Local drivers are always compiled; optional driver cases and imports come from
 // CACHE_SUPPORTED_DRIVERS, or from active CACHE_* and CACHE_<NAME>_* values when unset.
 func buildStore(name string, scope env.Scope) (*cache.Cache, error) {
-	driver := str.Of(scope.Get("DRIVER", driverMemory)).Trim().ToLower().String()
+	driver := str.Of(scope.Get("DRIVER", driverMemory)).TrimSpace().ToLower().String()
 	if driver == "" {
 		driver = driverMemory
 	}
@@ -340,7 +340,7 @@ func cacheRedisTLSConfig(scope env.Scope) *tls.Config {
 
 // cacheCompression preserves invalid values so manager construction can report configuration mistakes.
 func cacheCompression(scope env.Scope) cachecore.CompressionCodec {
-	value := str.Of(scope.Get("COMPRESSION", "none")).Trim().ToLower().String()
+	value := str.Of(scope.Get("COMPRESSION", "none")).TrimSpace().ToLower().String()
 	switch value {
 	case "", "none":
 		return cachecore.CompressionNone

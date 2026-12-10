@@ -4,9 +4,9 @@
 package wire
 
 import (
-	"github.com/goforj/goforj/internal/forj"
-	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/wire"
+	"goforj.dev/internal/forj"
+	"goforj.dev/internal/logger"
 )
 
 // InitializeApplication initializes the application with all its dependencies.

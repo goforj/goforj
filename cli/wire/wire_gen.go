@@ -7,9 +7,9 @@
 package wire
 
 import (
-	"github.com/goforj/goforj/internal/cmd"
-	"github.com/goforj/goforj/internal/forj"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/cmd"
+	"goforj.dev/internal/forj"
+	"goforj.dev/internal/logger"
 )
 
 // Injectors from wire.go:

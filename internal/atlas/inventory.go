@@ -9,12 +9,12 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/diagnostics"
-	"github.com/goforj/goforj/internal/atlas/mcp"
-	atlasproject "github.com/goforj/goforj/internal/atlas/project"
-	"github.com/goforj/goforj/internal/atlas/workflows"
-	"github.com/goforj/goforj/internal/forj/resources"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/atlas/diagnostics"
+	"goforj.dev/internal/atlas/mcp"
+	atlasproject "goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/atlas/workflows"
+	"goforj.dev/internal/forj/resources"
+	"goforj.dev/project"
 )
 
 var scheduleNamePattern = regexp.MustCompile(`\.Name\("([^"]+)"\)`)

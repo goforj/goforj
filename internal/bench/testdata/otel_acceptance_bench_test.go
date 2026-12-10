@@ -15,7 +15,7 @@ import (
 	"example.com/otelperf/internal/inspects"
 	"example.com/otelperf/internal/logger"
 	"example.com/otelperf/internal/runtime"
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 
 // acceptancePublisher exercises source capture without retaining per-request history.

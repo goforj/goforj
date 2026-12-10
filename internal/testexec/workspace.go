@@ -6,9 +6,9 @@ import (
 	"os"
 	"strings"
 
-	"github.com/goforj/console"
 	"github.com/goforj/execx"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/console"
+	"goforj.dev/internal/logger"
 )
 
 // Workspace owns the execution policy shared by commands run in one generated project.

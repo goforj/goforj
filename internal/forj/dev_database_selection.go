@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 type devDatabase struct {
@@ -59,7 +59,7 @@ func devDatabasesForApps(config *project.Config, apps []project.App) ([]devDatab
 
 // normalizeDevDatabaseDriver maps common aliases to the compose service driver names.
 func normalizeDevDatabaseDriver(driver string) string {
-	switch str.Of(driver).Trim().ToLower().String() {
+	switch str.Of(driver).TrimSpace().ToLower().String() {
 	case "mysql", "mariadb":
 		return "mysql"
 	case "postgres", "postgresql":
@@ -67,7 +67,7 @@ func normalizeDevDatabaseDriver(driver string) string {
 	case "sqlite", "sqlite3":
 		return "sqlite"
 	default:
-		return str.Of(driver).Trim().ToLower().String()
+		return str.Of(driver).TrimSpace().ToLower().String()
 	}
 }
 

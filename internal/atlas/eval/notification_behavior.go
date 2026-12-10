@@ -7,7 +7,7 @@ import (
     "errors"
     "testing"
 
-    "github.com/goforj/notification"
+    "goforj.dev/notification"
 )
 
 // atlasIncidentContextKey distinguishes caller propagation from a replacement context.

@@ -1,8 +1,8 @@
 package wire
 
 import (
-	"github.com/goforj/goforj/internal/cmd"
 	"github.com/goforj/wire"
+	"goforj.dev/internal/cmd"
 )
 
 var cmdSet = wire.NewSet(

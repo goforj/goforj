@@ -12,9 +12,9 @@ import (
 	"time"
 
 {{- if .ProjectComponents.Cache }}
-	"github.com/goforj/cache"
+	"goforj.dev/cache"
 {{- end }}
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 {{- if .ProjectComponents.Cache }}
 	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}

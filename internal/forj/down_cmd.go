@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/goforj/console"
 	"github.com/goforj/execx"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
 )
 
 // DownCmd runs a project's configured development teardown tasks.

@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/devwatch"
+	"goforj.dev/internal/devwatch"
 )
 
 const additionalStressBurstBytes = 4 << 20

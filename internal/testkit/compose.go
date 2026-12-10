@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
 	"github.com/docker/go-connections/nat"
 	"github.com/moby/moby/api/types/container"
@@ -225,7 +225,7 @@ func (s *RenderedComposeStack) EnvOverrides() map[string]string {
 
 // normalizeIntegrationHost keeps normalize integration host handling consistent across callers.
 func normalizeIntegrationHost(host string) string {
-	switch str.Of(host).ToLower().Trim().String() {
+	switch str.Of(host).ToLower().TrimSpace().String() {
 	case "":
 		return "127.0.0.1"
 	default:
@@ -363,7 +363,7 @@ func composeServiceContainerPort(service composeService) (composeResolvedPort, e
 	if len(service.Ports) == 0 {
 		return composeResolvedPort{}, fmt.Errorf("service does not expose any ports")
 	}
-	raw := str.Of(service.Ports[0]).Trim().TrimChars("\"'").String()
+	raw := str.Of(service.Ports[0]).TrimSpace().Trim("\"'").String()
 	mappings, err := nat.ParsePortSpec(raw)
 	if err != nil {
 		return composeResolvedPort{}, fmt.Errorf("invalid container port %q: %w", raw, err)

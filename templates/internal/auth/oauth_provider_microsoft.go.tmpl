@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 	"golang.org/x/oauth2"
 )
 
@@ -47,9 +47,9 @@ func (p *MicrosoftProvider) ResolveIdentity(ctx context.Context, callback OAuthC
 	if err := oauthGetJSON(ctx, p.userInfoURL, token.AccessToken, &user); err != nil {
 		return ProviderIdentity{}, err
 	}
-	email := str.Of(user.Email).ToLower().Trim().String()
+	email := str.Of(user.Email).ToLower().TrimSpace().String()
 	if email == "" {
-		email = str.Of(user.PreferredUsername).ToLower().Trim().String()
+		email = str.Of(user.PreferredUsername).ToLower().TrimSpace().String()
 	}
 	return ProviderIdentity{
 		Provider:      p.Name(),

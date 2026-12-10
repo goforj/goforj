@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/console"
+	"goforj.dev/console"
 	"golang.org/x/mod/modfile"
 	"gopkg.in/yaml.v3"
 )

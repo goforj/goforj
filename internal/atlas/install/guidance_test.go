@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/atlas/agents"
-	"github.com/goforj/goforj/internal/atlas/config"
-	"github.com/goforj/goforj/internal/atlas/guidelines"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/atlas/agents"
+	"goforj.dev/internal/atlas/config"
+	"goforj.dev/internal/atlas/guidelines"
+	"goforj.dev/project"
 )
 
 // TestReconcileAgentGuidanceUsesStableCodexFallback proves baseline guidance does not depend on host detection or Atlas installation.

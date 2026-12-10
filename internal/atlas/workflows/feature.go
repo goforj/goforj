@@ -3,7 +3,7 @@ package workflows
 import (
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/project"
+	"goforj.dev/internal/atlas/project"
 )
 
 // projectHasFeatureComponent treats declared component metadata as capability evidence without guessing a release threshold.

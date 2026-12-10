@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedGopherEats exercises the selectable Vue example as three real generated app binaries.

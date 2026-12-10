@@ -9,10 +9,10 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/makecmd/internal/maker"
+	"goforj.dev/makecmd/internal/maker"
 )
 
 // CommandCmd creates app-owned CLI commands so generated apps keep command wiring close to their source.
@@ -113,7 +113,7 @@ func (c *CommandCmd) resolveCommandTarget() commandTarget {
 
 // resolveCommandTargetFromName keeps preview, creation and removal on the same target.
 func (c *CommandCmd) resolveCommandTargetFromName(name string) commandTarget {
-	rawName := str.Of(name).Trim().String()
+	rawName := str.Of(name).TrimSpace().String()
 	structBase, outputDir := c.resolveCommandLocation(rawName)
 	structName := ensureCmdSuffix(str.Of(structBase).Pascal().String())
 	commandName := c.resolveCommandName(rawName, structName)
@@ -138,7 +138,7 @@ func (c *CommandCmd) resolveCommandLocation(rawName string) (string, string) {
 		return structBase, outputDir
 	}
 
-	action := str.Of(parts[len(parts)-1]).Trim().String()
+	action := str.Of(parts[len(parts)-1]).TrimSpace().String()
 	if action == "" {
 		return structBase, outputDir
 	}
@@ -155,7 +155,7 @@ func (c *CommandCmd) resolveCommandLocation(rawName string) (string, string) {
 
 // resolveCommandName selects the CLI name independently of the Go type name.
 func (c *CommandCmd) resolveCommandName(rawName string, structName string) string {
-	commandName := str.Of(c.CmdName).Trim().String()
+	commandName := str.Of(c.CmdName).TrimSpace().String()
 	if commandName != "" {
 		return generatedCommandSignatureName(commandName)
 	}
@@ -506,10 +506,10 @@ func isDefaultCommandOutputDir(outputDir string) bool {
 
 // generatedCommandSignatureName normalizes inferred command names to the lowercase CLI shape Kong should expose.
 func generatedCommandSignatureName(name string) string {
-	parts := str.Of(name).Trim().Split(":")
+	parts := str.Of(name).TrimSpace().Split(":")
 	clean := make([]string, 0, len(parts))
 	for _, part := range parts {
-		segment := str.Of(part).Trim().Kebab().ToLower().String()
+		segment := str.Of(part).TrimSpace().Kebab().ToLower().String()
 		if segment == "" {
 			continue
 		}

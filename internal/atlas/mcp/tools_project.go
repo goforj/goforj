@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/goforj/goforj/internal/atlas/project"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
+	"goforj.dev/internal/atlas/project"
 )
 
 // applicationInfoResult is the structured payload returned by `application-info`.

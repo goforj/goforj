@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/goforj/lighthouse/telemetry"
-	"github.com/goforj/str/v2"
+	"goforj.dev/lighthouse/telemetry"
+	"goforj.dev/str/v3"
 )
 
 // LogEntry represents a streamed log entry from an agent.
@@ -148,11 +148,11 @@ func wireLogSignature(entry LogEntry) string {
 		"ts":         {},
 	}
 	parts := make([]string, 0, len(entry.Fields)+1)
-	if level := str.Of(entry.Level).Trim().ToLower().String(); level != "" {
+	if level := str.Of(entry.Level).TrimSpace().ToLower().String(); level != "" {
 		parts = append(parts, "level="+level)
 	}
 	for key, value := range entry.Fields {
-		k := str.Of(key).Trim().ToLower().String()
+		k := str.Of(key).TrimSpace().ToLower().String()
 		if k == "" {
 			continue
 		}
@@ -170,7 +170,7 @@ func wireLogSignature(entry LogEntry) string {
 
 // getEnvBool accepts the switch values supported by the log deduplication settings.
 func getEnvBool(key string, defaultValue bool) bool {
-	raw := str.Of(os.Getenv(key)).Trim().ToLower().String()
+	raw := str.Of(os.Getenv(key)).TrimSpace().ToLower().String()
 	if raw == "" {
 		return defaultValue
 	}

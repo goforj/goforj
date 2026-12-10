@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/goforj/goforj/internal/atlas"
+	"goforj.dev/internal/atlas"
 )
 
 // DoctorCmd reports local Atlas install health.

@@ -15,8 +15,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // compileIngressRemoval checks the active module graph against the proposed carrier API before files are changed.
@@ -150,7 +150,7 @@ func (s *cacheOwnerDependencySearch) removeCarrierCache(file *ast.File) bool {
 		}
 		imports.Specs = slices.DeleteFunc(imports.Specs, func(spec ast.Spec) bool {
 			path, _ := cacheImportPath(spec.(*ast.ImportSpec).Path.Value)
-			return path == "github.com/goforj/cache" || path == s.modulePath+"/"+project.ResourcePackagePath("caches")
+			return path == "goforj.dev/cache" || path == s.modulePath+"/"+project.ResourcePackagePath("caches")
 		})
 	}
 	return true

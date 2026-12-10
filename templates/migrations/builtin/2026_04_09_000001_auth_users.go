@@ -1,6 +1,6 @@
 package migrations
 
-import "github.com/goforj/goforj/schema"
+import "goforj.dev/schema"
 
 // init includes this migration in its connection stream.
 func init() { Migrations.Add(CreateUsers{}) }

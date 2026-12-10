@@ -27,7 +27,7 @@ The framework owns the console, dashboard, resource browsers and benchmarks. Eac
 
    Check `app/wire/wire_gen.go` and `app/<name>/wire/wire_gen.go` for imports of the retired local Lighthouse package. Move any affected Wire-generated file into the backup before rendering. The renderer runs `go mod tidy` before rebuilding the Wire injectors, so a stale generated import can stop the upgrade.
 
-3. Update owner-written imports to `github.com/goforj/goforj/lighthouse`. Port custom resource commands as a `lighthouse.Capability` and pass them to the corresponding process agent. Custom callers that start an agent directly pass their process logger to `Start(ctx, logger)`. The framework supplies the stock benchmark command through `benchmark.NewCommand`.
+3. Update owner-written imports to `goforj.dev/lighthouse`. Port custom resource commands as a `lighthouse.Capability` and pass them to the corresponding process agent. Custom callers that start an agent directly pass their process logger to `Start(ctx, logger)`. The framework supplies the stock benchmark command through `benchmark.NewCommand`.
 4. To keep a custom dashboard, copy its compiled `index.html` and `assets/` into `internal/http/lighthouse-ui/` and update your frontend build output to that path. Leave the directory absent to use the shipped dashboard.
 5. Run `forj render`, `forj build` and `go test ./...`. Review the regenerated HTTP mount and Wire providers. Confirm that `internal/lighthouse` is absent. Start the App, open `/lighthouse`, and check that the expected agents and resources appear. For a custom dashboard, verify a distinctive page and a referenced asset.
 

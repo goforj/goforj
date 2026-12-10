@@ -3,7 +3,7 @@ package localproviders
 import (
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestResourceInventoriesKeepProjectedResourceWordNames prevents App ownership from being reapplied after scope projection.

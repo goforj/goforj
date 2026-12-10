@@ -14,10 +14,10 @@ import (
 
 	"github.com/joho/godotenv"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // appResourceFamily ties inventory keys to established framework-owned manager packages.

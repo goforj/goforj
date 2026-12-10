@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/web/webindex"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/logger"
+	"goforj.dev/web/webindex"
 )
 
 type stubAPIIndexer struct {
@@ -785,15 +785,15 @@ func main() {
 }
 
 func TestMissingModulePackages(t *testing.T) {
-	detail := `internal/storages/manager_gen.go:14:2: no required module provides package github.com/goforj/storage/driver/redisstorage; to add it:
+	detail := `internal/storages/manager_gen.go:14:2: no required module provides package goforj.dev/storage/driver/redisstorage; to add it:
 
-go get github.com/goforj/storage/driver/redisstorage
+go get goforj.dev/storage/driver/redisstorage
 other.go:3:1: no required module provides package example.com/foo/bar; to add it:
 	go get example.com/foo/bar`
 
 	got := missingModulePackages(detail)
 	want := []string{
-		"github.com/goforj/storage/driver/redisstorage",
+		"goforj.dev/storage/driver/redisstorage",
 		"example.com/foo/bar",
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
@@ -809,16 +809,16 @@ func TestAttemptMissingModuleRecovery(t *testing.T) {
 		return nil
 	}
 
-	recovered, err := build.attemptMissingModuleRecovery(".", `internal/storages/manager_gen.go:14:2: no required module provides package github.com/goforj/storage/driver/redisstorage; to add it:
+	recovered, err := build.attemptMissingModuleRecovery(".", `internal/storages/manager_gen.go:14:2: no required module provides package goforj.dev/storage/driver/redisstorage; to add it:
 
-go get github.com/goforj/storage/driver/redisstorage`)
+go get goforj.dev/storage/driver/redisstorage`)
 	if err != nil {
 		t.Fatalf("attemptMissingModuleRecovery() error = %v", err)
 	}
 	if !recovered {
 		t.Fatalf("attemptMissingModuleRecovery() recovered = false, want true")
 	}
-	if strings.Join(got, ",") != "github.com/goforj/storage/driver/redisstorage" {
+	if strings.Join(got, ",") != "goforj.dev/storage/driver/redisstorage" {
 		t.Fatalf("go get packages = %v", got)
 	}
 	if build.lastBuildStatus != "synced deps, retried" {

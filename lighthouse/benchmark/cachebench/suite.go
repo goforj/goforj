@@ -11,14 +11,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/cache/cachecore"
-	"github.com/goforj/env/v2"
-	"github.com/goforj/goforj/lighthouse/benchmark"
-	"github.com/goforj/goforj/lighthouse/cacheview"
-	"github.com/goforj/goforj/lighthouse/internal/benchstat"
-	"github.com/goforj/goforj/project/resource"
-	"github.com/goforj/str/v2"
+	"goforj.dev/cache"
+	"goforj.dev/cache/cachecore"
+	"goforj.dev/env/v2"
+	"goforj.dev/lighthouse/benchmark"
+	"goforj.dev/lighthouse/cacheview"
+	"goforj.dev/lighthouse/internal/benchstat"
+	"goforj.dev/project/resource"
+	"goforj.dev/str/v3"
 )
 
 // backend carries the configured resources for one suite.
@@ -303,7 +303,7 @@ func detectCacheDriver(cacheInstance *cache.Cache, cacheName string) string {
 	if benchstat.NormalizedBenchmarkName(cacheName) != "default" {
 		key = "CACHE_" + strings.ToUpper(cacheName) + "_DRIVER"
 	}
-	configured := str.Of(env.GetEnum(key, env.Get("CACHE_DRIVER", string(cachecore.DriverMemory)), allowed)).Trim().ToLower().String()
+	configured := str.Of(env.GetEnum(key, env.Get("CACHE_DRIVER", string(cachecore.DriverMemory)), allowed)).TrimSpace().ToLower().String()
 	candidates := []string{
 		string(cacheInstance.Driver()),
 		configured,

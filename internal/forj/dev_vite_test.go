@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"charm.land/bubbletea/v2"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

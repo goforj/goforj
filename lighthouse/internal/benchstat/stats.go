@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 )
 
 // Result carries throughput, latency and suite-specific measurements.
@@ -32,7 +32,7 @@ type Result struct {
 
 // NormalizedBenchmarkName uses the default resource when an instance name is empty.
 func NormalizedBenchmarkName(name string) string {
-	value := str.Of(name).Trim().ToLower().String()
+	value := str.Of(name).TrimSpace().ToLower().String()
 	if value == "" {
 		return "default"
 	}
@@ -41,7 +41,7 @@ func NormalizedBenchmarkName(name string) string {
 
 // OptionalBenchmarkName preserves an empty instance selection for inventory-wide runs.
 func OptionalBenchmarkName(name string) string {
-	value := str.Of(name).Trim().ToLower().String()
+	value := str.Of(name).TrimSpace().ToLower().String()
 	if value == "" {
 		return ""
 	}
@@ -138,9 +138,9 @@ func PerformanceGrade(report Result) string {
 	bThreshold := 5000.0
 	cThreshold := 500.0
 
-	switch str.Of(report.Suite).Trim().ToLower().String() {
+	switch str.Of(report.Suite).TrimSpace().ToLower().String() {
 	case "queue":
-		driver := str.Of(report.Driver).Trim().ToLower().String()
+		driver := str.Of(report.Driver).TrimSpace().ToLower().String()
 		if driver == "redis" || driver == "asynq" {
 			aThreshold = 6000
 			bThreshold = 2500
@@ -163,7 +163,7 @@ func PerformanceGrade(report Result) string {
 		bThreshold = 6000
 		cThreshold = 1500
 	case "cache":
-		driver := str.Of(report.Driver).Trim().ToLower().String()
+		driver := str.Of(report.Driver).TrimSpace().ToLower().String()
 		switch driver {
 		case "memory":
 			aThreshold = 500000

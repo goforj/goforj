@@ -4,8 +4,8 @@ import (
 	"context"
 	"sync"
 
-	"github.com/goforj/goforj/lighthouse/telemetry"
-	"github.com/goforj/web"
+	"goforj.dev/lighthouse/telemetry"
+	"goforj.dev/web"
 )
 
 // Capability registers the commands an App process can serve when its agent starts.

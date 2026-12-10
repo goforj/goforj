@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 func TestRegistryForProjectResolvesBaseResources(t *testing.T) {

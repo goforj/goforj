@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 const devStartupProgressCapability = "dev-startup-progress.v1"

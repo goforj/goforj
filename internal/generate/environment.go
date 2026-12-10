@@ -8,8 +8,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/project"
 	"github.com/joho/godotenv"
+	"goforj.dev/project"
 )
 
 var generationEnvironmentPrefixes = []string{

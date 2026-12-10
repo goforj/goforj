@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/migrationpath"
+	"goforj.dev/internal/migrationpath"
 )
 
 // MigrationNames returns the ordered migration identities in a project directory.

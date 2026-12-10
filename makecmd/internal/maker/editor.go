@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/console"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	"goforj.dev/str/v3"
 	"golang.org/x/term"
 )
 
@@ -115,7 +115,7 @@ func generatedFileOpenDecisionFor(open, noOpen bool, mode string, interactive, c
 		return generatedFileOpenDecision{open: true, explicit: true}, ""
 	}
 
-	normalizedMode := str.Of(mode).Trim().ToLower().String()
+	normalizedMode := str.Of(mode).TrimSpace().ToLower().String()
 	switch normalizedMode {
 	case "", generatedFileOpenNever:
 		return generatedFileOpenDecision{open: false, explicit: true}, ""
@@ -223,8 +223,8 @@ func resolveGeneratedFileEditorCandidate(candidate generatedFileEditorCandidate,
 
 // generatedFileTerminalEditorCandidates consults terminal settings before falling back to editor discovery.
 func generatedFileTerminalEditorCandidates(env func(string) string) []generatedFileEditorCandidate {
-	termProgram := str.Of(env("TERM_PROGRAM")).Trim().ToLower().String()
-	terminalEmulator := str.Of(env("TERMINAL_EMULATOR")).Trim().ToLower().String()
+	termProgram := str.Of(env("TERM_PROGRAM")).TrimSpace().ToLower().String()
+	terminalEmulator := str.Of(env("TERMINAL_EMULATOR")).TrimSpace().ToLower().String()
 
 	switch {
 	case strings.Contains(terminalEmulator, "jetbrains"):

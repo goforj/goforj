@@ -9,7 +9,7 @@ description: Plan, apply, or review an upgrade of a generated GoForj Project to 
 
 Identify the requested target release and the last renderer known to have updated the Project. Check repository history, documented CLI pins, and `go.mod` for evidence. `render.goforj_version` in `.goforj.yml` records a scaffold version. The CLI on `PATH` can also differ from the last renderer. Record an unknown baseline when the evidence is incomplete.
 
-Read the [GoForj releases](https://github.com/goforj/goforj/releases) between the baseline and target in order, including any linked migration instructions and `UPGRADING.md` at the relevant tags. Check the target release's Go requirement before installing its CLI. When both binaries are needed, install each exact tag with `go install github.com/goforj/goforj/cmd/forj@<tag>` and a separate temporary `GOBIN`.
+Read the [GoForj releases](https://github.com/goforj/goforj/releases) between the baseline and target in order, including any linked migration instructions and `UPGRADING.md` at the relevant tags. Check the target release's Go requirement before installing its CLI. When both binaries are needed, install each exact tag with `go install goforj.dev/cmd/forj@<tag>` and a separate temporary `GOBIN`.
 
 ## Inspect the Project
 

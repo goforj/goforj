@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/project"
 )
 
 // consoleLoaderWriter provides a concurrency-safe terminal descriptor for loader integration tests.

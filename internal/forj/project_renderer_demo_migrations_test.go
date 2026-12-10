@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestDemoMigrationsRenderToDefaultStream keeps demo migrations in the project-owned migration directory.

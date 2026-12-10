@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/compileprofile"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/compileprofile"
+	"goforj.dev/internal/logger"
 )
 
 const (
@@ -357,7 +357,7 @@ func (c *Cmd) modulePath(root string) string {
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if strings.HasPrefix(line, "module ") {
-			return str.Of(line).TrimPrefix("module ").Trim().String()
+			return str.Of(line).TrimPrefix("module ").TrimSpace().String()
 		}
 	}
 	return ""

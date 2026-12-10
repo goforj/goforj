@@ -2,7 +2,7 @@ package skills
 
 const notificationDelivery = `# Notification delivery boundaries
 
-Choose github.com/goforj/notification for portable multi-channel plain-text messages and sender composition. Choose mail for email composition and delivery, events for reactions to domain facts, and queue for durable deferred work. Keep adequate existing standard-library or explicit provider code when portability or composition is unnecessary. Do not replace mail merely because its messages are notifications.
+Choose goforj.dev/notification for portable multi-channel plain-text messages and sender composition. Choose mail for email composition and delivery, events for reactions to domain facts, and queue for durable deferred work. Keep adequate existing standard-library or explicit provider code when portability or composition is unnecessary. Do not replace mail merely because its messages are notifications.
 
 Inspect the existing application boundary and the selected release API before editing. The notification package exposes Sender.Send(context.Context, Message) error and SenderFunc. Message has Title and Body. For the opt-in notification framework component, the generated inject_managers.go constructs *notifications.Manager and owns its cleanup. Register an application provider in the owning App's inject_services_app.go. Wire injects the existing manager into that provider; select Default() or typed named accessors there and pass the selected notification.Sender values to the feature service. With declared Primary and Secondary senders, for example:
 

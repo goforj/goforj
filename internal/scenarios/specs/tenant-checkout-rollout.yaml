@@ -59,7 +59,7 @@ prepare:
               "fmt"
 
               "example.com/invoiceeval/internal/resources/features"
-              "github.com/goforj/feature"
+              "goforj.dev/feature"
           )
 
           // Service borrows the configured Checkout evaluator from App-owned resources.
@@ -104,7 +104,7 @@ steps:
             "fmt"
 
             "example.com/invoiceeval/internal/resources/features"
-            "github.com/goforj/feature"
+            "goforj.dev/feature"
         )
 
         // Service borrows the configured Checkout evaluator from App-owned resources.
@@ -147,7 +147,7 @@ steps:
             "testing"
 
             "example.com/invoiceeval/internal/resources/features"
-            "github.com/goforj/feature"
+            "goforj.dev/feature"
         )
 
         // TestMissingFlags checks conservative decisions and tenant validation through the generated resource.

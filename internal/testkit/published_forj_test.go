@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/coredeps"
+	"goforj.dev/internal/coredeps"
 	"golang.org/x/mod/semver"
 )
 
@@ -37,7 +37,7 @@ func TestPublishedForjProxyArchivesWorkingTree(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const modulePath = "github.com/goforj/goforj"
+	const modulePath = "goforj.dev"
 	const version = publishedFrameworkFixtureVersion
 	const manifest = "module " + modulePath + "\n"
 	run("init", "-q")
@@ -132,7 +132,7 @@ func TestPublishedFrameworkFixtureVersionSatisfiesMinimum(t *testing.T) {
 	if semver.Canonical(publishedFrameworkFixtureVersion) != publishedFrameworkFixtureVersion || semver.Compare(publishedFrameworkFixtureVersion, coredeps.FrameworkModuleMinimum) < 0 {
 		t.Fatalf("fixture %s does not satisfy framework minimum %s", publishedFrameworkFixtureVersion, coredeps.FrameworkModuleMinimum)
 	}
-	if semver.Compare(publishedFrameworkFixtureVersion, "v0.45.6") >= 0 {
-		t.Fatalf("fixture %s must remain a v0.45.6 prerelease", publishedFrameworkFixtureVersion)
+	if semver.Compare(publishedFrameworkFixtureVersion, "v0.47.1") >= 0 {
+		t.Fatalf("fixture %s must remain a v0.47.1 prerelease", publishedFrameworkFixtureVersion)
 	}
 }

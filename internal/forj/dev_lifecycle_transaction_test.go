@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/project"
 )
 
 type devLifecycleRecordingWriter struct {

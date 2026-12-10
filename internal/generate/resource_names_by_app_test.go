@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestResourceNamesByAppUsesProspectiveConfig preserves on-disk configuration while inventorying configured, conventional, and Dev Apps.

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
+	"goforj.dev/internal/testkit"
 )
 
 // TestRunnableScenarioPathIntegration replays the complete documented path in a fresh rendered App.

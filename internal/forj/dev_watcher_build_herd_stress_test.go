@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/devwatch"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/devwatch"
 )
 
 const devWatcherBuildHerdTimeout = 30 * time.Second

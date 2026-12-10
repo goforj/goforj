@@ -3,7 +3,7 @@ package generate
 import (
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestSharedResourceEnvironmentSetting follows the legacy fallback contracts after App Feature ownership is resolved.

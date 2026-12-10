@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 const (
@@ -639,7 +639,7 @@ func devWatcherBoundaryArtifactVersion(source string) (string, error) {
 		if !strings.HasPrefix(line, prefix) {
 			continue
 		}
-		version, err := strconv.Unquote(str.Of(line).TrimPrefix(prefix).Trim().String())
+		version, err := strconv.Unquote(str.Of(line).TrimPrefix(prefix).TrimSpace().String())
 		if err != nil {
 			return "", err
 		}
