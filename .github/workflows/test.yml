@@ -317,15 +317,16 @@ jobs:
   integration:
     name: integration
     if: ${{ always() }}
-    needs: integration-shards
+    needs: [integration-shards, checks]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
         env:
           SHARD_RESULT: ${{ needs.integration-shards.result }}
+          CHECK_RESULT: ${{ needs.checks.result }}
         run: |
-          if [ "$SHARD_RESULT" != "success" ]; then
-            echo "One or more integration shards failed: $SHARD_RESULT"
+          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success ]]; then
+            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT."
             exit 1
           fi
 

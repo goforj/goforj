@@ -82,12 +82,9 @@ jobs:
           MODULE: ${{ matrix.module }}
           SCANS: ${{ toJSON(matrix.scans) }}
         run: |
-          while IFS= read -r config; do
-            export GOOS="$(jq -r '.[0]' <<< "$config")"
-            export GOARCH="$(jq -r '.[1]' <<< "$config")"
-            tags="$(jq -r '.[2]' <<< "$config")"
-            bash scripts/check-vulnerabilities.sh "$MODULE" "$tags"
-          done < <(jq -c '.[]' <<< "$SCANS")
+          while IFS=$'\t' read -r os arch tags; do
+            GOOS="$os" GOARCH="$arch" bash scripts/check-vulnerabilities.sh "$MODULE" "$tags"
+          done < <(jq -r '.[] | @tsv' <<< "$SCANS")
 
   frontend-vulnerabilities:
     name: frontend vulnerabilities
