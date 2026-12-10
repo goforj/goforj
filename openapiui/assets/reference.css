@@ -39,7 +39,7 @@ button:hover,a.raw:hover { color: var(--ink); background: var(--raised) }
 .raw { display: inline-flex; align-items: center; gap: 9px; color: var(--ink); font-size: 12px; text-decoration: none; padding: 0 11px }
 .raw span { color: var(--muted) }
 #theme { width: 34px; font-size: 19px; line-height: 1 }
-.layout { display: grid; grid-template-columns: clamp(242px,21vw,308px) minmax(0,1fr); min-height: calc(100dvh - 64px) }
+.layout { display: grid; grid-template-columns: 21rem minmax(0,1fr); min-height: calc(100dvh - 64px) }
 aside { position: sticky; top: 64px; align-self: start; height: calc(100dvh - 64px); padding: 32px 16px; background: var(--rail); border-right: 1px solid var(--line); overflow-y: auto }
 .identity { padding: 0 10px; margin-bottom: 24px }
 .identity h1 { font: 650 23px/1.2 var(--display); letter-spacing: -.8px; overflow-wrap: anywhere }
@@ -60,6 +60,7 @@ kbd { padding: 0 5px; border: 1px solid var(--line); border-radius: 3px; color: 
 .nav-item[aria-current="page"] { background: var(--selected); color: var(--nav); border-color: var(--nav) }
 .verb { color: var(--violet); font: 650 10px/1.4 var(--mono); letter-spacing: .03em; flex: none }
 .nav-item .verb { width: 39px }
+.nav-item .route-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .get,.head { color: var(--positive) } .post { color: var(--blue) } .put,.patch { color: var(--nav) } .delete { color: var(--red) }
 main { width: 100%; max-width: 1500px; margin: 0 auto; min-width: 0; padding: clamp(28px,3.7vw,62px); outline: none }
 .crumb { color: var(--dim); font: 11px/1.5 var(--mono); margin-bottom: 15px }
