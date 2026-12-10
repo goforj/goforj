@@ -2,64 +2,106 @@ package agents
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
 )
 
-// MCPServerConfig describes the project-level Atlas MCP server for an agent.
-type MCPServerConfig struct {
-	Name     string `json:"name"`
-	Command  string `json:"command"`
-	CWD      string `json:"cwd"`
-	Required bool   `json:"-"` // Evaluation treatments require a live server at startup.
+// Agent identifies a supported client and its Project file conventions.
+type Agent string
+
+const (
+	// Codex configures OpenAI Codex.
+	Codex Agent = "codex"
+	// Claude configures Claude Code.
+	Claude Agent = "claude"
+	// Copilot configures GitHub Copilot in VS Code.
+	Copilot Agent = "copilot"
+	// Gemini configures Gemini CLI.
+	Gemini Agent = "gemini"
+)
+
+type layout struct {
+	displayName string
+	projectDir  string
+	guidelines  string
+	skills      string
+	mcp         string
 }
 
-// Args returns the stable command arguments for running Atlas through GoForj.
-func (c MCPServerConfig) Args() []string {
-	return []string{"atlas:mcp"}
+var layouts = map[Agent]layout{
+	Codex:   {displayName: "Codex", projectDir: ".codex", guidelines: "AGENTS.md", skills: ".agents/skills", mcp: ".codex/config.toml"},
+	Claude:  {displayName: "Claude Code", projectDir: ".claude", guidelines: "CLAUDE.md", skills: ".claude/skills", mcp: ".mcp.json"},
+	Copilot: {displayName: "GitHub Copilot", projectDir: ".vscode", guidelines: ".github/copilot-instructions.md", skills: ".github/instructions", mcp: ".vscode/mcp.json"},
+	Gemini:  {displayName: "Gemini CLI", projectDir: ".gemini", guidelines: "GEMINI.md", skills: ".gemini/skills", mcp: ".gemini/settings.json"},
 }
 
-// DefaultMCPServerConfig returns the conventional GoForj Atlas MCP server config.
-func DefaultMCPServerConfig() MCPServerConfig {
-	return MCPServerConfig{
-		Name:    "goforj-atlas",
-		Command: "forj",
-		CWD:     ".",
-	}
+// Name returns the id stored in Atlas Project settings.
+func (a Agent) Name() string { return string(a) }
+
+// DisplayName returns the label shown in the Project setup wizard.
+func (a Agent) DisplayName() string { return layouts[a].displayName }
+
+// GuidelinesPath locates the instructions the client loads for this Project.
+func (a Agent) GuidelinesPath(root string) string { return filepath.Join(root, layouts[a].guidelines) }
+
+// SkillsPath locates the client's Project skills or instruction directory.
+func (a Agent) SkillsPath(root string) string { return filepath.Join(root, layouts[a].skills) }
+
+// MCPConfigPath locates the client's Project-level MCP configuration.
+func (a Agent) MCPConfigPath(root string) string { return filepath.Join(root, layouts[a].mcp) }
+
+// CopilotPromptsPath locates the VS Code workflow prompts installed alongside Copilot instructions.
+func CopilotPromptsPath(root string) string { return filepath.Join(root, ".github", "prompts") }
+
+// DetectProject reports whether native instructions or configuration identify the client in this Project.
+func (a Agent) DetectProject(root string) bool {
+	return fileExists(a.GuidelinesPath(root)) || dirExists(filepath.Join(root, layouts[a].projectDir))
 }
 
-// Agent writes project-local integration files for one supported local agent.
-type Agent interface {
-	// Name returns the stable adapter id used in Atlas config.
-	Name() string
-	// DisplayName returns the user-facing agent name.
-	DisplayName() string
-	// DetectSystem reports whether the agent is installed or configured on this machine.
-	DetectSystem(context.Context) bool
-	// DetectProject reports whether project-local files imply this agent should be configured.
-	DetectProject(root string) bool
-	// GuidelinesPath returns the project-local instruction file path.
-	GuidelinesPath(root string) string
-	// SkillsPath returns the project-local skill or instruction directory path.
-	SkillsPath(root string) string
-	// MCPConfigPath returns the project-local MCP configuration file path.
-	MCPConfigPath(root string) string
-}
-
-// ByName returns the supported agent adapter for name.
-func ByName(name string) (Agent, bool) {
-	for _, agent := range Builtins() {
-		if agent.Name() == name {
-			return agent, true
+// DetectSystem checks the native installation signals used by the setup wizard.
+func (a Agent) DetectSystem(context.Context) bool {
+	home, err := os.UserHomeDir()
+	if err == nil {
+		if a == Copilot {
+			return copilotInstalled(home)
+		}
+		if dirExists(filepath.Join(home, layouts[a].projectDir)) {
+			return true
 		}
 	}
-	return nil, false
+	if a == Gemini {
+		_, err := exec.LookPath("gemini")
+		return err == nil
+	}
+	return false
 }
 
-// Builtins returns the first-class Atlas agent adapters.
-func Builtins() []Agent {
-	return []Agent{
-		Codex{},
-		Claude{},
-		Copilot{},
-		Gemini{},
+// copilotInstalled checks the extension directories used by stable and Insiders editions of VS Code.
+func copilotInstalled(home string) bool {
+	for _, root := range []string{filepath.Join(home, ".vscode", "extensions"), filepath.Join(home, ".vscode-insiders", "extensions")} {
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if strings.HasPrefix(strings.ToLower(entry.Name()), "github.copilot-") {
+				return true
+			}
+		}
 	}
+	return false
 }
+
+// ByName resolves a committed agent id against the supported native layouts.
+func ByName(name string) (Agent, bool) {
+	a := Agent(name)
+	if _, ok := layouts[a]; !ok {
+		return "", false
+	}
+	return a, true
+}
+
+// Builtins returns the clients in installation preference order.
+func Builtins() []Agent { return []Agent{Codex, Claude, Copilot, Gemini} }

@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -175,7 +176,7 @@ func Plan(ctx Context, req PlanRequest) (PlanResult, bool) {
 		Commands:    mergeWorkflowCommands(workflowIDs, scope),
 		Warnings:    mergeWorkflowWarnings(workflowIDs),
 	}
-	if stringSliceContains(workflowIDs, "goforj-catalog-search") && !scope.searchConfirmed {
+	if slices.Contains(workflowIDs, "goforj-catalog-search") && !scope.searchConfirmed {
 		result.Warnings = append([]string{searchCapabilityWarning}, result.Warnings...)
 	}
 	result.Segments, result.Steps = workflowSegments(workflowIDs, scope, layout)
@@ -196,7 +197,7 @@ func ClassifyAll(task string) []string {
 	ids := applicationWorkflows(lower)
 	focused := len(ids) != 0
 	add := func(id string, matched bool) {
-		if matched && !stringSliceContains(ids, id) {
+		if matched && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
@@ -397,7 +398,7 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 		steps = append(steps, ValidationStep{Command: "Atlas read-log-entries and last-error", Purpose: "inspect recent runtime failures before guessing", Required: true})
 	}
 	warnings := []string{}
-	if stringSliceContains(workflowIDs, "goforj-add-data-resource") {
+	if slices.Contains(workflowIDs, "goforj-add-data-resource") {
 		warnings = append(warnings, "Verify persisted models and repository constructors came from forj make:model and are registered in the selected App's repository Wire set; application-specific repository methods may be added afterward.")
 	}
 	return ValidationResult{App: app.Name, Steps: steps, Warnings: warnings}
@@ -778,7 +779,7 @@ func mergeWorkflowWarnings(workflowIDs []string) []string {
 	for _, workflowID := range workflowIDs {
 		values = appendUniqueStrings(values, workflowWarnings(workflowID)...)
 	}
-	if stringSliceContains(workflowIDs, "goforj-add-job") && stringSliceContains(workflowIDs, "goforj-add-schedule") {
+	if slices.Contains(workflowIDs, "goforj-add-job") && slices.Contains(workflowIDs, "goforj-add-schedule") {
 		values = appendUniqueStrings(values, workflowWarnings("goforj-add-job-schedule")...)
 	}
 	return values
@@ -879,7 +880,7 @@ func workflowSteps(workflowID string, scope appScope) []PlanStep {
 // appendUniqueStrings adds values once while preserving their first-seen order.
 func appendUniqueStrings(existing []string, values ...string) []string {
 	for _, value := range values {
-		if !stringSliceContains(existing, value) {
+		if !slices.Contains(existing, value) {
 			existing = append(existing, value)
 		}
 	}

@@ -12,7 +12,7 @@ import (
 
 func TestWriteSkillMDFiles(t *testing.T) {
 	root := t.TempDir()
-	paths, err := Write(WriteOptions{Root: root, Agent: agents.Codex{}})
+	paths, err := Write(WriteOptions{Root: root, Agent: agents.Codex})
 	if err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
@@ -31,7 +31,7 @@ func TestWriteSkillMDFiles(t *testing.T) {
 
 func TestWriteCopilotInstructionsAndPrompts(t *testing.T) {
 	root := t.TempDir()
-	paths, err := Write(WriteOptions{Root: root, Agent: agents.Copilot{}, IncludePrompts: true})
+	paths, err := Write(WriteOptions{Root: root, Agent: agents.Copilot, IncludePrompts: true})
 	if err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestWriteCopilotInstructionsAndPrompts(t *testing.T) {
 
 func TestWriteGeminiContextFiles(t *testing.T) {
 	root := t.TempDir()
-	paths, err := Write(WriteOptions{Root: root, Agent: agents.Gemini{}})
+	paths, err := Write(WriteOptions{Root: root, Agent: agents.Gemini})
 	if err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
@@ -64,7 +64,7 @@ func TestWriteCopiesUserSkills(t *testing.T) {
 		t.Fatalf("write user skill: %v", err)
 	}
 
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex{}}); err != nil {
+	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex}); err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
 
@@ -76,7 +76,7 @@ func TestWritePreservesNativeSkillsNotOwnedByAtlas(t *testing.T) {
 	nativeSkill := filepath.Join(root, ".agents", "skills", "manual-skill", "SKILL.md")
 	writeSkillTestFile(t, nativeSkill, "# Manual Skill\n")
 
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex{}}); err != nil {
+	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex}); err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
 
@@ -95,7 +95,7 @@ func TestWritePreservesExtraFilesInsideAtlasSkillDirectory(t *testing.T) {
 	writeSkillTestFile(t, extra, "# Local Notes\n")
 	writeSkillTestFile(t, filepath.Join(filepath.Dir(extra), "SKILL.md"), "# Old Atlas Skill\n")
 
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex{}, PreviousSkills: []string{"goforj-app-architecture"}}); err != nil {
+	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex, PreviousSkills: []string{"goforj-app-architecture"}}); err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
 
@@ -112,14 +112,14 @@ func TestWriteRemovesRecordedProjectSkillAfterSourceIsDeleted(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, ".ai", "skills", "local-skill", "SKILL.md")
 	writeSkillTestFile(t, source, "# Local Skill\n")
-	first, err := Write(WriteOptions{Root: root, Agent: agents.Codex{}})
+	first, err := Write(WriteOptions{Root: root, Agent: agents.Codex})
 	if err != nil {
 		t.Fatalf("initial write: %v", err)
 	}
 	if err := os.Remove(source); err != nil {
 		t.Fatalf("remove source fixture: %v", err)
 	}
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex{}, PreviousFiles: first}); err != nil {
+	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex, PreviousFiles: first}); err != nil {
 		t.Fatalf("update write: %v", err)
 	}
 	projection := filepath.Join(root, ".agents", "skills", "local-skill", "SKILL.md")
@@ -132,7 +132,7 @@ func TestWriteRejectsRecordedPathsOutsideNativeSkillRoots(t *testing.T) {
 	root := t.TempDir()
 	victim := filepath.Join(root, "keep.txt")
 	writeSkillTestFile(t, victim, "keep\n")
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex{}, PreviousFiles: []string{"keep.txt", "../outside.txt"}}); err != nil {
+	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex, PreviousFiles: []string{"keep.txt", "../outside.txt"}}); err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
 	content, err := os.ReadFile(victim)
@@ -151,7 +151,7 @@ func TestWriteCopilotMapsUserSkillsToInstructions(t *testing.T) {
 		t.Fatalf("write user skill: %v", err)
 	}
 
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Copilot{}}); err != nil {
+	if _, err := Write(WriteOptions{Root: root, Agent: agents.Copilot}); err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
 
@@ -168,7 +168,7 @@ func TestWriteGeminiMapsUserSkillsToNativeSkills(t *testing.T) {
 		t.Fatalf("write user skill: %v", err)
 	}
 
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Gemini{}}); err != nil {
+	if _, err := Write(WriteOptions{Root: root, Agent: agents.Gemini}); err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
 
@@ -179,7 +179,7 @@ func TestWriteGeminiRemovesLegacyAtlasContextFiles(t *testing.T) {
 	root := t.TempDir()
 	legacy := filepath.Join(root, ".gemini", "skills", "goforj-app-architecture", "GEMINI.md")
 	writeSkillTestFile(t, legacy, "# Legacy Atlas Skill\n")
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Gemini{}, PreviousSkills: []string{"goforj-app-architecture"}}); err != nil {
+	if _, err := Write(WriteOptions{Root: root, Agent: agents.Gemini, PreviousSkills: []string{"goforj-app-architecture"}}); err != nil {
 		t.Fatalf("write skills: %v", err)
 	}
 	if _, err := os.Stat(legacy); !os.IsNotExist(err) {
@@ -278,7 +278,7 @@ func TestSkillPreviewMatchesInstalledFiles(t *testing.T) {
 				t.Fatalf("preview differs from live: %v", err)
 			}
 			custom := "billing/examples/tax.txt"
-			if agent.Name() == "copilot" {
+			if agent == agents.Copilot {
 				custom = "billing.instructions.md"
 			}
 			if !slices.Contains(plan, filepath.Join(agent.SkillsPath(root), custom)) {

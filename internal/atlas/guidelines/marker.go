@@ -1,26 +1,25 @@
-package files
+package guidelines
 
 import (
 	"fmt"
 	"strings"
 )
 
-// DefaultMarker is the marker used for generated Atlas guideline blocks.
-const DefaultMarker = "goforj-atlas"
+// Marker is the marker used for generated Atlas guideline blocks.
+const Marker = "goforj-atlas"
 
 // Block returns a generated marker block for content.
-func Block(marker string, content string) string {
-	marker = normalizeMarker(marker)
+func Block(content string) string {
 	content = strings.TrimSpace(content)
 	if content != "" {
 		content += "\n"
 	}
-	return "<!-- " + marker + ":start -->\n" + content + "<!-- " + marker + ":end -->"
+	return "<!-- " + Marker + ":start -->\n" + content + "<!-- " + Marker + ":end -->"
 }
 
 // UpdateMarkerBlock changes complete, standalone marker pairs and preserves surrounding native instructions.
-func UpdateMarkerBlock(existing, marker, generated string, selected bool) (string, error) {
-	blocks, err := markerBlocks(existing, marker)
+func UpdateMarkerBlock(existing, generated string, selected bool) (string, error) {
+	blocks, err := markerBlocks(existing)
 	if err != nil {
 		return existing, err
 	}
@@ -28,7 +27,7 @@ func UpdateMarkerBlock(existing, marker, generated string, selected bool) (strin
 	if first := strings.IndexByte(existing, '\n'); first > 0 && existing[first-1] == '\r' {
 		newline = "\r\n"
 	}
-	block := strings.ReplaceAll(Block(marker, generated), "\n", newline)
+	block := strings.ReplaceAll(Block(generated), "\n", newline)
 	if len(blocks) == 0 {
 		if !selected {
 			return existing, nil
@@ -65,29 +64,28 @@ func UpdateMarkerBlock(existing, marker, generated string, selected bool) (strin
 }
 
 // HasMarkerBlock reports whether native instructions contain complete Atlas-owned guidance.
-func HasMarkerBlock(existing, marker string) (bool, error) {
-	blocks, err := markerBlocks(existing, marker)
+func HasMarkerBlock(existing string) (bool, error) {
+	blocks, err := markerBlocks(existing)
 	return len(blocks) > 0, err
 }
 
 type markerSpan struct{ from, to int }
 
 // markerBlocks locates the exact lines owned by Atlas and rejects ambiguous edits.
-func markerBlocks(existing, marker string) ([]markerSpan, error) {
-	marker = normalizeMarker(marker)
-	start, end := "<!-- "+marker+":start -->", "<!-- "+marker+":end -->"
+func markerBlocks(existing string) ([]markerSpan, error) {
+	start, end := "<!-- "+Marker+":start -->", "<!-- "+Marker+":end -->"
 	var blocks []markerSpan
 	opening, offset := -1, 0
 	for line := range strings.SplitAfterSeq(existing, "\n") {
 		switch strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") {
 		case start:
 			if opening >= 0 {
-				return nil, fmt.Errorf("nested %s start marker", marker)
+				return nil, fmt.Errorf("nested %s start marker", Marker)
 			}
 			opening = offset
 		case end:
 			if opening < 0 {
-				return nil, fmt.Errorf("unmatched %s end marker", marker)
+				return nil, fmt.Errorf("unmatched %s end marker", Marker)
 			}
 			blocks = append(blocks, markerSpan{opening, offset + len(line)})
 			opening = -1
@@ -95,15 +93,7 @@ func markerBlocks(existing, marker string) ([]markerSpan, error) {
 		offset += len(line)
 	}
 	if opening >= 0 {
-		return nil, fmt.Errorf("missing %s end marker", marker)
+		return nil, fmt.Errorf("missing %s end marker", Marker)
 	}
 	return blocks, nil
-}
-
-// normalizeMarker centralizes the default marker so callers can pass an empty marker safely.
-func normalizeMarker(marker string) string {
-	if strings.TrimSpace(marker) == "" {
-		return DefaultMarker
-	}
-	return strings.TrimSpace(marker)
 }

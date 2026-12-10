@@ -46,19 +46,20 @@ func (ProjectGuidanceResolver) Resolve(ctx context.Context, profileName string, 
 
 // ResolveProjectGuidance creates one immutable treatment from the canonical Atlas guidance composer.
 func ResolveProjectGuidance(profile string, facts project.Project) (Guidance, error) {
-	switch strings.TrimSpace(profile) {
-	case GuidanceProfileNone:
-		return Guidance{Profile: GuidanceProfileNone, Files: map[string][]byte{}}, nil
-	case GuidanceProfileAgents:
-		body := strings.TrimSpace(guidelines.Compose(facts)) + "\n"
-		return Guidance{Profile: GuidanceProfileAgents, Files: map[string][]byte{"AGENTS.md": []byte(body)}}, nil
-	case GuidanceProfileAgentsSkills:
-		body := strings.TrimSpace(guidelines.Compose(facts)) + "\n"
-		return Guidance{Profile: GuidanceProfileAgentsSkills, Files: map[string][]byte{"AGENTS.md": []byte(body)}, Skills: skills.RecommendedNames(facts)}, nil
-	case GuidanceProfileAtlas:
-		body := strings.TrimSpace(guidelines.Compose(facts)) + "\n"
-		return Guidance{Profile: GuidanceProfileAtlas, Files: map[string][]byte{"AGENTS.md": []byte(body)}, Skills: skills.RecommendedNames(facts), MCP: []string{"goforj-atlas"}}, nil
-	default:
+	name := strings.TrimSpace(profile)
+	if !SupportedGuidanceProfile(name) {
 		return Guidance{}, fmt.Errorf("unknown evaluation guidance profile %q", profile)
 	}
+	guidance := Guidance{Profile: name, Files: map[string][]byte{}}
+	if name == GuidanceProfileNone {
+		return guidance, nil
+	}
+	guidance.Files["AGENTS.md"] = []byte(strings.TrimSpace(guidelines.Compose(facts)) + "\n")
+	if name == GuidanceProfileAgentsSkills || name == GuidanceProfileAtlas {
+		guidance.Skills = skills.RecommendedNames(facts)
+	}
+	if name == GuidanceProfileAtlas {
+		guidance.MCP = []string{"goforj-atlas"}
+	}
+	return guidance, nil
 }

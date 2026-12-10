@@ -9,6 +9,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -345,11 +346,11 @@ func (runner Runner) Run(ctx context.Context, request AttemptRequest) (result At
 		} else {
 			supervisorEvents = observed
 			artifactEvents = appendSupervisorEvents(artifactEvents, observed)
-			if firstAgentActionObserved(supervisorEvents, agentResult.Message, available) && !containsMilestone(result.Milestones, MilestoneFirstAgentAction) {
+			if firstAgentActionObserved(supervisorEvents, agentResult.Message, available) && !slices.Contains(result.Milestones, MilestoneFirstAgentAction) {
 				result.Milestones = append(result.Milestones, MilestoneFirstAgentAction)
 			}
 		}
-		if containsMilestone(result.Milestones, MilestoneFirstAgentAction) {
+		if slices.Contains(result.Milestones, MilestoneFirstAgentAction) {
 			result.EvaluationStatus = EvaluationEvaluatorError
 		}
 		result.SecondaryFailures = append(result.SecondaryFailures, SecondaryFailure{Phase: "agent_terminal", Message: err.Error(), Cause: err})
@@ -370,7 +371,7 @@ func (runner Runner) Run(ctx context.Context, request AttemptRequest) (result At
 		result.EvaluationStatus = EvaluationEvaluatorError
 		return result, fmt.Errorf("agent exceeded command limit %d", request.Definition.Limits.Commands)
 	}
-	if firstAgentActionObserved(supervisorEvents, agentResult.Message, available) && !containsMilestone(result.Milestones, MilestoneFirstAgentAction) {
+	if firstAgentActionObserved(supervisorEvents, agentResult.Message, available) && !slices.Contains(result.Milestones, MilestoneFirstAgentAction) {
 		result.Milestones = append(result.Milestones, MilestoneFirstAgentAction)
 	}
 	result.AgentOutcome = agentResult.Outcome
@@ -470,7 +471,7 @@ func (runner Runner) preflightAttempt(ctx context.Context, request AttemptReques
 	result.DependencyDigests = cloneStringMap(plan.DependencyDigests)
 	result.ProjectConfigDigest = digestBytes(plan.ProjectConfiguration)
 	result.EnvironmentDigest = plan.EnvironmentDigest
-	if !containsScenarioSchema(preparationCapabilities.ScenarioSchemaVersions, plan.ScenarioSchema) {
+	if !slices.Contains(preparationCapabilities.ScenarioSchemaVersions, plan.ScenarioSchema) {
 		result.EvaluationStatus = EvaluationIneligible
 		result.Milestones = append(result.Milestones, MilestonePreflight, MilestoneEvaluationTerminal)
 		return attemptPreflight{}, true, nil
@@ -787,16 +788,6 @@ func canonicalPathForOverlap(path string) (string, error) {
 	}
 }
 
-// containsScenarioSchema reports whether a preparer explicitly negotiated the resolved schema.
-func containsScenarioSchema(versions []int, target int) bool {
-	for _, version := range versions {
-		if version == target {
-			return true
-		}
-	}
-	return false
-}
-
 // validate checks immutable runner collaborators before a trial acquires resources.
 func (runner Runner) validate() error {
 	if runner.Registry == nil || runner.Preparer == nil || runner.Backend == nil || runner.Agent == nil || runner.Guidance == nil || runner.Artifacts == nil {
@@ -1060,14 +1051,4 @@ func closeEvaluationResource(phase string, close func(context.Context) error) []
 		return []SecondaryFailure{{Phase: phase, Message: err.Error(), Cause: err}}
 	}
 	return nil
-}
-
-// containsMilestone prevents duplicate lifecycle boundaries when events arrive in multiple adapter phases.
-func containsMilestone(milestones []Milestone, target Milestone) bool {
-	for _, milestone := range milestones {
-		if milestone == target {
-			return true
-		}
-	}
-	return false
 }

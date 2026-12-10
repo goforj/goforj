@@ -29,9 +29,9 @@ func TestNotificationGuidanceNativeProjections(t *testing.T) {
 		agent agents.Agent
 		path  string
 	}{
-		{agents.Codex{}, ".agents/skills/goforj-notification-delivery/SKILL.md"},
-		{agents.Claude{}, ".claude/skills/goforj-notification-delivery/SKILL.md"},
-		{agents.Copilot{}, ".github/instructions/goforj-notification-delivery.instructions.md"},
+		{agents.Codex, ".agents/skills/goforj-notification-delivery/SKILL.md"},
+		{agents.Claude, ".claude/skills/goforj-notification-delivery/SKILL.md"},
+		{agents.Copilot, ".github/instructions/goforj-notification-delivery.instructions.md"},
 	} {
 		root := t.TempDir()
 		if _, err := Write(WriteOptions{Root: root, Agent: test.agent}); err != nil {

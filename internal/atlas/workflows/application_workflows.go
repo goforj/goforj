@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -194,7 +195,7 @@ func applicationDocsPlan(app, task string) PlanResult {
 
 // constrainOptionalResourcePlan requests CLI capability evidence before proposing an unreleased component to an older Project.
 func constrainOptionalResourcePlan(result *PlanResult, scope appScope, workflowID, component string, supported bool) {
-	if !stringSliceContains(result.WorkflowIDs, workflowID) || supported {
+	if !slices.Contains(result.WorkflowIDs, workflowID) || supported {
 		return
 	}
 	generate := scope.command("generate --" + component)

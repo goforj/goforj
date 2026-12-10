@@ -9,10 +9,31 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/goforj/internal/atlas/files"
 	"github.com/pelletier/go-toml/v2"
 	"github.com/pelletier/go-toml/v2/unstable"
 )
+
+// MCPServerConfig describes the project-level Atlas MCP server for an agent.
+type MCPServerConfig struct {
+	Name     string `json:"name"`
+	Command  string `json:"command"`
+	CWD      string `json:"cwd"`
+	Required bool   `json:"-"` // Evaluation treatments require a live server at startup.
+}
+
+// Args returns the stable command arguments for running Atlas through GoForj.
+func (c MCPServerConfig) Args() []string {
+	return []string{"atlas:mcp"}
+}
+
+// DefaultMCPServerConfig returns the conventional GoForj Atlas MCP server config.
+func DefaultMCPServerConfig() MCPServerConfig {
+	return MCPServerConfig{
+		Name:    "goforj-atlas",
+		Command: "forj",
+		CWD:     ".",
+	}
+}
 
 // launcher describes the Project command that doctor can verify with a local stdio handshake.
 type launcher struct {
@@ -34,7 +55,7 @@ func ProjectMCPConfigured(agent Agent, root string) (bool, error) {
 	}
 	cfg := DefaultMCPServerConfig()
 	var entry launcher
-	if agent.Name() == "codex" {
+	if agent == Codex {
 		var native struct {
 			Servers map[string]launcher `toml:"mcp_servers"`
 		}
@@ -96,7 +117,7 @@ func PlanMCPConfig(agent Agent, root string, server MCPServerConfig, install boo
 		return MCPConfigEdit{}, err
 	}
 	var after []byte
-	if agent.Name() == "codex" {
+	if agent == Codex {
 		updated, updateErr := updateTOMLServer(string(before), server, install)
 		err = updateErr
 
@@ -118,12 +139,12 @@ func (edit MCPConfigEdit) Apply() error {
 	if len(edit.content) == 0 {
 		return os.Remove(edit.Path)
 	}
-	return files.WriteFile(edit.Path, edit.content)
+	return WriteNativeFile(edit.Path, edit.content)
 }
 
 // serverMapKey follows the native JSON schema for each client.
 func serverMapKey(agent Agent) string {
-	if agent.Name() == "copilot" {
+	if agent == Copilot {
 		return "servers"
 	}
 	return "mcpServers"

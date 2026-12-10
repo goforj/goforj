@@ -280,7 +280,7 @@ func (i Installer) selectAgents(ctx context.Context, opts Options) ([]agents.Age
 		}
 	}
 	for _, agent := range i.Agents {
-		if agent.Name() == "codex" {
+		if agent == agents.Codex {
 			return []agents.Agent{agent}, nil
 		}
 	}

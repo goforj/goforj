@@ -10,7 +10,7 @@ import (
 
 	"github.com/goforj/goforj/internal/atlas/agents"
 	"github.com/goforj/goforj/internal/atlas/config"
-	"github.com/goforj/goforj/internal/atlas/files"
+	"github.com/goforj/goforj/internal/atlas/guidelines"
 	"github.com/goforj/goforj/project"
 )
 
@@ -22,7 +22,7 @@ func TestReconcileAgentGuidanceUsesStableCodexFallback(t *testing.T) {
 		t.Fatalf("ReconcileAgentGuidance(): %v", err)
 	}
 	content := readGuidanceTestFile(t, filepath.Join(root, "AGENTS.md"))
-	if !strings.Contains(content, "`forj make:*`") || !strings.Contains(content, "flat, self-contained, and portable") || !strings.Contains(content, "can stand on its own") || !strings.Contains(content, "<!-- "+files.DefaultMarker+":start -->") {
+	if !strings.Contains(content, "`forj make:*`") || !strings.Contains(content, "flat, self-contained, and portable") || !strings.Contains(content, "can stand on its own") || !strings.Contains(content, "<!-- "+guidelines.Marker+":start -->") {
 		t.Fatalf("AGENTS.md missing canonical baseline:\n%s", content)
 	}
 	if len(result.Updated) != 1 || result.Updated[0] != filepath.Join(root, "AGENTS.md") {
@@ -52,7 +52,7 @@ func TestReconcileAgentGuidanceSupportsEveryNativeTarget(t *testing.T) {
 	}
 	for _, agent := range agents.Builtins() {
 		content := readGuidanceTestFile(t, agent.GuidelinesPath(root))
-		if !strings.Contains(content, "<!-- "+files.DefaultMarker+":start -->") {
+		if !strings.Contains(content, "<!-- "+guidelines.Marker+":start -->") {
 			t.Fatalf("%s projection missing managed marker", agent.Name())
 		}
 	}
@@ -94,7 +94,7 @@ func TestReconcileAgentGuidanceUsesCommittedTargets(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(files.Block(files.DefaultMarker, "stale")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(guidelines.Block("stale")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ReconcileAgentGuidance(root, project.AgentGuidanceBaseline); err != nil {
@@ -125,7 +125,7 @@ func TestApplyGuidanceUsesEveryTarget(t *testing.T) {
 	}
 	for _, agent := range agents.Builtins() {
 		content := readGuidanceTestFile(t, agent.GuidelinesPath(root))
-		if !strings.Contains(content, "<!-- "+files.DefaultMarker+":start -->") {
+		if !strings.Contains(content, "<!-- "+guidelines.Marker+":start -->") {
 			t.Fatalf("%s projection missing managed marker", agent.Name())
 		}
 	}
@@ -180,7 +180,7 @@ func TestInferAgentGuidanceUsesOnlyManagedLegacyEvidence(t *testing.T) {
 	if _, err := InferAgentGuidance(root); err == nil {
 		t.Fatal("accepted incomplete legacy guidance")
 	}
-	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(files.Block(files.DefaultMarker, "legacy")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "AGENTS.md"), []byte(guidelines.Block("legacy")+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	guidance, err = InferAgentGuidance(root)
@@ -253,7 +253,7 @@ func TestRunInstallDryRunReportsNativeGuidanceWithoutWritingIt(t *testing.T) {
 func TestPlanGuidanceReportsRemoval(t *testing.T) {
 	root := writeGuidanceTestProject(t)
 	path := filepath.Join(root, "AGENTS.md")
-	if err := os.WriteFile(path, []byte(files.Block(files.DefaultMarker, "managed")+"\n"), 0o640); err != nil {
+	if err := os.WriteFile(path, []byte(guidelines.Block("managed")+"\n"), 0o640); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := loadGuidanceConfig(root)

@@ -545,49 +545,6 @@ func (session *session) appendEvent(kind EventKind, fields map[string]string) bo
 	return true
 }
 
-// materializeGuidance writes only treatment-owned relative files and refuses to replace pre-existing Project content.
-func materializeGuidance(root string, files map[string][]byte) ([]string, error) {
-	created := make([]string, 0, len(files))
-	for relative, body := range files {
-		clean := filepath.Clean(relative)
-		if clean == "." || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-			removeGuidance(root, created)
-			return nil, fmt.Errorf("invalid guidance path %q", relative)
-		}
-		path := filepath.Join(root, clean)
-		if _, err := os.Lstat(path); err == nil {
-			removeGuidance(root, created)
-			return nil, fmt.Errorf("guidance path %q already exists", relative)
-		} else if !os.IsNotExist(err) {
-			removeGuidance(root, created)
-			return nil, err
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			removeGuidance(root, created)
-			return nil, err
-		}
-		if err := os.WriteFile(path, body, 0o644); err != nil {
-			removeGuidance(root, created)
-			return nil, err
-		}
-		created = append(created, clean)
-	}
-	return created, nil
-}
-
-// removeGuidance rolls back only files created by a failed preparation and never removes user-authored parents.
-func removeGuidance(root string, paths []string) {
-	for _, relative := range paths {
-		path := filepath.Join(root, relative)
-		_ = os.Remove(path)
-		for parent := filepath.Dir(path); parent != root && parent != filepath.Dir(parent); parent = filepath.Dir(parent) {
-			if err := os.Remove(parent); err != nil {
-				break
-			}
-		}
-	}
-}
-
 // materializeCredential copies frozen authority into private state without inheriting normal user configuration.
 func materializeCredential(homeRoot string, body []byte) error {
 	if len(body) == 0 {

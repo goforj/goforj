@@ -1,6 +1,9 @@
 package workflows
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // TranscriptEntry is one optional workflow-eval trace event.
 type TranscriptEntry struct {
@@ -50,7 +53,7 @@ func RunEvalFixtures(ctx Context, captureTranscript bool) Scorecard {
 		result.addCheck("plan returned", ok, "Atlas should return a workflow plan for the selected app")
 		result.addCheck("workflow id", plan.WorkflowID == fixture.WantWorkflowID, "got "+plan.WorkflowID+", want "+fixture.WantWorkflowID)
 		for _, workflowID := range fixture.WantWorkflowIDs {
-			result.addCheck("workflow includes "+workflowID, stringSliceContains(plan.WorkflowIDs, workflowID), "workflow ids should include "+workflowID)
+			result.addCheck("workflow includes "+workflowID, slices.Contains(plan.WorkflowIDs, workflowID), "workflow ids should include "+workflowID)
 		}
 		result.addCheck("app selection", plan.App == fixture.expectedApp(), "got "+plan.App+", want "+fixture.expectedApp())
 		for _, part := range fixture.commandParts() {
@@ -66,7 +69,7 @@ func RunEvalFixtures(ctx Context, captureTranscript bool) Scorecard {
 			result.addCheck("docs include "+path, docRefsContain(plan.Docs, path), "docs should include "+path)
 		}
 		for _, tool := range fixture.WantTools {
-			result.addCheck("tool includes "+tool, stringSliceContains(plan.Tools, tool), "tools should include "+tool)
+			result.addCheck("tool includes "+tool, slices.Contains(plan.Tools, tool), "tools should include "+tool)
 		}
 		for _, part := range fixture.WantValidationParts {
 			result.addCheck("validation contains "+part, validationContainsPart(plan.Verification, part), "validation should include "+part)
@@ -143,16 +146,6 @@ func combined(first string, rest []string) []string {
 func stringSliceContainsPart(values []string, want string) bool {
 	for _, value := range values {
 		if strings.Contains(value, want) {
-			return true
-		}
-	}
-	return false
-}
-
-// stringSliceContains checks for an exact workflow expectation.
-func stringSliceContains(values []string, want string) bool {
-	for _, value := range values {
-		if value == want {
 			return true
 		}
 	}

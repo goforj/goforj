@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/goforj/goforj/internal/atlas/project"
@@ -127,7 +128,7 @@ func dataGeneratorPolicyApplies(req FilePolicyRequest, path string) bool {
 	if base != "repository.go" && !strings.Contains(base, "model") {
 		return false
 	}
-	if stringSliceContains(req.WorkflowIDs, "goforj-add-data-resource") {
+	if slices.Contains(req.WorkflowIDs, "goforj-add-data-resource") {
 		return true
 	}
 	lower := strings.ToLower(req.Task)

@@ -143,7 +143,7 @@ func skillStatus(root string, agentList []agents.Agent, cfg config.Config, p pro
 			configured = append(configured, agent)
 		}
 	}
-	status := SkillStatus{Expected: len(names) * len(configured), Stale: !sameStrings(cfg.Skills, names)}
+	status := SkillStatus{Expected: len(names) * len(configured), Stale: !slices.Equal(cfg.Skills, names)}
 	if len(configured) == 0 {
 		return status
 	}
@@ -166,8 +166,8 @@ func skillStatus(root string, agentList []agents.Agent, cfg config.Config, p pro
 
 // generatedSkillExists checks the skill's native path for the selected agent.
 func generatedSkillExists(root string, agent agents.Agent, name string) bool {
-	switch agent.Name() {
-	case "copilot":
+	switch agent {
+	case agents.Copilot:
 		return fileExists(filepath.Join(agent.SkillsPath(root), name+".instructions.md"))
 	default:
 		return fileExists(filepath.Join(agent.SkillsPath(root), name, "SKILL.md"))
@@ -183,23 +183,4 @@ func configExists(root string) bool {
 func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
-}
-
-// dirExists distinguishes a usable directory from a file at the same path.
-func dirExists(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
-}
-
-// sameStrings compares ordered recommendations with the recorded skill names.
-func sameStrings(left []string, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for i := range left {
-		if left[i] != right[i] {
-			return false
-		}
-	}
-	return true
 }

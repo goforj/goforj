@@ -137,7 +137,7 @@ func TestStatusWarnsWhenLegacyGuidanceIsMissing(t *testing.T) {
 
 func TestStatusReportsInstalledAndStaleSkills(t *testing.T) {
 	root := writeGuidanceTestProject(t)
-	_, err := NewInstaller(agents.Codex{}).Install(context.Background(), Options{
+	_, err := NewInstaller(agents.Codex).Install(context.Background(), Options{
 		Root:   root,
 		Agents: []string{"codex"},
 		Project: project.Project{
@@ -162,7 +162,7 @@ func TestStatusReportsInstalledAndStaleSkills(t *testing.T) {
 		Root:    root,
 		Project: project.Project{Root: root, Name: "demo", GoForjVersion: "0.18.0"},
 		Docs:    atlasdocs.StaticProvider{DocsMeta: atlasdocs.Manifest{Version: "0.18.0", Revision: "rev1"}},
-		Agents:  []agents.Agent{agents.Codex{}},
+		Agents:  []agents.Agent{agents.Codex},
 	})
 	if err != nil {
 		t.Fatalf("status failed: %v", err)
@@ -180,7 +180,7 @@ func TestStatusReportsInstalledAndStaleSkills(t *testing.T) {
 
 func TestUpdaterPreservesUserGuidelineContent(t *testing.T) {
 	root := writeGuidanceTestProject(t)
-	if _, err := NewInstaller(agents.Codex{}).Install(context.Background(), Options{
+	if _, err := NewInstaller(agents.Codex).Install(context.Background(), Options{
 		Root:   root,
 		Agents: []string{"codex"},
 		Project: project.Project{
@@ -219,7 +219,7 @@ func TestInstallerSelectsOnePreferredSystemAgent(t *testing.T) {
 		}
 	}
 	root := writeGuidanceTestProject(t)
-	result, err := NewInstaller(agents.Codex{}, agents.Claude{}).Install(context.Background(), Options{
+	result, err := NewInstaller(agents.Codex, agents.Claude).Install(context.Background(), Options{
 		Root:    root,
 		Project: project.Project{Root: root, Name: "demo"},
 	})

@@ -283,7 +283,7 @@ func (command *EvalSuiteCmd) Run() (runErr error) {
 		return err
 	}
 	printEvaluationSuitePlan(os.Stderr, plan)
-	return runEvaluationComparisonsWithProfilesWorkers(ctx, evaluationInvocation{
+	return runEvaluationComparisons(ctx, evaluationInvocation{
 		Model: command.Model, ModelProvider: command.ModelProvider, CodexExecutable: command.CodexExecutable,
 		Credential: command.Credential, Artifacts: command.Artifacts, ArtifactKey: command.ArtifactKey, Progress: os.Stderr,
 	}, ids, command.Trials, command.Workers, []string{command.Control, command.Treatment})
@@ -380,24 +380,14 @@ func (command *EvalCompareCmd) Run() (runErr error) {
 
 // run executes the comparison with a caller-owned lifecycle so cancellation reaches every evaluation resource.
 func (command *EvalCompareCmd) run(ctx context.Context) (runErr error) {
-	return runEvaluationComparisonsWithProfilesWorkers(ctx, evaluationInvocation{
+	return runEvaluationComparisons(ctx, evaluationInvocation{
 		Model: command.Model, ModelProvider: command.ModelProvider, CodexExecutable: command.CodexExecutable,
 		Credential: command.Credential, Artifacts: command.Artifacts, ArtifactKey: command.ArtifactKey,
 	}, []string{command.Evaluation}, command.Trials, 1, []string{command.Control, command.Treatment})
 }
 
-// runEvaluationComparisons shares frozen credentials, tool resolution, caches, and verifier infrastructure across one invocation.
-func runEvaluationComparisons(ctx context.Context, invocation evaluationInvocation, evaluationIDs []string, trials int) (runErr error) {
-	return runEvaluationComparisonsWithWorkers(ctx, invocation, evaluationIDs, trials, 1)
-}
-
-// runEvaluationComparisonsWithWorkers schedules complete paired trials across separate diagnostic executions.
-func runEvaluationComparisonsWithWorkers(ctx context.Context, invocation evaluationInvocation, evaluationIDs []string, trials, workers int) (runErr error) {
-	return runEvaluationComparisonsWithProfilesWorkers(ctx, invocation, evaluationIDs, trials, workers, []string{eval.GuidanceProfileNone, eval.GuidanceProfileAgents})
-}
-
-// runEvaluationComparisonsWithProfilesWorkers schedules explicit ordered treatment pairs across isolated workers.
-func runEvaluationComparisonsWithProfilesWorkers(ctx context.Context, invocation evaluationInvocation, evaluationIDs []string, trials, workers int, profiles []string) (runErr error) {
+// runEvaluationComparisons schedules explicit ordered treatment pairs across isolated workers.
+func runEvaluationComparisons(ctx context.Context, invocation evaluationInvocation, evaluationIDs []string, trials, workers int, profiles []string) (runErr error) {
 	profiles, err := evaluationProfiles(profiles)
 	if err != nil {
 		return err
@@ -1364,7 +1354,7 @@ func materializeEvaluationGuidance(ctx context.Context, prepared eval.PreparedPr
 		return eval.Guidance{}, err
 	}
 	if len(guidance.Skills) > 0 {
-		paths, err := skills.Write(skills.WriteOptions{Root: root, Agent: agents.Codex{}, Project: atlas.Project(root)})
+		paths, err := skills.Write(skills.WriteOptions{Root: root, Agent: agents.Codex, Project: atlas.Project(root)})
 		if err != nil {
 			return eval.Guidance{}, fmt.Errorf("write evaluation skills: %w", err)
 		}
@@ -1378,7 +1368,7 @@ func materializeEvaluationGuidance(ctx context.Context, prepared eval.PreparedPr
 		if len(guidance.MCP) != 1 || guidance.MCP[0] != "goforj-atlas" {
 			return eval.Guidance{}, fmt.Errorf("unsupported evaluation MCP selection %v", guidance.MCP)
 		}
-		codex := agents.Codex{}
+		codex := agents.Codex
 		server := agents.DefaultMCPServerConfig()
 		server.Required = true
 		server.Command = prepared.Result().ForjExecutable

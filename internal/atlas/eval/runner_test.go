@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -478,7 +479,7 @@ func TestRunnerRecordsTerminalResponseAsFirstActionOnUnconfinedBackend(t *testin
 	if err != nil {
 		t.Fatalf("Run(): %v", err)
 	}
-	if !containsMilestone(result.Milestones, MilestoneFirstAgentAction) {
+	if !slices.Contains(result.Milestones, MilestoneFirstAgentAction) {
 		t.Fatalf("milestones = %v", result.Milestones)
 	}
 }
@@ -1102,7 +1103,7 @@ func TestRunnerClassifiesPostActionProviderFailureAsEvaluatorError(t *testing.T)
 	if err == nil {
 		t.Fatal("Run() succeeded after provider failure")
 	}
-	if result.AgentOutcome != AgentProviderError || result.EvaluationStatus != EvaluationEvaluatorError || !containsMilestone(result.Milestones, MilestoneFirstAgentAction) {
+	if result.AgentOutcome != AgentProviderError || result.EvaluationStatus != EvaluationEvaluatorError || !slices.Contains(result.Milestones, MilestoneFirstAgentAction) {
 		t.Fatalf("attempt result = %#v", result)
 	}
 	transcript, readErr := os.ReadFile(filepath.Join(runner.Artifacts.root, result.AttemptID, "transcript.redacted.txt"))

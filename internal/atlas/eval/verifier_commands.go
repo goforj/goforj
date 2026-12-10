@@ -266,29 +266,6 @@ func privateVerifierEnvironment(base []string, stateRoot, moduleProxy string) ([
 	return environment, nil
 }
 
-// verifierEnvironmentValue returns the final value for a named entry in an explicit process environment.
-func verifierEnvironmentValue(environment []string, name string) string {
-	for index := len(environment) - 1; index >= 0; index-- {
-		key, value, found := strings.Cut(environment[index], "=")
-		if found && key == name {
-			return value
-		}
-	}
-	return ""
-}
-
-// verifierEnvironmentMap resolves the final value of each process environment entry.
-func verifierEnvironmentMap(environment []string) map[string]string {
-	values := make(map[string]string, len(environment))
-	for _, entry := range environment {
-		name, value, found := strings.Cut(entry, "=")
-		if found {
-			values[name] = value
-		}
-	}
-	return values
-}
-
 // Run executes one deadline- and output-bounded allowlisted process group, then cleans up its group and any descendants observed on supported hosts.
 func (session *verifierCommandSession) Run(ctx context.Context, command []string) (string, error) {
 	if len(command) == 0 {

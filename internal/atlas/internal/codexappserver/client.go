@@ -442,14 +442,6 @@ func (client *Client) NotificationsDroppedBytes() uint64 {
 	return client.notificationDropBytes
 }
 
-// StderrDropped returns the number of stderr bytes omitted from retained diagnostics.
-func (client *Client) StderrDropped() uint64 {
-	if client == nil {
-		return 0
-	}
-	return client.stderr.Dropped()
-}
-
 // Close terminates the app-server leader and every descendant qualified by the host tracker with a fresh cleanup budget.
 func (client *Client) Close(ctx context.Context) error {
 	if client == nil {

@@ -844,9 +844,9 @@ func TestEvaluationToolsVerifyIsConcurrentSafe(t *testing.T) {
 func TestRunEvaluationComparisonsWithWorkersStopsBeforeAuthoritySetup(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	err := runEvaluationComparisonsWithWorkers(ctx, evaluationInvocation{}, []string{"catalog-a"}, 1, 1)
+	err := runEvaluationComparisons(ctx, evaluationInvocation{}, []string{"catalog-a"}, 1, 1, []string{eval.GuidanceProfileNone, eval.GuidanceProfileAgents})
 	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("runEvaluationComparisonsWithWorkers() error = %v, want context cancellation", err)
+		t.Fatalf("runEvaluationComparisons() error = %v, want context cancellation", err)
 	}
 }
 

@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/goforj/goforj/internal/atlas/agents"
-	"github.com/goforj/goforj/internal/atlas/files"
 	"github.com/goforj/goforj/internal/atlas/project"
 )
 
@@ -59,7 +58,7 @@ func Write(opts WriteOptions) ([]string, error) {
 			if file.source != "" {
 				err = copyFile(file.source, file.path)
 			} else {
-				err = files.WriteFile(file.path, []byte(file.content))
+				err = agents.WriteNativeFile(file.path, []byte(file.content))
 			}
 			if err != nil {
 				return nil, err
@@ -73,7 +72,7 @@ func Write(opts WriteOptions) ([]string, error) {
 // planSkills maps a Project skill's supporting files alongside its Markdown entrypoint.
 func planSkills(opts WriteOptions, overlays []ProjectSkill) ([]projection, error) {
 	root := opts.Agent.SkillsPath(opts.Root)
-	copilot, isCopilot := opts.Agent.(agents.Copilot)
+	isCopilot := opts.Agent == agents.Copilot
 	var plan []projection
 	for _, skill := range Recommended(opts.Project) {
 		if isCopilot {
@@ -108,7 +107,7 @@ func planSkills(opts WriteOptions, overlays []ProjectSkill) ([]projection, error
 	}
 	if isCopilot && opts.IncludePrompts {
 		for _, prompt := range Prompts() {
-			plan = append(plan, projection{path: filepath.Join(copilot.PromptsPath(opts.Root), prompt.Name+".prompt.md"), content: copilotPrompt(prompt)})
+			plan = append(plan, projection{path: filepath.Join(agents.CopilotPromptsPath(opts.Root), prompt.Name+".prompt.md"), content: copilotPrompt(prompt)})
 		}
 	}
 	return plan, nil
@@ -131,15 +130,15 @@ func prepareSkillDirectories(opts WriteOptions, overlays []ProjectSkill) error {
 		names = append(names, skill.Name)
 	}
 	suffix := ".md"
-	if opts.Agent.Name() == "gemini" {
+	if opts.Agent == agents.Gemini {
 		if err := cleanLegacyGeminiGenerated(root, names); err != nil {
 			return err
 		}
 	}
-	if copilot, ok := opts.Agent.(agents.Copilot); ok {
+	if opts.Agent == agents.Copilot {
 		suffix = ".instructions.md"
 		if opts.IncludePrompts {
-			prompts := copilot.PromptsPath(opts.Root)
+			prompts := agents.CopilotPromptsPath(opts.Root)
 			if err := os.MkdirAll(prompts, 0o755); err != nil {
 				return err
 			}
@@ -154,8 +153,8 @@ func prepareSkillDirectories(opts WriteOptions, overlays []ProjectSkill) error {
 // cleanRecordedFiles removes exact prior Atlas projections while preserving untracked native content.
 func cleanRecordedFiles(opts WriteOptions) error {
 	roots := []string{opts.Agent.SkillsPath(opts.Root)}
-	if copilot, ok := opts.Agent.(agents.Copilot); ok {
-		roots = append(roots, copilot.PromptsPath(opts.Root))
+	if opts.Agent == agents.Copilot {
+		roots = append(roots, agents.CopilotPromptsPath(opts.Root))
 	}
 	for _, recorded := range opts.PreviousFiles {
 		path := recorded

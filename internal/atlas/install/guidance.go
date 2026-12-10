@@ -14,7 +14,6 @@ import (
 	"github.com/goforj/goforj/internal/atlas"
 	"github.com/goforj/goforj/internal/atlas/agents"
 	"github.com/goforj/goforj/internal/atlas/config"
-	"github.com/goforj/goforj/internal/atlas/files"
 	"github.com/goforj/goforj/internal/atlas/guidelines"
 	"github.com/goforj/goforj/project"
 	"gopkg.in/yaml.v3"
@@ -60,7 +59,7 @@ func nativeGuidancePresent(path string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return files.HasMarkerBlock(string(content), files.DefaultMarker)
+	return guidelines.HasMarkerBlock(string(content))
 }
 
 // ReconcileAgentGuidance projects the canonical Atlas baseline only into committed native targets.
@@ -189,7 +188,7 @@ func planNativeGuidance(root string, selection project.AgentGuidance, targets []
 			return nil, err
 		}
 		current := string(existing)
-		next, err := files.UpdateMarkerBlock(current, files.DefaultMarker, content, selected)
+		next, err := guidelines.UpdateMarkerBlock(current, content, selected)
 		if err != nil {
 			return nil, fmt.Errorf("reconcile %s guidance (%s): %w", agent.Name(), path, err)
 		}

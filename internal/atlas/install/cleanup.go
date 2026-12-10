@@ -70,10 +70,10 @@ func managedFiles(root string, agent agents.Agent, cfg config.Config) []string {
 		return enabledSurfacePaths(root, agent, config.Features{Skills: true}, paths)
 	}
 	for _, name := range cfg.Skills {
-		switch agent.Name() {
-		case "copilot":
+		switch agent {
+		case agents.Copilot:
 			paths = append(paths, filepath.Join(agent.SkillsPath(root), name+".instructions.md"))
-		case "gemini":
+		case agents.Gemini:
 			paths = append(paths,
 				filepath.Join(agent.SkillsPath(root), name, "SKILL.md"),
 				filepath.Join(agent.SkillsPath(root), name, "GEMINI.md"),
@@ -82,9 +82,9 @@ func managedFiles(root string, agent agents.Agent, cfg config.Config) []string {
 			paths = append(paths, filepath.Join(agent.SkillsPath(root), name, "SKILL.md"))
 		}
 	}
-	if copilot, ok := agent.(agents.Copilot); ok {
+	if agent == agents.Copilot {
 		for _, prompt := range skills.Prompts() {
-			paths = append(paths, filepath.Join(copilot.PromptsPath(root), prompt.Name+".prompt.md"))
+			paths = append(paths, filepath.Join(agents.CopilotPromptsPath(root), prompt.Name+".prompt.md"))
 		}
 	}
 	return paths
@@ -115,8 +115,8 @@ func removeEmptyParents(dir string, root string) {
 // resultFilesForAgent returns generated paths belonging to one native adapter.
 func resultFilesForAgent(root string, agent agents.Agent, paths []string) []string {
 	prefixes := []string{agent.GuidelinesPath(root), agent.MCPConfigPath(root), agent.SkillsPath(root)}
-	if copilot, ok := agent.(agents.Copilot); ok {
-		prefixes = append(prefixes, copilot.PromptsPath(root))
+	if agent == agents.Copilot {
+		prefixes = append(prefixes, agents.CopilotPromptsPath(root))
 	}
 	matched := []string{}
 	for _, path := range paths {
@@ -135,8 +135,8 @@ func enabledSurfacePaths(root string, agent agents.Agent, features config.Featur
 	mcpPath := agent.MCPConfigPath(root)
 	skillRoot := agent.SkillsPath(root)
 	promptRoot := ""
-	if copilot, ok := agent.(agents.Copilot); ok {
-		promptRoot = copilot.PromptsPath(root)
+	if agent == agents.Copilot {
+		promptRoot = agents.CopilotPromptsPath(root)
 	}
 	filtered := make([]string, 0, len(paths))
 	for _, path := range paths {
