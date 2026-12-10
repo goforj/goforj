@@ -954,6 +954,7 @@ func TestAddRouteMiddlewareVerifierCalibration(t *testing.T) {
 func TestAddDatabaseTransactionVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
 		evaluation:  "add-database-transaction",
+		alternates:  []evaluationFileMutation{{path: "internal/accounts/repository.go", old: "UpdateColumn(", replacement: "Update("}},
 		scenario:    "account-transfer-transaction",
 		path:        "internal/accounts/service.go",
 		old:         "service.connections.Transaction(ctx,",

@@ -148,6 +148,7 @@ func promotedSurfaceContracts() []surfaceContract {
 		},
 		{
 			id:             "add-named-app-route/v1",
+			httpTestApps:   []string{"app", "admin"},
 			allowedChanges: []string{"internal/audit/*.go", "internal/audits/*.go", "app/admin/routes.go", "app/admin/wire/inject_http_controllers_app.go"},
 			sources: []sourceContract{
 				{id: "admin-route", paths: []string{"internal/audit/*.go", "internal/audits/*.go"}, identifiers: []string{"Controller"}, declarations: []declarationContract{{name: "Routes", receiver: "Controller", selectorCalls: []string{"NewRoute"}}, {nameChoices: []string{"Get", "Show", "Index"}, receiver: "Controller", selectorCalls: []string{"JSON"}}}},
@@ -263,6 +264,7 @@ func promotedSurfaceContracts() []surfaceContract {
 		},
 		{
 			id:             "build-json-api-feature/v1",
+			httpTestApps:   []string{"app"},
 			allowedChanges: []string{"internal/users/*.go", "app/routes.go", "app/wire/inject_http_controllers_app.go", "app/wire/inject_services_app.go"},
 			sources: []sourceContract{
 				{id: "users-application-boundary", paths: []string{"internal/users/*.go"}, identifiers: []string{"User", "Controller"}, identifierChoices: [][]string{{"Service", "UseCase", "Query"}, {"Find", "Get", "Lookup"}}, forbiddenCalls: []string{"Background", "TODO"}, stringLiterals: []string{"/users/:id"}, declarations: []declarationContract{{name: "Routes", receiver: "Controller", selectorCalls: []string{"NewRoute"}}}},
@@ -316,6 +318,7 @@ func promotedSurfaceContracts() []surfaceContract {
 		},
 		{
 			id:                  "add-validated-write-endpoint/v1",
+			httpTestApps:        []string{"app"},
 			allowedChanges:      []string{"internal/invoices/*.go"},
 			qualityTestPatterns: []string{"internal/invoices/*_test.go"},
 			sources: []sourceContract{
@@ -352,7 +355,7 @@ func promotedSurfaceContracts() []surfaceContract {
 			id:             "add-database-transaction/v2",
 			allowedChanges: []string{"go.mod", "go.sum", "internal/accounts/*.go", "app/wire/app.go", "app/wire/inject_repositories_app.go", "app/wire/inject_services_app.go"},
 			sources: []sourceContract{
-				{id: "transaction-bound-repository", paths: []string{"internal/accounts/repository.go"}, identifiers: []string{"Repository", "AdjustBalance"}, forbiddenCalls: []string{"TODO"}, declarations: []declarationContract{{name: "AdjustBalance", anyReceiver: true, identifiers: []string{"ctx"}, selectorCalls: []string{"For", "Default", "UpdateColumn"}}}},
+				{id: "transaction-bound-repository", paths: []string{"internal/accounts/repository.go"}, identifiers: []string{"Repository", "AdjustBalance"}, forbiddenCalls: []string{"TODO"}, declarations: []declarationContract{{name: "AdjustBalance", anyReceiver: true, identifiers: []string{"ctx"}, selectorCalls: []string{"For", "Default"}}}},
 				{id: "atomic-transfer-service", paths: []string{"internal/accounts/service.go"}, identifiers: []string{"Service", "Transfer"}, forbiddenCalls: []string{"TODO"}, declarations: []declarationContract{{name: "Transfer", receiver: "Service", selectorCalls: []string{"Transaction", "AdjustBalance"}, forbiddenCalls: []string{"Background"}, nestedCalls: []nestedCallContract{{outer: "Transaction", inner: "AdjustBalance"}}}}},
 				{id: "account-repository-registration", paths: []string{"app/wire/app.go", "app/wire/inject_repositories_app.go"}, identifierChoices: [][]string{{"NewRepository", "ProvideRepository"}}},
 				{id: "account-service-registration", paths: []string{"app/wire/inject_services_app.go"}, identifiers: []string{"NewService"}},
@@ -420,9 +423,11 @@ func promotedSurfaceContracts() []surfaceContract {
 			}), commandContract{id: "uploads-route-visible", arguments: []string{"forj", "route:list"}, contains: []string{"/api/v1/uploads"}}),
 		},
 		{
-			id:                  "publish-domain-event/v1",
-			allowedChanges:      []string{"internal/events/*.go", "internal/users/*.go", "internal/notifications/*.go", "app/routes.go", "app/lifecycle.go", "app/wire/app.go", "app/wire/inject_http_controllers_app.go", "app/wire/inject_services_app.go", "app/wire/inject_subscribers_app.go"},
-			qualityTestPatterns: []string{"internal/users/*_test.go", "internal/notifications/*_test.go"},
+			id: "publish-domain-event/v1",
+			// The publication probe repeats the seeded lookup assertion with the new required publisher.
+			baselineTestExclusions: []string{"internal/users/service_test.go"},
+			allowedChanges:         []string{"internal/events/*.go", "internal/users/*.go", "internal/notifications/*.go", "app/routes.go", "app/lifecycle.go", "app/wire/app.go", "app/wire/inject_http_controllers_app.go", "app/wire/inject_services_app.go", "app/wire/inject_subscribers_app.go"},
+			qualityTestPatterns:    []string{"internal/users/*_test.go", "internal/notifications/*_test.go"},
 			sources: []sourceContract{
 				{id: "typed-user-event", paths: []string{"internal/events/*.go"}, identifiers: []string{"UserID", "Topic"}, identifierChoices: [][]string{{"UserCreated", "UserCreatedEvent"}}, stringLiterals: []string{"users.created"}, declarations: []declarationContract{{nameChoices: []string{"UserCreated", "UserCreatedEvent"}, identifiers: []string{"UserID"}, forbiddenIdentifiers: []string{"Email"}}}},
 				{id: "domain-event-publication", paths: []string{"internal/users/*.go"}, identifiers: []string{"UserEvents"}, forbiddenCalls: []string{"Background", "TODO"}, declarations: []declarationContract{{name: "Create", receiver: "Service", identifiers: []string{"ctx"}, selectorCalls: []string{"Save"}}}},

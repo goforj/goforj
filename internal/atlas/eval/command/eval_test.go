@@ -1749,3 +1749,18 @@ func environmentValues(environment []string) map[string]string {
 	}
 	return values
 }
+
+// TestDarwinSystemToolSnapshotRuns checks that macOS can launch a snapshotted shell with its original arguments.
+func TestDarwinSystemToolSnapshotRuns(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("requires a macOS platform binary")
+	}
+	dir := t.TempDir()
+	if _, err := installEvaluationTool(dir, "sh", "/bin/sh"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(filepath.Join(dir, "sh"), "-c", `printf '%s' "$1"`, "sh", "two words").CombinedOutput()
+	if err != nil || string(out) != "two words" {
+		t.Fatalf("snapshotted sh = %q, %v", out, err)
+	}
+}

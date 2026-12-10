@@ -378,6 +378,7 @@ const domainEventBehaviorProbe = `package notifications
 
 import (
 	"context"
+    "errors"
 	"testing"
 
 	appevents "example.com/scenarioapp/internal/events"
@@ -408,7 +409,10 @@ func TestAtlasDomainEventBehavior(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = subscription.Close() })
 	service := users.NewService(users.NewMemoryUserRepository(), {{USER_EVENT_PUBLISHER}}(bus))
-	user, err := service.Create(ctx, users.CreateUserInput{Name: "Grace Hopper", Email: "grace@example.test"})
+	if _, err := service.Find(ctx, ""); !errors.Is(err, users.ErrUserNotFound) {
+        t.Fatalf("Find with empty ID = %v, want ErrUserNotFound", err)
+    }
+    user, err := service.Create(ctx, users.CreateUserInput{Name: "Grace Hopper", Email: "grace@example.test"})
 	if err != nil {
 		t.Fatalf("Create(): %v", err)
 	}

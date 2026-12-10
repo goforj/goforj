@@ -19,6 +19,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/goforj/goforj/internal/atlas"
+	"github.com/goforj/goforj/internal/atlas/guidelines"
+	"github.com/goforj/goforj/internal/atlas/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,6 +34,7 @@ type surfaceContract struct {
 	requiredChanges        []string
 	qualityTestPatterns    []string
 	baselineTestExclusions []string
+	httpTestApps           []string
 	sources                []sourceContract
 	forbiddenText          []textExclusion
 	commands               []commandContract
@@ -142,24 +146,6 @@ type readableCommandSession interface {
 	FilesNamed(string) ([]string, error)
 }
 
-// verifyWireOutputParity proves checked-in Wire output is the result of the supported full build path.
-func verifyWireOutputParity() func(context.Context, CommandRunner, VerifierProject) EndpointResult {
-	return func(ctx context.Context, runner CommandRunner, project VerifierProject) (result EndpointResult) {
-		session, err := runner.Open(ctx, project)
-		if err != nil {
-			return EndpointResult{ID: "wire-output-parity", Status: EndpointFailed, Details: fmt.Sprintf("open isolated verifier session: %v", err)}
-		}
-		defer func() {
-			cleanupContext, cancel := context.WithTimeout(context.Background(), verifierCleanupTimeout)
-			defer cancel()
-			if closeErr := session.Close(cleanupContext); closeErr != nil && result.Status == EndpointPassed {
-				result = EndpointResult{ID: "wire-output-parity", Status: EndpointFailed, Details: fmt.Sprintf("close isolated verifier session: %v", closeErr)}
-			}
-		}()
-		return verifyWireOutputParityInSession(ctx, session, defaultWireBuildCommands())
-	}
-}
-
 // verifyWireOutputParityInSession keeps regeneration and compilation in one private clone so the latter can reuse the former's build cache.
 func verifyWireOutputParityInSession(ctx context.Context, session CommandSession, buildCommands [][]string) EndpointResult {
 	reader, ok := session.(readableCommandSession)
@@ -239,16 +225,24 @@ func (verifier *surfaceVerifier) Verify(ctx context.Context, input VerificationI
 	}
 	ownedPatterns := append(append([]string(nil), verifier.contract.allowedChanges...), verifier.contract.qualityTestPatterns...)
 	ownedPatterns = append(ownedPatterns, verifier.namedResourceOwnershipPatterns(input.ProjectRoot)...)
+	ownershipChanges := slices.DeleteFunc(slices.Clone(input.Changes), func(change ProjectChange) bool {
+		return newAppHTTPTest(change, verifier.contract.httpTestApps...) ||
+			(verifier.contract.id == "create-additional-app/v1" && generatedStatuspageGuidance(input.ProjectRoot, change))
+	})
 	documents := changedOpenAPIEmbeds(verifier.contract.commands, input.Changes)
 	for _, doc := range documents {
 		ownedPatterns = append(ownedPatterns, doc.change.Path)
 	}
-	checks := []EndpointResult{verifySurfaceOwnership(input.Changes, ownedPatterns), verifyChangedGoFormatting(input.ProjectRoot, input.Changes)}
+	checks := []EndpointResult{verifySurfaceOwnership(ownershipChanges, ownedPatterns), verifyChangedGoFormatting(input.ProjectRoot, input.Changes)}
 	if len(verifier.contract.requiredChanges) > 0 {
 		checks = append(checks, verifyRequiredSurfaceChanges(input.Changes, verifier.contract.requiredChanges))
 	}
 	if len(verifier.contract.qualityTestPatterns) > 0 {
-		checks = append(checks, verifyCandidateTestQuality(input.ProjectRoot, input.Changes, verifier.contract.qualityTestPatterns))
+		patterns := slices.Clone(verifier.contract.qualityTestPatterns)
+		for _, app := range verifier.contract.httpTestApps {
+			patterns = append(patterns, "internal/testing/"+app+"/*_test.go")
+		}
+		checks = append(checks, verifyCandidateTestQuality(input.ProjectRoot, input.Changes, patterns))
 	}
 	for _, contract := range verifier.contract.sources {
 		result := verifySurfaceSource(input.ProjectRoot, contract)
@@ -317,6 +311,39 @@ func verifyChangedGoFormatting(root string, changes []ProjectChange) EndpointRes
 // contract to omit only baseline tests whose pre-task API is intentionally replaced.
 func (verifier *surfaceVerifier) project(input VerificationInput) VerifierProject {
 	return VerifierProject{Root: input.ProjectRoot, BaselineTests: input.BaselineTests, BaselineTestExclusions: verifier.contract.baselineTestExclusions}
+}
+
+// generatedStatuspageGuidance permits exactly the app inventory refresh in an existing guidance file.
+func generatedStatuspageGuidance(root string, change ProjectChange) bool {
+	if change.Path != "AGENTS.md" || change.Before.Kind != "file" || !generatedDocumentChange(change) {
+		return false
+	}
+	shape := atlas.Project(root)
+	full := guidelines.Compose(shape)
+	shape.Apps = slices.DeleteFunc(shape.Apps, func(app project.App) bool { return app.Name == "statuspage" })
+	previous := guidelines.Compose(shape)
+	if full == previous {
+		return false
+	}
+	body, err := os.ReadFile(filepath.Join(root, change.Path))
+	if err != nil || strings.Count(string(body), full) != 1 {
+		return false
+	}
+	restored := strings.Replace(string(body), full, previous, 1)
+	return digestBytes([]byte(restored)) == change.Before.Digest
+}
+
+// newAppHTTPTest admits new regular tests beside the selected App's in-process test client.
+func newAppHTTPTest(change ProjectChange, apps ...string) bool {
+	if change.Before.Kind != "" || !generatedDocumentChange(change) || !strings.HasSuffix(change.Path, "_test.go") {
+		return false
+	}
+	for _, app := range apps {
+		if filepath.ToSlash(filepath.Dir(change.Path)) == "internal/testing/"+app {
+			return true
+		}
+	}
+	return false
 }
 
 // namedResourceOwnershipPatterns admits only the Wire-connected application's package and its newly created directory.

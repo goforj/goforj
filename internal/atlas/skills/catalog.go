@@ -442,7 +442,9 @@ Prefer make commands:
 
 Publish from services, not controllers. Subscribers should delegate to services or dispatch jobs. Do not register subscribers in package init functions.
 
-Verify with 'forj build', Go tests, and runtime behavior that proves the event or subscriber path runs.
+When an existing service gains a required publisher, update its Wire provider and its test constructors together. Use a test publisher to keep existing lookup and error cases covered.
+
+Verify with 'forj build', 'go test ./...', and a test that observes the delivered event.
 `
 
 const addDataResource = `

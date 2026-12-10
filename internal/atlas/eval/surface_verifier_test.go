@@ -8,17 +8,22 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/internal/atlas"
+	"github.com/goforj/goforj/internal/atlas/guidelines"
 )
 
 // TestWireOutputParityRequiresAuthoritativeRegeneration verifies generated output is compared only inside a disposable verifier clone.
 func TestWireOutputParityRequiresAuthoritativeRegeneration(t *testing.T) {
 	runner := &fakeCommandRunner{files: map[string][]byte{"app/wire/wire_gen.go": []byte("generated")}}
-	probe := verifyWireOutputParity()
+	probe := func(ctx context.Context, runner CommandRunner, project VerifierProject) EndpointResult {
+		return runStandardProjectChecks(ctx, runner, project, defaultWireBuildCommands(), nil)[0]
+	}
 	result := probe(context.Background(), runner, VerifierProject{})
 	if result.Status != EndpointPassed {
 		t.Fatalf("golden parity = %#v", result)
 	}
-	if len(runner.commands) != 1 || !slices.Equal(runner.commands[0], []string{"forj", "build"}) {
+	if len(runner.commands) != 2 || !slices.Equal(runner.commands[0], []string{"forj", "build"}) {
 		t.Fatalf("commands = %#v", runner.commands)
 	}
 
@@ -1086,5 +1091,60 @@ func TestRunIsolatedCommandInstallsSupervisorFiles(t *testing.T) {
 	}
 	if got := string(runner.files["feature/atlas_eval_test.go"]); got != "package feature\n" {
 		t.Fatalf("supervisor file = %q", got)
+	}
+}
+
+// TestAppHTTPTestOwnership keeps authored integration tests separate from generated facade code and other Apps.
+func TestAppHTTPTestOwnership(t *testing.T) {
+	file := ProjectPathState{Kind: "file", Mode: 0644}
+	for _, tc := range []struct {
+		path          string
+		before, after ProjectPathState
+		want          bool
+	}{
+		{"internal/testing/app/invoices_test.go", ProjectPathState{}, file, true},
+		{"internal/testing/admin/audits_test.go", ProjectPathState{}, file, false},
+		{"internal/testing/app/health_generated_test.go", file, file, false},
+		{"internal/testing/app/app.go", ProjectPathState{}, file, false},
+		{"internal/testing/app/link_test.go", ProjectPathState{}, ProjectPathState{Kind: "symlink"}, false},
+	} {
+		change := ProjectChange{Path: tc.path, Before: tc.before, After: tc.after}
+		if got := newAppHTTPTest(change, "app"); got != tc.want {
+			t.Errorf("ownership for %s = %v, want %v", tc.path, got, tc.want)
+		}
+	}
+}
+
+// TestGeneratedStatuspageGuidance requires the precise generated App inventory change and intact user instructions.
+func TestGeneratedStatuspageGuidance(t *testing.T) {
+	root := t.TempDir()
+	config := []byte("project_name: demo\napps:\n  statuspage: {}\n")
+	if err := os.WriteFile(filepath.Join(root, ".goforj.yml"), config, 0644); err != nil {
+		t.Fatal(err)
+	}
+	compose := func() string {
+		return "# Local rules\n" + guidelines.Block(guidelines.Compose(atlas.Project(root))) + "\n"
+	}
+	before := compose()
+	for _, d := range []string{"cmd/statuspage", "app/statuspage"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "cmd/statuspage/main.go"), []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	after := compose()
+	change := ProjectChange{Path: "AGENTS.md", Before: ProjectPathState{Kind: "file", Mode: 0644, Digest: digestBytes([]byte(before))}, After: ProjectPathState{Kind: "file", Mode: 0644}}
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{{after, true}, {after + "unrelated", false}, {before, false}} {
+		if err := os.WriteFile(filepath.Join(root, change.Path), []byte(tc.body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if got := generatedStatuspageGuidance(root, change); got != tc.want {
+			t.Errorf("generated statuspage guidance = %v, want %v", got, tc.want)
+		}
 	}
 }

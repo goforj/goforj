@@ -1951,7 +1951,17 @@ func installEvaluationTool(toolsDir, name, source string) (string, error) {
 		return "", err
 	}
 	hash := sha256.New()
-	_, copyErr := io.Copy(io.MultiWriter(output, hash), input)
+	var reader io.Reader = input
+	// macOS kills relocated platform binaries. Launch the sealed system executable
+	// in place and bind its contents to the attempt's tool digest.
+	if runtime.GOOS == "darwin" && (source == "/bin/"+name || source == "/usr/bin/"+name) {
+		systemDigest := sha256.New()
+		if _, err := io.Copy(systemDigest, input); err != nil {
+			return "", errors.Join(err, output.Close())
+		}
+		reader = strings.NewReader(fmt.Sprintf("#!/bin/sh\n# system sha256:%x\nexec %s \"$@\"\n", systemDigest.Sum(nil), source))
+	}
+	_, copyErr := io.Copy(io.MultiWriter(output, hash), reader)
 	closeErr := output.Close()
 	if err := errors.Join(copyErr, closeErr); err != nil {
 		return "", err
