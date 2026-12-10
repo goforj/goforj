@@ -17,7 +17,7 @@ import (
 {{- end }}
 )
 
-// TestOpenAPIUIAndSpecRoutes verifies the default App serves its artifact and a version-pinned Scalar page.
+// TestOpenAPIUIAndSpecRoutes verifies the default App serves its artifact and the embedded API reference.
 func TestOpenAPIUIAndSpecRoutes(t *testing.T) {
 	t.Setenv("API_OPENAPI_ENABLED", "true")
 	t.Setenv("FORJ_APP", "app")
@@ -35,9 +35,8 @@ func TestOpenAPIUIAndSpecRoutes(t *testing.T) {
 			rec := httptest.NewRecorder()
 			e.ServeHTTP(rec, req)
 			assert.Equal(t, http.StatusOK, rec.Code)
-			assert.Contains(t, rec.Body.String(), "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.62.5")
-			assert.Contains(t, rec.Body.String(), "Scalar.createApiReference('#app'")
-			assert.Contains(t, rec.Body.String(), "url: '/openapi/doc.json'")
+			assert.Contains(t, rec.Body.String(), `src="/openapi/assets/reference.js"`)
+			assert.Contains(t, rec.Body.String(), `href="/openapi/doc.json"`)
 		})
 	}
 
@@ -175,7 +174,7 @@ func TestOpenAPIRoutesDisabledByEnv(t *testing.T) {
 
 	e := bootstrapOpenAPITestServer(t)
 
-	for _, path := range []string{"/openapi", "/openapi/", "/openapi/doc.json", "/swagger", "/swagger/", "/swagger/doc.json"} {
+	for _, path := range []string{"/openapi", "/openapi/", "/openapi/doc.json", "/openapi/assets/reference.js", "/swagger", "/swagger/", "/swagger/doc.json"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			rec := httptest.NewRecorder()

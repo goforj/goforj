@@ -41,7 +41,7 @@ func (r ProjectResolver) Resolve(context.Context) ([]Resource, error) {
 			Resource{ID: "api", Name: "API", Category: "api", URL: apiURL, Description: "Local HTTP API URL.", Enabled: apiURL != "" && components.WebAPI, Priority: 20, Source: "config", App: project.DefaultAppName, Runtime: "http", Health: healthURL, Owner: "goforj"},
 		)
 		if openapiURL := resolveOpenAPIURL(env); openapiURL != "" {
-			resources = append(resources, Resource{ID: "openapi", Name: "OpenAPI", Category: "docs", URL: openapiURL, Description: "Scalar API reference for the local OpenAPI document.", Enabled: true, Priority: 10, Source: "env", App: project.DefaultAppName, Runtime: "http", Owner: "goforj"})
+			resources = append(resources, Resource{ID: "openapi", Name: "OpenAPI", Category: "docs", URL: openapiURL, Description: "Browse the local App's OpenAPI document.", Enabled: true, Priority: 10, Source: "env", App: project.DefaultAppName, Runtime: "http", Owner: "goforj"})
 		}
 	}
 

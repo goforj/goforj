@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/goforj/env/v2"
+	"github.com/goforj/goforj/openapiui"
 	"github.com/goforj/web"
 )
 
@@ -17,9 +18,6 @@ var EmbeddedOpenAPI []byte
 
 // defaultOpenAPISpecPath keeps the default App artifact compatible with existing GoForj projects.
 const defaultOpenAPISpecPath = "build/openapi.json"
-
-// scalarAPIReferenceURL pins the generated UI so a CDN release cannot change application behavior between builds.
-const scalarAPIReferenceURL = "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.62.5"
 
 // openapiRoutes keeps API documentation opt-out while honoring the legacy environment variable during migration.
 func (s *Server) openapiRoutes() []web.RouteGroup {
@@ -31,41 +29,7 @@ func (s *Server) openapiRoutes() []web.RouteGroup {
 		return nil
 	}
 
-	return []web.RouteGroup{
-		web.NewRouteGroup(
-			"",
-			[]web.Route{
-				web.NewRoute(http.MethodGet, "/openapi", s.openapiUIHandler),
-				web.NewRoute(http.MethodGet, "/openapi/", s.openapiUIHandler),
-				web.NewRoute(http.MethodGet, "/openapi/doc.json", s.openapiSpecHandler),
-				// Keep bookmarked documentation URLs working while links advertise OpenAPI.
-				web.NewRoute(http.MethodGet, "/swagger", s.openapiUIHandler),
-				web.NewRoute(http.MethodGet, "/swagger/", s.openapiUIHandler),
-				web.NewRoute(http.MethodGet, "/swagger/doc.json", s.openapiSpecHandler),
-			},
-		),
-	}
-}
-
-// openapiUIHandler renders Scalar against the App-specific OpenAPI endpoint served by this process.
-func (s *Server) openapiUIHandler(r web.Context) error {
-	return r.HTML(http.StatusOK, fmt.Sprintf(`<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>API Reference</title>
-</head>
-<body>
-	<div id="app"></div>
-	<script src="%s"></script>
-	<script>
-		Scalar.createApiReference('#app', {
-			url: '/openapi/doc.json',
-		})
-	</script>
-</body>
-</html>`, scalarAPIReferenceURL))
+	return openapiui.Routes(s.openapiSpecHandler)
 }
 
 // openapiSpecHandler serves only the active App artifact and explains how to create it when absent.

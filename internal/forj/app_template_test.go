@@ -739,8 +739,8 @@ func TestRouteListTemplateOmitsAppHeading(t *testing.T) {
 	}
 }
 
-// TestOpenAPITemplatesRenderPinnedAndAppScoped guards the generated UI and serving contract at the renderer boundary.
-func TestOpenAPITemplatesRenderPinnedAndAppScoped(t *testing.T) {
+// TestOpenAPITemplatesRenderAppScoped guards the generated UI and serving contract at the renderer boundary.
+func TestOpenAPITemplatesRenderAppScoped(t *testing.T) {
 	root := t.TempDir()
 	renderer := &ProjectRenderer{
 		stats:     &renderStats{},
@@ -754,9 +754,7 @@ func TestOpenAPITemplatesRenderPinnedAndAppScoped(t *testing.T) {
 	}
 	files := map[string][]string{
 		"openapi.go": {
-			`const scalarAPIReferenceURL = "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.62.5"`,
-			`Scalar.createApiReference('#app'`,
-			`url: '/openapi/doc.json'`,
+			`return openapiui.Routes(s.openapiSpecHandler)`,
 			`func defaultOpenAPISpecPathForApp() string`,
 			`func isSafeOpenAPIAppName(name string) bool`,
 			`filepath.Join("build", app, "openapi.json")`,
@@ -789,9 +787,6 @@ func TestOpenAPITemplatesRenderPinnedAndAppScoped(t *testing.T) {
 			if !strings.Contains(source, snippet) {
 				t.Fatalf("expected rendered %s to contain %q:\n%s", name, snippet, source)
 			}
-		}
-		if strings.Contains(source, `src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"`) {
-			t.Fatalf("expected rendered %s not to use a floating Scalar CDN URL:\n%s", name, source)
 		}
 	}
 }

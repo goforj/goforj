@@ -8,6 +8,18 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Unreleased
 
+### Use the embedded API reference
+
+With the updated CLI, run these commands from the Project root. If your Project already uses a later framework version, skip the first command.
+
+```sh
+go get github.com/goforj/goforj@v0.45.6-0.20261210063934-45df52e7b41a
+forj render --only openapi
+forj build
+```
+
+For named Apps, run `forj <app> build` for each API-enabled App. Open `/openapi` or `/swagger` to browse the reference offline. The viewer is read-only. Use your API client to send requests.
+
 ### Share the in-process HTTP test client
 
 API Apps can remove their stock `internal/testhttp` package. The [HTTP test client migration guide](docs/upgrades/testhttp.md) covers direct imports and custom methods. Keep the App facades under `internal/testing`.
