@@ -20,6 +20,10 @@ forj build
 
 For named Apps, run `forj <app> build` for each API-enabled App. Open `/openapi` or `/swagger` to browse the reference offline. The viewer is read-only. Use your API client to send requests.
 
+### Share the in-process HTTP test client
+
+API Apps can remove their stock `internal/testhttp` package. The [HTTP test client migration guide](docs/upgrades/testhttp.md) covers direct imports and custom methods. Keep the App facades under `internal/testing`.
+
 ### Package the OpenAPI document with the App
 
 Run `forj render --only openapi` with the updated CLI, then run `forj build` for each API-enabled App (use `forj <app> build` for a named App). Commit the generated `cmd/<app>/openapi_gen.go` and `cmd/<app>/openapi.json` files. Each executable serves its own document at `/openapi/doc.json`. Remove `OPENAPI_SPEC_PATH` from deployments that should use the embedded document.

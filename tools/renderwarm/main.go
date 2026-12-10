@@ -35,6 +35,7 @@ import (
 	_ "github.com/goforj/goforj/openapiui"
 	_ "github.com/goforj/goforj/project/resource"
 	_ "github.com/goforj/goforj/schema"
+	_ "github.com/goforj/goforj/testing/testhttp"
 	_ "github.com/goforj/httpclient"
 	_ "github.com/goforj/mail"
 	_ "github.com/goforj/metrics"
