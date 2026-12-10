@@ -8,6 +8,12 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Unreleased
 
+### Atlas ships with the CLI
+
+Upgrade `forj` and run `forj atlas:update` to refresh an existing Project. The update also removes the startup requirement from the Atlas entry in Codex configuration. Codex can open the Project when the CLI is missing from the agent environment. Install the CLI there to enable MCP tools.
+
+Go applications importing `github.com/goforj/atlas` can keep their pinned standalone version. GoForj maintains new Atlas functionality inside the CLI. Use `forj atlas:*` commands for installation and evaluation, or connect to `forj atlas:mcp` for Project inspection.
+
 ### Share a transaction across repositories
 
 Update the Project's framework module and CLI to the release containing this change, then run `forj render` to update `internal/resources/database`. Newly generated repositories participate in `Connections.Transaction` when you pass the callback context to their methods.

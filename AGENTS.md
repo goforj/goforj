@@ -11,6 +11,7 @@ GoForj is a composable application stack for Go. The `forj` CLI creates projects
 ## Find the source to change
 
 - `cmd/forj/` starts the CLI. `internal/forj/` owns its commands and developer workflows.
+- `internal/atlas/` owns agent guidance, MCP tools, and evaluations. Change Atlas and framework conventions together in this module.
 - `templates/` and `internal/generate/` own generated project files. Put durable changes there and validate them in a render under `/tmp`. Follow the [render and smoke workflow](docs/context/rendering-and-smoke-workflow.md).
 - `internal/scenarios/specs/` owns the executable specs for public scenarios. Edit the spec and regenerate its page. The sibling `goforj-docs` repo owns the public site.
 - This repo owns framework integration, project generation, and App runtime policy. Reusable primitives belong in their owning library repos. Keep dependencies explicit and fix required dependency wiring at its source.

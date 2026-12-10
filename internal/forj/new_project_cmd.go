@@ -16,7 +16,8 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/goforj/console"
 	"github.com/goforj/goforj/clihelp"
-	"github.com/goforj/goforj/internal/forj/atlas"
+	"github.com/goforj/goforj/internal/atlas/agents"
+	"github.com/goforj/goforj/internal/atlas/install"
 	"github.com/goforj/goforj/internal/generate"
 	"github.com/goforj/goforj/internal/logger"
 	"github.com/goforj/goforj/internal/projectlayout"
@@ -275,8 +276,8 @@ type atlasAgentChoices struct {
 
 // makeAtlasAgentChoices captures wizard rows and recommendations before project creation changes filesystem context.
 func makeAtlasAgentChoices() atlasAgentChoices {
-	options := atlas.AgentOptions(context.Background(), ".")
-	recommendedNames := atlas.RecommendedAgents(context.Background(), ".")
+	options := agents.AgentOptions(context.Background())
+	recommendedNames := agents.RecommendedAgents(options)
 	recommended := map[string]bool{}
 	for _, name := range recommendedNames {
 		recommended[name] = true
@@ -664,15 +665,14 @@ func (m *model) applyAtlasModeSelection() {
 }
 
 // atlasInstallOptions centralizes atlas install options behavior so callers follow the same contract.
-func (m model) atlasInstallOptions(root string) atlas.InstallOptions {
+func (m model) atlasInstallOptions(root string) install.Options {
 	surfaces := m.selectedAtlasSurfaces()
-	return atlas.InstallOptions{
-		Root:          root,
-		Agents:        m.selectedAtlasAgents(),
-		Guidelines:    &surfaces.guidelines,
-		Skills:        &surfaces.skills,
-		MCP:           &surfaces.mcp,
-		NoInteraction: true,
+	return install.Options{
+		Root:       root,
+		Agents:     m.selectedAtlasAgents(),
+		Guidelines: &surfaces.guidelines,
+		Skills:     &surfaces.skills,
+		MCP:        &surfaces.mcp,
 	}
 }
 
@@ -1822,14 +1822,14 @@ func (m model) renderAtlasInstallSummary() string {
 	if m.previewAtlasMode() == atlasModeSkip {
 		return labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»") + " " + normalStyle.Render("Nothing")
 	}
-	agents := m.previewAtlasAgents()
+	selectedAgents := m.previewAtlasAgents()
 	surfaces := m.previewAtlasSurfaceNames()
-	if len(agents) == 0 || len(surfaces) == 0 {
+	if len(selectedAgents) == 0 || len(surfaces) == 0 {
 		return labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»") + " " + normalStyle.Render("Nothing")
 	}
 	rows := []string{labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»")}
-	for _, agent := range agents {
-		rows = append(rows, "  "+normalStyle.Render(atlas.DisplayName(agent)+": "+strings.Join(surfaces, ", ")))
+	for _, agent := range selectedAgents {
+		rows = append(rows, "  "+normalStyle.Render(agents.DisplayName(agent)+": "+strings.Join(surfaces, ", ")))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
@@ -1839,14 +1839,14 @@ func (m model) atlasSummary() string {
 	if m.atlasMode == atlasModeSkip {
 		return "Skip"
 	}
-	agents := m.selectedAtlasAgents()
+	selectedAgents := m.selectedAtlasAgents()
 	surfaces := m.selectedAtlasSurfaceNames()
-	if len(agents) == 0 || len(surfaces) == 0 {
+	if len(selectedAgents) == 0 || len(surfaces) == 0 {
 		return "Skip"
 	}
-	display := make([]string, 0, len(agents))
-	for _, agent := range agents {
-		display = append(display, atlas.DisplayName(agent))
+	display := make([]string, 0, len(selectedAgents))
+	for _, agent := range selectedAgents {
+		display = append(display, agents.DisplayName(agent))
 	}
 	return strings.Join(display, ", ") + " · " + strings.Join(surfaces, ", ")
 }
@@ -2643,7 +2643,7 @@ func (c *NewProjectCmd) createProject(m model) error {
 
 	if m.atlasInstallEnabled() {
 		err = runWithLoader("Installing Atlas agent support", func() error {
-			_, installErr := atlas.RunInstall(context.Background(), m.atlasInstallOptions(targetPath))
+			_, installErr := install.NewInstaller().Install(context.Background(), m.atlasInstallOptions(targetPath))
 			return installErr
 		})
 		if err != nil {

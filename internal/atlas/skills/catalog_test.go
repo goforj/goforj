@@ -1,0 +1,143 @@
+package skills
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/goforj/goforj/internal/atlas/project"
+)
+
+// TestCatalogContainsFoundationSkills covers the catalog entries outside the workflow section checks.
+func TestCatalogContainsFoundationSkills(t *testing.T) {
+	for _, name := range []string{
+		"goforj-feature-rollouts",
+		"goforj-app-architecture",
+		"goforj-app-registration",
+		"goforj-make-commands",
+		"goforj-go-package-design",
+		"goforj-migrations",
+		"goforj-runtime-workflows",
+		"goforj-database-and-data-access",
+		"goforj-observability",
+		"goforj-vue-starter-kit",
+		"goforj-react-starter-kit",
+		"goforj-templ-htmx-starter-kit",
+		"goforj-testing-and-validation",
+	} {
+		if _, ok := ByName(name); !ok {
+			t.Fatalf("missing skill %s", name)
+		}
+	}
+}
+
+func TestSkillEffectivenessPhrases(t *testing.T) {
+	all := ""
+	for _, skill := range Catalog() {
+		all += skill.Content + "\n"
+	}
+
+	for _, want := range []string{
+		"cmd/app/main.go",
+		"app/<name>/",
+		"forj <app> make:*",
+		"Java/PHP-style",
+		"flat, self-contained, and portable",
+		"can stand on its own",
+		"File count, type count, and directory symmetry do not justify a package boundary",
+		"migrations/<app>/<connection>/",
+		"GOCACHE=/tmp/gocache",
+		"render test projects in '/tmp'",
+		"workflow-plan",
+		"registration-points",
+		"wire-diagnostics",
+		"application-info",
+		"route-list",
+		"cmd/<app>/frontend",
+		"templ/htmx",
+		"named result struct",
+		"relationship fields",
+		".db-relationships.yaml",
+		"feature-local server data",
+		"does not flash a loading state",
+		"304 Not Modified",
+		"durable file category",
+	} {
+		if !strings.Contains(all, want) {
+			t.Fatalf("catalog missing %q", want)
+		}
+	}
+}
+
+func TestWorkflowSkillQualitySections(t *testing.T) {
+	for _, name := range []string{
+		"goforj-add-http-route",
+		"goforj-add-app-command",
+		"goforj-add-job",
+		"goforj-add-schedule",
+		"goforj-add-event-workflow",
+		"goforj-add-data-resource",
+		"goforj-wire-repair",
+		"goforj-debug-runtime",
+		"goforj-multi-app-change",
+		"goforj-validate-change",
+	} {
+		skill, ok := ByName(name)
+		if !ok {
+			t.Fatalf("missing workflow skill %s", name)
+		}
+		content := skill.Content
+		for _, phrase := range []string{"Use this skill", "Atlas", "forj", "Verify"} {
+			if !strings.Contains(content, phrase) {
+				t.Errorf("%s missing %q", name, phrase)
+			}
+		}
+		if !strings.Contains(content, "Do not") && !strings.Contains(content, "should not") {
+			t.Fatalf("%s missing mistake guidance", name)
+		}
+	}
+}
+
+func TestRecommendedSkillsAreProjectTailored(t *testing.T) {
+	names := RecommendedNames(project.Project{
+		Name:        "demo",
+		Components:  []string{"cli", "web-api", "jobs"},
+		FrontendKit: "react",
+		Apps:        []project.App{{Name: "app", Default: true}, {Name: "marketplace"}},
+	})
+	for _, want := range []string{"goforj-react-starter-kit", "goforj-add-http-route", "goforj-add-app-command", "goforj-add-job", "goforj-multi-app-change"} {
+		if !slices.Contains(names, want) {
+			t.Fatalf("recommended skills missing %s in %#v", want, names)
+		}
+	}
+	for _, notWant := range []string{"goforj-vue-starter-kit", "goforj-add-schedule"} {
+		if slices.Contains(names, notWant) {
+			t.Fatalf("recommended skills should not include %s in %#v", notWant, names)
+		}
+	}
+}
+
+// TestRecommendedLibraryGuidance checks the advice available before a Project chooses a library.
+func TestRecommendedLibraryGuidance(t *testing.T) {
+	recommended := Recommended(project.Project{Name: "demo"})
+	for _, tc := range []struct {
+		name    string
+		phrases []string
+	}{
+		{name: "goforj-catalog-search", phrases: []string{"lexical", "authoritative source", "forj render", "tools/search-provision/main.go", "ProvisionForApp", "Index.Wait", "Outcome.State", "KeywordField", "Segment.Text", "make:search", "independently versioned", "SearchDefinitions", "generate --search", "searches.Manager"}},
+		{name: "goforj-feature-rollouts", phrases: []string{"Authorize the tenant separately", "Ordinary For scopes", "flags.Snapshot()", "fallback", "forj render", "Plain configuration"}},
+		{name: "goforj-notification-delivery", phrases: []string{"mail", "events", "queue", "standard-library", "ErrOutcomeUnknown", "Fallback(primary, secondary)", "never proof", "no make:notification", "forj render"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			index := slices.IndexFunc(recommended, func(s Skill) bool { return s.Name == tc.name })
+			if index < 0 {
+				t.Fatal("skill unavailable before installation")
+			}
+			for _, phrase := range tc.phrases {
+				if !strings.Contains(recommended[index].Content, phrase) {
+					t.Errorf("missing %q", phrase)
+				}
+			}
+		})
+	}
+}
