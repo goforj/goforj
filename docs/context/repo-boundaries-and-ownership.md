@@ -22,7 +22,7 @@ It should not absorb reusable console, web, queue, storage, or cache implementat
 
 ### Atlas
 
-The framework owns Atlas in the root Go module. Edit `atlas/` for agent configuration, skills, Project discovery, MCP tools, and verifiers. The `forj atlas:*` command adapters and scenario preparation stay under `internal/forj/`. Submit framework and Atlas changes together and release them with the same GoForj tag. See the [Atlas package guide](../../atlas/README.md).
+The framework owns Atlas in the root Go module. Edit `internal/atlas/` for the commands, Project discovery, agent files, MCP tools, and evaluation scenarios. The CLI registers these commands in `internal/forj/`. Submit framework and Atlas changes together and release them with the same GoForj tag. See the [Atlas package guide](../../internal/atlas/README.md).
 
 The original import came from [Atlas revision f12cedd5](https://github.com/goforj/atlas/tree/f12cedd543abf51e6af7882999c86f6ac149a8b4), including the scoped-route verifier already used by GoForj. That repository retains the history of the standalone module.
 

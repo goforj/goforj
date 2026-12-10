@@ -6,13 +6,13 @@ When a release moves generated code into a framework package, remove each stock 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-## Atlas package imports
-
-The `forj atlas:*` commands, generated agent files, and `.goforj/atlas.json` keep their existing formats. CLI users receive Atlas updates with GoForj releases.
-
-Go code that adopts the framework-owned Atlas packages should change its import prefix from `github.com/goforj/atlas/` to `github.com/goforj/goforj/atlas/` and select a GoForj version containing those packages. For example, `github.com/goforj/atlas/mcp` moves to `github.com/goforj/goforj/atlas/mcp`. Update related imports together because named Go types from different package paths have separate identities. The framework requires Go 1.27. Existing direct users can keep their pinned standalone module and its Go version.
-
 ## Unreleased
+
+### Atlas ships with the CLI
+
+Upgrade `forj` and run `forj atlas:update` to refresh an existing Project. The CLI commands, MCP tools, and committed Atlas configuration use the same interfaces and formats.
+
+Go applications importing `github.com/goforj/atlas` can keep their pinned standalone version. GoForj maintains new Atlas functionality inside the CLI. Use `forj atlas:*` commands for installation and evaluation, or connect to `forj atlas:mcp` for Project inspection.
 
 ### Package the OpenAPI document with the App
 

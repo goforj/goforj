@@ -16,7 +16,7 @@ The working GoForj name remains `Atlas`.
 ## Reference material
 
 - Local GoForj MCP design: `docs/designs/completed/go-mcp-server-design.md`
-- Current implementation and contributor guide: [Atlas](../../../atlas/README.md)
+- Current implementation and contributor guide: [Atlas](../../../internal/atlas/README.md)
 
 ## Core recommendation
 

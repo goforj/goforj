@@ -14,12 +14,12 @@ The command requires a clean checkout, exports the selected commit into a privat
 
 ## Resuming the Work
 
-GoForj ships the Atlas supervisor, prompts, workflow expectations, and verifiers under `atlas/`. The CLI and Project preparation code live in `internal/forj/atlas/` and `internal/forj/atlaseval/`. Change the evaluation and its starting Project together in one framework PR. New reports record the same GoForj source identity for the supervisor and framework. Older reports retain their original Atlas module identity.
+GoForj ships evaluation commands, prompts, and verifiers under `internal/atlas/eval/`. The `prepare/` package there builds the starting Project and calibrates each verifier. Change the evaluation and its starting Project together in one framework PR. New reports record the same GoForj source identity for the supervisor and framework. Older reports retain their original Atlas module identity.
 
 Read these sources in order before changing the portfolio:
 
 1. `docs/designs/atlas-live-agent-evaluation-design.md` for the normative architecture and trust boundaries.
-2. [Codex adapter qualification](../../atlas/docs/codex-adapter-feasibility.md) for the evaluation runner's current evidence limits.
+2. [Codex adapter qualification](../../internal/atlas/docs/codex-adapter-feasibility.md) for the evaluation runner's current evidence limits.
 3. [The benchmark](atlas-evaluation-benchmark.md) for the latest completed provider measurement and its exact identity.
 4. The current coverage report for promoted behavior and planned gaps:
 
@@ -106,11 +106,11 @@ Run `none` against `atlas` only to measure the combined experience. The CLI prin
 Prefer one realistic task that crosses related surfaces over several narrow tests. The retry-safe report job is the reference shape: it measures typed generator use, an ID-only payload, retry and timeout policy, current-state repository lookup, deterministic storage, event follow-up registration, and cancellation in one coherent workflow.
 
 1. Add or extend the reviewed target Project in `internal/scenarios/specs/`.
-2. Add the natural prompt and manifest under `atlas/eval/evaluations/` without revealing the expected generator invocation.
-3. Map the evaluation to named capabilities in `atlas/eval/coverage.yaml`.
+2. Add the natural prompt and manifest under `internal/atlas/eval/evaluations/` without revealing the expected generator invocation.
+3. Map the evaluation to named capabilities in `internal/atlas/eval/coverage.yaml`.
 4. Add structural contracts only for durable framework and application boundaries.
 5. Add a supervisor-owned behavior probe when the outcome cannot be established from compilation and registration.
-6. Calibrate the golden Project and at least one compiling semantic mutant in `internal/forj/atlaseval/preparer_integration_test.go`.
+6. Calibrate the golden Project and at least one compiling semantic mutant in `internal/atlas/eval/prepare/preparer_integration_test.go`.
 7. Run at least one fresh provider attempt after deterministic calibration. A golden Project proves the verifier accepts reviewed code; it does not prove an agent can discover the workflow.
 8. Run all relevant modules with `GOWORK=off`, using the GoForj revision that contains both the scenario and its verifier.
 

@@ -4,7 +4,7 @@
 
 - Design status: proposed
 - Design date: 2026-09-05
-- Target repository: `github.com/goforj/goforj`, package `atlas/docs`
+- Target repository: `github.com/goforj/goforj`, package `internal/atlas/docs`
 - Related design:
   [`completed/goforj-atlas-agent-integration-design.md`](completed/goforj-atlas-agent-integration-design.md)
 

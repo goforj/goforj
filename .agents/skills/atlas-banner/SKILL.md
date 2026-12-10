@@ -5,7 +5,7 @@ description: Update or regenerate the Atlas GitHub README banner using the GoFor
 
 # Atlas README banner
 
-Edit `atlas/docs/assets/banner.html` and regenerate `atlas/docs/assets/banner.png`. The
+Edit `internal/atlas/docs/assets/banner.html` and regenerate `internal/atlas/docs/assets/banner.png`. The
 HTML composition uses the GoForj docs checkout's
 `docs/public/design-system.html` as the design reference, with its live CSS
 tokens, typefaces, and seam mark.

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 const docsRoot = process.env.GOFORJ_DOCS_DIR || join(homedir(), 'code', 'goforj-docs')
 const require = createRequire(join(docsRoot, 'docs', 'package.json'))
 const { chromium } = require('playwright')
-const assets = new URL('../../../../atlas/docs/assets/', import.meta.url)
+const assets = new URL('../../../../internal/atlas/docs/assets/', import.meta.url)
 const output = process.argv[2] || fileURLToPath(new URL('banner.png', assets))
 const viewport = { width: 1200, height: 456 }
 
