@@ -1,5 +1,4 @@
 // App-owned Wire injector. EDIT THIS FILE.
-// Add app-wide application service providers here when they do not belong to a narrower injector.
 
 package wire
 
@@ -31,6 +30,7 @@ var appSet = wire.NewSet(
 	notification.NewManager,
 	preseedDemoDefaults,
 {{- end }}
+	// Register App-owned dependencies here.
 )
 
 {{- if and .Components.DemoApp .Components.HasDatabase }}
