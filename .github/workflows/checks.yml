@@ -66,6 +66,8 @@ jobs:
         run: npm run build
       - name: check asset parity
         run: git diff --exit-code -- lighthouseui/dist
+      - name: test OpenAPI reference document handling
+        run: node --test openapiui/model.test.mjs
 
   test:
     runs-on: ubuntu-latest
@@ -99,6 +101,8 @@ jobs:
         run: go install "$WIRE_INSTALL_TARGET"
 
       - name: run go tests
+        env:
+          OPENAPIUI_TEST_CHROME: google-chrome
         run: go test ./... -count=1 -v
 
       - name: build goforj binary

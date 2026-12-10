@@ -35,6 +35,9 @@ func newModelGenCmd(t *testing.T, config string) (string, *makecmd.ModelCmd) {
 	tempDir := t.TempDir()
 	restore := withTempModule(t, tempDir, "example.com/testmod")
 	t.Cleanup(restore)
+	if err := ensureDbconnsStub(tempDir); err != nil {
+		t.Fatalf("prepare database scaffold: %v", err)
+	}
 
 	cmd := makecmd.NewModelCmd(appdb.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil)).DefaultSQL)
 	cmd.Output = filepath.Join(tempDir, "internal", "models")
@@ -1254,9 +1257,6 @@ func loadModuleVersions(t *testing.T, root string) map[string]string {
 }
 
 func runPreloadIntegrationTest(dir, modelName, postFieldName, commentFieldName string) error {
-	if err := ensureDbconnsStub(dir); err != nil {
-		return err
-	}
 	if err := ensurePreloadDBHelper(dir); err != nil {
 		return err
 	}
@@ -1277,9 +1277,6 @@ func runPreloadIntegrationTest(dir, modelName, postFieldName, commentFieldName s
 }
 
 func runPreloadSelfRefIntegrationTest(dir, modelName, parentField, childrenField string) error {
-	if err := ensureDbconnsStub(dir); err != nil {
-		return err
-	}
 	if err := ensurePreloadDBHelper(dir); err != nil {
 		return err
 	}
@@ -1300,9 +1297,6 @@ func runPreloadSelfRefIntegrationTest(dir, modelName, parentField, childrenField
 }
 
 func runPreloadOneToOneIntegrationTest(dir, modelName, profileField string) error {
-	if err := ensureDbconnsStub(dir); err != nil {
-		return err
-	}
 	if err := ensurePreloadDBHelper(dir); err != nil {
 		return err
 	}
@@ -1323,9 +1317,6 @@ func runPreloadOneToOneIntegrationTest(dir, modelName, profileField string) erro
 }
 
 func runPreloadMultiOneToOneIntegrationTest(dir, modelName, createdField, updatedField string) error {
-	if err := ensureDbconnsStub(dir); err != nil {
-		return err
-	}
 	if err := ensurePreloadDBHelper(dir); err != nil {
 		return err
 	}
@@ -1346,9 +1337,6 @@ func runPreloadMultiOneToOneIntegrationTest(dir, modelName, createdField, update
 }
 
 func runPreloadManyToManyIntegrationTest(dir, modelName, rolesField string) error {
-	if err := ensureDbconnsStub(dir); err != nil {
-		return err
-	}
 	if err := ensurePreloadDBHelper(dir); err != nil {
 		return err
 	}
@@ -1370,9 +1358,6 @@ func runPreloadManyToManyIntegrationTest(dir, modelName, rolesField string) erro
 
 // runPreloadPolymorphicIntegrationTest verifies polymorphic preloads against the temp module.
 func runPreloadPolymorphicIntegrationTest(dir, modelName, relationField string) error {
-	if err := ensureDbconnsStub(dir); err != nil {
-		return err
-	}
 	if err := ensurePreloadDBHelper(dir); err != nil {
 		return err
 	}
@@ -1394,9 +1379,6 @@ func runPreloadPolymorphicIntegrationTest(dir, modelName, relationField string) 
 
 // runPreloadPolymorphicMultiIntegrationTest verifies multiple polymorphic preloads.
 func runPreloadPolymorphicMultiIntegrationTest(dir, modelName, firstField, secondField string) error {
-	if err := ensureDbconnsStub(dir); err != nil {
-		return err
-	}
 	if err := ensurePreloadDBHelper(dir); err != nil {
 		return err
 	}
@@ -1427,6 +1409,7 @@ func runTempModuleTidy(dir string) error {
 	return nil
 }
 
+// ensureDbconnsStub provides the database accessor contract used by generated repositories.
 func ensureDbconnsStub(dir string) error {
 	path := filepath.Join(dir, "internal", "resources", "database", "connections.go")
 	if _, err := os.Stat(path); err == nil {
@@ -1437,13 +1420,25 @@ func ensureDbconnsStub(dir string) error {
 	}
 	content := `package database
 
-import "gorm.io/gorm"
+import (
+	"context"
+
+	"gorm.io/gorm"
+)
 
 // Connections is a stub for integration tests.
 type Connections struct{}
 
-// Default returns a nil connection for test compilation.
-func (c *Connections) Default() (*gorm.DB, error) {
+// ScopedConnections shares the preload fixture's connection lookup.
+type ScopedConnections = Connections
+
+// For scopes repository access to the preload test operation.
+func (c *Connections) For(context.Context) *ScopedConnections {
+	return c
+}
+
+// Default supplies the generated repository connection lookup for preload tests.
+func (*Connections) Default() (*gorm.DB, error) {
 	return nil, nil
 }
 `

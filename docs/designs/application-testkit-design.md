@@ -14,7 +14,7 @@
 
 GoForj should provide a first-class application testkit for tests that need more confidence than an isolated controller test but less infrastructure and process overhead than a full rendered end-to-end environment.
 
-The initial implementation generates the App constructor automatically for Web API Apps with no database or SQLite and optional CLI, Docker, and Metrics components. It assembles the real HTTP provider graph without starting the App command or lifecycle host. The HTTP client lives in the generated module at `internal/testhttp`. A public `forjtest` package, typed overrides, Web UI, Auth, and service-backed resources remain proposals.
+The initial implementation generates the App constructor automatically for Web API Apps with no database or SQLite and optional CLI, Docker, and Metrics components. It assembles the real HTTP provider graph without starting the App command or lifecycle host. The HTTP client is imported from `github.com/goforj/goforj/testing/testhttp`. The App-specific constructor, injector, and starter test remain generated. Projects that define both `Client` and `New` in `internal/testhttp` keep using their local client, including custom methods. Rerendering and retiring App tests leave the legacy client untouched. A public `forjtest` package, typed overrides, Web UI, Auth, and service-backed resources remain proposals.
 
 An App that can boot with Testkit's local defaults ships with a starter test appropriate to its capabilities. This is the HTTP starter. Run it from the project root with `go test ./...`:
 

@@ -122,7 +122,7 @@ func TestRenderOnlyOpenAPIChangesOnlyDocumentation(t *testing.T) {
 	if after["internal/http/server.go"] != wantServer {
 		t.Fatal("server changes exceeded the route call")
 	}
-	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi.go"), `"/openapi"`, `"/swagger"`, `"API_OPENAPI_ENABLED"`, `"API_SWAGGER_ENABLED"`)
+	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi.go"), `openapiui.Routes(s.openapiSpecHandler)`, `"API_OPENAPI_ENABLED"`, `"API_SWAGGER_ENABLED"`)
 	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi_test.go"), "func TestOpenAPIUIAndSpecRoutes(")
 	info, err := os.Stat(serverPath)
 	if err != nil {
@@ -290,5 +290,5 @@ func TestRenderOnlyOpenAPISupportsWebUI(t *testing.T) {
 	if err := renderOpenAPI(root); err != nil {
 		t.Fatal(err)
 	}
-	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi.go"), `"/openapi"`)
+	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi.go"), `openapiui.Routes(s.openapiSpecHandler)`)
 }

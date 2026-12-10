@@ -14,9 +14,34 @@ Upgrade `forj` and run `forj atlas:update` to refresh an existing Project. The u
 
 Go applications importing `github.com/goforj/atlas` can keep their pinned standalone version. GoForj maintains new Atlas functionality inside the CLI. Use `forj atlas:*` commands for installation and evaluation, or connect to `forj atlas:mcp` for Project inspection.
 
-### Package the OpenAPI document with the App
+### Share a transaction across repositories
 
-Run `forj render --only openapi` with the updated CLI, then run `forj build` for each API-enabled App (use `forj <app> build` for a named App). Commit the generated `cmd/<app>/openapi_gen.go` and `cmd/<app>/openapi.json` files. Each executable serves its own document at `/openapi/doc.json`. Remove `OPENAPI_SPEC_PATH` from deployments that should use the embedded document.
+Update the Project's framework module and CLI to the release containing this change, then run `forj render` to update `internal/resources/database`. Newly generated repositories participate in `Connections.Transaction` when you pass the callback context to their methods.
+
+For each existing repository that should participate, replace the body of its `connection(ctx)` helper with `return r.db.For(ctx).Default()`. For an App-owned query that uses a named connection, use its generated accessor, such as `r.db.For(ctx).GetAnalytics()`. Direct calls to `Default()`, `Connection(name)`, or an unscoped named accessor use the pool outside the transaction. Finish all transactional work before returning from the callback.
+
+The built-in auth repositories open their own database handles, and some auth operations also update the cache. Call them outside this callback. A rollback covers only SQL executed through the scoped connection.
+
+Verify the change with a test that writes through two repositories, returns an error from the second write, and checks that the first write rolled back.
+
+### Use the embedded API reference
+
+API-enabled Apps can replace the Scalar CDN viewer with the read-only GoForj reference and serve their OpenAPI document from the binary. Use the CLI and Project dependency from the release you are adopting. To use the reviewed revision before it is tagged, run the following from the Project root. Keep any later version you already use.
+
+```sh
+go install github.com/goforj/goforj/cmd/forj@v0.45.6-0.20261210181928-6f08ca153ec6
+go get github.com/goforj/goforj@v0.45.6-0.20261210181928-6f08ca153ec6
+```
+
+If the App still registers the Scalar viewer or uses the old generated Swagger files, run `forj render --only openapi`. The scoped render updates HTTP registration and installs the file embed for each API-enabled App. It uses the dependency already selected in `go.mod`. If the App already imports `github.com/goforj/goforj/openapiui` and embeds its document, skip the render for viewer-only fixes.
+
+Run `forj build` for the default API App and `forj <app> build` for each named API App. Review and commit the generated changes, including `cmd/<app>/openapi_gen.go` and `cmd/<app>/openapi.json`. Remove `OPENAPI_SPEC_PATH` from deployments that should use the embedded document. Keep it when the deployment deliberately serves a separate file.
+
+Start the rebuilt App. With the reference enabled, open `/openapi` and check that `/openapi/doc.json` contains its routes. Existing `/swagger` links and documentation enablement settings still work. Use an API client to send requests.
+
+### Share the in-process HTTP test client
+
+API Apps can remove their stock `internal/testhttp` package. The [HTTP test client migration guide](docs/upgrades/testhttp.md) covers direct imports and custom methods. Keep the App facades under `internal/testing`.
 
 ### Go migrations
 

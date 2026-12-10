@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 {{- if .Components.DatabaseSQLite }}
+	"database/sql"
 	"fmt"
 {{- end }}
 	"path/filepath"
@@ -35,6 +36,71 @@ func TestDefaultConnectionName(t *testing.T) {
 }
 
 {{ if .Components.DatabaseSQLite }}
+// TestTransactionScope keeps scoped lookups on one pool and rejects nested work.
+func TestTransactionScope(t *testing.T) {
+	c := NewIsolatedSQLiteConnections(t.TempDir(), "billing")
+	t.Cleanup(func() {
+		if err := c.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	other := NewIsolatedSQLiteConnections(t.TempDir(), "billing")
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := c.Transaction(canceled, func(context.Context) error {
+		t.Fatal("callback ran with canceled context")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled transaction returned %v", err)
+	}
+	var completed context.Context
+	err := c.Transaction(nil, func(ctx context.Context) error {
+		completed = ctx
+		child, cancel := context.WithCancel(ctx)
+		defer cancel()
+		db, err := c.For(child).Connection("billing")
+		if err != nil || db.Statement.Context != child {
+			t.Fatalf("resolve child context: %v", err)
+		}
+		if _, err := c.For(ctx).Connection("analytics"); err == nil {
+			t.Error("resolved a different named pool inside a transaction")
+		}
+		if _, err := other.For(ctx).Default(); err == nil {
+			t.Error("resolved a different registry inside a transaction")
+		}
+		if err := c.Transaction(ctx, func(context.Context) error {
+			t.Fatal("nested callback ran")
+			return nil
+		}); err == nil {
+			t.Error("accepted nested transaction")
+		}
+		cancel()
+		if _, err := c.For(child).Default(); !errors.Is(err, context.Canceled) {
+			t.Errorf("canceled lookup returned %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := c.For(completed).Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("SELECT 1").Error; !errors.Is(err, sql.ErrTxDone) {
+		t.Fatalf("query after callback returned %v", err)
+	}
+	if err := c.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Transaction(t.Context(), func(context.Context) error {
+		t.Fatal("callback ran with closed connections")
+		return nil
+	}); err == nil {
+		t.Error("expected connection setup failure")
+	}
+}
+
 // TestIsolatedSQLiteConnectionsOwnOnePool verifies aliases, concurrency, and close behavior.
 func TestIsolatedSQLiteConnectionsOwnOnePool(t *testing.T) {
 	connections := NewIsolatedSQLiteConnections(t.TempDir(), "customer-portal")

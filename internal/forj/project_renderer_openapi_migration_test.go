@@ -87,7 +87,7 @@ func TestRenderAutomaticallyUpgradesOpenAPI(t *testing.T) {
 				}
 				assertProjectRendererFileContains(t, serverPath, "s.openapiRoutes()")
 				assertProjectRendererFileNotContains(t, serverPath, "s.swaggerRoutes()")
-				assertProjectRendererFileContains(t, filepath.Join(root, "internal", "http", "openapi.go"), `"/openapi"`, `"/swagger"`, `"API_OPENAPI_ENABLED"`, `"API_SWAGGER_ENABLED"`, `"SWAGGER_ENABLED"`)
+				assertProjectRendererFileContains(t, filepath.Join(root, "internal", "http", "openapi.go"), `openapiui.Routes(s.openapiSpecHandler)`, `"API_OPENAPI_ENABLED"`, `"API_SWAGGER_ENABLED"`, `"SWAGGER_ENABLED"`)
 				assertProjectRendererFileNotContains(t, environmentPath, "API_OPENAPI_ENABLED=")
 				assertProjectRendererFileContains(t, filepath.Join(root, ".env.example"), legacyKey)
 			}

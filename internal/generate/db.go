@@ -4,18 +4,21 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"text/template"
 
 	"github.com/goforj/str/v2"
+
+	"github.com/goforj/goforj/internal/projectlayout"
 )
 
 // dbTemplateData keeps manifest, import, and accessor decisions together so emitted database source stays internally consistent.
 type dbTemplateData struct {
 	CompiledDrivers []string
-	HasNames        bool
+	ScopedAccessors bool
 	NeedsGormImport bool
 	Names           []dbAccessorName
 	Drivers         []dbDriverSpec
@@ -86,7 +89,11 @@ func generateDBFiles(input generationInput) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	source, err := renderDBAccessors(names, driverPlan)
+	scoped, err := projectlayout.HasScopedDatabase(input.projectDir)
+	if err != nil && !os.IsNotExist(err) {
+		return 0, err
+	}
+	source, err := renderDBAccessors(names, driverPlan, scoped)
 	if err != nil {
 		return 0, err
 	}
@@ -130,10 +137,10 @@ func dbHelperConnectionName(name string) bool {
 }
 
 // renderDBAccessors emits the validated database implementations and compiled manifest together.
-func renderDBAccessors(names []string, driverPlan dbDriverPlan) ([]byte, error) {
+func renderDBAccessors(names []string, driverPlan dbDriverPlan, scoped bool) ([]byte, error) {
 	data := dbTemplateData{
 		CompiledDrivers: driverPlan.compiled,
-		HasNames:        false,
+		ScopedAccessors: scoped,
 		NeedsGormImport: len(names) > 1 || len(driverPlan.drivers) > 0,
 		Names:           make([]dbAccessorName, 0, len(names)),
 		Drivers:         driverPlan.drivers,
@@ -142,7 +149,6 @@ func renderDBAccessors(names []string, driverPlan dbDriverPlan) ([]byte, error) 
 		if name == "default" {
 			continue
 		}
-		data.HasNames = true
 		data.Names = append(data.Names, dbAccessorName{
 			Method: str.Of(name).Pascal().String(),
 			Name:   name,
@@ -398,5 +404,12 @@ func databaseDriverCompiled(driver string) bool {
 func (c *Connections) Get{{ .Method }}() (*gorm.DB, error) {
 	return c.get("{{ .Name }}")
 }
+
+{{ if $.ScopedAccessors -}}
+// Get{{ .Method }} returns the "{{ .Name }}" connection for this operation.
+func (s ScopedConnections) Get{{ .Method }}() (*gorm.DB, error) {
+	return s.Connection("{{ .Name }}")
+}
+{{ end }}
 
 {{ end }}`

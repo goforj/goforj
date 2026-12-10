@@ -33,4 +33,6 @@ When the target upgrade notes cover context-first model repositories, refresh th
 
 If adopting the signatures in an existing repository, follow the manual migration in `UPGRADING.md`. Update the repository, its custom queries, interfaces, and call sites together. Pass the existing caller context through to GORM and leave transaction handles intact. Check calls through bound repository variables and test doubles before building.
 
+When the target includes the embedded OpenAPI reference, follow the OpenAPI section in its `UPGRADING.md`. Update the Project dependency before a scoped render, rebuild each API-enabled App, and verify its document at `/openapi/doc.json`. Preserve intentional external document overrides and disabled reference routes.
+
 Regenerate wiring and derived output from the reconciled Project with the target CLI. Run `forj build` for the default App and `forj <app> build` for affected additional Apps. Run `go test ./...`, the Project's integration checks for changed behavior, and `forj route:list` or `forj <app> route:list` for affected HTTP Apps. Review the final diff and report the versions used, checks completed, unresolved changes, and any settings or migrations that need deployment follow-up.

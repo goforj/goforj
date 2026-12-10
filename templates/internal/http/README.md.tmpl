@@ -58,8 +58,8 @@ This package exposes two classes of health probes for deployment tooling:
 ```
 
 - `GET /openapi` and `GET /openapi/`
-  - serves the version-pinned Scalar API reference
-  - loads spec from `/openapi/doc.json`
+  - serves the embedded GoForj API reference, including its scripts, styles, and fonts
+  - loads `/openapi/doc.json` to browse endpoints, parameters, responses, and schemas
   - gated by `API_OPENAPI_ENABLED` (default: `true`)
   - compatibility fallbacks: `API_SWAGGER_ENABLED`, then `SWAGGER_ENABLED`
 
@@ -148,7 +148,7 @@ Use `build:api-index --strict`, or `--api-index-strict` with `build` and `run`, 
 
 ### Upgrading older projects
 
-After installing a CLI version that includes the OpenAPI rename, run this from your project root for a targeted upgrade:
+To replace the old Scalar viewer, update the CLI and your Project's framework dependency as described in the framework's `UPGRADING.md`. From the Project root, run the scoped render.
 
 ```sh
 forj render --only openapi

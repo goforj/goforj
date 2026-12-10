@@ -204,6 +204,7 @@ type templateRenderConfig struct {
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
 	LocalKongHelp               bool
+	LegacyTestHTTPClient        bool
 	CustomLighthouseDashboard   bool
 	Fingerprint                 databaseFingerprintRenderValues
 	App                         project.App
@@ -520,9 +521,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Default App Rendering",
 			enabled: input.renderAll,
 			action: func() error {
-				if err := p.reconcileAppTestkitClient(); err != nil {
-					return err
-				}
 				return p.renderApp(project.DefaultApp())
 			},
 		},
@@ -1395,9 +1393,6 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	if fullRender {
 		// Shared type changes need both the framework module and database accessors before Wire runs.
 		return p.Render(ComponentRenderInput{renderAll: true, root: p.workspace.root, skipWire: opts.SkipWire})
-	}
-	if err := p.reconcileAppTestkitClient(); err != nil {
-		return err
 	}
 	if err := p.writeTemplates(ingressTemplates(components)); err != nil {
 		return err
@@ -3985,6 +3980,13 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 		value = p.workspace.templateDataForApp(&config, project.DefaultApp())
 	}
 	if config, ok := value.(templateRenderConfig); ok {
+		if tmpl == "testing/app.go.tmpl" {
+			local, err := p.workspace.legacyTestHTTPClient()
+			if err != nil {
+				return nil, fmt.Errorf("prepare HTTP test facade: %w", err)
+			}
+			config.LegacyTestHTTPClient = local
+		}
 		if tmpl == "wire/app.go.tmpl" || tmpl == "internal/cmd/preboot.go.tmpl" {
 			localKongHelp, err := p.workspace.hasLocalKongHelp()
 			if err != nil {
