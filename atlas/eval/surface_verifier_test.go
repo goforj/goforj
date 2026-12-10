@@ -60,7 +60,7 @@ func TestWireOutputParityRequiresAuthoritativeRegeneration(t *testing.T) {
 // TestStandardProjectChecksReuseOnePrivateSession keeps full compilation on the cache warmed by authoritative Wire regeneration.
 func TestStandardProjectChecksReuseOnePrivateSession(t *testing.T) {
 	runner := &fakeCommandRunner{files: map[string][]byte{"app/wire/wire_gen.go": []byte("generated")}}
-	checks := runStandardProjectChecks(context.Background(), runner, VerifierProject{}, defaultWireBuildCommands())
+	checks := runStandardProjectChecks(context.Background(), runner, VerifierProject{}, defaultWireBuildCommands(), nil)
 	if len(checks) != 2 || checks[0].ID != "wire-output-parity" || checks[1].ID != "project-compile" {
 		t.Fatalf("checks = %#v", checks)
 	}
@@ -85,7 +85,7 @@ func TestStandardProjectChecksRegeneratesEveryAppBeforeParityComparison(t *testi
 			runner.files["app/statuspage/wire/wire_gen.go"] = []byte("statuspage-generated")
 		}
 	}
-	checks := runStandardProjectChecks(context.Background(), runner, VerifierProject{}, [][]string{{"forj", "build"}, {"forj", "statuspage", "build"}})
+	checks := runStandardProjectChecks(context.Background(), runner, VerifierProject{}, [][]string{{"forj", "build"}, {"forj", "statuspage", "build"}}, nil)
 	if len(checks) != 1 || checks[0].ID != "wire-output-parity" || checks[0].Status != EndpointFailed {
 		t.Fatalf("checks = %#v, want additional-App parity failure", checks)
 	}

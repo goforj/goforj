@@ -248,6 +248,10 @@ func (verifier *surfaceVerifier) Verify(ctx context.Context, input VerificationI
 	}
 	ownedPatterns := append(append([]string(nil), verifier.contract.allowedChanges...), verifier.contract.qualityTestPatterns...)
 	ownedPatterns = append(ownedPatterns, verifier.namedResourceOwnershipPatterns(input.ProjectRoot)...)
+	documents := changedOpenAPIEmbeds(verifier.contract.commands, input.Changes)
+	for _, doc := range documents {
+		ownedPatterns = append(ownedPatterns, doc.change.Path)
+	}
 	checks := []EndpointResult{verifySurfaceOwnership(input.Changes, ownedPatterns), verifyChangedGoFormatting(input.ProjectRoot, input.Changes)}
 	if len(verifier.contract.requiredChanges) > 0 {
 		checks = append(checks, verifyRequiredSurfaceChanges(input.Changes, verifier.contract.requiredChanges))
@@ -272,7 +276,7 @@ func (verifier *surfaceVerifier) Verify(ctx context.Context, input VerificationI
 	}
 	for _, contract := range verifier.contract.commands {
 		if contract.standard {
-			checks = append(checks, runStandardProjectChecks(ctx, verifier.runner, verifier.project(input), contract.standardBuilds)...)
+			checks = append(checks, runStandardProjectChecks(ctx, verifier.runner, verifier.project(input), contract.standardBuilds, documents)...)
 			continue
 		}
 		if contract.probe != nil {
@@ -365,7 +369,7 @@ func verifyRequiredSurfaceChanges(changes []ProjectChange, patterns []string) En
 }
 
 // runStandardProjectChecks proves generated parity and compilation in one isolated phase without sharing state with hidden probes.
-func runStandardProjectChecks(ctx context.Context, runner CommandRunner, project VerifierProject, buildCommands [][]string) (checks []EndpointResult) {
+func runStandardProjectChecks(ctx context.Context, runner CommandRunner, project VerifierProject, buildCommands [][]string, documents []embeddedOpenAPI) (checks []EndpointResult) {
 	session, err := runner.Open(ctx, project)
 	if err != nil {
 		return []EndpointResult{{ID: "wire-output-parity", Status: EndpointFailed, Details: fmt.Sprintf("open isolated verifier session: %v", err)}}
@@ -381,6 +385,14 @@ func runStandardProjectChecks(ctx context.Context, runner CommandRunner, project
 	checks = append(checks, parity)
 	if parity.Status != EndpointPassed {
 		return checks
+	}
+	if len(documents) != 0 {
+		// Successful Wire parity already established that this session supports reading generated files.
+		openAPI := verifyOpenAPIEmbeds(session.(readableCommandSession), documents)
+		checks = append(checks, openAPI)
+		if openAPI.Status != EndpointPassed {
+			return checks
+		}
 	}
 	return append(checks, runCheck(ctx, session, "project-compile", []string{"go", "test", "./..."}, ""))
 }
