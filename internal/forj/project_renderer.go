@@ -202,6 +202,7 @@ type templateRenderConfig struct {
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
 	LocalKongHelp               bool
+	CustomLighthouseDashboard   bool
 	Fingerprint                 databaseFingerprintRenderValues
 	App                         project.App
 	AppEnvPrefix                string
@@ -374,6 +375,9 @@ func (p *ProjectRenderer) beginRenderInvocation(root string) error {
 	}
 	if _, err := workspace.hasLocalKongHelp(); err != nil {
 		return fmt.Errorf("inspect local CLI help: %w", err)
+	}
+	if err := workspace.inspectLighthouseLayout(); err != nil {
+		return err
 	}
 	p.workspace = workspace
 	p.stats = &renderStats{}
@@ -670,7 +674,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/inspects/store_test.go.tmpl",
 				"internal/inspects/manager_test.go.tmpl",
 				"internal/inspects/manager_bench_test.go.tmpl",
-				"internal/lighthouse/project_config_patch.go.tmpl",
 			},
 			renderOnceTemplates: []string{
 				".gitignore.tmpl",
@@ -770,33 +773,15 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			},
 		},
 		{
-			title:   "Dev Console Components Rendering",
-			enabled: projectComponents.HasRuntime(),
-			templates: []string{
-				"internal/lighthouse/agent.go.tmpl",
-				"internal/lighthouse/cli.go.tmpl",
-				"internal/lighthouse/conn.go.tmpl",
-				"internal/lighthouse/conn_test.go.tmpl",
-				"internal/lighthouse/enable.go.tmpl",
-				"internal/lighthouse/hub.go.tmpl",
-				"internal/lighthouse/hub_test.go.tmpl",
-				"internal/lighthouse/inspects.go.tmpl",
-				"internal/lighthouse/inspects_test.go.tmpl",
-				"internal/lighthouse/log_hook.go.tmpl",
-				"internal/lighthouse/protocol.go.tmpl",
-				"internal/lighthouse/server.go.tmpl",
-				"internal/lighthouse/editor.go.tmpl",
-				"internal/lighthouse/ui.go.tmpl",
-			},
-			raw: []string{
-				"internal/lighthouse/ui/dist",
-			},
+			title:     "Lighthouse App bindings",
+			enabled:   projectComponents.HasRuntime(),
+			templates: []string{"internal/inspects/lighthouse.go.tmpl", "internal/logger/lighthouse.go.tmpl"},
 		},
 		{
 			title:   "Web API Components Rendering",
 			enabled: projectComponents.WebAPI || projectComponents.WebUI,
 			templates: []string{
-				"internal/http/lighthouse.go.tmpl",
+				"internal/http/lighthouse_mount.go.tmpl",
 				"internal/http/maintenance.go.tmpl",
 				"internal/http/maintenance_test.go.tmpl",
 				"internal/http/README.md.tmpl",
@@ -1124,7 +1109,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Scheduler Components Rendering",
 			enabled: projectComponents.Scheduler,
 			templates: []string{
-				"internal/schedules/lighthouse.go.tmpl",
 				"internal/schedules/runtime.go.tmpl",
 				"internal/schedules/scheduler.go.tmpl",
 				"internal/schedules/scheduler_test.go.tmpl",
@@ -1153,11 +1137,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/resources/queues/README.md.tmpl",
 				"internal/jobs/example_hello_job.go.tmpl",
 				"internal/jobs/example_hello_job_cmd.go.tmpl",
-				"internal/jobs/benchmark_run_cmd.go.tmpl",
-				"internal/jobs/benchmark_system.go.tmpl",
-				"internal/jobs/lighthouse.go.tmpl",
-				"internal/jobs/lighthouse_benchmark.go.tmpl",
-				"internal/jobs/lighthouse_queue.go.tmpl",
 				"internal/jobs/runtime.go.tmpl",
 				"internal/jobs/worker.go.tmpl",
 				ingressJobTemplate,
@@ -3886,9 +3865,9 @@ const (
 	frontendPlaceholderLogoName          = "goforj-logo.png"
 	frontendPlaceholderLogoTemplate      = "starter-kits/vue/frontend/public/goforj-logo.png"
 	frontendPlaceholderDarkMarkName      = "goforj-mark-dark.svg"
-	frontendPlaceholderDarkMarkTemplate  = "internal/lighthouse/ui/src/assets/goforj-mark-dark.svg"
+	frontendPlaceholderDarkMarkTemplate  = "frontend/placeholder/goforj-mark-dark.svg"
 	frontendPlaceholderLightMarkName     = "goforj-mark-light.svg"
-	frontendPlaceholderLightMarkTemplate = "internal/lighthouse/ui/src/assets/goforj-mark-light.svg"
+	frontendPlaceholderLightMarkTemplate = "frontend/placeholder/goforj-mark-light.svg"
 )
 
 var frontendPlaceholderAssets = []struct {
@@ -4203,6 +4182,7 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		StarterKit:                  starterKit,
 		ComponentLibrary:            appRenderComponentLibrary(config, app),
 		HelpFormat:                  helpFormat,
+		CustomLighthouseDashboard:   w.customLighthouseDashboard,
 		HelpFormatterFunc:           helpFormatterFunc(helpFormat),
 		HelpCommandFunc:             helpCommandFunc(helpFormat),
 		App:                         app,

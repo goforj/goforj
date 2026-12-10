@@ -5,35 +5,25 @@ import (
 	"fmt"
 
 	"{{.GoModuleName}}/internal/runtime"
-{{- if or .ProjectComponents.WebAPI .ProjectComponents.WebUI }}
-	"{{.GoModuleName}}/internal/http"
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-	"{{.GoModuleName}}/internal/jobs"
-{{- end }}
 	"{{.GoModuleName}}/internal/logger"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
-{{- if .ProjectComponents.Scheduler }}
-	"{{.GoModuleName}}/internal/schedules"
-{{- end }}
 )
 
-// RunCmd starts enabled app runtimes together in a single host process.
+// hostedRuntime supplies the configuration used when the App owns the metrics endpoint.
+type hostedRuntime interface {
+	// Hosted selects shared-host execution for an enabled role.
+	Hosted() runtime.Runtime
+}
+
+// RunCmd starts the runtimes selected by this App.
 type RunCmd struct {
-	logger *logger.AppLogger
-{{- if or .ProjectComponents.WebAPI .ProjectComponents.WebUI }}
-	httpRuntime *http.Runtime
-{{- end }}
-{{- if .ProjectComponents.Scheduler }}
-	schedulerRuntime *schedules.Runtime
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-	jobsRuntime *jobs.Runtime
-{{- end }}
+	runtimes []runtime.Runtime
 {{- if .ProjectComponents.Metrics }}
+	logger *logger.AppLogger
 	metricsManager *metrics.Manager
+	servesHTTP bool
 {{- end }}
 }
 
@@ -41,33 +31,48 @@ type RunCmd struct {
 func NewRunCmd(
 	logger *logger.AppLogger,
 {{- if or .ProjectComponents.WebAPI .ProjectComponents.WebUI }}
-	httpRuntime *http.Runtime,
+	httpRuntime hostedRuntime,
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
-	schedulerRuntime *schedules.Runtime,
+	schedulerRuntime hostedRuntime,
 {{- end }}
 {{- if .ProjectComponents.Jobs }}
-	jobsRuntime *jobs.Runtime,
+	jobsRuntime hostedRuntime,
 {{- end }}
 {{- if .ProjectComponents.Metrics }}
 	metricsManager *metrics.Manager,
 {{- end }}
 ) *RunCmd {
-	return &RunCmd{
-		logger: logger,
-{{- if or .ProjectComponents.WebAPI .ProjectComponents.WebUI }}
-		httpRuntime: httpRuntime,
-{{- end }}
-{{- if .ProjectComponents.Scheduler }}
-		schedulerRuntime: schedulerRuntime,
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-		jobsRuntime: jobsRuntime,
-{{- end }}
+	c := &RunCmd{
 {{- if .ProjectComponents.Metrics }}
+		logger: logger,
 		metricsManager: metricsManager,
 {{- end }}
 	}
+	for _, role := range []hostedRuntime{
+{{- if or .ProjectComponents.WebAPI .ProjectComponents.WebUI }}
+		httpRuntime,
+{{- end }}
+{{- if .ProjectComponents.Scheduler }}
+		schedulerRuntime,
+{{- end }}
+{{- if .ProjectComponents.Jobs }}
+		jobsRuntime,
+{{- end }}
+	} {
+		if role == nil {
+			continue
+		}
+		if r := role.Hosted(); r != nil {
+			c.runtimes = append(c.runtimes, r)
+{{- if .ProjectComponents.Metrics }}
+			if r.Identity().Name == "http" {
+				c.servesHTTP = true
+			}
+{{- end }}
+		}
+	}
+	return c
 }
 
 // Signature defines CLI metadata for this command.
@@ -75,53 +80,14 @@ func (*RunCmd) Signature() string {
 	return `name:"run" aliases:"app" help:"Run enabled app runtimes together"`
 }
 
+// Run hosts the configured processes under one cancellation context.
 func (c *RunCmd) Run(ctx context.Context) error {
-	runtimes := make([]runtime.Runtime, 0, 3)
-{{- if or .ProjectComponents.WebAPI .ProjectComponents.WebUI }}
-	if c.httpRuntime != nil {
-		httpRuntime := c.httpRuntime
-		runtimes = append(runtimes, runtime.RuntimeFunc{
-			RuntimeIdentity: httpRuntime.Identity(),
-			RunFn: func(ctx context.Context) error {
-				return httpRuntime.RunWithConfig(ctx, http.RuntimeConfig{
-					DisableMetricsEndpoint: true,
-				})
-			},
-		})
-	}
-{{- end }}
-{{- if .ProjectComponents.Scheduler }}
-	if c.schedulerRuntime != nil {
-		schedulerRuntime := c.schedulerRuntime
-		runtimes = append(runtimes, runtime.RuntimeFunc{
-			RuntimeIdentity: schedulerRuntime.Identity(),
-			RunFn: func(ctx context.Context) error {
-				return schedulerRuntime.RunWithConfig(ctx, schedules.RuntimeConfig{
-					DisableMetricsEndpoint: true,
-				})
-			},
-		})
-	}
-{{- end }}
-{{- if .ProjectComponents.Jobs }}
-	if c.jobsRuntime != nil {
-		jobsRuntime := c.jobsRuntime
-		runtimes = append(runtimes, runtime.RuntimeFunc{
-			RuntimeIdentity: jobsRuntime.Identity(),
-			RunFn: func(ctx context.Context) error {
-				return jobsRuntime.RunWithConfig(ctx, jobs.RuntimeConfig{
-					DisableMetricsEndpoint: true,
-				})
-			},
-		})
-	}
-{{- end }}
-	if len(runtimes) == 0 {
+	if len(c.runtimes) == 0 {
 		return fmt.Errorf("run: no runtimes are enabled for this app")
 	}
 
 {{- if .ProjectComponents.Metrics }}
-	if c.metricsManager != nil && c.metricsManager.Registry() != nil && c.httpRuntime == nil {
+	if c.metricsManager != nil && c.metricsManager.Registry() != nil && !c.servesHTTP {
 		metricsLogger := c.logger
 		if metricsLogger != nil {
 			metricsLogger = metricsLogger.WithComponent("Metrics")
@@ -132,5 +98,5 @@ func (c *RunCmd) Run(ctx context.Context) error {
 	}
 {{- end }}
 
-	return runtime.NewRuntimeHost(runtimes...).Run(ctx)
+	return runtime.NewRuntimeHost(c.runtimes...).Run(ctx)
 }

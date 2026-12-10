@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"go/format"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -197,47 +198,18 @@ func TestSharedMetricsFollowProjectAndAppProjection(t *testing.T) {
 
 // TestStorageTemplatesExposeBackendDeleteCapabilities keeps generated docs, server payloads, and Lighthouse actions aligned.
 func TestStorageTemplatesExposeBackendDeleteCapabilities(t *testing.T) {
-	workspace := currentProjectRenderWorkspace(t)
-	config := &project.Config{
-		GoModuleName: "example.com/storage-capabilities",
-		Render: project.RenderConfig{Components: project.Components{
-			CLI: true, WebAPI: true, Storage: true,
-		}},
+	const storageView = "../../lighthouseui/frontend/src/views/StorageView.vue"
+	view, err := os.ReadFile(storageView)
+	if err != nil {
+		t.Fatal(err)
 	}
-	data := workspace.templateDataForApp(config, project.DefaultApp())
-	lighthouse := renderSharedTemplate(t, "internal/http/lighthouse.go.tmpl", data)
-	serverTests := renderSharedTemplate(t, "internal/http/server_test.go.tmpl", data)
-	assertFormattedGoTemplate(t, "internal/http/lighthouse.go.tmpl", lighthouse)
-	assertFormattedGoTemplate(t, "internal/http/server_test.go.tmpl", serverTests)
-	for _, token := range []string{
-		`Deletable    bool   ` + "`json:\"deletable\"`",
-		"func storageEntryDeletable(driver string, entry storage.Entry) bool",
-		`!entry.IsDir || !strings.EqualFold(strings.TrimSpace(driver), "dropbox")`,
-	} {
-		assertTemplateMarker(t, "internal/http/lighthouse.go.tmpl", lighthouse, token, true)
+	assertTemplateMarker(t, storageView, string(view), `v-if="entry.deletable !== false"`, true)
+	const storageReadme = "internal/resources/storages/README.md.tmpl"
+	readme, err := templatesFS.ReadFile(storageReadme)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, token := range []string{
-		"func TestStorageEntryDeletableFollowsBackendContract",
-		`{name: "Dropbox directory", driver: "dropbox", entry: storage.Entry{IsDir: true}, want: false}`,
-		`{name: "Dropbox file", driver: "dropbox", entry: storage.Entry{IsDir: false}, want: true}`,
-		`{name: "S3 directory", driver: "s3", entry: storage.Entry{IsDir: true}, want: true}`,
-	} {
-		assertTemplateMarker(t, "internal/http/server_test.go.tmpl", serverTests, token, true)
-	}
-
-	for _, check := range []struct {
-		path  string
-		token string
-	}{
-		{path: "internal/lighthouse/ui/src/views/StorageView.vue", token: `v-if="entry.deletable !== false"`},
-		{path: "internal/resources/storages/README.md.tmpl", token: "Dropbox supports file deletion only"},
-	} {
-		content, err := templatesFS.ReadFile(check.path)
-		if err != nil {
-			t.Fatalf("read template %s: %v", check.path, err)
-		}
-		assertTemplateMarker(t, check.path, string(content), check.token, true)
-	}
+	assertTemplateMarker(t, storageReadme, string(readme), "Dropbox supports file deletion only", true)
 }
 
 // TestReactStarterUsesTypeScriptSevenToolchain keeps the starter compiler and configuration on the reviewed native generation.
@@ -411,8 +383,8 @@ func TestDemoFrontendUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
 
 // TestLighthouseUIUsesViteEightToolchain keeps the embedded frontend on the reviewed Vite generation and config API.
 func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
-	const packagePath = "internal/lighthouse/ui/package.json"
-	packageJSON, err := templatesFS.ReadFile(packagePath)
+	const packagePath = "../../lighthouseui/frontend/package.json"
+	packageJSON, err := os.ReadFile(packagePath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", packagePath, err)
 	}
@@ -426,8 +398,8 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		t.Fatalf("Vite dependency = %q, want %q", got, want)
 	}
 
-	const lockPath = "internal/lighthouse/ui/package-lock.json"
-	packageLock, err := templatesFS.ReadFile(lockPath)
+	const lockPath = "../../lighthouseui/frontend/package-lock.json"
+	packageLock, err := os.ReadFile(lockPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", lockPath, err)
 	}
@@ -448,8 +420,8 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		t.Fatalf("locked Vite Node requirement = %q, want %q", got, want)
 	}
 
-	const configPath = "internal/lighthouse/ui/vite.config.ts"
-	config, err := templatesFS.ReadFile(configPath)
+	const configPath = "../../lighthouseui/frontend/vite.config.ts"
+	config, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", configPath, err)
 	}
@@ -458,13 +430,13 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		assertTemplateMarker(t, configPath, string(config), obsolete, false)
 	}
 
-	const indexPath = "internal/lighthouse/ui/dist/index.html"
-	indexHTML, err := templatesFS.ReadFile(indexPath)
+	const indexPath = "../../lighthouseui/dist/index.html"
+	indexHTML, err := os.ReadFile(indexPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", indexPath, err)
 	}
-	const assetsPath = "internal/lighthouse/ui/dist/assets"
-	assets, err := templatesFS.ReadDir(assetsPath)
+	const assetsPath = "../../lighthouseui/dist/assets"
+	assets, err := os.ReadDir(assetsPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", assetsPath, err)
 	}
@@ -488,8 +460,8 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 
 // TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain keeps native checking and Vue compiler API consumers on their supported runtimes.
 func TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
-	const packagePath = "internal/lighthouse/ui/package.json"
-	packageJSON, err := templatesFS.ReadFile(packagePath)
+	const packagePath = "../../lighthouseui/frontend/package.json"
+	packageJSON, err := os.ReadFile(packagePath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", packagePath, err)
 	}
@@ -508,8 +480,8 @@ func TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
 		}
 	}
 
-	const lockPath = "internal/lighthouse/ui/package-lock.json"
-	packageLock, err := templatesFS.ReadFile(lockPath)
+	const lockPath = "../../lighthouseui/frontend/package-lock.json"
+	packageLock, err := os.ReadFile(lockPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", lockPath, err)
 	}
@@ -535,8 +507,8 @@ func TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
 		}
 	}
 
-	const configPath = "internal/lighthouse/ui/tsconfig.json"
-	config, err := templatesFS.ReadFile(configPath)
+	const configPath = "../../lighthouseui/frontend/tsconfig.json"
+	config, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", configPath, err)
 	}
@@ -651,7 +623,7 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 				{path: "wire/inject_http.go.tmpl", token: "for _, check := range queues.ReadinessChecks()"},
 			},
 			projectMarkers: []primitiveTemplateMarker{
-				{path: "internal/cmd/run_cmd.go.tmpl", token: "jobsRuntime *jobs.Runtime"},
+				{path: "internal/cmd/run_cmd.go.tmpl", token: "jobsRuntime hostedRuntime"},
 				{path: "internal/http/health.go.tmpl", token: "func queueDriver("},
 				{path: "internal/runtime/timeouts.go.tmpl", token: `env.GetDuration("QUEUE_SHUTDOWN_TIMEOUT"`},
 				{path: "internal/runtime/timeouts.go.tmpl", token: "func (s *Timeouts) QueueShutdownTimeout()"},
@@ -664,7 +636,6 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 				{path: "internal/metrics/manager.go.tmpl", token: "func (m *Manager) RecordQueueEvent"},
 				{path: "containers/observability/grafana/seed-dashboards.sh.tmpl", token: "goforj-queue-overview"},
 			},
-			disabledBridge:   primitiveTemplateMarker{path: "wire/inject_cmd.go.tmpl", token: "(*jobs.Runtime)(nil)"},
 			rootEnvironment:  "\nQUEUE_DRIVER=workerpool",
 			namedEnvironment: "\nWORKER_QUEUE_DRIVER=workerpool",
 		},

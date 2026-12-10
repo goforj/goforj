@@ -66,6 +66,8 @@ func writeFixtureGoMod(t *testing.T, root string, spec fixtureGoModSpec) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
 		t.Fatalf("write go.mod: %v", err)
 	}
+	// The generated resource managers use the instance types from the same framework checkout.
+	addFixtureReplaceIfPresent(t, root, fixtureReplace{"github.com/goforj/goforj", repoRoot(t)})
 	for _, replace := range spec.replaces {
 		addFixtureReplaceIfPresent(t, root, replace)
 	}
