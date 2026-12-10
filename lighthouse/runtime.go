@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/goforj/goforj/lighthouse/telemetry"
 	"github.com/goforj/web"
 )
 
@@ -13,13 +14,13 @@ type Capability func(context.Context, *Agent)
 // LogSource connects the process logger to the shared agent.
 type LogSource interface {
 	// AddLighthouseSink subscribes the agent to the App's log stream.
-	AddLighthouseSink(*Agent)
+	AddLighthouseSink(func(LogEntry))
 }
 
 // InspectSource binds the shared App history to the publishers for its running agents.
 type InspectSource[R routedRecord[R]] interface {
 	// BindLighthouse connects capture and delivery to the same source routing table.
-	BindLighthouse(*InspectRouter[R])
+	BindLighthouse(telemetry.InspectSink[R])
 }
 
 // Agents creates the independently runnable Lighthouse agents for one App.
@@ -78,7 +79,7 @@ func (r *processAgent) Start(ctx context.Context, logs LogSource) {
 		return
 	}
 	agent := r.agent
-	logs.AddLighthouseSink(agent)
+	logs.AddLighthouseSink(NewLogSink(agent))
 	r.startInspects(ctx, agent)
 	agent.RegisterCapability("inspects")
 	agent.RegisterCapability("cli")

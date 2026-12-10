@@ -547,15 +547,15 @@ func (m *Manager) Begin(ctx context.Context, source runtime.Source, name string,
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if !m.TracingEnabled() {
-		return withoutInspectRecorder(ctx, runtime.SourceFromContext(ctx))
-	}
 	previousSource := runtime.SourceFromContext(ctx)
 	if source == "" {
 		source = previousSource
 	}
 	if source == "" {
 		source = runtime.SourceApp
+	}
+	if !m.TracingEnabledFor(source) {
+		return withoutInspectRecorder(ctx, previousSource)
 	}
 	name = normalizeInspectName(name)
 	ctx, span := m.tracing.tracer.Start(ctx, name, executionStartOptions(source)...)

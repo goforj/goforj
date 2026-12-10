@@ -623,7 +623,7 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 				{path: "wire/inject_http.go.tmpl", token: "for _, check := range queues.ReadinessChecks()"},
 			},
 			projectMarkers: []primitiveTemplateMarker{
-				{path: "internal/cmd/run_cmd.go.tmpl", token: "jobsRuntime *jobs.Runtime"},
+				{path: "internal/cmd/run_cmd.go.tmpl", token: "jobsRuntime hostedRuntime"},
 				{path: "internal/http/health.go.tmpl", token: "func queueDriver("},
 				{path: "internal/runtime/timeouts.go.tmpl", token: `env.GetDuration("QUEUE_SHUTDOWN_TIMEOUT"`},
 				{path: "internal/runtime/timeouts.go.tmpl", token: "func (s *Timeouts) QueueShutdownTimeout()"},
@@ -636,7 +636,6 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 				{path: "internal/metrics/manager.go.tmpl", token: "func (m *Manager) RecordQueueEvent"},
 				{path: "containers/observability/grafana/seed-dashboards.sh.tmpl", token: "goforj-queue-overview"},
 			},
-			disabledBridge:   primitiveTemplateMarker{path: "wire/inject_cmd.go.tmpl", token: "(*jobs.Runtime)(nil)"},
 			rootEnvironment:  "\nQUEUE_DRIVER=workerpool",
 			namedEnvironment: "\nWORKER_QUEUE_DRIVER=workerpool",
 		},

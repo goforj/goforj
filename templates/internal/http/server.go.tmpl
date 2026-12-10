@@ -500,7 +500,7 @@ func (s *Server) mountRuntimeMiddleware(router web.Router) error {
   router.Use(s.inspectContextMiddleware())
  } else {
   router.Use(s.sourceContextMiddleware(runtime.SourceHTTP))
-  if s.inspectManager.TracingEnabled() { router.Use(s.inspectContextMiddleware()) }
+  if s.inspectManager.TracingEnabledFor(runtime.SourceHTTP) { router.Use(s.inspectContextMiddleware()) }
  }
 {{- if .ProjectComponents.Metrics }}
 	if s.metrics != nil && s.metrics.HTTPEnabled() {
@@ -670,7 +670,7 @@ func (s *Server) sourceContextMiddleware(source runtime.Source) web.Middleware {
 func (s *Server) inspectContextMiddleware() web.Middleware {
 	return func(next web.Handler) web.Handler {
 		return func(r web.Context) error {
-			if !s.inspectManager.TracingEnabled() {
+			if !s.inspectManager.TracingEnabledFor(runtime.SourceHTTP) {
 				return next(r)
 			}
 			if strings.HasPrefix(r.URI(), "/lighthouse/") || r.Path() == "/metrics" {

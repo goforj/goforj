@@ -32,3 +32,22 @@ export function benchmarkTargetsFor(catalog: Record<ResourceSuite, Instance[]>):
   targets.push({ id: "http:default", suite: "http", instance: "default", driver: "-" });
   return targets;
 }
+
+// createCatalogLoader discards outdated responses, including an earlier request for the same agent.
+export function createCatalogLoader(
+  request: (agent: string) => Promise<AgentCatalog | undefined>,
+  update: (catalog: AgentCatalog | undefined, error?: string) => void,
+) {
+  let revision = 0;
+  return async (agent: string) => {
+    const current = ++revision;
+    update(undefined);
+    if (!agent) return;
+    try {
+      const catalog = await request(agent);
+      if (current === revision) update(catalog);
+    } catch (err) {
+      if (current === revision) update(undefined, err instanceof Error ? err.message : "Could not load the benchmark catalog.");
+    }
+  };
+}

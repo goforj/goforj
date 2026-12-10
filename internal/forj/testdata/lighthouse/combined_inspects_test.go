@@ -3,6 +3,7 @@ package inspects
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,7 +20,7 @@ import (
 type discardLogs struct{}
 
 // AddLighthouseSink leaves log traffic out of the inspect-only fixture.
-func (discardLogs) AddLighthouseSink(*lighthouse.Agent) {}
+func (discardLogs) AddLighthouseSink(func(lighthouse.LogEntry)) {}
 
 // TestCombinedInspectRouting verifies the persisted identity for each independently started runtime.
 func TestCombinedInspectRouting(t *testing.T) {
@@ -74,6 +75,62 @@ func TestCombinedInspectRouting(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestRuntimeInspectReconnect follows a disconnected HTTP capture through delivery after reconnect.
+func TestRuntimeInspectReconnect(t *testing.T) {
+	t.Setenv("FORJ_APP", "demo")
+	t.Setenv("LIGHTHOUSE_SECRET", "inspect-fixture")
+	t.Setenv("LIGHTHOUSE_INSPECT_SAMPLE_RATE", "1")
+	t.Setenv("LIGHTHOUSE_INSPECT_FLUSH_INTERVAL", "10ms")
+	manager := newTestManager(t)
+	hub := lighthouse.NewHub()
+	router, err := echoweb.NewServer(echoweb.ServerConfig{Mounts: []web.RouterMount{func(r web.Router) error {
+		lighthouse.Attach(r, hub, lighthouse.ServerConfig{Secret: "inspect-fixture", Inspects: lighthouse.NewInspectStore(manager)})
+		return nil
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(router)
+	upgraded := make(chan net.Conn, 4)
+	server.Config.ConnState = func(conn net.Conn, state http.ConnState) {
+		if state == http.StateHijacked {
+			upgraded <- conn
+		}
+	}
+	server.Start()
+	defer server.Close()
+	base := "ws" + strings.TrimPrefix(server.URL, "http") + "/lighthouse/ws/"
+	t.Setenv("LIGHTHOUSE_URL", base+"agent")
+	console, _, err := websocket.DefaultDialer.Dial(base+"console", http.Header{"Authorization": {"Bearer inspect-fixture"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer console.Close()
+	<-upgraded
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	lighthouse.NewAgents(manager, nil).HTTP().Start(ctx, discardLogs{})
+	waitForInspect(t, "subscription", manager.CaptureAllowed)
+	agentConn := <-upgraded
+	if err := agentConn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	waitForInspect(t, "disconnect", func() bool { return !manager.CaptureAllowed() })
+	capture := manager.BeginHTTP(ctx, "GET /during-reconnect")
+	id := InspectIDFromContext(capture)
+	if id == "" {
+		t.Fatal("disconnected HTTP request lost its capture")
+	}
+	manager.Finish(capture, statusOK, nil)
+	waitForInspect(t, "reconnected HTTP record", func() bool {
+		record, found, err := manager.ByID(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found && record.Summary.GroupKey == "demo/http"
+	})
 }
 
 // waitForInspect polls asynchronous agent registration and delivery with a bounded deadline.

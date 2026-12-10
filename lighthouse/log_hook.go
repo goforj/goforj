@@ -9,18 +9,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/goforj/goforj/lighthouse/telemetry"
 	"github.com/goforj/str/v2"
 )
 
 // LogEntry represents a streamed log entry from an agent.
-type LogEntry struct {
-	Level   string         `json:"level"`
-	Message string         `json:"message"`
-	Source  string         `json:"source"`
-	App     string         `json:"app,omitempty"`
-	Time    string         `json:"time"`
-	Fields  map[string]any `json:"fields,omitempty"`
-}
+type LogEntry = telemetry.LogEntry
 
 type wireLogDedupe struct {
 	enabled      bool

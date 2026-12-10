@@ -107,7 +107,7 @@ func (a *Agent) Start(ctx context.Context) error {
 		default:
 		}
 
-		conn, resp, err := websocket.DefaultDialer.Dial(a.config.URL, header)
+		conn, resp, err := websocket.DefaultDialer.DialContext(ctx, a.config.URL, header)
 		if err != nil {
 			dialFailureStreak++
 			wait := 2 * time.Second
@@ -196,16 +196,21 @@ func (a *Agent) Start(ctx context.Context) error {
 func (a *Agent) runSession(ctx context.Context, conn *websocket.Conn) error {
 	ws := newWSConnWithSecret(conn, a.config.Secret)
 	a.setConn(ws)
+	session, cancel := context.WithCancel(ctx)
+	// A canceled context cannot interrupt a blocked WebSocket read until the socket closes.
+	stopClose := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer func() {
+		cancel()
+		stopClose()
 		a.clearConn()
-		conn.Close()
+		_ = conn.Close()
 	}()
 
 	if err := a.register(); err != nil {
 		return err
 	}
 
-	go a.heartbeat(ctx)
+	go a.heartbeat(session, ws)
 
 	for {
 		select {
@@ -259,7 +264,7 @@ func (a *Agent) register() error {
 }
 
 // heartbeat periodically emits heartbeat events while connected.
-func (a *Agent) heartbeat(ctx context.Context) {
+func (a *Agent) heartbeat(ctx context.Context, conn *wsConn) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -271,7 +276,7 @@ func (a *Agent) heartbeat(ctx context.Context) {
 				"uptime":     time.Now().Unix(),
 				"started_at": a.startedAt,
 			})
-			_ = a.write(Message{
+			_ = conn.writeJSON(Message{
 				Type:    "heartbeat",
 				ID:      uuid.NewString(),
 				Source:  a.config.Source,

@@ -98,6 +98,33 @@ func TestLighthouseComponentIsolationIntegration(t *testing.T) {
 	}
 }
 
+// TestLighthouseMixedCLIIsolationIntegration checks the CLI binary when another App uses Lighthouse.
+func TestLighthouseMixedCLIIsolationIntegration(t *testing.T) {
+	root := t.TempDir()
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{
+		ProjectName: "Mixed Lighthouse", GoModuleName: "example.com/mixed",
+		Render: project.RenderConfig{Components: project.Components{CLI: true, WebAPI: true, Jobs: true, Scheduler: true}},
+		Apps:   map[string]project.AppConfig{"tool": {Components: project.Components{CLI: true}}},
+	}})
+	binary := filepath.Join(t.TempDir(), "tool")
+	for _, args := range [][]string{{"build", "-o", binary, "./cmd/tool"}, {"list", "-deps", "./cmd/tool"}} {
+		cmd := exec.CommandContext(t.Context(), "go", args...)
+		cmd.Dir = root
+		cmd.Env = testkit.BuildEnv()
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go %s: %v\n%s", args[0], err, out)
+		}
+		if args[0] == "list" {
+			for _, pkg := range strings.Fields(string(out)) {
+				if pkg == "github.com/goforj/goforj/lighthouse" || pkg == "github.com/goforj/goforj/lighthouseui" {
+					t.Fatalf("CLI-only App depends on %s", pkg)
+				}
+			}
+		}
+	}
+}
+
 // TestLighthouseCombinedInspectRoutingIntegration exercises the record adapter selected by a full runtime composition.
 func TestLighthouseCombinedInspectRoutingIntegration(t *testing.T) {
 	root := t.TempDir()
@@ -110,7 +137,7 @@ func TestLighthouseCombinedInspectRoutingIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeProjectRendererTestFile(t, filepath.Join(root, "internal/inspects/combined_inspects_test.go"), string(fixture))
-	cmd := exec.CommandContext(t.Context(), "go", "test", "./internal/inspects", "-run", "^TestCombinedInspectRouting$", "-count=1")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "./internal/inspects", "-run", "^Test(CombinedInspectRouting|RuntimeInspectReconnect)$", "-count=1")
 	cmd.Dir = root
 	cmd.Env = testkit.BuildEnv()
 	if out, err := cmd.CombinedOutput(); err != nil {

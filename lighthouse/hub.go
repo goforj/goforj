@@ -7,28 +7,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/goforj/goforj/lighthouse/telemetry"
 	"github.com/goforj/str/v2"
 )
 
 // AgentInfo represents a connected agent.
-type AgentInfo struct {
-	ID           string    `json:"id"`
-	Key          string    `json:"key"`
-	GroupKey     string    `json:"group_key"`
-	InstanceKey  string    `json:"instance_key"`
-	Source       string    `json:"source"`
-	Project      string    `json:"project,omitempty"`
-	App          string    `json:"app"`
-	Version      string    `json:"version"`
-	Env          string    `json:"env"`
-	Capabilities []string  `json:"capabilities"`
-	InstanceID   string    `json:"instance_id"`
-	InstanceKind string    `json:"instance_kind"`
-	Host         string    `json:"host"`
-	StartedAt    time.Time `json:"started_at"`
-	ConnectedAt  time.Time `json:"connected_at"`
-	LastSeen     time.Time `json:"last_seen"`
-}
+type AgentInfo = telemetry.AgentInfo
 
 type agentConn struct {
 	info AgentInfo

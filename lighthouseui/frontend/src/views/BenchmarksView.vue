@@ -72,7 +72,7 @@
             </button>
             <div v-if="advancedOpen" class="mt-3 grid gap-3 text-xs sm:grid-cols-3">
               <FormField label="Target agent">
-                <Select v-model="targetModel">
+                <Select v-model="targetModel" :disabled="running">
                   <SelectTrigger class="w-full">
                     <SelectValue placeholder="Auto-select" />
                   </SelectTrigger>
@@ -111,7 +111,7 @@
                 <Input v-model.number="sweepMax" type="number" min="1" step="1" :disabled="running || !sweepEnabled" />
               </FormField>
             </div>
-            <div v-if="advancedOpen" class="mt-3 grid gap-3 text-[11px] sm:grid-cols-3">
+            <div v-if="advancedOpen && benchmarkCatalog" class="mt-3 grid gap-3 text-[11px] sm:grid-cols-3">
               <div>
                 <p class="mb-1 text-[10px] uppercase tracking-[0.16em] text-muted">Cache Instances</p>
                 <div class="flex flex-wrap gap-1.5">
@@ -185,7 +185,7 @@
             </CardTitle>
           </template>
           <template #description>
-            <CardDescription>Baseline summary and per-target metrics.</CardDescription>
+            <CardDescription v-if="lastRun">Agent: {{ lastRun.config.target }}</CardDescription>
           </template>
           <template #action>
             <div class="flex items-center gap-2">
@@ -265,7 +265,7 @@
               <p class="inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.16em] text-muted">
                 <ListChecks class="h-3 w-3" />Targets Completed
               </p>
-              <p class="mt-0.5 text-base font-semibold text-foreground">{{ completedTargets }}/{{ selectedCount }}</p>
+              <p class="mt-0.5 text-base font-semibold text-foreground">{{ completedTargets }}/{{ lastRun?.targets.length || 0 }}</p>
             </div>
             <div class="rounded-md border border-border/60 bg-muted/20 p-2">
               <p class="inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.16em] text-muted">
@@ -304,7 +304,7 @@
               </thead>
               <tbody>
                 <tr
-                  v-for="benchmarkTarget in selectedTargetsOrdered"
+                  v-for="benchmarkTarget in lastRun?.targets"
                   :key="`detail-${benchmarkTarget.id}`"
                   class="border-t border-border/60 align-top"
                   :class="[
@@ -442,7 +442,7 @@ import {
   Workflow,
 } from "lucide-vue-next";
 import { onBeforeRouteLeave, useRoute, useRouter } from "vue-router";
-import { benchmarkTargetsFor, normalizeBenchmarkCatalog, type BenchmarkTarget, type SuiteKey } from "../lib/benchmark-catalog";
+import { createCatalogLoader, benchmarkTargetsFor, normalizeBenchmarkCatalog, type BenchmarkTarget, type SuiteKey } from "../lib/benchmark-catalog";
 import { useLighthouseStore } from "../stores/lighthouse";
 import Button from "../components/ui/button/Button.vue";
 import Card from "../components/ui/card/Card.vue";
@@ -549,8 +549,19 @@ const selected = ref<Record<string, boolean>>({});
 const results = ref<Record<string, BenchmarkReport>>({});
 const runErrors = ref<Record<string, string>>({});
 const systemInfo = ref<BenchmarkSystemInfo | null>(null);
-const lastRunConfig = ref<RunConfig | null>(null);
-const benchmarkCatalog = ref(normalizeBenchmarkCatalog());
+const lastRun = ref<{ config: RunConfig; targets: BenchmarkTarget[] } | null>(null);
+const benchmarkCatalog = ref<ReturnType<typeof normalizeBenchmarkCatalog>>();
+const loadCatalog = createCatalogLoader(async (agent) => {
+  const result = await sendCommand(agent, "benchmark:catalog", {});
+  if (!result?.ok) throw new Error(result?.error || "Could not load the benchmark catalog.");
+  const payload = typeof result.data === "string" ? JSON.parse(result.data) : result.data;
+  return payload?.catalog;
+}, (catalog, message) => {
+  error.value = message || "";
+  benchmarkCatalog.value = catalog && normalizeBenchmarkCatalog(catalog);
+});
+let catalogReady: Promise<void>;
+watch(target, (agent) => { catalogReady = loadCatalog(agent); }, { immediate: true, flush: "sync" });
 
 const targetModel = computed({
   get: () => target.value || emptySelectValue,
@@ -566,7 +577,7 @@ const sweepEnabledModel = computed({
   },
 });
 
-const benchmarkTargets = computed(() => benchmarkTargetsFor(benchmarkCatalog.value));
+const benchmarkTargets = computed(() => benchmarkCatalog.value ? benchmarkTargetsFor(benchmarkCatalog.value) : []);
 const selectedTargetsOrdered = computed(() => benchmarkTargets.value.filter((target) => selected.value[target.id]));
 const selectedCount = computed(() => selectedTargetsOrdered.value.length);
 const allTargetsSelected = computed(() => benchmarkTargets.value.length > 0 && selectedCount.value === benchmarkTargets.value.length);
@@ -575,7 +586,7 @@ const completedTargets = computed(() => Object.keys(results.value).length);
 const hasBenchmarkResults = computed(
   () => running.value || completedTargets.value > 0 || Object.keys(runErrors.value).length > 0,
 );
-const canRerunLast = computed(() => !!lastRunConfig.value && !running.value);
+const canRerunLast = computed(() => !!lastRun.value && !running.value);
 const summary = computed(() => {
   const reports = Object.values(results.value).filter(Boolean) as BenchmarkReport[];
   return reports.reduce(
@@ -618,6 +629,7 @@ watch(
   benchmarkAgents,
   (agents) => {
     if (agents.length === 0) {
+      target.value = "";
       return;
     }
     const preferred = agents.find((agent) => (agent.runtime_source || agent.source) === "jobs")?.source || agents[0].source;
@@ -680,7 +692,7 @@ watch(
     }
     const selectedKeys = Object.keys(selected.value).filter((key) => selected.value[key]);
     if (selectedKeys.length === 0) {
-      selectDefaults();
+      selectAllEnabled();
     }
   },
   { immediate: true },
@@ -929,16 +941,16 @@ const suiteDriverLabel = (benchmarkTarget: BenchmarkTarget, report: BenchmarkRep
 
 const toPrettyJSON = (value: unknown) => JSON.stringify(value, null, 2);
 
-const runBenchmarkTarget = async (benchmarkTarget: BenchmarkTarget) => {
-  const result = await sendCommand(target.value, "benchmark:run", {
+const runBenchmarkTarget = async (cfg: RunConfig, benchmarkTarget: BenchmarkTarget) => {
+  const result = await sendCommand(cfg.target, "benchmark:run", {
     suite: benchmarkTarget.suite,
     instance: benchmarkTarget.suite === "http" ? "" : benchmarkTarget.instance,
-    duration_ms: durationMS.value,
-    concurrency: concurrency.value,
-    payload_size: payloadSize.value,
-    queue: queueName.value,
-    sweep: sweepEnabled.value,
-    sweep_max: sweepMax.value,
+    duration_ms: cfg.durationMS,
+    concurrency: cfg.concurrency,
+    payload_size: cfg.payloadSize,
+    queue: cfg.queueName,
+    sweep: cfg.sweepEnabled,
+    sweep_max: cfg.sweepMax,
   });
   if (!result?.ok) {
     throw new Error(result?.error || `Benchmark command failed for target '${benchmarkTarget.id}'.`);
@@ -954,9 +966,8 @@ const runBenchmarkTarget = async (benchmarkTarget: BenchmarkTarget) => {
   results.value = { ...results.value, [benchmarkTarget.id]: report };
 };
 
-const preloadSystemBaseline = async () => {
-  if (!target.value) return;
-  const result = await sendCommand(target.value, "benchmark:system", {});
+const preloadSystemBaseline = async (agent: string) => {
+  const result = await sendCommand(agent, "benchmark:system", {});
   if (!result?.ok) return;
   const payload = result?.data ? (typeof result.data === "string" ? JSON.parse(result.data) : result.data) : {};
   if (payload?.system && typeof payload.system === "object") {
@@ -964,76 +975,54 @@ const preloadSystemBaseline = async () => {
   }
 };
 
-const loadBenchmarkCatalog = async () => {
-  if (!target.value) return;
-  const result = await sendCommand(target.value, "benchmark:catalog", {});
-  if (!result?.ok) return;
-  const payload = result?.data ? (typeof result.data === "string" ? JSON.parse(result.data) : result.data) : {};
-  if (payload?.catalog && typeof payload.catalog === "object") {
-    benchmarkCatalog.value = normalizeBenchmarkCatalog(payload.catalog);
-  }
-};
-
 const runFromConfig = async (cfg: RunConfig) => {
-  error.value = "";
-  target.value = cfg.target;
-  durationMS.value = cfg.durationMS;
-  concurrency.value = cfg.concurrency;
-  payloadSize.value = cfg.payloadSize;
-  queueName.value = cfg.queueName;
-  sweepEnabled.value = cfg.sweepEnabled;
-  sweepMax.value = cfg.sweepMax;
-  selected.value = cfg.targetIds.reduce((acc, targetId) => {
-    acc[targetId] = true;
-    return acc;
-  }, {} as Record<string, boolean>);
-
-  if (benchmarkAgents.value.length > 0) {
-    const selectedIsCapable = benchmarkAgents.value.some((agent) => agent.source === cfg.target);
-    if (!selectedIsCapable) {
-      target.value = benchmarkAgents.value.find((agent) => (agent.runtime_source || agent.source) === "jobs")?.source || benchmarkAgents.value[0].source;
-    }
-  }
-  if (!target.value && state.agents.length > 0) {
-    target.value = state.agents[0].source;
-  }
-  if (!target.value) {
-    error.value = "Select an agent.";
-    return;
-  }
-  if (selectedCount.value === 0) {
-    error.value = "Select at least one benchmark target.";
-    return;
-  }
-  lastRunConfig.value = {
-    target: target.value,
-    durationMS: durationMS.value,
-    concurrency: concurrency.value,
-    payloadSize: payloadSize.value,
-    queueName: queueName.value,
-    sweepEnabled: sweepEnabled.value,
-    sweepMax: sweepMax.value,
-    targetIds: selectedTargetsOrdered.value.map((benchmarkTarget) => benchmarkTarget.id),
-  };
-
-  showResultsOnly.value = true;
-  runProgress.value = 0;
-  runErrors.value = {};
-  results.value = {};
-  systemInfo.value = null;
+  if (running.value) return;
   running.value = true;
-  currentRunningTarget.value = null;
   try {
-    await preloadSystemBaseline();
-    for (const benchmarkTarget of selectedTargetsOrdered.value) {
+    error.value = "";
+    if (!benchmarkAgents.value.some((agent) => agent.source === cfg.target)) {
+      error.value = "The selected benchmark agent is disconnected.";
+      return;
+    }
+    target.value = cfg.target;
+    await catalogReady;
+    if (target.value !== cfg.target) return;
+    const targets = benchmarkTargets.value.filter((item) => cfg.targetIds.includes(item.id));
+    if (!targets.length || targets.length !== cfg.targetIds.length) {
+      error.value = "Select available benchmark targets for this agent.";
+      return;
+    }
+    durationMS.value = cfg.durationMS;
+    concurrency.value = cfg.concurrency;
+    payloadSize.value = cfg.payloadSize;
+    queueName.value = cfg.queueName;
+    sweepEnabled.value = cfg.sweepEnabled;
+    sweepMax.value = cfg.sweepMax;
+    selected.value = cfg.targetIds.reduce((acc, targetId) => {
+      acc[targetId] = true;
+      return acc;
+    }, {} as Record<string, boolean>);
+
+    lastRun.value = { config: cfg, targets };
+
+    showResultsOnly.value = true;
+    runProgress.value = 0;
+    runErrors.value = {};
+    results.value = {};
+    systemInfo.value = null;
+    currentRunningTarget.value = null;
+    await preloadSystemBaseline(cfg.target);
+    for (const benchmarkTarget of targets) {
       currentRunningTarget.value = benchmarkTarget.id;
       runProgress.value += 1;
       try {
-        await runBenchmarkTarget(benchmarkTarget);
+        await runBenchmarkTarget(cfg, benchmarkTarget);
       } catch (err: any) {
         runErrors.value = { ...runErrors.value, [benchmarkTarget.id]: err?.message || "Benchmark failed." };
       }
     }
+  } catch (err) {
+    error.value = err instanceof Error ? err.message : "Could not reach the benchmark agent.";
   } finally {
     currentRunningTarget.value = null;
     running.value = false;
@@ -1055,8 +1044,8 @@ const runSelected = async () => {
 };
 
 const rerunLast = async () => {
-  if (!lastRunConfig.value || running.value) return;
-  await runFromConfig(lastRunConfig.value);
+  if (!lastRun.value || running.value) return;
+  await runFromConfig(lastRun.value.config);
 };
 
 const beforeUnload = (event: BeforeUnloadEvent) => {
@@ -1068,7 +1057,6 @@ const beforeUnload = (event: BeforeUnloadEvent) => {
 onMounted(() => {
   syncStateFromRoute();
   window.addEventListener("beforeunload", beforeUnload);
-  void loadBenchmarkCatalog();
 });
 
 onUnmounted(() => {
@@ -1080,10 +1068,6 @@ onBeforeRouteLeave(() => {
     return false;
   }
   return true;
-});
-
-watch(target, async () => {
-  await loadBenchmarkCatalog();
 });
 
 const formatNumber = (value: number) =>

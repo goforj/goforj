@@ -389,13 +389,13 @@ func TestRunCommandTemplateUsesRuntimeHost(t *testing.T) {
 	source := string(content)
 
 	for _, snippet := range []string{
-		`runtime.NewRuntimeHost(runtimes...).Run(ctx)`,
-		`DisableMetricsEndpoint: true,`,
+		`runtime.NewRuntimeHost(c.runtimes...).Run(ctx)`,
+		`role.Hosted()`,
 		`type RunCmd struct {`,
 		`func NewRunCmd(`,
-		`httpRuntime *http.Runtime`,
-		`schedulerRuntime *schedules.Runtime`,
-		`jobsRuntime *jobs.Runtime`,
+		`httpRuntime hostedRuntime`,
+		`schedulerRuntime hostedRuntime`,
+		`jobsRuntime hostedRuntime`,
 	} {
 		if !strings.Contains(source, snippet) {
 			t.Fatalf("expected run_cmd template to contain %q", snippet)
