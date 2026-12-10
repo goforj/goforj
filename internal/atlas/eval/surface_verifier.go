@@ -239,8 +239,8 @@ func (verifier *surfaceVerifier) Verify(ctx context.Context, input VerificationI
 	}
 	if len(verifier.contract.qualityTestPatterns) > 0 {
 		patterns := slices.Clone(verifier.contract.qualityTestPatterns)
-		for _, app := range verifier.contract.httpTestApps {
-			patterns = append(patterns, "internal/testing/"+app+"/*_test.go")
+		for _, dir := range appHTTPTestDirs(verifier.contract.httpTestApps...) {
+			patterns = append(patterns, dir+"/*_test.go")
 		}
 		checks = append(checks, verifyCandidateTestQuality(input.ProjectRoot, input.Changes, patterns))
 	}
@@ -333,17 +333,25 @@ func generatedStatuspageGuidance(root string, change ProjectChange) bool {
 	return digestBytes([]byte(restored)) == change.Before.Digest
 }
 
-// newAppHTTPTest admits new regular tests beside the selected App's in-process test client.
+// newAppHTTPTest admits new regular tests in the selected App's composition or HTTP test package.
 func newAppHTTPTest(change ProjectChange, apps ...string) bool {
 	if change.Before.Kind != "" || !generatedDocumentChange(change) || !strings.HasSuffix(change.Path, "_test.go") {
 		return false
 	}
+	return slices.Contains(appHTTPTestDirs(apps...), filepath.ToSlash(filepath.Dir(change.Path)))
+}
+
+// appHTTPTestDirs includes both packages where a Project can exercise its generated App test client.
+func appHTTPTestDirs(apps ...string) []string {
+	var dirs []string
 	for _, app := range apps {
-		if filepath.ToSlash(filepath.Dir(change.Path)) == "internal/testing/"+app {
-			return true
+		composition := "app"
+		if app != "app" {
+			composition += "/" + app
 		}
+		dirs = append(dirs, composition, "internal/testing/"+app)
 	}
-	return false
+	return dirs
 }
 
 // namedResourceOwnershipPatterns admits only the Wire-connected application's package and its newly created directory.

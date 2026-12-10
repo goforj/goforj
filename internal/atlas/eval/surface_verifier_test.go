@@ -1109,6 +1109,8 @@ func TestAppHTTPTestOwnership(t *testing.T) {
 		want          bool
 	}{
 		{"internal/testing/app/invoices_test.go", ProjectPathState{}, file, true},
+		{"app/invoices_test.go", ProjectPathState{}, file, true},
+		{"app/admin/audits_test.go", ProjectPathState{}, file, false},
 		{"internal/testing/admin/audits_test.go", ProjectPathState{}, file, false},
 		{"internal/testing/app/health_generated_test.go", file, file, false},
 		{"internal/testing/app/app.go", ProjectPathState{}, file, false},
@@ -1118,6 +1120,10 @@ func TestAppHTTPTestOwnership(t *testing.T) {
 		if got := newAppHTTPTest(change, "app"); got != tc.want {
 			t.Errorf("ownership for %s = %v, want %v", tc.path, got, tc.want)
 		}
+	}
+	named := ProjectChange{Path: "app/admin/audits_test.go", After: file}
+	if !newAppHTTPTest(named, "app", "admin") {
+		t.Fatal("rejected a new admin App route test")
 	}
 }
 
