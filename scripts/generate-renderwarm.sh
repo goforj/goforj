@@ -173,7 +173,8 @@ override_version_for_module() {
     github.com/goforj/null/v6) echo "v6.0.2" ;;
     github.com/goforj/queue) echo "v0.5.0" ;;
     github.com/goforj/scheduler/v2) echo "v2.3.0" ;;
-    github.com/goforj/web) echo "v0.8.1-0.20261209081727-2115a2cee94a" ;;
+    github.com/goforj/validation) echo "v0.2.1-0.20261210192249-10d6117cb8f0" ;;
+    github.com/goforj/web) echo "v0.8.1-0.20261210192547-f6fb73be5c40" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
     github.com/labstack/echo/v5) echo "v5.4.7" ;;
@@ -279,6 +280,7 @@ done < "$go_files_file"
   # Search managers are generated from Go source templates and have independently pinned backend modules.
   echo "github.com/goforj/search/driver/blevesearch"
   echo "github.com/goforj/search/driver/meilisearch"
+  echo "github.com/goforj/validation/input"
   # Web's index package remains on str v1 while rendered templates use str/v2.
   echo "github.com/goforj/str"
 } | sort -u > "$imports_file"

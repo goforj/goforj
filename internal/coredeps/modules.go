@@ -93,7 +93,8 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/storage/storagetest":                           "v0.19.1",
 	"github.com/goforj/str":                                           "v1.3.0",
 	"github.com/goforj/str/v2":                                        "v2.0.1",
-	"github.com/goforj/web":                                           "v0.8.1-0.20261209081727-2115a2cee94a",
+	"github.com/goforj/validation":                                    "v0.2.1-0.20261210192249-10d6117cb8f0",
+	"github.com/goforj/web":                                           "v0.8.1-0.20261210192547-f6fb73be5c40",
 	"github.com/goforj/wire":                                          "v1.3.1",
 	"github.com/gorilla/websocket":                                    "v1.5.4-0.20240701034025-d67f41855da4",
 	"github.com/klauspost/compress":                                   "v1.20.5",
@@ -129,6 +130,7 @@ func UsesMinimumVersion(module string) bool {
 }
 
 var webRendererSyncModules = []string{
+	"github.com/goforj/validation",
 	"golang.org/x/net",
 	"golang.org/x/tools",
 }
