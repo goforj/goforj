@@ -12,7 +12,7 @@ import (
 )
 
 // FrameworkModuleMinimum is the published framework fallback for packages imported by current generated Apps.
-const FrameworkModuleMinimum = "v0.45.6-0.20261210015332-de1a7414a4ef"
+const FrameworkModuleMinimum = "v0.45.6-0.20261210030335-c4d10059d3ee"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
