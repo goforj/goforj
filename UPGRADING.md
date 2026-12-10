@@ -8,6 +8,14 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Unreleased
 
+### Share a transaction across repositories
+
+Update the Project's framework module and CLI to the release containing this change, then run `forj render` to update `internal/resources/database`. Newly generated repositories participate in `Connections.Transaction` when you pass the callback context to their methods.
+
+For each existing repository that should participate, replace the body of its `connection(ctx)` helper with `return r.db.Resolve(ctx, "")`. For an App-owned query that uses a named connection, call `Resolve(ctx, name)`. Direct calls to `Default()` and `Connection(name)` still access independent pools. Finish all transactional work before returning from the callback.
+
+Verify the change with a test that writes through two repositories, returns an error from the second write, and checks that the first write rolled back.
+
 ### Use the embedded API reference
 
 With the updated CLI, run these commands from the Project root. If your Project already uses a later framework version, skip the first command.

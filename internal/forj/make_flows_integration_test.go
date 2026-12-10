@@ -759,6 +759,7 @@ func TestMakeModelFlowIntegration(t *testing.T) {
 
 	runForj(t, "make:model", "widgets")
 	runForj(t, "make:model", "widgets")
+	runForj(t, "make:model", "receipts")
 
 	assertFileContains(t, filepath.Join(projectDir, "internal", "models", "widget.go"), []string{
 		"type Widget struct",
@@ -834,8 +835,48 @@ func TestRepositoryContext(t *testing.T) {
 		t.Fatalf("next lookup inherited a canceled context: %v", err)
 	}
 }
+
+// TestRepositoryTransaction commits and rolls back operations from two generated repositories.
+func TestRepositoryTransaction(t *testing.T) {
+	ctx := t.Context()
+	connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "billing")
+	t.Cleanup(func() {
+		if err := connections.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	widgets := NewWidgetRepo(connections)
+	receipts := NewReceiptRepo(connections)
+	db, err := widgets.Builder(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AutoMigrate(&Widget{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("CREATE TABLE receipts (code TEXT NOT NULL PRIMARY KEY)").Error; err != nil {
+		t.Fatal(err)
+	}
+	place := func(ctx context.Context) error {
+		if err := widgets.Create(ctx, &Widget{}); err != nil {
+			t.Fatalf("first repository write: %v", err)
+		}
+		return receipts.Create(ctx, &Receipt{Code: "unique"})
+	}
+	if err := connections.Transaction(ctx, place); err != nil {
+		t.Fatal(err)
+	}
+	if err := connections.Transaction(ctx, place); err == nil {
+		t.Fatal("expected duplicate receipt to roll back the second widget")
+	}
+	all, err := widgets.All(ctx)
+	if err != nil || len(all) != 1 {
+		t.Fatalf("widgets after rollback = %v, error = %v", all, err)
+	}
+}
+
 `)
-	cmd = exec.CommandContext(ctx, "go", "test", "./internal/models")
+	cmd = exec.CommandContext(ctx, "go", "test", "./internal/models", "./internal/resources/database")
 	cmd.Dir = projectDir
 	cmd.Env = testkit.IntegrationGoProcessEnv(t, nil)
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -867,6 +908,9 @@ func seedSQLiteMakeModelTable(t *testing.T, dbPath string) {
 		created_at DATETIME NULL
 	)`).Error; err != nil {
 		t.Fatalf("create widgets table: %v", err)
+	}
+	if err := db.Exec("CREATE TABLE receipts (code TEXT NOT NULL PRIMARY KEY)").Error; err != nil {
+		t.Fatalf("create receipts table: %v", err)
 	}
 }
 
