@@ -73,6 +73,14 @@ func FilePolicy(req FilePolicyRequest) FilePolicyResult {
 	if flag := resourceGeneratorFlag(clean); flag != "" {
 		return FilePolicyResult{Path: clean, Classification: "generated", PreferredAction: "regenerate", ChangeThrough: "forj generate --" + flag, Owner: "framework-generator", Reason: "Resource accessors and managers are generated from Project configuration."}
 	}
+	// Flat-layout Projects can still contain the same generated resource files.
+	if strings.HasSuffix(clean, "_gen.go") && !strings.HasPrefix(clean, "internal/resources/") {
+		for _, artifact := range generate.ResourceArtifacts() {
+			if artifact.Flat == clean && resourceGeneratorFlag(artifact.Namespaced) != "" {
+				return FilePolicyResult{Path: clean, Classification: "generated", PreferredAction: "inspect migration plan", ChangeThrough: "forj resources:migrate --diff", Owner: "framework-generator", Reason: "The migration plan checks whether this legacy path contains a framework-owned resource before moving it."}
+			}
+		}
+	}
 	switch {
 	case appScoped && strings.HasSuffix(clean, "/search.go"):
 		return FilePolicyResult{Path: clean, Classification: appScopedClassification(namedApp, "schema"), Editable: true, PreferredAction: "direct edit schema declarations", ChangeThrough: "SearchDefinitions() and explicit provisioning", App: appName, Owner: "app", Reason: "The owning App declares domain search schemas in Go; schema changes require an explicit rebuild policy."}

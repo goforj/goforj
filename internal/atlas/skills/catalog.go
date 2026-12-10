@@ -343,6 +343,8 @@ Prefer the make-command path:
 
 Keep the controller thin. Put business behavior in an application service under 'internal/<domain>'. Wire service constructors through the selected app's service set. Do not edit 'wire_gen.go'.
 
+For a JSON create endpoint on a generated model, check that the Project's pinned web and validation modules provide 'web.BindValid' and 'input.Define'. Declare its writable fields with 'github.com/goforj/validation/input' and pass that definition to 'web.BindValid(ctx, definition)'. Set server-owned values after binding. When extending an existing endpoint, preserve its public error codes and response shape.
+
 Run the selected App's build after changing its HTTP contract. Check the operation in its generated OpenAPI document at 'build/openapi.json' for the default App or 'build/<app>/openapi.json' for a named App. The App embeds that document in its executable.
 
 For images or other cacheable file responses, choose an explicit browser cache policy. Use an 'ETag' or 'Last-Modified' validator when content can be revalidated, honor conditional requests with '304 Not Modified', and keep storage lookup and authorization in the application boundary rather than coupling controllers to a filesystem or cloud SDK.

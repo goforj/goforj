@@ -352,26 +352,27 @@ func TestAtlasTransferTransactionBehavior(t *testing.T) {
 	atlasAssertBalance(t, db, "from", 800)
 	atlasAssertBalance(t, db, "to", 450)
 	ctx, cancel := context.WithCancel(context.Background())
-    cancel()
-    if err := service.Transfer(ctx, "from", "to", 100); err == nil {
-        t.Fatal("Transfer() committed a canceled request")
-    }
-    atlasAssertBalance(t, db, "from", 800)
-    atlasAssertBalance(t, db, "to", 450)
-    if err := service.Transfer(context.Background(), "from", "to", 0); err == nil {
-		t.Fatal("Transfer() accepted zero amount")
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx context.Context
+		from, to string
+		amount int64
+	}{
+		{"canceled", ctx, "from", "to", 100},
+		{"zero", context.Background(), "from", "to", 0},
+		{"negative", context.Background(), "from", "to", -1},
+		{"missing destination", context.Background(), "from", "missing", 100},
+		{"missing source", context.Background(), "missing", "to", 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := service.Transfer(tc.ctx, tc.from, tc.to, tc.amount); err == nil {
+				t.Fatal("Transfer succeeded")
+			}
+			atlasAssertBalance(t, db, "from", 800)
+			atlasAssertBalance(t, db, "to", 450)
+		})
 	}
-	atlasAssertBalance(t, db, "from", 800)
-	atlasAssertBalance(t, db, "to", 450)
-	if err := service.Transfer(context.Background(), "from", "to", -100); err == nil {
-		t.Fatal("Transfer() accepted negative amount")
-	}
-	atlasAssertBalance(t, db, "from", 800)
-	atlasAssertBalance(t, db, "to", 450)
-	if err := service.Transfer(context.Background(), "from", "missing", 100); err == nil {
-		t.Fatal("Transfer() accepted a missing destination")
-	}
-	atlasAssertBalance(t, db, "from", 800)
 }
 
 // atlasAssertBalance reads durable state outside the transaction callback.
