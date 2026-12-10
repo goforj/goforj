@@ -179,7 +179,7 @@ override_version_for_module() {
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
     github.com/labstack/echo/v5) echo "v5.4.7" ;;
     github.com/redis/go-redis/v9) echo "v9.17.2" ;;
-    golang.org/x/net) echo "v0.63.0" ;;
+    golang.org/x/net) echo "v0.64.0" ;;
     golang.org/x/tools) echo "v0.53.0" ;;
     gorm.io/driver/mysql) echo "v1.6.0" ;;
     gorm.io/driver/postgres) echo "v1.6.3" ;;

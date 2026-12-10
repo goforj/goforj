@@ -47,7 +47,7 @@ func TestNotificationResourcePlansSelectAppAccessors(t *testing.T) {
 		if !slices.Contains(result.Commands, command) {
 			t.Fatalf("commands = %v", result.Commands)
 		}
-		for _, path := range []string{".goforj.yml", ".env", "internal/notifications/manager_gen.go", "internal/notifications/accessors_gen.go", wire} {
+		for _, path := range []string{".goforj.yml", ".env", "internal/resources/notifications/manager_gen.go", "internal/resources/notifications/accessors_gen.go", wire} {
 			if !slices.Contains(result.Files, path) {
 				t.Fatalf("missing %s", path)
 			}
@@ -96,7 +96,7 @@ func TestNotificationDocsAndOwnershipUseResourceSources(t *testing.T) {
 	if err != nil || len(pack.Sections) == 0 || !pack.Sections[0].Found {
 		t.Fatalf("docs pack = %#v, %v", pack, err)
 	}
-	for _, path := range []string{"internal/notifications/manager_gen.go", "internal/notifications/accessors_gen.go"} {
+	for _, path := range []string{"internal/resources/notifications/manager_gen.go", "internal/resources/notifications/accessors_gen.go"} {
 		policy := FilePolicy(FilePolicyRequest{Path: path})
 		if policy.Editable || !strings.Contains(policy.ChangeThrough, "generate --notification") {
 			t.Fatalf("policy = %#v", policy)

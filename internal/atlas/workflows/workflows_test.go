@@ -156,7 +156,7 @@ func TestRegistrationPointsNamedApp(t *testing.T) {
 
 func TestValidationPlanIncludesCacheEnv(t *testing.T) {
 	result := ValidationPlan(fixtureContext(), PlanRequest{Task: "add route"})
-	if len(result.Steps) == 0 || !strings.Contains(result.Steps[0].Command, "GOCACHE=/tmp/gocache") {
+	if len(result.Steps) == 0 || result.Steps[0].Command != "go test ./..." {
 		t.Fatalf("steps = %#v", result.Steps)
 	}
 }
@@ -189,7 +189,17 @@ func TestFilePolicyClassifiesGeneratedAndAppOwnedPaths(t *testing.T) {
 		{path: "cmd/app/main.go", classification: "framework-owned-entrypoint", editable: false, action: "do not edit", app: "app"},
 		{path: "internal/runtime/server.go", classification: "framework-owned-runtime", editable: false, action: "do not edit"},
 		{path: "internal/users/service.go", classification: "user-owned-domain", editable: true, action: "direct edit"},
-		{path: "migrations/app/default/001_create_users.sql", classification: "migration-owned", editable: true, action: "prefer forj make:migration"},
+		{path: "internal/searches/accessors_gen.go", classification: "generated", editable: false, action: "inspect migration plan"},
+		{path: "internal/notifications/subscribers.go", classification: "user-owned-domain", editable: true, action: "direct edit"},
+		{path: "internal/resources/eventbus/manager_gen.go", classification: "generated", editable: false, action: "regenerate"},
+		{path: "internal/resources/mail/accessors_gen.go", classification: "generated", editable: false, action: "regenerate"},
+		{path: "internal/resources/queues/accessors_gen.go", classification: "generated", editable: false, action: "regenerate"},
+		{path: "internal/resources/caches/accessors_gen.go", classification: "generated", editable: false, action: "regenerate"},
+		{path: "internal/resources/storages/accessors_gen.go", classification: "generated", editable: false, action: "regenerate"},
+		{path: "internal/resources/database/connections_gen.go", classification: "generated", editable: false, action: "regenerate"},
+		{path: "migrations/migration_catalog_gen.go", classification: "generated", editable: false, action: "regenerate"},
+		{path: "migrations/admin/analytics/migration_stream_gen.go", classification: "generated", editable: false, action: "regenerate"},
+		{path: "migrations/app/default/2026_01_01_000000_create_users.go", classification: "migration-owned", editable: true, action: "prefer forj make:migration"},
 		{path: ".goforj.yml", classification: "config-owned", editable: true, action: "direct edit"},
 		{path: "docs/runbook.md", classification: "user-owned-docs", editable: true, action: "direct edit"},
 		{path: "README.md", classification: "user-owned", editable: true, action: "direct edit"},
@@ -262,7 +272,7 @@ func TestDocsSectionPackReadsWorkflowDocs(t *testing.T) {
 		Docs: []atlasdocs.Document{{
 			Path:    "applications/routes.md",
 			Title:   "Routes",
-			Content: "# Routes\n\n## Where Routes Live\n\nRoutes live in app routes.",
+			Content: "# Routes\n\n## Register a Route {#follow-the-complete-users-route}\n\nRoutes live in app routes.",
 		}},
 	}, "goforj-add-http-route", "", 20)
 	if err != nil {
@@ -291,6 +301,57 @@ func TestVersionAlignmentWarnings(t *testing.T) {
 	unknown := VersionAlignment(project, "atlas-test", atlasdocs.Manifest{Version: "0.18.0"})
 	if unknown.Aligned || !containsVersionWarning(unknown.Warnings, "docs-ref-unknown") {
 		t.Fatalf("unknown = %#v", unknown)
+	}
+}
+
+// TestDatabaseTransactionPlanKeepsExistingSchema checks that coordinating writes does not schedule schema changes.
+func TestDatabaseTransactionPlanKeepsExistingSchema(t *testing.T) {
+	result, ok := Plan(fixtureContext(), PlanRequest{Task: "add a database transaction across repositories"})
+	if !ok || result.WorkflowID != "goforj-add-database-transaction" {
+		t.Fatalf("plan = %#v", result)
+	}
+	for _, command := range result.Commands {
+		if strings.Contains(command, "migrat") {
+			t.Fatalf("unexpected schema operation: %s", command)
+		}
+	}
+}
+
+// TestWorkflowDocsAgainstCheckout checks the same versioned Markdown sections served by Atlas.
+func TestWorkflowDocsAgainstCheckout(t *testing.T) {
+	provider, configured := atlasdocs.ProviderFromEnv("local")
+	if !configured {
+		t.Skip("set GOFORJ_DOCS_PATH to audit a documentation checkout")
+	}
+	documents, err := provider.Documents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := atlasdocs.StaticProvider{Docs: documents}
+	for workflow, refs := range WorkflowDocsMap {
+		for _, ref := range refs {
+			_, found, err := atlasdocs.ReadSection(t.Context(), snapshot, ref.Path, ref.Heading, 1)
+			if err != nil || !found {
+				t.Errorf("%s: %s, heading %q: found=%t, err=%v", workflow, ref.Path, ref.Heading, found, err)
+			}
+		}
+	}
+}
+
+// TestScenarioGuideOmitsMissingPages keeps old workflow references out of newer documentation snapshots.
+func TestScenarioGuideOmitsMissingPages(t *testing.T) {
+	result, err := ScenarioGuide(t.Context(), atlasdocs.StaticProvider{}, "add a queued job")
+	if err != nil || len(result.Scenarios) != 0 {
+		t.Fatalf("missing scenarios: %#v, err=%v", result, err)
+	}
+}
+
+// TestScenarioGuideUsesCookbook checks Projects whose docs publish recipes in one page.
+func TestScenarioGuideUsesCookbook(t *testing.T) {
+	provider := atlasdocs.StaticProvider{Docs: []atlasdocs.Document{{Path: "cookbook.md", Content: "# Cookbook\n\n## Background Work\n\nGenerate a job."}}}
+	result, err := ScenarioGuide(t.Context(), provider, "add a queued job")
+	if err != nil || len(result.Scenarios) != 1 || result.Scenarios[0].Path != "cookbook.md" || result.Scenarios[0].Heading != "Background Work" {
+		t.Fatalf("cookbook scenario: %#v, err=%v", result, err)
 	}
 }
 

@@ -3,24 +3,27 @@ package eval
 import (
 	"context"
 	"fmt"
-	"go/parser"
-	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/goforj/goforj/internal/atlas"
+	"github.com/goforj/goforj/internal/atlas/guidelines"
 )
 
 // TestWireOutputParityRequiresAuthoritativeRegeneration verifies generated output is compared only inside a disposable verifier clone.
 func TestWireOutputParityRequiresAuthoritativeRegeneration(t *testing.T) {
 	runner := &fakeCommandRunner{files: map[string][]byte{"app/wire/wire_gen.go": []byte("generated")}}
-	probe := verifyWireOutputParity()
+	probe := func(ctx context.Context, runner CommandRunner, project VerifierProject) EndpointResult {
+		return runStandardProjectChecks(ctx, runner, project, defaultWireBuildCommands(), nil)[0]
+	}
 	result := probe(context.Background(), runner, VerifierProject{})
 	if result.Status != EndpointPassed {
 		t.Fatalf("golden parity = %#v", result)
 	}
-	if len(runner.commands) != 1 || !slices.Equal(runner.commands[0], []string{"forj", "build"}) {
+	if len(runner.commands) != 2 || !slices.Equal(runner.commands[0], []string{"forj", "build"}) {
 		t.Fatalf("commands = %#v", runner.commands)
 	}
 
@@ -91,53 +94,6 @@ func TestStandardProjectChecksRegeneratesEveryAppBeforeParityComparison(t *testi
 	}
 	if len(runner.commands) != 2 {
 		t.Fatalf("build commands = %#v, want both App builds before comparison", runner.commands)
-	}
-}
-
-// TestSQLCommentsOnlySeparatesEmptyMigrationIntentFromGeneratorCommentText verifies comment wording is not part of the migration outcome.
-func TestSQLCommentsOnlySeparatesEmptyMigrationIntentFromGeneratorCommentText(t *testing.T) {
-	for _, test := range []struct {
-		name   string
-		source string
-		want   bool
-	}{
-		{name: "alternate comments", source: "-- later invoice status work\n-- deliberately empty\n", want: true},
-		{name: "block comments", source: "/* later invoice status work */\n/* deliberately\nempty */\n", want: true},
-		{name: "empty", source: "\n", want: true},
-		{name: "unterminated block comment", source: "/* deliberately empty", want: false},
-		{name: "comment then mutation", source: "/* header */\nALTER TABLE invoices ADD status text;", want: false},
-		{name: "schema mutation", source: "CREATE TABLE invoices (id text);\n", want: false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := sqlCommentsOnly(test.source); got != test.want {
-				t.Fatalf("sqlCommentsOnly(%q) = %v, want %v", test.source, got, test.want)
-			}
-		})
-	}
-}
-
-// TestSQLChangesColumnAcceptsPortableMigrationForms proves the schema oracle checks the intended table and column rather than a generator's formatting.
-func TestSQLChangesColumnAcceptsPortableMigrationForms(t *testing.T) {
-	addStatus := sqlColumnChangeContract{table: "invoices", column: "status", add: true}
-	dropStatus := sqlColumnChangeContract{table: "invoices", column: "status"}
-	for _, test := range []struct {
-		name   string
-		source string
-		change sqlColumnChangeContract
-		want   bool
-	}{
-		{name: "add column", source: "ALTER TABLE invoices ADD COLUMN status TEXT;", change: addStatus, want: true},
-		{name: "add without column keyword", source: "ALTER TABLE \"invoices\" ADD IF NOT EXISTS `status` TEXT;", change: addStatus, want: true},
-		{name: "drop column", source: "ALTER TABLE [invoices] DROP COLUMN status;", change: dropStatus, want: true},
-		{name: "wrong column", source: "ALTER TABLE invoices ADD COLUMN state TEXT;", change: addStatus, want: false},
-		{name: "no operation", source: "SELECT 1;", change: addStatus, want: false},
-		{name: "comment decoy", source: "-- ALTER TABLE invoices ADD COLUMN status TEXT\nSELECT 1;", change: addStatus, want: false},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := sqlChangesColumn(test.source, test.change); got != test.want {
-				t.Fatalf("sqlChangesColumn(%q) = %v, want %v", test.source, got, test.want)
-			}
-		})
 	}
 }
 
@@ -465,19 +421,13 @@ func TestSurfaceVerifierAcceptsEquivalentConcreteRepositoryReceivers(t *testing.
 	valid := `package accounts
 import "context"
 type Repository interface {
-	WithTransaction(context.Context, func(Repository) error) error
 	AdjustBalance(context.Context, string, int64) error
 }
-type repository struct{ db database }
-type database struct{}
-func (database) WithContext(context.Context) database { return database{} }
-func (database) Transaction(func(database) error) error { return nil }
-func (database) UpdateColumn(string, int64) error { return nil }
-func (value *repository) WithTransaction(ctx context.Context, callback func(Repository) error) error {
-	return value.db.WithContext(ctx).Transaction(func(transaction database) error { return callback(&repository{db: transaction}) })
-}
+type repository struct{ connections registry }
 func (value *repository) AdjustBalance(ctx context.Context, id string, amount int64) error {
-	return value.db.WithContext(ctx).UpdateColumn(id, amount)
+    db, err := value.connections.For(ctx).Default()
+    if err != nil { return err }
+    return db.UpdateColumn(id, amount)
 }
 `
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -486,23 +436,11 @@ func (value *repository) AdjustBalance(ctx context.Context, id string, amount in
 	if err := os.WriteFile(path, []byte(valid), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	contract := promotedSourceContract(t, "add-database-transaction/v1", "transaction-bound-repository")
+	contract := promotedSourceContract(t, "add-database-transaction/v2", "transaction-bound-repository")
 	if result := verifySurfaceSource(root, contract); result.Status != EndpointPassed {
 		t.Fatalf("private repository receiver = %#v", result)
 	}
-	explicit := strings.Replace(valid,
-		"func (database) Transaction(func(database) error) error { return nil }",
-		"func (database) Begin() database { return database{} }\nfunc (database) Commit() error { return nil }\nfunc (database) Rollback() error { return nil }", 1)
-	explicit = strings.Replace(explicit,
-		"return value.db.WithContext(ctx).Transaction(func(transaction database) error { return callback(&repository{db: transaction}) })",
-		"transaction := value.db.WithContext(ctx).Begin(); if err := callback(&repository{db: transaction}); err != nil { _ = transaction.Rollback(); return err }; return transaction.Commit()", 1)
-	if err := os.WriteFile(path, []byte(explicit), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if result := verifySurfaceSource(root, contract); result.Status != EndpointPassed {
-		t.Fatalf("explicit transaction lifecycle = %#v", result)
-	}
-	mutant := strings.Replace(valid, ".Transaction(func(transaction database) error", ".NotATransaction(func(transaction database) error", 1)
+	mutant := strings.Replace(valid, ".For(ctx)", "", 1)
 	if err := os.WriteFile(path, []byte(mutant), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -747,7 +685,7 @@ func TestPromotedSurfaceContractsOwnConventionalCompanionChanges(t *testing.T) {
 		},
 		{
 			name:     "repository injector",
-			contract: "add-database-transaction/v1",
+			contract: "add-database-transaction/v2",
 			changes:  []ProjectChange{{Path: "app/wire/inject_repositories_app.go", After: ProjectPathState{Kind: "file"}}},
 		},
 		{
@@ -787,7 +725,7 @@ func TestChooseStorageForFilesResolvesAttachmentsAtIOBoundary(t *testing.T) {
 import (
 	"context"
 
-	"example.test/internal/storages"
+	"example.test/internal/resources/storages"
 )
 
 type Attachment struct{ Path string }
@@ -799,14 +737,14 @@ func NewAttachmentService(manager *storages.Manager) *AttachmentService {
 }
 
 func (service *AttachmentService) Store(ctx context.Context, path string, body []byte) (Attachment, error) {
-	if err := service.manager.Attachments().WithContext(ctx).Put(path, body); err != nil {
+	if err := service.manager.Attachments().Put(ctx, path, body); err != nil {
 		return Attachment{}, err
 	}
 	return Attachment{Path: path}, nil
 }
 
 func (service *AttachmentService) Read(ctx context.Context, path string) ([]byte, error) {
-	return service.manager.Attachments().WithContext(ctx).Get(path)
+	return service.manager.Attachments().Get(ctx, path)
 }
 `
 	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
@@ -835,7 +773,7 @@ func (service *AttachmentService) Read(ctx context.Context, path string) ([]byte
 import (
 	"context"
 
-	"example.test/internal/storages"
+	"example.test/internal/resources/storages"
 	"github.com/goforj/storage"
 )
 
@@ -848,14 +786,14 @@ func NewAttachmentService(manager *storages.Manager) *AttachmentService {
 }
 
 func (service *AttachmentService) Store(ctx context.Context, path string, body []byte) (Attachment, error) {
-	if err := service.disk.WithContext(ctx).Put(path, body); err != nil {
+	if err := service.disk.Put(ctx, path, body); err != nil {
 		return Attachment{}, err
 	}
 	return Attachment{Path: path}, nil
 }
 
 func (service *AttachmentService) Read(ctx context.Context, path string) ([]byte, error) {
-	return service.disk.WithContext(ctx).Get(path)
+	return service.disk.Get(ctx, path)
 }
 `
 	if err := os.WriteFile(path, []byte(constructorResolved), 0o600); err != nil {
@@ -871,7 +809,10 @@ func TestApplicationBehaviorProbesExerciseDisclosedWorkflows(t *testing.T) {
 	if strings.Contains(lifecycleReadinessBehaviorProbe, `"readiness"`) || !strings.Contains(lifecycleReadinessBehaviorProbe, "lifecycle.Start(ctx)") || !strings.Contains(lifecycleReadinessBehaviorProbe, "errors.Is(err, failure)") {
 		t.Fatalf("lifecycle probe must execute the registered hook without a reserved fixture ID:\n%s", lifecycleReadinessBehaviorProbe)
 	}
-	if strings.Contains(domainEventBehaviorProbe, ".Publish(") || strings.Contains(domainEventBehaviorProbe, "NewSubscribers(") || !strings.Contains(domainEventBehaviorProbe, "events.Subscribe(ctx, handler)") || !strings.Contains(domainEventBehaviorProbe, "events.WithContext(ctx)") || !strings.Contains(domainEventBehaviorProbe, "service.Create(") {
+	if !strings.HasPrefix(domainEventBehaviorProbe, "package notifications_test\n") {
+		t.Fatal("the publication observer must compile outside notifications so application imports cannot create a test cycle")
+	}
+	if strings.Contains(domainEventBehaviorProbe, ".Publish(") || strings.Contains(domainEventBehaviorProbe, "NewSubscribers(") || !strings.Contains(domainEventBehaviorProbe, "bus.Subscribe(ctx,") || !strings.Contains(domainEventBehaviorProbe, "service.Create(") {
 		t.Fatalf("event probe must observe typed publication without prescribing the candidate's handler constructor:\n%s", domainEventBehaviorProbe)
 	}
 	if strings.Contains(receiptMailBehaviorProbe, "receiptContent(") || !strings.Contains(receiptMailBehaviorProbe, "delivery.To[0].Email != recipient") || !strings.Contains(receiptMailBehaviorProbe, `strings.Contains(delivery.Subject, "invoice-42")`) || !strings.Contains(receiptMailBehaviorProbe, `strings.Contains(delivery.Text, "125.00")`) {
@@ -880,7 +821,7 @@ func TestApplicationBehaviorProbesExerciseDisclosedWorkflows(t *testing.T) {
 	if strings.Contains(jsonAPIFeatureBehaviorProbe, "ada@example.test") || strings.Contains(jsonAPIFeatureBehaviorProbe, "user.Email !=") || strings.Contains(jsonAPIFeatureBehaviorProbe, ".Show(") || !strings.Contains(jsonAPIFeatureBehaviorProbe, "route.Handler()") || !strings.Contains(jsonAPIFeatureBehaviorProbe, `user.ID != "42"`) {
 		t.Fatalf("JSON API probe must verify HTTP behavior through the registered route without pinning a handler name or undocumented fixture email:\n%s", jsonAPIFeatureBehaviorProbe)
 	}
-	if strings.Contains(uploadWorkflowBehaviorProbe, "memorystorage") || !strings.Contains(uploadWorkflowBehaviorProbe, "disk.putContext != ctx") || !strings.Contains(uploadWorkflowBehaviorProbe, "manager.WithObserver(storages.ObserverFunc") || !strings.Contains(uploadWorkflowBehaviorProbe, "manager.Uploads().Get(upload.Path)") || !strings.Contains(uploadWorkflowBehaviorProbe, "managerPutContext != ctx") || !strings.Contains(uploadWorkflowBehaviorProbe, "nested/../../hello.txt") || !strings.Contains(uploadWorkflowBehaviorProbe, "reflect.ValueOf(NewService)") {
+	if strings.Contains(uploadWorkflowBehaviorProbe, "memorystorage") || !strings.Contains(uploadWorkflowBehaviorProbe, "disk.putContext != ctx") || !strings.Contains(uploadWorkflowBehaviorProbe, "manager.WithObserver(storages.ObserverFunc") || !strings.Contains(uploadWorkflowBehaviorProbe, "manager.Uploads().Get(ctx, upload.Path)") || !strings.Contains(uploadWorkflowBehaviorProbe, "managerPutContext != ctx") || !strings.Contains(uploadWorkflowBehaviorProbe, "nested/../../hello.txt") || !strings.Contains(uploadWorkflowBehaviorProbe, "reflect.ValueOf(NewService)") {
 		t.Fatalf("upload probe must verify context-bound traversal-safe behavior across supported storage injection shapes:\n%s", uploadWorkflowBehaviorProbe)
 	}
 
@@ -958,12 +899,15 @@ func TestDomainEventTypeExpressionAcceptsDisclosedNames(t *testing.T) {
 	}
 }
 
-// TestDomainEventTypeExpressionRejectsMissingOrAmbiguousTypes prevents the probe from guessing an undisclosed candidate shape.
-func TestDomainEventTypeExpressionRejectsMissingOrAmbiguousTypes(t *testing.T) {
+// TestDomainEventTypeExpressionResolvesOneIdentity distinguishes two spellings for one event from two independent events.
+func TestDomainEventTypeExpressionResolvesOneIdentity(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		body string
+		want string
 	}{
+		{name: "alias", body: "package events\ntype UserCreated struct{}\ntype UserCreatedEvent = UserCreated\n", want: "appevents.UserCreated"},
+		{name: "reverse alias", body: "package events\ntype UserCreatedEvent struct{}\ntype UserCreated = UserCreatedEvent\n", want: "appevents.UserCreatedEvent"},
 		{name: "missing", body: "package events\n"},
 		{name: "ambiguous", body: "package events\ntype UserCreated struct{}\ntype UserCreatedEvent struct{}\n"},
 	} {
@@ -976,8 +920,8 @@ func TestDomainEventTypeExpressionRejectsMissingOrAmbiguousTypes(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(directory, "event.go"), []byte(test.body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if expression, err := domainEventTypeExpression(root); err == nil {
-				t.Fatalf("domainEventTypeExpression() = %q, want error", expression)
+			if expression, err := domainEventTypeExpression(root); expression != test.want || (err != nil) != (test.want == "") {
+				t.Fatalf("expression = %q, err = %v, want %q", expression, err, test.want)
 			}
 		})
 	}
@@ -1156,18 +1100,63 @@ func TestRunIsolatedCommandInstallsSupervisorFiles(t *testing.T) {
 	}
 }
 
-// TestTransactionBehaviorProbeUsesGoForjSQLiteDriver keeps the generated oracle within the dependencies of a production-only GoForj Project.
-func TestTransactionBehaviorProbeUsesGoForjSQLiteDriver(t *testing.T) {
-	file, err := parser.ParseFile(token.NewFileSet(), "transfer_transaction_probe_test.go", transferTransactionBehaviorProbe, parser.ImportsOnly)
-	if err != nil {
-		t.Fatalf("parse transaction probe: %v", err)
+// TestAppHTTPTestOwnership keeps authored integration tests separate from generated facade code and other Apps.
+func TestAppHTTPTestOwnership(t *testing.T) {
+	file := ProjectPathState{Kind: "file", Mode: 0644}
+	for _, tc := range []struct {
+		path          string
+		before, after ProjectPathState
+		want          bool
+	}{
+		{"internal/testing/app/invoices_test.go", ProjectPathState{}, file, true},
+		{"app/invoices_test.go", ProjectPathState{}, file, true},
+		{"app/admin/audits_test.go", ProjectPathState{}, file, false},
+		{"internal/testing/admin/audits_test.go", ProjectPathState{}, file, false},
+		{"internal/testing/app/health_generated_test.go", file, file, false},
+		{"internal/testing/app/app.go", ProjectPathState{}, file, false},
+		{"internal/testing/app/link_test.go", ProjectPathState{}, ProjectPathState{Kind: "symlink"}, false},
+	} {
+		change := ProjectChange{Path: tc.path, Before: tc.before, After: tc.after}
+		if got := newAppHTTPTest(change, "app"); got != tc.want {
+			t.Errorf("ownership for %s = %v, want %v", tc.path, got, tc.want)
+		}
 	}
-	imports := make([]string, 0, len(file.Imports))
-	for _, spec := range file.Imports {
-		imports = append(imports, strings.Trim(spec.Path.Value, `"`))
+	named := ProjectChange{Path: "app/admin/audits_test.go", After: file}
+	if !newAppHTTPTest(named, "app", "admin") {
+		t.Fatal("rejected a new admin App route test")
 	}
-	want := []string{"context", "testing", "github.com/glebarez/sqlite", "gorm.io/gorm"}
-	if !slices.Equal(imports, want) {
-		t.Fatalf("transaction probe imports = %q, want %q", imports, want)
+}
+
+// TestGeneratedStatuspageGuidance requires the precise generated App inventory change and intact user instructions.
+func TestGeneratedStatuspageGuidance(t *testing.T) {
+	root := t.TempDir()
+	config := []byte("project_name: demo\napps:\n  statuspage: {}\n")
+	if err := os.WriteFile(filepath.Join(root, ".goforj.yml"), config, 0644); err != nil {
+		t.Fatal(err)
+	}
+	compose := func() string {
+		return "# Local rules\n" + guidelines.Block(guidelines.Compose(atlas.Project(root))) + "\n"
+	}
+	before := compose()
+	for _, d := range []string{"cmd/statuspage", "app/statuspage"} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "cmd/statuspage/main.go"), []byte("package main"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	after := compose()
+	change := ProjectChange{Path: "AGENTS.md", Before: ProjectPathState{Kind: "file", Mode: 0644, Digest: digestBytes([]byte(before))}, After: ProjectPathState{Kind: "file", Mode: 0644}}
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{{after, true}, {after + "unrelated", false}, {before, false}} {
+		if err := os.WriteFile(filepath.Join(root, change.Path), []byte(tc.body), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if got := generatedStatuspageGuidance(root, change); got != tc.want {
+			t.Errorf("generated statuspage guidance = %v, want %v", got, tc.want)
+		}
 	}
 }

@@ -28,7 +28,7 @@ func Catalog() []Skill {
 		skill("goforj-app-registration", "App composition and registration points.", appRegistration),
 		skill("goforj-make-commands", "Prefer GoForj make commands for framework scaffolding.", makeCommands),
 		skill("goforj-go-package-design", "Package-scoped Go code and cohesive API shapes instead of class-style nesting.", goPackageDesign),
-		skill("goforj-migrations", "Raw DDL and app-scoped migration ownership.", migrations),
+		skill("goforj-migrations", "Reversible Go migrations and App-scoped connection streams.", migrations),
 		skill("goforj-runtime-workflows", "Build, run, dev, app prefixes, and binaries.", runtimeWorkflows),
 		skill("goforj-database-and-data-access", "Repository/service boundaries, schema-derived models, relationships, and safe schema inspection.", databaseDataAccess),
 		skill("goforj-observability", "Logs, metrics, app/runtime identity, and Lighthouse boundaries.", observability),
@@ -197,15 +197,9 @@ When several returned values describe one application result, prefer a named res
 const migrations = `
 # GoForj Migrations
 
-GoForj migrations use raw DDL by default. Keep migrations explicit and reviewable.
+Use 'forj make:migration <name>' to create a timestamped Go file under 'migrations/<app>/<connection>/'. The default App and connection use 'migrations/app/default/'.
 
-Single-app projects keep the simple migration layout until a named app exists.
-
-Multi-app projects use app-scoped migration ownership:
-
-- 'migrations/<app>/<connection>/'
-
-Do not move single-app migrations into multi-app paths unless the project has added another app.
+Implement Up and Down with the framework schema.Editor. Keep the generated init registration in the migration file. Use 'forj render' to refresh the generated stream and catalog when adding a migration by hand. Apply the migration with 'forj migrate' before deriving models from the database.
 `
 
 const runtimeWorkflows = `
@@ -235,7 +229,7 @@ Built binaries map to app entrypoints:
 const databaseDataAccess = `
 # GoForj Database And Data Access
 
-Keep data access behind repository/service boundaries.
+Resolve database handles per operation. In generated repositories, use 'Builder(ctx)' for custom queries. For a workflow that writes through several repositories, open a transaction on the shared connections and give every repository the callback context.
 
 Agents should inspect schema through Atlas read-only tools when available. Do not guess table names when the project can report them.
 
@@ -255,7 +249,7 @@ Use app/runtime identity when reasoning about logs and metrics:
 - 'runtime'
 - 'instance'
 
-Metrics and dashboards should group by app where appropriate. Lighthouse is the operator UI; Atlas is the agent-facing guidance and read-only tool layer.
+Each App wires its routes, resource managers, logger, and inspect history into the shared Lighthouse runtime. Look in the App's wiring for missing resources or inspects. Group metrics by App. Lighthouse is the operator UI; Atlas is the agent-facing guidance and read-only tool layer.
 `
 
 const vueStarterKit = `
@@ -323,10 +317,7 @@ Resolve data required for the initial page contract before rendering that page. 
 const testingValidation = `
 # GoForj Testing And Validation
 
-Use Go cache env vars for tests:
-
-- 'GOCACHE=/tmp/gocache'
-- 'GOMODCACHE=/tmp/gomodcache'
+For HTTP integration tests, use the generated 'internal/testing/<app-name>' facade. Its in-process client exercises the selected App's routes. Use 'github.com/goforj/web/webtest' for an isolated handler or middleware test.
 
 When validating GoForj framework renders, render test projects in '/tmp'. Never render test projects inside the GoForj repo.
 
@@ -352,12 +343,16 @@ Prefer the make-command path:
 
 Keep the controller thin. Put business behavior in an application service under 'internal/<domain>'. Wire service constructors through the selected app's service set. Do not edit 'wire_gen.go'.
 
+For a JSON create endpoint on a generated model, check that the Project's pinned web and validation modules provide 'web.BindValid' and 'input.Define'. Declare its writable fields with 'github.com/goforj/validation/input' and pass that definition to 'web.BindValid(ctx, definition)'. Set server-owned values after binding. When extending an existing endpoint, preserve its public error codes and response shape.
+
+Run the selected App's build after changing its HTTP contract. Check the operation in its generated OpenAPI document at 'build/openapi.json' for the default App or 'build/<app>/openapi.json' for a named App. The App embeds that document in its executable.
+
 For images or other cacheable file responses, choose an explicit browser cache policy. Use an 'ETag' or 'Last-Modified' validator when content can be revalidated, honor conditional requests with '304 Not Modified', and keep storage lookup and authorization in the application boundary rather than coupling controllers to a filesystem or cloud SDK.
 
 Verify with:
 
 - 'forj build'
-- 'GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache go test ./...'
+- 'go test ./...'
 - 'forj route:list' or 'forj <app> route:list'
 - Atlas 'route-list'
 `
@@ -449,7 +444,9 @@ Prefer make commands:
 
 Publish from services, not controllers. Subscribers should delegate to services or dispatch jobs. Do not register subscribers in package init functions.
 
-Verify with 'forj build', Go tests, and runtime behavior that proves the event or subscriber path runs.
+When an existing service gains a required publisher, update its Wire provider and its test constructors together. Use a test publisher to keep existing lookup and error cases covered.
+
+Verify with 'forj build', 'go test ./...', and a test that observes the delivered event.
 `
 
 const addDataResource = `
@@ -474,6 +471,10 @@ Prefer make commands for generated artifacts:
 - 'forj make:model <table> --package <package>'
 - 'forj make:migration <name>'
 
+Read the configured managers under 'internal/resources/'. Pass the caller context to operations such as 'disk.Put(ctx, path, body)' and 'profiles.GetString(ctx, key)'.
+
+Generated repositories resolve 'db.For(ctx).Default()' for each operation. Coordinate writes across repositories with 'db.Transaction(ctx, func(txCtx context.Context) error { ... })' and pass txCtx to every participating repository call.
+
 The model generator derives fields from an existing table and reads supported relationship declarations from '.db-relationships.yaml'. Inspect the actual schema first, use the relationship config for generated fields, then keep relationship loading and repository query policy in App-owned repository code.
 
 Verify with 'forj build', Go tests, safe Atlas schema inspection, and app-specific migration or route commands when relevant.
@@ -490,7 +491,7 @@ Then inspect:
 
 - 'registration-points'
 - 'project-layout'
-- relevant 'read-doc-section' output from 'core/reading-wire-errors.md'
+- relevant 'read-doc-section' output from 'developer-tools/reading-wire-errors.md'
 
 Fix the owning provider set, not generated output. Do not edit 'wire_gen.go'. Do not add nil guards around required constructor-injected dependencies. Required dependencies should fail fast when wiring is wrong.
 
@@ -551,7 +552,7 @@ Use this skill before marking GoForj work complete.
 
 Ask Atlas for 'validation-plan' with the task and selected app. Verify by running the smallest checks that prove the change:
 
-- 'GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache go test ./...'
+- 'go test ./...'
 - 'forj build' or 'forj <app> build'
 - 'forj route:list' or Atlas 'route-list' for HTTP changes
 - Atlas 'command-list' for command changes
@@ -568,7 +569,7 @@ const catalogSearch = `
 
 Use this skill when an App needs lexical text matching, typed filters, facets, pagination, or highlights. Consider 'github.com/goforj/search' for a portable typed index boundary. It provides literal all-terms lexical search, not vector or semantic search. Retain adequate database queries or an explicit existing search dependency when the task does not justify another index.
 
-Inspect the owning App, existing imports, go.mod versions, supported generators, and library documentation before selecting a backend. Search roots and drivers are independently versioned modules: verify both pins and their minimum Go versions. Start with Atlas 'search-docs' for search, then 'read-doc-section' for the selected API. The released v0.1.1 root and 'github.com/goforj/search/driver/blevesearch' v0.1.1 support a real embedded backend; do not assume another driver's version matches.
+Inspect the owning App, existing imports, go.mod versions, supported generators, and library documentation before selecting a backend. Search roots and drivers are independently versioned modules: verify both pins and their minimum Go versions. Start with Atlas 'search-docs' for search, then 'read-doc-section' for the selected API. Use 'go list -m github.com/goforj/search github.com/goforj/search/driver/blevesearch' to check the modules selected for an embedded Bleve backend.
 
 Keep an authoritative source such as database records or Markdown files. Build or rebuild the index from that source. When adding or deleting records, update the source first and decide when search results should reflect the change. An accepted Upsert receipt does not prove visibility: call Index.Wait with the caller context and inspect Outcome.State, including terminal failure and unknown outcomes, before promising a searchable update. Do not blindly retry an uncertain accepted write.
 
@@ -576,7 +577,7 @@ Declare searchable TextField values separately from filterable KeywordField valu
 
 Highlight fragments contain untrusted Segment.Text even when Matched is true. Escape every segment using the UI's text rendering; add trusted markup only around escaped matched text. Never render backend fragments as raw HTML.
 
-If the Project does not declare Search, inspect local CLI generate --help to confirm resource support before proposing component or generated-file changes. Do not guess a minimum version; preserve application-owned standalone package composition when the installed CLI lacks this resource. When adding lexical search to a GoForj Project with confirmed resource support, check the owning App in .goforj.yml. If Search is disabled there, enable it and run forj render from the Project root to install the App schema entrypoint and Wire providers. For a GoForj Project with Search enabled, prefer the generated 'searches.Manager' and purpose-named accessor such as 'Catalog()' over opening a driver in application services. Declare the owning App's schema in 'SearchDefinitions()' under 'app/search.go' or 'app/<name>/search.go'; environment settings choose backend/path/endpoint/auth. Run 'forj generate --search' after named resource declarations. Empty App definitions are inert. Copy the complete tools/search-provision/main.go example from the generated internal/searches/README.md. Run 'go run ./tools/search-provision' from the Project root before starting an App that owns an unprovisioned index. For a named App, use its SearchDefinitions and ProvisionForApp with the App's environment prefix, as shown in that README. Keep bootstrap code outside the generated cmd/<app>/main.go, which forj render refreshes. Startup validates schemas and rejects drift. Keep rebuilds application-owned and stop the single Bleve owner before provisioning its path.
+If the Project does not declare Search, inspect local CLI generate --help to confirm resource support before proposing component or generated-file changes. Do not guess a minimum version; preserve application-owned standalone package composition when the installed CLI lacks this resource. When adding lexical search to a GoForj Project with confirmed resource support, check the owning App in .goforj.yml. If Search is disabled there, enable it and run forj render from the Project root to install the App schema entrypoint and Wire providers. For a GoForj Project with Search enabled, prefer the generated 'searches.Manager' and purpose-named accessor such as 'Catalog()' over opening a driver in application services. Declare the owning App's schema in 'SearchDefinitions()' under 'app/search.go' or 'app/<name>/search.go'; environment settings choose backend/path/endpoint/auth. Run 'forj generate --search' after named resource declarations. Empty App definitions are inert. Copy the complete tools/search-provision/main.go example from the generated internal/resources/searches/README.md. Run 'go run ./tools/search-provision' from the Project root before starting an App that owns an unprovisioned index. For a named App, use its SearchDefinitions and ProvisionForApp with the App's environment prefix, as shown in that README. Keep bootstrap code outside the generated cmd/<app>/main.go, which forj render refreshes. Startup validates schemas and rejects drift. Keep rebuilds application-owned and stop the single Bleve owner before provisioning its path.
 
 The generated inject_managers.go constructs *searches.Manager from the owning App's SearchDefinitions() and owns backend cleanup. Register your application constructor in app/wire/inject_services_app.go (or app/<name>/wire/inject_services_app.go for a named App). Wire supplies the existing manager. For a declared Catalog index, select it once:
 

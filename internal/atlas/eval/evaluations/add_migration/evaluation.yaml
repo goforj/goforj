@@ -5,7 +5,7 @@ suite: core
 task_kind: scaffold
 project_scenario: invoice-status-migration
 workflow: goforj-add-migration/v1
-verifier: add-migration/v1
+verifier: add-migration/v2
 limits:
   wall_time: 6m
   commands: 35

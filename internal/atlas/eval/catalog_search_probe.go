@@ -9,7 +9,7 @@ import (
  "path/filepath"
 
  "github.com/goforj/search"
- "example.com/invoiceeval/internal/searches"
+ "example.com/invoiceeval/internal/resources/searches"
 )
 
 // atlasCatalogBackend observes root API calls while executing a real embedded backend.
@@ -83,7 +83,7 @@ func atlasCatalogService(t *testing.T) (*Service, *atlasCatalogBackend) {
 func catalogSearchSupervisorFiles() []supervisorFile {
 	return []supervisorFile{
 		{path: "internal/catalog/atlas_eval_catalog_test.go", body: catalogSearchBehaviorProbe},
-		{path: "internal/searches/atlas_eval_backend.go", body: catalogSearchManagerProbe},
+		{path: "internal/resources/searches/atlas_eval_backend.go", body: catalogSearchManagerProbe},
 	}
 }
 

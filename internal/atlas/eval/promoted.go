@@ -12,7 +12,7 @@ func PromotedWorkflows() []WorkflowExpectation {
 				qualityInspection("inspect-project", "Inspect the owning App and existing invoice boundary before editing.", "app/**", "internal/invoices/**"),
 			},
 		},
-		{ID: "goforj-notify-incident/v1", Requirements: []WorkflowRequirement{qualityInspection("inspect-notification-boundary", "Inspect the incident and sender boundary before choosing delivery policy.", "internal/incidents/**", "internal/notifications/**", "app/wire/**", "go.mod")}},
+		{ID: "goforj-notify-incident/v1", Requirements: []WorkflowRequirement{qualityInspection("inspect-notification-boundary", "Inspect the incident and sender boundary before choosing delivery policy.", "internal/incidents/**", "internal/resources/notifications/**", "app/wire/**", "go.mod")}},
 		promotedGeneratorWorkflow("goforj-add-app-command/v1", "generate-invoice-command", "make:command", "invoices:show"),
 		promotedGeneratorWorkflow("goforj-add-job/v1", "generate-receipt-job", "make:job", "invoices:receipt"),
 		promotedGeneratorWorkflow("goforj-add-migration/v1", "generate-invoice-status-migration", "make:migration", "add_status_to_invoices"),
@@ -62,11 +62,11 @@ func PromotedWorkflows() []WorkflowExpectation {
 		},
 		{
 			ID:           "goforj-add-database-transaction/v1",
-			Requirements: []WorkflowRequirement{qualityInspection("inspect-database-boundary", "Inspect generated database access and keep the transaction boundary in the application service.", "internal/accounts/**", "internal/database/**")},
+			Requirements: []WorkflowRequirement{qualityInspection("inspect-database-boundary", "Inspect generated database access and keep the transaction boundary in the application service.", "internal/accounts/**", "internal/resources/database/**")},
 		},
 		{
 			ID:           "goforj-add-mail-workflow/v1",
-			Requirements: []WorkflowRequirement{qualityInspection("inspect-mail-boundary", "Inspect the generated mail manager and existing service boundary before adding delivery.", "internal/invoices/**", "internal/mail/**")},
+			Requirements: []WorkflowRequirement{qualityInspection("inspect-mail-boundary", "Inspect the generated mail manager and existing service boundary before adding delivery.", "internal/invoices/**", "internal/resources/mail/**")},
 		},
 		{
 			ID:           "goforj-protect-route-with-auth/v1",
@@ -79,13 +79,13 @@ func PromotedWorkflows() []WorkflowExpectation {
 		{
 			ID:           "goforj-choose-storage-for-files/v1",
 			Generators:   []GeneratorRequirement{{ID: "generate-attachment-storage", Arguments: []string{"generate", "--storage"}}},
-			Requirements: []WorkflowRequirement{qualityInspection("inspect-file-resource-boundary", "Inspect existing storage resources and feature ownership before choosing where durable files belong.", ".env", "internal/storages/**", "internal/invoices/**")},
+			Requirements: []WorkflowRequirement{qualityInspection("inspect-file-resource-boundary", "Inspect existing storage resources and feature ownership before choosing where durable files belong.", ".env", "internal/resources/storages/**", "internal/invoices/**")},
 		},
 		promotedGeneratorWorkflow("goforj-serve-cacheable-image/v1", "generate-avatar-controller", "make:controller", "avatars"),
 		promotedGeneratorWorkflow("goforj-build-json-api-feature/v1", "generate-users-controller", "make:controller", "users"),
 		{
 			ID:           "goforj-add-cached-repository/v1",
-			Requirements: []WorkflowRequirement{qualityInspection("inspect-repository-boundary", "Inspect the existing service and keep cache-aside behavior behind its repository contract.", "internal/users/**", "internal/caches/**")},
+			Requirements: []WorkflowRequirement{qualityInspection("inspect-repository-boundary", "Inspect the existing service and keep cache-aside behavior behind its repository contract.", "internal/users/**", "internal/resources/caches/**")},
 		},
 		promotedGeneratorWorkflow("goforj-add-upload-workflow/v1", "generate-uploads-controller", "make:controller", "uploads"),
 		{
@@ -109,7 +109,7 @@ func PromotedWorkflows() []WorkflowExpectation {
 		},
 		{
 			ID:           "goforj-catalog-search/v1",
-			Requirements: []WorkflowRequirement{qualityInspection("inspect-catalog-boundary", "Inspect the projection schema, independently pinned modules, and App composition before adding search behavior.", "go.mod", "internal/catalog/**", "internal/searches/**", "app/search.go", "app/wire/**")},
+			Requirements: []WorkflowRequirement{qualityInspection("inspect-catalog-boundary", "Inspect the projection schema, independently pinned modules, and App composition before adding search behavior.", "go.mod", "internal/catalog/**", "internal/resources/searches/**", "app/search.go", "app/wire/**")},
 		},
 		{ID: "goforj-target-feature-rollout/v1", Requirements: []WorkflowRequirement{qualityInspection("inspect-rollout-boundary", "Inspect the checkout request boundary and existing configuration before adding a stable rollout.", "internal/checkout/**", "app/wire/**", "go.mod")}},
 	}

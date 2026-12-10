@@ -127,7 +127,7 @@ func TestAddHTTPControllerVerifierAcceptsIndependentBoundaryShapes(t *testing.T)
 			if result.FrameworkOutcome.Status != EndpointPassed {
 				t.Fatalf("framework outcome = %#v; checks = %#v", result.FrameworkOutcome, result.Checks)
 			}
-			if len(runner.commands) != 4 || runner.opens != 4 {
+			if len(runner.commands) != 4 || runner.opens != 3 {
 				t.Fatalf("verifier commands = %#v", runner.commands)
 			}
 			if len(runner.files) != 2 {

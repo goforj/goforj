@@ -72,7 +72,7 @@ func init() {
 			{Action: "register the application provider in {wire}/inject_services_app.go, inject *notifications.Manager, and pass its selected Sender values to the service; leave generated manager construction and cleanup to the framework", Purpose: "borrow framework-owned senders without creating hidden queues, retries, fallback, or fanout"},
 			{Action: "test message data, caller cancellation, sender errors, and explicit primary/fallback acceptance policy using injected senders", Purpose: "avoid duplicate notifications when primary acceptance is uncertain"},
 		},
-		files:    []string{".goforj.yml", ".env", "internal/notifications/manager_gen.go", "internal/notifications/accessors_gen.go", "internal/<domain>/alert_service.go", "internal/<domain>/alert_service_test.go", "{wire}/inject_services_app.go", "{composition}/app.go"},
-		warnings: []string{"Read goforj-notification-delivery before choosing notification, mail, events, or queue.", "Synchronous acceptance does not prove receipt or add retries; unknown acceptance must not automatically trigger fallback.", "Initial framework drivers are log and webhook. Keep fallback, fanout, and transport exposure explicit; App-prefixed generation uses the Project resource snapshot."},
+		files:    []string{".goforj.yml", ".env", "internal/resources/notifications/manager_gen.go", "internal/resources/notifications/accessors_gen.go", "internal/<domain>/alert_service.go", "internal/<domain>/alert_service_test.go", "{wire}/inject_services_app.go", "{composition}/app.go"},
+		warnings: []string{"Read goforj-notification-delivery before choosing notification, mail, events, or queue.", "Synchronous acceptance does not prove receipt or add retries; unknown acceptance must not automatically trigger fallback.", "The generated manager supports log and webhook. Keep fallback, fanout, and transport exposure explicit; App-prefixed generation uses the Project resource snapshot."},
 	})
 }

@@ -104,7 +104,7 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/rclone/rclone":                                        "v1.75.2",
 	"go.opentelemetry.io/otel/sdk":                                    "v1.47.0",
 	"go.opentelemetry.io/otel/sdk/metric":                             "v1.47.0",
-	"golang.org/x/net":                                                "v0.63.0",
+	"golang.org/x/net":                                                "v0.64.0",
 	"golang.org/x/text":                                               "v0.44.0",
 	"golang.org/x/tools":                                              "v0.53.0",
 }

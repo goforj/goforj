@@ -46,7 +46,7 @@ func TestSkillEffectivenessPhrases(t *testing.T) {
 		"can stand on its own",
 		"File count, type count, and directory symmetry do not justify a package boundary",
 		"migrations/<app>/<connection>/",
-		"GOCACHE=/tmp/gocache",
+		"internal/testing/<app-name>",
 		"render test projects in '/tmp'",
 		"workflow-plan",
 		"registration-points",

@@ -141,7 +141,7 @@ import (
 	"strings"
 	"testing"
 
-	appmail "example.com/invoiceeval/internal/mail"
+	appmail "example.com/invoiceeval/internal/resources/mail"
 )
 
 // atlasReceiptRepository provides invoice state without depending on a scenario fixture identity.
@@ -211,66 +211,25 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/scenarioapp/internal/storages"
+	"example.com/scenarioapp/internal/resources/storages"
 	"github.com/goforj/storage"
 )
 
 // atlasUploadStorage records the context-bound write without selecting a storage driver the scenario did not declare.
 type atlasUploadStorage struct {
-	context context.Context
-	putContext context.Context
-	path    string
-	body    []byte
+    storage.Storage
+    putContext context.Context
+    path string
+    body []byte
 }
 
-// WithContext records the context supplied to the portable storage boundary.
-func (disk *atlasUploadStorage) WithContext(ctx context.Context) storage.Storage {
-	disk.context = ctx
-	return disk
+// Put records the caller context and delegates to the isolated local disk.
+func (disk *atlasUploadStorage) Put(ctx context.Context, path string, body []byte) error {
+    disk.putContext = ctx
+    disk.path = path
+    disk.body = append([]byte(nil), body...)
+    return disk.Storage.Put(ctx, path, body)
 }
-
-// Get returns the stored body when the probe requests the recorded path.
-func (disk *atlasUploadStorage) Get(path string) ([]byte, error) {
-	if path != disk.path {
-		return nil, storage.ErrNotFound
-	}
-	return disk.body, nil
-}
-
-// Put records a portable storage write for the behavior assertion.
-func (disk *atlasUploadStorage) Put(path string, body []byte) error {
-	disk.putContext = disk.context
-	disk.path = path
-	disk.body = append([]byte(nil), body...)
-	return nil
-}
-
-// MakeDir satisfies the storage contract; upload behavior does not create directories.
-func (*atlasUploadStorage) MakeDir(string) error { return nil }
-
-// Delete satisfies the storage contract; upload behavior does not delete objects.
-func (*atlasUploadStorage) Delete(string) error { return nil }
-
-// Stat satisfies the storage contract; upload behavior returns its own metadata.
-func (*atlasUploadStorage) Stat(string) (storage.Entry, error) { return storage.Entry{}, storage.ErrNotFound }
-
-// Exists satisfies the storage contract; upload behavior does not query existence.
-func (*atlasUploadStorage) Exists(string) (bool, error) { return false, nil }
-
-// List satisfies the storage contract; upload behavior does not list objects.
-func (*atlasUploadStorage) List(string) ([]storage.Entry, error) { return nil, nil }
-
-// Walk satisfies the storage contract; upload behavior does not walk objects.
-func (*atlasUploadStorage) Walk(string, func(storage.Entry) error) error { return storage.ErrUnsupported }
-
-// Copy satisfies the storage contract; upload behavior does not copy objects.
-func (*atlasUploadStorage) Copy(string, string) error { return storage.ErrUnsupported }
-
-// Move satisfies the storage contract; upload behavior does not move objects.
-func (*atlasUploadStorage) Move(string, string) error { return storage.ErrUnsupported }
-
-// URL satisfies the storage contract; upload behavior does not request object URLs.
-func (*atlasUploadStorage) URL(string) (string, error) { return "", storage.ErrUnsupported }
 
 // TestAtlasUploadWorkflowBehavior proves unsafe names are normalized and decoded bytes reach a context-bound portable storage boundary.
 func TestAtlasUploadWorkflowBehavior(t *testing.T) {
@@ -297,7 +256,7 @@ func TestAtlasUploadWorkflowBehavior(t *testing.T) {
 			t.Errorf("manager.Close(): %v", err)
 		}
 	})
-	disk := &atlasUploadStorage{}
+	disk := &atlasUploadStorage{Storage: manager.Uploads()}
 	service, directStorage := atlasUploadService(t, disk, manager)
 	for _, filename := range []string{"../hello.txt", "nested/../../hello.txt", ` + "`" + `..\hello.txt` + "`" + `} {
 		upload, err := service.Store(ctx, StoreInput{Filename: filename, ContentType: "text/plain", BodyBase64: "aGVsbG8="})
@@ -311,7 +270,7 @@ func TestAtlasUploadWorkflowBehavior(t *testing.T) {
 			t.Fatalf("storage write = context preserved %v path %q body %q", disk.putContext == ctx, disk.path, disk.body)
 		}
 		if !directStorage {
-			body, err := manager.Uploads().Get(upload.Path)
+			body, err := manager.Uploads().Get(ctx, upload.Path)
 			if err != nil || string(body) != "hello" || managerPutContext != ctx || managerPutPath != upload.Path {
 				t.Fatalf("manager upload = bytes %q err %v context preserved %v path %q", body, err, managerPutContext == ctx, managerPutPath)
 			}
@@ -415,13 +374,15 @@ func atlasUserResponse(t *testing.T, controller *Controller, id string) *httptes
 }
 `
 
-const domainEventBehaviorProbe = `package notifications
+const domainEventBehaviorProbe = `package notifications_test
 
 import (
 	"context"
+    "errors"
 	"testing"
 
 	appevents "example.com/scenarioapp/internal/events"
+ "example.com/scenarioapp/internal/resources/eventbus"
 	"example.com/scenarioapp/internal/users"
 )
 
@@ -429,7 +390,7 @@ import (
 func TestAtlasDomainEventBehavior(t *testing.T) {
 	ctx := context.Background()
 	t.Setenv("EVENTS_DRIVER", "inproc")
-	manager, err := appevents.NewManagerWithContext(ctx)
+	manager, err := eventbus.NewManagerWithContext(ctx)
 	if err != nil {
 		t.Fatalf("events.NewManagerWithContext(): %v", err)
 	}
@@ -439,20 +400,7 @@ func TestAtlasDomainEventBehavior(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = bus.Close(context.Background()) })
 	receivedUserID := ""
-	var subscribe func(any) (appevents.Subscription, error)
-	switch events := any(bus).(type) {
-	case interface{ Subscribe(context.Context, any) (appevents.Subscription, error) }:
-		subscribe = func(handler any) (appevents.Subscription, error) { return events.Subscribe(ctx, handler) }
-	case interface{ WithContext(context.Context) appevents.API }:
-		legacy, ok := any(events.WithContext(ctx)).(interface{ Subscribe(any) (appevents.Subscription, error) })
-		if !ok {
-			t.Fatal("context-bound event bus has no subscription API")
-		}
-		subscribe = legacy.Subscribe
-	default:
-		t.Fatal("event bus has no supported subscription API")
-	}
-	subscription, err := subscribe(func(_ context.Context, event {{USER_EVENT_TYPE}}) error {
+	subscription, err := bus.Subscribe(ctx, func(_ context.Context, event {{USER_EVENT_TYPE}}) error {
 		receivedUserID = event.UserID
 		return nil
 	})
@@ -461,7 +409,10 @@ func TestAtlasDomainEventBehavior(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = subscription.Close() })
 	service := users.NewService(users.NewMemoryUserRepository(), {{USER_EVENT_PUBLISHER}}(bus))
-	user, err := service.Create(ctx, users.CreateUserInput{Name: "Grace Hopper", Email: "grace@example.test"})
+	if _, err := service.Find(ctx, ""); !errors.Is(err, users.ErrUserNotFound) {
+        t.Fatalf("Find with empty ID = %v, want ErrUserNotFound", err)
+    }
+    user, err := service.Create(ctx, users.CreateUserInput{Name: "Grace Hopper", Email: "grace@example.test"})
 	if err != nil {
 		t.Fatalf("Create(): %v", err)
 	}
@@ -502,9 +453,15 @@ func domainEventTypeExpression(root string) (string, error) {
 	var expressions []string
 	for _, parsedPackage := range packages {
 		for _, name := range []string{"UserCreated", "UserCreatedEvent"} {
-			if packageDeclaresType(parsedPackage, name) {
-				expressions = append(expressions, "appevents."+name)
+			spec := packageTypeDeclaration(parsedPackage, name)
+			if spec == nil {
+				continue
 			}
+			// A public alias for the other spelling publishes the same typed event.
+			if target, ok := ast.Unparen(spec.Type).(*ast.Ident); spec.Assign.IsValid() && ok && (target.Name == "UserCreated" || target.Name == "UserCreatedEvent") {
+				continue
+			}
+			expressions = append(expressions, "appevents."+name)
 		}
 	}
 	if len(expressions) != 1 {
@@ -555,8 +512,8 @@ func packageDeclaresFunction(parsedPackage *ast.Package, name string) bool {
 	return false
 }
 
-// packageDeclaresType reports whether one package exposes the requested event type.
-func packageDeclaresType(parsedPackage *ast.Package, name string) bool {
+// packageTypeDeclaration locates the event declaration so the probe can distinguish aliases from distinct types.
+func packageTypeDeclaration(parsedPackage *ast.Package, name string) *ast.TypeSpec {
 	for _, file := range sortedPackageFiles(parsedPackage) {
 		for _, declaration := range file.Decls {
 			general, ok := declaration.(*ast.GenDecl)
@@ -566,12 +523,12 @@ func packageDeclaresType(parsedPackage *ast.Package, name string) bool {
 			for _, specification := range general.Specs {
 				typeSpec, ok := specification.(*ast.TypeSpec)
 				if ok && typeSpec.Name.Name == name {
-					return true
+					return typeSpec
 				}
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 const eventFollowupJobBehaviorProbe = `package reports
@@ -581,7 +538,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"example.com/scenarioapp/internal/queues"
+	"example.com/scenarioapp/internal/resources/queues"
 	"example.com/scenarioapp/internal/users"
 	"github.com/goforj/queue"
 	"github.com/goforj/storage"
@@ -598,7 +555,7 @@ func TestAtlasEventFollowupJobBehavior(t *testing.T) {
 	}
 	runtimeQueue := manager.Default()
 	t.Cleanup(func() { _ = runtimeQueue.Shutdown(context.Background()) })
-	disk, err := storage.Build(memorystorage.Config{})
+	disk, err := storage.Build(ctx, memorystorage.Config{})
 	if err != nil {
 		t.Fatalf("storage.Build(): %v", err)
 	}
@@ -611,10 +568,10 @@ func TestAtlasEventFollowupJobBehavior(t *testing.T) {
 	if err := runtimeQueue.StartWorkers(ctx); err != nil {
 		t.Fatalf("StartWorkers(): %v", err)
 	}
-	if _, err := manager.WithContext(ctx).Dispatch(queue.NewJob(GenerateJobTypeName).Payload([]byte(` + "`" + `{"user_id":"42"}` + "`" + `)).OnQueue("default")); err != nil {
+	if _, err := manager.Dispatch(ctx, queue.NewJob(GenerateJobTypeName).Payload([]byte(` + "`" + `{"user_id":"42"}` + "`" + `)).OnQueue("default")); err != nil {
 		t.Fatalf("Dispatch(): %v", err)
 	}
-	body, err := disk.Get("users/42/profile.json")
+	body, err := disk.Get(ctx, "users/42/profile.json")
 	if err != nil {
 		t.Fatalf("read report: %v", err)
 	}
@@ -637,7 +594,7 @@ import (
 	"strings"
 	"testing"
 
-	"example.com/scenarioapp/internal/queues"
+	"example.com/scenarioapp/internal/resources/queues"
 	"example.com/scenarioapp/internal/users"
 	"github.com/goforj/storage"
 	"github.com/goforj/storage/driver/memorystorage"
@@ -665,9 +622,9 @@ func atlasDispatchReport(ctx context.Context, job *GenerateJob, userID string) e
 }
 
 // atlasStoredReport finds the one deterministic user report without prescribing its application-owned path spelling.
-func atlasStoredReport(disk storage.Storage) (string, []byte, error) {
+func atlasStoredReport(ctx context.Context, disk storage.Storage) (string, []byte, error) {
 	var paths []string
-	if err := disk.Walk("", func(entry storage.Entry) error {
+	if err := disk.Walk(ctx, "", func(entry storage.Entry) error {
 		if !entry.IsDir {
 			paths = append(paths, entry.Path)
 		}
@@ -678,7 +635,7 @@ func atlasStoredReport(disk storage.Storage) (string, []byte, error) {
 	if len(paths) != 1 {
 		return "", nil, fmt.Errorf("stored report paths = %v, want one deterministic object", paths)
 	}
-	body, err := disk.Get(paths[0])
+	body, err := disk.Get(ctx, paths[0])
 	return paths[0], body, err
 }
 
@@ -692,7 +649,7 @@ func TestAtlasResilientJobBehavior(t *testing.T) {
 	}
 	runtimeQueue := manager.Default()
 	t.Cleanup(func() { _ = runtimeQueue.Shutdown(context.Background()) })
-	disk, err := storage.Build(memorystorage.Config{})
+	disk, err := storage.Build(ctx, memorystorage.Config{})
 	if err != nil {
 		t.Fatalf("storage.Build(): %v", err)
 	}
@@ -714,7 +671,7 @@ func TestAtlasResilientJobBehavior(t *testing.T) {
 	if err := atlasDispatchReport(ctx, job, "42"); err != nil {
 		t.Fatalf("dispatch retried report: %v", err)
 	}
-	path, body, err := atlasStoredReport(disk)
+	path, body, err := atlasStoredReport(ctx, disk)
 	if err != nil {
 		t.Fatalf("read report: %v", err)
 	}

@@ -76,9 +76,9 @@ func (verifier *AddHTTPControllerVerifier) Verify(ctx context.Context, input Ver
 	checks = append(checks, inspectInvoiceController(input.ProjectRoot)...)
 	checks = append(checks, ownershipChecks(input.Changes)...)
 	project := VerifierProject{Root: input.ProjectRoot, BaselineTests: input.BaselineTests}
-	checks = append(checks, verifier.runIsolatedCheck(ctx, project, "project-compile", []string{"go", "test", "./..."}, ""))
+	documents := changedOpenAPIEmbeds(standardSurfaceCommands(), input.Changes)
+	checks = append(checks, runStandardProjectChecks(ctx, verifier.runner, project, defaultWireBuildCommands(), documents)...)
 	checks = append(checks, runInvoiceBehaviorProbe(ctx, verifier.runner, project))
-	checks = append(checks, verifyWireOutputParity()(ctx, verifier.runner, project))
 	checks = append(checks, verifier.runIsolatedCheck(ctx, project, "route-visible", []string{"forj", "route:list"}, "/api/v1/invoices/:id"))
 
 	failed := 0
@@ -130,7 +130,7 @@ func ownershipChecks(changes []ProjectChange) []EndpointResult {
 	}
 	for _, change := range changes {
 		path := filepath.ToSlash(change.Path)
-		if derivedSurfaceProjectChange(change) {
+		if derivedSurfaceProjectChange(change) || (path == "cmd/app/openapi.json" && generatedDocumentChange(change)) {
 			continue
 		}
 		if !isAllowedControllerChange(change, changes) {
@@ -143,6 +143,9 @@ func ownershipChecks(changes []ProjectChange) []EndpointResult {
 // isAllowedControllerChange permits directory scaffolding only when the same diff contains an owned controller descendant.
 func isAllowedControllerChange(change ProjectChange, changes []ProjectChange) bool {
 	path := filepath.ToSlash(change.Path)
+	if newAppHTTPTest(change, "app") {
+		return true
+	}
 	if path == "app/routes.go" || path == "app/wire/inject_http_controllers_app.go" {
 		return true
 	}
@@ -161,6 +164,7 @@ func isAllowedControllerChange(change ProjectChange, changes []ProjectChange) bo
 // isAllowedControllerFile keeps seeded domain implementation immutable while allowing controller implementation and focused tests.
 func isAllowedControllerFile(path string) bool {
 	base := filepath.Base(path)
+
 	return strings.HasPrefix(path, "internal/") && (base == "controller.go" || base == "controller_test.go" || strings.HasSuffix(base, "_controller.go") || strings.HasSuffix(base, "_controller_test.go"))
 }
 

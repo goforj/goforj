@@ -31,7 +31,7 @@ func TestFeaturePlansUseEvaluatorResources(t *testing.T) {
 			if !slices.Contains(result.Commands, command) {
 				t.Fatalf("commands = %v", result.Commands)
 			}
-			for _, path := range []string{".goforj.yml", ".env", "internal/features/manager_gen.go", "internal/features/accessors_gen.go", wire} {
+			for _, path := range []string{".goforj.yml", ".env", "internal/resources/features/manager_gen.go", "internal/resources/features/accessors_gen.go", wire} {
 				if !slices.Contains(result.Files, path) {
 					t.Fatalf("missing %s: %v", path, result.Files)
 				}
@@ -104,10 +104,11 @@ func TestFeaturePlansComposeHTTPAndPreserveFrontendMeaning(t *testing.T) {
 // TestFeatureDocsPackAndGeneratedOwnership exercises bounded hosted guidance and source-of-truth policy.
 func TestFeatureDocsPackAndGeneratedOwnership(t *testing.T) {
 	provider := docs.StaticProvider{Docs: []docs.Document{
+		{Path: "applications/feature-flags.md", Content: "## Roll Out a Feature\n\nUse the generated manager."},
 		{Path: "developer-tools/wiring-recipes.md", Content: "# Library Resources\n\n## Named Resource\n\nDeclare FEATURE_* resources before generation.\n"},
 	}}
 	pack, err := DocsSectionPack(context.Background(), provider, "", "stable tenant checkout rollout", 120)
-	if err != nil || pack.WorkflowID != "goforj-feature-rollouts" || len(pack.Sections) != 1 {
+	if err != nil || pack.WorkflowID != "goforj-feature-rollouts" || len(pack.Sections) != 2 {
 		t.Fatalf("pack = %#v, err = %v", pack, err)
 	}
 	for _, section := range pack.Sections {
@@ -115,7 +116,7 @@ func TestFeatureDocsPackAndGeneratedOwnership(t *testing.T) {
 			t.Fatalf("missing section: %#v", section.Reference)
 		}
 	}
-	for _, path := range []string{"internal/features/manager_gen.go", "internal/features/accessors_gen.go"} {
+	for _, path := range []string{"internal/resources/features/manager_gen.go", "internal/resources/features/accessors_gen.go"} {
 		policy := FilePolicy(FilePolicyRequest{Path: path})
 		if policy.Editable || !strings.Contains(policy.ChangeThrough, "generate --feature") {
 			t.Fatalf("policy = %#v", policy)

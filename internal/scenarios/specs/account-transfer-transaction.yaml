@@ -1,7 +1,7 @@
 schema_version: 2
 id: account-transfer-transaction
 title: Account Transfer Transaction
-description: Add an atomic account transfer through a transaction-bound repository.
+description: Add an atomic account transfer through the shared database connections.
 app:
   module_name: example.com/transactioneval
   doc_module_name: your/module
@@ -13,7 +13,7 @@ markdown:
   before: |
     the App has a generated SQLite connection but no account workflow.
   after: |
-    the service owns the transaction boundary and repository calls share the transaction handle.
+    the service owns the transaction boundary and repository calls share the transaction context.
   files:
     - internal/accounts/account.go
     - internal/accounts/repository.go
@@ -36,7 +36,7 @@ steps:
                 BalanceCents int64
         }
   - id: add-account-repository
-    title: Add the transaction-bound repository
+    title: Add the context-aware repository
     write:
       path: internal/accounts/repository.go
       language: go
@@ -56,35 +56,23 @@ steps:
         // ErrAccountNotFound reports that an account identifier does not exist.
         var ErrAccountNotFound = errors.New("account not found")
 
-        // Repository owns account persistence through one database handle.
+        // Repository resolves the database handle for each caller's context.
         type Repository struct {
-                db *gorm.DB
+                connections *database.Connections
         }
 
-        // NewRepository resolves the generated default database connection.
-        func NewRepository(connections *database.Connections) (*Repository, error) {
-                db, err := connections.Default()
-                if err != nil {
-                        return nil, err
-                }
-                return newRepository(db), nil
-        }
-
-        // newRepository keeps transaction-bound construction inside the package.
-        func newRepository(db *gorm.DB) *Repository {
-                return &Repository{db: db}
-        }
-
-        // WithTransaction gives the workflow a repository bound to one transaction handle.
-        func (repository *Repository) WithTransaction(ctx context.Context, callback func(*Repository) error) error {
-                return repository.db.WithContext(ctx).Transaction(func(transaction *gorm.DB) error {
-                        return callback(newRepository(transaction))
-                })
+        // NewRepository shares the App's connection registry with the transfer service.
+        func NewRepository(connections *database.Connections) *Repository {
+                return &Repository{connections: connections}
         }
 
         // AdjustBalance changes exactly one account balance.
         func (repository *Repository) AdjustBalance(ctx context.Context, id string, delta int64) error {
-                result := repository.db.WithContext(ctx).
+                db, err := repository.connections.For(ctx).Default()
+                if err != nil {
+                        return err
+                }
+                result := db.
                         Model(&Account{}).
                         Where("id = ?", id).
                         UpdateColumn("balance_cents", gorm.Expr("balance_cents + ?", delta))
@@ -108,16 +96,19 @@ steps:
         import (
                 "context"
                 "errors"
+
+                "example.com/transactioneval/internal/resources/database"
         )
 
         // Service owns account transfer policy.
         type Service struct {
+                connections *database.Connections
                 accounts *Repository
         }
 
         // NewService constructs the account service with its required repository.
-        func NewService(accounts *Repository) *Service {
-                return &Service{accounts: accounts}
+        func NewService(connections *database.Connections, accounts *Repository) *Service {
+                return &Service{connections: connections, accounts: accounts}
         }
 
         // Transfer moves a positive amount between two accounts atomically.
@@ -125,11 +116,11 @@ steps:
                 if amountCents <= 0 {
                         return errors.New("transfer amount must be positive")
                 }
-                return service.accounts.WithTransaction(ctx, func(accounts *Repository) error {
-                        if err := accounts.AdjustBalance(ctx, fromID, -amountCents); err != nil {
+                return service.connections.Transaction(ctx, func(txCtx context.Context) error {
+                        if err := service.accounts.AdjustBalance(txCtx, fromID, -amountCents); err != nil {
                                 return err
                         }
-                        return accounts.AdjustBalance(ctx, toID, amountCents)
+                        return service.accounts.AdjustBalance(txCtx, toID, amountCents)
                 })
         }
   - id: test-transfer-rollback
@@ -145,13 +136,14 @@ steps:
                 "context"
                 "testing"
 
-                "gorm.io/driver/sqlite"
+                "example.com/transactioneval/internal/resources/database"
                 "gorm.io/gorm"
         )
 
         // TestTransferCommitsOrRollsBack proves both writes share one transaction.
         func TestTransferCommitsOrRollsBack(t *testing.T) {
-                db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+                connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
+                db, err := connections.Default()
                 if err != nil {
                         t.Fatalf("open database: %v", err)
                 }
@@ -162,7 +154,7 @@ steps:
                         t.Fatalf("seed accounts: %v", err)
                 }
 
-                service := NewService(newRepository(db))
+                service := NewService(connections, NewRepository(connections))
                 if err := service.Transfer(context.Background(), "from", "to", 200); err != nil {
                         t.Fatalf("Transfer(): %v", err)
                 }

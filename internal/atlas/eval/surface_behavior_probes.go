@@ -1,12 +1,14 @@
 package eval
 
+import "strconv"
+
 const namedQueueBehaviorProbe = `package invoices
 
 import (
 	"context"
 	"testing"
 
-	"example.com/invoiceeval/internal/queues"
+	"example.com/invoiceeval/internal/resources/queues"
 	"github.com/goforj/queue"
 )
 
@@ -40,7 +42,7 @@ import (
 	"context"
 	"testing"
 
-	"example.com/invoiceeval/internal/caches"
+	"example.com/invoiceeval/internal/resources/caches"
 )
 
 // TestAtlasNamedCacheBehavior proves the boundary writes through the configured profiles cache.
@@ -54,7 +56,7 @@ func TestAtlasNamedCacheBehavior(t *testing.T) {
 	if err := NewProfileCache(manager).Store(context.Background(), "users:42", "Ada"); err != nil {
 		t.Fatalf("profiles.Store(): %v", err)
 	}
-	got, ok, err := manager.Profiles().GetString("users:42")
+	got, ok, err := manager.Profiles().GetString(t.Context(), "users:42")
 	if err != nil || !ok || got != "Ada" {
 		t.Fatalf("profiles cache = %q, %t, %v; want Ada, true, nil", got, ok, err)
 	}
@@ -69,7 +71,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"example.com/invoiceeval/internal/storages"
+	"example.com/invoiceeval/internal/resources/storages"
 )
 
 // TestAtlasNamedStorageBehavior proves the boundary writes avatar bytes through the configured avatars disk.
@@ -91,7 +93,7 @@ func TestAtlasNamedStorageBehavior(t *testing.T) {
 	if err := NewAvatarStorage(manager).Store(context.Background(), "users/42/avatar.txt", want); err != nil {
 		t.Fatalf("avatars.Store(): %v", err)
 	}
-	got, err := manager.Avatars().Get("users/42/avatar.txt")
+	got, err := manager.Avatars().Get(t.Context(), "users/42/avatar.txt")
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("avatars disk = %q, %v; want %q, nil", got, err, want)
 	}
@@ -104,7 +106,7 @@ import (
 	"context"
 	"testing"
 
-	"example.com/invoiceeval/internal/queues"
+	"example.com/invoiceeval/internal/resources/queues"
 )
 
 // TestAtlasReceiptJobBehavior proves typed receipt work reloads the requested invoice through the service.
@@ -182,7 +184,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"example.com/invoiceeval/internal/storages"
+	"example.com/invoiceeval/internal/resources/storages"
 )
 
 // TestAtlasAttachmentStorageBehavior proves the service persists and retrieves bytes through the named disk.
@@ -224,7 +226,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"example.com/invoiceeval/internal/storages"
+	"example.com/invoiceeval/internal/resources/storages"
 	"github.com/goforj/web/webtest"
 )
 
@@ -243,7 +245,7 @@ func TestAtlasAvatarRevalidationBehavior(t *testing.T) {
 			t.Errorf("manager.Close(): %v", err)
 		}
 	})
-	if err := manager.Avatars().Put("users/42/avatars/current.png", []byte("avatar")); err != nil {
+	if err := manager.Avatars().Put(t.Context(), "users/42/avatars/current.png", []byte("avatar")); err != nil {
 		t.Fatalf("store avatar: %v", err)
 	}
 	controller := NewController(NewService(manager.Avatars()))
@@ -326,13 +328,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/glebarez/sqlite"
+	"example.com/transactioneval/internal/resources/database"
 	"gorm.io/gorm"
 )
 
 // TestAtlasTransferTransactionBehavior proves debit and credit commit or roll back together.
 func TestAtlasTransferTransactionBehavior(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file::memory:?cache=shared"), &gorm.Config{})
+	connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
+	db, err := connections.Default()
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
@@ -342,26 +345,34 @@ func TestAtlasTransferTransactionBehavior(t *testing.T) {
 	if err := db.Create(&[]Account{{ID: "from", BalanceCents: 1000}, {ID: "to", BalanceCents: 250}}).Error; err != nil {
 		t.Fatalf("seed accounts: %v", err)
 	}
-	service := NewService(newRepository(db))
+	service := NewService(connections, NewRepository(connections))
 	if err := service.Transfer(context.Background(), "from", "to", 200); err != nil {
 		t.Fatalf("Transfer(): %v", err)
 	}
 	atlasAssertBalance(t, db, "from", 800)
 	atlasAssertBalance(t, db, "to", 450)
-	if err := service.Transfer(context.Background(), "from", "to", 0); err == nil {
-		t.Fatal("Transfer() accepted zero amount")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx context.Context
+		from, to string
+		amount int64
+	}{
+		{"canceled", ctx, "from", "to", 100},
+		{"zero", context.Background(), "from", "to", 0},
+		{"negative", context.Background(), "from", "to", -1},
+		{"missing destination", context.Background(), "from", "missing", 100},
+		{"missing source", context.Background(), "missing", "to", 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := service.Transfer(tc.ctx, tc.from, tc.to, tc.amount); err == nil {
+				t.Fatal("Transfer succeeded")
+			}
+			atlasAssertBalance(t, db, "from", 800)
+			atlasAssertBalance(t, db, "to", 450)
+		})
 	}
-	atlasAssertBalance(t, db, "from", 800)
-	atlasAssertBalance(t, db, "to", 450)
-	if err := service.Transfer(context.Background(), "from", "to", -100); err == nil {
-		t.Fatal("Transfer() accepted negative amount")
-	}
-	atlasAssertBalance(t, db, "from", 800)
-	atlasAssertBalance(t, db, "to", 450)
-	if err := service.Transfer(context.Background(), "from", "missing", 100); err == nil {
-		t.Fatal("Transfer() accepted a missing destination")
-	}
-	atlasAssertBalance(t, db, "from", 800)
 }
 
 // atlasAssertBalance reads durable state outside the transaction callback.
@@ -376,3 +387,69 @@ func atlasAssertBalance(t *testing.T, db *gorm.DB, id string, want int64) {
 	}
 }
 `
+
+// migrationRoundTrip grades the registered migration against durable SQLite schema changes.
+func migrationRoundTrip(filenameSuffix, setup, afterUp, afterDown string) commandContract {
+	body := `package migrations
+
+import (
+	"database/sql"
+	"strings"
+	"testing"
+
+	_ "github.com/glebarez/go-sqlite"
+	"github.com/goforj/goforj/schema"
+)
+
+// TestAtlasMigrationRoundTrip checks both directions through the compiled App catalog.
+func TestAtlasMigrationRoundTrip(t *testing.T) {
+	stream := registry["app/default"]
+	if stream == nil {
+		t.Fatal("missing app/default migration stream")
+	}
+	var target schema.Migration
+	for name, migration := range *stream {
+		if strings.HasSuffix(name, ` + strconv.Quote(filenameSuffix) + `) {
+			if target != nil {
+				t.Fatal("multiple matching migrations")
+			}
+			target = migration
+		}
+	}
+	if target == nil {
+		t.Fatal("migration missing from catalog")
+	}
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(` + strconv.Quote(setup) + `); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		direction func(*schema.Editor)
+		check     string
+	}{{target.Up, ` + strconv.Quote(afterUp) + `}, {target.Down, ` + strconv.Quote(afterDown) + `}} {
+		statements, err := schema.Statements("sqlite", step.direction)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, statement := range statements {
+			if _, err := db.Exec(statement); err != nil {
+				t.Fatalf("%s: %v", statement, err)
+			}
+		}
+		var ok bool
+		if err := db.QueryRow(step.check).Scan(&ok); err != nil || !ok {
+			t.Fatalf("%s: matched=%v err=%v", step.check, ok, err)
+		}
+	}
+}
+`
+	return commandContract{
+		id: "migration-round-trip", arguments: []string{"go", "test", "./migrations", "-run", "^TestAtlasMigrationRoundTrip$", "-count=1"},
+		supervisorFiles: []supervisorFile{{path: "migrations/atlas_eval_round_trip_test.go", body: body}},
+	}
+}

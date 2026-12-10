@@ -11,7 +11,7 @@ import (
     "time"
 
     "github.com/goforj/feature"
-    "example.com/invoiceeval/internal/features"
+    "example.com/invoiceeval/internal/resources/features"
 )
 
 // TestAtlasFeatureRolloutBehavior rejects unstable targeting and mixed request revisions.
