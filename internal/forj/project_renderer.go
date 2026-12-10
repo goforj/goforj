@@ -4085,6 +4085,10 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 		return err
 	}
 	newContent = formatted
+	if tmpl == "wire/inject_services_app.go.tmpl" {
+		// gofmt aligns a comment in an empty argument list with the closing parenthesis.
+		newContent = bytes.Replace(newContent, []byte("wire.NewSet(\n//"), []byte("wire.NewSet(\n\t//"), 1)
+	}
 	if p.inspection != nil {
 		p.inspection.record(destPath, tmpl, ownership, mode)
 	}

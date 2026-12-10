@@ -2041,7 +2041,7 @@ func TestAppServiceSetOwnership(t *testing.T) {
 					t.Fatal(err)
 				}
 				services := readPrimitiveRendererFile(t, owner)
-				if legacy && services != custom || !legacy && !strings.Contains(services, "var appSet = wire.NewSet(\n// Register App-owned dependencies here.\n)") {
+				if legacy && services != custom || !legacy && !strings.Contains(services, "var appSet = wire.NewSet(\n\t// Register App-owned dependencies here.\n)") {
 					t.Fatalf("unexpected app services:\n%s", services)
 				}
 				runtimeSet := readPrimitiveRendererFile(t, filepath.Join(app.WireDir, "inject_services.go"))
