@@ -186,7 +186,7 @@ func TestGeneratedAccessors(t *testing.T) {
 	if got := mgr.Critical().Driver(); got != "sync" {
 		t.Fatalf("Critical driver = %q, want %q", got, "sync")
 	}
-	if got := mgr.Instances()[1].queueName; got != "production-critical-jobs" {
+	if got := mgr.Instances()[1].QueueName; got != "production-critical-jobs" {
 		t.Fatalf("critical instance queue name = %q, want production-critical-jobs", got)
 	}
 	if _, err := mgr.Dispatch(context.Background(), queue.NewJob("jobs:smoke")); err != nil {

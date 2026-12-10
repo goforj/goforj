@@ -79,18 +79,18 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: templates/internal/lighthouse/ui/package-lock.json
+          cache-dependency-path: lighthouseui/frontend/package-lock.json
       - name: install Lighthouse dependencies
-        working-directory: templates/internal/lighthouse/ui
+        working-directory: lighthouseui/frontend
         run: npm ci --prefer-offline --no-audit
       - name: test Lighthouse navigation and capture links
-        working-directory: templates/internal/lighthouse/ui
+        working-directory: lighthouseui/frontend
         run: npm test
       - name: verify generated Lighthouse assets
-        working-directory: templates/internal/lighthouse/ui
+        working-directory: lighthouseui/frontend
         run: npm run build
       - name: check asset parity
-        run: git diff --exit-code -- templates/internal/lighthouse/ui/dist
+        run: git diff --exit-code -- lighthouseui/dist
 
   test:
     runs-on: ubuntu-latest

@@ -31,7 +31,7 @@ updates:
     directories:
       - /
       - /templates/demo/frontend
-      - /templates/internal/lighthouse/ui
+      - /lighthouseui/frontend
       - /templates/starter-kits/react/frontend
       - /templates/starter-kits/templ-htmx/frontend
       - /templates/starter-kits/vue/frontend

@@ -253,7 +253,18 @@ done < "$go_files_file"
     | grep -Ev '^$' \
     | grep -E '^(charm\.land|github\.com|go\.opentelemetry\.io|golang\.org/x|gorm\.io|gopkg\.in)/[A-Za-z0-9._/~+-]+(/[A-Za-z0-9._/~+-]+)*$' \
     | grep -Ev '^github\.com/goforj/goforj(/|$)'
-  echo "github.com/goforj/goforj/makecmd"
+  # Framework import paths also occur in telemetry scope strings. Select actual import lines.
+  while IFS= read -r path; do
+    awk '
+      /^[[:space:]]*import[[:space:]]*\(/ { imports = 1 }
+      /^[[:space:]]*\)/ { imports = 0 }
+      imports || /^[[:space:]]*import[[:space:]]+/ {
+        if (match($0, /"github\.com\/goforj\/goforj\/[^"]+"/)) {
+          print substr($0, RSTART + 1, RLENGTH - 2)
+        }
+      }
+    ' "$path"
+  done < "$go_files_file" | grep -v '/internal/'
   # The database generator selects the SQLite driver outside the embedded templates.
   echo "github.com/glebarez/sqlite"
   # Feature managers are generated from Go source templates outside the .tmpl inventory.

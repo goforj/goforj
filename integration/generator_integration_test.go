@@ -28,6 +28,7 @@ import (
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/fsouza/fake-gcs-server/fakestorage"
 	mysqlDriver "github.com/go-sql-driver/mysql"
+	"github.com/goforj/goforj/internal/coredeps"
 	"github.com/goforj/goforj/internal/generate"
 	"github.com/goftp/server"
 	"github.com/johannesboyne/gofakes3"
@@ -48,6 +49,7 @@ const cacheGeneratorIntegrationGoMod = `module example.com/cachegeneratorintegra
 go 1.26.0
 
 require (
+	github.com/goforj/goforj ` + coredeps.FrameworkModuleMinimum + `
 	github.com/klauspost/compress v1.20.5
 	golang.org/x/text v0.44.0
 	github.com/goforj/cache v0.6.0
@@ -71,6 +73,7 @@ const storageGeneratorIntegrationGoMod = `module example.com/storagegeneratorint
 go 1.26.0
 
 require (
+	github.com/goforj/goforj ` + coredeps.FrameworkModuleMinimum + `
 	github.com/klauspost/compress v1.20.5
 	github.com/goforj/env/v2 v2.6.1
 	golang.org/x/net v0.62.0

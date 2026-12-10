@@ -150,7 +150,7 @@ func (o eventObserver) BeginEvent(ctx context.Context, operation string, event e
 	if operation != "send" {
 		ctx = runtime.WithSource(ctx, runtime.SourceEvents)
 	}
-	if !o.inspects.TracingEnabled() {
+	if !o.inspects.TracingEnabledFor(runtime.SourceFromContext(ctx)) {
 		return ctx, nil
 	}
 	attributes := []attribute.KeyValue{attribute.String("messaging.system", string(event.Driver)), attribute.String("messaging.destination.name", event.Topic), attribute.String("messaging.operation.name", operation), attribute.String("messaging.operation.type", operation)}

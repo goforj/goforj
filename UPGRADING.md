@@ -12,6 +12,12 @@ When a release moves generated code into a framework package, remove each stock 
 
 Before rerendering a database-backed Project, inventory its SQL migrations, including App-owned edits and driver variants. Port each migration under its existing history name and retain the engines where that name was recorded. The [migration upgrade guide](docs/upgrades/migrations.md) shows how to translate DDL and backfills, preserve rollback behavior, and verify the result on fresh and previously migrated databases.
 
+### Lighthouse runtime
+
+Lighthouse now accepts loopback connections by default, including agent WebSockets. If you use remote agents, container port publishing, or a reverse proxy, set `LIGHTHOUSE_ALLOW_REMOTE=true` on the server and restart the App. See [Connect to Lighthouse](docs/upgrades/lighthouse-ui.md#connect-to-lighthouse).
+
+The framework now owns the console, dashboard, agent transport, resource commands and benchmarks. Before rendering an existing Project, archive `internal/lighthouse` and the obsolete jobs and scheduler files listed in the migration guide. The renderer reports any remaining paths so you can preserve local edits. To keep a custom dashboard, place its compiled files under `internal/http/lighthouse-ui` before rendering. See [Migrate the local Lighthouse package](docs/upgrades/lighthouse-ui.md#migrate-the-local-lighthouse-package).
+
 ### SQL query fingerprints
 
 Projects with database metrics can remove the stock fingerprint helpers and their tests. If App code calls the private classifiers in the generated database logger, migrate those calls before rendering. The [fingerprint migration guide](docs/upgrades/fingerprint.md) covers both changes.

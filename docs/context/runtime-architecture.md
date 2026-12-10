@@ -95,7 +95,7 @@ Important boundary:
 
 - `internal/schedules/scheduler.go` should stay focused on scheduler runtime/bootstrap concerns
 - domain-owned scheduled work should live on the owning types, not as thin `Scheduler.runX` wrappers
-- Lighthouse/operator translation for schedules belongs in `internal/schedules/lighthouse.go`, not in scheduler bootstrap code
+- the framework package `lighthouse/scheduleview` owns schedule commands and their console representation
 
 Recent concrete pattern:
 

@@ -12,45 +12,6 @@ import (
 	"github.com/goforj/goforj/project"
 )
 
-// TestLighthouseProjectConfigTemplatesUseSharedProjectModel verifies generated settings code depends on the canonical configuration package.
-func TestLighthouseProjectConfigTemplatesUseSharedProjectModel(t *testing.T) {
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("unable to resolve current file path")
-	}
-	templatesRoot := filepath.Join(filepath.Dir(currentFile), "..", "..", "templates")
-	files := map[string][]string{
-		filepath.Join("internal", "lighthouse", "project_config_patch.go.tmpl"): {
-			`import "github.com/goforj/goforj/project"`,
-			`*[]project.DevWatch`,
-			`*map[string]project.DevApp`,
-			`func applyDevConfigUpdate(`,
-			`current.Apps = *update.Apps`,
-			`func mergeLighthouseDevWatches(`,
-			`if existing.IsLegacy()`,
-		},
-		filepath.Join("internal", "lighthouse", "server.go.tmpl"): {
-			`"github.com/goforj/goforj/project"`,
-			`Dev          *devConfigUpdate`,
-			`Components   *project.Components`,
-			`applyDevConfigUpdate(&current.Dev, *payload.Dev)`,
-			`current.Render.Components = *payload.Components`,
-			`func loadProjectConfig() (*project.Config, error)`,
-		},
-	}
-	for name, snippets := range files {
-		content, err := os.ReadFile(filepath.Join(templatesRoot, name))
-		if err != nil {
-			t.Fatalf("read Lighthouse template %s: %v", name, err)
-		}
-		for _, snippet := range snippets {
-			if !strings.Contains(string(content), snippet) {
-				t.Fatalf("expected Lighthouse template %s to contain %q", name, snippet)
-			}
-		}
-	}
-}
-
 func TestAboutCommandTemplateIsWired(t *testing.T) {
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
@@ -428,13 +389,13 @@ func TestRunCommandTemplateUsesRuntimeHost(t *testing.T) {
 	source := string(content)
 
 	for _, snippet := range []string{
-		`runtime.NewRuntimeHost(runtimes...).Run(ctx)`,
-		`DisableMetricsEndpoint: true,`,
+		`runtime.NewRuntimeHost(c.runtimes...).Run(ctx)`,
+		`role.Hosted()`,
 		`type RunCmd struct {`,
 		`func NewRunCmd(`,
-		`httpRuntime *http.Runtime`,
-		`schedulerRuntime *schedules.Runtime`,
-		`jobsRuntime *jobs.Runtime`,
+		`httpRuntime hostedRuntime`,
+		`schedulerRuntime hostedRuntime`,
+		`jobsRuntime hostedRuntime`,
 	} {
 		if !strings.Contains(source, snippet) {
 			t.Fatalf("expected run_cmd template to contain %q", snippet)
