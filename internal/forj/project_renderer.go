@@ -796,7 +796,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/http/runtime_test.go.tmpl",
 				"internal/http/server_test.go.tmpl",
 				"internal/http/openapi.go.tmpl",
-				"internal/http/openapi.embed.tmpl",
 				"internal/http/openapi_test.go.tmpl",
 				"internal/http/readiness_checks.go.tmpl",
 				"internal/http/runtime.go.tmpl",
@@ -1487,6 +1486,9 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 	if err := p.validateAppLaunchers([]project.App{app}); err != nil {
 		return makeapp.RemoveResult{}, err
 	}
+	if err := p.validateAppOpenAPI(app); err != nil {
+		return makeapp.RemoveResult{}, err
+	}
 	beforeProjectComponents := project.ProjectComponents(p.config)
 	if err := p.validateRemoveAppTransition(app); err != nil {
 		return makeapp.RemoveResult{}, err
@@ -1527,10 +1529,14 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 			result.Removed = append(result.Removed, path)
 		}
 	}
-	for _, path := range []string{
-		projectlayout.Entrypoint(".", app),
-		projectlayout.RuntimeBinary(".", app),
-	} {
+	commandFiles := []string{projectlayout.Entrypoint(".", app), projectlayout.RuntimeBinary(".", app)}
+	dir := projectlayout.CommandDir(".", app)
+	if exists, err := p.workspace.exists(filepath.Join(dir, "openapi_gen.go")); err != nil {
+		return result, err
+	} else if exists {
+		commandFiles = append(commandFiles, filepath.Join(dir, "openapi_gen.go"), filepath.Join(dir, "openapi.json"))
+	}
+	for _, path := range commandFiles {
 		removed, err := p.workspace.removeFileIfExists(path)
 		if err != nil {
 			return result, err
@@ -2838,6 +2844,9 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 		return err
 	}
 	if _, err := p.workspace.removeFileIfExists(filepath.Join(projectlayout.AppDir(".", app), "event_commands.go")); err != nil {
+		return err
+	}
+	if err := p.renderAppOpenAPI(app); err != nil {
 		return err
 	}
 	if err := p.migrateFrontendDistPlaceholder(app); err != nil {

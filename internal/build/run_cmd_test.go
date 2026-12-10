@@ -11,8 +11,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/goforj/goforj/internal/apiindex"
 )
 
 func TestRunCmdRunArgsDefaultsToCurrentPackage(t *testing.T) {
@@ -66,7 +64,7 @@ func TestRunCmdCompileFailurePreventsStartAndAPIIndexPublication(t *testing.T) {
 	}
 
 	command := &RunCmd{Root: root}
-	_, err := runFinalAndPublishAPIIndex(root, Step{Name: "compile and start", Run: command.runBinary}, apiindex.Preparation{Candidate: pending})
+	_, err := runFinalAndPublishAPIIndex(root, Step{Name: "compile and start", Run: command.runBinary}, pending)
 	if err == nil || !strings.Contains(err.Error(), "compile app target") {
 		t.Fatalf("compile failure = %v, want preflight error", err)
 	}
@@ -114,7 +112,7 @@ func main() {
 	}
 	command := &RunCmd{Root: root}
 	t.Cleanup(func() { _ = command.terminateStartedProcess() })
-	status, err := command.runBinary(root, nil)
+	status, err := command.runBinary(root)
 	if err != nil {
 		t.Fatalf("start run command: %v", err)
 	}
@@ -169,7 +167,7 @@ func main() {
 	}
 	resultPath := filepath.Join(root, "run-result.txt")
 	command := &RunCmd{Root: root, Args: []string{resultPath, "hello", "portal"}}
-	if _, err := command.runBinary(root, nil); err != nil {
+	if _, err := command.runBinary(root); err != nil {
 		t.Fatalf("start compiled run binary: %v", err)
 	}
 	if err := command.waitForRunProcess(); err != nil {

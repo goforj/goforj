@@ -672,55 +672,6 @@ func main() {}
 	}
 }
 
-// TestCmdEmbedsPreparedOpenAPI verifies real Go builds pick up each candidate without writing it into the source tree.
-func TestCmdEmbedsPreparedOpenAPI(t *testing.T) {
-	root := t.TempDir()
-	files := map[string]string{
-		"go.mod": "module example.com/embedtest\n\ngo 1.24\n",
-		"cmd/app/main.go": `package main
-import ("os"; "example.com/embedtest/internal/http")
-func main() { _, _ = os.Stdout.Write(http.Spec) }`,
-		"internal/http/spec.go": `package http
-import _ "embed"
-//go:embed openapi.embed
-var Spec []byte`,
-		"internal/http/openapi.embed": "",
-	}
-	for name, content := range files {
-		path := filepath.Join(root, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// A contract can exceed the host's maximum size for a single command-line argument.
-	for _, title := range []string{strings.Repeat("a", 256*1024), "rebuilt"} {
-		spec := []byte(fmt.Sprintf(`{"openapi":"3.0.3","info":{"title":%q}}`, title))
-		cmd := NewCmd(logger.NewSilentLogger(), recordingAPIIndexPreparer{prepare: func(apiindex.Options) (apiindex.Preparation, error) { return apiindex.Preparation{OpenAPI: spec}, nil }})
-		cmd.Root = root
-		cmd.SkipWire = true
-		executable := filepath.Join(t.TempDir(), "app.exe")
-		cmd.Args = []string{"-o", executable}
-		if err := cmd.Run(); err != nil {
-			t.Fatal(err)
-		}
-		probe := exec.Command(executable)
-		probe.Dir = t.TempDir()
-		got, err := probe.Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, spec) {
-			t.Fatal("binary does not contain this build's contract")
-		}
-	}
-	if info, err := os.Stat(filepath.Join(root, "internal", "http", "openapi.embed")); err != nil || info.Size() != 0 {
-		t.Fatalf("source placeholder changed: %v", err)
-	}
-}
-
 func TestBuildArgsUseActiveConventionalTarget(t *testing.T) {
 	root := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(root, "cmd", "reporting"), 0o755); err != nil {

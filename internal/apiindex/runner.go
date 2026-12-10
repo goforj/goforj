@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/goforj/goforj/project"
@@ -51,7 +53,6 @@ type runReport struct {
 
 // preparedRun keeps a staged candidate and its report on the same preparation boundary.
 type preparedRun struct {
-	openAPI   []byte
 	candidate *preparedCandidate
 	report    runReport
 }
@@ -76,8 +77,6 @@ type Candidate interface {
 
 // Preparation keeps a staged candidate and its user-facing status together as one indexing outcome.
 type Preparation struct {
-	// OpenAPI holds the validated document for this build, including an unchanged generation.
-	OpenAPI []byte
 	// Candidate remains unpublished until the caller's surrounding operation succeeds.
 	Candidate Candidate
 	// Status summarizes analysis even when no candidate is needed or preparation fails.
@@ -117,7 +116,7 @@ func (r *Runner) Prepare(options Options) (Preparation, error) {
 		strict:    options.Strict,
 		buildTags: append([]string(nil), options.BuildTags...),
 	})
-	preparation := Preparation{Status: prepared.report.status(), OpenAPI: prepared.openAPI}
+	preparation := Preparation{Status: prepared.report.status()}
 	if prepared.candidate != nil {
 		preparation.Candidate = prepared.candidate
 	}
@@ -227,10 +226,7 @@ func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared 
 	if err != nil {
 		return preparedRun{report: runReport{appName: appName}}, err
 	}
-	before, err := readSnapshots(paths)
-	if err != nil {
-		return preparedRun{report: runReport{appName: paths.appName}}, err
-	}
+	prepared.report.appName = paths.appName
 	stagingDir, err := createStagingDir(paths)
 	if err != nil {
 		return preparedRun{report: runReport{appName: paths.appName}}, err
@@ -239,32 +235,62 @@ func (r *Runner) prepareDefaultPaths(paths paths, options runOptions) (prepared 
 		paths:       paths,
 		stagedPaths: stagedPaths(paths, stagingDir),
 		stagingDir:  stagingDir,
-		active:      before,
 		locks:       webindexArtifactLockCoordinator{},
 	}
-	if err := seedStagedArtifacts(paths, candidate.stagedPaths, before); err != nil {
-		return prepared, errors.Join(err, candidate.Discard())
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, candidate.Discard())
+		}
+	}()
+
+	// Serialize builds of this App while Go reads its file embed. Legacy Apps have no embed input.
+	cmdDir := filepath.Join(paths.root, "cmd", paths.appName)
+	if _, err := os.Stat(filepath.Join(cmdDir, "openapi_gen.go")); err == nil {
+		candidate.buildLock, err = candidate.locks.acquire(paths)
+		if err != nil {
+			return prepared, err
+		}
+	} else if !os.IsNotExist(err) {
+		return prepared, err
+	}
+	candidate.active, err = readSnapshots(paths)
+	if err != nil {
+		return prepared, err
+	}
+	if err := seedStagedArtifacts(paths, candidate.stagedPaths, candidate.active); err != nil {
+		return prepared, err
 	}
 	manifest, err := r.runIndex(candidate.stagedPaths, options)
 	prepared.report = reportFromManifest(paths.appName, outcomeChanged, manifest)
 	if err != nil {
-		return prepared, errors.Join(err, candidate.Discard())
+		return prepared, err
 	}
 	candidate.candidates, err = readValidatedSnapshots(candidate.stagedPaths)
 	if err != nil {
-		return prepared, errors.Join(err, candidate.Discard())
+		return prepared, err
 	}
-	prepared.openAPI = candidate.candidates.openAPI.content
-	if before.equal(candidate.candidates) {
-		prepared.report.outcome = outcomeUnchanged
-		unchanged, err := candidate.discardIfActiveUnchanged()
+	if candidate.buildLock != nil {
+		document := filepath.Join(cmdDir, "openapi.json")
+		current, err := readFileSnapshot(document)
+		if err == nil && !current.equal(candidate.candidates.openAPI) {
+			err = writeFileSnapshot(document, candidate.candidates.openAPI)
+		}
 		if err != nil {
 			return prepared, err
 		}
-		if unchanged {
-			return prepared, nil
+	}
+	if candidate.active.equal(candidate.candidates) {
+		prepared.report.outcome = outcomeUnchanged
+		if candidate.buildLock == nil {
+			unchanged, err := candidate.discardIfActiveUnchanged()
+			if err != nil {
+				return prepared, err
+			}
+			if unchanged {
+				return prepared, nil
+			}
+			prepared.report.outcome = outcomeChanged
 		}
-		prepared.report.outcome = outcomeChanged
 	}
 	candidate.report = prepared.report
 	prepared.candidate = candidate

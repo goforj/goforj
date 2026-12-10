@@ -73,9 +73,9 @@ func TestOpenAPISpecUsesAppDefaultPath(t *testing.T) {
 func TestOpenAPIEmbeddedSpecPrecedence(t *testing.T) {
 	t.Setenv("FORJ_APP", "app")
 	t.Setenv("API_OPENAPI_ENABLED", "true")
-	previous := compiledOpenAPI
-	t.Cleanup(func() { compiledOpenAPI = previous })
-	compiledOpenAPI = []byte(`{"paths":{"/compiled":{}}}`)
+	previous := EmbeddedOpenAPI
+	t.Cleanup(func() { EmbeddedOpenAPI = previous })
+	EmbeddedOpenAPI = []byte(`{"paths":{"/compiled":{}}}`)
 	root := t.TempDir()
 	useOpenAPITestWorkingDirectory(t, root)
 	writeOpenAPITestSpec(t, filepath.Join(root, "build", "openapi.json"), `{"paths":{"/stale":{}}}`)

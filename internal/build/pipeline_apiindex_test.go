@@ -122,7 +122,7 @@ func TestPipelineDiscardsParallelAPIIndexCandidateAfterAssetFailure(t *testing.T
 		return "", assetErr
 	}
 	finalCalled := false
-	err := pipeline.Run(root, "build", Step{Name: "final", Run: func(string, []string) (string, error) {
+	err := pipeline.Run(root, "build", Step{Name: "final", Run: func(string) (string, error) {
 		finalCalled = true
 		return "", nil
 	}}, RunOptions{SkipWire: true})
@@ -162,7 +162,7 @@ func TestPipelineRunDoesNotChangeProcessWorkingDirectory(t *testing.T) {
 	pipeline := NewPipeline(logger.NewSilentLogger(), preparer)
 	done := make(chan error, 1)
 	go func() {
-		done <- pipeline.Run(root, "test", Step{Name: "finish", Run: func(stepRoot string, _ []string) (string, error) {
+		done <- pipeline.Run(root, "test", Step{Name: "finish", Run: func(stepRoot string) (string, error) {
 			if stepRoot != root {
 				return "", errors.New("final step received the wrong project root")
 			}
@@ -200,7 +200,7 @@ func TestPipelinePreparationOnlyStopsBeforeIndexAndFinal(t *testing.T) {
 		indexed = true
 		return apiindex.Preparation{}, nil
 	}})
-	err := pipeline.Run(t.TempDir(), "build", Step{Name: "finish", Run: func(string, []string) (string, error) {
+	err := pipeline.Run(t.TempDir(), "build", Step{Name: "finish", Run: func(string) (string, error) {
 		finished = true
 		return "", nil
 	}}, RunOptions{PreparationOnly: true, SkipWire: true})
@@ -224,7 +224,7 @@ func TestPipelineSkipPreparationStartsFromStableSnapshot(t *testing.T) {
 		indexed = true
 		return apiindex.Preparation{Status: "indexed"}, nil
 	}})
-	err := pipeline.Run(root, "build", Step{Name: "finish", Run: func(string, []string) (string, error) {
+	err := pipeline.Run(root, "build", Step{Name: "finish", Run: func(string) (string, error) {
 		finished = true
 		return "", nil
 	}}, RunOptions{SkipPreparation: true})
@@ -318,7 +318,7 @@ func TestPipelineRunReportsCandidateDiscardFailures(t *testing.T) {
 			pipeline := NewPipeline(logger.NewSilentLogger(), preparer)
 			err := pipeline.Run(t.TempDir(), "test", Step{
 				Name: "final",
-				Run:  func(string, []string) (string, error) { return "finished", test.finalErr },
+				Run:  func(string) (string, error) { return "finished", test.finalErr },
 			}, RunOptions{SkipWire: true})
 
 			if !errors.Is(err, discardErr) {
@@ -355,11 +355,11 @@ func TestRunFinalAndPublishAPIIndexPublishesAfterSuccess(t *testing.T) {
 	}
 	status, err := runFinalAndPublishAPIIndex(t.TempDir(), Step{
 		Name: "go build",
-		Run: func(string, []string) (string, error) {
+		Run: func(string) (string, error) {
 			events = append(events, "final")
 			return "compiled", nil
 		},
-	}, apiindex.Preparation{Candidate: candidate})
+	}, candidate)
 	if err != nil {
 		t.Fatalf("run final step and publish: %v", err)
 	}
@@ -380,8 +380,8 @@ func TestRunFinalAndPublishAPIIndexReturnsPublicationFailure(t *testing.T) {
 	}
 	status, err := runFinalAndPublishAPIIndex(t.TempDir(), Step{
 		Name: "go build",
-		Run:  func(string, []string) (string, error) { return "compiled", nil },
-	}, apiindex.Preparation{Candidate: candidate})
+		Run:  func(string) (string, error) { return "compiled", nil },
+	}, candidate)
 	if !errors.Is(err, publishErr) {
 		t.Fatalf("publication error = %v, want %v", err, publishErr)
 	}

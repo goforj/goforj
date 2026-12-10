@@ -51,6 +51,9 @@ func (p *ProjectRenderer) validateAppComposition(apps []project.App) error {
 	}
 	defer root.Close()
 	for _, app := range apps {
+		if err := p.validateAppOpenAPI(app); err != nil {
+			return err
+		}
 		path := filepath.Join(projectlayout.AppDir(".", app), "make_commands.go")
 		if err := validateMakerGroupDestination(root, path); err != nil {
 			return p.workspace.logicalError(err)

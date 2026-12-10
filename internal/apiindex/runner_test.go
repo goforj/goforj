@@ -1,7 +1,6 @@
 package apiindex
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -195,13 +194,6 @@ func TestRunnerPrepareReturnsNilCandidateForUnchangedArtifacts(t *testing.T) {
 	}
 	if preparation.Candidate != nil {
 		t.Fatalf("Prepare() candidate = %T, want nil for unchanged artifacts", preparation.Candidate)
-	}
-	published, err := os.ReadFile(filepath.Join(root, "build", "customer-portal", "openapi.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !bytes.Equal(preparation.OpenAPI, published) {
-		t.Fatal("unchanged build lost the selected App's OpenAPI document")
 	}
 	if !strings.HasPrefix(preparation.Status, "app customer-portal, unchanged, ") {
 		t.Fatalf("unchanged preparation status = %q", preparation.Status)

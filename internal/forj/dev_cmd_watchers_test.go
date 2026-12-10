@@ -2359,7 +2359,7 @@ func main() { _, _ = frontend.ReadFile("frontend/dist/index.html") }
 		if phase == build.DevBuildPhasePrepare {
 			return result
 		}
-		result.err = pipeline.Run(root, "build", build.Step{Name: "go build", Run: func(stepRoot string, _ []string) (string, error) {
+		result.err = pipeline.Run(root, "build", build.Step{Name: "go build", Run: func(stepRoot string) (string, error) {
 			binary := filepath.Join(stepRoot, "bin", "app")
 			if err := os.MkdirAll(filepath.Dir(binary), 0o755); err != nil {
 				return "", err

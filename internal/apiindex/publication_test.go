@@ -782,3 +782,49 @@ func discardCandidate(t *testing.T, candidate *preparedCandidate) {
 		t.Errorf("discard API index candidate: %v", err)
 	}
 }
+
+// TestBuildPreparesEmbeddedDocument checks what a compiler sees before and after publication.
+func TestBuildPreparesEmbeddedDocument(t *testing.T) {
+	fixture := writeStagedFixture(t)
+	dir := filepath.Join(fixture.root, "cmd", "app")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "openapi_gen.go"), []byte("package main\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	document := filepath.Join(dir, "openapi.json")
+	runner := newTestRunner()
+	prepared, err := runner.Prepare(Options{Root: fixture.root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer prepared.Candidate.Discard()
+	embedded, err := os.ReadFile(document)
+	if err != nil || !json.Valid(embedded) {
+		t.Fatalf("invalid compiler input: %v", err)
+	}
+	assertArtifactContents(t, fixture.paths, fixture.previous)
+	if err := prepared.Candidate.Publish(); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepared.Candidate.Discard(); err != nil {
+		t.Fatal(err)
+	}
+	published, err := os.ReadFile(fixture.paths.openAPI)
+	if err != nil || string(embedded) != string(published) {
+		t.Fatalf("compiled and published documents differ: %v", err)
+	}
+
+	// Standalone indexing must also repair the compiler input when the published generation is unchanged.
+	if err := os.Remove(document); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runner.RunDefault(Options{Root: fixture.root}); err != nil {
+		t.Fatal(err)
+	}
+	repaired, err := os.ReadFile(document)
+	if err != nil || string(repaired) != string(published) {
+		t.Fatalf("compiler input was not restored: %v", err)
+	}
+}
