@@ -13,7 +13,7 @@ When a release moves generated code into a framework package, remove each stock 
 With the updated CLI, run these commands from the Project root. If your Project already uses a later framework version, skip the first command.
 
 ```sh
-go get github.com/goforj/goforj@v0.45.6-0.20261210061357-e1da84d20d55
+go get github.com/goforj/goforj@v0.45.6-0.20261210063934-45df52e7b41a
 forj render --only openapi
 forj build
 ```
