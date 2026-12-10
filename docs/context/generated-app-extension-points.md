@@ -20,6 +20,19 @@ Use the app’s route registration surfaces and generated controller wiring.
 
 If a route registration pattern should change for all apps, fix the template/framework source rather than only the rendered app.
 
+### Create JSON endpoints
+
+Declare writable fields beside the controller method with `github.com/goforj/validation/input`. Select fields on the model that `make:model` generated.
+
+```go
+var createPost = input.Define(func(p *Post, r *input.Rules) {
+	r.Field(&p.Title).NotBlank()
+	r.Field(&p.Body).NotBlank()
+})
+```
+
+Call `post, err := web.BindValid(ctx, createPost)` and return binding errors from the handler. Set server-owned values on the resulting post and pass it directly to `repo.Create(ctx.Context(), post)`. Each request gets a fresh model. Use a presence-aware update input when a partial update must distinguish omitted fields from explicit zero values.
+
 ## Commands
 
 Custom commands belong in the generated command surfaces, not ad hoc shell wrappers around the app.
