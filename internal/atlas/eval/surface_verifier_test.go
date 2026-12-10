@@ -335,10 +335,9 @@ func TestAdditionalAppConfigurationContractAcceptsPersistedAppAndRejectsWatcherO
 	}
 }
 
-// TestScheduleRegistrationDiscoveryAcceptsGeneratedWiring verifies schedule registration follows the concrete schedule constructor instead of a generated filename or handler spelling.
-func TestScheduleRegistrationDiscoveryAcceptsGeneratedWiring(t *testing.T) {
-	root := t.TempDir()
-	writeVerifierFile(t, root, "internal/invoices/reconcile_schedule.go", `package invoices
+// TestScheduleRegistrationDiscovery checks that the App registers a schedule constructor in either supported form.
+func TestScheduleRegistrationDiscovery(t *testing.T) {
+	const schedule = `package invoices
 import (
  "context"
  "time"
@@ -347,64 +346,37 @@ type ReconcileSchedule struct{}
 func NewReconcileSchedule() *ReconcileSchedule { return &ReconcileSchedule{} }
 func (*ReconcileSchedule) Interval() (time.Duration, error) { return time.Hour, nil }
 func (*ReconcileSchedule) Handle(context.Context) error { return nil }
-`)
-	writeVerifierFile(t, root, "app/wire/schedules.go", `package wire
+`
+	contract := promotedSourceContract(t, "add-schedule/v1", "schedule-registration")
+	for _, tc := range []struct {
+		name, path, source string
+		extraDeclaration   string
+		want               EndpointStatus
+	}{
+		{name: "wire provider", path: "app/wire/schedules.go", source: `package wire
 import "project/internal/invoices"
 var appScheduleSet = wire.NewSet(invoices.NewReconcileSchedule)
-`)
-	contract := promotedSourceContract(t, "add-schedule/v1", "schedule-registration")
-	if result := verifySurfaceSource(root, contract); result.Status != EndpointPassed {
-		t.Fatalf("golden registration result = %#v", result)
-	}
-}
-
-// TestScheduleRegistrationDiscoveryAcceptsAlternateAppSchedulesConstruction keeps direct collection construction compatible with generated Wire wiring.
-func TestScheduleRegistrationDiscoveryAcceptsAlternateAppSchedulesConstruction(t *testing.T) {
-	root := t.TempDir()
-	writeVerifierFile(t, root, "internal/invoices/reconcile_schedule.go", `package invoices
-import (
- "context"
- "time"
-)
-type ReconcileSchedule struct{}
-func NewReconcileSchedule() *ReconcileSchedule { return &ReconcileSchedule{} }
-func (*ReconcileSchedule) Interval() (time.Duration, error) { return time.Hour, nil }
-func (*ReconcileSchedule) Handle(context.Context) error { return nil }
-`)
-	writeVerifierFile(t, root, "app/recurring.go", `package app
+`, want: EndpointPassed},
+		{name: "app collection", path: "app/recurring.go", source: `package app
 import (
  "project/internal/invoices"
  "project/internal/schedules"
 )
 func buildSchedules() any { return schedules.NewAppSchedules(invoices.NewReconcileSchedule()) }
-`)
-	contract := promotedSourceContract(t, "add-schedule/v1", "schedule-registration")
-	if result := verifySurfaceSource(root, contract); result.Status != EndpointPassed {
-		t.Fatalf("alternate registration result = %#v", result)
-	}
-}
-
-// TestScheduleRegistrationDiscoveryRejectsUnrelatedConstructor prevents an arbitrary constructor from satisfying the schedule registration boundary.
-func TestScheduleRegistrationDiscoveryRejectsUnrelatedConstructor(t *testing.T) {
-	root := t.TempDir()
-	writeVerifierFile(t, root, "internal/invoices/reconcile_schedule.go", `package invoices
-import (
- "context"
- "time"
-)
-type ReconcileSchedule struct{}
-func NewReconcileSchedule() *ReconcileSchedule { return &ReconcileSchedule{} }
-func (*ReconcileSchedule) Interval() (time.Duration, error) { return time.Hour, nil }
-func (*ReconcileSchedule) Handle(context.Context) error { return nil }
-func NewUnrelated() any { return nil }
-`)
-	writeVerifierFile(t, root, "app/wire/schedules.go", `package wire
+`, want: EndpointPassed},
+		{name: "unrelated constructor", extraDeclaration: "func NewUnrelated() any { return nil }\n", path: "app/wire/schedules.go", source: `package wire
 import "project/internal/invoices"
 var appScheduleSet = wire.NewSet(invoices.NewUnrelated)
-`)
-	contract := promotedSourceContract(t, "add-schedule/v1", "schedule-registration")
-	if result := verifySurfaceSource(root, contract); result.Status != EndpointFailed {
-		t.Fatalf("mutant registration result = %#v, want failure", result)
+`, want: EndpointFailed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			writeVerifierFile(t, root, "internal/invoices/reconcile_schedule.go", schedule+tc.extraDeclaration)
+			writeVerifierFile(t, root, tc.path, tc.source)
+			if result := verifySurfaceSource(root, contract); result.Status != tc.want {
+				t.Fatalf("got %#v, want %s", result, tc.want)
+			}
+		})
 	}
 }
 

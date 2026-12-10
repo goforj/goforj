@@ -789,25 +789,18 @@ func (UserRepo) WithContext() UserRepo { return UserRepo{} }
 	}
 }
 
-// TestModelRelationshipContractRejectsWrongLocalKey ensures spacing tolerance does not weaken relationship direction or key identity.
-func TestModelRelationshipContractRejectsWrongLocalKey(t *testing.T) {
-	root := t.TempDir()
-	writeVerifierFile(t, root, ".db-relationships.yaml", "users:\n  - 1-many wrong -> posts:user_id\n")
+// TestModelRelationshipContractRejectsInvalidLocalKey keeps the verifier tied to the declared relationship key.
+func TestModelRelationshipContractRejectsInvalidLocalKey(t *testing.T) {
 	contract := promotedSourceContract(t, "model-relationships/v1", "relationship-contract")
-	result := verifySurfaceSource(root, contract)
-	if result.Status != EndpointFailed || !strings.Contains(result.Details, "1-many id -> posts:user_id") {
-		t.Fatalf("wrong local key result = %#v", result)
-	}
-}
-
-// TestModelRelationshipContractRejectsSplitLocalKey prevents formatting tolerance from joining malformed identifiers.
-func TestModelRelationshipContractRejectsSplitLocalKey(t *testing.T) {
-	root := t.TempDir()
-	writeVerifierFile(t, root, ".db-relationships.yaml", "users:\n  - 1-many i d -> posts:user_id\n")
-	contract := promotedSourceContract(t, "model-relationships/v1", "relationship-contract")
-	result := verifySurfaceSource(root, contract)
-	if result.Status != EndpointFailed || !strings.Contains(result.Details, "1-many id -> posts:user_id") {
-		t.Fatalf("split local key result = %#v", result)
+	for _, key := range []string{"wrong", "i d"} {
+		t.Run(key, func(t *testing.T) {
+			root := t.TempDir()
+			writeVerifierFile(t, root, ".db-relationships.yaml", "users:\n  - 1-many "+key+" -> posts:user_id\n")
+			result := verifySurfaceSource(root, contract)
+			if result.Status != EndpointFailed || !strings.Contains(result.Details, "1-many id -> posts:user_id") {
+				t.Fatalf("relationship result = %#v", result)
+			}
+		})
 	}
 }
 

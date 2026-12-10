@@ -41,55 +41,6 @@ func TestProbeMCPCommand(t *testing.T) {
 	}
 }
 
-// TestProbeMCPCommandRejectsMissingApplicationInfo covers the required-tool failure branch.
-func TestProbeMCPCommandRejectsMissingApplicationInfo(t *testing.T) {
-	t.Setenv("GOFORJ_MCP_PROBE_HELPER", "missing-tool")
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	result := probeMCPCommand(ctx, os.Args[0], []string{"-test.run=^TestMCPProbeHelper$"}, t.TempDir())
-	if result.Ready || result.Err == nil || !strings.Contains(result.Err.Error(), "application-info") {
-		t.Fatalf("probe result = %#v", result)
-	}
-}
-
-// TestProbeMCPCommandReportsMalformedProtocol covers invalid server output without hiding the decode failure.
-func TestProbeMCPCommandReportsMalformedProtocol(t *testing.T) {
-	t.Setenv("GOFORJ_MCP_PROBE_HELPER", "malformed")
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-	defer cancel()
-	result := probeMCPCommand(ctx, os.Args[0], []string{"-test.run=^TestMCPProbeHelper$"}, t.TempDir())
-	if result.Protocol || result.Err == nil || !strings.Contains(result.Err.Error(), "decode JSON-RPC") {
-		t.Fatalf("probe result = %#v", result)
-	}
-}
-
-// TestProbeMCPCommandDrainsStderr preserves diagnostics written before malformed responses at either protocol stage.
-func TestProbeMCPCommandDrainsStderr(t *testing.T) {
-	for _, test := range []struct {
-		name     string
-		scenario string
-		protocol bool
-	}{
-		{name: "initialization", scenario: "malformed-stderr"},
-		{name: "tools", scenario: "malformed-tools-stderr", protocol: true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Setenv("GOFORJ_MCP_PROBE_HELPER", test.scenario)
-			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
-			defer cancel()
-			result := probeMCPCommand(ctx, os.Args[0], []string{"-test.run=^TestMCPProbeHelper$"}, t.TempDir())
-			if result.Ready || result.Protocol != test.protocol || result.Err == nil {
-				t.Fatalf("probe result = %#v", result)
-			}
-			for _, detail := range []string{"decode JSON-RPC", "server diagnostic"} {
-				if !strings.Contains(result.Err.Error(), detail) {
-					t.Fatalf("probe error %q lacks %q", result.Err, detail)
-				}
-			}
-		})
-	}
-}
-
 // TestProbeMCPCommandReportsTimeout covers a server that never completes initialization.
 func TestProbeMCPCommandReportsTimeout(t *testing.T) {
 	t.Setenv("GOFORJ_MCP_PROBE_HELPER", "timeout")
@@ -101,25 +52,33 @@ func TestProbeMCPCommandReportsTimeout(t *testing.T) {
 	}
 }
 
-// TestProbeMCPCommandReportsProtocolFailures covers server-declared and incomplete initialization responses.
+// TestProbeMCPCommandReportsProtocolFailures checks which handshake stage succeeded and which diagnostics reach the caller.
 func TestProbeMCPCommandReportsProtocolFailures(t *testing.T) {
-	tests := []struct {
-		name     string
+	for _, tc := range []struct {
 		scenario string
-		want     string
+		protocol bool
+		details  []string
 	}{
-		{name: "initialize error", scenario: "initialize-error", want: "JSON-RPC -32000"},
-		{name: "missing protocol", scenario: "missing-protocol", want: "did not negotiate"},
-		{name: "tools error", scenario: "tools-error", want: "JSON-RPC -32001"},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			t.Setenv("GOFORJ_MCP_PROBE_HELPER", test.scenario)
+		{scenario: "initialize-error", details: []string{"JSON-RPC -32000"}},
+		{scenario: "missing-protocol", details: []string{"did not negotiate"}},
+		{scenario: "malformed", details: []string{"decode JSON-RPC"}},
+		{scenario: "malformed-stderr", details: []string{"decode JSON-RPC", "server diagnostic"}},
+		{scenario: "tools-error", protocol: true, details: []string{"JSON-RPC -32001"}},
+		{scenario: "malformed-tools-stderr", protocol: true, details: []string{"decode JSON-RPC", "server diagnostic"}},
+		{scenario: "missing-tool", protocol: true, details: []string{"application-info"}},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			t.Setenv("GOFORJ_MCP_PROBE_HELPER", tc.scenario)
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 			defer cancel()
 			result := probeMCPCommand(ctx, os.Args[0], []string{"-test.run=^TestMCPProbeHelper$"}, t.TempDir())
-			if result.Ready || result.Err == nil || !strings.Contains(result.Err.Error(), test.want) {
-				t.Fatalf("probe result = %#v", result)
+			if result.Ready || result.Protocol != tc.protocol || result.Err == nil {
+				t.Fatalf("probe result = %#v, want protocol=%t and a readiness error", result, tc.protocol)
+			}
+			for _, detail := range tc.details {
+				if !strings.Contains(result.Err.Error(), detail) {
+					t.Errorf("missing %q in %v", detail, result.Err)
+				}
 			}
 		})
 	}

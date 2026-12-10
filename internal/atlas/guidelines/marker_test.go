@@ -5,44 +5,28 @@ import (
 	"testing"
 )
 
-func TestMergeMarkerBlockAppendsWhenMissing(t *testing.T) {
-	got, err := UpdateMarkerBlock("# Notes\n", "generated", true)
-	want := "# Notes\n\n<!-- goforj-atlas:start -->\ngenerated\n<!-- goforj-atlas:end -->\n"
-	if err != nil || got != want {
-		t.Fatalf("unexpected merge:\n%s", got)
-	}
-}
-
-func TestMergeMarkerBlockReplacesExisting(t *testing.T) {
-	existing := "before\n\n<!-- goforj-atlas:start -->\nold\n<!-- goforj-atlas:end -->\n\nafter\n"
-	got, err := UpdateMarkerBlock(existing, "new", true)
-	want := "before\n\n<!-- goforj-atlas:start -->\nnew\n<!-- goforj-atlas:end -->\n\nafter\n"
-	if err != nil || got != want {
-		t.Fatalf("unexpected merge:\n%s", got)
-	}
-}
-
-func TestMergeMarkerBlockRemovesDuplicates(t *testing.T) {
-	existing := "<!-- goforj-atlas:start -->\nold\n<!-- goforj-atlas:end -->\n\nmiddle\n\n<!-- goforj-atlas:start -->\ndupe\n<!-- goforj-atlas:end -->\n"
-	got, err := UpdateMarkerBlock(existing, "new", true)
-	want := "<!-- goforj-atlas:start -->\nnew\n<!-- goforj-atlas:end -->\n\nmiddle\n"
-	if err != nil || got != want {
-		t.Fatalf("unexpected merge:\n%s", got)
-	}
-}
-
-func TestRemoveMarkerBlockPreservesUserContent(t *testing.T) {
-	existing := "# Local Rules\n\n<!-- goforj-atlas:start -->\nold\n<!-- goforj-atlas:end -->\n\nKeep me.\n"
-	got, err := UpdateMarkerBlock(existing, "", false)
-	if err != nil || got != "# Local Rules\n\nKeep me.\n" {
-		t.Fatalf("unexpected content after marker removal: %q", got)
-	}
-}
-
-func TestRemoveMarkerBlockReturnsEmptyForGeneratedOnlyFile(t *testing.T) {
-	existing := Block("generated") + "\n"
-	if got, err := UpdateMarkerBlock(existing, "", false); err != nil || got != "" {
-		t.Fatalf("expected empty content, got %q", got)
+// TestUpdateMarkerBlock checks the exact managed text and surrounding user instructions after each edit.
+func TestUpdateMarkerBlock(t *testing.T) {
+	const start, end = "<!-- goforj-atlas:start -->\n", "<!-- goforj-atlas:end -->\n"
+	const oldBlock, newBlock = start + "old\n" + end, start + "new\n" + end
+	for _, tc := range []struct {
+		name     string
+		existing string
+		selected bool
+		want     string
+	}{
+		{name: "append", existing: "# Notes\n", selected: true, want: "# Notes\n\n" + newBlock},
+		{name: "replace", existing: "before\n\n" + oldBlock + "\nafter\n", selected: true, want: "before\n\n" + newBlock + "\nafter\n"},
+		{name: "deduplicate", existing: oldBlock + "\nmiddle\n\n" + start + "dupe\n" + end, selected: true, want: newBlock + "\nmiddle\n"},
+		{name: "remove from user instructions", existing: "# Local Rules\n\n" + oldBlock + "\nKeep me.\n", want: "# Local Rules\n\nKeep me.\n"},
+		{name: "remove entire file", existing: Block("old") + "\n", want: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := UpdateMarkerBlock(tc.existing, "new", tc.selected)
+			if err != nil || got != tc.want {
+				t.Fatalf("got %q, %v, want %q", got, err, tc.want)
+			}
+		})
 	}
 }
 

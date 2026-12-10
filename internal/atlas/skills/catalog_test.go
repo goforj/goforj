@@ -1,14 +1,17 @@
 package skills
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/goforj/goforj/internal/atlas/project"
 )
 
-func TestCatalogContainsRequiredSkills(t *testing.T) {
+// TestCatalogContainsFoundationSkills covers the catalog entries outside the workflow section checks.
+func TestCatalogContainsFoundationSkills(t *testing.T) {
 	for _, name := range []string{
+		"goforj-feature-rollouts",
 		"goforj-app-architecture",
 		"goforj-app-registration",
 		"goforj-make-commands",
@@ -21,16 +24,6 @@ func TestCatalogContainsRequiredSkills(t *testing.T) {
 		"goforj-react-starter-kit",
 		"goforj-templ-htmx-starter-kit",
 		"goforj-testing-and-validation",
-		"goforj-add-http-route",
-		"goforj-add-app-command",
-		"goforj-add-job",
-		"goforj-add-schedule",
-		"goforj-add-event-workflow",
-		"goforj-add-data-resource",
-		"goforj-wire-repair",
-		"goforj-debug-runtime",
-		"goforj-multi-app-change",
-		"goforj-validate-change",
 	} {
 		if _, ok := ByName(name); !ok {
 			t.Fatalf("missing skill %s", name)
@@ -94,10 +87,11 @@ func TestWorkflowSkillQualitySections(t *testing.T) {
 			t.Fatalf("missing workflow skill %s", name)
 		}
 		content := skill.Content
-		assertWorkflowSkillContains(t, name, content, "Use this skill")
-		assertWorkflowSkillContains(t, name, content, "Atlas")
-		assertWorkflowSkillContains(t, name, content, "forj")
-		assertWorkflowSkillContains(t, name, content, "Verify")
+		for _, phrase := range []string{"Use this skill", "Atlas", "forj", "Verify"} {
+			if !strings.Contains(content, phrase) {
+				t.Errorf("%s missing %q", name, phrase)
+			}
+		}
 		if !strings.Contains(content, "Do not") && !strings.Contains(content, "should not") {
 			t.Fatalf("%s missing mistake guidance", name)
 		}
@@ -112,50 +106,38 @@ func TestRecommendedSkillsAreProjectTailored(t *testing.T) {
 		Apps:        []project.App{{Name: "app", Default: true}, {Name: "marketplace"}},
 	})
 	for _, want := range []string{"goforj-react-starter-kit", "goforj-add-http-route", "goforj-add-app-command", "goforj-add-job", "goforj-multi-app-change"} {
-		if !containsName(names, want) {
+		if !slices.Contains(names, want) {
 			t.Fatalf("recommended skills missing %s in %#v", want, names)
 		}
 	}
 	for _, notWant := range []string{"goforj-vue-starter-kit", "goforj-add-schedule"} {
-		if containsName(names, notWant) {
+		if slices.Contains(names, notWant) {
 			t.Fatalf("recommended skills should not include %s in %#v", notWant, names)
 		}
 	}
 }
 
-// assertWorkflowSkillContains checks that a generated skill teaches the expected workflow.
-func assertWorkflowSkillContains(t *testing.T, name string, content string, want string) {
-	t.Helper()
-	if !strings.Contains(content, want) {
-		t.Fatalf("%s missing %q in %q", name, want, content)
-	}
-}
-
-// containsName finds a named entry in the recommended skill list.
-func containsName(names []string, want string) bool {
-	for _, name := range names {
-		if name == want {
-			return true
-		}
-	}
-	return false
-}
-
-// TestCatalogSearchIsDiscoverableBeforeInstallation keeps selection guidance available without a search component or dependency.
-func TestCatalogSearchIsDiscoverableBeforeInstallation(t *testing.T) {
-	found := false
-	for _, skill := range Recommended(project.Project{Name: "catalog"}) {
-		if skill.Name != "goforj-catalog-search" {
-			continue
-		}
-		found = true
-		for _, phrase := range []string{"lexical", "authoritative source", "forj render", "tools/search-provision/main.go", "ProvisionForApp", "Index.Wait", "Outcome.State", "KeywordField", "Segment.Text", "make:search", "independently versioned", "SearchDefinitions", "generate --search", "searches.Manager"} {
-			if !strings.Contains(skill.Content, phrase) {
-				t.Errorf("search skill missing %q", phrase)
+// TestRecommendedLibraryGuidance checks the advice available before a Project chooses a library.
+func TestRecommendedLibraryGuidance(t *testing.T) {
+	recommended := Recommended(project.Project{Name: "demo"})
+	for _, tc := range []struct {
+		name    string
+		phrases []string
+	}{
+		{name: "goforj-catalog-search", phrases: []string{"lexical", "authoritative source", "forj render", "tools/search-provision/main.go", "ProvisionForApp", "Index.Wait", "Outcome.State", "KeywordField", "Segment.Text", "make:search", "independently versioned", "SearchDefinitions", "generate --search", "searches.Manager"}},
+		{name: "goforj-feature-rollouts", phrases: []string{"Authorize the tenant separately", "Ordinary For scopes", "flags.Snapshot()", "fallback", "forj render", "Plain configuration"}},
+		{name: "goforj-notification-delivery", phrases: []string{"mail", "events", "queue", "standard-library", "ErrOutcomeUnknown", "Fallback(primary, secondary)", "never proof", "no make:notification", "forj render"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			index := slices.IndexFunc(recommended, func(s Skill) bool { return s.Name == tc.name })
+			if index < 0 {
+				t.Fatal("skill unavailable before installation")
 			}
-		}
-	}
-	if !found {
-		t.Fatal("search skill unavailable before dependency installation")
+			for _, phrase := range tc.phrases {
+				if !strings.Contains(recommended[index].Content, phrase) {
+					t.Errorf("missing %q", phrase)
+				}
+			}
+		})
 	}
 }

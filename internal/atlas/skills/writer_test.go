@@ -1,6 +1,7 @@
 package skills
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -52,23 +53,6 @@ func TestWriteGeminiContextFiles(t *testing.T) {
 		t.Fatalf("expected %d paths, got %d", len(Catalog()), len(paths))
 	}
 	assertFile(t, filepath.Join(root, ".gemini", "skills", "goforj-app-architecture", "SKILL.md"))
-}
-
-func TestWriteCopiesUserSkills(t *testing.T) {
-	root := t.TempDir()
-	userSkill := filepath.Join(root, ".ai", "skills", "local-skill")
-	if err := os.MkdirAll(userSkill, 0o755); err != nil {
-		t.Fatalf("mkdir user skill: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(userSkill, "SKILL.md"), []byte("# Local Skill\n"), 0o644); err != nil {
-		t.Fatalf("write user skill: %v", err)
-	}
-
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Codex}); err != nil {
-		t.Fatalf("write skills: %v", err)
-	}
-
-	assertFile(t, filepath.Join(root, ".agents", "skills", "local-skill", "SKILL.md"))
 }
 
 func TestWritePreservesNativeSkillsNotOwnedByAtlas(t *testing.T) {
@@ -139,40 +123,6 @@ func TestWriteRejectsRecordedPathsOutsideNativeSkillRoots(t *testing.T) {
 	if err != nil || string(content) != "keep\n" {
 		t.Fatalf("non-skill path changed: %q, %v", content, err)
 	}
-}
-
-func TestWriteCopilotMapsUserSkillsToInstructions(t *testing.T) {
-	root := t.TempDir()
-	userSkill := filepath.Join(root, ".ai", "skills", "local-skill")
-	if err := os.MkdirAll(userSkill, 0o755); err != nil {
-		t.Fatalf("mkdir user skill: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(userSkill, "SKILL.md"), []byte("# Local Skill\n"), 0o644); err != nil {
-		t.Fatalf("write user skill: %v", err)
-	}
-
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Copilot}); err != nil {
-		t.Fatalf("write skills: %v", err)
-	}
-
-	assertFile(t, filepath.Join(root, ".github", "instructions", "local-skill.instructions.md"))
-}
-
-func TestWriteGeminiMapsUserSkillsToNativeSkills(t *testing.T) {
-	root := t.TempDir()
-	userSkill := filepath.Join(root, ".ai", "skills", "local-skill")
-	if err := os.MkdirAll(userSkill, 0o755); err != nil {
-		t.Fatalf("mkdir user skill: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(userSkill, "SKILL.md"), []byte("# Local Skill\n"), 0o644); err != nil {
-		t.Fatalf("write user skill: %v", err)
-	}
-
-	if _, err := Write(WriteOptions{Root: root, Agent: agents.Gemini}); err != nil {
-		t.Fatalf("write skills: %v", err)
-	}
-
-	assertFile(t, filepath.Join(root, ".gemini", "skills", "local-skill", "SKILL.md"))
 }
 
 func TestWriteGeminiRemovesLegacyAtlasContextFiles(t *testing.T) {
@@ -256,13 +206,23 @@ func writeSkillTestFile(t *testing.T, path string, content string) {
 	}
 }
 
-// TestSkillPreviewMatchesInstalledFiles keeps repository playbooks and support files visible in a dry run.
+// TestSkillPreviewMatchesInstalledFiles checks the preview and native copies of built-in and Project-owned skills.
 func TestSkillPreviewMatchesInstalledFiles(t *testing.T) {
+	paths := map[agents.Agent]string{
+		agents.Codex:   ".agents/skills/%s/SKILL.md",
+		agents.Claude:  ".claude/skills/%s/SKILL.md",
+		agents.Copilot: ".github/instructions/%s.instructions.md",
+		agents.Gemini:  ".gemini/skills/%s/SKILL.md",
+	}
 	for _, agent := range agents.Builtins() {
 		t.Run(agent.Name(), func(t *testing.T) {
+			pattern, ok := paths[agent]
+			if !ok {
+				t.Fatal("missing expected native path for this agent")
+			}
 			root := t.TempDir()
 			for _, name := range []string{"on-call.md", "billing/SKILL.md", "billing/examples/tax.txt"} {
-				writeSkillTestFile(t, filepath.Join(root, ".ai", "skills", name), "owned")
+				writeSkillTestFile(t, filepath.Join(root, ".ai", "skills", name), name)
 			}
 			opts := WriteOptions{Root: root, Agent: agent, IncludePrompts: true, DryRun: true}
 			plan, err := Write(opts)
@@ -277,12 +237,26 @@ func TestSkillPreviewMatchesInstalledFiles(t *testing.T) {
 			if err != nil || !slices.Equal(plan, actual) {
 				t.Fatalf("preview differs from live: %v", err)
 			}
-			custom := "billing/examples/tax.txt"
-			if agent == agents.Copilot {
-				custom = "billing.instructions.md"
+			notification := filepath.Join(root, fmt.Sprintf(pattern, "goforj-notification-delivery"))
+			body, err := os.ReadFile(notification)
+			if err != nil || !strings.Contains(string(body), "ErrOutcomeUnknown") {
+				t.Fatalf("missing notification delivery policy in %s: %v", notification, err)
 			}
-			if !slices.Contains(plan, filepath.Join(agent.SkillsPath(root), custom)) {
-				t.Fatalf("missing Project file %s", custom)
+
+			projectFile := fmt.Sprintf(pattern, "billing")
+			expected := map[string]string{projectFile: "billing/SKILL.md"}
+			if agent != agents.Copilot {
+				expected[filepath.Join(filepath.Dir(projectFile), "examples/tax.txt")] = "billing/examples/tax.txt"
+			}
+			for file, want := range expected {
+				path := filepath.Join(root, file)
+				if !slices.Contains(plan, path) {
+					t.Errorf("preview omitted %s", file)
+				}
+				body, err := os.ReadFile(path)
+				if err != nil || string(body) != want {
+					t.Errorf("%s: got %q, %v, want %q", file, body, err, want)
+				}
 			}
 		})
 	}

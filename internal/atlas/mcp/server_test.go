@@ -14,47 +14,80 @@ import (
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 )
 
-func TestApplicationInfo(t *testing.T) {
-	result, err := fixtureServer().applicationInfo(context.Background(), request(nil))
-	if err != nil {
-		t.Fatalf("application info failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"project":"demo"`) || !strings.Contains(text, `"docs_revision":"rev1"`) {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestProjectLayoutNamedApp(t *testing.T) {
-	result, err := fixtureServer().projectLayout(context.Background(), request(map[string]any{"app": "marketplace"}))
-	if err != nil {
-		t.Fatalf("project layout failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"entrypoint":"cmd/marketplace/main.go"`) {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestSearchDocsTool(t *testing.T) {
-	result, err := fixtureServer().searchDocs(context.Background(), request(map[string]any{"query": "make controller marketplace"}))
-	if err != nil {
-		t.Fatalf("search docs failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "Make Commands") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestRouteListUsesDefaultApp(t *testing.T) {
-	result, err := fixtureServer().routeList(context.Background(), request(nil))
-	if err != nil {
-		t.Fatalf("route list failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "GET /health") {
-		t.Fatalf("unexpected result %s", text)
+// TestRegisteredToolResults checks the published tool names, request arguments, and Project evidence returned to agents.
+func TestRegisteredToolResults(t *testing.T) {
+	server := New(fixtureServer())
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+		want []string
+	}{
+		{tool: "application-info", want: []string{`"project":"demo"`, `"docs_revision":"rev1"`}},
+		{tool: "project-layout", args: map[string]any{"app": "marketplace"}, want: []string{`"entrypoint":"cmd/marketplace/main.go"`}},
+		{tool: "search-docs", args: map[string]any{"query": "make controller marketplace"}, want: []string{"Make Commands"}},
+		{tool: "route-list", want: []string{"GET /health"}},
+		{tool: "get-absolute-url", args: map[string]any{"path": "/health"}, want: []string{"http://localhost:3000/health"}},
+		{tool: "browser-logs", args: map[string]any{"limit": 1}, want: []string{"hydrated"}},
+		{tool: "metrics-metadata", args: map[string]any{"app": "app", "runtime": "http"}, want: []string{"http_requests_total"}},
+		{
+			tool: "runtime-snapshot",
+			args: map[string]any{"app": "app", "runtime": "http", "path": "/health"},
+			want: []string{`"absolute_url":"http://localhost:3000/health"`, `"confidence":"high"`, `"GET /health"`, `"browser_logs"`, `"targets":["`},
+		},
+		{
+			tool: "debug-plan",
+			args: map[string]any{"app": "app", "runtime": "http", "path": "/health"},
+			want: []string{`"tool":"route-list"`, `"tool":"get-absolute-url"`, `"tool":"read-log-entries"`, `"confidence":"high"`},
+		},
+		{
+			tool: "workflow-plan",
+			args: map[string]any{"app": "marketplace", "task": "add checkout route"},
+			want: []string{`"workflow_id":"goforj-add-http-route"`, "forj marketplace make:controller"},
+		},
+		{tool: "registration-points", args: map[string]any{"app": "marketplace"}, want: []string{"app/marketplace/routes.go"}},
+		{tool: "validation-plan", args: map[string]any{"task": "add schedule"}, want: []string{"GOCACHE=/tmp/gocache", "schedule-list"}},
+		{tool: "wire-diagnostics", args: map[string]any{"output": "wire: no provider found for *users.Service"}, want: []string{"missing-provider"}},
+		{tool: "scenario-guide", args: map[string]any{"query": "job"}, want: []string{"scenarios/reports-generate-job.md"}},
+		{tool: "resource-inventory", want: []string{`"databases"`, `"routes"`, `"queues"`, `"frontend_kit":"vue"`}},
+		{
+			tool: "generated-file-policy",
+			args: map[string]any{"path": "app/wire/wire_gen.go"},
+			want: []string{`"classification":"generated"`, `"editable":false`, `"preferred_action":"regenerate"`},
+		},
+		{
+			tool: "command-advice",
+			args: map[string]any{"app": "marketplace", "task": "add background job", "resource": "sync-catalog"},
+			want: []string{"forj marketplace make:job sync-catalog"},
+		},
+		{
+			tool: "docs-section-pack",
+			args: map[string]any{"workflow_id": "goforj-add-http-route"},
+			want: []string{`"workflow_id":"goforj-add-http-route"`, "Where Routes Live", `"alignment"`},
+		},
+		{tool: "version-alignment", want: []string{`"project_goforj_version":"0.18.0"`, `"docs_version":"0.18.0"`, `"aligned":`}},
+		{tool: "workflow-scorecard", args: map[string]any{"capture_transcript": true}, want: []string{`"failed":0`, `"transcript"`}},
+	} {
+		t.Run(tc.tool, func(t *testing.T) {
+			tool := server.GetTool(tc.tool)
+			if tool == nil {
+				t.Fatalf("tool %q is not registered", tc.tool)
+			}
+			req := request(tc.args)
+			req.Params.Name = tc.tool
+			result, err := tool.Handler(t.Context(), req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if result.IsError {
+				t.Fatalf("tool returned an error: %v", result.Content)
+			}
+			text := resultText(t, result)
+			for _, want := range tc.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("missing %q in %s", want, text)
+				}
+			}
+		})
 	}
 }
 
@@ -81,59 +114,6 @@ func TestDatabaseQueryRejectsMutation(t *testing.T) {
 	}
 }
 
-func TestGetAbsoluteURL(t *testing.T) {
-	result, err := fixtureServer().getAbsoluteURL(context.Background(), request(map[string]any{
-		"path": "/health",
-	}))
-	if err != nil {
-		t.Fatalf("get absolute url failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "http://localhost:3000/health") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestBrowserLogsDoesNotRequireLighthouse(t *testing.T) {
-	result, err := fixtureServer().browserLogs(context.Background(), request(map[string]any{"limit": 1}))
-	if err != nil {
-		t.Fatalf("browser logs failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "hydrated") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestMetricsMetadata(t *testing.T) {
-	result, err := fixtureServer().metricsMetadata(context.Background(), request(map[string]any{
-		"app":     "app",
-		"runtime": "http",
-	}))
-	if err != nil {
-		t.Fatalf("metrics metadata failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "http_requests_total") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestRuntimeSnapshotFullEvidence(t *testing.T) {
-	result, err := fixtureServer().runtimeSnapshot(context.Background(), request(map[string]any{"app": "app", "runtime": "http", "path": "/health"}))
-	if err != nil {
-		t.Fatalf("runtime snapshot failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"absolute_url":"http://localhost:3000/health"`) ||
-		!strings.Contains(text, `"confidence":"high"`) ||
-		!strings.Contains(text, `"GET /health"`) ||
-		!strings.Contains(text, `"browser_logs"`) ||
-		!strings.Contains(text, `"targets":["`) {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
 func TestRuntimeSnapshotPartialEvidenceDoesNotInventFacts(t *testing.T) {
 	server := fixtureServer()
 	server.Inventory.Routes = nil
@@ -148,100 +128,6 @@ func TestRuntimeSnapshotPartialEvidenceDoesNotInventFacts(t *testing.T) {
 		!strings.Contains(text, "absolute-url") ||
 		!strings.Contains(text, "routes") ||
 		strings.Contains(text, "localhost:3000") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestDebugPlanUsesRuntimeEvidence(t *testing.T) {
-	result, err := fixtureServer().debugPlan(context.Background(), request(map[string]any{"app": "app", "runtime": "http", "path": "/health"}))
-	if err != nil {
-		t.Fatalf("debug plan failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"tool":"route-list"`) ||
-		!strings.Contains(text, `"tool":"get-absolute-url"`) ||
-		!strings.Contains(text, `"tool":"read-log-entries"`) ||
-		!strings.Contains(text, `"confidence":"high"`) {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestWorkflowPlanNamedApp(t *testing.T) {
-	result, err := fixtureServer().workflowPlan(context.Background(), request(map[string]any{
-		"app":  "marketplace",
-		"task": "add checkout route",
-	}))
-	if err != nil {
-		t.Fatalf("workflow plan failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"workflow_id":"goforj-add-http-route"`) || !strings.Contains(text, "forj marketplace make:controller") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestRegistrationPoints(t *testing.T) {
-	result, err := fixtureServer().registrationPoints(context.Background(), request(map[string]any{"app": "marketplace"}))
-	if err != nil {
-		t.Fatalf("registration points failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "app/marketplace/routes.go") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestValidationPlan(t *testing.T) {
-	result, err := fixtureServer().validationPlan(context.Background(), request(map[string]any{"task": "add schedule"}))
-	if err != nil {
-		t.Fatalf("validation plan failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "GOCACHE=/tmp/gocache") || !strings.Contains(text, "schedule-list") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestWireDiagnostics(t *testing.T) {
-	result, err := fixtureServer().wireDiagnostics(context.Background(), request(map[string]any{"output": "wire: no provider found for *users.Service"}))
-	if err != nil {
-		t.Fatalf("wire diagnostics failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "missing-provider") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestScenarioGuide(t *testing.T) {
-	result, err := fixtureServer().scenarioGuide(context.Background(), request(map[string]any{"query": "job"}))
-	if err != nil {
-		t.Fatalf("scenario guide failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "scenarios/reports-generate-job.md") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestResourceInventory(t *testing.T) {
-	result, err := fixtureServer().resourceInventory(context.Background(), request(nil))
-	if err != nil {
-		t.Fatalf("resource inventory failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"databases"`) || !strings.Contains(text, `"routes"`) || !strings.Contains(text, `"queues"`) || !strings.Contains(text, `"frontend_kit":"vue"`) {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestGeneratedFilePolicy(t *testing.T) {
-	result, err := fixtureServer().generatedFilePolicy(context.Background(), request(map[string]any{"path": "app/wire/wire_gen.go"}))
-	if err != nil {
-		t.Fatalf("generated file policy failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"classification":"generated"`) || !strings.Contains(text, `"editable":false`) || !strings.Contains(text, `"preferred_action":"regenerate"`) {
 		t.Fatalf("unexpected result %s", text)
 	}
 }
@@ -268,54 +154,6 @@ func TestGeneratedFilePolicyUsesProjectOwnershipOverrides(t *testing.T) {
 	}
 	text := resultText(t, result)
 	if !strings.Contains(text, `"classification":"generated-docs"`) || !strings.Contains(text, `"matched_rule":"docs/generated/**"`) || !strings.Contains(text, `"change_through":"forj docs:generate"`) {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestCommandAdvice(t *testing.T) {
-	result, err := fixtureServer().commandAdvice(context.Background(), request(map[string]any{
-		"app":      "marketplace",
-		"task":     "add background job",
-		"resource": "sync-catalog",
-	}))
-	if err != nil {
-		t.Fatalf("command advice failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, "forj marketplace make:job sync-catalog") {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestDocsSectionPack(t *testing.T) {
-	result, err := fixtureServer().docsSectionPack(context.Background(), request(map[string]any{"workflow_id": "goforj-add-http-route"}))
-	if err != nil {
-		t.Fatalf("docs section pack failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"workflow_id":"goforj-add-http-route"`) || !strings.Contains(text, "Where Routes Live") || !strings.Contains(text, `"alignment"`) {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestVersionAlignment(t *testing.T) {
-	result, err := fixtureServer().versionAlignment(context.Background(), request(nil))
-	if err != nil {
-		t.Fatalf("version alignment failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"project_goforj_version":"0.18.0"`) || !strings.Contains(text, `"docs_version":"0.18.0"`) || !strings.Contains(text, `"aligned":`) {
-		t.Fatalf("unexpected result %s", text)
-	}
-}
-
-func TestWorkflowScorecard(t *testing.T) {
-	result, err := fixtureServer().workflowScorecard(context.Background(), request(map[string]any{"capture_transcript": true}))
-	if err != nil {
-		t.Fatalf("workflow scorecard failed: %v", err)
-	}
-	text := resultText(t, result)
-	if !strings.Contains(text, `"failed":0`) || !strings.Contains(text, `"transcript"`) {
 		t.Fatalf("unexpected result %s", text)
 	}
 }
