@@ -279,7 +279,7 @@ func promotedSurfaceContracts() []surfaceContract {
 		},
 		{
 			id:             "create-additional-app/v1",
-			allowedChanges: generatedEnvironmentChanges(".env.local", ".goforj.yml", "Dockerfile", "Makefile", "app/statuspage/**", "cmd/statuspage/**", "internal/runtime/apps.go", "internal/runtime/apps_test.go"),
+			allowedChanges: generatedEnvironmentChanges(".env.local", ".goforj.yml", "Dockerfile", "Makefile", "app/statuspage/**", "cmd/statuspage/**", "internal/testing/statuspage/app_generated.go", "internal/testing/statuspage/health_generated_test.go", "internal/runtime/apps.go", "internal/runtime/apps_test.go"),
 			sources: []sourceContract{
 				{id: "statuspage-project-config", paths: []string{".goforj.yml"}, appConfiguration: &appConfigurationContract{name: "statuspage", requiredComponents: []string{"web_api"}}},
 				{id: "statuspage-entrypoint", paths: []string{"cmd/statuspage/main.go"}, declarations: []declarationContract{{name: "main", selectorCalls: []string{"LaunchApplication"}}}},

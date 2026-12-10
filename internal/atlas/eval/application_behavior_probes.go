@@ -545,7 +545,7 @@ func TestAtlasEventFollowupJobBehavior(t *testing.T) {
 	}
 	runtimeQueue := manager.Default()
 	t.Cleanup(func() { _ = runtimeQueue.Shutdown(context.Background()) })
-	disk, err := storage.Build(memorystorage.Config{})
+	disk, err := storage.Build(ctx, memorystorage.Config{})
 	if err != nil {
 		t.Fatalf("storage.Build(): %v", err)
 	}
@@ -639,7 +639,7 @@ func TestAtlasResilientJobBehavior(t *testing.T) {
 	}
 	runtimeQueue := manager.Default()
 	t.Cleanup(func() { _ = runtimeQueue.Shutdown(context.Background()) })
-	disk, err := storage.Build(memorystorage.Config{})
+	disk, err := storage.Build(ctx, memorystorage.Config{})
 	if err != nil {
 		t.Fatalf("storage.Build(): %v", err)
 	}
