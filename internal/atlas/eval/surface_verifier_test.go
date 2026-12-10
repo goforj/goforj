@@ -732,14 +732,14 @@ func NewAttachmentService(manager *storages.Manager) *AttachmentService {
 }
 
 func (service *AttachmentService) Store(ctx context.Context, path string, body []byte) (Attachment, error) {
-	if err := service.manager.Attachments().WithContext(ctx).Put(path, body); err != nil {
+	if err := service.manager.Attachments().Put(ctx, path, body); err != nil {
 		return Attachment{}, err
 	}
 	return Attachment{Path: path}, nil
 }
 
 func (service *AttachmentService) Read(ctx context.Context, path string) ([]byte, error) {
-	return service.manager.Attachments().WithContext(ctx).Get(path)
+	return service.manager.Attachments().Get(ctx, path)
 }
 `
 	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
@@ -781,14 +781,14 @@ func NewAttachmentService(manager *storages.Manager) *AttachmentService {
 }
 
 func (service *AttachmentService) Store(ctx context.Context, path string, body []byte) (Attachment, error) {
-	if err := service.disk.WithContext(ctx).Put(path, body); err != nil {
+	if err := service.disk.Put(ctx, path, body); err != nil {
 		return Attachment{}, err
 	}
 	return Attachment{Path: path}, nil
 }
 
 func (service *AttachmentService) Read(ctx context.Context, path string) ([]byte, error) {
-	return service.disk.WithContext(ctx).Get(path)
+	return service.disk.Get(ctx, path)
 }
 `
 	if err := os.WriteFile(path, []byte(constructorResolved), 0o600); err != nil {
@@ -804,7 +804,7 @@ func TestApplicationBehaviorProbesExerciseDisclosedWorkflows(t *testing.T) {
 	if strings.Contains(lifecycleReadinessBehaviorProbe, `"readiness"`) || !strings.Contains(lifecycleReadinessBehaviorProbe, "lifecycle.Start(ctx)") || !strings.Contains(lifecycleReadinessBehaviorProbe, "errors.Is(err, failure)") {
 		t.Fatalf("lifecycle probe must execute the registered hook without a reserved fixture ID:\n%s", lifecycleReadinessBehaviorProbe)
 	}
-	if strings.Contains(domainEventBehaviorProbe, ".Publish(") || strings.Contains(domainEventBehaviorProbe, "NewSubscribers(") || !strings.Contains(domainEventBehaviorProbe, "events.Subscribe(ctx, handler)") || !strings.Contains(domainEventBehaviorProbe, "events.WithContext(ctx)") || !strings.Contains(domainEventBehaviorProbe, "service.Create(") {
+	if strings.Contains(domainEventBehaviorProbe, ".Publish(") || strings.Contains(domainEventBehaviorProbe, "NewSubscribers(") || !strings.Contains(domainEventBehaviorProbe, "bus.Subscribe(ctx,") || !strings.Contains(domainEventBehaviorProbe, "service.Create(") {
 		t.Fatalf("event probe must observe typed publication without prescribing the candidate's handler constructor:\n%s", domainEventBehaviorProbe)
 	}
 	if strings.Contains(receiptMailBehaviorProbe, "receiptContent(") || !strings.Contains(receiptMailBehaviorProbe, "delivery.To[0].Email != recipient") || !strings.Contains(receiptMailBehaviorProbe, `strings.Contains(delivery.Subject, "invoice-42")`) || !strings.Contains(receiptMailBehaviorProbe, `strings.Contains(delivery.Text, "125.00")`) {
@@ -813,7 +813,7 @@ func TestApplicationBehaviorProbesExerciseDisclosedWorkflows(t *testing.T) {
 	if strings.Contains(jsonAPIFeatureBehaviorProbe, "ada@example.test") || strings.Contains(jsonAPIFeatureBehaviorProbe, "user.Email !=") || strings.Contains(jsonAPIFeatureBehaviorProbe, ".Show(") || !strings.Contains(jsonAPIFeatureBehaviorProbe, "route.Handler()") || !strings.Contains(jsonAPIFeatureBehaviorProbe, `user.ID != "42"`) {
 		t.Fatalf("JSON API probe must verify HTTP behavior through the registered route without pinning a handler name or undocumented fixture email:\n%s", jsonAPIFeatureBehaviorProbe)
 	}
-	if strings.Contains(uploadWorkflowBehaviorProbe, "memorystorage") || !strings.Contains(uploadWorkflowBehaviorProbe, "disk.putContext != ctx") || !strings.Contains(uploadWorkflowBehaviorProbe, "manager.WithObserver(storages.ObserverFunc") || !strings.Contains(uploadWorkflowBehaviorProbe, "manager.Uploads().Get(upload.Path)") || !strings.Contains(uploadWorkflowBehaviorProbe, "managerPutContext != ctx") || !strings.Contains(uploadWorkflowBehaviorProbe, "nested/../../hello.txt") || !strings.Contains(uploadWorkflowBehaviorProbe, "reflect.ValueOf(NewService)") {
+	if strings.Contains(uploadWorkflowBehaviorProbe, "memorystorage") || !strings.Contains(uploadWorkflowBehaviorProbe, "disk.putContext != ctx") || !strings.Contains(uploadWorkflowBehaviorProbe, "manager.WithObserver(storages.ObserverFunc") || !strings.Contains(uploadWorkflowBehaviorProbe, "manager.Uploads().Get(ctx, upload.Path)") || !strings.Contains(uploadWorkflowBehaviorProbe, "managerPutContext != ctx") || !strings.Contains(uploadWorkflowBehaviorProbe, "nested/../../hello.txt") || !strings.Contains(uploadWorkflowBehaviorProbe, "reflect.ValueOf(NewService)") {
 		t.Fatalf("upload probe must verify context-bound traversal-safe behavior across supported storage injection shapes:\n%s", uploadWorkflowBehaviorProbe)
 	}
 

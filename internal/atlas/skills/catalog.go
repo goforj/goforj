@@ -467,6 +467,8 @@ Prefer make commands for generated artifacts:
 - 'forj make:model <table> --package <package>'
 - 'forj make:migration <name>'
 
+Read the configured managers under 'internal/resources/'. Pass the caller context to operations such as 'disk.Put(ctx, path, body)' and 'profiles.GetString(ctx, key)'.
+
 Generated repositories resolve 'db.For(ctx).Default()' for each operation. Coordinate writes across repositories with 'db.Transaction(ctx, func(txCtx context.Context) error { ... })' and pass txCtx to every participating repository call.
 
 The model generator derives fields from an existing table and reads supported relationship declarations from '.db-relationships.yaml'. Inspect the actual schema first, use the relationship config for generated fields, then keep relationship loading and repository query policy in App-owned repository code.

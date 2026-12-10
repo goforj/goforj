@@ -516,8 +516,8 @@ func TestNamedResourceProbesRetainBehaviorMutants(t *testing.T) {
 		mustRetain []string
 	}{
 		"queue job type": {body: namedQueueBehaviorProbe, mustRetain: []string{"manager.Register(\"reports:generate\"", "Dispatch(context.Background(), \"inv-42\")"}},
-		"cache key":      {body: namedCacheBehaviorProbe, mustRetain: []string{"Store(context.Background(), \"users:42\", \"Ada\")", "GetString(\"users:42\")"}},
-		"storage path":   {body: namedStorageBehaviorProbe, mustRetain: []string{"Store(context.Background(), \"users/42/avatar.txt\"", "Get(\"users/42/avatar.txt\")"}},
+		"cache key":      {body: namedCacheBehaviorProbe, mustRetain: []string{"Store(context.Background(), \"users:42\", \"Ada\")", "GetString(t.Context(), \"users:42\")"}},
+		"storage path":   {body: namedStorageBehaviorProbe, mustRetain: []string{"Store(context.Background(), \"users/42/avatar.txt\"", "Get(t.Context(), \"users/42/avatar.txt\")"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, required := range probe.mustRetain {
@@ -962,10 +962,9 @@ type Storage struct{}
 type Service struct{ storage Storage }
 type Controller struct{ service *Service }
 type Context struct{}
-func (Storage) WithContext(context.Context) Storage { return Storage{} }
-func (Storage) Get(string) ([]byte, error) { return nil, nil }
+func (Storage) Get(context.Context, string) ([]byte, error) { return nil, nil }
 func (service *Service) Find(ctx context.Context, id string) (Image, error) {
-	_, _ = service.storage.WithContext(ctx).Get(id)
+	_, _ = service.storage.Get(ctx, id)
 	return Image{Digest: id}, nil
 }
 func (Context) Header(string) string { return "" }

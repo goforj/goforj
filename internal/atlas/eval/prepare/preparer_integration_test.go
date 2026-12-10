@@ -602,8 +602,8 @@ func TestAddNamedCacheVerifierCalibration(t *testing.T) {
 		mutant:     "manager.Default()",
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/invoices/profile_cache.go",
-			old:        "SetString(key, value, 0)",
-			mutant:     `SetString("wrong:"+key, value, 0)`,
+			old:        "SetString(ctx, key, value, 0)",
+			mutant:     `SetString(ctx, "wrong:"+key, value, 0)`,
 			wantFailed: "named-cache-behavior",
 		},
 		disconnectedProvider: "invoices.NewService",
@@ -621,8 +621,8 @@ func TestAddNamedStorageVerifierCalibration(t *testing.T) {
 		mutant:     "manager.Default()",
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/invoices/avatar_storage.go",
-			old:        "Put(path, body)",
-			mutant:     `Put("wrong/"+path, body)`,
+			old:        "Put(ctx, path, body)",
+			mutant:     `Put(ctx, "wrong/"+path, body)`,
 			wantFailed: "named-storage-behavior",
 		},
 		disconnectedProvider: "invoices.NewService",

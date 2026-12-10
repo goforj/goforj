@@ -56,7 +56,7 @@ func TestAtlasNamedCacheBehavior(t *testing.T) {
 	if err := NewProfileCache(manager).Store(context.Background(), "users:42", "Ada"); err != nil {
 		t.Fatalf("profiles.Store(): %v", err)
 	}
-	got, ok, err := manager.Profiles().GetString("users:42")
+	got, ok, err := manager.Profiles().GetString(t.Context(), "users:42")
 	if err != nil || !ok || got != "Ada" {
 		t.Fatalf("profiles cache = %q, %t, %v; want Ada, true, nil", got, ok, err)
 	}
@@ -93,7 +93,7 @@ func TestAtlasNamedStorageBehavior(t *testing.T) {
 	if err := NewAvatarStorage(manager).Store(context.Background(), "users/42/avatar.txt", want); err != nil {
 		t.Fatalf("avatars.Store(): %v", err)
 	}
-	got, err := manager.Avatars().Get("users/42/avatar.txt")
+	got, err := manager.Avatars().Get(t.Context(), "users/42/avatar.txt")
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("avatars disk = %q, %v; want %q, nil", got, err, want)
 	}
@@ -245,7 +245,7 @@ func TestAtlasAvatarRevalidationBehavior(t *testing.T) {
 			t.Errorf("manager.Close(): %v", err)
 		}
 	})
-	if err := manager.Avatars().Put("users/42/avatars/current.png", []byte("avatar")); err != nil {
+	if err := manager.Avatars().Put(t.Context(), "users/42/avatars/current.png", []byte("avatar")); err != nil {
 		t.Fatalf("store avatar: %v", err)
 	}
 	controller := NewController(NewService(manager.Avatars()))
