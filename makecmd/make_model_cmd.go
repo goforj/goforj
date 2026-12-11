@@ -23,7 +23,7 @@ import (
 	"goforj.dev/str/v3"
 	"gopkg.in/yaml.v3"
 
-	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/dbscaffold"
 	"goforj.dev/makecmd/internal/maker"
 )
 
@@ -250,7 +250,7 @@ func (c *ModelCmd) run() (bool, string, error) {
 			return false, "", err
 		}
 	} else {
-		scoped, err := projectlayout.HasScopedDatabase(".")
+		scoped, err := dbscaffold.HasScopedConnections(".")
 		if err != nil && !os.IsNotExist(err) {
 			return false, "", fmt.Errorf("inspect database scaffold: %w", err)
 		}

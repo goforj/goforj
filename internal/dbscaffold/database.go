@@ -1,4 +1,5 @@
-package projectlayout
+// Package dbscaffold lets generators and App commands inspect database capabilities without importing project templates.
+package dbscaffold
 
 import (
 	"go/ast"
@@ -7,9 +8,9 @@ import (
 	"path/filepath"
 )
 
-// HasScopedDatabase reports whether the installed database scaffold declares transaction-aware accessors.
+// HasScopedConnections reports whether the installed database scaffold declares transaction-aware accessors.
 // A missing scaffold returns a filesystem error so callers can distinguish a fresh Project.
-func HasScopedDatabase(root string) (bool, error) {
+func HasScopedConnections(root string) (bool, error) {
 	path := filepath.Join(root, "internal", "resources", "database", "connections.go")
 	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
 	if err != nil {

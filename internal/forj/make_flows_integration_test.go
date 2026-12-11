@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
+	"goforj.dev/internal/projectlayout"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
+	"goforj.dev/templates"
 	"gorm.io/gorm"
 )
 
@@ -784,6 +786,7 @@ func TestMakeModelFlowIntegration(t *testing.T) {
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("forj build failed after make:model: %v\n%s", err, out.String())
 	}
+	assertScaffoldIsolation(t, binPath, filepath.Join(projectDir, "bin", "app"))
 
 	writeMakeFlowFile(t, filepath.Join(projectDir, "internal", "models", "widget_context_test.go"), `package models
 
@@ -888,6 +891,29 @@ func TestRepositoryTransaction(t *testing.T) {
 	cmd.Env = testkit.IntegrationGoProcessEnv(t, nil)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("generated repository tests: %v\n%s", err, output)
+	}
+}
+
+// assertScaffoldIsolation checks real template bytes so stripped builds also catch accidental embedding.
+func assertScaffoldIsolation(t *testing.T, cliPath, appPath string) {
+	t.Helper()
+	launcher, err := templates.FS.ReadFile(projectlayout.AppLauncherTemplate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	containsLauncher := func(path string) bool {
+		t.Helper()
+		binary, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return bytes.Contains(binary, launcher)
+	}
+	if !containsLauncher(cliPath) {
+		t.Fatalf("forj is missing %s", projectlayout.AppLauncherTemplate)
+	}
+	if containsLauncher(appPath) {
+		t.Fatalf("generated App embeds the CLI scaffold %s", projectlayout.AppLauncherTemplate)
 	}
 }
 
