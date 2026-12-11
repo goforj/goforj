@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"goforj.dev/clihelp"
+	"goforj.dev/cli/help"
 	"goforj.dev/project"
 	"goforj.dev/version"
 )
@@ -70,7 +70,7 @@ func projectCreationSchema() NewProjectSchema {
 	}
 	formats := []NewProjectOption{}
 	for _, definition := range project.HelpFormatCatalog() {
-		formats = append(formats, NewProjectOption{Value: string(definition.Key), Label: definition.Label, Description: definition.Description, Preview: clihelp.Preview(string(definition.Key))})
+		formats = append(formats, NewProjectOption{Value: string(definition.Key), Label: definition.Label, Description: definition.Description, Preview: help.Preview(string(definition.Key))})
 	}
 	modes := []NewProjectOption{}
 	for _, item := range makeAtlasModeItems() {

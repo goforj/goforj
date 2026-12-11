@@ -1,4 +1,4 @@
-package clihelp
+package help
 
 import (
 	"fmt"

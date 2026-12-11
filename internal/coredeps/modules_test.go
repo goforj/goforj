@@ -266,7 +266,7 @@ func TestFrameworkModuleFollowsInstalledCLI(t *testing.T) {
 	}{
 		{"dev", false, FrameworkModuleMinimum},
 		{"v0.45.5", false, FrameworkModuleMinimum},
-		{"v0.47.1-integration", false, "v0.47.1-integration"},
+		{"v0.47.2-integration", false, "v0.47.2-integration"},
 		{"v1.0.0", false, "v1.0.0"},
 		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
 		{"v1.0.0", true, FrameworkModuleMinimum},

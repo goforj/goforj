@@ -197,7 +197,7 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 			}
 			assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/konghelp"))
 			for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/clihelp"`, "clihelp."+helpFormatterFunc(format))
+				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`, "help."+helpFormatterFunc(format))
 				assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
 			}
 			ownerFiles := map[string]string{
@@ -218,13 +218,13 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if strings.Contains(string(source), "goforj.dev/clihelp") || !strings.Contains(string(source), "example.com/shared-help/internal/konghelp") {
-						t.Fatalf("%s does not preserve local help", path)
+					if strings.Contains(string(source), "goforj.dev/cli/help") {
+						t.Fatalf("%s still imports framework help", path)
 					}
-					if !strings.Contains(string(source), `clihelp "example.com/shared-help/internal/konghelp"`) {
-						t.Fatalf("%s lost legacy import alias", path)
+					if !strings.Contains(string(source), `help "example.com/shared-help/internal/konghelp"`) {
+						t.Fatalf("%s does not import the local formatter as help", path)
 					}
-					if !strings.Contains(string(source), "clihelp."+helpFormatterFunc(format)) {
+					if !strings.Contains(string(source), "help."+helpFormatterFunc(format)) {
 						t.Fatalf("%s lost formatter %s", path, format)
 					}
 					if attempt == 0 {
@@ -253,7 +253,7 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/clihelp"`, "clihelp."+helpFormatterFunc(format))
+				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`, "help."+helpFormatterFunc(format))
 				assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
 			}
 
@@ -305,8 +305,8 @@ func TestRenamedLocalKongHelpPreservesAppImports(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-			assertProjectRendererFileContains(t, filepath.Join(root, path), `clihelp "example.com/owner-help/internal/konghelp"`)
-			assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"goforj.dev/clihelp"`)
+			assertProjectRendererFileContains(t, filepath.Join(root, path), `help "example.com/owner-help/internal/konghelp"`)
+			assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`)
 		}
 		got, err := os.ReadFile(filepath.Join(root, "internal/konghelp/owner_linux.go"))
 		if err != nil || string(got) != source {
@@ -396,5 +396,35 @@ func TestPrepareTemplateDataScopesLocalCLIHelp(t *testing.T) {
 		if got, want := data.(templateRenderConfig).LocalKongHelp, tmpl != "internal/logger/logger.go.tmpl"; got != want {
 			t.Fatalf("%s: LocalKongHelp=%t, want %t", tmpl, got, want)
 		}
+	}
+}
+
+// TestHelpImportCanRepairGeneratedSource keeps stale output from blocking its own replacement.
+func TestHelpImportCanRepairGeneratedSource(t *testing.T) {
+	root := t.TempDir()
+	renderer := unitProjectRenderer(t)
+	renderer.workspace = projectRenderWorkspace{root: root}
+	config := &project.Config{GoModuleName: "example.com/repair"}
+	for _, tc := range []struct{ tmpl, dir, pkg string }{
+		{"wire/app.go.tmpl", "app/wire", "wire"},
+		{"internal/cmd/preboot.go.tmpl", "internal/cmd", "cmd"},
+	} {
+		t.Run(tc.pkg, func(t *testing.T) {
+			broken := "package " + tc.pkg + "\nfunc incomplete(\n"
+			dir := filepath.Join(root, tc.dir)
+			writeProjectRendererTestFile(t, filepath.Join(dir, strings.TrimSuffix(filepath.Base(tc.tmpl), ".tmpl")), broken)
+			if _, err := renderer.prepareTemplateData(tc.tmpl, config); err != nil {
+				t.Fatalf("stale generated source blocked rendering: %v", err)
+			}
+			writeProjectRendererTestFile(t, filepath.Join(dir, "owner.go"), "package "+tc.pkg+"\nvar help int\nfunc incomplete(\n")
+			writeProjectRendererTestFile(t, filepath.Join(dir, "owner_test.go"), "// unfinished test file\n")
+			data, err := renderer.prepareTemplateData(tc.tmpl, config)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := data.(templateRenderConfig).HelpImportAlias; got != "helppkg" {
+				t.Fatalf("alias = %q, want helppkg to preserve the owner's help declaration", got)
+			}
+		})
 	}
 }

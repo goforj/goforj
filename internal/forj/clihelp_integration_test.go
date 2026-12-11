@@ -47,6 +47,9 @@ var CommandParseError = clihelp.CommandParseError
 `
 	ownerPath := filepath.Join(root, "internal/konghelp/owner_formatters.go")
 	writeProjectRendererTestFile(t, ownerPath, ownerSource)
+	// Projects can already use help at package scope in either generated destination.
+	writeProjectRendererTestFile(t, filepath.Join(root, "internal/cmd/owner.go"), "package cmd\nfunc help() {}\n")
+	writeProjectRendererTestFile(t, filepath.Join(root, "app/worker/wire/owner_test.go"), "package wire\nvar help, helppkg string\n")
 	config := project.Config{
 		ProjectName: "Owner CLI Help", GoModuleName: "example.com/owner-help",
 		Render: project.RenderConfig{Components: project.Components{CLI: true}},

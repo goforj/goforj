@@ -16,8 +16,8 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
+	"goforj.dev/cli/help"
 	"goforj.dev/cli/wire"
-	"goforj.dev/clihelp"
 	"goforj.dev/console"
 	"goforj.dev/env/v2"
 	"goforj.dev/internal/build"
@@ -58,7 +58,7 @@ func Run() {
 		app.RootCmd(),
 		kong.Name("goforj"),
 		kong.Description("GoForj CLI\n  The composable stack for building with Go."),
-		kong.Help(clihelp.FrameworkFormatter),
+		kong.Help(help.FrameworkFormatter),
 		kong.Vars{
 			"version": version.String(),
 		},

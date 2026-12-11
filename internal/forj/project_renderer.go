@@ -204,6 +204,7 @@ type templateRenderConfig struct {
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
 	LocalKongHelp               bool
+	HelpImportAlias             string
 	LegacyTestHTTPClient        bool
 	CustomLighthouseDashboard   bool
 	Fingerprint                 databaseFingerprintRenderValues
@@ -3993,9 +3994,24 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 				return nil, fmt.Errorf("inspect local CLI help: %w", err)
 			}
 			config.LocalKongHelp = localKongHelp
+			directory, pkg := config.WireImportPath, "wire"
+			if tmpl == "internal/cmd/preboot.go.tmpl" {
+				directory, pkg = "internal/cmd", "cmd"
+			}
+			symbols, err := p.workspace.inspectLocalPackage(directory, pkg, strings.TrimSuffix(filepath.Base(tmpl), ".tmpl"))
+			if err != nil {
+				return nil, fmt.Errorf("inspect CLI help import in %s: %w", directory, err)
+			}
+			name := "help"
+			for symbols.reserved[name] {
+				name += "pkg"
+			}
+			if localKongHelp || name != "help" {
+				config.HelpImportAlias = name
+			}
 		}
 		if tmpl == "internal/resources/database/metrics_logger.go.tmpl" || (tmpl == "internal/resources/database/connections_test.go.tmpl" && config.Components.Metrics) {
-			symbols, err := p.workspace.inspectLocalPackage("internal/resources/database", "database")
+			symbols, err := p.workspace.inspectLocalPackage("internal/resources/database", "database", "")
 			if err != nil {
 				return nil, fmt.Errorf("inspect local database helpers: %w", err)
 			}

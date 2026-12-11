@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"goforj.dev/clihelp"
+	"goforj.dev/cli/help"
 	"goforj.dev/project"
 )
 
@@ -37,7 +37,7 @@ func TestProjectCreationSchemaUsesCanonicalCatalogs(t *testing.T) {
 				t.Fatal("help format catalogs differ")
 			}
 			for _, option := range field.Options {
-				if option.Preview == "" || option.Preview != clihelp.Preview(option.Value) {
+				if option.Preview == "" || option.Preview != help.Preview(option.Value) {
 					t.Fatalf("help format %s does not expose its actual formatter preview", option.Value)
 				}
 			}

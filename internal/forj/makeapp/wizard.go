@@ -8,7 +8,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"goforj.dev/clihelp"
+	"goforj.dev/cli/help"
 	"goforj.dev/project"
 )
 
@@ -825,7 +825,7 @@ func makeStarterKitItems(selected project.StarterKit) []list.Item {
 
 // previewText renders and clips real formatter output for the wizard preview panes.
 func previewText(format project.HelpFormat, width int) string {
-	preview := clihelp.Preview(string(project.NormalizeHelpFormat(format)))
+	preview := help.Preview(string(project.NormalizeHelpFormat(format)))
 	lines := strings.Split(preview, "\n")
 	for i, line := range lines {
 		lines[i] = lipgloss.NewStyle().MaxWidth(maxInt(20, width)).Render(line)

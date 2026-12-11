@@ -41,7 +41,7 @@ import (
 	_ "goforj.dev/cache"
 	_ "goforj.dev/cache/cachecore"
 	_ "goforj.dev/cache/driver/rediscache"
-	_ "goforj.dev/clihelp"
+	_ "goforj.dev/cli/help"
 	_ "goforj.dev/console"
 	_ "goforj.dev/crypt"
 	_ "goforj.dev/env/v2"
