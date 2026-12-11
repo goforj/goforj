@@ -44,7 +44,7 @@ require (
 	goforj.dev/scheduler/v2 v2.4.1
 	goforj.dev/storage v0.20.0
 	goforj.dev/storage/driver/localstorage v0.20.0
-	goforj.dev/storage/driver/s3storage v0.20.0
+	goforj.dev/storage/driver/s3storage v0.20.1
 	goforj.dev/storage/storagecore v0.20.0
 	goforj.dev/str/v3 v3.1.0
 	goforj.dev/web v0.10.1

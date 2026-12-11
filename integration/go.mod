@@ -139,7 +139,7 @@ require (
 	goforj.dev/env/v2 v2.7.0 // indirect
 	goforj.dev/godump v1.11.0 // indirect
 	goforj.dev/storage v0.20.0 // indirect
-	goforj.dev/storage/driver/s3storage v0.20.0 // indirect
+	goforj.dev/storage/driver/s3storage v0.20.1 // indirect
 	goforj.dev/storage/storagecore v0.20.0 // indirect
 	goforj.dev/str/v3 v3.1.0 // indirect
 	golang.org/x/mod v0.43.0 // indirect
