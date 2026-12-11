@@ -160,7 +160,7 @@ func TestInspectLocalPackageReservesTestNames(t *testing.T) {
 			for name, source := range test.files {
 				writeProjectRendererTestFile(t, filepath.Join(root, "internal/owner", name), source)
 			}
-			symbols, err := (projectRenderWorkspace{root: root}).inspectLocalPackage("internal/owner", "owner")
+			symbols, err := (projectRenderWorkspace{root: root}).inspectLocalPackage("internal/owner", "owner", "")
 			if (err != nil) != test.wantError {
 				t.Fatalf("inspectLocalPackage() error = %v, want error=%t", err, test.wantError)
 			}

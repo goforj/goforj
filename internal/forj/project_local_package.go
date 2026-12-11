@@ -35,12 +35,12 @@ func (w projectRenderWorkspace) localPackageDeclares(directory string, names ...
 
 // localPackageDeclarations collects production names without selecting test-only helpers.
 func (w projectRenderWorkspace) localPackageDeclarations(directory string) (map[string]bool, error) {
-	symbols, err := w.inspectLocalPackage(directory, "")
+	symbols, err := w.inspectLocalPackage(directory, "", "")
 	return symbols.production, err
 }
 
-// inspectLocalPackage reserves same-package test declarations without making them production helper candidates.
-func (w projectRenderWorkspace) inspectLocalPackage(directory, testPackage string) (localPackageSymbols, error) {
+// inspectLocalPackage reserves production and same-package test names, excluding the file about to be regenerated.
+func (w projectRenderWorkspace) inspectLocalPackage(directory, testPackage, replacingFile string) (localPackageSymbols, error) {
 	entries, err := w.readDir(directory)
 	if os.IsNotExist(err) {
 		return localPackageSymbols{}, nil
@@ -52,7 +52,7 @@ func (w projectRenderWorkspace) inspectLocalPackage(directory, testPackage strin
 	for _, entry := range entries {
 		name := entry.Name()
 		isTest := strings.HasSuffix(name, "_test.go")
-		if entry.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !strings.HasSuffix(name, ".go") || (isTest && testPackage == "") {
+		if name == replacingFile || entry.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || !strings.HasSuffix(name, ".go") || (isTest && testPackage == "") {
 			continue
 		}
 		path := filepath.Join(directory, name)
@@ -72,15 +72,16 @@ func (w projectRenderWorkspace) inspectLocalPackage(directory, testPackage strin
 		}
 		if isTest {
 			file, err := parser.ParseFile(token.NewFileSet(), path, source, parser.PackageClauseOnly)
-			if err != nil {
+			if err != nil && replacingFile == "" {
 				return localPackageSymbols{}, fmt.Errorf("inspect local package %s: %w", path, err)
 			}
 			if file.Name.Name != testPackage {
 				continue
 			}
 		}
+		// Import naming can use a partial syntax tree while the owner is editing another file.
 		file, err := parser.ParseFile(token.NewFileSet(), path, source, parser.SkipObjectResolution)
-		if err != nil {
+		if err != nil && replacingFile == "" {
 			return localPackageSymbols{}, fmt.Errorf("inspect local package %s: %w", path, err)
 		}
 		if file.Name.Name == "main" {

@@ -10,7 +10,7 @@ When a release moves generated code into a framework package, remove each stock 
 
 ### CLI help imports
 
-Generated Apps now import `goforj.dev/cli/help`. Your existing `goforj.dev/clihelp` imports continue to work. To adopt the new path in App-owned code, change the import and use the `help` package name, for example `kong.Help(help.GuidedFormatter)`. The formatter names and help output stay the same.
+Generated Apps now import `goforj.dev/cli/help`. Your existing `goforj.dev/clihelp` imports continue to work. Run `forj render` with the upgraded CLI to update generated imports and the framework dependency. If you replace the framework with a local checkout, update that checkout first. In App-owned code, you can switch the import and change the qualifier from `clihelp` to `help`, keeping the same formatter.
 
 ## v0.47.0
 
