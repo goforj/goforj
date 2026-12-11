@@ -45,7 +45,7 @@ git worktree add --detach "$checkout/cli" "$release"
 )
 ```
 
-Review the packaging commit and confirm its only changes are `cmd/forj/go.mod` and `cmd/forj/go.sum`. Push the package tag with `git push origin "refs/tags/cmd/forj/$release"`. Install `goforj.dev/forj@$release` and `goforj.dev/cmd/forj@$release` into separate temporary directories. Run each binary with `--version` and verify that both report the framework release.
+Review the packaging commit and confirm its only changes are `cmd/forj/go.mod` and `cmd/forj/go.sum`. Push the package tag with `git push origin "refs/tags/cmd/forj/$release"`. Install the published CLI with `go install "goforj.dev/forj@$release"` into a fresh `GOBIN`. Run that binary with `--version` and verify that it reports the framework release.
 
 ## Main Smoke Target
 
