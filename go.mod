@@ -41,7 +41,7 @@ require (
 	goforj.dev/env/v2 v2.7.0
 	goforj.dev/httpclient v0.4.0
 	goforj.dev/queue v0.6.0
-	goforj.dev/scheduler/v2 v2.4.0
+	goforj.dev/scheduler/v2 v2.4.1
 	goforj.dev/storage v0.20.0
 	goforj.dev/storage/driver/localstorage v0.20.0
 	goforj.dev/storage/driver/s3storage v0.20.0
@@ -86,7 +86,7 @@ require (
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
-	github.com/charmbracelet/lipgloss v1.1.0 // indirect
+	github.com/charmbracelet/lipgloss v1.1.1 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20261008173134-6b8d4baf91b4 // indirect
 	github.com/charmbracelet/x/cellbuf v0.0.15 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect

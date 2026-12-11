@@ -179,7 +179,7 @@ override_version_for_module() {
     goforj.dev/metrics) echo "v0.3.0" ;;
     github.com/goforj/null/v6) echo "v6.0.2" ;;
     goforj.dev/queue) echo "v0.6.0" ;;
-    goforj.dev/scheduler/v2) echo "v2.4.0" ;;
+    goforj.dev/scheduler/v2) echo "v2.4.1" ;;
     goforj.dev/validation) echo "v0.5.0" ;;
     goforj.dev/web) echo "v0.10.1" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
