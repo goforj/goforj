@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+
+	"goforj.dev/web/webindex"
 )
 
 // fileSnapshot distinguishes a missing artifact from a present empty artifact.
@@ -60,31 +64,42 @@ type snapshots struct {
 
 // readSnapshots reads every active or staged artifact before making a lifecycle decision.
 func readSnapshots(paths paths) (snapshots, error) {
-	out, err := readFileSnapshot(paths.out)
-	if err != nil {
-		return snapshots{}, err
+	var out snapshots
+	var reads sync.WaitGroup
+	var manifestErr error
+	reads.Go(func() { out.out, manifestErr = readFileSnapshot(paths.out) })
+	openAPI, openAPIErr := readFileSnapshot(paths.openAPI)
+	diagnostics, diagnosticsErr := readFileSnapshot(paths.diagnostics)
+	reads.Wait()
+	for _, err := range []error{manifestErr, diagnosticsErr, openAPIErr} {
+		if err != nil {
+			return snapshots{}, err
+		}
 	}
-	diagnostics, err := readFileSnapshot(paths.diagnostics)
-	if err != nil {
-		return snapshots{}, err
-	}
-	openAPI, err := readFileSnapshot(paths.openAPI)
-	if err != nil {
-		return snapshots{}, err
-	}
-	return snapshots{
-		out:         out,
-		diagnostics: diagnostics,
-		openAPI:     openAPI,
-	}, nil
+	out.openAPI, out.diagnostics = openAPI, diagnostics
+	return out, nil
 }
 
 // readValidatedSnapshots rejects missing or malformed candidates before any active artifact can be replaced.
-func readValidatedSnapshots(paths paths) (snapshots, error) {
+func readValidatedSnapshots(paths paths, result webindex.BuildResult) (snapshots, error) {
 	candidateSnapshots, err := readSnapshots(paths)
 	if err != nil {
 		return snapshots{}, err
 	}
+	verified, verifyErr := result.VerifyArtifacts(candidateSnapshots.out.content, candidateSnapshots.diagnostics.content, candidateSnapshots.openAPI.content)
+	if !verified {
+		if err := validateSnapshotJSON(paths, candidateSnapshots); err != nil {
+			return snapshots{}, err
+		}
+		if verifyErr != nil {
+			return snapshots{}, verifyErr
+		}
+	}
+	return candidateSnapshots, nil
+}
+
+// validateSnapshotJSON identifies a missing or malformed member before a candidate can be exposed.
+func validateSnapshotJSON(paths paths, candidateSnapshots snapshots) error {
 	for _, artifact := range []struct {
 		name     string
 		path     string
@@ -95,13 +110,13 @@ func readValidatedSnapshots(paths paths) (snapshots, error) {
 		{name: "OpenAPI", path: paths.openAPI, snapshot: candidateSnapshots.openAPI},
 	} {
 		if !artifact.snapshot.exists {
-			return snapshots{}, fmt.Errorf("validate staged %s artifact %q: file was not generated", artifact.name, artifact.path)
+			return fmt.Errorf("validate staged %s artifact %q: file was not generated", artifact.name, artifact.path)
 		}
 		if !json.Valid(artifact.snapshot.content) {
-			return snapshots{}, fmt.Errorf("validate staged %s artifact %q: invalid JSON", artifact.name, artifact.path)
+			return fmt.Errorf("validate staged %s artifact %q: invalid JSON", artifact.name, artifact.path)
 		}
 	}
-	return candidateSnapshots, nil
+	return nil
 }
 
 // createStagingDir locates candidates beside their final paths so each publication is an atomic rename.
@@ -311,11 +326,15 @@ func (p *preparedCandidate) publishLocked() error {
 	if p.remove {
 		return p.removeArtifacts(active)
 	}
-	staged, err := readValidatedSnapshots(p.stagedPaths)
+	staged, err := readSnapshots(p.stagedPaths)
 	if err != nil {
 		return err
 	}
+	// An exact byte comparison preserves the preparation-time JSON validation.
 	if !staged.equal(p.candidates) {
+		if err := validateSnapshotJSON(p.stagedPaths, staged); err != nil {
+			return err
+		}
 		return fmt.Errorf("publish API index: staged artifacts changed after validation")
 	}
 	artifacts := []publication{
@@ -517,15 +536,72 @@ func writeFileSnapshot(path string, snapshot fileSnapshot) error {
 
 // prepareEmbed exposes the candidate to the compiler and remembers a changed input until the build commits.
 func (p *preparedCandidate) prepareEmbed(path string) error {
+	candidate := p.stagedPaths.embedCandidate
+	var checked sync.WaitGroup
+	var matches bool
+	var checkErr error
+	if candidate != "" {
+		checked.Go(func() { matches, checkErr = matchesFileContent(candidate, p.candidates.openAPI.content) })
+	}
 	current, err := readFileSnapshot(path)
+	checked.Wait()
 	if err != nil || current.equal(p.candidates.openAPI) {
 		return err
 	}
-	if err := writeFileSnapshot(path, p.candidates.openAPI); err != nil {
-		return err
+	installed := false
+	if candidate != "" {
+		if checkErr != nil {
+			return checkErr
+		}
+		if !matches {
+			return fmt.Errorf("staged compiler input changed after generation")
+		}
+		installed = os.Rename(candidate, path) == nil
+	}
+	if !installed {
+		if err := writeFileSnapshot(path, p.candidates.openAPI); err != nil {
+			return err
+		}
 	}
 	p.embedPath, p.previousEmbed = path, current
 	return nil
+}
+
+// matchesFileContent verifies a compiler copy without retaining a second multi-megabyte document.
+func matchesFileContent(path string, expected []byte) (bool, error) {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(expected)) {
+		return false, err
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return false, err
+	}
+	var block [64 << 10]byte
+	for len(expected) > 0 {
+		size := min(len(expected), len(block))
+		_, err := io.ReadFull(f, block[:size])
+		if err == io.EOF || err == io.ErrUnexpectedEOF {
+			return false, nil
+		}
+		if err != nil || !bytes.Equal(block[:size], expected[:size]) {
+			return false, err
+		}
+		expected = expected[size:]
+	}
+	n, err := f.Read(block[:1])
+	if err == io.EOF {
+		return n == 0, nil
+	}
+	return false, err
 }
 
 // restoreEmbed restores the previous compiler input unless another writer has already replaced it.

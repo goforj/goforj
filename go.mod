@@ -47,7 +47,7 @@ require (
 	goforj.dev/storage/driver/s3storage v0.20.1
 	goforj.dev/storage/storagecore v0.20.0
 	goforj.dev/str/v3 v3.1.0
-	goforj.dev/web v0.10.1
+	goforj.dev/web v0.11.0
 	golang.org/x/mod v0.43.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0

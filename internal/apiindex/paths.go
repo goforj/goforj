@@ -21,6 +21,7 @@ func OutputPaths(target project.App) []string {
 
 // paths binds source discovery and all artifacts to one active app.
 type paths struct {
+	embedCandidate   string
 	root             string
 	appName          string
 	out              string

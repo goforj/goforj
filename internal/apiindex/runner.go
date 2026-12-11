@@ -99,13 +99,13 @@ type Runner struct {
 }
 
 // cachedIndexRunner captures Web's cache-aware indexing boundary for focused GoForj path tests.
-type cachedIndexRunner func(context.Context, webindex.IndexOptions, string) (webindex.Manifest, error)
+type cachedIndexRunner func(context.Context, webindex.IndexOptions, webindex.BuildCache) (webindex.BuildResult, error)
 
 // NewRunner creates an API index runner whose App selection remains late-bound to CLI dispatch.
 func NewRunner(resolveApp AppResolver) *Runner {
 	return &Runner{
 		resolveApp: resolveApp,
-		runCached:  webindex.RunCached,
+		runCached:  webindex.RunCachedBuild,
 	}
 }
 
@@ -261,16 +261,22 @@ func (r *Runner) prepareDefaultPaths(target project.App, paths paths, options ru
 	if err := seedStagedArtifacts(paths, candidate.stagedPaths, candidate.active); err != nil {
 		return prepared, err
 	}
-	manifest, err := r.runIndex(candidate.stagedPaths, options)
-	prepared.report = reportFromManifest(paths.appName, outcomeChanged, manifest)
+	if candidate.buildLock != nil {
+		candidate.stagedPaths.embedCandidate = filepath.Join(stagingDir, "embed-candidate.json")
+	}
+	summary, err := r.runIndex(candidate.stagedPaths, options)
+	prepared.report = runReport{appName: paths.appName, outcome: outcomeChanged, operations: summary.Operations, schemas: summary.Schemas, diagnostics: summary.Diagnostics}
 	if err != nil {
 		return prepared, err
 	}
-	candidate.candidates, err = readValidatedSnapshots(candidate.stagedPaths)
+	candidate.candidates, err = readValidatedSnapshots(candidate.stagedPaths, summary)
 	if err != nil {
 		return prepared, err
 	}
 	if candidate.buildLock != nil {
+		if !summary.EmbedPrepared {
+			candidate.stagedPaths.embedCandidate = ""
+		}
 		if err := candidate.prepareEmbed(filepath.Join(paths.root, embed.Document)); err != nil {
 			return prepared, err
 		}
@@ -294,10 +300,10 @@ func (r *Runner) prepareDefaultPaths(target project.App, paths paths, options ru
 }
 
 // runIndex keeps Web's private analysis cache outside ephemeral candidate directories so every build can reuse it.
-func (r *Runner) runIndex(paths paths, options runOptions) (webindex.Manifest, error) {
+func (r *Runner) runIndex(paths paths, options runOptions) (webindex.BuildResult, error) {
 	openAPIOptions, err := openAPIOptions(paths, options.buildTags)
 	if err != nil {
-		return webindex.Manifest{}, err
+		return webindex.BuildResult{}, err
 	}
 	indexOptions := webindex.IndexOptions{
 		Root:                 paths.root,
@@ -309,18 +315,8 @@ func (r *Runner) runIndex(paths paths, options runOptions) (webindex.Manifest, e
 		BuildTags:            options.buildTags,
 		Strict:               options.strict,
 	}
-	return r.runCached(context.Background(), indexOptions, apiIndexCachePath(paths))
-}
-
-// reportFromManifest captures counts before projection so every command reports the same contract totals.
-func reportFromManifest(appName string, outcome outcome, manifest webindex.Manifest) runReport {
-	return runReport{
-		appName:     appName,
-		outcome:     outcome,
-		operations:  len(manifest.Operations),
-		schemas:     len(manifest.Schemas),
-		diagnostics: len(manifest.Diagnostics),
-	}
+	path := apiIndexCachePath(paths)
+	return r.runCached(context.Background(), indexOptions, webindex.BuildCache{AnalysisPath: path, EditsPath: path + ".edits", EmbedCandidate: paths.embedCandidate})
 }
 
 // status formats one compact summary suitable for standalone output and optional pipeline timings.
