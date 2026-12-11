@@ -2,7 +2,7 @@ package main
 
 import "goforj.dev/cli"
 
-// main starts the CLI for both supported install paths.
+// main starts the framework CLI from the shared entry point.
 func main() {
 	cli.Run()
 }

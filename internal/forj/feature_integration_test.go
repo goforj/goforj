@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"goforj.dev/internal/coredeps"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
 )
@@ -146,11 +147,12 @@ func TestRemovedAppFeatureOwnership(t *testing.T) {
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("compile complete feature composition: %v\n%s", err, output)
 		}
-		command = exec.Command("go", "list", "-m", "-json", "goforj.dev/feature")
+		const featureModule = "goforj.dev/feature"
+		command = exec.Command("go", "list", "-m", "-f", "{{.Version}}{{if .Replace}} (replaced){{end}}", featureModule)
 		command.Dir = root
 		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		output, err := command.CombinedOutput()
-		if err != nil || !strings.Contains(string(output), `"Version": "v0.1.1"`) || strings.Contains(string(output), `"Replace"`) {
+		if err != nil || strings.TrimSpace(string(output)) != coredeps.MustVersionFor(featureModule) {
 			t.Fatalf("feature module resolution: %v\n%s", err, output)
 		}
 	})
