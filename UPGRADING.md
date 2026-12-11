@@ -6,6 +6,12 @@ When a release moves generated code into a framework package, remove each stock 
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## v0.47.1
+
+### CLI help imports
+
+Generated Apps now import `goforj.dev/cli/help`. Your existing `goforj.dev/clihelp` imports continue to work. To adopt the new path in App-owned code, change the import and use the `help` package name, for example `kong.Help(help.GuidedFormatter)`. The formatter names and help output stay the same.
+
 ## v0.47.0
 
 ### Move an existing Project to the new Go module paths

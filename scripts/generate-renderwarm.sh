@@ -151,7 +151,7 @@ generated_version_for_module() {
 
 override_version_for_module() {
   case "$1" in
-    goforj.dev) echo "v0.47.0" ;;
+    goforj.dev) echo "v0.47.1" ;;
     google.golang.org/grpc) echo "v1.83.2" ;;
     github.com/andybalholm/brotli) echo "v1.2.7" ;;
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;

@@ -1,6 +1,6 @@
 # Move CLI help to the framework
 
-During the upgrade, switch Apps with a stock `internal/konghelp` package to `goforj.dev/clihelp` and remove the local directory. Rendering keeps the local formatter active while `internal/konghelp/help.go` is importable or another production Go file declares `FrameworkFormatter`, `ExternalCLIFormatter`, or `GuidedFormatter`. Renamed and split owner implementations remain active. Test files, generator programs, and standalone `ignore`-tagged files do not activate local formatting. Documentation-only remnants do not activate it after the marker is removed. If the App relies on custom help output, preserve that behavior before switching.
+During the upgrade, switch Apps with a stock `internal/konghelp` package to `goforj.dev/cli/help` and remove the local directory. Rendering keeps the local formatter active while `internal/konghelp/help.go` is importable or another production Go file declares `FrameworkFormatter`, `ExternalCLIFormatter`, or `GuidedFormatter`. Renamed and split owner implementations remain active. Test files, generator programs, and standalone `ignore`-tagged files do not activate local formatting. Documentation-only remnants do not activate it after the marker is removed. If the App relies on custom help output, preserve that behavior before switching.
 
 ## Rehearse in a disposable copy
 
@@ -17,7 +17,7 @@ Keep required configuration and local module replacements usable in this copy. R
 ## Remove the local copy
 
 1. Compare the whole `internal/konghelp` directory with the template from the GoForj version that generated it. Include committed edits and extra files. If you rely on a customization, keep the local formatter or move that behavior to App-owned code first. To compare CLI behavior after the switch, capture root help, command help, preboot help, and an invalid command from each affected App.
-2. Find callers with `rg -n 'internal/konghelp|konghelp\.' --glob '*.go' .`. In App-owned code, change the import to `goforj.dev/clihelp` and update references such as `konghelp.FrameworkFormatter` to `clihelp.FrameworkFormatter`. The renderer updates generated callers.
+2. Find callers with `rg -n 'internal/konghelp|konghelp\.' --glob '*.go' .`. In App-owned code, change the import to `goforj.dev/cli/help` and update references such as `konghelp.FrameworkFormatter` to `help.FrameworkFormatter`. The renderer updates generated callers.
 3. From the Project root, archive the old directory outside the Project and run the target release's CLI.
 
    ```sh

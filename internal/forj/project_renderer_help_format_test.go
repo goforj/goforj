@@ -197,7 +197,7 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 			}
 			assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/konghelp"))
 			for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/clihelp"`, "clihelp."+helpFormatterFunc(format))
+				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`, "help."+helpFormatterFunc(format))
 				assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
 			}
 			ownerFiles := map[string]string{
@@ -218,13 +218,13 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if strings.Contains(string(source), "goforj.dev/clihelp") || !strings.Contains(string(source), "example.com/shared-help/internal/konghelp") {
+					if strings.Contains(string(source), "goforj.dev/cli/help") || !strings.Contains(string(source), "example.com/shared-help/internal/konghelp") {
 						t.Fatalf("%s does not preserve local help", path)
 					}
-					if !strings.Contains(string(source), `clihelp "example.com/shared-help/internal/konghelp"`) {
+					if !strings.Contains(string(source), `help "example.com/shared-help/internal/konghelp"`) {
 						t.Fatalf("%s lost legacy import alias", path)
 					}
-					if !strings.Contains(string(source), "clihelp."+helpFormatterFunc(format)) {
+					if !strings.Contains(string(source), "help."+helpFormatterFunc(format)) {
 						t.Fatalf("%s lost formatter %s", path, format)
 					}
 					if attempt == 0 {
@@ -253,7 +253,7 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/clihelp"`, "clihelp."+helpFormatterFunc(format))
+				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`, "help."+helpFormatterFunc(format))
 				assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
 			}
 
@@ -305,8 +305,8 @@ func TestRenamedLocalKongHelpPreservesAppImports(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-			assertProjectRendererFileContains(t, filepath.Join(root, path), `clihelp "example.com/owner-help/internal/konghelp"`)
-			assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"goforj.dev/clihelp"`)
+			assertProjectRendererFileContains(t, filepath.Join(root, path), `help "example.com/owner-help/internal/konghelp"`)
+			assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`)
 		}
 		got, err := os.ReadFile(filepath.Join(root, "internal/konghelp/owner_linux.go"))
 		if err != nil || string(got) != source {

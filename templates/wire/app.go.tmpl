@@ -40,7 +40,7 @@ import (
 	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
-	{{if .LocalKongHelp}}clihelp "{{.GoModuleName}}/internal/konghelp"{{else}}"goforj.dev/clihelp"{{end}}
+	{{if .LocalKongHelp}}help "{{.GoModuleName}}/internal/konghelp"{{else}}"goforj.dev/cli/help"{{end}}
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -248,7 +248,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 	parser, err := kong.New(
 		a.RootCmd(),
 		kong.Name(cmd.AppHelpName()),
-		kong.Help(clihelp.{{.HelpFormatterFunc}}),
+		kong.Help(help.{{.HelpFormatterFunc}}),
 	)
 	if err != nil {
 		return err
@@ -262,7 +262,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 
 	parseCtx, err := parser.Parse(args)
 	if err != nil {
-		return clihelp.CommandParseError(parser, command, err)
+		return help.CommandParseError(parser, command, err)
 	}
 	ctx, stop := runtime.CLINotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	stopSignals = stop

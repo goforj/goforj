@@ -3,7 +3,7 @@ package cmd
 import (
 	"context"
 	"fmt"
-	{{if .LocalKongHelp}}clihelp "{{.GoModuleName}}/internal/konghelp"{{else}}"goforj.dev/clihelp"{{end}}
+	{{if .LocalKongHelp}}help "{{.GoModuleName}}/internal/konghelp"{{else}}"goforj.dev/cli/help"{{end}}
 	"{{.GoModuleName}}/internal/runtime"
 	"github.com/alecthomas/kong"
 	"goforj.dev/str/v3"
@@ -33,7 +33,7 @@ func DispatchPrebootCommand(args []string, root interface{}) (bool, error) {
 	parser, err := kong.New(
 		command,
 		kong.Name(AppHelpName()),
-		kong.Help(clihelp.{{.HelpFormatterFunc}}),
+		kong.Help(help.{{.HelpFormatterFunc}}),
 	)
 	if err != nil {
 		return true, err
@@ -41,17 +41,17 @@ func DispatchPrebootCommand(args []string, root interface{}) (bool, error) {
 	signed, _ := command.(standaloneCommand)
 	applyStandalonePrebootSignature(parser.Model.Node, signed)
 	if commandHelpRequested(args[1:]) {
-		clihelp.{{.HelpCommandFunc}}(os.Stdout, parser.Model.Node)
+		help.{{.HelpCommandFunc}}(os.Stdout, parser.Model.Node)
 		return true, nil
 	}
 	parseCtx, err := parser.Parse(args[1:])
 	if err != nil {
 		if helper, ok := command.(interface{ Help() string }); ok {
-			if example := clihelp.FirstExampleFromDetail(helper.Help()); example != "" {
+			if example := help.FirstExampleFromDetail(helper.Help()); example != "" {
 				return true, fmt.Errorf("%w\nexample: %s", err, example)
 			}
 		}
-		return true, clihelp.CommandParseError(parser, args[0], err)
+		return true, help.CommandParseError(parser, args[0], err)
 	}
 	parseCtx.BindTo(runtime.CLIContext(), (*context.Context)(nil))
 	return true, parseCtx.Run()
@@ -83,7 +83,7 @@ func printRootPrebootHelp(root interface{}) error {
 	parser, err := kong.New(
 		root,
 		kong.Name(AppHelpName()),
-		kong.Help(clihelp.{{.HelpFormatterFunc}}),
+		kong.Help(help.{{.HelpFormatterFunc}}),
 	)
 	if err != nil {
 		return err

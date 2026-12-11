@@ -132,7 +132,7 @@ func TestPublishedFrameworkFixtureVersionSatisfiesMinimum(t *testing.T) {
 	if semver.Canonical(publishedFrameworkFixtureVersion) != publishedFrameworkFixtureVersion || semver.Compare(publishedFrameworkFixtureVersion, coredeps.FrameworkModuleMinimum) < 0 {
 		t.Fatalf("fixture %s does not satisfy framework minimum %s", publishedFrameworkFixtureVersion, coredeps.FrameworkModuleMinimum)
 	}
-	if semver.Compare(publishedFrameworkFixtureVersion, "v0.47.1") >= 0 {
-		t.Fatalf("fixture %s must remain a v0.47.1 prerelease", publishedFrameworkFixtureVersion)
+	if semver.Compare(publishedFrameworkFixtureVersion, "v0.47.2") >= 0 {
+		t.Fatalf("fixture %s must remain a v0.47.2 prerelease", publishedFrameworkFixtureVersion)
 	}
 }
