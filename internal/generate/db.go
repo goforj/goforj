@@ -12,7 +12,7 @@ import (
 
 	"goforj.dev/str/v3"
 
-	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/dbscaffold"
 )
 
 // dbTemplateData keeps manifest, import, and accessor decisions together so emitted database source stays internally consistent.
@@ -89,7 +89,7 @@ func generateDBFiles(input generationInput) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	scoped, err := projectlayout.HasScopedDatabase(input.projectDir)
+	scoped, err := dbscaffold.HasScopedConnections(input.projectDir)
 	if err != nil && !os.IsNotExist(err) {
 		return 0, err
 	}
