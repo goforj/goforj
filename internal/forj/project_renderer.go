@@ -4627,13 +4627,12 @@ func (p *ProjectRenderer) frontendSteps() []string {
 		steps = append(steps, fmt.Sprintf("Install frontend deps if you plan to edit the UI: %s", commandStyle.Render(cmd)))
 	}
 	if p.config.Render.StarterKit != project.StarterKitNone && p.config.Render.Components.Auth && p.config.Render.Components.HasDatabase() {
-		createUserCmd := "bin/app auth:create-user --username <username> --email <email> --password <password>"
 		starterKitName := "starter app"
 		if definition, ok := project.StarterKitDefinitionByKey(p.config.Render.StarterKit); ok {
 			starterKitName = definition.Label + " app"
 		}
 		steps = append(steps, fmt.Sprintf("Sign into the %s locally with %s / %s", starterKitName, commandStyle.Render("admin"), commandStyle.Render("admin")))
-		steps = append(steps, fmt.Sprintf("Create another auth user: %s", commandStyle.Render(createUserCmd)))
+		steps = append(steps, commandStyle.Render("bin/app auth:create-user --help"))
 	}
 
 	return steps

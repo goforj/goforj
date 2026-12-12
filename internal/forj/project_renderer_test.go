@@ -579,15 +579,17 @@ func TestNextStepsIncludeVueAuthLoginHint(t *testing.T) {
 	steps := strings.Join(renderer.nextSteps(), "\n")
 	for _, want := range []string{
 		"Sign into the Vue app locally",
-		"Create another auth user",
 		"admin",
-		"auth:create-user",
+		"bin/app auth:create-user --help",
 	} {
 		if !strings.Contains(steps, want) {
 			t.Fatalf("expected next steps to contain %q:\n%s", want, steps)
 		}
 	}
 
+	if strings.Contains(steps, "--password") {
+		t.Fatalf("expected user creation flags to stay in command help:\n%s", steps)
+	}
 	renderer.config.Render.Components.Auth = false
 	steps = strings.Join(renderer.nextSteps(), "\n")
 	if strings.Contains(steps, "auth:create-user") {
