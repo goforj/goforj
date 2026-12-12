@@ -65,13 +65,23 @@ func storeCachedExecutable(path, cache string) bool {
 	} else if !os.IsExist(err) {
 		return false
 	}
-	lease, err := os.OpenFile(cache, snapshotLockFlags, 0)
+	return replaceIdleSnapshot(root, from, to)
+}
+
+// replaceIdleSnapshot keeps the lock and rename relative to the same directory
+// even if another build moves the binary directory during cleanup.
+func replaceIdleSnapshot(root *os.Root, from, to string) bool {
+	lease, err := root.OpenFile(to, snapshotLockFlags, 0)
 	if err != nil {
 		return false
 	}
 	defer lease.Close()
 	entry, err := lease.Stat()
-	if err != nil || !entry.Mode().IsRegular() || !currentSnapshot(cache, entry) {
+	if err != nil || !entry.Mode().IsRegular() {
+		return false
+	}
+	current, err := root.Lstat(to)
+	if err != nil || !os.SameFile(entry, current) {
 		return false
 	}
 	return root.Rename(from, to) == nil

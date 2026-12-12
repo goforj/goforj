@@ -216,3 +216,41 @@ func TestCachedExecutableLockSurvivesCacheCleanup(t *testing.T) {
 		t.Fatal("released executable did not become reusable")
 	}
 }
+
+// TestCachedExecutableMovedDirectory checks that cleanup locks the actual destination after a directory swap.
+func TestCachedExecutableMovedDirectory(t *testing.T) {
+	bin := t.TempDir()
+	root, err := os.OpenRoot(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, name := range []string{"retired", "active"} {
+		if err := root.WriteFile(name, []byte(name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lease, err := root.OpenFile("active", snapshotLockFlags, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = lease.Close() })
+	if err := os.Rename(bin, filepath.Join(t.TempDir(), "old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "active"), []byte("other"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if replaceIdleSnapshot(root, "retired", "active") {
+		t.Fatal("cleanup locked the wrong directory and replaced a live executable")
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !replaceIdleSnapshot(root, "retired", "active") {
+		t.Fatal("cleanup lost the original directory after the owner exited")
+	}
+}
