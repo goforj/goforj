@@ -943,6 +943,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/auth/delivery.go.tmpl",
 				"internal/auth/bootstrap_cmd.go.tmpl",
 				"internal/auth/create_user_cmd.go.tmpl",
+				"internal/auth/create_user_cmd_test.go.tmpl",
 				"internal/auth/email_verification.go.tmpl",
 				"internal/auth/login_attempt.go.tmpl",
 				"internal/auth/service_integration_test.go.tmpl",
@@ -4632,7 +4633,7 @@ func (p *ProjectRenderer) frontendSteps() []string {
 			starterKitName = definition.Label + " app"
 		}
 		steps = append(steps, fmt.Sprintf("Sign into the %s locally with %s / %s", starterKitName, commandStyle.Render("admin"), commandStyle.Render("admin")))
-		steps = append(steps, commandStyle.Render("bin/app auth:create-user --help"))
+		steps = append(steps, "Create a user    "+commandStyle.Render("bin/app auth:create-user"))
 	}
 
 	return steps
