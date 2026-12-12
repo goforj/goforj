@@ -150,7 +150,7 @@ func freshStarterJob(config *project.Config, tasks []project.DevTask) (devBuildJ
 	if !ok {
 		return devBuildJob{}, false
 	}
-	if _, err := os.Lstat(filepath.Join(asset.Root, "node_modules")); !os.IsNotExist(err) {
+	if _, err := os.Lstat(filepath.Join(asset.Root, "node_modules")); !os.IsNotExist(err) && !appassets.HasInstall(".", asset) {
 		return devBuildJob{}, false
 	}
 	command := config.Dev.Apps[asset.App].Build

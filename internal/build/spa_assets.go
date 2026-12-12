@@ -158,8 +158,10 @@ func (c *Cmd) prepareStarterAssets(root string, assets []appassets.Asset) (strin
 		return prepareAppAssets(root, assets)
 	}
 	asset := assets[0]
-	if err := runAppAssetCommand(root, asset, "prepare", asset.Prepare); err != nil {
-		return "", fmt.Errorf("install frontend dependencies: %w", err)
+	if !appassets.TakeInstall(root, asset) {
+		if err := runAppAssetCommand(root, asset, "prepare", asset.Prepare); err != nil {
+			return "", fmt.Errorf("install frontend dependencies: %w", err)
+		}
 	}
 	dir := rootedBuildPath(root, asset.Root)
 	asset.DevKey = appassets.DevKey(root, dir)
