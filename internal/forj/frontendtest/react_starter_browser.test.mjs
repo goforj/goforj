@@ -175,3 +175,20 @@ test('the command shortcut is active only in the signed-in shell', async t => {
   assert.equal(await shortcutHandled(), true)
   await page.getByRole('dialog', { name: 'Command Menu' }).waitFor()
 })
+
+test('gallery columns adapt to the space beside the sidebar', async t => {
+  const page = await starter(t, 1440)
+  for (const [path, selector, desktopColumns] of [
+    ['overview', '.card.tall', 4],
+    ['overlays', '.gallery .card', 3],
+  ]) {
+    await page.goto(origin + '/components/' + path)
+    const cards = page.locator(selector)
+    await cards.first().waitFor()
+    for (const [width, expected] of [[1440, desktopColumns], [1024, 2], [768, 1]]) {
+      await page.setViewportSize({ width, height: 844 })
+      const columns = await cards.evaluateAll(items => new Set(items.map(item => item.offsetLeft)).size)
+      assert.equal(columns, expected, path + ' at ' + width)
+    }
+  }
+})

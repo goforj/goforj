@@ -161,7 +161,7 @@ function ComponentsOverviewView() {
           </a>
         </UiButton>
       </section>
-      <div className="grid gap-6 @2xl:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-6 @2xl:grid-cols-2 @min-[60rem]:grid-cols-4">
         {sections.map((section) => (
           <section className="card tall" key={section.path}>
             <CardHeader icon={section.icon} title={section.title} description={section.description} />
@@ -797,7 +797,7 @@ function ComponentsOverlaysView() {
   return (
     <section className="page-stack gallery">
       <PageIntro badge="Overlays" title="Dialogs, sheets, and popovers" description="Invite a teammate, confirm a destructive action, or inspect notifications with dialogs and side panels." />
-      <div className="grid items-start gap-6 @2xl:grid-cols-2 xl:grid-cols-3">
+      <div className="grid items-start gap-6 @2xl:grid-cols-2 @min-[60rem]:grid-cols-3">
         <section className="card">
           <Specimen title="Dialog" also={["Input", "Label", "Button"]} description="A centered modal keeps focus on a short task, such as inviting a teammate by email." />
           <Dialog>
