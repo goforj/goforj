@@ -23,7 +23,7 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-## Unreleased
+## v0.47.11
 
 With `dev.down_on_exit` enabled, Ctrl+C in `forj dev` now stops generated Compose services and keeps the containers and network for reuse. The CLI recognizes the existing generated `Docker Compose Down` task without a rerender. Keep that task in `.goforj.yml` so `forj down` can remove containers and networks. Preserve custom teardown commands.
 
