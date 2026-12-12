@@ -151,13 +151,11 @@ func TestDemoAppRenderIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v", queueManagerPath, err)
 	}
-	for _, token := range []string{
-		`queue.WithHandlerContextDecorator(func(ctx context.Context) context.Context {`,
-		`return runtime.WithSource(ctx, runtime.SourceJobs)`,
-	} {
-		if !strings.Contains(string(queueManagerSrc), token) {
-			t.Fatalf("expected %q in %s", token, queueManagerPath)
-		}
+	// The handler also sets SourceJobs, so check the decorator itself before any handler runs.
+	_, decorator, found := strings.Cut(string(queueManagerSrc), "queue.WithHandlerContextDecorator(func(ctx context.Context) context.Context {")
+	body, _, closed := strings.Cut(decorator, "})")
+	if !found || !closed || !strings.Contains(body, "runtime.WithSource(ctx, runtime.SourceJobs)") {
+		t.Fatalf("queue context decorator in %s must set the jobs source", queueManagerPath)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
