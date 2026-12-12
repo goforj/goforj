@@ -712,3 +712,28 @@ func compiledDevWatcherNames(watchers []devCompiledWatcher) []string {
 	}
 	return names
 }
+
+// TestManagedBuildTimingDefaults protects custom builds and explicit watcher timing.
+func TestManagedBuildTimingDefaults(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		build project.DevAppCommand
+		want  time.Duration
+	}{
+		{"managed", project.DevAppCommand{Exec: "forj build -o ./bin/app"}, devwatch.BuildDebounce},
+		{"custom", project.DevAppCommand{Exec: "make app"}, devwatch.DefaultDebounce},
+		{"poll", project.DevAppCommand{Exec: "forj build", Poll: "1s"}, devwatch.DefaultDebounce},
+		{"disabled debounce", project.DevAppCommand{Exec: "forj build", Debounce: "0s"}, 0},
+		{"explicit debounce", project.DevAppCommand{Exec: "forj build", Debounce: "93ms"}, 93 * time.Millisecond},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			watcher, err := compileStructuredAppBuild(&project.Config{}, project.App{Name: project.DefaultAppName}, project.DevApp{Build: &tc.build})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if watcher.Watch.Debounce != tc.want {
+				t.Fatalf("build debounce = %s, want %s", watcher.Watch.Debounce, tc.want)
+			}
+		})
+	}
+}

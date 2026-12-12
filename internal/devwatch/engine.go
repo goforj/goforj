@@ -19,6 +19,8 @@ import (
 const (
 	// DefaultDebounce is the trailing-edge delay used when a watcher omits its debounce setting.
 	DefaultDebounce = 300 * time.Millisecond
+	// BuildDebounce leaves time for a second snapshot during a managed App save.
+	BuildDebounce = 150 * time.Millisecond
 	// DefaultPollInterval is the snapshot interval used when polling is enabled without a duration.
 	DefaultPollInterval = 250 * time.Millisecond
 )
@@ -309,9 +311,6 @@ func NewEngine(config EngineConfig) (*Engine, error) {
 	case BackendAuto, BackendNotify, BackendPoll:
 	default:
 		return nil, fmt.Errorf("unsupported dev watch backend %q", config.Backend)
-	}
-	if config.PollInterval <= 0 {
-		config.PollInterval = DefaultPollInterval
 	}
 	return &Engine{
 		config:        config,
