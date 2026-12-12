@@ -51,7 +51,7 @@ require (
 	goforj.dev/storage v0.20.0
 	goforj.dev/str/v3 v3.1.0
 	goforj.dev/validation v0.5.0
-	goforj.dev/web v0.11.0
+	goforj.dev/web v0.11.1
 	golang.org/x/crypto v0.60.0
 	golang.org/x/net v0.64.0
 	golang.org/x/oauth2 v0.36.0
