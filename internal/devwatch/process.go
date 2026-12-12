@@ -53,6 +53,8 @@ type Output struct {
 
 // Command describes either an argv command or a shell command.
 type Command struct {
+	// SnapshotTarget reserves a private launch path for shell watchers that wait for a build.
+	SnapshotTarget      string
 	Args                []string
 	Shell               string
 	Dir                 string
@@ -421,6 +423,18 @@ func startManagedProcess(name string, command Command) (*managedProcess, error) 
 	cmd, err := buildExecCommand(command)
 	if err != nil {
 		return nil, errors.Join(err, cleanupCommand(command))
+	}
+	if command.SnapshotTarget != "" {
+		snapshot, err := reserveShellSnapshot(command.Dir, command.SnapshotTarget)
+		if err != nil {
+			return nil, errors.Join(err, cleanupCommand(command))
+		}
+		bound, err := snapshot.Bind(command)
+		if err != nil {
+			return nil, errors.Join(err, snapshot.Cleanup(), cleanupCommand(command))
+		}
+		command = bound
+		cmd.Env = append(cmd.Env, "FORJ_DEV_SNAPSHOT="+snapshot.Path())
 	}
 	tree, err := newProcessTree(cmd)
 	if err != nil {

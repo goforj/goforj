@@ -63,3 +63,14 @@ func ignoreProcessDoneError(err error) error {
 func shellArgs(command string) (string, []string) {
 	return "sh", []string{"-c", command}
 }
+
+// privateExecutable excludes hard links and files controlled by another account.
+func privateExecutable(info os.FileInfo) bool {
+	stat := info.Sys().(*syscall.Stat_t)
+	return stat.Nlink == 1 && stat.Uid == uint32(os.Geteuid())
+}
+
+// snapshotOwnerGone requires proof of exit because permission failures can hide a live watcher.
+func snapshotOwnerGone(info os.FileInfo, pid int) bool {
+	return (info.Mode().Perm() == 0600 || info.Mode().Perm() == 0700) && privateExecutable(info) && errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+}

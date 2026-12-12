@@ -50,7 +50,7 @@ func TestBuildWatcherExecUsesExec(t *testing.T) {
 	if want := "forj_dev_binary_magic_ok"; !contains(script, want) {
 		t.Fatalf("expected executable format check in script: %q", script)
 	}
-	if want := "mktemp"; !contains(script, want) {
+	if want := "FORJ_DEV_SNAPSHOT"; !contains(script, want) {
 		t.Fatalf("expected binary snapshot in script: %q", script)
 	}
 	if want := "forj_dev_ready_ok"; !contains(script, want) {
@@ -2600,5 +2600,52 @@ func TestComposeFailurePreservesDiagnostics(t *testing.T) {
 		if got := devTaskFailureError(tc.task, "failed", tc.output).Error(); got != tc.want {
 			t.Errorf("%s: got %q, want %q", tc.task, got, tc.want)
 		}
+	}
+}
+
+// TestLegacyWatcherRetiresSnapshot checks cleanup when the process group exits before a delayed shell job could run.
+func TestLegacyWatcherRetiresSnapshot(t *testing.T) {
+	cache := t.TempDir()
+	for _, key := range []string{"HOME", "LOCALAPPDATA", "XDG_CACHE_HOME"} {
+		t.Setenv(key, cache)
+	}
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("requires Bash")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "app"), data, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, ".app.ready"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	spec := devCompiledWatcher{
+		Name: "Run App", Kind: devWatcherAppRun, Legacy: true, App: "app",
+		Command: devwatch.Command{Dir: dir, Shell: "./bin/app -test.run=^$"},
+	}
+	var stdout, stderr bytes.Buffer
+	configureCompiledDevCommand(&spec, nil, &stdout, &stderr, nil, false, newDevwatchLifecycleState(1, []string{"Run App"}), nil, 0, false, false)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	supervisor := devwatch.NewSupervisor(devwatch.SupervisorOptions{})
+	exit, err := supervisor.Run(ctx, spec.Name, spec.Command)
+	if err != nil || exit.ExitCode != 0 || !strings.Contains(stdout.String(), "PASS") {
+		t.Fatalf("run: %v, exit %v, output %q %q", err, exit, stdout.String(), stderr.String())
+	}
+	files, err := os.ReadDir(bin)
+	if err != nil || len(files) != 2 {
+		t.Fatalf("unexpected files after run: %v, %v", files, err)
 	}
 }

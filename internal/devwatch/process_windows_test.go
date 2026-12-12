@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // processTestShellCommand uses cmd.exe's native line ending so shared shell tests retain an exact output assertion.
@@ -166,5 +168,43 @@ func assertWindowsProcessMarkerAbsent(t *testing.T, marker string) {
 		t.Fatal("descendant survived Windows Job Object cleanup")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("inspect descendant marker: %v", err)
+	}
+}
+
+// TestSnapshotOwnerRetainedHandle checks exit detection while a second process handle is open.
+func TestSnapshotOwnerRetainedHandle(t *testing.T) {
+	if os.Getenv("FORJ_TEST_HOLD_HANDLE") == "1" {
+		var buf [1]byte
+		_, _ = os.Stdin.Read(buf[:])
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSnapshotOwnerRetainedHandle$")
+	cmd.Env = append(os.Environ(), "FORJ_TEST_HOLD_HANDLE=1")
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	pid := cmd.Process.Pid
+	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(handle)
+	if snapshotOwnerGone(nil, pid) {
+		t.Fatal("running process reported as exited")
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if !snapshotOwnerGone(nil, pid) {
+		t.Fatal("exited process still reported as running")
 	}
 }

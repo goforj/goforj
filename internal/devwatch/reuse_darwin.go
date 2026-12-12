@@ -87,12 +87,6 @@ func replaceIdleSnapshot(root *os.Root, from, to string) bool {
 	return root.Rename(from, to) == nil
 }
 
-// privateExecutable excludes hard links and files controlled by another account.
-func privateExecutable(info os.FileInfo) bool {
-	stat := info.Sys().(*syscall.Stat_t)
-	return stat.Nlink == 1 && stat.Uid == uint32(os.Geteuid())
-}
-
 // matchesExecutable checks actual bytes because a Go edit can preserve both size and timestamps.
 func matchesExecutable(file *os.File, entry os.FileInfo, source *os.File, info os.FileInfo) bool {
 	claimed, err := file.Stat()

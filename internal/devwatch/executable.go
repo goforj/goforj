@@ -54,6 +54,7 @@ func PrepareExecutable(path string) (*PreparedExecutable, error) {
 		return nil, fmt.Errorf("prepare executable %q: source is not executable", path)
 	}
 
+	retireAbandonedSnapshots(path)
 	cache := executableCache(path)
 	if cached := takeCachedExecutable(cache, source, info); cached != nil {
 		return cached, nil
@@ -142,16 +143,6 @@ func (p *PreparedExecutable) Bind(command Command) (Command, error) {
 		return errors.Join(previousErr, p.Cleanup())
 	}
 	return command, nil
-}
-
-// createPreparedExecutable keeps the snapshot beside its source so both paths share execution permissions.
-func createPreparedExecutable(sourcePath string) (*os.File, error) {
-	directory := filepath.Dir(sourcePath)
-	base := filepath.Base(sourcePath)
-	extension := filepath.Ext(base)
-	stem := strings.TrimSuffix(base, extension)
-	pattern := "." + stem + ".run-*" + extension
-	return os.CreateTemp(directory, pattern)
 }
 
 // validatePreparedExecutable rejects partial or foreign artifacts before the previous runtime is disturbed.
