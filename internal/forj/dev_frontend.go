@@ -140,60 +140,90 @@ func runDevComposeAndInstall(ctx context.Context, compose, install project.DevTa
 	}
 }
 
-// freshStarterJob delegates npm to the managed build only on a first install.
-// Existing installations need the dev cache checks around Compose, including edits during startup.
-func freshStarterJob(config *project.Config, tasks []project.DevTask) (devBuildJob, bool) {
+// devStarterBuild shares Compose startup with either a fresh bundle or a cached Go build.
+type devStarterBuild struct {
+	job   devBuildJob
+	asset appassets.Asset
+	phase string
+}
+
+// starterBuildJob keeps custom hooks and stale frontend installations on the ordered path.
+func starterBuildJob(config *project.Config, tasks []project.DevTask) (devStarterBuild, bool) {
 	if len(config.Dev.Apps) != 1 {
-		return devBuildJob{}, false
+		return devStarterBuild{}, false
 	}
 	asset, ok := starterFrontend(config, tasks)
 	if !ok {
-		return devBuildJob{}, false
-	}
-	if _, err := os.Lstat(filepath.Join(asset.Root, "node_modules")); !os.IsNotExist(err) && !appassets.HasInstall(".", asset) {
-		return devBuildJob{}, false
+		return devStarterBuild{}, false
 	}
 	command := config.Dev.Apps[asset.App].Build
 	if command != nil && (command.WorkDir != "" || len(command.Env) > 0) {
-		return devBuildJob{}, false
+		return devStarterBuild{}, false
 	}
 	jobs := devBuildJobs(config)
 	if len(jobs) != 1 || jobs[0].command != conventionalDevAppBuildCommand(config, jobs[0].app).Exec {
-		return devBuildJob{}, false
+		return devStarterBuild{}, false
 	}
-	return jobs[0], true
+	plan := devStarterBuild{job: jobs[0], asset: asset}
+	if _, err := os.Lstat(filepath.Join(asset.Root, "node_modules")); os.IsNotExist(err) || appassets.HasInstall(".", asset) {
+		plan.phase = build.DevBuildPhaseStarter
+		return plan, true
+	}
+	return plan, len(tasks) == 2 && currentDevFrontend(asset)
 }
 
-// runFreshStarterBuild lets Compose own the terminal while the build prepares Go and frontend assets together.
-func runFreshStarterBuild(ctx context.Context, job devBuildJob, tasks []project.DevTask, out, errOut io.Writer, progress *devStartupProgress) (err error) {
-	label := "Building " + job.app.Name + " and frontend"
+// prepareDevStartup keeps ordered setup as the fallback when a starter changes during Compose.
+func prepareDevStartup(preparation *devDatabasePreparation, tasks []project.DevTask, out, errOut io.Writer, progress *devStartupProgress) (bool, error) {
+	if plan, ok := starterBuildJob(preparation.config, tasks); ok {
+		built, err := runStarterBuild(preparation.ctx, plan, tasks, out, errOut, progress)
+		if err != nil || built {
+			return built, err
+		}
+		// Compose already completed. Only the generated npm task remains.
+		tasks = tasks[1:]
+	}
+	return false, prepareDevAssets(preparation, tasks, out, errOut, progress)
+}
+
+// runStarterBuild lets Compose own the terminal while the build prepares Go and frontend assets together.
+func runStarterBuild(ctx context.Context, plan devStarterBuild, tasks []project.DevTask, out, errOut io.Writer, progress *devStartupProgress) (built bool, err error) {
+	job := plan.job
+	label := "Building " + job.app.Name
+	if plan.phase == build.DevBuildPhaseStarter {
+		label += " and frontend"
+	}
 	finish := progress.phase("frontend.build", label)
 	defer func() { finish(err == nil) }()
 	clearDevBuildReadyStamps([]devBuildJob{job})
 	done := make(chan devBuildResult, 1)
-	go func() { done <- runDevBuildJobBufferedPhase(job, build.DevBuildPhaseStarter, false) }()
-	// The managed build owns the final npm task. Only the optional Compose task remains.
+	go func() { done <- runDevBuildJobBufferedPhase(job, plan.phase, false) }()
+	// The final npm task is either cached or owned by the managed build. Only the optional Compose task remains.
 	composeErr := runDevTasks(tasks[:len(tasks)-1], progress)
 	var result devBuildResult
 	wait := func() error { result = <-done; return nil }
 	if composeErr == nil && usesDevBootstrapConsole(out, errOut) {
 		if err := runWithLoader(label, wait); err != nil {
 			<-done
-			return err
+			return false, err
 		}
 	} else {
 		result = <-done
 	}
 	if composeErr != nil {
-		return composeErr
+		return false, composeErr
 	}
 	if ctx.Err() != nil {
-		return ctx.Err()
+		return false, ctx.Err()
 	}
 	if result.err != nil {
 		writeDevBuildFailureOutput(out, errOut, result)
-		return fmt.Errorf("initial forj build failed: %w", result.err)
+		return false, fmt.Errorf("initial forj build failed: %w", result.err)
+	}
+	// Recheck inputs after slow image pulls before allowing the cached App to run.
+	if plan.phase == "" && !currentDevFrontend(plan.asset) {
+		clearDevBuildReadyStamps([]devBuildJob{job})
+		return false, nil
 	}
 	writeDevBuildBufferedOutput(out, errOut, result)
-	return publishDevBuildReadyStamp(job.app)
+	return true, publishDevBuildReadyStamp(job.app)
 }

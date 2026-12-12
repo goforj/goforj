@@ -165,8 +165,8 @@ func TestDevFrontendEditDuringCompose(t *testing.T) {
 	}
 }
 
-// TestFreshStarterJob limits concurrent setup to a clean install with an unmodified managed build.
-func TestFreshStarterJob(t *testing.T) {
+// TestStarterBuildJob limits concurrent setup to an unmodified managed build.
+func TestStarterBuildJob(t *testing.T) {
 	config, dir := devStarterFixture(t)
 	command := conventionalDevAppBuildCommand(config, project.DefaultApp())
 	app := config.Dev.Apps["app"]
@@ -174,7 +174,7 @@ func TestFreshStarterJob(t *testing.T) {
 	config.Dev.Apps["app"] = app
 	check := func(want bool) {
 		t.Helper()
-		if _, ok := freshStarterJob(config, config.Dev.Pre); ok != want {
+		if _, ok := starterBuildJob(config, config.Dev.Pre); ok != want {
 			t.Fatalf("fresh starter eligibility = %v, want %v", ok, want)
 		}
 	}
@@ -199,7 +199,7 @@ func TestFreshStarterJob(t *testing.T) {
 // TestFreshStarterBuild checks the first-run handoff without depending on Docker, npm or a wall-clock speed target.
 func TestFreshStarterBuild(t *testing.T) {
 	config, _ := devStarterFixture(t)
-	job, ok := freshStarterJob(config, config.Dev.Pre)
+	job, ok := starterBuildJob(config, config.Dev.Pre)
 	if !ok {
 		t.Fatal("starter did not select the managed build")
 	}
@@ -224,7 +224,7 @@ exit 1
 	}
 	compose := project.DevTask{Name: "Run Docker Compose", Cmd: `for i in {1..100}; do if test -f building; then touch compose; exit 0; fi; sleep 0.02; done; exit 1`}
 	tasks := append([]project.DevTask{compose}, config.Dev.Pre...)
-	if err := runFreshStarterBuild(t.Context(), job, tasks, io.Discard, io.Discard, nil); err != nil {
+	if _, err := runStarterBuild(t.Context(), job, tasks, io.Discard, io.Discard, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat("bin/.app.ready"); err != nil {
@@ -237,10 +237,73 @@ exit 1
 		t.Fatal(err)
 	}
 	var stderr strings.Builder
-	if err := runFreshStarterBuild(t.Context(), job, config.Dev.Pre, io.Discard, &stderr, nil); err == nil || !strings.Contains(stderr.String(), "failed-type-check") {
+	if _, err := runStarterBuild(t.Context(), job, config.Dev.Pre, io.Discard, &stderr, nil); err == nil || !strings.Contains(stderr.String(), "failed-type-check") {
 		t.Fatalf("lost compiler diagnostics: %v %s", err, stderr.String())
 	}
 	if _, err := os.Stat("bin/.app.ready"); !os.IsNotExist(err) {
 		t.Fatal("failed build left a stale ready stamp")
+	}
+}
+
+// TestWarmStarterBuild checks that Compose overlaps Go verification and that a late edit rebuilds before launch.
+func TestWarmStarterBuild(t *testing.T) {
+	for _, edit := range []bool{false, true} {
+		name := "cached"
+		if edit {
+			name = "edited"
+		}
+		t.Run(name, func(t *testing.T) {
+			config, dir := devStarterFixture(t)
+			prep := newDevDatabasePreparation(t.Context(), config)
+			if err := prepareDevAssets(prep, config.Dev.Pre, io.Discard, io.Discard, nil); err != nil {
+				t.Fatal(err)
+			}
+			config.Dev.Pre = append([]project.DevTask{{Name: "Run Docker Compose", Cmd: "docker-compose up -d"}}, config.Dev.Pre...)
+			tools := filepath.SplitList(os.Getenv("PATH"))[0]
+			compose := `#!/bin/bash
+set -e
+for i in {1..100}; do
+  if test -f building; then
+    touch compose
+    break
+  fi
+  sleep .02
+done
+test -f compose
+`
+			if edit {
+				compose += "echo changed > " + filepath.ToSlash(dir) + "/index.html\n"
+			}
+			build := `#!/bin/bash
+set -e
+test -z "$FORJ_DEV_BUILD_PHASE"
+touch building
+for i in {1..100}; do
+  if test -f compose; then
+    echo build >> "$CALLS"
+    mkdir -p bin
+    echo app > bin/app
+    exit 0
+  fi
+  sleep .02
+done
+exit 1
+`
+			for tool, script := range map[string]string{"docker-compose": compose, "forj": build} {
+				if err := os.WriteFile(filepath.Join(tools, tool), []byte(script), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := runDevInitialLifecycle(t.Context(), config, io.Discard, io.Discard, &devInitialLaunch{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			want := "install\nrun\nbuild\n"
+			if edit {
+				want += "install\nrun\nbuild\n"
+			}
+			if calls, err := os.ReadFile("calls"); err != nil || string(calls) != want {
+				t.Fatalf("calls %q, want %q (%v)", calls, want, err)
+			}
+		})
 	}
 }

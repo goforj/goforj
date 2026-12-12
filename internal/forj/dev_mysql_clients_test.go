@@ -83,6 +83,9 @@ func TestDevMySQLClientCompatibility(t *testing.T) {
 							t.Fatalf("database grant missing or used wrong environment: %s", output)
 						}
 					}
+					if strings.Count(string(output), "--protocol=socket") != 1 {
+						t.Fatalf("expected one provisioning connection: %s", output)
+					}
 					if strings.Count(string(output), "FLUSH PRIVILEGES;") != 1 {
 						t.Fatalf("expected one privilege flush: %s", output)
 					}

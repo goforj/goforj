@@ -34,7 +34,7 @@ func TestNewFrontendHandoff(t *testing.T) {
 	if !installNewFrontend(t.Context(), ".", project.StarterKitVue) {
 		t.Fatal("install failed")
 	}
-	if _, ok := freshStarterJob(config, config.Dev.Pre); !ok {
+	if _, ok := starterBuildJob(config, config.Dev.Pre); !ok {
 		t.Fatal("first dev build ignored fresh dependencies")
 	}
 	if installNewFrontend(t.Context(), ".", project.StarterKitVue) {
@@ -52,7 +52,7 @@ func TestNewFrontendHandoff(t *testing.T) {
 	if !appassets.TakeInstall(".", asset) || appassets.TakeInstall(".", asset) {
 		t.Fatal("expected exactly one use")
 	}
-	if _, ok := freshStarterJob(config, config.Dev.Pre); ok {
+	if _, ok := starterBuildJob(config, config.Dev.Pre); ok {
 		t.Fatal("used first-build path again")
 	}
 }

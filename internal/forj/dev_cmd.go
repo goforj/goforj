@@ -343,16 +343,12 @@ func runDevInitialLifecycle(ctx context.Context, config *project.Config, outWrit
 	plan := planDevInitialTasks(config)
 	if plan.fastPath {
 		preparation := newDevDatabasePreparation(ctx, config)
-		job, fresh := freshStarterJob(config, plan.preBuild)
-		if fresh {
-			if err := runFreshStarterBuild(ctx, job, plan.preBuild, outWriter, errWriter, progress); err != nil {
-				return err
-			}
-		} else if err := prepareDevAssets(preparation, plan.preBuild, outWriter, errWriter, progress); err != nil {
+		built, err := prepareDevStartup(preparation, plan.preBuild, outWriter, errWriter, progress)
+		if err != nil {
 			return err
 		}
 		if err := runDevPhaseOutput(devAppPhaseLabel(config, "Preparing"), outWriter, errWriter, func(phaseOut io.Writer, phaseErr io.Writer) error {
-			if !fresh {
+			if !built {
 				writeDevAppBuildLine(phaseOut, activeDevAppsForConfig(config))
 				if err := runDevInitialBuild(config, phaseOut, phaseErr); err != nil {
 					return err
