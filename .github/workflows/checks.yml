@@ -70,6 +70,8 @@ jobs:
       - name: test Lighthouse in Chrome
         working-directory: lighthouseui/frontend
         run: npm run test:browser
+      - name: test React starter layouts in Chrome
+        run: node --test internal/forj/frontendtest/react_starter_browser.test.mjs
       - name: check asset parity
         run: git diff --exit-code -- lighthouseui/dist
       - name: test OpenAPI reference document handling

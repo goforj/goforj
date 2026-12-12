@@ -1,10 +1,14 @@
 import {
+  ArrowRight,
   Blocks,
   BookOpen,
   CheckCircle2,
   ChevronsUpDown,
   Command as CommandIcon,
+  ChevronRight,
   Database,
+  Eye,
+  EyeOff,
   GitFork,
   KeyRound,
   Layers3,
@@ -58,6 +62,7 @@ import {
 } from "./components/ui/dropdown-menu"
 import { Alert as UiAlert, AlertDescription as UiAlertDescription } from "./components/ui/alert"
 import { Input } from "./components/ui/input"
+import { Kbd } from "./components/ui/kbd"
 import { Label } from "./components/ui/label"
 import { Separator } from "./components/ui/separator"
 import {
@@ -129,17 +134,20 @@ const navItems: NavItem[] = [
   // goforj:component-library:end
 ]
 
-const publicRoutes = new Set(["/login", "/register", "/forgot-password", "/reset-password", "/verify-email"])
+const appName = import.meta.env.VITE_APP_NAME || "App"
+const modifierKey = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"
+
+const publicRoutes = new Map([
+  ["/login", "Sign in"],
+  ["/register", "Create account"],
+  ["/forgot-password", "Forgot password"],
+  ["/reset-password", "Reset password"],
+  ["/verify-email", "Verify email"],
+])
 
 function routeTitle(pathname: string) {
-  if (pathname === "/") return "Dashboard"
-  // goforj:component-library:on:start
-  if (pathname.startsWith("/components/overview")) return "Components Overview"
-  if (pathname.startsWith("/components/forms")) return "Components Forms"
-  if (pathname.startsWith("/components/navigation")) return "Components Navigation"
-  if (pathname.startsWith("/components/overlays")) return "Components Overlays"
-  if (pathname.startsWith("/components/data")) return "Components Data"
-  // goforj:component-library:end
+  const publicTitle = publicRoutes.get(pathname)
+  if (publicTitle) return publicTitle
   if (pathname.startsWith("/settings/profile")) return "Profile settings"
   if (pathname.startsWith("/settings/password")) return "Password settings"
   if (pathname.startsWith("/settings/appearance")) return "Appearance settings"
@@ -159,6 +167,12 @@ export function App() {
   const navigate = useNavigate()
   const isPublic = publicRoutes.has(location.pathname)
   const title = useMemo(() => routeTitle(location.pathname), [location.pathname])
+
+  const parent = navItems.find((item) => item.children?.some((child) => child.path === location.pathname))
+
+  useEffect(() => {
+    document.title = `${title} · ${appName}`
+  }, [title])
 
   useLayoutEffect(() => {
     window.scrollTo(0, 0)
@@ -237,8 +251,14 @@ export function App() {
           <Separator orientation="vertical" className="topbar-separator" />
           <Breadcrumb>
             <BreadcrumbList className="breadcrumb">
-              <BreadcrumbItem>Application</BreadcrumbItem>
-              <BreadcrumbSeparator />
+              {parent?.children?.[0] && (
+                <>
+                  <BreadcrumbItem className="hidden sm:inline-flex">
+                    <Link to={parent.children[0].path}>{parent.title}</Link>
+                  </BreadcrumbItem>
+                  <BreadcrumbSeparator className="hidden sm:block" />
+                </>
+              )}
               <BreadcrumbItem>
                 <BreadcrumbPage>{title}</BreadcrumbPage>
               </BreadcrumbItem>
@@ -344,11 +364,11 @@ function AppSidebar({
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <Link className="team-switcher" to="/" onClick={closeMobile}>
+        <Link className="team-switcher" aria-label={appName} to="/" onClick={closeMobile}>
           <span className="team-switcher-mark">
             <ThemeLogo />
           </span>
-          <span className="team-switcher-label">GoForj Starter Kit</span>
+          <span className="team-switcher-label">{appName}</span>
         </Link>
       </SidebarHeader>
       <SidebarContent>
@@ -390,19 +410,21 @@ function AppSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton tooltip="Command Menu" onClick={onCommand}>
+                <SidebarMenuButton tooltip="Command Menu" onClick={() => { closeMobile(); onCommand() }}>
                   <CommandIcon />
                   <span>Command Menu</span>
-                  <kbd>CMD + K</kbd>
+                  {!isMobile && <Kbd className="ml-auto">{modifierKey} K</Kbd>}
                 </SidebarMenuButton>
               </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton tooltip="Collapse Sidebar" onClick={toggleSidebar}>
-                  <PanelLeft />
-                  <span>Collapse Sidebar</span>
-                  <kbd>CMD + B</kbd>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {!isMobile && (
+                <SidebarMenuItem>
+                  <SidebarMenuButton tooltip={state === "collapsed" ? "Expand Sidebar" : "Collapse Sidebar"} onClick={toggleSidebar}>
+                    <PanelLeft />
+                    <span>{state === "collapsed" ? "Expand Sidebar" : "Collapse Sidebar"}</span>
+                    <Kbd className="ml-auto">{modifierKey} B</Kbd>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -480,6 +502,7 @@ function NavSection({ item, pathname, onNavigate, collapsed }: { item: NavItem; 
           <Link to={item.children?.[0]?.path ?? item.path} title={item.title} aria-label={item.title} onClick={onNavigate}>
             <Icon />
             <span>{item.title}</span>
+            {item.children && <ChevronRight className={active ? "ml-auto rotate-90" : "ml-auto"} />}
           </Link>
         </SidebarMenuButton>
       )}
@@ -497,6 +520,14 @@ function NavSection({ item, pathname, onNavigate, collapsed }: { item: NavItem; 
         </SidebarMenuSub>
       ) : null}
     </SidebarMenuItem>
+  )
+}
+
+function PasswordToggle({ visible, onToggle }: { visible: boolean; onToggle: () => void }) {
+  return (
+    <UiButton type="button" variant="ghost" size="icon-sm" aria-label={visible ? "Hide password" : "Show password"} onClick={onToggle}>
+      {visible ? <EyeOff /> : <Eye />}
+    </UiButton>
   )
 }
 
@@ -525,18 +556,18 @@ function LoginView({ onLogin }: { onLogin: (user: AuthUser) => void }) {
   }
 
   return (
-    <AuthShell eyebrow="Server-authoritative sessions" title="Build the app, not the plumbing.">
+    <AuthShell>
       <form onSubmit={submit} className="auth-form">
         <AuthHeader title="Log in to your account" description="Enter your email and password below to log in" />
         <Alert message={error} />
         <Field label="Username or email">
-          <input value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" placeholder="email@example.com" />
+          <input autoFocus value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" placeholder="email@example.com" />
         </Field>
         <div className="field">
-          <span>Password</span>
+          <Label htmlFor="password">Password</Label>
           <div className="password-field">
-            <Input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="Password" />
-            <UiButton type="button" variant="ghost" size="sm" onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Hide" : "Show"}</UiButton>
+            <Input id="password" value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="Password" />
+            <PasswordToggle visible={showPassword} onToggle={() => setShowPassword(!showPassword)} />
           </div>
           <Link className="field-link" to="/forgot-password">Forgot password?</Link>
         </div>
@@ -592,7 +623,7 @@ function RegisterView({ onRegister }: { onRegister: (user: AuthUser) => void }) 
   }
 
   return (
-    <AuthShell eyebrow="Generated account flow" title="Create an account with the same auth surface as the Vue kit.">
+    <AuthShell>
       <form onSubmit={submit} className="auth-form">
         <AuthHeader title="Create your account" description="Enter your details below to sign up" />
         <Alert message={error} />
@@ -613,10 +644,10 @@ function RegisterView({ onRegister }: { onRegister: (user: AuthUser) => void }) 
           <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" placeholder="email@example.com" />
         </Field>
         <div className="field">
-          <span>Password</span>
+          <Label htmlFor="password">Password</Label>
           <div className="password-field">
-            <Input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="Password" />
-            <UiButton type="button" variant="ghost" size="sm" onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Hide" : "Show"}</UiButton>
+            <Input id="password" value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="Password" />
+            <PasswordToggle visible={showPassword} onToggle={() => setShowPassword(!showPassword)} />
           </div>
           <p className="field-help">Password must include at least 8 characters, an uppercase letter, and a symbol.</p>
         </div>
@@ -655,7 +686,7 @@ function ForgotPasswordView() {
   }
 
   return (
-    <AuthShell eyebrow="Password recovery" title="Reset flows are generated as app-owned source.">
+    <AuthShell>
       <form onSubmit={submit} className="auth-form">
         <AuthHeader title="Forgot password" description="Enter your email to receive a password reset link" />
         <Alert message={error} />
@@ -670,7 +701,7 @@ function ForgotPasswordView() {
           </div>
         ) : null}
         <Field label="Email address">
-          <input value={identifier} onChange={(event) => setIdentifier(event.target.value)} type="email" autoComplete="off" placeholder="email@example.com" />
+          <input autoFocus value={identifier} onChange={(event) => setIdentifier(event.target.value)} type="email" autoComplete="off" placeholder="email@example.com" />
         </Field>
         <UiButton className="w-full" disabled={submitting}>
           {submitting ? "Sending reset link..." : "Email password reset link"}
@@ -712,7 +743,7 @@ function ResetPasswordView() {
   }
 
   return (
-    <AuthShell eyebrow="Credential recovery" title="Password reset includes form, token, error, and success states.">
+    <AuthShell>
       <form onSubmit={submit} className="auth-form">
         <AuthHeader title="Reset password" description="Please enter your new password below" />
         <Alert message={error} />
@@ -727,10 +758,10 @@ function ResetPasswordView() {
           </div>
         ) : null}
         <div className="field">
-          <span>New password</span>
+          <Label htmlFor="password">New password</Label>
           <div className="password-field">
-            <Input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="New password" />
-            <UiButton type="button" variant="ghost" size="sm" onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Hide" : "Show"}</UiButton>
+            <Input id="password" value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="New password" />
+            <PasswordToggle visible={showPassword} onToggle={() => setShowPassword(!showPassword)} />
           </div>
           <p className="field-help">Password must include at least 8 characters, an uppercase letter, and a symbol.</p>
         </div>
@@ -776,7 +807,7 @@ function VerifyEmailView({ onVerified }: { onVerified: (user: AuthUser) => void 
   }
 
   return (
-    <AuthShell eyebrow="Email verification" title="Generated account states stay visible and editable.">
+    <AuthShell>
       <section className="auth-form">
         <AuthHeader title="Verify email" description="Confirm your email address to continue" />
         {message ? <p className="status-message success">{message}</p> : null}
@@ -797,22 +828,27 @@ function DashboardView() {
   return (
     <section className="page-stack">
       <HeroCard
-        badges={["React application shell", "Local shadcn/ui source"]}
+        badges={["React", "shadcn/ui"]}
         firstVariant="secondary"
-        title="Start from an application shell that already feels production-ready."
-        description="React, Vite, Tailwind, and shadcn/ui source files are rendered directly into your app so your team can inspect, adapt, or replace every layer."
-      />
+        title={`Welcome to ${appName}`}
+        description="Your React frontend is connected to the Go API. Explore the components or personalize your account."
+      >
+        <div className="flex flex-wrap gap-2">
+          <UiButton asChild><Link to="/components/overview">Browse components <ArrowRight /></Link></UiButton>
+          <UiButton asChild variant="outline"><Link to="/settings/profile">Edit profile</Link></UiButton>
+        </div>
+      </HeroCard>
       <div className="grid cards-3">
-        <FeatureCard icon={Database} title="Backend-integrated" description="Generated routes and controllers give the frontend a server-owned foundation from the start." />
-        <FeatureCard icon={ShieldCheck} title="Auth-ready" description="Sign-in, session bootstrap, password reset, and account surfaces can be connected without rebuilding the shell." />
-        <FeatureCard icon={Layers3} title="Composable UI foundation" description="The copied shadcn/ui components are local source, so your team can evolve them as product code." />
+        <FeatureCard icon={Database} title="Go API" description="Add routes and controllers under /api/v1 to connect your first screen." />
+        <FeatureCard icon={ShieldCheck} title="Authentication" description="Sign in, reset a password, and manage your account with cookie-based sessions." />
+        <FeatureCard icon={Layers3} title="UI components" description="Browse working examples and customize the components in src/components/ui." />
       </div>
       <section className="card">
-        <CardHeader title="Suggested next steps" description="Replace the starter examples with the first workflow your product actually needs." aside={<Badge variant="secondary">App-owned</Badge>} />
+        <CardHeader title="Suggested next steps" description="Turn this dashboard into your first feature." />
         <div className="grid cards-3">
-          <StepCard compact step="1" title="Define a domain route" description={<>Create the API surface your first real screen depends on under <code>/api/v1</code>.</>} />
-          <StepCard compact step="2" title="Connect authentication" description="Wire sign-in, session bootstrap, and logout to the generated cookie-backed auth endpoints." />
-          <StepCard compact step="3" title="Tailor the interface" description="Replace the starter content with product-specific views and extend the local shadcn/ui library as needed." />
+          <StepCard compact step="1" title="Create an endpoint" description={<>Return your first records from a route under <code>/api/v1</code>.</>} />
+          <StepCard compact step="2" title="Load your data" description="Fetch those records from React using the signed-in session." />
+          <StepCard compact step="3" title="Build the view" description="Replace these cards with a table, a form, or a summary of your data." />
         </div>
       </section>
     </section>
@@ -856,7 +892,7 @@ function SettingsProfileView({ user, onUser }: { user: AuthUser; onUser: (user: 
   return (
     <SettingsLayout>
       <form className="settings-form" onSubmit={submit}>
-        <SettingsHeader title="Profile" description="Update the account details exposed by generated auth." />
+        <SettingsHeader title="Profile" description="Update your name and email address." />
         <Field label="Name"><input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></Field>
         <Field label="Email address"><input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="username" /></Field>
         <p className="muted-copy">{user.email_verified_at ? "Your email address is verified and active for account recovery, sign-in alerts, and product notifications." : "Your email address is active for sign-in and notifications. Request verification after changing it."}</p>
@@ -898,7 +934,7 @@ function SettingsPasswordView() {
   return (
     <SettingsLayout>
       <form className="settings-form" onSubmit={submit}>
-        <SettingsHeader title="Password" description="Change the password used by generated cookie-backed auth." />
+        <SettingsHeader title="Password" description="Choose a new password for your account." />
         <Field label="Current password"><input value={current} onChange={(event) => setCurrent(event.target.value)} type="password" autoComplete="current-password" /></Field>
         <Field label="New password"><input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="new-password" /></Field>
         <Field label="Confirm password"><input value={confirm} onChange={(event) => setConfirm(event.target.value)} type="password" autoComplete="new-password" /></Field>
@@ -925,12 +961,12 @@ function SettingsAppearanceView() {
   return (
     <SettingsLayout>
       <div className="settings-form">
-        <SettingsHeader title="Appearance settings" description="Update your account's appearance settings." />
-        <div className="theme-toggle">
+        <SettingsHeader title="Appearance settings" description="Choose a theme or follow your device settings." />
+        <div className="theme-toggle" role="group" aria-label="Theme">
           {options.map((option) => {
             const Icon = option.icon
             return (
-            <UiButton key={option.value} variant={theme === option.value ? "default" : "outline"} onClick={() => selectTheme(option.value)}>
+            <UiButton key={option.value} variant="ghost" aria-pressed={theme === option.value} onClick={() => selectTheme(option.value)}>
               <Icon />
               {option.label}
             </UiButton>
@@ -968,14 +1004,14 @@ function SettingsLayout({ children }: { children: ReactNode }) {
   )
 }
 
-function AuthShell({ children }: { eyebrow: string; title: string; children: ReactNode }) {
+function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className="auth-shell">
       <section className="auth-main">
         <div className="auth-panel">
           <Link to="/" className="auth-logo">
             <ThemeLogo />
-            <span className="sr-only">GoForj Starter Kit</span>
+            <span className="sr-only">{appName}</span>
           </Link>
           {children}
         </div>
@@ -1019,8 +1055,8 @@ function displayName(user: AuthUser) {
 function ThemeLogo() {
   return (
     <span className="theme-logo">
-      <img className="theme-logo-light" src={logoLight} alt="GoForj Starter Kit" />
-      <img className="theme-logo-dark" src={logoDark} alt="GoForj Starter Kit" />
+      <img className="theme-logo-light" src={logoLight} alt="" />
+      <img className="theme-logo-dark" src={logoDark} alt="" />
     </span>
   )
 }

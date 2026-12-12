@@ -14,12 +14,13 @@ import { NativeSelect } from "./ui/native-select"
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "./ui/item"
 import { Textarea } from "./ui/textarea"
 
-export function HeroCard({ badges, title, description, firstVariant = "default" }: { badges: string[]; title: string; description: string; firstVariant?: "default" | "secondary" }) {
+export function HeroCard({ badges, title, description, firstVariant = "default", children }: { badges: string[]; title: string; description: string; firstVariant?: "default" | "secondary"; children?: ReactNode }) {
   return (
     <section className="hero-card">
       <div className="badge-row">{badges.map((badge, index) => <Badge key={badge} variant={index === 0 ? firstVariant : "outline"}>{badge}</Badge>)}</div>
       <h1>{title}</h1>
       <p>{description}</p>
+      {children}
     </section>
   )
 }
@@ -32,7 +33,7 @@ export function StepCard({ step, title, description, compact = false }: { step: 
       </ItemMedia>
       <ItemContent>
         <ItemTitle>{title}</ItemTitle>
-        <ItemDescription>{description}</ItemDescription>
+        <ItemDescription className="line-clamp-none">{description}</ItemDescription>
       </ItemContent>
     </Item>
   )

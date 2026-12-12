@@ -9,6 +9,7 @@ import {
   ChevronRight,
   CircleDot,
   ClipboardList,
+  CodeXml,
   Command as CommandIcon,
   Database,
   Layers3,
@@ -27,13 +28,15 @@ import {
 import type { LucideIcon } from "lucide-react"
 import * as React from "react"
 import { useState } from "react"
-import { Link, Navigate, Route, Routes } from "react-router-dom"
+import { Link, Navigate, Route, Routes, useNavigate } from "react-router-dom"
 import { Button as UiButton } from "../ui/button"
 import { Calendar } from "../ui/calendar"
 import { Card as UiCard } from "../ui/card"
 import { Checkbox } from "../ui/checkbox"
 import {
   Command,
+  CommandDialog,
+  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -114,6 +117,10 @@ import { Switch } from "../ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table"
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "../ui/toggle-group"
+import inputSource from "../ui/input.tsx?raw"
+import buttonGroupSource from "../ui/button-group.tsx?raw"
+import dialogSource from "../ui/dialog.tsx?raw"
+import tableSource from "../ui/table.tsx?raw"
 import { HeroCard, StepCard, CardHeader, Field, Badge } from "../page"
 
 export default function Gallery() {
@@ -141,11 +148,11 @@ function ComponentsOverviewView() {
     <section className="page-stack">
       <HeroCard
         badges={["Local component reference", "Organized by workflow"]}
-        title="Review the local shadcn/ui library as a set of focused reference pages."
-        description="The reference is split into focused routes so teams can review one category at a time and lift patterns from realistic examples instead of a single oversized catalog."
+        title="Explore your UI components."
+        description="Try the controls, inspect their source, and adapt the examples to your app."
       />
       <section className="notice">
-        <p>These pages focus on local, product-shaped examples. For the full shadcn/ui documentation and component reference, see <a href="https://ui.shadcn.com/" target="_blank" rel="noreferrer">ui.shadcn.com</a>.</p>
+        <p>For the full shadcn/ui reference, visit <a href="https://ui.shadcn.com/" target="_blank" rel="noreferrer">ui.shadcn.com</a>.</p>
         <UiButton asChild variant="outline">
           <a href="https://ui.shadcn.com/" target="_blank" rel="noreferrer">
             Open docs <ArrowRight />
@@ -159,7 +166,7 @@ function ComponentsOverviewView() {
             <ul className="muted-list">
               {section.highlights.map((item) => <li key={item}>{item}</li>)}
             </ul>
-            <UiButton asChild variant="secondary" className="mt-auto w-full">
+            <UiButton asChild className="mt-auto w-full">
               <Link to={section.path}>
                 Open {section.title} <ArrowRight />
               </Link>
@@ -199,17 +206,45 @@ function ComponentsOverviewView() {
   )
 }
 
+function StarterPicker() {
+  const [open, setOpen] = useState(false)
+  const [selected, setSelected] = useState("React starter")
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <UiButton variant="outline" className="justify-between">{selected}<ChevronsUpDown /></UiButton>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-(--radix-popover-trigger-width) p-0">
+        <Command label="Starter">
+          <CommandInput placeholder="Search starters..." />
+          <CommandList>
+            <CommandEmpty>No starters found.</CommandEmpty>
+            <CommandGroup>
+              {["React starter", "Vue starter", "templ + htmx", "API only"].map((item) => (
+                <CommandItem key={item} onSelect={() => { setSelected(item); setOpen(false) }}>
+                  <Blocks /> {item}
+                  {selected === item && <CheckCircle2 className="ml-auto" aria-label="Selected" />}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function ComponentsFormsView() {
   return (
     <section className="page-stack">
-      <PageIntro badge="Forms" title="Form patterns that match normal application workflows." description="Inputs, validation states, setup steps, preference controls, and recovery flows are grouped into realistic surfaces." />
+      <PageIntro badge="Forms" title="Form and input patterns" description="Try grouped fields, validation, selection, and account preferences." />
       <section className="card">
-        <CardHeader title="Checkout and billing fields" description="Transactional forms need grouped fields, billing identity, payment details, address capture, and a summary side panel." />
+        <CardHeader title="Checkout and billing fields" description="Group payment details, billing address, and order summary in a single form." />
         <div className="grid split">
           <div className="form-grid">
             <div className="form-section">
               <strong>Payment method</strong>
-              <p>All transactions are secure and encrypted.</p>
+              <p>Use sample details for this example.</p>
               <div className="form-grid two">
                 <Field label="Name on card"><input placeholder="John Doe" /></Field>
                 <Field label="Card number"><input placeholder="1234 5678 9012 3456" /></Field>
@@ -305,21 +340,8 @@ function ComponentsFormsView() {
           <p>Use these for app-prefixed commands, filters, invite flows, and copy-friendly generated values.</p>
         </section>
         <section className="card">
-          <CardHeader title="Combobox shape" description="Searchable selection without making users scan long lists." />
-          <Command className="rounded-lg border shadow-sm">
-            <CommandInput placeholder="Search components..." />
-            <CommandList>
-              <CommandGroup>
-                {["React starter", "Vue starter", "templ + htmx", "API only"].map((item, index) => (
-                  <CommandItem key={item}>
-                    <Blocks />
-                    <span>{item}</span>
-                    <CommandShortcut>{index === 0 ? "Selected" : "Pick"}</CommandShortcut>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
+          <CardHeader title="Searchable picker" description="Search for a starter and select it with the keyboard or pointer." />
+          <StarterPicker />
         </section>
         <section className="card">
           <CardHeader title="Submit states" description="Buttons, destructive actions, and disabled controls in one place." />
@@ -458,7 +480,7 @@ function EnvironmentControlsDemo() {
             <ItemActions><Switch checked={wallpaperTinting} onCheckedChange={setWallpaperTinting} /></ItemActions>
           </Item>
           <Field label="How did you hear about us?">
-            <ToggleGroup type="multiple" variant="outline" value={heardFrom} onValueChange={setHeardFrom}>
+            <ToggleGroup type="multiple" spacing={2} className="w-full flex-wrap" variant="outline" value={heardFrom} onValueChange={setHeardFrom}>
               <ToggleGroupItem value="social-media">Social media</ToggleGroupItem>
               <ToggleGroupItem value="search-engine">Search engine</ToggleGroupItem>
               <ToggleGroupItem value="referral">Referral</ToggleGroupItem>
@@ -492,10 +514,39 @@ function EnvironmentControlsDemo() {
   )
 }
 
+function PagePicker() {
+  const [open, setOpen] = useState(false)
+  const navigate = useNavigate()
+  const pages = [
+    ["Dashboard", "/"],
+    ["Components overview", "/components/overview"],
+    ["Profile settings", "/settings/profile"],
+    ["Password settings", "/settings/password"],
+  ]
+  return (
+    <>
+      <UiButton variant="outline" onClick={() => setOpen(true)}><CommandIcon /> Find a page</UiButton>
+      <CommandDialog open={open} onOpenChange={setOpen} title="Find a page">
+        <CommandInput placeholder="Search pages..." />
+        <CommandList>
+          <CommandEmpty>No pages found.</CommandEmpty>
+          <CommandGroup>
+            {pages.map(([name, path]) => (
+              <CommandItem key={path} onSelect={() => { setOpen(false); navigate(path) }}>
+                {name}<CommandShortcut>↵</CommandShortcut>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        </CommandList>
+      </CommandDialog>
+    </>
+  )
+}
+
 function ComponentsNavigationView() {
   return (
     <section className="page-stack">
-      <PageIntro badge="Navigation" title="Navigation and layout patterns that feel like the application." description="Sidebar groups, breadcrumbs, tabs, pagination, and command menu examples mirror the generated shell." />
+      <PageIntro badge="Navigation" title="Navigation and layout" description="Try toolbars, page search, tabs, and resizable panels." />
       <NavigationToolbarDemo />
       <div className="grid split">
         <section className="card">
@@ -510,21 +561,8 @@ function ComponentsNavigationView() {
           </ItemGroup>
         </section>
         <section className="card">
-          <CardHeader title="Command movement" description="A command-style list gives agents and users a compact navigation target." />
-          <Command className="rounded-lg border shadow-sm">
-            <CommandInput placeholder="Search pages..." />
-            <CommandList>
-              <CommandGroup>
-                {["Dashboard", "Components overview", "Profile settings", "Password settings"].map((item) => (
-                  <CommandItem key={item}>
-                    <CommandIcon />
-                    <span>{item}</span>
-                    <CommandShortcut>Open</CommandShortcut>
-                  </CommandItem>
-                ))}
-              </CommandGroup>
-            </CommandList>
-          </Command>
+          <CardHeader title="Command menu" description="Find a destination and press Enter to open it." />
+          <PagePicker />
         </section>
       </div>
       <section className="card">
@@ -626,7 +664,7 @@ function NavigationToolbarDemo() {
 
   return (
     <section className="card">
-      <CardHeader title="Toolbar and action clusters" description="Action bars, grouped buttons, pagination controls, and utilities should be evaluated together." />
+      <CardHeader title="Toolbar and action clusters" description="Group related actions and keep the current selection visible." />
       <div className="toolbar-row">
         <ButtonGroup>
           <UiButton variant="outline" disabled={position === 0} onClick={() => move(position - 1)}>Back</UiButton>
@@ -686,7 +724,7 @@ function NavigationToolbarDemo() {
 function ComponentsOverlaysView() {
   return (
     <section className="page-stack">
-      <PageIntro badge="Overlays" title="Dialogs, sheets, popovers, and action menus in product context." description="Overlay examples are shaped around realistic collaboration and administration workflows." />
+      <PageIntro badge="Overlays" title="Dialogs and overlays" description="Invite a teammate, check notifications, or open a row menu." />
       <div className="grid cards-3">
         <section className="card">
           <CardHeader icon={Users} title="Invite teammate" description="Dialog surface with role choice and explanatory copy." />
@@ -766,7 +804,7 @@ function ComponentsDataView() {
 
   return (
     <section className="page-stack">
-      <PageIntro badge="Data" title="Tables, empty states, filters, and row actions." description="Data pages show local sorting and filtering without hitting the backend, while preserving server-owned data boundaries." />
+      <PageIntro badge="Data" title="Tables and reports" description="Filter and sort records, explore a calendar, and compare metrics." />
       <div className="grid cards-4">
         <MetricCard label="Healthy routes" value="24" detail="+3 this week" />
         <MetricCard label="Queued jobs" value="128" detail="12 retrying" />
@@ -869,8 +907,36 @@ function ComponentsDataView() {
   )
 }
 
-function PageIntro({ badge, title, description }: { badge: string; title: string; description: string }) {
-  return <HeroCard badges={[badge, "Product-shaped examples"]} title={title} description={description} />
+const componentSources = {
+  Forms: { file: "input.tsx", source: inputSource },
+  Navigation: { file: "button-group.tsx", source: buttonGroupSource },
+  Overlays: { file: "dialog.tsx", source: dialogSource },
+  Data: { file: "table.tsx", source: tableSource },
+}
+
+function PageIntro({ badge, title, description }: { badge: keyof typeof componentSources; title: string; description: string }) {
+  const { file, source } = componentSources[badge]
+  return (
+    <section className="card">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="badge-row"><Badge>Components</Badge><Badge variant="outline">{badge}</Badge></div>
+        <Dialog>
+          <DialogTrigger asChild><UiButton variant="ghost" size="sm" aria-label={`View code for ${file}`}><CodeXml /> Code</UiButton></DialogTrigger>
+          <DialogContent className="grid-cols-[minmax(0,1fr)] sm:max-w-3xl">
+            <DialogHeader>
+              <DialogTitle>{file}</DialogTitle>
+              <DialogDescription>src/components/ui/{file}</DialogDescription>
+            </DialogHeader>
+            <pre tabIndex={0} className="max-h-[65dvh] overflow-auto rounded-lg bg-muted p-4 text-sm">{source}</pre>
+          </DialogContent>
+        </Dialog>
+      </div>
+      <div className="grid gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+        <p>{description}</p>
+      </div>
+    </section>
+  )
 }
 
 function CompoundInput({ prefix, value, action, placeholder }: { prefix?: string; value?: string; action?: string; placeholder?: string }) {
@@ -899,7 +965,7 @@ function InfoAlert({ icon: Icon, title, description, destructive = false }: { ic
   return (
     <UiAlert variant={destructive ? "destructive" : "default"}>
       <Icon />
-      <UiAlertTitle>{title}</UiAlertTitle>
+      <UiAlertTitle className="line-clamp-none">{title}</UiAlertTitle>
       {description ? <UiAlertDescription>{description}</UiAlertDescription> : null}
     </UiAlert>
   )
