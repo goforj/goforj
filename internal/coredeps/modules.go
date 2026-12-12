@@ -69,7 +69,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/mail/mailses":                                         "v0.4.0",
 	"goforj.dev/metrics":                                              "v0.3.0",
 	"github.com/goforj/null/v6":                                       "v6.0.2",
-	"goforj.dev/queue":                                                "v0.6.0",
+	"goforj.dev/queue":                                                "v0.6.1-0.20261212232543-3aa9e994d4f9",
 	"goforj.dev/queue/driver/mysqlqueue":                              "v0.6.0",
 	"goforj.dev/queue/driver/natsqueue":                               "v0.6.0",
 	"goforj.dev/queue/driver/postgresqueue":                           "v0.6.0",

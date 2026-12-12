@@ -27,51 +27,35 @@ steps:
 
         import (
                 "context"
-                "encoding/json"
-                "fmt"
 
-                "example.com/invoiceeval/internal/resources/queues"
                 "goforj.dev/queue"
         )
 
-        // ReceiptJobTypeName identifies receipt work during dispatch and registration.
-        const ReceiptJobTypeName = "invoices:receipt"
+        // ReceiptJob shares the receipt payload between producers and workers.
+        var ReceiptJob = queue.Define[Receipt]("invoices:receipt")
 
-        // ReceiptJobPayload carries the identity needed to reload current invoice state.
-        type ReceiptJobPayload struct {
+        // Receipt carries the identity needed to reload current invoice state.
+        type Receipt struct {
                 InvoiceID string `json:"invoice_id"`
         }
 
-        // ReceiptJob owns receipt dispatch and handling.
-        type ReceiptJob struct {
-                queues *queues.Manager
-                service *Service
-        }
-
-        // NewReceiptJob exposes queue and application dependencies to Wire.
-        func NewReceiptJob(queues *queues.Manager, service *Service) *ReceiptJob {
-                return &ReceiptJob{queues: queues, service: service}
-        }
-
-        // Queue dispatches the typed receipt payload.
-        func (job *ReceiptJob) Queue(ctx context.Context, payload ReceiptJobPayload) error {
-                body, err := json.Marshal(payload)
-                if err != nil {
-                        return err
-                }
-                _, err = job.queues.Dispatch(ctx, queue.NewJob(ReceiptJobTypeName).Payload(body))
+        // HandleReceipt reloads current invoice state when the worker runs.
+        func (s *Service) HandleReceipt(ctx context.Context, payload Receipt) error {
+                _, err := s.Find(ctx, payload.InvoiceID)
                 return err
         }
-
-        // HandleTask reloads invoice state through the service at execution time.
-        func (job *ReceiptJob) HandleTask(ctx context.Context, message queue.Message) error {
-                var payload ReceiptJobPayload
-                if err := message.Bind(&payload); err != nil {
-                        return fmt.Errorf("bind receipt payload: %w", err)
-                }
-                _, err := job.service.Find(ctx, payload.InvoiceID)
-                return err
-        }
+  - id: inject-invoice-service
+    title: Use the existing invoice service
+    replace:
+      path: app/wire/inject_jobs_app.go
+      old: "queueManager *queues.Manager,"
+      new: "queueManager *queues.Manager,\n\tinvoicesService *invoices.Service,"
+  - id: register-receipt-handler
+    title: Register the service method
+    replace:
+      path: app/wire/inject_jobs_app.go
+      old: "invoices.ReceiptJob.Register(queueManager, invoices.HandleReceipt)"
+      new: "invoices.ReceiptJob.Register(queueManager, invoicesService.HandleReceipt)"
 checks:
   - command: [forj, build]
   - command: [go, test, ./...]

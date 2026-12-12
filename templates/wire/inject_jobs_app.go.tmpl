@@ -1,5 +1,5 @@
 // App-owned Wire injector. EDIT THIS FILE.
-// Add application job providers here, or use `forj make:job`.
+// Register application jobs here, or use `forj make:job`.
 
 package wire
 
@@ -19,7 +19,6 @@ var appJobSet = wire.NewSet(
 	{{- if .Components.DemoApp }}
 	alerts.NewDispatchJob,
 	{{- end }}
-	jobs.NewExampleHelloJob,
 	jobs.NewExampleHelloJobCmd,
 	{{- if .Components.DemoApp }}
 	monitoring.NewCheckService,
@@ -33,16 +32,15 @@ type jobHandlerRegistration struct{}
 // registerJobHandlers binds every application job to each configured queue runtime.
 func registerJobHandlers(
 	queueManager *queues.Manager,
-	exampleHelloJob *jobs.ExampleHelloJob,
 	{{- if .Components.DemoApp }}
 	dispatchJob *alerts.DispatchJob,
 	monitorCheckJob *monitoring.MonitorCheckJob,
 	{{- end }}
 ) *jobHandlerRegistration {
-	queueManager.Register(jobs.ExampleHelloJobTypeName, exampleHelloJob.HandleTask)
+	jobs.HelloJob.Register(queueManager, jobs.HandleHello)
 	{{- if .Components.DemoApp }}
-	queueManager.Register(alerts.DispatchJobTypeName, dispatchJob.HandleTask)
-	queueManager.Register(monitoring.MonitorCheckJobTypeName, monitorCheckJob.HandleTask)
+	alerts.DispatchAlertJob.Register(queueManager, dispatchJob.Handle)
+	monitoring.CheckMonitorsJob.Register(queueManager, monitorCheckJob.Handle)
 	{{- end }}
 	return &jobHandlerRegistration{}
 }

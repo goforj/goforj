@@ -563,12 +563,12 @@ func TestAtlasEventFollowupJobBehavior(t *testing.T) {
 	if _, err := repository.Save(ctx, users.User{ID: "42", Name: "Ada", Email: "current@example.test"}); err != nil {
 		t.Fatalf("Save(): %v", err)
 	}
-	job := NewGenerateJob(manager, NewService(repository, disk))
-	manager.Register(GenerateJobTypeName, job.HandleTask)
+	job := NewGenerator(manager, NewService(repository, disk))
+	GenerateJob.Register(manager, job.Handle)
 	if err := runtimeQueue.StartWorkers(ctx); err != nil {
 		t.Fatalf("StartWorkers(): %v", err)
 	}
-	if _, err := manager.Dispatch(ctx, queue.NewJob(GenerateJobTypeName).Payload([]byte(` + "`" + `{"user_id":"42"}` + "`" + `)).OnQueue("default")); err != nil {
+	if _, err := manager.Dispatch(ctx, queue.NewJob("reports:generate").Payload([]byte(` + "`" + `{"user_id":"42"}` + "`" + `)).OnQueue("default")); err != nil {
 		t.Fatalf("Dispatch(): %v", err)
 	}
 	body, err := disk.Get(ctx, "users/42/profile.json")
@@ -611,14 +611,14 @@ type atlasReportDispatcher interface {
 }
 
 // atlasDispatchReport keeps the probe focused on behavior across supported generator generations.
-func atlasDispatchReport(ctx context.Context, job *GenerateJob, userID string) error {
+func atlasDispatchReport(ctx context.Context, job *Generator, userID string) error {
 	if queuer, ok := any(job).(atlasReportQueuer); ok {
 		return queuer.Queue(ctx, userID)
 	}
 	if dispatcher, ok := any(job).(atlasReportDispatcher); ok {
 		return dispatcher.Dispatch(ctx, userID)
 	}
-	return fmt.Errorf("GenerateJob exposes neither Queue nor Dispatch")
+	return fmt.Errorf("Generator exposes neither Queue nor Dispatch")
 }
 
 // atlasStoredReport finds the one deterministic user report without prescribing its application-owned path spelling.
@@ -657,8 +657,8 @@ func TestAtlasResilientJobBehavior(t *testing.T) {
 	if _, err := repository.Save(ctx, users.User{ID: "42", Name: "Ada", Email: "first@example.test"}); err != nil {
 		t.Fatalf("Save(): %v", err)
 	}
-	job := NewGenerateJob(manager, NewService(repository, disk))
-	manager.Register(GenerateJobTypeName, job.HandleTask)
+	job := NewGenerator(manager, NewService(repository, disk))
+	GenerateJob.Register(manager, job.Handle)
 	if err := runtimeQueue.StartWorkers(ctx); err != nil {
 		t.Fatalf("StartWorkers(): %v", err)
 	}

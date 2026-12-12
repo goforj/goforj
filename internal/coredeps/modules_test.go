@@ -156,7 +156,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "goforj.dev/events/eventstest", version: "v0.4.1"},
 		{module: "goforj.dev/env/v2", version: "v2.7.0"},
 		{module: "goforj.dev/str/v3", version: "v3.1.0"},
-		{module: "goforj.dev/queue", version: "v0.6.0"},
+		{module: "goforj.dev/queue", version: "v0.6.1-0.20261212232543-3aa9e994d4f9"},
 		{module: "goforj.dev/queue/driver/mysqlqueue", version: "v0.6.0"},
 		{module: "goforj.dev/queue/driver/natsqueue", version: "v0.6.0"},
 		{module: "goforj.dev/queue/driver/postgresqueue", version: "v0.6.0"},

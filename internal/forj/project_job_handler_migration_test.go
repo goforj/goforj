@@ -154,3 +154,51 @@ func TestSyncLegacyJobHandlerRegistrationLeavesDisabledAppsUntouched(t *testing.
 		t.Fatalf("disabled App injector changed:\n%s", got)
 	}
 }
+
+// TestSyncStockJobHandlers keeps custom jobs and non-demo packages intact across repeated renders.
+func TestSyncStockJobHandlers(t *testing.T) {
+	const header = `package wire
+import (
+	background "example.com/app/internal/jobs"
+	"example.com/app/internal/alerts"
+	"example.com/app/internal/monitoring"
+	"example.com/billing"
+)
+`
+	const source = header + `var appJobSet = wire.NewSet(
+	background.NewExampleHelloJob,
+	background.NewExampleHelloJobCmd,
+)
+func registerJobHandlers(
+	queueManager *queues.Manager,
+	jobsExampleHelloJob *background.ExampleHelloJob,
+) {
+	queueManager.Register(background.ExampleHelloJobTypeName, jobsExampleHelloJob.HandleTask)
+	queueManager.Register(alerts.DispatchJobTypeName, dispatchJob.HandleTask)
+	queueManager.Register(monitoring.MonitorCheckJobTypeName, monitorCheckJob.HandleTask)
+	queueManager.Register(billing.DispatchJobTypeName, dispatchJob.HandleTask)
+}`
+	const want = header + `var appJobSet = wire.NewSet(
+	background.NewExampleHelloJobCmd,
+)
+func registerJobHandlers(
+	queueManager *queues.Manager,
+) {
+	background.HelloJob.Register(queueManager, background.HandleHello)
+	alerts.DispatchAlertJob.Register(queueManager, dispatchJob.Handle)
+	monitoring.CheckMonitorsJob.Register(queueManager, monitorCheckJob.Handle)
+	queueManager.Register(billing.DispatchJobTypeName, dispatchJob.HandleTask)
+}`
+	const module = "example.com/app"
+	if got := syncStockJobHandlers(source, module, project.Components{}); got != source {
+		t.Fatal("changed an App without jobs")
+	}
+	regular := syncStockJobHandlers(source, module, project.Components{Jobs: true})
+	if !strings.Contains(regular, "background.HelloJob.Register") || strings.Count(regular, ".HandleTask)") != 3 {
+		t.Fatalf("regular App:\n%s", regular)
+	}
+	demo := project.Components{Jobs: true, DemoApp: true}
+	if got := syncStockJobHandlers(source, module, demo); got != want || syncStockJobHandlers(got, module, demo) != got {
+		t.Fatalf("demo App:\n%s", got)
+	}
+}

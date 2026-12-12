@@ -1356,6 +1356,8 @@ func collectSourceFacts(file *ast.File, facts *sourceFacts, declarations map[str
 			for _, spec := range value.Specs {
 				if typeSpec, ok := spec.(*ast.TypeSpec); ok {
 					collectDeclarationFacts(typeSpec.Name.Name, typeSpec, declarations, declarationNodes)
+					// Payloads and service methods can share an action name, such as Generate.
+					collectDeclarationFacts("type "+typeSpec.Name.Name, typeSpec, declarations, declarationNodes)
 				}
 			}
 		}

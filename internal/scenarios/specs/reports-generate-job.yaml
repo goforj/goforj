@@ -29,7 +29,7 @@ markdown:
     - "`QUEUE_*` config selects the queue backend used by API and worker processes."
     - "`STORAGE_REPORTS_*` defines a named disk for generated report artifacts."
     - "`reports.Service` writes a report file to storage."
-    - "`reports.GenerateJob` owns an ID-only queue payload, dispatch shape, and handler."
+    - "`reports.GenerateJob` defines the job name, retries, and timeout."
     - "`notifications.Service` dispatches the job from the `users.created` subscriber."
     - "Wire binds the job to a small queueing interface used by notifications."
   prerequisites: |
@@ -124,7 +124,7 @@ markdown:
     forj build
     ```
 
-    Business code does not change. `GenerateJob` still dispatches `reports:generate`. During development, the source-aware worker runs with `forj worker`. In deployment, the process supervisor runs `./bin/app worker`.
+    Business code does not change. `Generator` still dispatches `reports:generate`. During development, the source-aware worker runs with `forj worker`. In deployment, the process supervisor runs `./bin/app worker`.
   common_mistakes:
     - "Do not use an in-process queue when API and worker run as separate processes."
     - "Do not put report generation logic directly inside the event subscriber."
@@ -289,7 +289,6 @@ steps:
 
         import (
                 "context"
-                "encoding/json"
                 "fmt"
                 "time"
 
@@ -298,57 +297,37 @@ steps:
                 "{{module}}/internal/resources/queues"
         )
 
-        // GenerateJobTypeName is the stable queue identity shared by dispatchers and workers.
-        const GenerateJobTypeName = "reports:generate"
+        // GenerateJob limits retries and execution time for each report.
+        var GenerateJob = queue.Define[Generate]("reports:generate").
+                Retry(3).
+                Timeout(2 * time.Minute)
 
-        // GeneratePayload carries durable identity so delayed work reloads current state instead of consuming a stale snapshot.
-        type GeneratePayload struct {
+        // Generate carries durable identity so delayed work reloads current state instead of consuming a stale snapshot.
+        type Generate struct {
                 UserID string `json:"user_id"`
         }
 
-        // GenerateJob owns report dispatch policy and translates queue messages into service calls.
-        type GenerateJob struct {
+        // Generator connects the ReportQueue interface and the report service.
+        type Generator struct {
                 queues  *queues.Manager
                 service *Service
         }
 
-        // NewGenerateJob requires both queue and report collaborators because it serves producer and worker paths.
-        func NewGenerateJob(queues *queues.Manager, service *Service) *GenerateJob {
-                return &GenerateJob{
+        // NewGenerator shares the report service with the worker.
+        func NewGenerator(queues *queues.Manager, service *Service) *Generator {
+                return &Generator{
                         queues:  queues,
                         service: service,
                 }
         }
 
-        // Queue serializes the stable payload and applies retry and timeout policy at the job boundary.
-        func (j *GenerateJob) Queue(ctx context.Context, userID string) error {
-                payload, err := json.Marshal(GeneratePayload{
-                        UserID: userID,
-                })
-                if err != nil {
-                        return fmt.Errorf("encode generate report payload: %w", err)
-                }
-
-                _, err = j.queues.Dispatch(ctx,
-                        queue.NewJob(GenerateJobTypeName).
-                                Payload(payload).
-                                OnQueue("default").
-                                Retry(3).
-                                Timeout(2 * time.Minute),
-                )
-                if err != nil {
-                        return fmt.Errorf("dispatch %s job: %w", GenerateJobTypeName, err)
-                }
-                return nil
+        // Queue sends only the ID so the worker can load the latest user data.
+        func (j *Generator) Queue(ctx context.Context, userID string) error {
+                return GenerateJob.Enqueue(ctx, j.queues, Generate{UserID: userID})
         }
 
-        // HandleTask binds only the queue contract before delegating report generation to the service.
-        func (j *GenerateJob) HandleTask(ctx context.Context, msg queue.Message) error {
-                var payload GeneratePayload
-                if err := msg.Bind(&payload); err != nil {
-                        return fmt.Errorf("bind generate report payload: %w", err)
-                }
-
+        // Handle delegates report generation to the service.
+        func (j *Generator) Handle(ctx context.Context, payload Generate) error {
                 if _, err := j.service.GenerateForUser(ctx, payload.UserID); err != nil {
                         return fmt.Errorf("generate user report: %w", err)
                 }
@@ -358,13 +337,18 @@ steps:
   - id: share-the-job-with-app-services
     title: Share the Job with App Services
     explain: |
-      Handler registration remains in `app/wire/inject_jobs_app.go`, but the App service set owns construction so Wire can bind `GenerateJob` to the smaller `ReportQueue` interface used by notifications.
+      Notifications and scheduled reports share the ReportQueue interface. Inject the same producer into the worker registration so the handler can use the report service.
     replace:
       path: app/wire/inject_jobs_app.go
-      language: go
-      old: |
-                reports.NewGenerateJob,
-      new: |
+      old: "queueManager *queues.Manager,"
+      new: "queueManager *queues.Manager,\n\treportJob *reports.Generator,"
+
+  - id: register-report-handler
+    title: Register the report handler
+    replace:
+      path: app/wire/inject_jobs_app.go
+      old: "reports.GenerateJob.Register(queueManager, reports.HandleGenerate)"
+      new: "reports.GenerateJob.Register(queueManager, reportJob.Handle)"
 
   - id: dispatch-the-job-from-notifications
     title: Dispatch the Job from Notifications
@@ -484,8 +468,8 @@ steps:
                 provideEventBus,
       new: |
                 provideReportService,
-                reports.NewGenerateJob,
-                wire.Bind(new(reports.ReportQueue), new(*reports.GenerateJob)),
+                reports.NewGenerator,
+                wire.Bind(new(reports.ReportQueue), new(*reports.Generator)),
                 provideEventBus,
 
   - id: add-the-report-service-provider
@@ -663,14 +647,14 @@ steps:
                 if _, err := userRepository.Save(ctx, users.User{ID: "42", Name: "Ada Lovelace", Email: "current@example.test"}); err != nil {
                         t.Fatalf("update user before job execution: %v", err)
                 }
-                job := NewGenerateJob(queueManager, NewService(userRepository, disk))
-                queueManager.Register(GenerateJobTypeName, job.HandleTask)
+                job := NewGenerator(queueManager, NewService(userRepository, disk))
+                GenerateJob.Register(queueManager, job.Handle)
                 if err := runtimeQueue.StartWorkers(ctx); err != nil {
                         t.Fatalf("start queue workers: %v", err)
                 }
 
                 _, err = queueManager.Dispatch(ctx,
-                        queue.NewJob(GenerateJobTypeName).
+                        queue.NewJob(GenerateJob.Name()).
                                 Payload([]byte(`{"user_id":"42"}`)).
                                 OnQueue("default"),
                 )

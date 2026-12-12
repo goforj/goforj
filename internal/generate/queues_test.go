@@ -209,8 +209,8 @@ func TestGeneratedAccessors(t *testing.T) {
 			t.Errorf("shutdown critical workers: %v", err)
 		}
 	})
-	if _, err := mgr.Dispatch(context.Background(), queue.NewJob("jobs:critical").OnQueue("critical")); err != nil {
-		t.Fatalf("named Dispatch returned error: %v", err)
+	if err := mgr.Enqueue(context.Background(), queue.NewJob("jobs:critical").OnQueue("critical")); err != nil {
+		t.Fatalf("named Enqueue returned error: %v", err)
 	}
 	labels := mgr.inspects.Labels
 	if labels["driver"] != "sync" || labels["connection"] != "critical" ||
@@ -690,4 +690,27 @@ func TestGenerateQueueFilesDriverMatrixCompiles(t *testing.T) {
 		assertFixtureGoModContains(t, root, module)
 	}
 	runFixtureGoTest(t, root, "./internal/resources/queues", "TestDoesNotExist", nil)
+}
+
+// TestEnqueueQueueAccessor preserves access to a named queue that would shadow the producer method.
+func TestEnqueueQueueAccessor(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/test\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		names  []string
+		method string
+	}{
+		{[]string{"enqueue"}, "EnqueueQueue"},
+		{[]string{"enqueue", "enqueue_queue"}, "EnqueueQueueQueue"},
+	} {
+		src, err := renderQueueAccessors(root, test.names)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(src), "func (m *Manager) "+test.method+"() *queue.Queue {\n\treturn m.enqueue\n}") || strings.Count(string(src), "func (m *Manager) EnqueueQueue()") != 1 {
+			t.Fatalf("missing named accessor:\n%s", src)
+		}
+	}
 }

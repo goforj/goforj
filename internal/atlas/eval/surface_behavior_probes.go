@@ -122,16 +122,16 @@ func TestAtlasReceiptJobBehavior(t *testing.T) {
 			t.Errorf("runtimeQueue.Shutdown(): %v", err)
 		}
 	})
-	job := NewReceiptJob(manager, NewService(&MemoryRepository{}))
-	manager.Register(ReceiptJobTypeName, job.HandleTask)
+	service := NewService(&MemoryRepository{})
+	ReceiptJob.Register(manager, service.HandleReceipt)
 	if err := runtimeQueue.StartWorkers(context.Background()); err != nil {
 		t.Fatalf("runtimeQueue.StartWorkers(): %v", err)
 	}
-	if err := job.Queue(context.Background(), ReceiptJobPayload{InvoiceID: "inv-42"}); err != nil {
-		t.Fatalf("job.Queue(): %v", err)
+	if err := ReceiptJob.Enqueue(t.Context(), manager, Receipt{InvoiceID: "inv-42"}); err != nil {
+		t.Fatalf("ReceiptJob.Enqueue(): %v", err)
 	}
-	if err := job.Queue(context.Background(), ReceiptJobPayload{InvoiceID: "missing"}); err == nil {
-		t.Fatal("job.Queue() ignored the payload invoice identity")
+	if err := ReceiptJob.Enqueue(t.Context(), manager, Receipt{InvoiceID: "missing"}); err == nil {
+		t.Fatal("ReceiptJob.Enqueue() ignored the payload invoice identity")
 	}
 }
 `

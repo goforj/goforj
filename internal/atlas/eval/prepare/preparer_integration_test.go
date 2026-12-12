@@ -486,8 +486,8 @@ func TestAddJobVerifierCalibration(t *testing.T) {
 		additional: []evaluationMutation{{old: "payload.InvoiceID", mutant: "payload.Reference"}},
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/invoices/receipt_job.go",
-			old:        "job.service.Find(ctx, payload.InvoiceID)",
-			mutant:     "func() (Invoice, error) { _ = payload.InvoiceID; return job.service.Find(ctx, \"missing\") }()",
+			old:        "s.Find(ctx, payload.InvoiceID)",
+			mutant:     "func() (Invoice, error) { _ = payload.InvoiceID; return s.Find(ctx, \"missing\") }()",
 			wantFailed: "receipt-job-behavior",
 		},
 		wantFailed:  "typed-job",
@@ -804,7 +804,7 @@ func TestDispatchEventFollowupJobVerifierCalibration(t *testing.T) {
 			wantFailed: "event-followup-job-behavior",
 		},
 		alternates: []evaluationFileMutation{
-			{path: "internal/reports/generate_job.go", old: "func (j *GenerateJob)", replacement: "func (job *GenerateJob)"},
+			{path: "internal/reports/generate_job.go", old: "func (j *Generator)", replacement: "func (job *Generator)"},
 			{path: "internal/reports/generate_job.go", old: "j.queues", replacement: "job.queues"},
 			{path: "internal/reports/generate_job.go", old: "j.service", replacement: "job.service"},
 		},

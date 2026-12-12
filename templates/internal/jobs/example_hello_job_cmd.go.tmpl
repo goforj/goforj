@@ -2,21 +2,25 @@ package jobs
 
 import (
 	"context"
+	"errors"
+
+	"goforj.dev/queue"
 
 	"{{.GoModuleName}}/internal/logger"
+	"{{.GoModuleName}}/internal/resources/queues"
 )
 
-// ExampleHelloJobCmd is a test command
+// ExampleHelloJobCmd queues sample greetings for the configured worker.
 type ExampleHelloJobCmd struct {
-	logger          *logger.AppLogger
-	exampleHelloJob *ExampleHelloJob
+	logger *logger.AppLogger
+	queues *queues.Manager
 }
 
-// NewExampleHelloJobCmd creates a new ExampleHelloJobCmd
-func NewExampleHelloJobCmd(logger *logger.AppLogger, exampleHelloJob *ExampleHelloJob) *ExampleHelloJobCmd {
+// NewExampleHelloJobCmd uses the same queue routing as application jobs.
+func NewExampleHelloJobCmd(logger *logger.AppLogger, queues *queues.Manager) *ExampleHelloJobCmd {
 	return &ExampleHelloJobCmd{
-		logger:          logger,
-		exampleHelloJob: exampleHelloJob,
+		logger: logger,
+		queues: queues,
 	}
 }
 
@@ -25,28 +29,26 @@ func (*ExampleHelloJobCmd) Signature() string {
 	return `name:"queue:hello-test" help:"Example job command"`
 }
 
-// Run executes the command.
-func (c *ExampleHelloJobCmd) Run(ctx context.Context) error {
+// Run sends ten greetings through the configured queue.
+func (c *ExampleHelloJobCmd) Run(ctx context.Context) (err error) {
+	// In-process queues need a worker in this command until all greetings finish.
+	q := c.queues.Default()
+	switch q.Driver() {
+	case queue.DriverSync, queue.DriverWorkerpool:
+		if err := q.StartWorkers(ctx); err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, q.Shutdown(ctx)) }()
+	}
+
 	c.logger.Info().Msg("Queueing example hello job")
 
-	// queue 10 jobs
-	for i := 0; i < 10; i++ {
-		randomNames := []string{
-			"John Doe",
-			"Jane Smith",
-			"Bob Johnson",
-			"Alice Brown",
-			"Charlie Davis",
-			"David Wilson",
-		}
-
-		randomName := randomNames[i%len(randomNames)]
-
-		err := c.exampleHelloJob.Queue(ctx, randomName)
-		if err != nil {
+	sendHello := HelloJob.Sender(c.queues)
+	names := []string{"John Doe", "Jane Smith", "Bob Johnson", "Alice Brown", "Charlie Davis", "David Wilson"}
+	for i := range 10 {
+		if err := sendHello(ctx, Hello{User: names[i%len(names)]}); err != nil {
 			return err
 		}
 	}
-
 	return nil
 }

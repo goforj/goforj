@@ -119,7 +119,7 @@ func TestPromotedEvaluationPromptsDiscloseProbeContracts(t *testing.T) {
 		{
 			id: "dispatch-event-followup-job",
 			required: []string{
-				"internal/reports/generate_job.go", "GeneratePayload", "GenerateJob", "GenerateJobTypeName", "ReportQueue", "UserID",
+				"internal/reports/generate_job.go", "Generate", "Generator", "GenerateJob", "ReportQueue", "UserID",
 			},
 		},
 		{

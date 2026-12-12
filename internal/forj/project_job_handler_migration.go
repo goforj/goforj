@@ -171,3 +171,81 @@ func legacyJobHandlerRegistrationSource(plan legacyJobRegistrationPlan, includeT
 	source.WriteString("\treturn &jobHandlerRegistration{}\n}\n")
 	return source.String()
 }
+
+// syncStockJobHandlers updates only registrations for jobs the renderer replaces.
+// App-owned jobs can keep using the original message handler contract.
+func syncStockJobHandlers(content, moduleName string, components project.Components) string {
+	if !components.Jobs || !strings.Contains(content, ".HandleTask)") {
+		return content
+	}
+	files := token.NewFileSet()
+	file, err := parser.ParseFile(files, "inject_jobs_app.go", content, 0)
+	if err != nil {
+		return content
+	}
+	type stockJob struct{ legacy, definition string }
+	stock := map[string]stockJob{
+		moduleName + "/internal/jobs": {"ExampleHelloJob", "HelloJob"},
+	}
+	if components.DemoApp {
+		stock[moduleName+"/internal/alerts"] = stockJob{"DispatchJob", "DispatchAlertJob"}
+		stock[moduleName+"/internal/monitoring"] = stockJob{"MonitorCheckJob", "CheckMonitorsJob"}
+	}
+	names := map[string]string{}
+	for _, spec := range file.Imports {
+		target, _ := strconv.Unquote(spec.Path.Value)
+		if job, ok := stock[target]; ok {
+			prefix := resourceImportQualifier(spec, target) + "."
+			names[prefix+job.legacy] = prefix + job.definition
+		}
+	}
+	var out strings.Builder
+	var helloProvider, helloParam string
+	last := 0
+	ast.Inspect(file, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || len(call.Args) != 2 {
+			return true
+		}
+		start, end := files.Position(call.Pos()).Offset, files.Position(call.End()).Offset
+		text, ok := strings.CutPrefix(content[start:end], "queueManager.Register(")
+		if !ok {
+			return true
+		}
+		name, handler, _ := strings.Cut(text, "TypeName, ")
+		receiver, ok := strings.CutSuffix(handler, ".HandleTask)")
+		definition, known := names[name]
+		if !known || !ok || !token.IsIdentifier(receiver) {
+			return true
+		}
+		out.WriteString(content[last:start])
+		pkg, job, _ := strings.Cut(name, ".")
+		if job == "ExampleHelloJob" {
+			helloProvider = pkg + ".NewExampleHelloJob,"
+			helloParam = receiver + " *" + name + ","
+			receiver = pkg + ".HandleHello"
+		} else {
+			receiver += ".Handle"
+		}
+		out.WriteString(definition + ".Register(queueManager, " + receiver + ")")
+		last = end
+		return false
+	})
+	if last == 0 {
+		return content
+	}
+	out.WriteString(content[last:])
+	if helloProvider == "" {
+		return out.String()
+	}
+	// The standalone greeting no longer needs a constructor or injection parameter.
+	var updated strings.Builder
+	for line := range strings.SplitAfterSeq(out.String(), "\n") {
+		switch strings.TrimSpace(line) {
+		case helloProvider, helloParam:
+			continue
+		}
+		updated.WriteString(line)
+	}
+	return updated.String()
+}

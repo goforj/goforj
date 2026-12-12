@@ -2,7 +2,6 @@ package monitoring
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -17,12 +16,17 @@ import (
 	"gorm.io/gorm"
 )
 
-const MonitorCheckJobTypeName = "monitoring:check"
+// CheckMonitorsJob keeps retry and timeout defaults common to immediate and scheduled checks.
+var CheckMonitorsJob = queue.Define[CheckMonitors]("monitoring:check").Timeout(2 * time.Minute).Retry(3)
 const monitorQueueLookahead = 30 * time.Second
 const defaultMonitorPollBatchSize = 100
 const maxMonitorPollBatchSize = 1000
 
-type MonitorCheckPayload struct {
+// MonitorCheckPayload keeps existing monitor producers source compatible.
+type MonitorCheckPayload = CheckMonitors
+
+// CheckMonitors identifies the monitors to check in a single delivery.
+type CheckMonitors struct {
 	MonitorID  string   `json:"monitor_id,omitempty"`
 	MonitorIDs []string `json:"monitor_ids,omitempty"`
 }
@@ -81,26 +85,19 @@ func (j *MonitorCheckJob) QueueWithDelayUnique(ctx context.Context, monitorID st
 	if trimmed == "" {
 		return nil
 	}
-	return j.queueWithPayload(ctx, MonitorCheckPayload{MonitorIDs: []string{trimmed}}, delay, uniqueTTL)
+	return j.queueWithPayload(ctx, CheckMonitors{MonitorIDs: []string{trimmed}}, delay, uniqueTTL)
 }
 
-func (j *MonitorCheckJob) queueWithPayload(ctx context.Context, payloadData MonitorCheckPayload, delay time.Duration, uniqueTTL time.Duration) error {
-	payload, err := json.Marshal(payloadData)
-	if err != nil {
-		return err
-	}
-	job := queue.NewJob(MonitorCheckJobTypeName).
-		Payload(payload).
-		Timeout(2 * time.Minute).
-		OnQueue("default").
-		Retry(3)
+// queueWithPayload applies scheduling options without changing the defaults for other checks.
+func (j *MonitorCheckJob) queueWithPayload(ctx context.Context, payload CheckMonitors, delay time.Duration, uniqueTTL time.Duration) error {
+	job := CheckMonitorsJob.New(payload)
 	if delay > 0 {
 		job = job.Delay(delay)
 	}
 	if uniqueTTL > 0 {
 		job = job.UniqueFor(uniqueTTL)
 	}
-	_, err = j.queues.Dispatch(ctx, job)
+	err := j.queues.Enqueue(ctx, job)
 	if errors.Is(err, queue.ErrDuplicate) {
 		return nil
 	}
@@ -259,16 +256,8 @@ func (j *MonitorCheckJob) pollTargets(ctx context.Context, monitorID string) ([]
 	return []models.Monitor{*model}, nil
 }
 
-// HandleTask processes queue payloads through the backend-agnostic queue API.
-func (j *MonitorCheckJob) HandleTask(ctx context.Context, msg queue.Message) error {
-	return j.handlePayload(ctx, msg.PayloadBytes())
-}
-
-func (j *MonitorCheckJob) handlePayload(ctx context.Context, body []byte) error {
-	var request MonitorCheckPayload
-	if err := json.Unmarshal(body, &request); err != nil {
-		return fmt.Errorf("invalid payload: %w", err)
-	}
+// Handle accepts both batched checks and older jobs with a single monitor ID.
+func (j *MonitorCheckJob) Handle(ctx context.Context, request CheckMonitors) error {
 	monitorIDs := request.MonitorIDs
 	if len(monitorIDs) == 0 && str.Of(request.MonitorID).TrimSpace().String() != "" {
 		monitorIDs = []string{str.Of(request.MonitorID).TrimSpace().String()}
@@ -305,7 +294,7 @@ func (j *MonitorCheckJob) enqueueBatches(ctx context.Context, monitorIDs []strin
 		if end > len(ids) {
 			end = len(ids)
 		}
-		payload := MonitorCheckPayload{MonitorIDs: ids[start:end]}
+		payload := CheckMonitors{MonitorIDs: ids[start:end]}
 		if err := j.queueWithPayload(ctx, payload, delay, uniqueTTL); err != nil {
 			return err
 		}

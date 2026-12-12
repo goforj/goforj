@@ -47,7 +47,7 @@ require (
 	goforj.dev/mail v0.4.0
 	goforj.dev/metrics v0.3.0
 	goforj.dev/notification v0.2.0
-	goforj.dev/queue v0.6.0
+	goforj.dev/queue v0.6.1-0.20261212232543-3aa9e994d4f9
 	goforj.dev/scheduler/v2 v2.4.1
 	goforj.dev/search v0.2.0
 	goforj.dev/search/driver/blevesearch v0.2.0

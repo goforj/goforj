@@ -41,7 +41,7 @@ require (
 	goforj.dev/crypt v1.3.0
 	goforj.dev/env/v2 v2.7.0
 	goforj.dev/httpclient v0.4.0
-	goforj.dev/queue v0.6.0
+	goforj.dev/queue v0.6.1-0.20261212232543-3aa9e994d4f9
 	goforj.dev/scheduler/v2 v2.4.1
 	goforj.dev/storage v0.20.0
 	goforj.dev/storage/driver/localstorage v0.20.0
