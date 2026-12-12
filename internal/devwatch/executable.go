@@ -18,6 +18,7 @@ import (
 // PreparedExecutable is an immutable private copy that can outlive publication of its source path.
 type PreparedExecutable struct {
 	path        string
+	cache       string
 	mu          sync.Mutex
 	bound       bool
 	cleaned     bool
@@ -52,6 +53,10 @@ func PrepareExecutable(path string) (*PreparedExecutable, error) {
 		return nil, fmt.Errorf("prepare executable %q: source is not executable", path)
 	}
 
+	cache := executableCache(path)
+	if cached := takeCachedExecutable(cache, source, info); cached != nil {
+		return cached, nil
+	}
 	snapshot, err := createPreparedExecutable(path)
 	if err != nil {
 		return nil, fmt.Errorf("prepare executable %q: create snapshot: %w", path, err)
@@ -89,7 +94,7 @@ func PrepareExecutable(path string) (*PreparedExecutable, error) {
 		return nil, fmt.Errorf("prepare executable %q: close snapshot: %w", path, err)
 	}
 	keepSnapshot = true
-	return &PreparedExecutable{path: snapshotPath}, nil
+	return &PreparedExecutable{path: snapshotPath, cache: cache}, nil
 }
 
 // Path returns the private executable path selected for one runtime start.
@@ -97,12 +102,15 @@ func (p *PreparedExecutable) Path() string {
 	return p.path
 }
 
-// Cleanup removes the private executable exactly once after start failure or process exit.
+// Cleanup retires the private launch path once the command relinquishes ownership.
 func (p *PreparedExecutable) Cleanup() error {
 	p.cleanupOnce.Do(func() {
 		p.mu.Lock()
 		p.cleaned = true
 		p.mu.Unlock()
+		if p.cache != "" && os.Rename(p.path, p.cache) == nil {
+			return
+		}
 		err := os.Remove(p.path)
 		if err != nil && !os.IsNotExist(err) {
 			p.cleanupErr = fmt.Errorf("remove prepared executable %q: %w", p.path, err)
