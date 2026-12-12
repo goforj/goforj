@@ -7,6 +7,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -21,11 +22,6 @@ import (
 type editorSymbolLocation struct {
 	path string
 	line int
-}
-
-type editorSymbolResult struct {
-	location editorSymbolLocation
-	found    bool
 }
 
 type editorSymbolStatus struct {
@@ -43,7 +39,7 @@ type editorService struct {
 	projectRoot   string
 
 	cacheMu     sync.RWMutex
-	symbolCache map[string]editorSymbolResult
+	symbolCache map[string]editorSymbolLocation
 }
 
 var defaultEditorService = newEditorService()
@@ -62,7 +58,7 @@ func newEditorService() *editorService {
 		vscodeCommand: resolveEditorCommand("LIGHTHOUSE_VSCODE_CMD", "code"),
 		golandCommand: resolveEditorCommand("LIGHTHOUSE_GOLAND_CMD", "goland"),
 		projectRoot:   resolveProjectRoot(),
-		symbolCache:   map[string]editorSymbolResult{},
+		symbolCache:   map[string]editorSymbolLocation{},
 	}
 }
 
@@ -137,7 +133,7 @@ func (s *editorService) launch(payload editorRequest) error {
 	path := strings.TrimSpace(payload.Path)
 	symbol := strings.TrimSpace(payload.Symbol)
 	if path == "" && symbol != "" {
-		resolvedPath, resolvedLine, err := s.resolveSymbolLocation(symbol)
+		resolvedPath, resolvedLine, err := s.resolveSymbolLocation(symbol, s.listPackages)
 		if err != nil {
 			return err
 		}
@@ -204,6 +200,8 @@ func (s *editorService) launch(payload editorRequest) error {
 func (s *editorService) validateSymbols(symbols []string) []editorSymbolStatus {
 	results := make([]editorSymbolStatus, 0, len(symbols))
 	seen := make(map[string]struct{}, len(symbols))
+	// Share one package listing across uncached links in this request.
+	list := sync.OnceValues(s.listPackages)
 	for _, raw := range symbols {
 		symbol := str.Of(raw).TrimPrefix("#").TrimSpace().String()
 		if symbol == "" {
@@ -213,7 +211,7 @@ func (s *editorService) validateSymbols(symbols []string) []editorSymbolStatus {
 			continue
 		}
 		seen[symbol] = struct{}{}
-		_, _, err := s.resolveSymbolLocation(symbol)
+		_, _, err := s.resolveSymbolLocation(symbol, list)
 		results = append(results, editorSymbolStatus{
 			Symbol: symbol,
 			Exists: err == nil,
@@ -223,7 +221,7 @@ func (s *editorService) validateSymbols(symbols []string) []editorSymbolStatus {
 }
 
 // resolveSymbolLocation caches locations to avoid scanning the Project on every editor request.
-func (s *editorService) resolveSymbolLocation(symbol string) (string, int, error) {
+func (s *editorService) resolveSymbolLocation(symbol string, list func() ([]byte, error)) (string, int, error) {
 	trimmed := strings.TrimSpace(symbol)
 	if strings.HasPrefix(trimmed, "#") {
 		trimmed = strings.TrimPrefix(trimmed, "#")
@@ -232,37 +230,37 @@ func (s *editorService) resolveSymbolLocation(symbol string) (string, int, error
 		return "", 0, fmt.Errorf("empty symbol")
 	}
 	s.cacheMu.RLock()
-	if cached, ok := s.symbolCache[trimmed]; ok {
-		s.cacheMu.RUnlock()
-		if !cached.found {
-			return "", 0, fmt.Errorf("symbol %q not found", trimmed)
-		}
-		return cached.location.path, cached.location.line, nil
-	}
+	loc, cached := s.symbolCache[trimmed]
 	s.cacheMu.RUnlock()
-
-	path, line, err := s.findSymbol(trimmed)
-	if err != nil {
+	if !cached {
+		var err error
+		loc, err = s.findSymbol(trimmed, list)
+		if err != nil {
+			return "", 0, err
+		}
+		// Cache confirmed misses, but let a later request retry a failed lookup.
 		s.cacheMu.Lock()
-		s.symbolCache[trimmed] = editorSymbolResult{found: false}
+		s.symbolCache[trimmed] = loc
 		s.cacheMu.Unlock()
-		return "", 0, err
 	}
+	if loc.path == "" {
+		return "", 0, fmt.Errorf("symbol %q not found", trimmed)
+	}
+	return loc.path, loc.line, nil
+}
 
-	s.cacheMu.Lock()
-	s.symbolCache[trimmed] = editorSymbolResult{
-		location: editorSymbolLocation{path: path, line: line},
-		found:    true,
-	}
-	s.cacheMu.Unlock()
-	return path, line, nil
+// listPackages lets Go select active files without linking its type checker into every App.
+func (s *editorService) listPackages() ([]byte, error) {
+	cmd := exec.Command("go", "list", "-e", "-json=Name,ImportPath,Dir,GoFiles,CgoFiles", "./...")
+	cmd.Dir = s.projectRoot
+	return cmd.Output()
 }
 
 // findSymbol resolves a qualified function or method in the Project's Go sources.
-func (s *editorService) findSymbol(symbol string) (string, int, error) {
+func (s *editorService) findSymbol(symbol string, list func() ([]byte, error)) (editorSymbolLocation, error) {
 	parts := strings.Split(symbol, ".")
 	if len(parts) < 2 {
-		return "", 0, fmt.Errorf("invalid symbol %q", symbol)
+		return editorSymbolLocation{}, fmt.Errorf("invalid symbol %q", symbol)
 	}
 	pkgName := parts[0]
 	funcName := parts[len(parts)-1]
@@ -271,16 +269,13 @@ func (s *editorService) findSymbol(symbol string) (string, int, error) {
 		typeName = strings.Join(parts[1:len(parts)-1], ".")
 	}
 
-	// Let Go select buildable files without linking the package loader and type checker into every App.
-	cmd := exec.Command("go", "list", "-e", "-json=Name,ImportPath,Dir,GoFiles,CgoFiles", "./...")
-	cmd.Dir = s.projectRoot
-	out, err := cmd.Output()
+	out, err := list()
 	if err != nil {
-		return "", 0, fmt.Errorf("unable to load packages: %w", err)
+		return editorSymbolLocation{}, fmt.Errorf("unable to load packages: %w", err)
 	}
 	loc, err := activeSymbolLocation(out, pkgName, typeName, funcName)
 	if err != nil || loc.path != "" {
-		return loc.path, loc.line, err
+		return loc, err
 	}
 
 	// Keep editor links into files outside the active build, including tests.
@@ -296,21 +291,20 @@ func (s *editorService) findSymbol(symbol string) (string, int, error) {
 		}
 		return nil
 	})
-	if err != nil || loc.path == "" {
-		return "", 0, fmt.Errorf("symbol %q not found", symbol)
-	}
-	return loc.path, loc.line, nil
+	return loc, err
 }
 
 // activeSymbolLocation parses only matching packages from the stream of go list records.
 func activeSymbolLocation(out []byte, pkgName, typeName, funcName string) (editorSymbolLocation, error) {
 	dec := json.NewDecoder(bytes.NewReader(out))
-	for dec.More() {
+	for {
 		var pkg struct {
 			Name, ImportPath, Dir string
 			GoFiles, CgoFiles     []string
 		}
-		if err := dec.Decode(&pkg); err != nil {
+		if err := dec.Decode(&pkg); err == io.EOF {
+			return editorSymbolLocation{}, nil
+		} else if err != nil {
 			return editorSymbolLocation{}, fmt.Errorf("decode editor package: %w", err)
 		}
 		if pkgName != "" && pkg.Name != pkgName && !strings.HasSuffix(pkg.ImportPath, "/"+pkgName) {
@@ -323,7 +317,6 @@ func activeSymbolLocation(out []byte, pkgName, typeName, funcName string) (edito
 			}
 		}
 	}
-	return editorSymbolLocation{}, nil
 }
 
 // symbolLine ignores unparseable files so a partially written source file cannot block other editor links.
