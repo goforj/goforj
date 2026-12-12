@@ -12,8 +12,10 @@ type wizardPreset struct {
 	components         project.Components
 }
 
+const fullStackPreset = 0
+
 var wizardPresets = []wizardPreset{
-	{"Full Stack", "All components with MySQL", project.DefaultSelectedComponents()},
+	{"Full Stack", "All components, choose database", project.DefaultSelectedComponents()},
 	{"Web App", "Frontend, API, auth and SQLite", project.Components{CLI: true, WebAPI: true, WebUI: true, Auth: true, DatabaseSQLite: true}.WithResolvedDependencies()},
 	{"API", "HTTP API with SQLite", project.Components{CLI: true, WebAPI: true, DatabaseSQLite: true}},
 	{"CLI", "Command-line application", project.Components{CLI: true}},
@@ -29,9 +31,10 @@ const (
 )
 
 type presetSelection struct {
-	index int
-	route presetRoute
-	draft project.Components
+	database int
+	index    int
+	route    presetRoute
+	draft    project.Components
 }
 
 // presetRows counts the same catalog entries the editor exposes, including dependencies.
@@ -66,15 +69,9 @@ func (m model) presetRows() string {
 
 // choosePreset shares the editor's commit path so starter kit eligibility follows Web UI.
 func (m *model) choosePreset(route presetRoute) {
-	p := wizardPresets[m.preset.index]
-	c := p.components
-	if m.preset.index == len(wizardPresets)-1 {
-		if route != demoRoute {
-			route = customizeRoute
-		}
-		if m.preset.draft.CLI {
-			c = m.preset.draft
-		}
+	c := m.preset.components()
+	if m.preset.index == len(wizardPresets)-1 && route != demoRoute {
+		route = customizeRoute
 	}
 	for i, row := range m.componentList.Items() {
 		item := row.(ListItem)
@@ -98,6 +95,8 @@ func (m *model) choosePreset(route presetRoute) {
 	if route == demoRoute {
 		m.extrasIndex = 1
 		m.stage = StageExtras
+	} else if m.preset.index == fullStackPreset {
+		m.stage = StageDatabase
 	} else if m.starterKitApplicable {
 		m.stage = StageStarterKit
 	}
@@ -106,8 +105,35 @@ func (m *model) choosePreset(route presetRoute) {
 // rememberCustomSelection preserves edits across Back without changing the built-in presets.
 func (m *model) rememberCustomSelection() {
 	c := m.selectedComponentConfig()
-	if c != wizardPresets[m.preset.index].components || m.preset.index == len(wizardPresets)-1 {
+	if c != m.preset.components() || m.preset.index == len(wizardPresets)-1 {
 		m.preset.index = len(wizardPresets) - 1
 		m.preset.draft = c
 	}
+}
+
+// databaseRows uses the editor's engine order so Full Stack offers the same choices.
+func (m model) databaseRows() string {
+	var rows []string
+	for i, key := range primaryDatabases {
+		if i == m.preset.database {
+			rows = append(rows, listFocusedNameStyle.Render("  ● "+componentLabel(key)))
+		} else {
+			rows = append(rows, normalStyle.Render("  ○ "+componentLabel(key)))
+		}
+	}
+	return strings.Join(rows, "\n")
+}
+
+// components applies local choices to a copy so changes never alter the preset catalog.
+func (p presetSelection) components() project.Components {
+	if p.index == len(wizardPresets)-1 && p.draft.CLI {
+		return p.draft
+	}
+	c := wizardPresets[p.index].components
+	if p.index == fullStackPreset {
+		for i, key := range primaryDatabases {
+			c.SetEnabled(key, i == p.database)
+		}
+	}
+	return c
 }

@@ -13,11 +13,13 @@ type componentGroup struct {
 	keys  []project.ComponentKey
 }
 
+var primaryDatabases = []project.ComponentKey{project.ComponentDatabaseMySQL, project.ComponentDatabasePostgres, project.ComponentDatabaseSQLite}
+
 // Grouping changes how the wizard presents the catalog. The existing checklist
 // still owns selections, exclusive database choices and dependency resolution.
 var componentGroups = []componentGroup{
 	{"Application", []project.ComponentKey{project.ComponentWebAPI, project.ComponentWebUI, project.ComponentCLI}},
-	{"Database", []project.ComponentKey{project.ComponentDatabaseMySQL, project.ComponentDatabasePostgres, project.ComponentDatabaseSQLite}},
+	{"Database", primaryDatabases},
 	{"Access & mail", []project.ComponentKey{project.ComponentAuth, project.ComponentOAuth, project.ComponentMail, project.ComponentNotification}},
 	{"Data & features", []project.ComponentKey{project.ComponentCache, project.ComponentStorage, project.ComponentSearch, project.ComponentFeature}},
 	{"Background work", []project.ComponentKey{project.ComponentJobs, project.ComponentScheduler, project.ComponentEvents}},

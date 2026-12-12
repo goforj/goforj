@@ -2,9 +2,11 @@ package forj
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"goforj.dev/project"
 )
 
@@ -39,6 +41,12 @@ func TestPresetRoutes(t *testing.T) {
 			}
 			if i == 4 {
 				if m.stage != StageHelpFormat {
+					t.Fatal(m.stage)
+				}
+				key(tea.KeyEnter)
+			}
+			if i == 0 {
+				if m.stage != StageDatabase {
 					t.Fatal(m.stage)
 				}
 				key(tea.KeyEnter)
@@ -119,8 +127,13 @@ func TestPresetBackNavigation(t *testing.T) {
 	m.stage = StagePreset
 	key(tea.KeyEnter)
 	key(tea.KeyEnter)
+	key(tea.KeyEnter)
 	key(tea.KeyLeft)
 	if m.stage != StageStarterKit {
+		t.Fatal(m.stage)
+	}
+	key(tea.KeyLeft)
+	if m.stage != StageDatabase {
 		t.Fatal(m.stage)
 	}
 	key(tea.KeyLeft)
@@ -160,5 +173,60 @@ func TestPresetBackNavigation(t *testing.T) {
 	key(tea.KeyLeft)
 	if m.stage != StageModuleName {
 		t.Fatal(m.stage)
+	}
+}
+
+// TestFullStackDatabase keeps a single primary engine across the direct route, review and component editor.
+func TestFullStackDatabase(t *testing.T) {
+	for i, engine := range primaryDatabases {
+		t.Run(componentLabel(engine), func(t *testing.T) {
+			m := initialModel()
+			m.stage = StagePreset
+			m.termWidth = 80
+			key := func(code rune) { next, _ := m.Update(tea.KeyPressMsg{Code: code}); m = next.(model) }
+			key(tea.KeyEnter)
+			key(tea.KeyUp)
+			for range i {
+				key(tea.KeyDown)
+			}
+			if !strings.Contains(ansi.Strip(m.View().Content), "● "+componentLabel(engine)) {
+				t.Fatal(m.View().Content)
+			}
+			key(tea.KeyEnter)
+			key(tea.KeyLeft)
+			key(tea.KeyLeft)
+			key(tea.KeyEnter)
+			key(tea.KeyEnter)
+			selectStarterKitRow(t, &m, project.StarterKitVue)
+			key(tea.KeyEnter)
+			for _, k := range primaryDatabases {
+				if m.components().Enabled(k) != (k == engine) {
+					t.Fatal(m.components())
+				}
+			}
+			m.stage = StageConfirm
+			m.pathInput.SetValue("/tmp/orbit")
+			view := ansi.Strip(m.View().Content)
+			for _, want := range []string{componentLabel(engine), "Vue · Component library on", "Create project in /tmp/orbit?", "d details"} {
+				if strings.Count(view, want) != 1 {
+					t.Fatal(view)
+				}
+			}
+			if strings.Contains(view, "Development tools") || strings.Contains(view, "components included") {
+				t.Fatal(view)
+			}
+			key('d')
+			if full := ansi.Strip(m.View().Content); !strings.Contains(full, "19 components included") || !strings.Contains(full, componentLabel(engine)) {
+				t.Fatal(full)
+			}
+			key('e')
+			if m.selectedDatabaseComponentKey() != engine {
+				t.Fatal(m.selectedDatabaseComponentKey())
+			}
+			key(tea.KeyLeft)
+			if m.preset.index != fullStackPreset {
+				t.Fatal(m.preset)
+			}
+		})
 	}
 }

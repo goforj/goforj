@@ -39,6 +39,8 @@ const (
 	StagePreset
 	// StageSelectComponents collects the project-level component selection.
 	StageSelectComponents
+	// StageDatabase lets Full Stack users pick an engine without opening the editor.
+	StageDatabase
 	// StageHelpFormat collects the CLI help formatter.
 	StageHelpFormat
 	// StageStarterKit collects the frontend starter kit when Web UI is enabled.
@@ -957,6 +959,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.componentList, cmd = m.componentList.Update(msg)
 			return m, cmd
 
+		case StageDatabase:
+			switch msg.String() {
+			case "shift+tab", "ctrl+b", "left":
+				m.stage = StagePreset
+			case "up", "k":
+				m.preset.database = max(0, m.preset.database-1)
+			case "down", "j":
+				m.preset.database = min(len(primaryDatabases)-1, m.preset.database+1)
+			case "enter":
+				for i, key := range primaryDatabases {
+					m.setComponentSelected(key, i == m.preset.database)
+				}
+				m.applyComponentSelection()
+				m.resetResourcePreview()
+				m.stage = StageStarterKit
+			}
+			return m, nil
 		case StageHelpFormat:
 			switch msg.String() {
 			case "shift+tab", "ctrl+b", "left":
@@ -986,6 +1005,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.stage = StageHelpFormat
 				if m.preset.route != customizeRoute {
 					m.stage = StagePreset
+					if m.preset.index == fullStackPreset {
+						m.stage = StageDatabase
+					}
 				}
 				return m, nil
 			}
@@ -1281,6 +1303,14 @@ func (m model) View() tea.View {
 		}
 	}
 
+	if m.stage >= StageDatabase && m.preset.route == directRoute && m.preset.index == fullStackPreset {
+		if m.stage == StageDatabase {
+			panels = append(panels, m.panelWithTitle("Primary database", m.databaseRows(), m.termWidth, true))
+			actions = []string{"↑↓ move", "Enter next", "Shift+Tab back", "Esc cancel"}
+		} else {
+			panels = append(panels, m.panelWithTitle("Primary database", normalStyle.Render(componentLabel(m.selectedDatabaseComponentKey())), m.termWidth, false))
+		}
+	}
 	// CLI help format panel.
 	if m.stage >= StageHelpFormat && m.preset.route == customizeRoute {
 		helpFormatSummary := m.selectedHelpFormatSummary()
@@ -1295,6 +1325,9 @@ func (m model) View() tea.View {
 	// Starter kit panel.
 	if m.stage >= StageStarterKit && m.starterKitApplicable && m.preset.route != demoRoute {
 		starterKitSummary := m.selectedStarterKitSummary()
+		if m.highlightedStarterKit() != project.StarterKitNone {
+			starterKitSummary += " · Component library " + strings.ToLower(m.selectedComponentLibrarySummary())
+		}
 		if m.stage == StageStarterKit {
 			panels = append(panels, m.panelWithTitle("Starter Kit", lipgloss.JoinVertical(
 				lipgloss.Left,
@@ -1394,75 +1427,64 @@ func (m model) View() tea.View {
 		}
 	}
 
-	// Path panel.
-	if m.stage >= StageProjectPath {
-		if m.stage == StageProjectPath {
-			body := renderInputLine(m.pathInput)
-			if m.errorMsg == "" {
-				status, ok := m.pathStatus()
-				if ok {
-					body += "\n" + successStyle.Render("✓ "+status)
-				} else {
-					body += "\n" + statusErrorStyle.Render("▲ "+status)
-				}
+	if m.stage == StageProjectPath {
+		body := renderInputLine(m.pathInput)
+		if m.errorMsg == "" {
+			status, ok := m.pathStatus()
+			if ok {
+				body += "\n" + successStyle.Render("✓ "+status)
+			} else {
+				body += "\n" + statusErrorStyle.Render("▲ "+status)
 			}
-			panels = append(panels, m.panelWithTitle("Project Path", body, m.termWidth, true))
-			actions = []string{"Enter next", "Shift+Tab back", "Esc cancel"}
-		} else {
-			panels = append(panels, m.panelWithTitle("Project Path", normalStyle.Render(m.projectPath()), m.termWidth, false))
 		}
+		panels = append(panels, m.panelWithTitle("Project Path", body, m.termWidth, true))
+		actions = []string{"Enter next", "Shift+Tab back", "Esc cancel"}
 	}
 
-	// Confirmation panel.
-	if m.stage >= StageConfirm {
-		panels = nil
-		effective := project.ProjectComponents(&m.config)
-		rows := []keyValue{{"Project", m.projectInput.Value()}, {"Directory", filepath.Base(m.projectPath())}, {"Go module", m.modulePreview()}, {"Path", m.projectPath()}}
-		if m.extrasIndex != 0 {
-			rows = append(rows, keyValue{"Demo app", m.selectedDemoSummary()})
-		}
-		if effective.WebUI && m.config.Render.StarterKit != project.StarterKitNone {
-			rows = append(rows, keyValue{"Starter kit", m.selectedStarterKitSummary()}, keyValue{"Component library", m.selectedComponentLibrarySummary()})
-		}
-		rows = append(rows, keyValue{"Help format", m.selectedHelpFormatSummary()}, keyValue{"Agent support", m.atlasSummary()})
-		if !m.picker.details {
-			rows = append(rows, keyValue{"Application", strings.Join(componentGroups[0].enabledNames(effective), ", ")})
-			database := "None"
-			if engines := componentGroups[1].enabledNames(effective); len(engines) > 0 {
-				database = engines[0]
-			}
-			rows = append(rows, keyValue{"Database", database})
-		}
-		if tools := newProjectDevelopmentToolsSummary(effective); tools != "" {
-			rows = append(rows, keyValue{"Development tools", tools})
-		}
-		count := 0
-		for _, g := range componentGroups {
-			count += len(g.enabledNames(effective))
-		}
-		summary := fmt.Sprintf("%d components included", count)
-		if count == 1 {
-			summary = "1 component included"
-		}
-		confirmBody := renderKeyValueTable(rows, m.termWidth) + "\n\n  " + titleStyle.Render(summary)
+	if m.stage == StageConfirm {
+		details := "d details"
 		if m.picker.details {
+			details = "d collapse"
+			panels = nil
+			effective := project.ProjectComponents(&m.config)
+			rows := []keyValue{{"Project", m.projectInput.Value()}, {"Go module", m.modulePreview()}, {"Path", m.projectPath()}}
+			if m.extrasIndex != 0 {
+				rows = append(rows, keyValue{"Demo app", m.selectedDemoSummary()})
+			}
+			if effective.WebUI && m.config.Render.StarterKit != project.StarterKitNone {
+				rows = append(rows, keyValue{"Starter kit", m.selectedStarterKitSummary()}, keyValue{"Component library", m.selectedComponentLibrarySummary()})
+			}
+			rows = append(rows, keyValue{"Help format", m.selectedHelpFormatSummary()}, keyValue{"Agent support", m.atlasSummary()})
+			if tools := newProjectDevelopmentToolsSummary(effective); tools != "" {
+				rows = append(rows, keyValue{"Development tools", tools})
+			}
+			count := 0
+			for _, g := range componentGroups {
+				count += len(g.enabledNames(effective))
+			}
+			summary := fmt.Sprintf("%d components included", count)
+			if count == 1 {
+				summary = "1 component included"
+			}
+			confirmBody := renderKeyValueTable(rows, m.termWidth) + "\n\n  " + titleStyle.Render(summary)
 			confirmBody += "\n" + m.reviewComponents(effective)
+			panels = append(panels, m.panelWithTitle("Project details", confirmBody, m.termWidth, true))
+		} else {
+			path := titleStyle.Render(m.projectPath())
+			width := m.termWidth
+			if width == 0 {
+				width = wizardWidth
+			}
+			question := ansi.Wrap("Create project in "+path+"?", max(16, width-5), "")
+			panels = append(panels, "\n "+progressCurrentStyle.Render("◆")+" "+strings.ReplaceAll(question, "\n", "\n   "))
 		}
 		if m.extrasIndex == 1 {
-			confirmBody += "\n  " + helpStyle.Render("Uptime Gopher requires MySQL and replaces the starter kit.")
+			panels = append(panels, helpStyle.Render("   Uptime Gopher requires MySQL and replaces the starter kit."))
 		} else if m.extrasIndex == 2 {
-			confirmBody += "\n  " + helpStyle.Render("Gopher Eats sets the components for all three Apps.")
+			panels = append(panels, helpStyle.Render("   Gopher Eats sets the components for all three Apps."))
 		}
-		panels = append(panels, m.panelWithTitle("Confirm your project", confirmBody, m.termWidth, m.stage == StageConfirm))
-		if m.stage == StageConfirm {
-			details := "d show components"
-			if m.picker.details {
-				details = "d collapse"
-			}
-			actions = []string{details, "e edit components", "Enter create", "Shift+Tab back", "Esc cancel"}
-		}
+		actions = []string{details, "e edit components", "Enter create", "Shift+Tab back", "Esc cancel"}
 	}
-
 	view := ""
 	if len(panels) > 0 {
 		view = lipgloss.JoinVertical(lipgloss.Left, panels...)
@@ -1898,7 +1920,7 @@ func (m model) selectedComponentLibrarySummary() string {
 	if m.highlightedStarterKit() == project.StarterKitNone {
 		return "Not applicable"
 	}
-	if m.componentLibrary {
+	if m.config.Render.StarterKitOptions.ComponentLibraryEnabled() {
 		return "On"
 	}
 	return "Off"
@@ -2120,6 +2142,7 @@ func (m model) renderProgress() string {
 		{"Module", StageModuleName},
 		{"Preset", StagePreset},
 		{"Components", StageSelectComponents},
+		{"Database", StageDatabase},
 	}
 	steps = append(steps, struct {
 		label string
@@ -2152,6 +2175,9 @@ func (m model) renderProgress() string {
 
 	var parts []string
 	for _, step := range steps {
+		if step.stage == StageDatabase && (m.preset.route != directRoute || m.preset.index != fullStackPreset) {
+			continue
+		}
 		if (m.preset.route != customizeRoute && (step.stage == StageSelectComponents || step.stage == StageHelpFormat)) || (step.stage == StageExtras && m.preset.route == directRoute) || (step.stage == StageStarterKit && m.preset.route == demoRoute) {
 			continue
 		}

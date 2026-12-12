@@ -220,7 +220,8 @@ func TestConfirmationUsesSelectedDirectoryAndDefersSuccess(t *testing.T) {
 	m.pathInput.SetValue(filepath.Join(t.TempDir(), "chosen-directory"))
 	m.stage = StageConfirm
 	confirmation := ansi.Strip(m.View().Content)
-	if !strings.Contains(confirmation, "Directory » chosen-directory") {
+	joined := strings.Join(strings.Fields(confirmation), "")
+	if !strings.Contains(joined, "chosen-directory?") || strings.Count(joined, "chosen-directory") != 1 || strings.Contains(confirmation, "Directory »") {
 		t.Fatalf("confirmation omitted selected directory:\n%s", confirmation)
 	}
 
@@ -249,6 +250,11 @@ func TestConfirmationFlow(t *testing.T) {
 		t.Fatalf("expected to be on preset selection stage")
 	}
 
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = next.(model)
+	if m.stage != StageDatabase {
+		t.Fatal(m.stage)
+	}
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageStarterKit {
@@ -1340,6 +1346,11 @@ func TestDefaultResourcePlanCoordinatesJobsWithoutWizardStage(t *testing.T) {
 
 	// Full Stack includes Jobs.
 
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	m = next.(model)
+	if m.stage != StageDatabase {
+		t.Fatal(m.stage)
+	}
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageStarterKit {
