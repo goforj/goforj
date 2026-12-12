@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -372,10 +372,10 @@ var inspectIDCounter atomic.Uint64
 // NewConfig resolves inspect config from env.
 func NewConfig() Config {
 	cfg := Config{
-		Enabled:     env.GetBool("LIGHTHOUSE_INSPECT_ENABLED", "false"),
-		MaxTotal:    env.GetInt("LIGHTHOUSE_INSPECT_MAX_TOTAL", strconv.Itoa(defaultInspectMaxTotal)),
-		MaxInflight: env.GetInt("LIGHTHOUSE_INSPECT_MAX_INFLIGHT", strconv.Itoa(defaultInspectMaxInflight)),
-		MaxEvents:   env.GetInt("LIGHTHOUSE_INSPECT_MAX_EVENTS", "200"),
+		Enabled:     env.Get("LIGHTHOUSE_INSPECT_ENABLED", false),
+		MaxTotal:    env.Get("LIGHTHOUSE_INSPECT_MAX_TOTAL", defaultInspectMaxTotal),
+		MaxInflight: env.Get("LIGHTHOUSE_INSPECT_MAX_INFLIGHT", defaultInspectMaxInflight),
+		MaxEvents:   env.Get("LIGHTHOUSE_INSPECT_MAX_EVENTS", 200),
 		SampleRate:  1.0,
 	}
 	if sampleRate := strings.TrimSpace(env.Get("LIGHTHOUSE_INSPECT_SAMPLE_RATE", "")); sampleRate != "" {

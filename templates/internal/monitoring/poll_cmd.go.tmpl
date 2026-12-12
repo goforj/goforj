@@ -8,7 +8,7 @@ import (
 	{{- end }}
 	{{- if and .Components.DemoApp .Components.HasDatabase .Components.Jobs }}
 	"{{.GoModuleName}}/internal/logger"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	{{- end }}
 )
 

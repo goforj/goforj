@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/project/resource"
 	"goforj.dev/storage"
 	"goforj.dev/storage/driver/localstorage"

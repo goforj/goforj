@@ -176,7 +176,7 @@ import (
     "time"
 
     "github.com/fsnotify/fsnotify"
-    "goforj.dev/env/v2"
+    "goforj.dev/env/v3"
     "goforj.dev/feature"
     "golang.org/x/text/unicode/norm"
 )

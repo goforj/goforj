@@ -1,6 +1,6 @@
 package lighthouse
 
-import "goforj.dev/env/v2"
+import "goforj.dev/env/v3"
 
 // Enabled indicates if the dev console is enabled.
-func Enabled() bool { return env.GetBool("LIGHTHOUSE_ENABLED", "true") }
+func Enabled() bool { return env.Get("LIGHTHOUSE_ENABLED", true) }

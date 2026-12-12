@@ -7,7 +7,7 @@ import (
 	goruntime "runtime"
 	"strings"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 	"gopkg.in/yaml.v3"
 )
@@ -383,7 +383,7 @@ func (s *AboutService) Build() AboutReport {
 	}
 {{- end }}
 	if raw := strings.TrimSpace(env.Get("LIGHTHOUSE_URL", "")); raw != "" {
-		if env.GetBool("LIGHTHOUSE_ENABLED", "true") {
+		if env.Get("LIGHTHOUSE_ENABLED", true) {
 			report.Network.LighthouseURL = raw
 		} else {
 			report.Network.LighthouseURL = "disabled"

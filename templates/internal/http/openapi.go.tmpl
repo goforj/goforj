@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/openapiui"
 	"goforj.dev/web"
 )
@@ -24,8 +24,10 @@ func (s *Server) openapiRoutes() []web.RouteGroup {
 	if s.localApp != "" {
 		return nil
 	}
-	legacyDefault := env.GetBool("API_SWAGGER_ENABLED", env.Get("SWAGGER_ENABLED", "true"))
-	if !env.GetBool("API_OPENAPI_ENABLED", fmt.Sprint(legacyDefault)) {
+	// Older projects enable docs for an empty flag and disable them for a malformed one.
+	swagger := os.Getenv("SWAGGER_ENABLED") == "" || env.Get("SWAGGER_ENABLED", false)
+	legacyDefault := env.Get("API_SWAGGER_ENABLED", swagger)
+	if !env.Get("API_OPENAPI_ENABLED", legacyDefault) {
 		return nil
 	}
 

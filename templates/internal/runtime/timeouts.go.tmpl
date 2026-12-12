@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 )
 
 // Timeouts holds app-level lifecycle timeout policy resolved once at startup.
@@ -26,12 +26,12 @@ type TimeoutSetting struct {
 
 // NewTimeouts resolves lifecycle timeout policy from env once at boot.
 func NewTimeouts() *Timeouts {
-	appTimeout := validTimeout(env.GetDuration("APP_SHUTDOWN_TIMEOUT", "30s"), 30*time.Second)
+	appTimeout := validTimeout(env.Get("APP_SHUTDOWN_TIMEOUT", 30*time.Second), 30*time.Second)
 {{- if .ProjectComponents.Jobs }}
-	queueTimeout := inheritedTimeout(env.GetDuration("QUEUE_SHUTDOWN_TIMEOUT", "10s"), appTimeout)
+	queueTimeout := inheritedTimeout(env.Get("QUEUE_SHUTDOWN_TIMEOUT", 10*time.Second), appTimeout)
 {{- end }}
-	schedulerSubprocessTimeout := inheritedTimeout(env.GetDuration("SCHEDULER_SUBPROCESS_SHUTDOWN_TIMEOUT", ""), appTimeout)
-	schedulerCommandTimeout := env.GetDuration("SCHEDULER_COMMAND_TIMEOUT", "10m")
+	schedulerSubprocessTimeout := inheritedTimeout(env.Get("SCHEDULER_SUBPROCESS_SHUTDOWN_TIMEOUT", time.Duration(0)), appTimeout)
+	schedulerCommandTimeout := env.Get("SCHEDULER_COMMAND_TIMEOUT", 10*time.Minute)
 	return &Timeouts{
 		shutdownTimeout:            appTimeout,
 {{- if .ProjectComponents.Jobs }}

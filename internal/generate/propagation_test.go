@@ -20,7 +20,7 @@ func TestGenerateAsyncManagersPreservesSources(t *testing.T) {
 				resourcePath = "internal/resources/eventbus"
 			}
 			root := mustTempGeneratedModuleRoot(t, "forj-async-*", resourcePath)
-			required := []string{"goforj.dev/env/v2", "goforj.dev/str/v3", "goforj.dev/events", "goforj.dev/events/eventscore", "goforj.dev/queue"}
+			required := []string{"goforj.dev/env/v3", "goforj.dev/str/v3", "goforj.dev/events", "goforj.dev/events/eventscore", "goforj.dev/queue"}
 			writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/legacyasync", required, []string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace"}, nil))
 			generate := generateEventFiles
 			environment := map[string]string{"EVENTS_DRIVER": "inproc", "EVENTS_CONTEXT_PROPAGATION_ENABLED": "true", "EVENTS_AUDIT_DRIVER": "null", "EVENTS_AUDIT_CONTEXT_PROPAGATION_ENABLED": "false"}

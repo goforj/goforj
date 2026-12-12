@@ -58,7 +58,7 @@ func TestGeneratedConfiglessNotificationSearchApps(t *testing.T) {
 	if _, err := generateNotificationFiles(input); err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationcompatibility", []string{"goforj.dev/env/v2", "goforj.dev/notification"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationcompatibility", []string{"goforj.dev/env/v3", "goforj.dev/notification"}, nil, nil))
 	source := `package notifications
 import "testing"
 // TestInferredApps verifies manager registrations without sending notifications.

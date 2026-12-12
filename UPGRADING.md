@@ -23,6 +23,16 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Read settings with Env v3
+
+This CLI generates imports of `goforj.dev/env/v3`. Existing environment files, key names, and loading order stay the same.
+
+1. If you use a local Env checkout, update the path in `render.module_replaces` and point it to a v3 checkout. Run `forj render` with the upgraded CLI. Review the changes to generated resource managers and `go.mod`.
+2. In Project-owned code and custom templates, change `goforj.dev/env/v2` imports to `goforj.dev/env/v3`. Replace `env.GetInt("PORT", "8080")` with `env.Get("PORT", 8080)`, `scope.GetBool("TLS", "false")` with `env.Get(scope.Key("TLS"), false)`, and `env.MustGet("TOKEN")` with `env.MustGet[string]("TOKEN")`. Use the [Env migration guide](https://github.com/goforj/env/blob/v3.0.0/UPGRADING.md) for other scalar types, function references, and changes to panic messages.
+3. Run `go mod tidy` and `go test ./...` in each changed module. Run `forj build` from the Project root. Check inherited settings with both an empty override and an explicit zero. Dependencies can still require v2 indirectly. Keep dotenv loading in one place because each major version tracks reload state separately.
+
 ## v0.47.11
 
 With `dev.down_on_exit` enabled, Ctrl+C in `forj dev` now stops generated Compose services and keeps the containers and network for reuse. The CLI recognizes the existing generated `Docker Compose Down` task without a rerender. Keep that task in `.goforj.yml` so `forj down` can remove containers and networks. Preserve custom teardown commands.

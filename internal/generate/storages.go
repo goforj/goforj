@@ -63,11 +63,11 @@ var storageDriverSpecs = map[string]storageDriverSpec{
 		ConfigType: "ftpstorage.Config",
 		Fields: []storageConfigField{
 			{Name: "Host", Value: `scope.Get("HOST", "")`},
-			{Name: "Port", Value: `scope.GetInt("PORT", "21")`},
+			{Name: "Port", Value: `env.Get(scope.Key("PORT"), 21)`},
 			{Name: "User", Value: `scope.Get("USER", "")`},
 			{Name: "Password", Value: `scope.Get("PASSWORD", "")`},
-			{Name: "TLS", Value: `scope.GetBool("TLS", "false")`},
-			{Name: "InsecureSkipVerify", Value: `scope.GetBool("INSECURE_SKIP_VERIFY", "false")`},
+			{Name: "TLS", Value: `env.Get(scope.Key("TLS"), false)`},
+			{Name: "InsecureSkipVerify", Value: `env.Get(scope.Key("INSECURE_SKIP_VERIFY"), false)`},
 			{Name: "Prefix", Value: `scope.Get("PREFIX", "")`},
 		},
 	},
@@ -130,7 +130,7 @@ var storageDriverSpecs = map[string]storageDriverSpec{
 			{Name: "Addr", Value: "addr"},
 			{Name: "Username", Value: `scope.Get("USERNAME", "")`},
 			{Name: "Password", Value: `scope.Get("PASSWORD", env.Get("REDIS_PASSWORD", ""))`},
-			{Name: "DB", Value: `scope.GetInt("DB", "0")`},
+			{Name: "DB", Value: `env.Get(scope.Key("DB"), 0)`},
 			{Name: "Prefix", Value: `scope.Get("PREFIX", "")`},
 		},
 	},
@@ -144,8 +144,8 @@ var storageDriverSpecs = map[string]storageDriverSpec{
 			{Name: "Region", Value: `scope.Get("REGION", "us-east-1")`},
 			{Name: "AccessKeyID", Value: `scope.Get("ACCESS_KEY_ID", "")`},
 			{Name: "SecretAccessKey", Value: `scope.Get("SECRET_ACCESS_KEY", "")`},
-			{Name: "UsePathStyle", Value: `scope.GetBool("USE_PATH_STYLE", "false")`},
-			{Name: "UnsignedPayload", Value: `scope.GetBool("UNSIGNED_PAYLOAD", "false")`},
+			{Name: "UsePathStyle", Value: `env.Get(scope.Key("USE_PATH_STYLE"), false)`},
+			{Name: "UnsignedPayload", Value: `env.Get(scope.Key("UNSIGNED_PAYLOAD"), false)`},
 			{Name: "Prefix", Value: `scope.Get("PREFIX", "")`},
 		},
 	},
@@ -155,12 +155,12 @@ var storageDriverSpecs = map[string]storageDriverSpec{
 		ConfigType: "sftpstorage.Config",
 		Fields: []storageConfigField{
 			{Name: "Host", Value: `scope.Get("HOST", "")`},
-			{Name: "Port", Value: `scope.GetInt("PORT", "22")`},
+			{Name: "Port", Value: `env.Get(scope.Key("PORT"), 22)`},
 			{Name: "User", Value: `scope.Get("USER", "root")`},
 			{Name: "Password", Value: `scope.Get("PASSWORD", "")`},
 			{Name: "KeyPath", Value: `scope.Get("KEY_PATH", "")`},
 			{Name: "KnownHostsPath", Value: `scope.Get("KNOWN_HOSTS_PATH", "")`},
-			{Name: "InsecureIgnoreHostKey", Value: `scope.GetBool("INSECURE_IGNORE_HOST_KEY", "false")`},
+			{Name: "InsecureIgnoreHostKey", Value: `env.Get(scope.Key("INSECURE_IGNORE_HOST_KEY"), false)`},
 			{Name: "Prefix", Value: `scope.Get("PREFIX", "")`},
 		},
 	},
@@ -506,7 +506,7 @@ import (
 	"sync"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/project/resource"
 	"goforj.dev/storage"
 {{- range .Drivers }}

@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 )
 
 // nearestRuntimeLayer follows the runtime loader's per-filename ancestor search without loading values into the process.

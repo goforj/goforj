@@ -145,7 +145,7 @@ import (
     "time"
     "goforj.dev/notification/driver/webhook"
 {{- end }}
-    "goforj.dev/env/v2"
+    "goforj.dev/env/v3"
     "goforj.dev/notification"
     "goforj.dev/notification/driver/log"
 )

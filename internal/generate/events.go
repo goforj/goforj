@@ -131,8 +131,8 @@ var eventDriverSpecs = map[string]eventDriverSpec{
 			{Name: "Endpoint", Value: `scope.Get("ENDPOINT", "")`},
 			{Name: "TopicNamePrefix", Value: `scope.Get("TOPIC_NAME_PREFIX", "")`},
 			{Name: "QueueNamePrefix", Value: `scope.Get("QUEUE_NAME_PREFIX", "")`},
-			{Name: "WaitTimeSeconds", Value: `int32(scope.GetInt("WAIT_TIME_SECONDS", "1"))`},
-			{Name: "VisibilityTimeout", Value: `int32(scope.GetInt("VISIBILITY_TIMEOUT_SECONDS", "30"))`},
+			{Name: "WaitTimeSeconds", Value: `int32(env.Get(scope.Key("WAIT_TIME_SECONDS"), 1))`},
+			{Name: "VisibilityTimeout", Value: `int32(env.Get(scope.Key("VISIBILITY_TIMEOUT_SECONDS"), 30))`},
 		},
 	},
 }
@@ -377,7 +377,7 @@ import (
 
 	goforjevents "goforj.dev/events"
 	eventscore "goforj.dev/events/eventscore"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 {{- range .Drivers }}
 	"{{ .ImportPath }}"
@@ -744,7 +744,7 @@ func eventsRedisClient(scope env.Scope) *redis.Client {
 	return redis.NewClient(&redis.Options{
 		Addr:     eventsRedisAddr(scope),
 		Password: env.Get("REDIS_PASSWORD", ""),
-		DB:       env.GetInt("REDIS_DB", "0"),
+		DB:       env.Get("REDIS_DB", 0),
 	})
 }
 {{- end }}
@@ -768,12 +768,12 @@ func eventsCSV(scope env.Scope, key string, fallback string) []string {
 
 // eventsDurationSeconds keeps second-based driver settings typed at their configuration boundary.
 func eventsDurationSeconds(scope env.Scope, key string, fallback int) time.Duration {
-	return time.Duration(scope.GetInt(key, fmt.Sprintf("%d", fallback))) * time.Second
+	return time.Duration(env.Get(scope.Key(key), fallback)) * time.Second
 }
 
 // eventsDurationMilliseconds keeps millisecond-based driver settings typed at their configuration boundary.
 func eventsDurationMilliseconds(scope env.Scope, key string, fallback int) time.Duration {
-	return time.Duration(scope.GetInt(key, fmt.Sprintf("%d", fallback))) * time.Millisecond
+	return time.Duration(env.Get(scope.Key(key), fallback)) * time.Millisecond
 }
 
 {{- if .HasNATSJetStream }}

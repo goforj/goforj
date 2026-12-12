@@ -39,7 +39,7 @@ require (
 	goforj.dev/cache/driver/rediscache v0.7.0
 	goforj.dev/console v0.5.0
 	goforj.dev/crypt v1.3.0
-	goforj.dev/env/v2 v2.8.0
+	goforj.dev/env/v3 v3.0.0
 	goforj.dev/events v0.4.1
 	goforj.dev/events/eventscore v0.4.1
 	goforj.dev/feature v0.2.0

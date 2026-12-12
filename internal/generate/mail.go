@@ -60,11 +60,11 @@ var mailDriverSpecs = map[string]mailDriverSpec{
 		ConfigType:  "mailsmtp.Config",
 		Fields: []mailConfigField{
 			{Name: "Host", Value: `strings.TrimSpace(scope.Get("SMTP_HOST", ""))`},
-			{Name: "Port", Value: `scope.GetInt("SMTP_PORT", "587")`},
+			{Name: "Port", Value: `env.Get(scope.Key("SMTP_PORT"), 587)`},
 			{Name: "Username", Value: `strings.TrimSpace(scope.Get("SMTP_USERNAME", ""))`},
 			{Name: "Password", Value: `scope.Get("SMTP_PASSWORD", "")`},
 			{Name: "Identity", Value: `strings.TrimSpace(scope.Get("SMTP_IDENTITY", ""))`},
-			{Name: "ForceTLS", Value: `scope.GetBool("SMTP_FORCE_TLS", "false")`},
+			{Name: "ForceTLS", Value: `env.Get(scope.Key("SMTP_FORCE_TLS"), false)`},
 		},
 	},
 	"resend": {
@@ -337,7 +337,7 @@ import (
 	"strings"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	goforjmail "goforj.dev/mail"
 	"goforj.dev/str/v3"
 {{- range .Drivers }}
@@ -518,7 +518,7 @@ func newDriver(name string, scope env.Scope, observer Observer) (goforjmail.Driv
 {{- if .ReadsEnvOnly }}
 		return wrapDriver(maillog.New(
 			logOutput(),
-			maillog.WithBodies(scope.GetBool("LOG_BODIES", "false")),
+			maillog.WithBodies(env.Get(scope.Key("LOG_BODIES"), false)),
 		)), nil
 {{- else }}
 		driver, err := {{ .Constructor }}({{ .ConfigType }}{

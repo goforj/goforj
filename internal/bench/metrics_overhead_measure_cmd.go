@@ -451,7 +451,7 @@ import (
 
 	cacheapi "goforj.dev/cache"
 	"goforj.dev/cache/cachecore"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	goforjmail "goforj.dev/mail"
 	"goforj.dev/queue"
 	"goforj.dev/scheduler/v2"

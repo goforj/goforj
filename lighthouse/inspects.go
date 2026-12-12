@@ -3,13 +3,12 @@ package lighthouse
 import (
 	"context"
 	"log"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 )
 
 const (
@@ -48,11 +47,11 @@ type InspectPublisher[R inspectRecord[R]] struct {
 
 // NewInspectPublisher creates a new Lighthouse inspect publisher.
 func NewInspectPublisher[R inspectRecord[R]](agent *Agent, metricsManager InspectMetrics) *InspectPublisher[R] {
-	bufferSize := env.GetInt("LIGHTHOUSE_INSPECT_BUFFER_SIZE", strconv.Itoa(defaultInspectBufferSize))
+	bufferSize := env.Get("LIGHTHOUSE_INSPECT_BUFFER_SIZE", defaultInspectBufferSize)
 	if bufferSize <= 0 {
 		bufferSize = defaultInspectBufferSize
 	}
-	batchSize := env.GetInt("LIGHTHOUSE_INSPECT_FLUSH_BATCH_SIZE", strconv.Itoa(defaultInspectFlushBatchSize))
+	batchSize := env.Get("LIGHTHOUSE_INSPECT_FLUSH_BATCH_SIZE", defaultInspectFlushBatchSize)
 	if batchSize <= 0 {
 		batchSize = defaultInspectFlushBatchSize
 	}

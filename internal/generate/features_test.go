@@ -94,7 +94,7 @@ func TestGeneratedFeatureManagerExercisesNativeLifecycle(t *testing.T) {
 	if !strings.Contains(string(accessors), "BillingOnly()") || strings.Contains(string(accessors), "Unrelated()") {
 		t.Fatalf("App ownership: %s", accessors)
 	}
-	writeFixtureGoMod(t, root, fixtureGoModSpec{module: "example.com/featurefixtures", required: []string{"goforj.dev/feature", "goforj.dev/env/v2", "github.com/fsnotify/fsnotify", "golang.org/x/text"}})
+	writeFixtureGoMod(t, root, fixtureGoModSpec{module: "example.com/featurefixtures", required: []string{"goforj.dev/feature", "goforj.dev/env/v3", "github.com/fsnotify/fsnotify", "golang.org/x/text"}})
 	if err := os.WriteFile(filepath.Join(root, "internal/resources/features/manager_test.go"), []byte(featureManagerRuntimeTests), 0600); err != nil {
 		t.Fatal(err)
 	}

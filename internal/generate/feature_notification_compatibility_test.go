@@ -58,7 +58,7 @@ func TestGeneratedConfiglessFeatureNotificationApp(t *testing.T) {
 	if _, err := generateFeatureFiles(input); err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/featurecompatibility", []string{"goforj.dev/env/v2", "goforj.dev/feature"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/featurecompatibility", []string{"goforj.dev/env/v3", "goforj.dev/feature"}, nil, nil))
 	if err := os.WriteFile(filepath.Join(root, "internal/resources/features/compatibility_test.go"), []byte(configlessFeatureNotificationRuntimeTests), 0600); err != nil {
 		t.Fatal(err)
 	}

@@ -18,7 +18,7 @@ func TestGenerateStorageFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	t.Setenv("STORAGE_AVATARS_ROOT", "storage/app/avatars")
 
 	root := mustTempGeneratedModuleRoot(t, "forj-storage-generation-*", filepath.Join("internal", "resources", "storages"))
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storagegeneration", []string{"goforj.dev/storage", "goforj.dev/storage/storagecore", "goforj.dev/storage/driver/localstorage", "goforj.dev/env/v2"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storagegeneration", []string{"goforj.dev/storage", "goforj.dev/storage/storagecore", "goforj.dev/storage/driver/localstorage", "goforj.dev/env/v3"}, nil, nil))
 
 	written, err := GenerateStorageFiles(root)
 	if err != nil {
@@ -424,7 +424,7 @@ func TestGenerateStorageFilesChainsMultipleObservers(t *testing.T) {
 	t.Setenv("STORAGE_PUBLIC_ROOT", "storage/app/public")
 
 	root := mustTempGeneratedModuleRoot(t, "forj-storage-observer-chain-*", filepath.Join("internal", "resources", "storages"))
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storageobserverchain", []string{"goforj.dev/storage", "goforj.dev/storage/storagecore", "goforj.dev/storage/driver/localstorage", "goforj.dev/env/v2"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/storageobserverchain", []string{"goforj.dev/storage", "goforj.dev/storage/storagecore", "goforj.dev/storage/driver/localstorage", "goforj.dev/env/v3"}, nil, nil))
 
 	if _, err := GenerateStorageFiles(root); err != nil {
 		t.Fatalf("GenerateStorageFiles returned error: %v", err)
@@ -735,7 +735,7 @@ func TestGenerateStorageFilesDriverMatrixCompiles(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/storagedrivermatrix",
 		[]string{
-			"goforj.dev/env/v2",
+			"goforj.dev/env/v3",
 			"goforj.dev/storage",
 			"goforj.dev/storage/storagecore",
 			"goforj.dev/str/v3",
