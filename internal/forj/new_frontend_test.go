@@ -80,10 +80,11 @@ func TestNewFrontendChanges(t *testing.T) {
 // TestNewFrontendFallback keeps failed or modified installs out of the fast path.
 func TestNewFrontendFallback(t *testing.T) {
 	for name, script := range map[string]string{
-		"failed":                "mkdir node_modules; exit 1",
-		"incomplete":            "exit 0",
-		"edited during install": "mkdir node_modules; touch node_modules/.package-lock.json; echo changed > ../package-lock.json",
-		"edited before install": "exit 0",
+		"failed":                    "mkdir node_modules; exit 1",
+		"npm config during install": "mkdir node_modules; touch node_modules/.package-lock.json ../.npmrc",
+		"incomplete":                "exit 0",
+		"edited during install":     "mkdir node_modules; touch node_modules/.package-lock.json; echo changed > ../package-lock.json",
+		"edited before install":     "exit 0",
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, dir := newFrontendFixture(t, script)

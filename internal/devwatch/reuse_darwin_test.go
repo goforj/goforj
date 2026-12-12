@@ -84,3 +84,36 @@ func TestCachedExecutableOwnership(t *testing.T) {
 		})
 	}
 }
+
+// TestRetireSnapshotAfterCacheReplacement protects files outside the build cache during cleanup.
+func TestRetireSnapshotAfterCacheReplacement(t *testing.T) {
+	source := copyDevWatchHostExecutableFixture(t)
+	dir := filepath.Join(filepath.Dir(source), ".forj-build-cache")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	prepared, err := PrepareExecutable(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	target := filepath.Join(outside, filepath.Base(prepared.cache))
+	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepared.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "keep" {
+		t.Fatalf("destination changed: %v", err)
+	}
+	if _, err := os.Lstat(prepared.Path()); !os.IsNotExist(err) {
+		t.Fatal("launch path was not removed")
+	}
+}

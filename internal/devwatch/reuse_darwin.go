@@ -32,7 +32,7 @@ func takeCachedExecutable(cache string, source *os.File, info os.FileInfo) *Prep
 		return nil
 	}
 	path := temp.Name()
-	if temp.Close() != nil || os.Rename(cache, path) != nil {
+	if temp.Close() != nil || !moveExecutableSnapshot(path, cache, false) {
 		_ = os.Remove(path)
 		return nil
 	}

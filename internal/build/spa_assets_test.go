@@ -162,7 +162,7 @@ func TestStarterPublication(t *testing.T) {
 	for _, failure := range []string{"", "typecheck", "build"} {
 		t.Run("failure="+failure, func(t *testing.T) {
 			root := t.TempDir()
-			asset := appassets.Asset{App: "app", Name: "frontend", Root: "frontend", Command: conventionalSPABuildCommand, DevKey: "first"}
+			asset := appassets.Asset{App: "app", Name: "frontend", Root: "frontend", Command: conventionalSPABuildCommand}
 			writeBuildAssetTestFile(t, root, "frontend/package.json", `{"scripts":{"build":"vue-tsc --noEmit && vite build","typecheck":"vue-tsc --noEmit","build-only":"vite build"}}`)
 			writeBuildAssetTestFile(t, root, "frontend/dist/index.html", "bundled")
 			writeBuildAssetTestFile(t, root, "go.mod", "module example.org/test\n\ngo 1.24\n")

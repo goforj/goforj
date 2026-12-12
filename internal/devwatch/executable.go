@@ -108,7 +108,7 @@ func (p *PreparedExecutable) Cleanup() error {
 		p.mu.Lock()
 		p.cleaned = true
 		p.mu.Unlock()
-		if p.cache != "" && os.Rename(p.path, p.cache) == nil {
+		if p.cache != "" && moveExecutableSnapshot(p.path, p.cache, true) {
 			return
 		}
 		err := os.Remove(p.path)
@@ -526,4 +526,23 @@ func preparedAddressInRange(address uint64, start uint64, size uint64) bool {
 // preparedFileRangeValid rejects truncated segments without overflowing offset arithmetic.
 func preparedFileRangeValid(offset uint64, size uint64, fileSize uint64) bool {
 	return offset <= fileSize && size <= fileSize-offset
+}
+
+// moveExecutableSnapshot confines both moves to the binary directory even if
+// the build cache is replaced with a symlink while the App is running.
+func moveExecutableSnapshot(path, cache string, store bool) bool {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	dir := filepath.Base(filepath.Dir(cache))
+	if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+		return false
+	}
+	from, to := filepath.Base(path), filepath.Join(dir, filepath.Base(cache))
+	if !store {
+		from, to = to, from
+	}
+	return root.Rename(from, to) == nil
 }

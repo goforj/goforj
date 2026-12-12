@@ -66,6 +66,10 @@ func installNewFrontend(ctx context.Context, root string, kit project.StarterKit
 
 // starterManifestsMatch prevents automatic install or reuse after an owner edits the shipped dependencies.
 func starterManifestsMatch(dir, source string) bool {
+	// The staging directory cannot inherit a frontend-local npm configuration.
+	if _, err := os.Lstat(filepath.Join(dir, ".npmrc")); !os.IsNotExist(err) {
+		return false
+	}
 	for _, name := range []string{"package.json", "package-lock.json"} {
 		expected, err := templatesFS.ReadFile(source + "/" + name)
 		if err != nil {

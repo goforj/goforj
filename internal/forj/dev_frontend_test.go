@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"goforj.dev/internal/appassets"
 	"goforj.dev/project"
 )
 
@@ -305,5 +306,33 @@ exit 1
 				t.Fatalf("calls %q, want %q (%v)", calls, want, err)
 			}
 		})
+	}
+}
+
+// TestStarterReceiptDuringBuild rejects edits after bundling while ignoring TypeScript's own output.
+func TestStarterReceiptDuringBuild(t *testing.T) {
+	config, dir := devStarterFixture(t)
+	asset, ok := starterFrontend(config, config.Dev.Pre)
+	if !ok {
+		t.Fatal("missing starter")
+	}
+	for _, name := range []string{"node_modules/.package-lock.json", "dist/index.html", "vite.config.ts"} {
+		writeDevSPAReceiptTestFile(t, ".", filepath.Join(dir, name), "original")
+	}
+	asset.DevKey = appassets.DevKey(".", dir)
+	if asset.DevKey == "" {
+		t.Fatal("missing input fingerprint")
+	}
+	writeDevSPAReceiptTestFile(t, ".", filepath.Join(dir, "tsconfig.tsbuildinfo"), "tsc")
+	if err := appassets.Record(".", asset); err != nil {
+		t.Fatal(err)
+	}
+	writeDevSPAReceiptTestFile(t, ".", filepath.Join(dir, "vite.config.ts"), "changed input")
+	if err := appassets.Record(".", asset); err == nil {
+		t.Fatal("recorded stale output after a late edit")
+	}
+	asset.DevKey = ""
+	if current, err := appassets.Current(".", asset); err != nil || current {
+		t.Fatalf("ordinary build accepted stale assets: current=%v err=%v", current, err)
 	}
 }

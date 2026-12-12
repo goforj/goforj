@@ -41,7 +41,10 @@ func frontendKey(projectRoot, frontend string, installOnly bool) string {
 		if installOnly {
 			return false
 		}
+		// React's tsc -b writes this incremental cache next to tsconfig.json.
 		switch path {
+		case "tsconfig.tsbuildinfo":
+			return entry.Type().IsRegular()
 		case "dist", "node_modules/.vite", "node_modules/.vite-temp", "node_modules/.tmp":
 			return entry.IsDir()
 		}
