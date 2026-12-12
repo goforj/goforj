@@ -78,6 +78,12 @@ func TestCachedExecutableOwnership(t *testing.T) {
 	}
 	for _, mode := range []string{"same size edit", "hard link", "symlink", "permissions"} {
 		t.Run(mode, func(t *testing.T) {
+			if err := os.Remove(cache); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cache, expected, 0o700); err != nil {
+				t.Fatal(err)
+			}
 			var err error
 			switch mode {
 			case "same size edit":
@@ -175,5 +181,38 @@ func TestCachedExecutableRebuild(t *testing.T) {
 	warm := prepare()
 	if data, err := os.ReadFile(warm.Path()); err != nil || !bytes.Equal(data, changed) || warm.Path() != active.Path() {
 		t.Fatalf("warm launch failed to reuse the replacement: %v", err)
+	}
+}
+
+// TestCachedExecutableLockSurvivesCacheCleanup keeps the active binary exclusive when auxiliary files disappear.
+func TestCachedExecutableLockSurvivesCacheCleanup(t *testing.T) {
+	source, prepare := cachedExecutableFixture(t)
+	if err := prepare().Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	active := prepare()
+	dir := filepath.Dir(executableCache(source))
+	if err := os.Rename(dir, dir+".old"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Restore only the binary. Ownership must follow the file across directory changes.
+	if err := os.Rename(filepath.Join(dir+".old", filepath.Base(active.Path())), active.Path()); err != nil {
+		t.Fatal(err)
+	}
+	next := prepare()
+	if next.Path() == active.Path() {
+		t.Fatal("cache cleanup allowed a second owner of the active binary")
+	}
+	if err := next.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if err := active.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if prepare().Path() != active.Path() {
+		t.Fatal("released executable did not become reusable")
 	}
 }
