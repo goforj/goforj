@@ -8,9 +8,9 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/goforj/goforj/internal/konghelp"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/cli/help"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 // NewProjectOption describes a catalog choice without exposing TUI implementation details.
@@ -70,7 +70,7 @@ func projectCreationSchema() NewProjectSchema {
 	}
 	formats := []NewProjectOption{}
 	for _, definition := range project.HelpFormatCatalog() {
-		formats = append(formats, NewProjectOption{Value: string(definition.Key), Label: definition.Label, Description: definition.Description, Preview: konghelp.Preview(string(definition.Key))})
+		formats = append(formats, NewProjectOption{Value: string(definition.Key), Label: definition.Label, Description: definition.Description, Preview: help.Preview(string(definition.Key))})
 	}
 	modes := []NewProjectOption{}
 	for _, item := range makeAtlasModeItems() {

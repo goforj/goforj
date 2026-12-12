@@ -36,8 +36,8 @@ steps:
         import (
                 "context"
 
-                "example.com/invoiceeval/internal/caches"
-                "github.com/goforj/cache"
+                "example.com/invoiceeval/internal/resources/caches"
+                "goforj.dev/cache"
         )
 
         // ProfileCache owns the App-facing profiles cache selection.
@@ -50,7 +50,7 @@ steps:
 
         // Store persists one profile value through the selected profiles cache.
         func (profiles *ProfileCache) Store(ctx context.Context, key, value string) error {
-                return profiles.cache.WithContext(ctx).SetString(key, value, 0)
+                return profiles.cache.SetString(ctx, key, value, 0)
         }
   - id: register-profile-cache
     title: Register the application cache owner

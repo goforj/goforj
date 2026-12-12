@@ -7,7 +7,7 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestProjectDescribeConventionalResourceNamedApps includes filesystem App ownership in service discovery.
@@ -72,11 +72,7 @@ func conventionalFeatureConsumerFixture(t *testing.T) (string, *project.Config, 
 	t.Helper()
 	root := t.TempDir()
 	for _, name := range []string{"feature", "feature-child"} {
-		directory := filepath.Join(root, "cmd", name)
-		if err := os.MkdirAll(directory, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(directory, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		if err := writeConventionalAppMarker(root, name); err != nil {
 			t.Fatal(err)
 		}
 	}

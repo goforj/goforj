@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 )
 
 // CreateCmd creates a native database backup set.

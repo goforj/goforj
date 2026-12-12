@@ -9,10 +9,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 )
 
 const stateName = ".env.local-providers.backup"

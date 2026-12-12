@@ -6,10 +6,10 @@
 
 <p align="center">
   <a href="https://github.com/goforj/goforj/actions/workflows/test.yml?query=branch%3Amain+event%3Apush"><img src="https://img.shields.io/github/actions/workflow/status/goforj/goforj/test.yml?branch=main&amp;event=push&amp;label=CI&amp;logo=githubactions&amp;logoColor=white&amp;style=flat-square&amp;labelColor=17141f" alt="CI status"></a>
-  <a href="https://github.com/goforj/goforj/blob/main/.github/workflows/test.yml#L47"><img src="https://img.shields.io/badge/tests-unit%20%2B%20integration-ff8052?style=flat-square&amp;labelColor=17141f" alt="tests: unit + integration"></a>
-  <a href="https://github.com/goforj/goforj/blob/main/.github/workflows/test.yml#L119"><img src="https://img.shields.io/badge/runtime-race%20%2B%20containers-ff8052?style=flat-square&amp;labelColor=17141f" alt="runtime: race + containers"></a>
-  <a href="https://github.com/goforj/goforj/blob/main/.github/workflows/test.yml#L266"><img src="https://img.shields.io/badge/apps-generation%20%2B%20Lighthouse-ff8052?style=flat-square&amp;labelColor=17141f" alt="apps: generation + Lighthouse"></a>
-  <a href="https://github.com/goforj/goforj/blob/main/.github/workflows/test.yml#L83"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-ff8052?style=flat-square&amp;labelColor=17141f" alt="platforms: Linux | macOS | Windows"></a>
+  <a href="https://github.com/goforj/goforj/blob/main/.github/workflows/checks.yml#L70"><img src="https://img.shields.io/badge/tests-unit%20%2B%20integration-ff8052?style=flat-square&amp;labelColor=17141f" alt="tests: unit + integration"></a>
+  <a href="https://github.com/goforj/goforj/blob/main/.github/workflows/test.yml#L91"><img src="https://img.shields.io/badge/runtime-race%20%2B%20containers-ff8052?style=flat-square&amp;labelColor=17141f" alt="runtime: race + containers"></a>
+  <a href="https://github.com/goforj/goforj/blob/main/.github/workflows/test.yml#L150"><img src="https://img.shields.io/badge/apps-generation%20%2B%20Lighthouse-ff8052?style=flat-square&amp;labelColor=17141f" alt="apps: generation + Lighthouse"></a>
+  <a href="https://github.com/goforj/goforj/blob/main/.github/workflows/test.yml#L49"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows-ff8052?style=flat-square&amp;labelColor=17141f" alt="platforms: Linux | macOS | Windows"></a>
 </p>
 
 # GoForj
@@ -23,7 +23,7 @@ The `forj` CLI creates the project structure and wires the components you select
 Requires Go 1.27 or newer. Make sure Go's binary directory is on your `PATH`.
 
 ```sh
-go install github.com/goforj/goforj/cmd/forj@latest
+go install goforj.dev/forj@latest
 forj --help
 ```
 

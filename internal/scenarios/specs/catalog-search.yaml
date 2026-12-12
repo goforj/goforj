@@ -50,8 +50,8 @@ steps:
         import (
                 "context"
                 "fmt"
-                "github.com/goforj/search"
-                "example.com/invoiceeval/internal/searches"
+                "goforj.dev/search"
+                "example.com/invoiceeval/internal/resources/searches"
         )
 
         // Service indexes already committed records and queries their rebuildable projection.
@@ -98,8 +98,8 @@ steps:
 
         import (
                 "context"
-                "example.com/invoiceeval/internal/searches"
-                "github.com/goforj/search"
+                "example.com/invoiceeval/internal/resources/searches"
+                "goforj.dev/search"
                 "path/filepath"
                 "testing"
         )
@@ -140,15 +140,15 @@ steps:
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: "\t\"example.com/invoiceeval/internal/runtime\"\n"
-      new: "\t\"example.com/invoiceeval/internal/runtime\"\n\t\"example.com/invoiceeval/internal/catalog\"\n"
+      old: "import (\n"
+      new: "import (\n\t\"example.com/invoiceeval/internal/catalog\"\n"
   - id: provide-catalog
     title: Register the catalog index and service
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: "\tapp.NewLifecycleRegistry,\n"
-      new: "\tcatalog.NewService,\n\tapp.NewLifecycleRegistry,\n"
+      old: "var appSet = wire.NewSet("
+      new: "var appSet = wire.NewSet(\n\tcatalog.NewService,\n"
 checks:
   - command: [go, test, ./internal/catalog]
   - command: [forj, build]

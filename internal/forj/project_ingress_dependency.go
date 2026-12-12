@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // ownerGoSource pairs a parsed owner file with its project-relative path.

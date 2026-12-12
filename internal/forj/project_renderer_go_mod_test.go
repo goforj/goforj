@@ -7,8 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 // TestCreateGoModCreatesAndThenSkips verifies only a pre-existing module is treated as an ordinary skip.
@@ -163,4 +165,100 @@ func projectRendererForGoModTest(t *testing.T, module string) *ProjectRenderer {
 	renderer.workspace = workspace
 	renderer.stats = &renderStats{}
 	return renderer
+}
+
+// TestRendererPinsPublishedFramework exercises the module used by external generated code before tidy resolves its imports.
+func TestRendererPinsPublishedFramework(t *testing.T) {
+	previous, dirty := version.Version, version.Dirty
+	version.Dirty = false
+	t.Cleanup(func() { version.Version, version.Dirty = previous, dirty })
+	for _, tc := range []struct{ name, cli, existing, want string }{
+		{"release", "v0.48.0", "", "v0.48.0"},
+		{"prerelease", "v0.48.0-rc.1", "", "v0.48.0-rc.1"},
+		{"older commit", "v0.45.6-0.20261208000000-abcdefabcdef", "", coredeps.FrameworkModuleMinimum},
+		{"older CLI and Project", "v0.45.5", "v0.45.4", coredeps.FrameworkModuleMinimum},
+		{"upgrade", "v0.48.0", "v0.45.5", "v0.48.0"},
+		{"retain newer", "v0.48.0", "v0.49.0", "v0.49.0"},
+		{"development", "(devel)", "", coredeps.FrameworkModuleMinimum},
+		{"dirty checkout", "v0.45.5+dirty", "", coredeps.FrameworkModuleMinimum},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			version.Version = tc.cli
+			renderer := projectRendererForGoModTest(t, "example.com/frameworkpin")
+			if err := renderer.createGoMod(); err != nil {
+				t.Fatal(err)
+			}
+			const module = "goforj.dev"
+			if tc.existing != "" {
+				if err := renderer.workspace.runGoModEdit("-require", module+"@"+tc.existing); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := renderer.syncCoreLibraries(); err != nil {
+				t.Fatal(err)
+			}
+			state, err := readGoModModuleState(renderer.workspace.path("go.mod"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := state.requires[module]; got != tc.want {
+				t.Errorf("framework version = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestFrameworkSyncReadsGoModuleSyntax preserves owner pins written with valid quoted paths or tabs.
+func TestFrameworkSyncReadsGoModuleSyntax(t *testing.T) {
+	const target = "goforj.dev@v0.46.0"
+	for _, tc := range []struct {
+		name, directives string
+		wantError        bool
+	}{
+		{"quoted newer requirement", "require\t\"goforj.dev\" v0.47.0\n", false},
+		{"quoted versioned replacement", "require goforj.dev v0.45.5\nreplace\t\"goforj.dev\" v0.45.5 => ../framework\n", false},
+		{"malformed requirement", "require goforj.dev\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "go.mod")
+			if err := os.WriteFile(path, []byte("module example.com/project\n"+tc.directives), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			pending, skipped, err := coreModulesNeedingSync(path, []string{target})
+			if tc.wantError {
+				if err == nil {
+					t.Fatal("sync accepted a malformed module requirement")
+				}
+				return
+			}
+			if err != nil || len(pending) != 0 || skipped != 1 {
+				t.Fatalf("sync pending=%v skipped=%d error=%v", pending, skipped, err)
+			}
+		})
+	}
+}
+
+// TestFrameworkUpgradeRetainsLocalMakerMarker updates dependencies for current imports without losing legacy maker migration.
+func TestFrameworkUpgradeRetainsLocalMakerMarker(t *testing.T) {
+	for _, test := range []struct {
+		name, required, ownerSource string
+		want                        bool
+	}{
+		{name: "flat makers without current framework imports", required: "v0.45.6-0.20261209094404-199c0f19e420", want: true},
+		{name: "pre makers", required: "v0.45.5", want: true},
+		{name: "current framework", required: coredeps.FrameworkModuleMinimum},
+		{name: "local registration marker", required: coredeps.FrameworkModuleMinimum, ownerSource: "package app\nimport \"example.com/rendered/internal/makecmd\"\n", want: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			renderer := projectRendererForGoModTest(t, "example.com/rendered")
+			writeProjectRendererTestFile(t, renderer.workspace.path("go.mod"), "module example.com/rendered\nrequire goforj.dev "+test.required+"\n")
+			if test.ownerSource != "" {
+				writeProjectRendererTestFile(t, renderer.workspace.path("app/root_cmd.go"), test.ownerSource)
+			}
+			got, err := renderer.requiresFrameworkUpgrade()
+			if err != nil || got != test.want {
+				t.Fatalf("requiresFrameworkUpgrade() = %t, %v; want %t", got, err, test.want)
+			}
+		})
+	}
 }

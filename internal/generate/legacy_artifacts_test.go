@@ -15,11 +15,11 @@ func TestRunGenerationTasksAccountsForLegacyArtifactCleanup(t *testing.T) {
 		files      []string
 		selection  GenerationSelection
 	}{
-		{name: "cache", packageDir: filepath.Join("internal", "caches"), files: cacheLegacyGeneratedFiles, selection: GenerationSelection{Cache: true}},
-		{name: "events", packageDir: filepath.Join("internal", "events"), files: eventLegacyGeneratedFiles, selection: GenerationSelection{Events: true}},
-		{name: "mail", packageDir: filepath.Join("internal", "mail"), files: mailLegacyGeneratedFiles, selection: GenerationSelection{Mail: true}},
-		{name: "queue", packageDir: filepath.Join("internal", "queues"), files: queueLegacyGeneratedFiles, selection: GenerationSelection{Queue: true}},
-		{name: "storage", packageDir: filepath.Join("internal", "storages"), files: storageLegacyGeneratedFiles, selection: GenerationSelection{Storage: true}},
+		{name: "cache", packageDir: filepath.Join("internal", "resources", "caches"), files: cacheLegacyGeneratedFiles, selection: GenerationSelection{Cache: true}},
+		{name: "events", packageDir: filepath.Join("internal", "resources", "eventbus"), files: eventLegacyGeneratedFiles, selection: GenerationSelection{Events: true}},
+		{name: "mail", packageDir: filepath.Join("internal", "resources", "mail"), files: mailLegacyGeneratedFiles, selection: GenerationSelection{Mail: true}},
+		{name: "queue", packageDir: filepath.Join("internal", "resources", "queues"), files: queueLegacyGeneratedFiles, selection: GenerationSelection{Queue: true}},
+		{name: "storage", packageDir: filepath.Join("internal", "resources", "storages"), files: storageLegacyGeneratedFiles, selection: GenerationSelection{Storage: true}},
 	}
 
 	for _, test := range tests {

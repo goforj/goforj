@@ -4,7 +4,7 @@ import (
 	"context"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 {{- if .ProjectComponents.HasDatabase }}
 	"database/sql"
@@ -15,27 +15,28 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
-	gmetrics "github.com/goforj/metrics"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
+	gmetrics "goforj.dev/metrics"
 {{- if .ProjectComponents.Jobs }}
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
-	"github.com/goforj/scheduler/v2"
+	"goforj.dev/scheduler/v2"
 {{- end }}
 {{- if .ProjectComponents.Events }}
-	goforjevents "github.com/goforj/events"
+	goforjevents "goforj.dev/events"
 {{- end }}
 {{- if .ProjectComponents.Mail }}
-	goforjmail "github.com/goforj/mail"
+	goforjmail "goforj.dev/mail"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"github.com/goforj/storage"
+	"goforj.dev/storage"
 {{- end }}
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 
 // Manager owns the app metrics registry and framework-owned metric handles.
@@ -52,9 +53,8 @@ type Manager struct {
 	httpDuration        *metricHistogramVec
 	httpRequestsByRoute *metricCounterVec
 	httpDurationByRoute *metricHistogramVec
-	httpSourceSeries    map[string]httpSourceMetrics
-	httpRouteSeries     map[httpRouteMetricKey]httpRouteMetrics
-	httpRouteStatusSeries map[httpRouteStatusMetricKey]*gmetrics.Counter
+	httpSourceSeries    [metricSourceSlotCount]atomic.Pointer[httpSourceMetrics]
+	httpRequestSeries   map[httpRequestMetricKey]httpRequestMetrics
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 	monitoringSidebarRequests           *metricCounterVec
 	monitoringSidebarReturned           *metricHistogramVec
@@ -83,6 +83,8 @@ type Manager struct {
 	queueDurationByJob   *metricHistogramVec
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
+	schedulerSeriesMu sync.RWMutex
+	schedulerSeries map[schedulerMetricKey]*schedulerMetricSeries
 	schedulerStarted       *metricCounterVec
 	schedulerRuns          *metricCounterVec
 	schedulerFailures      *metricCounterVec
@@ -112,12 +114,17 @@ type Manager struct {
 	{{- if .ProjectComponents.Cache }}
 	cacheOperations       *metricCounterVec
 	cacheOperationLatency *metricHistogramVec
+	cacheSeries           sync.Map
 	{{- end }}
 {{- if .ProjectComponents.Storage }}
 	storageOperations       *metricCounterVec
 	storageOperationLatency *metricHistogramVec
+	storageSeries           sync.Map
 {{- end }}
 {{- if .ProjectComponents.Events }}
+	eventSeriesMu           sync.RWMutex
+	eventPublishSeries      map[eventMetricLabelSet]eventPublishMetrics
+	eventDeliverySeries     map[eventHandlerMetricLabelSet]eventDeliveryMetrics
 	eventPublishes          *metricCounterVec
 	eventPublishLatency     *metricHistogramVec
 	eventSubscriptions      *metricCounterVec
@@ -170,6 +177,14 @@ type Config struct {
 {{- end }}
 }
 
+{{- if or .ProjectComponents.Cache .ProjectComponents.Storage }}
+// operationMetricSeries pairs the resolved instruments for an observed operation.
+type operationMetricSeries struct {
+	operations *gmetrics.Counter
+	latency    *gmetrics.Histogram
+}
+{{- end }}
+
 type httpSourceMetrics struct {
 	inflight     *gmetrics.Gauge
 	requests     *gmetrics.Counter
@@ -178,21 +193,19 @@ type httpSourceMetrics struct {
 	serverErrors *gmetrics.Counter
 }
 
-type httpRouteMetrics struct {
-	duration *gmetrics.Histogram
-}
-
-type httpRouteMetricKey struct {
+// httpRequestMetricKey identifies the instruments for a completed request.
+type httpRequestMetricKey struct {
 	source string
 	method string
 	route  string
+	status int
 }
 
-type httpRouteStatusMetricKey struct {
-	source string
-	method string
-	route  string
-	status string
+// httpRequestMetrics keeps both aggregate and route instruments together for a response.
+type httpRequestMetrics struct {
+	source      *httpSourceMetrics
+	routeTotal  *gmetrics.Counter
+	routeTime   *gmetrics.Histogram
 }
 
 type sourceNameRequestContext interface {
@@ -248,16 +261,28 @@ func (r metricRegistry) MustDurationHistogramVec(desc gmetrics.Descriptor, label
 	}
 }
 
+// metricLabelBufferSize covers the app label and the largest current framework label set.
+const metricLabelBufferSize = 8
+
+// WithLabelValues adds the App label without allocating for the usual counter label sets.
 func (v *metricCounterVec) WithLabelValues(values ...string) *gmetrics.Counter {
-	return v.vec.WithLabelValues(metricLabelValues(v.appName, values...)...)
+	var labels [metricLabelBufferSize]string
+	labels[0] = v.appName
+	return v.vec.WithLabelValues(append(labels[:1], values...)...)
 }
 
+// WithLabelValues adds the App label without allocating for the usual gauge label sets.
 func (v *metricGaugeVec) WithLabelValues(values ...string) *gmetrics.Gauge {
-	return v.vec.WithLabelValues(metricLabelValues(v.appName, values...)...)
+	var labels [metricLabelBufferSize]string
+	labels[0] = v.appName
+	return v.vec.WithLabelValues(append(labels[:1], values...)...)
 }
 
+// WithLabelValues adds the App label without allocating for the usual histogram label sets.
 func (v *metricHistogramVec) WithLabelValues(values ...string) *gmetrics.Histogram {
-	return v.vec.WithLabelValues(metricLabelValues(v.appName, values...)...)
+	var labels [metricLabelBufferSize]string
+	labels[0] = v.appName
+	return v.vec.WithLabelValues(append(labels[:1], values...)...)
 }
 
 // NewConfig resolves framework metrics config from environment.
@@ -301,8 +326,13 @@ func NewManager() *Manager {
 
 // NewManagerWithConfig creates a metrics manager with the provided config.
 func NewManagerWithConfig(config Config) *Manager {
+	return NewManagerForApp(runtime.CurrentApp().Name, config)
+}
+
+// NewManagerForApp creates an independent registry for an explicitly selected App.
+func NewManagerForApp(app string, config Config) *Manager {
 	baseRegistry := gmetrics.NewRegistry()
-	appName := metricAppLabel(runtime.CurrentApp().Name)
+	appName := metricAppLabel(app)
 	registry := metricRegistry{appName: appName, registry: baseRegistry}
 
 	return &Manager{
@@ -345,9 +375,7 @@ func NewManagerWithConfig(config Config) *Manager {
 			Kind: gmetrics.KindHistogram,
 			Unit: gmetrics.UnitSeconds,
 		}, metricLabelKeys("source", "method", "route"), gmetrics.DefaultDurationBounds()),
-		httpSourceSeries:      make(map[string]httpSourceMetrics),
-		httpRouteSeries:       make(map[httpRouteMetricKey]httpRouteMetrics),
-		httpRouteStatusSeries: make(map[httpRouteStatusMetricKey]*gmetrics.Counter),
+		httpRequestSeries: make(map[httpRequestMetricKey]httpRequestMetrics),
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 		monitoringSidebarRequests: registry.MustCounterVec(gmetrics.Descriptor{
 			Name: "monitoring.sidebar.requests",
@@ -463,6 +491,7 @@ func NewManagerWithConfig(config Config) *Manager {
 		}, metricLabelKeys("source", "queue", "job_name", "driver"), queueDurationBounds()),
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
+		schedulerSeries: make(map[schedulerMetricKey]*schedulerMetricSeries),
 		schedulerStarted: registry.MustCounterVec(gmetrics.Descriptor{
 			Name: "scheduler.started",
 			Help: "Total scheduler job attempts that started execution.",
@@ -607,6 +636,8 @@ func NewManagerWithConfig(config Config) *Manager {
 		}, metricLabelKeys("source", "disk", "driver", "operation", "category"), storageDurationBounds()),
 {{- end }}
 {{- if .ProjectComponents.Events }}
+		eventPublishSeries: make(map[eventMetricLabelSet]eventPublishMetrics),
+		eventDeliverySeries: make(map[eventHandlerMetricLabelSet]eventDeliveryMetrics),
 		eventPublishes: registry.MustCounterVec(gmetrics.Descriptor{
 			Name: "events.publishes",
 			Help: "Total published events by source, bus, driver, topic, status, and reason.",
@@ -786,11 +817,12 @@ func (m *Manager) RecordAuthFlow(flow, status, reason, provider string, duration
 func (m *Manager) HTTPMiddleware() web.Middleware {
 	return func(next web.Handler) web.Handler {
 		return func(r web.Context) error {
-			if m != nil && m.HTTPEnabled() && m.httpInflight != nil && shouldTrackHTTPRequest(r) {
-				source := requestMetricSource(r)
-				inflight := m.httpSourceMetrics(source).inflight
-				inflight.Add(1)
-				defer inflight.Sub(1)
+			if m != nil && m.HTTPEnabled() && m.httpInflight != nil {
+				if _, track := trackedHTTPRequestPath(r); track {
+					inflight := m.httpSourceMetrics(requestMetricSource(r)).inflight
+					inflight.Add(1)
+					defer inflight.Sub(1)
+				}
 			}
 			return next(r)
 		}
@@ -799,24 +831,28 @@ func (m *Manager) HTTPMiddleware() web.Middleware {
 
 // RecordHTTPRequest updates framework-owned aggregate HTTP metrics.
 func (m *Manager) RecordHTTPRequest(r web.Context, status int, latency time.Duration) {
-	if !m.HTTPEnabled() || !shouldTrackHTTPRequest(r) {
+	if !m.HTTPEnabled() {
 		return
 	}
-	source := requestMetricSource(r)
-	sourceMetrics := m.httpSourceMetrics(source)
-	sourceMetrics.requests.Inc()
-	sourceMetrics.duration.ObserveDuration(latency)
-	method := httpMethodLabel(r)
-	route := httpRouteLabel(r)
-	statusLabel := strconv.Itoa(status)
-	routeMetrics := m.httpRouteMetrics(source, method, route)
-	routeMetrics.duration.ObserveDuration(latency)
-	m.httpRouteStatusCounter(source, method, route, statusLabel).Inc()
+	path, track := trackedHTTPRequestPath(r)
+	if !track {
+		return
+	}
+	series := m.httpRequestMetrics(httpRequestMetricKey{
+		source: requestMetricSource(r),
+		method: httpMethodLabel(r),
+		route:  httpRouteLabel(r, path),
+		status: status,
+	})
+	series.source.requests.Inc()
+	series.source.duration.ObserveDuration(latency)
+	series.routeTime.ObserveDuration(latency)
+	series.routeTotal.Inc()
 	switch {
 	case status >= 500:
-		sourceMetrics.serverErrors.Inc()
+		series.source.serverErrors.Inc()
 	case status >= 400:
-		sourceMetrics.clientErrors.Inc()
+		series.source.clientErrors.Inc()
 	}
 }
 
@@ -915,40 +951,121 @@ func (m *Manager) RecordQueueEvent(ctx context.Context, event queue.Event) {
 {{- end }}
 
 {{- if .ProjectComponents.Scheduler }}
-// RecordSchedulerJob updates framework-owned scheduler metrics from scheduler job observer events.
+// schedulerMetricKey describes the labels and timer availability of one lifecycle event.
+type schedulerMetricKey struct {
+	source     string
+	name       string
+	targetKind string
+	reason     string
+	kind       scheduler.JobEventType
+	timed      bool
+}
+
+// schedulerMetricSeries groups the instruments that a lifecycle event updates together.
+type schedulerMetricSeries struct {
+	total    *gmetrics.Counter
+	inflight *gmetrics.Gauge
+	runs     *gmetrics.Counter
+	events   *gmetrics.Counter
+	duration *gmetrics.Histogram
+}
+
+// RecordSchedulerJob updates the metrics for a job lifecycle event.
 func (m *Manager) RecordSchedulerJob(ctx context.Context, event scheduler.JobEvent) {
 	if !m.SchedulerEnabled() {
 		return
 	}
-	source := m.metricSource(ctx)
-	jobName := schedulerJobLabel(event.Name)
-	targetKind := schedulerTargetKindLabel(event.TargetKind)
-	reason := schedulerReasonLabel(event.Reason)
-	switch event.Type {
+	reason := event.Reason
+	if reason == "" {
+		reason = "na"
+	}
+	key := schedulerMetricKey{
+		source:     m.metricSource(ctx),
+		name:       event.Name,
+		targetKind: event.TargetKind,
+		reason:     reason,
+		kind:       event.Type,
+		timed:      event.Duration > 0 && (event.Type == scheduler.JobSucceeded || event.Type == scheduler.JobFailed),
+	}
+	m.schedulerSeriesMu.RLock()
+	resolved, ok := m.schedulerSeries[key]
+	m.schedulerSeriesMu.RUnlock()
+	if !ok {
+		m.resolveSchedulerMetrics(key, event.Duration)
+		return
+	}
+	resolved.record(key.kind, event.Duration)
+}
+
+// resolveSchedulerMetrics normalizes cold events and shares the resolved handles across observers.
+func (m *Manager) resolveSchedulerMetrics(key schedulerMetricKey, duration time.Duration) {
+	labels := key
+	labels.name = schedulerJobLabel(key.name)
+	labels.targetKind = schedulerTargetKindLabel(key.targetKind)
+	labels.reason = schedulerReasonLabel(key.reason)
+	if labels != key {
+		m.schedulerSeriesMu.RLock()
+		cached, ok := m.schedulerSeries[labels]
+		m.schedulerSeriesMu.RUnlock()
+		if ok {
+			cached.record(labels.kind, duration)
+			return
+		}
+	}
+	series := &schedulerMetricSeries{}
+	var status string
+	switch labels.kind {
 	case scheduler.JobStarted:
-		m.schedulerStarted.WithLabelValues(source).Inc()
-		m.schedulerInflight.WithLabelValues(source, jobName, targetKind).Add(1)
-		m.schedulerEventsByJob.WithLabelValues(source, jobName, targetKind, "started", reason).Inc()
+		status = "started"
+		series.total = m.schedulerStarted.WithLabelValues(labels.source)
 	case scheduler.JobSucceeded:
-		m.schedulerInflight.WithLabelValues(source, jobName, targetKind).Add(-1)
-		m.schedulerRuns.WithLabelValues(source).Inc()
-		m.schedulerRunsByJob.WithLabelValues(source, jobName, "succeeded").Inc()
-		m.schedulerEventsByJob.WithLabelValues(source, jobName, targetKind, "succeeded", reason).Inc()
-		if event.Duration > 0 {
-			m.schedulerDurationByJob.WithLabelValues(source, jobName, targetKind, "succeeded").ObserveDuration(event.Duration)
-		}
+		status = "succeeded"
+		series.total = m.schedulerRuns.WithLabelValues(labels.source)
 	case scheduler.JobFailed:
-		m.schedulerInflight.WithLabelValues(source, jobName, targetKind).Add(-1)
-		m.schedulerFailures.WithLabelValues(source).Inc()
-		m.schedulerRunsByJob.WithLabelValues(source, jobName, "failed").Inc()
-		m.schedulerEventsByJob.WithLabelValues(source, jobName, targetKind, "failed", reason).Inc()
-		if event.Duration > 0 {
-			m.schedulerDurationByJob.WithLabelValues(source, jobName, targetKind, "failed").ObserveDuration(event.Duration)
-		}
+		status = "failed"
+		series.total = m.schedulerFailures.WithLabelValues(labels.source)
 	case scheduler.JobSkipped:
-		m.schedulerSkips.WithLabelValues(source).Inc()
-		m.schedulerRunsByJob.WithLabelValues(source, jobName, "skipped").Inc()
-		m.schedulerEventsByJob.WithLabelValues(source, jobName, targetKind, "skipped", reason).Inc()
+		status = "skipped"
+		series.total = m.schedulerSkips.WithLabelValues(labels.source)
+	default:
+		return
+	}
+	if labels.kind != scheduler.JobSkipped {
+		series.inflight = m.schedulerInflight.WithLabelValues(labels.source, labels.name, labels.targetKind)
+	}
+	if labels.kind != scheduler.JobStarted {
+		series.runs = m.schedulerRunsByJob.WithLabelValues(labels.source, labels.name, status)
+	}
+	series.events = m.schedulerEventsByJob.WithLabelValues(labels.source, labels.name, labels.targetKind, status, labels.reason)
+	if labels.timed {
+		series.duration = m.schedulerDurationByJob.WithLabelValues(labels.source, labels.name, labels.targetKind, status)
+	}
+	m.schedulerSeriesMu.Lock()
+	if cached, ok := m.schedulerSeries[labels]; ok {
+		series = cached
+	} else {
+		m.schedulerSeries[labels] = series
+	}
+	m.schedulerSeriesMu.Unlock()
+	series.record(labels.kind, duration)
+}
+
+// record applies one lifecycle transition and observes a duration when the event has one.
+func (series *schedulerMetricSeries) record(kind scheduler.JobEventType, duration time.Duration) {
+	if kind == scheduler.JobStarted {
+		series.total.Inc()
+		series.inflight.Add(1)
+		series.events.Inc()
+		return
+	}
+	if series.inflight != nil {
+		series.inflight.Add(-1)
+	}
+	series.total.Inc()
+	series.runs.Inc()
+	series.events.Inc()
+	if series.duration != nil {
+		series.duration.ObserveDuration(duration)
 	}
 }
 {{- end }}
@@ -1097,6 +1214,19 @@ type eventHandlerMetricLabelSet struct {
 	Topic   string
 	Handler string
 }
+
+// eventPublishMetrics groups the instruments updated by a successful timed publication.
+type eventPublishMetrics struct {
+	total   *gmetrics.Counter
+	latency *gmetrics.Histogram
+}
+
+// eventDeliveryMetrics keeps the inflight gauge and successful completion instruments together.
+type eventDeliveryMetrics struct {
+	inflight *gmetrics.Gauge
+	total    *gmetrics.Counter
+	latency  *gmetrics.Histogram
+}
 {{- end }}
 
 {{- if .ProjectComponents.Mail }}
@@ -1176,9 +1306,112 @@ func (m *Manager) RecordStorageOperation(ctx context.Context, event storages.Sto
 	if !m.StorageEnabled() {
 		return
 	}
-	labels := m.storageMetricLabels(ctx, event)
-	m.storageOperations.WithLabelValues(labels.Source, labels.Disk, labels.Driver, labels.Operation, labels.Category, labels.Status).Inc()
-	m.observeDuration(m.storageOperationLatency, event.Duration, labels.Source, labels.Disk, labels.Driver, labels.Operation, labels.Category)
+	m.recordStorageOperation(m.metricSource(ctx), event)
+}
+
+// recordStorageOperation keeps the full label resolution path for unbound disks and unusual operations.
+func (m *Manager) recordStorageOperation(source string, event storages.StorageOpEvent) {
+	labels := storageMetricLabels(source, event)
+	series := m.storageMetricsFor(labels, event.Duration)
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
+	}
+}
+
+// storageMetricsFor reuses series handles so established disks avoid rebuilding vector lookup keys.
+func (m *Manager) storageMetricsFor(labels storageMetricLabelSet, duration time.Duration) operationMetricSeries {
+	if cached, ok := m.storageSeries.Load(labels); ok {
+		return cached.(operationMetricSeries)
+	}
+	series := operationMetricSeries{
+		operations: m.storageOperations.WithLabelValues(labels.Source, labels.Disk, labels.Driver, labels.Operation, labels.Category, labels.Status),
+	}
+	if duration <= 0 {
+		return series
+	}
+	series.latency = m.storageOperationLatency.WithLabelValues(labels.Source, labels.Disk, labels.Driver, labels.Operation, labels.Category)
+	cached, _ := m.storageSeries.LoadOrStore(labels, series)
+	return cached.(operationMetricSeries)
+}
+
+// storageReadOperationCount covers the reads the observed Storage wrapper emits.
+const storageReadOperationCount = 8
+
+// storageReadMetrics keeps the resolved read series for one configured disk.
+type storageReadMetrics struct {
+	manager *Manager
+	disk    string
+	driver  string
+	reads   [storageReadOperationCount][metricSourceSlotCount]atomic.Pointer[operationMetricSeries]
+}
+
+// BindStorageMetrics prepares one disk observer without resolving its labels on every read.
+func (m *Manager) BindStorageMetrics(disk, driver string) storages.ObserverFunc {
+	if !m.StorageEnabled() {
+		return func(context.Context, storages.StorageOpEvent) {}
+	}
+	store := &storageReadMetrics{manager: m, disk: disk, driver: driver}
+	return store.record
+}
+
+// record reuses warmed instruments for successful reads from the bound disk.
+func (store *storageReadMetrics) record(ctx context.Context, event storages.StorageOpEvent) {
+	operation := storageReadIndex(event.Operation)
+	if operation < 0 || event.Err != nil || event.Driver != store.driver || event.Disk != store.disk {
+		store.manager.RecordStorageOperation(ctx, event)
+		return
+	}
+	source := runtime.SourceFromContext(ctx)
+	index := metricSourceSlot(source)
+	if index < 0 {
+		store.manager.recordStorageOperation(boundedMetricSourceLabel(source), event)
+		return
+	}
+	slot := &store.reads[operation][index]
+	series := slot.Load()
+	if series == nil {
+		store.recordFirst(source, event, slot)
+		return
+	}
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
+	}
+}
+
+// recordFirst keeps one series per source once the first duration has been observed.
+func (store *storageReadMetrics) recordFirst(source runtime.Source, event storages.StorageOpEvent, slot *atomic.Pointer[operationMetricSeries]) {
+	series := store.manager.storageMetricsFor(storageMetricLabels(boundedMetricSourceLabel(source), event), event.Duration)
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
+		slot.CompareAndSwap(nil, &series)
+	}
+}
+
+// storageReadIndex groups the successful read operations that use the warmed disk observer.
+func storageReadIndex(operation string) int {
+	switch operation {
+	case "get":
+		return 0
+	case "get_with_limit":
+		return 1
+	case "read_stream":
+		return 2
+	case "exists":
+		return 3
+	case "stat":
+		return 4
+	case "list":
+		return 5
+	case "list_page":
+		return 6
+	case "list_cursor_page":
+		return 7
+	default:
+		return -1
+	}
 }
 {{- end }}
 
@@ -1189,6 +1422,12 @@ func (m *Manager) RecordEventPublish(ctx context.Context, event EventPublishMetr
 		return
 	}
 	labels := m.eventMetricLabels(ctx, event)
+	if event.Err == nil && event.Duration > 0 {
+		series := m.eventPublishMetrics(labels)
+		series.total.Inc()
+		series.latency.ObserveDuration(event.Duration)
+		return
+	}
 	status := eventStatusLabel(event.Err)
 	reason := eventReasonLabel(event.Err)
 	m.eventPublishes.WithLabelValues(labels.Source, labels.Bus, labels.Driver, labels.Topic, status, reason).Inc()
@@ -1224,7 +1463,7 @@ func (m *Manager) RecordEventDeliveryStart(ctx context.Context, event EventDeliv
 		return
 	}
 	labels := m.eventHandlerMetricLabels(ctx, event.Bus, event.Driver, event.Topic, event.Handler)
-	m.eventDeliveriesInflight.WithLabelValues(labels.Source, labels.Bus, labels.Driver, labels.Topic, labels.Handler).Add(1)
+	m.eventDeliveryMetrics(labels, false).inflight.Add(1)
 }
 
 // RecordEventDeliveryFinish updates framework-owned event delivery metrics from bus observer events.
@@ -1233,11 +1472,67 @@ func (m *Manager) RecordEventDeliveryFinish(ctx context.Context, event EventDeli
 		return
 	}
 	labels := m.eventHandlerMetricLabels(ctx, event.Bus, event.Driver, event.Topic, event.Handler)
+	if event.Err == nil && event.Duration > 0 {
+		series := m.eventDeliveryMetrics(labels, true)
+		series.inflight.Sub(1)
+		series.total.Inc()
+		series.latency.ObserveDuration(event.Duration)
+		return
+	}
 	status := eventDeliveryStatusLabel(event.Err)
 	reason := eventDeliveryReasonLabel(event.Err)
 	m.eventDeliveriesInflight.WithLabelValues(labels.Source, labels.Bus, labels.Driver, labels.Topic, labels.Handler).Add(-1)
 	m.eventDeliveries.WithLabelValues(labels.Source, labels.Bus, labels.Driver, labels.Topic, labels.Handler, status, reason).Inc()
 	m.observeDuration(m.eventDeliveryLatency, event.Duration, labels.Source, labels.Bus, labels.Driver, labels.Topic, labels.Handler)
+}
+
+// eventPublishMetrics resolves the outcome counter and histogram together for a warm publication.
+func (m *Manager) eventPublishMetrics(labels eventMetricLabelSet) eventPublishMetrics {
+	m.eventSeriesMu.RLock()
+	series, ok := m.eventPublishSeries[labels]
+	m.eventSeriesMu.RUnlock()
+	if ok {
+		return series
+	}
+
+	m.eventSeriesMu.Lock()
+	defer m.eventSeriesMu.Unlock()
+	if series, ok = m.eventPublishSeries[labels]; ok {
+		return series
+	}
+	series = eventPublishMetrics{
+		total: m.eventPublishes.WithLabelValues(labels.Source, labels.Bus, labels.Driver, labels.Topic, "ok", "ok"),
+		latency: m.eventPublishLatency.WithLabelValues(labels.Source, labels.Bus, labels.Driver, labels.Topic),
+	}
+	m.eventPublishSeries[labels] = series
+	return series
+}
+
+// eventDeliveryMetrics leaves the counter and histogram unregistered until a successful timed finish.
+func (m *Manager) eventDeliveryMetrics(labels eventHandlerMetricLabelSet, completed bool) eventDeliveryMetrics {
+	m.eventSeriesMu.RLock()
+	series := m.eventDeliverySeries[labels]
+	m.eventSeriesMu.RUnlock()
+	if series.inflight != nil && (!completed || series.latency != nil) {
+		return series
+	}
+	return m.resolveEventDeliveryMetrics(labels, completed)
+}
+
+// resolveEventDeliveryMetrics reuses the same inflight gauge across start, success, and failure.
+func (m *Manager) resolveEventDeliveryMetrics(labels eventHandlerMetricLabelSet, completed bool) eventDeliveryMetrics {
+	m.eventSeriesMu.Lock()
+	defer m.eventSeriesMu.Unlock()
+	series := m.eventDeliverySeries[labels]
+	if series.inflight == nil {
+		series.inflight = m.eventDeliveriesInflight.WithLabelValues(labels.Source, labels.Bus, labels.Driver, labels.Topic, labels.Handler)
+	}
+	if completed && series.latency == nil {
+		series.total = m.eventDeliveries.WithLabelValues(labels.Source, labels.Bus, labels.Driver, labels.Topic, labels.Handler, "ok", "ok")
+		series.latency = m.eventDeliveryLatency.WithLabelValues(labels.Source, labels.Bus, labels.Driver, labels.Topic, labels.Handler)
+	}
+	m.eventDeliverySeries[labels] = series
+	return series
 }
 {{- end }}
 
@@ -1300,95 +1595,77 @@ func requestContext(r web.Context) context.Context {
 	return r.Context()
 }
 
+// requestMetricSource resolves a canonical label from the router or request context.
 func requestMetricSource(r web.Context) string {
-	if r == nil {
-		return "http"
-	}
 	if carrier, ok := r.(sourceNameRequestContext); ok {
-		if source := metricSourceLabel(carrier.AppSourceName()); source != "app" || strings.TrimSpace(carrier.AppSourceName()) != "" {
-			return source
+		name := carrier.AppSourceName()
+		if name == "http" {
+			return name
+		}
+		if name = strings.TrimSpace(name); name != "" {
+			return boundedMetricSourceLabel(runtime.Source(strings.ToLower(name)))
 		}
 	}
-	return metricSourceContextLabel(requestContext(r), "http")
+	return metricSourceContextLabel(requestContext(r), runtime.SourceHTTP)
 }
 
-func (m *Manager) httpSourceMetrics(source string) httpSourceMetrics {
-	m.httpMu.RLock()
-	metrics, ok := m.httpSourceSeries[source]
-	m.httpMu.RUnlock()
-	if ok {
-		return metrics
+// httpSourceMetrics indexes the bounded source vocabulary without locking on warm requests.
+func (m *Manager) httpSourceMetrics(source string) *httpSourceMetrics {
+	slot := &m.httpSourceSeries[metricSourceSlot(runtime.Source(source))]
+	if series := slot.Load(); series != nil {
+		return series
 	}
+	return m.resolveHTTPSourceMetrics(slot, source)
+}
 
+// resolveHTTPSourceMetrics lazily registers instruments on the first request for a source.
+func (m *Manager) resolveHTTPSourceMetrics(slot *atomic.Pointer[httpSourceMetrics], source string) *httpSourceMetrics {
 	m.httpMu.Lock()
 	defer m.httpMu.Unlock()
-	if metrics, ok = m.httpSourceSeries[source]; ok {
-		return metrics
+	if series := slot.Load(); series != nil {
+		return series
 	}
-	metrics = httpSourceMetrics{
+	series := &httpSourceMetrics{
 		inflight:     m.httpInflight.WithLabelValues(source),
 		requests:     m.httpRequests.WithLabelValues(source),
 		duration:     m.httpDuration.WithLabelValues(source),
 		clientErrors: m.httpClientErrors.WithLabelValues(source),
 		serverErrors: m.httpServerErrors.WithLabelValues(source),
 	}
-	m.httpSourceSeries[source] = metrics
-	return metrics
+	slot.Store(series)
+	return series
 }
 
-func (m *Manager) httpRouteMetrics(source string, method string, route string) httpRouteMetrics {
-	key := httpRouteMetricKey{
-		source: source,
-		method: method,
-		route:  route,
-	}
-
+// httpRequestMetrics uses one lookup for both aggregate and route updates.
+func (m *Manager) httpRequestMetrics(key httpRequestMetricKey) httpRequestMetrics {
 	m.httpMu.RLock()
-	metrics, ok := m.httpRouteSeries[key]
+	series, ok := m.httpRequestSeries[key]
 	m.httpMu.RUnlock()
 	if ok {
-		return metrics
+		return series
 	}
-
-	m.httpMu.Lock()
-	defer m.httpMu.Unlock()
-	if metrics, ok = m.httpRouteSeries[key]; ok {
-		return metrics
-	}
-	metrics = httpRouteMetrics{
-		duration: m.httpDurationByRoute.WithLabelValues(source, method, route),
-	}
-	m.httpRouteSeries[key] = metrics
-	return metrics
+	return m.resolveHTTPRequestMetrics(key)
 }
 
-func (m *Manager) httpRouteStatusCounter(source string, method string, route string, status string) *gmetrics.Counter {
-	key := httpRouteStatusMetricKey{
-		source: source,
-		method: method,
-		route:  route,
-		status: status,
-	}
-
-	m.httpMu.RLock()
-	counter, ok := m.httpRouteStatusSeries[key]
-	m.httpMu.RUnlock()
-	if ok {
-		return counter
-	}
-
+// resolveHTTPRequestMetrics shares the route histogram across all observed statuses.
+func (m *Manager) resolveHTTPRequestMetrics(key httpRequestMetricKey) httpRequestMetrics {
+	source := m.httpSourceMetrics(key.source)
 	m.httpMu.Lock()
 	defer m.httpMu.Unlock()
-	if counter, ok = m.httpRouteStatusSeries[key]; ok {
-		return counter
+	if series, ok := m.httpRequestSeries[key]; ok {
+		return series
 	}
-	counter = m.httpRequestsByRoute.WithLabelValues(source, method, route, status)
-	m.httpRouteStatusSeries[key] = counter
-	return counter
+	series := httpRequestMetrics{
+		source:     source,
+		routeTotal: m.httpRequestsByRoute.WithLabelValues(key.source, key.method, key.route, strconv.Itoa(key.status)),
+		routeTime:  m.httpDurationByRoute.WithLabelValues(key.source, key.method, key.route),
+	}
+	m.httpRequestSeries[key] = series
+	return series
 }
 
 func (m *Manager) metricSource(ctx context.Context) string {
-	return metricSourceContextLabel(ctx, "app")
+	return metricSourceContextLabel(ctx, runtime.SourceApp)
 }
 
 func (m *Manager) observeDuration(histogram *metricHistogramVec, duration time.Duration, labels ...string) {
@@ -1401,9 +1678,9 @@ func (m *Manager) observeDuration(histogram *metricHistogramVec, duration time.D
 
 {{ if .ProjectComponents.Storage }}
 // storageMetricLabels normalizes Storage operation dimensions into bounded metric labels.
-func (m *Manager) storageMetricLabels(ctx context.Context, event storages.StorageOpEvent) storageMetricLabelSet {
+func storageMetricLabels(source string, event storages.StorageOpEvent) storageMetricLabelSet {
 	labels := storageMetricLabelSet{
-		Source:    m.metricSource(ctx),
+		Source:    source,
 		Disk:      storageDiskLabel(event.Disk),
 		Driver:    storageDriverLabel(event.Driver),
 		Operation: storageOperationLabel(event.Operation),
@@ -1451,59 +1728,84 @@ func (m *Manager) mailMetricLabels(ctx context.Context, event MailSendMetricEven
 }
 {{- end }}
 
-func metricSourceContextLabel(ctx context.Context, fallback string) string {
+// metricSourceContextLabel maps a normalized runtime source to a bounded metric label.
+func metricSourceContextLabel(ctx context.Context, fallback runtime.Source) string {
 	source := runtime.SourceFromContext(ctx)
-	if strings.TrimSpace(string(source)) == "" {
-		return metricSourceLabel(fallback)
+	if source == "" {
+		source = fallback
 	}
-	return metricSourceLabel(string(source))
+	return boundedMetricSourceLabel(source)
 }
 
-func shouldTrackHTTPRequest(r web.Context) bool {
+// trackedHTTPRequestPath keeps the route read shared between exclusion and labeling.
+func trackedHTTPRequestPath(r web.Context) (string, bool) {
 	if r == nil {
-		return false
+		return "", false
 	}
-	uri := r.Path()
-	if uri == "" {
-		uri = r.URI()
+	path := r.Path()
+	uri := strings.TrimSpace(path)
+	if path == "" {
+		uri = strings.TrimSpace(r.URI())
+	} else {
+		path = uri
 	}
-	uri = strings.TrimSpace(uri)
 	switch {
 	case uri == "/metrics":
-		return false
+		return "", false
 	case strings.HasPrefix(uri, "/lighthouse/"):
-		return false
+		return "", false
 	}
 	upgrade := strings.TrimSpace(r.Header("Upgrade"))
-	if upgrade == "" {
-		return true
-	}
 	if strings.EqualFold(upgrade, "websocket") {
-		return false
+		return "", false
 	}
-	connection := strings.TrimSpace(r.Header("Connection"))
-	if connection == "" {
-		return true
-	}
-	if strings.Contains(strings.ToLower(connection), "upgrade") &&
-		strings.EqualFold(upgrade, "websocket") {
-		return false
-	}
-	return true
+	return path, true
 }
 
+// metricSourceLabel normalizes source names supplied outside the runtime context.
 func metricSourceLabel(source string) string {
-	source = str.Of(source).ToLower().Trim().String()
+	return boundedMetricSourceLabel(runtime.NormalizeSource(source))
+}
+
+// boundedMetricSourceLabel keeps unrecognized runtime sources off metric series.
+func boundedMetricSourceLabel(source runtime.Source) string {
 	switch source {
-	case "http", "scheduler", "jobs", "events", "cli", "lighthouse", "startup", "app":
-		return source
+	case runtime.SourceHTTP, runtime.SourceScheduler, runtime.SourceJobs, runtime.SourceEvents, runtime.SourceCLI, runtime.SourceLighthouse, runtime.SourceStartup, runtime.SourceApp:
+		return string(source)
 	default:
-		return "app"
+		return string(runtime.SourceApp)
+	}
+}
+
+// metricSourceSlotCount covers the App and the seven named runtime sources.
+const metricSourceSlotCount = 8
+
+// metricSourceSlot leaves custom sources to the registry's existing source normalization.
+func metricSourceSlot(source runtime.Source) int {
+	switch source {
+	case "", runtime.SourceApp:
+		return 0
+	case runtime.SourceCLI:
+		return 1
+	case runtime.SourceHTTP:
+		return 2
+	case runtime.SourceJobs:
+		return 3
+	case runtime.SourceScheduler:
+		return 4
+	case runtime.SourceEvents:
+		return 5
+	case runtime.SourceLighthouse:
+		return 6
+	case runtime.SourceStartup:
+		return 7
+	default:
+		return -1
 	}
 }
 
 func metricAppLabel(target string) string {
-	target = str.Of(target).ToLower().Trim().String()
+	target = str.Of(target).ToLower().TrimSpace().String()
 	if target == "" {
 		return "app"
 	}
@@ -1517,29 +1819,17 @@ func metricLabelKeys(keys ...string) []string {
 	return out
 }
 
-func metricLabelValues(appName string, values ...string) []string {
-	out := make([]string, 0, len(values)+1)
-	out = append(out, metricAppLabel(appName))
-	out = append(out, values...)
-	return out
-}
-
+// httpMethodLabel keeps custom HTTP methods in the same vocabulary as registered methods.
 func httpMethodLabel(r web.Context) string {
-	if r == nil {
-		return "UNKNOWN"
-	}
-	method := str.Of(r.Method()).Trim().ToUpper().String()
+	method := strings.ToUpper(strings.TrimSpace(r.Method()))
 	if method == "" {
 		return "UNKNOWN"
 	}
 	return method
 }
 
-func httpRouteLabel(r web.Context) string {
-	if r == nil {
-		return "unknown"
-	}
-	route := strings.TrimSpace(r.Path())
+// httpRouteLabel falls back to the request URI when the router has no route pattern.
+func httpRouteLabel(r web.Context, route string) string {
 	if route != "" {
 		return route
 	}
@@ -1555,7 +1845,7 @@ func httpRouteLabel(r web.Context) string {
 
 {{- if .ProjectComponents.Auth }}
 func authFlowLabel(flow string) string {
-	flow = str.Of(flow).ToLower().Trim().String()
+	flow = str.Of(flow).ToLower().TrimSpace().String()
 	if flow == "" {
 		return "unknown"
 	}
@@ -1563,16 +1853,16 @@ func authFlowLabel(flow string) string {
 }
 
 func authStatusLabel(status string) string {
-	switch str.Of(status).ToLower().Trim().String() {
+	switch str.Of(status).ToLower().TrimSpace().String() {
 	case "succeeded", "unauthorized", "invalid", "rate_limited", "locked", "conflict", "not_found", "noop", "failed":
-		return str.Of(status).ToLower().Trim().String()
+		return str.Of(status).ToLower().TrimSpace().String()
 	default:
 		return "failed"
 	}
 }
 
 func authReasonLabel(reason string) string {
-	reason = str.Of(reason).ToLower().Trim().String()
+	reason = str.Of(reason).ToLower().TrimSpace().String()
 	if reason == "" {
 		return "na"
 	}
@@ -1580,7 +1870,7 @@ func authReasonLabel(reason string) string {
 }
 
 func authProviderLabel(provider string) string {
-	provider = str.Of(provider).ToLower().Trim().String()
+	provider = str.Of(provider).ToLower().TrimSpace().String()
 	if provider == "" {
 		return "na"
 	}
@@ -1632,7 +1922,7 @@ func queueJobLabel(name string) string {
 
 // queueDriverLabel normalizes absent Queue drivers without introducing an empty label.
 func queueDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = str.Of(driver).ToLower().TrimSpace().String()
 	if driver == "" {
 		return "unknown"
 	}
@@ -1671,7 +1961,7 @@ func schedulerJobLabel(name string) string {
 }
 
 func schedulerTargetKindLabel(kind string) string {
-	kind = str.Of(kind).ToLower().Trim().String()
+	kind = str.Of(kind).ToLower().TrimSpace().String()
 	if kind == "" {
 		return "unknown"
 	}
@@ -1679,7 +1969,7 @@ func schedulerTargetKindLabel(kind string) string {
 }
 
 func schedulerReasonLabel(reason string) string {
-	reason = str.Of(reason).ToLower().Trim().String()
+	reason = str.Of(reason).ToLower().TrimSpace().String()
 	if reason == "" {
 		return "na"
 	}
@@ -1723,7 +2013,7 @@ func databaseConnectionLabel(name string) string {
 }
 
 func databaseDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = str.Of(driver).ToLower().TrimSpace().String()
 	if driver == "" {
 		return "unknown"
 	}
@@ -1731,7 +2021,7 @@ func databaseDriverLabel(driver string) string {
 }
 
 func databaseOperationLabel(operation string) string {
-	operation = str.Of(operation).ToLower().Trim().String()
+	operation = str.Of(operation).ToLower().TrimSpace().String()
 	switch operation {
 	case "query", "create", "update", "delete", "other":
 		return operation
@@ -1741,7 +2031,7 @@ func databaseOperationLabel(operation string) string {
 }
 
 func databaseTargetLabel(target string) string {
-	target = str.Of(target).ToLower().Trim().String()
+	target = str.Of(target).ToLower().TrimSpace().String()
 	if target == "" {
 		return "unknown"
 	}
@@ -1749,7 +2039,7 @@ func databaseTargetLabel(target string) string {
 }
 
 func databaseStatusLabel(status string) string {
-	status = str.Of(status).ToLower().Trim().String()
+	status = str.Of(status).ToLower().TrimSpace().String()
 	switch status {
 	case "ok", "error", "not_found":
 		return status
@@ -1759,7 +2049,7 @@ func databaseStatusLabel(status string) string {
 }
 
 func databaseFingerprintLabel(fingerprint string) string {
-	fingerprint = str.Of(fingerprint).Trim().ToLower().String()
+	fingerprint = str.Of(fingerprint).TrimSpace().ToLower().String()
 	if fingerprint == "" {
 		return "unknown"
 	}
@@ -1822,7 +2112,7 @@ func storageDiskLabel(name string) string {
 
 // storageDriverLabel normalizes absent Storage drivers without introducing an empty label.
 func storageDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = strings.TrimSpace(strings.ToLower(driver))
 	if driver == "" {
 		return "unknown"
 	}
@@ -1831,7 +2121,7 @@ func storageDriverLabel(driver string) string {
 
 // storageOperationLabel normalizes absent Storage operations into a bounded fallback.
 func storageOperationLabel(operation string) string {
-	operation = str.Of(operation).ToLower().Trim().String()
+	operation = strings.TrimSpace(strings.ToLower(operation))
 	if operation == "" {
 		return "other"
 	}
@@ -1882,7 +2172,7 @@ func storageStatusLabel(err error) string {
 {{- end }}
 
 func lighthouseInspectReasonLabel(value string) string {
-	normalized := str.Of(value).ToLower().Trim().String()
+	normalized := str.Of(value).ToLower().TrimSpace().String()
 	switch normalized {
 	case "", "ok":
 		return "ok"
@@ -1940,7 +2230,7 @@ func eventBusLabel(name string) string {
 
 // eventDriverLabel normalizes absent Events drivers without introducing an empty label.
 func eventDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = strings.TrimSpace(strings.ToLower(driver))
 	if driver == "" {
 		return "unknown"
 	}
@@ -2080,7 +2370,7 @@ func eventDurationBounds() []time.Duration {
 {{- if .ProjectComponents.Mail }}
 // mailerNameLabel supplies a stable label for the default Mail sender.
 func mailerNameLabel(name string) string {
-	name = str.Of(name).ToLower().Trim().String()
+	name = str.Of(name).ToLower().TrimSpace().String()
 	if name == "" {
 		return "default"
 	}
@@ -2089,7 +2379,7 @@ func mailerNameLabel(name string) string {
 
 // mailDriverLabel normalizes absent Mail drivers without introducing an empty label.
 func mailDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = str.Of(driver).ToLower().TrimSpace().String()
 	if driver == "" {
 		return "unknown"
 	}

@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/web/webindex"
+	"goforj.dev/project"
+	"goforj.dev/web/webindex"
 )
 
 const (
@@ -63,16 +63,7 @@ func openAPIOptions(paths paths, buildTags []string) (webindex.OpenAPIOptions, e
 	if !parsed || !generatedAuthControllerTypesExact(authFiles) {
 		return options, nil
 	}
-	groupAuthSelected, err := sourceFunctionReturnsTypedParameterExpression(sourceReturnContract{
-		sourcePath:   paths.routeComposition,
-		functionName: "ProvideRoutes",
-		expression:   "authService.RequireAuth",
-		parameter: importedPointerParameterContract{
-			name:       "authService",
-			importPath: generatedAuthImportPath,
-			typeName:   "Service",
-		},
-	})
+	groupAuthSelected, authRoutesSelected, err := generatedRoutePolicies(paths.routeComposition, generatedAuthImportPath)
 	if err != nil {
 		return webindex.OpenAPIOptions{}, err
 	}
@@ -89,27 +80,6 @@ func openAPIOptions(paths paths, buildTags []string) (webindex.OpenAPIOptions, e
 		})
 	}
 
-	authControllerRoutes := sourceReturnContract{
-		sourcePath:   paths.routeComposition,
-		functionName: "ProvideRoutes",
-		expression:   "authController.Routes",
-		parameter: importedPointerParameterContract{
-			name:       "authController",
-			importPath: generatedAuthImportPath,
-			typeName:   "Controller",
-		},
-	}
-	authRoutesSelected, err := sourceFunctionReturnsTypedParameterExpression(authControllerRoutes)
-	if err != nil {
-		return webindex.OpenAPIOptions{}, err
-	}
-	if !authRoutesSelected {
-		authControllerRoutes.functionName = "ProvideAppRoutes"
-		authRoutesSelected, err = sourceFunctionReturnsTypedParameterExpression(authControllerRoutes)
-		if err != nil {
-			return webindex.OpenAPIOptions{}, err
-		}
-	}
 	if authRoutesSelected {
 		controllerSource, sourceErr := projectSourcePath(paths.root, authControllerPath)
 		if sourceErr != nil {
@@ -169,7 +139,7 @@ func projectSourcePath(root string, sourcePath string) (string, error) {
 
 // generatedAuthImportPath resolves the one project-owned package whose Service middleware GoForj is authorized to document as generated cookie auth.
 func generatedAuthImportPath(root string, configuredModule string) (string, error) {
-	configuredModule = str.Of(configuredModule).Trim().TrimSuffix("/").String()
+	configuredModule = str.Of(configuredModule).TrimSpace().TrimSuffix("/").String()
 	activeModule := ""
 	content, err := os.ReadFile(filepath.Join(root, "go.mod"))
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -183,7 +153,7 @@ func generatedAuthImportPath(root string, configuredModule string) (string, erro
 				break
 			}
 		}
-		activeModule = str.Of(activeModule).Trim().TrimSuffix("/").String()
+		activeModule = str.Of(activeModule).TrimSpace().TrimSuffix("/").String()
 	}
 	if configuredModule != "" && activeModule != "" && configuredModule != activeModule {
 		return "", fmt.Errorf("project module_name %q does not match active go.mod module %q", configuredModule, activeModule)
@@ -435,7 +405,7 @@ func sourceFrameworkContextParameter(functionType *ast.FuncType, imports map[str
 		return nil, false
 	}
 	qualifier, ok := selector.X.(*ast.Ident)
-	if !ok || qualifier.Obj != nil || imports[qualifier.Name] != "github.com/goforj/web" {
+	if !ok || qualifier.Obj != nil || imports[qualifier.Name] != "goforj.dev/web" {
 		return nil, false
 	}
 	return field.Names[0].Obj, true
@@ -516,7 +486,7 @@ func sourceFieldListHasOneFrameworkHandler(fields *ast.FieldList, imports map[st
 		return false
 	}
 	qualifier, ok := selector.X.(*ast.Ident)
-	return ok && qualifier.Obj == nil && imports[qualifier.Name] == "github.com/goforj/web"
+	return ok && qualifier.Obj == nil && imports[qualifier.Name] == "goforj.dev/web"
 }
 
 // exactSourceMethodReceiver returns the parser object used to distinguish method-receiver selectors from same-named lexical shadows.
@@ -597,7 +567,7 @@ func directGeneratedAuthRouteCalls(function *ast.FuncDecl, imports map[string]st
 	calls := make([]*ast.CallExpr, 0, len(routes.Elts))
 	for _, element := range routes.Elts {
 		call, ok := element.(*ast.CallExpr)
-		if !ok || call.Ellipsis != token.NoPos || !sourcePolicyCallIs(call, imports, "github.com/goforj/web", "NewRoute") {
+		if !ok || call.Ellipsis != token.NoPos || !sourcePolicyCallIs(call, imports, "goforj.dev/web", "NewRoute") {
 			return nil, false
 		}
 		calls = append(calls, call)
@@ -616,7 +586,7 @@ func sourceFrameworkRouteSlice(expression ast.Expr, imports map[string]string) b
 		return false
 	}
 	qualifier, ok := selector.X.(*ast.Ident)
-	return ok && qualifier.Obj == nil && imports[qualifier.Name] == "github.com/goforj/web"
+	return ok && qualifier.Obj == nil && imports[qualifier.Name] == "goforj.dev/web"
 }
 
 // sourceGeneratedAuthRefreshRoute matches the one middleware-free POST route that generated auth reserves for refresh-cookie rotation.
@@ -796,7 +766,6 @@ func openAPIDescription(appName string) string {
 
 // sourceReturnContract binds returned source evidence to the concrete parameter authorized to provide it.
 type sourceReturnContract struct {
-	sourcePath   string
 	functionName string
 	expression   string
 	parameter    importedPointerParameterContract
@@ -809,24 +778,43 @@ type importedPointerParameterContract struct {
 	typeName   string
 }
 
-// sourceFunctionReturnsTypedParameterExpression requires returned middleware evidence to originate from one exact imported parameter type.
-func sourceFunctionReturnsTypedParameterExpression(contract sourceReturnContract) (bool, error) {
-	if strings.TrimSpace(contract.sourcePath) == "" || strings.TrimSpace(contract.parameter.importPath) == "" {
-		return false, nil
+// generatedRoutePolicies parses App wiring once so both auth contracts use the same source snapshot.
+func generatedRoutePolicies(path, authImportPath string) (groupAuth, controllerAuth bool, err error) {
+	if strings.TrimSpace(path) == "" || strings.TrimSpace(authImportPath) == "" {
+		return false, false, nil
 	}
-	content, err := os.ReadFile(contract.sourcePath)
+	content, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return false, nil
+			return false, false, nil
 		}
-		return false, fmt.Errorf("inspect OpenAPI security source %q: %w", contract.sourcePath, err)
+		return false, false, fmt.Errorf("inspect OpenAPI security source %q: %w", path, err)
 	}
-	file, _ := parser.ParseFile(token.NewFileSet(), contract.sourcePath, content, parser.AllErrors)
+	file, _ := parser.ParseFile(token.NewFileSet(), path, content, parser.AllErrors)
 	if file == nil {
-		// webindex owns parse diagnostics; this policy bridge must not replace them with a second error path.
-		return false, nil
+		// webindex reports parse diagnostics for the same source.
+		return false, false, nil
 	}
 	imports := sourcePolicyImportPaths(file)
+	service := sourceReturnContract{
+		functionName: "ProvideRoutes", expression: "authService.RequireAuth",
+		parameter: importedPointerParameterContract{name: "authService", importPath: authImportPath, typeName: "Service"},
+	}
+	controller := sourceReturnContract{
+		functionName: "ProvideRoutes", expression: "authController.Routes",
+		parameter: importedPointerParameterContract{name: "authController", importPath: authImportPath, typeName: "Controller"},
+	}
+	groupAuth = sourceReturnsTypedPolicy(file, imports, service)
+	controllerAuth = sourceReturnsTypedPolicy(file, imports, controller)
+	if !controllerAuth {
+		controller.functionName = "ProvideAppRoutes"
+		controllerAuth = sourceReturnsTypedPolicy(file, imports, controller)
+	}
+	return groupAuth, controllerAuth, nil
+}
+
+// sourceReturnsTypedPolicy requires the policy to originate from the exact imported parameter.
+func sourceReturnsTypedPolicy(file *ast.File, imports map[string]string, contract sourceReturnContract) bool {
 	for _, declaration := range file.Decls {
 		function, ok := declaration.(*ast.FuncDecl)
 		if !ok || function.Name.Name != contract.functionName || function.Body == nil {
@@ -834,11 +822,11 @@ func sourceFunctionReturnsTypedParameterExpression(contract sourceReturnContract
 		}
 		parameterObject, exact := exactImportedPointerParameter(function, contract.parameter, imports)
 		if !exact || functionShadowsParameterObject(function.Body, contract.parameter.name, parameterObject) {
-			return false, nil
+			return false
 		}
-		return functionReturnsExpression(function.Body.List, contract.expression), nil
+		return routeProviderReturnsPolicy(function, imports, contract.expression)
 	}
-	return false, nil
+	return false
 }
 
 // sourcePolicyImportPaths resolves source aliases without trusting a package's short name as ownership evidence.

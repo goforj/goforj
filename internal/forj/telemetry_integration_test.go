@@ -9,12 +9,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedTelemetryContract validates OTel export, Lighthouse projection, HTTP instrumentation, and app shutdown in real generated code.
 func TestRenderedTelemetryContract(t *testing.T) {
+	testkit.UsePublishedIntegrationForj(t)
 
 	for _, full := range []bool{false, true} {
 		name := "minimal"
@@ -32,9 +33,9 @@ func TestRenderedTelemetryContract(t *testing.T) {
 					t.Fatal(err)
 				}
 				apps["admin"] = project.AppConfig{Components: components}
-				packages = append(packages, "./app/admin/wire", "./internal/queues", "./internal/events", "./internal/observability", "./internal/metrics", "./internal/lighthouse")
+				packages = append(packages, "./app/admin/wire", "./internal/resources/queues", "./internal/resources/eventbus", "./internal/observability", "./internal/metrics")
 			}
-			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{
+			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, Config: project.Config{
 				ProjectName: "Telemetry Test", GoModuleName: "example.com/telemetrytest", Render: project.RenderConfig{Components: components}, Apps: apps,
 			}})
 			if !full {

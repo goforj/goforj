@@ -4,12 +4,11 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // failAfterWriter exposes buffered list flush failures after a fixed number of successful writes.
@@ -583,26 +582,6 @@ func TestRenderComboAppsIncludesConfiguredAppsInStableOrder(t *testing.T) {
 		if apps[index].Name != name {
 			t.Fatalf("render App %d = %q, want %q", index, apps[index].Name, name)
 		}
-	}
-}
-
-// TestSeedRenderComboAppsCreatesNamedEntrypointMarkers verifies clean workspaces expose configured Apps to conventional discovery.
-func TestSeedRenderComboAppsCreatesNamedEntrypointMarkers(t *testing.T) {
-	root := t.TempDir()
-	apps := []project.App{project.DefaultApp(), project.DefaultNamedApp("events-worker")}
-	if err := seedRenderComboApps(root, apps); err != nil {
-		t.Fatalf("seedRenderComboApps() error: %v", err)
-	}
-	namedEntrypoint := filepath.Join(root, "cmd", "events-worker", "main.go")
-	content, err := os.ReadFile(namedEntrypoint)
-	if err != nil {
-		t.Fatalf("read named App marker: %v", err)
-	}
-	if string(content) != "package main\n" {
-		t.Fatalf("named App marker = %q", content)
-	}
-	if _, err := os.Stat(filepath.Join(root, "cmd", "app", "main.go")); !os.IsNotExist(err) {
-		t.Fatalf("default App marker should be owned by the normal renderer: %v", err)
 	}
 }
 

@@ -4,12 +4,15 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 func TestMakeAppCmdCreatesNamedApp(t *testing.T) {
@@ -711,6 +714,7 @@ func TestMakeAppCmdCreatesAppVueStarterKit(t *testing.T) {
 	wantBuild := conventionalDevAppBuildCommand(cfg, portal)
 	wantRun := conventionalDevAppRuntimeCommand(portal)
 	wantSPA := conventionalDevSPAConfig("./cmd/portal/frontend")
+	wantSPA.Vite = true
 	if !ok || devApp.Build == nil || !reflect.DeepEqual(*devApp.Build, wantBuild) ||
 		devApp.Run == nil || !reflect.DeepEqual(*devApp.Run, wantRun) ||
 		!reflect.DeepEqual(devApp.SPAs[generatedFrontendSPAName], wantSPA) {
@@ -832,12 +836,12 @@ func TestMakeAppCmdRemovesNamedApp(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
-	writeMakeAppTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
 	writeMakeAppTestFile(t, filepath.Join("cmd", "billing", "custom.go"), "package main\n")
 	writeMakeAppTestFile(t, filepath.Join("cmd", "billing", "frontend", "dist", "index.html"), "<html></html>\n")
 	writeMakeAppTestFile(t, filepath.Join("app", "billing", "root_cmd.go"), "package billingapp\n")
 	writeMakeAppTestFile(t, filepath.Join("bin", "billing"), "binary\n")
-	writeMakeAppTestFile(t, filepath.Join("migrations", "billing", "default", "001_create_widgets.up.sql"), "-- user migration\n")
+	writeMakeAppTestFile(t, filepath.Join("migrations", "billing", "default", "2026_01_01_000001_create_widgets.go"), "-- user migration\n")
 	writeMakeAppTestFile(t, ".env", strings.Join([]string{
 		"APP_NAME=TestApp",
 		"",
@@ -877,7 +881,7 @@ func TestMakeAppCmdRemovesNamedApp(t *testing.T) {
 	}
 	for _, path := range []string{
 		filepath.Join("cmd", "billing", "custom.go"),
-		filepath.Join("migrations", "billing", "default", "001_create_widgets.up.sql"),
+		filepath.Join("migrations", "billing", "default", "2026_01_01_000001_create_widgets.go"),
 	} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("expected %s to remain: %v", path, err)
@@ -969,5 +973,60 @@ func writeMakeAppTestFile(t *testing.T, path string, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+// TestMakeAppUpgradesLegacyMakerDependency covers an App that reuses the Project's existing database capability.
+func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
+	repository, err := testkit.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := coredeps.MustVersionFor("goforj.dev")
+	for _, tc := range []struct {
+		name       string
+		version    string
+		legacyRoot bool
+	}{
+		{"old module", "v0.45.5", false},
+		{"new module with old registration", target, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			cfg := project.Config{ProjectName: "Store", GoModuleName: "example.com/store", Render: project.RenderConfig{
+				Components: project.Components{CLI: true, DatabaseSQLite: true},
+			}}
+			if err := writeProjectConfig(".goforj.yml", &cfg); err != nil {
+				t.Fatal(err)
+			}
+			// Only the target version uses the checkout, so the old requirement still needs an upgrade.
+			manifest := "module example.com/store\n\ngo 1.26.0\n\nrequire goforj.dev " + tc.version +
+				"\nreplace goforj.dev " + target + " => " + strconv.Quote(filepath.ToSlash(repository)) + "\n"
+			writeMakeAppTestFile(t, "go.mod", manifest)
+			if tc.legacyRoot {
+				writeMakeAppTestFile(t, filepath.Join("app", "root_cmd.go"), "package app\nimport _ \"example.com/store/internal/makecmd\"\n")
+			}
+			renderer := unitProjectRenderer(t)
+			renderer.configureModule = (*ProjectRenderer).applyModuleReplaces
+			renderer.generateWire = func(*ProjectRenderer) error {
+				t.Fatal("make:app --skip-wire invoked Wire")
+				return nil
+			}
+			cmd := makeapp.NewCmd(logger.NewSilentLogger(), renderer)
+			cmd.Name, cmd.Components, cmd.SkipWire = "admin", "cli,database-sqlite", true
+			if err := cmd.Run(); err != nil {
+				t.Fatal(err)
+			}
+			state, err := readGoModModuleState("go.mod")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := state.requires["goforj.dev"]; got != target {
+				t.Fatalf("framework requirement = %s, want %s", got, target)
+			}
+			assertProjectRendererFileContains(t, filepath.Join("app", "admin", "make_commands.go"), "makecmd.NewModelCmd(db.DefaultSQL)")
+			assertProjectRendererFileContains(t, filepath.Join("internal", "resources", "database", "connections_gen.go"), "func (c *Connections) DefaultSQL()")
+		})
 	}
 }

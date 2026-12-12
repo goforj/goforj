@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/storage"
-	"github.com/goforj/storage/driver/s3storage"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/storage"
+	"goforj.dev/storage/driver/s3storage"
+	"goforj.dev/str/v3"
 )
 
 // StorageObjectLister adapts a GoForj storage disk to the backup inventory contract.
@@ -32,7 +32,7 @@ func (l StorageObjectLister) ListObjects(ctx context.Context, prefix string) ([]
 		ctx = context.Background()
 	}
 	objects := []ObjectInfo{}
-	err := l.Disk.Walk(ctx, str.Of(prefix).Trim().TrimChars("/").String(), func(entry storage.Entry) error {
+	err := l.Disk.Walk(ctx, str.Of(prefix).TrimSpace().Trim("/").String(), func(entry storage.Entry) error {
 		if entry.IsDir {
 			return nil
 		}
@@ -79,7 +79,7 @@ func configuredObjectStorageConfig(name string) (s3storage.Config, error) {
 // ConfiguredBackupRepository opens the configured S3 backup repository when one is enabled.
 func ConfiguredBackupRepository(ctx context.Context) (BackupRepository, error) {
 	backupScope := env.WithPrefix("APP_BACKUP")
-	driver := str.Of(backupScope.Get("DRIVER", "")).Trim().ToLower().String()
+	driver := str.Of(backupScope.Get("DRIVER", "")).TrimSpace().ToLower().String()
 	if driver == "" || driver == "local" {
 		return nil, nil
 	}

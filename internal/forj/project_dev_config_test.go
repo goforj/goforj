@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestMigrateGeneratedDevSPABuildCommandsRestoresFrameworkDiagnostics upgrades only the generated silent command.

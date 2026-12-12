@@ -4,6 +4,8 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/testkit/process"
 )
 
 // TestDevMySQLClientCompatibility protects both official image environment families and client names.
@@ -59,10 +61,13 @@ func TestDevMySQLClientCompatibility(t *testing.T) {
 				if preparation {
 					operation = "preparation"
 				}
-				command := exec.CommandContext(t.Context(), shell, "-c", client+script, "mysql-compatibility", "billing", "db")
 				// An isolated PATH prevents an installed host client from hiding a missing fixture client.
-				command.Env = append([]string{"PATH=" + t.TempDir(), "EXPECTED_PASSWORD=" + test.password, "CLIENT_OPERATION=" + operation}, test.environment...)
-				output, err := command.CombinedOutput()
+				environment := append([]string{"PATH=" + t.TempDir(), "EXPECTED_PASSWORD=" + test.password, "CLIENT_OPERATION=" + operation}, test.environment...)
+				output, err := process.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
+					command := exec.CommandContext(t.Context(), shell, "-c", client+script, "mysql-compatibility", "billing", "db")
+					command.Env = environment
+					return command
+				})
 				if test.diagnostic != "" {
 					if err == nil || !strings.Contains(string(output), test.diagnostic) {
 						t.Fatalf("error=%v output=%s, want %s", err, output, test.diagnostic)
@@ -93,9 +98,12 @@ func TestDevMySQLPreparationRequiresApplicationUser(t *testing.T) {
 	if err != nil {
 		t.Skip("POSIX shell unavailable")
 	}
-	command := exec.CommandContext(t.Context(), shell, "-c", "mysql() { printf '%s\\n' 'unexpected SQL execution'; }\n"+devMySQLPreparationScript, "mysql-preparation", "db")
-	command.Env = []string{"PATH=" + t.TempDir(), "MYSQL_ROOT_PASSWORD=fake"}
-	output, err := command.CombinedOutput()
+	environment := []string{"PATH=" + t.TempDir(), "MYSQL_ROOT_PASSWORD=fake"}
+	output, err := process.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
+		command := exec.CommandContext(t.Context(), shell, "-c", "mysql() { printf '%s\\n' 'unexpected SQL execution'; }\n"+devMySQLPreparationScript, "mysql-preparation", "db")
+		command.Env = environment
+		return command
+	})
 	if err == nil || !strings.Contains(string(output), "Set MARIADB_USER or MYSQL_USER") || strings.Contains(string(output), "unexpected SQL execution") {
 		t.Fatalf("error=%v output=%s", err, output)
 	}

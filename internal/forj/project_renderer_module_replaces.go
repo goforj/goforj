@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/commanddiag"
+	"goforj.dev/internal/commanddiag"
 )
 
 // moduleReplacesStateFile records only entries owned by the renderer so later runs cannot remove user-managed replacements.

@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -99,6 +99,7 @@ func TestRenderOnlyOpenAPIChangesOnlyDocumentation(t *testing.T) {
 	}
 	after := openAPIUpgradeSnapshot(t, root)
 	allowed := map[string]bool{
+		"cmd/app/openapi_gen.go": true, "cmd/app/openapi.json": true,
 		"internal/http/server.go": true, "internal/http/openapi.go": true, "internal/http/openapi_test.go": true,
 		"internal/http/swagger.go": true, "internal/http/swagger_test.go": true,
 	}
@@ -121,7 +122,7 @@ func TestRenderOnlyOpenAPIChangesOnlyDocumentation(t *testing.T) {
 	if after["internal/http/server.go"] != wantServer {
 		t.Fatal("server changes exceeded the route call")
 	}
-	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi.go"), `"/openapi"`, `"/swagger"`, `"API_OPENAPI_ENABLED"`, `"API_SWAGGER_ENABLED"`)
+	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi.go"), `openapiui.Routes(s.openapiSpecHandler)`, `"API_OPENAPI_ENABLED"`, `"API_SWAGGER_ENABLED"`)
 	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi_test.go"), "func TestOpenAPIUIAndSpecRoutes(")
 	info, err := os.Stat(serverPath)
 	if err != nil {
@@ -160,6 +161,10 @@ func TestRenderOnlyOpenAPIPreflightPreservesFiles(t *testing.T) {
 		{name: "invalid configuration", path: ".goforj.yml", contents: "[invalid"},
 		{name: "no HTTP App", path: ".goforj.yml", contents: "module_name: example.com/scoped\nrender:\n  components:\n    cli: true\n"},
 		{name: "no module", path: ".goforj.yml", contents: "render:\n  components:\n    web_api: true\n"},
+		{name: "owner document", path: "cmd/app/openapi.json", contents: "preserve me"},
+		{name: "owner Go file", path: "cmd/app/openapi_gen.go", contents: "package main\n"},
+		{name: "command parent is a file", path: "cmd", contents: "preserve me"},
+		{name: "command directory is a file", path: "cmd/app", contents: "preserve me"},
 		{name: "missing server", path: "internal/http/server.go", remove: true},
 		{name: "invalid server", path: "internal/http/server.go", contents: "not Go"},
 		{name: "unrecognized server", path: "internal/http/server.go", contents: "package http\ntype Server struct{}\n"},
@@ -186,7 +191,7 @@ func TestRenderOnlyOpenAPIPreflightPreservesFiles(t *testing.T) {
 
 // TestRenderOnlyOpenAPIRejectsSpecialPaths prevents redirects through generated paths before existing files can be removed.
 func TestRenderOnlyOpenAPIRejectsSpecialPaths(t *testing.T) {
-	for _, path := range []string{"internal", "internal/http", "internal/http/server.go", "internal/http/swagger.go", "internal/http/swagger_test.go", "internal/http/openapi.go", "internal/http/openapi_test.go"} {
+	for _, path := range []string{"cmd/app/openapi.json", "cmd/app/openapi_gen.go", "internal", "internal/http", "internal/http/server.go", "internal/http/swagger.go", "internal/http/swagger_test.go", "internal/http/openapi.go", "internal/http/openapi_test.go"} {
 		t.Run(path, func(t *testing.T) {
 			root := openAPIUpgradeFixture(t)
 			fullPath := filepath.Join(root, path)
@@ -247,9 +252,9 @@ func TestRenderOnlyOpenAPIUsesSharedCapabilities(t *testing.T) {
 	root := openAPIUpgradeFixture(t)
 	config := &project.Config{
 		GoModuleName: "example.com/scoped",
-		Render:       project.RenderConfig{Components: project.Components{CLI: true, Metrics: true}},
+		Render:       project.RenderConfig{Components: project.Components{CLI: true}},
 		Apps: map[string]project.AppConfig{
-			"billing": {Components: project.Components{CLI: true, WebAPI: true, Storage: true}},
+			"billing": {Components: project.Components{CLI: true, WebAPI: true, Metrics: true, Storage: true}},
 		},
 	}
 	data, err := yaml.Marshal(config)
@@ -260,6 +265,16 @@ func TestRenderOnlyOpenAPIUsesSharedCapabilities(t *testing.T) {
 	if err := renderOpenAPI(root); err != nil {
 		t.Fatal(err)
 	}
+	assertProjectRendererFileContains(t, filepath.Join(root, "cmd/billing/openapi_gen.go"), "//go:embed openapi.json")
+	if _, err := os.Stat(filepath.Join(root, "cmd/app/openapi_gen.go")); !os.IsNotExist(err) {
+		t.Fatalf("CLI-only App received an embed: %v", err)
+	}
+	document := filepath.Join(root, "cmd/billing/openapi.json")
+	writeProjectRendererTestFile(t, document, `{"openapi":"3.0.3"}`)
+	if err := renderOpenAPI(root); err != nil {
+		t.Fatal(err)
+	}
+	assertProjectRendererFileContains(t, document, "3.0.3")
 	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi_test.go"), `"example.com/scoped/internal/metrics"`, "metrics.NewManager()", "newTestMaintenanceState(t), nil, inspects.NewManager()")
 }
 
@@ -275,5 +290,5 @@ func TestRenderOnlyOpenAPISupportsWebUI(t *testing.T) {
 	if err := renderOpenAPI(root); err != nil {
 		t.Fatal(err)
 	}
-	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi.go"), `"/openapi"`)
+	assertProjectRendererFileContains(t, filepath.Join(root, "internal/http/openapi.go"), `openapiui.Routes(s.openapiSpecHandler)`)
 }

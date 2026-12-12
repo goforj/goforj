@@ -4,16 +4,17 @@ package caches
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/cache/cachecore"
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/cache"
+	"goforj.dev/cache/cachecore"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 )
 
 const defaultCacheName = "default"
@@ -30,6 +31,12 @@ const (
 	driverRedis     = "redis"
 	driverSQLite    = "sqlite"
 )
+
+var compiledCacheDrivers = []string{
+	"file",
+	"memory",
+	"null",
+}
 
 var cacheRootKeys = []string{
 	"DRIVER",
@@ -64,16 +71,60 @@ var cacheRootKeys = []string{
 	"ENCRYPTION_KEY",
 }
 
-// Manager owns the cache instances selected by this generated driver manifest.
+// Manager owns the cache stores generated from the project's build contract.
 type Manager struct {
 	defaultStore *cache.Cache
 	sessions     *cache.Cache
+	observer     Observer
 }
 
-// ReadinessCheck names a generated cache probe for framework health reporting.
+// Instance gives tooling a uniform view of each generated cache store.
+type Instance struct {
+	Name      string
+	Store     *cache.Cache
+	IsDefault bool
+}
+
+// ReadinessCheck pairs a stable cache name with its health probe.
 type ReadinessCheck struct {
 	Name  string
 	Check func(context.Context) error
+}
+
+// Observer decouples generated cache instrumentation from its metrics and tracing consumers.
+type Observer interface {
+	// OnCacheOp gives generated cache wrappers one stable hook for operation telemetry.
+	OnCacheOp(ctx context.Context, event CacheOpEvent)
+}
+
+// CacheOpEvent adds the logical store name to the cache runtime's operation event.
+type CacheOpEvent struct {
+	Name string
+	cache.CacheOpEvent
+}
+
+// ObserverFunc lets a callback participate in the generated cache observer contract.
+type ObserverFunc func(ctx context.Context, event CacheOpEvent)
+
+// OnCacheOp adapts a callback so generated managers can compose it with interface-based observers.
+func (f ObserverFunc) OnCacheOp(ctx context.Context, event CacheOpEvent) {
+	if f == nil {
+		return
+	}
+	f(ctx, event)
+}
+
+// observerChain retains multiple cache observers without exposing composition to callers.
+type observerChain []Observer
+
+// OnCacheOp preserves registration order when a cache operation is fanned out to multiple observers.
+func (c observerChain) OnCacheOp(ctx context.Context, event CacheOpEvent) {
+	for _, observer := range c {
+		if observer == nil {
+			continue
+		}
+		observer.OnCacheOp(ctx, event)
+	}
 }
 
 // NewManager builds cache instances from the environment contract captured by this generated artifact.
@@ -81,9 +132,57 @@ func NewManager() (*Manager, error) {
 	return newManagerFromEnv(env.WithPrefix("CACHE"))
 }
 
+// WithObserver adds observability without replacing observers already attached by framework wiring.
+func (m *Manager) WithObserver(observer Observer) *Manager {
+	if observer == nil {
+		return m
+	}
+	if m.observer == nil {
+		m.observer = observer
+	} else {
+		switch existing := m.observer.(type) {
+		case observerChain:
+			m.observer = append(existing, observer)
+		default:
+			m.observer = observerChain{existing, observer}
+		}
+	}
+	m.defaultStore = m.defaultStore.WithObserver(bindCacheObserver("default", m.defaultStore.Driver(), m.observer))
+	return m
+}
+
+// bindCacheObserver resolves store metadata during setup and keeps observers in registration order.
+func bindCacheObserver(name string, driver cachecore.Driver, observer Observer) cache.Observer {
+	switch observer := observer.(type) {
+	case interface {
+		BindCacheObserver(string, cachecore.Driver) cache.Observer
+	}:
+		return observer.BindCacheObserver(name, driver)
+	case observerChain:
+		bound := make([]cache.Observer, 0, len(observer))
+		for _, child := range observer {
+			if child == nil {
+				continue
+			}
+			if callback := bindCacheObserver(name, driver, child); callback != nil {
+				bound = append(bound, callback)
+			}
+		}
+		return cache.ObserverFunc(func(ctx context.Context, event cache.CacheOpEvent) {
+			for _, child := range bound {
+				child.OnCacheOp(ctx, event)
+			}
+		})
+	default:
+		return cache.ObserverFunc(func(ctx context.Context, event cache.CacheOpEvent) {
+			observer.OnCacheOp(ctx, CacheOpEvent{Name: name, CacheOpEvent: event})
+		})
+	}
+}
+
 // ReadinessChecks exposes one probe per generated cache so health reflects every configured store.
 func (m *Manager) ReadinessChecks() []ReadinessCheck {
-	return []ReadinessCheck{
+	checks := []ReadinessCheck{
 		{
 			Name: "cache_default",
 			Check: func(ctx context.Context) error {
@@ -91,22 +190,32 @@ func (m *Manager) ReadinessChecks() []ReadinessCheck {
 			},
 		},
 	}
+	return checks
 }
 
-// newManagerFromEnv constructs only the cache stores captured when this artifact was generated.
+// newManagerFromEnv constructs only the named cache stores captured when this artifact was generated.
 func newManagerFromEnv(cacheScope env.Scope) (*Manager, error) {
-	defaultStore, err := buildStore(defaultCacheName, cacheScope)
+	defaultStore, err := buildStore(string(defaultCacheName), cacheScope)
 	if err != nil {
 		return nil, err
 	}
-	return &Manager{defaultStore: defaultStore}, nil
+	manager := &Manager{
+		defaultStore: defaultStore,
+	}
+
+	return manager, nil
 }
 
-// buildStore keeps driver defaults and shared cache behavior consistent across generated stores.
+// buildStore is generated from the cache stores currently defined in env.
+// Local drivers are always compiled; optional driver cases and imports come from
+// CACHE_SUPPORTED_DRIVERS, or from active CACHE_* and CACHE_<NAME>_* values when unset.
 func buildStore(name string, scope env.Scope) (*cache.Cache, error) {
-	driver := str.Of(scope.Get("DRIVER", driverMemory)).Trim().ToLower().String()
+	driver := str.Of(scope.Get("DRIVER", driverMemory)).TrimSpace().ToLower().String()
 	if driver == "" {
 		driver = driverMemory
+	}
+	if !cacheDriverCompiled(driver) {
+		return nil, fmt.Errorf("cache: active driver %q is not built in; compiled choices: %s; run forj generate --cache after updating CACHE_SUPPORTED_DRIVERS", driver, strings.Join(compiledCacheDrivers, ", "))
 	}
 
 	baseConfig := cachecore.BaseConfig{
@@ -143,6 +252,16 @@ func buildStore(name string, scope env.Scope) (*cache.Cache, error) {
 	}
 }
 
+// cacheDriverCompiled reports whether driver is selectable in this generated artifact.
+func cacheDriverCompiled(driver string) bool {
+	for _, compiled := range compiledCacheDrivers {
+		if driver == compiled {
+			return true
+		}
+	}
+	return false
+}
+
 // cacheDefaultTTL preserves expiration when configuration is missing or non-positive.
 func cacheDefaultTTL(scope env.Scope) time.Duration {
 	seconds := scope.GetInt("DEFAULT_TTL_SECONDS", "300")
@@ -177,15 +296,51 @@ func cacheFileDir(name string, scope env.Scope) string {
 		return value
 	}
 	base := filepath.Join(os.TempDir(), "cache-file")
-	if name == "" || name == defaultCacheName {
+	if name == "" || name == string(defaultCacheName) {
 		return base
 	}
 	return filepath.Join(base, name)
 }
 
+// cacheSQLiteDSN isolates named SQLite stores when the driver uses its generated default path.
+func cacheSQLiteDSN(name string) string {
+	base := filepath.Join(os.TempDir(), "cache-sqlite")
+	if name == "" || name == string(defaultCacheName) {
+		return filepath.Join(base, "default.db")
+	}
+	return filepath.Join(base, name+".db")
+}
+
+// cacheAddresses normalizes comma-separated endpoints before they reach multi-server cache drivers.
+func cacheAddresses(scope env.Scope) []string {
+	value := strings.TrimSpace(scope.Get("ADDRESSES", ""))
+	if value == "" {
+		return nil
+	}
+	parts := strings.Split(value, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		addr := strings.TrimSpace(part)
+		if addr != "" {
+			out = append(out, addr)
+		}
+	}
+	return out
+}
+
+// cacheRedisTLSConfig leaves plaintext connections untouched unless TLS is explicitly selected.
+func cacheRedisTLSConfig(scope env.Scope) *tls.Config {
+	if !scope.GetBool("TLS", "false") {
+		return nil
+	}
+	return &tls.Config{
+		InsecureSkipVerify: scope.GetBool("INSECURE_SKIP_VERIFY", "false"),
+	}
+}
+
 // cacheCompression preserves invalid values so manager construction can report configuration mistakes.
 func cacheCompression(scope env.Scope) cachecore.CompressionCodec {
-	value := str.Of(scope.Get("COMPRESSION", "none")).Trim().ToLower().String()
+	value := str.Of(scope.Get("COMPRESSION", "none")).TrimSpace().ToLower().String()
 	switch value {
 	case "", "none":
 		return cachecore.CompressionNone

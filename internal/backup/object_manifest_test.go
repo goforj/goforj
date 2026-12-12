@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/goforj/storage"
-	"github.com/goforj/storage/driver/localstorage"
+	"goforj.dev/storage"
+	"goforj.dev/storage/driver/localstorage"
 )
 
 type fakeObjectLister struct{}

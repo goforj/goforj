@@ -402,6 +402,9 @@ func TestRecordQueryEventNormalizesInspectEvent(t *testing.T) {
 	if !ok {
 		t.Fatal("expected persisted inspect")
 	}
+	if record.Summary.MaxQueryMS != 25 {
+		t.Fatalf("slowest retained query = %d ms, want 25 ms", record.Summary.MaxQueryMS)
+	}
 	if len(record.Events) != 1 {
 		t.Fatalf("expected 1 event, got %d", len(record.Events))
 	}

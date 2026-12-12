@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/project"
 )
 
 // TestLegacyAppDeclarationsPopulateEveryManager keeps provider inventories aligned with the legacy managers' shared accessor names.

@@ -5,8 +5,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goforj/goforj/internal/devservices"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/devservices"
+	"goforj.dev/project"
 )
 
 // resourceSetting follows named-to-root inheritance and App overlays for one resource family.

@@ -14,7 +14,7 @@ export default defineConfig({
     } : null,
     rollupOptions: {
       input: {
-        app: resolve(__dirname, "src/app.ts"),
+        app: resolve(import.meta.dirname, "src/app.ts"),
       },
       onwarn(warning, defaultHandler) {
         if (warning.code === "EVAL" && warning.id?.includes("htmx.org")) {

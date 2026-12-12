@@ -9,7 +9,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/goforj/console"
+	"goforj.dev/console"
 	"golang.org/x/term"
 )
 
@@ -315,6 +315,7 @@ func buildDevHotkeyPanel(tools []devToolLink, dbQueryLogging bool, appDebug stri
 			title: "ACTIONS",
 			items: []hotkeyItem{
 				{key: "x", label: "Run command"},
+				{key: "u", label: "Show URLs"},
 				{key: "r", label: "Restart watchers"},
 				{key: "c", label: "Clear screen"},
 				{key: "/", label: "Find in transcript"},

@@ -21,7 +21,7 @@ That should usually keep context to 2-3 files, not the whole folder.
 Read:
 
 - [Local Providers](local-providers.md)
-- [Migration Translation Design](../designs/migration-translation-design.md) when changing database providers
+- [Migration editor](../../templates/internal/resources/database/README.md#migrations) when changing database providers
 
 ### App layout, `cmd/app`, `app/`, app composition, or multi-app routing
 
@@ -38,6 +38,7 @@ Add if the task touches runtime ownership, lifecycle, scheduler, jobs, or proces
 Add if the task is about the full design history or unresolved architecture tradeoffs:
 
 - [../designs/completed/app-composition-layout-design.md](../designs/completed/app-composition-layout-design.md)
+- [Internal Resource Package Layout](../designs/internal-resource-layout-design.md) for the `internal/resources/<family>` boundary and its migration contract
 
 ### Rendering, templates, smoke apps, or `forj render`
 
@@ -65,7 +66,7 @@ Read:
 
 Read:
 
-- [Generated Database README](../../templates/internal/database/README.md)
+- [Generated Database README](../../templates/internal/resources/database/README.md)
 - [Rendering And Smoke Workflow](rendering-and-smoke-workflow.md) when changing generated behavior
 
 ### Auth, login, sessions, cookies, JWT, or future provider support
@@ -213,7 +214,7 @@ Add if the issue mentions `forj dev`, Ctrl+C, watcher shutdown, Docker Compose s
   - command prefix routing for additional apps
 - [Generated App Extension Points](generated-app-extension-points.md)
   - where app-level customizations should go
-- [Generated Database README](../../templates/internal/database/README.md)
+- [Generated Database README](../../templates/internal/resources/database/README.md)
   - database environment, DSN, time zone, and migration behavior emitted into generated apps
 - [Auth](auth.md)
   - current auth model

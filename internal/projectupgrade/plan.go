@@ -20,6 +20,9 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // ProtocolVersion identifies the experimental renderer snapshot contract.
@@ -27,11 +30,12 @@ const ProtocolVersion = 3
 
 // Snapshot contains reproducible scaffold output and ownership, never application or environment contents.
 type Snapshot struct {
-	Protocol     int        `json:"protocol"`
-	Scope        string     `json:"scope"`
-	Engine       Engine     `json:"engine"`
-	InputsDigest string     `json:"inputs_digest"`
-	Artifacts    []Artifact `json:"artifacts"`
+	Protocol       int                    `json:"protocol"`
+	Scope          string                 `json:"scope"`
+	Engine         Engine                 `json:"engine"`
+	InputsDigest   string                 `json:"inputs_digest"`
+	ResourceLayout project.ResourceLayout `json:"resource_layout,omitempty"`
+	Artifacts      []Artifact             `json:"artifacts"`
 }
 
 // Engine records actual binary provenance independently of the scaffold configuration version.
@@ -117,6 +121,9 @@ func privateArtifact(name string) bool {
 func ValidateSnapshot(snapshot Snapshot) error {
 	if snapshot.Protocol != ProtocolVersion || snapshot.Scope != "framework" {
 		return fmt.Errorf("unsupported renderer snapshot protocol or scope")
+	}
+	if err := snapshot.ResourceLayout.Validate(); err != nil {
+		return err
 	}
 	if len(snapshot.InputsDigest) != 64 {
 		return fmt.Errorf("renderer snapshot requires an input digest")
@@ -206,7 +213,7 @@ func Build(root string, target Snapshot, baseline *Snapshot) (Plan, error) {
 		if err := ValidateSnapshot(*baseline); err != nil {
 			return Plan{}, err
 		}
-		if baseline.InputsDigest != target.InputsDigest {
+		if baseline.InputsDigest != target.InputsDigest || baseline.ResourceLayout != target.ResourceLayout {
 			return Plan{}, fmt.Errorf("renderer inputs differ; refusing to conflate configuration changes with template changes")
 		}
 		plan.Baseline = &baseline.Engine
@@ -328,6 +335,20 @@ func Build(root string, target Snapshot, baseline *Snapshot) (Plan, error) {
 				file.Action = "preserve-local-relative-to-baseline"
 			default:
 				file.Action = "reconcile"
+			}
+			if exists && hasNext && ownership == "framework-template" {
+				if next.Template == projectlayout.MakerGroupTemplate && !projectlayout.GeneratedMakerGroup(current) {
+					file.Action = "resolve-maker-group-conflict-before-render"
+				}
+				if app, launcher := projectlayout.AppLauncherAt(name); launcher {
+					module := projectlayout.AppLauncherModule([]byte(next.Source), app)
+					switch {
+					case !projectlayout.GeneratedAppLauncher(current, module, app):
+						file.Action = "resolve-launcher-conflict-before-render"
+					case file.CurrentDigest != file.TargetDigest:
+						file.Action = "refresh-generated-launcher"
+					}
+				}
 			}
 			if exists && hasNext && ownership == "framework-template" && strings.HasSuffix(name, ".go") {
 				file.TargetDifferences, file.InvalidGo = changedDeclarations(string(current), next.Source)

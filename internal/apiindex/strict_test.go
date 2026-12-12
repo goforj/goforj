@@ -6,7 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goforj/web/webindex"
+	"goforj.dev/project"
+	"goforj.dev/web/webindex"
 )
 
 // TestRunnerStrictFailurePreservesActiveArtifacts verifies diagnostics never cross the staged publication boundary.
@@ -38,7 +39,7 @@ func TestRunnerStrictFailurePreservesActiveArtifacts(t *testing.T) {
 		}
 	}
 
-	prepared, err := newTestRunner().prepareDefaultPaths(paths, runOptions{strict: true})
+	prepared, err := newTestRunner().prepareDefaultPaths(project.DefaultApp(), paths, runOptions{strict: true})
 	if prepared.candidate != nil {
 		t.Fatal("strict diagnostics unexpectedly returned a publishable candidate")
 	}

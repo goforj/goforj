@@ -9,12 +9,16 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // projectRenderWorkspace anchors one renderer invocation without changing process-wide working-directory state.
 type projectRenderWorkspace struct {
-	root string
+	customLighthouseDashboard bool
+	root                      string
+	discovery                 *projectlayout.Discovery
 }
 
 // projectRenderLogicalError preserves boundary context while exposing only project-relative path details.
@@ -135,7 +139,13 @@ func (w projectRenderWorkspace) writeFileAtomically(path string, data []byte, mo
 // loadProjectConfig keeps configuration discovery on the invocation root and reports its conventional filename.
 func (w projectRenderWorkspace) loadProjectConfig() (*project.Config, error) {
 	config, err := project.LoadProjectConfigAt(w.path())
-	return config, w.logicalError(err)
+	if err != nil {
+		return nil, w.logicalError(err)
+	}
+	if err := generate.ValidateResourceLayout(w.root, config.ResourceLayout); err != nil {
+		return nil, w.logicalError(err)
+	}
+	return config, nil
 }
 
 // writeProjectConfig publishes the renderer-owned configuration through the workspace error boundary.
@@ -236,4 +246,18 @@ func (w projectRenderWorkspace) move(source string, target string) error {
 // discoveryRoot supplies the resolved invocation root to project layout discovery.
 func (w projectRenderWorkspace) discoveryRoot() string {
 	return w.path()
+}
+
+// discoverApps reuses the inventory captured before a full render writes to the workspace.
+func (w projectRenderWorkspace) discoverApps() (projectlayout.Discovery, error) {
+	if w.discovery != nil {
+		return *w.discovery, nil
+	}
+	return projectlayout.Discover(w.discoveryRoot())
+}
+
+// runtimeApps includes configured and pending Apps in the workspace inventory.
+func (w projectRenderWorkspace) runtimeApps(config *project.Config, pending ...project.App) []project.App {
+	discovery, _ := w.discoverApps()
+	return discovery.RuntimeApps(config, pending...)
 }

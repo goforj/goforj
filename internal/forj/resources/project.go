@@ -7,9 +7,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // RegistryForProject returns a base registry for config and env-derived resources.
@@ -41,7 +41,7 @@ func (r ProjectResolver) Resolve(context.Context) ([]Resource, error) {
 			Resource{ID: "api", Name: "API", Category: "api", URL: apiURL, Description: "Local HTTP API URL.", Enabled: apiURL != "" && components.WebAPI, Priority: 20, Source: "config", App: project.DefaultAppName, Runtime: "http", Health: healthURL, Owner: "goforj"},
 		)
 		if openapiURL := resolveOpenAPIURL(env); openapiURL != "" {
-			resources = append(resources, Resource{ID: "openapi", Name: "OpenAPI", Category: "docs", URL: openapiURL, Description: "Scalar API reference for the local OpenAPI document.", Enabled: true, Priority: 10, Source: "env", App: project.DefaultAppName, Runtime: "http", Owner: "goforj"})
+			resources = append(resources, Resource{ID: "openapi", Name: "OpenAPI", Category: "docs", URL: openapiURL, Description: "Browse the local App's OpenAPI document.", Enabled: true, Priority: 10, Source: "env", App: project.DefaultAppName, Runtime: "http", Owner: "goforj"})
 		}
 	}
 
@@ -88,12 +88,12 @@ func resolveAPIURL(env map[string]string) string {
 
 // resolveOpenAPIURL derives the documentation path from the same externally reachable API origin.
 func resolveOpenAPIURL(env map[string]string) string {
-	enabled := str.Of(envValue(env, "API_OPENAPI_ENABLED")).Trim().ToLower().String()
+	enabled := str.Of(envValue(env, "API_OPENAPI_ENABLED")).TrimSpace().ToLower().String()
 	if enabled == "" {
-		enabled = str.Of(envValue(env, "API_SWAGGER_ENABLED")).Trim().ToLower().String()
+		enabled = str.Of(envValue(env, "API_SWAGGER_ENABLED")).TrimSpace().ToLower().String()
 	}
 	if enabled == "" {
-		enabled = str.Of(envValue(env, "SWAGGER_ENABLED")).Trim().ToLower().String()
+		enabled = str.Of(envValue(env, "SWAGGER_ENABLED")).TrimSpace().ToLower().String()
 	}
 	if enabled == "false" || enabled == "0" || enabled == "off" || enabled == "no" {
 		return ""
@@ -108,7 +108,7 @@ func resolveOpenAPIURL(env map[string]string) string {
 
 // resolveLighthouseURL projects websocket configuration onto its browser-facing HTTP endpoint.
 func resolveLighthouseURL(env map[string]string) string {
-	enabled := str.Of(envValue(env, "LIGHTHOUSE_ENABLED")).Trim().ToLower().String()
+	enabled := str.Of(envValue(env, "LIGHTHOUSE_ENABLED")).TrimSpace().ToLower().String()
 	if enabled == "false" || enabled == "0" || enabled == "off" || enabled == "no" {
 		return ""
 	}

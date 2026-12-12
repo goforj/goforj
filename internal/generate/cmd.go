@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/internal/commanddiag"
-	"github.com/goforj/goforj/internal/envcontract"
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/commanddiag"
+	"goforj.dev/internal/envcontract"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 )
 
 // moduleTidyRunner names the dependency publication boundary used after generated imports change.
@@ -266,11 +266,11 @@ func legacyCommandGenerationSelection(projectDir string) (GenerationSelection, e
 		selected *bool
 		paths    []string
 	}{
-		{selected: &selection.Cache, paths: []string{filepath.Join("internal", "caches")}},
-		{selected: &selection.Notification, paths: []string{filepath.Join("internal", "notifications")}},
-		{selected: &selection.Mail, paths: []string{filepath.Join("internal", "mail")}},
-		{selected: &selection.Queue, paths: []string{filepath.Join("internal", "jobs"), filepath.Join("internal", "queues")}},
-		{selected: &selection.Database, paths: []string{filepath.Join("internal", "database")}},
+		{selected: &selection.Cache, paths: []string{filepath.FromSlash(project.ResourcePackagePath("caches"))}},
+		{selected: &selection.Notification, paths: []string{filepath.FromSlash(project.ResourcePackagePath("notifications"))}},
+		{selected: &selection.Mail, paths: []string{filepath.FromSlash(project.ResourcePackagePath("mail"))}},
+		{selected: &selection.Queue, paths: []string{filepath.Join("internal", "jobs"), filepath.FromSlash(project.ResourcePackagePath("queues"))}},
+		{selected: &selection.Database, paths: []string{filepath.FromSlash(project.ResourcePackagePath("database"))}},
 		{selected: &selection.Observability, paths: []string{filepath.Join("containers", "observability", "vmagent")}},
 	}
 	for _, directory := range legacyDirectories {

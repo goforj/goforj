@@ -7,11 +7,12 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectupgrade"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectupgrade"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -61,7 +62,7 @@ func TestFrameworkSnapshotEffectiveComponents(t *testing.T) {
 			for _, artifact := range snapshot.Artifacts {
 				ownership[artifact.Path] = artifact.Ownership
 			}
-			for _, name := range append(apiindex.OutputPaths(app), generate.MailManagerPath, generate.MailAccessorsPath) {
+			for _, name := range append(apiindex.OutputPaths(app), "cmd/"+app.Name+"/openapi.json", generate.MailManagerPath, generate.MailAccessorsPath) {
 				if ownership[name] != "app-derived" {
 					t.Errorf("effective output %s ownership = %q, want app-derived", name, ownership[name])
 				}
@@ -95,7 +96,7 @@ func TestFrameworkSnapshotDiscoveredDemoApp(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeProjectRendererTestFile(t, filepath.Join(root, ".env"), "APP_ENV=local\nDB_DRIVER=mysql\nDB_SUPPORTED_DRIVERS=sqlite,mysql\n")
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/worker/main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/worker/main.go"))
 	before, err := os.ReadFile(filepath.Join(root, ".goforj.yml"))
 	if err != nil {
 		t.Fatal(err)
@@ -161,7 +162,7 @@ func TestFrameworkSnapshotDiscoveredDemoApp(t *testing.T) {
 	if compared < 100 {
 		t.Fatalf("insufficient managed artifact parity coverage: %d", compared)
 	}
-	for _, name := range append(apiindex.OutputPaths(project.AppForName("worker")), generate.MailManagerPath, generate.MailAccessorsPath) {
+	for _, name := range append(apiindex.OutputPaths(project.AppForName("worker")), "cmd/worker/openapi.json", generate.MailManagerPath, generate.MailAccessorsPath) {
 		if artifacts[name].Ownership != "app-derived" {
 			t.Errorf("discovered output %s ownership = %q, want app-derived", name, artifacts[name].Ownership)
 		}

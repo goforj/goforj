@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestCatalogPublishesStableProfileProviders locks profile identity separately from infrastructure identity.

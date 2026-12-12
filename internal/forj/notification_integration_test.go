@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedNotificationResourceScopesAndDisabledSurface verifies both App ownership and absent opt-in output.
@@ -34,7 +34,7 @@ func TestRenderedNotificationResourceScopesAndDisabledSurface(t *testing.T) {
 				ProjectName: "Notification Resource", GoModuleName: "example.com/notificationresource",
 				Render: project.RenderConfig{Components: components}, Apps: apps,
 			}})
-			manager := filepath.Join(root, "internal/notifications/manager_gen.go")
+			manager := filepath.Join(root, "internal/resources/notifications/manager_gen.go")
 			_, err := os.Stat(manager)
 			if enabled && err != nil || !enabled && !os.IsNotExist(err) {
 				t.Fatalf("manager presence: %v", err)
@@ -42,7 +42,7 @@ func TestRenderedNotificationResourceScopesAndDisabledSurface(t *testing.T) {
 			environment := readRenderedFile(t, root, ".env")
 			module := readRenderedFile(t, root, "go.mod")
 			wiring := readRenderedFile(t, root, "app/wire/app.go")
-			for token, content := range map[string]string{"NOTIFICATION_DRIVER": environment, "github.com/goforj/notification": module, "Notifications()": wiring} {
+			for token, content := range map[string]string{"NOTIFICATION_DRIVER": environment, "goforj.dev/notification": module, "Notifications()": wiring} {
 				if strings.Contains(content, token) != enabled {
 					t.Fatalf("%s presence does not match component", token)
 				}
@@ -59,8 +59,8 @@ import (
     "testing"
 
     "example.com/notificationresource/internal/cmd"
-    "example.com/notificationresource/internal/notifications"
-    "github.com/goforj/notification"
+    "example.com/notificationresource/internal/resources/notifications"
+    "goforj.dev/notification"
 )
 
 // TestAppScopedNotificationManager uses the existing App overlay before constructing each immutable manager.
@@ -88,7 +88,7 @@ func TestAppScopedNotificationManager(t *testing.T) {
     if calls != 1 { t.Fatalf("webhook calls = %d, want only reports", calls) }
 }
 `
-			if err := os.WriteFile(filepath.Join(root, "internal/notifications/app_scope_test.go"), []byte(scopeTest), 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/app_scope_test.go"), []byte(scopeTest), 0600); err != nil {
 				t.Fatal(err)
 			}
 			setRenderedEnvValue(t, root, "NOTIFICATION_SUPPORTED_DRIVERS", "log,webhook")
@@ -101,7 +101,7 @@ func TestAppScopedNotificationManager(t *testing.T) {
 			if !strings.Contains(readRenderedFile(t, root, "app/reports/wire/app.go"), "Notifications()") {
 				t.Fatal("named App accessor missing")
 			}
-			command := exec.CommandContext(t.Context(), "go", "test", "./internal/notifications", "./app/wire", "./app/reports/wire")
+			command := exec.CommandContext(t.Context(), "go", "test", "./internal/resources/notifications", "./app/wire", "./app/reports/wire")
 			command.Dir = root
 			command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 			if output, err := command.CombinedOutput(); err != nil {
@@ -175,14 +175,14 @@ func TestAppOwnership(t *testing.T) {
 			value = "true"
 		}
 		source = strings.ReplaceAll(source, "{{enabled}}", value)
-		if err := os.WriteFile(filepath.Join(root, "internal/notifications/app_mutation_test.go"), []byte(source), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/app_mutation_test.go"), []byte(source), 0600); err != nil {
 			t.Fatal(err)
 		}
-		accessors := readRenderedFile(t, root, "internal/notifications/accessors_gen.go")
+		accessors := readRenderedFile(t, root, "internal/resources/notifications/accessors_gen.go")
 		if strings.Contains(accessors, "Only()") != enabled {
 			t.Fatal("App-only accessor disagrees with App participation")
 		}
-		command := exec.CommandContext(t.Context(), "go", "test", "./internal/notifications", "-run", "^TestAppOwnership$", "-count=1")
+		command := exec.CommandContext(t.Context(), "go", "test", "./internal/resources/notifications", "-run", "^TestAppOwnership$", "-count=1")
 		command.Dir = root
 		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		if output, err := command.CombinedOutput(); err != nil {
@@ -191,7 +191,7 @@ func TestAppOwnership(t *testing.T) {
 	}
 	run("make:app", "billing", "--components", "cli,notification")
 	verify(true)
-	if err := os.Remove(filepath.Join(root, "internal/notifications/app_mutation_test.go")); err != nil {
+	if err := os.Remove(filepath.Join(root, "internal/resources/notifications/app_mutation_test.go")); err != nil {
 		t.Fatal(err)
 	}
 	run("make:app", "billing", "--remove")

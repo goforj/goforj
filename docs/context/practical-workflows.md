@@ -101,10 +101,9 @@ Do not treat those edits as the durable fix unless they are intentionally local-
 Useful generated files worth inspecting when behavior diverges:
 
 - generated `wire` files
-- `internal/storages/manager_gen.go`
+- `internal/resources/storages/manager_gen.go`
 - `internal/runtime/discovery.go`
-- generated `internal/jobs/lighthouse.go`
-- generated `internal/schedules/lighthouse.go`
+- the App’s `wire/inject_jobs.go` and `wire/inject_scheduler.go` providers for Lighthouse
 - generated `app/schedules.go`
 
 ## Working With Environment Contracts
@@ -157,6 +156,8 @@ Examples:
 It should not own process naming policy or app log prefix semantics beyond watcher concerns.
 
 The child app/process topology belongs lower in `run` and runtime launch logic.
+
+New Vue and React Apps set `vite: true` under `dev.apps.<app>.spas.frontend`. After the initial build, `forj dev` starts Vite and prints the bound **Frontend (hot reload)** URL beside **Go App (embedded frontend)**, which serves the assets compiled into the running binary. Press `u` in the interactive session to show the URLs again. Frontend edits update the browser through Vite. Omit `vite` or set it to `false` to rebuild and embed frontend changes on save. In either mode, `forj build` prepares the production assets.
 
 Structured projects keep all setup in the existing `dev.pre` list. GoForj schedules recognized framework bootstrap work such as Compose startup, database readiness, frontend dependency installation, and generators around the SPA build, App build, and auto-migration boundaries. If every task is recognized, frontend assets settle before the App's single cold-start compile. An arbitrary custom pre-task retains the historical binary-ready ordering, which can require the compatibility rebuild. Schema-dependent generators run after auto-migration and cause a final App rebuild.
 

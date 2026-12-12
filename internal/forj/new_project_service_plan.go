@@ -1,6 +1,6 @@
 package forj
 
-import "github.com/goforj/goforj/project"
+import "goforj.dev/project"
 
 // newProjectServiceTaskPlan groups generated development lifecycle tasks without persisting transient resource topology.
 type newProjectServiceTaskPlan struct {

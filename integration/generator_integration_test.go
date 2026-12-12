@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"database/sql"
 	"fmt"
+	"goforj.dev/internal/testkit"
 	"io"
 	"log"
 	"net"
@@ -28,13 +29,14 @@ import (
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/fsouza/fake-gcs-server/fakestorage"
 	mysqlDriver "github.com/go-sql-driver/mysql"
-	"github.com/goforj/goforj/internal/generate"
 	"github.com/goftp/server"
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
 	"github.com/pkg/sftp"
 	testcontainers "github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/generate"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -48,21 +50,22 @@ const cacheGeneratorIntegrationGoMod = `module example.com/cachegeneratorintegra
 go 1.26.0
 
 require (
+	goforj.dev ` + coredeps.FrameworkModuleMinimum + `
 	github.com/klauspost/compress v1.20.5
 	golang.org/x/text v0.44.0
-	github.com/goforj/cache v0.6.0
-	github.com/goforj/cache/cachecore v0.6.0
-	github.com/goforj/cache/cachetest v0.6.0
-	github.com/goforj/cache/driver/dynamocache v0.6.0
-	github.com/goforj/cache/driver/memcachedcache v0.6.0
-	github.com/goforj/cache/driver/mysqlcache v0.6.0
-	github.com/goforj/cache/driver/natscache v0.6.0
-	github.com/goforj/cache/driver/postgrescache v0.6.0
-	github.com/goforj/cache/driver/rediscache v0.6.0
-	github.com/goforj/cache/driver/sqlcore v0.6.0
-	github.com/goforj/cache/driver/sqlitecache v0.6.0
-	github.com/goforj/env/v2 v2.6.1
-	github.com/goforj/str/v2 v2.0.1
+	goforj.dev/cache v0.7.0
+	goforj.dev/cache/cachecore v0.7.0
+	goforj.dev/cache/cachetest v0.7.0
+	goforj.dev/cache/driver/dynamocache v0.7.0
+	goforj.dev/cache/driver/memcachedcache v0.7.0
+	goforj.dev/cache/driver/mysqlcache v0.7.0
+	goforj.dev/cache/driver/natscache v0.7.0
+	goforj.dev/cache/driver/postgrescache v0.7.0
+	goforj.dev/cache/driver/rediscache v0.7.0
+	goforj.dev/cache/driver/sqlcore v0.7.0
+	goforj.dev/cache/driver/sqlitecache v0.7.0
+	goforj.dev/env/v2 v2.7.0
+	goforj.dev/str/v3 v3.1.0
 )
 `
 
@@ -71,21 +74,22 @@ const storageGeneratorIntegrationGoMod = `module example.com/storagegeneratorint
 go 1.26.0
 
 require (
+	goforj.dev ` + coredeps.FrameworkModuleMinimum + `
 	github.com/klauspost/compress v1.20.5
-	github.com/goforj/env/v2 v2.6.1
+	goforj.dev/env/v2 v2.7.0
 	golang.org/x/net v0.62.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
-	github.com/goforj/storage v0.19.1
-	github.com/goforj/storage/driver/ftpstorage v0.19.1
-	github.com/goforj/storage/driver/gcsstorage v0.19.1
-	github.com/goforj/storage/driver/localstorage v0.19.1
-	github.com/goforj/storage/driver/memorystorage v0.19.1
-	github.com/goforj/storage/driver/redisstorage v0.19.1
-	github.com/goforj/storage/driver/s3storage v0.19.1
-	github.com/goforj/storage/driver/sftpstorage v0.19.1
-	github.com/goforj/storage/storagecore v0.19.1
-	github.com/goforj/str/v2 v2.0.1
+	goforj.dev/storage v0.20.0
+	goforj.dev/storage/driver/ftpstorage v0.20.0
+	goforj.dev/storage/driver/gcsstorage v0.20.0
+	goforj.dev/storage/driver/localstorage v0.20.0
+	goforj.dev/storage/driver/memorystorage v0.20.0
+	goforj.dev/storage/driver/redisstorage v0.20.0
+	goforj.dev/storage/driver/s3storage v0.20.0
+	goforj.dev/storage/driver/sftpstorage v0.20.0
+	goforj.dev/storage/storagecore v0.20.0
+	goforj.dev/str/v3 v3.1.0
 )
 `
 
@@ -179,9 +183,16 @@ const storageGeneratorSmokeTestSource = `package storages
 
 import (
 	"context"
+	"errors"
+	"io"
+	"strings"
 	"testing"
+
+	"goforj.dev/storage"
+	"goforj.dev/storage/storagecore"
 )
 
+// TestGeneratedStorageSmoke exercises the generated manager against running backends.
 func TestGeneratedStorageSmoke(t *testing.T) {
 	mgr, err := NewManager()
 	if err != nil {
@@ -194,6 +205,38 @@ func TestGeneratedStorageSmoke(t *testing.T) {
 		}
 		if _, err := mgr.redis.Get(context.Background(), "smoke/redis.txt"); err == nil {
 			t.Error("Redis disk still accepts reads after manager shutdown")
+		}
+	})
+
+	mgr.WithObserver(ObserverFunc(func(context.Context, StorageOpEvent) {}))
+	t.Run("observed S3 streaming", func(t *testing.T) {
+		if _, ok := mgr.s3.(storage.CursorStorage); !ok {
+			t.Fatal("observed S3 disk lost cursor pagination")
+		}
+		objects, err := storage.Objects(mgr.s3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const key = "objects/receipt.txt"
+		const body = "receipt"
+		if _, err := objects.PutObject(t.Context(), key, strings.NewReader(body), storagecore.PutObjectOptions{Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		var keys []string
+		err = objects.WalkObjects(t.Context(), "objects/", func(info storagecore.ObjectInfo) error {
+			keys = append(keys, info.Key)
+			return nil
+		})
+		if err != nil || len(keys) != 1 || keys[0] != key {
+			t.Fatalf("walk = %v, %v", keys, err)
+		}
+		reader, err := objects.OpenObject(t.Context(), key, storagecore.OpenObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, readErr := io.ReadAll(reader)
+		if err := errors.Join(readErr, reader.Close()); err != nil || string(data) != body {
+			t.Fatalf("open = %q, %v", data, err)
 		}
 	})
 
@@ -315,19 +358,20 @@ func TestGenerateCacheFilesIntegrationSmoke(t *testing.T) {
 	setEnv(t, envs)
 
 	root := newTempModule(t, ".tmp-cache-generator-integration-*")
-	mkdirAll(t, filepath.Join(root, "internal", "caches"))
+	mkdirAll(t, filepath.Join(root, "internal", "resources", "caches"))
 	writeFile(t, filepath.Join(root, "go.mod"), cacheGeneratorIntegrationGoMod)
-	writeFile(t, filepath.Join(root, "internal", "caches", "manager.go"), string(loadCacheManagerFixture(t)))
+	testkit.UseFrameworkCheckout(t, root)
+	writeFile(t, filepath.Join(root, "internal", "resources", "caches", "manager.go"), string(loadCacheManagerFixture(t)))
 
 	if written, err := generate.GenerateCacheFiles(root); err != nil {
 		t.Fatalf("GenerateCacheFiles: %v", err)
 	} else if written == 0 {
 		t.Fatal("expected generated cache files to be written")
 	}
-	writeFile(t, filepath.Join(root, "internal", "caches", "generator_smoke_test.go"), cacheGeneratorSmokeTestSource)
+	writeFile(t, filepath.Join(root, "internal", "resources", "caches", "generator_smoke_test.go"), cacheGeneratorSmokeTestSource)
 
 	t.Log("running cache generated smoke test")
-	runGoCommand(t, root, envs, "test", "-mod=mod", "./internal/caches", "-run", "TestGeneratedCacheSmoke", "-count=1", "-v")
+	runGoCommand(t, root, envs, "test", "-mod=mod", "./internal/resources/caches", "-run", "TestGeneratedCacheSmoke", "-count=1", "-v")
 }
 
 // cacheContainerStartSpecs defines independent cache services so the smoke test can start them as one concurrent group.
@@ -434,19 +478,20 @@ func TestGenerateStorageFilesIntegrationSmoke(t *testing.T) {
 	setEnv(t, envs)
 
 	root := newTempModule(t, ".tmp-storage-generator-integration-*")
-	mkdirAll(t, filepath.Join(root, "internal", "storages"))
+	mkdirAll(t, filepath.Join(root, "internal", "resources", "storages"))
 	writeFile(t, filepath.Join(root, "go.mod"), storageGeneratorIntegrationGoMod)
-	writeFile(t, filepath.Join(root, "internal", "storages", "manager.go"), string(loadStorageManagerFixture(t)))
+	testkit.UseFrameworkCheckout(t, root)
+	writeFile(t, filepath.Join(root, "internal", "resources", "storages", "manager.go"), string(loadStorageManagerFixture(t)))
 
 	if written, err := generate.GenerateStorageFiles(root); err != nil {
 		t.Fatalf("GenerateStorageFiles: %v", err)
 	} else if written == 0 {
 		t.Fatal("expected generated storage files to be written")
 	}
-	writeFile(t, filepath.Join(root, "internal", "storages", "generator_smoke_test.go"), storageGeneratorSmokeTestSource)
+	writeFile(t, filepath.Join(root, "internal", "resources", "storages", "generator_smoke_test.go"), storageGeneratorSmokeTestSource)
 
 	t.Log("running storage generated smoke test")
-	runGoCommand(t, root, envs, "test", "-mod=mod", "./internal/storages", "-run", "TestGeneratedStorageSmoke", "-count=1", "-v")
+	runGoCommand(t, root, envs, "test", "-mod=mod", "./internal/resources/storages", "-run", "TestGeneratedStorageSmoke", "-count=1", "-v")
 }
 
 type startedContainer struct {

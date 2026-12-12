@@ -9,10 +9,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/devservices"
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/devservices"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -428,7 +428,7 @@ func TestDefaultEnvironmentIsCompactAndIntentional(t *testing.T) {
 	wantKeys := []string{
 		"APP_NAME", "APP_KEY", "APP_DIAG_TOKEN", "APP_ENV", "APP_TZ", "APP_DEBUG", "APP_MAINTENANCE_ENABLED", "APP_MAINTENANCE_DRIVER", "APP_MAINTENANCE_STORE", "APP_URL",
 		"APP_LOG_FORMAT", "APP_LOG_TIME",
-		"LIGHTHOUSE_ENABLED", "LIGHTHOUSE_URL", "LIGHTHOUSE_SECRET",
+		"LIGHTHOUSE_ENABLED", "LIGHTHOUSE_ALLOW_REMOTE", "LIGHTHOUSE_URL", "LIGHTHOUSE_SECRET",
 		"API_JWT_SECRET_KEY", "API_OPENAPI_ENABLED", "API_HTTP_HOST", "API_HTTP_PORT",
 		"METRICS_PORT", "METRICS_SCHEDULER_PORT", "METRICS_JOBS_PORT",
 		"AUTH_BOOTSTRAP_USERNAME", "AUTH_BOOTSTRAP_EMAIL", "AUTH_BOOTSTRAP_PASSWORD",
@@ -437,7 +437,7 @@ func TestDefaultEnvironmentIsCompactAndIntentional(t *testing.T) {
 		"MAIL_FROM_ADDRESS", "MAIL_FROM_NAME", "MAILPIT_SMTP_PORT", "MAILPIT_HTTP_PORT",
 		"OBSERVABILITY_VM_PORT", "GRAFANA_ADMIN_USER", "GRAFANA_ADMIN_PASSWORD", "GRAFANA_PORT",
 		"DB_DRIVER", "DB_SUPPORTED_DRIVERS", "DB_HOST", "DB_PORT", "DB_DATABASE",
-		"DB_USERNAME", "DB_PASSWORD", "DB_ROOT_PASSWORD",
+		"DB_USERNAME", "DB_PASSWORD", "DB_ROOT_PASSWORD", "DB_SQLITE_FOREIGN_KEYS",
 		"CACHE_DRIVER", "CACHE_SUPPORTED_DRIVERS", "CACHE_SESSIONS_DRIVER",
 		"FEATURE_DRIVER", "FEATURE_SUPPORTED_DRIVERS",
 		"SEARCH_DRIVER", "SEARCH_SUPPORTED_DRIVERS", "SEARCH_PATH",
@@ -822,7 +822,7 @@ func TestProjectRendererConsumesExplicitResourcePlan(t *testing.T) {
 	if strings.Count(string(compose), "\n  redis:\n") != 2 || !strings.Contains(string(compose), "profiles: [redis]") {
 		t.Fatalf("rendered Compose did not contain one Redis volume and service:\n%s", compose)
 	}
-	cacheManager, err := os.ReadFile(filepath.Join("internal", "caches", "manager_gen.go"))
+	cacheManager, err := os.ReadFile(filepath.Join("internal", "resources", "caches", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read generated cache manager: %v", err)
 	}

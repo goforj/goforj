@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/goforj/console"
-	"{{.GoModuleName}}/internal/events"
+	"goforj.dev/console"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 )
 
 // TestEventPipelineCmd validates end-to-end publish/subscribe delivery.
@@ -16,7 +16,7 @@ type TestEventPipelineCmd struct {
 	TimeoutMs int    `help:"Timeout in milliseconds for round-trip delivery" default:"3000"`
 	JSON      bool   `help:"Print command result as JSON"`
 
-	events *events.Manager
+	events *eventbus.Manager
 }
 
 var testEventPipelineTopic = "test.pipeline"
@@ -35,7 +35,7 @@ func (*TestEventPipelineCmd) Signature() string {
 }
 
 // NewTestEventPipelineCmd creates a new TestEventPipelineCmd.
-func NewTestEventPipelineCmd(events *events.Manager) *TestEventPipelineCmd {
+func NewTestEventPipelineCmd(events *eventbus.Manager) *TestEventPipelineCmd {
 	return &TestEventPipelineCmd{events: events}
 }
 

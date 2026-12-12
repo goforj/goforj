@@ -3,14 +3,22 @@
 package observability
 
 import (
+{{- if .ProjectComponents.Metrics }}
+	"context"
+{{- end }}
 	"errors"
 	"testing"
 	"time"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/cache/cachecore"
+	"goforj.dev/cache"
+	"goforj.dev/cache/cachecore"
 
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/internal/resources/caches"
+{{- if .ProjectComponents.Metrics }}
+	"{{.GoModuleName}}/internal/inspects"
+	"{{.GoModuleName}}/internal/metrics"
+	"{{.GoModuleName}}/internal/runtime"
+{{- end }}
 )
 
 // TestCacheInspectEventPreservesObservedOperation verifies the observer adapter does not lose cache event fields.
@@ -40,3 +48,61 @@ func TestCacheInspectEventPreservesObservedOperation(t *testing.T) {
 		t.Fatalf("cache inspect error/duration = %#v", event)
 	}
 }
+
+{{ if .ProjectComponents.Metrics }}
+// TestCacheObserverKeepsInspectCaptureWithEitherMetricsSetting verifies both sinks receive the same operation.
+func TestCacheObserverKeepsInspectCaptureWithEitherMetricsSetting(t *testing.T) {
+	t.Setenv("LIGHTHOUSE_ENABLED", "true")
+	t.Setenv("LIGHTHOUSE_INSPECT_ENABLED", "true")
+	for _, test := range []struct {
+		name    string
+		enabled bool
+		count   uint64
+	}{
+		{name: "metrics on", enabled: true, count: 1},
+		{name: "metrics off"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			inspections := inspects.NewManager()
+			t.Cleanup(func() {
+				if err := inspections.Shutdown(context.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+			measurements := metrics.NewManagerForApp("app", metrics.Config{Cache: test.enabled})
+			ctx := inspections.Begin(t.Context(), runtime.SourceHTTP, "read session", nil)
+			recorder := inspects.RecorderFromContext(ctx)
+			if recorder == nil {
+				t.Fatal("expected active inspect recorder")
+			}
+			id := recorder.InspectID()
+			observer := CacheObserver(inspections, measurements)
+			bound := observer.(cacheObserver).BindCacheObserver("sessions", cachecore.DriverMemory)
+			bound.OnCacheOp(ctx, cache.CacheOpEvent{
+				Operation: "get",
+				Key:       "session:42",
+				Driver:    cachecore.DriverMemory,
+				Hit:       true,
+				Duration:  time.Microsecond,
+			})
+			inspections.Finish(ctx, "ok", nil)
+			record, found, err := inspections.ByID(t.Context(), id)
+			if err != nil || !found {
+				t.Fatalf("read inspect: found %v, error %v", found, err)
+			}
+			if len(record.Events) != 1 || record.Events[0].Kind != inspects.EventKindCache || record.Events[0].Attributes["key"] != "session:42" {
+				t.Fatalf("cache inspect event = %#v", record.Events)
+			}
+			var count uint64
+			for _, series := range measurements.Registry().Snapshot().Counters {
+				if series.Descriptor.Name == "cache.operations" {
+					count += series.Value
+				}
+			}
+			if count != test.count {
+				t.Fatalf("cache operations = %d, want %d", count, test.count)
+			}
+		})
+	}
+}
+{{- end }}

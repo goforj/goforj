@@ -1,31 +1,31 @@
 {{- define "ingress-resource-imports" -}}
 	"{{.GoModuleName}}/internal/logger"
 {{- if .ProjectComponents.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 {{- if .ProjectComponents.HasDatabase }}
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/internal/resources/database"
 {{- end }}
 {{- if .ProjectComponents.Events }}
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 {{- if .ProjectComponents.Feature }}
-	"{{.GoModuleName}}/internal/features"
+	"{{.GoModuleName}}/internal/resources/features"
 {{- end }}
 {{- if .ProjectComponents.Mail }}
-	"{{.GoModuleName}}/internal/mail"
+	"{{.GoModuleName}}/internal/resources/mail"
 {{- end }}
 {{- if .ProjectComponents.Notification }}
-	"{{.GoModuleName}}/internal/notifications"
+	"{{.GoModuleName}}/internal/resources/notifications"
 {{- end }}
 {{- if .ProjectComponents.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
 {{- if .ProjectComponents.Search }}
-	"{{.GoModuleName}}/internal/searches"
+	"{{.GoModuleName}}/internal/resources/searches"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 {{- end }}
 
@@ -40,7 +40,7 @@ type Resources struct {
 	DB *database.Connections
 {{- end }}
 {{- if .ProjectComponents.Events }}
-	Events *events.Manager
+	Events *eventbus.Manager
 {{- end }}
 {{- if .ProjectComponents.Feature }}
 	Features *features.Manager
@@ -78,7 +78,7 @@ func ({{ template "ingress-receiver" . }}) DB() *database.Connections { return {
 
 {{- if .ProjectComponents.Events }}
 // Events returns the App's event bus manager, or nil when disabled.
-func ({{ template "ingress-receiver" . }}) Events() *events.Manager { return {{ template "ingress-resource-owner" . }}.resources.Events }
+func ({{ template "ingress-receiver" . }}) Events() *eventbus.Manager { return {{ template "ingress-resource-owner" . }}.resources.Events }
 {{- end }}
 
 {{- if .ProjectComponents.Feature }}
@@ -123,7 +123,7 @@ func ({{ template "ingress-receiver" . }}) Cache() *cache.Cache {
 
 {{- if .ProjectComponents.Events }}
 // Bus returns the App's default event bus, or nil when disabled.
-func ({{ template "ingress-receiver" . }}) Bus() events.Bus {
+func ({{ template "ingress-receiver" . }}) Bus() eventbus.Bus {
 	if {{ template "ingress-resource-owner" . }}.resources.Events == nil {
 		return nil
 	}

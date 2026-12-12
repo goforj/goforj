@@ -17,7 +17,7 @@ func TestGenerateDBFilesUsesDatabasePackageAndSelectedDrivers(t *testing.T) {
 		t.Fatalf("mkdir temp module root: %v", err)
 	}
 	defer os.RemoveAll(root)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "database"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "database"), 0o755); err != nil {
 		t.Fatalf("mkdir database package: %v", err)
 	}
 
@@ -29,7 +29,7 @@ func TestGenerateDBFilesUsesDatabasePackageAndSelectedDrivers(t *testing.T) {
 		t.Fatal("expected generated db files to be written")
 	}
 
-	genPath := filepath.Join(root, "internal", "database", "connections_gen.go")
+	genPath := filepath.Join(root, "internal", "resources", "database", "connections_gen.go")
 	src, err := os.ReadFile(genPath)
 	if err != nil {
 		t.Fatalf("read connections_gen.go: %v", err)
@@ -54,12 +54,54 @@ func TestGenerateDBFilesUsesDatabasePackageAndSelectedDrivers(t *testing.T) {
 	}
 }
 
+// TestGenerateDBAccessorsFollowInstalledScaffold covers standalone generation before and after render.
+func TestGenerateDBAccessorsFollowInstalledScaffold(t *testing.T) {
+	t.Setenv("DB_ANALYTICS_DRIVER", "sqlite")
+	root := t.TempDir()
+	output := filepath.Join(root, DatabaseConnectionsPath)
+	dir := filepath.Dir(output)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		source string
+		scoped bool
+	}{
+		{"package database\n// type ScopedConnections is absent from this release.\ntype Connections struct{}\n", false},
+		{"package database\ntype ScopedConnections struct{}\n", true},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "connections.go"), []byte(tc.source), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := GenerateDBFiles(root); err != nil {
+			t.Fatal(err)
+		}
+		src, err := os.ReadFile(output)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(src), "func (c *Connections) GetAnalytics()") ||
+			strings.Contains(string(src), "func (s ScopedConnections) GetAnalytics()") != tc.scoped {
+			t.Fatalf("wrong accessors for scaffold %q", tc.source)
+		}
+		if changed, err := GenerateDBFiles(root); changed != 0 || err != nil {
+			t.Fatalf("second generation changed %d files: %v", changed, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "connections.go"), []byte("package"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := GenerateDBFiles(root); err == nil {
+		t.Fatal("accepted invalid database scaffold")
+	}
+}
+
 func TestGenerateDBFilesUsesSupportedDrivers(t *testing.T) {
 	t.Setenv("DB_DRIVER", "mysql")
 	t.Setenv("DB_SUPPORTED_DRIVERS", "mysql")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "database"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "database"), 0o755); err != nil {
 		t.Fatalf("mkdir database package: %v", err)
 	}
 
@@ -67,7 +109,7 @@ func TestGenerateDBFilesUsesSupportedDrivers(t *testing.T) {
 		t.Fatalf("GenerateDBFiles returned error: %v", err)
 	}
 
-	src, err := os.ReadFile(filepath.Join(root, "internal", "database", "connections_gen.go"))
+	src, err := os.ReadFile(filepath.Join(root, "internal", "resources", "database", "connections_gen.go"))
 	if err != nil {
 		t.Fatalf("read connections_gen.go: %v", err)
 	}
@@ -86,7 +128,7 @@ func TestGenerateDBFilesIgnoresDriverHelperDatabaseKeys(t *testing.T) {
 	t.Setenv("DB_SQLITE_DATABASE", "./_data/sqlite/app.db")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "database"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "database"), 0o755); err != nil {
 		t.Fatalf("mkdir database package: %v", err)
 	}
 
@@ -94,7 +136,7 @@ func TestGenerateDBFilesIgnoresDriverHelperDatabaseKeys(t *testing.T) {
 		t.Fatalf("GenerateDBFiles returned error: %v", err)
 	}
 
-	src, err := os.ReadFile(filepath.Join(root, "internal", "database", "connections_gen.go"))
+	src, err := os.ReadFile(filepath.Join(root, "internal", "resources", "database", "connections_gen.go"))
 	if err != nil {
 		t.Fatalf("read connections_gen.go: %v", err)
 	}

@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"go/format"
+	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"text/template"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // primitiveTemplateMarker describes one token whose source shape follows either App or project participation.
@@ -98,7 +100,7 @@ func TestMariaDBTwelveContainerContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "FROM mariadb:12.3.3@sha256:dd9b303aed4f4890ed09f766d8ca9ddfd176c0c6f6267feff53b3192ec65a979"; !strings.Contains(string(dockerfile), want) {
+	if want := "FROM mariadb:12.3.4@sha256:627879448e584e4483ca080e2278c504e222324a745185b4e313a4e9a5ae3bba"; !strings.Contains(string(dockerfile), want) {
 		t.Fatalf("MariaDB Dockerfile missing %q\n%s", want, dockerfile)
 	}
 
@@ -171,7 +173,7 @@ func TestSharedMetricsFollowProjectAndAppProjection(t *testing.T) {
 
 	for _, token := range []string{
 		`"database/sql"`,
-		`"github.com/goforj/scheduler/v2"`,
+		`"goforj.dev/scheduler/v2"`,
 		"authFlows",
 		"MustDurationHistogramVec",
 		"func (m *Manager) RecordSchedulerJob",
@@ -197,47 +199,18 @@ func TestSharedMetricsFollowProjectAndAppProjection(t *testing.T) {
 
 // TestStorageTemplatesExposeBackendDeleteCapabilities keeps generated docs, server payloads, and Lighthouse actions aligned.
 func TestStorageTemplatesExposeBackendDeleteCapabilities(t *testing.T) {
-	workspace := currentProjectRenderWorkspace(t)
-	config := &project.Config{
-		GoModuleName: "example.com/storage-capabilities",
-		Render: project.RenderConfig{Components: project.Components{
-			CLI: true, WebAPI: true, Storage: true,
-		}},
+	const storageView = "../../lighthouseui/frontend/src/views/StorageView.vue"
+	view, err := os.ReadFile(storageView)
+	if err != nil {
+		t.Fatal(err)
 	}
-	data := workspace.templateDataForApp(config, project.DefaultApp())
-	lighthouse := renderSharedTemplate(t, "internal/http/lighthouse.go.tmpl", data)
-	serverTests := renderSharedTemplate(t, "internal/http/server_test.go.tmpl", data)
-	assertFormattedGoTemplate(t, "internal/http/lighthouse.go.tmpl", lighthouse)
-	assertFormattedGoTemplate(t, "internal/http/server_test.go.tmpl", serverTests)
-	for _, token := range []string{
-		`Deletable    bool   ` + "`json:\"deletable\"`",
-		"func storageEntryDeletable(driver string, entry storage.Entry) bool",
-		`!entry.IsDir || !strings.EqualFold(strings.TrimSpace(driver), "dropbox")`,
-	} {
-		assertTemplateMarker(t, "internal/http/lighthouse.go.tmpl", lighthouse, token, true)
+	assertTemplateMarker(t, storageView, string(view), `v-if="entry.deletable !== false"`, true)
+	const storageReadme = "internal/resources/storages/README.md.tmpl"
+	readme, err := templatesFS.ReadFile(storageReadme)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, token := range []string{
-		"func TestStorageEntryDeletableFollowsBackendContract",
-		`{name: "Dropbox directory", driver: "dropbox", entry: storage.Entry{IsDir: true}, want: false}`,
-		`{name: "Dropbox file", driver: "dropbox", entry: storage.Entry{IsDir: false}, want: true}`,
-		`{name: "S3 directory", driver: "s3", entry: storage.Entry{IsDir: true}, want: true}`,
-	} {
-		assertTemplateMarker(t, "internal/http/server_test.go.tmpl", serverTests, token, true)
-	}
-
-	for _, check := range []struct {
-		path  string
-		token string
-	}{
-		{path: "internal/lighthouse/ui/src/views/StorageView.vue", token: `v-if="entry.deletable !== false"`},
-		{path: "internal/storages/README.md.tmpl", token: "Dropbox supports file deletion only"},
-	} {
-		content, err := templatesFS.ReadFile(check.path)
-		if err != nil {
-			t.Fatalf("read template %s: %v", check.path, err)
-		}
-		assertTemplateMarker(t, check.path, string(content), check.token, true)
-	}
+	assertTemplateMarker(t, storageReadme, string(readme), "Dropbox supports file deletion only", true)
 }
 
 // TestReactStarterUsesTypeScriptSevenToolchain keeps the starter compiler and configuration on the reviewed native generation.
@@ -411,8 +384,8 @@ func TestDemoFrontendUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
 
 // TestLighthouseUIUsesViteEightToolchain keeps the embedded frontend on the reviewed Vite generation and config API.
 func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
-	const packagePath = "internal/lighthouse/ui/package.json"
-	packageJSON, err := templatesFS.ReadFile(packagePath)
+	const packagePath = "../../lighthouseui/frontend/package.json"
+	packageJSON, err := os.ReadFile(packagePath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", packagePath, err)
 	}
@@ -422,12 +395,12 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 	if err := json.Unmarshal(packageJSON, &manifest); err != nil {
 		t.Fatalf("decode template %s: %v", packagePath, err)
 	}
-	if got, want := manifest.DevDependencies["vite"], "^8.3.8"; got != want {
+	if got, want := manifest.DevDependencies["vite"], "^8.4.1"; got != want {
 		t.Fatalf("Vite dependency = %q, want %q", got, want)
 	}
 
-	const lockPath = "internal/lighthouse/ui/package-lock.json"
-	packageLock, err := templatesFS.ReadFile(lockPath)
+	const lockPath = "../../lighthouseui/frontend/package-lock.json"
+	packageLock, err := os.ReadFile(lockPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", lockPath, err)
 	}
@@ -441,15 +414,15 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		t.Fatalf("decode template %s: %v", lockPath, err)
 	}
 	vite := lock.Packages["node_modules/vite"]
-	if got, want := vite.Version, "8.3.8"; got != want {
+	if got, want := vite.Version, "8.4.1"; got != want {
 		t.Fatalf("locked Vite version = %q, want %q", got, want)
 	}
 	if got, want := vite.Engines["node"], "^20.19.0 || >=22.12.0"; got != want {
 		t.Fatalf("locked Vite Node requirement = %q, want %q", got, want)
 	}
 
-	const configPath = "internal/lighthouse/ui/vite.config.ts"
-	config, err := templatesFS.ReadFile(configPath)
+	const configPath = "../../lighthouseui/frontend/vite.config.ts"
+	config, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", configPath, err)
 	}
@@ -458,38 +431,32 @@ func TestLighthouseUIUsesViteEightToolchain(t *testing.T) {
 		assertTemplateMarker(t, configPath, string(config), obsolete, false)
 	}
 
-	const indexPath = "internal/lighthouse/ui/dist/index.html"
-	indexHTML, err := templatesFS.ReadFile(indexPath)
+	const indexPath = "../../lighthouseui/dist/index.html"
+	indexHTML, err := os.ReadFile(indexPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", indexPath, err)
 	}
-	const assetsPath = "internal/lighthouse/ui/dist/assets"
-	assets, err := templatesFS.ReadDir(assetsPath)
-	if err != nil {
-		t.Fatalf("read template %s: %v", assetsPath, err)
-	}
-	bundleCounts := map[string]int{".css": 0, ".js": 0}
-	for _, asset := range assets {
-		extension := filepath.Ext(asset.Name())
-		if _, tracked := bundleCounts[extension]; !tracked {
-			continue
+	// Vite can split lazy imports into chunks that only the entry module references.
+	entryAssets := regexp.MustCompile(`(?:src|href)="/lighthouse/(assets/[^"]+)"`)
+	extensions := make(map[string]bool)
+	for _, match := range entryAssets.FindAllStringSubmatch(string(indexHTML), -1) {
+		asset := match[1]
+		if _, err := os.Stat(filepath.Join(filepath.Dir(indexPath), asset)); err != nil {
+			t.Errorf("Lighthouse entry asset %s: %v", asset, err)
 		}
-		bundleCounts[extension]++
-		if !strings.Contains(string(indexHTML), "/lighthouse/assets/"+asset.Name()) {
-			t.Errorf("%s does not reference built asset %s", indexPath, asset.Name())
-		}
+		extensions[filepath.Ext(asset)] = true
 	}
-	for extension, count := range bundleCounts {
-		if count != 1 {
-			t.Errorf("built Lighthouse %s bundle count = %d, want 1", extension, count)
+	for _, extension := range []string{".js", ".css"} {
+		if !extensions[extension] {
+			t.Errorf("%s is missing a %s entry asset", indexPath, extension)
 		}
 	}
 }
 
 // TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain keeps native checking and Vue compiler API consumers on their supported runtimes.
 func TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
-	const packagePath = "internal/lighthouse/ui/package.json"
-	packageJSON, err := templatesFS.ReadFile(packagePath)
+	const packagePath = "../../lighthouseui/frontend/package.json"
+	packageJSON, err := os.ReadFile(packagePath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", packagePath, err)
 	}
@@ -508,8 +475,8 @@ func TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
 		}
 	}
 
-	const lockPath = "internal/lighthouse/ui/package-lock.json"
-	packageLock, err := templatesFS.ReadFile(lockPath)
+	const lockPath = "../../lighthouseui/frontend/package-lock.json"
+	packageLock, err := os.ReadFile(lockPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", lockPath, err)
 	}
@@ -535,8 +502,8 @@ func TestLighthouseUIUsesTypeScriptSevenCompatibilityToolchain(t *testing.T) {
 		}
 	}
 
-	const configPath = "internal/lighthouse/ui/tsconfig.json"
-	config, err := templatesFS.ReadFile(configPath)
+	const configPath = "../../lighthouseui/frontend/tsconfig.json"
+	config, err := os.ReadFile(configPath)
 	if err != nil {
 		t.Fatalf("read template %s: %v", configPath, err)
 	}
@@ -608,8 +575,8 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 		{
 			key: project.ComponentEvents,
 			appMarkers: []primitiveTemplateMarker{
-				{path: "wire/app.go.tmpl", token: "func (a *App) Events() *events.Manager"},
-				{path: "app/root_cmd.go.tmpl", token: "MakeEventCmd makecmd.EventCmd"},
+				{path: "wire/app.go.tmpl", token: "func (a *App) Events() *eventbus.Manager"},
+				{path: "app/make_commands.go.tmpl", token: "MakeEventCmd makecmd.EventCmd"},
 				{path: "wire/inject_managers.go.tmpl", token: "func provideEventManager("},
 				{path: "wire/inject_http.go.tmpl", token: "for _, check := range events.ReadinessChecks()"},
 			},
@@ -619,7 +586,6 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 				{path: "internal/metrics/manager.go.tmpl", token: "func (m *Manager) RecordEventPublish"},
 				{path: "internal/metrics/manager.go.tmpl", token: `runtime.CurrentApp().Components.Events && env.GetBool("METRICS_EVENTS_ENABLED", "true")`},
 				{path: "containers/observability/grafana/seed-dashboards.sh.tmpl", token: "goforj-events-overview"},
-				{path: "internal/makecmd/README.md.tmpl", token: "make:event"},
 			},
 			rootEnvironment:  "\nEVENTS_DRIVER=inproc",
 			namedEnvironment: "\nWORKER_EVENTS_DRIVER=inproc",
@@ -652,7 +618,7 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 				{path: "wire/inject_http.go.tmpl", token: "for _, check := range queues.ReadinessChecks()"},
 			},
 			projectMarkers: []primitiveTemplateMarker{
-				{path: "internal/cmd/run_cmd.go.tmpl", token: "jobsRuntime *jobs.Runtime"},
+				{path: "internal/cmd/run_cmd.go.tmpl", token: "jobsRuntime hostedRuntime"},
 				{path: "internal/http/health.go.tmpl", token: "func queueDriver("},
 				{path: "internal/runtime/timeouts.go.tmpl", token: `env.GetDuration("QUEUE_SHUTDOWN_TIMEOUT"`},
 				{path: "internal/runtime/timeouts.go.tmpl", token: "func (s *Timeouts) QueueShutdownTimeout()"},
@@ -664,9 +630,7 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 				{path: "internal/runtime/discovery.go.tmpl", token: "func NormalizeQueueDriver("},
 				{path: "internal/metrics/manager.go.tmpl", token: "func (m *Manager) RecordQueueEvent"},
 				{path: "containers/observability/grafana/seed-dashboards.sh.tmpl", token: "goforj-queue-overview"},
-				{path: "internal/makecmd/README.md.tmpl", token: "make:job"},
 			},
-			disabledBridge:   primitiveTemplateMarker{path: "wire/inject_cmd.go.tmpl", token: "(*jobs.Runtime)(nil)"},
 			rootEnvironment:  "\nQUEUE_DRIVER=workerpool",
 			namedEnvironment: "\nWORKER_QUEUE_DRIVER=workerpool",
 		},
@@ -806,12 +770,11 @@ func testEventCommandProjection(t *testing.T) {
 			assertFormattedGoTemplate(t, "wire/inject_cmd.go.tmpl", wiring)
 			assertTemplateMarker(t, "app/root_cmd.go.tmpl", root, "TestEventPipelineCmd", test.wantRootPipeline)
 			assertTemplateMarker(t, "wire/inject_cmd.go.tmpl", wiring, "cmd.NewTestEventPipelineCmd,", test.wantPipelineProvider)
+			makers := renderSharedTemplate(t, "app/make_commands.go.tmpl", data)
 			for _, marker := range []string{"MakeEventCmd", "MakeSubscriberCmd"} {
-				assertTemplateMarker(t, "app/root_cmd.go.tmpl", root, marker, true)
+				assertTemplateMarker(t, "app/make_commands.go.tmpl", makers, marker, true)
 			}
-			for _, marker := range []string{"makecmd.NewEventCmd,", "makecmd.NewSubscriberCmd,"} {
-				assertTemplateMarker(t, "wire/inject_cmd.go.tmpl", wiring, marker, true)
-			}
+			assertTemplateMarker(t, "wire/inject_cmd.go.tmpl", wiring, ".NewMakeCommands,", true)
 			for _, marker := range []string{"GeneratedEventCommands", "NewGeneratedEventCommands"} {
 				assertTemplateMarker(t, "app/root_cmd.go.tmpl", root, marker, false)
 				assertTemplateMarker(t, "wire/inject_cmd.go.tmpl", wiring, marker, false)
@@ -837,9 +800,9 @@ func testEventSharedExamples(t *testing.T) {
 			Components:        project.Components{Events: true},
 			ProjectComponents: project.Components{Events: true, DemoApp: demoEnabled},
 		}
-		topics := renderSharedTemplate(t, "internal/events/topics.go.tmpl", data)
-		assertFormattedGoTemplate(t, "internal/events/topics.go.tmpl", topics)
-		assertTemplateMarker(t, "internal/events/topics.go.tmpl", topics, "type MonitorDown struct", demoEnabled)
+		topics := renderSharedTemplate(t, "demo/internal/events/topics.go.tmpl", data)
+		assertFormattedGoTemplate(t, "demo/internal/events/topics.go.tmpl", topics)
+		assertTemplateMarker(t, "demo/internal/events/topics.go.tmpl", topics, "type MonitorDown struct", demoEnabled)
 	}
 
 	data := templateRenderConfig{
@@ -847,10 +810,10 @@ func testEventSharedExamples(t *testing.T) {
 		Components:        project.Components{Events: true},
 		ProjectComponents: project.Components{Events: true},
 	}
-	integration := renderSharedTemplate(t, "internal/events/bus_integration_test.go.tmpl", data)
-	assertFormattedGoTemplate(t, "internal/events/bus_integration_test.go.tmpl", integration)
-	assertTemplateMarker(t, "internal/events/bus_integration_test.go.tmpl", integration, "type inprocIntegrationEvent struct", true)
-	assertTemplateMarker(t, "internal/events/bus_integration_test.go.tmpl", integration, "MonitorDown", false)
+	integration := renderSharedTemplate(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", data)
+	assertFormattedGoTemplate(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", integration)
+	assertTemplateMarker(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", integration, "type inprocIntegrationEvent struct", true)
+	assertTemplateMarker(t, "internal/resources/eventbus/bus_integration_test.go.tmpl", integration, "MonitorDown", false)
 }
 
 // testPrimitiveDashboardProjection verifies optional dashboard fragments remain valid JSON in both component states.

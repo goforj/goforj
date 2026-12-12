@@ -11,10 +11,10 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
+	"goforj.dev/version"
 	"gopkg.in/yaml.v3"
 )
 
@@ -551,6 +551,9 @@ func TestNewProjectCreationKeepsWorkInsideTarget(t *testing.T) {
 	config, err := project.LoadProjectConfigAt(target)
 	if err != nil {
 		t.Fatalf("load target config: %v", err)
+	}
+	if config.ResourceLayout != "" {
+		t.Fatalf("new Project saved resource_layout: %q", config.ResourceLayout)
 	}
 	if len(config.Dev.Watches) != 1 || config.Dev.Watches[0].Name != "NPM" {
 		t.Fatalf("target package.json was not used for lifecycle discovery: %#v", config.Dev.Watches)
@@ -1544,6 +1547,7 @@ func TestFinalizeConfigInstallsVueStarterDependencies(t *testing.T) {
 	}
 	app := m.config.Dev.Apps[project.DefaultAppName]
 	wantSPA := conventionalDevSPAConfig("./cmd/app/frontend")
+	wantSPA.Vite = true
 	if spa, ok := app.SPAs[generatedFrontendSPAName]; !ok || !reflect.DeepEqual(spa, wantSPA) {
 		t.Fatalf("generated Vue SPA = %#v, want %#v", spa, wantSPA)
 	}

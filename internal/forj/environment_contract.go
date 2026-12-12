@@ -3,7 +3,7 @@ package forj
 import (
 	"io/fs"
 
-	"github.com/goforj/goforj/internal/envfile"
+	"goforj.dev/internal/envfile"
 )
 
 // WriteEnvironmentExampleAtomic redacts rendered environment contents before publishing the example through an atomic replacement.

@@ -11,8 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedFeatureResourceComposition verifies the optional resource in disabled and complete generated Projects.
@@ -25,13 +26,13 @@ func TestRenderedFeatureResourceComposition(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, marker := range []string{"github.com/goforj/feature", "FEATURE_", "internal/features"} {
+			for _, marker := range []string{"goforj.dev/feature", "FEATURE_", "internal/resources/features"} {
 				if strings.Contains(string(body), marker) {
 					t.Fatalf("disabled feature leaked %s into %s", marker, path)
 				}
 			}
 		}
-		if _, err := os.Stat(filepath.Join(root, "internal/features")); !os.IsNotExist(err) {
+		if _, err := os.Stat(filepath.Join(root, "internal/resources/features")); !os.IsNotExist(err) {
 			t.Fatal("disabled feature generated a package")
 		}
 	})
@@ -57,16 +58,16 @@ func TestCreatedAppFeatureOwnership(t *testing.T) {
     for _,check := range manager.ReadinessChecks() { if err := check.Check(context.Background()); err != nil { t.Fatal(err) } }
 }
 `
-		if err := os.WriteFile(filepath.Join(root, "internal/features/created_app_test.go"), []byte(runtimeTest), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "internal/resources/features/created_app_test.go"), []byte(runtimeTest), 0600); err != nil {
 			t.Fatal(err)
 		}
-		initialize := exec.Command("go", "test", "./internal/features", "-run", "^TestCreatedAppFeatureOwnership$", "-count=1")
+		initialize := exec.Command("go", "test", "./internal/resources/features", "-run", "^TestCreatedAppFeatureOwnership$", "-count=1")
 		initialize.Dir = root
 		initialize.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		if output, err := initialize.CombinedOutput(); err != nil {
 			t.Fatalf("initialize make:app feature resources: %v\n%s", err, output)
 		}
-		if err := os.Remove(filepath.Join(root, "internal/features/created_app_test.go")); err != nil {
+		if err := os.Remove(filepath.Join(root, "internal/resources/features/created_app_test.go")); err != nil {
 			t.Fatal(err)
 		}
 		runFeatureRenderCommand(t, root, "make:app", "reporting", "--remove")
@@ -82,17 +83,17 @@ func TestRemovedAppFeatureOwnership(t *testing.T) {
     defer manager.Close()
 }
 `
-		if err := os.WriteFile(filepath.Join(root, "internal/features/removed_app_test.go"), []byte(removedTest), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(root, "internal/resources/features/removed_app_test.go"), []byte(removedTest), 0600); err != nil {
 			t.Fatal(err)
 		}
-		accessors, err := os.ReadFile(filepath.Join(root, "internal/features/accessors_gen.go"))
+		accessors, err := os.ReadFile(filepath.Join(root, "internal/resources/features/accessors_gen.go"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if strings.Contains(string(accessors), "Only()") {
 			t.Fatal("removed App accessor retained")
 		}
-		initialize = exec.Command("go", "test", "./internal/features", "-run", "^TestRemovedAppFeatureOwnership$", "-count=1")
+		initialize = exec.Command("go", "test", "./internal/resources/features", "-run", "^TestRemovedAppFeatureOwnership$", "-count=1")
 		initialize.Dir = root
 		initialize.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		if output, err := initialize.CombinedOutput(); err != nil {
@@ -146,11 +147,12 @@ func TestRemovedAppFeatureOwnership(t *testing.T) {
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("compile complete feature composition: %v\n%s", err, output)
 		}
-		command = exec.Command("go", "list", "-m", "-json", "github.com/goforj/feature")
+		const featureModule = "goforj.dev/feature"
+		command = exec.Command("go", "list", "-m", "-f", "{{.Version}}{{if .Replace}} (replaced){{end}}", featureModule)
 		command.Dir = root
 		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		output, err := command.CombinedOutput()
-		if err != nil || !strings.Contains(string(output), `"Version": "v0.1.1"`) || strings.Contains(string(output), `"Replace"`) {
+		if err != nil || strings.TrimSpace(string(output)) != coredeps.MustVersionFor(featureModule) {
 			t.Fatalf("feature module resolution: %v\n%s", err, output)
 		}
 	})
@@ -173,7 +175,7 @@ func runFeatureRenderCommand(t *testing.T, root string, args ...string) {
 func featureGeneratedSnapshot(t *testing.T, root string) map[string]string {
 	t.Helper()
 	result := map[string]string{}
-	for _, path := range []string{"internal/features/manager_gen.go", "internal/features/accessors_gen.go"} {
+	for _, path := range []string{"internal/resources/features/manager_gen.go", "internal/resources/features/accessors_gen.go"} {
 		body, err := os.ReadFile(filepath.Join(root, path))
 		if err != nil {
 			t.Fatal(err)

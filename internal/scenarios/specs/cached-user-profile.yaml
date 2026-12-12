@@ -34,7 +34,7 @@ markdown:
     Your App should have cache support enabled. Verify that the default cache manager exists:
 
     ```text
-    internal/caches
+    internal/resources/caches
     ```
   before: |
     `GET /api/v1/users/:id` returns a hard-coded user through a service.
@@ -63,8 +63,8 @@ markdown:
   generated_files:
     intro: "The cache generator updates:"
     files:
-      - internal/caches/accessors_gen.go
-      - internal/caches/manager_gen.go
+      - internal/resources/caches/accessors_gen.go
+      - internal/resources/caches/manager_gen.go
     note: "Do not edit generated cache files by hand."
   manual_check: |
     Run the HTTP server:
@@ -154,7 +154,7 @@ steps:
                 "fmt"
                 "time"
 
-                "github.com/goforj/cache"
+                "goforj.dev/cache"
         )
 
         // profileCacheTTL bounds stale profile data without tying the repository to driver configuration.
@@ -296,9 +296,9 @@ steps:
         import (
       new: |
         import (
-                "github.com/goforj/cache"
+                "goforj.dev/cache"
 
-                "{{module}}/internal/caches"
+                "{{module}}/internal/resources/caches"
 
   - id: add-repository-providers
     title: Add Repository Providers
@@ -352,7 +352,7 @@ steps:
                 "context"
                 "testing"
 
-                "github.com/goforj/cache"
+                "goforj.dev/cache"
         )
 
         // TestCachedUserRepositoryFindsAndCachesUser protects the cache-aside contract without external infrastructure.

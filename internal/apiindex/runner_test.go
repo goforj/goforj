@@ -1,6 +1,7 @@
 package apiindex
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -9,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/web/webindex"
+	"goforj.dev/project"
+	"goforj.dev/web/webindex"
 )
 
 // newTestRunner mirrors the CLI's late-bound App selection without coupling this package back to build.
@@ -65,10 +66,11 @@ func TestRunIndexUsesPersistentAnalysisCachePath(t *testing.T) {
 	runner := newTestRunner()
 	var cachePaths []string
 	var outputPaths []string
-	runner.runCached = func(_ context.Context, options webindex.IndexOptions, cachePath string) (webindex.Manifest, error) {
+	runner.runCached = func(_ context.Context, options webindex.IndexOptions, files webindex.BuildCache) (webindex.BuildResult, error) {
+		cachePath := files.AnalysisPath
 		cachePaths = append(cachePaths, cachePath)
 		outputPaths = append(outputPaths, options.OutPath)
-		return webindex.Manifest{}, nil
+		return webindex.BuildResult{}, nil
 	}
 	for _, candidate := range []string{"candidate-one", "candidate-two"} {
 		input, err := resolvePaths(paths{
@@ -119,9 +121,10 @@ func TestRunIndexSkipsRuntimeDataDir(t *testing.T) {
 	}
 	nodeModuleSource := `package packagefixture
 import (
+	"bytes"
 	"net/http"
 
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 type Controller struct{}
 func (c *Controller) Routes() []any {
@@ -354,9 +357,10 @@ func writeFixture(t *testing.T, root string) {
 		"go.mod": "module example.com/test\n\ngo 1.24\n",
 		"internal/hello/controller.go": `package hello
 import (
+	"bytes"
 	"net/http"
 
-	"github.com/goforj/web"
+	"goforj.dev/web"
 )
 type Controller struct{}
 func (c *Controller) Routes() []any {
@@ -386,7 +390,7 @@ func writeRouteComposition(t *testing.T, root string, appName string) {
 	}
 	source := `package customerportal
 
-import "github.com/goforj/web"
+import "goforj.dev/web"
 
 func ProvideRoutes() []web.RouteGroup {
 	return nil
@@ -593,5 +597,32 @@ func TestExistingRouteCompositionPathRejectsDirectory(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "must be a file") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// TestMatchesFileContent verifies the complete compiler input including the bytes immediately past a buffer boundary.
+func TestMatchesFileContent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "compiler.json")
+	want := bytes.Repeat([]byte("ab"), 32769)
+	if ok, err := matchesFileContent(path, want); ok || err != nil {
+		t.Fatalf("missing compiler input: %v, %v", ok, err)
+	}
+	if err := os.WriteFile(path, want, 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(filepath.Dir(path), "link.json")
+	if err := os.Symlink(path, link); err == nil {
+		if ok, err := matchesFileContent(link, want); ok || err != nil {
+			t.Fatalf("accepted a linked compiler input: %v, %v", ok, err)
+		}
+	}
+	for _, actual := range [][]byte{want, want[:len(want)-1], append(append([]byte(nil), want...), 'x'), []byte("wrong")} {
+		if err := os.WriteFile(path, actual, 0600); err != nil {
+			t.Fatal(err)
+		}
+		ok, err := matchesFileContent(path, want)
+		if err != nil || ok != bytes.Equal(actual, want) {
+			t.Fatalf("compiler input length %d: %v, %v", len(actual), ok, err)
+		}
 	}
 }

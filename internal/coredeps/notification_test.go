@@ -3,13 +3,13 @@ package coredeps
 import (
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestNotificationModulesAreGated pins only enabled notification Projects without increasing Go requirements.
 func TestNotificationModulesAreGated(t *testing.T) {
-	assertModulesGated(t, project.Components{}, project.Components{Notification: true}, []string{"github.com/goforj/notification"})
-	if MustVersionFor("github.com/goforj/notification") != "v0.1.0" {
+	assertModulesGated(t, project.Components{}, project.Components{Notification: true}, []string{"goforj.dev/notification"})
+	if MustVersionFor("goforj.dev/notification") != "v0.2.0" {
 		t.Fatal("notification release pin drifted")
 	}
 }

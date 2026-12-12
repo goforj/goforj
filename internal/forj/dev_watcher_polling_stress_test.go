@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/logger"
 )
 
 const (
@@ -163,13 +163,24 @@ func TestDevWatcherPollingStress(t *testing.T) {
 	if overlapResult.err != nil {
 		t.Fatalf("continuous compile-overlap writes: %v", overlapResult.err)
 	}
-	overlapBuild := blockedBuild + 1
-	waitForDevWatcherChurnBuildLine(t, paths.buildLog, fmt.Sprintf("build-success:%d", overlapBuild))
 	overlapped := waitForDevWatcherChurnState(t, paths.state, func(state devWatcherChurnState) bool {
 		return state.version == overlapResult.version && state.pid != continuous.pid
 	})
-	waitForDevWatcherChurnTaskIdle(t, buildTask)
-	assertDevWatcherPollingBuildCountStable(t, paths.buildLog, overlapBuild)
+	// If polling sees a pause longer than debounce, it can schedule another
+	// build before the writer finishes. Check convergence before counting builds.
+	overlapBuilds := waitForDevWatcherPollingBuildQuiescence(t, buildTask, paths.buildLog)
+	if overlapBuilds <= blockedBuild {
+		t.Fatalf("compile-overlap writes produced %d builds, want a follow-up after build %d", overlapBuilds, blockedBuild)
+	}
+
+	// A poll can see the source disappear before its directory is removed.
+	// Exercise that failed build explicitly before testing root recovery.
+	if err := os.Remove(filepath.Join(watchRoot, "main.go")); err != nil {
+		t.Fatalf("remove polling source: %v", err)
+	}
+	missingSourceBuild := overlapBuilds + 1
+	waitForDevWatcherChurnBuildLine(t, paths.buildLog, fmt.Sprintf("build-failed:%d", missingSourceBuild))
+	waitForDevWatcherChurnHeartbeat(t, paths.state, overlapped)
 
 	if err := os.RemoveAll(watchRoot); err != nil {
 		t.Fatalf("remove polling watch root: %v", err)
@@ -177,7 +188,7 @@ func TestDevWatcherPollingStress(t *testing.T) {
 	waitForDevWatcherPollingHealth(t, engine, devwatch.HealthDegraded)
 	mustWriteDevWatcherPollingSource(t, paths.root, "root-recreated", true)
 	waitForDevWatcherPollingHealth(t, engine, devwatch.HealthHealthy)
-	recreatedBuild := overlapBuild + 1
+	recreatedBuild := missingSourceBuild + 1
 	waitForDevWatcherChurnBuildLine(t, paths.buildLog, fmt.Sprintf("build-success:%d", recreatedBuild))
 	recreated := waitForDevWatcherChurnState(t, paths.state, func(state devWatcherChurnState) bool {
 		return state.version == "root-recreated" && state.pid != overlapped.pid

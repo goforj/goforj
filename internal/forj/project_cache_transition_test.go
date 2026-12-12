@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestNamedAppCacheTransitionFollowsProjectLocalImports verifies provider dependencies cannot hide behind shared package boundaries.
@@ -34,7 +34,7 @@ func NewService(dependency *platform.Dependency) *Service { return &Service{} }
 type Service struct{}
 `)
 	cacheOwnerPath := filepath.Join("internal", "platform", "dependency.go")
-	writePrimitiveRendererFile(t, cacheOwnerPath, "package platform\n\nimport `example.test/cache-graph/internal/caches`\n\ntype Dependency struct { Manager *caches.Manager }\n")
+	writePrimitiveRendererFile(t, cacheOwnerPath, "package platform\n\nimport `example.test/cache-graph/internal/resources/caches`\n\ntype Dependency struct { Manager *caches.Manager }\n")
 
 	err := projectRendererForTest(t, config).validateCacheRenderTransition(project.ProjectComponents(config))
 	if err == nil || !strings.Contains(err.Error(), cacheOwnerPath) {
@@ -65,7 +65,7 @@ var workerService = workers.NewService
 
 package wire
 
-import "example.test/cache-graph/internal/caches"
+import "example.test/cache-graph/internal/resources/caches"
 
 var generatedManager *caches.Manager
 `)
@@ -83,7 +83,7 @@ var reportService = reports.NewService
 `)
 	writePrimitiveRendererFile(t, filepath.Join("internal", "reports", "service.go"), `package reports
 
-import "example.test/cache-graph/internal/caches"
+import "example.test/cache-graph/internal/resources/caches"
 
 func NewService(manager *caches.Manager) *Service { return &Service{} }
 
@@ -117,7 +117,7 @@ var workerService = reporting.NewService
 	cacheOwnerPath := filepath.Join(reporting.AppDir, "service.go")
 	writePrimitiveRendererFile(t, cacheOwnerPath, `package reportingapp
 
-import "example.test/cache-graph/internal/caches"
+import "example.test/cache-graph/internal/resources/caches"
 
 func NewService(manager *caches.Manager) *Service { return &Service{} }
 

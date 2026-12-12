@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/goforj/storage/driver/localstorage"
+	"goforj.dev/storage/driver/localstorage"
 )
 
 // scopedStorageContract restricts fixture discovery to the configured local disk.

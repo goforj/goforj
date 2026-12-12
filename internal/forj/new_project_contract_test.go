@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/konghelp"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/cli/help"
+	"goforj.dev/project"
 )
 
 // TestProjectCreationSchemaUsesCanonicalCatalogs keeps terminal and graphical choices aligned.
@@ -37,7 +37,7 @@ func TestProjectCreationSchemaUsesCanonicalCatalogs(t *testing.T) {
 				t.Fatal("help format catalogs differ")
 			}
 			for _, option := range field.Options {
-				if option.Preview == "" || option.Preview != konghelp.Preview(option.Value) {
+				if option.Preview == "" || option.Preview != help.Preview(option.Value) {
 					t.Fatalf("help format %s does not expose its actual formatter preview", option.Value)
 				}
 			}

@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // Key identifies one built-in developer service independently from the infrastructure it provides.

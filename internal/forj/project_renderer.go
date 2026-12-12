@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,24 +19,27 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
 	"charm.land/lipgloss/v2"
-	"github.com/goforj/console"
-	"github.com/goforj/crypt"
-	"github.com/goforj/goforj/internal/commanddiag"
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/devservices"
-	"github.com/goforj/goforj/internal/envcontract"
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/forj/atlas"
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/templates"
+	"goforj.dev/console"
+	"goforj.dev/crypt"
+	"goforj.dev/internal/commanddiag"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/devservices"
+	"goforj.dev/internal/envcontract"
+	"goforj.dev/internal/envfile"
+
+	"goforj.dev/internal/atlas/install"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
+	"goforj.dev/schema/migrationfile"
+	"goforj.dev/templates"
+	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 	"gopkg.in/yaml.v3"
 )
@@ -84,6 +88,7 @@ func (e *wireGenerateError) Unwrap() error {
 type ComponentRenderInput struct {
 	components         project.Components
 	renderAll          bool
+	skipWire           bool
 	initializeProject  bool
 	root               string
 	resourcePlan       project.ResourcePlan
@@ -103,6 +108,7 @@ type resourceRenderState struct {
 
 // wireTool keeps Wire discovery and replacement scoped to one renderer invocation owner.
 type wireTool struct {
+	env      []string
 	mu       sync.Mutex
 	resolved bool
 	path     string
@@ -149,6 +155,7 @@ type ProjectRenderer struct {
 	wire                    wireTool
 	removeLegacyQueueDriver bool
 	writeEnvironmentFile    func(string, []byte, fs.FileMode) error
+	configureModule         func(*ProjectRenderer) error
 	tidyModule              func(*ProjectRenderer) error
 	generateWire            func(*ProjectRenderer) error
 	inspection              *frameworkRenderInventory
@@ -196,6 +203,11 @@ type templateRenderConfig struct {
 	Resources                   resourceRenderValues
 	HelpFormatterFunc           string
 	HelpCommandFunc             string
+	LocalKongHelp               bool
+	HelpImportAlias             string
+	LegacyTestHTTPClient        bool
+	CustomLighthouseDashboard   bool
+	Fingerprint                 databaseFingerprintRenderValues
 	App                         project.App
 	AppEnvPrefix                string
 	AppPackageName              string
@@ -206,6 +218,14 @@ type templateRenderConfig struct {
 	RuntimeApps                 []runtimeAppMetadata
 	LegacyEventPipelineField    bool
 	LegacyEventPipelineProvider bool
+}
+
+// databaseFingerprintRenderValues keeps shared selectors explicit while preserving owner helper calls.
+type databaseFingerprintRenderValues struct {
+	Package      string
+	LocalSQL     bool
+	LocalLabel   bool
+	LocalInspect bool
 }
 
 type runtimeAppMetadata struct {
@@ -337,6 +357,7 @@ func NewProjectRenderer(logger *logger.AppLogger) *ProjectRenderer {
 		stats:                &renderStats{},
 		writeEnvironmentFile: writeFileAtomically,
 	}
+	renderer.configureModule = (*ProjectRenderer).applyModuleReplaces
 	renderer.tidyModule = (*ProjectRenderer).goModTidy
 	renderer.generateWire = (*ProjectRenderer).runWireGenerate
 	return renderer
@@ -354,6 +375,12 @@ func (p *ProjectRenderer) beginRenderInvocation(root string) error {
 		}
 	}
 	if err := envcontract.ValidateMigration(workspace.root); err != nil {
+		return err
+	}
+	if _, err := workspace.hasLocalKongHelp(); err != nil {
+		return fmt.Errorf("inspect local CLI help: %w", err)
+	}
+	if err := workspace.inspectLighthouseLayout(); err != nil {
 		return err
 	}
 	p.workspace = workspace
@@ -387,13 +414,37 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		p.config = cfg
 		p.removeLegacyQueueDriver = cfg.Render.HasLegacyQueueDriver()
 	} else {
-		p.config = &project.Config{
-			Render: project.RenderConfig{Components: input.components},
+		cfg, err := p.workspace.loadProjectConfig()
+		if err != nil && !os.IsNotExist(err) {
+			return err
 		}
+		if cfg == nil {
+			cfg = &project.Config{}
+		}
+		cfg.Render.Components = input.components
+		p.config = cfg
 	}
 	if input.renderAll {
 		if err := p.prepareExample(&input); err != nil {
 			return err
+		}
+		discovery, err := p.workspace.discoverApps()
+		if err != nil {
+			return fmt.Errorf("discover Apps for render: %w", p.workspace.logicalError(err))
+		}
+		p.workspace.discovery = &discovery
+		if err := p.validateAppComposition(p.workspace.runtimeApps(p.config)); err != nil {
+			return err
+		}
+	}
+	var legacyMakers []string
+	if p.inspection == nil {
+		files, err := inspectLegacyMakers(p.workspace.root, p.config.GoModuleName)
+		if err != nil {
+			return err
+		}
+		if input.renderAll && !input.skipWire {
+			legacyMakers = files
 		}
 	}
 	configuredComponents := p.config.Render.Components
@@ -428,6 +479,11 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	}
 	if err := p.validateCacheRenderTransition(projectComponents); err != nil {
 		return err
+	}
+	if input.renderAll {
+		if err := p.validateAppTestkitDestinations(p.workspace.runtimeApps(p.config)); err != nil {
+			return err
+		}
 	}
 	if err := p.prepareResourceRenderState(input, projectComponents); err != nil {
 		return err
@@ -519,7 +575,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 						return err
 					}
 				}
-				for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+				for _, app := range p.workspace.runtimeApps(p.config) {
 					if appRenderComponents(p.config, app).Cache {
 						continue
 					}
@@ -556,18 +612,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Core Components Rendering",
 			enabled: input.renderAll,
 			templates: []string{
-				"internal/makecmd/editor.go.tmpl",
-				"internal/makecmd/env_section_editor.go.tmpl",
-				"internal/makecmd/generator_helpers.go.tmpl",
-				"internal/makecmd/generator_helpers_test.go.tmpl",
-				"internal/makecmd/help.go.tmpl",
-				"internal/makecmd/resource_maker.go.tmpl",
-				"internal/makecmd/command_names.go.tmpl",
-				"internal/makecmd/make_command_cmd.go.tmpl",
-				"internal/makecmd/make_command_cmd_test.go.tmpl",
-				"internal/makecmd/README.md.tmpl",
-				"internal/makecmd/make_migration_cmd.go.tmpl",
-				"internal/makecmd/make_migration_cmd_test.go.tmpl",
 				"internal/runtime/lifecycle.go.tmpl",
 				"internal/runtime/lifecycle_test.go.tmpl",
 				"internal/runtime/runtime.go.tmpl",
@@ -600,14 +644,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/monitoring/poll_cmd.go.tmpl",
 				"internal/monitoring/push_trigger_cmd.go.tmpl",
 				"internal/monitoring/test_poll_loop_cmd.go.tmpl",
-				"internal/konghelp/help_doc.go.tmpl",
-				"internal/konghelp/help.go.tmpl",
-				"internal/konghelp/help_framework.go.tmpl",
-				"internal/konghelp/help_external.go.tmpl",
-				"internal/konghelp/help_guided.go.tmpl",
-				"internal/konghelp/help_render.go.tmpl",
-				"internal/konghelp/help_parse_error.go.tmpl",
-				"internal/konghelp/help_preview.go.tmpl",
 				"internal/cmd/default_launch.go.tmpl",
 				"internal/cmd/default_launch_test.go.tmpl",
 				"internal/cmd/env_defaults.go.tmpl",
@@ -639,21 +675,18 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/inspects/store_test.go.tmpl",
 				"internal/inspects/manager_test.go.tmpl",
 				"internal/inspects/manager_bench_test.go.tmpl",
-				"internal/lighthouse/project_config_patch.go.tmpl",
 			},
 			renderOnceTemplates: []string{
 				".gitignore.tmpl",
 				".db-relationships.yaml.tmpl",
 			},
-			raw: []string{
-				"internal/makecmd/make_command.tmpl",
-			},
+			raw: []string{},
 		},
 		{
 			title:   "Cache Components Rendering",
 			enabled: projectComponents.Cache,
 			templates: []string{
-				"internal/caches/README.md.tmpl",
+				"internal/resources/caches/README.md.tmpl",
 				"internal/observability/cache_observer.go.tmpl",
 				"internal/observability/cache_observer_test.go.tmpl",
 				"internal/cmd/cache_shell_cmd.go.tmpl",
@@ -672,39 +705,31 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Events Components Rendering",
 			enabled: projectComponents.Events,
 			templates: []string{
-				"internal/events/event.go.tmpl",
-				"internal/events/topics.go.tmpl",
-				"internal/events/bus_transport.go.tmpl",
-				"internal/events/bus_integration_test.go.tmpl",
-				"internal/events/README.md.tmpl",
-				"internal/makecmd/make_event_cmd.go.tmpl",
-				"internal/makecmd/make_event_cmd_test.go.tmpl",
-				"internal/makecmd/make_subscriber_cmd.go.tmpl",
-				"internal/makecmd/make_subscriber_cmd_test.go.tmpl",
+				"internal/resources/eventbus/event.go.tmpl",
+				"internal/resources/eventbus/bus_transport.go.tmpl",
+				"internal/resources/eventbus/bus_integration_test.go.tmpl",
+				"internal/resources/eventbus/README.md.tmpl",
 				"internal/observability/event_observer.go.tmpl",
 				"internal/observability/event_observer_test.go.tmpl",
 				"internal/observability/async_trace_test.go.tmpl",
 				"internal/cmd/test_event_pipeline_cmd.go.tmpl",
 			},
-			raw: []string{
-				"internal/makecmd/event.tmpl",
-				"internal/makecmd/subscriber.tmpl",
-			},
+			raw: []string{},
 		},
 		{
 			title: "Search Components Rendering", enabled: projectComponents.Search,
-			templates: []string{"internal/searches/README.md.tmpl"},
+			templates: []string{"internal/resources/searches/README.md.tmpl"},
 		},
 		{
 			title:     "Feature Components Rendering",
 			enabled:   projectComponents.Feature,
-			templates: []string{"internal/features/README.md.tmpl"},
+			templates: []string{"internal/resources/features/README.md.tmpl"},
 		},
 		{
 			title:   "Storage Components Rendering",
 			enabled: projectComponents.Storage,
 			templates: []string{
-				"internal/storages/README.md.tmpl",
+				"internal/resources/storages/README.md.tmpl",
 				"internal/observability/storage_observer.go.tmpl",
 				"internal/observability/storage_observer_test.go.tmpl",
 			},
@@ -749,33 +774,15 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			},
 		},
 		{
-			title:   "Dev Console Components Rendering",
-			enabled: projectComponents.HasRuntime(),
-			templates: []string{
-				"internal/lighthouse/agent.go.tmpl",
-				"internal/lighthouse/cli.go.tmpl",
-				"internal/lighthouse/conn.go.tmpl",
-				"internal/lighthouse/conn_test.go.tmpl",
-				"internal/lighthouse/enable.go.tmpl",
-				"internal/lighthouse/hub.go.tmpl",
-				"internal/lighthouse/hub_test.go.tmpl",
-				"internal/lighthouse/inspects.go.tmpl",
-				"internal/lighthouse/inspects_test.go.tmpl",
-				"internal/lighthouse/log_hook.go.tmpl",
-				"internal/lighthouse/protocol.go.tmpl",
-				"internal/lighthouse/server.go.tmpl",
-				"internal/lighthouse/editor.go.tmpl",
-				"internal/lighthouse/ui.go.tmpl",
-			},
-			raw: []string{
-				"internal/lighthouse/ui/dist",
-			},
+			title:     "Lighthouse App bindings",
+			enabled:   projectComponents.HasRuntime(),
+			templates: []string{"internal/inspects/lighthouse.go.tmpl", "internal/logger/lighthouse.go.tmpl"},
 		},
 		{
 			title:   "Web API Components Rendering",
 			enabled: projectComponents.WebAPI || projectComponents.WebUI,
 			templates: []string{
-				"internal/http/lighthouse.go.tmpl",
+				"internal/http/lighthouse_mount.go.tmpl",
 				"internal/http/maintenance.go.tmpl",
 				"internal/http/maintenance_test.go.tmpl",
 				"internal/http/README.md.tmpl",
@@ -798,8 +805,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/http/spa.go.tmpl",
 				"internal/http/types.go.tmpl",
 				"internal/hello/controller.go.tmpl",
-				"internal/makecmd/make_controller_cmd.go.tmpl",
-				"internal/makecmd/make_controller_cmd_test.go.tmpl",
 			},
 			action: func() error {
 				if input.renderAll {
@@ -916,19 +921,19 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				return p.writeTemplates(templates)
 			},
 		},
-		{title: "Notification Components Rendering", enabled: projectComponents.Notification, templates: []string{"internal/notifications/README.md.tmpl"}},
+		{title: "Notification Components Rendering", enabled: projectComponents.Notification, templates: []string{"internal/resources/notifications/README.md.tmpl"}},
 		{
 			title:   "Mail Components Rendering",
 			enabled: projectComponents.Mail,
 			templates: []string{
-				"internal/mail/README.md.tmpl",
+				"internal/resources/mail/README.md.tmpl",
 			},
 		},
 		{
 			title:   "Auth Components Rendering",
 			enabled: projectComponents.Auth && projectComponents.HasDatabase(),
 			templates: []string{
-				"internal/mail/auth_delivery.go.tmpl",
+				"internal/auth/mail_delivery.go.tmpl",
 				"internal/auth/README.md.tmpl",
 				"internal/auth/controller.go.tmpl",
 				"internal/auth/delivery.go.tmpl",
@@ -957,38 +962,13 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 						return err
 					}
 				}
-				return p.writeTemplateMappingsOnce([]templateMapping{
-					mapTemplate("migrations/2026_04_09_000001_auth_users.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000001_auth_users.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000002_auth_sessions.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000003_auth_password_resets.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000004_auth_login_attempts.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000005_auth_email_verifications.sqlite.down.sql.tmpl"),
-				})
+				return p.seedTypedMigrations(
+					"migrations/builtin/2026_04_09_000001_auth_users.go",
+					"migrations/builtin/2026_04_09_000002_auth_sessions.go",
+					"migrations/builtin/2026_04_09_000003_auth_password_resets.go",
+					"migrations/builtin/2026_04_09_000004_auth_login_attempts.go",
+					"migrations/builtin/2026_04_09_000005_auth_email_verifications.go",
+				)
 			},
 		},
 		{
@@ -1005,20 +985,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/auth/oauth_state.go.tmpl",
 			},
 			action: func() error {
-				return p.writeTemplateMappingsOnce([]templateMapping{
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000006_auth_identities.sqlite.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.mysql.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.mysql.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.postgres.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.postgres.down.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.sqlite.up.sql.tmpl"),
-					mapTemplate("migrations/2026_04_09_000007_auth_oauth_states.sqlite.down.sql.tmpl"),
-				})
+				return p.seedTypedMigrations(
+					"migrations/builtin/2026_04_09_000006_auth_identities.go",
+					"migrations/builtin/2026_04_09_000007_auth_oauth_states.go",
+				)
 			},
 		},
 		{
@@ -1031,12 +1001,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 
 				includeDemoInternal := func(tmpl string) bool {
 					if p.config.Render.Components.Jobs {
-						return !strings.HasPrefix(filepath.ToSlash(tmpl), "demo/internal/migrations/")
+						return true
 					}
 					s := filepath.ToSlash(tmpl)
-					if strings.HasPrefix(s, "demo/internal/migrations/") {
-						return false
-					}
 					if strings.HasPrefix(s, "demo/internal/alerts/") {
 						return false
 					}
@@ -1051,10 +1018,25 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				if err := p.writeTemplatesUnder("demo/internal", "internal", includeDemoInternal); err != nil {
 					return err
 				}
-				if err := p.writeTemplatesUnder("demo/internal/migrations", "migrations", nil); err != nil {
-					return err
-				}
-				return nil
+				return p.seedTypedMigrations(
+					"migrations/builtin/2026_02_06_000001_monitors_table.go",
+					"migrations/builtin/2026_02_06_000002_monitor_checks_table.go",
+					"migrations/builtin/2026_02_06_000003_incidents_table.go",
+					"migrations/builtin/2026_02_06_000004_seed_monitors.go",
+					"migrations/builtin/2026_02_09_000005_stable_defaults.go",
+					"migrations/builtin/2026_02_10_000006_enable_push_monitor.go",
+					"migrations/builtin/2026_02_10_000007_monitor_target_columns.go",
+					"migrations/builtin/2026_02_10_000008_app_settings_table.go",
+					"migrations/builtin/2026_02_10_000009_notification_channels_table.go",
+					"migrations/builtin/2026_02_11_000010_monitor_notification_channels.go",
+					"migrations/builtin/2026_02_11_000011_notification_channel_uniqueness.go",
+					"migrations/builtin/2026_02_11_000012_monitor_alert_policy_columns.go",
+					"migrations/builtin/2026_02_11_000013_incident_open_uniqueness.go",
+					"migrations/builtin/2026_02_11_000014_alert_dispatch_events.go",
+					"migrations/builtin/2026_02_11_000015_monitor_check_rollups.go",
+					"migrations/builtin/2026_02_11_000016_monitor_timeout_sanity.go",
+					"migrations/builtin/2026_04_08_000017_monitor_maintenance_windows_.go",
+				)
 			},
 		},
 		{
@@ -1066,25 +1048,17 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Database Components Rendering",
 			enabled: projectComponents.HasDatabase(),
 			templates: append([]string{
-				"internal/database/connections.go.tmpl",
-				"internal/database/fingerprinting.go.tmpl",
-				"internal/database/gorm_log_writer.go.tmpl",
-				"internal/database/connections_test.go.tmpl",
-				"internal/database/fingerprinting_test.go.tmpl",
+				"internal/resources/database/connections.go.tmpl",
+				"internal/resources/database/gorm_log_writer.go.tmpl",
+				"internal/resources/database/connections_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",
 				"internal/cmd/db_shell_cmd_test.go.tmpl",
-				"internal/makecmd/make_model_cmd.go.tmpl",
-				"internal/makecmd/make_model_mysql_integration_test.go.tmpl",
-				"internal/makecmd/make_model_postgres_integration_test.go.tmpl",
-				"internal/makecmd/make_model_sqlite_integration_test.go.tmpl",
-				"internal/makecmd/repository_wire_test.go.tmpl",
 			}, func() []string {
 				if projectComponents.Metrics {
-					return []string{"internal/database/metrics_logger.go.tmpl"}
+					return []string{"internal/resources/database/metrics_logger.go.tmpl"}
 				}
 				return nil
 			}()...),
-			raw: []string{"internal/makecmd/model.tmpl"},
 			action: func() error {
 				if !input.renderAll {
 					if err := p.writeTemplateMappings([]templateMapping{
@@ -1113,15 +1087,12 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			title:   "Scheduler Components Rendering",
 			enabled: projectComponents.Scheduler,
 			templates: []string{
-				"internal/schedules/lighthouse.go.tmpl",
 				"internal/schedules/runtime.go.tmpl",
 				"internal/schedules/scheduler.go.tmpl",
 				"internal/schedules/scheduler_test.go.tmpl",
 				"internal/schedules/app_schedules.go.tmpl",
 				"internal/schedules/cmd.go.tmpl",
 				"internal/schedules/registration.go.tmpl",
-				"internal/makecmd/make_schedule_cmd.go.tmpl",
-				"internal/makecmd/make_schedule_cmd_test.go.tmpl",
 			},
 			action: func() error {
 				if input.renderAll {
@@ -1136,24 +1107,14 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 					mapTemplateTo("wire/inject_schedules_app.go.tmpl", "app/wire/inject_schedules_app.go"),
 				})
 			},
-			raw: []string{"internal/makecmd/schedule.tmpl"},
 		},
 		{
 			title:   "Job Components Rendering",
 			enabled: projectComponents.Jobs,
 			templates: []string{
-				"internal/queues/README.md.tmpl",
+				"internal/resources/queues/README.md.tmpl",
 				"internal/jobs/example_hello_job.go.tmpl",
 				"internal/jobs/example_hello_job_cmd.go.tmpl",
-				"internal/jobs/benchmark_run_cmd.go.tmpl",
-				"internal/jobs/benchmark_system.go.tmpl",
-				"internal/makecmd/make_job_cmd.go.tmpl",
-				"internal/makecmd/make_job_cmd_test.go.tmpl",
-				"internal/makecmd/make_queue_cmd.go.tmpl",
-				"internal/makecmd/make_queue_cmd_test.go.tmpl",
-				"internal/jobs/lighthouse.go.tmpl",
-				"internal/jobs/lighthouse_benchmark.go.tmpl",
-				"internal/jobs/lighthouse_queue.go.tmpl",
 				"internal/jobs/runtime.go.tmpl",
 				"internal/jobs/worker.go.tmpl",
 				ingressJobTemplate,
@@ -1163,7 +1124,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/observability/queue_observer.go.tmpl",
 				"internal/observability/queue_observer_test.go.tmpl",
 			},
-			raw: []string{"internal/makecmd/job.tmpl"},
 			action: func() error {
 				if input.renderAll {
 					return nil
@@ -1222,8 +1182,14 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		return nil
 	}
 
+	if projectComponents.HasDatabase() {
+		if err := migrationfile.Sync(filepath.Join(p.workspace.root, "migrations"), p.config.GoModuleName); err != nil {
+			return err
+		}
+	}
+
 	// Run go mod tidy to ensure all dependencies are downloaded
-	if err := p.timeRenderStage("applyModuleReplaces", p.applyModuleReplaces); err != nil {
+	if err := p.timeRenderStage("applyModuleReplaces", func() error { return p.configureModule(p) }); err != nil {
 		return fmt.Errorf("apply module replaces: %w", err)
 	}
 
@@ -1254,13 +1220,19 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	}
 
 	// Run wire install + generate to make main runnable immediately.
-	if err := p.timeRenderStage("runWireGenerate", func() error { return p.generateWire(p) }); err != nil {
-		return fmt.Errorf("wire generate: %w", err)
+	if !input.skipWire {
+		if err := p.timeRenderStage("runWireGenerate", func() error { return p.generateWire(p) }); err != nil {
+			return fmt.Errorf("wire generate: %w", err)
+		}
 	}
 	if input.renderAll {
-		if _, err := atlas.ReconcileAgentGuidance(p.workspace.root, p.config.Render.AgentGuidance); err != nil {
+		if _, err := install.ReconcileAgentGuidance(p.workspace.root, p.config.Render.AgentGuidance); err != nil {
 			return fmt.Errorf("reconcile agent guidance: %w", err)
 		}
+	}
+
+	if err := removeUnusedLegacyMakers(p.workspace.root, p.config.GoModuleName, legacyMakers); err != nil {
+		return err
 	}
 
 	p.printRenderDetails()
@@ -1302,6 +1274,11 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	cfg, err := p.workspace.loadProjectConfig()
 	if err != nil {
 		return err
+	}
+	if p.inspection == nil {
+		if _, err := inspectLegacyMakers(p.workspace.root, cfg.GoModuleName); err != nil {
+			return err
+		}
 	}
 	p.config = cfg
 	normalizeRenderComponents(&p.config.Render)
@@ -1374,6 +1351,21 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		appConfigChanged = true
 		p.setAppDevRun(app.Name, opts.DevRunCommand)
 	}
+	upgradeFramework, err := p.requiresFrameworkUpgrade()
+	if err != nil {
+		return err
+	}
+	fullRender := projectCapabilitiesChanged || upgradeFramework
+	launchers := []project.App{app}
+	if fullRender {
+		launchers = p.workspace.runtimeApps(p.config, app)
+	}
+	if err := p.validateAppComposition(launchers); err != nil {
+		return err
+	}
+	if err := p.validateAppTestkitDestinations(launchers); err != nil {
+		return err
+	}
 	components := project.ProjectComponents(p.config)
 	if err := p.validateIngressDestinations(components); err != nil {
 		return err
@@ -1399,11 +1391,9 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		}
 	}
 
-	if projectCapabilitiesChanged {
-		// A new App has no conventional files for the full renderer to discover yet, so this reconciles shared capabilities while the App-specific render below materializes its graph.
-		if err := p.Render(ComponentRenderInput{renderAll: true, root: p.workspace.root}); err != nil {
-			return err
-		}
+	if fullRender {
+		// Shared type changes need both the framework module and database accessors before Wire runs.
+		return p.Render(ComponentRenderInput{renderAll: true, root: p.workspace.root, skipWire: opts.SkipWire})
 	}
 	if err := p.writeTemplates(ingressTemplates(components)); err != nil {
 		return err
@@ -1411,7 +1401,7 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	if err := p.renderApp(app); err != nil {
 		return err
 	}
-	if appConfigChanged && !projectCapabilitiesChanged {
+	if appConfigChanged {
 		// App ownership changes even when adding an App leaves the project capability union unchanged.
 		if _, err := p.runGenerateAppResources(); err != nil {
 			return err
@@ -1425,11 +1415,6 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	}); err != nil {
 		return err
 	}
-	if p.projectRenderComponents().HasDatabase() {
-		if err := p.expandDefaultMigrationsForNamedApps(); err != nil {
-			return err
-		}
-	}
 	if !opts.SkipWire {
 		if appRenderStarterKit(p.config, app) == project.StarterKitTemplHTMX {
 			if err := p.runTemplGenerate(); err != nil {
@@ -1441,6 +1426,28 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		}
 	}
 	return nil
+}
+
+// requiresFrameworkUpgrade refreshes dependency selections and legacy maker registrations before wiring new Apps.
+func (p *ProjectRenderer) requiresFrameworkUpgrade() (bool, error) {
+	// A Project may have updated its dependency (or replaced it locally) while its generated registration still uses local makers.
+	source, err := p.workspace.readFile("app", "root_cmd.go")
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	if bytes.Contains(source, []byte(strconv.Quote(p.config.GoModuleName+"/internal/makecmd"))) {
+		return true, nil
+	}
+	path := p.workspace.path("go.mod")
+	_, err = os.Stat(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, p.workspace.logicalError(err)
+	}
+	pending, _, err := coreModulesNeedingSync(path, []string{"goforj.dev@" + coredeps.FrameworkModuleMinimum})
+	return len(pending) != 0, p.workspace.logicalError(err)
 }
 
 // RemoveApp removes conventional app-owned files and refreshes generated app metadata.
@@ -1466,6 +1473,20 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 		return makeapp.RemoveResult{}, err
 	}
 	p.config = cfg
+	discovery, err := projectlayout.Discover(p.workspace.discoveryRoot())
+	if err != nil {
+		return makeapp.RemoveResult{}, err
+	}
+	if !slices.ContainsFunc(discovery.RuntimeApps(cfg), func(known project.App) bool { return known.Name == app.Name }) {
+		return makeapp.RemoveResult{}, nil
+	}
+	if err := p.validateAppLaunchers([]project.App{app}); err != nil {
+		return makeapp.RemoveResult{}, err
+	}
+	embed, err := projectlayout.InspectOpenAPIEmbed(p.workspace.path(), app)
+	if err != nil {
+		return makeapp.RemoveResult{}, p.workspace.logicalError(err)
+	}
 	beforeProjectComponents := project.ProjectComponents(p.config)
 	if err := p.validateRemoveAppTransition(app); err != nil {
 		return makeapp.RemoveResult{}, err
@@ -1483,6 +1504,15 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 		return makeapp.RemoveResult{}, err
 	}
 	p.config = &candidate
+	if beforeProjectComponents.Cache && !afterProjectComponents.Cache {
+		remaining := slices.DeleteFunc(discovery.RuntimeApps(&candidate), func(known project.App) bool { return known.Name == app.Name })
+		if err := p.validateAppComposition(remaining); err != nil {
+			return makeapp.RemoveResult{}, err
+		}
+		if err := p.validateAppTestkitDestinations(remaining); err != nil {
+			return makeapp.RemoveResult{}, err
+		}
+	}
 
 	var result makeapp.RemoveResult
 	for _, path := range []string{
@@ -1497,10 +1527,11 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 			result.Removed = append(result.Removed, path)
 		}
 	}
-	for _, path := range []string{
-		projectlayout.Entrypoint(".", app),
-		projectlayout.RuntimeBinary(".", app),
-	} {
+	commandFiles := []string{projectlayout.Entrypoint(".", app), projectlayout.RuntimeBinary(".", app)}
+	if embed.Generated {
+		commandFiles = append(commandFiles, embed.Document, embed.Declaration)
+	}
+	for _, path := range commandFiles {
 		removed, err := p.workspace.removeFileIfExists(path)
 		if err != nil {
 			return result, err
@@ -1509,6 +1540,11 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 			result.Removed = append(result.Removed, path)
 		}
 	}
+	removedTestkit, err := p.removeAppTestkit(app)
+	if err != nil {
+		return result, err
+	}
+	result.Removed = append(result.Removed, removedTestkit...)
 
 	cmdDir := projectlayout.CommandDir(".", app)
 	removed, err := p.workspace.removeEmptyDir(cmdDir)
@@ -1572,7 +1608,7 @@ func (p *ProjectRenderer) appRemovalResourceSettingPredicate(app project.App, ca
 	afterProjectComponents := project.ProjectComponents(candidate)
 	removedPrefix := project.AppEnvironmentPrefix(app.Name)
 	knownAppNames := []string{app.Name}
-	for _, knownApp := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, knownApp := range p.workspace.runtimeApps(p.config) {
 		knownAppNames = append(knownAppNames, knownApp.Name)
 	}
 	removedComponents := appRenderComponents(p.config, app)
@@ -1621,7 +1657,7 @@ func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
 		residues []string
 	}{
 		{name: "Events", removed: before.Events && !after.Events, residues: projectEventsResiduePaths()},
-		{name: "Feature", removed: before.Feature && !after.Feature, residues: []string{filepath.Join("internal", "features")}},
+		{name: "Feature", removed: before.Feature && !after.Feature, residues: []string{filepath.FromSlash(project.ResourcePackagePath("features"))}},
 		{name: "Storage", removed: before.Storage && !after.Storage, residues: projectStorageResiduePaths()},
 	}
 	for _, check := range checks {
@@ -2287,7 +2323,7 @@ func isEnvSectionHeader(line string, appName string) bool {
 	if !strings.HasPrefix(trimmed, "#") {
 		return false
 	}
-	title := str.Of(trimmed).TrimPrefix("#").Trim().String()
+	title := str.Of(trimmed).TrimPrefix("#").TrimSpace().String()
 	return strings.EqualFold(title, envSectionTitle(appName)) || strings.EqualFold(title, appName)
 }
 
@@ -2388,14 +2424,14 @@ func appendDriver(value string, driver string) []string {
 	seen := map[string]bool{}
 	var out []string
 	for _, part := range strings.Split(value, ",") {
-		normalized := str.Of(part).Trim().ToLower().String()
+		normalized := str.Of(part).TrimSpace().ToLower().String()
 		if normalized == "" || seen[normalized] {
 			continue
 		}
 		seen[normalized] = true
 		out = append(out, normalized)
 	}
-	driver = str.Of(driver).Trim().ToLower().String()
+	driver = str.Of(driver).TrimSpace().ToLower().String()
 	if driver != "" && !seen[driver] {
 		out = append(out, driver)
 	}
@@ -2496,7 +2532,7 @@ func (p *ProjectRenderer) syncProjectConfigForRender(configuredComponents projec
 	}
 	changed := p.config.Render.Example != ""
 	if !p.config.Render.HasAgentGuidance() {
-		guidance, err := atlas.InferAgentGuidance(p.workspace.root)
+		guidance, err := install.InferAgentGuidance(p.workspace.root)
 		if err != nil {
 			return err
 		}
@@ -2760,9 +2796,9 @@ func removeLegacyInitialBuildTask(tasks *[]project.DevTask) bool {
 	return removed
 }
 
-// renderNamedApps renders every non-default app discovered from conventional project layout.
+// renderNamedApps renders the configured and discovered named Apps.
 func (p *ProjectRenderer) renderNamedApps() error {
-	apps := projectlayout.DiscoveredNamedApps(p.workspace.discoveryRoot())
+	apps := p.workspace.runtimeApps(p.config)[1:]
 	if len(apps) == 1 {
 		app := apps[0]
 		if err := p.renderApp(app); err != nil {
@@ -2793,122 +2829,7 @@ func (p *ProjectRenderer) renderNamedApps() error {
 			}
 		}
 	}
-	if len(apps) > 0 && p.projectRenderComponents().HasDatabase() {
-		if err := p.expandDefaultMigrationsForNamedApps(); err != nil {
-			return err
-		}
-	}
 	return nil
-}
-
-// expandDefaultMigrationsForNamedApps moves single-app migration streams into the explicit default app layout.
-func (p *ProjectRenderer) expandDefaultMigrationsForNamedApps() error {
-	root := "migrations"
-	entries, err := p.workspace.readDir(root)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil
-		}
-		return err
-	}
-
-	for _, entry := range entries {
-		name := entry.Name()
-		source := filepath.Join(root, name)
-		if entry.IsDir() {
-			if shouldSkipMigrationExpansionDir(name) {
-				continue
-			}
-			if err := p.workspace.moveDirectMigrationSQLFiles(source, filepath.Join(root, "app", name)); err != nil {
-				return err
-			}
-			continue
-		}
-		if !isMigrationSQLFile(name) {
-			continue
-		}
-		if err := p.workspace.moveMigrationFile(source, filepath.Join(root, "app", "default", name)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// shouldSkipMigrationExpansionDir preserves metadata and already-expanded app directories.
-func shouldSkipMigrationExpansionDir(name string) bool {
-	return name == ".goforj" || name == "app" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_")
-}
-
-// moveDirectMigrationSQLFiles moves only legacy direct SQL files within one project workspace and leaves nested app layouts alone.
-func (w projectRenderWorkspace) moveDirectMigrationSQLFiles(sourceDir, destDir string) error {
-	entries, err := w.readDir(sourceDir)
-	if err != nil {
-		return err
-	}
-	moved := false
-	for _, entry := range entries {
-		if entry.IsDir() || !isMigrationSQLFile(entry.Name()) {
-			continue
-		}
-		if err := w.moveMigrationFile(filepath.Join(sourceDir, entry.Name()), filepath.Join(destDir, entry.Name())); err != nil {
-			return err
-		}
-		moved = true
-	}
-	if !moved {
-		return nil
-	}
-
-	remaining, err := w.readDir(sourceDir)
-	if err != nil {
-		return err
-	}
-	if len(remaining) == 0 {
-		_, err := w.removeEmptyDir(sourceDir)
-		return err
-	}
-	return nil
-}
-
-// moveMigrationFile moves one migration file within a project workspace unless a different destination already exists.
-func (w projectRenderWorkspace) moveMigrationFile(source, dest string) error {
-	if err := w.ensureDir(filepath.Dir(dest)); err != nil {
-		return err
-	}
-	destinationExists, err := w.exists(dest)
-	if err != nil {
-		return err
-	}
-	if destinationExists {
-		same, err := w.filesHaveSameContent(source, dest)
-		if err != nil {
-			return err
-		}
-		if same {
-			_, err = w.removeFileIfExists(source)
-			return err
-		}
-		return fmt.Errorf("migration expansion destination already exists with different content: %s", dest)
-	}
-	return w.move(source, dest)
-}
-
-// filesHaveSameContent prevents migration expansion from overwriting user-edited files inside one project workspace.
-func (w projectRenderWorkspace) filesHaveSameContent(left, right string) (bool, error) {
-	leftBytes, err := w.readFile(left)
-	if err != nil {
-		return false, err
-	}
-	rightBytes, err := w.readFile(right)
-	if err != nil {
-		return false, err
-	}
-	return bytes.Equal(leftBytes, rightBytes), nil
-}
-
-// isMigrationSQLFile reports whether a file belongs to a generated SQL migration pair.
-func isMigrationSQLFile(name string) bool {
-	return strings.HasSuffix(name, ".up.sql") || strings.HasSuffix(name, ".down.sql")
 }
 
 // renderApp writes the app entrypoint, composition files, and app-local Wire graph.
@@ -2920,10 +2841,16 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 	if _, err := p.workspace.removeFileIfExists(filepath.Join(projectlayout.AppDir(".", app), "event_commands.go")); err != nil {
 		return err
 	}
+	if err := p.renderAppOpenAPI(app); err != nil {
+		return err
+	}
 	if err := p.migrateFrontendDistPlaceholder(app); err != nil {
 		return err
 	}
 	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
+		return err
+	}
+	if err := p.renderAppTestkit(app); err != nil {
 		return err
 	}
 	if err := p.ensureFrontendPlaceholderAssets(app); err != nil {
@@ -3053,12 +2980,14 @@ func (p *ProjectRenderer) appFrameworkMappings(app project.App) []templateMappin
 	appDir := projectlayout.AppDir(".", app)
 	wireDir := projectlayout.WireDir(".", app)
 	mappings := []templateMapping{
-		mapTemplateTo("cmd/app/main.go.tmpl", projectlayout.Entrypoint(".", app)),
+		mapTemplateTo(projectlayout.AppLauncherTemplate, projectlayout.Entrypoint(".", app)),
+		mapTemplateTo(projectlayout.MakerGroupTemplate, filepath.Join(appDir, "make_commands.go")),
 		mapTemplateTo("app/root_cmd.go.tmpl", filepath.Join(appDir, "root_cmd.go")),
 		mapTemplateTo("wire/app.go.tmpl", filepath.Join(wireDir, "app.go")),
 		mapTemplateTo("wire/app_test.go.tmpl", filepath.Join(wireDir, "app_test.go")),
 		mapTemplateTo("wire/inject_cmd.go.tmpl", filepath.Join(wireDir, "inject_cmd.go")),
 		mapTemplateTo("wire/inject_managers.go.tmpl", filepath.Join(wireDir, "inject_managers.go")),
+		mapTemplateTo("wire/inject_services.go.tmpl", filepath.Join(wireDir, "inject_services.go")),
 		mapTemplateTo("wire/wire.go.tmpl", filepath.Join(wireDir, "wire.go")),
 	}
 	if components.HasDatabase() {
@@ -3280,7 +3209,7 @@ func coreModulesNeedingSync(path string, desired []string) ([]string, int, error
 			continue
 		}
 		current, required := state.requires[module]
-		if state.replaces[module] && required {
+		if required && (state.replaces[module] || state.replaces[module+"@"+current]) {
 			skipped++
 			continue
 		}
@@ -3298,74 +3227,27 @@ type goModModuleState struct {
 	replaces map[string]bool
 }
 
-// readGoModModuleState reads only the directives needed for dependency sync so render does not pay module graph resolution cost.
+// readGoModModuleState reads the owner's selections without resolving the module graph.
 func readGoModModuleState(path string) (goModModuleState, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return goModModuleState{}, err
 	}
-	state := goModModuleState{
-		requires: map[string]string{},
-		replaces: map[string]bool{},
+	manifest, err := modfile.Parse(path, data, nil)
+	if err != nil {
+		return goModModuleState{}, err
 	}
-	mode := ""
-	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := strings.TrimSpace(stripGoModLineComment(line))
-		if trimmed == "" {
-			continue
-		}
-		if mode != "" {
-			if trimmed == ")" {
-				mode = ""
-				continue
-			}
-			recordGoModDirective(&state, mode, trimmed)
-			continue
-		}
-		switch {
-		case trimmed == "require (":
-			mode = "require"
-		case trimmed == "replace (":
-			mode = "replace"
-		case strings.HasPrefix(trimmed, "require "):
-			recordGoModDirective(&state, "require", str.Of(trimmed).TrimPrefix("require ").Trim().String())
-		case strings.HasPrefix(trimmed, "replace "):
-			recordGoModDirective(&state, "replace", str.Of(trimmed).TrimPrefix("replace ").Trim().String())
-		}
+	state := goModModuleState{
+		requires: make(map[string]string, len(manifest.Require)),
+		replaces: make(map[string]bool, len(manifest.Replace)),
+	}
+	for _, requirement := range manifest.Require {
+		state.requires[requirement.Mod.Path] = requirement.Mod.Version
+	}
+	for _, replacement := range manifest.Replace {
+		state.replaces[replacement.Old.String()] = true
 	}
 	return state, nil
-}
-
-// recordGoModDirective stores minimal require and replace metadata because local replaces intentionally override pinned versions.
-func recordGoModDirective(state *goModModuleState, directive string, line string) {
-	fields := strings.Fields(line)
-	if len(fields) == 0 {
-		return
-	}
-	switch directive {
-	case "require":
-		if len(fields) >= 2 {
-			state.requires[fields[0]] = fields[1]
-		}
-	case "replace":
-		before, _, ok := strings.Cut(line, "=>")
-		if !ok {
-			return
-		}
-		fields = strings.Fields(before)
-		if len(fields) > 0 {
-			state.replaces[fields[0]] = true
-		}
-	}
-}
-
-// stripGoModLineComment lets the lightweight parser ignore inline comments without pulling in a module-file parser dependency.
-func stripGoModLineComment(line string) string {
-	before, _, ok := strings.Cut(line, "//")
-	if !ok {
-		return line
-	}
-	return before
 }
 
 // runTemplGenerate centralizes run templ generate behavior so callers follow the same contract.
@@ -3484,7 +3366,7 @@ func (p *ProjectRenderer) wireGenerateDirs() []string {
 func (p *ProjectRenderer) runWireCommand(wirePath string, dir string) ([]byte, error) {
 	cmd := exec.Command(wirePath)
 	cmd.Dir = p.workspace.path(dir)
-	cmd.Env = os.Environ()
+	cmd.Env = p.wire.env
 	output, err := cmd.CombinedOutput()
 	return output, p.workspace.logicalError(err)
 }
@@ -3837,9 +3719,9 @@ const (
 	frontendPlaceholderLogoName          = "goforj-logo.png"
 	frontendPlaceholderLogoTemplate      = "starter-kits/vue/frontend/public/goforj-logo.png"
 	frontendPlaceholderDarkMarkName      = "goforj-mark-dark.svg"
-	frontendPlaceholderDarkMarkTemplate  = "internal/lighthouse/ui/src/assets/goforj-mark-dark.svg"
+	frontendPlaceholderDarkMarkTemplate  = "frontend/placeholder/goforj-mark-dark.svg"
 	frontendPlaceholderLightMarkName     = "goforj-mark-light.svg"
-	frontendPlaceholderLightMarkTemplate = "internal/lighthouse/ui/src/assets/goforj-mark-light.svg"
+	frontendPlaceholderLightMarkTemplate = "frontend/placeholder/goforj-mark-light.svg"
 )
 
 var frontendPlaceholderAssets = []struct {
@@ -3964,7 +3846,8 @@ func (p *ProjectRenderer) validateIngressDestinations(components project.Compone
 		if err != nil {
 			return fmt.Errorf("read ingress destination %s: %w", name, err)
 		}
-		if !bytes.HasPrefix(source, []byte(ingressGeneratedMarker+"\n")) {
+		first, _, found := bytes.Cut(source, []byte("\n"))
+		if !found || string(bytes.TrimSuffix(first, []byte("\r"))) != ingressGeneratedMarker {
 			return fmt.Errorf("ingress destination %s already exists without the GoForj ingress generation marker", name)
 		}
 	}
@@ -4041,7 +3924,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 		return fmt.Errorf("parse template %s: %w", tmpl, err)
 	}
 
-	templateInput, err := p.prepareTemplateData(data)
+	templateInput, err := p.prepareTemplateData(tmpl, data)
 	if err != nil {
 		return err
 	}
@@ -4056,6 +3939,10 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 		return err
 	}
 	newContent = formatted
+	if tmpl == "wire/inject_services_app.go.tmpl" {
+		// gofmt aligns a comment in an empty argument list with the closing parenthesis.
+		newContent = bytes.Replace(newContent, []byte("wire.NewSet(\n//"), []byte("wire.NewSet(\n\t//"), 1)
+	}
 	if p.inspection != nil {
 		p.inspection.record(destPath, tmpl, ownership, mode)
 	}
@@ -4085,7 +3972,7 @@ func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl strin
 }
 
 // prepareTemplateData adds transient environment and service decisions without placing them in durable project configuration.
-func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
+func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error) {
 	value := data
 	switch config := data.(type) {
 	case *project.Config:
@@ -4094,6 +3981,50 @@ func (p *ProjectRenderer) prepareTemplateData(data any) (any, error) {
 		value = p.workspace.templateDataForApp(&config, project.DefaultApp())
 	}
 	if config, ok := value.(templateRenderConfig); ok {
+		if tmpl == "testing/app.go.tmpl" {
+			local, err := p.workspace.legacyTestHTTPClient()
+			if err != nil {
+				return nil, fmt.Errorf("prepare HTTP test facade: %w", err)
+			}
+			config.LegacyTestHTTPClient = local
+		}
+		if tmpl == "wire/app.go.tmpl" || tmpl == "internal/cmd/preboot.go.tmpl" {
+			localKongHelp, err := p.workspace.hasLocalKongHelp()
+			if err != nil {
+				return nil, fmt.Errorf("inspect local CLI help: %w", err)
+			}
+			config.LocalKongHelp = localKongHelp
+			directory, pkg := config.WireImportPath, "wire"
+			if tmpl == "internal/cmd/preboot.go.tmpl" {
+				directory, pkg = "internal/cmd", "cmd"
+			}
+			symbols, err := p.workspace.inspectLocalPackage(directory, pkg, strings.TrimSuffix(filepath.Base(tmpl), ".tmpl"))
+			if err != nil {
+				return nil, fmt.Errorf("inspect CLI help import in %s: %w", directory, err)
+			}
+			name := "help"
+			for symbols.reserved[name] {
+				name += "pkg"
+			}
+			if localKongHelp || name != "help" {
+				config.HelpImportAlias = name
+			}
+		}
+		if tmpl == "internal/resources/database/metrics_logger.go.tmpl" || (tmpl == "internal/resources/database/connections_test.go.tmpl" && config.Components.Metrics) {
+			symbols, err := p.workspace.inspectLocalPackage("internal/resources/database", "database", "")
+			if err != nil {
+				return nil, fmt.Errorf("inspect local database helpers: %w", err)
+			}
+			config.Fingerprint = databaseFingerprintRenderValues{
+				LocalSQL:     symbols.production["fingerprintDBQuery"],
+				LocalLabel:   symbols.production["dbQueryShapeLabel"],
+				LocalInspect: symbols.production["dbQueryInspectShape"],
+			}
+			config.Fingerprint.Package = "fingerprint"
+			for symbols.reserved[config.Fingerprint.Package] {
+				config.Fingerprint.Package += "pkg"
+			}
+		}
 		config.ProjectComponents = project.ProjectComponents(config.Config)
 		applyDatabaseRenderCapabilities(&config.ProjectComponents, p.resources.plan)
 		resources, err := resourceRenderValuesForPlanWithConsumers(p.resources.plan, config.ProjectComponents, p.resources.serviceIntent, p.resources.serviceConsumers)
@@ -4131,6 +4062,7 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		StarterKit:                  starterKit,
 		ComponentLibrary:            appRenderComponentLibrary(config, app),
 		HelpFormat:                  helpFormat,
+		CustomLighthouseDashboard:   w.customLighthouseDashboard,
 		HelpFormatterFunc:           helpFormatterFunc(helpFormat),
 		HelpCommandFunc:             helpCommandFunc(helpFormat),
 		App:                         app,
@@ -4146,7 +4078,16 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 	}
 }
 
-// helpFormatterFunc returns the generated konghelp package function used by Kong.
+// hasLocalKongHelp preserves customized formatter behavior until the Project owner migrates the local package.
+func (w projectRenderWorkspace) hasLocalKongHelp() (bool, error) {
+	found, err := w.localPackageDeclares("internal/konghelp", "FrameworkFormatter", "ExternalCLIFormatter", "GuidedFormatter")
+	if err != nil || found {
+		return found, err
+	}
+	return w.localPackageMarker("internal/konghelp/help.go")
+}
+
+// helpFormatterFunc returns the selected CLI help formatter used by Kong.
 func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:
@@ -4158,7 +4099,7 @@ func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	}
 }
 
-// helpCommandFunc returns the generated konghelp package function used for standalone preboot command help.
+// helpCommandFunc returns the selected CLI help function for standalone preboot command help.
 func helpCommandFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:
@@ -4235,7 +4176,7 @@ func appRenderComponentLibrary(config *project.Config, app project.App) bool {
 
 // runtimeAppMetadataForRender creates the compiled App table from one project's discovered and configured Apps.
 func (w projectRenderWorkspace) runtimeAppMetadataForRender(config *project.Config) []runtimeAppMetadata {
-	apps := projectlayout.RuntimeApps(w.discoveryRoot(), config)
+	apps := w.runtimeApps(config)
 	out := make([]runtimeAppMetadata, 0, len(apps))
 	for i, app := range apps {
 		out = append(out, runtimeAppMetadata{
@@ -4252,7 +4193,7 @@ func (w projectRenderWorkspace) runtimeAppMetadataForRender(config *project.Conf
 
 // runtimeAppMetadataForConfiguredApp includes persisted app config before new conventional files are discoverable in one project workspace.
 func (w projectRenderWorkspace) runtimeAppMetadataForConfiguredApp(config *project.Config, app project.App) runtimeAppMetadata {
-	metadata := runtimeAppMetadataForAppFromApps(app, projectlayout.RuntimeApps(w.discoveryRoot(), config, app))
+	metadata := runtimeAppMetadataForAppFromApps(app, w.runtimeApps(config, app))
 	metadata.Components = appRenderComponents(config, app)
 	return metadata
 }
@@ -4462,6 +4403,16 @@ func (p *ProjectRenderer) writeTemplatesOnce(tmpls []string) error {
 		}
 	}
 	return nil
+}
+
+// seedTypedMigrations leaves each App-owned migration in its stream package across renders.
+func (p *ProjectRenderer) seedTypedMigrations(paths ...string) error {
+	var mappings []templateMapping
+	for _, path := range paths {
+		dest := filepath.Join("migrations", "app", "default", filepath.Base(path))
+		mappings = append(mappings, mapTemplateTo(path, dest))
+	}
+	return p.writeTemplateMappingsOnce(mappings)
 }
 
 // writeTemplateMappingsOnce writes mapped templates only if destination does not yet exist.

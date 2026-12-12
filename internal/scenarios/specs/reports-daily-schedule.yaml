@@ -49,7 +49,7 @@ markdown:
     ```text
     internal/schedules
     internal/jobs
-    internal/queues
+    internal/resources/queues
     ```
   before: |
     reports are generated when the `users.created` subscriber dispatches `reports:generate`.
@@ -236,7 +236,7 @@ steps:
     title: Scaffold the Daily Schedule
     explain: |
       Use the App-owned generator so the schedule enters the existing `AppSchedules` collection without replacing the App registry or any schedules already registered there.
-    command: ["forj", "make:schedule", "reports:daily", "--every", "24h", "--no-open"]
+    command: ["forj", "make:schedule", "reports:daily", "--every", "24h"]
 
   - id: connect-the-schedule-to-the-runner
     title: Connect the Schedule to the Runner

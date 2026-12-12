@@ -12,9 +12,9 @@ import (
 	"time"
 	"{{.GoModuleName}}/internal/runtime"
 	"{{.GoModuleName}}/internal/logger"
-	"{{.GoModuleName}}/internal/queues"
-	"github.com/goforj/queue"
-	"github.com/goforj/str/v2"
+	"{{.GoModuleName}}/internal/resources/queues"
+	"goforj.dev/queue"
+	"goforj.dev/str/v3"
 )
 
 // Worker owns the generated Queue instances for one Jobs runtime.
@@ -53,7 +53,7 @@ func (s *Worker) StartWithContext(runCtx context.Context, queueNames ...string) 
 		runCtx = context.Background()
 	}
 
-	s.lighthouse.Start(runCtx)
+	s.lighthouse.Start(runCtx, s.logger)
 	managed, err := selectManagedQueues(s.queues, queueNames...)
 	if err != nil {
 		return err
@@ -237,5 +237,5 @@ func pluralizeQueueWorkers(count int) string {
 
 // normalizeQueueResourceName applies the same case-insensitive lookup convention as generated accessors.
 func normalizeQueueResourceName(name string) string {
-	return str.Of(name).Trim().ToLower().String()
+	return str.Of(name).TrimSpace().ToLower().String()
 }

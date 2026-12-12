@@ -2,6 +2,7 @@ package build
 
 import (
 	"errors"
+	"goforj.dev/internal/testkit"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,9 +11,9 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/appassets"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/logger"
 )
 
 // TestPrepareAssetsWireAndAPIIndexUsesSafeConcurrency verifies assets overlap both Go phases while API indexing waits for Wire.
@@ -98,6 +99,7 @@ func TestPipelineDiscardsParallelAPIIndexCandidateAfterAssetFailure(t *testing.T
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/apiindexfailure\n\ngo 1.26.0\n"), 0o644); err != nil {
 		t.Fatalf("write module: %v", err)
 	}
+	testkit.UseFrameworkCheckout(t, root)
 	config := "dev:\n  apps:\n    app:\n      spas:\n        frontend: ./frontend\n"
 	if err := os.WriteFile(filepath.Join(root, ".goforj.yml"), []byte(config), 0o644); err != nil {
 		t.Fatalf("write Project config: %v", err)

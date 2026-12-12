@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // apiIndexCacheFilename stays private because the cache is an implementation detail rather than a generated contract artifact.
@@ -21,6 +21,7 @@ func OutputPaths(target project.App) []string {
 
 // paths binds source discovery and all artifacts to one active app.
 type paths struct {
+	embedCandidate   string
 	root             string
 	appName          string
 	out              string

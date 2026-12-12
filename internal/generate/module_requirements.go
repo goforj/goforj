@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/goforj/internal/coredeps"
+	"goforj.dev/internal/coredeps"
 	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/semver"
 )
@@ -78,61 +78,37 @@ func syncGeneratedModuleRequirements(projectDir string, selection GenerationSele
 
 // generatedModuleRequirements limits pins to catalog modules actually imported by the selected generated artifacts.
 func generatedModuleRequirements(projectDir string, selection GenerationSelection) ([]string, error) {
-	packages := []struct {
-		selected bool
-		name     string
-	}{
-		{selection.Feature, "features"},
-		{selection.Search, "searches"},
-		{selection.Storage, "storages"},
-		{selection.Cache, "caches"},
-		{selection.Mail, "mail"},
-		{selection.Notification, "notifications"},
-		{selection.Queue, "queues"},
-		{selection.Events, "events"},
-		{selection.Queue || selection.Events, "inspects"},
-		{selection.Database, "database"},
-	}
 	catalog := coredeps.AllPinnedModules()
 	modules := make(map[string]bool)
-	for _, pkg := range packages {
-		if !pkg.selected {
+	for _, output := range OutputPaths(selection) {
+		if filepath.Ext(output) != ".go" {
 			continue
 		}
-		names := []string{"manager_gen.go", "accessors_gen.go"}
-		switch pkg.name {
-		case "database":
-			names = []string{"connections_gen.go"}
-		case "inspects":
-			names = []string{"propagation_gen.go"}
+		path := filepath.Join(projectDir, filepath.FromSlash(output))
+		content, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			continue
 		}
-		for _, name := range names {
-			path := filepath.Join(projectDir, "internal", pkg.name, name)
-			content, err := os.ReadFile(path)
-			if os.IsNotExist(err) {
-				continue
-			}
+		if err != nil {
+			return nil, fmt.Errorf("read generated imports: %w", err)
+		}
+		source, err := parser.ParseFile(token.NewFileSet(), path, content, parser.ImportsOnly)
+		if err != nil {
+			return nil, fmt.Errorf("parse generated imports: %w", err)
+		}
+		for _, spec := range source.Imports {
+			importPath, err := strconv.Unquote(spec.Path.Value)
 			if err != nil {
-				return nil, fmt.Errorf("read generated imports: %w", err)
+				return nil, fmt.Errorf("parse generated import path: %w", err)
 			}
-			source, err := parser.ParseFile(token.NewFileSet(), path, content, parser.ImportsOnly)
-			if err != nil {
-				return nil, fmt.Errorf("parse generated imports: %w", err)
+			module := ""
+			for candidate := range catalog {
+				if len(candidate) > len(module) && (importPath == candidate || strings.HasPrefix(importPath, candidate+"/")) {
+					module = candidate
+				}
 			}
-			for _, spec := range source.Imports {
-				importPath, err := strconv.Unquote(spec.Path.Value)
-				if err != nil {
-					return nil, fmt.Errorf("parse generated import path: %w", err)
-				}
-				module := ""
-				for candidate := range catalog {
-					if len(candidate) > len(module) && (importPath == candidate || strings.HasPrefix(importPath, candidate+"/")) {
-						module = candidate
-					}
-				}
-				if module != "" {
-					modules[module] = true
-				}
+			if module != "" {
+				modules[module] = true
 			}
 		}
 	}

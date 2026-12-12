@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedIngressResources exercises the typed carriers in a mixed-App Project.
@@ -63,7 +63,7 @@ func TestRenderedIngressResources(t *testing.T) {
 		t.Fatal(err)
 	}
 	generateRenderedProject(t, root, queueEnv)
-	queueAccessors := "internal/queues/accessors_gen.go"
+	queueAccessors := "internal/resources/queues/accessors_gen.go"
 	before := readRenderedFile(t, root, queueAccessors)
 	generateRenderedProject(t, root, queueEnv)
 	if readRenderedFile(t, root, queueAccessors) != before {
@@ -149,11 +149,10 @@ func wireIngressFixture(t *testing.T, root, dir string, fullResources bool) {
 	if fullResources {
 		resourceCheck = "resources.Searches == nil || resources.Caches == nil || resources.Queues == nil"
 	}
-	routeSource = strings.Replace(routeSource, ") []web.RouteGroup {", ") []web.RouteGroup {\n\tcheckIngressResources(resources)", 1)
-	routeSource += "\nfunc checkIngressResources(resources http.Resources) {\n\tif resources.Logger == nil || " +
-		resourceCheck + " { panic(\"incorrect HTTP resources\") }\n}\n"
-	routeSource = strings.Replace(routeSource, "publicRoutes := slices.Concat(",
-		"publicRoutes := slices.Concat([]web.Route{web.NewRoute(\"GET\", \"/ingress/:id\", http.AdaptHandler(ingressRoute, resources))},", 1)
+	routeSource += "\nfunc checkedIngressResources(resources http.Resources) http.Resources {\n\tif resources.Logger == nil || " +
+		resourceCheck + " { panic(\"incorrect HTTP resources\") }\n\treturn resources\n}\n"
+	routeSource = strings.Replace(routeSource, "api.Mount(helloController.Routes())",
+		"api.Mount(helloController.Routes(), []web.Route{web.NewRoute(\"GET\", \"/ingress/:id\", http.AdaptHandler(ingressRoute, checkedIngressResources(resources)))})", 1)
 	writeIngressFixture(t, root, routes, routeSource+ingressRouteSource)
 
 	if fullResources {
@@ -193,26 +192,26 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/goforj/cache"
+	"goforj.dev/cache"
 
 	"example.com/ingressresources/internal/cmd"
 	"example.com/ingressresources/internal/logger"
-	"example.com/ingressresources/internal/caches"
-	"example.com/ingressresources/internal/database"
-	"example.com/ingressresources/internal/events"
-	"example.com/ingressresources/internal/features"
-	"example.com/ingressresources/internal/mail"
-	"example.com/ingressresources/internal/notifications"
-	"example.com/ingressresources/internal/queues"
-	"example.com/ingressresources/internal/searches"
-	"example.com/ingressresources/internal/storages"
+	"example.com/ingressresources/internal/resources/caches"
+	"example.com/ingressresources/internal/resources/database"
+	"example.com/ingressresources/internal/resources/eventbus"
+	"example.com/ingressresources/internal/resources/features"
+	"example.com/ingressresources/internal/resources/mail"
+	"example.com/ingressresources/internal/resources/notifications"
+	"example.com/ingressresources/internal/resources/queues"
+	"example.com/ingressresources/internal/resources/searches"
+	"example.com/ingressresources/internal/resources/storages"
 )
 
 type resourceCarrier interface {
 	Logger() *logger.AppLogger
 	Caches() *caches.Manager
 	DB() *database.Connections
-	Events() *events.Manager
+	Events() *eventbus.Manager
 	Features() *features.Manager
 	Mail() *mail.Manager
 	Notifications() *notifications.Manager
@@ -306,9 +305,9 @@ import (
 	"example.com/ingressresources/internal/http"
 	"example.com/ingressresources/internal/jobs"
 	"example.com/ingressresources/internal/runtime"
-	"github.com/goforj/queue"
-	"github.com/goforj/web"
-	"github.com/goforj/web/adapter/echoweb"
+	"goforj.dev/queue"
+	"goforj.dev/web"
+	"goforj.dev/web/adapter/echoweb"
 )
 
 // TestIngressResources verifies the current App owns the supplied resources.
@@ -483,7 +482,7 @@ func TestRemoveCacheWithIngressCarriers(t *testing.T) {
 	if output, err := render(""); err == nil || !strings.Contains(string(output), owner) {
 		t.Fatalf("expected the owner source to block removal: %v\n%s", err, output)
 	}
-	manager := filepath.Join(root, "internal/caches/manager_gen.go")
+	manager := filepath.Join(root, "internal/resources/caches/manager_gen.go")
 	if _, err := os.Stat(manager); err != nil {
 		t.Fatalf("Cache manager must survive rejected removal: %v", err)
 	}
@@ -520,7 +519,7 @@ func useCache(c *reporting.Context) error {
 
 import (
 	"example.com/ingressremoval/internal/cmd"
-	"github.com/goforj/cache"
+	"goforj.dev/cache"
 )
 
 var _ interface{ Cache() *cache.Cache } = (*cmd.Context)(nil)
@@ -560,7 +559,7 @@ func useCache(c *reporting.Context) error {
 
 package reporting
 
-import "github.com/goforj/cache"
+import "goforj.dev/cache"
 
 type Context struct{ cache *cache.Cache }
 

@@ -156,7 +156,7 @@ steps:
                 "errors"
                 "net/http"
 
-                "github.com/goforj/web"
+                "goforj.dev/web"
         )
 
         // Controller keeps HTTP translation separate from user lookup behavior.
@@ -200,8 +200,8 @@ steps:
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: "\t\"{{module}}/internal/runtime\""
-      new: "\t\"{{module}}/internal/runtime\"\n\t\"{{module}}/internal/users\""
+      old: "import (\n"
+      new: "import (\n\t\"{{module}}/internal/users\"\n"
 
   - id: add-the-service-provider
     title: Add the Service Provider
@@ -212,11 +212,10 @@ steps:
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: |
-                app.NewLifecycleRegistry,
+      old: "var appSet = wire.NewSet("
       new: |
+        var appSet = wire.NewSet(
                 users.NewService,
-                app.NewLifecycleRegistry,
 
   - id: add-a-service-test
     title: Add a Service Test

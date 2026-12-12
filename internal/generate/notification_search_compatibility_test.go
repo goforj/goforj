@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestConfiglessNotificationSearchWordApps preserves Notification's App vocabulary before Search was introduced.
@@ -58,7 +58,7 @@ func TestGeneratedConfiglessNotificationSearchApps(t *testing.T) {
 	if _, err := generateNotificationFiles(input); err != nil {
 		t.Fatal(err)
 	}
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationcompatibility", []string{"github.com/goforj/env/v2", "github.com/goforj/notification"}, nil, nil))
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationcompatibility", []string{"goforj.dev/env/v2", "goforj.dev/notification"}, nil, nil))
 	source := `package notifications
 import "testing"
 // TestInferredApps verifies manager registrations without sending notifications.
@@ -75,9 +75,9 @@ func TestInferredApps(t *testing.T) {
  if len(root.Instances())!=1 {t.Fatal("App sender leaked into root")}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal/notifications/compatibility_test.go"), []byte(source), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/compatibility_test.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/notifications", "", nil)
+	runFixtureGoTest(t, root, "./internal/resources/notifications", "", nil)
 }

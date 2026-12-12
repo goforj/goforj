@@ -1,36 +1,40 @@
 package metrics
 
 import (
+{{- if .ProjectComponents.Storage }}
+	"bytes"
+{{- end }}
 	"context"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 {{- if .ProjectComponents.HasDatabase }}
 	"database/sql"
 {{- end }}
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
-	gmetrics "github.com/goforj/metrics"
+	gmetrics "goforj.dev/metrics"
 {{- if .ProjectComponents.Jobs }}
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
-	"github.com/goforj/scheduler/v2"
+	"goforj.dev/scheduler/v2"
 {{- end }}
 {{- if .ProjectComponents.Events }}
-	goforjevents "github.com/goforj/events"
+	goforjevents "goforj.dev/events"
 {{- end }}
 {{- if .ProjectComponents.Mail }}
-	goforjmail "github.com/goforj/mail"
+	goforjmail "goforj.dev/mail"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"github.com/goforj/storage"
+	"goforj.dev/storage"
 {{- end }}
-	"github.com/goforj/web"
-	"github.com/goforj/web/webtest"
+	"goforj.dev/web"
+	"goforj.dev/web/webtest"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -435,6 +439,7 @@ func TestRecordHTTPRequestUsesDirectSourceCarrier(t *testing.T) {
 	}
 }
 
+// TestRecordHTTPRequestReusesHTTPMetricChildren verifies status changes share the route histogram.
 func TestRecordHTTPRequestReusesHTTPMetricChildren(t *testing.T) {
 	manager := NewManager()
 	req := httptestNewRequest(http.MethodGet, "/users/42")
@@ -444,14 +449,69 @@ func TestRecordHTTPRequestReusesHTTPMetricChildren(t *testing.T) {
 		manager.RecordHTTPRequest(ctx, http.StatusOK, 2*time.Millisecond)
 	}
 
-	if got := len(manager.httpSourceSeries); got != 1 {
-		t.Fatalf("httpSourceSeries len = %d, want 1", got)
+	if got := len(manager.httpRequestSeries); got != 1 {
+		t.Fatalf("HTTP request instrument groups = %d, want 1", got)
 	}
-	if got := len(manager.httpRouteSeries); got != 1 {
-		t.Fatalf("httpRouteSeries len = %d, want 1", got)
+
+	manager.RecordHTTPRequest(ctx, http.StatusAccepted, 2*time.Millisecond)
+	if got := counterValueByLabels(t, manager, "http.requests.by_route", []gmetrics.Label{
+		{Key: "source", Value: "http"},
+		{Key: "method", Value: "GET"},
+		{Key: "route", Value: "/users/:id"},
+		{Key: "status", Value: "202"},
+	}); got != 1 {
+		t.Fatalf("accepted request count = %d, want 1", got)
 	}
-	if got := len(manager.httpRouteStatusSeries); got != 1 {
-		t.Fatalf("httpRouteStatusSeries len = %d, want 1", got)
+	if got := histogramCountByLabels(t, manager, "http.request.duration.by_route", []gmetrics.Label{
+		{Key: "source", Value: "http"},
+		{Key: "method", Value: "GET"},
+		{Key: "route", Value: "/users/:id"},
+	}); got != 4 {
+		t.Fatalf("route duration count = %d, want 4", got)
+	}
+}
+
+// TestHTTPMetricsResolveConcurrentRequests verifies concurrent first use and upgrade handling.
+func TestHTTPMetricsResolveConcurrentRequests(t *testing.T) {
+	manager := NewManagerWithConfig(Config{HTTP: true})
+	statuses := []int{http.StatusOK, http.StatusBadRequest, http.StatusInternalServerError}
+
+	const requestsPerStatus = 12
+	var workers sync.WaitGroup
+	for _, status := range statuses {
+		for range requestsPerStatus {
+			workers.Go(func() {
+				req := httptestNewRequest("get", "/items?limit=10")
+				req.Header.Set("Upgrade", "h2c")
+				ctx := webtest.NewContext(req, nil, "", nil)
+				ctx.SetAppSourceName(" CLI ")
+				manager.RecordHTTPRequest(ctx, status, time.Millisecond)
+			})
+		}
+	}
+	workers.Wait()
+
+	upgraded := httptestNewRequest(http.MethodGet, "/items")
+	upgraded.Header.Set("Upgrade", " WebSocket ")
+	upgradeContext := webtest.NewContext(upgraded, nil, "/items", nil)
+	upgradeContext.SetAppSourceName("cli")
+	manager.RecordHTTPRequest(upgradeContext, http.StatusSwitchingProtocols, time.Millisecond)
+
+	labels := []gmetrics.Label{
+		{Key: "source", Value: "cli"},
+	}
+	for metricName, want := range map[string]uint64{
+		"http.requests": requestsPerStatus * uint64(len(statuses)),
+		"http.responses.client_errors": requestsPerStatus,
+		"http.responses.server_errors": requestsPerStatus,
+	} {
+		if got := counterValueByLabels(t, manager, metricName, labels); got != want {
+			t.Fatalf("%s count = %d, want %d", metricName, got, want)
+		}
+	}
+	labels = append(labels, gmetrics.Label{Key: "method", Value: "GET"}, gmetrics.Label{Key: "route", Value: "/items"})
+	if got := histogramCountByLabels(t, manager, "http.request.duration.by_route", labels); got != requestsPerStatus*uint64(len(statuses)) {
+		t.Fatalf("route duration count = %d, want %d", got, requestsPerStatus*len(statuses))
 	}
 }
 
@@ -782,6 +842,54 @@ func TestRecordSchedulerJobTracksOutcomesAndDuration(t *testing.T) {
 	}
 }
 
+// TestRecordSchedulerJobReusesLifecycleSeries verifies concurrency, aliases, and lazy duration registration.
+func TestRecordSchedulerJobReusesLifecycleSeries(t *testing.T) {
+	manager := NewManagerForApp("app", Config{Scheduler: true})
+	ctx := runtime.WithSource(t.Context(), runtime.SourceScheduler)
+	labels := []gmetrics.Label{
+		{Key: "source", Value: "scheduler"},
+		{Key: "job_name", Value: "monitor:poll"},
+		{Key: "target_kind", Value: "handler"},
+	}
+	start := scheduler.JobEvent{Type: scheduler.JobStarted, Name: "monitor:poll", TargetKind: "handler"}
+	finished := start
+	finished.Type = scheduler.JobSucceeded
+	manager.RecordSchedulerJob(ctx, start)
+	manager.RecordSchedulerJob(ctx, finished)
+	manager.RecordSchedulerJob(ctx, scheduler.JobEvent{Type: "unknown lifecycle event"})
+	if len(manager.Registry().Snapshot().Histograms) != 0 || len(manager.schedulerSeries) != 2 {
+		t.Fatal("untimed or unknown events registered an unexpected series")
+	}
+
+	finished.Duration = time.Millisecond
+	const runs = 16
+	var workers sync.WaitGroup
+	for range runs {
+		workers.Go(func() {
+			manager.RecordSchedulerJob(ctx, start)
+			manager.RecordSchedulerJob(ctx, finished)
+		})
+	}
+	workers.Wait()
+	alias := finished
+	alias.Name = " monitor:poll "
+	alias.TargetKind = " HANDLER "
+	alias.Reason = " NA "
+	manager.RecordSchedulerJob(ctx, start)
+	manager.RecordSchedulerJob(ctx, alias)
+
+	if got := gaugeValueByLabels(t, manager, "scheduler.jobs.inflight", labels); got != 0 {
+		t.Fatalf("scheduler inflight = %d, want 0", got)
+	}
+	labels = append(labels, gmetrics.Label{Key: "status", Value: "succeeded"})
+	if got := histogramCountByLabels(t, manager, "scheduler.job.duration.by_job", labels); got != runs+1 {
+		t.Fatalf("scheduler duration count = %d, want %d", got, runs+1)
+	}
+	if got := len(manager.schedulerSeries); got != 3 {
+		t.Fatalf("resolved scheduler series = %d, want 3", got)
+	}
+}
+
 func TestRecordSchedulerJobUsesSourceLabelFromContext(t *testing.T) {
 	manager := NewManagerWithConfig(Config{Scheduler: true})
 	ctx := runtime.WithSource(context.Background(), runtime.SourceScheduler)
@@ -1007,11 +1115,89 @@ func TestRecordDatabasePoolStatsTracksSeries(t *testing.T) {
 
 
 {{ if .ProjectComponents.Storage }}
+// TestBoundStorageMetricsMatchesRegistryRecording covers lazy read slots and their fallback paths.
+func TestBoundStorageMetricsMatchesRegistryRecording(t *testing.T) {
+	baseline := NewManagerForApp("app", Config{Storage: true})
+	candidate := NewManagerForApp("app", Config{Storage: true})
+	ctx := t.Context()
+
+	for _, disk := range []string{"default", "public"} {
+		record := candidate.BindStorageMetrics(disk, "memory")
+		untimed := storages.StorageOpEvent{Disk: disk, Driver: "memory", Operation: "get"}
+		baseline.RecordStorageOperation(ctx, untimed)
+		record(ctx, untimed)
+
+		timed := untimed
+		timed.Duration = time.Microsecond
+		var workers sync.WaitGroup
+		for range 16 {
+			baseline.RecordStorageOperation(ctx, timed)
+			workers.Go(func() { record(ctx, timed) })
+		}
+		workers.Wait()
+		baseline.RecordStorageOperation(ctx, untimed)
+		record(ctx, untimed)
+
+		for _, source := range []runtime.Source{runtime.SourceHTTP, runtime.SourceJobs, runtime.SourceScheduler, "custom"} {
+			scoped := runtime.WithSource(ctx, source)
+			for _, operation := range []string{"get", "get_with_limit", "read_stream", "exists", "stat", "list", "list_page", "list_cursor_page", "put", " GET "} {
+				event := storages.StorageOpEvent{Disk: disk, Driver: "memory", Operation: operation, Duration: time.Microsecond}
+				for range 2 {
+					baseline.RecordStorageOperation(scoped, event)
+					record(scoped, event)
+				}
+			}
+		}
+
+		for _, event := range []storages.StorageOpEvent{
+			{Disk: disk, Driver: "memory", Operation: "get", Err: storage.ErrNotFound},
+			{Disk: disk, Driver: "local", Operation: "get", Duration: time.Millisecond},
+			{Disk: "another", Driver: "memory", Operation: "get", Duration: time.Millisecond},
+		} {
+			baseline.RecordStorageOperation(ctx, event)
+			record(ctx, event)
+		}
+	}
+
+	var expected, actual bytes.Buffer
+	if err := gmetrics.EncodePrometheus(&expected, baseline.Registry().Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if err := gmetrics.EncodePrometheus(&actual, candidate.Registry().Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(expected.Bytes(), actual.Bytes()) {
+		t.Fatal("bound Storage metrics changed the Prometheus payload")
+	}
+}
+
+// TestBindStorageMetricsRespectsDisabledMetrics verifies a bound observer honors the App toggle.
+func TestBindStorageMetricsRespectsDisabledMetrics(t *testing.T) {
+	manager := NewManagerForApp("app", Config{})
+	manager.BindStorageMetrics("default", "memory")(t.Context(), storages.StorageOpEvent{Disk: "default", Driver: "memory", Operation: "get", Duration: time.Microsecond})
+	for _, counter := range manager.Registry().Snapshot().Counters {
+		if counter.Descriptor.Name == "storage.operations" {
+			t.Fatal("disabled Storage metrics recorded a read")
+		}
+	}
+}
+
 // TestRecordStorageOperationTracksLabeledSeries verifies Storage metrics retain bounded dimensions.
 func TestRecordStorageOperationTracksLabeledSeries(t *testing.T) {
 	manager := NewManagerWithConfig(Config{Storage: true})
 
-	manager.RecordStorageOperation(context.Background(), storages.StorageOpEvent{Disk: "public", Driver: "local", Operation: "get", Err: storage.ErrNotFound, Duration: 2 * time.Second})
+	event := storages.StorageOpEvent{Disk: "public", Driver: "local", Operation: "get", Err: storage.ErrNotFound}
+	manager.RecordStorageOperation(context.Background(), event)
+	for _, histogram := range manager.Registry().Snapshot().Histograms {
+		if histogram.Descriptor.Name == "storage.operation.duration" {
+			t.Fatal("untimed operation created a duration series")
+		}
+	}
+	event.Duration = 2 * time.Second
+	manager.RecordStorageOperation(context.Background(), event)
+	manager.RecordStorageOperation(context.Background(), event)
+	event.Duration = 0
+	manager.RecordStorageOperation(context.Background(), event)
 	manager.RecordStorageOperation(context.Background(), storages.StorageOpEvent{Disk: "public", Driver: "local", Operation: "url", Err: storage.ErrUnsupported})
 	manager.RecordStorageOperation(context.Background(), storages.StorageOpEvent{Disk: "public", Driver: "local", Operation: "put"})
 
@@ -1022,8 +1208,8 @@ func TestRecordStorageOperationTracksLabeledSeries(t *testing.T) {
 		{Key: "operation", Value: "get"},
 		{Key: "category", Value: "read"},
 		{Key: "status", Value: "not_found"},
-	}); got != 1 {
-		t.Fatalf("storage get not_found count: got %d want 1", got)
+	}); got != 4 {
+		t.Fatalf("storage get not_found count: got %d want 4", got)
 	}
 	if got := counterValueByLabels(t, manager, "storage.operations", []gmetrics.Label{
 		{Key: "source", Value: "app"},
@@ -1051,13 +1237,61 @@ func TestRecordStorageOperationTracksLabeledSeries(t *testing.T) {
 		{Key: "driver", Value: "local"},
 		{Key: "operation", Value: "get"},
 		{Key: "category", Value: "read"},
-	}); got != 1 {
-		t.Fatalf("storage duration count: got %d want 1", got)
+	}); got != 2 {
+		t.Fatalf("storage duration count: got %d want 2", got)
 	}
 }
 {{- end }}
 
 {{- if .ProjectComponents.Events }}
+// TestEventMetricsResolveConcurrentDeliveries verifies successful observations share series with untimed events.
+func TestEventMetricsResolveConcurrentDeliveries(t *testing.T) {
+	manager := NewManagerWithConfig(Config{Events: true})
+	ctx := runtime.WithSource(t.Context(), runtime.SourceEvents)
+	publication := EventPublishMetricEvent{Bus: " audit ", Driver: " SYNC ", Topic: " users.created "}
+	delivery := EventDeliveryMetricEvent{Bus: publication.Bus, Driver: publication.Driver, Topic: publication.Topic, Handler: " events.handle "}
+	manager.RecordEventPublish(ctx, publication)
+	manager.RecordEventDeliveryStart(ctx, delivery)
+	manager.RecordEventDeliveryFinish(ctx, delivery)
+	if len(manager.Registry().Snapshot().Histograms) != 0 {
+		t.Fatal("untimed observations registered an Events histogram")
+	}
+	publication.Duration = time.Microsecond
+	delivery.Duration = 2 * time.Microsecond
+
+	const runs = 16
+	var workers sync.WaitGroup
+	for range runs {
+		workers.Go(func() {
+			manager.RecordEventPublish(ctx, publication)
+			manager.RecordEventDeliveryStart(ctx, delivery)
+			manager.RecordEventDeliveryFinish(ctx, delivery)
+		})
+	}
+	workers.Wait()
+
+	labels := []gmetrics.Label{
+		{Key: "source", Value: "events"},
+		{Key: "bus", Value: "audit"},
+		{Key: "driver", Value: "sync"},
+		{Key: "topic", Value: "users.created"},
+	}
+	if got := histogramCountByLabels(t, manager, "events.publish.duration", labels); got != runs {
+		t.Fatalf("publish duration count = %d, want %d", got, runs)
+	}
+	labels = append(labels, gmetrics.Label{Key: "handler", Value: "events.handle"})
+	if got := gaugeValueByLabels(t, manager, "events.deliveries.inflight", labels); got != 0 {
+		t.Fatalf("deliveries inflight = %d, want 0", got)
+	}
+	if got := histogramCountByLabels(t, manager, "events.delivery.duration", labels); got != runs {
+		t.Fatalf("delivery duration count = %d, want %d", got, runs)
+	}
+	labels = append(labels, gmetrics.Label{Key: "status", Value: "ok"}, gmetrics.Label{Key: "reason", Value: "ok"})
+	if got := counterValueByLabels(t, manager, "events.deliveries", labels); got != runs+1 {
+		t.Fatalf("delivery count = %d, want %d", got, runs+1)
+	}
+}
+
 func TestRecordEventPublishTracksLabeledSeries(t *testing.T) {
 	manager := NewManagerWithConfig(Config{Events: true})
 

@@ -5,11 +5,9 @@ package migrations
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Metrics }}
@@ -17,20 +15,11 @@ import (
 {{- end }}
 )
 
-// TestMigrationAppliedAtUsesUTC verifies audit records do not inherit the process location.
-func TestMigrationAppliedAtUsesUTC(t *testing.T) {
-	if got := migrationAppliedAt(); got.Location() != time.UTC {
-		t.Fatalf("migrationAppliedAt() location = %s, want UTC", got.Location())
-	}
-}
-
 func TestMigrateAppliesByConnectionAndStep(t *testing.T) {
-	dir := t.TempDir()
-	writeSQL(t, dir, "2026_01_01_first", "CREATE TABLE first (id INTEGER);", "DROP TABLE first;")
-	writeSQL(t, dir, "2026_01_02_second", "CREATE TABLE second (id INTEGER);", "DROP TABLE second;")
-	writeSQL(t, filepath.Join(dir, "analytics"), "2026_01_03_metrics", "CREATE TABLE metrics (id INTEGER);", "DROP TABLE metrics;")
-
-	setMigrationFS(t, dir)
+	useTestCatalog(t)
+	addTestMigration("app/default", "2026_01_01_000000_first.go", testMigration{"CREATE TABLE first (id INTEGER);", "DROP TABLE first;"})
+	addTestMigration("app/default", "2026_01_02_000000_second.go", testMigration{"CREATE TABLE second (id INTEGER);", "DROP TABLE second;"})
+	addTestMigration("app/analytics", "2026_01_03_000000_metrics.go", testMigration{"CREATE TABLE metrics (id INTEGER);", "DROP TABLE metrics;"})
 
 	os.Setenv("DB_DRIVER", "sqlite")
 	os.Setenv("DB_DATABASE", ":memory:")
@@ -79,11 +68,9 @@ func TestMigrateAppliesByConnectionAndStep(t *testing.T) {
 }
 
 func TestRollbackUsesConnection(t *testing.T) {
-	dir := t.TempDir()
-	writeSQL(t, filepath.Join(dir, "analytics"), "2026_01_10_first", "CREATE TABLE first (id INTEGER);", "DROP TABLE first;")
-	writeSQL(t, filepath.Join(dir, "analytics"), "2026_01_11_second", "CREATE TABLE second (id INTEGER);", "DROP TABLE second;")
-
-	setMigrationFS(t, dir)
+	useTestCatalog(t)
+	addTestMigration("app/analytics", "2026_01_10_000000_first.go", testMigration{"CREATE TABLE first (id INTEGER);", "DROP TABLE first;"})
+	addTestMigration("app/analytics", "2026_01_11_000000_second.go", testMigration{"CREATE TABLE second (id INTEGER);", "DROP TABLE second;"})
 
 	os.Setenv("DB_ANALYTICS_DRIVER", "sqlite")
 	os.Setenv("DB_ANALYTICS_DATABASE", ":memory:")
@@ -118,11 +105,9 @@ func TestRollbackUsesConnection(t *testing.T) {
 }
 
 func TestMigrateRunsAppScopedConnections(t *testing.T) {
-	dir := t.TempDir()
-	writeSQL(t, filepath.Join(dir, "billing", "default"), "2026_01_20_billing", "CREATE TABLE billing_rows (id INTEGER);", "DROP TABLE billing_rows;")
-	writeSQL(t, filepath.Join(dir, "billing", "ledger"), "2026_01_21_ledger", "CREATE TABLE ledger_rows (id INTEGER);", "DROP TABLE ledger_rows;")
-
-	setMigrationFS(t, dir)
+	useTestCatalog(t)
+	addTestMigration("billing/default", "2026_01_20_000000_billing.go", testMigration{"CREATE TABLE billing_rows (id INTEGER);", "DROP TABLE billing_rows;"})
+	addTestMigration("billing/ledger", "2026_01_21_000000_ledger.go", testMigration{"CREATE TABLE ledger_rows (id INTEGER);", "DROP TABLE ledger_rows;"})
 
 	t.Setenv("FORJ_APP", "billing")
 	t.Setenv("DB_BILLING_DRIVER", "sqlite")
@@ -164,12 +149,10 @@ func TestMigrateRunsAppScopedConnections(t *testing.T) {
 }
 
 func TestMigrateRunsAllAppStreamsWhenUnqualified(t *testing.T) {
-	dir := t.TempDir()
-	writeSQL(t, filepath.Join(dir, "app", "default"), "2026_01_30_app", "CREATE TABLE app_rows (id INTEGER);", "DROP TABLE app_rows;")
-	writeSQL(t, filepath.Join(dir, "billing", "default"), "2026_01_31_billing", "CREATE TABLE billing_rows (id INTEGER);", "DROP TABLE billing_rows;")
-	writeSQL(t, filepath.Join(dir, "billing", "ledger"), "2026_02_01_ledger", "CREATE TABLE ledger_rows (id INTEGER);", "DROP TABLE ledger_rows;")
-
-	setMigrationFS(t, dir)
+	useTestCatalog(t)
+	addTestMigration("app/default", "2026_01_30_000000_app.go", testMigration{"CREATE TABLE app_rows (id INTEGER);", "DROP TABLE app_rows;"})
+	addTestMigration("billing/default", "2026_01_31_000000_billing.go", testMigration{"CREATE TABLE billing_rows (id INTEGER);", "DROP TABLE billing_rows;"})
+	addTestMigration("billing/ledger", "2026_02_01_000000_ledger.go", testMigration{"CREATE TABLE ledger_rows (id INTEGER);", "DROP TABLE ledger_rows;"})
 
 	t.Setenv("FORJ_APP", "app")
 	t.Setenv("FORJ_COMMAND_PREFIX", "forj")
@@ -194,11 +177,9 @@ func TestMigrateRunsAllAppStreamsWhenUnqualified(t *testing.T) {
 }
 
 func TestRollbackUsesAppScopedConnection(t *testing.T) {
-	dir := t.TempDir()
-	writeSQL(t, filepath.Join(dir, "billing", "ledger"), "2026_02_10_first", "CREATE TABLE ledger_first (id INTEGER);", "DROP TABLE ledger_first;")
-	writeSQL(t, filepath.Join(dir, "billing", "ledger"), "2026_02_11_second", "CREATE TABLE ledger_second (id INTEGER);", "DROP TABLE ledger_second;")
-
-	setMigrationFS(t, dir)
+	useTestCatalog(t)
+	addTestMigration("billing/ledger", "2026_02_10_000000_first.go", testMigration{"CREATE TABLE ledger_first (id INTEGER);", "DROP TABLE ledger_first;"})
+	addTestMigration("billing/ledger", "2026_02_11_000000_second.go", testMigration{"CREATE TABLE ledger_second (id INTEGER);", "DROP TABLE ledger_second;"})
 
 	t.Setenv("FORJ_APP", "billing")
 	t.Setenv("DB_BILLING_LEDGER_DRIVER", "sqlite")
@@ -239,21 +220,6 @@ func assertMigrationCount(t *testing.T, conns *database.Connections, connection 
 	}
 }
 
-func setMigrationFS(t *testing.T, dir string) {
-	t.Helper()
-
-	originalFS := migrationFS
-	t.Cleanup(func() {
-		migrationFS = originalFS
-		resetRegistry()
-	})
-	migrationFS = os.DirFS(dir)
-	resetRegistry()
-
-	if err := AutoRegisterMigrations(); err != nil {
-		t.Fatalf("AutoRegisterMigrations failed: %v", err)
-	}
-}
 {{- else }}
 package migrations
 {{- end }}

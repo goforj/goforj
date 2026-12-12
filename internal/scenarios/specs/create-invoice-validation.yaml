@@ -149,7 +149,7 @@ steps:
                 "strings"
                 "testing"
 
-                "github.com/goforj/web/webtest"
+                "goforj.dev/web/webtest"
         )
 
         // validationRepository records service input without coupling the test to persistence.

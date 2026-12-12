@@ -29,15 +29,15 @@ steps:
     replace:
       path: app/routes.go
       language: go
-      old: "\t\tinvoicesController.Routes(),\n"
+      old: "\tapi.Mount(invoicesController.Routes())\n"
       new: ""
   - id: add-protected-invoice-routes
     title: Add invoices to the protected group
     replace:
       path: app/routes.go
       language: go
-      old: "\t\thelloController.Routes(),\n"
-      new: "\t\thelloController.Routes(),\n\t\tinvoicesController.Routes(),\n"
+      old: "\tprotected.Mount(helloController.Routes())\n"
+      new: "\tprotected.Mount(helloController.Routes())\n\tprotected.Mount(invoicesController.Routes())\n"
 checks:
   - command: [forj, build]
   - command: [go, test, ./...]

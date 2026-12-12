@@ -21,8 +21,8 @@ import (
 
 	"{{.GoModuleName}}/internal/runtime"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 )
 
 // DBShellCmd opens a shell client for a configured database connection.
@@ -1285,7 +1285,7 @@ func dbShellEnvKey(name, suffix string) string {
 
 // normalizeDBShellConnectionName exposes one kebab selector while env scopes remain snake-cased.
 func normalizeDBShellConnectionName(name string) string {
-	value := str.Of(name).Trim().ToLower().Kebab().String()
+	value := str.Of(name).TrimSpace().ToLower().Kebab().String()
 	if value == "" {
 		return "default"
 	}

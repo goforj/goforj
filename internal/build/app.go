@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // ActiveApp resolves the App selected by environment or convention when an operation starts.

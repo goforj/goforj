@@ -1,0 +1,175 @@
+name: build and test
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: build-and-test-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GO_VERSION: "1.27"
+  GOPRIVATE: "github.com/goforj/*"
+  GONOPROXY: "none"
+  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.3.2"
+
+jobs:
+  vue-starter:
+    name: vue starter
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: set up node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: templates/starter-kits/vue/frontend/package-lock.json
+
+      - name: install Vue starter dependencies
+        working-directory: templates/starter-kits/vue/frontend
+        run: npm ci --prefer-offline --no-audit
+
+      - name: test Vue starter build graph
+        run: node --test internal/forj/frontendtest/vue_starter_build.test.mjs
+
+  lighthouse-ui:
+    name: lighthouse UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: set up node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: lighthouseui/frontend/package-lock.json
+      - name: install Lighthouse dependencies
+        working-directory: lighthouseui/frontend
+        run: npm ci --prefer-offline --no-audit
+      - name: test Lighthouse navigation and capture links
+        working-directory: lighthouseui/frontend
+        run: npm test
+      - name: type check Lighthouse
+        working-directory: lighthouseui/frontend
+        run: npm run typecheck
+      - name: verify generated Lighthouse assets
+        working-directory: lighthouseui/frontend
+        run: npm run build
+      - name: test Lighthouse in Chrome
+        working-directory: lighthouseui/frontend
+        run: npm run test:browser
+      - name: check asset parity
+        run: git diff --exit-code -- lighthouseui/dist
+      - name: test OpenAPI reference document handling
+        run: node --test openapiui/model.test.mjs
+
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: set up go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      # Each PR can restore the main cache. Only main publishes this multi-gigabyte archive.
+      - name: restore Go test dependencies and builds
+        id: test-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go') }}
+          restore-keys: |
+            test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
+            test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
+            test-go-${{ runner.os }}-
+
+      - name: install wire
+        run: go install "$WIRE_INSTALL_TARGET"
+
+      - name: run go tests
+        env:
+          OPENAPIUI_TEST_CHROME: google-chrome
+        run: go test ./... -count=1 -v
+
+      - name: build goforj binary
+        run: go install ./cmd/forj
+
+      - name: save main Go test cache
+        if: github.ref == 'refs/heads/main' && steps.test-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.test-cache.outputs.cache-primary-key }}
+
+  atlas-race:
+    name: Atlas MCP readiness (race)
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: set up go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: race-test Atlas MCP readiness
+        env:
+          GORACE: atexit_sleep_ms=0
+        run: go test -race ./internal/atlas/install -run '^TestProbeMCPCommand' -count=10
+
+  rendered-sqlite:
+    name: rendered SQLite app
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: set up go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            internal/coredeps/modules.go
+
+      - name: verify docker runtime
+        run: |
+          docker info >/dev/null
+          docker compose version >/dev/null
+
+      - name: install wire
+        run: go install "$WIRE_INSTALL_TARGET"
+
+      - name: build goforj binary
+        run: go build -o "$RUNNER_TEMP/forj" ./cmd/forj
+
+      - name: render and test the SQLite app
+        env:
+          FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/forj
+        run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration rendered --variant=sqlite -v'

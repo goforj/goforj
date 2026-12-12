@@ -3,7 +3,7 @@ package project
 import (
 	"fmt"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 )
 
 // ResourceKey identifies an App resource whose implementation is selected by environment configuration.
@@ -128,6 +128,7 @@ type GeneratedNamedResourceDefinition struct {
 
 // ResourceDefinition describes one resource's environment scope, fallback policy, and driver inventory.
 type ResourceDefinition struct {
+	PackageName             string
 	Key                     ResourceKey
 	Label                   string
 	EnvironmentPrefix       string
@@ -141,13 +142,13 @@ type ResourceDefinition struct {
 
 var resourceCatalog = []ResourceDefinition{
 	{
-		Key: ResourceFeature, Label: "Feature Flags", EnvironmentPrefix: "FEATURE",
+		Key: ResourceFeature, PackageName: "features", Label: "Feature Flags", EnvironmentPrefix: "FEATURE",
 		DefaultDriver: "memory", DefaultSupportedDrivers: []string{"memory", "file"},
 		Drivers:    []DriverDefinition{{Name: "memory", Label: "Memory", Order: 10}, {Name: "file", Label: "File", Order: 20}},
 		applicable: func(components Components) bool { return components.Feature },
 	},
 	{
-		Key: ResourceNotification, Label: "Notifications", EnvironmentPrefix: "NOTIFICATION",
+		Key: ResourceNotification, PackageName: "notifications", Label: "Notifications", EnvironmentPrefix: "NOTIFICATION",
 		DefaultDriver: "log", DefaultSupportedDrivers: []string{"log"},
 		Drivers: []DriverDefinition{
 			{Name: "log", Label: "Local capture", Order: 10},
@@ -158,7 +159,7 @@ var resourceCatalog = []ResourceDefinition{
 		applicable: func(components Components) bool { return components.Notification },
 	},
 	{
-		Key:                     ResourceDatabase,
+		Key: ResourceDatabase, PackageName: "database",
 		Label:                   "Database",
 		EnvironmentPrefix:       "DB",
 		DefaultDriver:           "sqlite",
@@ -172,7 +173,7 @@ var resourceCatalog = []ResourceDefinition{
 		applicable: func(components Components) bool { return components.HasDatabase() },
 	},
 	{
-		Key:                     ResourceCache,
+		Key: ResourceCache, PackageName: "caches",
 		Label:                   "Cache",
 		EnvironmentPrefix:       "CACHE",
 		DefaultDriver:           "memory",
@@ -207,7 +208,7 @@ var resourceCatalog = []ResourceDefinition{
 		applicable: func(components Components) bool { return components.Cache },
 	},
 	{
-		Key:                     ResourceQueue,
+		Key: ResourceQueue, PackageName: "queues",
 		Label:                   "Queue",
 		EnvironmentPrefix:       "QUEUE",
 		DefaultDriver:           "workerpool",
@@ -241,7 +242,7 @@ var resourceCatalog = []ResourceDefinition{
 		applicable: func(components Components) bool { return components.Jobs },
 	},
 	{
-		Key:                     ResourceEvents,
+		Key: ResourceEvents, PackageName: "events",
 		Label:                   "Events",
 		EnvironmentPrefix:       "EVENTS",
 		DefaultDriver:           "inproc",
@@ -271,7 +272,7 @@ var resourceCatalog = []ResourceDefinition{
 		applicable: func(components Components) bool { return components.Events },
 	},
 	{
-		Key:                     ResourceStorage,
+		Key: ResourceStorage, PackageName: "storages",
 		Label:                   "Storage",
 		EnvironmentPrefix:       "STORAGE",
 		DefaultDriver:           "local",
@@ -321,7 +322,7 @@ var resourceCatalog = []ResourceDefinition{
 		applicable: func(components Components) bool { return components.Storage },
 	},
 	{
-		Key:                     ResourceMail,
+		Key: ResourceMail, PackageName: "mail",
 		Label:                   "Mail",
 		EnvironmentPrefix:       "MAIL",
 		DefaultDriver:           "log",
@@ -359,7 +360,7 @@ var resourceCatalog = []ResourceDefinition{
 		applicable: func(components Components) bool { return components.Mail },
 	},
 	{
-		Key:                     ResourceSearch,
+		Key: ResourceSearch, PackageName: "searches",
 		Label:                   "Search",
 		EnvironmentPrefix:       "SEARCH",
 		DefaultDriver:           "bleve",
@@ -444,7 +445,7 @@ func (d ResourceDefinition) DefaultSelection(components Components) (DriverSelec
 
 // EnvironmentKey keeps the database's DB prefix and the other resource prefixes out of consumer-specific switches.
 func (d ResourceDefinition) EnvironmentKey(suffix string) string {
-	suffix = str.Of(suffix).Trim().ToUpper().String()
+	suffix = str.Of(suffix).TrimSpace().ToUpper().String()
 	if suffix == "" {
 		return d.EnvironmentPrefix
 	}

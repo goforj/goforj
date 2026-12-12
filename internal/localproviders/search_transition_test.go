@@ -3,7 +3,7 @@ package localproviders
 import (
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
+	"goforj.dev/internal/generate"
 )
 
 // TestSearchPortableRegeneration preserves named remote settings through portable publication and restoration without backend requests.

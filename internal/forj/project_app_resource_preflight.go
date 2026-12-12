@@ -14,10 +14,10 @@ import (
 
 	"github.com/joho/godotenv"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // appResourceFamily ties inventory keys to established framework-owned manager packages.
@@ -29,17 +29,16 @@ type appResourceFamily struct {
 
 // appResourceFamilies lists the generated manager boundaries whose registrations App ownership can change.
 func appResourceFamilies() []appResourceFamily {
-	return []appResourceFamily{
-		{project.ResourceFeature, "internal/features", "feature"},
-		{project.ResourceSearch, "internal/searches", "search"},
-		{project.ResourceNotification, "internal/notifications", "notification"},
-		{project.ResourceCache, "internal/caches", "cache"},
-		{project.ResourceDatabase, "internal/database", "db"},
-		{project.ResourceQueue, "internal/queues", "queue"},
-		{project.ResourceEvents, "internal/events", "events"},
-		{project.ResourceStorage, "internal/storages", "storage"},
-		{project.ResourceMail, "internal/mail", "mail"},
+	definitions := project.ResourceCatalog()
+	families := make([]appResourceFamily, 0, len(definitions))
+	for _, definition := range definitions {
+		flag := string(definition.Key)
+		if definition.Key == project.ResourceDatabase {
+			flag = "db"
+		}
+		families = append(families, appResourceFamily{definition.Key, project.ResourcePackagePath(definition.PackageName), flag})
 	}
+	return families
 }
 
 // validateAppResourceOwnership compares candidate scopes without changing configuration or publishing environment migrations.
@@ -214,7 +213,7 @@ func (p *ProjectRenderer) appResourceOwnerDependency(family appResourceFamily, a
 	}
 	ownerPackages := map[string][]ownerGoSource{}
 	wireOutputs := map[string]bool{}
-	for _, knownApp := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, knownApp := range p.workspace.runtimeApps(p.config) {
 		wireOutputs[filepath.Clean(filepath.Join(projectlayout.WireDir(".", knownApp), "wire_gen.go"))] = true
 	}
 	for _, path := range generate.OutputPaths(generate.GenerationSelectionFromComponents(components)) {

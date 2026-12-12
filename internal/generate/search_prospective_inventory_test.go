@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestSearchProspectiveInventoryKeepsAppRegistrations distinguishes lost App registrations from surviving global accessors.
@@ -46,7 +46,7 @@ func TestSearchProspectiveOmissionMatchesDeletion(t *testing.T) {
 			config := &project.Config{Render: project.RenderConfig{Components: project.Components{CLI: true, Search: true, Cache: true}}}
 			values := map[string]string{"SEARCH_SHARED_PATH": "shared", "SEARCH_SEARCH_SEARCH_CATALOG_PATH": "catalog", "CACHE_SEARCH_DRIVER": "memory", "BILLING_SEARCH_SEARCH_AUDIT_PATH": "audit", "BILLING_SEARCH_REPORTS_SEARCH_RELEASE_PATH": "release"}
 			projected := ResourceNamesByApp(root, values, config, name)
-			if err := os.RemoveAll(filepath.Join(root, "cmd", name)); err != nil {
+			if err := os.Remove(filepath.Join(root, "app", name, "wire")); err != nil {
 				t.Fatal(err)
 			}
 			if actual := ResourceNamesByApp(root, values, config); !reflect.DeepEqual(projected, actual) {

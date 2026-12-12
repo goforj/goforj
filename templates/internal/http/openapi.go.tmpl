@@ -8,64 +8,37 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/web"
+	"goforj.dev/env/v2"
+	"goforj.dev/openapiui"
+	"goforj.dev/web"
 )
+
+// EmbeddedOpenAPI holds the document supplied by the selected App's entrypoint.
+var EmbeddedOpenAPI []byte
 
 // defaultOpenAPISpecPath keeps the default App artifact compatible with existing GoForj projects.
 const defaultOpenAPISpecPath = "build/openapi.json"
 
-// scalarAPIReferenceURL pins the generated UI so a CDN release cannot change application behavior between builds.
-const scalarAPIReferenceURL = "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.62.5"
-
 // openapiRoutes keeps API documentation opt-out while honoring the legacy environment variable during migration.
 func (s *Server) openapiRoutes() []web.RouteGroup {
+	if s.localApp != "" {
+		return nil
+	}
 	legacyDefault := env.GetBool("API_SWAGGER_ENABLED", env.Get("SWAGGER_ENABLED", "true"))
 	if !env.GetBool("API_OPENAPI_ENABLED", fmt.Sprint(legacyDefault)) {
 		return nil
 	}
 
-	return []web.RouteGroup{
-		web.NewRouteGroup(
-			"",
-			[]web.Route{
-				web.NewRoute(http.MethodGet, "/openapi", s.openapiUIHandler),
-				web.NewRoute(http.MethodGet, "/openapi/", s.openapiUIHandler),
-				web.NewRoute(http.MethodGet, "/openapi/doc.json", s.openapiSpecHandler),
-				// Keep bookmarked documentation URLs working while links advertise OpenAPI.
-				web.NewRoute(http.MethodGet, "/swagger", s.openapiUIHandler),
-				web.NewRoute(http.MethodGet, "/swagger/", s.openapiUIHandler),
-				web.NewRoute(http.MethodGet, "/swagger/doc.json", s.openapiSpecHandler),
-			},
-		),
-	}
-}
-
-// openapiUIHandler renders Scalar against the App-specific OpenAPI endpoint served by this process.
-func (s *Server) openapiUIHandler(r web.Context) error {
-	return r.HTML(http.StatusOK, fmt.Sprintf(`<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>API Reference</title>
-</head>
-<body>
-	<div id="app"></div>
-	<script src="%s"></script>
-	<script>
-		Scalar.createApiReference('#app', {
-			url: '/openapi/doc.json',
-		})
-	</script>
-</body>
-</html>`, scalarAPIReferenceURL))
+	return openapiui.Routes(s.openapiSpecHandler)
 }
 
 // openapiSpecHandler serves only the active App artifact and explains how to create it when absent.
 func (s *Server) openapiSpecHandler(r web.Context) error {
 	specPath := os.Getenv("OPENAPI_SPEC_PATH")
 	if specPath == "" {
+		if len(EmbeddedOpenAPI) > 0 {
+			return r.Blob(http.StatusOK, "application/json", EmbeddedOpenAPI)
+		}
 		specPath = defaultOpenAPISpecPathForApp()
 	}
 	info, err := os.Stat(specPath)

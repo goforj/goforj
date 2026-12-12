@@ -554,15 +554,12 @@ func observabilityTestProjectDir(t *testing.T, roles ...string) string {
 	return projectDir
 }
 
-// writeObservabilityAppMarker uses the command entrypoint convention so tests cover filesystem-driven App discovery.
+// writeObservabilityAppMarker creates an App composition marker for filesystem discovery.
 func writeObservabilityAppMarker(t *testing.T, projectDir string, appName string) {
 	t.Helper()
-	path := filepath.Join(projectDir, "cmd", appName, "main.go")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	path := filepath.Join(projectDir, "app", appName, "wire")
+	if err := os.MkdirAll(path, 0o755); err != nil {
 		t.Fatalf("mkdir app marker %s: %v", path, err)
-	}
-	if err := os.WriteFile(path, []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write app marker %s: %v", path, err)
 	}
 }
 

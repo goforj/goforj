@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
-	"github.com/goforj/web"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
+	"goforj.dev/web"
 	"{{.GoModuleName}}/internal/runtime"
 )
 
@@ -40,7 +40,7 @@ func (s *Server) healthStatus(r web.Context) error {
 }
 
 func (s *Server) readinessStatus(r web.Context) error {
-	detailed := diagnosticsAuthorized(r)
+	detailed := s.diagnosticsAuthorized(r)
 	statusCode, payload := s.readinessResponse(r.Context(), detailed, detailed)
 	if r.Method() == http.MethodHead {
 		return r.NoContent(statusCode)
@@ -58,7 +58,7 @@ type readinessCheckResult struct {
 
 func (s *Server) readinessResponse(ctx context.Context, includeChecks bool, includeErrors bool) (int, map[string]any) {
 	if len(s.readinessChecks) == 0 {
-		return readinessPayload(http.StatusOK, includeChecks, nil)
+		return s.readinessPayload(http.StatusOK, includeChecks, nil)
 	}
 
 	results := make([]readinessCheckResult, 0, len(s.readinessChecks))
@@ -95,10 +95,10 @@ func (s *Server) readinessResponse(ctx context.Context, includeChecks bool, incl
 	}
 
 	if hasFailures {
-		return readinessPayload(http.StatusServiceUnavailable, includeChecks, results)
+		return s.readinessPayload(http.StatusServiceUnavailable, includeChecks, results)
 	}
 
-	return readinessPayload(http.StatusOK, includeChecks, results)
+	return s.readinessPayload(http.StatusOK, includeChecks, results)
 }
 
 func splitReadinessCheckName(raw string) (string, string) {
@@ -109,7 +109,11 @@ func splitReadinessCheckName(raw string) (string, string) {
 	return kind, entity
 }
 
-func diagnosticsAuthorized(r web.Context) bool {
+// diagnosticsAuthorized limits administrative diagnostics to the configured runtime.
+func (s *Server) diagnosticsAuthorized(r web.Context) bool {
+	if s.localApp != "" {
+		return false
+	}
 	token := strings.TrimSpace(env.Get("APP_DIAG_TOKEN", ""))
 	if token == "" {
 		return false
@@ -122,14 +126,19 @@ func diagnosticsAuthorized(r web.Context) bool {
 	return false
 }
 
-func readinessPayload(statusCode int, includeChecks bool, checks []readinessCheckResult) (int, map[string]any) {
+// readinessPayload identifies the App that owns this handler.
+func (s *Server) readinessPayload(statusCode int, includeChecks bool, checks []readinessCheckResult) (int, map[string]any) {
 	status := "ready"
 	if statusCode != http.StatusOK {
 		status = "not_ready"
 	}
+	app := s.localApp
+	if app == "" {
+		app = runtime.CurrentApp().Name
+	}
 	payload := map[string]any{
 		"status":     status,
-		"app": runtime.CurrentApp().Name,
+		"app": app,
 	}
 	if includeChecks {
 		if checks == nil {
@@ -142,7 +151,7 @@ func readinessPayload(statusCode int, includeChecks bool, checks []readinessChec
 
 // readinessCheckDriver resolves the configured driver for one readiness-check resource.
 func readinessCheckDriver(checkType string, checkName string) string {
-	switch str.Of(checkType).Trim().ToLower().String() {
+	switch str.Of(checkType).TrimSpace().ToLower().String() {
 	case "cache":
 		return cacheDriver(checkName)
 	case "db":
@@ -164,7 +173,7 @@ func readinessCheckDriver(checkType string, checkName string) string {
 func cacheDriver(name string) string {
 	key := "CACHE_DRIVER"
 	if !strings.EqualFold(strings.TrimSpace(name), "default") {
-		key = "CACHE_" + str.Of(name).Trim().ToUpper().String() + "_DRIVER"
+		key = "CACHE_" + str.Of(name).TrimSpace().ToUpper().String() + "_DRIVER"
 	}
 	return strings.TrimSpace(env.Get(key, env.Get("CACHE_DRIVER", "memory")))
 }
@@ -173,7 +182,7 @@ func cacheDriver(name string) string {
 func dbDriver(name string) string {
 	key := "DB_DRIVER"
 	if !strings.EqualFold(strings.TrimSpace(name), "default") {
-		key = "DB_" + str.Of(name).Trim().ToUpper().String() + "_DRIVER"
+		key = "DB_" + str.Of(name).TrimSpace().ToUpper().String() + "_DRIVER"
 	}
 	return strings.TrimSpace(env.Get(key, env.Get("DB_DRIVER", "")))
 }
@@ -182,7 +191,7 @@ func dbDriver(name string) string {
 func storageDriver(name string) string {
 	key := "STORAGE_DRIVER"
 	if !strings.EqualFold(strings.TrimSpace(name), "default") {
-		key = "STORAGE_" + str.Of(name).Trim().ToUpper().String() + "_DRIVER"
+		key = "STORAGE_" + str.Of(name).TrimSpace().ToUpper().String() + "_DRIVER"
 	}
 	return strings.TrimSpace(env.Get(key, env.Get("STORAGE_DRIVER", "local")))
 }
@@ -191,7 +200,7 @@ func storageDriver(name string) string {
 func eventDriver(name string) string {
 	key := "EVENTS_DRIVER"
 	if !strings.EqualFold(strings.TrimSpace(name), "default") {
-		key = "EVENTS_" + str.Of(name).Trim().ToUpper().String() + "_DRIVER"
+		key = "EVENTS_" + str.Of(name).TrimSpace().ToUpper().String() + "_DRIVER"
 	}
 	return strings.TrimSpace(env.Get(key, env.Get("EVENTS_DRIVER", "inproc")))
 }
@@ -201,7 +210,7 @@ func eventDriver(name string) string {
 func queueDriver(name string) string {
 	key := "QUEUE_DRIVER"
 	if !strings.EqualFold(strings.TrimSpace(name), "default") {
-		key = "QUEUE_" + str.Of(name).Trim().ToUpper().String() + "_DRIVER"
+		key = "QUEUE_" + str.Of(name).TrimSpace().ToUpper().String() + "_DRIVER"
 	}
 	return strings.TrimSpace(env.Get(key, env.Get("QUEUE_DRIVER", "workerpool")))
 }

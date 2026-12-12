@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestNotificationProviderFamilyOwnership keeps resource-word Apps aligned with generated manager ownership.

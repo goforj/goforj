@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // renderedPrimitiveContract captures one primitive's high-signal generated surface without mirroring every template.
@@ -38,25 +38,25 @@ type renderedContentMarker struct {
 var renderedPrimitiveContracts = []renderedPrimitiveContract{
 	{
 		key: project.ComponentFeature, label: "Feature",
-		packageRoots:      []string{"internal/features"},
-		corePaths:         []string{"internal/features/manager_gen.go", "internal/features/accessors_gen.go"},
-		documentationPath: "internal/features/README.md", environmentPrefix: "FEATURE", modulePath: "github.com/goforj/feature",
+		packageRoots:      []string{"internal/resources/features"},
+		corePaths:         []string{"internal/resources/features/manager_gen.go", "internal/resources/features/accessors_gen.go"},
+		documentationPath: "internal/resources/features/README.md", environmentPrefix: "FEATURE", modulePath: "goforj.dev/feature",
 		appMarkers: []string{"func (a *App) Features()"},
 	},
 	{
 		key:          project.ComponentCache,
 		label:        "Cache",
-		packageRoots: []string{"internal/caches"},
-		corePaths:    []string{"internal/caches/manager_gen.go"},
+		packageRoots: []string{"internal/resources/caches"},
+		corePaths:    []string{"internal/resources/caches/manager_gen.go"},
 		supportPaths: []string{
 			"internal/cmd/cache_shell_cmd.go",
 			"internal/observability/cache_observer.go",
 		},
-		documentationPath: "internal/caches/README.md",
+		documentationPath: "internal/resources/caches/README.md",
 		dashboardPath:     "containers/observability/grafana/dashboards/cache-overview.json",
 		environmentPrefix: "CACHE",
 		environmentKeys:   []string{"METRICS_CACHE_ENABLED"},
-		modulePath:        "github.com/goforj/cache",
+		modulePath:        "goforj.dev/cache",
 		runtimeMarkers: []renderedContentMarker{
 			{path: "internal/runtime/discovery.go", marker: "func DiscoverCacheInstances()"},
 		},
@@ -65,21 +65,17 @@ var renderedPrimitiveContracts = []renderedPrimitiveContract{
 	{
 		key:          project.ComponentEvents,
 		label:        "Events",
-		packageRoots: []string{"internal/events"},
-		corePaths:    []string{"internal/events/manager_gen.go"},
+		packageRoots: []string{"internal/resources/eventbus"},
+		corePaths:    []string{"internal/resources/eventbus/manager_gen.go"},
 		supportPaths: []string{
 			"internal/cmd/test_event_pipeline_cmd.go",
-			"internal/makecmd/event.tmpl",
-			"internal/makecmd/make_event_cmd.go",
-			"internal/makecmd/make_subscriber_cmd.go",
-			"internal/makecmd/subscriber.tmpl",
 			"internal/observability/event_observer.go",
 		},
-		documentationPath: "internal/events/README.md",
+		documentationPath: "internal/resources/eventbus/README.md",
 		dashboardPath:     "containers/observability/grafana/dashboards/events-overview.json",
 		environmentPrefix: "EVENTS",
 		environmentKeys:   []string{"METRICS_EVENTS_ENABLED"},
-		modulePath:        "github.com/goforj/events",
+		modulePath:        "goforj.dev/events",
 		runtimeMarkers: []renderedContentMarker{
 			{path: "internal/runtime/discovery.go", marker: "func DiscoverEventInstances()"},
 		},
@@ -88,14 +84,14 @@ var renderedPrimitiveContracts = []renderedPrimitiveContract{
 	{
 		key:               project.ComponentStorage,
 		label:             "Storage",
-		packageRoots:      []string{"internal/storages"},
-		corePaths:         []string{"internal/storages/manager_gen.go"},
+		packageRoots:      []string{"internal/resources/storages"},
+		corePaths:         []string{"internal/resources/storages/manager_gen.go"},
 		supportPaths:      []string{"internal/observability/storage_observer.go"},
-		documentationPath: "internal/storages/README.md",
+		documentationPath: "internal/resources/storages/README.md",
 		dashboardPath:     "containers/observability/grafana/dashboards/storage-overview.json",
 		environmentPrefix: "STORAGE",
 		environmentKeys:   []string{"METRICS_STORAGE_ENABLED"},
-		modulePath:        "github.com/goforj/storage",
+		modulePath:        "goforj.dev/storage",
 		runtimeMarkers: []renderedContentMarker{
 			{path: "internal/runtime/discovery.go", marker: "func DiscoverStorageInstances()"},
 		},
@@ -104,19 +100,16 @@ var renderedPrimitiveContracts = []renderedPrimitiveContract{
 	{
 		key:          project.ComponentJobs,
 		label:        "Background Jobs",
-		packageRoots: []string{"internal/queues", "internal/jobs"},
-		corePaths:    []string{"internal/queues/manager_gen.go", "internal/jobs/worker.go"},
+		packageRoots: []string{"internal/resources/queues", "internal/jobs"},
+		corePaths:    []string{"internal/resources/queues/manager_gen.go", "internal/jobs/worker.go"},
 		supportPaths: []string{
-			"internal/makecmd/job.tmpl",
-			"internal/makecmd/make_job_cmd.go",
-			"internal/makecmd/make_queue_cmd.go",
 			"internal/observability/queue_observer.go",
 		},
-		documentationPath: "internal/queues/README.md",
+		documentationPath: "internal/resources/queues/README.md",
 		dashboardPath:     "containers/observability/grafana/dashboards/queue-overview.json",
 		environmentPrefix: "QUEUE",
 		environmentKeys:   []string{"METRICS_JOBS_PORT", "METRICS_QUEUE_ENABLED"},
-		modulePath:        "github.com/goforj/queue",
+		modulePath:        "goforj.dev/queue",
 		runtimeMarkers: []renderedContentMarker{
 			{path: "internal/runtime/discovery.go", marker: "func DiscoverQueueInstances()"},
 			{path: "internal/runtime/timeouts.go", marker: "func (s *Timeouts) QueueShutdownTimeout()"},
@@ -378,7 +371,7 @@ func renderedDirectModuleRequirements(path string) (map[string]bool, error) {
 			inRequireBlock = false
 			continue
 		case strings.HasPrefix(line, "require "):
-			line = str.Of(line).TrimPrefix("require ").Trim().String()
+			line = str.Of(line).TrimPrefix("require ").TrimSpace().String()
 		case !inRequireBlock:
 			continue
 		}

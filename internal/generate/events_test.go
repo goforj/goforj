@@ -38,7 +38,7 @@ func TestGenerateEventFilesUsesSelectedDriverImports(t *testing.T) {
 	t.Setenv("EVENTS_DRIVER", "redis")
 
 	root := eventGenerationRoot(t)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "events"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "eventbus"), 0o755); err != nil {
 		t.Fatalf("mkdir events package: %v", err)
 	}
 
@@ -50,16 +50,16 @@ func TestGenerateEventFilesUsesSelectedDriverImports(t *testing.T) {
 		t.Fatal("expected generated event files to be written")
 	}
 
-	driverGen, err := os.ReadFile(filepath.Join(root, "internal", "events", "manager_gen.go"))
+	driverGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "eventbus", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(driverGen)
 
-	if !strings.Contains(source, `"github.com/goforj/events/driver/redisevents"`) {
+	if !strings.Contains(source, `"goforj.dev/events/driver/redisevents"`) {
 		t.Fatal("expected generated events config to import redisevents")
 	}
-	if strings.Contains(source, `"github.com/goforj/events/driver/natsevents"`) {
+	if strings.Contains(source, `"goforj.dev/events/driver/natsevents"`) {
 		t.Fatal("did not expect generated events config to import natsevents")
 	}
 	if !strings.Contains(source, `goforjevents.New(goforjevents.Config{`) {
@@ -98,7 +98,7 @@ func TestGenerateEventFilesRedisAlwaysEnablesHeaderDecoding(t *testing.T) {
 			if _, err := GenerateEventFiles(root); err != nil {
 				t.Fatal(err)
 			}
-			source, err := os.ReadFile(filepath.Join(root, "internal", "events", "manager_gen.go"))
+			source, err := os.ReadFile(filepath.Join(root, "internal", "resources", "eventbus", "manager_gen.go"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +114,7 @@ func TestGenerateEventFilesUsesSupportedDriverImports(t *testing.T) {
 	t.Setenv("EVENTS_SUPPORTED_DRIVERS", "inproc,redis")
 
 	root := eventGenerationRoot(t)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "events"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "eventbus"), 0o755); err != nil {
 		t.Fatalf("mkdir events package: %v", err)
 	}
 
@@ -122,12 +122,12 @@ func TestGenerateEventFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("GenerateEventFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "events", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "eventbus", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(managerGen)
-	if !strings.Contains(source, `"github.com/goforj/events/driver/redisevents"`) {
+	if !strings.Contains(source, `"goforj.dev/events/driver/redisevents"`) {
 		t.Fatal("expected generated events manager to import redisevents from EVENTS_SUPPORTED_DRIVERS")
 	}
 }
@@ -137,7 +137,7 @@ func TestGenerateEventFilesBuildsNamedAccessors(t *testing.T) {
 	t.Setenv("EVENTS_AUDIT_DRIVER", "null")
 
 	root := eventGenerationRoot(t)
-	if err := os.MkdirAll(filepath.Join(root, "internal", "events"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "eventbus"), 0o755); err != nil {
 		t.Fatalf("mkdir events package: %v", err)
 	}
 
@@ -145,7 +145,7 @@ func TestGenerateEventFilesBuildsNamedAccessors(t *testing.T) {
 		t.Fatalf("GenerateEventFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "events", "accessors_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "eventbus", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read accessors_gen.go: %v", err)
 	}
@@ -165,14 +165,14 @@ func TestGenerateEventFilesChainsMultipleObservers(t *testing.T) {
 	t.Setenv("EVENTS_DRIVER", "inproc")
 	t.Setenv("EVENTS_AUDIT_DRIVER", "null")
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-events-observer-chain-*", filepath.Join("internal", "events"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-events-observer-chain-*", filepath.Join("internal", "resources", "eventbus"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/eventsobserverchaintest",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/events",
-			"github.com/goforj/events/eventscore",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/events",
+			"goforj.dev/events/eventscore",
+			"goforj.dev/str/v3",
 		},
 		[]string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace"},
 		eventsLocalReplaces(t),
@@ -182,14 +182,14 @@ func TestGenerateEventFilesChainsMultipleObservers(t *testing.T) {
 		t.Fatalf("GenerateEventFiles returned error: %v", err)
 	}
 
-	supportSource := `package events
+	supportSource := `package eventbus
 
 import (
 	"context"
 	"time"
 
-	goforjevents "github.com/goforj/events"
-	"github.com/goforj/events/eventscore"
+	goforjevents "goforj.dev/events"
+	"goforj.dev/events/eventscore"
 )
 
 type API = goforjevents.API
@@ -327,11 +327,11 @@ func normalizeEventsContext(ctx context.Context) context.Context {
 	return ctx
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "events", "support_testtypes.go"), []byte(supportSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "eventbus", "support_testtypes.go"), []byte(supportSource), 0o644); err != nil {
 		t.Fatalf("write support source: %v", err)
 	}
 
-	testSource := `package events
+	testSource := `package eventbus
 
 import (
 	"context"
@@ -410,26 +410,26 @@ func TestGeneratedAccessorsFallbackWithoutRuntimeEnv(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "events", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "eventbus", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/events", "TestObserverChain", nil)
+	runFixtureGoTest(t, root, "./internal/resources/eventbus", "TestObserverChain", nil)
 }
 
 func TestGenerateEventFilesSupportsObserverWrapping(t *testing.T) {
 	t.Setenv("EVENTS_DRIVER", "inproc")
 	t.Setenv("EVENTS_AUDIT_DRIVER", "null")
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-events-generation-*", filepath.Join("internal", "events"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-events-generation-*", filepath.Join("internal", "resources", "eventbus"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/eventsobservertest",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/events",
-			"github.com/goforj/events/eventscore",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/events",
+			"goforj.dev/events/eventscore",
+			"goforj.dev/str/v3",
 		},
 		[]string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace"},
 		eventsLocalReplaces(t),
@@ -439,14 +439,14 @@ func TestGenerateEventFilesSupportsObserverWrapping(t *testing.T) {
 		t.Fatalf("GenerateEventFiles returned error: %v", err)
 	}
 
-	supportSource := `package events
+	supportSource := `package eventbus
 
 import (
 	"context"
 	"time"
 
-	goforjevents "github.com/goforj/events"
-	"github.com/goforj/events/eventscore"
+	goforjevents "goforj.dev/events"
+	"goforj.dev/events/eventscore"
 )
 
 type API = goforjevents.API
@@ -584,18 +584,18 @@ func normalizeEventsContext(ctx context.Context) context.Context {
 	return ctx
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "events", "support_testtypes.go"), []byte(supportSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "eventbus", "support_testtypes.go"), []byte(supportSource), 0o644); err != nil {
 		t.Fatalf("write support source: %v", err)
 	}
 
-	testSource := `package events
+	testSource := `package eventbus
 
 import (
 	"context"
 	"strings"
 	"testing"
  "reflect"
- "github.com/goforj/env/v2"
+ "goforj.dev/env/v2"
 )
 
 type userCreated struct {
@@ -844,12 +844,12 @@ func TestGeneratedObserverContextConfiguration(t *testing.T) {
  if err!=nil || len(options)!=1 {t.Fatalf("named override options=%d err=%v",len(options),err)}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "events", "generated_observer_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "eventbus", "generated_observer_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/events", "TestGeneratedObserver", nil)
+	runFixtureGoTest(t, root, "./internal/resources/eventbus", "TestGeneratedObserver", nil)
 }
 
 // TestGenerateEventFilesIgnoresUnknownPrefixedEnvVars keeps application settings outside GoForj's recognized contract.

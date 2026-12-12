@@ -8,7 +8,7 @@ import (
 	"sort"
 	"text/template"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 )
 
 // mailAccessorTemplateData carries the normalized mailer names shared by generated accessor methods.
@@ -49,13 +49,13 @@ type mailConfigField struct {
 var mailDriverSpecs = map[string]mailDriverSpec{
 	"log": {
 		ConstName:    "driverLog",
-		ImportPath:   "github.com/goforj/mail/maillog",
+		ImportPath:   "goforj.dev/mail/maillog",
 		Constructor:  "maillog.New",
 		ReadsEnvOnly: true,
 	},
 	"smtp": {
 		ConstName:   "driverSMTP",
-		ImportPath:  "github.com/goforj/mail/mailsmtp",
+		ImportPath:  "goforj.dev/mail/mailsmtp",
 		Constructor: "mailsmtp.New",
 		ConfigType:  "mailsmtp.Config",
 		Fields: []mailConfigField{
@@ -69,7 +69,7 @@ var mailDriverSpecs = map[string]mailDriverSpec{
 	},
 	"resend": {
 		ConstName:   "driverResend",
-		ImportPath:  "github.com/goforj/mail/mailresend",
+		ImportPath:  "goforj.dev/mail/mailresend",
 		Constructor: "mailresend.New",
 		ConfigType:  "mailresend.Config",
 		Fields: []mailConfigField{
@@ -79,7 +79,7 @@ var mailDriverSpecs = map[string]mailDriverSpec{
 	},
 	"postmark": {
 		ConstName:   "driverPostmark",
-		ImportPath:  "github.com/goforj/mail/mailpostmark",
+		ImportPath:  "goforj.dev/mail/mailpostmark",
 		Constructor: "mailpostmark.New",
 		ConfigType:  "mailpostmark.Config",
 		Fields: []mailConfigField{
@@ -90,7 +90,7 @@ var mailDriverSpecs = map[string]mailDriverSpec{
 	},
 	"mailgun": {
 		ConstName:   "driverMailgun",
-		ImportPath:  "github.com/goforj/mail/mailmailgun",
+		ImportPath:  "goforj.dev/mail/mailmailgun",
 		Constructor: "mailmailgun.New",
 		ConfigType:  "mailmailgun.Config",
 		Fields: []mailConfigField{
@@ -101,7 +101,7 @@ var mailDriverSpecs = map[string]mailDriverSpec{
 	},
 	"sendgrid": {
 		ConstName:   "driverSendGrid",
-		ImportPath:  "github.com/goforj/mail/mailsendgrid",
+		ImportPath:  "goforj.dev/mail/mailsendgrid",
 		Constructor: "mailsendgrid.New",
 		ConfigType:  "mailsendgrid.Config",
 		Fields: []mailConfigField{
@@ -111,7 +111,7 @@ var mailDriverSpecs = map[string]mailDriverSpec{
 	},
 	"ses": {
 		ConstName:   "driverSES",
-		ImportPath:  "github.com/goforj/mail/mailses",
+		ImportPath:  "goforj.dev/mail/mailses",
 		Constructor: "mailses.New",
 		ConfigType:  "mailses.Config",
 		Fields: []mailConfigField{
@@ -175,7 +175,7 @@ var mailLocalDrivers = []string{"log"}
 
 // GenerateMailFiles writes mail accessors whose selectable providers are fixed by the generation snapshot.
 func GenerateMailFiles(projectDir string) (int, error) {
-	return generateMailFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateMailFiles)
 }
 
 // generateMailFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -229,7 +229,7 @@ func generateMailFiles(input generationInput) (int, error) {
 		written++
 	}
 	for _, name := range mailLegacyGeneratedFiles {
-		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, "internal", "mail", name))
+		changed, err = removeGeneratedFileIfExists(filepath.Join(input.projectDir, filepath.Dir(MailManagerPath), name))
 		if err != nil {
 			return written, err
 		}
@@ -320,7 +320,7 @@ func discoverMailChildren(input generationInput) []string {
 func discoverMailNames(input generationInput) []string {
 	names := discoverMailChildren(input)
 	for i := range names {
-		names[i] = str.Of(names[i]).Trim().ToLower().String()
+		names[i] = str.Of(names[i]).TrimSpace().ToLower().String()
 	}
 	sort.Strings(names)
 	return names
@@ -337,9 +337,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/env/v2"
-	goforjmail "github.com/goforj/mail"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	goforjmail "goforj.dev/mail"
+	"goforj.dev/str/v3"
 {{- range .Drivers }}
 	"{{ .ImportPath }}"
 {{- end }}
@@ -443,7 +443,7 @@ func NewManager() (*Manager, error) {
 
 // NewManagerWithObserver creates the configured application mailer manager with an optional send observer.
 func NewManagerWithObserver(observer Observer) (*Manager, error) {
-	driverName := str.Of(env.Get("MAIL_DRIVER", driverLog)).Trim().ToLower().String()
+	driverName := str.Of(env.Get("MAIL_DRIVER", driverLog)).TrimSpace().ToLower().String()
 	driver, err := newDriver("default", env.WithPrefix("MAIL"), observer)
 	if err != nil {
 		return nil, err
@@ -492,7 +492,7 @@ func (m *Manager) WithObserver(observer Observer) (*Manager, error) {
 
 // newDriver rejects providers outside the generated manifest before credentials or transports are initialized.
 func newDriver(name string, scope env.Scope, observer Observer) (goforjmail.Driver, error) {
-	driverName := str.Of(scope.Get("DRIVER", driverLog)).Trim().ToLower().String()
+	driverName := str.Of(scope.Get("DRIVER", driverLog)).TrimSpace().ToLower().String()
 	if driverName == "" {
 		driverName = driverLog
 	}
@@ -601,7 +601,7 @@ func (d *observedDriver) Send(ctx context.Context, message goforjmail.Message) e
 
 // mailerNameLabel gives the root mailer a stable telemetry label when no explicit name is available.
 func mailerNameLabel(name string) string {
-	name = str.Of(name).ToLower().Trim().String()
+	name = str.Of(name).ToLower().TrimSpace().String()
 	if name == "" {
 		return "default"
 	}
@@ -610,7 +610,7 @@ func mailerNameLabel(name string) string {
 
 // mailerDriverLabel avoids emitting a blank telemetry dimension when driver configuration is unavailable.
 func mailerDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = str.Of(driver).ToLower().TrimSpace().String()
 	if driver == "" {
 		return "unknown"
 	}
@@ -627,8 +627,8 @@ const mailAccessorsSourceTemplate = `// Code generated by forj generate --mail. 
 package mail
 
 import (
-	goforjmail "github.com/goforj/mail"
-	"github.com/goforj/str/v2"
+	goforjmail "goforj.dev/mail"
+	"goforj.dev/str/v3"
 )
 
 // Default returns the default mailer instance derived from MAIL_* configuration.
@@ -670,7 +670,7 @@ func (m *Manager) Instances() []Instance {
 
 // Named returns the generated mailer instance for a configured mailer name.
 func (m *Manager) Named(name string) *goforjmail.Mailer {
-	switch str.Of(name).Trim().ToLower().String() {
+	switch str.Of(name).TrimSpace().ToLower().String() {
 	case "", "default":
 		return m.defaulter
 {{- range .Names }}

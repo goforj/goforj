@@ -4,8 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestFeatureRemoveResourceNamedAppPreservesEnvironment protects root resources and sibling Apps while cleaning the removed App.
@@ -21,8 +22,8 @@ func TestFeatureRemoveResourceNamedAppPreservesEnvironment(t *testing.T) {
 				t.Fatal(err)
 			}
 			app := project.DefaultNamedApp("feature")
-			writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
-			writePrimitiveRendererFile(t, project.DefaultNamedApp("feature-child").Entrypoint, "package main\n")
+			testkit.WriteAppLauncher(t, app.Entrypoint)
+			testkit.WriteAppLauncher(t, project.DefaultNamedApp("feature-child").Entrypoint)
 			contents := "CACHE_DRIVER=memory\nCACHE_SUPPORTED_DRIVERS=memory,redis\nFEATURE_DRIVER=memory\nFEATURE_DOCUMENT={\"schema\":1,\"flags\":{}}\nFEATURE_SUPPORTED_DRIVERS=memory,file\nFEATURE_CHILD_DRIVER=memory\nFEATURE_CHILD_DOCUMENT={\"schema\":1,\"flags\":{}}\nFEATURE_CHILD_FEATURE_DRIVER=memory\nFEATURE_CHILD_FEATURE_NESTED_DRIVER=memory\nFEATURE_CHILD_API_HTTP_PORT=8181\nFEATURE_CHILD_CUSTOM_VALUE=keep\nFEATURE_CHILD_CACHE_DRIVER=redis\n# Feature\nFEATURE_CACHE_DRIVER=redis\nFEATURE_FEATURE_DRIVER=memory\nFEATURE_FEATURE_REMOVED_DRIVER=memory\nFEATURE_CUSTOM_SETTING=remove\nUNRELATED_SETTING=keep\n"
 			for _, path := range []string{".env", ".env.host", ".env.example"} {
 				writePrimitiveRendererFile(t, path, contents)
@@ -89,8 +90,8 @@ func TestRemoveAppPreservesLongerAppPrefixesWithoutFeature(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := project.DefaultNamedApp("feature")
-	writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
-	writePrimitiveRendererFile(t, project.DefaultNamedApp("feature-child").Entrypoint, "package main\n")
+	testkit.WriteAppLauncher(t, app.Entrypoint)
+	testkit.WriteAppLauncher(t, project.DefaultNamedApp("feature-child").Entrypoint)
 	for _, path := range []string{".env", ".env.host", ".env.example"} {
 		writePrimitiveRendererFile(t, path, "# Feature\nFEATURE_DRIVER=memory\nFEATURE_CUSTOM_VALUE=remove\nFEATURE_CHILD_API_HTTP_PORT=8181\nFEATURE_CHILD_CUSTOM_VALUE=keep\nOTHER=keep\n")
 	}

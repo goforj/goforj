@@ -37,7 +37,7 @@ steps:
                 "context"
                 "fmt"
 
-                "example.com/invoiceeval/internal/mail"
+                "example.com/invoiceeval/internal/resources/mail"
         )
 
         // ReceiptMailer owns invoice receipt delivery through the generated mail manager.

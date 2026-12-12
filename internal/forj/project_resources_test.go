@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 )
 
 // TestReconcileResourceEnvironmentSeedsPrimitivesOnFirstEnablement verifies config-only activation initializes each primitive's owner contract.

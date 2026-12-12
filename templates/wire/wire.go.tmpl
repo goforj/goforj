@@ -13,7 +13,7 @@ import (
 // initializeApplication builds the graph and releases constructed resources if a later provider fails.
 func initializeApplication() (App, func(), error) {
 	wire.Build(
-		appSet,
+		serviceSet,
 {{ if and .Components.Auth .Components.HasDatabase -}}
 		authSet,
 {{ end -}}

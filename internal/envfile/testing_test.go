@@ -4,8 +4,20 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/envfile"
+	"goforj.dev/internal/envfile"
 )
+
+// TestIsManagedTestingContractAfterCheckout accepts an exact marker on CRLF checkouts.
+func TestIsManagedTestingContractAfterCheckout(t *testing.T) {
+	generated := envfile.MergeTesting(nil, []byte("APP_ENV=local\n"))
+	checkout := []byte(strings.ReplaceAll(string(generated), "\n", "\r\n"))
+	if !envfile.IsManagedTestingContract(checkout) {
+		t.Fatal("CRLF checkout lost the testing contract ownership marker")
+	}
+	if envfile.IsManagedTestingContract([]byte("# Managed by GoForj. extra text\r\n")) {
+		t.Fatal("accepted an inexact ownership marker")
+	}
+}
 
 // TestMergeTestingCreatesSafeRunnableProfile verifies framework credentials and database settings become deterministic test values.
 func TestMergeTestingCreatesSafeRunnableProfile(t *testing.T) {

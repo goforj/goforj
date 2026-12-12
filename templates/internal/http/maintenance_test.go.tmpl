@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"{{.GoModuleName}}/internal/lighthouse"
+	"goforj.dev/lighthouse"
 	"{{.GoModuleName}}/internal/logger"
  "{{.GoModuleName}}/internal/inspects"
 	"{{.GoModuleName}}/internal/maintenance"
@@ -77,6 +77,7 @@ func TestMaintenanceModeGatesCORSPreflight(t *testing.T) {
 
 // TestMaintenanceModeKeepsOperationalRoutesReachable verifies planned maintenance does not masquerade as process failure.
 func TestMaintenanceModeKeepsOperationalRoutesReachable(t *testing.T) {
+	t.Setenv("LIGHTHOUSE_ALLOW_REMOTE", "true")
 	t.Setenv("APP_ENV", "testing")
 	t.Setenv("APP_MAINTENANCE_ENABLED", "true")
 	t.Setenv("HTTP_ACCESS_LOG_ENABLED", "false")

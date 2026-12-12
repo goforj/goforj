@@ -3,11 +3,9 @@ package forj
 import (
 	"fmt"
 	"io/fs"
-	"os"
-	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // configureGopherEats gives each executable only the capabilities used by its role.
@@ -63,23 +61,34 @@ func (p *ProjectRenderer) scaffoldGopherEatsFrontend() error {
 	return p.copyRawPathToDest("gopher_eats/frontend", "cmd/app/frontend")
 }
 
-// prepareExample applies only explicitly selected example defaults before resource and App discovery.
-func (p *ProjectRenderer) prepareExample(input *ComponentRenderInput) error {
-	switch p.config.Render.Example {
+// prepareExampleConfig applies example selections shared by render and upgrade inspection.
+func prepareExampleConfig(config *project.Config) error {
+	switch config.Render.Example {
 	case "":
 		return nil
 	case "gopher_eats":
-		if p.config.Render.Components.DemoApp {
+		if config.Render.Components.DemoApp {
 			return fmt.Errorf("Gopher Eats and Uptime Gopher cannot be selected together")
 		}
 	default:
-		return fmt.Errorf("unknown reference example %q", p.config.Render.Example)
+		return fmt.Errorf("unknown reference example %q", config.Render.Example)
 	}
-	if _, exists := p.config.Apps["kitchen"]; !exists {
-		configureGopherEats(p.config)
+	if _, exists := config.Apps["kitchen"]; !exists {
+		configureGopherEats(config)
 	}
-	if !p.config.Render.Components.WebUI || !p.config.Render.Components.WebAPI || !p.config.Render.Components.Events || p.config.Render.StarterKit != project.StarterKitVue || !p.config.Apps["kitchen"].Components.WebAPI || !p.config.Apps["kitchen"].Components.Jobs || !p.config.Apps["kitchen"].Components.Events || !p.config.Apps["delivery"].Components.WebAPI || !p.config.Apps["delivery"].Components.Events {
+	if !config.Render.Components.WebUI || !config.Render.Components.WebAPI || !config.Render.Components.Events || config.Render.StarterKit != project.StarterKitVue || !config.Apps["kitchen"].Components.WebAPI || !config.Apps["kitchen"].Components.Jobs || !config.Apps["kitchen"].Components.Events || !config.Apps["delivery"].Components.WebAPI || !config.Apps["delivery"].Components.Events {
 		return fmt.Errorf("Gopher Eats requires the Vue storefront, Web API and Events in each App, and kitchen Jobs")
+	}
+	return nil
+}
+
+// prepareExample applies the example's project-local development and resource defaults.
+func (p *ProjectRenderer) prepareExample(input *ComponentRenderInput) error {
+	if err := prepareExampleConfig(p.config); err != nil {
+		return err
+	}
+	if p.config.Render.Example == "" {
+		return nil
 	}
 	if p.config.Dev.Apps == nil {
 		p.config.Dev.Apps = make(map[string]project.DevApp)
@@ -93,19 +102,6 @@ func (p *ProjectRenderer) prepareExample(input *ComponentRenderInput) error {
 		p.config.Dev.Pre = []project.DevTask{{Name: "Run Docker Compose", Cmd: dockerComposeUpDevCommand(p.config.Render.Components)}}
 		if len(p.config.Dev.Down) == 0 {
 			p.config.Dev.Down = []project.DevTask{{Name: "Docker Compose Down", Cmd: dockerComposeDownDevCommand()}}
-		}
-	}
-	for _, name := range []string{"kitchen", "delivery"} {
-		path := filepath.Join("cmd", name, "main.go")
-		if exists, err := p.workspace.exists(path); err != nil {
-			return err
-		} else if !exists {
-			if err := os.MkdirAll(p.workspace.path(filepath.Dir(path)), 0755); err != nil {
-				return err
-			}
-			if err := p.workspace.writeFile(path, []byte("package main\n"), 0644); err != nil {
-				return err
-			}
 		}
 	}
 	if exists, err := p.workspace.exists(".env"); err != nil {

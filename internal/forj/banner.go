@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/goforj/console"
+	"goforj.dev/console"
 	"golang.org/x/term"
 )
 

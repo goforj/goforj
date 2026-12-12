@@ -1,0 +1,215 @@
+// Package scheduleview exposes scheduler inventory and operator commands.
+package scheduleview
+
+import (
+	"context"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"goforj.dev/lighthouse"
+	"goforj.dev/scheduler/v2"
+	"goforj.dev/str/v3"
+)
+
+// ScheduleInfo describes a scheduled job for the dev console.
+type ScheduleInfo struct {
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Type         string   `json:"type"`
+	Schedule     string   `json:"schedule"`
+	Handler      string   `json:"handler"`
+	HandlerRaw   string   `json:"handler_raw"`
+	EditorSymbol string   `json:"editor_symbol"`
+	Next         string   `json:"next"`
+	NextRun      string   `json:"next_run"`
+	Tags         []string `json:"tags"`
+	Paused       bool     `json:"paused"`
+}
+
+// Commands attaches schedule inspection and operator controls to the App's scheduler.
+func Commands(engine *scheduler.Scheduler) lighthouse.Capability {
+	return func(_ context.Context, agent *lighthouse.Agent) {
+		agent.RegisterCapability("schedule")
+		agent.RegisterCommand("schedule:list", func(cmd lighthouse.Command) (any, error) {
+			return scheduleSnapshot(engine), nil
+		})
+		agent.RegisterCommand("schedule:pause", func(cmd lighthouse.Command) (any, error) {
+			params, err := lighthouse.Decode[struct {
+				ID string `json:"id"`
+			}](cmd)
+			if err != nil {
+				return nil, err
+			}
+			if err := engine.Admin().PauseSchedule(params.ID); err != nil {
+				return nil, err
+			}
+			return scheduleSnapshot(engine), nil
+		})
+		agent.RegisterCommand("schedule:resume", func(cmd lighthouse.Command) (any, error) {
+			params, err := lighthouse.Decode[struct {
+				ID string `json:"id"`
+			}](cmd)
+			if err != nil {
+				return nil, err
+			}
+			if err := engine.Admin().ResumeSchedule(params.ID); err != nil {
+				return nil, err
+			}
+			return scheduleSnapshot(engine), nil
+		})
+		agent.RegisterCommand("schedule:restart", func(cmd lighthouse.Command) (any, error) {
+			params, err := lighthouse.Decode[struct {
+				ID string `json:"id"`
+			}](cmd)
+			if err != nil {
+				return nil, err
+			}
+			if err := engine.Admin().RestartSchedule(params.ID); err != nil {
+				return nil, err
+			}
+			return scheduleSnapshot(engine), nil
+		})
+		agent.RegisterCommand("schedule:pause-all", func(cmd lighthouse.Command) (any, error) {
+			if err := engine.PauseAll(); err != nil {
+				return nil, err
+			}
+			return scheduleSnapshot(engine), nil
+		})
+		agent.RegisterCommand("schedule:resume-all", func(cmd lighthouse.Command) (any, error) {
+			if err := engine.ResumeAll(); err != nil {
+				return nil, err
+			}
+			return scheduleSnapshot(engine), nil
+		})
+	}
+}
+
+// scheduleSnapshot returns the scheduler state exposed to Lighthouse.
+func scheduleSnapshot(s *scheduler.Scheduler) map[string]any {
+	return map[string]any{
+		"schedules":  listSchedules(s),
+		"paused_all": s.IsPausedAll(),
+	}
+}
+
+// listSchedules converts scheduler jobs into stable dev console rows.
+func listSchedules(s *scheduler.Scheduler) []ScheduleInfo {
+	jobInfos := s.JobsInfo()
+	nextRunByID := map[uuid.UUID]time.Time{}
+	for _, job := range s.Jobs() {
+		next, err := job.NextRun()
+		if err != nil {
+			continue
+		}
+		nextRunByID[job.ID()] = next
+	}
+
+	now := time.Now()
+	out := make([]ScheduleInfo, 0, len(jobInfos))
+	for _, info := range jobInfos {
+		nextRun := nextRunByID[info.ID]
+		jobType := normalizeScheduleType(info.TargetKind)
+		handler := strings.TrimSpace(info.Handler)
+		if jobType == "" {
+			if strings.Contains(info.Name, ":") {
+				jobType = "command"
+			} else {
+				jobType = "function"
+			}
+		}
+		schedule := strings.TrimSpace(info.Schedule)
+		if schedule == "" {
+			schedule = "-"
+		}
+		if handler == "" {
+			if jobType == "command" {
+				handler = strings.TrimSpace(info.Command)
+				if handler == "" {
+					handler = "-"
+				}
+			} else {
+				handler = info.Name
+			}
+		}
+		name := strings.TrimSpace(info.Name)
+		if name == "" {
+			name = strings.TrimSpace(info.Command)
+		}
+		if name == "" {
+			name = "-"
+		}
+		absoluteNext := ""
+		if !nextRun.IsZero() {
+			absoluteNext = nextRun.Format(time.RFC3339)
+		}
+		rawHandler := handler
+		out = append(out, ScheduleInfo{
+			ID:           info.ID.String(),
+			Name:         name,
+			Type:         jobType,
+			Schedule:     schedule,
+			Handler:      handler,
+			HandlerRaw:   rawHandler,
+			EditorSymbol: scheduleEditorSymbol(rawHandler),
+			Next:         formatRelativeTime(now, nextRun),
+			NextRun:      absoluteNext,
+			Tags:         info.Tags,
+			Paused:       info.Paused,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name == out[j].Name {
+			return out[i].ID < out[j].ID
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+// scheduleEditorSymbol returns an editor lookup symbol when a handler name is source-addressable.
+func scheduleEditorSymbol(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "-" {
+		return ""
+	}
+	if strings.Contains(trimmed, ":") {
+		return ""
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "anon func") {
+		return ""
+	}
+	if strings.Contains(trimmed, " ") {
+		return ""
+	}
+	if !strings.Contains(trimmed, ".") {
+		return ""
+	}
+	parts := strings.Split(trimmed, ".")
+	if len(parts) == 2 && len(parts[0]) > 0 && strings.ToUpper(parts[0][:1]) == parts[0][:1] {
+		return "scheduler." + trimmed
+	}
+	return trimmed
+}
+
+// normalizeScheduleType returns the display type for a scheduler target kind.
+func normalizeScheduleType(value string) string {
+	trimmed := str.Of(value).ToLower().TrimSpace().String()
+	if trimmed == "" {
+		return "function"
+	}
+	return trimmed
+}
+
+// formatRelativeTime formats the next run time for schedule inventory.
+func formatRelativeTime(now, next time.Time) string {
+	if next.IsZero() {
+		return "-"
+	}
+	if next.Before(now) {
+		return "now"
+	}
+	return "in " + next.Sub(now).Round(time.Second).String()
+}

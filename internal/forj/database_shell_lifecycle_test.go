@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/project"
 )
 
 // TestDatabaseShellTemplatesFollowAppParticipation keeps DB shell ownership on the refreshed App command surface.

@@ -6,8 +6,7 @@ permissions:
 on:
   push:
     branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -18,9 +17,12 @@ env:
   GENERATOR_DOCKER_CACHE_VERSION: "v1"
   GOPRIVATE: "github.com/goforj/*"
   GONOPROXY: "none"
-  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.3.1"
+  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.3.2"
 
 jobs:
+  checks:
+    uses: ./.github/workflows/checks.yml
+
   gopher-eats-demo:
     name: gopher eats (multi-app demo)
     runs-on: ubuntu-latest
@@ -34,7 +36,7 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: true
       - name: set up node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -43,95 +45,6 @@ jobs:
         run: go install "$WIRE_INSTALL_TARGET"
       - name: verify generated Vue UI and cross-service order workflows
         run: go test -tags=integration_eats ./internal/forj -run '^TestRenderedGopherEats$' -count=1 -v -timeout=8m
-
-  vue-starter:
-    name: vue starter
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-
-    steps:
-      - name: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: set up node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: templates/starter-kits/vue/frontend/package-lock.json
-
-      - name: install Vue starter dependencies
-        working-directory: templates/starter-kits/vue/frontend
-        run: npm ci --prefer-offline --no-audit
-
-      - name: test Vue starter build graph
-        run: node --test internal/forj/frontendtest/vue_starter_build.test.mjs
-
-  lighthouse-ui:
-    name: lighthouse UI
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: set up node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: "22"
-          cache: npm
-          cache-dependency-path: templates/internal/lighthouse/ui/package-lock.json
-      - name: install Lighthouse dependencies
-        working-directory: templates/internal/lighthouse/ui
-        run: npm ci --prefer-offline --no-audit
-      - name: test Lighthouse navigation and capture links
-        working-directory: templates/internal/lighthouse/ui
-        run: npm test
-      - name: verify generated Lighthouse assets
-        working-directory: templates/internal/lighthouse/ui
-        run: npm run build
-      - name: check asset parity
-        run: git diff --exit-code -- templates/internal/lighthouse/ui/dist
-
-  test:
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: set up go
-        id: setup-go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: ${{ env.GO_VERSION }}
-          cache: false
-
-      # The full suite owns this key so faster jobs cannot publish a partial immutable cache first.
-      - name: cache go test dependencies and builds
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go') }}
-          restore-keys: |
-            test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
-            test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
-            test-go-${{ runner.os }}-
-
-      - name: install wire
-        run: go install "$WIRE_INSTALL_TARGET"
-
-      - name: run go tests
-        run: go test ./... -count=1 -v
-
-      - name: race-test Atlas MCP readiness
-        env:
-          GORACE: atexit_sleep_ms=0
-        run: go test -race ./internal/forj/atlas -run '^TestProbeMCPCommand' -count=10
-
-      - name: build goforj binary
-        run: go install ./cmd/forj
 
   platform:
     name: platform (${{ matrix.name }})
@@ -345,8 +258,6 @@ jobs:
             args: framework --shard=6/6
           - name: multi-app
             args: framework --framework-profile=multiapp
-          - name: rendered sqlite
-            args: rendered --variant=sqlite
           - name: rendered mysql
             args: rendered --variant=mysql
           - name: rendered postgres
@@ -406,15 +317,17 @@ jobs:
   integration:
     name: integration
     if: ${{ always() }}
-    needs: integration-shards
+    needs: [integration-shards, checks, migration-editor]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
         env:
           SHARD_RESULT: ${{ needs.integration-shards.result }}
+          CHECK_RESULT: ${{ needs.checks.result }}
+          EDITOR_RESULT: ${{ needs.migration-editor.result }}
         run: |
-          if [ "$SHARD_RESULT" != "success" ]; then
-            echo "One or more integration shards failed: $SHARD_RESULT"
+          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success ]]; then
+            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT."
             exit 1
           fi
 
@@ -451,6 +364,20 @@ jobs:
         env:
           FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/forj
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration framework --framework-profile=lighthouse -v'
+
+  migration-editor:
+    name: migration editor / ${{ matrix.engine }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [sqlite, postgres, mysql, mariadb]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - run: go test -C integration -tags=integration_migrations . -run '^TestMigrationContract$/^${{ matrix.engine }}$' -count=1 -timeout=6m -v
 
   backup-integration:
     name: backup and restore integration
@@ -534,7 +461,7 @@ jobs:
             internal/coredeps/modules.go
 
       - name: set up node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
@@ -580,6 +507,8 @@ jobs:
             goforj_version: ""
           YAML
           cd "${UPTIME_GOPHER_DEMO_DIR}"
+          go mod init example.com/demomonitoringverify
+          go mod edit "-replace=goforj.dev=$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/forj" render
 
       - name: run demo backend monitoring tests

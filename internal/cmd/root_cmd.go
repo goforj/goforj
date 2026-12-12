@@ -1,6 +1,6 @@
 package cmd
 
-import "github.com/goforj/goforj/internal/forj"
+import "goforj.dev/internal/forj"
 
 // RootCmd is the root command for the application.
 type RootCmd struct {

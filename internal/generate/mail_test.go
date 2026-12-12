@@ -12,7 +12,7 @@ func TestGenerateMailFilesUsesSupportedDriverImports(t *testing.T) {
 	t.Setenv("MAIL_SUPPORTED_DRIVERS", "resend")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "mail"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "mail"), 0o755); err != nil {
 		t.Fatalf("mkdir mail package: %v", err)
 	}
 
@@ -20,18 +20,18 @@ func TestGenerateMailFilesUsesSupportedDriverImports(t *testing.T) {
 		t.Fatalf("GenerateMailFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "mail", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "mail", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(managerGen)
-	if !strings.Contains(source, `"github.com/goforj/mail/mailresend"`) {
+	if !strings.Contains(source, `"goforj.dev/mail/mailresend"`) {
 		t.Fatal("expected generated mail manager to import mailresend from MAIL_SUPPORTED_DRIVERS")
 	}
-	if !strings.Contains(source, `"github.com/goforj/mail/maillog"`) {
+	if !strings.Contains(source, `"goforj.dev/mail/maillog"`) {
 		t.Fatal("expected generated mail manager to keep maillog as the no-env fallback")
 	}
-	if strings.Contains(source, `"github.com/goforj/mail/mailses"`) {
+	if strings.Contains(source, `"goforj.dev/mail/mailses"`) {
 		t.Fatal("did not expect generated mail manager to import mailses when it is not supported")
 	}
 }
@@ -40,7 +40,7 @@ func TestGenerateMailFilesUsesActiveDriverImportsWhenSupportedUnset(t *testing.T
 	t.Setenv("MAIL_DRIVER", "smtp")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "mail"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "mail"), 0o755); err != nil {
 		t.Fatalf("mkdir mail package: %v", err)
 	}
 
@@ -48,12 +48,12 @@ func TestGenerateMailFilesUsesActiveDriverImportsWhenSupportedUnset(t *testing.T
 		t.Fatalf("GenerateMailFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "mail", "manager_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "mail", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
 	source := string(managerGen)
-	if !strings.Contains(source, `"github.com/goforj/mail/mailsmtp"`) {
+	if !strings.Contains(source, `"goforj.dev/mail/mailsmtp"`) {
 		t.Fatal("expected generated mail manager to import mailsmtp from MAIL_DRIVER")
 	}
 }
@@ -68,7 +68,7 @@ func TestGenerateMailFilesSupportsDefaultAndNamedMailers(t *testing.T) {
 	t.Setenv("MAIL_TRANSACTIONAL_RESEND_API_KEY", "resend-key")
 
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "mail"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "mail"), 0o755); err != nil {
 		t.Fatalf("mkdir mail package: %v", err)
 	}
 
@@ -76,7 +76,7 @@ func TestGenerateMailFilesSupportsDefaultAndNamedMailers(t *testing.T) {
 		t.Fatalf("GenerateMailFiles returned error: %v", err)
 	}
 
-	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "mail", "accessors_gen.go"))
+	managerGen, err := os.ReadFile(filepath.Join(root, "internal", "resources", "mail", "accessors_gen.go"))
 	if err != nil {
 		t.Fatalf("read accessors_gen.go: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestGenerateMailFilesSupportsDefaultAndNamedMailers(t *testing.T) {
 			t.Fatalf("expected generated mail manager to contain %q", snippet)
 		}
 	}
-	managerGen, err = os.ReadFile(filepath.Join(root, "internal", "mail", "manager_gen.go"))
+	managerGen, err = os.ReadFile(filepath.Join(root, "internal", "resources", "mail", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read manager_gen.go: %v", err)
 	}
@@ -113,13 +113,13 @@ func TestGenerateMailFilesSupportsObserverWrapping(t *testing.T) {
 	t.Setenv("MAIL_TRANSACTIONAL_FROM_ADDRESS", "tx@example.com")
 	t.Setenv("MAIL_TRANSACTIONAL_FROM_NAME", "Transactional")
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-mail-generation-*", filepath.Join("internal", "mail"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-mail-generation-*", filepath.Join("internal", "resources", "mail"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/mailobservertest",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/mail",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/mail",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		mailLocalReplaces(t),
@@ -136,7 +136,7 @@ import (
 	"os"
 	"testing"
 
-	goforjmail "github.com/goforj/mail"
+	goforjmail "goforj.dev/mail"
 )
 
 func TestGeneratedObserver(t *testing.T) {
@@ -210,12 +210,12 @@ func TestGeneratedAccessorsFallbackWithoutRuntimeEnv(t *testing.T) {
 
 var observed []string
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "mail", "generated_observer_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "mail", "generated_observer_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/mail", "TestGeneratedObserver", nil)
+	runFixtureGoTest(t, root, "./internal/resources/mail", "TestGeneratedObserver", nil)
 }
 
 func TestGenerateMailFilesChainsMultipleObservers(t *testing.T) {
@@ -226,13 +226,13 @@ func TestGenerateMailFilesChainsMultipleObservers(t *testing.T) {
 	t.Setenv("MAIL_TRANSACTIONAL_FROM_ADDRESS", "tx@example.com")
 	t.Setenv("MAIL_TRANSACTIONAL_FROM_NAME", "Transactional")
 
-	root := mustTempGeneratedModuleRoot(t, ".tmp-mail-observer-chain-*", filepath.Join("internal", "mail"))
+	root := mustTempGeneratedModuleRoot(t, ".tmp-mail-observer-chain-*", filepath.Join("internal", "resources", "mail"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/mailobserverchaintest",
 		[]string{
-			"github.com/goforj/env/v2",
-			"github.com/goforj/mail",
-			"github.com/goforj/str/v2",
+			"goforj.dev/env/v2",
+			"goforj.dev/mail",
+			"goforj.dev/str/v3",
 		},
 		nil,
 		mailLocalReplaces(t),
@@ -248,7 +248,7 @@ import (
 	"context"
 	"testing"
 
-	goforjmail "github.com/goforj/mail"
+	goforjmail "goforj.dev/mail"
 )
 
 func TestObserverChain(t *testing.T) {
@@ -298,12 +298,12 @@ func TestObserverChain(t *testing.T) {
 	}
 }
 `
-	if err := os.WriteFile(filepath.Join(root, "internal", "mail", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal", "resources", "mail", "observer_chain_test.go"), []byte(testSource), 0o644); err != nil {
 		t.Fatalf("write generated test: %v", err)
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/mail", "TestObserverChain", nil)
+	runFixtureGoTest(t, root, "./internal/resources/mail", "TestObserverChain", nil)
 }
 
 // TestGenerateMailFilesIgnoresUnknownEnvVars leaves similarly prefixed application settings unclaimed.

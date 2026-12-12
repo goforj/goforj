@@ -10,8 +10,9 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestProjectDescribeCmdReportsDeterministicStaticTopology verifies dotenv topology is read without exposing values or changing process state.
@@ -20,9 +21,7 @@ func TestProjectDescribeCmdReportsDeterministicStaticTopology(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "cmd", "billing"), 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "cmd", "billing", "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("WriteFile() error = %v", err)
-	}
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd", "billing", "main.go"))
 	if err := os.WriteFile(filepath.Join(root, ".env"), []byte("APP_KEY=must-not-escape\n"), 0o600); err != nil {
 		t.Fatalf("WriteFile() error = %v", err)
 	}

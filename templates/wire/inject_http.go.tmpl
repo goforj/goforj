@@ -4,39 +4,42 @@
 package wire
 
 import (
+{{- if .Components.Cache }}
+	"goforj.dev/lighthouse/cacheview"
+{{- end }}
+{{- if .Components.Storage }}
+	"goforj.dev/lighthouse/storageview"
+{{- end }}
+
 	"github.com/goforj/wire"
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 {{- if .Components.Feature }}
-	"{{.GoModuleName}}/internal/features"
+	"{{.GoModuleName}}/internal/resources/features"
 {{- end }}
 {{- if .Components.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 {{- if .Components.HasDatabase }}
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/internal/resources/database"
 {{- end }}
 {{- if .Components.Events }}
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/http"
 {{- if .Components.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
-	"{{.GoModuleName}}/internal/lighthouse"
+	"goforj.dev/lighthouse"
 	"{{.GoModuleName}}/internal/maintenance"
 {{- if .Components.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 
 // httpServerSet is a wire set that provides the HTTP server and its routes.
 var httpServerSet = wire.NewSet(
 	{{.AppPackageName}}.ProvideRoutes,
-{{- if .Components.Cache }}
-	http.NewCachedLighthouseRuntime,
-{{- else }}
-	http.NewLighthouseRuntime,
-{{- end }}
+	provideHTTPLighthouse,
 	http.NewRouteListCmd,
 	http.NewRuntime,
 	http.NewServeCmd,
@@ -62,7 +65,7 @@ func provideReadinessChecks(
 	storage *storages.Manager,
 {{- end }}
 {{- if .Components.Events }}
-	events *events.Manager,
+	events *eventbus.Manager,
 {{- end }}
 {{- if .Components.Jobs }}
 	queues *queues.Manager,
@@ -118,4 +121,26 @@ func provideReadinessChecks(
 	}
 {{- end }}
 	return checks
+}
+
+// provideHTTPLighthouse attaches only the resource browsers enabled for this App.
+func provideHTTPLighthouse(
+	agents *lighthouse.Agents,
+	server *http.Server,
+{{- if .Components.Cache }}
+	cache *caches.Manager,
+{{- end }}
+{{- if .Components.Storage }}
+	storage *storages.Manager,
+{{- end }}
+) *lighthouse.HTTPAgent {
+	return agents.HTTP(
+		lighthouse.Routes(server.GetRoutes),
+{{- if .Components.Cache }}
+		cacheview.Commands(cache),
+{{- end }}
+{{- if .Components.Storage }}
+		storageview.Commands(storage),
+{{- end }}
+	)
 }

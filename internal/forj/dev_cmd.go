@@ -20,15 +20,15 @@ import (
 	"unicode"
 
 	"github.com/charmbracelet/x/ansi"
-	"github.com/goforj/console"
-	envx "github.com/goforj/env/v2"
 	"github.com/goforj/execx"
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/launcher"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
+	"goforj.dev/console"
+	envx "goforj.dev/env/v2"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/launcher"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 	"golang.org/x/term"
 )
 
@@ -51,6 +51,7 @@ type devRuntimeState struct {
 type processEnvironment map[string]string
 
 type devShellCommandRequest struct {
+	ShowURLs     bool
 	DisplayName  string
 	ShellCommand string
 }
@@ -1528,6 +1529,7 @@ watcherLoop:
 			printDevReadySummary(session.outWriter, session.config, snapshotProcessEnv())
 			session.readyAnnounced = true
 		}
+		frontends := runtime.startViteServers()
 		if startupErr == nil && reconciliationSucceeded {
 			session.startupProgress.emit("startup", "Development startup", "completed", time.Since(session.startupStartedAt).Milliseconds())
 		}
@@ -1703,7 +1705,13 @@ watcherLoop:
 				clearDevStatusLine(session.errWriter)
 				drainRenderSignals(session.renderCh)
 				continue watcherLoop
+			case event := <-frontends.events:
+				frontends.update(event, runtime.controller.outWriter)
 			case req := <-session.commandCh:
+				if req.ShowURLs {
+					frontends.printURLs(runtime.controller.outWriter, session.config)
+					continue
+				}
 				if strings.TrimSpace(req.ShellCommand) == "" {
 					continue
 				}
@@ -2559,12 +2567,12 @@ func resolveAPIURL(env map[string]string) string {
 
 // resolveOpenAPIUIURL advertises the canonical documentation URL while honoring legacy opt-outs.
 func resolveOpenAPIUIURL(env map[string]string) string {
-	enabled := str.Of(envValue(env, "API_OPENAPI_ENABLED")).Trim().ToLower().String()
+	enabled := str.Of(envValue(env, "API_OPENAPI_ENABLED")).TrimSpace().ToLower().String()
 	if enabled == "" {
-		enabled = str.Of(envValue(env, "API_SWAGGER_ENABLED")).Trim().ToLower().String()
+		enabled = str.Of(envValue(env, "API_SWAGGER_ENABLED")).TrimSpace().ToLower().String()
 	}
 	if enabled == "" {
-		enabled = str.Of(envValue(env, "SWAGGER_ENABLED")).Trim().ToLower().String()
+		enabled = str.Of(envValue(env, "SWAGGER_ENABLED")).TrimSpace().ToLower().String()
 	}
 	if enabled == "false" || enabled == "0" || enabled == "off" || enabled == "no" {
 		return ""
@@ -2579,7 +2587,7 @@ func resolveOpenAPIUIURL(env map[string]string) string {
 
 // resolveLighthouseUIURL centralizes resolve lighthouse uiurl lookup for the surrounding workflow.
 func resolveLighthouseUIURL(env map[string]string) string {
-	enabled := str.Of(envValue(env, "LIGHTHOUSE_ENABLED")).Trim().ToLower().String()
+	enabled := str.Of(envValue(env, "LIGHTHOUSE_ENABLED")).TrimSpace().ToLower().String()
 	if enabled == "false" || enabled == "0" || enabled == "off" || enabled == "no" {
 		return ""
 	}
@@ -2656,12 +2664,12 @@ func devRuntimeWatcherApps(watches []project.DevWatch) []string {
 
 // devRuntimeWatcherApp derives the app from generated runtime watcher names.
 func devRuntimeWatcherApp(watcher string) string {
-	watcher = str.Of(watcher).Trim().String()
+	watcher = str.Of(watcher).TrimSpace().String()
 	switch {
 	case watcher == "Run App":
 		return project.DefaultAppName
 	case strings.HasPrefix(watcher, "Run "):
-		return str.Of(watcher).TrimPrefix("Run ").Trim().String()
+		return str.Of(watcher).TrimPrefix("Run ").TrimSpace().String()
 	default:
 		return ""
 	}
@@ -2680,7 +2688,7 @@ func devAppColumnWidth(apps []string) int {
 	const maxWidth = 18
 	width := len(project.DefaultAppName)
 	for _, app := range apps {
-		app = str.Of(app).Trim().String()
+		app = str.Of(app).TrimSpace().String()
 		if len(app) > width {
 			width = len(app)
 		}
@@ -2768,7 +2776,7 @@ func devBinaryMagicFunctionScript() string {
 
 // devExecutableArgSuffix returns the original command arguments after the executable path.
 func devExecutableArgSuffix(execCmd string, target string) string {
-	suffix := str.Of(execCmd).Trim().TrimPrefix(target).String()
+	suffix := str.Of(execCmd).TrimSpace().TrimPrefix(target).String()
 	if suffix == "" {
 		return ""
 	}
@@ -3260,7 +3268,7 @@ func emitWatcherLifecycleSummary(out io.Writer, streamer *devwatchStreamer, watc
 
 // formatWatcherLifecycleLine keeps the format watcher lifecycle line representation consistent.
 func formatWatcherLifecycleLine(watcher string, state watcherLifecycleState) string {
-	watcher = str.Of(watcher).Trim().String()
+	watcher = str.Of(watcher).TrimSpace().String()
 	if watcher == "" {
 		return ""
 	}
@@ -3291,7 +3299,7 @@ func formatWatcherLifecycleLine(watcher string, state watcherLifecycleState) str
 func formatWatcherLifecycleSummary(watchers []string, state watcherLifecycleState) string {
 	names := make([]string, 0, len(watchers))
 	for _, watcher := range watchers {
-		watcher = str.Of(watcher).Trim().String()
+		watcher = str.Of(watcher).TrimSpace().String()
 		if watcher == "" {
 			continue
 		}

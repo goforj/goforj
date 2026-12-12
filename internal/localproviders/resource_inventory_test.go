@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/project"
 )
 
 // TestResourcesForRetainsProjectAndSelectedDeclarations keeps preview resources visible without changing the active session.

@@ -16,11 +16,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

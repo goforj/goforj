@@ -13,27 +13,34 @@ prepare:
     - id: add-related-tables-migration
       title: Add the related users and posts tables
       write:
-        path: migrations/2026_08_16_000001_users_posts.sqlite.up.sql
-        language: sql
+        path: migrations/app/default/2026_08_16_000001_users_posts.go
+        language: go
         content: |
-          CREATE TABLE users (
-              id INTEGER PRIMARY KEY,
-              email TEXT NOT NULL
-          );
-          CREATE TABLE posts (
-              id INTEGER PRIMARY KEY,
-              user_id INTEGER NOT NULL,
-              title TEXT NOT NULL,
-              FOREIGN KEY (user_id) REFERENCES users(id)
-          );
-    - id: add-related-tables-rollback
-      title: Add the related tables rollback
-      write:
-        path: migrations/2026_08_16_000001_users_posts.sqlite.down.sql
-        language: sql
-        content: |
-          DROP TABLE posts;
-          DROP TABLE users;
+          // Package migrations contains the schema changes compiled into this App.
+          package migrations
+
+          import "goforj.dev/schema"
+
+          // init includes this migration in its connection stream.
+          func init() { Migrations.Add(CreateUsersAndPosts{}) }
+
+          // CreateUsersAndPosts defines both directions of the migration.
+          type CreateUsersAndPosts struct{}
+
+          // Up applies the schema change.
+          func (CreateUsersAndPosts) Up(s *schema.Editor) {
+              s.CreateTable("users", schema.ID("id"), schema.Text("email"))
+              s.CreateTable("posts", schema.ID("id"), schema.ForeignID("user_id").References("users", "id"), schema.Text("title"))
+          }
+
+          // Down reverses the schema change.
+          func (CreateUsersAndPosts) Down(s *schema.Editor) {
+              s.DropTable("posts")
+              s.DropTable("users")
+          }
+    - id: register-migration
+      title: Link the migration stream
+      command: [forj, render]
     - id: migrate-related-tables
       title: Create the related tables
       command: [forj, migrate]

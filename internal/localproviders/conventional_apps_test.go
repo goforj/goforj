@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/testkit"
 )
 
 // TestConventionalAppFeatureRoundTrip keeps provider switches aligned with runtime App discovery without persisting inferred Apps.
@@ -25,12 +27,16 @@ func TestConventionalAppFeatureRoundTrip(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(root, filepath.Dir(test.marker)), 0700); err != nil {
 				t.Fatal(err)
 			}
-			put(t, root, test.marker, "package main\n")
+			if strings.HasPrefix(test.marker, "cmd/") {
+				testkit.WriteAppLauncher(t, filepath.Join(root, test.marker))
+			} else {
+				put(t, root, test.marker, "package billing\n")
+			}
 			if test.prefix == "QUEUE_FEATURE" {
 				if err := os.MkdirAll(filepath.Join(root, "cmd/queue"), 0700); err != nil {
 					t.Fatal(err)
 				}
-				put(t, root, "cmd/queue/main.go", "package main\n")
+				testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/queue/main.go"))
 			}
 			key := test.prefix + "_FEATURE_DRIVER"
 			pathKey := test.prefix + "_FEATURE_PATH"
@@ -85,7 +91,7 @@ func TestConventionalAppFeatureParticipation(t *testing.T) {
 			if err := os.MkdirAll(filepath.Join(root, "cmd/billing"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			put(t, root, "cmd/billing/main.go", "package main\n")
+			testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/billing/main.go"))
 			put(t, root, ".env", "BILLING_FEATURE_DRIVER=file\nBILLING_FEATURE_PATH=flags.json\n")
 			session := openTest(t, root)
 			portable, err := session.Portable()

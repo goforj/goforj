@@ -9,10 +9,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // cleanupLegacyGeneratedFiles removes obsolete framework-owned artifacts while preserving App-owned source.
@@ -27,8 +27,6 @@ func (p *ProjectRenderer) cleanupLegacyGeneratedFiles() error {
 		"main.go",
 		filepath.Join("app", "providers.go"),
 		filepath.Join("internal", "storage", "generate_cmd.go"),
-		filepath.Join("internal", "database", "generate_cmd.go"),
-		filepath.Join("internal", "database", "generate_cmd_test.go"),
 		filepath.Join("internal", "lighthouse", "project_config.go"),
 		filepath.Join("internal", "cmd", "demo_push_monitor_trigger_cmd.go"),
 		filepath.Join("internal", "cmd", "monitor_seed_cmd.go"),
@@ -87,8 +85,6 @@ func (p *ProjectRenderer) cleanupLegacyGeneratedFiles() error {
 		filepath.Join("internal", "scheduler", "scheduler.go"),
 		filepath.Join("internal", "scheduler", "scheduler_registry.go"),
 		filepath.Join("internal", "schedules", "scheduler_registry.go"),
-		filepath.Join("migrations", "2025_04_25_235625_new_user_table.up.sql"),
-		filepath.Join("migrations", "2025_04_25_235625_new_user_table.down.sql"),
 		filepath.Join("wire", "app.go"),
 		filepath.Join("wire", "app_test.go"),
 		filepath.Join("wire", "inject_app_services.go"),
@@ -306,13 +302,6 @@ func (p *ProjectRenderer) cleanupLegacyGeneratedFiles() error {
 
 // syncLegacyGeneratedTemplates refreshes only framework-owned templates whose historical shapes are unambiguous.
 func (p *ProjectRenderer) syncLegacyGeneratedTemplates() error {
-	type templateSync struct {
-		dest     string
-		tmpl     string
-		matches  []string
-		requires []string
-	}
-
 	if err := p.removeDuplicatedProjectConfig(); err != nil {
 		return err
 	}
@@ -320,85 +309,18 @@ func (p *ProjectRenderer) syncLegacyGeneratedTemplates() error {
 		return err
 	}
 
-	syncs := []templateSync{
-		{
-			dest: filepath.Join("internal", "lighthouse", "project_config_patch.go"),
-			tmpl: "internal/lighthouse/project_config_patch.go.tmpl",
-			matches: []string{
-				p.config.GoModuleName + "/project",
-			},
-		},
-		{
-			dest: "internal/lighthouse/server.go",
-			tmpl: "internal/lighthouse/server.go.tmpl",
-			matches: []string{
-				`"/project"`,
-				"project.DevConfig",
-				"*DevConfig",
-				"func loadProjectConfig() (*Config, error)",
-				"var config Config",
-				`group.GET("/*"`,
-			},
-			requires: []string{
-				`"/auth/dev-session"`,
-				`group.GET("/*"`,
-				"github.com/goforj/goforj/project",
-			},
-		},
-		{
-			dest: filepath.Join("internal", "jobs", "worker.go"),
-			tmpl: "internal/jobs/worker.go.tmpl",
-			matches: []string{
-				"internal/alerts",
-				"internal/monitoring",
-				"hello *ExampleHelloJob,",
-				"monitorCheck *monitoring.MonitorCheckJob,",
-				"alertDispatch *alerts.DispatchJob,",
-			},
-		},
+	const worker = "internal/jobs/worker.go"
+	data, err := p.workspace.readFile(worker)
+	if os.IsNotExist(err) {
+		return nil
 	}
-
-	for _, sync := range syncs {
-		data, err := p.workspace.readFile(sync.dest)
-		if err != nil {
-			if os.IsNotExist(err) {
-				continue
-			}
-			return err
-		}
-		content := string(data)
-		needsRewrite := false
-		for _, match := range sync.matches {
-			if strings.Contains(content, match) {
-				needsRewrite = true
-				break
-			}
-		}
-		if !needsRewrite {
-			for _, required := range sync.requires {
-				if !strings.Contains(content, required) {
-					needsRewrite = true
-					break
-				}
-			}
-		}
-		if !needsRewrite {
-			continue
-		}
-		if err := p.renderTemplateFile(sync.dest, sync.tmpl, p.config); err != nil {
-			return err
-		}
-	}
-
-	if err := p.renderTemplateIfMissing(
-		filepath.Join("internal", "lighthouse", "project_config_patch.go"),
-		"internal/lighthouse/project_config_patch.go.tmpl",
-		p.config,
-	); err != nil {
+	if err != nil {
 		return err
 	}
-	if _, err := p.workspace.removeFileIfExists("internal", "lighthouse", "project_config.go"); err != nil {
-		return err
+	for _, marker := range []string{"internal/alerts", "internal/monitoring", "hello *ExampleHelloJob,", "monitorCheck *monitoring.MonitorCheckJob,", "alertDispatch *alerts.DispatchJob,"} {
+		if strings.Contains(string(data), marker) {
+			return p.renderTemplateFile(worker, worker+".tmpl", p.config)
+		}
 	}
 
 	return nil
@@ -406,13 +328,8 @@ func (p *ProjectRenderer) syncLegacyGeneratedTemplates() error {
 
 // removeDuplicatedProjectConfig retires framework-owned copies now provided by the shared project package.
 func (p *ProjectRenderer) removeDuplicatedProjectConfig() error {
-	for _, path := range []string{
-		filepath.Join("project", "config.go"),
-		filepath.Join("internal", "lighthouse", "project_config_test.go"),
-	} {
-		if _, err := p.workspace.removeFileIfExists(path); err != nil {
-			return err
-		}
+	if _, err := p.workspace.removeFileIfExists("project", "config.go"); err != nil {
+		return err
 	}
 	_, err := p.workspace.removeEmptyDir("project")
 	return err
@@ -507,6 +424,7 @@ func syncDemoAppServiceInjector(content string, moduleName string, components pr
 		}
 	}
 	if !strings.Contains(updated, "type demoPreseedReady struct{}") {
+		updated = ensureGoImport(updated, moduleName+"/internal/runtime", "")
 		updated = strings.TrimRight(updated, "\n") + demoPreseedReadyBlock() + "\n"
 	}
 	return updated
@@ -631,7 +549,9 @@ func syncLegacyAppServiceInjector(content string, moduleName string, appImportPa
 	updated = replaceGoImportPath(updated, legacyRuntimePath, runtimePath, "")
 	updated = replaceGoImportPath(updated, runtimePath, runtimePath, "")
 	updated = replaceGoImportPath(updated, compositionAppPath, compositionAppPath, "")
-	updated = ensureGoImport(updated, compositionAppPath, "")
+	if strings.Contains(updated, appPackageName+".NewLifecycleRegistry") {
+		updated = ensureGoImport(updated, compositionAppPath, "")
+	}
 	updated = removeFrameworkMetricsProviderFromAppServiceInjector(updated, moduleName)
 	updated = removeFrameworkEventCommandProvidersFromAppServiceInjector(updated, moduleName)
 	return updated
@@ -746,10 +666,15 @@ func ensureGoImport(content string, importPath string, alias string) string {
 
 // insertIntoWireSet inserts a provider before the named wire set closes.
 func insertIntoWireSet(content string, setName string, provider string) string {
+	declaration := "var " + setName + " = wire.NewSet("
 	lines := strings.Split(content, "\n")
 	inSet := false
 	for i, line := range lines {
-		if !inSet && strings.Contains(line, "var "+setName+" = wire.NewSet(") {
+		if strings.TrimSpace(line) == declaration+")" {
+			lines[i] = declaration + "\n" + provider + "\n)"
+			return strings.Join(lines, "\n")
+		}
+		if !inSet && strings.Contains(line, declaration) {
 			inSet = true
 			continue
 		}

@@ -20,8 +20,8 @@ import (
 
 	"{{.GoModuleName}}/internal/runtime"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 )
 
 // CacheShellCmd opens a shell client for a configured cache store.
@@ -939,7 +939,7 @@ func cacheShellEnv(name, suffix string) string {
 
 // cacheShellBoolEnv accepts the same common truthy spellings used by generated environment configuration.
 func cacheShellBoolEnv(name, suffix string) bool {
-	value := str.Of(cacheShellEnv(name, suffix)).ToLower().Trim().String()
+	value := str.Of(cacheShellEnv(name, suffix)).ToLower().TrimSpace().String()
 	return value == "1" || value == "true" || value == "yes" || value == "on"
 }
 
@@ -953,7 +953,7 @@ func cacheShellEnvKey(name, suffix string) string {
 
 // normalizeCacheShellStoreName presents discovered snake-case names through the documented kebab-case CLI contract.
 func normalizeCacheShellStoreName(name string) string {
-	value := str.Of(name).Trim().Kebab().ToLower().String()
+	value := str.Of(name).TrimSpace().Kebab().ToLower().String()
 	if value == "" {
 		return "default"
 	}

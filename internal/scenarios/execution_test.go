@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/logger"
 )
 
 // scenarioWriteCloser exposes independent write and close failures for file-lifecycle tests.

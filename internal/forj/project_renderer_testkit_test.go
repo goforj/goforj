@@ -1,0 +1,314 @@
+package forj
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/project"
+)
+
+// TestRenderAppTestkitPreservesOwnerFiles proves App-local generation and cleanup across component changes.
+func TestRenderAppTestkitPreservesOwnerFiles(t *testing.T) {
+	root := t.TempDir()
+	renderer := &ProjectRenderer{
+		workspace: projectRenderWorkspace{root: root},
+		config: &project.Config{
+			GoModuleName: "example.com/test",
+			Render:       project.RenderConfig{Components: project.Components{WebAPI: true}},
+			Apps: map[string]project.AppConfig{
+				"customer-portal": {Components: project.Components{WebAPI: true}},
+				"frontend":        {Components: project.Components{WebAPI: true, WebUI: true}},
+			},
+		},
+		stats: &renderStats{},
+	}
+	defaultApp := project.DefaultApp()
+	customer := project.AppForName("customer-portal")
+	frontend := project.AppForName("frontend")
+	for _, app := range []project.App{defaultApp, customer, frontend} {
+		if err := renderer.renderAppTestkit(app); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(root, legacyTestHTTPDir)); !os.IsNotExist(err) {
+		t.Fatalf("App-specific render touched the shared test client: %v", err)
+	}
+	path := filepath.Join(root, "internal", "testing", customer.Name, "app_generated.go")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"package customerportalapp", "app/customer-portal/wire", "wire.AssembleTestHTTP", "goforj.dev/testing/testhttp"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("named App's test facade missing %q", want)
+		}
+	}
+	for _, mapping := range appTestkitMappings(frontend) {
+		if _, err := os.Stat(filepath.Join(root, mapping.dest)); !os.IsNotExist(err) {
+			t.Fatalf("unsupported App generated %q: %v", mapping.dest, err)
+		}
+	}
+
+	ownerFile := filepath.Join(filepath.Dir(path), "reports_test.go")
+	if err := os.WriteFile(ownerFile, []byte("package customerportalapp_test\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	renderer.config.Apps[customer.Name] = project.AppConfig{Components: project.Components{WebAPI: true, Scheduler: true}}
+	if err := renderer.renderAppTestkit(customer); err != nil {
+		t.Fatal(err)
+	}
+	for _, mapping := range appTestkitMappings(customer) {
+		if _, err := os.Stat(filepath.Join(root, mapping.dest)); !os.IsNotExist(err) {
+			t.Fatalf("retired source %q was retained: %v", mapping.dest, err)
+		}
+	}
+	if _, err := os.Stat(ownerFile); err != nil {
+		t.Fatalf("retained owner test: %v", err)
+	}
+	renderer.config.Render.Components = project.Components{CLI: true}
+	if err := renderer.renderAppTestkit(defaultApp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(root, legacyTestHTTPDir)); !os.IsNotExist(err) {
+		t.Fatalf("unused shared test client was retained: %v", err)
+	}
+	const ownerSource = "package customerportalapp\n"
+	if err := os.WriteFile(path, []byte(ownerSource), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	renderer.config.Apps[customer.Name] = project.AppConfig{Components: project.Components{WebAPI: true}}
+	if err := renderer.validateAppTestkitDestinations([]project.App{customer}); err == nil || !strings.Contains(err.Error(), "already owned by the application") {
+		t.Fatalf("expected testkit source collision, got %v", err)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil || string(data) != ownerSource {
+		t.Fatalf("owner source changed after a collision: %q, %v", data, err)
+	}
+}
+
+// TestAppTestkitCollisionLeavesProjectUntouched covers both render entry points before any files are published.
+func TestAppTestkitCollisionLeavesProjectUntouched(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		path        string
+		incremental bool
+	}{
+		{name: "named App facade", path: "internal/testing/reports/app_generated.go"},
+		{name: "incremental named App facade", path: "internal/testing/reports/app_generated.go", incremental: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			components := project.Components{CLI: true, WebAPI: true}
+			config := &project.Config{
+				ProjectName:  "Testkit ownership",
+				GoModuleName: "example.com/testkit",
+				Render:       project.RenderConfig{Components: components},
+			}
+			if !test.incremental {
+				config.Apps = map[string]project.AppConfig{"reports": {Components: components}}
+			}
+			if err := writeProjectConfig(".goforj.yml", config); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.FromSlash(test.path)
+			writeProjectRendererTestFile(t, path, "package owner\n")
+			before := openAPIUpgradeSnapshot(t, root)
+			renderer := unitProjectRenderer(t)
+			var err error
+			if test.incremental {
+				err = renderer.RenderAppOnly(project.DefaultNamedApp("reports"), makeapp.RenderOptions{Components: components, SkipWire: true})
+			} else {
+				err = renderer.Render(ComponentRenderInput{renderAll: true})
+			}
+			if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), test.path) || !strings.Contains(err.Error(), "already owned") {
+				t.Fatalf("expected a collision at %s, got %v", test.path, err)
+			}
+			if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
+				t.Fatal("rejected testkit render modified the Project")
+			}
+		})
+	}
+}
+
+// TestAppTestkitClientUpgrade preserves legacy packages and their facade imports across rerenders and retirement.
+func TestAppTestkitClientUpgrade(t *testing.T) {
+	legacy, err := os.ReadFile("testdata/app-testkit/legacy_client.go.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name      string
+		source    string
+		content   []byte
+		companion string
+		shared    bool
+	}{
+		{name: "fresh", shared: true},
+		{name: "legacy", content: legacy},
+		{name: "edited legacy", content: append(bytes.Clone(legacy), []byte("\n// Owner customization.\n")...)},
+		{name: "owner", content: []byte("package testhttp\n"), shared: true},
+		{name: "renamed legacy", source: "custom_client.go", content: legacy},
+		{name: "renamed response", source: "custom_response.go", content: []byte("package testhttp\n\ntype Response struct{}\n"), shared: true},
+		{name: "generator marker", content: []byte("package main\n\nfunc New() {}\n"), shared: true},
+		{name: "renamed generator", source: "generate.go", content: []byte("package main\n\nfunc New() {}\n"), shared: true},
+		{name: "platform API", source: "custom_windows.go", content: []byte("package testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n")},
+		{name: "split API", source: "custom_client.go", content: []byte("package testhttp\n\ntype Client struct{}\n"), companion: "package testhttp\n\nfunc New() *Client { return nil }\n"},
+		{name: "forwarded API", source: "custom.go", content: []byte("package testhttp\nimport shared \"goforj.dev/testing/testhttp\"\ntype Client = shared.Client\nvar New = shared.New\n")},
+		{name: "constructor method", content: []byte("package testhttp\n\ntype Client struct{}\nfunc (*Client) New() {}\n"), shared: true},
+		{name: "client only", content: []byte("package testhttp\n\ntype Client struct{}\n"), shared: true},
+		{name: "constructor only", content: []byte("package testhttp\n\nfunc New() {}\n"), shared: true},
+		{name: "response only", content: []byte("package testhttp\n\ntype Response struct{}\n"), shared: true},
+		{name: "unrelated production", source: "custom.go", content: []byte("package testhttp\n\nconst OwnerTitle = \"owner\"\n"), shared: true},
+		{name: "tests only", source: "client_test.go", content: []byte("package testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n"), shared: true},
+		{name: "ignored filename", source: "_client.go", content: []byte("package testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n"), shared: true},
+		{name: "invalid ignored marker", content: []byte("//go:build ignore\n\nnot a Go source\n"), shared: true},
+		{name: "ignored marker", content: []byte("//go:build ignore\n\npackage testhttp\n\ntype Client struct{}\nfunc New() *Client { return nil }\n"), shared: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			root := t.TempDir()
+			source := test.source
+			if source == "" {
+				source = "client.go"
+			}
+			path := filepath.Join(root, "internal/testhttp", source)
+			if test.content != nil {
+				writeProjectRendererTestFile(t, path, string(test.content))
+			}
+			companion := filepath.Join(root, "internal/testhttp/constructor.go")
+			if test.companion != "" {
+				writeProjectRendererTestFile(t, companion, test.companion)
+			}
+			renderer := &ProjectRenderer{
+				workspace: projectRenderWorkspace{root: root},
+				config:    &project.Config{GoModuleName: "example.com/test", Render: project.RenderConfig{Components: project.Components{WebAPI: true}}},
+				stats:     &renderStats{},
+			}
+			app := project.DefaultApp()
+			for range 2 {
+				if err := renderer.validateAppTestkitDestinations([]project.App{app}); err != nil {
+					t.Fatal(err)
+				}
+				if err := renderer.renderAppTestkit(app); err != nil {
+					t.Fatal(err)
+				}
+				facade, err := os.ReadFile(filepath.Join(root, "internal/testing/app/app_generated.go"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := "goforj.dev/testing/testhttp"
+				if !test.shared {
+					want = "example.com/test/internal/testhttp"
+				}
+				if !strings.Contains(string(facade), `"`+want+`"`) {
+					t.Fatalf("facade did not import %s", want)
+				}
+			}
+			renderer.config.Render.Components = project.Components{CLI: true}
+			if _, err := renderer.removeAppTestkit(app); err != nil {
+				t.Fatal(err)
+			}
+			if test.companion != "" {
+				data, err := os.ReadFile(companion)
+				if err != nil || string(data) != test.companion {
+					t.Fatalf("render or retirement changed companion client source: %v", err)
+				}
+			}
+			data, err := os.ReadFile(path)
+			if test.content == nil {
+				if !os.IsNotExist(err) {
+					t.Fatalf("fresh Project generated a legacy client: %v", err)
+				}
+			} else if err != nil || !bytes.Equal(data, test.content) {
+				t.Fatalf("render or retirement changed legacy client: %v\n%s", err, data)
+			}
+		})
+	}
+}
+
+// TestAppTestkitRejectsMalformedLocalClientBeforeWrites keeps both render entry points from replacing custom client behavior.
+func TestAppTestkitRejectsMalformedLocalClientBeforeWrites(t *testing.T) {
+	for _, mode := range []string{"full", "incremental", "components"} {
+		t.Run(mode, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			components := project.Components{CLI: true, WebAPI: true}
+			config := &project.Config{ProjectName: "Local client", GoModuleName: "example.com/testkit", Render: project.RenderConfig{Components: components}}
+			if err := writeProjectConfig(".goforj.yml", config); err != nil {
+				t.Fatal(err)
+			}
+			writeProjectRendererTestFile(t, "internal/testhttp/custom.go", "package testhttp\n\ntype Client struct{}\n")
+			writeProjectRendererTestFile(t, "internal/testhttp/owner.go", "package testhttp\n\nfunc New(\n")
+			before := openAPIUpgradeSnapshot(t, root)
+			renderer := unitProjectRenderer(t)
+			renderer.config = config
+			renderer.workspace = projectRenderWorkspace{root: root}
+			preflightErr := renderer.validateAppTestkitDestinations([]project.App{project.DefaultApp()})
+			if preflightErr == nil || !strings.Contains(preflightErr.Error(), "inspect local HTTP client") {
+				t.Fatalf("expected client preflight error, got %v", preflightErr)
+			}
+			var err error
+			switch mode {
+			case "full":
+				err = renderer.Render(ComponentRenderInput{renderAll: true})
+			case "incremental":
+				err = renderer.RenderAppOnly(project.DefaultNamedApp("reports"), makeapp.RenderOptions{Components: components, SkipWire: true})
+			case "components":
+				err = renderer.Render(ComponentRenderInput{components: components})
+			}
+			if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), "internal/testhttp/owner.go") {
+				t.Fatalf("expected local source error, got %v", err)
+			}
+			if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
+				t.Fatal("malformed local client render changed the Project")
+			}
+		})
+	}
+}
+
+// TestUnsupportedAppTestkitSkipsLocalClientInspection avoids inspecting unrelated local source when no facade is generated.
+func TestUnsupportedAppTestkitSkipsLocalClientInspection(t *testing.T) {
+	root := t.TempDir()
+	writeProjectRendererTestFile(t, filepath.Join(root, "internal/testhttp/client.go"), "package testhttp\nfunc New(\n")
+	renderer := &ProjectRenderer{workspace: projectRenderWorkspace{root: root}, config: &project.Config{Render: project.RenderConfig{Components: project.Components{CLI: true}}}}
+	if err := renderer.validateAppTestkitDestinations([]project.App{project.DefaultApp()}); err != nil {
+		t.Fatalf("unsupported App inspected unused client: %v", err)
+	}
+}
+
+// TestLegacyClientMarkerDirectoryDoesNotSelectLocalImport rejects a directory masquerading as the original source file.
+func TestLegacyClientMarkerDirectoryDoesNotSelectLocalImport(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "internal/testhttp/client.go"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	workspace := projectRenderWorkspace{root: root}
+	local, err := workspace.legacyTestHTTPClient()
+	if err != nil || local {
+		t.Fatalf("directory marker selected local import: %t, %v", local, err)
+	}
+}
+
+// TestHTTPClientLookupBelongsToFacadeTemplate avoids parsing local source for unrelated generated artifacts.
+func TestHTTPClientLookupBelongsToFacadeTemplate(t *testing.T) {
+	root := t.TempDir()
+	writeProjectRendererTestFile(t, filepath.Join(root, "internal/testhttp/client.go"), "package testhttp\nfunc New(\n")
+	config := &project.Config{GoModuleName: "example.com/test", Render: project.RenderConfig{Components: project.Components{WebAPI: true}}}
+	renderer := &ProjectRenderer{workspace: projectRenderWorkspace{root: root}, config: config, stats: &renderStats{}}
+	data := renderer.workspace.templateDataForApp(config, project.DefaultApp())
+	if data.LegacyTestHTTPClient {
+		t.Fatal("global template projection inspected local client")
+	}
+	if _, err := renderer.prepareTemplateData("testing/health_generated_test.go.tmpl", data); err != nil {
+		t.Fatalf("unrelated template inspected local client: %v", err)
+	}
+	if err := renderer.renderTemplateFile("internal/testing/app/app_generated.go", "testing/app.go.tmpl", data); err == nil || !strings.Contains(err.Error(), "prepare HTTP test facade") {
+		t.Fatalf("facade did not propagate source error: %v", err)
+	}
+	assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/testing/app/app_generated.go"))
+}

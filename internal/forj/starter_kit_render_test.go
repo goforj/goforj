@@ -8,9 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // starterKitFrontendDir keeps starter-kit assertions on the canonical default-App layout.
@@ -113,7 +114,7 @@ func TestScaffoldStarterKitPreservesExistingFrontendFiles(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Vue starter package: %v", err)
 	}
-	for _, expected := range []string{"@internationalized/date", "@lucide/vue", `"vite":`, `"vue-router": "^5.5.1"`, `"zod": "^4.6.7"`} {
+	for _, expected := range []string{"@internationalized/date", "@lucide/vue", `"vite":`, `"vue-router": "^5.6.1"`, `"zod": "^4.6.7"`} {
 		if !strings.Contains(string(packageJSON), expected) {
 			t.Errorf("Vue starter package omitted %q:\n%s", expected, packageJSON)
 		}
@@ -747,9 +748,7 @@ func TestFrontendDistPlaceholderUsesNamedApps(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join("cmd", "customer-portal"), 0o755); err != nil {
 		t.Fatalf("mkdir named app entrypoint: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join("cmd", "customer-portal", "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write named app entrypoint: %v", err)
-	}
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "customer-portal", "main.go"))
 
 	renderer := &ProjectRenderer{
 		workspace: currentProjectRenderWorkspace(t),

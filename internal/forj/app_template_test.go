@@ -9,47 +9,8 @@ import (
 	"testing"
 	"text/template"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
-
-// TestLighthouseProjectConfigTemplatesUseSharedProjectModel verifies generated settings code depends on the canonical configuration package.
-func TestLighthouseProjectConfigTemplatesUseSharedProjectModel(t *testing.T) {
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("unable to resolve current file path")
-	}
-	templatesRoot := filepath.Join(filepath.Dir(currentFile), "..", "..", "templates")
-	files := map[string][]string{
-		filepath.Join("internal", "lighthouse", "project_config_patch.go.tmpl"): {
-			`import "github.com/goforj/goforj/project"`,
-			`*[]project.DevWatch`,
-			`*map[string]project.DevApp`,
-			`func applyDevConfigUpdate(`,
-			`current.Apps = *update.Apps`,
-			`func mergeLighthouseDevWatches(`,
-			`if existing.IsLegacy()`,
-		},
-		filepath.Join("internal", "lighthouse", "server.go.tmpl"): {
-			`"github.com/goforj/goforj/project"`,
-			`Dev          *devConfigUpdate`,
-			`Components   *project.Components`,
-			`applyDevConfigUpdate(&current.Dev, *payload.Dev)`,
-			`current.Render.Components = *payload.Components`,
-			`func loadProjectConfig() (*project.Config, error)`,
-		},
-	}
-	for name, snippets := range files {
-		content, err := os.ReadFile(filepath.Join(templatesRoot, name))
-		if err != nil {
-			t.Fatalf("read Lighthouse template %s: %v", name, err)
-		}
-		for _, snippet := range snippets {
-			if !strings.Contains(string(content), snippet) {
-				t.Fatalf("expected Lighthouse template %s to contain %q", name, snippet)
-			}
-		}
-	}
-}
 
 func TestAboutCommandTemplateIsWired(t *testing.T) {
 	_, currentFile, _, ok := runtime.Caller(0)
@@ -94,7 +55,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`type HealthCmd struct {`,
 			`Probe`,
 			`TimeoutMs`,
-			`github.com/goforj/httpclient`,
+			`goforj.dev/httpclient`,
 			`healthSectionMarker = "♦"`,
 			`func (c *HealthCmd) probeURL() (string, error)`,
 			`func (c *HealthCmd) renderHealthSectionHeader(`,
@@ -248,6 +209,7 @@ func TestWireInjectorTemplatesDeclareOwnership(t *testing.T) {
 	}
 
 	frameworkOwned := []string{
+		"inject_services.go.tmpl",
 		"inject_auth.go.tmpl",
 		"inject_cmd.go.tmpl",
 		"inject_db.go.tmpl",
@@ -344,6 +306,7 @@ func TestWireInjectorRendererOwnershipMatchesHeaders(t *testing.T) {
 		"wire/inject_http.go.tmpl",
 		"wire/inject_jobs.go.tmpl",
 		"wire/inject_managers.go.tmpl",
+		"wire/inject_services.go.tmpl",
 		"wire/inject_scheduler.go.tmpl",
 		"wire/wire.go.tmpl",
 	}
@@ -362,16 +325,21 @@ func assertRendererTemplateOwnership(t *testing.T, source string, tmpl string, w
 		if idx == -1 {
 			break
 		}
-		found = true
 		absoluteIdx := searchFrom + idx
-		callName := nearestRendererWriteCall(source[:absoluteIdx])
+		searchFrom = absoluteIdx + len(tmpl)
+		prefix := source[:absoluteIdx]
+		// Comparing a template name to select its data does not perform a write.
+		if strings.HasSuffix(prefix, `== "`) {
+			continue
+		}
+		found = true
+		callName := nearestRendererWriteCall(prefix)
 		if wantOnce && !strings.Contains(callName, "Once") {
 			t.Fatalf("expected %s to render once, got %s", tmpl, callName)
 		}
 		if !wantOnce && (callName == "" || strings.Contains(callName, "Once")) {
 			t.Fatalf("expected %s to render overwrite, got %s", tmpl, callName)
 		}
-		searchFrom = absoluteIdx + len(tmpl)
 	}
 	if !found {
 		t.Fatalf("expected renderer to map %s", tmpl)
@@ -406,141 +374,6 @@ func nearestRendererWriteCall(prefix string) string {
 	return lastName
 }
 
-func TestMakeControllerOpenHookTemplateIsWired(t *testing.T) {
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("unable to resolve current file path")
-	}
-	root := filepath.Join(filepath.Dir(currentFile), "..", "..")
-
-	files := map[string][]string{
-		filepath.Join(root, "templates", "internal", "makecmd", "README.md.tmpl"): {
-			`## Opening Generated Files`,
-			`FORJ_MAKE_OPEN=auto # options: auto, always, never`,
-			`FORJ_EDITOR=code`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "editor.go.tmpl"): {
-			`Mode          string`,
-			`EditorCommand string`,
-			`func maybeOpenGeneratedFile(`,
-			`func resolveGeneratedFileEditorCommand(`,
-			`func generatedFileOpenProjectRoot(`,
-			`"{project}"`,
-			`func generatedFileTerminalEditorCandidates(`,
-			`func generatedFileRunningProcessNames()`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "generator_helpers.go.tmpl"): {
-			`func generatedPackageSegment(`,
-			`func generatedPackagePathParts(`,
-			`func generatedPackagePathPartsFromPath(`,
-			`func generatedPackageName(`,
-			`func generatedPackageRef(`,
-			`func removeGeneratedFile(`,
-			`func removeGoImportIfUnused(`,
-			`Snake().ReplaceAll("_", "")`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "generator_helpers_test.go.tmpl"): {
-			`func TestGeneratedPackageHelpersUseCompactLowercaseSegments(`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "make_command_cmd.go.tmpl"): {
-			`func generatedCommandSignatureName(`,
-			`return generatedCommandSignatureName(rawName)`,
-			`func (c *CommandCmd) remove(`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "make_command_cmd_test.go.tmpl"): {
-			`func TestCommandTargetUsesLowercaseSignatureName(`,
-			`raw: "Wow", want: "wow"`,
-			`func TestCommandCmdRemoveDeletesFileAndWiring(`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "make_migration_cmd_test.go.tmpl"): {
-			`func TestMigrationCmdRemoveDeletesMatchingMigrationFiles(`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "make_model_cmd.go.tmpl"): {
-			`generatedPackagePathPartsFromPath(pkg)`,
-			`func (c *ModelCmd) remove(`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "make_controller_cmd.go.tmpl"): {
-			`"Package":    generatedPackageName(filepath.Dir(path), "cmd"),`,
-			`func (c *ControllerCmd) remove(`,
-			`Open          bool   ` + "`short:\"o\" help:\"Open the generated controller in your editor.\"`",
-			`NoOpen        bool   ` + "`name:\"no-open\" help:\"Do not open the generated controller, even when FORJ_MAKE_OPEN would.\"`",
-			`MakeOpen      string ` + "`name:\"make-open\" env:\"FORJ_MAKE_OPEN\" default:\"auto\" hidden:\"\"`",
-			`EditorCommand string ` + "`name:\"editor\" env:\"FORJ_EDITOR\" hidden:\"\"`",
-			`validateGeneratedFileOpenFlags(c.Open, c.NoOpen)`,
-			`maybeOpenGeneratedFile(generatedFileOpenOptions{`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "make_controller_cmd_test.go.tmpl"): {
-			`func TestControllerCmdRemoveDeletesFileAndWiring(`,
-		},
-		filepath.Join(root, "templates", "internal", "makecmd", "make_subscriber_cmd_test.go.tmpl"): {
-			`func TestSubscriberCmdRemoveDeletesFileAndWiring(`,
-		},
-		filepath.Join(root, "internal", "forj", "project_renderer.go"): {
-			`"internal/makecmd/editor.go.tmpl"`,
-			`"internal/makecmd/generator_helpers_test.go.tmpl"`,
-			`"internal/makecmd/make_command_cmd_test.go.tmpl"`,
-			`"internal/makecmd/make_controller_cmd_test.go.tmpl"`,
-			`"internal/makecmd/make_migration_cmd_test.go.tmpl"`,
-			`"internal/makecmd/make_subscriber_cmd_test.go.tmpl"`,
-		},
-	}
-
-	for path, snippets := range files {
-		content, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		source := string(content)
-		for _, snippet := range snippets {
-			if !strings.Contains(source, snippet) {
-				t.Fatalf("expected %s to contain %q", path, snippet)
-			}
-		}
-	}
-}
-
-func TestMakeFileGeneratorsExposeOpenHook(t *testing.T) {
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("unable to resolve current file path")
-	}
-	base := filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "makecmd")
-
-	for _, name := range []string{
-		"make_command_cmd.go.tmpl",
-		"make_controller_cmd.go.tmpl",
-		"make_event_cmd.go.tmpl",
-		"make_job_cmd.go.tmpl",
-		"make_migration_cmd.go.tmpl",
-		"make_model_cmd.go.tmpl",
-		"make_schedule_cmd.go.tmpl",
-		"make_subscriber_cmd.go.tmpl",
-	} {
-		path := filepath.Join(base, name)
-		content, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatalf("read %s: %v", path, err)
-		}
-		source := string(content)
-		for _, snippet := range []string{
-			`Open`,
-			`bool`,
-			`short:"o"`,
-			`NoOpen`,
-			`MakeOpen`,
-			`env:"FORJ_MAKE_OPEN"`,
-			`EditorCommand`,
-			`env:"FORJ_EDITOR"`,
-			`validateGeneratedFileOpenFlags(c.Open, c.NoOpen)`,
-			`maybeOpenGeneratedFile(generatedFileOpenOptions{`,
-		} {
-			if !strings.Contains(source, snippet) {
-				t.Fatalf("expected %s to contain %q", path, snippet)
-			}
-		}
-	}
-}
-
 func TestRunCommandTemplateUsesRuntimeHost(t *testing.T) {
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
@@ -554,13 +387,13 @@ func TestRunCommandTemplateUsesRuntimeHost(t *testing.T) {
 	source := string(content)
 
 	for _, snippet := range []string{
-		`runtime.NewRuntimeHost(runtimes...).Run(ctx)`,
-		`DisableMetricsEndpoint: true,`,
+		`runtime.NewRuntimeHost(c.runtimes...).Run(ctx)`,
+		`role.Hosted()`,
 		`type RunCmd struct {`,
 		`func NewRunCmd(`,
-		`httpRuntime *http.Runtime`,
-		`schedulerRuntime *schedules.Runtime`,
-		`jobsRuntime *jobs.Runtime`,
+		`httpRuntime hostedRuntime`,
+		`schedulerRuntime hostedRuntime`,
+		`jobsRuntime hostedRuntime`,
 	} {
 		if !strings.Contains(source, snippet) {
 			t.Fatalf("expected run_cmd template to contain %q", snippet)
@@ -662,7 +495,7 @@ func TestMainTemplateUsesSharedLaunch(t *testing.T) {
 		`cmd.Launch`,
 		`cmd.LaunchConfig`,
 		`handleCommandError`,
-		`github.com/goforj/console`,
+		`goforj.dev/console`,
 		`"{{.GoModuleName}}/{{.AppImportPath}}"`,
 		`"{{.GoModuleName}}/internal/cmd"`,
 		`"os"`,
@@ -809,15 +642,19 @@ func TestCommandMetadataLivesInSignatures(t *testing.T) {
 	}
 	source := string(content)
 
+	makers, err := os.ReadFile(filepath.Join(filepath.Dir(templatePath), "make_commands.go.tmpl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"Command", "Controller", "Event", "Job", "Migration", "Model", "Queue", "Schedule", "Subscriber"} {
+		field := "Make" + name + "Cmd makecmd." + name + "Cmd `cmd:\"\"`"
+		if !strings.Contains(string(makers), field) {
+			t.Fatalf("maker group omitted %q", field)
+		}
+	}
+
 	for _, snippet := range []string{
-		`MakeCommandCmd    makecmd.CommandCmd    ` + "`cmd:\"\"`",
-		`MakeControllerCmd makecmd.ControllerCmd ` + "`cmd:\"\"`",
-		`MakeEventCmd makecmd.EventCmd ` + "`cmd:\"\"`",
-		`MakeJobCmd       makecmd.JobCmd       ` + "`cmd:\"\"`",
-		`MakeMigrationCmd makecmd.MigrationCmd ` + "`cmd:\"\"`",
-		`MakeQueueCmd makecmd.QueueCmd ` + "`cmd:\"\"`",
-		`MakeScheduleCmd makecmd.ScheduleCmd ` + "`cmd:\"\"`",
-		`MakeSubscriberCmd makecmd.SubscriberCmd ` + "`cmd:\"\"`",
+		"\n\tMakeCommands\n",
 		`TestEventPipelineCmd cmd.TestEventPipelineCmd ` + "`cmd:\"\"`",
 		`BenchmarkRunCmd    jobs.BenchmarkRunCmd    ` + "`cmd:\"\"`",
 		`ExampleHelloJobCmd jobs.ExampleHelloJobCmd ` + "`cmd:\"\"`",
@@ -902,8 +739,8 @@ func TestRouteListTemplateOmitsAppHeading(t *testing.T) {
 	}
 }
 
-// TestOpenAPITemplatesRenderPinnedAndAppScoped guards the generated UI and serving contract at the renderer boundary.
-func TestOpenAPITemplatesRenderPinnedAndAppScoped(t *testing.T) {
+// TestOpenAPITemplatesRenderAppScoped guards the generated UI and serving contract at the renderer boundary.
+func TestOpenAPITemplatesRenderAppScoped(t *testing.T) {
 	root := t.TempDir()
 	renderer := &ProjectRenderer{
 		stats:     &renderStats{},
@@ -917,9 +754,7 @@ func TestOpenAPITemplatesRenderPinnedAndAppScoped(t *testing.T) {
 	}
 	files := map[string][]string{
 		"openapi.go": {
-			`const scalarAPIReferenceURL = "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.62.5"`,
-			`Scalar.createApiReference('#app'`,
-			`url: '/openapi/doc.json'`,
+			`return openapiui.Routes(s.openapiSpecHandler)`,
 			`func defaultOpenAPISpecPathForApp() string`,
 			`func isSafeOpenAPIAppName(name string) bool`,
 			`filepath.Join("build", app, "openapi.json")`,
@@ -952,9 +787,6 @@ func TestOpenAPITemplatesRenderPinnedAndAppScoped(t *testing.T) {
 			if !strings.Contains(source, snippet) {
 				t.Fatalf("expected rendered %s to contain %q:\n%s", name, snippet, source)
 			}
-		}
-		if strings.Contains(source, `src="https://cdn.jsdelivr.net/npm/@scalar/api-reference"`) {
-			t.Fatalf("expected rendered %s not to use a floating Scalar CDN URL:\n%s", name, source)
 		}
 	}
 }

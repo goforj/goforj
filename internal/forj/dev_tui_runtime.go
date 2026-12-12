@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 )
 
 // openURL centralizes open url behavior so callers follow the same contract.
@@ -72,10 +72,10 @@ func readEnvKey(content, key string) string {
 		}
 		working := trimmed
 		if strings.HasPrefix(working, "export ") {
-			working = str.Of(working).TrimPrefix("export ").Trim().String()
+			working = str.Of(working).TrimPrefix("export ").TrimSpace().String()
 		}
 		if strings.HasPrefix(working, key+"=") {
-			return str.Of(working).TrimPrefix(key + "=").Trim().String()
+			return str.Of(working).TrimPrefix(key + "=").TrimSpace().String()
 		}
 	}
 	return ""
@@ -94,7 +94,7 @@ func updateEnvKey(content, key, value string) string {
 		working := trimmed
 		if strings.HasPrefix(working, "export ") {
 			exportPrefix = "export "
-			working = str.Of(working).TrimPrefix("export ").Trim().String()
+			working = str.Of(working).TrimPrefix("export ").TrimSpace().String()
 		}
 		if !strings.HasPrefix(working, key+"=") {
 			continue

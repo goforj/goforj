@@ -7,7 +7,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"{{.GoModuleName}}/internal/runtime"
 
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -20,7 +20,7 @@ func EventObserver(
 {{- if .ProjectComponents.Metrics }}
 	metricsManager *metrics.Manager,
 {{- end }}
-) events.Observer {
+) eventbus.Observer {
 	return eventObserver{
 		inspects: inspectManager,
 {{- if .ProjectComponents.Metrics }}
@@ -38,7 +38,7 @@ type eventObserver struct {
 }
 
 // OnEventPublish records published event outcomes in inspect and metric sinks.
-func (o eventObserver) OnEventPublish(ctx context.Context, event events.EventPublishEvent) {
+func (o eventObserver) OnEventPublish(ctx context.Context, event eventbus.EventPublishEvent) {
 	o.inspects.RecordEventPublish(ctx, inspects.EventPublishInspectEvent{
 		Bus:      event.Bus,
 		Driver:   string(event.Driver),
@@ -60,7 +60,7 @@ func (o eventObserver) OnEventPublish(ctx context.Context, event events.EventPub
 }
 
 // OnEventSubscribe records subscription registration outcomes in inspect and metric sinks.
-func (o eventObserver) OnEventSubscribe(ctx context.Context, event events.EventSubscriptionEvent) {
+func (o eventObserver) OnEventSubscribe(ctx context.Context, event eventbus.EventSubscriptionEvent) {
 	o.inspects.RecordEventSubscribe(ctx, inspects.EventSubscriptionInspectEvent{
 		Bus:     event.Bus,
 		Driver:  string(event.Driver),
@@ -82,7 +82,7 @@ func (o eventObserver) OnEventSubscribe(ctx context.Context, event events.EventS
 }
 
 // OnEventUnsubscribe records subscription removal outcomes in inspect and metric sinks.
-func (o eventObserver) OnEventUnsubscribe(ctx context.Context, event events.EventSubscriptionEvent) {
+func (o eventObserver) OnEventUnsubscribe(ctx context.Context, event eventbus.EventSubscriptionEvent) {
 	o.inspects.RecordEventUnsubscribe(ctx, inspects.EventSubscriptionInspectEvent{
 		Bus:     event.Bus,
 		Driver:  string(event.Driver),
@@ -102,7 +102,7 @@ func (o eventObserver) OnEventUnsubscribe(ctx context.Context, event events.Even
 }
 
 // OnEventDeliveryStart records the start of event handler delivery.
-func (o eventObserver) OnEventDeliveryStart(ctx context.Context, event events.EventDeliveryEvent) {
+func (o eventObserver) OnEventDeliveryStart(ctx context.Context, event eventbus.EventDeliveryEvent) {
 	o.inspects.RecordEventDeliveryStart(ctx, inspects.EventDeliveryInspectEvent{
 		Bus:     event.Bus,
 		Driver:  string(event.Driver),
@@ -122,7 +122,7 @@ func (o eventObserver) OnEventDeliveryStart(ctx context.Context, event events.Ev
 }
 
 // OnEventDeliveryFinish records completed event handler delivery.
-func (o eventObserver) OnEventDeliveryFinish(ctx context.Context, event events.EventDeliveryEvent) {
+func (o eventObserver) OnEventDeliveryFinish(ctx context.Context, event eventbus.EventDeliveryEvent) {
 	o.inspects.RecordEventDeliveryFinish(ctx, inspects.EventDeliveryInspectEvent{
 		Bus:      event.Bus,
 		Driver:   string(event.Driver),
@@ -146,11 +146,11 @@ func (o eventObserver) OnEventDeliveryFinish(ctx context.Context, event events.E
 }
 
 // BeginEvent scopes producer and consumer tracing without coupling the event bus to a tracing SDK.
-func (o eventObserver) BeginEvent(ctx context.Context, operation string, event events.EventDeliveryEvent) (context.Context, func(error)) {
+func (o eventObserver) BeginEvent(ctx context.Context, operation string, event eventbus.EventDeliveryEvent) (context.Context, func(error)) {
 	if operation != "send" {
 		ctx = runtime.WithSource(ctx, runtime.SourceEvents)
 	}
-	if !o.inspects.TracingEnabled() {
+	if !o.inspects.TracingEnabledFor(runtime.SourceFromContext(ctx)) {
 		return ctx, nil
 	}
 	attributes := []attribute.KeyValue{attribute.String("messaging.system", string(event.Driver)), attribute.String("messaging.destination.name", event.Topic), attribute.String("messaging.operation.name", operation), attribute.String("messaging.operation.type", operation)}

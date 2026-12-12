@@ -7,8 +7,8 @@
 package caches
 
 import (
-	"github.com/goforj/cache"
-	"github.com/goforj/str/v2"
+	"goforj.dev/cache"
+	"goforj.dev/str/v3"
 )
 
 // Default returns the default cache instance derived from CACHE_* configuration.
@@ -23,12 +23,21 @@ func (m *Manager) Sessions() *cache.Cache {
 
 // Names returns the generated cache names derived from CACHE_* configuration.
 func (m *Manager) Names() []string {
-	return []string{"default"}
+	names := []string{"default"}
+	return names
+}
+
+// Instances returns the generated cache instances derived from CACHE_* configuration.
+func (m *Manager) Instances() []Instance {
+	instances := []Instance{
+		{Name: "default", Store: m.defaultStore, IsDefault: true},
+	}
+	return instances
 }
 
 // Named returns the generated cache instance for a configured cache name.
 func (m *Manager) Named(name string) *cache.Cache {
-	switch str.Of(name).Trim().ToLower().String() {
+	switch str.Of(name).TrimSpace().ToLower().String() {
 	case "", "default":
 		return m.defaultStore
 	default:

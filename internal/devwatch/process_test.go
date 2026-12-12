@@ -524,6 +524,8 @@ func processHelperCommand(action string, args ...string) Command {
 		Args: append([]string{os.Args[0]}, commandArgs...),
 		Env: map[string]string{
 			"GOFORJ_DEV_PROCESS_HELPER": "1",
+			// The race runtime otherwise sleeps for the entire one-second graceful stop budget.
+			"GORACE": strings.TrimSpace(os.Getenv("GORACE") + " atexit_sleep_ms=0"),
 		},
 	}
 }

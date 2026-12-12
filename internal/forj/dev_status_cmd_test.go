@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/internal/forj/resources"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/resources"
+	"goforj.dev/project"
 )
 
 // TestParseDevStatusComposeOutputAcceptsSupportedFormats verifies compatibility with both Compose JSON encodings.

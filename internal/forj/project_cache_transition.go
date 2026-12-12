@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // cacheOwnerCodeDependency finds owner source that would retain a generated Cache dependency after the prospective render.
@@ -18,10 +18,10 @@ func (p *ProjectRenderer) cacheOwnerCodeDependency(components project.Components
 		if path, err := search.find("."); err != nil || path != "" {
 			return path, err
 		}
-		apps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config, ignoredApps...)
+		apps := p.workspace.runtimeApps(p.config, ignoredApps...)
 		return "", search.compileIngressRemoval(apps)
 	}
-	allApps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)
+	allApps := p.workspace.runtimeApps(p.config)
 	for _, app := range disabledApps {
 		otherApps := make([]project.App, 0, len(allApps)-1)
 		for _, candidate := range allApps {
@@ -58,14 +58,9 @@ func (p *ProjectRenderer) cacheReconciledGoPaths(components project.Components) 
 		filepath.Join("internal", "runtime", "discovery.go"): true,
 	}
 	if components.WebAPI || components.WebUI {
-		paths[filepath.Join("internal", "http", "lighthouse.go")] = true
+		paths[filepath.Join("internal", "http", "lighthouse_mount.go")] = true
 		paths[filepath.Join("internal", "maintenance", "state.go")] = true
 		paths[filepath.Join("internal", "maintenance", "state_test.go")] = true
-	}
-	if components.Jobs {
-		for _, name := range []string{"benchmark_run_cmd.go", "lighthouse.go", "lighthouse_benchmark.go"} {
-			paths[filepath.Join("internal", "jobs", name)] = true
-		}
 	}
 	if components.Metrics {
 		paths[filepath.Join("internal", "metrics", "manager.go")] = true
@@ -73,7 +68,7 @@ func (p *ProjectRenderer) cacheReconciledGoPaths(components project.Components) 
 	for _, artifact := range cacheGeneratedCleanupArtifacts() {
 		paths[filepath.Clean(artifact.path)] = true
 	}
-	for _, app := range projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config) {
+	for _, app := range p.workspace.runtimeApps(p.config) {
 		for _, mapping := range p.appFrameworkMappings(app) {
 			paths[filepath.Clean(mapping.dest)] = true
 		}
@@ -108,7 +103,7 @@ func cacheGoFileDependsOnGeneratedAPI(path string, file *ast.File) bool {
 		if !ok {
 			continue
 		}
-		if strings.HasSuffix(importPath, "/internal/caches") {
+		if isResourcePackageImport(importPath, "caches") {
 			return true
 		}
 		importsAppWire = importsAppWire || strings.HasSuffix(importPath, "/app/wire") ||

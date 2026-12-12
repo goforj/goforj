@@ -6,10 +6,10 @@ import (
 	"context"
 
 {{- if .ProjectComponents.Cache }}
-	"github.com/goforj/cache"
+	"goforj.dev/cache"
 {{- end }}
 {{- if .ProjectComponents.Jobs }}
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 {{- end }}
 
 {{ template "ingress-resource-imports" . }}

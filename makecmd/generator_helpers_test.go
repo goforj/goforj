@@ -1,0 +1,71 @@
+package makecmd
+
+import (
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"goforj.dev/makecmd/internal/maker"
+)
+
+func TestGeneratedPackageHelpersUseCompactLowercaseSegments(t *testing.T) {
+	if got := maker.GeneratedPackageSegment("BillingPortal"); got != "billingportal" {
+		t.Fatalf("package segment = %q, want billingportal", got)
+	}
+	if got := generatedPackageName(filepath.Join("internal", "billing_portal"), "fallback"); got != "billingportal" {
+		t.Fatalf("package name = %q, want billingportal", got)
+	}
+	if got := maker.GeneratedPackagePathParts([]string{"BillingPortal", "UsageReports"}); !reflect.DeepEqual(got, []string{"billingportal", "usagereports"}) {
+		t.Fatalf("package path parts = %#v, want [billingportal usagereports]", got)
+	}
+	if got := maker.GeneratedPackagePathPartsFromPath("Internal/BillingPortal"); !reflect.DeepEqual(got, []string{"internal", "billingportal"}) {
+		t.Fatalf("package path parts from path = %#v, want [internal billingportal]", got)
+	}
+	if got := generatedPackageRef(filepath.Join("internal", "billing_portal"), "fallback"); got != "billingportal" {
+		t.Fatalf("package ref = %q, want billingportal", got)
+	}
+}
+
+func TestActiveAppPaths(t *testing.T) {
+	t.Setenv("FORJ_APP", "")
+	t.Setenv("FORJ_APP", "")
+
+	if got := maker.ActiveAppFile("commands.go"); got != filepath.Join("app", "commands.go") {
+		t.Fatalf("default app file = %q, want app/commands.go", got)
+	}
+	if got := maker.ActiveAppWireFile("inject_cmd_app.go"); got != filepath.Join("app", "wire", "inject_cmd_app.go") {
+		t.Fatalf("default app wire file = %q, want app/wire/inject_cmd_app.go", got)
+	}
+
+	t.Setenv("FORJ_APP", "reporting")
+	if got := maker.ActiveAppFile("commands.go"); got != filepath.Join("app", "reporting", "commands.go") {
+		t.Fatalf("additional app file = %q, want app/reporting/commands.go", got)
+	}
+	if got := maker.ActiveAppWireFile("inject_cmd_app.go"); got != filepath.Join("app", "reporting", "wire", "inject_cmd_app.go") {
+		t.Fatalf("additional app wire file = %q, want app/reporting/wire/inject_cmd_app.go", got)
+	}
+
+	t.Setenv("FORJ_APP", "../reporting")
+	if got := maker.ActiveAppFile("commands.go"); got != filepath.Join("app", "commands.go") {
+		t.Fatalf("unsafe app file = %q, want app/commands.go", got)
+	}
+}
+
+func TestInsertIntoCallBlockExpandsSingleLineCalls(t *testing.T) {
+	lines := []string{
+		"package wire",
+		"",
+		"var appCommandSet = wire.NewSet()",
+	}
+	got := strings.Join(insertIntoCallBlock(lines, "var appCommandSet = wire.NewSet(", "\treports.NewSyncCmd,"), "\n")
+	for _, want := range []string{
+		"var appCommandSet = wire.NewSet(",
+		"\treports.NewSyncCmd,",
+		")",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("expected expanded call to contain %q, got:\n%s", want, got)
+		}
+	}
+}

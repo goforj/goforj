@@ -9,8 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestProjectRenderWorkspaceLogicalErrorPreservesWrappedContext verifies path normalization does not discard useful boundary context or causes.
@@ -84,6 +85,20 @@ func projectRendererForTest(t *testing.T, config *project.Config) *ProjectRender
 func unitProjectRenderer(t *testing.T) *ProjectRenderer {
 	t.Helper()
 	renderer := NewProjectRenderer(logger.NewSilentLogger())
+	repository, err := testkit.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	renderer.configureModule = func(active *ProjectRenderer) error {
+		if err := active.applyModuleReplaces(); err != nil {
+			return err
+		}
+		state, err := readGoModModuleState(active.workspace.path("go.mod"))
+		if err != nil || state.replaces["goforj.dev"] {
+			return err
+		}
+		return active.workspace.runGoModEdit("-replace", "goforj.dev="+repository)
+	}
 	renderer.tidyModule = func(*ProjectRenderer) error { return nil }
 	renderer.generateWire = func(*ProjectRenderer) error { return nil }
 	return renderer
@@ -101,6 +116,7 @@ func TestValidateIngressDestinations(t *testing.T) {
 		wantError  bool
 	}{
 		{name: "generated", path: "internal/cmd/ingress_context_gen.go", source: generated},
+		{name: "generated with CRLF", path: "internal/cmd/ingress_context_gen.go", source: strings.ReplaceAll(generated, "\n", "\r\n")},
 		{name: "app file", path: "internal/cmd/ingress_context_gen.go", source: "package cmd", wantError: true},
 		{name: "non-file", path: "internal/cmd/ingress_context_gen.go", directory: true, wantError: true},
 		{name: "http conflict", path: "internal/http/ingress_request_gen.go", source: "package http", components: project.Components{WebUI: true}, wantError: true},

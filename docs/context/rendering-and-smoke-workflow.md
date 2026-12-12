@@ -13,6 +13,40 @@ If a fix should survive rerender, it belongs in:
 
 The rendered app is a smoke target and integration target.
 
+## CLI and Scaffold Versions
+
+Go module build metadata identifies a released CLI. Run `forj --version` to verify the installed build. Use Project history or an exact CLI pin to choose the baseline for an upgrade plan.
+
+`forj new` copies `version.GoForjConfigVersion` to `render.goforj_version` in the new Project's `.goforj.yml`. A render preserves the creation stamp in an existing Project.
+
+Advance `GoForjConfigVersion` in [`version/version.go`](../../version/version.go) when a generated Project layout or configuration change requires a migration in existing Projects. Verify the stamp in a fresh Project under `/tmp`. Document the migration and its verification steps in [UPGRADING.md](../../UPGRADING.md), then put the notes under the release heading when tagging.
+
+### Publish the short CLI install path
+
+Publish the `goforj.dev` framework tag first. Package its `cmd/forj/main.go` from that exact commit in a detached worktree for the `goforj.dev/forj` install path.
+
+From the framework repository, set `release` to the published tag. Use the Go version declared in that release's root `go.mod`.
+
+```sh
+checkout=$(mktemp -d)
+git worktree add --detach "$checkout/cli" "$release"
+(
+  set -e
+  cd "$checkout/cli/cmd/forj"
+  export GOWORK=off
+  go mod init goforj.dev/forj
+  go mod edit -go="$(awk '/^go / {print $2; exit}' ../../go.mod)"
+  go get "goforj.dev/cli@$release"
+  go mod tidy
+  go build -mod=readonly -o "$checkout/forj" .
+  git add -- go.mod go.sum
+  git commit -m "chore: package forj $release"
+  git tag "cmd/forj/$release"
+)
+```
+
+Review the packaging commit and confirm its only changes are `cmd/forj/go.mod` and `cmd/forj/go.sum`. Push the package tag with `git push origin "refs/tags/cmd/forj/$release"`. Install the published CLI with `go install "goforj.dev/forj@$release"` into a fresh `GOBIN`. Run that binary with `--version` and verify that it reports the framework release.
+
 ## Main Smoke Target
 
 During recent work, the common local target has been:
@@ -50,7 +84,7 @@ PATH="/tmp:$PATH" GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache \
 go run ./cmd/forj --dev test:integration framework -v
 ```
 
-The framework command discovers tests contributed by integration-tagged files across `internal/forj/...`. It does not rerun ordinary unit tests. `wire` must be on `PATH` because those tests render and build temp apps.
+The framework command discovers tests contributed by integration-tagged files across `internal/forj/...` and `internal/atlas/...`. It does not rerun ordinary unit tests. `wire` must be on `PATH` because those tests render and build temp apps.
 
 Current default behavior matters:
 
@@ -205,7 +239,7 @@ If sibling repos are not being picked up, inspect `render.module_replaces` first
 
 ## OpenAPI terminology upgrade
 
-Use `forj render --only openapi` with an updated CLI to migrate an existing HTTP project without a full render. It refreshes only the two OpenAPI Go files, patches the recognized documentation route call in `internal/http/server.go`, and removes the legacy generated filenames. It does not update modules, run Wire, or reconcile environment and project configuration. Unsupported server wiring is rejected before publication. Rebuild App binaries after reviewing the resulting diff.
+For an existing HTTP Project, update its framework dependency to a version that provides `openapiui` (see [UPGRADING.md](../../UPGRADING.md)), then use `forj render --only openapi` with the updated CLI. It refreshes the two OpenAPI handler files, installs the file embed beside each API-enabled App entrypoint, patches the recognized documentation route call in `internal/http/server.go`, and removes the legacy generated filenames. It does not update modules, run Wire, or reconcile environment and project configuration. Unsupported server wiring is rejected before publication. Rebuild App binaries after reviewing the resulting diff.
 
 A normal `forj render` still performs the same migration as part of a complete refresh. Keep existing `API_SWAGGER_ENABLED` or `SWAGGER_ENABLED` deployment settings until their owners deliberately migrate them. Both remain compatibility fallbacks for `API_OPENAPI_ENABLED`, and `/swagger` URLs remain aliases. Do not blindly replace text in App-owned source or external deployment configuration.
 
@@ -220,7 +254,7 @@ Example:
 ```yaml
 render:
   module_replaces:
-    github.com/goforj/web: ../web
+    goforj.dev/web: ../web
 ```
 
 Important:

@@ -22,7 +22,7 @@ func TestGenerateProjectFilesUsesEnvironmentExampleFallback(t *testing.T) {
 	}
 
 	source := readGeneratedCacheManager(t, root)
-	if !strings.Contains(source, `"github.com/goforj/cache/driver/rediscache"`) {
+	if !strings.Contains(source, `"goforj.dev/cache/driver/rediscache"`) {
 		t.Fatal("expected .env.example CACHE_SUPPORTED_DRIVERS to retain the Redis cache import")
 	}
 	if _, exists := os.LookupEnv("CACHE_SUPPORTED_DRIVERS"); exists {
@@ -50,7 +50,7 @@ func TestGenerateProjectFilesPrefersEnvironmentFile(t *testing.T) {
 	}
 
 	source := readGeneratedCacheManager(t, root)
-	if strings.Contains(source, `"github.com/goforj/cache/driver/rediscache"`) {
+	if strings.Contains(source, `"goforj.dev/cache/driver/rediscache"`) {
 		t.Fatal("expected .env to win over ambient and .env.example Redis selections")
 	}
 }
@@ -108,10 +108,10 @@ func TestGenerateProjectFilesIsolatesConcurrentProjectEnvironments(t *testing.T)
 		}
 	}
 
-	if source := readGeneratedCacheManager(t, redisRoot); !strings.Contains(source, `"github.com/goforj/cache/driver/rediscache"`) {
+	if source := readGeneratedCacheManager(t, redisRoot); !strings.Contains(source, `"goforj.dev/cache/driver/rediscache"`) {
 		t.Fatal("expected Redis project's .env to select the Redis cache import")
 	}
-	if source := readGeneratedCacheManager(t, memoryRoot); strings.Contains(source, `"github.com/goforj/cache/driver/rediscache"`) {
+	if source := readGeneratedCacheManager(t, memoryRoot); strings.Contains(source, `"goforj.dev/cache/driver/rediscache"`) {
 		t.Fatal("expected memory project's .env.example to exclude the Redis cache import")
 	}
 }
@@ -138,7 +138,7 @@ func TestGenerateProjectFilesUsesAppOverlayManifestFromProjectEnvironment(t *tes
 	if _, err := GenerateProjectFiles(root, GenerationSelection{Cache: true}); err != nil {
 		t.Fatalf("GenerateProjectFiles returned error: %v", err)
 	}
-	if source := readGeneratedCacheManager(t, root); !strings.Contains(source, `"github.com/goforj/cache/driver/rediscache"`) {
+	if source := readGeneratedCacheManager(t, root); !strings.Contains(source, `"goforj.dev/cache/driver/rediscache"`) {
 		t.Fatal("expected the App overlay to retain the Redis cache import")
 	}
 }
@@ -187,7 +187,7 @@ func TestGenerateProjectFilesIgnoresAmbientDriverManifest(t *testing.T) {
 		t.Fatalf("GenerateProjectFiles returned error: %v", err)
 	}
 
-	if source := readGeneratedCacheManager(t, root); strings.Contains(source, `"github.com/goforj/cache/driver/rediscache"`) {
+	if source := readGeneratedCacheManager(t, root); strings.Contains(source, `"goforj.dev/cache/driver/rediscache"`) {
 		t.Fatal("expected the committed environment example to isolate generation from ambient Redis values")
 	}
 	if value := os.Getenv("CACHE_SUPPORTED_DRIVERS"); value != "redis" {
@@ -337,7 +337,7 @@ apps:
 func newGenerationCacheProject(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "internal", "caches"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, "internal", "resources", "caches"), 0o755); err != nil {
 		t.Fatalf("mkdir cache package: %v", err)
 	}
 	return root
@@ -354,7 +354,7 @@ func writeGenerationEnvironmentFile(t *testing.T, root string, name string, cont
 // readGeneratedCacheManager reads the artifact whose imports encode the compiled driver manifest.
 func readGeneratedCacheManager(t *testing.T, root string) string {
 	t.Helper()
-	contents, err := os.ReadFile(filepath.Join(root, "internal", "caches", "manager_gen.go"))
+	contents, err := os.ReadFile(filepath.Join(root, "internal", "resources", "caches", "manager_gen.go"))
 	if err != nil {
 		t.Fatalf("read generated cache manager: %v", err)
 	}

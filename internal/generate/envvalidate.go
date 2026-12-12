@@ -5,10 +5,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 // generationActiveDriver records the original environment key so contract errors remain actionable.
@@ -56,7 +56,7 @@ func generationEnvironmentResources() []generationEnvironmentResource {
 // discoverPrimitiveChildNames unions resource-first names with names declared only inside configured App overlays.
 func discoverPrimitiveChildNames(input generationInput, resourcePrefix string, rootKeys []string) []string {
 	input = legacyResourceGenerationInput(input, resourcePrefix)
-	resourcePrefix = str.Of(resourcePrefix).ToUpper().Trim().String()
+	resourcePrefix = str.Of(resourcePrefix).ToUpper().TrimSpace().String()
 	if resourcePrefix == "" {
 		return nil
 	}
@@ -71,7 +71,7 @@ func discoverPrimitiveChildNames(input generationInput, resourcePrefix string, r
 			children = appScopedChildNames(input, resourcePrefix, appPrefix, rootKeys)
 		}
 		for _, name := range children {
-			name = str.Of(name).ToUpper().Trim().String()
+			name = str.Of(name).ToUpper().TrimSpace().String()
 			if name != "" {
 				names[name] = struct{}{}
 			}
@@ -274,7 +274,7 @@ func (v primitiveEnvValidator) appPrefixedProblems() []string {
 		}
 		knownChildren := map[string]struct{}{}
 		for _, child := range v.baseChildren {
-			child = str.Of(child).ToUpper().Trim().String()
+			child = str.Of(child).ToUpper().TrimSpace().String()
 			if child != "" {
 				knownChildren[child] = struct{}{}
 			}
@@ -399,7 +399,7 @@ func effectiveFeatureOverlayDriver(environment generationEnvironment, resourcePr
 // appPrefixedActiveDrivers resolves root and additional-app overlays with the same blank-driver fallbacks used at runtime.
 func appPrefixedActiveDrivers(input generationInput, resourcePrefix string, defaultDriver string, inheritRootDriver bool) []generationActiveDriver {
 	input = legacyResourceGenerationInput(input, resourcePrefix)
-	resourcePrefix = str.Of(resourcePrefix).ToUpper().Trim().String()
+	resourcePrefix = str.Of(resourcePrefix).ToUpper().TrimSpace().String()
 	if resourcePrefix == "" {
 		return nil
 	}
@@ -599,7 +599,7 @@ func generationAppEnvPrefixesForResource(input generationInput, resourcePrefix s
 	if err != nil {
 		return prefixes
 	}
-	resourcePrefix = str.Of(resourcePrefix).ToUpper().Trim().String()
+	resourcePrefix = str.Of(resourcePrefix).ToUpper().TrimSpace().String()
 	enabled := map[string]struct{}{}
 	configured := map[string]struct{}{}
 	for name, appConfig := range config.Apps {
@@ -686,9 +686,9 @@ func generationResourceFirstPrefix(prefix string, resources []generationEnvironm
 
 // effectivePrimitiveDriver preserves runtime fallback semantics when a declared driver is blank.
 func effectivePrimitiveDriver(value, fallback string) string {
-	driver := str.Of(value).Trim().ToLower().String()
+	driver := str.Of(value).TrimSpace().ToLower().String()
 	if driver == "" {
-		driver = str.Of(fallback).Trim().ToLower().String()
+		driver = str.Of(fallback).TrimSpace().ToLower().String()
 	}
 	return driver
 }
@@ -739,7 +739,7 @@ func splitScopedEnvKey(value string, rootKeys []string) (scopedEnvironmentKey, b
 		if !strings.HasSuffix(value, suffix) {
 			continue
 		}
-		child := str.Of(value).TrimSuffix(suffix).Trim().ToUpper().String()
+		child := str.Of(value).TrimSuffix(suffix).TrimSpace().ToUpper().String()
 		if child == "" {
 			return scopedEnvironmentKey{}, false
 		}
@@ -759,13 +759,13 @@ func makeSet(values ...string) map[string]struct{} {
 
 // parseSupportedDrivers keeps local drivers available while validating the optional external-driver manifest.
 func parseSupportedDrivers(environment generationEnvironment, prefix string, knownDrivers map[string]map[string]struct{}, localDrivers []string) (map[string]struct{}, error) {
-	raw := str.Of(environment.Get(prefix+"_SUPPORTED_DRIVERS", "")).Trim().ToLower().String()
+	raw := str.Of(environment.Get(prefix+"_SUPPORTED_DRIVERS", "")).TrimSpace().ToLower().String()
 	if raw == "" {
 		return nil, nil
 	}
 	set := map[string]struct{}{}
 	for _, part := range strings.Split(raw, ",") {
-		driver := str.Of(part).Trim().ToLower().String()
+		driver := str.Of(part).TrimSpace().ToLower().String()
 		if driver == "" {
 			continue
 		}
@@ -778,7 +778,7 @@ func parseSupportedDrivers(environment generationEnvironment, prefix string, kno
 		return nil, nil
 	}
 	for _, driver := range localDrivers {
-		driver = str.Of(driver).Trim().ToLower().String()
+		driver = str.Of(driver).TrimSpace().ToLower().String()
 		if _, ok := knownDrivers[driver]; ok {
 			set[driver] = struct{}{}
 		}
@@ -798,7 +798,7 @@ func supportedDrivers(environment generationEnvironment, prefix string, knownDri
 
 	out := map[string]struct{}{}
 	for _, driver := range fallback {
-		driver = str.Of(driver).Trim().ToLower().String()
+		driver = str.Of(driver).TrimSpace().ToLower().String()
 		if driver == "" {
 			continue
 		}
@@ -808,7 +808,7 @@ func supportedDrivers(environment generationEnvironment, prefix string, knownDri
 		out[driver] = struct{}{}
 	}
 	for _, driver := range localDrivers {
-		driver = str.Of(driver).Trim().ToLower().String()
+		driver = str.Of(driver).TrimSpace().ToLower().String()
 		if _, ok := knownDrivers[driver]; ok {
 			out[driver] = struct{}{}
 		}

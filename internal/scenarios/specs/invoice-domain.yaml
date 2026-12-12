@@ -146,16 +146,16 @@ steps:
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: "\t\"example.com/invoiceeval/internal/runtime\"\n"
-      new: "\t\"example.com/invoiceeval/internal/invoices\"\n\t\"example.com/invoiceeval/internal/runtime\"\n"
+      old: "import (\n"
+      new: "import (\n\t\"example.com/invoiceeval/internal/invoices\"\n"
 
   - id: provide-invoice-services
     title: Provide invoice services
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: "\tapp.NewLifecycleRegistry,\n"
-      new: "\tinvoices.NewRepository,\n\tinvoices.NewService,\n\tapp.NewLifecycleRegistry,\n"
+      old: "var appSet = wire.NewSet("
+      new: "var appSet = wire.NewSet(\n\tinvoices.NewRepository,\n\tinvoices.NewService,\n"
 checks:
   - command: [go, test, ./internal/invoices]
   - command: [forj, build]

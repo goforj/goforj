@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestPrepareNewProjectTargetResourcesLeavesUntouchedTargetsAlone verifies empty and future destinations retain the proposal.

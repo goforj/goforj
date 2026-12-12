@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestSearchAppCreationRemovalRuntime keeps compiled Search ownership current when the project component union is unchanged.
@@ -20,7 +20,7 @@ func TestSearchAppCreationRemovalRuntime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{ProjectName: "Search lifecycle", GoModuleName: "example.com/searchlifecycle", Render: project.RenderConfig{Components: project.Components{CLI: true, Search: true}}}, ModuleReplaces: map[string]string{"github.com/goforj/goforj": repository}})
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: project.Config{ProjectName: "Search lifecycle", GoModuleName: "example.com/searchlifecycle", Render: project.RenderConfig{Components: project.Components{CLI: true, Search: true}}}, ModuleReplaces: map[string]string{"goforj.dev": repository}})
 	forj := testkit.EnsureIntegrationForjBinary(t)
 	run := func(arguments ...string) {
 		t.Helper()
@@ -44,7 +44,7 @@ func TestSearchAppCreationRemovalRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(forj, "generate", "--search")
-	accessors, err := os.ReadFile(filepath.Join(root, "internal/searches/accessors_gen.go"))
+	accessors, err := os.ReadFile(filepath.Join(root, "internal/resources/searches/accessors_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,14 +56,14 @@ func TestSearchAppCreationRemovalRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(forj, "make:app", "search", "--remove")
-	manager, err := os.ReadFile(filepath.Join(root, "internal/searches/manager_gen.go"))
+	manager, err := os.ReadFile(filepath.Join(root, "internal/resources/searches/manager_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(manager), `[]string{"SEARCH"}`) {
 		t.Fatal("removed App retained compiled ownership")
 	}
-	accessors, err = os.ReadFile(filepath.Join(root, "internal/searches/accessors_gen.go"))
+	accessors, err = os.ReadFile(filepath.Join(root, "internal/resources/searches/accessors_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ import (
  "context"
  "log"
  "example.com/searchlifecycle/internal/cmd"
- "example.com/searchlifecycle/internal/searches"
+ "example.com/searchlifecycle/internal/resources/searches"
 )
 // main verifies that root and named managers remain inert without schema declarations.
 func main() {
@@ -114,7 +114,7 @@ func TestSearchLoadEnvManagerFallback(t *testing.T) {
 	if err := writeConventionalAppMarker(root, "billing"); err != nil {
 		t.Fatal(err)
 	}
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"github.com/goforj/goforj": repository}})
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"goforj.dev": repository}})
 	if err := testkit.ReplaceOrAppendEnvValue(filepath.Join(root, ".env"), "SEARCH_SUPPORTED_DRIVERS", "bleve,meilisearch"); err != nil {
 		t.Fatal(err)
 	}
@@ -147,8 +147,8 @@ import (
  "strings"
  "sync/atomic"
  "testing"
- "github.com/goforj/search"
- "example.com/searchstartup/internal/searches"
+ "goforj.dev/search"
+ "example.com/searchstartup/internal/resources/searches"
 )
 // TestSearchLoadEnvManager isolates startup so dotenv loading uses the case's own source configuration.
 func TestSearchLoadEnvManager(t *testing.T) {

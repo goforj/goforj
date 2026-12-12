@@ -13,8 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/crypt"
-	"github.com/goforj/goforj/internal/envfile"
+	"goforj.dev/crypt"
+	"goforj.dev/internal/envfile"
 )
 
 const (

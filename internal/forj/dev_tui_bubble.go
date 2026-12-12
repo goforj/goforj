@@ -14,8 +14,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	charmansi "github.com/charmbracelet/x/ansi"
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/project"
 	"golang.org/x/term"
 )
 
@@ -901,6 +901,10 @@ func (m devBubbleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.scrollToTop()
 		case "end", "G", "l":
 			m.scrollToBottom()
+		case "u":
+			m.helpVisible = false
+			m.scrollToBottom()
+			m.requestCommand(devShellCommandRequest{ShowURLs: true})
 		case "r":
 			if helpVisible {
 				m.helpVisible = false

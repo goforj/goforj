@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/httpclient"
+	"goforj.dev/httpclient"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 type authRenderedIntegrationCase struct {
@@ -110,7 +110,7 @@ func TestGeneratedAuthRenderedIntegration(t *testing.T) {
 func assertRenderedMailComponent(t *testing.T, projectDir string, enabled bool) {
 	t.Helper()
 
-	managerPath := filepath.Join(projectDir, "internal", "mail", "manager_gen.go")
+	managerPath := filepath.Join(projectDir, "internal", "resources", "mail", "manager_gen.go")
 	_, managerErr := os.Stat(managerPath)
 	if enabled && managerErr != nil {
 		t.Fatalf("expected %s to be rendered: %v", managerPath, managerErr)
@@ -153,10 +153,8 @@ func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabl
 		filepath.Join(projectDir, "internal", "auth", "oauth_provider_google.go"),
 		filepath.Join(projectDir, "internal", "auth", "oauth_provider_microsoft.go"),
 		filepath.Join(projectDir, "internal", "auth", "oauth_integration_test.go"),
-		filepath.Join(projectDir, "migrations", fmt.Sprintf("2026_04_09_000006_auth_identities.%s.up.sql", driver)),
-		filepath.Join(projectDir, "migrations", fmt.Sprintf("2026_04_09_000006_auth_identities.%s.down.sql", driver)),
-		filepath.Join(projectDir, "migrations", fmt.Sprintf("2026_04_09_000007_auth_oauth_states.%s.up.sql", driver)),
-		filepath.Join(projectDir, "migrations", fmt.Sprintf("2026_04_09_000007_auth_oauth_states.%s.down.sql", driver)),
+		filepath.Join(projectDir, "migrations", "app", "default", "2026_04_09_000006_auth_identities.go"),
+		filepath.Join(projectDir, "migrations", "app", "default", "2026_04_09_000007_auth_oauth_states.go"),
 	}
 	for _, path := range requiredFiles {
 		_, statErr := os.Stat(path)
@@ -295,8 +293,8 @@ func renderAuthIntegrationApp(t *testing.T, tc authRenderedIntegrationCase) stri
 					}
 					mailRoot := testkit.LocalSiblingRepoPath(t, "mail")
 					return map[string]string{
-						"github.com/goforj/mail":         mailRoot,
-						"github.com/goforj/mail/mailses": filepath.Join(mailRoot, "mailses"),
+						"goforj.dev/mail":         mailRoot,
+						"goforj.dev/mail/mailses": filepath.Join(mailRoot, "mailses"),
 					}
 				}(),
 			},

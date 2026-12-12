@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 

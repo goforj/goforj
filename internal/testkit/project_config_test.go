@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -145,4 +145,54 @@ func readWrittenProjectConfig(t *testing.T, path string) project.Config {
 		t.Fatalf("unmarshal project config: %v", err)
 	}
 	return loaded
+}
+
+// TestWriteProjectConfigSelectsFrameworkCheckout verifies fixture defaults preserve explicit module choices.
+func TestWriteProjectConfigSelectsFrameworkCheckout(t *testing.T) {
+	const framework = "goforj.dev"
+	root, ok := checkoutForRenderFixture()
+	if !ok {
+		t.Skip("test is running outside a Git checkout")
+	}
+	for _, tc := range []struct{ name, override, want string }{
+		{"use checkout", "", root},
+		{"honor explicit fixture", "../custom-framework", "../custom-framework"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			overrides := map[string]string{"example.com/library": "../library"}
+			if tc.override != "" {
+				overrides[framework] = tc.override
+			}
+			config := project.Config{Render: project.RenderConfig{ModuleReplaces: overrides}}
+			path := filepath.Join(t.TempDir(), ".goforj.yml")
+			if err := WriteProjectConfig(path, config); err != nil {
+				t.Fatal(err)
+			}
+			got := readWrittenProjectConfig(t, path).Render.ModuleReplaces
+			if got[framework] != tc.want || got["example.com/library"] != "../library" || overrides[framework] != tc.override {
+				t.Fatalf("fixture replacements = %v, caller map = %v", got, overrides)
+			}
+		})
+	}
+}
+
+// TestWritePublishedProjectConfigPreservesModuleChoices keeps consumer fixtures free of implicit replacements.
+func TestWritePublishedProjectConfigPreservesModuleChoices(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		config := project.Config{}
+		if explicit {
+			config.Render.ModuleReplaces = map[string]string{"example.com/owner": "../owner"}
+		}
+		path := filepath.Join(t.TempDir(), ".goforj.yml")
+		if err := writeProjectConfig(path, config, false); err != nil {
+			t.Fatal(err)
+		}
+		written := readWrittenProjectConfig(t, path)
+		if _, replaced := written.Render.ModuleReplaces["goforj.dev"]; replaced {
+			t.Fatal("published fixture added a checkout replacement")
+		}
+		if explicit && written.Render.ModuleReplaces["example.com/owner"] != "../owner" {
+			t.Fatal("published fixture removed an owner replacement")
+		}
+	}
 }

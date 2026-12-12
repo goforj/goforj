@@ -4,8 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestNotificationRemoveResourceNamedAppPreservesEnvironment protects root resources and sibling Apps while cleaning the removed App.
@@ -21,8 +22,8 @@ func TestNotificationRemoveResourceNamedAppPreservesEnvironment(t *testing.T) {
 				t.Fatal(err)
 			}
 			app := project.DefaultNamedApp("notification")
-			writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
-			writePrimitiveRendererFile(t, project.DefaultNamedApp("notification-child").Entrypoint, "package main\n")
+			testkit.WriteAppLauncher(t, app.Entrypoint)
+			testkit.WriteAppLauncher(t, project.DefaultNamedApp("notification-child").Entrypoint)
 			contents := "NOTIFICATION_DRIVER=log\nNOTIFICATION_WEBHOOK_URL=https://example.com/hook\nNOTIFICATION_SUPPORTED_DRIVERS=log,webhook\nNOTIFICATION_CHILD_DRIVER=log\nNOTIFICATION_CHILD_WEBHOOK_URL=https://example.com/hook\nNOTIFICATION_CHILD_NOTIFICATION_DRIVER=log\nNOTIFICATION_CHILD_NOTIFICATION_NESTED_DRIVER=log\nNOTIFICATION_CHILD_API_HTTP_PORT=8181\nNOTIFICATION_CHILD_CUSTOM_VALUE=keep\n# Notification\nNOTIFICATION_NOTIFICATION_DRIVER=log\nNOTIFICATION_NOTIFICATION_REMOVED_DRIVER=log\nNOTIFICATION_CUSTOM_SETTING=remove\nUNRELATED_SETTING=keep\n"
 			for _, path := range []string{".env", ".env.host", ".env.example"} {
 				writePrimitiveRendererFile(t, path, contents)
@@ -89,8 +90,8 @@ func TestNotificationRemoveAppPreservesLongerAppPrefixesWithoutNotification(t *t
 		t.Fatal(err)
 	}
 	app := project.DefaultNamedApp("notification")
-	writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
-	writePrimitiveRendererFile(t, project.DefaultNamedApp("notification-child").Entrypoint, "package main\n")
+	testkit.WriteAppLauncher(t, app.Entrypoint)
+	testkit.WriteAppLauncher(t, project.DefaultNamedApp("notification-child").Entrypoint)
 	for _, path := range []string{".env", ".env.host", ".env.example"} {
 		writePrimitiveRendererFile(t, path, "# Notification\nNOTIFICATION_DRIVER=log\nNOTIFICATION_CUSTOM_VALUE=remove\nNOTIFICATION_CHILD_API_HTTP_PORT=8181\nNOTIFICATION_CHILD_CUSTOM_VALUE=keep\nOTHER=keep\n")
 	}

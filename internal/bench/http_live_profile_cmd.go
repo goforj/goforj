@@ -18,14 +18,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testexec"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testexec"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // HTTPLiveProfileCmd profiles the real rendered HTTP server process under live benchmark load.
@@ -550,7 +550,7 @@ func main() {
 
 // rawHTTPHealthHandler keeps standard-library response semantics aligned with the selected health mode.
 func (cmd *HTTPLiveProfileCmd) rawHTTPHealthHandler() string {
-	switch str.Of(cmd.HealthMode).Trim().ToLower().String() {
+	switch str.Of(cmd.HealthMode).TrimSpace().ToLower().String() {
 	case "text":
 		return "\t\tw.Header().Set(\"Content-Type\", \"text/plain; charset=utf-8\")\n\t\tw.WriteHeader(http.StatusOK)\n\t\t_, _ = w.Write([]byte(\"ok\"))"
 	case "nocontent":
@@ -562,7 +562,7 @@ func (cmd *HTTPLiveProfileCmd) rawHTTPHealthHandler() string {
 
 // echoHTTPHealthHandler keeps Echo response semantics aligned with the selected health mode.
 func (cmd *HTTPLiveProfileCmd) echoHTTPHealthHandler() string {
-	switch str.Of(cmd.HealthMode).Trim().ToLower().String() {
+	switch str.Of(cmd.HealthMode).TrimSpace().ToLower().String() {
 	case "text":
 		return "\t\treturn c.String(http.StatusOK, \"ok\")"
 	case "nocontent":
@@ -604,12 +604,12 @@ func (cmd *HTTPLiveProfileCmd) applyLocalWebReplace(dir string) error {
 		return nil
 	}
 	workspace := testexec.NewWorkspace(cmd.logger, cmd.Silent, dir, testexec.GoCaches{})
-	return workspace.Run("go mod replace web", "go", "mod", "edit", "-replace", "github.com/goforj/web="+localWebPath)
+	return workspace.Run("go mod replace web", "go", "mod", "edit", "-replace", "goforj.dev/web="+localWebPath)
 }
 
 // customizeRenderedHealth rewrites only non-default response shapes while retaining the generated JSON fast path.
 func (cmd *HTTPLiveProfileCmd) customizeRenderedHealth(dir string) error {
-	mode := str.Of(cmd.HealthMode).Trim().ToLower().String()
+	mode := str.Of(cmd.HealthMode).TrimSpace().ToLower().String()
 	if mode == "json" {
 		return nil
 	}
@@ -644,7 +644,7 @@ func (cmd *HTTPLiveProfileCmd) customizeRenderedCORS(dir string) error {
 	path := filepath.Join(dir, "internal", "http", "cors.go")
 	const source = `package http
 
-import "github.com/goforj/web"
+import "goforj.dev/web"
 
 func (s *Server) mountCors(router web.Router) error {
 	return nil

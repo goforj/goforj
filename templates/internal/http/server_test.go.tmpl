@@ -9,13 +9,9 @@ import (
 	{{- end }}
 	"time"
 	"testing"
-
-	{{- if .ProjectComponents.Storage }}
-	"github.com/goforj/storage"
-	{{- end }}
-	"github.com/goforj/web"
-	"github.com/goforj/web/webtest"
-	"github.com/goforj/web/webmiddleware"
+	"goforj.dev/web"
+	"goforj.dev/web/webtest"
+	"goforj.dev/web/middleware"
 	"github.com/stretchr/testify/assert"
 	"{{ .GoModuleName }}/internal/logger"
 	"{{ .GoModuleName }}/internal/runtime"
@@ -41,7 +37,7 @@ func TestLogSuppressesAuthenticatedDevReadinessProbe(t *testing.T) {
 	assert.True(t, isGoForjDevReadinessProbe(ctx))
 
 	server := &Server{httpAccessLogs: true}
-	assert.NoError(t, server.Log(ctx, webmiddleware.RequestLoggerValues{
+	assert.NoError(t, server.Log(ctx, middleware.RequestLoggerValues{
 		URI:    "/-/health",
 		Method: "GET",
 		Status: 200,
@@ -60,17 +56,17 @@ func TestSuppressRoutineSPAAccessLog(t *testing.T) {
 	tests := []struct {
 		name    string
 		route   string
-		values  webmiddleware.RequestLoggerValues
+		values  middleware.RequestLoggerValues
 		spas    []Spa
 		want    bool
 	}{
-		{name: "successful SPA asset", route: "/*", values: webmiddleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}, want: true},
-		{name: "successful additional SPA asset", route: "/admin/*", values: webmiddleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}, want: true},
-		{name: "cached SPA asset", route: "/*", values: webmiddleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusNotModified}, want: true},
-		{name: "failed SPA asset", route: "/*", values: webmiddleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusNotFound}, want: false},
-		{name: "SPA handler error", route: "/*", values: webmiddleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK, Error: errors.New("delivery failed")}, want: false},
-		{name: "application request", route: "/api/v1/reports", values: webmiddleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}, want: false},
-		{name: "no registered SPAs", route: "/*", values: webmiddleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}, spas: []Spa{}, want: false},
+		{name: "successful SPA asset", route: "/*", values: middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}, want: true},
+		{name: "successful additional SPA asset", route: "/admin/*", values: middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}, want: true},
+		{name: "cached SPA asset", route: "/*", values: middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusNotModified}, want: true},
+		{name: "failed SPA asset", route: "/*", values: middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusNotFound}, want: false},
+		{name: "SPA handler error", route: "/*", values: middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK, Error: errors.New("delivery failed")}, want: false},
+		{name: "application request", route: "/api/v1/reports", values: middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}, want: false},
+		{name: "no registered SPAs", route: "/*", values: middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}, spas: []Spa{}, want: false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -88,7 +84,7 @@ func BenchmarkSuppressRoutineSPAAccessLog(b *testing.B) {
 	spas := []Spa{
 		{baseUri: "/*"},
 	}
-	values := webmiddleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}
+	values := middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}
 	for _, benchmark := range []struct {
 		name  string
 		route string
@@ -124,21 +120,21 @@ func TestLogSuppressesOnlySuccessfulSPATraffic(t *testing.T) {
 		{baseUri: "/assets/*"},
 	}
 
-	assert.NoError(t, server.Log(spaContext, webmiddleware.RequestLoggerValues{
+	assert.NoError(t, server.Log(spaContext, middleware.RequestLoggerValues{
 		URI: "/assets/app.js", Method: http.MethodGet, Status: http.StatusOK, Latency: time.Millisecond,
 	}))
 	assert.Empty(t, entries)
 
-	assert.NoError(t, server.Log(spaContext, webmiddleware.RequestLoggerValues{
+	assert.NoError(t, server.Log(spaContext, middleware.RequestLoggerValues{
 		URI: "/assets/missing.js", Method: http.MethodGet, Status: http.StatusNotFound, Latency: time.Millisecond,
 	}))
-	assert.NoError(t, server.Log(appContext, webmiddleware.RequestLoggerValues{
+	assert.NoError(t, server.Log(appContext, middleware.RequestLoggerValues{
 		URI: "/api/v1/reports", Method: http.MethodGet, Status: http.StatusOK, Latency: time.Millisecond,
 	}))
 	assert.Len(t, entries, 2)
 
 	server.spaAccessLogs = true
-	assert.NoError(t, server.Log(spaContext, webmiddleware.RequestLoggerValues{
+	assert.NoError(t, server.Log(spaContext, middleware.RequestLoggerValues{
 		URI: "/assets/app.js", Method: http.MethodGet, Status: http.StatusOK, Latency: time.Millisecond,
 	}))
 	assert.Len(t, entries, 3)
@@ -212,42 +208,22 @@ func TestLogSuppressesOnlyRoutineFrameworkMetricsTraffic(t *testing.T) {
 	server := &Server{logger: appLogger, httpAccessLogs: true}
 	ctx := webtest.NewContext(nil, nil, "/metrics", nil)
 
-	assert.NoError(t, server.Log(ctx, webmiddleware.RequestLoggerValues{
+	assert.NoError(t, server.Log(ctx, middleware.RequestLoggerValues{
 		URI: "/metrics", Method: http.MethodGet, Status: http.StatusOK, Latency: time.Millisecond,
 	}))
 	assert.Empty(t, entries)
 
-	assert.NoError(t, server.Log(ctx, webmiddleware.RequestLoggerValues{
+	assert.NoError(t, server.Log(ctx, middleware.RequestLoggerValues{
 		URI: "/metrics", Method: http.MethodGet, Status: http.StatusInternalServerError, Latency: time.Millisecond,
 	}))
-	assert.NoError(t, server.Log(ctx, webmiddleware.RequestLoggerValues{
+	assert.NoError(t, server.Log(ctx, middleware.RequestLoggerValues{
 		URI: "/api/v1/reports", Method: http.MethodGet, Status: http.StatusOK, Latency: time.Millisecond,
 	}))
 	assert.Len(t, entries, 2)
 }
 {{- end }}
 
-{{- if .ProjectComponents.Storage }}
 
-// TestStorageEntryDeletableFollowsBackendContract verifies Lighthouse suppresses unsupported Dropbox directory deletion without hiding valid deletes.
-func TestStorageEntryDeletableFollowsBackendContract(t *testing.T) {
-	tests := []struct {
-		name   string
-		driver string
-		entry  storage.Entry
-		want   bool
-	}{
-		{name: "Dropbox directory", driver: "dropbox", entry: storage.Entry{IsDir: true}, want: false},
-		{name: "Dropbox file", driver: "dropbox", entry: storage.Entry{IsDir: false}, want: true},
-		{name: "S3 directory", driver: "s3", entry: storage.Entry{IsDir: true}, want: true},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			assert.Equal(t, test.want, storageEntryDeletable(test.driver, test.entry))
-		})
-	}
-}
-{{- end }}
 
 func TestResetPooledCaptureBufferRetainsSmallBuffers(t *testing.T) {
 	var buf bytes.Buffer

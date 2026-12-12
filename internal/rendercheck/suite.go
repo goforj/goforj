@@ -12,9 +12,9 @@ import (
 	"sync"
 	"text/tabwriter"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // Suite owns the render combinations selected by one coverage profile.

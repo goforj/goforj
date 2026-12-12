@@ -94,8 +94,8 @@ func TestGeneratedFeatureManagerExercisesNativeLifecycle(t *testing.T) {
 	if !strings.Contains(string(accessors), "BillingOnly()") || strings.Contains(string(accessors), "Unrelated()") {
 		t.Fatalf("App ownership: %s", accessors)
 	}
-	writeFixtureGoMod(t, root, fixtureGoModSpec{module: "example.com/featurefixtures", required: []string{"github.com/goforj/feature", "github.com/goforj/env/v2", "github.com/fsnotify/fsnotify", "golang.org/x/text"}})
-	if err := os.WriteFile(filepath.Join(root, "internal/features/manager_test.go"), []byte(featureManagerRuntimeTests), 0600); err != nil {
+	writeFixtureGoMod(t, root, fixtureGoModSpec{module: "example.com/featurefixtures", required: []string{"goforj.dev/feature", "goforj.dev/env/v2", "github.com/fsnotify/fsnotify", "golang.org/x/text"}})
+	if err := os.WriteFile(filepath.Join(root, "internal/resources/features/manager_test.go"), []byte(featureManagerRuntimeTests), 0600); err != nil {
 		t.Fatal(err)
 	}
 	runFixtureGoModTidy(t, root, nil)
@@ -105,7 +105,7 @@ func TestGeneratedFeatureManagerExercisesNativeLifecycle(t *testing.T) {
 		// Exercise native Windows lifecycle behavior here and keep race coverage on Unix.
 		goFlags = "-p=1"
 	}
-	runFixtureGoTest(t, root, "./internal/features", "", map[string]string{"GOFLAGS": goFlags})
+	runFixtureGoTest(t, root, "./internal/resources/features", "", map[string]string{"GOFLAGS": goFlags})
 }
 
 const featureManagerRuntimeTests = `package features
@@ -124,7 +124,7 @@ import (
     "time"
 
     "github.com/fsnotify/fsnotify"
-    "github.com/goforj/feature"
+    "goforj.dev/feature"
 )
 
 // featureFixtureDirectory removes platform temp-directory aliases so ordinary paths exercise healthy watches.

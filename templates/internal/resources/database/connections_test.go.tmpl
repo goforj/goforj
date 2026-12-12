@@ -1,0 +1,608 @@
+package database
+
+import (
+	"context"
+	"errors"
+{{- if .Components.DatabaseSQLite }}
+	"database/sql"
+	"fmt"
+{{- end }}
+	"path/filepath"
+	"testing"
+	"time"
+
+	"goforj.dev/env/v2"
+{{- if .Components.Metrics }}
+{{- if not .Fingerprint.LocalSQL }}
+	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"goforj.dev/fingerprint"
+{{- end }}
+	"{{.GoModuleName}}/internal/metrics"
+	"{{.GoModuleName}}/internal/inspects"
+	gmetrics "goforj.dev/metrics"
+	gormLogger "gorm.io/gorm/logger"
+{{- end }}
+	"gorm.io/gorm"
+)
+
+func TestDefaultConnectionName(t *testing.T) {
+	t.Setenv("DB_DEFAULT", "  Reporting ")
+	if got := defaultConnectionName(); got != "reporting" {
+		t.Fatalf("expected default connection name, got %q", got)
+	}
+	t.Setenv("DB_DEFAULT", "")
+	if got := defaultConnectionName(); got != "default" {
+		t.Fatalf("expected fallback default, got %q", got)
+	}
+}
+
+{{ if .Components.DatabaseSQLite }}
+// TestTransactionScope keeps scoped lookups on one pool and rejects nested work.
+func TestTransactionScope(t *testing.T) {
+	c := NewIsolatedSQLiteConnections(t.TempDir(), "billing")
+	t.Cleanup(func() {
+		if err := c.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	other := NewIsolatedSQLiteConnections(t.TempDir(), "billing")
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := c.Transaction(canceled, func(context.Context) error {
+		t.Fatal("callback ran with canceled context")
+		return nil
+	}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled transaction returned %v", err)
+	}
+	var completed context.Context
+	err := c.Transaction(nil, func(ctx context.Context) error {
+		completed = ctx
+		child, cancel := context.WithCancel(ctx)
+		defer cancel()
+		db, err := c.For(child).Connection("billing")
+		if err != nil || db.Statement.Context != child {
+			t.Fatalf("resolve child context: %v", err)
+		}
+		if _, err := c.For(ctx).Connection("analytics"); err == nil {
+			t.Error("resolved a different named pool inside a transaction")
+		}
+		if _, err := other.For(ctx).Default(); err == nil {
+			t.Error("resolved a different registry inside a transaction")
+		}
+		if err := c.Transaction(ctx, func(context.Context) error {
+			t.Fatal("nested callback ran")
+			return nil
+		}); err == nil {
+			t.Error("accepted nested transaction")
+		}
+		cancel()
+		if _, err := c.For(child).Default(); !errors.Is(err, context.Canceled) {
+			t.Errorf("canceled lookup returned %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := c.For(completed).Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Exec("SELECT 1").Error; !errors.Is(err, sql.ErrTxDone) {
+		t.Fatalf("query after callback returned %v", err)
+	}
+	if err := c.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Transaction(t.Context(), func(context.Context) error {
+		t.Fatal("callback ran with closed connections")
+		return nil
+	}); err == nil {
+		t.Error("expected connection setup failure")
+	}
+}
+
+// TestIsolatedSQLiteConnectionsOwnOnePool verifies aliases, concurrency, and close behavior.
+func TestIsolatedSQLiteConnectionsOwnOnePool(t *testing.T) {
+	connections := NewIsolatedSQLiteConnections(t.TempDir(), "customer-portal")
+	t.Cleanup(func() {
+		if err := connections.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+	var pools [8]*gorm.DB
+	for i := range pools {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			t.Parallel()
+			db, err := connections.Connection("customer_portal")
+			if err != nil {
+				t.Fatal(err)
+			}
+			pools[i] = db
+		})
+	}
+	t.Cleanup(func() {
+		defaultDB, err := connections.Default()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		for _, pool := range pools {
+			if pool != defaultDB {
+				t.Error("connection alias did not reuse the App's pool")
+			}
+		}
+		if err := connections.Close(context.Background()); err != nil {
+			t.Error(err)
+		}
+		if _, err := connections.Default(); err == nil {
+			t.Error("closed test connection registry opened a pool")
+		}
+	})
+}
+
+// TestDefaultSQLUsesSelectedPool verifies that schema inspection shares the App's connection lifetime.
+func TestDefaultSQLUsesSelectedPool(t *testing.T) {
+	connections := NewIsolatedSQLiteConnections(t.TempDir(), "app")
+	t.Cleanup(func() { _ = connections.Close(context.Background()) })
+	conn, err := connections.Default()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := conn.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if db, dialect, err := connections.DefaultSQL(); err != nil || db != want || dialect != "sqlite" {
+		t.Fatalf("DefaultSQL returned pool %p, dialect %q, error %v", db, dialect, err)
+	}
+	if err := connections.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if db, dialect, err := connections.DefaultSQL(); err == nil || db != nil || dialect != "" {
+		t.Fatalf("closed registry returned pool %p, dialect %q, error %v", db, dialect, err)
+	}
+}
+
+// TestIsolatedSQLiteRequiresOwnedRoot prevents a relative path from opening a database.
+func TestIsolatedSQLiteRequiresOwnedRoot(t *testing.T) {
+	connections := NewIsolatedSQLiteConnections("", "app")
+	if _, err := connections.Default(); err == nil {
+		t.Fatal("opened isolated SQLite without a temporary root")
+	}
+}
+{{ end }}
+
+func TestEnvKey(t *testing.T) {
+	if got := envKey("default", "HOST"); got != "DB_HOST" {
+		t.Fatalf("expected DB_HOST, got %q", got)
+	}
+	if got := envKey("analytics", "HOST"); got != "DB_ANALYTICS_HOST" {
+		t.Fatalf("expected DB_ANALYTICS_HOST, got %q", got)
+	}
+}
+
+func TestDBScope(t *testing.T) {
+	if got := dbScope("default").Key("HOST"); got != "DB_HOST" {
+		t.Fatalf("expected DB_HOST, got %q", got)
+	}
+	if got := dbScope("analytics").Key("HOST"); got != "DB_ANALYTICS_HOST" {
+		t.Fatalf("expected DB_ANALYTICS_HOST, got %q", got)
+	}
+}
+
+func TestEnvOr(t *testing.T) {
+	t.Setenv("DB_ANALYTICS_HOST", "analytics-db")
+	t.Setenv("DB_HOST", "main-db")
+	if got := envOr("analytics", "HOST"); got != "analytics-db" {
+		t.Fatalf("expected analytics override, got %q", got)
+	}
+	if got := envOr("missing", "HOST"); got != "main-db" {
+		t.Fatalf("expected fallback, got %q", got)
+	}
+}
+
+func TestDatabaseEnvOrUsesSQLiteSpecificPath(t *testing.T) {
+	t.Setenv("DB_DATABASE", "db")
+	t.Setenv("DB_SQLITE_DATABASE", "./_data/sqlite/app.db")
+	if got := databaseEnvOr("default", "sqlite"); got != "./_data/sqlite/app.db" {
+		t.Fatalf("expected sqlite database path, got %q", got)
+	}
+	if got := databaseEnvOr("default", "mysql"); got != "db" {
+		t.Fatalf("expected default database for mysql, got %q", got)
+	}
+}
+
+func TestDatabaseEnvOrFallsBackToDatabaseForSQLite(t *testing.T) {
+	t.Setenv("DB_DATABASE", "./_data/sqlite/app.db")
+	if got := databaseEnvOr("default", "sqlite"); got != "./_data/sqlite/app.db" {
+		t.Fatalf("expected sqlite fallback database path, got %q", got)
+	}
+}
+
+func TestDatabaseEnvOrUsesNamedSQLiteSpecificPath(t *testing.T) {
+	t.Setenv("DB_DATABASE", "db")
+	t.Setenv("DB_ANALYTICS_DATABASE", "analytics")
+	t.Setenv("DB_ANALYTICS_SQLITE_DATABASE", "./_data/sqlite/analytics.db")
+	if got := databaseEnvOr("analytics", "sqlite"); got != "./_data/sqlite/analytics.db" {
+		t.Fatalf("expected named sqlite database path, got %q", got)
+	}
+}
+
+func TestBuildDSNMySQL(t *testing.T) {
+	t.Setenv("DB_ANALYTICS_HOST", "db")
+	t.Setenv("DB_ANALYTICS_PORT", "3306")
+	t.Setenv("DB_ANALYTICS_USERNAME", "user")
+	t.Setenv("DB_ANALYTICS_PASSWORD", "pass")
+	t.Setenv("DB_ANALYTICS_DATABASE", "analytics")
+
+	want := "user:pass@tcp(db:3306)/analytics?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27"
+	for _, driver := range []string{"mysql", "mariadb"} {
+		t.Run(driver, func(t *testing.T) {
+			got, err := buildDSN("analytics", driver)
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			if got != want {
+				t.Fatalf("expected %q, got %q", want, got)
+			}
+		})
+	}
+}
+
+// TestBuildDSNPostgres verifies generated connections establish UTC sessions.
+func TestBuildDSNPostgres(t *testing.T) {
+	t.Setenv("DB_ANALYTICS_HOST", "db")
+	t.Setenv("DB_ANALYTICS_PORT", "5432")
+	t.Setenv("DB_ANALYTICS_USERNAME", "user")
+	t.Setenv("DB_ANALYTICS_PASSWORD", "pass")
+	t.Setenv("DB_ANALYTICS_DATABASE", "analytics")
+
+	got, err := buildDSN("analytics", "postgres")
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	want := "host=db user=user password=pass dbname=analytics port=5432 sslmode=disable TimeZone=UTC"
+	if got != want {
+		t.Fatalf("expected %q, got %q", want, got)
+	}
+}
+
+func TestBuildDSNSQLiteDefaultsDatabasePath(t *testing.T) {
+	t.Setenv("DB_DEFAULT", "default")
+	t.Setenv("DB_DATABASE", "")
+	got, err := buildDSN("default", "sqlite")
+	if err != nil {
+		t.Fatalf("expected default sqlite DSN, got %v", err)
+	}
+	if got != filepath.Join("_data", "sqlite", "app.db") {
+		t.Fatalf("default sqlite DSN = %q", got)
+	}
+}
+
+func TestBuildDSNNamedSQLiteDefaultsDatabasePath(t *testing.T) {
+	t.Setenv("DB_DATABASE", "")
+	t.Setenv("DB_SQLITE_DATABASE", "")
+	t.Setenv("DB_ANALYTICS_DATABASE", "")
+	t.Setenv("DB_ANALYTICS_SQLITE_DATABASE", "")
+	got, err := buildDSN("analytics", "sqlite")
+	if err != nil {
+		t.Fatalf("expected named sqlite DSN, got %v", err)
+	}
+	if got != filepath.Join("_data", "sqlite", "analytics.db") {
+		t.Fatalf("named sqlite DSN = %q", got)
+	}
+}
+
+// TestSQLitePoolEnforcesConfiguredForeignKeys checks the setting on distinct pooled connections.
+func TestSQLitePoolEnforcesConfiguredForeignKeys(t *testing.T) {
+	if !databaseDriverCompiled("sqlite") {
+		t.Skip("SQLite is not compiled")
+	}
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_DSN", "")
+	t.Setenv("DB_SQLITE_DATABASE", filepath.Join(t.TempDir(), "db.sqlite"))
+	t.Setenv("DB_SQLITE_FOREIGN_KEYS", "true")
+	var conns Connections
+	db, err := conns.openConnection("default")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pool.Close() })
+	pool.SetMaxOpenConns(2)
+	for range 2 {
+		conn, err := pool.Conn(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { conn.Close() })
+		var enabled int
+		if err := conn.QueryRowContext(t.Context(), "PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
+			t.Fatal(enabled, err)
+		}
+	}
+	t.Setenv("DB_SQLITE_FOREIGN_KEYS", "invalid")
+	if _, err := conns.openConnection("default"); err == nil {
+		t.Fatal("invalid SQLite enforcement setting accepted")
+	}
+}
+
+func TestGetIntEnv(t *testing.T) {
+	t.Setenv("DB_ANALYTICS_MAX_IDLE_CONNECTIONS", "5")
+	if got := getIntEnv("analytics", "MAX_IDLE_CONNECTIONS"); got != 5 {
+		t.Fatalf("expected 5, got %d", got)
+	}
+
+	t.Setenv("DB_ANALYTICS_MAX_IDLE_CONNECTIONS", "")
+	t.Setenv("DB_MAX_IDLE_CONNECTIONS", "7")
+	if got := getIntEnv("analytics", "MAX_IDLE_CONNECTIONS", "DB_MAX_IDLE_CONNECTIONS"); got != 7 {
+		t.Fatalf("expected fallback 7, got %d", got)
+	}
+
+	t.Setenv("DB_MAX_IDLE_CONNECTIONS", "nope")
+	if got := getIntEnv("analytics", "MAX_IDLE_CONNECTIONS", "DB_MAX_IDLE_CONNECTIONS"); got != 0 {
+		t.Fatalf("expected invalid fallback to be 0, got %d", got)
+	}
+}
+
+func TestDBScopeGetDuration(t *testing.T) {
+	t.Setenv("DB_ANALYTICS_SLOW_QUERY_THRESHOLD", "350ms")
+	if got := dbScope("analytics").GetDuration("SLOW_QUERY_THRESHOLD", ""); got != 350*time.Millisecond {
+		t.Fatalf("expected 350ms, got %s", got)
+	}
+
+	t.Setenv("DB_ANALYTICS_SLOW_QUERY_THRESHOLD", "")
+	t.Setenv("DB_SLOW_QUERY_THRESHOLD", "500ms")
+	if got := dbScope("analytics").GetDuration("SLOW_QUERY_THRESHOLD", env.Get("DB_SLOW_QUERY_THRESHOLD", "")); got != 500*time.Millisecond {
+		t.Fatalf("expected fallback 500ms, got %s", got)
+	}
+
+	t.Setenv("DB_SLOW_QUERY_THRESHOLD", "not-a-duration")
+	if got := dbScope("analytics").GetDuration("SLOW_QUERY_THRESHOLD", env.Get("DB_SLOW_QUERY_THRESHOLD", "")); got != 0 {
+		t.Fatalf("expected invalid fallback to be 0, got %s", got)
+	}
+}
+
+// TestGORMConfigUsesUTCClock verifies automatic model timestamps do not inherit the runtime location.
+func TestGORMConfigUsesUTCClock(t *testing.T) {
+	config := newGORMConfig(nil)
+	if config.NowFunc == nil {
+		t.Fatal("expected GORM clock to be configured")
+	}
+	if got := config.NowFunc(); got.Location() != time.UTC {
+		t.Fatalf("expected GORM clock to return UTC, got %s", got.Location())
+	}
+}
+
+func TestConnectionsCloseHonorsCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	conns := &Connections{
+		opened: map[string]*gorm.DB{
+			"default": nil,
+		},
+	}
+
+	err := conns.Close(ctx)
+	if err == nil {
+		t.Fatal("expected close to return context error")
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled, got %v", err)
+	}
+}
+
+func TestConnectionsCloseSkipsNilHandles(t *testing.T) {
+	conns := &Connections{
+		opened: map[string]*gorm.DB{
+			"default": nil,
+		},
+	}
+
+	if err := conns.Close(context.Background()); err != nil {
+		t.Fatalf("expected nil-handle close to succeed, got %v", err)
+	}
+}
+
+{{- if .Components.Metrics }}
+func TestMetricsQueryLoggerRecordsMetrics(t *testing.T) {
+	manager := metrics.NewManagerWithConfig(metrics.Config{Database: true})
+	logger := newMetricsQueryLogger(newGORMQueryLogger(gormLogger.Silent, 250*time.Millisecond), manager, nil, "default", "mysql", 250*time.Millisecond)
+
+	logger.Trace(context.Background(), time.Now().Add(-50*time.Millisecond), func() (string, int64) {
+		return "SELECT * FROM users", 1
+	}, nil)
+
+	var got uint64
+	for _, counter := range manager.Registry().Snapshot().Counters {
+		if counter.Descriptor.Name != "database.operations" {
+			continue
+		}
+		if sameMetricsLabels(counter.Labels, []gmetrics.Label{
+			{Key: "connection", Value: "default"},
+			{Key: "driver", Value: "mysql"},
+			{Key: "operation", Value: "query"},
+			{Key: "target", Value: "users"},
+			{Key: "status", Value: "ok"},
+		}) {
+			got = counter.Value
+			break
+		}
+	}
+	if got != 1 {
+		t.Fatalf("database op total: got %d want 1", got)
+	}
+
+	got = 0
+	queryID := {{if .Fingerprint.LocalSQL}}fingerprintDBQuery{{else}}{{.Fingerprint.Package}}.SQL{{end}}("SELECT * FROM users")
+	for _, counter := range manager.Registry().Snapshot().Counters {
+		if counter.Descriptor.Name != "database.queries.by_fingerprint" {
+			continue
+		}
+		if sameMetricsLabels(counter.Labels, []gmetrics.Label{
+			{Key: "connection", Value: "default"},
+			{Key: "driver", Value: "mysql"},
+			{Key: "target", Value: "users"},
+			{Key: "fingerprint", Value: queryID},
+		}) {
+			got = counter.Value
+			break
+		}
+	}
+	if got != 1 {
+		t.Fatalf("database query fingerprint total: got %d want 1", got)
+	}
+
+	foundInfo := false
+	for _, gauge := range manager.Registry().Snapshot().Gauges {
+		if gauge.Descriptor.Name != "database.query_fingerprint.info" {
+			continue
+		}
+		if sameMetricsLabels(gauge.Labels, []gmetrics.Label{
+			{Key: "connection", Value: "default"},
+			{Key: "driver", Value: "mysql"},
+			{Key: "target", Value: "users"},
+			{Key: "fingerprint", Value: queryID},
+			{Key: "query_shape", Value: "select * from users"},
+		}) {
+			foundInfo = true
+			break
+		}
+	}
+	if !foundInfo {
+		t.Fatal("expected database query fingerprint info series")
+	}
+}
+
+func TestMetricsQueryLoggerRecordsSlowQueryFingerprint(t *testing.T) {
+	manager := metrics.NewManagerWithConfig(metrics.Config{Database: true})
+	logger := newMetricsQueryLogger(newGORMQueryLogger(gormLogger.Silent, 250*time.Millisecond), manager, nil, "default", "mysql", 250*time.Millisecond)
+
+	sql := "SELECT * FROM users WHERE email = 'a@example.com' AND org_id = 42"
+	logger.Trace(context.Background(), time.Now().Add(-300*time.Millisecond), func() (string, int64) {
+		return sql, 1
+	}, nil)
+
+	queryID := {{if .Fingerprint.LocalSQL}}fingerprintDBQuery{{else}}{{.Fingerprint.Package}}.SQL{{end}}(sql)
+	var got uint64
+	for _, counter := range manager.Registry().Snapshot().Counters {
+		if counter.Descriptor.Name != "database.slow_queries" {
+			continue
+		}
+		if sameMetricsLabels(counter.Labels, []gmetrics.Label{
+			{Key: "connection", Value: "default"},
+			{Key: "driver", Value: "mysql"},
+			{Key: "operation", Value: "query"},
+			{Key: "target", Value: "users"},
+			{Key: "status", Value: "ok"},
+			{Key: "fingerprint", Value: queryID},
+		}) {
+			got = counter.Value
+			break
+		}
+	}
+	if got != 1 {
+		t.Fatalf("database slow query total: got %d want 1", got)
+	}
+}
+
+func TestMetricsQueryLoggerSamplesPoolStatsAtInterval(t *testing.T) {
+	logger := newMetricsQueryLogger(newGORMQueryLogger(gormLogger.Silent, 250*time.Millisecond), metrics.NewManager(), nil, "default", "mysql", 250*time.Millisecond).(*metricsQueryLogger)
+
+	now := time.Unix(100, 0)
+	if !logger.shouldSamplePoolStats(now) {
+		t.Fatal("expected first pool stats sample to pass")
+	}
+	if logger.shouldSamplePoolStats(now.Add(200 * time.Millisecond)) {
+		t.Fatal("expected second pool stats sample inside interval to be skipped")
+	}
+	if !logger.shouldSamplePoolStats(now.Add(databasePoolStatsSampleInterval + time.Millisecond)) {
+		t.Fatal("expected pool stats sample after interval to pass")
+	}
+}
+
+func TestNewConnectionsDisablesDatabaseMetricsWithoutDisablingInspects(t *testing.T) {
+	t.Setenv("LIGHTHOUSE_INSPECT_ENABLED", "true")
+	t.Setenv("LIGHTHOUSE_INSPECT_SAMPLE_RATE", "1.0")
+	manager := metrics.NewManagerWithConfig(metrics.Config{
+		HTTP:     true,
+		{{- if .ProjectComponents.Storage }}
+		Storage:  true,
+		{{- end }}
+		{{- if .ProjectComponents.Events }}
+		Events:   true,
+		{{- end }}
+		Database: false,
+		{{- if .Components.Auth }}
+		Auth:     true,
+		{{- end }}
+		{{- if .Components.Jobs }}
+		Queue:    true,
+		{{- end }}
+		{{- if .Components.Scheduler }}
+		Scheduler: true,
+		{{- end }}
+		{{- if .Components.Mail }}
+		Mail:     true,
+		{{- end }}
+	})
+	inspectManager := inspects.NewManager()
+	conns := NewConnections(manager, inspectManager)
+	if conns.metrics == nil {
+		t.Fatal("expected metrics manager to be stored on connections")
+	}
+	if conns.metrics.DatabaseEnabled() {
+		t.Fatal("expected database metrics to be disabled")
+	}
+	logger := newMetricsQueryLogger(newGORMQueryLogger(gormLogger.Silent, 250*time.Millisecond), nil, conns.inspectManager, "default", "sqlite", 250*time.Millisecond)
+	ctx := inspectManager.Begin(context.Background(), "http", "GET /users", nil)
+	recorder := inspects.RecorderFromContext(ctx)
+	if recorder == nil {
+		t.Fatal("expected inspect recorder")
+	}
+	logger.Trace(ctx, time.Now().Add(-10*time.Millisecond), func() (string, int64) {
+		return "SELECT * FROM users", 1
+	}, nil)
+	inspectManager.Finish(ctx, "ok", nil)
+
+	record, ok, err := inspectManager.ByID(context.Background(), recorder.InspectID())
+	if err != nil {
+		t.Fatalf("lookup inspect record: %v", err)
+	}
+	if !ok {
+		t.Fatal("expected inspect record")
+	}
+	if len(record.Events) != 1 || record.Events[0].Kind != inspects.EventKindQuery {
+		t.Fatalf("expected one query inspect event, got %#v", record.Events)
+	}
+}
+
+func sameMetricsLabels(a, b []gmetrics.Label) bool {
+	b = expectedMetricsLabels(b)
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func expectedMetricsLabels(labels []gmetrics.Label) []gmetrics.Label {
+	for _, label := range labels {
+		if label.Key == "app" {
+			return labels
+		}
+	}
+	out := make([]gmetrics.Label, 0, len(labels)+1)
+	out = append(out, gmetrics.Label{Key: "app", Value: "app"})
+	out = append(out, labels...)
+	return out
+}
+{{- end }}

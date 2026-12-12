@@ -20,6 +20,19 @@ Use the app’s route registration surfaces and generated controller wiring.
 
 If a route registration pattern should change for all apps, fix the template/framework source rather than only the rendered app.
 
+### Create JSON endpoints
+
+Declare writable fields beside the controller method with `goforj.dev/validation/input`. Select fields on the model that `make:model` generated.
+
+```go
+var createPost = input.Define(func(p *Post, r *input.Rules) {
+	r.Field(&p.Title).NotBlank()
+	r.Field(&p.Body).NotBlank()
+})
+```
+
+Call `post, err := web.BindValid(ctx, createPost)` and return binding errors from the handler. Set server-owned values on the resulting post and pass it directly to `repo.Create(ctx.Context(), post)`. Each request gets a fresh model. Use a presence-aware update input when a partial update must distinguish omitted fields from explicit zero values.
+
 ## Commands
 
 Custom commands belong in the generated command surfaces, not ad hoc shell wrappers around the app.
@@ -49,16 +62,7 @@ Avoid:
 
 ## Lighthouse / Operator Glue
 
-Lighthouse integration files are legitimate extension points when the concern is operator-facing rather than runtime-generic.
-
-For scheduler specifically:
-
-- `internal/schedules/lighthouse.go` is the right place for:
-  - Lighthouse command registration
-  - schedule DTO shaping for the UI
-  - editor-oriented metadata such as explicit editor symbols
-
-Do not force those operator concerns into generic runtime files just to reduce file count.
+The framework owns operator commands and their response formats. For example, `lighthouse/scheduleview` translates the App scheduler into console commands and schedule metadata. Generated Wire providers pass the scheduler, route list and configured resource managers to the corresponding framework capabilities.
 
 ## Storage
 
@@ -74,13 +78,13 @@ If a storage capability should exist across apps, the fix usually belongs in one
 
 - `internal/generate/storages.go`
 - `templates/internal/runtime/discovery.go.tmpl`
-- Lighthouse templates under `templates/internal/lighthouse/...`
+- the framework storage browser in `lighthouse/storageview/` and storage benchmark in `lighthouse/benchmark/storagebench/`
 
 Do not patch only the rendered app if the intent is to change how disks are discovered, labeled, degraded, or surfaced in Lighthouse for all apps.
 
 Common generated files worth inspecting during storage issues:
 
-- `internal/storages/manager_gen.go`
+- `internal/resources/storages/manager_gen.go`
 - `internal/runtime/discovery.go`
 
 ## Environment Policy

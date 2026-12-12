@@ -8,7 +8,7 @@ import (
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/inspects"
 {{- end }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 )
 
 // TestStorageInspectEventPreservesObservedOperation verifies the observer adapter does not lose storage event fields.
@@ -40,11 +40,8 @@ func TestStorageInspectEventPreservesObservedOperation(t *testing.T) {
 // TestStorageObserverAllowsAppMetricsOptOut verifies the shared observer accepts the intentional mixed-App nil Metrics seam.
 func TestStorageObserverAllowsAppMetricsOptOut(t *testing.T) {
 	observer := StorageObserver(inspects.NewManager(), nil)
-	observer.OnStorageOp(t.Context(), storages.StorageOpEvent{
-		Operation: "put",
-		Disk:      "public",
-		Path:      "avatars/42.png",
-		Driver:    "local",
-	})
+	event := storages.StorageOpEvent{Operation: "put", Disk: "public", Path: "avatars/42.png", Driver: "local"}
+	observer.OnStorageOp(t.Context(), event)
+	observer.(storageObserver).BindStorageObserver("public", "local").OnStorageOp(t.Context(), event)
 }
 {{- end }}

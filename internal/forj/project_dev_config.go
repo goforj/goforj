@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 const (
@@ -156,8 +156,19 @@ func migrateGeneratedDevSPABuildCommands(config *project.Config) bool {
 	return changed
 }
 
-// generatedDevAppConfig snapshots framework-owned lifecycle behavior into readable project configuration.
+// generatedDevAppConfig selects managed Vite for newly scaffolded Vue and React Apps.
 func generatedDevAppConfig(config *project.Config, app project.App, runCommand string) project.DevApp {
+	configured := conventionalDevAppConfig(config, app, runCommand)
+	if spa, ok := configured.SPAs[generatedFrontendSPAName]; ok {
+		kit := appRenderStarterKit(config, app)
+		spa.Vite = kit == project.StarterKitVue || kit == project.StarterKitReact
+		configured.SPAs[generatedFrontendSPAName] = spa
+	}
+	return configured
+}
+
+// conventionalDevAppConfig snapshots framework-owned lifecycle behavior into readable project configuration.
+func conventionalDevAppConfig(config *project.Config, app project.App, runCommand string) project.DevApp {
 	app = projectlayout.NormalizeApp(app)
 	runCommand = strings.TrimSpace(runCommand)
 	build := conventionalDevAppBuildCommand(config, app)
@@ -248,7 +259,7 @@ func (w projectRenderWorkspace) migrateGeneratedDevWatchers(config *project.Conf
 	config.Dev.Apps = make(map[string]project.DevApp)
 	for _, app := range projectlayout.ConventionalApps(w.discoveryRoot()) {
 		command, run := legacyDevRunCommandForMigration(runCommands, app.Name)
-		configured := generatedDevAppConfig(config, app, command)
+		configured := conventionalDevAppConfig(config, app, command)
 		if !run {
 			// Legacy Build App discovery was independent of dev.run, so an omitted
 			// runtime must remain an explicit build-only participant after migration.

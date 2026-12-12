@@ -30,8 +30,8 @@ steps:
                 "encoding/json"
                 "fmt"
 
-                "example.com/invoiceeval/internal/queues"
-                "github.com/goforj/queue"
+                "example.com/invoiceeval/internal/resources/queues"
+                "goforj.dev/queue"
         )
 
         // ReceiptJobTypeName identifies receipt work during dispatch and registration.

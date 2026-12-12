@@ -207,7 +207,7 @@ var frameworkContractKeys = map[string]bool{
 	"CACHE_DRIVER": true, "CACHE_ENDPOINT": true, "CACHE_REGION": true, "CACHE_SESSIONS_DRIVER": true,
 	"CACHE_SETTINGS_DRIVER": true, "CACHE_SUPPORTED_DRIVERS": true, "CACHE_URL": true, "COMPOSE_PROFILES": true,
 	"DB_DATABASE": true, "DB_DRIVER": true, "DB_HOST": true, "DB_PASSWORD": true, "DB_PORT": true,
-	"DB_ROOT_PASSWORD": true, "DB_SQLITE_DATABASE": true, "DB_SUPPORTED_DRIVERS": true, "DB_USERNAME": true,
+	"DB_ROOT_PASSWORD": true, "DB_SQLITE_DATABASE": true, "DB_SQLITE_FOREIGN_KEYS": true, "DB_SUPPORTED_DRIVERS": true, "DB_USERNAME": true,
 	"EVENTS_BROKERS": true, "EVENTS_DRIVER": true, "EVENTS_PROJECT_ID": true, "EVENTS_SUPPORTED_DRIVERS": true,
 	"EVENTS_URI": true, "EVENTS_URL": true, "GRAFANA_ADMIN_PASSWORD": true, "GRAFANA_ADMIN_USER": true,
 	"GRAFANA_PORT": true, "IP_ADDRESS": true, "LIGHTHOUSE_ENABLED": true, "LIGHTHOUSE_SECRET": true,
@@ -263,7 +263,7 @@ func appendBeforeTerminalEmpty(lines []string, line string) []string {
 // containsExactLine reports whether a generated ownership note is already present.
 func containsExactLine(lines []string, want string) bool {
 	for _, line := range lines {
-		if line == want {
+		if strings.TrimSuffix(line, "\r") == want {
 			return true
 		}
 	}

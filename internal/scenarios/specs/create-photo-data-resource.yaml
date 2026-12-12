@@ -26,15 +26,15 @@ markdown:
   after: |
     the App has an applied photos schema, a schema-derived model and repository, Wire registration, and an application-owned query that propagates context into the database operation.
   files:
-    - migrations/2026_08_20_000001_create_photos.up.sql
-    - migrations/2026_08_20_000001_create_photos.down.sql
+    - migrations/app/default/2026_08_20_000001_create_photos.go
+    - migrations/migration_catalog_gen.go
     - internal/photos/photo.go
     - app/wire/inject_repositories_app.go
   file_groups:
     - title: Database schema
       files:
-        - migrations/2026_08_20_000001_create_photos.up.sql
-        - migrations/2026_08_20_000001_create_photos.down.sql
+        - migrations/app/default/2026_08_20_000001_create_photos.go
+        - migrations/migration_catalog_gen.go
     - title: Photos data boundary
       files:
         - internal/photos/photo.go
@@ -57,27 +57,38 @@ steps:
   - id: add-photos-migration
     title: Add the photos schema
     write:
-      path: migrations/2026_08_20_000001_create_photos.up.sql
-      language: sql
+      path: migrations/app/default/2026_08_20_000001_create_photos.go
+      language: go
       content: |
-        CREATE TABLE photos (
-            id INTEGER PRIMARY KEY,
-            storage_key TEXT NOT NULL,
-            created_at DATETIME NOT NULL
-        );
-  - id: add-photos-rollback
-    title: Add the photos rollback
-    write:
-      path: migrations/2026_08_20_000001_create_photos.down.sql
-      language: sql
-      content: |
-        DROP TABLE photos;
+        // Package migrations contains the schema changes compiled into this App.
+        package migrations
+
+        import "goforj.dev/schema"
+
+        // init includes this migration in its connection stream.
+        func init() { Migrations.Add(CreatePhotos{}) }
+
+        // CreatePhotos defines both directions of the migration.
+        type CreatePhotos struct{}
+
+        // Up applies the schema change.
+        func (CreatePhotos) Up(s *schema.Editor) {
+            s.CreateTable("photos", schema.ID("id"), schema.Text("storage_key"), schema.Timestamp("created_at"))
+        }
+
+        // Down reverses the schema change.
+        func (CreatePhotos) Down(s *schema.Editor) {
+            s.DropTable("photos")
+        }
+  - id: register-migration
+    title: Link the migration stream
+    command: [forj, render]
   - id: migrate-photos-table
     title: Apply the photos schema
     command: [forj, migrate]
   - id: generate-photo-model
     title: Generate the photo model and repository
-    command: [forj, make:model, photos, --package, photos, --no-open]
+    command: [forj, make:model, photos, --package, photos]
   - id: extend-photo-repository
     title: Add the application query
     append:
@@ -87,7 +98,7 @@ steps:
 
         // FindReady returns photos available to application workflows in newest-first order.
         func (r *PhotoRepo) FindReady(ctx context.Context) ([]Photo, error) {
-                connection, err := r.WithContext(ctx).Builder()
+                connection, err := r.Builder(ctx)
                 if err != nil {
                         return nil, err
                 }

@@ -1,0 +1,42 @@
+package inspects
+
+import (
+	"context"
+	"strings"
+
+	"goforj.dev/lighthouse/telemetry"
+	"{{.GoModuleName}}/internal/runtime"
+)
+
+// LighthouseRecord snapshots a finished inspect before its capture buffers are reused.
+func (record Record) LighthouseRecord(agentInfo telemetry.AgentInfo) Record {
+	record = CloneRecord(record)
+	if strings.TrimSpace(record.Summary.App) == "" {
+		record.Summary.App = agentInfo.App
+	}
+	if strings.TrimSpace(record.Summary.AgentKey) == "" {
+		record.Summary.AgentKey = agentInfo.Key
+	}
+	if strings.TrimSpace(record.Summary.GroupKey) == "" {
+		record.Summary.GroupKey = agentInfo.GroupKey
+	}
+	if strings.TrimSpace(record.Summary.InstanceKey) == "" {
+		record.Summary.InstanceKey = agentInfo.InstanceKey
+	}
+	return record
+}
+
+// RecentInspects applies the same source normalization as local inspect queries.
+func (m *Manager) RecentInspects(ctx context.Context, source string, limit int) ([]InspectSummary, error) {
+	return m.Recent(ctx, RecentQuery{Source: runtime.NormalizeSource(source), Limit: limit})
+}
+
+// LighthouseSource identifies the runtime that captured this record.
+func (record Record) LighthouseSource() string { return record.Summary.Source }
+
+// BindLighthouse uses the same runtime agent for capture decisions and finished records.
+func (m *Manager) BindLighthouse(router telemetry.InspectSink[Record]) {
+	m.SetPublisher(router)
+	m.SetPublishOnly(true)
+	m.captureGate.Store(router.Active)
+}

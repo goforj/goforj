@@ -37,8 +37,8 @@ steps:
         import (
                 "context"
 
-                "example.com/invoiceeval/internal/storages"
-                "github.com/goforj/storage"
+                "example.com/invoiceeval/internal/resources/storages"
+                "goforj.dev/storage"
         )
 
         // AvatarStorage owns the App-facing avatar disk selection.

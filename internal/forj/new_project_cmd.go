@@ -14,13 +14,15 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/forj/atlas"
-	"github.com/goforj/goforj/internal/konghelp"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/cli/help"
+	"goforj.dev/console"
+	"goforj.dev/internal/atlas/agents"
+	"goforj.dev/internal/atlas/install"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
+	"goforj.dev/version"
 	"gopkg.in/yaml.v3"
 )
 
@@ -274,8 +276,8 @@ type atlasAgentChoices struct {
 
 // makeAtlasAgentChoices captures wizard rows and recommendations before project creation changes filesystem context.
 func makeAtlasAgentChoices() atlasAgentChoices {
-	options := atlas.AgentOptions(context.Background(), ".")
-	recommendedNames := atlas.RecommendedAgents(context.Background(), ".")
+	options := agents.AgentOptions(context.Background())
+	recommendedNames := agents.RecommendedAgents(options)
 	recommended := map[string]bool{}
 	for _, name := range recommendedNames {
 		recommended[name] = true
@@ -663,15 +665,14 @@ func (m *model) applyAtlasModeSelection() {
 }
 
 // atlasInstallOptions centralizes atlas install options behavior so callers follow the same contract.
-func (m model) atlasInstallOptions(root string) atlas.InstallOptions {
+func (m model) atlasInstallOptions(root string) install.Options {
 	surfaces := m.selectedAtlasSurfaces()
-	return atlas.InstallOptions{
-		Root:          root,
-		Agents:        m.selectedAtlasAgents(),
-		Guidelines:    &surfaces.guidelines,
-		Skills:        &surfaces.skills,
-		MCP:           &surfaces.mcp,
-		NoInteraction: true,
+	return install.Options{
+		Root:       root,
+		Agents:     m.selectedAtlasAgents(),
+		Guidelines: &surfaces.guidelines,
+		Skills:     &surfaces.skills,
+		MCP:        &surfaces.mcp,
 	}
 }
 
@@ -1756,7 +1757,7 @@ func (m model) selectedHelpFormatSummary() string {
 
 // renderHelpPreview clips real formatter output so wide examples fit inside wizard panels.
 func renderHelpPreview(format project.HelpFormat, width int) string {
-	preview := konghelp.Preview(string(project.NormalizeHelpFormat(format)))
+	preview := help.Preview(string(project.NormalizeHelpFormat(format)))
 	lines := strings.Split(preview, "\n")
 	for i, line := range lines {
 		lines[i] = lipgloss.NewStyle().MaxWidth(maxInt(20, width)).Render(line)
@@ -1821,14 +1822,14 @@ func (m model) renderAtlasInstallSummary() string {
 	if m.previewAtlasMode() == atlasModeSkip {
 		return labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»") + " " + normalStyle.Render("Nothing")
 	}
-	agents := m.previewAtlasAgents()
+	selectedAgents := m.previewAtlasAgents()
 	surfaces := m.previewAtlasSurfaceNames()
-	if len(agents) == 0 || len(surfaces) == 0 {
+	if len(selectedAgents) == 0 || len(surfaces) == 0 {
 		return labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»") + " " + normalStyle.Render("Nothing")
 	}
 	rows := []string{labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»")}
-	for _, agent := range agents {
-		rows = append(rows, "  "+normalStyle.Render(atlas.DisplayName(agent)+": "+strings.Join(surfaces, ", ")))
+	for _, agent := range selectedAgents {
+		rows = append(rows, "  "+normalStyle.Render(agents.DisplayName(agent)+": "+strings.Join(surfaces, ", ")))
 	}
 	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
@@ -1838,14 +1839,14 @@ func (m model) atlasSummary() string {
 	if m.atlasMode == atlasModeSkip {
 		return "Skip"
 	}
-	agents := m.selectedAtlasAgents()
+	selectedAgents := m.selectedAtlasAgents()
 	surfaces := m.selectedAtlasSurfaceNames()
-	if len(agents) == 0 || len(surfaces) == 0 {
+	if len(selectedAgents) == 0 || len(surfaces) == 0 {
 		return "Skip"
 	}
-	display := make([]string, 0, len(agents))
-	for _, agent := range agents {
-		display = append(display, atlas.DisplayName(agent))
+	display := make([]string, 0, len(selectedAgents))
+	for _, agent := range selectedAgents {
+		display = append(display, agents.DisplayName(agent))
 	}
 	return strings.Join(display, ", ") + " · " + strings.Join(surfaces, ", ")
 }
@@ -2587,6 +2588,9 @@ func (c *NewProjectCmd) createProject(m model) error {
 		return fmt.Errorf("resolve target path: %w", err)
 	}
 
+	if err := validateNewResourceLayout(targetPath); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(targetPath, 0755); err != nil {
 		return fmt.Errorf("failed to create target path: %w", err)
 	}
@@ -2639,7 +2643,7 @@ func (c *NewProjectCmd) createProject(m model) error {
 
 	if m.atlasInstallEnabled() {
 		err = runWithLoader("Installing Atlas agent support", func() error {
-			_, installErr := atlas.RunInstall(context.Background(), m.atlasInstallOptions(targetPath))
+			_, installErr := install.NewInstaller().Install(context.Background(), m.atlasInstallOptions(targetPath))
 			return installErr
 		})
 		if err != nil {
@@ -2660,4 +2664,19 @@ func runWithLoader(message string, fn func() error) error {
 	}
 	defer loader.Stop()
 	return fn()
+}
+
+// validateNewResourceLayout protects existing source when a Project is created in a nonempty directory.
+func validateNewResourceLayout(root string) error {
+	if err := generate.ValidateResourceLayout(root, ""); err != nil {
+		return err
+	}
+	for _, artifact := range generate.ResourceArtifacts() {
+		if _, err := os.Lstat(filepath.Join(root, filepath.FromSlash(artifact.Namespaced))); err == nil {
+			return fmt.Errorf("target already contains resource source %s", artifact.Namespaced)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }

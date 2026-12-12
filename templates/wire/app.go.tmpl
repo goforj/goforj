@@ -3,6 +3,8 @@
 
 package wire
 
+{{- $help := or .HelpImportAlias "help" }}
+
 import (
 	"context"
 	"errors"
@@ -15,47 +17,47 @@ import (
 
 	"github.com/alecthomas/kong"
 {{- if .Components.Cache }}
-	"github.com/goforj/cache"
+	"goforj.dev/cache"
 {{- end }}
 {{- if .Components.Jobs }}
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 {{- end }}
 
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .Components.Feature }}
-	"{{.GoModuleName}}/internal/features"
+	"{{.GoModuleName}}/internal/resources/features"
 {{- end }}
 {{- if .Components.Search }}
- "{{.GoModuleName}}/internal/searches"
+ "{{.GoModuleName}}/internal/resources/searches"
 {{- end }}
 {{- if .Components.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 	"{{.GoModuleName}}/internal/cmd"
 {{- if .Components.HasDatabase }}
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/internal/resources/database"
 {{- end }}
 {{- if .Components.Events }}
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
-	"{{.GoModuleName}}/internal/konghelp"
+	{{if .HelpImportAlias}}{{.HelpImportAlias}} {{end}}{{if .LocalKongHelp}}"{{.GoModuleName}}/internal/konghelp"{{else}}"goforj.dev/cli/help"{{end}}
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
 {{- if .Components.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
 {{- if .Components.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 {{- if .Components.Notification }}
-	"{{.GoModuleName}}/internal/notifications"
+	"{{.GoModuleName}}/internal/resources/notifications"
 {{- end }}
 {{- if .Components.Mail }}
-	"{{.GoModuleName}}/internal/mail"
+	"{{.GoModuleName}}/internal/resources/mail"
 {{- end }}
 )
 
@@ -76,7 +78,7 @@ type App struct {
 	storage *storages.Manager
 {{- end }}
 {{- if .Components.Events }}
-	events *events.Manager
+	events *eventbus.Manager
 {{- end }}
 	inspects *inspects.Manager
 	{{- if .Components.Metrics }}
@@ -147,12 +149,12 @@ func (a *App) Mail() *mail.Manager {
 
 {{- if .Components.Events }}
 // Bus returns the default event bus of the application.
-func (a *App) Bus() events.Bus {
+func (a *App) Bus() eventbus.Bus {
 	return a.events.Default()
 }
 
 // Events returns the named event bus manager of the application.
-func (a *App) Events() *events.Manager {
+func (a *App) Events() *eventbus.Manager {
 	return a.events
 }
 {{- end }}
@@ -248,7 +250,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 	parser, err := kong.New(
 		a.RootCmd(),
 		kong.Name(cmd.AppHelpName()),
-		kong.Help(konghelp.{{.HelpFormatterFunc}}),
+		kong.Help({{$help}}.{{.HelpFormatterFunc}}),
 	)
 	if err != nil {
 		return err
@@ -262,7 +264,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 
 	parseCtx, err := parser.Parse(args)
 	if err != nil {
-		return konghelp.CommandParseError(parser, command, err)
+		return {{$help}}.CommandParseError(parser, command, err)
 	}
 	ctx, stop := runtime.CLINotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	stopSignals = stop
@@ -425,7 +427,7 @@ func NewApplication(
 	storage *storages.Manager,
 {{- end }}
 {{- if .Components.Events }}
-	eventsManager *events.Manager,
+	eventsManager *eventbus.Manager,
 	_ *EventSubscribersReady,
 {{- end }}
 	inspectManager *inspects.Manager,
@@ -588,8 +590,8 @@ func registerDatabaseShutdown(lifecycleManager *runtime.Lifecycle, appLogger *lo
 
 {{ if .Components.Events }}
 // registerEventBusLifecycle starts and stops each unique event bus with the application lifecycle.
-func registerEventBusLifecycle(lifecycleManager *runtime.Lifecycle, appLogger *logger.AppLogger, eventsManager *events.Manager) {
-	seenEventBuses := map[events.Bus]struct{}{}
+func registerEventBusLifecycle(lifecycleManager *runtime.Lifecycle, appLogger *logger.AppLogger, eventsManager *eventbus.Manager) {
+	seenEventBuses := map[eventbus.Bus]struct{}{}
 	for _, instance := range eventsManager.Instances() {
 		bus := instance.Bus
 		if bus == nil {

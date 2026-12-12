@@ -58,17 +58,15 @@ This package exposes two classes of health probes for deployment tooling:
 ```
 
 - `GET /openapi` and `GET /openapi/`
-  - serves the version-pinned Scalar API reference
-  - loads spec from `/openapi/doc.json`
+  - serves the embedded GoForj API reference, including its scripts, styles, and fonts
+  - loads `/openapi/doc.json` to browse endpoints, parameters, responses, and schemas
   - gated by `API_OPENAPI_ENABLED` (default: `true`)
   - compatibility fallbacks: `API_SWAGGER_ENABLED`, then `SWAGGER_ENABLED`
 
 - `GET /openapi/doc.json`
-  - serves the active App's OpenAPI JSON
-  - defaults to `build/openapi.json` for the default app and `build/<app>/openapi.json` for an additional app
-  - accepts only a conventional lowercase App slug from `FORJ_APP`; unsafe path-like values fall back to `app`
-  - can be overridden with `OPENAPI_SPEC_PATH`
-  - returns a JSON `404` with the exact indexing command when the artifact is missing
+  - serves the App's embedded `cmd/<app>/openapi.json`. `forj build` refreshes it before compiling
+  - uses `OPENAPI_SPEC_PATH` when set, and returns HTTP 404 if that file is missing
+  - plain `go build` embeds the same file. Run `forj build:api-index` (or `forj <app> build:api-index`) to refresh it after route changes
 
 {{- if .ProjectComponents.Metrics }}
 - `GET /metrics`
@@ -135,17 +133,28 @@ Checks that are not active for current runtime configuration are treated as pass
 4. Open:
    - `http://localhost:3000/openapi`
 
+### Validate the OpenAPI document in CI
+
+From the project root, generate the document for the App and check the resulting artifact:
+
+```sh
+forj build:api-index
+forj openapi:validate
+```
+
+If your job already runs `forj build`, use its generated document for the validation step. Prefix both commands with the App name for a named App. Validation exits nonzero if the document is missing or invalid.
+
 Use `build:api-index --strict`, or `--api-index-strict` with `build` and `run`, to make API-index warnings fail in CI. `OPENAPI_SPEC_PATH` is an explicit serving override; it does not change where GoForj publishes artifacts.
 
 ### Upgrading older projects
 
-After installing a CLI version that includes the OpenAPI rename, run this from your project root for a targeted upgrade:
+To replace the old Scalar viewer, update the CLI and your Project's framework dependency as described in the framework's `UPGRADING.md`. From the Project root, run the scoped render.
 
 ```sh
 forj render --only openapi
 ```
 
-This refreshes only `internal/http/openapi.go` and `internal/http/openapi_test.go`, changes the documentation route call in `internal/http/server.go`, and removes the old generated `swagger.go` and `swagger_test.go` files. Other server code and comments are preserved. It does not run a full render, update dependencies, regenerate Wire, or modify environment files. Repeating the command is safe.
+This installs the file embed beside each API-enabled App entrypoint, refreshes `internal/http/openapi.go` and `internal/http/openapi_test.go`, changes the documentation route call in `internal/http/server.go`, and removes the old generated `swagger.go` and `swagger_test.go` files. Other server code and comments are preserved. It does not run a full render, update dependencies, regenerate Wire, or modify environment files. Repeating the command is safe.
 
 The command requires an existing HTTP App and a recognizable documentation route registration. Unsupported server wiring is reported before files are changed. Rebuild your App binaries after reviewing the diff. A normal `forj render` also includes this migration when a complete framework refresh is wanted.
 
@@ -172,3 +181,38 @@ binds the server to `0.0.0.0:8080`.
 Run `./bin/app maintenance:enable` to put the running App into maintenance mode and `./bin/app maintenance:disable` to restore it. Browser and starter-kit requests receive a self-contained maintenance page, while API requests receive a JSON `503 Service Unavailable` response. Requests already inside an application handler may finish.
 
 Mounted `GET` and `HEAD` health, readiness, metrics, and Lighthouse endpoints remain available so operators can distinguish planned maintenance from a failed process. Application-owned lookalike routes do not bypass maintenance. See `internal/runtime/README.md` for memory and named-cache backends, replicas, additional Apps, and the environment-enforced deployment override.
+
+## In-process App tests
+
+GoForj generates a test constructor for Web API Apps with no database or with
+SQLite. These Apps may also select CLI, Docker, and Metrics. Start from the generated
+health test in `internal/testing/<app>`. For the default App, import
+`{{.GoModuleName}}/internal/testing/app` in a regular Go test.
+
+```go
+func TestHello(t *testing.T) {
+	a := app.New(t)
+	a.Get("/api/v1/hello").RequireStatus(http.StatusOK)
+}
+```
+
+From the project root, run all App tests with `go test ./...`. To test a named
+App, import its own test package. For example, `internal/testing/admin`
+provides `adminapp.New(t)`. Use an external test package if the App imports the
+package that you want to test.
+
+Each constructor creates its own cookie jar and uses the App's routes
+and middleware. A SQLite App runs its own migrations in temporary databases
+that are removed when the test ends. Use the same handle for requests that
+share state. Call `New(t)` with a subtest's own `t` for fresh state.
+
+The client provides `Get`, `PostJSON`, `RequireStatus`, and `RequireJSON`.
+Use `StatusCode`, `Header`, `Body`, or `Truncated` to inspect a response.
+App tests run in-process without starting listeners, CLI lifecycle hooks, or
+external telemetry. Lighthouse, OpenAPI endpoints, and administrative
+diagnostics are disabled in this mode.
+
+Keep your test files alongside your application code. If you change an App
+to a component profile that the in-process harness does not support, the
+renderer preserves tests you wrote and removes the generated harness for
+that App.

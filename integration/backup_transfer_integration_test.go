@@ -20,10 +20,10 @@ import (
 
 	_ "github.com/glebarez/go-sqlite"
 	_ "github.com/go-sql-driver/mysql"
-	"github.com/goforj/goforj/internal/backup"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	testcontainers "github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"goforj.dev/internal/backup"
 )
 
 func TestPortableTransferMatrix(t *testing.T) {

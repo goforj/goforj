@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestFeatureProviderFamilyOwnership aligns driver choices and validation with the generated managers' key ownership.

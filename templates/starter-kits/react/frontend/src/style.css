@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source not "../dist";
 /* ejected from shadcn@4.20.1 */
 @theme inline {
   @keyframes accordion-down {

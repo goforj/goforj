@@ -3,9 +3,15 @@ package testkit
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"testing"
+
+	"golang.org/x/mod/modfile"
 )
+
+const frameworkModule = "goforj.dev"
 
 // RepoRoot centralizes repo root behavior so callers follow the same contract.
 func RepoRoot() (string, error) {
@@ -40,13 +46,25 @@ func findRepoRoot(start string) (string, bool) {
 	return "", false
 }
 
-// isRepoRoot centralizes the is repo root decision for its callers.
+// isRepoRoot distinguishes the framework sources from consumer modules with a similarly named CLI.
 func isRepoRoot(dir string) bool {
-	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err != nil {
+	if info, err := os.Stat(filepath.Join(dir, "cmd", "forj")); err != nil || !info.IsDir() {
 		return false
 	}
-	if _, err := os.Stat(filepath.Join(dir, "cmd", "forj")); err != nil {
-		return false
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	return err == nil && modfile.ModulePath(data) == frameworkModule
+}
+
+// UseFrameworkCheckout makes a generated test module exercise the same framework sources as its generator.
+func UseFrameworkCheckout(t *testing.T, dir string) {
+	t.Helper()
+	root, err := RepoRoot()
+	if err != nil {
+		t.Fatal(err)
 	}
-	return true
+	cmd := exec.Command("go", "mod", "edit", "-replace="+frameworkModule+"="+root)
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("select framework checkout: %v\n%s", err, out)
+	}
 }

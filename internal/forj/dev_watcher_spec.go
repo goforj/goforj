@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/goforj/goforj/internal/appassets"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 type devWatcherKind string
@@ -225,13 +225,15 @@ func compileStructuredAppBuild(config *project.Config, app project.App, appConfi
 	if err != nil {
 		return nil, fmt.Errorf("compile %s: %w", name, err)
 	}
+	managed := isManagedDevBuildCommand(execCommand)
+	compiledWatch.spec.UseBuildDebounce = managed && strings.TrimSpace(debounce) == "" && strings.TrimSpace(poll) == ""
 	commandEnv := frameworkDevAppEnv(app, env)
 	commandEnv["FORJ_BUILD_PROGRESS"] = "1"
 	return &devCompiledWatcher{
 		Watch: compiledWatch.spec, ID: id, Name: name, Kind: devWatcherAppBuild, App: app.Name,
 		Command:  devwatch.Command{Shell: execCommand, Dir: workDir, Env: commandEnv},
 		Postpone: postpone, WatchChanges: true, PollInterval: compiledWatch.pollInterval,
-		PhasedBuild: isManagedDevBuildCommand(execCommand),
+		PhasedBuild: managed,
 	}, nil
 }
 
@@ -407,7 +409,7 @@ func compileStructuredSPA(app project.App, name string, spa project.DevSPA, buil
 	return devCompiledWatcher{
 		Watch: compiledWatch.spec, ID: id, Name: watchName, Kind: devWatcherSPABuild, App: app.Name, Asset: name,
 		Command: devwatch.Command{Shell: command, Dir: root}, Postpone: true,
-		WatchChanges: true, OnSuccess: onSuccess,
+		WatchChanges: !spa.Vite, OnSuccess: onSuccess,
 	}, nil
 }
 

@@ -14,22 +14,22 @@ import (
 	"time"
 
 	"github.com/goforj/null/v6"
-	"github.com/goforj/web"
-	"github.com/goforj/web/webtest"
+	"goforj.dev/web"
+	"goforj.dev/web/webtest"
 	"{{.GoModuleName}}/internal/appsettings"
 	{{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/alerts"
 	{{- end }}
-	cachespkg "{{.GoModuleName}}/internal/caches"
-	"{{.GoModuleName}}/internal/database"
-	"{{.GoModuleName}}/internal/events"
+	cachespkg "{{.GoModuleName}}/internal/resources/caches"
+	"{{.GoModuleName}}/internal/resources/database"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 	{{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 	{{- end }}
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/models"
 	"{{.GoModuleName}}/internal/notification"
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 	"{{.GoModuleName}}/internal/inspects"
 )
 
@@ -945,7 +945,7 @@ type controllerLifecycleHarness struct {
 	conns                  *database.Connections
 	storage                *storages.Manager
 	cache                  *cachespkg.Manager
-	events                 *events.Manager
+	events                 *eventbus.Manager
 	controller             *Controller
 	monitorRepo            *models.MonitorRepo
 	monitorCheckRepo       *models.MonitorCheckRepo
@@ -1001,7 +1001,7 @@ func newControllerLifecycleHarness(t *testing.T) controllerLifecycleHarness {
 	channelRepo := notification.NewChannelRepo(conns, cacheManager)
 	appSettingRepo := appsettings.NewAppSettingRepo(conns, cacheManager)
 	alertDispatchEventRepo := models.NewAlertDispatchEventRepo(conns)
-	eventManager, err := events.NewManager()
+	eventManager, err := eventbus.NewManager()
 	if err != nil {
 		t.Fatalf("new events manager: %v", err)
 	}

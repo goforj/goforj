@@ -3,7 +3,7 @@ package localproviders
 import (
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
+	"goforj.dev/internal/generate"
 )
 
 // TestNotificationPortableRegeneration retains deployment settings while named senders use log.

@@ -7,11 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
-	"github.com/goforj/web"
-	"github.com/goforj/web/adapter/echoweb"
-	"github.com/goforj/web/webmiddleware"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
+	"goforj.dev/web"
+	"goforj.dev/web/adapter/echoweb"
+	"goforj.dev/web/middleware"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
@@ -25,7 +25,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 	"{{.GoModuleName}}/internal/runtime"
-	"{{.GoModuleName}}/internal/lighthouse"
+	"goforj.dev/lighthouse"
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/maintenance"
 	"{{.GoModuleName}}/internal/inspects"
@@ -33,7 +33,7 @@ import (
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 
@@ -49,6 +49,8 @@ type Server struct {
 	appTimeouts        *runtime.Timeouts
 	maintenance        *maintenance.State
 	maintenancePage    []byte
+	// localApp identifies an in-process App independently of process-wide runtime settings.
+	localApp           string
 {{- if .ProjectComponents.Storage }}
 	storage         *storages.Manager
 {{- end }}
@@ -75,6 +77,64 @@ func NewServer(
 	metricsManager *metrics.Manager,
 {{- end }}
 ) *Server {
+	return newServer(logger, appTimeouts, groups, readinessChecks, consoleHub, maintenanceState,
+{{- if .ProjectComponents.Storage }}
+		storage,
+{{- end }}
+		inspectManager,
+{{- if .ProjectComponents.Metrics }}
+		metricsManager,
+{{- end }}
+		"",
+	)
+}
+
+// InProcessConfig identifies the App selected by an in-process test.
+type InProcessConfig struct {
+	AppName string
+}
+
+// NewInProcessServer assembles the App's HTTP routes with local infrastructure.
+func NewInProcessServer(
+	config InProcessConfig,
+	resources Resources,
+	appTimeouts *runtime.Timeouts,
+	groups []web.RouteGroup,
+	readinessChecks []ReadinessCheck,
+	inspectManager *inspects.Manager,
+{{- if .ProjectComponents.Metrics }}
+	metricsManager *metrics.Manager,
+{{- end }}
+) *Server {
+	return newServer(resources.Logger, appTimeouts, groups, readinessChecks, nil, maintenance.NewMemoryState(),
+{{- if .ProjectComponents.Storage }}
+		nil,
+{{- end }}
+		inspectManager,
+{{- if .ProjectComponents.Metrics }}
+		metricsManager,
+{{- end }}
+		config.AppName,
+	)
+}
+
+// newServer keeps route and middleware composition shared by both entry points.
+func newServer(
+	logger *logger.AppLogger,
+	appTimeouts *runtime.Timeouts,
+	groups []web.RouteGroup,
+	readinessChecks []ReadinessCheck,
+	consoleHub *lighthouse.Hub,
+	maintenanceState *maintenance.State,
+{{- if .ProjectComponents.Storage }}
+	storage *storages.Manager,
+{{- end }}
+	inspectManager *inspects.Manager,
+{{- if .ProjectComponents.Metrics }}
+	metricsManager *metrics.Manager,
+{{- end }}
+	localApp string,
+) *Server {
 	componentLogger := logger
 	if componentLogger != nil {
 		componentLogger = componentLogger.WithComponent("HTTP")
@@ -83,12 +143,9 @@ func NewServer(
 		logger:             componentLogger,
 		readinessChecks:    readinessChecks,
 		consoleHub:         consoleHub,
-		httpAccessLogs:     env.GetBool("HTTP_ACCESS_LOG_ENABLED", "true"),
-		spaAccessLogs:      env.GetBool("HTTP_SPA_ACCESS_LOG_ENABLED", "false"),
-		spas:               append([]Spa(nil), GetSpas()...),
 		appTimeouts:        appTimeouts,
 		maintenance:        maintenanceState,
-		maintenancePage:    maintenanceHTML(env.Get("APP_NAME", "App")),
+		localApp:           localApp,
 {{- if .ProjectComponents.Storage }}
 		storage:         storage,
 {{- end }}
@@ -97,6 +154,14 @@ func NewServer(
 {{- if .ProjectComponents.Metrics }}
 		metrics:         metricsManager,
 {{- end }}
+	}
+	if localApp == "" {
+		s.httpAccessLogs = env.GetBool("HTTP_ACCESS_LOG_ENABLED", "true")
+		s.spaAccessLogs = env.GetBool("HTTP_SPA_ACCESS_LOG_ENABLED", "false")
+		s.spas = append([]Spa(nil), GetSpas()...)
+		s.maintenancePage = maintenanceHTML(env.Get("APP_NAME", "App"))
+	} else {
+		s.maintenancePage = maintenanceHTML(localApp)
 	}
 	s.groups = append(append([]web.RouteGroup{}, groups...), s.frameworkRouteGroups()...)
 	return s
@@ -122,6 +187,11 @@ func (s *Server) bootstrap(addr string) (*echoweb.Server, error) {
 		Mounts:          s.routerMounts(),
 		ShutdownTimeout: s.appTimeouts.ShutdownTimeout(),
 	})
+}
+
+// Handler builds the same route adapter used by Serve without listening on a network port.
+func (s *Server) Handler() (http.Handler, error) {
+	return s.bootstrap("")
 }
 
 // Serve starts the HTTP server and listens on the given host and port.
@@ -173,7 +243,7 @@ func (s *Server) GetRoutes() []web.RouteGroup {
 }
 
 // Log is a middleware function that logs HTTP requests.
-func (s *Server) Log(r web.Context, v webmiddleware.RequestLoggerValues) error {
+func (s *Server) Log(r web.Context, v middleware.RequestLoggerValues) error {
 	isInternalDevwatch := strings.HasPrefix(v.URI, "/lighthouse/ws/devwatch") && strings.Contains(v.URI, "role=source")
 {{- if .ProjectComponents.Metrics }}
 	if s.metrics != nil && s.metrics.HTTPEnabled() && !isInternalDevwatch {
@@ -206,7 +276,7 @@ func (s *Server) Log(r web.Context, v webmiddleware.RequestLoggerValues) error {
 }
 
 // suppressRoutineSPAAccessLog keeps successful SPA delivery quiet unless the App explicitly enables it.
-func suppressRoutineSPAAccessLog(route string, values webmiddleware.RequestLoggerValues, spas []Spa) bool {
+func suppressRoutineSPAAccessLog(route string, values middleware.RequestLoggerValues, spas []Spa) bool {
 	if values.Error != nil || !successfulHTTPAccessLogStatus(values.Status) ||
 		(values.Method != http.MethodGet && values.Method != http.MethodHead) {
 		return false
@@ -381,7 +451,7 @@ func (w *httpErrorCaptureResponseWriter) Body() []byte {
 func (s *Server) mountSinglePageApplications(router web.Router) error {
 	// register single page applications
 	for _, spa := range s.spas {
-		handler := webmiddleware.StaticWithConfig(webmiddleware.StaticConfig{
+		handler := middleware.StaticWithConfig(middleware.StaticConfig{
 			HTML5:      true,
 			Root:       spa.FileRoot(),
 			Filesystem: http.FS(spa.Filesystem()),
@@ -418,24 +488,9 @@ func (s *Server) routerMounts() []web.RouterMount {
 		s.mountRuntimeMiddleware,
 		s.mountCors,
 	}
-	if s.consoleHub != nil && lighthouse.Enabled() {
-		mounts = append(mounts, func(router web.Router) error {
-{{- if .ProjectComponents.Storage }}
-			var storageDownload func(web.Context, string, string) error
-			if s.storage != nil {
-				storageDownload = s.lighthouseStorageDownload
-			}
-{{- end }}
-			lighthouse.Attach(router, s.consoleHub, lighthouse.ServerConfig{
-				Secret: lighthouse.SharedSecretFromEnv(),
-{{- if .ProjectComponents.Storage }}
-				StorageDownload: storageDownload,
-{{- end }}
-				Inspects: s.inspectManager,
-			})
-			return nil
-		})
-	}
+    if s.consoleHub != nil {
+        mounts = append(mounts, s.mountLighthouse)
+    }
 	return mounts
 }
 
@@ -445,7 +500,7 @@ func (s *Server) mountRuntimeMiddleware(router web.Router) error {
   router.Use(s.inspectContextMiddleware())
  } else {
   router.Use(s.sourceContextMiddleware(runtime.SourceHTTP))
-  if s.inspectManager.TracingEnabled() { router.Use(s.inspectContextMiddleware()) }
+  if s.inspectManager.TracingEnabledFor(runtime.SourceHTTP) { router.Use(s.inspectContextMiddleware()) }
  }
 {{- if .ProjectComponents.Metrics }}
 	if s.metrics != nil && s.metrics.HTTPEnabled() {
@@ -454,7 +509,7 @@ func (s *Server) mountRuntimeMiddleware(router web.Router) error {
 {{- end }}
 	router.Use(s.logHTTPErrorResponses())
 	if s.httpAccessLogs {
-		router.Use(webmiddleware.RequestLoggerWithConfig(webmiddleware.RequestLoggerConfig{
+		router.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
 			LogValuesFunc: s.Log,
 		}))
 	}
@@ -615,7 +670,7 @@ func (s *Server) sourceContextMiddleware(source runtime.Source) web.Middleware {
 func (s *Server) inspectContextMiddleware() web.Middleware {
 	return func(next web.Handler) web.Handler {
 		return func(r web.Context) error {
-			if !s.inspectManager.TracingEnabled() {
+			if !s.inspectManager.TracingEnabledFor(runtime.SourceHTTP) {
 				return next(r)
 			}
 			if strings.HasPrefix(r.URI(), "/lighthouse/") || r.Path() == "/metrics" {
@@ -819,7 +874,7 @@ func formatInspectBodyString(body []byte, maxBodyBytes int) string {
 }
 
 func redactHTTPBodyForInspect(contentType string, body []byte) []byte {
-	contentType = str.Of(contentType).Trim().ToLower().String()
+	contentType = str.Of(contentType).TrimSpace().ToLower().String()
 	if strings.Contains(contentType, "application/json") || strings.Contains(contentType, "+json") {
 		if !mayContainSensitiveJSONInspectField(body) {
 			return body
@@ -885,7 +940,7 @@ func redactFormBodyForInspect(body []byte) []byte {
 }
 
 func isSensitiveInspectField(key string) bool {
-	normalized := str.Of(key).Trim().ToLower().String()
+	normalized := str.Of(key).TrimSpace().ToLower().String()
 	if normalized == "" {
 		return false
 	}
@@ -1000,7 +1055,7 @@ func asciiToLower(b byte) byte {
 }
 
 func isInspectableHTTPBody(contentType string, body []byte) bool {
-	contentType = str.Of(contentType).Trim().ToLower().String()
+	contentType = str.Of(contentType).TrimSpace().ToLower().String()
 	if contentType == "" {
 		return isLikelyText(body)
 	}

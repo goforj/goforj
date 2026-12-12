@@ -3,15 +3,17 @@
 package metrics
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/cache/cachecore"
-	gmetrics "github.com/goforj/metrics"
-	"{{.GoModuleName}}/internal/caches"
+	"goforj.dev/cache"
+	"goforj.dev/cache/cachecore"
+	gmetrics "goforj.dev/metrics"
+	"{{.GoModuleName}}/internal/resources/caches"
 	"{{.GoModuleName}}/internal/runtime"
 )
 
@@ -98,6 +100,48 @@ func TestRecordCacheOperationTracksLabeledSeries(t *testing.T) {
 	}
 }
 
+// TestRecordCacheOperationReusesSeries keeps first and repeated observations on the same labeled instruments.
+func TestRecordCacheOperationReusesSeries(t *testing.T) {
+	manager := NewManagerWithConfig(Config{Cache: true})
+	ctx := runtime.WithSource(context.Background(), runtime.SourceJobs)
+	event := cacheOperationEvent("sessions", "get", true, nil, 0)
+	manager.RecordCacheOperation(ctx, event)
+	for _, histogram := range manager.Registry().Snapshot().Histograms {
+		if histogram.Descriptor.Name == "cache.operation.duration" {
+			t.Fatal("untimed operation created a duration series")
+		}
+	}
+
+	const observations = 16
+	timed := event
+	timed.Duration = time.Microsecond
+	var workers sync.WaitGroup
+	for range observations {
+		workers.Go(func() { manager.RecordCacheOperation(ctx, timed) })
+	}
+	workers.Wait()
+	manager.RecordCacheOperation(ctx, event)
+
+	variant := cacheOperationEvent(" sessions ", " GET ", true, nil, time.Microsecond)
+	variant.Driver = cachecore.Driver(" MEMORY ")
+	manager.RecordCacheOperation(ctx, variant)
+
+	labels := []gmetrics.Label{
+		{Key: "source", Value: "jobs"},
+		{Key: "cache", Value: "sessions"},
+		{Key: "driver", Value: "memory"},
+		{Key: "operation", Value: "get"},
+		{Key: "category", Value: "read"},
+	}
+	operationLabels := append(labels, gmetrics.Label{Key: "status", Value: "ok"}, gmetrics.Label{Key: "hit", Value: "hit"})
+	if got := counterValueByLabels(t, manager, "cache.operations", operationLabels); got != observations+3 {
+		t.Fatalf("cache operation count = %d, want %d", got, observations+3)
+	}
+	if got := histogramCountByLabels(t, manager, "cache.operation.duration", labels); got != observations+1 {
+		t.Fatalf("cache duration count = %d, want %d", got, observations+1)
+	}
+}
+
 // TestRecordCacheOperationEmitsSourceLabel verifies Cache metrics retain the runtime source.
 func TestRecordCacheOperationEmitsSourceLabel(t *testing.T) {
 	manager := NewManagerWithConfig(Config{Cache: true})
@@ -134,6 +178,71 @@ func TestCacheMetricsNormalizeUnknownSourceLabel(t *testing.T) {
 		{Key: "hit", Value: "hit"},
 	}); got != 1 {
 		t.Fatalf("fallback source-labeled count: got %d want 1", got)
+	}
+}
+
+// TestBoundCacheMetricsMatchesRegistryRecording covers the warmed slots and their fallback paths.
+func TestBoundCacheMetricsMatchesRegistryRecording(t *testing.T) {
+	config := Config{Cache: true}
+	baseline := NewManagerForApp("app", config)
+	candidate := NewManagerForApp("app", config)
+	ctx := t.Context()
+
+	for _, name := range []string{"default", "sessions"} {
+		record := candidate.BindCacheMetrics(name, cachecore.DriverMemory)
+		cold := cacheOperationEvent(name, "get", true, nil, 0)
+		timed := cacheOperationEvent(name, "get", true, nil, time.Microsecond)
+		baseline.RecordCacheOperation(ctx, cold)
+		record(ctx, cold.CacheOpEvent)
+
+		var workers sync.WaitGroup
+		for range 16 {
+			baseline.RecordCacheOperation(ctx, timed)
+			workers.Go(func() { record(ctx, timed.CacheOpEvent) })
+		}
+		workers.Wait()
+		baseline.RecordCacheOperation(ctx, cold)
+		record(ctx, cold.CacheOpEvent)
+
+		for _, source := range []runtime.Source{runtime.SourceApp, runtime.SourceHTTP, runtime.SourceJobs, runtime.SourceScheduler, runtime.SourceCLI, runtime.SourceEvents, runtime.SourceLighthouse, runtime.SourceStartup, "custom"} {
+			scoped := runtime.WithSource(ctx, source)
+			for _, operation := range []string{"get", "get_string", "get_bytes", "get_json", "pull", "remember", "remember_json", "set", " GET "} {
+				for _, hit := range []bool{true, false} {
+					event := cacheOperationEvent(name, operation, hit, nil, time.Microsecond)
+					for range 2 {
+						baseline.RecordCacheOperation(scoped, event)
+						record(scoped, event.CacheOpEvent)
+					}
+				}
+			}
+		}
+		failed := cacheOperationEvent(name, "get", false, context.DeadlineExceeded, time.Millisecond)
+		otherDriver := cacheOperationEvent(name, "get", true, nil, time.Millisecond)
+		otherDriver.Driver = cachecore.Driver("redis")
+		for _, event := range []caches.CacheOpEvent{failed, otherDriver} {
+			baseline.RecordCacheOperation(ctx, event)
+			record(ctx, event.CacheOpEvent)
+		}
+	}
+
+	var expected, actual bytes.Buffer
+	if err := gmetrics.EncodePrometheus(&expected, baseline.Registry().Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if err := gmetrics.EncodePrometheus(&actual, candidate.Registry().Snapshot()); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(expected.Bytes(), actual.Bytes()) {
+		t.Fatal("bound Cache metrics changed the Prometheus payload")
+	}
+}
+
+// TestBindCacheMetricsRespectsDisabledMetrics covers callers that bind a store before checking configuration.
+func TestBindCacheMetricsRespectsDisabledMetrics(t *testing.T) {
+	manager := NewManagerForApp("app", Config{})
+	manager.BindCacheMetrics("default", cachecore.DriverMemory)(t.Context(), cacheOperationEvent("default", "get", true, nil, time.Microsecond).CacheOpEvent)
+	if len(manager.Registry().Snapshot().Counters) != 0 {
+		t.Fatal("disabled Cache metrics recorded an operation")
 	}
 }
 

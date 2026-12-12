@@ -1,4 +1,4 @@
-LIGHTHOUSE_UI_DIR := templates/internal/lighthouse/ui
+LIGHTHOUSE_UI_DIR := lighthouseui/frontend
 DEMO_UI_DIR := templates/demo/frontend
 NODE_CACHE_DIR := $(HOME)/.cache/goforj
 DEMO_NODE_CACHE_DIR := $(NODE_CACHE_DIR)/demo-frontend/node_modules
@@ -29,7 +29,7 @@ eval-runner: ##@build Build a provenance-stamped runner for paid Atlas evaluatio
 	tar -xf "$$eval_source/source.tar" -C "$$eval_source"; \
 	rm "$$eval_source/source.tar"; \
 	cd "$$eval_source"; \
-	go build -buildvcs=false -trimpath -ldflags "-X github.com/goforj/goforj/version.Version=devel -X github.com/goforj/goforj/version.Commit=$$eval_commit -X github.com/goforj/goforj/version.BuildDirty=false" -o "$$eval_output" ./cmd/forj
+	go build -buildvcs=false -trimpath -ldflags "-X goforj.dev/version.Version=devel -X goforj.dev/version.Commit=$$eval_commit -X goforj.dev/version.BuildDirty=false" -o "$$eval_output" ./cmd/forj
 
 deps: ##@build Link template node_modules to cache and install UI dependencies.
 	mkdir -p $(DEMO_NODE_CACHE_DIR)

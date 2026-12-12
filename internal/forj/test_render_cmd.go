@@ -6,11 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testexec"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testexec"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderCmd renders a full project to a temp dir and verifies build + tests.
@@ -89,10 +89,10 @@ func (cmd *TestRenderCmd) Run() error {
 	}
 	if repoRoot, err := os.Getwd(); err == nil {
 		if _, err := os.Stat(filepath.Join(repoRoot, "go.mod")); err == nil {
-			cfg.Render.ModuleReplaces = map[string]string{"github.com/goforj/goforj": repoRoot}
+			cfg.Render.ModuleReplaces = map[string]string{"goforj.dev": repoRoot}
 			webRoot := filepath.Clean(filepath.Join(repoRoot, "..", "web"))
 			if _, err := os.Stat(filepath.Join(webRoot, "go.mod")); err == nil {
-				cfg.Render.ModuleReplaces["github.com/goforj/web"] = webRoot
+				cfg.Render.ModuleReplaces["goforj.dev/web"] = webRoot
 			}
 		}
 	}
@@ -118,16 +118,23 @@ func (cmd *TestRenderCmd) Run() error {
 	if err := workspace.Run("render", forjExec, "render"); err != nil {
 		return err
 	}
+	// Validate the named App before generating default artifacts so dispatch cannot silently fall back.
+	if err := workspace.Run("customer-portal API index", forjExec, "customer-portal", "build:api-index", "--strict"); err != nil {
+		return err
+	}
+	if err := assertRenderedAPIIndexArtifacts(dir, "customer-portal"); err != nil {
+		return err
+	}
+	if err := workspace.Run("customer-portal OpenAPI validation", forjExec, "customer-portal", "openapi:validate"); err != nil {
+		return err
+	}
 	if err := workspace.Run("default API index", forjExec, "build:api-index", "--strict"); err != nil {
 		return err
 	}
 	if err := assertRenderedAPIIndexArtifacts(dir, project.DefaultAppName); err != nil {
 		return err
 	}
-	if err := workspace.Run("customer-portal API index", forjExec, "customer-portal", "build:api-index", "--strict"); err != nil {
-		return err
-	}
-	if err := assertRenderedAPIIndexArtifacts(dir, "customer-portal"); err != nil {
+	if err := workspace.Run("default OpenAPI validation", forjExec, "openapi:validate"); err != nil {
 		return err
 	}
 	if err := workspace.Run("build", "go", "build", "./..."); err != nil {
@@ -151,10 +158,10 @@ func (cmd *TestRenderCmd) Run() error {
 	if err := workspace.Run("make customer-portal migration", forjExec, "customer-portal", "make:migration", "create_sessions", "--connection", "archive", "--no-open"); err != nil {
 		return err
 	}
-	if err := assertGlobExists(filepath.Join(dir, "migrations", "customer-portal", "archive", "*create_sessions.up.sql")); err != nil {
+	if err := assertGlobExists(filepath.Join(dir, "migrations", "customer-portal", "archive", "*create_sessions.go")); err != nil {
 		return err
 	}
-	if err := assertGlobExists(filepath.Join(dir, "migrations", "customer-portal", "archive", "*create_sessions.down.sql")); err != nil {
+	if err := assertGlobExists(filepath.Join(dir, "migrations", "migration_catalog_gen.go")); err != nil {
 		return err
 	}
 	if err := workspace.Run("test", "go", "test", "./..."); err != nil {
@@ -250,13 +257,9 @@ func renderedAPIIndexArtifactPaths(root string, appName string) []string {
 	}
 }
 
-// writeConventionalAppMarker makes additional-app selection exercise the same cmd/<name> convention used by real rendered projects.
+// writeConventionalAppMarker makes additional-app selection exercise App discovery before its launcher exists.
 func writeConventionalAppMarker(root string, name string) error {
-	mainPath := filepath.Join(root, "cmd", name, "main.go")
-	if err := os.MkdirAll(filepath.Dir(mainPath), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(mainPath, []byte("package main\n"), 0o644)
+	return os.MkdirAll(filepath.Join(root, "app", name, "wire"), 0o755)
 }
 
 // assertGlobExists verifies a generated artifact was published under its timestamped name.

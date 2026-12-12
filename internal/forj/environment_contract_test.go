@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/envcontract"
+	"goforj.dev/internal/envcontract"
 )
 
 // TestRenderPreflightRejectsLegacyTestingBeforeGitignoreMutation protects ignored private profiles during upgrades.

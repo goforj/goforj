@@ -12,20 +12,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/localproviders"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/localproviders"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestLocalProvidersRenderedComposition builds the complete feature composition before and after restoring service settings.
 func TestLocalProvidersRenderedComposition(t *testing.T) {
+	testkit.UsePublishedIntegrationForj(t)
 	root := t.TempDir()
 	if err := writeConventionalAppMarker(root, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	components := project.Components{CLI: true, DemoApp: true, Mail: true, Notification: true, Auth: true, OAuth: true, WebAPI: true, WebUI: true, Metrics: true, Observability: true, Grafana: true, Docker: true, DatabaseMySQL: true, Scheduler: true, Cache: true, Events: true, Storage: true, Jobs: true}
 	modCache, buildCache := testkit.GoCachePaths()
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{EnvOverrides: map[string]string{"GOMODCACHE": modCache, "GOCACHE": buildCache, "GOWORK": "off"}, Config: project.Config{
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, EnvOverrides: map[string]string{"GOMODCACHE": modCache, "GOCACHE": buildCache, "GOWORK": "off"}, Config: project.Config{
 		ProjectName: "Local Providers", GoModuleName: "example.com/localproviders", Render: project.RenderConfig{Components: components},
 		Apps: map[string]project.AppConfig{"admin": {Components: components}},
 	}})
@@ -210,13 +211,13 @@ func TestDriverSwitchRuntimeDSN(t *testing.T) {
  }
 }
 `
-	for path, source := range map[string]string{"internal/cmd/provider_overlay_test.go": overlayProbe, "internal/database/driver_switch_test.go": databaseProbe} {
+	for path, source := range map[string]string{"internal/cmd/provider_overlay_test.go": overlayProbe, "internal/resources/database/driver_switch_test.go": databaseProbe} {
 		if err := os.WriteFile(filepath.Join(root, path), []byte(source), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, app := range []string{"app", "admin"} {
-		for _, probe := range []struct{ path, name string }{{"./internal/cmd", "TestDriverSwitchAppOverlay"}, {"./internal/database", "TestDriverSwitchRuntimeDSN"}} {
+		for _, probe := range []struct{ path, name string }{{"./internal/cmd", "TestDriverSwitchAppOverlay"}, {"./internal/resources/database", "TestDriverSwitchRuntimeDSN"}} {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			command := exec.CommandContext(ctx, "go", "test", probe.path, "-run", "^"+probe.name+"$", "-count=1")
 			command.Dir = root

@@ -1,14 +1,206 @@
 # Upgrade Notes
 
-Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) to inspect and verify an upgrade. Review the release notes for each version you are adopting and read this file at the corresponding release tag.
+Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) for the upgrade workflow. Review the release notes for every version you adopt and use the copy of this file at your target tag.
 
-## Unreleased
+When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
-### Go 1.27 and the outbound HTTP client
+<!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-Install Go 1.27 or newer before upgrading the CLI and rebuilding generated apps. GoForj now uses `github.com/goforj/httpclient` v0.2.0, which uses Go 1.27 generic methods for typed responses.
+## v0.47.1
 
-Refresh the generated health command and demo monitoring code with `forj render` and rebuild. Application-owned code can migrate separately. To adopt httpclient in an app, pass the caller's context as the first argument, for example `client.Get[Order](ctx, path)`. See the [httpclient migration guide](https://github.com/goforj/httpclient/blob/main/docs/migration/from-httpx.md) for package-level calls and existing Httpx versions.
+### CLI help imports
+
+Generated Apps now import `goforj.dev/cli/help`. Your existing `goforj.dev/clihelp` imports continue to work. Run `forj render` with the upgraded CLI to update generated imports and the framework dependency. If you replace the framework with a local checkout, update that checkout first. In App-owned code, you can switch the import and change the qualifier from `clihelp` to `help`, keeping the same formatter.
+
+## v0.47.0
+
+### Move an existing Project to the new Go module paths
+
+Install the matching CLI with `go install goforj.dev/forj@v0.47.0`. Projects staying on v0.46.1 can keep their GitHub imports and their existing CLI.
+
+1. In the Project's Go files, custom templates, and tools, replace the framework prefix `github.com/goforj/goforj` with `goforj.dev`. For example, `github.com/goforj/goforj/clihelp` becomes `goforj.dev/clihelp`. The framework CLI's own wiring package moved to `goforj.dev/cli/wire`. App-owned wiring stays in `app/wire`.
+2. Switch the standalone libraries used by the Project to their tagged `goforj.dev` paths, including imported drivers. For example, use `goforj.dev/web` and `goforj.dev/cache/driver/rediscache`. Preserve major-version suffixes such as `/env/v2` and `/scheduler/v2`. When moving `github.com/goforj/str/v2` to `goforj.dev/str/v3`, change whitespace trimming from `Trim()` to `TrimSpace()` and check other calls against the [str v3 migration guide](https://github.com/goforj/str/blob/v3.1.0/MIGRATING.md). Keep `github.com/goforj/wire`, `github.com/goforj/execx`, and `github.com/goforj/null/v6` at their existing paths.
+3. Update matching module names in `go.mod` and in any `render.module_replaces` entries in `.goforj.yml`. Set the framework requirement to `goforj.dev v0.47.0`. For each library requirement you rename, select a tag that declares the new module path. Apply the same changes to any nested app or tooling modules.
+4. Run `forj render`, `go mod tidy`, `forj build`, and `go test ./...` from the Project root. Run tidy and tests from each nested module as well. Check that `go list -m goforj.dev` reports the target release and that each named App builds with `forj <app> build`.
+
+Git remote URLs and GitHub source links stay the same. The renderer preserves the creation stamp in an existing Project's `.goforj.yml`.
+
+## v0.46.0
+
+### Bind writable fields in Web API Apps
+
+To adopt field-first binding in an existing App, update the Project dependencies from its root.
+
+```sh
+go get github.com/goforj/web@v0.9.0 github.com/goforj/validation@v0.3.0
+```
+
+Declare the fields clients can write with `input.Define`, then pass the declaration to `web.BindValid` in the handler. The returned model is ready for the repository. Existing handlers can adopt binding individually.
+
+### Atlas ships with the CLI
+
+Upgrade `forj` and run `forj atlas:update` to refresh an existing Project. The update also removes the startup requirement from the Atlas entry in Codex configuration. Codex can open the Project when the CLI is missing from the agent environment. Install the CLI there to enable MCP tools.
+
+Go applications importing `github.com/goforj/atlas` can keep their pinned standalone version. GoForj maintains new Atlas functionality inside the CLI. Use `forj atlas:*` commands for installation and evaluation, or connect to `forj atlas:mcp` for Project inspection.
+
+### Share a transaction across repositories
+
+Update the Project's framework module and CLI to the release containing this change, then run `forj render` to update `internal/resources/database`. Newly generated repositories participate in `Connections.Transaction` when you pass the callback context to their methods.
+
+For each existing repository that should participate, replace the body of its `connection(ctx)` helper with `return r.db.For(ctx).Default()`. For an App-owned query that uses a named connection, use its generated accessor, such as `r.db.For(ctx).GetAnalytics()`. Direct calls to `Default()`, `Connection(name)`, or an unscoped named accessor use the pool outside the transaction. Finish all transactional work before returning from the callback.
+
+The built-in auth repositories open their own database handles, and some auth operations also update the cache. Call them outside this callback. A rollback covers only SQL executed through the scoped connection.
+
+Verify the change with a test that writes through two repositories, returns an error from the second write, and checks that the first write rolled back.
+
+### Use the embedded API reference
+
+API-enabled Apps can replace the Scalar CDN viewer with the read-only GoForj reference and serve their OpenAPI document from the binary. From the Project root, install the CLI and select the matching framework version. Keep any later version you already use.
+
+```sh
+go install github.com/goforj/goforj/cmd/forj@v0.46.0
+go get github.com/goforj/goforj@v0.46.0
+```
+
+If the App still registers the Scalar viewer or uses the old generated Swagger files, run `forj render --only openapi`. The scoped render updates HTTP registration and installs the file embed for each API-enabled App. It uses the dependency already selected in `go.mod`. If the App already imports `github.com/goforj/goforj/openapiui` and embeds its document, skip the render for viewer-only fixes.
+
+Run `forj build` for the default API App and `forj <app> build` for each named API App. Review and commit the generated changes, including `cmd/<app>/openapi_gen.go` and `cmd/<app>/openapi.json`. Remove `OPENAPI_SPEC_PATH` from deployments that should use the embedded document. Keep it when the deployment deliberately serves a separate file.
+
+Start the rebuilt App. With the reference enabled, open `/openapi` and check that `/openapi/doc.json` contains its routes. Existing `/swagger` links and documentation enablement settings still work. Use an API client to send requests.
+
+### Share the in-process HTTP test client
+
+API Apps can remove their stock `internal/testhttp` package. The [HTTP test client migration guide](docs/upgrades/testhttp.md) covers direct imports and custom methods. Keep the App facades under `internal/testing`.
+
+### Go migrations
+
+Before rerendering a database-backed Project, inventory its SQL migrations, including App-owned edits and driver variants. Port each migration under its existing history name and retain the engines where that name was recorded. The [migration upgrade guide](docs/upgrades/migrations.md) shows how to translate DDL and backfills, preserve rollback behavior, and verify the result on fresh and previously migrated databases.
+
+### Move runtime providers out of App service registrations
+
+Starting with scaffold version `0.22.0`, GoForj supplies the lifecycle registry and timeout policy in the framework-owned `inject_services.go`. Before the first render with the target CLI, migrate the default App and each named App. Leaving a second provider for either type in the App's Wire graph causes a multiple-bindings error.
+
+1. Open `app/wire/inject_services_app.go` and each `app/<name>/wire/inject_services_app.go`. Start at `appSet` and follow any nested provider sets. Remove the stock registrations for the App package's `NewLifecycleRegistry` and `runtime.NewTimeouts`. Remove imports made unused by those edits. Keep the constructor definitions and all App service registrations. For example, a blog App keeps its posts service.
+
+   ```diff
+    var appSet = wire.NewSet(
+   -    app.NewLifecycleRegistry,
+   -    runtime.NewTimeouts,
+        posts.NewService,
+    )
+   ```
+
+2. If a different provider returns `*LifecycleRegistry` from the App package or `*runtime.Timeouts`, inspect its behavior before removing the registration. Move custom lifecycle construction into the App-owned `NewLifecycleRegistry` in `app/lifecycle.go` or `app/<name>/lifecycle.go`. Wire can inject its parameters. For a timeout override that only sets durations, configure the corresponding `APP_SHUTDOWN_TIMEOUT`, `QUEUE_SHUTDOWN_TIMEOUT`, `SCHEDULER_SUBPROCESS_TIMEOUT`, or `SCHEDULER_COMMAND_TIMEOUT` for the process. If these settings cannot reproduce a custom policy, keep the override and report the behavior that needs a migration decision before proceeding.
+3. Run `forj render`. Confirm the generated `inject_services.go` includes `appSet` and both stock constructors. Build the default App with `forj build` and each affected named App with `forj <name> build`. Run `go test ./...` and any tests covering custom startup or shutdown behavior.
+
+### Lighthouse runtime
+
+Lighthouse now accepts loopback connections by default, including agent WebSockets. If you use remote agents, container port publishing, or a reverse proxy, set `LIGHTHOUSE_ALLOW_REMOTE=true` on the server and restart the App. See [Connect to Lighthouse](docs/upgrades/lighthouse-ui.md#connect-to-lighthouse).
+
+The framework now owns the console, dashboard, agent transport, resource commands and benchmarks. Before rendering an existing Project, archive `internal/lighthouse` and the obsolete jobs and scheduler files listed in the migration guide. The renderer reports any remaining paths so you can preserve local edits. To keep a custom dashboard, place its compiled files under `internal/http/lighthouse-ui` before rendering. See [Migrate the local Lighthouse package](docs/upgrades/lighthouse-ui.md#migrate-the-local-lighthouse-package).
+
+### SQL query fingerprints
+
+Projects with database metrics can remove the stock fingerprint helpers and their tests. If App code calls the private classifiers in the generated database logger, migrate those calls before rendering. The [fingerprint migration guide](docs/upgrades/fingerprint.md) covers both changes.
+
+### Built-in make commands
+
+New Apps import the built-in generators from the framework. The selected App still owns the generated controllers, commands, models, and registrations. Commands such as `forj admin make:controller invoices` and their flags work as before.
+
+The generated `RootCmd` embeds `MakeCommands` alongside the App-owned `Commands`. Existing field access such as `root.MakeControllerCmd` still works. If your code constructs `RootCmd` directly, pass `NewMakeCommands(...)` as the second argument to `NewRootCmd` and remove the individual maker arguments. Pass the App's database connections to `NewMakeCommands` when the App enables a database. In a keyed `RootCmd` literal, set the `MakeCommands` field to the group instead of setting individual maker fields on the root.
+
+#### Remove the local `internal/makecmd` package
+
+If the Project already has a handwritten `app/make_commands.go`, rename it before rendering. The same applies to `app/<name>/make_commands.go` in a named App. The CLI reports the conflicting path before writing files.
+
+From the Project root, check for local edits and render with the new CLI.
+
+```sh
+git status --short -- internal/makecmd
+forj render
+```
+
+A successful full render updates the App command imports, regenerates Wire, and removes `internal/makecmd/` when every file matches the shipped scaffold and no Go source still references it. Review the deletions alongside the changes under `app/` and `go.mod`.
+
+If the directory remains, find consumers of the old package.
+
+```sh
+rg -n -F "$(go list -m)/internal/makecmd" --glob '*.go' .
+```
+
+For code that uses a built-in maker, switch the import to `github.com/goforj/goforj/makecmd`. This includes the model maker. If you construct it yourself, pass `connections.DefaultSQL` to `makecmd.NewModelCmd`. Run `forj render` again after updating App-owned callers. It regenerates `wire_gen.go` and can now retire the unused package.
+
+If render reports a customized or unrecognized file, compare the local package with the scaffold from your previous CLI. Restore stock content for changes you intend to discard. To keep custom behavior, move the package to a Project-owned path such as `internal/custommakers`, update references to its old import path, and give your custom command a distinct CLI name. Register it in `app/commands.go` and `app/wire/inject_cmd_app.go`, or the corresponding files under `app/<name>/` for a named App. Rerun `forj render`.
+
+For a tracked copy that you have reviewed and explicitly chosen to retire by hand, use `git rm -r -- internal/makecmd` once the import search is clear and any custom code has been moved. Verify the result and commit the wiring changes together with the deletions.
+
+```sh
+test ! -e internal/makecmd
+forj build
+forj make:command --help
+```
+
+## v0.45.5
+
+### Resource layout settings
+
+New Projects use `internal/resources` and omit the `resource_layout` key from `.goforj.yml`. Existing settings still load.
+
+If your Project already uses `internal/resources`, removing the old key is optional. From the Project root, run `forj resources:migrate --diff` to preview the cleanup, then run `forj resources:migrate --apply` to remove the key. If your Project still uses flat resource packages, follow the [resource package migration](#internal-resource-packages).
+
+## v0.45.4
+
+### Editor opening is opt-in
+
+File-generating `make:*` commands print their output paths. Pass `--open` to open a file for one run. Set `FORJ_MAKE_OPEN=auto` to keep automatic opening in interactive terminals outside CI. Existing `--no-open` flags continue to override your preference.
+
+Existing Projects pick up the default when you refresh the generated files under `internal/makecmd`. Review `forj render --plan` with the target CLI. Render a disposable copy and review the changes before bringing them back, then run `forj build`.
+
+## v0.45.3
+
+### Model repository methods take context
+
+New repositories created by `forj make:model` take `context.Context` as the first argument to `Builder`, `ByID`, `GetWhere`, `All`, `FirstWhere`, `Create`, `Update`, `DeleteByID`, and `DeleteWhere`. Queries and writes use the caller's cancellation and deadline. If the context is already canceled, the method returns before looking up a connection.
+
+Before generating new models in an existing Project, refresh `internal/makecmd/model.tmpl`. Run the target CLI's `forj render` in a disposable copy and review the diff before bringing the template back. For a template-only update, review `templates/internal/makecmd/model.tmpl` at the target tag and apply its changes to the Project's copy. `forj build` embeds the template already in the Project.
+
+Existing Project repositories keep their signatures when you update the CLI, render, or rerun `make:model`. To adopt the new signatures, update the repository and its callers together:
+
+1. Remove the repository's stored context and clone method. Add `ctx context.Context` as the first parameter to database methods, including any custom query helpers that used the cloned repository. Pass it to the connection helper. Check `ctx.Err()` before looking up the connection, then use `conn.WithContext(ctx)` on the selected GORM connection. Keep existing query logic, transaction handles, hooks, and constructor registrations.
+2. Replace `repo.WithContext(ctx).ByID(id)` with `repo.ByID(ctx, id)` and `repo.WithContext(ctx).Builder()` with `repo.Builder(ctx)`. For calls through a previously bound repository variable, pass its context at each operation. Thread the caller's context through controllers, services, jobs, commands, and schedules. Use `t.Context()` in tests when available.
+3. Update repository interfaces, method values, test doubles, and callers that previously omitted context. Update any architecture tests that assert the generated method signatures. Run `forj build` and `go test ./...`. Exercise the affected queries and transactions with the Project's integration tests.
+
+Direct GORM calls keep `db.WithContext(ctx)`, including calls that start a transaction. This change requires no database schema migration.
+
+## v0.45.0
+
+### Internal resource packages
+
+New Projects put configured resource packages under `internal/resources`. For example, import `example.com/shop/internal/resources/caches` for the Cache manager. Import `example.com/shop/internal/resources/eventbus` for the configured event bus. Domain events and subscribers can live in `internal/events` or their owning domain packages.
+
+GoForj v0.44.1 is the last release that renders the flat resource layout. Keep that CLI pin while preparing an existing Project for the layout upgrade. If its generated makers predate v0.44.1, review your changes and render the Project with that release first. Before that intermediate render, compare framework-managed files with their output from the previous renderer. Move added methods and tests into Project-owned files. For edits inside generated structs, methods, routes or Wire constructors, preserve the App diff against the old scaffold and reconcile it with the new scaffold. Check the authentication flows and runtime services that rely on those edits. Compile and test the App after the intermediate render. The new CLI requires migration before `forj build`, `forj dev`, `forj render`, or `forj generate` can refresh a flat layout.
+
+Stop the App and dev watcher. Run `forj resources:migrate --diff` from the Project root with the target CLI. Review the source diff and resolve any ownership conflicts. Run `forj resources:migrate --apply` to publish the changes. The CLI builds the staged Go project and compiles its tests before publication. It prepares missing scaffold frontend embeds in staging. Run the normal App build after migration to produce the frontend assets.
+
+The migration stops if a package split could change the order of initialization in retained source. Move the indicated initialization into a separate application package and rerun the preview. If the Project has a `go.work` file, the staged build also checks its workspace modules. Keep `GOWORK=off` if you build in module mode.
+
+If publication is interrupted, wait for the applying process to stop, then run `forj resources:migrate --recover` from the Project root. Recovery checks the current and saved file states before restoring the original layout. Physical database, queue, cache, search, and storage data keep their existing locations.
+
+Removing an App preserves shared Mail and database packages for existing Project code. App-local registration and Wire files retire with the App.
+
+## v0.44.1
+
+### Web middleware imports
+
+GoForj uses Web v0.8.0. In application-owned Go files, import `github.com/goforj/web/middleware` and use the `middleware` qualifier. Render the Project to update framework-owned HTTP files, then run `go test ./...`. [GoForj v0.44.1 release](https://github.com/goforj/goforj/releases/tag/v0.44.1)
+
+## v0.43.1
+
+### Customized App launchers
+
+Standalone commands can stay under `cmd/`. If `forj render --plan` reports a conflict at `cmd/<name>/main.go`, that path belongs to a configured or discovered App. GoForj stops before rendering or removing the App. Move custom startup code into the App's registration or lifecycle files. If a standalone command shares the App's name, rename the command before rendering again.
+
+## v0.43.0
 
 ### Cache and Events operations take context
 
@@ -20,11 +212,23 @@ Run `forj render` to refresh framework-managed code, then update application-own
 
 Pass the caller's context to `app.Queues().Dispatch(ctx, job)` or a named Queue's `Dispatch(ctx, job)`. Generated Queue managers send trace metadata to the worker and continue to use legacy delivery envelopes while producers and workers roll forward. Shut down old SQL workers before starting new SQL workers. Follow the [Queue delivery migration guide](https://github.com/goforj/queue/blob/main/docs/direct-delivery-migration.md) for driver-specific rollout steps.
 
+## v0.42.0
+
+### Go 1.27 and the outbound HTTP client
+
+Install Go 1.27 or newer before upgrading the CLI and rebuilding generated apps. GoForj now uses `github.com/goforj/httpclient` v0.2.0, which uses Go 1.27 generic methods for typed responses.
+
+Refresh the generated health command and demo monitoring code with `forj render` and rebuild. Application-owned code can migrate separately. To adopt httpclient in an app, pass the caller's context as the first argument, for example `client.Get[Order](ctx, path)`. See the [httpclient migration guide](https://github.com/goforj/httpclient/blob/main/docs/migration/from-httpx.md) for package-level calls and existing Httpx versions.
+
+## v0.41.0
+
 ### Storage operations take a context
 
-Upgrade the Storage modules together to v0.14.0. Pass the caller's context to each operation, such as `disk.Get(ctx, path)` and `disk.Put(ctx, path, contents)`. Replace calls to `disk.WithContext(ctx)` with a context argument on the operation. Constructors and file counting use `storage.Build(ctx, cfg)` and `storage.CountFiles(ctx, disk, path)`. Object streaming uses `OpenObject`, `PutObject`, and `WalkObjects` with the context as the first argument. For logical paths, pass the generated disk to `storage.ReadStream`, `storage.WriteStream`, or `storage.GetWithLimit`. Check driver support in the [Storage reference](https://github.com/goforj/storage#streaming).
+GoForj v0.41.0 pins the Storage modules to v0.15.0. If your Project pins Storage modules directly, update them together. Pass the caller's context to each operation, such as `disk.Get(ctx, path)` and `disk.Put(ctx, path, contents)`. Replace calls to `disk.WithContext(ctx)` with a context argument on the operation. Constructors and file counting use `storage.Build(ctx, cfg)` and `storage.CountFiles(ctx, disk, path)`. Object streaming uses `OpenObject`, `PutObject`, and `WalkObjects` with the context as the first argument. For logical paths, pass the generated disk to `storage.ReadStream`, `storage.WriteStream`, or `storage.GetWithLimit`. Check driver support in the [Storage reference](https://github.com/goforj/storage#streaming).
 
 Refresh framework-managed storage providers with `forj render` and rebuild. Update application-owned calls, custom drivers, and test doubles to the new signatures.
+
+## v0.37.0
 
 ### Contextual application logs in Grafana
 
@@ -48,6 +252,8 @@ With `APP_ENV=local` and that profile active, apps send traces to Tempo automati
 
 Tempo adds host ports `13200` (query), `14317` (OTLP gRPC), and `14318` (OTLP HTTP). Override them with `TEMPO_HTTP_PORT`, `TEMPO_OTLP_GRPC_PORT`, and `TEMPO_OTLP_HTTP_PORT`; host apps follow the ingestion overrides automatically. Trace data lives in a separate named Docker volume. Existing metrics and Lighthouse storage are unchanged.
 
+## v0.36.0
+
 ### Lighthouse tracing uses OpenTelemetry
 
 Framework execution boundaries now create standard OTel spans. Lighthouse builds inspect records from those spans and retains its bounded, richer debugging payloads. Existing inspect lookup IDs and `LIGHTHOUSE_INSPECT_*` retention settings remain supported; records add `otel_trace_id`, `span_id`, and `parent_span_id` for correlation.
@@ -61,7 +267,6 @@ Malformed OTLP endpoint URLs, header names, or percent-encoding now fail constru
 OTel head sampling now governs whether an execution is recorded, including inherited remote sampling decisions. Lighthouse's sample rate, capacity, and connection gate only reduce its local enrichment and retention. Nested `Begin` calls create independently finished child executions; retain the returned context and pair each call with `Finish`. Standard custom spans use normal OTel APIs.
 
 This change adds HTTP propagation and tracing for existing runtime boundaries. Queue and event transports do not yet carry standard trace metadata across brokers. Prometheus metrics and existing logging contracts continue independently.
-
 
 ### Swagger terminology is now OpenAPI
 

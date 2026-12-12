@@ -1,0 +1,14 @@
+package storageview
+
+import (
+	"goforj.dev/project/resource"
+	"goforj.dev/storage"
+)
+
+// Manager supplies the storage instances selected by the App.
+type Manager interface {
+	// Default returns the App's primary storage resource.
+	Default() storage.Storage
+	// Instances lists all configured storage resources, including named instances.
+	Instances() []resource.Disk[storage.Storage]
+}

@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 // legacyJobProvider describes one constructor whose generated job convention exposes a matching handler and type name.
@@ -41,11 +41,12 @@ func syncLegacyJobHandlerRegistration(content string, moduleName string, compone
 		return updated, nil
 	}
 
-	plan, err := legacyJobRegistrationPlanFor(content, moduleName)
+	queueImport := moduleName + "/" + project.ResourcePackagePath("queues")
+	plan, err := legacyJobRegistrationPlanFor(content, moduleName, queueImport)
 	if err != nil {
 		return content, err
 	}
-	updated := ensureGoImport(content, moduleName+"/internal/queues", "")
+	updated := ensureGoImport(content, queueImport, "")
 	updated = insertIntoWireSet(updated, "appJobSet", "\tregisterJobHandlers,")
 	if !strings.Contains(updated, "registerJobHandlers,") {
 		return content, fmt.Errorf("cannot add registerJobHandlers to appJobSet")
@@ -55,14 +56,13 @@ func syncLegacyJobHandlerRegistration(content string, moduleName string, compone
 }
 
 // legacyJobRegistrationPlanFor recognizes framework jobs and the stable contract emitted by the legacy make:job generator.
-func legacyJobRegistrationPlanFor(content string, moduleName string) (legacyJobRegistrationPlan, error) {
+func legacyJobRegistrationPlanFor(content, moduleName, queueImportPath string) (legacyJobRegistrationPlan, error) {
 	plan := legacyJobRegistrationPlan{queuePackageName: "queues"}
 	file, err := parser.ParseFile(token.NewFileSet(), "inject_jobs_app.go", content, 0)
 	if err != nil {
 		return plan, fmt.Errorf("parse App-owned Jobs injector: %w", err)
 	}
 	imports := make(map[string]string, len(file.Imports))
-	queueImportPath := moduleName + "/internal/queues"
 	for _, imported := range file.Imports {
 		importPath, err := strconv.Unquote(imported.Path.Value)
 		if err != nil {

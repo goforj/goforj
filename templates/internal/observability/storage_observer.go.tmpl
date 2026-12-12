@@ -7,7 +7,7 @@ import (
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 )
 
 // StorageObserver records storage operations through the configured observability sinks.
@@ -17,15 +17,48 @@ func StorageObserver(
 	metricsManager *metrics.Manager,
 {{- end }}
 ) storages.Observer {
+{{- if .ProjectComponents.Metrics }}
+	return storageObserver{inspectManager: inspectManager, metricsManager: metricsManager}
+{{- else }}
+	return storageInspectObserver(inspectManager)
+{{- end }}
+}
+
+// storageInspectObserver keeps optional metrics wiring out of the inspect-only callback.
+func storageInspectObserver(inspectManager *inspects.Manager) storages.Observer {
 	return storages.ObserverFunc(func(ctx context.Context, event storages.StorageOpEvent) {
 		inspectManager.RecordStorageEvent(ctx, storageInspectEvent(event))
-{{- if .ProjectComponents.Metrics }}
-		if metricsManager != nil {
-			metricsManager.RecordStorageOperation(ctx, event)
-		}
-{{- end }}
 	})
 }
+
+{{ if .ProjectComponents.Metrics }}
+// storageObserver records a disk operation even when no disk has been bound.
+type storageObserver struct {
+	inspectManager *inspects.Manager
+	metricsManager *metrics.Manager
+}
+
+// OnStorageOp applies the App's enabled sinks to an unbound event.
+func (observer storageObserver) OnStorageOp(ctx context.Context, event storages.StorageOpEvent) {
+	observer.inspectManager.RecordStorageEvent(ctx, storageInspectEvent(event))
+	if observer.metricsManager != nil {
+		observer.metricsManager.RecordStorageOperation(ctx, event)
+	}
+}
+
+// BindStorageObserver resolves stable disk metadata during observer setup.
+func (observer storageObserver) BindStorageObserver(disk, driver string) storages.Observer {
+	inspect := observer.inspectManager
+	if observer.metricsManager == nil || !observer.metricsManager.StorageEnabled() {
+		return storageInspectObserver(inspect)
+	}
+	record := observer.metricsManager.BindStorageMetrics(disk, driver)
+	return storages.ObserverFunc(func(ctx context.Context, event storages.StorageOpEvent) {
+		inspect.RecordStorageEvent(ctx, storageInspectEvent(event))
+		record(ctx, event)
+	})
+}
+{{- end }}
 
 // storageInspectEvent isolates Inspects from the storage manager's observer contract.
 func storageInspectEvent(event storages.StorageOpEvent) inspects.StorageOperationInspectEvent {

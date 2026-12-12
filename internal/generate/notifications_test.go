@@ -81,16 +81,16 @@ func TestGeneratedNotificationManagerBehavior(t *testing.T) {
 	t.Setenv("NOTIFICATION_DRIVER", "log")
 	t.Setenv("NOTIFICATION_SUPPORTED_DRIVERS", "log,webhook")
 	t.Setenv("NOTIFICATION_ALERTS_DRIVER", "log")
-	root := mustTempGeneratedModuleRoot(t, "notification-generation-*", "internal/notifications")
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationtest", []string{"github.com/goforj/env/v2", "github.com/goforj/notification"}, nil, nil))
+	root := mustTempGeneratedModuleRoot(t, "notification-generation-*", "internal/resources/notifications")
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationtest", []string{"goforj.dev/env/v2", "goforj.dev/notification"}, nil, nil))
 	if _, err := GenerateNotificationFiles(root); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "internal/notifications/manager_test.go"), []byte(notificationManagerBehaviorTest), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/manager_test.go"), []byte(notificationManagerBehaviorTest), 0600); err != nil {
 		t.Fatal(err)
 	}
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/notifications", "", nil)
+	runFixtureGoTest(t, root, "./internal/resources/notifications", "", nil)
 }
 
 const notificationManagerBehaviorTest = `package notifications
@@ -104,7 +104,7 @@ import (
     "net/http/httptest"
     "testing"
 
-    "github.com/goforj/notification"
+    "goforj.dev/notification"
 )
 
 // closeRecorder reports ownership and failure propagation without a live provider.
@@ -207,8 +207,8 @@ func TestInvalidRuntimeConfigurationFailsBeforeSending(t *testing.T) {
 
 // TestNotificationManagerScopesAppOnlySenders prevents undeclared resources from silently becoming local capture in another App.
 func TestNotificationManagerScopesAppOnlySenders(t *testing.T) {
-	root := mustTempGeneratedModuleRoot(t, "notification-app-scope-*", "internal/notifications")
-	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationscope", []string{"github.com/goforj/env/v2", "github.com/goforj/notification"}, nil, nil))
+	root := mustTempGeneratedModuleRoot(t, "notification-app-scope-*", "internal/resources/notifications")
+	writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/notificationscope", []string{"goforj.dev/env/v2", "goforj.dev/notification"}, nil, nil))
 	config := "project_name: scoped\nmodule_name: example.com/notificationscope\nrender:\n  components: [cli,notification]\napps:\n  admin:\n    components: [cli,notification]\n"
 	if err := os.WriteFile(filepath.Join(root, ".goforj.yml"), []byte(config), 0600); err != nil {
 		t.Fatal(err)
@@ -226,11 +226,11 @@ func TestNotificationManagerScopesAppOnlySenders(t *testing.T) {
 	if written, err := GenerateNotificationFiles(root); err != nil || written != 0 {
 		t.Fatalf("scope regeneration = %d, %v", written, err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "internal/notifications/scope_test.go"), []byte(notificationAppScopeBehaviorTest), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/scope_test.go"), []byte(notificationAppScopeBehaviorTest), 0600); err != nil {
 		t.Fatal(err)
 	}
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/notifications", "", nil)
+	runFixtureGoTest(t, root, "./internal/resources/notifications", "", nil)
 }
 
 // TestNotificationGenerationRejectsInvalidAppOwnership avoids publishing managers with an unknown App membership contract.
@@ -253,7 +253,7 @@ import (
     "sync/atomic"
     "testing"
 
-    "github.com/goforj/notification"
+    "goforj.dev/notification"
 )
 
 // TestAppOnlySenderMembership keeps App-specific destinations out of default initialization and discovery.

@@ -9,6 +9,7 @@ on:
       - templates/docker-compose.yml.tmpl
       - .trivyignore.yaml
       - .github/workflows/container-security.yml
+      - scripts/ci-container-plan.sh
   pull_request:
     branches: [main]
     paths:
@@ -17,6 +18,7 @@ on:
       - templates/docker-compose.yml.tmpl
       - .trivyignore.yaml
       - .github/workflows/container-security.yml
+      - scripts/ci-container-plan.sh
   schedule:
     - cron: "23 9 * * 3"
   workflow_dispatch:
@@ -31,6 +33,8 @@ concurrency:
 jobs:
   test-image:
     name: test image vulnerabilities
+    needs: template-image-inventory
+    if: needs.template-image-inventory.outputs.test-image == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: checkout
@@ -78,35 +82,23 @@ jobs:
     name: template image inventory
     runs-on: ubuntu-latest
     outputs:
-      matrix: ${{ steps.images.outputs.matrix }}
+      images: ${{ steps.images.outputs.images }}
+      test-image: ${{ steps.images.outputs.test-image }}
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - name: discover template images
         id: images
-        shell: bash
-        run: |
-          matrix="$(
-            {
-              find templates/containers -type f \( -name Dockerfile -o -name 'Dockerfile*.tmpl' \) -exec awk '$1 == "FROM" { print $2 }' {} +
-              awk '$1 == "image:" { print $2 }' templates/docker-compose.yml.tmpl templates/containers/developer-services/*.yml.tmpl
-            } \
-              | sort -u \
-              | jq -Rnc '[inputs | select(length > 0) | {ref: ., name: (gsub("[^A-Za-z0-9._-]"; "-"))}] | {include: .}'
-          )"
-          jq -e '
-            .include
-            | length > 0
-              and all(.[];
-                .ref
-                | test("^[A-Za-z0-9][A-Za-z0-9._:/@-]*$")
-              )
-          ' <<<"$matrix" >/dev/null
-          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+        env:
+          DIFF_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: bash scripts/ci-container-plan.sh >> "$GITHUB_OUTPUT"
 
   template-images:
     name: template image (${{ matrix.name }})
+    if: needs.template-image-inventory.outputs.images != '[]'
     needs: template-image-inventory
     runs-on: ubuntu-latest
     env:
@@ -115,7 +107,8 @@ jobs:
     strategy:
       fail-fast: false
       max-parallel: 3
-      matrix: ${{ fromJSON(needs.template-image-inventory.outputs.matrix) }}
+      matrix:
+        include: ${{ fromJSON(needs.template-image-inventory.outputs.images) }}
     steps:
       - name: pull image
         shell: bash

@@ -4,8 +4,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRemoveCacheNamedAppPreservesDefaultResources keeps generated caller APIs available when removal refreshes resources.
@@ -38,8 +39,8 @@ func TestRemoveCacheNamedAppPreservesDefaultResources(t *testing.T) {
 				t.Fatal(err)
 			}
 			app := project.DefaultNamedApp("cache")
-			writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
-			writePrimitiveRendererFile(t, project.DefaultNamedApp("cache-child").Entrypoint, "package main\n")
+			testkit.WriteAppLauncher(t, app.Entrypoint)
+			testkit.WriteAppLauncher(t, project.DefaultNamedApp("cache-child").Entrypoint)
 			preserved := []string{"CACHE_DRIVER=memory", "CACHE_SUPPORTED_DRIVERS=memory,redis", "CACHE_REPORTS_DRIVER=redis", "CACHE_REPORTS_ADDR=reports.example:6379", "CACHE_CACHE_DRIVER=redis", "CACHE_CACHE_ADDR=cache.example:6379", "CACHE_CHILD_FEATURE_DRIVER=memory", "CACHE_CHILD_FEATURE_NESTED_DRIVER=memory", "CACHE_CHILD_CUSTOM_VALUE=keep"}
 			featureSettings := []string{"CACHE_FEATURE_DRIVER=redis", "CACHE_FEATURE_REMOVED_DRIVER=memory"}
 			removed := []string{"CACHE_CUSTOM_SETTING=remove"}
@@ -125,8 +126,8 @@ func TestRemoveCatalogNamedAppPreservesDefaultAccessors(t *testing.T) {
 					}
 					app := project.DefaultNamedApp(test.name)
 					writePrimitiveRendererFile(t, "go.mod", "module example.com/removal\n\ngo 1.26\n")
+					testkit.UseFrameworkCheckout(t, ".")
 					writePrimitiveRendererFile(t, "internal/runtime/runtime.go", "package runtime\n")
-					writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
 					preserved := []string{test.prefix + "_DRIVER=" + test.driver, test.prefix + "_SUPPORTED_DRIVERS=" + test.driver, test.prefix + "_REPORTS_DRIVER=" + test.driver}
 					removed := test.prefix + "_FEATURE_DRIVER=memory"
 					contents := "FEATURE_DRIVER=memory\n" + strings.Join(preserved, "\n") + "\n" + removed + "\n"

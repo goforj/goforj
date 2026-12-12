@@ -6,18 +6,17 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/internal/devservices"
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/devservices"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 )
 
 // normalizeQueueDriver validates legacy queue values against the generator's canonical inventory.
 func normalizeQueueDriver(value string) string {
-	normalized := str.Of(value).Trim().ToLower().String()
+	normalized := str.Of(value).TrimSpace().ToLower().String()
 	definition, ok := project.ResourceDefinitionByKey(project.ResourceQueue)
 	if !ok {
 		return ""
@@ -173,7 +172,7 @@ func (p *ProjectRenderer) prepareResourceEnvironment() error {
 		source, removedDisabledAppCacheDefaults = removeDisabledAppCacheDriverDefaults(
 			source,
 			p.config,
-			projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config),
+			p.workspace.runtimeApps(p.config),
 		)
 		p.resources.pendingEnvironmentWrite = removedDisabledAppCacheDefaults
 	}
@@ -214,7 +213,7 @@ func (p *ProjectRenderer) prepareResourceEnvironment() error {
 		source, removedCacheEnvironment = resourceenv.RemoveGeneratedAssignments(
 			source,
 			projectComponents,
-			projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config),
+			p.workspace.runtimeApps(p.config),
 		)
 		p.resources.pendingEnvironmentWrite = p.resources.pendingEnvironmentWrite || removedCacheEnvironment
 	}
@@ -228,7 +227,7 @@ func (p *ProjectRenderer) prepareResourceEnvironment() error {
 		return err
 	}
 	p.resources.plan = reconciled.EffectivePlan
-	knownApps := projectlayout.RuntimeApps(p.workspace.discoveryRoot(), p.config)
+	knownApps := p.workspace.runtimeApps(p.config)
 	knownAppNames := make([]string, 0, len(knownApps))
 	for _, app := range knownApps {
 		knownAppNames = append(knownAppNames, app.Name)
@@ -576,10 +575,10 @@ func renderDriverEnvironmentPlaceholders(selections map[project.ResourceKey]proj
 
 // orderedSelectedDriverDefinitions lets the active driver's examples own shared keys before catalog-ordered transition drivers.
 func orderedSelectedDriverDefinitions(definition project.ResourceDefinition, selection project.DriverSelection) []project.DriverDefinition {
-	activeName := str.Of(selection.Active).Trim().ToLower().String()
+	activeName := str.Of(selection.Active).TrimSpace().ToLower().String()
 	selected := make(map[string]bool, len(selection.Supported))
 	for _, name := range selection.Supported {
-		name = str.Of(name).Trim().ToLower().String()
+		name = str.Of(name).TrimSpace().ToLower().String()
 		if name != "" && name != activeName {
 			selected[name] = true
 		}
@@ -639,7 +638,7 @@ func splitDriverList(value string) []string {
 	drivers := []string{}
 	seen := map[string]bool{}
 	for _, part := range strings.Split(value, ",") {
-		driver := str.Of(part).Trim().ToLower().String()
+		driver := str.Of(part).TrimSpace().ToLower().String()
 		if driver == "" || seen[driver] {
 			continue
 		}

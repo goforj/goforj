@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 func TestRenderedMultiAppRuntimesUseDeterministicPorts(t *testing.T) {

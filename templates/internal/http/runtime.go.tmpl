@@ -1,10 +1,11 @@
 package http
 
 import (
+ "goforj.dev/lighthouse"
 	"context"
 	"strings"
 
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -59,6 +60,19 @@ func (r *Runtime) Run(ctx context.Context) error {
 	return r.RunWithConfig(ctx, r.config)
 }
 
+// Hosted uses the App host's metrics endpoint when this optional runtime participates.
+func (r *Runtime) Hosted() runtime.Runtime {
+	if r == nil {
+		return nil
+	}
+	return runtime.RuntimeFunc{
+		RuntimeIdentity: r.Identity(),
+		RunFn: func(ctx context.Context) error {
+			return r.RunWithConfig(ctx, RuntimeConfig{DisableMetricsEndpoint: true})
+		},
+	}
+}
+
 // RunWithConfig executes the HTTP runtime with explicit config.
 func (r *Runtime) RunWithConfig(ctx context.Context, cfg RuntimeConfig) error {
 	if ctx == nil {
@@ -74,7 +88,7 @@ func (r *Runtime) RunWithConfig(ctx context.Context, cfg RuntimeConfig) error {
 		}
 	}
 {{- end }}
-	r.lighthouse.Start(ctx)
+	r.lighthouse.Start(ctx, r.server.logger)
 	return r.server.Serve(ctx, cfg.Host, cfg.Port)
 }
 
@@ -118,3 +132,6 @@ func normalizeRuntimeConfig(cfg RuntimeConfig) RuntimeConfig {
 {{- end }}
 	return cfg
 }
+
+// LighthouseRuntime connects this process to the framework console.
+type LighthouseRuntime = lighthouse.HTTPAgent

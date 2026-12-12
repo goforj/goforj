@@ -1,7 +1,7 @@
 package router
 
 import (
-	"github.com/goforj/web"
+	"goforj.dev/web"
 	{{if and .Components.Auth .Components.HasDatabase}}"{{.GoModuleName}}/internal/auth"{{end}}
 	{{if and .Components.DemoApp .Components.HasDatabase}}"{{.GoModuleName}}/internal/appsettings"{{end}}
 	"{{.GoModuleName}}/internal/hello"

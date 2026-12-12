@@ -27,20 +27,20 @@ module_for_import() {
     go.opentelemetry.io/otel/sdk/*) echo "go.opentelemetry.io/otel/sdk" ;;
     go.opentelemetry.io/proto/otlp/*) echo "go.opentelemetry.io/proto/otlp" ;;
     charm.land/lipgloss/v2/*) echo "charm.land/lipgloss/v2" ;;
-    github.com/goforj/search/driver/blevesearch) echo "github.com/goforj/search/driver/blevesearch" ;;
-    github.com/goforj/search/*) echo "github.com/goforj/search" ;;
-    github.com/goforj/events/eventscore) echo "github.com/goforj/events/eventscore" ;;
-    github.com/goforj/events/eventscore/*) echo "github.com/goforj/events/eventscore" ;;
-    github.com/goforj/events/driver/gcppubsubevents) echo "github.com/goforj/events/driver/gcppubsubevents" ;;
-    github.com/goforj/events/driver/kafkaevents) echo "github.com/goforj/events/driver/kafkaevents" ;;
-    github.com/goforj/events/driver/natsevents) echo "github.com/goforj/events/driver/natsevents" ;;
-    github.com/goforj/events/driver/natsjetstreamevents) echo "github.com/goforj/events/driver/natsjetstreamevents" ;;
-    github.com/goforj/events/driver/redisevents) echo "github.com/goforj/events/driver/redisevents" ;;
-    github.com/goforj/events/driver/snsevents) echo "github.com/goforj/events/driver/snsevents" ;;
-    github.com/goforj/events/driver/*) echo "$1" ;;
-    github.com/goforj/events/*) echo "github.com/goforj/events" ;;
-    github.com/goforj/cache/driver/rediscache) echo "github.com/goforj/cache/driver/rediscache" ;;
-    github.com/goforj/queue/*) echo "github.com/goforj/queue" ;;
+    goforj.dev/search/driver/blevesearch) echo "goforj.dev/search/driver/blevesearch" ;;
+    goforj.dev/search/*) echo "goforj.dev/search" ;;
+    goforj.dev/events/eventscore) echo "goforj.dev/events/eventscore" ;;
+    goforj.dev/events/eventscore/*) echo "goforj.dev/events/eventscore" ;;
+    goforj.dev/events/driver/gcppubsubevents) echo "goforj.dev/events/driver/gcppubsubevents" ;;
+    goforj.dev/events/driver/kafkaevents) echo "goforj.dev/events/driver/kafkaevents" ;;
+    goforj.dev/events/driver/natsevents) echo "goforj.dev/events/driver/natsevents" ;;
+    goforj.dev/events/driver/natsjetstreamevents) echo "goforj.dev/events/driver/natsjetstreamevents" ;;
+    goforj.dev/events/driver/redisevents) echo "goforj.dev/events/driver/redisevents" ;;
+    goforj.dev/events/driver/snsevents) echo "goforj.dev/events/driver/snsevents" ;;
+    goforj.dev/events/driver/*) echo "$1" ;;
+    goforj.dev/events/*) echo "goforj.dev/events" ;;
+    goforj.dev/cache/driver/rediscache) echo "goforj.dev/cache/driver/rediscache" ;;
+    goforj.dev/queue/*) echo "goforj.dev/queue" ;;
     github.com/klauspost/compress/*) echo "github.com/klauspost/compress" ;;
     github.com/labstack/echo/v4/*) echo "github.com/labstack/echo/v4" ;;
     github.com/redis/go-redis/v9/*) echo "github.com/redis/go-redis/v9" ;;
@@ -59,6 +59,10 @@ module_for_import() {
 root_module_for_import() {
   local import_path="$1"
   local match
+  if [[ "$import_path" == goforj.dev/* && -d "$repo_root/${import_path#goforj.dev/}" ]]; then
+    echo goforj.dev
+    return
+  fi
   match="$(
     awk -v import_path="$import_path" '
       $1 == "require" || $1 == "(" || $1 == ")" || $1 ~ /^\/\// { next }
@@ -87,6 +91,9 @@ root_module_for_import() {
 inferred_module_for_import() {
   local import_path="$1"
   case "$import_path" in
+    goforj.dev/*)
+      echo "$import_path" | cut -d/ -f1,2
+      ;;
     gopkg.in/*)
       echo "$import_path" | awk -F/ '{ print $1 "/" $2 }'
       ;;
@@ -144,44 +151,45 @@ generated_version_for_module() {
 
 override_version_for_module() {
   case "$1" in
+    goforj.dev) echo "v0.47.1" ;;
     google.golang.org/grpc) echo "v1.83.2" ;;
     github.com/andybalholm/brotli) echo "v1.2.7" ;;
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
     go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc|go.opentelemetry.io/otel/sdk) echo "v1.47.0" ;;
     go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp|go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc) echo "v0.23.0" ;;
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
-    github.com/goforj/feature) echo "v0.1.1" ;;
-    github.com/goforj/notification) echo "v0.1.0" ;;
-    github.com/goforj/search|github.com/goforj/search/driver/blevesearch) echo "v0.1.1" ;;
-    github.com/goforj/cache) echo "v0.6.0" ;;
-    github.com/goforj/cache/cachecore) echo "v0.6.0" ;;
-    github.com/goforj/cache/driver/rediscache) echo "v0.6.0" ;;
-    github.com/goforj/events) echo "v0.3.0" ;;
-    github.com/goforj/events/eventscore) echo "v0.3.0" ;;
-    github.com/goforj/events/driver/gcppubsubevents) echo "v0.3.0" ;;
-    github.com/goforj/events/driver/kafkaevents) echo "v0.3.0" ;;
-    github.com/goforj/events/driver/natsevents) echo "v0.3.0" ;;
-    github.com/goforj/events/driver/natsjetstreamevents) echo "v0.3.0" ;;
-    github.com/goforj/events/driver/redisevents) echo "v0.3.0" ;;
-    github.com/goforj/events/driver/snsevents) echo "v0.3.0" ;;
-    github.com/goforj/godump) echo "v1.10.0" ;;
-    github.com/goforj/httpclient) echo "v0.2.0" ;;
-    github.com/goforj/mail) echo "v0.3.1" ;;
-    github.com/goforj/mail/mailses) echo "v0.3.1" ;;
-    github.com/goforj/metrics) echo "v0.2.0" ;;
+    goforj.dev/feature) echo "v0.2.0" ;;
+    goforj.dev/notification) echo "v0.2.0" ;;
+    goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.2.0" ;;
+    goforj.dev/cache) echo "v0.7.0" ;;
+    goforj.dev/cache/cachecore) echo "v0.7.0" ;;
+    goforj.dev/cache/driver/rediscache) echo "v0.7.0" ;;
+    goforj.dev/events) echo "v0.4.1" ;;
+    goforj.dev/events/eventscore) echo "v0.4.1" ;;
+    goforj.dev/events/driver/gcppubsubevents) echo "v0.4.1" ;;
+    goforj.dev/events/driver/kafkaevents) echo "v0.4.1" ;;
+    goforj.dev/events/driver/natsevents) echo "v0.4.1" ;;
+    goforj.dev/events/driver/natsjetstreamevents) echo "v0.4.1" ;;
+    goforj.dev/events/driver/redisevents) echo "v0.4.1" ;;
+    goforj.dev/events/driver/snsevents) echo "v0.4.1" ;;
+    goforj.dev/godump) echo "v1.11.0" ;;
+    goforj.dev/httpclient) echo "v0.4.0" ;;
+    goforj.dev/mail) echo "v0.4.0" ;;
+    goforj.dev/mail/mailses) echo "v0.4.0" ;;
+    goforj.dev/metrics) echo "v0.3.0" ;;
     github.com/goforj/null/v6) echo "v6.0.2" ;;
-    github.com/goforj/queue) echo "v0.4.1" ;;
-    github.com/goforj/scheduler/v2) echo "v2.3.0" ;;
-    github.com/goforj/web) echo "v0.6.8-0.20261205041534-c01779ad035b" ;;
+    goforj.dev/queue) echo "v0.6.0" ;;
+    goforj.dev/scheduler/v2) echo "v2.4.1" ;;
+    goforj.dev/validation) echo "v0.5.0" ;;
+    goforj.dev/web) echo "v0.11.1" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
     github.com/labstack/echo/v5) echo "v5.4.7" ;;
     github.com/redis/go-redis/v9) echo "v9.17.2" ;;
-    github.com/shirou/gopsutil/v4) echo "v4.26.2" ;;
-    golang.org/x/net) echo "v0.63.0" ;;
+    golang.org/x/net) echo "v0.64.0" ;;
     golang.org/x/tools) echo "v0.53.0" ;;
     gorm.io/driver/mysql) echo "v1.6.0" ;;
-    gorm.io/driver/postgres) echo "v1.6.0" ;;
+    gorm.io/driver/postgres) echo "v1.6.3" ;;
     *)
       return 1
       ;;
@@ -211,12 +219,15 @@ version_for_module() {
 
 cd "$repo_root"
 
-find templates -type f \( -name '*.go.tmpl' -o -name 'embed.go' \) | sort > "$go_files_file"
+find templates -path templates/legacy -prune -o -type f \( -name '*.go.tmpl' -o -name 'embed.go' \) -print | sort > "$go_files_file"
 
 if [[ ! -s "$go_files_file" ]]; then
   echo "no Go template files found" >&2
   exit 1
 fi
+
+# Model hooks add imports when a user runs make:model after the initial render.
+echo "makecmd/make_model_cmd.go" >> "$go_files_file"
 
 : > "$raw_imports_file"
 while IFS= read -r path; do
@@ -249,21 +260,34 @@ done < "$go_files_file"
     | grep -Ev '^$' \
     | grep -E '^(charm\.land|github\.com|go\.opentelemetry\.io|golang\.org/x|gorm\.io|gopkg\.in)/[A-Za-z0-9._/~+-]+(/[A-Za-z0-9._/~+-]+)*$' \
     | grep -Ev '^github\.com/goforj/goforj(/|$)'
+  # Framework import paths also occur in telemetry scope strings. Select actual import lines.
+  while IFS= read -r path; do
+    awk '
+      /^[[:space:]]*import[[:space:]]*\(/ { imports = 1 }
+      /^[[:space:]]*\)/ { imports = 0 }
+      imports || /^[[:space:]]*import[[:space:]]+/ {
+        if (match($0, /"goforj\.dev\/[^"]+"/)) {
+          print substr($0, RSTART + 1, RLENGTH - 2)
+        }
+      }
+    ' "$path"
+  done < "$go_files_file" | grep -v '/internal/'
+  # The database generator selects the SQLite driver outside the embedded templates.
+  echo "github.com/glebarez/sqlite"
   # Feature managers are generated from Go source templates outside the .tmpl inventory.
-  echo "github.com/goforj/feature"
+  echo "goforj.dev/feature"
   echo "github.com/fsnotify/fsnotify"
   echo "golang.org/x/text/unicode/norm"
   # Scheduler's module graph otherwise seeds the older driver used only by its examples.
   # Notification managers are generated from Go source templates rather than embedded .tmpl files.
-  echo "github.com/goforj/notification"
-  echo "github.com/goforj/notification/driver/log"
-  echo "github.com/goforj/notification/driver/webhook"
-  echo "github.com/goforj/cache/driver/rediscache"
+  echo "goforj.dev/notification"
+  echo "goforj.dev/notification/driver/log"
+  echo "goforj.dev/notification/driver/webhook"
+  echo "goforj.dev/cache/driver/rediscache"
   # Search managers are generated from Go source templates and have independently pinned backend modules.
-  echo "github.com/goforj/search/driver/blevesearch"
-  echo "github.com/goforj/search/driver/meilisearch"
-  # Web's index package remains on str v1 while rendered templates use str/v2.
-  echo "github.com/goforj/str"
+  echo "goforj.dev/search/driver/blevesearch"
+  echo "goforj.dev/search/driver/meilisearch"
+  echo "goforj.dev/validation/input"
 } | sort -u > "$imports_file"
 
 if [[ ! -s "$imports_file" ]]; then
@@ -276,9 +300,13 @@ fi
     module_for_import "$pkg"
   done < "$imports_file"
   # Align the generated build cache with the GoDump version validated by the host module.
-  echo "github.com/goforj/godump"
+  echo "goforj.dev/godump"
   # Keep the Storage core on the same revision as the root when warming generated builds.
-  echo "github.com/goforj/storage/storagecore"
+  echo "goforj.dev/storage/storagecore"
+  # The published framework can still require older versions of these host dependencies.
+  echo "github.com/rogpeppe/go-internal"
+  echo "github.com/shirou/gopsutil/v4"
+  echo "golang.org/x/sys"
   # Lip Gloss v1 remains in generated framework graphs and needs the cell buffer compatible with ANSI v0.11.
   echo "github.com/charmbracelet/x/cellbuf"
   echo "google.golang.org/grpc"
@@ -289,6 +317,9 @@ fi
   echo "github.com/labstack/echo/v5"
   echo "github.com/imroc/req/v3"
   echo "github.com/moby/go-archive"
+  # Pin the SQLite dependencies used by generated applications.
+  echo "modernc.org/sqlite"
+  echo "github.com/mattn/go-isatty"
   echo "github.com/quic-go/quic-go"
   echo "github.com/refraction-networking/utls"
   echo "golang.org/x/mod"
@@ -299,7 +330,7 @@ mkdir -p "$out_dir"
 {
   echo "// Code generated by scripts/generate-renderwarm.sh; DO NOT EDIT."
   echo
-  echo "module github.com/goforj/goforj/tools/renderwarm"
+  echo "module goforj.dev/tools/renderwarm"
   echo
   awk '/^go / { print; exit }' "$repo_root/go.mod"
   echo
@@ -313,6 +344,9 @@ mkdir -p "$out_dir"
     printf "\t%s %s\n" "$module" "$version"
   done < "$modules_file"
   echo ")"
+  echo
+  # Warm the framework sources that produced these templates, including unreleased changes.
+  echo "replace goforj.dev => ../.."
 } > "$generated_go_mod"
 mv "$generated_go_mod" "$out_dir/go.mod"
 

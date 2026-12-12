@@ -16,8 +16,9 @@ import (
 	"time"
 
 	"github.com/alecthomas/kong"
-	"github.com/goforj/goforj/internal/projectupgrade"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectupgrade"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,12 +32,12 @@ func frameworkUpgradeFixture(t *testing.T, oauth bool) string {
 		t.Fatal(err)
 	}
 	for name, source := range map[string]string{
-		".goforj.yml":                      string(data),
-		".env":                             "AUTH_PASSWORD_RESET_RETURN_TOKEN=PRIVATE_ENV_CANARY\n",
-		"internal/auth/service.go":         "package auth\nfunc CustomLogin() {}\n",
-		"internal/auth/impersonation.go":   "package auth\nfunc OperatorPolicy() {}\n",
-		"internal/queues/accessors_gen.go": "package queues\nfunc OwnerQueue() {}\n",
-		"app/lifecycle.go":                 "package app\n// owner bootstrap\n",
+		".goforj.yml":                    string(data),
+		".env":                           "AUTH_PASSWORD_RESET_RETURN_TOKEN=PRIVATE_ENV_CANARY\n",
+		"internal/auth/service.go":       "package auth\nfunc CustomLogin() {}\n",
+		"internal/auth/impersonation.go": "package auth\nfunc OperatorPolicy() {}\n",
+		"internal/resources/queues/accessors_gen.go": "package queues\nfunc OwnerQueue() {}\n",
+		"app/lifecycle.go":                           "package app\n// owner bootstrap\n",
 	} {
 		writeProjectRendererTestFile(t, filepath.Join(root, name), source)
 	}
@@ -148,13 +149,13 @@ func TestInactiveResourceOutputsRemainOwnerControlled(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeProjectRendererTestFile(t, filepath.Join(root, ".goforj.yml"), string(source))
-	writeProjectRendererTestFile(t, filepath.Join(root, "internal/caches/accessors_gen.go"), "owner generated-looking file")
+	writeProjectRendererTestFile(t, filepath.Join(root, "internal/resources/caches/accessors_gen.go"), "owner generated-looking file")
 	snapshot, err := frameworkUpgradeSnapshot(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, artifact := range snapshot.Artifacts {
-		if artifact.Path == "internal/caches/accessors_gen.go" {
+		if artifact.Path == "internal/resources/caches/accessors_gen.go" {
 			t.Fatal("inactive cache generator claimed owner source")
 		}
 	}
@@ -163,7 +164,7 @@ func TestInactiveResourceOutputsRemainOwnerControlled(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, file := range plan.Files {
-		if file.Path == "internal/caches" && file.Action != "preserve" {
+		if file.Path == "internal/resources/caches" && file.Action != "preserve" {
 			t.Fatal("owner cache directory was not preserved")
 		}
 	}
@@ -537,8 +538,8 @@ func TestFrameworkUpgradeWithoutAuthPlansCoreAndNamedApps(t *testing.T) {
 	writeProjectRendererTestFile(t, filepath.Join(root, ".goforj.yml"), string(encoded))
 	writeProjectRendererTestFile(t, filepath.Join(root, "internal/logger/app.go"), "package logger\nfunc OwnerLogging() {}\n")
 	writeProjectRendererTestFile(t, filepath.Join(root, "app/worker/wire/wire_gen.go"), "package wire\nfunc OwnerWorkerAccessor() {}\n")
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/worker/main.go"), "package main\n")
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/admin/main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/worker/main.go"))
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/admin/main.go"))
 	before := openAPIUpgradeSnapshot(t, root)
 	snapshot, err := frameworkUpgradeSnapshot(root)
 	if err != nil {
@@ -635,7 +636,7 @@ func TestFrameworkUpgradeMaximalInventoryNeedsNoTools(t *testing.T) {
 			t.Fatal("private generated values escaped inventory")
 		}
 	}
-	for _, name := range []string{"internal/auth/service.go", "internal/events/manager_gen.go", "internal/storages/manager_gen.go", "internal/queues/manager_gen.go", "internal/mail/manager_gen.go", "internal/schedules/scheduler.go", "internal/logger/app.go", "docker-compose.yml", "containers/observability/grafana/dashboards/logs-overview.json"} {
+	for _, name := range []string{"internal/auth/service.go", "internal/resources/eventbus/manager_gen.go", "internal/resources/storages/manager_gen.go", "internal/resources/queues/manager_gen.go", "internal/resources/mail/manager_gen.go", "internal/schedules/scheduler.go", "internal/logger/app.go", "docker-compose.yml", "containers/observability/grafana/dashboards/logs-overview.json"} {
 		if !seen[name] {
 			t.Fatalf("maximal framework artifact missing: %s", name)
 		}

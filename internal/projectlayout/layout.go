@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // Discovery is an immutable inventory of Apps proven by conventional filesystem ownership markers.
@@ -84,21 +84,23 @@ func RuntimeReadyStamp(root string, app project.App) string {
 
 // Discover reports filesystem failures while retaining Apps proven by readable markers, so compatibility callers can safely use the partial inventory.
 func Discover(root string) (Discovery, error) {
-	return discover(root, discoveryFiles{stat: os.Stat, readDir: os.ReadDir})
+	return discover(root, discoveryFiles{stat: os.Stat, readDir: os.ReadDir, readFile: os.ReadFile})
 }
 
 // DiscoverFS uses the same App markers through a caller-provided filesystem, allowing inspection to retain os.Root confinement.
 func DiscoverFS(files fs.FS) (Discovery, error) {
 	return discover(".", discoveryFiles{
-		stat:    func(name string) (fs.FileInfo, error) { return fs.Stat(files, filepath.ToSlash(name)) },
-		readDir: func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(files, filepath.ToSlash(name)) },
+		stat:     func(name string) (fs.FileInfo, error) { return fs.Stat(files, filepath.ToSlash(name)) },
+		readDir:  func(name string) ([]fs.DirEntry, error) { return fs.ReadDir(files, filepath.ToSlash(name)) },
+		readFile: func(name string) ([]byte, error) { return fs.ReadFile(files, filepath.ToSlash(name)) },
 	})
 }
 
 // discoveryFiles keeps marker policy shared while allowing each caller to choose its filesystem boundary.
 type discoveryFiles struct {
-	stat    func(string) (fs.FileInfo, error)
-	readDir func(string) ([]fs.DirEntry, error)
+	stat     func(string) (fs.FileInfo, error)
+	readDir  func(string) ([]fs.DirEntry, error)
+	readFile func(string) ([]byte, error)
 }
 
 // discover builds one stable App inventory without changing the filesystem operations chosen by its caller.
@@ -160,7 +162,7 @@ func RuntimeApps(root string, config *project.Config, pending ...project.App) []
 	return bestEffortDiscovery(root).RuntimeApps(config, pending...)
 }
 
-// discoverConventionalAppNames treats established cmd and app ownership markers as filesystem source of truth.
+// discoverConventionalAppNames recognizes stock launchers and App composition files.
 func discoverConventionalAppNames(root string, files discoveryFiles) (map[string]struct{}, error) {
 	names := map[string]struct{}{}
 	var discoveryErr error
@@ -170,31 +172,8 @@ func discoverConventionalAppNames(root string, files discoveryFiles) (map[string
 		}
 	}
 
-	commandRoot := rootedPath(root, "cmd")
-	entries, err := readDirectory(commandRoot, files)
-	if err != nil && !os.IsNotExist(err) {
-		recordError(fmt.Errorf("discover Apps in %s: %w", commandRoot, err))
-	}
-	if err == nil {
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-			name := entry.Name()
-			if name == project.DefaultAppName || !project.IsSafeAppName(name) {
-				continue
-			}
-			marker := filepath.Join(commandRoot, name, "main.go")
-			if _, err := files.stat(marker); err == nil {
-				names[name] = struct{}{}
-			} else if !os.IsNotExist(err) {
-				recordError(fmt.Errorf("inspect App marker %s: %w", marker, err))
-			}
-		}
-	}
-
 	appRoot := rootedPath(root, "app")
-	entries, err = readDirectory(appRoot, files)
+	entries, err := readDirectory(appRoot, files)
 	if err != nil && !os.IsNotExist(err) {
 		recordError(fmt.Errorf("discover Apps in %s: %w", appRoot, err))
 	}
@@ -216,7 +195,59 @@ func discoverConventionalAppNames(root string, files discoveryFiles) (map[string
 			}
 		}
 	}
+
+	commandRoot := rootedPath(root, "cmd")
+	entries, err = readDirectory(commandRoot, files)
+	if err != nil && !os.IsNotExist(err) {
+		recordError(fmt.Errorf("discover Apps in %s: %w", commandRoot, err))
+	}
+	if err == nil {
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			if name == project.DefaultAppName || !project.IsSafeAppName(name) || project.IsReservedAppName(name) {
+				continue
+			}
+			if _, known := names[name]; known {
+				continue
+			}
+			app := project.AppForName(name)
+			marker := Entrypoint(root, app)
+			generated, err := hasGeneratedAppLauncher(marker, app, files)
+			if err != nil {
+				recordError(fmt.Errorf("inspect App marker %s: %w", marker, err))
+			}
+			if generated {
+				names[name] = struct{}{}
+			}
+		}
+	}
+
 	return names, discoveryErr
+}
+
+// hasGeneratedAppLauncher distinguishes App launchers from standalone commands.
+func hasGeneratedAppLauncher(path string, app project.App, files discoveryFiles) (bool, error) {
+	info, err := files.stat(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	source, err := files.readFile(path)
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return GeneratedAppLauncher(source, AppLauncherModule(source, app), app), nil
 }
 
 // readDirectory rejects non-directory roots consistently because Windows can report a regular file as an empty directory listing.

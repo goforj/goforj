@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestResourceShellCommandWiringFollowsResourceCapabilities prevents infrastructure providers from owning public commands.

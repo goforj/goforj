@@ -12,8 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestSearchResourceFullComposition renders the complete supported component envelope plus Search and mixed App participation.
@@ -39,7 +39,7 @@ func TestSearchResourceFullComposition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"github.com/goforj/goforj": repository}})
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"goforj.dev": repository}})
 	forj := testkit.EnsureIntegrationForjBinary(t)
 	environment := testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 	for _, arguments := range [][]string{{"go", "test", "./...", "-run", "^$"}, {"go", "test", "./app/wire", "./app/catalog/wire", "-run", "^TestSearchShutdownReturnsBackendFailure$", "-count=1"}, {forj, "catalog", "build"}, {forj, "plain", "build"}} {
@@ -50,7 +50,7 @@ func TestSearchResourceFullComposition(t *testing.T) {
 			t.Fatalf("%v: %v\n%s", arguments, err, output)
 		}
 	}
-	for _, path := range []string{"app/search.go", "app/catalog/search.go", "internal/searches/manager_gen.go", "internal/searches/accessors_gen.go"} {
+	for _, path := range []string{"app/search.go", "app/catalog/search.go", "internal/resources/searches/manager_gen.go", "internal/resources/searches/accessors_gen.go"} {
 		if _, err := os.Stat(filepath.Join(root, path)); err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +70,7 @@ func TestSearchResourceFullComposition(t *testing.T) {
 		t.Fatal(err)
 	}
 	bootstrap := strings.ReplaceAll(searchProvisionBootstrap, "your/module", config.GoModuleName)
-	documentation, err := os.ReadFile(filepath.Join(root, "internal/searches/README.md"))
+	documentation, err := os.ReadFile(filepath.Join(root, "internal/resources/searches/README.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestSearchResourceFullComposition(t *testing.T) {
 		if attempt == 0 {
 			// Capture the configured inventory before requiring the next generation to remain byte stable.
 			for _, name := range []string{"manager_gen.go", "accessors_gen.go"} {
-				path := filepath.Join(root, "internal/searches", name)
+				path := filepath.Join(root, "internal/resources/searches", name)
 				body, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
@@ -118,7 +118,7 @@ func TestSearchResourceFullComposition(t *testing.T) {
 	}
 }
 
-const searchProvisionSchema = "package app\n\nimport \"github.com/goforj/search\"\n\n// SearchDefinitions owns this App's catalog projection.\nfunc SearchDefinitions() map[string]search.Definition { return map[string]search.Definition{\"catalog\": {Name: \"catalog\", Fields: []search.Field{{Name: \"description\", Type: search.TextField, Searchable: true}}}} }\n"
+const searchProvisionSchema = "package app\n\nimport \"goforj.dev/search\"\n\n// SearchDefinitions owns this App's catalog projection.\nfunc SearchDefinitions() map[string]search.Definition { return map[string]search.Definition{\"catalog\": {Name: \"catalog\", Fields: []search.Field{{Name: \"description\", Type: search.TextField, Searchable: true}}}} }\n"
 
 // TestSearchProvisionSurvivesRender enables Search in an existing CLI App and provisions a fresh index after regeneration.
 func TestSearchProvisionSurvivesRender(t *testing.T) {
@@ -172,7 +172,7 @@ import (
 
  "your/module/app"
  "your/module/internal/cmd"
- "your/module/internal/searches"
+ "your/module/internal/resources/searches"
 )
 
 // main provisions declared schemas without initializing the App runtime or its index manager.
@@ -196,8 +196,8 @@ func TestSearchResourceRuntimeIsolation(t *testing.T) {
 	if err := writeConventionalAppMarker(root, "admin"); err != nil {
 		t.Fatal(err)
 	}
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"github.com/goforj/goforj": repository}})
-	schema := "import \"github.com/goforj/search\"\n\n// SearchDefinitions owns this App's explicit schema.\nfunc SearchDefinitions() map[string]search.Definition { return map[string]search.Definition{NAME: {Name: NAME, Fields: []search.Field{{Name: \"description\", Type: search.TextField, Searchable: true}}}} }\n"
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"goforj.dev": repository}})
+	schema := "import \"goforj.dev/search\"\n\n// SearchDefinitions owns this App's explicit schema.\nfunc SearchDefinitions() map[string]search.Definition { return map[string]search.Definition{NAME: {Name: NAME, Fields: []search.Field{{Name: \"description\", Type: search.TextField, Searchable: true}}}} }\n"
 	for name, path := range map[string]string{"catalog": "app/search.go", "archive": "app/admin/search.go"} {
 		pkg := "app"
 		if name == "archive" {
@@ -246,13 +246,13 @@ import (
  "context"
  "fmt"
  "log"
- "github.com/goforj/env/v2"
- "github.com/goforj/search"
+ "goforj.dev/env/v2"
+ "goforj.dev/search"
  "example.com/scopedsearch/app"
  "example.com/scopedsearch/app/admin"
  defaultwire "example.com/scopedsearch/app/wire"
  adminwire "example.com/scopedsearch/app/admin/wire"
- "example.com/scopedsearch/internal/searches"
+ "example.com/scopedsearch/internal/resources/searches"
 )
 // main proves disjoint App schemas can initialize and close without sharing a Bleve owner.
 func main() {
@@ -287,8 +287,8 @@ func TestSearchResourceWordAppRuntime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"github.com/goforj/goforj": repository}})
-	accessors, err := os.ReadFile(filepath.Join(root, "internal/searches/accessors_gen.go"))
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"goforj.dev": repository}})
+	accessors, err := os.ReadFile(filepath.Join(root, "internal/resources/searches/accessors_gen.go"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,12 +316,12 @@ import (
  "context"
  "fmt"
  "log"
- "github.com/goforj/env/v2"
+ "goforj.dev/env/v2"
  defaultwire "example.com/searchappnames/app/wire"
  searchwire "example.com/searchappnames/app/search/wire"
  workerwire "example.com/searchappnames/app/search-worker/wire"
  nestedwire "example.com/searchappnames/app/search-search/wire"
- "example.com/searchappnames/internal/searches"
+ "example.com/searchappnames/internal/resources/searches"
 )
 // main provisions empty declarations and initializes the independently rendered App graphs.
 func main() {

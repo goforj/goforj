@@ -9,8 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -34,9 +35,7 @@ func TestProjectRendererExplicitRootScopesDiscoveryAndPublication(t *testing.T) 
 		filepath.Join(projectRoot, "cmd", "worker", "main.go"),
 		filepath.Join(sentinelRoot, "cmd", "intruder", "main.go"),
 	} {
-		if err := os.WriteFile(path, []byte("package main\n"), 0o644); err != nil {
-			t.Fatalf("write fixture %s: %v", path, err)
-		}
+		testkit.WriteAppLauncher(t, path)
 	}
 
 	renderer := unitProjectRenderer(t)
@@ -51,10 +50,10 @@ func TestProjectRendererExplicitRootScopesDiscoveryAndPublication(t *testing.T) 
 		t.Fatalf("Render error exposed physical root instead of logical path: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(projectRoot, "internal", "caches", "README.md")); err != nil {
+	if _, err := os.Stat(filepath.Join(projectRoot, "internal", "resources", "caches", "README.md")); err != nil {
 		t.Fatalf("rooted Cache publication missing: %v", err)
 	}
-	if _, err := os.Stat(filepath.Join(sentinelRoot, "internal", "caches", "README.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(sentinelRoot, "internal", "resources", "caches", "README.md")); !os.IsNotExist(err) {
 		t.Fatalf("sentinel cwd received renderer output: %v", err)
 	}
 	metadata := renderer.workspace.runtimeAppMetadataForRender(renderer.config)
@@ -216,30 +215,30 @@ func TestCoreModulesNeedingSyncSkipsPinnedAndReplacedModules(t *testing.T) {
 go 1.25
 
 require (
-	github.com/goforj/web v0.5.2
-	github.com/goforj/queue v0.1.0
-	github.com/goforj/cache v0.1.0
+	goforj.dev/web v0.5.2
+	goforj.dev/queue v0.1.0
+	goforj.dev/cache v0.1.0
 )
 
-replace github.com/goforj/cache => ../cache
+replace goforj.dev/cache => ../cache
 `
 	if err := os.WriteFile(goModPath, []byte(body), 0o644); err != nil {
 		t.Fatalf("write go.mod: %v", err)
 	}
 
 	pending, skipped, err := coreModulesNeedingSync(goModPath, []string{
-		"github.com/goforj/web@v0.5.2",
-		"github.com/goforj/queue@v0.2.1",
-		"github.com/goforj/cache@" + coredeps.MustVersionFor("github.com/goforj/cache"),
-		"github.com/goforj/storage@" + coredeps.MustVersionFor("github.com/goforj/storage"),
+		"goforj.dev/web@v0.5.2",
+		"goforj.dev/queue@v0.2.1",
+		"goforj.dev/cache@" + coredeps.MustVersionFor("goforj.dev/cache"),
+		"goforj.dev/storage@" + coredeps.MustVersionFor("goforj.dev/storage"),
 	})
 	if err != nil {
 		t.Fatalf("coreModulesNeedingSync returned error: %v", err)
 	}
 
 	want := []string{
-		"github.com/goforj/queue@v0.2.1",
-		"github.com/goforj/storage@" + coredeps.MustVersionFor("github.com/goforj/storage"),
+		"goforj.dev/queue@v0.2.1",
+		"goforj.dev/storage@" + coredeps.MustVersionFor("goforj.dev/storage"),
 	}
 	if !reflect.DeepEqual(pending, want) {
 		t.Fatalf("pending modules = %#v, want %#v", pending, want)
@@ -269,17 +268,17 @@ func TestSyncCoreLibrariesUsesGoModEditWithoutResolvingGraph(t *testing.T) {
 	}
 	text := string(data)
 	for _, want := range []string{
-		"github.com/goforj/web " + coredeps.MustVersionFor("github.com/goforj/web"),
-		"github.com/goforj/cache " + coredeps.MustVersionFor("github.com/goforj/cache"),
+		"goforj.dev/web " + coredeps.MustVersionFor("goforj.dev/web"),
+		"goforj.dev/cache " + coredeps.MustVersionFor("goforj.dev/cache"),
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("expected go.mod to contain %q:\n%s", want, text)
 		}
 	}
-	if strings.Contains(text, "github.com/goforj/events ") {
+	if strings.Contains(text, "goforj.dev/events ") {
 		t.Fatalf("Events-disabled renderer added Events modules:\n%s", text)
 	}
-	if strings.Contains(text, "github.com/goforj/queue ") {
+	if strings.Contains(text, "goforj.dev/queue ") {
 		t.Fatalf("Jobs-disabled renderer added Queue modules:\n%s", text)
 	}
 	if len(renderer.lines) != 1 || !strings.Contains(renderer.lines[0], "sync core libs") {
@@ -809,9 +808,7 @@ func TestRunWireGenerateRunsAppDirsInParallel(t *testing.T) {
 			t.Fatalf("mkdir %s: %v", path, err)
 		}
 	}
-	if err := os.WriteFile(filepath.Join(root, "cmd", "billing", "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write billing main: %v", err)
-	}
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd", "billing", "main.go"))
 	t.Chdir(t.TempDir())
 
 	toolsDir := t.TempDir()
@@ -867,8 +864,8 @@ func TestRuntimeAppMetadataUsesCompiledAppOrder(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(originalWD) }()
 
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "customer-portal", "main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "customer-portal", "main.go"))
 
 	components := project.Components{CLI: true, WebAPI: true}
 	config := &project.Config{Render: project.RenderConfig{Components: components}}
@@ -900,7 +897,7 @@ func TestRuntimeAppMetadataUsesStableConfiguredAppComponents(t *testing.T) {
 	}
 	defer func() { _ = os.Chdir(originalWD) }()
 
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
 	config := &project.Config{
 		Render: project.RenderConfig{Components: project.Components{CLI: true}},
 		Apps: map[string]project.AppConfig{
@@ -930,38 +927,8 @@ func TestRuntimeAppMetadataUsesStableConfiguredAppComponents(t *testing.T) {
 	}
 }
 
-func TestExpandDefaultMigrationsForNamedApps(t *testing.T) {
-	root := t.TempDir()
-	originalWD, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	if err := os.Chdir(root); err != nil {
-		t.Fatalf("chdir: %v", err)
-	}
-	defer func() { _ = os.Chdir(originalWD) }()
-
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "reporting", "2026_01_02_000001_create_reports.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "reporting", "2026_01_02_000001_create_reports.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "migrations.go"), "package migrations\n")
-
-	renderer := projectRendererForTest(t, nil)
-	if err := renderer.expandDefaultMigrationsForNamedApps(); err != nil {
-		t.Fatalf("expand migrations: %v", err)
-	}
-
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.down.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "reporting", "2026_01_02_000001_create_reports.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "reporting", "2026_01_02_000001_create_reports.down.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "migrations.go"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "reporting"))
-}
-
-func TestRenderExpandsDefaultMigrationsWhenNamedAppExists(t *testing.T) {
+// TestRenderPreservesStreamPackages keeps helpers and embedded assets with the migrations that use them.
+func TestRenderPreservesStreamPackages(t *testing.T) {
 	root := t.TempDir()
 	originalWD, err := os.Getwd()
 	if err != nil {
@@ -990,23 +957,22 @@ func TestRenderExpandsDefaultMigrationsWhenNamedAppExists(t *testing.T) {
 		t.Fatalf("write .goforj.yml: %v", err)
 	}
 
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "2026_01_01_000001_create_users.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "analytics", "2026_01_02_000001_create_reports.up.sql"), "-- up\n")
-	writeProjectRendererTestFile(t, filepath.Join("migrations", "analytics", "2026_01_02_000001_create_reports.down.sql"), "-- down\n")
-	writeProjectRendererTestFile(t, filepath.Join("cmd", "billing", "main.go"), "package main\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.go"), "package migrations\nfunc init() { Migrations.Add(Change{}) }\ntype Change struct{}\nfunc (Change) Up() {}\n")
+	writeProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.go"), "package migrations\nfunc init() { Migrations.Add(Change{}) }\ntype Change struct{}\nfunc (Change) Up() {}\n")
+	writeProjectRendererTestFile(t, filepath.Join("app", "billing", "root_cmd.go"), "package billingapp\n")
 
+	writeProjectRendererTestFile(t, "migrations/app/default/helpers.go", "package migrations\nconst tableName = \"users\"\n")
+	writeProjectRendererTestFile(t, "migrations/app/default/data/seed.sql", "SELECT 1")
 	renderer := unitProjectRenderer(t)
 	if err := renderer.Render(ComponentRenderInput{renderAll: true}); err != nil {
 		t.Fatalf("render: %v", err)
 	}
 
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.down.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.up.sql"))
-	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.down.sql"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "2026_01_01_000001_create_users.up.sql"))
-	assertProjectRendererTestFileMissing(t, filepath.Join("migrations", "analytics"))
+	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "default", "2026_01_01_000001_create_users.go"))
+	assertProjectRendererTestFile(t, filepath.Join("migrations", "app", "analytics", "2026_01_02_000001_create_reports.go"))
+	assertProjectRendererFileContains(t, "migrations/app/default/helpers.go", "tableName")
+	assertProjectRendererFileContains(t, "migrations/app/default/data/seed.sql", "SELECT 1")
+	assertProjectRendererFileContains(t, "migrations/migration_catalog_gen.go", "/migrations/app/default", "/migrations/app/analytics")
 }
 
 func TestRenderAppWritesNamedAppPackagesAndImports(t *testing.T) {
@@ -1335,7 +1301,7 @@ func projectRendererMigrationWorkspace(t *testing.T, appNames ...string) project
 		t.Fatalf("resolve migration workspace: %v", err)
 	}
 	for _, appName := range appNames {
-		writeProjectRendererTestFile(t, workspace.path("cmd", appName, "main.go"), "package main\n")
+		testkit.WriteAppLauncher(t, workspace.path("cmd", appName, "main.go"))
 	}
 	return workspace
 }
@@ -1545,6 +1511,11 @@ func TestRenderAppsDeriveBareBehaviorIndependently(t *testing.T) {
 	assertProjectRendererFileContains(t, filepath.Join("app", "wire", "inject_cmd.go"),
 		`provideRunCmd,`,
 	)
+
+	assertProjectRendererFileContains(t, filepath.Join("app", "make_commands.go"), "makecmd.ControllerCmd")
+	cliMakers := filepath.Join("app", "ship", "make_commands.go")
+	assertProjectRendererFileContains(t, cliMakers, "makecmd.CommandCmd", "makecmd.MigrationCmd")
+	assertProjectRendererFileNotContains(t, cliMakers, "makecmd.ControllerCmd", "makecmd.ModelCmd", "/database")
 
 	assertProjectRendererFileContains(t, filepath.Join("app", "ship", "wire", "app.go"),
 		`HasRuntime:  false`,
@@ -2011,6 +1982,51 @@ func assertProjectRendererLogoCopied(t *testing.T, path string) {
 	}
 	if !bytes.Equal(got, want) {
 		t.Fatalf("copied logo %s did not match template asset", path)
+	}
+}
+
+// TestAppServiceSetOwnership verifies that regenerating framework defaults preserves the owner's registrations.
+func TestAppServiceSetOwnership(t *testing.T) {
+	usePrimitiveRendererRoot(t)
+	config := primitiveRendererConfig(primitiveComponentsWith(project.ComponentWebAPI))
+	renderer := projectRendererForTest(t, config)
+	renderer.resources.plan = defaultResourcePlanForTest(t, project.ProjectComponents(config))
+	renderer.stats = &renderStats{}
+	app := project.DefaultApp()
+	if err := renderer.renderApp(app); err != nil {
+		t.Fatal(err)
+	}
+	owner := filepath.Join(app.WireDir, "inject_services_app.go")
+	services := readPrimitiveRendererFile(t, owner)
+	const empty = "var appSet = wire.NewSet(\n\t// Register App-owned dependencies here.\n)"
+	if !strings.Contains(services, empty) {
+		t.Fatalf("unexpected initial registration list:\n%s", services)
+	}
+	custom := strings.Replace(services, empty, `var appSet = wire.NewSet(wire.Value("staff"))`, 1)
+	if err := os.WriteFile(owner, []byte(custom), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	generated := filepath.Join(app.WireDir, "inject_services.go")
+	if err := os.Remove(generated); err != nil {
+		t.Fatal(err)
+	}
+	if err := renderer.renderApp(app); err != nil {
+		t.Fatal(err)
+	}
+	const want = "var serviceSet = wire.NewSet(\n\tappSet,\n\tapp.NewLifecycleRegistry,\n\truntime.NewTimeouts,\n)"
+	if got := readPrimitiveRendererFile(t, generated); !strings.Contains(got, want) {
+		t.Fatalf("missing runtime defaults after regeneration:\n%s", got)
+	}
+	if got := readPrimitiveRendererFile(t, owner); got != custom {
+		t.Fatalf("rerender changed App-owned registrations:\n%s", got)
+	}
+}
+
+// TestInsertIntoEmptyServiceSet covers enabling demo providers after creating a plain app.
+func TestInsertIntoEmptyServiceSet(t *testing.T) {
+	got := insertIntoWireSet("var appSet = wire.NewSet()\n", "appSet", "\tposts.NewService,")
+	if got != "var appSet = wire.NewSet(\n\tposts.NewService,\n)\n" {
+		t.Fatalf("unexpected service set: %s", got)
 	}
 }
 
@@ -2654,8 +2670,10 @@ func TestCoreModulesNeedingSyncPreservesNewerMinimums(t *testing.T) {
 		{name: "equal minimum", module: "golang.org/x/net", current: "v0.61.0", desired: "v0.61.0"},
 		{name: "newer minimum", module: "golang.org/x/net", current: "v0.62.0", desired: "v0.61.0"},
 		{name: "newer prerelease", module: "golang.org/x/net", current: "v0.62.0-rc.1", desired: "v0.61.0"},
+		{name: "framework replacement for selected version", module: "goforj.dev", current: "v0.45.5", desired: "v0.46.0", replacement: "\nreplace goforj.dev v0.45.5 => ../framework\n"},
+		{name: "framework replacement for another version", module: "goforj.dev", current: "v0.45.5", desired: "v0.46.0", replacement: "\nreplace (\n goforj.dev v0.45.4 => ../framework\n)\n", pending: true},
 		{name: "replacement", module: "golang.org/x/net", current: "v0.58.0", desired: "v0.61.0", replacement: "\nreplace golang.org/x/net => ../net\n"},
-		{name: "exact framework pin", module: "github.com/goforj/web", current: "v0.7.0", desired: "v0.6.2", pending: true},
+		{name: "exact framework pin", module: "goforj.dev/web", current: "v0.8.0", desired: "v0.7.0", pending: true},
 		{name: "missing minimum", module: "golang.org/x/net", desired: "v0.61.0", pending: true},
 		{name: "older Echo minimum", module: "github.com/labstack/echo/v5", current: "v5.2.0", desired: "v5.4.0", pending: true},
 		{name: "equal Echo minimum", module: "github.com/labstack/echo/v5", current: "v5.4.0", desired: "v5.4.0"},

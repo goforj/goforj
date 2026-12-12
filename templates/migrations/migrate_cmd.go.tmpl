@@ -1,13 +1,12 @@
 package migrations
 
 import (
-	"fmt"
-	"time"
+	"context"
 
-	"github.com/goforj/console"
-	"{{.GoModuleName}}/internal/database"
+	"goforj.dev/console"
+	"goforj.dev/migrate"
 	"{{.GoModuleName}}/internal/logger"
-	"gorm.io/gorm"
+	"{{.GoModuleName}}/internal/resources/database"
 )
 
 // MigrateCmd runs database migrations for the selected app stream.
@@ -38,20 +37,11 @@ func (*MigrateCmd) Signature() string {
 
 // Run executes the command.
 func (c *MigrateCmd) Run() error {
-	streams := migrationPlan(activeMigrationApp(), c.Connection)
-	if len(streams) == 0 {
-		console.Successf("migrations complete (0)")
+	streams := migrationPlan(c.Connection)
+	total, err := c.run(context.Background(), streams, true)
+	if err != nil {
+		console.Fatalf("%v", err)
 		return nil
-	}
-
-	total := 0
-	for _, stream := range streams {
-		applied, err := c.runStream(stream)
-		if err != nil {
-			console.Fatalf("%v", err)
-			return nil
-		}
-		total += applied
 	}
 
 	if c.DryRun {
@@ -62,141 +52,46 @@ func (c *MigrateCmd) Run() error {
 	return nil
 }
 
-func (c *MigrateCmd) runStream(stream migrationStream) (int, error) {
+// ApplyApp applies the selected App's embedded migrations to the supplied registry.
+func ApplyApp(ctx context.Context, app string, db *database.Connections) error {
+	runner := MigrateCmd{db: db}
+	_, err := runner.run(ctx, registry.ForApp(app), false)
+	return err
+}
+
+// run keeps App stream execution identical between the command and the test harness.
+func (c *MigrateCmd) run(ctx context.Context, streams []migrate.Stream, report bool) (int, error) {
+	total := 0
+	for _, stream := range streams {
+		applied, err := c.runStream(ctx, stream, report)
+		total += applied
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
+}
+
+// runStream applies one connection's migration sequence using its resolved dialect.
+func (c *MigrateCmd) runStream(ctx context.Context, stream migrate.Stream, report bool) (int, error) {
 	dbConn, err := c.db.Connection(stream.DatabaseConnection)
 	if err != nil {
 		return 0, err
 	}
-	if err := ensureMigrationsTable(dbConn); err != nil {
+	changes, err := registry.Select(stream)
+	if err != nil {
 		return 0, err
 	}
-
-	var existing []string
-	dbConn.Raw("SELECT name FROM migrations").Scan(&existing)
-	existingMap := map[string]bool{}
-	for _, name := range existing {
-		existingMap[name] = true
-	}
-
-	activeDriver := normalizeDriverName(dbConn.Dialector.Name())
-	candidates := selectMigrations(stream.App, stream.Connection, activeDriver)
-
-	applied := 0
-	for _, m := range candidates {
-		if existingMap[m.Name()] {
-			continue
-		}
-		if c.Step > 0 && applied >= c.Step {
-			break
-		}
-
+	results, err := migrate.Run(ctx, dbConn, changes, migrate.Options{Stream: stream, Step: c.Step, Preview: c.DryRun})
+	for _, r := range results {
 		if c.DryRun {
-			console.Infof("would apply %s → app=%s connection=%s database=%s", m.Name(), stream.App, stream.Connection, stream.DatabaseConnection)
-			applied++
-			continue
+			console.Infof("would apply %s → app=%s connection=%s database=%s", r.Name, stream.App, stream.Connection, stream.DatabaseConnection)
+			for _, sql := range r.Statements {
+				console.Infof("%s", sql)
+			}
+		} else if report {
+			console.Successf("applied %s → app=%s connection=%s database=%s", r.Name, stream.App, stream.Connection, stream.DatabaseConnection)
 		}
-
-		if err := m.Up(dbConn); err != nil {
-			return applied, fmt.Errorf("migration %s failed: %w", m.Name(), err)
-		}
-
-		record := migrationRecord{
-			Name:       m.Name(),
-			App:        stream.App,
-			Connection: stream.Connection,
-			SourcePath: m.SourcePath(),
-			AppliedAt:  migrationAppliedAt(),
-		}
-		if err := dbConn.Table("migrations").Create(&record).Error; err != nil {
-			return applied, err
-		}
-
-		console.Successf("applied %s → app=%s connection=%s database=%s", m.Name(), stream.App, stream.Connection, stream.DatabaseConnection)
-		applied++
 	}
-
-	return applied, nil
-}
-
-// migrationAppliedAt keeps migration audit metadata independent of the host machine's timezone.
-func migrationAppliedAt() time.Time {
-	return time.Now().UTC()
-}
-
-// migrationRecord stores the migration identity fields that make app-scoped runs auditable.
-type migrationRecord struct {
-	ID         uint
-	Name       string
-	App        string
-	Connection string
-	SourcePath string
-	AppliedAt  time.Time
-}
-
-// TableName keeps GORM column migration pointed at the existing migrations table.
-func (migrationRecord) TableName() string {
-	return "migrations"
-}
-
-// ensureMigrationsTable creates the migration table and adds app metadata columns for older databases.
-func ensureMigrationsTable(dbConn *gorm.DB) error {
-	driver := dbConn.Dialector.Name()
-	ddl := ""
-	switch driver {
-	case "postgres":
-		ddl = `
-CREATE TABLE IF NOT EXISTS migrations (
-	id BIGSERIAL PRIMARY KEY,
-	name VARCHAR(255) NOT NULL UNIQUE,
-	app VARCHAR(255) NOT NULL DEFAULT 'app',
-	connection VARCHAR(255) NOT NULL DEFAULT 'default',
-	source_path VARCHAR(512) NOT NULL DEFAULT '',
-	applied_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);`
-	case "sqlite":
-		ddl = `
-CREATE TABLE IF NOT EXISTS migrations (
-	id INTEGER PRIMARY KEY AUTOINCREMENT,
-	name TEXT NOT NULL UNIQUE,
-	app TEXT NOT NULL DEFAULT 'app',
-	connection TEXT NOT NULL DEFAULT 'default',
-	source_path TEXT NOT NULL DEFAULT '',
-	applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);`
-	default:
-		ddl = `
-CREATE TABLE IF NOT EXISTS migrations (
-	id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-	name VARCHAR(255) NOT NULL UNIQUE,
-	app VARCHAR(255) NOT NULL DEFAULT 'app',
-	connection VARCHAR(255) NOT NULL DEFAULT 'default',
-	source_path VARCHAR(512) NOT NULL DEFAULT '',
-	applied_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-);`
-	}
-	if err := dbConn.Exec(ddl).Error; err != nil {
-		return fmt.Errorf("failed to create migrations table: %w", err)
-	}
-	if err := ensureMigrationColumn(dbConn, "app"); err != nil {
-		return err
-	}
-	if err := ensureMigrationColumn(dbConn, "connection"); err != nil {
-		return err
-	}
-	if err := ensureMigrationColumn(dbConn, "source_path"); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-// ensureMigrationColumn adds a metadata column only when an existing migration table is missing it.
-func ensureMigrationColumn(dbConn *gorm.DB, column string) error {
-	if dbConn.Migrator().HasColumn("migrations", column) {
-		return nil
-	}
-	if err := dbConn.Migrator().AddColumn(&migrationRecord{}, column); err != nil {
-		return fmt.Errorf("failed to add migrations.%s: %w", column, err)
-	}
-	return nil
+	return len(results), err
 }

@@ -4,34 +4,66 @@
 package wire
 
 import (
+{{- if .Components.Cache }}
+	"goforj.dev/lighthouse/benchmark/cachebench"
+	"{{.GoModuleName}}/internal/resources/caches"
+{{- end }}
+{{- if .Components.Storage }}
+	"goforj.dev/lighthouse/benchmark/storagebench"
+	"{{.GoModuleName}}/internal/resources/storages"
+{{- end }}
+{{- if .Components.HasDatabase }}
+	"goforj.dev/lighthouse/benchmark/dbbench"
+	"{{.GoModuleName}}/internal/resources/database"
+{{- end }}
+
+	"goforj.dev/lighthouse"
+	"goforj.dev/lighthouse/benchmark"
+	"goforj.dev/lighthouse/benchmark/queuebench"
+	"{{.GoModuleName}}/internal/resources/queues"
+	"{{.GoModuleName}}/internal/runtime"
 	"github.com/goforj/wire"
-{{- if .ProjectComponents.HasDatabase }}
-{{- if not .Components.HasDatabase }}
-	"{{.GoModuleName}}/internal/database"
-{{- end }}
-{{- end }}
 	"{{.GoModuleName}}/internal/jobs"
-	"{{.GoModuleName}}/internal/makecmd"
 )
 
 // jobSet is a wire set that provides the queue worker and its dependencies.
 var jobSet = wire.NewSet(
-{{- if .Components.Cache }}
-	jobs.NewCachedBenchmarkRunCmd,
-	jobs.NewCachedLighthouseRuntime,
-{{- else }}
-	jobs.NewBenchmarkRunCmd,
-	jobs.NewLighthouseRuntime,
-{{- end }}
+	provideJobsLighthouse,
+	provideBenchmarkSuites,
+	benchmark.NewCommand,
 	jobs.NewRuntime,
-{{- if .ProjectComponents.HasDatabase }}
-{{- if not .Components.HasDatabase }}
-	// Database is optional for Jobs; another App is the only Database owner in this build.
-	wire.Value((*database.Connections)(nil)),
-{{- end }}
-{{- end }}
 	jobs.NewWorker,
 	jobs.NewWorkerCmd,
-	makecmd.NewJobCmd,
-	makecmd.NewQueueCmd,
 )
+
+// provideBenchmarkSuites shares the App's configured resources between the CLI and Lighthouse.
+func provideBenchmarkSuites(
+	queues *queues.Manager,
+{{- if .Components.Cache }}
+	caches *caches.Manager,
+{{- end }}
+{{- if .Components.Storage }}
+	storage *storages.Manager,
+{{- end }}
+{{- if .Components.HasDatabase }}
+	db *database.Connections,
+{{- end }}
+) *benchmark.Runner {
+	return benchmark.New(
+{{- if .Components.Cache }}
+		cachebench.Suite(caches, runtime.DiscoverCacheInstances),
+{{- end }}
+		queuebench.Suite(queues, runtime.DiscoverQueueInstances),
+{{- if .Components.Storage }}
+		storagebench.Suite(storage, runtime.DiscoverStorageInstances),
+{{- end }}
+{{- if .Components.HasDatabase }}
+		dbbench.Suite(db, runtime.DiscoverDatabaseInstances),
+{{- end }}
+	)
+}
+
+// provideJobsLighthouse connects the worker's queues and benchmark suites to its agent.
+func provideJobsLighthouse(agents *lighthouse.Agents, queues *queues.Manager, suites *benchmark.Runner) *lighthouse.JobsAgent {
+	return agents.Jobs(queuebench.Worker(queues), suites.Commands)
+}

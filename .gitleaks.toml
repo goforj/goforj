@@ -5,6 +5,8 @@ useDefault = true
 description = "Synthetic values used to test generated code and database fingerprinting"
 regexTarget = "match"
 regexes = [
+  # These generated Go import aliases appeared side by side in the original test.
+  '''billingApiDefault", "billingApiDefault_2"''',
   '''openapiclient,withGoMod=true''',
   '''abcdef0123456789abcdef0123456789abcdef0123456789''',
   '''thisisaverylongresidualtokenthatshouldnotbecomeametricshape''',

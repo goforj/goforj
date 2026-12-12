@@ -4,17 +4,22 @@
 package wire
 
 import (
+	"goforj.dev/lighthouse"
+	"goforj.dev/lighthouse/scheduleview"
 	"github.com/goforj/wire"
-	"{{.GoModuleName}}/internal/makecmd"
 	"{{.GoModuleName}}/internal/schedules"
 )
 
 var schedulerSet = wire.NewSet(
-	makecmd.NewScheduleCmd,
 	appScheduleSet,
 	schedules.NewCmd,
-	schedules.NewLighthouseRuntime,
+	provideScheduleLighthouse,
 	schedules.NewRuntime,
 	schedules.NewScheduler,
 	schedules.ProvideScheduler,
 )
+
+// provideScheduleLighthouse exposes the scheduler used by this App.
+func provideScheduleLighthouse(agents *lighthouse.Agents, engine *schedules.Scheduler) *lighthouse.ScheduleAgent {
+	return agents.Schedules(scheduleview.Commands(engine.Scheduler))
+}

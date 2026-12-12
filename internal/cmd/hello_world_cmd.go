@@ -1,7 +1,7 @@
 package cmd
 
 import (
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/logger"
 )
 
 // HelloWorldCmd is a test command.

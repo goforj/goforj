@@ -6,6 +6,9 @@ package wire
 import (
 	"context"
 
+{{- if .Components.HasRuntime }}
+	"goforj.dev/lighthouse"
+{{- end }}
 	"github.com/goforj/wire"
 
 {{- if or .Components.WebAPI .Components.WebUI }}
@@ -14,28 +17,28 @@ import (
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .Components.Search }}
- "{{.GoModuleName}}/{{.AppImportPath}}"
- "{{.GoModuleName}}/internal/searches"
+	"{{.GoModuleName}}/{{.AppImportPath}}"
+	"{{.GoModuleName}}/internal/resources/searches"
 {{- end }}
 
 {{- if .Components.Feature }}
-	"{{.GoModuleName}}/internal/features"
+	"{{.GoModuleName}}/internal/resources/features"
 {{- end }}
 {{- if .Components.Cache }}
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
 {{- if .Components.Events }}
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/jobs"
 {{- end }}
 {{- if .Components.Notification }}
-	"{{.GoModuleName}}/internal/notifications"
+	"{{.GoModuleName}}/internal/resources/notifications"
 {{- end }}
 {{- if .Components.Mail }}
-	"{{.GoModuleName}}/internal/mail"
+	"{{.GoModuleName}}/internal/resources/mail"
 {{- end }}
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -44,10 +47,10 @@ import (
 	"{{.GoModuleName}}/internal/observability"
 {{- end }}
 {{- if .Components.Jobs }}
-	"{{.GoModuleName}}/internal/queues"
+	"{{.GoModuleName}}/internal/resources/queues"
 {{- end }}
 {{- if .ProjectComponents.Storage }}
-	"{{.GoModuleName}}/internal/storages"
+	"{{.GoModuleName}}/internal/resources/storages"
 {{- end }}
 )
 
@@ -64,7 +67,7 @@ var managerSet = wire.NewSet(
 	provideFeatureManager,
 {{- end }}
 {{- if .Components.Search }}
- provideSearchManager,
+	provideSearchManager,
 {{- end }}
 {{- if .Components.Metrics }}
 	metrics.NewManager,
@@ -78,6 +81,9 @@ var managerSet = wire.NewSet(
 	provideEventManager,
 {{- end }}
 	provideInspectManager,
+{{- if .Components.HasRuntime }}
+	provideLighthouseAgents,
+{{- end }}
 {{- if .Components.Storage }}
 	provideStorageManager,
 {{- else if .ProjectComponents.Storage }}
@@ -113,13 +119,11 @@ func provideCacheManager(
 	if err != nil {
 		return nil, err
 	}
-	manager = manager.WithObserver(observability.CacheInspectObserver(inspectManager))
 {{- if .Components.Metrics }}
-	if metricsManager.CacheEnabled() {
-		manager = manager.WithObserver(observability.CacheMetricsObserver(metricsManager))
-	}
+	return manager.WithObserver(observability.CacheObserver(inspectManager, metricsManager)), nil
+{{- else }}
+	return manager.WithObserver(observability.CacheInspectObserver(inspectManager)), nil
 {{- end }}
-	return manager, nil
 }
 {{- end }}
 
@@ -145,8 +149,8 @@ func provideEventManager(
 {{- if .ProjectComponents.Metrics }}
 	metricsManager *metrics.Manager,
 {{- end }}
-) (*events.Manager, error) {
-	manager, err := events.NewManager()
+) (*eventbus.Manager, error) {
+	manager, err := eventbus.NewManager()
 	if err != nil {
 		return nil, err
 	}
@@ -262,9 +266,9 @@ func provideNotificationManager() (*notifications.Manager, func(), error) {
 {{- if .Components.Search }}
 // provideSearchManager validates existing schemas and transfers backend cleanup to the App.
 func provideSearchManager() (*searches.Manager, func(), error) {
- manager, err := searches.NewManagerForApp(runtime.BackgroundSourceContext(runtime.SourceStartup), "{{.AppEnvPrefix}}", {{.AppPackageName}}.SearchDefinitions())
- if err != nil { return nil, nil, err }
- return manager, func() { _ = manager.Close() }, nil
+	manager, err := searches.NewManagerForApp(runtime.BackgroundSourceContext(runtime.SourceStartup), "{{.AppEnvPrefix}}", {{.AppPackageName}}.SearchDefinitions())
+	if err != nil { return nil, nil, err }
+	return manager, func() { _ = manager.Close() }, nil
 }
 {{- end }}
 
@@ -297,4 +301,11 @@ func provideSearchManager() (*searches.Manager, func(), error) {
 {{- if .Components.Storage }}
 		"Storage",
 {{- end }}
+{{- end }}
+
+{{- if .Components.HasRuntime }}
+// provideLighthouseAgents shares this App's inspect history and metrics across its processes.
+func provideLighthouseAgents(history *inspects.Manager{{if .Components.Metrics}}, metrics *metrics.Manager{{end}}) *lighthouse.Agents {
+	return lighthouse.NewAgents(history, {{if .Components.Metrics}}metrics{{else}}nil{{end}})
+}
 {{- end }}

@@ -84,8 +84,8 @@ markdown:
   generated_files:
     intro: "The event generator updates manager files, and the rendered App includes the tested concurrent logger implementation."
     files:
-      - internal/events/accessors_gen.go
-      - internal/events/manager_gen.go
+      - internal/resources/eventbus/accessors_gen.go
+      - internal/resources/eventbus/manager_gen.go
       - internal/logger/app.go
       - internal/logger/dedupe_test.go
     note: "Do not edit generated event or logger files by hand."
@@ -194,7 +194,7 @@ steps:
                 "sync"
                 "time"
 
-                "github.com/goforj/cache"
+                "goforj.dev/cache"
         )
 
         // profileCacheTTL bounds how long this runnable example can serve a profile without consulting its source of truth.
@@ -326,6 +326,7 @@ steps:
                 "context"
 
                 "{{module}}/internal/events"
+                "{{module}}/internal/resources/eventbus"
         )
 
         // UserEvents keeps user workflows independent of App state and generated event drivers.
@@ -336,11 +337,11 @@ steps:
 
         // UserEventPublisher translates user workflow results into the application's event contract.
         type UserEventPublisher struct {
-                bus events.Bus
+                bus eventbus.Bus
         }
 
         // NewUserEventPublisher requires the application bus because publishing is part of successful user creation.
-        func NewUserEventPublisher(bus events.Bus) *UserEventPublisher {
+        func NewUserEventPublisher(bus eventbus.Bus) *UserEventPublisher {
                 return &UserEventPublisher{bus: bus}
         }
 
@@ -488,6 +489,7 @@ steps:
                 "context"
 
                 "{{module}}/internal/events"
+                "{{module}}/internal/resources/eventbus"
         )
 
         // UserCreatedHandler keeps event delivery independent from the reaction's concrete implementation.
@@ -507,7 +509,7 @@ steps:
         }
 
         // Register translates the typed event into the application-facing user-created reaction.
-        func (s *Subscribers) Register(ctx context.Context, bus events.Bus) (events.Subscription, error) {
+        func (s *Subscribers) Register(ctx context.Context, bus eventbus.Bus) (eventbus.Subscription, error) {
                 return bus.Subscribe(ctx, func(ctx context.Context, event events.UserCreated) error {
                         return s.handler.HandleUserCreated(ctx, event.UserID)
                 })
@@ -531,6 +533,7 @@ steps:
                 "testing"
 
                 "{{module}}/internal/events"
+                "{{module}}/internal/resources/eventbus"
         )
 
         // recordingUserCreatedHandler records the application-facing values delivered by the subscriber.
@@ -551,7 +554,7 @@ steps:
                 ctx := context.Background()
                 t.Setenv("EVENTS_DRIVER", "inproc")
 
-                manager, err := events.NewManagerWithContext(ctx)
+                manager, err := eventbus.NewManagerWithContext(ctx)
                 if err != nil {
                         t.Fatalf("build event manager: %v", err)
                 }
@@ -606,21 +609,21 @@ steps:
         import (
                 "context"
 
-                "{{module}}/internal/events"
+                "{{module}}/internal/resources/eventbus"
                 "{{module}}/internal/notifications"
                 "{{module}}/internal/runtime"
         )
 
         // LifecycleRegistry keeps subscription ownership aligned with App startup and shutdown ordering.
         type LifecycleRegistry struct {
-                eventManager             *events.Manager
+                eventManager             *eventbus.Manager
                 notificationSubscribers  *notifications.Subscribers
-                notificationSubscription events.Subscription
+                notificationSubscription eventbus.Subscription
         }
 
         // NewLifecycleRegistry requires the generated event manager and the App's subscriber collection.
         func NewLifecycleRegistry(
-                eventManager *events.Manager,
+                eventManager *eventbus.Manager,
                 notificationSubscribers *notifications.Subscribers,
         ) *LifecycleRegistry {
                 return &LifecycleRegistry{
@@ -665,7 +668,7 @@ steps:
                 "errors"
                 "net/http"
 
-                "github.com/goforj/web"
+                "goforj.dev/web"
         )
 
         // Controller translates HTTP requests into user service calls without owning workflow behavior.
@@ -740,11 +743,11 @@ steps:
       path: app/wire/inject_services_app.go
       language: go
       old: |
-                "{{module}}/internal/runtime"
+        import (
       new: |
-                "{{module}}/internal/events"
+        import (
+                "{{module}}/internal/resources/eventbus"
                 "{{module}}/internal/notifications"
-                "{{module}}/internal/runtime"
 
   - id: add-event-providers
     title: Add Event Providers
@@ -776,7 +779,7 @@ steps:
         func provideUserRepository(source *users.MemoryUserRepository, profileCache *cache.Cache) users.UserRepository {
       new: |
         // provideEventBus exposes the default generated bus without coupling the publisher to its manager.
-        func provideEventBus(manager *events.Manager) events.Bus {
+        func provideEventBus(manager *eventbus.Manager) eventbus.Bus {
                 return manager.Default()
         }
 
@@ -798,7 +801,7 @@ steps:
                 "context"
                 "testing"
 
-                "github.com/goforj/cache"
+                "goforj.dev/cache"
         )
 
         // recordingUserEvents records published users so service tests stay independent of event runtime startup.

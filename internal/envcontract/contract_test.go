@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/goforj/goforj/internal/envcontract"
-	"github.com/goforj/goforj/internal/envfile"
+	"goforj.dev/internal/envcontract"
+	"goforj.dev/internal/envfile"
 )
 
 // TestInitializeCreatesPrivateLocalEnvironment verifies clones receive fresh framework secrets without filling app credentials.

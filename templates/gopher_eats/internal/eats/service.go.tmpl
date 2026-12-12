@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 	"go.opentelemetry.io/otel/trace"
-	"{{.GoModuleName}}/internal/events"
+	"{{.GoModuleName}}/internal/resources/eventbus"
 	"{{.GoModuleName}}/internal/inspects"
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/runtime"
@@ -51,23 +51,23 @@ func (Ready) Topic() string { return "eats.order.ready" }
 // Service owns one process's subscriptions and bounded storefront history.
 type Service struct {
 	logger        *logger.AppLogger
-	bus           events.Bus
+	bus           eventbus.Bus
 	client        *http.Client
 	role          string
 	mu            sync.Mutex
 	orders        map[string][]Progress
 	wake          chan struct{}
-	subscriptions []events.Subscription
+	subscriptions []eventbus.Subscription
 }
 
 // NewService uses the framework's instrumented client and managed event bus.
-func NewService(log *logger.AppLogger, buses *events.Manager, manager *inspects.Manager) *Service {
+func NewService(log *logger.AppLogger, buses *eventbus.Manager, manager *inspects.Manager) *Service {
 	return &Service{logger: log, bus: buses.Default(), client: manager.HTTPClient(&http.Client{Timeout: 5 * time.Second}), role: runtime.CurrentApp().Name, orders: make(map[string][]Progress), wake: make(chan struct{})}
 }
 
 // Start registers only the subscriptions owned by this app's lifecycle.
 func (s *Service) Start(ctx context.Context) error {
-	var subscription events.Subscription
+	var subscription eventbus.Subscription
 	var err error
 	switch s.role {
 	case "app":

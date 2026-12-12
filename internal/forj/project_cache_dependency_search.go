@@ -12,10 +12,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // cacheOwnerExcludedPath describes whether an App-owned directory excludes only its package or its complete subtree.
@@ -39,7 +39,7 @@ type cacheOwnerDependencySearch struct {
 func (p *ProjectRenderer) cacheOwnerDependencySearch(excludedApps []project.App, frameworkPaths map[string]bool) *cacheOwnerDependencySearch {
 	return &cacheOwnerDependencySearch{
 		workspace:      p.workspace,
-		modulePath:     str.Of(p.config.GoModuleName).Trim().TrimSuffix("/").String(),
+		modulePath:     str.Of(p.config.GoModuleName).TrimSpace().TrimSuffix("/").String(),
 		excludedPaths:  cacheOwnerExcludedPaths(excludedApps),
 		frameworkPaths: frameworkPaths,
 		packageStates:  map[string]bool{},
@@ -134,7 +134,7 @@ func (s *cacheOwnerDependencySearch) scanPackage(logicalDirectory string, exclud
 	pendingBefore := len(s.pendingPackages)
 	for _, entry := range entries {
 		logical := filepath.Join(logicalDirectory, entry.Name())
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".go" || excluded(logical) {
+		if entry.IsDir() || !isPackageGoSource(entry.Name()) || excluded(logical) {
 			continue
 		}
 		file, err := s.parseOwnerSource(logical)

@@ -1,0 +1,12 @@
+schema_version: 1
+id: add-database-transaction
+summary: Add an atomic database workflow through the shared database connections.
+suite: core
+task_kind: feature
+project_scenario: account-transfer-transaction
+workflow: goforj-add-database-transaction/v1
+verifier: add-database-transaction/v2
+limits:
+  wall_time: 8m
+  commands: 50
+  shell_network: off

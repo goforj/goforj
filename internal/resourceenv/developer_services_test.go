@@ -3,7 +3,7 @@ package resourceenv
 import (
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 func TestDeveloperServiceEndpointsRequireExactGeneratedIdentities(t *testing.T) {

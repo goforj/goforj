@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestCacheTemplatesFollowAppAndProjectParticipation verifies App APIs and shared runtime source use their respective component envelopes.
@@ -51,7 +52,6 @@ func TestCacheTemplatesFollowAppAndProjectParticipation(t *testing.T) {
 					sources := map[string]string{
 						"app/commands.go.tmpl":             renderSharedTemplate(t, "app/commands.go.tmpl", data),
 						"app/root_cmd.go.tmpl":             renderSharedTemplate(t, "app/root_cmd.go.tmpl", data),
-						"internal/http/lighthouse.go.tmpl": renderSharedTemplate(t, "internal/http/lighthouse.go.tmpl", data),
 						"internal/metrics/manager.go.tmpl": renderSharedTemplate(t, "internal/metrics/manager.go.tmpl", data),
 						"wire/app.go.tmpl":                 renderSharedTemplate(t, "wire/app.go.tmpl", data),
 						"wire/inject_cmd.go.tmpl":          renderSharedTemplate(t, "wire/inject_cmd.go.tmpl", data),
@@ -72,12 +72,11 @@ func TestCacheTemplatesFollowAppAndProjectParticipation(t *testing.T) {
 					}
 
 					projectCache := test.defaultCache || test.workerCache
-					assertTemplateMarker(t, "internal/http/lighthouse.go.tmpl", sources["internal/http/lighthouse.go.tmpl"], "func NewCachedLighthouseRuntime", projectCache)
 					assertTemplateMarker(t, "internal/metrics/manager.go.tmpl", sources["internal/metrics/manager.go.tmpl"], `Name: "cache.operations"`, projectCache)
 
-					assertTemplateMarker(t, "wire/inject_http.go.tmpl", sources["wire/inject_http.go.tmpl"], "http.NewCachedLighthouseRuntime", target.enabled)
+					assertTemplateMarker(t, "wire/inject_http.go.tmpl", sources["wire/inject_http.go.tmpl"], "cacheview.Commands(cache)", target.enabled)
 					assertTemplateMarker(t, "wire/inject_http.go.tmpl", sources["wire/inject_http.go.tmpl"], "for _, check := range cacheManager.ReadinessChecks()", target.enabled)
-					assertTemplateMarker(t, "wire/inject_jobs.go.tmpl", sources["wire/inject_jobs.go.tmpl"], "jobs.NewCachedBenchmarkRunCmd", target.enabled)
+					assertTemplateMarker(t, "wire/inject_jobs.go.tmpl", sources["wire/inject_jobs.go.tmpl"], "cachebench.Suite(", target.enabled)
 				})
 			}
 
@@ -114,7 +113,7 @@ func TestRemoveLastCacheAppReconcilesSharedSurface(t *testing.T) {
 	if err := writeProjectConfig(".goforj.yml", config); err != nil {
 		t.Fatalf("write Cache removal config: %v", err)
 	}
-	writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
+	testkit.WriteAppLauncher(t, app.Entrypoint)
 	writePrimitiveRendererFile(t, filepath.Join(app.AppDir, "owner.go"), "package workerapp\n")
 	environment := strings.Join([]string{
 		"OWNER_SENTINEL=keep",

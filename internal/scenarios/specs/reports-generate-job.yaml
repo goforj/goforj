@@ -71,9 +71,9 @@ markdown:
   generated_files:
     intro: "The queue and storage generators update generated manager and accessor files."
     files:
-      - internal/queues/manager_gen.go
-      - internal/storages/accessors_gen.go
-      - internal/storages/manager_gen.go
+      - internal/resources/queues/manager_gen.go
+      - internal/resources/storages/accessors_gen.go
+      - internal/resources/storages/manager_gen.go
     note: "Do not edit generated queue or storage files by hand."
   manual_check: |
     The default `workerpool` driver is process-local, so start the combined App to keep the API and Jobs runtime together:
@@ -188,7 +188,7 @@ steps:
                 "strings"
                 "time"
 
-                "github.com/goforj/storage"
+                "goforj.dev/storage"
 
                 "{{module}}/internal/users"
         )
@@ -293,9 +293,9 @@ steps:
                 "fmt"
                 "time"
 
-                "github.com/goforj/queue"
+                "goforj.dev/queue"
 
-                "{{module}}/internal/queues"
+                "{{module}}/internal/resources/queues"
         )
 
         // GenerateJobTypeName is the stable queue identity shared by dispatchers and workers.
@@ -416,21 +416,21 @@ steps:
         import (
                 "context"
 
-                "{{module}}/internal/events"
+                "{{module}}/internal/resources/eventbus"
                 "{{module}}/internal/notifications"
                 "{{module}}/internal/runtime"
         )
 
         // LifecycleRegistry keeps subscription ownership aligned with App startup and shutdown ordering.
         type LifecycleRegistry struct {
-                eventManager             *events.Manager
+                eventManager             *eventbus.Manager
                 notificationSubscribers  *notifications.Subscribers
-                notificationSubscription events.Subscription
+                notificationSubscription eventbus.Subscription
         }
 
         // NewLifecycleRegistry requires the generated event manager and the App's subscriber collection.
         func NewLifecycleRegistry(
-                eventManager *events.Manager,
+                eventManager *eventbus.Manager,
                 notificationSubscribers *notifications.Subscribers,
         ) *LifecycleRegistry {
                 return &LifecycleRegistry{
@@ -497,7 +497,7 @@ steps:
       language: go
       old: |
         // provideEventBus exposes the default generated bus without coupling the publisher to its manager.
-        func provideEventBus(manager *events.Manager) events.Bus {
+        func provideEventBus(manager *eventbus.Manager) eventbus.Bus {
       new: |
         // provideReportService selects the named disk where dependencies are composed instead of inside report behavior.
         func provideReportService(userRepository users.UserRepository, manager *storages.Manager) *reports.Service {
@@ -505,7 +505,7 @@ steps:
         }
 
         // provideEventBus exposes the default generated bus without coupling the publisher to its manager.
-        func provideEventBus(manager *events.Manager) events.Bus {
+        func provideEventBus(manager *eventbus.Manager) eventbus.Bus {
 
   - id: add-a-report-service-test
     title: Add a Report Service Test
@@ -526,8 +526,8 @@ steps:
                 "errors"
                 "testing"
 
-                "github.com/goforj/storage"
-                "github.com/goforj/storage/driver/memorystorage"
+                "goforj.dev/storage"
+                "goforj.dev/storage/driver/memorystorage"
 
                 "{{module}}/internal/users"
         )
@@ -636,9 +636,9 @@ steps:
                 "context"
                 "testing"
 
-                "github.com/goforj/queue"
+                "goforj.dev/queue"
 
-                "{{module}}/internal/queues"
+                "{{module}}/internal/resources/queues"
                 "{{module}}/internal/users"
         )
 

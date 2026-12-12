@@ -12,8 +12,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	charmansi "github.com/charmbracelet/x/ansi"
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/console"
+	"goforj.dev/project"
 )
 
 var ansiCode = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)

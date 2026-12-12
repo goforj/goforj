@@ -65,15 +65,15 @@ Backend capture and store:
 - `templates/internal/http/server.go.tmpl`
 
 Lighthouse UI:
-- `templates/internal/lighthouse/ui/src/views/InspectsView.vue`
-- `templates/internal/lighthouse/ui/src/lib/json-preview.ts`
-- `templates/internal/lighthouse/ui/src/components/ui/tooltip/TooltipContent.vue`
+- `lighthouseui/frontend/src/views/InspectsView.vue`
+- `lighthouseui/frontend/src/lib/json-preview.ts`
+- `lighthouseui/frontend/src/components/ui/tooltip/TooltipContent.vue`
 
 Related generated/runtime glue:
-- `templates/internal/http/lighthouse.go.tmpl`
-- `templates/internal/jobs/lighthouse.go.tmpl`
-- `templates/internal/schedules/lighthouse.go.tmpl`
-- `templates/internal/lighthouse/inspects.go.tmpl`
+- `templates/internal/http/lighthouse_mount.go.tmpl`
+- `templates/internal/inspects/lighthouse.go.tmpl`
+- `lighthouse/runtime.go`
+- `lighthouse/inspects.go`
 - `templates/wire/inject_services_app.go.tmpl`
 - `internal/generate/queues.go`
 
@@ -140,7 +140,7 @@ That field was intentionally removed.
 ## Request/Response Bodies
 
 JSON bodies use shared formatting from:
-- `templates/internal/lighthouse/ui/src/lib/json-preview.ts`
+- `lighthouseui/frontend/src/lib/json-preview.ts`
 
 Behavior:
 - detect JSON if body starts with `{` or `[`
@@ -323,7 +323,7 @@ Specific special cases:
 - `queued_job_payload` timeline entries render inline payload content because that payload belongs to the enqueue event itself
 
 If this area regresses, inspect:
-- `templates/internal/lighthouse/ui/src/views/InspectsView.vue`
+- `lighthouseui/frontend/src/views/InspectsView.vue`
 
 ## Tooltip Theming
 
@@ -354,7 +354,7 @@ Fix direction that was taken:
 - refresh reads requested store from route first
 
 If this regresses, inspect:
-- `templates/internal/lighthouse/ui/src/views/CacheView.vue`
+- `lighthouseui/frontend/src/views/CacheView.vue`
 
 ## Body Truncation
 
@@ -392,6 +392,6 @@ The inspect feature works, but these areas still need attention:
 
 At the time of writing, the likely in-progress files are:
 - `templates/internal/http/server.go.tmpl`
-- `templates/internal/lighthouse/ui/src/views/InspectsView.vue`
+- `lighthouseui/frontend/src/views/InspectsView.vue`
 
 Check `git status` before assuming the tree is clean.

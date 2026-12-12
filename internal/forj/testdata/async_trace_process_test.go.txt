@@ -20,12 +20,12 @@ import (
 	"testing"
 	"time"
 
-	"example.com/asynctracing/internal/events"
+	"example.com/asynctracing/internal/resources/eventbus"
 	"example.com/asynctracing/internal/inspects"
 	"example.com/asynctracing/internal/logger"
-	"example.com/asynctracing/internal/queues"
+	"example.com/asynctracing/internal/resources/queues"
 	"example.com/asynctracing/internal/runtime"
-	"github.com/goforj/queue"
+	"goforj.dev/queue"
 	"go.opentelemetry.io/otel/sdk/trace"
 	collector "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
@@ -236,7 +236,7 @@ func TestAsyncProcessRole(t *testing.T) {
 		}
 		return
 	}
-	buses, err := events.NewManagerWithContext(ctx)
+	buses, err := eventbus.NewManagerWithContext(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,9 +1,9 @@
 package forj
 
 import (
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/build"
 	"github.com/goforj/wire"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/build"
 )
 
 // ProvideAPIIndexRunner keeps App selection late-bound because CLI dispatch sets FORJ_APP after root wiring.

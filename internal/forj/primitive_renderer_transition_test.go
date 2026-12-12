@@ -7,8 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // primitiveRendererContract describes the owner boundary and environment defaults for one optional primitive.
@@ -202,6 +203,7 @@ func testPrimitiveLastAppRemoval(t *testing.T) {
 			appComponents := components
 			appComponents.SetEnabled(contract.key, true)
 			config := primitiveRendererConfig(components)
+			config.GoModuleName = "example.com/primitive-removal"
 			config.Apps = map[string]project.AppConfig{app.Name: {Components: appComponents}}
 			if err := writeProjectConfig(".goforj.yml", config); err != nil {
 				t.Fatalf("write project config: %v", err)
@@ -209,7 +211,7 @@ func testPrimitiveLastAppRemoval(t *testing.T) {
 			configBefore := readPrimitiveRendererFile(t, ".goforj.yml")
 			appSentinel := filepath.Join(app.AppDir, "owner.go")
 			writePrimitiveRendererFile(t, appSentinel, "package workerapp\n\nvar ownerSentinel = true\n")
-			writePrimitiveRendererFile(t, app.Entrypoint, "package main\n")
+			testkit.WriteAppLauncher(t, app.Entrypoint)
 			writePrimitiveRendererFile(t, ".env", primitiveRootEnvironment(contract.key))
 			residuePath, residueSource := primitiveLastOwnerResidue(contract.key)
 			writePrimitiveRendererFile(t, residuePath, residueSource)
@@ -322,10 +324,10 @@ func primitiveResiduePaths(key project.ComponentKey) []string {
 // primitiveResidueFixturePath turns component directories into meaningful source fixtures.
 func primitiveResidueFixturePath(path string) string {
 	for _, directory := range []string{
-		filepath.Join("internal", "events"),
-		filepath.Join("internal", "storages"),
+		filepath.Join("internal", "resources", "eventbus"),
+		filepath.Join("internal", "resources", "storages"),
 		filepath.Join("internal", "jobs"),
-		filepath.Join("internal", "queues"),
+		filepath.Join("internal", "resources", "queues"),
 	} {
 		if path == directory {
 			return filepath.Join(path, "owner.go")
@@ -423,14 +425,14 @@ func primitiveAdditiveExpectedPaths(app project.App, key project.ComponentKey) [
 		return []string{
 			filepath.Join(app.WireDir, "app.go"),
 			filepath.Join(app.WireDir, "inject_managers.go"),
-			filepath.Join("internal", "caches", "README.md"),
-			filepath.Join("internal", "caches", "accessors_gen.go"),
-			filepath.Join("internal", "caches", "manager_gen.go"),
+			filepath.Join("internal", "resources", "caches", "README.md"),
+			filepath.Join("internal", "resources", "caches", "accessors_gen.go"),
+			filepath.Join("internal", "resources", "caches", "manager_gen.go"),
 			filepath.Join("internal", "cmd", "cache_shell_cmd.go"),
 			filepath.Join("internal", "observability", "cache_observer.go"),
 		}
 	case project.ComponentEvents:
-		return []string{filepath.Join(app.AppDir, "root_cmd.go"), filepath.Join(app.WireDir, "inject_subscribers_app.go")}
+		return []string{filepath.Join(app.AppDir, "root_cmd.go"), filepath.Join(app.AppDir, "make_commands.go"), filepath.Join(app.WireDir, "inject_subscribers_app.go")}
 	case project.ComponentStorage:
 		return []string{filepath.Join(app.WireDir, "app.go")}
 	case project.ComponentJobs:
@@ -438,7 +440,7 @@ func primitiveAdditiveExpectedPaths(app project.App, key project.ComponentKey) [
 			filepath.Join(app.WireDir, "inject_jobs.go"),
 			filepath.Join(app.WireDir, "inject_jobs_app.go"),
 			filepath.Join("internal", "jobs", "runtime.go"),
-			filepath.Join("internal", "queues", "manager_gen.go"),
+			filepath.Join("internal", "resources", "queues", "manager_gen.go"),
 		}
 	default:
 		panic("unsupported primitive component: " + string(key))
@@ -463,9 +465,13 @@ func assertPrimitiveAdditiveSurface(t *testing.T, app project.App, key project.C
 	}
 	if key == project.ComponentEvents {
 		body := readPrimitiveRendererFile(t, filepath.Join(app.AppDir, "root_cmd.go"))
-		for _, command := range []string{"MakeEventCmd", "MakeSubscriberCmd", "TestEventPipelineCmd"} {
-			if !strings.Contains(body, command) {
-				t.Fatalf("additive Events render omitted %s from RootCmd:\n%s", command, body)
+		if !strings.Contains(body, "TestEventPipelineCmd") || !strings.Contains(body, "\n\tMakeCommands\n") {
+			t.Fatalf("RootCmd omitted the Events command or maker group:\n%s", body)
+		}
+		makers := readPrimitiveRendererFile(t, filepath.Join(app.AppDir, "make_commands.go"))
+		for _, name := range []string{"MakeEventCmd", "MakeSubscriberCmd"} {
+			if !strings.Contains(makers, name) {
+				t.Fatalf("MakeCommands omitted %s:\n%s", name, makers)
 			}
 		}
 		legacyPath := filepath.Join(app.AppDir, "event_commands.go")
@@ -526,9 +532,9 @@ func primitiveAdditiveRootEnvironment(key project.ComponentKey) []string {
 func primitiveLastOwnerResidue(key project.ComponentKey) (string, string) {
 	switch key {
 	case project.ComponentEvents:
-		return filepath.Join("internal", "events", "event.go"), "package events\n"
+		return filepath.Join("internal", "resources", "eventbus", "event.go"), "package events\n"
 	case project.ComponentStorage:
-		return filepath.Join("internal", "storages", "manager_gen.go"), "package storages\n"
+		return filepath.Join("internal", "resources", "storages", "manager_gen.go"), "package storages\n"
 	case project.ComponentJobs:
 		return filepath.Join("internal", "jobs", "custom_job.go"), "package jobs\n"
 	default:

@@ -3,7 +3,7 @@ package localproviders
 import (
 	"strings"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // resourceDefinitions retains every active consumer of a shared key instead of assigning it to only one resource family.

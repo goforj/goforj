@@ -85,7 +85,7 @@ Writes preserve unrelated settings and comments, reject symlinks and tracked pri
 
 ## Data and runtime behavior
 
-Switching providers changes configuration. It does not translate migrations, create schemas, or copy database contents. Use compatible migrations and an explicit data-transfer operation when needed. See the [migration translation design](../designs/migration-translation-design.md) for the separate proposal.
+Switching providers changes configuration. It does not translate migrations, create schemas, or copy database contents. Use the [migration editor](../../templates/internal/resources/database/README.md#migrations) for shared schema changes and an explicit data-transfer operation when needed.
 
 Existing SQLite paths and DSNs are retained. Converted service databases receive distinct paths under `./_data/local/`. Shared environment keys with incompatible inherited database targets fail before writing; use distinct resource or App names, or exclude the affected parent resources.
 

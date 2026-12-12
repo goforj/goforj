@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
 	_ "github.com/glebarez/go-sqlite"
 )
@@ -40,7 +40,7 @@ type Strategy interface {
 
 // NativeStrategy returns the native strategy for a supported database driver.
 func NativeStrategy(driver string) (Strategy, error) {
-	switch str.Of(driver).Trim().ToLower().String() {
+	switch str.Of(driver).TrimSpace().ToLower().String() {
 	case "sqlite", "sqlite3":
 		return sqliteStrategy{}, nil
 	case "mysql", "mariadb":

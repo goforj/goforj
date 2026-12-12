@@ -1,14 +1,17 @@
 package forj
 
 import (
-	"github.com/goforj/goforj/internal/apiindex"
-	"github.com/goforj/goforj/internal/backup"
-	"github.com/goforj/goforj/internal/bench"
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/forj/atlas"
-	"github.com/goforj/goforj/internal/forj/makeapp"
-	"github.com/goforj/goforj/internal/generate"
-	"github.com/goforj/goforj/internal/logger"
+	"goforj.dev/internal/apiindex"
+	"goforj.dev/internal/atlas"
+	"goforj.dev/internal/atlas/eval/command"
+	"goforj.dev/internal/atlas/install"
+	"goforj.dev/internal/atlas/skills"
+	"goforj.dev/internal/backup"
+	"goforj.dev/internal/bench"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/forj/makeapp"
+	"goforj.dev/internal/generate"
+	"goforj.dev/internal/logger"
 )
 
 // projectAuthoringCommands carries commands that create or reconcile generated project structure.
@@ -37,17 +40,19 @@ func NewProjectAuthoringCommands(appLogger *logger.AppLogger, renderer *ProjectR
 
 // buildCommands carries commands that compile GoForj or prepare build artifacts.
 type buildCommands struct {
-	build       build.Cmd
-	apiIndex    apiindex.Cmd
-	buildBinary BuildBinaryCmd
+	build           build.Cmd
+	apiIndex        apiindex.Cmd
+	validateOpenAPI apiindex.ValidateOpenAPICmd
+	buildBinary     BuildBinaryCmd
 }
 
 // NewBuildCommands constructs the build family around one API index runner.
 func NewBuildCommands(appLogger *logger.AppLogger, runner *apiindex.Runner) *buildCommands {
 	return &buildCommands{
-		build:       *build.NewCmd(appLogger, runner),
-		apiIndex:    *apiindex.NewCmd(runner),
-		buildBinary: *NewBuildBinaryCmd(appLogger),
+		build:           *build.NewCmd(appLogger, runner),
+		apiIndex:        *apiindex.NewCmd(runner),
+		validateOpenAPI: *apiindex.NewValidateOpenAPICmd(build.ActiveApp),
+		buildBinary:     *NewBuildBinaryCmd(appLogger),
 	}
 }
 
@@ -71,26 +76,18 @@ func NewRuntimeCommands(appLogger *logger.AppLogger, runner *apiindex.Runner) *r
 
 // atlasCommands carries the Atlas support commands as one composition unit.
 type atlasCommands struct {
-	install    atlas.InstallCmd
-	update     atlas.UpdateCmd
-	doctor     atlas.DoctorCmd
-	listSkills atlas.ListSkillsCmd
-	makeSkill  atlas.MakeSkillCmd
+	install    install.InstallCmd
+	update     install.UpdateCmd
+	doctor     install.DoctorCmd
+	listSkills skills.ListSkillsCmd
+	makeSkill  skills.MakeSkillCmd
 	mcp        atlas.MCPCmd
-	eval       atlas.EvalCmd
+	eval       command.EvalCmd
 }
 
 // NewAtlasCommands constructs the complete dependency-free Atlas command family.
 func NewAtlasCommands() *atlasCommands {
-	return &atlasCommands{
-		install:    *atlas.NewInstallCmd(),
-		update:     *atlas.NewUpdateCmd(),
-		doctor:     *atlas.NewDoctorCmd(),
-		listSkills: *atlas.NewListSkillsCmd(),
-		makeSkill:  *atlas.NewMakeSkillCmd(),
-		mcp:        *atlas.NewMCPCmd(),
-		eval:       atlas.EvalCmd{},
-	}
+	return &atlasCommands{}
 }
 
 // testCommands carries framework test and diagnostic commands as one composition unit.

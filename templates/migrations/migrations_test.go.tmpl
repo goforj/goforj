@@ -1,87 +1,33 @@
-{{- if .Components.DatabaseSQLite }}
-//go:build !integration
-
 package migrations
 
 import (
-	"io/fs"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
+	"goforj.dev/migrate"
+	"goforj.dev/schema"
 )
 
-func writeTestSQLFiles(t *testing.T, dir string) {
-	up := `CREATE TABLE test_table (id INTEGER PRIMARY KEY);`
-	down := `DROP TABLE test_table;`
+// testMigration defines both directions of a migration used by the generated command tests.
+type testMigration struct{ up, down string }
 
-	err := os.WriteFile(filepath.Join(dir, "test.up.sql"), []byte(up), 0644)
-	if err != nil {
-		t.Fatalf("Failed to write test.up.sql: %v", err)
-	}
+// Up executes the fixture's forward statement.
+func (m testMigration) Up(s *schema.Editor) { s.SQL(m.up) }
 
-	err = os.WriteFile(filepath.Join(dir, "test.down.sql"), []byte(down), 0644)
-	if err != nil {
-		t.Fatalf("Failed to write test.down.sql: %v", err)
-	}
+// Down executes the fixture's rollback statement.
+func (m testMigration) Down(s *schema.Editor) { s.SQL(m.down) }
+
+// useTestCatalog isolates command tests from the App's compiled migrations.
+func useTestCatalog(t *testing.T) {
+	t.Helper()
+	original := registry
+	registry = make(migrate.Catalog)
+	t.Cleanup(func() { registry = original })
 }
 
-func loadTestMigrations(t *testing.T, f fs.FS) []Migration {
-	entries, err := fs.ReadDir(f, ".")
-	if err != nil {
-		t.Fatalf("ReadDir failed: %v", err)
+// addTestMigration supplies a stable history name for a command fixture.
+func addTestMigration(stream, file string, m testMigration) {
+	if registry[stream] == nil {
+		registry[stream] = &migrate.Set{}
 	}
-
-	var migrations []Migration
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasSuffix(name, ".up.sql") {
-			base := strings.TrimSuffix(name, ".up.sql")
-			m := &migration{name: base}
-			migrations = append(migrations, m)
-		}
-	}
-	return migrations
+	(*registry[stream])[file] = m
 }
-
-func TestMigrationEndToEnd(t *testing.T) {
-	tempDir := t.TempDir()
-	writeTestSQLFiles(t, tempDir)
-
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
-	if err != nil {
-		t.Fatalf("Failed to open SQLite DB: %v", err)
-	}
-
-	migrations := loadTestMigrations(t, os.DirFS(tempDir))
-	if len(migrations) == 0 {
-		t.Fatal("Expected at least one migration")
-	}
-
-	for _, m := range migrations {
-		t.Run(m.Name()+"_Up", func(t *testing.T) {
-			sql, err := os.ReadFile(filepath.Join(tempDir, m.Name()+".up.sql"))
-			if err != nil {
-				t.Fatalf("Failed to read up.sql: %v", err)
-			}
-			if err := db.Exec(string(sql)).Error; err != nil {
-				t.Errorf("Up failed: %v", err)
-			}
-		})
-		t.Run(m.Name()+"_Down", func(t *testing.T) {
-			sql, err := os.ReadFile(filepath.Join(tempDir, m.Name()+".down.sql"))
-			if err != nil {
-				t.Fatalf("Failed to read down.sql: %v", err)
-			}
-			if err := db.Exec(string(sql)).Error; err != nil {
-				t.Errorf("Down failed: %v", err)
-			}
-		})
-	}
-}
-{{- else }}
-package migrations
-{{- end }}

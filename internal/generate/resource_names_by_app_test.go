@@ -8,7 +8,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestResourceNamesByAppUsesProspectiveConfig preserves on-disk configuration while inventorying configured, conventional, and Dev Apps.
@@ -187,7 +187,7 @@ func TestResourceNamesByAppOmissionMatchesDeletedInventory(t *testing.T) {
 				"BILLING_FEATURE_REPORTS_FEATURE_SHARED_DRIVER": "memory",
 			}
 			projected := ResourceNamesByApp(root, values, config, name)
-			if err := os.RemoveAll(filepath.Join(root, "cmd", name)); err != nil {
+			if err := os.Remove(filepath.Join(root, "app", name, "wire")); err != nil {
 				t.Fatal(err)
 			}
 			actual := ResourceNamesByApp(root, values, config)

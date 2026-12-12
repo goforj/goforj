@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/glebarez/sqlite"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 	"gorm.io/gorm"
 )
 
@@ -92,24 +92,43 @@ func TestMakeAppMultiAppRuntimeSmoke(t *testing.T) {
 func TestMakeAppMultiAppSQLiteMigrationsSmoke(t *testing.T) {
 	projectDir := t.TempDir()
 	renderMakeAppMigrationSmokeProject(t, projectDir)
+	writeTypedSmokeMigration(t, projectDir, "app", "app_widgets")
 	runMakeAppSmokeForj(t, projectDir, "make:app", "billing", "--components", "web-api,database-sqlite")
 	runMakeAppSmokeForj(t, projectDir, "make:app", "reporting", "--components", "web-api,database-sqlite")
-	writeMakeAppSmokeMigration(t, projectDir, "app", "app_widgets")
-	writeMakeAppSmokeMigration(t, projectDir, "billing", "billing_widgets")
-	writeMakeAppSmokeMigration(t, projectDir, "reporting", "reporting_widgets")
+	writeTypedSmokeMigration(t, projectDir, "billing", "billing_widgets")
+	writeTypedSmokeMigration(t, projectDir, "reporting", "reporting_widgets")
+	// A file added by hand to an existing stream must run on the very next Go build.
+	const source = `package migrations
+import "goforj.dev/schema"
+// init includes the migration in the billing stream.
+func init() { Migrations.Add(AddBillingNotes{}) }
+// AddBillingNotes extends the billing fixture without invoking the maker.
+type AddBillingNotes struct{}
+// Up creates the notes table for this App.
+func (AddBillingNotes) Up(s *schema.Editor) { s.CreateTable("billing_notes", schema.ID("id")) }
+// Down removes the notes table.
+func (AddBillingNotes) Down(s *schema.Editor) { s.DropTable("billing_notes") }
+`
+	if err := os.WriteFile(filepath.Join(projectDir, "migrations/billing/default/2026_01_01_000000_add_billing_notes.go"), []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
 	buildMultiAppRuntimeBinaries(t, projectDir, []multiAppRuntimeSpec{
 		{name: "app", packagePath: "./cmd/app"},
 		{name: "billing", packagePath: "./cmd/billing"},
 		{name: "reporting", packagePath: "./cmd/reporting"},
 	})
 
+	if err := os.Rename(filepath.Join(projectDir, "migrations"), filepath.Join(t.TempDir(), "sources")); err != nil {
+		t.Fatal(err)
+	}
+
 	runMakeAppSmokeBinary(t, projectDir, "app", "migrate")
 	runMakeAppSmokeBinary(t, projectDir, "billing", "migrate")
 	runMakeAppSmokeBinary(t, projectDir, "reporting", "migrate")
 
-	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "app.db"), []string{"app_widgets"}, []string{"billing_widgets", "reporting_widgets"})
-	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "billing.db"), []string{"billing_widgets"}, []string{"app_widgets", "reporting_widgets"})
-	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "reporting.db"), []string{"reporting_widgets"}, []string{"app_widgets", "billing_widgets"})
+	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "app.db"), []string{"app_widgets"}, []string{"billing_widgets", "reporting_widgets", "billing_notes"})
+	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "billing.db"), []string{"billing_widgets", "billing_notes"}, []string{"app_widgets", "reporting_widgets"})
+	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "reporting.db"), []string{"reporting_widgets"}, []string{"app_widgets", "billing_widgets", "billing_notes"})
 }
 
 // renderMakeAppSmokeProject keeps the fixture dependency-light so CI can prove multi-app behavior without Docker.
@@ -193,21 +212,35 @@ func runMakeAppSmokeBinary(t *testing.T, projectDir string, appName string, args
 	return out.String()
 }
 
-// writeMakeAppSmokeMigration writes real SQL into the app migration layout that generated apps embed.
-func writeMakeAppSmokeMigration(t *testing.T, projectDir string, appName string, table string) {
+// writeTypedSmokeMigration edits a scaffold through the same files an App owner uses.
+func writeTypedSmokeMigration(t *testing.T, root, app, table string) {
 	t.Helper()
-	dir := filepath.Join(projectDir, "migrations", appName, "default")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("create migration dir %s: %v", dir, err)
+	dir := filepath.Join(root, "migrations", app, "default")
+	args := []string{"make:migration", "create_widgets", "--no-open"}
+	if app != "app" {
+		args = append([]string{app}, args...)
 	}
-	base := filepath.Join(dir, "2026_06_10_000001_create_"+table)
-	up := "CREATE TABLE " + table + " (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL);\n"
-	down := "DROP TABLE " + table + ";\n"
-	if err := os.WriteFile(base+".up.sql", []byte(up), 0o644); err != nil {
-		t.Fatalf("write up migration: %v", err)
+	runMakeAppSmokeForj(t, root, args...)
+	files, err := filepath.Glob(filepath.Join(dir, "*_create_widgets.go"))
+	if err != nil || len(files) != 1 {
+		t.Fatal(files, err)
 	}
-	if err := os.WriteFile(base+".down.sql", []byte(down), 0o644); err != nil {
-		t.Fatalf("write down migration: %v", err)
+	source, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A sibling helper and embedded file must stay in the same package after make:app.
+	if err := os.WriteFile(filepath.Join(dir, "table.txt"), []byte(table), 0644); err != nil {
+		t.Fatal(err)
+	}
+	const helper = "package migrations\nimport _ \"embed\"\n//go:embed table.txt\nvar tableName string\n"
+	if err := os.WriteFile(filepath.Join(dir, "table_name.go"), []byte(helper), 0644); err != nil {
+		t.Fatal(err)
+	}
+	text := strings.Replace(string(source), "Up(s *schema.Editor) {", "Up(s *schema.Editor) {\n\ts.CreateTable(tableName, schema.ID(\"id\"))", 1)
+	text = strings.Replace(text, "Down(s *schema.Editor) {", "Down(s *schema.Editor) {\n\ts.DropTable(tableName)", 1)
+	if err := os.WriteFile(files[0], []byte(text), 0644); err != nil {
+		t.Fatal(err)
 	}
 }
 

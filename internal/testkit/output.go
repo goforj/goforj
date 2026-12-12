@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/goforj/console"
+	"goforj.dev/console"
 )
 
 // ConsoleLogf centralizes console logf behavior so callers follow the same contract.

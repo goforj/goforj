@@ -1,11 +1,12 @@
 package migrations
 
 import (
-	"fmt"
+	"context"
 
-	"github.com/goforj/console"
-	"{{.GoModuleName}}/internal/database"
+	"goforj.dev/console"
+	"goforj.dev/migrate"
 	"{{.GoModuleName}}/internal/logger"
+	"{{.GoModuleName}}/internal/resources/database"
 )
 
 // MigrateRollbackCmd rolls back applied database migrations for the selected migration stream.
@@ -29,7 +30,7 @@ func (*MigrateRollbackCmd) Signature() string {
 
 // Run executes rollback for one or more app-scoped migration streams.
 func (c *MigrateRollbackCmd) Run() error {
-	streams := migrationPlan(activeMigrationApp(), c.Connection)
+	streams := migrationPlan(c.Connection)
 	if len(streams) == 0 {
 		console.Infof("no migrations rolled back")
 		console.Successf("rollback complete (0)")
@@ -55,50 +56,21 @@ func (c *MigrateRollbackCmd) Run() error {
 }
 
 // rollbackStream rolls back the newest applied migrations for one app-scoped connection stream.
-func (c *MigrateRollbackCmd) rollbackStream(stream migrationStream) (int, error) {
+func (c *MigrateRollbackCmd) rollbackStream(stream migrate.Stream) (int, error) {
 	dbConn, err := c.db.Connection(stream.DatabaseConnection)
 	if err != nil {
 		return 0, err
 	}
-	if err := ensureMigrationsTable(dbConn); err != nil {
-		return 0, err
+	if c.Step == 0 {
+		return 0, nil
 	}
-
-	var applied []string
-	err = dbConn.Table("migrations").Select("name").Scan(&applied).Error
+	changes, err := registry.Select(stream)
 	if err != nil {
 		return 0, err
 	}
-
-	appliedSet := make(map[string]bool)
-	for _, name := range applied {
-		appliedSet[name] = true
+	results, err := migrate.Run(context.Background(), dbConn, changes, migrate.Options{Stream: stream, Step: c.Step, Rollback: true})
+	for _, r := range results {
+		console.Successf("reverted %s → app=%s connection=%s database=%s", r.Name, stream.App, stream.Connection, stream.DatabaseConnection)
 	}
-
-	activeDriver := normalizeDriverName(dbConn.Dialector.Name())
-	all := selectMigrations(stream.App, stream.Connection, activeDriver)
-
-	rollbackCount := 0
-	for i := len(all) - 1; i >= 0; i-- {
-		m := all[i]
-		if !appliedSet[m.Name()] {
-			continue
-		}
-		if rollbackCount >= c.Step {
-			break
-		}
-
-		if err := m.Down(dbConn); err != nil {
-			return rollbackCount, fmt.Errorf("failed to rollback migration %s: %w", m.Name(), err)
-		}
-
-		if err := dbConn.Exec(`DELETE FROM migrations WHERE name = ?`, m.Name()).Error; err != nil {
-			return rollbackCount, err
-		}
-
-		console.Successf("reverted %s → app=%s connection=%s database=%s", m.Name(), stream.App, stream.Connection, stream.DatabaseConnection)
-		rollbackCount++
-	}
-
-	return rollbackCount, nil
+	return len(results), err
 }

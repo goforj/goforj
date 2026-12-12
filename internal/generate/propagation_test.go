@@ -8,32 +8,30 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/templates"
+	"goforj.dev/templates"
 )
 
-// TestGenerateAsyncManagersUpgradesLegacySources keeps both ordinary generation paths independent of a full render.
-func TestGenerateAsyncManagersUpgradesLegacySources(t *testing.T) {
+// TestGenerateAsyncManagersPreservesSources keeps both ordinary generation paths independent of a full render.
+func TestGenerateAsyncManagersPreservesSources(t *testing.T) {
 	for _, resource := range []string{"events", "queues"} {
 		t.Run(resource, func(t *testing.T) {
-			root := mustTempGeneratedModuleRoot(t, "forj-legacy-async-*", filepath.Join("internal", resource))
-			required := []string{"github.com/goforj/env/v2", "github.com/goforj/str/v2", "github.com/goforj/events", "github.com/goforj/events/eventscore", "github.com/goforj/queue"}
+			resourcePath := "internal/resources/" + resource
+			if resource == "events" {
+				resourcePath = "internal/resources/eventbus"
+			}
+			root := mustTempGeneratedModuleRoot(t, "forj-async-*", resourcePath)
+			required := []string{"goforj.dev/env/v2", "goforj.dev/str/v3", "goforj.dev/events", "goforj.dev/events/eventscore", "goforj.dev/queue"}
 			writeFixtureGoMod(t, root, fixtureModuleSpec("example.com/legacyasync", required, []string{"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace"}, nil))
 			generate := generateEventFiles
 			environment := map[string]string{"EVENTS_DRIVER": "inproc", "EVENTS_CONTEXT_PROPAGATION_ENABLED": "true", "EVENTS_AUDIT_DRIVER": "null", "EVENTS_AUDIT_CONTEXT_PROPAGATION_ENABLED": "false"}
 			owned := map[string][]byte{}
 			if resource == "events" {
 				for _, name := range []string{"event.go", "bus_transport.go"} {
-					source, err := os.ReadFile(filepath.Join("testdata", "legacy_async", name+".txt"))
+					source, err := templates.FS.ReadFile(resourcePath + "/" + name + ".tmpl")
 					if err != nil {
 						t.Fatal(err)
 					}
-					path := filepath.Join(root, "internal", resource, name)
-					if name == "bus_transport.go" {
-						if err := os.WriteFile(path, source, 0o644); err != nil {
-							t.Fatal(err)
-						}
-						continue
-					}
+					path := filepath.Join(root, resourcePath, name)
 					owned[path] = source
 				}
 			} else {
@@ -68,28 +66,8 @@ func TestGenerateAsyncManagersUpgradesLegacySources(t *testing.T) {
 				}
 			}
 			runFixtureGoModTidy(t, root, nil)
-			runFixtureGoTest(t, root, "./internal/"+resource, "TestDoesNotExist", nil)
+			runFixtureGoTest(t, root, "./"+resourcePath, "TestDoesNotExist", nil)
 		})
-	}
-}
-
-// TestUpgradeLegacyEventTransportPreservesCustomSource keeps application transport edits intact.
-func TestUpgradeLegacyEventTransportPreservesCustomSource(t *testing.T) {
-	root := t.TempDir()
-	path := filepath.Join(root, "internal", "events", "bus_transport.go")
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	source := []byte("package events\n// Custom transport.\n")
-	if err := os.WriteFile(path, source, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if changed, err := upgradeLegacyEventTransport(root); err != nil || changed {
-		t.Fatalf("custom transport changed=%v, error=%v", changed, err)
-	}
-	actual, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(source, actual) {
-		t.Fatalf("custom transport contents changed: %v", err)
 	}
 }
 
@@ -155,7 +133,11 @@ func TestGenerateAsyncManagersParsesModuleDeclarations(t *testing.T) {
 				if _, err := generator(fixtureGenerationInput(root, nil)); err != nil {
 					t.Fatal(err)
 				}
-				source, err := os.ReadFile(filepath.Join(root, "internal", resource, "manager_gen.go"))
+				manager := QueueManagerPath
+				if resource == "events" {
+					manager = EventsManagerPath
+				}
+				source, err := os.ReadFile(filepath.Join(root, manager))
 				if err != nil || !strings.Contains(string(source), `"example.com/quoted/internal/inspects"`) {
 					t.Fatalf("generated local import is incorrect: %v", err)
 				}

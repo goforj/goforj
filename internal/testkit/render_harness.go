@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 var (
@@ -30,10 +30,12 @@ var (
 	sharedRedisStop func()
 )
 
-const integrationWireInstallTarget = "github.com/goforj/wire/cmd/wire@v1.3.1"
+const integrationWireInstallTarget = "github.com/goforj/wire/cmd/wire@v1.3.2"
 
 // RenderProjectRequest keeps config, process environment, and local module substitutions explicit for a real CLI render.
 type RenderProjectRequest struct {
+	// Published prevents automatic checkout replacements in real-consumer fixtures.
+	Published      bool
 	Config         project.Config
 	EnvOverrides   map[string]string
 	ModuleReplaces map[string]string
@@ -210,14 +212,20 @@ func RenderProjectWithForj(t *testing.T, dir string, request RenderProjectReques
 		}
 	}
 
-	WriteProjectConfigFile(t, dir, cfg)
+	if err := writeProjectConfig(filepath.Join(dir, ".goforj.yml"), cfg, !request.Published); err != nil {
+		t.Fatalf("write render configuration: %v", err)
+	}
 	_ = EnsureIntegrationToolsDir(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, EnsureIntegrationForjBinary(t), "render")
 	cmd.Dir = dir
-	cmd.Env = WithEnvOverrides(IntegrationProcessEnv(t, nil), request.EnvOverrides)
+	environment := IntegrationProcessEnv(t, nil)
+	if request.Published {
+		environment = IntegrationGoProcessEnv(t, nil)
+	}
+	cmd.Env = WithEnvOverrides(environment, request.EnvOverrides)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestPrimitiveRendererMigrations verifies compatibility migrations preserve owner code and reject collisions.
@@ -71,13 +71,17 @@ var appSet = wire.NewSet(
 		}
 	}
 	root := readPrimitiveRendererFile(t, filepath.Join(project.DefaultApp().AppDir, "root_cmd.go"))
-	for _, marker := range []string{"MakeEventCmd", "MakeSubscriberCmd", "TestEventPipelineCmd"} {
-		if !strings.Contains(root, marker) {
-			t.Fatalf("RootCmd omitted %s after Events boundary cleanup:\n%s", marker, root)
+	if !strings.Contains(root, "TestEventPipelineCmd") || !strings.Contains(root, "\n\tMakeCommands\n") {
+		t.Fatalf("RootCmd omitted the Events command or maker group:\n%s", root)
+	}
+	makers := readPrimitiveRendererFile(t, filepath.Join(project.DefaultApp().AppDir, "make_commands.go"))
+	for _, name := range []string{"MakeEventCmd", "MakeSubscriberCmd"} {
+		if !strings.Contains(makers, name) {
+			t.Fatalf("MakeCommands omitted %s:\n%s", name, makers)
 		}
 	}
 	wiring := readPrimitiveRendererFile(t, filepath.Join(project.DefaultApp().WireDir, "inject_cmd.go"))
-	for _, marker := range []string{"makecmd.NewEventCmd", "makecmd.NewSubscriberCmd", "cmd.NewTestEventPipelineCmd"} {
+	for _, marker := range []string{"app.NewMakeCommands", "cmd.NewTestEventPipelineCmd"} {
 		if !strings.Contains(wiring, marker) {
 			t.Fatalf("command wiring omitted %s after Events boundary cleanup:\n%s", marker, wiring)
 		}

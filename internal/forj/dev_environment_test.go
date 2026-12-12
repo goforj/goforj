@@ -10,11 +10,11 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/goforj/execx"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/testkit/process"
+	"goforj.dev/project"
 )
 
 const (
@@ -125,15 +125,13 @@ func runDevEnvironmentPreTask(t *testing.T, logPath string) error {
 // runDevEnvironmentFixtureTask bounds retries to Windows DLL initialization failures with no command output, never application failures.
 func runDevEnvironmentFixtureTask(t *testing.T, goos string, run func() (execx.Result, error)) (execx.Result, error) {
 	t.Helper()
-	const dllInitFailed = 0xC0000142
-	for attempt := 1; ; attempt++ {
-		result, err := run()
-		if goos != "windows" || err != nil || uint32(result.ExitCode) != dllInitFailed || result.Stdout != "" || result.Stderr != "" || attempt == 3 {
-			return result, err
-		}
-		t.Logf("Windows shell failed before script startup (STATUS_DLL_INIT_FAILED), retry %d/2", attempt)
-		time.Sleep(25 * time.Millisecond)
-	}
+	var result execx.Result
+	var err error
+	process.RetryWindowsStartup(t, goos, func() bool {
+		result, err = run()
+		return err == nil && process.IsWindowsDLLInitFailure(result.ExitCode) && result.Stdout == "" && result.Stderr == ""
+	})
+	return result, err
 }
 
 // TestDevEnvironmentFixtureOnlyRetriesWindowsShellInitialization keeps infrastructure recovery from hiding real hook failures.

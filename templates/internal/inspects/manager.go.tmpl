@@ -12,8 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"{{.GoModuleName}}/internal/runtime"
@@ -248,6 +248,7 @@ type InspectSummary struct {
 	UpdatedAt    time.Time         `json:"updated_at"`
 	EndedAt      time.Time         `json:"ended_at,omitempty"`
 	DurationMS   int64             `json:"duration_ms,omitempty"`
+	MaxQueryMS   int64             `json:"max_query_ms,omitempty"`
 	EventCount   int               `json:"event_count"`
 	Labels       map[string]string `json:"labels,omitempty"`
 }
@@ -402,7 +403,16 @@ func NewConfig() Config {
 
 // NewManager creates an inspect manager with bounded process-local history.
 func NewManager() *Manager {
-	config := NewConfig()
+	return newManager(NewConfig())
+}
+
+// NewLocalManager supplies a disabled inspect manager without reading process telemetry configuration.
+func NewLocalManager() *Manager {
+	return newManager(Config{MaxTotal: defaultInspectMaxTotal, MaxInflight: defaultInspectMaxInflight, MaxEvents: defaultInspectMaxEvents})
+}
+
+// newManager creates the local tracing state shared by runtime and test compositions.
+func newManager(config Config) *Manager {
 	manager := &Manager{
 		store:    newInspectStore(config.MaxTotal),
 		config:   config,
@@ -444,7 +454,7 @@ func (m *Manager) SetCaptureGate(gate func() bool) {
 	if m == nil || gate == nil {
 		return
 	}
-	m.captureGate.Store(gate)
+	m.captureGate.Store(func(string) bool { return gate() })
 }
 
 func (m *Manager) publisherSnapshot() Publisher {
@@ -465,7 +475,8 @@ func (m *Manager) publishModeSnapshot() (Publisher, bool) {
 	return m.publisher, m.publishOnly
 }
 
-func (m *Manager) captureAllowed() bool {
+// captureAllowed preserves local capture until a publisher installs a subscription gate.
+func (m *Manager) captureAllowed(source string) bool {
 	if m == nil {
 		return false
 	}
@@ -473,16 +484,12 @@ func (m *Manager) captureAllowed() bool {
 	if raw == nil {
 		return true
 	}
-	gate, ok := raw.(func() bool)
-	if !ok || gate == nil {
-		return true
-	}
-	return gate()
+	return raw.(func(string) bool)(source)
 }
 
 // CaptureAllowed reports whether the manager would start a new inspect capture now.
 func (m *Manager) CaptureAllowed() bool {
-	return m.Enabled() && m.captureAllowed()
+	return m.Enabled() && m.captureAllowed("")
 }
 
 // WithInspectID annotates ctx with inspectID.
@@ -541,15 +548,15 @@ func (m *Manager) Begin(ctx context.Context, source runtime.Source, name string,
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if !m.TracingEnabled() {
-		return withoutInspectRecorder(ctx, runtime.SourceFromContext(ctx))
-	}
 	previousSource := runtime.SourceFromContext(ctx)
 	if source == "" {
 		source = previousSource
 	}
 	if source == "" {
 		source = runtime.SourceApp
+	}
+	if !m.TracingEnabledFor(source) {
+		return withoutInspectRecorder(ctx, previousSource)
 	}
 	name = normalizeInspectName(name)
 	ctx, span := m.tracing.tracer.Start(ctx, name, executionStartOptions(source)...)
@@ -562,7 +569,7 @@ func (m *Manager) Begin(ctx context.Context, source runtime.Source, name string,
 	inspectCtx.recorder = Recorder{
 		manager: m, inspectID: newInspectID(), span: span, spanContext: inspectCtx,
 	}
-	if m.Enabled() && m.captureAllowed() && m.shouldSample() && m.tryAcquireInflight() {
+	if m.Enabled() && m.captureAllowed(source.String()) && m.shouldSample() && m.tryAcquireInflight() {
 		inspectCtx.recorder.state = m.beginRecord(&inspectCtx.recorder, source, name, labels)
 		m.trackSpan(span.SpanContext(), &inspectCtx.recorder)
 	} else {
@@ -683,7 +690,7 @@ func (m *Manager) RecordLog(ctx context.Context, event LogInspectEvent) {
 	recorder := RecorderFromContext(ctx)
 	inspectEvent := InspectEvent{
 		Kind:       EventKindLog,
-		Level:      str.Of(event.Level).Trim().ToLower().String(),
+		Level:      str.Of(event.Level).TrimSpace().ToLower().String(),
 		Message:    strings.TrimSpace(event.Message),
 		Attributes: event.Fields,
 	}
@@ -1121,6 +1128,13 @@ func (m *Manager) finishStateAt(ctx context.Context, inspectID string, state *in
 	state.record.Summary.DurationMS = maxInt64(0, now.Sub(state.record.Summary.StartedAt).Milliseconds())
 	record := materializeInflightRecord(state)
 	state.mu.Unlock()
+	// Summarize only retained queries so the linked timeline can explain the value.
+	for _, event := range record.Events {
+		if event.Kind == EventKindQuery {
+			ms, _ := event.Attributes["duration_ms"].(int64)
+			record.Summary.MaxQueryMS = maxInt64(record.Summary.MaxQueryMS, ms)
+		}
+	}
 	persistErr := m.persistFinishedRecord(ctx, record)
 	if persistErr != nil {
 		return persistErr
@@ -1314,7 +1328,7 @@ func normalizeStatus(status string, err error) string {
 	case err != nil:
 		return statusError
 	}
-	status = str.Of(status).Trim().ToLower().String()
+	status = str.Of(status).TrimSpace().ToLower().String()
 	switch status {
 	case statusOK, statusError, statusCanceled, statusRunning:
 		return status

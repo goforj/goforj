@@ -17,7 +17,7 @@ import (
 {{- end }}
 )
 
-// TestOpenAPIUIAndSpecRoutes verifies the default App serves its artifact and a version-pinned Scalar page.
+// TestOpenAPIUIAndSpecRoutes verifies the default App serves its artifact and the embedded API reference.
 func TestOpenAPIUIAndSpecRoutes(t *testing.T) {
 	t.Setenv("API_OPENAPI_ENABLED", "true")
 	t.Setenv("FORJ_APP", "app")
@@ -35,9 +35,8 @@ func TestOpenAPIUIAndSpecRoutes(t *testing.T) {
 			rec := httptest.NewRecorder()
 			e.ServeHTTP(rec, req)
 			assert.Equal(t, http.StatusOK, rec.Code)
-			assert.Contains(t, rec.Body.String(), "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.62.5")
-			assert.Contains(t, rec.Body.String(), "Scalar.createApiReference('#app'")
-			assert.Contains(t, rec.Body.String(), "url: '/openapi/doc.json'")
+			assert.Contains(t, rec.Body.String(), `src="/openapi/assets/reference.js"`)
+			assert.Contains(t, rec.Body.String(), `href="/openapi/doc.json"`)
 		})
 	}
 
@@ -67,6 +66,38 @@ func TestOpenAPISpecUsesAppDefaultPath(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code)
 	assert.JSONEq(t, `{"openapi":"3.0.3","paths":{"/target":{}}}`, rec.Body.String())
 	assert.NotContains(t, rec.Body.String(), "/wrong-default")
+}
+
+// TestOpenAPIEmbeddedSpecPrecedence verifies deployed binaries prefer their own contract and honor an explicit override.
+func TestOpenAPIEmbeddedSpecPrecedence(t *testing.T) {
+	t.Setenv("FORJ_APP", "app")
+	t.Setenv("API_OPENAPI_ENABLED", "true")
+	previous := EmbeddedOpenAPI
+	t.Cleanup(func() { EmbeddedOpenAPI = previous })
+	EmbeddedOpenAPI = []byte(`{"paths":{"/compiled":{}}}`)
+	root := t.TempDir()
+	useOpenAPITestWorkingDirectory(t, root)
+	writeOpenAPITestSpec(t, filepath.Join(root, "build", "openapi.json"), `{"paths":{"/stale":{}}}`)
+	override := filepath.Join(root, "custom.json")
+	writeOpenAPITestSpec(t, override, `{"paths":{"/override":{}}}`)
+	e := bootstrapOpenAPITestServer(t)
+	for _, test := range []struct {
+		path   string
+		status int
+		marker string
+	}{
+		{"", http.StatusOK, "/compiled"},
+		{override, http.StatusOK, "/override"},
+		{filepath.Join(root, "missing.json"), http.StatusNotFound, "OpenAPI document is missing"},
+	} {
+		t.Setenv("OPENAPI_SPEC_PATH", test.path)
+		for _, route := range []string{"/openapi/doc.json", "/swagger/doc.json"} {
+			rec := httptest.NewRecorder()
+			e.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route, nil))
+			require.Equal(t, test.status, rec.Code)
+			assert.Contains(t, rec.Body.String(), test.marker)
+		}
+	}
 }
 
 // TestOpenAPISpecPreservesPathOverride verifies an explicit artifact path wins over every App-derived default.
@@ -143,7 +174,7 @@ func TestOpenAPIRoutesDisabledByEnv(t *testing.T) {
 
 	e := bootstrapOpenAPITestServer(t)
 
-	for _, path := range []string{"/openapi", "/openapi/", "/openapi/doc.json", "/swagger", "/swagger/", "/swagger/doc.json"} {
+	for _, path := range []string{"/openapi", "/openapi/", "/openapi/doc.json", "/openapi/assets/reference.js", "/swagger", "/swagger/", "/swagger/doc.json"} {
 		t.Run(path, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			rec := httptest.NewRecorder()

@@ -1,0 +1,173 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"{{.GoModuleName}}/internal/metrics"
+	"{{.GoModuleName}}/internal/inspects"
+	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"goforj.dev/fingerprint"
+	"gorm.io/gorm"
+	gormLogger "gorm.io/gorm/logger"
+)
+
+type metricsQueryLogger struct {
+	delegate   gormLogger.Interface
+	metrics    *metrics.Manager
+	inspectManager *inspects.Manager
+	connection string
+	driver     string
+	sqlDB      *sql.DB
+	slowQueryThreshold time.Duration
+	nextPoolStatsSampleAt int64
+}
+
+const databasePoolStatsSampleInterval = time.Second
+
+func newMetricsQueryLogger(delegate gormLogger.Interface, metrics *metrics.Manager, inspectManager *inspects.Manager, connection, driver string, slowQueryThreshold time.Duration) gormLogger.Interface {
+	if delegate == nil {
+		delegate = gormLogger.Default
+	}
+	return &metricsQueryLogger{
+		delegate:   delegate,
+		metrics:    metrics,
+		inspectManager: inspectManager,
+		connection: strings.TrimSpace(connection),
+		driver:     strings.TrimSpace(driver),
+		slowQueryThreshold: slowQueryThreshold,
+	}
+}
+
+func (l *metricsQueryLogger) LogMode(level gormLogger.LogLevel) gormLogger.Interface {
+	return &metricsQueryLogger{
+		delegate:   l.delegate.LogMode(level),
+		metrics:    l.metrics,
+		inspectManager: l.inspectManager,
+		connection: l.connection,
+		driver:     l.driver,
+		sqlDB:      l.sqlDB,
+		slowQueryThreshold: l.slowQueryThreshold,
+		nextPoolStatsSampleAt: l.nextPoolStatsSampleAt,
+	}
+}
+
+func (l *metricsQueryLogger) BindSQLDB(sqlDB *sql.DB) {
+	if l == nil {
+		return
+	}
+	l.sqlDB = sqlDB
+}
+
+func (l *metricsQueryLogger) Info(ctx context.Context, msg string, data ...interface{}) {
+	l.delegate.Info(ctx, msg, data...)
+}
+
+func (l *metricsQueryLogger) Warn(ctx context.Context, msg string, data ...interface{}) {
+	l.delegate.Warn(ctx, msg, data...)
+}
+
+func (l *metricsQueryLogger) Error(ctx context.Context, msg string, data ...interface{}) {
+	l.delegate.Error(ctx, msg, data...)
+}
+
+func (l *metricsQueryLogger) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
+	l.delegate.Trace(ctx, begin, fc, err)
+	if l.metrics == nil && l.inspectManager == nil {
+		return
+	}
+	sql, rowsAffected := fc()
+	duration := time.Since(begin)
+	operation, target := {{.Fingerprint.Package}}.Statement(sql)
+	status := classifyDBStatus(err)
+	queryID := {{if .Fingerprint.LocalSQL}}fingerprintDBQuery{{else}}{{.Fingerprint.Package}}.SQL{{end}}(sql)
+{{- if .Fingerprint.LocalLabel }}
+	shape := dbQueryShapeLabel(sql)
+{{- end }}
+{{- if .Fingerprint.LocalInspect }}
+	inspectShape := dbQueryInspectShape(sql)
+{{- end }}
+	if l.metrics != nil {
+		l.metrics.RecordDatabaseStatement(metrics.DatabaseStatementMetricEvent{
+			Connection: l.connection,
+			Driver:     l.driver,
+			Operation:  operation,
+			Target:     target,
+			Status:     status,
+			Duration:   duration,
+		})
+		if operation == "query" {
+			queryEvent := metrics.DatabaseQueryFingerprintMetricEvent{
+				Connection:  l.connection,
+				Driver:      l.driver,
+				Target:      target,
+				Fingerprint: queryID,
+				QueryShape:  {{if .Fingerprint.LocalLabel}}shape{{else}}{{.Fingerprint.Package}}.Label(sql){{end}},
+			}
+			l.metrics.RecordDatabaseQueryFingerprint(queryEvent)
+			l.metrics.RecordDatabaseQueryFingerprintInfo(queryEvent)
+		}
+	}
+	if l.inspectManager != nil {
+		l.inspectManager.RecordQueryEvent(ctx, inspects.DatabaseQueryInspectEvent{
+			Connection:   l.connection,
+			Driver:       l.driver,
+			Operation:    operation,
+			Target:       target,
+			Status:       status,
+			Fingerprint:  queryID,
+			Shape:        {{if .Fingerprint.LocalInspect}}inspectShape{{else}}{{.Fingerprint.Package}}.Inspect(sql){{end}},
+			RawSQL:       sql,
+			RowsAffected: rowsAffected,
+			Duration:     duration,
+		})
+	}
+	if l.metrics != nil && l.shouldRecordSlowQuery(duration) {
+		l.metrics.RecordDatabaseSlowQuery(metrics.DatabaseSlowQueryMetricEvent{
+			Connection:  l.connection,
+			Driver:      l.driver,
+			Operation:   operation,
+			Target:      target,
+			Status:      status,
+			Fingerprint: queryID,
+			Duration:    duration,
+		})
+	}
+	if l.metrics != nil && l.sqlDB != nil && l.shouldSamplePoolStats(time.Now()) {
+		l.metrics.RecordDatabasePoolStats(l.connection, l.driver, l.sqlDB.Stats())
+	}
+}
+
+func (l *metricsQueryLogger) shouldRecordSlowQuery(duration time.Duration) bool {
+	if l == nil || l.slowQueryThreshold <= 0 {
+		return false
+	}
+	return duration >= l.slowQueryThreshold
+}
+
+func (l *metricsQueryLogger) shouldSamplePoolStats(now time.Time) bool {
+	if l == nil {
+		return false
+	}
+	nowUnix := now.UnixNano()
+	next := atomic.LoadInt64(&l.nextPoolStatsSampleAt)
+	if next != 0 && nowUnix < next {
+		return false
+	}
+	nextUnix := now.Add(databasePoolStatsSampleInterval).UnixNano()
+	return atomic.CompareAndSwapInt64(&l.nextPoolStatsSampleAt, next, nextUnix)
+}
+
+func classifyDBStatus(err error) string {
+	switch {
+	case err == nil:
+		return "ok"
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return "not_found"
+	default:
+		return "error"
+	}
+}

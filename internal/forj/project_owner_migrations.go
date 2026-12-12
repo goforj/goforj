@@ -13,8 +13,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // eventSubscriberOwnerMigration describes one unambiguous legacy owner move.
@@ -37,7 +37,7 @@ type dbShellCommandOwnerMigration struct {
 
 // migrateAppOwnedWireFilenames preserves user-owned injector contents while adopting clearer app/wire names.
 func (p *ProjectRenderer) migrateAppOwnedWireFilenames() error {
-	discovery, err := projectlayout.Discover(p.workspace.discoveryRoot())
+	discovery, err := p.workspace.discoverApps()
 	if err != nil {
 		return fmt.Errorf("discover Apps for owner migrations: %w", p.workspace.logicalError(err))
 	}

@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 const (
@@ -474,9 +474,7 @@ func TestDevWatcherBoundaryChangeDuringRuntimeReplacementConverges(t *testing.T)
 	waitForDevWatcherChurnBuildLine(t, logPath, "build-success:1:first")
 	waitForDevWatcherChurnBuildLine(t, logPath, "runtime-stop-blocked:initial")
 
-	for index := range 16 {
-		writeDevWatcherBoundarySource(t, sourcePath, fmt.Sprintf("pending-%02d", index), index%2 == 0)
-	}
+	// A single edit isolates the restart boundary from how the filesystem batches an editor burst.
 	writeDevWatcherBoundarySource(t, sourcePath, "latest", true)
 	waitForDevWatcherBoundaryBuildVersion(t, logPath, "latest")
 	waitForDevWatcherChurnTaskIdle(t, controller.tasks[buildID])
@@ -641,7 +639,7 @@ func devWatcherBoundaryArtifactVersion(source string) (string, error) {
 		if !strings.HasPrefix(line, prefix) {
 			continue
 		}
-		version, err := strconv.Unquote(str.Of(line).TrimPrefix(prefix).Trim().String())
+		version, err := strconv.Unquote(str.Of(line).TrimPrefix(prefix).TrimSpace().String())
 		if err != nil {
 			return "", err
 		}

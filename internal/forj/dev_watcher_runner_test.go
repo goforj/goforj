@@ -16,9 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goforj/goforj/internal/build"
-	"github.com/goforj/goforj/internal/devwatch"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/build"
+	"goforj.dev/internal/devwatch"
+	"goforj.dev/project"
 )
 
 // TestDevWatcherRunnerHelper provides observable build and runtime behavior to controller tests.

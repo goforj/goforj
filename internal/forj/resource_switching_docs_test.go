@@ -14,32 +14,32 @@ func TestResourceSwitchingDocumentationPreservesOperationalContract(t *testing.T
 	}{
 		{
 			name: "cache",
-			path: "internal/caches/README.md.tmpl",
+			path: "internal/resources/caches/README.md.tmpl",
 			want: []string{"which of them are active", "restart or redeploy", "regeneration", "cold cache", "not copied"},
 		},
 		{
 			name: "queue",
-			path: "internal/queues/README.md.tmpl",
+			path: "internal/resources/queues/README.md.tmpl",
 			want: []string{"which of them are active", "restart or redeploy", "build a new artifact", "drain its workers", "Outstanding jobs are not copied"},
 		},
 		{
 			name: "events",
-			path: "internal/events/README.md.tmpl",
+			path: "internal/resources/eventbus/README.md.tmpl",
 			want: []string{"which of them are active", "restart or redeploy", "build a new artifact", "delivery, ordering, replay, and durability", "not durable event storage"},
 		},
 		{
 			name: "database",
-			path: "internal/database/README.md",
+			path: "internal/resources/database/README.md",
 			want: []string{"which of them are active", "restart or redeploy", "build a new artifact", "migrate its schema and data", "does not translate schemas or copy database data"},
 		},
 		{
 			name: "storage",
-			path: "internal/storages/README.md.tmpl",
+			path: "internal/resources/storages/README.md.tmpl",
 			want: []string{"which of them are active", "restart or redeploy", "build a new artifact", "migrate existing objects", "generated URLs", "public/private visibility"},
 		},
 		{
 			name: "mail",
-			path: "internal/mail/README.md.tmpl",
+			path: "internal/resources/mail/README.md.tmpl",
 			want: []string{"which of them are active", "restart or redeploy", "build a new artifact", "provider credentials", "retry", "delivery semantics"},
 		},
 	}

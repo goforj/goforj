@@ -14,8 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/goforj/goforj/internal/compileprofile"
-	"github.com/goforj/web/webindex"
+	"goforj.dev/internal/compileprofile"
+	"goforj.dev/web/webindex"
 )
 
 const profileToolCommand = "__forj_build_profile_exec"

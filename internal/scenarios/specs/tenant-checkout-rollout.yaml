@@ -58,8 +58,8 @@ prepare:
               "context"
               "fmt"
 
-              "example.com/invoiceeval/internal/features"
-              "github.com/goforj/feature"
+              "example.com/invoiceeval/internal/resources/features"
+              "goforj.dev/feature"
           )
 
           // Service borrows the configured Checkout evaluator from App-owned resources.
@@ -103,8 +103,8 @@ steps:
             "context"
             "fmt"
 
-            "example.com/invoiceeval/internal/features"
-            "github.com/goforj/feature"
+            "example.com/invoiceeval/internal/resources/features"
+            "goforj.dev/feature"
         )
 
         // Service borrows the configured Checkout evaluator from App-owned resources.
@@ -146,8 +146,8 @@ steps:
             "context"
             "testing"
 
-            "example.com/invoiceeval/internal/features"
-            "github.com/goforj/feature"
+            "example.com/invoiceeval/internal/resources/features"
+            "goforj.dev/feature"
         )
 
         // TestMissingFlags checks conservative decisions and tenant validation through the generated resource.
@@ -178,15 +178,15 @@ steps:
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: "\t\"example.com/invoiceeval/internal/runtime\"\n"
-      new: "\t\"example.com/invoiceeval/internal/runtime\"\n\t\"example.com/invoiceeval/internal/checkout\"\n"
+      old: "import (\n"
+      new: "import (\n\t\"example.com/invoiceeval/internal/checkout\"\n"
   - id: register-checkout-service
     title: Register the accessor-consuming service provider
     replace:
       path: app/wire/inject_services_app.go
       language: go
-      old: "\tapp.NewLifecycleRegistry,\n"
-      new: "\tcheckout.NewService,\n\tapp.NewLifecycleRegistry,\n"
+      old: "var appSet = wire.NewSet("
+      new: "var appSet = wire.NewSet(\n\tcheckout.NewService,\n"
 checks:
   - command: [go, test, ./internal/checkout]
   - command: [forj, build]

@@ -4,24 +4,38 @@ package metrics
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"strings"
+	"sync/atomic"
 	"time"
 
-	"github.com/goforj/cache"
-	"github.com/goforj/str/v2"
-	"{{.GoModuleName}}/internal/caches"
+	"{{.GoModuleName}}/internal/resources/caches"
+	"{{.GoModuleName}}/internal/runtime"
+	"goforj.dev/cache"
+	"goforj.dev/cache/cachecore"
 )
 
-// cacheMetricLabelSet keeps cache metric dimensions consistent across counters and histograms.
-type cacheMetricLabelSet struct {
+// cacheMetricKeyBufferSize accommodates common keys without limiting label lengths.
+const cacheMetricKeyBufferSize = 128
+
+// cacheMetricKey omits the category because the normalized operation determines it.
+type cacheMetricKey struct {
 	Source    string
 	Name      string
 	Driver    string
 	Operation string
-	Category  string
 	Status    string
 	HitLabel  string
+}
+
+// appendTo serializes a cache key without constraining the label values.
+func (key cacheMetricKey) appendTo(buffer []byte) []byte {
+	for _, label := range [...]string{key.Source, key.Name, key.Driver, key.Operation, key.Status, key.HitLabel} {
+		buffer = binary.AppendUvarint(buffer, uint64(len(label)))
+		buffer = append(buffer, label...)
+	}
+	return buffer
 }
 
 // CacheEnabled reports whether Cache metrics are enabled for this runtime.
@@ -34,23 +48,152 @@ func (m *Manager) RecordCacheOperation(ctx context.Context, event caches.CacheOp
 	if !m.CacheEnabled() {
 		return
 	}
-	labels := m.cacheMetricLabels(ctx, event)
-	m.cacheOperations.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, labels.Category, labels.Status, labels.HitLabel).Inc()
-	m.observeDuration(m.cacheOperationLatency, event.Duration, labels.Source, labels.Name, labels.Driver, labels.Operation, labels.Category)
+	m.recordCacheOperation(m.metricSource(ctx), event)
 }
 
-// cacheMetricLabels normalizes Cache operation dimensions into bounded metric labels.
-func (m *Manager) cacheMetricLabels(ctx context.Context, event caches.CacheOpEvent) cacheMetricLabelSet {
-	labels := cacheMetricLabelSet{
-		Source:    m.metricSource(ctx),
-		Name:      cacheNameLabel(event.Name),
-		Driver:    cacheDriverLabel(string(event.Driver)),
-		Operation: cacheOperationLabel(event.Operation),
-		Status:    cacheStatusLabel(event.Err),
+// recordCacheOperation resolves and updates the instruments for a normalized source.
+func (m *Manager) recordCacheOperation(source string, event caches.CacheOpEvent) {
+	key := newCacheMetricKey(source, event)
+	series := m.cacheMetricsFor(key, event)
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
 	}
-	labels.Category = cacheCategoryLabel(labels.Operation)
+}
+
+// cacheMetricsFor looks up established series before normalizing the cache operation metadata.
+func (m *Manager) cacheMetricsFor(key cacheMetricKey, event caches.CacheOpEvent) operationMetricSeries {
+	var scratch [cacheMetricKeyBufferSize]byte
+	if cached, ok := m.cacheSeries.Load(string(key.appendTo(scratch[:0]))); ok {
+		return cached.(operationMetricSeries)
+	}
+	return m.resolveCacheMetrics(key, event)
+}
+
+// resolveCacheMetrics stores only canonical keys so input variants share the same instruments.
+func (m *Manager) resolveCacheMetrics(key cacheMetricKey, event caches.CacheOpEvent) operationMetricSeries {
+	labels := key
+	labels.Name = cacheNameLabel(key.Name)
+	labels.Driver = cacheDriverLabel(key.Driver)
+	labels.Operation = cacheOperationLabel(key.Operation)
 	labels.HitLabel = cacheHitLabel(labels.Operation, event.Hit, event.Err)
-	return labels
+	if labels != key {
+		var scratch [cacheMetricKeyBufferSize]byte
+		if cached, ok := m.cacheSeries.Load(string(labels.appendTo(scratch[:0]))); ok {
+			return cached.(operationMetricSeries)
+		}
+	}
+	category := cacheCategoryLabel(labels.Operation)
+	series := operationMetricSeries{
+		operations: m.cacheOperations.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, category, labels.Status, labels.HitLabel),
+	}
+	if event.Duration <= 0 {
+		return series
+	}
+	series.latency = m.cacheOperationLatency.WithLabelValues(labels.Source, labels.Name, labels.Driver, labels.Operation, category)
+	var scratch [cacheMetricKeyBufferSize]byte
+	cached, _ := m.cacheSeries.LoadOrStore(string(labels.appendTo(scratch[:0])), series)
+	return cached.(operationMetricSeries)
+}
+
+// newCacheMetricKey describes the operation metadata supplied by the cache observer.
+func newCacheMetricKey(source string, event caches.CacheOpEvent) cacheMetricKey {
+	return cacheMetricKey{
+		Source:    source,
+		Name:      event.Name,
+		Driver:    string(event.Driver),
+		Operation: event.Operation,
+		Status:    cacheStatusLabel(event.Err),
+		HitLabel:  cacheHitLabel(event.Operation, event.Hit, event.Err),
+	}
+}
+
+// cacheReadOperationCount bounds the per-store lookup table to hit-labeled operations.
+const cacheReadOperationCount = 7
+
+// cacheStoreMetrics retains lazily resolved series for successful reads on one configured store.
+// Each slot represents one operation, source, and hit state.
+type cacheStoreMetrics struct {
+	manager *Manager
+	name    string
+	driver  cachecore.Driver
+	reads   [cacheReadOperationCount][metricSourceSlotCount][2]atomic.Pointer[operationMetricSeries]
+}
+
+// BindCacheMetrics prepares a cache observer with the store and driver labels fixed at setup.
+func (m *Manager) BindCacheMetrics(name string, driver cachecore.Driver) cache.ObserverFunc {
+	if !m.CacheEnabled() {
+		return func(context.Context, cache.CacheOpEvent) {}
+	}
+	store := &cacheStoreMetrics{manager: m, name: name, driver: driver}
+	return store.record
+}
+
+// record finds the warmed series for common reads without assembling a label key.
+func (store *cacheStoreMetrics) record(ctx context.Context, event cache.CacheOpEvent) {
+	if event.Err != nil || event.Driver != store.driver {
+		store.manager.RecordCacheOperation(ctx, caches.CacheOpEvent{Name: store.name, CacheOpEvent: event})
+		return
+	}
+	operation := cacheReadOperationIndex(event.Operation)
+	if operation < 0 {
+		store.manager.RecordCacheOperation(ctx, caches.CacheOpEvent{Name: store.name, CacheOpEvent: event})
+		return
+	}
+	source := runtime.SourceFromContext(ctx)
+	index := metricSourceSlot(source)
+	if index < 0 {
+		store.manager.recordCacheOperation(boundedMetricSourceLabel(source), caches.CacheOpEvent{Name: store.name, CacheOpEvent: event})
+		return
+	}
+	var hit int
+	if event.Hit {
+		hit = 1
+	}
+	slot := &store.reads[operation][index][hit]
+	series := slot.Load()
+	if series == nil {
+		store.recordFirst(source, event, slot)
+		return
+	}
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
+	}
+}
+
+// recordFirst publishes a warmed handle after the corresponding histogram exists.
+func (store *cacheStoreMetrics) recordFirst(source runtime.Source, event cache.CacheOpEvent, slot *atomic.Pointer[operationMetricSeries]) {
+	operation := caches.CacheOpEvent{Name: store.name, CacheOpEvent: event}
+	key := newCacheMetricKey(boundedMetricSourceLabel(source), operation)
+	series := store.manager.cacheMetricsFor(key, operation)
+	series.operations.Inc()
+	if event.Duration > 0 {
+		series.latency.ObserveDuration(event.Duration)
+		slot.CompareAndSwap(nil, &series)
+	}
+}
+
+// cacheReadOperationIndex assigns distinct slots to operations that expose a hit or miss.
+func cacheReadOperationIndex(operation string) int {
+	switch operation {
+	case "get":
+		return 0
+	case "get_string":
+		return 1
+	case "get_bytes":
+		return 2
+	case "get_json":
+		return 3
+	case "pull":
+		return 4
+	case "remember":
+		return 5
+	case "remember_json":
+		return 6
+	default:
+		return -1
+	}
 }
 
 // cacheNameLabel supplies a stable label for the default Cache store.
@@ -64,7 +207,7 @@ func cacheNameLabel(name string) string {
 
 // cacheDriverLabel normalizes absent Cache drivers without introducing an empty label.
 func cacheDriverLabel(driver string) string {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = strings.TrimSpace(strings.ToLower(driver))
 	if driver == "" {
 		return "unknown"
 	}
@@ -73,7 +216,7 @@ func cacheDriverLabel(driver string) string {
 
 // cacheOperationLabel normalizes absent Cache operation names into a bounded fallback.
 func cacheOperationLabel(operation string) string {
-	operation = str.Of(operation).ToLower().Trim().String()
+	operation = strings.TrimSpace(strings.ToLower(operation))
 	if operation == "" {
 		return "other"
 	}
@@ -149,16 +292,11 @@ func cacheDurationBounds() []time.Duration {
 
 // cacheHitLabel emits hit state only for Cache operations where the distinction is meaningful.
 func cacheHitLabel(operation string, hit bool, err error) string {
-	if err != nil {
+	if err != nil || cacheReadOperationIndex(operation) < 0 {
 		return "na"
 	}
-	switch operation {
-	case "get", "get_bytes", "get_string", "get_json", "pull", "remember", "remember_json":
-		if hit {
-			return "hit"
-		}
-		return "miss"
-	default:
-		return "na"
+	if hit {
+		return "hit"
 	}
+	return "miss"
 }

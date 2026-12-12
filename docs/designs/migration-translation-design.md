@@ -1,5 +1,7 @@
 # Migration Translation Design
 
+Historical proposal. The framework implements the [Go migration editor](../../templates/internal/resources/database/README.md#migrations).
+
 ## Purpose
 
 GoForj should make multi-dialect database support practical without pretending that databases are identical.

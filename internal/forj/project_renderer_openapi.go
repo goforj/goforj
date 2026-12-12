@@ -9,7 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
 )
 
 // renderOpenAPI limits an upgrade to documentation handlers, their tests, and the existing server registration.
@@ -67,6 +68,18 @@ func renderOpenAPI(root string) error {
 			return err
 		}
 	}
+	renderer := ProjectRenderer{workspace: workspace, config: config, stats: &renderStats{}}
+	apps := workspace.runtimeApps(config)
+	for _, app := range apps {
+		if _, err := renderer.appOpenAPIEmbed(app); err != nil {
+			return err
+		}
+	}
+	for _, app := range apps {
+		if err := renderer.renderAppOpenAPI(app); err != nil {
+			return err
+		}
+	}
 	for index, path := range paths {
 		existing, err := workspace.readFile(path)
 		if err != nil && !os.IsNotExist(err) {
@@ -85,6 +98,55 @@ func renderOpenAPI(root string) error {
 		}
 	}
 	return nil
+}
+
+// appOpenAPIEmbed checks that enabling the document will not claim files already owned by the App.
+func (p *ProjectRenderer) appOpenAPIEmbed(app project.App) (projectlayout.OpenAPIEmbed, error) {
+	embed, err := projectlayout.InspectOpenAPIEmbed(p.workspace.path(), app)
+	if err != nil {
+		return embed, p.workspace.logicalError(err)
+	}
+	if appRenderComponents(p.config, app).WebAPI && !embed.Generated && (embed.HasDeclaration || embed.HasDocument) {
+		return embed, fmt.Errorf("OpenAPI embed destination in %s is already in use", filepath.Dir(embed.Declaration))
+	}
+	return embed, nil
+}
+
+// renderAppOpenAPI keeps the compiler input beside the entrypoint so each binary embeds only its own routes.
+func (p *ProjectRenderer) renderAppOpenAPI(app project.App) error {
+	embed, err := p.appOpenAPIEmbed(app)
+	if err != nil {
+		return err
+	}
+	if !appRenderComponents(p.config, app).WebAPI {
+		if embed.Generated {
+			for _, path := range []string{embed.Document, embed.Declaration} {
+				if _, err := p.workspace.removeFileIfExists(path); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := p.renderTemplateFileAtomically(embed.Declaration, "cmd/app/openapi_gen.go.tmpl", struct{ GoModuleName string }{p.config.GoModuleName}); err != nil {
+		return err
+	}
+	if p.inspection != nil {
+		p.inspection.record(embed.Document, "", "app-derived", 0o644)
+	}
+	if embed.HasDocument {
+		return nil
+	}
+	// A concurrent API build may have filled the document since inspection. Seed only a missing file.
+	file, err := os.OpenFile(p.workspace.path(embed.Document), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if os.IsExist(err) {
+		return nil
+	}
+	if err != nil {
+		return p.workspace.logicalError(err)
+	}
+	p.stats.recordCreated(embed.Document)
+	return p.workspace.logicalError(file.Close())
 }
 
 // validateOpenAPIUpgradePaths prevents a scoped upgrade from following generated-file symlinks or replacing unrelated directories.

@@ -13,22 +13,32 @@ prepare:
     - id: add-users-migration
       title: Add the seeded users table
       write:
-        path: migrations/2026_08_16_000001_users.sqlite.up.sql
-        language: sql
+        path: migrations/app/default/2026_08_16_000001_users.go
+        language: go
         content: |
-          CREATE TABLE users (
-              id INTEGER PRIMARY KEY,
-              email TEXT NOT NULL,
-              display_name TEXT NOT NULL,
-              created_at DATETIME NOT NULL
-          );
-    - id: add-users-rollback
-      title: Add the users rollback
-      write:
-        path: migrations/2026_08_16_000001_users.sqlite.down.sql
-        language: sql
-        content: |
-          DROP TABLE users;
+          // Package migrations contains the schema changes compiled into this App.
+          package migrations
+
+          import "goforj.dev/schema"
+
+          // init includes this migration in its connection stream.
+          func init() { Migrations.Add(CreateUsers{}) }
+
+          // CreateUsers defines both directions of the migration.
+          type CreateUsers struct{}
+
+          // Up applies the schema change.
+          func (CreateUsers) Up(s *schema.Editor) {
+              s.CreateTable("users", schema.ID("id"), schema.Text("email"), schema.Text("display_name"), schema.Timestamp("created_at"))
+          }
+
+          // Down reverses the schema change.
+          func (CreateUsers) Down(s *schema.Editor) {
+              s.DropTable("users")
+          }
+    - id: register-migration
+      title: Link the migration stream
+      command: [forj, render]
     - id: migrate-users-table
       title: Create the users table
       command: [forj, migrate]

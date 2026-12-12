@@ -6,11 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/goforj/internal/projectlayout"
-	"github.com/goforj/goforj/internal/resourceenv"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/internal/resourceenv"
+	"goforj.dev/project"
 )
 
 // newProjectResourcePreparation is the single owner-reconciled resource contract handed from Path to rendering.
@@ -170,7 +170,7 @@ func readNewProjectLegacyQueueDriver(targetPath string) (string, bool, error) {
 	if !config.Render.HasLegacyQueueDriver() {
 		return "", false, nil
 	}
-	return str.Of(config.Render.LegacyQueueDriver()).Trim().ToLower().String(), true, nil
+	return str.Of(config.Render.LegacyQueueDriver()).TrimSpace().ToLower().String(), true, nil
 }
 
 // completeNewProjectTargetResourceSeed uses legacy Queue state only when the explicit proposal omitted that resource.

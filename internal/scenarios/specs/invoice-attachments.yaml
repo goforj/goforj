@@ -40,8 +40,8 @@ steps:
                 "fmt"
                 "path"
 
-                "example.com/invoiceeval/internal/storages"
-                "github.com/goforj/storage"
+                "example.com/invoiceeval/internal/resources/storages"
+                "goforj.dev/storage"
         )
 
         // ErrAttachmentInputInvalid rejects paths that cannot identify one invoice attachment.
@@ -105,7 +105,7 @@ steps:
                 "path/filepath"
                 "testing"
 
-                "example.com/invoiceeval/internal/storages"
+                "example.com/invoiceeval/internal/resources/storages"
         )
 
         // TestAttachmentServiceStoreAndRead proves application paths remain stable across storage drivers.

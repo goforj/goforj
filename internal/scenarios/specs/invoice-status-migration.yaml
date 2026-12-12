@@ -1,7 +1,7 @@
 schema_version: 2
 id: invoice-status-migration
 title: Invoice Status Migration
-description: Add an invoice status column through a default-connection migration pair.
+description: Add an invoice status column through a reversible default-connection migration.
 app:
   module_name: example.com/migrationeval
   doc_module_name: your/module
@@ -15,15 +15,32 @@ steps:
   - id: add-invoice-status-column
     title: Add the invoice status column
     write:
-      path: migrations/2026_01_01_000000_add_status_to_invoices.up.sql
+      path: migrations/app/default/2026_01_01_000000_add_status_to_invoices.go
+      language: go
       content: |
-        ALTER TABLE invoices ADD COLUMN status TEXT NOT NULL DEFAULT 'open';
-  - id: remove-invoice-status-column
-    title: Remove the invoice status column
-    write:
-      path: migrations/2026_01_01_000000_add_status_to_invoices.down.sql
-      content: |
-        ALTER TABLE invoices DROP COLUMN status;
+        // Package migrations contains the schema changes compiled into this App.
+        package migrations
+
+        import "goforj.dev/schema"
+
+        // init includes this migration in its connection stream.
+        func init() { Migrations.Add(AddStatusToInvoices{}) }
+
+        // AddStatusToInvoices defines both directions of the migration.
+        type AddStatusToInvoices struct{}
+
+        // Up applies the schema change.
+        func (AddStatusToInvoices) Up(s *schema.Editor) {
+            s.AddColumn("invoices", schema.Text("status").Default("open"))
+        }
+
+        // Down reverses the schema change.
+        func (AddStatusToInvoices) Down(s *schema.Editor) {
+            s.DropColumn("invoices", "status")
+        }
+  - id: register-migration
+    title: Link the migration stream
+    command: [forj, render]
 checks:
   - command: [forj, build]
   - command: [go, test, ./...]

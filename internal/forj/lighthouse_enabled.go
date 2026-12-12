@@ -1,6 +1,6 @@
 package forj
 
-import "github.com/goforj/env/v2"
+import "goforj.dev/env/v2"
 
 // Enabled returns true if the lighthouse features are enabled.
 func Enabled() bool {

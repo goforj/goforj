@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
 )
 
 // TestSyncLegacyJobHandlerRegistrationMigratesGeneratedJobConstructors verifies old make:job providers regain the handler wiring their generated contract requires.
@@ -38,7 +38,7 @@ var appJobSet = wire.NewSet(
 	}
 	text := string(formatted)
 	for _, want := range []string{
-		`"example.com/app/internal/queues"`,
+		`"example.com/app/internal/resources/queues"`,
 		"registerJobHandlers,",
 		"importsProcessOCRJob *imports.ProcessOCRJob,",
 		"jobsExampleHelloJob *jobs.ExampleHelloJob,",
@@ -71,7 +71,7 @@ func TestSyncLegacyJobHandlerRegistrationPreservesQueueImportAliases(t *testing.
 
 import (
 	"example.com/app/internal/jobs"
-	queueRuntime "example.com/app/internal/queues"
+	queueRuntime "example.com/app/internal/resources/queues"
 	"github.com/goforj/wire"
 )
 

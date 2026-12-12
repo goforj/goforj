@@ -4,8 +4,8 @@ import (
 	"encoding/json"
 	"sort"
 
-	"github.com/goforj/goforj/internal/projectupgrade"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/projectupgrade"
+	"goforj.dev/project"
 )
 
 // frameworkAppInputs fixes the renderer protocol's supported input shape independently of evolving project configuration structs.
@@ -21,6 +21,7 @@ type frameworkRenderInputs struct {
 	Contract       int                           `json:"contract"`
 	ProjectName    string                        `json:"project_name"`
 	ModuleName     string                        `json:"module_name"`
+	ResourceLayout project.ResourceLayout        `json:"resource_layout,omitempty"`
 	Defaults       frameworkAppInputs            `json:"defaults"`
 	Apps           map[string]frameworkAppInputs `json:"apps"`
 	DiscoveredApps []string                      `json:"discovered_apps"`
@@ -49,7 +50,8 @@ func frameworkInputSelection(components project.Components, starter project.Star
 // frameworkInputsDigest hashes input contract v2, keeping unrelated config, provenance, and owner settings outside cross-renderer equality.
 func frameworkInputsDigest(config *frameworkRenderIntent) (string, error) {
 	inputs := frameworkRenderInputs{Contract: 2, ProjectName: config.ProjectName, ModuleName: config.GoModuleName,
-		Defaults: frameworkInputSelection(config.Render.Components, config.Render.StarterKit, config.Render.StarterKitOptions, config.Render.HelpFormat), Apps: map[string]frameworkAppInputs{}}
+		ResourceLayout: config.ResourceLayout,
+		Defaults:       frameworkInputSelection(config.Render.Components, config.Render.StarterKit, config.Render.StarterKitOptions, config.Render.HelpFormat), Apps: map[string]frameworkAppInputs{}}
 	inputs.DiscoveredApps = append([]string{}, config.DiscoveredApps...)
 	sort.Strings(inputs.DiscoveredApps)
 	for name, app := range config.Apps {

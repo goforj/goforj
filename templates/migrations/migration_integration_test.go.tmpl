@@ -5,18 +5,17 @@ package migrations
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
 
-	"github.com/goforj/env/v2"
-	"github.com/goforj/str/v2"
+	"goforj.dev/env/v2"
+	"goforj.dev/str/v3"
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
-	"{{.GoModuleName}}/internal/database"
+	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Metrics }}
@@ -30,7 +29,7 @@ func TestMigrationsMultipleConnectionsIntegration(t *testing.T) {
 		t.Fatalf("load env: %v", err)
 	}
 
-	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
+	driver := str.Of(env.Get("DB_DRIVER", "")).TrimSpace().ToLower().String()
 	if driver == "" {
 		t.Skip("db driver not configured")
 	}
@@ -39,10 +38,9 @@ func TestMigrationsMultipleConnectionsIntegration(t *testing.T) {
 		t.Fatalf("configure analytics connection: %v", err)
 	}
 
-	dir := t.TempDir()
-	writeSQL(t, dir, "2026_01_01_default", "CREATE TABLE default_table (id INTEGER);", "DROP TABLE default_table;")
-	writeSQL(t, filepath.Join(dir, "analytics"), "2026_01_02_analytics", "CREATE TABLE analytics_table (id INTEGER);", "DROP TABLE analytics_table;")
-	setMigrationFS(t, dir)
+	useTestCatalog(t)
+	addTestMigration("app/default", "2026_01_01_000000_default.go", testMigration{"CREATE TABLE default_table (id INTEGER);", "DROP TABLE default_table;"})
+	addTestMigration("app/analytics", "2026_01_02_000000_analytics.go", testMigration{"CREATE TABLE analytics_table (id INTEGER);", "DROP TABLE analytics_table;"})
 
 	conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil))
 	log := logger.NewSilentLogger()
@@ -50,14 +48,14 @@ func TestMigrationsMultipleConnectionsIntegration(t *testing.T) {
 	runMigrate(t, log, conns, "default")
 	runMigrate(t, log, conns, "analytics")
 
-	assertMigrationNames(t, conns, "default", []string{"2026_01_01_default"})
-	assertMigrationNames(t, conns, "analytics", []string{"2026_01_02_analytics"})
+	assertMigrationNames(t, conns, "default", []string{"2026_01_01_000000_default"})
+	assertMigrationNames(t, conns, "analytics", []string{"2026_01_02_000000_analytics"})
 
 	runMigrate(t, log, conns, "default")
 	runMigrate(t, log, conns, "analytics")
 
-	assertMigrationNames(t, conns, "default", []string{"2026_01_01_default"})
-	assertMigrationNames(t, conns, "analytics", []string{"2026_01_02_analytics"})
+	assertMigrationNames(t, conns, "default", []string{"2026_01_01_000000_default"})
+	assertMigrationNames(t, conns, "analytics", []string{"2026_01_02_000000_analytics"})
 }
 
 func TestMigrationRollbackAcrossConnectionsIntegration(t *testing.T) {
@@ -65,7 +63,7 @@ func TestMigrationRollbackAcrossConnectionsIntegration(t *testing.T) {
 	if err := env.Load(); err != nil {
 		t.Fatalf("load env: %v", err)
 	}
-	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
+	driver := str.Of(env.Get("DB_DRIVER", "")).TrimSpace().ToLower().String()
 	if driver == "" {
 		t.Skip("db driver not configured")
 	}
@@ -73,10 +71,9 @@ func TestMigrationRollbackAcrossConnectionsIntegration(t *testing.T) {
 		t.Fatalf("configure analytics connection: %v", err)
 	}
 
-	dir := t.TempDir()
-	writeSQL(t, dir, "2026_01_05_default", "CREATE TABLE default_rollback (id INTEGER);", "DROP TABLE default_rollback;")
-	writeSQL(t, filepath.Join(dir, "analytics"), "2026_01_06_analytics", "CREATE TABLE analytics_rollback (id INTEGER);", "DROP TABLE analytics_rollback;")
-	setMigrationFS(t, dir)
+	useTestCatalog(t)
+	addTestMigration("app/default", "2026_01_05_000000_default.go", testMigration{"CREATE TABLE default_rollback (id INTEGER);", "DROP TABLE default_rollback;"})
+	addTestMigration("app/analytics", "2026_01_06_000000_analytics.go", testMigration{"CREATE TABLE analytics_rollback (id INTEGER);", "DROP TABLE analytics_rollback;"})
 
 	conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil))
 	log := logger.NewSilentLogger()
@@ -91,14 +88,13 @@ func TestMigrationRollbackAcrossConnectionsIntegration(t *testing.T) {
 		t.Fatalf("rollback analytics failed: %v", err)
 	}
 
-	assertMigrationNames(t, conns, "default", []string{"2026_01_05_default"})
+	assertMigrationNames(t, conns, "default", []string{"2026_01_05_000000_default"})
 	assertMigrationNames(t, conns, "analytics", []string{})
 
 	dbConn, err := conns.Default()
 	if err != nil {
 		t.Fatalf("default connection failed: %v", err)
 	}
-	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
 	if err := assertTableExists(dbConn, driver, "default_rollback"); err != nil {
 		t.Fatalf("default migration table missing after rollback: %v", err)
 	}
@@ -109,18 +105,17 @@ func TestDriverSpecificMigrationIntegration(t *testing.T) {
 	if err := env.Load(); err != nil {
 		t.Fatalf("load env: %v", err)
 	}
-	driver := str.Of(env.Get("DB_DRIVER", "")).Trim().ToLower().String()
+	driver := str.Of(env.Get("DB_DRIVER", "")).TrimSpace().ToLower().String()
 	if driver == "" {
 		t.Skip("db driver not configured")
 	}
 
-	dir := t.TempDir()
+	useTestCatalog(t)
 	sql := driverSpecificSQL(driver)
 	if sql == "" {
 		t.Skip("unsupported driver: " + driver)
 	}
-	writeSQL(t, dir, "2026_01_07_driver_feature", sql, "DROP TABLE driver_feature;")
-	setMigrationFS(t, dir)
+	addTestMigration("app/default", "2026_01_07_000000_driver_feature.go", testMigration{sql, "DROP TABLE driver_feature;"})
 
 	conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil))
 	log := logger.NewSilentLogger()
@@ -135,103 +130,14 @@ func TestDriverSpecificMigrationIntegration(t *testing.T) {
 	}
 }
 
-func TestMakeMigrationRespectsConnectionFlag(t *testing.T) {
-	dir := t.TempDir()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatalf("chdir: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(wd)
-	})
-
-	defaultUps, defaultDowns := makeMigration(t, "AddUsers", "default")
-	analyticsUps, analyticsDowns := makeMigration(t, "AddEvents", "analytics")
-
-	if len(defaultUps) == 0 {
-		t.Fatal("expected default migration files")
-	}
-	if len(analyticsUps) == 0 {
-		t.Fatal("expected analytics migration files")
-	}
-	for i := range defaultUps {
-		if !strings.HasPrefix(defaultUps[i], filepath.Join("migrations")+string(os.PathSeparator)) {
-			t.Fatalf("expected default migration under migrations, got %s", defaultUps[i])
-		}
-		assertSQLFiles(t, defaultUps[i], defaultDowns[i])
-	}
-	for i := range analyticsUps {
-		if !strings.HasPrefix(analyticsUps[i], filepath.Join("migrations", "analytics")+string(os.PathSeparator)) {
-			t.Fatalf("expected analytics migration under migrations/analytics, got %s", analyticsUps[i])
-		}
-		assertSQLFiles(t, analyticsUps[i], analyticsDowns[i])
-	}
-}
-
-func TestMakeMigrationSupportedDriversIntegration(t *testing.T) {
-	dir := t.TempDir()
-	wd, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	if err := os.Chdir(dir); err != nil {
-		t.Fatalf("chdir: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chdir(wd)
-	})
-
-	t.Run("uses DB_SUPPORTED_DRIVERS", func(t *testing.T) {
-		ups, downs := makeMigrationWithEnv(t, "AddDriverMatrix", "default", map[string]string{
-			"DB_SUPPORTED_DRIVERS": "sqlite,mysql",
-			"DB_DRIVER":            "postgres",
-		})
-
-		if len(ups) != 2 {
-			t.Fatalf("expected 2 driver-specific up migrations, got %d (%v)", len(ups), ups)
-		}
-		assertDriverFileSet(t, ups, "sqlite", "mysql")
-		assertMatchingDownFiles(t, ups, downs)
-	})
-
-	t.Run("falls back to DB_DRIVER", func(t *testing.T) {
-		ups, downs := makeMigrationWithEnv(t, "AddDriverFallback", "default", map[string]string{
-			"DB_SUPPORTED_DRIVERS": "",
-			"DB_DRIVER":            "mysql",
-		})
-
-		if len(ups) != 1 {
-			t.Fatalf("expected 1 up migration, got %d (%v)", len(ups), ups)
-		}
-		assertMatchingDownFiles(t, ups, downs)
-		assertGenericMigrationFileSet(t, ups)
-	})
-
-	t.Run("normalizes aliases", func(t *testing.T) {
-		ups, downs := makeMigrationWithEnv(t, "AddDriverAlias", "default", map[string]string{
-			"DB_SUPPORTED_DRIVERS": "sqlite3,mariadb",
-			"DB_DRIVER":            "postgresql",
-		})
-
-		if len(ups) != 2 {
-			t.Fatalf("expected 2 normalized driver-specific up migrations, got %d (%v)", len(ups), ups)
-		}
-		assertDriverFileSet(t, ups, "sqlite", "mysql")
-		assertMatchingDownFiles(t, ups, downs)
-	})
-}
-
 func configureAnalyticsConnection(t *testing.T, driver string) error {
 	t.Helper()
 
-	host := str.Of(env.Get("DB_HOST", "")).Trim().String()
-	port := str.Of(env.Get("DB_PORT", "")).Trim().String()
-	user := str.Of(env.Get("DB_USERNAME", "")).Trim().String()
+	host := str.Of(env.Get("DB_HOST", "")).TrimSpace().String()
+	port := str.Of(env.Get("DB_PORT", "")).TrimSpace().String()
+	user := str.Of(env.Get("DB_USERNAME", "")).TrimSpace().String()
 	password := env.Get("DB_PASSWORD", "")
-	database := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	database := str.Of(env.Get("DB_DATABASE", "")).TrimSpace().String()
 	if host == "" || port == "" || user == "" || database == "" {
 		t.Skip("db env not configured")
 		return nil
@@ -292,7 +198,7 @@ func ensureMySQLDatabase(host, port, name string) error {
 }
 
 func ensurePostgresDatabase(host, port, user, pass, name string) error {
-	dbName := str.Of(env.Get("DB_DATABASE", "")).Trim().String()
+	dbName := str.Of(env.Get("DB_DATABASE", "")).TrimSpace().String()
 	if dbName == "" {
 		dbName = "postgres"
 	}
@@ -439,195 +345,5 @@ func assertTableExists(db *gorm.DB, driver, table string) error {
 		return nil
 	default:
 		return fmt.Errorf("unsupported driver: %s", driver)
-	}
-}
-
-func writeSQL(t *testing.T, dir, name, up, down string) {
-	t.Helper()
-
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		t.Fatalf("mkdir failed: %v", err)
-	}
-	upPath := filepath.Join(dir, name+".up.sql")
-	downPath := filepath.Join(dir, name+".down.sql")
-	if err := os.WriteFile(upPath, []byte(up), 0644); err != nil {
-		t.Fatalf("write up failed: %v", err)
-	}
-	if err := os.WriteFile(downPath, []byte(down), 0644); err != nil {
-		t.Fatalf("write down failed: %v", err)
-	}
-}
-
-func setMigrationFS(t *testing.T, dir string) {
-	t.Helper()
-
-	originalFS := migrationFS
-	t.Cleanup(func() {
-		migrationFS = originalFS
-		resetRegistry()
-	})
-	migrationFS = os.DirFS(dir)
-	resetRegistry()
-
-	if err := AutoRegisterMigrations(); err != nil {
-		t.Fatalf("AutoRegisterMigrations failed: %v", err)
-	}
-}
-
-func resetRegistry() {
-	registry = nil
-}
-
-func makeMigration(t *testing.T, name, connection string) ([]string, []string) {
-	return makeMigrationWithEnv(t, name, connection, nil)
-}
-
-func makeMigrationWithEnv(t *testing.T, name, connection string, envOverrides map[string]string) ([]string, []string) {
-	t.Helper()
-
-	name = strings.TrimSpace(name)
-	if name == "" {
-		t.Fatalf("migration name cannot be empty")
-	}
-	connName := str.Of(connection).Trim().ToLower().String()
-	if connName == "" {
-		connName = "default"
-	}
-
-	bin := os.Getenv("FORJ_BIN")
-	if bin == "" {
-		bin = "forj"
-	}
-	cmd := exec.Command(bin, "make:migration", name, "--connection", connName)
-	cmd.Env = withEnvOverrides(os.Environ(), envOverrides)
-	output, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("make:migration failed: %v\n%s", err, strings.TrimSpace(string(output)))
-	}
-
-	migrationsDir := filepath.Join("migrations")
-	if connName != "default" {
-		migrationsDir = filepath.Join(migrationsDir, connName)
-	}
-	snake := str.Of(name).Snake().String()
-	matches, err := filepath.Glob(filepath.Join(migrationsDir, "*_"+snake+".*.up.sql"))
-	if err != nil {
-		t.Fatalf("glob migration: %v", err)
-	}
-	if len(matches) == 0 {
-		t.Fatalf("expected migration for %s in %s", name, migrationsDir)
-	}
-	sort.Strings(matches)
-	downs := make([]string, 0, len(matches))
-	for _, upPath := range matches {
-		downs = append(downs, strings.TrimSuffix(upPath, ".up.sql")+".down.sql")
-	}
-	return matches, downs
-}
-
-func withEnvOverrides(base []string, overrides map[string]string) []string {
-	if len(overrides) == 0 {
-		return base
-	}
-	current := make(map[string]string, len(base))
-	for _, pair := range base {
-		parts := strings.SplitN(pair, "=", 2)
-		key := parts[0]
-		value := ""
-		if len(parts) == 2 {
-			value = parts[1]
-		}
-		current[key] = value
-	}
-	for k, v := range overrides {
-		current[k] = v
-	}
-	env := make([]string, 0, len(current))
-	for k, v := range current {
-		env = append(env, k+"="+v)
-	}
-	sort.Strings(env)
-	return env
-}
-
-func assertDriverFileSet(t *testing.T, paths []string, drivers ...string) {
-	t.Helper()
-	want := make(map[string]struct{}, len(drivers))
-	for _, driver := range drivers {
-		want[driver] = struct{}{}
-	}
-	got := make(map[string]struct{}, len(paths))
-	for _, p := range paths {
-		driver := migrationDriverFromPath(p)
-		if driver == "" {
-			t.Fatalf("expected driver-specific migration path, got %s", p)
-		}
-		got[driver] = struct{}{}
-	}
-	if len(got) != len(want) {
-		t.Fatalf("unexpected driver set: got %v want %v", mapKeys(got), mapKeys(want))
-	}
-	for driver := range want {
-		if _, ok := got[driver]; !ok {
-			t.Fatalf("missing expected driver %q in %v", driver, mapKeys(got))
-		}
-	}
-}
-
-func assertGenericMigrationFileSet(t *testing.T, paths []string) {
-	t.Helper()
-	for _, p := range paths {
-		if migrationDriverFromPath(p) != "" {
-			t.Fatalf("expected generic migration path without driver suffix, got %s", p)
-		}
-	}
-}
-
-func assertMatchingDownFiles(t *testing.T, ups, downs []string) {
-	t.Helper()
-	if len(ups) != len(downs) {
-		t.Fatalf("mismatched up/down file count: up=%d down=%d", len(ups), len(downs))
-	}
-	for i := range ups {
-		assertSQLFiles(t, ups[i], downs[i])
-	}
-}
-
-func migrationDriverFromPath(path string) string {
-	base := filepath.Base(path)
-	if !strings.HasSuffix(base, ".up.sql") {
-		return ""
-	}
-	trimmed := strings.TrimSuffix(base, ".up.sql")
-	parts := strings.Split(trimmed, ".")
-	if len(parts) < 2 {
-		return ""
-	}
-	driver := parts[len(parts)-1]
-	switch driver {
-	case "mysql", "postgres", "sqlite":
-		return driver
-	default:
-		return ""
-	}
-}
-
-func mapKeys(m map[string]struct{}) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
-func assertSQLFiles(t *testing.T, upPath, downPath string) {
-	t.Helper()
-
-	if _, err := os.Stat(upPath); err != nil {
-		t.Fatalf("expected up migration at %s: %v", upPath, err)
-	}
-	if _, err := os.Stat(downPath); err != nil {
-		t.Fatalf("expected down migration at %s: %v", downPath, err)
 	}
 }

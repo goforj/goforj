@@ -12,10 +12,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/str/v2"
 	"github.com/gorilla/websocket"
+	"goforj.dev/console"
+	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 // devwatchLine represents a watcher output line.
@@ -59,12 +59,12 @@ func newDevwatchStreamerFromEnv() *devwatchStreamer {
 		console.Debugf("devwatch disabled: LIGHTHOUSE_ENABLED is false")
 		return nil
 	}
-	token := str.Of(resolveLighthouseSecret(nil)).Trim().String()
+	token := str.Of(resolveLighthouseSecret(nil)).TrimSpace().String()
 	if token == "" {
 		console.Debugf("devwatch disabled: LIGHTHOUSE_SECRET is empty")
 		return nil
 	}
-	rawURL := str.Of(getEnv("LIGHTHOUSE_URL")).Trim().String()
+	rawURL := str.Of(getEnv("LIGHTHOUSE_URL")).TrimSpace().String()
 	if rawURL == "" {
 		rawURL = "ws://localhost:3000/lighthouse/ws/devwatch"
 	}
@@ -83,7 +83,7 @@ func resolveLighthouseSecret(env map[string]string) string {
 
 // newDevwatchStreamer centralizes new devwatch streamer behavior so callers follow the same contract.
 func newDevwatchStreamer(rawURL string, token string) *devwatchStreamer {
-	token = str.Of(token).Trim().String()
+	token = str.Of(token).TrimSpace().String()
 	if token == "" {
 		console.Debugf("devwatch disabled: token is empty")
 		return nil
@@ -554,6 +554,7 @@ type devwatchWriter struct {
 	showAppColumn         bool
 	lifecycle             *devwatchLifecycleState
 	onTrigger             func()
+	onLine                func(string)
 	skipBlankAfterTrigger bool
 	buf                   bytes.Buffer
 	streamer              *devwatchStreamer
@@ -581,7 +582,7 @@ type devwatchLifecycleState struct {
 func newDevwatchLifecycleState(startupExpected int, restartWatches []string) *devwatchLifecycleState {
 	restartExpected := make(map[string]struct{}, len(restartWatches))
 	for _, watch := range restartWatches {
-		if watch = str.Of(watch).Trim().String(); watch != "" {
+		if watch = str.Of(watch).TrimSpace().String(); watch != "" {
 			restartExpected[watch] = struct{}{}
 		}
 	}
@@ -675,7 +676,7 @@ func (s *devwatchLifecycleState) noteRestartTrigger(watcher string) string {
 func legacyRestartExpected(watches []string) map[string]struct{} {
 	expected := make(map[string]struct{}, len(watches))
 	for _, watch := range watches {
-		if watch = str.Of(watch).Trim().String(); watch != "" {
+		if watch = str.Of(watch).TrimSpace().String(); watch != "" {
 			expected[watch] = struct{}{}
 		}
 	}
@@ -748,6 +749,9 @@ func (w *devwatchWriter) Write(p []byte) (int, error) {
 		w.buf.Next(idx + 1)
 		timestamp := time.Now()
 		rawLine := finalDevwatchTerminalFrame(string(line))
+		if w.onLine != nil {
+			w.onLine(rawLine)
+		}
 		if w.skipBlankAfterTrigger {
 			w.skipBlankAfterTrigger = false
 			if rawLine == "" {
@@ -849,7 +853,7 @@ func finalDevwatchTerminalFrame(line string) string {
 
 // decorateDevAppLogAppColumn adds a dev-only app column to timestamped runtime log lines.
 func decorateDevAppLogAppColumn(line string, appName string, width int, enabled bool) string {
-	appName = str.Of(appName).Trim().String()
+	appName = str.Of(appName).TrimSpace().String()
 	if !enabled || appName == "" || width <= 0 {
 		return line
 	}
@@ -952,10 +956,10 @@ func handleBuildProgressLine(out io.Writer, watcher string, line string) bool {
 		return false
 	}
 	line = line[markerIndex:]
-	payload := str.Of(line).TrimPrefix(buildProgressMarker).Trim().String()
+	payload := str.Of(line).TrimPrefix(buildProgressMarker).TrimSpace().String()
 	switch {
 	case strings.HasPrefix(payload, "step "):
-		parts := strings.Fields(str.Of(payload).TrimPrefix("step ").Trim().String())
+		parts := strings.Fields(str.Of(payload).TrimPrefix("step ").TrimSpace().String())
 		if len(parts) < 2 {
 			return true
 		}
@@ -978,7 +982,7 @@ func normalizeDevwatchProtocolLine(line string) string {
 	if index := strings.LastIndex(line, "\r"); index >= 0 {
 		line = line[index+1:]
 	}
-	return str.Of(line).Trim().String()
+	return str.Of(line).TrimSpace().String()
 }
 
 // formatBuildProgressStatus keeps the format build progress status representation consistent.
@@ -990,7 +994,7 @@ func formatBuildProgressStatus(stepNumber string, stepName string) string {
 
 // isRuntimeShutdownLine centralizes the is runtime shutdown line decision for its callers.
 func isRuntimeShutdownLine(line string) bool {
-	line = str.Of(strings.ReplaceAll(line, "\r", "")).Trim().String()
+	line = str.Of(strings.ReplaceAll(line, "\r", "")).TrimSpace().String()
 	if line == "" {
 		return false
 	}
@@ -1051,7 +1055,7 @@ func readDotEnvValue(key string) (string, bool) {
 		return "", false
 	}
 	for _, line := range strings.Split(string(data), "\n") {
-		trimmed := str.Of(line).Trim().String()
+		trimmed := str.Of(line).TrimSpace().String()
 		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
 			continue
 		}
@@ -1059,10 +1063,10 @@ func readDotEnvValue(key string) (string, bool) {
 		if !ok {
 			continue
 		}
-		if str.Of(name).Trim().String() != key {
+		if str.Of(name).TrimSpace().String() != key {
 			continue
 		}
-		return str.Of(value).Trim().TrimChars(`"`).String(), true
+		return str.Of(value).TrimSpace().Trim(`"`).String(), true
 	}
 	return "", false
 }

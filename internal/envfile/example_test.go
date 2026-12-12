@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/envfile"
+	"goforj.dev/internal/envfile"
 )
 
 // TestRedactExampleRedactsSecrets verifies committed examples retain the resource contract without copying owner credentials.

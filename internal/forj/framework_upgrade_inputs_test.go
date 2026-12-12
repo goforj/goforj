@@ -7,7 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -147,11 +148,11 @@ func TestFrameworkInputDiscoveryTracksParticipation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/worker/main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/worker/main.go"))
 	if err := verifyFrameworkInputs(root, before); err == nil {
 		t.Fatal("accepted changed discovery for an explicitly configured App")
 	}
-	writeProjectRendererTestFile(t, filepath.Join(root, "cmd/inherited/main.go"), "package main\n")
+	testkit.WriteAppLauncher(t, filepath.Join(root, "cmd/inherited/main.go"))
 	intent, err = frameworkUpgradeConfig(root)
 	if err != nil {
 		t.Fatal(err)

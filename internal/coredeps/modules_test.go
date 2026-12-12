@@ -1,15 +1,17 @@
 package coredeps
 
 import (
+	"runtime/debug"
 	"slices"
 	"testing"
 
-	"github.com/goforj/goforj/project"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 // TestSyncCoreLibrariesIncludesStr verifies every rendered project receives the fluent helper used by shared templates.
 func TestSyncCoreLibrariesIncludesStr(t *testing.T) {
-	want := "github.com/goforj/str/v2@v2.0.1"
+	want := "goforj.dev/str/v3@v3.1.0"
 	for _, components := range []project.Components{
 		{},
 		{CLI: true},
@@ -25,6 +27,7 @@ func TestSyncCoreLibrariesIncludesStr(t *testing.T) {
 // TestSyncCoreLibrariesIncludesBaseModules verifies generated Apps pin every always-rendered GoForj dependency explicitly.
 func TestSyncCoreLibrariesIncludesBaseModules(t *testing.T) {
 	modules := []string{
+		"goforj.dev",
 		"google.golang.org/grpc", "github.com/andybalholm/brotli",
 		"go.opentelemetry.io/otel/log",
 		"go.opentelemetry.io/otel/sdk/log",
@@ -40,17 +43,16 @@ func TestSyncCoreLibrariesIncludesBaseModules(t *testing.T) {
 		"charm.land/bubbletea/v2",
 		"charm.land/lipgloss/v2",
 		"github.com/charmbracelet/x/cellbuf",
-		"github.com/goforj/console",
-		"github.com/goforj/metrics",
-		"github.com/goforj/httpclient",
+		"goforj.dev/console",
+		"goforj.dev/metrics",
+		"goforj.dev/httpclient",
 		"github.com/klauspost/compress",
-		"github.com/goforj/godump",
-		"github.com/goforj/web",
+		"goforj.dev/godump",
+		"goforj.dev/web",
 		"github.com/labstack/echo/v5",
-		"github.com/goforj/str/v2",
-		"github.com/goforj/scheduler/v2",
-		"github.com/goforj/env/v2",
-		"github.com/goforj/str",
+		"goforj.dev/str/v3",
+		"goforj.dev/scheduler/v2",
+		"goforj.dev/env/v2",
 		"github.com/goforj/null/v6",
 		"github.com/goforj/wire",
 		"github.com/gorilla/websocket",
@@ -76,7 +78,7 @@ func TestSyncCoreLibrariesGatesSchedulerModules(t *testing.T) {
 
 // TestSyncCoreLibrariesDeduplicatesSharedModules verifies capabilities sharing a module produce one go.mod selection.
 func TestSyncCoreLibrariesDeduplicatesSharedModules(t *testing.T) {
-	selection := "github.com/goforj/cache@" + MustVersionFor("github.com/goforj/cache")
+	selection := "goforj.dev/cache@" + MustVersionFor("goforj.dev/cache")
 	count := 0
 	for _, module := range SyncCoreLibraries(project.Components{Cache: true, Scheduler: true}) {
 		if module == selection {
@@ -119,63 +121,63 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		module  string
 		version string
 	}{
-		{module: "github.com/goforj/metrics", version: "v0.2.0"},
-		{module: "github.com/goforj/cache", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/cachecore", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/cachetest", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/driver/dynamocache", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/driver/memcachedcache", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/driver/mysqlcache", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/driver/natscache", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/driver/postgrescache", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/driver/rediscache", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/driver/sqlcore", version: "v0.6.0"},
-		{module: "github.com/goforj/cache/driver/sqlitecache", version: "v0.6.0"},
-		{module: "github.com/goforj/console", version: "v0.2.0"},
-		{module: "github.com/goforj/mail", version: "v0.3.1"},
-		{module: "github.com/goforj/mail/mailses", version: "v0.3.1"},
-		{module: "github.com/goforj/execx", version: "v1.2.0"},
-		{module: "github.com/goforj/godump", version: "v1.10.0"},
-		{module: "github.com/goforj/httpclient", version: "v0.2.0"},
-		{module: "github.com/goforj/web", version: "v0.6.8-0.20261205041534-c01779ad035b"},
-		{module: "github.com/goforj/scheduler/v2", version: "v2.3.0"},
+		{module: "goforj.dev/metrics", version: "v0.3.0"},
+		{module: "goforj.dev/cache", version: "v0.7.0"},
+		{module: "goforj.dev/cache/cachecore", version: "v0.7.0"},
+		{module: "goforj.dev/cache/cachetest", version: "v0.7.0"},
+		{module: "goforj.dev/cache/driver/dynamocache", version: "v0.7.0"},
+		{module: "goforj.dev/cache/driver/memcachedcache", version: "v0.7.0"},
+		{module: "goforj.dev/cache/driver/mysqlcache", version: "v0.7.0"},
+		{module: "goforj.dev/cache/driver/natscache", version: "v0.7.0"},
+		{module: "goforj.dev/cache/driver/postgrescache", version: "v0.7.0"},
+		{module: "goforj.dev/cache/driver/rediscache", version: "v0.7.0"},
+		{module: "goforj.dev/cache/driver/sqlcore", version: "v0.7.0"},
+		{module: "goforj.dev/cache/driver/sqlitecache", version: "v0.7.0"},
+		{module: "goforj.dev/console", version: "v0.5.0"},
+		{module: "goforj.dev/mail", version: "v0.4.0"},
+		{module: "goforj.dev/mail/mailses", version: "v0.4.0"},
+		{module: "github.com/goforj/execx", version: "v1.2.2"},
+		{module: "goforj.dev/godump", version: "v1.11.0"},
+		{module: "goforj.dev/httpclient", version: "v0.4.0"},
+		{module: "goforj.dev/validation", version: "v0.5.0"},
+		{module: "goforj.dev/web", version: "v0.11.1"},
+		{module: "goforj.dev/scheduler/v2", version: "v2.4.1"},
 		{module: "github.com/goforj/null/v6", version: "v6.0.2"},
-		{module: "github.com/goforj/wire", version: "v1.3.1"},
-		{module: "github.com/goforj/events", version: "v0.3.0"},
-		{module: "github.com/goforj/events/eventscore", version: "v0.3.0"},
-		{module: "github.com/goforj/events/driver/gcppubsubevents", version: "v0.3.0"},
-		{module: "github.com/goforj/events/driver/kafkaevents", version: "v0.3.0"},
-		{module: "github.com/goforj/events/driver/natsevents", version: "v0.3.0"},
-		{module: "github.com/goforj/events/driver/natsjetstreamevents", version: "v0.3.0"},
-		{module: "github.com/goforj/events/driver/redisevents", version: "v0.3.0"},
-		{module: "github.com/goforj/events/driver/snsevents", version: "v0.3.0"},
-		{module: "github.com/goforj/events/eventsfake", version: "v0.3.0"},
-		{module: "github.com/goforj/events/eventstest", version: "v0.3.0"},
-		{module: "github.com/goforj/env/v2", version: "v2.6.1"},
-		{module: "github.com/goforj/str", version: "v1.3.0"},
-		{module: "github.com/goforj/str/v2", version: "v2.0.1"},
-		{module: "github.com/goforj/queue", version: "v0.4.1"},
-		{module: "github.com/goforj/queue/driver/mysqlqueue", version: "v0.4.1"},
-		{module: "github.com/goforj/queue/driver/natsqueue", version: "v0.4.1"},
-		{module: "github.com/goforj/queue/driver/postgresqueue", version: "v0.4.1"},
-		{module: "github.com/goforj/queue/driver/rabbitmqqueue", version: "v0.4.1"},
-		{module: "github.com/goforj/queue/driver/redisqueue", version: "v0.4.1"},
-		{module: "github.com/goforj/queue/driver/sqlitequeue", version: "v0.4.1"},
-		{module: "github.com/goforj/queue/driver/sqlqueuecore", version: "v0.4.1"},
-		{module: "github.com/goforj/queue/driver/sqsqueue", version: "v0.4.1"},
-		{module: "github.com/goforj/storage", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/storagecore", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/storagetest", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/driver/dropboxstorage", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/driver/ftpstorage", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/driver/gcsstorage", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/driver/localstorage", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/driver/memorystorage", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/driver/rclonestorage", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/driver/redisstorage", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/driver/s3storage", version: "v0.19.1"},
-		{module: "github.com/goforj/storage/driver/sftpstorage", version: "v0.19.1"},
-		{module: "github.com/goforj/crypt", version: "v1.2.0"},
+		{module: "github.com/goforj/wire", version: "v1.3.2"},
+		{module: "goforj.dev/events", version: "v0.4.1"},
+		{module: "goforj.dev/events/eventscore", version: "v0.4.1"},
+		{module: "goforj.dev/events/driver/gcppubsubevents", version: "v0.4.1"},
+		{module: "goforj.dev/events/driver/kafkaevents", version: "v0.4.1"},
+		{module: "goforj.dev/events/driver/natsevents", version: "v0.4.1"},
+		{module: "goforj.dev/events/driver/natsjetstreamevents", version: "v0.4.1"},
+		{module: "goforj.dev/events/driver/redisevents", version: "v0.4.1"},
+		{module: "goforj.dev/events/driver/snsevents", version: "v0.4.1"},
+		{module: "goforj.dev/events/eventsfake", version: "v0.4.1"},
+		{module: "goforj.dev/events/eventstest", version: "v0.4.1"},
+		{module: "goforj.dev/env/v2", version: "v2.7.0"},
+		{module: "goforj.dev/str/v3", version: "v3.1.0"},
+		{module: "goforj.dev/queue", version: "v0.6.0"},
+		{module: "goforj.dev/queue/driver/mysqlqueue", version: "v0.6.0"},
+		{module: "goforj.dev/queue/driver/natsqueue", version: "v0.6.0"},
+		{module: "goforj.dev/queue/driver/postgresqueue", version: "v0.6.0"},
+		{module: "goforj.dev/queue/driver/rabbitmqqueue", version: "v0.6.0"},
+		{module: "goforj.dev/queue/driver/redisqueue", version: "v0.6.0"},
+		{module: "goforj.dev/queue/driver/sqlitequeue", version: "v0.6.0"},
+		{module: "goforj.dev/queue/driver/sqlqueuecore", version: "v0.6.0"},
+		{module: "goforj.dev/queue/driver/sqsqueue", version: "v0.6.0"},
+		{module: "goforj.dev/storage", version: "v0.20.0"},
+		{module: "goforj.dev/storage/storagecore", version: "v0.20.0"},
+		{module: "goforj.dev/storage/storagetest", version: "v0.20.1"},
+		{module: "goforj.dev/storage/driver/dropboxstorage", version: "v0.20.0"},
+		{module: "goforj.dev/storage/driver/ftpstorage", version: "v0.20.0"},
+		{module: "goforj.dev/storage/driver/gcsstorage", version: "v0.20.0"},
+		{module: "goforj.dev/storage/driver/localstorage", version: "v0.20.0"},
+		{module: "goforj.dev/storage/driver/memorystorage", version: "v0.20.0"},
+		{module: "goforj.dev/storage/driver/rclonestorage", version: "v0.20.1"},
+		{module: "goforj.dev/storage/driver/redisstorage", version: "v0.20.1"},
+		{module: "goforj.dev/storage/driver/s3storage", version: "v0.20.1"},
+		{module: "goforj.dev/storage/driver/sftpstorage", version: "v0.20.0"},
+		{module: "goforj.dev/crypt", version: "v1.3.0"},
 	}
 
 	for _, tc := range cases {
@@ -234,7 +236,7 @@ func TestUsesMinimumVersion(t *testing.T) {
 			t.Fatalf("%s has no minimum version", module)
 		}
 	}
-	for _, module := range []string{"github.com/goforj/web", "example.com/unknown"} {
+	for _, module := range []string{"goforj.dev/web", "example.com/unknown"} {
 		if UsesMinimumVersion(module) {
 			t.Fatalf("%s must not use ecosystem minimum semantics", module)
 		}
@@ -249,5 +251,60 @@ func TestSyncCoreLibrariesDeduplicatesSecurityMinimums(t *testing.T) {
 			t.Fatalf("duplicate module selection %s", spec)
 		}
 		seen[spec] = true
+	}
+}
+
+// TestFrameworkModuleFollowsInstalledCLI keeps generated Apps on the same published framework implementation as the CLI.
+func TestFrameworkModuleFollowsInstalledCLI(t *testing.T) {
+	const module = "goforj.dev"
+	original, originalDirty := version.Version, version.Dirty
+	t.Cleanup(func() { version.Version, version.Dirty = original, originalDirty })
+	for _, tc := range []struct {
+		version string
+		dirty   bool
+		want    string
+	}{
+		{"dev", false, FrameworkModuleMinimum},
+		{"v0.45.5", false, FrameworkModuleMinimum},
+		{"v0.47.2-integration", false, "v0.47.2-integration"},
+		{"v1.0.0", false, "v1.0.0"},
+		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
+		{"v1.0.0", true, FrameworkModuleMinimum},
+		{"v1.0.0+dirty", false, FrameworkModuleMinimum},
+		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, FrameworkModuleMinimum},
+	} {
+		value, want := tc.version, tc.want
+		version.Version, version.Dirty = value, tc.dirty
+		if got := MustVersionFor(module); got != want || AllPinnedModules()[module] != want {
+			t.Errorf("CLI %s: got %s, want %s", value, got, want)
+		}
+	}
+}
+
+// TestIsDownloadedFramework checks which build provenance permits pinning a CLI's pseudo-version.
+func TestIsDownloadedFramework(t *testing.T) {
+	const target = "v0.45.6-0.20261209095714-e20e1d3f0727"
+	const path = "goforj.dev"
+	for _, tc := range []struct {
+		name string
+		info *debug.BuildInfo
+		want bool
+	}{
+		{"installed", &debug.BuildInfo{Main: debug.Module{Path: path, Version: target, Sum: "h1:fixture"}}, true},
+		{"short install", &debug.BuildInfo{Main: debug.Module{Path: "goforj.dev/forj"}, Deps: []*debug.Module{{Path: path, Version: target, Sum: "h1:fixture"}}}, true},
+		{"short install without framework", &debug.BuildInfo{Main: debug.Module{Path: "goforj.dev/forj"}}, false},
+		{"short install with different framework version", &debug.BuildInfo{Main: debug.Module{Path: "goforj.dev/forj"}, Deps: []*debug.Module{{Path: path, Version: "v0.47.0", Sum: "h1:fixture"}}}, false},
+		{"short install with replaced framework", &debug.BuildInfo{Main: debug.Module{Path: "goforj.dev/forj"}, Deps: []*debug.Module{{Path: path, Version: target, Sum: "h1:fixture", Replace: &debug.Module{Path: "../framework"}}}}, false},
+		{"missing build info", nil, false},
+		{"other module", &debug.BuildInfo{Main: debug.Module{Path: "example.com/app", Version: target, Sum: "h1:fixture"}}, false},
+		{"other version", &debug.BuildInfo{Main: debug.Module{Path: path, Version: "v0.45.5", Sum: "h1:fixture"}}, false},
+		{"checkout", &debug.BuildInfo{Main: debug.Module{Path: path, Version: target}}, false},
+		{"replacement", &debug.BuildInfo{Main: debug.Module{Path: path, Version: target, Sum: "h1:fixture", Replace: &debug.Module{Path: "../framework"}}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := isDownloadedFramework(tc.info, target); got != tc.want {
+				t.Errorf("isDownloadedFramework = %t, want %t", got, tc.want)
+			}
+		})
 	}
 }

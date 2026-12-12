@@ -7,10 +7,10 @@ import (
 	"github.com/goforj/wire"
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 	"{{.GoModuleName}}/internal/cmd"
-{{- if and .Components.HasRuntime (or .ProjectComponents.WebAPI .ProjectComponents.WebUI) }}
+{{- if or .Components.WebAPI .Components.WebUI }}
 	"{{.GoModuleName}}/internal/http"
 {{- end }}
-{{- if and .Components.HasRuntime .ProjectComponents.Jobs }}
+{{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/jobs"
 {{- end }}
 {{- if .Components.HasRuntime }}
@@ -19,11 +19,10 @@ import (
 {{- if or .Components.WebAPI .Components.WebUI }}
 	"{{.GoModuleName}}/internal/maintenance"
 {{- end }}
-	"{{.GoModuleName}}/internal/makecmd"
-{{- if and .Components.HasRuntime .ProjectComponents.Metrics }}
+{{- if and .Components.HasRuntime .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
-{{- if and .Components.HasRuntime .ProjectComponents.Scheduler }}
+{{- if .Components.Scheduler }}
 	"{{.GoModuleName}}/internal/schedules"
 {{- end }}
 )
@@ -32,6 +31,7 @@ import (
 var cmdSet = wire.NewSet(
 	appCommandSet,
 	{{.AppPackageName}}.NewCommands,
+	{{.AppPackageName}}.NewMakeCommands,
 	{{.AppPackageName}}.NewRootCmd,
 	cmd.NewAboutCmd,
 {{- if or .Components.WebAPI .Components.WebUI }}
@@ -52,17 +52,6 @@ var cmdSet = wire.NewSet(
 	{{- end }}
 	{{- if .Components.HasRuntime }}
 	provideRunCmd,
-	{{- end }}
-	makecmd.NewCommandCmd,
-	{{- if or .Components.WebAPI .Components.WebUI }}
-	makecmd.NewControllerCmd,
-	{{- end }}
-	{{- if .Components.Events }}
-	makecmd.NewEventCmd,
-	{{- end }}
-	makecmd.NewMigrationCmd,
-	{{- if .Components.Events }}
-	makecmd.NewSubscriberCmd,
 	{{- end }}
 )
 
@@ -88,28 +77,28 @@ func provideRunCmd(
 		{{- if or .Components.WebAPI .Components.WebUI }}
 		httpRuntime,
 		{{- else }}
-		(*http.Runtime)(nil),
+		nil,
 		{{- end }}
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
 		{{- if .Components.Scheduler }}
 		schedulerRuntime,
 		{{- else }}
-		(*schedules.Runtime)(nil),
+		nil,
 		{{- end }}
 {{- end }}
 {{- if .ProjectComponents.Jobs }}
 		{{- if .Components.Jobs }}
 		jobsRuntime,
 		{{- else }}
-		(*jobs.Runtime)(nil),
+		nil,
 		{{- end }}
 {{- end }}
 {{- if .ProjectComponents.Metrics }}
 		{{- if .Components.Metrics }}
 		metricsManager,
 		{{- else }}
-		(*metrics.Manager)(nil),
+		nil,
 		{{- end }}
 {{- end }}
 	)

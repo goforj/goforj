@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"charm.land/bubbletea/v2"
-	"github.com/goforj/goforj/internal/envfile"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/envfile"
+	"goforj.dev/internal/logger"
+	"goforj.dev/project"
 )
 
 // TestGopherEatsRerenderPreservesExampleSources keeps the living example editable after its initial scaffold.

@@ -12,14 +12,14 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 
-	"github.com/goforj/console"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/internal/testexec"
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
-	"github.com/goforj/goforj/version"
+	"goforj.dev/console"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testexec"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
+	"goforj.dev/version"
 )
 
 // TestIntegrationCmd runs integration tests for the GoForj CLI.
@@ -166,10 +166,10 @@ func (cmd *TestIntegrationCmd) Run() error {
 			BuildPath:  buildCache,
 		},
 	}
-	suite := str.Of(cmd.Suite).ToLower().Trim().String()
-	target := str.Of(cmd.Target).ToLower().Trim().String()
-	variant := str.Of(cmd.Variant).ToLower().Trim().String()
-	frameworkProfile := str.Of(cmd.FrameworkProfile).ToLower().Trim().String()
+	suite := str.Of(cmd.Suite).ToLower().TrimSpace().String()
+	target := str.Of(cmd.Target).ToLower().TrimSpace().String()
+	variant := str.Of(cmd.Variant).ToLower().TrimSpace().String()
+	frameworkProfile := str.Of(cmd.FrameworkProfile).ToLower().TrimSpace().String()
 	shard, err := parseFrameworkShard(cmd.Shard)
 	if err != nil {
 		return err
@@ -361,17 +361,17 @@ func (executor integrationExecutor) listFrameworkTests(tags string) ([]integrati
 	if err != nil {
 		return nil, fmt.Errorf("resolve repository root for framework tests: %w", err)
 	}
-	return executor.listGoTests(repoRoot, "./internal/forj/...", tags)
+	return executor.listGoTests(repoRoot, tags, "./internal/forj/...", "./internal/atlas/...")
 }
 
 // listGoTests returns the package-qualified names that go test itself considers runnable.
 // Packages in scope must keep init and TestMain output free of test-shaped standalone lines because Go reports names as output events.
-func (executor integrationExecutor) listGoTests(dir, packagePattern, tags string) ([]integrationTestName, error) {
+func (executor integrationExecutor) listGoTests(dir, tags string, packages ...string) ([]integrationTestName, error) {
 	args := []string{"test", "-json", "-vet=off", "-list=^(Test|Fuzz|Example)"}
 	if tags != "" {
 		args = append(args, "-tags="+tags)
 	}
-	args = append(args, packagePattern)
+	args = append(args, packages...)
 	command := exec.Command("go", args...)
 	command.Dir = dir
 	command.Env = testkit.WithEnvOverrides(os.Environ(), map[string]string{
@@ -382,7 +382,7 @@ func (executor integrationExecutor) listGoTests(dir, packagePattern, tags string
 	})
 	output, err := runFrameworkTestListCommand(command)
 	if err != nil {
-		return nil, fmt.Errorf("list Go tests for %s with tags %q: %w", packagePattern, tags, err)
+		return nil, fmt.Errorf("list Go tests for %s with tags %q: %w", packages, tags, err)
 	}
 	decoder := json.NewDecoder(strings.NewReader(string(output)))
 	tests := make([]integrationTestName, 0)
@@ -391,7 +391,7 @@ func (executor integrationExecutor) listGoTests(dir, packagePattern, tags string
 		if err := decoder.Decode(&event); err == io.EOF {
 			break
 		} else if err != nil {
-			return nil, fmt.Errorf("decode Go test list for %s with tags %q: %w", packagePattern, tags, err)
+			return nil, fmt.Errorf("decode Go test list for %s with tags %q: %w", packages, tags, err)
 		}
 		if event.Action != "output" || event.Package == "" {
 			continue
@@ -537,11 +537,11 @@ func (cmd *TestIntegrationCmd) writeRenderedIntegrationConfig(dir, variant strin
 func renderedIntegrationSteps(tag, target string) ([]integrationStep, error) {
 	all := []integrationStep{
 		{name: "auth", args: []string{"go", "test", "./internal/auth", "-tags=integration," + tag}},
-		{name: "makecmd", args: []string{"go", "test", "./internal/makecmd", "-tags=integration," + tag}},
+		{name: "makecmd", args: []string{"go", "test", "./internal/modelgentest", "-tags=integration," + tag}},
 		{name: "migrations", args: []string{"go", "test", "./migrations", "-tags=integration," + tag}},
-		{name: "database", args: []string{"go", "test", "./internal/database", "-tags=integration," + tag}},
+		{name: "database", args: []string{"go", "test", "./internal/resources/database", "-tags=integration," + tag}},
 	}
-	target = str.Of(target).ToLower().Trim().String()
+	target = str.Of(target).ToLower().TrimSpace().String()
 	if target == "modelgen" {
 		target = "makecmd"
 	}
@@ -604,6 +604,16 @@ func (cmd *TestIntegrationCmd) runRenderedVariant(executor integrationExecutor, 
 	}
 	if err := executor.workspace(tempDir).Run("render", executor.forjExec, "render"); err != nil {
 		return err
+	}
+
+	if target == "" || target == "all" || target == "modelgen" || target == "makecmd" {
+		if err := writeModelIntegrationFixture(tempDir, variant); err != nil {
+			return err
+		}
+		// The injected tests can import modules that the rendered App no longer uses.
+		if err := executor.workspace(tempDir).Run("fixture dependencies", "go", "mod", "tidy"); err != nil {
+			return err
+		}
 	}
 
 	testEnv := cloneStringMap(spec.testEnv)

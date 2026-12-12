@@ -10,8 +10,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
-	"github.com/goforj/goforj/internal/logger"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 func TestCmdRunsWizardByDefaultInInteractiveTerminal(t *testing.T) {
@@ -256,9 +257,7 @@ func TestCmdRunTreatsExistingAppAsNormalExit(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join("cmd", "billing"), 0o755); err != nil {
 		t.Fatalf("mkdir app: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join("cmd", "billing", "main.go"), []byte("package main\n"), 0o644); err != nil {
-		t.Fatalf("write app file: %v", err)
-	}
+	testkit.WriteAppLauncher(t, filepath.Join("cmd", "billing", "main.go"))
 	renderer := &recordingRenderer{}
 	cmd := NewCmd(logger.NewSilentLogger(), renderer)
 	cmd.Name = "billing"

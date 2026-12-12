@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goforj/goforj/internal/testkit"
-	"github.com/goforj/goforj/project"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestBuildCompiledEnvModes verifies compiled defaults and overrides remain
@@ -89,7 +89,7 @@ func writeIntegrationMain(t *testing.T, projectDir string) {
 
 import (
 	"fmt"
-	"github.com/goforj/env/v2"
+	"goforj.dev/env/v2"
 	"os"
 	"example.com/buildlaunch/internal/cmd"
 )

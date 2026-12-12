@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/goforj/goforj/internal/coredeps"
-	"github.com/goforj/goforj/internal/generate"
+	"goforj.dev/internal/coredeps"
+	"goforj.dev/internal/generate"
 )
 
 // TestNotificationExcludedOverlayLifecycle preserves raw App fallback through provider publication and restoration.
@@ -90,7 +90,7 @@ func TestNotificationExcludedOverlayLifecycle(t *testing.T) {
 // testNotificationExcludedRuntime checks the published plan against generated senders and the released environment SDK.
 func testNotificationExcludedRuntime(t *testing.T, root string, values map[string]string, name string) {
 	t.Helper()
-	put(t, root, "go.mod", fmt.Sprintf("module example.org/excluded\n\ngo 1.26.0\n\nrequire (\n github.com/goforj/env/v2 %s\n github.com/goforj/notification %s\n)\n", coredeps.MustVersionFor("github.com/goforj/env/v2"), coredeps.MustVersionFor("github.com/goforj/notification")))
+	put(t, root, "go.mod", fmt.Sprintf("module example.org/excluded\n\ngo 1.26.0\n\nrequire (\n goforj.dev/env/v2 %s\n goforj.dev/notification %s\n)\n", coredeps.MustVersionFor("goforj.dev/env/v2"), coredeps.MustVersionFor("goforj.dev/notification")))
 	source := fmt.Sprintf(`package notifications
 import ("strings";"testing")
 // TestExcludedRuntime verifies publication retains the App's sender without sending traffic.
@@ -103,10 +103,10 @@ func TestExcludedRuntime(t *testing.T) {
  if closer!=nil {if err:=closer.Close();err!=nil {t.Fatal(err)}}
 }
 `, name, name)
-	if err := os.WriteFile(filepath.Join(root, "internal/notifications/excluded_test.go"), []byte(source), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "internal/resources/notifications/excluded_test.go"), []byte(source), 0600); err != nil {
 		t.Fatal(err)
 	}
-	command := exec.Command("go", "test", "-mod=mod", "./internal/notifications")
+	command := exec.Command("go", "test", "-mod=mod", "./internal/resources/notifications")
 	command.Dir = root
 	environment := os.Environ()
 	for key, value := range values {

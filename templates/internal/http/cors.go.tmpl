@@ -1,9 +1,9 @@
 package http
 
 import (
-	"github.com/goforj/env/v2"
-	"github.com/goforj/web"
-	"github.com/goforj/web/webmiddleware"
+	"goforj.dev/env/v2"
+	"goforj.dev/web"
+	"goforj.dev/web/middleware"
 	"net/http"
 	"strings"
 )
@@ -11,7 +11,12 @@ import (
 // mountCors configures the CORS middleware.
 func (s *Server) mountCors(router web.Router) error {
 	// cors
-	corsAllow := env.Get("HTTP_CORS_ALLOW_ENDPOINTS", "")
+	corsAllow := ""
+	localEnv := false
+	if s.localApp == "" {
+		corsAllow = env.Get("HTTP_CORS_ALLOW_ENDPOINTS", "")
+		localEnv = env.IsAppEnvLocal()
+	}
 	endpoints := strings.Split(corsAllow, ",")
 
 	// remove empty strings
@@ -21,12 +26,12 @@ func (s *Server) mountCors(router web.Router) error {
 		}
 	}
 
-	if len(endpoints) == 0 && env.IsAppEnvLocal() {
+	if len(endpoints) == 0 && localEnv {
 		// If no endpoints are specified and the app is in dev mode, allow all origins
 		endpoints = []string{"http://localhost:8080"}
 	}
 
-	router.Use(webmiddleware.CORSWithConfig(webmiddleware.CORSConfig{
+	router.Use(middleware.CORSWithConfig(middleware.CORSConfig{
 		AllowOrigins: endpoints,
 		AllowMethods: []string{
 			http.MethodOptions,

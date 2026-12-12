@@ -4,18 +4,21 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"text/template"
 
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
+
+	"goforj.dev/internal/dbscaffold"
 )
 
 // dbTemplateData keeps manifest, import, and accessor decisions together so emitted database source stays internally consistent.
 type dbTemplateData struct {
 	CompiledDrivers []string
-	HasNames        bool
+	ScopedAccessors bool
 	NeedsGormImport bool
 	Names           []dbAccessorName
 	Drivers         []dbDriverSpec
@@ -49,6 +52,7 @@ var dbRootKeys = []string{
 	"HOST",
 	"DATABASE",
 	"SQLITE_DATABASE",
+	"SQLITE_FOREIGN_KEYS",
 	"USERNAME",
 	"PASSWORD",
 	"PORT",
@@ -65,7 +69,17 @@ var dbLocalDrivers = []string{"sqlite"}
 
 // GenerateDBFiles writes database accessors whose selectable drivers are fixed by the generation snapshot.
 func GenerateDBFiles(projectDir string) (int, error) {
-	return generateDBFiles(ambientGenerationInput(projectDir))
+	return generateFromAmbient(projectDir, generateDBFiles)
+}
+
+// RestoreDatabaseAccessors derives missing migration input from the staged Project's environment.
+func RestoreDatabaseAccessors(projectDir string) error {
+	input, err := loadProjectGenerationInput(projectDir)
+	if err != nil {
+		return err
+	}
+	_, err = generateDBFiles(input)
+	return err
 }
 
 // generateDBFiles uses one captured environment for validation, rendering, and named-resource discovery.
@@ -75,7 +89,11 @@ func generateDBFiles(input generationInput) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	source, err := renderDBAccessors(names, driverPlan)
+	scoped, err := dbscaffold.HasScopedConnections(input.projectDir)
+	if err != nil && !os.IsNotExist(err) {
+		return 0, err
+	}
+	source, err := renderDBAccessors(names, driverPlan, scoped)
 	if err != nil {
 		return 0, err
 	}
@@ -98,7 +116,7 @@ func discoverDBConnectionNames(input generationInput) []string {
 	names := discoverPrimitiveChildNames(input, "DB", dbRootKeys)
 	out := make([]string, 0, len(names))
 	for _, name := range names {
-		normalized := str.Of(name).Trim().ToLower().String()
+		normalized := str.Of(name).TrimSpace().ToLower().String()
 		if normalized == "" || normalized == "root" || dbHelperConnectionName(normalized) {
 			continue
 		}
@@ -110,7 +128,7 @@ func discoverDBConnectionNames(input generationInput) []string {
 
 // dbHelperConnectionName skips driver-specific helper keys such as DB_SQLITE_DATABASE.
 func dbHelperConnectionName(name string) bool {
-	switch str.Of(name).ToLower().Trim().String() {
+	switch str.Of(name).ToLower().TrimSpace().String() {
 	case "mysql", "postgres", "postgresql", "sqlite", "sqlite3":
 		return true
 	default:
@@ -119,10 +137,10 @@ func dbHelperConnectionName(name string) bool {
 }
 
 // renderDBAccessors emits the validated database implementations and compiled manifest together.
-func renderDBAccessors(names []string, driverPlan dbDriverPlan) ([]byte, error) {
+func renderDBAccessors(names []string, driverPlan dbDriverPlan, scoped bool) ([]byte, error) {
 	data := dbTemplateData{
 		CompiledDrivers: driverPlan.compiled,
-		HasNames:        false,
+		ScopedAccessors: scoped,
 		NeedsGormImport: len(names) > 1 || len(driverPlan.drivers) > 0,
 		Names:           make([]dbAccessorName, 0, len(names)),
 		Drivers:         driverPlan.drivers,
@@ -131,7 +149,6 @@ func renderDBAccessors(names []string, driverPlan dbDriverPlan) ([]byte, error) 
 		if name == "default" {
 			continue
 		}
-		data.HasNames = true
 		data.Names = append(data.Names, dbAccessorName{
 			Method: str.Of(name).Pascal().String(),
 			Name:   name,
@@ -157,7 +174,7 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 		compiled[driver] = struct{}{}
 		recordDBDriver(drivers, driver)
 	}
-	rootDriver := str.Of(input.environment.Get("DB_DRIVER", "sqlite")).Trim().ToLower().String()
+	rootDriver := str.Of(input.environment.Get("DB_DRIVER", "sqlite")).TrimSpace().ToLower().String()
 	if rootDriver == "" {
 		rootDriver = "sqlite"
 	}
@@ -169,7 +186,7 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 	}
 	for _, name := range names {
 		prefix := "DB_" + str.Of(name).Snake().ToUpper().String()
-		driver := str.Of(input.environment.Get(prefix+"_DRIVER", "")).Trim().ToLower().String()
+		driver := str.Of(input.environment.Get(prefix+"_DRIVER", "")).TrimSpace().ToLower().String()
 		if driver == "" {
 			continue
 		}
@@ -179,11 +196,11 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 		})
 	}
 	activeDrivers = append(activeDrivers, appPrefixedActiveDrivers(input, "DB", "sqlite", true)...)
-	rawSupported := str.Of(input.environment.Get("DB_SUPPORTED_DRIVERS", "")).Trim().ToLower().String()
+	rawSupported := str.Of(input.environment.Get("DB_SUPPORTED_DRIVERS", "")).TrimSpace().ToLower().String()
 	if rawSupported != "" {
 		supportedCount := 0
 		for _, part := range strings.Split(rawSupported, ",") {
-			driver := str.Of(part).Trim().ToLower().String()
+			driver := str.Of(part).TrimSpace().ToLower().String()
 			if driver == "" {
 				continue
 			}
@@ -219,7 +236,7 @@ func discoverDBDrivers(input generationInput, names []string) (dbDriverPlan, err
 
 // canonicalDBDriver normalizes accepted compatibility aliases to the generated manifest name.
 func canonicalDBDriver(driver string) string {
-	switch str.Of(driver).ToLower().Trim().String() {
+	switch str.Of(driver).ToLower().TrimSpace().String() {
 	case "mariadb":
 		return "mysql"
 	case "postgresql":
@@ -227,7 +244,7 @@ func canonicalDBDriver(driver string) string {
 	case "sqlite3":
 		return "sqlite"
 	default:
-		return str.Of(driver).ToLower().Trim().String()
+		return str.Of(driver).ToLower().TrimSpace().String()
 	}
 }
 
@@ -273,10 +290,11 @@ package database
 {{- if .NeedsGormImport }}
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	{{- if .Drivers }}
-	"github.com/goforj/str/v2"
+	"goforj.dev/str/v3"
 	{{- range .Drivers }}
 	"{{ .ImportPath }}"
 	{{- end }}
@@ -288,6 +306,16 @@ var compiledDatabaseDrivers = []string{
 {{- range .CompiledDrivers }}
 	"{{ . }}",
 {{- end }}
+}
+
+// DefaultSQL supplies the selected connection and its SQL dialect for schema inspection.
+func (c *Connections) DefaultSQL() (*sql.DB, string, error) {
+	conn, err := c.Default()
+	if err != nil {
+		return nil, "", err
+	}
+	db, err := conn.DB()
+	return db, conn.Dialector.Name(), err
 }
 
 // ReadinessCheck gives health aggregation a stable label and deferred probe without exposing connection internals.
@@ -334,7 +362,7 @@ func (c *Connections) readinessCheck(ctx context.Context, name string) error {
 
 // openDialector rejects drivers outside the generated manifest before GORM initializes a connection.
 func openDialector(driver, dsn string) (gorm.Dialector, error) {
-	driver = str.Of(driver).ToLower().Trim().String()
+	driver = str.Of(driver).ToLower().TrimSpace().String()
 	if !databaseDriverCompiled(driver) {
 		return nil, fmt.Errorf("database: active driver %q is not built in; compiled choices: %s; run forj generate --db after updating DB_SUPPORTED_DRIVERS", driver, strings.Join(compiledDatabaseDrivers, ", "))
 	}
@@ -376,5 +404,12 @@ func databaseDriverCompiled(driver string) bool {
 func (c *Connections) Get{{ .Method }}() (*gorm.DB, error) {
 	return c.get("{{ .Name }}")
 }
+
+{{ if $.ScopedAccessors -}}
+// Get{{ .Method }} returns the "{{ .Name }}" connection for this operation.
+func (s ScopedConnections) Get{{ .Method }}() (*gorm.DB, error) {
+	return s.Connection("{{ .Name }}")
+}
+{{ end }}
 
 {{ end }}`
