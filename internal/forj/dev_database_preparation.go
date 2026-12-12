@@ -19,6 +19,7 @@ type devDatabaseCommandRunner func(context.Context, string, []string, string) (e
 
 // devDatabasePreparation shares successful preparation with historical hook positions within one startup.
 type devDatabasePreparation struct {
+	initial  *devInitialLaunch
 	ctx      context.Context
 	config   *project.Config
 	run      devDatabaseCommandRunner

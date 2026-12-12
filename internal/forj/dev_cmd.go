@@ -74,6 +74,7 @@ type devWatchSession struct {
 	readyAnnounced        bool
 	embeddedOutput        bool
 	startupProgress       *devStartupProgress
+	initial               *devInitialLaunch
 	startupStartedAt      time.Time
 }
 
@@ -254,7 +255,9 @@ func (c *DevCmd) Run() (resultErr error) {
 	if err != nil {
 		return err
 	}
-	if err := runDevInitialLifecycle(runCtx, config, os.Stdout, os.Stderr, progress); err != nil {
+	initial := &devInitialLaunch{}
+	defer initial.cleanup()
+	if err := runDevInitialLifecycle(runCtx, config, os.Stdout, os.Stderr, initial, progress); err != nil {
 		return err
 	}
 	outputSession = buildDevOutputSession(config, requestRestart, requestRender, requestCommand)
@@ -277,6 +280,7 @@ func (c *DevCmd) Run() (resultErr error) {
 		errWriter:        errWriter,
 		reloadRuntime:    runtimeState.Sync,
 		startupProgress:  progress,
+		initial:          initial,
 		embeddedOutput:   embeddedOutput,
 		startupStartedAt: startupStarted,
 	}
@@ -335,8 +339,7 @@ type devInitialTaskPlan struct {
 }
 
 // runDevInitialLifecycle builds structured projects once when every configured setup task has a known safe phase.
-func runDevInitialLifecycle(ctx context.Context, config *project.Config, outWriter io.Writer, errWriter io.Writer, observers ...*devStartupProgress) error {
-	progress := firstDevStartupProgress(observers)
+func runDevInitialLifecycle(ctx context.Context, config *project.Config, outWriter io.Writer, errWriter io.Writer, initial *devInitialLaunch, progress *devStartupProgress) error {
 	plan := planDevInitialTasks(config)
 	if plan.fastPath {
 		preparation := newDevDatabasePreparation(ctx, config)
@@ -354,6 +357,9 @@ func runDevInitialLifecycle(ctx context.Context, config *project.Config, outWrit
 				if err := runDevInitialBuild(config, phaseOut, phaseErr); err != nil {
 					return err
 				}
+			}
+			if len(plan.postMigrate) == 0 {
+				preparation.initial = initial
 			}
 			return runDevAppSetup(preparation, phaseOut, phaseErr)
 		}, progress); err != nil {
@@ -967,7 +973,11 @@ func runDevAppSetupWithResult(preparation *devDatabasePreparation, outWriter io.
 	if !phaseOutput {
 		writeDevActionLine(outWriter, "Running auto-migrate")
 	}
-	command := execx.Command("bash", "-c", devAutoMigrateShellCommand(config)).
+	migrate, err := preparation.initial.migrationCommand(config)
+	if err != nil {
+		return result, err
+	}
+	command := execx.Command("bash", "-c", migrate).
 		WithContext(preparation.ctx).
 		EnvInherit().
 		Env(devAutoMigrateEnv()).

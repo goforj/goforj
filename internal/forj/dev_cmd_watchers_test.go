@@ -2035,7 +2035,7 @@ func TestRunDevInitialLifecycleBuildsStructuredAppOnce(t *testing.T) {
 
 	var stdout bytes.Buffer
 	var stderr bytes.Buffer
-	if err := runDevInitialLifecycle(t.Context(), config, &stdout, &stderr); err != nil {
+	if err := runDevInitialLifecycle(t.Context(), config, &stdout, &stderr, &devInitialLaunch{}, nil); err != nil {
 		t.Fatalf("runDevInitialLifecycle() error = %v", err)
 	}
 	assertDevLifecycleTestLines(t, logPath, []string{"pre", "spa", "app"})
@@ -2194,7 +2194,7 @@ func TestRunDevInitialLifecyclePreservesCustomPreCompatibility(t *testing.T) {
 	config := devInitialLifecycleTestConfig(logPath)
 	config.Dev.Pre = []project.DevTask{{Name: "Owner setup", Cmd: appendDevLifecycleTestLine(logPath, "pre")}}
 
-	if err := runDevInitialLifecycle(t.Context(), config, io.Discard, io.Discard); err != nil {
+	if err := runDevInitialLifecycle(t.Context(), config, io.Discard, io.Discard, &devInitialLaunch{}, nil); err != nil {
 		t.Fatalf("runDevInitialLifecycle() error = %v", err)
 	}
 	assertDevLifecycleTestLines(t, logPath, []string{"app", "pre", "spa", "app"})
@@ -2253,7 +2253,7 @@ func main() {
 		},
 	}}
 
-	if err := runDevInitialLifecycle(t.Context(), config, io.Discard, io.Discard); err != nil {
+	if err := runDevInitialLifecycle(t.Context(), config, io.Discard, io.Discard, &devInitialLaunch{}, nil); err != nil {
 		t.Fatalf("runDevInitialLifecycle() error = %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(frontendRoot, "dist", "index.html")); err != nil {
