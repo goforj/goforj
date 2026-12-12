@@ -87,6 +87,8 @@ func (e *wireGenerateError) Unwrap() error {
 
 // ComponentRenderInput controls whether rendering uses explicit components or the stored project config.
 type ComponentRenderInput struct {
+	// progress lets the interactive wizard own the transient status and final report.
+	progress           func(string)
 	components         project.Components
 	renderAll          bool
 	skipWire           bool
@@ -1200,7 +1202,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		}
 	}
 
-	// Run go mod tidy to ensure all dependencies are downloaded
+	if input.progress != nil {
+		input.progress("Preparing Go dependencies")
+	}
 	if err := p.timeRenderStage("applyModuleReplaces", func() error { return p.configureModule(p) }); err != nil {
 		return fmt.Errorf("apply module replaces: %w", err)
 	}
@@ -1218,6 +1222,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	}
 
 	if input.renderAll {
+		if input.progress != nil {
+			input.progress("Generating application code")
+		}
 		if err := p.timeRenderStage("generateProjectFiles", p.runGenerateAll); err != nil {
 			return fmt.Errorf("generate: %w", err)
 		}
@@ -1233,6 +1240,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 
 	// Run wire install + generate to make main runnable immediately.
 	if !input.skipWire {
+		if input.progress != nil {
+			input.progress("Wiring application dependencies")
+		}
 		if err := p.timeRenderStage("runWireGenerate", func() error { return p.generateWire(p) }); err != nil {
 			return fmt.Errorf("wire generate: %w", err)
 		}
@@ -1251,8 +1261,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	if installed {
 		p.lines = append(p.lines, "Frontend dependencies installed")
 	}
-	p.printRenderDetails()
-	p.printOverallSummary()
+	if input.progress == nil {
+		p.printRenderDetails()
+		p.printOverallSummary()
+	}
 
 	return nil
 }
@@ -4576,22 +4588,14 @@ func (p *ProjectRenderer) nextSteps() []string {
 	var steps []string
 
 	steps = append(steps, fmt.Sprintf("Set environment defaults in %s, %s, and %s", commandStyle.Render(".env"), commandStyle.Render(".env.host"), commandStyle.Render(".env.local")))
-	steps = append(steps, fmt.Sprintf("Start the dev loop: %s", commandStyle.Render("forj dev")))
+	if p.config != nil && !p.hasDevWatches() {
+		steps = append(steps, "List app commands with "+commandStyle.Render("go run ./cmd/app --help"))
+	} else {
+		steps = append(steps, fmt.Sprintf("Start the dev loop: %s", commandStyle.Render("forj dev")))
+	}
 
 	if p.config != nil {
-		if p.config.Render.Components.WebUI && !newFrontendInstalled(p.workspace.root) {
-			cmd := "cd " + filepath.ToSlash(projectlayout.FrontendDir(".", project.DefaultApp())) + " && " + generatedFrontendNPMInstallCommand
-			steps = append(steps, fmt.Sprintf("Install frontend deps if you plan to edit the UI: %s", commandStyle.Render(cmd)))
-		}
-		if p.config.Render.StarterKit != project.StarterKitNone && p.config.Render.Components.Auth && p.config.Render.Components.HasDatabase() {
-			createUserCmd := "bin/app auth:create-user --username <username> --email <email> --password <password>"
-			starterKitName := "starter app"
-			if definition, ok := project.StarterKitDefinitionByKey(p.config.Render.StarterKit); ok {
-				starterKitName = definition.Label + " app"
-			}
-			steps = append(steps, fmt.Sprintf("Sign into the %s locally with %s / %s", starterKitName, commandStyle.Render("admin"), commandStyle.Render("admin")))
-			steps = append(steps, fmt.Sprintf("Create another auth user: %s", commandStyle.Render(createUserCmd)))
-		}
+		steps = append(steps, p.frontendSteps()...)
 		if p.config.Render.Components.Mail && p.config.Render.Components.Docker {
 			steps = append(steps, fmt.Sprintf("Open Mailpit inbox at %s", commandStyle.Render("http://localhost:8025")))
 		}
@@ -4613,4 +4617,24 @@ func (p *ProjectRenderer) nextSteps() []string {
 // runningInsideDevCommand centralizes running inside dev command behavior so callers follow the same contract.
 func runningInsideDevCommand() bool {
 	return strings.TrimSpace(os.Getenv("FORJ_COMMAND_ORIGIN")) == "dev_command"
+}
+
+// frontendSteps keeps manual setup and sign-in guidance consistent with the actual generated assets.
+func (p *ProjectRenderer) frontendSteps() []string {
+	var steps []string
+	if manifest, err := os.Stat(filepath.Join(p.workspace.root, newFrontendAsset().Root, "package.json")); p.config.Render.Components.WebUI && err == nil && manifest.Mode().IsRegular() && !newFrontendInstalled(p.workspace.root) {
+		cmd := "cd " + filepath.ToSlash(projectlayout.FrontendDir(".", project.DefaultApp())) + " && " + generatedFrontendNPMInstallCommand
+		steps = append(steps, fmt.Sprintf("Install frontend deps if you plan to edit the UI: %s", commandStyle.Render(cmd)))
+	}
+	if p.config.Render.StarterKit != project.StarterKitNone && p.config.Render.Components.Auth && p.config.Render.Components.HasDatabase() {
+		createUserCmd := "bin/app auth:create-user --username <username> --email <email> --password <password>"
+		starterKitName := "starter app"
+		if definition, ok := project.StarterKitDefinitionByKey(p.config.Render.StarterKit); ok {
+			starterKitName = definition.Label + " app"
+		}
+		steps = append(steps, fmt.Sprintf("Sign into the %s locally with %s / %s", starterKitName, commandStyle.Render("admin"), commandStyle.Render("admin")))
+		steps = append(steps, fmt.Sprintf("Create another auth user: %s", commandStyle.Render(createUserCmd)))
+	}
+
+	return steps
 }
