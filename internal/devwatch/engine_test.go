@@ -471,7 +471,7 @@ func TestDevWatchKqueuePlatformsUseFilteredPolling(t *testing.T) {
 		goos    string
 		want    BackendKind
 	}{
-		{name: "automatic macOS", backend: BackendAuto, goos: "darwin", want: BackendPoll},
+		{name: "explicit macOS polling", backend: BackendPoll, goos: "darwin", want: BackendPoll},
 		{name: "automatic BSD", backend: BackendAuto, goos: "freebsd", want: BackendPoll},
 		{name: "automatic Linux", backend: BackendAuto, goos: "linux", want: BackendNotify},
 		{name: "explicit macOS notifications", backend: BackendNotify, goos: "darwin", want: BackendNotify},
@@ -930,6 +930,11 @@ func TestDevWatchFSNotifyBackendRecursiveLifecycle(t *testing.T) {
 
 // TestDevWatchFSNotifyBackendRecoversOutermostRoot covers deletion, recreation, and atomic root replacement.
 func TestDevWatchFSNotifyBackendRecoversOutermostRoot(t *testing.T) {
+	testDevWatchRootRecovery(t, BackendNotify)
+}
+
+// testDevWatchRootRecovery exercises restoration with each native event source.
+func testDevWatchRootRecovery(t *testing.T, backend BackendKind) {
 	tests := []struct {
 		name    string
 		restore func(*testing.T, string, string) string
@@ -975,7 +980,7 @@ func TestDevWatchFSNotifyBackendRecoversOutermostRoot(t *testing.T) {
 			}
 
 			engine, err := NewEngine(EngineConfig{
-				Backend: BackendNotify,
+				Backend: backend,
 				Watchers: []Spec{{
 					Name:        "app",
 					Roots:       []string{root},

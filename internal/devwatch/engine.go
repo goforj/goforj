@@ -19,6 +19,8 @@ import (
 const (
 	// DefaultDebounce is the trailing-edge delay used when a watcher omits its debounce setting.
 	DefaultDebounce = 300 * time.Millisecond
+	// BuildDebounce coalesces editor saves when changes arrive through notifications.
+	BuildDebounce = 150 * time.Millisecond
 	// DefaultPollInterval is the snapshot interval used when polling is enabled without a duration.
 	DefaultPollInterval = 250 * time.Millisecond
 )
@@ -197,8 +199,18 @@ type Spec struct {
 	Debounce time.Duration
 	// DebounceSet distinguishes an explicit zero-duration debounce from an omitted default.
 	DebounceSet bool
+	// UseBuildDebounce shortens the default only when the active backend delivers notifications.
+	UseBuildDebounce bool
 	// LegacyDirectoryRegex preserves wgo full-relative-directory matching and default pruning.
 	LegacyDirectoryRegex bool
+}
+
+// DebounceFor keeps the full polling window when a native subscription cannot start.
+func (s Spec) DebounceFor(backend BackendKind) time.Duration {
+	if backend == BackendNotify && s.UseBuildDebounce {
+		return BuildDebounce
+	}
+	return s.Debounce
 }
 
 // Matches reports whether a normalized, root-relative file path belongs to the watcher.
@@ -442,6 +454,11 @@ func (e *Engine) configuredBackendForPlatform(goos string) (devWatchBackend, Bac
 	if e.config.Backend == BackendPoll {
 		return &devWatchPollBackend{interval: e.config.PollInterval}, BackendPoll
 	}
+	if e.config.Backend == BackendAuto && goos == "darwin" {
+		if native := darwinBackend(); native != nil {
+			return native, BackendNotify
+		}
+	}
 	if e.config.Backend == BackendAuto && devWatchPlatformUsesFileDescriptorNotifications(goos) {
 		return &devWatchPollBackend{interval: e.config.PollInterval}, BackendPoll
 	}
@@ -549,7 +566,7 @@ func (e *Engine) run(ctx context.Context, backendKind BackendKind, started devWa
 				}
 				continue
 			}
-			e.queueRawEvent(pending, rawEvent, time.Now())
+			e.queueRawEvent(pending, rawEvent, time.Now(), backendKind)
 			resetDevWatchTimer(timer, pending)
 		case update, ok := <-started.updates:
 			if !ok {
@@ -568,7 +585,7 @@ func (e *Engine) run(ctx context.Context, backendKind BackendKind, started devWa
 }
 
 // queueRawEvent adds a matching physical change to each logical watcher's pending batch.
-func (e *Engine) queueRawEvent(pending map[string]devWatchPending, rawEvent devWatchRawEvent, now time.Time) {
+func (e *Engine) queueRawEvent(pending map[string]devWatchPending, rawEvent devWatchRawEvent, now time.Time, backend BackendKind) {
 	if rawEvent.isDir || rawEvent.op == 0 {
 		return
 	}
@@ -586,7 +603,7 @@ func (e *Engine) queueRawEvent(pending map[string]devWatchPending, rawEvent devW
 		change.RelativePath = relativePath
 		change.Op |= rawEvent.op
 		batch.changes[rawEvent.path] = change
-		batch.deadline = now.Add(watcher.Debounce)
+		batch.deadline = now.Add(watcher.DebounceFor(backend))
 		pending[watcher.Name] = batch
 	}
 }
