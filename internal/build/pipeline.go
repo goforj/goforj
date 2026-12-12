@@ -254,6 +254,12 @@ func (p Pipeline) prepareAssetsWireAndAPIIndex(root string, assets []appassets.A
 		apiIndexResult.preparation, apiIndexResult.err = p.prepareAPIIndex(root, strict, buildTags...)
 	}
 	assetsResult := <-assetResults
+	// A bundler can replace go:embed targets during analysis. Retry once against
+	// the finished tree, without rerunning owner commands or publishing stale data.
+	if apiIndexResult.err != nil && apiIndexResult.preparation.Candidate == nil &&
+		assetsResult.err == nil && assetsResult.status != currentAssetsStatus {
+		apiIndexResult.preparation, apiIndexResult.err = p.prepareAPIIndex(root, strict, buildTags...)
+	}
 	statuses := make([]string, 0, 3)
 	if strings.TrimSpace(assetsResult.status) != "" {
 		statuses = append(statuses, "assets "+assetsResult.status)

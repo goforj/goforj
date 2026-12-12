@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	currentAssetsStatus           = "current"
 	conventionalSPAInstallCommand = "npm install --no-audit --no-fund --loglevel=error"
 	conventionalSPABuildCommand   = "npm run build -s -- --logLevel error"
 )
@@ -108,7 +109,7 @@ func prepareAppAssetsWithRunner(root string, assets []appassets.Asset, run asset
 		built++
 	}
 	if built == 0 {
-		return "current", nil
+		return currentAssetsStatus, nil
 	}
 	if built == 1 {
 		return "1 built", nil
