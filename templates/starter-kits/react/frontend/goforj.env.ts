@@ -25,7 +25,7 @@ export function resolveGoForjFrontendEnv(options: FrontendEnvOptions): FrontendE
   const define = collectFrontendDefines(options.env, appPrefix)
 
   defineMissing(define, "VITE_APP_ENV", options.env[`${appPrefix}_APP_ENV`] || options.env.APP_ENV || "local")
-  defineMissing(define, "VITE_APP_NAME", options.env[`${appPrefix}_APP_NAME`] || options.env.APP_NAME || titleCase(appName))
+  defineMissing(define, "VITE_APP_NAME", options.env.VITE_APP_NAME || options.env[`${appPrefix}_APP_NAME`] || options.env.APP_NAME || titleCase(appName))
 
   return {
     appName,

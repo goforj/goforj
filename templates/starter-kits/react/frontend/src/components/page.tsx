@@ -23,7 +23,7 @@ export function HeroCard({ badges, title, description, dashboard = false }: { ba
         <UiBadge variant="outline">{badges[1]}</UiBadge>
       </div>
       <div className="grid max-w-3xl gap-3">
-        <h1 className={dashboard ? "text-3xl font-semibold leading-tight tracking-tight md:text-5xl" : "text-3xl font-semibold tracking-tight md:text-4xl"}>{title}</h1>
+        <h1 className={dashboard ? "text-3xl font-semibold leading-tight tracking-tight @3xl:text-5xl" : "text-3xl font-semibold tracking-tight @3xl:text-4xl"}>{title}</h1>
         <p className="max-w-2xl text-base text-muted-foreground">{description}</p>
       </div>
     </UiCard>

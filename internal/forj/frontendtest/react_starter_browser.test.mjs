@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { after, before, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { resolveGoForjFrontendEnv } from '../../../templates/starter-kits/react/frontend/goforj.env.ts'
 
 // Reuse the browser tooling installed by the Lighthouse CI job so generated Apps need no test dependencies.
 const requireBrowser = createRequire(new URL('../../../lighthouseui/frontend/package.json', import.meta.url))
@@ -37,6 +38,12 @@ for (const width of [320, 390, 768, 1440]) {
       await page.goto(origin + path)
       await page.locator('.content h1').first().waitFor()
       await page.evaluate(() => document.fonts.ready)
+      if (path === '/') {
+        const overflowing = await page.locator('.content h2, .content p').evaluateAll(elements =>
+          elements.filter(element => element.scrollWidth > element.clientWidth).map(element => element.textContent)
+        )
+        assert.deepEqual(overflowing, [])
+      }
       const title = page.locator('[data-slot="breadcrumb-page"]')
       assert.ok(await title.isVisible(), path)
       assert.ok((await page.title()).startsWith(await title.innerText()), path)
@@ -48,8 +55,6 @@ for (const width of [320, 390, 768, 1440]) {
 test('component examples open on demand and support keyboard selection', async t => {
   const page = await starter(t, 390)
   await page.goto(origin + '/components/forms')
-  await page.getByRole('button', { name: 'Add seat' }).click()
-  assert.equal(await page.locator('output').first().innerText(), '9')
   await page.getByRole('button', { name: 'React starter' }).click()
   await page.getByPlaceholder('Search starters...').fill('api')
   await page.keyboard.press('Enter')
@@ -93,4 +98,80 @@ test('archive example requires confirmation and supports restoring', async t => 
   await page.getByRole('button', { name: 'Restore project' }).click()
   await dialog.getByRole('button', { name: 'Restore' }).click()
   await trigger.waitFor()
+})
+
+test('the app name respects frontend overrides and named apps', () => {
+  const name = env => {
+    const options = { env, projectRoot: '/project', frontendDir: '/project/cmd/team-admin/frontend' }
+    return JSON.parse(resolveGoForjFrontendEnv(options).define['import.meta.env.VITE_APP_NAME'])
+  }
+  const env = { APP_NAME: 'Project' }
+  assert.equal(name({}), 'Team Admin')
+  assert.equal(name(env), 'Project')
+  env.TEAM_ADMIN_APP_NAME = 'Admin'
+  assert.equal(name(env), 'Admin')
+  env.VITE_APP_NAME = 'Vite'
+  assert.equal(name(env), 'Vite')
+  env.FRONTEND_APP_NAME = 'Shared'
+  assert.equal(name(env), 'Shared')
+  env.TEAM_ADMIN_FRONTEND_APP_NAME = 'Scoped'
+  assert.equal(name(env), 'Scoped')
+})
+
+test('mobile sidebar expands without navigating and closes after selection', async t => {
+  const page = await starter(t, 390)
+  await page.goto(origin)
+  const trigger = page.locator('[data-slot="sidebar-trigger"]')
+  await trigger.click()
+  const sidebar = page.getByRole('dialog')
+  const toggle = sidebar.getByRole('button', { name: 'Toggle Components' })
+  await toggle.click()
+  assert.equal(page.url(), origin + '/')
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+  await sidebar.getByRole('link', { name: 'Forms' }).click()
+  await page.waitForURL(origin + '/components/forms')
+  await sidebar.waitFor({ state: 'hidden' })
+  await trigger.click()
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+  await toggle.click()
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'false')
+  await sidebar.getByRole('button', { name: /alex@example.test/ }).click()
+  await page.getByRole('menuitem', { name: 'Profile' }).click()
+  await page.waitForURL(origin + '/settings/profile')
+  await sidebar.waitFor({ state: 'hidden' })
+})
+
+test('checkout keeps sample data local and resets purchase controls', async t => {
+  const page = await starter(t, 390)
+  await page.goto(origin + '/components/forms')
+  const form = page.locator('form').filter({ hasText: 'Payment Method' })
+  await form.getByLabel('Name on Card').fill('Alex')
+  await form.getByRole('button', { name: 'Add seat' }).click()
+  assert.equal(await form.locator('output').innerText(), '9')
+  await form.getByText('Annual', { exact: true }).click()
+  await form.getByRole('checkbox', { name: /receipts/ }).uncheck()
+  const message = form.getByText(/No payment was processed/)
+  assert.equal(await message.count(), 0)
+  await form.getByRole('button', { name: 'Submit' }).click()
+  await message.waitFor()
+  await form.getByRole('button', { name: 'Cancel' }).click()
+  assert.equal(await message.count(), 0)
+  assert.equal(await form.getByLabel('Name on Card').inputValue(), '')
+  assert.equal(await form.locator('output').innerText(), '8')
+  assert.equal(await form.getByText('Monthly', { exact: true }).getAttribute('aria-checked'), 'true')
+  assert.ok(await form.getByRole('checkbox', { name: /receipts/ }).isChecked())
+})
+
+test('the command shortcut is active only in the signed-in shell', async t => {
+  const page = await starter(t, 1440)
+  await page.goto(origin + '/login')
+  await page.getByLabel('Username or email').waitFor()
+  const shortcutHandled = () => page.evaluate(() => !window.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, cancelable: true })
+  ))
+  assert.equal(await shortcutHandled(), false)
+  await page.goto(origin)
+  await page.getByRole('heading', { level: 1 }).waitFor()
+  assert.equal(await shortcutHandled(), true)
+  await page.getByRole('dialog', { name: 'Command Menu' }).waitFor()
 })

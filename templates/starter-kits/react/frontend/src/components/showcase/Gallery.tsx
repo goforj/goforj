@@ -161,7 +161,7 @@ function ComponentsOverviewView() {
           </a>
         </UiButton>
       </section>
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-6 @2xl:grid-cols-2 xl:grid-cols-4">
         {sections.map((section) => (
           <section className="card tall" key={section.path}>
             <CardHeader icon={section.icon} title={section.title} description={section.description} />
@@ -239,6 +239,13 @@ function StarterPicker() {
 function CheckoutExample() {
   const [seats, setSeats] = useState(8)
   const [cadence, setCadence] = useState("monthly")
+  const [submitted, setSubmitted] = useState(false)
+
+  function resetCheckout() {
+    setSeats(8)
+    setCadence("monthly")
+    setSubmitted(false)
+  }
 
   return (
     <UiCard className="min-w-0 px-6">
@@ -246,8 +253,13 @@ function CheckoutExample() {
         <h2 className="text-lg font-semibold tracking-tight">Checkout and billing fields</h2>
         <p className="text-sm text-muted-foreground">Review billing identity, payment details, address, and order notes on one surface, with the order summary beside them.</p>
       </div>
-      <div className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]">
-        <form className="grid min-w-0 content-start gap-6" onSubmit={(event) => event.preventDefault()}>
+      <form
+        className="grid gap-6 xl:grid-cols-[1.15fr_0.85fr]"
+        onSubmit={(event) => { event.preventDefault(); setSubmitted(true) }}
+        onReset={resetCheckout}
+        onChange={() => setSubmitted(false)}
+      >
+        <div className="grid min-w-0 content-start gap-6">
           <fieldset className="checkout-fields">
             <legend>Payment Method</legend>
             <p className="text-sm text-muted-foreground">Use sample details for this example.</p>
@@ -290,7 +302,8 @@ function CheckoutExample() {
             <UiButton type="submit">Submit</UiButton>
             <UiButton type="reset" variant="outline">Cancel</UiButton>
           </div>
-        </form>
+          {submitted && <p role="status" className="text-sm text-muted-foreground">Example complete. No payment was processed.</p>}
+        </div>
         <aside className="grid min-w-0 content-start gap-4 text-sm">
           <div className="grid gap-3 rounded-lg bg-muted/40 p-4">
             <h3 className="mb-1 leading-none font-medium">Order summary</h3>
@@ -304,7 +317,7 @@ function CheckoutExample() {
             <div className="grid gap-3">
               <span className="font-medium">Billing cadence</span>
               <p className="text-muted-foreground">Segmented controls work well for pricing or plan cadence selection.</p>
-              <ToggleGroup aria-label="Billing cadence" type="single" value={cadence} onValueChange={(value) => value && setCadence(value)}>
+              <ToggleGroup aria-label="Billing cadence" type="single" value={cadence} onValueChange={(value) => { if (value) setCadence(value); setSubmitted(false) }}>
                 <ToggleGroupItem value="monthly">Monthly</ToggleGroupItem>
                 <ToggleGroupItem value="annual">Annual</ToggleGroupItem>
               </ToggleGroup>
@@ -313,15 +326,15 @@ function CheckoutExample() {
               <span className="font-medium">Seat count</span>
               <p className="text-muted-foreground">Quantity controls belong near checkout and provisioning flows.</p>
               <ButtonGroup aria-label="Seat count">
-                <UiButton variant="outline" size="icon" aria-label="Remove seat" disabled={seats === 1} onClick={() => setSeats(seats - 1)}><Minus /></UiButton>
+                <UiButton type="button" variant="outline" size="icon" aria-label="Remove seat" disabled={seats === 1} onClick={() => { setSeats(seats - 1); setSubmitted(false) }}><Minus /></UiButton>
                 <output className="grid w-14 place-items-center border">{seats}</output>
-                <UiButton variant="outline" size="icon" aria-label="Add seat" disabled={seats === 25} onClick={() => setSeats(seats + 1)}><Plus /></UiButton>
+                <UiButton type="button" variant="outline" size="icon" aria-label="Add seat" disabled={seats === 25} onClick={() => { setSeats(seats + 1); setSubmitted(false) }}><Plus /></UiButton>
               </ButtonGroup>
             </div>
             <Label className="check-row rounded-lg border p-3"><Checkbox defaultChecked /> Email me receipts and renewal reminders</Label>
           </div>
         </aside>
-      </div>
+      </form>
     </UiCard>
   )
 }
@@ -784,7 +797,7 @@ function ComponentsOverlaysView() {
   return (
     <section className="page-stack gallery">
       <PageIntro badge="Overlays" title="Dialogs, sheets, and popovers" description="Invite a teammate, confirm a destructive action, or inspect notifications with dialogs and side panels." />
-      <div className="grid items-start gap-6 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid items-start gap-6 @2xl:grid-cols-2 xl:grid-cols-3">
         <section className="card">
           <Specimen title="Dialog" also={["Input", "Label", "Button"]} description="A centered modal keeps focus on a short task, such as inviting a teammate by email." />
           <Dialog>
@@ -868,7 +881,7 @@ function ComponentsDataView() {
   return (
     <section className="page-stack gallery">
       <PageIntro badge="Data" title="Tables, pagination, and dates" description="Reference patterns for resource indexes, operational reporting, scheduling, and review workflows." />
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 @3xl:grid-cols-3">
         <MetricCard label="Indexed resources" value="128" detail="Routes, screens, and generated surfaces tracked by the shell." />
         <MetricCard label="Ready to ship" value="42" detail="Resources currently in a production-ready state." />
         <MetricCard label="Scheduled windows" value="3" detail="Upcoming launches, cutovers, or maintenance windows." />

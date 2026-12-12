@@ -41,6 +41,7 @@ import {
 import { ButtonGroup } from "./components/ui/button-group"
 import { Button as UiButton } from "./components/ui/button"
 import { Card as UiCard } from "./components/ui/card"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible"
 import { Checkbox } from "./components/ui/checkbox"
 import {
   CommandDialog,
@@ -74,6 +75,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -191,6 +193,7 @@ export function App() {
   }, [])
 
   useEffect(() => {
+    if (isPublic || !user) return
     function handleKeydown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()
@@ -202,7 +205,7 @@ export function App() {
     }
     window.addEventListener("keydown", handleKeydown)
     return () => window.removeEventListener("keydown", handleKeydown)
-  }, [])
+  }, [isPublic, user])
 
   async function handleLogout() {
     await logout()
@@ -356,6 +359,11 @@ function AppSidebar({
 }) {
   const { isMobile, setOpenMobile, state } = useSidebar()
 
+  function openSettings(path: string) {
+    closeMobile()
+    onSelectUserMenu(path)
+  }
+
   function closeMobile() {
     setOpenMobile(false)
   }
@@ -451,8 +459,8 @@ function AppSidebar({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => onSelectUserMenu("/settings/profile")}><User /> Profile</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onSelectUserMenu("/settings/appearance")}><Palette /> Appearance</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => openSettings("/settings/profile")}><User /> Profile</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => openSettings("/settings/appearance")}><Palette /> Appearance</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onLogout}><LogOut /> Log out</DropdownMenuItem>
           </DropdownMenuContent>
@@ -492,23 +500,29 @@ function NavSection({ item, pathname, onNavigate, collapsed }: { item: NavItem; 
           <Link to={item.children?.[0]?.path ?? item.path} title={item.title} aria-label={item.title} onClick={onNavigate}>
             <Icon />
             <span>{item.title}</span>
-            {item.children && <ChevronRight className={active ? "ml-auto rotate-90" : "ml-auto"} />}
           </Link>
         </SidebarMenuButton>
       )}
-      {item.children && active && !collapsed ? (
-        <SidebarMenuSub>
-          {item.children.map((child) => (
-            <SidebarMenuSubItem key={child.path}>
-              <SidebarMenuSubButton asChild isActive={pathname === child.path}>
-                <Link to={child.path} onClick={onNavigate}>
-                  {child.title}
-                </Link>
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          ))}
-        </SidebarMenuSub>
-      ) : null}
+      {item.children && !collapsed && (
+        <Collapsible key={pathname} defaultOpen={active}>
+          <CollapsibleTrigger asChild>
+            <SidebarMenuAction aria-label={`Toggle ${item.title}`} className="data-[state=open]:rotate-90">
+              <ChevronRight />
+            </SidebarMenuAction>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <SidebarMenuSub>
+              {item.children.map((child) => (
+                <SidebarMenuSubItem key={child.path}>
+                  <SidebarMenuSubButton asChild isActive={pathname === child.path}>
+                    <Link to={child.path} onClick={onNavigate}>{child.title}</Link>
+                  </SidebarMenuSubButton>
+                </SidebarMenuSubItem>
+              ))}
+            </SidebarMenuSub>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
     </SidebarMenuItem>
   )
 }
@@ -823,20 +837,20 @@ function DashboardView() {
         title="Start from an application shell that already feels production-ready."
         description="React, Vite, Tailwind, and shadcn/ui source files are rendered directly into your app so your team can inspect, adapt, or replace every layer."
       />
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 @3xl:grid-cols-3">
         <FeatureCard icon={Database} title="Backend-integrated" description="Generated routes and controllers give the frontend a server-owned foundation from the start." />
         <FeatureCard icon={ShieldCheck} title="Auth-ready" description="Sign-in, session bootstrap, password reset, and account surfaces can be connected without rebuilding the shell." />
         <FeatureCard icon={Layers3} title="Composable UI foundation" description="The copied shadcn/ui components are local source, so your team can evolve them as product code." />
       </div>
       <UiCard className="px-6">
-        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-col gap-2 @3xl:flex-row @3xl:items-center @3xl:justify-between">
           <div>
             <h2 className="mb-1.5 leading-none font-semibold">Suggested next steps</h2>
             <p className="text-sm text-muted-foreground">Replace the starter examples with the first workflow your product actually needs.</p>
           </div>
           <Badge variant="secondary">App-owned</Badge>
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 @3xl:grid-cols-3">
           <div className="rounded-lg border p-4">
             <p className="font-medium">1. Define a domain route</p>
             <p className="mt-1 text-sm text-muted-foreground">Create the API surface your first real screen depends on under <code>/api/v1</code>.</p>
