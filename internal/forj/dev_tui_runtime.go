@@ -1,12 +1,18 @@
 package forj
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"goforj.dev/str/v3"
 )
@@ -21,6 +27,42 @@ func openURL(raw string) error {
 	default:
 		return exec.Command("xdg-open", raw).Start()
 	}
+}
+
+// lighthouseSessionPath accepts only the local server's redemption route before invoking a browser.
+var lighthouseSessionPath = regexp.MustCompile(`^/lighthouse/auth/dev/[a-zA-Z0-9_-]+$`)
+
+// lighthouseBrowserURL exchanges the secret for a single-use link, falling back to manual login.
+func lighthouseBrowserURL(target, secret string) string {
+	u, err := url.Parse(target)
+	if err != nil || secret == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return target
+	}
+	if !strings.EqualFold(u.Hostname(), "localhost") && !net.ParseIP(u.Hostname()).IsLoopback() {
+		return target
+	}
+	req, err := http.NewRequest(http.MethodPost, resolveLighthouseOpenURL(target), nil)
+	if err != nil {
+		return target
+	}
+	req.Header.Set("Authorization", "Bearer "+secret)
+	client := http.Client{
+		Timeout:       2 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return target
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return target
+	}
+	var session struct{ URL string }
+	if json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&session) != nil || !lighthouseSessionPath.MatchString(session.URL) {
+		return target
+	}
+	return absolutizeLighthouseURL(target, session.URL)
 }
 
 // resolveLighthouseOpenURL centralizes resolve lighthouse open url lookup for the surrounding workflow.

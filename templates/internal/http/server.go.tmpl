@@ -258,7 +258,7 @@ func (s *Server) Log(r web.Context, v middleware.RequestLoggerValues) error {
 	if isInternalDevwatch {
 		return nil
 	}
-	if !s.spaAccessLogs && len(s.spas) > 0 && suppressRoutineSPAAccessLog(r.Path(), v, s.spas) {
+	if !s.spaAccessLogs && s.suppressRoutineSPAAccessLog(r.Path(), v) {
 		return nil
 	}
 {{- if .ProjectComponents.Metrics }}
@@ -276,13 +276,16 @@ func (s *Server) Log(r web.Context, v middleware.RequestLoggerValues) error {
 }
 
 // suppressRoutineSPAAccessLog keeps successful SPA delivery quiet unless the App explicitly enables it.
-func suppressRoutineSPAAccessLog(route string, values middleware.RequestLoggerValues, spas []Spa) bool {
+func (s *Server) suppressRoutineSPAAccessLog(route string, values middleware.RequestLoggerValues) bool {
 	if values.Error != nil || !successfulHTTPAccessLogStatus(values.Status) ||
 		(values.Method != http.MethodGet && values.Method != http.MethodHead) {
 		return false
 	}
-	for index := range spas {
-		if route == spas[index].baseUri {
+	if s.consoleHub != nil && route == "/lighthouse/assets/*" {
+		return true
+	}
+	for index := range s.spas {
+		if route == s.spas[index].baseUri {
 			return true
 		}
 	}

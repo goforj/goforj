@@ -688,6 +688,15 @@ func loadDevBubbleRuntimeState(config *project.Config) devBubbleRuntimeState {
 	}
 }
 
+type devLighthouseOpenMsg string
+
+// devLighthouseOpenCmd keeps the session request off the terminal event loop.
+func devLighthouseOpenCmd(target string) tea.Cmd {
+	return func() tea.Msg {
+		return devLighthouseOpenMsg(lighthouseBrowserURL(target, resolveLighthouseSecret(nil)))
+	}
+}
+
 // Init prepares the receiver for use by its caller.
 func (m devBubbleModel) Init() tea.Cmd { return nil }
 
@@ -728,6 +737,8 @@ func (m devBubbleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.spinnerFrame = (m.spinnerFrame + 1) % len(devBubbleSpinnerFrames)
 		return m, devBubbleSpinnerTick(msg.generation)
+	case devLighthouseOpenMsg:
+		_ = openURL(string(msg))
 	case devSetFooterEnabledMsg:
 		m.footerEnabled = msg.enabled
 	case devRefreshEnvMsg:
@@ -948,7 +959,7 @@ func (m devBubbleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if helpVisible {
 					m.helpVisible = false
 				}
-				_ = openURL(m.lighthouseURL)
+				return m, devLighthouseOpenCmd(m.lighthouseURL)
 			}
 		case "a":
 			if m.apiURL != "" {
@@ -963,7 +974,11 @@ func (m devBubbleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if helpVisible {
 					m.helpVisible = false
 				}
-				_ = openURL(m.tools[index].URL)
+				tool := m.tools[index]
+				if tool.Label == "Lighthouse" {
+					return m, devLighthouseOpenCmd(tool.URL)
+				}
+				_ = openURL(tool.URL)
 			}
 		case ")", "!", "@", "#":
 			if helpVisible {
