@@ -288,10 +288,8 @@ func (c *DevCmd) Run() (resultErr error) {
 	if err := c.runWatchersLoop(session); err != nil {
 		if errors.Is(err, errDevInterrupted) {
 			cleanupDevTerminal()
-			if config.Dev.DownOnExit {
-				if err := runDevDownTasks(effectiveDevDownTasks(config)); err != nil {
-					console.Errorf("forj down failed: %v", err)
-				}
+			if err := runDevDownTasks(devExitTasks(config)); err != nil {
+				console.Errorf("Development shutdown failed: %v", err)
 			}
 			return nil
 		}

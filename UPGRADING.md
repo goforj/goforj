@@ -23,6 +23,12 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+With `dev.down_on_exit` enabled, Ctrl+C in `forj dev` now stops generated Compose services and keeps the containers and network for reuse. The CLI recognizes the existing generated `Docker Compose Down` task without a rerender. Keep that task in `.goforj.yml` so `forj down` can remove containers and networks. Preserve custom teardown commands.
+
+For Projects with the generated Grafana stack, review the Compose diff after `forj render`. Grafana can now start alongside its data sources. If a script starts only the `grafana` service and expects its backends to start too, use `docker compose --profile grafana up -d` for the stack.
+
 ## v0.47.1
 
 ### CLI help imports

@@ -14,11 +14,6 @@ func effectiveDevPreTasksForTest(config *project.Config) []project.DevTask {
 	return effectiveDevPreTasksWithLegacy(config, true)
 }
 
-// effectiveDevDownTasksForTest keeps teardown expectations independent from tools installed on the test host.
-func effectiveDevDownTasksForTest(config *project.Config) []project.DevTask {
-	return effectiveDevDownTasksWithLegacy(config, true)
-}
-
 // TestEffectiveDevPreTasksStartsProfilesAtInvocationTime verifies profile flips do not require regenerated lifecycle config.
 func TestEffectiveDevPreTasksStartsProfilesAtInvocationTime(t *testing.T) {
 	root := t.TempDir()
@@ -224,25 +219,26 @@ func TestEffectiveDevPreTasksFailsOpenForComposeEnvironmentIndirection(t *testin
 // TestEffectiveDevDownTasksAlwaysCoversDockerProjects verifies removed profiles cannot strand prior containers.
 func TestEffectiveDevDownTasksAlwaysCoversDockerProjects(t *testing.T) {
 	config := &project.Config{Render: project.RenderConfig{Components: project.Components{Docker: true}}}
-	want := []project.DevTask{{Name: "Docker Compose Down", Cmd: dockerComposeDownDevCommand()}}
-	if got := effectiveDevDownTasksForTest(config); !reflect.DeepEqual(got, want) {
+	t.Setenv("PATH", t.TempDir())
+	want := []project.DevTask{{Name: "Docker Compose Down", Cmd: `docker compose --profile "*" down`}}
+	if got := effectiveDevDownTasks(config); !reflect.DeepEqual(got, want) {
 		t.Fatalf("Docker down tasks = %#v, want %#v", got, want)
 	}
 
 	config.Dev.Down = []project.DevTask{{Name: "Docker Compose Down", Cmd: "docker-compose down"}}
-	if got := effectiveDevDownTasksForTest(config); !reflect.DeepEqual(got, want) {
+	if got := effectiveDevDownTasks(config); !reflect.DeepEqual(got, want) {
 		t.Fatalf("legacy generated down tasks = %#v, want %#v", got, want)
 	}
 
 	custom := project.DevTask{Name: "Docker Compose Down", Cmd: "docker compose down --timeout 5"}
 	config.Dev.Down = []project.DevTask{custom}
-	if got := effectiveDevDownTasksForTest(config); !reflect.DeepEqual(got, []project.DevTask{custom}) {
+	if got := effectiveDevDownTasks(config); !reflect.DeepEqual(got, []project.DevTask{custom}) {
 		t.Fatalf("custom down task changed: %#v", got)
 	}
 
 	config.Render.Components.Docker = false
 	config.Dev.Down = nil
-	if got := effectiveDevDownTasksForTest(config); len(got) != 0 {
+	if got := effectiveDevDownTasks(config); len(got) != 0 {
 		t.Fatalf("Docker-disabled down tasks = %#v, want none", got)
 	}
 }
@@ -285,5 +281,46 @@ func TestResolveDevComposeCommandUsesTheAvailableFrontend(t *testing.T) {
 				t.Fatalf("resolveDevComposeCommand() = %q, want %q", got, test.want)
 			}
 		})
+	}
+}
+
+// TestDevExitTasksKeepsContainersForReuse distinguishes Ctrl+C from explicit removal.
+func TestDevExitTasksKeepsContainersForReuse(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	stop := project.DevTask{Name: "Docker Compose Stop", Cmd: `docker compose --profile "*" stop`}
+	down := project.DevTask{Name: "Docker Compose Down", Cmd: `docker compose --profile "*" down`}
+	for _, command := range []string{"", "docker-compose down", dockerComposeDownDevCommand()} {
+		config := &project.Config{Render: project.RenderConfig{Components: project.Components{Docker: true}}}
+		config.Dev.DownOnExit = true
+		if command != "" {
+			config.Dev.Down = []project.DevTask{{Name: down.Name, Cmd: command}}
+		}
+		if got := devExitTasks(config); !reflect.DeepEqual(got, []project.DevTask{stop}) {
+			t.Fatalf("exit with %q = %#v, want stop across profiles", command, got)
+		}
+		if got := effectiveDevDownTasks(config); !reflect.DeepEqual(got, []project.DevTask{down}) {
+			t.Fatalf("explicit down with %q = %#v, want removal", command, got)
+		}
+	}
+}
+
+// TestDevExitTasksHonorsProjectPolicy protects custom cleanup and the opt-out.
+func TestDevExitTasksHonorsProjectPolicy(t *testing.T) {
+	config := &project.Config{Render: project.RenderConfig{Components: project.Components{Docker: true}}}
+	config.Dev.Down = []project.DevTask{
+		{Name: "Flush", Cmd: "flush"},
+		{Name: "Docker Compose Down", Cmd: "docker compose down --timeout 5"},
+	}
+	if got := devExitTasks(config); len(got) != 0 {
+		t.Fatalf("disabled cleanup ran %#v", got)
+	}
+	config.Dev.DownOnExit = true
+	if got := devExitTasks(config); !reflect.DeepEqual(got, config.Dev.Down) {
+		t.Fatalf("custom cleanup changed: %#v", got)
+	}
+	config.Render.Components.Docker = false
+	config.Dev.Down[1].Cmd = dockerComposeDownDevCommand()
+	if got := devExitTasks(config); !reflect.DeepEqual(got, config.Dev.Down) {
+		t.Fatalf("non-Docker cleanup changed: %#v", got)
 	}
 }
