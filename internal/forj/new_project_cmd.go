@@ -14,6 +14,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"goforj.dev/cli/help"
 	"goforj.dev/console"
 	"goforj.dev/internal/atlas/agents"
@@ -34,6 +35,8 @@ const (
 	StageProjectName WizardStage = iota
 	// StageModuleName collects the Go module path.
 	StageModuleName
+	// StagePreset offers starting points before optional component editing.
+	StagePreset
 	// StageSelectComponents collects the project-level component selection.
 	StageSelectComponents
 	// StageHelpFormat collects the CLI help formatter.
@@ -57,36 +60,30 @@ const (
 )
 
 var (
-	primaryText           = lipgloss.Color("#f5f6f7") // off-white
-	mutedText             = lipgloss.Color("#8b93a1") // gray
-	accentColor           = lipgloss.Color("#8C97E6") // soft blue-violet
-	errorColor            = lipgloss.Color("#c97b7b") // muted red
-	normalStyle           = lipgloss.NewStyle().Foreground(primaryText)
-	successStyle          = lipgloss.NewStyle().Foreground(primaryText)
-	titleStyle            = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
-	subtitleStyle         = lipgloss.NewStyle().Foreground(mutedText).Italic(true)
-	helpStyle             = lipgloss.NewStyle().Foreground(mutedText)
-	progressDoneMark      = lipgloss.NewStyle().Foreground(accentColor)
-	progressDoneLabel     = lipgloss.NewStyle().Foreground(mutedText)
-	progressCurrentStyle  = lipgloss.NewStyle().Foreground(accentColor).Bold(true)
-	progressPendingStyle  = lipgloss.NewStyle().Foreground(mutedText)
-	titleIndicatorStyle   = lipgloss.NewStyle().Foreground(mutedText)
-	subLabelStyle         = helpStyle.Italic(true)
-	errorStyle            = lipgloss.NewStyle().Foreground(errorColor)
-	inputRuleStyle        = lipgloss.NewStyle().Foreground(primaryText)
-	labelKeyStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Bold(true)
-	labelSepStyle         = lipgloss.NewStyle().Foreground(mutedText)
-	listNameStyle         = lipgloss.NewStyle().Foreground(primaryText)
-	listNameDimStyle      = lipgloss.NewStyle().Foreground(mutedText)
-	listDescStyle         = lipgloss.NewStyle().Foreground(mutedText)
-	listFocusedNameStyle  = lipgloss.NewStyle().Foreground(accentColor).Bold(true)
-	listFocusedDescStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#b8c0d0"))
-	panelTitleDoneStyle   = lipgloss.NewStyle().Foreground(mutedText)
-	panelTitleActiveStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#c6e5ff"))
-	listOptionMutedStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#636b78"))
-	panelBorderStyle      = lipgloss.NewStyle().Foreground(primaryText)
-	statusOKStyle         = lipgloss.NewStyle().Foreground(accentColor)
-	statusErrorStyle      = lipgloss.NewStyle().Foreground(errorColor)
+	primaryText          = lipgloss.Color("#f5f6f7") // off-white
+	mutedText            = lipgloss.Color("#8b93a1") // gray
+	accentColor          = lipgloss.Color("#FFAB78")
+	errorColor           = lipgloss.Color("#c97b7b") // muted red
+	normalStyle          = lipgloss.NewStyle().Foreground(primaryText)
+	successStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#83C9AE"))
+	titleStyle           = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
+	helpStyle            = lipgloss.NewStyle().Foreground(mutedText)
+	progressDoneMark     = lipgloss.NewStyle().Foreground(accentColor)
+	progressDoneLabel    = lipgloss.NewStyle().Foreground(mutedText)
+	progressCurrentStyle = lipgloss.NewStyle().Foreground(accentColor).Bold(true)
+	progressPendingStyle = lipgloss.NewStyle().Foreground(mutedText)
+	titleIndicatorStyle  = lipgloss.NewStyle().Foreground(mutedText)
+	errorStyle           = lipgloss.NewStyle().Foreground(errorColor)
+	labelKeyStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Bold(true)
+	labelSepStyle        = lipgloss.NewStyle().Foreground(mutedText)
+	listNameStyle        = lipgloss.NewStyle().Foreground(primaryText)
+	listDescStyle        = lipgloss.NewStyle().Foreground(mutedText)
+	listFocusedNameStyle = lipgloss.NewStyle().Foreground(accentColor).Bold(true)
+	listFocusedDescStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#b8c0d0"))
+
+	listOptionMutedStyle = lipgloss.NewStyle().Foreground(mutedText)
+
+	statusErrorStyle = lipgloss.NewStyle().Foreground(errorColor)
 )
 
 // ListItem adapts a project component definition to the Bubbles list model.
@@ -261,8 +258,8 @@ func makeHelpFormatItems() []list.Item {
 // makeAtlasModeItems returns the high-level Atlas install choices for the wizard.
 func makeAtlasModeItems() []list.Item {
 	return []list.Item{
-		AtlasModeItem{Mode: atlasModeRecommended, Label: "Recommended", Desc: "detected agents with guidelines, skills, and MCP"},
-		AtlasModeItem{Mode: atlasModeMinimal, Label: "Minimal", Desc: "detected agents with guidelines only"},
+		AtlasModeItem{Mode: atlasModeRecommended, Label: "Recommended", Desc: "guidelines, skills and MCP"},
+		AtlasModeItem{Mode: atlasModeMinimal, Label: "Minimal", Desc: "guidelines only"},
 		AtlasModeItem{Mode: atlasModeCustom, Label: "Custom", Desc: "choose agents and install surfaces"},
 		AtlasModeItem{Mode: atlasModeSkip, Label: "Skip", Desc: "do not install local agent support"},
 	}
@@ -304,6 +301,8 @@ func makeAtlasSurfaceItems() []list.Item {
 }
 
 type model struct {
+	picker               componentPicker
+	preset               presetSelection
 	banner               projectBanner
 	stage                WizardStage
 	projectInput         textinput.Model
@@ -321,6 +320,7 @@ type model struct {
 	errorMsg             string
 	targetPath           string
 	termWidth            int
+	termHeight           int
 	allowNonEmpty        bool
 	extrasIndex          int
 	demoAppEnabled       bool
@@ -460,7 +460,7 @@ func initialModelWithOptions(options newProjectModelOptions) model {
 	helpFormatList.SetShowPagination(false)
 
 	atlasModeList := list.New(makeAtlasModeItems(), delegate, 42, 4)
-	atlasModeList.Title = "Atlas - Agent Support"
+	atlasModeList.Title = "Agent support"
 	atlasModeList.SetShowFilter(false)
 	atlasModeList.SetShowHelp(false)
 	atlasModeList.Styles.Title = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
@@ -789,14 +789,32 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case tea.WindowSizeMsg:
 		m.banner.resize(msg.Width, msg.Height)
+		m.termHeight = msg.Height
 		if msg.Width > 0 && msg.Width < wizardWidth {
 			m.termWidth = msg.Width
 		} else {
 			m.termWidth = wizardWidth
 		}
 		return m, nil
+	case tea.PasteMsg:
+		m.banner.frame = bannerFrames - 1
+		switch m.stage {
+		case StageProjectName:
+			m.projectInput, _ = m.projectInput.Update(msg)
+		case StageModuleName:
+			m.moduleInput, _ = m.moduleInput.Update(msg)
+		case StageProjectPath:
+			m.pathInput, _ = m.pathInput.Update(msg)
+		default:
+			return m, nil
+		}
+		m.errorMsg = ""
+		return m, nil
 	case tea.KeyPressMsg:
 		m.banner.frame = bannerFrames - 1
+		if msg.String() == "shift+tab" {
+			m.errorMsg = ""
+		}
 		switch msg.String() {
 		case "ctrl+c":
 			m.cancelled = true
@@ -817,7 +835,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.config.ProjectName = m.projectInput.Value()
 				m.stage = StageModuleName
 				m.projectInput.Blur()
-				m.moduleInput.Placeholder = "github.com/yourname/yourapp"
+				m.moduleInput.Placeholder = "example.com/" + m.projectSlug()
 				m.moduleInput.Focus()
 				m.moduleInput.CharLimit = 128
 				m.moduleInput.SetWidth(40)
@@ -826,11 +844,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			var cmd tea.Cmd
 			m.projectInput, cmd = m.projectInput.Update(msg)
+			if strings.TrimSpace(m.projectInput.Value()) != "" {
+				m.errorMsg = ""
+			}
 			return m, cmd
 
 		case StageModuleName:
 			switch msg.String() {
-			case "shift+tab", "ctrl+b", "left":
+			case "shift+tab":
 				m.stage = StageProjectName
 				m.moduleInput.Blur()
 				m.projectInput.Focus()
@@ -845,32 +866,61 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.config.GoModuleName = modulePath
-				m.stage = StageSelectComponents
+				m.stage = StagePreset
 				m.moduleInput.Blur()
 				m.errorMsg = ""
 				return m, nil
 			}
 			var cmd tea.Cmd
 			m.moduleInput, cmd = m.moduleInput.Update(msg)
+			if m.errorMsg != "" && validateNewProjectModulePath(m.moduleInput.Value()) == nil {
+				m.errorMsg = ""
+			}
 			return m, cmd
 
-		case StageSelectComponents:
+		case StagePreset:
 			switch msg.String() {
 			case "shift+tab", "ctrl+b", "left":
 				m.stage = StageModuleName
 				m.moduleInput.Focus()
+			case "up", "k":
+				m.preset.index = max(0, m.preset.index-1)
+			case "down", "j":
+				m.preset.index = min(len(wizardPresets)-1, m.preset.index+1)
+			case "d":
+				m.choosePreset(demoRoute)
+			case "enter":
+				m.choosePreset(directRoute)
+			case "space":
+				m.choosePreset(customizeRoute)
+			}
+			return m, nil
+		case StageSelectComponents:
+			if m.groupKey(msg.String()) {
+				return m, nil
+			}
+			switch msg.String() {
+			case "shift+tab", "ctrl+b", "left":
+				m.rememberCustomSelection()
+				m.stage = StagePreset
+				m.errorMsg = ""
 				return m, nil
 			}
 
 			switch msg.String() {
 			case "enter":
+				m.rememberCustomSelection()
+				m.preset.route = customizeRoute
 				m.applyComponentSelection()
+				m.errorMsg = ""
 				m.stage = StageHelpFormat
 				return m, nil
 			case "a":
+				m.errorMsg = ""
 				m.setAllComponents(true)
 				return m, nil
 			case "c":
+				m.errorMsg = ""
 				m.setAllComponents(false)
 				return m, nil
 			case "space":
@@ -934,6 +984,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch msg.String() {
 			case "shift+tab", "ctrl+b", "left":
 				m.stage = StageHelpFormat
+				if m.preset.route != customizeRoute {
+					m.stage = StagePreset
+				}
 				return m, nil
 			}
 			switch msg.String() {
@@ -945,6 +998,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "enter":
 				m.applyStarterKitSelection()
 				m.stage = StageExtras
+				if m.preset.route != customizeRoute {
+					m.stage = StageAtlasSupport
+				}
 				return m, nil
 			}
 			var cmd tea.Cmd
@@ -954,7 +1010,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case StageExtras:
 			switch msg.String() {
 			case "shift+tab", "ctrl+b", "left":
-				if m.starterKitApplicable {
+				if m.preset.route == demoRoute {
+					m.stage = StagePreset
+				} else if m.starterKitApplicable {
 					m.stage = StageStarterKit
 				} else {
 					m.stage = StageHelpFormat
@@ -972,6 +1030,10 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.extrasIndex = (m.extrasIndex + 1) % 3
 				return m, nil
 			case "enter":
+				if m.preset.route == demoRoute && m.extrasIndex == 0 {
+					m.stage = StagePreset
+					return m, nil
+				}
 				m.applyExtrasSelection()
 				m.errorMsg = ""
 				m.stage = StageAtlasSupport
@@ -982,6 +1044,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch msg.String() {
 			case "shift+tab", "ctrl+b", "left":
 				m.stage = StageExtras
+				if m.preset.route == directRoute {
+					m.stage = StagePreset
+					if m.starterKitApplicable {
+						m.stage = StageStarterKit
+					}
+				}
 				return m, nil
 			}
 			switch msg.String() {
@@ -1054,7 +1122,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case StageProjectPath:
 			switch msg.String() {
-			case "shift+tab", "ctrl+b", "left":
+			case "shift+tab":
 				if m.atlasMode == atlasModeCustom {
 					m.stage = StageAtlasSurfaces
 				} else {
@@ -1105,6 +1173,18 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		case StageConfirm:
 			switch msg.String() {
+			case "d":
+				m.picker.details = !m.picker.details
+				return m, nil
+			case "e":
+				m.preset.route = customizeRoute
+				m.picker.details = false
+				m.picker.expanded = false
+				m.picker.grouped = true
+				m.errorMsg = ""
+				m.stage = StageSelectComponents
+				return m, nil
+
 			case "shift+tab", "ctrl+b", "left":
 				m.stage = StageProjectPath
 				m.pathInput.Focus()
@@ -1133,6 +1213,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 // View renders the project wizard with stable panel widths for terminal redraws.
 func (m model) View() tea.View {
+	if m.stage == StageDone {
+		return tea.NewView("")
+	}
 	var panels []string
 	var actions []string
 
@@ -1142,7 +1225,7 @@ func (m model) View() tea.View {
 			lipgloss.Left,
 			renderInputLine(m.projectInput),
 		), m.termWidth, true))
-		actions = []string{"Enter to continue", "Esc to cancel"}
+		actions = []string{"Enter next", "Esc cancel"}
 	} else {
 		panels = append(panels, m.panelWithTitle("Project Name", normalStyle.Render(m.projectInput.Value()), m.termWidth, false))
 	}
@@ -1154,20 +1237,32 @@ func (m model) View() tea.View {
 				lipgloss.Left,
 				renderInputLine(m.moduleInput),
 			), m.termWidth, true))
-			actions = []string{"Enter to continue", "Shift+Tab to go back", "Esc to cancel"}
+			actions = []string{"Enter next", "Shift+Tab back", "Esc cancel"}
 		} else {
 			panels = append(panels, m.panelWithTitle("Go Module Path", normalStyle.Render(m.modulePreview()), m.termWidth, false))
 		}
 	}
 
+	if m.stage == StagePreset {
+		panels = append(panels, m.panelWithTitle("What are you building?", m.presetRows(), m.termWidth, true))
+		actions = []string{"↑↓ move", "Space customize", "d demo apps", "Enter continue", "Shift+Tab back", "Esc cancel"}
+	}
 	// Components panel.
-	if m.stage >= StageSelectComponents {
-		componentNames := strings.Join(m.selectedComponentNames(), ", ")
-		if strings.TrimSpace(componentNames) == "" {
-			componentNames = "CLI"
-		}
+	if m.stage >= StageSelectComponents && m.preset.route != demoRoute {
+		componentNames := fmt.Sprintf("%s · %d selected", wizardPresets[m.preset.index].label, len(m.selectedComponentNames()))
 		if m.stage == StageSelectComponents {
-			componentBody := m.renderComponentList(m.termWidth)
+			var componentBody string
+			if m.picker.grouped {
+				componentBody = m.groupRows()
+			} else {
+				componentBody = m.renderComponentList(m.termWidth)
+			}
+			count := 0
+			for _, it := range m.componentList.Items() {
+				if it.(ListItem).Selected {
+					count++
+				}
+			}
 			if strings.TrimSpace(m.errorMsg) != "" {
 				componentBody = lipgloss.JoinVertical(
 					lipgloss.Left,
@@ -1176,45 +1271,46 @@ func (m model) View() tea.View {
 					errorStyle.Render("x "+m.errorMsg),
 				)
 			}
-			panels = append(panels, m.panelWithTitleWithPadding("Components", lipgloss.JoinVertical(
+			panels = append(panels, m.panelWithTitleWithPadding(fmt.Sprintf("Components · %d selected", count), lipgloss.JoinVertical(
 				lipgloss.Left,
 				componentBody,
 			), m.termWidth, true, 0, 1))
-			actions = []string{"Enter to continue", "Shift+Tab to go back", "Esc to cancel", "a: all", "c: clear"}
+			actions = m.componentCommands()
 		} else {
 			panels = append(panels, m.panelWithTitle("Components", normalStyle.Render(componentNames), m.termWidth, false))
 		}
 	}
 
 	// CLI help format panel.
-	if m.stage >= StageHelpFormat {
+	if m.stage >= StageHelpFormat && m.preset.route == customizeRoute {
 		helpFormatSummary := m.selectedHelpFormatSummary()
 		if m.stage == StageHelpFormat {
 			panels = append(panels, m.renderHelpFormatPanel())
-			actions = []string{"Enter to continue", "Shift+Tab to go back", "Esc to cancel"}
+			actions = []string{"↑↓ move", "Enter next", "Shift+Tab back", "Esc cancel"}
 		} else {
 			panels = append(panels, m.panelWithTitle("Help Format", normalStyle.Render(helpFormatSummary), m.termWidth, false))
 		}
 	}
 
 	// Starter kit panel.
-	if m.stage >= StageStarterKit && m.starterKitApplicable {
+	if m.stage >= StageStarterKit && m.starterKitApplicable && m.preset.route != demoRoute {
 		starterKitSummary := m.selectedStarterKitSummary()
 		if m.stage == StageStarterKit {
 			panels = append(panels, m.panelWithTitle("Starter Kit", lipgloss.JoinVertical(
 				lipgloss.Left,
-				m.renderStarterKitList(m.termWidth),
-				"",
-				m.renderStarterKitOptions(),
+				strings.TrimRight(m.renderStarterKitList(m.termWidth)+"\n"+m.renderStarterKitOptions(), "\n"),
 			), m.termWidth, true))
-			actions = []string{"Space to toggle option", "Enter to continue", "Shift+Tab to go back", "Esc to cancel"}
+			actions = []string{"↑↓ move", "Enter next", "Shift+Tab back", "Esc cancel"}
+			if m.highlightedStarterKit() != project.StarterKitNone {
+				actions = append(actions, "Space toggle library")
+			}
 		} else {
 			panels = append(panels, m.panelWithTitle("Starter Kit", normalStyle.Render(starterKitSummary), m.termWidth, false))
 		}
 	}
 
 	// Extras panel.
-	if m.stage >= StageExtras {
+	if m.stage >= StageExtras && m.preset.route != directRoute {
 		extrasSummary := m.selectedDemoSummary()
 		if m.stage == StageExtras {
 			onSelected := m.extrasIndex == 1
@@ -1231,9 +1327,13 @@ func (m model) View() tea.View {
 			extrasBody := lipgloss.JoinVertical(
 				lipgloss.Left,
 				func() string {
-					label := listNameStyle.Render("Off")
+					offLabel := "Off"
+					if m.preset.route == demoRoute {
+						offLabel = "Back to presets"
+					}
+					label := listNameStyle.Render(offLabel)
 					if offSelected {
-						label = listFocusedNameStyle.Render("Off")
+						label = listFocusedNameStyle.Render(offLabel)
 					}
 					return offMarker + " " + label
 				}(),
@@ -1258,10 +1358,10 @@ func (m model) View() tea.View {
 					listDescStyle.Render("Demo currently requires MySQL. Your database choice returns when Demo is turned off."),
 				)
 			}
-			panels = append(panels, m.panelWithTitle("Extras · Demo App", extrasBody, m.termWidth, true))
-			actions = []string{"Enter to continue", "Shift+Tab to go back", "Esc to cancel"}
+			panels = append(panels, m.panelWithTitle("Demo app", extrasBody, m.termWidth, true))
+			actions = []string{"↑↓ move", "Enter next", "Shift+Tab back", "Esc cancel"}
 		} else {
-			panels = append(panels, m.panelWithTitle("Extras · Demo App", normalStyle.Render(extrasSummary), m.termWidth, false))
+			panels = append(panels, m.panelWithTitle("Demo app", normalStyle.Render(extrasSummary), m.termWidth, false))
 		}
 	}
 
@@ -1269,56 +1369,45 @@ func (m model) View() tea.View {
 	if m.stage >= StageAtlasSupport {
 		switch m.stage {
 		case StageAtlasSupport:
-			panels = append(panels, m.panelWithTitle("Atlas - Agent Support", lipgloss.JoinVertical(
+			panels = append(panels, m.panelWithTitle("Agent support", lipgloss.JoinVertical(
 				lipgloss.Left,
-				renderAtlasPanelBanner(),
-				"",
 				m.renderAtlasModeList(m.termWidth),
 				"",
 				m.renderAtlasDetectedSummary(),
-				"",
 				m.renderAtlasInstallSummary(),
 			), m.termWidth, true))
-			actions = []string{"Enter to continue", "Shift+Tab to go back", "Esc to cancel"}
+			actions = []string{"↑↓ move", "Enter next", "Shift+Tab back", "Esc cancel"}
 		case StageAtlasAgents:
 			panels = append(panels, m.panelWithTitle("Atlas - Agent Support · Agents", lipgloss.JoinVertical(
 				lipgloss.Left,
-				renderAtlasPanelBanner(),
-				"",
 				m.renderAtlasAgentList(m.termWidth),
 			), m.termWidth, true))
-			actions = []string{"Enter to continue", "Shift+Tab to go back", "Esc to cancel", "space: toggle"}
+			actions = []string{"↑↓ move", "Space toggle", "Enter next", "Shift+Tab back", "Esc cancel"}
 		case StageAtlasSurfaces:
 			panels = append(panels, m.panelWithTitle("Atlas - Agent Support · Install", lipgloss.JoinVertical(
 				lipgloss.Left,
-				renderAtlasPanelBanner(),
-				"",
 				m.renderAtlasSurfaceList(m.termWidth),
 			), m.termWidth, true))
-			actions = []string{"Enter to continue", "Shift+Tab to go back", "Esc to cancel", "space: toggle"}
+			actions = []string{"↑↓ move", "Space toggle", "Enter next", "Shift+Tab back", "Esc cancel"}
 		default:
-			panels = append(panels, m.panelWithTitle("Atlas - Agent Support", normalStyle.Render(m.atlasSummary()), m.termWidth, false))
+			panels = append(panels, m.panelWithTitle("Agent support", normalStyle.Render(m.atlasSummary()), m.termWidth, false))
 		}
 	}
 
 	// Path panel.
 	if m.stage >= StageProjectPath {
 		if m.stage == StageProjectPath {
-			statusText, statusOK := m.pathStatus()
-			if strings.TrimSpace(m.errorMsg) != "" {
-				statusText = m.errorMsg
-				statusOK = false
+			body := renderInputLine(m.pathInput)
+			if m.errorMsg == "" {
+				status, ok := m.pathStatus()
+				if ok {
+					body += "\n" + successStyle.Render("✓ "+status)
+				} else {
+					body += "\n" + statusErrorStyle.Render("▲ "+status)
+				}
 			}
-			statusLine := statusErrorStyle.Render("x " + statusText)
-			if statusOK {
-				statusLine = statusOKStyle.Render("✓ " + statusText)
-			}
-			panels = append(panels, m.panelWithTitle("Project Path", lipgloss.JoinVertical(
-				lipgloss.Left,
-				renderInputLine(m.pathInput),
-				statusLine,
-			), m.termWidth, true))
-			actions = []string{"Enter to continue", "Shift+Tab to go back", "Esc to cancel"}
+			panels = append(panels, m.panelWithTitle("Project Path", body, m.termWidth, true))
+			actions = []string{"Enter next", "Shift+Tab back", "Esc cancel"}
 		} else {
 			panels = append(panels, m.panelWithTitle("Project Path", normalStyle.Render(m.projectPath()), m.termWidth, false))
 		}
@@ -1326,45 +1415,73 @@ func (m model) View() tea.View {
 
 	// Confirmation panel.
 	if m.stage >= StageConfirm {
-		componentNames := strings.Join(m.selectedComponentNames(), ", ")
-		if strings.TrimSpace(componentNames) == "" {
-			componentNames = "CLI"
+		panels = nil
+		effective := project.ProjectComponents(&m.config)
+		rows := []keyValue{{"Project", m.projectInput.Value()}, {"Directory", filepath.Base(m.projectPath())}, {"Go module", m.modulePreview()}, {"Path", m.projectPath()}}
+		if m.extrasIndex != 0 {
+			rows = append(rows, keyValue{"Demo app", m.selectedDemoSummary()})
 		}
-		rows := []keyValue{
-			{"Project", m.projectInput.Value()},
-			{"Directory", filepath.Base(m.projectPath())},
-			{"Go module", m.modulePreview()},
-			{"Path", m.projectPath()},
-			{"Demo App", m.selectedDemoSummary()},
-			{"Starter kit", m.selectedStarterKitSummary()},
-			{"Component library", m.selectedComponentLibrarySummary()},
-			{"Agent support", m.atlasSummary()},
-			{"Components", componentNames},
+		if effective.WebUI && m.config.Render.StarterKit != project.StarterKitNone {
+			rows = append(rows, keyValue{"Starter kit", m.selectedStarterKitSummary()}, keyValue{"Component library", m.selectedComponentLibrarySummary()})
 		}
-		if tools := newProjectDevelopmentToolsSummary(m.config.Render.Components); tools != "" {
+		rows = append(rows, keyValue{"Help format", m.selectedHelpFormatSummary()}, keyValue{"Agent support", m.atlasSummary()})
+		if !m.picker.details {
+			rows = append(rows, keyValue{"Application", strings.Join(componentGroups[0].enabledNames(effective), ", ")})
+			database := "None"
+			if engines := componentGroups[1].enabledNames(effective); len(engines) > 0 {
+				database = engines[0]
+			}
+			rows = append(rows, keyValue{"Database", database})
+		}
+		if tools := newProjectDevelopmentToolsSummary(effective); tools != "" {
 			rows = append(rows, keyValue{"Development tools", tools})
 		}
-		rows = append(rows, keyValue{"Help format", m.selectedHelpFormatSummary()})
-		confirmBody := lipgloss.JoinVertical(lipgloss.Left, renderKeyValueTable(rows))
+		count := 0
+		for _, g := range componentGroups {
+			count += len(g.enabledNames(effective))
+		}
+		summary := fmt.Sprintf("%d components included", count)
+		if count == 1 {
+			summary = "1 component included"
+		}
+		confirmBody := renderKeyValueTable(rows, m.termWidth) + "\n\n  " + titleStyle.Render(summary)
+		if m.picker.details {
+			confirmBody += "\n" + m.reviewComponents(effective)
+		}
+		if m.extrasIndex == 1 {
+			confirmBody += "\n  " + helpStyle.Render("Uptime Gopher requires MySQL and replaces the starter kit.")
+		} else if m.extrasIndex == 2 {
+			confirmBody += "\n  " + helpStyle.Render("Gopher Eats sets the components for all three Apps.")
+		}
 		panels = append(panels, m.panelWithTitle("Confirm your project", confirmBody, m.termWidth, m.stage == StageConfirm))
 		if m.stage == StageConfirm {
-			actions = []string{"Enter to create", "Shift+Tab to go back", "Esc to cancel"}
+			details := "d show components"
+			if m.picker.details {
+				details = "d collapse"
+			}
+			actions = []string{details, "e edit components", "Enter create", "Shift+Tab back", "Esc cancel"}
 		}
-	}
-
-	if m.stage == StageDone {
-		panels = append(panels, m.panelWithTitle("Configuration complete", successStyle.Render("Project configuration complete. Creating project files..."), m.termWidth, false))
 	}
 
 	view := ""
 	if len(panels) > 0 {
 		view = lipgloss.JoinVertical(lipgloss.Left, panels...)
 	}
-	if len(actions) > 0 {
-		view = lipgloss.JoinVertical(lipgloss.Left, view, renderFooter(actions, m.termWidth))
+	if m.errorMsg != "" && m.stage != StageSelectComponents {
+		width := m.termWidth
+		if width <= 0 {
+			width = wizardWidth
+		}
+		message := m.errorMsg
+		if lipgloss.Width(message) > width-6 {
+			if prefix, detail, ok := strings.Cut(message, ": "); ok && !strings.Contains(prefix, "/") {
+				message = prefix + ":\n" + detail
+			}
+		}
+		view += "\n  " + errorStyle.Render("▲ "+strings.ReplaceAll(ansi.Wrap(message, max(18, width-6), ""), "\n", "\n    "))
 	}
-	if m.errorMsg != "" && m.stage != StageProjectPath && m.stage != StageSelectComponents {
-		view = lipgloss.JoinVertical(lipgloss.Left, view, errorStyle.Render(m.errorMsg))
+	if len(actions) > 0 {
+		view += "\n" + renderFooter(actions, m.termWidth)
 	}
 	if m.stage == StageProjectName {
 		view = m.banner.view(lipgloss.Height(view)) + view
@@ -1382,124 +1499,78 @@ func (m model) panelWithTitleWidth(title, content string, width int, active bool
 	return m.panelWithTitleWithPadding(title, content, width, active, 1, 1)
 }
 
-// panelWithTitleWithPadding centralizes panel with title with padding behavior so callers follow the same contract.
+// panelWithTitleWithPadding reserves the border for the active choice and keeps past answers to one line.
 func (m model) panelWithTitleWithPadding(title, content string, termWidth int, active bool, leftPad, rightPad int) string {
-	if content == "" {
-		content = " "
-	}
 	if termWidth <= 0 {
 		termWidth = wizardWidth
 	}
-	targetWidth := wizardWidth
-	if termWidth < targetWidth {
-		targetWidth = termWidth
-	}
-	if targetWidth < 16 {
-		targetWidth = 16
-	}
-
-	contentWidth := targetWidth - 2 - leftPad - rightPad
-	if contentWidth < 1 {
-		contentWidth = 1
-	}
-	topInnerWidth := targetWidth - 2
-
-	titleLabel := " " + title + " "
-	titleFill := topInnerWidth - lipgloss.Width(titleLabel)
-	if titleFill < 0 {
-		titleFill = 0
-	}
-	titleStyle := panelTitleDoneStyle
-	if active {
-		titleStyle = panelTitleActiveStyle
-	}
-	titleRendered := titleStyle.Render(titleLabel)
-	if active && bannerColorsEnabled() {
-		titleRendered = colorizeGradientLine(titleLabel, false)
-	}
-	top := lipgloss.JoinHorizontal(
-		lipgloss.Left,
-		panelBorderStyle.Render("┌"),
-		titleRendered,
-		panelBorderStyle.Render(strings.Repeat("─", titleFill)),
-		panelBorderStyle.Render("┐"),
-	)
-
-	contentBlock := lipgloss.NewStyle().Width(contentWidth).Render(content)
-	lines := strings.Split(contentBlock, "\n")
-	padded := make([]string, 0, len(lines)+2)
-	leftPadding := strings.Repeat(" ", maxInt(0, leftPad))
-	rightPadding := strings.Repeat(" ", maxInt(0, rightPad))
-	for _, line := range lines {
-		lineWidth := lipgloss.Width(line)
-		if lineWidth < contentWidth {
-			line += strings.Repeat(" ", contentWidth-lineWidth)
+	width := max(16, min(wizardWidth, termWidth)-2)
+	preview := strings.HasSuffix(title, "Preview")
+	if !active && !preview {
+		key := fmt.Sprintf("%-21s", title)
+		if width < 52 {
+			key = title
 		}
-		padded = append(padded, panelBorderStyle.Render("│")+leftPadding+line+rightPadding+panelBorderStyle.Render("│"))
+		value := ansi.Truncate(strings.TrimSpace(content), max(4, width-lipgloss.Width(key)-5), "…")
+		return " " + successStyle.Render("✓") + "  " + helpStyle.Render(key) + " " + value
 	}
-	bottom := panelBorderStyle.Render("└" + strings.Repeat("─", topInnerWidth) + "┘")
-
-	box := lipgloss.JoinVertical(
-		lipgloss.Left,
-		top,
-		lipgloss.JoinVertical(lipgloss.Left, padded...),
-		bottom,
-		"",
-	)
-	return lipgloss.NewStyle().MarginLeft(1).Render(box)
+	mark := progressCurrentStyle.Render("◆")
+	if preview {
+		mark = helpStyle.Render("│")
+	} else if m.errorMsg != "" {
+		mark = errorStyle.Render("▲")
+	}
+	heading := titleStyle.Render(ansi.Truncate(title, width-6, "…"))
+	rule := helpStyle.Render(strings.Repeat("─", max(0, width-lipgloss.Width(heading)-4)) + "╮")
+	lines := []string{" " + mark + " " + heading + " " + rule}
+	contentWidth := width - 2 - leftPad - rightPad
+	for _, line := range strings.Split(ansi.Wrap(content, contentWidth, ""), "\n") {
+		lines = append(lines, " "+helpStyle.Render("│")+strings.Repeat(" ", leftPad)+line+strings.Repeat(" ", max(0, contentWidth-lipgloss.Width(line))+rightPad)+helpStyle.Render("│"))
+	}
+	lines = append(lines, " "+helpStyle.Render("╰"+strings.Repeat("─", width-2)+"╯"))
+	return strings.Join(lines, "\n")
 }
 
-// renderComponentList keeps the render component list representation consistent.
+// renderComponentList keeps the focused choice and its hint visible as the user moves.
 func (m model) renderComponentList(termWidth int) string {
 	items := m.componentList.Items()
 	if len(items) == 0 {
 		return ""
 	}
 
+	focus := m.componentList.Index()
+	count := len(items)
+	if m.termHeight > 0 {
+		count = min(count, max(4, m.termHeight-12))
+	}
+	start := min(max(0, focus-count/2), len(items)-count)
 	var rows []string
-	for i, listItem := range m.componentList.Items() {
-		item := listItem.(ListItem)
-		isFocused := m.componentList.Index() == i
-		caret := "  "
-		if isFocused {
-			caret = titleIndicatorStyle.Render("› ")
-		}
-
-		marker := normalStyle.Render("○")
+	for i := start; i < start+count; i++ {
+		item := items[i].(ListItem)
+		cursor := "  "
+		dot := "○"
+		style := listOptionMutedStyle
 		if item.Selected {
-			marker = successStyle.Render("●")
+			dot = "●"
+			style = listNameStyle
 		}
-		if isFocused {
-			glyph := "○"
-			if item.Selected {
-				glyph = "●"
-			}
-			marker = lipgloss.NewStyle().Foreground(accentColor).Render(glyph)
-		}
-
-		labelStyle := listOptionMutedStyle
-		if item.Selected {
-			labelStyle = listNameStyle
-		}
-		if isFocused {
-			labelStyle = listFocusedNameStyle
-		}
-		descStyle := listDescStyle
-		if isFocused {
-			descStyle = listFocusedDescStyle
+		if i == focus {
+			cursor = "› "
+			style = listFocusedNameStyle
 		}
 		indent := ""
-		if definition, ok := project.ComponentDefinitionByKey(item.Key); ok && definition.Parent != "" {
-			indent = " "
+		if def, ok := project.ComponentDefinitionByKey(item.Key); ok && def.Parent != "" {
+			indent = "  "
 		}
-		label := labelStyle.Render(item.Name)
-		line := indent + caret + marker + " " + label
-		if strings.TrimSpace(item.Desc) != "" {
-			line += " " + descStyle.Render("· "+item.Desc)
-		}
-		rows = append(rows, line)
+		rows = append(rows, style.Render(cursor+indent+dot+" "+item.Name))
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, rows...)
+	current := items[focus].(ListItem)
+	hint := current.Desc
+	if current.Key == project.ComponentCLI {
+		hint = "Required for all projects"
+	}
+	rows = append(rows, helpStyle.Render(fmt.Sprintf("  %d/%d  %s", focus+1, len(items), hint)))
+	return strings.Join(rows, "\n")
 }
 
 // renderStarterKitList keeps the render starter kit list representation consistent.
@@ -1535,7 +1606,7 @@ func (m model) renderStarterKitList(termWidth int) string {
 			descStyle = listFocusedDescStyle
 		}
 		line := caret + marker + " " + labelStyle.Render(item.Label)
-		if strings.TrimSpace(item.Desc) != "" {
+		if isFocused && strings.TrimSpace(item.Desc) != "" {
 			line += " " + descStyle.Render("· "+item.Desc)
 		}
 		rows = append(rows, line)
@@ -1546,7 +1617,7 @@ func (m model) renderStarterKitList(termWidth int) string {
 // renderStarterKitOptions renders kit-specific choices as radio inputs that can grow into additional option rows.
 func (m model) renderStarterKitOptions() string {
 	if m.highlightedStarterKit() == project.StarterKitNone {
-		return helpStyle.Render("Options · Not applicable")
+		return ""
 	}
 
 	lines := []string{normalStyle.Render("Options")}
@@ -1597,7 +1668,7 @@ func (m model) renderAtlasModeList(termWidth int) string {
 			descStyle = listFocusedDescStyle
 		}
 		line := caret + marker + " " + labelStyle.Render(item.Label)
-		if strings.TrimSpace(item.Desc) != "" {
+		if isFocused && strings.TrimSpace(item.Desc) != "" {
 			line += " " + descStyle.Render("· "+item.Desc)
 		}
 		rows = append(rows, line)
@@ -1686,7 +1757,7 @@ func (m model) renderAtlasSurfaceList(termWidth int) string {
 			labelStyle = listFocusedNameStyle
 		}
 		line := caret + marker + " " + labelStyle.Render(item.Label)
-		if strings.TrimSpace(item.Desc) != "" {
+		if isFocused && strings.TrimSpace(item.Desc) != "" {
 			line += " " + listDescStyle.Render("· "+item.Desc)
 		}
 		rows = append(rows, line)
@@ -1717,8 +1788,21 @@ func (m model) renderHelpFormatPanel() string {
 	return lipgloss.JoinVertical(
 		lipgloss.Left,
 		selection,
-		m.panelWithTitleWidth("Preview", renderHelpPreview(highlighted, m.termWidth-6), m.termWidth, true),
+		m.panelWithTitleWidth("Preview", m.shortHelpPreview(highlighted), m.termWidth, true),
 	)
+}
+
+// shortHelpPreview leaves enough room for the choices above the example.
+func (m model) shortHelpPreview(format project.HelpFormat) string {
+	lines := strings.Split(renderHelpPreview(format, m.termWidth-6), "\n")
+	if m.termHeight > 0 && len(lines) > max(3, m.termHeight-16) {
+		end := max(2, m.termHeight-17)
+		if !strings.HasPrefix(ansi.Strip(lines[end-1]), " ") && end > 2 {
+			end--
+		}
+		lines = append(lines[:end], "…")
+	}
+	return strings.Join(lines, "\n")
 }
 
 // renderHelpFormatList mirrors radio behavior because the Bubble list chrome is hidden.
@@ -1736,11 +1820,11 @@ func (m model) renderHelpFormatList() string {
 			labelStyle = listFocusedNameStyle
 		}
 		marker := normalStyle.Render("○")
-		if project.NormalizeHelpFormat(item.Key) == project.NormalizeHelpFormat(m.config.Render.HelpFormat) {
+		if isFocused {
 			marker = normalStyle.Render("●")
 		}
 		line := caret + marker + " " + labelStyle.Render(item.Label)
-		if strings.TrimSpace(item.Desc) != "" {
+		if isFocused && strings.TrimSpace(item.Desc) != "" {
 			line += " " + listDescStyle.Render("· "+item.Desc)
 		}
 		rows = append(rows, line)
@@ -1845,11 +1929,11 @@ func (m model) renderAtlasInstallSummary() string {
 	if len(selectedAgents) == 0 || len(surfaces) == 0 {
 		return labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»") + " " + normalStyle.Render("Nothing")
 	}
-	rows := []string{labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»")}
+	var names []string
 	for _, agent := range selectedAgents {
-		rows = append(rows, "  "+normalStyle.Render(agents.DisplayName(agent)+": "+strings.Join(surfaces, ", ")))
+		names = append(names, agents.DisplayName(agent))
 	}
-	return lipgloss.JoinVertical(lipgloss.Left, rows...)
+	return labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»") + " " + normalStyle.Render(strings.Join(names, ", ")+" · "+strings.Join(surfaces, ", "))
 }
 
 // atlasSummary centralizes atlas summary behavior so callers follow the same contract.
@@ -1970,7 +2054,7 @@ type keyValue struct {
 }
 
 // renderKeyValueTable keeps the render key value table representation consistent.
-func renderKeyValueTable(rows []keyValue) string {
+func renderKeyValueTable(rows []keyValue, width int) string {
 	if len(rows) == 0 {
 		return ""
 	}
@@ -1998,6 +2082,9 @@ func renderKeyValueTable(rows []keyValue) string {
 	for _, row := range normalized {
 		key := labelKeyStyle.Render(fmt.Sprintf("%*s", longestKey, row.key))
 		value := normalStyle.Render(row.value)
+		if width > 0 {
+			value = strings.ReplaceAll(ansi.Wrap(value, max(12, width-longestKey-11), ""), "\n", "\n"+strings.Repeat(" ", longestKey+3))
+		}
 		separator := labelSepStyle.Render("»")
 		lines = append(lines, key+" "+separator+" "+value)
 	}
@@ -2031,6 +2118,7 @@ func (m model) renderProgress() string {
 	}{
 		{"Project", StageProjectName},
 		{"Module", StageModuleName},
+		{"Preset", StagePreset},
 		{"Components", StageSelectComponents},
 	}
 	steps = append(steps, struct {
@@ -2064,6 +2152,9 @@ func (m model) renderProgress() string {
 
 	var parts []string
 	for _, step := range steps {
+		if (m.preset.route != customizeRoute && (step.stage == StageSelectComponents || step.stage == StageHelpFormat)) || (step.stage == StageExtras && m.preset.route == directRoute) || (step.stage == StageStarterKit && m.preset.route == demoRoute) {
+			continue
+		}
 		label := step.label
 		prefix := "•"
 		prefixStyle := progressPendingStyle
@@ -2431,21 +2522,28 @@ func ensureNewProjectConfigCanBeWritten(configPath string) error {
 	return nil
 }
 
-// renderFooter keeps the action bar within the current terminal without shrinking the wizard's normal visual rhythm.
+// renderFooter wraps between shortcuts so keys stay beside their actions.
 func renderFooter(actions []string, termWidth int) string {
-	line := strings.Join(actions, " · ")
-	width := lipgloss.Width(line)
-	if width < wizardWidth {
-		width = wizardWidth
-	}
 	if termWidth <= 0 {
 		termWidth = wizardWidth
 	}
-	if termWidth < width {
-		width = termWidth
+	var lines []string
+	text := ""
+	for i, action := range actions {
+		if i > 0 && strings.HasPrefix(action, "Enter ") && len(actions) >= 5 && text != "" {
+			lines = append(lines, "  "+text)
+			text = ""
+		}
+		if text != "" && lipgloss.Width(text+"   "+action) > termWidth-4 {
+			lines = append(lines, "  "+text)
+			text = ""
+		}
+		if text != "" {
+			text += "   "
+		}
+		text += action
 	}
-	bar := panelBorderStyle.Render(strings.Repeat("─", width))
-	return lipgloss.JoinVertical(lipgloss.Left, bar, panelBorderStyle.Render(line))
+	return helpStyle.Render(strings.Join(append(lines, "  "+text), "\n"))
 }
 
 // newProjectDevelopmentToolsSummary lists generated Compose tooling separately from App services.
@@ -2461,20 +2559,6 @@ func newProjectDevelopmentToolsSummary(components project.Components) string {
 		tools = append(tools, "Grafana")
 	}
 	return strings.Join(tools, " · ")
-}
-
-// renderAtlasPanelBanner keeps the render atlas panel banner representation consistent.
-func renderAtlasPanelBanner() string {
-	lines := []string{
-		"   _  _____ _      _   ___ ",
-		"  /_\\|_   _| |    /_\\ / __|",
-		" / _ \\ | | | |__ / _ \\\\__ \\",
-		"/_/ \\_\\|_| |____/_/ \\_\\___/",
-	}
-	for i, line := range lines {
-		lines[i] = colorizeGradientLine(line, true)
-	}
-	return lipgloss.JoinVertical(lipgloss.Left, lines...)
 }
 
 // packageJSONHasNpmDev checks whether the target-local frontend defines an npm dev script.
@@ -2504,6 +2588,8 @@ func packageJSONHasNpmDev(root string) bool {
 
 // NewProjectCmd owns interactive and schema-driven project creation.
 type NewProjectCmd struct {
+	// Verbose includes per-stage render counts in the interactive wizard.
+	Verbose bool `name:"verbose" short:"v" help:"Show detailed project rendering counts"`
 	// Schema emits the versioned creation contract without starting the wizard.
 	Schema bool `name:"schema" help:"Print the versioned JSON creation schema"`
 	// NoInteraction selects argument-driven creation instead of the terminal wizard.
@@ -2660,11 +2746,22 @@ func (c *NewProjectCmd) createProject(m model) error {
 	if i.installFrontend {
 		label = "Rendering project files and installing frontend dependencies"
 	}
-	err = runWithLoader(label, func() error {
-		return c.renderer.Render(i)
-	})
-	if err != nil {
+	loader := console.NewLoader(label)
+	if err := loader.Start(); err != nil {
 		return err
+	}
+	if !c.NoInteraction {
+		i.progress = loader.Update
+	}
+	err = func() error {
+		defer loader.Stop()
+		return c.renderer.Render(i)
+	}()
+	if err != nil {
+		return fmt.Errorf("create project in %s: %w", targetPath, err)
+	}
+	if !c.NoInteraction && (c.Verbose || c.renderer.renderTimingEnabled()) {
+		c.renderer.printRenderDetails()
 	}
 
 	if m.atlasInstallEnabled() {
@@ -2673,11 +2770,17 @@ func (c *NewProjectCmd) createProject(m model) error {
 			return installErr
 		})
 		if err != nil {
-			return err
+			return fmt.Errorf("install Atlas in %s: %w", targetPath, err)
 		}
-		fmt.Printf("%s Installed Atlas agent support\n", console.SuccessMark())
+		if c.NoInteraction {
+			fmt.Printf("%s Installed Atlas agent support\n", console.SuccessMark())
+		}
 	}
-	fmt.Printf("%s Project initialized at %s\n", console.SuccessMark(), targetPath)
+	if c.NoInteraction {
+		fmt.Printf("%s Project initialized at %s\n", console.SuccessMark(), targetPath)
+	} else {
+		fmt.Println(c.renderer.creationSummary(m.atlasSummary()))
+	}
 
 	return nil
 }

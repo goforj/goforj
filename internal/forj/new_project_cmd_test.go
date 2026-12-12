@@ -226,7 +226,7 @@ func TestConfirmationUsesSelectedDirectoryAndDefersSuccess(t *testing.T) {
 
 	m.stage = StageDone
 	done := ansi.Strip(m.View().Content)
-	if !strings.Contains(done, "Configuration complete") || strings.Contains(done, "Project initialized") {
+	if strings.TrimSpace(done) != "" {
 		t.Fatalf("completion view claimed publication before rendering:\n%s", done)
 	}
 }
@@ -245,32 +245,20 @@ func TestConfirmationFlow(t *testing.T) {
 	m.moduleInput.SetValue("github.com/example/myapp")
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
-	if m.stage != StageSelectComponents {
-		t.Fatalf("expected to be on component selection stage")
-	}
-
-	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = next.(model)
-	if m.stage != StageHelpFormat {
-		t.Fatalf("expected to be on help format stage")
+	if m.stage != StagePreset {
+		t.Fatalf("expected to be on preset selection stage")
 	}
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageStarterKit {
-		t.Fatalf("expected to be on starter kit stage after help format")
-	}
-
-	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = next.(model)
-	if m.stage != StageExtras {
-		t.Fatalf("expected to be on extras stage after starter kit")
+		t.Fatalf("expected to be on starter kit stage after preset")
 	}
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageAtlasSupport {
-		t.Fatalf("expected to be on atlas support stage after extras, got %v", m.stage)
+		t.Fatalf("expected to be on atlas support stage after starter kit, got %v", m.stage)
 	}
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -1350,31 +1338,18 @@ func TestDefaultResourcePlanCoordinatesJobsWithoutWizardStage(t *testing.T) {
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 
-	// Select Jobs in component list.
-	setComponentSelectedByKey(t, &m, project.ComponentJobs, true)
-
-	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = next.(model)
-	if m.stage != StageHelpFormat {
-		t.Fatalf("expected help format stage, got %v", m.stage)
-	}
+	// Full Stack includes Jobs.
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageStarterKit {
-		t.Fatalf("expected starter kit stage after help format, got %v", m.stage)
-	}
-
-	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = next.(model)
-	if m.stage != StageExtras {
-		t.Fatalf("expected extras stage after starter kit, got %v", m.stage)
+		t.Fatalf("expected starter kit stage after preset, got %v", m.stage)
 	}
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageAtlasSupport {
-		t.Fatalf("expected Atlas after extras, got %v", m.stage)
+		t.Fatalf("expected Atlas after starter kit, got %v", m.stage)
 	}
 	preparation, err := m.selectedResourcePreparation()
 	if err != nil {

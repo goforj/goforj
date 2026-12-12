@@ -604,6 +604,17 @@ func TestNextStepsUseQuietFrontendInstallCommand(t *testing.T) {
 		},
 	}}
 
+	renderer.workspace.root = t.TempDir()
+	if strings.Contains(strings.Join(renderer.nextSteps(), " "), "npm install") {
+		t.Fatal("missing manifest should not suggest npm")
+	}
+	dir := filepath.Join(renderer.workspace.root, newFrontendAsset().Root)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	steps := strings.Join(renderer.nextSteps(), "\n")
 	want := "cd cmd/app/frontend && " + generatedFrontendNPMInstallCommand
 	if !strings.Contains(steps, want) {
