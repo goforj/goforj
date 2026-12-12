@@ -471,6 +471,7 @@ func configureCompiledDevCommand(
 	} else if spec.Kind == devWatcherAppRun && spec.NativeRuntimeCommand != "" {
 		wrappedCommand = buildNativeRuntimeExec(spec.Command.Shell)
 	} else {
+		spec.Command.SnapshotTarget, _ = devExecutableTarget(spec.Command.Shell)
 		wrappedCommand = buildWatcherExec(spec.Command.Shell)
 	}
 	// GoForj dev commands have always used the project's Bash contract, and the lifecycle wrappers rely on it on every OS.

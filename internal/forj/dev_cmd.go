@@ -2772,9 +2772,9 @@ func devExecutableReadinessScript(target string) string {
 		" forj_dev_i=$((forj_dev_i + 1)); sleep 0.05;" +
 		" done;" +
 		" if [ \"$forj_dev_ready_ok\" != 1 ]; then echo \"forj dev: $forj_dev_target is not ready; waiting for a successful build\" >&2; exit 0; fi;" +
-		" forj_dev_snapshot=$(mktemp \"$forj_dev_target.run.XXXXXX\" 2>/dev/null || mktemp \"/tmp/forj-dev-run.XXXXXX\") || exit 0;" +
-		" if ! cp \"$forj_dev_target\" \"$forj_dev_snapshot\" || ! chmod 700 \"$forj_dev_snapshot\" || ! forj_dev_binary_magic_ok \"$forj_dev_snapshot\"; then rm -f \"$forj_dev_snapshot\"; echo \"forj dev: $forj_dev_target snapshot is not executable yet\" >&2; exit 0; fi;" +
-		" forj_dev_exec_target=$forj_dev_snapshot; (sleep 300; rm -f \"$forj_dev_snapshot\") >/dev/null 2>&1 &"
+		" forj_dev_snapshot=${FORJ_DEV_SNAPSHOT:?missing watcher snapshot}; unset FORJ_DEV_SNAPSHOT;" +
+		" if [ -L \"$forj_dev_snapshot\" ] || ! cp \"$forj_dev_target\" \"$forj_dev_snapshot\" || ! chmod 700 \"$forj_dev_snapshot\" || ! forj_dev_binary_magic_ok \"$forj_dev_snapshot\"; then echo \"forj dev: $forj_dev_target snapshot is not executable yet\" >&2; exit 0; fi;" +
+		" forj_dev_exec_target=$forj_dev_snapshot;"
 }
 
 // devBinaryMagicFunctionScript validates the executable format before the shell opens it.

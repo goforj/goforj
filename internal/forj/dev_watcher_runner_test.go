@@ -493,7 +493,7 @@ func TestConfigureCompiledDevCommandSelectsRuntimeWrapper(t *testing.T) {
 				Name: "Run Tests", Kind: devWatcherCustom, Legacy: true,
 				Command: devwatch.Command{Shell: "./bin/app test"},
 			},
-			wantScript:      []string{"forj_dev_target='./bin/app'", "forj_dev_exec_target", "mktemp"},
+			wantScript:      []string{"forj_dev_target='./bin/app'", "forj_dev_exec_target", "FORJ_DEV_SNAPSHOT"},
 			forbiddenScript: []string{"refusing to start"},
 		},
 		{

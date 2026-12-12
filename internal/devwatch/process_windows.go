@@ -121,3 +121,12 @@ func ignoreProcessDoneError(err error) error {
 func shellArgs(command string) (string, []string) {
 	return "cmd.exe", []string{"/d", "/s", "/c", command}
 }
+
+// snapshotOwnerGone leaves inaccessible processes alone because they may still own snapshots.
+func snapshotOwnerGone(_ os.FileInfo, pid int) bool {
+	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err == nil {
+		_ = windows.CloseHandle(handle)
+	}
+	return errors.Is(err, windows.ERROR_INVALID_PARAMETER)
+}
