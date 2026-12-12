@@ -27,6 +27,16 @@ var (
 
 // Run sends a validated request over stdin, keeping configuration out of process arguments.
 func Run(ctx context.Context, name, operation string, request any, output io.Writer) error {
+	return run(ctx, name, operation, request, output, nil)
+}
+
+// RunStreaming forwards long-running command diagnostics as they arrive.
+func RunStreaming(ctx context.Context, name, operation string, request any) error {
+	return run(ctx, name, operation, request, os.Stdout, os.Stderr)
+}
+
+// run captures errors for callers that can recover silently, such as Atlas using cached docs.
+func run(ctx context.Context, name, operation string, request any, output, stderr io.Writer) error {
 	body, err := json.Marshal(request)
 	if err != nil {
 		return err
@@ -38,8 +48,16 @@ func Run(ctx context.Context, name, operation string, request any, output io.Wri
 	cmd := exec.CommandContext(ctx, executable, operation)
 	cmd.Stdin = bytes.NewReader(body)
 	cmd.Stdout = output
+	return execute(ctx, name, cmd, stderr)
+}
+
+// execute preserves the exit error when the caller already received the diagnostic stream.
+func execute(ctx context.Context, name string, cmd *exec.Cmd, stderr io.Writer) error {
 	var diagnostics bytes.Buffer
-	cmd.Stderr = &diagnostics
+	cmd.Stderr = stderr
+	if stderr == nil {
+		cmd.Stderr = &diagnostics
+	}
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -49,7 +67,7 @@ func Run(ctx context.Context, name, operation string, request any, output io.Wri
 		}
 		return fmt.Errorf("%s: %w", name, err)
 	}
-	_, err = diagnostics.WriteTo(os.Stderr)
+	_, err := diagnostics.WriteTo(os.Stderr)
 	return err
 }
 
@@ -105,10 +123,8 @@ func prepare(ctx context.Context, name, version, root, cache string) (string, er
 	}
 	dir := filepath.Join(cache, runtime.GOOS+"-"+runtime.GOARCH, key)
 	target := filepath.Join(dir, binary)
-	if version != "" {
-		if stat, err := os.Stat(target); err == nil && stat.Mode().IsRegular() {
-			return target, nil
-		}
+	if version != "" && cachedExecutable(target) {
+		return target, nil
 	}
 	if goToolErr != nil {
 		return "", fmt.Errorf("Go is required to install %s: %w", name, goToolErr)
@@ -133,11 +149,18 @@ func prepare(ctx context.Context, name, version, root, cache string) (string, er
 	}
 	if err := os.Rename(filepath.Join(stage, binary), target); err != nil {
 		// A concurrent first invocation may already have published this version.
-		if stat, statErr := os.Stat(target); statErr != nil || !stat.Mode().IsRegular() {
+		if !cachedExecutable(target) {
 			return "", err
 		}
 	}
 	return target, nil
+}
+
+// cachedExecutable rejects broken cache entries before dispatch, including links outside the cache.
+func cachedExecutable(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0 &&
+		(runtime.GOOS == "windows" || info.Mode()&0100 != 0)
 }
 
 // install builds with the launcher's toolchain environment. Only the running

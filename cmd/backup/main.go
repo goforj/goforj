@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -43,10 +44,23 @@ func run(operation string, input io.Reader) error {
 	default:
 		return fmt.Errorf("unknown backup operation %q", operation)
 	}
-	decoder := json.NewDecoder(input)
+	body, err := io.ReadAll(input)
+	if err != nil {
+		return err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(c); err != nil {
 		return err
+	}
+	// The matching CLI sends one complete struct, including zero values.
+	// Missing Keep or DryRun must never turn into a destructive prune.
+	expected, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(bytes.TrimSpace(body), expected) {
+		return fmt.Errorf("expected a complete %s request from forj", operation)
 	}
 	return c.Run()
 }

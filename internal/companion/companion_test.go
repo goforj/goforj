@@ -103,3 +103,18 @@ func TestCheckoutBuild(t *testing.T) {
 		t.Fatal("a failed build must not dispatch the stale helper")
 	}
 }
+
+// TestCommandDiagnostics keeps live test output separate from errors returned to fallback callers.
+func TestCommandDiagnostics(t *testing.T) {
+	const invalid = "forj-unknown-subcommand"
+	command := func() *exec.Cmd { return exec.CommandContext(t.Context(), goTool, invalid) }
+	var stderr strings.Builder
+	err := execute(t.Context(), "test", command(), &stderr)
+	if err == nil || !strings.Contains(stderr.String(), invalid) || strings.Contains(err.Error(), invalid) {
+		t.Fatalf("streamed stderr = %q, error = %v", stderr.String(), err)
+	}
+	err = execute(t.Context(), "atlas", command(), nil)
+	if err == nil || !strings.Contains(err.Error(), invalid) {
+		t.Fatalf("captured error = %v", err)
+	}
+}

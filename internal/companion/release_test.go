@@ -63,6 +63,33 @@ func TestReleaseInstall(t *testing.T) {
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("unexpected staging files: %v %v", entries, err)
 	}
+	if err := os.Truncate(a.path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := install(first); err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		saved := a.path + ".old"
+		if err := os.Rename(a.path, saved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(saved, a.path); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := install(first); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Remove(saved); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(a.path, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := install(first); err != nil {
+			t.Fatal(err)
+		}
+	}
 	publishProbe(t, proxy, next)
 	upgraded, err := install(next)
 	if err != nil {

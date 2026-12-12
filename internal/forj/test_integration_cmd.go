@@ -612,7 +612,7 @@ func (cmd *TestIntegrationCmd) runRenderedVariant(executor integrationExecutor, 
 		}
 		run.Steps = append(run.Steps, testexec.StreamingStep{Name: step.name, Command: ensureGoTestVerbose(step.args), Environment: testEnv})
 	}
-	if err := companion.Run(context.Background(), "test", "rendered", run, os.Stdout); err != nil {
+	if err := companion.RunStreaming(context.Background(), "test", "rendered", run); err != nil {
 		return err
 	}
 
