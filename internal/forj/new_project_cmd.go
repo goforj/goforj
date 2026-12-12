@@ -304,6 +304,7 @@ func makeAtlasSurfaceItems() []list.Item {
 }
 
 type model struct {
+	banner               projectBanner
 	stage                WizardStage
 	projectInput         textinput.Model
 	moduleInput          textinput.Model
@@ -522,6 +523,9 @@ func initialModelWithOptions(options newProjectModelOptions) model {
 
 // Init satisfies tea.Model and starts cursor blinking for text inputs.
 func (m model) Init() tea.Cmd {
+	if m.banner.playing() {
+		return tea.Batch(textinput.Blink, tea.RequestBackgroundColor, m.banner.tick())
+	}
 	return textinput.Blink
 }
 
@@ -774,7 +778,17 @@ func (m *model) toggleAtlasSurfaceSelection() {
 // Update advances the project wizard state in response to terminal input.
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case bannerTick:
+		if m.banner.playing() {
+			m.banner.frame++
+			return m, m.banner.tick()
+		}
+		return m, nil
+	case tea.BackgroundColorMsg:
+		m.banner.light = !msg.IsDark()
+		return m, nil
 	case tea.WindowSizeMsg:
+		m.banner.resize(msg.Width, msg.Height)
 		if msg.Width > 0 && msg.Width < wizardWidth {
 			m.termWidth = msg.Width
 		} else {
@@ -782,6 +796,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.KeyPressMsg:
+		m.banner.frame = bannerFrames - 1
 		switch msg.String() {
 		case "ctrl+c":
 			m.cancelled = true
@@ -1350,6 +1365,9 @@ func (m model) View() tea.View {
 	}
 	if m.errorMsg != "" && m.stage != StageProjectPath && m.stage != StageSelectComponents {
 		view = lipgloss.JoinVertical(lipgloss.Left, view, errorStyle.Render(m.errorMsg))
+	}
+	if m.stage == StageProjectName {
+		view = m.banner.view(lipgloss.Height(view)) + view
 	}
 	return tea.NewView(view + "\n")
 }
@@ -2547,11 +2565,11 @@ func (c *NewProjectCmd) Run() error {
 		}
 		return c.createProject(m)
 	}
-	printNewProjectBanner()
-
-	resultModel, err := tea.NewProgram(initialModelWithOptions(newProjectModelOptions{
+	wizard := initialModelWithOptions(newProjectModelOptions{
 		allowNonEmpty: c.AllowNonEmpty,
-	})).Run()
+	})
+	wizard.banner = newProjectBanner()
+	resultModel, err := tea.NewProgram(wizard).Run()
 	if err != nil {
 		return fmt.Errorf("run project wizard: %w", err)
 	}

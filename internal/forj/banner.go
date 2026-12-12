@@ -5,7 +5,6 @@ import (
 	"os"
 	"strings"
 
-	"goforj.dev/console"
 	"golang.org/x/term"
 )
 
@@ -14,32 +13,6 @@ var (
 	bannerGradientStart = [3]int{255, 198, 133}
 	bannerGradientEnd   = [3]int{255, 138, 61}
 )
-
-// printNewProjectBanner gives the interactive project flow a recognizable entry point before Bubble Tea takes over.
-func printNewProjectBanner() {
-	fmt.Println("")
-	lines := []string{
-		"  ██████╗  ██████╗ ███████╗ ██████╗ ██████╗      ██╗",
-		" ██╔════╝ ██╔═══██╗██╔════╝██╔═══██╗██╔══██╗     ██║",
-		" ██║  ███╗██║   ██║█████╗  ██║   ██║██████╔╝     ██║",
-		" ██║   ██║██║   ██║██╔══╝  ██║   ██║██╔══██╗██   ██║",
-		" ╚██████╔╝╚██████╔╝██║     ╚██████╔╝██║  ██║╚█████╔╝",
-		"  ╚═════╝  ╚═════╝ ╚═╝      ╚═════╝ ╚═╝  ╚═╝ ╚════╝ ",
-	}
-	for _, line := range lines {
-		fmt.Println(colorizeBannerLine(line))
-	}
-	fmt.Println("")
-}
-
-// colorizeBannerLine preserves a readable bold fallback when true-color output is unavailable.
-func colorizeBannerLine(line string) string {
-	if !bannerColorsEnabled() {
-		return console.Colorize(console.ColorBoldWhite, line)
-	}
-
-	return colorizeGradientLine(line, true)
-}
 
 // colorizeGradientLine keeps ASCII wordmarks on one shared brand ramp without coupling CLI rendering to web CSS.
 func colorizeGradientLine(line string, bold bool) string {
