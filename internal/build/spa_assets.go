@@ -169,10 +169,10 @@ func (c *Cmd) prepareStarterAssets(root string, assets []appassets.Asset) (strin
 	return c.buildStarterFrontend(root, asset, runAppAssetCommand)
 }
 
-// buildStarterFrontend lets the linker consume Vite's output while Vue still checks types.
+// buildStarterFrontend lets the linker consume Vite's output while TypeScript still checks types.
 // Only a successful pair can publish the receipt or replace the runnable binary.
 func (c *Cmd) buildStarterFrontend(root string, asset appassets.Asset, run assetCommandRunner) (string, error) {
-	if !canSplitVueBuild(rootedBuildPath(root, asset.Root)) || c.Profile {
+	if !canSplitStarterBuild(rootedBuildPath(root, asset.Root)) || c.Profile {
 		if err := run(root, asset, "build", asset.Command); err != nil {
 			return "", err
 		}
@@ -202,8 +202,8 @@ func (c *Cmd) finishFrontend() error {
 	return finish()
 }
 
-// canSplitVueBuild protects owner-defined commands and npm lifecycle hooks from reordering.
-func canSplitVueBuild(dir string) bool {
+// canSplitStarterBuild protects owner-defined commands and npm lifecycle hooks from reordering.
+func canSplitStarterBuild(dir string) bool {
 	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
 	var pkg struct {
 		Scripts    map[string]string
@@ -217,6 +217,18 @@ func canSplitVueBuild(dir string) bool {
 			return false
 		}
 	}
-	return pkg.Scripts["build"] == "vue-tsc --noEmit && vite build" &&
-		pkg.Scripts["typecheck"] == "vue-tsc --noEmit" && pkg.Scripts["build-only"] == "vite build"
+	check := pkg.Scripts["typecheck"]
+	return (check == "vue-tsc --noEmit" || check == "tsc -b" && typeCheckOnly(dir)) &&
+		pkg.Scripts["build"] == check+" && vite build" && pkg.Scripts["build-only"] == "vite build"
+}
+
+// typeCheckOnly keeps Vite behind tsc when a project can emit files that the bundle consumes.
+func typeCheckOnly(dir string) bool {
+	data, err := os.ReadFile(filepath.Join(dir, "tsconfig.json"))
+	var config struct {
+		CompilerOptions struct{ NoEmit bool }
+		References      []json.RawMessage
+		Extends         json.RawMessage
+	}
+	return err == nil && json.Unmarshal(data, &config) == nil && config.CompilerOptions.NoEmit && len(config.References) == 0 && config.Extends == nil
 }

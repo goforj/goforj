@@ -95,17 +95,13 @@ func TestNativeMySQLAuthenticatedReadiness(t *testing.T) {
 				if service != "mysql" {
 					t.Fatalf("unexpected database service %q", service)
 				}
-				if input == devMySQLReadinessScript {
-					probes++
-				} else {
-					provisions++
-					if !temporaryRejected || !oldPingAccepted || input != devMySQLPreparationScript {
-						t.Fatal("provisioning preceded authenticated permanent-server readiness")
-					}
-				}
+				probes++
 				args := append([]string{"exec", "-i", containerID}, arguments...)
 				result, err := runNativeMySQLReadinessCommand(ctx, input, "docker", args...)
-				if input == devMySQLReadinessScript && !result.OK() && strings.Contains(result.Stderr, "initialization server is still active") {
+				if err == nil && result.OK() {
+					provisions++
+				}
+				if !result.OK() && strings.Contains(result.Stderr, "initialization server is still active") {
 					temporaryRejected = true
 					admin := "mysqladmin"
 					if fixture.client == "mariadb" {

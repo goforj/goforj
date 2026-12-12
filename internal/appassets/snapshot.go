@@ -208,6 +208,7 @@ func scanOutputs(root string) (treeState, error) {
 
 // scanTree streams deterministic metadata without opening regular file contents or retaining per-file records.
 func scanTree(root string, skip func(relative string, entry os.DirEntry) bool) (treeState, error) {
+	digest := sha256.New()
 	encoded := make([]byte, 0, 4096)
 	files := 0
 	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
@@ -243,19 +244,19 @@ func scanTree(root string, skip func(relative string, entry os.DirEntry) bool) (
 			}
 			linkTarget = target
 		}
-		encoded = appendTreeStateString(encoded, relative)
+		encoded = appendTreeStateString(encoded[:0], relative)
 		encoded = binary.LittleEndian.AppendUint64(encoded, uint64(info.Size()))
 		encoded = binary.LittleEndian.AppendUint64(encoded, uint64(info.ModTime().UnixNano()))
 		encoded = binary.LittleEndian.AppendUint32(encoded, uint32(info.Mode()))
 		encoded = appendTreeStateString(encoded, linkTarget)
+		digest.Write(encoded)
 		files++
 		return nil
 	})
 	if err != nil {
 		return treeState{}, err
 	}
-	digest := sha256.Sum256(encoded)
-	return treeState{Files: files, Digest: hex.EncodeToString(digest[:])}, nil
+	return treeState{Files: files, Digest: hex.EncodeToString(digest.Sum(nil))}, nil
 }
 
 // appendTreeStateString length-prefixes variable data so distinct paths and link targets cannot share one byte stream.

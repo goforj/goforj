@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -338,6 +339,13 @@ func replaceBuildOutputArg(args []string, outIndex int, output string) []string 
 	return out
 }
 
+// limitDevBuildParallelism reduces package loading contention on Apple Silicon.
+// Wire has already compiled dependencies during scaffolding. Leave cold generation
+// and explicit user settings alone, and never change the running App's environment.
+func limitDevBuildParallelism(procs int) bool {
+	return procs > 4 && os.Getenv("FORJ_COMMAND_ORIGIN") == "dev_command" && os.Getenv("GOMAXPROCS") == ""
+}
+
 // runGoBuild executes Go from the selected project and optionally repairs missing module requirements once.
 func (c *Cmd) runGoBuild(root string, args []string, opts goBuildOptions) error {
 	buildArgs := append([]string{"build"}, args...)
@@ -348,6 +356,8 @@ func (c *Cmd) runGoBuild(root string, args []string, opts goBuildOptions) error 
 	cmd.Dir = root
 	if len(opts.extraEnv) > 0 {
 		cmd.Env = append(os.Environ(), opts.extraEnv...)
+	} else if !c.Profile && runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" && limitDevBuildParallelism(runtime.GOMAXPROCS(0)) {
+		cmd.Env = append(cmd.Environ(), "GOMAXPROCS=4")
 	}
 	if debugEnabled() {
 		cmd.Stdout = os.Stdout

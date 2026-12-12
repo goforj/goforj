@@ -159,11 +159,29 @@ func writeBuildAssetTestFile(t *testing.T, root string, relative string, content
 
 // TestStarterPublication checks that Vite unblocks compilation but a failed type check cannot replace a working binary.
 func TestStarterPublication(t *testing.T) {
+	for _, kit := range []string{"vue", "react"} {
+		t.Run(kit, func(t *testing.T) { testStarterPublication(t, kit) })
+	}
+}
+
+// testStarterPublication exercises actual starter manifests so changes to npm scripts cannot silently serialize startup.
+func testStarterPublication(t *testing.T, kit string) {
+	t.Helper()
+	dir := filepath.Join("..", "..", "templates", "starter-kits", kit, "frontend")
+	tsconfig, err := os.ReadFile(filepath.Join(dir, "tsconfig.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	manifest, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, failure := range []string{"", "typecheck", "build"} {
 		t.Run("failure="+failure, func(t *testing.T) {
 			root := t.TempDir()
 			asset := appassets.Asset{App: "app", Name: "frontend", Root: "frontend", Command: conventionalSPABuildCommand}
-			writeBuildAssetTestFile(t, root, "frontend/package.json", `{"scripts":{"build":"vue-tsc --noEmit && vite build","typecheck":"vue-tsc --noEmit","build-only":"vite build"}}`)
+			writeBuildAssetTestFile(t, root, "frontend/package.json", string(manifest))
+			writeBuildAssetTestFile(t, root, "frontend/tsconfig.json", string(tsconfig))
 			writeBuildAssetTestFile(t, root, "frontend/dist/index.html", "bundled")
 			writeBuildAssetTestFile(t, root, "go.mod", "module example.org/test\n\ngo 1.24\n")
 			writeBuildAssetTestFile(t, root, "main.go", "package main\nfunc main(){}\n")
@@ -225,8 +243,22 @@ func TestStarterBuildRespectsCustomScripts(t *testing.T) {
 	root := t.TempDir()
 	for _, extra := range []string{`"postbuild-only":"custom"`, `"pretypecheck":"custom"`, `"postbuild":"custom"`} {
 		writeBuildAssetTestFile(t, root, "frontend/package.json", `{"scripts":{"build":"vue-tsc --noEmit && vite build","typecheck":"vue-tsc --noEmit","build-only":"vite build",`+extra+`}}`)
-		if canSplitVueBuild(filepath.Join(root, "frontend")) {
+		if canSplitStarterBuild(filepath.Join(root, "frontend")) {
 			t.Fatalf("split build with %s", extra)
+		}
+	}
+}
+
+// TestReactBuildOrder keeps referenced projects and emitting compilers ahead of Vite.
+func TestReactBuildOrder(t *testing.T) {
+	dir := t.TempDir()
+	writeBuildAssetTestFile(t, dir, "package.json", `{"scripts":{"build":"tsc -b && vite build","typecheck":"tsc -b","build-only":"vite build"}}`)
+	for _, config := range []string{"", `{}`, `{"compilerOptions":{"noEmit":true},"references":[{"path":"./ui"}]}`, `{"compilerOptions":{"noEmit":true},"extends":"./base.json"}`} {
+		if config != "" {
+			writeBuildAssetTestFile(t, dir, "tsconfig.json", config)
+		}
+		if canSplitStarterBuild(dir) {
+			t.Fatalf("split potentially emitting TypeScript build with config %q", config)
 		}
 	}
 }

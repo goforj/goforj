@@ -84,24 +84,19 @@ func (preparation *devDatabasePreparation) prepare(stdout, stderr io.Writer, ser
 func prepareDevDatabase(ctx context.Context, driver string, names []string, run devDatabaseCommandRunner) (execx.Result, error) {
 	ctx, cancel := context.WithTimeout(ctx, devDatabaseTimeout)
 	defer cancel()
-	var probe []string
-	var probeInput string
-	var script string
+	args := append([]string{"sh", "-s", "--"}, names...)
 	switch driver {
 	case "mysql":
-		probe = []string{"sh", "-s"}
-		probeInput = devMySQLReadinessScript
-		script = devMySQLPreparationScript
+		return waitDevDatabase(ctx, driver, args, devMySQLPreparationScript, run)
 	case "postgres":
-		probe = []string{"pg_isready", "-h", "postgres", "-p", "5432", "-t", "1"}
-		script = devPostgresPreparationScript
+		probe := []string{"pg_isready", "-h", "postgres", "-p", "5432", "-t", "1"}
+		if _, err := waitDevDatabase(ctx, driver, probe, "", run); err != nil {
+			return execx.Result{}, err
+		}
 	default:
 		return execx.Result{}, fmt.Errorf("unsupported development database driver %q", driver)
 	}
-	if err := waitDevDatabase(ctx, driver, probe, probeInput, run); err != nil {
-		return execx.Result{}, err
-	}
-	result, err := run(ctx, driver, append([]string{"sh", "-s", "--"}, names...), script)
+	result, err := run(ctx, driver, args, devPostgresPreparationScript)
 	if ctx.Err() != nil {
 		return result, fmt.Errorf("prepare %s database: %w", driver, ctx.Err())
 	}
@@ -115,14 +110,14 @@ func prepareDevDatabase(ctx context.Context, driver string, names []string, run 
 }
 
 // waitDevDatabase retains the last native diagnostic while Go owns retries and cancellation.
-func waitDevDatabase(ctx context.Context, driver string, arguments []string, input string, run devDatabaseCommandRunner) error {
+func waitDevDatabase(ctx context.Context, driver string, arguments []string, input string, run devDatabaseCommandRunner) (execx.Result, error) {
 	// Warm containers often start accepting connections just after Compose returns.
 	// Back off on first-time initialization to bound Docker exec overhead.
 	retry := 100 * time.Millisecond
 	last := execx.Result{ExitCode: -1}
 	for {
 		if ctx.Err() != nil {
-			return fmt.Errorf("wait for %s database: %w (last probe: %s)", driver, ctx.Err(), devDatabaseFailure(last))
+			return last, fmt.Errorf("wait for %s database: %w (last probe: %s)", driver, ctx.Err(), devDatabaseFailure(last))
 		}
 		result, err := run(ctx, driver, arguments, input)
 		last = result
@@ -130,10 +125,14 @@ func waitDevDatabase(ctx context.Context, driver string, arguments []string, inp
 			continue
 		}
 		if err != nil {
-			return fmt.Errorf("check %s database readiness: %w", driver, err)
+			return last, fmt.Errorf("check %s database readiness: %w", driver, err)
 		}
 		if result.OK() {
-			return nil
+			return result, nil
+		}
+		// MySQL provisions in the same exec. A failed grant must never be retried.
+		if driver == "mysql" && result.ExitCode != 75 {
+			return result, fmt.Errorf("prepare mysql database: %s", devDatabaseFailure(result))
 		}
 		timer := time.NewTimer(retry)
 		retry = min(2*retry, devDatabaseMaxRetry)
