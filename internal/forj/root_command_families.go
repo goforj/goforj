@@ -6,7 +6,7 @@ import (
 	"goforj.dev/internal/atlas/eval/command"
 	"goforj.dev/internal/atlas/install"
 	"goforj.dev/internal/atlas/skills"
-	"goforj.dev/internal/backup"
+	"goforj.dev/internal/backupcli"
 	"goforj.dev/internal/bench"
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/forj/makeapp"
@@ -148,24 +148,24 @@ func NewScenarioCommands(appLogger *logger.AppLogger) *scenarioCommands {
 
 // backupCommands carries backup planning and execution commands as one composition unit.
 type backupCommands struct {
-	plan    backup.PlanCmd
-	list    backup.ListCmd
-	create  backup.CreateCmd
-	verify  backup.VerifyCmd
-	restore backup.RestoreCmd
-	prune   backup.PruneCmd
-	status  backup.StatusCmd
+	plan    backupcli.PlanCmd
+	list    backupcli.ListCmd
+	create  backupcli.CreateCmd
+	verify  backupcli.VerifyCmd
+	restore backupcli.RestoreCmd
+	prune   backupcli.PruneCmd
+	status  backupcli.StatusCmd
 }
 
 // NewBackupCommands constructs the complete dependency-free backup command family.
 func NewBackupCommands() *backupCommands {
 	return &backupCommands{
-		plan:    *backup.NewPlanCmd(),
-		list:    *backup.NewListCmd(),
-		create:  *backup.NewCreateCmd(),
-		verify:  *backup.NewVerifyCmd(),
-		restore: *backup.NewRestoreCmd(),
-		prune:   *backup.NewPruneCmd(),
-		status:  *backup.NewStatusCmd(),
+		plan:    *backupcli.NewPlanCmd(),
+		list:    *backupcli.NewListCmd(),
+		create:  *backupcli.NewCreateCmd(),
+		verify:  *backupcli.NewVerifyCmd(),
+		restore: *backupcli.NewRestoreCmd(),
+		prune:   *backupcli.NewPruneCmd(),
+		status:  *backupcli.NewStatusCmd(),
 	}
 }

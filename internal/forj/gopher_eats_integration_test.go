@@ -18,6 +18,7 @@ import (
 
 	"goforj.dev/internal/envfile"
 	"goforj.dev/internal/testkit"
+	"goforj.dev/internal/testkit/services"
 	"goforj.dev/project"
 )
 
@@ -113,7 +114,7 @@ func startGopherEatsComposeNATS(t *testing.T, root string) string {
 	}
 	overrides := map[string]string{}
 	for _, key := range []string{"NATS_CLIENT_PORT", "NATS_MONITORING_PORT"} {
-		port, err := testkit.AllocateRenderedComposePort()
+		port, err := services.AllocateRenderedComposePort()
 		if err != nil {
 			t.Fatal(err)
 		}

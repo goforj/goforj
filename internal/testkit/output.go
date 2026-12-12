@@ -7,6 +7,9 @@ import (
 	"goforj.dev/console"
 )
 
+// Logf records formatted test diagnostics without coupling helpers to testing.T.
+type Logf func(format string, args ...any)
+
 // ConsoleLogf centralizes console logf behavior so callers follow the same contract.
 func ConsoleLogf(silent bool) Logf {
 	if silent {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -84,7 +85,7 @@ func IntegrationGoProcessEnv(t *testing.T, overrides map[string]string) []string
 }
 
 // EnsureIntegrationRedis reuses an explicit Redis endpoint or starts one shared container for the package test process.
-func EnsureIntegrationRedis(t *testing.T) (string, string) {
+func EnsureIntegrationRedis(t *testing.T, start func(Logf, map[string]string) (func(), error)) (string, string) {
 	t.Helper()
 
 	sharedRedisOnce.Do(func() {
@@ -98,7 +99,7 @@ func EnsureIntegrationRedis(t *testing.T) (string, string) {
 			}
 		}
 		env := map[string]string{}
-		stop, err := StartRedisTestcontainer(nil, env)
+		stop, err := start(nil, env)
 		if err != nil {
 			sharedRedisErr = err
 			return
@@ -287,4 +288,24 @@ func mergeStringMaps(base map[string]string, overrides map[string]string) map[st
 		merged[key] = value
 	}
 	return merged
+}
+
+// WaitForTCPReadyAddress centralizes wait for tcpready address behavior so callers follow the same contract.
+func WaitForTCPReadyAddress(host, port string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	address := net.JoinHostPort(host, port)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		conn, err := net.DialTimeout("tcp", address, 2*time.Second)
+		if err == nil {
+			_ = conn.Close()
+			return nil
+		}
+		lastErr = err
+		time.Sleep(500 * time.Millisecond)
+	}
+	if lastErr != nil {
+		return fmt.Errorf("tcp endpoint %s not ready: %w", address, lastErr)
+	}
+	return fmt.Errorf("tcp endpoint %s not ready", address)
 }

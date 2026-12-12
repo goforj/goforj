@@ -3,18 +3,12 @@ package backup
 import (
 	"context"
 	"fmt"
+
+	"goforj.dev/internal/backupcli"
 )
 
 // VerifyCmd verifies a backup set and all referenced artifact checksums.
-type VerifyCmd struct {
-	From string `name:"from" required:"" help:"Backup set directory"`
-}
-
-// NewVerifyCmd creates a backup verification command.
-func NewVerifyCmd() *VerifyCmd { return &VerifyCmd{} }
-
-// Signature defines CLI metadata for the backup verification command.
-func (*VerifyCmd) Signature() string { return `name:"backup:verify" help:"Verify a database backup"` }
+type VerifyCmd backupcli.VerifyCmd
 
 // Run verifies the selected backup set.
 func (c *VerifyCmd) Run() error {

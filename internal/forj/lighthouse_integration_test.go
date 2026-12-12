@@ -28,6 +28,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"goforj.dev/internal/testkit"
+	"goforj.dev/internal/testkit/services"
 	"goforj.dev/project"
 )
 
@@ -1747,7 +1748,7 @@ func TestLighthouseJobsQueueHealthIntegration(t *testing.T) {
 	}
 	redisAddr := net.JoinHostPort(redisHost, redisPort)
 	if !waitForTCP(t, redisAddr, 1*time.Second) {
-		redisHost, redisPort = testkit.EnsureIntegrationRedis(t)
+		redisHost, redisPort = testkit.EnsureIntegrationRedis(t, services.StartRedisTestcontainer)
 		redisAddr = net.JoinHostPort(redisHost, redisPort)
 		if !waitForTCP(t, redisAddr, 5*time.Second) {
 			t.Fatalf("redis not reachable at %s after provisioning testcontainer", redisAddr)
@@ -1838,7 +1839,7 @@ func TestLighthouseJobsQueueHealthIntegration(t *testing.T) {
 // TestLighthouseNamedRedisIntegration routes a live Redis operation alongside the App's local queue.
 func TestLighthouseNamedRedisIntegration(t *testing.T) {
 	configureWebsocketDialer(t)
-	host, port := testkit.EnsureIntegrationRedis(t)
+	host, port := testkit.EnsureIntegrationRedis(t, services.StartRedisTestcontainer)
 	lane := fmt.Sprintf("lighthouse-%d", time.Now().UnixNano())
 	env := map[string]string{
 		"QUEUE_DRIVER": "workerpool", "QUEUE_SUPPORTED_DRIVERS": "workerpool,redis",

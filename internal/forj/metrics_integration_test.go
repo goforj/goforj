@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"goforj.dev/internal/testkit"
+	"goforj.dev/internal/testkit/services"
 	"goforj.dev/project"
 )
 
@@ -352,7 +353,7 @@ func loginRenderedMonitoringClient(t *testing.T, client *http.Client, baseURL st
 }
 
 func TestRenderedJobsSourceMetrics(t *testing.T) {
-	redisHost, redisPort := testkit.EnsureIntegrationRedis(t)
+	redisHost, redisPort := testkit.EnsureIntegrationRedis(t, services.StartRedisTestcontainer)
 	queueEnv := map[string]string{
 		"QUEUE_DRIVER": "redis",
 		"QUEUE_NAME":   "default",
@@ -436,7 +437,7 @@ func TestRenderedJobsSourceMetrics(t *testing.T) {
 }
 
 func TestRenderedSchedulerSourceMetrics(t *testing.T) {
-	redisHost, redisPort := testkit.EnsureIntegrationRedis(t)
+	redisHost, redisPort := testkit.EnsureIntegrationRedis(t, services.StartRedisTestcontainer)
 	validQueueEnv := map[string]string{
 		"QUEUE_DRIVER": "redis",
 		"QUEUE_NAME":   "default",

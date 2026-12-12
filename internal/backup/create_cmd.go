@@ -6,26 +6,11 @@ import (
 	"path/filepath"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/internal/backupcli"
 )
 
 // CreateCmd creates a native database backup set.
-type CreateCmd struct {
-	Resources   []string `name:"resources" help:"Exact db.<name> or storage.<name> resources (comma-separated)"`
-	CopyObjects bool     `name:"copy-objects" help:"Copy S3 object contents instead of recording only an inventory"`
-	MaxBytes    int64    `name:"max-bytes" help:"Maximum total artifact bytes for explicitly selected resources"`
-	Path        string   `name:"to" help:"Backup directory" default:".goforj/backups"`
-	Resource    string   `help:"Optional database connection name"`
-	Portable    bool     `help:"Create a database-neutral portable archive"`
-}
-
-// NewCreateCmd creates a native backup creation command.
-func NewCreateCmd() *CreateCmd { return &CreateCmd{Path: DefaultPath()} }
-
-// Signature defines CLI metadata for the backup creation command.
-func (*CreateCmd) Signature() string {
-	return `name:"backup:create" help:"Create a native database backup"`
-}
+type CreateCmd backupcli.CreateCmd
 
 // Run creates and reports a native backup set.
 func (c *CreateCmd) Run() error {
@@ -104,5 +89,5 @@ func uploadCompletedBackup(ctx context.Context, dir string) error {
 
 // DefaultPath returns the configured backup path or the framework default.
 func DefaultPath() string {
-	return env.Get("BACKUP_PATH", ".goforj/backups")
+	return backupcli.DefaultPath()
 }

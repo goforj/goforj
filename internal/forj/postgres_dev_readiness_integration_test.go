@@ -9,12 +9,13 @@ import (
 
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
-	"goforj.dev/internal/testkit"
+
+	"goforj.dev/internal/testkit/services"
 )
 
 // TestPostgresCreateDatabasesScriptAuthenticates verifies the generated pre-dev script can create a database over password-authenticated TCP.
 func TestPostgresCreateDatabasesScriptAuthenticates(t *testing.T) {
-	started, err := testkit.StartTestcontainer(
+	started, err := services.StartTestcontainer(
 		t.Logf,
 		testcontainers.ContainerRequest{
 			Image:        "postgres:16-alpine",
@@ -37,7 +38,7 @@ func TestPostgresCreateDatabasesScriptAuthenticates(t *testing.T) {
 
 	// The generated Compose service resolves as postgres; loopback exercises the same TCP password exchange inside this isolated container.
 	script := strings.ReplaceAll(devPostgresPreparationScript, `"postgres"`, `"127.0.0.1"`)
-	if err := testkit.WaitForContainerExecSuccess(
+	if err := services.WaitForContainerExecSuccess(
 		started.Container,
 		[]string{"sh", "-c", script, "forj-database-setup", "app", "reporting"},
 		20*time.Second,

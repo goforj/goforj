@@ -2,13 +2,11 @@ package forj
 
 import (
 	"io/fs"
-	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
 	"goforj.dev/project"
+	"goforj.dev/templates"
 )
 
 // TestResourceShellCommandWiringFollowsResourceCapabilities prevents infrastructure providers from owning public commands.
@@ -56,19 +54,14 @@ func TestResourceShellCommandWiringFollowsResourceCapabilities(t *testing.T) {
 
 // TestResourceShellTemplateInventoryExcludesProviderCommands keeps driver names behind resource-oriented shells.
 func TestResourceShellTemplateInventoryExcludesProviderCommands(t *testing.T) {
-	_, currentFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("unable to resolve current file path")
-	}
-	templateRoot := filepath.Join(filepath.Dir(currentFile), "..", "..", "templates")
-	err := filepath.WalkDir(templateRoot, func(path string, entry fs.DirEntry, walkErr error) error {
+	err := fs.WalkDir(templates.FS, ".", func(path string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
 		if entry.IsDir() {
 			return nil
 		}
-		contents, err := os.ReadFile(path)
+		contents, err := templates.FS.ReadFile(path)
 		if err != nil {
 			return err
 		}

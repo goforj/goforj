@@ -16,12 +16,13 @@ import (
 	"github.com/testcontainers/testcontainers-go/wait"
 	"goforj.dev/internal/coredeps"
 	"goforj.dev/internal/testkit"
+	"goforj.dev/internal/testkit/services"
 	"goforj.dev/project"
 )
 
 // TestRenderedAsyncTraceSeparateProcesses verifies generated tracing across independent NATS clients and process lifetimes.
 func TestRenderedAsyncTraceSeparateProcesses(t *testing.T) {
-	broker, err := testkit.StartTestcontainer(t.Logf, testcontainers.ContainerRequest{
+	broker, err := services.StartTestcontainer(t.Logf, testcontainers.ContainerRequest{
 		Image: "nats:2.14.3-alpine", ExposedPorts: []string{"4222/tcp", "8222/tcp"},
 		Cmd: []string{"--http_port", "8222"}, WaitingFor: wait.ForListeningPort("4222/tcp"),
 	}, "4222/tcp", 30*time.Second, "async tracing NATS")

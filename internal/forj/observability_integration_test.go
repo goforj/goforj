@@ -18,6 +18,7 @@ import (
 
 	"goforj.dev/internal/generate"
 	"goforj.dev/internal/testkit"
+	"goforj.dev/internal/testkit/services"
 	"goforj.dev/project"
 )
 
@@ -626,7 +627,7 @@ func observabilityComposePortOverrides(t *testing.T) map[string]string {
 		"OBSERVABILITY_VM_PORT", "GRAFANA_PORT", "MAILPIT_SMTP_PORT", "MAILPIT_HTTP_PORT", "DB_MYSQL_PORT",
 		"REDIS_PORT", "TEMPO_HTTP_PORT", "TEMPO_OTLP_HTTP_PORT", "TEMPO_OTLP_GRPC_PORT", "LOKI_HTTP_PORT",
 	} {
-		port, err := testkit.AllocateRenderedComposePort()
+		port, err := services.AllocateRenderedComposePort()
 		if err != nil {
 			t.Fatalf("allocate observability port %s: %v", key, err)
 		}

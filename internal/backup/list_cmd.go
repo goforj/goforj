@@ -3,18 +3,12 @@ package backup
 import (
 	"context"
 	"fmt"
+
+	"goforj.dev/internal/backupcli"
 )
 
 // ListCmd lists completed manifest-backed backup sets.
-type ListCmd struct {
-	Path string `help:"Backup directory" default:".goforj/backups"`
-}
-
-// NewListCmd creates a backup list command.
-func NewListCmd() *ListCmd { return &ListCmd{Path: DefaultPath()} }
-
-// Signature defines CLI metadata for the backup list command.
-func (*ListCmd) Signature() string { return `name:"backup:list" help:"List database backups"` }
+type ListCmd backupcli.ListCmd
 
 // Run lists completed backup sets in newest-first order.
 func (c *ListCmd) Run() error {

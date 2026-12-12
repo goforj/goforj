@@ -10,9 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/config"
-	"github.com/go-git/go-git/v5/plumbing"
+	"goforj.dev/internal/companion"
 )
 
 // DefaultRepo is the canonical GoForj docs repository Atlas reads from.
@@ -285,89 +283,6 @@ func runShellGitOutput(ctx context.Context, dir string, args ...string) (string,
 	return string(out), nil
 }
 
-type nativeGitClient struct{}
-
-// Clone creates a local checkout for the documentation cache.
-func (nativeGitClient) Clone(ctx context.Context, repo string, path string) error {
-	_, err := git.PlainCloneContext(ctx, path, false, &git.CloneOptions{URL: repo})
-	return err
-}
-
-// Fetch refreshes the references available for docs ref selection.
-func (nativeGitClient) Fetch(ctx context.Context, path string) error {
-	repository, err := git.PlainOpen(path)
-	if err != nil {
-		return err
-	}
-	err = repository.FetchContext(ctx, &git.FetchOptions{
-		RemoteName: "origin",
-		RefSpecs: []config.RefSpec{
-			"+refs/heads/*:refs/remotes/origin/*",
-			"+refs/tags/*:refs/tags/*",
-		},
-		Tags:  git.AllTags,
-		Force: true,
-	})
-	if errors.Is(err, git.NoErrAlreadyUpToDate) {
-		return nil
-	}
-	return err
-}
-
-// Checkout selects the requested documentation revision in the cache.
-func (c nativeGitClient) Checkout(_ context.Context, path string, ref string) error {
-	repository, err := git.PlainOpen(path)
-	if err != nil {
-		return err
-	}
-	worktree, err := repository.Worktree()
-	if err != nil {
-		return err
-	}
-	for _, name := range referenceCandidates(ref) {
-		reference, err := repository.Reference(name, true)
-		if err != nil {
-			continue
-		}
-		return worktree.Checkout(&git.CheckoutOptions{Hash: reference.Hash()})
-	}
-	if plumbing.IsHash(ref) {
-		return worktree.Checkout(&git.CheckoutOptions{Hash: plumbing.NewHash(ref)})
-	}
-	return fmt.Errorf("git ref not found: %s", ref)
-}
-
-// Pull updates the cached checkout to the requested ref.
-func (c nativeGitClient) Pull(ctx context.Context, path string, ref string) error {
-	if err := c.Fetch(ctx, path); err != nil {
-		return err
-	}
-	return c.Checkout(ctx, path, ref)
-}
-
-// Revision identifies the commit whose documents will be served.
-func (nativeGitClient) Revision(_ context.Context, path string) (string, error) {
-	repository, err := git.PlainOpen(path)
-	if err != nil {
-		return "", err
-	}
-	head, err := repository.Head()
-	if err != nil {
-		return "", err
-	}
-	return head.Hash().String(), nil
-}
-
-// referenceCandidates supports branch, remote branch, and tag refs without user flags.
-func referenceCandidates(ref string) []plumbing.ReferenceName {
-	return []plumbing.ReferenceName{
-		plumbing.NewBranchReferenceName(ref),
-		plumbing.NewRemoteReferenceName("origin", ref),
-		plumbing.NewTagReferenceName(ref),
-		plumbing.ReferenceName(ref),
-	}
-}
-
 // firstNonEmpty keeps defaults local without pulling in a broader helper package.
 func firstNonEmpty(values ...string) string {
 	for _, value := range values {
@@ -376,4 +291,33 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+type nativeGitClient struct{}
+
+// Clone loads the Git implementation only when the system executable is unavailable.
+func (nativeGitClient) Clone(ctx context.Context, repo, path string) error {
+	return companion.Run(ctx, "atlas", "clone", []string{path, repo}, nil)
+}
+
+// Fetch refreshes the cached references through the optional Git helper.
+func (nativeGitClient) Fetch(ctx context.Context, path string) error {
+	return companion.Run(ctx, "atlas", "fetch", []string{path, ""}, nil)
+}
+
+// Checkout resolves the same documentation ref in the helper process.
+func (nativeGitClient) Checkout(ctx context.Context, path, ref string) error {
+	return companion.Run(ctx, "atlas", "checkout", []string{path, ref}, nil)
+}
+
+// Pull updates the checkout without requiring a Git executable.
+func (nativeGitClient) Pull(ctx context.Context, path, ref string) error {
+	return companion.Run(ctx, "atlas", "pull", []string{path, ref}, nil)
+}
+
+// Revision reads the checked out commit from the helper's stdout.
+func (nativeGitClient) Revision(ctx context.Context, path string) (string, error) {
+	var out strings.Builder
+	err := companion.Run(ctx, "atlas", "revision", []string{path, ""}, &out)
+	return strings.TrimSpace(out.String()), err
 }

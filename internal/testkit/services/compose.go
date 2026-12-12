@@ -1,4 +1,4 @@
-package testkit
+package services
 
 import (
 	"fmt"
@@ -14,13 +14,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"goforj.dev/str/v3"
-
 	"github.com/docker/go-connections/nat"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/network"
 	testcontainers "github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"goforj.dev/internal/testkit"
+	"goforj.dev/str/v3"
 	"gopkg.in/yaml.v3"
 )
 
@@ -135,7 +135,7 @@ func (kv *composeKeyValues) UnmarshalYAML(value *yaml.Node) error {
 }
 
 // StartRenderedComposeServices centralizes start rendered compose services behavior so callers follow the same contract.
-func StartRenderedComposeServices(projectDir string, logf Logf) (*RenderedComposeStack, error) {
+func StartRenderedComposeServices(projectDir string, logf testkit.Logf) (*RenderedComposeStack, error) {
 	if err := prepareRenderedComposeTestEnv(projectDir); err != nil {
 		return nil, err
 	}
@@ -242,7 +242,7 @@ func (s *RenderedComposeStack) ApplyHostEnvOverrides(paths []string) error {
 	if len(overrides) == 0 {
 		return nil
 	}
-	return ReplaceOrAppendEnvValues(paths, overrides)
+	return testkit.ReplaceOrAppendEnvValues(paths, overrides)
 }
 
 // loadRenderedCompose centralizes load rendered compose lookup for the surrounding workflow.
@@ -324,7 +324,7 @@ func interpolateComposeValueDepth(input string, env map[string]string, depth int
 }
 
 // startComposeService centralizes start compose service behavior so callers follow the same contract.
-func startComposeService(logf Logf, projectDir, name string, service composeService) (*StartedContainer, error) {
+func startComposeService(logf testkit.Logf, projectDir, name string, service composeService) (*StartedContainer, error) {
 	resolvedPort, err := composeServiceContainerPort(service)
 	if err != nil {
 		return nil, fmt.Errorf("resolve compose service %s port: %w", name, err)
@@ -485,7 +485,7 @@ func prepareRenderedComposeTestEnv(projectDir string) error {
 	if len(overrides) == 0 {
 		return nil
 	}
-	return ReplaceOrAppendEnvValues([]string{filepath.Join(projectDir, ".env")}, overrides)
+	return testkit.ReplaceOrAppendEnvValues([]string{filepath.Join(projectDir, ".env")}, overrides)
 }
 
 // readComposeModel centralizes read compose model lookup for the surrounding workflow.
@@ -508,7 +508,7 @@ func readActiveComposeModel(projectDir string) (*composeFile, map[string]string,
 	if err != nil {
 		return nil, nil, err
 	}
-	env, err := ParseEnvFiles(filepath.Join(projectDir, ".env"))
+	env, err := testkit.ParseEnvFiles(filepath.Join(projectDir, ".env"))
 	if err != nil {
 		return nil, nil, err
 	}
