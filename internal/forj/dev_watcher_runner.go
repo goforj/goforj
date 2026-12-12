@@ -244,6 +244,12 @@ func startDevWatcherRuntime(session *devWatchSession) (*devWatcherRuntime, error
 		return nil, err
 	}
 	compiled = isolateDevRuntimeEnvironments(compiled, session.inheritedEnv)
+	for i := range compiled {
+		if compiled[i].Kind == devWatcherAppRun {
+			compiled[i].initial = session.initial
+		}
+	}
+	session.initial = nil
 	controller, err := newDevWatcherControllerWithOptions(
 		compiled,
 		session.streamer,
@@ -1357,7 +1363,7 @@ func prepareNativeRuntimeCommand(spec devCompiledWatcher) (devwatch.Command, err
 		}
 		sourcePath = filepath.Join(directory, sourcePath)
 	}
-	prepared, err := devwatch.PrepareExecutable(sourcePath)
+	prepared, err := spec.initial.take(sourcePath)
 	if err != nil {
 		return devwatch.Command{}, err
 	}

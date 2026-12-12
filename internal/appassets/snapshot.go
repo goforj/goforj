@@ -92,6 +92,10 @@ func Record(projectRoot string, asset Asset) error {
 	if outputs.Files == 0 {
 		return fmt.Errorf("inspect asset output %q: dist contains no files", paths.outputRoot)
 	}
+	// A source edit during bundling must not give the old output a new receipt.
+	if asset.DevKey != "" && DevKey(projectRoot, paths.assetRoot) != asset.DevKey {
+		return fmt.Errorf("frontend inputs changed during build: %s", asset.Root)
+	}
 	return writeSnapshot(paths.receipt, snapshot{
 		Version: snapshotVersion,
 		DevKey:  asset.DevKey,
@@ -219,6 +223,9 @@ func scanTree(root string, skip func(relative string, entry os.DirEntry) bool) (
 		}
 		relative = filepath.ToSlash(relative)
 		if skip != nil && skip(relative, entry) {
+			if !entry.IsDir() {
+				return nil
+			}
 			return filepath.SkipDir
 		}
 		if entry.IsDir() {

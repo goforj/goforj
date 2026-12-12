@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, ref, watch } from "vue"
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import Command from "./Command.vue"
 
 const props = withDefaults(defineProps<{
@@ -72,6 +72,9 @@ watch(() => props.open, value => {
 onMounted(() => {
   void syncDialog(props.open)
 })
+
+// Closing before removal lets the browser restore focus to the trigger.
+onBeforeUnmount(() => dialogRef.value?.close())
 </script>
 
 <template>

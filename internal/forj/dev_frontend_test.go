@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"goforj.dev/internal/appassets"
 	"goforj.dev/project"
 )
 
@@ -162,5 +163,176 @@ func TestDevFrontendEditDuringCompose(t *testing.T) {
 	}
 	if calls, err := os.ReadFile("calls"); err != nil || string(calls) != "install\nrun\ninstall\nrun\n" {
 		t.Fatalf("unexpected npm calls %q: %v", calls, err)
+	}
+}
+
+// TestStarterBuildJob limits concurrent setup to an unmodified managed build.
+func TestStarterBuildJob(t *testing.T) {
+	config, dir := devStarterFixture(t)
+	command := conventionalDevAppBuildCommand(config, project.DefaultApp())
+	app := config.Dev.Apps["app"]
+	app.Build = &command
+	config.Dev.Apps["app"] = app
+	check := func(want bool) {
+		t.Helper()
+		if _, ok := starterBuildJob(config, config.Dev.Pre); ok != want {
+			t.Fatalf("fresh starter eligibility = %v, want %v", ok, want)
+		}
+	}
+	check(true)
+	command.Env = map[string]string{"APP_NAME": "custom"}
+	check(false)
+	command.Env = nil
+	command.WorkDir = "other"
+	check(false)
+	command.WorkDir = ""
+	original := command.Exec
+	command.Exec += " && echo custom"
+	check(false)
+	command.Exec = original
+	check(true)
+	if err := os.Mkdir(filepath.Join(dir, "node_modules"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
+// TestFreshStarterBuild checks the first-run handoff without depending on Docker, npm or a wall-clock speed target.
+func TestFreshStarterBuild(t *testing.T) {
+	config, _ := devStarterFixture(t)
+	job, ok := starterBuildJob(config, config.Dev.Pre)
+	if !ok {
+		t.Fatal("starter did not select the managed build")
+	}
+	script := filepath.Join(filepath.SplitList(os.Getenv("PATH"))[0], "forj")
+	fake := `#!/bin/bash
+set -e
+test "$FORJ_COMMAND_ORIGIN" = dev_command
+test "$FORJ_DEV_BUILD_PHASE" = starter
+touch building
+for i in {1..100}; do
+ if test -f compose; then
+   mkdir -p bin
+   echo app > bin/app
+   exit 0
+ fi
+ sleep 0.02
+done
+exit 1
+`
+	if err := os.WriteFile(script, []byte(fake), 0755); err != nil {
+		t.Fatal(err)
+	}
+	compose := project.DevTask{Name: "Run Docker Compose", Cmd: `for i in {1..100}; do if test -f building; then touch compose; exit 0; fi; sleep 0.02; done; exit 1`}
+	tasks := append([]project.DevTask{compose}, config.Dev.Pre...)
+	if _, err := runStarterBuild(t.Context(), job, tasks, io.Discard, io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("bin/.app.ready"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("calls"); !os.IsNotExist(err) {
+		t.Fatal("dev independently ran npm alongside the managed build")
+	}
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho failed-type-check >&2\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	if _, err := runStarterBuild(t.Context(), job, config.Dev.Pre, io.Discard, &stderr, nil); err == nil || !strings.Contains(stderr.String(), "failed-type-check") {
+		t.Fatalf("lost compiler diagnostics: %v %s", err, stderr.String())
+	}
+	if _, err := os.Stat("bin/.app.ready"); !os.IsNotExist(err) {
+		t.Fatal("failed build left a stale ready stamp")
+	}
+}
+
+// TestWarmStarterBuild checks that Compose overlaps Go verification and that a late edit rebuilds before launch.
+func TestWarmStarterBuild(t *testing.T) {
+	for _, edit := range []bool{false, true} {
+		name := "cached"
+		if edit {
+			name = "edited"
+		}
+		t.Run(name, func(t *testing.T) {
+			config, dir := devStarterFixture(t)
+			prep := newDevDatabasePreparation(t.Context(), config)
+			if err := prepareDevAssets(prep, config.Dev.Pre, io.Discard, io.Discard, nil); err != nil {
+				t.Fatal(err)
+			}
+			config.Dev.Pre = append([]project.DevTask{{Name: "Run Docker Compose", Cmd: "docker-compose up -d"}}, config.Dev.Pre...)
+			tools := filepath.SplitList(os.Getenv("PATH"))[0]
+			compose := `#!/bin/bash
+set -e
+for i in {1..100}; do
+  if test -f building; then
+    touch compose
+    break
+  fi
+  sleep .02
+done
+test -f compose
+`
+			if edit {
+				compose += "echo changed > " + filepath.ToSlash(dir) + "/index.html\n"
+			}
+			build := `#!/bin/bash
+set -e
+test -z "$FORJ_DEV_BUILD_PHASE"
+touch building
+for i in {1..100}; do
+  if test -f compose; then
+    echo build >> "$CALLS"
+    mkdir -p bin
+    echo app > bin/app
+    exit 0
+  fi
+  sleep .02
+done
+exit 1
+`
+			for tool, script := range map[string]string{"docker-compose": compose, "forj": build} {
+				if err := os.WriteFile(filepath.Join(tools, tool), []byte(script), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := runDevInitialLifecycle(t.Context(), config, io.Discard, io.Discard, &devInitialLaunch{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			want := "install\nrun\nbuild\n"
+			if edit {
+				want += "install\nrun\nbuild\n"
+			}
+			if calls, err := os.ReadFile("calls"); err != nil || string(calls) != want {
+				t.Fatalf("calls %q, want %q (%v)", calls, want, err)
+			}
+		})
+	}
+}
+
+// TestStarterReceiptDuringBuild rejects edits after bundling while ignoring TypeScript's own output.
+func TestStarterReceiptDuringBuild(t *testing.T) {
+	config, dir := devStarterFixture(t)
+	asset, ok := starterFrontend(config, config.Dev.Pre)
+	if !ok {
+		t.Fatal("missing starter")
+	}
+	for _, name := range []string{"node_modules/.package-lock.json", "dist/index.html", "vite.config.ts"} {
+		writeDevSPAReceiptTestFile(t, ".", filepath.Join(dir, name), "original")
+	}
+	asset.DevKey = appassets.DevKey(".", dir)
+	if asset.DevKey == "" {
+		t.Fatal("missing input fingerprint")
+	}
+	writeDevSPAReceiptTestFile(t, ".", filepath.Join(dir, "tsconfig.tsbuildinfo"), "tsc")
+	if err := appassets.Record(".", asset); err != nil {
+		t.Fatal(err)
+	}
+	writeDevSPAReceiptTestFile(t, ".", filepath.Join(dir, "vite.config.ts"), "changed input")
+	if err := appassets.Record(".", asset); err == nil {
+		t.Fatal("recorded stale output after a late edit")
+	}
+	asset.DevKey = ""
+	if current, err := appassets.Current(".", asset); err != nil || current {
+		t.Fatalf("ordinary build accepted stale assets: current=%v err=%v", current, err)
 	}
 }

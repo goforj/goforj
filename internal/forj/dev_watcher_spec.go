@@ -25,6 +25,7 @@ const (
 )
 
 type devCompiledWatcher struct {
+	initial              *devInitialLaunch
 	Watch                devwatch.Spec
 	ID                   string
 	Name                 string

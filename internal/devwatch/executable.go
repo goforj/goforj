@@ -18,6 +18,7 @@ import (
 // PreparedExecutable is an immutable private copy that can outlive publication of its source path.
 type PreparedExecutable struct {
 	path        string
+	cache       string
 	mu          sync.Mutex
 	bound       bool
 	cleaned     bool
@@ -52,6 +53,10 @@ func PrepareExecutable(path string) (*PreparedExecutable, error) {
 		return nil, fmt.Errorf("prepare executable %q: source is not executable", path)
 	}
 
+	cache := executableCache(path)
+	if cached := takeCachedExecutable(cache, source, info); cached != nil {
+		return cached, nil
+	}
 	snapshot, err := createPreparedExecutable(path)
 	if err != nil {
 		return nil, fmt.Errorf("prepare executable %q: create snapshot: %w", path, err)
@@ -89,7 +94,7 @@ func PrepareExecutable(path string) (*PreparedExecutable, error) {
 		return nil, fmt.Errorf("prepare executable %q: close snapshot: %w", path, err)
 	}
 	keepSnapshot = true
-	return &PreparedExecutable{path: snapshotPath}, nil
+	return &PreparedExecutable{path: snapshotPath, cache: cache}, nil
 }
 
 // Path returns the private executable path selected for one runtime start.
@@ -97,12 +102,15 @@ func (p *PreparedExecutable) Path() string {
 	return p.path
 }
 
-// Cleanup removes the private executable exactly once after start failure or process exit.
+// Cleanup retires the private launch path once the command relinquishes ownership.
 func (p *PreparedExecutable) Cleanup() error {
 	p.cleanupOnce.Do(func() {
 		p.mu.Lock()
 		p.cleaned = true
 		p.mu.Unlock()
+		if p.cache != "" && moveExecutableSnapshot(p.path, p.cache, true) {
+			return
+		}
 		err := os.Remove(p.path)
 		if err != nil && !os.IsNotExist(err) {
 			p.cleanupErr = fmt.Errorf("remove prepared executable %q: %w", p.path, err)
@@ -518,4 +526,23 @@ func preparedAddressInRange(address uint64, start uint64, size uint64) bool {
 // preparedFileRangeValid rejects truncated segments without overflowing offset arithmetic.
 func preparedFileRangeValid(offset uint64, size uint64, fileSize uint64) bool {
 	return offset <= fileSize && size <= fileSize-offset
+}
+
+// moveExecutableSnapshot confines both moves to the binary directory even if
+// the build cache is replaced with a symlink while the App is running.
+func moveExecutableSnapshot(path, cache string, store bool) bool {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	dir := filepath.Base(filepath.Dir(cache))
+	if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+		return false
+	}
+	from, to := filepath.Base(path), filepath.Join(dir, filepath.Base(cache))
+	if !store {
+		from, to = to, from
+	}
+	return root.Rename(from, to) == nil
 }

@@ -40,7 +40,7 @@
     </SidebarProvider>
   </div>
   <CommandMenu
-    v-if="routeReady && !isPublicShell"
+    v-if="routeReady && !isPublicShell && commandOpen"
     :open="commandOpen"
     @update:open="(value) => (commandOpen = value)"
     @logout="handleLogout"
@@ -49,10 +49,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { defineAsyncComponent, computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppSidebar from './components/AppSidebar.vue'
-import CommandMenu from './components/CommandMenu.vue'
 import { authState, loadCurrentUser, logout } from './lib/auth'
 import { findAppNavItem } from './lib/navigation'
 import { applyTheme, themePreference } from './lib/theme'
@@ -69,6 +68,7 @@ import { Separator } from './components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from './components/ui/sidebar'
 import { Toaster } from './components/ui/sonner'
 
+const CommandMenu = defineAsyncComponent(() => import('./components/CommandMenu.vue'))
 const route = useRoute()
 const router = useRouter()
 const isPublicShell = computed(() => Boolean(route.meta.publicShell))

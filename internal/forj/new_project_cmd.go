@@ -2595,6 +2595,9 @@ func (c *NewProjectCmd) createProject(m model) error {
 		return fmt.Errorf("failed to create target path: %w", err)
 	}
 
+	// Existing directories may contain owner-defined npm configuration or lifecycle scripts.
+	entries, readErr := os.ReadDir(targetPath)
+
 	// StageConfirm finalized the model before the wizard returned it for publication.
 	m.targetPath = targetPath
 
@@ -2629,12 +2632,17 @@ func (c *NewProjectCmd) createProject(m model) error {
 	i := ComponentRenderInput{
 		renderAll:          true,
 		initializeProject:  true,
+		installFrontend:    readErr == nil && len(entries) == 0 && m.config.Render.Components.WebUI && project.NormalizeStarterKit(m.config.Render.StarterKit) != project.StarterKitNone,
 		root:               targetPath,
 		resourcePlan:       preparation.plan,
 		localServiceIntent: preparation.serviceIntent,
 		serviceConsumers:   preparation.serviceConsumers,
 	}
-	err = runWithLoader("Rendering project files", func() error {
+	label := "Rendering project files"
+	if i.installFrontend {
+		label = "Rendering project files and installing frontend dependencies"
+	}
+	err = runWithLoader(label, func() error {
 		return c.renderer.Render(i)
 	})
 	if err != nil {

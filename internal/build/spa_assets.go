@@ -3,9 +3,12 @@ package build
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -15,6 +18,7 @@ import (
 )
 
 const (
+	currentAssetsStatus           = "current"
 	conventionalSPAInstallCommand = "npm install --no-audit --no-fund --loglevel=error"
 	conventionalSPABuildCommand   = "npm run build -s -- --logLevel error"
 )
@@ -105,7 +109,7 @@ func prepareAppAssetsWithRunner(root string, assets []appassets.Asset, run asset
 		built++
 	}
 	if built == 0 {
-		return "current", nil
+		return currentAssetsStatus, nil
 	}
 	if built == 1 {
 		return "1 built", nil
@@ -147,4 +151,72 @@ func appAssetCommandWriters(phase string, visibleStdout io.Writer, visibleStderr
 		_, _ = capturedStderr.WriteTo(visibleStderr)
 	}
 	return &capturedStdout, &capturedStderr, reveal
+}
+
+// prepareStarterAssets lets Wire and API indexing progress during npm install and the first frontend build.
+func (c *Cmd) prepareStarterAssets(root string, assets []appassets.Asset) (string, error) {
+	if len(assets) != 1 || assets[0].Command != conventionalSPABuildCommand || assets[0].Prepare != conventionalSPAInstallCommand {
+		return prepareAppAssets(root, assets)
+	}
+	asset := assets[0]
+	if !appassets.TakeInstall(root, asset) {
+		if err := runAppAssetCommand(root, asset, "prepare", asset.Prepare); err != nil {
+			return "", fmt.Errorf("install frontend dependencies: %w", err)
+		}
+	}
+	dir := rootedBuildPath(root, asset.Root)
+	asset.DevKey = appassets.DevKey(root, dir)
+	return c.buildStarterFrontend(root, asset, runAppAssetCommand)
+}
+
+// buildStarterFrontend lets the linker consume Vite's output while Vue still checks types.
+// Only a successful pair can publish the receipt or replace the runnable binary.
+func (c *Cmd) buildStarterFrontend(root string, asset appassets.Asset, run assetCommandRunner) (string, error) {
+	if !canSplitVueBuild(rootedBuildPath(root, asset.Root)) || c.Profile {
+		if err := run(root, asset, "build", asset.Command); err != nil {
+			return "", err
+		}
+		return "1 built", appassets.Record(root, asset)
+	}
+	checked := make(chan error, 1)
+	go func() { checked <- run(root, asset, "typecheck", "npm run typecheck -s") }()
+	if err := run(root, asset, "build", "npm run build-only -s -- --logLevel error"); err != nil {
+		return "", errors.Join(err, <-checked)
+	}
+	c.pendingFrontend = func() error {
+		if err := <-checked; err != nil {
+			return fmt.Errorf("frontend type check: %w", err)
+		}
+		return appassets.Record(root, asset)
+	}
+	return "bundled", nil
+}
+
+// finishFrontend joins the optional check exactly once, including on a failed Go build.
+func (c *Cmd) finishFrontend() error {
+	if c.pendingFrontend == nil {
+		return nil
+	}
+	finish := c.pendingFrontend
+	c.pendingFrontend = nil
+	return finish()
+}
+
+// canSplitVueBuild protects owner-defined commands and npm lifecycle hooks from reordering.
+func canSplitVueBuild(dir string) bool {
+	data, err := os.ReadFile(filepath.Join(dir, "package.json"))
+	var pkg struct {
+		Scripts    map[string]string
+		Workspaces json.RawMessage
+	}
+	if err != nil || json.Unmarshal(data, &pkg) != nil || pkg.Workspaces != nil {
+		return false
+	}
+	for _, hook := range []string{"prebuild", "postbuild", "pretypecheck", "posttypecheck", "prebuild-only", "postbuild-only"} {
+		if pkg.Scripts[hook] != "" {
+			return false
+		}
+	}
+	return pkg.Scripts["build"] == "vue-tsc --noEmit && vite build" &&
+		pkg.Scripts["typecheck"] == "vue-tsc --noEmit" && pkg.Scripts["build-only"] == "vite build"
 }

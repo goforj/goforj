@@ -471,3 +471,46 @@ func TestBuildAndRunCommandsExposeAPIIndexStrictFlag(t *testing.T) {
 		}
 	}
 }
+
+// TestIndexAfterAssetBuild checks the single retry boundary without rerunning asset hooks.
+func TestIndexAfterAssetBuild(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		status       string
+		assetErr     error
+		persistent   bool
+		wantAttempts int
+		wantSuccess  bool
+	}{
+		{"bundle changed", "bundled", nil, false, 2, true},
+		{"persistent failure", "1 built", nil, true, 2, false},
+		{"unchanged", currentAssetsStatus, nil, false, 1, false},
+		{"failed bundle", "", errors.New("bundle failed"), false, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			indexErr := errors.New("index rejected")
+			attempts, builds := 0, 0
+			pipeline := NewPipeline(logger.NewSilentLogger(), recordingAPIIndexPreparer{prepare: func(options apiindex.Options) (apiindex.Preparation, error) {
+				attempts++
+				if !options.Strict || !reflect.DeepEqual(options.BuildTags, []string{"custom"}) {
+					t.Fatal("index options changed")
+				}
+				if attempts == 1 || tc.persistent {
+					return apiindex.Preparation{}, indexErr
+				}
+				return apiindex.Preparation{Status: "prepared"}, nil
+			}})
+			pipeline.prepareAssets = func(string, []appassets.Asset) (string, error) {
+				builds++
+				return tc.status, tc.assetErr
+			}
+			_, _, err := pipeline.prepareAssetsWireAndAPIIndex(t.TempDir(), []appassets.Asset{{App: "app"}}, false, true, "custom")
+			if builds != 1 || attempts != tc.wantAttempts || (err == nil) != tc.wantSuccess {
+				t.Fatalf("builds=%d attempts=%d err=%v", builds, attempts, err)
+			}
+			if !tc.wantSuccess && !errors.Is(err, indexErr) {
+				t.Fatalf("lost index diagnostic: %v", err)
+			}
+		})
+	}
+}

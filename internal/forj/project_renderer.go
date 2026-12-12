@@ -2,6 +2,7 @@ package forj
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"fmt"
 	"go/format"
@@ -90,6 +91,7 @@ type ComponentRenderInput struct {
 	renderAll          bool
 	skipWire           bool
 	initializeProject  bool
+	installFrontend    bool
 	root               string
 	resourcePlan       project.ResourcePlan
 	localServiceIntent project.LocalServiceIntent
@@ -1182,6 +1184,16 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		return nil
 	}
 
+	var frontend sync.WaitGroup
+	var installed bool
+	if input.installFrontend {
+		kit := appRenderStarterKit(p.config, project.DefaultApp())
+		root := p.workspace.root
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer frontend.Wait()
+		defer cancel()
+		frontend.Go(func() { installed = installNewFrontend(ctx, root, kit) })
+	}
 	if projectComponents.HasDatabase() {
 		if err := migrationfile.Sync(filepath.Join(p.workspace.root, "migrations"), p.config.GoModuleName); err != nil {
 			return err
@@ -1235,6 +1247,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		return err
 	}
 
+	frontend.Wait()
+	if installed {
+		p.lines = append(p.lines, "Frontend dependencies installed")
+	}
 	p.printRenderDetails()
 	p.printOverallSummary()
 
@@ -4563,7 +4579,7 @@ func (p *ProjectRenderer) nextSteps() []string {
 	steps = append(steps, fmt.Sprintf("Start the dev loop: %s", commandStyle.Render("forj dev")))
 
 	if p.config != nil {
-		if p.config.Render.Components.WebUI {
+		if p.config.Render.Components.WebUI && !newFrontendInstalled(p.workspace.root) {
 			cmd := "cd " + filepath.ToSlash(projectlayout.FrontendDir(".", project.DefaultApp())) + " && " + generatedFrontendNPMInstallCommand
 			steps = append(steps, fmt.Sprintf("Install frontend deps if you plan to edit the UI: %s", commandStyle.Render(cmd)))
 		}

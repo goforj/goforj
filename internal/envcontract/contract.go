@@ -163,6 +163,10 @@ func initializeUnlocked(root string) (bool, error) {
 		if !info.Mode().IsRegular() {
 			return false, fmt.Errorf("inspect %s: expected a regular file", localEnvironmentName)
 		}
+		// Even a no-op chmod can make Vite restart on every Go rebuild.
+		if info.Mode() == 0o600 {
+			return false, nil
+		}
 		if err := os.Chmod(localPath, 0o600); err != nil {
 			return false, fmt.Errorf("secure %s permissions: %w", localEnvironmentName, err)
 		}

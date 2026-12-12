@@ -154,7 +154,10 @@ func TestScaffoldStarterKitsWithoutComponentLibrary(t *testing.T) {
 			check: func(t *testing.T) {
 				path := filepath.Join(starterKitFrontendDir(), "src", "App.tsx")
 				assertFileOmits(t, path, `path="/components`)
-				assertFileOmits(t, path, "function ComponentsOverviewView")
+				assertFileOmits(t, path, "components/showcase")
+				if _, err := os.Stat(filepath.Join(starterKitFrontendDir(), "src", "components", "showcase")); !os.IsNotExist(err) {
+					t.Fatalf("React showcase should be omitted, stat error = %v", err)
+				}
 				assertStarterKitFileContains(t, path, "Empty dashboard canvas")
 			},
 		},
@@ -367,12 +370,16 @@ func TestScaffoldReactStarterKit(t *testing.T) {
 		"team-switcher-label",
 		`side={isMobile ? "bottom" : "right"}`,
 		"className=\"w-56\"",
-		"NavigationToolbarDemo",
-		"DropdownMenuShortcut",
+		`React.lazy(() => import("./components/showcase/Gallery"))`,
+		`path="/components/*"`,
 	} {
 		if !strings.Contains(string(appSource), expected) {
 			t.Fatalf("react app source missing %q", expected)
 		}
+	}
+	gallery := filepath.Join(starterKitFrontendDir(), "src", "components", "showcase", "Gallery.tsx")
+	for _, route := range []string{"overview", "forms", "navigation", "overlays", "data"} {
+		assertStarterKitFileContains(t, gallery, `path="`+route+`"`)
 	}
 	styleSource, err := os.ReadFile(filepath.Join(starterKitFrontendDir(), "src", "style.css"))
 	if err != nil {

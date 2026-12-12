@@ -12,13 +12,14 @@ import (
 )
 
 const devDatabaseTimeout = 30 * time.Second
-const devDatabaseRetryPeriod = 500 * time.Millisecond
+const devDatabaseMaxRetry = 500 * time.Millisecond
 
 // devDatabaseCommandRunner keeps native execution at one boundary for readiness and preparation.
 type devDatabaseCommandRunner func(context.Context, string, []string, string) (execx.Result, error)
 
 // devDatabasePreparation shares successful preparation with historical hook positions within one startup.
 type devDatabasePreparation struct {
+	initial  *devInitialLaunch
 	ctx      context.Context
 	config   *project.Config
 	run      devDatabaseCommandRunner
@@ -115,6 +116,9 @@ func prepareDevDatabase(ctx context.Context, driver string, names []string, run 
 
 // waitDevDatabase retains the last native diagnostic while Go owns retries and cancellation.
 func waitDevDatabase(ctx context.Context, driver string, arguments []string, input string, run devDatabaseCommandRunner) error {
+	// Warm containers often start accepting connections just after Compose returns.
+	// Back off on first-time initialization to bound Docker exec overhead.
+	retry := 100 * time.Millisecond
 	last := execx.Result{ExitCode: -1}
 	for {
 		if ctx.Err() != nil {
@@ -131,7 +135,8 @@ func waitDevDatabase(ctx context.Context, driver string, arguments []string, inp
 		if result.OK() {
 			return nil
 		}
-		timer := time.NewTimer(devDatabaseRetryPeriod)
+		timer := time.NewTimer(retry)
+		retry = min(2*retry, devDatabaseMaxRetry)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
