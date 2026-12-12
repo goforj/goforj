@@ -8,7 +8,7 @@ help: ##@other Show this help.
 
 ##@build
 install: ##@build Build lighthouse assets and install goforj.
-	$(MAKE) deps
+	$(MAKE) dev-link-deps
 	cd $(LIGHTHOUSE_UI_DIR) && npm run build
 	go install ./cmd/forj
 
@@ -28,10 +28,12 @@ eval-runner: ##@build Build a provenance-stamped runner for paid Atlas evaluatio
 	cd "$$eval_source"; \
 	go build -buildvcs=false -trimpath -ldflags "-X goforj.dev/version.Version=devel -X goforj.dev/version.Commit=$$eval_commit -X goforj.dev/version.BuildDirty=false" -o "$$eval_output" ./cmd/forj
 
-.PHONY: deps
-deps: ##@build Install and link cached dependencies for Lighthouse and every template frontend.
-	@bash scripts/frontend-deps.sh "$(NODE_CACHE_DIR)" "$(LIGHTHOUSE_UI_DIR)"
-
 ##@dev
+.PHONY: deps dev-link-deps
+deps: dev-link-deps
+
+dev-link-deps: ##@dev Symlink cached node_modules for Lighthouse and all template frontends.
+	@bash scripts/link-frontend-deps.sh "$(NODE_CACHE_DIR)" "$(LIGHTHOUSE_UI_DIR)"
+
 watch: ##@dev Reinstall the CLI when Go files change.
 	wgo go install ./cmd/forj
