@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -57,15 +58,7 @@ func (s *devViteServers) run(r *devWatcherRuntime, frontend devFrontend, directo
 	}
 	name := frontend.app + "/" + frontend.asset + " Vite"
 	stdout := &devwatchWriter{out: c.outWriter, orchestrationOut: c.outWriter, stream: "stdout", watcher: name, streamer: r.session.streamer}
-	// Vite groups bound addresses, with local URLs first, on startup and after a port change.
-	var reported bool
-	stdout.onLine = func(line string) {
-		address := viteServerURL(line)
-		if address != "" && !reported {
-			notify(address)
-		}
-		reported = address != ""
-	}
+	stdout.consumeLine = consumeViteBanner(notify)
 	command := devwatch.Command{
 		Args: []string{"bash", "-c", "exec npm run --silent dev -- --clearScreen false --logLevel info"},
 		Dir:  strings.TrimSpace(directory), Stdout: stdout,
@@ -81,10 +74,45 @@ func (s *devViteServers) run(r *devWatcherRuntime, frontend devFrontend, directo
 	}
 }
 
+// viteReadyLine allows a custom mode between the version and startup time.
+var viteReadyLine = regexp.MustCompile(`^VITE v\d+\.\d+\.\d+\S*(?:\s+(?:\S+\s+)?ready in \d+ ms)?$`)
+
+// consumeViteBanner replaces each server's startup output with the URL selected by Vite.
+func consumeViteBanner(notify func(string)) func(string) bool {
+	var started, reported, banner bool
+	return func(line string) bool {
+		if address := viteServerURL(line); address != "" {
+			// Vite prints local addresses first, followed by one row per network interface.
+			if !reported {
+				notify(address)
+			}
+			started = true
+			reported = true
+			banner = true
+			return true
+		}
+		reported = false
+		text := viteOutputText(line)
+		if text == "" {
+			return !started || banner
+		}
+		banner = viteReadyLine.MatchString(text) || text == "Network: use --host to expose"
+		return banner
+	}
+}
+
+// viteOutputText removes terminal styling and the optional address marker.
+func viteOutputText(line string) string {
+	line = strings.TrimSpace(stripANSIForSearch(line))
+	return strings.TrimSpace(strings.TrimPrefix(line, "➜"))
+}
+
 // viteServerURL reads Vite's bound address, including ANSI-styled ports and configured base paths.
 func viteServerURL(line string) string {
-	line = strings.TrimSpace(stripANSIForSearch(line))
-	line = strings.TrimSpace(strings.TrimPrefix(line, "➜"))
+	if !strings.Contains(line, "://") {
+		return ""
+	}
+	line = viteOutputText(line)
 	label, value, ok := strings.Cut(line, ":")
 	if !ok || label != "Local" && label != "Network" {
 		return ""
