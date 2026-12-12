@@ -181,7 +181,7 @@ override_version_for_module() {
     goforj.dev/queue) echo "v0.6.0" ;;
     goforj.dev/scheduler/v2) echo "v2.4.1" ;;
     goforj.dev/validation) echo "v0.5.0" ;;
-    goforj.dev/web) echo "v0.11.1" ;;
+    goforj.dev/web) echo "v0.11.2" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
     github.com/labstack/echo/v5) echo "v5.4.7" ;;
