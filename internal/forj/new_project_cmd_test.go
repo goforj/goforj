@@ -1293,7 +1293,11 @@ func TestAtlasCustomRequiresAgentAndSurface(t *testing.T) {
 		t.Fatalf("expected custom agent validation, stage=%v error=%q", m.stage, m.errorMsg)
 	}
 
-	m.toggleAtlasAgentSelection()
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+	m = next.(model)
+	if m.errorMsg != "" {
+		t.Fatalf("corrected selection still shows %q", m.errorMsg)
+	}
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageAtlasSurfaces {
@@ -1311,7 +1315,11 @@ func TestAtlasCustomRequiresAgentAndSurface(t *testing.T) {
 		t.Fatalf("expected custom surface validation, stage=%v error=%q", m.stage, m.errorMsg)
 	}
 
-	m.toggleAtlasSurfaceSelection()
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+	m = next.(model)
+	if m.errorMsg != "" {
+		t.Fatalf("corrected selection still shows %q", m.errorMsg)
+	}
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageProjectPath {
@@ -1378,10 +1386,9 @@ func TestWizardOmitsResourcesStageAndPanel(t *testing.T) {
 	m.stage = StageExtras
 	m.termWidth = wizardWidth
 
-	progress := ansi.Strip(m.renderProgress())
 	view := ansi.Strip(m.View().Content)
-	if strings.Contains(progress, "Resources") || strings.Contains(view, "App Resources") {
-		t.Fatalf("wizard retained the removed resource stage:\nprogress=%s\nview=%s", progress, view)
+	if strings.Contains(view, "App Resources") {
+		t.Fatalf("wizard retained the removed resource stage:\n%s", view)
 	}
 
 	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

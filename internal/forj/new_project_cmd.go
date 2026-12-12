@@ -70,10 +70,7 @@ var (
 	successStyle         = lipgloss.NewStyle().Foreground(lipgloss.Color("#83C9AE"))
 	titleStyle           = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
 	helpStyle            = lipgloss.NewStyle().Foreground(mutedText)
-	progressDoneMark     = lipgloss.NewStyle().Foreground(accentColor)
-	progressDoneLabel    = lipgloss.NewStyle().Foreground(mutedText)
 	progressCurrentStyle = lipgloss.NewStyle().Foreground(accentColor).Bold(true)
-	progressPendingStyle = lipgloss.NewStyle().Foreground(mutedText)
 	titleIndicatorStyle  = lipgloss.NewStyle().Foreground(mutedText)
 	errorStyle           = lipgloss.NewStyle().Foreground(errorColor)
 	labelKeyStyle        = lipgloss.NewStyle().Foreground(lipgloss.Color("15")).Bold(true)
@@ -82,10 +79,8 @@ var (
 	listDescStyle        = lipgloss.NewStyle().Foreground(mutedText)
 	listFocusedNameStyle = lipgloss.NewStyle().Foreground(accentColor).Bold(true)
 	listFocusedDescStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#b8c0d0"))
-
 	listOptionMutedStyle = lipgloss.NewStyle().Foreground(mutedText)
-
-	statusErrorStyle = lipgloss.NewStyle().Foreground(errorColor)
+	statusErrorStyle     = lipgloss.NewStyle().Foreground(errorColor)
 )
 
 // ListItem adapts a project component definition to the Bubbles list model.
@@ -316,7 +311,7 @@ type model struct {
 	atlasModeList        list.Model
 	atlasAgentList       list.Model
 	atlasSurfaceList     list.Model
-	selectedComponents   []string
+	suggestedPath        string
 	config               project.Config
 	cancelled            bool
 	errorMsg             string
@@ -409,6 +404,19 @@ func frontendNPMWatch(frontendDir string) string {
 	return "-cd ./" + filepath.ToSlash(frontendDir) + " -xdir _data -xdir node_modules -xdir dist"
 }
 
+// wizardChoices leaves rendering and cancellation to the wizard so hidden list commands cannot intercept input.
+func wizardChoices(items []list.Item, height int) list.Model {
+	delegate := list.NewDefaultDelegate()
+	delegate.ShowDescription = false
+	choices := list.New(items, delegate, 42, height)
+	choices.SetFilteringEnabled(false)
+	choices.DisableQuitKeybindings()
+	choices.SetShowStatusBar(false)
+	choices.SetShowPagination(false)
+	choices.SetShowHelp(false)
+	return choices
+}
+
 // initialModelWithOptions builds wizard state for command-line flags that need to affect validation.
 func initialModelWithOptions(options newProjectModelOptions) model {
 	ti := styledTextInput()
@@ -419,96 +427,21 @@ func initialModelWithOptions(options newProjectModelOptions) model {
 	pi := styledTextInput()
 	pi.Placeholder = "Use current dir or provide a path"
 
-	delegate := list.NewDefaultDelegate()
-	delegate.Styles.SelectedTitle = normalStyle
-	delegate.Styles.SelectedDesc = helpStyle
-	delegate.Styles.NormalTitle = normalStyle
-	delegate.Styles.NormalDesc = helpStyle
-	delegate.Styles.DimmedTitle = helpStyle
-	delegate.Styles.DimmedDesc = helpStyle
-	delegate.ShowDescription = false
-
-	li := list.New(makeProjectComponentItems(), delegate, 42, 12)
-	li.Title = "Select Components"
-	li.SetShowFilter(false)
-	li.SetShowHelp(false)
-	li.Styles.Title = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
-	li.Styles.PaginationStyle = helpStyle
-	li.Styles.HelpStyle = helpStyle
-	li.Styles.StatusBar = helpStyle
-	li.SetShowStatusBar(false)
-	li.SetShowPagination(false)
-
-	starterKitList := list.New(makeStarterKitItems(), delegate, 42, 4)
-	starterKitList.Title = "Starter Kit"
-	starterKitList.SetShowFilter(false)
-	starterKitList.SetShowHelp(false)
-	starterKitList.Styles.Title = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
-	starterKitList.Styles.PaginationStyle = helpStyle
-	starterKitList.Styles.HelpStyle = helpStyle
-	starterKitList.Styles.StatusBar = helpStyle
-	starterKitList.SetShowStatusBar(false)
-	starterKitList.SetShowPagination(false)
-
-	helpFormatList := list.New(makeHelpFormatItems(), delegate, 42, 2)
-	helpFormatList.Title = "Help Format"
-	helpFormatList.SetShowFilter(false)
-	helpFormatList.SetShowHelp(false)
-	helpFormatList.Styles.Title = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
-	helpFormatList.Styles.PaginationStyle = helpStyle
-	helpFormatList.Styles.HelpStyle = helpStyle
-	helpFormatList.Styles.StatusBar = helpStyle
-	helpFormatList.SetShowStatusBar(false)
-	helpFormatList.SetShowPagination(false)
-
-	atlasModeList := list.New(makeAtlasModeItems(), delegate, 42, 4)
-	atlasModeList.Title = "Agent support"
-	atlasModeList.SetShowFilter(false)
-	atlasModeList.SetShowHelp(false)
-	atlasModeList.Styles.Title = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
-	atlasModeList.Styles.PaginationStyle = helpStyle
-	atlasModeList.Styles.HelpStyle = helpStyle
-	atlasModeList.Styles.StatusBar = helpStyle
-	atlasModeList.SetShowStatusBar(false)
-	atlasModeList.SetShowPagination(false)
-
 	atlasAgents := makeAtlasAgentChoices()
-	atlasAgentList := list.New(atlasAgents.items, delegate, 42, 4)
-	atlasAgentList.Title = "Atlas Agents"
-	atlasAgentList.SetShowFilter(false)
-	atlasAgentList.SetShowHelp(false)
-	atlasAgentList.Styles.Title = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
-	atlasAgentList.Styles.PaginationStyle = helpStyle
-	atlasAgentList.Styles.HelpStyle = helpStyle
-	atlasAgentList.Styles.StatusBar = helpStyle
-	atlasAgentList.SetShowStatusBar(false)
-	atlasAgentList.SetShowPagination(false)
-
-	atlasSurfaceList := list.New(makeAtlasSurfaceItems(), delegate, 42, 3)
-	atlasSurfaceList.Title = "Atlas Install"
-	atlasSurfaceList.SetShowFilter(false)
-	atlasSurfaceList.SetShowHelp(false)
-	atlasSurfaceList.Styles.Title = lipgloss.NewStyle().Foreground(primaryText).Bold(true)
-	atlasSurfaceList.Styles.PaginationStyle = helpStyle
-	atlasSurfaceList.Styles.HelpStyle = helpStyle
-	atlasSurfaceList.Styles.StatusBar = helpStyle
-	atlasSurfaceList.SetShowStatusBar(false)
-	atlasSurfaceList.SetShowPagination(false)
-
 	components := project.DefaultSelectedComponents()
 	return model{
 		stage:                StageProjectName,
 		projectInput:         ti,
 		moduleInput:          styledTextInput(),
 		pathInput:            pi,
-		componentList:        li,
-		helpFormatList:       helpFormatList,
-		starterKitList:       starterKitList,
+		componentList:        wizardChoices(makeProjectComponentItems(), 12),
+		helpFormatList:       wizardChoices(makeHelpFormatItems(), 2),
+		starterKitList:       wizardChoices(makeStarterKitItems(), 4),
 		starterKitApplicable: components.WebUI,
 		componentLibrary:     true,
-		atlasModeList:        atlasModeList,
-		atlasAgentList:       atlasAgentList,
-		atlasSurfaceList:     atlasSurfaceList,
+		atlasModeList:        wizardChoices(makeAtlasModeItems(), 4),
+		atlasAgentList:       wizardChoices(atlasAgents.items, 4),
+		atlasSurfaceList:     wizardChoices(makeAtlasSurfaceItems(), 3),
 		atlasMode:            atlasModeRecommended,
 		atlasRecommendations: append([]string(nil), atlasAgents.recommended...),
 		allowNonEmpty:        options.allowNonEmpty,
@@ -620,6 +553,23 @@ func (m *model) applyExtrasSelection() {
 	selected.ResolveDependencies()
 	*m.components() = selected
 	m.resetResourcePreview()
+}
+
+// restoreBeforeDemo keeps the highlighted demo available while editing the underlying project.
+func (m *model) restoreBeforeDemo() {
+	if !m.demoAppEnabled && m.config.Render.Example != "gopher_eats" {
+		return
+	}
+	highlighted := m.extrasIndex
+	m.extrasIndex = 0
+	m.applyExtrasSelection()
+	m.extrasIndex = highlighted
+	if m.preset.route == customizeRoute {
+		m.applyStarterKitSelection()
+	} else {
+		m.config.Render.StarterKit = project.StarterKitNone
+		m.config.Render.StarterKitOptions = nil
+	}
 }
 
 // resetResourcePreview invalidates owner-derived state after an earlier wizard choice changes.
@@ -812,14 +762,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.errorMsg = ""
 		return m, nil
 	case tea.KeyPressMsg:
-		if msg.String() == "shift+tab" {
-			m.errorMsg = ""
-		}
 		switch msg.String() {
-		case "ctrl+c":
-			m.cancelled = true
-			return m, tea.Quit
-		case "esc":
+		case "shift+tab":
+			m.errorMsg = ""
+		case "left", "ctrl+b":
+			if m.stage != StageProjectName && m.stage != StageModuleName && m.stage != StageProjectPath {
+				m.errorMsg = ""
+			}
+		case "ctrl+c", "esc":
 			m.cancelled = true
 			return m, tea.Quit
 		}
@@ -955,7 +905,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			var cmd tea.Cmd
+			before := m.componentList.Index()
 			m.componentList, cmd = m.componentList.Update(msg)
+			if before != m.componentList.Index() {
+				m.errorMsg = ""
+			}
 			return m, cmd
 
 		case StageDatabase:
@@ -1064,6 +1018,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case StageAtlasSupport:
 			switch msg.String() {
 			case "shift+tab", "ctrl+b", "left":
+				m.restoreBeforeDemo()
 				m.stage = StageExtras
 				if m.preset.route == directRoute {
 					m.stage = StagePreset
@@ -1079,11 +1034,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if m.atlasMode == atlasModeCustom {
 					m.stage = StageAtlasAgents
 				} else {
-					m.stage = StageProjectPath
-					if m.pathInput.Value() == "" {
-						m.pathInput.SetValue(m.defaultTargetPath())
-					}
-					m.pathInput.Focus()
+					m.openProjectPath()
 				}
 				return m, nil
 			}
@@ -1108,6 +1059,9 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			case "space":
 				m.toggleAtlasAgentSelection()
+				if len(m.selectedAtlasAgents()) != 0 {
+					m.errorMsg = ""
+				}
 				return m, nil
 			}
 			var cmd tea.Cmd
@@ -1127,14 +1081,13 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.errorMsg = ""
-				m.stage = StageProjectPath
-				if m.pathInput.Value() == "" {
-					m.pathInput.SetValue(m.defaultTargetPath())
-				}
-				m.pathInput.Focus()
+				m.openProjectPath()
 				return m, nil
 			case "space":
 				m.toggleAtlasSurfaceSelection()
+				if m.selectedAtlasSurfaces().any() {
+					m.errorMsg = ""
+				}
 				return m, nil
 			}
 			var cmd tea.Cmd
@@ -1198,6 +1151,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.picker.details = !m.picker.details
 				return m, nil
 			case "e":
+				m.restoreBeforeDemo()
 				m.preset.route = customizeRoute
 				m.picker.details = false
 				m.picker.expanded = false
@@ -1270,7 +1224,6 @@ func (m model) View() tea.View {
 	}
 	// Components panel.
 	if m.stage >= StageSelectComponents && m.preset.route != demoRoute {
-		componentNames := fmt.Sprintf("%s · %d selected", wizardPresets[m.preset.index].label, len(m.selectedComponentNames()))
 		if m.stage == StageSelectComponents {
 			var componentBody string
 			if m.picker.grouped {
@@ -1298,6 +1251,7 @@ func (m model) View() tea.View {
 			), m.termWidth, true, 0, 1))
 			actions = m.componentCommands()
 		} else {
+			componentNames := fmt.Sprintf("%s · %d selected", wizardPresets[m.preset.index].label, len(m.selectedComponentNames()))
 			panels = append(panels, m.panelWithTitle("Components", normalStyle.Render(componentNames), m.termWidth, false))
 		}
 	}
@@ -2131,77 +2085,6 @@ func styledTextInput() textinput.Model {
 	return ti
 }
 
-// renderProgress reflects the conditional route actually traversed so Back and progress never disagree.
-func (m model) renderProgress() string {
-	steps := []struct {
-		label string
-		stage WizardStage
-	}{
-		{"Project", StageProjectName},
-		{"Module", StageModuleName},
-		{"Preset", StagePreset},
-		{"Components", StageSelectComponents},
-		{"Database", StageDatabase},
-	}
-	steps = append(steps, struct {
-		label string
-		stage WizardStage
-	}{"Help", StageHelpFormat})
-	if m.starterKitApplicable {
-		steps = append(steps, struct {
-			label string
-			stage WizardStage
-		}{"Starter", StageStarterKit})
-	}
-	steps = append(steps,
-		struct {
-			label string
-			stage WizardStage
-		}{"Extras", StageExtras},
-		struct {
-			label string
-			stage WizardStage
-		}{"Atlas", StageAtlasSupport},
-		struct {
-			label string
-			stage WizardStage
-		}{"Path", StageProjectPath},
-		struct {
-			label string
-			stage WizardStage
-		}{"Confirm", StageConfirm},
-	)
-
-	var parts []string
-	for _, step := range steps {
-		if step.stage == StageDatabase && (m.preset.route != directRoute || m.preset.index != fullStackPreset) {
-			continue
-		}
-		if (m.preset.route != customizeRoute && (step.stage == StageSelectComponents || step.stage == StageHelpFormat)) || (step.stage == StageExtras && m.preset.route == directRoute) || (step.stage == StageStarterKit && m.preset.route == demoRoute) {
-			continue
-		}
-		label := step.label
-		prefix := "•"
-		prefixStyle := progressPendingStyle
-		labelStyle := progressPendingStyle
-
-		switch {
-		case m.stage > step.stage:
-			prefix = "✔"
-			prefixStyle = progressDoneMark
-			labelStyle = progressDoneLabel
-		case m.stage == step.stage:
-			prefix = "▸"
-			prefixStyle = progressCurrentStyle
-			labelStyle = progressCurrentStyle
-		}
-
-		parts = append(parts, prefixStyle.Render(prefix)+" "+labelStyle.Render(label))
-	}
-
-	return strings.Join(parts, " ")
-}
-
 // setAllComponents changes projected capabilities while retaining the current database implementation.
 func (m *model) setAllComponents(selected bool) {
 	databaseKey := m.selectedDatabaseComponentKey()
@@ -2415,6 +2298,16 @@ func (m model) modulePreview() string {
 		return "github.com/you/<module>"
 	}
 	return "github.com/you/" + slug
+}
+
+// openProjectPath follows a renamed project until the developer supplies a destination.
+func (m *model) openProjectPath() {
+	m.stage = StageProjectPath
+	if current := m.pathInput.Value(); current == "" || current == m.suggestedPath {
+		m.suggestedPath = m.defaultTargetPath()
+		m.pathInput.SetValue(m.suggestedPath)
+	}
+	m.pathInput.Focus()
 }
 
 // defaultTargetPath centralizes default target path behavior so callers follow the same contract.

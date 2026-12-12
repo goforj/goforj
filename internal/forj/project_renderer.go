@@ -4588,7 +4588,11 @@ func (p *ProjectRenderer) nextSteps() []string {
 	var steps []string
 
 	steps = append(steps, fmt.Sprintf("Set environment defaults in %s, %s, and %s", commandStyle.Render(".env"), commandStyle.Render(".env.host"), commandStyle.Render(".env.local")))
-	steps = append(steps, fmt.Sprintf("Start the dev loop: %s", commandStyle.Render("forj dev")))
+	if p.config != nil && !p.hasDevWatches() {
+		steps = append(steps, "List app commands with "+commandStyle.Render("go run ./cmd/app --help"))
+	} else {
+		steps = append(steps, fmt.Sprintf("Start the dev loop: %s", commandStyle.Render("forj dev")))
+	}
 
 	if p.config != nil {
 		steps = append(steps, p.frontendSteps()...)

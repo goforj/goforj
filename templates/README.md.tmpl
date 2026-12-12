@@ -9,6 +9,7 @@
 {{ .ProjectName }} is built with [GoForj](https://goforj.dev), the composable stack for building applications in Go.
 
 ## Getting Started
+{{- if or .Dev.Apps .Dev.Watches }}
 
 Start the local development environment from the project root:
 
@@ -19,6 +20,17 @@ forj dev
 GoForj prepares the configured local services, generates framework code, builds frontend assets when present, and watches the application for changes.
 
 Keep project-specific startup commands in `dev.pre` inside `.goforj.yml`. The CLI handles readiness and database preparation for selected local MySQL and Postgres services. Set `dev.auto_migrate: false` to manage migrations yourself while retaining readiness checks.
+
+{{- else }}
+
+List the available commands from the project root.
+
+```sh
+go run ./cmd/app --help
+```
+
+The output lists the commands you can run and describes what each one does.
+{{- end }}
 
 ## Build and Test
 

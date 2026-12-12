@@ -1,12 +1,15 @@
 package forj
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+	"goforj.dev/project"
 )
 
 // TestWizardTextEditing keeps arrow keys and bracketed paste local to the active input.
@@ -137,5 +140,81 @@ func TestWizardGroupChanges(t *testing.T) {
 	key('e')
 	if m.stage != StageSelectComponents || !m.picker.grouped {
 		t.Fatal(m.stage)
+	}
+}
+
+// TestWizardListKeys keeps hidden list commands from filtering choices or quitting before confirmation.
+func TestWizardListKeys(t *testing.T) {
+	for _, stage := range []WizardStage{StageSelectComponents, StageHelpFormat, StageStarterKit, StageAtlasSupport, StageAtlasAgents, StageAtlasSurfaces} {
+		for _, key := range []rune{'/', 'q'} {
+			m := initialModel()
+			m.stage = stage
+			next, cmd := m.Update(tea.KeyPressMsg{Code: key, Text: string(key)})
+			if cmd != nil || next.(model).stage != stage {
+				t.Errorf("stage %d accepted hidden command %q", stage, key)
+			}
+		}
+	}
+}
+
+// TestWizardRenamedDestination distinguishes a suggested path from one chosen by the developer.
+func TestWizardRenamedDestination(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("marker", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, custom := range []bool{false, true} {
+		m := initialModel()
+		enter := func() { next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter}); m = next.(model) }
+		m.projectInput.SetValue("Original")
+		enter()
+		m.stage = StageAtlasSupport
+		enter()
+		if filepath.Base(m.pathInput.Value()) != "original" {
+			t.Fatal(m.pathInput.Value())
+		}
+		want := "renamed"
+		if custom {
+			want = "my-directory"
+			m.pathInput.SetValue(want)
+		}
+		m.stage = StageProjectName
+		m.projectInput.SetValue("Renamed")
+		enter()
+		m.stage = StageAtlasSupport
+		enter()
+		if got := filepath.Base(m.pathInput.Value()); got != want {
+			t.Errorf("destination = %q, want %q", got, want)
+		}
+	}
+}
+
+// TestWizardLeavingDemo restores the starter and checklist when the demo is disabled or edited.
+func TestWizardLeavingDemo(t *testing.T) {
+	for _, demo := range []int{1, 2} {
+		m := initialModel()
+		key := func(code rune) { next, _ := m.Update(tea.KeyPressMsg{Code: code}); m = next.(model) }
+		m.preset.index = 1
+		m.choosePreset(customizeRoute)
+		key(tea.KeyEnter)
+		key(tea.KeyEnter)
+		selectStarterKitRow(t, &m, project.StarterKitReact)
+		key(tea.KeyEnter)
+		m.extrasIndex = demo
+		key(tea.KeyEnter)
+		key(tea.KeyLeft)
+		m.extrasIndex = 0
+		key(tea.KeyEnter)
+		if m.config.Render.StarterKit != project.StarterKitReact || *m.components() != wizardPresets[1].components || len(m.config.Apps) != 0 {
+			t.Errorf("demo %d leaked into project: %v %v", demo, m.config.Render.StarterKit, *m.components())
+		}
+		m.stage = StageExtras
+		m.extrasIndex = demo
+		key(tea.KeyEnter)
+		m.stage = StageConfirm
+		key('e')
+		if m.selectedComponentConfig() != wizardPresets[1].components || m.demoAppEnabled || m.config.Render.Example != "" || len(m.config.Apps) != 0 {
+			t.Errorf("demo %d leaked into editor", demo)
+		}
 	}
 }

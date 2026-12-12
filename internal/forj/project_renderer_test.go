@@ -140,7 +140,7 @@ func TestGeneratedProjectReadmeBrandsNewProjectsWithoutReplacingOwnerDocumentati
 	for _, expected := range []string{
 		"twitter-banner.png",
 		"# Parcel Pilot",
-		"forj dev",
+		"go run ./cmd/app --help",
 		"forj build",
 		"go test ./...",
 		"https://goforj.dev",
