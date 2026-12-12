@@ -114,17 +114,52 @@ func TestViteSPAConfiguration(t *testing.T) {
 	}
 }
 
+// TestViteBanner keeps discovery independent of pipe boundaries and removes duplicate startup output.
+func TestViteBanner(t *testing.T) {
+	var out bytes.Buffer
+	var urls []string
+	writer := &devwatchWriter{out: &out, watcher: "app/frontend Vite", consumeLine: consumeViteBanner(func(url string) { urls = append(urls, url) })}
+	for _, part := range []string{
+		"Port 5173 is in use, trying another one...\r\n",
+		"\r\n  \x1b[32mVITE v8.4.1\x1b[0m  ready in \x1b[1m207 ms\x1b[0m\r\n\r\n",
+		"  ➜  Local:   http://localhost:\x1b[1m51",
+		"74\x1b[0m/ui/\n  ➜  Network: http://192.0.2.1:5174/ui/  en0\n\n",
+		"[vite] hmr update /src/App.vue\n\nNetwork: connection failed\n",
+		"Port 5174 is in use, trying another one...\n",
+		"  VITE v8.4.1  staging  ready in 90 ms\n\nLocal: http://localhost:5175/\n",
+		"  ➜  Network: use --host to expose\n\n",
+		"[vite] plugin warning\nLocal: http://\n",
+	} {
+		if _, err := io.WriteString(writer, part); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := strings.Join(urls, ","); got != "http://localhost:5174/ui/,http://localhost:5175/" {
+		t.Fatalf("discovered URLs: %s", got)
+	}
+	const want = "Port 5173 is in use, trying another one...\n[vite] hmr update /src/App.vue\n\nNetwork: connection failed\nPort 5174 is in use, trying another one...\n[vite] plugin warning\nLocal: http://\n"
+	if got := out.String(); got != want {
+		t.Fatalf("stdout = %q, want %q", got, want)
+	}
+}
+
 // TestViteProcessExit verifies the selected App owns its child, stdout discovery, and failure diagnostics.
 func TestViteProcessExit(t *testing.T) {
 	t.Setenv("FORJ_APP", "admin")
 	bin := t.TempDir()
-	script := "#!/bin/sh\nprintf 'Local: http://localhost:5199/\\n'\nexit 7\n"
+	script := `#!/bin/sh
+echo "  VITE v8.4.1  ready in 207 ms"
+echo "  ➜  Network: http://192.0.2.1:5199/  en0"
+echo "runtime output"
+echo "plugin error" >&2
+exit 7
+`
 	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	var diagnostics bytes.Buffer
-	controller, err := newDevWatcherController(nil, nil, io.Discard, &diagnostics, false)
+	var output, diagnostics bytes.Buffer
+	controller, err := newDevWatcherController(nil, nil, &output, &diagnostics, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +168,7 @@ func TestViteProcessExit(t *testing.T) {
 	config := &project.Config{Dev: project.DevConfig{Apps: map[string]project.DevApp{"admin": {SPAs: spas}, "app": {SPAs: spas}}}}
 	r := devWatcherRuntime{session: &devWatchSession{config: config}, controller: controller}
 	servers := r.startViteServers()
-	for _, want := range []string{"http://localhost:5199/", ""} {
+	for _, want := range []string{"http://192.0.2.1:5199/", ""} {
 		select {
 		case event := <-servers.events:
 			if event.frontend != (devFrontend{"admin", "ui"}) || event.url != want {
@@ -144,7 +179,10 @@ func TestViteProcessExit(t *testing.T) {
 		}
 	}
 	controller.stop(time.Second)
-	if !strings.Contains(diagnostics.String(), "admin/ui Vite stopped") || !strings.Contains(diagnostics.String(), "7") {
+	if output.String() != "runtime output\n" {
+		t.Fatalf("unexpected Vite stdout: %q", output.String())
+	}
+	if !strings.Contains(diagnostics.String(), "plugin error") || !strings.Contains(diagnostics.String(), "admin/ui Vite stopped") || !strings.Contains(diagnostics.String(), "7") {
 		t.Fatal(diagnostics.String())
 	}
 }

@@ -554,7 +554,7 @@ type devwatchWriter struct {
 	showAppColumn         bool
 	lifecycle             *devwatchLifecycleState
 	onTrigger             func()
-	onLine                func(string)
+	consumeLine           func(string) bool
 	skipBlankAfterTrigger bool
 	buf                   bytes.Buffer
 	streamer              *devwatchStreamer
@@ -749,8 +749,8 @@ func (w *devwatchWriter) Write(p []byte) (int, error) {
 		w.buf.Next(idx + 1)
 		timestamp := time.Now()
 		rawLine := finalDevwatchTerminalFrame(string(line))
-		if w.onLine != nil {
-			w.onLine(rawLine)
+		if w.consumeLine != nil && w.consumeLine(rawLine) {
+			continue
 		}
 		if w.skipBlankAfterTrigger {
 			w.skipBlankAfterTrigger = false
