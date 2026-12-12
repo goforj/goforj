@@ -3,6 +3,7 @@ import * as React from "react"
 import { ReactNode } from "react"
 import { Badge as UiBadge } from "./ui/badge"
 import {
+  Card as UiCard,
   CardAction as UiCardAction,
   CardDescription as UiCardDescription,
   CardHeader as UiCardHeader,
@@ -14,14 +15,18 @@ import { NativeSelect } from "./ui/native-select"
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "./ui/item"
 import { Textarea } from "./ui/textarea"
 
-export function HeroCard({ badges, title, description, firstVariant = "default", children }: { badges: string[]; title: string; description: string; firstVariant?: "default" | "secondary"; children?: ReactNode }) {
+export function HeroCard({ badges, title, description, dashboard = false }: { badges: [string, string]; title: string; description: string; dashboard?: boolean }) {
   return (
-    <section className="hero-card">
-      <div className="badge-row">{badges.map((badge, index) => <Badge key={badge} variant={index === 0 ? firstVariant : "outline"}>{badge}</Badge>)}</div>
-      <h1>{title}</h1>
-      <p>{description}</p>
-      {children}
-    </section>
+    <UiCard className="gap-4 overflow-hidden px-6 py-12 md:px-8 md:py-14">
+      <div className="flex flex-wrap items-center gap-2">
+        <UiBadge className={dashboard ? "border-primary/20 bg-primary/10 text-primary hover:bg-primary/15" : undefined}>{badges[0]}</UiBadge>
+        <UiBadge variant="outline">{badges[1]}</UiBadge>
+      </div>
+      <div className="grid max-w-3xl gap-3">
+        <h1 className={dashboard ? "text-3xl font-semibold leading-tight tracking-tight md:text-5xl" : "text-3xl font-semibold tracking-tight md:text-4xl"}>{title}</h1>
+        <p className="max-w-2xl text-base text-muted-foreground">{description}</p>
+      </div>
+    </UiCard>
   )
 }
 
@@ -52,18 +57,25 @@ export function CardHeader({ icon: Icon, title, description, aside }: { icon?: L
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
-  return <Label className="field"><span>{label}</span>{renderFieldControl(children)}</Label>
+  const id = React.useId()
+  if (!React.isValidElement<{ id?: string }>(children) || (children.type !== "input" && children.type !== "textarea" && children.type !== "select")) {
+    return <div className="field" role="group" aria-labelledby={id}><span id={id} className="font-medium">{label}</span>{children}</div>
+  }
+
+  const inputId = children.props.id ?? id
+  return (
+    <div className="field">
+      <Label htmlFor={inputId}>{label}</Label>
+      {renderFieldControl(React.cloneElement(children, { id: inputId }))}
+    </div>
+  )
 }
 
 export function Badge({ children, variant = "default" }: { children: ReactNode; variant?: "default" | "secondary" | "outline" | "danger" }) {
   return <UiBadge variant={variant === "danger" ? "destructive" : variant}>{children}</UiBadge>
 }
 
-function renderFieldControl(children: ReactNode): ReactNode {
-  if (!React.isValidElement(children)) {
-    return children
-  }
-
+function renderFieldControl(children: React.ReactElement): ReactNode {
   if (children.type === "input") {
     const props = children.props as React.ComponentProps<"input">
     if (props.type === "checkbox" || props.type === "radio" || props.type === "range") {

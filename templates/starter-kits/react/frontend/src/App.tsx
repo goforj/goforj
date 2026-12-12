@@ -1,5 +1,4 @@
 import {
-  ArrowRight,
   Blocks,
   BookOpen,
   CheckCircle2,
@@ -19,7 +18,6 @@ import {
   Moon,
   Monitor,
   MousePointerClick,
-  PanelLeft,
   Palette,
   ShieldCheck,
   Sun,
@@ -40,6 +38,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "./components/ui/breadcrumb"
+import { ButtonGroup } from "./components/ui/button-group"
 import { Button as UiButton } from "./components/ui/button"
 import { Card as UiCard } from "./components/ui/card"
 import { Checkbox } from "./components/ui/checkbox"
@@ -98,7 +97,7 @@ import {
   verifyEmail,
 } from "./lib/auth"
 import { setThemePreference, themePreference, type ThemePreference } from "./lib/theme"
-import { HeroCard, StepCard, CardHeader, Field, Badge } from "./components/page"
+import { HeroCard, Field, Badge } from "./components/page"
 
 // goforj:component-library:on:start
 const Gallery = React.lazy(() => import("./components/showcase/Gallery"))
@@ -236,7 +235,7 @@ export function App() {
   }
 
   return (
-    <SidebarProvider className="starter-shell">
+    <SidebarProvider className="starter-shell" style={{ "--sidebar-width": "18rem" } as React.CSSProperties}>
       <AppSidebar
         user={user}
         pathname={location.pathname}
@@ -355,7 +354,7 @@ function AppSidebar({
   onSelectUserMenu: (path: string) => void
   onLogout: () => void
 }) {
-  const { isMobile, setOpenMobile, state, toggleSidebar } = useSidebar()
+  const { isMobile, setOpenMobile, state } = useSidebar()
 
   function closeMobile() {
     setOpenMobile(false)
@@ -371,8 +370,8 @@ function AppSidebar({
           <span className="team-switcher-label">{appName}</span>
         </Link>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
+      <SidebarContent className="gap-0">
+        <SidebarGroup className="pt-0">
           <SidebarGroupLabel>Platform</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
@@ -413,18 +412,9 @@ function AppSidebar({
                 <SidebarMenuButton tooltip="Command Menu" onClick={() => { closeMobile(); onCommand() }}>
                   <CommandIcon />
                   <span>Command Menu</span>
-                  {!isMobile && <Kbd className="ml-auto">{modifierKey} K</Kbd>}
+                  {!isMobile && <Kbd className="ml-auto rounded-full border bg-background px-2">{modifierKey} K</Kbd>}
                 </SidebarMenuButton>
               </SidebarMenuItem>
-              {!isMobile && (
-                <SidebarMenuItem>
-                  <SidebarMenuButton tooltip={state === "collapsed" ? "Expand Sidebar" : "Collapse Sidebar"} onClick={toggleSidebar}>
-                    <PanelLeft />
-                    <span>{state === "collapsed" ? "Expand Sidebar" : "Collapse Sidebar"}</span>
-                    <Kbd className="ml-auto">{modifierKey} B</Kbd>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              )}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>
@@ -525,7 +515,7 @@ function NavSection({ item, pathname, onNavigate, collapsed }: { item: NavItem; 
 
 function PasswordToggle({ visible, onToggle }: { visible: boolean; onToggle: () => void }) {
   return (
-    <UiButton type="button" variant="ghost" size="icon-sm" aria-label={visible ? "Hide password" : "Show password"} onClick={onToggle}>
+    <UiButton type="button" variant="ghost" size="icon-sm" aria-pressed={visible} aria-label={visible ? "Hide password" : "Show password"} onClick={onToggle}>
       {visible ? <EyeOff /> : <Eye />}
     </UiButton>
   )
@@ -572,7 +562,7 @@ function LoginView({ onLogin }: { onLogin: (user: AuthUser) => void }) {
           <Link className="field-link" to="/forgot-password">Forgot password?</Link>
         </div>
         <Label className="check-row">
-          <Checkbox checked={remember} onCheckedChange={(checked) => setRemember(Boolean(checked))} />
+          <Checkbox className="dark:bg-transparent" checked={remember} onCheckedChange={(checked) => setRemember(Boolean(checked))} />
           <span>Remember me</span>
         </Label>
         <UiButton className="w-full" disabled={submitting}>
@@ -828,29 +818,39 @@ function DashboardView() {
   return (
     <section className="page-stack">
       <HeroCard
-        badges={["React", "shadcn/ui"]}
-        firstVariant="secondary"
-        title={`Welcome to ${appName}`}
-        description="Your React frontend is connected to the Go API. Explore the components or personalize your account."
-      >
-        <div className="flex flex-wrap gap-2">
-          <UiButton asChild><Link to="/components/overview">Browse components <ArrowRight /></Link></UiButton>
-          <UiButton asChild variant="outline"><Link to="/settings/profile">Edit profile</Link></UiButton>
-        </div>
-      </HeroCard>
-      <div className="grid cards-3">
-        <FeatureCard icon={Database} title="Go API" description="Add routes and controllers under /api/v1 to connect your first screen." />
-        <FeatureCard icon={ShieldCheck} title="Authentication" description="Sign in, reset a password, and manage your account with cookie-based sessions." />
-        <FeatureCard icon={Layers3} title="UI components" description="Browse working examples and customize the components in src/components/ui." />
+        badges={["React application shell", "Local shadcn/ui source"]}
+        dashboard
+        title="Start from an application shell that already feels production-ready."
+        description="React, Vite, Tailwind, and shadcn/ui source files are rendered directly into your app so your team can inspect, adapt, or replace every layer."
+      />
+      <div className="grid gap-4 md:grid-cols-3">
+        <FeatureCard icon={Database} title="Backend-integrated" description="Generated routes and controllers give the frontend a server-owned foundation from the start." />
+        <FeatureCard icon={ShieldCheck} title="Auth-ready" description="Sign-in, session bootstrap, password reset, and account surfaces can be connected without rebuilding the shell." />
+        <FeatureCard icon={Layers3} title="Composable UI foundation" description="The copied shadcn/ui components are local source, so your team can evolve them as product code." />
       </div>
-      <section className="card">
-        <CardHeader title="Suggested next steps" description="Turn this dashboard into your first feature." />
-        <div className="grid cards-3">
-          <StepCard compact step="1" title="Create an endpoint" description={<>Return your first records from a route under <code>/api/v1</code>.</>} />
-          <StepCard compact step="2" title="Load your data" description="Fetch those records from React using the signed-in session." />
-          <StepCard compact step="3" title="Build the view" description="Replace these cards with a table, a form, or a summary of your data." />
+      <UiCard className="px-6">
+        <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h2 className="mb-1.5 leading-none font-semibold">Suggested next steps</h2>
+            <p className="text-sm text-muted-foreground">Replace the starter examples with the first workflow your product actually needs.</p>
+          </div>
+          <Badge variant="secondary">App-owned</Badge>
         </div>
-      </section>
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="rounded-lg border p-4">
+            <p className="font-medium">1. Define a domain route</p>
+            <p className="mt-1 text-sm text-muted-foreground">Create the API surface your first real screen depends on under <code>/api/v1</code>.</p>
+          </div>
+          <div className="rounded-lg border p-4">
+            <p className="font-medium">2. Connect authentication</p>
+            <p className="mt-1 text-sm text-muted-foreground">Wire sign-in, session bootstrap, and logout to the generated cookie-backed auth endpoints.</p>
+          </div>
+          <div className="rounded-lg border p-4">
+            <p className="font-medium">3. Tailor the interface</p>
+            <p className="mt-1 text-sm text-muted-foreground">Replace the starter content with product-specific views and extend the local shadcn/ui library as needed.</p>
+          </div>
+        </div>
+      </UiCard>
     </section>
   )
   // goforj:component-library:end
@@ -962,17 +962,14 @@ function SettingsAppearanceView() {
     <SettingsLayout>
       <div className="settings-form">
         <SettingsHeader title="Appearance settings" description="Choose a theme or follow your device settings." />
-        <div className="theme-toggle" role="group" aria-label="Theme">
-          {options.map((option) => {
-            const Icon = option.icon
-            return (
-            <UiButton key={option.value} variant="ghost" aria-pressed={theme === option.value} onClick={() => selectTheme(option.value)}>
+        <ButtonGroup className="theme-toggle" aria-label="Theme">
+          {options.map(({ value, label, icon: Icon }) => (
+            <UiButton key={value} variant="outline" aria-pressed={theme === value} onClick={() => selectTheme(value)}>
               <Icon />
-              {option.label}
+              {label}
             </UiButton>
-            )
-          })}
-        </div>
+          ))}
+        </ButtonGroup>
       </div>
     </SettingsLayout>
   )
@@ -1025,7 +1022,13 @@ function AuthHeader({ title, description }: { title: string; description: string
 }
 
 function FeatureCard({ icon: Icon, title, description }: { icon: LucideIcon; title: string; description: string }) {
-  return <UiCard className="card feature-card"><div className="icon-tile"><Icon /></div><h2>{title}</h2><p>{description}</p></UiCard>
+  return (
+    <UiCard className="gap-1.5 px-6 transition-shadow hover:shadow-md">
+      <div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary"><Icon className="size-5" /></div>
+      <h2 className="leading-none font-semibold">{title}</h2>
+      <p className="text-sm text-muted-foreground">{description}</p>
+    </UiCard>
+  )
 }
 
 function Alert({ message }: { message: string }) {
@@ -1037,7 +1040,7 @@ function StatusMessage({ message }: { message: string }) {
 }
 
 function SettingsHeader({ title, description }: { title: string; description: string }) {
-  return <div className="settings-header"><h1>{title}</h1><p>{description}</p></div>
+  return <div className="settings-header"><h2>{title}</h2><p>{description}</p></div>
 }
 
 function initials(user: AuthUser) {
