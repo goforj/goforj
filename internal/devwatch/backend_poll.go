@@ -116,7 +116,7 @@ func runDevWatchPollBackend(
 			changed := publishDevWatchSnapshotDiff(ctx, events, previous, current)
 			if adaptive && changed {
 				// Catch a formatter write before the build starts without scanning faster while idle.
-				ticker.Reset(115 * time.Millisecond)
+				ticker.Reset(pollRecheckInterval)
 				followUp = true
 			}
 			previous = current

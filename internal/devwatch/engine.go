@@ -23,6 +23,8 @@ const (
 	BuildDebounce = 150 * time.Millisecond
 	// DefaultPollInterval is the snapshot interval used when polling is enabled without a duration.
 	DefaultPollInterval = 250 * time.Millisecond
+	// pollRecheckInterval leaves room for a second scan before BuildDebounce expires.
+	pollRecheckInterval = 115 * time.Millisecond
 )
 
 // BackendKind selects the physical filesystem event source.
@@ -311,6 +313,12 @@ func NewEngine(config EngineConfig) (*Engine, error) {
 	case BackendAuto, BackendNotify, BackendPoll:
 	default:
 		return nil, fmt.Errorf("unsupported dev watch backend %q", config.Backend)
+	}
+	// Recheck only when it can catch a write before dispatch and a regular scan would be too late.
+	if config.PollInterval <= 0 && !slices.ContainsFunc(watchers, func(w Spec) bool {
+		return w.Debounce > pollRecheckInterval && w.Debounce < DefaultPollInterval
+	}) {
+		config.PollInterval = DefaultPollInterval
 	}
 	return &Engine{
 		config:        config,

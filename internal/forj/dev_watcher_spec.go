@@ -226,7 +226,7 @@ func compileStructuredAppBuild(config *project.Config, app project.App, appConfi
 		return nil, fmt.Errorf("compile %s: %w", name, err)
 	}
 	managed := isManagedDevBuildCommand(execCommand)
-	if managed && strings.TrimSpace(debounce) == "" && compiledWatch.pollInterval == 0 {
+	if managed && strings.TrimSpace(debounce) == "" && strings.TrimSpace(poll) == "" {
 		compiledWatch.spec.Debounce = devwatch.BuildDebounce
 	}
 	commandEnv := frameworkDevAppEnv(app, env)

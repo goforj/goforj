@@ -1532,3 +1532,19 @@ func TestDevWatchPollReturnsToIdle(t *testing.T) {
 		}
 	})
 }
+
+// TestDevWatchDefaultPollCadence avoids extra scans when the next regular poll precedes dispatch.
+func TestDevWatchDefaultPollCadence(t *testing.T) {
+	root := t.TempDir()
+	for _, debounce := range []time.Duration{0, pollRecheckInterval, DefaultDebounce} {
+		engine, err := NewEngine(EngineConfig{
+			Watchers: []Spec{{Name: "files", Roots: []string{root}, Debounce: debounce, DebounceSet: true}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if engine.config.PollInterval != DefaultPollInterval {
+			t.Fatalf("debounce %s selected adaptive polling", debounce)
+		}
+	}
+}

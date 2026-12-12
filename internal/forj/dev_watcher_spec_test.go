@@ -723,6 +723,7 @@ func TestManagedBuildTimingDefaults(t *testing.T) {
 		{"managed", project.DevAppCommand{Exec: "forj build -o ./bin/app"}, devwatch.BuildDebounce},
 		{"custom", project.DevAppCommand{Exec: "make app"}, devwatch.DefaultDebounce},
 		{"poll", project.DevAppCommand{Exec: "forj build", Poll: "1s"}, devwatch.DefaultDebounce},
+		{"automatic poll", project.DevAppCommand{Exec: "forj build", Poll: "0s"}, devwatch.DefaultDebounce},
 		{"disabled debounce", project.DevAppCommand{Exec: "forj build", Debounce: "0s"}, 0},
 		{"explicit debounce", project.DevAppCommand{Exec: "forj build", Debounce: "93ms"}, 93 * time.Millisecond},
 	} {
