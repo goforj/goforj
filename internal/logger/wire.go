@@ -1,7 +1,7 @@
 package logger
 
 import (
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"os"
 	"strings"
 )
@@ -19,7 +19,7 @@ func ProvideAppLogger() *AppLogger {
 
 	// If the user supplies APP_DEBUG=1-3 to set the logger verbosity.
 	if len(os.Getenv("APP_DEBUG")) > 0 {
-		l.SetDebugLevel(env.GetInt("APP_DEBUG", "0"))
+		l.SetDebugLevel(env.Get("APP_DEBUG", 0))
 	}
 
 	return l

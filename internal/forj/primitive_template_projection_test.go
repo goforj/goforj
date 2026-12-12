@@ -178,9 +178,9 @@ func TestSharedMetricsFollowProjectAndAppProjection(t *testing.T) {
 		"MustDurationHistogramVec",
 		"func (m *Manager) RecordSchedulerJob",
 		"type DatabaseStatementMetricEvent struct",
-		`runtime.CurrentApp().Components.HasDatabase() && env.GetBool("METRICS_DATABASE_ENABLED", "true")`,
-		`runtime.CurrentApp().Components.Auth && env.GetBool("METRICS_AUTH_ENABLED", "true")`,
-		`runtime.CurrentApp().Components.Scheduler && env.GetBool("METRICS_SCHEDULER_ENABLED", "true")`,
+		`runtime.CurrentApp().Components.HasDatabase() && env.Get("METRICS_DATABASE_ENABLED", true)`,
+		`runtime.CurrentApp().Components.Auth && env.Get("METRICS_AUTH_ENABLED", true)`,
+		`runtime.CurrentApp().Components.Scheduler && env.Get("METRICS_SCHEDULER_ENABLED", true)`,
 	} {
 		assertTemplateMarker(t, "internal/metrics/manager.go.tmpl", manager, token, true)
 	}
@@ -584,7 +584,7 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 				{path: "internal/runtime/about.go.tmpl", token: "report.Events = aboutEventReports()"},
 				{path: "internal/runtime/discovery.go.tmpl", token: "func DiscoverEventInstances("},
 				{path: "internal/metrics/manager.go.tmpl", token: "func (m *Manager) RecordEventPublish"},
-				{path: "internal/metrics/manager.go.tmpl", token: `runtime.CurrentApp().Components.Events && env.GetBool("METRICS_EVENTS_ENABLED", "true")`},
+				{path: "internal/metrics/manager.go.tmpl", token: `runtime.CurrentApp().Components.Events && env.Get("METRICS_EVENTS_ENABLED", true)`},
 				{path: "containers/observability/grafana/seed-dashboards.sh.tmpl", token: "goforj-events-overview"},
 			},
 			rootEnvironment:  "\nEVENTS_DRIVER=inproc",
@@ -620,7 +620,7 @@ func primitiveTemplateContracts() []primitiveTemplateContract {
 			projectMarkers: []primitiveTemplateMarker{
 				{path: "internal/cmd/run_cmd.go.tmpl", token: "jobsRuntime hostedRuntime"},
 				{path: "internal/http/health.go.tmpl", token: "func queueDriver("},
-				{path: "internal/runtime/timeouts.go.tmpl", token: `env.GetDuration("QUEUE_SHUTDOWN_TIMEOUT"`},
+				{path: "internal/runtime/timeouts.go.tmpl", token: `env.Get("QUEUE_SHUTDOWN_TIMEOUT"`},
 				{path: "internal/runtime/timeouts.go.tmpl", token: "func (s *Timeouts) QueueShutdownTimeout()"},
 				{path: "internal/runtime/apps.go.tmpl", token: "func WorkerMetricsPortForApp("},
 				{path: "internal/runtime/apps_test.go.tmpl", token: `t.Setenv("WORKER_METRICS_PORT"`},

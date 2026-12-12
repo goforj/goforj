@@ -449,7 +449,7 @@ import (
 {{- end }}
 
 	"{{ .GoModuleName }}/internal/runtime"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/queue"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"

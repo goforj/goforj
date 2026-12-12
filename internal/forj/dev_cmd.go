@@ -22,7 +22,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/goforj/execx"
 	"goforj.dev/console"
-	envx "goforj.dev/env/v2"
+	envx "goforj.dev/env/v3"
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/internal/launcher"
@@ -127,7 +127,7 @@ func (r *devRuntimeState) Sync() (*devwatchStreamer, error) {
 	return r.streamer, nil
 }
 
-// loadDevEnvironment preserves launcher-selected profiles while env/v2 applies process-over-dotenv precedence.
+// loadDevEnvironment preserves launcher-selected profiles while env/v3 applies process-over-dotenv precedence.
 func loadDevEnvironment(reload bool, inheritedEnv processEnvironment) error {
 	if reload {
 		return envx.Reload()

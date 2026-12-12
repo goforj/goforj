@@ -41,6 +41,7 @@ func Compose(p project.Project) string {
 
 	out.WriteString("## Evidence And Validation\n\n")
 	out.WriteString("- Prefer local configuration, generated source, CLI inspection commands, and focused tests as evidence for how this Project works.\n")
+	out.WriteString("- Check go.mod before reading settings. With goforj.dev/env/v3, use env.Get with a typed default, env.Get(scope.Key(key), fallback) for scoped values, and env.MustGet[T] for required startup settings. Keep existing v2 Projects on their installed API.\n")
 	out.WriteString("- Use Atlas project inspection and version-aware documentation when available. Otherwise consult the documentation matching the Project's GoForj version at `https://goforj.dev`; ask before inventing a convention when local and documented evidence are insufficient.\n")
 	out.WriteString("- If the requested execution primitive, owning App, or package boundary remains ambiguous, inspect read-only evidence and ask the user before running generators, builds, or other commands that mutate Project state.\n")
 	out.WriteString("- Run focused tests for changed packages, then the Project's relevant GoForj build or broader test command.\n")

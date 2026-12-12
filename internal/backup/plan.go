@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 )
 

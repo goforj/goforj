@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/storage"
 	"goforj.dev/storage/driver/s3storage"
 	"goforj.dev/str/v3"

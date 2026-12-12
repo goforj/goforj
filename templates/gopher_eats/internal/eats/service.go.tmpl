@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"go.opentelemetry.io/otel/trace"
 	"{{.GoModuleName}}/internal/resources/eventbus"
 	"{{.GoModuleName}}/internal/inspects"
@@ -177,7 +177,7 @@ func courierInterval(order Order) time.Duration {
 
 // stepDuration bounds demo pacing while allowing accelerated acceptance checks.
 func stepDuration() time.Duration {
-	duration := env.GetDuration("EATS_STEP_DURATION", "1s")
+	duration := env.Get("EATS_STEP_DURATION", 1*time.Second)
 	if duration < 10*time.Millisecond || duration > 5*time.Second {
 		duration = time.Second
 	}

@@ -19,7 +19,7 @@ import (
 	"goforj.dev/cli/help"
 	"goforj.dev/cli/wire"
 	"goforj.dev/console"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/cmd"
 	"goforj.dev/internal/envcontract"

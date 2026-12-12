@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/lighthouse"
 	"goforj.dev/lighthouse/benchmark"
 	"goforj.dev/lighthouse/internal/benchstat"

@@ -198,6 +198,27 @@ func TestOpenAPIRoutesRespectsLegacyEnvWhenNewEnvMissing(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
+// TestOpenAPIFlagPrecedence preserves legacy opt-outs when a newer flag is empty or malformed.
+func TestOpenAPIFlagPrecedence(t *testing.T) {
+	for _, tc := range []struct {
+		name, legacy, api, current string
+		enabled bool
+	}{
+		{"empty defaults to enabled", "", "", "", true},
+		{"malformed legacy flag disables docs", "invalid", "", "", false},
+		{"malformed overrides inherit", "off", "invalid", "invalid", false},
+		{"API flag overrides legacy", "off", "on", "", true},
+		{"current flag overrides API", "on", "on", "false", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SWAGGER_ENABLED", tc.legacy)
+			t.Setenv("API_SWAGGER_ENABLED", tc.api)
+			t.Setenv("API_OPENAPI_ENABLED", tc.current)
+			assert.Equal(t, tc.enabled, len((&Server{}).openapiRoutes()) > 0)
+		})
+	}
+}
+
 // bootstrapOpenAPITestServer centralizes framework setup so route assertions stay focused on OpenAPI behavior.
 func bootstrapOpenAPITestServer(t *testing.T) http.Handler {
 	t.Helper()

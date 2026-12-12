@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 	"goforj.dev/web"
 	"goforj.dev/web/adapter/echoweb"
@@ -156,8 +156,8 @@ func newServer(
 {{- end }}
 	}
 	if localApp == "" {
-		s.httpAccessLogs = env.GetBool("HTTP_ACCESS_LOG_ENABLED", "true")
-		s.spaAccessLogs = env.GetBool("HTTP_SPA_ACCESS_LOG_ENABLED", "false")
+		s.httpAccessLogs = env.Get("HTTP_ACCESS_LOG_ENABLED", true)
+		s.spaAccessLogs = env.Get("HTTP_SPA_ACCESS_LOG_ENABLED", false)
 		s.spas = append([]Spa(nil), GetSpas()...)
 		s.maintenancePage = maintenanceHTML(env.Get("APP_NAME", "App"))
 	} else {

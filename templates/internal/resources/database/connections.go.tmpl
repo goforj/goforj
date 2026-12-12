@@ -14,7 +14,7 @@ import (
 	"sync"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -303,7 +303,8 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 		logMode = gormLogger.Info
 	}
 
-	slowQueryThreshold := dbScope(name).GetDuration("SLOW_QUERY_THRESHOLD", env.Get("DB_SLOW_QUERY_THRESHOLD", ""))
+	defaultThreshold := env.Get("DB_SLOW_QUERY_THRESHOLD", time.Duration(0))
+	slowQueryThreshold := env.Get(dbScope(name).Key("SLOW_QUERY_THRESHOLD"), defaultThreshold)
 	if slowQueryThreshold <= 0 {
 		slowQueryThreshold = 250 * time.Millisecond
 	}
@@ -488,11 +489,11 @@ func ensureSQLitePath(dsn string) error {
 func getIntEnv(name, suffix string, fallbackKeys ...string) int {
 	scope := dbScope(name)
 	if scope.Get(suffix, "") != "" {
-		return scope.GetInt(suffix, "")
+		return env.Get(scope.Key(suffix), 0)
 	}
 	for _, key := range fallbackKeys {
 		if env.Get(key, "") != "" {
-			return env.GetInt(key, "")
+			return env.Get(key, 0)
 		}
 	}
 	return 0

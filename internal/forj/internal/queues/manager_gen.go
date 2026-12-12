@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"strings"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/queue"
 	"goforj.dev/str/v3"
 )
@@ -157,9 +157,9 @@ func buildQueue(_ string, scope env.Scope, observer queue.Observer, logger queue
 
 // queueWorkerCount preserves a usable worker pool when configuration is missing or non-positive.
 func queueWorkerCount(scope env.Scope) int {
-	workers := scope.GetInt("WORKERS", "30")
+	workers := env.Get(scope.Key("WORKERS"), 30)
 	if workers <= 0 {
-		workers = scope.GetInt("WORKERPOOL_WORKERS", "30")
+		workers = env.Get(scope.Key("WORKERPOOL_WORKERS"), 30)
 	}
 	if workers <= 0 {
 		return 30

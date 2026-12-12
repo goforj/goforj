@@ -77,7 +77,7 @@ func TestGenerateEventFilesUsesSelectedDriverImports(t *testing.T) {
 	if !strings.Contains(source, `Password: env.Get("REDIS_PASSWORD", "")`) {
 		t.Fatal("expected Redis events to honor REDIS_PASSWORD")
 	}
-	if !strings.Contains(source, `DB:       env.GetInt("REDIS_DB", "0")`) {
+	if !strings.Contains(source, `DB:       env.Get("REDIS_DB", 0)`) {
 		t.Fatal("expected Redis events to honor REDIS_DB")
 	}
 	if !strings.Contains(source, `type Manager struct`) {
@@ -169,7 +169,7 @@ func TestGenerateEventFilesChainsMultipleObservers(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/eventsobserverchaintest",
 		[]string{
-			"goforj.dev/env/v2",
+			"goforj.dev/env/v3",
 			"goforj.dev/events",
 			"goforj.dev/events/eventscore",
 			"goforj.dev/str/v3",
@@ -426,7 +426,7 @@ func TestGenerateEventFilesSupportsObserverWrapping(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/eventsobservertest",
 		[]string{
-			"goforj.dev/env/v2",
+			"goforj.dev/env/v3",
 			"goforj.dev/events",
 			"goforj.dev/events/eventscore",
 			"goforj.dev/str/v3",
@@ -595,7 +595,7 @@ import (
 	"strings"
 	"testing"
  "reflect"
- "goforj.dev/env/v2"
+ "goforj.dev/env/v3"
 )
 
 type userCreated struct {

@@ -14,7 +14,7 @@ import (
 {{- if .ProjectComponents.Cache }}
 	"goforj.dev/cache"
 {{- end }}
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 {{- if .ProjectComponents.Cache }}
 	"{{.GoModuleName}}/internal/resources/caches"
 {{- end }}
@@ -57,7 +57,7 @@ type stateSnapshot struct {
 // the selected store keeps its own CACHE_* driver and connection configuration.
 func NewState() (*State, error) {
 	driver := strings.ToLower(strings.TrimSpace(env.Get("APP_MAINTENANCE_DRIVER", driverMemory)))
-	forced := env.GetBool("APP_MAINTENANCE_ENABLED", "false")
+	forced := env.Get("APP_MAINTENANCE_ENABLED", false)
 	if driver == "" {
 		driver = driverMemory
 	}
@@ -80,7 +80,7 @@ func NewMemoryState() *State {
 // NewStateWithCacheManager builds maintenance state from the cache manager already owned by the App runtime.
 func NewStateWithCacheManager(cacheManager *caches.Manager) (*State, error) {
 	driver := strings.ToLower(strings.TrimSpace(env.Get("APP_MAINTENANCE_DRIVER", driverMemory)))
-	forced := env.GetBool("APP_MAINTENANCE_ENABLED", "false")
+	forced := env.Get("APP_MAINTENANCE_ENABLED", false)
 	if driver == "" {
 		driver = driverMemory
 	}

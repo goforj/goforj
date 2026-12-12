@@ -13,7 +13,7 @@ import (
 
 	"goforj.dev/cache"
 	"goforj.dev/cache/cachecore"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/lighthouse/benchmark"
 	"goforj.dev/lighthouse/cacheview"
 	"goforj.dev/lighthouse/internal/benchstat"

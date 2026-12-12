@@ -20,7 +20,7 @@ import (
 
 	"{{.GoModuleName}}/internal/runtime"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 )
 
@@ -915,7 +915,7 @@ func cacheShellEnv(name, suffix string) string {
 		selected = scope.Child(str.Of(name).Snake().ToUpper().String())
 	}
 	if suffix == "DB" {
-		db := selected.GetInt("DB", env.Get("REDIS_DB", "0"))
+		db := env.Get(selected.Key("DB"), env.Get("REDIS_DB", 0))
 		if db < 0 {
 			db = 0
 		}
