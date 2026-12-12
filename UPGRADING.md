@@ -4,6 +4,23 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
+## Review environment defaults on every upgrade
+
+A render can leave earlier defaults in Project-owned files. Compare the settings that changed between releases with `.env`, `.env.example`, environment-specific files, and deployment overrides. Use the previous template and Project history to distinguish stock values from deliberate overrides. Keep custom settings and flag any values whose purpose is unclear.
+
+### Scheduler subprocess shutdown
+
+GoForj v0.36.0 changed the generated default for `SCHEDULER_SUBPROCESS_SHUTDOWN_TIMEOUT` from `90s` to blank. A blank value inherits `APP_SHUTDOWN_TIMEOUT`. Older Projects can still request 90 seconds when the App allows only 30. The App caps cleanup at 30 seconds and logs `Shutdown timeout capped by app shutdown budget` at startup. Seeing this warning during migration preparation does not mean a migration failed.
+
+Clear the old `90s` value only if it came from the template and the App still uses the default `30s` budget. Before editing a shared file, check every environment that inherits the setting. A deployment with a custom App budget could otherwise change its shutdown behavior.
+
+```diff
+-SCHEDULER_SUBPROCESS_SHUTDOWN_TIMEOUT=90s
++SCHEDULER_SUBPROCESS_SHUTDOWN_TIMEOUT=
+```
+
+After rebuilding an App with the scheduler enabled, run `forj about` or `forj <app> about` in the affected environment. After this change, the Runtime section should show `30s` for both settings. If you still see `1m30s (effective 30s)`, check which override supplies the old value.
+
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
 ## v0.47.1
@@ -90,7 +107,7 @@ Starting with scaffold version `0.22.0`, GoForj supplies the lifecycle registry 
     )
    ```
 
-2. If a different provider returns `*LifecycleRegistry` from the App package or `*runtime.Timeouts`, inspect its behavior before removing the registration. Move custom lifecycle construction into the App-owned `NewLifecycleRegistry` in `app/lifecycle.go` or `app/<name>/lifecycle.go`. Wire can inject its parameters. For a timeout override that only sets durations, configure the corresponding `APP_SHUTDOWN_TIMEOUT`, `QUEUE_SHUTDOWN_TIMEOUT`, `SCHEDULER_SUBPROCESS_TIMEOUT`, or `SCHEDULER_COMMAND_TIMEOUT` for the process. If these settings cannot reproduce a custom policy, keep the override and report the behavior that needs a migration decision before proceeding.
+2. If a different provider returns `*LifecycleRegistry` from the App package or `*runtime.Timeouts`, inspect its behavior before removing the registration. Move custom lifecycle construction into the App-owned `NewLifecycleRegistry` in `app/lifecycle.go` or `app/<name>/lifecycle.go`. Wire can inject its parameters. For a timeout override that only sets durations, configure the corresponding `APP_SHUTDOWN_TIMEOUT`, `QUEUE_SHUTDOWN_TIMEOUT`, `SCHEDULER_SUBPROCESS_SHUTDOWN_TIMEOUT`, or `SCHEDULER_COMMAND_TIMEOUT` for the process. If these settings cannot reproduce a custom policy, keep the override and report the behavior that needs a migration decision before proceeding.
 3. Run `forj render`. Confirm the generated `inject_services.go` includes `appSet` and both stock constructors. Build the default App with `forj build` and each affected named App with `forj <name> build`. Run `go test ./...` and any tests covering custom startup or shutdown behavior.
 
 ### Lighthouse runtime
