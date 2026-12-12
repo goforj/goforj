@@ -288,10 +288,8 @@ func (c *DevCmd) Run() (resultErr error) {
 	if err := c.runWatchersLoop(session); err != nil {
 		if errors.Is(err, errDevInterrupted) {
 			cleanupDevTerminal()
-			if config.Dev.DownOnExit {
-				if err := runDevDownTasks(effectiveDevDownTasks(config)); err != nil {
-					console.Errorf("forj down failed: %v", err)
-				}
+			if err := runDevDownTasks(devExitTasks(config)); err != nil {
+				console.Errorf("Development shutdown failed: %v", err)
 			}
 			return nil
 		}
@@ -844,6 +842,9 @@ func clearPreDevTaskProgressLine() {
 // devTaskFailureError includes the task output tail because pre-dev failures often happen before the TUI can preserve details.
 func devTaskFailureError(name string, reason string, output string) error {
 	output = strings.TrimSpace(output)
+	if strings.TrimSpace(name) == "Run Docker Compose" {
+		return devComposeFailure(reason, output)
+	}
 	if output == "" {
 		return fmt.Errorf("pre-dev task '%s' %s", name, reason)
 	}

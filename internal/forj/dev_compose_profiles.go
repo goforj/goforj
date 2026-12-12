@@ -57,20 +57,37 @@ func effectiveDevPreTasksWithLegacy(config *project.Config, useLegacy bool) []pr
 
 // effectiveDevDownTasks keeps teardown independent from the profile value that happens to be active later.
 func effectiveDevDownTasks(config *project.Config) []project.DevTask {
-	return effectiveDevDownTasksWithLegacy(config, installedDevComposeUsesLegacy())
+	return devTeardownTasks(config, false)
 }
 
-// effectiveDevDownTasksWithLegacy resolves teardown commands against one stable frontend choice.
-func effectiveDevDownTasksWithLegacy(config *project.Config, useLegacy bool) []project.DevTask {
+// devExitTasks stops generated services for reuse. Explicit forj down still removes them.
+func devExitTasks(config *project.Config) []project.DevTask {
+	if !config.Dev.DownOnExit {
+		return nil
+	}
+	return devTeardownTasks(config, true)
+}
+
+// devTeardownTasks changes only the generated task, leaving custom cleanup in its original order.
+func devTeardownTasks(config *project.Config, stopOnly bool) []project.DevTask {
 	tasks := append([]project.DevTask(nil), config.Dev.Down...)
 	if !config.Render.Components.Docker {
 		return tasks
 	}
+	down := project.DevTask{Name: "Docker Compose Down", Cmd: dockerComposeDownDevCommand()}
 	if hasDockerComposeDownTask(tasks) {
 		normalizeDockerComposeDownTask(&tasks)
-		return resolveDevComposeTasks(tasks, useLegacy)
+	} else {
+		tasks = append(tasks, down)
 	}
-	return resolveDevComposeTasks(append(tasks, project.DevTask{Name: "Docker Compose Down", Cmd: dockerComposeDownDevCommand()}), useLegacy)
+	if stopOnly {
+		for i, task := range tasks {
+			if task == down {
+				tasks[i] = project.DevTask{Name: "Docker Compose Stop", Cmd: `docker-compose --profile "*" stop`}
+			}
+		}
+	}
+	return resolveDevComposeTasks(tasks, installedDevComposeUsesLegacy())
 }
 
 // resolveDevComposeTasks selects one Compose frontend without changing command arguments.

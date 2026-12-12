@@ -16,17 +16,13 @@
     security_opt:
       - no-new-privileges:true
 {{- if .Components.Grafana }}
+    # Grafana provisions data sources locally and connects when a dashboard queries them.
     build:
       context: ./containers/observability/grafana
 {{- else }}
     image: grafana/grafana:12.0.2
-{{- end }}
     depends_on:
       - victoriametrics
-{{- if .Components.Grafana }}
-      - tempo
-      - loki
-      - alloy
 {{- end }}
     ports:
       - ${IP_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-13001}:3000

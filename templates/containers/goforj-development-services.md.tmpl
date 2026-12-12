@@ -37,10 +37,9 @@ Application database settings and auto-migrations still apply; configure an
 external database if the App needs one. Process environment variables override
 `.env`, so clear an exported `COMPOSE_PROFILES` value too if one is set.
 
-To stop containers that are already running, use `forj down` or
-`docker-compose --profile "*" down`. Clearing the profiles alone does not stop
-containers or remove their volumes. Owner-defined unprofiled services and
-custom startup tasks continue to follow the owner's Compose configuration.
+With the generated settings, Ctrl+C in `forj dev` stops containers across all profiles. The next `forj dev` can reuse them. Set `dev.down_on_exit: false` in `.goforj.yml` to leave services running when you exit.
+
+Run `forj down` to remove the containers and network. Named volumes keep their data. Clearing profiles alone leaves running containers untouched. Owner-defined unprofiled services and custom startup tasks continue to follow the owner's Compose configuration.
 
 ## Resource Providers
 
