@@ -25,6 +25,7 @@ export function resolveGoForjFrontendEnv(options: FrontendEnvOptions): FrontendE
   const define = collectFrontendDefines(options.env, appPrefix)
 
   defineMissing(define, "VITE_APP_ENV", options.env[`${appPrefix}_APP_ENV`] || options.env.APP_ENV || "local")
+  defineMissing(define, "VITE_APP_NAME", options.env.VITE_APP_NAME || options.env[`${appPrefix}_APP_NAME`] || options.env.APP_NAME || titleCase(appName))
 
   return {
     appName,
@@ -116,4 +117,9 @@ function defineMissing(define: Record<string, string>, key: string, value: strin
 // envPrefix converts an App name to the same environment prefix used by GoForj's backend configuration.
 function envPrefix(value: string): string {
   return value.replace(/[^a-zA-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").toUpperCase() || defaultApp.toUpperCase()
+}
+
+// titleCase gives named Apps a readable fallback when no display name is configured.
+function titleCase(name: string): string {
+  return name.split(/[-_ ]+/).map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ")
 }

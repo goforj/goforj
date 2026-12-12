@@ -4,7 +4,10 @@ import {
   CheckCircle2,
   ChevronsUpDown,
   Command as CommandIcon,
+  ChevronRight,
   Database,
+  Eye,
+  EyeOff,
   GitFork,
   KeyRound,
   Layers3,
@@ -15,7 +18,6 @@ import {
   Moon,
   Monitor,
   MousePointerClick,
-  PanelLeft,
   Palette,
   ShieldCheck,
   Sun,
@@ -36,8 +38,10 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "./components/ui/breadcrumb"
+import { ButtonGroup } from "./components/ui/button-group"
 import { Button as UiButton } from "./components/ui/button"
 import { Card as UiCard } from "./components/ui/card"
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./components/ui/collapsible"
 import { Checkbox } from "./components/ui/checkbox"
 import {
   CommandDialog,
@@ -58,6 +62,7 @@ import {
 } from "./components/ui/dropdown-menu"
 import { Alert as UiAlert, AlertDescription as UiAlertDescription } from "./components/ui/alert"
 import { Input } from "./components/ui/input"
+import { Kbd } from "./components/ui/kbd"
 import { Label } from "./components/ui/label"
 import { Separator } from "./components/ui/separator"
 import {
@@ -70,6 +75,7 @@ import {
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
+  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
   SidebarMenuSub,
@@ -93,7 +99,7 @@ import {
   verifyEmail,
 } from "./lib/auth"
 import { setThemePreference, themePreference, type ThemePreference } from "./lib/theme"
-import { HeroCard, StepCard, CardHeader, Field, Badge } from "./components/page"
+import { HeroCard, Field, Badge } from "./components/page"
 
 // goforj:component-library:on:start
 const Gallery = React.lazy(() => import("./components/showcase/Gallery"))
@@ -129,17 +135,20 @@ const navItems: NavItem[] = [
   // goforj:component-library:end
 ]
 
-const publicRoutes = new Set(["/login", "/register", "/forgot-password", "/reset-password", "/verify-email"])
+const appName = import.meta.env.VITE_APP_NAME || "App"
+const modifierKey = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl"
+
+const publicRoutes = new Map([
+  ["/login", "Sign in"],
+  ["/register", "Create account"],
+  ["/forgot-password", "Forgot password"],
+  ["/reset-password", "Reset password"],
+  ["/verify-email", "Verify email"],
+])
 
 function routeTitle(pathname: string) {
-  if (pathname === "/") return "Dashboard"
-  // goforj:component-library:on:start
-  if (pathname.startsWith("/components/overview")) return "Components Overview"
-  if (pathname.startsWith("/components/forms")) return "Components Forms"
-  if (pathname.startsWith("/components/navigation")) return "Components Navigation"
-  if (pathname.startsWith("/components/overlays")) return "Components Overlays"
-  if (pathname.startsWith("/components/data")) return "Components Data"
-  // goforj:component-library:end
+  const publicTitle = publicRoutes.get(pathname)
+  if (publicTitle) return publicTitle
   if (pathname.startsWith("/settings/profile")) return "Profile settings"
   if (pathname.startsWith("/settings/password")) return "Password settings"
   if (pathname.startsWith("/settings/appearance")) return "Appearance settings"
@@ -160,6 +169,12 @@ export function App() {
   const isPublic = publicRoutes.has(location.pathname)
   const title = useMemo(() => routeTitle(location.pathname), [location.pathname])
 
+  const parent = navItems.find((item) => item.children?.some((child) => child.path === location.pathname))
+
+  useEffect(() => {
+    document.title = `${title} · ${appName}`
+  }, [title])
+
   useLayoutEffect(() => {
     window.scrollTo(0, 0)
   }, [location.pathname])
@@ -178,6 +193,7 @@ export function App() {
   }, [])
 
   useEffect(() => {
+    if (isPublic || !user) return
     function handleKeydown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()
@@ -189,7 +205,7 @@ export function App() {
     }
     window.addEventListener("keydown", handleKeydown)
     return () => window.removeEventListener("keydown", handleKeydown)
-  }, [])
+  }, [isPublic, user])
 
   async function handleLogout() {
     await logout()
@@ -222,7 +238,7 @@ export function App() {
   }
 
   return (
-    <SidebarProvider className="starter-shell">
+    <SidebarProvider className="starter-shell" style={{ "--sidebar-width": "18rem" } as React.CSSProperties}>
       <AppSidebar
         user={user}
         pathname={location.pathname}
@@ -237,8 +253,14 @@ export function App() {
           <Separator orientation="vertical" className="topbar-separator" />
           <Breadcrumb>
             <BreadcrumbList className="breadcrumb">
-              <BreadcrumbItem>Application</BreadcrumbItem>
-              <BreadcrumbSeparator />
+              {parent?.children?.[0] && (
+                <>
+                  <BreadcrumbItem className="hidden sm:inline-flex">
+                    <Link to={parent.children[0].path}>{parent.title}</Link>
+                  </BreadcrumbItem>
+                  <BreadcrumbSeparator className="hidden sm:block" />
+                </>
+              )}
               <BreadcrumbItem>
                 <BreadcrumbPage>{title}</BreadcrumbPage>
               </BreadcrumbItem>
@@ -335,7 +357,12 @@ function AppSidebar({
   onSelectUserMenu: (path: string) => void
   onLogout: () => void
 }) {
-  const { isMobile, setOpenMobile, state, toggleSidebar } = useSidebar()
+  const { isMobile, setOpenMobile, state } = useSidebar()
+
+  function openSettings(path: string) {
+    closeMobile()
+    onSelectUserMenu(path)
+  }
 
   function closeMobile() {
     setOpenMobile(false)
@@ -344,15 +371,15 @@ function AppSidebar({
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
-        <Link className="team-switcher" to="/" onClick={closeMobile}>
+        <Link className="team-switcher" aria-label={appName} to="/" onClick={closeMobile}>
           <span className="team-switcher-mark">
             <ThemeLogo />
           </span>
-          <span className="team-switcher-label">GoForj Starter Kit</span>
+          <span className="team-switcher-label">{appName}</span>
         </Link>
       </SidebarHeader>
-      <SidebarContent>
-        <SidebarGroup>
+      <SidebarContent className="gap-0">
+        <SidebarGroup className="pt-0">
           <SidebarGroupLabel>Platform</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
@@ -390,17 +417,10 @@ function AppSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton tooltip="Command Menu" onClick={onCommand}>
+                <SidebarMenuButton tooltip="Command Menu" onClick={() => { closeMobile(); onCommand() }}>
                   <CommandIcon />
                   <span>Command Menu</span>
-                  <kbd>CMD + K</kbd>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton tooltip="Collapse Sidebar" onClick={toggleSidebar}>
-                  <PanelLeft />
-                  <span>Collapse Sidebar</span>
-                  <kbd>CMD + B</kbd>
+                  {!isMobile && <Kbd className="ml-auto rounded-full border bg-background px-2">{modifierKey} K</Kbd>}
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
@@ -439,8 +459,8 @@ function AppSidebar({
               </div>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => onSelectUserMenu("/settings/profile")}><User /> Profile</DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onSelectUserMenu("/settings/appearance")}><Palette /> Appearance</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => openSettings("/settings/profile")}><User /> Profile</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => openSettings("/settings/appearance")}><Palette /> Appearance</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={onLogout}><LogOut /> Log out</DropdownMenuItem>
           </DropdownMenuContent>
@@ -483,20 +503,35 @@ function NavSection({ item, pathname, onNavigate, collapsed }: { item: NavItem; 
           </Link>
         </SidebarMenuButton>
       )}
-      {item.children && active && !collapsed ? (
-        <SidebarMenuSub>
-          {item.children.map((child) => (
-            <SidebarMenuSubItem key={child.path}>
-              <SidebarMenuSubButton asChild isActive={pathname === child.path}>
-                <Link to={child.path} onClick={onNavigate}>
-                  {child.title}
-                </Link>
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          ))}
-        </SidebarMenuSub>
-      ) : null}
+      {item.children && !collapsed && (
+        <Collapsible key={pathname} defaultOpen={active}>
+          <CollapsibleTrigger asChild>
+            <SidebarMenuAction aria-label={`Toggle ${item.title}`} className="data-[state=open]:rotate-90">
+              <ChevronRight />
+            </SidebarMenuAction>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <SidebarMenuSub>
+              {item.children.map((child) => (
+                <SidebarMenuSubItem key={child.path}>
+                  <SidebarMenuSubButton asChild isActive={pathname === child.path}>
+                    <Link to={child.path} onClick={onNavigate}>{child.title}</Link>
+                  </SidebarMenuSubButton>
+                </SidebarMenuSubItem>
+              ))}
+            </SidebarMenuSub>
+          </CollapsibleContent>
+        </Collapsible>
+      )}
     </SidebarMenuItem>
+  )
+}
+
+function PasswordToggle({ visible, onToggle }: { visible: boolean; onToggle: () => void }) {
+  return (
+    <UiButton type="button" variant="ghost" size="icon-sm" aria-pressed={visible} aria-label={visible ? "Hide password" : "Show password"} onClick={onToggle}>
+      {visible ? <EyeOff /> : <Eye />}
+    </UiButton>
   )
 }
 
@@ -525,23 +560,23 @@ function LoginView({ onLogin }: { onLogin: (user: AuthUser) => void }) {
   }
 
   return (
-    <AuthShell eyebrow="Server-authoritative sessions" title="Build the app, not the plumbing.">
+    <AuthShell>
       <form onSubmit={submit} className="auth-form">
         <AuthHeader title="Log in to your account" description="Enter your email and password below to log in" />
         <Alert message={error} />
         <Field label="Username or email">
-          <input value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" placeholder="email@example.com" />
+          <input autoFocus value={identifier} onChange={(event) => setIdentifier(event.target.value)} autoComplete="username" placeholder="email@example.com" />
         </Field>
         <div className="field">
-          <span>Password</span>
+          <Label htmlFor="password">Password</Label>
           <div className="password-field">
-            <Input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="Password" />
-            <UiButton type="button" variant="ghost" size="sm" onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Hide" : "Show"}</UiButton>
+            <Input id="password" value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="current-password" placeholder="Password" />
+            <PasswordToggle visible={showPassword} onToggle={() => setShowPassword(!showPassword)} />
           </div>
           <Link className="field-link" to="/forgot-password">Forgot password?</Link>
         </div>
         <Label className="check-row">
-          <Checkbox checked={remember} onCheckedChange={(checked) => setRemember(Boolean(checked))} />
+          <Checkbox className="dark:bg-transparent" checked={remember} onCheckedChange={(checked) => setRemember(Boolean(checked))} />
           <span>Remember me</span>
         </Label>
         <UiButton className="w-full" disabled={submitting}>
@@ -592,7 +627,7 @@ function RegisterView({ onRegister }: { onRegister: (user: AuthUser) => void }) 
   }
 
   return (
-    <AuthShell eyebrow="Generated account flow" title="Create an account with the same auth surface as the Vue kit.">
+    <AuthShell>
       <form onSubmit={submit} className="auth-form">
         <AuthHeader title="Create your account" description="Enter your details below to sign up" />
         <Alert message={error} />
@@ -613,10 +648,10 @@ function RegisterView({ onRegister }: { onRegister: (user: AuthUser) => void }) 
           <input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" placeholder="email@example.com" />
         </Field>
         <div className="field">
-          <span>Password</span>
+          <Label htmlFor="password">Password</Label>
           <div className="password-field">
-            <Input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="Password" />
-            <UiButton type="button" variant="ghost" size="sm" onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Hide" : "Show"}</UiButton>
+            <Input id="password" value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="Password" />
+            <PasswordToggle visible={showPassword} onToggle={() => setShowPassword(!showPassword)} />
           </div>
           <p className="field-help">Password must include at least 8 characters, an uppercase letter, and a symbol.</p>
         </div>
@@ -655,7 +690,7 @@ function ForgotPasswordView() {
   }
 
   return (
-    <AuthShell eyebrow="Password recovery" title="Reset flows are generated as app-owned source.">
+    <AuthShell>
       <form onSubmit={submit} className="auth-form">
         <AuthHeader title="Forgot password" description="Enter your email to receive a password reset link" />
         <Alert message={error} />
@@ -670,7 +705,7 @@ function ForgotPasswordView() {
           </div>
         ) : null}
         <Field label="Email address">
-          <input value={identifier} onChange={(event) => setIdentifier(event.target.value)} type="email" autoComplete="off" placeholder="email@example.com" />
+          <input autoFocus value={identifier} onChange={(event) => setIdentifier(event.target.value)} type="email" autoComplete="off" placeholder="email@example.com" />
         </Field>
         <UiButton className="w-full" disabled={submitting}>
           {submitting ? "Sending reset link..." : "Email password reset link"}
@@ -712,7 +747,7 @@ function ResetPasswordView() {
   }
 
   return (
-    <AuthShell eyebrow="Credential recovery" title="Password reset includes form, token, error, and success states.">
+    <AuthShell>
       <form onSubmit={submit} className="auth-form">
         <AuthHeader title="Reset password" description="Please enter your new password below" />
         <Alert message={error} />
@@ -727,10 +762,10 @@ function ResetPasswordView() {
           </div>
         ) : null}
         <div className="field">
-          <span>New password</span>
+          <Label htmlFor="password">New password</Label>
           <div className="password-field">
-            <Input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="New password" />
-            <UiButton type="button" variant="ghost" size="sm" onClick={() => setShowPassword((value) => !value)}>{showPassword ? "Hide" : "Show"}</UiButton>
+            <Input id="password" value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete="new-password" placeholder="New password" />
+            <PasswordToggle visible={showPassword} onToggle={() => setShowPassword(!showPassword)} />
           </div>
           <p className="field-help">Password must include at least 8 characters, an uppercase letter, and a symbol.</p>
         </div>
@@ -776,7 +811,7 @@ function VerifyEmailView({ onVerified }: { onVerified: (user: AuthUser) => void 
   }
 
   return (
-    <AuthShell eyebrow="Email verification" title="Generated account states stay visible and editable.">
+    <AuthShell>
       <section className="auth-form">
         <AuthHeader title="Verify email" description="Confirm your email address to continue" />
         {message ? <p className="status-message success">{message}</p> : null}
@@ -798,23 +833,38 @@ function DashboardView() {
     <section className="page-stack">
       <HeroCard
         badges={["React application shell", "Local shadcn/ui source"]}
-        firstVariant="secondary"
+        dashboard
         title="Start from an application shell that already feels production-ready."
         description="React, Vite, Tailwind, and shadcn/ui source files are rendered directly into your app so your team can inspect, adapt, or replace every layer."
       />
-      <div className="grid cards-3">
+      <div className="grid gap-4 @3xl:grid-cols-3">
         <FeatureCard icon={Database} title="Backend-integrated" description="Generated routes and controllers give the frontend a server-owned foundation from the start." />
         <FeatureCard icon={ShieldCheck} title="Auth-ready" description="Sign-in, session bootstrap, password reset, and account surfaces can be connected without rebuilding the shell." />
         <FeatureCard icon={Layers3} title="Composable UI foundation" description="The copied shadcn/ui components are local source, so your team can evolve them as product code." />
       </div>
-      <section className="card">
-        <CardHeader title="Suggested next steps" description="Replace the starter examples with the first workflow your product actually needs." aside={<Badge variant="secondary">App-owned</Badge>} />
-        <div className="grid cards-3">
-          <StepCard compact step="1" title="Define a domain route" description={<>Create the API surface your first real screen depends on under <code>/api/v1</code>.</>} />
-          <StepCard compact step="2" title="Connect authentication" description="Wire sign-in, session bootstrap, and logout to the generated cookie-backed auth endpoints." />
-          <StepCard compact step="3" title="Tailor the interface" description="Replace the starter content with product-specific views and extend the local shadcn/ui library as needed." />
+      <UiCard className="px-6">
+        <div className="flex flex-col gap-2 @3xl:flex-row @3xl:items-center @3xl:justify-between">
+          <div>
+            <h2 className="mb-1.5 leading-none font-semibold">Suggested next steps</h2>
+            <p className="text-sm text-muted-foreground">Replace the starter examples with the first workflow your product actually needs.</p>
+          </div>
+          <Badge variant="secondary">App-owned</Badge>
         </div>
-      </section>
+        <div className="grid gap-3 @3xl:grid-cols-3">
+          <div className="rounded-lg border p-4">
+            <p className="font-medium">1. Define a domain route</p>
+            <p className="mt-1 text-sm text-muted-foreground">Create the API surface your first real screen depends on under <code>/api/v1</code>.</p>
+          </div>
+          <div className="rounded-lg border p-4">
+            <p className="font-medium">2. Connect authentication</p>
+            <p className="mt-1 text-sm text-muted-foreground">Wire sign-in, session bootstrap, and logout to the generated cookie-backed auth endpoints.</p>
+          </div>
+          <div className="rounded-lg border p-4">
+            <p className="font-medium">3. Tailor the interface</p>
+            <p className="mt-1 text-sm text-muted-foreground">Replace the starter content with product-specific views and extend the local shadcn/ui library as needed.</p>
+          </div>
+        </div>
+      </UiCard>
     </section>
   )
   // goforj:component-library:end
@@ -856,7 +906,7 @@ function SettingsProfileView({ user, onUser }: { user: AuthUser; onUser: (user: 
   return (
     <SettingsLayout>
       <form className="settings-form" onSubmit={submit}>
-        <SettingsHeader title="Profile" description="Update the account details exposed by generated auth." />
+        <SettingsHeader title="Profile" description="Update your name and email address." />
         <Field label="Name"><input value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" /></Field>
         <Field label="Email address"><input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="username" /></Field>
         <p className="muted-copy">{user.email_verified_at ? "Your email address is verified and active for account recovery, sign-in alerts, and product notifications." : "Your email address is active for sign-in and notifications. Request verification after changing it."}</p>
@@ -898,7 +948,7 @@ function SettingsPasswordView() {
   return (
     <SettingsLayout>
       <form className="settings-form" onSubmit={submit}>
-        <SettingsHeader title="Password" description="Change the password used by generated cookie-backed auth." />
+        <SettingsHeader title="Password" description="Choose a new password for your account." />
         <Field label="Current password"><input value={current} onChange={(event) => setCurrent(event.target.value)} type="password" autoComplete="current-password" /></Field>
         <Field label="New password"><input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete="new-password" /></Field>
         <Field label="Confirm password"><input value={confirm} onChange={(event) => setConfirm(event.target.value)} type="password" autoComplete="new-password" /></Field>
@@ -925,18 +975,15 @@ function SettingsAppearanceView() {
   return (
     <SettingsLayout>
       <div className="settings-form">
-        <SettingsHeader title="Appearance settings" description="Update your account's appearance settings." />
-        <div className="theme-toggle">
-          {options.map((option) => {
-            const Icon = option.icon
-            return (
-            <UiButton key={option.value} variant={theme === option.value ? "default" : "outline"} onClick={() => selectTheme(option.value)}>
+        <SettingsHeader title="Appearance settings" description="Choose a theme or follow your device settings." />
+        <ButtonGroup className="theme-toggle" aria-label="Theme">
+          {options.map(({ value, label, icon: Icon }) => (
+            <UiButton key={value} variant="outline" aria-pressed={theme === value} onClick={() => selectTheme(value)}>
               <Icon />
-              {option.label}
+              {label}
             </UiButton>
-            )
-          })}
-        </div>
+          ))}
+        </ButtonGroup>
       </div>
     </SettingsLayout>
   )
@@ -968,14 +1015,14 @@ function SettingsLayout({ children }: { children: ReactNode }) {
   )
 }
 
-function AuthShell({ children }: { eyebrow: string; title: string; children: ReactNode }) {
+function AuthShell({ children }: { children: ReactNode }) {
   return (
     <div className="auth-shell">
       <section className="auth-main">
         <div className="auth-panel">
           <Link to="/" className="auth-logo">
             <ThemeLogo />
-            <span className="sr-only">GoForj Starter Kit</span>
+            <span className="sr-only">{appName}</span>
           </Link>
           {children}
         </div>
@@ -989,7 +1036,13 @@ function AuthHeader({ title, description }: { title: string; description: string
 }
 
 function FeatureCard({ icon: Icon, title, description }: { icon: LucideIcon; title: string; description: string }) {
-  return <UiCard className="card feature-card"><div className="icon-tile"><Icon /></div><h2>{title}</h2><p>{description}</p></UiCard>
+  return (
+    <UiCard className="gap-1.5 px-6 transition-shadow hover:shadow-md">
+      <div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary"><Icon className="size-5" /></div>
+      <h2 className="leading-none font-semibold">{title}</h2>
+      <p className="text-sm text-muted-foreground">{description}</p>
+    </UiCard>
+  )
 }
 
 function Alert({ message }: { message: string }) {
@@ -1001,7 +1054,7 @@ function StatusMessage({ message }: { message: string }) {
 }
 
 function SettingsHeader({ title, description }: { title: string; description: string }) {
-  return <div className="settings-header"><h1>{title}</h1><p>{description}</p></div>
+  return <div className="settings-header"><h2>{title}</h2><p>{description}</p></div>
 }
 
 function initials(user: AuthUser) {
@@ -1019,8 +1072,8 @@ function displayName(user: AuthUser) {
 function ThemeLogo() {
   return (
     <span className="theme-logo">
-      <img className="theme-logo-light" src={logoLight} alt="GoForj Starter Kit" />
-      <img className="theme-logo-dark" src={logoDark} alt="GoForj Starter Kit" />
+      <img className="theme-logo-light" src={logoLight} alt="" />
+      <img className="theme-logo-dark" src={logoDark} alt="" />
     </span>
   )
 }

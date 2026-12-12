@@ -665,49 +665,48 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
 }
 
 :root {
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
+  --radius: 0.5rem;
+  --background: oklch(1.000 0 0);
   --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
+  --card: oklch(1.000 0 0);
   --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
+  --popover: oklch(1.000 0 0);
   --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
+  --primary: oklch(0.204 0 0);
   --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
+  --secondary: oklch(0.940 0 0);
+  --secondary-foreground: oklch(0.204 0 0);
+  --muted: oklch(0.970 0 0);
   --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
+  --accent: oklch(0.970 0 0);
+  --accent-foreground: oklch(0.204 0 0);
+  --destructive: oklch(0.637 0.208 25.326);
+  --border: oklch(0.945 0 0);
   --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
+  --ring: oklch(0.145 0 0);
+  --chart-1: oklch(0.677 0.157 35.190);
+  --chart-2: oklch(0.631 0.101 183.491);
+  --chart-3: oklch(0.379 0.044 225.539);
+  --chart-4: oklch(0.834 0.119 88.146);
+  --chart-5: oklch(0.783 0.126 58.749);
   --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.370 0.012 285.801);
+  --sidebar-primary: oklch(0.216 0 0);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --sidebar-accent: oklch(0.954 0 0);
+  --sidebar-accent-foreground: oklch(0.418 0 0);
+  --sidebar-border: oklch(0.931 0 0);
+  --sidebar-ring: oklch(0.623 0.188 259.796);
 }
 
 .dark {
@@ -715,7 +714,7 @@
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
   --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
+  --popover: oklch(0.269 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.922 0 0);
   --primary-foreground: oklch(0.205 0 0);
@@ -723,25 +722,25 @@
   --secondary-foreground: oklch(0.985 0 0);
   --muted: oklch(0.269 0 0);
   --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
+  --accent: oklch(0.371 0 0);
   --accent-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.529 0.193 262.129);
+  --chart-2: oklch(0.698 0.134 165.463);
+  --chart-3: oklch(0.723 0.150 60.631);
+  --chart-4: oklch(0.619 0.204 312.728);
+  --chart-5: oklch(0.612 0.209 6.386);
+  --sidebar: oklch(0.182 0 0);
+  --sidebar-foreground: oklch(0.969 0 0);
+  --sidebar-primary: oklch(0.940 0 0);
+  --sidebar-primary-foreground: oklch(0.326 0 0);
+  --sidebar-accent: oklch(0.279 0 0);
+  --sidebar-accent-foreground: oklch(0.968 0.001 286.375);
+  --sidebar-border: oklch(0.279 0 0);
+  --sidebar-ring: oklch(0.623 0.188 259.796);
 }
 
 @layer base {
@@ -765,16 +764,11 @@ body {
   color: var(--foreground);
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-button,
-input,
-select,
-textarea {
-  font: inherit;
+@layer base {
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 }
 
 button,
@@ -789,10 +783,12 @@ button {
   cursor: pointer;
 }
 
-svg {
-  height: 1rem;
-  width: 1rem;
-  flex-shrink: 0;
+@layer base {
+  svg {
+    height: 1rem;
+    width: 1rem;
+    flex-shrink: 0;
+  }
 }
 
 .sr-only {
@@ -818,21 +814,12 @@ svg {
 .team-switcher {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: 0.5rem;
   min-width: 0;
-}
-
-.team-switcher {
-  flex-shrink: 0;
-  width: calc(100% - 1rem);
-  min-height: 3rem;
-  margin: 0.5rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-md);
   padding: 0.25rem;
-  font-size: 0.875rem;
-  font-weight: 500;
-  letter-spacing: 0;
-  overflow: hidden;
+  font-weight: 600;
+  letter-spacing: -0.025em;
 }
 
 .team-switcher:hover {
@@ -841,9 +828,9 @@ svg {
 
 .team-switcher-mark {
   display: grid;
-  width: 2.5rem;
-  height: 2.5rem;
-  flex: 0 0 2.5rem;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
   place-items: center;
 }
 
@@ -920,7 +907,7 @@ svg {
 }
 
 .user-copy span:last-child {
-  color: var(--muted-foreground);
+  color: inherit;
   font-size: 0.75rem;
 }
 
@@ -942,7 +929,7 @@ svg {
   top: 0;
   z-index: 30;
   display: flex;
-  height: 3rem;
+  min-height: calc(4rem + 1px);
   align-items: center;
   gap: 0.25rem;
   border-bottom: 1px solid var(--border);
@@ -953,6 +940,7 @@ svg {
 
 @media (min-width: 1024px) {
   .topbar {
+    gap: 0.5rem;
     padding: 0 1.5rem;
   }
 }
@@ -962,12 +950,9 @@ svg {
 }
 
 .topbar .topbar-trigger {
-  height: 2rem;
-  width: 2rem;
-  border-color: transparent;
-  background: transparent;
-  color: var(--muted-foreground);
-  box-shadow: none;
+  height: 1.75rem;
+  width: 1.75rem;
+  margin-left: -0.25rem;
 }
 
 .topbar .topbar-trigger:hover {
@@ -1009,73 +994,50 @@ svg {
 }
 
 .content {
-  display: grid;
-  gap: 1.5rem;
+  container-type: inline-size;
   padding: 1rem;
-  background: linear-gradient(180deg, color-mix(in oklab, var(--background) 84%, transparent), var(--background));
-}
-
-@media (min-width: 1024px) {
-  .content {
-    padding: 1rem;
-  }
 }
 
 .page-stack,
-.auth-form,
 .settings-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
 }
 
-.hero-card,
 .card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 1rem;
   border: 1px solid var(--border);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-xl);
   background: var(--card);
-}
-
-.hero-card {
-  display: grid;
-  gap: 1rem;
-  overflow: hidden;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.06), 0 1px 2px rgb(0 0 0 / 0.04);
   padding: 1.5rem;
-  background: var(--card);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.08);
+  overflow-wrap: anywhere;
 }
 
-:root.dark .hero-card {
-  background: var(--card);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
+.gallery .card {
+  min-width: 0;
+  padding: 1rem;
+  box-shadow: none;
 }
 
-@media (min-width: 768px) {
-  .hero-card {
-    padding: 3rem 2rem;
-  }
+.gallery .card > button {
+  justify-self: start;
 }
 
-.hero-card h1 {
-  max-width: 52rem;
-  margin: 0;
-  font-size: clamp(1.875rem, 4vw, 3rem);
-  font-weight: 600;
-  line-height: 1.03;
-  letter-spacing: 0;
+.gallery .card header h2 {
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  letter-spacing: normal;
 }
 
-.hero-card p {
-  max-width: 42rem;
-  margin: 0;
-  color: var(--muted-foreground);
-  font-size: 1rem;
-  line-height: 1.65;
-}
-
-.card {
-  display: grid;
-  gap: 1rem;
-  padding: 1.5rem;
+.gallery .card code {
+  color: var(--foreground);
+  font-size: 0.6875rem;
 }
 
 .card > .item-list {
@@ -1083,7 +1045,8 @@ svg {
 }
 
 .card.tall {
-  min-height: 100%;
+  gap: 1.5rem;
+  grid-template-rows: auto 1fr auto;
 }
 
 .card h2,
@@ -1093,22 +1056,15 @@ svg {
 }
 
 .card h2 {
-  font-size: 1.25rem;
-  font-weight: 650;
-}
-
-.feature-card h2 {
-  font-size: 1rem;
-}
-
-.feature-card {
-  gap: 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
 }
 
 .card p {
   color: var(--muted-foreground);
   font-size: 0.875rem;
-  line-height: 1.6;
+  line-height: 1.25rem;
 }
 
 .card-header {
@@ -1119,7 +1075,12 @@ svg {
   padding: 0;
 }
 
-.card-header p {
+.card.tall [data-slot="card-title"] {
+  font-size: 1.125rem;
+  line-height: 1.75rem;
+}
+
+.card-header [data-slot="card-description"] {
   margin-top: 0.35rem;
   font-size: 0.875rem;
 }
@@ -1130,30 +1091,14 @@ svg {
   gap: 0.5rem;
 }
 
-.grid {
-  display: grid;
+.cards-3 {
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
 }
 
-@media (min-width: 768px) {
+@container (min-width: 44rem) {
   .cards-3 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .cards-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 900px) {
-  .split {
-    grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-  }
-}
-
-@media (min-width: 1280px) {
-  .cards-4 {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 
@@ -1165,21 +1110,11 @@ svg {
   gap: 0.5rem;
 }
 
-.icon-tile {
-  display: grid;
-  height: 2.5rem;
-  width: 2.5rem;
-  place-items: center;
-  border-radius: 0.65rem;
-  background: color-mix(in oklab, var(--primary) 8%, transparent);
-  color: var(--primary);
-}
-
 .muted-copy,
 .muted-list {
   color: var(--muted-foreground);
   font-size: 0.875rem;
-  line-height: 1.6;
+  line-height: 1.25rem;
 }
 
 .muted-list {
@@ -1200,14 +1135,13 @@ svg {
 
 .notice {
   justify-content: space-between;
-  border: 1px dashed var(--border);
+  padding: 1.5rem;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
   background: color-mix(in oklab, var(--muted) 45%, transparent);
   color: var(--muted-foreground);
   font-size: 0.875rem;
-}
-
-.notice.compact {
-  display: block;
 }
 
 .notice a {
@@ -1264,7 +1198,7 @@ svg {
   display: flex;
   width: min(100%, 24rem);
   flex-direction: column;
-  gap: 2rem;
+  gap: 1rem;
 }
 
 .auth-logo {
@@ -1289,36 +1223,38 @@ svg {
 }
 
 .auth-header {
+  margin-bottom: 0.5rem;
   text-align: center;
 }
 
 .auth-header h1 {
-  margin: 0;
   font-size: 1.25rem;
+  line-height: 1.75rem;
   font-weight: 500;
 }
 
-.settings-header h1 {
-  margin: 0;
-  font-size: 1.5rem;
-  font-weight: 650;
+.settings-header h2 {
+  font-size: 1.25rem;
+  line-height: 1.75rem;
+  font-weight: 600;
 }
 
 .auth-header p {
   margin: 0.5rem 0 0;
   color: var(--muted-foreground);
   font-size: 0.875rem;
-  line-height: 1.6;
+  line-height: 1.25rem;
 }
 
 .settings-header p {
-  margin: 0.5rem 0 0;
+  margin: 0.25rem 0 0;
   color: var(--muted-foreground);
   font-size: 0.875rem;
-  line-height: 1.6;
+  line-height: 1.25rem;
 }
 
 .auth-links {
+  margin-top: 0.5rem;
   display: flex;
   justify-content: space-between;
   color: var(--muted-foreground);
@@ -1326,6 +1262,8 @@ svg {
 }
 
 .auth-signup {
+  line-height: 1.25rem;
+  margin-top: 0.5rem;
   color: var(--muted-foreground);
   font-size: 0.875rem;
   text-align: center;
@@ -1339,6 +1277,7 @@ svg {
 }
 
 .field-link {
+  line-height: 1.25rem;
   justify-self: end;
   font-size: 0.875rem;
   text-decoration: none;
@@ -1362,9 +1301,9 @@ svg {
 
 .field {
   display: grid;
-  gap: 0.375rem;
+  gap: 0.5rem;
+  min-width: 0;
   font-size: 0.875rem;
-  font-weight: 500;
 }
 
 .field-help {
@@ -1390,34 +1329,27 @@ svg {
 }
 
 .password-field [data-slot="input"] {
-  padding-right: 4rem;
+  padding-right: 2.5rem;
 }
 
 .password-field [data-slot="button"] {
   position: absolute;
-  right: 0.5rem;
+  right: 0.25rem;
   top: 50%;
   transform: translateY(-50%);
-  border: 1px solid var(--border);
-  border-radius: 0.375rem;
-  background: color-mix(in oklab, var(--muted) 40%, transparent);
   color: var(--muted-foreground);
-  padding: 0.25rem 0.5rem;
-  font-size: 0.625rem;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
 }
 
 .check-row {
   display: flex;
   align-items: center;
-  gap: 0.625rem;
-  color: var(--muted-foreground);
+  gap: 0.75rem;
   font-size: 0.875rem;
 }
 
 .form-grid,
 .control-list {
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   gap: 1rem;
 }
@@ -1484,7 +1416,7 @@ code {
 .settings-page {
   display: grid;
   gap: 1.5rem;
-  padding: 0.5rem 0;
+  padding: 1.5rem 1rem;
 }
 
 .settings-page-header {
@@ -1495,8 +1427,9 @@ code {
 .settings-page-header h1 {
   margin: 0;
   font-size: 1.875rem;
-  font-weight: 650;
-  letter-spacing: 0;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 2.25rem;
 }
 
 .settings-page-header p {
@@ -1533,10 +1466,10 @@ code {
 
 .settings-nav a {
   display: flex;
-  min-height: 2.5rem;
+  min-height: 2.25rem;
   align-items: center;
   border-radius: 0.5rem;
-  padding: 0.5rem 0.75rem;
+  padding: 0.5rem 1rem;
   color: var(--muted-foreground);
   font-size: 0.875rem;
   font-weight: 500;
@@ -1551,6 +1484,10 @@ code {
 .settings-content {
   min-width: 0;
   flex: 1;
+}
+
+.settings-form > button {
+  justify-self: start;
 }
 
 .settings-content > .settings-form {
@@ -1569,11 +1506,12 @@ code {
   text-align: center;
 }
 
-.theme-toggle {
-  display: inline-flex;
-  width: fit-content;
-  flex-wrap: wrap;
-  gap: 0.5rem;
+.theme-toggle button {
+  padding-inline: clamp(0.375rem, 2cqi, 0.875rem);
+}
+
+.theme-toggle button[aria-pressed="true"] {
+  background: var(--muted);
 }
 
 .spin {
@@ -1587,17 +1525,9 @@ code {
 }
 
 @media (max-width: 640px) {
-  .breadcrumb span {
-    display: none;
-  }
-
   .notice {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .hero-card h1 {
-    font-size: 2rem;
   }
 }
 
@@ -1636,7 +1566,7 @@ code {
   gap: 0.75rem;
 }
 
-@media (min-width: 700px) {
+@container (min-width: 40rem) {
   .form-grid.two {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1647,7 +1577,6 @@ code {
 }
 
 .form-section,
-.summary-card,
 .settings-reference-grid {
   display: grid;
   gap: 1rem;
@@ -1708,27 +1637,23 @@ code {
   font-size: 0.875rem;
 }
 
-.summary-card {
-  align-content: start;
-  border: 1px solid var(--border);
-  border-radius: 0.65rem;
-  background: color-mix(in oklab, var(--muted) 35%, transparent);
-  padding: 1rem;
+.checkout-fields {
+  display: grid;
+  min-width: 0;
+  gap: 1.75rem;
 }
 
-.summary-card > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 1rem;
-  color: var(--muted-foreground);
-  font-size: 0.875rem;
+.checkout-fields legend {
+  margin-bottom: 0.5rem;
+  font-weight: 500;
 }
 
-.summary-card .total {
-  border-top: 1px solid var(--border);
-  padding-top: 0.75rem;
-  color: var(--foreground);
-  font-weight: 650;
+.checkout-fields .field {
+  gap: 0.75rem;
+}
+
+.checkout-fields label {
+  line-height: 1rem;
 }
 
 .setting-row {
@@ -1743,7 +1668,7 @@ code {
   align-items: center;
 }
 
-@media (min-width: 768px) {
+@container (min-width: 44rem) {
   .setting-row {
     grid-template-columns: minmax(0, 1fr) minmax(18rem, 0.45fr);
     align-items: center;
@@ -1795,33 +1720,13 @@ code {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  border: 1px solid var(--border);
-  border-radius: 0.65rem;
-  padding: 1rem;
+  gap: 0.5rem;
 }
 
 .toolbar-status {
   margin: 0;
   color: var(--muted-foreground);
   font-size: 0.8125rem;
-}
-
-.metric-card {
-  gap: 0.35rem;
-}
-
-.metric-card > span {
-  color: var(--muted-foreground);
-  font-size: 0.75rem;
-  font-weight: 650;
-  text-transform: uppercase;
-}
-
-.metric-card > strong {
-  font-size: 2rem;
-  line-height: 1;
 }
 
 .table-footer {
@@ -1838,7 +1743,7 @@ code {
   .card-header,
   .form-actions,
   .table-footer {
-    align-items: stretch;
+    align-items: flex-start;
     flex-direction: column;
   }
 
