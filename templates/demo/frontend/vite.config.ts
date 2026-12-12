@@ -2,21 +2,22 @@ import path from 'node:path'
 import { defineConfig, loadEnv } from 'vite'
 import tailwindcss from '@tailwindcss/vite'
 import vue from '@vitejs/plugin-vue'
-import { resolveGoForjFrontendEnv } from './goforj.env'
+import { resolveGoForjFrontendEnv } from './goforj.env.ts'
 
 export default defineConfig(({ mode }) => {
-  const appRoot = path.resolve(__dirname, '../../..')
+  const frontendDir = import.meta.dirname
+  const appRoot = path.resolve(frontendDir, '../../..')
   const appEnv = loadEnv(mode, appRoot, '')
   const frontendEnv = loadEnv(mode, process.cwd(), '')
   const env = { ...appEnv, ...frontendEnv }
-  const goforjEnv = resolveGoForjFrontendEnv({ env, frontendDir: __dirname, projectRoot: appRoot })
+  const goforjEnv = resolveGoForjFrontendEnv({ env, frontendDir, projectRoot: appRoot })
 
   return {
     define: goforjEnv.define,
     plugins: [vue(), tailwindcss()],
     resolve: {
       alias: {
-        '@': path.resolve(__dirname, './src'),
+        '@': path.resolve(frontendDir, './src'),
       },
     },
     server: {
