@@ -610,6 +610,10 @@ func (cmd *TestIntegrationCmd) runRenderedVariant(executor integrationExecutor, 
 		if err := writeModelIntegrationFixture(tempDir, variant); err != nil {
 			return err
 		}
+		// The injected tests can import modules that the rendered App no longer uses.
+		if err := executor.workspace(tempDir).Run("fixture dependencies", "go", "mod", "tidy"); err != nil {
+			return err
+		}
 	}
 
 	testEnv := cloneStringMap(spec.testEnv)
