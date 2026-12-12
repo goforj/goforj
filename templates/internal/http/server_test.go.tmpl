@@ -9,6 +9,7 @@ import (
 	{{- end }}
 	"time"
 	"testing"
+	"goforj.dev/lighthouse"
 	"goforj.dev/web"
 	"goforj.dev/web/webtest"
 	"goforj.dev/web/middleware"
@@ -74,7 +75,8 @@ func TestSuppressRoutineSPAAccessLog(t *testing.T) {
 			if test.spas != nil {
 				registered = test.spas
 			}
-			assert.Equal(t, test.want, suppressRoutineSPAAccessLog(test.route, test.values, registered))
+			server := Server{spas: registered}
+			assert.Equal(t, test.want, server.suppressRoutineSPAAccessLog(test.route, test.values))
 		})
 	}
 }
@@ -84,6 +86,7 @@ func BenchmarkSuppressRoutineSPAAccessLog(b *testing.B) {
 	spas := []Spa{
 		{baseUri: "/*"},
 	}
+	server := Server{spas: spas, consoleHub: lighthouse.NewHub()}
 	values := middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK}
 	for _, benchmark := range []struct {
 		name  string
@@ -92,16 +95,47 @@ func BenchmarkSuppressRoutineSPAAccessLog(b *testing.B) {
 	}{
 		{name: "application_request", route: "/api/v1/reports"},
 		{name: "SPA_request", route: "/*", want: true},
+		{name: "Lighthouse_asset", route: "/lighthouse/assets/*", want: true},
 	} {
 		b.Run(benchmark.name, func(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
-				if got := suppressRoutineSPAAccessLog(benchmark.route, values, spas); got != benchmark.want {
+				if got := server.suppressRoutineSPAAccessLog(benchmark.route, values); got != benchmark.want {
 					b.Fatalf("suppressRoutineSPAAccessLog() = %t, want %t", got, benchmark.want)
 				}
 			}
 		})
 	}
+}
+
+// TestLighthouseAssetAccessLogs covers Apps that serve Lighthouse without an App SPA.
+func TestLighthouseAssetAccessLogs(t *testing.T) {
+	t.Setenv("APP_LOG_DEDUPE_ENABLED", "false")
+	appLogger := logger.NewAppLogger()
+	count := 0
+	appLogger.AddSink(func(logger.LogEntry) { count++ })
+	server := Server{logger: appLogger, httpAccessLogs: true, consoleHub: lighthouse.NewHub()}
+	const route = "/lighthouse/assets/*"
+	asset := webtest.NewContext(nil, nil, route, nil)
+	values := middleware.RequestLoggerValues{URI: "/lighthouse/assets/index.js?v=1", Method: http.MethodGet, Status: http.StatusOK}
+	assert.NoError(t, server.Log(asset, values))
+	assert.Zero(t, count)
+	assert.True(t, server.suppressRoutineSPAAccessLog(route, middleware.RequestLoggerValues{Method: http.MethodHead, Status: http.StatusNotModified}))
+	assert.False(t, server.suppressRoutineSPAAccessLog(route, middleware.RequestLoggerValues{Method: http.MethodPost, Status: http.StatusOK}))
+	assert.False(t, server.suppressRoutineSPAAccessLog(route, middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusFound}))
+	assert.False(t, server.suppressRoutineSPAAccessLog(route, middleware.RequestLoggerValues{Method: http.MethodGet, Status: http.StatusOK, Error: errors.New("delivery failed")}))
+	for _, path := range []string{"/lighthouse", "/lighthouse/api/agents", "/lighthouse/auth/dev/:code", "/assets/*"} {
+		assert.False(t, server.suppressRoutineSPAAccessLog(path, values), path)
+	}
+	values.Status = http.StatusNotFound
+	assert.NoError(t, server.Log(asset, values))
+	assert.Equal(t, 1, count)
+	values.Status = http.StatusOK
+	server.spaAccessLogs = true
+	assert.NoError(t, server.Log(asset, values))
+	assert.Equal(t, 2, count)
+	server.consoleHub = nil
+	assert.False(t, server.suppressRoutineSPAAccessLog(route, values))
 }
 
 // TestLogSuppressesOnlySuccessfulSPATraffic verifies env policy does not hide SPA failures or application requests.
