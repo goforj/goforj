@@ -226,9 +226,7 @@ func compileStructuredAppBuild(config *project.Config, app project.App, appConfi
 		return nil, fmt.Errorf("compile %s: %w", name, err)
 	}
 	managed := isManagedDevBuildCommand(execCommand)
-	if managed && strings.TrimSpace(debounce) == "" && strings.TrimSpace(poll) == "" {
-		compiledWatch.spec.Debounce = devwatch.BuildDebounce
-	}
+	compiledWatch.spec.UseBuildDebounce = managed && strings.TrimSpace(debounce) == "" && strings.TrimSpace(poll) == ""
 	commandEnv := frameworkDevAppEnv(app, env)
 	commandEnv["FORJ_BUILD_PROGRESS"] = "1"
 	return &devCompiledWatcher{

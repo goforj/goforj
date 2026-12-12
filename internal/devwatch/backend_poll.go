@@ -35,6 +35,10 @@ func (b *devWatchPollBackend) start(
 	shouldDescend func(string) bool,
 	shouldTrackFile func(string) bool,
 ) (devWatchBackendStart, error) {
+	interval := b.interval
+	if interval <= 0 {
+		interval = DefaultPollInterval
+	}
 	previous, err := snapshotDevWatchRoots(ctx, roots, shouldDescend, shouldTrackFile)
 	if err != nil {
 		return devWatchBackendStart{}, err
@@ -44,7 +48,7 @@ func (b *devWatchPollBackend) start(
 	events := make(chan devWatchRawEvent, 256)
 	updates := make(chan devWatchBackendUpdate, 16)
 	done := make(chan struct{})
-	go runDevWatchPollBackend(backendCtx, roots, shouldDescend, shouldTrackFile, b.interval, previous, events, updates, done)
+	go runDevWatchPollBackend(backendCtx, roots, shouldDescend, shouldTrackFile, interval, previous, events, updates, done)
 
 	var stopOnce sync.Once
 	stop := func() error {
@@ -77,12 +81,7 @@ func runDevWatchPollBackend(
 	defer close(done)
 	defer close(events)
 	defer close(updates)
-	adaptive := interval <= 0
-	if adaptive {
-		interval = DefaultPollInterval
-	}
 	ticker := time.NewTicker(interval)
-	followUp := false
 	defer ticker.Stop()
 	healthy := true
 	for {
@@ -90,10 +89,6 @@ func runDevWatchPollBackend(
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if followUp {
-				ticker.Reset(interval)
-				followUp = false
-			}
 			current, err := snapshotDevWatchRoots(ctx, roots, shouldDescend, shouldTrackFile)
 			if err != nil {
 				if healthy {
@@ -113,12 +108,7 @@ func runDevWatchPollBackend(
 					watchedDirectories: current.directories,
 				})
 			}
-			changed := publishDevWatchSnapshotDiff(ctx, events, previous, current)
-			if adaptive && changed {
-				// Catch a formatter write before the build starts without scanning faster while idle.
-				ticker.Reset(pollRecheckInterval)
-				followUp = true
-			}
+			publishDevWatchSnapshotDiff(ctx, events, previous, current)
 			previous = current
 		}
 	}
@@ -213,25 +203,20 @@ func publishDevWatchSnapshotDiff(
 	events chan<- devWatchRawEvent,
 	previous devWatchSnapshot,
 	current devWatchSnapshot,
-) bool {
-	changed := false
+) {
 	for filePath, currentFingerprint := range current.files {
 		previousFingerprint, existed := previous.files[filePath]
 		if !existed {
-			changed = true
 			publishDevWatchRawEvent(ctx, events, devWatchRawEvent{path: filePath, op: OpCreate})
 			continue
 		}
 		if !currentFingerprint.matches(previousFingerprint) {
-			changed = true
 			publishDevWatchRawEvent(ctx, events, devWatchRawEvent{path: filePath, op: OpWrite})
 		}
 	}
 	for filePath := range previous.files {
 		if _, exists := current.files[filePath]; !exists {
-			changed = true
 			publishDevWatchRawEvent(ctx, events, devWatchRawEvent{path: filePath, op: OpRemove})
 		}
 	}
-	return changed
 }

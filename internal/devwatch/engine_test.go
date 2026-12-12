@@ -10,9 +10,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/fsnotify/fsnotify"
@@ -473,7 +471,7 @@ func TestDevWatchKqueuePlatformsUseFilteredPolling(t *testing.T) {
 		goos    string
 		want    BackendKind
 	}{
-		{name: "automatic macOS", backend: BackendAuto, goos: "darwin", want: BackendPoll},
+		{name: "explicit macOS polling", backend: BackendPoll, goos: "darwin", want: BackendPoll},
 		{name: "automatic BSD", backend: BackendAuto, goos: "freebsd", want: BackendPoll},
 		{name: "automatic Linux", backend: BackendAuto, goos: "linux", want: BackendNotify},
 		{name: "explicit macOS notifications", backend: BackendNotify, goos: "darwin", want: BackendNotify},
@@ -932,6 +930,11 @@ func TestDevWatchFSNotifyBackendRecursiveLifecycle(t *testing.T) {
 
 // TestDevWatchFSNotifyBackendRecoversOutermostRoot covers deletion, recreation, and atomic root replacement.
 func TestDevWatchFSNotifyBackendRecoversOutermostRoot(t *testing.T) {
+	testDevWatchRootRecovery(t, BackendNotify)
+}
+
+// testDevWatchRootRecovery exercises restoration with each native event source.
+func testDevWatchRootRecovery(t *testing.T, backend BackendKind) {
 	tests := []struct {
 		name    string
 		restore func(*testing.T, string, string) string
@@ -977,7 +980,7 @@ func TestDevWatchFSNotifyBackendRecoversOutermostRoot(t *testing.T) {
 			}
 
 			engine, err := NewEngine(EngineConfig{
-				Backend: BackendNotify,
+				Backend: backend,
 				Watchers: []Spec{{
 					Name:        "app",
 					Roots:       []string{root},
@@ -1450,101 +1453,4 @@ func devWatchEventContainsChange(event Event, changedPath string, operation Op) 
 		}
 	}
 	return false
-}
-
-// TestDevWatchPollSaveBurst puts a formatter write across a snapshot boundary.
-func TestDevWatchPollSaveBurst(t *testing.T) {
-	for _, tc := range []struct {
-		name     string
-		interval time.Duration
-		want     int
-	}{
-		{"automatic", 0, 1},
-		{"explicit", DefaultPollInterval, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
-			synctest.Test(t, func(t *testing.T) {
-				engine, err := NewEngine(EngineConfig{
-					Backend:      BackendPoll,
-					PollInterval: tc.interval,
-					Watchers:     []Spec{{Name: "app", Roots: []string{root}, Debounce: BuildDebounce}},
-				})
-				if err != nil {
-					t.Fatal(err)
-				}
-				if err := engine.Start(t.Context()); err != nil {
-					t.Fatal(err)
-				}
-				defer engine.Close()
-				synctest.Wait()
-				write := func(name string) {
-					if err := os.WriteFile(filepath.Join(root, name), []byte("package app"), 0600); err != nil {
-						t.Fatal(err)
-					}
-				}
-				time.Sleep(DefaultPollInterval - 10*time.Millisecond)
-				write("controller.go")
-				time.Sleep(100 * time.Millisecond)
-				write("format.go")
-				time.Sleep(time.Second)
-				synctest.Wait()
-				if got := len(engine.Events()); got != tc.want {
-					t.Fatalf("got %d batches, want %d", got, tc.want)
-				}
-				changes := 0
-				for range tc.want {
-					changes += len((<-engine.Events()).Changes)
-				}
-				if changes != 2 {
-					t.Fatalf("got %d changes, want both files", changes)
-				}
-			})
-		})
-	}
-}
-
-// TestDevWatchPollReturnsToIdle guards against a permanently faster scan loop after the first save.
-func TestDevWatchPollReturnsToIdle(t *testing.T) {
-	root := t.TempDir()
-	synctest.Test(t, func(t *testing.T) {
-		var scans atomic.Int64
-		backend := devWatchPollBackend{}
-		started, err := backend.start(t.Context(), []string{root}, func(string) bool {
-			scans.Add(1)
-			return true
-		}, func(string) bool { return true })
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer started.stop()
-		synctest.Wait()
-		if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(time.Second)
-		synctest.Wait()
-		before := scans.Load()
-		time.Sleep(time.Second)
-		synctest.Wait()
-		if got, want := scans.Load()-before, int64(time.Second/DefaultPollInterval); got != want {
-			t.Fatalf("idle scans = %d, want %d", got, want)
-		}
-	})
-}
-
-// TestDevWatchDefaultPollCadence avoids extra scans when the next regular poll precedes dispatch.
-func TestDevWatchDefaultPollCadence(t *testing.T) {
-	root := t.TempDir()
-	for _, debounce := range []time.Duration{0, pollRecheckInterval, DefaultDebounce} {
-		engine, err := NewEngine(EngineConfig{
-			Watchers: []Spec{{Name: "files", Roots: []string{root}, Debounce: debounce, DebounceSet: true}},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if engine.config.PollInterval != DefaultPollInterval {
-			t.Fatalf("debounce %s selected adaptive polling", debounce)
-		}
-	}
 }

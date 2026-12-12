@@ -732,8 +732,12 @@ func TestManagedBuildTimingDefaults(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if watcher.Watch.Debounce != tc.want {
-				t.Fatalf("build debounce = %s, want %s", watcher.Watch.Debounce, tc.want)
+			if watcher.Watch.DebounceFor(devwatch.BackendPoll) != watcher.Watch.Debounce {
+				t.Fatal("polling fallback changed the configured debounce")
+			}
+			delay := watcher.Watch.DebounceFor(devwatch.BackendNotify)
+			if delay != tc.want {
+				t.Fatalf("build debounce = %s, want %s", delay, tc.want)
 			}
 		})
 	}
