@@ -1,0 +1,87 @@
+package auth
+
+import (
+	"strings"
+	"testing"
+
+	"charm.land/bubbletea/v2"
+)
+
+// TestCreateUserArguments protects scripts that supply all three flags without a terminal.
+func TestCreateUserArguments(t *testing.T) {
+	cmd := NewCreateUserCmd(&Service{})
+	cmd.Username, cmd.Email, cmd.Password = "john", "john@example.com", "provided"
+	form, err := cmd.userForm(false)
+	if err != nil || !form.complete || form.username != cmd.Username || form.email != cmd.Email || form.password != cmd.Password {
+		t.Fatal("expected complete flag input to bypass the terminal")
+	}
+	cmd.Login = "other"
+	if _, err := cmd.userForm(true); err == nil {
+		t.Fatal("accepted competing usernames")
+	}
+	cmd.Username, cmd.Password = "", ""
+	if _, err := cmd.userForm(false); err == nil {
+		t.Fatal("accepted incomplete input without a terminal")
+	}
+	form, err = cmd.userForm(true)
+	if err != nil || form.username != "other" || form.field != "Password" {
+		t.Fatal("expected positional username and email to skip both prompts")
+	}
+	for _, code := range []rune{tea.KeyEsc, 'c', 'd'} {
+		key := tea.KeyPressMsg{Code: code}
+		if code != tea.KeyEsc {
+			key.Mod = tea.ModCtrl
+		}
+		result, quit := form.Update(key)
+		if result.(createUserForm).complete || quit == nil {
+			t.Fatal("cancellation should exit without creating a user")
+		}
+	}
+}
+
+// TestCreateUserPrompts exercises validation and retry without a database or a real terminal.
+func TestCreateUserPrompts(t *testing.T) {
+	t.Setenv("AUTH_PASSWORD_MIN_LENGTH", "8")
+	form, err := NewCreateUserCmd(&Service{}).userForm(true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	update := func(msg tea.Msg) {
+		next, _ := form.Update(msg)
+		form = next.(createUserForm)
+	}
+	enter := tea.KeyPressMsg{Code: tea.KeyEnter}
+	update(enter)
+	if form.problem == "" || form.field != "Username" {
+		t.Fatal("accepted an empty username")
+	}
+	form.input.SetValue("john")
+	update(enter)
+	form.input.SetValue("invalid")
+	update(enter)
+	if form.problem == "" || form.field != "Email" {
+		t.Fatal("accepted an invalid address")
+	}
+	form.input.SetValue("john@example.com")
+	update(enter)
+	form.input.SetValue("a")
+	update(enter)
+	if form.problem == "" || form.field != "Password" || form.input.Value() != "" {
+		t.Fatal("expected a fresh prompt after a weak password")
+	}
+	secret := strings.Repeat("Ab3!", 3)
+	for i, value := range []string{secret, secret + "x", secret, secret} {
+		update(tea.PasteMsg{Content: value})
+		view := form.View().Content
+		if strings.Contains(view, value) || !strings.Contains(view, "•") {
+			t.Fatal("expected masked input")
+		}
+		update(enter)
+		if i == 1 && (form.problem == "" || form.password != "" || form.field != "Password") {
+			t.Fatal("expected a mismatch to restart password entry")
+		}
+	}
+	if !form.complete || form.password != secret || form.username != "john" || form.email != "john@example.com" {
+		t.Fatal("expected confirmed account details")
+	}
+}

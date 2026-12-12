@@ -220,13 +220,14 @@ func TestConfirmationUsesSelectedDirectoryAndDefersSuccess(t *testing.T) {
 	m.pathInput.SetValue(filepath.Join(t.TempDir(), "chosen-directory"))
 	m.stage = StageConfirm
 	confirmation := ansi.Strip(m.View().Content)
-	if !strings.Contains(confirmation, "Directory » chosen-directory") {
+	joined := strings.Join(strings.Fields(confirmation), "")
+	if !strings.Contains(joined, "chosen-directory?") || strings.Count(joined, "chosen-directory") != 1 || strings.Contains(confirmation, "Directory »") {
 		t.Fatalf("confirmation omitted selected directory:\n%s", confirmation)
 	}
 
 	m.stage = StageDone
 	done := ansi.Strip(m.View().Content)
-	if !strings.Contains(done, "Configuration complete") || strings.Contains(done, "Project initialized") {
+	if strings.TrimSpace(done) != "" {
 		t.Fatalf("completion view claimed publication before rendering:\n%s", done)
 	}
 }
@@ -245,32 +246,25 @@ func TestConfirmationFlow(t *testing.T) {
 	m.moduleInput.SetValue("github.com/example/myapp")
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
-	if m.stage != StageSelectComponents {
-		t.Fatalf("expected to be on component selection stage")
+	if m.stage != StagePreset {
+		t.Fatalf("expected to be on preset selection stage")
 	}
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
-	if m.stage != StageHelpFormat {
-		t.Fatalf("expected to be on help format stage")
+	if m.stage != StageDatabase {
+		t.Fatal(m.stage)
 	}
-
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageStarterKit {
-		t.Fatalf("expected to be on starter kit stage after help format")
-	}
-
-	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = next.(model)
-	if m.stage != StageExtras {
-		t.Fatalf("expected to be on extras stage after starter kit")
+		t.Fatalf("expected to be on starter kit stage after preset")
 	}
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageAtlasSupport {
-		t.Fatalf("expected to be on atlas support stage after extras, got %v", m.stage)
+		t.Fatalf("expected to be on atlas support stage after starter kit, got %v", m.stage)
 	}
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
@@ -1299,7 +1293,11 @@ func TestAtlasCustomRequiresAgentAndSurface(t *testing.T) {
 		t.Fatalf("expected custom agent validation, stage=%v error=%q", m.stage, m.errorMsg)
 	}
 
-	m.toggleAtlasAgentSelection()
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+	m = next.(model)
+	if m.errorMsg != "" {
+		t.Fatalf("corrected selection still shows %q", m.errorMsg)
+	}
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageAtlasSurfaces {
@@ -1317,7 +1315,11 @@ func TestAtlasCustomRequiresAgentAndSurface(t *testing.T) {
 		t.Fatalf("expected custom surface validation, stage=%v error=%q", m.stage, m.errorMsg)
 	}
 
-	m.toggleAtlasSurfaceSelection()
+	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeySpace})
+	m = next.(model)
+	if m.errorMsg != "" {
+		t.Fatalf("corrected selection still shows %q", m.errorMsg)
+	}
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageProjectPath {
@@ -1350,31 +1352,23 @@ func TestDefaultResourcePlanCoordinatesJobsWithoutWizardStage(t *testing.T) {
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 
-	// Select Jobs in component list.
-	setComponentSelectedByKey(t, &m, project.ComponentJobs, true)
+	// Full Stack includes Jobs.
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
-	if m.stage != StageHelpFormat {
-		t.Fatalf("expected help format stage, got %v", m.stage)
+	if m.stage != StageDatabase {
+		t.Fatal(m.stage)
 	}
-
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageStarterKit {
-		t.Fatalf("expected starter kit stage after help format, got %v", m.stage)
-	}
-
-	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	m = next.(model)
-	if m.stage != StageExtras {
-		t.Fatalf("expected extras stage after starter kit, got %v", m.stage)
+		t.Fatalf("expected starter kit stage after preset, got %v", m.stage)
 	}
 
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	m = next.(model)
 	if m.stage != StageAtlasSupport {
-		t.Fatalf("expected Atlas after extras, got %v", m.stage)
+		t.Fatalf("expected Atlas after starter kit, got %v", m.stage)
 	}
 	preparation, err := m.selectedResourcePreparation()
 	if err != nil {
@@ -1392,10 +1386,9 @@ func TestWizardOmitsResourcesStageAndPanel(t *testing.T) {
 	m.stage = StageExtras
 	m.termWidth = wizardWidth
 
-	progress := ansi.Strip(m.renderProgress())
 	view := ansi.Strip(m.View().Content)
-	if strings.Contains(progress, "Resources") || strings.Contains(view, "App Resources") {
-		t.Fatalf("wizard retained the removed resource stage:\nprogress=%s\nview=%s", progress, view)
+	if strings.Contains(view, "App Resources") {
+		t.Fatalf("wizard retained the removed resource stage:\n%s", view)
 	}
 
 	next, _ := m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})

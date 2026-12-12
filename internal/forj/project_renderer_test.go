@@ -140,7 +140,7 @@ func TestGeneratedProjectReadmeBrandsNewProjectsWithoutReplacingOwnerDocumentati
 	for _, expected := range []string{
 		"twitter-banner.png",
 		"# Parcel Pilot",
-		"forj dev",
+		"go run ./cmd/app --help",
 		"forj build",
 		"go test ./...",
 		"https://goforj.dev",
@@ -579,15 +579,17 @@ func TestNextStepsIncludeVueAuthLoginHint(t *testing.T) {
 	steps := strings.Join(renderer.nextSteps(), "\n")
 	for _, want := range []string{
 		"Sign into the Vue app locally",
-		"Create another auth user",
 		"admin",
-		"auth:create-user",
+		"Create a user", "bin/app auth:create-user",
 	} {
 		if !strings.Contains(steps, want) {
 			t.Fatalf("expected next steps to contain %q:\n%s", want, steps)
 		}
 	}
 
+	if strings.Contains(steps, "--password") || strings.Contains(steps, "auth:create-user --help") {
+		t.Fatalf("expected user creation flags to stay in command help:\n%s", steps)
+	}
 	renderer.config.Render.Components.Auth = false
 	steps = strings.Join(renderer.nextSteps(), "\n")
 	if strings.Contains(steps, "auth:create-user") {
@@ -604,6 +606,17 @@ func TestNextStepsUseQuietFrontendInstallCommand(t *testing.T) {
 		},
 	}}
 
+	renderer.workspace.root = t.TempDir()
+	if strings.Contains(strings.Join(renderer.nextSteps(), " "), "npm install") {
+		t.Fatal("missing manifest should not suggest npm")
+	}
+	dir := filepath.Join(renderer.workspace.root, newFrontendAsset().Root)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte("{}"), 0644); err != nil {
+		t.Fatal(err)
+	}
 	steps := strings.Join(renderer.nextSteps(), "\n")
 	want := "cd cmd/app/frontend && " + generatedFrontendNPMInstallCommand
 	if !strings.Contains(steps, want) {

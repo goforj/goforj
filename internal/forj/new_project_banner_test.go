@@ -74,7 +74,7 @@ func TestProjectBannerPlayback(t *testing.T) {
 	}
 }
 
-// TestProjectBannerInput ensures the first keystroke goes to the project name.
+// TestProjectBannerInput keeps typing, cursor movement and paste independent of the animation timer.
 func TestProjectBannerInput(t *testing.T) {
 	m := initialModel()
 	m.banner.label = "dev"
@@ -84,14 +84,24 @@ func TestProjectBannerInput(t *testing.T) {
 	if !strings.Contains(m.View().Content, "38;2;65;65;72m") {
 		t.Fatal("expected dark lettering on a light background")
 	}
-	next, _ = m.Update(tea.KeyPressMsg{Code: 'a', Text: "a"})
-	next, cmd := next.Update(bannerTick{})
-	m = next.(model)
-	if cmd != nil || m.banner.playing() || m.projectInput.Value() != "a" {
-		t.Fatal("input lost or playback resumed")
+	for i, msg := range []tea.Msg{
+		tea.KeyPressMsg{Code: 'a', Text: "a"},
+		tea.KeyPressMsg{Code: tea.KeyLeft},
+		tea.PasteMsg{Content: "Bet"},
+	} {
+		next, _ = m.Update(msg)
+		next, cmd := next.Update(bannerTick{})
+		m = next.(model)
+		if cmd == nil || m.banner.frame != i+1 {
+			t.Fatalf("animation interrupted by %T at frame %d", msg, m.banner.frame)
+		}
+	}
+	if m.projectInput.Value() != "Beta" {
+		t.Fatalf("project name = %q", m.projectInput.Value())
 	}
 	next, _ = m.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
-	if strings.Contains(next.View().Content, bannerTagline) || !strings.Contains(next.View().Content, "Go Module Path") {
+	next, cmd := next.Update(bannerTick{})
+	if cmd != nil || strings.Contains(next.View().Content, bannerTagline) || !strings.Contains(next.View().Content, "Go Module Path") {
 		t.Fatal("banner should yield to the next field")
 	}
 }
