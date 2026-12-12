@@ -2605,7 +2605,10 @@ func TestComposeFailurePreservesDiagnostics(t *testing.T) {
 
 // TestLegacyWatcherRetiresSnapshot checks cleanup when the process group exits before a delayed shell job could run.
 func TestLegacyWatcherRetiresSnapshot(t *testing.T) {
-	t.Setenv("TMPDIR", t.TempDir())
+	cache := t.TempDir()
+	for _, key := range []string{"HOME", "LOCALAPPDATA", "XDG_CACHE_HOME"} {
+		t.Setenv(key, cache)
+	}
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("requires Bash")
 	}

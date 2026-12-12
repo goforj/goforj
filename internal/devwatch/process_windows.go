@@ -124,9 +124,12 @@ func shellArgs(command string) (string, []string) {
 
 // snapshotOwnerGone leaves inaccessible processes alone because they may still own snapshots.
 func snapshotOwnerGone(_ os.FileInfo, pid int) bool {
-	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
-	if err == nil {
-		_ = windows.CloseHandle(handle)
+	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(pid))
+	if err != nil {
+		return errors.Is(err, windows.ERROR_INVALID_PARAMETER)
 	}
-	return errors.Is(err, windows.ERROR_INVALID_PARAMETER)
+	defer windows.CloseHandle(handle)
+	// Other handles can keep the process object around after the watcher exits.
+	state, err := windows.WaitForSingleObject(handle, 0)
+	return err == nil && state == windows.WAIT_OBJECT_0
 }

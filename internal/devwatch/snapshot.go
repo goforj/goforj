@@ -33,10 +33,13 @@ func reserveShellSnapshot(dir, target string) (*PreparedExecutable, error) {
 	}
 	retireAbandonedSnapshots(source)
 	// A previous first build may have started before bin existed.
-	fallback := filepath.Join(os.TempDir(), filepath.Base(source))
+	fallback := shellSnapshotFallback(source)
 	retireAbandonedSnapshots(fallback)
 	file, err := createPreparedExecutable(source)
 	if err != nil {
+		if err := os.MkdirAll(filepath.Dir(fallback), 0o700); err != nil {
+			return nil, fmt.Errorf("create watcher snapshot directory: %w", err)
+		}
 		file, err = createPreparedExecutable(fallback)
 		if err != nil {
 			return nil, fmt.Errorf("reserve watcher snapshot: %w", err)
@@ -48,6 +51,15 @@ func reserveShellSnapshot(dir, target string) (*PreparedExecutable, error) {
 		return nil, err
 	}
 	return snapshot, nil
+}
+
+// shellSnapshotFallback confines first-build cleanup to GoForj's own directory.
+func shellSnapshotFallback(source string) string {
+	base, err := os.UserCacheDir()
+	if err != nil {
+		base = os.TempDir()
+	}
+	return filepath.Join(base, "goforj", "dev-snapshots", filepath.Base(source))
 }
 
 // retireAbandonedSnapshots is best effort so an unreadable directory cannot block a valid launch.
