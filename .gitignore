@@ -1,5 +1,5 @@
 bin/forj
 .DS_Store
 .idea
-templates/starter-kits/*/frontend/node_modules/
+node_modules
 templates/starter-kits/*/frontend/tsconfig.tsbuildinfo
