@@ -67,6 +67,7 @@ func TestGenerateStorageFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -76,6 +77,7 @@ import (
 
 	"goforj.dev/storage"
 	"goforj.dev/storage/driver/localstorage"
+	"goforj.dev/storage/storagecore"
 )
 
 // boundedStorage implements bounded reads without a stream, as some remote drivers do.
@@ -97,6 +99,98 @@ type trackedStorage struct {
 func (s *trackedStorage) Close() error {
 	s.closeCalls.Add(1)
 	return s.closeErr
+}
+
+// streamingStorage exposes the object API and validates the caller's operation context.
+type streamingStorage struct {
+	storage.Storage
+	ctx context.Context
+}
+
+// WalkObjects supplies one entry through the observed callback.
+func (s streamingStorage) WalkObjects(ctx context.Context, prefix string, visit func(storagecore.ObjectInfo) error) error {
+	if ctx != s.ctx {
+		return errors.New("walk lost operation context")
+	}
+	return visit(storagecore.ObjectInfo{Key: prefix + "/file"})
+}
+
+// OpenObject provides a response stream owned by the caller.
+func (s streamingStorage) OpenObject(ctx context.Context, key string, options storagecore.OpenObjectOptions) (*storagecore.ObjectReader, error) {
+	if ctx != s.ctx {
+		return nil, errors.New("open lost operation context")
+	}
+	return &storagecore.ObjectReader{
+		ReadCloser: io.NopCloser(strings.NewReader("data")),
+		Info: storagecore.ObjectInfo{Key: key, Size: 4, Version: options.Version},
+	}, nil
+}
+
+// PutObject reads the caller's stream and returns the recorded object size.
+func (s streamingStorage) PutObject(ctx context.Context, key string, body io.Reader, options storagecore.PutObjectOptions) (storagecore.ObjectInfo, error) {
+	if ctx != s.ctx {
+		return storagecore.ObjectInfo{}, errors.New("put lost operation context")
+	}
+	size, err := io.Copy(io.Discard, body)
+	if err != nil {
+		return storagecore.ObjectInfo{}, err
+	}
+	if size != options.Size {
+		return storagecore.ObjectInfo{}, errors.New("put lost declared size")
+	}
+	return storagecore.ObjectInfo{Key: key, Size: size, Metadata: options.Metadata}, nil
+}
+
+// TestObservedObjectCapability discovers the driver API through the generated wrapper.
+func TestObservedObjectCapability(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var operations []string
+	var expectedErr error
+	observer := ObserverFunc(func(observedCtx context.Context, event StorageOpEvent) {
+		if observedCtx != ctx || event.Err != expectedErr || event.Disk != "test" || event.Driver != "s3" {
+			t.Errorf("unexpected context or error for %s: %v", event.Operation, event.Err)
+		}
+		operations = append(operations, event.Operation)
+	})
+	wrapped := wrapObservedStorage(streamingStorage{ctx: ctx}, "test", "s3", observer)
+	objects, err := storage.Objects(wrapped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "test//../file"
+	var keys []string
+	if err := objects.WalkObjects(ctx, "test//..", func(info storagecore.ObjectInfo) error {
+		keys = append(keys, info.Key)
+		return nil
+	}); err != nil || !slices.Equal(keys, []string{key}) {
+		t.Fatalf("walk = %v, %v", keys, err)
+	}
+	reader, err := objects.OpenObject(ctx, key, storagecore.OpenObjectOptions{Version: "v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, readErr := io.ReadAll(reader)
+	if err := errors.Join(readErr, reader.Close()); err != nil || string(data) != "data" || reader.Info.Key != key || reader.Info.Version != "v1" {
+		t.Fatalf("open = %q, %+v, %v", data, reader.Info, err)
+	}
+	options := storagecore.PutObjectOptions{Size: 4, Metadata: storagecore.ObjectMetadata{ContentType: "text/plain"}}
+	info, err := objects.PutObject(ctx, key, strings.NewReader("data"), options)
+	if err != nil || info.Key != key || info.Size != 4 || info.Metadata.ContentType != "text/plain" {
+		t.Fatalf("put = %+v, %v", info, err)
+	}
+	expectedErr = errors.New("stop walking")
+	if err := objects.WalkObjects(ctx, "test", func(storagecore.ObjectInfo) error { return expectedErr }); err != expectedErr {
+		t.Fatalf("walk callback error = %v", err)
+	}
+	if !slices.Equal(operations, []string{"walk_objects", "open_object", "put_object", "walk_objects"}) {
+		t.Fatalf("observer operations = %v", operations)
+	}
+
+	unsupported := wrapObservedStorage(&trackedStorage{}, "test", "local", observer)
+	if _, err := storage.Objects(unsupported); !errors.Is(err, storage.ErrUnsupported) {
+		t.Fatalf("unsupported Objects = %v", err)
+	}
 }
 
 func TestGeneratedAccessors(t *testing.T) {
@@ -294,7 +388,7 @@ func TestGeneratedAccessors(t *testing.T) {
 	}
 
 	runFixtureGoModTidy(t, root, nil)
-	runFixtureGoTest(t, root, "./internal/resources/storages", "TestGeneratedAccessors", nil)
+	runFixtureGoTest(t, root, "./internal/resources/storages", "^Test(GeneratedAccessors|ObservedObjectCapability)$", nil)
 }
 
 func TestGenerateStorageFilesUsesSupportedDriverImports(t *testing.T) {

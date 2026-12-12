@@ -15,8 +15,10 @@ import (
 	"time"
 
 	"goforj.dev/env/v2"
+	"goforj.dev/project/resource"
 	"goforj.dev/storage"
 	"goforj.dev/storage/driver/localstorage"
+	"goforj.dev/storage/storagecore"
 	"goforj.dev/str/v3"
 )
 
@@ -92,12 +94,7 @@ type storageCloserIdentity struct {
 }
 
 // Instance gives tooling a uniform view of each initialized storage disk.
-type Instance struct {
-	Name      string
-	Driver    string
-	Disk      storage.Storage
-	IsDefault bool
-}
+type Instance = resource.Disk[storage.Storage]
 
 // ReadinessCheck pairs a stable disk name with its health probe.
 type ReadinessCheck struct {
@@ -612,6 +609,45 @@ func (s *observedStorage) URL(ctx context.Context, p string) (string, error) {
 	url, err := s.inner.URL(ctx, p)
 	s.observe(ctx, "url", p, start, err)
 	return url, err
+}
+
+// Objects forwards streaming discovery through the observation wrapper.
+func (s *observedStorage) Objects() (storagecore.ObjectStorage, error) {
+	objects, err := storage.Objects(s.inner)
+	if err != nil {
+		return nil, err
+	}
+	return observedObjects{disk: s, inner: objects}, nil
+}
+
+// observedObjects records operations on a driver's optional object API.
+type observedObjects struct {
+	disk  *observedStorage
+	inner storagecore.ObjectStorage
+}
+
+// WalkObjects observes the paged walk without collecting its entries.
+func (s observedObjects) WalkObjects(ctx context.Context, prefix string, visit func(storagecore.ObjectInfo) error) error {
+	start := time.Now()
+	err := s.inner.WalkObjects(ctx, prefix, visit)
+	s.disk.observe(ctx, "walk_objects", prefix, start, err)
+	return err
+}
+
+// OpenObject observes opening the stream without consuming the caller's response body.
+func (s observedObjects) OpenObject(ctx context.Context, key string, options storagecore.OpenObjectOptions) (*storagecore.ObjectReader, error) {
+	start := time.Now()
+	reader, err := s.inner.OpenObject(ctx, key, options)
+	s.disk.observe(ctx, "open_object", key, start, err)
+	return reader, err
+}
+
+// PutObject observes an upload while preserving the caller's context and reader ownership.
+func (s observedObjects) PutObject(ctx context.Context, key string, body io.Reader, options storagecore.PutObjectOptions) (storagecore.ObjectInfo, error) {
+	start := time.Now()
+	info, err := s.inner.PutObject(ctx, key, body, options)
+	s.disk.observe(ctx, "put_object", key, start, err)
+	return info, err
 }
 
 // ListPage records telemetry for a paged listing, including the fallback for drivers that only implement List.

@@ -183,9 +183,16 @@ const storageGeneratorSmokeTestSource = `package storages
 
 import (
 	"context"
+	"errors"
+	"io"
+	"strings"
 	"testing"
+
+	"goforj.dev/storage"
+	"goforj.dev/storage/storagecore"
 )
 
+// TestGeneratedStorageSmoke exercises the generated manager against running backends.
 func TestGeneratedStorageSmoke(t *testing.T) {
 	mgr, err := NewManager()
 	if err != nil {
@@ -198,6 +205,38 @@ func TestGeneratedStorageSmoke(t *testing.T) {
 		}
 		if _, err := mgr.redis.Get(context.Background(), "smoke/redis.txt"); err == nil {
 			t.Error("Redis disk still accepts reads after manager shutdown")
+		}
+	})
+
+	mgr.WithObserver(ObserverFunc(func(context.Context, StorageOpEvent) {}))
+	t.Run("observed S3 streaming", func(t *testing.T) {
+		if _, ok := mgr.s3.(storage.CursorStorage); !ok {
+			t.Fatal("observed S3 disk lost cursor pagination")
+		}
+		objects, err := storage.Objects(mgr.s3)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const key = "objects/receipt.txt"
+		const body = "receipt"
+		if _, err := objects.PutObject(t.Context(), key, strings.NewReader(body), storagecore.PutObjectOptions{Size: int64(len(body))}); err != nil {
+			t.Fatal(err)
+		}
+		var keys []string
+		err = objects.WalkObjects(t.Context(), "objects/", func(info storagecore.ObjectInfo) error {
+			keys = append(keys, info.Key)
+			return nil
+		})
+		if err != nil || len(keys) != 1 || keys[0] != key {
+			t.Fatalf("walk = %v, %v", keys, err)
+		}
+		reader, err := objects.OpenObject(t.Context(), key, storagecore.OpenObjectOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, readErr := io.ReadAll(reader)
+		if err := errors.Join(readErr, reader.Close()); err != nil || string(data) != body {
+			t.Fatalf("open = %q, %v", data, err)
 		}
 	})
 
