@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build darwin
 
 package devwatch
 
@@ -8,8 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"time"
-
-	"github.com/fsnotify/fsevents"
 )
 
 // darwinBackend watches whole directory trees without opening each file through kqueue.
@@ -27,18 +25,18 @@ func (*fsEventsBackend) start(ctx context.Context, roots []string, descend, trac
 		}
 		paths[i] = path
 	}
-	stream := &fsevents.EventStream{
+	stream := &nativeEventStream{
 		Paths:   paths,
-		Flags:   fsevents.FileEvents | fsevents.WatchRoot | fsevents.NoDefer,
+		Flags:   nativeFileEvents | nativeWatchRoot | nativeNoDefer,
 		Latency: 25 * time.Millisecond,
-		Events:  make(chan []fsevents.Event, 16),
+		Events:  make(chan []nativeEvent, 16),
 	}
-	if err := stream.Start(); err != nil {
+	if err := stream.start(); err != nil {
 		return devWatchBackendStart{}, err
 	}
 	baseline, err := snapshotDevWatchRoots(ctx, roots, descend, track)
 	if err != nil {
-		stopEventStream(stream)
+		stream.stop()
 		return devWatchBackendStart{}, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -49,13 +47,17 @@ func (*fsEventsBackend) start(ctx context.Context, roots []string, descend, trac
 		defer close(done)
 		defer close(events)
 		defer close(updates)
-		defer stopEventStream(stream)
+		defer stream.stop()
 		previous := baseline
 		var retry <-chan time.Time
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-stream.overflow:
+				if retry != nil {
+					continue
+				}
 			case batch := <-stream.Events:
 				if !reconcileFileEvents(ctx, batch, paths, roots, descend, track, previous.files, events) || retry != nil {
 					continue
@@ -88,34 +90,18 @@ func (*fsEventsBackend) start(ctx context.Context, roots []string, descend, trac
 	}, nil
 }
 
-// stopEventStream drains callbacks that may already be blocked delivering a batch.
-func stopEventStream(stream *fsevents.EventStream) {
-	done := make(chan struct{})
-	go func() {
-		stream.Stop()
-		close(done)
-	}()
-	for {
-		select {
-		case <-done:
-			return
-		case <-stream.Events:
-		}
-	}
-}
-
 // reconcileFileEvents checks the final disk state because a single native event may
 // combine a remove, rename and create. Directory moves and dropped events require a full diff.
 func reconcileFileEvents(
 	ctx context.Context,
-	batch []fsevents.Event,
+	batch []nativeEvent,
 	paths, roots []string,
 	descend, track func(string) bool,
 	files map[string]devWatchFileFingerprint,
 	events chan<- devWatchRawEvent,
 ) bool {
-	const rescan = fsevents.MustScanSubDirs | fsevents.UserDropped | fsevents.KernelDropped |
-		fsevents.RootChanged | fsevents.Mount | fsevents.Unmount
+	const rescan = nativeMustScanSubDirs | nativeUserDropped | nativeKernelDropped |
+		nativeRootChanged | nativeMount | nativeUnmount
 	for _, event := range batch {
 		if event.Flags&rescan != 0 {
 			return true
@@ -127,7 +113,7 @@ func reconcileFileEvents(
 				continue
 			}
 			name := filepath.Join(roots[i], rel)
-			if event.Flags&fsevents.ItemIsDir != 0 {
+			if event.Flags&nativeItemIsDir != 0 {
 				if descend(name) {
 					return true
 				}

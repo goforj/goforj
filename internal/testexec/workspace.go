@@ -144,3 +144,11 @@ func formatShadowEvent(event execx.ShadowEvent) string {
 		return fmt.Sprintf("%s %s", console.InfoMark(), event.Command)
 	}
 }
+
+// RenderedSuite keeps service startup and every dependent test in the same helper process.
+type RenderedSuite struct {
+	Directory string
+	Silent    bool
+	Caches    GoCaches
+	Steps     []StreamingStep
+}

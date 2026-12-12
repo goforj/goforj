@@ -1,20 +1,17 @@
-package testkit
+package services
 
 import (
 	"context"
 	"fmt"
 	"io"
-	"net"
 	"strings"
 	"time"
 
 	testcontainers "github.com/testcontainers/testcontainers-go"
 	tclog "github.com/testcontainers/testcontainers-go/log"
 	"github.com/testcontainers/testcontainers-go/wait"
+	"goforj.dev/internal/testkit"
 )
-
-// Logf records formatted test diagnostics without coupling helpers to testing.T.
-type Logf func(format string, args ...any)
 
 // StartedContainer exposes a test container's reachable endpoint and lifecycle handle.
 type StartedContainer struct {
@@ -43,7 +40,7 @@ func (c *StartedContainer) Stop() {
 
 // StartTestcontainer centralizes start testcontainer behavior so callers follow the same contract.
 func StartTestcontainer(
-	logf Logf,
+	logf testkit.Logf,
 	request testcontainers.ContainerRequest,
 	portSpec string,
 	readyTimeout time.Duration,
@@ -71,7 +68,7 @@ func StartTestcontainer(
 		cancel()
 		return nil, err
 	}
-	if err := WaitForTCPReadyAddress(host, port, readyTimeout); err != nil {
+	if err := testkit.WaitForTCPReadyAddress(host, port, readyTimeout); err != nil {
 		_ = container.Terminate(context.Background())
 		cancel()
 		return nil, err
@@ -91,7 +88,7 @@ func StartTestcontainer(
 }
 
 // StartMySQLTestcontainer centralizes start my sqltestcontainer behavior so callers follow the same contract.
-func StartMySQLTestcontainer(logf Logf, testEnv map[string]string) (func(), error) {
+func StartMySQLTestcontainer(logf testkit.Logf, testEnv map[string]string) (func(), error) {
 	started, err := StartTestcontainer(
 		logf,
 		testcontainers.ContainerRequest{
@@ -134,7 +131,7 @@ func StartMySQLTestcontainer(logf Logf, testEnv map[string]string) (func(), erro
 }
 
 // StartPostgresTestcontainer centralizes start postgres testcontainer behavior so callers follow the same contract.
-func StartPostgresTestcontainer(logf Logf, testEnv map[string]string) (func(), error) {
+func StartPostgresTestcontainer(logf testkit.Logf, testEnv map[string]string) (func(), error) {
 	started, err := StartTestcontainer(
 		logf,
 		testcontainers.ContainerRequest{
@@ -165,7 +162,7 @@ func StartPostgresTestcontainer(logf Logf, testEnv map[string]string) (func(), e
 }
 
 // StartRedisTestcontainer centralizes start redis testcontainer behavior so callers follow the same contract.
-func StartRedisTestcontainer(logf Logf, testEnv map[string]string) (func(), error) {
+func StartRedisTestcontainer(logf testkit.Logf, testEnv map[string]string) (func(), error) {
 	started, err := StartTestcontainer(
 		logf,
 		testcontainers.ContainerRequest{
@@ -188,26 +185,6 @@ func StartRedisTestcontainer(logf Logf, testEnv map[string]string) (func(), erro
 		testEnv["REDIS_PORT"] = started.Port
 	}
 	return started.Stop, nil
-}
-
-// WaitForTCPReadyAddress centralizes wait for tcpready address behavior so callers follow the same contract.
-func WaitForTCPReadyAddress(host, port string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	address := net.JoinHostPort(host, port)
-	var lastErr error
-	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", address, 2*time.Second)
-		if err == nil {
-			_ = conn.Close()
-			return nil
-		}
-		lastErr = err
-		time.Sleep(500 * time.Millisecond)
-	}
-	if lastErr != nil {
-		return fmt.Errorf("tcp endpoint %s not ready: %w", address, lastErr)
-	}
-	return fmt.Errorf("tcp endpoint %s not ready", address)
 }
 
 // WaitForContainerExecSuccess centralizes wait for container exec success behavior so callers follow the same contract.

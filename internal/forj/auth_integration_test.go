@@ -18,6 +18,7 @@ import (
 
 	"goforj.dev/httpclient"
 	"goforj.dev/internal/testkit"
+	"goforj.dev/internal/testkit/services"
 	"goforj.dev/project"
 )
 
@@ -598,10 +599,10 @@ func setupRenderedAuthEnv(t *testing.T, projectDir string) {
 }
 
 // startRenderedAuthDependencies centralizes start rendered auth dependencies behavior so callers follow the same contract.
-func startRenderedAuthDependencies(t *testing.T, projectDir string) *testkit.RenderedComposeStack {
+func startRenderedAuthDependencies(t *testing.T, projectDir string) *services.RenderedComposeStack {
 	t.Helper()
 
-	stack, err := testkit.StartRenderedComposeServices(projectDir, nil)
+	stack, err := services.StartRenderedComposeServices(projectDir, nil)
 	if err != nil {
 		t.Fatalf("start rendered auth compose services: %v", err)
 	}
@@ -625,7 +626,7 @@ func startRenderedAuthDependencies(t *testing.T, projectDir string) *testkit.Ren
 }
 
 // configureRenderedAuthDatabase centralizes configure rendered auth database behavior so callers follow the same contract.
-func configureRenderedAuthDatabase(t *testing.T, projectDir, driver string, stack *testkit.RenderedComposeStack) map[string]string {
+func configureRenderedAuthDatabase(t *testing.T, projectDir, driver string, stack *services.RenderedComposeStack) map[string]string {
 	t.Helper()
 
 	authTestEnv := map[string]string{
@@ -697,10 +698,10 @@ func setRenderedAuthDatabaseEnv(t *testing.T, setEnv func(string, string), drive
 }
 
 // resetRenderedMySQLAuthDatabase centralizes reset rendered my sqlauth database behavior so callers follow the same contract.
-func resetRenderedMySQLAuthDatabase(t *testing.T, started *testkit.StartedContainer) {
+func resetRenderedMySQLAuthDatabase(t *testing.T, started *services.StartedContainer) {
 	t.Helper()
 
-	if err := testkit.WaitForContainerExecSuccess(
+	if err := services.WaitForContainerExecSuccess(
 		started.Container,
 		[]string{
 			"sh", "-lc",
@@ -713,10 +714,10 @@ func resetRenderedMySQLAuthDatabase(t *testing.T, started *testkit.StartedContai
 }
 
 // resetRenderedPostgresAuthDatabase centralizes reset rendered postgres auth database behavior so callers follow the same contract.
-func resetRenderedPostgresAuthDatabase(t *testing.T, started *testkit.StartedContainer) {
+func resetRenderedPostgresAuthDatabase(t *testing.T, started *services.StartedContainer) {
 	t.Helper()
 
-	if err := testkit.WaitForContainerExecSuccess(
+	if err := services.WaitForContainerExecSuccess(
 		started.Container,
 		[]string{
 			"sh", "-lc",

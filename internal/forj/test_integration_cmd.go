@@ -1,6 +1,7 @@
 package forj
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -15,6 +16,7 @@ import (
 	"goforj.dev/str/v3"
 
 	"goforj.dev/console"
+	"goforj.dev/internal/companion"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/testexec"
 	"goforj.dev/internal/testkit"
@@ -556,27 +558,6 @@ func renderedIntegrationSteps(tag, target string) ([]integrationStep, error) {
 	return nil, fmt.Errorf("unknown rendered integration target %q", target)
 }
 
-// runRenderedTaggedTests runs each selected generated-package test through the shared integration environment.
-func (executor integrationExecutor) runRenderedTaggedTests(dir, tag, target string, extraEnv map[string]string) error {
-	steps, err := renderedIntegrationSteps(tag, target)
-	if err != nil {
-		return err
-	}
-	for _, step := range steps {
-		step.args = append([]string{}, step.args...)
-		if executor.verbose {
-			step.args = append(step.args, "-v")
-		}
-		if !executor.silent {
-			testkit.PrintSubsection(fmt.Sprintf("%s integration tests", step.name))
-		}
-		if err := executor.runStep(dir, step, extraEnv); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // runRenderedVariant renders and tests one database-specific application workspace.
 func (cmd *TestIntegrationCmd) runRenderedVariant(executor integrationExecutor, variant, target string) error {
 	spec, ok := dbIntegrationVariantSpecs[variant]
@@ -620,19 +601,18 @@ func (cmd *TestIntegrationCmd) runRenderedVariant(executor integrationExecutor, 
 	if err := applyRenderedIntegrationEnvironment(tempDir, testEnv); err != nil {
 		return err
 	}
-	stack, err := testkit.StartRenderedComposeServices(tempDir, testkit.ConsoleLogf(executor.silent))
+	steps, err := renderedIntegrationSteps(variant, target)
 	if err != nil {
 		return err
 	}
-	defer stack.Stop()
-	if err := stack.ApplyHostEnvOverrides([]string{filepath.Join(tempDir, ".env")}); err != nil {
-		return err
+	run := testexec.RenderedSuite{Directory: tempDir, Silent: executor.silent, Caches: executor.caches}
+	for _, step := range steps {
+		if executor.verbose {
+			step.args = append(step.args, "-v")
+		}
+		run.Steps = append(run.Steps, testexec.StreamingStep{Name: step.name, Command: ensureGoTestVerbose(step.args), Environment: testEnv})
 	}
-	for key, value := range stack.EnvOverrides() {
-		testEnv[key] = value
-	}
-
-	if err := executor.runRenderedTaggedTests(tempDir, variant, target, testEnv); err != nil {
+	if err := companion.Run(context.Background(), "test", "rendered", run, os.Stdout); err != nil {
 		return err
 	}
 

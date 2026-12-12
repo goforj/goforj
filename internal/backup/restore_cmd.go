@@ -5,26 +5,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"goforj.dev/internal/backupcli"
 )
 
 // RestoreCmd restores a native backup set into its matching database drivers.
-type RestoreCmd struct {
-	PrepareTargets bool   `name:"prepare-targets" help:"Create missing selected S3 target buckets before a confirmed restore"`
-	From           string `name:"from" required:"" help:"Backup set directory"`
-	Resource       string `help:"Optional database connection name"`
-	Portable       bool   `help:"Restore a database-neutral portable archive"`
-	TargetDriver   string `help:"Target SQL driver for portable restore"`
-	DryRun         bool   `help:"Print the restore plan without changing data"`
-	Confirm        string `help:"Type restore-production to confirm destructive restore"`
-}
-
-// NewRestoreCmd creates a native backup restore command.
-func NewRestoreCmd() *RestoreCmd { return &RestoreCmd{} }
-
-// Signature defines CLI metadata for the backup restore command.
-func (*RestoreCmd) Signature() string {
-	return `name:"backup:restore" help:"Restore a native database backup"`
-}
+type RestoreCmd backupcli.RestoreCmd
 
 // Run restores the selected backup set after explicit confirmation.
 func (c *RestoreCmd) Run() error {

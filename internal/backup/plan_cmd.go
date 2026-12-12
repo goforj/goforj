@@ -3,19 +3,12 @@ package backup
 import (
 	"encoding/json"
 	"fmt"
+
+	"goforj.dev/internal/backupcli"
 )
 
 // PlanCmd prints the native backup plan for configured database connections.
-type PlanCmd struct {
-	Resource string `help:"Optional database connection name"`
-	JSON     bool   `help:"Print machine-readable JSON"`
-}
-
-// NewPlanCmd creates a backup plan command.
-func NewPlanCmd() *PlanCmd { return &PlanCmd{} }
-
-// Signature defines CLI metadata for the backup plan command.
-func (*PlanCmd) Signature() string { return `name:"backup:plan" help:"Show the database backup plan"` }
+type PlanCmd backupcli.PlanCmd
 
 // Run prints the configured native backup strategies.
 func (c *PlanCmd) Run() error {

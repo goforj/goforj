@@ -5,20 +5,12 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"goforj.dev/internal/backupcli"
 )
 
 // PruneCmd removes older completed backup sets.
-type PruneCmd struct {
-	Path   string `help:"Backup directory" default:".goforj/backups"`
-	Keep   int    `help:"Number of completed backups to retain" default:"14"`
-	DryRun bool   `help:"Print removals without deleting"`
-}
-
-// NewPruneCmd creates a backup prune command.
-func NewPruneCmd() *PruneCmd { return &PruneCmd{Path: DefaultPath()} }
-
-// Signature defines CLI metadata for the backup prune command.
-func (*PruneCmd) Signature() string { return `name:"backup:prune" help:"Prune old database backups"` }
+type PruneCmd backupcli.PruneCmd
 
 // Run prunes old backup sets according to the retention policy.
 func (c *PruneCmd) Run() error {

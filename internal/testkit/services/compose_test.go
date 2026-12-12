@@ -1,4 +1,4 @@
-package testkit
+package services
 
 import (
 	"os"
@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/testkit"
 )
 
 func TestLoadRenderedComposeInterpolatesEnvAndHostOverrides(t *testing.T) {
@@ -283,9 +285,9 @@ services:
 	if _, err := os.Stat(filepath.Join(projectDir, ".env.host")); !os.IsNotExist(err) {
 		t.Fatalf(".env.host should be removed during test prep, got err=%v", err)
 	}
-	values, err := ParseEnvFiles(filepath.Join(projectDir, ".env"))
+	values, err := testkit.ParseEnvFiles(filepath.Join(projectDir, ".env"))
 	if err != nil {
-		t.Fatalf("ParseEnvFiles(.env): %v", err)
+		t.Fatalf("testkit.ParseEnvFiles(.env): %v", err)
 	}
 	originalPorts := map[string]string{"DB_PORT": "3306", "REDIS_PORT": "6379", "RUSTFS_API_PORT": "9000"}
 	for _, key := range []string{"DB_PORT", "REDIS_PORT", "RUSTFS_API_PORT"} {
@@ -339,9 +341,9 @@ services:
 	if err := prepareRenderedComposeTestEnv(projectDir); err != nil {
 		t.Fatalf("prepareRenderedComposeTestEnv: %v", err)
 	}
-	values, err := ParseEnvFiles(filepath.Join(projectDir, ".env"))
+	values, err := testkit.ParseEnvFiles(filepath.Join(projectDir, ".env"))
 	if err != nil {
-		t.Fatalf("ParseEnvFiles(.env): %v", err)
+		t.Fatalf("testkit.ParseEnvFiles(.env): %v", err)
 	}
 	if got := values["DB_PORT"]; got == "" || got == "3306" {
 		t.Fatalf("DB_PORT should receive an allocated port, got %q", got)

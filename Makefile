@@ -10,7 +10,7 @@ help: ##@other Show this help.
 install: ##@build Build lighthouse assets and install goforj.
 	$(MAKE) dev-link-deps
 	cd $(LIGHTHOUSE_UI_DIR) && npm run build
-	go install ./cmd/forj
+	CGO_ENABLED=0 go install ./cmd/forj
 
 EVAL_RUNNER ?= /tmp/forj-eval
 
@@ -26,7 +26,7 @@ eval-runner: ##@build Build a provenance-stamped runner for paid Atlas evaluatio
 	tar -xf "$$eval_source/source.tar" -C "$$eval_source"; \
 	rm "$$eval_source/source.tar"; \
 	cd "$$eval_source"; \
-	go build -buildvcs=false -trimpath -ldflags "-X goforj.dev/version.Version=devel -X goforj.dev/version.Commit=$$eval_commit -X goforj.dev/version.BuildDirty=false" -o "$$eval_output" ./cmd/forj
+	CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags "-X goforj.dev/version.Version=devel -X goforj.dev/version.Commit=$$eval_commit -X goforj.dev/version.BuildDirty=false" -o "$$eval_output" ./cmd/forj
 
 ##@dev
 .PHONY: deps dev-link-deps dev-cli
@@ -39,7 +39,7 @@ dev-cli: ##@dev Install forj and rebuild on Go, module, and embedded file change
 	@command -v wgo >/dev/null || { echo 'Install wgo with go install github.com/bokwoon95/wgo@v0.6.3' >&2; exit 1; }
 	@$(MAKE) dev-link-deps
 	@echo 'Watching CLI sources and embedded files. Press Ctrl+C to stop.'
-	@wgo -debounce 250ms \
+	@CGO_ENABLED=0 wgo -debounce 250ms \
 		-file '\.go$$|^go\.(mod|sum)$$|^templates/' \
 		-file '^internal/atlas/eval/(coverage\.yaml|evaluations/[^/]+/(evaluation\.yaml|prompt\.md))$$' \
 		-file '^internal/scenarios/specs/.*\.yaml$$|^internal/forj/(dev_scripts/.*\.sh|testdata/modelgen/.*\.go\.tmpl)$$' \
@@ -48,4 +48,4 @@ dev-cli: ##@dev Install forj and rebuild on Go, module, and embedded file change
 		bash scripts/install-dev-cli.sh
 
 watch: ##@dev Reinstall the CLI when Go files change.
-	wgo go install ./cmd/forj
+	CGO_ENABLED=0 wgo go install ./cmd/forj

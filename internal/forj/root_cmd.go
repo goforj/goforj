@@ -7,7 +7,7 @@ import (
 	"goforj.dev/internal/atlas/eval/command"
 	"goforj.dev/internal/atlas/install"
 	"goforj.dev/internal/atlas/skills"
-	"goforj.dev/internal/backup"
+	"goforj.dev/internal/backupcli"
 	"goforj.dev/internal/bench"
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/forj/makeapp"
@@ -57,13 +57,13 @@ type RootCmd struct {
 	EnvSetCmd                 EnvSetCmd                       `cmd:""`
 	EnvCheckCmd               EnvCheckCmd                     `cmd:""`
 	RunCmd                    build.RunCmd                    `cmd:""`
-	BackupPlanCmd             backup.PlanCmd                  `cmd:""`
-	BackupListCmd             backup.ListCmd                  `cmd:""`
-	BackupCreateCmd           backup.CreateCmd                `cmd:""`
-	BackupVerifyCmd           backup.VerifyCmd                `cmd:""`
-	BackupRestoreCmd          backup.RestoreCmd               `cmd:""`
-	BackupPruneCmd            backup.PruneCmd                 `cmd:""`
-	BackupStatusCmd           backup.StatusCmd                `cmd:""`
+	BackupPlanCmd             backupcli.PlanCmd               `cmd:""`
+	BackupListCmd             backupcli.ListCmd               `cmd:""`
+	BackupCreateCmd           backupcli.CreateCmd             `cmd:""`
+	BackupVerifyCmd           backupcli.VerifyCmd             `cmd:""`
+	BackupRestoreCmd          backupcli.RestoreCmd            `cmd:""`
+	BackupPruneCmd            backupcli.PruneCmd              `cmd:""`
+	BackupStatusCmd           backupcli.StatusCmd             `cmd:""`
 }
 
 // NewRootCmd wires only native framework commands so generated app generators do not appear in forj help.

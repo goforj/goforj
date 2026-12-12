@@ -1,4 +1,4 @@
-//go:build darwin && cgo
+//go:build darwin
 
 package devwatch
 
@@ -7,8 +7,6 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
-
-	"github.com/fsnotify/fsevents"
 )
 
 // TestFSEventsRootRecovery verifies that a replaced tree keeps receiving notifications.
@@ -69,18 +67,89 @@ func TestFSEventsRescan(t *testing.T) {
 	descend := func(path string) bool { return filepath.Base(path) != "node_modules" }
 	files := make(map[string]devWatchFileFingerprint)
 	events := make(chan devWatchRawEvent, 4)
-	batch := []fsevents.Event{
-		{Path: filepath.Join(root, "node_modules"), Flags: fsevents.ItemIsDir},
-		{Path: filepath.Join(root, "other.txt"), Flags: fsevents.ItemCreated},
-		{Path: path, Flags: fsevents.ItemCreated},
-		{Path: path, Flags: fsevents.ItemModified},
+	batch := []nativeEvent{
+		{Path: filepath.Join(root, "node_modules"), Flags: nativeItemIsDir},
+		{Path: filepath.Join(root, "other.txt"), Flags: nativeItemCreated},
+		{Path: path, Flags: nativeItemCreated},
+		{Path: path, Flags: nativeItemModified},
 	}
 	if reconcileFileEvents(t.Context(), batch, roots, roots, descend, track, files, events) || len(events) != 1 || (<-events).op != OpCreate {
 		t.Fatal("ordinary writes must emit only the new file without requesting a scan")
 	}
-	for _, flag := range []fsevents.EventFlags{fsevents.UserDropped, fsevents.KernelDropped, fsevents.MustScanSubDirs, fsevents.RootChanged, fsevents.ItemIsDir} {
-		if !reconcileFileEvents(t.Context(), []fsevents.Event{{Path: root, Flags: flag}}, roots, roots, descend, track, files, events) {
+	for _, flag := range []nativeEventFlags{nativeUserDropped, nativeKernelDropped, nativeMustScanSubDirs, nativeRootChanged, nativeItemIsDir} {
+		if !reconcileFileEvents(t.Context(), []nativeEvent{{Path: root, Flags: flag}}, roots, roots, descend, track, files, events) {
 			t.Errorf("flag %v requires a scan", flag)
 		}
+	}
+}
+
+// TestNativeCallbackOwnership protects against retaining reused system memory or blocking shutdown.
+func TestNativeCallbackOwnership(t *testing.T) {
+	s := nativeEventStream{id: streamIDs.Add(1), Events: make(chan []nativeEvent, 1), overflow: make(chan struct{}, 1)}
+	activeStreams.Store(s.id, &s)
+	defer activeStreams.Delete(s.id)
+	bytes := []byte("a.go\x00")
+	path := &bytes[0]
+	flag := nativeEventFlags(nativeItemCreated)
+	deliverNativeEvents(0, s.id, 1, &path, &flag, 0)
+	bytes[0] = 'b'
+	flag = nativeItemModified
+	deliverNativeEvents(0, s.id, 1, &path, &flag, 0)
+	deliverNativeEvents(0, s.id, 1, &path, &flag, 0)
+	if len(s.overflow) != 1 {
+		t.Fatal("lost events must request a rescan")
+	}
+	if got := (<-s.Events)[0]; got.Path != "a.go" || got.Flags != nativeItemCreated {
+		t.Fatalf("borrowed native storage: %+v", got)
+	}
+	activeStreams.Delete(s.id)
+	deliverNativeEvents(0, s.id, 1, nil, nil, 0)
+}
+
+// TestNativeSubscribeCleanup checks ownership for each failed native allocation.
+func TestNativeSubscribeCleanup(t *testing.T) {
+	for stage, want := range []int{0, 0, 1, 2, 3, 5} {
+		t.Run(string(rune('0'+stage)), func(t *testing.T) {
+			released := 0
+			free := func(uintptr) { released++ }
+			api := coreServices{
+				stringCreate: func(uintptr, string, uint32) uintptr {
+					if stage == 1 {
+						return 0
+					}
+					return 1
+				},
+				arrayCreate: func(uintptr, *uintptr, int, uintptr) uintptr {
+					if stage == 2 {
+						return 0
+					}
+					return 2
+				},
+				create: func(uintptr, uintptr, *[5]uintptr, uintptr, uint64, float64, uint32) uintptr {
+					if stage == 3 {
+						return 0
+					}
+					return 3
+				},
+				queue: func(string, uintptr) uintptr {
+					if stage == 4 {
+						return 0
+					}
+					return 4
+				},
+				setQueue: func(uintptr, uintptr) {}, start: func(uintptr) bool { return false },
+				release: free, free: free, drop: free, invalidate: free,
+			}
+			var s nativeEventStream
+			if stage != 0 {
+				s.Paths = []string{"/tmp"}
+			}
+			if err := s.subscribe(&api); err == nil {
+				t.Fatal("expected startup failure")
+			}
+			if _, ok := activeStreams.Load(s.id); ok || released != want {
+				t.Fatalf("registered=%v cleanup=%d, want %d", ok, released, want)
+			}
+		})
 	}
 }
