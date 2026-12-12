@@ -129,7 +129,7 @@ func TestAppResourceOwnershipPreservesCompilingCaller(t *testing.T) {
 		t.Skip("compiles a generated owner fixture")
 	}
 	root, _ := appResourcePreflightFixture(t)
-	writePrimitiveRendererFile(t, "go.mod", "module example.com/ownership\n\ngo 1.26.0\n\nrequire (\n goforj.dev/cache v0.7.0\n goforj.dev/cache/cachecore v0.7.0\n goforj.dev/env/v2 v2.7.0\n goforj.dev/str/v3 v3.1.0\n)\n")
+	writePrimitiveRendererFile(t, "go.mod", "module example.com/ownership\n\ngo 1.26.0\n\nrequire (\n goforj.dev/cache v0.7.0\n goforj.dev/cache/cachecore v0.7.0\n goforj.dev/env/v2 v2.8.0\n goforj.dev/str/v3 v3.1.0\n)\n")
 	writePrimitiveRendererFile(t, "internal/owner/service.go", "package owner\nimport (\n \"example.com/ownership/internal/resources/caches\"\n \"goforj.dev/cache\"\n)\ntype Service struct { Caches *caches.Manager }\nfunc (s *Service) Cache() *cache.Cache { return s.Caches.Feature() }\n")
 	if err := unitProjectRenderer(t).Render(ComponentRenderInput{renderAll: true}); err != nil {
 		t.Fatal(err)
