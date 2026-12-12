@@ -1,6 +1,7 @@
 package forj
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -58,6 +59,8 @@ type devBubbleModel struct {
 	tools             []devToolLink
 	commands          []devAppCommandOption
 	commandError      string
+	commandLoad       context.Context
+	cancelCommandLoad context.CancelFunc
 	footerLine        string
 	statusLine        string
 	lifecycleActive   bool
@@ -113,8 +116,6 @@ type devRefreshEnvMsg struct {
 	dbQuery       bool
 	appDebug      string
 	tools         []devToolLink
-	commands      []devAppCommandOption
-	commandError  string
 }
 type devQuitMsg struct{}
 
@@ -246,8 +247,6 @@ type devBubbleRuntimeState struct {
 	dbQuery       bool
 	appDebug      string
 	tools         []devToolLink
-	commands      []devAppCommandOption
-	commandError  string
 	footerLine    string
 }
 
@@ -259,8 +258,6 @@ func newDevBubbleWriter(config *project.Config, requestRestart func(), requestRe
 		footerLine:     state.footerLine,
 		footerEnabled:  true,
 		tools:          state.tools,
-		commands:       state.commands,
-		commandError:   state.commandError,
 		apiURL:         state.apiURL,
 		lighthouseURL:  state.lighthouseURL,
 		dbQuery:        state.dbQuery,
@@ -672,8 +669,6 @@ func (w *devBubbleWriter) RefreshEnv(config *project.Config) {
 		dbQuery:       state.dbQuery,
 		appDebug:      state.appDebug,
 		tools:         state.tools,
-		commands:      state.commands,
-		commandError:  state.commandError,
 	})
 }
 
@@ -683,15 +678,12 @@ func loadDevBubbleRuntimeState(config *project.Config) devBubbleRuntimeState {
 	lighthouseURL := resolveLighthouseUIURL(nil)
 	dbQuery, appDebug := loadDevRuntimeSettings()
 	tools := collectDevToolLinks(config, nil)
-	commands, commandError := loadDevAppCommands()
 	return devBubbleRuntimeState{
 		apiURL:        apiURL,
 		lighthouseURL: lighthouseURL,
 		dbQuery:       dbQuery,
 		appDebug:      appDebug,
 		tools:         tools,
-		commands:      commands,
-		commandError:  commandError,
 		footerLine:    buildDevFooterLineWithState(apiURL, lighthouseURL, dbQuery, appDebug),
 	}
 }
@@ -746,14 +738,24 @@ func (m devBubbleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if len(msg.tools) > 0 {
 			m.tools = msg.tools
 		}
-		m.commands = msg.commands
-		m.commandError = msg.commandError
+		m.resetCommandPalette()
 		m.footerLine = buildDevFooterLineWithStateAtWidth(msg.apiURL, msg.lighthouseURL, msg.dbQuery, msg.appDebug, m.width)
 		m.invalidateVisibleTranscriptCache()
+		if m.commandVisible {
+			return m, m.discoverCommands()
+		}
+	case devCommandsLoaded:
+		if msg.request == m.commandLoad {
+			m.cancelCommandLoad()
+			m.commandLoad, m.cancelCommandLoad = nil, nil
+			m.commands, m.commandError = msg.commands, msg.err
+		}
 	case devQuitMsg:
+		m.resetCommandPalette()
 		return m, tea.Quit
 	case tea.KeyPressMsg:
 		if msg.String() == "ctrl+c" {
+			m.resetCommandPalette()
 			return m, devForwardInterruptCmd()
 		}
 		helpVisible := m.helpVisible
@@ -811,6 +813,9 @@ func (m devBubbleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			switch msg.String() {
 			case "esc", "x":
 				m.commandVisible = false
+				if m.commandLoad != nil {
+					m.resetCommandPalette()
+				}
 				m.commandArgs = ""
 				m.commandArgsFocus = false
 				m.commandJump = ""
@@ -886,7 +891,10 @@ func (m devBubbleModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.commandVisible = !m.commandVisible
 			m.commandArgsFocus = false
-			if m.commandVisible && m.commandIndex >= len(m.commands) {
+			if len(m.commands) == 0 {
+				return m, m.discoverCommands()
+			}
+			if m.commandIndex >= len(m.commands) {
 				m.commandIndex = 0
 			}
 		case "up", "k":

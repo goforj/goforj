@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -12,8 +11,6 @@ import (
 	"sync"
 	"time"
 	"unicode"
-
-	"goforj.dev/project"
 )
 
 const devStartupProgressCapability = "dev-startup-progress.v1"
@@ -72,13 +69,6 @@ func openDevStartupProgress(path, session string) (*devStartupProgress, error) {
 		return nil, errors.New("startup progress file changed during admission")
 	}
 	return &devStartupProgress{file: file, session: session}, nil
-}
-
-// runDevInitialSPABuildsWithProgress observes the frontend phase without altering subprocess output ownership.
-func runDevInitialSPABuildsWithProgress(config *project.Config, stdout, stderr io.Writer, progress *devStartupProgress) (built bool, resultErr error) {
-	finish := progress.phase("frontend.build", "Build frontend")
-	defer func() { finish(resultErr == nil) }()
-	return runDevInitialSPABuilds(config, stdout, stderr)
 }
 
 // validDevProgressSession excludes whitespace, paths, and unbounded correlation values.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -1163,5 +1164,67 @@ func TestWrapDevTranscriptLineKeepsVisibleWidthBoundedWithColoredValues(t *testi
 		if got := charmansi.StringWidth(stripANSI(wrapped)); got > 72 {
 			t.Fatalf("expected colored wrapped line to stay within visible width, got %d for %q", got, stripANSI(wrapped))
 		}
+	}
+}
+
+// TestDevCommandDiscoveryIsLazy checks the palette boundary with an executable App.
+func TestDevCommandDiscoveryIsLazy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell executable fixture")
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_APP", "app")
+	if err := os.Mkdir("bin", 0755); err != nil {
+		t.Fatal(err)
+	}
+	script := `#!/bin/sh
+echo "$*" >> probes
+if test "$1" = "--help"; then
+ echo "  migrate      Run migrations"
+else
+ echo "  --dry-run    Preview changes"
+fi
+`
+	if err := os.WriteFile(activeDevAppBinaryPath(), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	loadDevBubbleRuntimeState(&project.Config{})
+	next, cmd := devBubbleModel{}.Update(devRefreshEnvMsg{})
+	if cmd != nil {
+		t.Fatal("hidden palette scheduled discovery")
+	}
+	open := tea.KeyPressMsg{Code: 'x', Text: "x"}
+	next, cmd = next.Update(open)
+	if cmd == nil {
+		t.Fatal("opening the palette did not schedule discovery")
+	}
+	if _, err := os.Stat("probes"); !os.IsNotExist(err) {
+		t.Fatal("help ran synchronously")
+	}
+	next, _ = next.Update(cmd())
+	got := next.(devBubbleModel)
+	if len(got.commands) != 1 || !got.selectedCommandAcceptsArgs() {
+		t.Fatalf("missing command flags: %+v", got.commands)
+	}
+	next, _ = next.Update(open)
+	next, cmd = next.Update(open)
+	if cmd != nil {
+		t.Fatal("cached commands rescanned")
+	}
+	if data, err := os.ReadFile("probes"); err != nil || string(data) != "--help\nmigrate --help\n" {
+		t.Fatalf("unexpected help calls %q: %v", data, err)
+	}
+	next, cmd = next.Update(devRefreshEnvMsg{})
+	if cmd == nil {
+		t.Fatal("visible palette retained old App commands")
+	}
+	request := next.(devBubbleModel).commandLoad
+	next, _ = next.Update(open)
+	if request.Err() == nil {
+		t.Fatal("closed palette left discovery running")
+	}
+	next, _ = next.Update(devCommandsLoaded{request: request, commands: got.commands})
+	if len(next.(devBubbleModel).commands) != 0 {
+		t.Fatal("accepted a stale command list")
 	}
 }

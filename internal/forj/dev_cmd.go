@@ -340,10 +340,7 @@ func runDevInitialLifecycle(ctx context.Context, config *project.Config, outWrit
 	plan := planDevInitialTasks(config)
 	if plan.fastPath {
 		preparation := newDevDatabasePreparation(ctx, config)
-		if err := runDevPreTasks(preparation, plan.preBuild, outWriter, errWriter, progress); err != nil {
-			return err
-		}
-		if _, err := runDevInitialSPABuildsWithProgress(config, outWriter, errWriter, progress); err != nil {
+		if err := prepareDevAssets(preparation, plan.preBuild, outWriter, errWriter, progress); err != nil {
 			return err
 		}
 		if err := runDevPhaseOutput(devAppPhaseLabel(config, "Preparing"), outWriter, errWriter, func(phaseOut io.Writer, phaseErr io.Writer) error {
@@ -378,7 +375,7 @@ func runDevInitialLifecycle(ctx context.Context, config *project.Config, outWrit
 	if err != nil {
 		return err
 	}
-	spaBuilt, err := runDevInitialSPABuildsWithProgress(config, outWriter, errWriter, progress)
+	spaBuilt, err := runDevInitialSPABuilds(config, outWriter, errWriter, progress, "")
 	if err != nil {
 		return err
 	}
@@ -1884,7 +1881,7 @@ func runDevWatcherReconciliation(ctx context.Context, config *project.Config, ou
 			return result, fmt.Errorf("install frontend dependencies: %w", err)
 		}
 	}
-	if _, err := runDevInitialSPABuilds(config, outWriter, errWriter); err != nil {
+	if _, err := runDevInitialSPABuilds(config, outWriter, errWriter, nil, ""); err != nil {
 		return result, err
 	}
 	buildStartedAt := time.Now()
@@ -1964,12 +1961,13 @@ func runDevInitialBuild(config *project.Config, outWriter io.Writer, errWriter i
 }
 
 // runDevInitialSPABuilds publishes frontend assets after dependency setup and before the runtime-owning rebuild.
-func runDevInitialSPABuilds(config *project.Config, outWriter io.Writer, errWriter io.Writer) (bool, error) {
+func runDevInitialSPABuilds(config *project.Config, outWriter, errWriter io.Writer, progress *devStartupProgress, devKey string) (built bool, resultErr error) {
+	finish := progress.phase("frontend.build", "Build frontend")
+	defer func() { finish(resultErr == nil) }()
 	watchers, err := compileStructuredDevApps(config)
 	if err != nil {
 		return false, err
 	}
-	built := false
 	compactLifecycle := suppressDevLifecycleOrchestration(outWriter)
 	startedAt := time.Now()
 	for _, watcher := range watchers {
@@ -1981,7 +1979,7 @@ func runDevInitialSPABuilds(config *project.Config, outWriter io.Writer, errWrit
 			if err := runDevSPABuildWithLoader(outWriter, errWriter, heading, watcher); err != nil {
 				return false, fmt.Errorf("initial SPA build %q failed: %w", watcher.Name, err)
 			}
-			recordDevSPABuild(".", watcher)
+			recordDevSPABuild(".", watcher, devKey)
 			built = true
 			continue
 		}
@@ -1998,7 +1996,7 @@ func runDevInitialSPABuilds(config *project.Config, outWriter io.Writer, errWrit
 		}); err != nil {
 			return false, fmt.Errorf("initial SPA build %q failed: %w", watcher.Name, err)
 		}
-		recordDevSPABuild(".", watcher)
+		recordDevSPABuild(".", watcher, devKey)
 		built = true
 	}
 	if built && compactLifecycle {

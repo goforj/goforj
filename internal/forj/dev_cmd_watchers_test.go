@@ -2347,7 +2347,7 @@ func main() { _, _ = frontend.ReadFile("frontend/dist/index.html") }
 			},
 		},
 	}}}
-	if _, err := runDevInitialSPABuilds(config, io.Discard, io.Discard); err != nil {
+	if _, err := runDevInitialSPABuilds(config, io.Discard, io.Discard, nil, ""); err != nil {
 		t.Fatalf("build fresh SPA: %v", err)
 	}
 
