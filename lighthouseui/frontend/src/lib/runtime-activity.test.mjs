@@ -48,11 +48,14 @@ test("paused schedules stay out of the next runs list", () => {
   const sample = summarizeSchedules([
     { id: "a", next_run: start },
     { id: "b", paused: true, next_run: start },
+    { id: "missing", next: "-" },
+    { id: "legacy", next: "now" },
+    { id: "zero", next_run: "0001-01-01T00:00:00Z" },
   ]);
   assert.equal(sample.paused, 1);
   assert.deepEqual(
     sample.upcoming.map((x) => x.id),
-    ["a"],
+    ["legacy", "a"],
   );
   assert.equal(nextRun(start, now), "In 31s");
   assert.equal(nextRun("0001-01-01T00:00:00Z", now), "Not reported");

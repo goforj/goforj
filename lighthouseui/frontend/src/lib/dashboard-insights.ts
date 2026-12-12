@@ -113,7 +113,8 @@ const parseRelativeDurationMs = (value: string) => {
 };
 
 const parseScheduleTime = (schedule: Pick<ScheduleEntryLike, "next" | "next_run">) => {
-  const value = schedule.next || schedule.next_run || "";
+  const value = schedule.next_run || schedule.next || "";
+  if (value === "now") return Date.now();
   const relativeMs = parseRelativeDurationMs(value);
   if (relativeMs !== null) {
     return Date.now() + relativeMs;
@@ -129,17 +130,13 @@ const parseScheduleTime = (schedule: Pick<ScheduleEntryLike, "next" | "next_run"
 export const summarizeSchedules = (schedules: ScheduleEntryLike[]) => {
   const upcoming = schedules.filter(schedule => !schedule.paused && !schedule.next_run?.startsWith("0001-"))
     .map((schedule) => ({ schedule, parsed: parseScheduleTime(schedule) }))
-    .sort((a, b) => {
-      if (a.parsed === null && b.parsed === null) return 0;
-      if (a.parsed === null) return 1;
-      if (b.parsed === null) return -1;
-      return a.parsed - b.parsed;
-    })
+    .filter((entry) => entry.parsed !== null)
+    .sort((a, b) => a.parsed! - b.parsed!)
     .slice(0, 5)
-    .map(({ schedule }) => ({
+    .map(({ schedule, parsed }) => ({
       id: schedule.id,
       name: String(schedule.name || "Unnamed schedule").trim() || "Unnamed schedule",
-      next: schedule.next || schedule.next_run || "Run time unavailable",
+      next: schedule.next && schedule.next !== "-" ? schedule.next : new Date(parsed!).toLocaleString(),
     }));
 
   let paused = 0;
