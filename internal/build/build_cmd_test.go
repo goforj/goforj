@@ -1043,3 +1043,20 @@ func requireBuildArgs(t *testing.T, command *Cmd) []string {
 	}
 	return args
 }
+
+// TestDevBuildParallelism ensures developer overrides and smaller machines retain Go's defaults.
+func TestDevBuildParallelism(t *testing.T) {
+	t.Setenv("GOMAXPROCS", "")
+	t.Setenv("FORJ_COMMAND_ORIGIN", "")
+	if limitDevBuildParallelism(16) {
+		t.Fatal("ordinary builds must use Go defaults")
+	}
+	t.Setenv("FORJ_COMMAND_ORIGIN", "dev_command")
+	if !limitDevBuildParallelism(16) || limitDevBuildParallelism(4) {
+		t.Fatal("unexpected development CPU limit")
+	}
+	t.Setenv("GOMAXPROCS", "12")
+	if limitDevBuildParallelism(16) {
+		t.Fatal("overrode an explicit developer setting")
+	}
+}

@@ -26,21 +26,15 @@ func TestDevMySQLClientCompatibility(t *testing.T) {
 		{name: "missing-client", password: "root", user: "app", environment: []string{"MYSQL_ROOT_PASSWORD=root", "MYSQL_USER=app"}, diagnostic: "Neither mariadb nor mysql client is available"},
 		{name: "missing-password", clients: "mysql", environment: []string{"MYSQL_USER=app"}, diagnostic: "Set MARIADB_ROOT_PASSWORD or MYSQL_ROOT_PASSWORD"},
 	} {
-		for _, preparation := range []bool{false, true} {
-			name := test.name + "/readiness"
-			script := devMySQLReadinessScript
-			if preparation {
-				name = test.name + "/preparation"
-				script = devMySQLPreparationScript
-			}
-			t.Run(name, func(t *testing.T) {
-				client := `record_client() {
+		script := devMySQLPreparationScript
+		t.Run(test.name, func(t *testing.T) {
+			client := `record_client() {
     [ "$MYSQL_PWD" = "$EXPECTED_PASSWORD" ] || return 91
     [ "$1" = --protocol=socket ] || return 92
     for argument in "$@"; do
         case "$argument" in -p*|--password*) return 93 ;; esac
     done
-    if [ "$CLIENT_OPERATION" = readiness ]; then
+    if [ "$#" = 7 ]; then
         [ "$#" = 7 ] && [ "$7" = 'SELECT @@skip_networking' ] || return 94
         printf '%s\n' 0
     else
@@ -49,49 +43,43 @@ func TestDevMySQLClientCompatibility(t *testing.T) {
     fi
 }
 `
-				for _, executable := range strings.Fields(test.clients) {
-					// When both names exist, the MariaDB client must take precedence.
-					if executable == "mysql" && strings.Contains(test.clients, "mariadb") {
-						client += "mysql() { return 95; }\n"
-					} else {
-						client += executable + "() { record_client \"$@\"; }\n"
-					}
+			for _, executable := range strings.Fields(test.clients) {
+				// When both names exist, the MariaDB client must take precedence.
+				if executable == "mysql" && strings.Contains(test.clients, "mariadb") {
+					client += "mysql() { return 95; }\n"
+				} else {
+					client += executable + "() { record_client \"$@\"; }\n"
 				}
-				operation := "readiness"
-				if preparation {
-					operation = "preparation"
-				}
-				// An isolated PATH prevents an installed host client from hiding a missing fixture client.
-				environment := append([]string{"PATH=" + t.TempDir(), "EXPECTED_PASSWORD=" + test.password, "CLIENT_OPERATION=" + operation}, test.environment...)
-				output, err := process.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
-					command := exec.CommandContext(t.Context(), shell, "-c", client+script, "mysql-compatibility", "billing", "db")
-					command.Env = environment
-					return command
-				})
-				if test.diagnostic != "" {
-					if err == nil || !strings.Contains(string(output), test.diagnostic) {
-						t.Fatalf("error=%v output=%s, want %s", err, output, test.diagnostic)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatalf("error=%v output=%s", err, output)
-				}
-				if preparation {
-					for _, database := range []string{"billing", "db"} {
-						if !strings.Contains(string(output), "GRANT ALL PRIVILEGES ON `"+database+"`.* TO '"+test.user+"'@'%';") {
-							t.Fatalf("database grant missing or used wrong environment: %s", output)
-						}
-					}
-					if strings.Count(string(output), "--protocol=socket") != 1 {
-						t.Fatalf("expected one provisioning connection: %s", output)
-					}
-					if strings.Count(string(output), "FLUSH PRIVILEGES;") != 1 {
-						t.Fatalf("expected one privilege flush: %s", output)
-					}
-				}
+			}
+			// An isolated PATH prevents an installed host client from hiding a missing fixture client.
+			environment := append([]string{"PATH=" + t.TempDir(), "EXPECTED_PASSWORD=" + test.password}, test.environment...)
+			output, err := process.CombinedOutputWithWindowsStartupRetry(t, func() *exec.Cmd {
+				command := exec.CommandContext(t.Context(), shell, "-c", client+script, "mysql-compatibility", "billing", "db")
+				command.Env = environment
+				return command
 			})
-		}
+			if test.diagnostic != "" {
+				if err == nil || !strings.Contains(string(output), test.diagnostic) {
+					t.Fatalf("error=%v output=%s, want %s", err, output, test.diagnostic)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("error=%v output=%s", err, output)
+			}
+
+			for _, database := range []string{"billing", "db"} {
+				if !strings.Contains(string(output), "GRANT ALL PRIVILEGES ON `"+database+"`.* TO '"+test.user+"'@'%';") {
+					t.Fatalf("database grant missing or used wrong environment: %s", output)
+				}
+			}
+			if strings.Count(string(output), "--protocol=socket") != 1 {
+				t.Fatalf("expected one provisioning connection: %s", output)
+			}
+			if strings.Count(string(output), "FLUSH PRIVILEGES;") != 1 {
+				t.Fatalf("expected one privilege flush: %s", output)
+			}
+		})
 	}
 }
 

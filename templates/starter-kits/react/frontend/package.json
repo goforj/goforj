@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "typecheck": "tsc -b",
+    "build-only": "vite build",
     "test:lucide": "node --test test/lucide-react.test.mjs",
     "preview": "vite preview"
   },

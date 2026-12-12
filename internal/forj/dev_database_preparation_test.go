@@ -30,12 +30,8 @@ func TestDevDatabasePreparationUsesNativeArguments(t *testing.T) {
 				if _, ok := ctx.Deadline(); !ok {
 					t.Fatal("command has no bounded context")
 				}
-				if calls == 1 {
-					if driver == "mysql" {
-						if !reflect.DeepEqual(args, []string{"sh", "-s"}) || input != devMySQLReadinessScript {
-							t.Fatalf("MySQL readiness did not use its fixed stdin script: %q", args)
-						}
-					} else if input != "" || args[0] == "sh" {
+				if calls == 1 && driver == "postgres" {
+					if input != "" || args[0] == "sh" {
 						t.Fatalf("Postgres probe uses shell/input: %q %q", args, input)
 					}
 				} else {
@@ -55,8 +51,8 @@ func TestDevDatabasePreparationUsesNativeArguments(t *testing.T) {
 			if _, err := prepareDevDatabase(t.Context(), driver, []string{"billing", "db"}, run); err != nil {
 				t.Fatal(err)
 			}
-			if calls != 2 {
-				t.Fatalf("calls=%d, want one probe and one preparation", calls)
+			if calls != map[string]int{"mysql": 1, "postgres": 2}[driver] {
+				t.Fatalf("unexpected database exec count: %d", calls)
 			}
 		})
 	}
@@ -72,7 +68,7 @@ func TestDevDatabaseReadinessRetriesThenSucceeds(t *testing.T) {
 		}
 		return execx.Result{}, nil
 	}
-	if err := waitDevDatabase(t.Context(), "mysql", nil, "", run); err != nil {
+	if _, err := waitDevDatabase(t.Context(), "postgres", nil, "", run); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 2 {
@@ -88,7 +84,7 @@ func TestDevDatabasePreparationReportsFailures(t *testing.T) {
 		calls := 0
 		run := func(context.Context, string, []string, string) (execx.Result, error) {
 			calls++
-			return execx.Result{ExitCode: 1, Stderr: "socket unavailable"}, nil
+			return execx.Result{ExitCode: 75, Stderr: "socket unavailable"}, nil
 		}
 		_, err := prepareDevDatabase(ctx, "mysql", []string{"db"}, run)
 		if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "wait for mysql database") {
@@ -100,7 +96,7 @@ func TestDevDatabasePreparationReportsFailures(t *testing.T) {
 		defer cancel()
 		run := func(context.Context, string, []string, string) (execx.Result, error) {
 			cancel()
-			return execx.Result{ExitCode: 1, Stderr: "socket unavailable"}, nil
+			return execx.Result{ExitCode: 75, Stderr: "socket unavailable"}, nil
 		}
 		_, err := prepareDevDatabase(ctx, "mysql", []string{"db"}, run)
 		if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "socket unavailable") {
@@ -125,29 +121,36 @@ func TestDevDatabasePreparationReportsFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	for _, mode := range []string{"sql exit", "sql launch", "sql cancellation"} {
-		t.Run(mode, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(t.Context())
-			defer cancel()
-			failure := errors.New("SQL transport failed")
-			run := func(_ context.Context, _ string, _ []string, input string) (execx.Result, error) {
-				if input == devMySQLReadinessScript {
-					return execx.Result{}, nil
+	for _, driver := range []string{"mysql", "postgres"} {
+		for _, mode := range []string{"sql exit", "sql launch", "sql cancellation"} {
+			t.Run(driver+"/"+mode, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				failure := errors.New("SQL transport failed")
+				ran := false
+				run := func(_ context.Context, _ string, _ []string, input string) (execx.Result, error) {
+					if input == "" {
+						return execx.Result{}, nil
+					}
+					if ran {
+						t.Fatal("failed SQL was retried")
+					}
+					ran = true
+					if mode == "sql cancellation" {
+						cancel()
+						return execx.Result{}, ctx.Err()
+					}
+					if mode == "sql launch" {
+						return execx.Result{}, failure
+					}
+					return execx.Result{ExitCode: 9, Stderr: "authentication rejected"}, nil
 				}
-				if mode == "sql cancellation" {
-					cancel()
-					return execx.Result{}, ctx.Err()
+				_, err := prepareDevDatabase(ctx, driver, []string{"db"}, run)
+				if err == nil || mode == "sql exit" && !strings.Contains(err.Error(), "authentication rejected") || mode == "sql launch" && !errors.Is(err, failure) || mode == "sql cancellation" && !errors.Is(err, context.Canceled) {
+					t.Fatalf("error=%v", err)
 				}
-				if mode == "sql launch" {
-					return execx.Result{}, failure
-				}
-				return execx.Result{ExitCode: 9, Stderr: "authentication rejected"}, nil
-			}
-			_, err := prepareDevDatabase(ctx, "mysql", []string{"db"}, run)
-			if err == nil || mode == "sql exit" && !strings.Contains(err.Error(), "authentication rejected") || mode == "sql launch" && !errors.Is(err, failure) || mode == "sql cancellation" && !errors.Is(err, context.Canceled) {
-				t.Fatalf("error=%v", err)
-			}
-		})
+			})
+		}
 	}
 	t.Run("unsupported driver", func(t *testing.T) {
 		_, err := prepareDevDatabase(t.Context(), "other", nil, nil)
@@ -182,7 +185,7 @@ func TestDevDatabasePreparationIndependentFromMigrations(t *testing.T) {
 	if err := runDevAppSetup(preparation, &output, &output); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 || !preparation.prepared["mysql"] || strings.Count(output.String(), "Databases") != 1 {
+	if calls != 1 || !preparation.prepared["mysql"] || strings.Count(output.String(), "Databases") != 1 {
 		t.Fatalf("calls=%d output=%s", calls, &output)
 	}
 }
@@ -227,7 +230,7 @@ func TestDevDatabaseScriptsAuthenticateAndFailFast(t *testing.T) {
     done
     return 0
 }
-mariadb() { record_database_client "$@"; }
+mariadb() { if [ "$#" = 7 ]; then echo 0; else record_database_client "$@"; fi; }
 psql() { record_database_client "$@"; }
 `
 				script := devMySQLPreparationScript
@@ -289,7 +292,7 @@ func TestDevDatabasePreparationWithoutLegacyHook(t *testing.T) {
 	if err := runDevAppSetup(preparation, io.Discard, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 2 {
+	if calls != 1 {
 		t.Fatalf("calls=%d, want readiness and preparation without migrations", calls)
 	}
 }
@@ -457,18 +460,18 @@ func TestDevMySQLReadinessAuthenticatesAndRejectsInitialization(t *testing.T) {
 	}
 	for _, mode := range []string{"authentication", "temporary", "ready", "unexpected"} {
 		t.Run(mode, func(t *testing.T) {
-			result, err := runDevMySQLReadinessFixture(t.Context(), shell, mode, devMySQLReadinessScript)
+			result, err := runDevMySQLReadinessFixture(t.Context(), shell, mode, devMySQLPreparationScript)
 			if err != nil {
 				t.Fatal(err)
 			}
 			if mode == "ready" {
-				if !result.OK() {
+				if !result.OK() || strings.TrimSpace(result.Stdout) != "provisioned" {
 					t.Fatalf("authenticated permanent server rejected: %s", result.Stderr)
 				}
 				return
 			}
-			if result.OK() {
-				t.Fatalf("%s server admitted", mode)
+			if result.ExitCode != 75 || result.Stdout != "" {
+				t.Fatalf("%s server admitted or failed to signal retry: %+v", mode, result)
 			}
 			if mode == "authentication" && !strings.Contains(result.Stderr, "authentication rejected") {
 				t.Fatalf("authentication diagnostic lost: %s", result.Stderr)
@@ -481,6 +484,7 @@ func TestDevMySQLReadinessAuthenticatesAndRejectsInitialization(t *testing.T) {
 func runDevMySQLReadinessFixture(ctx context.Context, shell, mode, script string) (execx.Result, error) {
 	client := `mariadb() {
     [ "$MYSQL_PWD" = "$MARIADB_ROOT_PASSWORD" ] || return 91
+    if [ "$#" = 2 ]; then echo provisioned; return 0; fi
     [ "$#" = 7 ] || return 92
     [ "$1" = --protocol=socket ] || return 93
     [ "$2" = --connect-timeout=1 ] || return 94
@@ -498,7 +502,7 @@ func runDevMySQLReadinessFixture(ctx context.Context, shell, mode, script string
 }
 `
 	command := exec.CommandContext(ctx, shell, "-c", client+script)
-	command.Env = append(os.Environ(), "DATABASE_TEST_MODE="+mode, "MARIADB_ROOT_PASSWORD=fake-readiness-password")
+	command.Env = append(os.Environ(), "DATABASE_TEST_MODE="+mode, "MARIADB_ROOT_PASSWORD=fake-readiness-password", "MARIADB_USER=app")
 	var stdout, stderr bytes.Buffer
 	command.Stdout, command.Stderr = &stdout, &stderr
 	err := command.Run()
@@ -513,32 +517,17 @@ func runDevMySQLReadinessFixture(ctx context.Context, shell, mode, script string
 
 // TestDevMySQLPreparationWaitsForAuthenticatedPermanentServer proves readiness failures cannot run provisioning early or twice.
 func TestDevMySQLPreparationWaitsForAuthenticatedPermanentServer(t *testing.T) {
-	probes, provisions := 0, 0
+	calls := 0
 	run := func(_ context.Context, _ string, _ []string, input string) (execx.Result, error) {
-		if input == devMySQLReadinessScript {
-			probes++
-			switch probes {
-			case 1:
-				return execx.Result{ExitCode: 9, Stderr: "authentication rejected"}, nil
-			case 2:
-				return execx.Result{ExitCode: 1, Stderr: "temporary initialization server"}, nil
-			case 3:
-				return execx.Result{}, nil
-			default:
-				t.Fatal("readiness continued after the authenticated permanent server became available")
-			}
+		calls++
+		if calls == 1 {
+			return execx.Result{ExitCode: 75}, nil
 		}
-		provisions++
-		if probes != 3 || input != devMySQLPreparationScript {
-			t.Fatalf("provisioning preceded authenticated readiness: probes=%d", probes)
-		}
-		return execx.Result{}, nil
+		return execx.Result{Stdout: "prepared"}, nil
 	}
-	if _, err := prepareDevDatabase(t.Context(), "mysql", []string{"db"}, run); err != nil {
-		t.Fatal(err)
-	}
-	if probes != 3 || provisions != 1 {
-		t.Fatalf("probes=%d provisions=%d", probes, provisions)
+	result, err := prepareDevDatabase(t.Context(), "mysql", []string{"db"}, run)
+	if err != nil || calls != 2 || result.Stdout != "prepared" {
+		t.Fatalf("calls=%d result=%v error=%v", calls, result, err)
 	}
 }
 
@@ -549,7 +538,7 @@ func TestDevMySQLPreparationCancellationDuringAuthentication(t *testing.T) {
 	calls := 0
 	_, err := prepareDevDatabase(ctx, "mysql", []string{"db"}, func(_ context.Context, _ string, _ []string, input string) (execx.Result, error) {
 		calls++
-		if input != devMySQLReadinessScript {
+		if input != devMySQLPreparationScript {
 			t.Fatal("provisioned after authentication rejection")
 		}
 		cancel()

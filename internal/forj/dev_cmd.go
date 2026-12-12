@@ -1512,6 +1512,9 @@ watcherLoop:
 				runtime.controller.finishReconciliation(true)
 			}
 		}
+		// Vite can bind while the App starts. The event loop announces URLs only
+		// after the startup transaction has settled.
+		frontends := runtime.startViteServers()
 		var startupErr error
 		if reconciliationSucceeded && activeTransaction != nil {
 			startupContext, cancelStartup := devWatchStopContext(session.stopCh)
@@ -1540,7 +1543,7 @@ watcherLoop:
 			printDevReadySummary(session.outWriter, session.config, snapshotProcessEnv())
 			session.readyAnnounced = true
 		}
-		frontends := runtime.startViteServers()
+		close(frontends.appStarted)
 		if startupErr == nil && reconciliationSucceeded {
 			session.startupProgress.emit("startup", "Development startup", "completed", time.Since(session.startupStartedAt).Milliseconds())
 		}

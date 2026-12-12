@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -168,6 +169,7 @@ exit 7
 	config := &project.Config{Dev: project.DevConfig{Apps: map[string]project.DevApp{"admin": {SPAs: spas}, "app": {SPAs: spas}}}}
 	r := devWatcherRuntime{session: &devWatchSession{config: config}, controller: controller}
 	servers := r.startViteServers()
+	close(servers.appStarted)
 	for _, want := range []string{"http://192.0.2.1:5199/", ""} {
 		select {
 		case event := <-servers.events:
@@ -184,5 +186,56 @@ exit 7
 	}
 	if !strings.Contains(diagnostics.String(), "plugin error") || !strings.Contains(diagnostics.String(), "admin/ui Vite stopped") || !strings.Contains(diagnostics.String(), "7") {
 		t.Fatal(diagnostics.String())
+	}
+}
+
+// TestStarterViteExecutable protects custom npm hooks and config from the direct launcher.
+func TestStarterViteExecutable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("npm owns Windows shims")
+	}
+	for _, kit := range []string{"vue", "react"} {
+		t.Run(kit, func(t *testing.T) {
+			dir := t.TempDir()
+			for _, file := range []string{"package.json", "vite.config.ts", "goforj.env.ts"} {
+				data, err := templatesFS.ReadFile("starter-kits/" + kit + "/frontend/" + file)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, file), data, 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if starterViteExecutable(dir) != "" {
+				t.Fatal("missing executable selected")
+			}
+			bin := filepath.Join("node_modules", ".bin", "vite")
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, bin)), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, bin), []byte("#!/bin/sh\n"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if starterViteExecutable(dir) != bin {
+				t.Fatal("expected local Vite")
+			}
+			for _, file := range []string{".npmrc", "vite.config.js", "vite.config.ts", "package.json"} {
+				t.Run(file, func(t *testing.T) {
+					path := filepath.Join(dir, file)
+					orig, err := os.ReadFile(path)
+					if err == nil {
+						defer os.WriteFile(path, orig, 0644)
+					} else {
+						defer os.Remove(path)
+					}
+					if err := os.WriteFile(path, []byte(`{"scripts":{"predev":"setup","dev":"vite"}}`), 0644); err != nil {
+						t.Fatal(err)
+					}
+					if starterViteExecutable(dir) != "" {
+						t.Fatal("custom startup bypassed npm")
+					}
+				})
+			}
+		})
 	}
 }

@@ -1,10 +1,14 @@
 package forj
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 
@@ -26,13 +30,14 @@ type devFrontendEvent struct {
 
 // devViteServers keeps URL discovery scoped to one watcher generation.
 type devViteServers struct {
-	events chan devFrontendEvent
-	urls   map[devFrontend]string
+	appStarted chan struct{}
+	events     chan devFrontendEvent
+	urls       map[devFrontend]string
 }
 
 // startViteServers launches the selected Apps' frontends after dependency setup and initial asset preparation.
 func (r *devWatcherRuntime) startViteServers() *devViteServers {
-	servers := &devViteServers{events: make(chan devFrontendEvent), urls: make(map[devFrontend]string)}
+	servers := &devViteServers{appStarted: make(chan struct{}), events: make(chan devFrontendEvent), urls: make(map[devFrontend]string)}
 	for _, app := range selectedStructuredDevApps(r.session.config) {
 		for asset, spa := range app.config.SPAs {
 			if spa.Vite {
@@ -46,7 +51,48 @@ func (r *devWatcherRuntime) startViteServers() *devViteServers {
 	return servers
 }
 
-// run supervises the npm process tree alongside the App and reports the address chosen by Vite.
+// starterViteExecutable bypasses npm only for unchanged starters with a local executable.
+// Custom scripts and configurations may rely on npm lifecycle hooks or its environment.
+func starterViteExecutable(dir string) string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	bin := filepath.Join("node_modules", ".bin", "vite")
+	if info, err := os.Stat(filepath.Join(dir, bin)); err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
+		return ""
+	}
+	if _, err := os.Lstat(filepath.Join(dir, ".npmrc")); !os.IsNotExist(err) {
+		return ""
+	}
+	for _, alternate := range []string{"vite.config.js", "vite.config.mjs", "vite.config.cjs"} {
+		if _, err := os.Lstat(filepath.Join(dir, alternate)); !os.IsNotExist(err) {
+			return ""
+		}
+	}
+	for _, kit := range []string{"vue", "react"} {
+		if matchesStarterVite(dir, kit) {
+			return bin
+		}
+	}
+	return ""
+}
+
+// matchesStarterVite compares the files that control startup against the shipped starter.
+func matchesStarterVite(dir, kit string) bool {
+	for _, name := range []string{"package.json", "vite.config.ts", "goforj.env.ts"} {
+		want, err := templatesFS.ReadFile("starter-kits/" + kit + "/frontend/" + name)
+		if err != nil {
+			return false
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || !bytes.Equal(data, want) {
+			return false
+		}
+	}
+	return true
+}
+
+// run supervises the frontend process tree alongside the App and reports the address chosen by Vite.
 func (s *devViteServers) run(r *devWatcherRuntime, frontend devFrontend, directory string) {
 	c := r.controller
 	defer c.wait.Done()
@@ -56,12 +102,24 @@ func (s *devViteServers) run(r *devWatcherRuntime, frontend devFrontend, directo
 		case <-c.ctx.Done():
 		}
 	}
+	directory = strings.TrimSpace(directory)
+	args := []string{"bash", "-c", "exec npm run --silent dev -- --clearScreen false --logLevel info"}
+	if executable := starterViteExecutable(directory); executable != "" {
+		args = []string{executable, "--clearScreen", "false", "--logLevel", "info"}
+	} else {
+		// Owner-defined hooks retain their original position after App startup.
+		select {
+		case <-s.appStarted:
+		case <-c.ctx.Done():
+			return
+		}
+	}
 	name := frontend.app + "/" + frontend.asset + " Vite"
 	stdout := &devwatchWriter{out: c.outWriter, orchestrationOut: c.outWriter, stream: "stdout", watcher: name, streamer: r.session.streamer}
 	stdout.consumeLine = consumeViteBanner(notify)
 	command := devwatch.Command{
-		Args: []string{"bash", "-c", "exec npm run --silent dev -- --clearScreen false --logLevel info"},
-		Dir:  strings.TrimSpace(directory), Stdout: stdout,
+		Args: args,
+		Dir:  directory, Stdout: stdout,
 		Stderr: newDevwatchWriter(c.errWriter, r.session.streamer, "stderr", name, nil),
 	}
 	exit, err := c.supervisor.Run(c.ctx, name, command)
