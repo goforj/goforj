@@ -103,7 +103,7 @@ func decodeBanner(data []byte) []byte {
 	return frames
 }
 
-// playing stops the timer chain on input or when the terminal becomes too small.
+// playing keeps the timer active until the turn finishes, the prompt advances or the banner no longer fits.
 func (b projectBanner) playing() bool {
 	return b.data != nil && b.frame < bannerFrames-1
 }

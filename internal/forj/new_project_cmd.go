@@ -799,7 +799,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.PasteMsg:
-		m.banner.frame = bannerFrames - 1
 		switch m.stage {
 		case StageProjectName:
 			m.projectInput, _ = m.projectInput.Update(msg)
@@ -813,7 +812,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.errorMsg = ""
 		return m, nil
 	case tea.KeyPressMsg:
-		m.banner.frame = bannerFrames - 1
 		if msg.String() == "shift+tab" {
 			m.errorMsg = ""
 		}
@@ -835,6 +833,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				m.config.ProjectName = m.projectInput.Value()
+				m.banner.frame = bannerFrames - 1
 				m.stage = StageModuleName
 				m.projectInput.Blur()
 				m.moduleInput.Placeholder = "example.com/" + m.projectSlug()
