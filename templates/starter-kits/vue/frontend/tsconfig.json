@@ -11,6 +11,8 @@
     "esModuleInterop": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "skipLibCheck": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.tmp/vue-tsc.tsbuildinfo",
     "types": ["vite/client"],
     "paths": {
       "@/*": ["./src/*"]
