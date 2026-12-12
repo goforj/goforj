@@ -720,3 +720,49 @@
 .terminal-follow:hover {
   @apply bg-white/20;
 }
+
+.runtime-select {
+  @apply h-9 w-full min-w-0 rounded-md border border-divider bg-background px-3 text-sm text-foreground;
+}
+.runtime-notice {
+  @apply my-3 rounded-lg border border-divider bg-muted/30 px-3 py-2 text-sm text-muted-foreground;
+}
+
+@media (max-width: 767px) {
+  [data-slot="card-header"] {
+    flex-wrap: wrap;
+    gap: .875rem;
+  }
+  [data-slot="card-header"] > div {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .runtime-table, .runtime-table tbody {
+    display: block;
+    min-width: 0;
+  }
+  .runtime-table colgroup, .runtime-table thead {
+    display: none;
+  }
+  .runtime-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .65rem;
+    padding: .9rem;
+  }
+  .runtime-table tbody td {
+    padding: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .runtime-table td[data-label]::before {
+    display: block;
+    content: attr(data-label);
+    color: var(--muted-foreground);
+    font-size: .7rem;
+    margin-bottom: .15rem;
+  }
+  .runtime-table td:is(:last-child, :first-child, [colspan], [data-label="Handler"], [data-label="Payload"]) {
+    grid-column: 1 / -1;
+  }
+}

@@ -639,17 +639,23 @@ func (m *Manager) ReadinessChecks() []ReadinessCheck {
 // Register binds a job handler to every generated queue so workers can consume it from any configured lane.
 func (m *Manager) Register(jobType string, fn func(context.Context, queue.Message) error) {
 	for _, instance := range m.Instances() {
-		instance.Queue.Register(jobType, m.instrumentJobHandler(jobType, fn))
+		instance.Queue.Register(jobType, m.instrumentJobHandler(instance, jobType, fn))
 	}
 }
 
 // instrumentJobHandler applies the shared source and inspect contract at every queue execution boundary.
-func (m *Manager) instrumentJobHandler(jobType string, fn func(context.Context, queue.Message) error) func(context.Context, queue.Message) error {
+func (m *Manager) instrumentJobHandler(instance Instance, jobType string, fn func(context.Context, queue.Message) error) func(context.Context, queue.Message) error {
 	return func(ctx context.Context, msg queue.Message) (handlerErr error) {
 		ctx = runtime.WithSource(ctx, runtime.SourceJobs)
 		if m.inspects != nil {
 			ctx = m.inspects.Begin(ctx, runtime.SourceJobs, jobType, map[string]string{
 				"job_name": jobType,
+				"connection": instance.Name,
+				"driver": string(instance.Queue.Driver()),
+				"queue": instance.QueueName,
+				"job_id": msg.JobID,
+				"dispatch_id": msg.DispatchID,
+				"attempt": strconv.Itoa(msg.Attempt),
 			})
 			recordJobPayload(ctx, msg)
 			defer func() {

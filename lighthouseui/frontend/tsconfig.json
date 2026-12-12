@@ -8,7 +8,7 @@
     "isolatedModules": true,
     "strict": false,
     "noEmit": true,
-    "lib": ["ES2020", "DOM"],
+    "lib": ["ES2021", "DOM"],
     "types": [],
     "paths": {
       "@/*": ["./src/*"]

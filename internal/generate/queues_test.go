@@ -57,7 +57,7 @@ func WithSource(ctx context.Context, source string) context.Context {
 
 import ("context";"go.opentelemetry.io/otel/trace";"go.opentelemetry.io/otel/trace/noop")
 
-type Manager struct{}
+type Manager struct{ Labels map[string]string }
 // TracingEnabled keeps these generator-only fixtures outside the tracing SDK.
 func (*Manager) TracingEnabled()bool {return false}
 // TracerProvider satisfies the generated producer instrumentation.
@@ -76,7 +76,9 @@ type Recorder interface {
 
 func RecorderFromContext(context.Context) Recorder { return nil }
 
-func (m *Manager) Begin(ctx context.Context, _ string, _ string, _ map[string]string) context.Context {
+// Begin exposes the execution metadata to generated manager tests.
+func (m *Manager) Begin(ctx context.Context, _ string, _ string, labels map[string]string) context.Context {
+	m.Labels = labels
 	return ctx
 }
 
@@ -166,10 +168,12 @@ import (
 	"os"
 	"testing"
 
+	"example.com/queuegenerationtest/internal/inspects"
 	"goforj.dev/env/v2"
 	"goforj.dev/queue"
 )
 
+// TestGeneratedAccessors checks that the selected queue owns both delivery and its inspection labels.
 func TestGeneratedAccessors(t *testing.T) {
 	t.Setenv("QUEUE_DRIVER", "null")
 	t.Setenv("QUEUE_CRITICAL_DRIVER", "sync")
@@ -192,6 +196,7 @@ func TestGeneratedAccessors(t *testing.T) {
 	if _, err := mgr.Dispatch(context.Background(), queue.NewJob("jobs:smoke")); err != nil {
 		t.Fatalf("Dispatch returned error: %v", err)
 	}
+	mgr.inspects = new(inspects.Manager)
 	handledCritical := false
 	mgr.Register("jobs:critical", func(context.Context, queue.Message) error {
 		handledCritical = true
@@ -207,6 +212,12 @@ func TestGeneratedAccessors(t *testing.T) {
 	})
 	if _, err := mgr.Dispatch(context.Background(), queue.NewJob("jobs:critical").OnQueue("critical")); err != nil {
 		t.Fatalf("named Dispatch returned error: %v", err)
+	}
+	labels := mgr.inspects.Labels
+	if labels["driver"] != "sync" || labels["connection"] != "critical" ||
+		labels["queue"] != "production-critical-jobs" || labels["job_name"] != "jobs:critical" ||
+		labels["attempt"] == "" {
+		t.Fatalf("wrong job inspect metadata: %v", labels)
 	}
 	if !handledCritical {
 		t.Fatal("named Dispatch did not use the registered critical queue runtime")

@@ -50,7 +50,7 @@
           {{ error }}
         </p>
 
-        <Button type="submit" variant="default" class="mt-2 w-full">
+        <Button :disabled="submitting" type="submit" variant="default" class="mt-2 w-full">
           Log in
         </Button>
       </form>
@@ -60,6 +60,7 @@
 
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from "vue";
+import { lighthousePath } from "../lib/base-path";
 import { useRouter } from "vue-router";
 import { useLighthouseStore } from "../stores/lighthouse";
 import Button from "../components/ui/button/Button.vue";
@@ -76,26 +77,33 @@ const error = ref("");
 const showPassword = ref(false);
 const passwordInput = ref<{ focus: () => void } | null>(null);
 
+const submitting = ref(false);
 const submit = async () => {
+  if (submitting.value) return;
+  submitting.value = true;
   error.value = "";
-  const res = await fetch("/lighthouse/auth", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      username: username.value,
-      password: password.value,
-    }),
-  });
-  if (!res.ok) {
-    error.value = "Invalid credentials.";
-    return;
+  try {
+    const res = await fetch(lighthousePath("/auth"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: username.value, password: password.value }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!res.ok) {
+      error.value = res.status === 401 ? "Invalid credentials." : "Login unavailable. Try again.";
+      return;
+    }
+    await store.fetchAgents();
+    await store.fetchLocal();
+    if (!store.state.authenticated) throw new Error("No session");
+    const next = router.currentRoute.value.query.next;
+    const dest = typeof next === "string" && /^\/(?![\/\\])/.test(next) ? router.resolve(next) : null;
+    await router.replace(dest?.matched.length && !dest.meta.public ? dest.fullPath : "/");
+  } catch {
+    error.value = "Unable to connect to Lighthouse. Try again.";
+  } finally {
+    submitting.value = false;
   }
-  await store.fetchAgents();
-  await store.fetchLocal();
-  store.connectSocket();
-  router.replace("/");
 };
 
 onMounted(() => {

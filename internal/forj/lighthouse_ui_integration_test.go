@@ -43,6 +43,7 @@ func TestLighthouseUIBundleIntegration(t *testing.T) {
 	render()
 	assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/lighthouse"))
 	runGo("build", "./...")
+	runGo("test", "./internal/inspects", "-run", "^TestRecordQueryEventNormalizesInspectEvent$")
 	bundle := filepath.Join(root, "internal/http/lighthouse-ui")
 	const customIndex = `<script src="/lighthouse/assets/owner.js"></script>`
 	writeProjectRendererTestFile(t, filepath.Join(bundle, "index.html"), customIndex)

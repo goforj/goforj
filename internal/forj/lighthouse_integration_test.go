@@ -1765,6 +1765,23 @@ func TestLighthouseJobsQueueHealthIntegration(t *testing.T) {
 		}
 		t.Fatalf("fetch initial queues failed: %v", err)
 	}
+	inventory, err := waitForConsoleCommand(t, consoleConn, "jobs", "queue:resources", map[string]any{}, 3*time.Second)
+	if err != nil {
+		t.Fatalf("fetch connections: %v", err)
+	}
+	entries, ok := inventory["resources"].([]any)
+	if !ok || len(entries) == 0 {
+		t.Fatalf("no queue connections: %v", inventory)
+	}
+	entry := entries[0].(map[string]any)
+	if entry["name"] != "default" || entry["driver"] == "" || entry["default"] != true {
+		t.Fatalf("bad default connection: %v", entry)
+	}
+	if _, err := sendConsoleCommand(t, consoleConn, "jobs", "queue:resource", map[string]any{
+		"resource": "default", "driver": entry["driver"], "operation": "queue:queues",
+	}, 2*time.Second); err != nil {
+		t.Fatalf("resource inventory: %v", err)
+	}
 	if _, err := sendConsoleCommand(t, consoleConn, "jobs", "queue:pause", map[string]any{"queue": "default"}, 1*time.Second); err != nil {
 		if !strings.Contains(err.Error(), `already paused`) {
 			t.Fatalf("pause queue failed: %v", err)

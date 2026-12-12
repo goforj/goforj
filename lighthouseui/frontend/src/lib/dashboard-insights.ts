@@ -127,7 +127,7 @@ const parseScheduleTime = (schedule: Pick<ScheduleEntryLike, "next" | "next_run"
 };
 
 export const summarizeSchedules = (schedules: ScheduleEntryLike[]) => {
-  const upcoming = [...schedules]
+  const upcoming = schedules.filter(schedule => !schedule.paused && !schedule.next_run?.startsWith("0001-"))
     .map((schedule) => ({ schedule, parsed: parseScheduleTime(schedule) }))
     .sort((a, b) => {
       if (a.parsed === null && b.parsed === null) return 0;

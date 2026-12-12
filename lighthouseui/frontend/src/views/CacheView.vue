@@ -490,7 +490,7 @@ const refresh = async () => {
   unsupportedNotice.value = "";
   unavailableStoreNotice.value = "";
   if (!target.value) {
-    explorer.value = { stores: [], current_store: "", prefix: "", inspectable: true, offset: 0, limit: PAGE_SIZE, has_more: false, entries: [] };
+    explorer.value = { stores: [], current_store: "", query: "", inspectable: true, offset: 0, limit: PAGE_SIZE, has_more: false, entries: [] };
     syncingState.value = true;
     selectedStore.value = "";
     syncingState.value = false;

@@ -80,6 +80,8 @@ export type DevwatchSnapshot = {
 
 type LighthouseState = {
   agents: AgentInfo[];
+  agentError: boolean;
+  scheduleErrors: Record<string, string>;
   selectedAgent: string;
   routes: RouteEntry[];
   routesByAgent: Record<string, RouteEntry[]>;
@@ -103,6 +105,8 @@ type LighthouseState = {
 
 const state = reactive<LighthouseState>({
   agents: [],
+  agentError: false,
+  scheduleErrors: {},
   selectedAgent: "",
   routes: [],
   routesByAgent: {},
@@ -134,6 +138,7 @@ let devwatchReady: Promise<void> | null = null;
 let devwatchReconnectTimer: number | null = null;
 let devwatchReconnectAttempts = 0;
 let agentsPollTimer: number | null = null;
+const commandPrefix = Array.from(crypto.getRandomValues(new Uint32Array(3))).join("-");
 let commandSeq = 0;
 const reconnectDelayMs = 1000;
 const devwatchQueue: DevwatchLine[] = [];
@@ -220,30 +225,30 @@ const scheduleDevwatchFlush = () => {
 };
 
 const fetchAgents = async () => {
-  const res = await fetch(lighthousePath("/api/agents"));
+  const res = await fetch(lighthousePath("/api/agents"), { signal: AbortSignal.timeout(10000) });
   if (res.status === 401) {
     state.authenticated = false;
     stopAgentsPoll();
     disconnectSocket();
     return;
   }
-  if (!res.ok) return;
+  if (!res.ok) throw new Error("Agent inventory unavailable");
   const agents = (await res.json()) as AgentInfo[];
   syncAgents(agents);
   state.authenticated = true;
 };
 
 const fetchLocal = async () => {
-  const res = await fetch(lighthousePath("/api/local"));
-  if (res.status === 401) {
+  const res = await fetch(lighthousePath("/api/local"), { signal: AbortSignal.timeout(5000) }).catch(() => null);
+  state.localClient = false;
+  if (res?.status === 401) {
     state.authenticated = false;
-    stopAgentsPoll();
     disconnectSocket();
     return;
   }
-  if (!res.ok) return;
-  const payload = (await res.json()) as { local?: boolean };
-  state.localClient = Boolean(payload.local);
+  if (!res?.ok) return;
+  const payload = await res.json().catch(() => null);
+  state.localClient = payload?.local === true;
 };
 
 const stopAgentsPoll = () => {
@@ -252,32 +257,18 @@ const stopAgentsPoll = () => {
   agentsPollTimer = null;
 };
 
-const requestRoutes = (target = "http") => {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return;
-  socket.send(
-    JSON.stringify({
-      type: "command",
-      id: String(Date.now()),
-      target,
-      payload: { name: "routes:list", params: {} },
-    })
-  );
-};
+const requestRoutes = (target = "http") => sendCommand(target, "routes:list", {});
 
-const requestSchedules = (target = "scheduler") => {
-  if (!socket || socket.readyState !== WebSocket.OPEN) return;
-  socket.send(
-    JSON.stringify({
-      type: "command",
-      id: String(Date.now()) + "-schedule",
-      target,
-      payload: { name: "schedule:list", params: {} },
-    })
-  );
+const requestSchedules = async (target = "scheduler") => {
+  const result = await sendCommand(target, "schedule:list", {});
+  if (state.agents.some(agent => agent.source === target)) {
+    state.scheduleErrors[target] = result.ok ? "" : result.error || "Unable to read schedules";
+  }
 };
 
 const handleResponse = (payload: any, source?: string) => {
   if (!payload.ok || !payload.data) return;
+  if (source && source !== "control" && !state.agents.some(agent => agent.source === source)) return;
   const data = typeof payload.data === "string" ? JSON.parse(payload.data) : payload.data;
   if (data.routes) {
     const routes = data.routes.map((route: RouteEntry) => ({
@@ -336,42 +327,39 @@ const connectSocket = () => {
     return socket;
   }
   const url = lighthouseWSURL("/ws/console");
-  socket = new WebSocket(url);
+  const current = new WebSocket(url);
+  socket = current;
   socketReady = new Promise((resolve) => {
     socket?.addEventListener("open", () => {
+      if (current !== socket) return;
       socketReady = null;
       resolve();
     });
   });
   socket.addEventListener("open", () => {
+    if (current !== socket) return;
     reconnectAttempts = 0;
     state.socketConnected = true;
     state.socketEverConnected = true;
     state.reconnecting = false;
-    fetchAgents();
+    void fetchAgents().catch(() => { state.agentError = true; });
     requestRoutesAll();
     requestSchedulesAll();
     requestLogHistory();
   });
-  socket.addEventListener("close", () => {
+  const lost = () => {
+    if (current !== socket) return;
     socketReady = null;
     socket = null;
     state.socketConnected = false;
-    if (state.authenticated && state.socketEverConnected) {
-      state.reconnecting = true;
-    }
+    state.reconnecting = state.authenticated && state.socketEverConnected;
+    failPending();
     scheduleReconnect();
-  });
-  socket.addEventListener("error", () => {
-    socketReady = null;
-    socket = null;
-    state.socketConnected = false;
-    if (state.authenticated && state.socketEverConnected) {
-      state.reconnecting = true;
-    }
-    scheduleReconnect();
-  });
-  socket.addEventListener("message", (event) => {
+  };
+  current.addEventListener("close", lost);
+  current.addEventListener("error", lost);
+  current.addEventListener("message", (event) => {
+    if (current !== socket) return;
     try {
       const msg = JSON.parse(event.data);
       if (msg.type === "response") {
@@ -381,6 +369,7 @@ const connectSocket = () => {
           pending[msg.reply_to](payload);
           delete pending[msg.reply_to];
         }
+        else if (!msg.reply_to?.startsWith("logs-")) return;
         handleResponse(payload, msg.source);
         return;
       }
@@ -420,7 +409,7 @@ const connectDevwatch = () => {
     if (!state.socketConnected) {
       connectSocket();
     }
-    fetchAgents();
+    void fetchAgents().catch(() => { state.agentError = true; });
     requestRoutesAll();
     requestSchedulesAll();
     requestLogHistory();
@@ -621,7 +610,28 @@ const scheduleReconnect = () => {
 };
 
 const syncAgents = (agents: AgentInfo[]) => {
+  const previous = state.agents;
   state.agents = agents.map(normalizeAgent).sort(compareAgents);
+  state.agentError = false;
+  for (const source of Object.keys(state.routesByAgent)) {
+    if (!state.agents.some(a => a.source === source && a.capabilities.includes("routes"))) delete state.routesByAgent[source];
+  }
+  for (const source of Object.keys(state.schedulesByAgent)) {
+    if (!state.agents.some(a => a.source === source && a.capabilities.includes("schedule"))) {
+      delete state.schedulesByAgent[source];
+      delete state.schedulesPausedAllByAgent[source];
+      delete state.scheduleErrors[source];
+    }
+  }
+  state.routes = Object.values(state.routesByAgent).flat();
+  state.schedules = Object.values(state.schedulesByAgent).flat();
+  if (state.socketConnected) {
+    for (const agent of state.agents) {
+      const old = previous.find(a => a.source === agent.source);
+      if (agent.capabilities.includes("routes") && !old?.capabilities.includes("routes")) void requestRoutes(agent.source);
+      if (agent.capabilities.includes("schedule") && !old?.capabilities.includes("schedule")) void requestSchedules(agent.source);
+    }
+  }
   if (state.agents.length > 0) {
     const hasSelected = state.agents.some((agent) => agent.source === state.selectedAgent);
     if (!hasSelected) {
@@ -694,7 +704,7 @@ const requestSchedulesAll = () => {
 
 const requestLogHistory = () => {
   if (!socket || socket.readyState !== WebSocket.OPEN) return;
-  const id = `logs-${Date.now()}`;
+  const id = `logs-${commandPrefix}-${++commandSeq}`;
   socket.send(
     JSON.stringify({
       type: "command",
@@ -715,22 +725,31 @@ const selectAgent = (source: string) => {
   state.selectedAgent = source;
 };
 
-const sendCommand = (target: string, name: string, params: Record<string, any>) => {
+type CommandResult = { ok: boolean; message?: string; data?: any; error?: string };
+const failPending = () => {
+  for (const resolve of Object.values(pending)) resolve({ ok: false, error: "Connection lost. Check the current state before retrying." });
+};
+
+const sendCommand = async (target: string, name: string, params: Record<string, any>): Promise<CommandResult> => {
   if (!socket || socket.readyState !== WebSocket.OPEN) {
-    return waitForSocket().then(() => sendCommand(target, name, params));
+    try { await waitForSocket(); } catch { /* Report connection failure below. */ }
   }
-  commandSeq += 1;
-  const id = `${name}-${Date.now()}-${commandSeq}`;
-  socket.send(
-    JSON.stringify({
-      type: "command",
-      id,
-      destination: target,
-      payload: { name, params },
-    })
-  );
+  const channel = socket;
+  if (!channel || channel.readyState !== WebSocket.OPEN) return { ok: false, error: "Console offline" };
+  const id = commandPrefix + "-" + (++commandSeq);
   return new Promise((resolve) => {
-    pending[id] = resolve;
+    const timer = window.setTimeout(() => pending[id]?.({ ok: false, error: "No response. Check the current state before retrying." }),
+      name.startsWith("benchmark") || name === "cli:run" ? 600000 : 15000);
+    pending[id] = (result) => {
+      window.clearTimeout(timer);
+      delete pending[id];
+      resolve(result);
+    };
+    try {
+      channel.send(JSON.stringify({ type: "command", id, destination: target, payload: { name, params } }));
+    } catch {
+      pending[id]({ ok: false, error: "Unable to send command" });
+    }
   });
 };
 
@@ -743,8 +762,8 @@ const runScheduleAction = (target: string, action: string, id?: string) => {
 };
 
 const disconnectSocket = () => {
-  if (!socket) return;
-  socket.close();
+  failPending();
+  socket?.close();
   socket = null;
   socketReady = null;
   state.socketConnected = false;
