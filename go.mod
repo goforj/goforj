@@ -18,7 +18,7 @@ require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/goforj/execx v1.2.2
 	github.com/goforj/null/v6 v6.0.2
-	github.com/goforj/wire v1.3.1
+	github.com/goforj/wire v1.3.2
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jackc/pgx/v5 v5.13.0

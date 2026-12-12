@@ -16,7 +16,7 @@ env:
   GO_VERSION: "1.27"
   GOPRIVATE: "github.com/goforj/*"
   GONOPROXY: "none"
-  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.3.1"
+  WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.3.2"
 
 jobs:
   vue-starter:
