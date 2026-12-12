@@ -29,11 +29,23 @@ eval-runner: ##@build Build a provenance-stamped runner for paid Atlas evaluatio
 	go build -buildvcs=false -trimpath -ldflags "-X goforj.dev/version.Version=devel -X goforj.dev/version.Commit=$$eval_commit -X goforj.dev/version.BuildDirty=false" -o "$$eval_output" ./cmd/forj
 
 ##@dev
-.PHONY: deps dev-link-deps
+.PHONY: deps dev-link-deps dev-cli
 deps: dev-link-deps
 
 dev-link-deps: ##@dev Symlink cached node_modules for Lighthouse and all template frontends.
 	@bash scripts/link-frontend-deps.sh "$(NODE_CACHE_DIR)" "$(LIGHTHOUSE_UI_DIR)"
+
+dev-cli: ##@dev Install forj and rebuild on Go, module, and embedded file changes.
+	@command -v wgo >/dev/null || { echo 'Install wgo with go install github.com/bokwoon95/wgo@v0.6.3' >&2; exit 1; }
+	@$(MAKE) dev-link-deps
+	@echo 'Watching CLI sources and embedded files. Press Ctrl+C to stop.'
+	@wgo -debounce 250ms \
+		-file '\.go$$|^go\.(mod|sum)$$|^templates/' \
+		-file '^internal/atlas/eval/(coverage\.yaml|evaluations/[^/]+/(evaluation\.yaml|prompt\.md))$$' \
+		-file '^internal/scenarios/specs/.*\.yaml$$|^internal/forj/(dev_scripts/.*\.sh|testdata/modelgen/.*\.go\.tmpl)$$' \
+		-xdir '^(integration|tools|docs|bin)(/|$$)' \
+		-xfile '(^|/)(\.DS_Store|[^/]*~|.*\.sw[op])$$' \
+		bash scripts/install-dev-cli.sh
 
 watch: ##@dev Reinstall the CLI when Go files change.
 	wgo go install ./cmd/forj
