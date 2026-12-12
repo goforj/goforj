@@ -130,7 +130,7 @@ const state = reactive<LighthouseState>({
 
 let socket: WebSocket | null = null;
 let devwatchSocket: WebSocket | null = null;
-const pending: Record<string, (payload: any) => void> = {};
+const pending = new Map<string, { target: string; finish: (result: CommandResult) => void }>();
 let socketReady: Promise<void> | null = null;
 let reconnectTimer: number | null = null;
 let reconnectAttempts = 0;
@@ -224,8 +224,11 @@ const scheduleDevwatchFlush = () => {
   devwatchFlushHandle = window.requestAnimationFrame(flushDevwatchQueue);
 };
 
+let inventoryVersion = 0;
 const fetchAgents = async () => {
+  const version = ++inventoryVersion;
   const res = await fetch(lighthousePath("/api/agents"), { signal: AbortSignal.timeout(10000) });
+  if (version !== inventoryVersion) return;
   if (res.status === 401) {
     state.authenticated = false;
     stopAgentsPoll();
@@ -234,6 +237,7 @@ const fetchAgents = async () => {
   }
   if (!res.ok) throw new Error("Agent inventory unavailable");
   const agents = (await res.json()) as AgentInfo[];
+  if (version !== inventoryVersion) return;
   syncAgents(agents);
   state.authenticated = true;
 };
@@ -260,8 +264,9 @@ const stopAgentsPoll = () => {
 const requestRoutes = (target = "http") => sendCommand(target, "routes:list", {});
 
 const requestSchedules = async (target = "scheduler") => {
+  const started = state.agents.find(agent => agent.source === target)?.connected_at;
   const result = await sendCommand(target, "schedule:list", {});
-  if (state.agents.some(agent => agent.source === target)) {
+  if (state.agents.some(agent => agent.source === target && agent.connected_at === started)) {
     state.scheduleErrors[target] = result.ok ? "" : result.error || "Unable to read schedules";
   }
 };
@@ -365,10 +370,8 @@ const connectSocket = () => {
       if (msg.type === "response") {
         const payload =
           typeof msg.payload === "string" ? JSON.parse(msg.payload || "{}") : msg.payload || {};
-        if (msg.reply_to && pending[msg.reply_to]) {
-          pending[msg.reply_to](payload);
-          delete pending[msg.reply_to];
-        }
+        const command = pending.get(msg.reply_to);
+        if (command) command.finish(payload);
         else if (!msg.reply_to?.startsWith("logs-")) return;
         handleResponse(payload, msg.source);
         return;
@@ -610,24 +613,31 @@ const scheduleReconnect = () => {
 };
 
 const syncAgents = (agents: AgentInfo[]) => {
-  const previous = state.agents;
-  state.agents = agents.map(normalizeAgent).sort(compareAgents);
-  state.agentError = false;
-  for (const source of Object.keys(state.routesByAgent)) {
-    if (!state.agents.some(a => a.source === source && a.capabilities.includes("routes"))) delete state.routesByAgent[source];
-  }
-  for (const source of Object.keys(state.schedulesByAgent)) {
-    if (!state.agents.some(a => a.source === source && a.capabilities.includes("schedule"))) {
-      delete state.schedulesByAgent[source];
-      delete state.schedulesPausedAllByAgent[source];
-      delete state.scheduleErrors[source];
+  inventoryVersion++;
+  const next = agents.map(normalizeAgent).sort(compareAgents);
+  const current = new Map(next.map(agent => [agent.source, agent]));
+  const previous = new Map<string, AgentInfo>();
+  for (const old of state.agents) {
+    const agent = current.get(old.source);
+    const sameSession = agent && agent.connected_at === old.connected_at;
+    if (sameSession) previous.set(old.source, old);
+    else failPending(old.source);
+    if (!sameSession || !agent.capabilities.includes("routes")) {
+      delete state.routesByAgent[old.source];
+    }
+    if (!sameSession || !agent.capabilities.includes("schedule")) {
+      delete state.schedulesByAgent[old.source];
+      delete state.schedulesPausedAllByAgent[old.source];
+      delete state.scheduleErrors[old.source];
     }
   }
+  state.agents = next;
+  state.agentError = false;
   state.routes = Object.values(state.routesByAgent).flat();
   state.schedules = Object.values(state.schedulesByAgent).flat();
   if (state.socketConnected) {
     for (const agent of state.agents) {
-      const old = previous.find(a => a.source === agent.source);
+      const old = previous.get(agent.source);
       if (agent.capabilities.includes("routes") && !old?.capabilities.includes("routes")) void requestRoutes(agent.source);
       if (agent.capabilities.includes("schedule") && !old?.capabilities.includes("schedule")) void requestSchedules(agent.source);
     }
@@ -726,11 +736,15 @@ const selectAgent = (source: string) => {
 };
 
 type CommandResult = { ok: boolean; message?: string; data?: any; error?: string };
-const failPending = () => {
-  for (const resolve of Object.values(pending)) resolve({ ok: false, error: "Connection lost. Check the current state before retrying." });
+const failPending = (target?: string) => {
+  for (const command of pending.values()) {
+    if (target && command.target !== target) continue;
+    command.finish({ ok: false, error: "Connection lost. Check the current state before retrying." });
+  }
 };
 
 const sendCommand = async (target: string, name: string, params: Record<string, any>): Promise<CommandResult> => {
+  const connectedAt = state.agents.find(agent => agent.source === target)?.connected_at;
   if (!socket || socket.readyState !== WebSocket.OPEN) {
     try { await waitForSocket(); } catch { /* Report connection failure below. */ }
   }
@@ -738,17 +752,18 @@ const sendCommand = async (target: string, name: string, params: Record<string, 
   if (!channel || channel.readyState !== WebSocket.OPEN) return { ok: false, error: "Console offline" };
   const id = commandPrefix + "-" + (++commandSeq);
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => pending[id]?.({ ok: false, error: "No response. Check the current state before retrying." }),
+    const timer = window.setTimeout(() => pending.get(id)?.finish({ ok: false, error: "No response. Check the current state before retrying." }),
       name.startsWith("benchmark") || name === "cli:run" ? 600000 : 15000);
-    pending[id] = (result) => {
+    const finish = (result: CommandResult) => {
       window.clearTimeout(timer);
-      delete pending[id];
+      pending.delete(id);
       resolve(result);
     };
     try {
-      channel.send(JSON.stringify({ type: "command", id, destination: target, payload: { name, params } }));
+      pending.set(id, { target, finish });
+      channel.send(JSON.stringify({ type: "command", id, destination: target, payload: { name, params, connected_at: connectedAt } }));
     } catch {
-      pending[id]({ ok: false, error: "Unable to send command" });
+      finish({ ok: false, error: "Unable to send command" });
     }
   });
 };
@@ -762,6 +777,7 @@ const runScheduleAction = (target: string, action: string, id?: string) => {
 };
 
 const disconnectSocket = () => {
+  inventoryVersion++;
   failPending();
   socket?.close();
   socket = null;
@@ -822,6 +838,7 @@ const logout = async () => {
   state.schedules = [];
   state.schedulesByAgent = {};
   state.schedulesPausedAllByAgent = {};
+  state.scheduleErrors = {};
   state.logs = [];
   state.devwatch = [];
   state.localClient = false;

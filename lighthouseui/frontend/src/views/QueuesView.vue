@@ -326,7 +326,7 @@
           </template>
         </CardHeader>
         <CardContent>
-          <RouterLink :to="{ path: '/inspect/jobs', query: { q: selectedQueue || undefined, connection: connection && !connection.legacy ? connection.name + ' · ' + connection.driver : undefined } }" class="text-sm text-chart-2 hover:underline">Inspect job executions →</RouterLink>
+          <RouterLink v-if="connection" :to="jobHistory()" class="text-sm text-chart-2 hover:underline">Inspect job executions →</RouterLink>
           <p v-if="jobError" class="runtime-notice" role="alert">{{ jobError }}</p>
           <template v-if="connection?.admin && selectedQueue">
           <div class="my-4 grid gap-4 text-xs sm:grid-cols-2">
@@ -392,7 +392,7 @@
                 <template v-for="job in filteredJobs" :key="job.id">
                   <tr class="border-t border-divider">
                     <td data-label="Job ID" class="px-4 py-3"><button class="max-w-44 truncate font-mono text-chart-2 hover:underline" :aria-expanded="expanded === job.id" @click="expanded = expanded === job.id ? '' : job.id">{{ job.id }}</button></td>
-                    <td data-label="Type" class="px-4 py-3">{{ job.type }}<p v-if="job.attempt != null" class="text-muted-foreground">Attempt {{ job.attempt }} · {{ job.max_retry }} retries max</p></td>
+                    <td data-label="Type" class="px-4 py-3">{{ job.application_type || job.type }}<p v-if="job.attempt != null" class="text-muted-foreground">Attempt {{ job.attempt }} · {{ job.max_retry }} retries max</p></td>
                     <td data-label="Payload" class="max-w-48 truncate px-4 py-3" :class="job.last_error ? 'text-destructive' : ''">{{ job.last_error || job.payload }}</td>
                     <td data-label="Next or completed" class="px-4 py-3">{{ localTime(job.next_process_at || job.completed_at) }}</td>
                     <td data-label="Actions" class="px-2 py-3"><div class="flex gap-2">
@@ -404,8 +404,9 @@
                   <tr v-if="expanded === job.id"><td colspan="5" class="bg-muted/30 p-4">
                     <p class="mb-2 break-all font-mono">{{ job.id }}</p>
                     <p v-if="job.last_error" class="mb-3 break-all text-destructive">{{ job.last_error }}</p>
+                    <p v-if="job.application_type && job.application_type !== job.type" class="mb-1 text-muted-foreground">Transport payload · {{ job.type }}</p>
                     <pre class="max-h-72 max-w-[68vw] overflow-auto whitespace-pre-wrap break-all">{{ pretty(job.payload) }}</pre>
-                    <RouterLink class="text-chart-2" :to="{path:'/inspect/jobs',query:{q:job.type, connection: connection?.legacy ? undefined : connection?.name + ' · ' + connection?.driver}}">Inspect this job type →</RouterLink>
+                    <RouterLink class="text-chart-2" :to="jobHistory(job.application_type || job.type)">Inspect this job type →</RouterLink>
                   </td></tr>
                 </template>
               </tbody>
@@ -476,6 +477,7 @@ type JobSnapshot = {
   id: string;
   type: string;
   payload: string;
+  application_type?: string;
   attempt?: number;
   max_retry?: number;
   last_error?: string;
@@ -519,6 +521,18 @@ const historyByQueue = ref<Record<string, HistoryPoint[]>>({});
 const selectedQueue = ref(param("queue"));
 const selectedState = ref(["pending","active","scheduled","retry","archived","completed"].includes(param("state")) ? param("state") : "pending");
 const jobQuery = ref("");
+const jobHistory = (execution?: string) => {
+  const c = connection.value;
+  return {
+    path: "/inspect/jobs",
+    query: {
+      agent: target.value,
+      connection: c && !c.legacy ? c.name + " · " + c.driver : undefined,
+      queue: c?.legacy ? undefined : selectedQueue.value || undefined,
+      execution,
+    },
+  };
+};
 const status = ref("");
 const refreshingQueues = ref(false);
 const refreshingJobs = ref(false);
@@ -566,7 +580,7 @@ const resolutionLabel = computed(() => {
 const filteredJobs = computed(() => {
   const needle = jobQuery.value.trim().toLowerCase();
   if (!needle) return jobs.value;
-  return jobs.value.filter((job) => job.type.toLowerCase().includes(needle) || job.id.toLowerCase().includes(needle) || job.last_error?.toLowerCase().includes(needle));
+  return jobs.value.filter((job) => (job.application_type || job.type).toLowerCase().includes(needle) || job.id.toLowerCase().includes(needle) || job.last_error?.toLowerCase().includes(needle));
 });
 
 const resolutionWindowMs = computed(() => {
@@ -1146,6 +1160,10 @@ const togglePause = (q: QueueSnapshot) => act(q.paused ? "queue:resume" : "queue
 const jobAction = (action: string, job: JobSnapshot) =>
   act("queue:job:" + action, action + " job " + job.id, selectedQueue.value, job.id);
 
+watch(() => queueAgents.value.find(a => a.source === target.value)?.connected_at, () => {
+  resources.value = [];
+  clearData();
+}, { flush: "sync" });
 watch(() => [state.socketConnected, ...queueAgents.value.map(a => a.source + a.connected_at)].join("|"), () => {
   if (!target.value && queueAgents.value.length) {
     target.value = queueAgents.value[0].source;

@@ -498,12 +498,14 @@ func handleAgentWS(_ web.Context, conn web.WebSocketConn, hub *Hub, secret strin
 	ws := newWSConnWithSecret(conn, secret)
 
 	source := ""
+	defer func() {
+		if source != "" {
+			hub.removeAgent(source, ws)
+		}
+	}()
 	for {
 		var msg Message
 		if err := ws.readJSON(&msg); err != nil {
-			if source != "" {
-				hub.RemoveAgent(source)
-			}
 			return nil
 		}
 		if source != "" {
@@ -522,9 +524,9 @@ func handleAgentWS(_ web.Context, conn web.WebSocketConn, hub *Hub, secret strin
 				StartedAt time.Time `json:"started_at"`
 			}
 			if err := json.Unmarshal(msg.Payload, &heartbeat); err == nil {
-				hub.UpdateHeartbeat(msg.Source, heartbeat.StartedAt)
+				hub.updateHeartbeat(msg.Source, heartbeat.StartedAt, ws)
 			} else {
-				hub.UpdateHeartbeat(msg.Source, time.Time{})
+				hub.updateHeartbeat(msg.Source, time.Time{}, ws)
 			}
 		case "event":
 			hub.RecordEvent(msg)
@@ -533,7 +535,7 @@ func handleAgentWS(_ web.Context, conn web.WebSocketConn, hub *Hub, secret strin
 				_ = inspectManager.ingestBatch(msg.Payload)
 			}
 		case "response":
-			hub.HandleResponse(msg)
+			hub.handleResponse(msg, ws)
 		}
 	}
 }
@@ -554,7 +556,10 @@ func handleConsoleWS(_ web.Context, conn web.WebSocketConn, hub *Hub) error {
 		if msg.Type != "command" {
 			continue
 		}
-		var cmd Command
+		var cmd struct {
+			Command
+			ConnectedAt *time.Time `json:"connected_at,omitempty"`
+		}
 		if err := json.Unmarshal(msg.Payload, &cmd); err != nil {
 			payload, _ := json.Marshal(Response{Ok: false, Error: err.Error()})
 			_ = ws.writeJSON(Message{
@@ -590,7 +595,7 @@ func handleConsoleWS(_ web.Context, conn web.WebSocketConn, hub *Hub) error {
 			})
 			continue
 		}
-		if err := hub.RouteCommand(ws, msg); err != nil {
+		if err := hub.routeCommand(ws, msg, cmd.ConnectedAt); err != nil {
 			payload, _ := json.Marshal(Response{Ok: false, Error: err.Error()})
 			_ = ws.writeJSON(Message{
 				Type:    "response",
@@ -652,7 +657,7 @@ func handleDevwatchWS(r web.Context, conn web.WebSocketConn, hub *Hub) error {
 			log.Printf("lighthouse devwatch agent registered source=%s host=%s pid=%d hub=%p", agentInfo.Source, agentInfo.Host, os.Getpid(), hub)
 			defer log.Printf("lighthouse devwatch agent removed source=%s pid=%d hub=%p", devwatchAgentSource, os.Getpid(), hub)
 		}
-		defer hub.RemoveAgent(devwatchAgentSource)
+		defer hub.removeAgent(devwatchAgentSource, ws)
 
 		done := make(chan struct{})
 		defer close(done)
@@ -664,7 +669,7 @@ func handleDevwatchWS(r web.Context, conn web.WebSocketConn, hub *Hub) error {
 				case <-done:
 					return
 				case <-ticker.C:
-					hub.UpdateHeartbeat(devwatchAgentSource, startedAt)
+					hub.updateHeartbeat(devwatchAgentSource, startedAt, ws)
 				}
 			}
 		}(agentInfo.StartedAt)

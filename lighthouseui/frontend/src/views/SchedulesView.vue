@@ -182,7 +182,7 @@
                       <span class="schedules-name-chip">{{ displayScheduleName(schedule) }}</span>
                       <div class="flex gap-2 text-xs text-muted-foreground">
                         {{ schedule.type }}
-                        <RouterLink class="text-chart-2 hover:underline" :to="{path:'/inspect/schedule',query:{q:schedule.name}}">Run history</RouterLink>
+                        <RouterLink class="text-chart-2 hover:underline" :to="{path:'/inspect/schedule',query:{agent:schedule.source,execution:schedule.name}}">Run history</RouterLink>
                       </div>
                       <div v-if="(schedule.tags || []).length > 0" class="flex flex-wrap gap-1.5">
                         <span

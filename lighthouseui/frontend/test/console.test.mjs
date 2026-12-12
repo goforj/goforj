@@ -23,6 +23,7 @@ const resources = [
 ];
 const summary = (source, name, index) => ({
   trace_id: "capture-" + index,
+  agent_key: source,
   otel_trace_id: "abc123",
   name,
   source,
@@ -37,6 +38,7 @@ const summary = (source, name, index) => ({
 const records = [summary("jobs", "SendReceipt", 2), summary("http", "GET /orders", 1)];
 
 async function consolePage(t, options = {}) {
+  const captures = options.records || records;
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } });
   page.setDefaultTimeout(8000);
   const errors = [];
@@ -72,13 +74,13 @@ async function consolePage(t, options = {}) {
       });
     if (path === "api/inspect")
       return json({
-        inspects: records.filter(
+        inspects: captures.filter(
           (r) => !url.searchParams.has("source") || r.source === url.searchParams.get("source"),
         ),
       });
     if (path.startsWith("api/inspect/"))
       return json({
-        summary: records.find((r) => path.endsWith(r.trace_id)),
+        summary: captures.find((r) => path.endsWith(r.trace_id)),
         events: [
           {
             seq: 1,
@@ -138,11 +140,22 @@ async function consolePage(t, options = {}) {
         return reply({
           total: 51,
           jobs: [
-            { id: "job-" + params.page, type: "SendReceipt", payload: '{"receipt":34}', attempt: 1, max_retry: 3 },
+            {
+              id: "job-" + params.page,
+              type: "bus:job",
+              application_type: "SendReceipt",
+              payload: '{"receipt":34}',
+              attempt: 1,
+              max_retry: 3,
+            },
           ],
         });
       if (op === "queue:metrics:all") return reply({ points_by_queue: {} });
       if (op === "queue:pause") return reply(null, "Driver unavailable");
+      if (options.deferSchedules && op === "schedule:list") {
+        options.scheduleRequested(() => reply({ schedules: [] }));
+        return;
+      }
       if (op.startsWith("schedule:"))
         return reply({
           schedules: [
@@ -224,6 +237,13 @@ test("same queue name on two drivers, paged jobs, failures and lost selections",
   await page.getByLabel("Connection", { exact: true }).selectOption("outbox");
   await page.getByRole("button", { name: "job-1" }).click();
   await page.getByText("Inspect this job type", { exact: false }).waitFor();
+  await page.getByText("Transport payload · bus:job").waitFor();
+  assert.equal(
+    new URL(
+      await page.getByText("Inspect this job type", { exact: false }).evaluate((a) => a.href),
+    ).searchParams.get("execution"),
+    "SendReceipt",
+  );
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await page.getByRole("button", { name: "job-2" }).waitFor();
   await shot("queues");
@@ -307,3 +327,50 @@ test("mobile controls stay in the viewport in both themes", async (t) => {
     }
   }
 });
+
+test("job and schedule links keep the selected agent, physical queue and exact name", async (t) => {
+  const job = records[0];
+  const schedule = { ...job, source: "scheduler", agent_key: "scheduler", trace_id: "daily" };
+  const { page } = await consolePage(t, {
+    records: [
+      job,
+      { ...job, trace_id: "other-job", agent_key: "other/jobs" },
+      { ...job, trace_id: "other-queue", labels: { ...job.labels, queue: "mail-archive" } },
+      schedule,
+      { ...schedule, trace_id: "other-run", agent_key: "other/scheduler" },
+      { ...schedule, trace_id: "other-task", name: "SendReceiptCopy" },
+    ],
+  });
+  await page.goto(root + "queues?agent=jobs&resource=outbox&queue=mail");
+  await page.getByText("Inspect job executions", { exact: false }).click();
+  await page.getByText("1 job", { exact: true }).waitFor();
+  await page.getByText("Queue · mail", { exact: true }).waitFor();
+  await page.getByText("Clear filters").click();
+  await page.getByText("3 jobs", { exact: true }).waitFor();
+  await page.goto(root + "schedules?agent=scheduler");
+  await page.getByText("Run history").click();
+  await page.getByText("1 schedule", { exact: true }).waitFor();
+  await page.getByText("Agent · scheduler", { exact: true }).waitFor();
+});
+
+test(
+  "a replacement scheduler must supply its own inventory before controls are enabled",
+  { timeout: 15000 },
+  async (t) => {
+    const options = {};
+    const requested = new Promise((resolve) => (options.scheduleRequested = resolve));
+    const { page } = await consolePage(t, options);
+    await page.goto(root + "schedules");
+    const action = page.getByRole("button", { name: "Run once" });
+    await action.waitFor();
+    options.deferSchedules = true;
+    const replacement = agents.map((agent) => ({ ...agent, connected_at: new Date().toISOString() }));
+    options.socket.send(JSON.stringify({ type: "event", payload: { agents: replacement } }));
+    await action.waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("button", { name: "Pause all" }).count(), 0);
+    const finish = await requested;
+    finish();
+    await page.getByRole("button", { name: "Pause all" }).waitFor();
+    assert.equal(await action.count(), 0);
+  },
+);

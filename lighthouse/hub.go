@@ -22,6 +22,7 @@ type agentConn struct {
 type pendingCommand struct {
 	conn     *wsConn
 	agentKey string
+	agent    *wsConn
 }
 
 // Hub is the control-plane registry for agents and console connections.
@@ -169,6 +170,9 @@ func (h *Hub) RegisterDevwatchAgent(conn *wsConn, info AgentInfo) {
 	info.LastSeen = time.Now()
 	info.ConnectedAt = time.Now()
 	info = normalizeAgentInfo(info)
+	if old := h.agents[info.Key]; old != nil && old.conn != conn {
+		h.dropCommandsLocked(info.Key)
+	}
 	h.agents[info.Key] = &agentConn{info: info, conn: conn}
 	copyInfo := info
 	h.devwatchAgent = &copyInfo
@@ -180,6 +184,11 @@ func (h *Hub) RegisterDevwatchAgent(conn *wsConn, info AgentInfo) {
 func (h *Hub) UnregisterConsole(conn *wsConn) {
 	h.mu.Lock()
 	delete(h.consoles, conn)
+	for id, cmd := range h.pending {
+		if cmd.conn == conn {
+			delete(h.pending, id)
+		}
+	}
 	h.mu.Unlock()
 	h.broadcastInspectControl()
 }
@@ -204,6 +213,9 @@ func (h *Hub) RegisterAgent(conn *wsConn, info AgentInfo) {
 	info.LastSeen = time.Now()
 	info.ConnectedAt = time.Now()
 	info = normalizeAgentInfo(info)
+	if old := h.agents[info.Key]; old != nil && old.conn != conn {
+		h.dropCommandsLocked(info.Key)
+	}
 	h.agents[info.Key] = &agentConn{info: info, conn: conn}
 	h.mu.Unlock()
 	h.BroadcastAgents()
@@ -212,9 +224,14 @@ func (h *Hub) RegisterAgent(conn *wsConn, info AgentInfo) {
 
 // UpdateHeartbeat updates the last seen timestamp for an agent.
 func (h *Hub) UpdateHeartbeat(source string, startedAt time.Time) {
+	h.updateHeartbeat(source, startedAt, nil)
+}
+
+// updateHeartbeat ignores late heartbeats from a replaced connection.
+func (h *Hub) updateHeartbeat(source string, startedAt time.Time, conn *wsConn) {
 	h.mu.Lock()
 	agent := h.agents[source]
-	if agent == nil {
+	if agent == nil || (conn != nil && agent.conn != conn) {
 		h.mu.Unlock()
 		return
 	}
@@ -228,7 +245,26 @@ func (h *Hub) UpdateHeartbeat(source string, startedAt time.Time) {
 
 // RemoveAgent removes a disconnected agent.
 func (h *Hub) RemoveAgent(source string) {
+	h.removeAgent(source, nil)
+}
+
+// dropCommandsLocked releases console references when a worker can no longer answer.
+func (h *Hub) dropCommandsLocked(source string) {
+	for id, command := range h.pending {
+		if command.agentKey == source {
+			delete(h.pending, id)
+		}
+	}
+}
+
+// removeAgent prevents a late disconnect from removing a replacement with the same key.
+func (h *Hub) removeAgent(source string, conn *wsConn) {
 	h.mu.Lock()
+	if current := h.agents[source]; conn != nil && (current == nil || current.conn != conn) {
+		h.mu.Unlock()
+		return
+	}
+	h.dropCommandsLocked(source)
 	delete(h.agents, source)
 	if h.devwatchAgent != nil && h.devwatchAgent.Key == source {
 		h.devwatchAgent = nil
@@ -239,6 +275,11 @@ func (h *Hub) RemoveAgent(source string) {
 
 // RouteCommand sends a command to the destination agent and tracks the response.
 func (h *Hub) RouteCommand(conn *wsConn, msg Message) error {
+	return h.routeCommand(conn, msg, nil)
+}
+
+// routeCommand checks the selected session under the same lock used to resolve its socket.
+func (h *Hub) routeCommand(conn *wsConn, msg Message, connectedAt *time.Time) error {
 	h.mu.Lock()
 	agent := h.agents[msg.Destination]
 	if agent == nil {
@@ -253,14 +294,29 @@ func (h *Hub) RouteCommand(conn *wsConn, msg Message) error {
 			return fmt.Errorf("agent not connected: %s", msg.Destination)
 		}
 	}
-	var consoleConn *wsConn
-	consoleConn = conn
-	if consoleConn != nil {
-		h.pending[msg.ID] = pendingCommand{conn: consoleConn, agentKey: agent.info.Key}
+	if connectedAt != nil && (!agent.info.ConnectedAt.Equal(*connectedAt) || agent.info.Key != msg.Destination) {
+		h.mu.Unlock()
+		return fmt.Errorf("agent changed, refresh before retrying")
+	}
+	command := pendingCommand{conn: conn, agentKey: agent.info.Key, agent: agent.conn}
+	if conn != nil {
+		if _, exists := h.pending[msg.ID]; exists {
+			h.mu.Unlock()
+			return fmt.Errorf("duplicate pending command ID")
+		}
+		h.pending[msg.ID] = command
 	}
 	h.mu.Unlock()
 
-	return agent.conn.writeJSON(msg)
+	err := agent.conn.writeJSON(msg)
+	if err != nil && conn != nil {
+		h.mu.Lock()
+		if h.pending[msg.ID] == command {
+			delete(h.pending, msg.ID)
+		}
+		h.mu.Unlock()
+	}
+	return err
 }
 
 // resolveAgentLocked selects a unique connected agent for a console command.
@@ -287,8 +343,17 @@ func (h *Hub) resolveAgentLocked(target string) (*agentConn, bool) {
 
 // HandleResponse routes a response back to the waiting console.
 func (h *Hub) HandleResponse(msg Message) {
+	h.handleResponse(msg, nil)
+}
+
+// handleResponse only accepts a reply from the socket that received the command.
+func (h *Hub) handleResponse(msg Message, conn *wsConn) {
 	h.mu.Lock()
 	pending := h.pending[msg.ReplyTo]
+	if conn != nil && pending.agent != conn {
+		h.mu.Unlock()
+		return
+	}
 	delete(h.pending, msg.ReplyTo)
 	h.mu.Unlock()
 

@@ -179,7 +179,7 @@ func TestGeneratedAccessors(t *testing.T) {
 	t.Setenv("QUEUE_CRITICAL_DRIVER", "sync")
 	t.Setenv("QUEUE_CRITICAL_NAME", "production-critical-jobs")
 
-	mgr, err := NewManager()
+	mgr, err := NewManagerWithObserver(nil, nil, new(inspects.Manager))
 	if err != nil {
 		t.Fatalf("NewManager returned error: %v", err)
 	}
@@ -196,7 +196,6 @@ func TestGeneratedAccessors(t *testing.T) {
 	if _, err := mgr.Dispatch(context.Background(), queue.NewJob("jobs:smoke")); err != nil {
 		t.Fatalf("Dispatch returned error: %v", err)
 	}
-	mgr.inspects = new(inspects.Manager)
 	handledCritical := false
 	mgr.Register("jobs:critical", func(context.Context, queue.Message) error {
 		handledCritical = true
@@ -218,6 +217,12 @@ func TestGeneratedAccessors(t *testing.T) {
 		labels["queue"] != "production-critical-jobs" || labels["job_name"] != "jobs:critical" ||
 		labels["attempt"] == "" {
 		t.Fatalf("wrong job inspect metadata: %v", labels)
+	}
+	if _, err := mgr.Critical().Dispatch(context.Background(), queue.NewJob("jobs:critical").OnQueue("custom-lane")); err != nil {
+		t.Fatal(err)
+	}
+	if got := mgr.inspects.Labels["queue"]; got != "custom-lane" {
+		t.Fatalf("delivery queue = %q, want custom-lane", got)
 	}
 	if !handledCritical {
 		t.Fatal("named Dispatch did not use the registered critical queue runtime")

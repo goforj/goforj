@@ -73,6 +73,11 @@
                 <option v-for="option in queueOptions" :key="option" :value="option">{{ option }}</option>
               </select>
             </FormField>
+            <div v-if="hasHistoryScope" class="space-y-1 break-all text-xs" aria-label="Execution filters">
+              <p v-if="historyScope.agent">Agent · {{ historyScope.agent }}</p>
+              <p v-if="historyScope.queue">Queue · {{ historyScope.queue }}</p>
+              <p v-if="historyScope.execution">Name · {{ historyScope.execution }}</p>
+            </div>
             <div class="flex items-center justify-between gap-2 text-xs text-muted">
               <label for="internal-inspects">{{ inspectSource === "http" ? "Include internal requests" : "Include internal inspects" }}</label>
               <Switch id="internal-inspects" v-model="showInternal" />
@@ -917,6 +922,12 @@ let disposed = false;
 const query = ref("");
 const sourceFilter = ref("");
 const queueFilter = ref("");
+const historyScope = computed(() => ({
+  agent: String(route.query.agent || ""),
+  queue: String(route.query.queue || ""),
+  execution: String(route.query.execution || ""),
+}));
+const hasHistoryScope = computed(() => Object.values(historyScope.value).some(Boolean));
 const jobFields = computed(() => ["connection", "driver", "queue", "attempt", "job_id", "dispatch_id"]
   .filter(key => selectedInspectRecord.value?.summary.labels?.[key]));
 const queueIdentity = (capture:InspectSummary) => [capture.labels?.connection,capture.labels?.driver].filter(Boolean).join(" · ");
@@ -966,6 +977,10 @@ const handleGlobalSearchShortcut = (event: KeyboardEvent) => {
 };
 
 const clearFormInputs = () => {
+  if (hasHistoryScope.value) {
+    void router.replace({ path: route.path, query: {} });
+    return;
+  }
   query.value = "";
   sourceFilter.value = "";
   queueFilter.value = "";
@@ -1185,7 +1200,7 @@ const timeWindowModel = computed({
 });
 
 const hasActiveFormInputs = computed(() =>
-  Boolean(query.value.trim() || queueFilter.value || sourceFilter.value || statusFilter.value || timeWindow.value)
+  Boolean(hasHistoryScope.value || query.value.trim() || queueFilter.value || sourceFilter.value || statusFilter.value || timeWindow.value)
 );
 
 const inspectCountLabel = computed(() => {
@@ -1207,6 +1222,10 @@ const filteredInspects = computed(() => {
     if (!showInternal.value && inspect._is_internal) return false;
     if (inspectSource.value && inspect.source !== inspectSource.value) return false;
     if (!inspectSource.value && sourceFilter.value && inspect.source !== sourceFilter.value) return false;
+    const scope = historyScope.value;
+    if (scope.agent && inspect.agent_key !== scope.agent) return false;
+    if (scope.queue && inspect.labels?.queue !== scope.queue) return false;
+    if (scope.execution && (inspect.labels?.job_name || inspect.name) !== scope.execution) return false;
     if (queueFilter.value && queueIdentity(inspect) !== queueFilter.value) return false;
     if (statusFilter.value && inspect._status_lower !== statusFilter.value) return false;
     if (minStartedAt > 0) {
@@ -2892,7 +2911,7 @@ watch([query, statusFilter, timeWindow, queueFilter], async () => {
 });
 
 watch(
-  () => [route.path, route.query.inspect, route.query.tab],
+  () => [route.path, route.query.inspect, route.query.tab, route.query.agent, route.query.queue, route.query.execution],
   async () => {
     desiredInspectTab.value = normalizeInspectTab(route.query.tab);
     const routeInspectID = readRouteInspectID();

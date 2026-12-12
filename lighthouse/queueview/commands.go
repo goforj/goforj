@@ -230,9 +230,10 @@ func (c *console) registerQueueJobCommands(ctx context.Context) {
 					NextProcessAt: next,
 					CompletedAt:   completed,
 				},
-				Attempt:   job.Attempt,
-				MaxRetry:  job.MaxRetry,
-				LastError: job.LastError,
+				ApplicationType: queue.ResolveObservedJobType(job.Type, []byte(job.Payload)),
+				Attempt:         job.Attempt,
+				MaxRetry:        job.MaxRetry,
+				LastError:       job.LastError,
 			})
 		}
 		return map[string]any{"jobs": jobs, "total": list.Total}, nil
@@ -481,9 +482,10 @@ type QueueMetricPoint struct {
 // jobDetail extends the original snapshot on the wire without changing its public Go fields.
 type jobDetail struct {
 	JobSnapshot
-	Attempt   int    `json:"attempt"`
-	MaxRetry  int    `json:"max_retry"`
-	LastError string `json:"last_error,omitempty"`
+	ApplicationType string `json:"application_type"`
+	Attempt         int    `json:"attempt"`
+	MaxRetry        int    `json:"max_retry"`
+	LastError       string `json:"last_error,omitempty"`
 }
 
 // JobSnapshot describes an individual queued job.
