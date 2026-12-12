@@ -20,6 +20,8 @@ const (
 	DevBuildPhaseEnvironment = "FORJ_DEV_BUILD_PHASE"
 	// DevBuildPhasePrepare stabilizes generated source without indexing or compiling an App.
 	DevBuildPhasePrepare = "prepare"
+	// DevBuildPhaseStarter lets dev share dependency setup and bundling with the build pipeline.
+	DevBuildPhaseStarter = "starter"
 	// DevBuildPhaseCompile indexes and compiles an App from an already prepared project snapshot.
 	DevBuildPhaseCompile = "compile"
 	// AppHelpCommandOrigin identifies a build whose successful progress should clear before root help renders.
@@ -46,6 +48,7 @@ type Cmd struct {
 	compileProfile  compileprofile.Report
 	lastBuildStatus string
 	goGetFunc       func([]string) error
+	pendingFrontend func() error
 }
 
 // NewCmd creates the build command with the API indexer that shares its final compilation boundary.
@@ -75,15 +78,20 @@ func (c *Cmd) Run() error {
 		return err
 	}
 	options := RunOptions{Timings: c.Timings, SkipWire: c.SkipWire, APIIndexStrict: c.APIIndexStrict, BuildTags: buildTags, TransientProgress: appHelpBuildTransientProgress()}
+	pipeline := c.pipeline
 	if strings.TrimSpace(os.Getenv("FORJ_COMMAND_ORIGIN")) == "dev_command" {
 		switch strings.TrimSpace(os.Getenv(DevBuildPhaseEnvironment)) {
+		case DevBuildPhaseStarter:
+			pipeline.prepareAssets = c.prepareStarterAssets
+			// Join the type checker even if another preparation step fails.
+			defer c.finishFrontend()
 		case DevBuildPhasePrepare:
 			options.PreparationOnly = true
 		case DevBuildPhaseCompile:
 			options.SkipPreparation = true
 		}
 	}
-	if err := c.pipeline.Run(root, "build", Step{
+	if err := pipeline.Run(root, "build", Step{
 		Name: "go build",
 		Run:  c.buildBinary,
 	}, options); err != nil {

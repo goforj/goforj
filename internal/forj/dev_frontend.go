@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/build"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/project"
 )
@@ -137,4 +138,62 @@ func runDevComposeAndInstall(ctx context.Context, compose, install project.DevTa
 	default:
 		return runWithLoader(install.Name, func() error { return <-done })
 	}
+}
+
+// freshStarterJob delegates npm to the managed build only on a first install.
+// Existing installations need the dev cache checks around Compose, including edits during startup.
+func freshStarterJob(config *project.Config, tasks []project.DevTask) (devBuildJob, bool) {
+	if len(config.Dev.Apps) != 1 {
+		return devBuildJob{}, false
+	}
+	asset, ok := starterFrontend(config, tasks)
+	if !ok {
+		return devBuildJob{}, false
+	}
+	if _, err := os.Lstat(filepath.Join(asset.Root, "node_modules")); !os.IsNotExist(err) {
+		return devBuildJob{}, false
+	}
+	command := config.Dev.Apps[asset.App].Build
+	if command != nil && (command.WorkDir != "" || len(command.Env) > 0) {
+		return devBuildJob{}, false
+	}
+	jobs := devBuildJobs(config)
+	if len(jobs) != 1 || jobs[0].command != conventionalDevAppBuildCommand(config, jobs[0].app).Exec {
+		return devBuildJob{}, false
+	}
+	return jobs[0], true
+}
+
+// runFreshStarterBuild lets Compose own the terminal while the build prepares Go and frontend assets together.
+func runFreshStarterBuild(ctx context.Context, job devBuildJob, tasks []project.DevTask, out, errOut io.Writer, progress *devStartupProgress) (err error) {
+	label := "Building " + job.app.Name + " and frontend"
+	finish := progress.phase("frontend.build", label)
+	defer func() { finish(err == nil) }()
+	clearDevBuildReadyStamps([]devBuildJob{job})
+	done := make(chan devBuildResult, 1)
+	go func() { done <- runDevBuildJobBufferedPhase(job, build.DevBuildPhaseStarter, false) }()
+	// The managed build owns the final npm task. Only the optional Compose task remains.
+	composeErr := runDevTasks(tasks[:len(tasks)-1], progress)
+	var result devBuildResult
+	wait := func() error { result = <-done; return nil }
+	if composeErr == nil && usesDevBootstrapConsole(out, errOut) {
+		if err := runWithLoader(label, wait); err != nil {
+			<-done
+			return err
+		}
+	} else {
+		result = <-done
+	}
+	if composeErr != nil {
+		return composeErr
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if result.err != nil {
+		writeDevBuildFailureOutput(out, errOut, result)
+		return fmt.Errorf("initial forj build failed: %w", result.err)
+	}
+	writeDevBuildBufferedOutput(out, errOut, result)
+	return publishDevBuildReadyStamp(job.app)
 }

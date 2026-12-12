@@ -145,6 +145,9 @@ func (c *Cmd) runPlainGoBuild(root string, args []string) (string, error) {
 		}
 		return status, errors.Join(buildErr, releaseErr)
 	}
+	if err := c.finishFrontend(); err != nil {
+		return "", err
+	}
 	if err := c.runGoBuild(root, args, goBuildOptions{allowRecovery: true}); err != nil {
 		return "", err
 	}
@@ -155,6 +158,9 @@ func (c *Cmd) runPlainGoBuild(root string, args []string) (string, error) {
 func (c *Cmd) runAtomicGoBuild(root string, plan *atomicBuildPlan) (string, error) {
 	defer plan.cleanup()
 	if err := c.runGoBuild(root, plan.args, goBuildOptions{allowRecovery: true}); err != nil {
+		return "", err
+	}
+	if err := c.finishFrontend(); err != nil {
 		return "", err
 	}
 	if err := os.Chmod(plan.build, 0o755); err != nil {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"goforj.dev/internal/appassets"
 )
@@ -153,5 +154,79 @@ func writeBuildAssetTestFile(t *testing.T, root string, relative string, content
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatalf("write %s: %v", relative, err)
+	}
+}
+
+// TestStarterPublication checks that Vite unblocks compilation but a failed type check cannot replace a working binary.
+func TestStarterPublication(t *testing.T) {
+	for _, failure := range []string{"", "typecheck", "build"} {
+		t.Run("failure="+failure, func(t *testing.T) {
+			root := t.TempDir()
+			asset := appassets.Asset{App: "app", Name: "frontend", Root: "frontend", Command: conventionalSPABuildCommand, DevKey: "first"}
+			writeBuildAssetTestFile(t, root, "frontend/package.json", `{"scripts":{"build":"vue-tsc --noEmit && vite build","typecheck":"vue-tsc --noEmit","build-only":"vite build"}}`)
+			writeBuildAssetTestFile(t, root, "frontend/dist/index.html", "bundled")
+			writeBuildAssetTestFile(t, root, "go.mod", "module example.org/test\n\ngo 1.24\n")
+			writeBuildAssetTestFile(t, root, "main.go", "package main\nfunc main(){}\n")
+			writeBuildAssetTestFile(t, root, "bin/app", "previous")
+			bad := errors.New("failure")
+			started := make(chan struct{})
+			release := make(chan struct{})
+			runner := func(_ string, _ appassets.Asset, phase, command string) error {
+				if phase == "typecheck" {
+					close(started)
+					select {
+					case <-release:
+					case <-time.After(5 * time.Second):
+						return errors.New("type check blocked compilation")
+					}
+				} else {
+					select {
+					case <-started:
+					case <-time.After(5 * time.Second):
+						return errors.New("bundle did not overlap type check")
+					}
+					if failure == "build" {
+						close(release)
+					}
+				}
+				if phase == failure {
+					return bad
+				}
+				return nil
+			}
+			var cmd Cmd
+			_, err := cmd.buildStarterFrontend(root, asset, runner)
+			if failure != "build" {
+				close(release)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if current, err := appassets.Current(root, asset); err != nil || current {
+					t.Fatalf("premature receipt: %v %v", current, err)
+				}
+				_, err = cmd.runPlainGoBuild(root, []string{"-o", "./bin/app", "."})
+			}
+			if failure == "" && err != nil || failure != "" && !errors.Is(err, bad) {
+				t.Fatalf("unexpected build result: %v", err)
+			}
+			binary, err := os.ReadFile(filepath.Join(root, "bin", "app"))
+			if err != nil || (string(binary) == "previous") != (failure != "") {
+				t.Fatalf("incorrect binary publication: %v", err)
+			}
+			if current, err := appassets.Current(root, asset); err != nil || current != (failure == "") {
+				t.Fatalf("receipt after build: %v %v", current, err)
+			}
+		})
+	}
+}
+
+// TestStarterBuildRespectsCustomScripts protects projects that attach side effects to otherwise standard commands.
+func TestStarterBuildRespectsCustomScripts(t *testing.T) {
+	root := t.TempDir()
+	for _, extra := range []string{`"postbuild-only":"custom"`, `"pretypecheck":"custom"`, `"postbuild":"custom"`} {
+		writeBuildAssetTestFile(t, root, "frontend/package.json", `{"scripts":{"build":"vue-tsc --noEmit && vite build","typecheck":"vue-tsc --noEmit","build-only":"vite build",`+extra+`}}`)
+		if canSplitVueBuild(filepath.Join(root, "frontend")) {
+			t.Fatalf("split build with %s", extra)
+		}
 	}
 }

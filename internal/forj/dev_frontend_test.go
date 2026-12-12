@@ -164,3 +164,83 @@ func TestDevFrontendEditDuringCompose(t *testing.T) {
 		t.Fatalf("unexpected npm calls %q: %v", calls, err)
 	}
 }
+
+// TestFreshStarterJob limits concurrent setup to a clean install with an unmodified managed build.
+func TestFreshStarterJob(t *testing.T) {
+	config, dir := devStarterFixture(t)
+	command := conventionalDevAppBuildCommand(config, project.DefaultApp())
+	app := config.Dev.Apps["app"]
+	app.Build = &command
+	config.Dev.Apps["app"] = app
+	check := func(want bool) {
+		t.Helper()
+		if _, ok := freshStarterJob(config, config.Dev.Pre); ok != want {
+			t.Fatalf("fresh starter eligibility = %v, want %v", ok, want)
+		}
+	}
+	check(true)
+	command.Env = map[string]string{"APP_NAME": "custom"}
+	check(false)
+	command.Env = nil
+	command.WorkDir = "other"
+	check(false)
+	command.WorkDir = ""
+	original := command.Exec
+	command.Exec += " && echo custom"
+	check(false)
+	command.Exec = original
+	check(true)
+	if err := os.Mkdir(filepath.Join(dir, "node_modules"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
+}
+
+// TestFreshStarterBuild checks the first-run handoff without depending on Docker, npm or a wall-clock speed target.
+func TestFreshStarterBuild(t *testing.T) {
+	config, _ := devStarterFixture(t)
+	job, ok := freshStarterJob(config, config.Dev.Pre)
+	if !ok {
+		t.Fatal("starter did not select the managed build")
+	}
+	script := filepath.Join(filepath.SplitList(os.Getenv("PATH"))[0], "forj")
+	fake := `#!/bin/bash
+set -e
+test "$FORJ_COMMAND_ORIGIN" = dev_command
+test "$FORJ_DEV_BUILD_PHASE" = starter
+touch building
+for i in {1..100}; do
+ if test -f compose; then
+   mkdir -p bin
+   echo app > bin/app
+   exit 0
+ fi
+ sleep 0.02
+done
+exit 1
+`
+	if err := os.WriteFile(script, []byte(fake), 0755); err != nil {
+		t.Fatal(err)
+	}
+	compose := project.DevTask{Name: "Run Docker Compose", Cmd: `for i in {1..100}; do if test -f building; then touch compose; exit 0; fi; sleep 0.02; done; exit 1`}
+	tasks := append([]project.DevTask{compose}, config.Dev.Pre...)
+	if err := runFreshStarterBuild(t.Context(), job, tasks, io.Discard, io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("bin/.app.ready"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("calls"); !os.IsNotExist(err) {
+		t.Fatal("dev independently ran npm alongside the managed build")
+	}
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho failed-type-check >&2\nexit 1\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	if err := runFreshStarterBuild(t.Context(), job, config.Dev.Pre, io.Discard, &stderr, nil); err == nil || !strings.Contains(stderr.String(), "failed-type-check") {
+		t.Fatalf("lost compiler diagnostics: %v %s", err, stderr.String())
+	}
+	if _, err := os.Stat("bin/.app.ready"); !os.IsNotExist(err) {
+		t.Fatal("failed build left a stale ready stamp")
+	}
+}
