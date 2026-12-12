@@ -44,11 +44,16 @@ func TestViteShowURLs(t *testing.T) {
 	var out bytes.Buffer
 	servers.update(devFrontendEvent{defaultUI, "http://localhost:5174/"}, &out)
 	servers.update(devFrontendEvent{adminUI, "http://localhost:5175/"}, &out)
-	if want := "app/frontend    Frontend (hot reload)       http://localhost:5174/\n" +
-		"app             Go App (embedded frontend)  http://localhost:3000\n" +
-		"admin/frontend  Frontend (hot reload)       http://localhost:5175/\n" +
-		"admin           Go App (embedded frontend)  http://localhost:3100\n"; out.String() != want {
-		t.Fatalf("URL columns:\n%s\nwant:\n%s", out.String(), want)
+	const app = `┏ Dev URLs · app/frontend
+┃ Frontend → http://localhost:5174/ · hot reload
+┗ Go App   → http://localhost:3000 · embedded frontend
+`
+	const admin = `┏ Dev URLs · admin/frontend
+┃ Frontend → http://localhost:5175/ · hot reload
+┗ Go App   → http://localhost:3100 · embedded frontend
+`
+	if got := stripANSI(out.String()); got != app+admin {
+		t.Fatalf("URL announcements:\n%s", got)
 	}
 	out.Reset()
 	servers.update(devFrontendEvent{defaultUI, "http://localhost:5174/"}, &out)
@@ -57,17 +62,29 @@ func TestViteShowURLs(t *testing.T) {
 	}
 	servers.update(devFrontendEvent{adminUI, ""}, io.Discard)
 	servers.printURLs(&out, &project.Config{})
-	if want := "admin/frontend  Frontend (hot reload)       Unavailable\n" +
-		"admin           Go App (embedded frontend)  http://localhost:3100\n" +
-		"app/frontend    Frontend (hot reload)       http://localhost:5174/\n" +
-		"app             Go App (embedded frontend)  http://localhost:3000\n"; out.String() != want {
-		t.Fatalf("URL columns:\n%s\nwant:\n%s", out.String(), want)
+	stopped := strings.Replace(admin, "http://localhost:5175/", "Unavailable", 1)
+	if got := stripANSI(out.String()); got != stopped+app {
+		t.Fatalf("current URLs:\n%s", got)
 	}
 	var request devShellCommandRequest
 	m := devBubbleModel{helpVisible: true, requestCommand: func(req devShellCommandRequest) { request = req }}
 	next, _ := m.Update(tea.KeyPressMsg{Code: 'u', Text: "u"})
 	if !request.ShowURLs || next.(devBubbleModel).helpVisible {
 		t.Fatal("Show URLs did not dismiss help and request current URLs")
+	}
+}
+
+// TestViteFrontendOnly avoids advertising the default App for a separately configured SPA.
+func TestViteFrontendOnly(t *testing.T) {
+	t.Setenv("ADMIN_APP_URL", "")
+	servers := devViteServers{urls: make(map[devFrontend]string)}
+	var out bytes.Buffer
+	servers.update(devFrontendEvent{devFrontend{"admin", "dashboard"}, "https://localhost:5174/ui/"}, &out)
+	const want = `┏ Dev URLs · admin/dashboard
+┗ Frontend → https://localhost:5174/ui/ · hot reload
+`
+	if got := stripANSI(out.String()); got != want {
+		t.Fatalf("frontend-only URLs:\n%s", got)
 	}
 }
 

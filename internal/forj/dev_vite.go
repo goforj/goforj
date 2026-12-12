@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"goforj.dev/console"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/project"
 )
@@ -110,36 +111,33 @@ func (s *devViteServers) update(event devFrontendEvent, out io.Writer) {
 		return
 	}
 	s.urls[event.frontend] = event.url
-	s.printFrontend(out, event.frontend, s.ownerWidth())
+	s.printFrontend(out, event.frontend)
 }
 
-// ownerWidth includes pending frontends so columns stay aligned as servers report their URLs.
-func (s *devViteServers) ownerWidth() int {
-	var width int
-	for frontend := range s.urls {
-		width = max(width, len(frontend.app)+1+len(frontend.asset))
-	}
-	return width
-}
-
-// printFrontend identifies the App serving the API for a hot-reloading frontend.
-func (s *devViteServers) printFrontend(out io.Writer, frontend devFrontend, ownerWidth int) {
-	const hotReload = "Frontend (hot reload)"
-	const embedded = "Go App (embedded frontend)"
-	const row = "%-*s  %-*s  %s\n"
-	const labelWidth = max(len(hotReload), len(embedded))
-	address := s.urls[frontend]
-	if address == "" {
-		address = "Unavailable"
-	}
-	fmt.Fprintf(out, row, ownerWidth, frontend.app+"/"+frontend.asset, labelWidth, hotReload, address)
+// printFrontend keeps each SPA and its Go App together even when other watchers are logging.
+func (s *devViteServers) printFrontend(out io.Writer, frontend devFrontend) {
 	backend := resolveAPIURL(nil)
 	if prefix := project.AppEnvironmentPrefix(frontend.app); prefix != "" {
 		backend = envValue(nil, prefix+"_APP_URL")
 	}
-	if backend != "" {
-		fmt.Fprintf(out, row, ownerWidth, frontend.app, labelWidth, embedded, backend)
+
+	var block strings.Builder
+	fmt.Fprintln(&block, console.Colorize(console.ColorGray, "┏"), joinDevLifecycleFields("Dev URLs", frontend.app+"/"+frontend.asset))
+	row := func(rail, label, address, mode string) {
+		link := console.Colorize(console.ColorCyan, address)
+		if address == "" {
+			link = console.Colorize(console.ColorYellow, "Unavailable")
+		}
+		fmt.Fprintf(&block, "%s %-8s %s %s %s\n", console.Colorize(console.ColorGray, rail), label,
+			console.Colorize(console.ColorGray, "→"), link, console.Colorize(console.ColorGray, "· "+mode))
 	}
+	if backend == "" {
+		row("┗", "Frontend", s.urls[frontend], "hot reload")
+	} else {
+		row("┃", "Frontend", s.urls[frontend], "hot reload")
+		row("┗", "Go App", backend, "embedded frontend")
+	}
+	io.WriteString(out, block.String())
 }
 
 // printURLs repeats active frontend URLs and configured resource links after the transcript scrolls.
@@ -154,9 +152,8 @@ func (s *devViteServers) printURLs(out io.Writer, config *project.Config) {
 		}
 		return keys[i].app < keys[j].app
 	})
-	ownerWidth := s.ownerWidth()
 	for _, key := range keys {
-		s.printFrontend(out, key, ownerWidth)
+		s.printFrontend(out, key)
 	}
 	if len(keys) > 0 {
 		return
