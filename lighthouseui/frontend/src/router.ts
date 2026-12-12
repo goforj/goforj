@@ -62,7 +62,7 @@ router.beforeEach(async (to, from) => {
     return true;
   }
   if (!store.state.authenticated) {
-    return "/login";
+    return { path: "/login", query: { next: to.fullPath }, replace: true };
   }
   if (store.state.reconnecting && to.fullPath !== from.fullPath) {
     return false;

@@ -248,6 +248,7 @@ type InspectSummary struct {
 	UpdatedAt    time.Time         `json:"updated_at"`
 	EndedAt      time.Time         `json:"ended_at,omitempty"`
 	DurationMS   int64             `json:"duration_ms,omitempty"`
+	MaxQueryMS   int64             `json:"max_query_ms,omitempty"`
 	EventCount   int               `json:"event_count"`
 	Labels       map[string]string `json:"labels,omitempty"`
 }
@@ -1127,6 +1128,13 @@ func (m *Manager) finishStateAt(ctx context.Context, inspectID string, state *in
 	state.record.Summary.DurationMS = maxInt64(0, now.Sub(state.record.Summary.StartedAt).Milliseconds())
 	record := materializeInflightRecord(state)
 	state.mu.Unlock()
+	// Summarize only retained queries so the linked timeline can explain the value.
+	for _, event := range record.Events {
+		if event.Kind == EventKindQuery {
+			ms, _ := event.Attributes["duration_ms"].(int64)
+			record.Summary.MaxQueryMS = maxInt64(record.Summary.MaxQueryMS, ms)
+		}
+	}
 	persistErr := m.persistFinishedRecord(ctx, record)
 	if persistErr != nil {
 		return persistErr

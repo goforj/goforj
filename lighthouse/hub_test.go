@@ -2,7 +2,9 @@ package lighthouse
 
 import (
 	"encoding/json"
+	"io"
 	"testing"
+	"time"
 )
 
 func TestAgentGroupKeyPreservesDefaultAppSource(t *testing.T) {
@@ -108,5 +110,78 @@ func TestParseAgentInfoBackfillsKeyAndDefaultTarget(t *testing.T) {
 	}
 	if info.Key != "jobs" {
 		t.Fatalf("Key = %q, want jobs", info.Key)
+	}
+}
+
+// TestPendingCommandLifetime keeps old sockets from replying for replacement agents.
+func TestPendingCommandLifetime(t *testing.T) {
+	h := &Hub{agents: map[string]*agentConn{}, pending: map[string]pendingCommand{}}
+	console := &captureWSConnection{}
+	client := newWSConn(console)
+	first := newWSConn(&captureWSConnection{})
+	second := newWSConn(&captureWSConnection{})
+	info := AgentInfo{Source: "jobs", Key: "jobs"}
+	h.RegisterAgent(first, info)
+	msg := Message{ID: "request", Destination: "jobs"}
+	send := func() {
+		t.Helper()
+		if err := h.RouteCommand(client, msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send()
+	if err := h.RouteCommand(client, msg); err == nil {
+		t.Fatal("duplicate request accepted")
+	}
+	h.RegisterAgent(second, info)
+	if len(h.pending) != 0 {
+		t.Fatal("replacement retained pending commands")
+	}
+	h.removeAgent("jobs", first)
+	h.updateHeartbeat("jobs", time.Now(), first)
+	if !h.Agents()[0].StartedAt.IsZero() {
+		t.Fatal("replacement inherited stale heartbeat")
+	}
+	stamp := h.Agents()[0].ConnectedAt
+	stale := stamp.Add(-time.Second)
+	if err := h.routeCommand(client, msg, &stale); err == nil {
+		t.Fatal("stale session accepted")
+	}
+	if err := h.routeCommand(client, msg, &stamp); err != nil {
+		t.Fatal(err)
+	}
+	reply := Message{ReplyTo: msg.ID}
+	h.handleResponse(reply, first)
+	if len(console.capturedWrites()) != 0 || len(h.pending) != 1 {
+		t.Fatal("late reply accepted")
+	}
+	h.handleResponse(reply, second)
+	if len(console.capturedWrites()) != 1 || len(h.pending) != 0 {
+		t.Fatal("replacement reply lost")
+	}
+	send()
+	h.UnregisterConsole(client)
+	if len(h.pending) != 0 {
+		t.Fatal("console disconnect retained pending commands")
+	}
+	send()
+	h.removeAgent("jobs", second)
+	if len(h.pending) != 0 || len(h.Agents()) != 0 {
+		t.Fatal("agent disconnect retained state")
+	}
+}
+
+type failingCommandConn struct{ captureWSConnection }
+
+// WriteJSON simulates a transport failure between routing and delivery.
+func (*failingCommandConn) WriteJSON(any) error { return io.ErrClosedPipe }
+
+// TestFailedCommandWrite releases the console even if the agent has not yet disconnected.
+func TestFailedCommandWrite(t *testing.T) {
+	h := &Hub{agents: map[string]*agentConn{}, pending: map[string]pendingCommand{}}
+	h.RegisterAgent(newWSConn(&failingCommandConn{}), AgentInfo{Source: "jobs", Key: "jobs"})
+	err := h.RouteCommand(newWSConn(&captureWSConnection{}), Message{ID: "one", Destination: "jobs"})
+	if err != io.ErrClosedPipe || len(h.pending) != 0 {
+		t.Fatalf("err=%v pending=%v", err, h.pending)
 	}
 }

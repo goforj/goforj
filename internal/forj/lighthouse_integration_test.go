@@ -1632,9 +1632,33 @@ func TestLighthouseCommandRoutingIntegration(t *testing.T) {
 	consoleConn := dialWS(t, baseURL, "/lighthouse/ws/console", token)
 	defer consoleConn.Close()
 
+	var inventory struct {
+		Payload struct {
+			Agents []struct {
+				Key         string `json:"key"`
+				ConnectedAt string `json:"connected_at"`
+			} `json:"agents"`
+		} `json:"payload"`
+	}
+	if err := consoleConn.SetReadDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if err := consoleConn.ReadJSON(&inventory); err != nil {
+		t.Fatal(err)
+	}
+	var connectedAt string
+	for _, agent := range inventory.Payload.Agents {
+		if agent.Key == agentKey {
+			connectedAt = agent.ConnectedAt
+		}
+	}
+	if connectedAt == "" {
+		t.Fatal("missing agent connection timestamp")
+	}
 	commandPayload, _ := json.Marshal(map[string]any{
-		"name":   "routes:list",
-		"params": map[string]any{},
+		"connected_at": connectedAt,
+		"name":         "routes:list",
+		"params":       map[string]any{},
 	})
 	if err := consoleConn.WriteJSON(map[string]any{
 		"type":        "command",
@@ -1765,6 +1789,23 @@ func TestLighthouseJobsQueueHealthIntegration(t *testing.T) {
 		}
 		t.Fatalf("fetch initial queues failed: %v", err)
 	}
+	inventory, err := waitForConsoleCommand(t, consoleConn, "jobs", "queue:resources", map[string]any{}, 3*time.Second)
+	if err != nil {
+		t.Fatalf("fetch connections: %v", err)
+	}
+	entries, ok := inventory["resources"].([]any)
+	if !ok || len(entries) == 0 {
+		t.Fatalf("no queue connections: %v", inventory)
+	}
+	entry := entries[0].(map[string]any)
+	if entry["name"] != "default" || entry["driver"] == "" || entry["default"] != true {
+		t.Fatalf("bad default connection: %v", entry)
+	}
+	if _, err := sendConsoleCommand(t, consoleConn, "jobs", "queue:resource", map[string]any{
+		"resource": "default", "driver": entry["driver"], "operation": "queue:queues",
+	}, 2*time.Second); err != nil {
+		t.Fatalf("resource inventory: %v", err)
+	}
 	if _, err := sendConsoleCommand(t, consoleConn, "jobs", "queue:pause", map[string]any{"queue": "default"}, 1*time.Second); err != nil {
 		if !strings.Contains(err.Error(), `already paused`) {
 			t.Fatalf("pause queue failed: %v", err)
@@ -1791,5 +1832,100 @@ func TestLighthouseJobsQueueHealthIntegration(t *testing.T) {
 		if paused, _ := resumedQueue["paused"].(bool); paused {
 			t.Fatal("expected queue to report paused=false after resume command")
 		}
+	}
+}
+
+// TestLighthouseNamedRedisIntegration routes a live Redis operation alongside the App's local queue.
+func TestLighthouseNamedRedisIntegration(t *testing.T) {
+	configureWebsocketDialer(t)
+	host, port := testkit.EnsureIntegrationRedis(t)
+	lane := fmt.Sprintf("lighthouse-%d", time.Now().UnixNano())
+	env := map[string]string{
+		"QUEUE_DRIVER": "workerpool", "QUEUE_SUPPORTED_DRIVERS": "workerpool,redis",
+		"QUEUE_OUTBOX_DRIVER": "redis", "QUEUE_OUTBOX_NAME": lane,
+		"QUEUE_OUTBOX_ADDR": net.JoinHostPort(host, port), "QUEUE_OUTBOX_WORKERS": "1",
+	}
+	dir := t.TempDir()
+	testkit.RenderProjectWithForj(t, dir, testkit.RenderProjectRequest{
+		Config: project.Config{ProjectName: "TestApp", GoModuleName: "example.com/testapp",
+			Render: project.RenderConfig{Components: project.Components{Jobs: true, WebAPI: true}}},
+		EnvOverrides: env,
+	})
+	if err := testkit.ReplaceOrAppendEnvValues([]string{filepath.Join(dir, ".env"), filepath.Join(dir, ".env.host")}, env); err != nil {
+		t.Fatal(err)
+	}
+	generateRenderedProject(t, dir, env)
+	bin := buildRenderedDefaultApp(t, dir, env, "build Redis agent")
+	const token = "named-jobs-test"
+	_, httpPort, _ := net.SplitHostPort(findFreeAddr(t))
+	server, url := startAppServer(t, dir, bin, httpPort, token)
+	defer stopProcAsync(t, "server", server, time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	if err := waitForServerReady(ctx, url, token, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	procs, _ := startRealProcesses(t, url, token, dir, bin, project.Components{Jobs: true})
+	defer stopProcAsync(t, "jobs", procs[0], time.Second)
+	if err := waitForAgents(ctx, url, token, []string{"jobs"}, 5*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	conn := dialWS(t, url, "/lighthouse/ws/console", token)
+	defer conn.Close()
+	run := func(op string) map[string]any {
+		t.Helper()
+		data, err := sendConsoleCommand(t, conn, "jobs", "queue:resource", map[string]any{
+			"resource": "outbox", "driver": "redis", "operation": op, "queue": lane, "state": "pending",
+		}, 3*time.Second)
+		if err != nil {
+			t.Fatalf("%s: %v", op, err)
+		}
+		return data
+	}
+	run("queue:pause")
+	defer run("queue:resume")
+	// Redis does not create a queue until the first dispatch. Hold the private
+	// lane paused so the real worker cannot consume the fixture before inspection.
+	const seed = `package queues
+
+import (
+	"testing"
+
+	"goforj.dev/queue"
+)
+
+// TestSeedOutbox exercises the generated manager's named dispatch path.
+func TestSeedOutbox(t *testing.T) {
+	manager, err := NewManager()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Outbox().Shutdown(t.Context())
+	if _, err := manager.Dispatch(t.Context(), queue.NewJob("jobs:receipt").OnQueue("outbox")); err != nil {
+		t.Fatal(err)
+	}
+}
+`
+	writeProjectRendererTestFile(t, filepath.Join(dir, "internal/resources/queues/outbox_test.go"), seed)
+	cmd := exec.CommandContext(t.Context(), "go", "test", "./internal/resources/queues", "-run", "^TestSeedOutbox$", "-count=1")
+	cmd.Dir = dir
+	cmd.Env = testkit.IntegrationGoProcessEnv(t, env)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("dispatch Redis job: %v\n%s", err, out)
+	}
+	defer run("queue:clear")
+	jobs := run("queue:jobs")
+	rows, ok := jobs["jobs"].([]any)
+	if !ok || len(rows) != 1 || jobs["total"] != float64(1) {
+		t.Fatalf("expected one pending Redis job, got %v", jobs)
+	}
+	row, ok := rows[0].(map[string]any)
+	if !ok || row["application_type"] != "jobs:receipt" {
+		t.Fatalf("wrong Redis job: %v", row)
+	}
+	if _, err := sendConsoleCommand(t, conn, "jobs", "queue:resource", map[string]any{
+		"resource": "outbox", "driver": "workerpool", "operation": "queue:queues",
+	}, 3*time.Second); err == nil || !strings.Contains(err.Error(), "unavailable") {
+		t.Fatalf("expected stale driver rejection, got %v", err)
 	}
 }

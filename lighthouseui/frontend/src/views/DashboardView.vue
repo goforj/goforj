@@ -10,6 +10,9 @@
       </Button>
     </header>
 
+    <p v-if="aboutError" role="alert" class="runtime-notice">Project details unavailable. <button class="underline" @click="refreshAbout">Retry</button></p>
+    <p v-if="!state.agents.length" class="runtime-notice">No agents connected. Start an App process with Lighthouse enabled to see live runtime data.</p>
+    <RuntimeActivity />
     <dl class="dashboard-facts">
       <div>
         <dt>Environment</dt>
@@ -55,18 +58,29 @@
         <CardHeader>
           <template #title><CardTitle>Job queues</CardTitle></template>
         </CardHeader>
-        <dl class="dashboard-queues">
-          <div v-for="(value, label) in jobTotals" :key="label">
-            <dt>{{ label }}</dt>
-            <dd>{{ value }}</dd>
-          </div>
-        </dl>
-        <RouterLink to="/queues" class="mt-4 inline-flex items-center gap-1 text-xs font-medium text-chart-2">
-          View queues <ArrowRight class="size-3.5" />
+        <p v-if="!queueRows.length" class="text-sm text-muted-foreground">{{ queueStatus }}</p>
+        <RouterLink v-for="row in queueRows" :key="row.agent + '/' + row.name" :to="{path:'/queues', query:{agent:row.agent,resource:row.name}}" class="block border-t border-divider py-3 text-xs hover:text-chart-2">
+          <p class="break-all font-medium">{{ row.name }} · {{ row.driver }}</p>
+          <p class="mb-2 break-all text-muted-foreground">{{ row.agent }} {{ row.workers ? '· ' + row.workers + ' workers' : '' }}</p>
+          <p v-if="row.error" class="text-destructive">{{ row.error }}</p>
+          <dl v-else-if="row.totals" class="dashboard-queues">
+            <div v-for="(value, label) in row.totals" :key="label">
+              <dt>{{ label }}</dt><dd>{{ value }}</dd>
+            </div>
+          </dl>
+          <p v-else>No queue statistics reported.</p>
         </RouterLink>
       </Card>
-      <RoutesSummaryCard :routes="state.routes" detail-to="/routes" />
-      <SchedulesSummaryCard :schedules="state.schedules" detail-to="/schedules" />
+      <RoutesSummaryCard v-if="Object.keys(state.routesByAgent).length" :routes="state.routes" detail-to="/routes" />
+      <Card v-else class="p-5">
+        <h2 class="font-semibold">Routes</h2>
+        <p class="text-sm text-muted-foreground">Waiting for route data from an agent.</p>
+      </Card>
+      <SchedulesSummaryCard v-if="Object.keys(state.schedulesByAgent).length" :schedules="scheduleRows" detail-to="/schedules" />
+      <Card v-else class="p-5">
+        <h2 class="font-semibold">Schedules</h2>
+        <p class="text-sm text-muted-foreground">Waiting for schedule data from an agent.</p>
+      </Card>
     </section>
 
     <details v-if="about.build.components.length" class="dashboard-components">
@@ -79,7 +93,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
+import RuntimeActivity from "../components/RuntimeActivity.vue";
+import { isQueueAgent, connections, queueCommand } from "../lib/queue-connections";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useLighthouseStore } from "../stores/lighthouse";
 import { lighthousePath } from "../lib/base-path";
 import { ArrowRight, Boxes, Database, HardDrive, Mail, Package, Server, Workflow } from "lucide-vue-next";
@@ -91,6 +107,10 @@ import RoutesSummaryCard from "../components/RoutesSummaryCard.vue";
 import SchedulesSummaryCard from "../components/SchedulesSummaryCard.vue";
 
 const { state, sendCommand } = useLighthouseStore();
+const scheduleRows = computed(() => state.schedules.map(row => ({
+  ...row, id: row.source + "/" + row.id,
+  paused: row.paused || state.schedulesPausedAllByAgent[row.source || ""],
+})));
 const about = ref({
   environment: {
     app_name: "",
@@ -119,49 +139,51 @@ const about = ref({
 const primitiveSections = computed(() =>
   about.value.sections.filter((section) => (section.connections || []).length > 0)
 );
-const jobTotals = ref({
-  pending: 0,
-  active: 0,
-  scheduled: 0,
-  retry: 0,
-  processed: 0,
-  failed: 0,
-});
-
+type Health = { agent: string; name: string; driver: string; workers?: number; error?: string; totals?: Record<string,number> };
+const queueRows = ref<Health[]>([]);
+const queueStatus = ref("Loading queue connections…");
+let generation = 0;
 const refreshJobTotals = async () => {
-  const agent = state.agents.find(
-    (entry) =>
-      entry.capabilities.includes("queue") ||
-      entry.capabilities.includes("jobs") ||
-      (entry.runtime_source || entry.source) === "jobs"
-  );
-  if (!agent) {
-    jobTotals.value = { pending: 0, active: 0, scheduled: 0, retry: 0, processed: 0, failed: 0 };
+  const current = ++generation;
+  const agents = state.agents.filter(isQueueAgent);
+  if (!agents.length || !state.socketConnected) {
+    queueRows.value = [];
+    queueStatus.value = "Waiting for a queue agent.";
     return;
   }
-  const result = await sendCommand(agent.source, "queue:queues", {});
-  if (!result?.data) return;
-  const payload = typeof result.data === "string" ? JSON.parse(result.data) : result.data;
-  const queues = payload.queues || [];
-  jobTotals.value = queues.reduce(
-    (acc: typeof jobTotals.value, queue: any) => ({
-      pending: acc.pending + (queue.pending || 0),
-      active: acc.active + (queue.active || 0),
-      scheduled: acc.scheduled + (queue.scheduled || 0),
-      retry: acc.retry + (queue.retry || 0),
-      processed: acc.processed + (queue.processed || 0),
-      failed: acc.failed + (queue.failed || 0),
-    }),
-    { pending: 0, active: 0, scheduled: 0, retry: 0, processed: 0, failed: 0 }
-  );
+  const rows = await Promise.all(agents.map(async agent => {
+    try {
+      const list = await connections(sendCommand, agent);
+      return await Promise.all(list.map(async c => {
+        const row: Health = { ...c, agent: agent.source };
+        try {
+          const data = await queueCommand(sendCommand, agent.source, c, "queue:queues");
+          if (data.queues?.length) {
+            row.totals = {};
+            for (const key of ["pending","active","scheduled","retry","processed","failed"]) {
+              row.totals[key] = data.queues.reduce((sum:number, q:Record<string, number>) => sum + q[key], 0);
+            }
+          }
+        } catch { row.error = "Statistics unavailable"; }
+        return row;
+      }));
+    } catch { return [{ agent:agent.source, name:"Inventory unavailable", driver:"", error:"Check connection" }]; }
+  }));
+  if (current !== generation) return;
+  queueRows.value = rows.flat();
+  queueStatus.value = "No configured queues.";
 };
 
+const aboutError = ref(false);
 const refreshAbout = async () => {
-  const res = await fetch(lighthousePath("/api/about"));
-  if (!res.ok) {
-    return;
-  }
-  about.value = await res.json();
+  try {
+    const res = await fetch(lighthousePath("/api/about"), { signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    about.value = { environment:data.environment || {}, network:data.network || {},
+      build:{ ...data.build, components:data.build?.components || [] }, sections:data.sections || [] };
+    aboutError.value = false;
+  } catch { aboutError.value = true; }
 };
 
 const sectionIcon = (title: string) => {
@@ -186,18 +208,18 @@ const sectionIcon = (title: string) => {
 const formatConnectionDetails = (details: Array<{ key: string; value: string }>) =>
   details.map((detail) => `${detail.key} ${detail.value}`).join(" · ");
 
+let timer: number;
 onMounted(() => {
-  refreshAbout();
-  refreshJobTotals();
+  void refreshAbout();
+  timer = window.setInterval(() => {
+    if (!document.hidden && state.socketConnected) {
+      useLighthouseStore().requestSchedulesAll();
+      void refreshJobTotals();
+    }
+  }, 20000);
 });
-
-watch(
-  () => state.agents,
-  () => {
-    refreshJobTotals();
-  }
-);
-
+onUnmounted(() => { generation++; window.clearInterval(timer); });
+watch(() => [state.socketConnected, ...state.agents.map(a => a.source + a.connected_at)].join("|"), refreshJobTotals, { immediate: true });
 </script>
 
 <style scoped>

@@ -36,26 +36,26 @@
                 variant="outline"
                 class="border-destructive/60 text-destructive hover:bg-destructive/10 hover:text-destructive"
                 size="sm"
-                @click="pauseAll"
+                :disabled="busy" @click="pauseAll"
               >
                 <Pause class="mr-1 h-3.5 w-3.5" />
-                Stop All
+                Pause all
               </Button>
               <Button
                 v-if="canFreezeAll && pausedAll"
                 variant="default"
                 size="sm"
-                @click="resumeAll"
+                :disabled="busy" @click="resumeAll"
               >
                 <Play class="mr-1 h-3.5 w-3.5" />
-                Start All
+                Resume all
               </Button>
               <RefreshButton :on-click="refresh" />
             </div>
           </template>
         </CardHeader>
         <CardContent class="space-y-4">
-          <div class="grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-3">
+          <div class="grid gap-4 text-xs sm:grid-cols-2 lg:grid-cols-4">
             <FormField label="Search">
               <Input v-model="query" placeholder="Search schedules..." />
             </FormField>
@@ -75,7 +75,12 @@
             <FormField label="Tag">
               <Input v-model="tagFilter" placeholder="Tag filter" />
             </FormField>
+            <FormField label="State">
+              <select class="runtime-select" v-model="stateFilter"><option value="">All states</option><option value="active">Active</option><option value="paused">Paused</option></select>
+            </FormField>
           </div>
+          <p v-if="!targets.length" class="runtime-notice" role="status">{{ agentFilter ? 'Selected scheduler unavailable. Choose another agent.' : 'Waiting for a scheduler agent.' }}</p>
+          <p v-if="unavailable.length" class="runtime-notice" role="alert">Last refresh failed for {{ unavailable.join(", ") }}. Showing the last known state.</p>
           <div class="schedules-overview-strip">
             <span class="schedules-overview-chip">
               <span class="schedules-overview-chip-label">Schedules</span>
@@ -98,7 +103,7 @@
             class="max-h-[calc(100vh-21rem)] overflow-auto rounded-xl border border-border/60"
             :class="filteredSchedules.length > 8 ? 'min-h-[22rem]' : ''"
           >
-            <table class="w-full min-w-[980px] text-xs">
+            <table class="runtime-table w-full min-w-[980px] text-xs">
               <colgroup>
                 <col v-if="showAgentColumn" style="width: 8rem" />
                 <col style="width: 19rem" />
@@ -160,7 +165,7 @@
                     :colspan="showAgentColumn ? 7 : 6"
                     class="px-4 py-2.5 text-muted"
                   >
-                    No schedules found.
+                    {{ query || tagFilter || stateFilter ? 'No schedules match these filters.' : 'No schedules reported.' }}
                   </td>
                 </tr>
                 <tr
@@ -169,12 +174,16 @@
                   class="schedules-table-row group border-t border-border/60"
                   :class="schedule.paused ? 'opacity-70' : ''"
                 >
-                  <td v-if="showAgentColumn" class="px-4 py-2 text-foreground">
+                  <td data-label="Agent" v-if="showAgentColumn" class="px-4 py-2 text-foreground">
                     <span class="schedules-agent-pill">{{ schedule.source }}</span>
                   </td>
-                  <td class="px-4 py-2 text-foreground align-top">
+                  <td data-label="Name" class="px-4 py-2 text-foreground align-top">
                     <div class="space-y-1">
                       <span class="schedules-name-chip">{{ displayScheduleName(schedule) }}</span>
+                      <div class="flex gap-2 text-xs text-muted-foreground">
+                        {{ schedule.type }}
+                        <RouterLink class="text-chart-2 hover:underline" :to="{path:'/inspect/schedule',query:{agent:schedule.source,execution:schedule.name}}">Run history</RouterLink>
+                      </div>
                       <div v-if="(schedule.tags || []).length > 0" class="flex flex-wrap gap-1.5">
                         <span
                           v-for="tag in (schedule.tags || []).slice(0, 2)"
@@ -192,10 +201,10 @@
                       </div>
                     </div>
                   </td>
-                  <td class="px-4 py-2 text-muted align-top">
+                  <td data-label="Schedule" class="px-4 py-2 text-muted align-top">
                     <span class="schedules-plan-chip">{{ schedule.schedule || "-" }}</span>
                   </td>
-                  <td class="px-4 py-2 text-muted align-top">
+                  <td data-label="Handler" class="px-4 py-2 text-muted align-top">
                     <div class="flex min-w-0 items-center gap-2">
                       <span class="schedules-handler-chip min-w-0 truncate">{{ displayHandlerForSchedule(schedule) }}</span>
                       <EditorDropdown
@@ -206,27 +215,27 @@
                       />
                     </div>
                   </td>
-                  <td class="px-4 py-2 text-muted align-top">
-                    <span class="schedules-next-chip">{{ schedule.next || schedule.next_run }}</span>
+                  <td data-label="Next" class="px-4 py-2 text-muted align-top">
+                    <span class="schedules-next-chip" :title="schedule.next_run ? new Date(schedule.next_run).toLocaleString() : ''">{{ schedule.paused ? "Paused" : nextRun(schedule.next_run, now) }}</span>
                   </td>
-                  <td class="px-4 py-2 align-top">
+                  <td data-label="State" class="px-4 py-2 align-top">
                     <Badge
                       variant="secondary"
                       class="border-border/60 bg-muted/40 text-muted-foreground"
                       :class="schedule.paused ? 'schedules-state-badge-paused' : 'schedules-state-badge-active'"
                     >
-                      {{ schedule.paused ? "paused" : "active" }}
+                      {{ schedule.frozen ? "Agent paused" : schedule.paused ? "paused" : "active" }}
                     </Badge>
                   </td>
-                  <td class="px-2 py-2 text-left align-top">
+                  <td data-label="Actions" class="px-2 py-2 text-left align-top">
                     <div class="flex items-center gap-2">
                       <Button
                         variant="outline"
                         size="icon-xs"
                         class="rounded-full border-destructive/60 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        :title="schedule.paused ? 'Start schedule' : 'Stop schedule'"
-                        :aria-label="schedule.paused ? 'Start schedule' : 'Stop schedule'"
-                        @click="toggleSchedule(schedule)"
+                        :title="schedule.paused ? 'Resume schedule' : 'Pause schedule'"
+                        :aria-label="schedule.paused ? 'Resume schedule' : 'Pause schedule'"
+                        :disabled="busy || schedule.frozen || !!state.scheduleErrors[schedule.source]" @click="toggleSchedule(schedule)"
                       >
                         <Play v-if="schedule.paused" class="h-3.5 w-3.5" />
                         <Pause v-else class="h-3.5 w-3.5" />
@@ -235,9 +244,9 @@
                         variant="outline"
                         size="icon-xs"
                         class="rounded-full border-destructive/60 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        title="Restart schedule"
-                        aria-label="Restart schedule"
-                        @click="restartSchedule(schedule)"
+                        title="Run once"
+                        aria-label="Run once"
+                        :disabled="busy || !!state.scheduleErrors[schedule.source]" @click="restartSchedule(schedule)"
                       >
                         <RotateCw class="h-3.5 w-3.5" />
                       </Button>
@@ -262,7 +271,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { nextRun } from "../lib/runtime-activity";
+import { useRoute, useRouter } from "vue-router";
+import { computed, ref, watch, onMounted, onUnmounted } from "vue";
 import { toast } from "vue-sonner";
 import { useLighthouseStore } from "../stores/lighthouse";
 import {
@@ -296,9 +307,27 @@ import { Badge } from "../components/ui/badge";
 const store = useLighthouseStore();
 const { state } = store;
 const allSelectValue = "__all__";
-const query = ref("");
-const agentFilter = ref(store.state.selectedAgent || "");
-const tagFilter = ref("");
+const route = useRoute();
+const router = useRouter();
+const query = ref(String(route.query.q || ""));
+const agentFilter = ref(String(route.query.agent || ""));
+const tagFilter = ref(String(route.query.tag || ""));
+const stateFilter = ref(String(route.query.state || ""));
+const busy = ref(false);
+const now = ref(Date.now());
+let timer: number;
+onMounted(() => {
+  timer = window.setInterval(() => {
+    if (document.hidden || busy.value) return;
+    now.value = Date.now();
+    if (state.socketConnected) void refresh();
+  }, 15000);
+});
+onUnmounted(() => window.clearInterval(timer));
+watch([agentFilter,query,tagFilter,stateFilter], () => {
+  void router.replace({query:{ agent:agentFilter.value || undefined, q:query.value || undefined,
+    tag:tagFilter.value || undefined, state:stateFilter.value || undefined }});
+});
 
 const agentFilterModel = computed({
   get: () => agentFilter.value || allSelectValue,
@@ -312,68 +341,14 @@ const scheduleAgents = computed(() =>
 );
 
 const showAgentColumn = computed(() => scheduleAgents.value.length > 1);
-const showAgentFilter = computed(() => scheduleAgents.value.length > 1);
+const showAgentFilter = computed(() => showAgentColumn.value || Boolean(agentFilter.value));
 const showEditorColumn = computed(() => state.localClient);
-
-const activeAgent = computed(() => {
-  if (agentFilter.value) return agentFilter.value;
-  if (scheduleAgents.value.length === 1) {
-    return scheduleAgents.value[0].source;
-  }
-  return "";
-});
-
-const pausedAll = computed(() => {
-  if (agentFilter.value) {
-    const flagged = Boolean(state.schedulesPausedAllByAgent[agentFilter.value]);
-    if (flagged) return true;
-    const schedules = state.schedulesByAgent[agentFilter.value] || [];
-    if (schedules.length === 0) return false;
-    return schedules.every((schedule) => schedule.paused);
-  }
-  if (scheduleAgents.value.length === 0) return false;
-  return scheduleAgents.value.every((agent) => {
-    const flagged = Boolean(state.schedulesPausedAllByAgent[agent.source]);
-    if (flagged) return true;
-    const schedules = state.schedulesByAgent[agent.source] || [];
-    if (schedules.length === 0) return false;
-    return schedules.every((schedule) => schedule.paused);
-  });
-});
-
-const canFreezeAll = computed(() => scheduleAgents.value.length > 0);
-
-
-watch(
-  () => scheduleAgents.value,
-  (agents) => {
-    if (agents.length === 0) {
-      agentFilter.value = "";
-      return;
-    }
-    if (agents.length === 1) {
-      agentFilter.value = agents[0].source;
-      return;
-    }
-    const selected = store.state.selectedAgent;
-    if (selected && agents.some((agent) => agent.source === selected)) {
-      agentFilter.value = selected;
-      return;
-    }
-    agentFilter.value = "";
-  },
-  { immediate: true }
-);
-
-watch(
-  () => store.state.selectedAgent,
-  (value) => {
-    if (!value) return;
-    if (scheduleAgents.value.some((agent) => agent.source === value)) {
-      agentFilter.value = value;
-    }
-  }
-);
+const targets = computed(() => scheduleAgents.value.map(agent => agent.source)
+  .filter(source => !agentFilter.value || agentFilter.value === source));
+const pausedAll = computed(() => targets.value.length > 0 && targets.value.every(source => state.schedulesPausedAllByAgent[source]));
+const canFreezeAll = computed(() => targets.value.length && targets.value.every(source =>
+  state.schedulesByAgent[source] && !state.scheduleErrors[source]));
+const unavailable = computed(() => targets.value.filter(source => state.scheduleErrors[source]));
 
 const filteredSchedules = computed(() => {
   const needle = query.value.trim().toLowerCase();
@@ -382,8 +357,12 @@ const filteredSchedules = computed(() => {
     ? state.schedulesByAgent[agentFilter.value] || []
     : state.schedules;
   return schedules
-    .map((schedule) => ({ ...schedule, source: schedule.source || agentFilter.value || "scheduler" }))
+    .map(schedule => ({ ...schedule, source: schedule.source!,
+      frozen: !!state.schedulesPausedAllByAgent[schedule.source!],
+      paused: schedule.paused || !!state.schedulesPausedAllByAgent[schedule.source!],
+    }))
     .filter((schedule) => {
+      if (stateFilter.value && (schedule.paused ? "paused" : "active") !== stateFilter.value) return false;
       if (tagNeedle && !(schedule.tags || []).some((tag) => tag.toLowerCase().includes(tagNeedle))) {
         return false;
       }
@@ -395,7 +374,9 @@ const filteredSchedules = computed(() => {
           displayHandlerForSchedule(schedule).toLowerCase().includes(needle) ||
           (schedule.next || schedule.next_run).toLowerCase().includes(needle)
         );
-    });
+    })
+    .sort((a,b) => Number(a.paused) - Number(b.paused) ||
+      (Date.parse(a.next_run) || Infinity) - (Date.parse(b.next_run) || Infinity) || a.name.localeCompare(b.name));
 });
 
 const scheduleOverview = computed(() => {
@@ -481,96 +462,28 @@ const editorSymbolForSchedule = (schedule: any) => {
 
 const canOpenEditorSymbol = (symbol?: string) => store.canOpenEditorSymbol(symbol);
 
-const refresh = async () => {
-  if (agentFilter.value) {
-    store.requestSchedules(agentFilter.value);
-    return;
-  }
-  store.requestSchedulesAll();
-};
+const refresh = async () => { await Promise.all(targets.value.map(source => store.requestSchedules(source))); };
 
-const pauseAll = async () => {
-  if (
-    !window.confirm(
-      "Stop all schedules? Running schedules will be paused until resumed."
-    )
-  ) {
-    return;
-  }
-  if (agentFilter.value) {
-    await handleScheduleAction(agentFilter.value, "pause-all", "Stopped all schedules");
-    return;
-  }
-  const targets = scheduleAgents.value.map((agent) => agent.source);
-  for (const target of targets) {
-    await handleScheduleAction(target, "pause-all", "Stopped all schedules");
-  }
-};
-
-const resumeAll = async () => {
-  if (
-    !window.confirm(
-      "Start all schedules? This will resume any paused schedules."
-    )
-  ) {
-    return;
-  }
-  if (agentFilter.value) {
-    await handleScheduleAction(agentFilter.value, "resume-all", "Started all schedules");
-    return;
-  }
-  const targets = scheduleAgents.value.map((agent) => agent.source);
-  for (const target of targets) {
-    await handleScheduleAction(target, "resume-all", "Started all schedules");
-  }
-};
-
-const toggleSchedule = async (schedule: any) => {
-  const target = schedule.source || activeAgent.value || "scheduler";
-  if (!target) return;
-  const confirmMessage = schedule.paused
-    ? `Start schedule "${displayScheduleName(schedule)}"?`
-    : `Stop schedule "${displayScheduleName(schedule)}"?`;
-  if (!window.confirm(confirmMessage)) {
-    return;
-  }
-  const label = schedule.paused ? "Started schedule" : "Stopped schedule";
-  await handleScheduleAction(
-    target,
-    schedule.paused ? "resume" : "pause",
-    label,
-    schedule.id
-  );
-};
-
-
-const restartSchedule = async (schedule: any) => {
-  const target = schedule.source || activeAgent.value || "scheduler";
-  if (!target) return;
-  if (!window.confirm(`Restart schedule "${displayScheduleName(schedule)}"?`)) {
-    return;
-  }
-  await handleScheduleAction(target, "restart", "Restarted schedule", schedule.id);
-};
-
-const handleScheduleAction = async (
-  target: string,
-  action: string,
-  successMessage: string,
-  id?: string
-) => {
+const runAction = async (sources: string[], action: string, label: string, id?: string) => {
+  if (busy.value || !sources.length || !window.confirm(label + " on " + sources.join(", ") + "?")) return;
+  busy.value = true;
   try {
-    const response = await store.runScheduleAction(target, action, id);
-    if (!response?.ok) {
-      toast(response?.error || "Schedule action failed");
-      return;
-    }
-    toast(successMessage);
-    refresh();
-  } catch (err: any) {
-    toast(err?.message || "Schedule action failed");
+    const results = await Promise.all(sources.map(async source => {
+      const result = await store.runScheduleAction(source,action,id);
+      return result.ok ? "" : source + " · " + (result.error || "Action failed");
+    }));
+    const errors = results.filter(Boolean);
+    if (errors.length) toast.error(errors.join(" / "));
+    else toast.success(action === "restart" ? "Manual run requested" : "Schedule settings updated");
+  } finally {
+    busy.value = false;
   }
 };
+const pauseAll = () => runAction(targets.value, "pause-all", "Pause all schedules");
+const resumeAll = () => runAction(targets.value, "resume-all", "Resume all schedules");
+const toggleSchedule = (schedule: any) => runAction([schedule.source], schedule.paused ? "resume" : "pause",
+  (schedule.paused ? "Resume " : "Pause ") + displayScheduleName(schedule), schedule.id);
+const restartSchedule = (schedule: any) => runAction([schedule.source], "restart", "Run " + displayScheduleName(schedule) + " once, even if paused", schedule.id);
 
 const copySchedule = async (schedule: any) => {
   const payload = [

@@ -3,7 +3,6 @@ package scheduleview
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
@@ -43,7 +42,7 @@ func Commands(engine *scheduler.Scheduler) lighthouse.Capability {
 			if err != nil {
 				return nil, err
 			}
-			if err := pauseSchedule(engine, params.ID); err != nil {
+			if err := engine.Admin().PauseSchedule(params.ID); err != nil {
 				return nil, err
 			}
 			return scheduleSnapshot(engine), nil
@@ -55,7 +54,7 @@ func Commands(engine *scheduler.Scheduler) lighthouse.Capability {
 			if err != nil {
 				return nil, err
 			}
-			if err := resumeSchedule(engine, params.ID); err != nil {
+			if err := engine.Admin().ResumeSchedule(params.ID); err != nil {
 				return nil, err
 			}
 			return scheduleSnapshot(engine), nil
@@ -67,7 +66,7 @@ func Commands(engine *scheduler.Scheduler) lighthouse.Capability {
 			if err != nil {
 				return nil, err
 			}
-			if err := restartSchedule(engine, params.ID); err != nil {
+			if err := engine.Admin().RestartSchedule(params.ID); err != nil {
 				return nil, err
 			}
 			return scheduleSnapshot(engine), nil
@@ -141,6 +140,10 @@ func listSchedules(s *scheduler.Scheduler) []ScheduleInfo {
 		if name == "" {
 			name = "-"
 		}
+		absoluteNext := ""
+		if !nextRun.IsZero() {
+			absoluteNext = nextRun.Format(time.RFC3339)
+		}
 		rawHandler := handler
 		out = append(out, ScheduleInfo{
 			ID:           info.ID.String(),
@@ -151,7 +154,7 @@ func listSchedules(s *scheduler.Scheduler) []ScheduleInfo {
 			HandlerRaw:   rawHandler,
 			EditorSymbol: scheduleEditorSymbol(rawHandler),
 			Next:         formatRelativeTime(now, nextRun),
-			NextRun:      nextRun.Format(time.RFC3339),
+			NextRun:      absoluteNext,
 			Tags:         info.Tags,
 			Paused:       info.Paused,
 		})
@@ -163,56 +166,6 @@ func listSchedules(s *scheduler.Scheduler) []ScheduleInfo {
 		return out[i].Name < out[j].Name
 	})
 	return out
-}
-
-// pauseSchedule pauses a single schedule by UUID string.
-func pauseSchedule(s *scheduler.Scheduler, id string) error {
-	jobID, err := uuid.Parse(id)
-	if err != nil {
-		return fmt.Errorf("invalid schedule id")
-	}
-	return s.PauseJob(jobID)
-}
-
-// resumeSchedule resumes a single schedule by UUID string.
-func resumeSchedule(s *scheduler.Scheduler, id string) error {
-	jobID, err := uuid.Parse(id)
-	if err != nil {
-		return fmt.Errorf("invalid schedule id")
-	}
-	return s.ResumeJob(jobID)
-}
-
-// restartSchedule runs a schedule immediately while preserving its paused state.
-func restartSchedule(s *scheduler.Scheduler, id string) error {
-	jobID, err := uuid.Parse(id)
-	if err != nil {
-		return fmt.Errorf("invalid schedule id")
-	}
-	wasAllPaused := s.IsPausedAll()
-	wasJobPaused := s.IsJobPaused(jobID)
-	if wasAllPaused {
-		if err := s.ResumeAll(); err != nil {
-			return err
-		}
-		defer func() {
-			_ = s.PauseAll()
-		}()
-	} else if wasJobPaused {
-		if err := s.ResumeJob(jobID); err != nil {
-			return err
-		}
-		defer func() {
-			_ = s.PauseJob(jobID)
-		}()
-	}
-	for _, job := range s.Jobs() {
-		if job.ID() != jobID {
-			continue
-		}
-		return job.RunNow()
-	}
-	return nil
 }
 
 // scheduleEditorSymbol returns an editor lookup symbol when a handler name is source-addressable.
@@ -258,5 +211,5 @@ func formatRelativeTime(now, next time.Time) string {
 	if next.Before(now) {
 		return "now"
 	}
-	return "in " + time.Until(next).Round(time.Second).String()
+	return "in " + next.Sub(now).Round(time.Second).String()
 }

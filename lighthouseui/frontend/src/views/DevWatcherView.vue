@@ -49,7 +49,7 @@
                     variant="outline"
                     size="sm"
                     :model-value="appDebug"
-                    @update:model-value="(value) => appDebug = value ?? appDebug"
+                    @update:model-value="(value) => { if (typeof value === 'string') appDebug = value }"
                   >
                     <ToggleGroupItem
                       v-for="level in debugLevels"

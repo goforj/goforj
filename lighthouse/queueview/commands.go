@@ -13,8 +13,8 @@ import (
 )
 
 type console struct {
-	agent        *lighthouse.Agent
-	defaultQueue *queue.Queue
+	handlers map[string]lighthouse.CommandHandler
+	backend  *queue.Queue
 }
 
 // Commands registers queue controls and benchmark tasks on the queues owned by this process.
@@ -28,10 +28,27 @@ func Commands(r Manager, registerWorker func(*queue.Queue)) lighthouse.Capabilit
 		for _, q := range queues {
 			registerWorker(q)
 		}
-		c := console{agent: agent, defaultQueue: r.Default()}
-		c.registerQueueCommands(ctx)
+		for name, handler := range handlersFor(ctx, r.Default()) {
+			agent.RegisterCommand(name, handler)
+		}
+		resources := newInventory(ctx, r)
+		agent.RegisterCapability("queue:resources")
+		agent.RegisterCommand("queue:resources", func(lighthouse.Command) (any, error) {
+			return map[string]any{"resources": resources.list}, nil
+		})
+		agent.RegisterCommand("queue:resource", resources.run)
 	}
 }
+
+// handlersFor binds each operation to one resource before it can reach a driver.
+func handlersFor(ctx context.Context, q *queue.Queue) map[string]lighthouse.CommandHandler {
+	c := console{backend: q, handlers: make(map[string]lighthouse.CommandHandler)}
+	c.registerQueueCommands(ctx)
+	return c.handlers
+}
+
+// register keeps the same operation set for default and named connections.
+func (c *console) register(name string, h lighthouse.CommandHandler) { c.handlers[name] = h }
 
 // registerQueueCommands attaches the operator controls implemented by the live queue.
 func (c *console) registerQueueCommands(ctx context.Context) {
@@ -42,7 +59,7 @@ func (c *console) registerQueueCommands(ctx context.Context) {
 
 // registerQueueControlCommands exposes queue state changes and inventory.
 func (c *console) registerQueueControlCommands(ctx context.Context) {
-	c.agent.RegisterCommand("queue:queues", func(cmd lighthouse.Command) (any, error) {
+	c.register("queue:queues", func(cmd lighthouse.Command) (any, error) {
 		queues, err := c.queueSnapshots(ctx)
 		if err != nil {
 			return nil, err
@@ -50,7 +67,7 @@ func (c *console) registerQueueControlCommands(ctx context.Context) {
 		return map[string]any{"queues": queues}, nil
 	})
 
-	c.agent.RegisterCommand("queue:pause", func(cmd lighthouse.Command) (any, error) {
+	c.register("queue:pause", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
 			Queue string `json:"queue"`
 		}](cmd)
@@ -61,17 +78,17 @@ func (c *console) registerQueueControlCommands(ctx context.Context) {
 		if err != nil {
 			return nil, err
 		}
-		defaultQueue, err := c.requireDefaultQueue()
+		backend, err := c.requireBackend()
 		if err != nil {
 			return nil, err
 		}
-		if err := defaultQueue.Pause(ctx, queueName); err != nil {
+		if err := backend.Pause(ctx, queueName); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
 	})
 
-	c.agent.RegisterCommand("queue:resume", func(cmd lighthouse.Command) (any, error) {
+	c.register("queue:resume", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
 			Queue string `json:"queue"`
 		}](cmd)
@@ -82,17 +99,17 @@ func (c *console) registerQueueControlCommands(ctx context.Context) {
 		if err != nil {
 			return nil, err
 		}
-		defaultQueue, err := c.requireDefaultQueue()
+		backend, err := c.requireBackend()
 		if err != nil {
 			return nil, err
 		}
-		if err := defaultQueue.Resume(ctx, queueName); err != nil {
+		if err := backend.Resume(ctx, queueName); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
 	})
 
-	c.agent.RegisterCommand("queue:clear", func(cmd lighthouse.Command) (any, error) {
+	c.register("queue:clear", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
 			Queue string `json:"queue"`
 		}](cmd)
@@ -103,11 +120,11 @@ func (c *console) registerQueueControlCommands(ctx context.Context) {
 		if err != nil {
 			return nil, err
 		}
-		defaultQueue, err := c.requireDefaultQueue()
+		backend, err := c.requireBackend()
 		if err != nil {
 			return nil, err
 		}
-		if err := defaultQueue.ClearQueue(ctx, queueName); err != nil {
+		if err := backend.ClearQueue(ctx, queueName); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
@@ -129,13 +146,17 @@ func (c *console) registerQueueHistoryCommands(ctx context.Context) {
 			return nil, err
 		}
 		window := parseHistoryWindow(params.Window)
-		return map[string]any{"points": c.queueHistory(ctx, queueName, window)}, nil
+		points, err := c.queueHistory(ctx, queueName, window)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"points": points}, nil
 	}
 
-	c.agent.RegisterCommand("queue:history", queueHistoryHandler)
-	c.agent.RegisterCommand("queue:metrics", queueHistoryHandler)
+	c.register("queue:history", queueHistoryHandler)
+	c.register("queue:metrics", queueHistoryHandler)
 
-	c.agent.RegisterCommand("queue:metrics:all", func(cmd lighthouse.Command) (any, error) {
+	c.register("queue:metrics:all", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
 			Queues []string `json:"queues"`
 			Window string   `json:"window"`
@@ -143,14 +164,20 @@ func (c *console) registerQueueHistoryCommands(ctx context.Context) {
 		if err != nil {
 			return nil, err
 		}
-		if _, err := c.requireDefaultQueue(); err != nil {
+		if _, err := c.requireBackend(); err != nil {
 			return nil, err
 		}
 		window := parseHistoryWindow(params.Window)
-		queueNames := c.resolveQueueNames(ctx, params.Queues)
+		queueNames, err := c.resolveQueueNames(ctx, params.Queues)
+		if err != nil {
+			return nil, err
+		}
 		pointsByQueue := make(map[string][]QueueMetricPoint, len(queueNames))
 		for _, name := range queueNames {
-			pointsByQueue[name] = c.queueHistory(ctx, name, window)
+			pointsByQueue[name], err = c.queueHistory(ctx, name, window)
+			if err != nil {
+				return nil, err
+			}
 		}
 		return map[string]any{"points_by_queue": pointsByQueue}, nil
 	})
@@ -158,7 +185,7 @@ func (c *console) registerQueueHistoryCommands(ctx context.Context) {
 
 // registerQueueJobCommands exposes individual job operations on the selected queue.
 func (c *console) registerQueueJobCommands(ctx context.Context) {
-	c.agent.RegisterCommand("queue:jobs", func(cmd lighthouse.Command) (any, error) {
+	c.register("queue:jobs", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
 			Queue    string `json:"queue"`
 			State    string `json:"state"`
@@ -172,11 +199,11 @@ func (c *console) registerQueueJobCommands(ctx context.Context) {
 		if err != nil {
 			return nil, err
 		}
-		defaultQueue, err := c.requireDefaultQueue()
+		backend, err := c.requireBackend()
 		if err != nil {
 			return nil, err
 		}
-		list, err := defaultQueue.ListJobs(ctx, queue.ListJobsOptions{
+		list, err := backend.ListJobs(ctx, queue.ListJobsOptions{
 			Queue:    queueName,
 			State:    parseJobState(params.State),
 			Page:     params.Page,
@@ -185,7 +212,7 @@ func (c *console) registerQueueJobCommands(ctx context.Context) {
 		if err != nil {
 			return nil, err
 		}
-		jobs := make([]JobSnapshot, 0, len(list.Jobs))
+		jobs := make([]jobDetail, 0, len(list.Jobs))
 		for _, job := range list.Jobs {
 			next := ""
 			if job.NextProcessAt != nil && !job.NextProcessAt.IsZero() {
@@ -195,18 +222,24 @@ func (c *console) registerQueueJobCommands(ctx context.Context) {
 			if job.CompletedAt != nil && !job.CompletedAt.IsZero() {
 				completed = job.CompletedAt.Format(time.RFC3339)
 			}
-			jobs = append(jobs, JobSnapshot{
-				ID:            job.ID,
-				Type:          job.Type,
-				Payload:       job.Payload,
-				NextProcessAt: next,
-				CompletedAt:   completed,
+			jobs = append(jobs, jobDetail{
+				JobSnapshot: JobSnapshot{
+					ID:            job.ID,
+					Type:          job.Type,
+					Payload:       job.Payload,
+					NextProcessAt: next,
+					CompletedAt:   completed,
+				},
+				ApplicationType: queue.ResolveObservedJobType(job.Type, []byte(job.Payload)),
+				Attempt:         job.Attempt,
+				MaxRetry:        job.MaxRetry,
+				LastError:       job.LastError,
 			})
 		}
 		return map[string]any{"jobs": jobs, "total": list.Total}, nil
 	})
 
-	c.agent.RegisterCommand("queue:job:cancel", func(cmd lighthouse.Command) (any, error) {
+	c.register("queue:job:cancel", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
 			ID string `json:"id"`
 		}](cmd)
@@ -217,17 +250,17 @@ func (c *console) registerQueueJobCommands(ctx context.Context) {
 		if err != nil {
 			return nil, err
 		}
-		defaultQueue, err := c.requireDefaultQueue()
+		backend, err := c.requireBackend()
 		if err != nil {
 			return nil, err
 		}
-		if err := defaultQueue.CancelJob(ctx, jobID); err != nil {
+		if err := backend.CancelJob(ctx, jobID); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
 	})
 
-	c.agent.RegisterCommand("queue:job:delete", func(cmd lighthouse.Command) (any, error) {
+	c.register("queue:job:delete", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
 			Queue string `json:"queue"`
 			ID    string `json:"id"`
@@ -243,17 +276,17 @@ func (c *console) registerQueueJobCommands(ctx context.Context) {
 		if err != nil {
 			return nil, err
 		}
-		defaultQueue, err := c.requireDefaultQueue()
+		backend, err := c.requireBackend()
 		if err != nil {
 			return nil, err
 		}
-		if err := defaultQueue.DeleteJob(ctx, queueName, jobID); err != nil {
+		if err := backend.DeleteJob(ctx, queueName, jobID); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
 	})
 
-	c.agent.RegisterCommand("queue:job:retry", func(cmd lighthouse.Command) (any, error) {
+	c.register("queue:job:retry", func(cmd lighthouse.Command) (any, error) {
 		params, err := lighthouse.Decode[struct {
 			Queue string `json:"queue"`
 			ID    string `json:"id"`
@@ -269,23 +302,23 @@ func (c *console) registerQueueJobCommands(ctx context.Context) {
 		if err != nil {
 			return nil, err
 		}
-		defaultQueue, err := c.requireDefaultQueue()
+		backend, err := c.requireBackend()
 		if err != nil {
 			return nil, err
 		}
-		if err := defaultQueue.RetryJob(ctx, queueName, jobID); err != nil {
+		if err := backend.RetryJob(ctx, queueName, jobID); err != nil {
 			return nil, err
 		}
 		return map[string]any{"ok": true}, nil
 	})
 }
 
-// requireDefaultQueue rejects commands if the App has no configured queue.
-func (c *console) requireDefaultQueue() (*queue.Queue, error) {
-	if c.defaultQueue == nil {
+// requireBackend rejects commands if the App has no configured queue.
+func (c *console) requireBackend() (*queue.Queue, error) {
+	if c.backend == nil {
 		return nil, fmt.Errorf("queue is not configured")
 	}
-	return c.defaultQueue, nil
+	return c.backend, nil
 }
 
 // requireQueueName resolves a console selection before issuing a queue operation.
@@ -308,10 +341,10 @@ func requireJobID(id string) (string, error) {
 
 // queueSnapshots reads the active queue backend for the operator overview.
 func (c *console) queueSnapshots(ctx context.Context) ([]QueueSnapshot, error) {
-	if c.defaultQueue == nil {
+	if c.backend == nil {
 		return nil, fmt.Errorf("queue is not configured")
 	}
-	snapshot, err := queueStats(ctx, c.defaultQueue)
+	snapshot, err := queueStats(ctx, c.backend)
 	if err != nil {
 		return nil, err
 	}
@@ -341,15 +374,15 @@ func (c *console) queueSnapshots(ctx context.Context) ([]QueueSnapshot, error) {
 }
 
 // queueHistory reads activity for the requested physical queue and window.
-func (c *console) queueHistory(ctx context.Context, queueName string, window queue.QueueHistoryWindow) []QueueMetricPoint {
-	if c.defaultQueue == nil || queueName == "" {
-		return nil
+func (c *console) queueHistory(ctx context.Context, queueName string, window queue.QueueHistoryWindow) ([]QueueMetricPoint, error) {
+	if c.backend == nil || queueName == "" {
+		return nil, fmt.Errorf("queue is required")
 	}
-	return readQueueMetricPoints(ctx, c.defaultQueue, queueName, window)
+	return readQueueMetricPoints(ctx, c.backend, queueName, window)
 }
 
 // resolveQueueNames resolves the inventory when the console omits queue names.
-func (c *console) resolveQueueNames(ctx context.Context, names []string) []string {
+func (c *console) resolveQueueNames(ctx context.Context, names []string) ([]string, error) {
 	queueNames := make([]string, 0, len(names))
 	seen := make(map[string]struct{}, len(names))
 	for _, name := range names {
@@ -363,17 +396,17 @@ func (c *console) resolveQueueNames(ctx context.Context, names []string) []strin
 		queueNames = append(queueNames, name)
 	}
 	if len(queueNames) > 0 {
-		return queueNames
+		return queueNames, nil
 	}
-	snapshot, err := queueStats(ctx, c.defaultQueue)
+	snapshot, err := queueStats(ctx, c.backend)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	for name := range snapshot.ByQueue {
 		queueNames = append(queueNames, name)
 	}
 	sort.Strings(queueNames)
-	return queueNames
+	return queueNames, nil
 }
 
 // queueStats reads the backend snapshot for a live queue.
@@ -446,6 +479,15 @@ type QueueMetricPoint struct {
 	Archived  int    `json:"archived"`
 }
 
+// jobDetail extends the original snapshot on the wire without changing its public Go fields.
+type jobDetail struct {
+	JobSnapshot
+	ApplicationType string `json:"application_type"`
+	Attempt         int    `json:"attempt"`
+	MaxRetry        int    `json:"max_retry"`
+	LastError       string `json:"last_error,omitempty"`
+}
+
 // JobSnapshot describes an individual queued job.
 type JobSnapshot struct {
 	ID            string `json:"id"`
@@ -461,10 +503,7 @@ func readQueueMetricPoints(
 	queueInstance *queue.Queue,
 	queueName string,
 	window queue.QueueHistoryWindow,
-) []QueueMetricPoint {
-	if queueInstance == nil || queueName == "" {
-		return nil
-	}
+) ([]QueueMetricPoint, error) {
 	history, err := queueInstance.History(ctx, queueName, window)
 	if err == nil && len(history) > 0 {
 		points := make([]QueueMetricPoint, 0, len(history))
@@ -481,9 +520,9 @@ func readQueueMetricPoints(
 				Failed:    int(point.Failed),
 			})
 		}
-		return points
+		return points, nil
 	}
-	return nil
+	return []QueueMetricPoint{}, err
 }
 
 // lighthouseQueueInstances deduplicates live queues before registering benchmark workers.

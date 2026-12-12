@@ -12,7 +12,7 @@
               <CardTitle>Upcoming jobs</CardTitle>
             </div>
           </div>
-          <span class="dashboard-count-pill">{{ summary.total }} jobs</span>
+          <span class="dashboard-count-pill">{{ summary.total }} {{ summary.total === 1 ? "job" : "jobs" }}</span>
         </div>
       </template>
     </CardHeader>
@@ -26,7 +26,7 @@
           <span v-if="summary.paused > 0" class="dashboard-inline-chip">Paused {{ summary.paused }}</span>
           <span v-if="summary.tagged > 0" class="dashboard-inline-chip">Tagged {{ summary.tagged }}</span>
         </div>
-        <div class="rounded-xl border border-border/65 bg-background/55 px-3 py-2.5">
+        <div v-if="summary.upcoming.length" class="rounded-xl border border-border/65 bg-background/55 px-3 py-2.5">
           <div class="flex items-center justify-between gap-2">
             <p class="dashboard-stat-label">Next {{ summary.upcoming.length }}</p>
             <span class="text-[10px] text-muted">Soonest runs</span>
@@ -46,6 +46,7 @@
             </div>
           </div>
         </div>
+        <p v-else class="text-xs text-muted-foreground">No upcoming runs reported.</p>
         <div v-if="detailTo" class="mt-auto pt-1">
           <RouterLink :to="detailTo" class="inline-flex items-center gap-1 text-xs font-medium text-chart-2 transition hover:text-ring">
             {{ detailLabel }}

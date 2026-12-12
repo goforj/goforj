@@ -1,6 +1,7 @@
 <template>
   <div class="lighthouse-app min-h-screen w-full bg-background text-foreground">
     <SidebarProvider
+      :inert="showReconnectOverlay"
       :style="{
         '--sidebar-width': '13rem',
         '--header-height': '3.5rem',
@@ -75,7 +76,7 @@
         <p class="reconnect-overlay__eyebrow">Live connection lost</p>
         <h2 class="reconnect-overlay__title">Reconnecting to Lighthouse</h2>
         <p class="reconnect-overlay__copy">
-          Waiting for the source websocket and connected agents to come back online.
+          Your view will refresh when the console reconnects.
         </p>
       </div>
     </div>
@@ -150,6 +151,7 @@ onMounted(() => {
 
 onMounted(() => {
   keydownHandler = (event: KeyboardEvent) => {
+    if (showReconnectOverlay.value) return;
     const target = event.target as HTMLElement | null;
     const tag = target?.tagName?.toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
@@ -177,7 +179,7 @@ watch(
     }
     if (!authenticated && route.path !== "/login") {
       commandOpen.value = false;
-      router.replace("/login");
+      router.replace({ path: "/login", query: { next: route.fullPath } });
     }
   }
 );

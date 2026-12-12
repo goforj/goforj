@@ -4,6 +4,7 @@
       <h1 class="workspace-heading">{{ inspectTitle }}</h1>
       <RefreshButton variant="outline" :refreshing="refreshing" :on-click="refresh" />
     </header>
+    <p v-if="listError || detailError" class="runtime-notice" role="alert">{{ listError || detailError }} <button class="underline" @click="refresh">Retry</button></p>
     <div class="inspector-grid">
       <section class="inspect-browser" aria-label="Browse inspects">
         <div class="inspect-filters">
@@ -65,6 +66,17 @@
                   </SelectContent>
                 </Select>
               </FormField>
+            </div>
+            <FormField v-if="inspectSource === 'jobs' && (queueOptions.length || queueFilter)" label="Connection">
+              <select class="runtime-select" v-model="queueFilter" aria-label="Filter by queue connection">
+                <option value="">All connections</option>
+                <option v-for="option in queueOptions" :key="option" :value="option">{{ option }}</option>
+              </select>
+            </FormField>
+            <div v-if="hasHistoryScope" class="space-y-1 break-all text-xs" aria-label="Execution filters">
+              <p v-if="historyScope.agent">Agent · {{ historyScope.agent }}</p>
+              <p v-if="historyScope.queue">Queue · {{ historyScope.queue }}</p>
+              <p v-if="historyScope.execution">Name · {{ historyScope.execution }}</p>
             </div>
             <div class="flex items-center justify-between gap-2 text-xs text-muted">
               <label for="internal-inspects">{{ inspectSource === "http" ? "Include internal requests" : "Include internal inspects" }}</label>
@@ -180,6 +192,12 @@
           </header>
 
           <dl class="inspect-details">
+            <template v-if="selectedInspectRecord.summary.source === 'jobs'">
+              <div v-for="key in jobFields" :key="key">
+                <dt>{{ key.replaceAll('_',' ') }}</dt>
+                <dd class="break-all font-mono">{{ selectedInspectRecord.summary.labels?.[key] }}</dd>
+              </div>
+            </template>
             <div>
               <dt>Duration</dt>
               <dd class="font-mono" :class="durationClass(selectedInspectRecord.summary.duration_ms)">
@@ -240,14 +258,20 @@
               <TabsContent value="timeline" class="inspect-tab-panel">
                 <div class="relative">
                 <div ref="timelineScrollRef" class="inspect-events minimal-scrollbar" @scroll="handleDetailScroll">
+                  <TraceWorkflow :current="selectedInspectRecord.summary" :live="liveRefreshEnabled" />
                   <div class="inspect-events-heading">
-                    <h3>Event timeline</h3>
+                    <select v-model="eventKind" class="runtime-select max-w-44" aria-label="Filter timeline">
+                      <option value="">All events</option>
+                      <option value="slow">Slow SQL · ≥100 ms</option>
+                      <option v-for="kind in eventKinds" :key="kind" :value="kind">{{ kind }}</option>
+                    </select>
+                    <h3 class="hidden xl:block">Event timeline</h3>
                     <span>{{ timelineEvents.length }} {{ timelineEvents.length === 1 ? "event" : "events" }}</span>
                   </div>
                   <div v-if="timelineEvents.length === 0" class="px-4 py-10">
                     <div class="rounded-xl border border-dashed border-border/60 bg-background/40 px-4 py-8 text-center">
                       <p class="text-sm font-medium text-foreground">No events found</p>
-                      <p class="mt-1 text-[11px] text-muted">This inspect does not have any captured timeline events yet.</p>
+                      <p class="mt-1 text-[11px] text-muted">{{ eventKind ? 'No matching events. Choose All events to reset.' : 'No events recorded for this execution.' }}</p>
                     </div>
                   </div>
                   <ol v-else class="inspect-event-list">
@@ -359,6 +383,17 @@
                             <pre class="whitespace-pre-wrap break-words text-[11px] leading-5 text-muted"><code v-html="eventShapePreviewHTML(event)"></code></pre>
                           </div>
                         </div>
+                        <details v-if="event.kind === 'query' && readAttr(event, 'raw_sql')" class="text-xs">
+                          <summary class="cursor-pointer text-chart-2">Captured SQL</summary>
+                          <pre class="my-2 whitespace-pre-wrap break-all">{{ readAttr(event, 'raw_sql') }}</pre>
+                        </details>
+                        <details v-if="stackText(event)" class="text-xs">
+                          <summary class="cursor-pointer text-chart-2">Stack trace</summary>
+                          <div v-for="(line,index) in stackText(event).split('\n')" :key="index" class="flex items-center gap-2 py-1">
+                            <code class="break-all">{{ line }}</code>
+                            <EditorDropdown v-if="frame(line)" v-bind="frame(line)" compact label="Open frame" />
+                          </div>
+                        </details>
                         <div v-if="showEventExtraFields(event)" class="rounded-lg border border-border/50 bg-background/60 px-2.5 py-1.5">
                           <div
                             v-if="isSingleErrorField(event)"
@@ -764,6 +799,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { Binary, Bot, ChevronDown, ChevronUp, ClipboardList, Copy, Database, HardDrive, Link2, Package, Radio, Route, ScrollText, Search, Tag, Terminal, TriangleAlert, Workflow } from "lucide-vue-next";
 import { useRoute, useRouter } from "vue-router";
+import TraceWorkflow from "../components/TraceWorkflow.vue";
+import EditorDropdown from "../components/EditorDropdown.vue";
 import { selectInspectID } from "../lib/inspect-links";
 import { toast } from "vue-sonner";
 import { lighthousePath } from "../lib/base-path";
@@ -878,8 +915,23 @@ const payloadScrollRef = ref<HTMLElement | null>(null);
 const requestScrollRef = ref<HTMLElement | null>(null);
 const responseScrollRef = ref<HTMLElement | null>(null);
 const inspectDetailRef = ref<HTMLElement | null>(null);
+const listError = ref("");
+const detailError = ref("");
+let listToken = 0;
+let disposed = false;
 const query = ref("");
 const sourceFilter = ref("");
+const queueFilter = ref("");
+const historyScope = computed(() => ({
+  agent: String(route.query.agent || ""),
+  queue: String(route.query.queue || ""),
+  execution: String(route.query.execution || ""),
+}));
+const hasHistoryScope = computed(() => Object.values(historyScope.value).some(Boolean));
+const jobFields = computed(() => ["connection", "driver", "queue", "attempt", "job_id", "dispatch_id"]
+  .filter(key => selectedInspectRecord.value?.summary.labels?.[key]));
+const queueIdentity = (capture:InspectSummary) => [capture.labels?.connection,capture.labels?.driver].filter(Boolean).join(" · ");
+const queueOptions = computed(() => [...new Set(inspects.value.map(queueIdentity).filter(Boolean))].sort());
 const statusFilter = ref("");
 const timeWindow = ref("");
 const showInternal = ref(false);
@@ -925,8 +977,13 @@ const handleGlobalSearchShortcut = (event: KeyboardEvent) => {
 };
 
 const clearFormInputs = () => {
+  if (hasHistoryScope.value) {
+    void router.replace({ path: route.path, query: {} });
+    return;
+  }
   query.value = "";
   sourceFilter.value = "";
+  queueFilter.value = "";
   statusFilter.value = "";
   timeWindow.value = "";
 };
@@ -1010,6 +1067,7 @@ const normalizeInspectRecord = (value: unknown): InspectRecord => {
       otel_trace_id: String(readObjectField(summary, "otel_trace_id", "OTelTraceID") || ""),
       span_id: String(readObjectField(summary, "span_id", "SpanID") || ""),
       parent_span_id: String(readObjectField(summary, "parent_span_id", "ParentSpanID") || ""),
+      agent_key: String(readObjectField(summary, "agent_key", "AgentKey") || ""),
       source: String(readObjectField(summary, "source", "Source") || ""),
       name: String(readObjectField(summary, "name", "Name") || ""),
       status: String(readObjectField(summary, "status", "Status") || ""),
@@ -1142,7 +1200,7 @@ const timeWindowModel = computed({
 });
 
 const hasActiveFormInputs = computed(() =>
-  Boolean(query.value.trim() || sourceFilter.value || statusFilter.value || timeWindow.value)
+  Boolean(hasHistoryScope.value || query.value.trim() || queueFilter.value || sourceFilter.value || statusFilter.value || timeWindow.value)
 );
 
 const inspectCountLabel = computed(() => {
@@ -1164,6 +1222,11 @@ const filteredInspects = computed(() => {
     if (!showInternal.value && inspect._is_internal) return false;
     if (inspectSource.value && inspect.source !== inspectSource.value) return false;
     if (!inspectSource.value && sourceFilter.value && inspect.source !== sourceFilter.value) return false;
+    const scope = historyScope.value;
+    if (scope.agent && inspect.agent_key !== scope.agent) return false;
+    if (scope.queue && inspect.labels?.queue !== scope.queue) return false;
+    if (scope.execution && (inspect.labels?.job_name || inspect.name) !== scope.execution) return false;
+    if (queueFilter.value && queueIdentity(inspect) !== queueFilter.value) return false;
     if (statusFilter.value && inspect._status_lower !== statusFilter.value) return false;
     if (minStartedAt > 0) {
       const startedAt = inspect._started_at_ms || 0;
@@ -1203,7 +1266,7 @@ const showScrollToSelectedPill = computed(() => {
   return rowTop < visibleTop || rowBottom > visibleBottom;
 });
 
-const setInspectRowRef = (inspectID: string, el: Element | null) => {
+const setInspectRowRef = (inspectID: string, el: unknown) => {
   if (el instanceof HTMLElement) {
     inspectRowRefs.set(inspectID, el);
     return;
@@ -1436,7 +1499,19 @@ const applyDesiredInspectTab = () => {
   activeInspectTab.value = normalized;
 };
 
-const timelineEvents = computed(() => selectedInspectEventView.value.timelineEvents);
+const eventKind = ref("");
+const eventKinds = computed(() => [...new Set(selectedInspectEventView.value.timelineEvents.map(e => e.kind))].sort());
+const timelineEvents = computed(() => selectedInspectEventView.value.timelineEvents.filter(event => {
+  if (!eventKind.value) return true;
+  if (eventKind.value === "slow") return event.kind === "query" && eventDurationParts(event).durationMs >= 100;
+  return event.kind === eventKind.value;
+}));
+const stackText = (event: InspectEvent) => readAttr(event, "exception.stacktrace") || readAttr(event, "stacktrace") || readAttr(event, "stack");
+const frame = (line: string) => {
+  const match = line.trim().match(/^((?:[\w.-]+\/)*[\w.-]+\.go):(\d+)(?:\s|$)/);
+  if (!match || match[1].split("/").includes("..")) return;
+  return { path: match[1], line: Number(match[2]) };
+};
 
 const inspectURL = (exchange: HTTPExchange) => {
   const uri = String(exchange.uri || "").trim();
@@ -1686,13 +1761,16 @@ const copyInspectID = async (inspectID: string, label = "Inspect ID") => {
 };
 
 const refresh = async () => {
+  const token = ++listToken;
   refreshing.value = true;
   try {
     const requestedSource = inspectSource.value || sourceFilter.value;
     const sourceQuery = requestedSource ? `&source=${encodeURIComponent(requestedSource)}` : "";
-    const res = await fetch(lighthousePath(`/api/inspect?limit=${inspectListFetchLimit}${sourceQuery}`));
-    if (!res.ok) return;
+    const res = await fetch(lighthousePath(`/api/inspect?limit=${inspectListFetchLimit}${sourceQuery}`), {signal: AbortSignal.timeout(8000)});
+    if (!res.ok) throw new Error();
     const payload = (await res.json()) as { inspects?: InspectSummary[] };
+    if (disposed || token !== listToken) return;
+    listError.value = "";
     const nextInspects = (payload.inspects || []).map(enrichInspectSummary);
     reconcileNewInspectHighlights(nextInspects);
     inspects.value = nextInspects;
@@ -1700,12 +1778,13 @@ const refresh = async () => {
       readRouteInspectID(),
       selectedInspectId.value,
       filteredInspects.value.map((inspect) => inspect.trace_id),
-      inspects.value.map((inspect) => inspect.trace_id),
     );
     await loadSelectedInspect();
     lastRefreshAt.value = Date.now();
+  } catch {
+    if (token === listToken) listError.value = "Could not refresh captured activity.";
   } finally {
-    refreshing.value = false;
+    if (token === listToken) refreshing.value = false;
   }
 };
 
@@ -1734,6 +1813,7 @@ const handleWindowResize = () => {
 
 const loadSelectedInspect = async () => {
   const loadToken = ++selectedInspectLoadToken;
+  detailError.value = "";
   inspectUnavailable.value = false;
   if (!selectedInspectId.value) {
     selectedInspectRecord.value = null;
@@ -1750,29 +1830,39 @@ const loadSelectedInspect = async () => {
     return;
   }
   loadingSelectedInspect.value = true;
-  const res = await fetch(lighthousePath(`/api/inspect/${encodeURIComponent(requestedInspectID)}`));
-  if (loadToken !== selectedInspectLoadToken) return;
-  if (!res.ok) {
-    inspectDetailCache.delete(requestedInspectID);
-    inspects.value = inspects.value.filter((inspect) => inspect.trace_id !== requestedInspectID);
-    const nextInspectID = selectInspectID(readRouteInspectID(), "", filteredInspects.value.map((inspect) => inspect.trace_id));
-    if (nextInspectID && nextInspectID !== requestedInspectID) {
-      selectedInspectId.value = nextInspectID;
-      syncInspectToRoute(nextInspectID);
-      void loadSelectedInspect();
+  selectedInspectRecord.value = null;
+  try {
+    const res = await fetch(lighthousePath(`/api/inspect/${encodeURIComponent(requestedInspectID)}`), {signal: AbortSignal.timeout(8000)});
+    if (!res.ok && res.status !== 404) throw new Error();
+    if (loadToken !== selectedInspectLoadToken) return;
+    if (!res.ok) {
+      inspectDetailCache.delete(requestedInspectID);
+      inspects.value = inspects.value.filter((inspect) => inspect.trace_id !== requestedInspectID);
+      const nextInspectID = selectInspectID(readRouteInspectID(), "", filteredInspects.value.map((inspect) => inspect.trace_id));
+      if (nextInspectID && nextInspectID !== requestedInspectID) {
+        selectedInspectId.value = nextInspectID;
+        syncInspectToRoute(nextInspectID);
+        void loadSelectedInspect();
+        return;
+      }
+      selectedInspectRecord.value = null;
+      inspectUnavailable.value = true;
+      loadingSelectedInspect.value = false;
+      activeInspectTab.value = "timeline";
       return;
     }
-    selectedInspectRecord.value = null;
-    inspectUnavailable.value = true;
+    const record = normalizeInspectRecord(await res.json());
+    if (loadToken !== selectedInspectLoadToken || disposed) return;
+    if (inspectDetailCache.size >= 50) inspectDetailCache.delete(inspectDetailCache.keys().next().value);
+    inspectDetailCache.set(requestedInspectID, record);
+    selectedInspectRecord.value = record;
     loadingSelectedInspect.value = false;
-    activeInspectTab.value = "timeline";
-    return;
+    applyDesiredInspectTab();
+  } catch {
+    if (loadToken !== selectedInspectLoadToken) return;
+    loadingSelectedInspect.value = false;
+    detailError.value = "Could not load this capture.";
   }
-  const record = normalizeInspectRecord(await res.json());
-  inspectDetailCache.set(requestedInspectID, record);
-  selectedInspectRecord.value = record;
-  loadingSelectedInspect.value = false;
-  applyDesiredInspectTab();
 };
 
 const scrollTopThresholdPx = 160;
@@ -1925,6 +2015,8 @@ const inspectSearchFields = (inspect: InspectSummary) => {
     if (text) fields.add(text);
   };
   add(inspect.trace_id);
+  add(inspect.otel_trace_id);
+  add(inspect.span_id);
   add(inspect.source);
   add(inspect.app);
   add(inspect.agent_key);
@@ -2531,7 +2623,7 @@ const eventSummaryLine = (event: InspectEvent) => {
       const queueName = readAttr(event, "queue");
       const attempt = readAttr(event, "attempt");
       const scheduled = readAttr(event, "scheduled");
-      const parts = [queueName && `queue ${queueName}`, attempt && `attempt ${attempt}`, scheduled && `scheduled ${scheduled}`].filter(Boolean);
+      const parts = [readAttr(event, "driver"), readAttr(event, "job_key"), queueName && `queue ${queueName}`, attempt && `attempt ${attempt}`, scheduled && `scheduled ${scheduled}`].filter(Boolean);
       return parts.join(" · ");
     }
     case "event": {
@@ -2712,11 +2804,11 @@ const eventExtraFields = (event: InspectEvent): Array<[string, string]> => {
   if (isPayloadAnnotation(event)) {
     return [];
   }
-  const omit = new Set(["cache", "operation", "driver", "key", "hit", "duration_ms", "duration_ns", "queue", "job_name", "job_key", "kind", "attempt", "scheduled", "connection", "target", "fingerprint", "shape", "raw_sql", "rows", "source", "disk", "path", "bus", "topic", "handler", "name"]);
+  const omit = new Set(["stack", "stacktrace", "exception.stacktrace", "cache", "operation", "driver", "key", "hit", "duration_ms", "duration_ns", "queue", "job_name", "job_key", "kind", "attempt", "scheduled", "connection", "target", "fingerprint", "shape", "raw_sql", "rows", "source", "disk", "path", "bus", "topic", "handler", "name"]);
   if (isHTTPRequestLog(event)) {
     ["uri", "status", "method", "remote_ip", "latency_ms", "latency_ns", "memory_bytes"].forEach((key) => omit.add(key));
   }
-  const fields = Object.entries(event.attributes || {})
+  const fields: Array<[string,string]> = Object.entries(event.attributes || {})
     .filter(([key, value]) => !omit.has(key) && value !== undefined && value !== null && `${value}` !== "")
     .map(([key, value]) => [key, typeof value === "string" ? value : JSON.stringify(value)]);
   if (isStructuredAppLog(event)) {
@@ -2790,6 +2882,18 @@ watch(activeInspectTab, (value) => {
   syncInspectTabToRoute(normalized);
 });
 
+watch(() => [route.path, route.query.q, route.query.status, route.query.window, route.query.connection], () => {
+  queueFilter.value = String(route.query.connection || "");
+  query.value = String(route.query.q || "");
+  statusFilter.value = String(route.query.status || "");
+  timeWindow.value = String(route.query.window || "");
+}, {immediate:true});
+watch([selectedInspectId, () => route.query.kind], () => {
+  eventKind.value = String(route.query.kind || "");
+}, { immediate:true });
+watch(eventKind, kind => {
+  if (kind !== String(route.query.kind || "")) void router.replace({query:{...route.query,kind:kind || undefined}});
+});
 watch([sourceFilter, showInternal, inspectSource], async () => {
   await refresh();
 });
@@ -2798,18 +2902,16 @@ watch(liveRefreshEnabled, () => {
   syncLiveRefresh();
 });
 
-watch([query, statusFilter, timeWindow], async () => {
-  const nextInspectID = selectInspectID(
-    readRouteInspectID(), selectedInspectId.value, filteredInspects.value.map((inspect) => inspect.trace_id),
-  );
-  if (nextInspectID === selectedInspectId.value) return;
-  selectedInspectId.value = nextInspectID;
-  syncInspectToRoute(nextInspectID);
-  await loadSelectedInspect();
+watch([query, statusFilter, timeWindow, queueFilter], async () => {
+  const filters = {q:query.value, status:statusFilter.value, window:timeWindow.value, connection:queueFilter.value};
+  if (Object.entries(filters).every(([key,value]) => value === String(route.query[key] || ""))) return;
+  const next = selectInspectID("", selectedInspectId.value, filteredInspects.value.map(item => item.trace_id));
+  await router.replace({query:{ ...route.query, q:query.value || undefined, status:statusFilter.value || undefined,
+    window:timeWindow.value || undefined, connection:queueFilter.value || undefined, inspect:next || undefined }});
 });
 
 watch(
-  () => [route.path, route.query.inspect, route.query.tab],
+  () => [route.path, route.query.inspect, route.query.tab, route.query.agent, route.query.queue, route.query.execution],
   async () => {
     desiredInspectTab.value = normalizeInspectTab(route.query.tab);
     const routeInspectID = readRouteInspectID();
@@ -2830,7 +2932,9 @@ onMounted(async () => {
   selectedInspectId.value = readRouteInspectID();
   desiredInspectTab.value = normalizeInspectTab(route.query.tab);
   await refresh();
+  if (disposed) return;
   initialInspectScrollDone.value = await scrollSelectedInspectIntoViewWithRetry("auto");
+  if (disposed) return;
   document.addEventListener("visibilitychange", handleVisibilityChange);
   document.addEventListener("keydown", handleGlobalSearchShortcut);
   window.addEventListener("focus", handleWindowFocus);
@@ -2844,6 +2948,8 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  disposed = true;
+  selectedInspectLoadToken++;
   document.removeEventListener("visibilitychange", handleVisibilityChange);
   document.removeEventListener("keydown", handleGlobalSearchShortcut);
   window.removeEventListener("focus", handleWindowFocus);

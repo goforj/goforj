@@ -30,16 +30,29 @@
                 <component :is="autoRefresh ? Pause : Play" class="mr-1 h-3.5 w-3.5" />
                 {{ autoRefresh ? "Pause refresh" : "Start refresh" }}
               </Button>
-              <RefreshButton :refreshing="refreshingQueues" :on-click="refreshQueues" />
+              <RefreshButton :refreshing="refreshingQueues" :on-click="reload" />
             </div>
           </template>
         </CardHeader>
         <CardContent>
-          <div class="mb-4 flex flex-wrap items-center gap-3 text-xs">
-            <span v-if="status" class="text-xs text-muted">{{ status }}</span>
+          <div class="mb-4 grid gap-3 text-xs sm:flex sm:flex-wrap sm:items-end">
+            <label class="grid min-w-0 flex-1 gap-1">Agent
+              <select aria-label="Agent" class="runtime-select" v-model="target" :disabled="busy">
+                <option v-if="!queueAgents.some(a => a.source === target)" :value="target">{{ target || "No queue agents" }}</option>
+                <option v-for="agent in queueAgents" :key="agent.source" :value="agent.source">{{ agent.source }}</option>
+              </select>
+            </label>
+            <label class="grid min-w-0 flex-1 gap-1">Connection
+              <select aria-label="Connection" class="runtime-select" v-model="resource" :disabled="busy || !resources.length">
+                <option v-if="resource && !connection" :value="resource">{{ resource }} (unavailable)</option>
+                <option v-for="item in resources" :key="item.name" :value="item.name">{{ item.name }} · {{ item.driver }}{{ item.default ? " (default)" : "" }}</option>
+              </select>
+            </label>
+            <span v-if="connection?.workers" class="py-2 text-muted-foreground">{{ connection.workers }} configured workers</span>
           </div>
+          <p v-if="status" role="status" class="runtime-notice">{{ status }}</p>
           <div class="max-h-[60vh] overflow-auto rounded-xl border border-border/60">
-            <table class="w-full text-xs">
+            <table class="runtime-table w-full text-xs">
               <thead class="bg-muted/40 text-muted">
                 <tr>
                   <th class="px-4 py-2 text-left">
@@ -106,33 +119,34 @@
               </thead>
               <tbody>
                 <tr v-if="queues.length === 0" class="border-t border-border/60">
-                  <td colspan="10" class="px-4 py-2 text-muted">No queues found.</td>
+                  <td colspan="10" class="px-4 py-2 text-muted">{{ refreshingQueues ? "Loading queues…" : "No queue statistics reported." }}</td>
                 </tr>
                 <tr
                   v-for="queue in queues"
                   :key="queue.name"
                   class="group border-t border-border/60 cursor-pointer"
                   :class="[
-                    queue.name === selectedQueue ? 'bg-muted/40' : '',
+                    queue.name === selectedQueue ? 'bg-primary/10' : '',
                     queue.paused ? 'opacity-60' : '',
                   ]"
                   @click="selectQueue(queue.name)"
                 >
-                  <td class="px-4 py-2 text-foreground">{{ queue.name }}</td>
-                  <td class="px-3 py-2 text-muted">{{ queue.pending }}</td>
-                  <td class="px-3 py-2 text-muted">{{ queue.active }}</td>
-                  <td class="px-3 py-2 text-muted">{{ queue.scheduled }}</td>
-                  <td class="px-3 py-2 text-muted">{{ queue.retry }}</td>
-                  <td class="px-3 py-2 text-muted">{{ queue.archived }}</td>
-                  <td class="px-3 py-2 text-muted">{{ queue.processed }}</td>
-                  <td class="px-3 py-2 text-muted">{{ queue.failed }}</td>
-                  <td class="px-3 py-2 text-muted">{{ queue.paused ? "yes" : "no" }}</td>
-                  <td class="px-3 py-2 text-left">
+                  <td data-label="Queue" class="px-4 py-2 text-foreground"><button type="button" class="font-medium hover:underline" :aria-pressed="selectedQueue === queue.name" @click.stop="selectQueue(queue.name)">{{ queue.name }}</button></td>
+                  <td data-label="Pending" class="px-3 py-2 text-muted">{{ queue.pending }}</td>
+                  <td data-label="Active" class="px-3 py-2 text-muted">{{ queue.active }}</td>
+                  <td data-label="Scheduled" class="px-3 py-2 text-muted">{{ queue.scheduled }}</td>
+                  <td data-label="Retry" class="px-3 py-2 text-muted">{{ queue.retry }}</td>
+                  <td data-label="Archived" class="px-3 py-2 text-muted">{{ queue.archived }}</td>
+                  <td data-label="Processed" class="px-3 py-2 text-muted">{{ queue.processed }}</td>
+                  <td data-label="Failed" class="px-3 py-2 text-muted">{{ queue.failed }}</td>
+                  <td data-label="Paused" class="px-3 py-2 text-muted">{{ queue.paused ? "yes" : "no" }}</td>
+                  <td data-label="Actions" class="px-3 py-2 text-left">
                     <div class="flex flex-wrap items-center gap-3">
                       <Button
                         variant="outline"
                         size="icon-xs"
                         class="rounded-full border-destructive/60 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        v-if="connection?.pause" :disabled="busy" :aria-label="(queue.paused ? 'Resume ' : 'Pause ') + queue.name" :title="(queue.paused ? 'Resume ' : 'Pause ') + queue.name"
                         @click.stop="togglePause(queue)"
                       >
                         <component :is="queue.paused ? Play : Pause" class="h-3 w-3" />
@@ -141,6 +155,7 @@
                         variant="outline"
                         size="icon-xs"
                         class="rounded-full border-destructive/60 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        v-if="connection?.admin" :disabled="busy" :aria-label="'Clear ' + queue.name" :title="'Clear ' + queue.name"
                         @click.stop="clearQueue(queue)"
                       >
                         <Trash2 class="h-3 w-3" />
@@ -165,9 +180,9 @@
                     class="inline-flex items-center gap-2 whitespace-nowrap rounded-full border border-border/60 bg-muted/30 px-2.5 py-1"
                   >
                     <span class="font-medium text-foreground">{{ entry.name }}</span>
-                    <span class="text-blue-300">P:{{ formatJobCount(entry.processed) }}</span>
+                    <span class="text-blue-600 dark:text-blue-300">P:{{ formatJobCount(entry.processed) }}</span>
                     <span class="text-muted-foreground">/</span>
-                    <span class="text-red-300">F:{{ formatJobCount(entry.failed) }}</span>
+                    <span class="text-red-600 dark:text-red-300">F:{{ formatJobCount(entry.failed) }}</span>
                   </span>
                 </div>
                 <div class="flex items-center gap-2">
@@ -184,7 +199,7 @@
               </div>
             </div>
             <div class="mt-4">
-              <div v-if="history.length === 0" class="text-xs text-muted">No history yet.</div>
+              <div v-if="history.length === 0" class="text-xs text-muted">{{ historyError || "No throughput samples for this window." }}</div>
               <div v-else class="space-y-3">
                 <div v-if="insufficientSamples" class="text-sm text-muted-foreground">
                   Collecting samples... throughput needs at least 2 timeline points.
@@ -301,17 +316,20 @@
       <Card class="card-texture">
         <CardHeader>
           <template #title>
-            <CardTitle>Jobs in selected queue.</CardTitle>
+            <CardTitle>{{ selectedQueue || 'Jobs' }}</CardTitle>
           </template>
           <template #description>
-            <CardDescription>Filter by state and manage individual jobs.</CardDescription>
+            <CardDescription>{{ connection?.admin === false ? 'This driver reports queue totals only. Open job inspects for recorded executions.' : 'Select a job to see its payload, attempts and last error.' }}</CardDescription>
           </template>
           <template #action>
-            <RefreshButton :disabled="!selectedQueue" :refreshing="refreshingJobs" :on-click="refreshJobs" />
+            <RefreshButton :disabled="!selectedQueue || !connection?.admin" :refreshing="refreshingJobs" :on-click="refreshJobs" />
           </template>
         </CardHeader>
         <CardContent>
-          <div class="mb-4 grid gap-4 text-xs sm:grid-cols-2">
+          <RouterLink v-if="connection" :to="jobHistory()" class="text-sm text-chart-2 hover:underline">Inspect job executions →</RouterLink>
+          <p v-if="jobError" class="runtime-notice" role="alert">{{ jobError }}</p>
+          <template v-if="connection?.admin && selectedQueue">
+          <div class="my-4 grid gap-4 text-xs sm:grid-cols-2">
             <FormField label="State">
               <Select v-model="selectedState">
                 <SelectTrigger class="w-full">
@@ -328,11 +346,11 @@
               </Select>
             </FormField>
             <FormField label="Search">
-              <Input v-model="jobQuery" placeholder="Search jobs..." />
+              <Input v-model="jobQuery" placeholder="Search this page by ID, type or error" />
             </FormField>
           </div>
           <div class="max-h-[60vh] overflow-auto rounded-xl border border-border/60">
-            <table class="w-full text-xs">
+            <table class="runtime-table w-full text-xs">
               <thead class="bg-muted/40 text-muted">
                 <tr>
                   <th class="px-4 py-2 text-left">
@@ -356,7 +374,7 @@
                   <th class="px-4 py-2 text-left">
                     <span class="inline-flex items-center gap-1">
                       <Clock class="h-3.5 w-3.5" />
-                      Next
+                      Next / completed
                     </span>
                   </th>
                   <th class="px-2 py-2 text-left">
@@ -369,45 +387,37 @@
               </thead>
               <tbody>
                 <tr v-if="filteredJobs.length === 0" class="border-t border-border/60">
-                  <td colspan="5" class="px-4 py-2 text-muted">No jobs found.</td>
+                  <td colspan="5" class="px-4 py-4 text-muted-foreground">{{ refreshingJobs ? "Loading jobs…" : jobQuery ? "No matches on this page." : "No jobs in this state." }}</td>
                 </tr>
-                <tr v-for="job in filteredJobs" :key="job.id" class="group border-t border-border/60">
-                  <td class="px-4 py-2 text-muted">{{ job.id }}</td>
-                  <td class="px-4 py-2 text-foreground">{{ job.type }}</td>
-                  <td class="px-4 py-2 text-muted">{{ job.payload }}</td>
-                  <td class="px-4 py-2 text-muted">{{ job.next_process_at || job.completed_at || "-" }}</td>
-                  <td class="px-2 py-2 text-left">
-                    <div class="flex flex-wrap items-center gap-3">
-                      <Button
-                        variant="outline"
-                        size="icon-xs"
-                        class="rounded-full"
-                        @click="retryJob(job)"
-                      >
-                        <RotateCw class="h-3 w-3" />
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="icon-xs"
-                        class="rounded-full border-destructive/60 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        @click="cancelJob(job)"
-                      >
-                        <XCircle class="h-3 w-3" />
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="icon-xs"
-                        class="rounded-full border-destructive/60 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                        @click="deleteJob(job)"
-                      >
-                        <Trash2 class="h-3 w-3" />
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
+                <template v-for="job in filteredJobs" :key="job.id">
+                  <tr class="border-t border-divider">
+                    <td data-label="Job ID" class="px-4 py-3"><button class="max-w-44 truncate font-mono text-chart-2 hover:underline" :aria-expanded="expanded === job.id" @click="expanded = expanded === job.id ? '' : job.id">{{ job.id }}</button></td>
+                    <td data-label="Type" class="px-4 py-3">{{ job.application_type || job.type }}<p v-if="job.attempt != null" class="text-muted-foreground">Attempt {{ job.attempt }} · {{ job.max_retry }} retries max</p></td>
+                    <td data-label="Payload" class="max-w-48 truncate px-4 py-3" :class="job.last_error ? 'text-destructive' : ''">{{ job.last_error || job.payload }}</td>
+                    <td data-label="Next or completed" class="px-4 py-3">{{ localTime(job.next_process_at || job.completed_at) }}</td>
+                    <td data-label="Actions" class="px-2 py-3"><div class="flex gap-2">
+                      <Button v-if="['archived','retry','scheduled'].includes(selectedState)" :disabled="busy" variant="outline" size="sm" @click="jobAction('retry',job)">Retry</Button>
+                      <Button v-if="selectedState === 'active'" :disabled="busy" variant="outline" size="sm" @click="jobAction('cancel',job)">Cancel</Button>
+                      <Button v-else :disabled="busy" variant="outline" size="sm" @click="jobAction('delete',job)">Delete</Button>
+                    </div></td>
+                  </tr>
+                  <tr v-if="expanded === job.id"><td colspan="5" class="bg-muted/30 p-4">
+                    <p class="mb-2 break-all font-mono">{{ job.id }}</p>
+                    <p v-if="job.last_error" class="mb-3 break-all text-destructive">{{ job.last_error }}</p>
+                    <p v-if="job.application_type && job.application_type !== job.type" class="mb-1 text-muted-foreground">Transport payload · {{ job.type }}</p>
+                    <pre class="max-h-72 max-w-[68vw] overflow-auto whitespace-pre-wrap break-all">{{ pretty(job.payload) }}</pre>
+                    <RouterLink class="text-chart-2" :to="jobHistory(job.application_type || job.type)">Inspect this job type →</RouterLink>
+                  </td></tr>
+                </template>
               </tbody>
             </table>
           </div>
+          <div class="mt-3 flex items-center justify-end gap-3 text-xs">
+            <span>{{ total }} jobs · Page {{ page }} of {{ pages }}</span>
+            <Button size="sm" variant="outline" :disabled="page <= 1" @click="page--">Previous</Button>
+            <Button size="sm" variant="outline" :disabled="page >= pages" @click="page++">Next</Button>
+          </div>
+          </template>
         </CardContent>
       </Card>
     </section>
@@ -415,7 +425,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { toast } from "vue-sonner";
+import { connections, isQueueAgent, queueCommand, type Connection } from "../lib/queue-connections";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { useLighthouseStore } from "../stores/lighthouse";
 import {
@@ -465,6 +477,10 @@ type JobSnapshot = {
   id: string;
   type: string;
   payload: string;
+  application_type?: string;
+  attempt?: number;
+  max_retry?: number;
+  last_error?: string;
   next_process_at?: string;
   completed_at?: string;
 };
@@ -474,21 +490,49 @@ type HistoryPoint = {
   processed: number;
   failed: number;
   ts?: number;
-  synthetic?: boolean;
+
 };
 
 const store = useLighthouseStore();
 const { state, sendCommand } = store;
 const route = useRoute();
 const router = useRouter();
-const target = ref("");
+const param = (key: string) => typeof route.query[key] === "string" ? String(route.query[key]) : "";
+const target = ref(param("agent"));
+const resource = ref(param("resource"));
+const resources = ref<Connection[]>([]);
+const connection = computed(() => resources.value.find(item => item.name === resource.value));
+const busy = ref(false);
+const expanded = ref("");
+const page = ref(1);
+const total = ref(0);
+const pages = computed(() => Math.max(1, Math.ceil(total.value / 50)));
+const jobError = ref("");
+const historyError = ref("");
+const clock = ref(Date.now());
+const localTime = (date?: string) => date ? new Date(date).toLocaleString() : "N/A";
+const pretty = (payload: string) => {
+  try { return JSON.stringify(JSON.parse(payload), null, 2); } catch { return payload; }
+};
 const queues = ref<QueueSnapshot[]>([]);
 const jobs = ref<JobSnapshot[]>([]);
 const history = ref<HistoryPoint[]>([]);
 const historyByQueue = ref<Record<string, HistoryPoint[]>>({});
-const selectedQueue = ref("");
-const selectedState = ref("pending");
+const selectedQueue = ref(param("queue"));
+const selectedState = ref(["pending","active","scheduled","retry","archived","completed"].includes(param("state")) ? param("state") : "pending");
 const jobQuery = ref("");
+const jobHistory = (execution?: string) => {
+  const c = connection.value;
+  return {
+    path: "/inspect/jobs",
+    query: {
+      agent: target.value,
+      connection: c && !c.legacy ? c.name + " · " + c.driver : undefined,
+      queue: c?.legacy ? undefined : selectedQueue.value || undefined,
+      execution,
+    },
+  };
+};
 const status = ref("");
 const refreshingQueues = ref(false);
 const refreshingJobs = ref(false);
@@ -499,11 +543,9 @@ const refreshInterval = ref(5);
 const refreshOptions = [5, 10, 30, 60];
 const chartRef = ref<HTMLElement | null>(null);
 const hoverIndex = ref<number | null>(null);
-let historyRequestSeq = 0;
-let historyRefreshInFlight = false;
-let historyRefreshQueued = false;
-let focusRefreshTimer: number | null = null;
-const metricsDebugLogging = true;
+let generation = 0;
+let jobsGeneration = 0;
+let historyGeneration = 0;
 
 const resolutions = [
   { value: "15m" as const, label: "15m" },
@@ -518,11 +560,6 @@ const refreshIntervalModel = computed({
     refreshInterval.value = Number(value);
   },
 });
-
-const isQueueAgent = (agent: { source: string; runtime_source?: string; capabilities: string[] }) =>
-  agent.capabilities.includes("queue") ||
-  agent.capabilities.includes("jobs") ||
-  (agent.runtime_source || agent.source) === "jobs";
 
 const queueAgents = computed(() =>
   state.agents.filter(isQueueAgent)
@@ -543,7 +580,7 @@ const resolutionLabel = computed(() => {
 const filteredJobs = computed(() => {
   const needle = jobQuery.value.trim().toLowerCase();
   if (!needle) return jobs.value;
-  return jobs.value.filter((job) => job.type.toLowerCase().includes(needle) || job.id.toLowerCase().includes(needle));
+  return jobs.value.filter((job) => (job.application_type || job.type).toLowerCase().includes(needle) || job.id.toLowerCase().includes(needle) || job.last_error?.toLowerCase().includes(needle));
 });
 
 const resolutionWindowMs = computed(() => {
@@ -675,7 +712,7 @@ const insufficientSamples = computed(() => chartPointsRaw.value.length < 2);
 
 const chartWindowEnd = computed(() => {
   const bucket = Math.max(1, bucketDurationMs.value);
-  return Math.floor(Date.now() / bucket) * bucket;
+  return Math.ceil(clock.value / bucket) * bucket;
 });
 const chartWindowStart = computed(() => chartWindowEnd.value - bucketCount.value * bucketDurationMs.value);
 
@@ -971,488 +1008,214 @@ const clearHover = () => {
 
 const setResolution = (value: "15m" | "hour" | "day" | "week") => {
   resolution.value = value;
-  refreshHistory();
 };
 
 const metricsWindow = computed(() => (resolution.value === "15m" ? "hour" : resolution.value));
 
-const withRefreshing = async (flag: typeof refreshingQueues, action: () => Promise<void>) => {
-  const started = Date.now();
-  flag.value = true;
-  try {
-    await action();
-  } finally {
-    const elapsed = Date.now() - started;
-    const remaining = Math.max(0, 500 - elapsed);
-    window.setTimeout(() => {
-      flag.value = false;
-    }, remaining);
-  }
+const clearJobs = () => {
+  jobsGeneration++;
+  jobs.value = [];
+  total.value = 0;
+  jobError.value = "";
+  expanded.value = "";
+  refreshingJobs.value = false;
 };
 
-const refreshQueues = async () => {
-  await withRefreshing(refreshingQueues, async () => {
-    status.value = "";
-    if (!target.value && queueAgents.value.length > 0) {
-      target.value = queueAgents.value[0].source;
-    }
-    if (!target.value) {
-      status.value = "Select an agent.";
-      return;
-    }
-    const result = await sendCommand(target.value, "queue:queues", {});
-    if ((result as any)?.error) {
-      status.value = `queue:queues failed on ${target.value}: ${(result as any).error}`;
-      return;
-    }
-    if (result?.data) {
-      const payload = typeof result.data === "string" ? JSON.parse(result.data) : result.data;
-      queues.value = Array.isArray(payload?.queues) ? payload.queues : [];
-      if (queues.value.length === 0) {
-        status.value = `No queues reported by ${target.value}.`;
-      }
-      if (!selectedQueue.value && queues.value.length > 0) {
-        const defaultQueue = queues.value.find((entry) => entry.name === "default");
-        selectedQueue.value = defaultQueue?.name || queues.value[0].name;
-        refreshJobs();
-      }
-      refreshHistory();
-    }
-  });
+const clearData = () => {
+  generation++;
+  refreshingQueues.value = false;
+  clearSnapshots();
+};
+
+const clearSnapshots = () => {
+  historyGeneration++;
+  queues.value = [];
+  history.value = [];
+  historyByQueue.value = {};
+  historyError.value = "";
+  clearJobs();
 };
 
 const refreshJobs = async () => {
-  await withRefreshing(refreshingJobs, async () => {
-    if (!target.value || !selectedQueue.value) return;
-    const result = await sendCommand(target.value, "queue:jobs", {
-      queue: selectedQueue.value,
-      state: selectedState.value,
-      page: 1,
-      page_size: 50,
+  const c = connection.value;
+  if (!c?.admin || !queues.value.some(q => q.name === selectedQueue.value)) return;
+  const id = ++jobsGeneration;
+  refreshingJobs.value = true;
+  try {
+    const data = await queueCommand(sendCommand, target.value, c, "queue:jobs", {
+      queue: selectedQueue.value, state: selectedState.value, page: page.value, page_size: 50,
     });
-    if (result?.data) {
-      const payload = typeof result.data === "string" ? JSON.parse(result.data) : result.data;
-      jobs.value = (payload.jobs || []).map((job: JobSnapshot) => ({
-        ...job,
-        payload: (job.payload || "").slice(0, 120),
-      }));
-    }
-  });
-};
-
-const syntheticHistoryPoint = () => {
-  return {
-    processed: queues.value.reduce((sum, queue) => sum + Math.max(0, queue.processed || 0), 0),
-    failed: queues.value.reduce((sum, queue) => sum + Math.max(0, queue.failed || 0), 0),
-  };
-};
-
-const hasHistoryData = () => {
-  if (history.value.length > 1) return true;
-  return Object.values(historyByQueue.value).some((points) => Array.isArray(points) && points.length > 1);
+    if (id !== jobsGeneration) return;
+    jobError.value = "";
+    jobs.value = data.jobs || [];
+    total.value = Number(data.total ?? jobs.value.length);
+    if (page.value > pages.value) page.value = pages.value;
+  } catch (error) {
+    if (id !== jobsGeneration) return;
+    jobs.value = [];
+    total.value = 0;
+    jobError.value = String(error);
+  } finally {
+    if (id === jobsGeneration) refreshingJobs.value = false;
+  }
 };
 
 const refreshHistory = async () => {
-  if (historyRefreshInFlight) {
-    historyRefreshQueued = true;
+  const c = connection.value;
+  if (!c || !queues.value.length) return;
+  const id = ++historyGeneration;
+  try {
+    const data = await queueCommand(sendCommand, target.value, c, "queue:metrics:all", {
+      queues: queues.value.map(q => q.name), window: metricsWindow.value,
+    });
+    if (id !== historyGeneration) return;
+    clock.value = Date.now();
+    historyError.value = "";
+    historyByQueue.value = data.points_by_queue || {};
+    history.value = Object.values(historyByQueue.value).flatMap(points => points || []);
+  } catch (error) {
+    if (id !== historyGeneration) return;
+    history.value = [];
+    historyByQueue.value = {};
+    historyError.value = String(error);
+  }
+};
+
+const reload = async () => {
+  const agent = queueAgents.value.find(a => a.source === target.value);
+  if (!agent || !state.socketConnected) {
+    clearData();
+    resources.value = [];
+    status.value = !state.socketConnected ? "Waiting for the console connection." :
+      target.value ? "Selected agent unavailable. Choose another agent." : "Waiting for a queue agent.";
     return;
   }
-  historyRefreshInFlight = true;
-  const requestSeq = ++historyRequestSeq;
+  const id = ++generation;
+  refreshingQueues.value = true;
   try {
-    const commitHistory = (points: HistoryPoint[]) => {
-      if (requestSeq !== historyRequestSeq) return false;
-      history.value = points;
-      if (metricsDebugLogging) {
-        void nextTick(() => {
-          const series = chartLineSeriesWithPath.value[0]?.points ?? [];
-          console.groupCollapsed(
-            "[queues-metrics] history committed",
-            "queue=__all",
-            `window=${resolution.value}`,
-            `history_points=${points.length}`,
-            `chart_points=${series.length}`
-          );
-          console.log("history points (tail)", points.slice(-8));
-          console.log("chart bucket counts (tail)", series.slice(-8));
-          console.groupEnd();
-        });
-      }
-      return true;
-    };
-    if (!target.value) return;
-    const queueNames = queues.value.map((entry) => entry.name);
-    if (queueNames.length === 0) {
-      if (hasHistoryData()) {
-        return;
-      }
+    const list = await connections(sendCommand, agent);
+    if (id !== generation) return;
+    const previous = connection.value;
+    const next = list.find(item => item.name === resource.value);
+    if (previous && (previous.driver !== next?.driver || previous.queue !== next?.queue)) {
+      clearSnapshots();
+      page.value = 1;
+    }
+    resources.value = list;
+    if (!resource.value && list.length) {
+      resource.value = (list.find(item => item.default) || list[0]).name;
+    }
+    const c = connection.value;
+    if (!c) throw new Error(resource.value ? "Selected connection unavailable. Choose another connection." : "No configured queues.");
+    const data = await queueCommand(sendCommand, agent.source, c, "queue:queues");
+    if (id !== generation) return;
+    queues.value = data.queues || [];
+    status.value = "";
+    if (!selectedQueue.value) selectedQueue.value = queues.value.find(q => q.name === c.queue)?.name || queues.value[0]?.name || "";
+    if (!queues.value.some(q => q.name === selectedQueue.value)) {
+      clearJobs();
+      if (selectedQueue.value) status.value = "Selected queue unavailable. Select a queue below.";
+    }
+    if (!queues.value.length) {
+      historyGeneration++;
+      history.value = [];
       historyByQueue.value = {};
-      const fallback = syntheticHistoryPoint();
-      if (fallback) {
-        const now = Date.now();
-        commitHistory([
-          {
-            date: new Date(now).toISOString(),
-            ts: now,
-            processed: Math.max(0, fallback.processed || 0),
-            failed: Math.max(0, fallback.failed || 0),
-            synthetic: true,
-          },
-        ]);
-      }
-      return;
     }
-
-    const allResult = (await sendCommand(target.value, "queue:metrics:all", {
-      queues: queueNames,
-      window: metricsWindow.value,
-    })) as any;
-    if (requestSeq !== historyRequestSeq) {
-      return;
-    }
-    if (allResult?.error) {
-      status.value = `queue:metrics:all failed on ${target.value}: ${allResult.error}`;
-      return;
-    }
-    if (!allResult?.data) {
-      status.value = `queue:metrics:all returned no data on ${target.value}`;
-      return;
-    }
-
-    const now = Date.now();
-    const start = now - resolutionWindowMs.value;
-    const payload = allResult?.data
-      ? typeof allResult.data === "string"
-        ? JSON.parse(allResult.data)
-        : allResult.data
-      : {};
-    const pointsByQueue =
-      payload && payload.points_by_queue && typeof payload.points_by_queue === "object"
-        ? payload.points_by_queue
-        : {};
-    if (metricsDebugLogging) {
-      const perQueueCounts = Object.fromEntries(
-        Object.entries(pointsByQueue).map(([name, points]) => [name, Array.isArray(points) ? points.length : 0])
-      );
-      console.log("[queues-metrics] raw points_by_queue counts", {
-        queue: "__all",
-        window: resolution.value,
-        perQueueCounts,
-      });
-    }
-    const normalizedByQueue = new Map<string, HistoryPoint[]>();
-    let totalRawPoints = 0;
-    const timestamps = new Set<number>();
-
-    for (const queueName of queueNames) {
-      const points = ((pointsByQueue[queueName] || []) as HistoryPoint[])
-        .map((point: HistoryPoint) => ({
-          ...point,
-          ts: normalizePointTs(point),
-          processed: Math.max(0, point.processed || 0),
-          failed: Math.max(0, point.failed || 0),
-        }))
-        .filter((point: HistoryPoint) => (point.ts || 0) > 0)
-        .sort((a: HistoryPoint, b: HistoryPoint) => (a.ts || 0) - (b.ts || 0));
-      const normalized = normalizeHistorySeries(points);
-      totalRawPoints += normalized.length;
-      normalizedByQueue.set(queueName, normalized);
-      for (const point of normalized) {
-        const ts = point.ts || 0;
-        if (ts >= start && ts <= now) timestamps.add(ts);
-      }
-    }
-    if (totalRawPoints === 0 && hasHistoryData()) {
-      return;
-    }
-    if (totalRawPoints === 0) {
-      status.value = `No timeline points returned by ${target.value} for ${queueNames.join(", ")}.`;
-    }
-    historyByQueue.value = Object.fromEntries(
-      queueNames.map((queueName) => [queueName, normalizedByQueue.get(queueName) || []])
-    ) as Record<string, HistoryPoint[]>;
-
-    if (timestamps.size > 0) {
-      const orderedTs = [...timestamps].sort((a, b) => a - b);
-      const points: HistoryPoint[] = orderedTs.map((ts) => {
-        let processed = 0;
-        let failed = 0;
-        for (const queueName of queueNames) {
-          const series = normalizedByQueue.get(queueName) || [];
-          let latestProcessed = 0;
-          let latestFailed = 0;
-          for (const point of series) {
-            if ((point.ts || 0) > ts) break;
-            latestProcessed = Math.max(0, point.processed || 0);
-            latestFailed = Math.max(0, point.failed || 0);
-          }
-          processed += latestProcessed;
-          failed += latestFailed;
-        }
-        return {
-          ts,
-          date: new Date(ts).toISOString(),
-          processed,
-          failed,
-        };
-      });
-      if (points.length > 0) {
-        status.value = "";
-        commitHistory(points);
-        return;
-      }
-    }
-
-    const fallback = syntheticHistoryPoint();
-    if (fallback) {
-      const now = Date.now();
-      commitHistory([
-        {
-          date: new Date(now).toISOString(),
-          ts: now,
-          processed: Math.max(0, fallback.processed || 0),
-          failed: Math.max(0, fallback.failed || 0),
-          synthetic: true,
-        },
-      ]);
-      status.value = `No history points returned by ${target.value}; showing current counters snapshot.`;
-    } else {
-      commitHistory([]);
-      status.value = `No queue history available from ${target.value}.`;
-    }
+    await Promise.all([refreshJobs(), refreshHistory()]);
+  } catch (error) {
+    if (id !== generation) return;
+    clearData();
+    status.value = String(error);
   } finally {
-    historyRefreshInFlight = false;
-    if (historyRefreshQueued) {
-      historyRefreshQueued = false;
-      void refreshHistory();
-    }
+    if (id === generation) refreshingQueues.value = false;
   }
 };
 
 const selectQueue = (name: string) => {
+  if (busy.value) return;
   selectedQueue.value = name;
-  refreshJobs();
-  refreshHistory();
+  status.value = "";
+  page.value = 1;
+  clearJobs();
+  void refreshJobs();
 };
 
-const clearQueue = async (queue: QueueSnapshot) => {
-  if (!target.value || !queue?.name) return;
-  if (
-    !window.confirm(
-      `Clear all tasks in "${queue.name}"? This will remove pending, scheduled, retry, archived, and completed entries.`
-    )
-  ) {
-    return;
-  }
-  await sendCommand(target.value, "queue:clear", {
-    queue: queue.name,
-  });
-  refreshQueues();
-  refreshJobs();
-};
-
-const togglePause = async (queue: QueueSnapshot) => {
-  if (!target.value || !queue?.name) return;
-  if (!queue.paused) {
-    if (!window.confirm(`Pause "${queue.name}"? Jobs in this queue will stop processing.`)) {
-      return;
-    }
-  } else {
-    if (!window.confirm(`Resume "${queue.name}"? Jobs will continue processing.`)) {
-      return;
-    }
-  }
-  const cmd = queue.paused ? "queue:resume" : "queue:pause";
-  await sendCommand(target.value, cmd, { queue: queue.name });
-  refreshQueues();
-};
-
-const cancelJob = async (job: JobSnapshot) => {
-  if (!target.value) return;
-  if (!window.confirm(`Cancel job "${job.id}"?`)) {
-    return;
-  }
-  await sendCommand(target.value, "queue:job:cancel", { id: job.id });
-  refreshJobs();
-};
-
-const retryJob = async (job: JobSnapshot) => {
-  if (!target.value || !selectedQueue.value) return;
-  if (!window.confirm(`Retry job "${job.id}"?`)) {
-    return;
-  }
-  await sendCommand(target.value, "queue:job:retry", {
-    queue: selectedQueue.value,
-    id: job.id,
-  });
-  refreshJobs();
-};
-
-const deleteJob = async (job: JobSnapshot) => {
-  if (!target.value || !selectedQueue.value) return;
-  if (!window.confirm(`Delete job "${job.id}"? This cannot be undone.`)) {
-    return;
-  }
-  await sendCommand(target.value, "queue:job:delete", {
-    queue: selectedQueue.value,
-    id: job.id,
-  });
-  refreshJobs();
-};
-
-watch(
-  () => queueAgents.value,
-  (agents) => {
-    if (agents.length === 0) {
-      target.value = "";
-      return;
-    }
-    if (!target.value || !agents.some((agent) => agent.source === target.value)) {
-      target.value = agents[0].source;
-    }
-  },
-  { immediate: true }
-);
-
-watch(
-  () => target.value,
-  () => {
-    queues.value = [];
-    jobs.value = [];
-    history.value = [];
-    selectedQueue.value = "";
-    if (target.value) {
-      refreshQueues();
-    }
-  }
-);
-
-watch(
-  () => selectedState.value,
-  () => {
-    refreshJobs();
-  }
-);
-
-const runAutoRefresh = () => {
-  if (!target.value) return Promise.resolve();
-  return refreshQueues().then(() => {
-    if (selectedQueue.value) {
-      refreshJobs();
-    }
-  });
-};
-
-const startAutoRefresh = () => {
-  if (!autoRefresh.value) return;
-  if (refreshTimer) window.clearInterval(refreshTimer);
-  refreshTimer = window.setInterval(() => {
-    void runAutoRefresh();
-  }, Math.max(1, refreshInterval.value) * 1000);
-};
-
-const stopAutoRefresh = () => {
-  if (refreshTimer) {
-    window.clearInterval(refreshTimer);
-    refreshTimer = null;
+const act = async (action: string, label: string, queue: string, id?: string) => {
+  const c = connection.value;
+  const agent = target.value;
+  if (busy.value || !c || !window.confirm(label + " on " + agent + " / " + c.name + " / " + queue + "?")) return;
+  busy.value = true;
+  try {
+    await queueCommand(sendCommand, agent, c, action, { queue, id });
+    toast.success(label + " succeeded");
+    await reload();
+  } catch (error) {
+    toast.error(String(error));
+  } finally {
+    busy.value = false;
   }
 };
+const clearQueue = (q: QueueSnapshot) => act("queue:clear", "Permanently clear queued jobs", q.name);
+const togglePause = (q: QueueSnapshot) => act(q.paused ? "queue:resume" : "queue:pause", q.paused ? "Resume" : "Pause", q.name);
+const jobAction = (action: string, job: JobSnapshot) =>
+  act("queue:job:" + action, action + " job " + job.id, selectedQueue.value, job.id);
 
-const toggleRefresh = () => {
-  autoRefresh.value = !autoRefresh.value;
-  if (autoRefresh.value) {
-    startAutoRefresh();
-  } else {
-    stopAutoRefresh();
-  }
-};
-
-const queueViewRefreshOnFocus = () => {
-  if (document.visibilityState !== "visible") {
-    return;
-  }
-  if (focusRefreshTimer) {
-    window.clearTimeout(focusRefreshTimer);
-  }
-  focusRefreshTimer = window.setTimeout(() => {
-    focusRefreshTimer = null;
-    if (!target.value) {
-      return;
-    }
-    void refreshHistory();
-  }, 120);
-};
-
-onMounted(() => {
-  const queryRange = route.query.range;
-  if (queryRange === "15m" || queryRange === "hour" || queryRange === "day" || queryRange === "week") {
-    resolution.value = queryRange;
-  }
-  const queryRefresh = route.query.refresh;
-  if (typeof queryRefresh === "string") {
-    const parsed = Number.parseInt(queryRefresh, 10);
-    if (refreshOptions.includes(parsed)) {
-      refreshInterval.value = parsed;
-    }
-  }
-  if (target.value) {
-    refreshQueues();
-  }
-  window.addEventListener("focus", queueViewRefreshOnFocus);
-  document.addEventListener("visibilitychange", queueViewRefreshOnFocus);
-  startAutoRefresh();
+watch(() => queueAgents.value.find(a => a.source === target.value)?.connected_at, () => {
+  resources.value = [];
+  clearData();
+}, { flush: "sync" });
+watch(() => [state.socketConnected, ...queueAgents.value.map(a => a.source + a.connected_at)].join("|"), () => {
+  if (!target.value && queueAgents.value.length) {
+    target.value = queueAgents.value[0].source;
+  } else void reload();
+}, { immediate: true });
+watch(target, () => {
+  resources.value = [];
+  resource.value = "";
+  selectedQueue.value = "";
+  page.value = 1;
+  clearData();
+  void reload();
+}, { flush: "sync" });
+watch(resource, (_, old) => {
+  if (!old || !resource.value) return;
+  selectedQueue.value = "";
+  page.value = 1;
+  clearData();
+  void reload();
+}, { flush: "sync" });
+watch(selectedState, () => {
+  clearJobs();
+  if (page.value !== 1) page.value = 1;
+  else void refreshJobs();
+});
+watch(page, () => { clearJobs(); void refreshJobs(); });
+watch(resolution, () => { void refreshHistory(); });
+watch([target, resource, selectedQueue, selectedState, resolution, refreshInterval], () => {
+  void router.replace({ query: { ...route.query, agent: target.value || undefined, resource: resource.value || undefined,
+    queue: selectedQueue.value || undefined, state: selectedState.value, range: resolution.value, refresh: refreshInterval.value } });
 });
 
-watch(
-  () => resolution.value,
-  () => {
-    if (target.value) {
-      refreshHistory();
-    }
-    router.replace({
-      query: {
-        ...route.query,
-        range: resolution.value,
-        refresh: refreshInterval.value,
-      },
-    });
-  }
-);
-
-watch(
-  () => refreshInterval.value,
-  () => {
-    if (autoRefresh.value) {
-      startAutoRefresh();
-    }
-    router.replace({
-      query: {
-        ...route.query,
-        range: resolution.value,
-        refresh: refreshInterval.value,
-      },
-    });
-  }
-);
-
-watch(
-  () => autoRefresh.value,
-  (enabled) => {
-    if (enabled) {
-      startAutoRefresh();
-    } else {
-      stopAutoRefresh();
-    }
-  }
-);
-
+const tick = () => {
+  if (!document.hidden && !refreshingQueues.value && !busy.value && autoRefresh.value) void reload();
+};
+const toggleRefresh = () => { autoRefresh.value = !autoRefresh.value; };
+const resetTimer = () => {
+  window.clearInterval(refreshTimer ?? undefined);
+  if (autoRefresh.value) refreshTimer = window.setInterval(tick, refreshInterval.value * 1000);
+};
+watch([autoRefresh, refreshInterval], resetTimer);
+onMounted(() => {
+  const range = resolutions.find(item => item.value === param("range"));
+  if (range) resolution.value = range.value;
+  if (refreshOptions.includes(Number(param("refresh")))) refreshInterval.value = Number(param("refresh"));
+  if (!refreshingQueues.value) void reload();
+  resetTimer();
+  window.addEventListener("focus", tick);
+});
 onUnmounted(() => {
-  if (focusRefreshTimer) {
-    window.clearTimeout(focusRefreshTimer);
-    focusRefreshTimer = null;
-  }
-  window.removeEventListener("focus", queueViewRefreshOnFocus);
-  document.removeEventListener("visibilitychange", queueViewRefreshOnFocus);
-  stopAutoRefresh();
+  clearData();
+  window.removeEventListener("focus", tick);
+  window.clearInterval(refreshTimer ?? undefined);
 });
 </script>

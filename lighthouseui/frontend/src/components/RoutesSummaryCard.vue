@@ -12,7 +12,7 @@
               <CardTitle>API surface</CardTitle>
             </div>
           </div>
-          <span class="dashboard-count-pill">{{ summary.total }} endpoints</span>
+          <span class="dashboard-count-pill">{{ summary.total }} {{ summary.total === 1 ? "endpoint" : "endpoints" }}</span>
         </div>
       </template>
     </CardHeader>

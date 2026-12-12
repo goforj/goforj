@@ -639,18 +639,40 @@ func (m *Manager) ReadinessChecks() []ReadinessCheck {
 // Register binds a job handler to every generated queue so workers can consume it from any configured lane.
 func (m *Manager) Register(jobType string, fn func(context.Context, queue.Message) error) {
 	for _, instance := range m.Instances() {
-		instance.Queue.Register(jobType, m.instrumentJobHandler(jobType, fn))
+		instance.Queue.Register(jobType, m.instrumentJobHandler(instance, jobType, fn))
+	}
+}
+
+// deliveryQueueKey scopes the worker's physical queue to one delivery, including nested sync dispatches.
+type deliveryQueueKey struct{}
+
+// observeDeliveryQueue runs synchronously before the job handler. Message itself carries no queue name.
+func observeDeliveryQueue(ctx context.Context, event queue.Event) {
+	if event.Kind != queue.EventProcessStarted {
+		return
+	}
+	if name, ok := ctx.Value(deliveryQueueKey{}).(*string); ok {
+		*name = event.Queue
 	}
 }
 
 // instrumentJobHandler applies the shared source and inspect contract at every queue execution boundary.
-func (m *Manager) instrumentJobHandler(jobType string, fn func(context.Context, queue.Message) error) func(context.Context, queue.Message) error {
+func (m *Manager) instrumentJobHandler(instance Instance, jobType string, fn func(context.Context, queue.Message) error) func(context.Context, queue.Message) error {
 	return func(ctx context.Context, msg queue.Message) (handlerErr error) {
 		ctx = runtime.WithSource(ctx, runtime.SourceJobs)
 		if m.inspects != nil {
-			ctx = m.inspects.Begin(ctx, runtime.SourceJobs, jobType, map[string]string{
+			labels := map[string]string{
 				"job_name": jobType,
-			})
+				"connection": instance.Name,
+				"driver": string(instance.Queue.Driver()),
+				"job_id": msg.JobID,
+				"dispatch_id": msg.DispatchID,
+				"attempt": strconv.Itoa(msg.Attempt),
+			}
+			if name, ok := ctx.Value(deliveryQueueKey{}).(*string); ok && *name != "" {
+				labels["queue"] = *name
+			}
+			ctx = m.inspects.Begin(ctx, runtime.SourceJobs, jobType, labels)
 			recordJobPayload(ctx, msg)
 			defer func() {
 				value := recover()
@@ -723,6 +745,9 @@ func (m *Manager) dispatchJob(ctx context.Context, instance *queue.Queue, job qu
 }
 // newManagerFromEnv keeps default and named queues on the same scoped configuration path.
 func newManagerFromEnv(queueScope env.Scope, observer queue.Observer, logger queue.Logger, inspectManager *inspects.Manager) (*Manager, error) {
+	if inspectManager != nil {
+		observer = queue.MultiObserver(queue.ObserverFunc(observeDeliveryQueue), observer)
+	}
 	defaultQueue, err := buildQueue(string(defaultQueueName), queueScope, queueScope, observer, logger)
 	if err != nil {
 		return nil, err
@@ -771,7 +796,7 @@ func buildQueue(name string, scope env.Scope, rootScope env.Scope, observer queu
 		queue.WithLegacyDirectEnvelope(),
 		queue.WithWorkers(workerCount),
 		queue.WithHandlerContextDecorator(func(ctx context.Context) context.Context {
-			return runtime.WithSource(ctx, runtime.SourceJobs)
+			return context.WithValue(runtime.WithSource(ctx, runtime.SourceJobs), deliveryQueueKey{}, new(string))
 		}),
 	}
 
