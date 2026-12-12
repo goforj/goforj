@@ -39,7 +39,7 @@ require (
 	goforj.dev/cache/cachecore v0.7.0
 	goforj.dev/console v0.5.0
 	goforj.dev/crypt v1.3.0
-	goforj.dev/env/v2 v2.7.0
+	goforj.dev/env/v2 v2.8.0
 	goforj.dev/httpclient v0.4.0
 	goforj.dev/queue v0.6.1-0.20261212232543-3aa9e994d4f9
 	goforj.dev/scheduler/v2 v2.4.1
@@ -48,7 +48,7 @@ require (
 	goforj.dev/storage/driver/s3storage v0.20.1
 	goforj.dev/storage/storagecore v0.20.0
 	goforj.dev/str/v3 v3.1.0
-	goforj.dev/web v0.11.2
+	goforj.dev/web v0.12.0
 	golang.org/x/mod v0.43.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/term v0.48.0
