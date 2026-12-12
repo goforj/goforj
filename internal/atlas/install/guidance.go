@@ -210,7 +210,8 @@ func planNativeGuidance(root string, selection project.AgentGuidance, targets []
 func composeProjectGuidance(root string) string {
 	return strings.TrimRight(guidelines.Compose(atlas.Project(root)), "\n") + "\n\n## Upgrading GoForj\n\n" +
 		"For a framework upgrade, use `.ai/skills/upgrading-goforj/SKILL.md` if present, or follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading). " +
-		"Start by inspecting the Project with the target CLI's `forj render --plan`.\n"
+		"Start by inspecting the Project with the target CLI's `forj render --plan`. " +
+		"Check the target tag's `UPGRADING.md` for changes to environment defaults that the render plan can miss.\n"
 }
 
 // validatedGuidanceTargets rejects unsupported projections before callers mutate durable project state.
