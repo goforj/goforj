@@ -80,7 +80,9 @@ func TestNewFrontendChanges(t *testing.T) {
 // TestNewFrontendFallback keeps failed or modified installs out of the fast path.
 func TestNewFrontendFallback(t *testing.T) {
 	for name, script := range map[string]string{
-		"failed": "exit 1", "incomplete": "exit 0", "edited during install": "mkdir node_modules; touch node_modules/.package-lock.json; echo changed > package-lock.json",
+		"failed":                "mkdir node_modules; exit 1",
+		"incomplete":            "exit 0",
+		"edited during install": "mkdir node_modules; touch node_modules/.package-lock.json; echo changed > ../package-lock.json",
 		"edited before install": "exit 0",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -90,6 +92,12 @@ func TestNewFrontendFallback(t *testing.T) {
 			}
 			if installNewFrontend(t.Context(), ".", project.StarterKitVue) || newFrontendInstalled(".") {
 				t.Fatal("published invalid dependencies")
+			}
+			if _, err := os.Stat(filepath.Join(dir, "node_modules")); !os.IsNotExist(err) {
+				t.Fatal("published a partial installation")
+			}
+			if paths, _ := filepath.Glob(filepath.Join(dir, ".forj-npm-*")); len(paths) > 0 {
+				t.Fatal("left a staging directory")
 			}
 			if name == "edited before install" {
 				if _, err := os.Stat("calls"); !os.IsNotExist(err) {

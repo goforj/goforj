@@ -32,17 +32,36 @@ func installNewFrontend(ctx context.Context, root string, kit project.StarterKit
 	if err != nil {
 		return false
 	}
-	// npm ci removes node_modules, so only run it on a pristine starter.
+	// Leave existing dependencies and owner-edited manifests to the normal dev workflow.
 	if _, err := os.Lstat(filepath.Join(dir, "node_modules")); !os.IsNotExist(err) || !starterManifestsMatch(dir, source) {
 		return false
+	}
+	// Go skips hidden directories during module discovery. npm removes optional
+	// platform packages as it installs, so only expose the completed tree.
+	stage, err := os.MkdirTemp(dir, ".forj-npm-")
+	if err != nil {
+		return false
+	}
+	defer os.RemoveAll(stage)
+	for _, name := range []string{"package.json", "package-lock.json"} {
+		data, err := templatesFS.ReadFile(source + "/" + name)
+		if err != nil || os.WriteFile(filepath.Join(stage, name), data, 0644) != nil {
+			return false
+		}
 	}
 	supervisor := devwatch.NewSupervisor(devwatch.SupervisorOptions{})
 	defer supervisor.Close()
 	exit, err := supervisor.Run(ctx, "Install frontend dependencies", devwatch.Command{
 		Args: []string{"npm", "ci", "--no-audit", "--no-fund", "--loglevel=error", "--fetch-retries=0", "--workspaces=false"},
-		Dir:  dir, Stdout: io.Discard, Stderr: io.Discard,
+		Dir:  stage, Stdout: io.Discard, Stderr: io.Discard,
 	})
-	return err == nil && exit.OK() && starterManifestsMatch(dir, source) && appassets.RecordInstall(root, asset)
+	if err != nil || !exit.OK() || ctx.Err() != nil || !starterManifestsMatch(dir, source) {
+		return false
+	}
+	if err := os.Rename(filepath.Join(stage, "node_modules"), filepath.Join(dir, "node_modules")); err != nil {
+		return false
+	}
+	return appassets.RecordInstall(root, asset)
 }
 
 // starterManifestsMatch prevents automatic install or reuse after an owner edits the shipped dependencies.
