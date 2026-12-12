@@ -842,6 +842,9 @@ func clearPreDevTaskProgressLine() {
 // devTaskFailureError includes the task output tail because pre-dev failures often happen before the TUI can preserve details.
 func devTaskFailureError(name string, reason string, output string) error {
 	output = strings.TrimSpace(output)
+	if strings.TrimSpace(name) == "Run Docker Compose" {
+		return devComposeFailure(reason, output)
+	}
 	if output == "" {
 		return fmt.Errorf("pre-dev task '%s' %s", name, reason)
 	}

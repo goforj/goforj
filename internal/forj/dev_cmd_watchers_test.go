@@ -211,8 +211,7 @@ func TestRunDevTasksIncludesOutputTailOnFailure(t *testing.T) {
 		t.Fatalf("expected pre-dev task failure")
 	}
 	for _, expected := range []string{
-		"pre-dev task 'Run Docker Compose' failed with exit code 1",
-		"Last task output:",
+		"Docker Compose failed with exit code 1",
 		"Ports are not available",
 		"address already in use",
 	} {
@@ -2574,3 +2573,32 @@ func TestRunDevFrontendDependencySetupIncludesNamedApps(t *testing.T) {
 
 // contains centralizes contains behavior so callers follow the same contract.
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
+
+// TestComposeFailureSummarizesPortConflict covers a captured TTY redraw and a final unterminated error.
+func TestComposeFailureSummarizesPortConflict(t *testing.T) {
+	tail := newDevTaskOutputTail(40)
+	frame := "\r\x1b[2K[+] up 5/10\r\n  ✔ Network test_backend Created 0.0s\n  ⠧ Container test-loki-1 Starting 1.1s\n"
+	_, _ = io.WriteString(tail, strings.Repeat(frame, 16))
+	_, _ = io.WriteString(tail, "Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint test-loki-1 (abc123): Bind for 0.0.0.0:13100 failed: port is already allocated")
+	err := devTaskFailureError("Run Docker Compose", "failed with exit code 1", tail.String())
+	want := "Docker Compose failed with exit code 1\n\ntest-loki-1 could not bind to 0.0.0.0:13100 because the port is already in use."
+	if err.Error() != want {
+		t.Fatalf("got %q, want %q", err, want)
+	}
+}
+
+// TestComposeFailurePreservesDiagnostics protects build errors and unrelated task output.
+func TestComposeFailurePreservesDiagnostics(t *testing.T) {
+	const progress = "Container test-db-1 Starting\n"
+	const diagnostic = "Container test-db-1 Error\nfailed to solve: Dockerfile:12\nmissing file"
+	for _, tc := range []struct{ task, output, want string }{
+		{"Run Docker Compose", progress + diagnostic, "Docker Compose failed\n\n" + diagnostic},
+		{"Run Docker Compose", progress, "Docker Compose failed"},
+		{"Run Docker Compose", "", "Docker Compose failed"},
+		{"Install", progress + diagnostic, "pre-dev task 'Install' failed\n\nLast task output:\n" + progress + diagnostic},
+	} {
+		if got := devTaskFailureError(tc.task, "failed", tc.output).Error(); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.task, got, tc.want)
+		}
+	}
+}
