@@ -61,6 +61,9 @@ func TestGrafanaTraceStackFollowsComponentSelection(t *testing.T) {
 			if err := alloyNode.Decode(&receiver); err != nil {
 				t.Fatal(err)
 			}
+			if !slices.Contains(receiver.Profiles, "grafana") || !slices.Contains(receiver.DependsOn, "tempo") || !slices.Contains(receiver.DependsOn, "loki") {
+				t.Fatalf("the Grafana profile must start Alloy and keep both exporters' backends up until Alloy stops: %+v", receiver)
+			}
 			if !slices.Contains(tempo.Ports, "${IP_ADDRESS:-127.0.0.1}:${TEMPO_HTTP_PORT:-13200}:3200") {
 				t.Fatal("missing Tempo query port")
 			}

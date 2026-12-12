@@ -24,9 +24,9 @@
     depends_on:
       - victoriametrics
 {{- if .Components.Grafana }}
+      # Grafana and Alloy can stop in parallel while their backends stay up.
       - tempo
       - loki
-      - alloy
 {{- end }}
     ports:
       - ${IP_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-13001}:3000
