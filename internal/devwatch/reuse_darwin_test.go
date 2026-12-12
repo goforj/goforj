@@ -7,13 +7,13 @@ import (
 	"testing"
 )
 
-// TestCachedExecutableOwnership ensures idle snapshots have a single owner and never substitute stale bytes.
-func TestCachedExecutableOwnership(t *testing.T) {
+// cachedExecutableFixture prepares independent launches against one managed build directory.
+func cachedExecutableFixture(t *testing.T) (string, func() *PreparedExecutable) {
+	t.Helper()
 	source := copyDevWatchHostExecutableFixture(t)
 	if err := os.Mkdir(filepath.Join(filepath.Dir(source), ".forj-build-cache"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cache := executableCache(source)
 	prepare := func() *PreparedExecutable {
 		t.Helper()
 		p, err := PrepareExecutable(source)
@@ -23,6 +23,13 @@ func TestCachedExecutableOwnership(t *testing.T) {
 		t.Cleanup(func() { _ = p.Cleanup() })
 		return p
 	}
+	return source, prepare
+}
+
+// TestCachedExecutableOwnership ensures idle snapshots have a single owner and never substitute stale bytes.
+func TestCachedExecutableOwnership(t *testing.T) {
+	source, prepare := cachedExecutableFixture(t)
+	cache := executableCache(source)
 	stat := func(path string) os.FileInfo {
 		t.Helper()
 		info, err := os.Stat(path)
@@ -44,8 +51,26 @@ func TestCachedExecutableOwnership(t *testing.T) {
 	if os.SameFile(original, stat(concurrent.Path())) {
 		t.Fatal("concurrent launches shared an executable")
 	}
+	if err := concurrent.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(concurrent.Path()); !os.IsNotExist(err) {
+		t.Fatal("concurrent launch left a private copy behind")
+	}
+	if !os.SameFile(original, stat(second.Path())) {
+		t.Fatal("concurrent cleanup replaced an active executable")
+	}
 	if err := second.Cleanup(); err != nil {
 		t.Fatal(err)
+	}
+	for range 3 {
+		warm := prepare()
+		if warm.Path() != second.Path() || !os.SameFile(original, stat(warm.Path())) {
+			t.Fatal("warm restart changed the verified executable or its launch path")
+		}
+		if err := warm.Cleanup(); err != nil {
+			t.Fatal(err)
+		}
 	}
 	expected, err := os.ReadFile(source)
 	if err != nil {
@@ -115,5 +140,40 @@ func TestRetireSnapshotAfterCacheReplacement(t *testing.T) {
 	}
 	if _, err := os.Lstat(prepared.Path()); !os.IsNotExist(err) {
 		t.Fatal("launch path was not removed")
+	}
+}
+
+// TestCachedExecutableRebuild checks that editing a running App cannot change its snapshot or revive stale code.
+func TestCachedExecutableRebuild(t *testing.T) {
+	source, prepare := cachedExecutableFixture(t)
+	if err := prepare().Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	active := prepare()
+	before, err := os.ReadFile(active.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := bytes.Clone(before)
+	changed[len(changed)-1] ^= 1
+	if err := os.WriteFile(source, changed, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	next := prepare()
+	if data, err := os.ReadFile(next.Path()); err != nil || !bytes.Equal(data, changed) {
+		t.Fatalf("rebuild launched stale code: %v", err)
+	}
+	if data, err := os.ReadFile(active.Path()); err != nil || !bytes.Equal(data, before) {
+		t.Fatalf("rebuild changed the running copy: %v", err)
+	}
+	if err := active.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if err := next.Cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	warm := prepare()
+	if data, err := os.ReadFile(warm.Path()); err != nil || !bytes.Equal(data, changed) || warm.Path() != active.Path() {
+		t.Fatalf("warm launch failed to reuse the replacement: %v", err)
 	}
 }

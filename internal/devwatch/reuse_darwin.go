@@ -17,8 +17,8 @@ func executableCache(path string) string {
 	return filepath.Join(dir, filepath.Base(path)+".last-run")
 }
 
-// takeCachedExecutable moves the last idle snapshot to a unique launch path.
-// The linker output and concurrent processes must never share its inode.
+// takeCachedExecutable keeps the verified snapshot at a stable path because
+// renaming it on each launch incurs another first-launch delay on macOS.
 func takeCachedExecutable(cache string, source *os.File, info os.FileInfo) *PreparedExecutable {
 	if cache == "" {
 		return nil
@@ -27,20 +27,53 @@ func takeCachedExecutable(cache string, source *os.File, info os.FileInfo) *Prep
 	if err != nil || entry.Mode() != 0o700 || entry.Size() != info.Size() || !privateExecutable(entry) {
 		return nil
 	}
-	temp, err := createPreparedExecutable(source.Name())
+	lease := lockExecutableCache(cache)
+	if lease == nil {
+		return nil
+	}
+	if !matchesExecutable(cache, entry, source, info) {
+		_ = lease.Close()
+		return nil
+	}
+	return &PreparedExecutable{path: cache, lease: lease}
+}
+
+// storeCachedExecutable never replaces a snapshot that another launch still owns.
+func storeCachedExecutable(path, cache string) bool {
+	lease := lockExecutableCache(cache)
+	if lease == nil {
+		return false
+	}
+	defer lease.Close()
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	dir := filepath.Base(filepath.Dir(cache))
+	if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+		return false
+	}
+	return root.Rename(filepath.Base(path), filepath.Join(dir, filepath.Base(cache))) == nil
+}
+
+// lockExecutableCache uses a separate inode because publishing a snapshot
+// replaces the executable. A busy cache must never delay a hot reload.
+func lockExecutableCache(cache string) *os.File {
+	dir := filepath.Dir(cache)
+	root, err := os.OpenRoot(filepath.Dir(dir))
 	if err != nil {
 		return nil
 	}
-	path := temp.Name()
-	if temp.Close() != nil || !moveExecutableSnapshot(path, cache, false) {
-		_ = os.Remove(path)
+	defer root.Close()
+	if info, err := root.Lstat(filepath.Base(dir)); err != nil || !info.IsDir() {
 		return nil
 	}
-	if !matchesExecutable(path, entry, source, info) {
-		_ = os.Remove(path)
+	file, err := root.OpenFile(filepath.Join(filepath.Base(dir), filepath.Base(cache)+".lock"), os.O_CREATE|os.O_RDWR|syscall.O_EXLOCK|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
 		return nil
 	}
-	return &PreparedExecutable{path: path, cache: cache}
+	return file
 }
 
 // privateExecutable excludes hard links and files controlled by another account.
