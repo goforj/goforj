@@ -414,11 +414,12 @@ func compileStructuredSPA(app project.App, name string, spa project.DevSPA, buil
 }
 
 // recordDevSPABuild shares successful watcher output without making dev availability depend on local cache state.
-func recordDevSPABuild(projectRoot string, watcher devCompiledWatcher) {
+func recordDevSPABuild(projectRoot string, watcher devCompiledWatcher, devKey string) {
 	if watcher.Kind != devWatcherSPABuild || watcher.Legacy {
 		return
 	}
 	_ = appassets.Record(projectRoot, appassets.Asset{
+		DevKey:  devKey,
 		App:     watcher.App,
 		Name:    watcher.Asset,
 		Root:    watcher.Command.Dir,

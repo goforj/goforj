@@ -48,7 +48,8 @@
       - no-new-privileges:true
     build:
       context: ./containers/observability/tempo
-    command: ["-target=all", "-config.file=/etc/tempo.yaml"]
+    # Let the local worker finish before Compose reaches its stop timeout.
+    command: ["-target=all", "-config.file=/etc/tempo.yaml", "-backend-worker.finish-on-shutdown-timeout=500ms"]
     environment:
       - TZ=${APP_TZ:-${TZ:-UTC}}
     ports:

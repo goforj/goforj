@@ -1052,7 +1052,7 @@ func (t *devWatcherTask) runCommand() {
 	}
 	success := err == nil && exit.OK()
 	if success && t.spec.Kind == devWatcherSPABuild {
-		recordDevSPABuild(".", t.spec)
+		recordDevSPABuild(".", t.spec, "")
 	}
 	if success && t.spec.Kind == devWatcherAppBuild {
 		err = publishDevBuildReadyStamp(project.AppForName(t.spec.App))

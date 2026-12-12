@@ -21,7 +21,7 @@ func TestRecordDevSPABuildSharesSuccessfulOutputWithForjBuild(t *testing.T) {
 		Asset:   "frontend",
 		Command: devwatch.Command{Dir: frontend, Shell: "npm run build"},
 	}
-	recordDevSPABuild(root, watcher)
+	recordDevSPABuild(root, watcher, "")
 
 	current, err := appassets.Current(root, appassets.Asset{
 		App:     watcher.App,

@@ -21,6 +21,7 @@ func TestGrafanaTraceStackFollowsComponentSelection(t *testing.T) {
 			plan := defaultResourcePlanForTest(t, components)
 			_, rendered := renderResourceTemplates(t, components, plan, project.LocalServiceIntent{})
 			type service struct {
+				Command   []string `yaml:"command"`
 				Profiles  []string `yaml:"profiles"`
 				DependsOn []string `yaml:"depends_on"`
 				Ports     []string `yaml:"ports"`
@@ -51,6 +52,9 @@ func TestGrafanaTraceStackFollowsComponentSelection(t *testing.T) {
 			}
 			if !slices.Equal(tempo.Profiles, []string{"grafana"}) || !slices.Contains(tempo.Volumes, "tempo:/var/tempo") {
 				t.Fatalf("Tempo must share the Grafana profile and persist traces: %+v", tempo)
+			}
+			if !slices.Contains(tempo.Command, "-backend-worker.finish-on-shutdown-timeout=500ms") {
+				t.Fatal("local Tempo must finish its worker before Docker forces shutdown")
 			}
 			alloyNode := compose.Services["alloy"]
 			var receiver service

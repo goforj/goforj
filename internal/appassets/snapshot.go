@@ -22,6 +22,8 @@ type Asset struct {
 	Root    string
 	Prepare string
 	Command string
+	// DevKey additionally verifies the installation and environment before skipping npm in dev.
+	DevKey string
 }
 
 // treeState summarizes a canonical metadata walk without retaining one receipt record per file.
@@ -33,6 +35,7 @@ type treeState struct {
 // snapshot is published only after an asset command and its output validation succeed.
 type snapshot struct {
 	Version int       `json:"version"`
+	DevKey  string    `json:"dev_key,omitempty"`
 	Prepare string    `json:"prepare,omitempty"`
 	Command string    `json:"command"`
 	Inputs  treeState `json:"inputs"`
@@ -53,6 +56,7 @@ func Current(projectRoot string, asset Asset) (bool, error) {
 		return false, err
 	}
 	if recorded.Version != snapshotVersion ||
+		(asset.DevKey != "" && asset.DevKey != recorded.DevKey) ||
 		recorded.Prepare != strings.TrimSpace(asset.Prepare) ||
 		recorded.Command != strings.TrimSpace(asset.Command) {
 		return false, nil
@@ -90,6 +94,7 @@ func Record(projectRoot string, asset Asset) error {
 	}
 	return writeSnapshot(paths.receipt, snapshot{
 		Version: snapshotVersion,
+		DevKey:  asset.DevKey,
 		Prepare: strings.TrimSpace(asset.Prepare),
 		Command: strings.TrimSpace(asset.Command),
 		Inputs:  inputs,
