@@ -11,8 +11,11 @@ import (
 	"goforj.dev/version"
 )
 
-// FrameworkModuleMinimum is the published framework fallback for packages imported by current generated Apps.
+// FrameworkModuleMinimum is the oldest release with the required App wiring.
 const FrameworkModuleMinimum = "v0.47.1"
+
+// FrameworkModuleFallback keeps unpublished CLI builds on a released framework without CLI scaffolding.
+const FrameworkModuleFallback = "v0.50.0"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
@@ -48,7 +51,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/cache/driver/rediscache":                              "v0.8.0",
 	"goforj.dev/cache/driver/sqlcore":                                 "v0.8.0",
 	"goforj.dev/cache/driver/sqlitecache":                             "v0.8.0",
-	"goforj.dev":                                                      FrameworkModuleMinimum,
+	"goforj.dev":                                                      FrameworkModuleFallback,
 	"goforj.dev/console":                                              "v0.7.0",
 	"goforj.dev/crypt/v2":                                             "v2.0.0",
 	"goforj.dev/env/v3":                                               "v3.0.0",
@@ -79,7 +82,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/queue/driver/sqlitequeue":                             "v0.6.0",
 	"goforj.dev/queue/driver/sqlqueuecore":                            "v0.6.0",
 	"goforj.dev/queue/driver/sqsqueue":                                "v0.6.0",
-	"goforj.dev/scheduler/v2":                                         "v2.4.1",
+	"goforj.dev/scheduler/v2":                                         "v2.5.0",
 	"goforj.dev/sqlite":                                               "v1.0.0",
 	"goforj.dev/storage":                                              "v0.20.0",
 	"goforj.dev/storage/driver/dropboxstorage":                        "v0.20.0",
@@ -245,7 +248,7 @@ var jobsRendererSyncModules = []string{
 // VersionFor returns the framework-pinned version for module when it is known.
 func VersionFor(path string) (string, bool) {
 	pinned, ok := pinnedModuleVersions[path]
-	if path == "goforj.dev" && !version.Dirty && semver.Canonical(version.Version) == version.Version && semver.Compare(version.Version, pinned) > 0 {
+	if path == "goforj.dev" && !version.Dirty && semver.Canonical(version.Version) == version.Version && semver.Compare(version.Version, FrameworkModuleMinimum) >= 0 {
 		if module.IsPseudoVersion(version.Version) {
 			info, _ := debug.ReadBuildInfo()
 			if !isDownloadedFramework(info, version.Version) {

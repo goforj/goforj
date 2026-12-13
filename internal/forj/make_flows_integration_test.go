@@ -1004,3 +1004,40 @@ func assertFileNotContains(t *testing.T, path string, forbidden []string) {
 		}
 	}
 }
+
+// TestNewAppRuntimeDependencies checks the published modules selected by a development CLI.
+// Rendering against the local checkout would hide regressions in the fallback version.
+func TestNewAppRuntimeDependencies(t *testing.T) {
+	root := t.TempDir()
+	app := filepath.Join(root, "blog")
+	env := testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	create := exec.CommandContext(t.Context(), testkit.EnsureIntegrationForjBinary(t),
+		"new", "--no-interaction", "--name", "Blog", "--module", "example.com/blog",
+		"--path", app, "--components", "cli,web_api,database_mysql,cache,events,jobs,scheduler", "--atlas", "skip")
+	create.Dir, create.Env = root, env
+	if out, err := create.CombinedOutput(); err != nil {
+		t.Fatalf("forj new: %v\n%s", err, out)
+	}
+
+	list := exec.CommandContext(t.Context(), "go", "list", "-deps", "./cmd/app")
+	list.Dir, list.Env = app, env
+	out, err := list.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list: %v\n%s", err, out)
+	}
+	deps := "\n" + string(out)
+	for pkg, want := range map[string]bool{
+		"goforj.dev/makecmd":                   true,
+		"goforj.dev/scheduler/v2":              true,
+		"goforj.dev/sqlite/gorm":               true,
+		"goforj.dev/templates":                 false,
+		"goforj.dev/cache/driver/rediscache":   false,
+		"goforj.dev/events/driver/redisevents": false,
+		"goforj.dev/queue/driver/redisqueue":   false,
+		"github.com/redis/go-redis/v9":         false,
+	} {
+		if strings.Contains(deps, "\n"+pkg+"\n") != want {
+			t.Errorf("expected dependency %s present = %t", pkg, want)
+		}
+	}
+}

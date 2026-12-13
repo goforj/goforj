@@ -40,7 +40,7 @@ require (
 	goforj.dev/env/v3 v3.0.0
 	goforj.dev/httpclient v0.5.0
 	goforj.dev/queue v0.7.0
-	goforj.dev/scheduler/v2 v2.4.1
+	goforj.dev/scheduler/v2 v2.5.0
 	goforj.dev/sqlite v1.0.0
 	goforj.dev/storage v0.20.0
 	goforj.dev/storage/driver/localstorage v0.20.0
@@ -147,7 +147,6 @@ require (
 	github.com/patrickmn/go-cache v2.1.0+incompatible // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
-	github.com/redis/go-redis/v9 v9.22.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
@@ -170,7 +169,6 @@ require (
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
-	go.uber.org/atomic v1.12.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	goforj.dev/godump v1.11.0 // indirect

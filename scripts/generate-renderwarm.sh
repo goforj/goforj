@@ -151,7 +151,7 @@ generated_version_for_module() {
 
 override_version_for_module() {
   case "$1" in
-    goforj.dev) echo "v0.47.1" ;;
+    goforj.dev) echo "v0.50.0" ;;
     google.golang.org/grpc) echo "v1.83.2" ;;
     github.com/andybalholm/brotli) echo "v1.2.7" ;;
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
@@ -180,7 +180,7 @@ override_version_for_module() {
     goforj.dev/metrics) echo "v0.3.0" ;;
     github.com/goforj/null/v6) echo "v6.0.2" ;;
     goforj.dev/queue) echo "v0.7.0" ;;
-    goforj.dev/scheduler/v2) echo "v2.4.1" ;;
+    goforj.dev/scheduler/v2) echo "v2.5.0" ;;
     goforj.dev/validation) echo "v0.5.0" ;;
     goforj.dev/web) echo "v0.13.0" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
