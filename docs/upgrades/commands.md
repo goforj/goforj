@@ -1,6 +1,6 @@
 # Move App commands to typed definitions
 
-Upgrade the CLI and the Project's `goforj.dev` module together. The new templates use `goforj.dev/command` v0.3.0 and the maker implementations from the matching framework release. Go 1.27 is already required by the framework.
+Upgrade the CLI and the Project's `goforj.dev` module together. The new templates use `goforj.dev/command` v0.4.0 and the maker implementations from the matching framework release. Go 1.27 is already required by the framework.
 
 ## Inventory the Project
 

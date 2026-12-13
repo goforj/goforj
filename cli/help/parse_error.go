@@ -30,6 +30,9 @@ func commandExample(parser *command.Help, command string) string {
 	if node == nil {
 		return ""
 	}
+	if len(node.Examples) > 0 {
+		return node.Examples[0].Command
+	}
 	return FirstExampleFromDetail(node.Description)
 }
 

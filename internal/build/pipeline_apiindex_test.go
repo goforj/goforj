@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	cli "goforj.dev/command"
+	"goforj.dev/command"
 	"goforj.dev/internal/apiindex"
 	"goforj.dev/internal/appassets"
 	"goforj.dev/internal/commandtest"
@@ -443,12 +443,12 @@ func TestBuildAndRunCommandsExposeAPIIndexStrictFlag(t *testing.T) {
 		t.Fatal("expected run --api-index-strict to be enabled")
 	}
 
-	for name, command := range map[string]any{
+	for name, definition := range map[string]command.Definition{
 		"build": NewCmd(appLogger, runner),
 		"run":   NewRunCmd(appLogger, runner),
 	} {
-		_, _ = commandtest.Parse(t.Context(), []string{name, "--strict"}, command.(interface{ Signature(*cli.Command) }))
-		switch typed := command.(type) {
+		_, _ = commandtest.Parse(t.Context(), []string{name, "--strict"}, definition)
+		switch typed := definition.(type) {
 		case *Cmd:
 			if typed.APIIndexStrict {
 				t.Fatal("build --strict unexpectedly enabled API index strict mode")

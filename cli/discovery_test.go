@@ -180,8 +180,56 @@ func (c *Export) Define(cmd *command.Command) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if h := typedSource(file.Decls[0].(*ast.FuncDecl)); h != nil {
+		if h := typedSource(file.Decls[0].(*ast.FuncDecl), nil); h != nil {
 			t.Errorf("%s produced speculative help %+v", stmt, h)
 		}
+	}
+}
+
+// TestTypedSourceValues checks completion before a build, including sensitive input ordering.
+func TestTypedSourceValues(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeSourceApp(t, "app")
+	writeDiscoveryFile(t, "app/root.go", `package app
+type RootCmd struct{ Send SendCmd }
+func (r *RootCmd) CommandList() []command.Definition { return []command.Definition{&r.Send} }
+func (c *SendCmd) Define(cmd *command.Command) {
+ cmd.Name("send").Summary("Send a file").Example("Send a CSV", "forj send --format csv")
+ cmd.Flag(&c.Format).Short('f').Alias("output").In("csv","json","unsafe value")
+ cmd.Flag(&c.DryRun)
+ cmd.Flag(&c.HTTP2Port)
+ cmd.Flag(&c.Verbose).Counter().Short('v')
+ cmd.Flag(&c.Color).Negatable().Name("colour")
+ cmd.Flag(&c.Token).In("redacted").Sensitive()
+ cmd.Flag(&c.Secret).Sensitive().In("redacted")
+ cmd.Flag(&c.Private).In("redacted").Hidden()
+ cmd.Arg(&c.Paths).In("one","two")
+}`)
+	writeDiscoveryFile(t, "app/send.go", `package app
+type SendCmd struct { Format,Token,Secret,Private string; DryRun,Color bool; HTTP2Port,Verbose int; Paths []string }`)
+	for _, tc := range []struct{ words, want []string }{
+		{[]string{"--format", ""}, []string{"csv", "json"}},
+		{[]string{"--dry-run", "--output", "j"}, []string{"json"}},
+		{[]string{"--format=c"}, []string{"--format=csv"}},
+		{[]string{"-f", "j"}, []string{"json"}},
+		{[]string{"-vv", "--format", "c"}, []string{"csv"}},
+		{[]string{"--http"}, []string{"--http-2-port"}},
+		{[]string{"--no-"}, []string{"--no-colour"}},
+		{[]string{"--token", ""}, nil},
+		{[]string{"--secret", ""}, nil},
+		{[]string{"--private", ""}, nil},
+		{[]string{"one", "t"}, []string{"two"}},
+	} {
+		if got := completions(&command.Help{}, append([]string{"send"}, tc.words...), true); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.words, got, tc.want)
+		}
+	}
+	out := captureStdout(t, func() {
+		if !printSourceHelp([]string{"send", "--help"}) {
+			t.Fatal("no help")
+		}
+	})
+	if strings.Contains(out, "redacted") || !strings.Contains(out, "forj send --format csv") || !strings.Contains(out, "[csv, json, unsafe value]") {
+		t.Fatal(out)
 	}
 }

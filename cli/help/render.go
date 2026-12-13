@@ -72,20 +72,29 @@ type helpRow struct {
 func PrintCommandHelp(out io.Writer, node *command.Help) {
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, sectionHeader(console.Wrap(node.Summary, console.Width())))
-	renderHelpRows(out, commandHelpRows(node), "  ")
+	renderHelpRows(out, append(argumentRows(node.Args), flagRows(node)...), "  ")
 	if detail := strings.TrimSpace(node.Description); detail != "" {
 		fmt.Fprintln(out)
 		renderCommandDetail(out, detail)
 	}
+	renderDeclaredExamples(out, node)
 	fmt.Fprintln(out)
 }
 
-// commandHelpRows filters hidden flags before any formatter renders detailed command help.
-func commandHelpRows(node *command.Help) []helpRow {
-	rows := make([]helpRow, 0, len(node.Args)+len(node.Flags))
-	for _, pos := range node.Args {
-		rows = append(rows, helpRow{name: pos.Name, help: pos.Help})
+// argumentRows keeps private arguments out of all three help layouts.
+func argumentRows(args []command.Input) []helpRow {
+	rows := make([]helpRow, 0, len(args))
+	for _, arg := range args {
+		if !arg.Hidden {
+			rows = append(rows, helpRow{name: arg.Name, help: inputHelp(arg)})
+		}
 	}
+	return rows
+}
+
+// flagRows omits global switches from command-specific help.
+func flagRows(node *command.Help) []helpRow {
+	rows := make([]helpRow, 0, len(node.Flags))
 	for _, flag := range node.Flags {
 		if flag.Hidden || (node.Path != node.Name && (flag.Name == "help" || flag.Name == "version")) {
 			continue
@@ -94,7 +103,7 @@ func commandHelpRows(node *command.Help) []helpRow {
 		if flag.Short != 0 {
 			name = fmt.Sprintf("-%c, %s", flag.Short, name)
 		}
-		rows = append(rows, helpRow{name: name, help: flag.Help})
+		rows = append(rows, helpRow{name: name, help: inputHelp(flag)})
 	}
 	return rows
 }
@@ -109,6 +118,10 @@ func renderHelpRows(out io.Writer, rows []helpRow, indent string) {
 	column := console.VisibleWidth(indent) + maxLen + 2
 	for _, row := range rows {
 		label := indent + helpIdentifier(row.name)
+		if row.help == "" {
+			fmt.Fprintln(out, label)
+			continue
+		}
 		left := column
 		if width-column < 20 {
 			fmt.Fprintln(out, label)
@@ -183,4 +196,27 @@ func maxCommandLen(groups ...interface{}) int {
 		}
 	}
 	return maxLen
+}
+
+// inputHelp keeps explicit guidance and adds the allowed values when safe to display.
+func inputHelp(input command.Input) string {
+	if input.Sensitive || len(input.Choices) == 0 {
+		return input.Help
+	}
+	return strings.TrimSpace(input.Help + "  [" + strings.Join(input.Choices, ", ") + "]")
+}
+
+// renderDeclaredExamples preserves the author's order and keeps each command copyable.
+func renderDeclaredExamples(out io.Writer, node *command.Help) {
+	if len(node.Examples) == 0 {
+		return
+	}
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, categoryHeader("Examples"))
+	for _, example := range node.Examples {
+		if example.Description != "" {
+			fmt.Fprintln(out, "  "+helpDescription(example.Description))
+		}
+		fmt.Fprintln(out, "  "+helpCommand(example.Command))
+	}
 }

@@ -12,7 +12,7 @@ import (
 	"goforj.dev/project"
 )
 
-var candidatePattern = regexp.MustCompile("^[a-zA-Z0-9_:-]+$")
+var candidatePattern = regexp.MustCompile("^[a-zA-Z0-9_:.-]+$")
 
 // validCandidate restricts shell output to one safe token per line.
 func validCandidate(s string) bool { return candidatePattern.MatchString(s) }
@@ -52,50 +52,39 @@ func completions(root *command.Help, words []string, generated bool) []string {
 	if generated && isConventionalSourceApp(app) && (len(args) == 0 || !isNativeCommandName(args[0])) {
 		nodes = append(nodes, discoverCommands(app).nodes...)
 	}
-	current := root
 	if len(args) == 0 {
 		if !scoped {
 			candidates = append(candidates, conventionalAppHelpApps(generated)...)
 			candidates = append(candidates, "help")
 		}
 		for _, node := range nodes {
-			if node.Hidden {
-				continue
+			if !node.Hidden {
+				candidates = append(candidates, node.Name)
+				candidates = append(candidates, node.Aliases...)
 			}
-			candidates = append(candidates, node.Name)
-			candidates = append(candidates, node.Aliases...)
+		}
+		if strings.HasPrefix(prefix, "-") {
+			candidates = append(candidates, root.Complete([]string{prefix})...)
 		}
 	} else {
-		current = findCommand(nodes, args[0])
+		current := findCommand(nodes, args[0])
 		if current == nil || current.Hidden {
 			return nil
 		}
-		if current.Name == "completion" && len(args) == 1 && !strings.HasPrefix(prefix, "-") {
-			return slices.DeleteFunc([]string{"bash", "zsh"}, func(s string) bool { return !strings.HasPrefix(s, prefix) })
-		}
+		// Complete from metadata only. The App may not have a binary yet.
+		h := *current
+		h.Flags = append(slices.Clip(h.Flags), command.Input{Name: "help", Short: 'h', Bool: true})
+		candidates = h.Complete(append(slices.Clip(args[1:]), prefix))
 	}
-	if strings.HasPrefix(prefix, "-") || current != root {
-		candidates = append(candidates, "--help", "-h")
-		for _, flag := range current.Flags {
-			if flag.Hidden || (flag.Name == "version" && current != root) {
-				continue
-			}
-			candidates = append(candidates, "--"+flag.Name)
-			for _, alias := range flag.Aliases {
-				if len([]rune(alias)) == 1 {
-					candidates = append(candidates, "-"+alias)
-				} else if alias != "" {
-					candidates = append(candidates, "--"+alias)
-				}
-			}
-			if flag.Short != 0 {
-				candidates = append(candidates, "-"+string(flag.Short))
-			}
-		}
-	}
-	candidates = slices.DeleteFunc(candidates, func(s string) bool { return !strings.HasPrefix(s, prefix) || !validCandidate(s) })
+	candidates = slices.DeleteFunc(candidates, func(s string) bool { return !strings.HasPrefix(s, prefix) || !safeSuggestion(s) })
 	slices.Sort(candidates)
 	return slices.Compact(candidates)
+}
+
+// safeSuggestion allows an inline value only when both parts are safe shell tokens.
+func safeSuggestion(s string) bool {
+	name, value, inline := strings.Cut(s, "=")
+	return validCandidate(name) && (!inline || strings.HasPrefix(name, "-") && validCandidate(value))
 }
 
 // normalizeHelp accepts both help <app> <command> and <app> help <command>.

@@ -54,29 +54,21 @@ func PrintExternalCLICommandHelp(out io.Writer, node *command.Help) {
 	fmt.Fprintln(out, categoryHeader("Usage"))
 	fmt.Fprintf(out, "  %s\n", helpCommand(commandUsage(node)))
 
-	if len(node.Args) > 0 {
+	if rows := argumentRows(node.Args); len(rows) > 0 {
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, categoryHeader("Arguments"))
-		renderExternalCLIPositionals(out, node.Args)
+		renderHelpRows(out, rows, "  ")
 	}
-	if rows := commandHelpRows(node); len(rows) > len(node.Args) {
+	if rows := flagRows(node); len(rows) > 0 {
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, categoryHeader("Flags"))
-		renderHelpRows(out, rows[len(node.Args):], "  ")
+		renderHelpRows(out, rows, "  ")
 	}
 	if detail := strings.TrimSpace(node.Description); detail != "" {
 		fmt.Fprintln(out)
 		renderCommandDetail(out, detail)
 	}
-}
-
-// renderExternalCLIPositionals separates arguments from flags so command help scans like common Unix tools.
-func renderExternalCLIPositionals(out io.Writer, positionals []command.Input) {
-	rows := make([]helpRow, 0, len(positionals))
-	for _, positional := range positionals {
-		rows = append(rows, helpRow{name: positional.Name, help: positional.Help})
-	}
-	renderHelpRows(out, rows, "  ")
+	renderDeclaredExamples(out, node)
 }
 
 // visibleCommandChildren applies the same hidden-command policy before sorting root command lists.

@@ -28,11 +28,7 @@ func printGuidedRootHelp(out io.Writer, modelHelp string, node *command.Help, ma
 		fmt.Fprintln(out, helpDescription(firstHelpLine(help)))
 	}
 
-	if examples := examplesFromDetail(node.Description); len(examples) > 0 {
-		fmt.Fprintln(out)
-		fmt.Fprintln(out, categoryHeader("Examples"))
-		renderExamples(out, examples)
-	}
+	renderGuidedExamples(out, node)
 
 	if name != "" {
 		fmt.Fprintln(out)
@@ -65,33 +61,21 @@ func PrintGuidedCommandHelp(out io.Writer, node *command.Help) {
 		fmt.Fprintln(out, helpDescription(help))
 	}
 
-	if examples := examplesFromDetail(node.Description); len(examples) > 0 {
-		fmt.Fprintln(out)
-		fmt.Fprintln(out, categoryHeader("Examples"))
-		renderExamples(out, examples)
-	}
+	renderGuidedExamples(out, node)
 
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, categoryHeader("Usage"))
 	fmt.Fprintf(out, "  %s\n", helpCommand(commandUsage(node)))
 
-	if len(node.Args) > 0 {
+	if rows := argumentRows(node.Args); len(rows) > 0 {
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, categoryHeader("Arguments"))
-		renderExternalCLIPositionals(out, node.Args)
+		renderHelpRows(out, rows, "  ")
 	}
 
-	rows := commandHelpRows(node)
-	if len(rows) > len(node.Args) {
-		fmt.Fprintln(out)
-		fmt.Fprintln(out, categoryHeader("Flags"))
-		rows = withHelpRow(rows[len(node.Args):])
-		renderHelpRows(out, rows, "  ")
-	} else {
-		fmt.Fprintln(out)
-		fmt.Fprintln(out, categoryHeader("Flags"))
-		renderHelpRows(out, []helpRow{{name: "-h, --help", help: "Show help"}}, "  ")
-	}
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, categoryHeader("Flags"))
+	renderHelpRows(out, withHelpRow(flagRows(node)), "  ")
 }
 
 // withHelpRow ensures the guided layout always exposes the universal help affordance.
@@ -112,6 +96,9 @@ func commandUsage(node *command.Help) string {
 		parts = append(parts, path)
 	}
 	for _, positional := range node.Args {
+		if positional.Hidden {
+			continue
+		}
 		arg := "<" + positional.Name + ">"
 		if positional.Variadic {
 			arg += "..."
@@ -132,6 +119,22 @@ func commandUsage(node *command.Help) string {
 		parts = append(parts, "[flags]")
 	}
 	return strings.Join(parts, " ")
+}
+
+// renderGuidedExamples prefers typed examples while retaining existing help text.
+func renderGuidedExamples(out io.Writer, node *command.Help) {
+	examples := examplesFromDetail(node.Description)
+	if detail := strings.TrimSpace(node.Description); detail != "" && len(examples) == 0 {
+		fmt.Fprintln(out)
+		renderCommandDetail(out, detail)
+	}
+	if len(node.Examples) > 0 {
+		renderDeclaredExamples(out, node)
+	} else if len(examples) > 0 {
+		fmt.Fprintln(out)
+		fmt.Fprintln(out, categoryHeader("Examples"))
+		renderExamples(out, examples)
+	}
 }
 
 // renderExamples keeps copied examples visually distinct from surrounding prose.

@@ -32,7 +32,7 @@ type sourceCatalog struct {
 
 type sourceType struct {
 	registered        map[string]bool
-	typed             *command.Help
+	define            *ast.FuncDecl
 	fields            []*ast.Field
 	imports           map[string]string
 	signature, detail string
@@ -170,7 +170,7 @@ func (c *sourceCatalog) sourcePackage(dir string) map[string]*sourceType {
 					continue
 				}
 				if v.Name.Name == "Define" && len(v.Type.Params.List) == 1 {
-					lookup(receiver).typed = typedSource(v)
+					lookup(receiver).define = v
 					continue
 				}
 				if len(v.Body.List) != 1 {
@@ -288,11 +288,15 @@ func sourceNode(t *sourceType, tag reflect.StructTag) *command.Help {
 	if t == nil {
 		return nil
 	}
-	if t.typed != nil {
-		if t.detail != "" && t.typed.Description == "" {
-			t.typed.Description = t.detail
+	if t.define != nil {
+		h := typedSource(t.define, t.fields)
+		if h == nil {
+			return nil
 		}
-		return t.typed
+		if t.detail != "" && h.Description == "" {
+			h.Description = t.detail
+		}
+		return h
 	}
 	if t.benchmark {
 		return benchmarkNode()
@@ -409,7 +413,7 @@ func (c *sourceCatalog) sourceHelp(app string, multi bool) string {
 }
 
 // typedSource reads simple declarative chains without executing user code.
-func typedSource(fn *ast.FuncDecl) *command.Help {
+func typedSource(fn *ast.FuncDecl, fields []*ast.Field) *command.Help {
 	if len(fn.Type.Params.List[0].Names) != 1 {
 		return nil
 	}
@@ -433,6 +437,7 @@ func typedSource(fn *ast.FuncDecl) *command.Help {
 			call, ok = sel.X.(*ast.CallExpr)
 		}
 		var input *command.Input
+		var negative bool
 		for i := len(chain) - 1; i >= 0; i-- {
 			call := chain[i]
 			method := call.Fun.(*ast.SelectorExpr).Sel.Name
@@ -447,6 +452,29 @@ func typedSource(fn *ast.FuncDecl) *command.Help {
 				h.Group = val
 			case "Description":
 				h.Description = val
+			case "Example":
+				if len(call.Args) == 2 {
+					if example := literal(call.Args[1]); example != "" {
+						h.Examples = append(h.Examples, command.Example{Description: val, Command: example})
+					}
+				}
+			case "In":
+				if input != nil && !input.Sensitive {
+					for _, arg := range call.Args {
+						if choice := literal(arg); choice != "" {
+							input.Choices = append(input.Choices, choice)
+						}
+					}
+				}
+			case "Sensitive":
+				if input != nil {
+					input.Sensitive = true
+					input.Choices = nil
+				}
+			case "Passthrough":
+				if input != nil {
+					input.Passthrough = true
+				}
 			case "Alias":
 				for _, arg := range call.Args {
 					a := literal(arg)
@@ -459,9 +487,10 @@ func typedSource(fn *ast.FuncDecl) *command.Help {
 						input.Aliases = append(input.Aliases, a)
 					}
 				}
-			case "Negatable":
+			case "Counter", "Negatable":
 				if input != nil {
-					input.Aliases = append(input.Aliases, "no-"+input.Name)
+					negative = method == "Negatable"
+					input.Bool = true
 				}
 			case "Hidden":
 				if input == nil {
@@ -470,14 +499,7 @@ func typedSource(fn *ast.FuncDecl) *command.Help {
 					input.Hidden = true
 				}
 			case "Arg", "Flag":
-				if len(call.Args) != 1 {
-					return nil
-				}
-				ptr, ok := call.Args[0].(*ast.UnaryExpr)
-				if !ok || ptr.Op != token.AND {
-					return nil
-				}
-				sel, ok := ptr.X.(*ast.SelectorExpr)
+				value, ok := sourceInput(call, fields)
 				if !ok {
 					return nil
 				}
@@ -485,7 +507,7 @@ func typedSource(fn *ast.FuncDecl) *command.Help {
 				if method == "Arg" {
 					list = &h.Args
 				}
-				*list = append(*list, command.Input{Name: str.Of(sel.Sel.Name).Kebab().String()})
+				*list = append(*list, value)
 				input = &(*list)[len(*list)-1]
 			case "Help":
 				if input != nil {
@@ -511,9 +533,44 @@ func typedSource(fn *ast.FuncDecl) *command.Help {
 				}
 			}
 		}
+		if negative {
+			input.Aliases = append(input.Aliases, "no-"+input.Name)
+		}
 	}
 	if h.Name == "" {
 		return nil
 	}
 	return &h
+}
+
+// sourceInput reads the receiver field so switches do not consume the next completion word.
+// The declaration and the struct may live in different files in the same package.
+func sourceInput(call *ast.CallExpr, fields []*ast.Field) (command.Input, bool) {
+	if len(call.Args) != 1 {
+		return command.Input{}, false
+	}
+	ptr, ok := call.Args[0].(*ast.UnaryExpr)
+	if !ok || ptr.Op != token.AND {
+		return command.Input{}, false
+	}
+	sel, ok := ptr.X.(*ast.SelectorExpr)
+	if !ok {
+		return command.Input{}, false
+	}
+	input := command.Input{Name: command.InputName(sel.Sel.Name)}
+	for _, field := range fields {
+		for _, name := range field.Names {
+			if name.Name != sel.Sel.Name {
+				continue
+			}
+			_, typ := typeName(field.Type)
+			input.Bool = typ == "bool"
+			switch field.Type.(type) {
+			case *ast.ArrayType, *ast.MapType:
+				input.Variadic = true
+			}
+			return input, true
+		}
+	}
+	return input, true
 }
