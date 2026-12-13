@@ -207,11 +207,26 @@ func TestBackgroundOnlyComposeBlock(t *testing.T) {
 	var services devBackgroundServices
 	defer services.stop()
 	var out strings.Builder
-	if err := services.run(t.Context(), config, config.Dev.Pre[:1], &out, nil); err != nil {
+	file, err := os.CreateTemp(t.TempDir(), "progress")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	progress := &devStartupProgress{file: file, session: "test"}
+	if err := services.run(t.Context(), config, config.Dev.Pre[:1], &out, progress); err != nil {
 		t.Fatal(err)
 	}
 	if got := stripANSI(out.String()); got != "┏ Run Docker Compose\n┗ ↗ 1 service starting in the background\n\n" {
 		t.Fatalf("unexpected Compose block %q", got)
+	}
+	select {
+	case <-services.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing Compose completion")
+	}
+	data, err := os.ReadFile(file.Name())
+	if err != nil || strings.Count(string(data), `"label":"Run Docker Compose"`) != 2 || !strings.Contains(string(data), `"status":"completed"`) {
+		t.Fatalf("missing Compose diagnostics %q, err=%v", data, err)
 	}
 }
 
@@ -248,5 +263,42 @@ func TestUnprobedServiceFailure(t *testing.T) {
 	}
 	if got, err := os.ReadFile("selected"); err != nil || strings.TrimSpace(string(got)) != "redis,mysql" {
 		t.Fatalf("foreground group %q, err=%v", got, err)
+	}
+}
+
+// TestComposeStatusTimeout keeps a stalled plugin from blocking the foreground fallback.
+func TestComposeStatusTimeout(t *testing.T) {
+	config := optionalServiceFixture(t, "sleep 30 & wait")
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	required, background := devComposeGroups(ctx, config)
+	if ctx.Err() != nil || required != "mysql" || background != "mailpit,victoriametrics,grafana" {
+		t.Fatalf("status timeout selected %q and %q, err=%v", required, background, ctx.Err())
+	}
+}
+
+// TestComposeStatusRecovery lets a transient query failure recover after an optional service fails.
+func TestComposeStatusRecovery(t *testing.T) {
+	config := optionalServiceFixture(t, `
+case "$1" in
+ up) while [ ! -f queried ]; do sleep 0.02; done; echo "Mailpit failed" >&2; exit 1 ;;
+ ps) if [ -f queried ]; then echo db-container; exit 0; fi
+     if [ -f preparing ]; then touch queried; exit 1; fi ;;
+esac`)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var services devBackgroundServices
+	defer services.stop()
+	if err := services.run(ctx, config, config.Dev.Pre[:1], io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("preparing", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := services.waitForDatabase(ctx, "mysql"); err != nil {
+		t.Fatal(err)
+	}
+	if services.err == nil || !strings.Contains(services.err.Error(), "Mailpit failed") {
+		t.Fatalf("lost optional failure: %v", services.err)
 	}
 }

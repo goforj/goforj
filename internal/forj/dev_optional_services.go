@@ -48,6 +48,7 @@ func (s *devBackgroundServices) run(ctx context.Context, config *project.Config,
 		if err := runDevSetupTask(foreground, block, progress); err != nil {
 			return err
 		}
+		progress = nil // The foreground task already recorded this Compose phase.
 	} else if _, err := block.finish(true, 0); err != nil {
 		return err
 	}
@@ -61,11 +62,14 @@ func (s *devBackgroundServices) run(ctx context.Context, config *project.Config,
 		Args: strings.Fields(task.Cmd), Env: map[string]string{"COMPOSE_PROFILES": background},
 		Stdout: tail, Stderr: tail,
 	}
+	finish := progress.phase("task", task.Name)
 	go func() {
 		defer close(s.done)
 		supervisor := devwatch.NewSupervisor(devwatch.SupervisorOptions{StopTimeout: time.Second})
 		defer supervisor.Close()
-		if _, err := supervisor.Run(ctx, "Docker Compose", command); err != nil && ctx.Err() == nil {
+		_, err := supervisor.Run(ctx, "Docker Compose", command)
+		finish(err == nil && ctx.Err() == nil)
+		if err != nil && ctx.Err() == nil {
 			s.err = devComposeFailure(err.Error(), tail.String())
 		}
 	}()
@@ -109,7 +113,7 @@ func (s *devBackgroundServices) waitForDatabase(ctx context.Context, driver stri
 			case <-ctx.Done():
 				return ctx.Err()
 			case <-s.done:
-				return s.err
+				continue // Recheck the database after a failed up.
 			}
 		}
 		timer := time.NewTimer(retry)
@@ -128,8 +132,19 @@ func (s *devBackgroundServices) waitForDatabase(ctx context.Context, driver stri
 // runningDevServices distinguishes an empty selection from a failed Docker query.
 func runningDevServices(ctx context.Context, services ...string) (running, ok bool) {
 	args := append([]string{"ps", "--status", "running", "-q"}, services...)
-	result, err := devComposeCommand(args...).WithContext(ctx).EnvInherit().Run()
-	return strings.TrimSpace(result.Stdout) != "", err == nil && result.OK()
+	// Bound only the status query, including the Docker CLI's Compose plugin.
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	supervisor := devwatch.NewSupervisor(devwatch.SupervisorOptions{StopTimeout: 100 * time.Millisecond})
+	defer supervisor.Close()
+	var output strings.Builder
+	_, err := supervisor.Run(ctx, "Docker Compose status", devwatch.Command{
+		Args: devComposeCommand(args...).Args(), Stdout: &output, Stderr: io.Discard,
+	})
+	if err != nil {
+		return false, false
+	}
+	return strings.TrimSpace(output.String()) != "", true
 }
 
 // backgroundComposeMessage counts each service once even when multiple active profiles select it.

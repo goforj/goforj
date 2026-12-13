@@ -201,7 +201,7 @@ func prepareDevStartup(preparation *devDatabasePreparation, tasks []project.DevT
 		if err != nil || built {
 			return built, err
 		}
-		// Compose already completed. Only the generated npm task remains.
+		// Compose already started. Only the generated npm task remains.
 		tasks = tasks[1:]
 	} else if len(tasks) == 1 && isGeneratedDockerComposeUpTask(tasks[0]) {
 		if err := services.run(preparation.ctx, preparation.config, tasks, out, progress); err != nil {
