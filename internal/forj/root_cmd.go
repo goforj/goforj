@@ -31,6 +31,8 @@ type RootCmd struct {
 	AtlasMCPCmd               atlas.MCPCmd                    `cmd:""`
 	AtlasEvalCmd              command.EvalCmd                 `cmd:""`
 	MakeAppCmd                makeapp.Cmd                     `cmd:""`
+	ResourcesListCmd          ResourcesListCmd                `cmd:""`
+	ResourcesShowCmd          ResourcesShowCmd                `cmd:""`
 	ProjectDescribeCmd        ProjectDescribeCmd              `cmd:""`
 	LocalProvidersCmd         LocalProvidersCmd               `cmd:""`
 	ProjectRenameModuleCmd    ProjectRenameModuleCmd          `cmd:""`
