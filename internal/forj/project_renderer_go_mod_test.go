@@ -175,12 +175,12 @@ func TestRendererPinsPublishedFramework(t *testing.T) {
 	for _, tc := range []struct{ name, cli, existing, want string }{
 		{"release", "v0.48.0", "", "v0.48.0"},
 		{"prerelease", "v0.48.0-rc.1", "", "v0.48.0-rc.1"},
-		{"older commit", "v0.45.6-0.20261208000000-abcdefabcdef", "", coredeps.FrameworkModuleMinimum},
-		{"older CLI and Project", "v0.45.5", "v0.45.4", coredeps.FrameworkModuleMinimum},
+		{"older commit", "v0.45.6-0.20261208000000-abcdefabcdef", "", coredeps.FrameworkModuleFallback},
+		{"older CLI and Project", "v0.45.5", "v0.45.4", coredeps.FrameworkModuleFallback},
 		{"upgrade", "v0.48.0", "v0.45.5", "v0.48.0"},
 		{"retain newer", "v0.48.0", "v0.49.0", "v0.49.0"},
-		{"development", "(devel)", "", coredeps.FrameworkModuleMinimum},
-		{"dirty checkout", "v0.45.5+dirty", "", coredeps.FrameworkModuleMinimum},
+		{"development", "(devel)", "", coredeps.FrameworkModuleFallback},
+		{"dirty checkout", "v0.45.5+dirty", "", coredeps.FrameworkModuleFallback},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			version.Version = tc.cli

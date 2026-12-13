@@ -165,7 +165,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "goforj.dev/httpclient", version: "v0.5.0"},
 		{module: "goforj.dev/validation", version: "v0.5.0"},
 		{module: "goforj.dev/web", version: "v0.13.0"},
-		{module: "goforj.dev/scheduler/v2", version: "v2.4.1"},
+		{module: "goforj.dev/scheduler/v2", version: "v2.5.0"},
 		{module: "github.com/goforj/null/v6", version: "v6.0.2"},
 		{module: "github.com/goforj/wire", version: "v1.4.0"},
 		{module: "goforj.dev/events", version: "v0.4.1"},
@@ -288,14 +288,14 @@ func TestFrameworkModuleFollowsInstalledCLI(t *testing.T) {
 		dirty   bool
 		want    string
 	}{
-		{"dev", false, FrameworkModuleMinimum},
-		{"v0.45.5", false, FrameworkModuleMinimum},
+		{"dev", false, FrameworkModuleFallback},
+		{"v0.45.5", false, FrameworkModuleFallback},
 		{"v0.47.2-integration", false, "v0.47.2-integration"},
 		{"v1.0.0", false, "v1.0.0"},
 		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
-		{"v1.0.0", true, FrameworkModuleMinimum},
-		{"v1.0.0+dirty", false, FrameworkModuleMinimum},
-		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, FrameworkModuleMinimum},
+		{"v1.0.0", true, FrameworkModuleFallback},
+		{"v1.0.0+dirty", false, FrameworkModuleFallback},
+		{"v0.45.6-0.20261209095714-e20e1d3f0727", false, FrameworkModuleFallback},
 	} {
 		value, want := tc.version, tc.want
 		version.Version, version.Dirty = value, tc.dirty

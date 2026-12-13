@@ -33,7 +33,13 @@ func TestPrepareNewProjectTargetResourcesLeavesUntouchedTargetsAlone(t *testing.
 // TestPrepareNewProjectTargetResourcesResolvesOwnerValues verifies concrete drivers and exact profile intent win without writes.
 func TestPrepareNewProjectTargetResourcesResolvesOwnerValues(t *testing.T) {
 	components := project.Components{DatabaseSQLite: true, Docker: true, Jobs: true, Auth: true, WebAPI: true, Cache: true}
-	proposed := defaultResourcePlanForTest(t, components)
+	m := initialModel()
+	m.config.Render.Components = components
+	fresh, err := m.defaultResourcePreparation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposed := fresh.plan
 	intent := project.LocalServiceIntent{}.WithMode(project.ServiceRedis, project.LocalServiceModeExternal)
 	target := t.TempDir()
 	source := []byte(strings.Join([]string{
@@ -54,8 +60,8 @@ func TestPrepareNewProjectTargetResourcesResolvesOwnerValues(t *testing.T) {
 		t.Fatalf("reconcile existing target: %v", err)
 	}
 	cache, _ := result.plan.Selection(project.ResourceCache)
-	if cache.Active != "redis" {
-		t.Fatalf("effective cache active = %q, want redis", cache.Active)
+	if cache.Active != "redis" || !reflect.DeepEqual(cache.Supported, []string{"memory", "redis"}) {
+		t.Fatalf("lost owner-selected cache drivers: %#v", cache)
 	}
 	named := result.plan.GeneratedNamedSelections(components)
 	sessionDriver := ""

@@ -1341,7 +1341,7 @@ func TestAtlasCustomWithoutGuidelinesKeepsBaselineAbsent(t *testing.T) {
 	}
 }
 
-// TestDefaultResourcePlanCoordinatesJobsWithoutWizardStage verifies the shorter route starts Jobs locally with Redis included.
+// TestDefaultResourcePlanCoordinatesJobsWithoutWizardStage keeps the default full stack local until the owner selects a shared driver.
 func TestDefaultResourcePlanCoordinatesJobsWithoutWizardStage(t *testing.T) {
 	m := initialModel()
 	m.projectInput.SetValue("MyApp")
@@ -1374,9 +1374,15 @@ func TestDefaultResourcePlanCoordinatesJobsWithoutWizardStage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("selectedResourcePreparation returned error: %v", err)
 	}
-	queue, ok := preparation.plan.Selection(project.ResourceQueue)
-	if !ok || queue.Active != "workerpool" || !reflect.DeepEqual(queue.Supported, []string{"workerpool", "redis"}) {
-		t.Fatalf("default queue selection = %#v, exists %v", queue, ok)
+	for key, driver := range map[project.ResourceKey]string{
+		project.ResourceCache:  "memory",
+		project.ResourceQueue:  "workerpool",
+		project.ResourceEvents: "inproc",
+	} {
+		selection, ok := preparation.plan.Selection(key)
+		if !ok || selection.Active != driver || !reflect.DeepEqual(selection.Supported, []string{driver}) {
+			t.Errorf("default %s selection = %#v, exists %v", key, selection, ok)
+		}
 	}
 }
 

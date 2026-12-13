@@ -23,7 +23,15 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-## Unreleased
+## v0.51.0
+
+### Redis drivers in generated Apps
+
+New Projects use local drivers for cache, events and queues. Existing Projects keep their supported drivers. SQLite stays available alongside MySQL.
+
+To reduce build size in an existing Project, check every environment and named resource before removing `redis` from `CACHE_SUPPORTED_DRIVERS`, `EVENTS_SUPPORTED_DRIVERS` or `QUEUE_SUPPORTED_DRIVERS`. Keep it in each list that needs Redis at runtime. For example, use `CACHE_SUPPORTED_DRIVERS=memory,redis` if development uses memory and production uses Redis.
+
+After updating the framework and CLI, run `forj render` and `forj build`. For Apps with scheduled jobs, verify that `go list -m goforj.dev/scheduler/v2` reports v2.5.0 or later. Existing calls to `scheduler.NewRedisLocker` still work. Keep the same locker across workers for a job because `NewCacheLocker` uses different lock keys.
 
 ### Custom web contexts and templ starters
 
