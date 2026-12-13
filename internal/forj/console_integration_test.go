@@ -434,3 +434,30 @@ func TestRunDevBuildJobWithLoaderReplaysFailureAfterCleanup(t *testing.T) {
 		t.Fatalf("loader was not cleared before failure replay: %q", output.String())
 	}
 }
+
+// TestProjectWizardError keeps other startup failures available to callers.
+func TestProjectWizardError(t *testing.T) {
+	t.Parallel()
+	cause := errors.New("input closed")
+	if !errors.Is(projectWizardError(cause), cause) {
+		t.Fatal("lost wizard error")
+	}
+	got := projectWizardError(errors.New("bubbletea: could not open TTY")).Error()
+	if !strings.Contains(got, "forj new --no-interaction") || !strings.Contains(got, "forj new --schema") || strings.Contains(got, "bubbletea") {
+		t.Fatal(got)
+	}
+}
+
+// TestRenderCountsPlain checks singular units and preserves the skipped count.
+func TestRenderCountsPlain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		count int
+		want  string
+	}{{1, "1 file  2 skipped"}, {3, "3 files  2 skipped"}} {
+		got := renderCountsLine("App", tc.count, 2, "files")
+		if !strings.HasSuffix(got, tc.want) || strings.Contains(got, "\x1b") {
+			t.Fatal(got)
+		}
+	}
+}

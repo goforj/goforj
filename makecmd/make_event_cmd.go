@@ -3,8 +3,6 @@ package makecmd
 import (
 	"bytes"
 	_ "embed"
-	"fmt"
-	"go/format"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +41,9 @@ func (*EventCmd) Signature() string {
 
 // Run executes the event generator.
 func (c *EventCmd) Run() error {
+	if c.DryRun && !c.Remove {
+		return errCreateDryRun
+	}
 	target := c.target()
 	if c.Remove {
 		return maker.RemoveGeneratedFile(target.outputPath, c.DryRun)
@@ -68,15 +69,15 @@ func (c *EventCmd) Run() error {
 		return err
 	}
 
-	formatted, err := format.Source(buf.Bytes())
+	created, err := createMakerSource("Event", target.outputPath, buf.Bytes())
 	if err != nil {
-		return fmt.Errorf("gofmt error: %w", err)
-	}
-	if err := os.WriteFile(target.outputPath, formatted, 0644); err != nil {
 		return err
 	}
-
-	console.Successf("generated event %s", target.outputPath)
+	if created {
+		printMakerResult("Created", "Event "+target.structName, makerDetail("File", target.outputPath), makerDetail("Topic", target.topicName))
+	} else {
+		console.Infof("Event already current in %s", target.outputPath)
+	}
 	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          target.outputPath,
 		Line:          1,

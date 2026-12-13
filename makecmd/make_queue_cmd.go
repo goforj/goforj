@@ -3,6 +3,7 @@ package makecmd
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -51,6 +52,9 @@ func (*QueueCmd) Help() string {
 
 // Run configures the queue env keys.
 func (c *QueueCmd) Run() error {
+	if c.DryRun && !c.Remove {
+		return errCreateDryRun
+	}
 	if c.Remove {
 		return c.remove()
 	}
@@ -122,7 +126,7 @@ func (c *QueueCmd) remove() error {
 	if err := os.WriteFile(envFile, []byte(strings.Join(updated, "\n")), 0644); err != nil {
 		return err
 	}
-	console.Successf("Removed queue %s env keys from %s", c.Name, envFile)
+	printQueueResult("Removed", c.Name, envFile, nil)
 	return nil
 }
 
@@ -138,18 +142,25 @@ func (c *QueueCmd) envFile() string {
 func (c *QueueCmd) printResult(result ResourceMakerResult) {
 	queueName := result.Values["name"]
 	if allEnvChangesSkipped(result.Changes) {
-		console.Infof("queue %s already configured", queueName)
-	} else {
-		console.Successf("configured queue %s", queueName)
+		console.Infof("Queue %s already configured", queueName)
+		return
 	}
+	var details []console.KeyValue
 	for _, change := range result.Changes {
-		switch change.Status {
-		case envChangeSkipped:
-			console.Infof("skipped %s: %s=%s", c.envFile(), change.Key, change.Value)
-		default:
-			console.Successf("updated %s: %s=%s", c.envFile(), change.Key, change.Value)
+		if change.Status != envChangeSkipped {
+			details = append(details, makerDetail(change.Key, change.Value))
 		}
 	}
+	printQueueResult("Configured", queueName, c.envFile(), details)
+}
+
+// printQueueResult recommends regeneration only for the environment the generator reads.
+func printQueueResult(action, name, path string, changes []console.KeyValue) {
+	details := append([]console.KeyValue{makerDetail("File", path)}, changes...)
+	if filepath.Clean(path) == defaultQueueEnvFile {
+		details = append(details, makerDetail("Next", console.Colorize(console.ColorCyan, "forj generate")+" to refresh accessors and env contracts"))
+	}
+	printMakerResult(action, "Queue "+name, details...)
 }
 
 // queueResourceMaker builds the reusable resource maker spec for named queues.

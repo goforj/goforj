@@ -21,6 +21,7 @@ import (
 	"goforj.dev/console"
 	"goforj.dev/env/v3"
 	"goforj.dev/internal/build"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/cmd"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/launcher"
@@ -51,7 +52,9 @@ func Run() {
 	if err != nil {
 		console.Fatalf("initializing application: %v", err)
 	}
-	app.Logger().Debug().Msg("App initialized")
+	if len(args) == 0 || (args[0] != "__complete" && args[0] != "completion") {
+		app.Logger().Debug().Msg("App initialized")
+	}
 
 	// Setup Kong parser
 	parser, err := kong.New(
@@ -68,6 +71,16 @@ func Run() {
 	}
 	cliNativeCommandNames = nativeCommandNames(parser.Model.Node)
 
+	if len(args) > 0 && args[0] == "__complete" {
+		for _, candidate := range completions(parser.Model.Node, args[1:], inGeneratedApp) {
+			fmt.Println(candidate)
+		}
+		return
+	}
+	args = normalizeHelp(args, inGeneratedApp)
+	if inGeneratedApp && printSourceHelp(args) {
+		return
+	}
 	appContext := ""
 	if appName, remaining, ok := resolveAppPrefix(args, inGeneratedApp); ok {
 		if shouldRunFrameworkCommandWithAppEnv(remaining) {
@@ -105,9 +118,6 @@ func Run() {
 			var apps []string
 			if inGeneratedApp {
 				apps = conventionalAppHelpApps(inGeneratedApp)
-				if err := ensureGeneratedAppHelpBinaries(apps, runAppHelpBuild); err != nil {
-					console.Fatalf("preparing App help: %v", err)
-				}
 			}
 			printRootHelp(parser)
 			if inGeneratedApp {
@@ -135,7 +145,7 @@ func Run() {
 			}
 			return
 		}
-		console.Fatalf("%v", err)
+		console.Fatal(clioutput.CommandError(firstCLICommand(args), err, "").Error())
 	}
 	app.RootCmd().RootCmd.BuildCmd.Args = buildPassthroughArgs(app.RootCmd().RootCmd.BuildCmd.Args)
 	if err := initializeParsedEnvironment(args, app.RootCmd(), inGeneratedApp); err != nil {
@@ -154,7 +164,7 @@ func Run() {
 
 // initializeParsedEnvironment creates local state only after Kong has validated the requested command and flags.
 func initializeParsedEnvironment(args []string, root *cmd.RootCmd, inGeneratedApp bool) error {
-	if readOnlyCLIRequest(args) || strings.TrimSpace(os.Getenv("FORJ_COMMAND_ORIGIN")) == build.AppHelpCommandOrigin {
+	if readOnlyCLIRequest(args) {
 		return nil
 	}
 	command := firstCLICommand(args)
@@ -222,6 +232,14 @@ func readOnlyCLIRequest(args []string) bool {
 func configureCLIConsole(config console.Config) {
 	enabled := true
 	config.TerminalProgressEnabled = &enabled
+	if config.Marks == nil {
+		marks := console.DefaultMarks()
+		if !console.New(config).SupportsUnicode() {
+			marks = console.ASCIIMarks()
+		}
+		labels := marks.WithLabels()
+		config.Marks = &labels
+	}
 	console.SetDefault(console.New(config))
 }
 
@@ -456,62 +474,6 @@ func appendConventionalAppHelpApp(apps *[]string, seen map[string]struct{}, appN
 	*apps = append(*apps, appName)
 }
 
-// ensureGeneratedAppHelpBinaries builds source-owned Apps only when their help binary is absent.
-func ensureGeneratedAppHelpBinaries(apps []string, buildApp func(string) error) error {
-	for _, appName := range apps {
-		binPath := filepath.Join(".", "bin", appName)
-		if regularFileExists(binPath) || !isConventionalSourceApp(appName) {
-			continue
-		}
-		invocation := appHelpBuildInvocation(appName)
-		console.Infof("App binary not found; running %s", invocation)
-		if err := buildApp(appName); err != nil {
-			return fmt.Errorf("%s: %w", invocation, err)
-		}
-		if !regularFileExists(binPath) {
-			return fmt.Errorf("%s completed without producing %s", invocation, filepath.ToSlash(binPath))
-		}
-	}
-	return nil
-}
-
-// runAppHelpBuild invokes the normal App-scoped build path in an isolated process.
-func runAppHelpBuild(appName string) error {
-	command := exec.Command(os.Args[0], appHelpBuildArgs(appName)...)
-	command.Stdin = os.Stdin
-	command.Stdout = os.Stdout
-	command.Stderr = os.Stderr
-	command.Env = withAppHelpBuildOrigin(appCommandEnv(appName))
-	return command.Run()
-}
-
-// withAppHelpBuildOrigin marks only the bootstrap subprocess while replacing any inherited command origin.
-func withAppHelpBuildOrigin(env []string) []string {
-	const key = "FORJ_COMMAND_ORIGIN"
-	prefix := key + "="
-	out := make([]string, 0, len(env)+1)
-	for _, entry := range env {
-		if strings.HasPrefix(entry, prefix) {
-			continue
-		}
-		out = append(out, entry)
-	}
-	return append(out, prefix+build.AppHelpCommandOrigin)
-}
-
-// appHelpBuildArgs returns the public build invocation for a missing App binary.
-func appHelpBuildArgs(appName string) []string {
-	if strings.TrimSpace(appName) == project.DefaultAppName {
-		return []string{"build"}
-	}
-	return []string{strings.TrimSpace(appName), "build"}
-}
-
-// appHelpBuildInvocation formats the command shown before a first-help build.
-func appHelpBuildInvocation(appName string) string {
-	return "forj " + strings.Join(appHelpBuildArgs(appName), " ")
-}
-
 // isConventionalSourceApp reports whether cmd/<app>/main.go defines an app.
 func isConventionalSourceApp(appName string) bool {
 	appName = strings.TrimSpace(appName)
@@ -633,7 +595,7 @@ func printAppUsageHelp(apps []string) {
 		return
 	}
 	fmt.Println()
-	fmt.Println(console.Colorize(console.ColorBoldWhite, "app usage"))
+	fmt.Println(console.Colorize(console.StyleBold, "app usage"))
 	renderAppUsageRow("forj <app> <command>", "Run a command for a specific app")
 	renderAppUsageRow("forj <app> build", "Build a specific app binary")
 	renderAppUsageRow("forj dev", "Build and run all apps in development")
@@ -644,7 +606,7 @@ func renderAppUsageRow(command string, help string) {
 	const width = 23
 	spacing := strings.Repeat(" ", width-len(command)+2)
 	fmt.Printf("  %s%s%s\n",
-		console.Colorize(console.ColorBoldGreen, command),
+		console.Colorize(console.ColorCyan, command),
 		spacing,
 		console.Colorize(console.ColorGray, help),
 	)
@@ -652,8 +614,14 @@ func renderAppUsageRow(command string, help string) {
 
 // printGeneratedAppHelp prints generated app help screens in app order after collecting them concurrently.
 func printGeneratedAppHelp(apps []string, timeout time.Duration) error {
-	results := generatedAppHelpResults(collectGeneratedAppHelp(apps, timeout))
-	if output, ok := compactGeneratedAppHelp(results); ok {
+	all := collectGeneratedAppHelp(apps, timeout)
+	for _, r := range all {
+		if r.partial {
+			reportPartial(r.app)
+		}
+	}
+	results := generatedAppHelpResults(all)
+	if output, ok := compactGeneratedAppHelp(results); ok && len(results) == len(all) {
 		fmt.Print(output)
 		return nil
 	}
@@ -680,9 +648,10 @@ func generatedAppHelpResults(results []appHelpResult) []appHelpResult {
 }
 
 type appHelpResult struct {
-	app    string
-	output string
-	err    error
+	partial bool
+	app     string
+	output  string
+	err     error
 }
 
 type appHelpCommand struct {
@@ -841,7 +810,7 @@ func renderAppHelpBlock(out *strings.Builder, title string, commands []appHelpCo
 		return
 	}
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, console.Colorize(console.ColorBoldWhite, title))
+	fmt.Fprintln(out, console.Colorize(console.StyleBold, title))
 	fmt.Fprintln(out)
 	sections := map[string][]appHelpCommand{}
 	maxLen := 0
@@ -852,11 +821,11 @@ func renderAppHelpBlock(out *strings.Builder, title string, commands []appHelpCo
 		}
 	}
 	for _, section := range sortedStringKeys(sections) {
-		fmt.Fprintln(out, console.Colorize(console.ColorBoldWhite, section))
+		fmt.Fprintln(out, console.Colorize(console.StyleBold, section))
 		for _, command := range sections[section] {
 			spacing := strings.Repeat(" ", maxLen-len(command.name)+2)
 			fmt.Fprintf(out, "  %s%s%s\n",
-				console.Colorize(console.ColorBoldGreen, command.name),
+				console.Colorize(console.ColorCyan, command.name),
 				spacing,
 				console.Colorize(console.ColorGray, command.help),
 			)
@@ -894,7 +863,7 @@ func stripANSI(value string) string {
 	return ansiEscapePattern.ReplaceAllString(value, "")
 }
 
-// collectGeneratedAppHelp shells out per app so help rendering can run in parallel without sharing parser state.
+// collectGeneratedAppHelp reads each App independently so help rendering can run in parallel without sharing parser state.
 func collectGeneratedAppHelp(apps []string, timeout time.Duration) []appHelpResult {
 	results := make([]appHelpResult, len(apps))
 	multi := len(apps) > 1
@@ -903,6 +872,11 @@ func collectGeneratedAppHelp(apps []string, timeout time.Duration) []appHelpResu
 		wait.Add(1)
 		go func(index int, appName string, multi bool) {
 			defer wait.Done()
+			if isConventionalSourceApp(appName) {
+				c := discoverCommands(appName)
+				results[index] = appHelpResult{app: appName, output: c.sourceHelp(appName, multi), partial: c.partial}
+				return
+			}
 			output, err := runAppHelpForApp(appName, multi, timeout)
 			results[index] = appHelpResult{app: appName, output: output, err: err}
 		}(index, appName, multi)

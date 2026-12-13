@@ -53,6 +53,9 @@ func (*ScheduleCmd) Help() string {
 
 // Run generates the schedule file and updates scheduler wiring.
 func (c *ScheduleCmd) Run() error {
+	if c.DryRun && !c.Remove {
+		return errCreateDryRun
+	}
 	target, err := c.target()
 	if err != nil {
 		return err

@@ -61,6 +61,9 @@ func (*CommandCmd) Help() string {
 
 // Run writes the command and app wiring in one pass so the next generate/build sees a complete command graph.
 func (c *CommandCmd) Run() error {
+	if c.DryRun && !c.Remove {
+		return errCreateDryRun
+	}
 	target := c.resolveCommandTarget()
 	if c.Remove {
 		return c.remove(target)
@@ -284,9 +287,9 @@ func (c *CommandCmd) removeFromWireFile(target commandTarget) error {
 	}
 	if removed {
 		if c.DryRun {
-			console.Infof("Would remove %s from %s", strings.TrimSpace(constructorLine), injectPath)
+			console.Infof("Would remove %s from %s", strings.TrimSuffix(strings.TrimSpace(constructorLine), ","), injectPath)
 		} else {
-			console.Successf("Removed %s from %s", strings.TrimSpace(constructorLine), injectPath)
+			console.Successf("Removed %s from %s", strings.TrimSuffix(strings.TrimSpace(constructorLine), ","), injectPath)
 		}
 	} else if !changed {
 		console.Infof("No matching command provider found in %s", injectPath)

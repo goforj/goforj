@@ -65,10 +65,11 @@ func (buildProgressMarkerReporter) State(state string) {
 }
 
 type buildProgressTTYReporter struct {
-	mu          sync.Mutex
-	loader      *console.Loader
-	started     bool
-	clearOnDone bool
+	mu             sync.Mutex
+	loader         *console.Loader
+	started        bool
+	clearOnDone    bool
+	successMessage string
 }
 
 // Step starts the shared console loader on its first update and changes its durable label thereafter.
@@ -99,7 +100,7 @@ func (r *buildProgressTTYReporter) State(state string) {
 			r.loader.Stop()
 			return
 		}
-		r.loader.Success("")
+		r.loader.Success(r.successMessage)
 		return
 	}
 	r.loader.Fail("")
@@ -119,6 +120,7 @@ type RunOptions struct {
 	BuildTags                []string
 	TransientProgress        bool
 	ClearProgressBeforeFinal bool
+	successMessage           string
 }
 
 // NewPipeline creates a build pipeline whose index candidates share the final step's success boundary.
@@ -198,6 +200,11 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 		}
 		steps = append(steps, final)
 	}
+	prettyTimings := opts.Timings && !buildProgressEnabled() && term.IsTerminal(int(os.Stderr.Fd()))
+	start := time.Now()
+	if prettyTimings {
+		fmt.Fprintf(os.Stderr, "  forj %s\n\n", kind)
+	}
 	for index, step := range steps {
 		if debug {
 			p.logger.Info().Str("kind", kind).Str("step", step.Name).Msg("Running pipeline step")
@@ -217,9 +224,15 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 			progressState = "failed"
 			return err
 		}
-		if opts.Timings {
+		if prettyTimings {
+			fmt.Fprintln(os.Stderr, terminalTiming(step.Name, time.Since(startedAt), status))
+		} else if opts.Timings {
 			printStepTiming(kind, step.Name, time.Since(startedAt), status)
 		}
+	}
+	if prettyTimings {
+		fmt.Fprintln(os.Stderr)
+		fmt.Fprintln(os.Stderr, terminalTiming("Total", time.Since(start), ""))
 	}
 	if debug {
 		p.logger.Info().Str("kind", kind).Int("steps", len(steps)).Msg("Pipeline completed")
@@ -329,18 +342,45 @@ func newBuildProgressReporter(debug bool, opts RunOptions) buildProgressReporter
 	if debug || opts.Timings || !term.IsTerminal(int(os.Stderr.Fd())) {
 		return buildProgressNoop{}
 	}
+	marks := console.DefaultMarks()
+	if !console.SupportsUnicode() {
+		marks = console.ASCIIMarks()
+	}
+	labels := marks.WithLabels()
 	progressConsole := console.New(console.Config{
+		Marks:          &labels,
 		Stdout:         os.Stderr,
 		Stderr:         os.Stderr,
 		LoaderInterval: 120 * time.Millisecond,
 	})
 	return &buildProgressTTYReporter{
-		loader:      progressConsole.Loader(""),
-		clearOnDone: opts.TransientProgress,
+		loader:         progressConsole.Loader(""),
+		clearOnDone:    opts.TransientProgress,
+		successMessage: opts.successMessage,
 	}
 }
 
-// printStepTiming centralizes print step timing behavior so callers follow the same contract.
+// terminalTiming separates stage names from durations without repeating the invocation.
+func terminalTiming(name string, elapsed time.Duration, status string) string {
+	switch name {
+	case "generate":
+		name = "Generate"
+	case "wire":
+		name = "Wire"
+	case "build:api-index":
+		name = "API index"
+		status = strings.TrimPrefix(status, "app app, ")
+	case "go build":
+		name = "Compile"
+	}
+	line := fmt.Sprintf("  %-16s  %8s", name, elapsed.Round(time.Millisecond))
+	if detail := strings.TrimSpace(status); detail != "" {
+		line += "  " + detail
+	}
+	return line
+}
+
+// printStepTiming preserves the existing per-line format for timing consumers.
 func printStepTiming(kind string, stepName string, duration time.Duration, status string) {
 	timing := duration.Round(time.Millisecond)
 	if strings.TrimSpace(status) != "" {

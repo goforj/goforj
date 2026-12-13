@@ -1,0 +1,61 @@
+// Package clioutput formats launcher diagnostics.
+package clioutput
+
+import (
+	"fmt"
+	"strings"
+)
+
+// commandError keeps parser exit codes and errors.As available to the launcher.
+type commandError struct {
+	cause   error
+	message string
+}
+
+// Error distinguishes an unknown command from an invalid argument to a known command.
+func (e commandError) Error() string { return e.message }
+
+// Unwrap exposes the original parser error.
+func (e commandError) Unwrap() error { return e.cause }
+
+// CommandError separates a suggested command from the invalid input. An App
+// only needs launcher candidates when its own parser has no suggestion.
+func CommandError(command string, err error, nativeNames string) error {
+	name, ok := strings.CutPrefix(err.Error(), "unexpected argument ")
+	if !ok || strings.ContainsAny(name, "\r\n") {
+		return err
+	}
+	name, suggestion, found := strings.Cut(name, ", did you mean ")
+	if name == "" || name != command || strings.ContainsAny(name, " \t") {
+		return err
+	}
+	result := fmt.Sprintf("Unknown command %q", name)
+	if found {
+		result += "\nDid you mean " + suggestion
+	} else if match := missingLetter(name, nativeNames); match != "" {
+		result += fmt.Sprintf("\nDid you mean %q?", match)
+	}
+	return commandError{err, result}
+}
+
+// missingLetter limits fallback suggestions to one unambiguous omission in an ASCII launcher command.
+func missingLetter(name, names string) string {
+	match := ""
+	for candidate := range strings.SplitSeq(names, ",") {
+		if len(candidate) != len(name)+1 {
+			continue
+		}
+		i := 0
+		for i < len(name) && name[i] == candidate[i] {
+			i++
+		}
+		if name[i:] != candidate[i+1:] {
+			continue
+		}
+		if match != "" && match != candidate {
+			return ""
+		}
+		match = candidate
+	}
+	return match
+}

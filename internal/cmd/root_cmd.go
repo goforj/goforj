@@ -6,6 +6,7 @@ import "goforj.dev/internal/forj"
 type RootCmd struct {
 	RootCmd forj.RootCmd `kong:"embed"`
 
+	CompletionCmd CompletionCmd `cmd:"" name:"completion" help:"Generate shell completions for Bash or Zsh"`
 	HelloWorldCmd HelloWorldCmd `cmd:"" name:"hello:world" help:"Hello world command" hidden:""`
 }
 

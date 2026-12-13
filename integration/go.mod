@@ -134,7 +134,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0 // indirect
 	go.shabbyrobe.org/gocovmerge v0.0.0-20230507111327-fa4f82cfbf4d // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	goforj.dev/console v0.5.0 // indirect
+	goforj.dev/console v0.7.0 // indirect
 	goforj.dev/crypt/v2 v2.0.0 // indirect
 	goforj.dev/env/v3 v3.0.0 // indirect
 	goforj.dev/godump v1.11.0 // indirect

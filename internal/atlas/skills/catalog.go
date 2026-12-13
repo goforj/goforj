@@ -163,6 +163,8 @@ Use app-prefixed commands for named apps:
 - 'forj marketplace make:command billing:reports:sync'
 
 The app prefix routes generated code into the selected app's registration and Wire files.
+
+Inspect existing source before running a maker. When help describes '--dry-run' as a removal preview, use it only with '--remove'. After changing a named queue in '.env', run 'forj generate' to refresh the accessors and environment contracts.
 `
 
 const goPackageDesign = `
@@ -355,7 +357,7 @@ Verify with:
 
 - 'forj build'
 - 'go test ./...'
-- 'forj route:list' or 'forj <app> route:list'
+- 'forj route:list' or 'forj <app> route:list'. When command help lists '--json', use it to inspect route entries programmatically.
 - Atlas 'route-list'
 `
 

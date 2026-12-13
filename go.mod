@@ -37,7 +37,7 @@ require (
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	goforj.dev/cache v0.8.0
 	goforj.dev/cache/cachecore v0.8.0
-	goforj.dev/console v0.5.0
+	goforj.dev/console v0.7.0
 	goforj.dev/crypt/v2 v2.0.0
 	goforj.dev/env/v3 v3.0.0
 	goforj.dev/httpclient v0.4.0

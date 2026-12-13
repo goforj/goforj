@@ -496,6 +496,7 @@ func IsNativeFrameworkCommandName(name string) bool {
 		"backup:restore",
 		"backup:status",
 		"backup:verify",
+		"completion",
 		"dev",
 		"down",
 		"generate",

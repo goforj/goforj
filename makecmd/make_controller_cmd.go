@@ -1,6 +1,7 @@
 package makecmd
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,12 +49,12 @@ func (*ControllerCmd) Help() string {
 
 // Run writes both controller code and route wiring so the next generate/build sees a routable package.
 func (c *ControllerCmd) Run() error {
+	if c.DryRun && !c.Remove {
+		return errCreateDryRun
+	}
 	target := c.target()
 	if c.Remove {
 		return c.remove(target)
-	}
-	if c.DryRun {
-		return fmt.Errorf("--dry-run is only supported with --remove")
 	}
 	if err := maker.ValidateGeneratedFileOpenFlags(c.Open, c.NoOpen); err != nil {
 		return err
@@ -63,7 +64,8 @@ func (c *ControllerCmd) Run() error {
 	if err != nil {
 		return err
 	}
-	if err := writeControllerFile(target.rawName, target.outputPath, target.routePath); err != nil {
+	created, err := writeControllerFile(target.rawName, target.outputPath, target.routePath)
+	if err != nil {
 		return err
 	}
 
@@ -72,12 +74,22 @@ func (c *ControllerCmd) Run() error {
 	}
 
 	// Writing the provider set runs Wire, which needs the final route signature.
-	if err := c.injectIntoInjectHttp(target.rawName, target.packageDir); err != nil {
+	providerPath, err := c.injectIntoInjectHttp(target.packageDir)
+	if err != nil {
 		return err
 	}
 
-	console.Successf("Registered controller in %s", routePath)
-	console.Successf("Generated controller file: %s", target.outputPath)
+	action := "Registered"
+	if created {
+		action = "Created"
+	}
+	printMakerResult(action, "Controller",
+		makerDetail("File", target.outputPath),
+		makerDetail("Provider", providerPath),
+		makerDetail("Routes", routePath),
+		makerDetail("Handler", "GET "+target.routePath+" (relative to group)"),
+		makerDetail("Inspect", console.Colorize(console.ColorCyan, maker.CommandExample("route:list"))),
+	)
 
 	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          target.outputPath,
@@ -136,23 +148,18 @@ func (c *ControllerCmd) remove(target controllerTarget) error {
 }
 
 // writeControllerFile renders the controller implementation into its package.
-func writeControllerFile(name, path, routePath string) error {
+func writeControllerFile(name, path, routePath string) (bool, error) {
 	if err := maker.ValidateBehaviorDestination(filepath.Dir(path)); err != nil {
-		return err
+		return false, err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
-		return err
+		return false, err
 	}
 
-	f, err := os.Create(path)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-
+	var f bytes.Buffer
 	mod, err := getGoModuleName()
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	tmpl := template.Must(template.New("controller").Parse(controllerTemplate))
@@ -163,11 +170,11 @@ func writeControllerFile(name, path, routePath string) error {
 		"RoutePath":  routePath,
 		"LogText":    fmt.Sprintf("Hello from %s controller", str.Of(name).Snake().ReplaceAll("_", " ").String()),
 	}
-	if err := tmpl.Execute(f, data); err != nil {
-		return err
+	if err := tmpl.Execute(&f, data); err != nil {
+		return false, err
 	}
 
-	return formatGoFile(path)
+	return createMakerSource("Controller", path, f.Bytes())
 }
 
 const controllerTemplate = `package {{ .Package }}
@@ -202,10 +209,10 @@ func (c *Controller) Get(r web.Context) error {
 }`
 
 // injectIntoInjectHttp registers the controller provider with the HTTP controller wire set.
-func (c *ControllerCmd) injectIntoInjectHttp(name, outputDir string) error {
+func (c *ControllerCmd) injectIntoInjectHttp(outputDir string) (string, error) {
 	mod, err := getGoModuleName()
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	packageName := generatedPackageName(outputDir, "cmd")
@@ -215,7 +222,7 @@ func (c *ControllerCmd) injectIntoInjectHttp(name, outputDir string) error {
 
 	lines, _, err := readGeneratorGoFile(injectPath)
 	if err != nil {
-		return fmt.Errorf("reading %s.go: %w", injectPath, err)
+		return "", fmt.Errorf("reading %s.go: %w", injectPath, err)
 	}
 
 	constructor := fmt.Sprintf("%s.NewController", packageRef)
@@ -225,10 +232,9 @@ func (c *ControllerCmd) injectIntoInjectHttp(name, outputDir string) error {
 	lines = insertIntoCallBlock(lines, "var appHttpControllerSet = wire.NewSet(", constructorLine)
 
 	if err := writeGeneratorGoLines(injectPath, lines); err != nil {
-		return err
+		return "", err
 	}
-	console.Successf("Injected into %s: %s", injectPath, constructor)
-	return nil
+	return injectPath, nil
 }
 
 // removeFromInjectHttp removes the controller constructor from its HTTP provider set.
@@ -257,9 +263,9 @@ func (c *ControllerCmd) removeFromInjectHttp(target controllerTarget) error {
 	}
 	if removed {
 		if c.DryRun {
-			console.Infof("Would remove %s from %s", strings.TrimSpace(constructorLine), injectPath)
+			console.Infof("Would remove %s from %s", strings.TrimSuffix(strings.TrimSpace(constructorLine), ","), injectPath)
 		} else {
-			console.Successf("Removed %s from %s", strings.TrimSpace(constructorLine), injectPath)
+			console.Successf("Removed %s from %s", strings.TrimSuffix(strings.TrimSpace(constructorLine), ","), injectPath)
 		}
 	} else if !changed {
 		console.Infof("No matching controller provider found in %s", injectPath)

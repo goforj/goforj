@@ -14,12 +14,12 @@ import (
 
 // sectionHeader centralizes section styling so all formatter variants stay visually consistent.
 func sectionHeader(title string) string {
-	return console.Colorize(console.ColorBoldWhite, title)
+	return console.Colorize(console.StyleBold, title)
 }
 
 // categoryHeader shares the section treatment for command groups and usage headings.
 func categoryHeader(category string) string {
-	return console.Colorize(console.ColorBoldWhite, category)
+	return console.Colorize(console.StyleBold, category)
 }
 
 // helpIdentifier gives arguments and flags a distinct treatment from prose.
@@ -29,7 +29,7 @@ func helpIdentifier(value string) string {
 
 // helpCommand highlights copyable command text across all formatter variants.
 func helpCommand(value string) string {
-	return console.Colorize(console.ColorBoldGreen, value)
+	return console.Colorize(console.ColorCyan, value)
 }
 
 // helpDescription mutes explanatory text so command names remain the visual anchor.
@@ -80,7 +80,7 @@ type helpRow struct {
 // PrintCommandHelp renders detailed help for a single command node.
 func PrintCommandHelp(out io.Writer, node *kong.Node) {
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, sectionHeader(node.Help))
+	fmt.Fprintln(out, sectionHeader(console.Wrap(node.Help, console.Width())))
 	renderHelpRows(out, commandHelpRows(node), "  ")
 	if detail := strings.TrimSpace(node.Detail); detail != "" {
 		fmt.Fprintln(out)
@@ -112,13 +112,23 @@ func commandHelpRows(node *kong.Node) []helpRow {
 func renderHelpRows(out io.Writer, rows []helpRow, indent string) {
 	maxLen := 0
 	for _, row := range rows {
-		if len(row.name) > maxLen {
-			maxLen = len(row.name)
-		}
+		maxLen = max(maxLen, console.VisibleWidth(row.name))
 	}
+	width := console.Width()
+	column := console.VisibleWidth(indent) + maxLen + 2
 	for _, row := range rows {
-		spacing := strings.Repeat(" ", maxLen-len(row.name)+2)
-		fmt.Fprintf(out, "%s%s%s%s\n", indent, helpIdentifier(row.name), spacing, helpDescription(row.help))
+		label := indent + helpIdentifier(row.name)
+		left := column
+		if width-column < 20 {
+			fmt.Fprintln(out, label)
+			label = ""
+			left = console.VisibleWidth(indent) + 2
+		}
+		description := console.Wrap(row.help, max(1, width-left))
+		for _, line := range strings.Split(description, "\n") {
+			fmt.Fprintln(out, console.PadRight(label, left)+helpDescription(line))
+			label = ""
+		}
 	}
 }
 
@@ -127,7 +137,7 @@ func renderCommandDetail(out io.Writer, detail string) {
 	for _, line := range strings.Split(detail, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.EqualFold(strings.TrimSuffix(trimmed, ":"), "examples") {
-			fmt.Fprintln(out, console.Colorize(console.ColorBoldWhite, trimmed))
+			fmt.Fprintln(out, console.Colorize(console.StyleBold, trimmed))
 			continue
 		}
 		fmt.Fprintln(out, line)

@@ -22,7 +22,7 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 	if total.skipped > 0 {
 		counts += fmt.Sprintf(" · %d existing files preserved", total.skipped)
 	}
-	lines := []string{" " + titleStyle.Render(heading) + "   " + helpStyle.Render(counts)}
+	lines := []string{heading + "   " + console.Style(counts, console.StyleDim)}
 	if atlas != "Skip" {
 		lines = append(lines, "   Atlas · "+atlas)
 	}
@@ -32,12 +32,12 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 	}
 	lines = append(lines, "")
 	if cwd, err := os.Getwd(); err != nil || cwd != p.workspace.root {
-		lines = append(lines, "   "+commandStyle.Render("cd "+shellSingleQuote(p.workspace.root)))
+		lines = append(lines, "   "+renderCommand("cd "+shellSingleQuote(p.workspace.root)))
 	}
 	if p.hasDevWatches() {
-		lines = append(lines, "   "+commandStyle.Render("forj dev"))
+		lines = append(lines, "   "+renderCommand("forj dev"))
 	} else {
-		lines = append(lines, "   "+commandStyle.Render("go run ./cmd/app --help"))
+		lines = append(lines, "   "+renderCommand("go run ./cmd/app --help"))
 	}
 	if steps := p.frontendSteps(); len(steps) > 0 {
 		lines = append(lines, "")
@@ -48,9 +48,9 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 	for _, task := range p.config.Dev.Pre {
 		if task.Cmd == "docker-compose up -d" {
 			if p.hasDevWatches() {
-				lines = append(lines, "", "   "+helpStyle.Render("forj dev starts local services with docker-compose up -d."))
+				lines = append(lines, "", "   "+console.Style("forj dev starts local services with docker-compose up -d.", console.StyleDim))
 			} else {
-				lines = append(lines, "", "   Start local services with "+commandStyle.Render(task.Cmd))
+				lines = append(lines, "", "   Start local services with "+renderCommand(task.Cmd))
 			}
 			break
 		}
@@ -58,13 +58,13 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 	if newProjectDevelopmentToolsSummary(c) != "" {
 		lines = append(lines, "")
 		if c.Mail && c.Docker {
-			lines = append(lines, "   Mailpit           "+commandStyle.Render("http://localhost:8025"))
+			lines = append(lines, "   Mailpit           "+renderCommand("http://localhost:8025"))
 		}
 		if c.Observability && c.Docker {
-			lines = append(lines, "   VictoriaMetrics   "+commandStyle.Render("http://localhost:8428"))
+			lines = append(lines, "   VictoriaMetrics   "+renderCommand("http://localhost:8428"))
 		}
 		if c.Grafana && c.Docker {
-			lines = append(lines, "   Grafana           "+commandStyle.Render("http://localhost:13001")+"   admin / admin")
+			lines = append(lines, "   Grafana           "+renderCommand("http://localhost:13001")+"   admin / admin")
 		}
 	}
 	return strings.Join(lines, "\n")

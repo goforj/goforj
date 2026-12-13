@@ -146,6 +146,9 @@ type RelationshipConfig map[string][]string
 
 // Run executes the make:model command.
 func (c *ModelCmd) Run() error {
+	if c.DryRun && !c.Remove {
+		return errCreateDryRun
+	}
 	if c.Remove {
 		if err := c.remove(); err != nil {
 			return err

@@ -54,6 +54,9 @@ func (*SubscriberCmd) Help() string {
 
 // Run generates the subscriber file and updates event subscriber wiring.
 func (c *SubscriberCmd) Run() error {
+	if c.DryRun && !c.Remove {
+		return errCreateDryRun
+	}
 	if err := maker.ValidateGeneratedFileOpenFlags(c.Open, c.NoOpen); err != nil {
 		return err
 	}

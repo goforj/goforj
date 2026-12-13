@@ -1,6 +1,8 @@
 package makecmd
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
 	"go/format"
 	"os"
@@ -17,15 +19,6 @@ import (
 type goImportSpec struct {
 	alias string
 	path  string
-}
-
-// formatGoFile applies Go formatting after the generator edits a source file.
-func formatGoFile(path string) error {
-	src, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	return writeGeneratorGoFile(path, src)
 }
 
 // readGeneratorGoFile retains the original source for change detection and previews.
@@ -555,4 +548,38 @@ func insertAfterMarkerIfMissing(lines []string, marker string, insert string) []
 		}
 	}
 	return lines
+}
+
+// errCreateDryRun prevents removal-only previews from falling through to creation.
+var errCreateDryRun = errors.New("--dry-run is only supported with --remove")
+
+// createMakerSource reserves a new path before writing so concurrent invocations
+// cannot replace an owner edit. An exact repeat may still need wiring repairs.
+func createMakerSource(kind, path string, source []byte) (bool, error) {
+	formatted, err := format.Source(source)
+	if err != nil {
+		return false, fmt.Errorf("gofmt error: %w", err)
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+	if os.IsExist(err) {
+		info, err := os.Lstat(path)
+		if err != nil {
+			return false, err
+		}
+		if info.Mode().IsRegular() {
+			existing, err := os.ReadFile(path)
+			if err != nil {
+				return false, err
+			}
+			if bytes.Equal(existing, formatted) {
+				return false, nil
+			}
+		}
+		return false, fmt.Errorf("%s already exists\nFile  %s\nEdit the existing file or choose another name.", kind, path)
+	}
+	if err != nil {
+		return false, err
+	}
+	_, writeErr := file.Write(formatted)
+	return true, errors.Join(writeErr, file.Close())
 }

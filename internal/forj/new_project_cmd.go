@@ -1242,7 +1242,7 @@ func (m model) View() tea.View {
 					lipgloss.Left,
 					componentBody,
 					"",
-					errorStyle.Render("x "+m.errorMsg),
+					errorStyle.Render("Error  "+m.errorMsg),
 				)
 			}
 			panels = append(panels, m.panelWithTitleWithPadding(fmt.Sprintf("Components · %d selected", count), lipgloss.JoinVertical(
@@ -2554,7 +2554,7 @@ func NewNewProjectCmd(logger *logger.AppLogger, renderer *ProjectRenderer) *NewP
 
 // Signature exposes the project wizard as the `forj new` command.
 func (*NewProjectCmd) Signature() string {
-	return `name:"new" help:"New project command"`
+	return `name:"new" help:"Create a GoForj project"`
 }
 
 // Run selects schema discovery, argument-driven creation, or the interactive project wizard.
@@ -2575,7 +2575,7 @@ func (c *NewProjectCmd) Run() error {
 	wizard.banner = newProjectBanner()
 	resultModel, err := tea.NewProgram(wizard).Run()
 	if err != nil {
-		return fmt.Errorf("run project wizard: %w", err)
+		return projectWizardError(err)
 	}
 
 	m, ok := resultModel.(model)
@@ -2668,9 +2668,7 @@ func (c *NewProjectCmd) createProject(m model) error {
 	if err := loader.Start(); err != nil {
 		return err
 	}
-	if !c.NoInteraction {
-		i.progress = loader.Update
-	}
+	i.progress = loader.Update
 	err = func() error {
 		defer loader.Stop()
 		return c.renderer.Render(i)
@@ -2678,7 +2676,7 @@ func (c *NewProjectCmd) createProject(m model) error {
 	if err != nil {
 		return fmt.Errorf("create project in %s: %w", targetPath, err)
 	}
-	if !c.NoInteraction && (c.Verbose || c.renderer.renderTimingEnabled()) {
+	if c.Verbose || c.renderer.renderTimingEnabled() {
 		c.renderer.printRenderDetails()
 	}
 
@@ -2695,7 +2693,8 @@ func (c *NewProjectCmd) createProject(m model) error {
 		}
 	}
 	if c.NoInteraction {
-		fmt.Printf("%s Project initialized at %s\n", console.SuccessMark(), targetPath)
+		console.Successf("Project initialized at %s", targetPath)
+		c.renderer.printNextSteps()
 	} else {
 		fmt.Println(c.renderer.creationSummary(m.atlasSummary()))
 	}
@@ -2726,4 +2725,12 @@ func validateNewResourceLayout(root string) error {
 		}
 	}
 	return nil
+}
+
+// projectWizardError keeps unattended setup actionable when the wizard cannot acquire a terminal.
+func projectWizardError(err error) error {
+	if strings.Contains(err.Error(), "could not open TTY") {
+		return fmt.Errorf("The project wizard needs a terminal.\nRun forj new --schema to see available options.\nExample  forj new --no-interaction --name Ledger --path ./ledger --module example.com/ledger --components cli --atlas skip")
+	}
+	return fmt.Errorf("run project wizard: %w", err)
 }
