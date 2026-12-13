@@ -2605,10 +2605,19 @@ func collectDevToolLinks(config *project.Config, env map[string]string) []devToo
 	return tools
 }
 
-// resolveAPIURL centralizes resolve apiurl lookup for the surrounding workflow.
+// resolveAPIURL honors a public App URL before falling back to the local listener port.
 func resolveAPIURL(env map[string]string) string {
 	if raw := strings.TrimSpace(envValue(env, "APP_URL")); raw != "" {
 		return raw
+	}
+	for _, key := range []string{"PORT", "API_HTTP_PORT"} {
+		if port := strings.TrimSpace(envValue(env, key)); port != "" {
+			n, err := strconv.Atoi(port)
+			if err != nil || n < 1 || n > 65535 {
+				return ""
+			}
+			return fmt.Sprintf("http://localhost:%d", n)
+		}
 	}
 	return "http://localhost:3000"
 }

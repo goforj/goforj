@@ -34,6 +34,16 @@ import (
 {{- end }}
 )
 
+// TestUserInitials keeps the avatar readable for non-ASCII display names.
+func TestUserInitials(t *testing.T) {
+	for name, want := range map[string]string{"Éva Ruiz": "ÉR", "李明": "李明", "林": "林", "": "GF"} {
+		if got := userInitials(name); got != want {
+			t.Errorf("initials for %q = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// TestStarterUILoginPageRenders checks the sign-in view without opening a session.
 func TestStarterUILoginPageRenders(t *testing.T) {
 	controller := NewController(
 {{- if and .Components.Auth .Components.HasDatabase }}
@@ -56,11 +66,71 @@ func TestStarterUILoginPageRenders(t *testing.T) {
 }
 
 {{- if .ComponentLibrary }}
+// TestDashboardSearch verifies progressive enhancement and history navigation.
+func TestDashboardSearch(t *testing.T) {
+{{- if and .Components.Auth .Components.HasDatabase }}
+	fixture := newStarterUITestAuthFixture(t)
+	controller := NewController(fixture.Service)
+	cookies := submitLogin(t, fixture, controller, false).Result().Cookies()
+{{- else }}
+	controller := NewController()
+{{- end }}
+	controller.posts = []post{
+		{Title: "First post", Body: "The river is mentioned only in the body."},
+		{Title: "A walk by the river"},
+	}
+	for _, tc := range []struct {
+		name, query, target, want string
+		htmx, history, fragment bool
+	}{
+		{"first visit", "", "", "First post", false, false, false},
+		{"plain form", "River", "", "A walk by the river", false, false, false},
+		{"live search", "River", "post-list", "A walk by the river", true, false, true},
+		{"no matches", "absent", "post-list", "No matching posts", true, false, true},
+		{"navigation", "River", "", "A walk by the river", true, false, false},
+		{"history", "River", "post-list", "A walk by the river", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/?q="+tc.query, nil)
+{{- if and .Components.Auth .Components.HasDatabase }}
+			for _, cookie := range cookies {
+				req.AddCookie(cookie)
+			}
+{{- end }}
+			if tc.htmx {
+				req.Header.Set("HX-Request", "true")
+				req.Header.Set("HX-Target", tc.target)
+			}
+			if tc.history {
+				req.Header.Set("HX-History-Restore-Request", "true")
+			}
+			rec := httptest.NewRecorder()
+			if err := controller.Dashboard(webtest.NewContext(req, rec, "/", nil)); err != nil {
+				t.Fatal(err)
+			}
+			body := rec.Body.String()
+			if rec.Code != http.StatusOK || !strings.Contains(body, tc.want) {
+				t.Fatalf("expected status 200 and %q, got status %d", tc.want, rec.Code)
+			}
+			if strings.Contains(body, "@icon") {
+				t.Fatal("templ rendered an icon call as text")
+			}
+			if strings.Contains(body, `id="post-list"`) == tc.fragment {
+				t.Fatal("unexpected search wrapper in response")
+			}
+			if tc.query != "" && strings.Contains(body, "First post") {
+				t.Fatal("unmatched post in search results")
+			}
+		})
+	}
+}
+
+// TestStarterUIDataPageIncludesLocalTableController checks the data example's browser hooks.
 func TestStarterUIDataPageIncludesLocalTableController(t *testing.T) {
 {{- if and .Components.Auth .Components.HasDatabase }}
 	fixture := newStarterUITestAuthFixture(t)
 	controller := NewController(fixture.Service)
-	login := starterUITestLogin(t, fixture, controller)
+	login := submitLogin(t, fixture, controller, false)
 {{- else }}
 	controller := NewController(
 	)
@@ -105,17 +175,18 @@ func TestStarterUIUnauthenticatedPageRedirectsToLogin(t *testing.T) {
 	}
 }
 
-{{- if .ComponentLibrary }}
+// TestStarterUIUnauthenticatedHTMXPageRedirectsToLogin keeps partial requests behind the session check.
 func TestStarterUIUnauthenticatedHTMXPageRedirectsToLogin(t *testing.T) {
 	fixture := newStarterUITestAuthFixture(t)
 	controller := NewController(fixture.Service)
-	req := httptest.NewRequest(http.MethodGet, "/components/data", nil)
+	req := httptest.NewRequest(http.MethodGet, "/?q=river", nil)
 	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Target", "post-list")
 	rec := httptest.NewRecorder()
-	ctx := webtest.NewContext(req, rec, "/components/data", nil)
+	ctx := webtest.NewContext(req, rec, "/", nil)
 
-	if err := controller.Data(ctx); err != nil {
-		t.Fatalf("data page: %v", err)
+	if err := controller.Dashboard(ctx); err != nil {
+		t.Fatalf("dashboard: %v", err)
 	}
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want %d; body:\n%s", rec.Code, http.StatusNoContent, rec.Body.String())
@@ -124,7 +195,6 @@ func TestStarterUIUnauthenticatedHTMXPageRedirectsToLogin(t *testing.T) {
 		t.Fatalf("HX-Redirect = %q, want /login", redirect)
 	}
 }
-{{- end }}
 
 type starterUITestAuthFixture struct {
 	Service  *auth.Service
@@ -195,7 +265,8 @@ func newStarterUITestAuthFixture(t *testing.T) starterUITestAuthFixture {
 	return starterUITestAuthFixture{Service: service, Login: login, Password: password}
 }
 
-func starterUITestLogin(t *testing.T, fixture starterUITestAuthFixture, controller *Controller) *httptest.ResponseRecorder {
+// submitLogin exercises the same credentials with and without htmx.
+func submitLogin(t *testing.T, fixture starterUITestAuthFixture, controller *Controller, htmx bool) *httptest.ResponseRecorder {
 	t.Helper()
 	form := url.Values{}
 	form.Set("login", fixture.Login)
@@ -203,6 +274,9 @@ func starterUITestLogin(t *testing.T, fixture starterUITestAuthFixture, controll
 	form.Set("remember", "on")
 	req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if htmx {
+		req.Header.Set("HX-Request", "true")
+	}
 	rec := httptest.NewRecorder()
 	ctx := webtest.NewContext(req, rec, "/login", nil)
 
@@ -212,10 +286,33 @@ func starterUITestLogin(t *testing.T, fixture starterUITestAuthFixture, controll
 	return rec
 }
 
+// TestHTMXLoginAndLogout checks that session transitions navigate the whole browser.
+func TestHTMXLoginAndLogout(t *testing.T) {
+	fixture := newStarterUITestAuthFixture(t)
+	controller := NewController(fixture.Service)
+	login := submitLogin(t, fixture, controller, true)
+	if login.Code != http.StatusNoContent || login.Header().Get("HX-Redirect") != "/" || len(login.Result().Cookies()) == 0 {
+		t.Fatal("expected a session and htmx redirect to the dashboard")
+	}
+	req := httptest.NewRequest(http.MethodPost, "/logout", nil)
+	req.Header.Set("HX-Request", "true")
+	for _, cookie := range login.Result().Cookies() {
+		req.AddCookie(cookie)
+	}
+	rec := httptest.NewRecorder()
+	if err := controller.Logout(webtest.NewContext(req, rec, "/logout", nil)); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusNoContent || rec.Header().Get("HX-Redirect") != "/login" {
+		t.Fatal("expected an htmx redirect to sign in")
+	}
+}
+
+// TestStarterUILoginFlowIntegration verifies ordinary form redirects and authenticated pages.
 func TestStarterUILoginFlowIntegration(t *testing.T) {
 	fixture := newStarterUITestAuthFixture(t)
 	controller := NewController(fixture.Service)
-	rec := starterUITestLogin(t, fixture, controller)
+	rec := submitLogin(t, fixture, controller, false)
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("login status = %d, want %d", rec.Code, http.StatusSeeOther)
 	}

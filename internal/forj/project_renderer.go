@@ -3472,9 +3472,9 @@ func (p *ProjectRenderer) scaffoldDemoFrontend() error {
 	return nil
 }
 
-// scaffoldDefaultStarterKit centralizes scaffold default starter kit behavior so callers follow the same contract.
+// scaffoldDefaultStarterKit seeds app-owned templ views and frontend sources only once.
 func (p *ProjectRenderer) scaffoldDefaultStarterKit() error {
-	if p.config.Render.Example == "gopher_eats" {
+	if p.config.Render.Example == "gopher_eats" || project.NormalizeStarterKit(p.config.Render.StarterKit) == project.StarterKitTemplHTMX {
 		return p.scaffoldAppStarterKit(project.DefaultApp())
 	}
 	return p.scaffoldStarterKitForApp(project.DefaultApp(), p.config.Render.StarterKit, true)
@@ -3491,9 +3491,72 @@ func (p *ProjectRenderer) scaffoldAppStarterKit(app project.App) error {
 		return err
 	}
 	if exists {
+		if starterKit == project.StarterKitTemplHTMX && app.Name == project.DefaultAppName {
+			return p.refreshTemplSessionFiles(app)
+		}
 		return nil
 	}
 	return p.scaffoldStarterKitForApp(app, starterKit, false)
+}
+
+// refreshTemplSessionFiles updates only unchanged starter code when session wiring changes.
+// A public stock controller would otherwise keep serving anonymous pages after enabling auth.
+func (p *ProjectRenderer) refreshTemplSessionFiles(app project.App) error {
+	data := p.workspace.templateDataForApp(p.config, app)
+	for _, name := range []string{"controller.go", "controller_test.go", "layout.templ"} {
+		dest := filepath.Join("internal", "starterui", name)
+		existing, err := p.workspace.readFile(dest)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		tmpl := "starter-kits/templ-htmx/internal/starterui/" + name + ".tmpl"
+		current, err := p.templateFileContent(dest, tmpl, data)
+		if err != nil {
+			return err
+		}
+		if bytes.Equal(existing, current) {
+			continue
+		}
+
+		// Only the auth test fixture depends on the metrics and OAuth constructors.
+		variants := []project.Components{{}, {Auth: true, DatabaseSQLite: true}}
+		if name == "controller_test.go" {
+			variants = append(variants,
+				project.Components{Auth: true, DatabaseSQLite: true, Metrics: true},
+				project.Components{Auth: true, DatabaseSQLite: true, OAuth: true},
+				project.Components{Auth: true, DatabaseSQLite: true, Metrics: true, OAuth: true},
+			)
+		}
+		matched := false
+		for _, components := range variants {
+			previous := data
+			previous.Components = components
+			stock, err := p.templateFileContent(dest, tmpl, previous)
+			if err != nil {
+				return err
+			}
+			if bytes.Equal(existing, stock) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			if err := p.renderTemplateFileWithAtomicWrite(dest, tmpl, data, true, 0o644, "seed"); err != nil {
+				return err
+			}
+			continue
+		}
+		// Preserve custom routing, but surface the starter's public session path before
+		// refreshing its tests and navigation to advertise authenticated behavior.
+		if name == "controller.go" && data.Components.Auth && data.Components.HasDatabase() &&
+			bytes.Contains(existing, []byte("return render(r, page(PageData{Title: title, User: fallbackUserData()}))")) {
+			return fmt.Errorf("%s has custom changes and still renders the dashboard without a session. Update renderAppPage to check the session or explicitly implement your public page policy, then run forj render again", dest)
+		}
+	}
+	return nil
 }
 
 // scaffoldStarterKitForApp overlays the selected starter kit without deleting user-owned frontend files.
@@ -3606,9 +3669,11 @@ func starterKitFrontendSkip(starterKit project.StarterKit, componentLibrary bool
 	}
 }
 
-// starterKitComponentLibraryOffDist returns the prebuilt browser bundle for a client-rendered minimal starter.
+// starterKitComponentLibraryOffDist returns the prebuilt browser bundle for a minimal starter.
 func starterKitComponentLibraryOffDist(starterKit project.StarterKit) string {
 	switch project.NormalizeStarterKit(starterKit) {
+	case project.StarterKitTemplHTMX:
+		return "starter-kits/templ-htmx/component-library-off-dist"
 	case project.StarterKitVue:
 		return "starter-kits/vue/component-library-off-dist"
 	case project.StarterKitReact:
@@ -3620,7 +3685,7 @@ func starterKitComponentLibraryOffDist(starterKit project.StarterKit) string {
 
 // renderStarterKitFeatureFiles resolves small feature blocks without duplicating complete frontend starter kits.
 func (p *ProjectRenderer) renderStarterKitFeatureFiles(sourceRoot, frontendDir string, componentLibrary bool) error {
-	for _, rel := range []string{"src/App.tsx", "src/router.ts", "src/lib/navigation.ts", "src/views/DashboardView.vue"} {
+	for _, rel := range []string{"src/app.ts", "src/style.css", "src/App.tsx", "src/router.ts", "src/lib/navigation.ts", "src/views/DashboardView.vue"} {
 		source := filepath.Join(sourceRoot, rel)
 		content, err := templatesFS.ReadFile(source)
 		if err != nil {
@@ -3957,35 +4022,44 @@ func developerServiceTemplateName(definition devservices.Definition, section str
 	return "developer-service-" + string(definition.Key) + "-" + section
 }
 
-// renderTemplateFileWithAtomicWrite shares rendering while reserving atomic replacement for transactional files.
-func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl string, data any, atomic bool, mode fs.FileMode, ownership string) error {
+// templateFileContent renders the same bytes for ownership comparisons and writes.
+func (p *ProjectRenderer) templateFileContent(destPath, tmpl string, data any) ([]byte, error) {
 	tmplBytes, err := templatesFS.ReadFile(tmpl)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	t, err := parseProjectTemplate(tmpl, tmplBytes)
 	if err != nil {
-		return fmt.Errorf("parse template %s: %w", tmpl, err)
+		return nil, fmt.Errorf("parse template %s: %w", tmpl, err)
 	}
 
 	templateInput, err := p.prepareTemplateData(tmpl, data)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, templateInput); err != nil {
-		return err
+		return nil, err
 	}
 
 	newContent := buf.Bytes()
 	formatted, err := maybeFormatGoSource(destPath, newContent)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	newContent = formatted
 	if tmpl == "wire/inject_services_app.go.tmpl" {
 		// gofmt aligns a comment in an empty argument list with the closing parenthesis.
 		newContent = bytes.Replace(newContent, []byte("wire.NewSet(\n//"), []byte("wire.NewSet(\n\t//"), 1)
+	}
+	return newContent, nil
+}
+
+// renderTemplateFileWithAtomicWrite shares rendering while reserving atomic replacement for transactional files.
+func (p *ProjectRenderer) renderTemplateFileWithAtomicWrite(destPath, tmpl string, data any, atomic bool, mode fs.FileMode, ownership string) error {
+	newContent, err := p.templateFileContent(destPath, tmpl, data)
+	if err != nil {
+		return err
 	}
 	if p.inspection != nil {
 		p.inspection.record(destPath, tmpl, ownership, mode)
@@ -4602,6 +4676,9 @@ func runningInsideDevCommand() bool {
 // frontendSteps keeps manual setup and sign-in guidance consistent with the actual generated assets.
 func (p *ProjectRenderer) frontendSteps() []string {
 	var steps []string
+	if appRenderStarterKit(p.config, project.DefaultApp()) == project.StarterKitTemplHTMX {
+		steps = append(steps, "Edit the dashboard in "+renderCommand("internal/starterui/dashboard.templ"))
+	}
 	if manifest, err := os.Stat(filepath.Join(p.workspace.root, newFrontendAsset().Root, "package.json")); p.config.Render.Components.WebUI && err == nil && manifest.Mode().IsRegular() && !newFrontendInstalled(p.workspace.root) {
 		cmd := "cd " + filepath.ToSlash(projectlayout.FrontendDir(".", project.DefaultApp())) + " && " + generatedFrontendNPMInstallCommand
 		steps = append(steps, fmt.Sprintf("Install frontend deps if you plan to edit the UI: %s", renderCommand(cmd)))

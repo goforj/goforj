@@ -23,6 +23,16 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Custom web contexts and templ starters
+
+[Web v0.13.0](https://github.com/goforj/web/releases/tag/v0.13.0) adds htmx request helpers. Handlers that accept `web.Context` keep working. If the Project implements that interface itself, add the five methods in `web.HTMX`. Forward `IsHTMX`, `HTMXTarget`, `IsHTMXHistoryRestore`, `IsHTMXTarget` and `HTMXRedirect` to the wrapped context. Regenerate mocks or use `webtest.NewContext` in handler tests. Run `go test ./...` in each affected module.
+
+The templ starter keeps dashboard and frontend edits across `forj render`. When auth or its dependencies change, the default App refreshes its controller, controller tests and navigation only if each file matches a stock starter variant. Check customized and older versions of these files manually. If the controller still uses the public starter's `fallbackUserData()` path after enabling auth, keep custom routes and wire the session check into `renderAppPage` before rerendering. Verify that signed-out visits redirect to `/login` and signed-out htmx searches receive `HX-Redirect: /login`.
+
+To adopt the fragment helper, use `r.IsHTMXTarget("post-list")` inside the same session check as the full page. Preserve the response's `Vary` headers. Check a direct GET, a matching fragment request and Back navigation after filtering posts.
+
 ## v0.50.0
 
 ### HTTP client

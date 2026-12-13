@@ -57,6 +57,7 @@ func configuredAppAssets(root string) ([]appassets.Asset, error) {
 			}
 			assets = append(assets, appassets.Asset{
 				App:     appName,
+				Templ:   name == "frontend" && usesTemplHTMX(config, project.AppForName(appName)),
 				Name:    name,
 				Root:    spa.Path,
 				Prepare: prepare,
@@ -65,6 +66,24 @@ func configuredAppAssets(root string) ([]appassets.Asset, error) {
 		}
 	}
 	return assets, nil
+}
+
+// prepareTemplAssets refreshes CSS before dev compiles the embedded bundle.
+// The SPA watcher sees frontend edits, but .templ files live outside its root.
+func (p Pipeline) prepareTemplAssets(root string) (string, error) {
+	assets, err := configuredAppAssets(root)
+	if err != nil {
+		return "", err
+	}
+	app := ActiveApp()
+	for _, asset := range assets {
+		if asset.Templ && asset.App == app.Name {
+			// Reinstalling rewrites package-lock.json and triggers the SPA watcher again.
+			asset.SkipInstall = true
+			return p.prepareAssets(root, []appassets.Asset{asset})
+		}
+	}
+	return "", nil
 }
 
 // usesNPMCommand limits automatic dependency setup to SPAs whose configured build explicitly selects npm.
@@ -95,7 +114,7 @@ func prepareAppAssetsWithRunner(root string, assets []appassets.Asset, run asset
 		if current {
 			continue
 		}
-		if strings.TrimSpace(asset.Prepare) != "" {
+		if !asset.SkipInstall && strings.TrimSpace(asset.Prepare) != "" {
 			if err := run(root, asset, "prepare", asset.Prepare); err != nil {
 				return "", fmt.Errorf("prepare SPA %s/%s dependencies: %w", asset.App, asset.Name, err)
 			}

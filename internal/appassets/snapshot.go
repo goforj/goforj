@@ -22,6 +22,10 @@ type Asset struct {
 	Root    string
 	Prepare string
 	Command string
+	// Templ includes the server views that Tailwind scans outside the frontend.
+	Templ bool
+	// SkipInstall lets dev reuse the dependencies installed at startup without changing the receipt.
+	SkipInstall bool
 	// DevKey additionally verifies the installation and environment before skipping npm in dev.
 	DevKey string
 }
@@ -61,7 +65,7 @@ func Current(projectRoot string, asset Asset) (bool, error) {
 		recorded.Command != strings.TrimSpace(asset.Command) {
 		return false, nil
 	}
-	inputs, err := scanInputs(paths.assetRoot)
+	inputs, err := scanInputs(paths)
 	if err != nil {
 		return false, err
 	}
@@ -81,7 +85,7 @@ func Record(projectRoot string, asset Asset) error {
 	if err != nil {
 		return err
 	}
-	inputs, err := scanInputs(paths.assetRoot)
+	inputs, err := scanInputs(paths)
 	if err != nil {
 		return err
 	}
@@ -107,6 +111,7 @@ func Record(projectRoot string, asset Asset) error {
 }
 
 type resolvedPaths struct {
+	viewsRoot  string
 	assetRoot  string
 	outputRoot string
 	receipt    string
@@ -136,7 +141,12 @@ func resolvePaths(projectRoot string, asset Asset) (resolvedPaths, error) {
 	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
 		return resolvedPaths{}, fmt.Errorf("asset %s/%s path must stay within the project root", asset.App, asset.Name)
 	}
+	var viewsRoot string
+	if asset.Templ {
+		viewsRoot = filepath.Join(projectRoot, "internal", "starterui")
+	}
 	return resolvedPaths{
+		viewsRoot:  viewsRoot,
 		assetRoot:  assetRoot,
 		outputRoot: filepath.Join(assetRoot, "dist"),
 		receipt:    filepath.Join(projectRoot, "bin", ".forj-build-cache", "spas", asset.App, asset.Name+".json"),
@@ -191,14 +201,31 @@ func writeSnapshot(path string, value snapshot) error {
 }
 
 // scanInputs inventories source metadata while pruning dependency and output trees before descent.
-func scanInputs(root string) (treeState, error) {
-	return scanTree(root, func(relative string, entry os.DirEntry) bool {
+func scanInputs(paths resolvedPaths) (treeState, error) {
+	inputs, err := scanTree(paths.assetRoot, func(relative string, entry os.DirEntry) bool {
 		if !entry.IsDir() {
 			return false
 		}
 		name := entry.Name()
 		return name == "node_modules" || relative == "dist"
 	})
+	if err != nil || paths.viewsRoot == "" {
+		return inputs, err
+	}
+	// The starter's @source glob reads .templ files only. Generated Go
+	// output changes on rebuilds and must not invalidate a fresh bundle.
+	views, err := scanTree(paths.viewsRoot, func(_ string, entry os.DirEntry) bool {
+		return !entry.IsDir() && filepath.Ext(entry.Name()) != ".templ"
+	})
+	if errors.Is(err, os.ErrNotExist) {
+		return inputs, nil
+	}
+	if err != nil {
+		return treeState{}, err
+	}
+	inputs.Files += views.Files
+	inputs.Digest += ":" + views.Digest
+	return inputs, nil
 }
 
 // scanOutputs inventories emitted files separately so missing or externally changed dist output invalidates the receipt.

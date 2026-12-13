@@ -167,6 +167,14 @@ func TestScaffoldStarterKitsWithoutComponentLibrary(t *testing.T) {
 			check: func(t *testing.T) {
 				assertFileOmits(t, filepath.Join("internal", "starterui", "controller.go"), `"/components`)
 				assertStarterKitFileContains(t, filepath.Join("internal", "starterui", "dashboard.templ"), "Empty dashboard canvas")
+				assertFileOmits(t, filepath.Join(starterKitFrontendDir(), "src", "app.ts"), "showcaseControllers")
+				assertFileOmits(t, filepath.Join(starterKitFrontendDir(), "src", "style.css"), `@import "basecoat-css";`)
+				assertStarterKitFileContains(t, filepath.Join(starterKitFrontendDir(), "src", "style.css"), "components/sidebar.css")
+				assertStarterKitFileContains(t, filepath.Join(starterKitFrontendDir(), "src", "app.ts"), "basecoat-css/sidebar")
+				assertFileOmits(t, filepath.Join(starterKitFrontendDir(), "dist", "app.js"), "data-gf-chart")
+				if _, err := os.Stat(filepath.Join(starterKitFrontendDir(), "src", "components", "showcase")); !os.IsNotExist(err) {
+					t.Fatalf("unexpected showcase scripts in minimal starter, stat error = %v", err)
+				}
 				if _, err := os.Stat(filepath.Join("internal", "starterui", "components_views.templ")); !os.IsNotExist(err) {
 					t.Fatalf("templ showcase views should be omitted, stat error = %v", err)
 				}
@@ -524,11 +532,13 @@ func TestScaffoldTemplHTMXStarterKit(t *testing.T) {
 		t.Fatalf("read templ controller test source: %v", err)
 	}
 	viewSource := readStarterUITemplSurface(t)
-	for _, expected := range []string{`class="sidebar app-sidebar"`, `data-side="left"`, `class="gf-shell"`, `sidebar-collapsed`, `document.documentElement.classList.add("sidebar-collapsed")`, `:is(.gf-shell.sidebar-collapsed, .sidebar-collapsed .gf-shell)`, `data-gf-sidebar-toggle`} {
+	for _, expected := range []string{`class="sidebar app-sidebar"`, `data-side="left"`, `class="gf-shell"`, `sidebar-collapsed`, `document.documentElement.classList.add("sidebar-collapsed")`, `data-gf-sidebar-toggle`} {
 		if !strings.Contains(viewSource, expected) {
 			t.Fatalf("templ views source missing Basecoat sidebar marker %q", expected)
 		}
 	}
+	assertStarterKitFileContains(t, filepath.Join(starterKitFrontendDir(), "src", "shell.css"), ":is(.gf-shell.sidebar-collapsed, .sidebar-collapsed .gf-shell)")
+	assertStarterKitFileContains(t, filepath.Join(starterKitFrontendDir(), "src", "app.ts"), `import "./shell.css"`)
 	templSurface := string(controllerSource) + "\n" + viewSource
 	for _, expected := range []string{
 		"/login",
@@ -588,7 +598,7 @@ func TestScaffoldTemplHTMXStarterKit(t *testing.T) {
 		`func TestStarterUIUnauthenticatedHTMXPageRedirectsToLogin`,
 		`func TestStarterUILoginFlowIntegration`,
 		`service.Register`,
-		`starterUITestLogin`,
+		`func TestHTMXLoginAndLogout`,
 		`rec.Result().Cookies()`,
 		`req.AddCookie(cookie)`,
 		`HX-Redirect`,
@@ -780,4 +790,117 @@ func TestFrontendDistPlaceholderUsesNamedApps(t *testing.T) {
 			t.Fatalf("expected %s to exist: %v", path, err)
 		}
 	}
+}
+
+// TestDefaultTemplStarterPreservesEdits protects both sides of the starter across renders.
+func TestDefaultTemplStarterPreservesEdits(t *testing.T) {
+	t.Chdir(t.TempDir())
+	renderer := &ProjectRenderer{
+		workspace: currentProjectRenderWorkspace(t),
+		config: &project.Config{
+			GoModuleName: "example.com/blog",
+			Render: project.RenderConfig{
+				Components: project.Components{WebUI: true},
+				StarterKit: project.StarterKitTemplHTMX,
+			},
+		},
+		stats: &renderStats{},
+	}
+	initializeDefaultResourceStateForTest(t, renderer)
+	if err := renderer.scaffoldDefaultStarterKit(); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{
+		"internal/starterui/dashboard.templ",
+		"internal/starterui/controller.go",
+		"cmd/app/frontend/src/app.ts",
+		"cmd/app/frontend/src/shell.css",
+	}
+	for _, path := range files {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("custom"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := renderer.scaffoldDefaultStarterKit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
+		if got, err := os.ReadFile(path); err != nil || string(got) != "custom" {
+			t.Errorf("render did not preserve %s (read error %v)", path, err)
+		}
+	}
+}
+
+// TestTemplSessionChanges preserves edits while the stock controller follows the App's auth configuration.
+func TestTemplSessionChanges(t *testing.T) {
+	t.Chdir(t.TempDir())
+	renderer := &ProjectRenderer{
+		workspace: currentProjectRenderWorkspace(t),
+		config: &project.Config{
+			GoModuleName: "example.com/blog",
+			Render: project.RenderConfig{
+				Components: project.Components{WebUI: true},
+				StarterKit: project.StarterKitTemplHTMX,
+			},
+		},
+		stats: &renderStats{},
+	}
+	render := func() {
+		t.Helper()
+		initializeDefaultResourceStateForTest(t, renderer)
+		if err := renderer.scaffoldDefaultStarterKit(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	render()
+	const models = "internal/starterui/viewmodels.go"
+	const controller = "internal/starterui/controller.go"
+	const tests = "internal/starterui/controller_test.go"
+	const layout = "internal/starterui/layout.templ"
+	content, err := os.ReadFile(models)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(models, []byte(strings.ReplaceAll(string(content), "First post", "My recipe")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	components := &renderer.config.Render.Components
+	components.Auth, components.DatabaseSQLite = true, true
+	render()
+	assertStarterKitFileContains(t, controller, "return c.requirePageAuth(")
+	assertStarterKitFileContains(t, layout, `action="/logout"`)
+	assertStarterKitFileContains(t, tests, "TestHTMXLoginAndLogout")
+	assertStarterKitFileContains(t, models, "My recipe")
+
+	components.Metrics, components.OAuth = true, true
+	render()
+	assertStarterKitFileContains(t, tests, "metrics.NewManager()")
+	assertStarterKitFileContains(t, tests, "auth.NewOAuthProviders()")
+	*components = project.Components{WebUI: true}
+	render()
+	assertFileOmits(t, controller, "requirePageAuth")
+	assertFileOmits(t, tests, "TestHTMXLoginAndLogout")
+	assertFileOmits(t, layout, `action="/logout"`)
+	assertStarterKitFileContains(t, models, "My recipe")
+
+	custom, err := os.ReadFile(controller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom = append(custom, []byte("// Local routes.\n")...)
+	if err := os.WriteFile(controller, custom, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	components.Auth, components.DatabaseSQLite = true, true
+	initializeDefaultResourceStateForTest(t, renderer)
+	err = renderer.scaffoldDefaultStarterKit()
+	if err == nil || !strings.Contains(err.Error(), "renderAppPage") {
+		t.Fatalf("expected guidance for the edited public controller, got %v", err)
+	}
+	assertStarterKitFileContains(t, controller, "// Local routes.")
+	assertFileOmits(t, tests, "TestHTMXLoginAndLogout")
+	assertFileOmits(t, layout, `action="/logout"`)
 }

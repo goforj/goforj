@@ -6,7 +6,9 @@ import (
 	"errors"
 {{- end }}
 	"net/http"
+{{- if and .Components.Auth .Components.HasDatabase }}
 	"strings"
+{{- end }}
 
 	"github.com/a-h/templ"
 	"goforj.dev/web"
@@ -17,6 +19,9 @@ import (
 
 // Controller serves the templ + htmx starter pages.
 type Controller struct {
+{{- if .ComponentLibrary }}
+	posts []post
+{{- end }}
 {{- if and .Components.Auth .Components.HasDatabase }}
 	auth *auth.Service
 {{- end }}
@@ -29,6 +34,9 @@ func NewController(
 {{- end }}
 ) *Controller {
 	return &Controller{
+{{- if .ComponentLibrary }}
+		posts: samplePosts(),
+{{- end }}
 {{- if and .Components.Auth .Components.HasDatabase }}
 		auth: authService,
 {{- end }}
@@ -65,7 +73,19 @@ func (c *Controller) Routes() []web.Route {
 
 // Dashboard renders the starter dashboard.
 func (c *Controller) Dashboard(r web.Context) error {
+{{- if .ComponentLibrary }}
+	r.AddHeader("Vary", "HX-Request, HX-Target, HX-History-Restore-Request")
+	return c.renderAppPage(r, "Dashboard", func(data PageData) templ.Component {
+		data.Query = r.Query("q")
+		data.Posts = matchingPosts(c.posts, data.Query)
+		if r.IsHTMXTarget("post-list") {
+			return postList(data.Posts)
+		}
+		return DashboardPage(data)
+	})
+{{- else }}
 	return c.renderAppPage(r, "Dashboard", DashboardPage)
+{{- end }}
 }
 
 {{- if .ComponentLibrary }}
@@ -120,6 +140,7 @@ func (c *Controller) SettingsAppearance(r web.Context) error {
 	return c.renderAppPage(r, "Appearance settings", SettingsAppearancePage)
 }
 
+// renderAppPage keeps full pages and htmx fragments behind the same session check.
 func (c *Controller) renderAppPage(r web.Context, title string, page func(PageData) templ.Component) error {
 {{- if and .Components.Auth .Components.HasDatabase }}
 	return c.requirePageAuth(r, func(_ web.Context, user *auth.User) error {
@@ -134,13 +155,13 @@ func (c *Controller) renderAppPage(r web.Context, title string, page func(PageDa
 }
 
 {{- if and .Components.Auth .Components.HasDatabase }}
+// requirePageAuth redirects expired sessions before rendering any part of a page.
 func (c *Controller) requirePageAuth(r web.Context, next func(web.Context, *auth.User) error) error {
 	user, err := c.auth.AuthenticateRequest(r)
 	if err != nil {
 		if errors.Is(err, auth.ErrUnauthorized) {
-			if isHTMX(r) {
-				r.SetHeader("HX-Redirect", "/login")
-				return r.NoContent(http.StatusNoContent)
+			if r.IsHTMX() {
+				return r.HTMXRedirect("/login")
 			}
 			return r.Redirect(http.StatusSeeOther, "/login")
 		}
@@ -208,9 +229,8 @@ func (c *Controller) Login(r web.Context) error {
 		}))
 	}
 	c.auth.SetSessionCookies(r, tokens)
-	if isHTMX(r) {
-		r.SetHeader("HX-Redirect", "/")
-		return r.NoContent(http.StatusNoContent)
+	if r.IsHTMX() {
+		return r.HTMXRedirect("/")
 	}
 	return r.Redirect(http.StatusSeeOther, "/")
 }
@@ -220,22 +240,37 @@ func (c *Controller) Logout(r web.Context) error {
 	if err := c.auth.Logout(r); err != nil && !errors.Is(err, auth.ErrUnauthorized) {
 		return err
 	}
-	if isHTMX(r) {
-		r.SetHeader("HX-Redirect", "/login")
-		return r.NoContent(http.StatusNoContent)
+	if r.IsHTMX() {
+		return r.HTMXRedirect("/login")
 	}
 	return r.Redirect(http.StatusSeeOther, "/login")
 }
 {{- end }}
 
+{{- if and .Components.Auth .Components.HasDatabase }}
+// UserFromAuth converts an auth user into display data.
+func UserFromAuth(user *auth.User) UserData {
+	if user == nil {
+		return UserData{Name: "Signed out", Email: "No active session"}
+	}
+	name := user.DisplayName
+	if name == "" {
+		name = user.Username
+	}
+	return UserData{Name: name, Email: user.Email}
+}
+{{- else }}
+// UserFromAuth returns placeholder display data when auth is not enabled.
+func UserFromAuth() UserData {
+	return UserData{Name: "GoForj user", Email: "local app"}
+}
+{{- end }}
+
+// render buffers the page so template errors can still produce an HTTP error response.
 func render(r web.Context, component templ.Component) error {
 	var body bytes.Buffer
 	if err := component.Render(r.Context(), &body); err != nil {
 		return err
 	}
 	return r.HTML(http.StatusOK, body.String())
-}
-
-func isHTMX(r web.Context) bool {
-	return strings.EqualFold(r.Header("HX-Request"), "true")
 }

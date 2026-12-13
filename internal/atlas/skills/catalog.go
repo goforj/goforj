@@ -301,7 +301,9 @@ Keep fast requests visually stable: delay transient skeletons or spinners briefl
 const templHTMXStarterKit = `
 # GoForj templ htmx Starter Kit
 
-The templ/htmx starter kit keeps server-rendered UI in app-owned frontend and internal starter UI packages.
+For the templ/htmx starter, start in 'internal/starterui/controller.go' for routes and 'internal/starterui/dashboard.templ' for the first page. Keep shared navigation in 'layout.templ'. Edit the .templ sources and let 'forj dev' or 'forj build' regenerate *_templ.go. Run 'go test ./internal/starterui' after a build.
+
+With the component library enabled, the blog search example reuses postList for the initial page and the htmx response. Keep both paths inside renderAppPage so they share the same session checks. Use 'r.IsHTMXTarget("post-list")' when the installed web.Context supports it. It excludes history restoration so Back gets a full page. Use 'r.IsHTMX()' and 'r.HTMXRedirect(path)' for full browser redirects after login or logout. Look for the shell styles in 'src/shell.css' or in 'layout.templ' on older starters.
 
 Default app frontend source lives under:
 

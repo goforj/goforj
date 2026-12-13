@@ -202,3 +202,32 @@ func writeSnapshotBenchmarkFile(b *testing.B, root string, relative string, cont
 		b.Fatalf("write %s: %v", relative, err)
 	}
 }
+
+// TestTemplInputs tracks Tailwind's external source glob without rebuilding for generated Go files or unrelated frontends.
+func TestTemplInputs(t *testing.T) {
+	root := t.TempDir()
+	asset := Asset{App: "app", Name: "frontend", Root: "cmd/app/frontend", Templ: true}
+	other := Asset{App: "admin", Name: "frontend", Root: "cmd/admin/frontend"}
+	for _, a := range []Asset{asset, other} {
+		writeSnapshotTestFile(t, root, filepath.Join(a.Root, "dist/app.css"), "styles")
+		if err := Record(root, a); err != nil {
+			t.Fatal(err)
+		}
+		requireSnapshotCurrent(t, root, a, true)
+	}
+	view := "internal/starterui/posts/list.templ"
+	for _, source := range []string{"text-sm", "text-2xl"} {
+		writeSnapshotTestFile(t, root, view, source)
+		requireSnapshotCurrent(t, root, asset, false)
+		requireSnapshotCurrent(t, root, other, true)
+		if err := Record(root, asset); err != nil {
+			t.Fatal(err)
+		}
+		writeSnapshotTestFile(t, root, "internal/starterui/posts/list_templ.go", source)
+		requireSnapshotCurrent(t, root, asset, true)
+	}
+	if err := os.Remove(filepath.Join(root, view)); err != nil {
+		t.Fatal(err)
+	}
+	requireSnapshotCurrent(t, root, asset, false)
+}
