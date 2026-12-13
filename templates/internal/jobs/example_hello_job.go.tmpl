@@ -2,54 +2,22 @@ package jobs
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"{{.GoModuleName}}/internal/resources/queues"
-	"goforj.dev/queue"
 	"time"
+
+	"goforj.dev/queue"
 )
 
-// ExampleHelloJob is a struct that represents a job for sending a hello message.
-type ExampleHelloJob struct {
-	queues *queues.Manager
-}
+// HelloJob sets a time limit for every greeting.
+var HelloJob = queue.Define[Hello]("hello").Timeout(3 * time.Minute)
 
-const ExampleHelloJobTypeName = "hello"
-
-// ExampleHelloJobPayload is the payload for the ExampleHelloJob.
-type ExampleHelloJobPayload struct {
+// Hello carries the name to greet.
+type Hello struct {
 	User string `json:"user"`
 }
 
-// NewExampleHelloJob creates a new ExampleHelloJob with the given queue manager.
-func NewExampleHelloJob(queues *queues.Manager) *ExampleHelloJob {
-	return &ExampleHelloJob{queues: queues}
-}
-
-// Queue enqueues a task with the given name.
-func (t *ExampleHelloJob) Queue(ctx context.Context, name string) error {
-	var p ExampleHelloJobPayload
-	p.User = name
-
-	payload, err := json.Marshal(p)
-	if err != nil {
-		return err
-	}
-	_, err = t.queues.Dispatch(ctx,
-		queue.NewJob(ExampleHelloJobTypeName).
-			Payload(payload).
-			OnQueue("default").
-			Timeout(3*time.Minute),
-	)
-	return err
-}
-
-// HandleTask processes queue payloads.
-func (t *ExampleHelloJob) HandleTask(_ context.Context, msg queue.Message) error {
-	var p ExampleHelloJobPayload
-	if err := msg.Bind(&p); err != nil {
-		return fmt.Errorf("json.Unmarshal failed: %w", err)
-	}
-	fmt.Printf("Hello %v!\n", p.User)
+// HandleHello prints the greeting in the worker process.
+func HandleHello(_ context.Context, payload Hello) error {
+	fmt.Printf("Hello %v!\n", payload.User)
 	return nil
 }

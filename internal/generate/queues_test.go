@@ -209,7 +209,7 @@ func TestGeneratedAccessors(t *testing.T) {
 			t.Errorf("shutdown critical workers: %v", err)
 		}
 	})
-	if _, err := mgr.Dispatch(context.Background(), queue.NewJob("jobs:critical").OnQueue("critical")); err != nil {
+	if err := queue.Define[string]("jobs:critical").OnQueue("critical").Enqueue(context.Background(), mgr, "test"); err != nil {
 		t.Fatalf("named Dispatch returned error: %v", err)
 	}
 	labels := mgr.inspects.Labels

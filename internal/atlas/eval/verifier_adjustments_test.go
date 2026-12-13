@@ -160,8 +160,8 @@ func TestPromotedScheduleAndEventContractsAcceptEquivalentPackageShapes(t *testi
 	}
 	write("internal/reports/daily_runner.go", `package reports
 type DailyTargetRepository interface { ListDailyReportTargets(any) ([]string, error) }
-type DailyRunner struct{ targets DailyTargetRepository; queue interface{ Queue(any, string) error } }
-func (runner DailyRunner) Run(ctx any) error { targets, _ := runner.targets.ListDailyReportTargets(ctx); for _, userID := range targets { _ = runner.queue.Queue(ctx, userID) }; return nil }
+type DailyRunner struct{ targets DailyTargetRepository; send func(any, Generate) error }
+func (runner DailyRunner) Run(ctx any) error { targets, _ := runner.targets.ListDailyReportTargets(ctx); for _, userID := range targets { _ = runner.send(ctx, Generate{UserID:userID}) }; return nil }
 type DailySchedule struct{ runner DailyRunner }
 func (schedule DailySchedule) Interval() (string, error) { return "reports:daily", nil }
 func (schedule DailySchedule) Handle(ctx any) error { return schedule.runner.Run(ctx) }
@@ -656,27 +656,13 @@ func TestScaffoldContractsAllowInternalVariations(t *testing.T) {
 
 import "context"
 
-type ReceiptJobPayload struct{ InvoiceID string }
+const ReceiptJob = "invoices:receipt"
+type Receipt struct{ InvoiceID string }
 type Service struct{}
-type Task struct{}
-type QueueManager struct{}
-type ReceiptJob struct{ service *Service; queues *QueueManager }
-
-func (task *Task) Bind(any) error { return nil }
-func (queues *QueueManager) Queue(string) *QueueManager { return queues }
-func (queues *QueueManager) Dispatch(context.Context, any) error { return nil }
-func (job *ReceiptJob) Queue(ctx context.Context, payload ReceiptJobPayload) error {
-	return job.queues.Queue("invoices:receipt").Dispatch(ctx, payload)
+func (s *Service) HandleReceipt(ctx context.Context, payload Receipt) error {
+	return s.reloadInvoice(ctx, payload)
 }
-func (job *ReceiptJob) HandleTask(ctx context.Context, task *Task) error {
-	return job.handleTask(ctx, task)
-}
-func (job *ReceiptJob) handleTask(ctx context.Context, task *Task) error {
-	var payload ReceiptJobPayload
-	if err := task.Bind(&payload); err != nil { return err }
-	return job.reloadInvoice(ctx, payload)
-}
-func (job *ReceiptJob) reloadInvoice(context.Context, ReceiptJobPayload) error { return nil }
+func (s *Service) reloadInvoice(context.Context, Receipt) error { return nil }
 `,
 		},
 		{
@@ -804,31 +790,21 @@ func TestModelRelationshipContractRejectsInvalidLocalKey(t *testing.T) {
 	}
 }
 
-// TestReportJobContractAllowsConsumerOwnedQueueInterface keeps the producer contract independent from the notification package's boundary.
-func TestReportJobContractAllowsConsumerOwnedQueueInterface(t *testing.T) {
+// TestReportJobContractAcceptsServiceMethod keeps the producer contract independent from the notification package's boundary.
+func TestReportJobContractAcceptsServiceMethod(t *testing.T) {
 	root := t.TempDir()
 	writeVerifierFile(t, root, "internal/reports/report.go", `package reports
 
 import "context"
 
-const GenerateJobTypeName = "reports:generate"
-type GeneratePayload struct{ UserID string }
-type Task struct{}
-type QueueManager struct{}
+const GenerateJob = "reports:generate"
+type Generate struct{ UserID string }
 type Repository struct{}
 type Service struct{ repository Repository }
-type GenerateJob struct{ queue QueueManager; service Service }
-func (*Task) Bind(any) error { return nil }
-func (QueueManager) Dispatch(context.Context, any) error { return nil }
 func (Repository) Find(context.Context, string) error { return nil }
 func (service Service) GenerateForUser(ctx context.Context, id string) error { return service.repository.Find(ctx, id) }
-func (job GenerateJob) HandleTask(ctx context.Context, task *Task) error {
-	var payload GeneratePayload
-	if err := task.Bind(&payload); err != nil { return err }
-	return job.service.GenerateForUser(ctx, payload.UserID)
-}
-func (job GenerateJob) Queue(ctx context.Context, id string) error {
-	return job.queue.Dispatch(ctx, GeneratePayload{UserID: id})
+func (service Service) HandleGenerate(ctx context.Context, payload Generate) error {
+	return service.GenerateForUser(ctx, payload.UserID)
 }
 `)
 	contract := promotedSourceContract(t, "dispatch-event-followup-job/v1", "typed-report-job")
@@ -845,31 +821,22 @@ func TestResilientJobContractRequiresAttemptAndTimeoutPolicy(t *testing.T) {
 
 import "context"
 
-const GenerateJobTypeName = "reports:generate"
-type GeneratePayload struct{ UserID string }
-type Task struct{}
+const GenerateJob = "reports:generate"
+type Generate struct{ UserID string }
 type Builder struct{}
-type QueueManager struct{}
+var job = Builder{}.Retry(3).Timeout(30)
 type Repository struct{}
 type Service struct{ repository Repository }
-type GenerateJob struct{ queue QueueManager; service Service }
-func (*Task) Bind(any) error { return nil }
 func (Builder) Retry(int) Builder { return Builder{} }
 func (Builder) Timeout(int) Builder { return Builder{} }
-func (QueueManager) Dispatch(context.Context, Builder) error { return nil }
 func (Repository) Find(context.Context, string) error { return nil }
 func (Service) Put(context.Context, string) error { return nil }
 func (service Service) GenerateForUser(ctx context.Context, id string) error {
 	if err := service.repository.Find(ctx, id); err != nil { return err }
 	return service.Put(ctx, "profile.json")
 }
-func (job GenerateJob) HandleTask(ctx context.Context, task *Task) error {
-	var payload GeneratePayload
-	if err := task.Bind(&payload); err != nil { return err }
-	return job.service.GenerateForUser(ctx, payload.UserID)
-}
-func (job GenerateJob) Queue(ctx context.Context, _ string) error {
-	return job.queue.Dispatch(ctx, Builder{}.Retry(3).Timeout(30))
+func (service Service) HandleGenerate(ctx context.Context, payload Generate) error {
+	return service.GenerateForUser(ctx, payload.UserID)
 }
 `)
 	contract := promotedSourceContract(t, "add-resilient-job/v1", "retry-safe-report-job")
@@ -894,42 +861,33 @@ func TestResilientJobContractAcceptsCurrentGeneratedNaming(t *testing.T) {
 
 import "context"
 
-const GenerateJobTypeName = "reports:generate"
+const GenerateJob = "reports:generate"
 type GenerateJobPayload struct{ UserID string }
-type Task struct{}
 type Builder struct{}
-type QueueManager struct{}
 type Repository struct{}
 type Service struct{ repository Repository }
-type GenerateJob struct{ queue QueueManager; service Service }
-func (*Task) Bind(any) error { return nil }
 func (Builder) Retry(int) Builder { return Builder{} }
 func (Builder) Timeout(int) Builder { return Builder{} }
-func (QueueManager) Dispatch(context.Context, Builder) error { return nil }
 func (Repository) Find(context.Context, string) error { return nil }
 func (Service) Put(context.Context, string) error { return nil }
 func (service Service) Generate(ctx context.Context, id string) error {
 	if err := service.repository.Find(ctx, id); err != nil { return err }
 	return service.Put(ctx, "report.json")
 }
-func (job GenerateJob) HandleTask(ctx context.Context, task *Task) error {
-	var payload GenerateJobPayload
-	if err := task.Bind(&payload); err != nil { return err }
-	return job.service.Generate(ctx, payload.UserID)
+func (service Service) HandleGenerate(ctx context.Context, payload GenerateJobPayload) error {
+	return service.Generate(ctx, payload.UserID)
 }
 func newGenerateQueueJob() Builder { return Builder{}.Retry(3).Timeout(30) }
-func (job GenerateJob) Dispatch(ctx context.Context, _ string) error {
-	return job.queue.Dispatch(ctx, newGenerateQueueJob())
-}
 `)
 	writeVerifierFile(t, root, "internal/notifications/service.go", `package notifications
 
 import "context"
 
-type ReportGenerator interface { Dispatch(context.Context, string) error }
+type Generate struct{ UserID string }
+type ReportGenerator func(context.Context, Generate) error
 type Service struct{ reports ReportGenerator }
 func (service Service) HandleUserCreated(ctx context.Context, userID string) error {
-	return service.reports.Dispatch(ctx, userID)
+	return service.reports(ctx, Generate{UserID: userID})
 }
 `)
 

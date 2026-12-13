@@ -33,6 +33,7 @@ import (
 	"{{.GoModuleName}}/internal/inspects"
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/jobs"
+	"goforj.dev/queue"
 {{- end }}
 {{- if .Components.Notification }}
 	"{{.GoModuleName}}/internal/resources/notifications"
@@ -97,6 +98,7 @@ var managerSet = wire.NewSet(
 {{- end }}
 {{- if .Components.Jobs }}
 	provideQueueManager,
+	wire.Bind(new(queue.Dispatcher), new(*queues.Manager)),
 {{- end }}
 )
 

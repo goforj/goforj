@@ -4,7 +4,10 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,9 +21,9 @@ import (
 
 // JobCmd generates a job type and wires it into the app.
 type JobCmd struct {
-	Name          string `arg:"" help:"Name of the job (e.g. ExampleHello)"`
+	Name          string `arg:"" help:"Name of the job (e.g. SendInvoice)"`
 	OutputDir     string `short:"d" help:"Directory to write the job file to. Grouped names default to their owning package path." default:"./internal/jobs"`
-	Queue         string `name:"queue" short:"q" help:"Queue name used by the generated dispatch helper" default:"default"`
+	Queue         string `name:"queue" short:"q" help:"Queue name used by the job definition" default:"default"`
 	Remove        bool   `help:"Remove the generated job file and wiring instead of creating it."`
 	DryRun        bool   `name:"dry-run" help:"Preview remove changes without writing files."`
 	Open          bool   `short:"o" help:"Open the generated job in your editor."`
@@ -56,7 +59,7 @@ func (c *JobCmd) Run() error {
 		return err
 	}
 
-	if err := c.injectIntoWireFile(target.structName); err != nil {
+	if err := c.updateJobWiring(target.structName); err != nil {
 		return err
 	}
 
@@ -127,10 +130,16 @@ func generatedJobTypeName(rawName string, structName string) string {
 
 // remove deletes the job and its App registration together so deleted types cannot remain wired.
 func (c *JobCmd) remove(target jobTarget) error {
+	// A missing file can share a name with a live job in another file, such as HelloJob.
+	if _, err := os.Stat(target.outputPath); os.IsNotExist(err) {
+		if err := checkJobNames(target.outputPath, strings.TrimSuffix(target.structName, "Job")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
 	if err := maker.RemoveGeneratedFile(target.outputPath, c.DryRun); err != nil {
 		return err
 	}
-	return c.removeFromWireFile(target.structName)
+	return c.updateJobWiring(target.structName)
 }
 
 // jobTmpl contains the generated job implementation template.
@@ -147,17 +156,11 @@ func (c *JobCmd) writeJobFile(structName, taskName, outputPath string) error {
 		return err
 	}
 
-	moduleName, err := getGoModuleName()
-	if err != nil {
-		return err
-	}
-
 	var buf bytes.Buffer
 	tmpl := template.Must(template.New("job").Parse(string(jobTmpl)))
-	err = tmpl.Execute(&buf, map[string]string{
+	err := tmpl.Execute(&buf, map[string]string{
 		"PackageName": generatedPackageName(c.OutputDir, "jobs"),
-		"ModulePath":  moduleName,
-		"StructName":  structName,
+		"Name":        strings.TrimSuffix(structName, "Job"),
 		"TaskName":    taskName,
 		"QueueName":   c.queueName(),
 	})
@@ -170,6 +173,17 @@ func (c *JobCmd) writeJobFile(structName, taskName, outputPath string) error {
 		return fmt.Errorf("gofmt error: %w", err)
 	}
 
+	if err := checkJobNames(outputPath, strings.TrimSuffix(structName, "Job")); err != nil {
+		return err
+	}
+	if existing, err := os.ReadFile(outputPath); err == nil {
+		if bytes.Equal(existing, formatted) {
+			return nil
+		}
+		return fmt.Errorf("%s already exists, edit it directly or choose a different job name", outputPath)
+	} else if !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.WriteFile(outputPath, formatted, 0644); err != nil {
 		return err
 	}
@@ -178,104 +192,102 @@ func (c *JobCmd) writeJobFile(structName, taskName, outputPath string) error {
 	return nil
 }
 
-// injectIntoWireFile makes the generated job both constructible and reachable from App assembly.
-func (c *JobCmd) injectIntoWireFile(structName string) error {
-	injectPath := maker.ActiveAppWireFile("inject_jobs_app.go", "./wire/inject_jobs_app.go")
-
-	moduleName, err := getGoModuleName()
+// checkJobNames protects package declarations while allowing methods such as Service.SendInvoice.
+func checkJobNames(path, action string) error {
+	dir := filepath.Dir(path)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return err
 	}
-
-	pkgName := generatedPackageName(c.OutputDir, "jobs")
-	pkgRef := generatedPackageRef(c.OutputDir, "jobs")
-	relPath := strings.TrimPrefix(filepath.ToSlash(c.OutputDir), "./")
-	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
-	constructor := fmt.Sprintf("%s.New%s", pkgRef, structName)
-	constructorLine := fmt.Sprintf("\t%s,", constructor)
-	paramName := str.Of(pkgRef).Camel().String() + structName
-	typeRef := fmt.Sprintf("%s.%s", pkgRef, structName)
-	paramLine := fmt.Sprintf("\t%s *%s,", paramName, typeRef)
-	handlerLine := fmt.Sprintf("\tqueueManager.Register(%s.%sTypeName, %s.HandleTask)", pkgRef, structName, paramName)
-
-	data, err := os.ReadFile(injectPath)
-	if err != nil {
-		return fmt.Errorf("reading inject_jobs_app.go: %w", err)
-	}
-	lines := strings.Split(string(data), "\n")
-
-	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(pkgName, pkgRef))
-
-	lines = insertIntoCallBlock(lines, "var appJobSet = wire.NewSet(", constructorLine)
-	if !containsLine(lines, paramLine) {
-		lines = insertIntoFuncParams(lines, "registerJobHandlers", paramLine)
-		if !containsLine(lines, paramLine) {
-			return fmt.Errorf("inject_jobs_app.go has no writable registerJobHandlers parameter boundary")
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || name == filepath.Base(path) || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		source := filepath.Join(dir, name)
+		file, err := parser.ParseFile(token.NewFileSet(), source, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		for _, decl := range file.Decls {
+			var names []*ast.Ident
+			switch d := decl.(type) {
+			case *ast.FuncDecl:
+				if d.Recv == nil {
+					names = append(names, d.Name)
+				}
+			case *ast.GenDecl:
+				for _, spec := range d.Specs {
+					switch v := spec.(type) {
+					case *ast.TypeSpec:
+						names = append(names, v.Name)
+					case *ast.ValueSpec:
+						names = append(names, v.Names...)
+					}
+				}
+			}
+			for _, id := range names {
+				switch id.Name {
+				case action, action + "Job", "Handle" + action:
+					return fmt.Errorf("%s already declares %s, choose a different job name", source, id.Name)
+				}
+			}
 		}
 	}
-	if !containsLine(lines, handlerLine) {
-		var inserted bool
-		lines, inserted = insertJobHandlerRegistration(lines, handlerLine)
-		if !inserted {
-			return fmt.Errorf("inject_jobs_app.go is missing the registerJobHandlers boundary")
-		}
-	}
-
-	formatted, err := format.Source([]byte(strings.Join(lines, "\n")))
-	if err != nil {
-		return fmt.Errorf("gofmt error: %w", err)
-	}
-	if err := os.WriteFile(injectPath, formatted, 0644); err != nil {
-		return fmt.Errorf("writing inject_jobs_app.go: %w", err)
-	}
-
-	console.Successf("injected into %s: %s", injectPath, constructor)
-
 	return nil
 }
 
-// removeFromWireFile removes constructor and handler registration as one App-owned unit.
-func (c *JobCmd) removeFromWireFile(structName string) error {
+// updateJobWiring keeps each standalone handler in its owning App without adding a Wire provider.
+func (c *JobCmd) updateJobWiring(structName string) error {
 	injectPath := maker.ActiveAppWireFile("inject_jobs_app.go", "./wire/inject_jobs_app.go")
-
 	moduleName, err := getGoModuleName()
 	if err != nil {
 		return err
 	}
-
 	pkgRef := generatedPackageRef(c.OutputDir, "jobs")
-	relPath := strings.TrimPrefix(filepath.ToSlash(c.OutputDir), "./")
-	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
-	constructor := fmt.Sprintf("%s.New%s", pkgRef, structName)
-	constructorLine := fmt.Sprintf("\t%s,", constructor)
-	paramName := str.Of(pkgRef).Camel().String() + structName
-	typeRef := fmt.Sprintf("%s.%s", pkgRef, structName)
-	paramLine := fmt.Sprintf("\t%s *%s,", paramName, typeRef)
-	handlerLine := fmt.Sprintf("\tqueueManager.Register(%s.%sTypeName, %s.HandleTask)", pkgRef, structName, paramName)
-
+	importPath := moduleName + "/" + strings.TrimPrefix(filepath.ToSlash(c.OutputDir), "./")
+	name := strings.TrimSuffix(structName, "Job")
+	handler := fmt.Sprintf("\t%s.%s.Register(queueManager, %s.Handle%s)", pkgRef, structName, pkgRef, name)
 	lines, _, err := readGeneratorGoFile(injectPath)
 	if err != nil {
 		return fmt.Errorf("reading inject_jobs_app.go: %w", err)
 	}
 	original := append([]string{}, lines...)
-	lines, removedConstructor := removeExactLine(lines, constructorLine)
-	lines, removedParam := removeExactLine(lines, paramLine)
-	lines, removedHandler := removeExactLine(lines, handlerLine)
-	removed := removedConstructor || removedParam || removedHandler
-	lines = removeGoImportIfUnused(lines, importPath, pkgRef+".")
-
-	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.DryRun)
+	// Only remove an old provider when its generated registration is present.
+	param := str.Of(pkgRef).Camel().String() + structName
+	legacy := fmt.Sprintf("queueManager.Register(%s.%sTypeName, %s.HandleTask)", pkgRef, structName, param)
+	if containsLine(lines, legacy) {
+		lines, _ = removeExactLine(lines, legacy)
+		lines, _ = removeExactLine(lines, pkgRef+".New"+structName+",")
+		lines, _ = removeExactLine(lines, param+" *"+pkgRef+"."+structName+",")
+	}
+	if c.Remove {
+		lines, _ = removeExactLine(lines, handler)
+		lines = removeGoImportIfUnused(lines, importPath, pkgRef+".")
+	} else {
+		pkgName := generatedPackageName(c.OutputDir, "jobs")
+		lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(pkgName, pkgRef))
+		if !containsLine(lines, handler) {
+			var inserted bool
+			lines, inserted = insertJobHandlerRegistration(lines, handler)
+			if !inserted {
+				return fmt.Errorf("inject_jobs_app.go is missing the registerJobHandlers boundary")
+			}
+		}
+	}
+	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.Remove && c.DryRun)
 	if err != nil {
 		return err
 	}
-	if removed {
-		if c.DryRun {
-			console.Infof("Would remove %s from %s", strings.TrimSpace(constructorLine), injectPath)
+	if changed {
+		if c.Remove && c.DryRun {
+			console.Infof("Would update %s for %s.%s", injectPath, pkgRef, structName)
 		} else {
-			console.Successf("Removed %s from %s", strings.TrimSpace(constructorLine), injectPath)
+			console.Successf("Updated %s for %s.%s", injectPath, pkgRef, structName)
 		}
-	} else if !changed {
-		console.Infof("No matching job wiring found in %s", injectPath)
 	}
 	return nil
 }
@@ -296,7 +308,7 @@ func ensureJobSuffix(name string) string {
 	if clean.IsBlank() {
 		return "ExampleJob"
 	}
-	if clean.HasSuffix("Job") {
+	if clean.HasSuffix("Job") && clean.String() != "Job" {
 		return clean.String()
 	}
 	return clean.String() + "Job"
@@ -307,7 +319,7 @@ func isDefaultJobOutputDir(outputDir string) bool {
 	return filepath.Clean(outputDir) == filepath.Clean(defaultJobOutputDir)
 }
 
-// queueName returns the queue name stamped into generated dispatch helpers.
+// queueName selects the routing default for the generated definition.
 func (c *JobCmd) queueName() string {
 	queueName := str.Of(c.Queue).TrimSpace()
 	if queueName.IsBlank() {

@@ -150,6 +150,7 @@ func (p *ProjectRenderer) cleanupLegacyGeneratedFiles() error {
 					if err != nil {
 						return fmt.Errorf("migrate %s: %w", path, err)
 					}
+					updated = syncStockJobHandlers(updated, p.config.GoModuleName, components)
 				case "inject_repositories_app.go":
 					updated = syncDemoAppRepositoryInjector(updated, p.config.GoModuleName, components)
 				case "inject_services_app.go":

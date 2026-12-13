@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"testing"
 	"time"
 
 	"goforj.dev/console"
@@ -244,6 +245,11 @@ func (execution scenarioExecution) runChecks(commands []ScenarioCommand, label s
 // writeScenarioProjectConfig relies on the canonical component sequence so intentionally absent primitives stay disabled.
 func writeScenarioProjectConfig(root string, spec ScenarioSpec) error {
 	config := scenarioProjectConfig(spec)
+	// Calibration runs the App's make commands from the framework under test.
+	// Keep live evaluations and published scenarios on their pinned module.
+	if testing.Testing() {
+		return testkit.WriteProjectConfig(filepath.Join(root, ".goforj.yml"), config)
+	}
 	body, err := yaml.Marshal(config)
 	if err != nil {
 		return err
