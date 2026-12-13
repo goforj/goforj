@@ -14,6 +14,7 @@ import (
 	_ "github.com/goforj/wire"
 	_ "github.com/golang-jwt/jwt/v5"
 	_ "github.com/gorilla/websocket"
+	_ "github.com/imroc/req/v3"
 	_ "github.com/joho/godotenv"
 	_ "github.com/klauspost/compress/zstd"
 	_ "github.com/rs/zerolog"

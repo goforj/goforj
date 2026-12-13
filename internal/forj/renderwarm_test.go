@@ -55,7 +55,7 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 	}
 	for _, want := range []string{
 		"goforj.dev/console v0.7.0",
-		"goforj.dev/httpclient v0.4.0",
+		"goforj.dev/httpclient v0.5.0",
 		"goforj.dev/str/v3 v3.1.0",
 		"github.com/klauspost/compress v1.20.5",
 		"github.com/labstack/echo/v5 v5.4.7",

@@ -791,13 +791,9 @@ func newRenderedAuthHTTPClient(t *testing.T, baseURL string) *renderedAuthHTTPCl
 		t.Fatalf("cookie jar: %v", err)
 	}
 	return &renderedAuthHTTPClient{
-		t: t,
-		client: httpclient.New(
-			httpclient.BaseURL(baseURL),
-			httpclient.CookieJar(jar),
-			httpclient.Timeout(2*time.Second),
-		),
-		jar: jar,
+		t:      t,
+		client: httpclient.New().BaseURL(baseURL).CookieJar(jar).Timeout(2 * time.Second),
+		jar:    jar,
 	}
 }
 
@@ -994,11 +990,11 @@ func (c *renderedAuthHTTPClient) assertStatus(method, path string, body any, wan
 func (c *renderedAuthHTTPClient) do(method, path string, body any) (*http.Response, string) {
 	c.t.Helper()
 
-	var options []httpclient.Option
+	client := c.client
 	if body != nil {
-		options = append(options, httpclient.Body(body))
+		client = client.Body(body)
 	}
-	resp, err := c.client.Send(c.t.Context(), method, path, options...)
+	resp, err := client.Send(c.t.Context(), method, path)
 	if err != nil {
 		c.t.Fatalf("%s %s failed: %v", method, path, err)
 	}

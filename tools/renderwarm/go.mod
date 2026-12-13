@@ -16,6 +16,7 @@ require (
 	github.com/goforj/wire v1.4.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
+	github.com/imroc/req/v3 v3.61.0
 	github.com/joho/godotenv v1.5.1
 	github.com/klauspost/compress v1.20.5
 	github.com/rs/zerolog v1.35.1
@@ -42,7 +43,7 @@ require (
 	goforj.dev/events v0.4.1
 	goforj.dev/events/eventscore v0.4.1
 	goforj.dev/feature v0.3.0
-	goforj.dev/httpclient v0.4.0
+	goforj.dev/httpclient v0.5.0
 	goforj.dev/mail v0.4.0
 	goforj.dev/metrics v0.3.0
 	goforj.dev/notification v0.2.0
@@ -126,7 +127,6 @@ require (
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-openapi/jsonpointer v1.0.0 // indirect
 	github.com/go-sql-driver/mysql v1.11.0 // indirect
-	github.com/goforj/godump v1.10.0 // indirect
 	github.com/gofrs/flock v0.12.1 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect
@@ -134,7 +134,6 @@ require (
 	github.com/gorilla/mux v1.8.0 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 // indirect
 	github.com/icholy/digest v1.2.0 // indirect
-	github.com/imroc/req/v3 v3.61.0 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
 	github.com/jackc/pgx/v5 v5.13.0 // indirect

@@ -299,3 +299,34 @@ func assertQueueEnvNotContains(t *testing.T, path string, snippets []string) {
 		}
 	}
 }
+
+// TestQueueReplay preserves the file identity on a no-op and rejects a stale update.
+func TestQueueReplay(t *testing.T) {
+	t.Chdir(t.TempDir())
+	cmd := &QueueCmd{Name: "posts", Workers: 2}
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(".env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := checkPreview(t, cmd, &cmd.DryRun, &cmd.Diff); !strings.Contains(out, "Already current") {
+		t.Fatal(out)
+	}
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if after, err := os.Stat(".env"); err != nil || !os.SameFile(before, after) {
+		t.Fatalf("repeat replaced .env: %v", err)
+	}
+	edit, _, err := planEnvSection(".env", queueEnvSectionHeader, queueNamedInsertAfter, []EnvWrite{{Key: "QUEUE_POSTS_WORKERS", Value: "3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const custom = "QUEUE_POSTS_WORKERS=4\n"
+	writeQueueEnv(t, ".env", custom)
+	if err := replaceState(edit.path, edit.before, edit.after); err == nil || readQueueEnv(t, ".env") != custom {
+		t.Fatalf("stale write: %v", err)
+	}
+}

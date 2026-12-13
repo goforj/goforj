@@ -20,15 +20,15 @@ var commandMetadataPattern = regexp.MustCompile(`\b(name|aliases):"([^"]+)"`)
 type CommandNameOwners func() map[string]string
 
 // validateCommandNameAvailable rejects names already owned by the CLI or a Project command.
-func (c *CommandCmd) validateCommandNameAvailable(name string) error {
+func (c *CommandCmd) validateCommandNameAvailable(target commandTarget) error {
 	owners := map[string]string{}
 	reserved := c.ReservedCommandNames
 	if reserved == nil {
 		reserved = delegatedNativeCommandNames
 	}
 	mergeCommandNameOwnerFunc(owners, reserved)
-	mergeCommandNameOwners(owners, discoverProjectCommandNames("."))
-	return validateCommandNameAvailable(name, owners)
+	mergeCommandNameOwners(owners, discoverProjectCommandNames(".", target.outputPath))
+	return validateCommandNameAvailable(target.commandName, owners)
 }
 
 // validateCommandNameAvailable rejects names already owned by the CLI or a Project command.
@@ -74,7 +74,7 @@ func delegatedNativeCommandNames() map[string]string {
 }
 
 // discoverProjectCommandNames finds commands that would collide with newly generated App commands.
-func discoverProjectCommandNames(root string) map[string]string {
+func discoverProjectCommandNames(root, destination string) map[string]string {
 	owners := map[string]string{"make:command": "GoForj maker", "make:migration": "GoForj maker"}
 	if config, err := project.LoadProjectConfigAt(root); err == nil {
 		components := project.ProjectComponents(config)
@@ -93,13 +93,13 @@ func discoverProjectCommandNames(root string) map[string]string {
 		filepath.Join(root, "internal"),
 		filepath.Join(root, "migrations"),
 	} {
-		discoverCommandNamesInDir(dir, owners)
+		discoverCommandNamesInDir(dir, destination, owners)
 	}
 	return owners
 }
 
 // discoverCommandNamesInDir collects names and aliases already declared in Project source.
-func discoverCommandNamesInDir(dir string, owners map[string]string) {
+func discoverCommandNamesInDir(dir, destination string, owners map[string]string) {
 	_ = filepath.WalkDir(dir, func(path string, entry os.DirEntry, err error) error {
 		if err != nil || entry == nil {
 			return nil
@@ -111,6 +111,10 @@ func discoverCommandNamesInDir(dir string, owners map[string]string) {
 			default:
 				return nil
 			}
+		}
+		// The source planner separately verifies that this exact file matches the scaffold.
+		if path == filepath.Clean(destination) {
+			return nil
 		}
 		if !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
 			return nil

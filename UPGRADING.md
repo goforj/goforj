@@ -31,6 +31,16 @@ Handlers that accept `web.Context` keep working. If the Project implements that 
 
 The templ starter keeps existing dashboard, controller and frontend files when `forj render` finds the App's frontend package.json. Keep Project customizations. To adopt the fragment helper, use `r.IsHTMXTarget("post-list")` inside the same session check as the full page. Preserve the response's `Vary` headers. Check a direct GET, a matching fragment request and Back navigation after filtering posts.
 
+## v0.50.0
+
+### HTTP client
+
+GoForj now selects [httpclient v0.5.0](https://github.com/goforj/httpclient/releases/tag/v0.5.0). Run `forj render` to update the stock health command. The monitoring demo uses `req` directly for its Chrome profile and HTTP/1 fallback. Projects without those demo checks no longer need that transport for health probes.
+
+If your Project imports `goforj.dev/httpclient`, migrate custom callers and tests in the same change. Chain settings on the client, for example `httpclient.New().BaseURL(baseURL).Timeout(timeout)`. Keep request-specific settings local with `request := client.Bearer(token)`, then call `request.Send(ctx, method, path)`. The old option arguments no longer compile. Check custom templates and any local copies of the health command or monitoring service.
+
+Review [redirect, tracing, and transport changes](https://github.com/goforj/httpclient/blob/v0.5.0/docs/migration/from-v0.4.md). The default client follows same-origin redirects only. Replace `HTTP_TRACE` with explicit tracing or dumps where needed. Run `go mod tidy`, `go test ./...`, and `forj build` after migrating.
+
 ## v0.49.0
 
 ### SQLite driver

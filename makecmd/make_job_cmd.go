@@ -24,7 +24,8 @@ type JobCmd struct {
 	OutputDir     string `short:"d" help:"Directory to write the job file to. Grouped names default to their owning package path." default:"./internal/jobs"`
 	Queue         string `name:"queue" short:"q" help:"Queue name used by the job definition" default:"default"`
 	Remove        bool   `help:"Remove the generated job file and wiring instead of creating it."`
-	DryRun        bool   `name:"dry-run" help:"Preview remove changes without writing files."`
+	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
+	Diff          bool   `help:"Preview creation with source changes without writing files."`
 	Open          bool   `short:"o" help:"Open the generated job in your editor."`
 	NoOpen        bool   `name:"no-open" help:"Do not open the generated job, even when FORJ_MAKE_OPEN would."`
 	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
@@ -46,8 +47,9 @@ func (*JobCmd) Signature() string {
 
 // Run generates the job file and updates job wiring.
 func (c *JobCmd) Run() error {
-	if c.DryRun && !c.Remove {
-		return errCreateDryRun
+	var plan makerPlan
+	if c.Diff && c.Remove {
+		return fmt.Errorf("--diff is only supported for creation")
 	}
 	target := c.target()
 	if c.Remove {
@@ -57,13 +59,19 @@ func (c *JobCmd) Run() error {
 		return err
 	}
 
-	created, err := c.writeJobFile(target.structName, target.taskName, target.outputPath)
+	created, err := c.writeJobFile(&plan, target.structName, target.taskName, target.outputPath)
 	if err != nil {
 		return err
 	}
 
-	wiring, err := c.updateJobWiring(target.structName)
+	wiring, err := c.updateJobWiring(&plan, target.structName)
 	if err != nil {
+		return err
+	}
+	if c.DryRun || c.Diff {
+		return plan.preview("Job · "+c.Name, c.Diff)
+	}
+	if err := plan.apply(); err != nil {
 		return err
 	}
 	if created || wiring != "" {
@@ -151,11 +159,12 @@ func (c *JobCmd) remove(target jobTarget) error {
 			return err
 		}
 	}
-	if err := maker.RemoveGeneratedFile(target.outputPath, c.DryRun); err != nil {
+
+	var plan makerPlan
+	if _, err := c.updateJobWiring(&plan, target.structName); err != nil {
 		return err
 	}
-	_, err := c.updateJobWiring(target.structName)
-	return err
+	return plan.finishRemoval(target.outputPath, c.DryRun)
 }
 
 // jobTmpl contains the generated job implementation template.
@@ -164,11 +173,8 @@ func (c *JobCmd) remove(target jobTarget) error {
 var jobTmpl []byte
 
 // writeJobFile renders the job implementation into the jobs package.
-func (c *JobCmd) writeJobFile(structName, taskName, outputPath string) (bool, error) {
+func (c *JobCmd) writeJobFile(plan *makerPlan, structName, taskName, outputPath string) (bool, error) {
 	if err := maker.ValidateBehaviorDestination(filepath.Dir(outputPath)); err != nil {
-		return false, err
-	}
-	if err := os.MkdirAll(filepath.Dir(outputPath), os.ModePerm); err != nil {
 		return false, err
 	}
 
@@ -187,13 +193,16 @@ func (c *JobCmd) writeJobFile(structName, taskName, outputPath string) (bool, er
 	if err := checkJobNames(outputPath, strings.TrimSuffix(structName, "Job")); err != nil {
 		return false, err
 	}
-	return createMakerSource("Job", outputPath, buf.Bytes())
+	return plan.createSource("Job", outputPath, buf.Bytes())
 }
 
 // checkJobNames protects package declarations while allowing methods such as Service.SendInvoice.
 func checkJobNames(path, action string) error {
 	dir := filepath.Dir(path)
 	entries, err := os.ReadDir(dir)
+	if os.IsNotExist(err) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -239,7 +248,7 @@ func checkJobNames(path, action string) error {
 }
 
 // updateJobWiring keeps each standalone handler in its owning App without adding a Wire provider.
-func (c *JobCmd) updateJobWiring(structName string) (string, error) {
+func (c *JobCmd) updateJobWiring(plan *makerPlan, structName string) (string, error) {
 	injectPath := maker.ActiveAppWireFile("inject_jobs_app.go", "./wire/inject_jobs_app.go")
 	moduleName, err := getGoModuleName()
 	if err != nil {
@@ -249,11 +258,11 @@ func (c *JobCmd) updateJobWiring(structName string) (string, error) {
 	importPath := moduleName + "/" + strings.TrimPrefix(filepath.ToSlash(c.OutputDir), "./")
 	name := strings.TrimSuffix(structName, "Job")
 	handler := fmt.Sprintf("\t%s.%s.Register(queueManager, %s.Handle%s)", pkgRef, structName, pkgRef, name)
-	lines, _, err := readGeneratorGoFile(injectPath)
+	lines, _, err := plan.readLines(injectPath)
 	if err != nil {
 		return "", fmt.Errorf("reading inject_jobs_app.go: %w", err)
 	}
-	original := append([]string{}, lines...)
+
 	// Only remove an old provider when its generated registration is present.
 	param := str.Of(pkgRef).Camel().String() + structName
 	legacy := fmt.Sprintf("queueManager.Register(%s.%sTypeName, %s.HandleTask)", pkgRef, structName, param)
@@ -264,7 +273,7 @@ func (c *JobCmd) updateJobWiring(structName string) (string, error) {
 	}
 	if c.Remove {
 		lines, _ = removeExactLine(lines, handler)
-		lines = removeGoImportIfUnused(lines, importPath, pkgRef+".")
+		lines = removeGoImportIfUnused(lines, importPath)
 	} else {
 		pkgName := generatedPackageName(c.OutputDir, "jobs")
 		lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(pkgName, pkgRef))
@@ -276,21 +285,17 @@ func (c *JobCmd) updateJobWiring(structName string) (string, error) {
 			}
 		}
 	}
-	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.Remove && c.DryRun)
-	if err != nil {
-		return "", err
-	}
-	if changed && !c.Remove {
-		return injectPath, nil
-	}
-	if changed {
-		if c.Remove && c.DryRun {
-			console.Infof("Would update %s for %s.%s", injectPath, pkgRef, structName)
-		} else {
-			console.Successf("Updated %s for %s.%s", injectPath, pkgRef, structName)
+	if !c.Remove {
+		before := len(plan.edits)
+		if err := plan.goLines(injectPath, lines, handler); err != nil {
+			return "", err
 		}
+		if len(plan.edits) > before {
+			return injectPath, nil
+		}
+		return "", nil
 	}
-	return "", nil
+	return "", plan.goLines(injectPath, lines)
 }
 
 // insertJobHandlerRegistration preserves one stable generator seam without rewriting framework-owned worker code.

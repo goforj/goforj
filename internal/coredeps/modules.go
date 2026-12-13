@@ -16,6 +16,7 @@ const FrameworkModuleMinimum = "v0.47.1"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
+	"github.com/imroc/req/v3":                                         "v3.61.0",
 	"github.com/fsnotify/fsnotify":                                    "v1.10.1",
 	"goforj.dev/feature":                                              "v0.3.0",
 	"goforj.dev/search":                                               "v0.3.0",
@@ -63,7 +64,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/events/eventstest":                                    "v0.4.1",
 	"github.com/goforj/execx":                                         "v1.2.2",
 	"goforj.dev/godump":                                               "v1.11.0",
-	"goforj.dev/httpclient":                                           "v0.4.0",
+	"goforj.dev/httpclient":                                           "v0.5.0",
 	"goforj.dev/notification":                                         "v0.2.0",
 	"goforj.dev/mail":                                                 "v0.4.0",
 	"goforj.dev/mail/mailses":                                         "v0.4.0",
@@ -313,6 +314,9 @@ func SyncCoreLibraries(components project.Components) []string {
 	}
 	if components.HasDatabase() || components.DemoApp {
 		modules = append(modules, databaseRendererSyncModules...)
+	}
+	if components.DemoApp && components.Jobs && components.HasDatabase() {
+		modules = append(modules, "github.com/imroc/req/v3")
 	}
 	if components.Jobs {
 		modules = append(modules, jobsRendererSyncModules...)

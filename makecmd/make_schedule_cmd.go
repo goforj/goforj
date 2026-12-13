@@ -4,7 +4,6 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"go/format"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,7 +11,6 @@ import (
 	"text/template"
 	"time"
 
-	"goforj.dev/console"
 	"goforj.dev/str/v3"
 
 	"goforj.dev/makecmd/internal/maker"
@@ -24,7 +22,8 @@ type ScheduleCmd struct {
 	OutputDir     string `short:"d" help:"Directory to write the schedule file to. Grouped names default to their owning package path." default:"./internal/schedules"`
 	Every         string `name:"every" help:"Run interval as a Go duration. Defaults to a valid starter interval." default:"1h"`
 	Remove        bool   `help:"Remove the generated schedule file and wiring instead of creating it."`
-	DryRun        bool   `name:"dry-run" help:"Preview remove changes without writing files."`
+	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
+	Diff          bool   `help:"Preview creation with source changes without writing files."`
 	Open          bool   `short:"o" help:"Open the generated schedule in your editor."`
 	NoOpen        bool   `name:"no-open" help:"Do not open the generated schedule, even when FORJ_MAKE_OPEN would."`
 	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
@@ -53,8 +52,9 @@ func (*ScheduleCmd) Help() string {
 
 // Run generates the schedule file and updates scheduler wiring.
 func (c *ScheduleCmd) Run() error {
-	if c.DryRun && !c.Remove {
-		return errCreateDryRun
+	var plan makerPlan
+	if c.Diff && c.Remove {
+		return fmt.Errorf("--diff is only supported for creation")
 	}
 	target, err := c.target()
 	if err != nil {
@@ -67,13 +67,20 @@ func (c *ScheduleCmd) Run() error {
 		return err
 	}
 
-	if err := c.writeScheduleFile(target.structName, target.scheduleName, target.interval, target.outputPath); err != nil {
+	if err := c.writeScheduleFile(&plan, target.structName, target.scheduleName, target.interval, target.outputPath); err != nil {
 		return err
 	}
-	if err := c.injectIntoWireFile(target.structName); err != nil {
+	if err := c.injectIntoWireFile(&plan, target.structName); err != nil {
 		return err
 	}
 
+	if c.DryRun || c.Diff {
+		return plan.preview("Schedule · "+c.Name, c.Diff)
+	}
+	if err := plan.apply(); err != nil {
+		return err
+	}
+	printMakerResult("Registered", "Schedule "+c.Name, makerDetail("File", target.outputPath))
 	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          target.outputPath,
 		Line:          1,
@@ -132,10 +139,11 @@ func (c *ScheduleCmd) target() (scheduleTarget, error) {
 
 // remove deletes the generated artifact and its conventional registration when requested.
 func (c *ScheduleCmd) remove(target scheduleTarget) error {
-	if err := maker.RemoveGeneratedFile(target.outputPath, c.DryRun); err != nil {
+	var plan makerPlan
+	if err := c.removeFromWireFile(&plan, target.structName); err != nil {
 		return err
 	}
-	return c.removeFromWireFile(target.structName)
+	return plan.finishRemoval(target.outputPath, c.DryRun)
 }
 
 // scheduleTmpl contains the generated schedule implementation template.
@@ -144,11 +152,8 @@ func (c *ScheduleCmd) remove(target scheduleTarget) error {
 var scheduleTmpl []byte
 
 // writeScheduleFile renders the schedule implementation.
-func (c *ScheduleCmd) writeScheduleFile(structName, scheduleName, interval, outputPath string) error {
+func (c *ScheduleCmd) writeScheduleFile(plan *makerPlan, structName, scheduleName, interval, outputPath string) error {
 	if err := maker.ValidateBehaviorDestination(filepath.Dir(outputPath)); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(outputPath), os.ModePerm); err != nil {
 		return err
 	}
 
@@ -163,24 +168,15 @@ func (c *ScheduleCmd) writeScheduleFile(structName, scheduleName, interval, outp
 		return err
 	}
 
-	created, err := createMakerSource("Schedule", outputPath, buf.Bytes())
-	if err != nil {
-		return err
-	}
-	if !created {
-		console.Infof("Schedule already current in %s", outputPath)
-		return nil
-	}
-
-	console.Successf("generated schedule %s", outputPath)
-	return nil
+	_, err := plan.createSource("Schedule", outputPath, buf.Bytes())
+	return err
 }
 
 // injectIntoWireFile adds the generated schedule to the app schedule collection.
-func (c *ScheduleCmd) injectIntoWireFile(structName string) error {
+func (c *ScheduleCmd) injectIntoWireFile(plan *makerPlan, structName string) error {
 	injectPath := maker.ActiveAppWireFile("inject_schedules_app.go", "./wire/inject_schedules_app.go")
 
-	moduleName, err := getScheduleGoModuleName()
+	moduleName, err := getGoModuleName()
 	if err != nil {
 		return err
 	}
@@ -196,53 +192,36 @@ func (c *ScheduleCmd) injectIntoWireFile(structName string) error {
 	paramLine := fmt.Sprintf("\t%s *%s,", paramName, typeRef)
 	scheduleLine := fmt.Sprintf("\t\t%s,", paramName)
 
-	data, err := os.ReadFile(injectPath)
+	lines, _, err := plan.readLines(injectPath)
 	if err != nil {
 		return fmt.Errorf("reading inject_schedules_app.go: %w", err)
 	}
-	lines := strings.Split(string(data), "\n")
-	lines = scheduleInsertImportIfMissing(lines, importPath, importAliasForPackageRef(pkgName, pkgRef))
 
-	for i, line := range lines {
-		if strings.HasPrefix(line, "var appScheduleSet = wire.NewSet(") {
-			closingIndex := -1
-			for j := i + 1; j < len(lines); j++ {
-				if strings.TrimSpace(lines[j]) == ")" {
-					closingIndex = j
-					break
-				}
-			}
-			if closingIndex != -1 && !scheduleContainsLine(lines, constructorLine) {
-				lines = append(lines[:closingIndex], append([]string{constructorLine}, lines[closingIndex:]...)...)
-			}
-			break
-		}
+	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(pkgName, pkgRef))
+
+	lines, err = insertIntoCallBlock(injectPath, lines, "var appScheduleSet = wire.NewSet(", constructorLine)
+	if err != nil {
+		return err
 	}
 	if !scheduleContainsFuncParam(lines, "ProvideAppSchedules", paramName, typeRef) {
-		lines = scheduleInsertIntoFuncParams(lines, "ProvideAppSchedules", paramLine)
+		lines = insertIntoFuncParams(lines, "ProvideAppSchedules", paramLine)
 	}
-	if !scheduleContainsLine(lines, scheduleLine) {
-		lines = scheduleInsertIntoCall(lines, "return schedules.NewAppSchedules(", scheduleLine)
-	}
-
-	formatted, err := format.Source([]byte(strings.Join(lines, "\n")))
+	lines, err = insertIntoCallBlock(injectPath, lines, "return schedules.NewAppSchedules(", scheduleLine)
 	if err != nil {
-		return fmt.Errorf("gofmt inject_schedules_app.go: %w", err)
+		return err
 	}
-	if err := os.WriteFile(injectPath, formatted, 0644); err != nil {
-		return fmt.Errorf("writing inject_schedules_app.go: %w", err)
+	if !scheduleContainsFuncParam(lines, "ProvideAppSchedules", paramName, typeRef) {
+		return fmt.Errorf("cannot register %s in %s", paramName, injectPath)
 	}
-
-	console.Successf("injected into %s: %s", injectPath, constructor)
-	return nil
+	return plan.goLines(injectPath, lines)
 }
 
 // removeFromWireFile unregisters the constructor from the owning App's provider set.
-func (c *ScheduleCmd) removeFromWireFile(structName string) error {
+func (c *ScheduleCmd) removeFromWireFile(plan *makerPlan, structName string) error {
 	injectPath := maker.ActiveAppWireFile("inject_schedules_app.go", "./wire/inject_schedules_app.go")
 	registryPath := maker.ActiveAppFile("schedules.go")
 
-	moduleName, err := getScheduleGoModuleName()
+	moduleName, err := getGoModuleName()
 	if err != nil {
 		return err
 	}
@@ -264,45 +243,34 @@ func (c *ScheduleCmd) removeFromWireFile(structName string) error {
 		"\t}",
 	}
 
-	lines, _, err := readGeneratorGoFile(injectPath)
+	lines, _, err := plan.readLines(injectPath)
 	if err != nil {
 		return fmt.Errorf("reading inject_schedules_app.go: %w", err)
 	}
-	original := append([]string{}, lines...)
-	var removed bool
-	lines, removedConstructor := removeExactLine(lines, constructorLine)
-	lines, removedParam := removeExactLine(lines, paramLine)
-	lines, removedSchedule := removeExactLine(lines, scheduleLine)
-	removed = removedConstructor || removedParam || removedSchedule
-	lines = removeGoImportIfUnused(lines, importPath, pkgRef+".")
 
-	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.DryRun)
+	lines, _ = removeExactLine(lines, constructorLine)
+	lines, _ = removeExactLine(lines, paramLine)
+	lines, _ = removeExactLine(lines, scheduleLine)
+
+	lines = removeGoImportIfUnused(lines, importPath)
+
+	err = plan.goLines(injectPath, lines)
 	if err != nil {
 		return err
 	}
-	if registryLines, _, err := readGeneratorGoFile(registryPath); err == nil {
-		originalRegistry := append([]string{}, registryLines...)
-		var removedField, removedLegacyParam, removedAssign, removedRegistration bool
-		registryLines, removedField = removeExactLine(registryLines, fieldLine)
-		registryLines, removedLegacyParam = removeExactLine(registryLines, paramLine)
-		registryLines, removedAssign = removeExactLine(registryLines, assignLine)
-		registryLines, removedRegistration = removeExactBlock(registryLines, registerBlock)
-		registryLines = removeGoImportIfUnused(registryLines, importPath, pkgRef+".")
-		if _, err := writeGeneratorGoLinesIfChanged(registryPath, originalRegistry, registryLines, c.DryRun); err != nil {
+	if registryLines, _, err := plan.readLines(registryPath); err == nil {
+
+		registryLines, _ = removeExactLine(registryLines, fieldLine)
+		registryLines, _ = removeExactLine(registryLines, paramLine)
+		registryLines, _ = removeExactLine(registryLines, assignLine)
+		registryLines, _ = removeExactBlock(registryLines, registerBlock)
+		registryLines = removeGoImportIfUnused(registryLines, importPath)
+		if err := plan.goLines(registryPath, registryLines); err != nil {
 			return err
 		}
-		removed = removed || removedField || removedLegacyParam || removedAssign || removedRegistration
+
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("reading app/schedules.go: %w", err)
-	}
-	if removed {
-		if c.DryRun {
-			console.Infof("Would remove %s schedule wiring from %s", paramName, injectPath)
-		} else {
-			console.Successf("Removed %s schedule wiring from %s", paramName, injectPath)
-		}
-	} else if !changed {
-		console.Infof("No matching schedule wiring found in %s", injectPath)
 	}
 	return nil
 }
@@ -341,124 +309,6 @@ func scheduleNameFromParts(parts []string, structName string) string {
 		return str.Of(structName).TrimSuffix("Schedule").ToLower().String()
 	}
 	return strings.Join(names, ":")
-}
-
-// getScheduleGoModuleName reads the module path from the current go.mod.
-func getScheduleGoModuleName() (string, error) {
-	data, err := os.ReadFile("go.mod")
-	if err != nil {
-		return "", err
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "module ") {
-			return str.Of(line).TrimPrefix("module ").TrimSpace().String(), nil
-		}
-	}
-	return "", fmt.Errorf("module name not found in go.mod")
-}
-
-// scheduleInsertImportIfMissing adds an import path with an optional alias.
-func scheduleInsertImportIfMissing(lines []string, importPath string, aliases ...string) []string {
-	for _, line := range lines {
-		if strings.Contains(line, importPath) {
-			return lines
-		}
-	}
-
-	alias := ""
-	if len(aliases) > 0 {
-		alias = strings.TrimSpace(aliases[0])
-	}
-	importLine := fmt.Sprintf("\t%q", importPath)
-	if alias != "" {
-		importLine = fmt.Sprintf("\t%s %q", alias, importPath)
-	}
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "import (") {
-			return append(lines[:i+1], append([]string{importLine}, lines[i+1:]...)...)
-		}
-	}
-	return lines
-}
-
-// scheduleContainsLine reports whether lines contain line after trimming whitespace.
-func scheduleContainsLine(lines []string, line string) bool {
-	for _, l := range lines {
-		if strings.TrimSpace(l) == strings.TrimSpace(line) {
-			return true
-		}
-	}
-	return false
-}
-
-// scheduleInsertIntoFuncParams inserts a parameter line before a function parameter list closes.
-func scheduleInsertIntoFuncParams(lines []string, funcName string, paramLine string) []string {
-	for i, line := range lines {
-		if strings.HasPrefix(strings.TrimSpace(line), "func "+funcName) && strings.Contains(line, "(") {
-			if strings.Contains(line, "()") {
-				parts := strings.SplitN(line, "()", 2)
-				replacement := []string{
-					parts[0] + "(",
-					paramLine,
-					")" + parts[1],
-				}
-				lines = append(lines[:i], append(replacement, lines[i+1:]...)...)
-				break
-			}
-			for j := i; j < len(lines); j++ {
-				if strings.Contains(lines[j], ")") {
-					lines = append(lines[:j], append([]string{paramLine}, lines[j:]...)...)
-					break
-				}
-			}
-			break
-		}
-	}
-	return lines
-}
-
-// scheduleInsertIntoCall inserts a line before a multi-line call closes.
-func scheduleInsertIntoCall(lines []string, callStart string, insert string) []string {
-	for i, line := range lines {
-		if strings.Contains(line, callStart) {
-			if strings.Contains(line, callStart+")") {
-				before, after, _ := strings.Cut(line, callStart+")")
-				indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
-				replacement := []string{
-					before + callStart,
-					insert,
-					indent + ")" + after,
-				}
-				lines = append(lines[:i], append(replacement, lines[i+1:]...)...)
-				break
-			}
-			for j := i + 1; j < len(lines); j++ {
-				if strings.TrimSpace(lines[j]) == ")" {
-					lines = append(lines[:j], append([]string{insert}, lines[j:]...)...)
-					break
-				}
-			}
-			break
-		}
-	}
-	return lines
-}
-
-// insertScheduleRegisterBlock inserts generated schedule registration before the registry returns.
-func insertScheduleRegisterBlock(lines []string, block []string) []string {
-	inRegister := false
-	for i, line := range lines {
-		if strings.Contains(line, "func (r *ScheduleRegistry) Register(") {
-			inRegister = true
-			continue
-		}
-		if inRegister && strings.TrimSpace(line) == "return nil" {
-			insert := append([]string{}, block...)
-			insert = append(insert, "")
-			return append(lines[:i], append(insert, lines[i:]...)...)
-		}
-	}
-	return lines
 }
 
 // scheduleContainsFuncParam reports whether a function has a matching pointer parameter.

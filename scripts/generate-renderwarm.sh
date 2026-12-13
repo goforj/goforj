@@ -173,7 +173,8 @@ override_version_for_module() {
     goforj.dev/events/driver/redisevents) echo "v0.4.1" ;;
     goforj.dev/events/driver/snsevents) echo "v0.4.1" ;;
     goforj.dev/godump) echo "v1.11.0" ;;
-    goforj.dev/httpclient) echo "v0.4.0" ;;
+    goforj.dev/httpclient) echo "v0.5.0" ;;
+    github.com/imroc/req/v3) echo "v3.61.0" ;;
     goforj.dev/mail) echo "v0.4.0" ;;
     goforj.dev/mail/mailses) echo "v0.4.0" ;;
     goforj.dev/metrics) echo "v0.3.0" ;;
@@ -315,7 +316,6 @@ fi
   echo "filippo.io/edwards25519"
   echo "github.com/jackc/pgx/v5"
   echo "github.com/labstack/echo/v5"
-  echo "github.com/imroc/req/v3"
   echo "github.com/moby/go-archive"
   # Pin the SQLite dependencies used by generated applications.
   echo "modernc.org/sqlite"
