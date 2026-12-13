@@ -129,9 +129,9 @@ steps:
       path: .env
       language: dotenv
       old: |
-        STORAGE_SUPPORTED_DRIVERS=local
+        STORAGE_SUPPORTED_DRIVERS=local,redis
       new: |
-        STORAGE_SUPPORTED_DRIVERS=local,memory
+        STORAGE_SUPPORTED_DRIVERS=local,redis,memory
   - id: configure-the-uploads-disk
     title: Configure the Uploads Disk
     explain: Keep the named disk's driver and path in application configuration.
