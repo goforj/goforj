@@ -6,7 +6,9 @@ import (
 	"errors"
 {{- end }}
 	"net/http"
+{{- if and .Components.Auth .Components.HasDatabase }}
 	"strings"
+{{- end }}
 
 	"github.com/a-h/templ"
 	"goforj.dev/web"
@@ -70,7 +72,7 @@ func (c *Controller) Dashboard(r web.Context) error {
 	return c.renderAppPage(r, "Dashboard", func(data PageData) templ.Component {
 		data.Query = r.Query("q")
 		data.Posts = matchingPosts(data.Query)
-		if isHTMX(r) && r.Header("HX-Target") == "post-list" && !strings.EqualFold(r.Header("HX-History-Restore-Request"), "true") {
+		if r.IsHTMXTarget("post-list") {
 			return postList(data.Posts)
 		}
 		return DashboardPage(data)
@@ -151,9 +153,8 @@ func (c *Controller) requirePageAuth(r web.Context, next func(web.Context, *auth
 	user, err := c.auth.AuthenticateRequest(r)
 	if err != nil {
 		if errors.Is(err, auth.ErrUnauthorized) {
-			if isHTMX(r) {
-				r.SetHeader("HX-Redirect", "/login")
-				return r.NoContent(http.StatusNoContent)
+			if r.IsHTMX() {
+				return r.HTMXRedirect("/login")
 			}
 			return r.Redirect(http.StatusSeeOther, "/login")
 		}
@@ -221,9 +222,8 @@ func (c *Controller) Login(r web.Context) error {
 		}))
 	}
 	c.auth.SetSessionCookies(r, tokens)
-	if isHTMX(r) {
-		r.SetHeader("HX-Redirect", "/")
-		return r.NoContent(http.StatusNoContent)
+	if r.IsHTMX() {
+		return r.HTMXRedirect("/")
 	}
 	return r.Redirect(http.StatusSeeOther, "/")
 }
@@ -233,9 +233,8 @@ func (c *Controller) Logout(r web.Context) error {
 	if err := c.auth.Logout(r); err != nil && !errors.Is(err, auth.ErrUnauthorized) {
 		return err
 	}
-	if isHTMX(r) {
-		r.SetHeader("HX-Redirect", "/login")
-		return r.NoContent(http.StatusNoContent)
+	if r.IsHTMX() {
+		return r.HTMXRedirect("/login")
 	}
 	return r.Redirect(http.StatusSeeOther, "/login")
 }
@@ -247,8 +246,4 @@ func render(r web.Context, component templ.Component) error {
 		return err
 	}
 	return r.HTML(http.StatusOK, body.String())
-}
-
-func isHTMX(r web.Context) bool {
-	return strings.EqualFold(r.Header("HX-Request"), "true")
 }

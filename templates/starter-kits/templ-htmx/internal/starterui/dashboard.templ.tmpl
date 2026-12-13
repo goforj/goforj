@@ -6,7 +6,7 @@ templ DashboardPage(data PageData) {
 		<div class="mx-auto max-w-3xl py-6 sm:py-12">
 			<h1 class="text-3xl font-semibold tracking-tight">Blog posts</h1>
 			<p class="mt-2 text-sm text-muted-foreground">Search by title. Only the list below changes as you type.</p>
-			<form role="search" method="get" action="/" hx-get="/" hx-target="#post-list" hx-trigger="submit, input delay:250ms" hx-sync="this:replace" class="mt-6 flex gap-2">
+			<form role="search" method="get" action="/" hx-get="/" hx-replace-url="true" hx-history="false" hx-target="#post-list" hx-trigger="submit, input delay:250ms" hx-sync="this:replace" class="mt-6 flex gap-2">
 				<label for="post-query" class="sr-only">Search posts</label>
 				<input class="input min-w-0 flex-1" id="post-query" name="q" type="search" placeholder="Search posts" value={ data.Query }/>
 				<button class="btn" type="submit">@iconSearch() Search</button>

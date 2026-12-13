@@ -167,6 +167,14 @@ func TestScaffoldStarterKitsWithoutComponentLibrary(t *testing.T) {
 			check: func(t *testing.T) {
 				assertFileOmits(t, filepath.Join("internal", "starterui", "controller.go"), `"/components`)
 				assertStarterKitFileContains(t, filepath.Join("internal", "starterui", "dashboard.templ"), "Empty dashboard canvas")
+				assertFileOmits(t, filepath.Join(starterKitFrontendDir(), "src", "app.ts"), "showcaseControllers")
+				assertFileOmits(t, filepath.Join(starterKitFrontendDir(), "src", "style.css"), `@import "basecoat-css";`)
+				assertStarterKitFileContains(t, filepath.Join(starterKitFrontendDir(), "src", "style.css"), "components/sidebar.css")
+				assertStarterKitFileContains(t, filepath.Join(starterKitFrontendDir(), "src", "app.ts"), "basecoat-css/sidebar")
+				assertFileOmits(t, filepath.Join(starterKitFrontendDir(), "dist", "app.js"), "data-gf-chart")
+				if _, err := os.Stat(filepath.Join(starterKitFrontendDir(), "src", "components", "showcase")); !os.IsNotExist(err) {
+					t.Fatalf("unexpected showcase scripts in minimal starter, stat error = %v", err)
+				}
 				if _, err := os.Stat(filepath.Join("internal", "starterui", "components_views.templ")); !os.IsNotExist(err) {
 					t.Fatalf("templ showcase views should be omitted, stat error = %v", err)
 				}

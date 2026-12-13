@@ -3585,9 +3585,11 @@ func starterKitFrontendSkip(starterKit project.StarterKit, componentLibrary bool
 	}
 }
 
-// starterKitComponentLibraryOffDist returns the prebuilt browser bundle for a client-rendered minimal starter.
+// starterKitComponentLibraryOffDist returns the prebuilt browser bundle for a minimal starter.
 func starterKitComponentLibraryOffDist(starterKit project.StarterKit) string {
 	switch project.NormalizeStarterKit(starterKit) {
+	case project.StarterKitTemplHTMX:
+		return "starter-kits/templ-htmx/component-library-off-dist"
 	case project.StarterKitVue:
 		return "starter-kits/vue/component-library-off-dist"
 	case project.StarterKitReact:
@@ -3599,7 +3601,7 @@ func starterKitComponentLibraryOffDist(starterKit project.StarterKit) string {
 
 // renderStarterKitFeatureFiles resolves small feature blocks without duplicating complete frontend starter kits.
 func (p *ProjectRenderer) renderStarterKitFeatureFiles(sourceRoot, frontendDir string, componentLibrary bool) error {
-	for _, rel := range []string{"src/App.tsx", "src/router.ts", "src/lib/navigation.ts", "src/views/DashboardView.vue"} {
+	for _, rel := range []string{"src/app.ts", "src/style.css", "src/App.tsx", "src/router.ts", "src/lib/navigation.ts", "src/views/DashboardView.vue"} {
 		source := filepath.Join(sourceRoot, rel)
 		content, err := templatesFS.ReadFile(source)
 		if err != nil {

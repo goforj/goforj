@@ -30,7 +30,7 @@ templ shell(data PageData) {
 		<head>
 			@baseHead(data.Title)
 		</head>
-		<body>
+		<body{{if and .Components.Auth .Components.HasDatabase}} hx-history="false"{{end}}>
 			@appShell(data) {
 				{ children... }
 			}

@@ -630,7 +630,27 @@
   }
 }
 
+/* goforj:component-library:on:start */
 @import "basecoat-css";
+/* goforj:component-library:end */
+/* goforj:component-library:off:start
+@import "basecoat-css/base/base.css";
+@import "basecoat-css/components/avatar.css";
+@import "basecoat-css/components/button.css";
+@import "basecoat-css/components/command.css";
+@import "basecoat-css/components/dialog.css";
+@import "basecoat-css/components/dropdown-menu.css";
+@import "basecoat-css/components/field.css";
+@import "basecoat-css/components/checkbox.css";
+@import "basecoat-css/components/input.css";
+@import "basecoat-css/components/kbd.css";
+@import "basecoat-css/components/label.css";
+@import "basecoat-css/components/popover.css";
+@import "basecoat-css/components/sidebar.css";
+@import "basecoat-css/components/scrollbar.css";
+@import "basecoat-css/components/tooltip.css";
+@import "basecoat-css/styles/vega";
+goforj:component-library:end */
 
 @source "../../internal/starterui/**/*.templ.tmpl";
 @source "../../../../internal/starterui/**/*.templ";

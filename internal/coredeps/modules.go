@@ -94,7 +94,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/storage/storagetest":                                  "v0.20.1",
 	"goforj.dev/str/v3":                                               "v3.1.0",
 	"goforj.dev/validation":                                           "v0.5.0",
-	"goforj.dev/web":                                                  "v0.12.0",
+	"goforj.dev/web":                                                  "v0.12.1-0.20261213064919-0a6902484468",
 	"github.com/goforj/wire":                                          "v1.4.0",
 	"github.com/gorilla/websocket":                                    "v1.5.4-0.20240701034025-d67f41855da4",
 	"github.com/klauspost/compress":                                   "v1.20.5",
