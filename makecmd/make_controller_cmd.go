@@ -3,7 +3,6 @@ package makecmd
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -19,7 +18,8 @@ type ControllerCmd struct {
 	Name          string `arg:"" help:"Name of the controller (e.g. Hello)"`
 	OutputDir     string `short:"d" help:"Directory to write the controller file to. Grouped names default to their owning package path." default:"./internal"`
 	Remove        bool   `help:"Remove the generated controller file and wiring instead of creating it."`
-	DryRun        bool   `name:"dry-run" help:"Preview remove changes without writing files."`
+	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
+	Diff          bool   `help:"Preview creation with source changes without writing files."`
 	Open          bool   `short:"o" help:"Open the generated controller in your editor."`
 	NoOpen        bool   `name:"no-open" help:"Do not open the generated controller, even when FORJ_MAKE_OPEN would."`
 	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
@@ -49,8 +49,9 @@ func (*ControllerCmd) Help() string {
 
 // Run writes both controller code and route wiring so the next generate/build sees a routable package.
 func (c *ControllerCmd) Run() error {
-	if c.DryRun && !c.Remove {
-		return errCreateDryRun
+	var plan makerPlan
+	if c.Diff && c.Remove {
+		return fmt.Errorf("--diff is only supported for creation")
 	}
 	target := c.target()
 	if c.Remove {
@@ -60,25 +61,30 @@ func (c *ControllerCmd) Run() error {
 		return err
 	}
 
-	routePath, routeLines, err := c.planAppRoutes(target.packageDir)
+	routePath, routeLines, err := c.planAppRoutes(&plan, target.packageDir)
 	if err != nil {
 		return err
 	}
-	created, err := writeControllerFile(target.rawName, target.outputPath, target.routePath)
-	if err != nil {
-		return err
-	}
-
-	if err := writeGeneratorGoLines(routePath, routeLines); err != nil {
-		return err
-	}
-
-	// Writing the provider set runs Wire, which needs the final route signature.
-	providerPath, err := c.injectIntoInjectHttp(target.packageDir)
+	created, err := writeControllerFile(&plan, target.rawName, target.outputPath, target.routePath)
 	if err != nil {
 		return err
 	}
 
+	if err := plan.goLines(routePath, routeLines); err != nil {
+		return err
+	}
+
+	providerPath, err := c.injectIntoInjectHttp(&plan, target.packageDir)
+	if err != nil {
+		return err
+	}
+
+	if c.DryRun || c.Diff {
+		return plan.preview("Controller · "+c.Name, c.Diff)
+	}
+	if err := plan.apply(); err != nil {
+		return err
+	}
 	action := "Registered"
 	if created {
 		action = "Created"
@@ -135,24 +141,19 @@ func (c *ControllerCmd) target() controllerTarget {
 
 // remove deletes the generated artifact and its conventional registration when requested.
 func (c *ControllerCmd) remove(target controllerTarget) error {
-	if err := maker.ValidateBehaviorDestination(target.outputPath); err != nil {
+	var plan makerPlan
+	if err := c.removeFromAppRoutes(&plan, target); err != nil {
 		return err
 	}
-	if err := c.removeFromAppRoutes(target); err != nil {
+	if err := c.removeFromInjectHttp(&plan, target); err != nil {
 		return err
 	}
-	if err := maker.RemoveGeneratedFile(target.outputPath, c.DryRun); err != nil {
-		return err
-	}
-	return c.removeFromInjectHttp(target)
+	return plan.finishRemoval(target.outputPath, c.DryRun)
 }
 
 // writeControllerFile renders the controller implementation into its package.
-func writeControllerFile(name, path, routePath string) (bool, error) {
+func writeControllerFile(plan *makerPlan, name, path, routePath string) (bool, error) {
 	if err := maker.ValidateBehaviorDestination(filepath.Dir(path)); err != nil {
-		return false, err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), os.ModePerm); err != nil {
 		return false, err
 	}
 
@@ -174,7 +175,7 @@ func writeControllerFile(name, path, routePath string) (bool, error) {
 		return false, err
 	}
 
-	return createMakerSource("Controller", path, f.Bytes())
+	return plan.createSource("Controller", path, f.Bytes())
 }
 
 const controllerTemplate = `package {{ .Package }}
@@ -209,7 +210,7 @@ func (c *Controller) Get(r web.Context) error {
 }`
 
 // injectIntoInjectHttp registers the controller provider with the HTTP controller wire set.
-func (c *ControllerCmd) injectIntoInjectHttp(outputDir string) (string, error) {
+func (c *ControllerCmd) injectIntoInjectHttp(plan *makerPlan, outputDir string) (string, error) {
 	mod, err := getGoModuleName()
 	if err != nil {
 		return "", err
@@ -220,25 +221,28 @@ func (c *ControllerCmd) injectIntoInjectHttp(outputDir string) (string, error) {
 	importPath := fmt.Sprintf("%s/%s", mod, filepath.ToSlash(outputDir))
 	injectPath := maker.ActiveAppWireFile("inject_http_controllers_app.go", "./app/wire/inject_controllers_app.go", "./app/wire/inject_http_controllers.go", "./wire/inject_http_controllers_app.go", "./wire/inject_controllers_app.go", "./wire/inject_http_controllers.go")
 
-	lines, _, err := readGeneratorGoFile(injectPath)
+	lines, _, err := plan.readLines(injectPath)
 	if err != nil {
-		return "", fmt.Errorf("reading %s.go: %w", injectPath, err)
+		return "", fmt.Errorf("reading %s: %w", injectPath, err)
 	}
 
 	constructor := fmt.Sprintf("%s.NewController", packageRef)
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
 
 	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
-	lines = insertIntoCallBlock(lines, "var appHttpControllerSet = wire.NewSet(", constructorLine)
+	lines, err = insertIntoCallBlock(injectPath, lines, "var appHttpControllerSet = wire.NewSet(", constructorLine)
+	if err != nil {
+		return "", err
+	}
 
-	if err := writeGeneratorGoLines(injectPath, lines); err != nil {
+	if err := plan.goLines(injectPath, lines); err != nil {
 		return "", err
 	}
 	return injectPath, nil
 }
 
 // removeFromInjectHttp removes the controller constructor from its HTTP provider set.
-func (c *ControllerCmd) removeFromInjectHttp(target controllerTarget) error {
+func (c *ControllerCmd) removeFromInjectHttp(plan *makerPlan, target controllerTarget) error {
 	mod, err := getGoModuleName()
 	if err != nil {
 		return err
@@ -248,33 +252,20 @@ func (c *ControllerCmd) removeFromInjectHttp(target controllerTarget) error {
 	importPath := fmt.Sprintf("%s/%s", mod, filepath.ToSlash(target.packageDir))
 	injectPath := maker.ActiveAppWireFile("inject_http_controllers_app.go", "./app/wire/inject_controllers_app.go", "./app/wire/inject_http_controllers.go", "./wire/inject_http_controllers_app.go", "./wire/inject_controllers_app.go", "./wire/inject_http_controllers.go")
 
-	lines, _, err := readGeneratorGoFile(injectPath)
+	lines, _, err := plan.readLines(injectPath)
 	if err != nil {
-		return fmt.Errorf("reading %s.go: %w", injectPath, err)
+		return fmt.Errorf("reading %s: %w", injectPath, err)
 	}
-	original := append([]string{}, lines...)
-	constructorLine := fmt.Sprintf("\t%s.NewController,", packageRef)
-	lines, removed := removeExactLine(lines, constructorLine)
-	lines = removeGoImportIfUnused(lines, importPath, packageRef+".")
 
-	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.DryRun)
-	if err != nil {
-		return err
-	}
-	if removed {
-		if c.DryRun {
-			console.Infof("Would remove %s from %s", strings.TrimSuffix(strings.TrimSpace(constructorLine), ","), injectPath)
-		} else {
-			console.Successf("Removed %s from %s", strings.TrimSuffix(strings.TrimSpace(constructorLine), ","), injectPath)
-		}
-	} else if !changed {
-		console.Infof("No matching controller provider found in %s", injectPath)
-	}
-	return nil
+	constructorLine := fmt.Sprintf("\t%s.NewController,", packageRef)
+	lines, _ = removeExactLine(lines, constructorLine)
+	lines = removeGoImportIfUnused(lines, importPath)
+
+	return plan.goLines(injectPath, lines)
 }
 
 // planAppRoutes resolves the mount before any controller or Wire files are written.
-func (c *ControllerCmd) planAppRoutes(outputDir string) (string, []string, error) {
+func (c *ControllerCmd) planAppRoutes(plan *makerPlan, outputDir string) (string, []string, error) {
 	mod, err := getGoModuleName()
 	if err != nil {
 		return "", nil, err
@@ -285,9 +276,9 @@ func (c *ControllerCmd) planAppRoutes(outputDir string) (string, []string, error
 	importPath := fmt.Sprintf("%s/%s", mod, filepath.ToSlash(outputDir))
 	injectPath := maker.ActiveAppFile("routes.go", "./internal/router/routes_registry.go")
 
-	lines, source, err := readGeneratorGoFile(injectPath)
+	lines, source, err := plan.readLines(injectPath)
 	if err != nil {
-		return "", nil, fmt.Errorf("reading %s.go: %w", injectPath, err)
+		return "", nil, fmt.Errorf("reading %s: %w", injectPath, err)
 	}
 
 	paramName := str.Of(packageRef).Camel().String() + "Controller"
@@ -322,7 +313,7 @@ func (c *ControllerCmd) planAppRoutes(outputDir string) (string, []string, error
 }
 
 // removeFromAppRoutes unregisters the selected controller from the owning App.
-func (c *ControllerCmd) removeFromAppRoutes(target controllerTarget) error {
+func (c *ControllerCmd) removeFromAppRoutes(plan *makerPlan, target controllerTarget) error {
 	mod, err := getGoModuleName()
 	if err != nil {
 		return err
@@ -332,11 +323,11 @@ func (c *ControllerCmd) removeFromAppRoutes(target controllerTarget) error {
 	importPath := fmt.Sprintf("%s/%s", mod, filepath.ToSlash(target.packageDir))
 	injectPath := maker.ActiveAppFile("routes.go", "./internal/router/routes_registry.go")
 
-	lines, source, err := readGeneratorGoFile(injectPath)
+	lines, source, err := plan.readLines(injectPath)
 	if err != nil {
-		return fmt.Errorf("reading %s.go: %w", injectPath, err)
+		return fmt.Errorf("reading %s: %w", injectPath, err)
 	}
-	original := append([]string{}, lines...)
+
 	paramName := str.Of(packageRef).Camel().String() + "Controller"
 	paramDecl := fmt.Sprintf("\t%s *%s.Controller,", paramName, packageRef)
 	legacyAppendLine := fmt.Sprintf("\tpublicRoutes = append(publicRoutes, %s.Routes()...)", paramName)
@@ -346,34 +337,17 @@ func (c *ControllerCmd) removeFromAppRoutes(target controllerTarget) error {
 		if editErr != nil {
 			return fmt.Errorf("edit %s: %w", injectPath, editErr)
 		}
-		updated = removeGoImportIfUnused(updated, importPath, packageRef+".")
-		changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, updated, c.DryRun)
-		if err == nil && changed && c.DryRun {
-			console.Infof("Would remove %s route wiring from %s", paramName, injectPath)
-		}
-		return err
+		updated = removeGoImportIfUnused(updated, importPath)
+		return plan.goLines(injectPath, updated)
 	}
-	var removed bool
-	lines, removedParam := removeExactLine(lines, paramDecl)
-	lines, removedLegacyAppend := removeExactLine(lines, legacyAppendLine)
-	lines, removedRoute := removeExactLine(lines, routeLine)
-	removed = removedParam || removedLegacyAppend || removedRoute
-	lines = removeGoImportIfUnused(lines, importPath, packageRef+".")
 
-	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.DryRun)
-	if err != nil {
-		return err
-	}
-	if removed {
-		if c.DryRun {
-			console.Infof("Would remove %s route wiring from %s", paramName, injectPath)
-		} else {
-			console.Successf("Removed %s route wiring from %s", paramName, injectPath)
-		}
-	} else if !changed {
-		console.Infof("No matching controller route wiring found in %s", injectPath)
-	}
-	return nil
+	lines, _ = removeExactLine(lines, paramDecl)
+	lines, _ = removeExactLine(lines, legacyAppendLine)
+	lines, _ = removeExactLine(lines, routeLine)
+
+	lines = removeGoImportIfUnused(lines, importPath)
+
+	return plan.goLines(injectPath, lines)
 }
 
 // isDefaultControllerOutputDir reports whether the user left the controller output at its default.

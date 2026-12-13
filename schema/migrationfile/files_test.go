@@ -288,6 +288,11 @@ func TestRemoveMatchesCompleteName(t *testing.T) {
 	}
 	for _, preview := range []bool{true, false} {
 		paths, err := Remove(root, "example.com/project", root, "users", preview)
+		if preview {
+			if _, err := os.Stat(filepath.Join(filepath.Dir(root), "_data")); !os.IsNotExist(err) {
+				t.Fatal("preview created a catalog lock")
+			}
+		}
 		if err != nil || len(paths) != len(remove) {
 			t.Fatal(paths, err)
 		}

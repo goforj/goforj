@@ -133,6 +133,7 @@ func (r *ScheduleRegistry) Register(s *schedules.Scheduler) error {
 `)
 
 	create := &ScheduleCmd{Name: "Reports:Daily", Every: "24h"}
+	checkPreview(t, create, &create.DryRun, &create.Diff)
 	if err := create.Run(); err != nil {
 		t.Fatalf("create schedule: %v", err)
 	}

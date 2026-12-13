@@ -346,11 +346,14 @@ func Remove(root, module, dir, name string, preview bool) ([]string, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	unlock, err := lockCatalog(root)
-	if err != nil {
-		return nil, err
+	// Preview is a point-in-time directory listing. Taking the writer lock would create Project files.
+	if !preview {
+		unlock, err := lockCatalog(root)
+		if err != nil {
+			return nil, err
+		}
+		defer unlock()
 	}
-	defer unlock()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err

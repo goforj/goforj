@@ -79,3 +79,66 @@ func TestUpdateRepositorySetCreatesFile(t *testing.T) {
 func containsRepoCtor(src, ctor string) bool {
 	return strings.Contains(src, ctor)
 }
+
+// updateRepositorySet exercises publication as well as the repository planner.
+func updateRepositorySet(path, repoImportPath, repoPackage, repoCtor string) (bool, error) {
+	var plan makerPlan
+	changed, err := plan.updateRepositorySet(path, repoImportPath, repoPackage, repoCtor, false)
+	if err != nil {
+		return false, err
+	}
+	return changed, plan.apply()
+}
+
+// updateModelFile applies planned model edits before the existing source assertions.
+func updateModelFile(path string, def ModelDefinition) error {
+	var plan makerPlan
+	if err := plan.updateModelFile(path, def); err != nil {
+		return err
+	}
+	return plan.apply()
+}
+
+// TestRepositoryPlanPreservesOwnerCode checks that custom providers and aliases survive both operations.
+func TestRepositoryPlanPreservesOwnerCode(t *testing.T) {
+	t.Chdir(t.TempDir())
+	const path = "repositories.go"
+	const source = `package wire
+import (
+ "github.com/goforj/wire"
+ blog "example.com/test/internal/models"
+)
+// Keep this custom set.
+var repositorySet = wire.NewSet(
+ customProvider,
+ blog.NewAuthorRepo,
+ wire.Value("custom"),
+)
+func customProvider() int { return 1 }
+`
+	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, remove := range []bool{false, true} {
+		var plan makerPlan
+		changed, err := plan.updateRepositorySet(path, "example.com/test/internal/models", "models", "NewPostRepo", remove)
+		if err != nil || !changed {
+			t.Fatalf("plan: %v, %v", changed, err)
+		}
+		if err := plan.apply(); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "blog.NewPostRepo") == remove {
+			t.Fatal(string(data))
+		}
+		for _, want := range []string{"// Keep this custom set.", "customProvider,", "blog.NewAuthorRepo", `wire.Value("custom")`, "func customProvider() int"} {
+			if !strings.Contains(string(data), want) {
+				t.Fatalf("lost %q in %s", want, data)
+			}
+		}
+	}
+}

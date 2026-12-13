@@ -2,6 +2,8 @@ package makecmd
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -18,7 +20,8 @@ type MigrationCmd struct {
 	Name          string `arg:"" help:"Name of the migration (e.g. AddUsersTable)"`
 	Connection    string `help:"Database connection name" default:"default"`
 	Remove        bool   `help:"Remove migration files matching this name instead of creating them."`
-	DryRun        bool   `name:"dry-run" help:"Preview remove changes without writing files."`
+	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
+	Diff          bool   `help:"Preview creation with source changes without writing files."`
 	Open          bool   `short:"o" help:"Open the generated migration in your editor."`
 	NoOpen        bool   `name:"no-open" help:"Do not open the generated migration, even when FORJ_MAKE_OPEN would."`
 	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
@@ -45,8 +48,8 @@ func (*MigrationCmd) Help() string {
 
 // Run creates one editable migration and links its stream on first use.
 func (c *MigrationCmd) Run() error {
-	if c.DryRun && !c.Remove {
-		return errCreateDryRun
+	if c.Diff && c.Remove {
+		return fmt.Errorf("--diff is only supported for creation")
 	}
 	if c.Remove {
 		return c.remove()
@@ -72,6 +75,9 @@ func (c *MigrationCmd) Run() error {
 	module, err := getGoModuleName()
 	if err != nil {
 		return err
+	}
+	if c.DryRun || c.Diff {
+		return c.previewMigration(module, connName, baseName, str.Of(snake).Pascal().String())
 	}
 	openPath, err := migrationfile.Create("migrations", module, maker.ActiveAppName(), connName, baseName, str.Of(snake).Pascal().String())
 	if err != nil {
@@ -130,4 +136,69 @@ func (c *MigrationCmd) remove() error {
 		console.Infof("No migration files found for %s in %s", snake, migrationsDir)
 	}
 	return nil
+}
+
+// previewMigration isolates the catalog lock and generated streams from the Project.
+// Only Go sources participate in the catalog, so no database or Project configuration is copied.
+func (c *MigrationCmd) previewMigration(module, connection, id, typeName string) error {
+	// Snapshot once so the diff uses the same inputs as catalog generation, even if TMPDIR is inside migrations.
+	plan := makerPlan{originals: make(map[string]fileState)}
+	err := filepath.WalkDir("migrations", func(path string, d fs.DirEntry, err error) error {
+		if path == "migrations" && os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("cannot preview linked migration path %s", path)
+		}
+		if d.IsDir() || filepath.Ext(path) != ".go" {
+			return nil
+		}
+		_, err = plan.read(path)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	tmp, err := os.MkdirTemp("", "forj-migration-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	root := filepath.Join(tmp, "migrations")
+	for path, source := range plan.originals {
+		dest := filepath.Join(tmp, path)
+		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dest, source.data, 0600); err != nil {
+			return err
+		}
+	}
+	if _, err := migrationfile.Create(root, module, maker.ActiveAppName(), connection, id, typeName); err != nil {
+		return err
+	}
+	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		dest, err := filepath.Rel(tmp, path)
+		if err != nil {
+			return err
+		}
+		if _, exists := plan.originals[dest]; !exists {
+			plan.originals[dest] = fileState{}
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return plan.stage(dest, data)
+	})
+	if err != nil {
+		return err
+	}
+	return plan.preview("Migration · "+c.Name, c.Diff)
 }

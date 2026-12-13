@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,7 +23,8 @@ type SubscriberCmd struct {
 	OutputDir     string `short:"d" help:"Directory to write the subscriber file to. Grouped names default to their owning package path." default:"./internal/events"`
 	Bus           string `name:"bus" help:"Event bus to subscribe on. Defaults to the default bus." default:"default"`
 	Remove        bool   `help:"Remove the generated subscriber file and wiring instead of creating it."`
-	DryRun        bool   `name:"dry-run" help:"Preview remove changes without writing files."`
+	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
+	Diff          bool   `help:"Preview creation with source changes without writing files."`
 	Open          bool   `short:"o" help:"Open the generated subscriber in your editor."`
 	NoOpen        bool   `name:"no-open" help:"Do not open the generated subscriber, even when FORJ_MAKE_OPEN would."`
 	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
@@ -54,8 +54,9 @@ func (*SubscriberCmd) Help() string {
 
 // Run generates the subscriber file and updates event subscriber wiring.
 func (c *SubscriberCmd) Run() error {
-	if c.DryRun && !c.Remove {
-		return errCreateDryRun
+	var plan makerPlan
+	if c.Diff && c.Remove {
+		return fmt.Errorf("--diff is only supported for creation")
 	}
 	if err := maker.ValidateGeneratedFileOpenFlags(c.Open, c.NoOpen); err != nil {
 		return err
@@ -67,13 +68,19 @@ func (c *SubscriberCmd) Run() error {
 		return c.remove(target, busName)
 	}
 
-	if err := c.writeSubscriberFile(target); err != nil {
+	if err := c.writeSubscriberFile(&plan, target); err != nil {
 		return err
 	}
-	if err := c.injectIntoWireFile(target, busName); err != nil {
+	if err := c.injectIntoWireFile(&plan, target, busName); err != nil {
 		return err
 	}
 
+	if c.DryRun || c.Diff {
+		return plan.preview("Subscriber · "+c.Name, c.Diff)
+	}
+	if err := plan.apply(); err != nil {
+		return err
+	}
 	console.Successf("subscribed %s on %s", target.structName, busName)
 	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          target.outputPath,
@@ -87,10 +94,11 @@ func (c *SubscriberCmd) Run() error {
 
 // remove deletes the generated artifact and its conventional registration when requested.
 func (c *SubscriberCmd) remove(target subscriberTarget, busName string) error {
-	if err := maker.RemoveGeneratedFile(target.outputPath, c.DryRun); err != nil {
+	var plan makerPlan
+	if err := c.removeFromWireFile(&plan, target, busName); err != nil {
 		return err
 	}
-	return c.removeFromWireFile(target, busName)
+	return plan.finishRemoval(target.outputPath, c.DryRun)
 }
 
 // subscriberTarget is the normalized filesystem and type metadata for a generated subscriber.
@@ -135,11 +143,8 @@ func (c *SubscriberCmd) target() subscriberTarget {
 }
 
 // writeSubscriberFile renders the subscriber implementation.
-func (c *SubscriberCmd) writeSubscriberFile(target subscriberTarget) error {
+func (c *SubscriberCmd) writeSubscriberFile(plan *makerPlan, target subscriberTarget) error {
 	if err := maker.ValidateBehaviorDestination(filepath.Dir(target.outputPath)); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
 		return err
 	}
 
@@ -153,21 +158,12 @@ func (c *SubscriberCmd) writeSubscriberFile(target subscriberTarget) error {
 		return err
 	}
 
-	created, err := createMakerSource("Subscriber", target.outputPath, buf.Bytes())
-	if err != nil {
-		return err
-	}
-	if !created {
-		console.Infof("Subscriber already current in %s", target.outputPath)
-		return nil
-	}
-
-	console.Successf("generated subscriber %s", target.outputPath)
-	return nil
+	_, err := plan.createSource("Subscriber", target.outputPath, buf.Bytes())
+	return err
 }
 
 // injectIntoWireFile registers the subscriber constructor and event bus subscription.
-func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName string) error {
+func (c *SubscriberCmd) injectIntoWireFile(plan *makerPlan, target subscriberTarget, busName string) error {
 	injectPath := maker.ActiveAppWireFile("inject_subscribers_app.go", "./app/wire/inject_event_subscribers.go", "./wire/inject_subscribers_app.go", "./wire/inject_event_subscribers.go")
 
 	moduleName, err := getGoModuleName()
@@ -178,7 +174,7 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 	packageName := generatedPackageName(target.outputDir, "events")
 	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
 	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
-	lines, text, err := readGeneratorGoFile(injectPath)
+	lines, text, err := plan.readLines(injectPath)
 	if err != nil {
 		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
 	}
@@ -205,9 +201,12 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 	}
 
 	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
-	lines = insertImportIfMissing(lines, "fmt")
-	lines = insertImportIfMissing(lines, "context")
-	lines = insertIntoCallBlock(lines, "var appSubscriberSet = wire.NewSet(", constructorLine)
+	lines = insertImportIfMissing(lines, "fmt", "")
+	lines = insertImportIfMissing(lines, "context", "")
+	lines, err = insertIntoCallBlock(injectPath, lines, "var appSubscriberSet = wire.NewSet(", constructorLine)
+	if err != nil {
+		return err
+	}
 	if !containsLine(lines, paramLine) {
 		lines = insertIntoFuncParams(lines, "ProvideEventSubscribers", paramLine)
 	}
@@ -215,16 +214,15 @@ func (c *SubscriberCmd) injectIntoWireFile(target subscriberTarget, busName stri
 		lines = subscriberInsertBeforeReturn(lines, subscriptionLines)
 	}
 
-	if err := writeGeneratorGoLines(injectPath, lines); err != nil {
+	if err := plan.goLines(injectPath, lines, paramLine, handlerLine, subscriptionLines[0]); err != nil {
 		return fmt.Errorf("writing inject_subscribers_app.go: %w", err)
 	}
 
-	console.Successf("injected into %s: %s", injectPath, constructor)
 	return nil
 }
 
 // removeFromWireFile unregisters the constructor from the owning App's provider set.
-func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName string) error {
+func (c *SubscriberCmd) removeFromWireFile(plan *makerPlan, target subscriberTarget, busName string) error {
 	injectPath := maker.ActiveAppWireFile("inject_subscribers_app.go", "./app/wire/inject_event_subscribers.go", "./wire/inject_subscribers_app.go", "./wire/inject_event_subscribers.go")
 
 	moduleName, err := getGoModuleName()
@@ -234,7 +232,7 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 
 	relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
 	importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
-	lines, text, err := readGeneratorGoFile(injectPath)
+	lines, text, err := plan.readLines(injectPath)
 	if err != nil {
 		return fmt.Errorf("reading inject_subscribers_app.go: %w", err)
 	}
@@ -260,30 +258,15 @@ func (c *SubscriberCmd) removeFromWireFile(target subscriberTarget, busName stri
 		"\t}",
 	}
 
-	original := append([]string{}, lines...)
-	var removed bool
-	lines, removedConstructor := removeExactLine(lines, constructorLine)
-	lines, removedParam := removeExactLine(lines, paramLine)
-	lines, removedBlock := removeExactBlock(lines, subscriptionLines)
-	removed = removedConstructor || removedParam || removedBlock
-	lines = removeGoImportIfUnused(lines, importPath, packageRef+".")
-	lines = removeGoImportIfUnused(lines, "fmt", "fmt.")
-	lines = removeGoImportIfUnused(lines, "context", "context.")
+	lines, _ = removeExactLine(lines, constructorLine)
+	lines, _ = removeExactLine(lines, paramLine)
+	lines, _ = removeExactBlock(lines, subscriptionLines)
 
-	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.DryRun)
-	if err != nil {
-		return err
-	}
-	if removed {
-		if c.DryRun {
-			console.Infof("Would remove %s subscriber wiring from %s", paramName, injectPath)
-		} else {
-			console.Successf("Removed %s subscriber wiring from %s", paramName, injectPath)
-		}
-	} else if !changed {
-		console.Infof("No matching subscriber wiring found in %s", injectPath)
-	}
-	return nil
+	lines = removeGoImportIfUnused(lines, importPath)
+	lines = removeGoImportIfUnused(lines, "fmt")
+	lines = removeGoImportIfUnused(lines, "context")
+
+	return plan.goLines(injectPath, lines)
 }
 
 // ensureSubscriberSuffix appends Subscriber when name does not already use that suffix.

@@ -3,7 +3,7 @@ package makecmd
 import (
 	"bytes"
 	_ "embed"
-	"os"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"text/template"
@@ -19,7 +19,8 @@ type EventCmd struct {
 	Name          string `arg:"" help:"Name of the event (e.g. UserRegistered)"`
 	OutputDir     string `short:"d" help:"Directory to write the event file to. Grouped names default to their owning package path." default:"./internal/events"`
 	Remove        bool   `help:"Remove the generated event file instead of creating it."`
-	DryRun        bool   `name:"dry-run" help:"Preview remove changes without writing files."`
+	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
+	Diff          bool   `help:"Preview creation with source changes without writing files."`
 	Open          bool   `short:"o" help:"Open the generated event in your editor."`
 	NoOpen        bool   `name:"no-open" help:"Do not open the generated event, even when FORJ_MAKE_OPEN would."`
 	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
@@ -41,8 +42,9 @@ func (*EventCmd) Signature() string {
 
 // Run executes the event generator.
 func (c *EventCmd) Run() error {
-	if c.DryRun && !c.Remove {
-		return errCreateDryRun
+	var plan makerPlan
+	if c.Diff && c.Remove {
+		return fmt.Errorf("--diff is only supported for creation")
 	}
 	target := c.target()
 	if c.Remove {
@@ -53,9 +55,6 @@ func (c *EventCmd) Run() error {
 	}
 
 	if err := maker.ValidateBehaviorDestination(filepath.Dir(target.outputPath)); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
 		return err
 	}
 
@@ -69,8 +68,14 @@ func (c *EventCmd) Run() error {
 		return err
 	}
 
-	created, err := createMakerSource("Event", target.outputPath, buf.Bytes())
+	created, err := plan.createSource("Event", target.outputPath, buf.Bytes())
 	if err != nil {
+		return err
+	}
+	if c.DryRun || c.Diff {
+		return plan.preview("Event · "+c.Name, c.Diff)
+	}
+	if err := plan.apply(); err != nil {
 		return err
 	}
 	if created {
