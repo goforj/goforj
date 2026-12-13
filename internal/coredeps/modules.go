@@ -49,7 +49,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/cache/driver/sqlitecache":                             "v0.7.0",
 	"goforj.dev":                                                      FrameworkModuleMinimum,
 	"goforj.dev/console":                                              "v0.5.0",
-	"goforj.dev/crypt":                                                "v1.3.0",
+	"goforj.dev/crypt/v2":                                             "v2.0.0",
 	"goforj.dev/env/v3":                                               "v3.0.0",
 	"goforj.dev/events":                                               "v0.4.1",
 	"goforj.dev/events/driver/gcppubsubevents":                        "v0.4.1",
@@ -223,7 +223,7 @@ var mailRendererSyncModules = []string{
 }
 
 var databaseRendererSyncModules = []string{
-	"goforj.dev/crypt",
+	"goforj.dev/crypt/v2",
 }
 
 var jobsRendererSyncModules = []string{

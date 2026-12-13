@@ -235,6 +235,8 @@ Agents should inspect schema through Atlas read-only tools when available. Do no
 
 Use 'forj make:model <table> --package <package>' when an existing table needs GoForj's schema-derived model and repository scaffold. Inspect related tables, foreign keys, and nearby repository conventions before modeling relationships. Declare supported relationships in '.db-relationships.yaml' so the generator can validate keys and emit relationship fields; keep preload, join, and repository query policy in App-owned repository methods.
 
+Check the installed Crypt major version before editing encrypted fields. With 'goforj.dev/crypt/v2', use 'crypt.Encrypt(value)' and 'crypt.Decrypt[T](token)'. Read model text as 'string' and compressed data as '[]byte'. Keep the existing APP_KEY and previous keys during upgrades.
+
 Keep relationship lookup and persistence-specific eager loading in repositories. Controllers, commands, jobs, and frontend code should call application services rather than navigating the database directly.
 
 Never expose database secrets in agent output. Read-only query tools must be bounded by timeout and row limits.

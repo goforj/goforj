@@ -24,7 +24,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"goforj.dev/console"
-	"goforj.dev/crypt"
+	"goforj.dev/crypt/v2"
 	"goforj.dev/internal/commanddiag"
 	"goforj.dev/internal/coredeps"
 	"goforj.dev/internal/devservices"
@@ -555,7 +555,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 					missingEnvTemplates = append(missingEnvTemplates, tmpl)
 				}
 				if len(missingEnvTemplates) > 0 {
-					key, err := crypt.GenerateAppKey()
+					key, err := crypt.GenerateKey()
 					if err != nil {
 						return fmt.Errorf("failed to generate app key: %w", err)
 					}

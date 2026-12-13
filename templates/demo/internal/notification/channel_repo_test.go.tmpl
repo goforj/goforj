@@ -1,0 +1,44 @@
+package notification
+
+import (
+	"errors"
+	"testing"
+
+	"goforj.dev/crypt/v2"
+)
+
+// TestSecretMapCompatibility checks the JSON strings stored by earlier Apps.
+func TestSecretMapCompatibility(t *testing.T) {
+	key, err := crypt.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APP_KEY", key)
+	t.Setenv("APP_PREVIOUS_KEYS", "")
+	token, err := crypt.Encrypt(`{"token":"example"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, err := decryptSecretMap(" " + token + " ")
+	if err != nil || values["token"] != "example" {
+		t.Fatalf("read existing secrets: %v", err)
+	}
+	for _, input := range []map[string]string{nil, values} {
+		encoded, err := encryptSecretMap(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := decryptSecretMap(encoded)
+		if err != nil || got == nil || got["token"] != input["token"] {
+			t.Fatalf("round trip: %v", err)
+		}
+	}
+	other, err := crypt.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("APP_KEY", other)
+	if _, err := decryptSecretMap(token); !errors.Is(err, crypt.ErrAuthentication) {
+		t.Fatalf("unexpected wrong-key error: %v", err)
+	}
+}
