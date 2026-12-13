@@ -38,7 +38,7 @@ type devwatchStreamer struct {
 	ch                chan devwatchLine
 	done              chan struct{}
 	once              sync.Once
-	lastWarn          time.Time
+	dialing           bool
 	lastAttempt       time.Time
 	lastReconnectLog  time.Time
 	reconnectAttempts int
@@ -218,7 +218,7 @@ func (s *devwatchStreamer) ensureConn() bool {
 		return false
 	}
 	now := time.Now()
-	if now.Before(s.nextDialAllowedAt) {
+	if s.dialing || now.Before(s.nextDialAllowedAt) {
 		s.mu.Unlock()
 		return false
 	}
@@ -226,6 +226,7 @@ func (s *devwatchStreamer) ensureConn() bool {
 		s.mu.Unlock()
 		return false
 	}
+	s.dialing = true
 	s.lastAttempt = now
 	s.reconnectAttempts++
 	console.Debugf("devwatch ensureConn dialing %s (attempt %d)", s.url, s.reconnectAttempts)
@@ -234,28 +235,25 @@ func (s *devwatchStreamer) ensureConn() bool {
 	wasConnected := s.connected
 	s.mu.Unlock()
 
-	conn, _, err := websocket.DefaultDialer.Dial(url, header)
+	conn, resp, err := websocket.DefaultDialer.Dial(url, header)
+	s.mu.Lock()
+	s.dialing = false
 	if err != nil {
-		console.Debugf("lighthouse watcher dial failed: %v", err)
-		s.maybeWarn(err)
-		s.mu.Lock()
-		s.nextDialAllowedAt = now.Add(time.Second)
+		// A rejected secret needs the same cooldown as an agent. Keep ordinary startup retries fast.
+		delay := time.Second
+		if resp != nil && resp.StatusCode == http.StatusUnauthorized {
+			delay = 15 * time.Second
+		}
+		s.nextDialAllowedAt = time.Now().Add(delay)
 		s.mu.Unlock()
+		console.Debugf("lighthouse watcher dial failed: %v", err)
 		return false
 	}
-	s.mu.Lock()
 	if s.closing {
 		s.mu.Unlock()
 		_ = conn.Close()
 		return false
 	}
-	s.conn = conn
-	s.connected = true
-	s.startDelay = 0
-	s.reconnectAttempts = 0
-	s.nextDialAllowedAt = time.Time{}
-	s.lastPing = time.Time{}
-	s.mu.Unlock()
 	_ = conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 	conn.SetPongHandler(func(string) error {
 		s.mu.Lock()
@@ -278,6 +276,14 @@ func (s *devwatchStreamer) ensureConn() bool {
 		defer s.writeMu.Unlock()
 		return active.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(5*time.Second))
 	})
+	// Publish only after the read loop can safely use the connection.
+	s.conn = conn
+	s.connected = true
+	s.startDelay = 0
+	s.reconnectAttempts = 0
+	s.nextDialAllowedAt = time.Time{}
+	s.lastPing = time.Time{}
+	s.mu.Unlock()
 	console.Debugf("devwatch connected (%s)", url)
 	if !wasConnected {
 		console.Debugf("Devwatch stream reconnected to %s", url)
@@ -312,34 +318,6 @@ func (s *devwatchStreamer) closeConnIfCurrent(conn *websocket.Conn) {
 	}
 	s.mu.Unlock()
 	s.closeConn()
-}
-
-// maybeWarn throttles warning logs about websocket failures.
-func (s *devwatchStreamer) maybeWarn(err error) {
-	select {
-	case <-s.done:
-		return
-	default:
-	}
-	s.mu.Lock()
-	if s.closing {
-		s.mu.Unlock()
-		return
-	}
-	s.mu.Unlock()
-	if time.Since(s.lastWarn) < 10*time.Second {
-		return
-	}
-	if shouldSuppressWarn(err) {
-		return
-	}
-	s.lastWarn = time.Now()
-	console.Debugf("lighthouse watcher stream unavailable: %v", err)
-}
-
-// shouldSuppressWarn determines if a warning should be suppressed based on the error type.
-func shouldSuppressWarn(err error) bool {
-	return strings.Contains(err.Error(), "bad handshake")
 }
 
 // readLoop listens for restart requests from the backend control channel.
@@ -422,6 +400,7 @@ func (s *devwatchStreamer) reconnectLoop() {
 		shouldPing := hasConn && (s.lastPing.IsZero() || time.Since(s.lastPing) > 10*time.Second)
 		shouldLog := time.Since(s.lastReconnectLog) > 2*time.Second
 		waitForServer := s.waitForServer
+		attempt := s.reconnectAttempts + 1
 		if !hasConn && !closing && shouldLog {
 			s.lastReconnectLog = time.Now()
 		}
@@ -455,7 +434,7 @@ func (s *devwatchStreamer) reconnectLoop() {
 			}
 		}
 		if !closing && shouldLog {
-			console.Debugf("devwatch reconnect loop: no connection, attempt=%d", s.reconnectAttempts+1)
+			console.Debugf("devwatch reconnect loop: no connection, attempt=%d", attempt)
 		}
 		_ = s.ensureConn()
 	}

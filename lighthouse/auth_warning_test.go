@@ -161,3 +161,50 @@ func TestAgentAuthRecovery(t *testing.T) {
 		t.Fatalf("unexpected fallback key %q", got)
 	}
 }
+
+// TestDevwatchAuthLogging distinguishes CLI reconnects from ordinary browser and API failures.
+func TestDevwatchAuthLogging(t *testing.T) {
+	t.Setenv("LIGHTHOUSE_ENABLED", "true")
+	t.Setenv("LIGHTHOUSE_ALLOW_REMOTE", "true")
+	synctest.Test(t, func(t *testing.T) {
+		sink := &warningSink{}
+		app := echoweb.New()
+		var handled bool
+		router := app.Router().Group("", func(next web.Handler) web.Handler {
+			return func(r web.Context) error {
+				r.Set("goforj.lighthouse.authLogger", sink)
+				err := next(r)
+				handled = r.Get("goforj.lighthouse.agentAuthRejected") == true
+				return err
+			}
+		})
+		Attach(router, &Hub{}, ServerConfig{Secret: "correct"})
+		check := func(path, auth string, want bool) {
+			t.Helper()
+			req := httptest.NewRequest("GET", "/lighthouse/"+path, nil)
+			req.RemoteAddr = "[::1]:4567"
+			req.Header.Set("Authorization", auth)
+			rec := httptest.NewRecorder()
+			app.ServeHTTP(rec, req)
+			if rec.Code != 401 || handled != want {
+				t.Fatalf("%s: status %d, handled %t", path, rec.Code, handled)
+			}
+		}
+		for _, path := range []string{"ws/devwatch", "ws/devwatch?role=viewer", "ws/console?role=source", "api/agents?role=source"} {
+			check(path, "Bearer wrong", false)
+		}
+		check("ws/devwatch?role=source", "", false)
+		for round := range 4 {
+			check("ws/devwatch?role=source", "Bearer wrong", true)
+			check("ws/devwatch?role=source", "Bearer wrong", true)
+			want := 0
+			if round >= 2 {
+				want = 1
+			}
+			if sink.calls != want {
+				t.Fatalf("round %d: %d warnings", round, sink.calls)
+			}
+			time.Sleep(agentAuthRetry)
+		}
+	})
+}
