@@ -39,8 +39,7 @@ type ResourceMigrationCmd struct {
 
 // Define registers migration as a native command so it can repair a Project with stale App binaries.
 func (c *ResourceMigrationCmd) Define(cmd *command.Command) {
-	cmd.Name("resources:migrate")
-	cmd.Summary("Migrate a Project to the internal resource namespace")
+	cmd.Name("resources:migrate").Summary("Migrate a Project to the internal resource namespace")
 	cmd.Flag(&c.Apply).Help("Apply the validated migration. Without this flag, print the plan only.")
 	cmd.Flag(&c.Diff).Help("Show the source diff for the validated migration.")
 	cmd.Flag(&c.Recover).Help("Roll back an interrupted resource layout migration.")

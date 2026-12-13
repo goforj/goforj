@@ -14,8 +14,7 @@ type {{ .StructName }} struct {
 
 // Define declares the command for runtime parsing and source help.
 func (c *{{ .StructName }}) Define(cmd *command.Command) {
-	cmd.Name({{ printf "%q" .CommandName }})
-	cmd.Summary({{ printf "%q" .HelpText }})
+	cmd.Name({{ printf "%q" .CommandName }}).Summary({{ printf "%q" .HelpText }})
 }
 
 // New{{ .StructName }} receives shared app services through Wire for this command.

@@ -44,8 +44,7 @@ const defaultCommandOutputDir = "./internal/cmd"
 
 // Define exposes make:command as preboot metadata so generation can run before full app startup.
 func (c *CommandCmd) Define(cmd *command.Command) {
-	cmd.Name("make:command")
-	cmd.Summary("Create a new CLI command")
+	cmd.Name("make:command").Summary("Create a new CLI command")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Name).Help("Name of the command (e.g. HelloWorld)")
 	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the command file to. Grouped names default to their owning package path.").Default("./internal/cmd")

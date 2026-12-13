@@ -20,8 +20,7 @@ type UpdateCmd struct {
 
 // Define declares the command metadata for UpdateCmd.
 func (c *UpdateCmd) Define(cmd *command.Command) {
-	cmd.Name("atlas:update")
-	cmd.Summary("Update Atlas agent integration")
+	cmd.Name("atlas:update").Summary("Update Atlas agent integration")
 	cmd.Flag(&c.Agent).Help("Agent to update. Repeatable. Supported: codex, claude, copilot, gemini")
 	cmd.Flag(&c.AllAgents).Help("Update all supported agents")
 	cmd.Flag(&c.Discover).Help("Re-detect the preferred local agent and update the committed selection")

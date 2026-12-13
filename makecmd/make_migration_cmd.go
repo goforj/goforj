@@ -30,8 +30,7 @@ type MigrationCmd struct {
 
 // Define exposes make:migration as preboot metadata because migrations can be scaffolded before DB startup.
 func (c *MigrationCmd) Define(cmd *command.Command) {
-	cmd.Name("make:migration")
-	cmd.Summary("Create a new migration")
+	cmd.Name("make:migration").Summary("Create a new migration")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Name).Help("Name of the migration (e.g. AddUsersTable)")
 	cmd.Flag(&c.Connection).Help("Database connection name").Default("default")

@@ -107,8 +107,7 @@ type ProjectDescribeCmd struct {
 
 // Define declares the machine-oriented project descriptor command.
 func (c *ProjectDescribeCmd) Define(cmd *command.Command) {
-	cmd.Name("project:describe")
-	cmd.Summary("Describe static project topology as JSON")
+	cmd.Name("project:describe").Summary("Describe static project topology as JSON")
 	cmd.Flag(&c.JSON).Help("Print the versioned JSON project descriptor")
 }
 

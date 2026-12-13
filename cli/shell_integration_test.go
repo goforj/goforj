@@ -39,8 +39,7 @@ func (r *RootCmd) CommandList() []command.Definition {
 
 type InvoiceCmd struct{ DryRun bool }
 func (c *InvoiceCmd) Define(cmd *command.Command) {
-    cmd.Name("invoice:send")
-    cmd.Summary("Send invoice")
+    cmd.Name("invoice:send").Summary("Send invoice")
     cmd.Flag(&c.DryRun)
 }
 `)

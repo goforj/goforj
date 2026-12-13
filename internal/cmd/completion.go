@@ -35,8 +35,7 @@ func (c *CompletionCmd) Run() error {
 
 // Define limits completion output to the supported shells.
 func (c *CompletionCmd) Define(cmd *command.Command) {
-	cmd.Name("completion")
-	cmd.Summary("Generate shell completions for Bash or Zsh")
+	cmd.Name("completion").Summary("Generate shell completions for Bash or Zsh")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Shell).In("bash", "zsh").Help("Shell to configure (bash or zsh)")
 }

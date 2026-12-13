@@ -10,8 +10,7 @@ type BootstrapCmd struct {
 
 // Define declares CLI metadata for this command.
 func (c *BootstrapCmd) Define(cmd *command.Command) {
-	cmd.Name("auth:bootstrap")
-	cmd.Summary("Create the local bootstrap auth user from env")
+	cmd.Name("auth:bootstrap").Summary("Create the local bootstrap auth user from env")
 }
 
 // NewBootstrapCmd creates a new BootstrapCmd.

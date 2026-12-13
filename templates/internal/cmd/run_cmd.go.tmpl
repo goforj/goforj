@@ -79,8 +79,7 @@ func NewRunCmd(
 
 // Define declares CLI metadata for this command.
 func (c *RunCmd) Define(cmd *command.Command) {
-	cmd.Name("run")
-	cmd.Summary("Run enabled app runtimes together")
+	cmd.Name("run").Summary("Run enabled app runtimes together")
 	cmd.Alias("app")
 }
 

@@ -27,8 +27,7 @@ type TestRenderCmd struct {
 
 // Define describes the hidden full-render validation command.
 func (c *TestRenderCmd) Define(cmd *command.Command) {
-	cmd.Name("test:render")
-	cmd.Summary("Render full project and run build/tests")
+	cmd.Name("test:render").Summary("Render full project and run build/tests")
 	cmd.Hidden()
 	cmd.Flag(&c.Silent).Help("Suppress command output").Short('s')
 	cmd.Flag(&c.Keep).Help("Keep the temp directory after completion").Short('k')

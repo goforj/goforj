@@ -83,8 +83,7 @@ type Cmd struct {
 
 // Define exposes make:app as a framework-owned app creation command.
 func (c *Cmd) Define(cmd *command.Command) {
-	cmd.Name("make:app")
-	cmd.Summary("Create a new app")
+	cmd.Name("make:app").Summary("Create a new app")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Name).Optional().Help("App name, such as admin or statuspage")
 	cmd.Flag(&c.Components).Help("Comma-separated app components, such as web-api,jobs")

@@ -14,8 +14,7 @@ type prebootHelpCommand struct{}
 
 // Define provides a minimal preboot fixture.
 func (*prebootHelpCommand) Define(cmd *command.Command) {
-	cmd.Name("example")
-	cmd.Summary("Example command")
+	cmd.Name("example").Summary("Example command")
 }
 
 // Preboot permits this fixture before startup.

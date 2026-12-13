@@ -41,8 +41,7 @@ type TestOpenAPICmd struct {
 
 // Define exposes the hidden OpenAPI integration workflow.
 func (c *TestOpenAPICmd) Define(cmd *command.Command) {
-	cmd.Name("test:openapi")
-	cmd.Summary("Build, validate, and compile generated OpenAPI client")
+	cmd.Name("test:openapi").Summary("Build, validate, and compile generated OpenAPI client")
 	cmd.Hidden()
 	cmd.Flag(&c.Silent).Help("Suppress command output").Short('s')
 	cmd.Flag(&c.Keep).Help("Keep the temp workspace after completion").Short('k')

@@ -101,8 +101,7 @@ func NewCmd() *Cmd {
 
 // Define declares the generated command name and help text.
 func (c *Cmd) Define(cmd *command.Command) {
-	cmd.Name("generate")
-	cmd.Summary("Generate application code and derived files")
+	cmd.Name("generate").Summary("Generate application code and derived files")
 	cmd.Flag(&c.Feature).Help("Generate feature evaluator managers and named accessors")
 	cmd.Flag(&c.Search).Help("Generate search managers and named index accessors")
 	cmd.Flag(&c.Storage).Help("Generate storage code")

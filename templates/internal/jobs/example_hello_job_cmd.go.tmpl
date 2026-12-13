@@ -27,8 +27,7 @@ func NewExampleHelloJobCmd(logger *logger.AppLogger, queues *queues.Manager) *Ex
 
 // Define declares CLI metadata for this command.
 func (c *ExampleHelloJobCmd) Define(cmd *command.Command) {
-	cmd.Name("queue:hello-test")
-	cmd.Summary("Example job command")
+	cmd.Name("queue:hello-test").Summary("Example job command")
 }
 
 // Run sends ten greetings through the configured queue.

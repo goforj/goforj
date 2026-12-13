@@ -12,8 +12,7 @@ type ListSkillsCmd struct{}
 
 // Define declares the command metadata for ListSkillsCmd.
 func (c *ListSkillsCmd) Define(cmd *command.Command) {
-	cmd.Name("atlas:list-skills")
-	cmd.Summary("List Atlas skills")
+	cmd.Name("atlas:list-skills").Summary("List Atlas skills")
 }
 
 // Run prints built-in Atlas skill names.

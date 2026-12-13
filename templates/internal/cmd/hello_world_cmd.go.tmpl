@@ -12,8 +12,7 @@ type HelloWorldCmd struct {
 
 // Define declares CLI metadata for this command.
 func (c *HelloWorldCmd) Define(cmd *command.Command) {
-	cmd.Name("hello:world")
-	cmd.Summary("Hello world command")
+	cmd.Name("hello:world").Summary("Hello world command")
 }
 
 // NewHelloWorldCmd creates a new HelloWorldCmd

@@ -46,8 +46,7 @@ type loggerOverheadRound struct {
 
 // Define keeps the measurement command available to maintainers without exposing it in ordinary help.
 func (c *LoggerOverheadMeasureCmd) Define(cmd *command.Command) {
-	cmd.Name("bench:logger-overhead")
-	cmd.Summary("Measure generated logger overhead against direct zerolog")
+	cmd.Name("bench:logger-overhead").Summary("Measure generated logger overhead against direct zerolog")
 	cmd.Hidden()
 	cmd.Flag(&c.Iterations).Help("Fixed iterations per benchmark mode").Default(200000)
 	cmd.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(3)

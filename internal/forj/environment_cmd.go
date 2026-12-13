@@ -15,8 +15,7 @@ type EnvInitCmd struct{}
 
 // Define exposes local environment initialization as a source-aware framework command.
 func (c *EnvInitCmd) Define(cmd *command.Command) {
-	cmd.Name("env:init")
-	cmd.Summary("Create .env with fresh local secrets")
+	cmd.Name("env:init").Summary("Create .env with fresh local secrets")
 }
 
 // Run initializes the local environment without replacing an existing developer file.
@@ -41,8 +40,7 @@ type EnvSetCmd struct {
 
 // Define exposes local value entry without accepting secret material in argv.
 func (c *EnvSetCmd) Define(cmd *command.Command) {
-	cmd.Name("env:set")
-	cmd.Summary("Set a private local environment value")
+	cmd.Name("env:set").Summary("Set a private local environment value")
 	cmd.Arg(&c.Key).Help("Environment key to set")
 }
 
@@ -76,8 +74,7 @@ type EnvCheckCmd struct{}
 
 // Define exposes a read-only environment contract check suitable for CI.
 func (c *EnvCheckCmd) Define(cmd *command.Command) {
-	cmd.Name("env:check")
-	cmd.Summary("Check committed environment contracts")
+	cmd.Name("env:check").Summary("Check committed environment contracts")
 }
 
 // Run reports success only when synchronization would produce no committed diff.

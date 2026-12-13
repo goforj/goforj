@@ -137,21 +137,18 @@ func (c *Commands) CommandList() []command.Definition {
 
 type Internal struct{}
 func (*Internal) Define(s *command.Command) {
-    s.Name("private")
-    s.Summary("Internal")
+    s.Name("private").Summary("Internal")
     s.Hidden()
 }
 
 type Ignored struct{}
-func (*Ignored) Define(s *command.Command) { s.Name("ignored"); s.Summary("Unused") }
+func (*Ignored) Define(s *command.Command) { s.Name("ignored").Summary("Unused") }
 
 type Export struct { File string; DryRun bool; Token string }
 func (c *Export) Define(s *command.Command) {
-    s.Name("reports:export")
-    s.Summary("Export reports")
-    s.Description("Write a report to disk.")
-    s.Alias("export")
-    s.Group("reports")
+    s.Name("reports:export").Summary("Export reports").
+        Alias("export").Group("reports").
+        Description("Write a report to disk.")
     s.Arg(&c.File).Help("File")
     s.Flag(&c.DryRun).Name("preview").Short('p').Alias("check")
     s.Flag(&c.Token).Hidden()

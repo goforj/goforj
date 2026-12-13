@@ -28,8 +28,7 @@ func NewCreateCmd() *CreateCmd { return &CreateCmd{Path: DefaultPath()} }
 
 // Define declares CLI metadata for the backup creation command.
 func (c *CreateCmd) Define(cmd *command.Command) {
-	cmd.Name("backup:create")
-	cmd.Summary("Create a native database backup")
+	cmd.Name("backup:create").Summary("Create a native database backup")
 	cmd.Flag(&c.Resources).Help("Exact db.<name> or storage.<name> resources (comma-separated)")
 	cmd.Flag(&c.CopyObjects).Help("Copy S3 object contents instead of recording only an inventory")
 	cmd.Flag(&c.MaxBytes).Help("Maximum total artifact bytes for explicitly selected resources")
@@ -53,8 +52,7 @@ func NewListCmd() *ListCmd { return &ListCmd{Path: DefaultPath()} }
 
 // Define declares CLI metadata for the backup list command.
 func (c *ListCmd) Define(cmd *command.Command) {
-	cmd.Name("backup:list")
-	cmd.Summary("List database backups")
+	cmd.Name("backup:list").Summary("List database backups")
 	cmd.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
 }
 
@@ -74,8 +72,7 @@ func NewPlanCmd() *PlanCmd { return &PlanCmd{} }
 
 // Define declares CLI metadata for the backup plan command.
 func (c *PlanCmd) Define(cmd *command.Command) {
-	cmd.Name("backup:plan")
-	cmd.Summary("Show the database backup plan")
+	cmd.Name("backup:plan").Summary("Show the database backup plan")
 	cmd.Flag(&c.Resource).Help("Optional database connection name")
 	cmd.Flag(&c.JSON).Help("Print machine-readable JSON")
 }
@@ -97,8 +94,7 @@ func NewPruneCmd() *PruneCmd { return &PruneCmd{Path: DefaultPath()} }
 
 // Define declares CLI metadata for the backup prune command.
 func (c *PruneCmd) Define(cmd *command.Command) {
-	cmd.Name("backup:prune")
-	cmd.Summary("Prune old database backups")
+	cmd.Name("backup:prune").Summary("Prune old database backups")
 	cmd.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
 	cmd.Flag(&c.Keep).Help("Number of completed backups to retain").Default(14)
 	cmd.Flag(&c.DryRun).Help("Print removals without deleting")
@@ -125,8 +121,7 @@ func NewRestoreCmd() *RestoreCmd { return &RestoreCmd{} }
 
 // Define declares CLI metadata for the backup restore command.
 func (c *RestoreCmd) Define(cmd *command.Command) {
-	cmd.Name("backup:restore")
-	cmd.Summary("Restore a native database backup")
+	cmd.Name("backup:restore").Summary("Restore a native database backup")
 	cmd.Flag(&c.PrepareTargets).Help("Create missing selected S3 target buckets before a confirmed restore")
 	cmd.Flag(&c.From).Required().Help("Backup set directory")
 	cmd.Flag(&c.Resource).Help("Optional database connection name")
@@ -151,8 +146,7 @@ func NewStatusCmd() *StatusCmd { return &StatusCmd{Path: DefaultPath()} }
 
 // Define declares CLI metadata for the backup status command.
 func (c *StatusCmd) Define(cmd *command.Command) {
-	cmd.Name("backup:status")
-	cmd.Summary("Show backup freshness")
+	cmd.Name("backup:status").Summary("Show backup freshness")
 	cmd.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
 }
 
@@ -171,8 +165,7 @@ func NewVerifyCmd() *VerifyCmd { return &VerifyCmd{} }
 
 // Define declares CLI metadata for the backup verification command.
 func (c *VerifyCmd) Define(cmd *command.Command) {
-	cmd.Name("backup:verify")
-	cmd.Summary("Verify a database backup")
+	cmd.Name("backup:verify").Summary("Verify a database backup")
 	cmd.Flag(&c.From).Required().Help("Backup set directory")
 }
 

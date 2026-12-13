@@ -24,8 +24,7 @@ func NewRouteListCmd(logger *logger.AppLogger, server *Server) *RouteListCmd {
 
 // Define declares CLI metadata for this command.
 func (c *RouteListCmd) Define(cmd *command.Command) {
-	cmd.Name("route:list")
-	cmd.Summary("List HTTP routes")
+	cmd.Name("route:list").Summary("List HTTP routes")
 	cmd.Flag(&c.JSON).Help("Print route entries as JSON")
 }
 

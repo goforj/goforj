@@ -24,8 +24,7 @@ type TestRendersCmd struct {
 
 // Define exposes the render matrix command for framework validation.
 func (c *TestRendersCmd) Define(cmd *command.Command) {
-	cmd.Name("test:renders")
-	cmd.Summary("Runs all combinations of project configurations to test rendering")
+	cmd.Name("test:renders").Summary("Runs all combinations of project configurations to test rendering")
 	cmd.Hidden()
 	cmd.Flag(&c.Profile).Help("Render profile to run").In("smoke", "pr", "full").Default("pr")
 	cmd.Flag(&c.Full).Help("Run the full component matrix")

@@ -32,8 +32,7 @@ func NewCmd(runner *Runner) *Cmd {
 
 // Define declares CLI metadata that keeps API indexing in the build command group.
 func (c *Cmd) Define(cmd *command.Command) {
-	cmd.Name("build:api-index")
-	cmd.Summary("Build API index and OpenAPI artifacts")
+	cmd.Name("build:api-index").Summary("Build API index and OpenAPI artifacts")
 	cmd.Group("build")
 	cmd.Flag(&c.Strict).Help("Fail when API indexing reports warnings or errors")
 	cmd.Flag(&c.Tags).Help("Select Go build tags as a comma-separated list")

@@ -19,8 +19,7 @@ type LocalProvidersCmd struct {
 
 // Define places the local-provider switch alongside the existing environment commands.
 func (c *LocalProvidersCmd) Define(cmd *command.Command) {
-	cmd.Name("env:local")
-	cmd.Summary("Choose resource drivers, use local providers, or restore settings")
+	cmd.Name("env:local").Summary("Choose resource drivers, use local providers, or restore settings")
 	cmd.Description(c.Help())
 }
 

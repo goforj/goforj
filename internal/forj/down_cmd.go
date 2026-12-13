@@ -18,8 +18,7 @@ type DownCmd struct {
 
 // Define declares the command-line contract used for registration.
 func (c *DownCmd) Define(cmd *command.Command) {
-	cmd.Name("down")
-	cmd.Summary("Bring down development resources")
+	cmd.Name("down").Summary("Bring down development resources")
 }
 
 // NewDownCmd constructs the down cmd with its required dependencies.

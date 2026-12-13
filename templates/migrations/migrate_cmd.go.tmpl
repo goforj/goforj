@@ -33,8 +33,7 @@ func NewMigrateCmd(
 
 // Define declares CLI metadata for this command.
 func (c *MigrateCmd) Define(cmd *command.Command) {
-	cmd.Name("migrate")
-	cmd.Summary("Run database migration")
+	cmd.Name("migrate").Summary("Run database migration")
 	cmd.Flag(&c.Step).Help("Number of migrations to apply").Default(0)
 	cmd.Flag(&c.DryRun).Help("Show what would run without applying")
 	cmd.Flag(&c.Connection).Help("Database connection name")

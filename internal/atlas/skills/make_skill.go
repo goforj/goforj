@@ -14,8 +14,7 @@ type MakeSkillCmd struct {
 
 // Define declares the command metadata for MakeSkillCmd.
 func (c *MakeSkillCmd) Define(cmd *command.Command) {
-	cmd.Name("atlas:make-skill")
-	cmd.Summary("Create a project-owned Atlas skill")
+	cmd.Name("atlas:make-skill").Summary("Create a project-owned Atlas skill")
 	cmd.Arg(&c.Name).Help("Skill name in lowercase kebab-case, such as checkout-rules")
 }
 

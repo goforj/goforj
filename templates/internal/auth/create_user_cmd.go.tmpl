@@ -28,8 +28,7 @@ type CreateUserCmd struct {
 
 // Define declares CLI metadata for this command.
 func (c *CreateUserCmd) Define(cmd *command.Command) {
-	cmd.Name("auth:create-user")
-	cmd.Summary("Create a local auth user")
+	cmd.Name("auth:create-user").Summary("Create a local auth user")
 	cmd.Arg(&c.Login).Name("username").Optional().Help("Username for the new user")
 	cmd.Flag(&c.Username).Help("Username instead of the positional argument")
 	cmd.Flag(&c.Email).Help("Email for the new user")

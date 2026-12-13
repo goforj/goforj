@@ -24,8 +24,7 @@ type EnableCmd struct{}
 
 // Define declares CLI metadata for the maintenance enable command.
 func (c *EnableCmd) Define(cmd *command.Command) {
-	cmd.Name("maintenance:enable")
-	cmd.Summary("Enable maintenance mode for this App")
+	cmd.Name("maintenance:enable").Summary("Enable maintenance mode for this App")
 }
 // Preboot marks a command that can run before services are wired.
 func (*EnableCmd) Preboot() {}
@@ -49,8 +48,7 @@ type DisableCmd struct{}
 
 // Define declares CLI metadata for the maintenance disable command.
 func (c *DisableCmd) Define(cmd *command.Command) {
-	cmd.Name("maintenance:disable")
-	cmd.Summary("Disable maintenance mode for this App")
+	cmd.Name("maintenance:disable").Summary("Disable maintenance mode for this App")
 }
 // Preboot marks a command that can run before services are wired.
 func (*DisableCmd) Preboot() {}

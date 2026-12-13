@@ -25,8 +25,7 @@ type RenderCmd struct {
 
 // Define declares the command-line contract used for registration.
 func (c *RenderCmd) Define(cmd *command.Command) {
-	cmd.Name("render")
-	cmd.Summary("Run the project renderer")
+	cmd.Name("render").Summary("Run the project renderer")
 	cmd.Hidden()
 	cmd.Flag(&c.Components).Help("Components to render")
 	cmd.Flag(&c.Only).Help("Render OpenAPI handlers (openapi), or inspect framework upgrades with --plan")

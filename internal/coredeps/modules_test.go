@@ -158,7 +158,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "goforj.dev/cache/driver/rediscache", version: "v0.8.0"},
 		{module: "goforj.dev/cache/driver/sqlcore", version: "v0.8.0"},
 		{module: "goforj.dev/cache/driver/sqlitecache", version: "v0.8.0"},
-		{module: "goforj.dev/command", version: "v0.2.0"},
+		{module: "goforj.dev/command", version: "v0.3.0"},
 		{module: "goforj.dev/console", version: "v0.7.0"},
 		{module: "goforj.dev/mail", version: "v0.4.0"},
 		{module: "goforj.dev/mail/mailses", version: "v0.4.0"},

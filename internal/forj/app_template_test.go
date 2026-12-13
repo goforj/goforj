@@ -21,7 +21,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(base, "about_cmd.go.tmpl"): {
-			`cmd.Name("about")`, `cmd.Summary("Show environment and configured services for this app")`, `Preboot() {}`,
+			`cmd.Name("about").Summary("Show environment and configured services for this app")`, `Preboot() {}`,
 			`type AboutCmd struct {`,
 			`JSON`,
 			`NoColor`,
@@ -51,7 +51,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`report_processing  redis   report-processing`,
 		},
 		filepath.Join(base, "health_cmd.go.tmpl"): {
-			`cmd.Name("health")`, `cmd.Summary("Query a live app readiness or liveness endpoint")`, `Preboot() {}`,
+			`cmd.Name("health").Summary("Query a live app readiness or liveness endpoint")`, `Preboot() {}`,
 			`type HealthCmd struct {`,
 			`Probe`,
 			`TimeoutMs`,
@@ -66,7 +66,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`return printJSON(map[string]any{`,
 		},
 		filepath.Join(base, "db_shell_cmd.go.tmpl"): {
-			`cmd.Name("db:shell")`, `cmd.Summary("Open a shell for a configured database connection")`, `cmd.Alias("db")`, `Preboot() {}`,
+			`cmd.Name("db:shell").Summary("Open a shell for a configured database connection")`, `cmd.Alias("db")`, `Preboot() {}`,
 			`type DBShellCmd struct {`,
 			`RawArgs    []string`,
 			`cmd.Arg(&c.RawArgs).Passthrough()`,
@@ -81,7 +81,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`"{{.GoModuleName}}/internal/runtime"`,
 		},
 		filepath.Join(base, "cache_shell_cmd.go.tmpl"): {
-			`cmd.Name("cache:shell")`, `cmd.Summary("Open a shell for a configured cache store")`, `cmd.Alias("cache")`, `Preboot() {}`,
+			`cmd.Name("cache:shell").Summary("Open a shell for a configured cache store")`, `cmd.Alias("cache")`, `Preboot() {}`,
 			`type CacheShellCmd struct {`,
 			`RawArgs  []string`,
 			`cmd.Arg(&c.RawArgs).Passthrough()`,
@@ -679,19 +679,19 @@ func TestCommandMetadataLivesInDefinitions(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "cmd", "run_cmd.go.tmpl"): {
-			`cmd.Name("run")`, `cmd.Summary("Run enabled app runtimes together")`, `cmd.Alias("app")`,
+			`cmd.Name("run").Summary("Run enabled app runtimes together")`, `cmd.Alias("app")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "serve_cmd.go.tmpl"): {
-			`cmd.Name("http:serve")`, `cmd.Summary("Start the HTTP server")`, `cmd.Alias("api")`,
+			`cmd.Name("http:serve").Summary("Start the HTTP server")`, `cmd.Alias("api")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "schedules", "cmd.go.tmpl"): {
-			`cmd.Name("schedule:run")`, `cmd.Summary("Runs the scheduler indefinitely")`, `cmd.Alias("scheduler")`,
+			`cmd.Name("schedule:run").Summary("Runs the scheduler indefinitely")`, `cmd.Alias("scheduler")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "jobs", "worker_cmd.go.tmpl"): {
-			`cmd.Name("queue:work")`, `cmd.Summary("Runs queue workers indefinitely")`, `cmd.Alias("worker")`,
+			`cmd.Name("queue:work").Summary("Runs queue workers indefinitely")`, `cmd.Alias("worker")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "routes_list_cmd.go.tmpl"): {
-			`cmd.Name("route:list")`, `cmd.Summary("List HTTP routes")`,
+			`cmd.Name("route:list").Summary("List HTTP routes")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "openapi.go.tmpl"): {
 			`func defaultOpenAPISpecPathForApp() string`,

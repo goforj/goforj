@@ -39,8 +39,7 @@ func NewQueueCmd() *QueueCmd {
 
 // Define declares CLI metadata for this command.
 func (c *QueueCmd) Define(cmd *command.Command) {
-	cmd.Name("make:queue")
-	cmd.Summary("Create a named queue")
+	cmd.Name("make:queue").Summary("Create a named queue")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Name).Optional().Help("Queue resource name (e.g. emails)")
 	cmd.Flag(&c.Workers).Help("Worker allocation for this queue")

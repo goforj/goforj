@@ -26,7 +26,6 @@ func (c *HelloWorldCmd) Run() error {
 
 // Define hides the smoke command from regular help.
 func (c *HelloWorldCmd) Define(cmd *command.Command) {
-	cmd.Name("hello:world")
-	cmd.Summary("Hello world command")
+	cmd.Name("hello:world").Summary("Hello world command")
 	cmd.Hidden()
 }

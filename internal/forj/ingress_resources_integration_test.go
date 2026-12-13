@@ -282,8 +282,7 @@ func (p *IngressProbe) CheckCache(store *cache.Cache, ctx context.Context) error
 
 // Define registers the resource probe only in this fixture.
 func (*IngressProbe) Define(cmd *command.Command) {
-    cmd.Name("ingress-probe")
-    cmd.Summary("Check App resources")
+    cmd.Name("ingress-probe").Summary("Check App resources")
 }
 
 // Run verifies the App supplied the expected managers and context.

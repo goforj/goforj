@@ -37,8 +37,7 @@ func NewResourcesCmd() *ResourcesCmd { return &ResourcesCmd{} }
 
 // Define declares CLI metadata for the resource description command.
 func (c *ResourcesCmd) Define(cmd *command.Command) {
-	cmd.Name("resources:describe")
-	cmd.Summary("Describe app resources for operator tooling")
+	cmd.Name("resources:describe").Summary("Describe app resources for operator tooling")
 	cmd.Flag(&c.JSON).Help("Print the versioned machine-readable contract")
 }
 

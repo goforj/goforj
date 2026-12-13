@@ -164,7 +164,7 @@ Use app-prefixed commands for named apps:
 
 The app prefix routes generated code into the selected app's registration and Wire files.
 
-For typed commands, keep the public name and inputs in 'Define(cmd *command.Command)'. Use 'cmd.Name("reports:export")' and 'cmd.Summary("Export reports")'. Bind fields directly with 'cmd.Arg(&c.File)' or 'cmd.Flag(&c.DryRun)'. Keep service dependencies in the constructor. The maker updates 'Commands', 'NewCommands', 'CommandList' and the Wire provider set for the selected App. Check the command with '--help' and run it after 'forj build'.
+For typed commands, keep the public name and inputs in 'Define(cmd *command.Command)'. Use 'cmd.Name("reports:export").Summary("Export reports")'. Bind fields directly with 'cmd.Arg(&c.File)' or 'cmd.Flag(&c.DryRun)'. Keep service dependencies in the constructor. The maker updates 'Commands', 'NewCommands', 'CommandList' and the Wire provider set for the selected App. Check the command with '--help' and run it after 'forj build'.
 
 Inspect existing source before running a maker. When help describes '--dry-run' as a removal preview, use it only with '--remove'. After changing a named queue in '.env', run 'forj generate' to refresh the accessors and environment contracts.
 `

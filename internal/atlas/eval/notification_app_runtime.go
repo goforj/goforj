@@ -104,8 +104,7 @@ type HelloWorldCmd struct {
 
 // Define preserves the generated command registration contract.
 func (*HelloWorldCmd) Define(cmd *command.Command) {
-    cmd.Name("hello:world")
-    cmd.Summary("Check the notification runtime")
+    cmd.Name("hello:world").Summary("Check the notification runtime")
 }
 
 // NewHelloWorldCmd requires Wire to resolve the candidate's configured AlertService provider.

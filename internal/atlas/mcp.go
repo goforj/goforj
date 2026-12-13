@@ -11,8 +11,7 @@ type MCPCmd struct{}
 
 // Define declares the command metadata for MCPCmd.
 func (c *MCPCmd) Define(cmd *command.Command) {
-	cmd.Name("atlas:mcp")
-	cmd.Summary("Start the Atlas MCP server")
+	cmd.Name("atlas:mcp").Summary("Start the Atlas MCP server")
 	cmd.Hidden()
 }
 

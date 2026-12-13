@@ -16,8 +16,7 @@ type DoctorCmd struct {
 
 // Define declares the command metadata for DoctorCmd.
 func (c *DoctorCmd) Define(cmd *command.Command) {
-	cmd.Name("atlas:doctor")
-	cmd.Summary("Report Atlas install health")
+	cmd.Name("atlas:doctor").Summary("Report Atlas install health")
 }
 
 // Run executes the Atlas install status check.

@@ -46,8 +46,7 @@ type inspectOverheadRound struct {
 
 // Define keeps the measurement command available to maintainers without exposing it in ordinary help.
 func (c *InspectOverheadMeasureCmd) Define(cmd *command.Command) {
-	cmd.Name("bench:inspect-overhead")
-	cmd.Summary("Measure HTTP request overhead with inspects off vs on")
+	cmd.Name("bench:inspect-overhead").Summary("Measure HTTP request overhead with inspects off vs on")
 	cmd.Hidden()
 	cmd.Flag(&c.Iterations).Help("Fixed iterations per benchmark mode").Default(5000)
 	cmd.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(5)

@@ -24,8 +24,7 @@ func NewValidateOpenAPICmd(resolveApp AppResolver) *ValidateOpenAPICmd {
 
 // Define exposes validation alongside the commands that generate API artifacts.
 func (c *ValidateOpenAPICmd) Define(cmd *command.Command) {
-	cmd.Name("openapi:validate")
-	cmd.Summary("Validate the generated OpenAPI document")
+	cmd.Name("openapi:validate").Summary("Validate the generated OpenAPI document")
 	cmd.Group("build")
 }
 

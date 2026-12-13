@@ -87,8 +87,7 @@ type activeDevLifecycleTransaction struct {
 
 // Define declares the development command exposed by the root CLI.
 func (c *DevCmd) Define(cmd *command.Command) {
-	cmd.Name("dev")
-	cmd.Summary("Run development watchers")
+	cmd.Name("dev").Summary("Run development watchers")
 }
 
 // newDevRuntimeState keeps dotenv reloads and output streaming on one boundary.

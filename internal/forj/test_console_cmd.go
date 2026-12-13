@@ -12,8 +12,7 @@ type TestConsoleCmd struct{}
 
 // Define declares the command-line contract used for registration.
 func (c *TestConsoleCmd) Define(cmd *command.Command) {
-	cmd.Name("test:console")
-	cmd.Summary("Print semantic console output samples")
+	cmd.Name("test:console").Summary("Print semantic console output samples")
 	cmd.Hidden()
 }
 

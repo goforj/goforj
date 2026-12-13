@@ -25,8 +25,7 @@ type MonitorRetentionCmd struct {
 
 // Define declares CLI metadata for this command.
 func (c *MonitorRetentionCmd) Define(cmd *command.Command) {
-	cmd.Name("monitor:retention")
-	cmd.Summary("Run monitoring retention downsample + truncation")
+	cmd.Name("monitor:retention").Summary("Run monitoring retention downsample + truncation")
 	cmd.Flag(&c.DryRun).Help("Preview work without writing/deleting data")
 	cmd.Flag(&c.Now).Help("Optional RFC3339 time override for deterministic runs")
 	cmd.Flag(&c.JSON).Help("Print command result as JSON")

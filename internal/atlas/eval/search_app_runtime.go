@@ -41,8 +41,7 @@ type HelloWorldCmd struct { service *catalog.Service }
 
 // Define preserves the generated command registration.
 func (*HelloWorldCmd) Define(cmd *command.Command) {
-    cmd.Name("hello:world")
-    cmd.Summary("Check the search runtime")
+    cmd.Name("hello:world").Summary("Check the search runtime")
 }
 
 // NewHelloWorldCmd requires the candidate's catalog provider to participate in App construction.

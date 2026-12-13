@@ -1,6 +1,6 @@
 # Move App commands to typed definitions
 
-Upgrade the CLI and the Project's `goforj.dev` module together. The new templates use `goforj.dev/command` v0.2.0 and the maker implementations from the matching framework release. Go 1.27 is already required by the framework.
+Upgrade the CLI and the Project's `goforj.dev` module together. The new templates use `goforj.dev/command` v0.3.0 and the maker implementations from the matching framework release. Go 1.27 is already required by the framework.
 
 ## Inventory the Project
 
@@ -26,8 +26,7 @@ type SyncCmd struct {
 
 // Define keeps the public spelling stable for scripts and shell completion.
 func (c *SyncCmd) Define(cmd *command.Command) {
-    cmd.Name("reports:sync")
-    cmd.Summary("Import reports from a file")
+    cmd.Name("reports:sync").Summary("Import reports from a file")
     cmd.Alias("reports:import")
     cmd.Arg(&c.File).Help("File to import")
     cmd.Flag(&c.BatchSize).Short('b').Default(500).Env("REPORT_BATCH_SIZE")

@@ -30,8 +30,7 @@ type ResourcesListCmd struct {
 
 // Define keeps the developer inventory separate from the backup contract.
 func (c *ResourcesListCmd) Define(cmd *command.Command) {
-	cmd.Name("resources:list")
-	cmd.Summary("List configured resources for this App")
+	cmd.Name("resources:list").Summary("List configured resources for this App")
 	cmd.Flag(&c.Check).Help("Include readiness checks from the running local App")
 	cmd.Flag(&c.JSON).Help("Print the inventory as JSON")
 }
@@ -49,8 +48,7 @@ type ResourcesShowCmd struct {
 
 // Define exposes a lookup by logical name even when the backend name differs.
 func (c *ResourcesShowCmd) Define(cmd *command.Command) {
-	cmd.Name("resources:show")
-	cmd.Summary("Show a resource's driver, configuration source and accessor")
+	cmd.Name("resources:show").Summary("Show a resource's driver, configuration source and accessor")
 	cmd.Arg(&c.Kind).Help("Resource kind, such as cache or queue")
 	cmd.Arg(&c.Name).Optional().Help("Logical resource name, defaults to the selected resource")
 	cmd.Flag(&c.Check).Help("Include readiness from the running local App")

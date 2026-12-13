@@ -19,8 +19,7 @@ type BuildBinaryCmd struct {
 
 // Define declares the command-line contract used for registration.
 func (c *BuildBinaryCmd) Define(cmd *command.Command) {
-	cmd.Name("build:binary")
-	cmd.Summary("Build the GoForj binary")
+	cmd.Name("build:binary").Summary("Build the GoForj binary")
 	cmd.Hidden()
 }
 

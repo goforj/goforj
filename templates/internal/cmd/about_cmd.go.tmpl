@@ -39,8 +39,7 @@ type AboutCmd struct {
 
 // Define declares CLI metadata for this command.
 func (c *AboutCmd) Define(cmd *command.Command) {
-	cmd.Name("about")
-	cmd.Summary("Show environment and configured services for this app")
+	cmd.Name("about").Summary("Show environment and configured services for this app")
 	cmd.Flag(&c.JSON).Help("Print as JSON")
 	cmd.Flag(&c.NoColor).Help("Disable ANSI colors")
 }

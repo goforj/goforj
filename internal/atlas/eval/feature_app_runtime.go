@@ -46,8 +46,7 @@ func NewHelloWorldCmd(service *checkout.Service) *HelloWorldCmd { return &HelloW
 
 // Define preserves the generated App's registered command identity.
 func (*HelloWorldCmd) Define(cmd *command.Command) {
-    cmd.Name("hello:world")
-    cmd.Summary("Check the feature runtime")
+    cmd.Name("hello:world").Summary("Check the feature runtime")
 }
 
 // Run reads both flags from a request resolved by the real App resource graph.

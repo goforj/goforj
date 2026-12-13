@@ -182,7 +182,6 @@ func (r *RootCmd) CommandList() []command.Definition {
 
 // Define exposes the developer switch to every subcommand.
 func (r *RootCmd) Define(cmd *command.Command) {
-	cmd.Name("goforj")
-	cmd.Summary("GoForj CLI\n  The composable stack for building with Go.")
+	cmd.Name("goforj").Summary("GoForj CLI\n  The composable stack for building with Go.")
 	cmd.Flag(&r.Dev).Alias("x").Env("FORJ_DEV").Hidden()
 }

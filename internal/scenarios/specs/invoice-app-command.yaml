@@ -40,8 +40,7 @@ steps:
 
         // Define keeps the public command name with its implementation.
         func (c *ShowCmd) Define(cmd *command.Command) {
-                cmd.Name("invoices:show")
-                cmd.Summary("Show an invoice")
+                cmd.Name("invoices:show").Summary("Show an invoice")
                 cmd.Arg(&c.ID).Help("Invoice ID")
         }
 
