@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/internal/commandtest"
 )
 
 // stubDefaultRunner records standalone command options without exposing Runner internals.
@@ -34,19 +34,11 @@ func TestCmdRegistersAndRunsStandalone(t *testing.T) {
 	var output bytes.Buffer
 	command := &Cmd{runner: runner, stdout: &output}
 	root := struct {
-		Cmd Cmd `cmd:""`
+		Cmd Cmd
 	}{
 		Cmd: *command,
 	}
-	parser, err := kong.New(&root)
-	if err != nil {
-		t.Fatalf("create parser: %v", err)
-	}
-	context, err := parser.Parse([]string{"build:api-index", "--strict", "--tags=contract,dev"})
-	if err != nil {
-		t.Fatalf("parse standalone API index command: %v", err)
-	}
-	if err := context.Run(); err != nil {
+	if err := commandtest.Execute(t.Context(), []string{"build:api-index", "--strict", "--tags=contract,dev"}, &root.Cmd); err != nil {
 		t.Fatalf("run standalone API index command: %v", err)
 	}
 	if !called {

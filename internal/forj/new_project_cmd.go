@@ -16,6 +16,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"goforj.dev/cli/help"
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/atlas/agents"
 	"goforj.dev/internal/atlas/install"
@@ -2526,38 +2527,38 @@ func packageJSONHasNpmDev(root string) bool {
 // NewProjectCmd owns interactive and schema-driven project creation.
 type NewProjectCmd struct {
 	// Verbose includes per-stage render counts in the interactive wizard.
-	Verbose bool `name:"verbose" short:"v" help:"Show detailed project rendering counts"`
+	Verbose bool
 	// Schema emits the versioned creation contract without starting the wizard.
-	Schema bool `name:"schema" help:"Print the versioned JSON creation schema"`
+	Schema bool
 	// NoInteraction selects argument-driven creation instead of the terminal wizard.
-	NoInteraction bool `name:"no-interaction" help:"Create using explicit options without a terminal wizard"`
+	NoInteraction bool
 	// Name is the new project's display name.
-	Name string `name:"name" help:"Project display name"`
+	Name string
 	// Module is the new project's Go module path.
-	Module string `name:"module" help:"Go module path"`
+	Module string
 	// Path is the new or empty destination directory.
-	Path string `name:"path" help:"New project directory"`
+	Path string
 	// Components lists catalog keys; an empty value selects no optional components.
-	Components string `name:"components" default:"@default" help:"Comma-separated component keys"`
+	Components string
 	// StarterKit selects a catalog frontend scaffold.
-	StarterKit string `name:"starter-kit" default:"none" help:"Frontend starter kit"`
+	StarterKit string
 	// ComponentLibrary includes the starter kit component examples.
-	ComponentLibrary bool `name:"component-library" default:"true" help:"Include starter component examples"`
+	ComponentLibrary bool
 	// HelpFormat selects the generated CLI help formatter.
-	HelpFormat string `name:"help-format" default:"framework" help:"Generated CLI help format"`
+	HelpFormat string
 	// Atlas selects a noninteractive agent-support preset.
-	Atlas string `name:"atlas" default:"recommended" help:"Agent support preset: recommended, minimal, custom, skip"`
+	Atlas string
 	// AtlasAgents selects explicit catalog agents for the custom preset.
-	AtlasAgents string `name:"atlas-agents" default:"@default" help:"Comma-separated agent keys for custom Atlas support"`
+	AtlasAgents string
 	// AtlasSurfaces selects explicit integration surfaces for the custom preset.
-	AtlasSurfaces string `name:"atlas-surfaces" default:"@default" help:"Comma-separated integration keys for custom Atlas support"`
+	AtlasSurfaces string
 	// Demo adds the framework demo profile.
-	Demo bool `name:"demo" help:"Include the framework demo application"`
+	Demo bool
 	// Example selects an additional runnable reference app while preserving the legacy demo flag.
-	Example string `name:"example" help:"Reference app: gopher_eats"`
+	Example string
 
 	// AllowNonEmpty lets advanced users intentionally initialize inside a directory that already has files.
-	AllowNonEmpty bool `name:"allow-non-empty" help:"Allow creating a project in a non-empty directory"`
+	AllowNonEmpty bool
 
 	logger   *logger.AppLogger
 	renderer *ProjectRenderer
@@ -2572,8 +2573,24 @@ func NewNewProjectCmd(logger *logger.AppLogger, renderer *ProjectRenderer) *NewP
 }
 
 // Signature exposes the project wizard as the `forj new` command.
-func (*NewProjectCmd) Signature() string {
-	return `name:"new" help:"Create a GoForj project"`
+func (c *NewProjectCmd) Signature(spec *command.Command) {
+	spec.Define("new", "Create a GoForj project")
+	spec.Flag(&c.Verbose).Short('v').Help("Show detailed project rendering counts")
+	spec.Flag(&c.Schema).Help("Print the versioned JSON creation schema")
+	spec.Flag(&c.NoInteraction).Help("Create using explicit options without a terminal wizard")
+	spec.Flag(&c.Name).Help("Project display name")
+	spec.Flag(&c.Module).Help("Go module path")
+	spec.Flag(&c.Path).Help("New project directory")
+	spec.Flag(&c.Components).Default("@default").Help("Comma-separated component keys")
+	spec.Flag(&c.StarterKit).Default("none").Help("Frontend starter kit")
+	spec.Flag(&c.ComponentLibrary).Default(true).Help("Include starter component examples")
+	spec.Flag(&c.HelpFormat).Default("framework").Help("Generated CLI help format")
+	spec.Flag(&c.Atlas).Default("recommended").Help("Agent support preset: recommended, minimal, custom, skip")
+	spec.Flag(&c.AtlasAgents).Default("@default").Help("Comma-separated agent keys for custom Atlas support")
+	spec.Flag(&c.AtlasSurfaces).Default("@default").Help("Comma-separated integration keys for custom Atlas support")
+	spec.Flag(&c.Demo).Help("Include the framework demo application")
+	spec.Flag(&c.Example).Help("Reference app: gopher_eats")
+	spec.Flag(&c.AllowNonEmpty).Help("Allow creating a project in a non-empty directory")
 }
 
 // Run selects schema discovery, argument-driven creation, or the interactive project wizard.

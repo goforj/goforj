@@ -18,33 +18,33 @@ import (
 	"sync/atomic"
 	"time"
 
-	"goforj.dev/str/v3"
-
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/coredeps"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/testexec"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 // HTTPLiveProfileCmd profiles the real rendered HTTP server process under live benchmark load.
 type HTTPLiveProfileCmd struct {
 	logger *logger.AppLogger
 
-	ServerStack    string `help:"Server stack to benchmark: rendered, rawnethttp, rawdirect, or echonative" default:"rendered" enum:"rendered,rawnethttp,rawdirect,echonative"`
-	DurationMS     int    `help:"Measured benchmark duration in milliseconds" default:"15000"`
-	Concurrency    int    `help:"HTTP benchmark concurrency" default:"8"`
-	Path           string `help:"Benchmark HTTP path" default:"/-/health"`
-	ProfileSecs    int    `help:"CPU profile seconds; defaults to the full warmup+measure window" default:"0"`
-	Top            int    `help:"Top pprof entries to print per profile" default:"20"`
-	HTTPCORS       bool   `help:"Enable HTTP CORS middleware in the rendered server" default:"true"`
-	HTTPAccessLogs bool   `help:"Enable HTTP access logs in the rendered server" default:"true"`
-	InspectEnabled bool   `help:"Enable inspect capture in the rendered server" default:"true"`
-	MetricsEnabled bool   `help:"Enable HTTP metrics middleware in the rendered server" default:"true"`
-	HealthMode     string `help:"Health response mode: json, text, or nocontent" default:"json" enum:"json,text,nocontent"`
-	Keep           bool   `help:"Keep the rendered temp project after completion" short:"k"`
-	Silent         bool   `help:"Suppress command progress output" short:"s"`
+	ServerStack    string
+	DurationMS     int
+	Concurrency    int
+	Path           string
+	ProfileSecs    int
+	Top            int
+	HTTPCORS       bool
+	HTTPAccessLogs bool
+	InspectEnabled bool
+	MetricsEnabled bool
+	HealthMode     string
+	Keep           bool
+	Silent         bool
 }
 
 // httpLiveProfileResult keeps load measurements and captured profiles tied to one target process.
@@ -84,8 +84,22 @@ type httpLatencyPercentiles struct {
 }
 
 // Signature keeps the profiling command available to maintainers without exposing it in ordinary help.
-func (*HTTPLiveProfileCmd) Signature() string {
-	return `name:"bench:http-live-profile" help:"Profile the real rendered HTTP server under live benchmark load" hidden:""`
+func (c *HTTPLiveProfileCmd) Signature(spec *command.Command) {
+	spec.Define("bench:http-live-profile", "Profile the real rendered HTTP server under live benchmark load")
+	spec.Hidden()
+	spec.Flag(&c.ServerStack).Help("Server stack to benchmark: rendered, rawnethttp, rawdirect, or echonative").Default("rendered").In("rendered", "rawnethttp", "rawdirect", "echonative")
+	spec.Flag(&c.DurationMS).Help("Measured benchmark duration in milliseconds").Default(15000)
+	spec.Flag(&c.Concurrency).Help("HTTP benchmark concurrency").Default(8)
+	spec.Flag(&c.Path).Help("Benchmark HTTP path").Default("/-/health")
+	spec.Flag(&c.ProfileSecs).Help("CPU profile seconds; defaults to the full warmup+measure window").Default(0)
+	spec.Flag(&c.Top).Help("Top pprof entries to print per profile").Default(20)
+	spec.Flag(&c.HTTPCORS).Help("Enable HTTP CORS middleware in the rendered server").Default(true)
+	spec.Flag(&c.HTTPAccessLogs).Help("Enable HTTP access logs in the rendered server").Default(true)
+	spec.Flag(&c.InspectEnabled).Help("Enable inspect capture in the rendered server").Default(true)
+	spec.Flag(&c.MetricsEnabled).Help("Enable HTTP metrics middleware in the rendered server").Default(true)
+	spec.Flag(&c.HealthMode).Help("Health response mode: json, text, or nocontent").Default("json").In("json", "text", "nocontent")
+	spec.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
+	spec.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
 }
 
 // NewHTTPLiveProfileCmd wires profiling output through the shared application logger.

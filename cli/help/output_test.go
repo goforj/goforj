@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/console"
 )
 
@@ -17,7 +17,7 @@ func TestFlagLayout(t *testing.T) {
 	for _, width := range []int{32, 54, 80} {
 		console.SetDefault(console.New(console.Config{Width: width, Color: console.ColorNever}))
 		var out bytes.Buffer
-		PrintCommandHelp(&out, &kong.Node{Help: "Build an App and all configured frontend assets"})
+		PrintCommandHelp(&out, &command.Help{Summary: "Build an App and all configured frontend assets"})
 		renderHelpRows(&out, []helpRow{{name: "-d, --output-dir", help: "Directory for generated files in the selected App package."}}, "  ")
 		for _, line := range strings.Split(out.String(), "\n") {
 			if console.VisibleWidth(line) > width {

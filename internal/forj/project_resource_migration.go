@@ -21,7 +21,7 @@ import (
 	"strings"
 
 	"github.com/pmezard/go-difflib/difflib"
-
+	"goforj.dev/command"
 	"goforj.dev/internal/generate"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/projectlayout"
@@ -32,14 +32,17 @@ import (
 
 // ResourceMigrationCmd plans and applies a validated Project resource layout migration.
 type ResourceMigrationCmd struct {
-	Apply   bool `help:"Apply the validated migration. Without this flag, print the plan only."`
-	Diff    bool `help:"Show the source diff for the validated migration."`
-	Recover bool `help:"Roll back an interrupted resource layout migration."`
+	Apply   bool
+	Diff    bool
+	Recover bool
 }
 
 // Signature registers migration as a native command so it can repair a Project with stale App binaries.
-func (*ResourceMigrationCmd) Signature() string {
-	return `name:"resources:migrate" help:"Migrate a Project to the internal resource namespace"`
+func (c *ResourceMigrationCmd) Signature(spec *command.Command) {
+	spec.Define("resources:migrate", "Migrate a Project to the internal resource namespace")
+	spec.Flag(&c.Apply).Help("Apply the validated migration. Without this flag, print the plan only.")
+	spec.Flag(&c.Diff).Help("Show the source diff for the validated migration.")
+	spec.Flag(&c.Recover).Help("Roll back an interrupted resource layout migration.")
 }
 
 // Run keeps dry runs read-only and requires an explicit option before publication.

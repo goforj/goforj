@@ -30,7 +30,19 @@ func TestInteractiveCompletion(t *testing.T) {
 	writeDiscoveryFile(t, "go.mod", "module example.org/ledger\n")
 	writeDiscoveryFile(t, ".goforj.yml", "project_name: Ledger\n")
 
-	writeDiscoveryFile(t, "app/billing/root.go", "package billing\ntype RootCmd struct{ Invoice InvoiceCmd `cmd:\"\"` }; type InvoiceCmd struct{DryRun bool}; func(InvoiceCmd) Signature() string {return `name:\"invoice:send\" help:\"Send invoice\"`}")
+	writeDiscoveryFile(t, "app/billing/root.go", `package billing
+
+type RootCmd struct{ Invoice InvoiceCmd }
+func (r *RootCmd) CommandList() []command.Signature {
+    return []command.Signature{&r.Invoice}
+}
+
+type InvoiceCmd struct{ DryRun bool }
+func (c *InvoiceCmd) Signature(spec *command.Command) {
+    spec.Define("invoice:send", "Send invoice")
+    spec.Flag(&c.DryRun)
+}
+`)
 	// A broken sibling must never force a build or hide the healthy App.
 	writeDiscoveryFile(t, "app/root.go", "package app\ntype RootCmd struct{ Missing missing.Cmd `cmd:\"\"` }")
 	for _, tc := range []struct {

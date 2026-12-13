@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/goforj/execx"
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/coredeps"
 	"goforj.dev/internal/logger"
@@ -27,11 +28,11 @@ type TestOpenAPICmd struct {
 	logger *logger.AppLogger
 
 	// Silent suppresses command output while retaining captured failures.
-	Silent bool `help:"Suppress command output" short:"s"`
+	Silent bool
 	// Keep preserves the /tmp workspace for inspection after the workflow completes.
-	Keep bool `help:"Keep the temp workspace after completion" short:"k"`
+	Keep bool
 	// Image selects the version-pinned CLI image shared by validation and generation.
-	Image string `help:"OpenAPI validator and client generator image" default:"openapitools/openapi-generator-cli:v7.6.0"`
+	Image string
 
 	validateSpecFn   func(image, specPath string, silent bool) error
 	generateClientFn func(image, specPath, clientDir string, silent bool) error
@@ -39,8 +40,12 @@ type TestOpenAPICmd struct {
 }
 
 // Signature exposes the hidden OpenAPI integration workflow.
-func (*TestOpenAPICmd) Signature() string {
-	return `name:"test:openapi" help:"Build, validate, and compile generated OpenAPI client" hidden:""`
+func (c *TestOpenAPICmd) Signature(spec *command.Command) {
+	spec.Define("test:openapi", "Build, validate, and compile generated OpenAPI client")
+	spec.Hidden()
+	spec.Flag(&c.Silent).Help("Suppress command output").Short('s')
+	spec.Flag(&c.Keep).Help("Keep the temp workspace after completion").Short('k')
+	spec.Flag(&c.Image).Help("OpenAPI validator and client generator image").Default("openapitools/openapi-generator-cli:v7.6.0")
 }
 
 // NewTestOpenAPICmd wires replaceable integration hooks to the same pinned validator and client-generation workflow used outside tests.

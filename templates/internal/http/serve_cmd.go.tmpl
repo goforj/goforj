@@ -2,6 +2,8 @@ package http
 
 import (
 	"context"
+
+	"goforj.dev/command"
 )
 
 // ServeCmd represents the command to start the HTTP server.
@@ -9,10 +11,10 @@ type ServeCmd struct {
 	runtime *Runtime
 
 	// flags / args
-	Host string `help:"Host or interface to bind to" env:"API_HTTP_HOST" default:"0.0.0.0" optional:""`
-	Port string `help:"Port to listen on" optional:""`
+	Host string
+	Port string
 {{- if .ProjectComponents.Metrics }}
-	MetricsPort string `help:"Port for the dedicated API metrics endpoint" optional:""`
+	MetricsPort string
 {{- end }}
 }
 
@@ -26,8 +28,14 @@ func NewServeCmd(
 }
 
 // Signature defines CLI metadata for this command.
-func (*ServeCmd) Signature() string {
-	return `name:"http:serve" aliases:"api" help:"Start the HTTP server"`
+func (c *ServeCmd) Signature(spec *command.Command) {
+	spec.Define("http:serve", "Start the HTTP server")
+	spec.Alias("api")
+	spec.Flag(&c.Host).Help("Host or interface to bind to").Env("API_HTTP_HOST").Default("0.0.0.0")
+	spec.Flag(&c.Port).Help("Port to listen on")
+{{- if .ProjectComponents.Metrics }}
+	spec.Flag(&c.MetricsPort).Help("Port for the dedicated API metrics endpoint")
+{{- end }}
 }
 
 // Run executes the command.

@@ -1,2 +1,2 @@
-// Package help renders Kong command help for GoForj applications.
+// Package help renders command help for GoForj applications.
 package help

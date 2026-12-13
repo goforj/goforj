@@ -21,7 +21,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(base, "about_cmd.go.tmpl"): {
-			`name:"about" help:"Show environment and configured services for this app" goforj:"preboot"`,
+			`spec.Define("about", "Show environment and configured services for this app")`, `Preboot() {}`,
 			`type AboutCmd struct {`,
 			`JSON`,
 			`NoColor`,
@@ -51,7 +51,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`report_processing  redis   report-processing`,
 		},
 		filepath.Join(base, "health_cmd.go.tmpl"): {
-			`name:"health" help:"Query a live app readiness or liveness endpoint" goforj:"preboot"`,
+			`spec.Define("health", "Query a live app readiness or liveness endpoint")`, `Preboot() {}`,
 			`type HealthCmd struct {`,
 			`Probe`,
 			`TimeoutMs`,
@@ -66,10 +66,10 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`return printJSON(map[string]any{`,
 		},
 		filepath.Join(base, "db_shell_cmd.go.tmpl"): {
-			`name:"db:shell" aliases:"db" help:"Open a shell for a configured database connection" goforj:"preboot"`,
+			`spec.Define("db:shell", "Open a shell for a configured database connection")`, `spec.Alias("db")`, `Preboot() {}`,
 			`type DBShellCmd struct {`,
 			`RawArgs    []string`,
-			`passthrough:""`,
+			`spec.Arg(&c.RawArgs).Passthrough()`,
 			`Method     string`,
 			`func (c *DBShellCmd) applyInlineWrapperFlags() error`,
 			`func (c *DBShellCmd) parsedArgs() dbShellParsedArgs`,
@@ -81,10 +81,10 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`"{{.GoModuleName}}/internal/runtime"`,
 		},
 		filepath.Join(base, "cache_shell_cmd.go.tmpl"): {
-			`name:"cache:shell" aliases:"cache" help:"Open a shell for a configured cache store" goforj:"preboot"`,
+			`spec.Define("cache:shell", "Open a shell for a configured cache store")`, `spec.Alias("cache")`, `Preboot() {}`,
 			`type CacheShellCmd struct {`,
 			`RawArgs  []string`,
-			`passthrough:""`,
+			`spec.Arg(&c.RawArgs).Passthrough()`,
 			`Method   string`,
 			`func (c *CacheShellCmd) applyInlineWrapperFlags() error`,
 			`func (c *CacheShellCmd) parsedArgs() cacheShellParsedArgs`,
@@ -123,18 +123,14 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`term.GetSize`,
 		},
 		filepath.Join(base, "preboot.go.tmpl"): {
-			`func DispatchPrebootCommand(args []string, root interface{}) (bool, error)`,
+			`func DispatchPrebootCommand(args []string, root CommandGroup) (bool, error)`,
 			`func rootHelpRequested(args []string) bool`,
 			`func AppHelpName() string`,
 			`os.Getenv("FORJ_MULTI_APP_HELP") == "1"`,
 			`return name + " · " + appName`,
-			`func printRootPrebootHelp(root interface{}) error`,
-			`func findPrebootCommand(root interface{}, commandName string) interface{}`,
-			`func findPrebootCommandValue(value reflect.Value, commandName string) interface{}`,
-			`func prebootCommandMatches(command interface{}, commandName string) bool`,
-			`marker != "preboot" && marker != "skip_boot"`,
-			`func prebootCommandNameMatches(arg string, name string, aliases []string) bool`,
-			`func applyStandalonePrebootSignature(node *kong.Node, command standaloneCommand)`,
+			"func Parser(root CommandGroup) *command.App",
+			"app.Add(standalone...)",
+			"c.(interface{ Preboot() })",
 		},
 		filepath.Join(base, "preboot_test.go.tmpl"): {
 			`func TestDispatchPrebootCommandHandlesRootHelpBeforeBoot(`,
@@ -419,8 +415,8 @@ func TestSourcePropagationTemplates(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(root, "wire", "app.go.tmpl"): {
-			`ctx, stop := runtime.CLINotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)`,
-			`parseCtx.BindTo(ctx, (*context.Context)(nil))`,
+			`ctx, stopSignals = runtime.CLINotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)`,
+			`next(ctx, inv)`,
 			`func LaunchApplication()`,
 			`cmd.Launch(cmd.LaunchConfig{`,
 			`AppName:     "{{.App.Name}}"`,
@@ -629,7 +625,7 @@ func TestRunCommandTemplatesUseSharedRuntimeCapability(t *testing.T) {
 	}
 }
 
-// TestCommandMetadataLivesInSignatures verifies generated Kong command fields do not duplicate help metadata owned by command signatures.
+// TestCommandMetadataLivesInSignatures verifies generated command fields do not duplicate help metadata owned by command signatures.
 func TestCommandMetadataLivesInSignatures(t *testing.T) {
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
@@ -647,7 +643,8 @@ func TestCommandMetadataLivesInSignatures(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"Command", "Controller", "Event", "Job", "Migration", "Model", "Queue", "Schedule", "Subscriber"} {
-		field := "Make" + name + "Cmd makecmd." + name + "Cmd `cmd:\"\"`"
+
+		field := "&r.Make" + name + "Cmd,"
 		if !strings.Contains(string(makers), field) {
 			t.Fatalf("maker group omitted %q", field)
 		}
@@ -655,14 +652,14 @@ func TestCommandMetadataLivesInSignatures(t *testing.T) {
 
 	for _, snippet := range []string{
 		"\n\tMakeCommands\n",
-		`TestEventPipelineCmd cmd.TestEventPipelineCmd ` + "`cmd:\"\"`",
-		`BenchmarkRunCmd    jobs.BenchmarkRunCmd    ` + "`cmd:\"\"`",
-		`ExampleHelloJobCmd jobs.ExampleHelloJobCmd ` + "`cmd:\"\"`",
-		`HttpServeCmd http.ServeCmd ` + "`cmd:\"\"`",
-		`QueueWorkerCmd jobs.WorkerCmd ` + "`cmd:\"\"`",
-		`RoutesListCmd http.RouteListCmd ` + "`cmd:\"\"`",
-		`RunCmd cmd.RunCmd ` + "`cmd:\"\"`",
-		`SchedulerCmd schedules.Cmd ` + "`cmd:\"\"`",
+		"&r.TestEventPipelineCmd,",
+		"&r.BenchmarkRunCmd,",
+		"&r.ExampleHelloJobCmd,",
+		"&r.HttpServeCmd,",
+		"&r.QueueWorkerCmd,",
+		"&r.RoutesListCmd,",
+		"&r.RunCmd,",
+		"&r.SchedulerCmd,",
 	} {
 		if !strings.Contains(source, snippet) {
 			t.Fatalf("expected root command template to contain %q", snippet)
@@ -682,19 +679,19 @@ func TestCommandMetadataLivesInSignatures(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "cmd", "run_cmd.go.tmpl"): {
-			`name:"run" aliases:"app" help:"Run enabled app runtimes together"`,
+			`spec.Define("run", "Run enabled app runtimes together")`, `spec.Alias("app")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "serve_cmd.go.tmpl"): {
-			`name:"http:serve" aliases:"api" help:"Start the HTTP server"`,
+			`spec.Define("http:serve", "Start the HTTP server")`, `spec.Alias("api")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "schedules", "cmd.go.tmpl"): {
-			`name:"schedule:run" aliases:"scheduler" help:"Runs the scheduler indefinitely"`,
+			`spec.Define("schedule:run", "Runs the scheduler indefinitely")`, `spec.Alias("scheduler")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "jobs", "worker_cmd.go.tmpl"): {
-			`name:"queue:work" aliases:"worker" help:"Runs queue workers indefinitely"`,
+			`spec.Define("queue:work", "Runs queue workers indefinitely")`, `spec.Alias("worker")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "routes_list_cmd.go.tmpl"): {
-			`name:"route:list" help:"List HTTP routes"`,
+			`spec.Define("route:list", "List HTTP routes")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "openapi.go.tmpl"): {
 			`func defaultOpenAPISpecPathForApp() string`,
@@ -842,7 +839,7 @@ func TestWorkerTemplatesSupportNamedQueueSelection(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(templateRoot, "worker_cmd.go.tmpl"): {
-			`Queues  []string ` + "`name:\"queue\" short:\"q\"",
+			"spec.Flag(&c.Queues).Name(\"queue\").Short('q')",
 			`Queues: c.Queues`,
 		},
 		filepath.Join(templateRoot, "runtime.go.tmpl"): {
@@ -928,5 +925,32 @@ func TestLifecycleTemplatesUseConciseStartupSummaries(t *testing.T) {
 				t.Errorf("expected %s to omit %q", test.path, token)
 			}
 		}
+	}
+}
+
+// TestTypedHealthRegistration follows HTTP selection across repeated renders of an owned App.
+func TestTypedHealthRegistration(t *testing.T) {
+	const source = `type Commands struct {
+	AboutCmd cmd.AboutCmd
+}
+func NewCommands(
+	aboutCmd *cmd.AboutCmd,
+) *Commands {
+	return &Commands{
+		AboutCmd: *aboutCmd,
+	}
+}
+func (app *Commands) CommandList() []command.Signature {
+	return []command.Signature{
+		&app.AboutCmd,
+	}
+}
+`
+	enabled := syncHealthCommands(source, true)
+	if !strings.Contains(enabled, "&app.HealthCmd,") || syncHealthCommands(enabled, true) != enabled {
+		t.Fatalf("unstable health registration:\n%s", enabled)
+	}
+	if got := syncHealthCommands(enabled, false); got != source {
+		t.Fatalf("disabling HTTP left stale registrations:\n%s", got)
 	}
 }

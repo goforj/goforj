@@ -19,7 +19,7 @@ import (
 
 var scheduleNamePattern = regexp.MustCompile(`\.Name\("([^"]+)"\)`)
 var routeGroupPattern = regexp.MustCompile(`(?:web\.NewRouteGroup|\w+\.Group)\("([^"]*)"`)
-var commandFieldPattern = regexp.MustCompile(`(?m)^\s*([A-Za-z0-9_]+)\s+[\w.]+\s+` + "`" + `cmd:""` + "`")
+var commandFieldPattern = regexp.MustCompile(`(?m)^\s*(?:&\w+\.)?(\w+)(?:,\s*$|\s+[\w.]+\s+\x60cmd:""\x60)`)
 
 var cacheEnvKeys = []string{
 	"DRIVER", "DEFAULT_TTL_SECONDS", "PREFIX", "MEMORY_CLEANUP_SECONDS", "FILE_DIR", "ADDR",

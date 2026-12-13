@@ -54,6 +54,11 @@ var AppCommandSet = wire.NewSet(
 type Commands struct {
 }
 
+func (r *Commands) CommandList() []command.Signature {
+    return []command.Signature{
+    }
+}
+
 func NewCommands(
 ) *Commands {
 	return &Commands{
@@ -73,7 +78,7 @@ func NewCommands(
 	outputPath := filepath.Join("internal", "reports", "sync_cmd.go")
 	makertest.AssertContains(t, outputPath, []string{
 		"package reports",
-		`name:"reports:sync"`,
+		`spec.Define("reports:sync", "Sync command")`,
 	})
 	makertest.AssertContains(t, filepath.Join("internal", "cmd", "wire.go"), []string{
 		`"example.com/testapp/internal/reports"`,
@@ -83,6 +88,7 @@ func NewCommands(
 		`"example.com/testapp/internal/reports"`,
 		"ReportsSyncCmd reports.SyncCmd",
 		"reportsSyncCmd *reports.SyncCmd",
+		"&r.ReportsSyncCmd,",
 	})
 
 	remove := &CommandCmd{Name: "Reports:Sync", OutputDir: defaultCommandOutputDir, Remove: true}
@@ -99,6 +105,7 @@ func NewCommands(
 		`"example.com/testapp/internal/reports"`,
 		"ReportsSyncCmd reports.SyncCmd",
 		"reportsSyncCmd *reports.SyncCmd",
+		"&r.ReportsSyncCmd,",
 	})
 }
 
@@ -120,6 +127,11 @@ var appCommandSet = wire.NewSet(
 type Commands struct {
 }
 
+func (r *Commands) CommandList() []command.Signature {
+    return []command.Signature{
+    }
+}
+
 func NewCommands(
 ) *Commands {
 	return &Commands{
@@ -136,6 +148,11 @@ var appCommandSet = wire.NewSet(
 	makertest.WriteFile(t, filepath.Join("app", "reporting", "commands.go"), `package reportingapp
 
 type Commands struct {
+}
+
+func (r *Commands) CommandList() []command.Signature {
+    return []command.Signature{
+    }
 }
 
 func NewCommands(
@@ -158,6 +175,7 @@ func NewCommands(
 		`"example.com/testapp/internal/reports"`,
 		"ReportsSyncCmd reports.SyncCmd",
 		"reportsSyncCmd *reports.SyncCmd",
+		"&r.ReportsSyncCmd,",
 	})
 	makertest.AssertNotContains(t, filepath.Join("app", "wire", "inject_cmd_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
@@ -167,6 +185,7 @@ func NewCommands(
 		`"example.com/testapp/internal/reports"`,
 		"ReportsSyncCmd reports.SyncCmd",
 		"reportsSyncCmd *reports.SyncCmd",
+		"&r.ReportsSyncCmd,",
 	})
 }
 
@@ -182,5 +201,16 @@ func TestFrameworkMakerNames(t *testing.T) {
 	}
 	if owners["make:model"] != "" {
 		t.Fatal("reserved a database command in a Project without a database")
+	}
+}
+
+// TestCommandRegistration checks App-specific receiver names and unconverted registrations.
+func TestCommandRegistration(t *testing.T) {
+	line, err := commandRegistration([]string{"func (app *Commands) CommandList() []command.Signature {"}, "ExportCmd")
+	if err != nil || strings.TrimSpace(line) != "&app.ExportCmd," {
+		t.Fatalf("registration %q: %v", line, err)
+	}
+	if _, err := commandRegistration([]string{"type Commands struct{}"}, "ExportCmd"); err == nil {
+		t.Fatal("missing CommandList accepted")
 	}
 }

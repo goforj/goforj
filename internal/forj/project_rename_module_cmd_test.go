@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
 	"goforj.dev/console"
+	"goforj.dev/internal/commandtest"
 	"gopkg.in/yaml.v3"
 )
 
@@ -276,15 +276,7 @@ func TestProjectRenameModuleCommandWiring(t *testing.T) {
 	writeModuleRenameFixture(t, root, map[string]string{"nested/go.mod": "module example.org/nested\n"})
 	var output bytes.Buffer
 	command := RootCmd{ProjectRenameModuleCmd: ProjectRenameModuleCmd{root: root, ui: moduleRenameTestConsole("example.org/new\nyes\n", &output)}}
-	cli, err := kong.New(&command)
-	if err != nil {
-		t.Fatal(err)
-	}
-	context, err := cli.Parse([]string{"project:rename-module"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := context.Run(); err != nil {
+	if err := commandtest.Execute(t.Context(), []string{"project:rename-module"}, command.CommandList()...); err != nil {
 		t.Fatal(err)
 	}
 	if got := readMakeAppTestFile(t, filepath.Join(root, "go.mod")); !strings.HasPrefix(got, "module example.org/new\n") {

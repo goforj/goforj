@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	"goforj.dev/command"
 )
 
 // ValidateOpenAPICmd checks an App's generated OpenAPI document as a standalone CI step.
@@ -22,8 +23,9 @@ func NewValidateOpenAPICmd(resolveApp AppResolver) *ValidateOpenAPICmd {
 }
 
 // Signature exposes validation alongside the commands that generate API artifacts.
-func (*ValidateOpenAPICmd) Signature() string {
-	return `name:"openapi:validate" help:"Validate the generated OpenAPI document" group:"build"`
+func (c *ValidateOpenAPICmd) Signature(spec *command.Command) {
+	spec.Define("openapi:validate", "Validate the generated OpenAPI document")
+	spec.Group("build")
 }
 
 // Run validates the published artifact without modifying the App or its build outputs.

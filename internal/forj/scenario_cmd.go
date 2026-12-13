@@ -3,18 +3,21 @@ package forj
 import (
 	"fmt"
 
+	"goforj.dev/command"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/scenarios"
 )
 
 // ScenarioListCmd lists known executable scenario specs.
 type ScenarioListCmd struct {
-	SpecDir string `help:"Directory containing scenario specs"`
+	SpecDir string
 }
 
 // Signature keeps scenario catalog tooling available to maintainers without adding it to normal command discovery.
-func (*ScenarioListCmd) Signature() string {
-	return `name:"scenario:list" help:"List executable scenario specs (maintainer)" hidden:""`
+func (c *ScenarioListCmd) Signature(spec *command.Command) {
+	spec.Define("scenario:list", "List executable scenario specs (maintainer)")
+	spec.Hidden()
+	spec.Flag(&c.SpecDir).Help("Directory containing scenario specs")
 }
 
 // NewScenarioListCmd constructs the maintainer command without requiring runtime dependencies.
@@ -38,16 +41,22 @@ func (c *ScenarioListCmd) Run() error {
 
 // ScenarioGenerateCmd generates scenario markdown from executable specs.
 type ScenarioGenerateCmd struct {
-	SpecDir string   `help:"Directory containing scenario specs"`
-	OutDir  string   `help:"Directory to write generated scenario markdown" default:"../goforj-docs/docs/scenarios"`
-	Check   bool     `help:"Fail if generated markdown differs from files on disk"`
-	All     bool     `help:"Generate all scenarios"`
-	IDs     []string `arg:"" optional:"" help:"Scenario IDs to generate"`
+	SpecDir string
+	OutDir  string
+	Check   bool
+	All     bool
+	IDs     []string
 }
 
 // Signature keeps scenario generation out of the user-facing command surface.
-func (*ScenarioGenerateCmd) Signature() string {
-	return `name:"scenario:generate" help:"Generate scenario docs from executable specs (maintainer)" hidden:""`
+func (c *ScenarioGenerateCmd) Signature(spec *command.Command) {
+	spec.Define("scenario:generate", "Generate scenario docs from executable specs (maintainer)")
+	spec.Hidden()
+	spec.Flag(&c.SpecDir).Help("Directory containing scenario specs")
+	spec.Flag(&c.OutDir).Help("Directory to write generated scenario markdown").Default("../goforj-docs/docs/scenarios")
+	spec.Flag(&c.Check).Help("Fail if generated markdown differs from files on disk")
+	spec.Flag(&c.All).Help("Generate all scenarios")
+	spec.Arg(&c.IDs).Optional().Help("Scenario IDs to generate")
 }
 
 // NewScenarioGenerateCmd constructs the maintainer command with CLI-provided generation options.
@@ -70,16 +79,22 @@ func (c *ScenarioGenerateCmd) Run() error {
 type ScenarioTestCmd struct {
 	logger *logger.AppLogger
 
-	SpecDir string   `help:"Directory containing scenario specs"`
-	WorkDir string   `help:"Directory for scenario temp apps"`
-	Keep    bool     `help:"Keep generated scenario work directories"`
-	All     bool     `help:"Test all scenarios"`
-	IDs     []string `arg:"" optional:"" help:"Scenario IDs to test"`
+	SpecDir string
+	WorkDir string
+	Keep    bool
+	All     bool
+	IDs     []string
 }
 
 // Signature keeps executable documentation validation out of normal App workflows.
-func (*ScenarioTestCmd) Signature() string {
-	return `name:"scenario:test" help:"Validate executable scenario specs (maintainer)" hidden:""`
+func (c *ScenarioTestCmd) Signature(spec *command.Command) {
+	spec.Define("scenario:test", "Validate executable scenario specs (maintainer)")
+	spec.Hidden()
+	spec.Flag(&c.SpecDir).Help("Directory containing scenario specs")
+	spec.Flag(&c.WorkDir).Help("Directory for scenario temp apps")
+	spec.Flag(&c.Keep).Help("Keep generated scenario work directories")
+	spec.Flag(&c.All).Help("Test all scenarios")
+	spec.Arg(&c.IDs).Optional().Help("Scenario IDs to test")
 }
 
 // NewScenarioTestCmd requires the logger used to preserve subprocess diagnostics when a scenario fails.

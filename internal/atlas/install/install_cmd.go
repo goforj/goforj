@@ -1,21 +1,32 @@
 package install
 
-import "context"
+import (
+	"context"
+
+	"goforj.dev/command"
+)
 
 // InstallCmd installs local agent integration files for a GoForj project.
 type InstallCmd struct {
-	Agent         []string `help:"Agent to install. Repeatable. Supported: codex, claude, copilot, gemini"`
-	AllAgents     bool     `help:"Install all supported agents"`
-	Guidelines    *bool    `help:"Install generated guideline files"`
-	Skills        *bool    `help:"Install generated skill or instruction files"`
-	MCP           *bool    `help:"Install MCP configuration"`
-	NoInteraction bool     `name:"no-interaction" help:"Run without interactive prompts"`
-	DryRun        bool     `name:"dry-run" help:"Show files that would be written without changing the project"`
+	Agent         []string
+	AllAgents     bool
+	Guidelines    *bool
+	Skills        *bool
+	MCP           *bool
+	NoInteraction bool
+	DryRun        bool
 }
 
-// Signature returns the Kong metadata for InstallCmd.
-func (*InstallCmd) Signature() string {
-	return `name:"atlas:install" help:"Install Atlas agent integration"`
+// Signature defines the command metadata for InstallCmd.
+func (c *InstallCmd) Signature(spec *command.Command) {
+	spec.Define("atlas:install", "Install Atlas agent integration")
+	spec.Flag(&c.Agent).Help("Agent to install. Repeatable. Supported: codex, claude, copilot, gemini")
+	spec.Flag(&c.AllAgents).Help("Install all supported agents")
+	spec.Flag(&c.Guidelines).Help("Install generated guideline files")
+	spec.Flag(&c.Skills).Help("Install generated skill or instruction files")
+	spec.Flag(&c.MCP).Help("Install MCP configuration")
+	spec.Flag(&c.NoInteraction).Help("Run without interactive prompts")
+	spec.Flag(&c.DryRun).Help("Show files that would be written without changing the project")
 }
 
 // Run executes the Atlas install workflow.

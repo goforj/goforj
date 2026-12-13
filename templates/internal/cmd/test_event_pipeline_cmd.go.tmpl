@@ -5,16 +5,17 @@ import (
 	"fmt"
 	"time"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"{{.GoModuleName}}/internal/resources/eventbus"
 )
 
 // TestEventPipelineCmd validates end-to-end publish/subscribe delivery.
 type TestEventPipelineCmd struct {
-	Topic     string `help:"Topic name to test" default:"test.pipeline"`
-	Payload   string `help:"Payload body to publish" default:"goforj-event-pipeline"`
-	TimeoutMs int    `help:"Timeout in milliseconds for round-trip delivery" default:"3000"`
-	JSON      bool   `help:"Print command result as JSON"`
+	Topic     string
+	Payload   string
+	TimeoutMs int
+	JSON      bool
 
 	events *eventbus.Manager
 }
@@ -30,8 +31,12 @@ func (testEventPipelinePayload) Topic() string {
 }
 
 // Signature defines CLI metadata for this command.
-func (*TestEventPipelineCmd) Signature() string {
-	return `name:"test:event-pipeline" help:"Verify events publish/subscribe pipeline end-to-end"`
+func (c *TestEventPipelineCmd) Signature(spec *command.Command) {
+	spec.Define("test:event-pipeline", "Verify events publish/subscribe pipeline end-to-end")
+	spec.Flag(&c.Topic).Help("Topic name to test").Default("test.pipeline")
+	spec.Flag(&c.Payload).Help("Payload body to publish").Default("goforj-event-pipeline")
+	spec.Flag(&c.TimeoutMs).Help("Timeout in milliseconds for round-trip delivery").Default(3000)
+	spec.Flag(&c.JSON).Help("Print command result as JSON")
 }
 
 // NewTestEventPipelineCmd creates a new TestEventPipelineCmd.

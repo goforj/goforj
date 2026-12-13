@@ -6,7 +6,6 @@ require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.2.0
 	charm.land/lipgloss/v2 v2.1.1
-	github.com/alecthomas/kong v1.16.0
 	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/creack/pty v1.1.24
 	github.com/docker/go-connections v0.8.2
@@ -35,6 +34,7 @@ require (
 	github.com/vmihailenco/msgpack/v5 v5.4.1
 	goforj.dev/cache v0.8.0
 	goforj.dev/cache/cachecore v0.8.0
+	goforj.dev/command v0.1.0
 	goforj.dev/console v0.7.0
 	goforj.dev/crypt/v2 v2.0.0
 	goforj.dev/env/v3 v3.0.0

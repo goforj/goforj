@@ -764,7 +764,7 @@ func syncHealthPreboot(content string, enabled bool) string {
 
 // syncHealthCommands keeps preserved command registration aligned with HTTP component availability.
 func syncHealthCommands(content string, enabled bool) string {
-	const fieldLine = "\tHealthCmd cmd.HealthCmd `cmd:\"\"`\n"
+	const fieldLine = "\tHealthCmd cmd.HealthCmd\n"
 	const paramLine = "\thealthCmd *cmd.HealthCmd,\n"
 	const assignLine = "\t\tHealthCmd: *healthCmd,\n"
 	if !enabled {
@@ -779,6 +779,17 @@ func syncHealthCommands(content string, enabled bool) string {
 	}
 	if !strings.Contains(updated, "HealthCmd:") {
 		updated = insertAfterLineContaining(updated, "AboutCmd:", assignLine)
+	}
+	// Only a list entry has an address expression. The constructor also mentions cmd.AboutCmd.
+	for _, line := range strings.Split(updated, "\n") {
+		entry := strings.TrimSpace(line)
+		if strings.HasPrefix(entry, "&") && strings.HasSuffix(entry, ".AboutCmd,") {
+			health := strings.Replace(entry, ".AboutCmd,", ".HealthCmd,", 1)
+			if !strings.Contains(updated, health) {
+				updated = insertAfterLineContaining(updated, entry, "\t\t"+health+"\n")
+			}
+			break
+		}
 	}
 	return updated
 }

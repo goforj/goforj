@@ -27,6 +27,7 @@ func TestAtlasResourceApp(t *testing.T) {
 const catalogSearchAppRuntimeCommand = `package cmd
 
 import (
+    "goforj.dev/command"
  "context"
  "fmt"
  "time"
@@ -39,7 +40,9 @@ import (
 type HelloWorldCmd struct { service *catalog.Service }
 
 // Signature preserves the generated command registration.
-func (*HelloWorldCmd) Signature() string { return ` + "`name:\"hello:world\" help:\"Verify catalog App runtime\"`" + ` }
+func (*HelloWorldCmd) Signature(spec *command.Command) {
+    spec.Define("hello:world", "Check the search runtime")
+}
 
 // NewHelloWorldCmd requires the candidate's catalog provider to participate in App construction.
 func NewHelloWorldCmd(service *catalog.Service) *HelloWorldCmd { return &HelloWorldCmd{service: service} }

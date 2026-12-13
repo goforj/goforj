@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"goforj.dev/console"
+
+	"goforj.dev/command"
 	{{- if and .Components.DemoApp .Components.HasDatabase .Components.Jobs }}
 	"context"
 	"fmt"
@@ -13,11 +15,11 @@ import (
 
 // TestMonitorPollLoopCmd repeatedly triggers monitor polling to validate queue drain behavior.
 type TestMonitorPollLoopCmd struct {
-	Count    int    `help:"Number of poll cycles to trigger" default:"10"`
-	SleepMs  int    `help:"Pause in milliseconds between cycles" default:"250"`
-	MonitorID string `help:"Optional monitor id to target instead of all enabled monitors"`
-	Sync     bool   `help:"Run each cycle synchronously in-process"`
-	JSON     bool   `help:"Print command result as JSON"`
+	Count    int
+	SleepMs  int
+	MonitorID string
+	Sync     bool
+	JSON     bool
 
 	{{- if and .Components.DemoApp .Components.HasDatabase .Components.Jobs }}
 	monitorCheckJob *monitoring.MonitorCheckJob
@@ -25,8 +27,13 @@ type TestMonitorPollLoopCmd struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (*TestMonitorPollLoopCmd) Signature() string {
-	return `name:"test:monitor-poll-loop" help:"Stress polling by repeatedly triggering monitor poll cycles"`
+func (c *TestMonitorPollLoopCmd) Signature(spec *command.Command) {
+	spec.Define("test:monitor-poll-loop", "Stress polling by repeatedly triggering monitor poll cycles")
+	spec.Flag(&c.Count).Help("Number of poll cycles to trigger").Default(10)
+	spec.Flag(&c.SleepMs).Help("Pause in milliseconds between cycles").Default(250)
+	spec.Flag(&c.MonitorID).Help("Optional monitor id to target instead of all enabled monitors")
+	spec.Flag(&c.Sync).Help("Run each cycle synchronously in-process")
+	spec.Flag(&c.JSON).Help("Print command result as JSON")
 }
 
 // NewTestMonitorPollLoopCmd creates a new TestMonitorPollLoopCmd.

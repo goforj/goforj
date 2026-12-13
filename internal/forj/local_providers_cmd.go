@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/localproviders"
 	"goforj.dev/project"
@@ -17,8 +18,9 @@ type LocalProvidersCmd struct {
 }
 
 // Signature places the local-provider switch alongside the existing environment commands.
-func (*LocalProvidersCmd) Signature() string {
-	return `name:"env:local" help:"Choose resource drivers, use local providers, or restore settings"`
+func (c *LocalProvidersCmd) Signature(spec *command.Command) {
+	spec.Define("env:local", "Choose resource drivers, use local providers, or restore settings")
+	spec.Description(c.Help())
 }
 
 // Help explains which files and running processes the local-provider switch affects.

@@ -1,22 +1,34 @@
 package install
 
-import "context"
+import (
+	"context"
+
+	"goforj.dev/command"
+)
 
 // UpdateCmd refreshes previously installed Atlas integration files.
 type UpdateCmd struct {
-	Agent         []string `help:"Agent to update. Repeatable. Supported: codex, claude, copilot, gemini"`
-	AllAgents     bool     `help:"Update all supported agents"`
-	Discover      bool     `help:"Re-detect the preferred local agent and update the committed selection"`
-	Guidelines    *bool    `help:"Update generated guideline files"`
-	Skills        *bool    `help:"Update generated skill or instruction files"`
-	MCP           *bool    `help:"Update MCP configuration"`
-	NoInteraction bool     `name:"no-interaction" help:"Run without interactive prompts"`
-	DryRun        bool     `name:"dry-run" help:"Show files that would be written without changing the project"`
+	Agent         []string
+	AllAgents     bool
+	Discover      bool
+	Guidelines    *bool
+	Skills        *bool
+	MCP           *bool
+	NoInteraction bool
+	DryRun        bool
 }
 
-// Signature returns the Kong metadata for UpdateCmd.
-func (*UpdateCmd) Signature() string {
-	return `name:"atlas:update" help:"Update Atlas agent integration"`
+// Signature defines the command metadata for UpdateCmd.
+func (c *UpdateCmd) Signature(spec *command.Command) {
+	spec.Define("atlas:update", "Update Atlas agent integration")
+	spec.Flag(&c.Agent).Help("Agent to update. Repeatable. Supported: codex, claude, copilot, gemini")
+	spec.Flag(&c.AllAgents).Help("Update all supported agents")
+	spec.Flag(&c.Discover).Help("Re-detect the preferred local agent and update the committed selection")
+	spec.Flag(&c.Guidelines).Help("Update generated guideline files")
+	spec.Flag(&c.Skills).Help("Update generated skill or instruction files")
+	spec.Flag(&c.MCP).Help("Update MCP configuration")
+	spec.Flag(&c.NoInteraction).Help("Run without interactive prompts")
+	spec.Flag(&c.DryRun).Help("Show files that would be written without changing the project")
 }
 
 // Run executes the Atlas update workflow.

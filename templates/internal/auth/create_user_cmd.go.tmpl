@@ -7,6 +7,7 @@ import (
 	"net/mail"
 	"strings"
 
+	"goforj.dev/command"
 	"charm.land/bubbles/v2/textinput"
 	"charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -17,17 +18,23 @@ import (
 type CreateUserCmd struct {
 	authService *Service
 
-	Login       string `arg:"" name:"username" optional:"" help:"Username for the new user"`
-	Username    string `help:"Username instead of the positional argument"`
-	Email       string `help:"Email for the new user"`
-	Password    string `help:"Password for automation. Omit to enter it privately."`
-	DisplayName string `help:"Display name for the new user" default:""`
-	Active      bool   `help:"Whether the new user is active" default:"true"`
+	Login       string
+	Username    string
+	Email       string
+	Password    string
+	DisplayName string
+	Active      bool
 }
 
 // Signature defines CLI metadata for this command.
-func (*CreateUserCmd) Signature() string {
-	return `name:"auth:create-user" help:"Create a local auth user"`
+func (c *CreateUserCmd) Signature(spec *command.Command) {
+	spec.Define("auth:create-user", "Create a local auth user")
+	spec.Arg(&c.Login).Name("username").Optional().Help("Username for the new user")
+	spec.Flag(&c.Username).Help("Username instead of the positional argument")
+	spec.Flag(&c.Email).Help("Email for the new user")
+	spec.Flag(&c.Password).Sensitive().Help("Password for automation. Omit to enter it privately.")
+	spec.Flag(&c.DisplayName).Help("Display name for the new user").Default("")
+	spec.Flag(&c.Active).Help("Whether the new user is active").Default(true)
 }
 
 // NewCreateUserCmd creates a new CreateUserCmd.

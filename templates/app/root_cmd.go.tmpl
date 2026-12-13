@@ -3,8 +3,10 @@
 
 package {{.AppPackageName}}
 
-{{- if or .Components.HasRuntime .Components.HasDatabase .Components.Cache (and .Components.Events (not .LegacyEventPipelineField)) }}
 import (
+	"goforj.dev/command"
+
+{{- if or .Components.HasRuntime .Components.HasDatabase .Components.Cache (and .Components.Events (not .LegacyEventPipelineField)) }}
 	"{{.GoModuleName}}/internal/cmd"
 {{- if or .Components.WebAPI .Components.WebUI }}
 	"{{.GoModuleName}}/internal/http"
@@ -21,8 +23,8 @@ import (
 {{- if .Components.Scheduler }}
 	"{{.GoModuleName}}/internal/schedules"
 {{- end }}
-)
 {{- end }}
+)
 
 // RootCmd owns the generated app command surface, including the built-in make commands.
 type RootCmd struct {
@@ -30,40 +32,40 @@ type RootCmd struct {
 	MakeCommands
 
 {{- if .Components.Jobs }}
-	BenchmarkRunCmd    jobs.BenchmarkRunCmd    `cmd:""`
-	ExampleHelloJobCmd jobs.ExampleHelloJobCmd `cmd:""`
+	BenchmarkRunCmd    jobs.BenchmarkRunCmd
+	ExampleHelloJobCmd jobs.ExampleHelloJobCmd
 {{- end }}
 {{- if .Components.Cache }}
-	CacheShellCmd cmd.CacheShellCmd `cmd:""`
+	CacheShellCmd cmd.CacheShellCmd
 {{- end }}
 {{- if .Components.HasDatabase }}
-	DBShellCmd cmd.DBShellCmd `cmd:""`
+	DBShellCmd cmd.DBShellCmd
 {{- end }}
 {{- if or .Components.WebAPI .Components.WebUI }}
-	HttpServeCmd http.ServeCmd `cmd:""`
+	HttpServeCmd http.ServeCmd
 {{- end }}
 {{- if or .Components.WebAPI .Components.WebUI }}
-	MaintenanceEnableCmd  maintenance.EnableCmd  `cmd:""`
-	MaintenanceDisableCmd maintenance.DisableCmd `cmd:""`
+	MaintenanceEnableCmd  maintenance.EnableCmd
+	MaintenanceDisableCmd maintenance.DisableCmd
 {{- end }}
 {{- if .Components.HasDatabase }}
-	MigrateCmd         migrations.MigrateCmd         `cmd:""`
-	MigrateRollbackCmd migrations.MigrateRollbackCmd `cmd:""`
+	MigrateCmd         migrations.MigrateCmd
+	MigrateRollbackCmd migrations.MigrateRollbackCmd
 {{- end }}
 {{- if .Components.Jobs }}
-	QueueWorkerCmd jobs.WorkerCmd `cmd:""`
+	QueueWorkerCmd jobs.WorkerCmd
 {{- end }}
 {{- if or .Components.WebAPI .Components.WebUI }}
-	RoutesListCmd http.RouteListCmd `cmd:""`
+	RoutesListCmd http.RouteListCmd
 {{- end }}
 {{- if .Components.HasRuntime }}
-	RunCmd cmd.RunCmd `cmd:""`
+	RunCmd cmd.RunCmd
 {{- end }}
 {{- if .Components.Scheduler }}
-	SchedulerCmd schedules.Cmd `cmd:""`
+	SchedulerCmd schedules.Cmd
 {{- end }}
 {{- if and .Components.Events (not .LegacyEventPipelineField) }}
-	TestEventPipelineCmd cmd.TestEventPipelineCmd `cmd:""`
+	TestEventPipelineCmd cmd.TestEventPipelineCmd
 {{- end }}
 }
 
@@ -148,4 +150,51 @@ func NewRootCmd(
 		TestEventPipelineCmd: *testEventPipelineCmd,
 {{- end }}
 	}
+}
+
+// CommandList exposes wired instances in declaration order.
+func (r *RootCmd) CommandList() []command.Signature {
+	list := append(r.Commands.CommandList(), r.MakeCommands.CommandList()...)
+{{- if or .Components.HasRuntime .Components.HasDatabase .Components.Cache (and .Components.Events (not .LegacyEventPipelineField)) }}
+	return append(list,
+{{- if .Components.Jobs }}
+		&r.BenchmarkRunCmd,
+		&r.ExampleHelloJobCmd,
+{{- end }}
+{{- if .Components.Cache }}
+		&r.CacheShellCmd,
+{{- end }}
+{{- if .Components.HasDatabase }}
+		&r.DBShellCmd,
+{{- end }}
+{{- if or .Components.WebAPI .Components.WebUI }}
+		&r.HttpServeCmd,
+{{- end }}
+{{- if or .Components.WebAPI .Components.WebUI }}
+		&r.MaintenanceEnableCmd,
+		&r.MaintenanceDisableCmd,
+{{- end }}
+{{- if .Components.HasDatabase }}
+		&r.MigrateCmd,
+		&r.MigrateRollbackCmd,
+{{- end }}
+{{- if .Components.Jobs }}
+		&r.QueueWorkerCmd,
+{{- end }}
+{{- if or .Components.WebAPI .Components.WebUI }}
+		&r.RoutesListCmd,
+{{- end }}
+{{- if .Components.HasRuntime }}
+		&r.RunCmd,
+{{- end }}
+{{- if .Components.Scheduler }}
+		&r.SchedulerCmd,
+{{- end }}
+{{- if and .Components.Events (not .LegacyEventPipelineField) }}
+		&r.TestEventPipelineCmd,
+{{- end }}
+	)
+{{- else }}
+	return list
+{{- end }}
 }

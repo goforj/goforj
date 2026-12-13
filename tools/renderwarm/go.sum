@@ -18,12 +18,6 @@ github.com/RoaringBitmap/roaring/v2 v2.14.5 h1:ckd0o545JqDPeVJDgeFoaM21eBixUnlWf
 github.com/RoaringBitmap/roaring/v2 v2.14.5/go.mod h1:eq4wdNXxtJIS/oikeCzdX1rBzek7ANzbth041hrU8Q4=
 github.com/a-h/templ v0.3.1020 h1:ypAT/L5ySWEnZ6Zft/5yfoWXYYkhFNvEFOeeqecg4tw=
 github.com/a-h/templ v0.3.1020/go.mod h1:A2DlK61v+K+NRoGnhmYbNYVmtYHcFO5/AisMvBdDxTM=
-github.com/alecthomas/assert/v2 v2.11.0 h1:2Q9r3ki8+JYXvGsDyBXwH3LcJ+WK5D0gc5E8vS6K3D0=
-github.com/alecthomas/assert/v2 v2.11.0/go.mod h1:Bze95FyfUr7x34QZrjL+XP+0qgp/zg8yS+TtBj1WA3k=
-github.com/alecthomas/kong v1.16.0 h1:g92/kUxBcdcTPOM79yE63viJgtcp5dNyrB3/O2cjYT4=
-github.com/alecthomas/kong v1.16.0/go.mod h1:wrlbXem1CWqUV5Vbmss5ISYhsVPkBb1Yo7YKJghju2I=
-github.com/alecthomas/repr v0.5.2 h1:SU73FTI9D1P5UNtvseffFSGmdNci/O6RsqzeXJtP0Qs=
-github.com/alecthomas/repr v0.5.2/go.mod h1:Fr0507jx4eOXV7AlPV6AVZLYrLIuIeSOWtW57eE/O/4=
 github.com/andybalholm/brotli v1.2.7 h1:UgafRPGMam5ySHfRkhthMqOFA6IFoeF3D7mWIDLjG5A=
 github.com/andybalholm/brotli v1.2.7/go.mod h1:rzTDkvFWvIrjDXZHkuS16NPggd91W3kUSvPlQ1pLaKY=
 github.com/atotto/clipboard v0.1.4 h1:EH0zSVneZPSuFR11BlR9YppQTVDbh5+16AmcJi4g1z4=
@@ -180,8 +174,6 @@ github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0 h1:/Tnpcb2E0Pz/tN9s3bfEY2Q8ePC
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.30.0/go.mod h1:zOBXOsUaBSjKgmH4OGzV1esUpR3oUSCPYVd2cUBjKYY=
 github.com/hashicorp/golang-lru/v2 v2.0.7 h1:a+bsQ5rvGLjzHuww6tVxozPZFVghXaHOwFs4luLUK2k=
 github.com/hashicorp/golang-lru/v2 v2.0.7/go.mod h1:QeFd9opnmA6QUJc5vARoKUSoFhyfM2/ZepoAG6RGpeM=
-github.com/hexops/gotextdiff v1.0.3 h1:gitA9+qJrrTCsiCl7+kh75nPqQt1cx4ZkudSTLoUqJM=
-github.com/hexops/gotextdiff v1.0.3/go.mod h1:pSWU5MAI3yDq+fZBTazCSJysOMbxWL1BSow5/V2vxeg=
 github.com/icholy/digest v1.2.0 h1:oTbG4IsNOmidJ+421ehG7Ty93yt1yotq13kFMG569yw=
 github.com/icholy/digest v1.2.0/go.mod h1:1P1+LzUv48ybX7bu8tVpZ2QWdd+xRuePNuGawHjwRUE=
 github.com/imroc/req/v3 v3.61.0 h1:JTfaJFkTFAfrG0r1mB6NkkAG+rx+DU8a0UctB0RR8yU=
@@ -372,6 +364,8 @@ goforj.dev/cache/cachetest v0.8.0 h1:q1DcuGuYkkG/GffatnfF1qLi4NXPv8u1HM+hoHRiDHQ
 goforj.dev/cache/cachetest v0.8.0/go.mod h1:GS5GE6Upf6LzS3x6dLQuqULt49Z4mW7oST7MDCUZIpI=
 goforj.dev/cache/driver/rediscache v0.8.0 h1:XS0jzqXZMmPJWOtEYvPIp3oHzP6DGgJpR8KF2balNpQ=
 goforj.dev/cache/driver/rediscache v0.8.0/go.mod h1:NgneDXguLX5nj5A/q0nqLGlr8FIkudHdbO3LRWs9Gkw=
+goforj.dev/command v0.1.0 h1:JjQQsDBkj2hUhnJfJZlZRqtKQZK1AievNAfO1vQ1nME=
+goforj.dev/command v0.1.0/go.mod h1:A0tL9BQbuC/aCdcAtSunHeGuevTa0PbQEnVCRvTic+I=
 goforj.dev/console v0.7.0 h1:YvSozD0ZPWplpwnATkQvVkpTqNnS1+WRqhwa1lMHbz0=
 goforj.dev/console v0.7.0/go.mod h1:mH8PL2tLz827XXwivpIPudDV/RlUPsUFSji9iagGv8c=
 goforj.dev/crypt/v2 v2.0.0 h1:Jkv75Fl0/AH87BPEZ2eq5NL7ii8t89Yz346b2d1jwvA=

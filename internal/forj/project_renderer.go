@@ -4106,16 +4106,13 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 			}
 			config.LegacyTestHTTPClient = local
 		}
-		if tmpl == "wire/app.go.tmpl" || tmpl == "internal/cmd/preboot.go.tmpl" {
+		if tmpl == "internal/cmd/preboot.go.tmpl" {
 			localKongHelp, err := p.workspace.hasLocalKongHelp()
 			if err != nil {
 				return nil, fmt.Errorf("inspect local CLI help: %w", err)
 			}
 			config.LocalKongHelp = localKongHelp
-			directory, pkg := config.WireImportPath, "wire"
-			if tmpl == "internal/cmd/preboot.go.tmpl" {
-				directory, pkg = "internal/cmd", "cmd"
-			}
+			directory, pkg := "internal/cmd", "cmd"
 			symbols, err := p.workspace.inspectLocalPackage(directory, pkg, strings.TrimSuffix(filepath.Base(tmpl), ".tmpl"))
 			if err != nil {
 				return nil, fmt.Errorf("inspect CLI help import in %s: %w", directory, err)
@@ -4205,7 +4202,7 @@ func (w projectRenderWorkspace) hasLocalKongHelp() (bool, error) {
 	return w.localPackageMarker("internal/konghelp/help.go")
 }
 
-// helpFormatterFunc returns the selected CLI help formatter used by Kong.
+// helpFormatterFunc returns the selected CLI help formatter used by the parser.
 func helpFormatterFunc(helpFormat project.HelpFormat) string {
 	switch project.NormalizeHelpFormat(helpFormat) {
 	case project.HelpFormatGuided:

@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/console"
-	"goforj.dev/internal/build"
 	"goforj.dev/internal/cmd"
+	"goforj.dev/internal/forj"
 	"goforj.dev/internal/launcher"
 )
 
@@ -129,8 +129,8 @@ func TestNormalizeLegacyLongAliases(t *testing.T) {
 	}
 }
 
-// TestBuildPassthroughBoundarySurvivesKong verifies parser behavior rather than only the pre-parser transformation.
-func TestBuildPassthroughBoundarySurvivesKong(t *testing.T) {
+// TestBuildPassthroughBoundarySurvivesParsing verifies parser behavior rather than only the pre-parser transformation.
+func TestBuildPassthroughBoundarySurvivesParsing(t *testing.T) {
 	tests := []struct {
 		name             string
 		args             []string
@@ -157,16 +157,15 @@ func TestBuildPassthroughBoundarySurvivesKong(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			root := struct {
-				Dev      bool      `name:"dev" aliases:"x"`
-				BuildCmd build.Cmd `cmd:""`
-			}{}
-			parser, err := kong.New(&root)
-			if err != nil {
-				t.Fatalf("create parser: %v", err)
-			}
+			root := forj.RootCmd{}
+			parser := command.New("goforj")
+			parser.Root(&root)
+			parser.Add(&root.BuildCmd)
+			parser.Use(func(command.Handler) command.Handler {
+				return func(context.Context, *command.Command) error { return nil }
+			})
 			args := normalizeLegacyLongAliases(test.args)
-			if _, err := parser.Parse(insertBuildPassthroughBoundary(args)); err != nil {
+			if err := parser.Run(t.Context(), insertBuildPassthroughBoundary(args)); err != nil {
 				t.Fatalf("parse build command: %v", err)
 			}
 			goArgs := buildPassthroughArgs(root.BuildCmd.Args)
@@ -190,7 +189,11 @@ func TestBuildPassthroughBoundarySurvivesKong(t *testing.T) {
 }
 
 func TestShouldDelegateToAppCommand(t *testing.T) {
-	parseErr := errors.New("unexpected argument route:list")
+	parseErr := &command.UsageError{Path: "goforj", Err: errors.New("unknown command \"route:list\"")}
+	nested := &command.UsageError{Path: "goforj atlas:eval", Err: errors.New("unknown command \"bad\"")}
+	if shouldDelegateToAppCommand([]string{"atlas:eval", "bad"}, nested, true) {
+		t.Fatal("native subcommand errors must stay with forj")
+	}
 	if !shouldDelegateToAppCommand([]string{"route:list"}, parseErr, true) {
 		t.Fatal("expected unresolved app command to pass through")
 	}

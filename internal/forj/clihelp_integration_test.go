@@ -27,16 +27,16 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/clihelp"
 )
 // FrameworkFormatter preserves the owner's root and selected-command output.
-func FrameworkFormatter(options kong.HelpOptions, ctx *kong.Context) error {
+func FrameworkFormatter(out io.Writer, h command.Help) error {
 	fmt.Fprintln(os.Stdout, "owner formatter")
-	return clihelp.FrameworkFormatter(options, ctx)
+	return clihelp.FrameworkFormatter(out, h)
 }
 // PrintCommandHelp preserves the owner's standalone preboot output.
-func PrintCommandHelp(out io.Writer, node *kong.Node) {
+func PrintCommandHelp(out io.Writer, node *command.Help) {
 	fmt.Fprintln(out, "owner command")
 	clihelp.PrintCommandHelp(out, node)
 }

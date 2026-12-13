@@ -4,11 +4,10 @@ import (
 	"runtime/debug"
 	"sort"
 
-	"golang.org/x/mod/module"
-	"golang.org/x/mod/semver"
-
 	"goforj.dev/project"
 	"goforj.dev/version"
+	"golang.org/x/mod/module"
+	"golang.org/x/mod/semver"
 )
 
 // FrameworkModuleMinimum is the oldest release with the required App wiring.
@@ -52,6 +51,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/cache/driver/sqlcore":                                 "v0.8.0",
 	"goforj.dev/cache/driver/sqlitecache":                             "v0.8.0",
 	"goforj.dev":                                                      FrameworkModuleFallback,
+	"goforj.dev/command":                                              "v0.1.0",
 	"goforj.dev/console":                                              "v0.7.0",
 	"goforj.dev/crypt/v2":                                             "v2.0.0",
 	"goforj.dev/env/v3":                                               "v3.0.0",
@@ -158,6 +158,7 @@ var rendererSyncModules = []string{
 	"charm.land/bubbletea/v2",
 	"charm.land/lipgloss/v2",
 	"github.com/charmbracelet/x/cellbuf",
+	"goforj.dev/command",
 	"goforj.dev/console",
 	"goforj.dev/metrics",
 	"goforj.dev/httpclient",

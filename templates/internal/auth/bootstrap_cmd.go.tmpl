@@ -1,4 +1,5 @@
 package auth
+import	"goforj.dev/command"
 
 import "goforj.dev/console"
 
@@ -8,8 +9,8 @@ type BootstrapCmd struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (*BootstrapCmd) Signature() string {
-	return `name:"auth:bootstrap" help:"Create the local bootstrap auth user from env"`
+func (c *BootstrapCmd) Signature(spec *command.Command) {
+	spec.Define("auth:bootstrap", "Create the local bootstrap auth user from env")
 }
 
 // NewBootstrapCmd creates a new BootstrapCmd.

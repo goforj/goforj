@@ -1,9 +1,9 @@
 package help
 
 import (
-	"os"
+	"io"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 )
 
 const (
@@ -15,20 +15,20 @@ const (
 	formatGuided = "guided"
 )
 
-// FrameworkFormatter renders framework-oriented Kong help.
-func FrameworkFormatter(options kong.HelpOptions, ctx *kong.Context) error {
-	renderFrameworkFormatter(os.Stdout, options, ctx)
+// FrameworkFormatter renders framework-oriented help.
+func FrameworkFormatter(w io.Writer, h command.Help) error {
+	renderFrameworkFormatter(w, &h)
 	return nil
 }
 
 // ExternalCLIFormatter renders compact help for user-facing CLI binaries.
-func ExternalCLIFormatter(options kong.HelpOptions, ctx *kong.Context) error {
-	renderExternalCLIFormatter(os.Stdout, options, ctx)
+func ExternalCLIFormatter(w io.Writer, h command.Help) error {
+	renderExternalCLIFormatter(w, &h)
 	return nil
 }
 
 // GuidedFormatter renders examples-first help for human-friendly CLI binaries.
-func GuidedFormatter(options kong.HelpOptions, ctx *kong.Context) error {
-	renderGuidedFormatter(os.Stdout, options, ctx)
+func GuidedFormatter(w io.Writer, h command.Help) error {
+	renderGuidedFormatter(w, &h)
 	return nil
 }

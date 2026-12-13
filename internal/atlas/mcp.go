@@ -1,6 +1,7 @@
 package atlas
 
 import (
+	"goforj.dev/command"
 	"goforj.dev/internal/atlas/mcp"
 	"goforj.dev/version"
 )
@@ -8,9 +9,10 @@ import (
 // MCPCmd starts the Atlas MCP server over stdio.
 type MCPCmd struct{}
 
-// Signature returns the Kong metadata for MCPCmd.
-func (*MCPCmd) Signature() string {
-	return `name:"atlas:mcp" help:"Start the Atlas MCP server" hidden:""`
+// Signature defines the command metadata for MCPCmd.
+func (c *MCPCmd) Signature(spec *command.Command) {
+	spec.Define("atlas:mcp", "Start the Atlas MCP server")
+	spec.Hidden()
 }
 
 // Run starts Atlas MCP over stdio. Stdout must stay reserved for MCP JSON-RPC.

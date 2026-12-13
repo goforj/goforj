@@ -5,28 +5,29 @@ import (
 	_ "embed"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"text/template"
 
-	"goforj.dev/str/v3"
-
+	"goforj.dev/command"
 	"goforj.dev/makecmd/internal/maker"
+	"goforj.dev/str/v3"
 )
 
 // CommandCmd creates app-owned CLI commands so generated apps keep command wiring close to their source.
 type CommandCmd struct {
-	Name                 string            `arg:"" help:"Name of the command (e.g. HelloWorld)"`
-	OutputDir            string            `short:"d" help:"Directory to write the command file to. Grouped names default to their owning package path." default:"./internal/cmd"`
-	CmdName              string            `name:"name" short:"n" aliases:"signature" help:"Override the command signature name (e.g. hello:world)"`
-	Remove               bool              `help:"Remove the generated command file and wiring instead of creating it."`
-	DryRun               bool              `name:"dry-run" help:"Preview creation or removal without writing files."`
-	Diff                 bool              `help:"Preview creation with source changes without writing files."`
-	Open                 bool              `short:"o" help:"Open the generated command in your editor."`
-	NoOpen               bool              `name:"no-open" help:"Do not open the generated command, even when FORJ_MAKE_OPEN would."`
-	MakeOpen             string            `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
-	EditorCommand        string            `name:"editor" env:"FORJ_EDITOR" hidden:""`
-	ReservedCommandNames CommandNameOwners `kong:"-"`
+	Name                 string
+	OutputDir            string
+	CmdName              string
+	Remove               bool
+	DryRun               bool
+	Diff                 bool
+	Open                 bool
+	NoOpen               bool
+	MakeOpen             string
+	EditorCommand        string
+	ReservedCommandNames CommandNameOwners
 }
 
 type commandTarget struct {
@@ -42,9 +43,23 @@ type commandTarget struct {
 const defaultCommandOutputDir = "./internal/cmd"
 
 // Signature exposes make:command as preboot metadata so generation can run before full app startup.
-func (*CommandCmd) Signature() string {
-	return `name:"make:command" help:"Create a new CLI command" goforj:"preboot"`
+func (c *CommandCmd) Signature(spec *command.Command) {
+	spec.Define("make:command", "Create a new CLI command")
+	spec.Description(c.Help())
+	spec.Arg(&c.Name).Help("Name of the command (e.g. HelloWorld)")
+	spec.Flag(&c.OutputDir).Short('d').Help("Directory to write the command file to. Grouped names default to their owning package path.").Default("./internal/cmd")
+	spec.Flag(&c.CmdName).Name("name").Short('n').Alias("signature").Help("Override the command signature name (e.g. hello:world)")
+	spec.Flag(&c.Remove).Help("Remove the generated command file and wiring instead of creating it.")
+	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	spec.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	spec.Flag(&c.Open).Short('o').Help("Open the generated command in your editor.")
+	spec.Flag(&c.NoOpen).Help("Do not open the generated command, even when FORJ_MAKE_OPEN would.")
+	spec.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	spec.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
+
+// Preboot marks a command that can run before services are wired.
+func (*CommandCmd) Preboot() {}
 
 // NewCommandCmd includes delegated native command names so generated commands cannot shadow forj commands.
 func NewCommandCmd() *CommandCmd {
@@ -298,7 +313,7 @@ func isAppCommandsPath(path string) bool {
 	return strings.HasPrefix(normalized, "app/") && strings.HasSuffix(normalized, "/commands.go")
 }
 
-// injectIntoRootCmd registers the command on Commands so Kong can expose it.
+// injectIntoRootCmd registers the command on Commands so the App can expose it.
 func (c *CommandCmd) injectIntoRootCmd(plan *makerPlan, target commandTarget) error {
 	rootPath := maker.ActiveAppFile("commands.go", "./internal/cmd/app_commands.go")
 	moduleName, err := getGoModuleName()
@@ -343,7 +358,7 @@ func (c *CommandCmd) injectIntoRootCmd(plan *makerPlan, target commandTarget) er
 	} else {
 		fieldType = typeName
 	}
-	fieldLine := fmt.Sprintf("\t%s %s `cmd:\"\"`", fieldName, fieldType)
+	fieldLine := fmt.Sprintf("\t%s %s", fieldName, fieldType)
 	fieldLine = alignedCommandLine(lines, fieldLine)
 	fieldExists := containsLine(lines, fieldLine)
 	if !fieldExists {
@@ -371,11 +386,17 @@ func (c *CommandCmd) injectIntoRootCmd(plan *makerPlan, target commandTarget) er
 		lines = insertBeforeClosingBrace(lines, commandsLiteral, returnLine)
 	}
 
-	if fieldExists && paramExists && returnExists {
+	registration, err := commandRegistration(lines, fieldName)
+	if err != nil {
+		return fmt.Errorf("%s: %w", rootPath, err)
+	}
+	if !containsLine(lines, registration) {
+		lines = insertBeforeClosingBrace(lines, "return []command.Signature{", registration)
+	} else if fieldExists && paramExists && returnExists {
 		return nil
 	}
 
-	if err := plan.goLines(rootPath, lines, fieldLine, paramLine, returnLine); err != nil {
+	if err := plan.goLines(rootPath, lines, fieldLine, paramLine, returnLine, registration); err != nil {
 		return fmt.Errorf("writing root_cmd.go: %w", err)
 	}
 
@@ -416,7 +437,7 @@ func (c *CommandCmd) removeFromRootCmd(plan *makerPlan, target commandTarget) er
 	} else {
 		fieldType = typeName
 	}
-	fieldLine := fmt.Sprintf("\t%s %s `cmd:\"\"`", fieldName, fieldType)
+	fieldLine := fmt.Sprintf("\t%s %s", fieldName, fieldType)
 	var paramLine string
 	if usePrefix {
 		paramLine = fmt.Sprintf("\t%s *%s.%s,", paramName, packageRef, typeName)
@@ -427,6 +448,11 @@ func (c *CommandCmd) removeFromRootCmd(plan *makerPlan, target commandTarget) er
 	}
 	returnLine := fmt.Sprintf("\t\t%s: *%s,", fieldName, paramName)
 
+	registration, err := commandRegistration(lines, fieldName)
+	if err != nil {
+		return fmt.Errorf("%s: %w", rootPath, err)
+	}
+	lines, _ = removeExactLine(lines, registration)
 	lines, _ = removeExactLine(lines, alignedCommandLine(lines, fieldLine))
 	lines, _ = removeExactLine(lines, alignedCommandLine(lines, paramLine))
 	lines, _ = removeExactLine(lines, alignedCommandLine(lines, returnLine))
@@ -438,6 +464,19 @@ func (c *CommandCmd) removeFromRootCmd(plan *makerPlan, target commandTarget) er
 	}
 
 	return plan.goLines(rootPath, lines)
+}
+
+// commandListMethod recognizes the editable method emitted for each App.
+var commandListMethod = regexp.MustCompile(`^func \((\w+) \*?(?:App)?Commands\) CommandList\(\) \[\]command\.Signature \{`)
+
+// commandRegistration respects the owner's receiver name and refuses to generate unreachable commands.
+func commandRegistration(lines []string, field string) (string, error) {
+	for _, line := range lines {
+		if match := commandListMethod.FindStringSubmatch(strings.TrimSpace(line)); match != nil {
+			return "\t\t&" + match[1] + "." + field + ",", nil
+		}
+	}
+	return "", fmt.Errorf("expected a CommandList method returning []command.Signature, see docs/upgrades/commands.md")
 }
 
 // appCommandsTypeName preserves compatibility with render-once files that still use AppCommands.
@@ -465,7 +504,7 @@ func isDefaultCommandOutputDir(outputDir string) bool {
 	return filepath.Clean(outputDir) == filepath.Clean(defaultCommandOutputDir)
 }
 
-// generatedCommandSignatureName normalizes inferred command names to the lowercase CLI shape Kong should expose.
+// generatedCommandSignatureName normalizes inferred command names to the lowercase CLI shape the App should expose.
 func generatedCommandSignatureName(name string) string {
 	parts := str.Of(name).TrimSpace().Split(":")
 	clean := make([]string, 0, len(parts))

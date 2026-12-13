@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/localproviders"
 )
 
@@ -147,14 +147,10 @@ func TestLocalProvidersCommandReportsRestoreConflicts(t *testing.T) {
 	}
 }
 
-// TestLocalProvidersCommandRegistration exposes the focused action through Kong.
+// TestLocalProvidersCommandRegistration exposes the focused action through the parser.
 func TestLocalProvidersCommandRegistration(t *testing.T) {
 	root := RootCmd{}
-	parser, err := kong.New(&root, kong.Name("forj"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := parser.Parse([]string{"env:local"}); err != nil {
+	if _, err := commandtest.Parse(t.Context(), []string{"env:local"}, root.CommandList()...); err != nil {
 		t.Fatal(err)
 	}
 }

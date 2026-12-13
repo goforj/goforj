@@ -2,12 +2,14 @@ package forj
 
 import (
 	"fmt"
-	"goforj.dev/internal/logger"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"goforj.dev/command"
+	"goforj.dev/internal/logger"
 )
 
 // BuildBinaryCmd is a command that builds the GoForj binary and installs it to the appropriate directory.
@@ -15,9 +17,10 @@ type BuildBinaryCmd struct {
 	logger *logger.AppLogger
 }
 
-// Signature returns the command-line contract used for registration.
-func (*BuildBinaryCmd) Signature() string {
-	return `name:"build:binary" help:"Build the GoForj binary" hidden:""`
+// Signature defines the command-line contract used for registration.
+func (c *BuildBinaryCmd) Signature(spec *command.Command) {
+	spec.Define("build:binary", "Build the GoForj binary")
+	spec.Hidden()
 }
 
 // NewBuildBinaryCmd creates a new instance of BuildBinaryCmd with the provided logger.

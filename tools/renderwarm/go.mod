@@ -9,7 +9,6 @@ require (
 	charm.land/bubbletea/v2 v2.2.0
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/a-h/templ v0.3.1020
-	github.com/alecthomas/kong v1.16.0
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-co-op/gocron/v2 v2.23.2
 	github.com/goforj/null/v6 v6.0.2
@@ -37,6 +36,7 @@ require (
 	goforj.dev/cache v0.8.0
 	goforj.dev/cache/cachecore v0.8.0
 	goforj.dev/cache/driver/rediscache v0.8.0
+	goforj.dev/command v0.1.0
 	goforj.dev/console v0.7.0
 	goforj.dev/crypt/v2 v2.0.0
 	goforj.dev/env/v3 v3.0.0

@@ -9,7 +9,7 @@ import (
 // commandPrefixEnv lets delegated framework commands control help examples.
 const commandPrefixEnv = "FORJ_COMMAND_PREFIX"
 
-// CommandExamples renders a Kong Help examples block.
+// CommandExamples renders a command help examples block.
 func CommandExamples(lines ...string) string {
 	clean := make([]string, 0, len(lines))
 	for _, line := range lines {

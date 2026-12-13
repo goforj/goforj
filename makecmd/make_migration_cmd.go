@@ -7,31 +7,44 @@ import (
 	"path/filepath"
 	"time"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
-	"goforj.dev/str/v3"
-
 	"goforj.dev/internal/migrationpath"
 	"goforj.dev/makecmd/internal/maker"
 	"goforj.dev/schema/migrationfile"
+	"goforj.dev/str/v3"
 )
 
 // MigrationCmd creates a Go migration in the active App and connection.
 type MigrationCmd struct {
-	Name          string `arg:"" help:"Name of the migration (e.g. AddUsersTable)"`
-	Connection    string `help:"Database connection name" default:"default"`
-	Remove        bool   `help:"Remove migration files matching this name instead of creating them."`
-	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
-	Diff          bool   `help:"Preview creation with source changes without writing files."`
-	Open          bool   `short:"o" help:"Open the generated migration in your editor."`
-	NoOpen        bool   `name:"no-open" help:"Do not open the generated migration, even when FORJ_MAKE_OPEN would."`
-	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
-	EditorCommand string `name:"editor" env:"FORJ_EDITOR" hidden:""`
+	Name          string
+	Connection    string
+	Remove        bool
+	DryRun        bool
+	Diff          bool
+	Open          bool
+	NoOpen        bool
+	MakeOpen      string
+	EditorCommand string
 }
 
 // Signature exposes make:migration as preboot metadata because migrations can be scaffolded before DB startup.
-func (*MigrationCmd) Signature() string {
-	return `name:"make:migration" help:"Create a new migration" goforj:"preboot"`
+func (c *MigrationCmd) Signature(spec *command.Command) {
+	spec.Define("make:migration", "Create a new migration")
+	spec.Description(c.Help())
+	spec.Arg(&c.Name).Help("Name of the migration (e.g. AddUsersTable)")
+	spec.Flag(&c.Connection).Help("Database connection name").Default("default")
+	spec.Flag(&c.Remove).Help("Remove migration files matching this name instead of creating them.")
+	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	spec.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	spec.Flag(&c.Open).Short('o').Help("Open the generated migration in your editor.")
+	spec.Flag(&c.NoOpen).Help("Do not open the generated migration, even when FORJ_MAKE_OPEN would.")
+	spec.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	spec.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
+
+// Preboot marks a command that can run before services are wired.
+func (*MigrationCmd) Preboot() {}
 
 // NewMigrationCmd keeps migration generation dependency-free so every generated app can create migrations.
 func NewMigrationCmd() *MigrationCmd {

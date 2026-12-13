@@ -4,6 +4,7 @@
 package {{.AppPackageName}}
 
 import (
+	"goforj.dev/command"
 {{- if and .Components.Auth .Components.HasDatabase }}
 	"{{.GoModuleName}}/internal/auth"
 {{- end }}
@@ -16,25 +17,25 @@ import (
 // Commands wires application-specific commands into the CLI.
 // Keep command implementations in the package that owns the workflow.
 type Commands struct {
-	ResourcesCmd cmd.ResourcesCmd `cmd:""`
-	AboutCmd cmd.AboutCmd `cmd:""`
+	ResourcesCmd cmd.ResourcesCmd
+	AboutCmd cmd.AboutCmd
 	{{- if and .Components.Auth .Components.HasDatabase }}
-	AuthCreateUserCmd auth.CreateUserCmd `cmd:""`
-	AuthSetPasswordCmd auth.SetPasswordCmd `cmd:""`
-	AuthBootstrapCmd auth.BootstrapCmd `cmd:""`
+	AuthCreateUserCmd auth.CreateUserCmd
+	AuthSetPasswordCmd auth.SetPasswordCmd
+	AuthBootstrapCmd auth.BootstrapCmd
 	{{- end }}
 	{{- if or .Components.WebAPI .Components.WebUI }}
-	HealthCmd cmd.HealthCmd `cmd:""`
+	HealthCmd cmd.HealthCmd
 	{{- end }}
-	HelloWorldCmd cmd.HelloWorldCmd `cmd:""`
+	HelloWorldCmd cmd.HelloWorldCmd
 	{{- if and .Components.DemoApp .Components.HasDatabase }}
-	MonitorSeedCmd monitoring.SeedCmd `cmd:""`
-	MonitorResetCmd monitoring.ResetCmd `cmd:""`
-	MonitorRetentionCmd monitoring.RetentionCmd `cmd:""`
+	MonitorSeedCmd monitoring.SeedCmd
+	MonitorResetCmd monitoring.ResetCmd
+	MonitorRetentionCmd monitoring.RetentionCmd
 	{{- if .Components.Jobs }}
-	MonitorPollCmd monitoring.PollCmd `cmd:""`
-	PushMonitorTriggerCmd monitoring.PushTriggerCmd `cmd:""`
-	TestMonitorPollLoopCmd monitoring.TestPollLoopCmd `cmd:""`
+	MonitorPollCmd monitoring.PollCmd
+	PushMonitorTriggerCmd monitoring.PushTriggerCmd
+	TestMonitorPollLoopCmd monitoring.TestPollLoopCmd
 	{{- end }}
 	{{- end }}
 }
@@ -85,5 +86,32 @@ func NewCommands(
 		TestMonitorPollLoopCmd: *testMonitorPollLoopCmd,
 		{{- end }}
 		{{- end }}
+	}
+}
+
+// CommandList exposes wired instances in declaration order.
+func (r *Commands) CommandList() []command.Signature {
+	return []command.Signature{
+		&r.ResourcesCmd,
+		&r.AboutCmd,
+	{{- if and .Components.Auth .Components.HasDatabase }}
+		&r.AuthCreateUserCmd,
+		&r.AuthSetPasswordCmd,
+		&r.AuthBootstrapCmd,
+	{{- end }}
+	{{- if or .Components.WebAPI .Components.WebUI }}
+		&r.HealthCmd,
+	{{- end }}
+		&r.HelloWorldCmd,
+	{{- if and .Components.DemoApp .Components.HasDatabase }}
+		&r.MonitorSeedCmd,
+		&r.MonitorResetCmd,
+		&r.MonitorRetentionCmd,
+	{{- if .Components.Jobs }}
+		&r.MonitorPollCmd,
+		&r.PushMonitorTriggerCmd,
+		&r.TestMonitorPollLoopCmd,
+	{{- end }}
+	{{- end }}
 	}
 }

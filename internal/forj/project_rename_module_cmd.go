@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"golang.org/x/mod/modfile"
 	"gopkg.in/yaml.v3"
@@ -22,15 +23,17 @@ import (
 
 // ProjectRenameModuleCmd keeps project configuration and source references on the same Go module path.
 type ProjectRenameModuleCmd struct {
-	DryRun bool `help:"List files that would change without writing them"`
+	DryRun bool
 
 	root string
 	ui   *console.Console
 }
 
 // Signature registers module renaming as a project-wide authoring command.
-func (*ProjectRenameModuleCmd) Signature() string {
-	return `name:"project:rename-module" help:"Rename the project's Go module and source references"`
+func (c *ProjectRenameModuleCmd) Signature(spec *command.Command) {
+	spec.Define("project:rename-module", "Rename the project's Go module and source references")
+	spec.Description(c.Help())
+	spec.Flag(&c.DryRun).Help("List files that would change without writing them")
 }
 
 // Help explains the rewrite boundary so a preview can be reviewed before applying it.

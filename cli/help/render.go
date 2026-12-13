@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/str/v3"
 )
@@ -37,15 +37,6 @@ func helpDescription(value string) string {
 	return console.Colorize(console.ColorGray, value)
 }
 
-// selectedNode falls back to the model root because standalone preboot parsers can leave no selected node.
-func selectedNode(ctx *kong.Context) *kong.Node {
-	node := ctx.Selected()
-	if node == nil {
-		node = ctx.Model.Node
-	}
-	return node
-}
-
 // maintainerHelpEnabled exposes hidden diagnostic commands only in explicit framework-development contexts.
 func maintainerHelpEnabled() bool {
 	v := str.Of(os.Getenv("FORJ_DEV")).TrimSpace().ToLower().String()
@@ -61,11 +52,11 @@ func maintainerHelpEnabled() bool {
 }
 
 // commandVisibleInHelp keeps internal test and scenario commands out of normal user help.
-func commandVisibleInHelp(child *kong.Node, maintainerHelp bool) bool {
-	if child == nil || child.Type != kong.CommandNode {
+func commandVisibleInHelp(child *command.Help, maintainerHelp bool) bool {
+	if child == nil {
 		return false
 	}
-	if child.Tag == nil || !child.Tag.Hidden {
+	if !child.Hidden {
 		return true
 	}
 	return maintainerHelp && (strings.HasPrefix(child.Name, "test:") || strings.HasPrefix(child.Name, "scenario:"))
@@ -78,11 +69,11 @@ type helpRow struct {
 }
 
 // PrintCommandHelp renders detailed help for a single command node.
-func PrintCommandHelp(out io.Writer, node *kong.Node) {
+func PrintCommandHelp(out io.Writer, node *command.Help) {
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, sectionHeader(console.Wrap(node.Help, console.Width())))
+	fmt.Fprintln(out, sectionHeader(console.Wrap(node.Summary, console.Width())))
 	renderHelpRows(out, commandHelpRows(node), "  ")
-	if detail := strings.TrimSpace(node.Detail); detail != "" {
+	if detail := strings.TrimSpace(node.Description); detail != "" {
 		fmt.Fprintln(out)
 		renderCommandDetail(out, detail)
 	}
@@ -90,13 +81,13 @@ func PrintCommandHelp(out io.Writer, node *kong.Node) {
 }
 
 // commandHelpRows filters hidden flags before any formatter renders detailed command help.
-func commandHelpRows(node *kong.Node) []helpRow {
-	rows := make([]helpRow, 0, len(node.Positional)+len(node.Flags))
-	for _, pos := range node.Positional {
+func commandHelpRows(node *command.Help) []helpRow {
+	rows := make([]helpRow, 0, len(node.Args)+len(node.Flags))
+	for _, pos := range node.Args {
 		rows = append(rows, helpRow{name: pos.Name, help: pos.Help})
 	}
 	for _, flag := range node.Flags {
-		if flag.Hidden {
+		if flag.Hidden || (node.Path != node.Name && (flag.Name == "help" || flag.Name == "version")) {
 			continue
 		}
 		name := "--" + flag.Name
@@ -145,23 +136,23 @@ func renderCommandDetail(out io.Writer, detail string) {
 }
 
 // renderAlignedCommands normalizes command-list spacing across root help layouts.
-func renderAlignedCommands(out io.Writer, cmds []*kong.Node, maxLen int, indent string) {
+func renderAlignedCommands(out io.Writer, cmds []*command.Help, maxLen int, indent string) {
 	sortCommands(cmds)
 	for _, cmd := range cmds {
 		spacing := strings.Repeat(" ", maxLen-len(cmd.Name)+2)
-		fmt.Fprintf(out, "%s%s%s%s\n", indent, helpCommand(cmd.Name), spacing, helpDescription(cmd.Help))
+		fmt.Fprintf(out, "%s%s%s%s\n", indent, helpCommand(cmd.Name), spacing, helpDescription(cmd.Summary))
 	}
 }
 
 // sortCommands makes generated help deterministic across map and registration order changes.
-func sortCommands(cmds []*kong.Node) {
+func sortCommands(cmds []*command.Help) {
 	sort.Slice(cmds, func(i, j int) bool {
 		return cmds[i].Name < cmds[j].Name
 	})
 }
 
 // sortedKeys keeps framework command categories stable between runs.
-func sortedKeys(m map[string][]*kong.Node) []string {
+func sortedKeys(m map[string][]*command.Help) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -175,13 +166,13 @@ func maxCommandLen(groups ...interface{}) int {
 	maxLen := 0
 	for _, group := range groups {
 		switch v := group.(type) {
-		case []*kong.Node:
+		case []*command.Help:
 			for _, cmd := range v {
 				if l := len(cmd.Name); l > maxLen {
 					maxLen = l
 				}
 			}
-		case map[string][]*kong.Node:
+		case map[string][]*command.Help:
 			for _, cmds := range v {
 				for _, cmd := range cmds {
 					if l := len(cmd.Name); l > maxLen {

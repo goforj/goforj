@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/logger"
 	"goforj.dev/project"
@@ -69,20 +70,30 @@ type Cmd struct {
 	logger   *logger.AppLogger
 	renderer Renderer
 
-	Name             string `arg:"" optional:"" help:"App name, such as admin or statuspage"`
-	Components       string `name:"components" help:"Comma-separated app components, such as web-api,jobs"`
-	Without          string `name:"without" help:"Comma-separated app components to remove from the default app selection"`
-	StarterKit       string `name:"starter-kit" help:"Frontend starter kit for apps with Web UI"`
-	ComponentLibrary string `name:"component-library" help:"Include the selected starter kit's component showcase: on or off"`
-	HelpFormat       string `name:"help-format" help:"Help output format for app CLI commands: framework, external_cli, or guided"`
-	DevRun           string `name:"dev-run" help:"Command for forj dev to run through this app binary, such as run or queue:work"`
-	SkipWire         bool   `name:"skip-wire" help:"Render files without running Wire generation"`
-	Remove           bool   `name:"remove" help:"Remove the conventional files and metadata for an app"`
+	Name             string
+	Components       string
+	Without          string
+	StarterKit       string
+	ComponentLibrary string
+	HelpFormat       string
+	DevRun           string
+	SkipWire         bool
+	Remove           bool
 }
 
 // Signature exposes make:app as a framework-owned app creation command.
-func (*Cmd) Signature() string {
-	return `name:"make:app" help:"Create a new app"`
+func (c *Cmd) Signature(spec *command.Command) {
+	spec.Define("make:app", "Create a new app")
+	spec.Description(c.Help())
+	spec.Arg(&c.Name).Optional().Help("App name, such as admin or statuspage")
+	spec.Flag(&c.Components).Help("Comma-separated app components, such as web-api,jobs")
+	spec.Flag(&c.Without).Help("Comma-separated app components to remove from the default app selection")
+	spec.Flag(&c.StarterKit).Help("Frontend starter kit for apps with Web UI")
+	spec.Flag(&c.ComponentLibrary).Help("Include the selected starter kit's component showcase: on or off")
+	spec.Flag(&c.HelpFormat).Help("Help output format for app CLI commands: framework, external_cli, or guided")
+	spec.Flag(&c.DevRun).Help("Command for forj dev to run through this app binary, such as run or queue:work")
+	spec.Flag(&c.SkipWire).Help("Render files without running Wire generation")
+	spec.Flag(&c.Remove).Help("Remove the conventional files and metadata for an app")
 }
 
 // NewCmd creates a new Cmd.

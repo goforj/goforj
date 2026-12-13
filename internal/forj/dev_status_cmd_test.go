@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/forj/resources"
 	"goforj.dev/project"
 )
@@ -514,32 +514,24 @@ func TestProcessEnvironmentMapPreservesValues(t *testing.T) {
 func TestDevStatusCmdCommandWiring(t *testing.T) {
 	t.Parallel()
 	root := RootCmd{}
-	parser, err := kong.New(&root)
-	if err != nil {
-		t.Fatalf("kong.New() error = %v", err)
-	}
-	context, err := parser.Parse([]string{"dev:status", "--json"})
+	context, err := commandtest.Parse(t.Context(), []string{"dev:status", "--json"}, root.CommandList()...)
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
 	}
-	if context.Command() != "dev:status" {
-		t.Fatalf("Command() = %q, want dev:status", context.Command())
+	if context != "dev:status" {
+		t.Fatalf("Command() = %q, want dev:status", context)
 	}
 	if !root.DevStatusCmd.JSON {
 		t.Fatalf("DevStatusCmd.JSON = false, want true")
 	}
 
 	resourceRoot := RootCmd{}
-	resourceParser, err := kong.New(&resourceRoot)
-	if err != nil {
-		t.Fatalf("kong.New(resources) error = %v", err)
-	}
-	resourceContext, err := resourceParser.Parse([]string{"dev:status", "--json", "--resources-only"})
+	resourceContext, err := commandtest.Parse(t.Context(), []string{"dev:status", "--json", "--resources-only"}, resourceRoot.CommandList()...)
 	if err != nil {
 		t.Fatalf("Parse(resources) error = %v", err)
 	}
-	if resourceContext.Command() != "dev:status" || !resourceRoot.DevStatusCmd.JSON || !resourceRoot.DevStatusCmd.ResourcesOnly {
-		t.Fatalf("resource command = %q %#v, want dev:status resource-only mode", resourceContext.Command(), resourceRoot.DevStatusCmd)
+	if resourceContext != "dev:status" || !resourceRoot.DevStatusCmd.JSON || !resourceRoot.DevStatusCmd.ResourcesOnly {
+		t.Fatalf("resource command = %q %#v, want dev:status resource-only mode", resourceContext, resourceRoot.DevStatusCmd)
 	}
 }
 

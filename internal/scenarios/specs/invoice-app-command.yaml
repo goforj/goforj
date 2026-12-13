@@ -28,17 +28,20 @@ steps:
         import (
                 "context"
                 "fmt"
+
+                "goforj.dev/command"
         )
 
         // ShowCmd prints one invoice through the existing application boundary.
         type ShowCmd struct {
-                ID string `arg:"" help:"Invoice ID"`
+                ID string
                 service *Service
         }
 
         // Signature keeps the public command name with its implementation.
-        func (*ShowCmd) Signature() string {
-                return `name:"invoices:show" help:"Show an invoice"`
+        func (c *ShowCmd) Signature(spec *command.Command) {
+                spec.Define("invoices:show", "Show an invoice")
+                spec.Arg(&c.ID).Help("Invoice ID")
         }
 
         // NewShowCmd exposes the invoice service dependency to Wire.
@@ -46,9 +49,9 @@ steps:
                 return &ShowCmd{service: service}
         }
 
-        // Run propagates Kong's command context into invoice lookup.
-        func (command *ShowCmd) Run(ctx context.Context) error {
-                invoice, err := command.service.Find(ctx, command.ID)
+        // Run propagates the command context into invoice lookup.
+        func (c *ShowCmd) Run(ctx context.Context) error {
+                invoice, err := c.service.Find(ctx, c.ID)
                 if err != nil {
                         return err
                 }

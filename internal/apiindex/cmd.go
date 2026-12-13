@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"goforj.dev/command"
 )
 
 // defaultRunner captures the immediate-publication operation used by the standalone command.
@@ -17,9 +19,9 @@ type defaultRunner interface {
 type Cmd struct {
 	runner defaultRunner
 	// Strict fails when API indexing reports warnings or errors.
-	Strict bool `help:"Fail when API indexing reports warnings or errors"`
+	Strict bool
 	// Tags selects additional Go build tags for this indexing invocation.
-	Tags   string `help:"Select Go build tags as a comma-separated list"`
+	Tags   string
 	stdout io.Writer
 }
 
@@ -28,9 +30,12 @@ func NewCmd(runner *Runner) *Cmd {
 	return &Cmd{runner: runner, stdout: os.Stdout}
 }
 
-// Signature returns CLI metadata that keeps API indexing in the build command group.
-func (*Cmd) Signature() string {
-	return `name:"build:api-index" help:"Build API index and OpenAPI artifacts" group:"build"`
+// Signature defines CLI metadata that keeps API indexing in the build command group.
+func (c *Cmd) Signature(spec *command.Command) {
+	spec.Define("build:api-index", "Build API index and OpenAPI artifacts")
+	spec.Group("build")
+	spec.Flag(&c.Strict).Help("Fail when API indexing reports warnings or errors")
+	spec.Flag(&c.Tags).Help("Select Go build tags as a comma-separated list")
 }
 
 // Run generates API artifacts for the active app without running the other build steps.

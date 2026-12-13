@@ -3,6 +3,7 @@ package forj
 import (
 	"fmt"
 
+	"goforj.dev/command"
 	"goforj.dev/internal/logger"
 )
 
@@ -11,20 +12,30 @@ type RenderCmd struct {
 	logger   *logger.AppLogger
 	renderer *ProjectRenderer
 
-	Components     []string `help:"Components to render"`
-	Only           string   `help:"Render OpenAPI handlers (openapi), or inspect framework upgrades with --plan"`
-	Verbose        bool     `name:"verbose" short:"v" help:"Show detailed project rendering counts"`
-	Timings        bool     `help:"Print render phase timings"`
-	Plan           bool     `help:"Inspect a framework upgrade without changing the project"`
-	JSON           bool     `help:"Print the experimental framework upgrade plan as JSON"`
-	FromRenderer   string   `help:"Comparison renderer executable supporting the framework snapshot protocol"`
-	TargetRenderer string   `help:"Target renderer executable; defaults to this binary"`
-	Snapshot       bool     `help:"Emit the experimental framework renderer snapshot protocol" hidden:""`
+	Components     []string
+	Only           string
+	Verbose        bool
+	Timings        bool
+	Plan           bool
+	JSON           bool
+	FromRenderer   string
+	TargetRenderer string
+	Snapshot       bool
 }
 
-// Signature returns the command-line contract used for registration.
-func (*RenderCmd) Signature() string {
-	return `name:"render" help:"Run the project renderer" hidden:""`
+// Signature defines the command-line contract used for registration.
+func (c *RenderCmd) Signature(spec *command.Command) {
+	spec.Define("render", "Run the project renderer")
+	spec.Hidden()
+	spec.Flag(&c.Components).Help("Components to render")
+	spec.Flag(&c.Only).Help("Render OpenAPI handlers (openapi), or inspect framework upgrades with --plan")
+	spec.Flag(&c.Verbose).Short('v').Help("Show detailed project rendering counts")
+	spec.Flag(&c.Timings).Help("Print render phase timings")
+	spec.Flag(&c.Plan).Help("Inspect a framework upgrade without changing the project")
+	spec.Flag(&c.JSON).Help("Print the experimental framework upgrade plan as JSON")
+	spec.Flag(&c.FromRenderer).Help("Comparison renderer executable supporting the framework snapshot protocol")
+	spec.Flag(&c.TargetRenderer).Help("Target renderer executable; defaults to this binary")
+	spec.Flag(&c.Snapshot).Help("Emit the experimental framework renderer snapshot protocol").Hidden()
 }
 
 // NewCmd creates a new RenderCmd.

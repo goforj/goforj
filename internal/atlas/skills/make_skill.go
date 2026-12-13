@@ -3,16 +3,19 @@ package skills
 import (
 	"fmt"
 	"os"
+
+	"goforj.dev/command"
 )
 
 // MakeSkillCmd creates a project-owned Atlas skill.
 type MakeSkillCmd struct {
-	Name string `arg:"" help:"Skill name in lowercase kebab-case, such as checkout-rules"`
+	Name string
 }
 
-// Signature returns the Kong metadata for MakeSkillCmd.
-func (*MakeSkillCmd) Signature() string {
-	return `name:"atlas:make-skill" help:"Create a project-owned Atlas skill"`
+// Signature defines the command metadata for MakeSkillCmd.
+func (c *MakeSkillCmd) Signature(spec *command.Command) {
+	spec.Define("atlas:make-skill", "Create a project-owned Atlas skill")
+	spec.Arg(&c.Name).Help("Skill name in lowercase kebab-case, such as checkout-rules")
 }
 
 // Run creates a project-owned Atlas skill template.

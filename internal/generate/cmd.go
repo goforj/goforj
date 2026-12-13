@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/internal/commanddiag"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/envfile"
@@ -81,16 +82,16 @@ type generationRun struct {
 
 // Cmd selects generated resource packages and derived project files.
 type Cmd struct {
-	Feature       bool `help:"Generate feature evaluator managers and named accessors"`
-	Search        bool `help:"Generate search managers and named index accessors"`
-	Storage       bool `help:"Generate storage code"`
-	Cache         bool `help:"Generate cache code"`
-	Notification  bool `help:"Generate notification code"`
-	Mail          bool `help:"Generate mail code"`
-	Queue         bool `help:"Generate queue code"`
-	Events        bool `help:"Generate events code"`
-	DB            bool `help:"Generate DB connection accessors"`
-	Observability bool `help:"Generate observability-derived files"`
+	Feature       bool
+	Search        bool
+	Storage       bool
+	Cache         bool
+	Notification  bool
+	Mail          bool
+	Queue         bool
+	Events        bool
+	DB            bool
+	Observability bool
 }
 
 // NewCmd returns a generate command with the conventional all-resources default.
@@ -99,8 +100,18 @@ func NewCmd() *Cmd {
 }
 
 // Signature declares the generated command name and help text.
-func (*Cmd) Signature() string {
-	return `name:"generate" help:"Generate application code and derived files"`
+func (c *Cmd) Signature(spec *command.Command) {
+	spec.Define("generate", "Generate application code and derived files")
+	spec.Flag(&c.Feature).Help("Generate feature evaluator managers and named accessors")
+	spec.Flag(&c.Search).Help("Generate search managers and named index accessors")
+	spec.Flag(&c.Storage).Help("Generate storage code")
+	spec.Flag(&c.Cache).Help("Generate cache code")
+	spec.Flag(&c.Notification).Help("Generate notification code")
+	spec.Flag(&c.Mail).Help("Generate mail code")
+	spec.Flag(&c.Queue).Help("Generate queue code")
+	spec.Flag(&c.Events).Help("Generate events code")
+	spec.Flag(&c.DB).Help("Generate DB connection accessors")
+	spec.Flag(&c.Observability).Help("Generate observability-derived files")
 }
 
 // Run regenerates the selected project resources from the project-owned environment snapshot.

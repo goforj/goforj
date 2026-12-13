@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/web"
 	"{{.GoModuleName}}/internal/logger"
@@ -11,7 +12,7 @@ import (
 
 // RouteListCmd lists registered routes.
 type RouteListCmd struct {
-	JSON bool `name:"json" help:"Print route entries as JSON"`
+	JSON bool
 	logger *logger.AppLogger
 	server *Server
 }
@@ -22,8 +23,9 @@ func NewRouteListCmd(logger *logger.AppLogger, server *Server) *RouteListCmd {
 }
 
 // Signature defines CLI metadata for this command.
-func (*RouteListCmd) Signature() string {
-	return `name:"route:list" help:"List HTTP routes"`
+func (c *RouteListCmd) Signature(spec *command.Command) {
+	spec.Define("route:list", "List HTTP routes")
+	spec.Flag(&c.JSON).Help("Print route entries as JSON")
 }
 
 // Run executes the command to list all registered routes.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"goforj.dev/command"
 	"goforj.dev/internal/atlas"
 )
 
@@ -13,9 +14,9 @@ type DoctorCmd struct {
 	probe func(context.Context, string) mcpProbeResult
 }
 
-// Signature returns the Kong metadata for DoctorCmd.
-func (*DoctorCmd) Signature() string {
-	return `name:"atlas:doctor" help:"Report Atlas install health"`
+// Signature defines the command metadata for DoctorCmd.
+func (c *DoctorCmd) Signature(spec *command.Command) {
+	spec.Define("atlas:doctor", "Report Atlas install health")
 }
 
 // Run executes the Atlas install status check.

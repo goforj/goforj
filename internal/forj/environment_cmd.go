@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/envfile"
@@ -13,8 +14,8 @@ import (
 type EnvInitCmd struct{}
 
 // Signature exposes local environment initialization as a source-aware framework command.
-func (*EnvInitCmd) Signature() string {
-	return `name:"env:init" help:"Create .env with fresh local secrets"`
+func (c *EnvInitCmd) Signature(spec *command.Command) {
+	spec.Define("env:init", "Create .env with fresh local secrets")
 }
 
 // Run initializes the local environment without replacing an existing developer file.
@@ -33,13 +34,14 @@ func (*EnvInitCmd) Run() error {
 
 // EnvSetCmd stores one local value through a non-echoed terminal prompt.
 type EnvSetCmd struct {
-	Key        string `arg:"" help:"Environment key to set"`
+	Key        string
 	readSecret func(string) (string, error)
 }
 
 // Signature exposes local value entry without accepting secret material in argv.
-func (*EnvSetCmd) Signature() string {
-	return `name:"env:set" help:"Set a private local environment value"`
+func (c *EnvSetCmd) Signature(spec *command.Command) {
+	spec.Define("env:set", "Set a private local environment value")
+	spec.Arg(&c.Key).Help("Environment key to set")
 }
 
 // NewEnvSetCmd creates the command with terminal-owned hidden input.
@@ -71,8 +73,8 @@ func (c *EnvSetCmd) Run() error {
 type EnvCheckCmd struct{}
 
 // Signature exposes a read-only environment contract check suitable for CI.
-func (*EnvCheckCmd) Signature() string {
-	return `name:"env:check" help:"Check committed environment contracts"`
+func (c *EnvCheckCmd) Signature(spec *command.Command) {
+	spec.Define("env:check", "Check committed environment contracts")
 }
 
 // Run reports success only when synchronization would produce no committed diff.

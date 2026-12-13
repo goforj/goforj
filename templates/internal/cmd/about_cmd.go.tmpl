@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/str/v3"
 
 	"{{.GoModuleName}}/internal/runtime"
@@ -30,16 +31,20 @@ const (
 
 // AboutCmd prints a dense snapshot of the current app environment and configured services.
 type AboutCmd struct {
-	JSON    bool `help:"Print as JSON"`
-	NoColor bool `help:"Disable ANSI colors"`
+	JSON    bool
+	NoColor bool
 
 	service *runtime.AboutService
 }
 
 // Signature defines CLI metadata for this command.
-func (*AboutCmd) Signature() string {
-	return `name:"about" help:"Show environment and configured services for this app" goforj:"preboot"`
+func (c *AboutCmd) Signature(spec *command.Command) {
+	spec.Define("about", "Show environment and configured services for this app")
+	spec.Flag(&c.JSON).Help("Print as JSON")
+	spec.Flag(&c.NoColor).Help("Disable ANSI colors")
 }
+// Preboot marks a command that can run before services are wired.
+func (*AboutCmd) Preboot() {}
 
 // NewAboutCmd creates a new AboutCmd.
 func NewAboutCmd() *AboutCmd {

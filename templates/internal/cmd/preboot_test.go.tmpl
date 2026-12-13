@@ -1,17 +1,26 @@
 package cmd
 
-import "testing"
+import (
+	"testing"
+
+	"goforj.dev/command"
+)
 
 type prebootHelpRoot struct {
-	Example prebootHelpCommand `cmd:""`
+	Example prebootHelpCommand
 }
 
 type prebootHelpCommand struct{}
 
-func (*prebootHelpCommand) Signature() string {
-	return `name:"example" help:"Example command" goforj:"preboot"`
+// Signature provides a minimal preboot fixture.
+func (*prebootHelpCommand) Signature(spec *command.Command) {
+	spec.Define("example", "Example command")
 }
 
+// Preboot permits this fixture before startup.
+func (*prebootHelpCommand) Preboot() {}
+
+// Run lets the fixture pass handler validation without starting services.
 func (*prebootHelpCommand) Run() error {
 	return nil
 }
@@ -50,3 +59,6 @@ func TestCommandHelpRequestedAllowsPositionalArgs(t *testing.T) {
 		})
 	}
 }
+
+// CommandList exposes the fixture for preboot dispatch.
+func (r *prebootHelpRoot) CommandList() []command.Signature { return []command.Signature{&r.Example} }

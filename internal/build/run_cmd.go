@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"goforj.dev/command"
 	"goforj.dev/internal/apiindex"
 	"goforj.dev/internal/logger"
 	"golang.org/x/term"
@@ -21,13 +22,13 @@ import (
 // RunCmd runs a generated app from source after framework generation steps complete.
 type RunCmd struct {
 	pipeline Pipeline
-	Timings  bool `help:"Print per-step timings for generate, API indexing, compilation, and app start"`
+	Timings  bool
 	// APIIndexStrict fails before app start when API indexing reports warnings or errors.
-	APIIndexStrict    bool     `name:"api-index-strict" help:"Fail when API indexing reports warnings or errors"`
-	Root              string   `help:"Project root to run" default:"."`
-	Args              []string `arg:"" optional:"" passthrough:"" help:"Arguments passed through to the compiled app"`
-	Env               []string `kong:"-"`
-	PreserveTTY       bool     `kong:"-"`
+	APIIndexStrict    bool
+	Root              string
+	Args              []string
+	Env               []string
+	PreserveTTY       bool
 	waitCh            chan error
 	process           *os.Process
 	outputGate        *firstOutputGate
@@ -41,9 +42,13 @@ func NewRunCmd(logger *logger.AppLogger, apiIndex apiindex.Preparer) *RunCmd {
 	}
 }
 
-// Signature returns CLI metadata for the compiled app command.
-func (*RunCmd) Signature() string {
-	return `name:"run" help:"Run generate, API indexing, then compile and start the app"`
+// Signature defines CLI metadata for the compiled app command.
+func (c *RunCmd) Signature(spec *command.Command) {
+	spec.Define("run", "Run generate, API indexing, then compile and start the app")
+	spec.Flag(&c.Timings).Help("Print per-step timings for generate, API indexing, compilation, and app start")
+	spec.Flag(&c.APIIndexStrict).Help("Fail when API indexing reports warnings or errors")
+	spec.Flag(&c.Root).Help("Project root to run").Default(".")
+	spec.Arg(&c.Args).Passthrough().Help("Arguments passed through to the compiled app")
 }
 
 // Run executes generation, API indexing, and the generated app command.

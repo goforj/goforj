@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/project"
 )
 
 func TestSortedKeysReturnsAlphabeticalNamespaces(t *testing.T) {
-	sections := map[string][]*kong.Node{
+	sections := map[string][]*command.Help{
 		"make":      nil,
 		"migrate":   nil,
 		"app":       nil,
@@ -31,66 +31,66 @@ func TestSortedKeysReturnsAlphabeticalNamespaces(t *testing.T) {
 func TestCommandVisibleInHelp(t *testing.T) {
 	tests := []struct {
 		name           string
-		node           *kong.Node
+		node           *command.Help
 		maintainerMode bool
 		want           bool
 	}{
 		{
 			name: "regular command visible",
-			node: &kong.Node{
-				Type: kong.CommandNode,
-				Name: "build:api-index",
-				Tag:  &kong.Tag{Hidden: false},
+			node: &command.Help{
+
+				Name:   "build:api-index",
+				Hidden: false,
 			},
 			maintainerMode: false,
 			want:           true,
 		},
 		{
 			name: "hidden test command invisible by default",
-			node: &kong.Node{
-				Type: kong.CommandNode,
-				Name: "test:integration",
-				Tag:  &kong.Tag{Hidden: true},
+			node: &command.Help{
+
+				Name:   "test:integration",
+				Hidden: true,
 			},
 			maintainerMode: false,
 			want:           false,
 		},
 		{
 			name: "hidden test command visible in maintainer mode",
-			node: &kong.Node{
-				Type: kong.CommandNode,
-				Name: "test:integration",
-				Tag:  &kong.Tag{Hidden: true},
+			node: &command.Help{
+
+				Name:   "test:integration",
+				Hidden: true,
 			},
 			maintainerMode: true,
 			want:           true,
 		},
 		{
 			name: "hidden scenario command visible in maintainer mode",
-			node: &kong.Node{
-				Type: kong.CommandNode,
-				Name: "scenario:generate",
-				Tag:  &kong.Tag{Hidden: true},
+			node: &command.Help{
+
+				Name:   "scenario:generate",
+				Hidden: true,
 			},
 			maintainerMode: true,
 			want:           true,
 		},
 		{
 			name: "hidden scenario command invisible by default",
-			node: &kong.Node{
-				Type: kong.CommandNode,
-				Name: "scenario:test",
-				Tag:  &kong.Tag{Hidden: true},
+			node: &command.Help{
+
+				Name:   "scenario:test",
+				Hidden: true,
 			},
 			maintainerMode: false,
 			want:           false,
 		},
 		{
 			name: "other hidden command remains hidden in maintainer mode",
-			node: &kong.Node{
-				Type: kong.CommandNode,
-				Name: "build:binary",
-				Tag:  &kong.Tag{Hidden: true},
+			node: &command.Help{
+
+				Name:   "build:binary",
+				Hidden: true,
 			},
 			maintainerMode: true,
 			want:           false,
@@ -245,45 +245,36 @@ func TestGuidedFormatterRendersSelectedCommandExamplesArgumentsAndFlags(t *testi
 	}
 }
 
-// renderTestHelp exercises real Kong parsing so formatter tests do not depend on handcrafted nodes.
+// renderTestHelp exercises real command parsing so formatter tests do not depend on handcrafted nodes.
 func renderTestHelp(t *testing.T, format project.HelpFormat, args []string) string {
 	t.Helper()
 	formatKey := string(project.NormalizeHelpFormat(format))
-	parser, err := kong.New(
-		previewCommandSurface(formatKey),
-		previewName(formatKey),
-		previewDescription(formatKey),
-	)
-	if err != nil {
-		t.Fatalf("kong.New() error = %v", err)
+	ctx := previewModel(formatKey)
+	if len(args) > 0 {
+		ctx = findCommandNode(ctx, args[0])
+		if ctx == nil {
+			t.Fatal(args)
+		}
 	}
-	ctx, err := kong.Trace(parser, args)
-	if err != nil {
-		t.Fatalf("kong.Trace(%v) error = %v", args, err)
-	}
-
 	var out bytes.Buffer
 	switch project.NormalizeHelpFormat(format) {
 	case project.HelpFormatGuided:
-		renderGuidedFormatter(&out, kong.HelpOptions{}, ctx)
+		renderGuidedFormatter(&out, ctx)
 	case project.HelpFormatExternalCLI:
-		renderExternalCLIFormatter(&out, kong.HelpOptions{}, ctx)
+		renderExternalCLIFormatter(&out, ctx)
 	default:
-		renderFrameworkFormatter(&out, kong.HelpOptions{}, ctx)
+		renderFrameworkFormatter(&out, ctx)
 	}
 	return out.String()
 }
 
 // TestCommandParseErrorPreservesCauseAndExamples verifies shared preboot error guidance and alias lookup.
 func TestCommandParseErrorPreservesCauseAndExamples(t *testing.T) {
-	parser, err := kong.New(&previewCLI{}, kong.Name("tasks"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	parser := previewModel(formatExternalCLI)
 	cause := errors.New("missing title")
 	for _, test := range []struct {
 		name    string
-		parser  *kong.Kong
+		parser  *command.Help
 		command string
 		cause   error
 		example string
@@ -308,7 +299,7 @@ func TestCommandParseErrorPreservesCauseAndExamples(t *testing.T) {
 			}
 		})
 	}
-	parser.Model.Children[0].Aliases = []string{"new"}
+	parser.Commands[0].Aliases = []string{"new"}
 	if got := CommandParseError(parser, "new", cause); !strings.Contains(got.Error(), `tasks add "Review PR"`) {
 		t.Fatalf("alias lost example: %v", got)
 	}

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/testexec"
@@ -22,10 +23,10 @@ import (
 type InspectOverheadMeasureCmd struct {
 	logger *logger.AppLogger
 
-	Iterations int  `help:"Fixed iterations per benchmark mode" default:"5000"`
-	Rounds     int  `help:"Comparison rounds to run and summarize with medians" default:"5"`
-	Keep       bool `help:"Keep the rendered temp project after completion" short:"k"`
-	Silent     bool `help:"Suppress command progress output" short:"s"`
+	Iterations int
+	Rounds     int
+	Keep       bool
+	Silent     bool
 }
 
 // inspectOverheadBenchResult names benchmark units for one request scenario and inspect mode.
@@ -44,8 +45,13 @@ type inspectOverheadRound struct {
 }
 
 // Signature keeps the measurement command available to maintainers without exposing it in ordinary help.
-func (*InspectOverheadMeasureCmd) Signature() string {
-	return `name:"bench:inspect-overhead" help:"Measure HTTP request overhead with inspects off vs on" hidden:""`
+func (c *InspectOverheadMeasureCmd) Signature(spec *command.Command) {
+	spec.Define("bench:inspect-overhead", "Measure HTTP request overhead with inspects off vs on")
+	spec.Hidden()
+	spec.Flag(&c.Iterations).Help("Fixed iterations per benchmark mode").Default(5000)
+	spec.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(5)
+	spec.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
+	spec.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
 }
 
 // NewInspectOverheadMeasureCmd wires measurement output through the shared application logger.

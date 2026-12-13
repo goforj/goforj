@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 )
 
 // writeDiscoveryFile builds a source fixture without requiring a module download or a compiler.
@@ -42,7 +42,7 @@ func TestSourceDiscoveryTracksRegistration(t *testing.T) {
 	if discoverCommands("app").partial {
 		t.Fatal("ignored registrations should not require runtime discovery")
 	}
-	root := &kong.Node{}
+	root := &command.Help{}
 	for _, tc := range []struct{ words, want []string }{
 		{[]string{"audit:"}, []string{"audit:ping"}},
 		{[]string{"ping", "--"}, []string{"--dry-run", "--help", "--preview", "--simulate"}},
@@ -108,12 +108,59 @@ func TestBenchmarkDiscoveryParity(t *testing.T) {
 	c := sourceCatalog{root: root, packages: make(map[string]map[string]*sourceType)}
 	actual := sourceNode(c.sourcePackage("lighthouse/benchmark")["Command"], "")
 	got := benchmarkNode()
-	if actual == nil || actual.Name != got.Name || actual.Help != got.Help || len(actual.Flags) != len(got.Flags) {
+	if actual == nil || actual.Name != got.Name || actual.Summary != got.Summary || len(actual.Flags) != len(got.Flags) {
 		t.Fatal("benchmark metadata changed")
 	}
 	for i, f := range actual.Flags {
 		if f.Name != got.Flags[i].Name || f.Help != got.Flags[i].Help {
 			t.Fatalf("flag %d = %s, want %s", i, got.Flags[i].Name, f.Name)
 		}
+	}
+}
+
+// TestTypedSourceDiscovery checks the commands available before an App has a binary.
+func TestTypedSourceDiscovery(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeSourceApp(t, "app")
+	writeDiscoveryFile(t, "app/root.go", `package app
+
+type RootCmd struct { Commands; Unlisted Export }
+func (r *RootCmd) CommandList() []command.Signature { return r.Commands.CommandList() }
+
+type Commands struct { Export Export; Ignored Ignored; Internal Internal }
+func (c *Commands) CommandList() []command.Signature {
+    return []command.Signature{&c.Export, &c.Internal}
+}
+
+type Internal struct{}
+func (*Internal) Signature(s *command.Command) {
+    s.Define("private", "Internal")
+    s.Hidden()
+}
+
+type Ignored struct{}
+func (*Ignored) Signature(s *command.Command) { s.Define("ignored", "Unused") }
+
+type Export struct { File string; DryRun bool; Token string }
+func (c *Export) Signature(s *command.Command) {
+    s.Define("reports:export", "Export reports")
+    s.Alias("export")
+    s.Group("reports")
+    s.Arg(&c.File).Help("File")
+    s.Flag(&c.DryRun).Name("preview").Short('p').Alias("check")
+    s.Flag(&c.Token).Hidden()
+}
+`)
+	catalog := discoverCommands("app")
+	if catalog.partial || len(catalog.nodes) != 1 {
+		t.Fatalf("unexpected catalog: %+v", catalog)
+	}
+	h := catalog.nodes[0]
+	if h.Name != "reports:export" || h.Group != "reports" || len(h.Args) != 1 || h.Args[0].Help != "File" {
+		t.Fatalf("unexpected help: %+v", h)
+	}
+	got := completions(&command.Help{}, []string{"export", "--"}, true)
+	if !slices.Equal(got, []string{"--check", "--help", "--preview"}) {
+		t.Fatalf("flags: %v", got)
 	}
 }

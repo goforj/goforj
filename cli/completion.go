@@ -7,8 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/alecthomas/kong"
 	"goforj.dev/cli/help"
+	"goforj.dev/command"
 	"goforj.dev/project"
 )
 
@@ -18,7 +18,7 @@ var candidatePattern = regexp.MustCompile("^[a-zA-Z0-9_:-]+$")
 func validCandidate(s string) bool { return candidatePattern.MatchString(s) }
 
 // findCommand matches aliases using the same precedence as the launcher.
-func findCommand(nodes []*kong.Node, name string) *kong.Node {
+func findCommand(nodes []*command.Help, name string) *command.Help {
 	for _, n := range nodes {
 		if name != "" && (n.Name == name || slices.Contains(n.Aliases, name)) {
 			return n
@@ -28,7 +28,7 @@ func findCommand(nodes []*kong.Node, name string) *kong.Node {
 }
 
 // completions treats the last word as a prefix, including an empty word after a space.
-func completions(root *kong.Node, words []string, generated bool) []string {
+func completions(root *command.Help, words []string, generated bool) []string {
 	if len(words) == 0 || slices.Contains(words[:len(words)-1], "--") {
 		return nil
 	}
@@ -45,7 +45,10 @@ func completions(root *kong.Node, words []string, generated bool) []string {
 		args = args[1:]
 	}
 	var candidates []string
-	nodes := slices.Clone(root.Children)
+	nodes := make([]*command.Help, 0, len(root.Commands))
+	for i := range root.Commands {
+		nodes = append(nodes, &root.Commands[i])
+	}
 	if generated && isConventionalSourceApp(app) && (len(args) == 0 || !isNativeCommandName(args[0])) {
 		nodes = append(nodes, discoverCommands(app).nodes...)
 	}
@@ -56,7 +59,7 @@ func completions(root *kong.Node, words []string, generated bool) []string {
 			candidates = append(candidates, "help")
 		}
 		for _, node := range nodes {
-			if node.Hidden || node.Type != kong.CommandNode {
+			if node.Hidden {
 				continue
 			}
 			candidates = append(candidates, node.Name)
@@ -74,12 +77,14 @@ func completions(root *kong.Node, words []string, generated bool) []string {
 	if strings.HasPrefix(prefix, "-") || current != root {
 		candidates = append(candidates, "--help", "-h")
 		for _, flag := range current.Flags {
-			if flag.Hidden {
+			if flag.Hidden || (flag.Name == "version" && current != root) {
 				continue
 			}
 			candidates = append(candidates, "--"+flag.Name)
 			for _, alias := range flag.Aliases {
-				if alias != "" {
+				if len([]rune(alias)) == 1 {
+					candidates = append(candidates, "-"+alias)
+				} else if alias != "" {
 					candidates = append(candidates, "--"+alias)
 				}
 			}
@@ -141,9 +146,9 @@ func printSourceHelp(args []string) bool {
 	if scoped {
 		prefix += " " + app
 	}
-	node.Detail = strings.ReplaceAll(node.Detail, "  forj ", "  "+prefix+" ")
+	node.Description = strings.ReplaceAll(node.Description, "  forj ", "  "+prefix+" ")
 	if os.Args[0] != "forj" {
-		node.Detail = strings.ReplaceAll(node.Detail, "  "+os.Args[0]+" ", "  "+prefix+" ")
+		node.Description = strings.ReplaceAll(node.Description, "  "+os.Args[0]+" ", "  "+prefix+" ")
 	}
 	help.PrintCommandHelp(os.Stdout, node)
 	return true

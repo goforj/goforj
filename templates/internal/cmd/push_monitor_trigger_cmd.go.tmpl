@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"goforj.dev/command"
 	{{- if and .Components.DemoApp .Components.HasDatabase .Components.Jobs }}
 	"context"
 	"fmt"
@@ -24,8 +25,8 @@ type PushMonitorTriggerCmd struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (*PushMonitorTriggerCmd) Signature() string {
-	return `name:"monitor:push-test-trigger" help:"Emit a synthetic heartbeat for the push monitor"`
+func (c *PushMonitorTriggerCmd) Signature(spec *command.Command) {
+	spec.Define("monitor:push-test-trigger", "Emit a synthetic heartbeat for the push monitor")
 }
 
 // NewPushMonitorTriggerCmd creates a new PushMonitorTriggerCmd.

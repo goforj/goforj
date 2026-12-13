@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/internal/resourceenv"
 	"goforj.dev/project"
@@ -95,7 +96,7 @@ type ProjectDescribeServiceEndpoint struct {
 
 // ProjectDescribeCmd emits the static project descriptor for a machine consumer.
 type ProjectDescribeCmd struct {
-	JSON bool `name:"json" help:"Print the versioned JSON project descriptor"`
+	JSON bool
 
 	stdout     io.Writer
 	root       string
@@ -105,8 +106,9 @@ type ProjectDescribeCmd struct {
 }
 
 // Signature declares the machine-oriented project descriptor command.
-func (*ProjectDescribeCmd) Signature() string {
-	return `name:"project:describe" help:"Describe static project topology as JSON"`
+func (c *ProjectDescribeCmd) Signature(spec *command.Command) {
+	spec.Define("project:describe", "Describe static project topology as JSON")
+	spec.Flag(&c.JSON).Help("Print the versioned JSON project descriptor")
 }
 
 // Run emits exactly one descriptor, resolves project-owned topology in memory, and never starts generated code.
