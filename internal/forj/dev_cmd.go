@@ -1481,9 +1481,10 @@ func (c *DevCmd) runWatchersLoop(session *devWatchSession) error {
 	setupContext, cancelSetup := devWatchStopContext(session.stopCh)
 	defer cancelSetup()
 
-	var optionalFailures <-chan error
-	if session.initial != nil {
-		optionalFailures = session.initial.services.failures
+	initial := session.initial
+	var composeDone <-chan struct{}
+	if initial != nil {
+		composeDone = initial.services.done
 	}
 	var activeTransaction *activeDevLifecycleTransaction
 watcherLoop:
@@ -1577,8 +1578,11 @@ watcherLoop:
 
 		for {
 			select {
-			case err := <-optionalFailures:
-				fmt.Fprintf(session.errWriter, "Optional services failed to start. %v\n", err)
+			case <-composeDone:
+				composeDone = nil
+				if err := initial.services.err; err != nil {
+					fmt.Fprintf(session.errWriter, "Background services failed to start. %v\n", err)
+				}
 			case <-session.stopCh:
 				setDevTransition(session.outWriter, "dev:shutdown", "Shutting down")
 				_, _ = fmt.Fprintln(session.outWriter, buildDevWatcherStopSeparatorLine())

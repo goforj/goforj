@@ -21,6 +21,8 @@ func optionalServiceFixture(t *testing.T, script string) *project.Config {
 	config.Render.Components = components
 	config.Dev.Pre = append([]project.DevTask{{Name: "Run Docker Compose", Cmd: "docker-compose up -d"}}, config.Dev.Pre...)
 	t.Setenv("COMPOSE_PROFILES", "mailpit,victoriametrics,grafana,mysql")
+	t.Setenv("DB_DRIVER", "mysql")
+	t.Setenv("DB_DATABASE", "test")
 	for _, key := range []string{"COMPOSE_FILE", "COMPOSE_ENV_FILES", "COMPOSE_DISABLE_ENV_FILE", "COMPOSE_REMOVE_ORPHANS"} {
 		t.Setenv(key, "")
 	}
@@ -37,9 +39,14 @@ func optionalServiceFixture(t *testing.T, script string) *project.Config {
 // TestOptionalComposeStartup proves a blocked Loki cannot hold the app ready stamp or outlive dev.
 func TestOptionalComposeStartup(t *testing.T) {
 	config := optionalServiceFixture(t, `
-case "$COMPOSE_PROFILES" in
- mysql) touch mysql; echo "mysql Started" ;;
- mailpit,victoriametrics,grafana) test -f mysql; echo $$ > loki; exec sleep 30 ;;
+test "$COMPOSE_PROFILES" = mailpit,victoriametrics,grafana,mysql
+case "$1" in
+ up) echo up >> calls; echo $$ > loki; exec sleep 30 ;;
+ ps) test "$*" = "ps --status running -q mysql"
+     test -f loki || exit 0
+     if [ ! -f creating ]; then touch creating; exit 0; fi
+     touch running; echo db-container ;;
+ exec) test -f running; echo exec >> calls; cat >/dev/null ;;
  *) exit 1 ;;
 esac`)
 	tools := filepath.SplitList(os.Getenv("PATH"))[0]
@@ -58,83 +65,92 @@ esac`)
 		t.Fatalf("startup built=%v err=%v", built, err)
 	}
 	plain := stripANSI(output.String())
-	if strings.Count(plain, "┏ Run Docker Compose") != 1 || !strings.Contains(plain, "┃  ↗ 8 services starting in the background\n┗ ✔ Done") {
+	if strings.Count(plain, "┏ Run Docker Compose") != 1 || !strings.Contains(plain, "┗ ↗ 9 services starting in the background") {
 		t.Fatalf("missing or repeated background service summary: %q", output.String())
 	}
 	if _, err := os.Stat("bin/.app.ready"); err != nil {
 		t.Fatal(err)
 	}
-	var pid int
-	for {
-		data, _ := os.ReadFile("loki")
-		pid, _ = strconv.Atoi(strings.TrimSpace(string(data)))
-		if pid > 0 {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal("optional startup was not scheduled")
-		case <-services.done:
-			t.Fatal("optional startup exited early")
-		case <-time.After(10 * time.Millisecond):
-		}
+	if err := prep.prepare(io.Discard, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile("calls"); err != nil || string(got) != "up\nexec\n" {
+		t.Fatalf("Compose commands %q, err=%v", got, err)
+	}
+	data, err := os.ReadFile("loki")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || !isProcessRunning(pid) {
+		t.Fatal("Compose did not remain in flight during database setup")
 	}
 	cancel()
 	services.stop()
 	if isProcessRunning(pid) {
 		t.Fatal("Compose process survived shutdown")
 	}
-	if len(services.failures) != 0 {
+	if services.err != nil {
 		t.Fatal("cancellation reported as a service failure")
 	}
 }
 
-// TestComposeFailurePolicy keeps required failures fatal and optional diagnostics available to the watcher.
+// TestComposeFailurePolicy lets a running database survive an unrelated service failure.
 func TestComposeFailurePolicy(t *testing.T) {
 	config := optionalServiceFixture(t, `
-if [ "$COMPOSE_PROFILES" = mysql ]; then exit "$MYSQL_EXIT"; fi
-echo "loki failed" >&2
+if [ "$1" = ps ]; then
+ if [ -f started ] && [ "$DB_RUNNING" = yes ]; then echo db-container; fi
+ exit 0
+fi
+touch started
+echo "port in use" >&2
 exit 1`)
-	for _, code := range []string{"1", "0"} {
-		t.Setenv("MYSQL_EXIT", code)
-		var services devOptionalServices
+	for _, running := range []string{"yes", "no"} {
+		t.Setenv("DB_RUNNING", running)
+		var services devBackgroundServices
 		defer services.stop()
-		var output strings.Builder
-		err := services.run(t.Context(), config.Render.Components, config.Dev.Pre[:1], &output, nil)
-		if code == "1" {
-			if err == nil || services.done != nil || strings.Contains(output.String(), "background") {
-				t.Fatalf("failed MySQL allowed startup: %v", err)
-			}
-			continue
-		}
-		if err != nil {
+		if err := services.run(t.Context(), config, config.Dev.Pre[:1], io.Discard, nil); err != nil {
 			t.Fatal(err)
 		}
 		select {
-		case err := <-services.failures:
-			if !strings.Contains(err.Error(), "loki failed") {
-				t.Fatal(err)
-			}
+		case <-services.done:
 		case <-time.After(5 * time.Second):
-			t.Fatal("missing optional failure")
+			t.Fatal("missing Compose completion")
+		}
+		if services.err == nil || !strings.Contains(services.err.Error(), "port in use") {
+			t.Fatalf("lost Compose failure: %v", services.err)
+		}
+		if err := services.waitForDatabase(t.Context(), "mysql"); (err == nil) != (running == "yes") || (err != nil && err != services.err) {
+			t.Fatalf("running=%s, err=%v", running, err)
 		}
 	}
 }
 
 // TestComposeGroupSelection prevents custom Compose models from inheriting generated dependency assumptions.
 func TestComposeGroupSelection(t *testing.T) {
-	config := optionalServiceFixture(t, "exit 0")
+	config := optionalServiceFixture(t, `if [ -f existing ]; then echo old-container; fi`)
 	check := func(profiles, wantRequired, wantOptional string) {
 		t.Helper()
 		t.Setenv("COMPOSE_PROFILES", profiles)
-		required, optional := devComposeGroups(config.Render.Components)
+		required, optional := devComposeGroups(t.Context(), config)
 		if required != wantRequired || optional != wantOptional {
 			t.Fatalf("%s selected %q and %q", profiles, required, optional)
 		}
 	}
 	check("redis,mysql,grafana", "redis,mysql", "grafana")
 	check("mailpit", "", "mailpit")
-	check("mysql", "", "")
+	check("mysql", "", "mysql")
+	check("mysql,grafana", "", "mysql,grafana")
+	if err := os.WriteFile("existing", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("mysql,grafana", "mysql", "grafana")
+	if err := os.Remove("existing"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DB_DRIVER", "sqlite")
+	check("mysql,grafana", "mysql", "grafana")
+	t.Setenv("DB_DRIVER", "mysql")
 	check("*,grafana", "", "")
 	check("stale,mailpit", "", "")
 	check("postgres,mailpit", "", "")
@@ -173,13 +189,13 @@ func TestComposeBeforeGenerator(t *testing.T) {
 // TestOptionalComposeMessage keeps single-service and unavailable counts readable.
 func TestOptionalComposeMessage(t *testing.T) {
 	optionalServiceFixture(t, "exit 0")
-	if got := stripANSI(optionalComposeMessage("mailpit")); got != "↗ 1 service starting in the background" {
+	if got := stripANSI(backgroundComposeMessage("mailpit")); got != "↗ 1 service starting in the background" {
 		t.Fatal(got)
 	}
 	if err := os.Remove("docker-compose.yml"); err != nil {
 		t.Fatal(err)
 	}
-	if got := stripANSI(optionalComposeMessage("mailpit")); got != "↗ Services starting in the background" {
+	if got := stripANSI(backgroundComposeMessage("mailpit")); got != "↗ Services starting in the background" {
 		t.Fatal(got)
 	}
 }
@@ -188,13 +204,49 @@ func TestOptionalComposeMessage(t *testing.T) {
 func TestBackgroundOnlyComposeBlock(t *testing.T) {
 	config := optionalServiceFixture(t, "exit 0")
 	t.Setenv("COMPOSE_PROFILES", "mailpit")
-	var services devOptionalServices
+	var services devBackgroundServices
 	defer services.stop()
 	var out strings.Builder
-	if err := services.run(t.Context(), config.Render.Components, config.Dev.Pre[:1], &out, nil); err != nil {
+	if err := services.run(t.Context(), config, config.Dev.Pre[:1], &out, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := stripANSI(out.String()); got != "┏ Run Docker Compose\n┗ ↗ 1 service starting in the background\n\n" {
 		t.Fatalf("unexpected Compose block %q", got)
+	}
+}
+
+// TestDatabaseContainerGate avoids extra Docker calls once startup completes or the session is canceled.
+func TestDatabaseContainerGate(t *testing.T) {
+	optionalServiceFixture(t, "touch probed")
+	services := devBackgroundServices{profiles: "postgres", done: make(chan struct{})}
+	if err := services.waitForDatabase(t.Context(), "mysql"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := services.waitForDatabase(ctx, "postgres"); err != context.Canceled {
+		t.Fatalf("canceled wait: %v", err)
+	}
+	close(services.done)
+	if err := services.waitForDatabase(t.Context(), "postgres"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("probed"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected Docker probe: %v", err)
+	}
+}
+
+// TestUnprobedServiceFailure keeps the original startup barrier for services without readiness checks.
+func TestUnprobedServiceFailure(t *testing.T) {
+	config := optionalServiceFixture(t, `echo "$COMPOSE_PROFILES" > selected; exit 1`)
+	t.Setenv("COMPOSE_PROFILES", "redis,mysql,grafana")
+	var services devBackgroundServices
+	defer services.stop()
+	err := services.run(t.Context(), config, config.Dev.Pre[:1], io.Discard, nil)
+	if err == nil || services.done != nil {
+		t.Fatalf("required service failure ignored: %v", err)
+	}
+	if got, err := os.ReadFile("selected"); err != nil || strings.TrimSpace(string(got)) != "redis,mysql" {
+		t.Fatalf("foreground group %q, err=%v", got, err)
 	}
 }
