@@ -97,7 +97,7 @@ func (j *MonitorCheckJob) queueWithPayload(ctx context.Context, payload CheckMon
 	if uniqueTTL > 0 {
 		job = job.UniqueFor(uniqueTTL)
 	}
-	err := j.queues.Enqueue(ctx, job)
+	_, err := j.queues.Dispatch(ctx, job)
 	if errors.Is(err, queue.ErrDuplicate) {
 		return nil
 	}
