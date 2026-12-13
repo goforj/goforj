@@ -43,7 +43,7 @@ Existing calls still work. These library updates require no environment changes,
 
 - In isolated tests, replace `cache.NewCache(cache.NewMemoryStore(ctx))` with `cache.NewMemory()`. Keep the configured manager in application services.
 - For fixed flag definitions, use `feature.NewMemory(ctx, flags)`. Keep the generated evaluator for file refresh and named resources.
-- Wrap an existing handle with `products := search.Typed[Product](manager.Catalog())`. Call `products.UpsertAndWait(ctx, id, product)` when the next query must see the write. Keep separate receipts for asynchronous work. The manager still closes the index.
+- For a blog with a `posts` index, wrap the existing handle with `posts := search.Typed[Post](manager.Posts())`. Call `posts.UpsertAndWait(ctx, id, post)` when the next query must see the write. Keep separate receipts for asynchronous work. The manager still closes the index.
 
 See the generated guides under `internal/resources/caches`, `internal/resources/features` and `internal/resources/searches` for examples.
 

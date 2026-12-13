@@ -234,9 +234,9 @@ Pass the configured cache from `manager.Default()` to your service. In a unit te
 c := cache.NewMemory()
 loads := 0
 for range 2 {
-    _, err := c.Remember(ctx, "photo:42", time.Minute, func() (string, error) {
+    _, err := c.Remember(ctx, "post:42", time.Minute, func() (string, error) {
         loads++
-        return "Sunrise", nil
+        return "First post", nil
     })
     if err != nil {
         t.Fatal(err)

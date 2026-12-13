@@ -26,14 +26,14 @@ For a unit test that needs a fixed set of flags, import `goforj.dev/feature` and
 
 ```go
 flags, err := feature.NewMemory(ctx, map[string]feature.Flag{
-    "photo-grid": feature.Default(false).When("plan", "pro", true),
+    "post-grid": feature.Default(false).When("role", "editor", true),
 })
 if err != nil {
     t.Fatal(err)
 }
-tenant := feature.Target{Key: "acme", Attributes: map[string]any{"plan": "pro"}}
-if !flags.For(tenant).Enabled(ctx, "photo-grid") {
-    t.Fatal("expected the grid for pro tenants")
+editor := feature.Target{Key: "user-42", Attributes: map[string]any{"role": "editor"}}
+if !flags.For(editor).Enabled(ctx, "post-grid") {
+    t.Fatal("expected the grid for editors")
 }
 ```
 

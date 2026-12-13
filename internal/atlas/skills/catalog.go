@@ -581,14 +581,14 @@ Highlight fragments contain untrusted Segment.Text even when Matched is true. Es
 
 If the Project does not declare Search, inspect local CLI generate --help to confirm resource support before proposing component or generated-file changes. Do not guess a minimum version; preserve application-owned standalone package composition when the installed CLI lacks this resource. When adding lexical search to a GoForj Project with confirmed resource support, check the owning App in .goforj.yml. If Search is disabled there, enable it and run forj render from the Project root to install the App schema entrypoint and Wire providers. For a GoForj Project with Search enabled, prefer the generated 'searches.Manager' and purpose-named accessor such as 'Catalog()' over opening a driver in application services. Declare the owning App's schema in 'SearchDefinitions()' under 'app/search.go' or 'app/<name>/search.go'; environment settings choose backend/path/endpoint/auth. Run 'forj generate --search' after named resource declarations. Empty App definitions are inert. Copy the complete tools/search-provision/main.go example from the generated internal/resources/searches/README.md. Run 'go run ./tools/search-provision' from the Project root before starting an App that owns an unprovisioned index. For a named App, use its SearchDefinitions and ProvisionForApp with the App's environment prefix, as shown in that README. Keep bootstrap code outside the generated cmd/<app>/main.go, which forj render refreshes. Startup validates schemas and rejects drift. Keep rebuilds application-owned and stop the single Bleve owner before provisioning its path.
 
-The generated inject_managers.go constructs *searches.Manager from the owning App's SearchDefinitions() and owns backend cleanup. Register your application constructor in app/wire/inject_services_app.go (or app/<name>/wire/inject_services_app.go for a named App). Wire supplies the existing manager. For a declared Catalog index, select it once:
+The generated inject_managers.go constructs *searches.Manager from the owning App's SearchDefinitions() and owns backend cleanup. Register your application constructor in app/wire/inject_services_app.go (or app/<name>/wire/inject_services_app.go for a named App). Wire supplies the existing manager. For a blog with a declared posts index, select it once:
 
-    // NewService borrows the App-managed catalog index.
+    // NewService borrows the App-managed posts index.
     func NewService(searches *searches.Manager) *Service {
-        return &Service{index: searches.Catalog()}
+        return &Service{index: searches.Posts()}
     }
 
-With Search v0.3.0 or later, bind the document type with products := search.Typed[Product](s.index). Use products.UpsertAndWait(ctx, id, product) when the next query must see the write. Use products.Where("category", category).Search(ctx, text) for a filterable category. Keep separate receipts when the caller controls visibility checks.
+With Search v0.3.0 or later, bind the document type with posts := search.Typed[Post](s.index). Use posts.UpsertAndWait(ctx, id, post) when the next query must see the write. Use posts.Search(ctx, "first") to find matching posts. Keep separate receipts when the caller controls visibility checks.
 
 Do not edit generated inject_managers.go, open another manager in the service, or pass the App into the service to reach Searches(). App.Searches() is for callers that already own the App, not the service injection path. Keep explicit provisioning in the standalone bootstrap and closing in framework cleanup. Bleve persistent indexes have a single process owner. Inspect supported make commands; do not invent 'make:search' or edit wire_gen.go.
 
