@@ -2,7 +2,7 @@ package project
 
 import "goforj.dev/str/v3"
 
-// HelpFormat identifies the generated Kong help formatter used by an app.
+// HelpFormat identifies the generated help formatter used by an app.
 type HelpFormat string
 
 const (

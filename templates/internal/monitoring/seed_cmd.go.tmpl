@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"goforj.dev/command"
+
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 	"github.com/goforj/null/v6"
 {{- end }}
@@ -33,27 +35,41 @@ type SeedCmd struct {
 	monitorRepo *models.MonitorRepo
 {{- end }}
 
-	Source            string `help:"Seed source (tranco, popular, file path, CSV URL, or comma-separated domains)" default:"tranco"`
-	Profile           string `help:"Seed profile. Overrides source/count defaults when set." enum:"popular,top-1k,1k,top1k,top-10k,10k,top10k" default:"popular"`
-	Count             int    `help:"Number of monitors to seed" default:"10000"`
-	HostLimit         int    `help:"Maximum candidate hosts to resolve and validate before filtering. Defaults to 3x count when unset." default:"0"`
-	Interval          int    `help:"Monitor interval in seconds" default:"60"`
-	Timeout           int    `help:"Monitor timeout in milliseconds" default:"5000"`
-	Tag               string `help:"Optional tag label for seeded monitors" default:"loadtest"`
-	Replace           bool   `help:"Replace existing HTTP monitors that match the resolved seed targets"`
-	CleanupBlocked    bool   `help:"Delete existing blocked adult/gambling HTTP monitors before seeding"`
-	CleanupOnly       bool   `help:"Delete existing blocked adult/gambling HTTP monitors and exit"`
-	Validate          bool   `help:"Validate targets are reachable before insert" default:"true"`
-	ValidateTimeoutMS int `help:"Validation timeout in milliseconds" default:"500"`
-	ValidateWorkers   int    `help:"Concurrent workers for target validation" default:"100"`
-	DryRun            bool   `help:"Preview monitors without writing to the database"`
+	Source            string
+	Profile           string
+	Count             int
+	HostLimit         int
+	Interval          int
+	Timeout           int
+	Tag               string
+	Replace           bool
+	CleanupBlocked    bool
+	CleanupOnly       bool
+	Validate          bool
+	ValidateTimeoutMS int
+	ValidateWorkers   int
+	DryRun            bool
 }
 
 const monitorSeedDefaultCount = 10000
 
-// Signature defines CLI metadata for this command.
-func (*SeedCmd) Signature() string {
-	return `name:"monitor:seed" help:"Seed monitoring targets for load testing"`
+// Define declares CLI metadata for this command.
+func (c *SeedCmd) Define(cmd *command.Command) {
+	cmd.Name("monitor:seed").Summary("Seed monitoring targets for load testing")
+	cmd.Flag(&c.Source).Help("Seed source (tranco, popular, file path, CSV URL, or comma-separated domains)").Default("tranco")
+	cmd.Flag(&c.Profile).Help("Seed profile. Overrides source/count defaults when set.").In("popular", "top-1k", "1k", "top1k", "top-10k", "10k", "top10k").Default("popular")
+	cmd.Flag(&c.Count).Help("Number of monitors to seed").Default(10000)
+	cmd.Flag(&c.HostLimit).Help("Maximum candidate hosts to resolve and validate before filtering. Defaults to 3x count when unset.").Default(0)
+	cmd.Flag(&c.Interval).Help("Monitor interval in seconds").Default(60)
+	cmd.Flag(&c.Timeout).Help("Monitor timeout in milliseconds").Default(5000)
+	cmd.Flag(&c.Tag).Help("Optional tag label for seeded monitors").Default("loadtest")
+	cmd.Flag(&c.Replace).Help("Replace existing HTTP monitors that match the resolved seed targets")
+	cmd.Flag(&c.CleanupBlocked).Help("Delete existing blocked adult/gambling HTTP monitors before seeding")
+	cmd.Flag(&c.CleanupOnly).Help("Delete existing blocked adult/gambling HTTP monitors and exit")
+	cmd.Flag(&c.Validate).Help("Validate targets are reachable before insert").Default(true)
+	cmd.Flag(&c.ValidateTimeoutMS).Help("Validation timeout in milliseconds").Default(500)
+	cmd.Flag(&c.ValidateWorkers).Help("Concurrent workers for target validation").Default(100)
+	cmd.Flag(&c.DryRun).Help("Preview monitors without writing to the database")
 }
 
 // NewSeedCmd creates a new SeedCmd.

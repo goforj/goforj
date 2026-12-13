@@ -21,11 +21,18 @@ func (e commandError) Unwrap() error { return e.cause }
 // CommandError separates a suggested command from the invalid input. An App
 // only needs launcher candidates when its own parser has no suggestion.
 func CommandError(command string, err error, nativeNames string) error {
-	name, ok := strings.CutPrefix(err.Error(), "unexpected argument ")
-	if !ok || strings.ContainsAny(name, "\r\n") {
+	message := err.Error()
+	if strings.ContainsAny(message, "\r\n") {
 		return err
 	}
-	name, suggestion, found := strings.Cut(name, ", did you mean ")
+	text, suggestion, found := strings.Cut(message, ", did you mean ")
+	name, ok := strings.CutPrefix(text, "unexpected argument ")
+	if !ok {
+		if text != fmt.Sprintf("unknown command %q", command) {
+			return err
+		}
+		name = command
+	}
 	if name == "" || name != command || strings.ContainsAny(name, " \t") {
 		return err
 	}

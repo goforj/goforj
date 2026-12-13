@@ -3,11 +3,13 @@ package cmd
 import (
 	_ "embed"
 	"fmt"
+
+	"goforj.dev/command"
 )
 
 // CompletionCmd emits shell configuration only on explicit request.
 type CompletionCmd struct {
-	Shell string `arg:"" enum:"bash,zsh" help:"Shell to configure (bash or zsh)"`
+	Shell string
 }
 
 // Help gives a session-only installation command for each supported shell.
@@ -29,4 +31,11 @@ func (c *CompletionCmd) Run() error {
 	}
 	_, err := fmt.Print(script)
 	return err
+}
+
+// Define limits completion output to the supported shells.
+func (c *CompletionCmd) Define(cmd *command.Command) {
+	cmd.Name("completion").Summary("Generate shell completions for Bash or Zsh")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Shell).In("bash", "zsh").Help("Shell to configure (bash or zsh)")
 }

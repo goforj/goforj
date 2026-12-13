@@ -12,24 +12,24 @@ import (
 	"strings"
 	"text/template"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
-	"goforj.dev/str/v3"
-
 	"goforj.dev/makecmd/internal/maker"
+	"goforj.dev/str/v3"
 )
 
 // JobCmd generates a job type and wires it into the app.
 type JobCmd struct {
-	Name          string `arg:"" help:"Name of the job (e.g. SendInvoice)"`
-	OutputDir     string `short:"d" help:"Directory to write the job file to. Grouped names default to their owning package path." default:"./internal/jobs"`
-	Queue         string `name:"queue" short:"q" help:"Queue name used by the job definition" default:"default"`
-	Remove        bool   `help:"Remove the generated job file and wiring instead of creating it."`
-	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
-	Diff          bool   `help:"Preview creation with source changes without writing files."`
-	Open          bool   `short:"o" help:"Open the generated job in your editor."`
-	NoOpen        bool   `name:"no-open" help:"Do not open the generated job, even when FORJ_MAKE_OPEN would."`
-	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
-	EditorCommand string `name:"editor" env:"FORJ_EDITOR" hidden:""`
+	Name          string
+	OutputDir     string
+	Queue         string
+	Remove        bool
+	DryRun        bool
+	Diff          bool
+	Open          bool
+	NoOpen        bool
+	MakeOpen      string
+	EditorCommand string
 }
 
 // defaultJobOutputDir is the fallback package for ungrouped jobs.
@@ -40,10 +40,23 @@ func NewJobCmd() *JobCmd {
 	return &JobCmd{}
 }
 
-// Signature defines CLI metadata for this command.
-func (*JobCmd) Signature() string {
-	return `name:"make:job" help:"Create a new job" goforj:"preboot"`
+// Define declares CLI metadata for this command.
+func (c *JobCmd) Define(cmd *command.Command) {
+	cmd.Name("make:job").Summary("Create a new job")
+	cmd.Arg(&c.Name).Help("Name of the job (e.g. SendInvoice)")
+	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the job file to. Grouped names default to their owning package path.").Default("./internal/jobs")
+	cmd.Flag(&c.Queue).Short('q').Help("Queue name used by the job definition").Default("default")
+	cmd.Flag(&c.Remove).Help("Remove the generated job file and wiring instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated job in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated job, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
+
+// Preboot marks a command that can run before services are wired.
+func (*JobCmd) Preboot() {}
 
 // Run generates the job file and updates job wiring.
 func (c *JobCmd) Run() error {

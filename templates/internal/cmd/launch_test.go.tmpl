@@ -23,7 +23,7 @@ func TestRunLaunchDefaultsRuntimeApps(t *testing.T) {
 	err := runLaunchForTest(t, nil, LaunchConfig{
 		AppName:     "admin",
 		HasRuntime:  true,
-		RootCommand: &struct{}{},
+		RootCommand: &prebootHelpRoot{},
 		Run: func(args []string) error {
 			got = append([]string(nil), args...)
 			return nil
@@ -46,7 +46,7 @@ func TestRunLaunchPreservesCLIOnlyNoArgLaunches(t *testing.T) {
 	err := runLaunchForTest(t, nil, LaunchConfig{
 		AppName:     "app",
 		HasRuntime:  false,
-		RootCommand: &struct{}{},
+		RootCommand: &prebootHelpRoot{},
 		Run: func(args []string) error {
 			called = true
 			if len(args) != 0 {
@@ -70,7 +70,7 @@ func TestRunLaunchPreservesExplicitArguments(t *testing.T) {
 	err := runLaunchForTest(t, want, LaunchConfig{
 		AppName:     "app",
 		HasRuntime:  true,
-		RootCommand: &struct{}{},
+		RootCommand: &prebootHelpRoot{},
 		Run: func(args []string) error {
 			got = append([]string(nil), args...)
 			return nil
@@ -89,7 +89,7 @@ func TestRunLaunchReturnsAppErrors(t *testing.T) {
 	want := errors.New("run failed")
 	err := runLaunchForTest(t, []string{"about"}, LaunchConfig{
 		AppName:     "app",
-		RootCommand: &struct{}{},
+		RootCommand: &prebootHelpRoot{},
 		Run: func([]string) error {
 			return want
 		},
@@ -104,7 +104,7 @@ func TestRunLaunchStopsAfterPrebootHelp(t *testing.T) {
 	called := false
 	err := runLaunchForTest(t, []string{"--help"}, LaunchConfig{
 		AppName:     "app",
-		RootCommand: &struct{}{},
+		RootCommand: &prebootHelpRoot{},
 		Run: func([]string) error {
 			called = true
 			return nil
@@ -124,7 +124,7 @@ func TestRunLaunchOrdersSetupBeforeTheApp(t *testing.T) {
 	var calls []string
 	err := runLaunch([]string{"about"}, LaunchConfig{
 		AppName:     "app",
-		RootCommand: &struct{}{},
+		RootCommand: &prebootHelpRoot{},
 		Run: func([]string) error {
 			calls = append(calls, "run")
 			return nil
@@ -172,7 +172,7 @@ func TestRunLaunchStopsAfterSetupFailures(t *testing.T) {
 			called := false
 			err := runLaunch([]string{"about"}, LaunchConfig{
 				AppName:     "app",
-				RootCommand: &struct{}{},
+				RootCommand: &prebootHelpRoot{},
 				Run: func([]string) error {
 					called = true
 					return nil

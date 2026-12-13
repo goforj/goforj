@@ -196,10 +196,9 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/konghelp"))
-			for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`, "help."+helpFormatterFunc(format))
-				assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
-			}
+			path := "internal/cmd/preboot.go"
+			assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`, "help."+helpFormatterFunc(format))
+			assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
 			ownerFiles := map[string]string{
 				"internal/konghelp/help.go":   "package konghelp\n\n// Preview is application-customized legacy help.\nfunc Preview(format string) string { return format }\n",
 				"internal/konghelp/custom.go": "package konghelp\n\n// CustomTitle supplies owner-authored help.\nconst CustomTitle = \"Owner help\"\n",
@@ -208,30 +207,28 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 			for path, content := range ownerFiles {
 				writeProjectRendererTestFile(t, filepath.Join(root, path), content)
 			}
-			generated := map[string]string{}
+			var generated string
 			for attempt := range 2 {
 				if err := renderer.Render(input); err != nil {
 					t.Fatal(err)
 				}
-				for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-					source, err := os.ReadFile(filepath.Join(root, path))
-					if err != nil {
-						t.Fatal(err)
-					}
-					if strings.Contains(string(source), "goforj.dev/cli/help") {
-						t.Fatalf("%s still imports framework help", path)
-					}
-					if !strings.Contains(string(source), `help "example.com/shared-help/internal/konghelp"`) {
-						t.Fatalf("%s does not import the local formatter as help", path)
-					}
-					if !strings.Contains(string(source), "help."+helpFormatterFunc(format)) {
-						t.Fatalf("%s lost formatter %s", path, format)
-					}
-					if attempt == 0 {
-						generated[path] = string(source)
-					} else if generated[path] != string(source) {
-						t.Fatalf("rerender changed %s", path)
-					}
+				source, err := os.ReadFile(filepath.Join(root, path))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if strings.Contains(string(source), "goforj.dev/cli/help") {
+					t.Fatalf("%s still imports framework help", path)
+				}
+				if !strings.Contains(string(source), `help "example.com/shared-help/internal/konghelp"`) {
+					t.Fatalf("%s does not import the local formatter as help", path)
+				}
+				if !strings.Contains(string(source), "help."+helpFormatterFunc(format)) {
+					t.Fatalf("%s lost formatter %s", path, format)
+				}
+				if attempt == 0 {
+					generated = string(source)
+				} else if generated != string(source) {
+					t.Fatalf("rerender changed %s", path)
 				}
 				for path, want := range ownerFiles {
 					got, err := os.ReadFile(filepath.Join(root, path))
@@ -252,10 +249,8 @@ func TestRenderUsesSharedHelpPreservesOwnerSources(t *testing.T) {
 			if err := renderer.Render(input); err != nil {
 				t.Fatal(err)
 			}
-			for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-				assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`, "help."+helpFormatterFunc(format))
-				assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
-			}
+			assertProjectRendererFileContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`, "help."+helpFormatterFunc(format))
+			assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"example.com/shared-help/internal/konghelp"`)
 
 		})
 	}
@@ -304,10 +299,9 @@ func TestRenamedLocalKongHelpPreservesAppImports(t *testing.T) {
 		if err := unitProjectRenderer(t).Render(ComponentRenderInput{renderAll: true, root: root}); err != nil {
 			t.Fatal(err)
 		}
-		for _, path := range []string{"app/wire/app.go", "app/worker/wire/app.go", "internal/cmd/preboot.go"} {
-			assertProjectRendererFileContains(t, filepath.Join(root, path), `help "example.com/owner-help/internal/konghelp"`)
-			assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`)
-		}
+		path := "internal/cmd/preboot.go"
+		assertProjectRendererFileContains(t, filepath.Join(root, path), `help "example.com/owner-help/internal/konghelp"`)
+		assertProjectRendererFileNotContains(t, filepath.Join(root, path), `"goforj.dev/cli/help"`)
 		got, err := os.ReadFile(filepath.Join(root, "internal/konghelp/owner_linux.go"))
 		if err != nil || string(got) != source {
 			t.Fatalf("owner source changed: %v", err)
@@ -382,7 +376,7 @@ func TestPrepareTemplateDataScopesLocalCLIHelp(t *testing.T) {
 	if _, err := renderer.prepareTemplateData("internal/logger/logger.go.tmpl", config); err != nil {
 		t.Fatalf("unrelated template inspected local help: %v", err)
 	}
-	for _, tmpl := range []string{"wire/app.go.tmpl", "internal/cmd/preboot.go.tmpl"} {
+	for _, tmpl := range []string{"internal/cmd/preboot.go.tmpl"} {
 		if _, err := renderer.prepareTemplateData(tmpl, config); err == nil || !strings.Contains(err.Error(), "inspect local CLI help") {
 			t.Fatalf("%s ignored broken owner help: %v", tmpl, err)
 		}
@@ -393,7 +387,7 @@ func TestPrepareTemplateDataScopesLocalCLIHelp(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, want := data.(templateRenderConfig).LocalKongHelp, tmpl != "internal/logger/logger.go.tmpl"; got != want {
+		if got, want := data.(templateRenderConfig).LocalKongHelp, tmpl == "internal/cmd/preboot.go.tmpl"; got != want {
 			t.Fatalf("%s: LocalKongHelp=%t, want %t", tmpl, got, want)
 		}
 	}
@@ -406,7 +400,6 @@ func TestHelpImportCanRepairGeneratedSource(t *testing.T) {
 	renderer.workspace = projectRenderWorkspace{root: root}
 	config := &project.Config{GoModuleName: "example.com/repair"}
 	for _, tc := range []struct{ tmpl, dir, pkg string }{
-		{"wire/app.go.tmpl", "app/wire", "wire"},
 		{"internal/cmd/preboot.go.tmpl", "internal/cmd", "cmd"},
 	} {
 		t.Run(tc.pkg, func(t *testing.T) {

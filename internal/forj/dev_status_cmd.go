@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"goforj.dev/command"
 	"goforj.dev/project"
 )
 
@@ -98,8 +99,8 @@ type devStatusBoundedBuffer struct {
 
 // DevStatusCmd reports current development container state for machine consumers.
 type DevStatusCmd struct {
-	JSON          bool `name:"json" help:"Print the versioned JSON status contract"`
-	ResourcesOnly bool `name:"resources-only" help:"Report host-resolved project resources without querying the container runtime"`
+	JSON          bool
+	ResourcesOnly bool
 
 	stdout           io.Writer
 	loadProject      devStatusProjectLoader
@@ -107,9 +108,12 @@ type DevStatusCmd struct {
 	run              devStatusComposeRunner
 }
 
-// Signature declares the hidden machine-oriented development status command.
-func (*DevStatusCmd) Signature() string {
-	return `name:"dev:status" help:"Report development container status as JSON" hidden:""`
+// Define declares the hidden machine-oriented development status command.
+func (c *DevStatusCmd) Define(cmd *command.Command) {
+	cmd.Name("dev:status").Summary("Report development container status as JSON")
+	cmd.Hidden()
+	cmd.Flag(&c.JSON).Help("Print the versioned JSON status contract")
+	cmd.Flag(&c.ResourcesOnly).Help("Report host-resolved project resources without querying the container runtime")
 }
 
 // Run emits exactly one versioned JSON report for a machine consumer.

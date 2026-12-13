@@ -3,14 +3,16 @@ package skills
 import (
 	"fmt"
 	"os"
+
+	"goforj.dev/command"
 )
 
 // ListSkillsCmd lists Atlas skills.
 type ListSkillsCmd struct{}
 
-// Signature returns the Kong metadata for ListSkillsCmd.
-func (*ListSkillsCmd) Signature() string {
-	return `name:"atlas:list-skills" help:"List Atlas skills"`
+// Define declares the command metadata for ListSkillsCmd.
+func (c *ListSkillsCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:list-skills").Summary("List Atlas skills")
 }
 
 // Run prints built-in Atlas skill names.

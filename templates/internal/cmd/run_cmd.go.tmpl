@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"goforj.dev/command"
+
 	"{{.GoModuleName}}/internal/runtime"
 	"{{.GoModuleName}}/internal/logger"
 {{- if .ProjectComponents.Metrics }}
@@ -75,9 +77,10 @@ func NewRunCmd(
 	return c
 }
 
-// Signature defines CLI metadata for this command.
-func (*RunCmd) Signature() string {
-	return `name:"run" aliases:"app" help:"Run enabled app runtimes together"`
+// Define declares CLI metadata for this command.
+func (c *RunCmd) Define(cmd *command.Command) {
+	cmd.Name("run").Summary("Run enabled app runtimes together")
+	cmd.Alias("app")
 }
 
 // Run hosts the configured processes under one cancellation context.

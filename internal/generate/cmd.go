@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/internal/commanddiag"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/envfile"
@@ -81,16 +82,16 @@ type generationRun struct {
 
 // Cmd selects generated resource packages and derived project files.
 type Cmd struct {
-	Feature       bool `help:"Generate feature evaluator managers and named accessors"`
-	Search        bool `help:"Generate search managers and named index accessors"`
-	Storage       bool `help:"Generate storage code"`
-	Cache         bool `help:"Generate cache code"`
-	Notification  bool `help:"Generate notification code"`
-	Mail          bool `help:"Generate mail code"`
-	Queue         bool `help:"Generate queue code"`
-	Events        bool `help:"Generate events code"`
-	DB            bool `help:"Generate DB connection accessors"`
-	Observability bool `help:"Generate observability-derived files"`
+	Feature       bool
+	Search        bool
+	Storage       bool
+	Cache         bool
+	Notification  bool
+	Mail          bool
+	Queue         bool
+	Events        bool
+	DB            bool
+	Observability bool
 }
 
 // NewCmd returns a generate command with the conventional all-resources default.
@@ -98,9 +99,19 @@ func NewCmd() *Cmd {
 	return &Cmd{}
 }
 
-// Signature declares the generated command name and help text.
-func (*Cmd) Signature() string {
-	return `name:"generate" help:"Generate application code and derived files"`
+// Define declares the generated command name and help text.
+func (c *Cmd) Define(cmd *command.Command) {
+	cmd.Name("generate").Summary("Generate application code and derived files")
+	cmd.Flag(&c.Feature).Help("Generate feature evaluator managers and named accessors")
+	cmd.Flag(&c.Search).Help("Generate search managers and named index accessors")
+	cmd.Flag(&c.Storage).Help("Generate storage code")
+	cmd.Flag(&c.Cache).Help("Generate cache code")
+	cmd.Flag(&c.Notification).Help("Generate notification code")
+	cmd.Flag(&c.Mail).Help("Generate mail code")
+	cmd.Flag(&c.Queue).Help("Generate queue code")
+	cmd.Flag(&c.Events).Help("Generate events code")
+	cmd.Flag(&c.DB).Help("Generate DB connection accessors")
+	cmd.Flag(&c.Observability).Help("Generate observability-derived files")
 }
 
 // Run regenerates the selected project resources from the project-owned environment snapshot.

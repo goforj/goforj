@@ -6,10 +6,10 @@ import (
 	"strconv"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
-	"goforj.dev/str/v3"
-
 	"goforj.dev/makecmd/internal/maker"
+	"goforj.dev/str/v3"
 )
 
 const (
@@ -23,13 +23,13 @@ const (
 
 // QueueCmd configures a named queue in the App env file.
 type QueueCmd struct {
-	Name        string `arg:"" optional:"" help:"Queue resource name (e.g. emails)"`
-	Workers     int    `name:"workers" help:"Worker allocation for this queue"`
-	BackendName string `name:"name" help:"Backend queue name. Defaults to the queue resource name."`
-	EnvFile     string `name:"env-file" help:"Env file to update" default:".env"`
-	Remove      bool   `help:"Remove this queue's env keys instead of configuring them."`
-	DryRun      bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
-	Diff        bool   `help:"Preview the proposed queue assignments without printing other env values."`
+	Name        string
+	Workers     int
+	BackendName string
+	EnvFile     string
+	Remove      bool
+	DryRun      bool
+	Diff        bool
 }
 
 // NewQueueCmd creates the make:queue generator command.
@@ -37,10 +37,21 @@ func NewQueueCmd() *QueueCmd {
 	return &QueueCmd{}
 }
 
-// Signature defines CLI metadata for this command.
-func (*QueueCmd) Signature() string {
-	return `name:"make:queue" help:"Create a named queue" goforj:"preboot"`
+// Define declares CLI metadata for this command.
+func (c *QueueCmd) Define(cmd *command.Command) {
+	cmd.Name("make:queue").Summary("Create a named queue")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Optional().Help("Queue resource name (e.g. emails)")
+	cmd.Flag(&c.Workers).Help("Worker allocation for this queue")
+	cmd.Flag(&c.BackendName).Name("name").Help("Backend queue name. Defaults to the queue resource name.")
+	cmd.Flag(&c.EnvFile).Help("Env file to update").Default(".env")
+	cmd.Flag(&c.Remove).Help("Remove this queue's env keys instead of configuring them.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview the proposed queue assignments without printing other env values.")
 }
+
+// Preboot marks a command that can run before services are wired.
+func (*QueueCmd) Preboot() {}
 
 // Help defines extended CLI help for this command.
 func (*QueueCmd) Help() string {

@@ -73,7 +73,8 @@ func TestRenderedIngressResources(t *testing.T) {
 	for _, dir := range []string{"app", "app/admin", "app/billing"} {
 		commands := filepath.Join(dir, "commands.go")
 		source := readRenderedFile(t, root, commands)
-		source = strings.Replace(source, "type Commands struct {", "type Commands struct {\n\tIngressProbe IngressProbe `cmd:\"\"`", 1)
+		source = strings.Replace(source, "type Commands struct {", "type Commands struct {\n\tIngressProbe IngressProbe", 1)
+		source = strings.Replace(source, "return []command.Definition{", "return []command.Definition{&r.IngressProbe,", 1)
 		writeIngressFixture(t, root, commands, source)
 		pkg := strings.SplitN(source[strings.Index(source, "package "):], "\n", 2)[0]
 		writeIngressFixture(t, root, filepath.Join(dir, "ingress_probe.go"), pkg+"\n"+ingressProbeCommand)
@@ -193,6 +194,7 @@ import (
 	"fmt"
 
 	"goforj.dev/cache"
+    "goforj.dev/command"
 
 	"example.com/ingressresources/internal/cmd"
 	"example.com/ingressresources/internal/logger"
@@ -229,7 +231,7 @@ type IngressProbe struct {
 // Expect records the managers supplied by the App under test.
 func (p *IngressProbe) Expect(resources cmd.Resources) { p.want = resources }
 
-// Ran reports whether Kong ran the command.
+// Ran reports whether the parser ran the command.
 func (p *IngressProbe) Ran() bool { return p.ran }
 
 // Check verifies the carrier returned the App's existing manager instances.
@@ -278,8 +280,15 @@ func (p *IngressProbe) CheckCache(store *cache.Cache, ctx context.Context) error
 	return nil
 }
 
+// Define registers the resource probe only in this fixture.
+func (*IngressProbe) Define(cmd *command.Command) {
+    cmd.Name("ingress-probe").Summary("Check App resources")
+}
+
 // Run verifies the App supplied the expected managers and context.
-func (p *IngressProbe) Run(c *cmd.Context, ctx context.Context) error {
+func (p *IngressProbe) Run(ctx context.Context) error {
+    c, ok := ctx.(*cmd.Context)
+    if !ok { return fmt.Errorf("missing command resources") }
 	p.ran = true
 	if c.Done() != ctx.Done() {
 		return fmt.Errorf("command binding changed the cancellation context")

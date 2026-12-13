@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
@@ -285,15 +285,11 @@ func TestProjectDescribeCmdRequiresJSON(t *testing.T) {
 func TestProjectDescribeCommandWiring(t *testing.T) {
 	t.Parallel()
 	root := RootCmd{}
-	parser, err := kong.New(&root)
-	if err != nil {
-		t.Fatalf("kong.New() error = %v", err)
-	}
-	context, err := parser.Parse([]string{"project:describe", "--json"})
+	context, err := commandtest.Parse(t.Context(), []string{"project:describe", "--json"}, root.CommandList()...)
 	if err != nil {
 		t.Fatalf("Parse() error = %v", err)
 	}
-	if context.Command() != "project:describe" || !root.ProjectDescribeCmd.JSON {
-		t.Fatalf("command = %q %#v, want project:describe JSON mode", context.Command(), root.ProjectDescribeCmd)
+	if context != "project:describe" || !root.ProjectDescribeCmd.JSON {
+		t.Fatalf("command = %q %#v, want project:describe JSON mode", context, root.ProjectDescribeCmd)
 	}
 }

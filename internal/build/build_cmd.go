@@ -8,11 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 
-	"goforj.dev/str/v3"
-
+	"goforj.dev/command"
 	"goforj.dev/internal/apiindex"
 	"goforj.dev/internal/compileprofile"
 	"goforj.dev/internal/logger"
+	"goforj.dev/str/v3"
 )
 
 const (
@@ -30,19 +30,19 @@ const (
 type Cmd struct {
 	logger   *logger.AppLogger
 	pipeline Pipeline
-	Timings  bool `help:"Print per-step timings for generate, api index, and go build"`
-	SkipWire bool `help:"Skip running wire before build" hidden:""`
+	Timings  bool
+	SkipWire bool
 	// APIIndexStrict fails the build when API indexing reports warnings or errors.
-	APIIndexStrict bool   `name:"api-index-strict" help:"Fail when API indexing reports warnings or errors"`
-	EnvDefaults    string `help:"Compile unset-only environment defaults as comma-separated KEY=value pairs"`
-	EnvOverrides   string `help:"Compile forced environment overrides as comma-separated KEY=value pairs"`
+	APIIndexStrict bool
+	EnvDefaults    string
+	EnvOverrides   string
 
 	// Profile flags.
-	Profile bool `help:"Profile compile time for this build"`
-	Top     int  `help:"Limit profile results" default:"12"`
+	Profile bool
+	Top     int
 
-	Root            string   `help:"Project root to build" default:"."`
-	Args            []string `arg:"" optional:"" passthrough:"" help:"Arguments passed through to go build"`
+	Root            string
+	Args            []string
 	compileProfile  compileprofile.Report
 	lastBuildStatus string
 	goGetFunc       func([]string) error
@@ -57,9 +57,19 @@ func NewCmd(logger *logger.AppLogger, apiIndex apiindex.Preparer) *Cmd {
 	}
 }
 
-// Signature returns CLI metadata for the complete build pipeline.
-func (*Cmd) Signature() string {
-	return `name:"build" help:"Build an App and all configured frontend assets" group:"build"`
+// Define declares CLI metadata for the complete build pipeline.
+func (c *Cmd) Define(cmd *command.Command) {
+	cmd.Name("build").Summary("Build an App and all configured frontend assets")
+	cmd.Group("build")
+	cmd.Flag(&c.Timings).Help("Print per-step timings for generate, api index, and go build")
+	cmd.Flag(&c.SkipWire).Help("Skip running wire before build").Hidden()
+	cmd.Flag(&c.APIIndexStrict).Help("Fail when API indexing reports warnings or errors")
+	cmd.Flag(&c.EnvDefaults).Help("Compile unset-only environment defaults as comma-separated KEY=value pairs")
+	cmd.Flag(&c.EnvOverrides).Help("Compile forced environment overrides as comma-separated KEY=value pairs")
+	cmd.Flag(&c.Profile).Help("Profile compile time for this build")
+	cmd.Flag(&c.Top).Help("Limit profile results").Default(12)
+	cmd.Flag(&c.Root).Help("Project root to build").Default(".")
+	cmd.Arg(&c.Args).Passthrough().Help("Arguments passed through to go build")
 }
 
 // Run refreshes project source and frontend assets, then publishes API artifacts only after compilation succeeds.

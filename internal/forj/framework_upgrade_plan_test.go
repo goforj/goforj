@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/projectupgrade"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
@@ -344,13 +344,9 @@ func TestFrameworkUpgradeCommandPreservesApp(t *testing.T) {
 		t.Fatal("plan mutated app")
 	}
 	var cli struct {
-		Render RenderCmd `cmd:""`
+		Render RenderCmd
 	}
-	parser, err := kong.New(&cli)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := parser.Parse([]string{"render", "--plan", "--json", "--from-renderer", "old-forj"}); err != nil {
+	if _, err := commandtest.Parse(t.Context(), []string{"render", "--plan", "--json", "--from-renderer", "old-forj"}, &cli.Render); err != nil {
 		t.Fatal(err)
 	}
 	if !cli.Render.Plan || cli.Render.FromRenderer != "old-forj" {

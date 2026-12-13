@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/logger"
 	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
@@ -86,15 +86,7 @@ func TestRenderOnlyOpenAPIChangesOnlyDocumentation(t *testing.T) {
 		t.Fatal(err)
 	}
 	command := RootCmd{RenderCmd: *NewCmd(logger.NewSilentLogger(), unitProjectRenderer(t))}
-	cli, err := kong.New(&command)
-	if err != nil {
-		t.Fatal(err)
-	}
-	context, err := cli.Parse([]string{"render", "--only", "openapi"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := context.Run(); err != nil {
+	if err := commandtest.Execute(t.Context(), []string{"render", "--only", "openapi"}, command.CommandList()...); err != nil {
 		t.Fatal(err)
 	}
 	after := openAPIUpgradeSnapshot(t, root)

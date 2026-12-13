@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"goforj.dev/command"
 	"goforj.dev/queue"
 
 	"{{.GoModuleName}}/internal/logger"
@@ -24,9 +25,9 @@ func NewExampleHelloJobCmd(logger *logger.AppLogger, queues *queues.Manager) *Ex
 	}
 }
 
-// Signature defines CLI metadata for this command.
-func (*ExampleHelloJobCmd) Signature() string {
-	return `name:"queue:hello-test" help:"Example job command"`
+// Define declares CLI metadata for this command.
+func (c *ExampleHelloJobCmd) Define(cmd *command.Command) {
+	cmd.Name("queue:hello-test").Summary("Example job command")
 }
 
 // Run sends ten greetings through the configured queue.

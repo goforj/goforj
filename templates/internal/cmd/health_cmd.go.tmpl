@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"goforj.dev/command"
 	"goforj.dev/env/v3"
 	"goforj.dev/httpclient"
 	"goforj.dev/str/v3"
@@ -25,12 +26,12 @@ const (
 
 // HealthCmd queries a live app health or readiness endpoint without booting local runtime dependencies.
 type HealthCmd struct {
-	URL       string `help:"Base app URL or full probe URL"`
-	Probe     string `help:"Probe to query" enum:"ready,health" default:"ready"`
-	TimeoutMs int    `help:"Request timeout in milliseconds" default:"2000"`
-	JSON      bool   `help:"Print command result as JSON"`
-	NoColor   bool   `help:"Disable ANSI colors"`
-	Fail      bool   `help:"Exit non-zero when probe is not healthy"`
+	URL       string
+	Probe     string
+	TimeoutMs int
+	JSON      bool
+	NoColor   bool
+	Fail      bool
 }
 
 type healthProbeResponse struct {
@@ -46,10 +47,18 @@ type healthProbeCheck struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// Signature defines CLI metadata for this command.
-func (*HealthCmd) Signature() string {
-	return `name:"health" help:"Query a live app readiness or liveness endpoint" goforj:"preboot"`
+// Define declares CLI metadata for this command.
+func (c *HealthCmd) Define(cmd *command.Command) {
+	cmd.Name("health").Summary("Query a live app readiness or liveness endpoint")
+	cmd.Flag(&c.URL).Help("Base app URL or full probe URL")
+	cmd.Flag(&c.Probe).Help("Probe to query").In("ready", "health").Default("ready")
+	cmd.Flag(&c.TimeoutMs).Help("Request timeout in milliseconds").Default(2000)
+	cmd.Flag(&c.JSON).Help("Print command result as JSON")
+	cmd.Flag(&c.NoColor).Help("Disable ANSI colors")
+	cmd.Flag(&c.Fail).Help("Exit non-zero when probe is not healthy")
 }
+// Preboot marks a command that can run before services are wired.
+func (*HealthCmd) Preboot() {}
 
 // NewHealthCmd creates a new HealthCmd.
 func NewHealthCmd() *HealthCmd {

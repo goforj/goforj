@@ -10,24 +10,24 @@ import (
 	"strconv"
 	"strings"
 
-	"goforj.dev/str/v3"
-
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/testexec"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
+	"goforj.dev/str/v3"
 )
 
 // HTTPRuntimeProfileCmd renders a temp app and profiles HTTP runtime benchmark modes.
 type HTTPRuntimeProfileCmd struct {
 	logger *logger.AppLogger
 
-	BenchTime string `help:"Go benchmark benchtime, for example 3s or 50000x" default:"3s"`
-	Modes     string `help:"Comma-separated benchmark modes" default:"baseline,metrics_only,logging_only,inspect_only,full_stack"`
-	Top       int    `help:"Top pprof entries to print per profile" default:"20"`
-	Keep      bool   `help:"Keep the rendered temp project after completion" short:"k"`
-	Silent    bool   `help:"Suppress command progress output" short:"s"`
+	BenchTime string
+	Modes     string
+	Top       int
+	Keep      bool
+	Silent    bool
 }
 
 // httpRuntimeProfileResult keeps benchmark metrics and profile reports paired for one runtime mode.
@@ -49,9 +49,15 @@ type httpRuntimeBenchmarkMetrics struct {
 	allocsPerOp float64
 }
 
-// Signature keeps the profiling command available to maintainers without exposing it in ordinary help.
-func (*HTTPRuntimeProfileCmd) Signature() string {
-	return `name:"bench:http-runtime-profile" help:"Profile HTTP runtime benchmark modes" hidden:""`
+// Define keeps the profiling command available to maintainers without exposing it in ordinary help.
+func (c *HTTPRuntimeProfileCmd) Define(cmd *command.Command) {
+	cmd.Name("bench:http-runtime-profile").Summary("Profile HTTP runtime benchmark modes")
+	cmd.Hidden()
+	cmd.Flag(&c.BenchTime).Help("Go benchmark benchtime, for example 3s or 50000x").Default("3s")
+	cmd.Flag(&c.Modes).Help("Comma-separated benchmark modes").Default("baseline,metrics_only,logging_only,inspect_only,full_stack")
+	cmd.Flag(&c.Top).Help("Top pprof entries to print per profile").Default(20)
+	cmd.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
+	cmd.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
 }
 
 // NewHTTPRuntimeProfileCmd wires profiling output through the shared application logger.

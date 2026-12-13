@@ -3,6 +3,7 @@ package migrations
 import (
 	"context"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/migrate"
 	"{{.GoModuleName}}/internal/logger"
@@ -11,8 +12,8 @@ import (
 
 // MigrateRollbackCmd rolls back applied database migrations for the selected migration stream.
 type MigrateRollbackCmd struct {
-	Step       int    `help:"Number of recent migrations to rollback" default:"1"`
-	Connection string `help:"Database connection name"`
+	Step       int
+	Connection string
 
 	logger *logger.AppLogger
 	db     *database.Connections
@@ -23,9 +24,11 @@ func NewMigrateRollbackCmd(logger *logger.AppLogger, db *database.Connections) *
 	return &MigrateRollbackCmd{Step: 1, logger: logger, db: db}
 }
 
-// Signature defines CLI metadata for this command.
-func (*MigrateRollbackCmd) Signature() string {
-	return `name:"migrate:rollback" help:"Rollback database migration"`
+// Define declares CLI metadata for this command.
+func (c *MigrateRollbackCmd) Define(cmd *command.Command) {
+	cmd.Name("migrate:rollback").Summary("Rollback database migration")
+	cmd.Flag(&c.Step).Help("Number of recent migrations to rollback").Default(1)
+	cmd.Flag(&c.Connection).Help("Database connection name")
 }
 
 // Run executes rollback for one or more app-scoped migration streams.

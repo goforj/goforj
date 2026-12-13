@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/alecthomas/kong"
 	"goforj.dev/console"
+	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/generate"
 	"goforj.dev/project"
 )
@@ -166,11 +166,7 @@ func TestInventoryRedaction(t *testing.T) {
 func TestResourceCommands(t *testing.T) {
 	for _, args := range [][]string{{"resources:list", "--check"}, {"resources:show", "cache", "--json"}} {
 		var root RootCmd
-		parser, err := kong.New(&root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := parser.Parse(args); err != nil {
+		if _, err := commandtest.Parse(t.Context(), args, root.CommandList()...); err != nil {
 			t.Fatal(err)
 		}
 		if !root.ResourcesListCmd.Check && !(root.ResourcesShowCmd.JSON && root.ResourcesShowCmd.Kind == "cache") {

@@ -27,6 +27,7 @@ func TestAtlasResourceApp(t *testing.T) {
 const catalogSearchAppRuntimeCommand = `package cmd
 
 import (
+    "goforj.dev/command"
  "context"
  "fmt"
  "time"
@@ -38,8 +39,10 @@ import (
 // HelloWorldCmd exercises the catalog service constructed by the native App graph.
 type HelloWorldCmd struct { service *catalog.Service }
 
-// Signature preserves the generated command registration.
-func (*HelloWorldCmd) Signature() string { return ` + "`name:\"hello:world\" help:\"Verify catalog App runtime\"`" + ` }
+// Define preserves the generated command registration.
+func (*HelloWorldCmd) Define(cmd *command.Command) {
+    cmd.Name("hello:world").Summary("Check the search runtime")
+}
 
 // NewHelloWorldCmd requires the candidate's catalog provider to participate in App construction.
 func NewHelloWorldCmd(service *catalog.Service) *HelloWorldCmd { return &HelloWorldCmd{service: service} }

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/env/v3"
 	"{{.GoModuleName}}/internal/runtime"
@@ -21,10 +22,12 @@ const maintenanceControlTimeout = 5 * time.Second
 // EnableCmd places the selected App into maintenance mode without booting its dependency graph.
 type EnableCmd struct{}
 
-// Signature defines CLI metadata for the maintenance enable command.
-func (*EnableCmd) Signature() string {
-	return `name:"maintenance:enable" help:"Enable maintenance mode for this App" goforj:"preboot"`
+// Define declares CLI metadata for the maintenance enable command.
+func (c *EnableCmd) Define(cmd *command.Command) {
+	cmd.Name("maintenance:enable").Summary("Enable maintenance mode for this App")
 }
+// Preboot marks a command that can run before services are wired.
+func (*EnableCmd) Preboot() {}
 
 // NewEnableCmd creates a maintenance enable command.
 func NewEnableCmd() *EnableCmd {
@@ -43,10 +46,12 @@ func (*EnableCmd) Run() error {
 // DisableCmd returns the selected App to normal operation without booting its dependency graph.
 type DisableCmd struct{}
 
-// Signature defines CLI metadata for the maintenance disable command.
-func (*DisableCmd) Signature() string {
-	return `name:"maintenance:disable" help:"Disable maintenance mode for this App" goforj:"preboot"`
+// Define declares CLI metadata for the maintenance disable command.
+func (c *DisableCmd) Define(cmd *command.Command) {
+	cmd.Name("maintenance:disable").Summary("Disable maintenance mode for this App")
 }
+// Preboot marks a command that can run before services are wired.
+func (*DisableCmd) Preboot() {}
 
 // NewDisableCmd creates a maintenance disable command.
 func NewDisableCmd() *DisableCmd {

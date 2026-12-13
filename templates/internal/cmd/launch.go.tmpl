@@ -13,7 +13,7 @@ import (
 type LaunchConfig struct {
 	AppName     string
 	HasRuntime  bool
-	RootCommand interface{}
+	RootCommand CommandGroup
 	Run         func([]string) error
 }
 

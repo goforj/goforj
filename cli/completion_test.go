@@ -4,14 +4,19 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/internal/cmd"
 )
 
 // TestCompletionNativeGrammar checks public grammar without a generated Project.
 func TestCompletionNativeGrammar(t *testing.T) {
 	t.Chdir(t.TempDir())
-	parser, err := kong.New(&cmd.RootCmd{}, kong.Vars{"version": "test"})
+	root := &cmd.RootCmd{}
+	a := command.New("goforj")
+	a.Version("test")
+	a.Root(&root.RootCmd)
+	a.Add(root.CommandList()...)
+	model, err := a.Describe()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +32,7 @@ func TestCompletionNativeGrammar(t *testing.T) {
 		{[]string{"hello:world"}, nil},
 		{[]string{"unknown", "--"}, nil},
 	} {
-		if got := completions(parser.Model.Node, tc.words, false); !slices.Equal(got, tc.want) {
+		if got := completions(&model, tc.words, false); !slices.Equal(got, tc.want) {
 			t.Errorf("%q = %q, want %q", tc.words, got, tc.want)
 		}
 	}

@@ -2,13 +2,15 @@ package schedules
 
 import (
 	"context"
+
+	"goforj.dev/command"
 )
 
 // Cmd is a struct that represents a command to start the scheduler.
 type Cmd struct {
 	runtime *Runtime
 {{- if .Components.Metrics }}
-	MetricsPort    string `help:"Port for the dedicated scheduler metrics endpoint" optional:""`
+	MetricsPort    string
 {{- end }}
 }
 
@@ -21,9 +23,13 @@ func NewCmd(
 	}
 }
 
-// Signature defines CLI metadata for this command.
-func (*Cmd) Signature() string {
-	return `name:"schedule:run" aliases:"scheduler" help:"Runs the scheduler indefinitely"`
+// Define declares CLI metadata for this command.
+func (c *Cmd) Define(cmd *command.Command) {
+	cmd.Name("schedule:run").Summary("Runs the scheduler indefinitely")
+	cmd.Alias("scheduler")
+{{- if .Components.Metrics }}
+	cmd.Flag(&c.MetricsPort).Help("Port for the dedicated scheduler metrics endpoint")
+{{- end }}
 }
 
 // Run executes the command to start the scheduler.

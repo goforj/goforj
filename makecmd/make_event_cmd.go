@@ -8,23 +8,23 @@ import (
 	"strings"
 	"text/template"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
-	"goforj.dev/str/v3"
-
 	"goforj.dev/makecmd/internal/maker"
+	"goforj.dev/str/v3"
 )
 
 // EventCmd creates a typed event.
 type EventCmd struct {
-	Name          string `arg:"" help:"Name of the event (e.g. UserRegistered)"`
-	OutputDir     string `short:"d" help:"Directory to write the event file to. Grouped names default to their owning package path." default:"./internal/events"`
-	Remove        bool   `help:"Remove the generated event file instead of creating it."`
-	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
-	Diff          bool   `help:"Preview creation with source changes without writing files."`
-	Open          bool   `short:"o" help:"Open the generated event in your editor."`
-	NoOpen        bool   `name:"no-open" help:"Do not open the generated event, even when FORJ_MAKE_OPEN would."`
-	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
-	EditorCommand string `name:"editor" env:"FORJ_EDITOR" hidden:""`
+	Name          string
+	OutputDir     string
+	Remove        bool
+	DryRun        bool
+	Diff          bool
+	Open          bool
+	NoOpen        bool
+	MakeOpen      string
+	EditorCommand string
 }
 
 // defaultEventOutputDir is the fallback package for ungrouped events.
@@ -35,10 +35,22 @@ func NewEventCmd() *EventCmd {
 	return &EventCmd{}
 }
 
-// Signature defines CLI metadata for this command.
-func (*EventCmd) Signature() string {
-	return `name:"make:event" help:"Create a new event" goforj:"preboot"`
+// Define declares CLI metadata for this command.
+func (c *EventCmd) Define(cmd *command.Command) {
+	cmd.Name("make:event").Summary("Create a new event")
+	cmd.Arg(&c.Name).Help("Name of the event (e.g. UserRegistered)")
+	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the event file to. Grouped names default to their owning package path.").Default("./internal/events")
+	cmd.Flag(&c.Remove).Help("Remove the generated event file instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated event in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated event, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
+
+// Preboot marks a command that can run before services are wired.
+func (*EventCmd) Preboot() {}
 
 // Run executes the event generator.
 func (c *EventCmd) Run() error {

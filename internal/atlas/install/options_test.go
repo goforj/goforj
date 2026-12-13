@@ -3,19 +3,15 @@ package install
 import (
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/internal/commandtest"
 )
 
 // TestUpdateCmdParsesTriStateSurfaces proves omitted, enabled, and disabled selections remain distinguishable at the CLI boundary.
 func TestUpdateCmdParsesTriStateSurfaces(t *testing.T) {
 	var root struct {
-		Update UpdateCmd `cmd:"" name:"atlas:update"`
+		Update UpdateCmd
 	}
-	parser, err := kong.New(&root)
-	if err != nil {
-		t.Fatalf("kong.New(): %v", err)
-	}
-	if _, err := parser.Parse([]string{"atlas:update", "--guidelines=false", "--skills"}); err != nil {
+	if _, err := commandtest.Parse(t.Context(), []string{"atlas:update", "--guidelines=false", "--skills"}, &root.Update); err != nil {
 		t.Fatalf("Parse(): %v", err)
 	}
 	if root.Update.Guidelines == nil || *root.Update.Guidelines {

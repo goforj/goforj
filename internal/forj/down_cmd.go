@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/goforj/execx"
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/logger"
 	"goforj.dev/project"
@@ -15,9 +16,9 @@ type DownCmd struct {
 	logger *logger.AppLogger
 }
 
-// Signature returns the command-line contract used for registration.
-func (*DownCmd) Signature() string {
-	return `name:"down" help:"Bring down development resources"`
+// Define declares the command-line contract used for registration.
+func (c *DownCmd) Define(cmd *command.Command) {
+	cmd.Name("down").Summary("Bring down development resources")
 }
 
 // NewDownCmd constructs the down cmd with its required dependencies.

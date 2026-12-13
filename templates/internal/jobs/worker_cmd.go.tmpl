@@ -2,14 +2,16 @@ package jobs
 
 import (
 	"context"
+
+	"goforj.dev/command"
 )
 
 // WorkerCmd is a struct that represents a command to start the queue workers.
 type WorkerCmd struct {
 	runtime *Runtime
-	Queues  []string `name:"queue" short:"q" help:"Queue name to work; repeat to work multiple queues" optional:""`
+	Queues  []string
 {{- if .ProjectComponents.Metrics }}
-	MetricsPort    string `help:"Port for the dedicated jobs metrics endpoint" optional:""`
+	MetricsPort    string
 {{- end }}
 }
 
@@ -22,9 +24,14 @@ func NewWorkerCmd(
 	}
 }
 
-// Signature defines CLI metadata for this command.
-func (*WorkerCmd) Signature() string {
-	return `name:"queue:work" aliases:"worker" help:"Runs queue workers indefinitely"`
+// Define declares CLI metadata for this command.
+func (c *WorkerCmd) Define(cmd *command.Command) {
+	cmd.Name("queue:work").Summary("Runs queue workers indefinitely")
+	cmd.Alias("worker")
+	cmd.Flag(&c.Queues).Name("queue").Short('q').Help("Queue name to work; repeat to work multiple queues")
+{{- if .ProjectComponents.Metrics }}
+	cmd.Flag(&c.MetricsPort).Help("Port for the dedicated jobs metrics endpoint")
+{{- end }}
 }
 
 // Run executes the command to start the queue worker.

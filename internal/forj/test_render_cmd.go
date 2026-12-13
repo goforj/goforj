@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/testexec"
@@ -18,15 +19,18 @@ type TestRenderCmd struct {
 	logger *logger.AppLogger
 
 	// Silent suppresses shadow-printed commands.
-	Silent bool `help:"Suppress command output" short:"s"`
+	Silent bool
 
 	// Keep preserves the temp directory after completion.
-	Keep bool `help:"Keep the temp directory after completion" short:"k"`
+	Keep bool
 }
 
-// Signature describes the hidden full-render validation command.
-func (*TestRenderCmd) Signature() string {
-	return `name:"test:render" help:"Render full project and run build/tests" hidden:""`
+// Define describes the hidden full-render validation command.
+func (c *TestRenderCmd) Define(cmd *command.Command) {
+	cmd.Name("test:render").Summary("Render full project and run build/tests")
+	cmd.Hidden()
+	cmd.Flag(&c.Silent).Help("Suppress command output").Short('s')
+	cmd.Flag(&c.Keep).Help("Keep the temp directory after completion").Short('k')
 }
 
 // NewTestRenderCmd creates a new TestRenderCmd instance.

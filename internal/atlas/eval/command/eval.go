@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"goforj.dev/command"
 	"goforj.dev/internal/atlas"
 	"goforj.dev/internal/atlas/agents"
 	"goforj.dev/internal/atlas/eval"
@@ -53,22 +54,23 @@ const (
 
 // EvalCmd groups opt-in live-agent evaluation commands.
 type EvalCmd struct {
-	Compare  EvalCompareCmd  `cmd:""`
-	Coverage EvalCoverageCmd `cmd:""`
-	List     EvalListCmd     `cmd:""`
-	Report   EvalReportCmd   `cmd:""`
-	Run      EvalRunCmd      `cmd:""`
-	Suite    EvalSuiteCmd    `cmd:""`
+	Compare  EvalCompareCmd
+	Coverage EvalCoverageCmd
+	List     EvalListCmd
+	Report   EvalReportCmd
+	Run      EvalRunCmd
+	Suite    EvalSuiteCmd
 }
 
 // EvalCoverageCmd reports which framework capabilities have promoted evaluation coverage.
 type EvalCoverageCmd struct {
-	Format string `help:"Output format" enum:"table,markdown,json" default:"table"`
+	Format string
 }
 
-// Signature returns the Kong metadata for EvalCoverageCmd.
-func (*EvalCoverageCmd) Signature() string {
-	return `name:"coverage" help:"Report promoted evaluation coverage and planned gaps"`
+// Define declares the command metadata for EvalCoverageCmd.
+func (c *EvalCoverageCmd) Define(cmd *command.Command) {
+	cmd.Name("coverage").Summary("Report promoted evaluation coverage and planned gaps")
+	cmd.Flag(&c.Format).Help("Output format").In("table", "markdown", "json").Default("table")
 }
 
 // Run prints the versioned Atlas coverage catalog without starting an agent.
@@ -125,50 +127,56 @@ func printEvaluationCoverageMarkdown(writer io.Writer, catalog eval.CoverageCata
 	}
 }
 
-// Signature returns the Kong metadata for EvalCmd.
-func (*EvalCmd) Signature() string {
-	return `name:"atlas:eval" help:"Run opt-in Atlas agent evaluations"`
+// Define declares the command metadata for EvalCmd.
+func (c *EvalCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:eval").Summary("Run opt-in Atlas agent evaluations")
+	cmd.Add(&c.Compare)
+	cmd.Add(&c.Coverage)
+	cmd.Add(&c.List)
+	cmd.Add(&c.Report)
+	cmd.Add(&c.Run)
+	cmd.Add(&c.Suite)
 }
 
 // EvalCompareCmd runs one explicit ordered guidance comparison.
 type EvalCompareCmd struct {
-	Evaluation      string `arg:"" help:"Promoted evaluation ID" default:"add-http-controller"`
-	Model           string `help:"Exact Codex model identity" required:""`
-	ModelProvider   string `name:"model-provider" help:"Codex model provider" default:"openai"`
-	CodexExecutable string `name:"codex" help:"Codex executable or PATH name" default:"codex"`
-	Credential      string `help:"Disposable, revocable Codex auth.json source for this unconfined diagnostic" type:"path" required:""`
-	Artifacts       string `help:"Supervisor-owned artifact directory" type:"path"`
-	ArtifactKey     string `name:"artifact-key" help:"External manifest authentication key; must be outside artifacts" type:"path" required:""`
-	Trials          int    `help:"Independent paired trials" default:"1"`
-	Control         string `help:"First guidance treatment" enum:"none,agents,agents-skills,atlas" default:"none"`
-	Treatment       string `help:"Second guidance treatment" enum:"none,agents,agents-skills,atlas" default:"agents"`
+	Evaluation      string
+	Model           string
+	ModelProvider   string
+	CodexExecutable string
+	Credential      string
+	Artifacts       string
+	ArtifactKey     string
+	Trials          int
+	Control         string
+	Treatment       string
 }
 
 // EvalRunCmd runs one promoted diagnostic treatment without paying for an unused comparison profile.
 type EvalRunCmd struct {
-	Evaluation      string `arg:"" help:"Promoted evaluation ID" default:"add-http-controller"`
-	Guidance        string `help:"Guidance profile" enum:"none,agents,agents-skills,atlas" default:"agents"`
-	Model           string `help:"Exact Codex model identity" required:""`
-	ModelProvider   string `name:"model-provider" help:"Codex model provider" default:"openai"`
-	CodexExecutable string `name:"codex" help:"Codex executable or PATH name" default:"codex"`
-	Credential      string `help:"Disposable, revocable Codex auth.json source for this unconfined diagnostic" type:"path" required:""`
-	Artifacts       string `help:"Supervisor-owned artifact directory" type:"path"`
-	ArtifactKey     string `name:"artifact-key" help:"External manifest authentication key; must be outside artifacts" type:"path" required:""`
-	Trials          int    `help:"Independent trials" default:"1"`
+	Evaluation      string
+	Guidance        string
+	Model           string
+	ModelProvider   string
+	CodexExecutable string
+	Credential      string
+	Artifacts       string
+	ArtifactKey     string
+	Trials          int
 }
 
 // EvalReportCmd authenticates and prints one retained attempt summary.
 type EvalReportCmd struct {
-	Directory   string `arg:"" help:"Retained attempt artifact directory" type:"path"`
-	ArtifactKey string `name:"artifact-key" help:"External manifest authentication key" type:"path" required:""`
+	Directory   string
+	ArtifactKey string
 }
 
 // EvalListCmd lists the promoted evaluation catalog without starting an agent.
 type EvalListCmd struct{}
 
-// Signature returns the Kong metadata for EvalListCmd.
-func (*EvalListCmd) Signature() string {
-	return `name:"list" help:"List promoted Atlas evaluations"`
+// Define declares the command metadata for EvalListCmd.
+func (c *EvalListCmd) Define(cmd *command.Command) {
+	cmd.Name("list").Summary("List promoted Atlas evaluations")
 }
 
 // Run prints stable evaluation IDs with their suite and purpose.
@@ -187,9 +195,18 @@ func (*EvalListCmd) Run() error {
 	return nil
 }
 
-// Signature returns the Kong metadata for EvalRunCmd.
-func (*EvalRunCmd) Signature() string {
-	return `name:"run" help:"Run one promoted diagnostic treatment"`
+// Define declares the command metadata for EvalRunCmd.
+func (c *EvalRunCmd) Define(cmd *command.Command) {
+	cmd.Name("run").Summary("Run one promoted diagnostic treatment")
+	cmd.Arg(&c.Evaluation).Help("Promoted evaluation ID").Default("add-http-controller")
+	cmd.Flag(&c.Guidance).Help("Guidance profile").In("none", "agents", "agents-skills", "atlas").Default("agents")
+	cmd.Flag(&c.Model).Help("Exact Codex model identity").Required()
+	cmd.Flag(&c.ModelProvider).Help("Codex model provider").Default("openai")
+	cmd.Flag(&c.CodexExecutable).Name("codex").Help("Codex executable or PATH name").Default("codex")
+	cmd.Flag(&c.Credential).Help("Disposable, revocable Codex auth.json source for this unconfined diagnostic").Path().Required()
+	cmd.Flag(&c.Artifacts).Help("Supervisor-owned artifact directory").Path()
+	cmd.Flag(&c.ArtifactKey).Help("External manifest authentication key; must be outside artifacts").Path().Required()
+	cmd.Flag(&c.Trials).Help("Independent trials").Default(1)
 }
 
 // Run executes one selected guidance profile through a fresh agent session.
@@ -202,9 +219,11 @@ func (command *EvalRunCmd) Run() (runErr error) {
 	}, command.Evaluation, command.Guidance, command.Trials)
 }
 
-// Signature returns the Kong metadata for EvalReportCmd.
-func (*EvalReportCmd) Signature() string {
-	return `name:"report" help:"Authenticate and print one retained evaluation summary"`
+// Define declares the command metadata for EvalReportCmd.
+func (c *EvalReportCmd) Define(cmd *command.Command) {
+	cmd.Name("report").Summary("Authenticate and print one retained evaluation summary")
+	cmd.Arg(&c.Directory).Help("Retained attempt artifact directory").Path()
+	cmd.Flag(&c.ArtifactKey).Help("External manifest authentication key").Path().Required()
 }
 
 // Run verifies the complete retained attempt before rendering its human summary.
@@ -240,24 +259,37 @@ func escapeEvaluationTerminalText(value string) string {
 
 // EvalSuiteCmd runs every promoted evaluation in one suite with frozen authority and bounded concurrent diagnostics.
 type EvalSuiteCmd struct {
-	Suite           string `arg:"" help:"Promoted evaluation suite" default:"core"`
-	Kind            string `help:"Limit the suite to one measurement kind" enum:"all,scaffold,feature,repair,abstention" default:"all"`
-	Tier            string `help:"Limit the suite to a cumulative capability tier" enum:"all,smoke,core,extended" default:"all"`
-	Model           string `help:"Exact Codex model identity" required:""`
-	ModelProvider   string `name:"model-provider" help:"Codex model provider" default:"openai"`
-	CodexExecutable string `name:"codex" help:"Codex executable or PATH name" default:"codex"`
-	Credential      string `help:"Disposable, revocable Codex auth.json source for this unconfined diagnostic" type:"path" required:""`
-	Artifacts       string `help:"Supervisor-owned artifact directory" type:"path"`
-	ArtifactKey     string `name:"artifact-key" help:"External manifest authentication key; must be outside artifacts" type:"path" required:""`
-	Trials          int    `help:"Independent paired trials per evaluation" default:"1"`
-	Workers         int    `help:"Concurrent diagnostic executions; does not provide security isolation" default:"1"`
-	Control         string `help:"First guidance treatment" enum:"none,agents,agents-skills,atlas" default:"none"`
-	Treatment       string `help:"Second guidance treatment" enum:"none,agents,agents-skills,atlas" default:"agents"`
+	Suite           string
+	Kind            string
+	Tier            string
+	Model           string
+	ModelProvider   string
+	CodexExecutable string
+	Credential      string
+	Artifacts       string
+	ArtifactKey     string
+	Trials          int
+	Workers         int
+	Control         string
+	Treatment       string
 }
 
-// Signature returns the Kong metadata for EvalSuiteCmd.
-func (*EvalSuiteCmd) Signature() string {
-	return `name:"suite" help:"Run every promoted evaluation in a suite"`
+// Define declares the command metadata for EvalSuiteCmd.
+func (c *EvalSuiteCmd) Define(cmd *command.Command) {
+	cmd.Name("suite").Summary("Run every promoted evaluation in a suite")
+	cmd.Arg(&c.Suite).Help("Promoted evaluation suite").Default("core")
+	cmd.Flag(&c.Kind).Help("Limit the suite to one measurement kind").In("all", "scaffold", "feature", "repair", "abstention").Default("all")
+	cmd.Flag(&c.Tier).Help("Limit the suite to a cumulative capability tier").In("all", "smoke", "core", "extended").Default("all")
+	cmd.Flag(&c.Model).Help("Exact Codex model identity").Required()
+	cmd.Flag(&c.ModelProvider).Help("Codex model provider").Default("openai")
+	cmd.Flag(&c.CodexExecutable).Name("codex").Help("Codex executable or PATH name").Default("codex")
+	cmd.Flag(&c.Credential).Help("Disposable, revocable Codex auth.json source for this unconfined diagnostic").Path().Required()
+	cmd.Flag(&c.Artifacts).Help("Supervisor-owned artifact directory").Path()
+	cmd.Flag(&c.ArtifactKey).Help("External manifest authentication key; must be outside artifacts").Path().Required()
+	cmd.Flag(&c.Trials).Help("Independent paired trials per evaluation").Default(1)
+	cmd.Flag(&c.Workers).Help("Concurrent diagnostic executions; does not provide security isolation").Default(1)
+	cmd.Flag(&c.Control).Help("First guidance treatment").In("none", "agents", "agents-skills", "atlas").Default("none")
+	cmd.Flag(&c.Treatment).Help("Second guidance treatment").In("none", "agents", "agents-skills", "atlas").Default("agents")
 }
 
 // Run executes every suite member through one frozen credential, one command-owned immutable base cache, and worker-private writable state.
@@ -366,9 +398,19 @@ type evaluationInvocation struct {
 	PairWorkers     int
 }
 
-// Signature returns the Kong metadata for EvalCompareCmd.
-func (*EvalCompareCmd) Signature() string {
-	return `name:"compare" help:"Compare two guidance profiles"`
+// Define declares the command metadata for EvalCompareCmd.
+func (c *EvalCompareCmd) Define(cmd *command.Command) {
+	cmd.Name("compare").Summary("Compare two guidance profiles")
+	cmd.Arg(&c.Evaluation).Help("Promoted evaluation ID").Default("add-http-controller")
+	cmd.Flag(&c.Model).Help("Exact Codex model identity").Required()
+	cmd.Flag(&c.ModelProvider).Help("Codex model provider").Default("openai")
+	cmd.Flag(&c.CodexExecutable).Name("codex").Help("Codex executable or PATH name").Default("codex")
+	cmd.Flag(&c.Credential).Help("Disposable, revocable Codex auth.json source for this unconfined diagnostic").Path().Required()
+	cmd.Flag(&c.Artifacts).Help("Supervisor-owned artifact directory").Path()
+	cmd.Flag(&c.ArtifactKey).Help("External manifest authentication key; must be outside artifacts").Path().Required()
+	cmd.Flag(&c.Trials).Help("Independent paired trials").Default(1)
+	cmd.Flag(&c.Control).Help("First guidance treatment").In("none", "agents", "agents-skills", "atlas").Default("none")
+	cmd.Flag(&c.Treatment).Help("Second guidance treatment").In("none", "agents", "agents-skills", "atlas").Default("agents")
 }
 
 // Run executes two fresh diagnostic sessions and prints their machine-readable results.

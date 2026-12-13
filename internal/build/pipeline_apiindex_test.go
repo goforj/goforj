@@ -2,7 +2,6 @@ package build
 
 import (
 	"errors"
-	"goforj.dev/internal/testkit"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,10 +9,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/internal/apiindex"
 	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/commandtest"
 	"goforj.dev/internal/logger"
+	"goforj.dev/internal/testkit"
 )
 
 // TestPrepareAssetsWireAndAPIIndexUsesSafeConcurrency verifies assets overlap both Go phases while API indexing waits for Wire.
@@ -427,11 +428,7 @@ func TestBuildAndRunCommandsExposeAPIIndexStrictFlag(t *testing.T) {
 	appLogger := logger.NewSilentLogger()
 	runner := apiindex.NewRunner(ActiveApp)
 	buildCommand := NewCmd(appLogger, runner)
-	buildParser, err := kong.New(buildCommand)
-	if err != nil {
-		t.Fatalf("create build parser: %v", err)
-	}
-	if _, err := buildParser.Parse([]string{"--api-index-strict"}); err != nil {
+	if _, err := commandtest.Parse(t.Context(), []string{"build", "--api-index-strict"}, buildCommand); err != nil {
 		t.Fatalf("parse build API index strict flag: %v", err)
 	}
 	if !buildCommand.APIIndexStrict {
@@ -439,27 +436,19 @@ func TestBuildAndRunCommandsExposeAPIIndexStrictFlag(t *testing.T) {
 	}
 
 	runCommand := NewRunCmd(appLogger, runner)
-	runParser, err := kong.New(runCommand)
-	if err != nil {
-		t.Fatalf("create run API index strict parser: %v", err)
-	}
-	if _, err := runParser.Parse([]string{"--api-index-strict"}); err != nil {
+	if _, err := commandtest.Parse(t.Context(), []string{"run", "--api-index-strict"}, runCommand); err != nil {
 		t.Fatalf("parse run API index strict flag: %v", err)
 	}
 	if !runCommand.APIIndexStrict {
 		t.Fatal("expected run --api-index-strict to be enabled")
 	}
 
-	for name, command := range map[string]any{
+	for name, definition := range map[string]command.Definition{
 		"build": NewCmd(appLogger, runner),
 		"run":   NewRunCmd(appLogger, runner),
 	} {
-		parser, parseErr := kong.New(command)
-		if parseErr != nil {
-			t.Fatalf("create %s generic strict parser: %v", name, parseErr)
-		}
-		_, _ = parser.Parse([]string{"--strict"})
-		switch typed := command.(type) {
+		_, _ = commandtest.Parse(t.Context(), []string{name, "--strict"}, definition)
+		switch typed := definition.(type) {
 		case *Cmd:
 			if typed.APIIndexStrict {
 				t.Fatal("build --strict unexpectedly enabled API index strict mode")

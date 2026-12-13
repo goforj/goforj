@@ -11,23 +11,23 @@ import (
 	"text/template"
 	"time"
 
-	"goforj.dev/str/v3"
-
+	"goforj.dev/command"
 	"goforj.dev/makecmd/internal/maker"
+	"goforj.dev/str/v3"
 )
 
 // ScheduleCmd generates a scheduled task and wires it into the app scheduler.
 type ScheduleCmd struct {
-	Name          string `arg:"" help:"Name of the schedule (e.g. Reports:Daily)"`
-	OutputDir     string `short:"d" help:"Directory to write the schedule file to. Grouped names default to their owning package path." default:"./internal/schedules"`
-	Every         string `name:"every" help:"Run interval as a Go duration. Defaults to a valid starter interval." default:"1h"`
-	Remove        bool   `help:"Remove the generated schedule file and wiring instead of creating it."`
-	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
-	Diff          bool   `help:"Preview creation with source changes without writing files."`
-	Open          bool   `short:"o" help:"Open the generated schedule in your editor."`
-	NoOpen        bool   `name:"no-open" help:"Do not open the generated schedule, even when FORJ_MAKE_OPEN would."`
-	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
-	EditorCommand string `name:"editor" env:"FORJ_EDITOR" hidden:""`
+	Name          string
+	OutputDir     string
+	Every         string
+	Remove        bool
+	DryRun        bool
+	Diff          bool
+	Open          bool
+	NoOpen        bool
+	MakeOpen      string
+	EditorCommand string
 }
 
 // defaultScheduleOutputDir is the fallback package for ungrouped schedules.
@@ -38,10 +38,24 @@ func NewScheduleCmd() *ScheduleCmd {
 	return &ScheduleCmd{}
 }
 
-// Signature defines CLI metadata for this command.
-func (*ScheduleCmd) Signature() string {
-	return `name:"make:schedule" help:"Create a new schedule" goforj:"preboot"`
+// Define declares CLI metadata for this command.
+func (c *ScheduleCmd) Define(cmd *command.Command) {
+	cmd.Name("make:schedule").Summary("Create a new schedule")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Help("Name of the schedule (e.g. Reports:Daily)")
+	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the schedule file to. Grouped names default to their owning package path.").Default("./internal/schedules")
+	cmd.Flag(&c.Every).Help("Run interval as a Go duration. Defaults to a valid starter interval.").Default("1h")
+	cmd.Flag(&c.Remove).Help("Remove the generated schedule file and wiring instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated schedule in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated schedule, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
+
+// Preboot marks a command that can run before services are wired.
+func (*ScheduleCmd) Preboot() {}
 
 // Help defines extended CLI help for this command.
 func (*ScheduleCmd) Help() string {

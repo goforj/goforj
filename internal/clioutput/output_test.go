@@ -9,6 +9,8 @@ import (
 func TestCommandError(t *testing.T) {
 	t.Parallel()
 	for _, test := range []struct{ command, message, names, want string }{
+		{"buid", "unknown command \"buid\"", "build,dev", "Unknown command \"buid\"\nDid you mean \"build\"?"},
+		{"buid", "unknown command \"buid\", did you mean \"build\"?", "", "Unknown command \"buid\"\nDid you mean \"build\"?"},
 		{"buid", "unexpected argument buid", "build,dev", "Unknown command \"buid\"\nDid you mean \"build\"?"},
 		{"buid", "unexpected argument buid, did you mean \"build\"?", "", "Unknown command \"buid\"\nDid you mean \"build\"?"},
 		{"bu", "unexpected argument bu", "buy,bug", "Unknown command \"bu\""},

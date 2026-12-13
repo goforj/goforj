@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"goforj.dev/command"
 	"goforj.dev/str/v3"
 
 	"{{.GoModuleName}}/internal/runtime"
@@ -28,15 +29,16 @@ type ResourcesDescription struct {
 
 // ResourcesCmd describes App-owned resources as secret-free JSON.
 type ResourcesCmd struct {
-	JSON bool `help:"Print the versioned machine-readable contract"`
+	JSON bool
 }
 
 // NewResourcesCmd creates a resource description command.
 func NewResourcesCmd() *ResourcesCmd { return &ResourcesCmd{} }
 
-// Signature defines CLI metadata for the resource description command.
-func (*ResourcesCmd) Signature() string {
-	return `name:"resources:describe" help:"Describe app resources for operator tooling"`
+// Define declares CLI metadata for the resource description command.
+func (c *ResourcesCmd) Define(cmd *command.Command) {
+	cmd.Name("resources:describe").Summary("Describe app resources for operator tooling")
+	cmd.Flag(&c.JSON).Help("Print the versioned machine-readable contract")
 }
 
 // Run prints the App resource contract as JSON.

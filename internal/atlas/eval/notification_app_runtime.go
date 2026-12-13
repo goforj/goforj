@@ -91,6 +91,7 @@ func TestAtlasResourceApp(t *testing.T) {
 const notificationAppRuntimeCommand = `package cmd
 
 import (
+    "goforj.dev/command"
     "context"
 
     "example.com/invoiceeval/internal/incidents"
@@ -101,9 +102,9 @@ type HelloWorldCmd struct {
     alerts *incidents.AlertService
 }
 
-// Signature preserves the generated command registration contract.
-func (*HelloWorldCmd) Signature() string {
-    return ` + "`name:\"hello:world\" help:\"Exercise configured incident notifications\"`" + `
+// Define preserves the generated command registration contract.
+func (*HelloWorldCmd) Define(cmd *command.Command) {
+    cmd.Name("hello:world").Summary("Check the notification runtime")
 }
 
 // NewHelloWorldCmd requires Wire to resolve the candidate's configured AlertService provider.

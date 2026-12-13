@@ -19,6 +19,8 @@ import (
 	"syscall"
 	"time"
 
+	"goforj.dev/command"
+
 	"{{.GoModuleName}}/internal/runtime"
 
 	"goforj.dev/env/v3"
@@ -27,15 +29,15 @@ import (
 
 // DBShellCmd opens a shell client for a configured database connection.
 type DBShellCmd struct {
-	RawArgs    []string `arg:"" optional:"" passthrough:"" help:"Optional connection name, then arguments passed to the database client after --"`
-	Connection string   `help:"Database connection name"`
-	Method     string   `help:"Connection method" enum:"auto,local,compose" default:"auto"`
-	Print      bool     `help:"Print the selected client command without running it"`
-	Exec       string   `help:"Execute one SQL string instead of opening an interactive shell"`
-	Select     bool     `help:"Open an interactive connection selector when available"`
-	NoSelect   bool     `help:"Disable interactive selection and use the default connection"`
-	Verbose    bool     `help:"Print method selection details before launching"`
-	NoColor    bool     `help:"Disable ANSI colors"`
+	RawArgs    []string
+	Connection string
+	Method     string
+	Print      bool
+	Exec       string
+	Select     bool
+	NoSelect   bool
+	Verbose    bool
+	NoColor    bool
 }
 
 type dbShellConnection struct {
@@ -97,10 +99,23 @@ func (e *dbShellProcessExit) ExitCode() int {
 	return e.Code
 }
 
-// Signature defines CLI metadata for this command.
-func (*DBShellCmd) Signature() string {
-	return `name:"db:shell" aliases:"db" help:"Open a shell for a configured database connection" goforj:"preboot"`
+// Define declares CLI metadata for this command.
+func (c *DBShellCmd) Define(cmd *command.Command) {
+	cmd.Name("db:shell").Summary("Open a shell for a configured database connection")
+	cmd.Alias("db")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.RawArgs).Passthrough().Help("Optional connection name, then arguments passed to the database client after --")
+	cmd.Flag(&c.Connection).Help("Database connection name")
+	cmd.Flag(&c.Method).Help("Connection method").In("auto", "local", "compose").Default("auto")
+	cmd.Flag(&c.Print).Help("Print the selected client command without running it")
+	cmd.Flag(&c.Exec).Help("Execute one SQL string instead of opening an interactive shell")
+	cmd.Flag(&c.Select).Help("Open an interactive connection selector when available")
+	cmd.Flag(&c.NoSelect).Help("Disable interactive selection and use the default connection")
+	cmd.Flag(&c.Verbose).Help("Print method selection details before launching")
+	cmd.Flag(&c.NoColor).Help("Disable ANSI colors")
 }
+// Preboot marks a command that can run before services are wired.
+func (*DBShellCmd) Preboot() {}
 
 // Help defines extended CLI help for this command.
 func (*DBShellCmd) Help() string {

@@ -216,7 +216,7 @@ func TestAppRunFlushesTelemetryBeforeStartup(t *testing.T) {
   errorText string
  }{
   {name: "parse error", errorText: "unknown"},
-  {name: "parser construction error", missingRoot: true, errorText: "expected a pointer to a struct"},
+  {name: "parser construction error", missingRoot: true, errorText: "missing root command"},
  } {
   t.Run(test.name, func(t *testing.T) {
    t.Setenv("LIGHTHOUSE_INSPECT_ENABLED", "true")

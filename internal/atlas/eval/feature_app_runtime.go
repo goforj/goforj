@@ -31,6 +31,7 @@ func TestAtlasResourceApp(t *testing.T) {
 const featureAppRuntimeCommand = `package cmd
 
 import (
+    "goforj.dev/command"
     "context"
     "fmt"
 
@@ -43,8 +44,10 @@ type HelloWorldCmd struct { service *checkout.Service }
 // NewHelloWorldCmd requires Wire to resolve the agent's App-owned service provider.
 func NewHelloWorldCmd(service *checkout.Service) *HelloWorldCmd { return &HelloWorldCmd{service: service} }
 
-// Signature preserves the generated App's registered command identity.
-func (*HelloWorldCmd) Signature() string { return ` + "`" + `name:"hello:world" help:"Resource runtime verification"` + "`" + ` }
+// Define preserves the generated App's registered command identity.
+func (*HelloWorldCmd) Define(cmd *command.Command) {
+    cmd.Name("hello:world").Summary("Check the feature runtime")
+}
 
 // Run reads both flags from a request resolved by the real App resource graph.
 func (command *HelloWorldCmd) Run() error {

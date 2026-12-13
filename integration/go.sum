@@ -355,6 +355,8 @@ go.shabbyrobe.org/gocovmerge v0.0.0-20230507111327-fa4f82cfbf4d h1:Ns9kd1Rwzw7t0
 go.shabbyrobe.org/gocovmerge v0.0.0-20230507111327-fa4f82cfbf4d/go.mod h1:92Uoe3l++MlthCm+koNi0tcUCX3anayogF0Pa/sp24k=
 go.yaml.in/yaml/v3 v3.0.5 h1:N6y/pJk8buWs9NY5ERU2HSMfm+IuD/OtfdAnq6kESPw=
 go.yaml.in/yaml/v3 v3.0.5/go.mod h1:HVTZu1O7/Vkt2N+BFy8Zza+lnLsABggaTM2ZpNIGuKg=
+goforj.dev/command v0.4.0 h1:aSEHkmuYyY+nC3Z1UCWc6qJ8pnZSLeF22rcuMrSDhNA=
+goforj.dev/command v0.4.0/go.mod h1:A0tL9BQbuC/aCdcAtSunHeGuevTa0PbQEnVCRvTic+I=
 goforj.dev/console v0.7.0 h1:YvSozD0ZPWplpwnATkQvVkpTqNnS1+WRqhwa1lMHbz0=
 goforj.dev/console v0.7.0/go.mod h1:mH8PL2tLz827XXwivpIPudDV/RlUPsUFSji9iagGv8c=
 goforj.dev/crypt/v2 v2.0.0 h1:Jkv75Fl0/AH87BPEZ2eq5NL7ii8t89Yz346b2d1jwvA=

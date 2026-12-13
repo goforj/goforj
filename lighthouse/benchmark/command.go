@@ -9,25 +9,35 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"goforj.dev/command"
 )
 
 // Command runs infrastructure benchmarks from the CLI.
 type Command struct {
-	Suites      string `help:"Comma-separated suites (cache,queue,storage,db,http,all); all uses every resource available to this App" default:"all"`
-	DurationMS  int    `help:"Duration per suite in milliseconds" default:"15000"`
-	Concurrency int    `help:"Concurrent workers per suite" default:"8"`
-	PayloadSize int    `help:"Payload size in bytes" default:"512"`
-	Queue       string `help:"Queue name override for queue benchmarks"`
-	Sweep       bool   `help:"Run concurrency sweep (1..max) and include sweep metrics"`
-	SweepMax    int    `help:"Max concurrency for sweep (default: concurrency)"`
-	JSON        bool   `help:"Print report as JSON"`
+	Suites      string
+	DurationMS  int
+	Concurrency int
+	PayloadSize int
+	Queue       string
+	Sweep       bool
+	SweepMax    int
+	JSON        bool
 
 	runner *Runner
 }
 
-// Signature defines CLI metadata for this command.
-func (*Command) Signature() string {
-	return `name:"benchmark:run" help:"Run infrastructure benchmark suites"`
+// Define declares CLI metadata for this command.
+func (c *Command) Define(cmd *command.Command) {
+	cmd.Name("benchmark:run").Summary("Run infrastructure benchmark suites")
+	cmd.Flag(&c.Suites).Help("Comma-separated suites (cache,queue,storage,db,http,all); all uses every resource available to this App").Default("all")
+	cmd.Flag(&c.DurationMS).Help("Duration per suite in milliseconds").Default(15000)
+	cmd.Flag(&c.Concurrency).Help("Concurrent workers per suite").Default(8)
+	cmd.Flag(&c.PayloadSize).Help("Payload size in bytes").Default(512)
+	cmd.Flag(&c.Queue).Help("Queue name override for queue benchmarks")
+	cmd.Flag(&c.Sweep).Help("Run concurrency sweep (1..max) and include sweep metrics")
+	cmd.Flag(&c.SweepMax).Help("Max concurrency for sweep (default: concurrency)")
+	cmd.Flag(&c.JSON).Help("Print report as JSON")
 }
 
 // NewCommand exposes the same suites over the command line as the operator console.

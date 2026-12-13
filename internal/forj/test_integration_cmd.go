@@ -13,14 +13,14 @@ import (
 	"strconv"
 	"strings"
 
-	"goforj.dev/str/v3"
-
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/companion"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/testexec"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
+	"goforj.dev/str/v3"
 	"goforj.dev/version"
 )
 
@@ -29,25 +29,25 @@ type TestIntegrationCmd struct {
 	logger *logger.AppLogger
 
 	// Suite chooses which integration pipeline to run.
-	Suite string `arg:"" optional:"" default:"all" enum:"framework,rendered,all" help:"Integration suite to run"`
+	Suite string
 
 	// Target narrows the package target within the selected suite.
-	Target string `help:"Integration target to run" default:"all" enum:"all,auth,makecmd,modelgen,migrations,database"`
+	Target string
 
 	// Variant selects the DB variant. Defaults to all rendered variants so no-arg runs exercise the full matrix.
-	Variant string `help:"Database variant selection" default:"all" enum:"sqlite,mysql,postgres,all"`
+	Variant string
 
 	// Shard selects one one-based framework shard as N/M.
-	Shard string `help:"Run one framework shard in N/M form (for example 1/6)"`
+	Shard string
 
 	// FrameworkProfile chooses the integration-only build-tag layer to discover and run.
-	FrameworkProfile string `help:"Framework integration profile" default:"integration" enum:"integration,lighthouse,multiapp,verifiercalibration"`
+	FrameworkProfile string
 
 	// Silent suppresses shadow-printed commands.
-	Silent bool `help:"Suppress command output" short:"s"`
+	Silent bool
 
 	// Verbose enables verbose test output.
-	Verbose bool `help:"Enable verbose test output" short:"v"`
+	Verbose bool
 }
 
 // integrationStep names one command so execution and failure reporting cannot drift apart.
@@ -146,9 +146,17 @@ var dbIntegrationVariantSpecs = map[string]dbIntegrationVariantSpec{
 	},
 }
 
-// Signature exposes integration validation as a maintainer-only command.
-func (*TestIntegrationCmd) Signature() string {
-	return `name:"test:integration" help:"Run integration tests" hidden:""`
+// Define exposes integration validation as a maintainer-only command.
+func (c *TestIntegrationCmd) Define(cmd *command.Command) {
+	cmd.Name("test:integration").Summary("Run integration tests")
+	cmd.Hidden()
+	cmd.Arg(&c.Suite).Default("all").In("framework", "rendered", "all").Help("Integration suite to run")
+	cmd.Flag(&c.Target).Help("Integration target to run").Default("all").In("all", "auth", "makecmd", "modelgen", "migrations", "database")
+	cmd.Flag(&c.Variant).Help("Database variant selection").Default("all").In("sqlite", "mysql", "postgres", "all")
+	cmd.Flag(&c.Shard).Help("Run one framework shard in N/M form (for example 1/6)")
+	cmd.Flag(&c.FrameworkProfile).Help("Framework integration profile").Default("integration").In("integration", "lighthouse", "multiapp", "verifiercalibration")
+	cmd.Flag(&c.Silent).Help("Suppress command output").Short('s')
+	cmd.Flag(&c.Verbose).Help("Enable verbose test output").Short('v')
 }
 
 // NewTestIntegrationCmd creates a new TestIntegrationCmd instance.

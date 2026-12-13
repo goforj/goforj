@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/testexec"
@@ -23,11 +24,11 @@ import (
 type MetricsOverheadMeasureCmd struct {
 	logger *logger.AppLogger
 
-	Iterations     int  `help:"Fixed iterations for non-auth telemetry surfaces" default:"5000"`
-	AuthIterations int  `help:"Fixed iterations for auth telemetry surface" default:"500"`
-	Rounds         int  `help:"Comparison rounds to run and summarize with medians" default:"5"`
-	Keep           bool `help:"Keep the rendered temp project after completion" short:"k"`
-	Silent         bool `help:"Suppress command progress output" short:"s"`
+	Iterations     int
+	AuthIterations int
+	Rounds         int
+	Keep           bool
+	Silent         bool
 }
 
 // metricsOverheadProbeOutput preserves child mode and warnings beside its surface measurements.
@@ -50,9 +51,15 @@ type metricsOverheadProbeResult struct {
 	BytesPerOp  float64 `json:"bytes_per_op"`
 }
 
-// Signature keeps the measurement command available to maintainers without exposing it in ordinary help.
-func (*MetricsOverheadMeasureCmd) Signature() string {
-	return `name:"bench:metrics-overhead" help:"Measure generated telemetry overhead across observed surfaces" hidden:""`
+// Define keeps the measurement command available to maintainers without exposing it in ordinary help.
+func (c *MetricsOverheadMeasureCmd) Define(cmd *command.Command) {
+	cmd.Name("bench:metrics-overhead").Summary("Measure generated telemetry overhead across observed surfaces")
+	cmd.Hidden()
+	cmd.Flag(&c.Iterations).Help("Fixed iterations for non-auth telemetry surfaces").Default(5000)
+	cmd.Flag(&c.AuthIterations).Help("Fixed iterations for auth telemetry surface").Default(500)
+	cmd.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(5)
+	cmd.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
+	cmd.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
 }
 
 // NewMetricsOverheadMeasureCmd wires measurement output through the shared application logger.

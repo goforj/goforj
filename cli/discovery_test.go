@@ -1,13 +1,16 @@
 package cli
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 )
 
 // writeDiscoveryFile builds a source fixture without requiring a module download or a compiler.
@@ -42,7 +45,7 @@ func TestSourceDiscoveryTracksRegistration(t *testing.T) {
 	if discoverCommands("app").partial {
 		t.Fatal("ignored registrations should not require runtime discovery")
 	}
-	root := &kong.Node{}
+	root := &command.Help{}
 	for _, tc := range []struct{ words, want []string }{
 		{[]string{"audit:"}, []string{"audit:ping"}},
 		{[]string{"ping", "--"}, []string{"--dry-run", "--help", "--preview", "--simulate"}},
@@ -108,12 +111,125 @@ func TestBenchmarkDiscoveryParity(t *testing.T) {
 	c := sourceCatalog{root: root, packages: make(map[string]map[string]*sourceType)}
 	actual := sourceNode(c.sourcePackage("lighthouse/benchmark")["Command"], "")
 	got := benchmarkNode()
-	if actual == nil || actual.Name != got.Name || actual.Help != got.Help || len(actual.Flags) != len(got.Flags) {
+	if actual == nil || actual.Name != got.Name || actual.Summary != got.Summary || len(actual.Flags) != len(got.Flags) {
 		t.Fatal("benchmark metadata changed")
 	}
 	for i, f := range actual.Flags {
 		if f.Name != got.Flags[i].Name || f.Help != got.Flags[i].Help {
 			t.Fatalf("flag %d = %s, want %s", i, got.Flags[i].Name, f.Name)
 		}
+	}
+}
+
+// TestTypedSourceDiscovery checks the commands available before an App has a binary.
+func TestTypedSourceDiscovery(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeSourceApp(t, "app")
+	writeDiscoveryFile(t, "app/root.go", `package app
+
+type RootCmd struct { Commands; Unlisted Export }
+func (r *RootCmd) CommandList() []command.Definition { return r.Commands.CommandList() }
+
+type Commands struct { Export Export; Ignored Ignored; Internal Internal }
+func (c *Commands) CommandList() []command.Definition {
+    return []command.Definition{&c.Export, &c.Internal}
+}
+
+type Internal struct{}
+func (*Internal) Define(s *command.Command) {
+    s.Name("private").Summary("Internal")
+    s.Hidden()
+}
+
+type Ignored struct{}
+func (*Ignored) Define(s *command.Command) { s.Name("ignored").Summary("Unused") }
+
+type Export struct { File string; DryRun bool; Token string }
+func (c *Export) Define(s *command.Command) {
+    s.Name("reports:export").Summary("Export reports").
+        Alias("export").Group("reports").
+        Description("Write a report to disk.")
+    s.Arg(&c.File).Help("File")
+    s.Flag(&c.DryRun).Name("preview").Short('p').Alias("check")
+    s.Flag(&c.Token).Hidden()
+}
+`)
+	catalog := discoverCommands("app")
+	if catalog.partial || len(catalog.nodes) != 1 {
+		t.Fatalf("unexpected catalog: %+v", catalog)
+	}
+	h := catalog.nodes[0]
+	if h.Name != "reports:export" || h.Summary != "Export reports" || h.Description != "Write a report to disk." || h.Group != "reports" || len(h.Args) != 1 || h.Args[0].Help != "File" {
+		t.Fatalf("unexpected help: %+v", h)
+	}
+	got := completions(&command.Help{}, []string{"export", "--"}, true)
+	if !slices.Equal(got, []string{"--check", "--help", "--preview"}) {
+		t.Fatalf("flags: %v", got)
+	}
+}
+
+// TestTypedSourceRejectsUnresolvedNames keeps completion from advertising a guessed spelling.
+func TestTypedSourceRejectsUnresolvedNames(t *testing.T) {
+	for _, stmt := range []string{`cmd.Name()`, `cmd.Name(dynamic())`, `cmd.Name("bad name")`, `cmd.Flag(&c.File).Name(dynamic())`} {
+		src := `package app
+func (c *Export) Define(cmd *command.Command) {
+ cmd.Name("export")
+ ` + stmt + `
+}`
+		file, err := parser.ParseFile(token.NewFileSet(), "export.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h := typedSource(file.Decls[0].(*ast.FuncDecl), nil); h != nil {
+			t.Errorf("%s produced speculative help %+v", stmt, h)
+		}
+	}
+}
+
+// TestTypedSourceValues checks completion before a build, including sensitive input ordering.
+func TestTypedSourceValues(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeSourceApp(t, "app")
+	writeDiscoveryFile(t, "app/root.go", `package app
+type RootCmd struct{ Send SendCmd }
+func (r *RootCmd) CommandList() []command.Definition { return []command.Definition{&r.Send} }
+func (c *SendCmd) Define(cmd *command.Command) {
+ cmd.Name("send").Summary("Send a file").Example("Send a CSV", "forj send --format csv")
+ cmd.Flag(&c.Format).Short('f').Alias("output").In("csv","json","unsafe value")
+ cmd.Flag(&c.DryRun)
+ cmd.Flag(&c.HTTP2Port)
+ cmd.Flag(&c.Verbose).Counter().Short('v')
+ cmd.Flag(&c.Color).Negatable().Name("colour")
+ cmd.Flag(&c.Token).In("redacted").Sensitive()
+ cmd.Flag(&c.Secret).Sensitive().In("redacted")
+ cmd.Flag(&c.Private).In("redacted").Hidden()
+ cmd.Arg(&c.Paths).In("one","two")
+}`)
+	writeDiscoveryFile(t, "app/send.go", `package app
+type SendCmd struct { Format,Token,Secret,Private string; DryRun,Color bool; HTTP2Port,Verbose int; Paths []string }`)
+	for _, tc := range []struct{ words, want []string }{
+		{[]string{"--format", ""}, []string{"csv", "json"}},
+		{[]string{"--dry-run", "--output", "j"}, []string{"json"}},
+		{[]string{"--format=c"}, []string{"--format=csv"}},
+		{[]string{"-f", "j"}, []string{"json"}},
+		{[]string{"-vv", "--format", "c"}, []string{"csv"}},
+		{[]string{"--http"}, []string{"--http-2-port"}},
+		{[]string{"--no-"}, []string{"--no-colour"}},
+		{[]string{"--token", ""}, nil},
+		{[]string{"--secret", ""}, nil},
+		{[]string{"--private", ""}, nil},
+		{[]string{"one", "t"}, []string{"two"}},
+	} {
+		if got := completions(&command.Help{}, append([]string{"send"}, tc.words...), true); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %q, want %q", tc.words, got, tc.want)
+		}
+	}
+	out := captureStdout(t, func() {
+		if !printSourceHelp([]string{"send", "--help"}) {
+			t.Fatal("no help")
+		}
+	})
+	if strings.Contains(out, "redacted") || !strings.Contains(out, "forj send --format csv") || !strings.Contains(out, "[csv, json, unsafe value]") {
+		t.Fatal(out)
 	}
 }

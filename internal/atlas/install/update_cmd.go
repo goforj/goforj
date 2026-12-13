@@ -1,22 +1,34 @@
 package install
 
-import "context"
+import (
+	"context"
+
+	"goforj.dev/command"
+)
 
 // UpdateCmd refreshes previously installed Atlas integration files.
 type UpdateCmd struct {
-	Agent         []string `help:"Agent to update. Repeatable. Supported: codex, claude, copilot, gemini"`
-	AllAgents     bool     `help:"Update all supported agents"`
-	Discover      bool     `help:"Re-detect the preferred local agent and update the committed selection"`
-	Guidelines    *bool    `help:"Update generated guideline files"`
-	Skills        *bool    `help:"Update generated skill or instruction files"`
-	MCP           *bool    `help:"Update MCP configuration"`
-	NoInteraction bool     `name:"no-interaction" help:"Run without interactive prompts"`
-	DryRun        bool     `name:"dry-run" help:"Show files that would be written without changing the project"`
+	Agent         []string
+	AllAgents     bool
+	Discover      bool
+	Guidelines    *bool
+	Skills        *bool
+	MCP           *bool
+	NoInteraction bool
+	DryRun        bool
 }
 
-// Signature returns the Kong metadata for UpdateCmd.
-func (*UpdateCmd) Signature() string {
-	return `name:"atlas:update" help:"Update Atlas agent integration"`
+// Define declares the command metadata for UpdateCmd.
+func (c *UpdateCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:update").Summary("Update Atlas agent integration")
+	cmd.Flag(&c.Agent).Help("Agent to update. Repeatable. Supported: codex, claude, copilot, gemini")
+	cmd.Flag(&c.AllAgents).Help("Update all supported agents")
+	cmd.Flag(&c.Discover).Help("Re-detect the preferred local agent and update the committed selection")
+	cmd.Flag(&c.Guidelines).Help("Update generated guideline files")
+	cmd.Flag(&c.Skills).Help("Update generated skill or instruction files")
+	cmd.Flag(&c.MCP).Help("Update MCP configuration")
+	cmd.Flag(&c.NoInteraction).Help("Run without interactive prompts")
+	cmd.Flag(&c.DryRun).Help("Show files that would be written without changing the project")
 }
 
 // Run executes the Atlas update workflow.

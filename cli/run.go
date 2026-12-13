@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/alecthomas/kong"
 	"goforj.dev/cli/help"
 	"goforj.dev/cli/wire"
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/env/v3"
 	"goforj.dev/internal/build"
@@ -56,23 +56,19 @@ func Run() {
 		app.Logger().Debug().Msg("App initialized")
 	}
 
-	// Setup Kong parser
-	parser, err := kong.New(
-		app.RootCmd(),
-		kong.Name("goforj"),
-		kong.Description("GoForj CLI\n  The composable stack for building with Go."),
-		kong.Help(help.FrameworkFormatter),
-		kong.Vars{
-			"version": version.String(),
-		},
-	)
+	a := command.New("goforj")
+	a.Version(version.String())
+	a.Root(&app.RootCmd().RootCmd)
+	a.Add(app.RootCmd().CommandList()...)
+	a.HelpFunc(help.FrameworkFormatter)
+	model, err := a.Describe()
 	if err != nil {
 		console.Fatalf("setting up CLI parser: %v", err)
 	}
-	cliNativeCommandNames = nativeCommandNames(parser.Model.Node)
-
+	rootNode := &model
+	cliNativeCommandNames = nativeCommandNames(rootNode)
 	if len(args) > 0 && args[0] == "__complete" {
-		for _, candidate := range completions(parser.Model.Node, args[1:], inGeneratedApp) {
+		for _, candidate := range completions(rootNode, args[1:], inGeneratedApp) {
 			fmt.Println(candidate)
 		}
 		return
@@ -119,7 +115,7 @@ func Run() {
 			if inGeneratedApp {
 				apps = conventionalAppHelpApps(inGeneratedApp)
 			}
-			printRootHelp(parser)
+			help.FrameworkFormatter(os.Stdout, model)
 			if inGeneratedApp {
 				printAppUsageHelp(apps)
 				if err := printGeneratedAppHelp(apps, appHelpTimeout); err != nil {
@@ -133,9 +129,21 @@ func Run() {
 		return
 	}
 
-	// Parse CLI args
-	ctx, err := parser.Parse(args)
-	if err != nil {
+	a.Use(func(next command.Handler) command.Handler {
+		return func(ctx context.Context, inv *command.Command) error {
+			app.RootCmd().RootCmd.BuildCmd.Args = buildPassthroughArgs(app.RootCmd().RootCmd.BuildCmd.Args)
+			if err := initializeParsedEnvironment(args, app.RootCmd(), inGeneratedApp); err != nil {
+				return err
+			}
+			if inv.CanonicalName() == "dev" {
+				configureDevConsole(console.Config{})
+			}
+			return next(ctx, inv)
+		}
+	})
+	err = a.Run(context.Background(), args)
+	var usage *command.UsageError
+	if errors.As(err, &usage) {
 		if shouldDelegateToAppCommand(args, err, inGeneratedApp) {
 			if err := runAppCommandThroughSource(app.RootCmd(), args); err != nil {
 				if code, ok := build.ChildExitCode(err); ok {
@@ -145,18 +153,9 @@ func Run() {
 			}
 			return
 		}
-		console.Fatal(clioutput.CommandError(firstCLICommand(args), err, "").Error())
-	}
-	app.RootCmd().RootCmd.BuildCmd.Args = buildPassthroughArgs(app.RootCmd().RootCmd.BuildCmd.Args)
-	if err := initializeParsedEnvironment(args, app.RootCmd(), inGeneratedApp); err != nil {
-		console.Fatalf("initializing local environment: %v", err)
+		console.Fatal(clioutput.CommandError(firstCLICommand(args), usage.Err, "").Error())
 	}
 
-	if ctx.Command() == "dev" {
-		configureDevConsole(console.Config{})
-	}
-	// Execute command
-	err = ctx.Run()
 	if err != nil {
 		if code, ok := build.ChildExitCode(err); ok {
 			os.Exit(code)
@@ -165,7 +164,7 @@ func Run() {
 	}
 }
 
-// initializeParsedEnvironment creates local state only after Kong has validated the requested command and flags.
+// initializeParsedEnvironment creates local state only after the parser has validated the requested command and flags.
 func initializeParsedEnvironment(args []string, root *cmd.RootCmd, inGeneratedApp bool) error {
 	if readOnlyCLIRequest(args) {
 		return nil
@@ -287,7 +286,7 @@ func loadAppScopedEnv() error {
 	return nil
 }
 
-// normalizeLegacyLongAliases preserves existing invocations after Kong changed single-character aliases into short flags.
+// normalizeLegacyLongAliases preserves existing invocations after the parser changed single-character aliases into short flags.
 func normalizeLegacyLongAliases(args []string) []string {
 	normalized := args
 	copied := false
@@ -313,7 +312,7 @@ func normalizeLegacyLongAliases(args []string) []string {
 	return normalized
 }
 
-// insertBuildPassthroughBoundary prevents Kong from splitting Go's single-dash flags into framework short options.
+// insertBuildPassthroughBoundary prevents the parser from splitting Go's single-dash flags into framework short options.
 func insertBuildPassthroughBoundary(args []string) []string {
 	buildIndex := buildCommandIndex(args)
 	if buildIndex < 0 || buildIndex+1 >= len(args) {
@@ -338,7 +337,7 @@ func insertBuildPassthroughBoundary(args []string) []string {
 	return args
 }
 
-// buildCommandIndex locates build after root flags because Kong accepts inherited flags before a command.
+// buildCommandIndex locates build after root flags because the parser accepts inherited flags before a command.
 func buildCommandIndex(args []string) int {
 	for index := 0; index < len(args); index++ {
 		argument := strings.TrimSpace(args[index])
@@ -361,7 +360,7 @@ func buildPassthroughArgs(args []string) []string {
 	return args
 }
 
-// buildFrameworkFlagValueCount identifies flags Kong must parse before raw Go build arguments begin.
+// buildFrameworkFlagValueCount identifies flags the parser must parse before raw Go build arguments begin.
 func buildFrameworkFlagValueCount(argument string) (int, bool) {
 	name, _, hasInlineValue := strings.Cut(argument, "=")
 	switch name {
@@ -929,19 +928,13 @@ func runAppHelpForApp(appName string, multi bool, timeout time.Duration) (string
 	return output.String(), nil
 }
 
-// printRootHelp prints native GoForj help.
-func printRootHelp(parser *kong.Kong) {
-	ctx, _ := kong.Trace(parser, []string{})
-	ctx.PrintUsage(false)
-}
-
 // shouldDelegateToAppCommand reports whether an unresolved native command should run as an App command.
 func shouldDelegateToAppCommand(args []string, parseErr error, inGeneratedApp bool) bool {
 	if !inGeneratedApp || parseErr == nil || len(args) == 0 || strings.HasPrefix(args[0], "-") {
 		return false
 	}
-	message := strings.ToLower(parseErr.Error())
-	return strings.Contains(message, "unexpected argument") || strings.Contains(message, "unknown command")
+	var usage *command.UsageError
+	return errors.As(parseErr, &usage) && usage.Path == "goforj" && strings.HasPrefix(usage.Err.Error(), "unknown command ")
 }
 
 // runAppCommandThroughSource runs a generated App command through the same source path as forj run.
@@ -986,7 +979,7 @@ func delegatedAppEnv() []string {
 }
 
 // nativeCommandNames returns every native command name and alias exposed by the framework CLI.
-func nativeCommandNames(node *kong.Node) []string {
+func nativeCommandNames(node *command.Help) []string {
 	seen := map[string]struct{}{}
 	collectNativeCommandNames(node, seen)
 	names := make([]string, 0, len(seen))
@@ -997,12 +990,12 @@ func nativeCommandNames(node *kong.Node) []string {
 	return names
 }
 
-// collectNativeCommandNames walks the Kong command tree and records command names and aliases.
-func collectNativeCommandNames(node *kong.Node, names map[string]struct{}) {
+// collectNativeCommandNames walks the command tree and records command names and aliases.
+func collectNativeCommandNames(node *command.Help, names map[string]struct{}) {
 	if node == nil {
 		return
 	}
-	if node.Type == kong.CommandNode {
+	if node.Path != node.Name {
 		if clean := strings.TrimSpace(node.Name); clean != "" {
 			names[clean] = struct{}{}
 		}
@@ -1012,8 +1005,8 @@ func collectNativeCommandNames(node *kong.Node, names map[string]struct{}) {
 			}
 		}
 	}
-	for _, child := range node.Children {
-		collectNativeCommandNames(child, names)
+	for _, child := range node.Commands {
+		collectNativeCommandNames(&child, names)
 	}
 }
 

@@ -82,9 +82,28 @@ func addTelemetryCLIPrivacyFixture(t *testing.T, root string) {
 	if strings.Count(string(commands), marker) != 1 {
 		t.Fatal("app-owned Commands marker must occur once")
 	}
-	const fields = "\n\tToken string `name:\"token\" help:\"Authentication token\"`\n\tReviewSecretCmd telemetryPrivacyCommand `cmd:\"\" name:\"review:secret\"`"
+	const fields = "\n\tToken string\n\tReviewSecretCmd telemetryPrivacyCommand"
 	updated := strings.Replace(string(commands), marker, marker+fields, 1)
-	updated += "\n// telemetryPrivacyCommand models an app-owned command with a sensitive positional value.\ntype telemetryPrivacyCommand struct { Value string `arg:\"\"` }\n\n// Run completes without interpreting the fixture input.\nfunc (*telemetryPrivacyCommand) Run() error { return nil }\n"
+	updated = strings.Replace(updated, "return []command.Definition{", "return []command.Definition{&r.ReviewSecretCmd,", 1)
+	updated += `
+// Define registers application flags at the command root.
+func (r *Commands) Define(cmd *command.Command) {
+    cmd.Name("app")
+    cmd.Flag(&r.Token).Sensitive()
+}
+
+// telemetryPrivacyCommand models a private positional value.
+type telemetryPrivacyCommand struct{ Value string }
+
+// Define keeps the argument value out of the command name.
+func (c *telemetryPrivacyCommand) Define(cmd *command.Command) {
+    cmd.Name("review:secret")
+    cmd.Arg(&c.Value)
+}
+
+// Run leaves the fixture input untouched.
+func (*telemetryPrivacyCommand) Run() error { return nil }
+`
 	if err := os.WriteFile(commandsPath, []byte(updated), 0o644); err != nil {
 		t.Fatalf("write app-owned telemetry privacy command: %v", err)
 	}
@@ -96,7 +115,7 @@ import (
 	"example.com/telemetrytest/internal/inspects"
 	"example.com/telemetrytest/internal/logger"
 	"example.com/telemetrytest/internal/runtime"
-	"github.com/alecthomas/kong"
+	"example.com/telemetrytest/internal/cmd"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"strings"
@@ -107,16 +126,8 @@ import (
 func TestAppRunDoesNotExportCLIValues(t *testing.T) {
 	args := []string{"--token=private-cli-secret", "review:secret", "private-positional-secret"}
 	root := &app.RootCmd{}
-	parser, err := kong.New(root)
-	if err != nil {
+	if err := cmd.Parser(root).Validate(); err != nil {
 		t.Fatal(err)
-	}
-	parsed, err := parser.Parse(args)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := parsed.Command(); got != "review:secret <value>" {
-		t.Fatalf("parsed grammar name=%q", got)
 	}
 	t.Setenv("LIGHTHOUSE_ENABLED", "true")
 	t.Setenv("LIGHTHOUSE_INSPECT_ENABLED", "true")
@@ -135,7 +146,7 @@ func TestAppRunDoesNotExportCLIValues(t *testing.T) {
 	if strings.Contains(spans[0].Name, "private-") {
 		t.Fatalf("automatic CLI span exported raw arguments: %q", spans[0].Name)
 	}
-	if spans[0].Name != "review:secret <value>" {
+	if spans[0].Name != "review:secret" {
 		t.Fatalf("CLI span name=%q", spans[0].Name)
 	}
 }

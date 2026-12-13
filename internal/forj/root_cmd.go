@@ -1,10 +1,10 @@
 package forj
 
 import (
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/internal/apiindex"
 	"goforj.dev/internal/atlas"
-	"goforj.dev/internal/atlas/eval/command"
+	evalcommand "goforj.dev/internal/atlas/eval/command"
 	"goforj.dev/internal/atlas/install"
 	"goforj.dev/internal/atlas/skills"
 	"goforj.dev/internal/backupcli"
@@ -16,56 +16,55 @@ import (
 
 // RootCmd owns framework-level commands while app-owned commands are reached through delegation.
 type RootCmd struct {
-	Version                   kong.VersionFlag                `help:"Show version information" version:"${version}"`
-	Dev                       bool                            `name:"dev" aliases:"x" env:"FORJ_DEV" help:"Show developer/maintainer commands in help output" hidden:""`
-	BuildCmd                  build.Cmd                       `cmd:""`
-	APIIndexCmd               apiindex.Cmd                    `cmd:""`
-	ValidateOpenAPICmd        apiindex.ValidateOpenAPICmd     `cmd:""`
-	GenerateCmd               generate.Cmd                    `cmd:""`
-	NewProjectCmd             NewProjectCmd                   `cmd:""`
-	AtlasInstallCmd           install.InstallCmd              `cmd:""`
-	AtlasUpdateCmd            install.UpdateCmd               `cmd:""`
-	AtlasDoctorCmd            install.DoctorCmd               `cmd:""`
-	AtlasListSkillsCmd        skills.ListSkillsCmd            `cmd:""`
-	AtlasMakeSkillCmd         skills.MakeSkillCmd             `cmd:""`
-	AtlasMCPCmd               atlas.MCPCmd                    `cmd:""`
-	AtlasEvalCmd              command.EvalCmd                 `cmd:""`
-	MakeAppCmd                makeapp.Cmd                     `cmd:""`
-	ResourcesListCmd          ResourcesListCmd                `cmd:""`
-	ResourcesShowCmd          ResourcesShowCmd                `cmd:""`
-	ProjectDescribeCmd        ProjectDescribeCmd              `cmd:""`
-	LocalProvidersCmd         LocalProvidersCmd               `cmd:""`
-	ProjectRenameModuleCmd    ProjectRenameModuleCmd          `cmd:""`
-	DevCmd                    DevCmd                          `cmd:""`
-	DevStatusCmd              DevStatusCmd                    `cmd:""`
-	DownCmd                   DownCmd                         `cmd:""`
-	BuildBinaryCmd            BuildBinaryCmd                  `cmd:""`
-	TestRenderCmd             TestRenderCmd                   `cmd:""`
-	TestRendersCmd            TestRendersCmd                  `cmd:""`
-	TestIntegrationCmd        TestIntegrationCmd              `cmd:""`
-	InspectOverheadMeasureCmd bench.InspectOverheadMeasureCmd `cmd:""`
-	LoggerOverheadMeasureCmd  bench.LoggerOverheadMeasureCmd  `cmd:""`
-	HTTPLiveProfileCmd        bench.HTTPLiveProfileCmd        `cmd:""`
-	HTTPRuntimeProfileCmd     bench.HTTPRuntimeProfileCmd     `cmd:""`
-	MetricsOverheadMeasureCmd bench.MetricsOverheadMeasureCmd `cmd:""`
-	TestConsoleCmd            TestConsoleCmd                  `cmd:""`
-	TestOpenAPICmd            TestOpenAPICmd                  `cmd:""`
-	ScenarioListCmd           ScenarioListCmd                 `cmd:""`
-	ScenarioGenerateCmd       ScenarioGenerateCmd             `cmd:""`
-	ScenarioTestCmd           ScenarioTestCmd                 `cmd:""`
-	RenderCmd                 RenderCmd                       `cmd:""`
-	ResourceMigrationCmd      ResourceMigrationCmd            `cmd:""`
-	EnvInitCmd                EnvInitCmd                      `cmd:""`
-	EnvSetCmd                 EnvSetCmd                       `cmd:""`
-	EnvCheckCmd               EnvCheckCmd                     `cmd:""`
-	RunCmd                    build.RunCmd                    `cmd:""`
-	BackupPlanCmd             backupcli.PlanCmd               `cmd:""`
-	BackupListCmd             backupcli.ListCmd               `cmd:""`
-	BackupCreateCmd           backupcli.CreateCmd             `cmd:""`
-	BackupVerifyCmd           backupcli.VerifyCmd             `cmd:""`
-	BackupRestoreCmd          backupcli.RestoreCmd            `cmd:""`
-	BackupPruneCmd            backupcli.PruneCmd              `cmd:""`
-	BackupStatusCmd           backupcli.StatusCmd             `cmd:""`
+	Dev                       bool
+	BuildCmd                  build.Cmd
+	APIIndexCmd               apiindex.Cmd
+	ValidateOpenAPICmd        apiindex.ValidateOpenAPICmd
+	GenerateCmd               generate.Cmd
+	NewProjectCmd             NewProjectCmd
+	AtlasInstallCmd           install.InstallCmd
+	AtlasUpdateCmd            install.UpdateCmd
+	AtlasDoctorCmd            install.DoctorCmd
+	AtlasListSkillsCmd        skills.ListSkillsCmd
+	AtlasMakeSkillCmd         skills.MakeSkillCmd
+	AtlasMCPCmd               atlas.MCPCmd
+	AtlasEvalCmd              evalcommand.EvalCmd
+	MakeAppCmd                makeapp.Cmd
+	ResourcesListCmd          ResourcesListCmd
+	ResourcesShowCmd          ResourcesShowCmd
+	ProjectDescribeCmd        ProjectDescribeCmd
+	LocalProvidersCmd         LocalProvidersCmd
+	ProjectRenameModuleCmd    ProjectRenameModuleCmd
+	DevCmd                    DevCmd
+	DevStatusCmd              DevStatusCmd
+	DownCmd                   DownCmd
+	BuildBinaryCmd            BuildBinaryCmd
+	TestRenderCmd             TestRenderCmd
+	TestRendersCmd            TestRendersCmd
+	TestIntegrationCmd        TestIntegrationCmd
+	InspectOverheadMeasureCmd bench.InspectOverheadMeasureCmd
+	LoggerOverheadMeasureCmd  bench.LoggerOverheadMeasureCmd
+	HTTPLiveProfileCmd        bench.HTTPLiveProfileCmd
+	HTTPRuntimeProfileCmd     bench.HTTPRuntimeProfileCmd
+	MetricsOverheadMeasureCmd bench.MetricsOverheadMeasureCmd
+	TestConsoleCmd            TestConsoleCmd
+	TestOpenAPICmd            TestOpenAPICmd
+	ScenarioListCmd           ScenarioListCmd
+	ScenarioGenerateCmd       ScenarioGenerateCmd
+	ScenarioTestCmd           ScenarioTestCmd
+	RenderCmd                 RenderCmd
+	ResourceMigrationCmd      ResourceMigrationCmd
+	EnvInitCmd                EnvInitCmd
+	EnvSetCmd                 EnvSetCmd
+	EnvCheckCmd               EnvCheckCmd
+	RunCmd                    build.RunCmd
+	BackupPlanCmd             backupcli.PlanCmd
+	BackupListCmd             backupcli.ListCmd
+	BackupCreateCmd           backupcli.CreateCmd
+	BackupVerifyCmd           backupcli.VerifyCmd
+	BackupRestoreCmd          backupcli.RestoreCmd
+	BackupPruneCmd            backupcli.PruneCmd
+	BackupStatusCmd           backupcli.StatusCmd
 }
 
 // NewRootCmd wires only native framework commands so generated app generators do not appear in forj help.
@@ -125,4 +124,64 @@ func NewRootCmd(
 		BackupPruneCmd:            backups.prune,
 		BackupStatusCmd:           backups.status,
 	}
+}
+
+// CommandList exposes the wired command instances in declaration order.
+func (r *RootCmd) CommandList() []command.Definition {
+	return []command.Definition{
+		&r.BuildCmd,
+		&r.APIIndexCmd,
+		&r.ValidateOpenAPICmd,
+		&r.GenerateCmd,
+		&r.NewProjectCmd,
+		&r.AtlasInstallCmd,
+		&r.AtlasUpdateCmd,
+		&r.AtlasDoctorCmd,
+		&r.AtlasListSkillsCmd,
+		&r.AtlasMakeSkillCmd,
+		&r.AtlasMCPCmd,
+		&r.AtlasEvalCmd,
+		&r.MakeAppCmd,
+		&r.ResourcesListCmd,
+		&r.ResourcesShowCmd,
+		&r.ProjectDescribeCmd,
+		&r.LocalProvidersCmd,
+		&r.ProjectRenameModuleCmd,
+		&r.DevCmd,
+		&r.DevStatusCmd,
+		&r.DownCmd,
+		&r.BuildBinaryCmd,
+		&r.TestRenderCmd,
+		&r.TestRendersCmd,
+		&r.TestIntegrationCmd,
+		&r.InspectOverheadMeasureCmd,
+		&r.LoggerOverheadMeasureCmd,
+		&r.HTTPLiveProfileCmd,
+		&r.HTTPRuntimeProfileCmd,
+		&r.MetricsOverheadMeasureCmd,
+		&r.TestConsoleCmd,
+		&r.TestOpenAPICmd,
+		&r.ScenarioListCmd,
+		&r.ScenarioGenerateCmd,
+		&r.ScenarioTestCmd,
+		&r.RenderCmd,
+		&r.ResourceMigrationCmd,
+		&r.EnvInitCmd,
+		&r.EnvSetCmd,
+		&r.EnvCheckCmd,
+		&r.RunCmd,
+		&r.BackupPlanCmd,
+		&r.BackupListCmd,
+		&r.BackupCreateCmd,
+		&r.BackupVerifyCmd,
+		&r.BackupRestoreCmd,
+		&r.BackupPruneCmd,
+		&r.BackupStatusCmd,
+	}
+}
+
+// Define exposes the developer switch to every subcommand.
+func (r *RootCmd) Define(cmd *command.Command) {
+	cmd.Name("goforj").Summary("GoForj CLI\n  The composable stack for building with Go.")
+	cmd.Flag(&r.Dev).Alias("x").Env("FORJ_DEV").Hidden()
 }

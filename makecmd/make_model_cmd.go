@@ -19,13 +19,13 @@ import (
 	"text/template"
 
 	"github.com/goforj/null/v6"
+	"goforj.dev/command"
 	"goforj.dev/console"
+	"goforj.dev/internal/dbscaffold"
+	"goforj.dev/makecmd/internal/maker"
 	"goforj.dev/str/v3"
 	"golang.org/x/tools/go/ast/astutil"
 	"gopkg.in/yaml.v3"
-
-	"goforj.dev/internal/dbscaffold"
-	"goforj.dev/makecmd/internal/maker"
 )
 
 // Model generator constants define default names and relationship syntax tokens.
@@ -48,19 +48,19 @@ const (
 
 // ModelCmd generates models and repository helpers from database tables.
 type ModelCmd struct {
-	Config        string   `help:"Optional path to YAML relationship config" default:".db-relationships.yaml"`
-	Table         string   `arg:"" help:"Table name to generate model for"`
-	Output        string   `help:"Directory to write the model to" default:"./internal/models"`
-	Package       string   `help:"Package under internal to write the model to" short:"p"`
-	Encrypt       []string `help:"Comma-separated column or field names to encrypt" name:"encrypt"`
-	Compress      []string `help:"Comma-separated column or field names to compress" name:"compress"`
-	Remove        bool     `help:"Remove the generated model file and repository wiring instead of creating it."`
-	DryRun        bool     `name:"dry-run" help:"Preview creation or removal without writing files."`
-	Diff          bool     `help:"Preview creation with source changes without writing files."`
-	Open          bool     `short:"o" help:"Open the generated model in your editor."`
-	NoOpen        bool     `name:"no-open" help:"Do not open the generated model, even when FORJ_MAKE_OPEN would."`
-	MakeOpen      string   `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
-	EditorCommand string   `name:"editor" env:"FORJ_EDITOR" hidden:""`
+	Config        string
+	Table         string
+	Output        string
+	Package       string
+	Encrypt       []string
+	Compress      []string
+	Remove        bool
+	DryRun        bool
+	Diff          bool
+	Open          bool
+	NoOpen        bool
+	MakeOpen      string
+	EditorCommand string
 
 	openDatabase func() (*sql.DB, string, error)
 }
@@ -70,9 +70,23 @@ func NewModelCmd(openDatabase func() (*sql.DB, string, error)) *ModelCmd {
 	return &ModelCmd{openDatabase: openDatabase}
 }
 
-// Signature defines CLI metadata for this command.
-func (*ModelCmd) Signature() string {
-	return `name:"make:model" help:"Create a new model"`
+// Define declares CLI metadata for this command.
+func (c *ModelCmd) Define(cmd *command.Command) {
+	cmd.Name("make:model").Summary("Create a new model")
+	cmd.Description(c.Help())
+	cmd.Flag(&c.Config).Help("Optional path to YAML relationship config").Default(".db-relationships.yaml")
+	cmd.Arg(&c.Table).Help("Table name to generate model for")
+	cmd.Flag(&c.Output).Help("Directory to write the model to").Default("./internal/models")
+	cmd.Flag(&c.Package).Help("Package under internal to write the model to").Short('p')
+	cmd.Flag(&c.Encrypt).Help("Comma-separated column or field names to encrypt").Name("encrypt")
+	cmd.Flag(&c.Compress).Help("Comma-separated column or field names to compress").Name("compress")
+	cmd.Flag(&c.Remove).Help("Remove the generated model file and repository wiring instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated model in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated model, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
 
 // Help defines extended CLI help for this command.

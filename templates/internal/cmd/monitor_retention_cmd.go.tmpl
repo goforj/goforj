@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"goforj.dev/console"
+
+	"goforj.dev/command"
 	{{- if and .Components.DemoApp .Components.HasDatabase }}
 	"context"
 	"encoding/json"
@@ -13,17 +15,20 @@ import (
 
 // MonitorRetentionCmd runs retention downsampling + truncation for monitoring data.
 type MonitorRetentionCmd struct {
-	DryRun bool   `help:"Preview work without writing/deleting data"`
-	Now    string `help:"Optional RFC3339 time override for deterministic runs"`
-	JSON   bool   `help:"Print command result as JSON"`
+	DryRun bool
+	Now    string
+	JSON   bool
 	{{- if and .Components.DemoApp .Components.HasDatabase }}
 	retentionService *monitoring.RetentionService
 	{{- end }}
 }
 
-// Signature defines CLI metadata for this command.
-func (*MonitorRetentionCmd) Signature() string {
-	return `name:"monitor:retention" help:"Run monitoring retention downsample + truncation"`
+// Define declares CLI metadata for this command.
+func (c *MonitorRetentionCmd) Define(cmd *command.Command) {
+	cmd.Name("monitor:retention").Summary("Run monitoring retention downsample + truncation")
+	cmd.Flag(&c.DryRun).Help("Preview work without writing/deleting data")
+	cmd.Flag(&c.Now).Help("Optional RFC3339 time override for deterministic runs")
+	cmd.Flag(&c.JSON).Help("Print command result as JSON")
 }
 
 // NewMonitorRetentionCmd creates a new MonitorRetentionCmd.

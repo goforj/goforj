@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"goforj.dev/command"
 	{{- if and .Components.DemoApp .Components.HasDatabase }}
 	"fmt"
 	{{- end }}
@@ -19,12 +20,13 @@ type ResetCmd struct {
 	incidentRepo     *models.IncidentRepo
 	{{- end }}
 
-	Confirm bool `help:"Confirm destructive reset"`
+	Confirm bool
 }
 
-// Signature defines CLI metadata for this command.
-func (*ResetCmd) Signature() string {
-	return `name:"monitor:reset" help:"Delete all monitor, check, and incident records"`
+// Define declares CLI metadata for this command.
+func (c *ResetCmd) Define(cmd *command.Command) {
+	cmd.Name("monitor:reset").Summary("Delete all monitor, check, and incident records")
+	cmd.Flag(&c.Confirm).Help("Confirm destructive reset")
 }
 
 // NewResetCmd creates a new ResetCmd.

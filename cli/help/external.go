@@ -5,22 +5,21 @@ import (
 	"io"
 	"strings"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 )
 
 // renderExternalCLIFormatter favors a compact command list for product-facing CLIs.
-func renderExternalCLIFormatter(out io.Writer, _ kong.HelpOptions, ctx *kong.Context) {
-	node := selectedNode(ctx)
+func renderExternalCLIFormatter(out io.Writer, node *command.Help) {
 	maintainerHelp := maintainerHelpEnabled()
-	if node.Type == kong.CommandNode && (node != ctx.Model.Node || len(node.Children) == 0) {
+	if node.Path != node.Name {
 		PrintExternalCLICommandHelp(out, node)
 		return
 	}
-	printExternalCLIRootHelp(out, ctx.Model.Help, node, maintainerHelp)
+	printExternalCLIRootHelp(out, node.Summary, node, maintainerHelp)
 }
 
 // printExternalCLIRootHelp avoids framework categories when the binary is the product surface.
-func printExternalCLIRootHelp(out io.Writer, modelHelp string, node *kong.Node, maintainerHelp bool) {
+func printExternalCLIRootHelp(out io.Writer, modelHelp string, node *command.Help, maintainerHelp bool) {
 	name := strings.TrimSpace(node.Name)
 	if name != "" {
 		fmt.Fprintln(out, sectionHeader(name))
@@ -46,44 +45,37 @@ func printExternalCLIRootHelp(out io.Writer, modelHelp string, node *kong.Node, 
 }
 
 // PrintExternalCLICommandHelp renders detailed command help with explicit usage and flags.
-func PrintExternalCLICommandHelp(out io.Writer, node *kong.Node) {
+func PrintExternalCLICommandHelp(out io.Writer, node *command.Help) {
 	fmt.Fprintln(out, sectionHeader(node.Name))
-	if help := strings.TrimSpace(node.Help); help != "" {
+	if help := strings.TrimSpace(node.Summary); help != "" {
 		fmt.Fprintln(out, helpDescription(help))
 	}
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, categoryHeader("Usage"))
 	fmt.Fprintf(out, "  %s\n", helpCommand(commandUsage(node)))
 
-	if len(node.Positional) > 0 {
+	if rows := argumentRows(node.Args); len(rows) > 0 {
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, categoryHeader("Arguments"))
-		renderExternalCLIPositionals(out, node.Positional)
+		renderHelpRows(out, rows, "  ")
 	}
-	if rows := commandHelpRows(node); len(rows) > len(node.Positional) {
+	if rows := flagRows(node); len(rows) > 0 {
 		fmt.Fprintln(out)
 		fmt.Fprintln(out, categoryHeader("Flags"))
-		renderHelpRows(out, rows[len(node.Positional):], "  ")
+		renderHelpRows(out, rows, "  ")
 	}
-	if detail := strings.TrimSpace(node.Detail); detail != "" {
+	if detail := strings.TrimSpace(node.Description); detail != "" {
 		fmt.Fprintln(out)
 		renderCommandDetail(out, detail)
 	}
-}
-
-// renderExternalCLIPositionals separates arguments from flags so command help scans like common Unix tools.
-func renderExternalCLIPositionals(out io.Writer, positionals []*kong.Positional) {
-	rows := make([]helpRow, 0, len(positionals))
-	for _, positional := range positionals {
-		rows = append(rows, helpRow{name: positional.Name, help: positional.Help})
-	}
-	renderHelpRows(out, rows, "  ")
+	renderDeclaredExamples(out, node)
 }
 
 // visibleCommandChildren applies the same hidden-command policy before sorting root command lists.
-func visibleCommandChildren(node *kong.Node, maintainerHelp bool) []*kong.Node {
-	commands := make([]*kong.Node, 0, len(node.Children))
-	for _, child := range node.Children {
+func visibleCommandChildren(node *command.Help, maintainerHelp bool) []*command.Help {
+	commands := make([]*command.Help, 0, len(node.Commands))
+	for i := range node.Commands {
+		child := &node.Commands[i]
 		if commandVisibleInHelp(child, maintainerHelp) {
 			commands = append(commands, child)
 		}
@@ -92,7 +84,7 @@ func visibleCommandChildren(node *kong.Node, maintainerHelp bool) []*kong.Node {
 	return commands
 }
 
-// firstHelpLine keeps root help concise when Kong detail text spans multiple lines.
+// firstHelpLine keeps root help concise when command detail text spans multiple lines.
 func firstHelpLine(help string) string {
 	for _, line := range strings.Split(help, "\n") {
 		line = strings.TrimSpace(line)

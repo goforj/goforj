@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"unicode"
 
+	"goforj.dev/command"
+
 	"{{.GoModuleName}}/internal/runtime"
 
 	"goforj.dev/env/v3"
@@ -26,15 +28,15 @@ import (
 
 // CacheShellCmd opens a shell client for a configured cache store.
 type CacheShellCmd struct {
-	RawArgs  []string `arg:"" optional:"" passthrough:"" help:"Optional cache store name, then arguments passed to the cache client after --"`
-	Store    string   `help:"Cache store name"`
-	Method   string   `help:"Connection method" enum:"auto,local,compose" default:"auto"`
-	Print    bool     `help:"Print the selected client command without running it"`
-	Exec     string   `help:"Execute one cache command instead of opening an interactive shell"`
-	Select   bool     `help:"Open an interactive cache selector when available"`
-	NoSelect bool     `help:"Disable interactive selection"`
-	Verbose  bool     `help:"Print method selection details before launching"`
-	NoColor  bool     `help:"Disable ANSI colors"`
+	RawArgs  []string
+	Store    string
+	Method   string
+	Print    bool
+	Exec     string
+	Select   bool
+	NoSelect bool
+	Verbose  bool
+	NoColor  bool
 }
 
 type cacheShellStore struct {
@@ -79,10 +81,23 @@ func (e *cacheShellProcessExit) ExitCode() int {
 	return e.Code
 }
 
-// Signature defines CLI metadata for this command.
-func (*CacheShellCmd) Signature() string {
-	return `name:"cache:shell" aliases:"cache" help:"Open a shell for a configured cache store" goforj:"preboot"`
+// Define declares CLI metadata for this command.
+func (c *CacheShellCmd) Define(cmd *command.Command) {
+	cmd.Name("cache:shell").Summary("Open a shell for a configured cache store")
+	cmd.Alias("cache")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.RawArgs).Passthrough().Help("Optional cache store name, then arguments passed to the cache client after --")
+	cmd.Flag(&c.Store).Help("Cache store name")
+	cmd.Flag(&c.Method).Help("Connection method").In("auto", "local", "compose").Default("auto")
+	cmd.Flag(&c.Print).Help("Print the selected client command without running it")
+	cmd.Flag(&c.Exec).Help("Execute one cache command instead of opening an interactive shell")
+	cmd.Flag(&c.Select).Help("Open an interactive cache selector when available")
+	cmd.Flag(&c.NoSelect).Help("Disable interactive selection")
+	cmd.Flag(&c.Verbose).Help("Print method selection details before launching")
+	cmd.Flag(&c.NoColor).Help("Disable ANSI colors")
 }
+// Preboot marks a command that can run before services are wired.
+func (*CacheShellCmd) Preboot() {}
 
 // Help defines extended CLI help for this command.
 func (*CacheShellCmd) Help() string {

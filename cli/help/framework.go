@@ -5,23 +5,23 @@ import (
 	"io"
 	"strings"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/str/v3"
 )
 
 // renderFrameworkFormatter preserves the app-operation grouping expected by framework CLIs.
-func renderFrameworkFormatter(out io.Writer, _ kong.HelpOptions, ctx *kong.Context) {
-	node := selectedNode(ctx)
+func renderFrameworkFormatter(out io.Writer, node *command.Help) {
 	maintainerHelp := maintainerHelpEnabled()
-	if node.Type == kong.CommandNode && (node != ctx.Model.Node || len(node.Children) == 0) {
+	if node.Path != node.Name {
 		PrintCommandHelp(out, node)
 		return
 	}
 
-	printRootHelpHeader(out, ctx.Model.Help, node.Name)
+	printRootHelpHeader(out, node.Summary, node.Name)
 
-	sections := make(map[string][]*kong.Node)
-	for _, child := range node.Children {
+	sections := make(map[string][]*command.Help)
+	for i := range node.Commands {
+		child := &node.Commands[i]
 		if !commandVisibleInHelp(child, maintainerHelp) {
 			continue
 		}
@@ -36,7 +36,7 @@ func renderFrameworkFormatter(out io.Writer, _ kong.HelpOptions, ctx *kong.Conte
 	}
 }
 
-// printRootHelpHeader keeps custom Kong Help text authoritative when commands provide it.
+// printRootHelpHeader keeps custom help text authoritative when commands provide it.
 func printRootHelpHeader(out io.Writer, modelHelp string, modelName string) {
 	if help := strings.TrimSpace(modelHelp); help != "" {
 		for index, line := range strings.Split(help, "\n") {
@@ -60,12 +60,12 @@ func printRootHelpHeader(out io.Writer, modelHelp string, modelName string) {
 }
 
 // commandNamespace groups category-style commands without requiring every command to set a group tag.
-func commandNamespace(child *kong.Node) string {
+func commandNamespace(child *command.Help) string {
 	if child == nil {
 		return "app"
 	}
-	if child.Tag != nil {
-		if group := str.Of(child.Tag.Group).TrimSpace().String(); group != "" {
+	{
+		if group := str.Of(child.Group).TrimSpace().String(); group != "" {
 			return group
 		}
 	}

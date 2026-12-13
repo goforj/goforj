@@ -3,21 +3,18 @@ package {{ .PackageName }}
 import (
 	"context"
 
+	"goforj.dev/command"
 	"{{ .ModulePath }}/internal/logger"
 )
 
 // {{ .StructName }} handles the {{ .CommandName }} app command.
 type {{ .StructName }} struct {
 	logger *logger.AppLogger
-
-	// Define command arguments and flags here
-	// Arg string `arg:"" help:"Description of the argument"`
-	// Flag string `short:"f" help:"Description of the flag" default:"default value"`
 }
 
-// Signature keeps command metadata with the implementation so generated wiring stays package-local.
-func (*{{ .StructName }}) Signature() string {
-	return `name:"{{ .CommandName }}" help:"{{ .HelpText }}"{{ .AliasClause }}{{ .GroupClause }}`
+// Define declares the command for runtime parsing and source help.
+func (c *{{ .StructName }}) Define(cmd *command.Command) {
+	cmd.Name({{ printf "%q" .CommandName }}).Summary({{ printf "%q" .HelpText }})
 }
 
 // New{{ .StructName }} receives shared app services through Wire for this command.
@@ -27,7 +24,7 @@ func New{{ .StructName }}(logger *logger.AppLogger) *{{ .StructName }} {
 	}
 }
 
-// Run is the entrypoint Kong calls after parsing {{ .CommandName }}.
+// Run is the entrypoint after parsing {{ .CommandName }}.
 func (c *{{ .StructName }}) Run(ctx context.Context) error {
 	_ = ctx
 	c.logger.Info().Msg("{{ .StructName }} executed!")

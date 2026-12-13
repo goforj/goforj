@@ -3,15 +3,17 @@ package forj
 import (
 	"fmt"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 )
 
 // TestConsoleCmd prints semantic console output samples.
 type TestConsoleCmd struct{}
 
-// Signature returns the command-line contract used for registration.
-func (*TestConsoleCmd) Signature() string {
-	return `name:"test:console" help:"Print semantic console output samples" hidden:""`
+// Define declares the command-line contract used for registration.
+func (c *TestConsoleCmd) Define(cmd *command.Command) {
+	cmd.Name("test:console").Summary("Print semantic console output samples")
+	cmd.Hidden()
 }
 
 // NewTestConsoleCmd creates a new TestConsoleCmd.

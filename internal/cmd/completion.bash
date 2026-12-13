@@ -7,7 +7,9 @@ _forj() {
     [[ $line == *[[:space:]] ]] && args+=("")
     word=${args[${#args[@]}-1]}
     while IFS= read -r candidate; do
-        if [[ $COMP_WORDBREAKS == *:* && $word == *:* ]]; then
+        if [[ $COMP_WORDBREAKS == *=* && $word == -*=* ]]; then
+            candidate=${candidate#*=}
+        elif [[ $COMP_WORDBREAKS == *:* && $word == *:* ]]; then
             candidate=${candidate#"${word%:*}:"}
         fi
         COMPREPLY+=("$candidate")

@@ -7,32 +7,45 @@ import (
 	"strings"
 	"text/template"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
-	"goforj.dev/str/v3"
-
 	"goforj.dev/makecmd/internal/maker"
+	"goforj.dev/str/v3"
 )
 
 // ControllerCmd creates app-owned HTTP controllers and registers them with generated routing.
 type ControllerCmd struct {
-	Name          string `arg:"" help:"Name of the controller (e.g. Hello)"`
-	OutputDir     string `short:"d" help:"Directory to write the controller file to. Grouped names default to their owning package path." default:"./internal"`
-	Remove        bool   `help:"Remove the generated controller file and wiring instead of creating it."`
-	DryRun        bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
-	Diff          bool   `help:"Preview creation with source changes without writing files."`
-	Open          bool   `short:"o" help:"Open the generated controller in your editor."`
-	NoOpen        bool   `name:"no-open" help:"Do not open the generated controller, even when FORJ_MAKE_OPEN would."`
-	MakeOpen      string `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
-	EditorCommand string `name:"editor" env:"FORJ_EDITOR" hidden:""`
+	Name          string
+	OutputDir     string
+	Remove        bool
+	DryRun        bool
+	Diff          bool
+	Open          bool
+	NoOpen        bool
+	MakeOpen      string
+	EditorCommand string
 }
 
 // defaultControllerOutputDir is the fallback root for grouped controllers.
 const defaultControllerOutputDir = "./internal"
 
-// Signature exposes make:controller as preboot metadata because route generation should not require app startup.
-func (*ControllerCmd) Signature() string {
-	return `name:"make:controller" help:"Create a new controller" goforj:"preboot"`
+// Define exposes make:controller as preboot metadata because route generation should not require app startup.
+func (c *ControllerCmd) Define(cmd *command.Command) {
+	cmd.Name("make:controller").Summary("Create a new controller")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Help("Name of the controller (e.g. Hello)")
+	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the controller file to. Grouped names default to their owning package path.").Default("./internal")
+	cmd.Flag(&c.Remove).Help("Remove the generated controller file and wiring instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated controller in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated controller, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
+
+// Preboot marks a command that can run before services are wired.
+func (*ControllerCmd) Preboot() {}
 
 // NewControllerCmd creates the generator without runtime dependencies so it can run before Wire bootstrap.
 func NewControllerCmd() *ControllerCmd {

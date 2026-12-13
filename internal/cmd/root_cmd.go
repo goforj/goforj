@@ -1,13 +1,16 @@
 package cmd
 
-import "goforj.dev/internal/forj"
+import (
+	"goforj.dev/command"
+	"goforj.dev/internal/forj"
+)
 
 // RootCmd is the root command for the application.
 type RootCmd struct {
-	RootCmd forj.RootCmd `kong:"embed"`
+	RootCmd forj.RootCmd
 
-	CompletionCmd CompletionCmd `cmd:"" name:"completion" help:"Generate shell completions for Bash or Zsh"`
-	HelloWorldCmd HelloWorldCmd `cmd:"" name:"hello:world" help:"Hello world command" hidden:""`
+	CompletionCmd CompletionCmd
+	HelloWorldCmd HelloWorldCmd
 }
 
 // NewRootCmd creates a new RootCmd with the given commands.
@@ -19,4 +22,13 @@ func NewRootCmd(
 		RootCmd:       *goForgeRootCmd,
 		HelloWorldCmd: *helloWorldCmd,
 	}
+}
+
+// CommandList exposes the wired command instances in declaration order.
+func (r *RootCmd) CommandList() []command.Definition {
+	list := r.RootCmd.CommandList()
+	return append(list,
+		&r.CompletionCmd,
+		&r.HelloWorldCmd,
+	)
 }

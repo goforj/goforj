@@ -21,6 +21,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/goforj/execx"
+	"goforj.dev/command"
 	"goforj.dev/console"
 	envx "goforj.dev/env/v3"
 	"goforj.dev/internal/build"
@@ -84,9 +85,9 @@ type activeDevLifecycleTransaction struct {
 	summary     devLifecycleTransactionSummary
 }
 
-// Signature declares the development command exposed by the root CLI.
-func (*DevCmd) Signature() string {
-	return `name:"dev" help:"Run development watchers"`
+// Define declares the development command exposed by the root CLI.
+func (c *DevCmd) Define(cmd *command.Command) {
+	cmd.Name("dev").Summary("Run development watchers")
 }
 
 // newDevRuntimeState keeps dotenv reloads and output streaming on one boundary.

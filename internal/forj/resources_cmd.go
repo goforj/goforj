@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/projectlayout"
@@ -23,13 +24,15 @@ import (
 
 // ResourcesListCmd inspects the selected App without building its binary.
 type ResourcesListCmd struct {
-	Check bool `help:"Include readiness checks from the running local App"`
-	JSON  bool `help:"Print the inventory as JSON"`
+	Check bool
+	JSON  bool
 }
 
-// Signature keeps the developer inventory separate from the backup contract.
-func (*ResourcesListCmd) Signature() string {
-	return `name:"resources:list" help:"List configured resources for this App"`
+// Define keeps the developer inventory separate from the backup contract.
+func (c *ResourcesListCmd) Define(cmd *command.Command) {
+	cmd.Name("resources:list").Summary("List configured resources for this App")
+	cmd.Flag(&c.Check).Help("Include readiness checks from the running local App")
+	cmd.Flag(&c.JSON).Help("Print the inventory as JSON")
 }
 
 // Run lists resources from the same Project files used by generation.
@@ -37,15 +40,19 @@ func (c *ResourcesListCmd) Run() error { return inspectResources(os.Stdout, "", 
 
 // ResourcesShowCmd explains a configured resource and its generated accessor.
 type ResourcesShowCmd struct {
-	Kind  string `arg:"" help:"Resource kind, such as cache or queue"`
-	Name  string `arg:"" optional:"" help:"Logical resource name, defaults to the selected resource"`
-	Check bool   `help:"Include readiness from the running local App"`
-	JSON  bool   `help:"Print the resource as JSON"`
+	Kind  string
+	Name  string
+	Check bool
+	JSON  bool
 }
 
-// Signature exposes a lookup by logical name even when the backend name differs.
-func (*ResourcesShowCmd) Signature() string {
-	return `name:"resources:show" help:"Show a resource's driver, configuration source and accessor"`
+// Define exposes a lookup by logical name even when the backend name differs.
+func (c *ResourcesShowCmd) Define(cmd *command.Command) {
+	cmd.Name("resources:show").Summary("Show a resource's driver, configuration source and accessor")
+	cmd.Arg(&c.Kind).Help("Resource kind, such as cache or queue")
+	cmd.Arg(&c.Name).Optional().Help("Logical resource name, defaults to the selected resource")
+	cmd.Flag(&c.Check).Help("Include readiness from the running local App")
+	cmd.Flag(&c.JSON).Help("Print the resource as JSON")
 }
 
 // Run narrows the inventory before making any optional readiness request.

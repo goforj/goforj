@@ -3,8 +3,6 @@
 
 package wire
 
-{{- $help := or .HelpImportAlias "help" }}
-
 import (
 	"context"
 	"errors"
@@ -15,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 {{- if .Components.Cache }}
 	"goforj.dev/cache"
 {{- end }}
@@ -42,7 +40,6 @@ import (
 	"{{.GoModuleName}}/internal/resources/eventbus"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
-	{{if .HelpImportAlias}}{{.HelpImportAlias}} {{end}}{{if .LocalKongHelp}}"{{.GoModuleName}}/internal/konghelp"{{else}}"goforj.dev/cli/help"{{end}}
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -231,10 +228,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	command := ""
-	if len(args) > 0 {
-		command = args[0]
-	}
+	commandName := ""
 	origin := strings.TrimSpace(os.Getenv("FORJ_COMMAND_ORIGIN"))
 	// Preserve a live command context through shutdown while still cleaning up before parser failures return.
 	var stopSignals context.CancelFunc
@@ -245,76 +239,66 @@ func (a *App) Run(ctx context.Context, args []string) error {
 	}()
 	shutdownTimeout := a.shutdownTimeoutForOrigin(origin)
 	defer func() {
-		a.shutdownAfterRun(ctx, command, args, origin, shutdownTimeout)
+		a.shutdownAfterRun(ctx, commandName, args, origin, shutdownTimeout)
 	}()
-	parser, err := kong.New(
-		a.RootCmd(),
-		kong.Name(cmd.AppHelpName()),
-		kong.Help({{$help}}.{{.HelpFormatterFunc}}),
-	)
-	if err != nil {
-		return err
+	if a.RootCmd() == nil {
+		return errors.New("missing root command")
 	}
-
+	parser := cmd.Parser(a.RootCmd())
 	if len(args) == 0 {
-		parseCtx, _ := parser.Parse([]string{"--help"})
-		parseCtx.PrintUsage(false)
-		return nil
+		args = []string{"--help"}
 	}
-
-	parseCtx, err := parser.Parse(args)
-	if err != nil {
-		return {{$help}}.CommandParseError(parser, command, err)
-	}
-	ctx, stop := runtime.CLINotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
-	stopSignals = stop
-	ctx = a.inspects.Begin(ctx, runtime.SourceCLI, parseCtx.Command(), map[string]string{
-		"command": command,
-	})
-	parseCtx.BindTo(ctx, (*context.Context)(nil))
-	parseCtx.Bind(cmd.NewContext(ctx, cmd.Resources{
-		Logger: a.logger,
+	parser.Use(func(next command.Handler) command.Handler {
+		return func(parent context.Context, inv *command.Command) error {
+			ctx, stopSignals = runtime.CLINotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
+			commandName = inv.CanonicalName()
+			ctx = a.inspects.Begin(ctx, runtime.SourceCLI, commandName, map[string]string{"command": commandName})
+			ctx = cmd.NewContext(ctx, cmd.Resources{
+				Logger: a.logger,
 {{- if .Components.Cache }}
-		Caches: a.cache,
+				Caches: a.cache,
 {{- end }}
 {{- if .Components.HasDatabase }}
-		DB: a.db,
+				DB: a.db,
 {{- end }}
 {{- if .Components.Events }}
-		Events: a.events,
+				Events: a.events,
 {{- end }}
 {{- if .Components.Feature }}
-		Features: a.features,
+				Features: a.features,
 {{- end }}
 {{- if .Components.Mail }}
-		Mail: a.mail,
+				Mail: a.mail,
 {{- end }}
 {{- if .Components.Notification }}
-		Notifications: a.notifications,
+				Notifications: a.notifications,
 {{- end }}
 {{- if .Components.Jobs }}
-		Queues: a.queues,
+				Queues: a.queues,
 {{- end }}
 {{- if .Components.Search }}
-		Searches: a.search,
+				Searches: a.search,
 {{- end }}
 {{- if .Components.Storage }}
-		Storage: a.storage,
+				Storage: a.storage,
 {{- end }}
-	}))
-	defer func() {
-		a.inspects.Finish(ctx, "", nil)
-	}()
-	if err := a.Startup(ctx); err != nil {
-		a.inspects.Finish(ctx, "error", err)
-		return err
-	}
-	if err := parseCtx.Run(); err != nil {
-		a.inspects.Finish(ctx, "error", err)
-		return err
-	}
-	a.inspects.Finish(ctx, "ok", nil)
-	return nil
+			})
+			defer func() {
+				a.inspects.Finish(ctx, "", nil)
+			}()
+			if err := a.Startup(ctx); err != nil {
+				a.inspects.Finish(ctx, "error", err)
+				return err
+			}
+			if err := next(ctx, inv); err != nil {
+				a.inspects.Finish(ctx, "error", err)
+				return err
+			}
+			a.inspects.Finish(ctx, "ok", nil)
+			return nil
+		}
+	})
+	return cmd.UsageResult(parser, args, parser.Run(ctx, args))
 }
 
 // shutdownAfterRun centralizes deferred shutdown so command completion and inspect finalization stay ordered.

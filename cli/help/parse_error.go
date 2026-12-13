@@ -5,12 +5,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/alecthomas/kong"
+	"goforj.dev/command"
 	"goforj.dev/internal/clioutput"
 )
 
 // CommandParseError adds the first command Help example to parse errors.
-func CommandParseError(parser *kong.Kong, command string, err error) error {
+func CommandParseError(parser *command.Help, command string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -22,24 +22,28 @@ func CommandParseError(parser *kong.Kong, command string, err error) error {
 }
 
 // commandExample extracts the first declared example so parse errors can offer a useful next attempt.
-func commandExample(parser *kong.Kong, command string) string {
-	if parser == nil || parser.Model == nil || parser.Model.Node == nil || command == "" {
+func commandExample(parser *command.Help, command string) string {
+	if parser == nil || command == "" {
 		return ""
 	}
-	node := findCommandNode(parser.Model.Node, command)
+	node := findCommandNode(parser, command)
 	if node == nil {
 		return ""
 	}
-	return FirstExampleFromDetail(node.Detail)
+	if len(node.Examples) > 0 {
+		return node.Examples[0].Command
+	}
+	return FirstExampleFromDetail(node.Description)
 }
 
-// findCommandNode walks nested Kong commands because preboot command aliases can live below the root.
-func findCommandNode(node *kong.Node, command string) *kong.Node {
-	if node.Type == kong.CommandNode && (node.Name == command || stringSliceContains(node.Aliases, command)) {
+// findCommandNode walks nested commands because preboot command aliases can live below the root.
+func findCommandNode(node *command.Help, command string) *command.Help {
+	if node.Name == command || stringSliceContains(node.Aliases, command) {
 		return node
 	}
-	for _, child := range node.Children {
-		if child.Type == kong.CommandNode && (child.Name == command || stringSliceContains(child.Aliases, command)) {
+	for i := range node.Commands {
+		child := &node.Commands[i]
+		if child.Name == command || stringSliceContains(child.Aliases, command) {
 			return child
 		}
 		if found := findCommandNode(child, command); found != nil {

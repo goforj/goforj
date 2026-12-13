@@ -30,7 +30,20 @@ func TestInteractiveCompletion(t *testing.T) {
 	writeDiscoveryFile(t, "go.mod", "module example.org/ledger\n")
 	writeDiscoveryFile(t, ".goforj.yml", "project_name: Ledger\n")
 
-	writeDiscoveryFile(t, "app/billing/root.go", "package billing\ntype RootCmd struct{ Invoice InvoiceCmd `cmd:\"\"` }; type InvoiceCmd struct{DryRun bool}; func(InvoiceCmd) Signature() string {return `name:\"invoice:send\" help:\"Send invoice\"`}")
+	writeDiscoveryFile(t, "app/billing/root.go", `package billing
+
+type RootCmd struct{ Invoice InvoiceCmd }
+func (r *RootCmd) CommandList() []command.Definition {
+    return []command.Definition{&r.Invoice}
+}
+
+type InvoiceCmd struct{ DryRun bool; Format string }
+func (c *InvoiceCmd) Define(cmd *command.Command) {
+    cmd.Name("invoice:send").Summary("Send invoice")
+    cmd.Flag(&c.DryRun)
+    cmd.Flag(&c.Format).In("csv", "json")
+}
+`)
 	// A broken sibling must never force a build or hide the healthy App.
 	writeDiscoveryFile(t, "app/root.go", "package app\ntype RootCmd struct{ Missing missing.Cmd `cmd:\"\"` }")
 	for _, tc := range []struct {
@@ -101,6 +114,8 @@ source <(forj completion zsh)`
 			await("READYOK")
 			for _, tc := range []struct{ input, want string }{
 				{"dow", "down"},
+				{"billing invoice:send --format j", "billing invoice:send --format json"},
+				{"billing invoice:send --format=c", "billing invoice:send --format=csv"},
 				{"build --timi", "build --timings"},
 				{"bill", "billing"},
 				{"billing invoice:se", "billing invoice:send"},

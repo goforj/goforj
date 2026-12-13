@@ -3,6 +3,7 @@ package migrations
 import (
 	"context"
 
+	"goforj.dev/command"
 	"goforj.dev/console"
 	"goforj.dev/migrate"
 	"{{.GoModuleName}}/internal/logger"
@@ -12,8 +13,8 @@ import (
 // MigrateCmd runs database migrations for the selected app stream.
 type MigrateCmd struct {
 	Step       int    `help:"Number of migrations to apply" default:"0"` // 0 = all
-	DryRun     bool   `help:"Show what would run without applying"`
-	Connection string `help:"Database connection name"`
+	DryRun     bool
+	Connection string
 
 	logger *logger.AppLogger
 	db     *database.Connections
@@ -30,9 +31,12 @@ func NewMigrateCmd(
 	}
 }
 
-// Signature defines CLI metadata for this command.
-func (*MigrateCmd) Signature() string {
-	return `name:"migrate" help:"Run database migration"`
+// Define declares CLI metadata for this command.
+func (c *MigrateCmd) Define(cmd *command.Command) {
+	cmd.Name("migrate").Summary("Run database migration")
+	cmd.Flag(&c.Step).Help("Number of migrations to apply").Default(0)
+	cmd.Flag(&c.DryRun).Help("Show what would run without applying")
+	cmd.Flag(&c.Connection).Help("Database connection name")
 }
 
 // Run executes the command.
