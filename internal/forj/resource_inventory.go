@@ -78,10 +78,15 @@ func resourceInventory(components project.Components, app project.App, apps []pr
 		if def.Key == project.ResourceDatabase {
 			defaultName = cmp.Or(strings.ToLower(scoped["DB_DEFAULT"]), defaultName)
 		}
-		children := slices.DeleteFunc(names[def.Key], func(n string) bool { return n == "default" })
-		for _, name := range append([]string{"default"}, children...) {
+		// SEARCH_DRIVER supplies defaults for named indexes. It does not create an index.
+		instances := names[def.Key]
+		if def.Key != project.ResourceSearch {
+			children := slices.DeleteFunc(instances, func(n string) bool { return n == "default" })
+			instances = append([]string{"default"}, children...)
+		}
+		for _, name := range instances {
 			key := root
-			if name != "default" {
+			if name != "default" || def.Key == project.ResourceSearch {
 				key += "_" + strings.ToUpper(name)
 			}
 			driver, origin := inventoryDriver(def, components, key, scoped, sources)
@@ -151,9 +156,21 @@ func inventoryAccessor(item inventoryItem) string {
 		return ""
 	}
 	for _, decl := range file.Decls {
-		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv != nil && fn.Name.Name == method && len(fn.Type.Params.List) == 0 && fn.Type.Results != nil {
-			return fmt.Sprintf("%s.%s()", file.Name.Name, method)
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != method || fn.Recv == nil || len(fn.Type.Params.List) != 0 || fn.Type.Results.NumFields() == 0 {
+			continue
 		}
+		// Names, Instances and Driver also take no arguments but return metadata.
+		switch result := fn.Type.Results.List[0].Type.(type) {
+		case *ast.StarExpr, *ast.SelectorExpr:
+		case *ast.Ident:
+			if item.Kind != project.ResourceEvents || result.Name != "Bus" {
+				continue
+			}
+		default:
+			continue
+		}
+		return fmt.Sprintf("%s.%s()", file.Name.Name, method)
 	}
 	return ""
 }

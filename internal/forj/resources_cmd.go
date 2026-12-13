@@ -11,7 +11,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"text/tabwriter"
 	"time"
 
 	"goforj.dev/console"
@@ -110,51 +109,105 @@ func inspectResources(out io.Writer, kind, name string, check, asJSON bool) erro
 
 // printInventory keeps the list compact and reserves configuration details for a single lookup.
 func printInventory(out io.Writer, app string, items []inventoryItem, detail, check bool) error {
-	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
 	if detail {
 		item := items[0]
-		fmt.Fprintf(w, "%s · %s · %s\n\n", console.Colorize(console.ColorBoldWhite, str.Of(string(item.Kind)).Pascal().String()), item.Name, app)
-		fmt.Fprintf(w, "  Driver\t%s\n  Source\t%s\n", item.Driver, item.Source)
-		if item.Backend != "" {
-			fmt.Fprintf(w, "  Backend\t%s\n", item.Backend)
-		}
-		if len(item.Supported) > 0 {
-			fmt.Fprintf(w, "  Supported\t%s\n", strings.Join(item.Supported, ", "))
-		}
-		if item.Accessor != "" {
-			fmt.Fprintf(w, "  Accessor\t%s\n", item.Accessor)
-		} else if item.Name != "default" || (item.Kind != project.ResourceSearch && item.Default) {
-			fmt.Fprintln(w, "  Accessor\tnot found, run forj generate")
-		}
-		fmt.Fprintf(w, "  Health\t%s\n", item.Health)
-	} else {
-		label := "resources"
-		if len(items) == 1 {
-			label = "resource"
-		}
-		fmt.Fprintf(w, "%s · %d %s\n", console.Colorize(console.ColorBoldWhite, app), len(items), label)
-		if len(items) == 0 {
-			return w.Flush()
-		}
-		fmt.Fprintln(w)
-		fmt.Fprint(w, "  Resource\tName\tDriver\tBackend")
-		if check {
-			fmt.Fprint(w, "\tHealth")
-		}
-		fmt.Fprintln(w)
-		for _, item := range items {
-			name := item.Name
-			if item.Default && name != "default" {
-				name += " (default)"
-			}
-			fmt.Fprintf(w, "  %s\t%s\t%s\t%s", str.Of(string(item.Kind)).Pascal().String(), name, item.Driver, cmp.Or(item.Backend, "-"))
-			if check {
-				fmt.Fprintf(w, "\t%s", item.Health)
-			}
-			fmt.Fprintln(w)
-		}
+		title := str.Of(string(item.Kind)).Pascal().String() + " · " + item.Name + " · " + app
+		_, err := fmt.Fprintln(out, console.RenderSection(title)+"\n\n"+inventoryDetails(item))
+		return err
 	}
-	return w.Flush()
+	label := "resources"
+	if len(items) == 1 {
+		label = "resource"
+	}
+	title := console.RenderSection(fmt.Sprintf("%s · %d %s", app, len(items), label))
+	if len(items) > 0 {
+		title += "\n\n" + inventoryTable(items, check)
+	}
+	_, err := fmt.Fprintln(out, title)
+	return err
+}
+
+// inventoryDetails keeps long configuration keys and driver lists aligned when they wrap.
+func inventoryDetails(item inventoryItem) string {
+	fields := []console.KeyValue{console.KV("Driver", item.Driver), console.KV("Source", item.Source)}
+	if item.Backend != "" {
+		fields = append(fields, console.KV("Backend", item.Backend))
+	}
+	if len(item.Supported) > 0 {
+		fields = append(fields, console.KV("Supported", strings.Join(item.Supported, ", ")))
+	}
+	if item.Accessor != "" {
+		fields = append(fields, console.KV("Accessor", console.Colorize(console.ColorCyan, item.Accessor)))
+	} else if item.Name != "default" || item.Default {
+		fields = append(fields, console.KV("Accessor", "not found, run forj generate"))
+	}
+	fields = append(fields, console.KV("Health", inventoryHealth(item.Health)))
+	return console.RenderKeyValues(fields...)
+}
+
+// inventoryTable omits the backend column when no queue needs a separate transport name.
+func inventoryTable(items []inventoryItem, check bool) string {
+	backend := slices.ContainsFunc(items, func(item inventoryItem) bool { return item.Backend != "" })
+	headers := []string{"Resource", "Name", "Driver"}
+	if backend {
+		headers = append(headers, "Backend")
+	}
+	if check {
+		headers = append(headers, "Health")
+	}
+	rows := make([][]string, 0, len(items))
+	for _, item := range items {
+		name := item.Name
+		if item.Default && name != "default" {
+			name += " (default)"
+		}
+		row := []string{str.Of(string(item.Kind)).Pascal().String(), name, item.Driver}
+		if backend {
+			row = append(row, item.Backend)
+		}
+		if check {
+			row = append(row, inventoryHealth(item.Health))
+		}
+		rows = append(rows, row)
+	}
+	width := 2 * (len(headers) - 1)
+	for col, header := range headers {
+		longest := len(header)
+		for _, row := range rows {
+			longest = max(longest, console.VisibleWidth(row[col]))
+		}
+		width += longest
+	}
+	if width <= console.Width() {
+		return console.RenderTable(headers, rows, console.TableCompact())
+	}
+	// Keep identifiers together in narrow terminal panes.
+	blocks := make([]string, 0, len(rows))
+	for _, row := range rows {
+		title := console.Style(row[0]+" · "+row[1], console.StyleBold)
+		fields := []console.KeyValue{}
+		for i := 2; i < len(row); i++ {
+			if row[i] != "" {
+				fields = append(fields, console.KV(headers[i], row[i]))
+			}
+		}
+		blocks = append(blocks, console.Wrap(title, console.Width())+"\n"+console.RenderKeyValues(fields...))
+	}
+	return strings.Join(blocks, "\n\n")
+}
+
+// inventoryHealth keeps the status readable without color, including when a probe is missing.
+func inventoryHealth(status string) string {
+	color := console.ColorGray
+	switch status {
+	case "ready":
+		color = console.ColorGreen
+	case "failed":
+		color = console.ColorRed
+	case "driver mismatch":
+		color = console.ColorYellow
+	}
+	return console.Colorize(color, status)
 }
 
 // checkInventory queries the local App once and never forwards its diagnostic token to a redirect.
@@ -199,12 +252,12 @@ func checkInventory(items []inventoryItem, app, port, token string) error {
 				continue
 			}
 			switch {
+			case probe.Status != "ok":
+				items[i].Health = "failed"
 			case probe.Driver != "" && project.CanonicalResourceDriver(item.Kind, probe.Driver) != item.Driver:
 				items[i].Health = "driver mismatch"
-			case probe.Status == "ok":
-				items[i].Health = "ready"
 			default:
-				items[i].Health = "failed"
+				items[i].Health = "ready"
 			}
 			break
 		}

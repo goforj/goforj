@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
+	"goforj.dev/console"
 	"goforj.dev/internal/generate"
 	"goforj.dev/project"
 )
@@ -70,6 +71,9 @@ func TestInventoryOffline(t *testing.T) {
 			t.Errorf("missing %q in %s", want, out.String())
 		}
 	}
+	if got := inventoryAccessor(inventoryItem{Kind: project.ResourceQueue, Name: "instances"}); got != "" {
+		t.Fatalf("metadata method offered as an accessor: %s", got)
+	}
 	t.Setenv("FORJ_APP", "editorial")
 	out.Reset()
 	if err := inspectResources(&out, "", "", false, false); err != nil {
@@ -96,7 +100,7 @@ func TestInventoryReadiness(t *testing.T) {
 			t.Error("wrong readiness request")
 		}
 		w.WriteHeader(http.StatusServiceUnavailable)
-		fmt.Fprint(w, `{"app":"app","checks":[{"type":"db","name":"default","status":"ok","driver":"sqlite"},{"type":"queue","name":"reports","status":"failed","error":"secret-value"},{"type":"cache","name":"default","driver":"redis","status":"ok"}]}`)
+		fmt.Fprint(w, `{"app":"app","checks":[{"type":"db","name":"default","status":"ok","driver":"sqlite"},{"type":"queue","name":"reports","status":"failed","driver":"redis","error":"secret-value"},{"type":"cache","name":"default","driver":"redis","status":"ok"}]}`)
 	}))
 	defer server.Close()
 	items := []inventoryItem{{Kind: "database", Name: "default", Driver: "sqlite"}, {Kind: "queue", Name: "reports"}, {Kind: "cache", Name: "default", Driver: "memory"}, {Kind: "mail", Name: "default"}}
@@ -252,5 +256,54 @@ func TestInventoryInputErrors(t *testing.T) {
 	t.Setenv("FORJ_APP", "missing")
 	if err := inspectResources(&out, "", "", false, false); err == nil || !strings.Contains(err.Error(), "unknown App") {
 		t.Fatalf("missing App: %v", err)
+	}
+}
+
+// TestInventorySearch distinguishes the shared driver setting from an actual index.
+func TestInventorySearch(t *testing.T) {
+	app := project.AppForName("app")
+	components := project.Components{Search: true}
+	values := map[string]string{"SEARCH_DRIVER": "bleve"}
+	if got := resourceInventory(components, app, nil, values); len(got) != 0 {
+		t.Fatalf("unexpected index: %+v", got)
+	}
+	values["SEARCH_DEFAULT_DRIVER"] = "bleve"
+	if got := resourceInventory(components, app, nil, values); len(got) != 1 || got[0].Source != "SEARCH_DEFAULT_DRIVER" {
+		t.Fatalf("explicit default index: %+v", got)
+	}
+	delete(values, "SEARCH_DEFAULT_DRIVER")
+	values["SEARCH_POSTS_DRIVER"] = "bleve"
+	if got := resourceInventory(components, app, nil, values); len(got) != 1 || got[0].Name != "posts" || got[0].Source != "SEARCH_POSTS_DRIVER" {
+		t.Fatalf("named index: %+v", got)
+	}
+}
+
+// TestInventoryPresentation protects the plain text content and keeps narrow panes readable.
+func TestInventoryPresentation(t *testing.T) {
+	defer console.SetDefault(console.Default())
+	items := []inventoryItem{{Kind: "queue", Name: "reports", Driver: "workerpool", Backend: "blog-reports", Health: "ready"}, {Kind: "notification", Name: "default", Driver: "log", Health: "no probe"}}
+	console.SetDefault(console.New(console.Config{Width: 80, Color: console.ColorAlways, Characters: console.Unicode}))
+	styled := inventoryTable(items, true)
+	if !strings.Contains(styled, console.StyleBold+"Resource") || !strings.Contains(styled, console.ColorGreen+"ready") {
+		t.Fatalf("missing emphasis: %q", styled)
+	}
+	console.SetDefault(console.New(console.Config{Width: 80, Color: console.ColorNever, Characters: console.Unicode}))
+	if plain := inventoryTable(items, true); plain != console.StripANSI(styled) {
+		t.Fatalf("color changed content: %q vs %q", plain, styled)
+	}
+	console.SetDefault(console.New(console.Config{Width: 40, Color: console.ColorNever, Characters: console.Unicode}))
+	narrow := inventoryTable(items, true)
+	for _, want := range []string{"Queue · reports", "Notification · default", "workerpool", "blog-reports", "ready", "no probe"} {
+		if !strings.Contains(narrow, want) {
+			t.Errorf("lost %q in %s", want, narrow)
+		}
+	}
+	for _, line := range strings.Split(narrow, "\n") {
+		if console.VisibleWidth(line) > 40 {
+			t.Errorf("overflow: %q", line)
+		}
+	}
+	if got := inventoryTable(items[1:], false); strings.Contains(got, "Backend") || strings.Contains(got, "Health") {
+		t.Fatalf("unexpected columns: %s", got)
 	}
 }
