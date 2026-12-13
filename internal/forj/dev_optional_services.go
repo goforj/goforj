@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"goforj.dev/internal/devservices"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/project"
 )
@@ -20,7 +21,7 @@ type devOptionalServices struct {
 
 // run starts the required profiles first so two Compose processes cannot race to create the network.
 func (s *devOptionalServices) run(ctx context.Context, components project.Components, tasks []project.DevTask, progress *devStartupProgress) error {
-	if len(tasks) != 1 || !isGeneratedDockerComposeUpTask(tasks[0]) || !components.Docker {
+	if s == nil || len(tasks) != 1 || !isGeneratedDockerComposeUpTask(tasks[0]) || !components.Docker {
 		return runDevTasks(tasks, progress)
 	}
 	required, optional := devComposeGroups(components)
@@ -81,9 +82,13 @@ func devComposeGroups(components project.Components) (string, string) {
 		switch profile {
 		case "grafana", "victoriametrics", "mailpit":
 			optional = append(optional, profile)
-		case "*", "":
-			return "", ""
 		default:
+			// Compose rejects a standalone group if none of its profiles selects a service.
+			database := profile == "mysql" && components.DatabaseMySQL ||
+				profile == "postgres" && components.DatabasePostgres
+			if _, known := devservices.DefinitionByProfile(profile); !known && !database {
+				return "", ""
+			}
 			required = append(required, profile)
 		}
 	}

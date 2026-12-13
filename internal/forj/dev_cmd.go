@@ -347,7 +347,11 @@ func runDevInitialLifecycle(ctx context.Context, config *project.Config, outWrit
 	plan := planDevInitialTasks(config)
 	if plan.fastPath {
 		preparation := newDevDatabasePreparation(ctx, config)
-		built, err := prepareDevStartup(preparation, plan.preBuild, outWriter, errWriter, progress, &initial.services)
+		// Owner generators may need any selected service and can replace the migration binary.
+		if len(plan.postMigrate) == 0 {
+			preparation.initial = initial
+		}
+		built, err := prepareDevStartup(preparation, plan.preBuild, outWriter, errWriter, progress)
 		if err != nil {
 			return err
 		}
@@ -357,9 +361,6 @@ func runDevInitialLifecycle(ctx context.Context, config *project.Config, outWrit
 				if err := runDevInitialBuild(config, phaseOut, phaseErr); err != nil {
 					return err
 				}
-			}
-			if len(plan.postMigrate) == 0 {
-				preparation.initial = initial
 			}
 			return runDevAppSetup(preparation, phaseOut, phaseErr)
 		}, progress); err != nil {

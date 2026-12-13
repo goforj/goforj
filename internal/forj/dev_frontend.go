@@ -190,7 +190,11 @@ func starterBuildJob(config *project.Config, tasks []project.DevTask) (devStarte
 }
 
 // prepareDevStartup keeps ordered setup as the fallback when a starter changes during Compose.
-func prepareDevStartup(preparation *devDatabasePreparation, tasks []project.DevTask, out, errOut io.Writer, progress *devStartupProgress, services *devOptionalServices) (bool, error) {
+func prepareDevStartup(preparation *devDatabasePreparation, tasks []project.DevTask, out, errOut io.Writer, progress *devStartupProgress) (bool, error) {
+	var services *devOptionalServices
+	if preparation.initial != nil {
+		services = &preparation.initial.services
+	}
 	if plan, ok := starterBuildJob(preparation.config, tasks); ok {
 		plan.services, plan.components = services, preparation.config.Render.Components
 		built, err := runStarterBuild(preparation.ctx, plan, tasks, out, errOut, progress)

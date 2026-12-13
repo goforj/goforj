@@ -48,9 +48,11 @@ esac`)
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	var services devOptionalServices
+	prep := newDevDatabasePreparation(ctx, config)
+	prep.initial = &devInitialLaunch{}
+	services := &prep.initial.services
 	defer services.stop()
-	built, err := prepareDevStartup(newDevDatabasePreparation(ctx, config), config.Dev.Pre, io.Discard, io.Discard, nil, &services)
+	built, err := prepareDevStartup(prep, config.Dev.Pre, io.Discard, io.Discard, nil)
 	if !built || err != nil {
 		t.Fatalf("startup built=%v err=%v", built, err)
 	}
@@ -128,6 +130,8 @@ func TestComposeGroupSelection(t *testing.T) {
 	check("mailpit", "", "mailpit")
 	check("mysql", "", "")
 	check("*,grafana", "", "")
+	check("stale,mailpit", "", "")
+	check("postgres,mailpit", "", "")
 	t.Setenv("COMPOSE_REMOVE_ORPHANS", "true")
 	check("mysql,grafana", "", "")
 	t.Setenv("COMPOSE_REMOVE_ORPHANS", "")
@@ -142,5 +146,20 @@ func TestComposeGroupSelection(t *testing.T) {
 		if err := os.Remove(file); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// TestComposeBeforeGenerator preserves the full service set for custom post-migration tasks.
+func TestComposeBeforeGenerator(t *testing.T) {
+	config := optionalServiceFixture(t, `echo "$COMPOSE_PROFILES" > selected; exit 1`)
+	config.Dev.AutoMigrate = true
+	config.Dev.Pre = []project.DevTask{config.Dev.Pre[0], {Name: "Generate reports", Cmd: "./bin/app reports:generate"}}
+	initial := &devInitialLaunch{}
+	defer initial.services.stop()
+	if err := runDevInitialLifecycle(t.Context(), config, io.Discard, io.Discard, initial, nil); err == nil {
+		t.Fatal("expected Compose failure before migration")
+	}
+	if got, err := os.ReadFile("selected"); err != nil || strings.TrimSpace(string(got)) != os.Getenv("COMPOSE_PROFILES") {
+		t.Fatalf("generator setup received profiles %q, err=%v", got, err)
 	}
 }
