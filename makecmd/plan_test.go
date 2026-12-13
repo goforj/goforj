@@ -183,3 +183,19 @@ func TestMakerPlanStaleInput(t *testing.T) {
 		t.Fatalf("stale plan: %v", err)
 	}
 }
+
+// TestMigrationPreviewNestedTemp keeps temporary catalog copies out of the migration scan.
+func TestMigrationPreviewNestedTemp(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	makertest.WriteFile(t, "go.mod", "module example.com/blog\n")
+	makertest.WriteFile(t, "migrations/migrations.go", "package migrations\n")
+	if err := os.Mkdir("migrations/zz-tmp", 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", filepath.Join(dir, "migrations", "zz-tmp"))
+	cmd := &MigrationCmd{Name: "create_posts"}
+	if out := checkPreview(t, cmd, &cmd.DryRun, &cmd.Diff); strings.Contains(out, "zz-tmp") || !strings.Contains(out, "create_posts") {
+		t.Fatal(out)
+	}
+}

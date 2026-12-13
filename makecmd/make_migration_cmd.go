@@ -141,13 +141,9 @@ func (c *MigrationCmd) remove() error {
 // previewMigration isolates the catalog lock and generated streams from the Project.
 // Only Go sources participate in the catalog, so no database or Project configuration is copied.
 func (c *MigrationCmd) previewMigration(module, connection, id, typeName string) error {
-	tmp, err := os.MkdirTemp("", "forj-migration-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(tmp)
-	root := filepath.Join(tmp, "migrations")
-	err = filepath.WalkDir("migrations", func(path string, d fs.DirEntry, err error) error {
+	// Snapshot once so the diff uses the same inputs as catalog generation, even if TMPDIR is inside migrations.
+	plan := makerPlan{originals: make(map[string]fileState)}
+	err := filepath.WalkDir("migrations", func(path string, d fs.DirEntry, err error) error {
 		if path == "migrations" && os.IsNotExist(err) {
 			return nil
 		}
@@ -160,23 +156,30 @@ func (c *MigrationCmd) previewMigration(module, connection, id, typeName string)
 		if d.IsDir() || filepath.Ext(path) != ".go" {
 			return nil
 		}
-		source, err := inspectFile(path)
-		if err != nil {
-			return err
-		}
-		dest := filepath.Join(tmp, path)
-		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
-			return err
-		}
-		return os.WriteFile(dest, source.data, 0600)
+		_, err = plan.read(path)
+		return err
 	})
 	if err != nil {
 		return err
 	}
+	tmp, err := os.MkdirTemp("", "forj-migration-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	root := filepath.Join(tmp, "migrations")
+	for path, source := range plan.originals {
+		dest := filepath.Join(tmp, path)
+		if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dest, source.data, 0600); err != nil {
+			return err
+		}
+	}
 	if _, err := migrationfile.Create(root, module, maker.ActiveAppName(), connection, id, typeName); err != nil {
 		return err
 	}
-	var plan makerPlan
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -185,8 +188,8 @@ func (c *MigrationCmd) previewMigration(module, connection, id, typeName string)
 		if err != nil {
 			return err
 		}
-		if _, err := plan.read(dest); err != nil && !os.IsNotExist(err) {
-			return err
+		if _, exists := plan.originals[dest]; !exists {
+			plan.originals[dest] = fileState{}
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
