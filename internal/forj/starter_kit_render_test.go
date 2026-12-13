@@ -598,7 +598,7 @@ func TestScaffoldTemplHTMXStarterKit(t *testing.T) {
 		`func TestStarterUIUnauthenticatedHTMXPageRedirectsToLogin`,
 		`func TestStarterUILoginFlowIntegration`,
 		`service.Register`,
-		`starterUITestLogin`,
+		`func TestHTMXLoginAndLogout`,
 		`rec.Result().Cookies()`,
 		`req.AddCookie(cookie)`,
 		`HX-Redirect`,
