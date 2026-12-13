@@ -81,6 +81,26 @@ import (
 	"testing"
 )
 
+// TestIsolatedCacheStores checks that runtime drivers and other tests cannot affect an App's stores.
+func TestIsolatedCacheStores(t *testing.T) {
+	t.Setenv("CACHE_DRIVER", "invalid")
+	t.Setenv("CACHE_SESSIONS_DRIVER", "invalid")
+	first, second := NewIsolatedManager(), NewIsolatedManager()
+	for _, name := range []string{"default", "sessions", "pages"} {
+		if err := first.Named(name).SetString(t.Context(), "shared", name, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range first.Names() {
+		if value, ok, err := first.Named(name).GetString(t.Context(), "shared"); err != nil || !ok || value != name {
+			t.Fatalf("store %s returned %q, found=%t, err=%v", name, value, ok, err)
+		}
+		if _, ok, err := second.Named(name).GetString(t.Context(), "shared"); err != nil || ok {
+			t.Fatalf("store %s leaked between Apps, found=%t, err=%v", name, ok, err)
+		}
+	}
+}
+
 func TestGeneratedAccessors(t *testing.T) {
 	sessionsDir := t.TempDir()
 

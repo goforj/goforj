@@ -19,7 +19,10 @@ import (
 )
 
 var testHTTPSet = wire.NewSet(serviceSet, appHttpControllerSet, logger.NewSilentLogger,
-	wire.Struct(new(http.Resources), "Logger"{{ if .Components.DatabaseSQLite }}, "DB"{{ end }}),
+{{- if .Components.Cache }}
+	provideTestCacheManager,
+{{- end }}
+	wire.Struct(new(http.Resources), "Logger"{{ if .Components.Cache }}, "Caches"{{ end }}{{ if .Components.DatabaseSQLite }}, "DB"{{ end }}),
 	{{.AppPackageName}}.ProvideRoutes,
 {{- if .Components.DatabaseSQLite }}
 	repositorySet,
@@ -30,18 +33,6 @@ var testHTTPSet = wire.NewSet(serviceSet, appHttpControllerSet, logger.NewSilent
 	provideTestMetrics,
 {{- end }}
 )
-
-// provideTestReadinessChecks limits the shared database manifest to this App's default pool.
-func provideTestReadinessChecks({{if .Components.DatabaseSQLite}}db *database.Connections{{end}}) []http.ReadinessCheck {
-{{- if .Components.DatabaseSQLite }}
-	check := db.ReadinessChecks()[0]
-	return []http.ReadinessCheck{
-		{Name: check.Name, Check: check.Check},
-	}
-{{- else }}
-	return nil
-{{- end }}
-}
 
 {{ if .ProjectComponents.Metrics -}}
 // provideTestMetrics gives the selected App its own HTTP metrics without an exporter.

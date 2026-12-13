@@ -202,3 +202,108 @@ func runAppTestkitCommand(t *testing.T, dir string, env []string, executable str
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
+
+// TestRenderedAppTestkitCacheTransition protects imports in owner packages when an existing App adds Cache.
+func TestRenderedAppTestkitCacheTransition(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "mini")
+	forj := testkit.EnsureIntegrationForjBinary(t)
+	env := testkit.ProcessGoEnv(testkit.EnsureIntegrationToolsDir(t), nil)
+	run := func(cwd, command string, args ...string) {
+		t.Helper()
+		if out, err := runAppTestkitCommand(t, cwd, env, command, args...); err != nil {
+			t.Fatalf("%s %v: %v\n%s", command, args, err, out)
+		}
+	}
+	run(root, forj, "new", "--no-interaction", "--name=Mini", "--module=example.com/mini",
+		"--path="+dir, "--components=cli,web_api,database_sqlite", "--atlas=skip")
+	const owner = `package consumer_test
+
+import (
+	"net/http"
+	"testing"
+
+	"example.com/mini/internal/testing/app"
+)
+
+// TestHealth starts independent instances of the same App in parallel.
+func TestHealth(t *testing.T) {
+	for _, name := range []string{"first", "second"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			a := app.New(t)
+			a.Get("/-/health").RequireStatus(http.StatusOK)
+			a.Get("/-/ready").RequireStatus(http.StatusOK)
+		})
+	}
+}
+`
+	const path = "internal/consumer/health_test.go"
+	writeAppTestkitFile(t, dir, path, owner)
+	run(dir, "go", "test", "./internal/consumer")
+	config, err := os.ReadFile(filepath.Join(dir, ".goforj.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := strings.Replace(string(config), "database_sqlite]", "database_sqlite, cache]", 1)
+	if updated == string(config) {
+		t.Fatal("could not add Cache to the generated component list")
+	}
+	writeAppTestkitFile(t, dir, ".goforj.yml", updated)
+	run(dir, forj, "render")
+	routes := readRenderedFile(t, dir, "app/routes.go")
+	writeAppTestkitFile(t, dir, "app/routes.go", `package app
+
+import (
+	"context"
+	"errors"
+
+	"example.com/mini/internal/hello"
+	"example.com/mini/internal/http"
+	"example.com/mini/internal/resources/caches"
+	"goforj.dev/web"
+)
+
+// ProvideRoutes checks that route resources and injected services share one test-local cache.
+func ProvideRoutes(controller *hello.Controller, resources http.Resources, manager *caches.Manager) ([]web.RouteGroup, error) {
+	if resources.Caches != manager || manager.Default().Driver() != "memory" {
+		return nil, errors.New("expected the same in-memory cache through both paths")
+	}
+	ctx := context.Background()
+	if _, found, err := manager.Default().GetString(ctx, "boot"); err != nil || found {
+		return nil, errors.New("expected an empty cache at startup")
+	}
+	return []web.RouteGroup{web.NewRouteGroup("/api/v1", controller.Routes())}, manager.Default().SetString(ctx, "boot", "ready", 0)
+}
+`)
+	run(dir, forj, "render")
+	originalEnv := env
+	env = testkit.WithEnvOverrides(env, map[string]string{"CACHE_DRIVER": "invalid"})
+	run(dir, "go", "test", "-count=2", "./internal/consumer", "./internal/testing/...")
+	env = originalEnv
+
+	// An unsupported change must leave the previously rendered App usable.
+	writeAppTestkitFile(t, dir, ".goforj.yml", strings.Replace(updated, "cache]", "cache, jobs]", 1))
+	if out, err := runAppTestkitCommand(t, dir, env, forj, "render"); err == nil || !strings.Contains(filepath.ToSlash(out), path) || !strings.Contains(out, "internal/testing/app") {
+		t.Fatalf("expected a test dependency diagnostic, got %v with output %s", err, out)
+	}
+	run(dir, "go", "test", "-count=1", "./internal/consumer")
+	writeAppTestkitFile(t, dir, ".goforj.yml", updated)
+
+	// Retire the fixture's explicit dependencies before asking the renderer to remove Cache.
+	writeAppTestkitFile(t, dir, "app/routes.go", routes)
+	run(dir, forj, "render")
+	writeAppTestkitFile(t, dir, ".goforj.yml", string(config))
+	var kept []string
+	for _, line := range strings.Split(readRenderedFile(t, dir, ".env.testing"), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "CACHE_") {
+			kept = append(kept, line)
+		}
+	}
+	writeAppTestkitFile(t, dir, ".env.testing", strings.Join(kept, "\n"))
+	run(dir, forj, "render")
+	run(dir, "go", "test", "-count=1", "./internal/consumer")
+	if data, err := os.ReadFile(filepath.Join(dir, path)); err != nil || string(data) != owner {
+		t.Fatalf("owner test changed or disappeared: %v", err)
+	}
+}

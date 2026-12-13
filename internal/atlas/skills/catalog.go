@@ -321,7 +321,7 @@ Resolve data required for the initial page contract before rendering that page. 
 const testingValidation = `
 # GoForj Testing And Validation
 
-For HTTP integration tests, use the generated 'internal/testing/<app-name>' facade. Its in-process client exercises the selected App's routes. Use 'goforj.dev/web/webtest' for an isolated handler or middleware test.
+For HTTP integration tests, check for 'internal/testing/<app-name>/app_generated.go'. When present, use its in-process client to exercise the selected App's routes. Cache stores are isolated in memory for each test App. If rendering would remove a helper used by existing tests, restore the previous App configuration or migrate those tests before retrying. Preserve the tests and their assertions. Use 'goforj.dev/web/webtest' for an isolated handler or middleware test.
 
 When validating GoForj framework renders, render test projects in '/tmp'. Never render test projects inside the GoForj repo.
 

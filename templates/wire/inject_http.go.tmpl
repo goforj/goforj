@@ -53,6 +53,35 @@ var httpServerSet = wire.NewSet(
 	lighthouse.NewHub,
 )
 
+{{ if .AppTestkit -}}
+{{ if .Components.Cache -}}
+// provideTestCacheManager keeps cache imports out of stale Wire output during Cache removal.
+func provideTestCacheManager() *caches.Manager {
+	return caches.NewIsolatedManager()
+}
+{{ end }}
+// provideTestReadinessChecks probes only the pools and stores isolated for this test App.
+func provideTestReadinessChecks(
+{{- if .Components.DatabaseSQLite }}
+	db *database.Connections,
+{{- end }}
+{{- if .Components.Cache }}
+	manager *caches.Manager,
+{{- end }}
+) []http.ReadinessCheck {
+	var checks []http.ReadinessCheck
+{{- if .Components.DatabaseSQLite }}
+	check := db.ReadinessChecks()[0]
+	checks = append(checks, http.ReadinessCheck{Name: check.Name, Check: check.Check})
+{{- end }}
+{{- if .Components.Cache }}
+	for _, check := range manager.ReadinessChecks() {
+		checks = append(checks, http.ReadinessCheck{Name: check.Name, Check: check.Check})
+	}
+{{- end }}
+	return checks
+}
+{{ end }}
 // provideReadinessChecks projects only this App's enabled resource managers into HTTP readiness checks.
 func provideReadinessChecks(
 {{- if .Components.Feature }}

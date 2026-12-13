@@ -1665,6 +1665,9 @@ func (p *ProjectRenderer) appRemovalResourceSettingPredicate(app project.App, ca
 
 // validateRemoveAppTransition rejects removal of the last App owning a capability whose shared generated surface cannot be reconciled safely.
 func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
+	if err := p.validateTestkitRetirement(map[string]string{app.Name: "App removal"}); err != nil {
+		return err
+	}
 	prospective := *p.config
 	prospective.Apps = make(map[string]project.AppConfig, len(p.config.Apps))
 	for name, appConfig := range p.config.Apps {
