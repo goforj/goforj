@@ -79,6 +79,7 @@ func (r *processAgent) Start(ctx context.Context, logs LogSource) {
 		return
 	}
 	agent := r.agent
+	warnings, _ := logs.(authWarningLogger)
 	logs.AddLighthouseSink(NewLogSink(agent))
 	r.startInspects(ctx, agent)
 	agent.RegisterCapability("inspects")
@@ -87,7 +88,7 @@ func (r *processAgent) Start(ctx context.Context, logs LogSource) {
 	for _, capability := range r.capabilities {
 		capability(ctx, agent)
 	}
-	go func() { _ = agent.Start(ctx) }()
+	go func() { _ = agent.start(ctx, warnings) }()
 }
 
 // Routes reads the current route groups when the operator requests the HTTP route list.

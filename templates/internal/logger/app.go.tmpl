@@ -34,8 +34,31 @@ type AppLogger struct {
 	sinkMu            sync.RWMutex
 	sinks             []LogSink
 	telemetry         *telemetryState
+	authWarning       *lighthouseWarning
 	outputDedupe      *sinkDedupe
 	sinkDedupe        *sinkDedupe
+}
+
+// lighthouseWarning coalesces the server and embedded agents reporting the same retry round.
+type lighthouseWarning struct {
+	mu sync.Mutex
+	last time.Time
+}
+
+// LighthouseAuthWarning reports persistent agent failures through the App's normal sinks.
+func (l *AppLogger) LighthouseAuthWarning() {
+	if l.silent {
+		return
+	}
+	w := l.authWarning
+	w.mu.Lock()
+	if time.Since(w.last) < 15*time.Second {
+		w.mu.Unlock()
+		return
+	}
+	w.last = time.Now()
+	w.mu.Unlock()
+	l.Warn().Any("status", 401).Msg("Lighthouse agent authentication failed repeatedly. Check LIGHTHOUSE_SECRET")
 }
 
 // logConfig stores resolved logging configuration values.
@@ -125,6 +148,7 @@ func newAppLoggerWithWriters(config logConfig, debugLevel int, outputWriter io.W
 	appLogger := &AppLogger{
 		debugLevel:   debugLevel,
 		telemetry:    &telemetryState{},
+		authWarning:  &lighthouseWarning{},
 		config:       config,
 		outputDedupe: newSinkDedupe(),
 		sinkDedupe:   newSinkDedupe(),
@@ -633,6 +657,7 @@ func (l *AppLogger) clone() *AppLogger {
 		outputInfoLogger:  l.outputInfoLogger,
 		debugLevel:        l.debugLevel,
 		telemetry:         l.telemetry,
+		authWarning:       l.authWarning,
 		silent:            l.silent,
 		config:            l.config,
 		ctx:               l.ctx,

@@ -41,6 +41,13 @@ func (s *Server) mountLighthouse(router web.Router) error {
 		config.StorageDownload = storageview.Download(s.storage)
 	}
 {{- end }}
-	lighthouse.Attach(router, s.consoleHub, config)
+	// Limit the logging bridge to Lighthouse routes, including when access logs are disabled.
+	console := router.Group("", func(next web.Handler) web.Handler {
+		return func(r web.Context) error {
+			r.Set("goforj.lighthouse.authLogger", s.logger)
+			return next(r)
+		}
+	})
+	lighthouse.Attach(console, s.consoleHub, config)
 	return nil
 }

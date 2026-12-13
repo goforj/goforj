@@ -332,9 +332,10 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 		return r.NoContent(http.StatusNoContent)
 	})
 
-	wsGroup.GETWS("/agent", func(r web.Context, conn web.WebSocketConn) error {
+	var agentLog agentAuthLog
+	group.GETWS("/ws/agent", func(r web.Context, conn web.WebSocketConn) error {
 		return handleAgentWS(r, conn, hub, config.Secret, config.Inspects)
-	})
+	}, agentLog.authenticate(config.Secret))
 
 	wsGroup.GETWS("/console", func(r web.Context, conn web.WebSocketConn) error {
 		return handleConsoleWS(r, conn, hub)
