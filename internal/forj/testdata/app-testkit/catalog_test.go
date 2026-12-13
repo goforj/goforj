@@ -1,3 +1,4 @@
+// Package consumer_test exercises the generated test App from an owner package.
 package consumer_test
 
 import (
