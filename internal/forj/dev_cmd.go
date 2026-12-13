@@ -564,35 +564,46 @@ func devComposeCommand(arguments ...string) *execx.Cmd {
 	return execx.Command("docker", append([]string{"compose"}, arguments...)...)
 }
 
-// runDevTasks centralizes run dev tasks behavior so callers follow the same contract.
+// runDevTasks preserves the declared order of setup tasks.
 func runDevTasks(tasks []project.DevTask, observers ...*devStartupProgress) error {
-	if len(tasks) == 0 {
-		return nil
+	for _, task := range tasks {
+		if err := runDevSetupTask(task, newDevCommandBlock(task), firstDevStartupProgress(observers)); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+// runDevSetupTask keeps setup noninteractive and retains the diagnostic tail on failure.
+func runDevSetupTask(task project.DevTask, block *devTaskOutputBlock, progress *devStartupProgress) error {
 	devNull, err := os.Open(os.DevNull)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", os.DevNull, err)
 	}
 	defer devNull.Close()
-	for _, task := range tasks {
-		outputTail := newDevTaskOutputTail(40)
-		res, _, err := runDevTask(task, devNull, outputTail, true, firstDevStartupProgress(observers))
-		if err != nil {
-			clearPreDevTaskProgressLine()
-			return devTaskFailureError(task.Name, fmt.Sprintf("failed: %v", err), outputTail.String())
-		}
-		if !res.OK() {
-			clearPreDevTaskProgressLine()
-			return devTaskFailureError(task.Name, fmt.Sprintf("failed with exit code %d", res.ExitCode), outputTail.String())
-		}
+	outputTail := newDevTaskOutputTail(40)
+	res, _, err := runDevTask(task, devNull, outputTail, block, progress)
+	if err != nil {
+		clearPreDevTaskProgressLine()
+		return devTaskFailureError(task.Name, fmt.Sprintf("failed: %v", err), outputTail.String())
+	}
+	if !res.OK() {
+		clearPreDevTaskProgressLine()
+		return devTaskFailureError(task.Name, fmt.Sprintf("failed with exit code %d", res.ExitCode), outputTail.String())
 	}
 	return nil
+}
+
+// newDevCommandBlock sends foreground command output to the active console.
+func newDevCommandBlock(task project.DevTask) *devTaskOutputBlock {
+	return newDevTaskOutputBlock(task.Name, console.Default().StdoutWriter(), console.Default().StderrWriter(), nil)
 }
 
 type devTaskOutputBlock struct {
 	mu            sync.Mutex
 	name          string
 	successLabel  string
+	successNote   string
 	stdout        io.Writer
 	stderr        io.Writer
 	stopLoader    func()
@@ -740,12 +751,18 @@ func isDevPhaseOutput(writer io.Writer) bool {
 	return ok && stream.block != nil && strings.TrimSpace(stream.block.successLabel) != ""
 }
 
-// finish closes a task block only when the child produced durable output.
+// finish keeps silent tasks transient unless a follow-up action needs a visible cue.
 func (b *devTaskOutputBlock) finish(success bool, elapsed time.Duration) (bool, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if !b.started {
-		return false, nil
+	silent := !b.started
+	if silent {
+		if !success || b.successNote == "" {
+			return false, nil
+		}
+		if err := b.startLocked(); err != nil {
+			return false, err
+		}
 	}
 	for _, stream := range b.streams {
 		if stream.lineStart {
@@ -772,6 +789,11 @@ func (b *devTaskOutputBlock) finish(success bool, elapsed time.Duration) (bool, 
 		}
 	}
 	footer := devTaskOutputBoundary("┗") + " " + footerContent + "\n"
+	if silent {
+		footer = devTaskOutputBoundary("┗") + " " + b.successNote + "\n"
+	} else if success && b.successNote != "" {
+		footer = devTaskOutputRail() + "  " + b.successNote + "\n" + footer
+	}
 	if b.trailingBlank {
 		footer += "\n"
 	}
@@ -792,20 +814,14 @@ func devTaskOutputBoundary(value string) string {
 }
 
 // runDevTask keeps loader handoff, live output ownership, and completion boundaries consistent across setup and teardown.
-func runDevTask(task project.DevTask, stdin io.Reader, outputTail *devTaskOutputTail, trailingBlank bool, observers ...*devStartupProgress) (taskResult execx.Result, taskOutput bool, taskErr error) {
-	finishProgress := firstDevStartupProgress(observers).phase("task", task.Name)
+func runDevTask(task project.DevTask, stdin io.Reader, outputTail *devTaskOutputTail, outputBlock *devTaskOutputBlock, progress *devStartupProgress) (taskResult execx.Result, taskOutput bool, taskErr error) {
+	finishProgress := progress.phase("task", task.Name)
 	defer func() { finishProgress(taskErr == nil && taskResult.OK()) }()
 	loader := console.NewLoader(task.Name)
 	if err := loader.Start(); err != nil {
 		return execx.Result{}, false, err
 	}
-	outputBlock := newDevTaskOutputBlock(
-		task.Name,
-		console.Default().StdoutWriter(),
-		console.Default().StderrWriter(),
-		loader.Stop,
-	)
-	outputBlock.trailingBlank = trailingBlank
+	outputBlock.stopLoader = loader.Stop
 	cmd := newDevTaskCommand(
 		task,
 		stdin,
@@ -3103,7 +3119,9 @@ func runDevDownTasks(tasks []project.DevTask) error {
 	}
 	for index, task := range tasks {
 		outputTail := newDevTaskOutputTail(40)
-		res, hadOutput, err := runDevTask(task, os.Stdin, outputTail, index < len(tasks)-1)
+		block := newDevCommandBlock(task)
+		block.trailingBlank = index < len(tasks)-1
+		res, hadOutput, err := runDevTask(task, os.Stdin, outputTail, block, nil)
 		if err != nil {
 			return fmt.Errorf("dev_down task '%s' failed: %v", task.Name, err)
 		}

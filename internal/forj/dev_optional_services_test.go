@@ -38,7 +38,7 @@ func optionalServiceFixture(t *testing.T, script string) *project.Config {
 func TestOptionalComposeStartup(t *testing.T) {
 	config := optionalServiceFixture(t, `
 case "$COMPOSE_PROFILES" in
- mysql) touch mysql ;;
+ mysql) touch mysql; echo "mysql Started" ;;
  mailpit,victoriametrics,grafana) test -f mysql; echo $$ > loki; exec sleep 30 ;;
  *) exit 1 ;;
 esac`)
@@ -57,7 +57,8 @@ esac`)
 	if !built || err != nil {
 		t.Fatalf("startup built=%v err=%v", built, err)
 	}
-	if strings.Count(output.String(), "Starting 8 Docker Compose services in the background") != 1 {
+	plain := stripANSI(output.String())
+	if strings.Count(plain, "┏ Run Docker Compose") != 1 || !strings.Contains(plain, "┃  ↗ 8 services starting in the background\n┗ ✔ Done") {
 		t.Fatalf("missing or repeated background service summary: %q", output.String())
 	}
 	if _, err := os.Stat("bin/.app.ready"); err != nil {
@@ -101,7 +102,7 @@ exit 1`)
 		var output strings.Builder
 		err := services.run(t.Context(), config.Render.Components, config.Dev.Pre[:1], &output, nil)
 		if code == "1" {
-			if err == nil || services.done != nil || output.Len() != 0 {
+			if err == nil || services.done != nil || strings.Contains(output.String(), "background") {
 				t.Fatalf("failed MySQL allowed startup: %v", err)
 			}
 			continue
@@ -172,13 +173,28 @@ func TestComposeBeforeGenerator(t *testing.T) {
 // TestOptionalComposeMessage keeps single-service and unavailable counts readable.
 func TestOptionalComposeMessage(t *testing.T) {
 	optionalServiceFixture(t, "exit 0")
-	if got := optionalComposeMessage("mailpit"); got != "Starting 1 Docker Compose service in the background" {
+	if got := stripANSI(optionalComposeMessage("mailpit")); got != "↗ 1 service starting in the background" {
 		t.Fatal(got)
 	}
 	if err := os.Remove("docker-compose.yml"); err != nil {
 		t.Fatal(err)
 	}
-	if got := optionalComposeMessage("mailpit"); got != "Starting Docker Compose services in the background" {
+	if got := stripANSI(optionalComposeMessage("mailpit")); got != "↗ Services starting in the background" {
 		t.Fatal(got)
+	}
+}
+
+// TestBackgroundOnlyComposeBlock avoids a foreground completion time when no services block startup.
+func TestBackgroundOnlyComposeBlock(t *testing.T) {
+	config := optionalServiceFixture(t, "exit 0")
+	t.Setenv("COMPOSE_PROFILES", "mailpit")
+	var services devOptionalServices
+	defer services.stop()
+	var out strings.Builder
+	if err := services.run(t.Context(), config.Render.Components, config.Dev.Pre[:1], &out, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := stripANSI(out.String()); got != "┏ Run Docker Compose\n┗ ↗ 1 service starting in the background\n\n" {
+		t.Fatalf("unexpected Compose block %q", got)
 	}
 }

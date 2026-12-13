@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"goforj.dev/console"
 	"goforj.dev/internal/devservices"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/project"
@@ -33,17 +34,20 @@ func (s *devOptionalServices) run(ctx context.Context, components project.Compon
 	// Track ownership before the first container starts, including interrupts during database startup.
 	ctx, s.cancel = context.WithCancel(ctx)
 	task := tasks[0]
+	block := newDevTaskOutputBlock(task.Name, out, console.Default().StderrWriter(), nil)
+	block.successNote = optionalComposeMessage(optional)
 	if required != "" {
 		foreground := task
 		foreground.Cmd = "COMPOSE_PROFILES=" + shellSingleQuote(required) + " " + task.Cmd
-		if err := runDevTasks([]project.DevTask{foreground}, progress); err != nil {
+		if err := runDevSetupTask(foreground, block, progress); err != nil {
 			return err
 		}
+	} else if _, err := block.finish(true, 0); err != nil {
+		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	writeDevActionLine(out, optionalComposeMessage(optional))
 	s.done = make(chan struct{})
 	s.failures = make(chan error, 1)
 	tail := newDevTaskOutputTail(40)
@@ -77,14 +81,13 @@ func optionalComposeMessage(profiles string) string {
 			}
 		}
 	}
-	switch count {
-	case 0:
-		return "Starting Docker Compose services in the background"
-	case 1:
-		return "Starting 1 Docker Compose service in the background"
-	default:
-		return fmt.Sprintf("Starting %d Docker Compose services in the background", count)
+	label := "Services"
+	if count == 1 {
+		label = "1 service"
+	} else if count > 1 {
+		label = fmt.Sprintf("%d services", count)
 	}
+	return console.Colorize(console.ColorCyan, "↗") + " " + console.Colorize(console.ColorBoldWhite, label) + " " + console.Colorize(console.ColorGray, "starting in the background")
 }
 
 // stop joins startup before Compose stop can race it on an immediate restart.
