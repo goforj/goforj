@@ -121,6 +121,7 @@ func (m model) databaseRows() string {
 			rows = append(rows, normalStyle.Render("  ○ "+componentLabel(key)))
 		}
 	}
+	rows = append(rows, "", helpStyle.Render("  You can switch later or use all three together."))
 	return strings.Join(rows, "\n")
 }
 

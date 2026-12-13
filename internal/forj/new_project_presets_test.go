@@ -189,10 +189,15 @@ func TestFullStackDatabase(t *testing.T) {
 			for range i {
 				key(tea.KeyDown)
 			}
-			if !strings.Contains(ansi.Strip(m.View().Content), "● "+componentLabel(engine)) {
-				t.Fatal(m.View().Content)
+			const hint = "You can switch later or use all three together."
+			picker := ansi.Strip(m.View().Content)
+			if !strings.Contains(picker, "● "+componentLabel(engine)) || !strings.Contains(picker, hint) {
+				t.Fatal(picker)
 			}
 			key(tea.KeyEnter)
+			if strings.Contains(ansi.Strip(m.View().Content), hint) {
+				t.Fatal("database hint remained after selection")
+			}
 			key(tea.KeyLeft)
 			key(tea.KeyLeft)
 			key(tea.KeyEnter)
