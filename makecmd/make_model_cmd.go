@@ -9,10 +9,12 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 	"github.com/goforj/null/v6"
 	"goforj.dev/console"
 	"goforj.dev/str/v3"
+	"golang.org/x/tools/go/ast/astutil"
 	"gopkg.in/yaml.v3"
 
 	"goforj.dev/internal/dbscaffold"
@@ -34,6 +37,7 @@ const (
 	internalPackagePrefix = "internal"
 	moduleLinePrefix      = "module "
 	defaultIDFieldName    = "Id"
+	cryptImportPath       = "goforj.dev/crypt/v2"
 
 	relationshipTypePoly       = "poly"
 	relationshipTypeManyToMany = "many-many"
@@ -667,7 +671,7 @@ func (c *ModelCmd) buildModelDefinition(table string, columns []ColumnInfo, relM
 	hookSource := buildHookSource(modelName, hookFields)
 	if hookSource != "" {
 		if usesEncrypt(hookFields) {
-			imports["goforj.dev/crypt"] = true
+			imports[cryptImportPath] = true
 		}
 		if usesCompress(hookFields) {
 			imports["github.com/klauspost/compress/zstd"] = true
@@ -784,7 +788,7 @@ func buildHookSource(modelName string, fields []HookField) string {
 	}
 
 	var sb strings.Builder
-	sb.WriteString("// BeforeSave GORM hook.\n")
+	sb.WriteString("// Model hooks\n//\n// BeforeSave GORM hook.\n")
 	sb.WriteString(fmt.Sprintf("func (s *%s) BeforeSave(tx *gorm.DB) (err error) {\n", modelName))
 	for _, field := range fields {
 		writeBeforeSaveHook(&sb, field)
@@ -817,19 +821,20 @@ func writeBeforeSaveHook(sb *strings.Builder, field HookField) {
 	sb.WriteString(fmt.Sprintf("\tif %s {\n", guard))
 	sb.WriteString(fmt.Sprintf("\t\tvalue := %s\n", valueExpr))
 
+	plaintext := "value"
 	if field.Compress {
 		sb.WriteString("\t\tencoder, err := zstd.NewWriter(nil)\n")
 		sb.WriteString("\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n")
 		sb.WriteString("\t\tcompressed := encoder.EncodeAll([]byte(value), nil)\n")
 		if field.Encrypt {
-			sb.WriteString("\t\tvalue = string(compressed)\n")
+			plaintext = "compressed"
 		} else {
 			sb.WriteString("\t\tvalue = base64.StdEncoding.EncodeToString(compressed)\n")
 		}
 	}
 
 	if field.Encrypt {
-		sb.WriteString("\t\tencrypted, err := crypt.Encrypt(value)\n")
+		fmt.Fprintf(sb, "\t\tencrypted, err := crypt.Encrypt(%s)\n", plaintext)
 		sb.WriteString("\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n")
 		sb.WriteString("\t\tvalue = encrypted\n")
 	}
@@ -852,23 +857,22 @@ func writeAfterFindHook(sb *strings.Builder, field HookField) {
 	sb.WriteString(fmt.Sprintf("\tif %s {\n", guard))
 	sb.WriteString(fmt.Sprintf("\t\tvalue := %s\n", valueExpr))
 
-	if field.Encrypt {
-		sb.WriteString("\t\tdecrypted, err := crypt.Decrypt(value)\n")
+	if field.Encrypt && !field.Compress {
+		sb.WriteString("\t\tdecrypted, err := crypt.Decrypt[string](value)\n")
 		sb.WriteString("\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n")
 		sb.WriteString("\t\tvalue = decrypted\n")
 	}
 
 	if field.Compress {
+		if field.Encrypt {
+			sb.WriteString("\t\traw, err := crypt.Decrypt[[]byte](value)\n")
+		} else {
+			sb.WriteString("\t\traw, err := base64.StdEncoding.DecodeString(value)\n")
+		}
+		sb.WriteString("\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n")
 		sb.WriteString("\t\tdecoder, err := zstd.NewReader(nil)\n")
 		sb.WriteString("\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n")
 		sb.WriteString("\t\tdefer decoder.Close()\n")
-		sb.WriteString("\t\tvar raw []byte\n")
-		if field.Encrypt {
-			sb.WriteString("\t\traw = []byte(value)\n")
-		} else {
-			sb.WriteString("\t\traw, err = base64.StdEncoding.DecodeString(value)\n")
-			sb.WriteString("\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n")
-		}
 		sb.WriteString("\t\tdecompressed, err := decoder.DecodeAll(raw, nil)\n")
 		sb.WriteString("\t\tif err != nil {\n\t\t\treturn err\n\t\t}\n")
 		sb.WriteString("\t\tvalue = strings.TrimSpace(string(decompressed))\n")
@@ -932,7 +936,12 @@ func updateModelFile(path string, def ModelDefinition) error {
 			return err
 		}
 	}
-	ensureImports(file, def.Imports)
+	if def.Imports[cryptImportPath] {
+		if err := prepareCryptImports(fset, file, &def); err != nil {
+			return err
+		}
+	}
+	ensureImports(fset, file, def.Imports)
 
 	var buf strings.Builder
 	if err := format.Node(&buf, fset, file); err != nil {
@@ -986,7 +995,12 @@ func removeMethod(file *ast.File, recvType, method string) {
 		}
 		if receiverTypeName(fn.Recv.List[0].Type) != recvType {
 			decls = append(decls, decl)
+			continue
 		}
+		// The printer also reads detached comments from the file.
+		file.Comments = slices.DeleteFunc(file.Comments, func(group *ast.CommentGroup) bool {
+			return group == fn.Doc || (group.Pos() >= fn.Pos() && group.End() <= fn.End())
+		})
 	}
 	file.Decls = decls
 }
@@ -998,18 +1012,10 @@ func injectHookSource(src string, def ModelDefinition) (string, error) {
 		return src, nil
 	}
 
-	const hooksHeader = "\n//\n// Model hooks\n//\n"
-	const repoHeader = "\n//\n// Repository\n//\n"
-
-	if hookIdx := strings.Index(src, hooksHeader); hookIdx != -1 {
-		if repoIdx := strings.Index(src, repoHeader); repoIdx != -1 && repoIdx > hookIdx {
-			start := hookIdx + len(hooksHeader)
-			return src[:start] + "\n" + hooks + "\n\n" + src[repoIdx:], nil
+	for _, header := range []string{"\n//\n// Repository\n//\n", "\n// Repository\n", "\n// " + def.ModelName + "Repo "} {
+		if idx := strings.Index(src, header); idx != -1 {
+			return src[:idx] + "\n" + hooks + "\n\n" + src[idx:], nil
 		}
-	}
-
-	if idx := strings.Index(src, repoHeader); idx != -1 {
-		return src[:idx] + "\n" + hooks + "\n" + src[idx:], nil
 	}
 
 	repoType := "type " + def.ModelName + "Repo"
@@ -1256,41 +1262,15 @@ func isGeneratedRelationshipField(field *ast.Field) bool {
 }
 
 // ensureImports adds missing import paths to the file.
-func ensureImports(file *ast.File, imports map[string]bool) bool {
-	if len(imports) == 0 {
-		return false
+func ensureImports(fset *token.FileSet, file *ast.File, imports map[string]bool) {
+	imports = maps.Clone(imports)
+	for _, spec := range file.Imports {
+		path, _ := strconv.Unquote(spec.Path.Value)
+		delete(imports, path)
 	}
-
-	added := false
-	existing := map[string]bool{}
-	for _, imp := range file.Imports {
-		existing[strings.Trim(imp.Path.Value, "\"")] = true
-	}
-
-	var importDecl *ast.GenDecl
-	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if ok && gen.Tok == token.IMPORT {
-			importDecl = gen
-			break
-		}
-	}
-	if importDecl == nil {
-		importDecl = &ast.GenDecl{Tok: token.IMPORT}
-		file.Decls = append([]ast.Decl{importDecl}, file.Decls...)
-	}
-
 	for path := range imports {
-		if existing[path] {
-			continue
-		}
-		spec := &ast.ImportSpec{
-			Path: &ast.BasicLit{Kind: token.STRING, Value: strconv.Quote(path)},
-		}
-		importDecl.Specs = append(importDecl.Specs, spec)
-		added = true
+		astutil.AddImport(fset, file, path)
 	}
-	return added
 }
 
 // findStructFieldName maps a SQL column to its Go struct field name.

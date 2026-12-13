@@ -177,7 +177,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "goforj.dev/storage/driver/redisstorage", version: "v0.20.1"},
 		{module: "goforj.dev/storage/driver/s3storage", version: "v0.20.1"},
 		{module: "goforj.dev/storage/driver/sftpstorage", version: "v0.20.0"},
-		{module: "goforj.dev/crypt", version: "v1.3.0"},
+		{module: "goforj.dev/crypt/v2", version: "v2.0.0"},
 	}
 
 	for _, tc := range cases {

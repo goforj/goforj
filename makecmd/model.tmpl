@@ -31,9 +31,6 @@ func (*{{.ModelName}}) Relationships() []string {
 }
 
 {{- if .HookSource }}
-//
-// Model hooks
-//
 {{.HookSource}}
 {{- end }}
 

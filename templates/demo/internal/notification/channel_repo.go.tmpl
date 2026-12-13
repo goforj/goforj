@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"goforj.dev/cache"
-	"goforj.dev/crypt"
+	"goforj.dev/crypt/v2"
 	"goforj.dev/str/v3"
 	"{{.GoModuleName}}/internal/resources/caches"
 	"{{.GoModuleName}}/internal/resources/database"
@@ -401,15 +401,7 @@ func encryptSecretMap(values map[string]string) (string, error) {
 	if values == nil {
 		values = map[string]string{}
 	}
-	bytes, err := json.Marshal(values)
-	if err != nil {
-		return "", err
-	}
-	encrypted, err := crypt.Encrypt(string(bytes))
-	if err != nil {
-		return "", err
-	}
-	return encrypted, nil
+	return crypt.Encrypt(values)
 }
 
 func decryptSecretMap(raw string) (map[string]string, error) {
@@ -417,15 +409,7 @@ func decryptSecretMap(raw string) (map[string]string, error) {
 	if trimmed == "" {
 		return map[string]string{}, nil
 	}
-	decrypted, err := crypt.Decrypt(trimmed)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]string{}
-	if err := json.Unmarshal([]byte(decrypted), &out); err != nil {
-		return nil, err
-	}
-	return out, nil
+	return crypt.Decrypt[map[string]string](trimmed)
 }
 
 func isMissingNotificationChannelsTableError(err error) bool {

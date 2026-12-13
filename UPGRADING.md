@@ -33,6 +33,15 @@ This CLI generates imports of `goforj.dev/env/v3`. Existing environment files, k
 2. In Project-owned code and custom templates, change `goforj.dev/env/v2` imports to `goforj.dev/env/v3`. Replace `env.GetInt("PORT", "8080")` with `env.Get("PORT", 8080)`, `scope.GetBool("TLS", "false")` with `env.Get(scope.Key("TLS"), false)`, and `env.MustGet("TOKEN")` with `env.MustGet[string]("TOKEN")`. Use the [Env migration guide](https://github.com/goforj/env/blob/v3.0.0/UPGRADING.md) for other scalar types, function references, and changes to panic messages.
 3. Run `go mod tidy` and `go test ./...` in each changed module. Run `forj build` from the Project root. Check inherited settings with both an empty override and an explicit zero. Dependencies can still require v2 indirectly. Keep dotenv loading in one place because each major version tracks reload state separately.
 
+### Upgrade encrypted fields to Crypt v2
+
+Crypt v2 requires Go 1.27, which this framework already uses. Keep `APP_KEY` and `APP_PREVIOUS_KEYS` unchanged. Existing ciphertext remains readable with the same keys and encoding.
+
+1. Update any local Crypt entry in `render.module_replaces` to `goforj.dev/crypt/v2` and a v2 checkout. Run `forj render` with the matching CLI. Review `go.mod` and the generated files.
+2. In your own code and templates, import `goforj.dev/crypt/v2`. Change `crypt.Decrypt(token)` to `crypt.Decrypt[string](token)`. Use `crypt.Encrypt(settings)` and `crypt.Decrypt[map[string]string](token)` for notification settings previously encoded as a JSON object. For top-level strings and byte slices written with v1 `EncryptJSON`, use a [defined type to preserve the JSON encoding](https://github.com/goforj/crypt/blob/v2.0.0/README.md#upgrade-from-v1).
+3. Check App-owned models separately. Update encrypted hooks by hand or rerun the original command, such as `forj make:model invoices --package billing --encrypt delivery_note`. Repeat all `--encrypt` and `--compress` selections. Save custom hook logic first because the generator replaces `BeforeSave` and `AfterFind`. Compressed fields use `crypt.Decrypt[[]byte]` before decompression. If custom methods still call v1, give that import an alias and update those calls before regenerating.
+4. Run `go mod tidy` and `go test ./...` in each changed module, then `forj build` at the Project root. Check representative stored values, including records written with previous keys, and reload a newly saved record before deploying. Both module versions can coexist while you migrate.
+
 ## v0.47.11
 
 With `dev.down_on_exit` enabled, Ctrl+C in `forj dev` now stops generated Compose services and keeps the containers and network for reuse. The CLI recognizes the existing generated `Docker Compose Down` task without a rerender. Keep that task in `.goforj.yml` so `forj down` can remove containers and networks. Preserve custom teardown commands.

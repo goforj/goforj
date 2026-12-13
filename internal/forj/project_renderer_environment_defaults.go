@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"goforj.dev/crypt"
+	"goforj.dev/crypt/v2"
 	"goforj.dev/internal/envfile"
 	"goforj.dev/project"
 )
@@ -61,7 +61,7 @@ func (p *ProjectRenderer) ensureEnvironmentDefaults(path string) error {
 
 	appKeyValue := ""
 	if needsKey {
-		appKeyValue, err = crypt.GenerateAppKey()
+		appKeyValue, err = crypt.GenerateKey()
 		if err != nil {
 			return fmt.Errorf("failed to generate app key: %w", err)
 		}

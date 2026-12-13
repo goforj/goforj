@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"goforj.dev/crypt"
+	"goforj.dev/crypt/v2"
 	"goforj.dev/internal/envfile"
 )
 
@@ -301,7 +301,7 @@ func ValidateMigration(root string) error {
 func materializeLocal(example []byte) ([]byte, error) {
 	lines := strings.Split(string(example), "\n")
 	generators := map[string]func() (string, error){
-		"APP_KEY": crypt.GenerateAppKey,
+		"APP_KEY": crypt.GenerateKey,
 		"APP_DIAG_TOKEN": func() (string, error) {
 			return randomToken(24)
 		},
