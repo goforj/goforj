@@ -860,6 +860,7 @@ func TestTemplSessionChanges(t *testing.T) {
 	const controller = "internal/starterui/controller.go"
 	const tests = "internal/starterui/controller_test.go"
 	const layout = "internal/starterui/layout.templ"
+	const settings = "internal/starterui/settings_views.templ"
 	content, err := os.ReadFile(models)
 	if err != nil {
 		t.Fatal(err)
@@ -872,6 +873,9 @@ func TestTemplSessionChanges(t *testing.T) {
 	render()
 	assertStarterKitFileContains(t, controller, "return c.requirePageAuth(")
 	assertStarterKitFileContains(t, layout, `action="/logout"`)
+	assertStarterKitFileContains(t, controller, `http.MethodPost, "/settings/password", c.ChangePassword`)
+	assertStarterKitFileContains(t, controller, "const passwordChangesEnabled = true")
+	assertStarterKitFileContains(t, settings, `hx-post="/settings/password"`)
 	assertStarterKitFileContains(t, tests, "TestHTMXLoginAndLogout")
 	assertStarterKitFileContains(t, models, "My recipe")
 
@@ -884,6 +888,8 @@ func TestTemplSessionChanges(t *testing.T) {
 	assertFileOmits(t, controller, "requirePageAuth")
 	assertFileOmits(t, tests, "TestHTMXLoginAndLogout")
 	assertFileOmits(t, layout, `action="/logout"`)
+	assertFileOmits(t, controller, "c.ChangePassword")
+	assertStarterKitFileContains(t, controller, "const passwordChangesEnabled = false")
 	assertStarterKitFileContains(t, models, "My recipe")
 
 	custom, err := os.ReadFile(controller)
@@ -903,4 +909,6 @@ func TestTemplSessionChanges(t *testing.T) {
 	assertStarterKitFileContains(t, controller, "// Local routes.")
 	assertFileOmits(t, tests, "TestHTMXLoginAndLogout")
 	assertFileOmits(t, layout, `action="/logout"`)
+	assertFileOmits(t, controller, "c.ChangePassword")
+	assertStarterKitFileContains(t, controller, "const passwordChangesEnabled = false")
 }

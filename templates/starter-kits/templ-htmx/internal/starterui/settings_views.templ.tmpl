@@ -5,7 +5,11 @@ templ settingsShell(data PageData, section string) {
 		<section class="settings-page">
 			<div class="settings-heading">
 				<h1>Settings</h1>
-				<p>Choose a theme or preview the account forms.</p>
+				if passwordChangesEnabled {
+					<p>Manage your password and appearance.</p>
+				} else {
+					<p>Choose a theme or preview the account forms.</p>
+				}
 			</div>
 			<div class="settings-shell">
 				<aside class="settings-nav">
@@ -30,17 +34,61 @@ templ SettingsProfilePage(data PageData) {
 		</fieldset>
 	}
 }
+
+// passwordResult contains only feedback safe to send back to the browser.
+type passwordResult struct {
+	Error string
+	Saved bool
+}
+
 templ SettingsPasswordPage(data PageData) {
+	@passwordSettings(data, passwordResult{})
+}
+
+templ passwordSettings(data PageData, result passwordResult) {
 	@settingsShell(data, "password") {
-		<fieldset class="settings-form" disabled>
-			<div><h1>Password</h1><p>Form preview. Connect a handler before accepting passwords.</p></div>
-			<label class="field"><span>Current password</span><input type="password" autocomplete="current-password"/></label>
-			<label class="field"><span>New password</span><input type="password" autocomplete="new-password"/></label>
-			<label class="field"><span>Confirm password</span><input type="password" autocomplete="new-password"/></label>
-			<button class="btn" data-variant="primary" type="button">Save password</button>
-		</fieldset>
+		if passwordChangesEnabled {
+			@passwordForm(result)
+		} else {
+			<fieldset class="settings-form" disabled>
+				<div><h1>Password</h1><p>Form preview. Enable authentication and a database to change passwords.</p></div>
+				@passwordFields()
+				<button class="btn" data-variant="primary" type="button">Save password</button>
+			</fieldset>
+		}
 	}
 }
+
+templ passwordForm(result passwordResult) {
+	<form id="password-form" class="settings-form" method="post" action="/settings/password" hx-post="/settings/password" hx-target="this" hx-swap="outerHTML" hx-disabled-elt="find button">
+		<div><h1>Password</h1><p>Changing your password signs you out on other devices.</p></div>
+		@passwordFields()
+		if result.Error != "" {
+			<div class="error" role="alert">{ result.Error }</div>
+		}
+		if result.Saved {
+			<div class="success-panel" role="status">Password updated.</div>
+		}
+		<button class="btn" data-variant="primary" type="submit">Save password</button>
+	</form>
+}
+
+templ passwordFields() {
+	<label class="field">
+		<span>Current password</span>
+		<input required type="password" name="current_password" autocomplete="current-password" placeholder="Current password"/>
+	</label>
+	<label class="field">
+		<span>New password</span>
+		<input required type="password" name="new_password" autocomplete="new-password" placeholder="New password" aria-describedby="password-hint"/>
+		<span id="password-hint" class="text-xs font-normal text-muted-foreground">Choose a long password you use only here.</span>
+	</label>
+	<label class="field">
+		<span>Confirm password</span>
+		<input required type="password" name="confirm_password" autocomplete="new-password" placeholder="Confirm password"/>
+	</label>
+}
+
 templ SettingsAppearancePage(data PageData) {
 	@settingsShell(data, "appearance") {
 		<div class="settings-form" data-gf-controller="theme">

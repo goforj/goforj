@@ -66,6 +66,117 @@ func TestStarterUILoginPageRenders(t *testing.T) {
 	}
 }
 
+// TestPasswordSettings checks the form as served by this App's session configuration.
+func TestPasswordSettings(t *testing.T) {
+{{- if and .Components.Auth .Components.HasDatabase }}
+	fixture := newStarterUITestAuthFixture(t)
+	controller := NewController(fixture.Service)
+	login := submitLogin(t, fixture, controller, false)
+{{- else }}
+	controller := NewController()
+{{- end }}
+	req := httptest.NewRequest(http.MethodGet, "/settings/password", nil)
+{{- if and .Components.Auth .Components.HasDatabase }}
+	for _, cookie := range login.Result().Cookies() {
+		req.AddCookie(cookie)
+	}
+{{- end }}
+	rec := httptest.NewRecorder()
+	if err := controller.SettingsPassword(webtest.NewContext(req, rec, "/settings/password", nil)); err != nil {
+		t.Fatal(err)
+	}
+	body := rec.Body.String()
+{{- if and .Components.Auth .Components.HasDatabase }}
+	if !strings.Contains(body, `action="/settings/password"`) || !strings.Contains(body, `autocomplete="current-password"`) {
+		t.Fatal("missing password form")
+	}
+{{- else }}
+	if strings.Contains(body, `action="/settings/password"`) || !strings.Contains(body, `<fieldset class="settings-form" disabled`) {
+		t.Fatal("expected a disabled password preview")
+	}
+{{- end }}
+}
+
+{{- if and .Components.Auth .Components.HasDatabase }}
+// TestPasswordChange exercises the real session cookies and both form response modes.
+func TestPasswordChange(t *testing.T) {
+	fixture := newStarterUITestAuthFixture(t)
+	controller := NewController(fixture.Service)
+	login := submitLogin(t, fixture, controller, false)
+	const path = "/settings/password"
+	submit := func(body string, htmx bool) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if htmx {
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("HX-Target", "password-form")
+		}
+		for _, cookie := range login.Result().Cookies() {
+			req.AddCookie(cookie)
+		}
+		rec := httptest.NewRecorder()
+		if err := controller.ChangePassword(webtest.NewContext(req, rec, path, nil)); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("unexpected password response, status %d", rec.Code)
+		}
+		return rec
+	}
+	const next = "New!password123"
+	for _, tc := range []struct{ current, password, confirmation, want string }{
+		{"", next, next, "Enter your current password"},
+		{fixture.Password, next, "other", "must match"},
+		{"wrong-current", next, next, "Current password is incorrect"},
+		{fixture.Password, "weak", "weak", "password must"},
+		{fixture.Password, strings.Repeat("Xy!1", 20), strings.Repeat("Xy!1", 20), "72 bytes or fewer"},
+		{fixture.Password, next, next, "Password updated."},
+	} {
+		form := url.Values{"current_password": {tc.current}, "new_password": {tc.password}, "confirm_password": {tc.confirmation}}
+		body := submit(form.Encode(), true).Body.String()
+		if !strings.Contains(body, tc.want) || !strings.Contains(body, `id="password-form"`) || strings.Contains(body, "<html") {
+			t.Fatalf("expected password fragment with %q", tc.want)
+		}
+		if strings.Contains(body, fixture.Password) || strings.Contains(body, next) {
+			t.Fatal("password echoed in response")
+		}
+	}
+	if !strings.Contains(submit("current_password=%zz", false).Body.String(), "Invalid form submission") {
+		t.Fatal("expected malformed form error")
+	}
+	form := url.Values{"current_password": {next}, "new_password": {fixture.Password}, "confirm_password": {fixture.Password}}
+	if body := submit(form.Encode(), false).Body.String(); !strings.Contains(body, "Password updated.") || !strings.Contains(body, "<html") {
+		t.Fatal("expected the current session to change the password again without htmx")
+	}
+}
+
+// TestPasswordChangeProtection rejects cross-origin submissions and redirects expired sessions.
+func TestPasswordChangeProtection(t *testing.T) {
+	fixture := newStarterUITestAuthFixture(t)
+	controller := NewController(fixture.Service)
+	const path = "/settings/password"
+	for _, tc := range []struct {
+		site   string
+		status int
+	}{
+		{"cross-site", http.StatusForbidden},
+		{"same-origin", http.StatusNoContent},
+	} {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		req.Header.Set("Sec-Fetch-Site", tc.site)
+		req.Header.Set("HX-Request", "true")
+		rec := httptest.NewRecorder()
+		if err := controller.ChangePassword(webtest.NewContext(req, rec, path, nil)); err != nil {
+			t.Fatal(err)
+		}
+		if rec.Code != tc.status || (rec.Code == http.StatusNoContent && rec.Header().Get("HX-Redirect") != "/login") {
+			t.Fatalf("unexpected response for %s, status %d", tc.site, rec.Code)
+		}
+	}
+}
+{{- end }}
+
 {{- if .ComponentLibrary }}
 // TestDashboardSearch verifies progressive enhancement and history navigation.
 func TestDashboardSearch(t *testing.T) {

@@ -13,9 +13,14 @@ import (
 	"github.com/a-h/templ"
 	"goforj.dev/web"
 {{- if and .Components.Auth .Components.HasDatabase }}
+	"golang.org/x/crypto/bcrypt"
+
 	"{{.GoModuleName}}/internal/auth"
 {{- end }}
 )
+
+// passwordChangesEnabled keeps the settings form in sync with the generated routes.
+const passwordChangesEnabled = {{if and .Components.Auth .Components.HasDatabase}}true{{else}}false{{end}}
 
 // Controller serves the templ + htmx starter pages.
 type Controller struct {
@@ -60,6 +65,7 @@ func (c *Controller) Routes() []web.Route {
 		web.NewRoute(http.MethodGet, "/settings/password", c.SettingsPassword),
 		web.NewRoute(http.MethodGet, "/settings/appearance", c.SettingsAppearance),
 {{- if and .Components.Auth .Components.HasDatabase }}
+		web.NewRoute(http.MethodPost, "/settings/password", c.ChangePassword),
 		web.NewRoute(http.MethodGet, "/login", c.LoginPage),
 		web.NewRoute(http.MethodGet, "/register", c.RegisterPage),
 		web.NewRoute(http.MethodGet, "/forgot-password", c.ForgotPasswordPage),
@@ -134,6 +140,55 @@ func (c *Controller) SettingsProfile(r web.Context) error {
 func (c *Controller) SettingsPassword(r web.Context) error {
 	return c.renderAppPage(r, "Password settings", SettingsPasswordPage)
 }
+
+{{- if and .Components.Auth .Components.HasDatabase }}
+
+// ChangePassword checks the session before reading credentials from the request body.
+func (c *Controller) ChangePassword(r web.Context) error {
+	r.SetHeader("Cache-Control", "no-store")
+	if err := http.NewCrossOriginProtection().Check(r.Request()); err != nil {
+		return r.NoContent(http.StatusForbidden)
+	}
+	return c.requirePageAuth(r, func(r web.Context, user *auth.User) error {
+		result := c.updatePassword(r)
+		if r.IsHTMXTarget("password-form") {
+			return render(r, passwordForm(result))
+		}
+		data := PageData{Title: "Password settings", User: UserFromAuth(user)}
+		return render(r, passwordSettings(data, result))
+	})
+}
+
+// updatePassword keeps submitted credentials out of the rendered page and its URL.
+func (c *Controller) updatePassword(r web.Context) passwordResult {
+	req := r.Request()
+	if err := req.ParseForm(); err != nil {
+		return passwordResult{Error: "Invalid form submission."}
+	}
+	current := req.PostForm.Get("current_password")
+	next := req.PostForm.Get("new_password")
+	confirmation := req.PostForm.Get("confirm_password")
+	if current == "" || next == "" || confirmation == "" {
+		return passwordResult{Error: "Enter your current password and confirm the new password."}
+	}
+	if next != confirmation {
+		return passwordResult{Error: "New password and confirmation must match."}
+	}
+	_, err := c.auth.ChangePassword(r, current, next)
+	switch {
+	case err == nil:
+		return passwordResult{Saved: true}
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		return passwordResult{Error: "Current password is incorrect."}
+	case errors.Is(err, bcrypt.ErrPasswordTooLong):
+		return passwordResult{Error: "New password must be 72 bytes or fewer."}
+	case errors.Is(err, auth.ErrWeakPassword):
+		return passwordResult{Error: err.Error()}
+	default:
+		return passwordResult{Error: "Unable to update your password. Please try again."}
+	}
+}
+{{- end }}
 
 // SettingsAppearance renders the appearance settings page.
 func (c *Controller) SettingsAppearance(r web.Context) error {
