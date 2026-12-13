@@ -28,6 +28,9 @@ import (
 	"{{.GoModuleName}}/internal/http"
 {{- if .Components.Jobs }}
 	"{{.GoModuleName}}/internal/resources/queues"
+{{- if .AppTestkit }}
+	"goforj.dev/queue"
+{{- end }}
 {{- end }}
 	"goforj.dev/lighthouse"
 	"{{.GoModuleName}}/internal/maintenance"
@@ -53,6 +56,10 @@ var httpServerSet = wire.NewSet(
 	lighthouse.NewHub,
 )
 
+{{ if and .AppTestkit .Components.Jobs -}}
+// provideTestDispatcher shares the isolated queue manager with services accepting the narrow interface.
+func provideTestDispatcher(manager *queues.Manager) queue.Dispatcher { return manager }
+{{ end }}
 // provideReadinessChecks projects only this App's enabled resource managers into HTTP readiness checks.
 func provideReadinessChecks(
 {{- if .Components.Feature }}

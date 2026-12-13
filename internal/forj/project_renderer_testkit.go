@@ -3,8 +3,14 @@ package forj
 import (
 	"bytes"
 	"fmt"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
 
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/project"
@@ -12,20 +18,14 @@ import (
 
 const legacyTestHTTPDir = "internal/testhttp"
 
-// supportsAppTestkit limits generation to API Apps whose framework dependencies run locally.
+// supportsAppTestkit follows HTTP composition rather than maintaining a second list of components.
 func supportsAppTestkit(config *project.Config, app project.App) bool {
-	components := appRenderComponents(config, app)
-	if config.Render.Example != "" || !components.WebAPI {
-		return false
-	}
-	allowed := project.Components{
-		CLI:            components.CLI,
-		WebAPI:         true,
-		DatabaseSQLite: components.DatabaseSQLite,
-		Docker:         components.Docker,
-		Metrics:        components.Metrics,
-	}
-	return components == allowed
+	return config.Render.Example == "" && appRenderComponents(config, app).WebAPI
+}
+
+// AppTestkit keeps the HTTP providers and the test injector on the same component contract.
+func (c templateRenderConfig) AppTestkit() bool {
+	return supportsAppTestkit(c.Config, c.App)
 }
 
 // legacyTestHTTPClient retains owner APIs even when their implementation moves out of the original generated filename.
@@ -49,9 +49,16 @@ func appTestkitMappings(app project.App) []templateMapping {
 
 // validateAppTestkitDestinations checks owner files before either render path writes its first artifact.
 func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) error {
+	retiring := make(map[string]string)
 	inspectedClient := false
 	for _, app := range apps {
 		if !supportsAppTestkit(p.config, app) {
+			app = projectlayout.NormalizeApp(app)
+			reason := "web_api disabled"
+			if p.config.Render.Example != "" {
+				reason = "example " + p.config.Render.Example
+			}
+			retiring[app.Name] = reason
 			continue
 		}
 		if !inspectedClient {
@@ -66,7 +73,84 @@ func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) err
 			}
 		}
 	}
-	return nil
+	return p.validateTestkitRetirement(retiring)
+}
+
+// validateTestkitRetirement checks only existing generated helpers, before the renderer publishes changes.
+func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string, removedTrees ...string) error {
+	dirs := make(map[string]string)
+	for app := range retiring {
+		dir := "internal/testing/" + app
+		source, err := p.workspace.readFile(dir, "app_generated.go")
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if isGeneratedAppTestkitSource(source) {
+			dirs[dir] = app
+		}
+	}
+	if len(dirs) == 0 {
+		return nil
+	}
+
+	// Read imports directly so build tags and a temporarily incomplete module do not hide tests.
+	prefix := strings.TrimSuffix(p.config.GoModuleName, "/") + "/"
+	err := fs.WalkDir(os.DirFS(p.workspace.path()), ".", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && slices.Contains(removedTrees, filepath.FromSlash(path)) {
+			return fs.SkipDir
+		}
+		name := entry.Name()
+		if path != "." && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "vendor" || name == "node_modules" || name == "testdata") {
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !entry.Type().IsRegular() || !strings.HasSuffix(name, ".go") {
+			return nil
+		}
+		dir := filepath.ToSlash(filepath.Dir(path))
+		local := dirs[dir]
+		source, err := p.workspace.readFile(path)
+		if err != nil {
+			return err
+		}
+		if local != "" && (name == "app_generated.go" || name == "health_generated_test.go") && isGeneratedAppTestkitSource(source) {
+			return nil
+		}
+		mode := parser.ImportsOnly
+		if local != "" {
+			mode = 0
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, source, mode)
+		if err != nil {
+			return fmt.Errorf("check App test dependencies: %w", err)
+		}
+		block := func(app string) error {
+			return fmt.Errorf("App %q (%s) would lose internal/testing/%s used by %s. Restore the previous App configuration or migrate that test dependency before rendering", app, retiring[app], app, path)
+		}
+		for _, spec := range file.Imports {
+			target, _ := strconv.Unquote(spec.Path.Value)
+			if rel, ok := strings.CutPrefix(target, prefix); ok && dirs[rel] != "" {
+				return block(dirs[rel])
+			}
+		}
+		if local != "" && file.Name.Name == project.AppPackageName(local) {
+			for _, id := range file.Unresolved {
+				if id.Name == "New" || id.Name == "App" {
+					return block(local)
+				}
+			}
+		}
+		return nil
+	})
+	return p.workspace.logicalError(err)
 }
 
 // validateAppTestkitDestination protects sources already owned by the App.
