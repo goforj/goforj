@@ -1538,10 +1538,7 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 	}
 
 	var result makeapp.RemoveResult
-	for _, path := range []string{
-		projectlayout.AppDir(".", app),
-		projectlayout.FrontendDir(".", app),
-	} {
+	for _, path := range appRemovalTrees(app) {
 		removed, err := p.workspace.removeTreeIfExists(path)
 		if err != nil {
 			return result, err
@@ -1663,9 +1660,14 @@ func (p *ProjectRenderer) appRemovalResourceSettingPredicate(app project.App, ca
 
 }
 
+// appRemovalTrees keeps dependency checks aligned with the directories removed with a named App.
+func appRemovalTrees(app project.App) []string {
+	return []string{projectlayout.AppDir(".", app), projectlayout.FrontendDir(".", app)}
+}
+
 // validateRemoveAppTransition rejects removal of the last App owning a capability whose shared generated surface cannot be reconciled safely.
 func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
-	if err := p.validateTestkitRetirement(map[string]string{app.Name: "App removal"}); err != nil {
+	if err := p.validateTestkitRetirement(map[string]string{app.Name: "App removal"}, appRemovalTrees(app)...); err != nil {
 		return err
 	}
 	prospective := *p.config

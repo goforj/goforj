@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -99,7 +100,7 @@ func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) err
 }
 
 // validateTestkitRetirement checks only existing generated helpers, before the renderer publishes changes.
-func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string) error {
+func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string, removedTrees ...string) error {
 	dirs := make(map[string]string)
 	for app := range retiring {
 		dir := "internal/testing/" + app
@@ -123,6 +124,9 @@ func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string) 
 	err := fs.WalkDir(os.DirFS(p.workspace.path()), ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if entry.IsDir() && slices.Contains(removedTrees, filepath.FromSlash(path)) {
+			return fs.SkipDir
 		}
 		name := entry.Name()
 		if path != "." && (strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "vendor" || name == "node_modules" || name == "testdata") {
