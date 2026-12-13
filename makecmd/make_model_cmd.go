@@ -3,7 +3,6 @@ package makecmd
 import (
 	"database/sql"
 	_ "embed"
-	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -15,7 +14,6 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"text/template"
@@ -57,7 +55,8 @@ type ModelCmd struct {
 	Encrypt       []string `help:"Comma-separated column or field names to encrypt" name:"encrypt"`
 	Compress      []string `help:"Comma-separated column or field names to compress" name:"compress"`
 	Remove        bool     `help:"Remove the generated model file and repository wiring instead of creating it."`
-	DryRun        bool     `name:"dry-run" help:"Preview remove changes without writing files."`
+	DryRun        bool     `name:"dry-run" help:"Preview creation or removal without writing files."`
+	Diff          bool     `help:"Preview creation with source changes without writing files."`
 	Open          bool     `short:"o" help:"Open the generated model in your editor."`
 	NoOpen        bool     `name:"no-open" help:"Do not open the generated model, even when FORJ_MAKE_OPEN would."`
 	MakeOpen      string   `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
@@ -146,24 +145,28 @@ type RelationshipConfig map[string][]string
 
 // Run executes the make:model command.
 func (c *ModelCmd) Run() error {
-	if c.DryRun && !c.Remove {
-		return errCreateDryRun
+	if c.Diff && c.Remove {
+		return fmt.Errorf("--diff is only supported for creation")
 	}
 	if c.Remove {
-		if err := c.remove(); err != nil {
-			return err
-		}
-		return nil
+		return c.remove()
 	}
 	if err := maker.ValidateGeneratedFileOpenFlags(c.Open, c.NoOpen); err != nil {
 		return err
 	}
 
-	updated, filename, err := c.run()
+	var plan makerPlan
+	updated, filename, err := c.run(&plan)
 	if err != nil {
 		return err
 	}
 
+	if c.DryRun || c.Diff {
+		return plan.preview("Model · "+c.Table, c.Diff)
+	}
+	if err := plan.apply(); err != nil {
+		return err
+	}
 	if updated {
 		console.Successf("updated model %s", filename)
 	} else {
@@ -187,10 +190,11 @@ func (c *ModelCmd) remove() error {
 	}
 
 	outputPath := filepath.Join(c.outputDir(), str.Of(modelName).Snake().String()+".go")
-	if err := maker.RemoveGeneratedFile(outputPath, c.DryRun); err != nil {
+	var plan makerPlan
+	if err := c.planRepositoryProvider(&plan, modelName); err != nil {
 		return err
 	}
-	return c.removeRepositoryProvider(modelName)
+	return plan.finishRemoval(outputPath, c.DryRun)
 }
 
 // modelName derives the generated Go type from the selected table.
@@ -203,7 +207,7 @@ func (c *ModelCmd) modelName() string {
 }
 
 // run executes model generation and returns whether it updated an existing file.
-func (c *ModelCmd) run() (bool, string, error) {
+func (c *ModelCmd) run(plan *makerPlan) (bool, string, error) {
 	sqlDB, driver, err := c.openDatabase()
 	if err != nil {
 		return false, "", err
@@ -245,15 +249,12 @@ func (c *ModelCmd) run() (bool, string, error) {
 	if err := maker.ValidateBehaviorDestination(outputDir); err != nil {
 		return false, "", err
 	}
-	if err := os.MkdirAll(outputDir, os.ModePerm); err != nil {
-		return false, "", err
-	}
 
 	filename := filepath.Join(outputDir, str.Of(def.ModelName).Snake().String()+".go")
 	_, statErr := os.Stat(filename)
 	isUpdate := statErr == nil
 	if isUpdate {
-		if err := updateModelFile(filename, def); err != nil {
+		if err := plan.updateModelFile(filename, def); err != nil {
 			return false, "", err
 		}
 	} else {
@@ -268,16 +269,12 @@ func (c *ModelCmd) run() (bool, string, error) {
 		if err != nil {
 			return false, "", err
 		}
-		formatted, err := format.Source([]byte(src))
-		if err != nil {
-			return false, "", fmt.Errorf("could not format source: %w", err)
-		}
-		if err := os.WriteFile(filename, formatted, 0644); err != nil {
+		if _, err := plan.createSource("Model", filename, []byte(src)); err != nil {
 			return false, "", err
 		}
 	}
 
-	if err := c.ensureRepositoryProvider(def.ModelName); err != nil {
+	if err := c.planRepositoryProvider(plan, def.ModelName); err != nil {
 		return false, "", err
 	}
 
@@ -916,8 +913,8 @@ func usesCompressionOnly(fields []HookField) bool {
 }
 
 // updateModelFile updates only the model struct in an existing file.
-func updateModelFile(path string, def ModelDefinition) error {
-	data, err := os.ReadFile(path)
+func (plan *makerPlan) updateModelFile(path string, def ModelDefinition) error {
+	data, err := plan.read(path)
 	if err != nil {
 		return err
 	}
@@ -962,7 +959,7 @@ func updateModelFile(path string, def ModelDefinition) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, formatted, 0644)
+	return plan.stage(path, formatted)
 }
 
 // removeHookFunctions removes existing hook methods for the model.
@@ -1430,191 +1427,95 @@ func (c *ModelCmd) renderModel(def ModelDefinition) (string, error) {
 	return sb.String(), nil
 }
 
-// ensureRepositoryProvider registers the repo constructor in app/wire/inject_repositories_app.go.
-func (c *ModelCmd) ensureRepositoryProvider(modelName string) error {
-	repoCtor := "New" + modelName + "Repo"
-	repoPackage := c.packageName()
+// planRepositoryProvider edits only the App's repositorySet, preserving custom declarations and providers.
+func (c *ModelCmd) planRepositoryProvider(plan *makerPlan, modelName string) error {
 	repoImportPath, err := c.repositoryImportPath()
 	if err != nil {
 		return err
 	}
-	wirePath := maker.ActiveAppWireFile("inject_repositories_app.go", filepath.Join("app", "wire", "inject_repositories.go"), filepath.Join("wire", "inject_repositories_app.go"), filepath.Join("wire", "inject_repositories.go"))
-
-	_, err = updateRepositorySet(wirePath, repoImportPath, repoPackage, repoCtor)
+	path := maker.ActiveAppWireFile("inject_repositories_app.go", filepath.Join("app", "wire", "inject_repositories.go"), filepath.Join("wire", "inject_repositories_app.go"), filepath.Join("wire", "inject_repositories.go"))
+	_, err = plan.updateRepositorySet(path, repoImportPath, c.packageName(), "New"+modelName+"Repo", c.Remove)
 	return err
 }
 
-// removeRepositoryProvider unregisters the generated repository from the selected App.
-func (c *ModelCmd) removeRepositoryProvider(modelName string) error {
-	repoCtor := "New" + modelName + "Repo"
-	repoPackage := c.packageName()
-	repoImportPath, err := c.repositoryImportPath()
-	if err != nil {
-		return err
-	}
-	wirePath := maker.ActiveAppWireFile("inject_repositories_app.go", filepath.Join("app", "wire", "inject_repositories.go"), filepath.Join("wire", "inject_repositories_app.go"), filepath.Join("wire", "inject_repositories.go"))
-
-	imports, providers, hasPlaceholder, err := readRepositorySet(wirePath)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			console.Infof("No repository wiring file found: %s", wirePath)
-			return nil
+// updateRepositorySet keeps application-owned code intact when changing a single provider.
+func (plan *makerPlan) updateRepositorySet(path, repoImportPath, repoPackage, repoCtor string, remove bool) (bool, error) {
+	data, err := plan.read(path)
+	if os.IsNotExist(err) {
+		if remove {
+			return false, nil
 		}
-		return err
-	}
-
-	provider := fmt.Sprintf("%s.%s", repoPackage, repoCtor)
-	updatedProviders := make([]string, 0, len(providers))
-	removed := false
-	for _, existing := range providers {
-		if existing == provider {
-			removed = true
-			continue
-		}
-		updatedProviders = append(updatedProviders, existing)
-	}
-	if !removed {
-		console.Infof("No repository provider found for %s in %s", modelName, wirePath)
-		return nil
-	}
-
-	packageStillUsed := false
-	for _, existing := range updatedProviders {
-		if strings.HasPrefix(existing, repoPackage+".") {
-			packageStillUsed = true
-			break
-		}
-	}
-	if !packageStillUsed {
-		delete(imports, repoImportPath)
-	}
-
-	if c.DryRun {
-		console.Infof("Would remove %s from %s", provider, wirePath)
-		return nil
-	}
-	if err := writeRepositorySetFile(wirePath, imports, updatedProviders, hasPlaceholder); err != nil {
-		return err
-	}
-	console.Successf("Removed %s from %s", provider, wirePath)
-	return nil
-}
-
-// updateRepositorySet ensures the repository wire set includes the provider.
-func updateRepositorySet(path, repoImportPath, repoPackage, repoCtor string) (bool, error) {
-	imports, providers, hasPlaceholder, err := readRepositorySet(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		data = []byte(emptyRepositorySet)
+	} else if err != nil {
 		return false, err
 	}
-	if imports == nil {
-		imports = make(map[string]string)
-	}
-
-	changed := false
-	if _, ok := imports["github.com/goforj/wire"]; !ok {
-		imports["github.com/goforj/wire"] = ""
-		changed = true
-	}
-	if _, ok := imports[repoImportPath]; !ok {
-		alias := ""
-		if repoPackage != filepath.Base(repoImportPath) {
-			alias = repoPackage
-		}
-		imports[repoImportPath] = alias
-		changed = true
-	}
-
-	provider := fmt.Sprintf("%s.%s", repoPackage, repoCtor)
-	if !containsProvider(providers, provider) {
-		providers = append(providers, provider)
-		changed = true
-	}
-
-	if !hasPlaceholder {
-		hasPlaceholder = true
-		changed = true
-	}
-
-	if !changed {
-		return false, nil
-	}
-
-	if err := writeRepositorySetFile(path, imports, providers, hasPlaceholder); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// readRepositorySet reads the repository wire set file when present.
-func readRepositorySet(path string) (map[string]string, []string, bool, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil, false, err
-	}
-
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, data, parser.ParseComments)
 	if err != nil {
-		return nil, nil, false, err
+		return false, err
 	}
-
-	imports := make(map[string]string)
-	for _, imp := range file.Imports {
-		importPath := strings.Trim(imp.Path.Value, "\"")
-		alias := ""
-		if imp.Name != nil {
-			alias = imp.Name.Name
-		}
-		imports[importPath] = alias
-	}
-
-	providers := []string{}
-	hasPlaceholder := false
+	var set *ast.CallExpr
 	for _, decl := range file.Decls {
-		gen, ok := decl.(*ast.GenDecl)
-		if !ok || gen.Tok != token.VAR {
+		group, ok := decl.(*ast.GenDecl)
+		if !ok || group.Tok != token.VAR {
 			continue
 		}
-		for _, spec := range gen.Specs {
-			valueSpec, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-			for i, name := range valueSpec.Names {
-				if name.Name != "repositorySet" || i >= len(valueSpec.Values) {
-					continue
-				}
-				call, ok := valueSpec.Values[i].(*ast.CallExpr)
-				if !ok || !isWireNewSet(call.Fun) {
-					continue
-				}
-				providers, hasPlaceholder = extractRepositoryProviders(call.Args)
+		for _, spec := range group.Specs {
+			value := spec.(*ast.ValueSpec)
+			if len(value.Names) == 1 && value.Names[0].Name == "repositorySet" && len(value.Values) == 1 {
+				set, _ = value.Values[0].(*ast.CallExpr)
 			}
 		}
 	}
-
-	return imports, providers, hasPlaceholder, nil
-}
-
-// extractRepositoryProviders returns providers and detects placeholder entries.
-func extractRepositoryProviders(args []ast.Expr) ([]string, bool) {
-	providers := []string{}
-	hasPlaceholder := false
-	for _, arg := range args {
-		switch value := arg.(type) {
-		case *ast.SelectorExpr:
-			pkgIdent, ok := value.X.(*ast.Ident)
-			if !ok {
-				continue
+	if set == nil || !isWireNewSet(set.Fun) {
+		return false, fmt.Errorf("cannot identify repositorySet in %s", path)
+	}
+	alias := ""
+	if repoPackage != filepath.Base(repoImportPath) {
+		alias = repoPackage
+	}
+	for _, imp := range file.Imports {
+		if strings.Trim(imp.Path.Value, `"`) == repoImportPath && imp.Name != nil {
+			alias = imp.Name.Name
+			if alias == "." || alias == "_" {
+				return false, fmt.Errorf("cannot use %s import for %s in %s", alias, repoImportPath, path)
 			}
-			providers = append(providers, fmt.Sprintf("%s.%s", pkgIdent.Name, value.Sel.Name))
-		case *ast.CallExpr:
-			if isWireValuePlaceholder(value) {
-				hasPlaceholder = true
-			}
+			repoPackage = alias
 		}
 	}
-	return providers, hasPlaceholder
+	idx := slices.IndexFunc(set.Args, func(arg ast.Expr) bool {
+		sel, ok := arg.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		pkg, ok := sel.X.(*ast.Ident)
+		return ok && pkg.Name == repoPackage && sel.Sel.Name == repoCtor
+	})
+	if (remove && idx < 0) || (!remove && idx >= 0) {
+		return false, nil
+	}
+	if remove {
+		set.Args = slices.Delete(set.Args, idx, idx+1)
+		if !astutil.UsesImport(file, repoImportPath) {
+			astutil.DeleteNamedImport(fset, file, alias, repoImportPath)
+		}
+	} else {
+		astutil.AddNamedImport(fset, file, alias, repoImportPath)
+		if len(set.Args) == 0 && file.Scope.Lookup("repositorySetPlaceholder") == nil {
+			placeholder, err := parser.ParseExpr("wire.Value(repositorySetPlaceholder{})")
+			if err != nil {
+				return false, err
+			}
+			set.Args = append(set.Args, placeholder)
+			file.Decls = append(file.Decls, &ast.GenDecl{Tok: token.TYPE, Specs: []ast.Spec{&ast.TypeSpec{Name: ast.NewIdent("repositorySetPlaceholder"), Type: &ast.StructType{Fields: &ast.FieldList{}}}}})
+		}
+		set.Args = append(set.Args, &ast.SelectorExpr{X: &ast.Ident{Name: repoPackage, NamePos: set.Rparen}, Sel: &ast.Ident{Name: repoCtor, NamePos: set.Rparen}})
+	}
+	var buf strings.Builder
+	if err := format.Node(&buf, fset, file); err != nil {
+		return false, err
+	}
+	return true, plan.goLines(path, strings.Split(buf.String(), "\n"))
 }
 
 // isWireNewSet reports whether the function expression is wire.NewSet.
@@ -1627,95 +1528,22 @@ func isWireNewSet(fun ast.Expr) bool {
 	return ok && pkgIdent.Name == "wire" && selector.Sel.Name == "NewSet"
 }
 
-// isWireValuePlaceholder reports whether the call is wire.Value(repositorySetPlaceholder{}).
-func isWireValuePlaceholder(call *ast.CallExpr) bool {
-	selector, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok {
-		return false
-	}
-	pkgIdent, ok := selector.X.(*ast.Ident)
-	if !ok || pkgIdent.Name != "wire" || selector.Sel.Name != "Value" {
-		return false
-	}
-	if len(call.Args) != 1 {
-		return false
-	}
-	composite, ok := call.Args[0].(*ast.CompositeLit)
-	if !ok {
-		return false
-	}
-	ident, ok := composite.Type.(*ast.Ident)
-	return ok && ident.Name == "repositorySetPlaceholder"
-}
+// emptyRepositorySet bootstraps older Apps without replacing an existing provider file.
+const emptyRepositorySet = `// App-owned Wire injector. EDIT THIS FILE.
+// Add repository providers here, or use forj make:model.
 
-// containsProvider checks for a provider entry.
-func containsProvider(providers []string, provider string) bool {
-	for _, existing := range providers {
-		if existing == provider {
-			return true
-		}
-	}
-	return false
-}
+package wire
 
-// writeRepositorySetFile renders the repository wire set file.
-func writeRepositorySetFile(path string, imports map[string]string, providers []string, includePlaceholder bool) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, os.ModePerm); err != nil {
-		return err
-	}
+import "github.com/goforj/wire"
 
-	content := renderRepositorySetFile(imports, providers, includePlaceholder)
-	formatted, err := format.Source([]byte(content))
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, formatted, 0644)
-}
+// repositorySet is a wire set for generated repositories.
+var repositorySet = wire.NewSet(
+ wire.Value(repositorySetPlaceholder{}),
+)
 
-// renderRepositorySetFile renders the repository wire set content.
-func renderRepositorySetFile(imports map[string]string, providers []string, includePlaceholder bool) string {
-	var sb strings.Builder
-	sb.WriteString("// App-owned Wire injector. EDIT THIS FILE.\n")
-	sb.WriteString("// Add repository providers here, or use `forj make:model`.\n\n")
-	sb.WriteString("package wire\n\n")
-	sb.WriteString("import (\n")
-
-	importPaths := []string{}
-	for path := range imports {
-		if path == "github.com/goforj/wire" {
-			continue
-		}
-		importPaths = append(importPaths, path)
-	}
-	sort.Strings(importPaths)
-
-	sb.WriteString("\t\"github.com/goforj/wire\"\n")
-	for _, path := range importPaths {
-		alias := imports[path]
-		if alias != "" && alias != filepath.Base(path) {
-			sb.WriteString(fmt.Sprintf("\t%s %q\n", alias, path))
-			continue
-		}
-		sb.WriteString(fmt.Sprintf("\t%q\n", path))
-	}
-	sb.WriteString(")\n\n")
-
-	sb.WriteString("// repositorySet is a wire set for generated repositories.\n")
-	sb.WriteString("var repositorySet = wire.NewSet(\n")
-	if includePlaceholder {
-		sb.WriteString("\twire.Value(repositorySetPlaceholder{}),\n")
-	}
-
-	sort.Strings(providers)
-	for _, provider := range providers {
-		sb.WriteString(fmt.Sprintf("\t%s,\n", provider))
-	}
-	sb.WriteString(")\n\n")
-	sb.WriteString("// repositorySetPlaceholder keeps repositorySet non-empty until repos are generated.\n")
-	sb.WriteString("type repositorySetPlaceholder struct{}\n")
-	return sb.String()
-}
+// repositorySetPlaceholder keeps repositorySet non-empty until repos are generated.
+type repositorySetPlaceholder struct{}
+`
 
 // outputDir resolves the output directory for the generated model.
 func (c *ModelCmd) outputDir() string {

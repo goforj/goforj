@@ -2,6 +2,7 @@ package makecmd
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"goforj.dev/makecmd/internal/makertest"
@@ -61,10 +62,14 @@ func NewCommands(
 `)
 
 	create := &CommandCmd{Name: "Reports:Sync", OutputDir: defaultCommandOutputDir}
+	checkPreview(t, create, &create.DryRun, &create.Diff)
 	if err := create.Run(); err != nil {
 		t.Fatalf("create command: %v", err)
 	}
 
+	if out := checkPreview(t, create, &create.DryRun, &create.Diff); strings.Contains(out, "@@") {
+		t.Fatalf("repeat changed registration: %s", out)
+	}
 	outputPath := filepath.Join("internal", "reports", "sync_cmd.go")
 	makertest.AssertContains(t, outputPath, []string{
 		"package reports",
@@ -169,7 +174,7 @@ func NewCommands(
 func TestFrameworkMakerNames(t *testing.T) {
 	root := t.TempDir()
 	makertest.WriteFile(t, filepath.Join(root, ".goforj.yml"), "project_name: Example\nmodule_name: example.com/app\nrender:\n  components: [cli, web_api]\n")
-	owners := discoverProjectCommandNames(root)
+	owners := discoverProjectCommandNames(root, "")
 	for _, name := range []string{"make:command", "make:migration", "make:controller"} {
 		if owners[name] == "" {
 			t.Errorf("%s is available for duplicate registration", name)
