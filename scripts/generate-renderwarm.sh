@@ -158,12 +158,12 @@ override_version_for_module() {
     go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp|go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc|go.opentelemetry.io/otel/sdk) echo "v1.47.0" ;;
     go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp|go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc) echo "v0.23.0" ;;
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
-    goforj.dev/feature) echo "v0.2.0" ;;
+    goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.0" ;;
-    goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.2.0" ;;
-    goforj.dev/cache) echo "v0.7.0" ;;
-    goforj.dev/cache/cachecore) echo "v0.7.0" ;;
-    goforj.dev/cache/driver/rediscache) echo "v0.7.0" ;;
+    goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.3.0" ;;
+    goforj.dev/cache) echo "v0.8.0" ;;
+    goforj.dev/cache/cachecore) echo "v0.8.0" ;;
+    goforj.dev/cache/driver/rediscache) echo "v0.8.0" ;;
     goforj.dev/events) echo "v0.4.1" ;;
     goforj.dev/events/eventscore) echo "v0.4.1" ;;
     goforj.dev/events/driver/gcppubsubevents) echo "v0.4.1" ;;

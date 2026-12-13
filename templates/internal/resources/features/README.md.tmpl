@@ -22,6 +22,21 @@ On macOS/BSD, kqueue also uses file descriptors for entries inside watched ances
 
 Memory sources start no background workers. Shutdown cancels and joins file workers. Invalid refresh retains valid decisions and keeps readiness usable. After a source read failure, relevant file or directory permission changes trigger another refresh. `Instances()` exposes the last refresh error and freshness timestamps; startup still fails when no valid initial configuration can be loaded.
 
+For a unit test that needs a fixed set of flags, import `goforj.dev/feature` and supply a local evaluator in place of `manager.Default()`. Each `When` compares one string attribute. The first match wins.
+
+```go
+flags, err := feature.NewMemory(ctx, map[string]feature.Flag{
+    "photo-grid": feature.Default(false).When("plan", "pro", true),
+})
+if err != nil {
+    t.Fatal(err)
+}
+tenant := feature.Target{Key: "acme", Attributes: map[string]any{"plan": "pro"}}
+if !flags.For(tenant).Enabled(ctx, "photo-grid") {
+    t.Fatal("expected the grid for pro tenants")
+}
+```
+
 A named evaluator uses `FEATURE_CHECKOUT_DRIVER=file` and `FEATURE_CHECKOUT_PATH=storage/flags/checkout.json`. Regenerate to add `Manager.Checkout()`.
 
 Create `storage/flags/checkout.json` before starting the App. This relative path assumes the process runs from the Project root; relative paths resolve from the process working directory. A deployment can configure an absolute path for a mounted definition file.

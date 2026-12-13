@@ -23,6 +23,32 @@ Keep the original database records, files, or other authoritative data outside t
 
 Search is lexical, not vector or semantic search. Preserve typed filters, total precision, and safe highlight rendering in application code. Do not edit generated manager/accessor files.
 
+## Search a managed index
+
+For a provisioned `catalog` index with a searchable `title` and a filterable `category`, bind your document type once. Import `goforj.dev/search`. The manager owns the handle and closes it at shutdown.
+
+```go
+type Product struct {
+    Title    string `json:"title"`
+    Category string `json:"category"`
+}
+products := search.Typed[Product](manager.Catalog())
+product := Product{Title: "Blue mug", Category: "kitchen"}
+if err := products.UpsertAndWait(ctx, "mug-1", product); err != nil {
+    return err
+}
+page, err := products.Where("category", "kitchen").Search(ctx, "blue mug")
+if err != nil {
+    return err
+}
+for _, hit := range page.Hits {
+    fmt.Println(hit.ID, hit.Value.Title)
+    // mug-1 Blue mug
+}
+```
+
+Use `Get(ctx)` on a filtered selection to skip text matching. If a write has an uncertain outcome, recover its receipt from `*search.UnknownOutcomeError` with `errors.As` and check it with the same index's `Wait` before retrying.
+
 ## First-time provisioning
 
 Create the App-owned `tools/search-provision/main.go` below after declaring your schemas. Keep this tool under `tools/` and separate from the generated entrypoint at `cmd/<app>/main.go`. A future `forj render` refreshes that entrypoint. Stop the Bleve owner process before provisioning its physical indexes. This program loads configuration but never initializes the App runtime or a manager that requires those indexes to exist.

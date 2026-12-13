@@ -226,6 +226,27 @@ sessions := app.Caches().Sessions()
 limits := app.Caches().RateLimits()
 ```
 
+## Test a cache hit
+
+Pass the configured cache from `manager.Default()` to your service. In a unit test, use `cache.NewMemory()` from `goforj.dev/cache` to give each test its own entries. Reuse that instance across calls so the second lookup can hit the cache.
+
+```go
+c := cache.NewMemory()
+loads := 0
+for range 2 {
+    _, err := c.Remember(ctx, "photo:42", time.Minute, func() (string, error) {
+        loads++
+        return "Sunrise", nil
+    })
+    if err != nil {
+        t.Fatal(err)
+    }
+}
+if loads != 1 {
+    t.Fatalf("loaded %d times, want 1", loads)
+}
+```
+
 ## Notes
 
 - File cache paths default to a temp dir when `FILE_DIR` is not set.

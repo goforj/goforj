@@ -464,6 +464,8 @@ Start with Atlas:
 
 Keep durable data in the database. Use cache for temporary or derived data. Use storage for files and blobs. Do not import backend driver packages into services or repositories when generated managers or named accessors should own that boundary.
 
+With Cache v0.8.0 or later, use cache.NewMemory() for an isolated unit test. Keep the configured cache from the generated manager in the App.
+
 When a feature introduces a durable file category such as avatars, invoices, exports, or attachments, inspect existing resources and prefer a purpose-named storage resource when the category has distinct access, retention, or deployment policy. Inject its generated manager/accessor into the owning service; do not write directly to an incidental local directory.
 
 Prefer make commands for generated artifacts:
@@ -585,6 +587,8 @@ The generated inject_managers.go constructs *searches.Manager from the owning Ap
     func NewService(searches *searches.Manager) *Service {
         return &Service{index: searches.Catalog()}
     }
+
+With Search v0.3.0 or later, bind the document type with products := search.Typed[Product](s.index). Use products.UpsertAndWait(ctx, id, product) when the next query must see the write. Use products.Where("category", category).Search(ctx, text) for a filterable category. Keep separate receipts when the caller controls visibility checks.
 
 Do not edit generated inject_managers.go, open another manager in the service, or pass the App into the service to reach Searches(). App.Searches() is for callers that already own the App, not the service injection path. Keep explicit provisioning in the standalone bootstrap and closing in framework cleanup. Bleve persistent indexes have a single process owner. Inspect supported make commands; do not invent 'make:search' or edit wire_gen.go.
 

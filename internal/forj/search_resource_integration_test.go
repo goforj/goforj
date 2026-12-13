@@ -265,9 +265,11 @@ func main() {
  named,err:=adminwire.InitializeApplication();if err!=nil{log.Fatal(err)}
  defer named.Shutdown(ctx)
  if len(defaults.Searches().Instances())!=1 || len(named.Searches().Instances())!=1{log.Fatal("App opened unrelated index")}
- receipt,err:=search.Upsert(ctx,defaults.Searches().Catalog(),"product",map[string]string{"description":"red boot"});if err!=nil{log.Fatal(err)}
- if _,err:=defaults.Searches().Catalog().Wait(ctx,receipt);err!=nil{log.Fatal(err)}
- page,err:=named.Searches().Archive().Search(ctx,search.Query{Text:"red"});if err!=nil || page.Total.Value!=0{log.Fatalf("cross-App index data: %#v %v",page,err)}
+ catalog:=search.Typed[map[string]string](defaults.Searches().Catalog())
+ if err:=catalog.UpsertAndWait(ctx,"product",map[string]string{"description":"red boot"});err!=nil{log.Fatal(err)}
+ own,err:=catalog.Search(ctx,"red");if err!=nil || len(own.Hits)!=1 || own.Hits[0].Value["description"]!="red boot"{log.Fatalf("catalog write not visible: %#v %v",own,err)}
+ archive:=search.Typed[map[string]string](named.Searches().Archive())
+ page,err:=archive.Search(ctx,"red");if err!=nil || page.Total.Value!=0{log.Fatalf("cross-App index data: %#v %v",page,err)}
  fmt.Println("App search indexes isolated")
 }
 `
