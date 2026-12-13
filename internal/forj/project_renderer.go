@@ -1379,13 +1379,21 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		return err
 	}
 	fullRender := projectCapabilitiesChanged || upgradeFramework
-	// Existing Cache Projects can predate isolated stores even when their module versions are current.
-	if !fullRender && appRenderComponents(p.config, app).Cache && supportsAppTestkit(p.config, app) {
-		hasProvider, err := p.workspace.localPackageDeclares(filepath.Dir(generate.CacheAccessorsPath), "NewIsolatedManager")
-		if err != nil {
-			return fmt.Errorf("inspect Cache test providers: %w", err)
+	// Existing Projects may predate a resource's test constructor even at the current module version.
+	if !fullRender && supportsAppTestkit(p.config, app) {
+		for _, resource := range bindingsFor(appRenderComponents(p.config, app)) {
+			if resource.Field == "DB" {
+				continue
+			}
+			hasProvider, err := p.workspace.localPackageDeclares(project.ResourcePackagePath(resource.Package), "NewIsolatedManager")
+			if err != nil {
+				return fmt.Errorf("inspect %s test providers: %w", resource.Package, err)
+			}
+			if !hasProvider {
+				fullRender = true
+				break
+			}
 		}
-		fullRender = !hasProvider
 	}
 	launchers := []project.App{app}
 	if fullRender {

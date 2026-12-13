@@ -108,7 +108,7 @@ func NewInProcessServer(
 ) *Server {
 	return newServer(resources.Logger, appTimeouts, groups, readinessChecks, nil, maintenance.NewMemoryState(),
 {{- if .ProjectComponents.Storage }}
-		nil,
+		resources.Storage,
 {{- end }}
 		inspectManager,
 {{- if .ProjectComponents.Metrics }}

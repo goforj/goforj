@@ -22,7 +22,7 @@ func TestRenderAppTestkitPreservesOwnerFiles(t *testing.T) {
 			Render:       project.RenderConfig{Components: project.Components{WebAPI: true}},
 			Apps: map[string]project.AppConfig{
 				"customer-portal": {Components: project.Components{WebAPI: true}},
-				"frontend":        {Components: project.Components{WebAPI: true, WebUI: true}},
+				"frontend":        {Components: project.Components{CLI: true}},
 			},
 		},
 		stats: &renderStats{},
@@ -58,7 +58,7 @@ func TestRenderAppTestkitPreservesOwnerFiles(t *testing.T) {
 	if err := os.WriteFile(ownerFile, []byte("package customerportalapp_test\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	renderer.config.Apps[customer.Name] = project.AppConfig{Components: project.Components{WebAPI: true, Scheduler: true}}
+	renderer.config.Apps[customer.Name] = project.AppConfig{Components: project.Components{Scheduler: true}}
 	if err := renderer.renderAppTestkit(customer); err != nil {
 		t.Fatal(err)
 	}
@@ -316,18 +316,17 @@ func TestHTTPClientLookupBelongsToFacadeTemplate(t *testing.T) {
 // TestAppTestkitRetirementStopsBeforeWrites protects existing tests even when their build tags are inactive.
 func TestAppTestkitRetirementStopsBeforeWrites(t *testing.T) {
 	for _, test := range []struct {
-		component    project.ComponentKey
 		path, source string
 	}{
-		{project.ComponentJobs, "internal/consumer/jobs_test.go", "//go:build integration\n\npackage consumer_test\nimport helper \"example.com/mini/internal/testing/app\"\n"},
-		{project.ComponentStorage, "internal/testing/app/local_test.go", "package app\nfunc setup() *App { return nil }\n"},
-		{project.ComponentAuth, "internal/testing/app/setup.go", "package app\nvar start = New\n"},
+		{"internal/consumer/jobs_test.go", "//go:build integration\n\npackage consumer_test\nimport helper \"example.com/mini/internal/testing/app\"\n"},
+		{"internal/testing/app/local_test.go", "package app\nfunc setup() *App { return nil }\n"},
+		{"internal/testing/app/setup.go", "package app\nvar start = New\n"},
 	} {
-		t.Run(string(test.component), func(t *testing.T) {
+		t.Run(test.path, func(t *testing.T) {
 			root := t.TempDir()
 			t.Chdir(root)
-			components := project.Components{WebAPI: true, CLI: true, DatabaseSQLite: true, Cache: true}
-			components.SetEnabled(test.component, true)
+			components := project.Components{CLI: true, DatabaseSQLite: true, Cache: true}
+
 			config := &project.Config{ProjectName: "Mini", GoModuleName: "example.com/mini", Render: project.RenderConfig{Components: components}}
 			if err := writeProjectConfig(".goforj.yml", config); err != nil {
 				t.Fatal(err)
@@ -336,7 +335,7 @@ func TestAppTestkitRetirementStopsBeforeWrites(t *testing.T) {
 			writeProjectRendererTestFile(t, test.path, test.source)
 			before := openAPIUpgradeSnapshot(t, root)
 			err := unitProjectRenderer(t).Render(ComponentRenderInput{renderAll: true})
-			for _, want := range []string{test.path, "internal/testing/app", string(test.component), "Restore"} {
+			for _, want := range []string{test.path, "internal/testing/app", "web_api disabled", "Restore"} {
 				if err == nil || !strings.Contains(filepath.ToSlash(err.Error()), want) {
 					t.Fatalf("expected %q, got %v", want, err)
 				}
@@ -432,10 +431,27 @@ func TestAppTestkitCacheUpgradeInspection(t *testing.T) {
 	writeProjectRendererTestFile(t, "internal/resources/caches/accessors_gen.go", "package caches\nfunc NewIsolatedManager(\n")
 	before := openAPIUpgradeSnapshot(t, root)
 	err := unitProjectRenderer(t).RenderAppOnly(project.AppForName("reports"), makeapp.RenderOptions{Components: components, SkipWire: true})
-	if err == nil || !strings.Contains(err.Error(), "inspect Cache test providers") {
+	if err == nil || !strings.Contains(err.Error(), "inspect caches test providers") {
 		t.Fatalf("expected Cache inspection diagnostic, got %v", err)
 	}
 	if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
 		t.Fatal("failed Cache inspection changed project files")
+	}
+}
+
+// TestAppTestkitResourceCatalog requires an isolation decision for every resource and accepts unrelated components.
+func TestAppTestkitResourceCatalog(t *testing.T) {
+	for _, def := range project.ResourceCatalog() {
+		if resourceBindings[def.Key].Field == "" {
+			t.Errorf("%s has no test provider", def.Key)
+		}
+	}
+	for _, def := range project.ComponentCatalog() {
+		components := project.Components{WebAPI: true}
+		components.SetEnabled(def.Key, true)
+		config := &project.Config{Render: project.RenderConfig{Components: components}}
+		if !supportsAppTestkit(config, project.DefaultApp()) {
+			t.Errorf("%s retired the HTTP test helper", def.Key)
+		}
 	}
 }

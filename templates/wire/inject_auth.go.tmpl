@@ -12,7 +12,21 @@ import (
 )
 
 // authSet provides auth-owned repositories and services.
-var authSet = wire.NewSet(
+var authSet = wire.NewSet(authServices,
+	{{- if .Components.OAuth }}
+	auth.NewOAuthProviders,
+	{{- end }}
+)
+
+{{ if .AppTestkit -}}
+// testAuthSet excludes external OAuth providers from the isolated HTTP graph.
+var testAuthSet = wire.NewSet(authServices,
+	{{- if .Components.OAuth }}
+	wire.Struct(new(auth.OAuthProviders)),
+	{{- end }}
+)
+{{ end }}
+var authServices = wire.NewSet(
 	{{- if .Components.OAuth }}
 	auth.NewAuthIdentityRepo,
 	{{- end }}
@@ -20,7 +34,6 @@ var authSet = wire.NewSet(
 	auth.NewBootstrapCmd,
 	auth.NewCreateUserCmd,
 	{{- if .Components.OAuth }}
-	auth.NewOAuthProviders,
 	auth.NewOAuthStateRepo,
 	{{- end }}
 	auth.NewEmailVerificationRepo,

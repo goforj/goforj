@@ -423,6 +423,20 @@ var eventRootKeys = []string{
 	"INPROC_BUFFER",
 }
 
+// NewIsolatedManager records publications per bus without starting transport consumers.
+func NewIsolatedManager(records map[string]*goforjevents.Fake) *Manager {
+	create := func(name string) Bus {
+		fake := goforjevents.NewFake()
+		records[name] = fake
+		return newManagedBus(fake.Bus(), nil, nil)
+	}
+	return &Manager{defaultBus: create("default"),
+{{- range .Names }}
+		{{ .Field }}: create("{{ .Bus }}"),
+{{- end }}
+	}
+}
+
 // Manager owns the event buses generated from the project's build contract.
 type Manager struct {
 	defaultBus Bus

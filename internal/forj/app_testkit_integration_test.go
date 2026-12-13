@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"goforj.dev/internal/testkit"
+	"goforj.dev/project"
 )
 
 // TestRenderedAppTestkit verifies that an app owner can use the generated harnesses with plain Go tests.
@@ -253,7 +254,6 @@ func TestHealth(t *testing.T) {
 	}
 	writeAppTestkitFile(t, dir, ".goforj.yml", updated)
 	requireAppTestkitCommand(t, dir, env, forj, "render")
-	routes := readRenderedFile(t, dir, "app/routes.go")
 	writeAppTestkitFile(t, dir, "app/routes.go", `package app
 
 import (
@@ -282,18 +282,28 @@ func ProvideRoutes(controller *hello.Controller, resources http.Resources, manag
 	isolatedEnv := testkit.WithEnvOverrides(env, map[string]string{"CACHE_DRIVER": "invalid"})
 	requireAppTestkitCommand(t, dir, isolatedEnv, "go", "test", "-count=2", "./internal/consumer", "./internal/testing/...")
 
-	// An unsupported change must leave the previously rendered App usable.
+	// Adding Jobs must retain the original test and the same route providers.
 	writeAppTestkitFile(t, dir, ".goforj.yml", strings.Replace(updated, "cache]", "cache, jobs]", 1))
-	if out, err := runAppTestkitCommand(t, dir, env, forj, "render"); err == nil || !strings.Contains(filepath.ToSlash(out), path) || !strings.Contains(out, "internal/testing/app") {
-		t.Fatalf("expected a test dependency diagnostic, got %v with output %s", err, out)
-	}
-	requireAppTestkitCommand(t, dir, env, "go", "test", "-count=1", "./internal/consumer")
-	writeAppTestkitFile(t, dir, ".goforj.yml", updated)
-
-	// Retire the fixture's explicit dependencies before asking the renderer to remove Cache.
-	writeAppTestkitFile(t, dir, "app/routes.go", routes)
 	requireAppTestkitCommand(t, dir, env, forj, "render")
-	writeAppTestkitFile(t, dir, ".goforj.yml", string(config))
+	requireAppTestkitCommand(t, dir, env, "go", "test", "-count=1", "./internal/consumer")
+	if readRenderedFile(t, dir, path) != owner {
+		t.Fatal("owner test changed")
+	}
+}
+
+// TestAppTestkitCacheRemoval checks the reverse transition with no remaining owner dependencies.
+func TestAppTestkitCacheRemoval(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "mini")
+	forj := testkit.EnsureIntegrationForjBinary(t)
+	env := testkit.ProcessGoEnv(testkit.EnsureIntegrationToolsDir(t), nil)
+	requireAppTestkitCommand(t, root, env, forj, "new", "--no-interaction", "--name=Mini", "--module=example.com/mini", "--path="+dir, "--components=cli,web_api,cache", "--atlas=skip")
+	original := readRenderedFile(t, dir, ".goforj.yml")
+	config := strings.Replace(original, ", cache]", "]", 1)
+	if config == original {
+		t.Fatalf("Cache missing from component list in %s", original)
+	}
+	writeAppTestkitFile(t, dir, ".goforj.yml", config)
 	var kept []string
 	for _, line := range strings.Split(readRenderedFile(t, dir, ".env.testing"), "\n") {
 		if !strings.HasPrefix(strings.TrimSpace(line), "CACHE_") {
@@ -302,10 +312,7 @@ func ProvideRoutes(controller *hello.Controller, resources http.Resources, manag
 	}
 	writeAppTestkitFile(t, dir, ".env.testing", strings.Join(kept, "\n"))
 	requireAppTestkitCommand(t, dir, env, forj, "render")
-	requireAppTestkitCommand(t, dir, env, "go", "test", "-count=1", "./internal/consumer")
-	if data, err := os.ReadFile(filepath.Join(dir, path)); err != nil || string(data) != owner {
-		t.Fatalf("owner test changed or disappeared: %v", err)
-	}
+	requireAppTestkitCommand(t, dir, env, "go", "test", "-count=1", "./internal/testing/app")
 }
 
 // TestAppTestkitCacheUpgrade exercises make:app when the existing Cache package predates test isolation.
@@ -326,4 +333,61 @@ func TestAppTestkitCacheUpgrade(t *testing.T) {
 	writeAppTestkitFile(t, dir, path, source[:start]+source[end:])
 	requireAppTestkitCommand(t, dir, env, forj, "make:app", "reports", "--components", "web-api,cache")
 	requireAppTestkitCommand(t, dir, env, "go", "test", "./internal/testing/app", "./internal/testing/reports")
+}
+
+// TestRenderedAppTestkitCatalog verifies the request graph with every resource and unusable deployment drivers.
+func TestRenderedAppTestkitCatalog(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "catalog")
+	forj := testkit.EnsureIntegrationForjBinary(t)
+	env := testkit.ProcessGoEnv(testkit.EnsureIntegrationToolsDir(t), nil)
+	components := []string{"cli", "web_api", "database_postgres", "auth", "oauth", "metrics", "scheduler"}
+	overrides := map[string]string{"AUTH_REGISTER_REQUIRES_EMAIL_VERIFICATION": "true"}
+	for _, resource := range project.ResourceCatalog() {
+		overrides[resource.EnvironmentKey("driver")] = "invalid"
+		if resource.Key == project.ResourceDatabase {
+			continue // Select one deployment dialect above.
+		}
+		component := resourceComponent(t, resource)
+		components = append(components, string(component))
+	}
+	requireAppTestkitCommand(t, root, env, forj, "new", "--no-interaction", "--name=Catalog", "--module=example.com/catalog",
+		"--path="+dir, "--components="+strings.Join(components, ","), "--atlas=skip")
+	copyAppTestkitFixture(t, dir, "catalog_test.go", "internal/consumer/catalog_test.go")
+	writeAppTestkitFile(t, dir, "app/search.go", `package app
+
+import "goforj.dev/search"
+
+// SearchDefinitions configures a real schema for the isolated index.
+func SearchDefinitions() map[string]search.Definition {
+	return map[string]search.Definition{"catalog": {Name: "catalog", Fields: []search.Field{{Name: "description", Type: search.TextField, Searchable: true}}}}
+}
+`)
+	routes := readRenderedFile(t, dir, "app/routes.go")
+	routes = strings.Replace(routes, "import (", "import (\n \"goforj.dev/queue\"", 1)
+	routes = strings.Replace(routes, "func ProvideRoutes(", "func ProvideRoutes(\n dispatcher queue.Dispatcher,", 1)
+	routes = strings.Replace(routes, "return routes.Groups()", `api.Mount([]web.Route{web.NewRoute("GET", "/enqueue", func(c web.Context) error {
+		if _, err := dispatcher.Dispatch(c.Context(), queue.NewJob("invoice")); err != nil {
+			return err
+		}
+		return c.NoContent(202)
+	})})
+	return routes.Groups()`, 1)
+	writeAppTestkitFile(t, dir, "app/routes.go", routes)
+	requireAppTestkitCommand(t, dir, env, forj, "render")
+	requireAppTestkitCommand(t, dir, testkit.WithEnvOverrides(env, overrides), "go", "test", "-count=2", "./internal/consumer")
+}
+
+// resourceComponent keeps new resource families in the rendered test without a separate fixture list.
+func resourceComponent(t *testing.T, resource project.ResourceDefinition) project.ComponentKey {
+	t.Helper()
+	for _, component := range project.ComponentCatalog() {
+		var selected project.Components
+		selected.SetEnabled(component.Key, true)
+		if resource.AppliesTo(selected) {
+			return component.Key
+		}
+	}
+	t.Fatalf("no component enables %s", resource.Key)
+	return ""
 }

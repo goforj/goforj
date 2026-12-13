@@ -18,22 +18,9 @@ import (
 
 const legacyTestHTTPDir = "internal/testhttp"
 
-// supportsAppTestkit limits generation to API Apps whose framework dependencies run locally.
+// supportsAppTestkit follows HTTP composition rather than maintaining a second list of components.
 func supportsAppTestkit(config *project.Config, app project.App) bool {
-	components := appRenderComponents(config, app)
-	return config.Render.Example == "" && components.WebAPI && components == testkitComponents(components)
-}
-
-// testkitComponents lists the resources that the in-process injector can isolate.
-func testkitComponents(components project.Components) project.Components {
-	return project.Components{
-		CLI:            components.CLI,
-		Cache:          components.Cache,
-		WebAPI:         true,
-		DatabaseSQLite: components.DatabaseSQLite,
-		Docker:         components.Docker,
-		Metrics:        components.Metrics,
-	}
+	return config.Render.Example == "" && appRenderComponents(config, app).WebAPI
 }
 
 // AppTestkit keeps the HTTP providers and the test injector on the same component contract.
@@ -67,21 +54,11 @@ func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) err
 	for _, app := range apps {
 		if !supportsAppTestkit(p.config, app) {
 			app = projectlayout.NormalizeApp(app)
-			components := appRenderComponents(p.config, app)
-			allowed := testkitComponents(components)
-			var reasons []string
-			if !components.WebAPI {
-				reasons = append(reasons, "web_api disabled")
-			}
+			reason := "web_api disabled"
 			if p.config.Render.Example != "" {
-				reasons = append(reasons, "example "+p.config.Render.Example)
+				reason = "example " + p.config.Render.Example
 			}
-			for _, def := range project.ComponentCatalog() {
-				if components.Enabled(def.Key) && !allowed.Enabled(def.Key) {
-					reasons = append(reasons, string(def.Key))
-				}
-			}
-			retiring[app.Name] = strings.Join(reasons, ", ")
+			retiring[app.Name] = reason
 			continue
 		}
 		if !inspectedClient {

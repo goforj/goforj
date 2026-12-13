@@ -339,6 +339,7 @@ import (
 
 	"goforj.dev/env/v3"
 	goforjmail "goforj.dev/mail"
+ "goforj.dev/mail/mailfake"
 	"goforj.dev/str/v3"
 {{- range .Drivers }}
 	"{{ .ImportPath }}"
@@ -433,6 +434,20 @@ func (c observerChain) OnMailSend(ctx context.Context, event MailSendEvent) {
 			continue
 		}
 		observer.OnMailSend(ctx, event)
+	}
+}
+
+// NewIsolatedManager captures each mailer's messages without loading transport credentials.
+func NewIsolatedManager(outbox map[string]*mailfake.Driver) *Manager {
+	create := func(name string) *goforjmail.Mailer {
+		driver := mailfake.New()
+		outbox[name] = driver
+		return goforjmail.New(driver, goforjmail.WithDefaultFrom("test@example.com", "Test"))
+	}
+	return &Manager{driverName: "fake", defaulter: create("default"),
+{{- range .Names }}
+		{{ .Field }}: create("{{ .Mailer }}"),
+{{- end }}
 	}
 }
 
