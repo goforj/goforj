@@ -49,9 +49,10 @@ type httpRuntimeBenchmarkMetrics struct {
 	allocsPerOp float64
 }
 
-// Signature keeps the profiling command available to maintainers without exposing it in ordinary help.
-func (c *HTTPRuntimeProfileCmd) Signature(cmd *command.Command) {
-	cmd.Define("bench:http-runtime-profile", "Profile HTTP runtime benchmark modes")
+// Define keeps the profiling command available to maintainers without exposing it in ordinary help.
+func (c *HTTPRuntimeProfileCmd) Define(cmd *command.Command) {
+	cmd.Name("bench:http-runtime-profile")
+	cmd.Summary("Profile HTTP runtime benchmark modes")
 	cmd.Hidden()
 	cmd.Flag(&c.BenchTime).Help("Go benchmark benchtime, for example 3s or 50000x").Default("3s")
 	cmd.Flag(&c.Modes).Help("Comma-separated benchmark modes").Default("baseline,metrics_only,logging_only,inspect_only,full_stack")

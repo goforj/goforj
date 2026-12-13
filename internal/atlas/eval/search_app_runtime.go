@@ -39,9 +39,10 @@ import (
 // HelloWorldCmd exercises the catalog service constructed by the native App graph.
 type HelloWorldCmd struct { service *catalog.Service }
 
-// Signature preserves the generated command registration.
-func (*HelloWorldCmd) Signature(cmd *command.Command) {
-    cmd.Define("hello:world", "Check the search runtime")
+// Define preserves the generated command registration.
+func (*HelloWorldCmd) Define(cmd *command.Command) {
+    cmd.Name("hello:world")
+    cmd.Summary("Check the search runtime")
 }
 
 // NewHelloWorldCmd requires the candidate's catalog provider to participate in App construction.

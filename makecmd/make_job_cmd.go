@@ -40,9 +40,10 @@ func NewJobCmd() *JobCmd {
 	return &JobCmd{}
 }
 
-// Signature defines CLI metadata for this command.
-func (c *JobCmd) Signature(cmd *command.Command) {
-	cmd.Define("make:job", "Create a new job")
+// Define declares CLI metadata for this command.
+func (c *JobCmd) Define(cmd *command.Command) {
+	cmd.Name("make:job")
+	cmd.Summary("Create a new job")
 	cmd.Arg(&c.Name).Help("Name of the job (e.g. SendInvoice)")
 	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the job file to. Grouped names default to their owning package path.").Default("./internal/jobs")
 	cmd.Flag(&c.Queue).Short('q').Help("Queue name used by the job definition").Default("default")

@@ -2572,9 +2572,10 @@ func NewNewProjectCmd(logger *logger.AppLogger, renderer *ProjectRenderer) *NewP
 	}
 }
 
-// Signature exposes the project wizard as the `forj new` command.
-func (c *NewProjectCmd) Signature(cmd *command.Command) {
-	cmd.Define("new", "Create a GoForj project")
+// Define exposes the project wizard as the `forj new` command.
+func (c *NewProjectCmd) Define(cmd *command.Command) {
+	cmd.Name("new")
+	cmd.Summary("Create a GoForj project")
 	cmd.Flag(&c.Verbose).Short('v').Help("Show detailed project rendering counts")
 	cmd.Flag(&c.Schema).Help("Print the versioned JSON creation schema")
 	cmd.Flag(&c.NoInteraction).Help("Create using explicit options without a terminal wizard")

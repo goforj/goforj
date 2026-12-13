@@ -127,8 +127,8 @@ func NewRootCmd(
 }
 
 // CommandList exposes the wired command instances in declaration order.
-func (r *RootCmd) CommandList() []command.Signature {
-	return []command.Signature{
+func (r *RootCmd) CommandList() []command.Definition {
+	return []command.Definition{
 		&r.BuildCmd,
 		&r.APIIndexCmd,
 		&r.ValidateOpenAPICmd,
@@ -180,8 +180,9 @@ func (r *RootCmd) CommandList() []command.Signature {
 	}
 }
 
-// Signature exposes the developer switch to every subcommand.
-func (r *RootCmd) Signature(cmd *command.Command) {
-	cmd.Define("goforj", "GoForj CLI\n  The composable stack for building with Go.")
+// Define exposes the developer switch to every subcommand.
+func (r *RootCmd) Define(cmd *command.Command) {
+	cmd.Name("goforj")
+	cmd.Summary("GoForj CLI\n  The composable stack for building with Go.")
 	cmd.Flag(&r.Dev).Alias("x").Env("FORJ_DEV").Hidden()
 }

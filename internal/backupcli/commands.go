@@ -26,9 +26,10 @@ type CreateCmd struct {
 // NewCreateCmd creates a native backup creation command.
 func NewCreateCmd() *CreateCmd { return &CreateCmd{Path: DefaultPath()} }
 
-// Signature defines CLI metadata for the backup creation command.
-func (c *CreateCmd) Signature(cmd *command.Command) {
-	cmd.Define("backup:create", "Create a native database backup")
+// Define declares CLI metadata for the backup creation command.
+func (c *CreateCmd) Define(cmd *command.Command) {
+	cmd.Name("backup:create")
+	cmd.Summary("Create a native database backup")
 	cmd.Flag(&c.Resources).Help("Exact db.<name> or storage.<name> resources (comma-separated)")
 	cmd.Flag(&c.CopyObjects).Help("Copy S3 object contents instead of recording only an inventory")
 	cmd.Flag(&c.MaxBytes).Help("Maximum total artifact bytes for explicitly selected resources")
@@ -50,9 +51,10 @@ type ListCmd struct {
 // NewListCmd creates a backup list command.
 func NewListCmd() *ListCmd { return &ListCmd{Path: DefaultPath()} }
 
-// Signature defines CLI metadata for the backup list command.
-func (c *ListCmd) Signature(cmd *command.Command) {
-	cmd.Define("backup:list", "List database backups")
+// Define declares CLI metadata for the backup list command.
+func (c *ListCmd) Define(cmd *command.Command) {
+	cmd.Name("backup:list")
+	cmd.Summary("List database backups")
 	cmd.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
 }
 
@@ -70,9 +72,10 @@ type PlanCmd struct {
 // NewPlanCmd creates a backup plan command.
 func NewPlanCmd() *PlanCmd { return &PlanCmd{} }
 
-// Signature defines CLI metadata for the backup plan command.
-func (c *PlanCmd) Signature(cmd *command.Command) {
-	cmd.Define("backup:plan", "Show the database backup plan")
+// Define declares CLI metadata for the backup plan command.
+func (c *PlanCmd) Define(cmd *command.Command) {
+	cmd.Name("backup:plan")
+	cmd.Summary("Show the database backup plan")
 	cmd.Flag(&c.Resource).Help("Optional database connection name")
 	cmd.Flag(&c.JSON).Help("Print machine-readable JSON")
 }
@@ -92,9 +95,10 @@ type PruneCmd struct {
 // NewPruneCmd creates a backup prune command.
 func NewPruneCmd() *PruneCmd { return &PruneCmd{Path: DefaultPath()} }
 
-// Signature defines CLI metadata for the backup prune command.
-func (c *PruneCmd) Signature(cmd *command.Command) {
-	cmd.Define("backup:prune", "Prune old database backups")
+// Define declares CLI metadata for the backup prune command.
+func (c *PruneCmd) Define(cmd *command.Command) {
+	cmd.Name("backup:prune")
+	cmd.Summary("Prune old database backups")
 	cmd.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
 	cmd.Flag(&c.Keep).Help("Number of completed backups to retain").Default(14)
 	cmd.Flag(&c.DryRun).Help("Print removals without deleting")
@@ -119,9 +123,10 @@ type RestoreCmd struct {
 // NewRestoreCmd creates a native backup restore command.
 func NewRestoreCmd() *RestoreCmd { return &RestoreCmd{} }
 
-// Signature defines CLI metadata for the backup restore command.
-func (c *RestoreCmd) Signature(cmd *command.Command) {
-	cmd.Define("backup:restore", "Restore a native database backup")
+// Define declares CLI metadata for the backup restore command.
+func (c *RestoreCmd) Define(cmd *command.Command) {
+	cmd.Name("backup:restore")
+	cmd.Summary("Restore a native database backup")
 	cmd.Flag(&c.PrepareTargets).Help("Create missing selected S3 target buckets before a confirmed restore")
 	cmd.Flag(&c.From).Required().Help("Backup set directory")
 	cmd.Flag(&c.Resource).Help("Optional database connection name")
@@ -144,9 +149,10 @@ type StatusCmd struct {
 // NewStatusCmd creates a backup status command.
 func NewStatusCmd() *StatusCmd { return &StatusCmd{Path: DefaultPath()} }
 
-// Signature defines CLI metadata for the backup status command.
-func (c *StatusCmd) Signature(cmd *command.Command) {
-	cmd.Define("backup:status", "Show backup freshness")
+// Define declares CLI metadata for the backup status command.
+func (c *StatusCmd) Define(cmd *command.Command) {
+	cmd.Name("backup:status")
+	cmd.Summary("Show backup freshness")
 	cmd.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
 }
 
@@ -163,9 +169,10 @@ type VerifyCmd struct {
 // NewVerifyCmd creates a backup verification command.
 func NewVerifyCmd() *VerifyCmd { return &VerifyCmd{} }
 
-// Signature defines CLI metadata for the backup verification command.
-func (c *VerifyCmd) Signature(cmd *command.Command) {
-	cmd.Define("backup:verify", "Verify a database backup")
+// Define declares CLI metadata for the backup verification command.
+func (c *VerifyCmd) Define(cmd *command.Command) {
+	cmd.Name("backup:verify")
+	cmd.Summary("Verify a database backup")
 	cmd.Flag(&c.From).Required().Help("Backup set directory")
 }
 

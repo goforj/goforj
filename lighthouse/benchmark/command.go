@@ -27,9 +27,10 @@ type Command struct {
 	runner *Runner
 }
 
-// Signature defines CLI metadata for this command.
-func (c *Command) Signature(cmd *command.Command) {
-	cmd.Define("benchmark:run", "Run infrastructure benchmark suites")
+// Define declares CLI metadata for this command.
+func (c *Command) Define(cmd *command.Command) {
+	cmd.Name("benchmark:run")
+	cmd.Summary("Run infrastructure benchmark suites")
 	cmd.Flag(&c.Suites).Help("Comma-separated suites (cache,queue,storage,db,http,all); all uses every resource available to this App").Default("all")
 	cmd.Flag(&c.DurationMS).Help("Duration per suite in milliseconds").Default(15000)
 	cmd.Flag(&c.Concurrency).Help("Concurrent workers per suite").Default(8)

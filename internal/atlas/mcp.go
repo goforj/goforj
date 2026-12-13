@@ -9,9 +9,10 @@ import (
 // MCPCmd starts the Atlas MCP server over stdio.
 type MCPCmd struct{}
 
-// Signature defines the command metadata for MCPCmd.
-func (c *MCPCmd) Signature(cmd *command.Command) {
-	cmd.Define("atlas:mcp", "Start the Atlas MCP server")
+// Define declares the command metadata for MCPCmd.
+func (c *MCPCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:mcp")
+	cmd.Summary("Start the Atlas MCP server")
 	cmd.Hidden()
 }
 

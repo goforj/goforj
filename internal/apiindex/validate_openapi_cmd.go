@@ -22,9 +22,10 @@ func NewValidateOpenAPICmd(resolveApp AppResolver) *ValidateOpenAPICmd {
 	return &ValidateOpenAPICmd{resolveApp: resolveApp, stdout: os.Stdout}
 }
 
-// Signature exposes validation alongside the commands that generate API artifacts.
-func (c *ValidateOpenAPICmd) Signature(cmd *command.Command) {
-	cmd.Define("openapi:validate", "Validate the generated OpenAPI document")
+// Define exposes validation alongside the commands that generate API artifacts.
+func (c *ValidateOpenAPICmd) Define(cmd *command.Command) {
+	cmd.Name("openapi:validate")
+	cmd.Summary("Validate the generated OpenAPI document")
 	cmd.Group("build")
 }
 

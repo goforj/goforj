@@ -54,8 +54,8 @@ var AppCommandSet = wire.NewSet(
 type Commands struct {
 }
 
-func (r *Commands) CommandList() []command.Signature {
-    return []command.Signature{
+func (r *Commands) CommandList() []command.Definition {
+    return []command.Definition{
     }
 }
 
@@ -78,7 +78,7 @@ func NewCommands(
 	outputPath := filepath.Join("internal", "reports", "sync_cmd.go")
 	makertest.AssertContains(t, outputPath, []string{
 		"package reports",
-		`cmd.Define("reports:sync", "Sync command")`,
+		`cmd.Name("reports:sync")`, `cmd.Summary("Sync command")`,
 	})
 	makertest.AssertContains(t, filepath.Join("internal", "cmd", "wire.go"), []string{
 		`"example.com/testapp/internal/reports"`,
@@ -127,8 +127,8 @@ var appCommandSet = wire.NewSet(
 type Commands struct {
 }
 
-func (r *Commands) CommandList() []command.Signature {
-    return []command.Signature{
+func (r *Commands) CommandList() []command.Definition {
+    return []command.Definition{
     }
 }
 
@@ -150,8 +150,8 @@ var appCommandSet = wire.NewSet(
 type Commands struct {
 }
 
-func (r *Commands) CommandList() []command.Signature {
-    return []command.Signature{
+func (r *Commands) CommandList() []command.Definition {
+    return []command.Definition{
     }
 }
 
@@ -206,7 +206,7 @@ func TestFrameworkMakerNames(t *testing.T) {
 
 // TestCommandRegistration checks App-specific receiver names and unconverted registrations.
 func TestCommandRegistration(t *testing.T) {
-	line, err := commandRegistration([]string{"func (app *Commands) CommandList() []command.Signature {"}, "ExportCmd")
+	line, err := commandRegistration([]string{"func (app *Commands) CommandList() []command.Definition {"}, "ExportCmd")
 	if err != nil || strings.TrimSpace(line) != "&app.ExportCmd," {
 		t.Fatalf("registration %q: %v", line, err)
 	}

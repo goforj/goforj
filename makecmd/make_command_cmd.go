@@ -42,9 +42,10 @@ type commandTarget struct {
 // defaultCommandOutputDir is the fallback package for ungrouped commands.
 const defaultCommandOutputDir = "./internal/cmd"
 
-// Signature exposes make:command as preboot metadata so generation can run before full app startup.
-func (c *CommandCmd) Signature(cmd *command.Command) {
-	cmd.Define("make:command", "Create a new CLI command")
+// Define exposes make:command as preboot metadata so generation can run before full app startup.
+func (c *CommandCmd) Define(cmd *command.Command) {
+	cmd.Name("make:command")
+	cmd.Summary("Create a new CLI command")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Name).Help("Name of the command (e.g. HelloWorld)")
 	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the command file to. Grouped names default to their owning package path.").Default("./internal/cmd")
@@ -391,7 +392,7 @@ func (c *CommandCmd) injectIntoRootCmd(plan *makerPlan, target commandTarget) er
 		return fmt.Errorf("%s: %w", rootPath, err)
 	}
 	if !containsLine(lines, registration) {
-		lines = insertBeforeClosingBrace(lines, "return []command.Signature{", registration)
+		lines = insertBeforeClosingBrace(lines, "return []command.Definition{", registration)
 	} else if fieldExists && paramExists && returnExists {
 		return nil
 	}
@@ -467,7 +468,7 @@ func (c *CommandCmd) removeFromRootCmd(plan *makerPlan, target commandTarget) er
 }
 
 // commandListMethod recognizes the editable method emitted for each App.
-var commandListMethod = regexp.MustCompile(`^func \((\w+) \*?(?:App)?Commands\) CommandList\(\) \[\]command\.Signature \{`)
+var commandListMethod = regexp.MustCompile(`^func \((\w+) \*?(?:App)?Commands\) CommandList\(\) \[\]command\.Definition \{`)
 
 // commandRegistration respects the owner's receiver name and refuses to generate unreachable commands.
 func commandRegistration(lines []string, field string) (string, error) {
@@ -476,7 +477,7 @@ func commandRegistration(lines []string, field string) (string, error) {
 			return "\t\t&" + match[1] + "." + field + ",", nil
 		}
 	}
-	return "", fmt.Errorf("expected a CommandList method returning []command.Signature, see docs/upgrades/commands.md")
+	return "", fmt.Errorf("expected a CommandList method returning []command.Definition, see docs/upgrades/commands.md")
 }
 
 // appCommandsTypeName preserves compatibility with render-once files that still use AppCommands.

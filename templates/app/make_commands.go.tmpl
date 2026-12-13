@@ -49,8 +49,8 @@ func NewMakeCommands({{if .Components.HasDatabase}}db *database.Connections{{end
 }
 
 // CommandList exposes wired instances in declaration order.
-func (r *MakeCommands) CommandList() []command.Signature {
-	return []command.Signature{
+func (r *MakeCommands) CommandList() []command.Definition {
+	return []command.Definition{
 		&r.MakeCommandCmd,
 {{- if or .Components.WebAPI .Components.WebUI }}
 		&r.MakeControllerCmd,

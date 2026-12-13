@@ -30,9 +30,10 @@ func (testEventPipelinePayload) Topic() string {
 	return testEventPipelineTopic
 }
 
-// Signature defines CLI metadata for this command.
-func (c *TestEventPipelineCmd) Signature(cmd *command.Command) {
-	cmd.Define("test:event-pipeline", "Verify events publish/subscribe pipeline end-to-end")
+// Define declares CLI metadata for this command.
+func (c *TestEventPipelineCmd) Define(cmd *command.Command) {
+	cmd.Name("test:event-pipeline")
+	cmd.Summary("Verify events publish/subscribe pipeline end-to-end")
 	cmd.Flag(&c.Topic).Help("Topic name to test").Default("test.pipeline")
 	cmd.Flag(&c.Payload).Help("Payload body to publish").Default("goforj-event-pipeline")
 	cmd.Flag(&c.TimeoutMs).Help("Timeout in milliseconds for round-trip delivery").Default(3000)

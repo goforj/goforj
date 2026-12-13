@@ -39,9 +39,10 @@ func NewSubscriberCmd() *SubscriberCmd {
 	return &SubscriberCmd{}
 }
 
-// Signature defines CLI metadata for this command.
-func (c *SubscriberCmd) Signature(cmd *command.Command) {
-	cmd.Define("make:subscriber", "Create a new event subscriber")
+// Define declares CLI metadata for this command.
+func (c *SubscriberCmd) Define(cmd *command.Command) {
+	cmd.Name("make:subscriber")
+	cmd.Summary("Create a new event subscriber")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Name).Help("Name of the subscriber event (e.g. Billing:InvoicePaid)")
 	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the subscriber file to. Grouped names default to their owning package path.").Default("./internal/events")

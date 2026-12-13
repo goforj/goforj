@@ -13,9 +13,10 @@ import (
 // EnvInitCmd creates a private local environment from the committed project contract.
 type EnvInitCmd struct{}
 
-// Signature exposes local environment initialization as a source-aware framework command.
-func (c *EnvInitCmd) Signature(cmd *command.Command) {
-	cmd.Define("env:init", "Create .env with fresh local secrets")
+// Define exposes local environment initialization as a source-aware framework command.
+func (c *EnvInitCmd) Define(cmd *command.Command) {
+	cmd.Name("env:init")
+	cmd.Summary("Create .env with fresh local secrets")
 }
 
 // Run initializes the local environment without replacing an existing developer file.
@@ -38,9 +39,10 @@ type EnvSetCmd struct {
 	readSecret func(string) (string, error)
 }
 
-// Signature exposes local value entry without accepting secret material in argv.
-func (c *EnvSetCmd) Signature(cmd *command.Command) {
-	cmd.Define("env:set", "Set a private local environment value")
+// Define exposes local value entry without accepting secret material in argv.
+func (c *EnvSetCmd) Define(cmd *command.Command) {
+	cmd.Name("env:set")
+	cmd.Summary("Set a private local environment value")
 	cmd.Arg(&c.Key).Help("Environment key to set")
 }
 
@@ -72,9 +74,10 @@ func (c *EnvSetCmd) Run() error {
 // EnvCheckCmd verifies that committed example and testing contracts are synchronized.
 type EnvCheckCmd struct{}
 
-// Signature exposes a read-only environment contract check suitable for CI.
-func (c *EnvCheckCmd) Signature(cmd *command.Command) {
-	cmd.Define("env:check", "Check committed environment contracts")
+// Define exposes a read-only environment contract check suitable for CI.
+func (c *EnvCheckCmd) Define(cmd *command.Command) {
+	cmd.Name("env:check")
+	cmd.Summary("Check committed environment contracts")
 }
 
 // Run reports success only when synchronization would produce no committed diff.

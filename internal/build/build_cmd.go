@@ -57,9 +57,10 @@ func NewCmd(logger *logger.AppLogger, apiIndex apiindex.Preparer) *Cmd {
 	}
 }
 
-// Signature defines CLI metadata for the complete build pipeline.
-func (c *Cmd) Signature(cmd *command.Command) {
-	cmd.Define("build", "Build an App and all configured frontend assets")
+// Define declares CLI metadata for the complete build pipeline.
+func (c *Cmd) Define(cmd *command.Command) {
+	cmd.Name("build")
+	cmd.Summary("Build an App and all configured frontend assets")
 	cmd.Group("build")
 	cmd.Flag(&c.Timings).Help("Print per-step timings for generate, api index, and go build")
 	cmd.Flag(&c.SkipWire).Help("Skip running wire before build").Hidden()

@@ -35,9 +35,10 @@ func NewEventCmd() *EventCmd {
 	return &EventCmd{}
 }
 
-// Signature defines CLI metadata for this command.
-func (c *EventCmd) Signature(cmd *command.Command) {
-	cmd.Define("make:event", "Create a new event")
+// Define declares CLI metadata for this command.
+func (c *EventCmd) Define(cmd *command.Command) {
+	cmd.Name("make:event")
+	cmd.Summary("Create a new event")
 	cmd.Arg(&c.Name).Help("Name of the event (e.g. UserRegistered)")
 	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the event file to. Grouped names default to their owning package path.").Default("./internal/events")
 	cmd.Flag(&c.Remove).Help("Remove the generated event file instead of creating it.")

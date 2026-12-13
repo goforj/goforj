@@ -251,7 +251,7 @@ func (a *App) Run(ctx context.Context, args []string) error {
 	parser.Use(func(next command.Handler) command.Handler {
 		return func(parent context.Context, inv *command.Command) error {
 			ctx, stopSignals = runtime.CLINotifyContext(parent, syscall.SIGINT, syscall.SIGTERM)
-			commandName = inv.Name()
+			commandName = inv.CanonicalName()
 			ctx = a.inspects.Begin(ctx, runtime.SourceCLI, commandName, map[string]string{"command": commandName})
 			ctx = cmd.NewContext(ctx, cmd.Resources{
 				Logger: a.logger,

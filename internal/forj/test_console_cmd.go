@@ -10,9 +10,10 @@ import (
 // TestConsoleCmd prints semantic console output samples.
 type TestConsoleCmd struct{}
 
-// Signature defines the command-line contract used for registration.
-func (c *TestConsoleCmd) Signature(cmd *command.Command) {
-	cmd.Define("test:console", "Print semantic console output samples")
+// Define declares the command-line contract used for registration.
+func (c *TestConsoleCmd) Define(cmd *command.Command) {
+	cmd.Name("test:console")
+	cmd.Summary("Print semantic console output samples")
 	cmd.Hidden()
 }
 

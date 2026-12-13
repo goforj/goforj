@@ -24,9 +24,10 @@ type PushMonitorTriggerCmd struct {
 	{{- end }}
 }
 
-// Signature defines CLI metadata for this command.
-func (c *PushMonitorTriggerCmd) Signature(cmd *command.Command) {
-	cmd.Define("monitor:push-test-trigger", "Emit a synthetic heartbeat for the push monitor")
+// Define declares CLI metadata for this command.
+func (c *PushMonitorTriggerCmd) Define(cmd *command.Command) {
+	cmd.Name("monitor:push-test-trigger")
+	cmd.Summary("Emit a synthetic heartbeat for the push monitor")
 }
 
 // NewPushMonitorTriggerCmd creates a new PushMonitorTriggerCmd.

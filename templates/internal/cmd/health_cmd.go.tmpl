@@ -47,9 +47,10 @@ type healthProbeCheck struct {
 	Error  string `json:"error,omitempty"`
 }
 
-// Signature defines CLI metadata for this command.
-func (c *HealthCmd) Signature(cmd *command.Command) {
-	cmd.Define("health", "Query a live app readiness or liveness endpoint")
+// Define declares CLI metadata for this command.
+func (c *HealthCmd) Define(cmd *command.Command) {
+	cmd.Name("health")
+	cmd.Summary("Query a live app readiness or liveness endpoint")
 	cmd.Flag(&c.URL).Help("Base app URL or full probe URL")
 	cmd.Flag(&c.Probe).Help("Probe to query").In("ready", "health").Default("ready")
 	cmd.Flag(&c.TimeoutMs).Help("Request timeout in milliseconds").Default(2000)

@@ -33,13 +33,14 @@ func TestInteractiveCompletion(t *testing.T) {
 	writeDiscoveryFile(t, "app/billing/root.go", `package billing
 
 type RootCmd struct{ Invoice InvoiceCmd }
-func (r *RootCmd) CommandList() []command.Signature {
-    return []command.Signature{&r.Invoice}
+func (r *RootCmd) CommandList() []command.Definition {
+    return []command.Definition{&r.Invoice}
 }
 
 type InvoiceCmd struct{ DryRun bool }
-func (c *InvoiceCmd) Signature(cmd *command.Command) {
-    cmd.Define("invoice:send", "Send invoice")
+func (c *InvoiceCmd) Define(cmd *command.Command) {
+    cmd.Name("invoice:send")
+    cmd.Summary("Send invoice")
     cmd.Flag(&c.DryRun)
 }
 `)

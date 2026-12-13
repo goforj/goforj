@@ -18,9 +18,10 @@ type UpdateCmd struct {
 	DryRun        bool
 }
 
-// Signature defines the command metadata for UpdateCmd.
-func (c *UpdateCmd) Signature(cmd *command.Command) {
-	cmd.Define("atlas:update", "Update Atlas agent integration")
+// Define declares the command metadata for UpdateCmd.
+func (c *UpdateCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:update")
+	cmd.Summary("Update Atlas agent integration")
 	cmd.Flag(&c.Agent).Help("Agent to update. Repeatable. Supported: codex, claude, copilot, gemini")
 	cmd.Flag(&c.AllAgents).Help("Update all supported agents")
 	cmd.Flag(&c.Discover).Help("Re-detect the preferred local agent and update the committed selection")

@@ -10,9 +10,10 @@ import (
 // ListSkillsCmd lists Atlas skills.
 type ListSkillsCmd struct{}
 
-// Signature defines the command metadata for ListSkillsCmd.
-func (c *ListSkillsCmd) Signature(cmd *command.Command) {
-	cmd.Define("atlas:list-skills", "List Atlas skills")
+// Define declares the command metadata for ListSkillsCmd.
+func (c *ListSkillsCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:list-skills")
+	cmd.Summary("List Atlas skills")
 }
 
 // Run prints built-in Atlas skill names.

@@ -15,12 +15,12 @@ import (
 )
 
 // CommandGroup supplies wired instances without inspecting registration tags.
-type CommandGroup interface{ CommandList() []command.Signature }
+type CommandGroup interface{ CommandList() []command.Definition }
 
 // Parser binds commands on both sides of app startup.
 func Parser(root CommandGroup) *command.App {
 	a := command.New("app")
-	if globals, ok := root.(command.Signature); ok {
+	if globals, ok := root.(command.Definition); ok {
 		a.Root(globals)
 	}
 	a.Add(root.CommandList()...)
@@ -46,7 +46,7 @@ func DispatchPrebootCommand(args []string, root CommandGroup) (bool, error) {
 		return false, nil
 	}
 	app := command.New("app")
-	var standalone []command.Signature
+	var standalone []command.Definition
 	for _, c := range root.CommandList() {
 		if _, ok := c.(interface{ Preboot() }); ok {
 			standalone = append(standalone, c)

@@ -99,9 +99,10 @@ func NewCmd() *Cmd {
 	return &Cmd{}
 }
 
-// Signature declares the generated command name and help text.
-func (c *Cmd) Signature(cmd *command.Command) {
-	cmd.Define("generate", "Generate application code and derived files")
+// Define declares the generated command name and help text.
+func (c *Cmd) Define(cmd *command.Command) {
+	cmd.Name("generate")
+	cmd.Summary("Generate application code and derived files")
 	cmd.Flag(&c.Feature).Help("Generate feature evaluator managers and named accessors")
 	cmd.Flag(&c.Search).Help("Generate search managers and named index accessors")
 	cmd.Flag(&c.Storage).Help("Generate storage code")

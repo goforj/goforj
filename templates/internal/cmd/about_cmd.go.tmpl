@@ -37,9 +37,10 @@ type AboutCmd struct {
 	service *runtime.AboutService
 }
 
-// Signature defines CLI metadata for this command.
-func (c *AboutCmd) Signature(cmd *command.Command) {
-	cmd.Define("about", "Show environment and configured services for this app")
+// Define declares CLI metadata for this command.
+func (c *AboutCmd) Define(cmd *command.Command) {
+	cmd.Name("about")
+	cmd.Summary("Show environment and configured services for this app")
 	cmd.Flag(&c.JSON).Help("Print as JSON")
 	cmd.Flag(&c.NoColor).Help("Disable ANSI colors")
 }

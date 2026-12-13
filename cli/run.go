@@ -135,7 +135,7 @@ func Run() {
 			if err := initializeParsedEnvironment(args, app.RootCmd(), inGeneratedApp); err != nil {
 				return err
 			}
-			if inv.Name() == "dev" {
+			if inv.CanonicalName() == "dev" {
 				configureDevConsole(console.Config{})
 			}
 			return next(ctx, inv)

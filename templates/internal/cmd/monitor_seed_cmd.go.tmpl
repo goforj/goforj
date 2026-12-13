@@ -50,9 +50,10 @@ type MonitorSeedCmd struct {
 
 const monitorSeedDefaultCount = 10000
 
-// Signature defines CLI metadata for this command.
-func (c *MonitorSeedCmd) Signature(cmd *command.Command) {
-	cmd.Define("monitor:seed", "Seed monitoring targets for load testing")
+// Define declares CLI metadata for this command.
+func (c *MonitorSeedCmd) Define(cmd *command.Command) {
+	cmd.Name("monitor:seed")
+	cmd.Summary("Seed monitoring targets for load testing")
 	cmd.Flag(&c.Source).Help("Seed source (tranco, popular, file path, CSV URL, or comma-separated domains)").Default("tranco")
 	cmd.Flag(&c.Profile).Help("Seed profile. Overrides source/count defaults when set.").In("popular", "top-1k", "1k", "top1k", "top-10k", "10k", "top10k").Default("popular")
 	cmd.Flag(&c.Count).Help("Number of monitors to seed").Default(10000)

@@ -27,7 +27,7 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 ### Typed App commands
 
-Upgrade the CLI and framework module together. Before rendering, [convert App-owned commands and help formatters](docs/upgrades/commands.md). Each App needs a `CommandList` method in its `commands.go` file, and each command needs `Signature(*command.Command)`. The renderer preserves App-owned registrations. Old tag-based registrations alone cannot run with the new parser.
+Upgrade the CLI and framework module together. Before rendering, [convert App-owned commands and help formatters](docs/upgrades/commands.md). Each App needs a `CommandList` method in its `commands.go` file, and each command needs `Define(*command.Command)`. The renderer preserves App-owned registrations. Old tag-based registrations alone cannot run with the new parser.
 
 ## v0.51.0
 

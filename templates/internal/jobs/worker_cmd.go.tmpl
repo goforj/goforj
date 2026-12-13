@@ -24,9 +24,10 @@ func NewWorkerCmd(
 	}
 }
 
-// Signature defines CLI metadata for this command.
-func (c *WorkerCmd) Signature(cmd *command.Command) {
-	cmd.Define("queue:work", "Runs queue workers indefinitely")
+// Define declares CLI metadata for this command.
+func (c *WorkerCmd) Define(cmd *command.Command) {
+	cmd.Name("queue:work")
+	cmd.Summary("Runs queue workers indefinitely")
 	cmd.Alias("worker")
 	cmd.Flag(&c.Queues).Name("queue").Short('q').Help("Queue name to work; repeat to work multiple queues")
 {{- if .ProjectComponents.Metrics }}

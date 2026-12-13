@@ -1,6 +1,6 @@
-# Move App commands to typed signatures
+# Move App commands to typed definitions
 
-Upgrade the CLI and the Project's `goforj.dev` module together. The new templates use `goforj.dev/command` v0.1.0 and the maker implementations from the matching framework release. Go 1.27 is already required by the framework.
+Upgrade the CLI and the Project's `goforj.dev` module together. The new templates use `goforj.dev/command` v0.2.0 and the maker implementations from the matching framework release. Go 1.27 is already required by the framework.
 
 ## Inventory the Project
 
@@ -24,9 +24,10 @@ type SyncCmd struct {
     DryRun    bool
 }
 
-// Signature keeps the public spelling stable for scripts and shell completion.
-func (c *SyncCmd) Signature(cmd *command.Command) {
-    cmd.Define("reports:sync", "Import reports from a file")
+// Define keeps the public spelling stable for scripts and shell completion.
+func (c *SyncCmd) Define(cmd *command.Command) {
+    cmd.Name("reports:sync")
+    cmd.Summary("Import reports from a file")
     cmd.Alias("reports:import")
     cmd.Arg(&c.File).Help("File to import")
     cmd.Flag(&c.BatchSize).Short('b').Default(500).Env("REPORT_BATCH_SIZE")
@@ -34,9 +35,9 @@ func (c *SyncCmd) Signature(cmd *command.Command) {
 }
 ```
 
-Arguments are required unless you call `.Optional()`. Flags are optional unless you call `.Required()`. Use `.Name("queue")` to keep `--queue` when the field is `Queues`. Use `.In("csv", "json")` for choices and `.Passthrough()` on a trailing `[]string` for arguments forwarded to another program. For an existing `Help() string` method, add `cmd.Description(c.Help())` to the signature.
+Arguments are required unless you call `.Optional()`. Flags are optional unless you call `.Required()`. Use `.Name("queue")` to keep `--queue` when the field is `Queues`. Use `.In("csv", "json")` for choices and `.Passthrough()` on a trailing `[]string` for arguments forwarded to another program. For an existing `Help() string` method, add `cmd.Description(c.Help())` in `Define`.
 
-Keep signatures free of side effects. Root help can call them on zero-value commands before Wire runs. Use literal names and direct field references so `forj` can read help and complete flags from source without compiling the App. Dynamic declarations can require the compiled App for help and may be absent from source completion.
+Keep definitions free of side effects. Root help can call them on zero-value commands before Wire runs. Use literal names and direct field references so `forj` can read help and complete flags from source without compiling the App. Dynamic declarations can require the compiled App for help and may be absent from source completion.
 
 Keep `Run() error` or `Run(ctx context.Context) error`. For invocation metadata use `Run(cmd *command.Command) error` and pass `cmd.Context()` to services. Replace handlers that relied on parser-injected parameters with constructor dependencies. A wired App passes a `*cmd.Context` as its standard context. If you previously accepted `Run(c *cmd.Context)`, use `c := ctx.(*cmd.Context)` at the wired handler boundary and supply `cmd.NewContext` in direct tests.
 
@@ -48,8 +49,8 @@ Edit `app/commands.go` and each `app/<app>/commands.go`. Add the command import,
 
 ```go
 // CommandList exposes this App's wired command instances.
-func (r *Commands) CommandList() []command.Signature {
-    return []command.Signature{
+func (r *Commands) CommandList() []command.Definition {
+    return []command.Definition{
         &r.AboutCmd,
         &r.HelloWorldCmd,
         &r.ReportsSyncCmd,

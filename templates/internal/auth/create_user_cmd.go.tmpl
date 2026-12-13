@@ -26,9 +26,10 @@ type CreateUserCmd struct {
 	Active      bool
 }
 
-// Signature defines CLI metadata for this command.
-func (c *CreateUserCmd) Signature(cmd *command.Command) {
-	cmd.Define("auth:create-user", "Create a local auth user")
+// Define declares CLI metadata for this command.
+func (c *CreateUserCmd) Define(cmd *command.Command) {
+	cmd.Name("auth:create-user")
+	cmd.Summary("Create a local auth user")
 	cmd.Arg(&c.Login).Name("username").Optional().Help("Username for the new user")
 	cmd.Flag(&c.Username).Help("Username instead of the positional argument")
 	cmd.Flag(&c.Email).Help("Email for the new user")

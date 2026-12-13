@@ -105,9 +105,10 @@ type ProjectDescribeCmd struct {
 	cliVersion func() string
 }
 
-// Signature declares the machine-oriented project descriptor command.
-func (c *ProjectDescribeCmd) Signature(cmd *command.Command) {
-	cmd.Define("project:describe", "Describe static project topology as JSON")
+// Define declares the machine-oriented project descriptor command.
+func (c *ProjectDescribeCmd) Define(cmd *command.Command) {
+	cmd.Name("project:describe")
+	cmd.Summary("Describe static project topology as JSON")
 	cmd.Flag(&c.JSON).Help("Print the versioned JSON project descriptor")
 }
 

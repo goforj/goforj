@@ -25,7 +25,7 @@ func NewRootCmd(
 }
 
 // CommandList exposes the wired command instances in declaration order.
-func (r *RootCmd) CommandList() []command.Signature {
+func (r *RootCmd) CommandList() []command.Definition {
 	list := r.RootCmd.CommandList()
 	return append(list,
 		&r.CompletionCmd,

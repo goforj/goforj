@@ -35,9 +35,10 @@ type ResourcesCmd struct {
 // NewResourcesCmd creates a resource description command.
 func NewResourcesCmd() *ResourcesCmd { return &ResourcesCmd{} }
 
-// Signature defines CLI metadata for the resource description command.
-func (c *ResourcesCmd) Signature(cmd *command.Command) {
-	cmd.Define("resources:describe", "Describe app resources for operator tooling")
+// Define declares CLI metadata for the resource description command.
+func (c *ResourcesCmd) Define(cmd *command.Command) {
+	cmd.Name("resources:describe")
+	cmd.Summary("Describe app resources for operator tooling")
 	cmd.Flag(&c.JSON).Help("Print the versioned machine-readable contract")
 }
 

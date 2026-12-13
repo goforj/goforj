@@ -24,9 +24,10 @@ func NewMigrateRollbackCmd(logger *logger.AppLogger, db *database.Connections) *
 	return &MigrateRollbackCmd{Step: 1, logger: logger, db: db}
 }
 
-// Signature defines CLI metadata for this command.
-func (c *MigrateRollbackCmd) Signature(cmd *command.Command) {
-	cmd.Define("migrate:rollback", "Rollback database migration")
+// Define declares CLI metadata for this command.
+func (c *MigrateRollbackCmd) Define(cmd *command.Command) {
+	cmd.Name("migrate:rollback")
+	cmd.Summary("Rollback database migration")
 	cmd.Flag(&c.Step).Help("Number of recent migrations to rollback").Default(1)
 	cmd.Flag(&c.Connection).Help("Database connection name")
 }

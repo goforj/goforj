@@ -90,8 +90,8 @@ func NewCommands(
 }
 
 // CommandList exposes wired instances in declaration order.
-func (r *Commands) CommandList() []command.Signature {
-	return []command.Signature{
+func (r *Commands) CommandList() []command.Definition {
+	return []command.Definition{
 		&r.ResourcesCmd,
 		&r.AboutCmd,
 	{{- if and .Components.Auth .Components.HasDatabase }}

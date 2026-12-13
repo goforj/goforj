@@ -24,8 +24,9 @@ func (c *HelloWorldCmd) Run() error {
 	return nil
 }
 
-// Signature hides the smoke command from regular help.
-func (c *HelloWorldCmd) Signature(cmd *command.Command) {
-	cmd.Define("hello:world", "Hello world command")
+// Define hides the smoke command from regular help.
+func (c *HelloWorldCmd) Define(cmd *command.Command) {
+	cmd.Name("hello:world")
+	cmd.Summary("Hello world command")
 	cmd.Hidden()
 }

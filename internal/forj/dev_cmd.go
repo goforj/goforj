@@ -85,9 +85,10 @@ type activeDevLifecycleTransaction struct {
 	summary     devLifecycleTransactionSummary
 }
 
-// Signature declares the development command exposed by the root CLI.
-func (c *DevCmd) Signature(cmd *command.Command) {
-	cmd.Define("dev", "Run development watchers")
+// Define declares the development command exposed by the root CLI.
+func (c *DevCmd) Define(cmd *command.Command) {
+	cmd.Name("dev")
+	cmd.Summary("Run development watchers")
 }
 
 // newDevRuntimeState keeps dotenv reloads and output streaming on one boundary.

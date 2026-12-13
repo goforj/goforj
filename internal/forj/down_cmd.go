@@ -16,9 +16,10 @@ type DownCmd struct {
 	logger *logger.AppLogger
 }
 
-// Signature defines the command-line contract used for registration.
-func (c *DownCmd) Signature(cmd *command.Command) {
-	cmd.Define("down", "Bring down development resources")
+// Define declares the command-line contract used for registration.
+func (c *DownCmd) Define(cmd *command.Command) {
+	cmd.Name("down")
+	cmd.Summary("Bring down development resources")
 }
 
 // NewDownCmd constructs the down cmd with its required dependencies.

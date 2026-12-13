@@ -77,9 +77,10 @@ func NewRunCmd(
 	return c
 }
 
-// Signature defines CLI metadata for this command.
-func (c *RunCmd) Signature(cmd *command.Command) {
-	cmd.Define("run", "Run enabled app runtimes together")
+// Define declares CLI metadata for this command.
+func (c *RunCmd) Define(cmd *command.Command) {
+	cmd.Name("run")
+	cmd.Summary("Run enabled app runtimes together")
 	cmd.Alias("app")
 }
 

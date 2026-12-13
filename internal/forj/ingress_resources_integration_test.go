@@ -74,7 +74,7 @@ func TestRenderedIngressResources(t *testing.T) {
 		commands := filepath.Join(dir, "commands.go")
 		source := readRenderedFile(t, root, commands)
 		source = strings.Replace(source, "type Commands struct {", "type Commands struct {\n\tIngressProbe IngressProbe", 1)
-		source = strings.Replace(source, "return []command.Signature{", "return []command.Signature{&r.IngressProbe,", 1)
+		source = strings.Replace(source, "return []command.Definition{", "return []command.Definition{&r.IngressProbe,", 1)
 		writeIngressFixture(t, root, commands, source)
 		pkg := strings.SplitN(source[strings.Index(source, "package "):], "\n", 2)[0]
 		writeIngressFixture(t, root, filepath.Join(dir, "ingress_probe.go"), pkg+"\n"+ingressProbeCommand)
@@ -280,9 +280,10 @@ func (p *IngressProbe) CheckCache(store *cache.Cache, ctx context.Context) error
 	return nil
 }
 
-// Signature registers the resource probe only in this fixture.
-func (*IngressProbe) Signature(cmd *command.Command) {
-    cmd.Define("ingress-probe", "Check App resources")
+// Define registers the resource probe only in this fixture.
+func (*IngressProbe) Define(cmd *command.Command) {
+    cmd.Name("ingress-probe")
+    cmd.Summary("Check App resources")
 }
 
 // Run verifies the App supplied the expected managers and context.

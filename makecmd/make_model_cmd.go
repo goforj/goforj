@@ -70,9 +70,10 @@ func NewModelCmd(openDatabase func() (*sql.DB, string, error)) *ModelCmd {
 	return &ModelCmd{openDatabase: openDatabase}
 }
 
-// Signature defines CLI metadata for this command.
-func (c *ModelCmd) Signature(cmd *command.Command) {
-	cmd.Define("make:model", "Create a new model")
+// Define declares CLI metadata for this command.
+func (c *ModelCmd) Define(cmd *command.Command) {
+	cmd.Name("make:model")
+	cmd.Summary("Create a new model")
 	cmd.Description(c.Help())
 	cmd.Flag(&c.Config).Help("Optional path to YAML relationship config").Default(".db-relationships.yaml")
 	cmd.Arg(&c.Table).Help("Table name to generate model for")

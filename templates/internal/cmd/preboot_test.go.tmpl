@@ -12,9 +12,10 @@ type prebootHelpRoot struct {
 
 type prebootHelpCommand struct{}
 
-// Signature provides a minimal preboot fixture.
-func (*prebootHelpCommand) Signature(cmd *command.Command) {
-	cmd.Define("example", "Example command")
+// Define provides a minimal preboot fixture.
+func (*prebootHelpCommand) Define(cmd *command.Command) {
+	cmd.Name("example")
+	cmd.Summary("Example command")
 }
 
 // Preboot permits this fixture before startup.
@@ -61,4 +62,4 @@ func TestCommandHelpRequestedAllowsPositionalArgs(t *testing.T) {
 }
 
 // CommandList exposes the fixture for preboot dispatch.
-func (r *prebootHelpRoot) CommandList() []command.Signature { return []command.Signature{&r.Example} }
+func (r *prebootHelpRoot) CommandList() []command.Definition { return []command.Definition{&r.Example} }

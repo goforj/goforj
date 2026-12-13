@@ -28,9 +28,10 @@ type ResourcesListCmd struct {
 	JSON  bool
 }
 
-// Signature keeps the developer inventory separate from the backup contract.
-func (c *ResourcesListCmd) Signature(cmd *command.Command) {
-	cmd.Define("resources:list", "List configured resources for this App")
+// Define keeps the developer inventory separate from the backup contract.
+func (c *ResourcesListCmd) Define(cmd *command.Command) {
+	cmd.Name("resources:list")
+	cmd.Summary("List configured resources for this App")
 	cmd.Flag(&c.Check).Help("Include readiness checks from the running local App")
 	cmd.Flag(&c.JSON).Help("Print the inventory as JSON")
 }
@@ -46,9 +47,10 @@ type ResourcesShowCmd struct {
 	JSON  bool
 }
 
-// Signature exposes a lookup by logical name even when the backend name differs.
-func (c *ResourcesShowCmd) Signature(cmd *command.Command) {
-	cmd.Define("resources:show", "Show a resource's driver, configuration source and accessor")
+// Define exposes a lookup by logical name even when the backend name differs.
+func (c *ResourcesShowCmd) Define(cmd *command.Command) {
+	cmd.Name("resources:show")
+	cmd.Summary("Show a resource's driver, configuration source and accessor")
 	cmd.Arg(&c.Kind).Help("Resource kind, such as cache or queue")
 	cmd.Arg(&c.Name).Optional().Help("Logical resource name, defaults to the selected resource")
 	cmd.Flag(&c.Check).Help("Include readiness from the running local App")

@@ -161,7 +161,7 @@ func ProvideRoutes() {
 	_ = web.NewRouteGroup("/api/v1", nil)
 }
 `)
-	writeFile(t, filepath.Join(root, "app", "commands.go"), "package app\n\ntype Commands struct {\n\tHealthCmd cmd.HealthCmd `cmd:\"\"`\n}\nfunc (r *Commands) CommandList() []command.Signature {\n return []command.Signature{\n  &r.ExportCmd,\n }\n}\n")
+	writeFile(t, filepath.Join(root, "app", "commands.go"), "package app\n\ntype Commands struct {\n\tHealthCmd cmd.HealthCmd `cmd:\"\"`\n}\nfunc (r *Commands) CommandList() []command.Definition {\n return []command.Definition{\n  &r.ExportCmd,\n }\n}\n")
 	writeFile(t, filepath.Join(root, "app", "schedules.go"), "package app\n\nfunc (r *ScheduleRegistry) Register() {\n\ts.Daily().Name(\"reports:daily\")\n}\n")
 
 	inventory := atlas.Inventory(root)

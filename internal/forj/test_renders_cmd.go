@@ -22,9 +22,10 @@ type TestRendersCmd struct {
 	List bool
 }
 
-// Signature exposes the render matrix command for framework validation.
-func (c *TestRendersCmd) Signature(cmd *command.Command) {
-	cmd.Define("test:renders", "Runs all combinations of project configurations to test rendering")
+// Define exposes the render matrix command for framework validation.
+func (c *TestRendersCmd) Define(cmd *command.Command) {
+	cmd.Name("test:renders")
+	cmd.Summary("Runs all combinations of project configurations to test rendering")
 	cmd.Hidden()
 	cmd.Flag(&c.Profile).Help("Render profile to run").In("smoke", "pr", "full").Default("pr")
 	cmd.Flag(&c.Full).Help("Run the full component matrix")

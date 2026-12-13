@@ -12,9 +12,10 @@ type MakeSkillCmd struct {
 	Name string
 }
 
-// Signature defines the command metadata for MakeSkillCmd.
-func (c *MakeSkillCmd) Signature(cmd *command.Command) {
-	cmd.Define("atlas:make-skill", "Create a project-owned Atlas skill")
+// Define declares the command metadata for MakeSkillCmd.
+func (c *MakeSkillCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:make-skill")
+	cmd.Summary("Create a project-owned Atlas skill")
 	cmd.Arg(&c.Name).Help("Skill name in lowercase kebab-case, such as checkout-rules")
 }
 

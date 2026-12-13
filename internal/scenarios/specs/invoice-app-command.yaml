@@ -38,9 +38,10 @@ steps:
                 service *Service
         }
 
-        // Signature keeps the public command name with its implementation.
-        func (c *ShowCmd) Signature(cmd *command.Command) {
-                cmd.Define("invoices:show", "Show an invoice")
+        // Define keeps the public command name with its implementation.
+        func (c *ShowCmd) Define(cmd *command.Command) {
+                cmd.Name("invoices:show")
+                cmd.Summary("Show an invoice")
                 cmd.Arg(&c.ID).Help("Invoice ID")
         }
 

@@ -14,9 +14,10 @@ type DoctorCmd struct {
 	probe func(context.Context, string) mcpProbeResult
 }
 
-// Signature defines the command metadata for DoctorCmd.
-func (c *DoctorCmd) Signature(cmd *command.Command) {
-	cmd.Define("atlas:doctor", "Report Atlas install health")
+// Define declares the command metadata for DoctorCmd.
+func (c *DoctorCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:doctor")
+	cmd.Summary("Report Atlas install health")
 }
 
 // Run executes the Atlas install status check.

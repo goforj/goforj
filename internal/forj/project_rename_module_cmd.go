@@ -29,9 +29,10 @@ type ProjectRenameModuleCmd struct {
 	ui   *console.Console
 }
 
-// Signature registers module renaming as a project-wide authoring command.
-func (c *ProjectRenameModuleCmd) Signature(cmd *command.Command) {
-	cmd.Define("project:rename-module", "Rename the project's Go module and source references")
+// Define registers module renaming as a project-wide authoring command.
+func (c *ProjectRenameModuleCmd) Define(cmd *command.Command) {
+	cmd.Name("project:rename-module")
+	cmd.Summary("Rename the project's Go module and source references")
 	cmd.Description(c.Help())
 	cmd.Flag(&c.DryRun).Help("List files that would change without writing them")
 }

@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,25 +128,28 @@ func TestTypedSourceDiscovery(t *testing.T) {
 	writeDiscoveryFile(t, "app/root.go", `package app
 
 type RootCmd struct { Commands; Unlisted Export }
-func (r *RootCmd) CommandList() []command.Signature { return r.Commands.CommandList() }
+func (r *RootCmd) CommandList() []command.Definition { return r.Commands.CommandList() }
 
 type Commands struct { Export Export; Ignored Ignored; Internal Internal }
-func (c *Commands) CommandList() []command.Signature {
-    return []command.Signature{&c.Export, &c.Internal}
+func (c *Commands) CommandList() []command.Definition {
+    return []command.Definition{&c.Export, &c.Internal}
 }
 
 type Internal struct{}
-func (*Internal) Signature(s *command.Command) {
-    s.Define("private", "Internal")
+func (*Internal) Define(s *command.Command) {
+    s.Name("private")
+    s.Summary("Internal")
     s.Hidden()
 }
 
 type Ignored struct{}
-func (*Ignored) Signature(s *command.Command) { s.Define("ignored", "Unused") }
+func (*Ignored) Define(s *command.Command) { s.Name("ignored"); s.Summary("Unused") }
 
 type Export struct { File string; DryRun bool; Token string }
-func (c *Export) Signature(s *command.Command) {
-    s.Define("reports:export", "Export reports")
+func (c *Export) Define(s *command.Command) {
+    s.Name("reports:export")
+    s.Summary("Export reports")
+    s.Description("Write a report to disk.")
     s.Alias("export")
     s.Group("reports")
     s.Arg(&c.File).Help("File")
@@ -156,11 +162,29 @@ func (c *Export) Signature(s *command.Command) {
 		t.Fatalf("unexpected catalog: %+v", catalog)
 	}
 	h := catalog.nodes[0]
-	if h.Name != "reports:export" || h.Group != "reports" || len(h.Args) != 1 || h.Args[0].Help != "File" {
+	if h.Name != "reports:export" || h.Summary != "Export reports" || h.Description != "Write a report to disk." || h.Group != "reports" || len(h.Args) != 1 || h.Args[0].Help != "File" {
 		t.Fatalf("unexpected help: %+v", h)
 	}
 	got := completions(&command.Help{}, []string{"export", "--"}, true)
 	if !slices.Equal(got, []string{"--check", "--help", "--preview"}) {
 		t.Fatalf("flags: %v", got)
+	}
+}
+
+// TestTypedSourceRejectsUnresolvedNames keeps completion from advertising a guessed spelling.
+func TestTypedSourceRejectsUnresolvedNames(t *testing.T) {
+	for _, stmt := range []string{`cmd.Name()`, `cmd.Name(dynamic())`, `cmd.Name("bad name")`, `cmd.Flag(&c.File).Name(dynamic())`} {
+		src := `package app
+func (c *Export) Define(cmd *command.Command) {
+ cmd.Name("export")
+ ` + stmt + `
+}`
+		file, err := parser.ParseFile(token.NewFileSet(), "export.go", src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h := typedSource(file.Decls[0].(*ast.FuncDecl)); h != nil {
+			t.Errorf("%s produced speculative help %+v", stmt, h)
+		}
 	}
 }

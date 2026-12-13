@@ -102,9 +102,10 @@ type HelloWorldCmd struct {
     alerts *incidents.AlertService
 }
 
-// Signature preserves the generated command registration contract.
-func (*HelloWorldCmd) Signature(cmd *command.Command) {
-    cmd.Define("hello:world", "Check the notification runtime")
+// Define preserves the generated command registration contract.
+func (*HelloWorldCmd) Define(cmd *command.Command) {
+    cmd.Name("hello:world")
+    cmd.Summary("Check the notification runtime")
 }
 
 // NewHelloWorldCmd requires Wire to resolve the candidate's configured AlertService provider.

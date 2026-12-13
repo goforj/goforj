@@ -12,9 +12,10 @@ type {{ .StructName }} struct {
 	logger *logger.AppLogger
 }
 
-// Signature defines the command for runtime parsing and source help.
-func (c *{{ .StructName }}) Signature(cmd *command.Command) {
-	cmd.Define({{ printf "%q" .CommandName }}, {{ printf "%q" .HelpText }})
+// Define declares the command for runtime parsing and source help.
+func (c *{{ .StructName }}) Define(cmd *command.Command) {
+	cmd.Name({{ printf "%q" .CommandName }})
+	cmd.Summary({{ printf "%q" .HelpText }})
 }
 
 // New{{ .StructName }} receives shared app services through Wire for this command.

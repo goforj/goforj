@@ -56,7 +56,7 @@ func discoverCommands(app string) *sourceCatalog {
 	return c
 }
 
-// literal accepts constants written directly in generated Signature and Help methods.
+// literal accepts constants written directly in generated Define and Help methods.
 func literal(expr ast.Expr) string {
 	if value, ok := expr.(*ast.BasicLit); ok && value != nil && value.Kind == token.STRING {
 		s, _ := strconv.Unquote(value.Value)
@@ -169,7 +169,7 @@ func (c *sourceCatalog) sourcePackage(dir string) map[string]*sourceType {
 					lookup(receiver).registered = registeredFields(v)
 					continue
 				}
-				if v.Name.Name == "Signature" && len(v.Type.Params.List) == 1 {
+				if v.Name.Name == "Define" && len(v.Type.Params.List) == 1 {
 					lookup(receiver).typed = typedSource(v)
 					continue
 				}
@@ -333,7 +333,7 @@ func sourceNode(t *sourceType, tag reflect.StructTag) *command.Help {
 
 // makerNode uses the CLI's own maker definitions because their source lives outside the Project.
 func makerNode(name string) *command.Help {
-	makers := map[string]command.Signature{
+	makers := map[string]command.Definition{
 		"CommandCmd":    &makecmd.CommandCmd{},
 		"ControllerCmd": &makecmd.ControllerCmd{},
 		"EventCmd":      &makecmd.EventCmd{},
@@ -441,12 +441,8 @@ func typedSource(fn *ast.FuncDecl) *command.Help {
 				val = literal(call.Args[0])
 			}
 			switch method {
-			case "Define":
-				if len(call.Args) != 2 || !validCandidate(val) {
-					return nil
-				}
-				h.Name = val
-				h.Summary = literal(call.Args[1])
+			case "Summary":
+				h.Summary = val
 			case "Group":
 				h.Group = val
 			case "Description":
@@ -496,10 +492,12 @@ func typedSource(fn *ast.FuncDecl) *command.Help {
 					input.Help = val
 				}
 			case "Name":
-				if input != nil {
-					if !validCandidate(val) {
-						return nil
-					}
+				if len(call.Args) != 1 || !validCandidate(val) {
+					return nil
+				}
+				if input == nil {
+					h.Name = val
+				} else {
 					input.Name = val
 				}
 			case "Short":

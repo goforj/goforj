@@ -23,9 +23,10 @@ type MonitorResetCmd struct {
 	Confirm bool
 }
 
-// Signature defines CLI metadata for this command.
-func (c *MonitorResetCmd) Signature(cmd *command.Command) {
-	cmd.Define("monitor:reset", "Delete all monitor, check, and incident records")
+// Define declares CLI metadata for this command.
+func (c *MonitorResetCmd) Define(cmd *command.Command) {
+	cmd.Name("monitor:reset")
+	cmd.Summary("Delete all monitor, check, and incident records")
 	cmd.Flag(&c.Confirm).Help("Confirm destructive reset")
 }
 

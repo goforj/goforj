@@ -153,7 +153,7 @@ func NewRootCmd(
 }
 
 // CommandList exposes wired instances in declaration order.
-func (r *RootCmd) CommandList() []command.Signature {
+func (r *RootCmd) CommandList() []command.Definition {
 	list := append(r.Commands.CommandList(), r.MakeCommands.CommandList()...)
 {{- if or .Components.HasRuntime .Components.HasDatabase .Components.Cache (and .Components.Events (not .LegacyEventPipelineField)) }}
 	return append(list,

@@ -146,9 +146,10 @@ var dbIntegrationVariantSpecs = map[string]dbIntegrationVariantSpec{
 	},
 }
 
-// Signature exposes integration validation as a maintainer-only command.
-func (c *TestIntegrationCmd) Signature(cmd *command.Command) {
-	cmd.Define("test:integration", "Run integration tests")
+// Define exposes integration validation as a maintainer-only command.
+func (c *TestIntegrationCmd) Define(cmd *command.Command) {
+	cmd.Name("test:integration")
+	cmd.Summary("Run integration tests")
 	cmd.Hidden()
 	cmd.Arg(&c.Suite).Default("all").In("framework", "rendered", "all").Help("Integration suite to run")
 	cmd.Flag(&c.Target).Help("Integration target to run").Default("all").In("all", "auth", "makecmd", "modelgen", "migrations", "database")

@@ -51,9 +51,10 @@ type metricsOverheadProbeResult struct {
 	BytesPerOp  float64 `json:"bytes_per_op"`
 }
 
-// Signature keeps the measurement command available to maintainers without exposing it in ordinary help.
-func (c *MetricsOverheadMeasureCmd) Signature(cmd *command.Command) {
-	cmd.Define("bench:metrics-overhead", "Measure generated telemetry overhead across observed surfaces")
+// Define keeps the measurement command available to maintainers without exposing it in ordinary help.
+func (c *MetricsOverheadMeasureCmd) Define(cmd *command.Command) {
+	cmd.Name("bench:metrics-overhead")
+	cmd.Summary("Measure generated telemetry overhead across observed surfaces")
 	cmd.Hidden()
 	cmd.Flag(&c.Iterations).Help("Fixed iterations for non-auth telemetry surfaces").Default(5000)
 	cmd.Flag(&c.AuthIterations).Help("Fixed iterations for auth telemetry surface").Default(500)

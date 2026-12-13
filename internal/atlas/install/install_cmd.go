@@ -17,9 +17,10 @@ type InstallCmd struct {
 	DryRun        bool
 }
 
-// Signature defines the command metadata for InstallCmd.
-func (c *InstallCmd) Signature(cmd *command.Command) {
-	cmd.Define("atlas:install", "Install Atlas agent integration")
+// Define declares the command metadata for InstallCmd.
+func (c *InstallCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:install")
+	cmd.Summary("Install Atlas agent integration")
 	cmd.Flag(&c.Agent).Help("Agent to install. Repeatable. Supported: codex, claude, copilot, gemini")
 	cmd.Flag(&c.AllAgents).Help("Install all supported agents")
 	cmd.Flag(&c.Guidelines).Help("Install generated guideline files")

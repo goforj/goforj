@@ -38,9 +38,10 @@ func NewScheduleCmd() *ScheduleCmd {
 	return &ScheduleCmd{}
 }
 
-// Signature defines CLI metadata for this command.
-func (c *ScheduleCmd) Signature(cmd *command.Command) {
-	cmd.Define("make:schedule", "Create a new schedule")
+// Define declares CLI metadata for this command.
+func (c *ScheduleCmd) Define(cmd *command.Command) {
+	cmd.Name("make:schedule")
+	cmd.Summary("Create a new schedule")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Name).Help("Name of the schedule (e.g. Reports:Daily)")
 	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the schedule file to. Grouped names default to their owning package path.").Default("./internal/schedules")

@@ -23,9 +23,10 @@ type RenderCmd struct {
 	Snapshot       bool
 }
 
-// Signature defines the command-line contract used for registration.
-func (c *RenderCmd) Signature(cmd *command.Command) {
-	cmd.Define("render", "Run the project renderer")
+// Define declares the command-line contract used for registration.
+func (c *RenderCmd) Define(cmd *command.Command) {
+	cmd.Name("render")
+	cmd.Summary("Run the project renderer")
 	cmd.Hidden()
 	cmd.Flag(&c.Components).Help("Components to render")
 	cmd.Flag(&c.Only).Help("Render OpenAPI handlers (openapi), or inspect framework upgrades with --plan")

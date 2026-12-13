@@ -28,9 +28,10 @@ type MigrationCmd struct {
 	EditorCommand string
 }
 
-// Signature exposes make:migration as preboot metadata because migrations can be scaffolded before DB startup.
-func (c *MigrationCmd) Signature(cmd *command.Command) {
-	cmd.Define("make:migration", "Create a new migration")
+// Define exposes make:migration as preboot metadata because migrations can be scaffolded before DB startup.
+func (c *MigrationCmd) Define(cmd *command.Command) {
+	cmd.Name("make:migration")
+	cmd.Summary("Create a new migration")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Name).Help("Name of the migration (e.g. AddUsersTable)")
 	cmd.Flag(&c.Connection).Help("Database connection name").Default("default")

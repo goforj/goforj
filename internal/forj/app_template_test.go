@@ -21,7 +21,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(base, "about_cmd.go.tmpl"): {
-			`cmd.Define("about", "Show environment and configured services for this app")`, `Preboot() {}`,
+			`cmd.Name("about")`, `cmd.Summary("Show environment and configured services for this app")`, `Preboot() {}`,
 			`type AboutCmd struct {`,
 			`JSON`,
 			`NoColor`,
@@ -51,7 +51,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`report_processing  redis   report-processing`,
 		},
 		filepath.Join(base, "health_cmd.go.tmpl"): {
-			`cmd.Define("health", "Query a live app readiness or liveness endpoint")`, `Preboot() {}`,
+			`cmd.Name("health")`, `cmd.Summary("Query a live app readiness or liveness endpoint")`, `Preboot() {}`,
 			`type HealthCmd struct {`,
 			`Probe`,
 			`TimeoutMs`,
@@ -66,7 +66,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`return printJSON(map[string]any{`,
 		},
 		filepath.Join(base, "db_shell_cmd.go.tmpl"): {
-			`cmd.Define("db:shell", "Open a shell for a configured database connection")`, `cmd.Alias("db")`, `Preboot() {}`,
+			`cmd.Name("db:shell")`, `cmd.Summary("Open a shell for a configured database connection")`, `cmd.Alias("db")`, `Preboot() {}`,
 			`type DBShellCmd struct {`,
 			`RawArgs    []string`,
 			`cmd.Arg(&c.RawArgs).Passthrough()`,
@@ -81,7 +81,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`"{{.GoModuleName}}/internal/runtime"`,
 		},
 		filepath.Join(base, "cache_shell_cmd.go.tmpl"): {
-			`cmd.Define("cache:shell", "Open a shell for a configured cache store")`, `cmd.Alias("cache")`, `Preboot() {}`,
+			`cmd.Name("cache:shell")`, `cmd.Summary("Open a shell for a configured cache store")`, `cmd.Alias("cache")`, `Preboot() {}`,
 			`type CacheShellCmd struct {`,
 			`RawArgs  []string`,
 			`cmd.Arg(&c.RawArgs).Passthrough()`,
@@ -625,8 +625,8 @@ func TestRunCommandTemplatesUseSharedRuntimeCapability(t *testing.T) {
 	}
 }
 
-// TestCommandMetadataLivesInSignatures verifies generated command fields do not duplicate help metadata owned by command signatures.
-func TestCommandMetadataLivesInSignatures(t *testing.T) {
+// TestCommandMetadataLivesInDefinitions verifies generated command fields do not duplicate help metadata owned by command definitions.
+func TestCommandMetadataLivesInDefinitions(t *testing.T) {
 	_, currentFile, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("unable to resolve current file path")
@@ -673,25 +673,25 @@ func TestCommandMetadataLivesInSignatures(t *testing.T) {
 		`name:"queue:work" aliases:"worker"`,
 	} {
 		if strings.Contains(source, snippet) {
-			t.Fatalf("expected root command template not to contain duplicated signature metadata %q", snippet)
+			t.Fatalf("expected root command template not to contain duplicated command metadata %q", snippet)
 		}
 	}
 
 	files := map[string][]string{
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "cmd", "run_cmd.go.tmpl"): {
-			`cmd.Define("run", "Run enabled app runtimes together")`, `cmd.Alias("app")`,
+			`cmd.Name("run")`, `cmd.Summary("Run enabled app runtimes together")`, `cmd.Alias("app")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "serve_cmd.go.tmpl"): {
-			`cmd.Define("http:serve", "Start the HTTP server")`, `cmd.Alias("api")`,
+			`cmd.Name("http:serve")`, `cmd.Summary("Start the HTTP server")`, `cmd.Alias("api")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "schedules", "cmd.go.tmpl"): {
-			`cmd.Define("schedule:run", "Runs the scheduler indefinitely")`, `cmd.Alias("scheduler")`,
+			`cmd.Name("schedule:run")`, `cmd.Summary("Runs the scheduler indefinitely")`, `cmd.Alias("scheduler")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "jobs", "worker_cmd.go.tmpl"): {
-			`cmd.Define("queue:work", "Runs queue workers indefinitely")`, `cmd.Alias("worker")`,
+			`cmd.Name("queue:work")`, `cmd.Summary("Runs queue workers indefinitely")`, `cmd.Alias("worker")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "routes_list_cmd.go.tmpl"): {
-			`cmd.Define("route:list", "List HTTP routes")`,
+			`cmd.Name("route:list")`, `cmd.Summary("List HTTP routes")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "openapi.go.tmpl"): {
 			`func defaultOpenAPISpecPathForApp() string`,
@@ -940,8 +940,8 @@ func NewCommands(
 		AboutCmd: *aboutCmd,
 	}
 }
-func (app *Commands) CommandList() []command.Signature {
-	return []command.Signature{
+func (app *Commands) CommandList() []command.Definition {
+	return []command.Definition{
 		&app.AboutCmd,
 	}
 }

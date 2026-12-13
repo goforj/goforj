@@ -99,9 +99,10 @@ func (e *dbShellProcessExit) ExitCode() int {
 	return e.Code
 }
 
-// Signature defines CLI metadata for this command.
-func (c *DBShellCmd) Signature(cmd *command.Command) {
-	cmd.Define("db:shell", "Open a shell for a configured database connection")
+// Define declares CLI metadata for this command.
+func (c *DBShellCmd) Define(cmd *command.Command) {
+	cmd.Name("db:shell")
+	cmd.Summary("Open a shell for a configured database connection")
 	cmd.Alias("db")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.RawArgs).Passthrough().Help("Optional connection name, then arguments passed to the database client after --")

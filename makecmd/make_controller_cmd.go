@@ -29,9 +29,10 @@ type ControllerCmd struct {
 // defaultControllerOutputDir is the fallback root for grouped controllers.
 const defaultControllerOutputDir = "./internal"
 
-// Signature exposes make:controller as preboot metadata because route generation should not require app startup.
-func (c *ControllerCmd) Signature(cmd *command.Command) {
-	cmd.Define("make:controller", "Create a new controller")
+// Define exposes make:controller as preboot metadata because route generation should not require app startup.
+func (c *ControllerCmd) Define(cmd *command.Command) {
+	cmd.Name("make:controller")
+	cmd.Summary("Create a new controller")
 	cmd.Description(c.Help())
 	cmd.Arg(&c.Name).Help("Name of the controller (e.g. Hello)")
 	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the controller file to. Grouped names default to their owning package path.").Default("./internal")

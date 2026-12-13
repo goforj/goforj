@@ -10,9 +10,10 @@ type HelloWorldCmd struct {
 	logger *logger.AppLogger
 }
 
-// Signature defines CLI metadata for this command.
-func (c *HelloWorldCmd) Signature(cmd *command.Command) {
-	cmd.Define("hello:world", "Hello world command")
+// Define declares CLI metadata for this command.
+func (c *HelloWorldCmd) Define(cmd *command.Command) {
+	cmd.Name("hello:world")
+	cmd.Summary("Hello world command")
 }
 
 // NewHelloWorldCmd creates a new HelloWorldCmd

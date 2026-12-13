@@ -27,9 +27,10 @@ type TestPollLoopCmd struct {
 	{{- end }}
 }
 
-// Signature defines CLI metadata for this command.
-func (c *TestPollLoopCmd) Signature(cmd *command.Command) {
-	cmd.Define("test:monitor-poll-loop", "Stress polling by repeatedly triggering monitor poll cycles")
+// Define declares CLI metadata for this command.
+func (c *TestPollLoopCmd) Define(cmd *command.Command) {
+	cmd.Name("test:monitor-poll-loop")
+	cmd.Summary("Stress polling by repeatedly triggering monitor poll cycles")
 	cmd.Flag(&c.Count).Help("Number of poll cycles to trigger").Default(10)
 	cmd.Flag(&c.SleepMs).Help("Pause in milliseconds between cycles").Default(250)
 	cmd.Flag(&c.MonitorID).Help("Optional monitor id to target instead of all enabled monitors")

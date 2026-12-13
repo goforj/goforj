@@ -67,9 +67,10 @@ type EvalCoverageCmd struct {
 	Format string
 }
 
-// Signature defines the command metadata for EvalCoverageCmd.
-func (c *EvalCoverageCmd) Signature(cmd *command.Command) {
-	cmd.Define("coverage", "Report promoted evaluation coverage and planned gaps")
+// Define declares the command metadata for EvalCoverageCmd.
+func (c *EvalCoverageCmd) Define(cmd *command.Command) {
+	cmd.Name("coverage")
+	cmd.Summary("Report promoted evaluation coverage and planned gaps")
 	cmd.Flag(&c.Format).Help("Output format").In("table", "markdown", "json").Default("table")
 }
 
@@ -127,9 +128,10 @@ func printEvaluationCoverageMarkdown(writer io.Writer, catalog eval.CoverageCata
 	}
 }
 
-// Signature defines the command metadata for EvalCmd.
-func (c *EvalCmd) Signature(cmd *command.Command) {
-	cmd.Define("atlas:eval", "Run opt-in Atlas agent evaluations")
+// Define declares the command metadata for EvalCmd.
+func (c *EvalCmd) Define(cmd *command.Command) {
+	cmd.Name("atlas:eval")
+	cmd.Summary("Run opt-in Atlas agent evaluations")
 	cmd.Add(&c.Compare)
 	cmd.Add(&c.Coverage)
 	cmd.Add(&c.List)
@@ -174,9 +176,10 @@ type EvalReportCmd struct {
 // EvalListCmd lists the promoted evaluation catalog without starting an agent.
 type EvalListCmd struct{}
 
-// Signature defines the command metadata for EvalListCmd.
-func (c *EvalListCmd) Signature(cmd *command.Command) {
-	cmd.Define("list", "List promoted Atlas evaluations")
+// Define declares the command metadata for EvalListCmd.
+func (c *EvalListCmd) Define(cmd *command.Command) {
+	cmd.Name("list")
+	cmd.Summary("List promoted Atlas evaluations")
 }
 
 // Run prints stable evaluation IDs with their suite and purpose.
@@ -195,9 +198,10 @@ func (*EvalListCmd) Run() error {
 	return nil
 }
 
-// Signature defines the command metadata for EvalRunCmd.
-func (c *EvalRunCmd) Signature(cmd *command.Command) {
-	cmd.Define("run", "Run one promoted diagnostic treatment")
+// Define declares the command metadata for EvalRunCmd.
+func (c *EvalRunCmd) Define(cmd *command.Command) {
+	cmd.Name("run")
+	cmd.Summary("Run one promoted diagnostic treatment")
 	cmd.Arg(&c.Evaluation).Help("Promoted evaluation ID").Default("add-http-controller")
 	cmd.Flag(&c.Guidance).Help("Guidance profile").In("none", "agents", "agents-skills", "atlas").Default("agents")
 	cmd.Flag(&c.Model).Help("Exact Codex model identity").Required()
@@ -219,9 +223,10 @@ func (command *EvalRunCmd) Run() (runErr error) {
 	}, command.Evaluation, command.Guidance, command.Trials)
 }
 
-// Signature defines the command metadata for EvalReportCmd.
-func (c *EvalReportCmd) Signature(cmd *command.Command) {
-	cmd.Define("report", "Authenticate and print one retained evaluation summary")
+// Define declares the command metadata for EvalReportCmd.
+func (c *EvalReportCmd) Define(cmd *command.Command) {
+	cmd.Name("report")
+	cmd.Summary("Authenticate and print one retained evaluation summary")
 	cmd.Arg(&c.Directory).Help("Retained attempt artifact directory").Path()
 	cmd.Flag(&c.ArtifactKey).Help("External manifest authentication key").Path().Required()
 }
@@ -274,9 +279,10 @@ type EvalSuiteCmd struct {
 	Treatment       string
 }
 
-// Signature defines the command metadata for EvalSuiteCmd.
-func (c *EvalSuiteCmd) Signature(cmd *command.Command) {
-	cmd.Define("suite", "Run every promoted evaluation in a suite")
+// Define declares the command metadata for EvalSuiteCmd.
+func (c *EvalSuiteCmd) Define(cmd *command.Command) {
+	cmd.Name("suite")
+	cmd.Summary("Run every promoted evaluation in a suite")
 	cmd.Arg(&c.Suite).Help("Promoted evaluation suite").Default("core")
 	cmd.Flag(&c.Kind).Help("Limit the suite to one measurement kind").In("all", "scaffold", "feature", "repair", "abstention").Default("all")
 	cmd.Flag(&c.Tier).Help("Limit the suite to a cumulative capability tier").In("all", "smoke", "core", "extended").Default("all")
@@ -398,9 +404,10 @@ type evaluationInvocation struct {
 	PairWorkers     int
 }
 
-// Signature defines the command metadata for EvalCompareCmd.
-func (c *EvalCompareCmd) Signature(cmd *command.Command) {
-	cmd.Define("compare", "Compare two guidance profiles")
+// Define declares the command metadata for EvalCompareCmd.
+func (c *EvalCompareCmd) Define(cmd *command.Command) {
+	cmd.Name("compare")
+	cmd.Summary("Compare two guidance profiles")
 	cmd.Arg(&c.Evaluation).Help("Promoted evaluation ID").Default("add-http-controller")
 	cmd.Flag(&c.Model).Help("Exact Codex model identity").Required()
 	cmd.Flag(&c.ModelProvider).Help("Codex model provider").Default("openai")

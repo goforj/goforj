@@ -108,9 +108,10 @@ type DevStatusCmd struct {
 	run              devStatusComposeRunner
 }
 
-// Signature declares the hidden machine-oriented development status command.
-func (c *DevStatusCmd) Signature(cmd *command.Command) {
-	cmd.Define("dev:status", "Report development container status as JSON")
+// Define declares the hidden machine-oriented development status command.
+func (c *DevStatusCmd) Define(cmd *command.Command) {
+	cmd.Name("dev:status")
+	cmd.Summary("Report development container status as JSON")
 	cmd.Hidden()
 	cmd.Flag(&c.JSON).Help("Print the versioned JSON status contract")
 	cmd.Flag(&c.ResourcesOnly).Help("Report host-resolved project resources without querying the container runtime")

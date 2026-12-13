@@ -17,9 +17,10 @@ type BuildBinaryCmd struct {
 	logger *logger.AppLogger
 }
 
-// Signature defines the command-line contract used for registration.
-func (c *BuildBinaryCmd) Signature(cmd *command.Command) {
-	cmd.Define("build:binary", "Build the GoForj binary")
+// Define declares the command-line contract used for registration.
+func (c *BuildBinaryCmd) Define(cmd *command.Command) {
+	cmd.Name("build:binary")
+	cmd.Summary("Build the GoForj binary")
 	cmd.Hidden()
 }
 

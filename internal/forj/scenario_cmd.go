@@ -13,9 +13,10 @@ type ScenarioListCmd struct {
 	SpecDir string
 }
 
-// Signature keeps scenario catalog tooling available to maintainers without adding it to normal command discovery.
-func (c *ScenarioListCmd) Signature(cmd *command.Command) {
-	cmd.Define("scenario:list", "List executable scenario specs (maintainer)")
+// Define keeps scenario catalog tooling available to maintainers without adding it to normal command discovery.
+func (c *ScenarioListCmd) Define(cmd *command.Command) {
+	cmd.Name("scenario:list")
+	cmd.Summary("List executable scenario specs (maintainer)")
 	cmd.Hidden()
 	cmd.Flag(&c.SpecDir).Help("Directory containing scenario specs")
 }
@@ -48,9 +49,10 @@ type ScenarioGenerateCmd struct {
 	IDs     []string
 }
 
-// Signature keeps scenario generation out of the user-facing command surface.
-func (c *ScenarioGenerateCmd) Signature(cmd *command.Command) {
-	cmd.Define("scenario:generate", "Generate scenario docs from executable specs (maintainer)")
+// Define keeps scenario generation out of the user-facing command surface.
+func (c *ScenarioGenerateCmd) Define(cmd *command.Command) {
+	cmd.Name("scenario:generate")
+	cmd.Summary("Generate scenario docs from executable specs (maintainer)")
 	cmd.Hidden()
 	cmd.Flag(&c.SpecDir).Help("Directory containing scenario specs")
 	cmd.Flag(&c.OutDir).Help("Directory to write generated scenario markdown").Default("../goforj-docs/docs/scenarios")
@@ -86,9 +88,10 @@ type ScenarioTestCmd struct {
 	IDs     []string
 }
 
-// Signature keeps executable documentation validation out of normal App workflows.
-func (c *ScenarioTestCmd) Signature(cmd *command.Command) {
-	cmd.Define("scenario:test", "Validate executable scenario specs (maintainer)")
+// Define keeps executable documentation validation out of normal App workflows.
+func (c *ScenarioTestCmd) Define(cmd *command.Command) {
+	cmd.Name("scenario:test")
+	cmd.Summary("Validate executable scenario specs (maintainer)")
 	cmd.Hidden()
 	cmd.Flag(&c.SpecDir).Help("Directory containing scenario specs")
 	cmd.Flag(&c.WorkDir).Help("Directory for scenario temp apps")

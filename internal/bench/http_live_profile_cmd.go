@@ -83,9 +83,10 @@ type httpLatencyPercentiles struct {
 	p99 float64
 }
 
-// Signature keeps the profiling command available to maintainers without exposing it in ordinary help.
-func (c *HTTPLiveProfileCmd) Signature(cmd *command.Command) {
-	cmd.Define("bench:http-live-profile", "Profile the real rendered HTTP server under live benchmark load")
+// Define keeps the profiling command available to maintainers without exposing it in ordinary help.
+func (c *HTTPLiveProfileCmd) Define(cmd *command.Command) {
+	cmd.Name("bench:http-live-profile")
+	cmd.Summary("Profile the real rendered HTTP server under live benchmark load")
 	cmd.Hidden()
 	cmd.Flag(&c.ServerStack).Help("Server stack to benchmark: rendered, rawnethttp, rawdirect, or echonative").Default("rendered").In("rendered", "rawnethttp", "rawdirect", "echonative")
 	cmd.Flag(&c.DurationMS).Help("Measured benchmark duration in milliseconds").Default(15000)
