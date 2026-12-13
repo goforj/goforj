@@ -206,6 +206,27 @@ type Instance struct { Name, Driver string; Features *feature.Features; Status f
 // ReadinessCheck associates source refresh health with a stable resource name.
 type ReadinessCheck struct { Name string; Check func(context.Context) error }
 
+// NewIsolatedManager gives every declared evaluator an empty document without polling owner files.
+func NewIsolatedManager(ctx context.Context, prefix string) (*Manager, error) {
+	names, enabled := featureAppResources[strings.ToUpper(strings.TrimSpace(prefix))]
+	if !enabled {
+		return nil, fmt.Errorf("feature resources are not enabled for App prefix %q", prefix)
+	}
+	manager := &Manager{}
+	for _, name := range append([]string{"default"}, names...) {
+		source, err := feature.NewMemorySource(feature.Document{Schema: feature.TypedSchemaVersion, Flags: map[string]feature.Flag{}})
+		if err != nil {
+			return nil, errors.Join(err, manager.Close())
+		}
+		client, err := feature.Open(ctx, source)
+		if err != nil {
+			return nil, errors.Join(err, manager.Close())
+		}
+		manager.resources = append(manager.resources, managedEvaluator{name: strings.ToLower(name), driver: "memory", client: client, flags: feature.New(client)})
+	}
+	return manager, nil
+}
+
 // NewManager loads default App sources synchronously without starting workers.
 func NewManager() (*Manager, error) { return NewManagerForApp("") }
 

@@ -370,6 +370,16 @@ import (
 	"goforj.dev/str/v3"
 )
 
+// NewIsolatedManager gives each in-process App its own stores without reading runtime credentials.
+func NewIsolatedManager() *Manager {
+	return &Manager{
+		defaultStore: cache.NewMemory(),
+{{- range .Names }}
+		{{ .Store }}: cache.NewMemory(),
+{{- end }}
+	}
+}
+
 // Default returns the default cache instance derived from CACHE_* configuration.
 func (m *Manager) Default() *cache.Cache {
 	return m.defaultStore

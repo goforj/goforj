@@ -156,7 +156,6 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 	authMiddleware := func(next web.Handler) web.Handler {
 		return func(r web.Context) error {
 			if !authorizeWebRequest(r, config.Secret) {
-				logLighthouseWebAuthFailure(r)
 				return r.NoContent(http.StatusUnauthorized)
 			}
 			return next(r)
@@ -164,7 +163,6 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 	}
 
 	apiGroup := group.Group("/api", authMiddleware)
-	wsGroup := group.Group("/ws", authMiddleware)
 
 	apiGroup.GET("/agents", func(r web.Context) error {
 		agents := hub.Agents()
@@ -337,11 +335,23 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 		return handleAgentWS(r, conn, hub, config.Secret, config.Inspects)
 	}, agentLog.authenticate(config.Secret))
 
-	wsGroup.GETWS("/console", func(r web.Context, conn web.WebSocketConn) error {
+	group.GETWS("/ws/console", func(r web.Context, conn web.WebSocketConn) error {
 		return handleConsoleWS(r, conn, hub)
-	})
-	wsGroup.GETWS("/devwatch", func(r web.Context, conn web.WebSocketConn) error {
+	}, authMiddleware)
+
+	// Keep browser and anonymous failures in the HTTP logs even if the URL requests the source role.
+	var devwatchLog agentAuthLog
+	group.GETWS("/ws/devwatch", func(r web.Context, conn web.WebSocketConn) error {
 		return handleDevwatchWS(r, conn, hub)
+	}, func(next web.Handler) web.Handler {
+		source := devwatchLog.authenticate(config.Secret)(next)
+		viewer := authMiddleware(next)
+		return func(r web.Context) error {
+			if r.Query("role") == "source" && strings.HasPrefix(r.Header("Authorization"), "Bearer ") {
+				return source(r)
+			}
+			return viewer(r)
+		}
 	})
 
 	if config.Dashboard != nil {
@@ -406,27 +416,6 @@ func (s *devSessions) consume(code string) bool {
 	}
 	delete(s.expires, code)
 	return expiresAt.After(now)
-}
-
-// logLighthouseWebAuthFailure records which credential channels were present on a rejected request.
-func logLighthouseWebAuthFailure(r web.Context) {
-	if r == nil || !strings.HasPrefix(r.Path(), lighthouseRouteBase) {
-		return
-	}
-	remote := strings.TrimSpace(r.RealIP())
-	bearer := str.Of(r.Header("Authorization")).TrimPrefix("Bearer ").TrimSpace().String()
-	hasCookie := false
-	if cookie, err := r.Cookie(lighthouseAuthCookie); err == nil && cookie != nil && strings.TrimSpace(cookie.Value) != "" {
-		hasCookie = true
-	}
-
-	log.Printf(
-		"lighthouse http unauthorized path=%s remote=%s has_bearer=%t has_cookie=%t",
-		r.Path(),
-		remote,
-		bearer != "",
-		hasCookie,
-	)
 }
 
 // lighthouseDebugEnabled recognizes the App and framework debug settings.

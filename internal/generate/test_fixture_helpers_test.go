@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/mod/modfile"
+
 	"goforj.dev/internal/coredeps"
 	"goforj.dev/internal/testkit/process"
 )
@@ -117,11 +119,17 @@ func addFixtureReplaceIfPresent(t *testing.T, root string, replace fixtureReplac
 	if strings.TrimSpace(replace.module) == "" || strings.TrimSpace(replace.path) == "" {
 		return
 	}
-	if _, err := os.Stat(filepath.Join(replace.path, "go.mod")); err != nil {
+	data, err := os.ReadFile(filepath.Join(replace.path, "go.mod"))
+	if err != nil {
 		if os.IsNotExist(err) {
 			return
 		}
-		t.Fatalf("stat local replace %s: %v", replace.path, err)
+		t.Fatalf("read local replace %s: %v", replace.path, err)
+	}
+	// A sibling checkout on a different module path cannot supply this fixture's pinned dependency.
+	if path := modfile.ModulePath(data); path != replace.module {
+		t.Logf("ignoring %s declaring %q, keeping pinned %s", replace.path, path, replace.module)
+		return
 	}
 	edit := exec.Command("go", "mod", "edit", "-replace", replace.module+"="+replace.path)
 	edit.Dir = root
@@ -319,5 +327,24 @@ func fixtureModuleSpec(module string, required []string, pinned []string, replac
 		required: required,
 		pinned:   pinned,
 		replaces: replaces,
+	}
+}
+
+// TestFixtureReplaceModulePath keeps a stale checkout from redirecting generated module imports.
+func TestFixtureReplaceModulePath(t *testing.T) {
+	root, sibling := t.TempDir(), t.TempDir()
+	writeFixtureGoMod(t, root, fixtureGoModSpec{module: "example.com/fixture"})
+	for _, path := range []string{"example.com/old", "example.com/current"} {
+		if err := os.WriteFile(filepath.Join(sibling, "go.mod"), []byte("module "+path+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		addFixtureReplaceIfPresent(t, root, fixtureReplace{module: "example.com/current", path: sibling})
+		data, err := os.ReadFile(filepath.Join(root, "go.mod"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), "example.com/current") != (path == "example.com/current") {
+			t.Fatalf("unexpected replacement for %s in %s", path, data)
+		}
 	}
 }

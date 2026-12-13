@@ -605,6 +605,28 @@ func recordQueuedJobPayload(ctx context.Context, job queue.Job) {
 	})
 }
 
+// NewIsolatedManager records dispatch statistics without starting workers or contacting a broker.
+func NewIsolatedManager(records map[string]*queue.StatsCollector) (*Manager, error) {
+	create := func(name string) (*queue.Queue, error) {
+		records[name] = queue.NewStatsCollector()
+		return queue.New(queue.Config{Driver: queue.DriverNull, DefaultQueue: name}, queue.WithObserver(records[name]))
+	}
+	current, err := create("default")
+	if err != nil {
+		return nil, err
+	}
+	manager := &Manager{defaultQueue: current, defaultQueueName: "default", defaultWorkers: 1}
+{{- range .Names }}
+	manager.{{ .Queue }}, err = create("{{ .Queue }}")
+	if err != nil {
+		return nil, err
+	}
+	manager.{{ .Queue }}QueueName = "{{ .Queue }}"
+	manager.{{ .Queue }}Workers = 1
+{{- end }}
+	return manager, nil
+}
+
 // NewManager builds configured queues without optional runtime instrumentation.
 func NewManager() (*Manager, error) {
 	return NewManagerWithObserver(nil, nil, nil)

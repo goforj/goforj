@@ -566,6 +566,36 @@ var storageRootKeys = []string{
 	"RCLONE_CONFIG_DATA",
 }
 
+// NewIsolatedManager confines every disk to a separate directory under the test root.
+func NewIsolatedManager(ctx context.Context, root string) (*Manager, error) {
+	manager := &Manager{defaultDriver: driverLocal}
+	open := func(name string) (storage.Storage, error) {
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			return nil, err
+		}
+		disk, err := storage.Build(ctx, localstorage.Config{Root: dir})
+		if err != nil {
+			return nil, err
+		}
+		manager.ownedDisks = append(manager.ownedDisks, ownedStorageDisk{name: name, disk: disk})
+		return disk, nil
+	}
+	var err error
+	manager.defaultDisk, err = open("default")
+	if err != nil {
+		return nil, err
+	}
+{{- range .Names }}
+	manager.{{ .Disk }}, err = open("{{ .Disk }}")
+	if err != nil {
+		return nil, errors.Join(err, manager.Close())
+	}
+	manager.{{ .Disk }}Driver = driverLocal
+{{- end }}
+	return manager, nil
+}
+
 // Manager owns the storage disks generated from the project's build contract.
 type Manager struct {
 	defaultDisk storage.Storage

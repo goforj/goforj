@@ -9,9 +9,19 @@ import (
 	"time"
 
 	"{{.GoModuleName}}/{{.WireImportPath}}"
-{{- if .Components.DatabaseSQLite }}
-	"{{.GoModuleName}}/internal/resources/database"
+{{- if .Components.HasDatabase }}
+
 	"{{.GoModuleName}}/migrations"
+{{- end }}
+	"{{.GoModuleName}}/internal/logger"
+{{- if .Components.Search }}
+	"{{.GoModuleName}}/{{.AppImportPath}}"
+{{- end }}
+{{- range .AppResources }}
+	"{{$.GoModuleName}}/internal/resources/{{.Package}}"
+{{- if .RecorderImport }}
+	"{{.RecorderImport}}"
+{{- end }}
 {{- end }}
 	"{{.GoModuleName}}/internal/http"
 	"{{.GoModuleName}}/internal/inspects"
@@ -25,25 +35,76 @@ import (
 // App is an isolated instance of the {{.App.Name}} App's HTTP composition.
 type App struct {
 	*testhttp.Client
+	Resources http.Resources
+{{- range .AppResources }}
+{{- if .RecorderType }}
+	{{.Field}} map[string]*{{.RecorderType}}
+{{- end }}
+{{- end }}
 }
 
 // New builds the App's HTTP graph and binds its resources to the test.
 func New(t testing.TB) *App {
 	t.Helper()
 	const appName = {{printf "%q" .App.Name}}
-{{- if .Components.DatabaseSQLite }}
-	db := database.NewIsolatedSQLiteConnections(t.TempDir(), appName)
+	const prefix = {{printf "%q" .AppEnvPrefix}}
+	a := &App{}
+	var checks []http.ReadinessCheck
+{{- if .Components.HasDatabase }}
+	resourceDB := database.NewIsolatedSQLiteConnections(t.TempDir(), appName)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if err := db.Close(ctx); err != nil {
+		if err := resourceDB.Close(ctx); err != nil {
 			t.Errorf("close test App %q database: %v", appName, err)
 		}
 	})
-	if err := migrations.ApplyApp(t.Context(), appName, db); err != nil {
+	if err := migrations.ApplyApp(t.Context(), appName, resourceDB); err != nil {
 		t.Fatalf("migrate test App %q: %v", appName, err)
 	}
 {{- end }}
+{{- range .AppResources }}
+{{- if ne .Field "DB" }}
+{{- if .RecorderType }}
+	a.{{.Field}} = make(map[string]*{{.RecorderType}})
+{{- end }}
+	resource{{.Field}}{{if .Fallible}}, err{{end}} := {{.Package}}.NewIsolatedManager({{.TestArguments $.AppPackageName}})
+{{- if .Fallible }}
+	if err != nil {
+		t.Fatalf("initialize test App %q {{.Package}}: %v", appName, err)
+	}
+{{- end }}
+{{- if .Close }}
+	t.Cleanup(func() {
+		if err := resource{{.Field}}.Close(); err != nil {
+			t.Errorf("close test App %q {{.Package}}: %v", appName, err)
+		}
+	})
+{{- end }}
+{{- end }}
+{{- if eq .Field "Queues" }}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		for _, instance := range resourceQueues.Instances() {
+			if err := instance.Queue.Shutdown(ctx); err != nil {
+				t.Errorf("close test App %q queue: %v", appName, err)
+			}
+		}
+	})
+{{- end }}
+{{- if .Ready }}
+	for _, check := range resource{{.Field}}.ReadinessChecks(){{if eq .Field "DB"}}[:1]{{end}} {
+		checks = append(checks, http.ReadinessCheck{Name: check.Name, Check: check.Check})
+	}
+{{- end }}
+{{- end }}
+	a.Resources = http.Resources{
+		Logger: logger.NewSilentLogger(),
+{{- range .AppResources }}
+		{{.Field}}: resource{{.Field}},
+{{- end }}
+	}
 	inspectManager := inspects.NewLocalManager()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -53,7 +114,7 @@ func New(t testing.TB) *App {
 		}
 	})
 	config := http.InProcessConfig{AppName: appName}
-	server, cleanup, err := wire.AssembleTestHTTP(config, inspectManager{{if .Components.DatabaseSQLite}}, db{{end}})
+	server, cleanup, err := wire.AssembleTestHTTP(config, inspectManager, a.Resources, checks)
 	if err != nil {
 		t.Fatalf("assemble test App %q: %v", appName, err)
 	}
@@ -62,5 +123,6 @@ func New(t testing.TB) *App {
 	if err != nil {
 		t.Fatalf("build HTTP handler for test App %q: %v", appName, err)
 	}
-	return &App{Client: testhttp.New(t, handler)}
+	a.Client = testhttp.New(t, handler)
+	return a
 }

@@ -282,8 +282,18 @@ func ProvisionForApp(ctx context.Context, prefix string, definitions map[string]
  return manager.Close()
 }
 
+// NewIsolatedManager provisions App definitions in memory without inspecting deployment settings.
+func NewIsolatedManager(ctx context.Context, definitions map[string]search.Definition) (*Manager, error) {
+	return openIndexes(ctx, "", definitions, true, true)
+}
+
 // openManager validates all definitions before opening independently owned backend instances.
 func openManager(ctx context.Context, prefix string, definitions map[string]search.Definition, provision bool) (*Manager, error) {
+ return openIndexes(ctx, prefix, definitions, provision, false)
+}
+
+// openIndexes keeps schema and alias validation identical across local and configured backends.
+func openIndexes(ctx context.Context, prefix string, definitions map[string]search.Definition, provision, isolated bool) (*Manager, error) {
  if err := ctx.Err(); err != nil { return nil, err }
  prefix = strings.ToUpper(strings.TrimSpace(prefix))
  names := make([]string, 0, len(definitions))
@@ -298,13 +308,22 @@ func openManager(ctx context.Context, prefix string, definitions map[string]sear
   if previous, exists := aliases[alias]; exists { return nil, fmt.Errorf("search: index names %q and %q share environment/accessor alias %q", previous, name, alias) }
   aliases[alias] = name
  }
- for _, name := range configuredSearchNames(prefix) {
-  if _, exists := aliases[name]; !exists { return nil, fmt.Errorf("search: environment index %q has no App definition", strings.ToLower(name)) }
+ if !isolated {
+  for _, name := range configuredSearchNames(prefix) {
+   if _, exists := aliases[name]; !exists { return nil, fmt.Errorf("search: environment index %q has no App definition", strings.ToLower(name)) }
+  }
  }
  manager := &Manager{indexes: make(map[string]indexResource, len(names)), aliases: aliases}
  for _, name := range names {
-  driverName := searchDriverName(prefix, name)
-  backend, err := openBackend(ctx, name, driverName, prefix)
+  driverName := "bleve"
+  var backend indexBackend
+  var err error
+  if isolated {
+    backend, err = blevesearch.Open(ctx, blevesearch.Config{Memory: true})
+  } else {
+    driverName = searchDriverName(prefix, name)
+    backend, err = openBackend(ctx, name, driverName, prefix)
+  }
   if err != nil { return nil, errors.Join(fmt.Errorf("search: open index %q: %w", name, err), manager.Close()) }
   index, err := search.NewIndex(backend, definitions[name])
   if err != nil { return nil, errors.Join(err, backend.Close(), manager.Close()) }

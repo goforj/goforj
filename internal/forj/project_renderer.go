@@ -1379,6 +1379,22 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		return err
 	}
 	fullRender := projectCapabilitiesChanged || upgradeFramework
+	// Existing Projects may predate a resource's test constructor even at the current module version.
+	if !fullRender && supportsAppTestkit(p.config, app) {
+		for _, resource := range bindingsFor(appRenderComponents(p.config, app)) {
+			if resource.Field == "DB" {
+				continue
+			}
+			hasProvider, err := p.workspace.localPackageDeclares(project.ResourcePackagePath(resource.Package), "NewIsolatedManager")
+			if err != nil {
+				return fmt.Errorf("inspect %s test providers: %w", resource.Package, err)
+			}
+			if !hasProvider {
+				fullRender = true
+				break
+			}
+		}
+	}
 	launchers := []project.App{app}
 	if fullRender {
 		launchers = p.workspace.runtimeApps(p.config, app)
@@ -1538,10 +1554,7 @@ func (p *ProjectRenderer) RemoveApp(app project.App) (removeResult makeapp.Remov
 	}
 
 	var result makeapp.RemoveResult
-	for _, path := range []string{
-		projectlayout.AppDir(".", app),
-		projectlayout.FrontendDir(".", app),
-	} {
+	for _, path := range appRemovalTrees(app) {
 		removed, err := p.workspace.removeTreeIfExists(path)
 		if err != nil {
 			return result, err
@@ -1663,8 +1676,16 @@ func (p *ProjectRenderer) appRemovalResourceSettingPredicate(app project.App, ca
 
 }
 
+// appRemovalTrees keeps dependency checks aligned with the directories removed with a named App.
+func appRemovalTrees(app project.App) []string {
+	return []string{projectlayout.AppDir(".", app), projectlayout.FrontendDir(".", app)}
+}
+
 // validateRemoveAppTransition rejects removal of the last App owning a capability whose shared generated surface cannot be reconciled safely.
 func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
+	if err := p.validateTestkitRetirement(map[string]string{app.Name: "App removal"}, appRemovalTrees(app)...); err != nil {
+		return err
+	}
 	prospective := *p.config
 	prospective.Apps = make(map[string]project.AppConfig, len(p.config.Apps))
 	for name, appConfig := range p.config.Apps {

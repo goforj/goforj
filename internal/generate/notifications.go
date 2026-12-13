@@ -147,6 +147,7 @@ import (
 {{- end }}
     "goforj.dev/env/v3"
     "goforj.dev/notification"
+    "goforj.dev/notification/notificationfake"
     "goforj.dev/notification/driver/log"
 )
 
@@ -174,6 +175,23 @@ type Manager struct {
 
 // Instance exposes a configured sender without its credentials or destination.
 type Instance struct { Name string; Sender notification.Sender; IsDefault bool }
+
+// NewIsolatedManager limits captured notifications to this App's declared senders.
+func NewIsolatedManager(prefix string, records map[string]*notificationfake.Fake) (*Manager, error) {
+	names, enabled := notificationAppResources[strings.ToUpper(strings.TrimSpace(prefix))]
+	if !enabled {
+		return nil, fmt.Errorf("notification resources are not enabled for App prefix %q", prefix)
+	}
+	records["default"] = notificationfake.New()
+	manager := &Manager{defaultSender: records["default"], senders: map[string]notification.Sender{}}
+	for _, name := range names {
+		name = strings.ToLower(name)
+		records[name] = notificationfake.New()
+		manager.senders[name] = records[name]
+		manager.names = append(manager.names, name)
+	}
+	return manager, nil
+}
 
 // NewManager initializes only the default App's declared senders without network traffic.
 func NewManager() (*Manager, error) { return NewManagerForApp("") }
