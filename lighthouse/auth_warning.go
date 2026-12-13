@@ -88,6 +88,7 @@ func agentAuthKey(r web.Context) string {
 
 // authWarningLogger lets generated Apps use their normal structured logging pipeline.
 type authWarningLogger interface {
+	// LighthouseAuthWarning coalesces reports from agents sharing the App logger.
 	LighthouseAuthWarning()
 }
 
