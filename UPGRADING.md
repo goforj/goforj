@@ -47,10 +47,28 @@ This CLI generates imports of `goforj.dev/env/v3`. Existing environment files, k
 
 Crypt v2 requires Go 1.27, which this framework already uses. Keep `APP_KEY` and `APP_PREVIOUS_KEYS` unchanged. Existing ciphertext remains readable with the same keys and encoding.
 
-1. Update any local Crypt entry in `render.module_replaces` to `goforj.dev/crypt/v2` and a v2 checkout. Run `forj render` with the matching CLI. Review `go.mod` and the generated files.
-2. In your own code and templates, import `goforj.dev/crypt/v2`. Change `crypt.Decrypt(token)` to `crypt.Decrypt[string](token)`. Use `crypt.Encrypt(settings)` and `crypt.Decrypt[map[string]string](token)` for notification settings previously encoded as a JSON object. For top-level strings and byte slices written with v1 `EncryptJSON`, use a [defined type to preserve the JSON encoding](https://github.com/goforj/crypt/blob/v2.0.0/README.md#upgrade-from-v1).
-3. Check App-owned models separately. Update encrypted hooks by hand or rerun the original command, such as `forj make:model invoices --package billing --encrypt delivery_note`. Repeat all `--encrypt` and `--compress` selections. Save custom hook logic first because the generator replaces `BeforeSave` and `AfterFind`. Compressed fields use `crypt.Decrypt[[]byte]` before decompression. If custom methods still call v1, give that import an alias and update those calls before regenerating.
-4. Run `go mod tidy` and `go test ./...` in each changed module, then `forj build` at the Project root. Check representative stored values, including records written with previous keys, and reload a newly saved record before deploying. Both module versions can coexist while you migrate.
+Check every App and custom template for `github.com/goforj/crypt` and `goforj.dev/crypt`. Include encrypted model hooks and notification repositories. If a Project has no direct callers, skip the code changes. Dependencies can still use v1.
+
+Update any local Crypt entry in `render.module_replaces` to `goforj.dev/crypt/v2` and a v2 checkout. Review the target CLI's render plan and apply the generated changes in a disposable Project copy. Check `go.mod` in each affected module.
+
+In App-owned code, import `goforj.dev/crypt/v2`. Match the read type to the original write.
+
+| Crypt v1 | Crypt v2 |
+| --- | --- |
+| `crypt.Decrypt(token)` | `crypt.Decrypt[string](token)` |
+| `crypt.EncryptJSON(prefs)` for a struct or map | `crypt.Encrypt(prefs)` |
+| `crypt.DecryptJSON(token, &prefs)` | `prefs, err := crypt.Decrypt[Preferences](token)` |
+| `crypt.NewFromEnv()` | `crypt.FromEnv()` |
+| `crypt.GenerateAppKey()` | `crypt.GenerateKey()` |
+| `crypt.NewFromKey(key)` | `crypt.New(key)` |
+
+For notification settings stored as a JSON object, replace the manual JSON conversion with `crypt.Encrypt(settings)` and `crypt.Decrypt[map[string]string](token)`. Preserve the existing handling of nil maps and blank records.
+
+For top-level strings or byte slices written with v1 `EncryptJSON`, preserve the JSON encoding with a defined type such as `type JSONString string` or `type JSONBytes []byte`. Use that type for both reads and writes. See the [Crypt migration guide](https://github.com/goforj/crypt/blob/v2.0.0/README.md#upgrade-from-v1) for examples and key file helpers.
+
+Inspect App-owned models separately. Edit customized hooks by hand. For stock hooks, repeat the original command with every `--encrypt` and `--compress` selection, for example `forj make:model invoices --package billing --encrypt delivery_note,payload --compress payload`. The generator replaces `BeforeSave` and `AfterFind`. Compressed fields use `crypt.Decrypt[[]byte]` before decompression. If custom methods still call v1, alias that import and update those calls before regenerating.
+
+Run `go mod tidy` and `go test ./...` in each changed module, then `forj build` at the Project root. Verify that representative stored values decrypt, including records written with previous keys. Save and reload a new record. Report any unverified formats without printing keys or decrypted values.
 
 ## v0.47.11
 
