@@ -61,6 +61,11 @@ func (preparation *devDatabasePreparation) prepare(stdout, stderr io.Writer, ser
 		if len(names) == 0 {
 			continue
 		}
+		if preparation.initial != nil {
+			if err := preparation.initial.services.waitForDatabase(preparation.ctx, driver); err != nil {
+				return err
+			}
+		}
 		result, err := prepareDevDatabase(preparation.ctx, driver, names, preparation.run)
 		if err != nil {
 			return err

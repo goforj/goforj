@@ -110,7 +110,7 @@ func runDevEnvironmentPreTask(t *testing.T, logPath string) error {
 	var output *devTaskOutputTail
 	result, err := runDevEnvironmentFixtureTask(t, runtime.GOOS, func() (execx.Result, error) {
 		output = newDevTaskOutputTail(40)
-		result, _, err := runDevTask(task, stdin, output, true)
+		result, _, err := runDevTask(task, stdin, output, newDevCommandBlock(task), nil)
 		return result, err
 	})
 	if err != nil {
