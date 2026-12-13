@@ -247,12 +247,14 @@ func editImport(lines []string, path, alias string, remove bool) []string {
 }
 
 // insertIntoCallBlock uses Go positions so nested calls and comments cannot move a provider into the wrong set.
-func insertIntoCallBlock(lines []string, startMarker string, insert string) []string {
+func insertIntoCallBlock(path string, lines []string, startMarker, insert string) ([]string, error) {
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "", strings.Join(lines, "\n"), parser.SkipObjectResolution)
+	src := strings.Join(lines, "\n")
+	file, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 	if err != nil {
-		return lines
+		return nil, err
 	}
+	want := strings.TrimSuffix(strings.TrimSpace(insert), ",")
 	for node := range ast.Preorder(file) {
 		call, ok := node.(*ast.CallExpr)
 		if !ok {
@@ -264,9 +266,17 @@ func insertIntoCallBlock(lines []string, startMarker string, insert string) []st
 		if strings.TrimSpace(before) != startMarker {
 			continue
 		}
-		return insertArgument(lines, open, close, insert)
+		for _, arg := range call.Args {
+			if src[fset.PositionFor(arg.Pos(), false).Offset:fset.PositionFor(arg.End(), false).Offset] == want {
+				return lines, nil
+			}
+		}
+		if updated := insertArgument(lines, open, close, insert); len(updated) > len(lines) {
+			return updated, nil
+		}
+		break
 	}
-	return lines
+	return nil, fmt.Errorf("cannot register %s in %s, check %s", want, path, startMarker)
 }
 
 // insertAfterMarkerIfMissing keeps repeated registration edits idempotent.

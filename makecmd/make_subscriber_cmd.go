@@ -203,7 +203,10 @@ func (c *SubscriberCmd) injectIntoWireFile(plan *makerPlan, target subscriberTar
 	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
 	lines = insertImportIfMissing(lines, "fmt", "")
 	lines = insertImportIfMissing(lines, "context", "")
-	lines = insertIntoCallBlock(lines, "var appSubscriberSet = wire.NewSet(", constructorLine)
+	lines, err = insertIntoCallBlock(injectPath, lines, "var appSubscriberSet = wire.NewSet(", constructorLine)
+	if err != nil {
+		return err
+	}
 	if !containsLine(lines, paramLine) {
 		lines = insertIntoFuncParams(lines, "ProvideEventSubscribers", paramLine)
 	}
@@ -211,7 +214,7 @@ func (c *SubscriberCmd) injectIntoWireFile(plan *makerPlan, target subscriberTar
 		lines = subscriberInsertBeforeReturn(lines, subscriptionLines)
 	}
 
-	if err := plan.goLines(injectPath, lines, constructorLine, paramLine, handlerLine, subscriptionLines[0]); err != nil {
+	if err := plan.goLines(injectPath, lines, paramLine, handlerLine, subscriptionLines[0]); err != nil {
 		return fmt.Errorf("writing inject_subscribers_app.go: %w", err)
 	}
 

@@ -2,7 +2,6 @@ package makecmd
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -73,12 +72,16 @@ func (c *QueueCmd) Run() error {
 		if err != nil {
 			return err
 		}
-		changes, _, _, err := planEnvSection(maker.Env.File, maker.Env.Section, maker.Env.InsertAfter, maker.BuildWrites(values))
+		_, changes, err := planEnvSection(maker.Env.File, maker.Env.Section, maker.Env.InsertAfter, maker.BuildWrites(values))
 		if err != nil {
 			return err
 		}
 		// Never print the surrounding environment or previous values, even for a diff.
 		console.Println(console.RenderSection("Preview · Queue · " + values["name"]))
+		if allEnvChangesSkipped(changes) {
+			console.Println("  Already current · No files written")
+			return nil
+		}
 		console.Printf("  %s\n", maker.Env.File)
 		for _, change := range changes {
 			if change.Status == envChangeSkipped {
@@ -112,21 +115,20 @@ func (c *QueueCmd) remove() error {
 	}
 
 	envFile := c.envFile()
-	data, err := os.ReadFile(envFile)
+	before, err := inspectFile(envFile)
 	if err != nil {
-		if os.IsNotExist(err) {
-			console.Infof("No env file found: %s", envFile)
-			return nil
-		}
 		return err
 	}
-
+	if !before.exists {
+		console.Infof("No env file found: %s", envFile)
+		return nil
+	}
 	resourceKey := queueResourceEnvKey(c.Name)
 	keys := []string{
 		fmt.Sprintf("QUEUE_%s_NAME", resourceKey),
 		fmt.Sprintf("QUEUE_%s_WORKERS", resourceKey),
 	}
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(string(before.data), "\n")
 	updated := make([]string, 0, len(lines))
 	removed := false
 	for _, line := range lines {
@@ -153,7 +155,9 @@ func (c *QueueCmd) remove() error {
 		console.Infof("Would remove queue %s env keys from %s", c.Name, envFile)
 		return nil
 	}
-	if err := os.WriteFile(envFile, []byte(strings.Join(updated, "\n")), 0644); err != nil {
+	after := before
+	after.data = []byte(strings.Join(updated, "\n"))
+	if err := replaceState(envFile, before, after); err != nil {
 		return err
 	}
 	printQueueResult("Removed", c.Name, envFile, nil)

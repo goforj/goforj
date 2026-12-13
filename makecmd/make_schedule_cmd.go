@@ -199,15 +199,21 @@ func (c *ScheduleCmd) injectIntoWireFile(plan *makerPlan, structName string) err
 
 	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(pkgName, pkgRef))
 
-	lines = insertIntoCallBlock(lines, "var appScheduleSet = wire.NewSet(", constructorLine)
+	lines, err = insertIntoCallBlock(injectPath, lines, "var appScheduleSet = wire.NewSet(", constructorLine)
+	if err != nil {
+		return err
+	}
 	if !scheduleContainsFuncParam(lines, "ProvideAppSchedules", paramName, typeRef) {
 		lines = insertIntoFuncParams(lines, "ProvideAppSchedules", paramLine)
 	}
-	lines = insertIntoCallBlock(lines, "return schedules.NewAppSchedules(", scheduleLine)
+	lines, err = insertIntoCallBlock(injectPath, lines, "return schedules.NewAppSchedules(", scheduleLine)
+	if err != nil {
+		return err
+	}
 	if !scheduleContainsFuncParam(lines, "ProvideAppSchedules", paramName, typeRef) {
 		return fmt.Errorf("cannot register %s in %s", paramName, injectPath)
 	}
-	return plan.goLines(injectPath, lines, constructorLine, scheduleLine)
+	return plan.goLines(injectPath, lines)
 }
 
 // removeFromWireFile unregisters the constructor from the owning App's provider set.

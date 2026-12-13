@@ -33,25 +33,30 @@ const (
 
 // ApplyEnvSectionWrites upserts env writes into a named section while preserving surrounding lines.
 func ApplyEnvSectionWrites(path, sectionHeader, insertAfter string, writes []EnvWrite) ([]EnvChange, error) {
-	changes, lines, trailing, err := planEnvSection(path, sectionHeader, insertAfter, writes)
+	edit, changes, err := planEnvSection(path, sectionHeader, insertAfter, writes)
 	if err != nil {
 		return nil, err
 	}
-	if err := writeEnvFile(path, lines, trailing); err != nil {
+	if allEnvChangesSkipped(changes) {
+		return changes, nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return nil, err
+	}
+	if err := replaceState(path, edit.before, edit.after); err != nil {
 		return nil, err
 	}
 	return changes, nil
 }
 
 // planEnvSection keeps previews and writes on the same key resolution path.
-func planEnvSection(path, sectionHeader, insertAfter string, writes []EnvWrite) ([]EnvChange, []string, bool, error) {
-	content, err := os.ReadFile(path)
-	if err != nil && !os.IsNotExist(err) {
-		return nil, nil, false, fmt.Errorf("read %s: %w", path, err)
+func planEnvSection(path, sectionHeader, insertAfter string, writes []EnvWrite) (makerEdit, []EnvChange, error) {
+	before, err := inspectFile(path)
+	if err != nil {
+		return makerEdit{}, nil, err
 	}
-
-	lines, trailingNewline := splitEnvContent(string(content), os.IsNotExist(err))
-	sectionStart, sectionEnd := findEnvSection(lines, sectionHeader)
+	lines, trailingNewline := splitEnvContent(string(before.data), !before.exists)
+	sectionStart, sectionEnd := findEnvSection(lines, sectionHeader, insertAfter)
 	if sectionStart == -1 {
 		if len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) != "" {
 			lines = append(lines, "")
@@ -72,7 +77,18 @@ func planEnvSection(path, sectionHeader, insertAfter string, writes []EnvWrite) 
 		changes = append(changes, change)
 	}
 
-	return changes, lines, trailingNewline, nil
+	if allEnvChangesSkipped(changes) {
+		return makerEdit{}, changes, nil
+	}
+	content := strings.Join(lines, "\n")
+	if trailingNewline {
+		content += "\n"
+	}
+	after := fileState{data: []byte(content), exists: true, mode: 0600}
+	if before.exists {
+		after.mode = before.mode
+	}
+	return makerEdit{path, before, after}, changes, nil
 }
 
 // splitEnvContent splits env content into logical lines and tracks EOF newline behavior.
@@ -91,20 +107,21 @@ func splitEnvContent(content string, missing bool) ([]string, bool) {
 }
 
 // findEnvSection returns the line range for a comment-headed env section.
-func findEnvSection(lines []string, sectionHeader string) (int, int) {
+func findEnvSection(lines []string, sectionHeader, anchor string) (int, int) {
 	for i, line := range lines {
 		if strings.TrimSpace(line) != strings.TrimSpace(sectionHeader) {
 			continue
 		}
-		return i, findEnvSectionEnd(lines, i)
+		return i, findEnvSectionEnd(lines, i, anchor)
 	}
 	return -1, -1
 }
 
 // findEnvSectionEnd finds the next section header after start.
-func findEnvSectionEnd(lines []string, start int) int {
+func findEnvSectionEnd(lines []string, start int, anchor string) int {
 	for i := start + 1; i < len(lines); i++ {
-		if isEnvSectionHeader(lines, i) {
+		// An anchor directly above a newly inserted key looks like a section header.
+		if strings.TrimSpace(lines[i]) != strings.TrimSpace(anchor) && isEnvSectionHeader(lines, i) {
 			return i
 		}
 	}
@@ -273,35 +290,4 @@ func commentedEnvKey(line string) string {
 // envAssignment formats one env assignment.
 func envAssignment(write EnvWrite) string {
 	return fmt.Sprintf("%s=%s", strings.TrimSpace(write.Key), strings.TrimSpace(write.Value))
-}
-
-// writeEnvFile writes env content using a temporary file and rename.
-func writeEnvFile(path string, lines []string, trailingNewline bool) error {
-	content := strings.Join(lines, "\n")
-	if trailingNewline {
-		content += "\n"
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0755); err != nil && dir != "." {
-		return fmt.Errorf("create %s: %w", dir, err)
-	}
-	temp, err := os.CreateTemp(dir, ".env-write-*")
-	if err != nil {
-		return fmt.Errorf("create temp env file: %w", err)
-	}
-	tempPath := temp.Name()
-	if _, err := temp.WriteString(content); err != nil {
-		_ = temp.Close()
-		_ = os.Remove(tempPath)
-		return fmt.Errorf("write temp env file: %w", err)
-	}
-	if err := temp.Close(); err != nil {
-		_ = os.Remove(tempPath)
-		return fmt.Errorf("close temp env file: %w", err)
-	}
-	if err := os.Rename(tempPath, path); err != nil {
-		_ = os.Remove(tempPath)
-		return fmt.Errorf("replace %s: %w", path, err)
-	}
-	return nil
 }

@@ -58,7 +58,11 @@ func TestInsertIntoCallBlockExpandsSingleLineCalls(t *testing.T) {
 		"",
 		"var appCommandSet = wire.NewSet()",
 	}
-	got := strings.Join(insertIntoCallBlock(lines, "var appCommandSet = wire.NewSet(", "\treports.NewSyncCmd,"), "\n")
+	updated, err := insertIntoCallBlock("inject.go", lines, "var appCommandSet = wire.NewSet(", "\treports.NewSyncCmd,")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(updated, "\n")
 	for _, want := range []string{
 		"var appCommandSet = wire.NewSet(",
 		"\treports.NewSyncCmd,",
@@ -82,11 +86,30 @@ import (
 var appCommandSet = wire.NewSet(wire.Value(")"), existing) // Keep this set.
 `, "\n")
 	lines = insertImportIfMissing(lines, "example.com/blog/reports", "")
-	lines = insertIntoCallBlock(lines, "var appCommandSet = wire.NewSet(", "\treports.NewSyncCmd,")
+	lines, err := insertIntoCallBlock("inject.go", lines, "var appCommandSet = wire.NewSet(", "\treports.NewSyncCmd,")
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := strings.Join(lines, "\n")
 	for _, want := range []string{"// Keep the framework import.", "// var appCommandSet = wire.NewSet()", `wire.Value(")"), existing,`, "reports.NewSyncCmd,", ") // Keep this set."} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("lost %q in %s", want, got)
 		}
+	}
+}
+
+// TestProviderReplay checks the intended set even when the same constructor appears elsewhere.
+func TestProviderReplay(t *testing.T) {
+	const marker = "var appCommandSet = wire.NewSet("
+	for _, args := range []string{"reports.NewSyncCmd)", "\n reports.NewSyncCmd, // Custom command.\n)"} {
+		src := "package wire\n" + marker + args
+		got, err := insertIntoCallBlock("inject.go", strings.Split(src, "\n"), marker, "reports.NewSyncCmd,")
+		if err != nil || strings.Join(got, "\n") != src {
+			t.Fatalf("replay changed registration: %v, %v", got, err)
+		}
+	}
+	other := []string{"package wire", "var other = wire.NewSet(", "reports.NewSyncCmd,", ")"}
+	if _, err := insertIntoCallBlock("inject.go", other, marker, "reports.NewSyncCmd,"); err == nil {
+		t.Fatal("accepted registration in a different set")
 	}
 }

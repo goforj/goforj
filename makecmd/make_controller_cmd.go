@@ -230,9 +230,12 @@ func (c *ControllerCmd) injectIntoInjectHttp(plan *makerPlan, outputDir string) 
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
 
 	lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
-	lines = insertIntoCallBlock(lines, "var appHttpControllerSet = wire.NewSet(", constructorLine)
+	lines, err = insertIntoCallBlock(injectPath, lines, "var appHttpControllerSet = wire.NewSet(", constructorLine)
+	if err != nil {
+		return "", err
+	}
 
-	if err := plan.goLines(injectPath, lines, constructorLine); err != nil {
+	if err := plan.goLines(injectPath, lines); err != nil {
 		return "", err
 	}
 	return injectPath, nil

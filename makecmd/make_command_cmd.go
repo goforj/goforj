@@ -235,8 +235,11 @@ func (c *CommandCmd) injectIntoWireFile(plan *makerPlan, target commandTarget) e
 	if !isRootCommandOutputDir(target.outputDir) {
 		lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
 	}
-	lines = insertIntoCallBlock(lines, commandWireSetDeclaration(injectPath), "\t"+constructor+",")
-	return plan.goLines(injectPath, lines, constructor+",")
+	lines, err = insertIntoCallBlock(injectPath, lines, commandWireSetDeclaration(injectPath), "\t"+constructor+",")
+	if err != nil {
+		return err
+	}
+	return plan.goLines(injectPath, lines)
 }
 
 // removeFromWireFile unregisters the constructor from the owning App's provider set.
