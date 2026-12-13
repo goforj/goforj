@@ -35,6 +35,18 @@ New jobs use the action name for the payload and the `Job` suffix for the defini
 
 Existing `Dispatch`, `HandleTask`, and `queue.Message` handlers continue to work. Keep their registrations when adding new jobs. To migrate one job, keep its job name, JSON field tags, and delivery options. Use the same `queue.Define[Payload]` value for `Enqueue` and `Register`, then run `forj build` and test delivery of a previously queued payload. Keep raw message handlers for non-JSON payloads or access to delivery metadata.
 
+### Use Cache v0.8.0, Feature v0.3.0 and Search v0.3.0
+
+Run `forj render` with the upgraded CLI from the Project root. Review `go.mod` for the components you use. Keep Cache drivers on v0.8.0 and the Bleve driver on v0.3.0 alongside their root modules. If you use local replacements, update those checkouts too. Run `go mod tidy` and `go test ./...` in each affected module, then `forj build` for the default App and `forj <app> build` for each named App.
+
+Existing calls still work. These library updates require no environment changes, cache flush, flag file edits or index rebuild. The following changes are optional.
+
+- In isolated tests, replace `cache.NewCache(cache.NewMemoryStore(ctx))` with `cache.NewMemory()`. Keep the configured manager in application services.
+- For fixed flag definitions, use `feature.NewMemory(ctx, flags)`. Keep the generated evaluator for file refresh and named resources.
+- For a blog with a `posts` index, wrap the existing handle with `posts := search.Typed[Post](manager.Posts())`. Call `posts.UpsertAndWait(ctx, id, post)` when the next query must see the write. Keep separate receipts for asynchronous work. The manager still closes the index.
+
+See the generated guides under `internal/resources/caches`, `internal/resources/features` and `internal/resources/searches` for examples.
+
 ### Read settings with Env v3
 
 This CLI generates imports of `goforj.dev/env/v3`. Existing environment files, key names, and loading order stay the same.

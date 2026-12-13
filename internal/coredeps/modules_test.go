@@ -71,6 +71,11 @@ func TestSyncCoreLibrariesGatesCacheModules(t *testing.T) {
 	assertModulesGated(t, project.Components{}, project.Components{Cache: true}, cacheRendererSyncModules)
 }
 
+// TestSyncCoreLibrariesGatesSearchModules keeps Bleve optional alongside Search.
+func TestSyncCoreLibrariesGatesSearchModules(t *testing.T) {
+	assertModulesGated(t, project.Components{}, project.Components{Search: true}, []string{"goforj.dev/search", "goforj.dev/search/driver/blevesearch"})
+}
+
 // TestSyncCoreLibrariesGatesSchedulerModules verifies Scheduler projects pin the Cache API used for distributed locks.
 func TestSyncCoreLibrariesGatesSchedulerModules(t *testing.T) {
 	assertModulesGated(t, project.Components{}, project.Components{Scheduler: true}, schedulerRendererSyncModules)
@@ -122,17 +127,19 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		version string
 	}{
 		{module: "goforj.dev/metrics", version: "v0.3.0"},
-		{module: "goforj.dev/cache", version: "v0.7.0"},
-		{module: "goforj.dev/cache/cachecore", version: "v0.7.0"},
-		{module: "goforj.dev/cache/cachetest", version: "v0.7.0"},
-		{module: "goforj.dev/cache/driver/dynamocache", version: "v0.7.0"},
-		{module: "goforj.dev/cache/driver/memcachedcache", version: "v0.7.0"},
-		{module: "goforj.dev/cache/driver/mysqlcache", version: "v0.7.0"},
-		{module: "goforj.dev/cache/driver/natscache", version: "v0.7.0"},
-		{module: "goforj.dev/cache/driver/postgrescache", version: "v0.7.0"},
-		{module: "goforj.dev/cache/driver/rediscache", version: "v0.7.0"},
-		{module: "goforj.dev/cache/driver/sqlcore", version: "v0.7.0"},
-		{module: "goforj.dev/cache/driver/sqlitecache", version: "v0.7.0"},
+		{module: "goforj.dev/search", version: "v0.3.0"},
+		{module: "goforj.dev/search/driver/blevesearch", version: "v0.3.0"},
+		{module: "goforj.dev/cache", version: "v0.8.0"},
+		{module: "goforj.dev/cache/cachecore", version: "v0.8.0"},
+		{module: "goforj.dev/cache/cachetest", version: "v0.8.0"},
+		{module: "goforj.dev/cache/driver/dynamocache", version: "v0.8.0"},
+		{module: "goforj.dev/cache/driver/memcachedcache", version: "v0.8.0"},
+		{module: "goforj.dev/cache/driver/mysqlcache", version: "v0.8.0"},
+		{module: "goforj.dev/cache/driver/natscache", version: "v0.8.0"},
+		{module: "goforj.dev/cache/driver/postgrescache", version: "v0.8.0"},
+		{module: "goforj.dev/cache/driver/rediscache", version: "v0.8.0"},
+		{module: "goforj.dev/cache/driver/sqlcore", version: "v0.8.0"},
+		{module: "goforj.dev/cache/driver/sqlitecache", version: "v0.8.0"},
 		{module: "goforj.dev/console", version: "v0.5.0"},
 		{module: "goforj.dev/mail", version: "v0.4.0"},
 		{module: "goforj.dev/mail/mailses", version: "v0.4.0"},

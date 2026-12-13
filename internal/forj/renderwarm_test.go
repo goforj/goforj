@@ -40,9 +40,18 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 	if !strings.Contains(goMod, "goforj.dev/godump v1.11.0") {
 		t.Fatalf("renderwarm should pin the host-validated godump release:\n%s", goMod)
 	}
-	const redisCacheModule = "goforj.dev/cache/driver/rediscache"
-	if !strings.Contains(goMod, redisCacheModule+" "+coredeps.MustVersionFor(redisCacheModule)) {
-		t.Fatalf("renderwarm should pin the current Redis cache driver release:\n%s", goMod)
+	for _, module := range []string{
+		"goforj.dev/cache",
+		"goforj.dev/cache/cachecore",
+		"goforj.dev/cache/driver/rediscache",
+		"goforj.dev/feature",
+		"goforj.dev/search",
+		"goforj.dev/search/driver/blevesearch",
+	} {
+		pin := module + " " + coredeps.MustVersionFor(module)
+		if !strings.Contains(goMod, pin+"\n") {
+			t.Errorf("renderwarm is missing %s", pin)
+		}
 	}
 	for _, want := range []string{
 		"goforj.dev/console v0.5.0",
