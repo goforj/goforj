@@ -11,7 +11,6 @@ require (
 	github.com/a-h/templ v0.3.1020
 	github.com/alecthomas/kong v1.16.0
 	github.com/fsnotify/fsnotify v1.10.1
-	github.com/glebarez/sqlite v1.11.0
 	github.com/go-co-op/gocron/v2 v2.23.2
 	github.com/goforj/null/v6 v6.0.2
 	github.com/goforj/wire v1.4.0
@@ -51,6 +50,7 @@ require (
 	goforj.dev/scheduler/v2 v2.4.1
 	goforj.dev/search v0.3.0
 	goforj.dev/search/driver/blevesearch v0.3.0
+	goforj.dev/sqlite v1.0.0
 	goforj.dev/storage v0.20.0
 	goforj.dev/str/v3 v3.1.0
 	goforj.dev/validation v0.5.0
@@ -121,7 +121,6 @@ require (
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/felixge/httpsnoop v1.1.0 // indirect
 	github.com/getkin/kin-openapi v0.153.0 // indirect
-	github.com/glebarez/go-sqlite v1.23.0 // indirect
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect

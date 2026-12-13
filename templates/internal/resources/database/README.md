@@ -43,7 +43,9 @@ DB_ANALYTICS_MAX_OPEN_CONNECTIONS=20
 DB_ANALYTICS_CONN_MAX_LIFETIME_MINUTES=5
 ```
 
-SQLite uses a file path or DSN:
+SQLite uses `goforj.dev/sqlite/gorm` and accepts a file path or DSN. Framework driver names remain `sqlite` and `sqlite3`. Direct `database/sql` callers use the `goforj.dev/sqlite` package and `sqlite.DriverName`.
+
+Configure the database path:
 
 ```
 DB_SUPPORTED_DRIVERS=sqlite

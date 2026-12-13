@@ -13,8 +13,6 @@ require (
 	github.com/ebitengine/purego v0.11.3
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/getkin/kin-openapi v0.153.0
-	github.com/glebarez/go-sqlite v1.23.0
-	github.com/glebarez/sqlite v1.11.0
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/goforj/execx v1.2.2
@@ -43,6 +41,7 @@ require (
 	goforj.dev/httpclient v0.4.0
 	goforj.dev/queue v0.7.0
 	goforj.dev/scheduler/v2 v2.4.1
+	goforj.dev/sqlite v1.0.0
 	goforj.dev/storage v0.20.0
 	goforj.dev/storage/driver/localstorage v0.20.0
 	goforj.dev/storage/driver/s3storage v0.20.1

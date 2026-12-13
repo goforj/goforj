@@ -13,7 +13,7 @@ import (
 
 	"goforj.dev/str/v3"
 
-	_ "github.com/glebarez/go-sqlite"
+	"goforj.dev/sqlite"
 )
 
 // Connection describes the safe connection metadata required by a backup strategy.
@@ -96,7 +96,7 @@ func (s sqliteStrategy) Backup(ctx context.Context, conn Connection, artifact st
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	db, err := sql.Open("sqlite", database)
+	db, err := sql.Open(sqlite.DriverName, database)
 	if err != nil {
 		return fmt.Errorf("open SQLite database: %w", err)
 	}
@@ -139,7 +139,7 @@ func (s sqliteStrategy) Restore(ctx context.Context, conn Connection, artifact s
 	}
 	defer os.Remove(tempPath)
 	_ = os.Remove(tempPath)
-	source, err := sql.Open("sqlite", artifact)
+	source, err := sql.Open(sqlite.DriverName, artifact)
 	if err != nil {
 		return fmt.Errorf("open SQLite backup: %w", err)
 	}

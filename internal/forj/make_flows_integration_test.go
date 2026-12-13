@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
+	"goforj.dev/sqlite/gorm"
 	"goforj.dev/templates"
 	"gorm.io/gorm"
 )

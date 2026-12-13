@@ -273,7 +273,7 @@ done < "$go_files_file"
     ' "$path"
   done < "$go_files_file" | grep -v '/internal/'
   # The database generator selects the SQLite driver outside the embedded templates.
-  echo "github.com/glebarez/sqlite"
+  echo "goforj.dev/sqlite/gorm"
   # Feature managers are generated from Go source templates outside the .tmpl inventory.
   echo "goforj.dev/feature"
   echo "github.com/fsnotify/fsnotify"

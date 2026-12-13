@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"goforj.dev/sqlite"
 )
 
 // TestSelectedBackupSetRoundTrip proves multiple named databases and storage can be captured without including unselected resources.
@@ -24,7 +26,7 @@ printf '%s\n' '{"version":1,"app":"app","resources":[{"id":"db.default","kind":"
 	}
 	for _, name := range []string{"default", "reporting"} {
 		file := filepath.Join(root, name+".sqlite")
-		db, err := sql.Open("sqlite", file)
+		db, err := sql.Open(sqlite.DriverName, file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,7 +74,7 @@ printf '%s\n' '{"version":1,"app":"app","resources":[{"id":"db.default","kind":"
 	if err = service.Restore(context.Background(), backup.Directory, "", "restore-production"); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", targetDB)
+	db, err := sql.Open(sqlite.DriverName, targetDB)
 	if err != nil {
 		t.Fatal(err)
 	}

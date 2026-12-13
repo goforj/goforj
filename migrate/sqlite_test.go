@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/glebarez/sqlite"
 	"goforj.dev/schema"
+	"goforj.dev/sqlite/gorm"
 	"gorm.io/gorm"
 )
 

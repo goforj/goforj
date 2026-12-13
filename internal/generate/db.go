@@ -270,7 +270,7 @@ func recordDBDriver(drivers map[string]dbDriverSpec, driver string) bool {
 	case "sqlite", "sqlite3":
 		drivers["sqlite"] = dbDriverSpec{
 			Alias:       "sqlite",
-			ImportPath:  "github.com/glebarez/sqlite",
+			ImportPath:  "goforj.dev/sqlite/gorm",
 			SwitchCases: []string{"sqlite", "sqlite3"},
 			Constructor: "sqlite.Open(dsn)",
 			PrepareDSN:  true,
