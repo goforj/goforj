@@ -3451,9 +3451,9 @@ func (p *ProjectRenderer) scaffoldDemoFrontend() error {
 	return nil
 }
 
-// scaffoldDefaultStarterKit centralizes scaffold default starter kit behavior so callers follow the same contract.
+// scaffoldDefaultStarterKit seeds app-owned templ views and frontend sources only once.
 func (p *ProjectRenderer) scaffoldDefaultStarterKit() error {
-	if p.config.Render.Example == "gopher_eats" {
+	if p.config.Render.Example == "gopher_eats" || project.NormalizeStarterKit(p.config.Render.StarterKit) == project.StarterKitTemplHTMX {
 		return p.scaffoldAppStarterKit(project.DefaultApp())
 	}
 	return p.scaffoldStarterKitForApp(project.DefaultApp(), p.config.Render.StarterKit, true)
@@ -4581,6 +4581,9 @@ func runningInsideDevCommand() bool {
 // frontendSteps keeps manual setup and sign-in guidance consistent with the actual generated assets.
 func (p *ProjectRenderer) frontendSteps() []string {
 	var steps []string
+	if appRenderStarterKit(p.config, project.DefaultApp()) == project.StarterKitTemplHTMX {
+		steps = append(steps, "Edit the dashboard in "+renderCommand("internal/starterui/dashboard.templ"))
+	}
 	if manifest, err := os.Stat(filepath.Join(p.workspace.root, newFrontendAsset().Root, "package.json")); p.config.Render.Components.WebUI && err == nil && manifest.Mode().IsRegular() && !newFrontendInstalled(p.workspace.root) {
 		cmd := "cd " + filepath.ToSlash(projectlayout.FrontendDir(".", project.DefaultApp())) + " && " + generatedFrontendNPMInstallCommand
 		steps = append(steps, fmt.Sprintf("Install frontend deps if you plan to edit the UI: %s", renderCommand(cmd)))

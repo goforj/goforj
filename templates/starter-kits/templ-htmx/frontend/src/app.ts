@@ -1,6 +1,7 @@
 import "htmx.org"
 import "basecoat-css/all"
 import "./style.css"
+import "./shell.css"
 
 type Controller = (root: HTMLElement) => void
 type ThemePreference = "light" | "dark" | "system"
@@ -43,12 +44,19 @@ function systemPrefersDark() {
   return window.matchMedia("(prefers-color-scheme: dark)").matches
 }
 
+let sessionTheme: ThemePreference = "system"
+
 function themePreference(): ThemePreference {
-  const stored = localStorage.getItem(themeStorageKey)
+  let stored: string | null
+  try {
+    stored = localStorage.getItem(themeStorageKey)
+  } catch {
+    return sessionTheme
+  }
   if (stored === "light" || stored === "dark" || stored === "system") {
     return stored
   }
-  return "system"
+  return sessionTheme
 }
 
 function resolveTheme(preference: ThemePreference) {
@@ -69,7 +77,12 @@ function applyTheme(preference: ThemePreference = themePreference()) {
 }
 
 function setThemePreference(preference: ThemePreference) {
-  localStorage.setItem(themeStorageKey, preference)
+  sessionTheme = preference
+  try {
+    localStorage.setItem(themeStorageKey, preference)
+  } catch {
+    // The theme still applies when browser storage is blocked.
+  }
   applyTheme(preference)
 }
 

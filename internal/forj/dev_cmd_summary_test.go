@@ -120,7 +120,19 @@ func TestAbsolutizeLighthouseURL(t *testing.T) {
 	}
 }
 
+// TestResolveAPIURL checks the startup link against generated listener defaults.
 func TestResolveAPIURL(t *testing.T) {
+	for _, tc := range []struct{ port, apiPort, want string }{
+		{"39472", "3100", "http://localhost:39472"},
+		{"", " 3100 ", "http://localhost:3100"},
+		{"bad", "", ""},
+		{"0", "", ""},
+		{"", "65536", ""},
+	} {
+		if got := resolveAPIURL(map[string]string{"PORT": tc.port, "API_HTTP_PORT": tc.apiPort}); got != tc.want {
+			t.Errorf("PORT=%q API_HTTP_PORT=%q got %q, want %q", tc.port, tc.apiPort, got, tc.want)
+		}
+	}
 	if got := resolveAPIURL(map[string]string{"APP_URL": "http://127.0.0.1:8080"}); got != "http://127.0.0.1:8080" {
 		t.Fatalf("resolveAPIURL(APP_URL) = %q", got)
 	}

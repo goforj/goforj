@@ -34,6 +34,16 @@ import (
 {{- end }}
 )
 
+// TestUserInitials keeps the avatar readable for non-ASCII display names.
+func TestUserInitials(t *testing.T) {
+	for name, want := range map[string]string{"Éva Ruiz": "ÉR", "李明": "李明", "林": "林", "": "GF"} {
+		if got := userInitials(name); got != want {
+			t.Errorf("initials for %q = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// TestStarterUILoginPageRenders checks the sign-in view without opening a session.
 func TestStarterUILoginPageRenders(t *testing.T) {
 	controller := NewController(
 {{- if and .Components.Auth .Components.HasDatabase }}
@@ -56,6 +66,62 @@ func TestStarterUILoginPageRenders(t *testing.T) {
 }
 
 {{- if .ComponentLibrary }}
+// TestDashboardSearch verifies progressive enhancement and history navigation.
+func TestDashboardSearch(t *testing.T) {
+{{- if and .Components.Auth .Components.HasDatabase }}
+	fixture := newStarterUITestAuthFixture(t)
+	controller := NewController(fixture.Service)
+	cookies := starterUITestLogin(t, fixture, controller).Result().Cookies()
+{{- else }}
+	controller := NewController()
+{{- end }}
+	for _, tc := range []struct {
+		name, query, target, want string
+		htmx, history, fragment bool
+	}{
+		{"first visit", "", "", "First post", false, false, false},
+		{"plain form", "River", "", "A walk by the river", false, false, false},
+		{"live search", "River", "post-list", "A walk by the river", true, false, true},
+		{"no matches", "absent", "post-list", "No matching posts", true, false, true},
+		{"navigation", "River", "", "A walk by the river", true, false, false},
+		{"history", "River", "post-list", "A walk by the river", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/?q="+tc.query, nil)
+{{- if and .Components.Auth .Components.HasDatabase }}
+			for _, cookie := range cookies {
+				req.AddCookie(cookie)
+			}
+{{- end }}
+			if tc.htmx {
+				req.Header.Set("HX-Request", "true")
+				req.Header.Set("HX-Target", tc.target)
+			}
+			if tc.history {
+				req.Header.Set("HX-History-Restore-Request", "true")
+			}
+			rec := httptest.NewRecorder()
+			if err := controller.Dashboard(webtest.NewContext(req, rec, "/", nil)); err != nil {
+				t.Fatal(err)
+			}
+			body := rec.Body.String()
+			if rec.Code != http.StatusOK || !strings.Contains(body, tc.want) {
+				t.Fatalf("expected status 200 and %q, got status %d", tc.want, rec.Code)
+			}
+			if strings.Contains(body, "@icon") {
+				t.Fatal("templ rendered an icon call as text")
+			}
+			if strings.Contains(body, `id="post-list"`) == tc.fragment {
+				t.Fatal("unexpected search wrapper in response")
+			}
+			if tc.query != "" && strings.Contains(body, "First post") {
+				t.Fatal("unmatched post in search results")
+			}
+		})
+	}
+}
+
+// TestStarterUIDataPageIncludesLocalTableController checks the data example's browser hooks.
 func TestStarterUIDataPageIncludesLocalTableController(t *testing.T) {
 {{- if and .Components.Auth .Components.HasDatabase }}
 	fixture := newStarterUITestAuthFixture(t)

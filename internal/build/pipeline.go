@@ -169,6 +169,9 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 		steps = append(steps, Step{Name: "generate", Run: p.generateProjectFiles})
 		if buildUsesTemplHTMX(absRoot) {
 			steps = append(steps, Step{Name: "templ", Run: p.runTemplGenerate})
+			if opts.PreparationOnly {
+				steps = append(steps, Step{Name: "templ assets", Run: p.prepareTemplAssets})
+			}
 		}
 		if !opts.PreparationOnly {
 			var assetErr error
@@ -398,7 +401,11 @@ func buildUsesTemplHTMX(root string) bool {
 	if err != nil {
 		return false
 	}
-	app := ActiveApp()
+	return usesTemplHTMX(cfg, ActiveApp())
+}
+
+// usesTemplHTMX keeps template generation and Tailwind dependencies on the same App selection.
+func usesTemplHTMX(cfg *project.Config, app project.App) bool {
 	starterKit := cfg.Render.StarterKit
 	if app.Name != project.DefaultAppName {
 		if appConfig, ok := cfg.Apps[app.Name]; ok {

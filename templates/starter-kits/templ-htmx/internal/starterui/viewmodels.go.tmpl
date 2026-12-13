@@ -12,7 +12,36 @@ import (
 type PageData struct {
 	Title string
 	User  UserData
+{{- if .ComponentLibrary }}
+	Query string
+	Posts []post
+{{- end }}
 }
+
+{{- if .ComponentLibrary }}
+// post holds the sample content so the starter works without a database.
+type post struct {
+	Title string
+	Body  string
+}
+
+// matchingPosts filters the same titles for full pages and partial updates.
+func matchingPosts(query string) []post {
+	posts := []post{
+		{"First post", "Welcome to the blog."},
+		{"A walk by the river", "A morning on the trail before the city woke up."},
+		{"Notes from the garden", "The first tomatoes are ready to pick."},
+	}
+	term := strings.ToLower(strings.TrimSpace(query))
+	var matches []post
+	for _, item := range posts {
+		if strings.Contains(strings.ToLower(item.Title), term) {
+			matches = append(matches, item)
+		}
+	}
+	return matches
+}
+{{- end }}
 
 // UserData is the display-safe user shape for starter UI pages.
 type UserData struct {
@@ -37,16 +66,15 @@ func fallbackUserData() UserData {
 	return UserData{Name: "GoForj user", Email: "local app"}
 }
 
+// userInitials keeps multibyte names intact in the account menu.
 func userInitials(name string) string {
 	parts := strings.Fields(name)
 	if len(parts) >= 2 {
-		return strings.ToUpper(parts[0][:1] + parts[1][:1])
+		return strings.ToUpper(string([]rune(parts[0])[0]) + string([]rune(parts[1])[0]))
 	}
 	if len(parts) == 1 {
-		if len(parts[0]) >= 2 {
-			return strings.ToUpper(parts[0][:2])
-		}
-		return strings.ToUpper(parts[0])
+		letters := []rune(parts[0])
+		return strings.ToUpper(string(letters[:min(2, len(letters))]))
 	}
 	return "GF"
 }

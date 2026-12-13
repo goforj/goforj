@@ -32,6 +32,7 @@ type devCompiledWatcher struct {
 	Kind                 devWatcherKind
 	App                  string
 	Asset                string
+	Templ                bool
 	Command              devwatch.Command
 	Postpone             bool
 	Restart              bool
@@ -117,6 +118,7 @@ func compileStructuredDevApps(config *project.Config) ([]devCompiledWatcher, err
 			if err != nil {
 				return nil, err
 			}
+			spa.Templ = name == generatedFrontendSPAName && appRenderStarterKit(config, app) == project.StarterKitTemplHTMX
 			spas = append(spas, spa)
 		}
 
@@ -421,6 +423,7 @@ func recordDevSPABuild(projectRoot string, watcher devCompiledWatcher, devKey st
 	}
 	_ = appassets.Record(projectRoot, appassets.Asset{
 		DevKey:  devKey,
+		Templ:   watcher.Templ,
 		App:     watcher.App,
 		Name:    watcher.Asset,
 		Root:    watcher.Command.Dir,

@@ -71,6 +71,28 @@ func TestPrepareAppAssetsBuildsOnlyWhenMetadataIsStale(t *testing.T) {
 	}
 }
 
+// TestTemplEditReusesDevInstall prevents lockfile writes from triggering a second watcher build.
+func TestTemplEditReusesDevInstall(t *testing.T) {
+	root := t.TempDir()
+	asset := appassets.Asset{App: "app", Name: "frontend", Root: "frontend", Prepare: "npm install", Command: "npm run build", Templ: true, SkipInstall: true}
+	writeBuildAssetTestFile(t, root, "internal/starterui/dashboard.templ", "text-lg")
+	writeBuildAssetTestFile(t, root, "frontend/src/style.css", "styles")
+	_, err := prepareAppAssetsWithRunner(root, []appassets.Asset{asset}, func(_ string, _ appassets.Asset, phase, _ string) error {
+		if phase != "build" {
+			t.Fatalf("unexpected phase %s", phase)
+		}
+		writeBuildAssetTestFile(t, root, "frontend/dist/app.css", "compiled")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset.SkipInstall = false
+	if current, err := appassets.Current(root, asset); !current || err != nil {
+		t.Fatalf("standalone build lost the dev receipt: current=%v err=%v", current, err)
+	}
+}
+
 // TestPrepareAppAssetsDoesNotAdvanceFailedWork proves a failed command is retried on the next build.
 func TestPrepareAppAssetsDoesNotAdvanceFailedWork(t *testing.T) {
 	root := t.TempDir()
@@ -260,5 +282,43 @@ func TestReactBuildOrder(t *testing.T) {
 		if canSplitStarterBuild(dir) {
 			t.Fatalf("split potentially emitting TypeScript build with config %q", config)
 		}
+	}
+}
+
+// TestDevTemplAssetSelection keeps a live edit local to the App that embeds the changed CSS.
+func TestDevTemplAssetSelection(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("FORJ_APP", "admin")
+	p := Pipeline{prepareAssets: func(_ string, assets []appassets.Asset) (string, error) {
+		if len(assets) != 1 || assets[0].App != "admin" || assets[0].Name != "frontend" || !assets[0].Templ || !assets[0].SkipInstall {
+			t.Fatalf("unexpected dev assets: %#v", assets)
+		}
+		return "built", nil
+	}}
+	writeBuildAssetTestFile(t, root, ".goforj.yml", "dev: [")
+	if _, err := p.prepareTemplAssets(root); err == nil {
+		t.Fatal("malformed project configuration accepted")
+	}
+	config := `render:
+  starter_kit: templ_htmx
+apps:
+  admin:
+    starter_kit: templ_htmx
+dev:
+  apps:
+    app:
+      spas:
+        frontend: ./cmd/app/frontend
+    admin:
+      spas:
+        dashboard: ./cmd/admin/dashboard
+`
+	writeBuildAssetTestFile(t, root, ".goforj.yml", config)
+	if status, err := p.prepareTemplAssets(root); err != nil || status != "" {
+		t.Fatalf("unrelated assets: %q, %v", status, err)
+	}
+	writeBuildAssetTestFile(t, root, ".goforj.yml", config+"        frontend: ./cmd/admin/frontend\n")
+	if status, err := p.prepareTemplAssets(root); err != nil || status != "built" {
+		t.Fatalf("templ asset: %q, %v", status, err)
 	}
 }

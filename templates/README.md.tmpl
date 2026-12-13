@@ -32,6 +32,19 @@ go run ./cmd/app --help
 The output lists the commands you can run and describes what each one does.
 {{- end }}
 
+{{- if eq .Render.StarterKit "templ_htmx" }}
+
+## Edit the dashboard
+
+Open the App URL printed by `forj dev`. Edit `internal/starterui/dashboard.templ`, save it and refresh the page after the rebuild. GoForj runs the pinned templ generator. Leave `*_templ.go` files to the generator.
+{{- if .Render.StarterKitOptions.ComponentLibraryEnabled }}
+
+Try searching for `river`. The form sends `GET /?q=river` to `Dashboard` in `internal/starterui/controller.go`. A normal request returns the page. An htmx request targeting `post-list` returns just the matching posts. Edit the sample posts in `internal/starterui/viewmodels.go`.
+{{- end }}
+
+Change the navigation in `internal/starterui/layout.templ`. The browser assets live in `cmd/app/frontend/src`. Edit `style.css` for theme colors, `shell.css` for layout and `app.ts` for browser interactions. Run `go test ./internal/starterui` to check the handlers.
+{{- end }}
+
 ## Build and Test
 
 Build the complete application artifact:

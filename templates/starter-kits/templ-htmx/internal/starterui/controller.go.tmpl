@@ -65,7 +65,19 @@ func (c *Controller) Routes() []web.Route {
 
 // Dashboard renders the starter dashboard.
 func (c *Controller) Dashboard(r web.Context) error {
+{{- if .ComponentLibrary }}
+	r.AddHeader("Vary", "HX-Request, HX-Target, HX-History-Restore-Request")
+	return c.renderAppPage(r, "Dashboard", func(data PageData) templ.Component {
+		data.Query = r.Query("q")
+		data.Posts = matchingPosts(data.Query)
+		if isHTMX(r) && r.Header("HX-Target") == "post-list" && !strings.EqualFold(r.Header("HX-History-Restore-Request"), "true") {
+			return postList(data.Posts)
+		}
+		return DashboardPage(data)
+	})
+{{- else }}
 	return c.renderAppPage(r, "Dashboard", DashboardPage)
+{{- end }}
 }
 
 {{- if .ComponentLibrary }}
@@ -120,6 +132,7 @@ func (c *Controller) SettingsAppearance(r web.Context) error {
 	return c.renderAppPage(r, "Appearance settings", SettingsAppearancePage)
 }
 
+// renderAppPage keeps full pages and htmx fragments behind the same session check.
 func (c *Controller) renderAppPage(r web.Context, title string, page func(PageData) templ.Component) error {
 {{- if and .Components.Auth .Components.HasDatabase }}
 	return c.requirePageAuth(r, func(_ web.Context, user *auth.User) error {

@@ -3,21 +3,22 @@ package starterui
 templ DashboardPage(data PageData) {
 	@shell(data) {
 {{- if .ComponentLibrary }}
-		<div class="page-stack">
-			@heroMuted("templ application shell", "Local Basecoat source", "Start from an application shell that already feels production-ready.", "templ, htmx, Tailwind, and Basecoat source files are rendered directly into your app so your team can inspect, adapt, or replace every layer.")
-			<div class="grid grid-3">
-				<div class="card feature-card"><div class="icon-tile">@iconDatabase()</div><h2>Backend-integrated</h2><p>Generated routes and controllers give the frontend a server-owned foundation from the start.</p></div>
-				<div class="card feature-card"><div class="icon-tile">@iconShieldCheck()</div><h2>Auth-ready</h2><p>Sign-in, session bootstrap, password reset, and account surfaces can be connected without rebuilding the shell.</p></div>
-				<div class="card feature-card"><div class="icon-tile">@iconLayers3()</div><h2>Composable UI foundation</h2><p>The copied Basecoat patterns are local source, so your team can evolve them as product code.</p></div>
+		<div class="mx-auto max-w-3xl py-6 sm:py-12">
+			<h1 class="text-3xl font-semibold tracking-tight">Blog posts</h1>
+			<p class="mt-2 text-sm text-muted-foreground">Search by title. Only the list below changes as you type.</p>
+			<form role="search" method="get" action="/" hx-get="/" hx-target="#post-list" hx-trigger="submit, input delay:250ms" hx-sync="this:replace" class="mt-6 flex gap-2">
+				<label for="post-query" class="sr-only">Search posts</label>
+				<input class="input min-w-0 flex-1" id="post-query" name="q" type="search" placeholder="Search posts" value={ data.Query }/>
+				<button class="btn" type="submit">@iconSearch() Search</button>
+			</form>
+			<div id="post-list" aria-live="polite" class="mt-4">
+				@postList(data.Posts)
 			</div>
-				<div class="card">
-					<div style="align-items:center;display:flex;justify-content:space-between;gap:1rem"><div><h2>Suggested next steps</h2><p>Replace the starter examples with the first workflow your product actually needs.</p></div><span class="badge" data-variant="secondary">App-owned</span></div>
-					<div class="grid grid-3">
-						<div class="step-card compact"><strong>1. Define a domain route</strong><p>Create the API surface your first real screen depends on under <code>/api/v1</code>.</p></div>
-						<div class="step-card compact"><strong>2. Connect authentication</strong><p>Wire sign-in, session bootstrap, and logout to the generated cookie-backed auth endpoints.</p></div>
-						<div class="step-card compact"><strong>3. Tailor the interface</strong><p>Replace the starter content with product-specific views and extend the local Basecoat library as needed.</p></div>
-					</div>
-				</div>
+			<section class="mt-10 border-t pt-6 text-sm">
+				<h2 class="font-semibold">Make your first edit</h2>
+				<p class="mt-2 text-muted-foreground">Edit the heading in <code>dashboard.templ</code> under <code>internal/starterui</code>. Save it and refresh after <code>forj dev</code> rebuilds the App.</p>
+				<a href="/components/overview" class="mt-4 inline-flex items-center gap-2 font-medium hover:underline"><span>Browse components</span>@iconArrowRight()</a>
+			</section>
 		</div>
 {{- else }}
 		<div class="dashboard-canvas" aria-label="Empty dashboard canvas">
@@ -31,3 +32,22 @@ templ DashboardPage(data PageData) {
 {{- end }}
 	}
 }
+
+{{- if .ComponentLibrary }}
+
+// postList is shared by the first page load and htmx search responses.
+templ postList(posts []post) {
+	if len(posts) == 0 {
+		<p class="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No matching posts. Try another title or clear the search.</p>
+	} else {
+		<ul class="divide-y rounded-xl border bg-card">
+			for _, item := range posts {
+				<li class="p-5">
+					<h2 class="font-semibold">{ item.Title }</h2>
+					<p class="mt-1 text-sm text-muted-foreground">{ item.Body }</p>
+				</li>
+			}
+		</ul>
+	}
+}
+{{- end }}

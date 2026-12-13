@@ -38,6 +38,7 @@ func starterFrontend(config *project.Config, tasks []project.DevTask) (appassets
 	}
 	return appassets.Asset{
 		App: app.Name, Name: generatedFrontendSPAName, Root: root,
+		Templ:   appRenderStarterKit(config, app) == project.StarterKitTemplHTMX,
 		Prepare: generatedFrontendNPMInstallCommand, Command: spa.Build,
 	}, true
 }

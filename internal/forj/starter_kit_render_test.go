@@ -524,11 +524,13 @@ func TestScaffoldTemplHTMXStarterKit(t *testing.T) {
 		t.Fatalf("read templ controller test source: %v", err)
 	}
 	viewSource := readStarterUITemplSurface(t)
-	for _, expected := range []string{`class="sidebar app-sidebar"`, `data-side="left"`, `class="gf-shell"`, `sidebar-collapsed`, `document.documentElement.classList.add("sidebar-collapsed")`, `:is(.gf-shell.sidebar-collapsed, .sidebar-collapsed .gf-shell)`, `data-gf-sidebar-toggle`} {
+	for _, expected := range []string{`class="sidebar app-sidebar"`, `data-side="left"`, `class="gf-shell"`, `sidebar-collapsed`, `document.documentElement.classList.add("sidebar-collapsed")`, `data-gf-sidebar-toggle`} {
 		if !strings.Contains(viewSource, expected) {
 			t.Fatalf("templ views source missing Basecoat sidebar marker %q", expected)
 		}
 	}
+	assertStarterKitFileContains(t, filepath.Join(starterKitFrontendDir(), "src", "shell.css"), ":is(.gf-shell.sidebar-collapsed, .sidebar-collapsed .gf-shell)")
+	assertStarterKitFileContains(t, filepath.Join(starterKitFrontendDir(), "src", "app.ts"), `import "./shell.css"`)
 	templSurface := string(controllerSource) + "\n" + viewSource
 	for _, expected := range []string{
 		"/login",
@@ -778,6 +780,48 @@ func TestFrontendDistPlaceholderUsesNamedApps(t *testing.T) {
 	} {
 		if _, err := os.Stat(path); err != nil {
 			t.Fatalf("expected %s to exist: %v", path, err)
+		}
+	}
+}
+
+// TestDefaultTemplStarterPreservesEdits protects both sides of the starter across renders.
+func TestDefaultTemplStarterPreservesEdits(t *testing.T) {
+	t.Chdir(t.TempDir())
+	renderer := &ProjectRenderer{
+		workspace: currentProjectRenderWorkspace(t),
+		config: &project.Config{
+			GoModuleName: "example.com/blog",
+			Render: project.RenderConfig{
+				Components: project.Components{WebUI: true},
+				StarterKit: project.StarterKitTemplHTMX,
+			},
+		},
+		stats: &renderStats{},
+	}
+	initializeDefaultResourceStateForTest(t, renderer)
+	if err := renderer.scaffoldDefaultStarterKit(); err != nil {
+		t.Fatal(err)
+	}
+	files := []string{
+		"internal/starterui/dashboard.templ",
+		"internal/starterui/controller.go",
+		"cmd/app/frontend/src/app.ts",
+		"cmd/app/frontend/src/shell.css",
+	}
+	for _, path := range files {
+		if _, err := os.Stat(path); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("custom"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := renderer.scaffoldDefaultStarterKit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
+		if got, err := os.ReadFile(path); err != nil || string(got) != "custom" {
+			t.Errorf("render did not preserve %s (read error %v)", path, err)
 		}
 	}
 }
