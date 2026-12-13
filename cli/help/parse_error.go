@@ -2,9 +2,11 @@ package help
 
 import (
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/alecthomas/kong"
+	"goforj.dev/internal/clioutput"
 )
 
 // CommandParseError adds the first command Help example to parse errors.
@@ -14,7 +16,7 @@ func CommandParseError(parser *kong.Kong, command string, err error) error {
 	}
 	example := commandExample(parser, command)
 	if example == "" {
-		return err
+		return clioutput.CommandError(command, err, os.Getenv("FORJ_NATIVE_COMMAND_NAMES"))
 	}
 	return fmt.Errorf("%w\nexample: %s", err, example)
 }

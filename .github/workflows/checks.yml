@@ -108,6 +108,14 @@ jobs:
       - name: install wire
         run: go install "$WIRE_INSTALL_TARGET"
 
+      - name: exercise interactive CLI completion
+        run: |
+          if ! command -v zsh >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y zsh
+          fi
+          go test -tags=integration -count=1 ./cli -run '^TestInteractiveCompletion$'
+
       - name: run go tests
         env:
           OPENAPIUI_TEST_CHROME: google-chrome

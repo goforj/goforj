@@ -1,0 +1,119 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/alecthomas/kong"
+)
+
+// writeDiscoveryFile builds a source fixture without requiring a module download or a compiler.
+func writeDiscoveryFile(t *testing.T, path, data string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSourceDiscoveryTracksRegistration checks edits with a stale binary and no runnable App.
+func TestSourceDiscoveryTracksRegistration(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeSourceApp(t, "app")
+	writeSourceApp(t, "admin")
+	writeDiscoveryFile(t, "go.mod", "module example.org/sample\n")
+	writeDiscoveryFile(t, ".goforj.yml", "project_name: Ledger\n")
+	writeDiscoveryFile(t, "app/root.go", "package app\ntype RootCmd struct{ Commands; Ignored `kong:\"-\"` }; type Ignored struct{ Missing External `cmd:\"\"` }")
+	writeDiscoveryFile(t, "app/admin/root.go", "package admin\nimport \"goforj.dev/makecmd\"\ntype RootCmd struct{ Make makecmd.ControllerCmd `cmd:\"\"`; Private makecmd.JobCmd `cmd:\"\" hidden:\"\"` }")
+	writeDiscoveryFile(t, "app/commands.go", "package app\nimport a \"example.org/sample/internal/audit\"\ntype Commands struct{ Ping *a.Ping `cmd:\"\"`; Hidden a.Ping `cmd:\"\" name:\"secret\" hidden:\"\"` }")
+	source := "package audit\ntype Ping struct { DryRun bool `aliases:\"preview, simulate\" short:\"d\" help:\"Preview\"`; Token string `hidden:\"\"`; ID string `arg:\"\"` }\nfunc (*Ping) Signature() string {return `name:\"audit:ping\" aliases:\"ping, check\" help:\"Check ledger\"`}\nfunc (*Ping) Help() string{return \"Extra detail\"}"
+	writeDiscoveryFile(t, "internal/audit/cmd.go", source)
+	writeDiscoveryFile(t, "internal/audit/cmd_test.go", strings.ReplaceAll(source, "audit:ping", "wrong"))
+	writeDiscoveryFile(t, "internal/audit/ignored.go", "//go:build ignore\n\n"+strings.ReplaceAll(source, "audit:ping", "ignored"))
+	writeDiscoveryFile(t, "bin/app", "#!/bin/sh\ntouch ran\n")
+	if err := os.Chmod("bin/app", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if discoverCommands("app").partial {
+		t.Fatal("ignored registrations should not require runtime discovery")
+	}
+	root := &kong.Node{}
+	for _, tc := range []struct{ words, want []string }{
+		{[]string{"audit:"}, []string{"audit:ping"}},
+		{[]string{"ping", "--"}, []string{"--dry-run", "--help", "--preview", "--simulate"}},
+		{[]string{"chec"}, []string{"check"}},
+		{[]string{"check", "--sim"}, []string{"--simulate"}},
+		{[]string{"ping", "-d"}, []string{"-d"}},
+		{[]string{"secret"}, nil},
+		{[]string{"admin", "audit:"}, nil},
+		{[]string{"admin", "make:"}, []string{"make:controller"}},
+		{[]string{"admin", "make:controller", "--o"}, []string{"--open", "--output-dir"}},
+		{[]string{"admin", "make:controller", "--", ""}, nil},
+		{[]string{"help", "admin", "make:"}, []string{"make:controller"}},
+		{[]string{"admin", "help", "make:"}, []string{"make:controller"}},
+	} {
+		if got := completions(root, tc.words, true); !slices.Equal(got, tc.want) {
+			t.Errorf("%q = %q, want %q", tc.words, got, tc.want)
+		}
+	}
+	out := captureStdout(t, func() {
+		if !printSourceHelp([]string{"ping", "-h"}) {
+			t.Error("expected static help")
+		}
+	})
+	for _, want := range []string{"Check ledger", "--dry-run", "Extra detail", "id"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s in %s", want, out)
+		}
+	}
+	writeDiscoveryFile(t, "internal/audit/cmd.go", strings.ReplaceAll(source, "audit:ping", "audit:check"))
+	out = captureStdout(t, func() { _ = printGeneratedAppHelp([]string{"app"}, appHelpFixtureTimeout) })
+	if !strings.Contains(out, "audit:check") || strings.Contains(out, "audit:ping") {
+		t.Fatal(out)
+	}
+	writeDiscoveryFile(t, "app/commands.go", "package app\ntype Commands struct{}")
+	if got := completions(root, []string{"audit:"}, true); len(got) > 0 {
+		t.Fatal(got)
+	}
+	for _, path := range []string{"ran", ".env", "bin/admin"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unexpected %s", path)
+		}
+	}
+}
+
+// TestPartialDiscovery keeps a dynamic registration from hiding its static siblings.
+func TestPartialDiscovery(t *testing.T) {
+	t.Chdir(t.TempDir())
+	writeDiscoveryFile(t, "app/root.go", "package app\ntype RootCmd struct{ Dynamic Cmd `cmd:\"\"`; Ready Cmd `cmd:\"\" name:\"ready\"` };type Cmd struct{};func(Cmd) Signature()string{return compute()}")
+	c := discoverCommands("app")
+	if !c.partial || len(c.nodes) != 1 || c.nodes[0].Name != "ready" {
+		t.Fatalf("%+v", c)
+	}
+}
+
+// TestBenchmarkDiscoveryParity keeps the CLI independent of Lighthouse's runtime dependencies.
+func TestBenchmarkDiscoveryParity(t *testing.T) {
+	root, err := os.OpenRoot("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	t.Chdir("..")
+	c := sourceCatalog{root: root, packages: make(map[string]map[string]*sourceType)}
+	actual := sourceNode(c.sourcePackage("lighthouse/benchmark")["Command"], "")
+	got := benchmarkNode()
+	if actual == nil || actual.Name != got.Name || actual.Help != got.Help || len(actual.Flags) != len(got.Flags) {
+		t.Fatal("benchmark metadata changed")
+	}
+	for i, f := range actual.Flags {
+		if f.Name != got.Flags[i].Name || f.Help != got.Flags[i].Help {
+			t.Fatalf("flag %d = %s, want %s", i, got.Flags[i].Name, f.Name)
+		}
+	}
+}

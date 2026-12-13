@@ -13,6 +13,7 @@ type RenderCmd struct {
 
 	Components     []string `help:"Components to render"`
 	Only           string   `help:"Render OpenAPI handlers (openapi), or inspect framework upgrades with --plan"`
+	Verbose        bool     `name:"verbose" short:"v" help:"Show detailed project rendering counts"`
 	Timings        bool     `help:"Print render phase timings"`
 	Plan           bool     `help:"Inspect a framework upgrade without changing the project"`
 	JSON           bool     `help:"Print the experimental framework upgrade plan as JSON"`
@@ -60,13 +61,13 @@ func (c *RenderCmd) Run() error {
 	c.renderer.SetTimings(c.Timings)
 	defer c.renderer.SetTimings(false)
 
-	i := ComponentRenderInput{}
+	i := ComponentRenderInput{verbose: c.Verbose}
 	cmp := &i.components
 	if len(c.Components) == 0 {
-		c.logger.Info().Msg("No CLI components specified, using .goforj.yml render configuration")
+		c.logger.Debug().Msg("Using render configuration from .goforj.yml")
 		i.renderAll = true
 	} else {
-		c.logger.Info().Any("components", c.Components).Msg("Rendering specified components")
+		c.logger.Debug().Any("components", c.Components).Msg("Rendering specified components")
 		for _, name := range c.Components {
 			switch name {
 			case "cli":

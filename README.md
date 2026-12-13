@@ -35,6 +35,22 @@ forj new
 
 Follow the [Quickstart](https://goforj.dev/getting-started/quickstart) to choose components, start the app, make a request, and run its tests.
 
+## Find commands
+
+Run `forj --help` in a Project to see its registered App commands. Use `forj help build` for one command or `forj admin --help` for an App named `admin`.
+
+To complete App names, commands, and flags with Tab, run the line for your shell. Add it to your shell startup file to keep completion enabled.
+
+```sh
+# Bash (~/.bashrc)
+source /dev/stdin <<< "$(forj completion bash)"
+
+# Zsh (~/.zshrc, after compinit)
+source <(forj completion zsh)
+```
+
+Completion reads command registrations from source without building or starting the App. Commands that compute their names at runtime may only appear in `go run ./cmd/app --help`.
+
 ## Explore
 
 - [Gopher Eats](docs/context/gopher-eats.md): a selectable Vue pizza demo with three Apps, realtime progress, and distributed tracing.

@@ -168,8 +168,8 @@ func consumeSnapshotJSONValue(decoder *json.Decoder, depth int) error {
 
 // runFrameworkUpgradeInspection keeps experimental plan flags outside the ordinary mutating render path.
 func (c *RenderCmd) runFrameworkUpgradeInspection(output io.Writer) error {
-	if c.Only != "" || len(c.Components) != 0 || c.Timings || c.Plan == c.Snapshot {
-		return fmt.Errorf("framework inspection requires exactly one of --plan or --snapshot; --only, components, and timings are unsupported")
+	if c.Only != "" || len(c.Components) != 0 || c.Timings || c.Verbose || c.Plan == c.Snapshot {
+		return fmt.Errorf("framework inspection requires exactly one of --plan or --snapshot; --only, components, verbose output, and timings are unsupported")
 	}
 	if c.Snapshot && (c.FromRenderer != "" || c.TargetRenderer != "" || c.JSON) {
 		return fmt.Errorf("--snapshot cannot be combined with renderer selection or --json")

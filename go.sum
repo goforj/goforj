@@ -408,8 +408,8 @@ goforj.dev/cache/cachecore v0.8.0 h1:/3XHArtAVUD1JuuefnU43cOHfdyhpRcMWwrNiEkaYNs
 goforj.dev/cache/cachecore v0.8.0/go.mod h1:o/XV6YH5qZ+diy0dZS41OR7JCEAPXj8nvTEjh8vM8og=
 goforj.dev/cache/cachetest v0.8.0 h1:q1DcuGuYkkG/GffatnfF1qLi4NXPv8u1HM+hoHRiDHQ=
 goforj.dev/cache/cachetest v0.8.0/go.mod h1:GS5GE6Upf6LzS3x6dLQuqULt49Z4mW7oST7MDCUZIpI=
-goforj.dev/console v0.5.0 h1:3i5pWufG+vob43plWlX8eOJ6Yyh2QqHDPAP8rJ+gPHY=
-goforj.dev/console v0.5.0/go.mod h1:mH8PL2tLz827XXwivpIPudDV/RlUPsUFSji9iagGv8c=
+goforj.dev/console v0.7.0 h1:YvSozD0ZPWplpwnATkQvVkpTqNnS1+WRqhwa1lMHbz0=
+goforj.dev/console v0.7.0/go.mod h1:mH8PL2tLz827XXwivpIPudDV/RlUPsUFSji9iagGv8c=
 goforj.dev/crypt/v2 v2.0.0 h1:Jkv75Fl0/AH87BPEZ2eq5NL7ii8t89Yz346b2d1jwvA=
 goforj.dev/crypt/v2 v2.0.0/go.mod h1:Ek7Lk3MQOM4WNqHvKl8ixY05VYsuM4RtbYyJpTohsm8=
 goforj.dev/env/v3 v3.0.0 h1:sbt6OGPRtEO9zFfUqx3qwv+0gUgSJ2uE5a8c4OW3wMQ=

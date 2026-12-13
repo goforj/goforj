@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"github.com/rs/zerolog"
+	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/str/v3"
 )
 
@@ -99,17 +101,22 @@ func loadLogConfig() logConfig {
 func newConsoleLogger(config logConfig) *zerolog.Logger {
 	prefix := logPrefix(config)
 	output := zerolog.ConsoleWriter{Out: os.Stderr}
+	if !console.New(console.Config{Stdout: os.Stderr}).SupportsColor() {
+		output.Out = plainLogWriter{os.Stderr}
+	}
+	labels := clioutput.Labels(console.DefaultMarks())
+	if prefix != "" {
+		labels.Warn = strings.TrimPrefix(labels.Warn, clioutput.Inset)
+		labels.Error = strings.TrimPrefix(labels.Error, clioutput.Inset)
+	}
 	output.FormatLevel = func(i interface{}) string {
 		level, _ := i.(string)
 		mark := ""
 		switch level {
 		case "warn":
-			mark = fmt.Sprintf("%s!%s", HighIntensityBlack, Reset)
+			mark = fmt.Sprintf("%s%s%s", console.ColorYellow, labels.Warn, Reset)
 		case "error":
-			mark = fmt.Sprintf("%s✖%s", Red, Reset)
-		}
-		if prefix == "" && mark == "" {
-			return ""
+			mark = fmt.Sprintf("%s%s%s", Red, labels.Error, Reset)
 		}
 		if prefix == "" {
 			return mark
@@ -349,4 +356,20 @@ func (l *AppLogger) DebugVvv() *zerolog.Event {
 // SetDebugLevel sets the debug level passed in from -v flags.
 func (l *AppLogger) SetDebugLevel(level int) {
 	l.debugLevel = level
+}
+
+// plainLogWriter strips styling after zerolog assembles all fields for a redirected stream.
+type plainLogWriter struct{ dst io.Writer }
+
+// Write reports consumed input bytes even when stripping styles shortens a record.
+func (w plainLogWriter) Write(data []byte) (int, error) {
+	plain := console.StripANSI(string(data))
+	n, err := io.WriteString(w.dst, plain)
+	if err != nil {
+		return 0, err
+	}
+	if n != len(plain) {
+		return 0, io.ErrShortWrite
+	}
+	return len(data), nil
 }

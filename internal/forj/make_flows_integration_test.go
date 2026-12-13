@@ -5,6 +5,7 @@ package forj
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -414,7 +415,7 @@ func (r *ScheduleRegistry) Register(s *scheduler.Scheduler) error {
 	}
 
 	composedHelp := runForj(t, "--help")
-	for _, want := range []string{"App binary not found; running forj build", "GoForj CLI", "app usage", "forj <app> <command>", "make:command", "route:list", "make:job", "make:queue", "make:subscriber"} {
+	for _, want := range []string{"GoForj CLI", "app usage", "forj <app> <command>", "make:command", "route:list", "make:job", "make:queue", "make:subscriber"} {
 		if !strings.Contains(composedHelp, want) {
 			t.Fatalf("expected root help to include %s, got:\n%s", want, composedHelp)
 		}
@@ -424,15 +425,35 @@ func (r *ScheduleRegistry) Register(s *scheduler.Scheduler) error {
 			t.Fatalf("expected root help not to include %s, got:\n%s", unexpected, composedHelp)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(projectDir, "bin", "app")); err != nil {
-		t.Fatalf("expected first root help to build the default App: %v", err)
+	if _, err := os.Stat(filepath.Join(projectDir, "bin", "app")); !os.IsNotExist(err) {
+		t.Fatalf("root help must leave bin/app absent, stat returned %v", err)
 	}
 	warmHelp := runForj(t, "--help")
-	if strings.Contains(warmHelp, "App binary not found") {
-		t.Fatalf("expected existing App binary to keep later help read-only, got:\n%s", warmHelp)
+	if warmHelp != composedHelp {
+		t.Fatalf("repeated help changed output:\n%s", warmHelp)
 	}
 
-	sourceRoutes := runForj(t, "route:list")
+	sourceRoutes := runForjWithEnv(t, map[string]string{"NO_COLOR": "1"}, "route:list")
+	if strings.Contains(sourceRoutes, "\x1b") {
+		t.Fatalf("unexpected route styling in plain mode: %q", sourceRoutes)
+	}
+	routesJSON := runForj(t, "route:list", "--json")
+	var routeEntries []struct {
+		Path    string
+		Methods []string
+	}
+	if err := json.Unmarshal([]byte(routesJSON), &routeEntries); err != nil {
+		t.Fatalf("route JSON: %v: %s", err, routesJSON)
+	}
+	var foundAudit bool
+	for _, route := range routeEntries {
+		if strings.HasSuffix(route.Path, "/audit") && len(route.Methods) > 0 {
+			foundAudit = true
+		}
+	}
+	if !foundAudit {
+		t.Fatalf("missing audit route in JSON: %s", routesJSON)
+	}
 	if !strings.Contains(sourceRoutes, "/audit") {
 		t.Fatalf("expected delegated forj route:list to include generated audit route, got:\n%s", sourceRoutes)
 	}
@@ -634,23 +655,29 @@ func TestMakeAppBuildsNamedAppAfterFullRender(t *testing.T) {
 			t.Fatalf("expected make:app to restore %s: %v", path, err)
 		}
 	}
+	if got := runForj(t, "__complete", "billing", "make:co"); !strings.Contains(got, "make:command") {
+		t.Fatalf("billing completions: %s", got)
+	}
+	if got := runForj(t, "help", "billing", "make:command"); !strings.Contains(got, "forj billing make:command") {
+		t.Fatalf("billing examples: %s", got)
+	}
 	rootHelp := runForj(t, "--help")
-	for _, want := range []string{"App binary not found; running forj build", "App binary not found; running forj billing build", "GoForj CLI", "app usage", "forj <app> <command>", "testapp ·"} {
+	for _, want := range []string{"GoForj CLI", "app usage", "forj <app> <command>", "testapp ·"} {
 		if !strings.Contains(rootHelp, want) {
 			t.Fatalf("expected root help to include %q, got:\n%s", want, rootHelp)
 		}
 	}
 	for _, appName := range []string{"app", "billing"} {
-		if _, err := os.Stat(filepath.Join(projectDir, "bin", appName)); err != nil {
-			t.Fatalf("expected first root help to build %s App: %v", appName, err)
+		if _, err := os.Stat(filepath.Join(projectDir, "bin", appName)); !os.IsNotExist(err) {
+			t.Fatalf("root help must leave bin/%s absent, stat returned %v", appName, err)
 		}
 	}
 	if strings.Contains(rootHelp, "App:") {
 		t.Fatalf("expected root help to omit app labels, got:\n%s", rootHelp)
 	}
 	warmHelp := runForj(t, "--help")
-	if strings.Contains(warmHelp, "App binary not found") {
-		t.Fatalf("expected existing App binaries to keep later help read-only, got:\n%s", warmHelp)
+	if warmHelp != rootHelp {
+		t.Fatalf("repeated multi-App help changed output:\n%s", warmHelp)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)

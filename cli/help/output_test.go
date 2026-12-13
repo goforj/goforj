@@ -1,0 +1,41 @@
+package help
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/alecthomas/kong"
+	"goforj.dev/console"
+)
+
+// TestFlagLayout checks both the hanging description and the narrow stacked layout.
+func TestFlagLayout(t *testing.T) {
+	old := console.Default()
+	t.Cleanup(func() { console.SetDefault(old) })
+	for _, width := range []int{32, 54, 80} {
+		console.SetDefault(console.New(console.Config{Width: width, Color: console.ColorNever}))
+		var out bytes.Buffer
+		PrintCommandHelp(&out, &kong.Node{Help: "Build an App and all configured frontend assets"})
+		renderHelpRows(&out, []helpRow{{name: "-d, --output-dir", help: "Directory for generated files in the selected App package."}}, "  ")
+		for _, line := range strings.Split(out.String(), "\n") {
+			if console.VisibleWidth(line) > width {
+				t.Errorf("width %d exceeded by %q", width, line)
+			}
+		}
+		if got := strings.Join(strings.Fields(out.String()), " "); got != "Build an App and all configured frontend assets -d, --output-dir Directory for generated files in the selected App package." {
+			t.Errorf("unexpected wrap at %d: %q", width, got)
+		}
+	}
+}
+
+// TestDelegatedSuggestion checks that unknown App commands can point back to the launcher.
+func TestDelegatedSuggestion(t *testing.T) {
+	t.Setenv("FORJ_NATIVE_COMMAND_NAMES", "build,dev,new")
+	cause := errors.New("unexpected argument buid")
+	err := CommandParseError(nil, "buid", cause)
+	if !errors.Is(err, cause) || err.Error() != "Unknown command \"buid\"\nDid you mean \"build\"?" {
+		t.Fatal(err)
+	}
+}

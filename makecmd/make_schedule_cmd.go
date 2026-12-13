@@ -53,6 +53,9 @@ func (*ScheduleCmd) Help() string {
 
 // Run generates the schedule file and updates scheduler wiring.
 func (c *ScheduleCmd) Run() error {
+	if c.DryRun && !c.Remove {
+		return errCreateDryRun
+	}
 	target, err := c.target()
 	if err != nil {
 		return err
@@ -160,12 +163,13 @@ func (c *ScheduleCmd) writeScheduleFile(structName, scheduleName, interval, outp
 		return err
 	}
 
-	formatted, err := format.Source(buf.Bytes())
+	created, err := createMakerSource("Schedule", outputPath, buf.Bytes())
 	if err != nil {
-		return fmt.Errorf("gofmt error: %w", err)
-	}
-	if err := os.WriteFile(outputPath, formatted, 0644); err != nil {
 		return err
+	}
+	if !created {
+		console.Infof("Schedule already current in %s", outputPath)
+		return nil
 	}
 
 	console.Successf("generated schedule %s", outputPath)

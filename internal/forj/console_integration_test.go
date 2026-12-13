@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/project"
 )
@@ -432,5 +433,57 @@ func TestRunDevBuildJobWithLoaderReplaysFailureAfterCleanup(t *testing.T) {
 	}
 	if got := strings.Count(output.String(), "\r\x1b[2K"); got < 2 {
 		t.Fatalf("loader was not cleared before failure replay: %q", output.String())
+	}
+}
+
+// TestProjectWizardError keeps other startup failures available to callers.
+func TestProjectWizardError(t *testing.T) {
+	t.Parallel()
+	cause := errors.New("input closed")
+	if !errors.Is(projectWizardError(cause), cause) {
+		t.Fatal("lost wizard error")
+	}
+	got := projectWizardError(errors.New("bubbletea: could not open TTY")).Error()
+	if !strings.Contains(got, "forj new --no-interaction") || !strings.Contains(got, "forj new --schema") || strings.Contains(got, "bubbletea") {
+		t.Fatal(got)
+	}
+}
+
+// TestRenderCountsPlain checks singular units and preserves the skipped count.
+func TestRenderCountsPlain(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		count int
+		want  string
+	}{{1, "1 file  2 skipped"}, {3, "3 files  2 skipped"}} {
+		got := renderCountsLine("App", tc.count, 2, "files")
+		if !strings.HasSuffix(got, tc.want) || strings.Contains(got, "\x1b") {
+			t.Fatal(got)
+		}
+	}
+}
+
+// TestRerenderOutput keeps setup instructions out of rerenders and the phase list behind explicit options.
+func TestRerenderOutput(t *testing.T) {
+	t.Setenv("FORJ_COMMAND_ORIGIN", "")
+	t.Setenv("FORJ_RENDER_TIMINGS", "")
+	t.Setenv("FORJ_RENDER_DEBUG_TIMINGS", "")
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	var out bytes.Buffer
+	marks := clioutput.Labels(console.DefaultMarks())
+	console.SetDefault(console.New(console.Config{Marks: &marks, Stdout: &out, Color: console.ColorNever}))
+	renderer := ProjectRenderer{stats: &renderStats{created: []string{"a"}, skipped: []string{"b", "c"}}, lines: []string{"  Go Module Initialization"}}
+	for _, tc := range []struct{ verbose, timings bool }{{false, false}, {true, false}, {false, true}} {
+		out.Reset()
+		renderer.SetTimings(tc.timings)
+		renderer.printOverallSummary(tc.verbose)
+		want := "  Done Project rendered   1 created, 2 skipped\n"
+		if tc.verbose || tc.timings {
+			want = "  Render details\n  Go Module Initialization\n\n" + want
+		}
+		if out.String() != want {
+			t.Fatalf("got %q, want %q", out.String(), want)
+		}
 	}
 }

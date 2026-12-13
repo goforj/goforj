@@ -48,7 +48,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/cache/driver/sqlcore":                                 "v0.8.0",
 	"goforj.dev/cache/driver/sqlitecache":                             "v0.8.0",
 	"goforj.dev":                                                      FrameworkModuleMinimum,
-	"goforj.dev/console":                                              "v0.5.0",
+	"goforj.dev/console":                                              "v0.7.0",
 	"goforj.dev/crypt/v2":                                             "v2.0.0",
 	"goforj.dev/env/v3":                                               "v3.0.0",
 	"goforj.dev/events":                                               "v0.4.1",

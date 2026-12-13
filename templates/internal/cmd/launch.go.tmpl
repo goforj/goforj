@@ -19,6 +19,19 @@ type LaunchConfig struct {
 
 // Launch applies process defaults, handles preboot commands, and runs the wired App.
 func Launch(config LaunchConfig) {
+	marks := console.DefaultMarks()
+	if !console.SupportsUnicode() {
+		marks = console.ASCIIMarks()
+	}
+	{{- with .ConsoleLabels }}
+	marks.Action = {{printf "%q" .Action}}
+	marks.Info = {{printf "%q" .Info}}
+	marks.Success = {{printf "%q" .Success}}
+	marks.Warn = {{printf "%q" .Warn}}
+	marks.Error = {{printf "%q" .Error}}
+	marks.Debug = {{printf "%q" .Debug}}
+	{{- end }}
+	console.SetDefault(console.New(console.Config{Marks: &marks}))
 	if err := runLaunch(os.Args[1:], config, LoadEnv, ConfigureTimezone); err != nil {
 		exitLaunchError(err)
 	}

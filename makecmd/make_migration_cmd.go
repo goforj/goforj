@@ -45,6 +45,9 @@ func (*MigrationCmd) Help() string {
 
 // Run creates one editable migration and links its stream on first use.
 func (c *MigrationCmd) Run() error {
+	if c.DryRun && !c.Remove {
+		return errCreateDryRun
+	}
 	if c.Remove {
 		return c.remove()
 	}

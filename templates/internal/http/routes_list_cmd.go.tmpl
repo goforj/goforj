@@ -1,14 +1,17 @@
 package http
 
 import (
-	"fmt"
+	"encoding/json"
+	"os"
 
+	"goforj.dev/console"
 	"goforj.dev/web"
 	"{{.GoModuleName}}/internal/logger"
 )
 
 // RouteListCmd lists registered routes.
 type RouteListCmd struct {
+	JSON bool `name:"json" help:"Print route entries as JSON"`
 	logger *logger.AppLogger
 	server *Server
 }
@@ -26,6 +29,13 @@ func (*RouteListCmd) Signature() string {
 // Run executes the command to list all registered routes.
 func (c *RouteListCmd) Run() error {
 	entries := web.BuildRouteEntries(c.server.GetRoutes())
-	fmt.Println(web.RenderRouteTable(entries))
+	if c.JSON {
+		return json.NewEncoder(os.Stdout).Encode(entries)
+	}
+	table := web.RenderRouteTable(entries)
+	if !console.SupportsColor() {
+		table = console.StripANSI(table)
+	}
+	console.Println(table)
 	return nil
 }

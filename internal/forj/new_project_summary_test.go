@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
+	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/project"
 )
 
@@ -68,5 +70,60 @@ func TestStartupInstructions(t *testing.T) {
 				t.Fatal("missing service startup instructions")
 			}
 		})
+	}
+}
+
+// TestWizardSummaryEmphasis keeps the handoff distinct from routine labeled messages.
+func TestWizardSummaryEmphasis(t *testing.T) {
+	old := console.Default()
+	t.Cleanup(func() { console.SetDefault(old) })
+	marks := clioutput.Labels(console.DefaultMarks())
+	renderer := ProjectRenderer{config: &project.Config{ProjectName: "Ledger"}, workspace: projectRenderWorkspace{root: "./ledger"}, stats: &renderStats{created: []string{"a", "b"}}}
+	renderer.config.Render.Components = project.Components{Mail: true, Docker: true}
+	renderer.config.Dev.Apps = map[string]project.DevApp{"app": {}}
+	for _, enabled := range []bool{true, false} {
+		console.SetDefault(console.New(console.Config{Marks: &marks, UnicodeEnabled: &enabled, ColorEnabled: &enabled}))
+		got := renderer.creationSummary("Skip")
+		if strings.Contains(got, "Done") {
+			t.Fatal(got)
+		}
+		if enabled {
+			for _, want := range []string{console.Style("Ledger created", console.StyleBold), console.Style("2 files", console.ColorGray), console.Style("forj dev", console.StyleBold), console.Style("http://localhost:8025", console.StyleBold)} {
+				if !strings.Contains(got, want) {
+					t.Fatalf("missing %q in %q", want, got)
+				}
+			}
+		} else if strings.Contains(got, "\x1b") || !strings.HasPrefix(got, " + Ledger created   2 files") {
+			t.Fatal(got)
+		}
+	}
+}
+
+// TestComponentErrorIndent checks the rendered panel, including wrapped continuations.
+func TestComponentErrorIndent(t *testing.T) {
+	for _, width := range []int{38, 88, 0} {
+		m := initialModelWithOptions(newProjectModelOptions{})
+		m.stage = StageSelectComponents
+		m.termWidth = width
+		m.errorMsg = "That component is still required by another selected component."
+		lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+		found := false
+		for _, line := range lines {
+			if strings.Contains(line, "Error ") {
+				found = true
+			}
+			if !found {
+				continue
+			}
+			if strings.Contains(line, "╰") {
+				break
+			}
+			if !strings.HasPrefix(line, " │ ") || !strings.HasSuffix(line, " │") || ansi.StringWidth(line) != wizardPanelWidth(width)+1 {
+				t.Fatalf("width %d: %q", width, line)
+			}
+		}
+		if !found {
+			t.Fatalf("missing component error at %d columns", width)
+		}
 	}
 }
