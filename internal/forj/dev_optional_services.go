@@ -3,6 +3,8 @@ package forj
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
 	"os"
 	"strings"
 	"time"
@@ -20,7 +22,7 @@ type devOptionalServices struct {
 }
 
 // run starts the required profiles first so two Compose processes cannot race to create the network.
-func (s *devOptionalServices) run(ctx context.Context, components project.Components, tasks []project.DevTask, progress *devStartupProgress) error {
+func (s *devOptionalServices) run(ctx context.Context, components project.Components, tasks []project.DevTask, out io.Writer, progress *devStartupProgress) error {
 	if s == nil || len(tasks) != 1 || !isGeneratedDockerComposeUpTask(tasks[0]) || !components.Docker {
 		return runDevTasks(tasks, progress)
 	}
@@ -41,6 +43,7 @@ func (s *devOptionalServices) run(ctx context.Context, components project.Compon
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	writeDevActionLine(out, optionalComposeMessage(optional))
 	s.done = make(chan struct{})
 	s.failures = make(chan error, 1)
 	tail := newDevTaskOutputTail(40)
@@ -57,6 +60,31 @@ func (s *devOptionalServices) run(ctx context.Context, components project.Compon
 		}
 	}()
 	return nil
+}
+
+// optionalComposeMessage counts each service once even when multiple active profiles select it.
+func optionalComposeMessage(profiles string) string {
+	services, _ := composeServiceProfiles("docker-compose.yml")
+	count := 0
+	for _, selected := range services {
+		if selected == nil {
+			continue
+		}
+		for _, profile := range *selected {
+			if exactCSVToken(profiles, profile) {
+				count++
+				break
+			}
+		}
+	}
+	switch count {
+	case 0:
+		return "Starting Docker Compose services in the background"
+	case 1:
+		return "Starting 1 Docker Compose service in the background"
+	default:
+		return fmt.Sprintf("Starting %d Docker Compose services in the background", count)
+	}
 }
 
 // stop joins startup before Compose stop can race it on an immediate restart.

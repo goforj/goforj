@@ -204,7 +204,7 @@ func prepareDevStartup(preparation *devDatabasePreparation, tasks []project.DevT
 		// Compose already completed. Only the generated npm task remains.
 		tasks = tasks[1:]
 	} else if len(tasks) == 1 && isGeneratedDockerComposeUpTask(tasks[0]) {
-		if err := services.run(preparation.ctx, preparation.config.Render.Components, tasks, progress); err != nil {
+		if err := services.run(preparation.ctx, preparation.config.Render.Components, tasks, out, progress); err != nil {
 			return false, err
 		}
 		tasks = nil
@@ -225,7 +225,7 @@ func runStarterBuild(ctx context.Context, plan devStarterBuild, tasks []project.
 	done := make(chan devBuildResult, 1)
 	go func() { done <- runDevBuildJobBufferedPhase(job, plan.phase, false) }()
 	// The final npm task is either cached or owned by the managed build. Only the optional Compose task remains.
-	composeErr := plan.services.run(ctx, plan.components, tasks[:len(tasks)-1], progress)
+	composeErr := plan.services.run(ctx, plan.components, tasks[:len(tasks)-1], out, progress)
 	var result devBuildResult
 	wait := func() error { result = <-done; return nil }
 	if composeErr == nil && usesDevBootstrapConsole(out, errOut) {

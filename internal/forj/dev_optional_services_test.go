@@ -52,9 +52,13 @@ esac`)
 	prep.initial = &devInitialLaunch{}
 	services := &prep.initial.services
 	defer services.stop()
-	built, err := prepareDevStartup(prep, config.Dev.Pre, io.Discard, io.Discard, nil)
+	var output strings.Builder
+	built, err := prepareDevStartup(prep, config.Dev.Pre, &output, io.Discard, nil)
 	if !built || err != nil {
 		t.Fatalf("startup built=%v err=%v", built, err)
+	}
+	if strings.Count(output.String(), "Starting 8 Docker Compose services in the background") != 1 {
+		t.Fatalf("missing or repeated background service summary: %q", output.String())
 	}
 	if _, err := os.Stat("bin/.app.ready"); err != nil {
 		t.Fatal(err)
@@ -94,9 +98,10 @@ exit 1`)
 		t.Setenv("MYSQL_EXIT", code)
 		var services devOptionalServices
 		defer services.stop()
-		err := services.run(t.Context(), config.Render.Components, config.Dev.Pre[:1], nil)
+		var output strings.Builder
+		err := services.run(t.Context(), config.Render.Components, config.Dev.Pre[:1], &output, nil)
 		if code == "1" {
-			if err == nil || services.done != nil {
+			if err == nil || services.done != nil || output.Len() != 0 {
 				t.Fatalf("failed MySQL allowed startup: %v", err)
 			}
 			continue
@@ -161,5 +166,19 @@ func TestComposeBeforeGenerator(t *testing.T) {
 	}
 	if got, err := os.ReadFile("selected"); err != nil || strings.TrimSpace(string(got)) != os.Getenv("COMPOSE_PROFILES") {
 		t.Fatalf("generator setup received profiles %q, err=%v", got, err)
+	}
+}
+
+// TestOptionalComposeMessage keeps single-service and unavailable counts readable.
+func TestOptionalComposeMessage(t *testing.T) {
+	optionalServiceFixture(t, "exit 0")
+	if got := optionalComposeMessage("mailpit"); got != "Starting 1 Docker Compose service in the background" {
+		t.Fatal(got)
+	}
+	if err := os.Remove("docker-compose.yml"); err != nil {
+		t.Fatal(err)
+	}
+	if got := optionalComposeMessage("mailpit"); got != "Starting Docker Compose services in the background" {
+		t.Fatal(got)
 	}
 }
