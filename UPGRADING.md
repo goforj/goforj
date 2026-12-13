@@ -23,7 +23,7 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-## Unreleased
+## v0.48.0
 
 ### Typed queue jobs
 
