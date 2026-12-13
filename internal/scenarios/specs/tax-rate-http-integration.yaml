@@ -26,7 +26,7 @@ markdown:
 steps:
   - id: add-httpclient-dependency
     title: Add the HTTP client dependency
-    command: [go, get, goforj.dev/httpclient@v0.4.0]
+    command: [go, get, goforj.dev/httpclient@v0.5.0]
   - id: add-tax-rate-client
     title: Add the tax rate client
     write:
@@ -58,7 +58,7 @@ steps:
 
         // NewClient applies the remote base URL once so callers provide only domain inputs.
         func NewClient(baseURL string) *Client {
-                return &Client{http: httpclient.New(httpclient.BaseURL(strings.TrimRight(baseURL, "/")))}
+                return &Client{http: httpclient.New().BaseURL(strings.TrimRight(baseURL, "/"))}
         }
 
         // Find returns a typed rate while preserving the caller's cancellation boundary.
