@@ -8,6 +8,7 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/project"
 )
 
@@ -76,7 +77,7 @@ func TestStartupInstructions(t *testing.T) {
 func TestWizardSummaryEmphasis(t *testing.T) {
 	old := console.Default()
 	t.Cleanup(func() { console.SetDefault(old) })
-	marks := console.DefaultMarks().WithLabels()
+	marks := clioutput.Labels(console.DefaultMarks())
 	renderer := ProjectRenderer{config: &project.Config{ProjectName: "Ledger"}, workspace: projectRenderWorkspace{root: "./ledger"}, stats: &renderStats{created: []string{"a", "b"}}}
 	renderer.config.Render.Components = project.Components{Mail: true, Docker: true}
 	renderer.config.Dev.Apps = map[string]project.DevApp{"app": {}}
@@ -108,7 +109,7 @@ func TestComponentErrorIndent(t *testing.T) {
 		lines := strings.Split(ansi.Strip(m.View().Content), "\n")
 		found := false
 		for _, line := range lines {
-			if strings.Contains(line, "Error  ") {
+			if strings.Contains(line, "Error ") {
 				found = true
 			}
 			if !found {

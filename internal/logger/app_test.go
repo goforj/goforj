@@ -103,7 +103,7 @@ func TestAppLoggerConsoleWarnMark(t *testing.T) {
 	})
 	output = stripANSI(output)
 
-	if !strings.Contains(output, "Test › API › Warning  Disk almost full") {
+	if !strings.Contains(output, "Test › API › Warning Disk almost full") {
 		t.Fatalf("expected warn mark, got %q", output)
 	}
 }
@@ -122,7 +122,7 @@ func TestAppLoggerConsoleErrorFieldUsesReadableMultilineFormat(t *testing.T) {
 		t.Fatalf("plain diagnostics include ANSI: %q", output)
 	}
 
-	if !strings.Contains(output, "Test › Build App › Error  Command failed error: go build: exit status 1") {
+	if !strings.Contains(output, "Test › Build App ›   Error Command failed error: go build: exit status 1") {
 		t.Fatalf("expected friendly error prefix, got %q", output)
 	}
 	if strings.Contains(output, "(# test/internal/hello") || strings.Contains(output, "selector)") {
@@ -172,5 +172,20 @@ func TestAppLoggerJSONFormat(t *testing.T) {
 	}
 	if _, ok := payload["caller"]; !ok {
 		t.Fatalf("expected caller field, got %#v", payload)
+	}
+}
+
+// TestConsoleStatusColumn keeps unprefixed log messages aligned with command output.
+func TestConsoleStatusColumn(t *testing.T) {
+	t.Setenv("APP_LOG_FORMAT", "")
+	t.Setenv("APP_LOG_PREFIX", "")
+	t.Setenv("APP_LOG_CALLER", "")
+	output := captureStderr(t, func() {
+		appLogger := logger.NewAppLogger()
+		appLogger.Warn().Msg("Database not ready")
+		appLogger.Error().Msg("Could not connect")
+	})
+	if got := stripANSI(output); got != "  Warning Database not ready\n    Error Could not connect\n" {
+		t.Fatalf("unexpected status columns %q", got)
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"goforj.dev/console"
 	"goforj.dev/internal/apiindex"
 	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/generate"
 	"goforj.dev/internal/logger"
 	"goforj.dev/project"
@@ -346,7 +347,7 @@ func newBuildProgressReporter(debug bool, opts RunOptions) buildProgressReporter
 	if !console.SupportsUnicode() {
 		marks = console.ASCIIMarks()
 	}
-	labels := marks.WithLabels()
+	labels := clioutput.Labels(marks)
 	progressConsole := console.New(console.Config{
 		Marks:          &labels,
 		Stdout:         os.Stderr,

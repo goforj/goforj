@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/project"
 )
@@ -470,14 +471,14 @@ func TestRerenderOutput(t *testing.T) {
 	previous := console.Default()
 	t.Cleanup(func() { console.SetDefault(previous) })
 	var out bytes.Buffer
-	marks := console.DefaultMarks().WithLabels()
+	marks := clioutput.Labels(console.DefaultMarks())
 	console.SetDefault(console.New(console.Config{Marks: &marks, Stdout: &out, Color: console.ColorNever}))
 	renderer := ProjectRenderer{stats: &renderStats{created: []string{"a"}, skipped: []string{"b", "c"}}, lines: []string{"  Go Module Initialization"}}
 	for _, tc := range []struct{ verbose, timings bool }{{false, false}, {true, false}, {false, true}} {
 		out.Reset()
 		renderer.SetTimings(tc.timings)
 		renderer.printOverallSummary(tc.verbose)
-		want := "  Done  Project rendered   1 created, 2 skipped\n"
+		want := "     Done Project rendered   1 created, 2 skipped\n"
 		if tc.verbose || tc.timings {
 			want = "  Project rendering complete\n  Go Module Initialization\n" + want
 		}

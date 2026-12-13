@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/str/v3"
 )
 
@@ -108,15 +109,15 @@ func newConsoleLogger(config logConfig) *zerolog.Logger {
 		mark := ""
 		switch level {
 		case "warn":
-			mark = fmt.Sprintf("%sWarning %s", console.ColorYellow, Reset)
+			mark = fmt.Sprintf("%s%s%s", console.ColorYellow, clioutput.Status("Warning"), Reset)
 		case "error":
-			mark = fmt.Sprintf("%sError %s", Red, Reset)
+			mark = fmt.Sprintf("%s%s%s", Red, clioutput.Status("Error"), Reset)
 		}
 		if prefix == "" && mark == "" {
 			return ""
 		}
 		if prefix == "" {
-			return mark
+			return "  " + mark
 		}
 		if mark == "" {
 			return fmt.Sprintf("%s ›", prefix)

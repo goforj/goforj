@@ -24,6 +24,7 @@ import (
 
 	"goforj.dev/console"
 	"goforj.dev/crypt/v2"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/commanddiag"
 	"goforj.dev/internal/coredeps"
 	"goforj.dev/internal/devservices"
@@ -4595,5 +4596,5 @@ func (p *ProjectRenderer) frontendSteps() []string {
 
 // ConsoleLabels keeps regenerated launchers compatible with Projects pinned to earlier Console versions.
 func (templateRenderConfig) ConsoleLabels() console.Marks {
-	return console.DefaultMarks().WithLabels()
+	return clioutput.Labels(console.DefaultMarks())
 }

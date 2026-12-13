@@ -1476,7 +1476,7 @@ func (m model) panelWithTitleWidth(title, content string, width int, active bool
 
 // componentError keeps wrapped lines one cell inside the component panel's unpadded left edge.
 func componentError(message string, termWidth int) string {
-	text := ansi.Wrap("Error  "+message, wizardPanelWidth(termWidth)-4, "")
+	text := ansi.Wrap("Error "+message, wizardPanelWidth(termWidth)-4, "")
 	return errorStyle.Render(" " + strings.ReplaceAll(text, "\n", "\n "))
 }
 

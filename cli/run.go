@@ -237,7 +237,7 @@ func configureCLIConsole(config console.Config) {
 		if !console.New(config).SupportsUnicode() {
 			marks = console.ASCIIMarks()
 		}
-		labels := marks.WithLabels()
+		labels := clioutput.Labels(marks)
 		config.Marks = &labels
 	}
 	console.SetDefault(console.New(config))
