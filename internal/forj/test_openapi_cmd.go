@@ -40,12 +40,12 @@ type TestOpenAPICmd struct {
 }
 
 // Signature exposes the hidden OpenAPI integration workflow.
-func (c *TestOpenAPICmd) Signature(spec *command.Command) {
-	spec.Define("test:openapi", "Build, validate, and compile generated OpenAPI client")
-	spec.Hidden()
-	spec.Flag(&c.Silent).Help("Suppress command output").Short('s')
-	spec.Flag(&c.Keep).Help("Keep the temp workspace after completion").Short('k')
-	spec.Flag(&c.Image).Help("OpenAPI validator and client generator image").Default("openapitools/openapi-generator-cli:v7.6.0")
+func (c *TestOpenAPICmd) Signature(cmd *command.Command) {
+	cmd.Define("test:openapi", "Build, validate, and compile generated OpenAPI client")
+	cmd.Hidden()
+	cmd.Flag(&c.Silent).Help("Suppress command output").Short('s')
+	cmd.Flag(&c.Keep).Help("Keep the temp workspace after completion").Short('k')
+	cmd.Flag(&c.Image).Help("OpenAPI validator and client generator image").Default("openapitools/openapi-generator-cli:v7.6.0")
 }
 
 // NewTestOpenAPICmd wires replaceable integration hooks to the same pinned validator and client-generation workflow used outside tests.

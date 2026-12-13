@@ -31,11 +31,11 @@ func NewCmd(runner *Runner) *Cmd {
 }
 
 // Signature defines CLI metadata that keeps API indexing in the build command group.
-func (c *Cmd) Signature(spec *command.Command) {
-	spec.Define("build:api-index", "Build API index and OpenAPI artifacts")
-	spec.Group("build")
-	spec.Flag(&c.Strict).Help("Fail when API indexing reports warnings or errors")
-	spec.Flag(&c.Tags).Help("Select Go build tags as a comma-separated list")
+func (c *Cmd) Signature(cmd *command.Command) {
+	cmd.Define("build:api-index", "Build API index and OpenAPI artifacts")
+	cmd.Group("build")
+	cmd.Flag(&c.Strict).Help("Fail when API indexing reports warnings or errors")
+	cmd.Flag(&c.Tags).Help("Select Go build tags as a comma-separated list")
 }
 
 // Run generates API artifacts for the active app without running the other build steps.

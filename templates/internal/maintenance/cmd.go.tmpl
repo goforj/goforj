@@ -23,8 +23,8 @@ const maintenanceControlTimeout = 5 * time.Second
 type EnableCmd struct{}
 
 // Signature defines CLI metadata for the maintenance enable command.
-func (c *EnableCmd) Signature(spec *command.Command) {
-	spec.Define("maintenance:enable", "Enable maintenance mode for this App")
+func (c *EnableCmd) Signature(cmd *command.Command) {
+	cmd.Define("maintenance:enable", "Enable maintenance mode for this App")
 }
 // Preboot marks a command that can run before services are wired.
 func (*EnableCmd) Preboot() {}
@@ -47,8 +47,8 @@ func (*EnableCmd) Run() error {
 type DisableCmd struct{}
 
 // Signature defines CLI metadata for the maintenance disable command.
-func (c *DisableCmd) Signature(spec *command.Command) {
-	spec.Define("maintenance:disable", "Disable maintenance mode for this App")
+func (c *DisableCmd) Signature(cmd *command.Command) {
+	cmd.Define("maintenance:disable", "Disable maintenance mode for this App")
 }
 // Preboot marks a command that can run before services are wired.
 func (*DisableCmd) Preboot() {}

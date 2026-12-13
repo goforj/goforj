@@ -31,12 +31,12 @@ func (testEventPipelinePayload) Topic() string {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *TestEventPipelineCmd) Signature(spec *command.Command) {
-	spec.Define("test:event-pipeline", "Verify events publish/subscribe pipeline end-to-end")
-	spec.Flag(&c.Topic).Help("Topic name to test").Default("test.pipeline")
-	spec.Flag(&c.Payload).Help("Payload body to publish").Default("goforj-event-pipeline")
-	spec.Flag(&c.TimeoutMs).Help("Timeout in milliseconds for round-trip delivery").Default(3000)
-	spec.Flag(&c.JSON).Help("Print command result as JSON")
+func (c *TestEventPipelineCmd) Signature(cmd *command.Command) {
+	cmd.Define("test:event-pipeline", "Verify events publish/subscribe pipeline end-to-end")
+	cmd.Flag(&c.Topic).Help("Topic name to test").Default("test.pipeline")
+	cmd.Flag(&c.Payload).Help("Payload body to publish").Default("goforj-event-pipeline")
+	cmd.Flag(&c.TimeoutMs).Help("Timeout in milliseconds for round-trip delivery").Default(3000)
+	cmd.Flag(&c.JSON).Help("Print command result as JSON")
 }
 
 // NewTestEventPipelineCmd creates a new TestEventPipelineCmd.

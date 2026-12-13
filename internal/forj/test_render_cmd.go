@@ -26,11 +26,11 @@ type TestRenderCmd struct {
 }
 
 // Signature describes the hidden full-render validation command.
-func (c *TestRenderCmd) Signature(spec *command.Command) {
-	spec.Define("test:render", "Render full project and run build/tests")
-	spec.Hidden()
-	spec.Flag(&c.Silent).Help("Suppress command output").Short('s')
-	spec.Flag(&c.Keep).Help("Keep the temp directory after completion").Short('k')
+func (c *TestRenderCmd) Signature(cmd *command.Command) {
+	cmd.Define("test:render", "Render full project and run build/tests")
+	cmd.Hidden()
+	cmd.Flag(&c.Silent).Help("Suppress command output").Short('s')
+	cmd.Flag(&c.Keep).Help("Keep the temp directory after completion").Short('k')
 }
 
 // NewTestRenderCmd creates a new TestRenderCmd instance.

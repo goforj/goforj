@@ -38,16 +38,16 @@ func NewQueueCmd() *QueueCmd {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *QueueCmd) Signature(spec *command.Command) {
-	spec.Define("make:queue", "Create a named queue")
-	spec.Description(c.Help())
-	spec.Arg(&c.Name).Optional().Help("Queue resource name (e.g. emails)")
-	spec.Flag(&c.Workers).Help("Worker allocation for this queue")
-	spec.Flag(&c.BackendName).Name("name").Help("Backend queue name. Defaults to the queue resource name.")
-	spec.Flag(&c.EnvFile).Help("Env file to update").Default(".env")
-	spec.Flag(&c.Remove).Help("Remove this queue's env keys instead of configuring them.")
-	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
-	spec.Flag(&c.Diff).Help("Preview the proposed queue assignments without printing other env values.")
+func (c *QueueCmd) Signature(cmd *command.Command) {
+	cmd.Define("make:queue", "Create a named queue")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Optional().Help("Queue resource name (e.g. emails)")
+	cmd.Flag(&c.Workers).Help("Worker allocation for this queue")
+	cmd.Flag(&c.BackendName).Name("name").Help("Backend queue name. Defaults to the queue resource name.")
+	cmd.Flag(&c.EnvFile).Help("Env file to update").Default(".env")
+	cmd.Flag(&c.Remove).Help("Remove this queue's env keys instead of configuring them.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview the proposed queue assignments without printing other env values.")
 }
 
 // Preboot marks a command that can run before services are wired.

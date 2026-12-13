@@ -2573,24 +2573,24 @@ func NewNewProjectCmd(logger *logger.AppLogger, renderer *ProjectRenderer) *NewP
 }
 
 // Signature exposes the project wizard as the `forj new` command.
-func (c *NewProjectCmd) Signature(spec *command.Command) {
-	spec.Define("new", "Create a GoForj project")
-	spec.Flag(&c.Verbose).Short('v').Help("Show detailed project rendering counts")
-	spec.Flag(&c.Schema).Help("Print the versioned JSON creation schema")
-	spec.Flag(&c.NoInteraction).Help("Create using explicit options without a terminal wizard")
-	spec.Flag(&c.Name).Help("Project display name")
-	spec.Flag(&c.Module).Help("Go module path")
-	spec.Flag(&c.Path).Help("New project directory")
-	spec.Flag(&c.Components).Default("@default").Help("Comma-separated component keys")
-	spec.Flag(&c.StarterKit).Default("none").Help("Frontend starter kit")
-	spec.Flag(&c.ComponentLibrary).Default(true).Help("Include starter component examples")
-	spec.Flag(&c.HelpFormat).Default("framework").Help("Generated CLI help format")
-	spec.Flag(&c.Atlas).Default("recommended").Help("Agent support preset: recommended, minimal, custom, skip")
-	spec.Flag(&c.AtlasAgents).Default("@default").Help("Comma-separated agent keys for custom Atlas support")
-	spec.Flag(&c.AtlasSurfaces).Default("@default").Help("Comma-separated integration keys for custom Atlas support")
-	spec.Flag(&c.Demo).Help("Include the framework demo application")
-	spec.Flag(&c.Example).Help("Reference app: gopher_eats")
-	spec.Flag(&c.AllowNonEmpty).Help("Allow creating a project in a non-empty directory")
+func (c *NewProjectCmd) Signature(cmd *command.Command) {
+	cmd.Define("new", "Create a GoForj project")
+	cmd.Flag(&c.Verbose).Short('v').Help("Show detailed project rendering counts")
+	cmd.Flag(&c.Schema).Help("Print the versioned JSON creation schema")
+	cmd.Flag(&c.NoInteraction).Help("Create using explicit options without a terminal wizard")
+	cmd.Flag(&c.Name).Help("Project display name")
+	cmd.Flag(&c.Module).Help("Go module path")
+	cmd.Flag(&c.Path).Help("New project directory")
+	cmd.Flag(&c.Components).Default("@default").Help("Comma-separated component keys")
+	cmd.Flag(&c.StarterKit).Default("none").Help("Frontend starter kit")
+	cmd.Flag(&c.ComponentLibrary).Default(true).Help("Include starter component examples")
+	cmd.Flag(&c.HelpFormat).Default("framework").Help("Generated CLI help format")
+	cmd.Flag(&c.Atlas).Default("recommended").Help("Agent support preset: recommended, minimal, custom, skip")
+	cmd.Flag(&c.AtlasAgents).Default("@default").Help("Comma-separated agent keys for custom Atlas support")
+	cmd.Flag(&c.AtlasSurfaces).Default("@default").Help("Comma-separated integration keys for custom Atlas support")
+	cmd.Flag(&c.Demo).Help("Include the framework demo application")
+	cmd.Flag(&c.Example).Help("Reference app: gopher_eats")
+	cmd.Flag(&c.AllowNonEmpty).Help("Allow creating a project in a non-empty directory")
 }
 
 // Run selects schema discovery, argument-driven creation, or the interactive project wizard.

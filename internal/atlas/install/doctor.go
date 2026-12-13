@@ -15,8 +15,8 @@ type DoctorCmd struct {
 }
 
 // Signature defines the command metadata for DoctorCmd.
-func (c *DoctorCmd) Signature(spec *command.Command) {
-	spec.Define("atlas:doctor", "Report Atlas install health")
+func (c *DoctorCmd) Signature(cmd *command.Command) {
+	cmd.Define("atlas:doctor", "Report Atlas install health")
 }
 
 // Run executes the Atlas install status check.

@@ -51,19 +51,19 @@ type MonitorSeedCmd struct {
 const monitorSeedDefaultCount = 10000
 
 // Signature defines CLI metadata for this command.
-func (c *MonitorSeedCmd) Signature(spec *command.Command) {
-	spec.Define("monitor:seed", "Seed monitoring targets for load testing")
-	spec.Flag(&c.Source).Help("Seed source (tranco, popular, file path, CSV URL, or comma-separated domains)").Default("tranco")
-	spec.Flag(&c.Profile).Help("Seed profile. Overrides source/count defaults when set.").In("popular", "top-1k", "1k", "top1k", "top-10k", "10k", "top10k").Default("popular")
-	spec.Flag(&c.Count).Help("Number of monitors to seed").Default(10000)
-	spec.Flag(&c.HostLimit).Help("Maximum candidate hosts to resolve and validate before filtering. Defaults to 3x count when unset.").Default(0)
-	spec.Flag(&c.Interval).Help("Monitor interval in seconds").Default(60)
-	spec.Flag(&c.Timeout).Help("Monitor timeout in milliseconds").Default(5000)
-	spec.Flag(&c.Tag).Help("Optional tag label for seeded monitors").Default("loadtest")
-	spec.Flag(&c.Validate).Help("Validate targets are reachable before insert").Default(true)
-	spec.Flag(&c.ValidateTimeoutMS).Help("Validation timeout in milliseconds").Default(500)
-	spec.Flag(&c.ValidateWorkers).Help("Concurrent workers for target validation").Default(100)
-	spec.Flag(&c.DryRun).Help("Preview monitors without writing to the database")
+func (c *MonitorSeedCmd) Signature(cmd *command.Command) {
+	cmd.Define("monitor:seed", "Seed monitoring targets for load testing")
+	cmd.Flag(&c.Source).Help("Seed source (tranco, popular, file path, CSV URL, or comma-separated domains)").Default("tranco")
+	cmd.Flag(&c.Profile).Help("Seed profile. Overrides source/count defaults when set.").In("popular", "top-1k", "1k", "top1k", "top-10k", "10k", "top10k").Default("popular")
+	cmd.Flag(&c.Count).Help("Number of monitors to seed").Default(10000)
+	cmd.Flag(&c.HostLimit).Help("Maximum candidate hosts to resolve and validate before filtering. Defaults to 3x count when unset.").Default(0)
+	cmd.Flag(&c.Interval).Help("Monitor interval in seconds").Default(60)
+	cmd.Flag(&c.Timeout).Help("Monitor timeout in milliseconds").Default(5000)
+	cmd.Flag(&c.Tag).Help("Optional tag label for seeded monitors").Default("loadtest")
+	cmd.Flag(&c.Validate).Help("Validate targets are reachable before insert").Default(true)
+	cmd.Flag(&c.ValidateTimeoutMS).Help("Validation timeout in milliseconds").Default(500)
+	cmd.Flag(&c.ValidateWorkers).Help("Concurrent workers for target validation").Default(100)
+	cmd.Flag(&c.DryRun).Help("Preview monitors without writing to the database")
 }
 
 // NewMonitorSeedCmd creates a new MonitorSeedCmd.

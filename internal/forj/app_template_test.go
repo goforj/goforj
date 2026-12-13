@@ -21,7 +21,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(base, "about_cmd.go.tmpl"): {
-			`spec.Define("about", "Show environment and configured services for this app")`, `Preboot() {}`,
+			`cmd.Define("about", "Show environment and configured services for this app")`, `Preboot() {}`,
 			`type AboutCmd struct {`,
 			`JSON`,
 			`NoColor`,
@@ -51,7 +51,7 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`report_processing  redis   report-processing`,
 		},
 		filepath.Join(base, "health_cmd.go.tmpl"): {
-			`spec.Define("health", "Query a live app readiness or liveness endpoint")`, `Preboot() {}`,
+			`cmd.Define("health", "Query a live app readiness or liveness endpoint")`, `Preboot() {}`,
 			`type HealthCmd struct {`,
 			`Probe`,
 			`TimeoutMs`,
@@ -66,10 +66,10 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`return printJSON(map[string]any{`,
 		},
 		filepath.Join(base, "db_shell_cmd.go.tmpl"): {
-			`spec.Define("db:shell", "Open a shell for a configured database connection")`, `spec.Alias("db")`, `Preboot() {}`,
+			`cmd.Define("db:shell", "Open a shell for a configured database connection")`, `cmd.Alias("db")`, `Preboot() {}`,
 			`type DBShellCmd struct {`,
 			`RawArgs    []string`,
-			`spec.Arg(&c.RawArgs).Passthrough()`,
+			`cmd.Arg(&c.RawArgs).Passthrough()`,
 			`Method     string`,
 			`func (c *DBShellCmd) applyInlineWrapperFlags() error`,
 			`func (c *DBShellCmd) parsedArgs() dbShellParsedArgs`,
@@ -81,10 +81,10 @@ func TestAboutCommandTemplateIsWired(t *testing.T) {
 			`"{{.GoModuleName}}/internal/runtime"`,
 		},
 		filepath.Join(base, "cache_shell_cmd.go.tmpl"): {
-			`spec.Define("cache:shell", "Open a shell for a configured cache store")`, `spec.Alias("cache")`, `Preboot() {}`,
+			`cmd.Define("cache:shell", "Open a shell for a configured cache store")`, `cmd.Alias("cache")`, `Preboot() {}`,
 			`type CacheShellCmd struct {`,
 			`RawArgs  []string`,
-			`spec.Arg(&c.RawArgs).Passthrough()`,
+			`cmd.Arg(&c.RawArgs).Passthrough()`,
 			`Method   string`,
 			`func (c *CacheShellCmd) applyInlineWrapperFlags() error`,
 			`func (c *CacheShellCmd) parsedArgs() cacheShellParsedArgs`,
@@ -679,19 +679,19 @@ func TestCommandMetadataLivesInSignatures(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "cmd", "run_cmd.go.tmpl"): {
-			`spec.Define("run", "Run enabled app runtimes together")`, `spec.Alias("app")`,
+			`cmd.Define("run", "Run enabled app runtimes together")`, `cmd.Alias("app")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "serve_cmd.go.tmpl"): {
-			`spec.Define("http:serve", "Start the HTTP server")`, `spec.Alias("api")`,
+			`cmd.Define("http:serve", "Start the HTTP server")`, `cmd.Alias("api")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "schedules", "cmd.go.tmpl"): {
-			`spec.Define("schedule:run", "Runs the scheduler indefinitely")`, `spec.Alias("scheduler")`,
+			`cmd.Define("schedule:run", "Runs the scheduler indefinitely")`, `cmd.Alias("scheduler")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "jobs", "worker_cmd.go.tmpl"): {
-			`spec.Define("queue:work", "Runs queue workers indefinitely")`, `spec.Alias("worker")`,
+			`cmd.Define("queue:work", "Runs queue workers indefinitely")`, `cmd.Alias("worker")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "routes_list_cmd.go.tmpl"): {
-			`spec.Define("route:list", "List HTTP routes")`,
+			`cmd.Define("route:list", "List HTTP routes")`,
 		},
 		filepath.Join(filepath.Dir(currentFile), "..", "..", "templates", "internal", "http", "openapi.go.tmpl"): {
 			`func defaultOpenAPISpecPathForApp() string`,
@@ -839,7 +839,7 @@ func TestWorkerTemplatesSupportNamedQueueSelection(t *testing.T) {
 
 	files := map[string][]string{
 		filepath.Join(templateRoot, "worker_cmd.go.tmpl"): {
-			"spec.Flag(&c.Queues).Name(\"queue\").Short('q')",
+			"cmd.Flag(&c.Queues).Name(\"queue\").Short('q')",
 			`Queues: c.Queues`,
 		},
 		filepath.Join(templateRoot, "runtime.go.tmpl"): {

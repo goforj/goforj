@@ -25,12 +25,12 @@ func NewWorkerCmd(
 }
 
 // Signature defines CLI metadata for this command.
-func (c *WorkerCmd) Signature(spec *command.Command) {
-	spec.Define("queue:work", "Runs queue workers indefinitely")
-	spec.Alias("worker")
-	spec.Flag(&c.Queues).Name("queue").Short('q').Help("Queue name to work; repeat to work multiple queues")
+func (c *WorkerCmd) Signature(cmd *command.Command) {
+	cmd.Define("queue:work", "Runs queue workers indefinitely")
+	cmd.Alias("worker")
+	cmd.Flag(&c.Queues).Name("queue").Short('q').Help("Queue name to work; repeat to work multiple queues")
 {{- if .ProjectComponents.Metrics }}
-	spec.Flag(&c.MetricsPort).Help("Port for the dedicated jobs metrics endpoint")
+	cmd.Flag(&c.MetricsPort).Help("Port for the dedicated jobs metrics endpoint")
 {{- end }}
 }
 

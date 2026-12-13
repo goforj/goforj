@@ -26,11 +26,11 @@ type PollCmd struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *PollCmd) Signature(spec *command.Command) {
-	spec.Define("monitor:poll", "Run or enqueue one polling cycle (supports --monitor, --sync, --json)")
-	spec.Flag(&c.MonitorID).Help("Optional monitor id to poll instead of all enabled monitors")
-	spec.Flag(&c.Sync).Help("Run checks synchronously in-process and wait for completion")
-	spec.Flag(&c.JSON).Help("Print command result as JSON")
+func (c *PollCmd) Signature(cmd *command.Command) {
+	cmd.Define("monitor:poll", "Run or enqueue one polling cycle (supports --monitor, --sync, --json)")
+	cmd.Flag(&c.MonitorID).Help("Optional monitor id to poll instead of all enabled monitors")
+	cmd.Flag(&c.Sync).Help("Run checks synchronously in-process and wait for completion")
+	cmd.Flag(&c.JSON).Help("Print command result as JSON")
 }
 
 // NewPollCmd creates a new PollCmd.

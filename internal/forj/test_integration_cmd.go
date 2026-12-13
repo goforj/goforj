@@ -147,16 +147,16 @@ var dbIntegrationVariantSpecs = map[string]dbIntegrationVariantSpec{
 }
 
 // Signature exposes integration validation as a maintainer-only command.
-func (c *TestIntegrationCmd) Signature(spec *command.Command) {
-	spec.Define("test:integration", "Run integration tests")
-	spec.Hidden()
-	spec.Arg(&c.Suite).Default("all").In("framework", "rendered", "all").Help("Integration suite to run")
-	spec.Flag(&c.Target).Help("Integration target to run").Default("all").In("all", "auth", "makecmd", "modelgen", "migrations", "database")
-	spec.Flag(&c.Variant).Help("Database variant selection").Default("all").In("sqlite", "mysql", "postgres", "all")
-	spec.Flag(&c.Shard).Help("Run one framework shard in N/M form (for example 1/6)")
-	spec.Flag(&c.FrameworkProfile).Help("Framework integration profile").Default("integration").In("integration", "lighthouse", "multiapp", "verifiercalibration")
-	spec.Flag(&c.Silent).Help("Suppress command output").Short('s')
-	spec.Flag(&c.Verbose).Help("Enable verbose test output").Short('v')
+func (c *TestIntegrationCmd) Signature(cmd *command.Command) {
+	cmd.Define("test:integration", "Run integration tests")
+	cmd.Hidden()
+	cmd.Arg(&c.Suite).Default("all").In("framework", "rendered", "all").Help("Integration suite to run")
+	cmd.Flag(&c.Target).Help("Integration target to run").Default("all").In("all", "auth", "makecmd", "modelgen", "migrations", "database")
+	cmd.Flag(&c.Variant).Help("Database variant selection").Default("all").In("sqlite", "mysql", "postgres", "all")
+	cmd.Flag(&c.Shard).Help("Run one framework shard in N/M form (for example 1/6)")
+	cmd.Flag(&c.FrameworkProfile).Help("Framework integration profile").Default("integration").In("integration", "lighthouse", "multiapp", "verifiercalibration")
+	cmd.Flag(&c.Silent).Help("Suppress command output").Short('s')
+	cmd.Flag(&c.Verbose).Help("Enable verbose test output").Short('v')
 }
 
 // NewTestIntegrationCmd creates a new TestIntegrationCmd instance.

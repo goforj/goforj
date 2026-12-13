@@ -87,18 +87,18 @@ func addTelemetryCLIPrivacyFixture(t *testing.T, root string) {
 	updated = strings.Replace(updated, "return []command.Signature{", "return []command.Signature{&r.ReviewSecretCmd,", 1)
 	updated += `
 // Signature registers application flags at the command root.
-func (r *Commands) Signature(spec *command.Command) {
-    spec.Define("app", "")
-    spec.Flag(&r.Token).Sensitive()
+func (r *Commands) Signature(cmd *command.Command) {
+    cmd.Define("app", "")
+    cmd.Flag(&r.Token).Sensitive()
 }
 
 // telemetryPrivacyCommand models a private positional value.
 type telemetryPrivacyCommand struct{ Value string }
 
 // Signature keeps the argument value out of the command name.
-func (c *telemetryPrivacyCommand) Signature(spec *command.Command) {
-    spec.Define("review:secret", "")
-    spec.Arg(&c.Value)
+func (c *telemetryPrivacyCommand) Signature(cmd *command.Command) {
+    cmd.Define("review:secret", "")
+    cmd.Arg(&c.Value)
 }
 
 // Run leaves the fixture input untouched.

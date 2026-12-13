@@ -82,18 +82,18 @@ type Cmd struct {
 }
 
 // Signature exposes make:app as a framework-owned app creation command.
-func (c *Cmd) Signature(spec *command.Command) {
-	spec.Define("make:app", "Create a new app")
-	spec.Description(c.Help())
-	spec.Arg(&c.Name).Optional().Help("App name, such as admin or statuspage")
-	spec.Flag(&c.Components).Help("Comma-separated app components, such as web-api,jobs")
-	spec.Flag(&c.Without).Help("Comma-separated app components to remove from the default app selection")
-	spec.Flag(&c.StarterKit).Help("Frontend starter kit for apps with Web UI")
-	spec.Flag(&c.ComponentLibrary).Help("Include the selected starter kit's component showcase: on or off")
-	spec.Flag(&c.HelpFormat).Help("Help output format for app CLI commands: framework, external_cli, or guided")
-	spec.Flag(&c.DevRun).Help("Command for forj dev to run through this app binary, such as run or queue:work")
-	spec.Flag(&c.SkipWire).Help("Render files without running Wire generation")
-	spec.Flag(&c.Remove).Help("Remove the conventional files and metadata for an app")
+func (c *Cmd) Signature(cmd *command.Command) {
+	cmd.Define("make:app", "Create a new app")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Optional().Help("App name, such as admin or statuspage")
+	cmd.Flag(&c.Components).Help("Comma-separated app components, such as web-api,jobs")
+	cmd.Flag(&c.Without).Help("Comma-separated app components to remove from the default app selection")
+	cmd.Flag(&c.StarterKit).Help("Frontend starter kit for apps with Web UI")
+	cmd.Flag(&c.ComponentLibrary).Help("Include the selected starter kit's component showcase: on or off")
+	cmd.Flag(&c.HelpFormat).Help("Help output format for app CLI commands: framework, external_cli, or guided")
+	cmd.Flag(&c.DevRun).Help("Command for forj dev to run through this app binary, such as run or queue:work")
+	cmd.Flag(&c.SkipWire).Help("Render files without running Wire generation")
+	cmd.Flag(&c.Remove).Help("Remove the conventional files and metadata for an app")
 }
 
 // NewCmd creates a new Cmd.

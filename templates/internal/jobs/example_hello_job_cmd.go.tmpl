@@ -26,8 +26,8 @@ func NewExampleHelloJobCmd(logger *logger.AppLogger, queues *queues.Manager) *Ex
 }
 
 // Signature defines CLI metadata for this command.
-func (c *ExampleHelloJobCmd) Signature(spec *command.Command) {
-	spec.Define("queue:hello-test", "Example job command")
+func (c *ExampleHelloJobCmd) Signature(cmd *command.Command) {
+	cmd.Define("queue:hello-test", "Example job command")
 }
 
 // Run sends ten greetings through the configured queue.

@@ -181,7 +181,7 @@ func (r *RootCmd) CommandList() []command.Signature {
 }
 
 // Signature exposes the developer switch to every subcommand.
-func (r *RootCmd) Signature(spec *command.Command) {
-	spec.Define("goforj", "GoForj CLI\n  The composable stack for building with Go.")
-	spec.Flag(&r.Dev).Alias("x").Env("FORJ_DEV").Hidden()
+func (r *RootCmd) Signature(cmd *command.Command) {
+	cmd.Define("goforj", "GoForj CLI\n  The composable stack for building with Go.")
+	cmd.Flag(&r.Dev).Alias("x").Env("FORJ_DEV").Hidden()
 }

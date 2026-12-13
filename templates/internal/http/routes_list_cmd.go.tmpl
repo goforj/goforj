@@ -23,9 +23,9 @@ func NewRouteListCmd(logger *logger.AppLogger, server *Server) *RouteListCmd {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *RouteListCmd) Signature(spec *command.Command) {
-	spec.Define("route:list", "List HTTP routes")
-	spec.Flag(&c.JSON).Help("Print route entries as JSON")
+func (c *RouteListCmd) Signature(cmd *command.Command) {
+	cmd.Define("route:list", "List HTTP routes")
+	cmd.Flag(&c.JSON).Help("Print route entries as JSON")
 }
 
 // Run executes the command to list all registered routes.

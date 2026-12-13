@@ -24,11 +24,11 @@ func NewCmd(
 }
 
 // Signature defines CLI metadata for this command.
-func (c *Cmd) Signature(spec *command.Command) {
-	spec.Define("schedule:run", "Runs the scheduler indefinitely")
-	spec.Alias("scheduler")
+func (c *Cmd) Signature(cmd *command.Command) {
+	cmd.Define("schedule:run", "Runs the scheduler indefinitely")
+	cmd.Alias("scheduler")
 {{- if .Components.Metrics }}
-	spec.Flag(&c.MetricsPort).Help("Port for the dedicated scheduler metrics endpoint")
+	cmd.Flag(&c.MetricsPort).Help("Port for the dedicated scheduler metrics endpoint")
 {{- end }}
 }
 

@@ -18,9 +18,9 @@ type LocalProvidersCmd struct {
 }
 
 // Signature places the local-provider switch alongside the existing environment commands.
-func (c *LocalProvidersCmd) Signature(spec *command.Command) {
-	spec.Define("env:local", "Choose resource drivers, use local providers, or restore settings")
-	spec.Description(c.Help())
+func (c *LocalProvidersCmd) Signature(cmd *command.Command) {
+	cmd.Define("env:local", "Choose resource drivers, use local providers, or restore settings")
+	cmd.Description(c.Help())
 }
 
 // Help explains which files and running processes the local-provider switch affects.

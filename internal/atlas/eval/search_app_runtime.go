@@ -40,8 +40,8 @@ import (
 type HelloWorldCmd struct { service *catalog.Service }
 
 // Signature preserves the generated command registration.
-func (*HelloWorldCmd) Signature(spec *command.Command) {
-    spec.Define("hello:world", "Check the search runtime")
+func (*HelloWorldCmd) Signature(cmd *command.Command) {
+    cmd.Define("hello:world", "Check the search runtime")
 }
 
 // NewHelloWorldCmd requires the candidate's catalog provider to participate in App construction.

@@ -24,11 +24,11 @@ type MonitorRetentionCmd struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *MonitorRetentionCmd) Signature(spec *command.Command) {
-	spec.Define("monitor:retention", "Run monitoring retention downsample + truncation")
-	spec.Flag(&c.DryRun).Help("Preview work without writing/deleting data")
-	spec.Flag(&c.Now).Help("Optional RFC3339 time override for deterministic runs")
-	spec.Flag(&c.JSON).Help("Print command result as JSON")
+func (c *MonitorRetentionCmd) Signature(cmd *command.Command) {
+	cmd.Define("monitor:retention", "Run monitoring retention downsample + truncation")
+	cmd.Flag(&c.DryRun).Help("Preview work without writing/deleting data")
+	cmd.Flag(&c.Now).Help("Optional RFC3339 time override for deterministic runs")
+	cmd.Flag(&c.JSON).Help("Print command result as JSON")
 }
 
 // NewMonitorRetentionCmd creates a new MonitorRetentionCmd.

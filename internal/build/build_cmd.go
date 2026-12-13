@@ -58,18 +58,18 @@ func NewCmd(logger *logger.AppLogger, apiIndex apiindex.Preparer) *Cmd {
 }
 
 // Signature defines CLI metadata for the complete build pipeline.
-func (c *Cmd) Signature(spec *command.Command) {
-	spec.Define("build", "Build an App and all configured frontend assets")
-	spec.Group("build")
-	spec.Flag(&c.Timings).Help("Print per-step timings for generate, api index, and go build")
-	spec.Flag(&c.SkipWire).Help("Skip running wire before build").Hidden()
-	spec.Flag(&c.APIIndexStrict).Help("Fail when API indexing reports warnings or errors")
-	spec.Flag(&c.EnvDefaults).Help("Compile unset-only environment defaults as comma-separated KEY=value pairs")
-	spec.Flag(&c.EnvOverrides).Help("Compile forced environment overrides as comma-separated KEY=value pairs")
-	spec.Flag(&c.Profile).Help("Profile compile time for this build")
-	spec.Flag(&c.Top).Help("Limit profile results").Default(12)
-	spec.Flag(&c.Root).Help("Project root to build").Default(".")
-	spec.Arg(&c.Args).Passthrough().Help("Arguments passed through to go build")
+func (c *Cmd) Signature(cmd *command.Command) {
+	cmd.Define("build", "Build an App and all configured frontend assets")
+	cmd.Group("build")
+	cmd.Flag(&c.Timings).Help("Print per-step timings for generate, api index, and go build")
+	cmd.Flag(&c.SkipWire).Help("Skip running wire before build").Hidden()
+	cmd.Flag(&c.APIIndexStrict).Help("Fail when API indexing reports warnings or errors")
+	cmd.Flag(&c.EnvDefaults).Help("Compile unset-only environment defaults as comma-separated KEY=value pairs")
+	cmd.Flag(&c.EnvOverrides).Help("Compile forced environment overrides as comma-separated KEY=value pairs")
+	cmd.Flag(&c.Profile).Help("Profile compile time for this build")
+	cmd.Flag(&c.Top).Help("Limit profile results").Default(12)
+	cmd.Flag(&c.Root).Help("Project root to build").Default(".")
+	cmd.Arg(&c.Args).Passthrough().Help("Arguments passed through to go build")
 }
 
 // Run refreshes project source and frontend assets, then publishes API artifacts only after compilation succeeds.

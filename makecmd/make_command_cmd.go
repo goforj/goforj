@@ -43,19 +43,19 @@ type commandTarget struct {
 const defaultCommandOutputDir = "./internal/cmd"
 
 // Signature exposes make:command as preboot metadata so generation can run before full app startup.
-func (c *CommandCmd) Signature(spec *command.Command) {
-	spec.Define("make:command", "Create a new CLI command")
-	spec.Description(c.Help())
-	spec.Arg(&c.Name).Help("Name of the command (e.g. HelloWorld)")
-	spec.Flag(&c.OutputDir).Short('d').Help("Directory to write the command file to. Grouped names default to their owning package path.").Default("./internal/cmd")
-	spec.Flag(&c.CmdName).Name("name").Short('n').Alias("signature").Help("Override the command signature name (e.g. hello:world)")
-	spec.Flag(&c.Remove).Help("Remove the generated command file and wiring instead of creating it.")
-	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
-	spec.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
-	spec.Flag(&c.Open).Short('o').Help("Open the generated command in your editor.")
-	spec.Flag(&c.NoOpen).Help("Do not open the generated command, even when FORJ_MAKE_OPEN would.")
-	spec.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
-	spec.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
+func (c *CommandCmd) Signature(cmd *command.Command) {
+	cmd.Define("make:command", "Create a new CLI command")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Help("Name of the command (e.g. HelloWorld)")
+	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the command file to. Grouped names default to their owning package path.").Default("./internal/cmd")
+	cmd.Flag(&c.CmdName).Name("name").Short('n').Alias("signature").Help("Override the command signature name (e.g. hello:world)")
+	cmd.Flag(&c.Remove).Help("Remove the generated command file and wiring instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated command in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated command, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
 
 // Preboot marks a command that can run before services are wired.

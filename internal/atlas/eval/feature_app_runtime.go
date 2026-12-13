@@ -45,8 +45,8 @@ type HelloWorldCmd struct { service *checkout.Service }
 func NewHelloWorldCmd(service *checkout.Service) *HelloWorldCmd { return &HelloWorldCmd{service: service} }
 
 // Signature preserves the generated App's registered command identity.
-func (*HelloWorldCmd) Signature(spec *command.Command) {
-    spec.Define("hello:world", "Check the feature runtime")
+func (*HelloWorldCmd) Signature(cmd *command.Command) {
+    cmd.Define("hello:world", "Check the feature runtime")
 }
 
 // Run reads both flags from a request resolved by the real App resource graph.

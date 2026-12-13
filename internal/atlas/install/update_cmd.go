@@ -19,16 +19,16 @@ type UpdateCmd struct {
 }
 
 // Signature defines the command metadata for UpdateCmd.
-func (c *UpdateCmd) Signature(spec *command.Command) {
-	spec.Define("atlas:update", "Update Atlas agent integration")
-	spec.Flag(&c.Agent).Help("Agent to update. Repeatable. Supported: codex, claude, copilot, gemini")
-	spec.Flag(&c.AllAgents).Help("Update all supported agents")
-	spec.Flag(&c.Discover).Help("Re-detect the preferred local agent and update the committed selection")
-	spec.Flag(&c.Guidelines).Help("Update generated guideline files")
-	spec.Flag(&c.Skills).Help("Update generated skill or instruction files")
-	spec.Flag(&c.MCP).Help("Update MCP configuration")
-	spec.Flag(&c.NoInteraction).Help("Run without interactive prompts")
-	spec.Flag(&c.DryRun).Help("Show files that would be written without changing the project")
+func (c *UpdateCmd) Signature(cmd *command.Command) {
+	cmd.Define("atlas:update", "Update Atlas agent integration")
+	cmd.Flag(&c.Agent).Help("Agent to update. Repeatable. Supported: codex, claude, copilot, gemini")
+	cmd.Flag(&c.AllAgents).Help("Update all supported agents")
+	cmd.Flag(&c.Discover).Help("Re-detect the preferred local agent and update the committed selection")
+	cmd.Flag(&c.Guidelines).Help("Update generated guideline files")
+	cmd.Flag(&c.Skills).Help("Update generated skill or instruction files")
+	cmd.Flag(&c.MCP).Help("Update MCP configuration")
+	cmd.Flag(&c.NoInteraction).Help("Run without interactive prompts")
+	cmd.Flag(&c.DryRun).Help("Show files that would be written without changing the project")
 }
 
 // Run executes the Atlas update workflow.

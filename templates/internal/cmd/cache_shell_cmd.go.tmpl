@@ -82,19 +82,19 @@ func (e *cacheShellProcessExit) ExitCode() int {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *CacheShellCmd) Signature(spec *command.Command) {
-	spec.Define("cache:shell", "Open a shell for a configured cache store")
-	spec.Alias("cache")
-	spec.Description(c.Help())
-	spec.Arg(&c.RawArgs).Passthrough().Help("Optional cache store name, then arguments passed to the cache client after --")
-	spec.Flag(&c.Store).Help("Cache store name")
-	spec.Flag(&c.Method).Help("Connection method").In("auto", "local", "compose").Default("auto")
-	spec.Flag(&c.Print).Help("Print the selected client command without running it")
-	spec.Flag(&c.Exec).Help("Execute one cache command instead of opening an interactive shell")
-	spec.Flag(&c.Select).Help("Open an interactive cache selector when available")
-	spec.Flag(&c.NoSelect).Help("Disable interactive selection")
-	spec.Flag(&c.Verbose).Help("Print method selection details before launching")
-	spec.Flag(&c.NoColor).Help("Disable ANSI colors")
+func (c *CacheShellCmd) Signature(cmd *command.Command) {
+	cmd.Define("cache:shell", "Open a shell for a configured cache store")
+	cmd.Alias("cache")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.RawArgs).Passthrough().Help("Optional cache store name, then arguments passed to the cache client after --")
+	cmd.Flag(&c.Store).Help("Cache store name")
+	cmd.Flag(&c.Method).Help("Connection method").In("auto", "local", "compose").Default("auto")
+	cmd.Flag(&c.Print).Help("Print the selected client command without running it")
+	cmd.Flag(&c.Exec).Help("Execute one cache command instead of opening an interactive shell")
+	cmd.Flag(&c.Select).Help("Open an interactive cache selector when available")
+	cmd.Flag(&c.NoSelect).Help("Disable interactive selection")
+	cmd.Flag(&c.Verbose).Help("Print method selection details before launching")
+	cmd.Flag(&c.NoColor).Help("Disable ANSI colors")
 }
 // Preboot marks a command that can run before services are wired.
 func (*CacheShellCmd) Preboot() {}

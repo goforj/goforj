@@ -50,14 +50,14 @@ type httpRuntimeBenchmarkMetrics struct {
 }
 
 // Signature keeps the profiling command available to maintainers without exposing it in ordinary help.
-func (c *HTTPRuntimeProfileCmd) Signature(spec *command.Command) {
-	spec.Define("bench:http-runtime-profile", "Profile HTTP runtime benchmark modes")
-	spec.Hidden()
-	spec.Flag(&c.BenchTime).Help("Go benchmark benchtime, for example 3s or 50000x").Default("3s")
-	spec.Flag(&c.Modes).Help("Comma-separated benchmark modes").Default("baseline,metrics_only,logging_only,inspect_only,full_stack")
-	spec.Flag(&c.Top).Help("Top pprof entries to print per profile").Default(20)
-	spec.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
-	spec.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
+func (c *HTTPRuntimeProfileCmd) Signature(cmd *command.Command) {
+	cmd.Define("bench:http-runtime-profile", "Profile HTTP runtime benchmark modes")
+	cmd.Hidden()
+	cmd.Flag(&c.BenchTime).Help("Go benchmark benchtime, for example 3s or 50000x").Default("3s")
+	cmd.Flag(&c.Modes).Help("Comma-separated benchmark modes").Default("baseline,metrics_only,logging_only,inspect_only,full_stack")
+	cmd.Flag(&c.Top).Help("Top pprof entries to print per profile").Default(20)
+	cmd.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
+	cmd.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
 }
 
 // NewHTTPRuntimeProfileCmd wires profiling output through the shared application logger.

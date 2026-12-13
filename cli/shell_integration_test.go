@@ -38,9 +38,9 @@ func (r *RootCmd) CommandList() []command.Signature {
 }
 
 type InvoiceCmd struct{ DryRun bool }
-func (c *InvoiceCmd) Signature(spec *command.Command) {
-    spec.Define("invoice:send", "Send invoice")
-    spec.Flag(&c.DryRun)
+func (c *InvoiceCmd) Signature(cmd *command.Command) {
+    cmd.Define("invoice:send", "Send invoice")
+    cmd.Flag(&c.DryRun)
 }
 `)
 	// A broken sibling must never force a build or hide the healthy App.

@@ -103,8 +103,8 @@ type HelloWorldCmd struct {
 }
 
 // Signature preserves the generated command registration contract.
-func (*HelloWorldCmd) Signature(spec *command.Command) {
-    spec.Define("hello:world", "Check the notification runtime")
+func (*HelloWorldCmd) Signature(cmd *command.Command) {
+    cmd.Define("hello:world", "Check the notification runtime")
 }
 
 // NewHelloWorldCmd requires Wire to resolve the candidate's configured AlertService provider.

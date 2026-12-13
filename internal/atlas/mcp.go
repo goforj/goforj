@@ -10,9 +10,9 @@ import (
 type MCPCmd struct{}
 
 // Signature defines the command metadata for MCPCmd.
-func (c *MCPCmd) Signature(spec *command.Command) {
-	spec.Define("atlas:mcp", "Start the Atlas MCP server")
-	spec.Hidden()
+func (c *MCPCmd) Signature(cmd *command.Command) {
+	cmd.Define("atlas:mcp", "Start the Atlas MCP server")
+	cmd.Hidden()
 }
 
 // Run starts Atlas MCP over stdio. Stdout must stay reserved for MCP JSON-RPC.

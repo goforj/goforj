@@ -24,18 +24,18 @@ type RenderCmd struct {
 }
 
 // Signature defines the command-line contract used for registration.
-func (c *RenderCmd) Signature(spec *command.Command) {
-	spec.Define("render", "Run the project renderer")
-	spec.Hidden()
-	spec.Flag(&c.Components).Help("Components to render")
-	spec.Flag(&c.Only).Help("Render OpenAPI handlers (openapi), or inspect framework upgrades with --plan")
-	spec.Flag(&c.Verbose).Short('v').Help("Show detailed project rendering counts")
-	spec.Flag(&c.Timings).Help("Print render phase timings")
-	spec.Flag(&c.Plan).Help("Inspect a framework upgrade without changing the project")
-	spec.Flag(&c.JSON).Help("Print the experimental framework upgrade plan as JSON")
-	spec.Flag(&c.FromRenderer).Help("Comparison renderer executable supporting the framework snapshot protocol")
-	spec.Flag(&c.TargetRenderer).Help("Target renderer executable; defaults to this binary")
-	spec.Flag(&c.Snapshot).Help("Emit the experimental framework renderer snapshot protocol").Hidden()
+func (c *RenderCmd) Signature(cmd *command.Command) {
+	cmd.Define("render", "Run the project renderer")
+	cmd.Hidden()
+	cmd.Flag(&c.Components).Help("Components to render")
+	cmd.Flag(&c.Only).Help("Render OpenAPI handlers (openapi), or inspect framework upgrades with --plan")
+	cmd.Flag(&c.Verbose).Short('v').Help("Show detailed project rendering counts")
+	cmd.Flag(&c.Timings).Help("Print render phase timings")
+	cmd.Flag(&c.Plan).Help("Inspect a framework upgrade without changing the project")
+	cmd.Flag(&c.JSON).Help("Print the experimental framework upgrade plan as JSON")
+	cmd.Flag(&c.FromRenderer).Help("Comparison renderer executable supporting the framework snapshot protocol")
+	cmd.Flag(&c.TargetRenderer).Help("Target renderer executable; defaults to this binary")
+	cmd.Flag(&c.Snapshot).Help("Emit the experimental framework renderer snapshot protocol").Hidden()
 }
 
 // NewCmd creates a new RenderCmd.

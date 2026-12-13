@@ -30,18 +30,18 @@ type ControllerCmd struct {
 const defaultControllerOutputDir = "./internal"
 
 // Signature exposes make:controller as preboot metadata because route generation should not require app startup.
-func (c *ControllerCmd) Signature(spec *command.Command) {
-	spec.Define("make:controller", "Create a new controller")
-	spec.Description(c.Help())
-	spec.Arg(&c.Name).Help("Name of the controller (e.g. Hello)")
-	spec.Flag(&c.OutputDir).Short('d').Help("Directory to write the controller file to. Grouped names default to their owning package path.").Default("./internal")
-	spec.Flag(&c.Remove).Help("Remove the generated controller file and wiring instead of creating it.")
-	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
-	spec.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
-	spec.Flag(&c.Open).Short('o').Help("Open the generated controller in your editor.")
-	spec.Flag(&c.NoOpen).Help("Do not open the generated controller, even when FORJ_MAKE_OPEN would.")
-	spec.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
-	spec.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
+func (c *ControllerCmd) Signature(cmd *command.Command) {
+	cmd.Define("make:controller", "Create a new controller")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Help("Name of the controller (e.g. Hello)")
+	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the controller file to. Grouped names default to their owning package path.").Default("./internal")
+	cmd.Flag(&c.Remove).Help("Remove the generated controller file and wiring instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated controller in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated controller, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
 
 // Preboot marks a command that can run before services are wired.

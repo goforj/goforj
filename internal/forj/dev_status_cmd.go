@@ -109,11 +109,11 @@ type DevStatusCmd struct {
 }
 
 // Signature declares the hidden machine-oriented development status command.
-func (c *DevStatusCmd) Signature(spec *command.Command) {
-	spec.Define("dev:status", "Report development container status as JSON")
-	spec.Hidden()
-	spec.Flag(&c.JSON).Help("Print the versioned JSON status contract")
-	spec.Flag(&c.ResourcesOnly).Help("Report host-resolved project resources without querying the container runtime")
+func (c *DevStatusCmd) Signature(cmd *command.Command) {
+	cmd.Define("dev:status", "Report development container status as JSON")
+	cmd.Hidden()
+	cmd.Flag(&c.JSON).Help("Print the versioned JSON status contract")
+	cmd.Flag(&c.ResourcesOnly).Help("Report host-resolved project resources without querying the container runtime")
 }
 
 // Run emits exactly one versioned JSON report for a machine consumer.

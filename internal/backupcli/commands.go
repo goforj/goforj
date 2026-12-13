@@ -27,14 +27,14 @@ type CreateCmd struct {
 func NewCreateCmd() *CreateCmd { return &CreateCmd{Path: DefaultPath()} }
 
 // Signature defines CLI metadata for the backup creation command.
-func (c *CreateCmd) Signature(spec *command.Command) {
-	spec.Define("backup:create", "Create a native database backup")
-	spec.Flag(&c.Resources).Help("Exact db.<name> or storage.<name> resources (comma-separated)")
-	spec.Flag(&c.CopyObjects).Help("Copy S3 object contents instead of recording only an inventory")
-	spec.Flag(&c.MaxBytes).Help("Maximum total artifact bytes for explicitly selected resources")
-	spec.Flag(&c.Path).Name("to").Help("Backup directory").Default(".goforj/backups")
-	spec.Flag(&c.Resource).Help("Optional database connection name")
-	spec.Flag(&c.Portable).Help("Create a database-neutral portable archive")
+func (c *CreateCmd) Signature(cmd *command.Command) {
+	cmd.Define("backup:create", "Create a native database backup")
+	cmd.Flag(&c.Resources).Help("Exact db.<name> or storage.<name> resources (comma-separated)")
+	cmd.Flag(&c.CopyObjects).Help("Copy S3 object contents instead of recording only an inventory")
+	cmd.Flag(&c.MaxBytes).Help("Maximum total artifact bytes for explicitly selected resources")
+	cmd.Flag(&c.Path).Name("to").Help("Backup directory").Default(".goforj/backups")
+	cmd.Flag(&c.Resource).Help("Optional database connection name")
+	cmd.Flag(&c.Portable).Help("Create a database-neutral portable archive")
 }
 
 // Run delegates the parsed create request to the driver process.
@@ -51,9 +51,9 @@ type ListCmd struct {
 func NewListCmd() *ListCmd { return &ListCmd{Path: DefaultPath()} }
 
 // Signature defines CLI metadata for the backup list command.
-func (c *ListCmd) Signature(spec *command.Command) {
-	spec.Define("backup:list", "List database backups")
-	spec.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
+func (c *ListCmd) Signature(cmd *command.Command) {
+	cmd.Define("backup:list", "List database backups")
+	cmd.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
 }
 
 // Run delegates the parsed list request to the driver process.
@@ -71,10 +71,10 @@ type PlanCmd struct {
 func NewPlanCmd() *PlanCmd { return &PlanCmd{} }
 
 // Signature defines CLI metadata for the backup plan command.
-func (c *PlanCmd) Signature(spec *command.Command) {
-	spec.Define("backup:plan", "Show the database backup plan")
-	spec.Flag(&c.Resource).Help("Optional database connection name")
-	spec.Flag(&c.JSON).Help("Print machine-readable JSON")
+func (c *PlanCmd) Signature(cmd *command.Command) {
+	cmd.Define("backup:plan", "Show the database backup plan")
+	cmd.Flag(&c.Resource).Help("Optional database connection name")
+	cmd.Flag(&c.JSON).Help("Print machine-readable JSON")
 }
 
 // Run delegates the parsed plan request to the driver process.
@@ -93,11 +93,11 @@ type PruneCmd struct {
 func NewPruneCmd() *PruneCmd { return &PruneCmd{Path: DefaultPath()} }
 
 // Signature defines CLI metadata for the backup prune command.
-func (c *PruneCmd) Signature(spec *command.Command) {
-	spec.Define("backup:prune", "Prune old database backups")
-	spec.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
-	spec.Flag(&c.Keep).Help("Number of completed backups to retain").Default(14)
-	spec.Flag(&c.DryRun).Help("Print removals without deleting")
+func (c *PruneCmd) Signature(cmd *command.Command) {
+	cmd.Define("backup:prune", "Prune old database backups")
+	cmd.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
+	cmd.Flag(&c.Keep).Help("Number of completed backups to retain").Default(14)
+	cmd.Flag(&c.DryRun).Help("Print removals without deleting")
 }
 
 // Run delegates the parsed prune request to the driver process.
@@ -120,15 +120,15 @@ type RestoreCmd struct {
 func NewRestoreCmd() *RestoreCmd { return &RestoreCmd{} }
 
 // Signature defines CLI metadata for the backup restore command.
-func (c *RestoreCmd) Signature(spec *command.Command) {
-	spec.Define("backup:restore", "Restore a native database backup")
-	spec.Flag(&c.PrepareTargets).Help("Create missing selected S3 target buckets before a confirmed restore")
-	spec.Flag(&c.From).Required().Help("Backup set directory")
-	spec.Flag(&c.Resource).Help("Optional database connection name")
-	spec.Flag(&c.Portable).Help("Restore a database-neutral portable archive")
-	spec.Flag(&c.TargetDriver).Help("Target SQL driver for portable restore")
-	spec.Flag(&c.DryRun).Help("Print the restore plan without changing data")
-	spec.Flag(&c.Confirm).Help("Type restore-production to confirm destructive restore")
+func (c *RestoreCmd) Signature(cmd *command.Command) {
+	cmd.Define("backup:restore", "Restore a native database backup")
+	cmd.Flag(&c.PrepareTargets).Help("Create missing selected S3 target buckets before a confirmed restore")
+	cmd.Flag(&c.From).Required().Help("Backup set directory")
+	cmd.Flag(&c.Resource).Help("Optional database connection name")
+	cmd.Flag(&c.Portable).Help("Restore a database-neutral portable archive")
+	cmd.Flag(&c.TargetDriver).Help("Target SQL driver for portable restore")
+	cmd.Flag(&c.DryRun).Help("Print the restore plan without changing data")
+	cmd.Flag(&c.Confirm).Help("Type restore-production to confirm destructive restore")
 }
 
 // Run delegates the parsed restore request to the driver process.
@@ -145,9 +145,9 @@ type StatusCmd struct {
 func NewStatusCmd() *StatusCmd { return &StatusCmd{Path: DefaultPath()} }
 
 // Signature defines CLI metadata for the backup status command.
-func (c *StatusCmd) Signature(spec *command.Command) {
-	spec.Define("backup:status", "Show backup freshness")
-	spec.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
+func (c *StatusCmd) Signature(cmd *command.Command) {
+	cmd.Define("backup:status", "Show backup freshness")
+	cmd.Flag(&c.Path).Help("Backup directory").Default(".goforj/backups")
 }
 
 // Run delegates the parsed status request to the driver process.
@@ -164,9 +164,9 @@ type VerifyCmd struct {
 func NewVerifyCmd() *VerifyCmd { return &VerifyCmd{} }
 
 // Signature defines CLI metadata for the backup verification command.
-func (c *VerifyCmd) Signature(spec *command.Command) {
-	spec.Define("backup:verify", "Verify a database backup")
-	spec.Flag(&c.From).Required().Help("Backup set directory")
+func (c *VerifyCmd) Signature(cmd *command.Command) {
+	cmd.Define("backup:verify", "Verify a database backup")
+	cmd.Flag(&c.From).Required().Help("Backup set directory")
 }
 
 // Run delegates the parsed verify request to the driver process.

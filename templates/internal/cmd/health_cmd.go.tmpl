@@ -48,14 +48,14 @@ type healthProbeCheck struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *HealthCmd) Signature(spec *command.Command) {
-	spec.Define("health", "Query a live app readiness or liveness endpoint")
-	spec.Flag(&c.URL).Help("Base app URL or full probe URL")
-	spec.Flag(&c.Probe).Help("Probe to query").In("ready", "health").Default("ready")
-	spec.Flag(&c.TimeoutMs).Help("Request timeout in milliseconds").Default(2000)
-	spec.Flag(&c.JSON).Help("Print command result as JSON")
-	spec.Flag(&c.NoColor).Help("Disable ANSI colors")
-	spec.Flag(&c.Fail).Help("Exit non-zero when probe is not healthy")
+func (c *HealthCmd) Signature(cmd *command.Command) {
+	cmd.Define("health", "Query a live app readiness or liveness endpoint")
+	cmd.Flag(&c.URL).Help("Base app URL or full probe URL")
+	cmd.Flag(&c.Probe).Help("Probe to query").In("ready", "health").Default("ready")
+	cmd.Flag(&c.TimeoutMs).Help("Request timeout in milliseconds").Default(2000)
+	cmd.Flag(&c.JSON).Help("Print command result as JSON")
+	cmd.Flag(&c.NoColor).Help("Disable ANSI colors")
+	cmd.Flag(&c.Fail).Help("Exit non-zero when probe is not healthy")
 }
 // Preboot marks a command that can run before services are wired.
 func (*HealthCmd) Preboot() {}

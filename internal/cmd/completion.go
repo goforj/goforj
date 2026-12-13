@@ -34,8 +34,8 @@ func (c *CompletionCmd) Run() error {
 }
 
 // Signature limits completion output to the supported shells.
-func (c *CompletionCmd) Signature(spec *command.Command) {
-	spec.Define("completion", "Generate shell completions for Bash or Zsh")
-	spec.Description(c.Help())
-	spec.Arg(&c.Shell).In("bash", "zsh").Help("Shell to configure (bash or zsh)")
+func (c *CompletionCmd) Signature(cmd *command.Command) {
+	cmd.Define("completion", "Generate shell completions for Bash or Zsh")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Shell).In("bash", "zsh").Help("Shell to configure (bash or zsh)")
 }

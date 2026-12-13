@@ -39,9 +39,9 @@ steps:
         }
 
         // Signature keeps the public command name with its implementation.
-        func (c *ShowCmd) Signature(spec *command.Command) {
-                spec.Define("invoices:show", "Show an invoice")
-                spec.Arg(&c.ID).Help("Invoice ID")
+        func (c *ShowCmd) Signature(cmd *command.Command) {
+                cmd.Define("invoices:show", "Show an invoice")
+                cmd.Arg(&c.ID).Help("Invoice ID")
         }
 
         // NewShowCmd exposes the invoice service dependency to Wire.

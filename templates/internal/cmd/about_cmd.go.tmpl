@@ -38,10 +38,10 @@ type AboutCmd struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *AboutCmd) Signature(spec *command.Command) {
-	spec.Define("about", "Show environment and configured services for this app")
-	spec.Flag(&c.JSON).Help("Print as JSON")
-	spec.Flag(&c.NoColor).Help("Disable ANSI colors")
+func (c *AboutCmd) Signature(cmd *command.Command) {
+	cmd.Define("about", "Show environment and configured services for this app")
+	cmd.Flag(&c.JSON).Help("Print as JSON")
+	cmd.Flag(&c.NoColor).Help("Disable ANSI colors")
 }
 // Preboot marks a command that can run before services are wired.
 func (*AboutCmd) Preboot() {}

@@ -106,9 +106,9 @@ type ProjectDescribeCmd struct {
 }
 
 // Signature declares the machine-oriented project descriptor command.
-func (c *ProjectDescribeCmd) Signature(spec *command.Command) {
-	spec.Define("project:describe", "Describe static project topology as JSON")
-	spec.Flag(&c.JSON).Help("Print the versioned JSON project descriptor")
+func (c *ProjectDescribeCmd) Signature(cmd *command.Command) {
+	cmd.Define("project:describe", "Describe static project topology as JSON")
+	cmd.Flag(&c.JSON).Help("Print the versioned JSON project descriptor")
 }
 
 // Run emits exactly one descriptor, resolves project-owned topology in memory, and never starts generated code.

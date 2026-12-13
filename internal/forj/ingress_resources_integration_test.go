@@ -281,8 +281,8 @@ func (p *IngressProbe) CheckCache(store *cache.Cache, ctx context.Context) error
 }
 
 // Signature registers the resource probe only in this fixture.
-func (*IngressProbe) Signature(spec *command.Command) {
-    spec.Define("ingress-probe", "Check App resources")
+func (*IngressProbe) Signature(cmd *command.Command) {
+    cmd.Define("ingress-probe", "Check App resources")
 }
 
 // Run verifies the App supplied the expected managers and context.

@@ -78,9 +78,9 @@ func NewRunCmd(
 }
 
 // Signature defines CLI metadata for this command.
-func (c *RunCmd) Signature(spec *command.Command) {
-	spec.Define("run", "Run enabled app runtimes together")
-	spec.Alias("app")
+func (c *RunCmd) Signature(cmd *command.Command) {
+	cmd.Define("run", "Run enabled app runtimes together")
+	cmd.Alias("app")
 }
 
 // Run hosts the configured processes under one cancellation context.

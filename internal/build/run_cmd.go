@@ -43,12 +43,12 @@ func NewRunCmd(logger *logger.AppLogger, apiIndex apiindex.Preparer) *RunCmd {
 }
 
 // Signature defines CLI metadata for the compiled app command.
-func (c *RunCmd) Signature(spec *command.Command) {
-	spec.Define("run", "Run generate, API indexing, then compile and start the app")
-	spec.Flag(&c.Timings).Help("Print per-step timings for generate, API indexing, compilation, and app start")
-	spec.Flag(&c.APIIndexStrict).Help("Fail when API indexing reports warnings or errors")
-	spec.Flag(&c.Root).Help("Project root to run").Default(".")
-	spec.Arg(&c.Args).Passthrough().Help("Arguments passed through to the compiled app")
+func (c *RunCmd) Signature(cmd *command.Command) {
+	cmd.Define("run", "Run generate, API indexing, then compile and start the app")
+	cmd.Flag(&c.Timings).Help("Print per-step timings for generate, API indexing, compilation, and app start")
+	cmd.Flag(&c.APIIndexStrict).Help("Fail when API indexing reports warnings or errors")
+	cmd.Flag(&c.Root).Help("Project root to run").Default(".")
+	cmd.Arg(&c.Args).Passthrough().Help("Arguments passed through to the compiled app")
 }
 
 // Run executes generation, API indexing, and the generated app command.

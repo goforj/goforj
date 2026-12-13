@@ -25,7 +25,7 @@ func (c *HelloWorldCmd) Run() error {
 }
 
 // Signature hides the smoke command from regular help.
-func (c *HelloWorldCmd) Signature(spec *command.Command) {
-	spec.Define("hello:world", "Hello world command")
-	spec.Hidden()
+func (c *HelloWorldCmd) Signature(cmd *command.Command) {
+	cmd.Define("hello:world", "Hello world command")
+	cmd.Hidden()
 }

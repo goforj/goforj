@@ -52,14 +52,14 @@ type metricsOverheadProbeResult struct {
 }
 
 // Signature keeps the measurement command available to maintainers without exposing it in ordinary help.
-func (c *MetricsOverheadMeasureCmd) Signature(spec *command.Command) {
-	spec.Define("bench:metrics-overhead", "Measure generated telemetry overhead across observed surfaces")
-	spec.Hidden()
-	spec.Flag(&c.Iterations).Help("Fixed iterations for non-auth telemetry surfaces").Default(5000)
-	spec.Flag(&c.AuthIterations).Help("Fixed iterations for auth telemetry surface").Default(500)
-	spec.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(5)
-	spec.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
-	spec.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
+func (c *MetricsOverheadMeasureCmd) Signature(cmd *command.Command) {
+	cmd.Define("bench:metrics-overhead", "Measure generated telemetry overhead across observed surfaces")
+	cmd.Hidden()
+	cmd.Flag(&c.Iterations).Help("Fixed iterations for non-auth telemetry surfaces").Default(5000)
+	cmd.Flag(&c.AuthIterations).Help("Fixed iterations for auth telemetry surface").Default(500)
+	cmd.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(5)
+	cmd.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
+	cmd.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
 }
 
 // NewMetricsOverheadMeasureCmd wires measurement output through the shared application logger.

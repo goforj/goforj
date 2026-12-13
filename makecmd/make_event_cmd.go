@@ -36,17 +36,17 @@ func NewEventCmd() *EventCmd {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *EventCmd) Signature(spec *command.Command) {
-	spec.Define("make:event", "Create a new event")
-	spec.Arg(&c.Name).Help("Name of the event (e.g. UserRegistered)")
-	spec.Flag(&c.OutputDir).Short('d').Help("Directory to write the event file to. Grouped names default to their owning package path.").Default("./internal/events")
-	spec.Flag(&c.Remove).Help("Remove the generated event file instead of creating it.")
-	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
-	spec.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
-	spec.Flag(&c.Open).Short('o').Help("Open the generated event in your editor.")
-	spec.Flag(&c.NoOpen).Help("Do not open the generated event, even when FORJ_MAKE_OPEN would.")
-	spec.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
-	spec.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
+func (c *EventCmd) Signature(cmd *command.Command) {
+	cmd.Define("make:event", "Create a new event")
+	cmd.Arg(&c.Name).Help("Name of the event (e.g. UserRegistered)")
+	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the event file to. Grouped names default to their owning package path.").Default("./internal/events")
+	cmd.Flag(&c.Remove).Help("Remove the generated event file instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated event in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated event, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
 
 // Preboot marks a command that can run before services are wired.

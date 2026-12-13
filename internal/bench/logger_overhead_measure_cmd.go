@@ -45,13 +45,13 @@ type loggerOverheadRound struct {
 }
 
 // Signature keeps the measurement command available to maintainers without exposing it in ordinary help.
-func (c *LoggerOverheadMeasureCmd) Signature(spec *command.Command) {
-	spec.Define("bench:logger-overhead", "Measure generated logger overhead against direct zerolog")
-	spec.Hidden()
-	spec.Flag(&c.Iterations).Help("Fixed iterations per benchmark mode").Default(200000)
-	spec.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(3)
-	spec.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
-	spec.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
+func (c *LoggerOverheadMeasureCmd) Signature(cmd *command.Command) {
+	cmd.Define("bench:logger-overhead", "Measure generated logger overhead against direct zerolog")
+	cmd.Hidden()
+	cmd.Flag(&c.Iterations).Help("Fixed iterations per benchmark mode").Default(200000)
+	cmd.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(3)
+	cmd.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
+	cmd.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
 }
 
 // NewLoggerOverheadMeasureCmd wires measurement output through the shared application logger.

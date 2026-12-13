@@ -13,8 +13,8 @@ type prebootHelpRoot struct {
 type prebootHelpCommand struct{}
 
 // Signature provides a minimal preboot fixture.
-func (*prebootHelpCommand) Signature(spec *command.Command) {
-	spec.Define("example", "Example command")
+func (*prebootHelpCommand) Signature(cmd *command.Command) {
+	cmd.Define("example", "Example command")
 }
 
 // Preboot permits this fixture before startup.

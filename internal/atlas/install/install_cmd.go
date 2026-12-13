@@ -18,15 +18,15 @@ type InstallCmd struct {
 }
 
 // Signature defines the command metadata for InstallCmd.
-func (c *InstallCmd) Signature(spec *command.Command) {
-	spec.Define("atlas:install", "Install Atlas agent integration")
-	spec.Flag(&c.Agent).Help("Agent to install. Repeatable. Supported: codex, claude, copilot, gemini")
-	spec.Flag(&c.AllAgents).Help("Install all supported agents")
-	spec.Flag(&c.Guidelines).Help("Install generated guideline files")
-	spec.Flag(&c.Skills).Help("Install generated skill or instruction files")
-	spec.Flag(&c.MCP).Help("Install MCP configuration")
-	spec.Flag(&c.NoInteraction).Help("Run without interactive prompts")
-	spec.Flag(&c.DryRun).Help("Show files that would be written without changing the project")
+func (c *InstallCmd) Signature(cmd *command.Command) {
+	cmd.Define("atlas:install", "Install Atlas agent integration")
+	cmd.Flag(&c.Agent).Help("Agent to install. Repeatable. Supported: codex, claude, copilot, gemini")
+	cmd.Flag(&c.AllAgents).Help("Install all supported agents")
+	cmd.Flag(&c.Guidelines).Help("Install generated guideline files")
+	cmd.Flag(&c.Skills).Help("Install generated skill or instruction files")
+	cmd.Flag(&c.MCP).Help("Install MCP configuration")
+	cmd.Flag(&c.NoInteraction).Help("Run without interactive prompts")
+	cmd.Flag(&c.DryRun).Help("Show files that would be written without changing the project")
 }
 
 // Run executes the Atlas install workflow.

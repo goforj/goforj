@@ -11,8 +11,8 @@ import (
 type ListSkillsCmd struct{}
 
 // Signature defines the command metadata for ListSkillsCmd.
-func (c *ListSkillsCmd) Signature(spec *command.Command) {
-	spec.Define("atlas:list-skills", "List Atlas skills")
+func (c *ListSkillsCmd) Signature(cmd *command.Command) {
+	cmd.Define("atlas:list-skills", "List Atlas skills")
 }
 
 // Run prints built-in Atlas skill names.

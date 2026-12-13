@@ -29,10 +29,10 @@ type ResourcesListCmd struct {
 }
 
 // Signature keeps the developer inventory separate from the backup contract.
-func (c *ResourcesListCmd) Signature(spec *command.Command) {
-	spec.Define("resources:list", "List configured resources for this App")
-	spec.Flag(&c.Check).Help("Include readiness checks from the running local App")
-	spec.Flag(&c.JSON).Help("Print the inventory as JSON")
+func (c *ResourcesListCmd) Signature(cmd *command.Command) {
+	cmd.Define("resources:list", "List configured resources for this App")
+	cmd.Flag(&c.Check).Help("Include readiness checks from the running local App")
+	cmd.Flag(&c.JSON).Help("Print the inventory as JSON")
 }
 
 // Run lists resources from the same Project files used by generation.
@@ -47,12 +47,12 @@ type ResourcesShowCmd struct {
 }
 
 // Signature exposes a lookup by logical name even when the backend name differs.
-func (c *ResourcesShowCmd) Signature(spec *command.Command) {
-	spec.Define("resources:show", "Show a resource's driver, configuration source and accessor")
-	spec.Arg(&c.Kind).Help("Resource kind, such as cache or queue")
-	spec.Arg(&c.Name).Optional().Help("Logical resource name, defaults to the selected resource")
-	spec.Flag(&c.Check).Help("Include readiness from the running local App")
-	spec.Flag(&c.JSON).Help("Print the resource as JSON")
+func (c *ResourcesShowCmd) Signature(cmd *command.Command) {
+	cmd.Define("resources:show", "Show a resource's driver, configuration source and accessor")
+	cmd.Arg(&c.Kind).Help("Resource kind, such as cache or queue")
+	cmd.Arg(&c.Name).Optional().Help("Logical resource name, defaults to the selected resource")
+	cmd.Flag(&c.Check).Help("Include readiness from the running local App")
+	cmd.Flag(&c.JSON).Help("Print the resource as JSON")
 }
 
 // Run narrows the inventory before making any optional readiness request.

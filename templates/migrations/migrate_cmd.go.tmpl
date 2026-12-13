@@ -32,11 +32,11 @@ func NewMigrateCmd(
 }
 
 // Signature defines CLI metadata for this command.
-func (c *MigrateCmd) Signature(spec *command.Command) {
-	spec.Define("migrate", "Run database migration")
-	spec.Flag(&c.Step).Help("Number of migrations to apply").Default(0)
-	spec.Flag(&c.DryRun).Help("Show what would run without applying")
-	spec.Flag(&c.Connection).Help("Database connection name")
+func (c *MigrateCmd) Signature(cmd *command.Command) {
+	cmd.Define("migrate", "Run database migration")
+	cmd.Flag(&c.Step).Help("Number of migrations to apply").Default(0)
+	cmd.Flag(&c.DryRun).Help("Show what would run without applying")
+	cmd.Flag(&c.Connection).Help("Database connection name")
 }
 
 // Run executes the command.

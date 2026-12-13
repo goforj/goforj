@@ -23,9 +23,9 @@ func NewValidateOpenAPICmd(resolveApp AppResolver) *ValidateOpenAPICmd {
 }
 
 // Signature exposes validation alongside the commands that generate API artifacts.
-func (c *ValidateOpenAPICmd) Signature(spec *command.Command) {
-	spec.Define("openapi:validate", "Validate the generated OpenAPI document")
-	spec.Group("build")
+func (c *ValidateOpenAPICmd) Signature(cmd *command.Command) {
+	cmd.Define("openapi:validate", "Validate the generated OpenAPI document")
+	cmd.Group("build")
 }
 
 // Run validates the published artifact without modifying the App or its build outputs.

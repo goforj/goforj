@@ -25,20 +25,20 @@ type SyncCmd struct {
 }
 
 // Signature keeps the public spelling stable for scripts and shell completion.
-func (c *SyncCmd) Signature(spec *command.Command) {
-    spec.Define("reports:sync", "Import reports from a file")
-    spec.Alias("reports:import")
-    spec.Arg(&c.File).Help("File to import")
-    spec.Flag(&c.BatchSize).Short('b').Default(500).Env("REPORT_BATCH_SIZE")
-    spec.Flag(&c.DryRun).Help("Preview without saving")
+func (c *SyncCmd) Signature(cmd *command.Command) {
+    cmd.Define("reports:sync", "Import reports from a file")
+    cmd.Alias("reports:import")
+    cmd.Arg(&c.File).Help("File to import")
+    cmd.Flag(&c.BatchSize).Short('b').Default(500).Env("REPORT_BATCH_SIZE")
+    cmd.Flag(&c.DryRun).Help("Preview without saving")
 }
 ```
 
-Arguments are required unless you call `.Optional()`. Flags are optional unless you call `.Required()`. Use `.Name("queue")` to keep `--queue` when the field is `Queues`. Use `.In("csv", "json")` for choices and `.Passthrough()` on a trailing `[]string` for arguments forwarded to another program. For an existing `Help() string` method, add `spec.Description(c.Help())` to the signature.
+Arguments are required unless you call `.Optional()`. Flags are optional unless you call `.Required()`. Use `.Name("queue")` to keep `--queue` when the field is `Queues`. Use `.In("csv", "json")` for choices and `.Passthrough()` on a trailing `[]string` for arguments forwarded to another program. For an existing `Help() string` method, add `cmd.Description(c.Help())` to the signature.
 
 Keep signatures free of side effects. Root help can call them on zero-value commands before Wire runs. Use literal names and direct field references so `forj` can read help and complete flags from source without compiling the App. Dynamic declarations can require the compiled App for help and may be absent from source completion.
 
-Keep `Run() error` or `Run(ctx context.Context) error`. For invocation metadata use `Run(inv *command.Command) error` and pass `inv.Context()` to services. Replace handlers that relied on parser-injected parameters with constructor dependencies. A wired App passes a `*cmd.Context` as its standard context. If you previously accepted `Run(c *cmd.Context)`, use `c := ctx.(*cmd.Context)` at the wired handler boundary and supply `cmd.NewContext` in direct tests.
+Keep `Run() error` or `Run(ctx context.Context) error`. For invocation metadata use `Run(cmd *command.Command) error` and pass `cmd.Context()` to services. Replace handlers that relied on parser-injected parameters with constructor dependencies. A wired App passes a `*cmd.Context` as its standard context. If you previously accepted `Run(c *cmd.Context)`, use `c := ctx.(*cmd.Context)` at the wired handler boundary and supply `cmd.NewContext` in direct tests.
 
 Replace the old `goforj:"preboot"` or `goforj:"skip_boot"` marker with an empty `Preboot()` method only for commands that can run without wired services.
 

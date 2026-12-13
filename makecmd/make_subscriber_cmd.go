@@ -40,19 +40,19 @@ func NewSubscriberCmd() *SubscriberCmd {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *SubscriberCmd) Signature(spec *command.Command) {
-	spec.Define("make:subscriber", "Create a new event subscriber")
-	spec.Description(c.Help())
-	spec.Arg(&c.Name).Help("Name of the subscriber event (e.g. Billing:InvoicePaid)")
-	spec.Flag(&c.OutputDir).Short('d').Help("Directory to write the subscriber file to. Grouped names default to their owning package path.").Default("./internal/events")
-	spec.Flag(&c.Bus).Help("Event bus to subscribe on. Defaults to the default bus.").Default("default")
-	spec.Flag(&c.Remove).Help("Remove the generated subscriber file and wiring instead of creating it.")
-	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
-	spec.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
-	spec.Flag(&c.Open).Short('o').Help("Open the generated subscriber in your editor.")
-	spec.Flag(&c.NoOpen).Help("Do not open the generated subscriber, even when FORJ_MAKE_OPEN would.")
-	spec.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
-	spec.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
+func (c *SubscriberCmd) Signature(cmd *command.Command) {
+	cmd.Define("make:subscriber", "Create a new event subscriber")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Help("Name of the subscriber event (e.g. Billing:InvoicePaid)")
+	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the subscriber file to. Grouped names default to their owning package path.").Default("./internal/events")
+	cmd.Flag(&c.Bus).Help("Event bus to subscribe on. Defaults to the default bus.").Default("default")
+	cmd.Flag(&c.Remove).Help("Remove the generated subscriber file and wiring instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated subscriber in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated subscriber, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
 
 // Preboot marks a command that can run before services are wired.

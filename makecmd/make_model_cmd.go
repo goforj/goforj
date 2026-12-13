@@ -71,22 +71,22 @@ func NewModelCmd(openDatabase func() (*sql.DB, string, error)) *ModelCmd {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *ModelCmd) Signature(spec *command.Command) {
-	spec.Define("make:model", "Create a new model")
-	spec.Description(c.Help())
-	spec.Flag(&c.Config).Help("Optional path to YAML relationship config").Default(".db-relationships.yaml")
-	spec.Arg(&c.Table).Help("Table name to generate model for")
-	spec.Flag(&c.Output).Help("Directory to write the model to").Default("./internal/models")
-	spec.Flag(&c.Package).Help("Package under internal to write the model to").Short('p')
-	spec.Flag(&c.Encrypt).Help("Comma-separated column or field names to encrypt").Name("encrypt")
-	spec.Flag(&c.Compress).Help("Comma-separated column or field names to compress").Name("compress")
-	spec.Flag(&c.Remove).Help("Remove the generated model file and repository wiring instead of creating it.")
-	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
-	spec.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
-	spec.Flag(&c.Open).Short('o').Help("Open the generated model in your editor.")
-	spec.Flag(&c.NoOpen).Help("Do not open the generated model, even when FORJ_MAKE_OPEN would.")
-	spec.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
-	spec.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
+func (c *ModelCmd) Signature(cmd *command.Command) {
+	cmd.Define("make:model", "Create a new model")
+	cmd.Description(c.Help())
+	cmd.Flag(&c.Config).Help("Optional path to YAML relationship config").Default(".db-relationships.yaml")
+	cmd.Arg(&c.Table).Help("Table name to generate model for")
+	cmd.Flag(&c.Output).Help("Directory to write the model to").Default("./internal/models")
+	cmd.Flag(&c.Package).Help("Package under internal to write the model to").Short('p')
+	cmd.Flag(&c.Encrypt).Help("Comma-separated column or field names to encrypt").Name("encrypt")
+	cmd.Flag(&c.Compress).Help("Comma-separated column or field names to compress").Name("compress")
+	cmd.Flag(&c.Remove).Help("Remove the generated model file and repository wiring instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated model in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated model, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
 
 // Help defines extended CLI help for this command.

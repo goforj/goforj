@@ -9,8 +9,8 @@ type BootstrapCmd struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *BootstrapCmd) Signature(spec *command.Command) {
-	spec.Define("auth:bootstrap", "Create the local bootstrap auth user from env")
+func (c *BootstrapCmd) Signature(cmd *command.Command) {
+	cmd.Define("auth:bootstrap", "Create the local bootstrap auth user from env")
 }
 
 // NewBootstrapCmd creates a new BootstrapCmd.

@@ -11,9 +11,9 @@ import (
 type TestConsoleCmd struct{}
 
 // Signature defines the command-line contract used for registration.
-func (c *TestConsoleCmd) Signature(spec *command.Command) {
-	spec.Define("test:console", "Print semantic console output samples")
-	spec.Hidden()
+func (c *TestConsoleCmd) Signature(cmd *command.Command) {
+	cmd.Define("test:console", "Print semantic console output samples")
+	cmd.Hidden()
 }
 
 // NewTestConsoleCmd creates a new TestConsoleCmd.

@@ -28,16 +28,16 @@ type Command struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *Command) Signature(spec *command.Command) {
-	spec.Define("benchmark:run", "Run infrastructure benchmark suites")
-	spec.Flag(&c.Suites).Help("Comma-separated suites (cache,queue,storage,db,http,all); all uses every resource available to this App").Default("all")
-	spec.Flag(&c.DurationMS).Help("Duration per suite in milliseconds").Default(15000)
-	spec.Flag(&c.Concurrency).Help("Concurrent workers per suite").Default(8)
-	spec.Flag(&c.PayloadSize).Help("Payload size in bytes").Default(512)
-	spec.Flag(&c.Queue).Help("Queue name override for queue benchmarks")
-	spec.Flag(&c.Sweep).Help("Run concurrency sweep (1..max) and include sweep metrics")
-	spec.Flag(&c.SweepMax).Help("Max concurrency for sweep (default: concurrency)")
-	spec.Flag(&c.JSON).Help("Print report as JSON")
+func (c *Command) Signature(cmd *command.Command) {
+	cmd.Define("benchmark:run", "Run infrastructure benchmark suites")
+	cmd.Flag(&c.Suites).Help("Comma-separated suites (cache,queue,storage,db,http,all); all uses every resource available to this App").Default("all")
+	cmd.Flag(&c.DurationMS).Help("Duration per suite in milliseconds").Default(15000)
+	cmd.Flag(&c.Concurrency).Help("Concurrent workers per suite").Default(8)
+	cmd.Flag(&c.PayloadSize).Help("Payload size in bytes").Default(512)
+	cmd.Flag(&c.Queue).Help("Queue name override for queue benchmarks")
+	cmd.Flag(&c.Sweep).Help("Run concurrency sweep (1..max) and include sweep metrics")
+	cmd.Flag(&c.SweepMax).Help("Max concurrency for sweep (default: concurrency)")
+	cmd.Flag(&c.JSON).Help("Print report as JSON")
 }
 
 // NewCommand exposes the same suites over the command line as the operator console.

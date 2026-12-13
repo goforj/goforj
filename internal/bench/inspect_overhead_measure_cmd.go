@@ -45,13 +45,13 @@ type inspectOverheadRound struct {
 }
 
 // Signature keeps the measurement command available to maintainers without exposing it in ordinary help.
-func (c *InspectOverheadMeasureCmd) Signature(spec *command.Command) {
-	spec.Define("bench:inspect-overhead", "Measure HTTP request overhead with inspects off vs on")
-	spec.Hidden()
-	spec.Flag(&c.Iterations).Help("Fixed iterations per benchmark mode").Default(5000)
-	spec.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(5)
-	spec.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
-	spec.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
+func (c *InspectOverheadMeasureCmd) Signature(cmd *command.Command) {
+	cmd.Define("bench:inspect-overhead", "Measure HTTP request overhead with inspects off vs on")
+	cmd.Hidden()
+	cmd.Flag(&c.Iterations).Help("Fixed iterations per benchmark mode").Default(5000)
+	cmd.Flag(&c.Rounds).Help("Comparison rounds to run and summarize with medians").Default(5)
+	cmd.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
+	cmd.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
 }
 
 // NewInspectOverheadMeasureCmd wires measurement output through the shared application logger.

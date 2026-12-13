@@ -84,22 +84,22 @@ type httpLatencyPercentiles struct {
 }
 
 // Signature keeps the profiling command available to maintainers without exposing it in ordinary help.
-func (c *HTTPLiveProfileCmd) Signature(spec *command.Command) {
-	spec.Define("bench:http-live-profile", "Profile the real rendered HTTP server under live benchmark load")
-	spec.Hidden()
-	spec.Flag(&c.ServerStack).Help("Server stack to benchmark: rendered, rawnethttp, rawdirect, or echonative").Default("rendered").In("rendered", "rawnethttp", "rawdirect", "echonative")
-	spec.Flag(&c.DurationMS).Help("Measured benchmark duration in milliseconds").Default(15000)
-	spec.Flag(&c.Concurrency).Help("HTTP benchmark concurrency").Default(8)
-	spec.Flag(&c.Path).Help("Benchmark HTTP path").Default("/-/health")
-	spec.Flag(&c.ProfileSecs).Help("CPU profile seconds; defaults to the full warmup+measure window").Default(0)
-	spec.Flag(&c.Top).Help("Top pprof entries to print per profile").Default(20)
-	spec.Flag(&c.HTTPCORS).Help("Enable HTTP CORS middleware in the rendered server").Default(true)
-	spec.Flag(&c.HTTPAccessLogs).Help("Enable HTTP access logs in the rendered server").Default(true)
-	spec.Flag(&c.InspectEnabled).Help("Enable inspect capture in the rendered server").Default(true)
-	spec.Flag(&c.MetricsEnabled).Help("Enable HTTP metrics middleware in the rendered server").Default(true)
-	spec.Flag(&c.HealthMode).Help("Health response mode: json, text, or nocontent").Default("json").In("json", "text", "nocontent")
-	spec.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
-	spec.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
+func (c *HTTPLiveProfileCmd) Signature(cmd *command.Command) {
+	cmd.Define("bench:http-live-profile", "Profile the real rendered HTTP server under live benchmark load")
+	cmd.Hidden()
+	cmd.Flag(&c.ServerStack).Help("Server stack to benchmark: rendered, rawnethttp, rawdirect, or echonative").Default("rendered").In("rendered", "rawnethttp", "rawdirect", "echonative")
+	cmd.Flag(&c.DurationMS).Help("Measured benchmark duration in milliseconds").Default(15000)
+	cmd.Flag(&c.Concurrency).Help("HTTP benchmark concurrency").Default(8)
+	cmd.Flag(&c.Path).Help("Benchmark HTTP path").Default("/-/health")
+	cmd.Flag(&c.ProfileSecs).Help("CPU profile seconds; defaults to the full warmup+measure window").Default(0)
+	cmd.Flag(&c.Top).Help("Top pprof entries to print per profile").Default(20)
+	cmd.Flag(&c.HTTPCORS).Help("Enable HTTP CORS middleware in the rendered server").Default(true)
+	cmd.Flag(&c.HTTPAccessLogs).Help("Enable HTTP access logs in the rendered server").Default(true)
+	cmd.Flag(&c.InspectEnabled).Help("Enable inspect capture in the rendered server").Default(true)
+	cmd.Flag(&c.MetricsEnabled).Help("Enable HTTP metrics middleware in the rendered server").Default(true)
+	cmd.Flag(&c.HealthMode).Help("Health response mode: json, text, or nocontent").Default("json").In("json", "text", "nocontent")
+	cmd.Flag(&c.Keep).Help("Keep the rendered temp project after completion").Short('k')
+	cmd.Flag(&c.Silent).Help("Suppress command progress output").Short('s')
 }
 
 // NewHTTPLiveProfileCmd wires profiling output through the shared application logger.

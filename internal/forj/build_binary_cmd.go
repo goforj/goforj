@@ -18,9 +18,9 @@ type BuildBinaryCmd struct {
 }
 
 // Signature defines the command-line contract used for registration.
-func (c *BuildBinaryCmd) Signature(spec *command.Command) {
-	spec.Define("build:binary", "Build the GoForj binary")
-	spec.Hidden()
+func (c *BuildBinaryCmd) Signature(cmd *command.Command) {
+	cmd.Define("build:binary", "Build the GoForj binary")
+	cmd.Hidden()
 }
 
 // NewBuildBinaryCmd creates a new instance of BuildBinaryCmd with the provided logger.

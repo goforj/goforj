@@ -13,8 +13,8 @@ type {{ .StructName }} struct {
 }
 
 // Signature defines the command for runtime parsing and source help.
-func (c *{{ .StructName }}) Signature(spec *command.Command) {
-	spec.Define({{ printf "%q" .CommandName }}, {{ printf "%q" .HelpText }})
+func (c *{{ .StructName }}) Signature(cmd *command.Command) {
+	cmd.Define({{ printf "%q" .CommandName }}, {{ printf "%q" .HelpText }})
 }
 
 // New{{ .StructName }} receives shared app services through Wire for this command.

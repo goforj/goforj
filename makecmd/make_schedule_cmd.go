@@ -39,19 +39,19 @@ func NewScheduleCmd() *ScheduleCmd {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *ScheduleCmd) Signature(spec *command.Command) {
-	spec.Define("make:schedule", "Create a new schedule")
-	spec.Description(c.Help())
-	spec.Arg(&c.Name).Help("Name of the schedule (e.g. Reports:Daily)")
-	spec.Flag(&c.OutputDir).Short('d').Help("Directory to write the schedule file to. Grouped names default to their owning package path.").Default("./internal/schedules")
-	spec.Flag(&c.Every).Help("Run interval as a Go duration. Defaults to a valid starter interval.").Default("1h")
-	spec.Flag(&c.Remove).Help("Remove the generated schedule file and wiring instead of creating it.")
-	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
-	spec.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
-	spec.Flag(&c.Open).Short('o').Help("Open the generated schedule in your editor.")
-	spec.Flag(&c.NoOpen).Help("Do not open the generated schedule, even when FORJ_MAKE_OPEN would.")
-	spec.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
-	spec.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
+func (c *ScheduleCmd) Signature(cmd *command.Command) {
+	cmd.Define("make:schedule", "Create a new schedule")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Help("Name of the schedule (e.g. Reports:Daily)")
+	cmd.Flag(&c.OutputDir).Short('d').Help("Directory to write the schedule file to. Grouped names default to their owning package path.").Default("./internal/schedules")
+	cmd.Flag(&c.Every).Help("Run interval as a Go duration. Defaults to a valid starter interval.").Default("1h")
+	cmd.Flag(&c.Remove).Help("Remove the generated schedule file and wiring instead of creating it.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated schedule in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated schedule, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
 
 // Preboot marks a command that can run before services are wired.

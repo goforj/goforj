@@ -14,10 +14,10 @@ type ScenarioListCmd struct {
 }
 
 // Signature keeps scenario catalog tooling available to maintainers without adding it to normal command discovery.
-func (c *ScenarioListCmd) Signature(spec *command.Command) {
-	spec.Define("scenario:list", "List executable scenario specs (maintainer)")
-	spec.Hidden()
-	spec.Flag(&c.SpecDir).Help("Directory containing scenario specs")
+func (c *ScenarioListCmd) Signature(cmd *command.Command) {
+	cmd.Define("scenario:list", "List executable scenario specs (maintainer)")
+	cmd.Hidden()
+	cmd.Flag(&c.SpecDir).Help("Directory containing scenario specs")
 }
 
 // NewScenarioListCmd constructs the maintainer command without requiring runtime dependencies.
@@ -49,14 +49,14 @@ type ScenarioGenerateCmd struct {
 }
 
 // Signature keeps scenario generation out of the user-facing command surface.
-func (c *ScenarioGenerateCmd) Signature(spec *command.Command) {
-	spec.Define("scenario:generate", "Generate scenario docs from executable specs (maintainer)")
-	spec.Hidden()
-	spec.Flag(&c.SpecDir).Help("Directory containing scenario specs")
-	spec.Flag(&c.OutDir).Help("Directory to write generated scenario markdown").Default("../goforj-docs/docs/scenarios")
-	spec.Flag(&c.Check).Help("Fail if generated markdown differs from files on disk")
-	spec.Flag(&c.All).Help("Generate all scenarios")
-	spec.Arg(&c.IDs).Optional().Help("Scenario IDs to generate")
+func (c *ScenarioGenerateCmd) Signature(cmd *command.Command) {
+	cmd.Define("scenario:generate", "Generate scenario docs from executable specs (maintainer)")
+	cmd.Hidden()
+	cmd.Flag(&c.SpecDir).Help("Directory containing scenario specs")
+	cmd.Flag(&c.OutDir).Help("Directory to write generated scenario markdown").Default("../goforj-docs/docs/scenarios")
+	cmd.Flag(&c.Check).Help("Fail if generated markdown differs from files on disk")
+	cmd.Flag(&c.All).Help("Generate all scenarios")
+	cmd.Arg(&c.IDs).Optional().Help("Scenario IDs to generate")
 }
 
 // NewScenarioGenerateCmd constructs the maintainer command with CLI-provided generation options.
@@ -87,14 +87,14 @@ type ScenarioTestCmd struct {
 }
 
 // Signature keeps executable documentation validation out of normal App workflows.
-func (c *ScenarioTestCmd) Signature(spec *command.Command) {
-	spec.Define("scenario:test", "Validate executable scenario specs (maintainer)")
-	spec.Hidden()
-	spec.Flag(&c.SpecDir).Help("Directory containing scenario specs")
-	spec.Flag(&c.WorkDir).Help("Directory for scenario temp apps")
-	spec.Flag(&c.Keep).Help("Keep generated scenario work directories")
-	spec.Flag(&c.All).Help("Test all scenarios")
-	spec.Arg(&c.IDs).Optional().Help("Scenario IDs to test")
+func (c *ScenarioTestCmd) Signature(cmd *command.Command) {
+	cmd.Define("scenario:test", "Validate executable scenario specs (maintainer)")
+	cmd.Hidden()
+	cmd.Flag(&c.SpecDir).Help("Directory containing scenario specs")
+	cmd.Flag(&c.WorkDir).Help("Directory for scenario temp apps")
+	cmd.Flag(&c.Keep).Help("Keep generated scenario work directories")
+	cmd.Flag(&c.All).Help("Test all scenarios")
+	cmd.Arg(&c.IDs).Optional().Help("Scenario IDs to test")
 }
 
 // NewScenarioTestCmd requires the logger used to preserve subprocess diagnostics when a scenario fails.

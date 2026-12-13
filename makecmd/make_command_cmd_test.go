@@ -78,7 +78,7 @@ func NewCommands(
 	outputPath := filepath.Join("internal", "reports", "sync_cmd.go")
 	makertest.AssertContains(t, outputPath, []string{
 		"package reports",
-		`spec.Define("reports:sync", "Sync command")`,
+		`cmd.Define("reports:sync", "Sync command")`,
 	})
 	makertest.AssertContains(t, filepath.Join("internal", "cmd", "wire.go"), []string{
 		`"example.com/testapp/internal/reports"`,

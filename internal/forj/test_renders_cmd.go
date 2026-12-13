@@ -23,13 +23,13 @@ type TestRendersCmd struct {
 }
 
 // Signature exposes the render matrix command for framework validation.
-func (c *TestRendersCmd) Signature(spec *command.Command) {
-	spec.Define("test:renders", "Runs all combinations of project configurations to test rendering")
-	spec.Hidden()
-	spec.Flag(&c.Profile).Help("Render profile to run").In("smoke", "pr", "full").Default("pr")
-	spec.Flag(&c.Full).Help("Run the full component matrix")
-	spec.Flag(&c.RunTests).Help("Run rendered Go test packages after render/build").Short('t')
-	spec.Flag(&c.List).Help("List selected render combinations without running them")
+func (c *TestRendersCmd) Signature(cmd *command.Command) {
+	cmd.Define("test:renders", "Runs all combinations of project configurations to test rendering")
+	cmd.Hidden()
+	cmd.Flag(&c.Profile).Help("Render profile to run").In("smoke", "pr", "full").Default("pr")
+	cmd.Flag(&c.Full).Help("Run the full component matrix")
+	cmd.Flag(&c.RunTests).Help("Run rendered Go test packages after render/build").Short('t')
+	cmd.Flag(&c.List).Help("List selected render combinations without running them")
 }
 
 // NewTestRendersCmd creates a render matrix command within the shared command graph.

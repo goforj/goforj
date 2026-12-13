@@ -27,14 +27,14 @@ type CreateUserCmd struct {
 }
 
 // Signature defines CLI metadata for this command.
-func (c *CreateUserCmd) Signature(spec *command.Command) {
-	spec.Define("auth:create-user", "Create a local auth user")
-	spec.Arg(&c.Login).Name("username").Optional().Help("Username for the new user")
-	spec.Flag(&c.Username).Help("Username instead of the positional argument")
-	spec.Flag(&c.Email).Help("Email for the new user")
-	spec.Flag(&c.Password).Sensitive().Help("Password for automation. Omit to enter it privately.")
-	spec.Flag(&c.DisplayName).Help("Display name for the new user").Default("")
-	spec.Flag(&c.Active).Help("Whether the new user is active").Default(true)
+func (c *CreateUserCmd) Signature(cmd *command.Command) {
+	cmd.Define("auth:create-user", "Create a local auth user")
+	cmd.Arg(&c.Login).Name("username").Optional().Help("Username for the new user")
+	cmd.Flag(&c.Username).Help("Username instead of the positional argument")
+	cmd.Flag(&c.Email).Help("Email for the new user")
+	cmd.Flag(&c.Password).Sensitive().Help("Password for automation. Omit to enter it privately.")
+	cmd.Flag(&c.DisplayName).Help("Display name for the new user").Default("")
+	cmd.Flag(&c.Active).Help("Whether the new user is active").Default(true)
 }
 
 // NewCreateUserCmd creates a new CreateUserCmd.

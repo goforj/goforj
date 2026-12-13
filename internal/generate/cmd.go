@@ -100,18 +100,18 @@ func NewCmd() *Cmd {
 }
 
 // Signature declares the generated command name and help text.
-func (c *Cmd) Signature(spec *command.Command) {
-	spec.Define("generate", "Generate application code and derived files")
-	spec.Flag(&c.Feature).Help("Generate feature evaluator managers and named accessors")
-	spec.Flag(&c.Search).Help("Generate search managers and named index accessors")
-	spec.Flag(&c.Storage).Help("Generate storage code")
-	spec.Flag(&c.Cache).Help("Generate cache code")
-	spec.Flag(&c.Notification).Help("Generate notification code")
-	spec.Flag(&c.Mail).Help("Generate mail code")
-	spec.Flag(&c.Queue).Help("Generate queue code")
-	spec.Flag(&c.Events).Help("Generate events code")
-	spec.Flag(&c.DB).Help("Generate DB connection accessors")
-	spec.Flag(&c.Observability).Help("Generate observability-derived files")
+func (c *Cmd) Signature(cmd *command.Command) {
+	cmd.Define("generate", "Generate application code and derived files")
+	cmd.Flag(&c.Feature).Help("Generate feature evaluator managers and named accessors")
+	cmd.Flag(&c.Search).Help("Generate search managers and named index accessors")
+	cmd.Flag(&c.Storage).Help("Generate storage code")
+	cmd.Flag(&c.Cache).Help("Generate cache code")
+	cmd.Flag(&c.Notification).Help("Generate notification code")
+	cmd.Flag(&c.Mail).Help("Generate mail code")
+	cmd.Flag(&c.Queue).Help("Generate queue code")
+	cmd.Flag(&c.Events).Help("Generate events code")
+	cmd.Flag(&c.DB).Help("Generate DB connection accessors")
+	cmd.Flag(&c.Observability).Help("Generate observability-derived files")
 }
 
 // Run regenerates the selected project resources from the project-owned environment snapshot.

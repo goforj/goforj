@@ -17,8 +17,8 @@ type DownCmd struct {
 }
 
 // Signature defines the command-line contract used for registration.
-func (c *DownCmd) Signature(spec *command.Command) {
-	spec.Define("down", "Bring down development resources")
+func (c *DownCmd) Signature(cmd *command.Command) {
+	cmd.Define("down", "Bring down development resources")
 }
 
 // NewDownCmd constructs the down cmd with its required dependencies.

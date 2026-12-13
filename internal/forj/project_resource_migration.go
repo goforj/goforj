@@ -38,11 +38,11 @@ type ResourceMigrationCmd struct {
 }
 
 // Signature registers migration as a native command so it can repair a Project with stale App binaries.
-func (c *ResourceMigrationCmd) Signature(spec *command.Command) {
-	spec.Define("resources:migrate", "Migrate a Project to the internal resource namespace")
-	spec.Flag(&c.Apply).Help("Apply the validated migration. Without this flag, print the plan only.")
-	spec.Flag(&c.Diff).Help("Show the source diff for the validated migration.")
-	spec.Flag(&c.Recover).Help("Roll back an interrupted resource layout migration.")
+func (c *ResourceMigrationCmd) Signature(cmd *command.Command) {
+	cmd.Define("resources:migrate", "Migrate a Project to the internal resource namespace")
+	cmd.Flag(&c.Apply).Help("Apply the validated migration. Without this flag, print the plan only.")
+	cmd.Flag(&c.Diff).Help("Show the source diff for the validated migration.")
+	cmd.Flag(&c.Recover).Help("Roll back an interrupted resource layout migration.")
 }
 
 // Run keeps dry runs read-only and requires an explicit option before publication.

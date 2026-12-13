@@ -29,18 +29,18 @@ type MigrationCmd struct {
 }
 
 // Signature exposes make:migration as preboot metadata because migrations can be scaffolded before DB startup.
-func (c *MigrationCmd) Signature(spec *command.Command) {
-	spec.Define("make:migration", "Create a new migration")
-	spec.Description(c.Help())
-	spec.Arg(&c.Name).Help("Name of the migration (e.g. AddUsersTable)")
-	spec.Flag(&c.Connection).Help("Database connection name").Default("default")
-	spec.Flag(&c.Remove).Help("Remove migration files matching this name instead of creating them.")
-	spec.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
-	spec.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
-	spec.Flag(&c.Open).Short('o').Help("Open the generated migration in your editor.")
-	spec.Flag(&c.NoOpen).Help("Do not open the generated migration, even when FORJ_MAKE_OPEN would.")
-	spec.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
-	spec.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
+func (c *MigrationCmd) Signature(cmd *command.Command) {
+	cmd.Define("make:migration", "Create a new migration")
+	cmd.Description(c.Help())
+	cmd.Arg(&c.Name).Help("Name of the migration (e.g. AddUsersTable)")
+	cmd.Flag(&c.Connection).Help("Database connection name").Default("default")
+	cmd.Flag(&c.Remove).Help("Remove migration files matching this name instead of creating them.")
+	cmd.Flag(&c.DryRun).Help("Preview creation or removal without writing files.")
+	cmd.Flag(&c.Diff).Help("Preview creation with source changes without writing files.")
+	cmd.Flag(&c.Open).Short('o').Help("Open the generated migration in your editor.")
+	cmd.Flag(&c.NoOpen).Help("Do not open the generated migration, even when FORJ_MAKE_OPEN would.")
+	cmd.Flag(&c.MakeOpen).Env("FORJ_MAKE_OPEN").Default("never").Hidden()
+	cmd.Flag(&c.EditorCommand).Name("editor").Env("FORJ_EDITOR").Hidden()
 }
 
 // Preboot marks a command that can run before services are wired.
