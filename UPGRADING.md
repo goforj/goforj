@@ -4,6 +4,21 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
+## Redis drivers and Queue v0.8.0
+
+New Apps compile Redis support alongside the local drivers for Cache, Events, Queue, and Storage. They still start with memory, in-process events, the worker pool, and local files. Existing explicit `*_SUPPORTED_DRIVERS` lists keep their selections. To add Redis, include `redis` in the relevant lists, run `forj generate`, and rebuild. Set the corresponding `*_DRIVER=redis` at deployment.
+
+### Drain existing Redis queues before upgrading
+
+Queue v0.8.0 uses its own Redis keys under `forj:queue:v1:`. The driver name stays `redis`, but new workers cannot consume Asynq jobs. Old workers cannot consume new jobs either.
+
+1. Pause producers and schedules. Keep the old workers running until pending and active jobs finish.
+2. Check delayed jobs, retries, and archives with the old tooling. Let scheduled work finish or record what needs to be re-enqueued. Preserve any history you need.
+3. Stop the old workers. Rerender with `forj render` and rebuild producers and workers together. Remove obsolete `QUEUE_SERVER_LOG_LEVEL` and `QUEUE_REDIS_LOG_LEVEL` settings. The App still honors `QUEUE_SHUTDOWN_TIMEOUT`.
+4. Start the new workers, enqueue a test job, and verify completion before resuming producers and schedules. Re-enqueue outstanding work only once. Before rolling back, drain the new queues too.
+
+Use a standalone Redis instance with persistence and a no-eviction policy for durable jobs. Keep evictable cache data on a separate instance. See the [Redis queue driver](https://github.com/goforj/queue/tree/driver/redisqueue/v0.8.0/driver/redisqueue) for operational limits.
+
 ## Review environment defaults on every upgrade
 
 A render can leave earlier defaults in Project-owned files. Compare the settings that changed between releases with `.env`, `.env.example`, environment-specific files, and deployment overrides. Use the previous template and Project history to distinguish stock values from deliberate overrides. Keep custom settings and flag any values whose purpose is unclear.

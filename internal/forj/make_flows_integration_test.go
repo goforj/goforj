@@ -1023,7 +1023,7 @@ func TestNewAppRuntimeDependencies(t *testing.T) {
 	env := testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 	create := exec.CommandContext(t.Context(), testkit.EnsureIntegrationForjBinary(t),
 		"new", "--no-interaction", "--name", "Blog", "--module", "example.com/blog",
-		"--path", app, "--components", "cli,web_api,database_mysql,cache,events,jobs,scheduler", "--atlas", "skip")
+		"--path", app, "--components", "cli,web_api,database_mysql,cache,events,jobs,scheduler,storage", "--atlas", "skip")
 	create.Dir, create.Env = root, env
 	if out, err := create.CombinedOutput(); err != nil {
 		t.Fatalf("forj new: %v\n%s", err, out)
@@ -1043,14 +1043,17 @@ func TestNewAppRuntimeDependencies(t *testing.T) {
 	}
 	deps := "\n" + string(out)
 	for pkg, want := range map[string]bool{
-		"goforj.dev/makecmd":                   true,
-		"goforj.dev/scheduler/v2":              true,
-		"goforj.dev/sqlite/gorm":               true,
-		"goforj.dev/templates":                 false,
-		"goforj.dev/cache/driver/rediscache":   false,
-		"goforj.dev/events/driver/redisevents": false,
-		"goforj.dev/queue/driver/redisqueue":   false,
-		"github.com/redis/go-redis/v9":         false,
+		"goforj.dev/makecmd":                     true,
+		"goforj.dev/scheduler/v2":                true,
+		"goforj.dev/sqlite/gorm":                 true,
+		"goforj.dev/templates":                   false,
+		"goforj.dev/cache/driver/rediscache":     true,
+		"goforj.dev/events/driver/redisevents":   true,
+		"goforj.dev/queue/driver/redisqueue":     true,
+		"goforj.dev/storage/driver/redisstorage": true,
+		"github.com/gomodule/redigo/redis":       true,
+		"github.com/hibiken/asynq":               false,
+		"github.com/redis/go-redis/v9":           false,
 	} {
 		if strings.Contains(deps, "\n"+pkg+"\n") != want {
 			t.Errorf("expected dependency %s present = %t", pkg, want)

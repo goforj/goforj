@@ -53,17 +53,17 @@ require (
 	goforj.dev ` + coredeps.FrameworkModuleMinimum + `
 	github.com/klauspost/compress v1.20.5
 	golang.org/x/text v0.44.0
-	goforj.dev/cache v0.8.0
-	goforj.dev/cache/cachecore v0.8.0
-	goforj.dev/cache/cachetest v0.8.0
-	goforj.dev/cache/driver/dynamocache v0.8.0
-	goforj.dev/cache/driver/memcachedcache v0.8.0
-	goforj.dev/cache/driver/mysqlcache v0.8.0
-	goforj.dev/cache/driver/natscache v0.8.0
-	goforj.dev/cache/driver/postgrescache v0.8.0
-	goforj.dev/cache/driver/rediscache v0.8.0
-	goforj.dev/cache/driver/sqlcore v0.8.0
-	goforj.dev/cache/driver/sqlitecache v0.8.0
+	goforj.dev/cache v0.10.1
+	goforj.dev/cache/cachecore v0.10.1
+	goforj.dev/cache/cachetest v0.10.1
+	goforj.dev/cache/driver/dynamocache v0.10.1
+	goforj.dev/cache/driver/memcachedcache v0.10.1
+	goforj.dev/cache/driver/mysqlcache v0.10.1
+	goforj.dev/cache/driver/natscache v0.10.1
+	goforj.dev/cache/driver/postgrescache v0.10.1
+	goforj.dev/cache/driver/rediscache v0.10.1
+	goforj.dev/cache/driver/sqlcore v0.10.1
+	goforj.dev/cache/driver/sqlitecache v0.10.1
 	goforj.dev/env/v3 v3.0.0
 	goforj.dev/str/v3 v3.1.0
 )
@@ -80,15 +80,15 @@ require (
 	golang.org/x/net v0.62.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
-	goforj.dev/storage v0.20.0
-	goforj.dev/storage/driver/ftpstorage v0.20.0
-	goforj.dev/storage/driver/gcsstorage v0.20.0
-	goforj.dev/storage/driver/localstorage v0.20.0
-	goforj.dev/storage/driver/memorystorage v0.20.0
-	goforj.dev/storage/driver/redisstorage v0.20.0
-	goforj.dev/storage/driver/s3storage v0.20.0
-	goforj.dev/storage/driver/sftpstorage v0.20.0
-	goforj.dev/storage/storagecore v0.20.0
+	goforj.dev/storage v0.21.0
+	goforj.dev/storage/driver/ftpstorage v0.21.0
+	goforj.dev/storage/driver/gcsstorage v0.21.0
+	goforj.dev/storage/driver/localstorage v0.21.0
+	goforj.dev/storage/driver/memorystorage v0.21.0
+	goforj.dev/storage/driver/redisstorage v0.21.0
+	goforj.dev/storage/driver/s3storage v0.21.0
+	goforj.dev/storage/driver/sftpstorage v0.21.0
+	goforj.dev/storage/storagecore v0.21.0
 	goforj.dev/str/v3 v3.1.0
 )
 `

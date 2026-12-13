@@ -140,7 +140,7 @@ If the question is "should Lighthouse or the app be able to do this generically 
 
 - queue interfaces
 - driver behavior
-- Redis/Asynq pass-through behavior
+- Redis worker shutdown and lease recovery
 - worker shutdown semantics inside the queue layer
 
 If a bug is really about queue-driver consistency or backend-specific worker behavior, it probably belongs in `queue`, not `goforj`.

@@ -20,13 +20,7 @@ Queue shutdown can use a queue-specific timeout, but it should align with the ro
 
 ## Driver-Level Responsibility
 
-If Redis/Asynq shutdown behavior is inconsistent, the real fix may belong in `queue`, not `goforj`.
-
-Examples:
-
-- pass `QUEUE_SHUTDOWN_TIMEOUT` through to driver config
-- ensure worker shutdown honors context
-- keep backend shutdown behavior aligned with GoForj expectations
+The App resolves `QUEUE_SHUTDOWN_TIMEOUT` against the remaining App shutdown budget and passes a bounded context to Queue. The Redis driver in `queue` owns worker shutdown and lease recovery.
 
 ## What “Slow” Often Means
 
@@ -35,7 +29,7 @@ A queue worker shutting down after the API/scheduler does not necessarily mean a
 Often it means:
 
 - active jobs are being drained
-- Redis/Asynq is finishing in-flight work
+- Redis is finishing in-flight work
 - backend round trips are still happening
 
 That is normal as long as it remains bounded and predictable.

@@ -1014,7 +1014,6 @@ func aboutQueueDetails(name string) []AboutField {
 	case "sync", "null":
 	case "redis":
 		details = append(details, AboutField{Key: "Address", Value: strings.TrimPrefix(aboutRedisSummary(scope, "QUEUE"), "redis://")})
-		details = aboutAppendIfNot(details, "Server Log Level", queueRedisLogLevelAbout(scope), "error")
 		details = aboutAppendIfSet(details, "Redis Queue Weights", strings.TrimSpace(scope.Get("QUEUES", scope.Get("REDIS_QUEUES", ""))))
 	case "nats", "sqs", "rabbitmq":
 		if url := strings.TrimSpace(scope.Get("URL", "")); url != "" {
@@ -1355,20 +1354,6 @@ func aboutFirstNonEmpty(values ...string) string {
 	}
 	return ""
 }
-
-{{ if .ProjectComponents.Jobs }}
-// queueRedisLogLevelAbout resolves the current and legacy Redis logging keys for Queue diagnostics.
-func queueRedisLogLevelAbout(scope env.Scope) string {
-	raw := strings.TrimSpace(scope.Get("SERVER_LOG_LEVEL", ""))
-	if raw == "" {
-		raw = strings.TrimSpace(scope.Get("REDIS_LOG_LEVEL", ""))
-	}
-	if raw == "" {
-		return ""
-	}
-	return strings.ToLower(raw)
-}
-{{- end }}
 
 func aboutDetailSummary(details []AboutField) string {
 	if len(details) == 0 {

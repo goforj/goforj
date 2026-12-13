@@ -32,20 +32,20 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/vmihailenco/msgpack/v5 v5.4.1
-	goforj.dev/cache v0.8.0
-	goforj.dev/cache/cachecore v0.8.0
+	goforj.dev/cache v0.10.1
+	goforj.dev/cache/cachecore v0.10.1
 	goforj.dev/command v0.4.0
 	goforj.dev/console v0.7.0
 	goforj.dev/crypt/v2 v2.0.0
 	goforj.dev/env/v3 v3.0.0
 	goforj.dev/httpclient v0.5.0
-	goforj.dev/queue v0.7.0
-	goforj.dev/scheduler/v2 v2.5.0
+	goforj.dev/queue v0.8.0
+	goforj.dev/scheduler/v2 v2.6.0
 	goforj.dev/sqlite v1.0.0
-	goforj.dev/storage v0.20.0
-	goforj.dev/storage/driver/localstorage v0.20.0
-	goforj.dev/storage/driver/s3storage v0.20.1
-	goforj.dev/storage/storagecore v0.20.0
+	goforj.dev/storage v0.21.0
+	goforj.dev/storage/driver/localstorage v0.21.0
+	goforj.dev/storage/driver/s3storage v0.21.0
+	goforj.dev/storage/storagecore v0.21.0
 	goforj.dev/str/v3 v3.1.0
 	goforj.dev/web v0.13.0
 	golang.org/x/mod v0.43.0

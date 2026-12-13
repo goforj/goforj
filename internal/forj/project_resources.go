@@ -250,11 +250,8 @@ func compatibilityResourcePlan(components project.Components, legacyQueueDriver 
 	if err != nil {
 		return project.ResourcePlan{}, err
 	}
-	// Events and Queue retain their portable pairs so a first enablement can run locally and adopt Redis without rebuilding.
 	for _, key := range []project.ResourceKey{
 		project.ResourceDatabase,
-		project.ResourceCache,
-		project.ResourceStorage,
 		project.ResourceMail,
 	} {
 		selection, ok := plan.Selection(key)

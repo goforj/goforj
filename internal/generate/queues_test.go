@@ -545,7 +545,7 @@ func TestGenerateQueueFilesAllowsInactiveRootDriverEnvVars(t *testing.T) {
 	}
 }
 
-func TestGenerateQueueFilesRedisIncludesShutdownTimeout(t *testing.T) {
+func TestGenerateQueueFilesRedisUsesNativeDriver(t *testing.T) {
 	t.Setenv("QUEUE_DRIVER", "redis")
 	t.Setenv("QUEUE_ADDR", "127.0.0.1:6379")
 	t.Setenv("QUEUE_SHUTDOWN_TIMEOUT", "7s")
@@ -562,8 +562,8 @@ func TestGenerateQueueFilesRedisIncludesShutdownTimeout(t *testing.T) {
 	}
 
 	source := string(managerGen)
-	if !strings.Contains(source, `ShutdownTimeout:`) || !strings.Contains(source, `queueDuration(scope, rootScope, "SHUTDOWN_TIMEOUT", "10s")`) {
-		t.Fatalf("expected generated redis queue config to include shutdown timeout passthrough, got:\n%s", string(managerGen))
+	if !strings.Contains(source, "redisqueue.NewWithConfig") || strings.Contains(source, "ShutdownTimeout:") || strings.Contains(source, "ServerLogLevel:") {
+		t.Fatal("expected the native Redis driver without Asynq settings")
 	}
 }
 

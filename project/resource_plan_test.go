@@ -16,7 +16,7 @@ func TestDefaultResourcePlan(t *testing.T) {
 	assertResourceSelection(t, plan, ResourceCache, "memory", []string{"memory", "redis"})
 	assertResourceSelection(t, plan, ResourceQueue, "workerpool", []string{"workerpool", "redis"})
 	assertResourceSelection(t, plan, ResourceEvents, "inproc", []string{"inproc", "redis"})
-	assertResourceSelection(t, plan, ResourceStorage, "local", []string{"local"})
+	assertResourceSelection(t, plan, ResourceStorage, "local", []string{"local", "redis"})
 	assertResourceSelection(t, plan, ResourceMail, "smtp", []string{"log", "smtp"})
 	assertResourceSelection(t, plan, ResourceDatabase, "mysql", []string{"mysql"})
 

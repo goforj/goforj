@@ -40,10 +40,14 @@ module_for_import() {
     goforj.dev/events/driver/*) echo "$1" ;;
     goforj.dev/events/*) echo "goforj.dev/events" ;;
     goforj.dev/cache/driver/rediscache) echo "goforj.dev/cache/driver/rediscache" ;;
+    goforj.dev/queue/driver/redisqueue) echo "goforj.dev/queue/driver/redisqueue" ;;
+    goforj.dev/storage/driver/redisstorage) echo "goforj.dev/storage/driver/redisstorage" ;;
+    goforj.dev/storage) echo "goforj.dev/storage" ;;
+    goforj.dev/storage/storagecore) echo "goforj.dev/storage/storagecore" ;;
     goforj.dev/queue/*) echo "goforj.dev/queue" ;;
     github.com/klauspost/compress/*) echo "github.com/klauspost/compress" ;;
     github.com/labstack/echo/v4/*) echo "github.com/labstack/echo/v4" ;;
-    github.com/redis/go-redis/v9/*) echo "github.com/redis/go-redis/v9" ;;
+    github.com/gomodule/redigo/*) echo "github.com/gomodule/redigo" ;;
     github.com/shirou/gopsutil/v4/*) echo "github.com/shirou/gopsutil/v4" ;;
     github.com/stretchr/testify/*) echo "github.com/stretchr/testify" ;;
     golang.org/x/net/*) echo "golang.org/x/net" ;;
@@ -161,17 +165,17 @@ override_version_for_module() {
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.0" ;;
     goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.3.0" ;;
-    goforj.dev/cache) echo "v0.8.0" ;;
-    goforj.dev/cache/cachecore) echo "v0.8.0" ;;
-    goforj.dev/cache/driver/rediscache) echo "v0.8.0" ;;
-    goforj.dev/events) echo "v0.4.1" ;;
-    goforj.dev/events/eventscore) echo "v0.4.1" ;;
-    goforj.dev/events/driver/gcppubsubevents) echo "v0.4.1" ;;
-    goforj.dev/events/driver/kafkaevents) echo "v0.4.1" ;;
-    goforj.dev/events/driver/natsevents) echo "v0.4.1" ;;
-    goforj.dev/events/driver/natsjetstreamevents) echo "v0.4.1" ;;
-    goforj.dev/events/driver/redisevents) echo "v0.4.1" ;;
-    goforj.dev/events/driver/snsevents) echo "v0.4.1" ;;
+    goforj.dev/cache) echo "v0.10.1" ;;
+    goforj.dev/cache/cachecore) echo "v0.10.1" ;;
+    goforj.dev/cache/driver/rediscache) echo "v0.10.1" ;;
+    goforj.dev/events) echo "v0.5.0" ;;
+    goforj.dev/events/eventscore) echo "v0.5.0" ;;
+    goforj.dev/events/driver/gcppubsubevents) echo "v0.5.0" ;;
+    goforj.dev/events/driver/kafkaevents) echo "v0.5.0" ;;
+    goforj.dev/events/driver/natsevents) echo "v0.5.0" ;;
+    goforj.dev/events/driver/natsjetstreamevents) echo "v0.5.0" ;;
+    goforj.dev/events/driver/redisevents) echo "v0.5.0" ;;
+    goforj.dev/events/driver/snsevents) echo "v0.5.0" ;;
     goforj.dev/godump) echo "v1.11.0" ;;
     goforj.dev/httpclient) echo "v0.5.0" ;;
     github.com/imroc/req/v3) echo "v3.61.0" ;;
@@ -179,14 +183,18 @@ override_version_for_module() {
     goforj.dev/mail/mailses) echo "v0.4.0" ;;
     goforj.dev/metrics) echo "v0.3.0" ;;
     github.com/goforj/null/v6) echo "v6.0.2" ;;
-    goforj.dev/queue) echo "v0.7.0" ;;
-    goforj.dev/scheduler/v2) echo "v2.5.0" ;;
+    goforj.dev/queue/driver/redisqueue) echo "v0.8.0" ;;
+    goforj.dev/storage/driver/redisstorage) echo "v0.21.0" ;;
+    goforj.dev/storage) echo "v0.21.0" ;;
+    goforj.dev/storage/storagecore) echo "v0.21.0" ;;
+    goforj.dev/queue) echo "v0.8.0" ;;
+    goforj.dev/scheduler/v2) echo "v2.6.0" ;;
     goforj.dev/validation) echo "v0.5.0" ;;
     goforj.dev/web) echo "v0.13.0" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
     github.com/labstack/echo/v5) echo "v5.4.7" ;;
-    github.com/redis/go-redis/v9) echo "v9.17.2" ;;
+    github.com/gomodule/redigo) echo "v1.9.3" ;;
     golang.org/x/net) echo "v0.64.0" ;;
     golang.org/x/tools) echo "v0.53.0" ;;
     gorm.io/driver/mysql) echo "v1.6.0" ;;
@@ -279,11 +287,14 @@ done < "$go_files_file"
   echo "goforj.dev/feature"
   echo "github.com/fsnotify/fsnotify"
   echo "golang.org/x/text/unicode/norm"
-  # Scheduler's module graph otherwise seeds the older driver used only by its examples.
   # Notification managers are generated from Go source templates rather than embedded .tmpl files.
   echo "goforj.dev/notification"
   echo "goforj.dev/notification/driver/log"
   echo "goforj.dev/notification/driver/webhook"
+  echo "github.com/gomodule/redigo/redis"
+  echo "goforj.dev/events/driver/redisevents"
+  echo "goforj.dev/queue/driver/redisqueue"
+  echo "goforj.dev/storage/driver/redisstorage"
   echo "goforj.dev/cache/driver/rediscache"
   # Search managers are generated from Go source templates and have independently pinned backend modules.
   echo "goforj.dev/search/driver/blevesearch"
