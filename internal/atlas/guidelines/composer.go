@@ -35,6 +35,7 @@ func Compose(p project.Project) string {
 	out.WriteString("- Keep packages as flat, self-contained, and portable as practical. Start with one cohesive package for a responsibility and add files within it. Create a subpackage only when it has a cohesive API and can stand on its own; avoid Java/PHP-style category nesting such as `services`, `handlers`, `models`, `types`, or `utils` merely to sort code.\n")
 	out.WriteString("- Keep controllers, commands, jobs, and schedules thin; invoke services for application behavior.\n")
 	out.WriteString("- Register application service constructors in the owning App's `wire/inject_services_app.go`; keep controller, command, job, and subscriber Wire sets focused on those adapter providers.\n")
+	out.WriteString("- Use `forj resources:list` and `forj resources:show queue reports` to inspect Project configuration offline. For a named App, put its name after `forj`. Add `--check` only to query the running App on localhost.\n")
 	out.WriteString("- For a named cache, queue, or storage, use its generator, inject the resource manager into the owning service, and resolve the generated named accessor there.\n")
 	out.WriteString("- Keep database access behind repositories or equivalent domain ports, and pass the caller's context into queries. For a shared database transaction, pass its callback context to every participating repository.\n")
 	out.WriteString("- Treat generated registration points as in-use framework code: preserve the generated integration unless the requested design deliberately replaces it.\n\n")
