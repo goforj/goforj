@@ -4,6 +4,7 @@ import (
 {{- if and .Components.Auth .Components.HasDatabase }}
 	"context"
 {{- end }}
+	"html"
 	"net/http"
 	"net/http/httptest"
 {{- if and .Components.Auth .Components.HasDatabase }}
@@ -60,7 +61,7 @@ func TestStarterUILoginPageRenders(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
 	}
-	if body := rec.Body.String(); !strings.Contains(body, "Sign in") || !strings.Contains(body, "GoForj") {
+	if body := rec.Body.String(); !strings.Contains(body, "<title>Sign in · "+html.EscapeString(appName)+"</title>") || !strings.Contains(body, `aria-label="Show password"`) {
 		t.Fatalf("login page missing expected content:\n%s", body)
 	}
 }

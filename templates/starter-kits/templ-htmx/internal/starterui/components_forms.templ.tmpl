@@ -5,60 +5,61 @@ templ FormsPage(data PageData) {
 			<div class="page-stack">
 				@hero("Components", "Forms", "Form and input patterns", "Validation, selection, token entry, and staged setup examples arranged the way account settings, onboarding, and admin forms usually need them.")
 				<div class="section-stack">
-					<section class="card">
+					<section class="card section-wide">
 						<h2>Checkout and billing fields</h2>
-						<p>Lead with a real transactional flow: billing identity, payment details, billing address, and order notes in one surface.</p>
-						<form class="form">
-							<div class="demo-card">
-								<strong>Payment Method</strong>
-								<p>All transactions are secure and encrypted.</p>
-								<label class="field"><span>Name on Card</span><input type="text" placeholder="John Doe"/></label>
-								<div class="grid grid-2">
-									<label class="field"><span>Card Number</span><input type="text" inputmode="numeric" placeholder="1234 5678 9012 3456"/></label>
-									<label class="field"><span>CVV</span><input type="text" inputmode="numeric" placeholder="123"/></label>
+						<p>Enter payment details and a billing address in a single form.</p>
+						<div class="checkout">
+							<form class="form">
+								<div class="grid">
+									<strong>Payment Method</strong>
+									<p>Use sample card details only.</p>
+									<label class="field"><span>Name on Card</span><input type="text" placeholder="John Doe"/></label>
+									<div class="grid field-pair card-number">
+										<label class="field"><span>Card Number</span><input type="text" inputmode="numeric" placeholder="1234 5678 9012 3456"/></label>
+										<label class="field"><span>CVV</span><input type="text" inputmode="numeric" placeholder="123"/></label>
+									</div>
+									<div class="grid field-pair">
+										<label class="field"><span>Month</span><select class="select"><option>04</option><option>05</option><option>06</option></select></label>
+										<label class="field"><span>Year</span><select class="select"><option>2026</option><option>2027</option><option>2028</option></select></label>
+									</div>
 								</div>
-								<div class="grid grid-2">
-									<label class="field"><span>Month</span><select class="select"><option>04</option><option>05</option><option>06</option></select></label>
-									<label class="field"><span>Year</span><select class="select"><option>2026</option><option>2027</option><option>2028</option></select></label>
+								<div class="grid">
+									<strong>Billing Address</strong>
+									<div class="grid grid-2">
+										<label class="field"><span>Street address</span><input type="text" placeholder="100 Market Street"/></label>
+										<label class="field"><span>City</span><input type="text" placeholder="San Francisco"/></label>
+										<label class="field"><span>State / Region</span><input type="text" placeholder="California"/></label>
+										<label class="field"><span>Postal code</span><input type="text" inputmode="numeric" placeholder="94105"/></label>
+									</div>
+									<label class="label gap-3 font-normal text-muted-foreground"><input class="input" type="checkbox" checked/> Same as shipping address</label>
+								</div>
+								<label class="field"><span>Order notes</span><textarea placeholder="Add any purchasing notes, PO references, or delivery requirements."></textarea></label>
+								<div class="inline-controls"><button class="btn" data-variant="outline" type="reset">Reset fields</button></div>
+							</form>
+							<div class="grid content-start">
+								<div class="demo-card">
+									<p class="muted">Order summary</p>
+									<div class="command-row">Starter Kit License<span>$299</span></div>
+									<div class="command-row">Seats<span data-gf-seat-summary>8</span></div>
+									<div class="command-row">Tax<span data-gf-seat-tax>$24</span></div>
+									<div class="command-row"><strong>Total due today</strong><strong data-gf-seat-total>$323</strong></div>
+								</div>
+								<div class="demo-card" data-gf-controller="billingControls">
+									<strong>Billing cadence</strong>
+									<p>Choose how often to pay.</p>
+									<div class="segmented" role="group" aria-label="Billing cadence">
+										<button type="button" data-gf-segment value="monthly" aria-pressed="true" data-active="true">Monthly</button>
+										<button type="button" data-gf-segment value="annual" aria-pressed="false" data-active="false">Annual</button>
+									</div>
+									<strong>Seat count</strong>
+									<div class="quantity-control" role="group" aria-label="Seat count">
+										<button class="btn" data-variant="outline" type="button" aria-label="Decrease seats" data-gf-seat-decrement>-</button>
+										<input data-gf-seat-count aria-label="Seats" type="number" inputmode="numeric" min="1" max="25" value="8"/>
+										<button class="btn" data-variant="outline" type="button" aria-label="Increase seats" data-gf-seat-increment>+</button>
+									</div>
+									<label class="flex flex-row items-start gap-3 rounded-md border p-4 shadow-xs"><input class="input" data-gf-receipt-toggle type="checkbox" checked/><span>Email me receipts and renewal reminders</span></label>
 								</div>
 							</div>
-							<div class="demo-card">
-								<strong>Billing Address</strong>
-								<div class="grid grid-2">
-									<label class="field"><span>Street address</span><input type="text" placeholder="100 Market Street"/></label>
-									<label class="field"><span>City</span><input type="text" placeholder="San Francisco"/></label>
-									<label class="field"><span>State / Region</span><input type="text" placeholder="California"/></label>
-									<label class="field"><span>Postal code</span><input type="text" inputmode="numeric" placeholder="94105"/></label>
-								</div>
-								<label class="label gap-3 font-normal text-muted-foreground"><input class="input" type="checkbox" checked/> Same as shipping address</label>
-							</div>
-							<label class="field"><span>Order notes</span><textarea placeholder="Add any purchasing notes, PO references, or delivery requirements."></textarea></label>
-							<div class="inline-controls"><button class="btn" data-variant="primary" type="button">Submit</button><button class="btn" data-variant="outline" type="button">Cancel</button></div>
-						</form>
-					</section>
-					<section class="card">
-						<h2>Purchase controls</h2>
-						<div class="demo-card">
-							<p class="muted">Order summary</p>
-							<div class="command-row">Starter Kit License<span>$299</span></div>
-							<div class="command-row">Seats<span data-gf-seat-summary>8</span></div>
-							<div class="command-row">Tax<span data-gf-seat-tax>$24</span></div>
-							<div class="command-row"><strong>Total due today</strong><strong data-gf-seat-total>$323</strong></div>
-						</div>
-						<div class="demo-card" data-gf-controller="billingControls">
-							<strong>Billing cadence</strong>
-							<p>Segmented controls work well for pricing or plan cadence selection.</p>
-							<div class="segmented" role="group" aria-label="Billing cadence">
-								<button type="button" data-gf-segment value="monthly" aria-pressed="true" data-active="true">Monthly</button>
-								<button type="button" data-gf-segment value="annual" aria-pressed="false" data-active="false">Annual</button>
-							</div>
-							<strong>Seat count</strong>
-							<div class="quantity-control" role="group" aria-label="Seat count">
-								<button class="btn" data-variant="outline" type="button" aria-label="Decrease seats" data-gf-seat-decrement>-</button>
-								<input data-gf-seat-count aria-label="Seats" type="number" inputmode="numeric" min="1" max="25" value="8"/>
-								<button class="btn" data-variant="outline" type="button" aria-label="Increase seats" data-gf-seat-increment>+</button>
-							</div>
-							<label class="form flex flex-row items-start gap-3 rounded-md border p-4 shadow-xs"><input class="input" data-gf-receipt-toggle type="checkbox" checked/><span>Email me receipts and renewal reminders</span></label>
 						</div>
 					</section>
 					<section class="card">

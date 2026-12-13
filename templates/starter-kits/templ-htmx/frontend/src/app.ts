@@ -135,13 +135,21 @@ function setupDocumentActions() {
       return
     }
 
+    // goforj:component-library:on:start
+    const disclosure = target.closest<HTMLButtonElement>('[aria-controls="component-links"]')
+    if (disclosure) {
+      disclosure.setAttribute("aria-expanded", String(disclosure.getAttribute("aria-expanded") !== "true"))
+      return
+    }
+    // goforj:component-library:end
+
     const toggle = target.closest<HTMLButtonElement>("[data-gf-password-toggle]")
     if (toggle) {
       const input = document.getElementById("login-password")
       if (input instanceof HTMLInputElement) {
         const reveal = input.type === "password"
         input.type = reveal ? "text" : "password"
-        toggle.textContent = reveal ? "Hide" : "Show"
+        toggle.setAttribute("aria-label", reveal ? "Hide password" : "Show password")
       }
       return
     }

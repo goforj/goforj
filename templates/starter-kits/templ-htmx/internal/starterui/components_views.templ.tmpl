@@ -3,18 +3,18 @@ package starterui
 templ ComponentsOverviewPage(data PageData) {
 	@shell(data) {
 		<div class="page-stack">
-			@hero("Local component reference", "Organized by workflow", "Review the local templ library as a set of focused reference pages.", "The reference is split into focused routes so teams can review one category at a time and lift patterns from realistic examples instead of a single oversized catalog.")
+			@hero("Local component reference", "Organized by workflow", "Explore the templ components", "Choose a category to try the examples. Copy the patterns you need from internal/starterui.")
 			<section class="notice">
-				<span>These pages focus on local, product-shaped examples. For the full templ documentation and Basecoat component reference, see <a href="https://templ.guide/" target="_blank" rel="noreferrer">templ.guide</a> and <a href="https://basecoatui.com/" target="_blank" rel="noreferrer">basecoatui.com</a>.</span>
+				<span>For the full component reference, see <a href="https://templ.guide/" target="_blank" rel="noreferrer">templ.guide</a> and <a href="https://basecoatui.com/" target="_blank" rel="noreferrer">basecoatui.com</a>.</span>
 				<a class="btn" data-variant="outline" href="https://templ.guide/">
 					<span>Open docs</span>
 					@iconArrowRight()
 				</a>
 			</section>
 			<div class="grid grid-4">
-					@componentCard("Forms", "/components/forms", "Validation, field wrappers, selects, tags, OTP, and staged setup flows.", "Vee-validate forms", "Combobox and selects", "Tags, OTP, and PIN inputs")
+					@componentCard("Forms", "/components/forms", "Validation, field wrappers, selects, tags, OTP, and staged setup flows.", "Billing fields", "Combobox and selects", "Tags, OTP, and PIN inputs")
 					@componentCard("Navigation", "/components/navigation", "Menus, disclosures, split panes, scroll containers, and content carousels.", "Menubar and dropdowns", "Context and popover menus", "Resizable and scrollable surfaces")
-					@componentCard("Overlays", "/components/overlays", "Dialogs, sheets, drawers, command palette, and toast feedback patterns.", "Invite and destructive dialogs", "Sheet and drawer patterns", "Command and sonner usage")
+					@componentCard("Overlays", "/components/overlays", "Dialogs, sheets, drawers, command palette, and toast feedback patterns.", "Invite and destructive dialogs", "Sheet and drawer patterns", "Command menu and toasts")
 					@componentCard("Data", "/components/data", "Tables, pagination, calendars, and scheduling-oriented reference screens.", "Admin-style tables", "Pagination primitives", "Single-date and range calendars")
 			</div>
 			@basecoatCoverage()
@@ -80,7 +80,7 @@ templ coverageToken(name string, selector string) {
 	<span class="badge component-token" data-variant="outline"><span>{ name }</span><code>{ selector }</code></span>
 }
 templ componentCard(title string, href string, description string, first string, second string, third string) {
-		<section class="card">
+		<section class="card category-card">
 			<div class="title-row">@componentIcon(title)<h2>{ title }</h2></div>
 			<p>{ description }</p>
 			<ul class="muted-list">

@@ -123,3 +123,52 @@ test('reopening the command menu clears the previous filter', async t => {
   await page.locator('#gf-command-menu a[href="/"]').waitFor()
   assert.equal(await search.inputValue(), '')
 })
+
+test('the component disclosure works independently of navigation and survives boosted visits', async t => {
+  const page = await dashboard(t)
+  const brand = await page.locator('.team-switcher-label').innerText()
+  assert.ok(brand)
+  assert.equal(await page.title(), 'Dashboard · ' + brand)
+  const toggle = page.getByRole('button', { name: 'Toggle components' })
+  const links = page.locator('#component-links')
+  assert.equal(await links.isVisible(), false)
+  await toggle.press('Enter')
+  assert.equal(await links.isVisible(), true)
+  assert.equal(page.url(), origin + '/')
+  await visit(page, '/components/forms')
+  assert.equal(await toggle.getAttribute('aria-expanded'), 'true')
+  await toggle.click()
+  assert.equal(await links.isVisible(), false)
+  await toggle.click()
+  await page.evaluate(() => window.scrollTo(0, 750))
+  await visit(page, '/components/navigation')
+  await page.waitForFunction(() => window.scrollY === 0)
+  assert.equal(await page.locator('.breadcrumb-page').innerText(), 'Navigation')
+  await page.getByRole('button', { name: 'Toggle sidebar' }).click()
+  assert.equal(await toggle.isVisible(), false)
+  assert.equal(await links.isVisible(), false)
+})
+
+test('gallery pages open at the top and fit beside the sidebar or on a phone', async t => {
+  const page = await dashboard(t)
+  for (const width of [320, 390, 768, 1024, 1360]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const name of ['overview', 'forms', 'navigation', 'overlays', 'data']) {
+      await page.goto(origin + '/components/' + name)
+      await page.locator('main h1').waitFor()
+      const size = await page.evaluate(() => [document.documentElement.scrollWidth, scrollY])
+      assert.deepEqual(size, [width, 0], name + ' at ' + width)
+    }
+  }
+})
+
+test('billing fields reset independently of the order controls', async t => {
+  const page = await dashboard(t)
+  await page.goto(origin + '/components/forms')
+  const name = page.getByLabel('Name on Card')
+  await name.fill('Alex')
+  await page.getByRole('button', { name: 'Increase seats' }).click()
+  await page.getByRole('button', { name: 'Reset fields' }).click()
+  assert.equal(await name.inputValue(), '')
+  assert.equal(await page.locator('[data-gf-seat-summary]').innerText(), '9')
+})

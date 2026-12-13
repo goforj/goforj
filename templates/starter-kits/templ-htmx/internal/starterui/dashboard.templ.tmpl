@@ -3,22 +3,24 @@ package starterui
 templ DashboardPage(data PageData) {
 	@shell(data) {
 {{- if .ComponentLibrary }}
-		<div class="mx-auto max-w-3xl py-6 sm:py-12">
-			<h1 class="text-3xl font-semibold tracking-tight">Blog posts</h1>
-			<p class="mt-2 text-sm text-muted-foreground">Search by title. Only the list below changes as you type.</p>
-			<form role="search" data-gf-controller="postSearch" method="get" action="/" hx-get="/" hx-replace-url="true" hx-history="false" hx-target="#post-list" hx-trigger="submit, input delay:250ms" hx-sync="this:replace" class="mt-6 flex flex-wrap gap-2">
-				<label for="post-query" class="sr-only">Search posts</label>
-				<input class="input min-w-0 flex-1" id="post-query" name="q" type="search" placeholder="Search posts" value={ data.Query }/>
-				<button class="btn" type="submit">@iconSearch() Search</button>
-				<p hidden role="alert" class="w-full text-sm text-destructive">Search failed. The results below are unchanged. Press Search to try again.</p>
-			</form>
-			<div id="post-list" aria-live="polite" class="mt-4">
-				@postList(data.Posts)
-			</div>
-			<section class="mt-10 border-t pt-6 text-sm">
+		<div class="page-stack">
+			<section class="card">
+				<h1 class="text-3xl font-semibold tracking-tight">Blog posts</h1>
+				<p class="text-sm text-muted-foreground">Search by title. Only the list below changes as you type.</p>
+				<form role="search" data-gf-controller="postSearch" method="get" action="/" hx-get="/" hx-replace-url="true" hx-history="false" hx-target="#post-list" hx-trigger="submit, input delay:250ms" hx-sync="this:replace" class="flex flex-wrap gap-2">
+					<label for="post-query" class="sr-only">Search posts</label>
+					<input class="input min-w-0 flex-1" id="post-query" name="q" type="search" placeholder="Search posts" value={ data.Query }/>
+					<button class="btn" type="submit">@iconSearch() Search</button>
+					<p hidden role="alert" class="w-full text-sm text-destructive">Search failed. The results below are unchanged. Press Search to try again.</p>
+				</form>
+				<div id="post-list" aria-live="polite">
+					@postList(data.Posts)
+				</div>
+			</section>
+			<section class="card text-sm">
 				<h2 class="font-semibold">Make your first edit</h2>
-				<p class="mt-2 text-muted-foreground">Edit the heading in <code>dashboard.templ</code> under <code>internal/starterui</code>. Save it and refresh after <code>forj dev</code> rebuilds the App.</p>
-				<a href="/components/overview" class="mt-4 inline-flex items-center gap-2 font-medium hover:underline"><span>Browse components</span>@iconArrowRight()</a>
+				<p class="text-muted-foreground">Edit the heading in <code>dashboard.templ</code> under <code>internal/starterui</code>. Save it and refresh after <code>forj dev</code> rebuilds the App.</p>
+				<a href="/components/overview" class="inline-flex justify-self-start items-center gap-2 font-medium hover:underline"><span>Browse components</span>@iconArrowRight()</a>
 			</section>
 		</div>
 {{- else }}

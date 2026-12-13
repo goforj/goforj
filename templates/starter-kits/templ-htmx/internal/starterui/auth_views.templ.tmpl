@@ -28,15 +28,24 @@ templ LoginPage(data LoginPageData) {
 			if data.Error != "" {
 				<div class="error" role="alert">{ data.Error }</div>
 			}
-			<label class="field"><span>Username or email</span><input name="login" type="text" value={ data.Login } autocomplete="username" placeholder="email@example.com"/></label>
+			<div class="field">
+				<label for="login-name">Username or email</label>
+				<input class="input" id="login-name" autofocus name="login" type="text" value={ data.Login } autocomplete="username" placeholder="email@example.com"/>
+			</div>
 			<div class="field">
 				<label for="login-password">Password</label>
 				<div class="password-field">
 					<input class="input" id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Password"/>
-					<button type="button" data-gf-password-toggle aria-controls="login-password">Show</button>
+					<button type="button" data-gf-password-toggle aria-controls="login-password" aria-label="Show password">
+						<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+							<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+							<circle cx="12" cy="12" r="3"/>
+							<path class="eye-slash" d="M3 3l18 18"/>
+						</svg>
+					</button>
 				</div>
 			</div>
-			<label class="label gap-3 font-normal text-muted-foreground"><input class="input" name="remember" type="checkbox"/> Remember me</label>
+			<label class="label gap-3"><input class="input" name="remember" type="checkbox"/> Remember me</label>
 			<button class="btn w-full" data-variant="primary" type="submit">Log in</button>
 		</form>
 	}
