@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"goforj.dev/internal/appassets"
+	"goforj.dev/internal/build"
 	"goforj.dev/project"
 )
 
@@ -195,6 +196,53 @@ func TestStarterBuildJob(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(false)
+}
+
+// TestStaleStarterBuild keeps a frontend edit from serializing Compose and Go preparation.
+func TestStaleStarterBuild(t *testing.T) {
+	config, dir := devStarterFixture(t)
+	prep := newDevDatabasePreparation(t.Context(), config)
+	if err := prepareDevAssets(prep, config.Dev.Pre, io.Discard, io.Discard, nil); err != nil {
+		t.Fatal(err)
+	}
+	tasks := append([]project.DevTask{{Name: "Run Docker Compose", Cmd: "docker-compose up -d"}}, config.Dev.Pre...)
+	writeDevSPAReceiptTestFile(t, ".", filepath.Join(dir, "index.html"), "updated")
+	plan, ok := starterBuildJob(config, tasks)
+	if !ok || plan.phase != build.DevBuildPhaseStarter {
+		t.Fatal("stale assets should rebuild alongside Compose")
+	}
+	// A successful child process alone cannot prove the edited inputs were bundled.
+	tool := filepath.Join(filepath.SplitList(os.Getenv("PATH"))[0], "forj")
+	if err := os.WriteFile(tool, []byte("#!/bin/sh\nmkdir -p bin && echo app > bin/app\n"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	tasks[0].Cmd = "true"
+	if built, err := runStarterBuild(t.Context(), plan, tasks, io.Discard, io.Discard, nil); err != nil || built {
+		t.Fatalf("expected a rebuild with outdated frontend output, built=%v err=%v", built, err)
+	}
+	if _, err := os.Stat("bin/.app.ready"); !os.IsNotExist(err) {
+		t.Fatal("outdated frontend marked ready")
+	}
+	tasks[0].Cmd = "docker-compose up -d"
+	receipt := filepath.Join("bin", ".forj-build-cache", "spas", "app", "frontend.json")
+	if err := os.Remove(receipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(receipt, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := starterBuildJob(config, tasks); ok {
+		t.Fatal("unreadable receipt must keep ordered setup")
+	}
+	if err := os.Remove(receipt); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "node_modules", "linked")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := starterBuildJob(config, tasks); ok {
+		t.Fatal("linked dependencies must keep ordered setup")
+	}
 }
 
 // TestFreshStarterBuild checks the first-run handoff without depending on Docker, npm or a wall-clock speed target.
