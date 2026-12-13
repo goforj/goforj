@@ -10,6 +10,7 @@ import (
 
 // devInitialLaunch lets the first managed runtime reuse the private executable already launched for migrations.
 type devInitialLaunch struct {
+	services         devOptionalServices
 	pending          atomic.Pointer[devwatch.PreparedExecutable]
 	source, copyInfo os.FileInfo
 }
