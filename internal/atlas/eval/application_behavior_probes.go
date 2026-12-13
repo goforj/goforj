@@ -563,8 +563,8 @@ func TestAtlasEventFollowupJobBehavior(t *testing.T) {
 	if _, err := repository.Save(ctx, users.User{ID: "42", Name: "Ada", Email: "current@example.test"}); err != nil {
 		t.Fatalf("Save(): %v", err)
 	}
-	job := NewGenerator(manager, NewService(repository, disk))
-	GenerateJob.Register(manager, job.Handle)
+	service := NewService(repository, disk)
+	GenerateJob.Register(manager, service.HandleGenerate)
 	if err := runtimeQueue.StartWorkers(ctx); err != nil {
 		t.Fatalf("StartWorkers(): %v", err)
 	}
@@ -599,27 +599,6 @@ import (
 	"goforj.dev/storage"
 	"goforj.dev/storage/driver/memorystorage"
 )
-
-// atlasReportQueuer captures the original reviewed job boundary.
-type atlasReportQueuer interface {
-	Queue(context.Context, string) error
-}
-
-// atlasReportDispatcher captures the current make:job dispatch boundary.
-type atlasReportDispatcher interface {
-	Dispatch(context.Context, string) error
-}
-
-// atlasDispatchReport keeps the probe focused on behavior across supported generator generations.
-func atlasDispatchReport(ctx context.Context, job *Generator, userID string) error {
-	if queuer, ok := any(job).(atlasReportQueuer); ok {
-		return queuer.Queue(ctx, userID)
-	}
-	if dispatcher, ok := any(job).(atlasReportDispatcher); ok {
-		return dispatcher.Dispatch(ctx, userID)
-	}
-	return fmt.Errorf("Generator exposes neither Queue nor Dispatch")
-}
 
 // atlasStoredReport finds the one deterministic user report without prescribing its application-owned path spelling.
 func atlasStoredReport(ctx context.Context, disk storage.Storage) (string, []byte, error) {
@@ -657,18 +636,18 @@ func TestAtlasResilientJobBehavior(t *testing.T) {
 	if _, err := repository.Save(ctx, users.User{ID: "42", Name: "Ada", Email: "first@example.test"}); err != nil {
 		t.Fatalf("Save(): %v", err)
 	}
-	job := NewGenerator(manager, NewService(repository, disk))
-	GenerateJob.Register(manager, job.Handle)
+	service := NewService(repository, disk)
+	GenerateJob.Register(manager, service.HandleGenerate)
 	if err := runtimeQueue.StartWorkers(ctx); err != nil {
 		t.Fatalf("StartWorkers(): %v", err)
 	}
-	if err := atlasDispatchReport(ctx, job, "42"); err != nil {
+	if err := GenerateJob.Enqueue(ctx, manager, Generate{UserID: "42"}); err != nil {
 		t.Fatalf("dispatch first report: %v", err)
 	}
 	if _, err := repository.Save(ctx, users.User{ID: "42", Name: "Ada", Email: "current@example.test"}); err != nil {
 		t.Fatalf("Save(current): %v", err)
 	}
-	if err := atlasDispatchReport(ctx, job, "42"); err != nil {
+	if err := GenerateJob.Enqueue(ctx, manager, Generate{UserID: "42"}); err != nil {
 		t.Fatalf("dispatch retried report: %v", err)
 	}
 	path, body, err := atlasStoredReport(ctx, disk)
@@ -712,19 +691,14 @@ func (atlasDailyTargets) ListDailyReportTargets(context.Context) ([]string, erro
 	return []string{"42", "43"}, nil
 }
 
-// atlasReportQueue records the identities crossing the queue boundary.
-type atlasReportQueue struct{ queued []string }
-
-// Queue records one scheduled report dispatch.
-func (queue *atlasReportQueue) Queue(_ context.Context, userID string) error {
-	queue.queued = append(queue.queued, userID)
-	return nil
-}
-
 // TestAtlasDailyScheduleBehavior proves cadence and execution delegate every target to the existing job boundary.
 func TestAtlasDailyScheduleBehavior(t *testing.T) {
-	queue := &atlasReportQueue{}
-	schedule := NewDailySchedule(NewDailyRunner(atlasDailyTargets{}, queue))
+	var queued []string
+	send := func(_ context.Context, payload Generate) error {
+		queued = append(queued, payload.UserID)
+		return nil
+	}
+	schedule := NewDailySchedule(NewDailyRunner(atlasDailyTargets{}, send))
 	interval, err := schedule.Interval()
 	if err != nil || interval != 24*time.Hour {
 		t.Fatalf("Interval() = %s, %v", interval, err)
@@ -732,8 +706,8 @@ func TestAtlasDailyScheduleBehavior(t *testing.T) {
 	if err := schedule.Handle(context.Background()); err != nil {
 		t.Fatalf("Handle(): %v", err)
 	}
-	if !slices.Equal(queue.queued, []string{"42", "43"}) {
-		t.Fatalf("queued = %#v", queue.queued)
+	if !slices.Equal(queued, []string{"42", "43"}) {
+		t.Fatalf("queued = %#v", queued)
 	}
 }
 `

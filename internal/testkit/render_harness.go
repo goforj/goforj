@@ -31,7 +31,7 @@ var (
 	sharedRedisStop func()
 )
 
-const integrationWireInstallTarget = "github.com/goforj/wire/cmd/wire@v1.3.2"
+const integrationWireInstallTarget = "github.com/goforj/wire/cmd/wire@v1.4.0"
 
 // RenderProjectRequest keeps config, process environment, and local module substitutions explicit for a real CLI render.
 type RenderProjectRequest struct {

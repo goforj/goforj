@@ -6,7 +6,9 @@ When a release moves generated code into a framework package, remove each stock 
 
 ## Typed queue jobs
 
-Run `forj render` after upgrading the CLI and framework so `internal/resources/queues/manager_gen.go` provides `Enqueue` before you run `forj make:job`. If you have a named queue called `enqueue`, update its accessor calls from `manager.Enqueue()` to `manager.EnqueueQueue()`. The queue name and stored jobs stay the same.
+Upgrade the CLI and framework together. Use `goforj.dev/queue` v0.7.0 or later and `github.com/goforj/wire` v1.4.0 or later. Update pinned Wire commands in CI and install the matching generator with `go install github.com/goforj/wire/cmd/wire@v1.4.0`. Run `forj render` to refresh the generated manager bindings. Keep named queue accessors, including `manager.Enqueue()`, unchanged.
+
+For a shared sender, add `billing.SendInvoiceJob.Sender` to the App's provider set and accept `queue.Sender[billing.SendInvoice]` in consumers. Register the worker with `billing.SendInvoiceJob.Register(queueManager, service.HandleSendInvoice)`. Remove a forwarding constructor or interface binding only after migrating its callers. Wire needs a distinct payload type for each injected sender. For two jobs with identical fields, declare separate named types instead of aliases. In tests use a function literal or `billing.SendInvoiceJob.Sender(fake.Dispatcher())`.
 
 New jobs use the action name for the payload and the `Job` suffix for the definition. For example, `forj make:job billing:send-invoice` creates `billing.SendInvoice` and `billing.SendInvoiceJob`. If either name already exists in the package, choose a different action name. Leave existing job structs in place unless you are migrating them explicitly. Do not rerun the generator over customized job files.
 

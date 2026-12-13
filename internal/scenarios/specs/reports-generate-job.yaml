@@ -31,7 +31,7 @@ markdown:
     - "`reports.Service` writes a report file to storage."
     - "`reports.GenerateJob` defines the job name, retries, and timeout."
     - "`notifications.Service` dispatches the job from the `users.created` subscriber."
-    - "Wire binds the job to a small queueing interface used by notifications."
+    - "Wire injects `queue.Sender[reports.Generate]` into the notification service."
   prerequisites: |
     Complete [Users Created Event](/scenarios/users-created-event) first.
 
@@ -47,6 +47,7 @@ markdown:
     - internal/reports/generate_job.go
     - internal/reports/generate_job_test.go
     - internal/notifications/service.go
+    - internal/notifications/report_test.go
     - app/wire/inject_services_app.go
     - app/wire/inject_jobs_app.go
   file_groups:
@@ -124,7 +125,7 @@ markdown:
     forj build
     ```
 
-    Business code does not change. `Generator` still dispatches `reports:generate`. During development, the source-aware worker runs with `forj worker`. In deployment, the process supervisor runs `./bin/app worker`.
+    Business code does not change. The sender still dispatches `reports:generate`. During development, the source-aware worker runs with `forj worker`. In deployment, the process supervisor runs `./bin/app worker`.
   common_mistakes:
     - "Do not use an in-process queue when API and worker run as separate processes."
     - "Do not put report generation logic directly inside the event subscriber."
@@ -206,12 +207,6 @@ steps:
                 disk  storage.Storage
         }
 
-        // ReportQueue keeps report requesters independent of queue payloads and dispatch policy.
-        type ReportQueue interface {
-                // Queue moves report generation behind the configured worker lifecycle.
-                Queue(ctx context.Context, userID string) error
-        }
-
         // UserReport is the stable artifact stored by the runnable report workflow.
         type UserReport struct {
                 UserID      string    `json:"user_id"`
@@ -271,7 +266,7 @@ steps:
   - id: generate-the-job
     title: Generate the Job
     explain: |
-      Use your App's make command to create the job file and add its constructor to job wiring.
+      Use your App's make command to create the job file and register the handler.
     command: ["forj", "make:job", "reports:generate"]
 
   - id: replace-the-generated-job
@@ -293,8 +288,6 @@ steps:
                 "time"
 
                 "goforj.dev/queue"
-
-                "{{module}}/internal/resources/queues"
         )
 
         // GenerateJob limits retries and execution time for each report.
@@ -307,28 +300,9 @@ steps:
                 UserID string `json:"user_id"`
         }
 
-        // Generator connects the ReportQueue interface and the report service.
-        type Generator struct {
-                queues  *queues.Manager
-                service *Service
-        }
-
-        // NewGenerator shares the report service with the worker.
-        func NewGenerator(queues *queues.Manager, service *Service) *Generator {
-                return &Generator{
-                        queues:  queues,
-                        service: service,
-                }
-        }
-
-        // Queue sends only the ID so the worker can load the latest user data.
-        func (j *Generator) Queue(ctx context.Context, userID string) error {
-                return GenerateJob.Enqueue(ctx, j.queues, Generate{UserID: userID})
-        }
-
-        // Handle delegates report generation to the service.
-        func (j *Generator) Handle(ctx context.Context, payload Generate) error {
-                if _, err := j.service.GenerateForUser(ctx, payload.UserID); err != nil {
+        // HandleGenerate reloads current user data when the worker receives the job.
+        func (s *Service) HandleGenerate(ctx context.Context, payload Generate) error {
+                if _, err := s.GenerateForUser(ctx, payload.UserID); err != nil {
                         return fmt.Errorf("generate user report: %w", err)
                 }
                 return nil
@@ -337,18 +311,18 @@ steps:
   - id: share-the-job-with-app-services
     title: Share the Job with App Services
     explain: |
-      Notifications and scheduled reports share the ReportQueue interface. Inject the same producer into the worker registration so the handler can use the report service.
+      Register the report service as the worker. Notifications and schedules only need the sender.
     replace:
       path: app/wire/inject_jobs_app.go
       old: "queueManager *queues.Manager,"
-      new: "queueManager *queues.Manager,\n\treportJob *reports.Generator,"
+      new: "queueManager *queues.Manager,\n\treportService *reports.Service,"
 
   - id: register-report-handler
     title: Register the report handler
     replace:
       path: app/wire/inject_jobs_app.go
       old: "reports.GenerateJob.Register(queueManager, reports.HandleGenerate)"
-      new: "reports.GenerateJob.Register(queueManager, reportJob.Handle)"
+      new: "reports.GenerateJob.Register(queueManager, reportService.HandleGenerate)"
 
   - id: dispatch-the-job-from-notifications
     title: Dispatch the Job from Notifications
@@ -366,22 +340,24 @@ steps:
         import (
                 "context"
 
+                "goforj.dev/queue"
+
                 "{{module}}/internal/reports"
         )
 
         // Service keeps event reactions application-facing while report execution moves behind a queue.
         type Service struct {
-                generateReport reports.ReportQueue
+                generateReport queue.Sender[reports.Generate]
         }
 
         // NewService requires the report queue because user-created reactions now dispatch background work.
-        func NewService(generateReport reports.ReportQueue) *Service {
+        func NewService(generateReport queue.Sender[reports.Generate]) *Service {
                 return &Service{generateReport: generateReport}
         }
 
         // HandleUserCreated dispatches report work without making the event subscriber understand queue details.
         func (s *Service) HandleUserCreated(ctx context.Context, userID string) error {
-                return s.generateReport.Queue(ctx, userID)
+                return s.generateReport(ctx, reports.Generate{UserID: userID})
         }
 
   - id: keep-lifecycle-subscriber-registration
@@ -460,7 +436,7 @@ steps:
   - id: add-report-providers
     title: Add Report Providers
     explain: |
-      The report service receives the named `reports` storage disk without adding another unqualified `storage.Storage` provider to Wire.
+      Wire calls `reports.GenerateJob.Sender` once and shares the resulting function with each consumer of `queue.Sender[reports.Generate]`. The report service receives the named `reports` storage disk without adding another unqualified `storage.Storage` provider to Wire.
     replace:
       path: app/wire/inject_services_app.go
       language: go
@@ -468,8 +444,7 @@ steps:
                 provideEventBus,
       new: |
                 provideReportService,
-                reports.NewGenerator,
-                wire.Bind(new(reports.ReportQueue), new(*reports.Generator)),
+                reports.GenerateJob.Sender,
                 provideEventBus,
 
   - id: add-the-report-service-provider
@@ -647,8 +622,8 @@ steps:
                 if _, err := userRepository.Save(ctx, users.User{ID: "42", Name: "Ada Lovelace", Email: "current@example.test"}); err != nil {
                         t.Fatalf("update user before job execution: %v", err)
                 }
-                job := NewGenerator(queueManager, NewService(userRepository, disk))
-                GenerateJob.Register(queueManager, job.Handle)
+                service := NewService(userRepository, disk)
+                GenerateJob.Register(queueManager, service.HandleGenerate)
                 if err := runtimeQueue.StartWorkers(ctx); err != nil {
                         t.Fatalf("start queue workers: %v", err)
                 }
@@ -668,6 +643,46 @@ steps:
                 }
                 if report.Email != "current@example.test" {
                         t.Fatalf("report email = %q, want current repository state", report.Email)
+                }
+        }
+
+  - id: check-the-report-sender
+    title: Check the report sender
+    explain: |
+      Bind the job to a recording fake. A cancelled request must leave the queue unchanged.
+    write:
+      path: internal/notifications/report_test.go
+      language: go
+      content: |
+        package notifications
+
+        import (
+                "context"
+                "errors"
+                "testing"
+
+                "goforj.dev/queue"
+
+                "{{module}}/internal/reports"
+        )
+
+        // TestReportSender checks the user identity and cancellation before a worker starts.
+        func TestReportSender(t *testing.T) {
+                fake := queue.NewFake()
+                service := NewService(reports.GenerateJob.Sender(fake.Dispatcher()))
+                if err := service.HandleUserCreated(t.Context(), "42"); err != nil {
+                        t.Fatal(err)
+                }
+                ctx, cancel := context.WithCancel(t.Context())
+                cancel()
+                if err := service.HandleUserCreated(ctx, "43"); !errors.Is(err, context.Canceled) {
+                        t.Fatalf("expected cancellation, got %v", err)
+                }
+                fake.AssertCount(t, 1)
+                fake.AssertDispatched(t, "reports:generate")
+                payload, err := fake.Records()[0].Job.PayloadAs[reports.Generate]()
+                if err != nil || payload.UserID != "42" {
+                        t.Fatalf("report request = %+v, error = %v", payload, err)
                 }
         }
 

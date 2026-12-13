@@ -297,19 +297,11 @@ func renderQueueAccessors(projectDir string, names []string) ([]byte, error) {
 		GoModuleName: moduleName,
 		Names:        make([]queueAccessorName, 0, len(names)),
 	}
-	methods := make(map[string]bool, len(names))
 	for _, name := range names {
-		method := str.Of(name).Pascal().String()
-		methods[method] = true
-		data.Names = append(data.Names, queueAccessorName{Method: method, Queue: name})
-	}
-	// Keep existing accessors, including EnqueueQueue, when reserving Manager.Enqueue.
-	for i, accessor := range data.Names {
-		if accessor.Method == "Enqueue" {
-			for methods[data.Names[i].Method] {
-				data.Names[i].Method += "Queue"
-			}
-		}
+		data.Names = append(data.Names, queueAccessorName{
+			Method: str.Of(name).Pascal().String(),
+			Queue:  name,
+		})
 	}
 	var b bytes.Buffer
 	tmpl, err := template.New("queue-accessors").Parse(queueAccessorsSourceTemplate)
@@ -699,12 +691,6 @@ func (m *Manager) instrumentJobHandler(instance Instance, jobType string, fn fun
 		}
 		return fn(ctx, msg)
 	}
-}
-
-// Enqueue uses the same routing and tracing as Dispatch when callers only need an error.
-func (m *Manager) Enqueue(ctx context.Context, job queue.Job) error {
-	_, err := m.Dispatch(ctx, job)
-	return err
 }
 
 // Dispatch routes generated named resources through their own driver and physical queue configuration.
