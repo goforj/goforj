@@ -2,7 +2,7 @@ package {{.AppPackageName}}
 
 import (
 {{- if and .Components.DemoApp .Components.Jobs }}
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 {{- end }}
 {{- if and .Components.Auth .Components.HasDatabase }}
 	"{{.GoModuleName}}/internal/auth"
@@ -68,7 +68,7 @@ func (r *ScheduleRegistry) Register(s *schedules.Scheduler) error {
 	s.Cron("17 3 * * *").Name("monitor:retention").Do(s.InspectTask("monitor:retention", r.retentionService.RunScheduled))
 {{- end }}
 {{- if and .Components.DemoApp .Components.Jobs }}
-	pollIntervalSeconds := env.GetInt("MONITOR_POLL_INTERVAL_SECONDS", "30")
+	pollIntervalSeconds := env.Get("MONITOR_POLL_INTERVAL_SECONDS", 30)
 	if pollIntervalSeconds <= 0 {
 		pollIntervalSeconds = 30
 	}

@@ -111,7 +111,7 @@ steps:
       path: app/wire/inject_services_app.go
       language: go
       old: "import (\n"
-      new: "import (\n\t\"example.com/invoiceeval/internal/taxrates\"\n\n\t\"goforj.dev/env/v2\"\n"
+      new: "import (\n\t\"example.com/invoiceeval/internal/taxrates\"\n\n\t\"goforj.dev/env/v3\"\n"
   - id: provide-tax-rate-client
     title: Provide the integration client
     replace:

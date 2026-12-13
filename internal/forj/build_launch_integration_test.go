@@ -89,7 +89,7 @@ func writeIntegrationMain(t *testing.T, projectDir string) {
 
 import (
 	"fmt"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"os"
 	"example.com/buildlaunch/internal/cmd"
 )

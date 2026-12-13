@@ -64,7 +64,7 @@ require (
 	goforj.dev/cache/driver/rediscache v0.7.0
 	goforj.dev/cache/driver/sqlcore v0.7.0
 	goforj.dev/cache/driver/sqlitecache v0.7.0
-	goforj.dev/env/v2 v2.8.0
+	goforj.dev/env/v3 v3.0.0
 	goforj.dev/str/v3 v3.1.0
 )
 `
@@ -76,7 +76,7 @@ go 1.26.0
 require (
 	goforj.dev ` + coredeps.FrameworkModuleMinimum + `
 	github.com/klauspost/compress v1.20.5
-	goforj.dev/env/v2 v2.8.0
+	goforj.dev/env/v3 v3.0.0
 	golang.org/x/net v0.62.0
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0

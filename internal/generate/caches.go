@@ -71,7 +71,7 @@ var cacheDriverSpecs = map[string]cacheDriverSpec{
 			{Name: "Addr", Value: "addr"},
 			{Name: "Username", Value: `scope.Get("USERNAME", "")`},
 			{Name: "Password", Value: `scope.Get("PASSWORD", env.Get("REDIS_PASSWORD", ""))`},
-			{Name: "DB", Value: `scope.GetInt("DB", env.Get("REDIS_DB", "0"))`},
+			{Name: "DB", Value: `env.Get(scope.Key("DB"), env.Get("REDIS_DB", 0))`},
 			{Name: "TLSConfig", Value: "cacheRedisTLSConfig(scope)"},
 		},
 	},
@@ -438,7 +438,7 @@ import (
 
 	"goforj.dev/cache"
 	"goforj.dev/cache/cachecore"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 {{- range .Drivers }}
 	"{{ .ImportPath }}"
 {{- end }}
@@ -680,7 +680,7 @@ func buildStore(name string, scope env.Scope) (*cache.Cache, error) {
 		DefaultTTL:    cacheDefaultTTL(scope),
 		Prefix:        cachePrefix(scope),
 		Compression:   cacheCompression(scope),
-		MaxValueBytes: scope.GetInt("MAX_VALUE_BYTES", "0"),
+		MaxValueBytes: env.Get(scope.Key("MAX_VALUE_BYTES"), 0),
 		EncryptionKey: cacheEncryptionKey(scope),
 	}
 	if err := cachecore.ValidateBaseConfig(baseConfig); err != nil {
@@ -757,7 +757,7 @@ func cacheDriverCompiled(driver string) bool {
 
 // cacheDefaultTTL preserves expiration when configuration is missing or non-positive.
 func cacheDefaultTTL(scope env.Scope) time.Duration {
-	seconds := scope.GetInt("DEFAULT_TTL_SECONDS", "300")
+	seconds := env.Get(scope.Key("DEFAULT_TTL_SECONDS"), 300)
 	if seconds <= 0 {
 		seconds = 300
 	}
@@ -766,7 +766,7 @@ func cacheDefaultTTL(scope env.Scope) time.Duration {
 
 // cacheMemoryCleanupInterval preserves periodic cleanup when configuration is missing or non-positive.
 func cacheMemoryCleanupInterval(scope env.Scope) time.Duration {
-	seconds := scope.GetInt("MEMORY_CLEANUP_SECONDS", "600")
+	seconds := env.Get(scope.Key("MEMORY_CLEANUP_SECONDS"), 600)
 	if seconds <= 0 {
 		seconds = 600
 	}
@@ -823,11 +823,11 @@ func cacheAddresses(scope env.Scope) []string {
 
 // cacheRedisTLSConfig leaves plaintext connections untouched unless TLS is explicitly selected.
 func cacheRedisTLSConfig(scope env.Scope) *tls.Config {
-	if !scope.GetBool("TLS", "false") {
+	if !env.Get(scope.Key("TLS"), false) {
 		return nil
 	}
 	return &tls.Config{
-		InsecureSkipVerify: scope.GetBool("INSECURE_SKIP_VERIFY", "false"),
+		InsecureSkipVerify: env.Get(scope.Key("INSECURE_SKIP_VERIFY"), false),
 	}
 }
 
@@ -886,11 +886,11 @@ func buildNATSStore(name string, scope env.Scope, baseConfig cachecore.BaseConfi
 			Description: strings.TrimSpace(scope.Get("DESCRIPTION", "")),
 			History:     cacheNATSHistory(scope),
 			TTL:         cacheNATSBucketTTL(scope),
-			MaxBytes:    int64(scope.GetInt("MAX_BYTES", "0")),
-			Replicas:    scope.GetInt("REPLICAS", "1"),
-			Compression: scope.GetBool("COMPRESSED", "false"),
+			MaxBytes:    int64(env.Get(scope.Key("MAX_BYTES"), 0)),
+			Replicas:    env.Get(scope.Key("REPLICAS"), 1),
+			Compression: env.Get(scope.Key("COMPRESSED"), false),
 		}
-		if maxValueSize := scope.GetInt("MAX_VALUE_SIZE", "0"); maxValueSize > 0 {
+		if maxValueSize := env.Get(scope.Key("MAX_VALUE_SIZE"), 0); maxValueSize > 0 {
 			kvConfig.MaxValueSize = int32(maxValueSize)
 		}
 		switch str.Of(scope.Get("STORAGE", "")).TrimSpace().ToLower().String() {
@@ -907,7 +907,7 @@ func buildNATSStore(name string, scope env.Scope, baseConfig cachecore.BaseConfi
 	return natscache.New(natscache.Config{
 		BaseConfig: baseConfig,
 		KeyValue:   kv,
-		BucketTTL:  scope.GetBool("BUCKET_TTL", "false"),
+		BucketTTL:  env.Get(scope.Key("BUCKET_TTL"), false),
 	}), nil
 }
 
@@ -925,7 +925,7 @@ func cacheNATSBucket(name string) string {
 
 // cacheNATSHistory clamps history to the range accepted by JetStream key-value buckets.
 func cacheNATSHistory(scope env.Scope) uint8 {
-	value := scope.GetInt("HISTORY", "1")
+	value := env.Get(scope.Key("HISTORY"), 1)
 	if value < 1 {
 		value = 1
 	}
@@ -937,7 +937,7 @@ func cacheNATSHistory(scope env.Scope) uint8 {
 
 // cacheNATSBucketTTL preserves zero as the JetStream convention for no bucket-wide expiration.
 func cacheNATSBucketTTL(scope env.Scope) time.Duration {
-	seconds := scope.GetInt("BUCKET_TTL_SECONDS", "0")
+	seconds := env.Get(scope.Key("BUCKET_TTL_SECONDS"), 0)
 	if seconds <= 0 {
 		return 0
 	}

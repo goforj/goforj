@@ -223,7 +223,7 @@ import (
  "strings"
  "sync"
 
- "goforj.dev/env/v2"
+ "goforj.dev/env/v3"
  "goforj.dev/search"
  {{if .Bleve}}"goforj.dev/search/driver/blevesearch"{{end}}
  {{if .Meilisearch}}"goforj.dev/search/driver/meilisearch"{{end}}

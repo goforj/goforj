@@ -119,7 +119,7 @@ steps:
       path: app/wire/inject_http_controllers_app.go
       language: go
       old: "import (\n"
-      new: "import (\n\t\"goforj.dev/env/v2\"\n"
+      new: "import (\n\t\"goforj.dev/env/v3\"\n"
   - id: use-invoice-controller-provider
     title: Use the configured controller provider
     replace:

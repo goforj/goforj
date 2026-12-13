@@ -95,7 +95,7 @@ steps:
                 "context"
                 "example.com/invoiceeval/app"
                 "example.com/invoiceeval/internal/resources/searches"
-                "goforj.dev/env/v2"
+                "goforj.dev/env/v3"
                 "log"
                 "time"
         )

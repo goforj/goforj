@@ -5,7 +5,7 @@ import (
 	"context"
 	"os"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/internal/companion"
 )
 

@@ -136,7 +136,7 @@ require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	goforj.dev/console v0.5.0 // indirect
 	goforj.dev/crypt v1.3.0 // indirect
-	goforj.dev/env/v2 v2.8.0 // indirect
+	goforj.dev/env/v3 v3.0.0 // indirect
 	goforj.dev/godump v1.11.0 // indirect
 	goforj.dev/storage v0.20.0 // indirect
 	goforj.dev/storage/driver/s3storage v0.20.1 // indirect

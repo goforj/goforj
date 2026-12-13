@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 	gmetrics "goforj.dev/metrics"
 {{- if .ProjectComponents.Jobs }}
@@ -288,33 +288,33 @@ func (v *metricHistogramVec) WithLabelValues(values ...string) *gmetrics.Histogr
 // NewConfig resolves framework metrics config from environment.
 func NewConfig() Config {
 	return Config{
-		HTTP:      env.GetBool("METRICS_HTTP_ENABLED", "true"),
+		HTTP:      env.Get("METRICS_HTTP_ENABLED", true),
 {{- if and .Components.DemoApp .Components.HasDatabase }}
-		Monitoring: runtime.CurrentApp().Components.DemoApp && runtime.CurrentApp().Components.HasDatabase() && env.GetBool("METRICS_MONITORING_ENABLED", "true"),
+		Monitoring: runtime.CurrentApp().Components.DemoApp && runtime.CurrentApp().Components.HasDatabase() && env.Get("METRICS_MONITORING_ENABLED", true),
 {{- end }}
 	{{- if .ProjectComponents.Cache }}
-		Cache: runtime.CurrentApp().Components.Cache && env.GetBool("METRICS_CACHE_ENABLED", "true"),
+		Cache: runtime.CurrentApp().Components.Cache && env.Get("METRICS_CACHE_ENABLED", true),
 	{{- end }}
 {{- if .ProjectComponents.Storage }}
-		Storage:   runtime.CurrentApp().Components.Storage && env.GetBool("METRICS_STORAGE_ENABLED", "true"),
+		Storage:   runtime.CurrentApp().Components.Storage && env.Get("METRICS_STORAGE_ENABLED", true),
 {{- end }}
 {{- if .ProjectComponents.Events }}
-		Events:    runtime.CurrentApp().Components.Events && env.GetBool("METRICS_EVENTS_ENABLED", "true"),
+		Events:    runtime.CurrentApp().Components.Events && env.Get("METRICS_EVENTS_ENABLED", true),
 {{- end }}
 {{- if .ProjectComponents.Mail }}
-		Mail:      runtime.CurrentApp().Components.Mail && env.GetBool("METRICS_MAIL_ENABLED", "true"),
+		Mail:      runtime.CurrentApp().Components.Mail && env.Get("METRICS_MAIL_ENABLED", true),
 {{- end }}
 {{- if .ProjectComponents.Jobs }}
-		Queue:     runtime.CurrentApp().Components.Jobs && env.GetBool("METRICS_QUEUE_ENABLED", "true"),
+		Queue:     runtime.CurrentApp().Components.Jobs && env.Get("METRICS_QUEUE_ENABLED", true),
 {{- end }}
 {{- if .ProjectComponents.HasDatabase }}
-		Database:  runtime.CurrentApp().Components.HasDatabase() && env.GetBool("METRICS_DATABASE_ENABLED", "true"),
+		Database:  runtime.CurrentApp().Components.HasDatabase() && env.Get("METRICS_DATABASE_ENABLED", true),
 {{- end }}
 {{- if .ProjectComponents.Auth }}
-		Auth:      runtime.CurrentApp().Components.Auth && env.GetBool("METRICS_AUTH_ENABLED", "true"),
+		Auth:      runtime.CurrentApp().Components.Auth && env.Get("METRICS_AUTH_ENABLED", true),
 {{- end }}
 {{- if .ProjectComponents.Scheduler }}
-		Scheduler: runtime.CurrentApp().Components.Scheduler && env.GetBool("METRICS_SCHEDULER_ENABLED", "true"),
+		Scheduler: runtime.CurrentApp().Components.Scheduler && env.Get("METRICS_SCHEDULER_ENABLED", true),
 {{- end }}
 	}
 }

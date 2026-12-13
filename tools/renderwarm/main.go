@@ -47,7 +47,7 @@ import (
 	_ "goforj.dev/cli/help"
 	_ "goforj.dev/console"
 	_ "goforj.dev/crypt"
-	_ "goforj.dev/env/v2"
+	_ "goforj.dev/env/v3"
 	_ "goforj.dev/events"
 	_ "goforj.dev/events/eventscore"
 	_ "goforj.dev/feature"

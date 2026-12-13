@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/lighthouse/access"
 	"goforj.dev/lighthouseui"
 	"goforj.dev/project"
@@ -78,7 +78,7 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 	}
 	sessions := devSessions{expires: make(map[string]time.Time)}
 	group := router.Group(lighthouseRouteBase)
-	if !env.GetBool("LIGHTHOUSE_ALLOW_REMOTE", "false") {
+	if !env.Get("LIGHTHOUSE_ALLOW_REMOTE", false) {
 		group.Use(access.LoopbackOnly)
 	}
 	baseURL := strings.TrimRight(str.Of(os.Getenv("APP_URL")).TrimSpace().String(), "/")

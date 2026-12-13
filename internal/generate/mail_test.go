@@ -117,7 +117,7 @@ func TestGenerateMailFilesSupportsObserverWrapping(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/mailobservertest",
 		[]string{
-			"goforj.dev/env/v2",
+			"goforj.dev/env/v3",
 			"goforj.dev/mail",
 			"goforj.dev/str/v3",
 		},
@@ -230,7 +230,7 @@ func TestGenerateMailFilesChainsMultipleObservers(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/mailobserverchaintest",
 		[]string{
-			"goforj.dev/env/v2",
+			"goforj.dev/env/v3",
 			"goforj.dev/mail",
 			"goforj.dev/str/v3",
 		},

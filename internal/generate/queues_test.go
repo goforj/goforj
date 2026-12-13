@@ -110,7 +110,7 @@ func TestGenerateQueueFilesSupportsDefaultAndNamedAccessors(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-generation-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queuegenerationtest",
-		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"},
+		[]string{"goforj.dev/env/v3", "goforj.dev/queue", "goforj.dev/str/v3"},
 		nil,
 		queueLocalReplaces(t),
 	))
@@ -169,7 +169,7 @@ import (
 	"testing"
 
 	"example.com/queuegenerationtest/internal/inspects"
-	"goforj.dev/env/v2"
+	"goforj.dev/env/v3"
 	"goforj.dev/queue"
 )
 
@@ -332,7 +332,7 @@ func TestGenerateQueueFilesAcceptsDefaultQueueCompatibilityAlias(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-legacy-name-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queuelegacytest",
-		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"},
+		[]string{"goforj.dev/env/v3", "goforj.dev/queue", "goforj.dev/str/v3"},
 		nil,
 		queueLocalReplaces(t),
 	))
@@ -378,7 +378,7 @@ func TestGenerateQueueFilesNamedQueuesInheritRootConfig(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-inheritance-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queueinheritancetest",
-		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"},
+		[]string{"goforj.dev/env/v3", "goforj.dev/queue", "goforj.dev/str/v3"},
 		nil,
 		queueLocalReplaces(t),
 	))
@@ -434,7 +434,7 @@ func TestGenerateQueueFilesUsesSupportedDriverImports(t *testing.T) {
 	root := t.TempDir()
 	writeQueueFixtureModule(t, root,
 		"example.com/queuesupportedtest",
-		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/queue/driver/redisqueue", "goforj.dev/str/v3"},
+		[]string{"goforj.dev/env/v3", "goforj.dev/queue", "goforj.dev/queue/driver/redisqueue", "goforj.dev/str/v3"},
 		queueLocalReplaces(t),
 	)
 
@@ -466,7 +466,7 @@ func TestGenerateQueueFilesDerivesAccessorNamesFromQueueNames(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-accessor-names-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queueaccessornametest",
-		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"},
+		[]string{"goforj.dev/env/v3", "goforj.dev/queue", "goforj.dev/str/v3"},
 		nil,
 		nil,
 	))
@@ -527,7 +527,7 @@ func TestGenerateQueueFilesAllowsShutdownTimeoutEnvVar(t *testing.T) {
 	t.Setenv("QUEUE_SHUTDOWN_TIMEOUT", "90s")
 
 	root := t.TempDir()
-	writeQueueFixtureModule(t, root, "example.com/queueshutdowntest", []string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"}, nil)
+	writeQueueFixtureModule(t, root, "example.com/queueshutdowntest", []string{"goforj.dev/env/v3", "goforj.dev/queue", "goforj.dev/str/v3"}, nil)
 	if _, err := GenerateQueueFiles(root); err != nil {
 		t.Fatalf("expected GenerateQueueFiles to allow QUEUE_SHUTDOWN_TIMEOUT, got %v", err)
 	}
@@ -539,7 +539,7 @@ func TestGenerateQueueFilesAllowsInactiveRootDriverEnvVars(t *testing.T) {
 	t.Setenv("QUEUE_QUEUES", "critical=6,default=3,low=1")
 
 	root := t.TempDir()
-	writeQueueFixtureModule(t, root, "example.com/queueinactiveroottest", []string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/str/v3"}, nil)
+	writeQueueFixtureModule(t, root, "example.com/queueinactiveroottest", []string{"goforj.dev/env/v3", "goforj.dev/queue", "goforj.dev/str/v3"}, nil)
 	if _, err := GenerateQueueFiles(root); err != nil {
 		t.Fatalf("expected GenerateQueueFiles to allow documented inactive root queue env vars, got %v", err)
 	}
@@ -551,7 +551,7 @@ func TestGenerateQueueFilesRedisIncludesShutdownTimeout(t *testing.T) {
 	t.Setenv("QUEUE_SHUTDOWN_TIMEOUT", "7s")
 
 	root := t.TempDir()
-	writeQueueFixtureModule(t, root, "example.com/queueredistimeouttest", []string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/queue/driver/redisqueue", "goforj.dev/str/v3"}, queueLocalReplaces(t))
+	writeQueueFixtureModule(t, root, "example.com/queueredistimeouttest", []string{"goforj.dev/env/v3", "goforj.dev/queue", "goforj.dev/queue/driver/redisqueue", "goforj.dev/str/v3"}, queueLocalReplaces(t))
 	if _, err := GenerateQueueFiles(root); err != nil {
 		t.Fatalf("GenerateQueueFiles returned error: %v", err)
 	}
@@ -574,7 +574,7 @@ func TestGenerateQueueFilesAlwaysIncludesNativeDrivers(t *testing.T) {
 	root := mustTempGeneratedModuleRoot(t, ".tmp-queue-native-drivers-*", filepath.Join("internal", "resources", "queues"))
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queuenativedriverstest",
-		[]string{"goforj.dev/env/v2", "goforj.dev/queue", "goforj.dev/queue/driver/redisqueue", "goforj.dev/str/v3"},
+		[]string{"goforj.dev/env/v3", "goforj.dev/queue", "goforj.dev/queue/driver/redisqueue", "goforj.dev/str/v3"},
 		nil,
 		nil,
 	))
@@ -634,7 +634,7 @@ func TestGenerateQueueFilesDriverMatrixCompiles(t *testing.T) {
 	writeFixtureGoMod(t, root, fixtureModuleSpec(
 		"example.com/queueimporttest",
 		[]string{
-			"goforj.dev/env/v2",
+			"goforj.dev/env/v3",
 			"goforj.dev/queue",
 			"goforj.dev/queue/driver/mysqlqueue",
 			"goforj.dev/queue/driver/natsqueue",
