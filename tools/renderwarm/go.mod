@@ -34,9 +34,9 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.0
 	goforj.dev v0.51.1-0.20261213181818-d669de135687
-	goforj.dev/cache v0.10.0
-	goforj.dev/cache/cachecore v0.10.0
-	goforj.dev/cache/driver/rediscache v0.10.0
+	goforj.dev/cache v0.10.1
+	goforj.dev/cache/cachecore v0.10.1
+	goforj.dev/cache/driver/rediscache v0.10.1
 	goforj.dev/command v0.4.0
 	goforj.dev/console v0.7.0
 	goforj.dev/crypt/v2 v2.0.0

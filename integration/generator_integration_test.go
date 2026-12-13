@@ -53,17 +53,17 @@ require (
 	goforj.dev ` + coredeps.FrameworkModuleMinimum + `
 	github.com/klauspost/compress v1.20.5
 	golang.org/x/text v0.44.0
-	goforj.dev/cache v0.10.0
-	goforj.dev/cache/cachecore v0.10.0
-	goforj.dev/cache/cachetest v0.10.0
-	goforj.dev/cache/driver/dynamocache v0.10.0
-	goforj.dev/cache/driver/memcachedcache v0.10.0
-	goforj.dev/cache/driver/mysqlcache v0.10.0
-	goforj.dev/cache/driver/natscache v0.10.0
-	goforj.dev/cache/driver/postgrescache v0.10.0
-	goforj.dev/cache/driver/rediscache v0.10.0
-	goforj.dev/cache/driver/sqlcore v0.10.0
-	goforj.dev/cache/driver/sqlitecache v0.10.0
+	goforj.dev/cache v0.10.1
+	goforj.dev/cache/cachecore v0.10.1
+	goforj.dev/cache/cachetest v0.10.1
+	goforj.dev/cache/driver/dynamocache v0.10.1
+	goforj.dev/cache/driver/memcachedcache v0.10.1
+	goforj.dev/cache/driver/mysqlcache v0.10.1
+	goforj.dev/cache/driver/natscache v0.10.1
+	goforj.dev/cache/driver/postgrescache v0.10.1
+	goforj.dev/cache/driver/rediscache v0.10.1
+	goforj.dev/cache/driver/sqlcore v0.10.1
+	goforj.dev/cache/driver/sqlitecache v0.10.1
 	goforj.dev/env/v3 v3.0.0
 	goforj.dev/str/v3 v3.1.0
 )

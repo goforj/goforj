@@ -32,8 +32,8 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/testcontainers/testcontainers-go v0.45.0
 	github.com/vmihailenco/msgpack/v5 v5.4.1
-	goforj.dev/cache v0.10.0
-	goforj.dev/cache/cachecore v0.10.0
+	goforj.dev/cache v0.10.1
+	goforj.dev/cache/cachecore v0.10.1
 	goforj.dev/command v0.4.0
 	goforj.dev/console v0.7.0
 	goforj.dev/crypt/v2 v2.0.0

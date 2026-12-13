@@ -165,9 +165,9 @@ override_version_for_module() {
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.0" ;;
     goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.3.0" ;;
-    goforj.dev/cache) echo "v0.10.0" ;;
-    goforj.dev/cache/cachecore) echo "v0.10.0" ;;
-    goforj.dev/cache/driver/rediscache) echo "v0.10.0" ;;
+    goforj.dev/cache) echo "v0.10.1" ;;
+    goforj.dev/cache/cachecore) echo "v0.10.1" ;;
+    goforj.dev/cache/driver/rediscache) echo "v0.10.1" ;;
     goforj.dev/events) echo "v0.5.0" ;;
     goforj.dev/events/eventscore) echo "v0.5.0" ;;
     goforj.dev/events/driver/gcppubsubevents) echo "v0.5.0" ;;
