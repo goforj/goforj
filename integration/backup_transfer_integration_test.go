@@ -18,12 +18,12 @@ import (
 	"testing"
 	"time"
 
-	_ "github.com/glebarez/go-sqlite"
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	testcontainers "github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"goforj.dev/internal/backup"
+	"goforj.dev/sqlite"
 )
 
 func TestPortableTransferMatrix(t *testing.T) {
@@ -220,7 +220,7 @@ func TestNativeSQLiteBackupRestore(t *testing.T) {
 	ctx := context.Background()
 	sourcePath := filepath.Join(t.TempDir(), "source.db")
 	targetPath := filepath.Join(t.TempDir(), "target.db")
-	db, err := sql.Open("sqlite", sourcePath)
+	db, err := sql.Open(sqlite.DriverName, sourcePath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestNativeSQLiteBackupRestore(t *testing.T) {
 	if err := strategy.Restore(ctx, backup.Connection{Driver: "sqlite", DSN: targetPath}, artifact); err != nil {
 		t.Fatal(err)
 	}
-	db, err = sql.Open("sqlite", targetPath)
+	db, err = sql.Open(sqlite.DriverName, targetPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func canonicalRows(rows []backup.PortableRow) []string {
 func openBackupSQLite(t *testing.T) *sql.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "portable.sqlite")
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open(sqlite.DriverName, path)
 	if err != nil {
 		t.Fatal(err)
 	}

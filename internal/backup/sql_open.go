@@ -7,9 +7,9 @@ import (
 	"net"
 	"net/url"
 
-	_ "github.com/glebarez/go-sqlite"
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	"goforj.dev/sqlite"
 )
 
 // OpenedSQLConnection couples an open database handle with the dialect required to inspect it.
@@ -67,6 +67,9 @@ func sqlConnectionDetails(connection Connection) (string, string, error) {
 		if driver == "postgres" {
 			return "pgx", connection.DSN, nil
 		}
+		if driver == "sqlite" {
+			return sqlite.DriverName, connection.DSN, nil
+		}
 		return driver, connection.DSN, nil
 	}
 	switch driver {
@@ -75,7 +78,7 @@ func sqlConnectionDetails(connection Connection) (string, string, error) {
 		if path == "" {
 			return "", "", fmt.Errorf("sqlite database path is required")
 		}
-		return "sqlite", path, nil
+		return sqlite.DriverName, path, nil
 	case "mysql":
 		if connection.Database == "" {
 			return "", "", fmt.Errorf("mysql database is required")

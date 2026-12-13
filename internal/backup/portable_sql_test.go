@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"testing"
 
-	_ "github.com/glebarez/go-sqlite"
+	"goforj.dev/sqlite"
 )
 
 func TestPortableSQLExportImportSQLite(t *testing.T) {
@@ -139,7 +139,7 @@ func insertLargePortableRows(t *testing.T, db *sql.DB, count int) {
 // openPortableSQLite opens an in-memory SQLite database using database/sql directly.
 func openPortableSQLite(t *testing.T) *sql.DB {
 	t.Helper()
-	db, err := sql.Open("sqlite", ":memory:")
+	db, err := sql.Open(sqlite.DriverName, ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}

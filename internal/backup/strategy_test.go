@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"goforj.dev/sqlite"
 )
 
 func TestMySQLStrategyUsesPasswordEnvironmentAndWritesArtifact(t *testing.T) {
@@ -45,7 +47,7 @@ func TestSQLiteStrategyUsesBackupAndRestoreCommands(t *testing.T) {
 	database := filepath.Join(t.TempDir(), "app.db")
 	artifact := filepath.Join(t.TempDir(), "backup.db")
 	target := filepath.Join(t.TempDir(), "target.db")
-	db, err := sql.Open("sqlite", database)
+	db, err := sql.Open(sqlite.DriverName, database)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +66,7 @@ func TestSQLiteStrategyUsesBackupAndRestoreCommands(t *testing.T) {
 	if err := (sqliteStrategy{}).Restore(context.Background(), Connection{DSN: target}, artifact); err != nil {
 		t.Fatal(err)
 	}
-	db, err = sql.Open("sqlite", target)
+	db, err = sql.Open(sqlite.DriverName, target)
 	if err != nil {
 		t.Fatal(err)
 	}

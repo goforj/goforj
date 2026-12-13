@@ -23,6 +23,14 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### SQLite driver
+
+SQLite database connections now use `goforj.dev/sqlite` v1.0.0 and its `goforj.dev/sqlite/gorm` adapter. Run `forj render` with the upgraded CLI to refresh generated database imports, then run `go mod tidy`, `go test ./...`, and `forj build` in the Project. Keep `DB_DRIVER=sqlite`, existing database files, and custom DSNs unchanged. The `_pragma` query parameters and `DB_SQLITE_FOREIGN_KEYS` setting still apply.
+
+For Project-owned GORM code, replace `github.com/glebarez/sqlite` with `goforj.dev/sqlite/gorm`. The package name remains `sqlite`, so `sqlite.Open(dsn)` calls stay the same. For direct `database/sql` callers, import `goforj.dev/sqlite` and use `sql.Open(sqlite.DriverName, dsn)`. Its registered driver name is `goforj-sqlite`. Keep framework configuration values as `sqlite` or `sqlite3`. Update custom templates and tests too, then remove unused Glebarez requirements with `go mod tidy`.
+
 ## v0.48.0
 
 ### Typed queue jobs

@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	_ "github.com/glebarez/go-sqlite"
+	"goforj.dev/sqlite"
 )
 
 func TestPortableCreateAndRestoreCommandsSQLite(t *testing.T) {
@@ -35,7 +35,7 @@ func TestPortableCreateAndRestoreCommandsSQLite(t *testing.T) {
 	if err := restore.Run(); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sql.Open("sqlite", targetPath)
+	db, err := sql.Open(sqlite.DriverName, targetPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestLocalStorageBackupAndRestore(t *testing.T) {
 func seedBackupSQLite(t *testing.T, path string) {
 	t.Helper()
 	seedBackupSQLiteSchema(t, path)
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open(sqlite.DriverName, path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func seedBackupSQLite(t *testing.T, path string) {
 // seedBackupSQLiteSchema centralizes seed backup sqlite schema behavior so callers follow the same contract.
 func seedBackupSQLiteSchema(t *testing.T, path string) {
 	t.Helper()
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open(sqlite.DriverName, path)
 	if err != nil {
 		t.Fatal(err)
 	}

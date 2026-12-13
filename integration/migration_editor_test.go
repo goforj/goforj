@@ -12,11 +12,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"goforj.dev/migrate"
 	"goforj.dev/schema"
+	"goforj.dev/sqlite/gorm"
 	"goforj.dev/templates/migrations/builtin"
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"

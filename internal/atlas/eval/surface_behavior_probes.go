@@ -397,7 +397,7 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/glebarez/go-sqlite"
+	"goforj.dev/sqlite"
 	"goforj.dev/schema"
 )
 
@@ -419,7 +419,7 @@ func TestAtlasMigrationRoundTrip(t *testing.T) {
 	if target == nil {
 		t.Fatal("migration missing from catalog")
 	}
-	db, err := sql.Open("sqlite", ":memory:")
+	db, err := sql.Open(sqlite.DriverName, ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}

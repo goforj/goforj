@@ -38,7 +38,7 @@ func TestGenerateDBFilesUsesDatabasePackageAndSelectedDrivers(t *testing.T) {
 	for _, expected := range []string{
 		"package database",
 		`"gorm.io/driver/postgres"`,
-		`"github.com/glebarez/sqlite"`,
+		`"goforj.dev/sqlite/gorm"`,
 		`return postgres.Open(dsn), nil`,
 		`return sqlite.Open(dsn), nil`,
 		`func (c *Connections) GetAnalytics()`,
@@ -114,7 +114,7 @@ func TestGenerateDBFilesUsesSupportedDrivers(t *testing.T) {
 		t.Fatalf("read connections_gen.go: %v", err)
 	}
 	content := string(src)
-	if !strings.Contains(content, `"github.com/glebarez/sqlite"`) {
+	if !strings.Contains(content, `"goforj.dev/sqlite/gorm"`) {
 		t.Fatal("expected generated db source to keep sqlite as the no-env fallback")
 	}
 	if !strings.Contains(content, `"gorm.io/driver/mysql"`) {

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/glebarez/go-sqlite"
 	"goforj.dev/makecmd/internal/makertest"
+	"goforj.dev/sqlite"
 )
 
 // TestModelCmdOpensDatabaseOnRun keeps App construction independent of database availability.
@@ -31,7 +31,7 @@ func TestModelCmdOpensDatabaseOnRun(t *testing.T) {
 // TestModelCmdRequiresCurrentScaffoldForNewRepositories preserves source and wiring during partial upgrades.
 func TestModelCmdRequiresCurrentScaffoldForNewRepositories(t *testing.T) {
 	t.Chdir(t.TempDir())
-	sqlDB, err := sql.Open("sqlite", ":memory:")
+	sqlDB, err := sql.Open(sqlite.DriverName, ":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}

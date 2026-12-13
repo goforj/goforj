@@ -8,8 +8,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.21.7
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.117.1
 	github.com/fsouza/fake-gcs-server v1.56.1
-	github.com/glebarez/go-sqlite v1.23.0
-	github.com/glebarez/sqlite v1.11.0
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/goftp/server v0.0.0-20200708154336-f64f7c2d8a42
 	github.com/jackc/pgx/v5 v5.13.0
@@ -17,6 +15,7 @@ require (
 	github.com/pkg/sftp v1.13.13
 	github.com/testcontainers/testcontainers-go v0.45.0
 	goforj.dev v0.0.0
+	goforj.dev/sqlite v1.0.0
 	golang.org/x/crypto v0.60.0
 	gorm.io/driver/mysql v1.6.0
 	gorm.io/driver/postgres v1.6.3
