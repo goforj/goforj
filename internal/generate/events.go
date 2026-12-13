@@ -63,7 +63,7 @@ var eventDriverSpecs = map[string]eventDriverSpec{
 		ConfigType:  "redisevents.Config",
 		Constructor: "redisevents.New",
 		Fields: []eventConfigField{
-			{Name: "Client", Value: `eventsRedisClient(scope)`},
+			{Name: "Client", Value: `pool`},
 			{Name: "EnableHeaders", Value: `true`},
 		},
 	},
@@ -383,7 +383,8 @@ import (
 	"{{ .ImportPath }}"
 {{- end }}
 {{- if .HasRedis }}
-	"github.com/redis/go-redis/v9"
+	"errors"
+	"github.com/gomodule/redigo/redis"
 {{- end }}
 {{- if .HasNATSJetStream }}
 	"github.com/nats-io/nats.go/jetstream"
@@ -678,6 +679,9 @@ func buildBus(ctx context.Context, scope env.Scope) (Bus, error) {
 	switch activeDriverForScope(scope) {
 {{- range .Drivers }}
 	case {{ .CaseName }}:
+{{- if eq .DriverName "redis" }}
+		pool := eventsRedisPool(scope)
+{{- end }}
 {{- if .NeedsContext }}
 		driver, err := {{ .Constructor }}(normalizeEventsContext(ctx), {{ .ConfigType }}{
 {{- else }}
@@ -688,21 +692,30 @@ func buildBus(ctx context.Context, scope env.Scope) (Bus, error) {
 {{- end }}
 		})
 		if err != nil {
+{{- if eq .DriverName "redis" }}
+			_ = pool.Close()
+{{- end }}
 			return nil, err
+		}
+		closeDriver := func(context.Context) error {
+{{- if eq .DriverName "redis" }}
+			return errors.Join(driver.Close(), pool.Close())
+{{- else }}
+			if closer, ok := any(driver).(interface{ Close() error }); ok {
+				return closer.Close()
+			}
+			return nil
+{{- end }}
 		}
 		api, err := goforjevents.New(goforjevents.Config{
 			Driver: driverKind({{ .CaseName }}),
 			Transport: driver,
 		}, options...)
 		if err != nil {
+			_ = closeDriver(ctx)
 			return nil, err
 		}
-		return newManagedBus(api, driver.Ready, func(context.Context) error {
-			if closer, ok := any(driver).(interface{ Close() error }); ok {
-				return closer.Close()
-			}
-			return nil
-		}), nil
+		return newManagedBus(api, driver.Ready, closeDriver), nil
 {{- end }}
 	case DriverNull:
 		api, err := goforjevents.NewNull(options...)
@@ -753,13 +766,23 @@ func eventsRedisAddr(scope env.Scope) string {
 }
 
 {{- if .HasRedis }}
-// eventsRedisClient keeps events on the same authenticated Redis connection contract as other primitives.
-func eventsRedisClient(scope env.Scope) *redis.Client {
-	return redis.NewClient(&redis.Options{
-		Addr:     eventsRedisAddr(scope),
-		Password: env.Get("REDIS_PASSWORD", ""),
-		DB:       env.Get("REDIS_DB", 0),
-	})
+// eventsRedisPool shares authentication and database selection across publishers and dedicated subscribers.
+func eventsRedisPool(scope env.Scope) *redis.Pool {
+	addr := eventsRedisAddr(scope)
+	password := env.Get("REDIS_PASSWORD", "")
+	db := env.Get("REDIS_DB", 0)
+	return &redis.Pool{
+		MaxIdle: 8, MaxActive: 64, Wait: true, IdleTimeout: time.Minute,
+		DialContext: func(ctx context.Context) (redis.Conn, error) {
+			return redis.DialContext(ctx, "tcp", addr,
+				redis.DialPassword(password), redis.DialDatabase(db),
+				redis.DialConnectTimeout(5*time.Second),
+				redis.DialReadTimeout(3*time.Second),
+				redis.DialWriteTimeout(3*time.Second),
+				redis.DialKeepAlive(5*time.Minute),
+			)
+		},
+	}
 }
 {{- end }}
 

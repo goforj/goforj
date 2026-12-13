@@ -66,14 +66,14 @@ func TestGenerationPinsBeforeTidy(t *testing.T) {
 			writeModuleRequirementsFixture(t, root, map[string]string{
 				"go.mod":      "module example.com/pins\n\ngo 1.24\n\nrequire (\n goforj.dev/queue v0.2.1\n goforj.dev/events v0.2.1\n)\n",
 				".goforj.yml": "project_name: Pins\nmodule_name: example.com/pins\nrender:\n  components: [cli, jobs, events]\n",
-				".env":        "QUEUE_DRIVER=nats\nQUEUE_SUPPORTED_DRIVERS=sync,nats\nEVENTS_DRIVER=nats\nEVENTS_SUPPORTED_DRIVERS=inproc,nats\n",
+				".env":        "QUEUE_DRIVER=nats\nQUEUE_SUPPORTED_DRIVERS=sync,nats\nEVENTS_DRIVER=nats\nEVENTS_SUPPORTED_DRIVERS=inproc,nats,redis\n",
 			})
 			called := 0
 			tidy := func(string) error {
 				called++
 				manifest := readModuleRequirementsFixture(t, root)
 				versions := moduleRequirementsFixtureVersions(manifest)
-				for _, module := range []string{"goforj.dev/queue", "goforj.dev/queue/driver/natsqueue", "goforj.dev/events", "goforj.dev/events/eventscore", "goforj.dev/events/driver/natsevents"} {
+				for _, module := range []string{"goforj.dev/queue", "goforj.dev/queue/driver/natsqueue", "goforj.dev/events", "goforj.dev/events/eventscore", "goforj.dev/events/driver/natsevents", "goforj.dev/events/driver/redisevents", "github.com/gomodule/redigo"} {
 					if versions[module] != coredeps.MustVersionFor(module) {
 						t.Errorf("tidy saw %s@%s want validated %s", module, versions[module], coredeps.MustVersionFor(module))
 					}

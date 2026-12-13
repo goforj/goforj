@@ -464,7 +464,7 @@ func TestDefaultEnvironmentIsCompactAndIntentional(t *testing.T) {
 		"# Available drivers: log,webhook\nNOTIFICATION_DRIVER=log\nNOTIFICATION_SUPPORTED_DRIVERS=log",
 		"FEATURE_DRIVER=memory\nFEATURE_SUPPORTED_DRIVERS=memory,file",
 		"SEARCH_DRIVER=bleve\nSEARCH_SUPPORTED_DRIVERS=bleve\nSEARCH_PATH=storage/search",
-		"# Available drivers: local,memory,redis,ftp,sftp,s3,gcs,dropbox,rclone\nSTORAGE_DRIVER=local\nSTORAGE_SUPPORTED_DRIVERS=local",
+		"# Available drivers: local,memory,redis,ftp,sftp,s3,gcs,dropbox,rclone\nSTORAGE_DRIVER=local\nSTORAGE_SUPPORTED_DRIVERS=local,redis",
 		"# Available drivers: inproc,null,redis,nats,natsjetstream,kafka,gcppubsub,sns\nEVENTS_DRIVER=inproc\nEVENTS_SUPPORTED_DRIVERS=inproc,redis",
 		"# Available drivers: null,sync,workerpool,redis,nats,sqs,rabbitmq,sqlite,postgres,mysql\nQUEUE_DRIVER=workerpool\nQUEUE_SUPPORTED_DRIVERS=workerpool,redis",
 	} {

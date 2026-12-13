@@ -597,13 +597,6 @@ func (m model) defaultResourcePreparation() (newProjectResourcePreparation, erro
 	if err != nil {
 		return newProjectResourcePreparation{}, err
 	}
-	// Fresh Apps only need the local drivers. Reconciliation adds the owner's explicit choices.
-	for _, key := range []project.ResourceKey{project.ResourceCache, project.ResourceEvents, project.ResourceQueue} {
-		if selection, ok := plan.Selection(key); ok {
-			selection.Supported = []string{selection.Active}
-			plan = plan.WithSelection(key, selection)
-		}
-	}
 	intent := project.LocalServiceIntent{}
 	if m.config.Render.Example == "gopher_eats" {
 		for _, key := range []project.ResourceKey{project.ResourceQueue, project.ResourceEvents} {

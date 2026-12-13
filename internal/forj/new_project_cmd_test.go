@@ -1375,12 +1375,13 @@ func TestDefaultResourcePlanCoordinatesJobsWithoutWizardStage(t *testing.T) {
 		t.Fatalf("selectedResourcePreparation returned error: %v", err)
 	}
 	for key, driver := range map[project.ResourceKey]string{
-		project.ResourceCache:  "memory",
-		project.ResourceQueue:  "workerpool",
-		project.ResourceEvents: "inproc",
+		project.ResourceCache:   "memory",
+		project.ResourceQueue:   "workerpool",
+		project.ResourceEvents:  "inproc",
+		project.ResourceStorage: "local",
 	} {
 		selection, ok := preparation.plan.Selection(key)
-		if !ok || selection.Active != driver || !reflect.DeepEqual(selection.Supported, []string{driver}) {
+		if !ok || selection.Active != driver || !reflect.DeepEqual(selection.Supported, []string{driver, "redis"}) {
 			t.Errorf("default %s selection = %#v, exists %v", key, selection, ok)
 		}
 	}

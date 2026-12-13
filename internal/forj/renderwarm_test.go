@@ -27,7 +27,11 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
+		`github.com/gomodule/redigo/redis`,
 		`goforj.dev/cache/driver/rediscache`,
+		`goforj.dev/events/driver/redisevents`,
+		`goforj.dev/queue/driver/redisqueue`,
+		`goforj.dev/storage/driver/redisstorage`,
 		`goforj.dev/console`,
 		`goforj.dev/httpclient`,
 		`goforj.dev/scheduler/v2`,
@@ -41,9 +45,14 @@ func TestRenderwarmUsesCurrentTemplateDependencies(t *testing.T) {
 		t.Fatalf("renderwarm should pin the host-validated godump release:\n%s", goMod)
 	}
 	for _, module := range []string{
+		"github.com/gomodule/redigo",
 		"goforj.dev/cache",
 		"goforj.dev/cache/cachecore",
 		"goforj.dev/cache/driver/rediscache",
+		"goforj.dev/events/driver/redisevents",
+		"goforj.dev/queue/driver/redisqueue",
+		"goforj.dev/storage/driver/redisstorage",
+		"goforj.dev/scheduler/v2",
 		"goforj.dev/feature",
 		"goforj.dev/search",
 		"goforj.dev/search/driver/blevesearch",

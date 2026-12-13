@@ -276,7 +276,7 @@ var resourceCatalog = []ResourceDefinition{
 		Label:                   "Storage",
 		EnvironmentPrefix:       "STORAGE",
 		DefaultDriver:           "local",
-		DefaultSupportedDrivers: []string{"local"},
+		DefaultSupportedDrivers: []string{"local", "redis"},
 		Drivers: []DriverDefinition{
 			{Name: "local", Label: "Local", Order: 10},
 			{Name: "memory", Label: "Memory", Order: 20},

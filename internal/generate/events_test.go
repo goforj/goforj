@@ -68,17 +68,22 @@ func TestGenerateEventFilesUsesSelectedDriverImports(t *testing.T) {
 	if !strings.Contains(source, `return newManagedBus(api, driver.Ready`) {
 		t.Fatal("expected generated events manager to wrap redis driver in managed bus")
 	}
-	if !strings.Contains(source, `"github.com/redis/go-redis/v9"`) {
+	if !strings.Contains(source, `"github.com/gomodule/redigo/redis"`) {
 		t.Fatal("expected generated events manager to construct an authenticated Redis client")
 	}
-	if !strings.Contains(strings.Join(strings.Fields(source), " "), `Client: eventsRedisClient(scope)`) {
+	if !strings.Contains(strings.Join(strings.Fields(source), " "), `Client: pool`) {
 		t.Fatal("expected Redis events to use the shared Redis client contract")
 	}
-	if !strings.Contains(source, `Password: env.Get("REDIS_PASSWORD", "")`) {
+	if !strings.Contains(source, `password := env.Get("REDIS_PASSWORD", "")`) {
 		t.Fatal("expected Redis events to honor REDIS_PASSWORD")
 	}
-	if !strings.Contains(source, `DB:       env.Get("REDIS_DB", 0)`) {
+	if !strings.Contains(source, `db := env.Get("REDIS_DB", 0)`) {
 		t.Fatal("expected Redis events to honor REDIS_DB")
+	}
+	for _, want := range []string{"redis.DialPassword(password)", "redis.DialDatabase(db)", "errors.Join(driver.Close(), pool.Close())", "_ = closeDriver(ctx)"} {
+		if !strings.Contains(source, want) {
+			t.Fatalf("Redis events manager missing %s", want)
+		}
 	}
 	if !strings.Contains(source, `type Manager struct`) {
 		t.Fatal("expected generated events manager type")

@@ -14,6 +14,7 @@ require (
 	github.com/goforj/null/v6 v6.0.2
 	github.com/goforj/wire v1.4.0
 	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/gomodule/redigo v1.9.3
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/imroc/req/v3 v3.61.0
 	github.com/joho/godotenv v1.5.1
@@ -33,26 +34,29 @@ require (
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.0
 	goforj.dev v0.51.1-0.20261213181818-d669de135687
-	goforj.dev/cache v0.8.0
-	goforj.dev/cache/cachecore v0.8.0
-	goforj.dev/cache/driver/rediscache v0.8.0
+	goforj.dev/cache v0.9.0
+	goforj.dev/cache/cachecore v0.9.0
+	goforj.dev/cache/driver/rediscache v0.9.0
 	goforj.dev/command v0.4.0
 	goforj.dev/console v0.7.0
 	goforj.dev/crypt/v2 v2.0.0
 	goforj.dev/env/v3 v3.0.0
-	goforj.dev/events v0.4.1
-	goforj.dev/events/eventscore v0.4.1
+	goforj.dev/events v0.5.0
+	goforj.dev/events/driver/redisevents v0.5.0
+	goforj.dev/events/eventscore v0.5.0
 	goforj.dev/feature v0.3.0
 	goforj.dev/httpclient v0.5.0
 	goforj.dev/mail v0.4.0
 	goforj.dev/metrics v0.3.0
 	goforj.dev/notification v0.2.0
-	goforj.dev/queue v0.7.0
-	goforj.dev/scheduler/v2 v2.5.0
+	goforj.dev/queue v0.8.0
+	goforj.dev/queue/driver/redisqueue v0.8.0
+	goforj.dev/scheduler/v2 v2.6.0
 	goforj.dev/search v0.3.0
 	goforj.dev/search/driver/blevesearch v0.3.0
 	goforj.dev/sqlite v1.0.0
-	goforj.dev/storage v0.20.0
+	goforj.dev/storage v0.21.0
+	goforj.dev/storage/driver/redisstorage v0.21.0
 	goforj.dev/str/v3 v3.1.0
 	goforj.dev/validation v0.5.0
 	goforj.dev/web v0.13.0
@@ -144,7 +148,7 @@ require (
 	github.com/json-iterator/go v0.0.0-20171115153421-f7279a603ede // indirect
 	github.com/labstack/echo/v5 v5.4.7 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
-	github.com/lufia/plan9stats v0.0.0-20260330125221-c963978e514e // indirect
+	github.com/lufia/plan9stats v0.0.0-20260627054121-477a66015f15 // indirect
 	github.com/magiconair/properties v1.18.12 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
@@ -169,7 +173,6 @@ require (
 	github.com/power-devops/perfstat v0.0.0-20260916203055-22a1a467d9f0 // indirect
 	github.com/quic-go/qpack v0.6.0 // indirect
 	github.com/quic-go/quic-go v0.61.0 // indirect
-	github.com/redis/go-redis/v9 v9.22.0 // indirect
 	github.com/refraction-networking/utls v1.8.2 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/rivo/uniseg v0.4.8-0.20261110175422-3a370411ca06 // indirect
@@ -188,11 +191,10 @@ require (
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.47.0 // indirect
 	go.opentelemetry.io/otel/metric v1.47.0 // indirect
-	go.uber.org/atomic v1.12.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	goforj.dev/godump v1.11.0 // indirect
-	goforj.dev/storage/storagecore v0.20.0 // indirect
+	goforj.dev/storage/storagecore v0.21.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/time v0.16.0 // indirect

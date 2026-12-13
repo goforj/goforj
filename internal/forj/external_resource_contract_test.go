@@ -79,7 +79,7 @@ func TestAdvancedResourceSelectionsDoNotProjectPlaceholderComments(t *testing.T)
 		"EVENTS_DRIVER":             "kafka",
 		"EVENTS_SUPPORTED_DRIVERS":  "inproc,redis,kafka",
 		"STORAGE_DRIVER":            "s3",
-		"STORAGE_SUPPORTED_DRIVERS": "local,s3",
+		"STORAGE_SUPPORTED_DRIVERS": "local,redis,s3",
 		"STORAGE_PUBLIC_DRIVER":     "s3",
 		"MAIL_DRIVER":               "resend",
 		"MAIL_SUPPORTED_DRIVERS":    "log,smtp,resend",

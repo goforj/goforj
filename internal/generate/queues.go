@@ -83,8 +83,6 @@ var queueDriverSpecs = map[string]queueDriverSpec{
 			{Name: "Password", Value: `queueString(scope, rootScope, "PASSWORD", env.Get("REDIS_PASSWORD", ""))`},
 			{Name: "DB", Value: `queueInt(scope, rootScope, "DB", env.Get("REDIS_DB", "0"))`},
 			{Name: "Queues", Value: "queueRedisWeights(scope, defaultQueue)"},
-			{Name: "ServerLogLevel", Value: "queueRedisLogLevel(scope, rootScope)"},
-			{Name: "ShutdownTimeout", Value: `queueDuration(scope, rootScope, "SHUTDOWN_TIMEOUT", "10s")`},
 		},
 	},
 	"nats": {
@@ -442,8 +440,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 {{- if .HasSQL }}
+	"time"
 	"os"
 	"path/filepath"
 {{- end }}
@@ -930,17 +928,6 @@ func queueInt(scope env.Scope, rootScope env.Scope, key string, fallback string)
 	return parsed
 }
 
-// queueDuration falls back deterministically when an environment value is not a valid duration.
-func queueDuration(scope env.Scope, rootScope env.Scope, key string, fallback string) time.Duration {
-	value := queueString(scope, rootScope, key, fallback)
-	parsed, err := time.ParseDuration(strings.TrimSpace(value))
-	if err == nil {
-		return parsed
-	}
-	parsed, _ = time.ParseDuration(strings.TrimSpace(fallback))
-	return parsed
-}
-
 {{- if .HasRedis }}
 // queueRedisAddr preserves queue-specific endpoints while sharing the global Redis fallback contract.
 func queueRedisAddr(scope env.Scope, rootScope env.Scope) string {
@@ -980,28 +967,6 @@ func queueRedisWeights(scope env.Scope, defaultQueue string) map[string]int {
 		return map[string]int{defaultQueue: 1}
 	}
 	return weights
-}
-
-// queueRedisLogLevel translates environment text into the Redis driver's constrained log-level enumeration.
-func queueRedisLogLevel(scope env.Scope, rootScope env.Scope) redisqueue.ServerLogLevel {
-	raw := strings.TrimSpace(queueString(scope, rootScope, "SERVER_LOG_LEVEL", ""))
-	if raw == "" {
-		raw = strings.TrimSpace(scope.Get("REDIS_LOG_LEVEL", ""))
-	}
-	switch strings.ToLower(raw) {
-	case "debug":
-		return redisqueue.ServerLogLevelDebug
-	case "info":
-		return redisqueue.ServerLogLevelInfo
-	case "warn":
-		return redisqueue.ServerLogLevelWarn
-	case "error":
-		return redisqueue.ServerLogLevelError
-	case "fatal":
-		return redisqueue.ServerLogLevelFatal
-	default:
-		return redisqueue.ServerLogLevelDefault
-	}
 }
 {{- end }}
 
