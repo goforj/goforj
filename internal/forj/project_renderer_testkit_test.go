@@ -419,3 +419,23 @@ func TestAppTestkitRemovalConsumers(t *testing.T) {
 		t.Fatalf("missed surviving sibling test: %v", err)
 	}
 }
+
+// TestAppTestkitCacheUpgradeInspection protects the existing Project when Cache sources cannot be parsed.
+func TestAppTestkitCacheUpgradeInspection(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	components := project.Components{CLI: true, WebAPI: true, Cache: true}
+	config := &project.Config{ProjectName: "Mini", GoModuleName: "example.com/mini", Render: project.RenderConfig{Components: components}}
+	if err := writeProjectConfig(".goforj.yml", config); err != nil {
+		t.Fatal(err)
+	}
+	writeProjectRendererTestFile(t, "internal/resources/caches/accessors_gen.go", "package caches\nfunc NewIsolatedManager(\n")
+	before := openAPIUpgradeSnapshot(t, root)
+	err := unitProjectRenderer(t).RenderAppOnly(project.AppForName("reports"), makeapp.RenderOptions{Components: components, SkipWire: true})
+	if err == nil || !strings.Contains(err.Error(), "inspect Cache test providers") {
+		t.Fatalf("expected Cache inspection diagnostic, got %v", err)
+	}
+	if !reflect.DeepEqual(before, openAPIUpgradeSnapshot(t, root)) {
+		t.Fatal("failed Cache inspection changed project files")
+	}
+}

@@ -203,19 +203,21 @@ func runAppTestkitCommand(t *testing.T, dir string, env []string, executable str
 	return string(out), err
 }
 
+// requireAppTestkitCommand includes the subprocess output when an upgrade step fails.
+func requireAppTestkitCommand(t *testing.T, cwd string, env []string, command string, args ...string) {
+	t.Helper()
+	if out, err := runAppTestkitCommand(t, cwd, env, command, args...); err != nil {
+		t.Fatalf("%s %v: %v\n%s", command, args, err, out)
+	}
+}
+
 // TestRenderedAppTestkitCacheTransition protects imports in owner packages when an existing App adds Cache.
 func TestRenderedAppTestkitCacheTransition(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "mini")
 	forj := testkit.EnsureIntegrationForjBinary(t)
 	env := testkit.ProcessGoEnv(testkit.EnsureIntegrationToolsDir(t), nil)
-	run := func(cwd, command string, args ...string) {
-		t.Helper()
-		if out, err := runAppTestkitCommand(t, cwd, env, command, args...); err != nil {
-			t.Fatalf("%s %v: %v\n%s", command, args, err, out)
-		}
-	}
-	run(root, forj, "new", "--no-interaction", "--name=Mini", "--module=example.com/mini",
+	requireAppTestkitCommand(t, root, env, forj, "new", "--no-interaction", "--name=Mini", "--module=example.com/mini",
 		"--path="+dir, "--components=cli,web_api,database_sqlite", "--atlas=skip")
 	const owner = `package consumer_test
 
@@ -240,7 +242,7 @@ func TestHealth(t *testing.T) {
 `
 	const path = "internal/consumer/health_test.go"
 	writeAppTestkitFile(t, dir, path, owner)
-	run(dir, "go", "test", "./internal/consumer")
+	requireAppTestkitCommand(t, dir, env, "go", "test", "./internal/consumer")
 	config, err := os.ReadFile(filepath.Join(dir, ".goforj.yml"))
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +252,7 @@ func TestHealth(t *testing.T) {
 		t.Fatal("could not add Cache to the generated component list")
 	}
 	writeAppTestkitFile(t, dir, ".goforj.yml", updated)
-	run(dir, forj, "render")
+	requireAppTestkitCommand(t, dir, env, forj, "render")
 	routes := readRenderedFile(t, dir, "app/routes.go")
 	writeAppTestkitFile(t, dir, "app/routes.go", `package app
 
@@ -276,23 +278,21 @@ func ProvideRoutes(controller *hello.Controller, resources http.Resources, manag
 	return []web.RouteGroup{web.NewRouteGroup("/api/v1", controller.Routes())}, manager.Default().SetString(ctx, "boot", "ready", 0)
 }
 `)
-	run(dir, forj, "render")
-	originalEnv := env
-	env = testkit.WithEnvOverrides(env, map[string]string{"CACHE_DRIVER": "invalid"})
-	run(dir, "go", "test", "-count=2", "./internal/consumer", "./internal/testing/...")
-	env = originalEnv
+	requireAppTestkitCommand(t, dir, env, forj, "render")
+	isolatedEnv := testkit.WithEnvOverrides(env, map[string]string{"CACHE_DRIVER": "invalid"})
+	requireAppTestkitCommand(t, dir, isolatedEnv, "go", "test", "-count=2", "./internal/consumer", "./internal/testing/...")
 
 	// An unsupported change must leave the previously rendered App usable.
 	writeAppTestkitFile(t, dir, ".goforj.yml", strings.Replace(updated, "cache]", "cache, jobs]", 1))
 	if out, err := runAppTestkitCommand(t, dir, env, forj, "render"); err == nil || !strings.Contains(filepath.ToSlash(out), path) || !strings.Contains(out, "internal/testing/app") {
 		t.Fatalf("expected a test dependency diagnostic, got %v with output %s", err, out)
 	}
-	run(dir, "go", "test", "-count=1", "./internal/consumer")
+	requireAppTestkitCommand(t, dir, env, "go", "test", "-count=1", "./internal/consumer")
 	writeAppTestkitFile(t, dir, ".goforj.yml", updated)
 
 	// Retire the fixture's explicit dependencies before asking the renderer to remove Cache.
 	writeAppTestkitFile(t, dir, "app/routes.go", routes)
-	run(dir, forj, "render")
+	requireAppTestkitCommand(t, dir, env, forj, "render")
 	writeAppTestkitFile(t, dir, ".goforj.yml", string(config))
 	var kept []string
 	for _, line := range strings.Split(readRenderedFile(t, dir, ".env.testing"), "\n") {
@@ -301,9 +301,29 @@ func ProvideRoutes(controller *hello.Controller, resources http.Resources, manag
 		}
 	}
 	writeAppTestkitFile(t, dir, ".env.testing", strings.Join(kept, "\n"))
-	run(dir, forj, "render")
-	run(dir, "go", "test", "-count=1", "./internal/consumer")
+	requireAppTestkitCommand(t, dir, env, forj, "render")
+	requireAppTestkitCommand(t, dir, env, "go", "test", "-count=1", "./internal/consumer")
 	if data, err := os.ReadFile(filepath.Join(dir, path)); err != nil || string(data) != owner {
 		t.Fatalf("owner test changed or disappeared: %v", err)
 	}
+}
+
+// TestAppTestkitCacheUpgrade exercises make:app when the existing Cache package predates test isolation.
+func TestAppTestkitCacheUpgrade(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "upgrade")
+	forj := testkit.EnsureIntegrationForjBinary(t)
+	env := testkit.ProcessGoEnv(testkit.EnsureIntegrationToolsDir(t), nil)
+	requireAppTestkitCommand(t, root, env, forj, "new", "--no-interaction", "--name=Upgrade", "--module=example.com/upgrade",
+		"--path="+dir, "--components=cli,web_api,cache", "--atlas=skip")
+	const path = "internal/resources/caches/accessors_gen.go"
+	source := readRenderedFile(t, dir, path)
+	start := strings.Index(source, "// NewIsolatedManager ")
+	end := strings.Index(source, "// Default ")
+	if start < 0 || end <= start {
+		t.Fatal("could not reconstruct the previous Cache accessors")
+	}
+	writeAppTestkitFile(t, dir, path, source[:start]+source[end:])
+	requireAppTestkitCommand(t, dir, env, forj, "make:app", "reports", "--components", "web-api,cache")
+	requireAppTestkitCommand(t, dir, env, "go", "test", "./internal/testing/app", "./internal/testing/reports")
 }
