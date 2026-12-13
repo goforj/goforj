@@ -162,10 +162,10 @@ func (cmd *TestRenderCmd) Run() error {
 	if err := workspace.Run("make customer-portal migration", forjExec, "customer-portal", "make:migration", "create_sessions", "--connection", "archive", "--no-open"); err != nil {
 		return err
 	}
-	if err := assertGlobExists(filepath.Join(dir, "migrations", "customer-portal", "archive", "*create_sessions.go")); err != nil {
+	if err := completeRenderMigration(filepath.Join(dir, "migrations", "customer-portal", "archive", "*_create_sessions.go")); err != nil {
 		return err
 	}
-	if err := assertGlobExists(filepath.Join(dir, "migrations", "migration_catalog_gen.go")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "migrations", "migration_catalog_gen.go")); err != nil {
 		return err
 	}
 	if err := workspace.Run("test", "go", "test", "./..."); err != nil {
@@ -266,14 +266,27 @@ func writeConventionalAppMarker(root string, name string) error {
 	return os.MkdirAll(filepath.Join(root, "app", name, "wire"), 0o755)
 }
 
-// assertGlobExists verifies a generated artifact was published under its timestamped name.
-func assertGlobExists(pattern string) error {
+// completeRenderMigration gives the generated health test a runnable migration on the archive connection.
+func completeRenderMigration(pattern string) error {
 	matches, err := filepath.Glob(pattern)
 	if err != nil {
-		return fmt.Errorf("glob %s: %w", pattern, err)
+		return err
 	}
-	if len(matches) == 0 {
-		return fmt.Errorf("expected at least one file matching %s", pattern)
+	if len(matches) != 1 {
+		return fmt.Errorf("expected one migration matching %s, got %d", pattern, len(matches))
 	}
-	return nil
+	source, err := os.ReadFile(matches[0])
+	if err != nil {
+		return err
+	}
+	const up = "Up(s *schema.Editor) {"
+	const down = "Down(s *schema.Editor) {"
+	if strings.Count(string(source), up) != 1 || strings.Count(string(source), down) != 1 {
+		return fmt.Errorf("expected Up and Down in %s", matches[0])
+	}
+	body := strings.NewReplacer(
+		up, up+"\n\t"+`s.CreateTable("smoke_sessions", schema.ID("id"))`,
+		down, down+"\n\t"+`s.DropTable("smoke_sessions")`,
+	).Replace(string(source))
+	return os.WriteFile(matches[0], []byte(body), 0644)
 }

@@ -181,12 +181,20 @@ var appCommandSet = wire.NewSet(
 `)
 	writeMakeFlowFile(t, filepath.Join(projectDir, "app", "reporting", "commands.go"), `package reportingapp
 
+import "goforj.dev/command"
+
 type Commands struct {
 }
 
 func NewCommands(
 ) *Commands {
 	return &Commands{
+	}
+}
+
+// CommandList exposes the commands wired for the reporting App.
+func (r *Commands) CommandList() []command.Definition {
+	return []command.Definition{
 	}
 }
 `)
@@ -198,6 +206,7 @@ func NewCommands(
 	assertFileContains(t, filepath.Join(projectDir, "app", "reporting", "commands.go"), []string{
 		`"example.com/testapp/internal/reports"`,
 		"ReportsSyncCmd reports.SyncCmd",
+		"&r.ReportsSyncCmd,",
 		"reportsSyncCmd *reports.SyncCmd",
 	})
 	assertFileNotContains(t, filepath.Join(projectDir, "app", "wire", "inject_cmd_app.go"), []string{
@@ -205,6 +214,7 @@ func NewCommands(
 	})
 	assertFileNotContains(t, filepath.Join(projectDir, "app", "commands.go"), []string{
 		"ReportsSyncCmd reports.SyncCmd",
+		"&r.ReportsSyncCmd,",
 	})
 
 	runForj(t, "make:queue", "reports", "--workers", "2", "--name", "production-report-jobs")
@@ -375,7 +385,7 @@ func (r *ScheduleRegistry) Register(s *scheduler.Scheduler) error {
 	}
 
 	missingScheduleNameOutput := runForjFailure(t, "make:schedule")
-	if !strings.Contains(missingScheduleNameOutput, `expected "<name>"`) {
+	if !strings.Contains(missingScheduleNameOutput, `missing required <name>`) {
 		t.Fatalf("expected missing schedule name error, got:\n%s", missingScheduleNameOutput)
 	}
 	if !strings.Contains(missingScheduleNameOutput, "example: forj make:schedule reports:daily --every 24h") {
@@ -768,7 +778,7 @@ func TestMakeModelFlowIntegration(t *testing.T) {
 	}
 
 	missingModelNameOutput := runForjFailure(t, "make:model")
-	if !strings.Contains(missingModelNameOutput, `expected "<table>"`) {
+	if !strings.Contains(missingModelNameOutput, `missing required <table>`) {
 		t.Fatalf("expected missing model table error, got:\n%s", missingModelNameOutput)
 	}
 	if !strings.Contains(missingModelNameOutput, "example: forj make:model users") {
@@ -1017,6 +1027,12 @@ func TestNewAppRuntimeDependencies(t *testing.T) {
 	create.Dir, create.Env = root, env
 	if out, err := create.CombinedOutput(); err != nil {
 		t.Fatalf("forj new: %v\n%s", err, out)
+	}
+
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(root, "app"), "./cmd/app")
+	build.Dir, build.Env = app, env
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build generated App with the published framework: %v\n%s", err, out)
 	}
 
 	list := exec.CommandContext(t.Context(), "go", "list", "-deps", "./cmd/app")

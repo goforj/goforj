@@ -13,8 +13,8 @@ import (
 // FrameworkModuleMinimum is the oldest release with the required App wiring.
 const FrameworkModuleMinimum = "v0.47.1"
 
-// FrameworkModuleFallback keeps unpublished CLI builds on a released framework without CLI scaffolding.
-const FrameworkModuleFallback = "v0.50.0"
+// FrameworkModuleFallback pins development builds to the first revision with typed command help.
+const FrameworkModuleFallback = "v0.51.1-0.20261213181818-d669de135687"
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
