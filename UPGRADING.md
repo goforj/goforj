@@ -27,7 +27,7 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 ### Custom web contexts and templ starters
 
-Handlers that accept `web.Context` keep working. If the Project implements that interface itself, add the five methods in `web.HTMX`. Forward `IsHTMX`, `HTMXTarget`, `IsHTMXHistoryRestore`, `IsHTMXTarget` and `HTMXRedirect` to the wrapped context. Regenerate mocks or use `webtest.NewContext` in handler tests. Run `go test ./...` in each affected module.
+[Web v0.13.0](https://github.com/goforj/web/releases/tag/v0.13.0) adds htmx request helpers. Handlers that accept `web.Context` keep working. If the Project implements that interface itself, add the five methods in `web.HTMX`. Forward `IsHTMX`, `HTMXTarget`, `IsHTMXHistoryRestore`, `IsHTMXTarget` and `HTMXRedirect` to the wrapped context. Regenerate mocks or use `webtest.NewContext` in handler tests. Run `go test ./...` in each affected module.
 
 The templ starter keeps existing dashboard, controller and frontend files when `forj render` finds the App's frontend package.json. Keep Project customizations. To adopt the fragment helper, use `r.IsHTMXTarget("post-list")` inside the same session check as the full page. Preserve the response's `Vary` headers. Check a direct GET, a matching fragment request and Back navigation after filtering posts.
 
