@@ -2,9 +2,7 @@ package alerts
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"strconv"
 	"time"
 
@@ -15,10 +13,14 @@ import (
 	"goforj.dev/queue"
 )
 
-const DispatchJobTypeName = "alerts:dispatch"
+// DispatchAlertJob bounds retries and execution time for alert deliveries.
+var DispatchAlertJob = queue.Define[DispatchAlert]("alerts:dispatch").Retry(2).Timeout(15 * time.Second)
 
-// DispatchPayload is the serialized alert event sent through the alert queue.
-type DispatchPayload struct {
+// DispatchPayload keeps existing alert producers source compatible.
+type DispatchPayload = DispatchAlert
+
+// DispatchAlert carries the alert details needed for delivery.
+type DispatchAlert struct {
 	Event        string    `json:"event"`
 	MonitorID    string    `json:"monitor_id"`
 	MonitorName  string    `json:"monitor_name"`
@@ -57,20 +59,11 @@ func NewDispatchJob(
 }
 
 // Enqueue uses the generated default queue so a fresh Demo App needs no hidden named resource.
-func (j *DispatchJob) Enqueue(ctx context.Context, payload DispatchPayload) error {
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
+func (j *DispatchJob) Enqueue(ctx context.Context, payload DispatchAlert) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	_, err = j.queues.Dispatch(ctx,
-		queue.NewJob(DispatchJobTypeName).
-			Payload(body).
-			Retry(2).
-			Timeout(15*time.Second),
-	)
+	err := DispatchAlertJob.Enqueue(ctx, j.queues, payload)
 	if errors.Is(err, queue.ErrDuplicate) {
 		return nil
 	}
@@ -85,16 +78,8 @@ func (j *DispatchJob) Enqueue(ctx context.Context, payload DispatchPayload) erro
 	return err
 }
 
-// HandleTask consumes backend-agnostic queue payloads.
-func (j *DispatchJob) HandleTask(ctx context.Context, msg queue.Message) error {
-	return j.handlePayload(ctx, msg.PayloadBytes())
-}
-
-func (j *DispatchJob) handlePayload(ctx context.Context, body []byte) error {
-	var payload DispatchPayload
-	if err := json.Unmarshal(body, &payload); err != nil {
-		return fmt.Errorf("invalid alert payload: %w", err)
-	}
+// Handle delivers the alert and records each attempt.
+func (j *DispatchJob) Handle(ctx context.Context, payload DispatchAlert) error {
 	msg := notification.AlertMessage{
 		Event:        payload.Event,
 		MonitorID:    payload.MonitorID,
@@ -120,7 +105,7 @@ func (j *DispatchJob) handlePayload(ctx context.Context, body []byte) error {
 	return nil
 }
 
-func (j *DispatchJob) persistAttempts(payload DispatchPayload, attempts []notification.DispatchAttempt) {
+func (j *DispatchJob) persistAttempts(payload DispatchAlert, attempts []notification.DispatchAttempt) {
 	if j.eventRepo == nil {
 		return
 	}

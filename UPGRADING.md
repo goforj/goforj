@@ -25,6 +25,16 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 ## Unreleased
 
+### Typed queue jobs
+
+Upgrade the CLI and framework together. Use `goforj.dev/queue` v0.7.0 or later and `github.com/goforj/wire` v1.4.0 or later. Update pinned Wire commands in CI and install the matching generator with `go install github.com/goforj/wire/cmd/wire@v1.4.0`. Run `forj render` to refresh the generated manager bindings. Keep named queue accessors, including `manager.Enqueue()`, unchanged.
+
+For a shared sender, add `billing.SendInvoiceJob.Sender` to the App's provider set and accept `queue.Sender[billing.SendInvoice]` in consumers. Register the worker with `billing.SendInvoiceJob.Register(queueManager, service.HandleSendInvoice)`. Remove a forwarding constructor or interface binding only after migrating its callers. Wire needs a distinct payload type for each injected sender. For two jobs with identical fields, declare separate named types instead of aliases. In tests use a function literal or `billing.SendInvoiceJob.Sender(fake.Dispatcher())`.
+
+New jobs use the action name for the payload and the `Job` suffix for the definition. For example, `forj make:job billing:send-invoice` creates `billing.SendInvoice` and `billing.SendInvoiceJob`. If either name already exists in the package, choose a different action name. Leave existing job structs in place unless you are migrating them explicitly. Do not rerun the generator over customized job files.
+
+Existing `Dispatch`, `HandleTask`, and `queue.Message` handlers continue to work. Keep their registrations when adding new jobs. To migrate one job, keep its job name, JSON field tags, and delivery options. Use the same `queue.Define[Payload]` value for `Enqueue` and `Register`, then run `forj build` and test delivery of a previously queued payload. Keep raw message handlers for non-JSON payloads or access to delivery metadata.
+
 ### Read settings with Env v3
 
 This CLI generates imports of `goforj.dev/env/v3`. Existing environment files, key names, and loading order stay the same.

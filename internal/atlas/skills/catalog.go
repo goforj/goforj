@@ -396,7 +396,7 @@ Prefer:
 - default app: 'forj make:job <name>'
 - named app: 'forj <app> make:job <name>'
 
-Use typed payloads with small identifiers. Job handlers bind payloads and delegate to services. Do not put business workflows only in 'HandleTask'. Do not dispatch anonymous or untracked queue work.
+Use typed payloads with small identifiers. For billing:send-invoice, SendInvoice is the payload and SendInvoiceJob is the definition. Use the definition to Enqueue and Register. Use New for per-delivery options. To inject a sender, add billing.SendInvoiceJob.Sender to appSet and accept queue.Sender[billing.SendInvoice]. Give each injected sender a distinct payload type. Use fake.Dispatcher() with the recording fake. When a handler needs dependencies, inject its service into registerJobHandlers and register the method in place of the standalone handler. Preserve existing HandleTask registrations for older jobs. Do not dispatch anonymous or untracked queue work.
 
 Verify with 'forj build', Go tests, Atlas 'resource-inventory', and worker startup when useful.
 `

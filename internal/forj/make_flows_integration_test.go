@@ -95,13 +95,13 @@ func TestMakeFlowsIntegration(t *testing.T) {
 		}
 	}
 
-	runApp := func(tb testing.TB, args ...string) string {
+	runApp := func(tb testing.TB, env map[string]string, args ...string) string {
 		tb.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(ctx, filepath.Join(projectDir, "bin", "app"), args...)
 		cmd.Dir = projectDir
-		cmd.Env = testkit.IntegrationProcessEnv(t, nil)
+		cmd.Env = testkit.IntegrationProcessEnv(t, env)
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = &out
@@ -227,29 +227,24 @@ func NewCommands(
 	runForj(t, "make:job", "SyncReports", "--queue", "reports")
 	assertFileContains(t, filepath.Join(projectDir, "internal", "jobs", "sync_reports_job.go"), []string{
 		"package jobs",
-		`const SyncReportsJobTypeName = "syncreports"`,
-		"type SyncReportsJob struct",
-		"Queue(ctx context.Context, payload SyncReportsJobPayload) error",
-		"json.Marshal(payload)",
+		`var SyncReportsJob = queue.Define[SyncReports]("syncreports")`,
+		"type SyncReports struct",
+		"func HandleSyncReports(ctx context.Context, payload SyncReports) error",
 		`.OnQueue("reports")`,
 	})
 	assertFileContains(t, filepath.Join(projectDir, "app", "wire", "inject_jobs_app.go"), []string{
-		"jobs.NewSyncReportsJob",
-		"jobsSyncReportsJob *jobs.SyncReportsJob",
-		"queueManager.Register(jobs.SyncReportsJobTypeName, jobsSyncReportsJob.HandleTask)",
+		"jobs.SyncReportsJob.Register(queueManager, jobs.HandleSyncReports)",
 	})
 	runForj(t, "make:job", "Billing:SyncReports")
 	assertFileContains(t, filepath.Join(projectDir, "internal", "billing", "sync_reports_job.go"), []string{
 		"package billing",
-		`const SyncReportsJobTypeName = "billing:sync-reports"`,
-		"type SyncReportsJob struct",
-		"Queue(ctx context.Context, payload SyncReportsJobPayload) error",
+		`var SyncReportsJob = queue.Define[SyncReports]("billing:sync-reports")`,
+		"type SyncReports struct",
+		"func HandleSyncReports(ctx context.Context, payload SyncReports) error",
 	})
 	assertFileContains(t, filepath.Join(projectDir, "app", "wire", "inject_jobs_app.go"), []string{
 		`"example.com/testapp/internal/billing"`,
-		"billing.NewSyncReportsJob",
-		"billingSyncReportsJob *billing.SyncReportsJob",
-		"queueManager.Register(billing.SyncReportsJobTypeName, billingSyncReportsJob.HandleTask)",
+		"billing.SyncReportsJob.Register(queueManager, billing.HandleSyncReports)",
 	})
 
 	runForj(t, "make:migration", "create_widgets")
@@ -446,7 +441,13 @@ func (r *ScheduleRegistry) Register(s *scheduler.Scheduler) error {
 	}
 
 	buildApp(t)
-	routes := runApp(t, "route:list")
+	for _, driver := range []string{"sync", "workerpool"} {
+		output := runApp(t, map[string]string{"QUEUE_DRIVER": driver}, "queue:hello-test")
+		if got := strings.Count(output, "Hello "); got != 10 {
+			t.Fatalf("%s delivered %d of 10 greetings before exit:\n%s", driver, got, output)
+		}
+	}
+	routes := runApp(t, nil, "route:list")
 	if !strings.Contains(routes, "/audit") {
 		t.Fatalf("expected route:list to include generated audit route, got:\n%s", routes)
 	}
@@ -506,9 +507,7 @@ func TestMakeFlowsAppIsolationIntegration(t *testing.T) {
 	})
 	assertFileContains(t, filepath.Join(projectDir, "app", "billing", "wire", "inject_jobs_app.go"), []string{
 		`"example.com/testapp/internal/billing"`,
-		"billing.NewSendInvoicesJob",
-		"billingSendInvoicesJob *billing.SendInvoicesJob",
-		"queueManager.Register(billing.SendInvoicesJobTypeName, billingSendInvoicesJob.HandleTask)",
+		"billing.SendInvoicesJob.Register(queueManager, billing.HandleSendInvoices)",
 	})
 	assertFileContains(t, filepath.Join(projectDir, "app", "billing", "wire", "inject_schedules_app.go"), []string{
 		`"example.com/testapp/internal/billing"`,
@@ -523,9 +522,7 @@ func TestMakeFlowsAppIsolationIntegration(t *testing.T) {
 		"api.Mount(billingInvoicesController.Routes())",
 	})
 	assertFileNotContains(t, filepath.Join(projectDir, "app", "wire", "inject_jobs_app.go"), []string{
-		"billing.NewSendInvoicesJob",
-		"billingSendInvoicesJob *billing.SendInvoicesJob",
-		"queueManager.Register(billing.SendInvoicesJobTypeName, billingSendInvoicesJob.HandleTask)",
+		"billing.SendInvoicesJob.Register(queueManager, billing.HandleSendInvoices)",
 	})
 	assertFileNotContains(t, filepath.Join(projectDir, "app", "wire", "inject_schedules_app.go"), []string{
 		"billing.NewDailyCloseSchedule",
@@ -545,9 +542,7 @@ func TestMakeFlowsAppIsolationIntegration(t *testing.T) {
 	})
 	assertFileContains(t, filepath.Join(projectDir, "app", "wire", "inject_jobs_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
-		"reports.NewBuildSummaryJob",
-		"reportsBuildSummaryJob *reports.BuildSummaryJob",
-		"queueManager.Register(reports.BuildSummaryJobTypeName, reportsBuildSummaryJob.HandleTask)",
+		"reports.BuildSummaryJob.Register(queueManager, reports.HandleBuildSummary)",
 	})
 	assertFileContains(t, filepath.Join(projectDir, "app", "wire", "inject_schedules_app.go"), []string{
 		`"example.com/testapp/internal/reports"`,
@@ -561,9 +556,7 @@ func TestMakeFlowsAppIsolationIntegration(t *testing.T) {
 		"reportsOverview.Controller",
 	})
 	assertFileNotContains(t, filepath.Join(projectDir, "app", "billing", "wire", "inject_jobs_app.go"), []string{
-		"reports.NewBuildSummaryJob",
-		"reportsBuildSummaryJob *reports.BuildSummaryJob",
-		"queueManager.Register(reports.BuildSummaryJobTypeName, reportsBuildSummaryJob.HandleTask)",
+		"reports.BuildSummaryJob.Register(queueManager, reports.HandleBuildSummary)",
 	})
 	assertFileNotContains(t, filepath.Join(projectDir, "app", "billing", "wire", "inject_schedules_app.go"), []string{
 		"reports.NewNightlySchedule",

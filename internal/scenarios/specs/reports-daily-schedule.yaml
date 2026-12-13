@@ -148,6 +148,8 @@ steps:
         import (
                 "context"
                 "fmt"
+
+                "goforj.dev/queue"
         )
 
         // DailyTargetRepository keeps schedule eligibility rules behind the application's persistence boundary.
@@ -159,14 +161,14 @@ steps:
         // DailyRunner turns one scheduler invocation into queue-backed report jobs without generating reports inline.
         type DailyRunner struct {
                 targets DailyTargetRepository
-                queue   ReportQueue
+                send queue.Sender[Generate]
         }
 
         // NewDailyRunner requires both collaborators so a registered schedule cannot silently skip report work.
-        func NewDailyRunner(targets DailyTargetRepository, queue ReportQueue) *DailyRunner {
+        func NewDailyRunner(targets DailyTargetRepository, send queue.Sender[Generate]) *DailyRunner {
                 return &DailyRunner{
                         targets: targets,
-                        queue:   queue,
+                        send: send,
                 }
         }
 
@@ -178,7 +180,7 @@ steps:
                 }
 
                 for _, userID := range targets {
-                        if err := r.queue.Queue(ctx, userID); err != nil {
+                        if err := r.send(ctx, Generate{UserID: userID}); err != nil {
                                 return fmt.Errorf("queue daily report for %s: %w", userID, err)
                         }
                 }
@@ -282,7 +284,7 @@ steps:
   - id: wire-the-runner
     title: Wire the Runner
     explain: |
-      The previous scenario already binds the report job to `ReportQueue`. Add the daily runner and bind the user repository to daily target lookup.
+      The previous scenario provides `queue.Sender[Generate]`. Add the daily runner and bind the user repository to daily target lookup.
     replace:
       path: app/wire/inject_services_app.go
       language: go
@@ -322,31 +324,23 @@ steps:
                 return repo.targets, nil
         }
 
-        // recordingReportQueue exposes queued targets without starting a worker runtime.
-        type recordingReportQueue struct {
-                queued []string
-        }
-
-        // Queue records the job-dispatch boundary while satisfying the same interface as the generated report job.
-        func (queue *recordingReportQueue) Queue(_ context.Context, userID string) error {
-                queue.queued = append(queue.queued, userID)
-                return nil
-        }
-
         // TestDailyRunnerQueuesReports proves one schedule invocation dispatches every eligible target exactly once.
         func TestDailyRunnerQueuesReports(t *testing.T) {
                 targets := []string{"42", "43"}
-                queue := &recordingReportQueue{}
+                var queued []string
                 runner := NewDailyRunner(
                         fakeDailyTargetRepository{targets: targets},
-                        queue,
+                        func(_ context.Context, report Generate) error {
+                                queued = append(queued, report.UserID)
+                                return nil
+                        },
                 )
 
                 if err := runner.Run(context.Background()); err != nil {
                         t.Fatalf("run daily reports: %v", err)
                 }
-                if !slices.Equal(queue.queued, targets) {
-                        t.Fatalf("queued reports = %+v, want %+v", queue.queued, targets)
+                if !slices.Equal(queued, targets) {
+                        t.Fatalf("queued reports = %+v, want %+v", queued, targets)
                 }
         }
 

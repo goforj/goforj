@@ -19,7 +19,7 @@ require (
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/goforj/execx v1.2.2
 	github.com/goforj/null/v6 v6.0.2
-	github.com/goforj/wire v1.3.2
+	github.com/goforj/wire v1.4.0
 	github.com/google/uuid v1.6.0
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/jackc/pgx/v5 v5.13.0
@@ -41,7 +41,7 @@ require (
 	goforj.dev/crypt v1.3.0
 	goforj.dev/env/v3 v3.0.0
 	goforj.dev/httpclient v0.4.0
-	goforj.dev/queue v0.6.0
+	goforj.dev/queue v0.7.0
 	goforj.dev/scheduler/v2 v2.4.1
 	goforj.dev/storage v0.20.0
 	goforj.dev/storage/driver/localstorage v0.20.0

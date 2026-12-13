@@ -1867,7 +1867,7 @@ func (s *CheckService) applyCheckPolicy(ctx context.Context, monitorID string, m
 				DurationMs:   result.durationMs,
 				CheckedAt:    now.Format(time.RFC3339),
 			})
-			s.enqueueAlert(ctx, alerts.DispatchPayload{
+			s.enqueueAlert(ctx, alerts.DispatchAlert{
 				Event:        "monitor.down",
 				MonitorID:    monitorID,
 				MonitorName:  monitorName,
@@ -1883,7 +1883,7 @@ func (s *CheckService) applyCheckPolicy(ctx context.Context, monitorID string, m
 				ChannelIDs:   channelIDs,
 			})
 		} else if resendEvery > 0 && streak >= resendEvery && streak%resendEvery == 0 {
-			s.enqueueAlert(ctx, alerts.DispatchPayload{
+			s.enqueueAlert(ctx, alerts.DispatchAlert{
 				Event:        "monitor.still_down",
 				MonitorID:    monitorID,
 				MonitorName:  monitorName,
@@ -1936,7 +1936,7 @@ func (s *CheckService) applyCheckPolicy(ctx context.Context, monitorID string, m
 				DurationMs:  result.durationMs,
 				CheckedAt:   now.Format(time.RFC3339),
 			})
-			s.enqueueAlert(ctx, alerts.DispatchPayload{
+			s.enqueueAlert(ctx, alerts.DispatchAlert{
 				Event:       "monitor.recovered",
 				MonitorID:   monitorID,
 				MonitorName: monitorName,
@@ -1973,7 +1973,7 @@ func (s *CheckService) applyCheckPolicy(ctx context.Context, monitorID string, m
 			if maintenanceActive {
 				return nil
 			}
-			s.enqueueAlert(ctx, alerts.DispatchPayload{
+			s.enqueueAlert(ctx, alerts.DispatchAlert{
 				Event:       "monitor.recovered",
 				MonitorID:   monitorID,
 				MonitorName: monitorName,
@@ -2051,7 +2051,7 @@ func (s *CheckService) writePendingRetryCheck(ctx context.Context, monitorID str
 	}
 }
 
-func (s *CheckService) enqueueAlert(ctx context.Context, payload alerts.DispatchPayload) {
+func (s *CheckService) enqueueAlert(ctx context.Context, payload alerts.DispatchAlert) {
 	if s.alertDispatch == nil {
 		return
 	}
