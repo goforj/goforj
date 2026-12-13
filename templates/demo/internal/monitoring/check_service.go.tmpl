@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"goforj.dev/httpclient"
+	"github.com/imroc/req/v3"
 	"github.com/goforj/null/v6"
 	"goforj.dev/str/v3"
 	"github.com/gorilla/websocket"
@@ -72,9 +72,9 @@ type policyBatchContext struct {
 
 type CheckService struct {
 	logger              *logger.AppLogger
-	primaryHTTPClient        *httpclient.Client
-	chromeHTTPClient         *httpclient.Client
-	http1Client          *httpclient.Client
+	primaryHTTPClient        *req.Client
+	chromeHTTPClient         *req.Client
+	http1Client          *req.Client
 	monitorRepo         *models.MonitorRepo
 	monitorCheckRepo    *models.MonitorCheckRepo
 	appSettingRepo      *appsettings.AppSettingRepo
@@ -92,14 +92,14 @@ func NewCheckService(
 	alertDispatch *alerts.DispatchJob,
 	events *eventbus.Manager,
 ) *CheckService {
-	http1Client := httpclient.New(httpclient.UserAgent(monitorPrimaryUserAgent))
-	http1Client.Req().EnableForceHTTP1()
+	// Only the monitoring demo needs browser TLS profiles and forced HTTP/1.
+	primary := req.C().SetTimeout(10 * time.Second).SetUserAgent(monitorPrimaryUserAgent)
 
 	return &CheckService{
 		logger:              logger,
-		primaryHTTPClient:        httpclient.New(httpclient.UserAgent(monitorPrimaryUserAgent)),
-		chromeHTTPClient:         httpclient.New(httpclient.AsChrome()),
-		http1Client:          http1Client,
+		primaryHTTPClient:        primary,
+		chromeHTTPClient:         req.C().SetTimeout(10 * time.Second).ImpersonateChrome(),
+		http1Client:          primary.Clone().EnableForceHTTP1(),
 		monitorRepo:         monitorRepo,
 		monitorCheckRepo:    monitorCheckRepo,
 		appSettingRepo:      appSettingRepo,
@@ -1230,12 +1230,12 @@ func (s *CheckService) runHTTPBodyCheck(ctx context.Context, target string, time
 	return fallbackStatus, fallbackDuration, fallbackBody, fallbackErr
 }
 
-func (s *CheckService) runHTTPCheckWithClient(ctx context.Context, client *httpclient.Client, method, target string, timeout time.Duration) (int, int64, error) {
+func (s *CheckService) runHTTPCheckWithClient(ctx context.Context, client *req.Client, method, target string, timeout time.Duration) (int, int64, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	start := time.Now()
-	resp, err := client.Send(reqCtx, method, target)
+	resp, err := client.R().SetContext(reqCtx).DisableAutoReadResponse().Send(method, target)
 	if err != nil {
 		return 0, time.Since(start).Milliseconds(), err
 	}
@@ -1245,12 +1245,12 @@ func (s *CheckService) runHTTPCheckWithClient(ctx context.Context, client *httpc
 	return resp.StatusCode, time.Since(start).Milliseconds(), err
 }
 
-func (s *CheckService) runHTTPBodyCheckWithClient(ctx context.Context, client *httpclient.Client, target string, timeout time.Duration) (int, int64, string, error) {
+func (s *CheckService) runHTTPBodyCheckWithClient(ctx context.Context, client *req.Client, target string, timeout time.Duration) (int, int64, string, error) {
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
 	start := time.Now()
-	resp, err := client.Send(reqCtx, http.MethodGet, target)
+	resp, err := client.R().SetContext(reqCtx).DisableAutoReadResponse().Send(http.MethodGet, target)
 	if err != nil {
 		return 0, time.Since(start).Milliseconds(), "", err
 	}

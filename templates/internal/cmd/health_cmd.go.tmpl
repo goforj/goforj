@@ -74,11 +74,10 @@ func (c *HealthCmd) Run(ctx context.Context) error {
 	defer cancel()
 
 	client := httpclient.New()
-	var options []httpclient.Option
 	if token := strings.TrimSpace(env.Get("APP_DIAG_TOKEN", "")); token != "" && c.Probe == "ready" {
-		options = append(options, httpclient.Bearer(token))
+		client = client.Bearer(token)
 	}
-	resp, err := client.Send(reqCtx, http.MethodGet, endpoint, options...)
+	resp, err := client.Send(reqCtx, http.MethodGet, endpoint)
 	if err != nil {
 		return fmt.Errorf("request probe: %w", err)
 	}

@@ -69,6 +69,7 @@ func (WrongApp) Down(s *schema.Editor) { s.DropTable("wrong_app") }
 	dependencies, err := runAppTestkitCommand(t, dir, env, "go", "list", "-deps", "./cmd/app", "./cmd/admin")
 	if err != nil || strings.Contains(dependencies, "example.com/app-testkit/internal/testhttp") ||
 		strings.Contains(dependencies, "goforj.dev/testing/testhttp") ||
+		strings.Contains(dependencies, "github.com/imroc/req/v3") ||
 		strings.Contains(dependencies, "example.com/app-testkit/internal/testing/") {
 		t.Fatalf("check production dependencies: %v\n%s", err, dependencies)
 	}

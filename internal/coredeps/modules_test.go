@@ -9,6 +9,23 @@ import (
 	"goforj.dev/version"
 )
 
+// TestMonitoringTransportScope keeps the browser transport out of ordinary Apps.
+func TestMonitoringTransportScope(t *testing.T) {
+	const transport = "github.com/imroc/req/v3@v3.61.0"
+	for _, components := range []project.Components{
+		{WebAPI: true, Jobs: true, DatabaseSQLite: true},
+		{DemoApp: true, DatabaseSQLite: true},
+		{DemoApp: true, Jobs: true},
+	} {
+		if slices.Contains(SyncCoreLibraries(components), transport) {
+			t.Errorf("unexpected monitoring transport for %+v", components)
+		}
+	}
+	if !slices.Contains(SyncCoreLibraries(project.Components{DemoApp: true, Jobs: true, DatabaseSQLite: true}), transport) {
+		t.Error("missing monitoring transport for demo checks")
+	}
+}
+
 // TestSyncCoreLibrariesIncludesStr verifies every rendered project receives the fluent helper used by shared templates.
 func TestSyncCoreLibrariesIncludesStr(t *testing.T) {
 	want := "goforj.dev/str/v3@v3.1.0"
@@ -145,7 +162,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "goforj.dev/mail/mailses", version: "v0.4.0"},
 		{module: "github.com/goforj/execx", version: "v1.2.2"},
 		{module: "goforj.dev/godump", version: "v1.11.0"},
-		{module: "goforj.dev/httpclient", version: "v0.4.0"},
+		{module: "goforj.dev/httpclient", version: "v0.5.0"},
 		{module: "goforj.dev/validation", version: "v0.5.0"},
 		{module: "goforj.dev/web", version: "v0.12.0"},
 		{module: "goforj.dev/scheduler/v2", version: "v2.4.1"},
