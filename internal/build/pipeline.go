@@ -348,6 +348,7 @@ func newBuildProgressReporter(debug bool, opts RunOptions) buildProgressReporter
 		marks = console.ASCIIMarks()
 	}
 	labels := clioutput.Labels(marks)
+	labels.Success = clioutput.ResultLabel()
 	progressConsole := console.New(console.Config{
 		Marks:          &labels,
 		Stdout:         os.Stderr,

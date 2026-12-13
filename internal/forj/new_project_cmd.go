@@ -19,6 +19,7 @@ import (
 	"goforj.dev/console"
 	"goforj.dev/internal/atlas/agents"
 	"goforj.dev/internal/atlas/install"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/generate"
 	"goforj.dev/internal/logger"
 	"goforj.dev/internal/projectlayout"
@@ -2700,11 +2701,11 @@ func (c *NewProjectCmd) createProject(m model) error {
 			return fmt.Errorf("install Atlas in %s: %w", targetPath, err)
 		}
 		if c.NoInteraction {
-			fmt.Printf("%s Installed Atlas agent support\n", console.SuccessMark())
+			clioutput.Result("Installed Atlas agent support")
 		}
 	}
 	if c.NoInteraction {
-		console.Successf("Project initialized at %s", targetPath)
+		clioutput.Result("Project initialized at " + targetPath)
 		c.renderer.printNextSteps()
 	} else {
 		fmt.Println(c.renderer.creationSummary(m.atlasSummary()))

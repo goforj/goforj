@@ -198,8 +198,13 @@ func (c *CommandCmd) writeCommandFile(target commandTarget) error {
 		return err
 	}
 
-	if err := writeGeneratorGoFile(target.outputPath, buf.Bytes()); err != nil {
+	created, err := createMakerSource("Command", target.outputPath, buf.Bytes())
+	if err != nil {
 		return err
+	}
+	if !created {
+		console.Infof("Command already current in %s", target.outputPath)
+		return nil
 	}
 
 	console.Successf("Generated command file: %s", target.outputPath)

@@ -478,9 +478,9 @@ func TestRerenderOutput(t *testing.T) {
 		out.Reset()
 		renderer.SetTimings(tc.timings)
 		renderer.printOverallSummary(tc.verbose)
-		want := "     Done Project rendered   1 created, 2 skipped\n"
+		want := "  Done Project rendered   1 created, 2 skipped\n"
 		if tc.verbose || tc.timings {
-			want = "  Project rendering complete\n  Go Module Initialization\n" + want
+			want = "  Render details\n  Go Module Initialization\n\n" + want
 		}
 		if out.String() != want {
 			t.Fatalf("got %q, want %q", out.String(), want)

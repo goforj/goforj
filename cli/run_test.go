@@ -917,3 +917,19 @@ func envHasEntry(env []string, want string) bool {
 	}
 	return false
 }
+
+// TestDevConsoleInlineMarks keeps lifecycle rows compact in both terminal modes.
+func TestDevConsoleInlineMarks(t *testing.T) {
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	for _, unicode := range []bool{false, true} {
+		configureDevConsole(console.Config{UnicodeEnabled: &unicode, Color: console.ColorNever})
+		marks := console.DefaultMarks()
+		if !unicode {
+			marks = console.ASCIIMarks()
+		}
+		if console.SuccessMark() != marks.Success || console.InfoMark() != marks.Info || console.ErrorMark() != "Error" {
+			t.Fatalf("unexpected inline marks %q %q %q", console.SuccessMark(), console.InfoMark(), console.ErrorMark())
+		}
+	}
+}

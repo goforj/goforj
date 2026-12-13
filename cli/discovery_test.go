@@ -28,10 +28,10 @@ func TestSourceDiscoveryTracksRegistration(t *testing.T) {
 	writeSourceApp(t, "admin")
 	writeDiscoveryFile(t, "go.mod", "module example.org/sample\n")
 	writeDiscoveryFile(t, ".goforj.yml", "project_name: Ledger\n")
-	writeDiscoveryFile(t, "app/root.go", "package app\ntype RootCmd struct{ Commands }")
-	writeDiscoveryFile(t, "app/admin/root.go", "package admin\nimport \"goforj.dev/makecmd\"\ntype RootCmd struct{ Make makecmd.ControllerCmd `cmd:\"\"` }")
+	writeDiscoveryFile(t, "app/root.go", "package app\ntype RootCmd struct{ Commands; Ignored `kong:\"-\"` }; type Ignored struct{ Missing External `cmd:\"\"` }")
+	writeDiscoveryFile(t, "app/admin/root.go", "package admin\nimport \"goforj.dev/makecmd\"\ntype RootCmd struct{ Make makecmd.ControllerCmd `cmd:\"\"`; Private makecmd.JobCmd `cmd:\"\" hidden:\"\"` }")
 	writeDiscoveryFile(t, "app/commands.go", "package app\nimport a \"example.org/sample/internal/audit\"\ntype Commands struct{ Ping *a.Ping `cmd:\"\"`; Hidden a.Ping `cmd:\"\" name:\"secret\" hidden:\"\"` }")
-	source := "package audit\ntype Ping struct { DryRun bool `short:\"d\" help:\"Preview\"`; Token string `hidden:\"\"`; ID string `arg:\"\"` }\nfunc (*Ping) Signature() string {return `name:\"audit:ping\" aliases:\"ping\" help:\"Check ledger\"`}\nfunc (*Ping) Help() string{return \"Extra detail\"}"
+	source := "package audit\ntype Ping struct { DryRun bool `aliases:\"preview, simulate\" short:\"d\" help:\"Preview\"`; Token string `hidden:\"\"`; ID string `arg:\"\"` }\nfunc (*Ping) Signature() string {return `name:\"audit:ping\" aliases:\"ping, check\" help:\"Check ledger\"`}\nfunc (*Ping) Help() string{return \"Extra detail\"}"
 	writeDiscoveryFile(t, "internal/audit/cmd.go", source)
 	writeDiscoveryFile(t, "internal/audit/cmd_test.go", strings.ReplaceAll(source, "audit:ping", "wrong"))
 	writeDiscoveryFile(t, "internal/audit/ignored.go", "//go:build ignore\n\n"+strings.ReplaceAll(source, "audit:ping", "ignored"))
@@ -39,10 +39,15 @@ func TestSourceDiscoveryTracksRegistration(t *testing.T) {
 	if err := os.Chmod("bin/app", 0755); err != nil {
 		t.Fatal(err)
 	}
+	if discoverCommands("app").partial {
+		t.Fatal("ignored registrations should not require runtime discovery")
+	}
 	root := &kong.Node{}
 	for _, tc := range []struct{ words, want []string }{
 		{[]string{"audit:"}, []string{"audit:ping"}},
-		{[]string{"ping", "--"}, []string{"--dry-run", "--help"}},
+		{[]string{"ping", "--"}, []string{"--dry-run", "--help", "--preview", "--simulate"}},
+		{[]string{"chec"}, []string{"check"}},
+		{[]string{"check", "--sim"}, []string{"--simulate"}},
 		{[]string{"ping", "-d"}, []string{"-d"}},
 		{[]string{"secret"}, nil},
 		{[]string{"admin", "audit:"}, nil},

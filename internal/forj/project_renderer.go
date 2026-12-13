@@ -4508,10 +4508,13 @@ func (p *ProjectRenderer) printRenderDetails() {
 		return
 	}
 	if !runningInsideDevCommand() {
-		console.Println(console.Style("  Project rendering complete", console.StyleBold))
+		console.Println(console.Style(clioutput.Inset+"Render details", console.StyleBold))
 	}
 	for _, line := range p.lines {
 		console.Println(line)
+	}
+	if !runningInsideDevCommand() {
+		console.Println()
 	}
 }
 
@@ -4525,16 +4528,16 @@ func (p *ProjectRenderer) printOverallSummary(verbose bool) {
 		console.Successf("Render complete (created: %d, skipped: %d)", total.created, total.skipped)
 		return
 	}
-	console.Successf("Project rendered   %d created, %d skipped", total.created, total.skipped)
+	clioutput.Result(fmt.Sprintf("Project rendered   %d created, %d skipped", total.created, total.skipped))
 }
 
 // printNextSteps gives noninteractive creation the setup instructions shown by the wizard.
 func (p *ProjectRenderer) printNextSteps() {
 	if next := p.nextSteps(); len(next) > 0 {
 		console.Println()
-		console.Println(console.Style("  Next steps", console.StyleBold))
+		console.Println(console.Style(clioutput.Inset+"Next steps", console.StyleBold))
 		for _, step := range next {
-			console.Println("  " + step)
+			console.Println(clioutput.Inset + step)
 		}
 	}
 }

@@ -152,6 +152,9 @@ func Run() {
 		console.Fatalf("initializing local environment: %v", err)
 	}
 
+	if ctx.Command() == "dev" {
+		configureDevConsole(console.Config{})
+	}
 	// Execute command
 	err = ctx.Run()
 	if err != nil {
@@ -226,6 +229,17 @@ func readOnlyCLIRequest(args []string) bool {
 		}
 	}
 	return false
+}
+
+// configureDevConsole keeps the live dashboard's inline markers out of the stacked message layout.
+func configureDevConsole(config console.Config) {
+	marks := console.DefaultMarks()
+	if !console.New(config).SupportsUnicode() {
+		marks = console.ASCIIMarks()
+	}
+	marks.Error = strings.TrimSpace(marks.WithLabels().Error)
+	config.Marks = &marks
+	configureCLIConsole(config)
 }
 
 // configureCLIConsole enables terminal-owned progress without changing redirected or unsupported terminal output.

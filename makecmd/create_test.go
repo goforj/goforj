@@ -35,6 +35,18 @@ func TestOwnerEditsSurviveGeneration(t *testing.T) {
 		name, path string
 		run        func() error
 	}{
+		{"Command", "internal/users/sync_cmd.go", func() error {
+			cmd := &CommandCmd{Name: "users:sync", OutputDir: defaultCommandOutputDir}
+			return cmd.writeCommandFile(cmd.resolveCommandTarget())
+		}},
+		{"Subscriber", "internal/users/saved_subscriber.go", func() error {
+			cmd := &SubscriberCmd{Name: "users:saved"}
+			return cmd.writeSubscriberFile(cmd.target())
+		}},
+		{"Schedule", "internal/users/daily_schedule.go", func() error {
+			cmd := &ScheduleCmd{OutputDir: "internal/users"}
+			return cmd.writeScheduleFile("DailySchedule", "users:daily", "24h", "internal/users/daily_schedule.go")
+		}},
 		{"Controller", "internal/users/controller.go", func() error {
 			_, err := writeControllerFile("Users", "internal/users/controller.go", "/users")
 			return err

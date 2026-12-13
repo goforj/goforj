@@ -193,6 +193,9 @@ func (c *sourceCatalog) register(dir, name string, seen map[string]bool) {
 	for _, field := range group.fields {
 		alias, typ := typeName(field.Type)
 		tag := reflect.StructTag(literal(field.Tag))
+		if _, hidden := tag.Lookup("hidden"); hidden || tag.Get("kong") == "-" {
+			continue
+		}
 		if len(field.Names) == 0 && alias == "" {
 			c.register(dir, typ, seen)
 			continue
@@ -223,6 +226,11 @@ func (c *sourceCatalog) register(dir, name string, seen map[string]bool) {
 	}
 }
 
+// sourceAliases accepts the same comma and space separators as Kong.
+func sourceAliases(tag reflect.StructTag) []string {
+	return strings.FieldsFunc(tag.Get("aliases"), func(r rune) bool { return r == ',' || r == ' ' })
+}
+
 // sourceNode projects literal Go tags onto the same display model used by native commands.
 func sourceNode(t *sourceType, tag reflect.StructTag) *kong.Node {
 	if t == nil {
@@ -237,7 +245,7 @@ func sourceNode(t *sourceType, tag reflect.StructTag) *kong.Node {
 		return nil
 	}
 	_, hidden := tag.Lookup("hidden")
-	n := &kong.Node{Name: name, Help: tag.Get("help"), Detail: t.detail, Aliases: strings.Split(tag.Get("aliases"), ","), Hidden: hidden, Type: kong.CommandNode, Tag: &kong.Tag{Group: tag.Get("group")}}
+	n := &kong.Node{Name: name, Help: tag.Get("help"), Detail: t.detail, Aliases: sourceAliases(tag), Hidden: hidden, Type: kong.CommandNode, Tag: &kong.Tag{Group: tag.Get("group")}}
 	for _, f := range t.fields {
 		if len(f.Names) != 1 || !f.Names[0].IsExported() {
 			continue
@@ -255,7 +263,7 @@ func sourceNode(t *sourceType, tag reflect.StructTag) *kong.Node {
 			n.Positional = append(n.Positional, value)
 			continue
 		}
-		flag := &kong.Flag{Value: value, Aliases: strings.Split(ft.Get("aliases"), ",")}
+		flag := &kong.Flag{Value: value, Aliases: sourceAliases(ft)}
 		if short := []rune(ft.Get("short")); len(short) == 1 {
 			flag.Short = short[0]
 		}

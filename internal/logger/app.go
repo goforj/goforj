@@ -104,20 +104,22 @@ func newConsoleLogger(config logConfig) *zerolog.Logger {
 	if !console.New(console.Config{Stdout: os.Stderr}).SupportsColor() {
 		output.Out = plainLogWriter{os.Stderr}
 	}
+	labels := clioutput.Labels(console.DefaultMarks())
+	if prefix != "" {
+		labels.Warn = strings.TrimPrefix(labels.Warn, clioutput.Inset)
+		labels.Error = strings.TrimPrefix(labels.Error, clioutput.Inset)
+	}
 	output.FormatLevel = func(i interface{}) string {
 		level, _ := i.(string)
 		mark := ""
 		switch level {
 		case "warn":
-			mark = fmt.Sprintf("%s%s%s", console.ColorYellow, clioutput.Status("Warning"), Reset)
+			mark = fmt.Sprintf("%s%s%s", console.ColorYellow, labels.Warn, Reset)
 		case "error":
-			mark = fmt.Sprintf("%s%s%s", Red, clioutput.Status("Error"), Reset)
-		}
-		if prefix == "" && mark == "" {
-			return ""
+			mark = fmt.Sprintf("%s%s%s", Red, labels.Error, Reset)
 		}
 		if prefix == "" {
-			return "  " + mark
+			return mark
 		}
 		if mark == "" {
 			return fmt.Sprintf("%s ›", prefix)

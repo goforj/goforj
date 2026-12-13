@@ -1,22 +1,35 @@
 package clioutput
 
 import (
-	"fmt"
 	"strings"
 
 	"goforj.dev/console"
 )
 
-// Labels keeps the two-cell command inset and lets Console supply the single separator.
+// Inset is the left edge shared by command headings, tables and standalone results.
+const Inset = "  "
+
+// Labels aligns stacked messages using the widest label before Console adds its separator.
 func Labels(marks console.Marks) console.Marks {
 	marks = marks.WithLabels()
-	for _, label := range []*string{&marks.Action, &marks.Info, &marks.Success, &marks.Warn, &marks.Error, &marks.Debug} {
-		*label = "  " + Status(*label)
+	labels := []*string{&marks.Action, &marks.Info, &marks.Success, &marks.Warn, &marks.Error, &marks.Debug}
+	width := 0
+	for _, label := range labels {
+		*label = strings.TrimSpace(*label)
+		width = max(width, console.VisibleWidth(*label))
+	}
+	for _, label := range labels {
+		*label = Inset + console.PadLeft(*label, width)
 	}
 	return marks
 }
 
-// Status aligns the last letter of each label so the message column stays fixed.
-func Status(label string) string {
-	return fmt.Sprintf("%7s", strings.TrimSpace(label))
+// ResultLabel anchors a standalone result to the section edge without reserving a status column.
+func ResultLabel() string {
+	return Inset + strings.TrimSpace(console.DefaultMarks().WithLabels().Success)
+}
+
+// Result gives a finished operation the same inset as its surrounding sections.
+func Result(message string) {
+	console.Println(console.Colorize(console.ColorGreen, ResultLabel()) + " " + message)
 }
