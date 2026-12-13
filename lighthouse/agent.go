@@ -38,7 +38,6 @@ type AgentConfig struct {
 // Agent represents a control-plane client embedded in a binary.
 type Agent struct {
 	config              AgentConfig
-	authLogger          authWarningLogger
 	commands            map[string]CommandHandler
 	connMu              sync.RWMutex
 	conn                *wsConn
@@ -76,6 +75,11 @@ func (a *Agent) RegisterCapability(name string) {
 
 // Start connects the agent to the control plane and begins handling messages.
 func (a *Agent) Start(ctx context.Context) error {
+	return a.start(ctx, nil)
+}
+
+// start keeps the optional App logger scoped to this connection loop.
+func (a *Agent) start(ctx context.Context, logs authWarningLogger) error {
 	if a.config.URL == "" {
 		return nil
 	}
@@ -115,7 +119,7 @@ func (a *Agent) Start(ctx context.Context) error {
 			if resp != nil {
 				status = resp.StatusCode
 			}
-			wait := auth.retryDelay(status, time.Now(), a.authLogger)
+			wait := auth.retryDelay(status, time.Now(), logs)
 			if status == 0 && dialFailureStreak == 1 && isBootConnectionRefused(err) {
 				select {
 				case <-ctx.Done():

@@ -2,7 +2,7 @@ package lighthouse
 
 import (
 	"net/http"
-	"strings"
+	"net/netip"
 	"sync"
 	"time"
 
@@ -14,20 +14,24 @@ const agentAuthRetry = 15 * time.Second
 
 // authFailures counts retry rounds so a burst of simultaneous reconnects stays quiet.
 type authFailures struct {
-	last   time.Time
-	rounds int
+	last, roundStart time.Time
+	rounds           int
 }
 
 // rejected reports a persistent mismatch once per uninterrupted series of retries.
 func (f *authFailures) rejected(now time.Time) bool {
 	if f.rounds == 0 || now.Sub(f.last) > 2*agentAuthRetry {
-		*f = authFailures{last: now, rounds: 1}
+		*f = authFailures{last: now, roundStart: now, rounds: 1}
 		return false
 	}
-	if now.Sub(f.last) < agentAuthRetry {
+	// A retry just before the next round still means the peer is active.
+	if now.After(f.last) {
+		f.last = now
+	}
+	if now.Sub(f.roundStart) < agentAuthRetry {
 		return false
 	}
-	f.last = now
+	f.roundStart = now
 	f.rounds++
 	return f.rounds == 3
 }
@@ -74,7 +78,12 @@ func agentAuthKey(r web.Context) string {
 	default:
 		source = "other"
 	}
-	return strings.TrimSpace(r.RealIP()) + "/" + source
+	// Keep arbitrary forwarded header values out of the retained history.
+	peer, err := netip.ParseAddr(r.RealIP())
+	if err != nil {
+		return "unknown/" + source
+	}
+	return peer.WithZone("").Unmap().String() + "/" + source
 }
 
 // authWarningLogger lets generated Apps use their normal structured logging pipeline.
@@ -101,4 +110,21 @@ func (f *authFailures) retryDelay(status int, now time.Time, logs authWarningLog
 		warnAgentAuth(logs)
 	}
 	return agentAuthRetry
+}
+
+// authenticate owns rejection logging for the agent route, even under a router prefix.
+func (l *agentAuthLog) authenticate(secret string) web.Middleware {
+	return func(next web.Handler) web.Handler {
+		return func(r web.Context) error {
+			authorized := authorizeWebRequest(r, secret)
+			if l.observe(agentAuthKey(r), authorized, time.Now()) {
+				warnAgentAuth(r.Get("goforj.lighthouse.authLogger"))
+			}
+			if !authorized {
+				r.Set("goforj.lighthouse.agentAuthRejected", true)
+				return r.NoContent(http.StatusUnauthorized)
+			}
+			return next(r)
+		}
+	}
 }

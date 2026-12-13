@@ -44,9 +44,7 @@ func (s *Server) mountLighthouse(router web.Router) error {
 	// Limit the logging bridge to Lighthouse routes, including when access logs are disabled.
 	console := router.Group("", func(next web.Handler) web.Handler {
 		return func(r web.Context) error {
-			if r.Path() == "/lighthouse/ws/agent" {
-				r.Set("goforj.lighthouse.authLogger", s.logger)
-			}
+			r.Set("goforj.lighthouse.authLogger", s.logger)
 			return next(r)
 		}
 	})

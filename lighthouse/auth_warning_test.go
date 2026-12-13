@@ -11,6 +11,7 @@ import (
 
 	"goforj.dev/web"
 	"goforj.dev/web/adapter/echoweb"
+	"goforj.dev/web/webtest"
 )
 
 // TestAgentAuthRetries verifies recovery, quiet gaps and independent sources on a shared host.
@@ -22,6 +23,8 @@ func TestAgentAuthRetries(t *testing.T) {
 		key           string
 		success, want bool
 	}{
+		{0, "scheduler", false, false}, {14, "scheduler", false, false},
+		{31, "scheduler", false, false}, {46, "scheduler", false, true},
 		{0, "jobs", false, false}, {0, "jobs", false, false}, {0, "jobs", false, false},
 		{14, "jobs", false, false}, {15, "jobs", false, false}, {20, "http", true, false},
 		{30, "jobs", false, true}, {45, "jobs", false, false}, {60, "jobs", false, false},
@@ -74,7 +77,7 @@ func TestAgentAuthRoute(t *testing.T) {
 		sink := &warningSink{}
 		rejections := 0
 		app := echoweb.New()
-		router := app.Router().Group("", func(next web.Handler) web.Handler {
+		router := app.Router().Group("/ops", func(next web.Handler) web.Handler {
 			return func(r web.Context) error {
 				r.Set("goforj.lighthouse.authLogger", sink)
 				err := next(r)
@@ -87,7 +90,7 @@ func TestAgentAuthRoute(t *testing.T) {
 		Attach(router, &Hub{}, ServerConfig{Secret: "correct"})
 		for round := range 4 {
 			for range 3 {
-				req := httptest.NewRequest("GET", "/lighthouse/ws/agent?test=1", nil)
+				req := httptest.NewRequest("GET", "/ops/lighthouse/ws/agent?test=1", nil)
 				req.RemoteAddr = "[::1]:4567"
 				req.Header.Set("Authorization", "Bearer wrong")
 				req.Header.Set("X-Forj-Agent-Source", "jobs")
@@ -127,5 +130,34 @@ func TestAgentAuthDialRetry(t *testing.T) {
 			t.Fatalf("attempt %d: %d warnings", i, sink.calls)
 		}
 		now = now.Add(delay)
+	}
+}
+
+// TestAgentAuthRecovery checks that valid credentials reach the upgrade handler and clear only that runtime.
+func TestAgentAuthRecovery(t *testing.T) {
+	var history agentAuthLog
+	request := httptest.NewRequest(http.MethodGet, "/lighthouse/ws/agent", nil)
+	request.RemoteAddr = "[::ffff:127.0.0.1]:4321"
+	request.Header.Set("Authorization", "Bearer correct")
+	request.Header.Set("X-Forj-Agent-Source", "jobs")
+	r := webtest.NewContext(request, nil, request.URL.Path, nil)
+	history.observe("127.0.0.1/jobs", false, time.Now())
+	history.observe("127.0.0.1/http", false, time.Now())
+	called := false
+	handler := history.authenticate("correct")(func(web.Context) error {
+		called = true
+		return nil
+	})
+	if err := handler(r); err != nil || !called || r.Get("goforj.lighthouse.agentAuthRejected") != nil {
+		t.Fatalf("valid agent did not reach upgrade cleanly: called=%t err=%v", called, err)
+	}
+	if len(history.failures) != 1 || history.failures["127.0.0.1/http"].rounds != 1 {
+		t.Fatalf("unexpected history after recovery: %v", history.failures)
+	}
+
+	request.Header.Set("X-Real-IP", "malformed")
+	request.Header.Set("X-Forj-Agent-Source", "custom")
+	if got := agentAuthKey(r); got != "unknown/other" {
+		t.Fatalf("unexpected fallback key %q", got)
 	}
 }
