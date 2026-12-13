@@ -4,12 +4,11 @@ import (
 	"bytes"
 	_ "embed"
 	"fmt"
-	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"text/template"
 
-	"goforj.dev/console"
 	"goforj.dev/str/v3"
 
 	"goforj.dev/makecmd/internal/maker"
@@ -21,7 +20,8 @@ type CommandCmd struct {
 	OutputDir            string            `short:"d" help:"Directory to write the command file to. Grouped names default to their owning package path." default:"./internal/cmd"`
 	CmdName              string            `name:"name" short:"n" aliases:"signature" help:"Override the command signature name (e.g. hello:world)"`
 	Remove               bool              `help:"Remove the generated command file and wiring instead of creating it."`
-	DryRun               bool              `name:"dry-run" help:"Preview remove changes without writing files."`
+	DryRun               bool              `name:"dry-run" help:"Preview creation or removal without writing files."`
+	Diff                 bool              `help:"Preview creation with source changes without writing files."`
 	Open                 bool              `short:"o" help:"Open the generated command in your editor."`
 	NoOpen               bool              `name:"no-open" help:"Do not open the generated command, even when FORJ_MAKE_OPEN would."`
 	MakeOpen             string            `name:"make-open" env:"FORJ_MAKE_OPEN" default:"never" hidden:""`
@@ -61,8 +61,9 @@ func (*CommandCmd) Help() string {
 
 // Run writes the command and app wiring in one pass so the next generate/build sees a complete command graph.
 func (c *CommandCmd) Run() error {
-	if c.DryRun && !c.Remove {
-		return errCreateDryRun
+	var plan makerPlan
+	if c.Diff && c.Remove {
+		return fmt.Errorf("--diff is only supported for creation")
 	}
 	target := c.resolveCommandTarget()
 	if c.Remove {
@@ -72,22 +73,29 @@ func (c *CommandCmd) Run() error {
 		return err
 	}
 
-	if err := c.validateCommandNameAvailable(target.commandName); err != nil {
+	if err := c.validateCommandNameAvailable(target); err != nil {
 		return err
 	}
 
-	if err := c.writeCommandFile(target); err != nil {
+	if err := c.writeCommandFile(&plan, target); err != nil {
 		return err
 	}
 
-	if err := c.injectIntoWireFile(target); err != nil {
+	if err := c.injectIntoWireFile(&plan, target); err != nil {
 		return err
 	}
 
-	if err := c.injectIntoRootCmd(target); err != nil {
+	if err := c.injectIntoRootCmd(&plan, target); err != nil {
 		return err
 	}
 
+	if c.DryRun || c.Diff {
+		return plan.preview("Command · "+c.Name, c.Diff)
+	}
+	if err := plan.apply(); err != nil {
+		return err
+	}
+	printMakerResult("Registered", "Command "+c.Name, makerDetail("File", target.outputPath))
 	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          target.outputPath,
 		Line:          1,
@@ -100,13 +108,14 @@ func (c *CommandCmd) Run() error {
 
 // remove deletes the generated artifact and its conventional registration when requested.
 func (c *CommandCmd) remove(target commandTarget) error {
-	if err := maker.RemoveGeneratedFile(target.outputPath, c.DryRun); err != nil {
+	var plan makerPlan
+	if err := c.removeFromWireFile(&plan, target); err != nil {
 		return err
 	}
-	if err := c.removeFromWireFile(target); err != nil {
+	if err := c.removeFromRootCmd(&plan, target); err != nil {
 		return err
 	}
-	return c.removeFromRootCmd(target)
+	return plan.finishRemoval(target.outputPath, c.DryRun)
 }
 
 // resolveCommandTarget resolves the current CLI inputs into a generation target.
@@ -170,11 +179,8 @@ func (c *CommandCmd) resolveCommandName(rawName string, structName string) strin
 }
 
 // writeCommandFile renders the command implementation into its owning package.
-func (c *CommandCmd) writeCommandFile(target commandTarget) error {
+func (c *CommandCmd) writeCommandFile(plan *makerPlan, target commandTarget) error {
 	if err := maker.ValidateBehaviorDestination(filepath.Dir(target.outputPath)); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(target.outputPath), os.ModePerm); err != nil {
 		return err
 	}
 
@@ -198,21 +204,12 @@ func (c *CommandCmd) writeCommandFile(target commandTarget) error {
 		return err
 	}
 
-	created, err := createMakerSource("Command", target.outputPath, buf.Bytes())
-	if err != nil {
-		return err
-	}
-	if !created {
-		console.Infof("Command already current in %s", target.outputPath)
-		return nil
-	}
-
-	console.Successf("Generated command file: %s", target.outputPath)
-	return nil
+	_, err = plan.createSource("Command", target.outputPath, buf.Bytes())
+	return err
 }
 
 // injectIntoWireFile registers the command constructor with the app command wire set.
-func (c *CommandCmd) injectIntoWireFile(target commandTarget) error {
+func (c *CommandCmd) injectIntoWireFile(plan *makerPlan, target commandTarget) error {
 	injectPath := maker.ActiveAppWireFile("inject_cmd_app.go", "./app/wire/inject_cmd.go", "./app/providers.go", "./internal/cmd/wire.go")
 
 	moduleName, err := getGoModuleName()
@@ -231,34 +228,19 @@ func (c *CommandCmd) injectIntoWireFile(target commandTarget) error {
 		constructor = fmt.Sprintf("cmd.New%s", target.structName)
 	}
 
-	data, err := os.ReadFile(injectPath)
+	lines, _, err := plan.readLines(injectPath)
 	if err != nil {
-		return fmt.Errorf("reading %s: %w", injectPath, err)
+		return err
 	}
-	content := string(data)
-
-	if !isRootCommandOutputDir(target.outputDir) && !strings.Contains(content, importPath) {
-		lines := strings.Split(content, "\n")
+	if !isRootCommandOutputDir(target.outputDir) {
 		lines = insertImportIfMissing(lines, importPath, importAliasForPackageRef(packageName, packageRef))
-		content = strings.Join(lines, "\n")
 	}
-
-	if !strings.Contains(content, constructor) {
-		lines := strings.Split(content, "\n")
-		lines = insertIntoCallBlock(lines, commandWireSetDeclaration(injectPath), fmt.Sprintf("\t%s,", constructor))
-		content = strings.Join(lines, "\n")
-	}
-	if err := writeGeneratorGoFile(injectPath, []byte(content)); err != nil {
-		return fmt.Errorf("writing %s: %w", injectPath, err)
-	}
-
-	console.Successf("Injected into %s: %s", injectPath, constructor)
-
-	return nil
+	lines = insertIntoCallBlock(lines, commandWireSetDeclaration(injectPath), "\t"+constructor+",")
+	return plan.goLines(injectPath, lines, constructor+",")
 }
 
 // removeFromWireFile unregisters the constructor from the owning App's provider set.
-func (c *CommandCmd) removeFromWireFile(target commandTarget) error {
+func (c *CommandCmd) removeFromWireFile(plan *makerPlan, target commandTarget) error {
 	injectPath := maker.ActiveAppWireFile("inject_cmd_app.go", "./app/wire/inject_cmd.go", "./app/providers.go", "./internal/cmd/wire.go")
 
 	moduleName, err := getGoModuleName()
@@ -276,30 +258,17 @@ func (c *CommandCmd) removeFromWireFile(target commandTarget) error {
 		constructor = fmt.Sprintf("cmd.New%s", target.structName)
 	}
 
-	lines, _, err := readGeneratorGoFile(injectPath)
+	lines, _, err := plan.readLines(injectPath)
 	if err != nil {
 		return fmt.Errorf("reading %s: %w", injectPath, err)
 	}
-	original := append([]string{}, lines...)
+
 	constructorLine := fmt.Sprintf("\t%s,", constructor)
-	lines, removed := removeExactLine(lines, constructorLine)
+	lines, _ = removeExactLine(lines, constructorLine)
 	if !isRootCommandOutputDir(target.outputDir) {
-		lines = removeGoImportIfUnused(lines, importPath, packageRef+".")
+		lines = removeGoImportIfUnused(lines, importPath)
 	}
-	changed, err := writeGeneratorGoLinesIfChanged(injectPath, original, lines, c.DryRun)
-	if err != nil {
-		return err
-	}
-	if removed {
-		if c.DryRun {
-			console.Infof("Would remove %s from %s", strings.TrimSuffix(strings.TrimSpace(constructorLine), ","), injectPath)
-		} else {
-			console.Successf("Removed %s from %s", strings.TrimSuffix(strings.TrimSpace(constructorLine), ","), injectPath)
-		}
-	} else if !changed {
-		console.Infof("No matching command provider found in %s", injectPath)
-	}
-	return nil
+	return plan.goLines(injectPath, lines)
 }
 
 // usesAppCommandWirePath detects app-owned command wiring across current and transitional app layouts.
@@ -327,19 +296,18 @@ func isAppCommandsPath(path string) bool {
 }
 
 // injectIntoRootCmd registers the command on Commands so Kong can expose it.
-func (c *CommandCmd) injectIntoRootCmd(target commandTarget) error {
+func (c *CommandCmd) injectIntoRootCmd(plan *makerPlan, target commandTarget) error {
 	rootPath := maker.ActiveAppFile("commands.go", "./internal/cmd/app_commands.go")
 	moduleName, err := getGoModuleName()
 	if err != nil {
 		return fmt.Errorf("getGoModuleName: %w", err)
 	}
 
-	data, err := os.ReadFile(rootPath)
+	lines, _, err := plan.readLines(rootPath)
 	if err != nil {
 		return fmt.Errorf("reading root_cmd.go: %w", err)
 	}
 
-	lines := strings.Split(string(data), "\n")
 	commandsType := appCommandsTypeName(lines)
 	commandsConstructor := "New" + commandsType
 	commandsLiteral := fmt.Sprintf("return &%s{", commandsType)
@@ -373,6 +341,7 @@ func (c *CommandCmd) injectIntoRootCmd(target commandTarget) error {
 		fieldType = typeName
 	}
 	fieldLine := fmt.Sprintf("\t%s %s `cmd:\"\"`", fieldName, fieldType)
+	fieldLine = alignedCommandLine(lines, fieldLine)
 	fieldExists := containsLine(lines, fieldLine)
 	if !fieldExists {
 		lines = insertBeforeClosingBrace(lines, fmt.Sprintf("type %s struct {", commandsType), fieldLine)
@@ -386,47 +355,42 @@ func (c *CommandCmd) injectIntoRootCmd(target commandTarget) error {
 	} else {
 		paramLine = fmt.Sprintf("\t%s *%s,", paramName, typeName)
 	}
+	paramLine = alignedCommandLine(lines, paramLine)
 	paramExists := containsLine(lines, paramLine)
 	if !paramExists {
 		lines = insertIntoFuncParams(lines, commandsConstructor, paramLine)
 	}
 
 	returnLine := fmt.Sprintf("\t\t%s: *%s,", fieldName, paramName)
+	returnLine = alignedCommandLine(lines, returnLine)
 	returnExists := containsLine(lines, returnLine)
 	if !returnExists {
 		lines = insertBeforeClosingBrace(lines, commandsLiteral, returnLine)
 	}
 
 	if fieldExists && paramExists && returnExists {
-		console.Infof("%s already exists in %s", fieldName, rootPath)
 		return nil
 	}
 
-	lines = normalizeImports(lines)
-
-	if err := writeGeneratorGoLines(rootPath, lines); err != nil {
+	if err := plan.goLines(rootPath, lines, fieldLine, paramLine, returnLine); err != nil {
 		return fmt.Errorf("writing root_cmd.go: %w", err)
 	}
-
-	console.Successf("Injected into %s: %s", commandsType, fieldName)
 
 	return nil
 }
 
 // removeFromRootCmd removes the command field and its constructor wiring together.
-func (c *CommandCmd) removeFromRootCmd(target commandTarget) error {
+func (c *CommandCmd) removeFromRootCmd(plan *makerPlan, target commandTarget) error {
 	rootPath := maker.ActiveAppFile("commands.go", "./internal/cmd/app_commands.go")
 	moduleName, err := getGoModuleName()
 	if err != nil {
 		return fmt.Errorf("getGoModuleName: %w", err)
 	}
 
-	lines, _, err := readGeneratorGoFile(rootPath)
+	lines, _, err := plan.readLines(rootPath)
 	if err != nil {
 		return fmt.Errorf("reading root_cmd.go: %w", err)
 	}
-	original := append([]string{}, lines...)
-	commandsType := appCommandsTypeName(lines)
 
 	packageRef := generatedPackageRef(target.outputDir, "cmd")
 	usePrefix := !isRootCommandOutputDir(target.outputDir)
@@ -460,31 +424,17 @@ func (c *CommandCmd) removeFromRootCmd(target commandTarget) error {
 	}
 	returnLine := fmt.Sprintf("\t\t%s: *%s,", fieldName, paramName)
 
-	var removed bool
-	lines, removedField := removeExactLine(lines, fieldLine)
-	lines, removedParam := removeExactLine(lines, paramLine)
-	lines, removedReturn := removeExactLine(lines, returnLine)
-	removed = removedField || removedParam || removedReturn
+	lines, _ = removeExactLine(lines, alignedCommandLine(lines, fieldLine))
+	lines, _ = removeExactLine(lines, alignedCommandLine(lines, paramLine))
+	lines, _ = removeExactLine(lines, alignedCommandLine(lines, returnLine))
+
 	if usePrefix {
 		relPath := strings.TrimPrefix(filepath.ToSlash(target.outputDir), "./")
 		importPath := fmt.Sprintf("%s/%s", moduleName, relPath)
-		lines = removeGoImportIfUnused(lines, importPath, packageRef+".")
+		lines = removeGoImportIfUnused(lines, importPath)
 	}
 
-	changed, err := writeGeneratorGoLinesIfChanged(rootPath, original, lines, c.DryRun)
-	if err != nil {
-		return err
-	}
-	if removed {
-		if c.DryRun {
-			console.Infof("Would remove %s from %s in %s", fieldName, commandsType, rootPath)
-		} else {
-			console.Successf("Removed %s from %s in %s", fieldName, commandsType, rootPath)
-		}
-	} else if !changed {
-		console.Infof("No matching %s wiring found in %s", commandsType, rootPath)
-	}
-	return nil
+	return plan.goLines(rootPath, lines)
 }
 
 // appCommandsTypeName preserves compatibility with render-once files that still use AppCommands.
@@ -524,4 +474,15 @@ func generatedCommandSignatureName(name string) string {
 		clean = append(clean, segment)
 	}
 	return strings.Join(clean, ":")
+}
+
+// alignedCommandLine accounts for gofmt padding struct tags and keyed literals.
+func alignedCommandLine(lines []string, want string) string {
+	fields := strings.Fields(want)
+	for _, line := range lines {
+		if slices.Equal(strings.Fields(line), fields) {
+			return line
+		}
+	}
+	return want
 }

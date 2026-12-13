@@ -33,6 +33,7 @@ func ProvideEventSubscribers(
 `)
 
 	create := &SubscriberCmd{Name: "Billing:InvoicePaid", OutputDir: defaultSubscriberOutputDir}
+	checkPreview(t, create, &create.DryRun, &create.Diff)
 	if err := create.Run(); err != nil {
 		t.Fatalf("create subscriber: %v", err)
 	}

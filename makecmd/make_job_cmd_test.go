@@ -100,6 +100,7 @@ func TestJobCmdRemoveDeletesFileAndWiring(t *testing.T) {
 	makertest.WriteFile(t, filepath.Join("wire", "inject_jobs_app.go"), jobWireFixture)
 
 	create := &JobCmd{Name: "Reports:Generate", Queue: "reports"}
+	checkPreview(t, create, &create.DryRun, &create.Diff)
 	if err := create.Run(); err != nil {
 		t.Fatalf("create job: %v", err)
 	}

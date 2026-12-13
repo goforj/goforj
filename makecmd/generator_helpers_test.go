@@ -69,3 +69,24 @@ func TestInsertIntoCallBlockExpandsSingleLineCalls(t *testing.T) {
 		}
 	}
 }
+
+// TestProviderEditsKeepComments ensures nested calls and parentheses in comments cannot redirect an insertion.
+func TestProviderEditsKeepComments(t *testing.T) {
+	lines := strings.Split(`package wire
+
+import (
+ "github.com/goforj/wire" // Keep the framework import.
+)
+
+// var appCommandSet = wire.NewSet()
+var appCommandSet = wire.NewSet(wire.Value(")"), existing) // Keep this set.
+`, "\n")
+	lines = insertImportIfMissing(lines, "example.com/blog/reports", "")
+	lines = insertIntoCallBlock(lines, "var appCommandSet = wire.NewSet(", "\treports.NewSyncCmd,")
+	got := strings.Join(lines, "\n")
+	for _, want := range []string{"// Keep the framework import.", "// var appCommandSet = wire.NewSet()", `wire.Value(")"), existing,`, "reports.NewSyncCmd,", ") // Keep this set."} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("lost %q in %s", want, got)
+		}
+	}
+}

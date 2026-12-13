@@ -1,22 +1,21 @@
 package makecmd
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// TestCreateDryRunNeverWrites covers every maker advertising a removal-only preview.
-func TestCreateDryRunNeverWrites(t *testing.T) {
+// TestRemoveDiffNeverWrites checks that a creation-only flag cannot trigger a removal.
+func TestRemoveDiffNeverWrites(t *testing.T) {
 	t.Chdir(t.TempDir())
 	for _, cmd := range []interface{ Run() error }{
-		&ControllerCmd{DryRun: true}, &JobCmd{DryRun: true}, &EventCmd{DryRun: true},
-		&CommandCmd{DryRun: true}, &MigrationCmd{DryRun: true}, &ModelCmd{DryRun: true},
-		&SubscriberCmd{DryRun: true}, &ScheduleCmd{DryRun: true}, &QueueCmd{DryRun: true},
+		&ControllerCmd{Remove: true, Diff: true}, &JobCmd{Remove: true, Diff: true}, &EventCmd{Remove: true, Diff: true},
+		&CommandCmd{Remove: true, Diff: true}, &MigrationCmd{Remove: true, Diff: true}, &ModelCmd{Remove: true, Diff: true},
+		&SubscriberCmd{Remove: true, Diff: true}, &ScheduleCmd{Remove: true, Diff: true}, &QueueCmd{Remove: true, Diff: true},
 	} {
-		if err := cmd.Run(); !errors.Is(err, errCreateDryRun) {
+		if err := cmd.Run(); err == nil || !strings.Contains(err.Error(), "--diff") {
 			t.Errorf("%T returned %v", cmd, err)
 		}
 	}
@@ -33,42 +32,51 @@ func TestOwnerEditsSurviveGeneration(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name, path string
-		run        func() error
+		run        func(plan *makerPlan) error
 	}{
-		{"Command", "internal/users/sync_cmd.go", func() error {
+		{"Command", "internal/users/sync_cmd.go", func(plan *makerPlan) error {
 			cmd := &CommandCmd{Name: "users:sync", OutputDir: defaultCommandOutputDir}
-			return cmd.writeCommandFile(cmd.resolveCommandTarget())
+			return cmd.writeCommandFile(plan, cmd.resolveCommandTarget())
 		}},
-		{"Subscriber", "internal/users/saved_subscriber.go", func() error {
+		{"Subscriber", "internal/users/saved_subscriber.go", func(plan *makerPlan) error {
 			cmd := &SubscriberCmd{Name: "users:saved"}
-			return cmd.writeSubscriberFile(cmd.target())
+			return cmd.writeSubscriberFile(plan, cmd.target())
 		}},
-		{"Schedule", "internal/users/daily_schedule.go", func() error {
+		{"Schedule", "internal/users/daily_schedule.go", func(plan *makerPlan) error {
 			cmd := &ScheduleCmd{OutputDir: "internal/users"}
-			return cmd.writeScheduleFile("DailySchedule", "users:daily", "24h", "internal/users/daily_schedule.go")
+			return cmd.writeScheduleFile(plan, "DailySchedule", "users:daily", "24h", "internal/users/daily_schedule.go")
 		}},
-		{"Controller", "internal/users/controller.go", func() error {
-			_, err := writeControllerFile("Users", "internal/users/controller.go", "/users")
+		{"Controller", "internal/users/controller.go", func(plan *makerPlan) error {
+			_, err := writeControllerFile(plan, "Users", "internal/users/controller.go", "/users")
 			return err
 		}},
-		{"Job", "internal/users/notify_job.go", func() error {
-			_, err := (&JobCmd{OutputDir: "internal/users"}).writeJobFile("NotifyJob", "notify", "internal/users/notify_job.go")
+		{"Job", "internal/users/notify_job.go", func(plan *makerPlan) error {
+			_, err := (&JobCmd{OutputDir: "internal/users"}).writeJobFile(plan, "NotifyJob", "notify", "internal/users/notify_job.go")
 			return err
 		}},
-		{"Event", "internal/users/saved_event.go", func() error { return (&EventCmd{Name: "Users:Saved", OutputDir: defaultEventOutputDir}).Run() }},
+		{"Event", "internal/users/saved_event.go", func(plan *makerPlan) error {
+			return (&EventCmd{Name: "Users:Saved", OutputDir: defaultEventOutputDir}).Run()
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if err := tc.run(); err != nil {
+			run := func() error {
+				var plan makerPlan
+				if err := tc.run(&plan); err != nil {
+					return err
+				}
+				return plan.apply()
+			}
+			if err := run(); err != nil {
 				t.Fatal(err)
 			}
-			if err := tc.run(); err != nil {
+			if err := run(); err != nil {
 				t.Fatalf("identical repeat: %v", err)
 			}
 			const custom = "package users\n// Owner edit.\n"
 			if err := os.WriteFile(tc.path, []byte(custom), 0644); err != nil {
 				t.Fatal(err)
 			}
-			if err := tc.run(); err == nil || !strings.Contains(err.Error(), tc.name+" already exists") || !strings.Contains(err.Error(), filepath.FromSlash(tc.path)) {
+			if err := run(); err == nil || !strings.Contains(err.Error(), tc.name+" already exists") || !strings.Contains(err.Error(), filepath.FromSlash(tc.path)) {
 				t.Fatalf("missing conflict: %v", err)
 			}
 			if data, err := os.ReadFile(tc.path); err != nil || string(data) != custom {
@@ -82,12 +90,11 @@ func TestOwnerEditsSurviveGeneration(t *testing.T) {
 func TestMakerSourceDestinations(t *testing.T) {
 	dir := t.TempDir()
 	src := []byte("package app")
-	for _, path := range []string{dir, filepath.Join(dir, "missing", "job.go")} {
-		if created, err := createMakerSource("Job", path, src); created || err == nil {
-			t.Fatalf("created %s", path)
-		}
+	var plan makerPlan
+	if created, err := plan.createSource("Job", dir, src); created || err == nil {
+		t.Fatalf("created %s", dir)
 	}
-	if created, err := createMakerSource("Job", filepath.Join(dir, "invalid.go"), []byte("package")); created || err == nil {
+	if created, err := plan.createSource("Job", filepath.Join(dir, "invalid.go"), []byte("package")); created || err == nil {
 		t.Fatal("published invalid Go")
 	}
 }

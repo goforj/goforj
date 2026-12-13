@@ -120,12 +120,10 @@ func NewWidgetRepo() *WidgetRepo {
 
 type WidgetRepo struct{}
 `)
-	if err := writeRepositorySetFile(filepath.Join("wire", "inject_repositories_app.go"), map[string]string{
-		"github.com/goforj/wire":              "",
-		"example.com/testapp/internal/models": "",
-	}, []string{"models.NewWidgetRepo"}, true); err != nil {
-		t.Fatalf("write repository set: %v", err)
-	}
+	makertest.WriteFile(t, filepath.Join("wire", "inject_repositories_app.go"), `package wire
+import ("github.com/goforj/wire";"example.com/testapp/internal/models")
+var repositorySet = wire.NewSet(models.NewWidgetRepo)
+`)
 
 	cmd := &ModelCmd{Table: "widgets", Output: "./internal/models", Remove: true}
 	if err := cmd.remove(); err != nil {
@@ -145,20 +143,16 @@ func TestModelCmdUsesActiveAppForRepositoryWiring(t *testing.T) {
 	t.Setenv("FORJ_APP", "reporting")
 
 	makertest.WriteFile(t, "go.mod", "module example.com/testapp\n\ngo 1.24\n")
-	if err := writeRepositorySetFile(filepath.Join("app", "wire", "inject_repositories_app.go"), map[string]string{
-		"github.com/goforj/wire": "",
-	}, nil, true); err != nil {
-		t.Fatalf("write default repository set: %v", err)
-	}
-	if err := writeRepositorySetFile(filepath.Join("app", "reporting", "wire", "inject_repositories_app.go"), map[string]string{
-		"github.com/goforj/wire": "",
-	}, nil, true); err != nil {
-		t.Fatalf("write target repository set: %v", err)
-	}
+	makertest.WriteFile(t, filepath.Join("app", "wire", "inject_repositories_app.go"), emptyRepositorySet)
+	makertest.WriteFile(t, filepath.Join("app", "reporting", "wire", "inject_repositories_app.go"), emptyRepositorySet)
 
 	cmd := &ModelCmd{Table: "widgets", Output: "./internal/models"}
-	if err := cmd.ensureRepositoryProvider("Widget"); err != nil {
+	var plan makerPlan
+	if err := cmd.planRepositoryProvider(&plan, "Widget"); err != nil {
 		t.Fatalf("ensure targeted repository provider: %v", err)
+	}
+	if err := plan.apply(); err != nil {
+		t.Fatal(err)
 	}
 
 	makertest.AssertContains(t, filepath.Join("app", "reporting", "wire", "inject_repositories_app.go"), []string{

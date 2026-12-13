@@ -29,7 +29,8 @@ type QueueCmd struct {
 	BackendName string `name:"name" help:"Backend queue name. Defaults to the queue resource name."`
 	EnvFile     string `name:"env-file" help:"Env file to update" default:".env"`
 	Remove      bool   `help:"Remove this queue's env keys instead of configuring them."`
-	DryRun      bool   `name:"dry-run" help:"Preview remove changes without writing files."`
+	DryRun      bool   `name:"dry-run" help:"Preview creation or removal without writing files."`
+	Diff        bool   `help:"Preview the proposed queue assignments without printing other env values."`
 }
 
 // NewQueueCmd creates the make:queue generator command.
@@ -52,8 +53,8 @@ func (*QueueCmd) Help() string {
 
 // Run configures the queue env keys.
 func (c *QueueCmd) Run() error {
-	if c.DryRun && !c.Remove {
-		return errCreateDryRun
+	if c.Diff && c.Remove {
+		return fmt.Errorf("--diff is only supported for creation")
 	}
 	if c.Remove {
 		return c.remove()
@@ -66,6 +67,35 @@ func (c *QueueCmd) Run() error {
 	}
 	if c.Workers > 0 {
 		input["workers"] = strconv.Itoa(c.Workers)
+	}
+	if c.DryRun || c.Diff {
+		values, err := maker.resolveValues(input)
+		if err != nil {
+			return err
+		}
+		changes, _, _, err := planEnvSection(maker.Env.File, maker.Env.Section, maker.Env.InsertAfter, maker.BuildWrites(values))
+		if err != nil {
+			return err
+		}
+		// Never print the surrounding environment or previous values, even for a diff.
+		console.Println(console.RenderSection("Preview · Queue · " + values["name"]))
+		console.Printf("  %s\n", maker.Env.File)
+		for _, change := range changes {
+			if change.Status == envChangeSkipped {
+				continue
+			}
+			marker := "+"
+			if change.Status == envChangeUpdated {
+				marker = "~"
+			}
+			value := ""
+			if c.Diff {
+				value = "=" + change.Value
+			}
+			console.Printf("  %s %s%s\n", marker, change.Key, value)
+		}
+		console.Println("\n  No files written")
+		return nil
 	}
 	result, err := maker.Run(input)
 	if err != nil {

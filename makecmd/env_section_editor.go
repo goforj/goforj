@@ -33,9 +33,21 @@ const (
 
 // ApplyEnvSectionWrites upserts env writes into a named section while preserving surrounding lines.
 func ApplyEnvSectionWrites(path, sectionHeader, insertAfter string, writes []EnvWrite) ([]EnvChange, error) {
+	changes, lines, trailing, err := planEnvSection(path, sectionHeader, insertAfter, writes)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeEnvFile(path, lines, trailing); err != nil {
+		return nil, err
+	}
+	return changes, nil
+}
+
+// planEnvSection keeps previews and writes on the same key resolution path.
+func planEnvSection(path, sectionHeader, insertAfter string, writes []EnvWrite) ([]EnvChange, []string, bool, error) {
 	content, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
-		return nil, fmt.Errorf("read %s: %w", path, err)
+		return nil, nil, false, fmt.Errorf("read %s: %w", path, err)
 	}
 
 	lines, trailingNewline := splitEnvContent(string(content), os.IsNotExist(err))
@@ -60,10 +72,7 @@ func ApplyEnvSectionWrites(path, sectionHeader, insertAfter string, writes []Env
 		changes = append(changes, change)
 	}
 
-	if err := writeEnvFile(path, lines, trailingNewline); err != nil {
-		return nil, err
-	}
-	return changes, nil
+	return changes, lines, trailingNewline, nil
 }
 
 // splitEnvContent splits env content into logical lines and tracks EOF newline behavior.

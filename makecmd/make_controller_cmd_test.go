@@ -8,18 +8,6 @@ import (
 	"goforj.dev/makecmd/internal/makertest"
 )
 
-func TestControllerCmdRejectsCreateDryRun(t *testing.T) {
-	root := t.TempDir()
-	t.Chdir(root)
-
-	cmd := &ControllerCmd{Name: "Invoices:Show", OutputDir: defaultControllerOutputDir, DryRun: true}
-	err := cmd.Run()
-	if err == nil || err.Error() != "--dry-run is only supported with --remove" {
-		t.Fatalf("Run() error = %v", err)
-	}
-	makertest.AssertMissing(t, filepath.Join("internal", "invoices", "show", "controller.go"))
-}
-
 func TestControllerCmdRemoveDeletesFileAndWiring(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -44,6 +32,7 @@ func ProvideAppRoutes(
 `)
 
 	create := &ControllerCmd{Name: "Billing:Reports", OutputDir: defaultControllerOutputDir}
+	checkPreview(t, create, &create.DryRun, &create.Diff)
 	if err := create.Run(); err != nil {
 		t.Fatalf("create controller: %v", err)
 	}
