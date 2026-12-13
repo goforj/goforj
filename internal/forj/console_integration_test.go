@@ -461,3 +461,28 @@ func TestRenderCountsPlain(t *testing.T) {
 		}
 	}
 }
+
+// TestRerenderOutput keeps setup instructions out of rerenders and the phase list behind explicit options.
+func TestRerenderOutput(t *testing.T) {
+	t.Setenv("FORJ_COMMAND_ORIGIN", "")
+	t.Setenv("FORJ_RENDER_TIMINGS", "")
+	t.Setenv("FORJ_RENDER_DEBUG_TIMINGS", "")
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	var out bytes.Buffer
+	marks := console.DefaultMarks().WithLabels()
+	console.SetDefault(console.New(console.Config{Marks: &marks, Stdout: &out, Color: console.ColorNever}))
+	renderer := ProjectRenderer{stats: &renderStats{created: []string{"a"}, skipped: []string{"b", "c"}}, lines: []string{"  Go Module Initialization"}}
+	for _, tc := range []struct{ verbose, timings bool }{{false, false}, {true, false}, {false, true}} {
+		out.Reset()
+		renderer.SetTimings(tc.timings)
+		renderer.printOverallSummary(tc.verbose)
+		want := "  Done  Project rendered   1 created, 2 skipped\n"
+		if tc.verbose || tc.timings {
+			want = "  Project rendering complete\n  Go Module Initialization\n" + want
+		}
+		if out.String() != want {
+			t.Fatalf("got %q, want %q", out.String(), want)
+		}
+	}
+}

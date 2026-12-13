@@ -1242,7 +1242,7 @@ func (m model) View() tea.View {
 					lipgloss.Left,
 					componentBody,
 					"",
-					errorStyle.Render("Error  "+m.errorMsg),
+					componentError(m.errorMsg, m.termWidth),
 				)
 			}
 			panels = append(panels, m.panelWithTitleWithPadding(fmt.Sprintf("Components · %d selected", count), lipgloss.JoinVertical(
@@ -1474,12 +1474,23 @@ func (m model) panelWithTitleWidth(title, content string, width int, active bool
 	return m.panelWithTitleWithPadding(title, content, width, active, 1, 1)
 }
 
-// panelWithTitleWithPadding reserves the border for the active choice and keeps past answers to one line.
-func (m model) panelWithTitleWithPadding(title, content string, termWidth int, active bool, leftPad, rightPad int) string {
+// componentError keeps wrapped lines one cell inside the component panel's unpadded left edge.
+func componentError(message string, termWidth int) string {
+	text := ansi.Wrap("Error  "+message, wizardPanelWidth(termWidth)-4, "")
+	return errorStyle.Render(" " + strings.ReplaceAll(text, "\n", "\n "))
+}
+
+// wizardPanelWidth accounts for the outer margins before adding panel borders.
+func wizardPanelWidth(termWidth int) int {
 	if termWidth <= 0 {
 		termWidth = wizardWidth
 	}
-	width := max(16, min(wizardWidth, termWidth)-2)
+	return max(16, min(wizardWidth, termWidth)-2)
+}
+
+// panelWithTitleWithPadding reserves the border for the active choice and keeps past answers to one line.
+func (m model) panelWithTitleWithPadding(title, content string, termWidth int, active bool, leftPad, rightPad int) string {
+	width := wizardPanelWidth(termWidth)
 	preview := strings.HasSuffix(title, "Preview")
 	if !active && !preview {
 		key := fmt.Sprintf("%-21s", title)

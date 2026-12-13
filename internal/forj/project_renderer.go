@@ -79,6 +79,7 @@ func (e *wireGenerateError) Unwrap() error {
 type ComponentRenderInput struct {
 	// progress lets the interactive wizard own the transient status and final report.
 	progress           func(string)
+	verbose            bool
 	components         project.Components
 	renderAll          bool
 	skipWire           bool
@@ -1255,9 +1256,8 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 	if installed {
 		p.lines = append(p.lines, "Frontend dependencies installed")
 	}
-	if input.progress == nil {
-		p.printRenderDetails()
-		p.printOverallSummary()
+	if input.progress == nil && p.inspection == nil {
+		p.printOverallSummary(input.verbose)
 	}
 
 	return nil
@@ -4514,18 +4514,20 @@ func (p *ProjectRenderer) printRenderDetails() {
 	}
 }
 
-// printOverallSummary keeps instructions out of development watcher output.
-func (p *ProjectRenderer) printOverallSummary() {
+// printOverallSummary keeps the step list opt-in when updating an existing Project.
+func (p *ProjectRenderer) printOverallSummary(verbose bool) {
+	if verbose || p.renderTimingEnabled() {
+		p.printRenderDetails()
+	}
 	total := p.stats.counts()
 	if runningInsideDevCommand() {
 		console.Successf("Render complete (created: %d, skipped: %d)", total.created, total.skipped)
 		return
 	}
-	console.Successf("Project render complete (created: %d, skipped: %d)", total.created, total.skipped)
-	p.printNextSteps()
+	console.Successf("Project rendered   %d created, %d skipped", total.created, total.skipped)
 }
 
-// printNextSteps keeps the same follow-up commands for creation and rerenders.
+// printNextSteps gives noninteractive creation the setup instructions shown by the wizard.
 func (p *ProjectRenderer) printNextSteps() {
 	if next := p.nextSteps(); len(next) > 0 {
 		console.Println()

@@ -381,7 +381,7 @@ func TestFrameworkUpgradeFlagsFailBeforeRender(t *testing.T) {
 	for _, command := range []RenderCmd{
 		{JSON: true}, {FromRenderer: "old"}, {TargetRenderer: "next"},
 		{Plan: true, Snapshot: true}, {Only: "auth", Plan: true}, {Only: "openapi", Plan: true},
-		{Plan: true, Timings: true}, {Plan: true, Components: []string{"auth"}},
+		{Plan: true, Timings: true}, {Plan: true, Verbose: true}, {Snapshot: true, Verbose: true}, {Plan: true, Components: []string{"auth"}},
 		{Snapshot: true, JSON: true}, {Snapshot: true, FromRenderer: "old"},
 		{Snapshot: true, TargetRenderer: "next"},
 	} {
