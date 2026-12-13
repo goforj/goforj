@@ -75,6 +75,10 @@ func TestDashboardSearch(t *testing.T) {
 {{- else }}
 	controller := NewController()
 {{- end }}
+	controller.posts = []post{
+		{Title: "First post", Body: "The river is mentioned only in the body."},
+		{Title: "A walk by the river"},
+	}
 	for _, tc := range []struct {
 		name, query, target, want string
 		htmx, history, fragment bool
@@ -171,17 +175,18 @@ func TestStarterUIUnauthenticatedPageRedirectsToLogin(t *testing.T) {
 	}
 }
 
-{{- if .ComponentLibrary }}
+// TestStarterUIUnauthenticatedHTMXPageRedirectsToLogin keeps partial requests behind the session check.
 func TestStarterUIUnauthenticatedHTMXPageRedirectsToLogin(t *testing.T) {
 	fixture := newStarterUITestAuthFixture(t)
 	controller := NewController(fixture.Service)
-	req := httptest.NewRequest(http.MethodGet, "/components/data", nil)
+	req := httptest.NewRequest(http.MethodGet, "/?q=river", nil)
 	req.Header.Set("HX-Request", "true")
+	req.Header.Set("HX-Target", "post-list")
 	rec := httptest.NewRecorder()
-	ctx := webtest.NewContext(req, rec, "/components/data", nil)
+	ctx := webtest.NewContext(req, rec, "/", nil)
 
-	if err := controller.Data(ctx); err != nil {
-		t.Fatalf("data page: %v", err)
+	if err := controller.Dashboard(ctx); err != nil {
+		t.Fatalf("dashboard: %v", err)
 	}
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want %d; body:\n%s", rec.Code, http.StatusNoContent, rec.Body.String())
@@ -190,7 +195,6 @@ func TestStarterUIUnauthenticatedHTMXPageRedirectsToLogin(t *testing.T) {
 		t.Fatalf("HX-Redirect = %q, want /login", redirect)
 	}
 }
-{{- end }}
 
 type starterUITestAuthFixture struct {
 	Service  *auth.Service

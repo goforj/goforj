@@ -1,12 +1,6 @@
 package starterui
 
-import (
-	"strings"
-{{- if and .Components.Auth .Components.HasDatabase }}
-
-	"{{.GoModuleName}}/internal/auth"
-{{- end }}
-)
+import "strings"
 
 // PageData is shared by starter UI pages.
 type PageData struct {
@@ -25,14 +19,21 @@ type post struct {
 	Body  string
 }
 
-// matchingPosts filters the same titles for full pages and partial updates.
-func matchingPosts(query string) []post {
-	posts := []post{
+// samplePosts supplies editable example data for the blog.
+func samplePosts() []post {
+	return []post{
 		{"First post", "Welcome to the blog."},
 		{"A walk by the river", "A morning on the trail before the city woke up."},
 		{"Notes from the garden", "The first tomatoes are ready to pick."},
 	}
+}
+
+// matchingPosts filters the same titles for full pages and partial updates.
+func matchingPosts(posts []post, query string) []post {
 	term := strings.ToLower(strings.TrimSpace(query))
+	if term == "" {
+		return posts
+	}
 	var matches []post
 	for _, item := range posts {
 		if strings.Contains(strings.ToLower(item.Title), term) {
@@ -55,6 +56,7 @@ type LoginPageData struct {
 	Error string
 }
 
+// activeClass highlights the selected settings page.
 func activeClass(active bool) string {
 	if active {
 		return "active"
@@ -62,6 +64,7 @@ func activeClass(active bool) string {
 	return ""
 }
 
+// fallbackUserData labels the account menu in a public App.
 func fallbackUserData() UserData {
 	return UserData{Name: "GoForj user", Email: "local app"}
 }
@@ -79,6 +82,7 @@ func userInitials(name string) string {
 	return "GF"
 }
 
+{{- if .ComponentLibrary }}
 // statusVariant keeps status semantics independent from Basecoat's canonical badge class.
 func statusVariant(status string) string {
 	switch status {
@@ -91,29 +95,13 @@ func statusVariant(status string) string {
 	}
 }
 
+// statusKey normalizes the filter value for the table.
 func statusKey(status string) string {
 	return strings.ToLower(status)
 }
 
+// componentsActive expands the component group for its child pages.
 func componentsActive(title string) bool {
-	return len(title) >= len("Components") && title[:len("Components")] == "Components"
-}
-
-{{- if and .Components.Auth .Components.HasDatabase }}
-// UserFromAuth converts an auth user into display data.
-func UserFromAuth(user *auth.User) UserData {
-	if user == nil {
-		return UserData{Name: "Signed out", Email: "No active session"}
-	}
-	name := user.DisplayName
-	if name == "" {
-		name = user.Username
-	}
-	return UserData{Name: name, Email: user.Email}
-}
-{{- else }}
-// UserFromAuth returns placeholder display data when auth is not enabled.
-func UserFromAuth() UserData {
-	return UserData{Name: "GoForj user", Email: "local app"}
+	return strings.HasPrefix(title, "Components")
 }
 {{- end }}

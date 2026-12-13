@@ -159,14 +159,14 @@ templ appCommandMenu() {
 		<div class="command">
 			<header>
 				@iconSearch()
-				<input data-gf-autofocus type="text" placeholder="Type a command or search..." autocomplete="off" autocorrect="off" spellcheck="false" aria-autocomplete="list" role="combobox" aria-expanded="true" aria-controls="gf-command-menu-list"/>
+				<input data-gf-autofocus aria-label="Search commands" type="text" placeholder="Type a command or search..." autocomplete="off" autocorrect="off" spellcheck="false" aria-autocomplete="list" role="combobox" aria-expanded="true" aria-controls="gf-command-menu-list"/>
 			</header>
 			<div id="gf-command-menu-list" role="menu" aria-orientation="vertical" data-empty="No results found." class="scrollbar">
 				<div role="group" aria-labelledby="gf-command-navigation">
 					<span role="heading" id="gf-command-navigation">Navigation</span>
-					<a role="menuitem" href="/">@iconDashboard()<span>Dashboard</span><kbd class="ml-auto text-muted-foreground bg-transparent tracking-widest">G D</kbd></a>
+					<a role="menuitem" href="/">@iconDashboard()<span>Dashboard</span></a>
 {{- if .ComponentLibrary }}
-					<a role="menuitem" href="/components/overview">@iconBlocks()<span>Components overview</span><kbd class="ml-auto text-muted-foreground bg-transparent tracking-widest">G C</kbd></a>
+					<a role="menuitem" href="/components/overview">@iconBlocks()<span>Components overview</span></a>
 					<a role="menuitem" href="/components/forms">@iconWorkflow()<span>Components forms</span></a>
 					<a role="menuitem" href="/components/navigation">@iconLayoutTemplate()<span>Components navigation</span></a>
 					<a role="menuitem" href="/components/overlays">@iconMousePointerClick()<span>Components overlays</span></a>
@@ -180,8 +180,8 @@ templ appCommandMenu() {
 					<a role="menuitem" href="/settings/password">@iconShieldCheck()<span>Password settings</span></a>
 					<a role="menuitem" href="/settings/appearance">@iconMonitor()<span>Appearance settings</span></a>
 				</div>
-				<hr role="separator"/>
 {{- if and .Components.Auth .Components.HasDatabase }}
+				<hr role="separator"/>
 				<div role="group" aria-labelledby="gf-command-actions">
 					<span role="heading" id="gf-command-actions">Actions</span>
 					<form method="post" action="/logout"><button role="menuitem" type="submit">@iconLogOut()<span>Log out</span></button></form>

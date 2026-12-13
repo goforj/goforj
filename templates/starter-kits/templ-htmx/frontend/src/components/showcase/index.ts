@@ -6,6 +6,7 @@ export const showcaseControllers = {
   contextMenu: contextMenuController,
   menu: menuController,
   otp: otpController,
+  postSearch: postSearchController,
   resize: resizeController,
   table: tableController,
 }
@@ -29,6 +30,15 @@ function hideContextMenus() {
   document.querySelectorAll<HTMLElement>("[data-gf-context-menu]:not([hidden])").forEach(menu => {
     menu.hidden = true
   })
+}
+
+function postSearchController(form: HTMLElement) {
+  const message = form.querySelector<HTMLElement>('[role="alert"]')
+  if (!message) return
+  form.addEventListener("htmx:beforeRequest", () => { message.hidden = true })
+  for (const event of ["htmx:responseError", "htmx:sendError", "htmx:timeout"]) {
+    form.addEventListener(event, () => { message.hidden = false })
+  }
 }
 
 function billingControlsController(root: HTMLElement) {

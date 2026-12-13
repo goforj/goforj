@@ -194,7 +194,7 @@ function setupDocumentActions() {
   document.addEventListener("keydown", (event) => {
     const commandShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k"
     const sidebarShortcut = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "b"
-    if (!commandShortcut && !sidebarShortcut) {
+    if ((!commandShortcut && !sidebarShortcut) || !document.getElementById("app-sidebar")) {
       return
     }
     event.preventDefault()
@@ -234,6 +234,11 @@ function openDialog(id?: string) {
     return
   }
   if (!dialog.open) {
+    const search = dialog.querySelector<HTMLInputElement>(".command input")
+    if (search?.value) {
+      search.value = ""
+      search.dispatchEvent(new Event("input", { bubbles: true }))
+    }
     dialog.showModal()
   }
   const autofocus = dialog.querySelector<HTMLElement>("[data-gf-autofocus], input, button, a")
@@ -294,7 +299,7 @@ document.addEventListener("DOMContentLoaded", () => {
 document.body.addEventListener("htmx:afterSwap", (event) => {
   if (event.target instanceof HTMLElement) {
     boot(event.target)
-    restoreSidebar()
+    if (event.target === document.body) restoreSidebar()
   }
 })
 document.body.addEventListener("htmx:historyRestore", () => {
