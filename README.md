@@ -35,21 +35,13 @@ forj new
 
 Follow the [Quickstart](https://goforj.dev/getting-started/quickstart) to choose components, start the app, make a request, and run its tests.
 
-## Find commands
-
-Run `forj --help` in a Project to see its registered App commands. Use `forj help build` for one command or `forj admin --help` for an App named `admin`.
-
-To complete App names, commands, and flags with Tab, run the line for your shell. Add it to your shell startup file to keep completion enabled.
+## CLI help
 
 ```sh
-# Bash (~/.bashrc)
-source /dev/stdin <<< "$(forj completion bash)"
-
-# Zsh (~/.zshrc, after compinit)
-source <(forj completion zsh)
+forj --help           # List available commands
+forj help build       # Show build options
+forj help completion  # Set up tab completion for Bash or Zsh
 ```
-
-Completion reads command registrations from source without building or starting the App. Commands that compute their names at runtime may only appear in `go run ./cmd/app --help`.
 
 ## Explore
 
