@@ -250,7 +250,7 @@ func (s *Server) Log(r web.Context, v middleware.RequestLoggerValues) error {
 		s.metrics.RecordHTTPRequest(r, v.Status, v.Latency)
 	}
 {{- end }}
-	if !s.httpAccessLogs {
+	if !s.httpAccessLogs || lighthouseAgentRejection(r, v.Status) {
 		return nil
 	}
 	// Devwatch source is an internal producer websocket and can reconnect frequently.
@@ -338,8 +338,13 @@ func (s *Server) logHTTPErrorResponses() web.Middleware {
 	}
 }
 
+// lighthouseAgentRejection leaves genuine App errors and unhandled 401s visible.
+func lighthouseAgentRejection(r web.Context, status int) bool {
+	return status == http.StatusUnauthorized && r.Get("goforj.lighthouse.agentAuthRejected") == true
+}
+
 func (s *Server) recordHTTPErrorResponse(r web.Context, status int, body []byte) {
-	if status < 400 {
+	if status < 400 || lighthouseAgentRejection(r, status) {
 		return
 	}
 

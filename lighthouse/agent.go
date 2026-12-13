@@ -38,6 +38,7 @@ type AgentConfig struct {
 // Agent represents a control-plane client embedded in a binary.
 type Agent struct {
 	config              AgentConfig
+	authLogger          authWarningLogger
 	commands            map[string]CommandHandler
 	connMu              sync.RWMutex
 	conn                *wsConn
@@ -96,7 +97,7 @@ func (a *Agent) Start(ctx context.Context) error {
 		header.Set("X-Forj-App", app)
 	}
 	header.Set("X-Forj-Agent-Pid", fmt.Sprintf("%d", os.Getpid()))
-	authWarned := false
+	var auth authFailures
 	lastDialWarnAt := time.Time{}
 	dialFailureStreak := 0
 
@@ -110,22 +111,11 @@ func (a *Agent) Start(ctx context.Context) error {
 		conn, resp, err := websocket.DefaultDialer.DialContext(ctx, a.config.URL, header)
 		if err != nil {
 			dialFailureStreak++
-			wait := 2 * time.Second
-			if resp != nil && resp.StatusCode == http.StatusUnauthorized {
-				wait = 15 * time.Second
-				if !authWarned {
-					fmt.Printf(
-						"lighthouse agent auth rejected (401): source=%s url=%s; verify LIGHTHOUSE_SECRET matches server\n",
-						a.config.Source,
-						a.config.URL,
-					)
-					authWarned = true
-				}
-			}
 			status := 0
 			if resp != nil {
 				status = resp.StatusCode
 			}
+			wait := auth.retryDelay(status, time.Now(), a.authLogger)
 			if status == 0 && dialFailureStreak == 1 && isBootConnectionRefused(err) {
 				select {
 				case <-ctx.Done():
@@ -134,7 +124,7 @@ func (a *Agent) Start(ctx context.Context) error {
 					continue
 				}
 			}
-			if time.Since(lastDialWarnAt) > 15*time.Second {
+			if status != http.StatusUnauthorized && time.Since(lastDialWarnAt) > 15*time.Second {
 				lastDialWarnAt = time.Now()
 				switch status {
 				case http.StatusOK:
@@ -149,8 +139,6 @@ func (a *Agent) Start(ctx context.Context) error {
 						a.config.Source,
 						a.config.URL,
 					)
-				case http.StatusUnauthorized:
-					// handled above with dedicated auth guidance
 				default:
 					if status > 0 {
 						fmt.Printf(
@@ -178,7 +166,7 @@ func (a *Agent) Start(ctx context.Context) error {
 				continue
 			}
 		}
-		authWarned = false
+		auth = authFailures{}
 		dialFailureStreak = 0
 
 		if err := a.runSession(ctx, conn); err != nil {

@@ -79,6 +79,7 @@ func (r *processAgent) Start(ctx context.Context, logs LogSource) {
 		return
 	}
 	agent := r.agent
+	agent.authLogger, _ = logs.(authWarningLogger)
 	logs.AddLighthouseSink(NewLogSink(agent))
 	r.startInspects(ctx, agent)
 	agent.RegisterCapability("inspects")

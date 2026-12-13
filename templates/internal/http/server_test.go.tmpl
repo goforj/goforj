@@ -48,6 +48,38 @@ func TestLogSuppressesAuthenticatedDevReadinessProbe(t *testing.T) {
 	assert.False(t, isGoForjDevReadinessProbe(ctx))
 }
 
+// TestLighthouseAgentLogOwnership keeps only handled 401 responses out of both request logs.
+func TestLighthouseAgentLogOwnership(t *testing.T) {
+	t.Setenv("APP_LOG_DEDUPE_ENABLED", "false")
+	appLogger := logger.NewAppLogger()
+	var entries []logger.LogEntry
+	appLogger.AddSink(func(entry logger.LogEntry) { entries = append(entries, entry) })
+	s := &Server{logger: appLogger.WithComponent("HTTP"), httpAccessLogs: true}
+	const route = "/lighthouse/ws/agent"
+	r := webtest.NewContext(nil, nil, route, nil)
+	values := middleware.RequestLoggerValues{Method: http.MethodGet, URI: route, Status: http.StatusUnauthorized}
+	assert.NoError(t, s.Log(r, values))
+	s.recordHTTPErrorResponse(r, values.Status, nil)
+	assert.Len(t, entries, 2)
+
+	r.Set("goforj.lighthouse.agentAuthRejected", true)
+	entries = nil
+	assert.NoError(t, s.Log(r, values))
+	s.recordHTTPErrorResponse(r, values.Status, nil)
+	assert.Empty(t, entries)
+
+	s.logger.LighthouseAuthWarning()
+	appLogger.WithComponent("Jobs").LighthouseAuthWarning()
+	assert.Len(t, entries, 1)
+	if len(entries) == 1 {
+		assert.Contains(t, entries[0].Message, "LIGHTHOUSE_SECRET")
+	}
+	values.Status = http.StatusInternalServerError
+	assert.NoError(t, s.Log(r, values))
+	s.recordHTTPErrorResponse(r, values.Status, nil)
+	assert.Len(t, entries, 3)
+}
+
 // TestSuppressRoutineSPAAccessLog verifies only successful registered SPA routes are quiet by default.
 func TestSuppressRoutineSPAAccessLog(t *testing.T) {
 	spas := []Spa{

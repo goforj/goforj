@@ -153,10 +153,21 @@ func Attach(router web.Router, hub *Hub, config ServerConfig) {
 		})
 	}
 
+	var agentLog agentAuthLog
 	authMiddleware := func(next web.Handler) web.Handler {
 		return func(r web.Context) error {
-			if !authorizeWebRequest(r, config.Secret) {
+			authorized := authorizeWebRequest(r, config.Secret)
+			if r.Path() == lighthouseRouteBase+"/ws/agent" {
+				if !authorized {
+					r.Set("goforj.lighthouse.agentAuthRejected", true)
+				}
+				if agentLog.observe(agentAuthKey(r), authorized, time.Now()) {
+					warnAgentAuth(r.Get("goforj.lighthouse.authLogger"))
+				}
+			} else if !authorized {
 				logLighthouseWebAuthFailure(r)
+			}
+			if !authorized {
 				return r.NoContent(http.StatusUnauthorized)
 			}
 			return next(r)
