@@ -257,7 +257,12 @@ func (c *DevCmd) Run() (resultErr error) {
 	}
 	initial := &devInitialLaunch{}
 	defer initial.cleanup()
+	defer initial.services.stop()
 	if err := runDevInitialLifecycle(runCtx, config, os.Stdout, os.Stderr, initial, progress); err != nil {
+		if runCtx.Err() != nil && initial.services.cancel != nil {
+			initial.services.stop()
+			return runDevDownTasks(devExitTasks(config))
+		}
 		return err
 	}
 	outputSession = buildDevOutputSession(config, requestRestart, requestRender, requestCommand)
@@ -287,6 +292,7 @@ func (c *DevCmd) Run() (resultErr error) {
 
 	if err := c.runWatchersLoop(session); err != nil {
 		if errors.Is(err, errDevInterrupted) {
+			initial.services.stop()
 			cleanupDevTerminal()
 			if err := runDevDownTasks(devExitTasks(config)); err != nil {
 				console.Errorf("Development shutdown failed: %v", err)
@@ -341,7 +347,7 @@ func runDevInitialLifecycle(ctx context.Context, config *project.Config, outWrit
 	plan := planDevInitialTasks(config)
 	if plan.fastPath {
 		preparation := newDevDatabasePreparation(ctx, config)
-		built, err := prepareDevStartup(preparation, plan.preBuild, outWriter, errWriter, progress)
+		built, err := prepareDevStartup(preparation, plan.preBuild, outWriter, errWriter, progress, &initial.services)
 		if err != nil {
 			return err
 		}
@@ -1458,6 +1464,10 @@ func (c *DevCmd) runWatchersLoop(session *devWatchSession) error {
 	setupContext, cancelSetup := devWatchStopContext(session.stopCh)
 	defer cancelSetup()
 
+	var optionalFailures <-chan error
+	if session.initial != nil {
+		optionalFailures = session.initial.services.failures
+	}
 	var activeTransaction *activeDevLifecycleTransaction
 watcherLoop:
 	for {
@@ -1550,6 +1560,8 @@ watcherLoop:
 
 		for {
 			select {
+			case err := <-optionalFailures:
+				fmt.Fprintf(session.errWriter, "Optional services failed to start. %v\n", err)
 			case <-session.stopCh:
 				setDevTransition(session.outWriter, "dev:shutdown", "Shutting down")
 				_, _ = fmt.Fprintln(session.outWriter, buildDevWatcherStopSeparatorLine())

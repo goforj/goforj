@@ -142,9 +142,11 @@ func runDevComposeAndInstall(ctx context.Context, compose, install project.DevTa
 
 // devStarterBuild shares Compose startup with either a fresh bundle or a cached Go build.
 type devStarterBuild struct {
-	job   devBuildJob
-	asset appassets.Asset
-	phase string
+	job        devBuildJob
+	asset      appassets.Asset
+	phase      string
+	services   *devOptionalServices
+	components project.Components
 }
 
 // starterBuildJob lets the managed build refresh stale frontend assets alongside Compose.
@@ -188,14 +190,20 @@ func starterBuildJob(config *project.Config, tasks []project.DevTask) (devStarte
 }
 
 // prepareDevStartup keeps ordered setup as the fallback when a starter changes during Compose.
-func prepareDevStartup(preparation *devDatabasePreparation, tasks []project.DevTask, out, errOut io.Writer, progress *devStartupProgress) (bool, error) {
+func prepareDevStartup(preparation *devDatabasePreparation, tasks []project.DevTask, out, errOut io.Writer, progress *devStartupProgress, services *devOptionalServices) (bool, error) {
 	if plan, ok := starterBuildJob(preparation.config, tasks); ok {
+		plan.services, plan.components = services, preparation.config.Render.Components
 		built, err := runStarterBuild(preparation.ctx, plan, tasks, out, errOut, progress)
 		if err != nil || built {
 			return built, err
 		}
 		// Compose already completed. Only the generated npm task remains.
 		tasks = tasks[1:]
+	} else if len(tasks) == 1 && isGeneratedDockerComposeUpTask(tasks[0]) {
+		if err := services.run(preparation.ctx, preparation.config.Render.Components, tasks, progress); err != nil {
+			return false, err
+		}
+		tasks = nil
 	}
 	return false, prepareDevAssets(preparation, tasks, out, errOut, progress)
 }
@@ -213,7 +221,7 @@ func runStarterBuild(ctx context.Context, plan devStarterBuild, tasks []project.
 	done := make(chan devBuildResult, 1)
 	go func() { done <- runDevBuildJobBufferedPhase(job, plan.phase, false) }()
 	// The final npm task is either cached or owned by the managed build. Only the optional Compose task remains.
-	composeErr := runDevTasks(tasks[:len(tasks)-1], progress)
+	composeErr := plan.services.run(ctx, plan.components, tasks[:len(tasks)-1], progress)
 	var result devBuildResult
 	wait := func() error { result = <-done; return nil }
 	if composeErr == nil && usesDevBootstrapConsole(out, errOut) {
