@@ -147,7 +147,7 @@ type devStarterBuild struct {
 	phase string
 }
 
-// starterBuildJob keeps custom hooks and stale frontend installations on the ordered path.
+// starterBuildJob lets the managed build refresh stale frontend assets alongside Compose.
 func starterBuildJob(config *project.Config, tasks []project.DevTask) (devStarterBuild, bool) {
 	if len(config.Dev.Apps) != 1 {
 		return devStarterBuild{}, false
@@ -169,7 +169,22 @@ func starterBuildJob(config *project.Config, tasks []project.DevTask) (devStarte
 		plan.phase = build.DevBuildPhaseStarter
 		return plan, true
 	}
-	return plan, len(tasks) == 2 && currentDevFrontend(asset)
+	if len(tasks) != 2 {
+		return devStarterBuild{}, false
+	}
+	// Untracked inputs such as linked packages still need ordered setup.
+	plan.asset.DevKey = appassets.DevKey(".", asset.Root)
+	if plan.asset.DevKey == "" {
+		return devStarterBuild{}, false
+	}
+	current, err := appassets.Current(".", plan.asset)
+	if err != nil {
+		return devStarterBuild{}, false
+	}
+	if !current {
+		plan.phase = build.DevBuildPhaseStarter
+	}
+	return plan, true
 }
 
 // prepareDevStartup keeps ordered setup as the fallback when a starter changes during Compose.
@@ -220,7 +235,7 @@ func runStarterBuild(ctx context.Context, plan devStarterBuild, tasks []project.
 		return false, fmt.Errorf("initial forj build failed: %w", result.err)
 	}
 	// Recheck inputs after slow image pulls before allowing the cached App to run.
-	if plan.phase == "" && !currentDevFrontend(plan.asset) {
+	if plan.asset.DevKey != "" && !currentDevFrontend(plan.asset) {
 		clearDevBuildReadyStamps([]devBuildJob{job})
 		return false, nil
 	}
