@@ -1,9 +1,19 @@
 package starterui
 
+{{- if .ComponentLibrary }}
+
+import (
+	"strconv"
+	"strings"
+)
+{{- end }}
+
+const appName = {{ printf "%q" .ProjectName }}
+
 templ baseHead(title string) {
 	<meta charset="UTF-8"/>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-	<title>{ title } - GoForj</title>
+	<title>{ title } · { appName }</title>
 	<link rel="icon" href="/goforj-tile-light.svg" type="image/svg+xml" data-theme-icon/>
 	<link rel="apple-touch-icon" href="/goforj-touch-icon.png" sizes="180x180"/>
 	<script>
@@ -66,15 +76,15 @@ templ appSidebar(data PageData) {
 	</aside>
 }
 templ appTeamSwitcher() {
-	<a class="team-switcher" href="/" hx-boost="true" hx-target="body" hx-swap="innerHTML show:none">
+	<a class="team-switcher" aria-label={ appName } href="/" hx-boost="true" hx-target="body" hx-swap="innerHTML show:window:top">
 		<span class="team-switcher-mark">
 			@themeLogo()
 		</span>
-		<span class="team-switcher-label">GoForj Starter Kit</span>
+		<span class="team-switcher-label">{ appName }</span>
 	</a>
 }
 templ appSidebarNavigation(data PageData) {
-	<div role="group" aria-labelledby="platform-sidebar-group" hx-boost="true" hx-target="body" hx-swap="innerHTML show:none">
+	<div role="group" aria-labelledby="platform-sidebar-group" hx-boost="true" hx-target="body" hx-swap="innerHTML show:window:top">
 		<h3 id="platform-sidebar-group">Platform</h3>
 		<ul>
 			<li>
@@ -85,51 +95,50 @@ templ appSidebarNavigation(data PageData) {
 				}
 			</li>
 {{- if .ComponentLibrary }}
-			<li>
+			<li class="component-group">
 				if data.Title == "Components Overview" {
 					<a href="/components/overview" aria-current="page">@iconBlocks()<span>Components</span></a>
 				} else {
 					<a href="/components/overview">@iconBlocks()<span>Components</span></a>
 				}
-				if componentsActive(data.Title) {
-					<ul>
-						<li>
-							if data.Title == "Components Overview" {
-								<a href="/components/overview" aria-current="page">Overview</a>
-							} else {
-								<a href="/components/overview">Overview</a>
-							}
-						</li>
-						<li>
-							if data.Title == "Components Forms" {
-								<a href="/components/forms" aria-current="page">Forms</a>
-							} else {
-								<a href="/components/forms">Forms</a>
-							}
-						</li>
-						<li>
-							if data.Title == "Components Navigation" {
-								<a href="/components/navigation" aria-current="page">Navigation</a>
-							} else {
-								<a href="/components/navigation">Navigation</a>
-							}
-						</li>
-						<li>
-							if data.Title == "Components Overlays" {
-								<a href="/components/overlays" aria-current="page">Overlays</a>
-							} else {
-								<a href="/components/overlays">Overlays</a>
-							}
-						</li>
-						<li>
-							if data.Title == "Components Data" {
-								<a href="/components/data" aria-current="page">Data</a>
-							} else {
-								<a href="/components/data">Data</a>
-							}
-						</li>
-					</ul>
-				}
+				<button type="button" aria-label="Toggle components" aria-expanded={ strconv.FormatBool(componentsActive(data.Title)) } aria-controls="component-links">@iconChevronRight()</button>
+				<ul id="component-links">
+					<li>
+						if data.Title == "Components Overview" {
+							<a href="/components/overview" aria-current="page">Overview</a>
+						} else {
+							<a href="/components/overview">Overview</a>
+						}
+					</li>
+					<li>
+						if data.Title == "Components Forms" {
+							<a href="/components/forms" aria-current="page">Forms</a>
+						} else {
+							<a href="/components/forms">Forms</a>
+						}
+					</li>
+					<li>
+						if data.Title == "Components Navigation" {
+							<a href="/components/navigation" aria-current="page">Navigation</a>
+						} else {
+							<a href="/components/navigation">Navigation</a>
+						}
+					</li>
+					<li>
+						if data.Title == "Components Overlays" {
+							<a href="/components/overlays" aria-current="page">Overlays</a>
+						} else {
+							<a href="/components/overlays">Overlays</a>
+						}
+					</li>
+					<li>
+						if data.Title == "Components Data" {
+							<a href="/components/data" aria-current="page">Data</a>
+						} else {
+							<a href="/components/data">Data</a>
+						}
+					</li>
+				</ul>
 			</li>
 {{- end }}
 		</ul>
@@ -221,13 +230,21 @@ templ appUserMenu(user UserData) {
 	</div>
 }
 templ appHeader(data PageData) {
-		<header class="gf-header">
-			<button class="sidebar-trigger" type="button" aria-label="Toggle sidebar" data-gf-sidebar-toggle>@iconPanelLeft()</button>
+	<header class="gf-header">
+		<button class="sidebar-trigger" type="button" aria-label="Toggle sidebar" data-gf-sidebar-toggle>@iconPanelLeft()</button>
 		<span class="separator-vertical" aria-hidden="true"></span>
 		<nav class="breadcrumb-list" aria-label="Breadcrumb">
-			<span>Application</span>
-			@iconChevronRight()
+{{- if .ComponentLibrary }}
+			if componentsActive(data.Title) {
+				<a href="/components/overview">Components</a>
+				@iconChevronRight()
+				<span class="breadcrumb-page">{ strings.TrimPrefix(data.Title, "Components ") }</span>
+			} else {
+				<span class="breadcrumb-page">{ data.Title }</span>
+			}
+{{- else }}
 			<span class="breadcrumb-page">{ data.Title }</span>
+{{- end }}
 		</nav>
 	</header>
 }
@@ -251,7 +268,7 @@ templ componentIcon(title string) {
 // themeLogo keeps the starter branding in sync with the active app theme.
 templ themeLogo() {
 	<span class="theme-logo">
-		<img class="theme-logo-light" src="/goforj-tile-light.svg" alt="GoForj Starter Kit"/>
-		<img class="theme-logo-dark" src="/goforj-tile-dark.svg" alt="GoForj Starter Kit"/>
+		<img class="theme-logo-light" src="/goforj-tile-light.svg" alt={ appName }/>
+		<img class="theme-logo-dark" src="/goforj-tile-dark.svg" alt={ appName }/>
 	</span>
 }

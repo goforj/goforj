@@ -139,13 +139,13 @@ templ NavigationPage(data PageData) {
 						<div role="tabpanel" id="starter-navigation-tabs-panel-3" aria-labelledby="starter-navigation-tabs-tab-3" tabindex="-1" aria-selected="false" hidden><div class="demo-card"><strong>Settings</strong><p>Navigation preferences and shell density controls belong here.</p></div></div>
 					</div>
 					<nav role="navigation" aria-label="pagination" class="mx-auto flex w-full justify-center">
-						<ul class="flex flex-row items-center gap-1">
-							<li><a href="#" class="btn" data-variant="ghost">@iconArrowLeft()<span>Previous</span></a></li>
+						<ul class="flex flex-wrap justify-center items-center gap-1">
+							<li><a href="#" class="btn" data-variant="ghost">@iconArrowLeft()<span class="sr-only sm:not-sr-only">Previous</span></a></li>
 							<li><a href="#" class="btn" data-size="icon" data-variant="ghost">1</a></li>
 							<li><a href="#" class="btn" data-size="icon" data-variant="outline">2</a></li>
 							<li><a href="#" class="btn" data-size="icon" data-variant="ghost">3</a></li>
 							<li><div class="size-9 flex items-center justify-center">...</div></li>
-							<li><a href="#" class="btn" data-variant="ghost"><span>Next</span>@iconArrowRight()</a></li>
+							<li><a href="#" class="btn" data-variant="ghost"><span class="sr-only sm:not-sr-only">Next</span>@iconArrowRight()</a></li>
 						</ul>
 					</nav>
 				</section>
