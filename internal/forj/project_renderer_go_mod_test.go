@@ -173,12 +173,12 @@ func TestRendererPinsPublishedFramework(t *testing.T) {
 	version.Dirty = false
 	t.Cleanup(func() { version.Version, version.Dirty = previous, dirty })
 	for _, tc := range []struct{ name, cli, existing, want string }{
-		{"release", "v0.48.0", "", "v0.48.0"},
-		{"prerelease", "v0.48.0-rc.1", "", "v0.48.0-rc.1"},
+		{"release", "v0.53.0", "", "v0.53.0"},
+		{"prerelease", "v0.53.0-rc.1", "", "v0.53.0-rc.1"},
 		{"older commit", "v0.45.6-0.20261208000000-abcdefabcdef", "", coredeps.FrameworkModuleFallback},
 		{"older CLI and Project", "v0.45.5", "v0.45.4", coredeps.FrameworkModuleFallback},
-		{"upgrade", "v0.48.0", "v0.45.5", "v0.48.0"},
-		{"retain newer", "v0.48.0", "v0.49.0", "v0.49.0"},
+		{"upgrade", "v0.53.0", "v0.45.5", "v0.53.0"},
+		{"retain newer", "v0.53.0", "v0.54.0", "v0.54.0"},
 		{"development", "(devel)", "", coredeps.FrameworkModuleFallback},
 		{"dirty checkout", "v0.45.5+dirty", "", coredeps.FrameworkModuleFallback},
 	} {

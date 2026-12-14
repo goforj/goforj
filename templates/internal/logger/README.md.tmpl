@@ -42,7 +42,7 @@ OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=http/protobuf
 
 `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` apply to both signals. Service name defaults to the Go module path and current App name. A generic OTLP endpoint is used for logs only after `OTEL_LOGS_EXPORTER=otlp` explicitly enables them. An existing trace-only generic endpoint never silently enables remote application log export. A log-specific endpoint implicitly enables the log signal unless `OTEL_LOGS_EXPORTER=none` is set.
 
-Supported protocols are HTTP/protobuf and gRPC. For HTTP, the generic endpoint is a base URL with `/v1/logs` appended; the log-specific endpoint is the complete URL. Endpoints must be absolute HTTP or HTTPS URLs. Signal-specific protocol and header settings override their generic counterparts through the OTel exporter.
+The App uses HTTP/protobuf by default. For gRPC, build with `GOFLAGS=-tags=otlpgrpc forj build` and set `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL=grpc`. Use the same `GOFLAGS` setting with `forj dev`. For HTTP, the generic endpoint is a base URL with `/v1/logs` appended; the log-specific endpoint is the complete URL. Endpoints must be absolute HTTP or HTTPS URLs. Signal-specific protocol and header settings override their generic counterparts in `goforj.dev/otlp`.
 
 `OTEL_LOGS_EXPORTER=none` disables log export independently from `OTEL_TRACES_EXPORTER`. `OTEL_SDK_DISABLED=true` disables both SDK signals. Production and staging require explicit log export configuration.
 

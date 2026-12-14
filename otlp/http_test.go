@@ -6,11 +6,13 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -279,7 +281,11 @@ func TestDeliveryFailures(t *testing.T) {
 	if _, _, err := tr.post(t.Context(), []byte{1}); err == nil {
 		t.Fatal("accepted oversized response")
 	}
-	srv.Close()
+	tr.client.CloseIdleConnections()
+	// A closed httptest listener can reuse a stale connection or an ephemeral port.
+	tr.client.Transport = &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+		return nil, syscall.ECONNREFUSED
+	}}
 	retry, _, err := tr.post(t.Context(), []byte{1})
 	if !retry || !IsUnavailable(err) || strings.Contains(err.Error(), "secret") {
 		t.Fatal("unsafe or unclassified network error")

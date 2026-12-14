@@ -4,29 +4,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
-	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
 	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/log/global"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/trace"
 	"goforj.dev/env/v3"
+	"goforj.dev/otlp"
 	"golang.org/x/net/http/httpguts"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 	"{{.GoModuleName}}/internal/runtime"
 )
 
@@ -85,21 +80,9 @@ func (l *AppLogger) ConfigureTelemetry(ctx context.Context) error {
 		return err
 	}
 	var exporter sdklog.Exporter
-	switch protocol {
-	case "http/protobuf":
-		options := []otlploghttp.Option{}
-		if localEndpoint != "" {
-			options = append(options, otlploghttp.WithEndpointURL(localEndpoint+"/v1/logs"))
-		}
-		exporter, err = otlploghttp.New(ctx, options...)
-	case "grpc":
-		options := []otlploggrpc.Option{}
-		if localEndpoint != "" {
-			options = append(options, otlploggrpc.WithEndpointURL(localEndpoint))
-		}
-		exporter, err = otlploggrpc.New(ctx, options...)
-	default:
-		return fmt.Errorf("unsupported OTLP log protocol: use http/protobuf or grpc")
+	exporter, err = otlp.NewLogExporter(ctx, otlp.WithFallbackEndpoint(localEndpoint))
+	if errors.Is(err, otlp.ErrGRPCDisabled) {
+		return err
 	}
 	if err != nil {
 		return logExportError{operation: "configuration", err: err}
@@ -391,7 +374,7 @@ func (d telemetryDiagnostics) Handle(err error) {
 	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
 		switch failure := cause.(type) {
 		case exportFailure:
-			if failure.AutomaticLocalExport() && time.Now().Before(d.graceUntil) && collectorStarting(cause) {
+			if failure.AutomaticLocalExport() && time.Now().Before(d.graceUntil) && otlp.IsUnavailable(cause) {
 				return
 			}
 			d.logger.Warn().Msg(cause.Error())
@@ -409,13 +392,6 @@ func (d telemetryDiagnostics) Handle(err error) {
 		}
 	}
 	d.logger.Warn().Msg(err.Error())
-}
-
-// collectorStarting recognizes transport failures while Docker publishes the local receiver.
-func collectorStarting(err error) bool {
-	var dns *net.DNSError
-	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) ||
-		errors.Is(err, io.EOF) || errors.As(err, &dns) || status.Code(err) == codes.Unavailable
 }
 
 // managedLogProcessor releases the owned batch worker even if provider shutdown skips processors after an expired deadline.

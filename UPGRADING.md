@@ -23,6 +23,16 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Building Apps that export telemetry over gRPC
+
+Generated Apps use `goforj.dev/otlp` for HTTP/protobuf traces and logs. Existing HTTP destinations need no configuration changes.
+
+If you set `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`, or `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` to `grpc`, include the `otlpgrpc` build tag when you adopt the updated telemetry files. Use `GOFLAGS=-tags=otlpgrpc forj build` or `go build -tags otlpgrpc ./cmd/app`. Include the tag in development and CI builds too. An HTTP-only binary rejects an explicit gRPC selection at startup.
+
+Run `go test -tags otlpgrpc ./internal/inspects ./internal/logger` to check both transports. Projects that keep their original exporter imports continue to compile the original exporters.
+
 ## v0.52.0
 
 New Projects record scaffold version `0.24.0` in `.goforj.yml`. Existing Projects keep their original creation stamp.

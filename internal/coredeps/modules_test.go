@@ -48,12 +48,8 @@ func TestSyncCoreLibrariesIncludesBaseModules(t *testing.T) {
 		"google.golang.org/grpc", "github.com/andybalholm/brotli",
 		"go.opentelemetry.io/otel/log",
 		"go.opentelemetry.io/otel/sdk/log",
-		"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp",
-		"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc",
 		"go.opentelemetry.io/otel",
 		"go.opentelemetry.io/otel/trace",
-		"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp",
-		"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
 		"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
 		"go.opentelemetry.io/otel/sdk",
 		"charm.land/bubbles/v2",
@@ -251,8 +247,6 @@ func TestUsesMinimumVersion(t *testing.T) {
 		"github.com/gorilla/websocket",
 		"google.golang.org/grpc", "github.com/andybalholm/brotli",
 		"go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace",
-		"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp",
-		"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
 		"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
 		"github.com/klauspost/compress", "github.com/labstack/echo/v5", "github.com/rabbitmq/amqp091-go", "golang.org/x/net", "golang.org/x/text", "golang.org/x/tools", "github.com/rclone/rclone", "go.opentelemetry.io/otel/sdk", "go.opentelemetry.io/otel/sdk/metric"} {
 		if !UsesMinimumVersion(module) {
@@ -292,7 +286,8 @@ func TestFrameworkModuleFollowsInstalledCLI(t *testing.T) {
 	}{
 		{"dev", false, FrameworkModuleFallback},
 		{"v0.45.5", false, FrameworkModuleFallback},
-		{"v0.47.2-integration", false, "v0.47.2-integration"},
+		{"v0.52.0", false, FrameworkModuleFallback},
+		{"v0.52.1-integration", false, "v0.52.1-integration"},
 		{"v1.0.0", false, "v1.0.0"},
 		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
 		{"v1.0.0", true, FrameworkModuleFallback},

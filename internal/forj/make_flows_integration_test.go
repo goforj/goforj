@@ -1043,17 +1043,22 @@ func TestNewAppRuntimeDependencies(t *testing.T) {
 	}
 	deps := "\n" + string(out)
 	for pkg, want := range map[string]bool{
-		"goforj.dev/makecmd":                     true,
-		"goforj.dev/scheduler/v2":                true,
-		"goforj.dev/sqlite/gorm":                 true,
-		"goforj.dev/templates":                   false,
-		"goforj.dev/cache/driver/rediscache":     true,
-		"goforj.dev/events/driver/redisevents":   true,
-		"goforj.dev/queue/driver/redisqueue":     true,
-		"goforj.dev/storage/driver/redisstorage": true,
-		"github.com/gomodule/redigo/redis":       true,
-		"github.com/hibiken/asynq":               false,
-		"github.com/redis/go-redis/v9":           false,
+		"goforj.dev/makecmd":                                true,
+		"goforj.dev/otlp":                                   true,
+		"google.golang.org/grpc":                            false,
+		"google.golang.org/protobuf/proto":                  false,
+		"go.opentelemetry.io/proto/otlp/collector/logs/v1":  false,
+		"go.opentelemetry.io/proto/otlp/collector/trace/v1": false,
+		"goforj.dev/scheduler/v2":                           true,
+		"goforj.dev/sqlite/gorm":                            true,
+		"goforj.dev/templates":                              false,
+		"goforj.dev/cache/driver/rediscache":                true,
+		"goforj.dev/events/driver/redisevents":              true,
+		"goforj.dev/queue/driver/redisqueue":                true,
+		"goforj.dev/storage/driver/redisstorage":            true,
+		"github.com/gomodule/redigo/redis":                  true,
+		"github.com/hibiken/asynq":                          false,
+		"github.com/redis/go-redis/v9":                      false,
 	} {
 		if strings.Contains(deps, "\n"+pkg+"\n") != want {
 			t.Errorf("expected dependency %s present = %t", pkg, want)

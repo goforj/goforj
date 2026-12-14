@@ -23,6 +23,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 	"go.opentelemetry.io/proto/otlp/collector/trace/v1"
+	"goforj.dev/otlp"
 	"google.golang.org/grpc"
 	"os"
 	"os/exec"
@@ -284,6 +285,16 @@ func TestTelemetrySDKDisabledDisablesBothViews(t *testing.T) {
 // TestTelemetryOTLPGRPCExportsWithoutLighthouse verifies the alternate standard transport flushes to a local receiver.
 func TestTelemetryOTLPGRPCExportsWithoutLighthouse(t *testing.T) {
 	clearTelemetryEnv(t)
+	if !otlp.GRPCEnabled {
+		t.Setenv("OTEL_TRACES_EXPORTER", "otlp")
+		t.Setenv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "grpc")
+		manager := NewManager()
+		defer manager.Shutdown(context.Background())
+		if err := manager.ConfigureTelemetry(context.Background()); !errors.Is(err, otlp.ErrGRPCDisabled) {
+			t.Fatalf("expected gRPC build guidance, got %v", err)
+		}
+		return
+	}
 	previous, propagator := otel.GetTracerProvider(), otel.GetTextMapPropagator()
 	t.Cleanup(func() { otel.SetTracerProvider(previous); otel.SetTextMapPropagator(propagator) })
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -1278,6 +1289,9 @@ func TestTelemetryHeaderPrivacySubprocess(t *testing.T) {
 // TestTelemetryValidHeaderGrammar preserves the SDK's case-sensitive ASCII token and path-unescaped value grammar.
 func TestTelemetryValidHeaderGrammar(t *testing.T) {
 	for _, protocol := range []string{"http/protobuf", "grpc"} {
+		if protocol == "grpc" && !otlp.GRPCEnabled {
+			continue
+		}
 		for _, key := range []string{"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS"} {
 			for _, header := range []string{
 				"Authorization=", "Authorization=a=b", "Authorization=a+b", "Authorization=a%2Bb%2Cc%25d",
@@ -1957,6 +1971,9 @@ func TestTelemetryNativeRootExceptionsSurviveFailure(t *testing.T) {
 
 // TestTelemetryGRPCEndpointIgnoresHTTPPaths follows the SDK 1.47 fix that treats gRPC targets as hosts rather than HTTP URLs.
 func TestTelemetryGRPCEndpointIgnoresHTTPPaths(t *testing.T) {
+	if !otlp.GRPCEnabled {
+		t.Skip("requires -tags otlpgrpc")
+	}
 	clearTelemetryEnv(t)
 	t.Setenv("OTEL_TRACES_EXPORTER", "otlp")
 	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "grpc")
@@ -2108,7 +2125,8 @@ func TestTelemetryExporterDiagnosticSubprocess(t *testing.T) {
 			t.Fatal("ForceFlush did not preserve a safe failure")
 		}
 		var safe *telemetryExportError
-		if !errors.As(err, &safe) || !strings.Contains(safe.Unwrap().Error(), "fake-review-header-token") {
+		var response *otlp.HTTPError
+		if !errors.As(err, &safe) || !errors.As(safe.Unwrap(), &response) || response.StatusCode != http.StatusUnauthorized || !strings.Contains(response.ResponseBody(), "fake-review-header-token") {
 			t.Fatal("typed cause was not retained for explicit inspection")
 		}
 		log.Printf("ForceFlush result: %v", err)
