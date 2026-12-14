@@ -26,7 +26,7 @@ require (
 	go.opentelemetry.io/otel/sdk/log v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.0
-	goforj.dev v0.52.1-0.20261214022747-1746cccee05b
+	goforj.dev v0.52.1-0.20261214025028-226b9e839b23
 	goforj.dev/cache v0.10.1
 	goforj.dev/cache/cachecore v0.10.1
 	goforj.dev/cache/driver/rediscache v0.10.1
@@ -152,6 +152,7 @@ require (
 	github.com/moby/sys/userns v0.1.0 // indirect
 	github.com/moby/term v0.5.2 // indirect
 	github.com/mschoch/smat v0.2.0 // indirect
+	github.com/muesli/cancelreader v0.2.2 // indirect
 	github.com/muesli/termenv v0.16.0 // indirect
 	github.com/ncruces/go-strftime v1.1.0 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect

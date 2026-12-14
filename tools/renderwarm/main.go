@@ -80,6 +80,7 @@ import (
 	_ "goforj.dev/storage"
 	_ "goforj.dev/storage/driver/redisstorage"
 	_ "goforj.dev/str/v3"
+	_ "goforj.dev/terminalinput"
 	_ "goforj.dev/testing/testhttp"
 	_ "goforj.dev/validation/input"
 	_ "goforj.dev/web"

@@ -10,10 +10,10 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// FrameworkModuleMinimum is the oldest release with the shared Console prompts for generated resource commands.
-const FrameworkModuleMinimum = "v0.52.1-0.20261214022747-1746cccee05b"
+// FrameworkModuleMinimum is the oldest release with context-aware Console prompts for generated Apps.
+const FrameworkModuleMinimum = "v0.52.1-0.20261214025028-226b9e839b23"
 
-// FrameworkModuleFallback pins development builds to the shared Console prompts for generated resource commands.
+// FrameworkModuleFallback pins development builds to context-aware Console prompts for generated Apps.
 const FrameworkModuleFallback = FrameworkModuleMinimum
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
