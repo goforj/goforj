@@ -48,6 +48,12 @@ Supported protocols are HTTP/protobuf and gRPC. For HTTP, the generic endpoint i
 
 Application log messages and fields are application-owned data. Remote log export can include their contents, including explicit error messages. Review what applications log before enabling a remote destination. Collector endpoint, header, and response values are excluded from automatic exporter failure messages.
 
+## Export diagnostics
+
+The generated executable installs a process-wide OpenTelemetry error handler before it constructs the App. This replaces any handler set during package initialization. If you embed the App with `InitializeApplication`, the host keeps its own handler.
+
+SDK warnings use the App's console or JSON format. The Telemetry logger writes them directly to stderr so an export failure cannot trigger another export.
+
 ## Delivery and limits
 
 Log records enter a bounded SDK batch queue; request logging never waits for collector delivery. Defaults are 2,048 queued records, batches of 256, a one-second export interval, and a five-second export timeout. A full queue drops its oldest records and the SDK reports the dropped count. Delivery is best effort during outages.

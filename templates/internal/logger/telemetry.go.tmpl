@@ -375,21 +375,38 @@ type telemetryDiagnostics struct {
 	graceUntil time.Time
 }
 
+// exportFailure marks the safe logging boundary shared by log and trace exporters.
+type exportFailure interface {
+	error
+	AutomaticLocalExport() bool
+}
+
 // Handle filters only automatic diagnostics. Flush and shutdown callers still receive errors.
 func (d telemetryDiagnostics) Handle(err error) {
 	if err == nil {
 		return
 	}
-	var failure interface {
-		error
-		AutomaticLocalExport() bool
-	}
-	if errors.As(err, &failure) {
-		if failure.AutomaticLocalExport() && time.Now().Before(d.graceUntil) && collectorStarting(failure) {
+	// Batch processors can join delivery failures with unrelated SDK warnings.
+	// Stop at the redaction boundary before unwrapping any transport details.
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		switch failure := cause.(type) {
+		case exportFailure:
+			if failure.AutomaticLocalExport() && time.Now().Before(d.graceUntil) && collectorStarting(cause) {
+				return
+			}
+			d.logger.Warn().Msg(cause.Error())
+			return
+		case interface{ Unwrap() []error }:
+			// Other SDK components may redact their causes in the outer message.
+			if _, ok := errors.AsType[exportFailure](cause); !ok {
+				d.logger.Warn().Msg(err.Error())
+				return
+			}
+			for _, child := range failure.Unwrap() {
+				d.Handle(child)
+			}
 			return
 		}
-		// An SDK wrapper may include transport details outside the redacted error.
-		err = failure
 	}
 	d.logger.Warn().Msg(err.Error())
 }

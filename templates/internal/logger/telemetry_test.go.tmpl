@@ -585,9 +585,12 @@ func TestTelemetryDiagnosticProcess(t *testing.T) {
 	if os.Getenv("GOFORJ_TEST_OTLP_DIAGNOSTICS") == "1" {
 		InstallTelemetryDiagnostics()
 		otel.Handle(nil)
-		otel.Handle(logExportError{operation: "export", automatic: true, err: syscall.ECONNREFUSED})
-		otel.Handle(logExportError{operation: "export", err: syscall.ECONNREFUSED})
-		otel.Handle(errors.New("SDK warning"))
+		batch := errors.Join(
+			logExportError{operation: "export", automatic: true, err: syscall.ECONNREFUSED},
+			logExportError{operation: "export", err: syscall.ECONNREFUSED},
+			fmt.Errorf("SDK warning: %w", errors.Join(errors.New("timeout"))),
+		)
+		otel.Handle(fmt.Errorf("private wrapper: %w", batch))
 		return
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTelemetryDiagnosticProcess$")
@@ -601,7 +604,7 @@ func TestTelemetryDiagnosticProcess(t *testing.T) {
 	if len(lines) != 2 {
 		t.Fatalf("expected two SDK warnings, got %s", stderr.String())
 	}
-	for i, message := range []string{"OTLP log export failed", "SDK warning"} {
+	for i, message := range []string{"OTLP log export failed", "SDK warning: timeout"} {
 		var event map[string]any
 		if json.Unmarshal([]byte(lines[i]), &event) != nil || event["component"] != "Telemetry" || event["message"] != message {
 			t.Fatalf("unexpected diagnostic: %s", lines[i])
