@@ -21,6 +21,11 @@ import (
 	"golang.org/x/net/http/httpguts"
 )
 
+// maxRequestSize limits the serialized protobuf payload before compression.
+const maxRequestSize = 64 << 20
+
+var errRequestTooLarge = errors.New("OTLP request exceeds 64 MiB before compression")
+
 // exporter owns a single signal destination and an independent connection pool.
 type exporter struct {
 	client   *http.Client
@@ -43,12 +48,9 @@ func newHTTP(signal, base string) (*exporter, error) {
 	if fallback {
 		raw = base
 	}
-	if raw == "" {
-		raw = "http://localhost:4318"
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Fragment != "" {
-		return nil, errors.New("invalid OTLP HTTP endpoint")
+	u, err := collectorURL(signal, raw)
+	if err != nil {
+		return nil, err
 	}
 	if !specific {
 		u = u.JoinPath("v1", strings.ToLower(signal))
@@ -102,6 +104,37 @@ func newHTTP(signal, base string) (*exporter, error) {
 	}, nil
 }
 
+// collectorURL allows plaintext only for HTTP destinations or an explicit
+// insecure default. A shared insecure setting must never downgrade an HTTPS URL.
+func collectorURL(signal, raw string) (*url.URL, error) {
+	flag := setting(signal, "INSECURE")
+	var insecure bool
+	if flag != "" {
+		var err error
+		insecure, err = strconv.ParseBool(flag)
+		if err != nil {
+			return nil, errors.New("OTLP insecure setting must be a boolean")
+		}
+	}
+	if raw == "" {
+		raw = "https://localhost:4318"
+		if insecure {
+			raw = "http://localhost:4318"
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.Fragment != "" {
+		return nil, errors.New("invalid OTLP HTTP endpoint")
+	}
+	if flag != "" && !insecure {
+		u.Scheme = "https"
+	}
+	if u.Scheme == "http" && (setting(signal, "CERTIFICATE") != "" || setting(signal, "CLIENT_CERTIFICATE") != "" || setting(signal, "CLIENT_KEY") != "") {
+		return nil, errors.New("OTLP certificates and keys require HTTPS")
+	}
+	return u, nil
+}
+
 // credentials prevents misconfigured mTLS destinations from silently using default credentials.
 func credentials(signal string) (*tls.Config, error) {
 	c := &tls.Config{MinVersion: tls.VersionTLS12}
@@ -130,6 +163,9 @@ func (e *exporter) send(parent context.Context, body []byte) error {
 	}
 	if len(body) == 0 {
 		return nil
+	}
+	if len(body) > maxRequestSize {
+		return errRequestTooLarge
 	}
 	ctx, cancel := context.WithTimeout(parent, e.timeout)
 	defer cancel()

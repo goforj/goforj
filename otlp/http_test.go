@@ -28,7 +28,7 @@ import (
 func cleanEnv(t *testing.T) {
 	t.Helper()
 	for _, signal := range []string{"", "LOGS_", "TRACES_"} {
-		for _, key := range []string{"PROTOCOL", "ENDPOINT", "HEADERS", "TIMEOUT", "COMPRESSION", "CERTIFICATE", "CLIENT_CERTIFICATE", "CLIENT_KEY"} {
+		for _, key := range []string{"PROTOCOL", "INSECURE", "ENDPOINT", "HEADERS", "TIMEOUT", "COMPRESSION", "CERTIFICATE", "CLIENT_CERTIFICATE", "CLIENT_KEY"} {
 			t.Setenv("OTEL_EXPORTER_OTLP_"+signal+key, "")
 		}
 	}
@@ -75,7 +75,10 @@ func TestHTTPSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("OTEL_EXPORTER_OTLP_CERTIFICATE", ca)
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", srv.URL+"/base/?x=1")
+	// An explicit TLS requirement must win even if the base URL says HTTP.
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", strings.Replace(srv.URL, "https:", "http:", 1)+"/base/?x=1")
+	t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "true")
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_INSECURE", "false")
 	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", srv.URL+"/custom")
 	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "X-Auth=aa+b%2Cc")
 	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS", "X-Auth=logs")
@@ -107,7 +110,7 @@ func TestHTTPSettings(t *testing.T) {
 // TestInvalidConfiguration checks startup errors without leaking credentials.
 func TestInvalidConfiguration(t *testing.T) {
 	cleanEnv(t)
-	for k, v := range map[string]string{"ENDPOINT": "http://secret/%zz", "PROTOCOL": "secret", "TIMEOUT": "secret", "COMPRESSION": "secret", "CERTIFICATE": "secret", "CLIENT_CERTIFICATE": "secret", "CLIENT_KEY": "secret", "HEADERS": "X=secret%0d%0a"} {
+	for k, v := range map[string]string{"INSECURE": "secret", "ENDPOINT": "http://secret/%zz", "PROTOCOL": "secret", "TIMEOUT": "secret", "COMPRESSION": "secret", "CERTIFICATE": "secret", "CLIENT_CERTIFICATE": "secret", "CLIENT_KEY": "secret", "HEADERS": "X=secret%0d%0a"} {
 		t.Run(k, func(t *testing.T) {
 			t.Setenv("OTEL_EXPORTER_OTLP_"+k, v)
 			if e, err := NewTraceExporter(t.Context()); e != nil || err == nil || strings.Contains(err.Error(), "secret") {
@@ -262,7 +265,7 @@ func TestDeliveryFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Shutdown(t.Context())
-	if e.endpoint != "http://localhost:4318/v1/logs" {
+	if e.endpoint != "https://localhost:4318/v1/logs" {
 		t.Fatal(e.endpoint)
 	}
 	if !errors.Is(e.Export(ctx, nil), context.Canceled) || !errors.Is(e.ExportSpans(ctx, nil), context.Canceled) {
@@ -330,5 +333,83 @@ func TestOfflineCollector(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestCollectorTransport covers shared settings, signal overrides and local fallback URLs.
+func TestCollectorTransport(t *testing.T) {
+	cleanEnv(t)
+	for _, signal := range []string{"TRACES", "LOGS"} {
+		for _, tc := range []struct{ name, raw, shared, override, scheme string }{
+			{"default", "", "", "", "https"},
+			{"insecure default", "", "true", "", "http"},
+			{"local fallback", "http://localhost:14318", "", "", "http"},
+			{"secure shared", "http://collector:4318", "false", "", "https"},
+			{"secure override", "http://collector:4318", "true", "false", "https"},
+			{"plaintext override", "http://collector:4318", "false", "true", "http"},
+			{"preserve HTTPS", "https://collector:4318", "true", "", "https"},
+		} {
+			t.Run(signal+"/"+tc.name, func(t *testing.T) {
+				t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", tc.shared)
+				t.Setenv("OTEL_EXPORTER_OTLP_"+signal+"_INSECURE", tc.override)
+				u, err := collectorURL(signal, tc.raw)
+				if err != nil || u.Scheme != tc.scheme {
+					t.Fatalf("got %v, %v, want %s", u, err, tc.scheme)
+				}
+			})
+		}
+	}
+}
+
+// TestRejectPlaintextCredentials prevents accidental cleartext delivery before loading a key.
+func TestRejectPlaintextCredentials(t *testing.T) {
+	cleanEnv(t)
+	for _, signal := range []string{"TRACES", "LOGS"} {
+		for _, key := range []string{"CERTIFICATE", "CLIENT_CERTIFICATE", "CLIENT_KEY"} {
+			for _, prefix := range []string{"", signal + "_"} {
+				t.Run(signal+"/"+prefix+key, func(t *testing.T) {
+					t.Setenv("OTEL_EXPORTER_OTLP_"+prefix+key, "secret-path")
+					t.Setenv("OTEL_EXPORTER_OTLP_"+signal+"_ENDPOINT", "http://collector:4318")
+					e, err := newHTTP(signal, "")
+					if e != nil || err == nil || err.Error() != "OTLP certificates and keys require HTTPS" {
+						t.Fatalf("unexpected configuration result %v", err)
+					}
+				})
+			}
+		}
+	}
+}
+
+// sizeTransport records whether an oversized export reached the network boundary.
+type sizeTransport struct{ calls int }
+
+// RoundTrip avoids transferring a full limit-sized test body over loopback.
+func (s *sizeTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	s.calls++
+	req.Body.Close()
+	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+}
+
+// TestRequestSizeLimit checks the exact wire limit before gzip and retries.
+func TestRequestSizeLimit(t *testing.T) {
+	cleanEnv(t)
+	body := make([]byte, (64<<20)+1)
+	for _, signal := range []string{"LOGS", "TRACES"} {
+		e, err := newHTTP(signal, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		transport := new(sizeTransport)
+		e.client.Transport = transport
+		if err = e.send(t.Context(), body[:len(body)-1]); err != nil || transport.calls != 1 {
+			t.Fatalf("limit-sized %s request failed: %v", signal, err)
+		}
+		for _, encoding := range []string{"", "gzip"} {
+			e.headers.Set("Content-Encoding", encoding)
+			if err = e.send(t.Context(), body); !errors.Is(err, errRequestTooLarge) || transport.calls != 1 {
+				t.Fatalf("oversized %s %s request: %v, calls=%d", signal, encoding, err, transport.calls)
+			}
+		}
+		e.Shutdown(t.Context())
 	}
 }
