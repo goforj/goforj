@@ -19,7 +19,7 @@ import (
 )
 
 // publishedFrameworkFixtureVersion stays above the published framework minimum without claiming a future major release.
-const publishedFrameworkFixtureVersion = "v0.47.2-integration"
+const publishedFrameworkFixtureVersion = "v0.52.1-integration"
 
 // UsePublishedIntegrationForj supplies the working tree as a downloaded module
 // and a matching release CLI without replacements or shared-cache fixture entries.

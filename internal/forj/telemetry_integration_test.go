@@ -57,6 +57,11 @@ func TestRenderedTelemetryContract(t *testing.T) {
 				t.Fatalf("rendered modules must resolve published versions without replacements: %v\n%s", err, out)
 			}
 			if !full {
+				grpc := exec.CommandContext(t.Context(), "go", "test", "-tags", "otlpgrpc", "./internal/inspects", "./internal/logger")
+				grpc.Dir, grpc.Env = root, cmd.Env
+				if out, err := grpc.CombinedOutput(); err != nil {
+					t.Fatalf("opt-in gRPC transport: %v\n%s", err, out)
+				}
 				bench := exec.Command("go", "test", "-run", "^$", "-bench", "^BenchmarkInspectBeginFinish$|^BenchmarkHTTPRequestInspectModes$", "-benchtime=100ms", "-benchmem", "./internal/inspects", "./internal/http")
 				bench.Dir = root
 				bench.Env = cmd.Env

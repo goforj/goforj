@@ -25,6 +25,7 @@ import (
 	"go.opentelemetry.io/otel/log/global"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/trace"
+	"goforj.dev/otlp"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -78,6 +79,24 @@ func testLogTelemetry(t *testing.T, exporter sdklog.Exporter, queue int) (*AppLo
 		_ = provider.Shutdown(ctx)
 	})
 	return appLogger, provider
+}
+
+// TestLogGRPCBuildGuidance keeps the opt-in instructions visible at startup.
+func TestLogGRPCBuildGuidance(t *testing.T) {
+	if otlp.GRPCEnabled {
+		t.Skip("requires an HTTP-only build")
+	}
+	t.Setenv("OTEL_SDK_DISABLED", "false")
+	t.Setenv("OTEL_LOGS_EXPORTER", "otlp")
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "http://localhost:4317")
+	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "grpc")
+	t.Setenv("OTEL_EXPORTER_OTLP_HEADERS", "")
+	t.Setenv("OTEL_EXPORTER_OTLP_LOGS_HEADERS", "")
+	logger := newAppLoggerWithWriters(logConfig{}, 0, io.Discard, io.Discard)
+	if err := logger.ConfigureTelemetry(context.Background()); !errors.Is(err, otlp.ErrGRPCDisabled) {
+		t.Fatalf("expected gRPC build guidance, got %v", err)
+	}
 }
 
 // TestLogTelemetryPreservesEveryRecordAndSpanIdentity prevents console dedupe from suppressing remote events or merging their contexts.
@@ -550,7 +569,7 @@ func TestTelemetryDiagnostics(t *testing.T) {
 		{"reset", syscall.ECONNRESET, true, false, true},
 		{"socket closed", io.EOF, true, false, true},
 		{"compose DNS", &net.DNSError{Err: "private"}, true, false, true},
-		{"grpc unavailable", status.Error(codes.Unavailable, "private"), true, false, true},
+		{"grpc unavailable", status.Error(codes.Unavailable, "private"), true, false, otlp.GRPCEnabled},
 		{"grpc denied", status.Error(codes.PermissionDenied, "private"), true, false, false},
 		{"collector rejected", errors.New("private"), true, false, false},
 		{"explicit destination", syscall.ECONNREFUSED, false, false, false},
@@ -565,6 +584,12 @@ func TestTelemetryDiagnostics(t *testing.T) {
 			}
 			cause := fmt.Errorf("private transport: %w", tt.cause)
 			failure := logExportError{operation: "export", automatic: tt.auto, err: cause}
+			if d.quietLocalFailure(errors.Join(failure, errors.New("database shutdown failed"))) {
+				t.Fatal("suppressed an unrelated lifecycle error")
+			}
+			if d.quietLocalFailure(errors.Join(failure, errors.Join(failure))) != tt.quiet {
+				t.Fatal("shutdown and background diagnostics disagree")
+			}
 			d.Handle(fmt.Errorf("private wrapper: %w", failure))
 			if tt.quiet {
 				if output.Len() != 0 {

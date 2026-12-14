@@ -17,12 +17,11 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
-	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
+	"goforj.dev/otlp"
 	"{{.GoModuleName}}/internal/runtime"
 )
 
@@ -145,21 +144,9 @@ func (m *Manager) ConfigureTelemetry(ctx context.Context) error {
 		if err := validateTelemetryHeaders(); err != nil {
 			return err
 		}
-		switch protocol {
-		case "http/protobuf":
-			clientOptions := []otlptracehttp.Option{}
-			if localEndpoint != "" {
-				clientOptions = append(clientOptions, otlptracehttp.WithEndpointURL(localEndpoint+"/v1/traces"))
-			}
-			exporter, err = otlptracehttp.New(ctx, clientOptions...)
-		case "grpc":
-			clientOptions := []otlptracegrpc.Option{}
-			if localEndpoint != "" {
-				clientOptions = append(clientOptions, otlptracegrpc.WithEndpointURL(localEndpoint))
-			}
-			exporter, err = otlptracegrpc.New(ctx, clientOptions...)
-		default:
-			return fmt.Errorf("unsupported OTLP trace protocol %q: use http/protobuf or grpc", protocol)
+		exporter, err = otlp.NewTraceExporter(ctx, otlp.WithFallbackEndpoint(localEndpoint))
+		if errors.Is(err, otlp.ErrGRPCDisabled) {
+			return err
 		}
 		if err != nil {
 			return &telemetryExportError{operation: "configuration", err: err}
