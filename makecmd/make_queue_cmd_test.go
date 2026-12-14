@@ -1,12 +1,14 @@
 package makecmd
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/x/ansi"
+	"goforj.dev/console"
 )
 
 // TestQueueCmdConfiguresNamedQueue verifies direct queue creation updates the queue env section.
@@ -204,6 +206,7 @@ func TestQueueCmdCreatesMissingQueueSection(t *testing.T) {
 
 // TestQueueCmdRequiresName verifies non-interactive missing input fails with a clean example.
 func TestQueueCmdRequiresName(t *testing.T) {
+	queuePromptConsole(t, "", false)
 	err := (&QueueCmd{Workers: 6}).Run()
 	if err == nil {
 		t.Fatal("expected missing queue name error")
@@ -219,6 +222,7 @@ func TestQueueCmdRequiresName(t *testing.T) {
 
 // TestQueueCmdRequiresWorkers verifies direct mode requires an explicit worker allocation.
 func TestQueueCmdRequiresWorkers(t *testing.T) {
+	queuePromptConsole(t, "", false)
 	err := (&QueueCmd{Name: "emails"}).Run()
 	if err == nil {
 		t.Fatal("expected missing workers error")
@@ -228,35 +232,63 @@ func TestQueueCmdRequiresWorkers(t *testing.T) {
 	}
 }
 
-// TestQueueResourceWizardRendersPanel verifies resource makers use the compact wizard panel.
-func TestQueueResourceWizardRendersPanel(t *testing.T) {
-	t.Setenv("NO_COLOR", "1")
+// queuePromptConsole drives the same Console prompts used by an interactive terminal.
+func queuePromptConsole(t *testing.T, input string, interactive bool) *strings.Builder {
+	t.Helper()
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	out := new(strings.Builder)
+	console.SetDefault(console.New(console.Config{Stdin: strings.NewReader(input), Stdout: out, Stderr: out, InteractiveEnabled: &interactive, Color: console.ColorNever}))
+	return out
+}
 
-	model := newResourceWizardModel(queueResourceMaker(".env"), ResourceInput{})
-	view := ansi.Strip(model.View().Content)
-	for _, snippet := range []string{
-		"┌ Resource name",
-		"App-facing queue identifier",
-		"Example: emails.",
-		"│ ›",
-		"└",
-		"›",
-		"Enter to continue",
-	} {
-		if !strings.Contains(view, snippet) {
-			t.Fatalf("expected wizard view to contain %q, got:\n%s", snippet, view)
+// TestQueuePrompts retries invalid answers and derives the backend from the accepted name.
+func TestQueuePrompts(t *testing.T) {
+	t.Chdir(t.TempDir())
+	out := queuePromptConsole(t, "\n emails \nzero\n0\n6\n\n", true)
+	if err := (&QueueCmd{}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Resource name", "Example: emails.", "Enter a value.", "workers must be a number", "workers must be greater than 0", "Backend queue name [emails]"} {
+		if !strings.Contains(out.String(), want) {
+			t.Fatalf("missing %q in %q", want, out)
 		}
 	}
-	for _, snippet := range []string{
-		"Workers",
-		"Backend queue name",
-	} {
-		if strings.Contains(view, snippet) {
-			t.Fatalf("expected initial wizard view not to contain pending field %q, got:\n%s", snippet, view)
+	data, err := os.ReadFile(".env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"QUEUE_EMAILS_NAME=emails", "QUEUE_EMAILS_WORKERS=6"} {
+		if !strings.Contains(string(data), want) {
+			t.Fatalf("missing %q in %s", want, data)
 		}
 	}
-	if strings.Contains(view, "Queue resource name:") {
-		t.Fatalf("expected boxed wizard instead of raw prompt, got:\n%s", view)
+}
+
+// TestQueuePromptFlags keeps explicit arguments and skips optional questions for complete commands.
+func TestQueuePromptFlags(t *testing.T) {
+	out := queuePromptConsole(t, "3\npriority\n", true)
+	m := queueResourceMaker(".env")
+	values, err := m.resolveValues(ResourceInput{"name": "emails"})
+	if err != nil || values["backend"] != "priority" || values["workers"] != "3" || strings.Contains(out.String(), "Resource name") {
+		t.Fatalf("%v %v %q", values, err, out)
+	}
+	out.Reset()
+	values, err = m.resolveValues(ResourceInput{"name": "emails", "workers": "2"})
+	if err != nil || values["backend"] != "emails" || out.Len() != 0 {
+		t.Fatalf("%v %v %q", values, err, out)
+	}
+}
+
+// TestQueuePromptEOF verifies interrupted input cannot write a partial queue.
+func TestQueuePromptEOF(t *testing.T) {
+	t.Chdir(t.TempDir())
+	queuePromptConsole(t, "emails\n2\n", true)
+	if err := (&QueueCmd{}).Run(); !errors.Is(err, io.EOF) {
+		t.Fatalf("expected EOF, got %v", err)
+	}
+	if _, err := os.Stat(".env"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected env file, stat error %v", err)
 	}
 }
 
