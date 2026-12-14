@@ -364,6 +364,32 @@ type exportFailure interface {
 	AutomaticLocalExport() bool
 }
 
+// QuietLocalTelemetryFailure reports whether every shutdown failure came from
+// automatic export while the executable was waiting for local Alloy to start.
+func QuietLocalTelemetryFailure(err error) bool {
+	d, ok := otel.GetErrorHandler().(telemetryDiagnostics)
+	return ok && d.quietLocalFailure(err)
+}
+
+// quietLocalFailure keeps lifecycle errors visible when shutdown joins them with export errors.
+func (d telemetryDiagnostics) quietLocalFailure(err error) bool {
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		switch failure := cause.(type) {
+		case exportFailure:
+			return failure.AutomaticLocalExport() && time.Now().Before(d.graceUntil) && otlp.IsUnavailable(cause)
+		case interface{ Unwrap() []error }:
+			children := failure.Unwrap()
+			for _, child := range children {
+				if !d.quietLocalFailure(child) {
+					return false
+				}
+			}
+			return len(children) > 0
+		}
+	}
+	return false
+}
+
 // Handle filters only automatic diagnostics. Flush and shutdown callers still receive errors.
 func (d telemetryDiagnostics) Handle(err error) {
 	if err == nil {
@@ -374,7 +400,7 @@ func (d telemetryDiagnostics) Handle(err error) {
 	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
 		switch failure := cause.(type) {
 		case exportFailure:
-			if failure.AutomaticLocalExport() && time.Now().Before(d.graceUntil) && otlp.IsUnavailable(cause) {
+			if d.quietLocalFailure(failure) {
 				return
 			}
 			d.logger.Warn().Msg(cause.Error())

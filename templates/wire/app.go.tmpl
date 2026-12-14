@@ -306,7 +306,7 @@ func (a *App) shutdownAfterRun(parent context.Context, command string, args []st
 	timeout = timeoutWithinParent(parent, timeout)
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	if err := a.Shutdown(shutdownCtx); err != nil {
+	if err := a.Shutdown(shutdownCtx); err != nil && !logger.QuietLocalTelemetryFailure(err) {
 		a.logShutdownError(err, command, args, origin, timeout)
 	}
 }

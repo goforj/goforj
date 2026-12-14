@@ -52,8 +52,10 @@ func testRenderedGrafanaSignalDefaults(t *testing.T, signal string) {
 		explicit, specific, disabled, invalidPort bool
 		wantError                                 bool
 		wantLocal, wantExternal                   bool
+		offline                                   bool
 	}{
 		{name: "automatic local", environment: "local", profiles: "grafana", wantLocal: true},
+		{name: "offline local collector", environment: "local", profiles: "grafana", offline: true},
 		{name: "explicit otlp without endpoint", environment: "local", profiles: "grafana", exporter: "otlp", wantLocal: true},
 		{name: "generic endpoint without signal selection", environment: "local", profiles: "grafana", explicit: true, invalidPort: true, wantExternal: signal == "traces"},
 		{name: "generic endpoint explicitly enabled", environment: "local", profiles: "grafana", exporter: "otlp", explicit: true, invalidPort: true, wantExternal: true},
@@ -109,12 +111,18 @@ func testRenderedGrafanaSignalDefaults(t *testing.T, signal string) {
 			if tc.disabled {
 				settings["OTEL_SDK_DISABLED"] = "true"
 			}
+			if tc.offline {
+				localCollector.Close()
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, binary, "hello:world")
 			cmd.Dir = root
 			cmd.Env = testkit.IntegrationProcessEnv(t, settings)
 			out, runErr := cmd.CombinedOutput()
+			if tc.offline && (strings.Contains(string(out), "shutdown failed") || strings.Contains(string(out), "export failed")) {
+				t.Fatalf("offline local collector interrupted shutdown: %s", out)
+			}
 			if (runErr != nil) != tc.wantError {
 				t.Fatalf("run generated app: %v, want error=%v\n%s", runErr, tc.wantError, out)
 			}

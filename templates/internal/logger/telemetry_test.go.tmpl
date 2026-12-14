@@ -584,6 +584,12 @@ func TestTelemetryDiagnostics(t *testing.T) {
 			}
 			cause := fmt.Errorf("private transport: %w", tt.cause)
 			failure := logExportError{operation: "export", automatic: tt.auto, err: cause}
+			if d.quietLocalFailure(errors.Join(failure, errors.New("database shutdown failed"))) {
+				t.Fatal("suppressed an unrelated lifecycle error")
+			}
+			if d.quietLocalFailure(errors.Join(failure, errors.Join(failure))) != tt.quiet {
+				t.Fatal("shutdown and background diagnostics disagree")
+			}
 			d.Handle(fmt.Errorf("private wrapper: %w", failure))
 			if tt.quiet {
 				if output.Len() != 0 {
