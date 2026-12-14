@@ -10,10 +10,10 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// FrameworkModuleMinimum is the oldest release with the required App wiring.
-const FrameworkModuleMinimum = "v0.52.1-0.20261214014754-233dd99366f0"
+// FrameworkModuleMinimum is the oldest release with context-aware Console prompts for generated Apps.
+const FrameworkModuleMinimum = "v0.52.1-0.20261214025028-226b9e839b23"
 
-// FrameworkModuleFallback pins development builds to the first revision with the OTLP exporters.
+// FrameworkModuleFallback pins development builds to context-aware Console prompts for generated Apps.
 const FrameworkModuleFallback = FrameworkModuleMinimum
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
@@ -31,9 +31,6 @@ var pinnedModuleVersions = map[string]string{
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp": "v0.70.0",
 	"go.opentelemetry.io/otel/trace":                                "v1.47.0",
 	"go.opentelemetry.io/otel":                                      "v1.47.0",
-	"charm.land/bubbles/v2":                                         "v2.2.2",
-	"charm.land/bubbletea/v2":                                       "v2.2.0",
-	"charm.land/lipgloss/v2":                                        "v2.1.1",
 	"github.com/a-h/templ":                                          "v0.3.1020",
 	"github.com/charmbracelet/x/cellbuf":                            "v0.0.15",
 	"goforj.dev/cache":                                              "v0.10.1",
@@ -143,9 +140,6 @@ var rendererSyncModules = []string{
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp",
 	"go.opentelemetry.io/otel/sdk",
 
-	"charm.land/bubbles/v2",
-	"charm.land/bubbletea/v2",
-	"charm.land/lipgloss/v2",
 	"github.com/charmbracelet/x/cellbuf",
 	"goforj.dev/command",
 	"goforj.dev/console",

@@ -1044,6 +1044,7 @@ func TestNewAppRuntimeDependencies(t *testing.T) {
 	deps := "\n" + string(out)
 	for pkg, want := range map[string]bool{
 		"goforj.dev/makecmd":                                true,
+		"goforj.dev/console":                                true,
 		"goforj.dev/otlp":                                   true,
 		"google.golang.org/grpc":                            false,
 		"google.golang.org/protobuf/proto":                  false,
@@ -1059,6 +1060,9 @@ func TestNewAppRuntimeDependencies(t *testing.T) {
 		"github.com/gomodule/redigo/redis":                  true,
 		"github.com/hibiken/asynq":                          false,
 		"github.com/redis/go-redis/v9":                      false,
+		"charm.land/bubbles/v2":                             false,
+		"charm.land/bubbletea/v2":                           false,
+		"charm.land/lipgloss/v2":                            false,
 	} {
 		if strings.Contains(deps, "\n"+pkg+"\n") != want {
 			t.Errorf("expected dependency %s present = %t", pkg, want)

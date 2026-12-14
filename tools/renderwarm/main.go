@@ -3,9 +3,6 @@
 package main
 
 import (
-	_ "charm.land/bubbles/v2/textinput"
-	_ "charm.land/bubbletea/v2"
-	_ "charm.land/lipgloss/v2"
 	_ "github.com/a-h/templ"
 	_ "github.com/fsnotify/fsnotify"
 	_ "github.com/go-co-op/gocron/v2"
@@ -83,6 +80,7 @@ import (
 	_ "goforj.dev/storage"
 	_ "goforj.dev/storage/driver/redisstorage"
 	_ "goforj.dev/str/v3"
+	_ "goforj.dev/terminalinput"
 	_ "goforj.dev/testing/testhttp"
 	_ "goforj.dev/validation/input"
 	_ "goforj.dev/web"

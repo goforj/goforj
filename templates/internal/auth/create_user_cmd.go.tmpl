@@ -3,15 +3,12 @@ package auth
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/mail"
 	"strings"
 
 	"goforj.dev/command"
-	"charm.land/bubbles/v2/textinput"
-	"charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 	"goforj.dev/console"
+	"goforj.dev/terminalinput"
 )
 
 // CreateUserCmd creates a local user from arguments or interactive input.
@@ -42,21 +39,27 @@ func NewCreateUserCmd(authService *Service) *CreateUserCmd {
 	return &CreateUserCmd{authService: authService}
 }
 
-// Run keeps account creation behind a completed prompt or a full set of arguments.
+// Run keeps account creation behind complete and confirmed input.
 func (c *CreateUserCmd) Run(ctx context.Context) error {
-	form, err := c.userForm(console.IsInteractive())
-	if err != nil {
-		return err
-	}
-	if !form.complete {
-		result, err := tea.NewProgram(form, tea.WithContext(ctx)).Run()
+	terminal := console.Default()
+	cleanupTerminal := func() error { return nil }
+	if c.needsPrompt() && terminal.IsInteractive() {
+		var err error
+		terminal, cleanupTerminal, err = terminalinput.WithContext(ctx, terminal)
 		if err != nil {
 			return err
 		}
-		form = result.(createUserForm)
-		if !form.complete {
-			return nil
-		}
+	}
+	form, err := c.userForm(ctx, terminal)
+	cleanupErr := cleanupTerminal()
+	if err != nil {
+		return errors.Join(err, cleanupErr)
+	}
+	if cleanupErr != nil {
+		return cleanupErr
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	user, err := c.authService.CreateUser(ctx, form.username, form.email, form.password, c.DisplayName, c.Active)
 	if err != nil {
@@ -66,138 +69,105 @@ func (c *CreateUserCmd) Run(ctx context.Context) error {
 	return nil
 }
 
-// userForm resolves the two username spellings before any terminal or database work.
-func (c *CreateUserCmd) userForm(interactive bool) (createUserForm, error) {
-	f := createUserForm{username: strings.TrimSpace(c.Username), email: strings.TrimSpace(c.Email), password: c.Password, service: c.authService}
+// needsPrompt reports whether account creation has any field to collect interactively.
+func (c *CreateUserCmd) needsPrompt() bool {
+	username := strings.TrimSpace(c.Username)
+	if username == "" {
+		username = strings.TrimSpace(c.Login)
+	}
+	return username == "" || strings.TrimSpace(c.Email) == "" || c.Password == ""
+}
+
+type createUserForm struct {
+	username, email, password string
+}
+
+// userForm asks only for omitted fields so automation can supply all three values without a terminal.
+func (c *CreateUserCmd) userForm(ctx context.Context, terminal *console.Console) (createUserForm, error) {
+	f := createUserForm{username: strings.TrimSpace(c.Username), email: strings.TrimSpace(c.Email), password: c.Password}
 	if login := strings.TrimSpace(c.Login); login != "" {
 		if f.username != "" {
 			return f, errors.New("provide the username either as an argument or with --username")
 		}
 		f.username = login
 	}
-	f.complete = f.username != "" && f.email != "" && f.password != ""
-	if f.complete {
+	if f.username != "" && f.email != "" && f.password != "" {
 		return f, nil
 	}
-	if !interactive {
+	if !terminal.IsInteractive() {
 		return f, errors.New("non-interactive user creation requires a username, --email and --password")
 	}
-	f.input = textinput.New()
-	f.input.Prompt = ""
-	f.input.SetWidth(34)
-	f.input.Focus()
-	f.advance()
-	return f, nil
-}
-
-type createUserForm struct {
-	service                   *Service
-	username, email, password string
-	input                     textinput.Model
-	field, problem            string
-	complete                  bool
-}
-
-// advance skips supplied fields and enables masking before accepting any secret input.
-func (f *createUserForm) advance() {
-	f.input.Reset()
-	f.problem = ""
-	switch {
-	case f.username == "":
-		f.field = "Username"
-	case f.email == "":
-		f.field = "Email"
-	case f.password == "":
-		f.field = "Password"
-		f.input.EchoMode = textinput.EchoPassword
-		f.input.EchoCharacter = '•'
-	default:
-		f.complete = true
+	if err := ctx.Err(); err != nil {
+		return f, err
 	}
-}
-
-// Init starts the cursor only for interactive creation.
-func (f createUserForm) Init() tea.Cmd { return textinput.Blink }
-
-// Update leaves the service untouched on cancellation and retries both password fields on a mismatch.
-func (f createUserForm) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.String() {
-		case "ctrl+c", "esc", "ctrl+d":
-			return f, tea.Quit
-		case "enter":
-			value := f.input.Value()
-			if strings.TrimSpace(value) == "" {
-				f.problem = f.field + " is required."
-				return f, nil
+	var err error
+	if f.username == "" {
+		f.username, err = terminal.AskRequired("Username")
+		if err != nil {
+			if ctx.Err() != nil {
+				return f, ctx.Err()
 			}
-			switch f.field {
-			case "Username":
-				f.username = strings.TrimSpace(value)
-			case "Email":
-				value = strings.TrimSpace(value)
-				address, err := mail.ParseAddress(value)
-				if err != nil || address.Address != value {
-					f.problem = "Enter an email address."
-					return f, nil
-				}
-				f.email = value
-			case "Password":
-				if err := f.service.validatePassword(value); err != nil {
-					f.input.Reset()
-					f.problem = err.Error()
-					return f, nil
-				}
-				f.password = value
-				f.field = "Confirm password"
-				f.input.Reset()
-				f.problem = ""
-				return f, nil
-			case "Confirm password":
-				if value != f.password {
-					f.password = ""
-					f.advance()
-					f.problem = "Passwords do not match. Try again."
-					return f, nil
-				}
-			}
-			f.advance()
-			if f.complete {
-				return f, tea.Quit
-			}
-			return f, nil
+			return f, err
 		}
 	}
-	if size, ok := msg.(tea.WindowSizeMsg); ok {
-		f.input.SetWidth(max(8, min(34, size.Width-24)))
+	if f.email == "" {
+		if err := ctx.Err(); err != nil {
+			return f, err
+		}
+		f.email, err = terminal.AskRequired("Email", func(value string) error {
+			address, err := mail.ParseAddress(value)
+			if err != nil || address.Address != value {
+				return errors.New("Enter an email address.")
+			}
+			return nil
+		})
+		if err != nil {
+			if ctx.Err() != nil {
+				return f, ctx.Err()
+			}
+			return f, err
+		}
 	}
-	var cmd tea.Cmd
-	f.input, cmd = f.input.Update(msg)
-	return f, cmd
+	if f.password == "" {
+		f.password, err = c.confirmPassword(ctx, terminal)
+	}
+	return f, err
 }
 
-// View shows completed public fields and only the masked editor for passwords.
-func (f createUserForm) View() tea.View {
-	if f.complete {
-		return tea.NewView("")
+// confirmPassword keeps secrets out of ordinary line prompts and discards both entries on mismatch.
+func (c *CreateUserCmd) confirmPassword(ctx context.Context, terminal *console.Console) (string, error) {
+	for {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		password, err := terminal.AskSecret("Password")
+		if err != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			return "", err
+		}
+		if strings.TrimSpace(password) == "" {
+			terminal.Warn("Password is required.")
+			continue
+		}
+		if err := c.authService.validatePassword(password); err != nil {
+			terminal.Warn(err.Error())
+			continue
+		}
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		confirm, err := terminal.AskSecret("Confirm password")
+		if err != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			return "", err
+		}
+		if password == confirm {
+			return password, nil
+		}
+		terminal.Warn("Passwords do not match. Try again.")
 	}
-	var out strings.Builder
-	done := lipgloss.NewStyle().Foreground(lipgloss.Color("#83C9AE")).Render("✓")
-	active := lipgloss.NewStyle().Foreground(lipgloss.Color("#FFAB78")).Render("◆")
-	if f.username != "" {
-		fmt.Fprintf(&out, " %s  %-18s %s\n", done, "Username", f.username)
-	}
-	if f.email != "" {
-		fmt.Fprintf(&out, " %s  %-18s %s\n", done, "Email", f.email)
-	}
-	fmt.Fprintf(&out, " %s  %-18s %s\n", active, f.field, f.input.View())
-	if f.problem != "" {
-		fmt.Fprintf(&out, "    %s\n", f.problem)
-	}
-	action := "next"
-	if f.field == "Confirm password" || (f.password != "" && (f.field == "Email" || f.email != "")) {
-		action = "create"
-	}
-	out.WriteString(lipgloss.NewStyle().Foreground(lipgloss.Color("#8B93A1")).Render("    Enter " + action + "   Esc cancel"))
-	return tea.NewView(out.String() + "\n")
 }
