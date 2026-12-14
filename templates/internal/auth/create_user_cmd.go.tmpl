@@ -8,6 +8,7 @@ import (
 
 	"goforj.dev/command"
 	"goforj.dev/console"
+	"goforj.dev/terminalinput"
 )
 
 // CreateUserCmd creates a local user from arguments or interactive input.
@@ -40,9 +41,22 @@ func NewCreateUserCmd(authService *Service) *CreateUserCmd {
 
 // Run keeps account creation behind complete and confirmed input.
 func (c *CreateUserCmd) Run(ctx context.Context) error {
-	form, err := c.userForm(ctx, console.Default())
+	terminal := console.Default()
+	cleanupTerminal := func() error { return nil }
+	if c.needsPrompt() && terminal.IsInteractive() {
+		var err error
+		terminal, cleanupTerminal, err = terminalinput.WithContext(ctx, terminal)
+		if err != nil {
+			return err
+		}
+	}
+	form, err := c.userForm(ctx, terminal)
+	cleanupErr := cleanupTerminal()
 	if err != nil {
-		return err
+		return errors.Join(err, cleanupErr)
+	}
+	if cleanupErr != nil {
+		return cleanupErr
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -53,6 +67,15 @@ func (c *CreateUserCmd) Run(ctx context.Context) error {
 	}
 	console.Successf("created auth user %s", user.Username)
 	return nil
+}
+
+// needsPrompt reports whether account creation has any field to collect interactively.
+func (c *CreateUserCmd) needsPrompt() bool {
+	username := strings.TrimSpace(c.Username)
+	if username == "" {
+		username = strings.TrimSpace(c.Login)
+	}
+	return username == "" || strings.TrimSpace(c.Email) == "" || c.Password == ""
 }
 
 type createUserForm struct {
@@ -81,6 +104,9 @@ func (c *CreateUserCmd) userForm(ctx context.Context, terminal *console.Console)
 	if f.username == "" {
 		f.username, err = terminal.AskRequired("Username")
 		if err != nil {
+			if ctx.Err() != nil {
+				return f, ctx.Err()
+			}
 			return f, err
 		}
 	}
@@ -96,6 +122,9 @@ func (c *CreateUserCmd) userForm(ctx context.Context, terminal *console.Console)
 			return nil
 		})
 		if err != nil {
+			if ctx.Err() != nil {
+				return f, ctx.Err()
+			}
 			return f, err
 		}
 	}
@@ -113,6 +142,9 @@ func (c *CreateUserCmd) confirmPassword(ctx context.Context, terminal *console.C
 		}
 		password, err := terminal.AskSecret("Password")
 		if err != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
 			return "", err
 		}
 		if strings.TrimSpace(password) == "" {
@@ -128,6 +160,9 @@ func (c *CreateUserCmd) confirmPassword(ctx context.Context, terminal *console.C
 		}
 		confirm, err := terminal.AskSecret("Confirm password")
 		if err != nil {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
 			return "", err
 		}
 		if password == confirm {
