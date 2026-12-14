@@ -11,7 +11,7 @@ import (
 )
 
 // FrameworkModuleMinimum is the oldest release with the required App wiring.
-const FrameworkModuleMinimum = "v0.52.1-0.20261214014004-358b85695899"
+const FrameworkModuleMinimum = "v0.52.1-0.20261214014754-233dd99366f0"
 
 // FrameworkModuleFallback pins development builds to the first revision with the OTLP exporters.
 const FrameworkModuleFallback = FrameworkModuleMinimum

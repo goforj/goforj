@@ -25,9 +25,15 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 ## Unreleased
 
-### Building Apps that export telemetry over gRPC
+### Exporting traces and logs
 
-Generated Apps use `goforj.dev/otlp` for HTTP/protobuf traces and logs. Existing HTTP destinations need no configuration changes.
+Generated Apps use `goforj.dev/otlp` for HTTP/protobuf traces and logs. The exporter rejects batches larger than 64 MiB before compression.
+
+Check your OTLP endpoint and TLS settings together. `OTEL_EXPORTER_OTLP_INSECURE=false` requires HTTPS for both signals, even if the URL starts with `http://`. The trace and log overrides are `OTEL_EXPORTER_OTLP_TRACES_INSECURE` and `OTEL_EXPORTER_OTLP_LOGS_INSECURE`. An HTTPS URL always uses TLS. A plaintext destination with a configured CA certificate, client certificate, or client key fails at startup.
+
+If you enable export without a configured endpoint or a local Alloy destination, the default is `https://localhost:4318`. For a plaintext local receiver, set `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` and remove conflicting TLS settings.
+
+### Building Apps that export telemetry over gRPC
 
 If you set `OTEL_EXPORTER_OTLP_PROTOCOL`, `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`, or `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL` to `grpc`, include the `otlpgrpc` build tag when you adopt the updated telemetry files. Use `GOFLAGS=-tags=otlpgrpc forj build` or `go build -tags otlpgrpc ./cmd/app`. Include the tag in development and CI builds too. An HTTP-only binary rejects an explicit gRPC selection at startup.
 
