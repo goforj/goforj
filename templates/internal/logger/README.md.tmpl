@@ -22,6 +22,8 @@ The generated `grafana` Compose profile includes Alloy, Loki, and Tempo. Start `
 
 Alloy accepts HTTP/protobuf and gRPC on the existing local OTLP ports, `14318` and `14317`. Container apps use `alloy:4318` or `alloy:4317`. The `TEMPO_OTLP_HTTP_PORT` and `TEMPO_OTLP_GRPC_PORT` overrides continue to select the host receiver ports. Automatic export requires `APP_ENV=local` and the active `grafana` profile, and stays off inside test processes.
 
+The App starts without waiting for Alloy. For the first 15 seconds, it suppresses connection warnings for automatic local log and trace exports. Failed batches can still be lost. If Alloy stays offline, the next failed export produces a Telemetry warning in the App's log format. Explicit exporters and endpoints report failures immediately.
+
 Loki persists logs in its own named volume, with seven-day retention. Only service name, app, and deployment environment are indexed; trace IDs, span IDs, and application fields stay structured metadata. The local collector allows up to 2 MiB and 512 metadata entries per record to accommodate nested application fields alongside OTel resource and scope metadata. Its query API defaults to `http://localhost:13100`, configurable through `LOKI_HTTP_PORT`.
 {{- else }}
 Enable the Grafana, Observability, and Docker components to generate the local logging stack, or configure an external OTLP log receiver.
@@ -45,6 +47,12 @@ Supported protocols are HTTP/protobuf and gRPC. For HTTP, the generic endpoint i
 `OTEL_LOGS_EXPORTER=none` disables log export independently from `OTEL_TRACES_EXPORTER`. `OTEL_SDK_DISABLED=true` disables both SDK signals. Production and staging require explicit log export configuration.
 
 Application log messages and fields are application-owned data. Remote log export can include their contents, including explicit error messages. Review what applications log before enabling a remote destination. Collector endpoint, header, and response values are excluded from automatic exporter failure messages.
+
+## Export diagnostics
+
+The generated executable installs a process-wide OpenTelemetry error handler before it constructs the App. This replaces any handler set during package initialization. If you embed the App with `InitializeApplication`, the host keeps its own handler.
+
+SDK warnings use the App's console or JSON format. The Telemetry logger writes them directly to stderr so an export failure cannot trigger another export.
 
 ## Delivery and limits
 
