@@ -287,11 +287,48 @@ func TestDeliveryFailures(t *testing.T) {
 		return nil, syscall.ECONNREFUSED
 	}}
 	retry, _, err := tr.post(t.Context(), []byte{1})
-	if !retry || !IsUnavailable(err) || strings.Contains(err.Error(), "secret") {
+	if retry || !IsUnavailable(err) || strings.Contains(err.Error(), "secret") {
 		t.Fatal("unsafe or unclassified network error")
 	}
 	tr.Shutdown(t.Context())
 	if tr.ExportSpans(t.Context(), nil) == nil {
 		t.Fatal("export accepted after shutdown")
+	}
+}
+
+// TestOfflineCollector avoids sleeping through the retry budget when local services are down.
+func TestOfflineCollector(t *testing.T) {
+	cleanEnv(t)
+	for _, signal := range []string{"TRACES", "LOGS"} {
+		for _, key := range []string{"", "ENDPOINT", signal + "_ENDPOINT"} {
+			t.Run(signal+"/"+key, func(t *testing.T) {
+				if key != "" {
+					t.Setenv("OTEL_EXPORTER_OTLP_"+key, "http://explicit.example")
+				}
+				e, err := newHTTP(signal, "http://local.example")
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer e.Shutdown(t.Context())
+				var calls atomic.Int32
+				e.client.Transport = &http.Transport{DialContext: func(context.Context, string, string) (net.Conn, error) {
+					if calls.Add(1) > 1 {
+						return nil, errors.New("unexpected second dial")
+					}
+					return nil, syscall.ECONNREFUSED
+				}}
+				if key == "" {
+					err = e.send(t.Context(), []byte{1})
+					if !errors.Is(err, syscall.ECONNREFUSED) || calls.Load() != 1 {
+						t.Fatalf("fallback dialed %d times, got %v", calls.Load(), err)
+					}
+					return
+				}
+				retry, _, err := e.post(t.Context(), []byte{1})
+				if !retry || !errors.Is(err, syscall.ECONNREFUSED) {
+					t.Fatal("explicit destination lost retry policy")
+				}
+			})
+		}
 	}
 }

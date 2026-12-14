@@ -26,6 +26,7 @@ type Option func(*config)
 type config struct{ fallback string }
 
 // WithFallbackEndpoint sets the base URL when neither OTLP endpoint is configured.
+// HTTP exports fail fast if the fallback Collector is unavailable during local startup.
 func WithFallbackEndpoint(base string) Option {
 	return func(c *config) { c.fallback = base }
 }

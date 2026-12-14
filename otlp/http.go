@@ -25,6 +25,7 @@ import (
 type exporter struct {
 	client   *http.Client
 	endpoint string
+	fallback bool
 	headers  http.Header
 	timeout  time.Duration
 	lifetime context.Context
@@ -38,7 +39,8 @@ func newHTTP(signal, base string) (*exporter, error) {
 	if !specific {
 		raw = setting(signal, "ENDPOINT")
 	}
-	if raw == "" {
+	fallback := raw == "" && base != ""
+	if fallback {
 		raw = base
 	}
 	if raw == "" {
@@ -94,7 +96,10 @@ func newHTTP(signal, base string) (*exporter, error) {
 	}
 	client := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	lifetime, stop := context.WithCancel(context.Background())
-	return &exporter{client: client, endpoint: u.String(), headers: headers, timeout: timeout, lifetime: lifetime, stop: stop}, nil
+	return &exporter{
+		client: client, endpoint: u.String(), fallback: fallback,
+		headers: headers, timeout: timeout, lifetime: lifetime, stop: stop,
+	}, nil
 }
 
 // credentials prevents misconfigured mTLS destinations from silently using default credentials.
@@ -175,6 +180,11 @@ func (e *exporter) post(ctx context.Context, body []byte) (bool, time.Duration, 
 	req.Header = e.headers.Clone()
 	resp, err := e.client.Do(req)
 	if err != nil {
+		// A missing local Collector should not hold short-lived commands open.
+		// The SDK will try the next batch when the Collector becomes available.
+		if e.fallback && IsUnavailable(err) {
+			return false, 0, transportError{err}
+		}
 		var network net.Error
 		retry := IsUnavailable(err) || errors.Is(err, io.ErrUnexpectedEOF) || (errors.As(err, &network) && network.Timeout())
 		return retry, 0, transportError{err}
