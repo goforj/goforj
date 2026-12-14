@@ -1995,7 +1995,7 @@ func TestTelemetryExporterErrorContract(t *testing.T) {
 	spans := []sdktrace.ReadOnlySpan{nil}
 	for _, cause := range []error{nil, context.Canceled, context.DeadlineExceeded, &url.Error{Op: "Post", URL: "https://collector.invalid/ingest/fake-review-path-token", Err: errors.New("fake-review-body-token")}} {
 		delegate := &telemetryDiagnosticExporter{failure: cause}
-		wrapped := telemetryExporter{SpanExporter: delegate}
+		wrapped := telemetryExporter{SpanExporter: delegate, automatic: true}
 		for _, operation := range []string{"export", "shutdown"} {
 			var err error
 			if operation == "export" {
@@ -2011,6 +2011,10 @@ func TestTelemetryExporterErrorContract(t *testing.T) {
 			}
 			if err == nil || err.Error() != "OTLP trace "+operation+" failed" || strings.Contains(fmt.Sprintf("%v", err), "fake-review-") {
 				t.Fatal("diagnostic leaked or error disappeared")
+			}
+			var failure *telemetryExportError
+			if !errors.As(err, &failure) || failure.AutomaticLocalExport() != (operation == "export") {
+				t.Fatal("only automatic export failures qualify for startup grace")
 			}
 			if !errors.Is(err, cause) {
 				t.Fatal("errors.Is lost underlying result")

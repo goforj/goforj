@@ -4,15 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
-	"goforj.dev/env/v3"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploghttp"
@@ -21,7 +23,10 @@ import (
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/resource"
 	"go.opentelemetry.io/otel/trace"
+	"goforj.dev/env/v3"
 	"golang.org/x/net/http/httpguts"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"{{.GoModuleName}}/internal/runtime"
 )
 
@@ -114,7 +119,8 @@ func (l *AppLogger) ConfigureTelemetry(ctx context.Context) error {
 			return fmt.Errorf("configure log identity failed")
 		}
 	}
-	processor := &managedLogProcessor{Processor: sdklog.NewBatchProcessor(logExporter{Exporter: exporter}, logBatchOptions()...)}
+	safe := logExporter{Exporter: exporter, automatic: localEndpoint != "" && name == ""}
+	processor := &managedLogProcessor{Processor: sdklog.NewBatchProcessor(safe, logBatchOptions()...)}
 	provider := sdklog.NewLoggerProvider(sdklog.WithResource(res),
 		sdklog.WithAttributeCountLimit(64), sdklog.WithAttributeValueLengthLimit(4096), sdklog.WithAttributeValueDepthLimit(8),
 		sdklog.WithProcessor(processor))
@@ -311,12 +317,15 @@ func validateLogTelemetrySettings() error {
 }
 
 // logExporter redacts collector-controlled errors while retaining their causes for explicit inspection.
-type logExporter struct{ sdklog.Exporter }
+type logExporter struct {
+	sdklog.Exporter
+	automatic bool
+}
 
 // Export prevents backend responses and credential-bearing endpoints from reaching automatic SDK diagnostics.
 func (e logExporter) Export(ctx context.Context, records []sdklog.Record) error {
 	if err := e.Exporter.Export(ctx, records); err != nil {
-		return logExportError{operation: "export", err: err}
+		return logExportError{operation: "export", err: err, automatic: e.automatic}
 	}
 	return nil
 }
@@ -339,6 +348,7 @@ func (e logExporter) ForceFlush(ctx context.Context) error {
 
 // logExportError keeps secrets out of automatic messages without preventing errors.Is and errors.As inspection.
 type logExportError struct {
+	automatic bool
 	operation string
 	err       error
 }
@@ -348,6 +358,48 @@ func (e logExportError) Error() string { return "OTLP log " + e.operation + " fa
 
 // Unwrap exposes the original error only to callers that explicitly inspect it.
 func (e logExportError) Unwrap() error { return e.err }
+
+// AutomaticLocalExport identifies delivery failures from the generated Alloy receiver.
+func (e logExportError) AutomaticLocalExport() bool { return e.automatic }
+
+// InstallTelemetryDiagnostics routes SDK background failures through the executable's
+// log format. A separate logger keeps these warnings out of the failing exporter.
+func InstallTelemetryDiagnostics() {
+	diagnostics := NewAppLogger().WithComponent("Telemetry")
+	otel.SetErrorHandler(telemetryDiagnostics{logger: diagnostics, graceUntil: time.Now().Add(15 * time.Second)})
+}
+
+// telemetryDiagnostics belongs to the launched process, never an embedded App or test provider.
+type telemetryDiagnostics struct {
+	logger     *AppLogger
+	graceUntil time.Time
+}
+
+// Handle filters only automatic diagnostics. Flush and shutdown callers still receive errors.
+func (d telemetryDiagnostics) Handle(err error) {
+	if err == nil {
+		return
+	}
+	var failure interface {
+		error
+		AutomaticLocalExport() bool
+	}
+	if errors.As(err, &failure) {
+		if failure.AutomaticLocalExport() && time.Now().Before(d.graceUntil) && collectorStarting(failure) {
+			return
+		}
+		// An SDK wrapper may include transport details outside the redacted error.
+		err = failure
+	}
+	d.logger.Warn().Msg(err.Error())
+}
+
+// collectorStarting recognizes transport failures while Docker publishes the local receiver.
+func collectorStarting(err error) bool {
+	var dns *net.DNSError
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, io.EOF) || errors.As(err, &dns) || status.Code(err) == codes.Unavailable
+}
 
 // managedLogProcessor releases the owned batch worker even if provider shutdown skips processors after an expired deadline.
 type managedLogProcessor struct {

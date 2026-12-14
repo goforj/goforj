@@ -22,6 +22,8 @@ The generated `grafana` Compose profile includes Alloy, Loki, and Tempo. Start `
 
 Alloy accepts HTTP/protobuf and gRPC on the existing local OTLP ports, `14318` and `14317`. Container apps use `alloy:4318` or `alloy:4317`. The `TEMPO_OTLP_HTTP_PORT` and `TEMPO_OTLP_GRPC_PORT` overrides continue to select the host receiver ports. Automatic export requires `APP_ENV=local` and the active `grafana` profile, and stays off inside test processes.
 
+The App starts without waiting for Alloy. For the first 15 seconds, it suppresses connection warnings for automatic local log and trace exports. Failed batches can still be lost. If Alloy stays offline, the next failed export produces a Telemetry warning in the App's log format. Explicit exporters and endpoints report failures immediately.
+
 Loki persists logs in its own named volume, with seven-day retention. Only service name, app, and deployment environment are indexed; trace IDs, span IDs, and application fields stay structured metadata. The local collector allows up to 2 MiB and 512 metadata entries per record to accommodate nested application fields alongside OTel resource and scope metadata. Its query API defaults to `http://localhost:13100`, configurable through `LOKI_HTTP_PORT`.
 {{- else }}
 Enable the Grafana, Observability, and Docker components to generate the local logging stack, or configure an external OTLP log receiver.

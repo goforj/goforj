@@ -375,6 +375,7 @@ func onceCleanup(cleanup func()) *applicationCleanup {
 
 // runApplication initializes the App only after preboot commands have been handled.
 func runApplication(args []string) error {
+	logger.InstallTelemetryDiagnostics()
 	application, err := InitializeApplication()
 	if err != nil {
 		// Initialization failures stay fatal instead of inheriting an exit status from a provider error.

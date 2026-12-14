@@ -164,7 +164,7 @@ func (m *Manager) ConfigureTelemetry(ctx context.Context) error {
 		if err != nil {
 			return &telemetryExportError{operation: "configuration", err: err}
 		}
-		exporter = telemetryExporter{SpanExporter: exporter}
+		exporter = telemetryExporter{SpanExporter: exporter, automatic: localEndpoint != "" && !exporterConfigured}
 	}
 	if err := m.installTelemetryProvider(ctx, exporter, options...); err != nil {
 		return err
@@ -177,12 +177,15 @@ func (m *Manager) ConfigureTelemetry(ctx context.Context) error {
 }
 
 // telemetryExporter keeps collector responses and endpoint credentials out of automatic SDK diagnostics.
-type telemetryExporter struct{ sdktrace.SpanExporter }
+type telemetryExporter struct {
+	sdktrace.SpanExporter
+	automatic bool
+}
 
 // ExportSpans preserves delivery and error inspection while redacting automatic diagnostic text.
 func (e telemetryExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
 	if err := e.SpanExporter.ExportSpans(ctx, spans); err != nil {
-		return &telemetryExportError{operation: "export", err: err}
+		return &telemetryExportError{operation: "export", err: err, automatic: e.automatic}
 	}
 	return nil
 }
@@ -197,9 +200,13 @@ func (e telemetryExporter) Shutdown(ctx context.Context) error {
 
 // telemetryExportError retains the underlying cause without exposing its potentially private message to loggers.
 type telemetryExportError struct {
+	automatic bool
 	operation string
 	err       error
 }
+
+// AutomaticLocalExport identifies delivery failures from the generated Alloy receiver.
+func (e telemetryExportError) AutomaticLocalExport() bool { return e.automatic }
 
 // Error provides stable diagnostics that do not include collector-controlled content.
 func (e telemetryExportError) Error() string { return "OTLP trace " + e.operation + " failed" }

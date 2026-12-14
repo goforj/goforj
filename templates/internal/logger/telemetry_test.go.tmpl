@@ -1,22 +1,32 @@
 package logger
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/log"
 	"go.opentelemetry.io/otel/log/global"
 	sdklog "go.opentelemetry.io/otel/sdk/log"
 	"go.opentelemetry.io/otel/sdk/trace"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // logMemoryExporter records immutable SDK snapshots for correlation and queue behavior checks.
@@ -524,5 +534,77 @@ func TestExplicitTraceFieldsRemainAvailableWithoutContext(t *testing.T) {
 	exporter.records[0].WalkAttributes(func(value attribute.KeyValue) bool { fields[value.Key] = value.Value.AsString(); return true })
 	if fields["trace_id"] != "external-trace" || fields["span_id"] != "external-span" {
 		t.Fatal("explicit correlation fields were lost")
+	}
+}
+
+// TestTelemetryDiagnostics limits startup silence to local collector connectivity failures.
+func TestTelemetryDiagnostics(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		cause   error
+		auto    bool
+		expired bool
+		quiet   bool
+	}{
+		{"refused", syscall.ECONNREFUSED, true, false, true},
+		{"reset", syscall.ECONNRESET, true, false, true},
+		{"socket closed", io.EOF, true, false, true},
+		{"compose DNS", &net.DNSError{Err: "private"}, true, false, true},
+		{"grpc unavailable", status.Error(codes.Unavailable, "private"), true, false, true},
+		{"grpc denied", status.Error(codes.PermissionDenied, "private"), true, false, false},
+		{"collector rejected", errors.New("private"), true, false, false},
+		{"explicit destination", syscall.ECONNREFUSED, false, false, false},
+		{"persistent", syscall.ECONNREFUSED, true, true, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var output bytes.Buffer
+			l := newAppLoggerWithWriters(logConfig{format: logFormatJSON}, 0, &output, io.Discard)
+			d := telemetryDiagnostics{logger: l, graceUntil: time.Now().Add(time.Minute)}
+			if tt.expired {
+				d.graceUntil = time.Now().Add(-time.Second)
+			}
+			cause := fmt.Errorf("private transport: %w", tt.cause)
+			failure := logExportError{operation: "export", automatic: tt.auto, err: cause}
+			d.Handle(fmt.Errorf("private wrapper: %w", failure))
+			if tt.quiet {
+				if output.Len() != 0 {
+					t.Fatal(output.String())
+				}
+				return
+			}
+			var event map[string]any
+			if json.Unmarshal(output.Bytes(), &event) != nil || event["level"] != "warn" || event["message"] != "OTLP log export failed" || strings.Contains(output.String(), "private") {
+				t.Fatalf("expected one redacted App warning, got %s", output.String())
+			}
+		})
+	}
+}
+
+// TestTelemetryDiagnosticProcess isolates the SDK's process-wide handler from other test providers.
+func TestTelemetryDiagnosticProcess(t *testing.T) {
+	if os.Getenv("GOFORJ_TEST_OTLP_DIAGNOSTICS") == "1" {
+		InstallTelemetryDiagnostics()
+		otel.Handle(nil)
+		otel.Handle(logExportError{operation: "export", automatic: true, err: syscall.ECONNREFUSED})
+		otel.Handle(logExportError{operation: "export", err: syscall.ECONNREFUSED})
+		otel.Handle(errors.New("SDK warning"))
+		return
+	}
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTelemetryDiagnosticProcess$")
+	cmd.Env = append(os.Environ(), "GOFORJ_TEST_OTLP_DIAGNOSTICS=1", "APP_LOG_FORMAT=json", "APP_NAME=Probe")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%v: %s", err, stderr.String())
+	}
+	lines := strings.Split(strings.TrimSpace(stderr.String()), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("expected two SDK warnings, got %s", stderr.String())
+	}
+	for i, message := range []string{"OTLP log export failed", "SDK warning"} {
+		var event map[string]any
+		if json.Unmarshal([]byte(lines[i]), &event) != nil || event["component"] != "Telemetry" || event["message"] != message {
+			t.Fatalf("unexpected diagnostic: %s", lines[i])
+		}
 	}
 }
