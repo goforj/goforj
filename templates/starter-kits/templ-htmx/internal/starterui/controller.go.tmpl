@@ -2,17 +2,17 @@ package starterui
 
 import (
 	"bytes"
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	"errors"
 {{- end }}
 	"net/http"
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	"strings"
 {{- end }}
 
 	"github.com/a-h/templ"
 	"goforj.dev/web"
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	"golang.org/x/crypto/bcrypt"
 
 	"{{.GoModuleName}}/internal/auth"
@@ -20,21 +20,21 @@ import (
 )
 
 // passwordChangesEnabled keeps the settings form in sync with the generated routes.
-const passwordChangesEnabled = {{if and .Components.Auth .Components.HasDatabase}}true{{else}}false{{end}}
+const passwordChangesEnabled = {{if .FrontendAuth}}true{{else}}false{{end}}
 
 // Controller serves the templ + htmx starter pages.
 type Controller struct {
 {{- if .ComponentLibrary }}
 	posts []post
 {{- end }}
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	auth *auth.Service
 {{- end }}
 }
 
 // NewController creates the starter UI controller.
 func NewController(
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	authService *auth.Service,
 {{- end }}
 ) *Controller {
@@ -42,7 +42,7 @@ func NewController(
 {{- if .ComponentLibrary }}
 		posts: samplePosts(),
 {{- end }}
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 		auth: authService,
 {{- end }}
 	}
@@ -60,11 +60,13 @@ func (c *Controller) Routes() []web.Route {
 		web.NewRoute(http.MethodGet, "/components/overlays", c.Overlays),
 		web.NewRoute(http.MethodGet, "/components/data", c.Data),
 {{- end }}
+{{- if or .FrontendAuth .LegacySettingsPreview }}
 		web.NewRoute(http.MethodGet, "/settings", c.Settings),
 		web.NewRoute(http.MethodGet, "/settings/profile", c.SettingsProfile),
 		web.NewRoute(http.MethodGet, "/settings/password", c.SettingsPassword),
 		web.NewRoute(http.MethodGet, "/settings/appearance", c.SettingsAppearance),
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- end }}
+{{- if .FrontendAuth }}
 		web.NewRoute(http.MethodPost, "/settings/password", c.ChangePassword),
 		web.NewRoute(http.MethodGet, "/login", c.LoginPage),
 		web.NewRoute(http.MethodGet, "/register", c.RegisterPage),
@@ -141,7 +143,7 @@ func (c *Controller) SettingsPassword(r web.Context) error {
 	return c.renderAppPage(r, "Password settings", SettingsPasswordPage)
 }
 
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 
 // ChangePassword checks the session before reading credentials from the request body.
 func (c *Controller) ChangePassword(r web.Context) error {
@@ -197,7 +199,7 @@ func (c *Controller) SettingsAppearance(r web.Context) error {
 
 // renderAppPage keeps full pages and htmx fragments behind the same session check.
 func (c *Controller) renderAppPage(r web.Context, title string, page func(PageData) templ.Component) error {
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	return c.requirePageAuth(r, func(_ web.Context, user *auth.User) error {
 		return render(r, page(PageData{
 			Title: title,
@@ -209,7 +211,7 @@ func (c *Controller) renderAppPage(r web.Context, title string, page func(PageDa
 {{- end }}
 }
 
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 // requirePageAuth redirects expired sessions before rendering any part of a page.
 func (c *Controller) requirePageAuth(r web.Context, next func(web.Context, *auth.User) error) error {
 	user, err := c.auth.AuthenticateRequest(r)
@@ -251,7 +253,7 @@ func (c *Controller) VerifyEmailPage(r web.Context) error {
 	return render(r, VerifyEmailPage(LoginPageData{}))
 }
 
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 // Login authenticates the submitted form and redirects to the dashboard.
 func (c *Controller) Login(r web.Context) error {
 	if err := r.Request().ParseForm(); err != nil {
@@ -302,7 +304,7 @@ func (c *Controller) Logout(r web.Context) error {
 }
 {{- end }}
 
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 // UserFromAuth converts an auth user into display data.
 func UserFromAuth(user *auth.User) UserData {
 	if user == nil {

@@ -2,6 +2,7 @@
 import { computed, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Settings } from '@lucide/vue'
+import { authEnabled } from '@/lib/auth'
 import { appNavMain } from '@/lib/navigation'
 import {
   CommandDialog,
@@ -37,11 +38,11 @@ const routes = computed(() => {
     }))
   })
 
-  const settingsEntries = [
+  const settingsEntries = authEnabled ? [
     { path: '/settings/profile', title: 'Profile settings', icon: Settings },
     { path: '/settings/password', title: 'Password settings', icon: Settings },
     { path: '/settings/appearance', title: 'Appearance settings', icon: Settings },
-  ]
+  ] : []
 
   return [...navigationEntries, ...settingsEntries].sort((a, b) => a.title.localeCompare(b.title))
 })
@@ -76,8 +77,8 @@ async function logout() {
           {{ entry.title }}
         </CommandItem>
       </CommandGroup>
-      <CommandSeparator />
-      <CommandGroup heading="Actions">
+      <CommandSeparator v-if="authEnabled" />
+      <CommandGroup v-if="authEnabled" heading="Actions">
         <CommandItem value="Log out" @select="logout">Log out</CommandItem>
       </CommandGroup>
     </CommandList>

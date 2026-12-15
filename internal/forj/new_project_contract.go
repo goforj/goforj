@@ -99,6 +99,7 @@ func projectCreationSchema() NewProjectSchema {
 		{Key: "path", Role: "directory", Label: "Project directory", Kind: "path", Step: "Project", Required: true, Default: "", Description: "A new or empty directory"},
 		{Key: "components", Label: "Components", Kind: "multi", Step: "Stack", Default: defaults, Options: components, Description: "Required components are included automatically"},
 		{Key: "starter-kit", Label: "Starter kit", Kind: "select", Step: "Stack", Default: string(project.DefaultStarterKit()), Options: kits, DependsOn: "components", Requires: []string{string(project.ComponentWebUI)}},
+		{Key: "frontend-auth", Label: "Frontend Auth", Kind: "select", Step: "Stack", Default: "auto", DependsOn: "components", Requires: []string{string(project.ComponentWebUI)}, Options: []NewProjectOption{{Value: "auto", Label: "Follow Go Auth"}, {Value: "on", Label: "On (enable Go Auth)"}, {Value: "off", Label: "Off"}}},
 		{Key: "component-library", Label: "Component library", Kind: "boolean", Step: "Stack", Default: true, DependsOn: "components", Requires: []string{string(project.ComponentWebUI)}, Description: "Include the starter kit's component examples"},
 		{Key: "help-format", Label: "CLI help format", Kind: "select", Step: "Options", Default: string(project.DefaultHelpFormat()), Options: formats},
 		{Key: "atlas", Label: "Atlas agent support", Kind: "select", Step: "Options", Default: "recommended", Options: modes},
@@ -154,8 +155,12 @@ func (c *NewProjectCmd) noninteractiveModel() (model, error) {
 		groups[definition.ExclusiveGroup] = string(definition.Key)
 	}
 	m.config.Render.Components.ResolveDependencies()
+	frontendAuth := strings.ToLower(strings.TrimSpace(c.FrontendAuth))
+	if frontendAuth == "" {
+		frontendAuth = "auto"
+	}
 	for _, field := range projectCreationSchema().Fields {
-		value := map[string]string{"starter-kit": c.StarterKit, "help-format": c.HelpFormat, "atlas": c.Atlas}[field.Key]
+		value := map[string]string{"frontend-auth": frontendAuth, "starter-kit": c.StarterKit, "help-format": c.HelpFormat, "atlas": c.Atlas}[field.Key]
 		if field.Kind != "select" {
 			continue
 		}
@@ -174,9 +179,11 @@ func (c *NewProjectCmd) noninteractiveModel() (model, error) {
 		return m, err
 	}
 	m.config.Render.HelpFormat = project.HelpFormat(c.HelpFormat)
-	if !c.ComponentLibrary {
-		m.config.Render.StarterKitOptions = project.NewStarterKitOptions(false)
+	disableAuth, err := project.SelectFrontendAuth(frontendAuth, m.config.Render.StarterKit, m.components(), project.Components{})
+	if err != nil {
+		return m, err
 	}
+	m.config.Render.StarterKitOptions = project.StarterOptions(m.config.Render.StarterKit, c.ComponentLibrary, disableAuth)
 	m.atlasMode = atlasMode(c.Atlas)
 	if c.Atlas != "custom" && (c.AtlasAgents != "@default" || c.AtlasSurfaces != "@default") {
 		return m, fmt.Errorf("--atlas-agents and --atlas-surfaces require --atlas=custom")

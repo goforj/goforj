@@ -195,6 +195,9 @@ type templateRenderConfig struct {
 	ProjectComponents           project.Components
 	StarterKit                  project.StarterKit
 	ComponentLibrary            bool
+	FrontendAuth                bool
+	StarterUIDir                string
+	LegacySettingsPreview       bool
 	HelpFormat                  project.HelpFormat
 	Resources                   resourceRenderValues
 	HelpFormatterFunc           string
@@ -1210,8 +1213,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		return fmt.Errorf("sync core libraries: %w", err)
 	}
 
-	usesTemplHTMX := appRenderStarterKit(p.config, project.DefaultApp()) == project.StarterKitTemplHTMX
-	if usesTemplHTMX {
+	if p.usesTemplHTMX() {
 		if err := p.timeRenderStage("runTemplGenerate", p.runTemplGenerate); err != nil {
 			return fmt.Errorf("templ generate: %w", err)
 		}
@@ -2891,6 +2893,9 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 	if err := p.migrateFrontendDistPlaceholder(app); err != nil {
 		return err
 	}
+	if err := p.refreshStarterAuthRoutes(app); err != nil {
+		return err
+	}
 	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
 		return err
 	}
@@ -2904,6 +2909,70 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 		return p.scaffoldAppStarterKit(app)
 	}
 	return nil
+}
+
+// refreshStarterAuthRoutes keeps route arguments and Wire providers in sync when Auth changes.
+// Both files belong to the App. Only replace a pair that matches the same stock configuration.
+func (p *ProjectRenderer) refreshStarterAuthRoutes(app project.App) error {
+	kit := appRenderStarterKit(p.config, app)
+	if kit == project.StarterKitNone || p.config.Render.Components.DemoApp || p.config.Render.Example != "" {
+		return nil
+	}
+	pair := starterRouteMappings(app)
+	var existing [2][]byte
+	for i, mapping := range pair {
+		content, err := p.workspace.readFile(mapping.dest)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		existing[i] = content
+	}
+	data := p.workspace.templateDataForApp(p.config, app)
+	for _, mode := range []struct{ api, login bool }{{false, false}, {true, true}, {true, false}} {
+		if mode.login && kit != project.StarterKitTemplHTMX {
+			continue
+		}
+		if mode.api == data.Components.Auth && (kit != project.StarterKitTemplHTMX || mode.login == data.FrontendAuth) {
+			continue
+		}
+		previous := data
+		previous.Components.Auth = mode.api
+		if mode.api && !previous.Components.HasDatabase() {
+			previous.Components.DatabaseSQLite = true
+		}
+		previous.FrontendAuth = mode.login
+		matches := true
+		for i, mapping := range pair {
+			stock, err := p.templateFileContent(mapping.dest, mapping.tmpl, previous)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(existing[i], stock) {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			for _, mapping := range pair {
+				if err := p.renderTemplateFileWithAtomicWrite(mapping.dest, mapping.tmpl, data, true, 0644, "seed"); err != nil {
+					return err
+				}
+			}
+			break
+		}
+	}
+	return nil
+}
+
+// starterRouteMappings pairs the API route signature with the Wire set that supplies it.
+func starterRouteMappings(app project.App) [2]templateMapping {
+	return [2]templateMapping{
+		mapTemplateTo("app/routes.go.tmpl", filepath.Join(projectlayout.AppDir(".", app), "routes.go")),
+		mapTemplateTo("wire/inject_http_controllers_app.go.tmpl", filepath.Join(projectlayout.WireDir(".", app), "inject_http_controllers_app.go")),
+	}
 }
 
 // migrateFrontendDistPlaceholder updates the old generated "no frontend deployed" page without touching real SPA builds.
@@ -3073,10 +3142,8 @@ func (p *ProjectRenderer) appOwnedMappings(app project.App) []templateMapping {
 		mappings = append(mappings, mapTemplateTo("frontend/dist/index.html.tmpl", projectlayout.FrontendDistIndex(".", app)))
 	}
 	if components.WebAPI || components.WebUI {
-		mappings = append(mappings,
-			mapTemplateTo("app/routes.go.tmpl", filepath.Join(appDir, "routes.go")),
-			mapTemplateTo("wire/inject_http_controllers_app.go.tmpl", filepath.Join(wireDir, "inject_http_controllers_app.go")),
-		)
+		routes := starterRouteMappings(app)
+		mappings = append(mappings, routes[:]...)
 	}
 	if components.HasDatabase() {
 		mappings = append(mappings, mapTemplateTo("wire/inject_repositories_app.go.tmpl", filepath.Join(wireDir, "inject_repositories_app.go")))
@@ -3202,7 +3269,7 @@ func (p *ProjectRenderer) syncCoreLibrariesInDir(dir string) error {
 		components = project.ProjectComponents(p.config)
 	}
 	modules := coredeps.SyncCoreLibraries(components)
-	if p.config != nil && p.config.Render.StarterKit == project.StarterKitTemplHTMX {
+	if p.usesTemplHTMX() {
 		modules = append(modules, "github.com/a-h/templ@"+coredeps.MustVersionFor("github.com/a-h/templ"))
 	}
 	modules, skipped, err := coreModulesNeedingSync(filepath.Join(projectDir, "go.mod"), modules)
@@ -3292,6 +3359,22 @@ func readGoModModuleState(path string) (goModModuleState, error) {
 		state.replaces[replacement.Old.String()] = true
 	}
 	return state, nil
+}
+
+// usesTemplHTMX includes named Apps when planning shared module dependencies and code generation.
+func (p *ProjectRenderer) usesTemplHTMX() bool {
+	if p.config == nil {
+		return false
+	}
+	if p.config.Render.StarterKit == project.StarterKitTemplHTMX {
+		return true
+	}
+	for _, cfg := range p.config.Apps {
+		if cfg.StarterKit == project.StarterKitTemplHTMX && cfg.Components.WebUI {
+			return true
+		}
+	}
+	return false
 }
 
 // runTemplGenerate centralizes run templ generate behavior so callers follow the same contract.
@@ -3491,8 +3574,11 @@ func (p *ProjectRenderer) scaffoldAppStarterKit(app project.App) error {
 		return err
 	}
 	if exists {
-		if starterKit == project.StarterKitTemplHTMX && app.Name == project.DefaultAppName {
+		if starterKit == project.StarterKitTemplHTMX && (app.Name == project.DefaultAppName || p.workspace.starterUIDir(app, starterKit) != "internal/starterui") {
 			return p.refreshTemplSessionFiles(app)
+		}
+		if starterKit == project.StarterKitVue || starterKit == project.StarterKitReact {
+			return p.configureBrowserAuth(app)
 		}
 		return nil
 	}
@@ -3504,7 +3590,7 @@ func (p *ProjectRenderer) scaffoldAppStarterKit(app project.App) error {
 func (p *ProjectRenderer) refreshTemplSessionFiles(app project.App) error {
 	data := p.workspace.templateDataForApp(p.config, app)
 	for _, name := range []string{"controller.go", "controller_test.go", "layout.templ"} {
-		dest := filepath.Join("internal", "starterui", name)
+		dest := filepath.Join(data.StarterUIDir, name)
 		existing, err := p.workspace.readFile(dest)
 		if os.IsNotExist(err) {
 			continue
@@ -3534,9 +3620,19 @@ func (p *ProjectRenderer) refreshTemplSessionFiles(app project.App) error {
 		for _, components := range variants {
 			previous := data
 			previous.Components = components
+			previous.FrontendAuth = components.Auth
+			// Older public starters exposed disabled account settings as a preview.
+			previous.LegacySettingsPreview = !components.Auth
 			stock, err := p.templateFileContent(dest, tmpl, previous)
 			if err != nil {
 				return err
+			}
+			if !components.Auth && !bytes.Equal(existing, stock) {
+				previous.LegacySettingsPreview = false
+				stock, err = p.templateFileContent(dest, tmpl, previous)
+				if err != nil {
+					return err
+				}
 			}
 			if bytes.Equal(existing, stock) {
 				matched = true
@@ -3551,7 +3647,7 @@ func (p *ProjectRenderer) refreshTemplSessionFiles(app project.App) error {
 		}
 		// Preserve custom routing, but surface the starter's public session path before
 		// refreshing its tests and navigation to advertise authenticated behavior.
-		if name == "controller.go" && data.Components.Auth && data.Components.HasDatabase() &&
+		if name == "controller.go" && data.FrontendAuth &&
 			bytes.Contains(existing, []byte("return render(r, page(PageData{Title: title, User: fallbackUserData()}))")) {
 			return fmt.Errorf("%s has custom changes and still renders the dashboard without a session. Update renderAppPage to check the session or explicitly implement your public page policy, then run forj render again", dest)
 		}
@@ -3579,7 +3675,7 @@ func (p *ProjectRenderer) scaffoldStarterKitForApp(app project.App, starterKit p
 			return err
 		}
 	}
-	if err := p.renderStarterKitFeatureFiles(sourceRoot, frontendDir, componentLibrary); err != nil {
+	if err := p.renderStarterKitFeatureFiles(sourceRoot, frontendDir, componentLibrary, app); err != nil {
 		return err
 	}
 	if !componentLibrary {
@@ -3587,6 +3683,11 @@ func (p *ProjectRenderer) scaffoldStarterKitForApp(app project.App, starterKit p
 			if err := p.copyRawPathToDest(variantDist, filepath.Join(frontendDir, "dist")); err != nil {
 				return err
 			}
+		}
+	}
+	if starterKit == project.StarterKitVue || starterKit == project.StarterKitReact {
+		if err := p.configureBrowserAuth(app); err != nil {
+			return err
 		}
 	}
 	if starterKit == project.StarterKitTemplHTMX {
@@ -3606,6 +3707,31 @@ func (p *ProjectRenderer) scaffoldStarterKitForApp(app project.App, starterKit p
 			return p.ensureFrontendPlaceholderAssets(app)
 		}
 		return p.writeFrontendDistPlaceholder(projectlayout.FrontendDistIndex(".", app), defaultFrontendDistPlaceholderContent())
+	}
+	return nil
+}
+
+// configureBrowserAuth keeps the Vite entry and embedded bundle on the same session policy.
+func (p *ProjectRenderer) configureBrowserAuth(app project.App) error {
+	enabled := appStarterKitOptions(p.config, app).AuthEnabled(appRenderComponents(p.config, app))
+	from, to := `<html lang="en" data-auth="on"`, `<html lang="en" data-auth="off"`
+	if enabled {
+		from, to = to, from
+	}
+	for _, name := range []string{"index.html", "dist/index.html"} {
+		path := filepath.Join(projectlayout.FrontendDir(".", app), name)
+		content, err := p.workspace.readFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if bytes.Contains(content, []byte(from)) {
+			if err := p.workspace.writeFileAtomically(path, bytes.Replace(content, []byte(from), []byte(to), 1), 0644); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -3684,7 +3810,7 @@ func starterKitComponentLibraryOffDist(starterKit project.StarterKit) string {
 }
 
 // renderStarterKitFeatureFiles resolves small feature blocks without duplicating complete frontend starter kits.
-func (p *ProjectRenderer) renderStarterKitFeatureFiles(sourceRoot, frontendDir string, componentLibrary bool) error {
+func (p *ProjectRenderer) renderStarterKitFeatureFiles(sourceRoot, frontendDir string, componentLibrary bool, app project.App) error {
 	for _, rel := range []string{"src/app.ts", "src/style.css", "src/App.tsx", "src/router.ts", "src/lib/navigation.ts", "src/views/DashboardView.vue"} {
 		source := filepath.Join(sourceRoot, rel)
 		content, err := templatesFS.ReadFile(source)
@@ -3700,6 +3826,10 @@ func (p *ProjectRenderer) renderStarterKitFeatureFiles(sourceRoot, frontendDir s
 		filtered, err := filterStarterKitFeature(content, componentLibrary)
 		if err != nil {
 			return fmt.Errorf("render starter-kit feature file %s: %w", source, err)
+		}
+		if rel == "src/style.css" && app.Name != project.DefaultAppName && appRenderStarterKit(p.config, app) == project.StarterKitTemplHTMX {
+			dir := p.workspace.starterUIDir(app, project.StarterKitTemplHTMX)
+			filtered = bytes.Replace(filtered, []byte("../../../../internal/starterui/"), []byte("../../../../"+dir+"/"), 1)
 		}
 		if err := p.workspace.writeFile(filepath.Join(frontendDir, rel), filtered, 0o644); err != nil {
 			return err
@@ -3751,6 +3881,21 @@ func filterStarterKitFeature(content []byte, componentLibrary bool) ([]byte, err
 	return []byte(strings.Join(output, "\n")), nil
 }
 
+// starterUIDir isolates new Apps so a public dashboard cannot supply another App's login policy.
+// Preserve existing routes that import a shared, owner-edited starter package.
+func (w projectRenderWorkspace) starterUIDir(app project.App, kit project.StarterKit) string {
+	const shared = "internal/starterui"
+	if kit != project.StarterKitTemplHTMX || app.Name == "" || app.Name == project.DefaultAppName {
+		return shared
+	}
+	appDir := projectlayout.AppDir(".", app)
+	routes, err := w.readFile(filepath.Join(appDir, "routes.go"))
+	if err == nil && bytes.Contains(routes, []byte(`/internal/starterui"`)) {
+		return shared
+	}
+	return filepath.ToSlash(filepath.Join(appDir, "starterui"))
+}
+
 // scaffoldTemplHTMXStarterKitForApp keeps server-rendered templates aligned when the frontend starter is refreshed.
 func (p *ProjectRenderer) scaffoldTemplHTMXStarterKitForApp(app project.App, overwriteGeneratedTemplates bool) error {
 	mappings := []templateMapping{
@@ -3773,6 +3918,10 @@ func (p *ProjectRenderer) scaffoldTemplHTMXStarterKitForApp(app project.App, ove
 			mapTemplateTo("starter-kits/templ-htmx/internal/starterui/components_overlays.templ.tmpl", "internal/starterui/components_overlays.templ"),
 			mapTemplateTo("starter-kits/templ-htmx/internal/starterui/components_views.templ.tmpl", "internal/starterui/components_views.templ"),
 		)
+	}
+	dir := p.workspace.starterUIDir(app, project.StarterKitTemplHTMX)
+	for i := range mappings {
+		mappings[i].dest = filepath.Join(dir, filepath.Base(mappings[i].dest))
 	}
 	if overwriteGeneratedTemplates {
 		return p.writeTemplateMappingsForApp(app, mappings)
@@ -4176,6 +4325,8 @@ func (w projectRenderWorkspace) templateDataForApp(config *project.Config, app p
 		ProjectComponents:           project.ProjectComponents(config),
 		StarterKit:                  starterKit,
 		ComponentLibrary:            appRenderComponentLibrary(config, app),
+		StarterUIDir:                w.starterUIDir(app, starterKit),
+		FrontendAuth:                appStarterKitOptions(config, app).AuthEnabled(components),
 		HelpFormat:                  helpFormat,
 		CustomLighthouseDashboard:   w.customLighthouseDashboard,
 		HelpFormatterFunc:           helpFormatterFunc(helpFormat),
@@ -4277,8 +4428,13 @@ func appRenderStarterKit(config *project.Config, app project.App) project.Starte
 
 // appRenderComponentLibrary resolves the default-on showcase choice for one App.
 func appRenderComponentLibrary(config *project.Config, app project.App) bool {
+	return appStarterKitOptions(config, app).ComponentLibraryEnabled()
+}
+
+// appStarterKitOptions keeps UI choices local to each App.
+func appStarterKitOptions(config *project.Config, app project.App) *project.StarterKitOptions {
 	if config == nil {
-		return true
+		return nil
 	}
 	options := config.Render.StarterKitOptions
 	if app.Name != "" && app.Name != project.DefaultAppName {
@@ -4286,7 +4442,7 @@ func appRenderComponentLibrary(config *project.Config, app project.App) bool {
 			options = appConfig.StarterKitOptions
 		}
 	}
-	return options.ComponentLibraryEnabled()
+	return options
 }
 
 // runtimeAppMetadataForRender creates the compiled App table from one project's discovered and configured Apps.
@@ -4680,7 +4836,7 @@ func (p *ProjectRenderer) frontendSteps() []string {
 		cmd := "cd " + filepath.ToSlash(projectlayout.FrontendDir(".", project.DefaultApp())) + " && " + generatedFrontendNPMInstallCommand
 		steps = append(steps, fmt.Sprintf("Install frontend deps if you plan to edit the UI: %s", renderCommand(cmd)))
 	}
-	if p.config.Render.StarterKit != project.StarterKitNone && p.config.Render.Components.Auth && p.config.Render.Components.HasDatabase() {
+	if p.config.Render.StarterKit != project.StarterKitNone && p.config.Render.StarterKitOptions.AuthEnabled(p.config.Render.Components) {
 		starterKitName := "starter app"
 		if definition, ok := project.StarterKitDefinitionByKey(p.config.Render.StarterKit); ok {
 			starterKitName = definition.Label + " app"

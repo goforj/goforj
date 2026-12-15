@@ -160,6 +160,15 @@ func (c *ProjectConfig) UnmarshalYAML(value *yaml.Node) error {
 	if legacyDefaults {
 		c.migrateLegacyPrimitiveComponents()
 	}
+	if err := c.Render.StarterKitOptions.applyAuth(c.Render.StarterKit, &c.Render.Components, Components{}); err != nil {
+		return fmt.Errorf("render: %w", err)
+	}
+	for name, app := range c.Apps {
+		if err := app.StarterKitOptions.applyAuth(app.StarterKit, &app.Components, c.Render.Components); err != nil {
+			return fmt.Errorf("app %s: %w", name, err)
+		}
+		c.Apps[name] = app
+	}
 	c.needsComponentMigration = legacyDefaults || yamlMappingValue(render, "component_contract") != nil || projectConfigNeedsComponentMigration(value)
 	return nil
 }

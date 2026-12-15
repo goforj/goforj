@@ -84,20 +84,21 @@ const (
 )
 
 type appWizardModel struct {
-	appName          string
-	stage            appWizardStage
-	componentList    list.Model
-	helpFormatList   list.Model
-	starterKitList   list.Model
-	devRunInput      textinput.Model
-	available        project.Components
-	components       project.Components
-	helpFormat       project.HelpFormat
-	starterKit       project.StarterKit
-	componentLibrary bool
-	devRunEnabled    bool
-	cancelled        bool
-	termWidth        int
+	appName             string
+	stage               appWizardStage
+	componentList       list.Model
+	helpFormatList      list.Model
+	starterKitList      list.Model
+	devRunInput         textinput.Model
+	available           project.Components
+	components          project.Components
+	helpFormat          project.HelpFormat
+	starterKit          project.StarterKit
+	componentLibrary    bool
+	disableFrontendAuth bool
+	devRunEnabled       bool
+	cancelled           bool
+	termWidth           int
 }
 
 // runAppWizard selects one complete App creation shape or returns the shared cancellation sentinel.
@@ -115,16 +116,11 @@ func runAppWizard(appName string, config *project.Config) (RenderOptions, error)
 		return RenderOptions{}, errAppCreationCancelled
 	}
 	return RenderOptions{
-		Components: model.components,
-		StarterKit: model.starterKit,
-		StarterKitOptions: func() *project.StarterKitOptions {
-			if model.starterKit == project.StarterKitNone || model.componentLibrary {
-				return nil
-			}
-			return project.NewStarterKitOptions(false)
-		}(),
-		HelpFormat:    model.helpFormat,
-		DevRunCommand: model.devRunCommand(),
+		Components:        model.components,
+		StarterKit:        model.starterKit,
+		StarterKitOptions: project.StarterOptions(model.starterKit, model.componentLibrary, model.disableFrontendAuth && model.components.Auth),
+		HelpFormat:        model.helpFormat,
+		DevRunCommand:     model.devRunCommand(),
 	}, nil
 }
 
@@ -258,6 +254,17 @@ func (m appWizardModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.stage = appWizardHelpFormat
 				return m, nil
 			}
+			if strings.EqualFold(msg.String(), "a") && m.highlightedStarterKit() != project.StarterKitNone {
+				if !m.components.Auth {
+					m.setComponentSelected(project.ComponentAuth, true)
+					m.normalizeComponentSelections()
+					m.applyComponentSelection()
+					m.disableFrontendAuth = false
+				} else {
+					m.disableFrontendAuth = !m.disableFrontendAuth
+				}
+				return m, nil
+			}
 			if msg.String() == "space" {
 				if m.highlightedStarterKit() != project.StarterKitNone {
 					m.componentLibrary = !m.componentLibrary
@@ -333,7 +340,7 @@ func (m appWizardModel) View() tea.View {
 	case appWizardStarterKit:
 		panels = append(panels, wizardPanel("Components", wizardPrimaryStyle.Render(componentNames), m.termWidth, false))
 		panels = append(panels, wizardPanel("Starter Kit", lipgloss.JoinVertical(lipgloss.Left, m.renderStarterKitList(), "", m.renderStarterKitOptions()), m.termWidth, true))
-		actions = []string{"Space to toggle option", "Enter to continue", "Shift+Tab to go back", "Esc to cancel"}
+		actions = []string{"Space toggle library", "A toggle Auth", "Enter to continue", "Shift+Tab to go back", "Esc to cancel"}
 	case appWizardHelpFormat:
 		panels = append(panels, wizardPanel("Components", wizardPrimaryStyle.Render(componentNames), m.termWidth, false))
 		panels = append(panels, m.renderHelpFormatStage())
@@ -348,6 +355,7 @@ func (m appWizardModel) View() tea.View {
 			{"Components", componentNames},
 			{"Starter kit", m.selectedStarterKitSummary()},
 			{"Component library", m.selectedComponentLibrarySummary()},
+			{"Frontend Auth", m.frontendAuthSummary()},
 			{"Help format", m.selectedHelpFormatSummary()},
 			{"Dev run", m.selectedDevRunSummary()},
 		}), m.termWidth, true))
@@ -636,6 +644,17 @@ func (m appWizardModel) renderStarterKitList() string {
 	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
 
+// frontendAuthSummary describes the effective UI independent of the API.
+func (m appWizardModel) frontendAuthSummary() string {
+	if m.highlightedStarterKit() == project.StarterKitNone {
+		return "Not applicable"
+	}
+	if m.components.Auth && !m.disableFrontendAuth {
+		return "On"
+	}
+	return "Off"
+}
+
 // renderStarterKitOptions renders kit-specific choices as radio inputs that can grow into additional option rows.
 func (m appWizardModel) renderStarterKitOptions() string {
 	if m.highlightedStarterKit() == project.StarterKitNone {
@@ -645,6 +664,7 @@ func (m appWizardModel) renderStarterKitOptions() string {
 	lines := []string{wizardPrimaryStyle.Render("Options")}
 	options := []starterKitOptionRow{
 		{Label: "Component library", Enabled: m.componentLibrary},
+		{Label: "Auth (A)", Enabled: m.components.Auth && !m.disableFrontendAuth},
 	}
 	for _, option := range options {
 		onMarker := wizardPrimaryStyle.Render("○")

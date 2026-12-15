@@ -1631,3 +1631,30 @@ func TestFinalizeConfigOmitsCLIOnlyAppFromDev(t *testing.T) {
 		t.Fatalf("expected CLI-only generated YAML to retain apps: {}, got:\n%s", encoded)
 	}
 }
+
+// TestStarterKitFrontendAuthToggle keeps the Go API available after opting out of login pages.
+func TestStarterKitFrontendAuthToggle(t *testing.T) {
+	m := initialModel()
+	m.stage = StageStarterKit
+	m.setComponentSelected(project.ComponentOAuth, false)
+	m.setComponentSelected(project.ComponentAuth, false)
+	m.setComponentSelected(project.ComponentWebUI, true)
+	m.setComponentSelected(project.ComponentDatabaseMySQL, false)
+	m.setComponentSelected(project.ComponentDatabaseSQLite, true)
+	m.applyComponentSelection()
+	selectStarterKitRow(t, &m, project.StarterKitVue)
+	if m.frontendAuthSummary() != "Off" {
+		t.Fatal("Auth should follow the disabled Go component")
+	}
+	press := func(key rune) { next, _ := m.Update(tea.KeyPressMsg{Code: key}); m = next.(model) }
+	press('a')
+	c := m.config.Render.Components
+	if m.frontendAuthSummary() != "On" || !c.Auth || !c.DatabaseSQLite || !c.Mail || !c.Cache || c.OAuth {
+		t.Fatalf("unexpected selection %+v", c)
+	}
+	press('a')
+	press(tea.KeyEnter)
+	if !m.components().Auth || m.config.Render.StarterKitOptions.AuthEnabled(*m.components()) {
+		t.Fatal("expected API-only Auth")
+	}
+}

@@ -87,6 +87,7 @@ import {
   useSidebar,
 } from "./components/ui/sidebar"
 import {
+  authEnabled,
   AuthUser,
   changePassword,
   currentUser,
@@ -162,11 +163,11 @@ function routeTitle(pathname: string) {
 
 export function App() {
   const [user, setUser] = useState<AuthUser | null>(null)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(authEnabled)
   const [commandOpen, setCommandOpen] = useState(false)
   const location = useLocation()
   const navigate = useNavigate()
-  const isPublic = publicRoutes.has(location.pathname)
+  const isPublic = authEnabled && publicRoutes.has(location.pathname)
   const title = useMemo(() => routeTitle(location.pathname), [location.pathname])
 
   const parent = navItems.find((item) => item.children?.some((child) => child.path === location.pathname))
@@ -180,6 +181,7 @@ export function App() {
   }, [location.pathname])
 
   useEffect(() => {
+    if (!authEnabled) return
     let cancelled = false
     currentUser().then((loaded) => {
       if (!cancelled) {
@@ -193,7 +195,7 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    if (isPublic || !user) return
+    if (isPublic || (authEnabled && !user)) return
     function handleKeydown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault()
@@ -233,7 +235,7 @@ export function App() {
     )
   }
 
-  if (!user) {
+  if (authEnabled && !user) {
     return <Navigate to="/login" replace />
   }
 
@@ -280,10 +282,12 @@ export function App() {
               }
             />
             {/* goforj:component-library:end */}
-            <Route path="/settings" element={<Navigate to="/settings/profile" replace />} />
-            <Route path="/settings/profile" element={<SettingsProfileView user={user} onUser={setUser} />} />
-            <Route path="/settings/password" element={<SettingsPasswordView />} />
-            <Route path="/settings/appearance" element={<SettingsAppearanceView />} />
+            {user && <>
+              <Route path="/settings" element={<Navigate to="/settings/profile" replace />} />
+              <Route path="/settings/profile" element={<SettingsProfileView user={user} onUser={setUser} />} />
+              <Route path="/settings/password" element={<SettingsPasswordView />} />
+              <Route path="/settings/appearance" element={<SettingsAppearanceView />} />
+            </>}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>
@@ -310,9 +314,11 @@ function CommandMenu({ open, onClose, onSelect }: { open: boolean; onClose: () =
     { group: "Components", title: "Overlays", description: "Dialogs, sheets, popovers, drawers, and row actions.", path: "/components/overlays", shortcut: "G O", icon: MousePointerClick },
     { group: "Components", title: "Data", description: "Tables, filters, metrics, pagination, dates, and reporting examples.", path: "/components/data", shortcut: "G T", icon: Database },
     // goforj:component-library:end
-    { group: "Settings", title: "Profile settings", description: "Edit the current generated auth profile.", path: "/settings/profile", shortcut: "S P", icon: User },
-    { group: "Settings", title: "Password settings", description: "Change the account password.", path: "/settings/password", shortcut: "S W", icon: KeyRound },
-    { group: "Settings", title: "Appearance settings", description: "Choose light, dark, or system theme.", path: "/settings/appearance", shortcut: "S A", icon: Palette },
+    ...(authEnabled ? [
+      { group: "Settings", title: "Profile settings", description: "Edit the current generated auth profile.", path: "/settings/profile", shortcut: "S P", icon: User },
+      { group: "Settings", title: "Password settings", description: "Change the account password.", path: "/settings/password", shortcut: "S W", icon: KeyRound },
+      { group: "Settings", title: "Appearance settings", description: "Choose light, dark, or system theme.", path: "/settings/appearance", shortcut: "S A", icon: Palette },
+    ] : []),
   ]
   const groups = Array.from(new Set(commands.map((command) => command.group)))
 
@@ -351,7 +357,7 @@ function AppSidebar({
   onSelectUserMenu,
   onLogout,
 }: {
-  user: AuthUser
+  user: AuthUser | null
   pathname: string
   onCommand: () => void
   onSelectUserMenu: (path: string) => void
@@ -427,7 +433,7 @@ function AppSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter>
+      {user && <SidebarFooter>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <SidebarMenuButton size="lg" className="account-trigger">
@@ -465,7 +471,7 @@ function AppSidebar({
             <DropdownMenuItem onClick={onLogout}><LogOut /> Log out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-      </SidebarFooter>
+      </SidebarFooter>}
       <SidebarRail />
     </Sidebar>
   )

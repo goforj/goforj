@@ -1,3 +1,6 @@
+// The starter kit controls browser navigation. Go enforces API permissions.
+export const authEnabled = document.documentElement.dataset.auth !== "off"
+
 export type AuthUser = {
   id: string
   username: string

@@ -75,6 +75,7 @@ type Cmd struct {
 	Without          string
 	StarterKit       string
 	ComponentLibrary string
+	FrontendAuth     string
 	HelpFormat       string
 	DevRun           string
 	SkipWire         bool
@@ -89,6 +90,7 @@ func (c *Cmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.Components).Help("Comma-separated app components, such as web-api,jobs")
 	cmd.Flag(&c.Without).Help("Comma-separated app components to remove from the default app selection")
 	cmd.Flag(&c.StarterKit).Help("Frontend starter kit for apps with Web UI")
+	cmd.Flag(&c.FrontendAuth).Help("Starter kit Auth UI: auto, on or off. On enables Go Auth")
 	cmd.Flag(&c.ComponentLibrary).Help("Include the selected starter kit's component showcase: on or off")
 	cmd.Flag(&c.HelpFormat).Help("Help output format for app CLI commands: framework, external_cli, or guided")
 	cmd.Flag(&c.DevRun).Help("Command for forj dev to run through this app binary, such as run or queue:work")
@@ -241,10 +243,11 @@ func (c *Cmd) appSelection(config *project.Config) (RenderOptions, error) {
 			return RenderOptions{}, fmt.Errorf("invalid component library %q; use on or off", c.ComponentLibrary)
 		}
 	}
-	var starterKitOptions *project.StarterKitOptions
-	if starterKit != project.StarterKitNone && !componentLibrary {
-		starterKitOptions = project.NewStarterKitOptions(false)
+	disableAuth, err := project.SelectFrontendAuth(c.FrontendAuth, starterKit, &components, available)
+	if err != nil {
+		return RenderOptions{}, err
 	}
+	starterKitOptions := project.StarterOptions(starterKit, componentLibrary, disableAuth)
 	if err := components.ValidateRenderContract(); err != nil {
 		return RenderOptions{}, err
 	}
@@ -274,6 +277,7 @@ func (c *Cmd) hasExplicitSelection() bool {
 	return strings.TrimSpace(c.Components) != "" ||
 		strings.TrimSpace(c.Without) != "" ||
 		strings.TrimSpace(c.StarterKit) != "" ||
+		strings.TrimSpace(c.FrontendAuth) != "" ||
 		strings.TrimSpace(c.ComponentLibrary) != "" ||
 		strings.TrimSpace(c.HelpFormat) != "" ||
 		strings.TrimSpace(c.DevRun) != ""

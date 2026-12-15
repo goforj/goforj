@@ -40,7 +40,7 @@ templ shell(data PageData) {
 		<head>
 			@baseHead(data.Title)
 		</head>
-		<body{{if and .Components.Auth .Components.HasDatabase}} hx-history="false"{{end}}>
+		<body{{if .FrontendAuth}} hx-history="false"{{end}}>
 			@appShell(data) {
 				{ children... }
 			}
@@ -69,9 +69,11 @@ templ appSidebar(data PageData) {
 			<section class="scrollbar">
 				@appSidebarNavigation(data)
 			</section>
+{{- if or .FrontendAuth .LegacySettingsPreview }}
 			<footer>
 				@appUserMenu(data.User)
 			</footer>
+{{- end }}
 		</nav>
 	</aside>
 }
@@ -182,6 +184,7 @@ templ appCommandMenu() {
 					<a role="menuitem" href="/components/data">@iconDatabase()<span>Components data</span></a>
 {{- end }}
 				</div>
+{{- if or .FrontendAuth .LegacySettingsPreview }}
 				<hr role="separator"/>
 				<div role="group" aria-labelledby="gf-command-settings">
 					<span role="heading" id="gf-command-settings">Settings</span>
@@ -189,7 +192,8 @@ templ appCommandMenu() {
 					<a role="menuitem" href="/settings/password">@iconShieldCheck()<span>Password settings</span></a>
 					<a role="menuitem" href="/settings/appearance">@iconMonitor()<span>Appearance settings</span></a>
 				</div>
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- end }}
+{{- if .FrontendAuth }}
 				<hr role="separator"/>
 				<div role="group" aria-labelledby="gf-command-actions">
 					<span role="heading" id="gf-command-actions">Actions</span>
@@ -220,7 +224,7 @@ templ appUserMenu(user UserData) {
 				</div>
 				<hr role="separator"/>
 				<a role="menuitem" href="/settings/profile">@iconSettings()<span>Settings</span></a>
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 				<form role="none" method="post" action="/logout">
 					<button role="menuitem" type="submit">@iconLogOut()<span>Log out</span></button>
 				</form>

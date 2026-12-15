@@ -842,3 +842,24 @@ func (r *recordingRenderer) RemoveApp(target project.App) (RemoveResult, error) 
 	r.removeApp = target
 	return r.removeResult, r.removeErr
 }
+
+// TestAppWizardFrontendAuth keeps the project database when adding login to a named App.
+func TestAppWizardFrontendAuth(t *testing.T) {
+	m := initialAppWizardModel("reports", &project.Config{Render: project.RenderConfig{Components: project.Components{WebUI: true, DatabasePostgres: true}, StarterKit: project.StarterKitVue}})
+	m.stage = appWizardStarterKit
+	for idx, raw := range m.starterKitList.Items() {
+		if raw.(starterKitItem).Key == project.StarterKitVue {
+			m.starterKitList.Select(idx)
+			break
+		}
+	}
+	m.setComponentSelected(project.ComponentWebUI, true)
+	m.applyComponentSelection()
+	for _, expected := range []string{"On", "Off"} {
+		next, _ := m.Update(tea.KeyPressMsg{Code: 'a'})
+		m = next.(appWizardModel)
+		if m.frontendAuthSummary() != expected || !m.components.Auth || !m.components.DatabasePostgres {
+			t.Fatalf("want UI %s with Postgres and Go Auth, got %+v", expected, m.components)
+		}
+	}
+}
