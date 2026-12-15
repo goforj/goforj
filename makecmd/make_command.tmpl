@@ -26,7 +26,6 @@ func New{{ .StructName }}(logger *logger.AppLogger) *{{ .StructName }} {
 
 // Run is the entrypoint after parsing {{ .CommandName }}.
 func (c *{{ .StructName }}) Run(ctx context.Context) error {
-	_ = ctx
-	c.logger.Info().Msg("{{ .StructName }} executed!")
+	c.logger.WithContext(ctx).Info().Msg("{{ .StructName }} executed!")
 	return nil
 }
