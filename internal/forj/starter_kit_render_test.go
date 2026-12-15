@@ -965,3 +965,37 @@ func TestNamedStarterKitAuthIsolation(t *testing.T) {
 	assertStarterKitFileContains(t, "app/admin/routes.go", "example.com/sample/app/admin/starterui")
 	assertFileOmits(t, "app/admin/routes.go", "authController.Routes()")
 }
+
+// TestStarterAuthRouteChanges checks both directions and keeps custom provider sets paired with their routes.
+func TestStarterAuthRouteChanges(t *testing.T) {
+	t.Chdir(t.TempDir())
+	config := &project.Config{GoModuleName: "example.com/sample", Render: project.RenderConfig{Components: project.Components{WebUI: true, WebAPI: true, Auth: true, DatabaseSQLite: true}, StarterKit: project.StarterKitTemplHTMX}}
+	renderer := &ProjectRenderer{workspace: currentProjectRenderWorkspace(t), config: config, stats: &renderStats{}}
+	initializeDefaultResourceStateForTest(t, renderer)
+	render := func(login bool) {
+		t.Helper()
+		config.Render.StarterKitOptions = project.StarterOptions(config.Render.StarterKit, true, !login)
+		if err := renderer.renderApp(project.DefaultApp()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const routes = "app/routes.go"
+	const providers = "app/wire/inject_http_controllers_app.go"
+	render(true)
+	render(false)
+	assertStarterKitFileContains(t, routes, "api.Mount(authController.Routes())")
+	assertStarterKitFileContains(t, providers, "auth.NewController")
+	render(true)
+	assertFileOmits(t, routes, "authController")
+	assertFileOmits(t, providers, "auth.NewController")
+	content, err := os.ReadFile(providers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(providers, append(content, []byte("// Custom providers.\n")...), 0644); err != nil {
+		t.Fatal(err)
+	}
+	render(false)
+	assertStarterKitFileContains(t, providers, "Custom providers")
+	assertFileOmits(t, routes, "authController")
+}

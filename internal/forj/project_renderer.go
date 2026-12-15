@@ -2893,6 +2893,9 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 	if err := p.migrateFrontendDistPlaceholder(app); err != nil {
 		return err
 	}
+	if err := p.refreshStarterAuthRoutes(app); err != nil {
+		return err
+	}
 	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
 		return err
 	}
@@ -2906,6 +2909,70 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 		return p.scaffoldAppStarterKit(app)
 	}
 	return nil
+}
+
+// refreshStarterAuthRoutes keeps route arguments and Wire providers in sync when Auth changes.
+// Both files belong to the App. Only replace a pair that matches the same stock configuration.
+func (p *ProjectRenderer) refreshStarterAuthRoutes(app project.App) error {
+	kit := appRenderStarterKit(p.config, app)
+	if kit == project.StarterKitNone || p.config.Render.Components.DemoApp || p.config.Render.Example != "" {
+		return nil
+	}
+	pair := starterRouteMappings(app)
+	var existing [2][]byte
+	for i, mapping := range pair {
+		content, err := p.workspace.readFile(mapping.dest)
+		if os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		existing[i] = content
+	}
+	data := p.workspace.templateDataForApp(p.config, app)
+	for _, mode := range []struct{ api, login bool }{{false, false}, {true, true}, {true, false}} {
+		if mode.login && kit != project.StarterKitTemplHTMX {
+			continue
+		}
+		if mode.api == data.Components.Auth && (kit != project.StarterKitTemplHTMX || mode.login == data.FrontendAuth) {
+			continue
+		}
+		previous := data
+		previous.Components.Auth = mode.api
+		if mode.api && !previous.Components.HasDatabase() {
+			previous.Components.DatabaseSQLite = true
+		}
+		previous.FrontendAuth = mode.login
+		matches := true
+		for i, mapping := range pair {
+			stock, err := p.templateFileContent(mapping.dest, mapping.tmpl, previous)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(existing[i], stock) {
+				matches = false
+				break
+			}
+		}
+		if matches {
+			for _, mapping := range pair {
+				if err := p.renderTemplateFileWithAtomicWrite(mapping.dest, mapping.tmpl, data, true, 0644, "seed"); err != nil {
+					return err
+				}
+			}
+			break
+		}
+	}
+	return nil
+}
+
+// starterRouteMappings pairs the API route signature with the Wire set that supplies it.
+func starterRouteMappings(app project.App) [2]templateMapping {
+	return [2]templateMapping{
+		mapTemplateTo("app/routes.go.tmpl", filepath.Join(projectlayout.AppDir(".", app), "routes.go")),
+		mapTemplateTo("wire/inject_http_controllers_app.go.tmpl", filepath.Join(projectlayout.WireDir(".", app), "inject_http_controllers_app.go")),
+	}
 }
 
 // migrateFrontendDistPlaceholder updates the old generated "no frontend deployed" page without touching real SPA builds.
@@ -3075,10 +3142,8 @@ func (p *ProjectRenderer) appOwnedMappings(app project.App) []templateMapping {
 		mappings = append(mappings, mapTemplateTo("frontend/dist/index.html.tmpl", projectlayout.FrontendDistIndex(".", app)))
 	}
 	if components.WebAPI || components.WebUI {
-		mappings = append(mappings,
-			mapTemplateTo("app/routes.go.tmpl", filepath.Join(appDir, "routes.go")),
-			mapTemplateTo("wire/inject_http_controllers_app.go.tmpl", filepath.Join(wireDir, "inject_http_controllers_app.go")),
-		)
+		routes := starterRouteMappings(app)
+		mappings = append(mappings, routes[:]...)
 	}
 	if components.HasDatabase() {
 		mappings = append(mappings, mapTemplateTo("wire/inject_repositories_app.go.tmpl", filepath.Join(wireDir, "inject_repositories_app.go")))
@@ -3649,7 +3714,7 @@ func (p *ProjectRenderer) scaffoldStarterKitForApp(app project.App, starterKit p
 // configureBrowserAuth keeps the Vite entry and embedded bundle on the same session policy.
 func (p *ProjectRenderer) configureBrowserAuth(app project.App) error {
 	enabled := appStarterKitOptions(p.config, app).AuthEnabled(appRenderComponents(p.config, app))
-	from, to := `data-auth="on"`, `data-auth="off"`
+	from, to := `<html lang="en" data-auth="on"`, `<html lang="en" data-auth="off"`
 	if enabled {
 		from, to = to, from
 	}
@@ -3663,7 +3728,7 @@ func (p *ProjectRenderer) configureBrowserAuth(app project.App) error {
 			return err
 		}
 		if bytes.Contains(content, []byte(from)) {
-			if err := p.workspace.writeFile(path, bytes.Replace(content, []byte(from), []byte(to), 1), 0644); err != nil {
+			if err := p.workspace.writeFileAtomically(path, bytes.Replace(content, []byte(from), []byte(to), 1), 0644); err != nil {
 				return err
 			}
 		}
