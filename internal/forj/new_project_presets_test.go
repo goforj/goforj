@@ -212,7 +212,7 @@ func TestFullStackDatabase(t *testing.T) {
 			m.stage = StageConfirm
 			m.pathInput.SetValue("/tmp/orbit")
 			view := ansi.Strip(m.View().Content)
-			for _, want := range []string{componentLabel(engine), "Vue · Component library on", "Create project in /tmp/orbit?", "d details"} {
+			for _, want := range []string{componentLabel(engine), "Vue · Component library on · Auth on", "Create project in /tmp/orbit?", "d details"} {
 				if strings.Count(view, want) != 1 {
 					t.Fatal(view)
 				}

@@ -9,7 +9,7 @@ import (
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 	"{{.GoModuleName}}/internal/appsettings"
 {{- end }}
-{{- if and .Components.Auth .Components.HasDatabase (ne .StarterKit "templ_htmx") }}
+{{- if and .Components.Auth .Components.HasDatabase (or (ne .StarterKit "templ_htmx") (not .FrontendAuth)) }}
 	"{{.GoModuleName}}/internal/auth"
 {{- end }}
 	"{{.GoModuleName}}/internal/hello"
@@ -17,7 +17,7 @@ import (
 	"{{.GoModuleName}}/internal/monitoring"
 {{- end }}
 {{- if eq .StarterKit "templ_htmx" }}
-	"{{.GoModuleName}}/internal/starterui"
+	"{{.GoModuleName}}/{{.StarterUIDir}}"
 {{- end }}
 )
 
@@ -27,7 +27,7 @@ var appHttpControllerSet = wire.NewSet(
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 	appsettings.NewController,
 {{- end }}
-{{- if and .Components.Auth .Components.HasDatabase (ne .StarterKit "templ_htmx") }}
+{{- if and .Components.Auth .Components.HasDatabase (or (ne .StarterKit "templ_htmx") (not .FrontendAuth)) }}
 	auth.NewController,
 {{- end }}
 	hello.NewController,

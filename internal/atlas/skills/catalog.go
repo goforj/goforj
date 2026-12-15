@@ -271,7 +271,7 @@ Named app frontend source lives under:
 
 - 'cmd/<app>/frontend/'
 
-Local generated auth defaults may use 'admin' / 'admin'. For real users, prefer the generated user creation command.
+Frontend Auth follows Go Auth by default. With '--frontend-auth=off', the dashboard is public even when the API requires authentication. With '--frontend-auth=on', the CLI enables Go Auth and its dependencies. Use the generated user creation command for real users.
 
 Load feature-local server data in the owning view/component or a colocated composable. Do not promote feature-local server state into a global store merely to share loading machinery.
 
@@ -293,7 +293,7 @@ Named app frontend source lives under:
 
 Use Atlas 'resource-inventory' and 'get-absolute-url' before guessing ports. Keep generated frontend assets in the owning app's command tree, not under shared backend packages.
 
-Local generated auth defaults may use 'admin' / 'admin'. For real users, prefer the generated user creation command.
+Frontend Auth follows Go Auth by default. With '--frontend-auth=off', the dashboard is public even when the API requires authentication. With '--frontend-auth=on', the CLI enables Go Auth and its dependencies. Use the generated user creation command for real users.
 
 Load feature-local server data in the owning route/component or a colocated hook. Do not promote feature-local server state into global context merely to share loading machinery.
 
@@ -304,6 +304,8 @@ const templHTMXStarterKit = `
 # GoForj templ htmx Starter Kit
 
 For the templ/htmx starter, start in 'internal/starterui/controller.go' for routes and 'internal/starterui/dashboard.templ' for the first page. Keep shared navigation in 'layout.templ'. Edit the .templ sources and let 'forj dev' or 'forj build' regenerate *_templ.go. Run 'go test ./internal/starterui' after a build.
+
+For a named App, follow the starterui import in its routes.go to find its own templates.
 
 With the component library enabled, the blog search example reuses postList for the initial page and the htmx response. Keep both paths inside renderAppPage so they share the same session checks. Use 'r.IsHTMXTarget("post-list")' when the installed web.Context supports it. It excludes history restoration so Back gets a full page. Use 'r.IsHTMX()' and 'r.HTMXRedirect(path)' for full browser redirects after login or logout. Look for the shell styles in 'src/shell.css' or in 'layout.templ' on older starters.
 
@@ -317,7 +319,7 @@ Named app frontend source lives under:
 
 Use Atlas 'workflow-plan', 'resource-inventory', and 'get-absolute-url' before changing UI routes. Keep server-rendered page behavior close to the owning UI package and avoid moving app composition into shared runtime code.
 
-Local generated auth defaults may use 'admin' / 'admin'. For real users, prefer the generated user creation command.
+Frontend Auth follows Go Auth by default. With '--frontend-auth=off', the dashboard is public even when the API requires authentication. With '--frontend-auth=on', the CLI enables Go Auth and its dependencies. Use the generated user creation command for real users.
 
 Resolve data required for the initial page contract before rendering that page. For htmx refreshes, keep existing content in place while the request is pending and delay transient progress indicators so fast responses do not visibly flash. Use a stable target and intentional error or empty state instead of clearing the region before replacement content arrives.
 `

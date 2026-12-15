@@ -15,7 +15,7 @@ import (
 	{{- end}}
 	"{{.GoModuleName}}/internal/hello"
 	{{- if eq .StarterKit "templ_htmx"}}
-	"{{.GoModuleName}}/internal/starterui"
+	"{{.GoModuleName}}/{{.StarterUIDir}}"
 	{{- end}}
 )
 
@@ -27,7 +27,7 @@ func ProvideRoutes(
 	kitchen *eats.Kitchen,
 	{{- end}}
 	{{- end}}
-	{{- if and .Components.Auth .Components.HasDatabase (ne .StarterKit "templ_htmx")}}
+	{{- if and .Components.Auth .Components.HasDatabase (or (ne .StarterKit "templ_htmx") (not .FrontendAuth))}}
 	authController *auth.Controller,
 	{{- end}}
 	helloController *hello.Controller,
@@ -60,7 +60,7 @@ func ProvideRoutes(
 	// API controllers share this prefix and can set middleware on individual routes.
 	api := routes.Group("/api/v1")
 	{{- if and .Components.Auth .Components.HasDatabase}}
-	{{- if ne .StarterKit "templ_htmx"}}
+	{{- if or (ne .StarterKit "templ_htmx") (not .FrontendAuth)}}
 	api.Mount(authController.Routes())
 	{{- end}}
 	{{- if .Components.DemoApp}}

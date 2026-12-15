@@ -640,3 +640,36 @@ apps:
 		t.Fatalf("encoded default App did not retain scalar starter kit with nested options:\n%s", encoded)
 	}
 }
+
+// TestFrontendAuthSelection checks that a named App can inherit a database without enabling login on the default App.
+func TestFrontendAuthSelection(t *testing.T) {
+	var config Config
+	if err := yaml.Unmarshal([]byte(`render:
+  starter_kit: vue
+  components: [web_ui, database_sqlite]
+apps:
+  admin:
+    starter_kit: react
+    components: [web_ui]
+    starter_kit_options: {auth: true}
+`), &config); err != nil {
+		t.Fatal(err)
+	}
+	admin := config.Apps["admin"]
+	if config.Render.Components.Auth || !admin.Components.DatabaseSQLite || !admin.Components.Mail || !admin.Components.Cache || !admin.StarterKitOptions.AuthEnabled(admin.Components) {
+		t.Fatalf("unexpected selection %+v", admin)
+	}
+	for _, input := range []string{"render: {starter_kit_options: {auth: true}}", "apps: {admin: {starter_kit_options: {auth: true}}}"} {
+		if err := yaml.Unmarshal([]byte(input), &Config{}); err == nil || !strings.Contains(err.Error(), "frontend auth requires") {
+			t.Errorf("expected missing starter kit error for %s, got %v", input, err)
+		}
+	}
+	var components Components
+	if _, err := SelectFrontendAuth("maybe", StarterKitVue, &components, Components{}); err == nil {
+		t.Fatal("accepted invalid frontend Auth option")
+	}
+	components.WebUI = true
+	if _, err := SelectFrontendAuth("on", StarterKitVue, &components, Components{}); err != nil || !components.HasDatabase() || !components.Auth {
+		t.Fatalf("missing Auth dependencies %+v, %v", components, err)
+	}
+}

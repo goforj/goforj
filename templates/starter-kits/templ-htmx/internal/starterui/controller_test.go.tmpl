@@ -1,29 +1,29 @@
 package starterui
 
 import (
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	"context"
 {{- end }}
 	"html"
 	"net/http"
 	"net/http/httptest"
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	"net/url"
 	"path/filepath"
 	"strconv"
 {{- end }}
 	"strings"
 	"testing"
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	"time"
 {{- end }}
 
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 {{- end }}
 	"goforj.dev/web/webtest"
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	"{{.GoModuleName}}/internal/auth"
 	"{{.GoModuleName}}/internal/resources/caches"
 	"{{.GoModuleName}}/internal/resources/database"
@@ -47,7 +47,7 @@ func TestUserInitials(t *testing.T) {
 // TestStarterUILoginPageRenders checks the sign-in view without opening a session.
 func TestStarterUILoginPageRenders(t *testing.T) {
 	controller := NewController(
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 		nil,
 {{- end }}
 	)
@@ -68,7 +68,7 @@ func TestStarterUILoginPageRenders(t *testing.T) {
 
 // TestPasswordSettings checks the form as served by this App's session configuration.
 func TestPasswordSettings(t *testing.T) {
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	fixture := newStarterUITestAuthFixture(t)
 	controller := NewController(fixture.Service)
 	login := submitLogin(t, fixture, controller, false)
@@ -76,7 +76,7 @@ func TestPasswordSettings(t *testing.T) {
 	controller := NewController()
 {{- end }}
 	req := httptest.NewRequest(http.MethodGet, "/settings/password", nil)
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	for _, cookie := range login.Result().Cookies() {
 		req.AddCookie(cookie)
 	}
@@ -86,7 +86,7 @@ func TestPasswordSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := rec.Body.String()
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	if !strings.Contains(body, `action="/settings/password"`) || !strings.Contains(body, `autocomplete="current-password"`) {
 		t.Fatal("missing password form")
 	}
@@ -97,7 +97,7 @@ func TestPasswordSettings(t *testing.T) {
 {{- end }}
 }
 
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 // TestPasswordChange exercises the real session cookies and both form response modes.
 func TestPasswordChange(t *testing.T) {
 	fixture := newStarterUITestAuthFixture(t)
@@ -180,7 +180,7 @@ func TestPasswordChangeProtection(t *testing.T) {
 {{- if .ComponentLibrary }}
 // TestDashboardSearch verifies progressive enhancement and history navigation.
 func TestDashboardSearch(t *testing.T) {
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	fixture := newStarterUITestAuthFixture(t)
 	controller := NewController(fixture.Service)
 	cookies := submitLogin(t, fixture, controller, false).Result().Cookies()
@@ -204,7 +204,7 @@ func TestDashboardSearch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/?q="+tc.query, nil)
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 			for _, cookie := range cookies {
 				req.AddCookie(cookie)
 			}
@@ -239,7 +239,7 @@ func TestDashboardSearch(t *testing.T) {
 
 // TestStarterUIDataPageIncludesLocalTableController checks the data example's browser hooks.
 func TestStarterUIDataPageIncludesLocalTableController(t *testing.T) {
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	fixture := newStarterUITestAuthFixture(t)
 	controller := NewController(fixture.Service)
 	login := submitLogin(t, fixture, controller, false)
@@ -248,7 +248,7 @@ func TestStarterUIDataPageIncludesLocalTableController(t *testing.T) {
 	)
 {{- end }}
 	req := httptest.NewRequest(http.MethodGet, "/components/data", nil)
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 	for _, cookie := range login.Result().Cookies() {
 		req.AddCookie(cookie)
 	}
@@ -265,7 +265,7 @@ func TestStarterUIDataPageIncludesLocalTableController(t *testing.T) {
 }
 {{- end }}
 
-{{- if and .Components.Auth .Components.HasDatabase }}
+{{- if .FrontendAuth }}
 func TestStarterUIUnauthenticatedPageRedirectsToLogin(t *testing.T) {
 	fixture := newStarterUITestAuthFixture(t)
 	controller := NewController(fixture.Service)

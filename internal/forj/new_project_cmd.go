@@ -325,6 +325,7 @@ type model struct {
 	demoAppEnabled       bool
 	starterKitApplicable bool
 	componentLibrary     bool
+	disableFrontendAuth  bool
 	resourcePreparation  *newProjectResourcePreparation
 	atlasMode            atlasMode
 	atlasRecommendations []string
@@ -511,11 +512,7 @@ func (m *model) applyStarterKitSelection() {
 		return
 	}
 	m.config.Render.StarterKit = project.NormalizeStarterKit(item.Key)
-	if m.config.Render.StarterKit == project.StarterKitNone || m.componentLibrary {
-		m.config.Render.StarterKitOptions = nil
-		return
-	}
-	m.config.Render.StarterKitOptions = project.NewStarterKitOptions(false)
+	m.config.Render.StarterKitOptions = project.StarterOptions(m.config.Render.StarterKit, m.componentLibrary, m.disableFrontendAuth && m.components().Auth)
 }
 
 // applyExtrasSelection applies Demo's temporary constraints without erasing the unlocked component choices.
@@ -967,6 +964,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			switch msg.String() {
+			case "a", "A":
+				if m.highlightedStarterKit() != project.StarterKitNone {
+					if !m.components().Auth {
+						m.setComponentSelected(project.ComponentAuth, true)
+						m.normalizeComponentSelections()
+						m.applyComponentSelection()
+						m.resetResourcePreview()
+						m.disableFrontendAuth = false
+					} else {
+						m.disableFrontendAuth = !m.disableFrontendAuth
+					}
+				}
+				return m, nil
 			case "space":
 				if m.highlightedStarterKit() != project.StarterKitNone {
 					m.componentLibrary = !m.componentLibrary
@@ -1281,7 +1291,7 @@ func (m model) View() tea.View {
 	if m.stage >= StageStarterKit && m.starterKitApplicable && m.preset.route != demoRoute {
 		starterKitSummary := m.selectedStarterKitSummary()
 		if m.highlightedStarterKit() != project.StarterKitNone {
-			starterKitSummary += " · Component library " + strings.ToLower(m.selectedComponentLibrarySummary())
+			starterKitSummary += " · Component library " + strings.ToLower(m.selectedComponentLibrarySummary()) + " · Auth " + strings.ToLower(m.frontendAuthSummary())
 		}
 		if m.stage == StageStarterKit {
 			panels = append(panels, m.panelWithTitle("Starter Kit", lipgloss.JoinVertical(
@@ -1290,7 +1300,7 @@ func (m model) View() tea.View {
 			), m.termWidth, true))
 			actions = []string{"↑↓ move", "Enter next", "Shift+Tab back", "Esc cancel"}
 			if m.highlightedStarterKit() != project.StarterKitNone {
-				actions = append(actions, "Space toggle library")
+				actions = append(actions, "Space toggle library", "A toggle Auth")
 			}
 		} else {
 			panels = append(panels, m.panelWithTitle("Starter Kit", normalStyle.Render(starterKitSummary), m.termWidth, false))
@@ -1407,7 +1417,7 @@ func (m model) View() tea.View {
 				rows = append(rows, keyValue{"Demo app", m.selectedDemoSummary()})
 			}
 			if effective.WebUI && m.config.Render.StarterKit != project.StarterKitNone {
-				rows = append(rows, keyValue{"Starter kit", m.selectedStarterKitSummary()}, keyValue{"Component library", m.selectedComponentLibrarySummary()})
+				rows = append(rows, keyValue{"Starter kit", m.selectedStarterKitSummary()}, keyValue{"Component library", m.selectedComponentLibrarySummary()}, keyValue{"Frontend Auth", m.frontendAuthSummary()})
 			}
 			rows = append(rows, keyValue{"Help format", m.selectedHelpFormatSummary()}, keyValue{"Agent support", m.atlasSummary()})
 			if tools := newProjectDevelopmentToolsSummary(effective); tools != "" {
@@ -1602,6 +1612,17 @@ func (m model) renderStarterKitList(termWidth int) string {
 	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
 
+// frontendAuthSummary describes the effective UI independent of the API.
+func (m model) frontendAuthSummary() string {
+	if m.highlightedStarterKit() == project.StarterKitNone {
+		return "Not applicable"
+	}
+	if m.config.Render.Components.Auth && !m.disableFrontendAuth {
+		return "On"
+	}
+	return "Off"
+}
+
 // renderStarterKitOptions renders kit-specific choices as radio inputs that can grow into additional option rows.
 func (m model) renderStarterKitOptions() string {
 	if m.highlightedStarterKit() == project.StarterKitNone {
@@ -1611,6 +1632,7 @@ func (m model) renderStarterKitOptions() string {
 	lines := []string{normalStyle.Render("Options")}
 	options := []starterKitOptionRow{
 		{Label: "Component library", Enabled: m.componentLibrary},
+		{Label: "Auth (A)", Enabled: m.components().Auth && !m.disableFrontendAuth},
 	}
 	for _, option := range options {
 		onMarker := normalStyle.Render("○")
@@ -2537,6 +2559,8 @@ type NewProjectCmd struct {
 	StarterKit string
 	// ComponentLibrary includes the starter kit component examples.
 	ComponentLibrary bool
+	// FrontendAuth selects the starter kit login UI independently of API access.
+	FrontendAuth string
 	// HelpFormat selects the generated CLI help formatter.
 	HelpFormat string
 	// Atlas selects a noninteractive agent-support preset.
@@ -2576,6 +2600,7 @@ func (c *NewProjectCmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.Path).Help("New project directory")
 	cmd.Flag(&c.Components).Default("@default").Help("Comma-separated component keys")
 	cmd.Flag(&c.StarterKit).Default("none").Help("Frontend starter kit")
+	cmd.Flag(&c.FrontendAuth).Default("auto").Help("Starter kit Auth UI: auto, on or off. On enables Go Auth")
 	cmd.Flag(&c.ComponentLibrary).Default(true).Help("Include starter component examples")
 	cmd.Flag(&c.HelpFormat).Default("framework").Help("Generated CLI help format")
 	cmd.Flag(&c.Atlas).Default("recommended").Help("Agent support preset: recommended, minimal, custom, skip")

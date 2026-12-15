@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { appName } from '@/lib/app'
-import { authState, loadCurrentUser } from '@/lib/auth'
+import { authEnabled, authState, loadCurrentUser } from '@/lib/auth'
 
 const DashboardView = () => import('@/views/DashboardView.vue')
 // goforj:component-library:on:start
@@ -39,28 +39,30 @@ const router = createRouter({
     { path: '/components/overlays', name: 'components-overlays', component: ComponentsOverlaysView, meta: { title: 'Components Overlays' } },
     { path: '/components/data', name: 'components-data', component: ComponentsDataView, meta: { title: 'Components Data' } },
     // goforj:component-library:end
-    { path: '/login', name: 'login', component: LoginView, meta: { title: 'Sign in', publicShell: true } },
-    { path: '/forgot-password', name: 'forgot-password', component: ForgotPasswordView, meta: { title: 'Forgot password', publicShell: true } },
-    { path: '/register', name: 'register', component: RegisterView, meta: { title: 'Create account', publicShell: true } },
-    { path: '/reset-password', name: 'reset-password', component: ResetPasswordView, meta: { title: 'Reset password', publicShell: true } },
-    { path: '/verify-email', name: 'verify-email', component: VerifyEmailView, meta: { title: 'Verify email', publicShell: true } },
-    {
-      path: '/settings',
-      component: SettingsLayoutView,
-      meta: { title: 'Settings' },
-      children: [
-        { path: '', redirect: '/settings/profile' },
-        { path: 'profile', name: 'settings-profile', component: SettingsProfileView, meta: { title: 'Profile settings' } },
-        { path: 'password', name: 'settings-password', component: SettingsPasswordView, meta: { title: 'Password settings' } },
-        { path: 'appearance', name: 'settings-appearance', component: SettingsAppearanceView, meta: { title: 'Appearance settings' } },
-      ],
-    },
+    ...(authEnabled ? [
+      { path: '/login', name: 'login', component: LoginView, meta: { title: 'Sign in', publicShell: true } },
+      { path: '/forgot-password', name: 'forgot-password', component: ForgotPasswordView, meta: { title: 'Forgot password', publicShell: true } },
+      { path: '/register', name: 'register', component: RegisterView, meta: { title: 'Create account', publicShell: true } },
+      { path: '/reset-password', name: 'reset-password', component: ResetPasswordView, meta: { title: 'Reset password', publicShell: true } },
+      { path: '/verify-email', name: 'verify-email', component: VerifyEmailView, meta: { title: 'Verify email', publicShell: true } },
+      {
+        path: '/settings',
+        component: SettingsLayoutView,
+        meta: { title: 'Settings' },
+        children: [
+          { path: '', redirect: '/settings/profile' },
+          { path: 'profile', name: 'settings-profile', component: SettingsProfileView, meta: { title: 'Profile settings' } },
+          { path: 'password', name: 'settings-password', component: SettingsPasswordView, meta: { title: 'Password settings' } },
+          { path: 'appearance', name: 'settings-appearance', component: SettingsAppearanceView, meta: { title: 'Appearance settings' } },
+        ],
+      },
+    ] : []),
     { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundView, meta: { title: 'Page not found' } },
   ],
 })
 
 router.beforeEach(async (to) => {
-  if (to.meta.publicShell) {
+  if (!authEnabled || to.meta.publicShell) {
     return true
   }
   if (authState.user) {

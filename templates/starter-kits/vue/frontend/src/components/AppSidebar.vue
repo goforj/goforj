@@ -6,6 +6,7 @@ import AppBrand from './AppBrand.vue'
 import NavDocuments from './NavDocuments.vue'
 import NavMain from './NavMain.vue'
 import NavSecondary from './NavSecondary.vue'
+import { authEnabled } from '@/lib/auth'
 import NavUser from './NavUser.vue'
 import goforjLogoDark from '../assets/goforj-tile-dark.svg'
 import goforjLogoLight from '../assets/goforj-tile-light.svg'
@@ -69,7 +70,7 @@ defineEmits<{
       <NavDocuments :items="navDocuments" />
       <NavSecondary :items="navSecondary" class="mt-auto" @command="$emit('command')" />
     </SidebarContent>
-    <SidebarFooter>
+    <SidebarFooter v-if="authEnabled">
       <NavUser :user="user" @logout="$emit('logout')" />
     </SidebarFooter>
     <SidebarRail />

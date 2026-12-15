@@ -1,0 +1,1 @@
+import{Ft as e}from"./index-Bh3zt65X.js";import{r as t}from"./VisuallyHiddenInput-Ch7T04S9.js";function n(e){return e==null}function r(e,r){return n(e)?!1:Array.isArray(e)?e.some(e=>t(e,r)):t(e,r)}function i(){let t=e()?.vnode?.scopeId;return t?{[t]:``}:{}}export{r as n,n as r,i as t};

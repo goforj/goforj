@@ -912,3 +912,56 @@ func TestTemplSessionChanges(t *testing.T) {
 	assertFileOmits(t, controller, "c.ChangePassword")
 	assertStarterKitFileContains(t, controller, "const passwordChangesEnabled = false")
 }
+
+// TestStarterKitPublicDashboard keeps the bundled and development pages aligned with API-only Auth.
+func TestStarterKitPublicDashboard(t *testing.T) {
+	for _, kit := range []project.StarterKit{project.StarterKitVue, project.StarterKitReact, project.StarterKitTemplHTMX} {
+		t.Run(string(kit), func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			renderer := &ProjectRenderer{workspace: currentProjectRenderWorkspace(t), stats: &renderStats{}, config: &project.Config{GoModuleName: "example.com/sample", Render: project.RenderConfig{
+				Components: project.Components{WebAPI: true, WebUI: true, Auth: true, DatabaseSQLite: true},
+				StarterKit: kit, StarterKitOptions: project.StarterOptions(kit, false, true),
+			}}}
+			initializeDefaultResourceStateForTest(t, renderer)
+			if err := renderer.scaffoldStarterKitForApp(project.DefaultApp(), kit, true); err != nil {
+				t.Fatal(err)
+			}
+			if kit == project.StarterKitTemplHTMX {
+				assertFileOmits(t, "internal/starterui/controller.go", `"/login"`)
+				return
+			}
+			for _, entry := range []string{"index.html", "dist/index.html"} {
+				assertStarterKitFileContains(t, filepath.Join(starterKitFrontendDir(), entry), `data-auth="off"`)
+			}
+		})
+	}
+}
+
+// TestNamedStarterKitAuthIsolation prevents the public controller in one App from serving another App's private pages.
+func TestNamedStarterKitAuthIsolation(t *testing.T) {
+	t.Chdir(t.TempDir())
+	kit := project.StarterKitTemplHTMX
+	components := project.Components{WebUI: true, WebAPI: true, Auth: true, DatabaseSQLite: true}
+	renderer := &ProjectRenderer{workspace: currentProjectRenderWorkspace(t), stats: &renderStats{}, config: &project.Config{
+		GoModuleName: "example.com/sample",
+		Render:       project.RenderConfig{Components: components, StarterKit: kit, StarterKitOptions: project.StarterOptions(kit, true, true)},
+		Apps:         map[string]project.AppConfig{"admin": {Components: components, StarterKit: kit}},
+	}}
+	initializeDefaultResourceStateForTest(t, renderer)
+	if err := renderer.scaffoldDefaultStarterKit(); err != nil {
+		t.Fatal(err)
+	}
+	for _, app := range []project.App{project.DefaultApp(), project.AppForName("admin")} {
+		if err := renderer.renderApp(app); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertFileOmits(t, "internal/starterui/controller.go", `"/login"`)
+	assertFileOmits(t, "internal/starterui/controller.go", `http.MethodGet, "/settings/profile"`)
+	assertFileOmits(t, "internal/starterui/layout.templ", "@appUserMenu(data.User)")
+	assertStarterKitFileContains(t, "cmd/admin/frontend/src/style.css", "../../../../app/admin/starterui/")
+	assertStarterKitFileContains(t, "app/routes.go", "authController.Routes()")
+	assertStarterKitFileContains(t, "app/admin/starterui/controller.go", `"/login"`)
+	assertStarterKitFileContains(t, "app/admin/routes.go", "example.com/sample/app/admin/starterui")
+	assertFileOmits(t, "app/admin/routes.go", "authController.Routes()")
+}

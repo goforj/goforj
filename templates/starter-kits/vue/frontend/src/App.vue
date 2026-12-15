@@ -52,7 +52,7 @@
 import { defineAsyncComponent, computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import AppSidebar from './components/AppSidebar.vue'
-import { authState, loadCurrentUser, logout } from './lib/auth'
+import { authEnabled, authState, loadCurrentUser, logout } from './lib/auth'
 import { findAppNavItem } from './lib/navigation'
 import { applyTheme, themePreference } from './lib/theme'
 import { toast } from 'vue-sonner'
@@ -210,6 +210,7 @@ onMounted(async () => {
     }
   }
   window.addEventListener('keydown', keydownHandler)
+  if (!authEnabled) return
   focusHandler = () => {
     void revalidateSessionOnResume()
   }

@@ -12,6 +12,7 @@ import (
 type frameworkAppInputs struct {
 	Components       []string `json:"components"`
 	StarterKit       string   `json:"starter_kit"`
+	FrontendAuth     *bool    `json:"frontend_auth,omitempty"`
 	ComponentLibrary *bool    `json:"component_library,omitempty"`
 	HelpFormat       string   `json:"help_format"`
 }
@@ -43,6 +44,7 @@ func frameworkInputSelection(components project.Components, starter project.Star
 	sort.Strings(input.Components)
 	if options != nil {
 		input.ComponentLibrary = options.ComponentLibrary
+		input.FrontendAuth = options.Auth
 	}
 	return input
 }
