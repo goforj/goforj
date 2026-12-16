@@ -8,6 +8,7 @@ import (
 
 // UpdateCmd refreshes previously installed Atlas integration files.
 type UpdateCmd struct {
+	Global        bool
 	Agent         []string
 	AllAgents     bool
 	Discover      bool
@@ -21,6 +22,7 @@ type UpdateCmd struct {
 // Define declares the command metadata for UpdateCmd.
 func (c *UpdateCmd) Define(cmd *command.Command) {
 	cmd.Name("atlas:update").Summary("Update Atlas agent integration")
+	cmd.Flag(&c.Global).Help("Manage user-wide GoForj discovery instructions for Codex")
 	cmd.Flag(&c.Agent).Help("Agent to update. Repeatable. Supported: codex, claude, copilot, gemini")
 	cmd.Flag(&c.AllAgents).Help("Update all supported agents")
 	cmd.Flag(&c.Discover).Help("Re-detect the preferred local agent and update the committed selection")
@@ -28,11 +30,14 @@ func (c *UpdateCmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.Skills).Help("Update generated skill or instruction files")
 	cmd.Flag(&c.MCP).Help("Update MCP configuration")
 	cmd.Flag(&c.NoInteraction).Help("Run without interactive prompts")
-	cmd.Flag(&c.DryRun).Help("Show files that would be written without changing the project")
+	cmd.Flag(&c.DryRun).Help("Show files that would be written without making changes")
 }
 
 // Run executes the Atlas update workflow.
 func (c *UpdateCmd) Run() error {
+	if c.Global {
+		return runDiscovery(discoveryUpdate, c.DryRun, c.Agent, c.AllAgents || c.Discover || c.Guidelines != nil || c.Skills != nil || c.MCP != nil)
+	}
 	ctx := context.Background()
 	result, err := NewInstaller().Update(ctx, Options{
 		Root:       ".",

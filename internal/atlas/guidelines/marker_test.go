@@ -51,3 +51,24 @@ func TestUpdateMarkerBlockOwnership(t *testing.T) {
 		t.Fatalf("CRLF update: %q, %v", got, err)
 	}
 }
+
+// TestDiscoveryBlockOwnership keeps Project markers and user edits intact around duplicate rules.
+func TestDiscoveryBlockOwnership(t *testing.T) {
+	rule, present, err := DiscoveryBlock("", false)
+	if err != nil || present || rule == "" {
+		t.Fatalf("new rule: present=%t err=%v", present, err)
+	}
+	prefix := Block("Project instructions") + "\n\n"
+	suffix := "\nUser instructions without a final newline"
+	existing := prefix + rule + rule + suffix
+	for _, remove := range []bool{false, true} {
+		got, found, err := DiscoveryBlock(existing, remove)
+		want := prefix + rule + suffix
+		if remove {
+			want = prefix + suffix
+		}
+		if err != nil || !found || got != want {
+			t.Fatalf("remove=%t found=%t err=%v result=%q", remove, found, err, got)
+		}
+	}
+}

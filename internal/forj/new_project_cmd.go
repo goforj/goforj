@@ -2752,6 +2752,9 @@ func (c *NewProjectCmd) createProject(m model) error {
 	} else {
 		fmt.Println(c.renderer.creationSummary(m.atlasSummary()))
 	}
+	if m.atlasInstallEnabled() {
+		install.PrintDiscoveryHint(m.selectedAtlasAgents())
+	}
 
 	return nil
 }
