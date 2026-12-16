@@ -445,6 +445,8 @@ func TestEnsureNewProjectConfigCanBeWrittenRejectsExistingConfig(t *testing.T) {
 
 // TestNewProjectCreationKeepsWorkInsideTarget verifies project creation does not use process cwd as hidden renderer or command state.
 func TestNewProjectCreationKeepsWorkInsideTarget(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
 	target := filepath.Join(t.TempDir(), "project with spaces")
 	frontendDir := filepath.Join(target, projectlayout.FrontendDir(".", project.DefaultApp()))
 	if err := os.MkdirAll(frontendDir, 0o755); err != nil {
@@ -475,6 +477,9 @@ func TestNewProjectCreationKeepsWorkInsideTarget(t *testing.T) {
 		t.Fatalf("create project: %v", err)
 	}
 
+	if data, err := os.ReadFile(filepath.Join(home, "AGENTS.md")); err != nil || !strings.Contains(string(data), "goforj-atlas-discovery:start") {
+		t.Fatalf("missing user-wide Codex discovery: %v", err)
+	}
 	if cwd, err := os.Getwd(); err != nil || cwd != sentinel {
 		t.Fatalf("working directory = %q, %v; want unchanged %q", cwd, err, sentinel)
 	}
@@ -1656,5 +1661,27 @@ func TestStarterKitFrontendAuthToggle(t *testing.T) {
 	press(tea.KeyEnter)
 	if !m.components().Auth || m.config.Render.StarterKitOptions.AuthEnabled(*m.components()) {
 		t.Fatal("expected API-only Auth")
+	}
+}
+
+// TestAtlasDiscoveryPreview discloses the user-wide edit only for setups that will perform it.
+func TestAtlasDiscoveryPreview(t *testing.T) {
+	m := initialModel()
+	m.stage = StageAtlasSupport
+	selectAtlasModeRow(t, &m, atlasModeRecommended)
+	for _, tc := range []struct {
+		agent string
+		skip  bool
+		want  bool
+	}{
+		{"codex", false, true},
+		{"codex", true, false},
+		{"claude", false, false},
+	} {
+		m.atlasRecommendations = []string{tc.agent}
+		m.noGlobal = tc.skip
+		if got := m.renderAtlasInstallSummary(); strings.Contains(got, "user-wide Codex discovery") != tc.want {
+			t.Errorf("preview for %s with no-global=%t: %s", tc.agent, tc.skip, got)
+		}
 	}
 }

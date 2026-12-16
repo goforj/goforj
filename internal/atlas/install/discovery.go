@@ -19,10 +19,13 @@ const (
 	discoveryCheck   discoveryAction = "check"
 )
 
-// PrintDiscoveryHint offers cross-project discovery without changing user settings during setup.
-func PrintDiscoveryHint(selected []string) {
-	if slices.Contains(selected, "codex") {
-		fmt.Fprintln(os.Stderr, "Starting Codex outside this Project? Run `forj atlas:install --global` to add discovery to your user-level AGENTS.md.")
+// InstallDiscovery keeps a local configuration problem from failing a completed Project setup.
+func InstallDiscovery(selected []string, dry bool) {
+	if !slices.Contains(selected, "codex") {
+		return
+	}
+	if err := runDiscovery(discoveryInstall, dry, nil, false); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: skipped user-wide Codex discovery: %v\n", err)
 	}
 }
 
@@ -78,7 +81,11 @@ func runDiscovery(action discoveryAction, dry bool, selected []string, projectFl
 	if err := writeDiscovery(path, []byte(next), mode); err != nil {
 		return err
 	}
-	fmt.Printf("Codex discovery %s complete in %s. Start a new Codex session.\n", action, path)
+	if action == discoveryRemove {
+		fmt.Printf("Removed GoForj discovery from %s. Start a new Codex session.\n", path)
+	} else {
+		fmt.Printf("Added or refreshed GoForj discovery in %s. Start a new Codex session.\n", path)
+	}
 	return nil
 }
 

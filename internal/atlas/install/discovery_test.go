@@ -91,6 +91,8 @@ func TestGlobalDiscoveryRefusesAmbiguousEdits(t *testing.T) {
 	for _, run := range []func() error{
 		(&InstallCmd{Remove: true}).Run,
 		(&InstallCmd{Global: true, AllAgents: true}).Run,
+		(&InstallCmd{Global: true, NoGlobal: true}).Run,
+		(&UpdateCmd{Global: true, NoGlobal: true}).Run,
 		(&InstallCmd{Global: true, Agent: []string{"claude"}}).Run,
 		(&InstallCmd{Global: true, MCP: new(bool)}).Run,
 		(&UpdateCmd{Global: true, Discover: true}).Run,
@@ -129,12 +131,38 @@ func TestGlobalDiscoveryRefusesAmbiguousEdits(t *testing.T) {
 	}
 }
 
-// TestDiscoveryHint limits the optional setup suggestion to Codex users.
-func TestDiscoveryHint(t *testing.T) {
-	if got := captureStderr(t, func() { PrintDiscoveryHint([]string{"claude"}) }); got != "" {
-		t.Fatalf("unexpected hint %q", got)
+// TestProjectDiscoveryDefaults covers a fresh clone, per-command opt-outs and blocked user files.
+func TestProjectDiscoveryDefaults(t *testing.T) {
+	t.Chdir(t.TempDir())
+	home := t.TempDir()
+	t.Setenv("CODEX_HOME", home)
+	path := filepath.Join(home, "AGENTS.md")
+	writeFile(t, ".goforj.yml", "project_name: demo\nmodule_name: example.com/demo\nrender:\n  components:\n    cli: true\n")
+	InstallDiscovery([]string{"claude"}, false)
+	for _, run := range []func() error{
+		(&InstallCmd{Agent: []string{"codex"}, NoGlobal: true}).Run,
+		(&UpdateCmd{NoGlobal: true}).Run,
+		(&UpdateCmd{DryRun: true}).Run,
+	} {
+		if err := run(); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unexpected user file: %v", err)
+		}
 	}
-	if got := captureStderr(t, func() { PrintDiscoveryHint([]string{"claude", "codex"}) }); !strings.Contains(got, "forj atlas:install --global") {
-		t.Fatalf("missing hint %q", got)
+	if err := (&UpdateCmd{}).Run(); err != nil {
+		t.Fatal(err)
 	}
+	assertContains(t, path, "goforj-atlas-discovery:start")
+	writeFile(t, path, "<!-- goforj-atlas-discovery:start -->")
+	output := captureStderr(t, func() {
+		if err := (&InstallCmd{Agent: []string{"codex"}}).Run(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if !strings.Contains(output, "skipped user-wide Codex discovery") {
+		t.Fatalf("missing warning: %s", output)
+	}
+	assertContains(t, "AGENTS.md", "GoForj Atlas")
 }

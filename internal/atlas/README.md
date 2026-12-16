@@ -73,19 +73,19 @@ generated skill files when an agent or surface is deselected.
 
 ## Find a Project from another directory
 
-If you start Codex in `~/code/b` and ask it to edit `~/code/a`, the session can miss the instructions in `a`. To help Codex find them, preview and install a short discovery rule from any directory.
+When Codex is selected, `forj new`, `forj atlas:install` and `forj atlas:update` automatically add or refresh a short rule in `~/.codex/AGENTS.md` (or `$CODEX_HOME/AGENTS.md`). Atlas manages only its marked block. Use `--no-global` on any of these commands to leave user instructions unchanged.
+
+If you start Codex in `~/code/b` and ask it to edit `~/code/a`, the rule asks Codex to find the target's `.goforj.yml` and read its `AGENTS.md` and relevant skills before editing. It also directs Codex to run framework commands from the target root and use Atlas MCP only when it serves that Project.
+
+Check the rule from any directory, then start a new Codex session.
 
 ```sh
-forj atlas:install --global --dry-run
-forj atlas:install --global
 forj atlas:doctor --global
 ```
 
-Look for `Codex discovery: current`, then start a new session. The rule asks Codex to locate the target's `.goforj.yml`, read its `AGENTS.md` and relevant skills before editing, and run framework commands from that Project root. It also asks Codex to check which Project Atlas MCP serves before using it.
+Look for `Codex discovery: current`. If a nonempty `AGENTS.override.md` takes precedence or Atlas cannot safely edit the file, setup warns you and leaves the Project installation in place.
 
-This option applies to Codex only. Atlas adds a marked block to `~/.codex/AGENTS.md` or `$CODEX_HOME/AGENTS.md` and preserves other instructions. A nonempty `AGENTS.override.md` takes precedence, so Atlas reports the conflict and leaves both files alone. Project setup never installs this rule automatically.
-
-Run `forj atlas:update --global` to refresh an existing rule or `forj atlas:install --global --remove` to remove the block. These commands leave Project files and MCP configuration alone.
+To manage just the rule, use `forj atlas:install --global`, `forj atlas:update --global` or `forj atlas:install --global --remove`. After removal, use `--no-global` on subsequent Project setup and update commands to keep the rule absent.
 
 ## Safety Model
 

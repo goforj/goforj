@@ -10,6 +10,7 @@ import (
 // InstallCmd installs local agent integration files for a GoForj project.
 type InstallCmd struct {
 	Global        bool
+	NoGlobal      bool
 	Remove        bool
 	Agent         []string
 	AllAgents     bool
@@ -23,7 +24,8 @@ type InstallCmd struct {
 // Define declares the command metadata for InstallCmd.
 func (c *InstallCmd) Define(cmd *command.Command) {
 	cmd.Name("atlas:install").Summary("Install Atlas agent integration")
-	cmd.Flag(&c.Global).Help("Manage user-wide GoForj discovery instructions for Codex")
+	cmd.Flag(&c.Global).Help("Manage only the user-wide GoForj discovery rule for Codex")
+	cmd.Flag(&c.NoGlobal).Help("Skip automatic setup of user-wide Codex discovery")
 	cmd.Flag(&c.Remove).Help("Remove the discovery block with --global")
 	cmd.Flag(&c.Agent).Help("Agent to install. Repeatable. Supported: codex, claude, copilot, gemini")
 	cmd.Flag(&c.AllAgents).Help("Install all supported agents")
@@ -44,7 +46,7 @@ func (c *InstallCmd) Run() error {
 		if c.Remove {
 			action = discoveryRemove
 		}
-		return runDiscovery(action, c.DryRun, c.Agent, c.AllAgents || c.Guidelines != nil || c.Skills != nil || c.MCP != nil)
+		return runDiscovery(action, c.DryRun, c.Agent, c.NoGlobal || c.AllAgents || c.Guidelines != nil || c.Skills != nil || c.MCP != nil)
 	}
 	result, err := NewInstaller().Install(context.Background(), Options{
 		Root:       ".",
@@ -58,12 +60,14 @@ func (c *InstallCmd) Run() error {
 	if err != nil {
 		return err
 	}
+	if !c.NoGlobal {
+		InstallDiscovery(result.Agents, c.DryRun)
+	}
 	if c.DryRun {
 		printResult("Would install Atlas", result)
 		return nil
 	}
 	printResult("Installed Atlas", result)
 	printActivationHint(result)
-	PrintDiscoveryHint(result.Agents)
 	return nil
 }
