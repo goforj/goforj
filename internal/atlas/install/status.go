@@ -26,6 +26,7 @@ type StatusOptions struct {
 type StatusResult struct {
 	Installed     bool          `json:"installed"`
 	Project       string        `json:"project,omitempty"`
+	CLIVersion    string        `json:"cli_version,omitempty"`
 	GoForjVersion string        `json:"goforj_version,omitempty"`
 	DocsVersion   string        `json:"docs_version,omitempty"`
 	DocsRevision  string        `json:"docs_revision,omitempty"`
@@ -76,6 +77,7 @@ func Status(ctx context.Context, opts StatusOptions) (StatusResult, error) {
 	result := StatusResult{
 		Installed:     configExists(opts.Root),
 		Project:       opts.Project.Name,
+		CLIVersion:    opts.Project.CLIVersion,
 		GoForjVersion: opts.Project.GoForjVersion,
 		DocsVersion:   manifest.Version,
 		DocsRevision:  manifest.Revision,

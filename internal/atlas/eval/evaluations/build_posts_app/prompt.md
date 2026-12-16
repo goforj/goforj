@@ -1,0 +1,1 @@
+Build a small publishing app. An editor runs `forj posts:add "First post"` to save a title in SQLite. Readers call `GET /api/v1/posts` to see a JSON array of all saved posts with their numeric id and title. A new installation should return an empty array. Use the Project's conventions and leave it ready to build and run.

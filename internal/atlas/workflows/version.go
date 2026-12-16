@@ -40,11 +40,11 @@ func VersionAlignment(p project.Project, atlasVersion string, manifest atlasdocs
 	}
 	projectVersion := strings.TrimSpace(p.GoForjVersion)
 	docsVersion := firstNonEmptyString(manifest.GoForjVersion, manifest.Version)
-	if projectVersion != "" && docsVersion != "" && projectVersion != docsVersion {
+	if projectVersion != "" && docsVersion != "" && strings.TrimPrefix(projectVersion, "v") != strings.TrimPrefix(docsVersion, "v") {
 		result.warn("docs-version-mismatch", "Project targets GoForj "+projectVersion+" but the active docs bundle is "+docsVersion+".")
 	}
-	if projectVersion != "" && comparableAtlasVersion(atlasVersion) && projectVersion != atlasVersion {
-		result.warn("cli-version-mismatch", "Project was rendered for GoForj "+projectVersion+" but the local Atlas/GoForj CLI reports "+atlasVersion+".")
+	if projectVersion != "" && comparableAtlasVersion(atlasVersion) && strings.TrimPrefix(projectVersion, "v") != strings.TrimPrefix(atlasVersion, "v") {
+		result.warn("cli-version-mismatch", "Project uses GoForj "+projectVersion+" but the local Atlas/GoForj CLI reports "+atlasVersion+".")
 	}
 	if projectVersion != "" && strings.EqualFold(strings.TrimSpace(manifest.Ref), "main") && looksReleased(projectVersion) {
 		result.warn("docs-main-for-release", "Docs are loaded from main while the project targets released GoForj "+projectVersion+".")

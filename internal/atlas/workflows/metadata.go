@@ -24,6 +24,7 @@ var WorkflowDocsMap = map[string][]DocReference{
 	},
 	"goforj-add-app-command": {
 		{Path: "applications/commands.md", Heading: "Create a Command"},
+		{Path: "apps/dependency-injection.md", Heading: "How Wire Finds the Service {#providers}"},
 		{Path: "developer-tools/wiring-recipes.md", Heading: "Command"},
 	},
 	"goforj-add-job": {

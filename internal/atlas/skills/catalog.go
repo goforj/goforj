@@ -25,7 +25,7 @@ func Catalog() []Skill {
 		skill("goforj-catalog-search", "Choose lexical catalog search, typed filters, indexing visibility, and safe highlights.", catalogSearch),
 		skill("goforj-feature-rollouts", "Stable tenant rollouts, explicit fallback, and request configuration snapshots.", featureRollouts),
 		skill("goforj-app-architecture", "Project, app, runtime, and package layout.", appArchitecture),
-		skill("goforj-app-registration", "App composition and registration points.", appRegistration),
+		skill("goforj-app-registration", "Inject dependencies through constructors and register service providers with Wire.", appRegistration),
 		skill("goforj-make-commands", "Prefer GoForj make commands for framework scaffolding.", makeCommands),
 		skill("goforj-go-package-design", "Package-scoped Go code and cohesive API shapes instead of class-style nesting.", goPackageDesign),
 		skill("goforj-migrations", "Reversible Go migrations and App-scoped connection streams.", migrations),
@@ -139,6 +139,17 @@ Common default app files:
 - 'app/wire/inject_subscribers_app.go'
 
 For named apps, use 'app/<name>/...' and 'app/<name>/wire/...'.
+
+When a feature has multiple entry points, share behavior through an injected service. For example, after generating the posts repository, add these constructors in internal/posts. Store each dependency on the receiving type.
+
+    // NewService receives the repository registered by make:model.
+    func NewService(repo *PostRepo) *Service { return &Service{repo: repo} }
+    // NewAddCmd gives editors access to the publishing service.
+    func NewAddCmd(service *Service) *AddCmd { return &AddCmd{service: service} }
+    // NewController gives HTTP requests access to the publishing service.
+    func NewController(service *Service) *Controller { return &Controller{service: service} }
+
+Add posts.NewService to appSet in inject_services_app.go. The model, command and controller makers register their own providers. Preserve those registrations. Do not call constructors in handlers or Run, store dependencies globally or add nil guards for required providers. Run 'forj build' and inspect wire_gen.go to confirm which instances Wire passes to the constructors.
 `
 
 const makeCommands = `
@@ -152,8 +163,8 @@ Use unprefixed commands for the default app:
 - 'forj make:job sync-users'
 - 'forj make:schedule nightly-cleanup'
 - 'forj make:command reports:export'
-- 'forj make:model invoice'
-- 'forj make:migration create_invoices'
+- 'forj make:migration create_invoices' for a new table
+- 'forj make:model invoices --package invoices' after applying the migration
 
 Use app-prefixed commands for named apps:
 
@@ -203,7 +214,14 @@ const migrations = `
 
 Use 'forj make:migration <name>' to create a timestamped Go file under 'migrations/<app>/<connection>/'. The default App and connection use 'migrations/app/default/'.
 
-Implement Up and Down with the framework schema.Editor. Keep the generated init registration in the migration file. Use 'forj render' to refresh the generated stream and catalog when adding a migration by hand. Apply the migration with 'forj migrate' before deriving models from the database.
+Implement Up and Down with the framework schema.Editor. Use the portable schema DSL for every supported operation. For example, in Up use:
+
+    s.CreateTable("posts", schema.ID("id"), schema.Text("title"))
+    s.Index("posts", "posts_title", "title")
+
+In Down use s.DropTable("posts"). For changes to existing tables, pair AddColumn with DropColumn and Index or UniqueIndex with DropIndex. Reserve s.SQL for operations the DSL cannot express, such as a data backfill or a partial index. Explain the reason and check the target dialect.
+
+Confirm the local database and preview 'forj migrate --dry-run'. In multi-App Projects, unqualified migrate covers all streams. Scope the preview and apply to the intended App and connection, for example 'forj admin migrate --connection archive --dry-run'. Keep the generated init registration in the migration file. Use 'forj render' to refresh the generated stream and catalog when adding a migration by hand. Apply the migration with 'forj migrate' before deriving models from the database.
 `
 
 const runtimeWorkflows = `
@@ -291,7 +309,7 @@ Named app frontend source lives under:
 
 - 'cmd/<app>/frontend/'
 
-Use Atlas 'resource-inventory' and 'get-absolute-url' before guessing ports. Keep generated frontend assets in the owning app's command tree, not under shared backend packages.
+Check the App's local configuration for ports. When available, use Atlas 'resource-inventory' and 'get-absolute-url'. Keep generated frontend assets in the owning app's command tree, not under shared backend packages.
 
 Frontend Auth follows Go Auth by default. With '--frontend-auth=off', the dashboard is public even when the API requires authentication. With '--frontend-auth=on', the CLI enables Go Auth and its dependencies. Use the generated user creation command for real users.
 
@@ -317,7 +335,7 @@ Named app frontend source lives under:
 
 - 'cmd/<app>/frontend/'
 
-Use Atlas 'workflow-plan', 'resource-inventory', and 'get-absolute-url' before changing UI routes. Keep server-rendered page behavior close to the owning UI package and avoid moving app composition into shared runtime code.
+Check the owning App's routes.go before changing UI routes. When available, use Atlas 'workflow-plan', 'resource-inventory' and 'get-absolute-url'. Keep server-rendered page behavior close to the owning UI package and avoid moving app composition into shared runtime code.
 
 Frontend Auth follows Go Auth by default. With '--frontend-auth=off', the dashboard is public even when the API requires authentication. With '--frontend-auth=on', the CLI enables Go Auth and its dependencies. Use the generated user creation command for real users.
 
@@ -341,7 +359,7 @@ const addHTTPRoute = `
 
 Use this skill when adding or changing HTTP routes, controllers, request handling, or JSON responses.
 
-First ask Atlas for local facts:
+Inspect the owning App's routes.go and wire/inject_http_controllers_app.go. If Atlas MCP is available, also check these tools:
 
 - 'application-info'
 - 'project-layout'
@@ -366,7 +384,7 @@ Verify with:
 - 'forj build'
 - 'go test ./...'
 - 'forj route:list' or 'forj <app> route:list'. When command help lists '--json', use it to inspect route entries programmatically.
-- Atlas 'route-list'
+- Atlas 'route-list' when available
 `
 
 const addAppCommand = `
@@ -374,7 +392,7 @@ const addAppCommand = `
 
 Use this skill when adding operator-facing CLI behavior to a generated App.
 
-Start with Atlas:
+Inspect the owning App's commands.go and wire/inject_cmd_app.go. If Atlas MCP is available, also check these tools:
 
 - 'application-info'
 - 'project-layout'
@@ -386,9 +404,24 @@ Prefer:
 - default app: 'forj make:command <name>'
 - named app: 'forj <app> make:command <name>'
 
+For example, run 'forj make:command posts:add'. Keep the generated registration and adapt internal/posts/add_cmd.go. With an injected service and a Title string field, bind the argument before execution:
+
+    // Define binds the title before the command runs.
+    func (c *AddCmd) Define(cmd *command.Command) {
+        cmd.Name("posts:add").Summary("Publish a post")
+        cmd.Arg(&c.Title).Help("Post title")
+    }
+
+    // Run propagates cancellation to the service.
+    func (c *AddCmd) Run(ctx context.Context) error {
+        return c.service.Add(ctx, c.Title)
+    }
+
+Use cmd.Flag(&c.DryRun) for a corresponding boolean option. Keep the constructor NewAddCmd(service *Service) and register NewService in inject_services_app.go. Run 'forj build', inspect 'forj posts:add --help', then run 'forj posts:add "First post"' on a development database. Use 'forj run <command>' to force App dispatch when a native command has the same name.
+
 Commands should parse input, call application services, and report output. They should not create repositories, managers, clients, or services directly. Register through the selected app's 'commands.go' and 'inject_cmd_app.go' surfaces.
 
-Verify with 'forj build', Go tests, and Atlas 'command-list'.
+Verify with 'forj build', Go tests, and a test invocation. Atlas 'command-list' can also confirm registration when available.
 `
 
 const addJob = `
@@ -396,7 +429,7 @@ const addJob = `
 
 Use this skill when work needs durable background execution, retries, worker lifecycle, or a stable operational job name.
 
-Use Atlas before editing:
+Inspect the owning App's wire/inject_jobs_app.go. If Atlas MCP is available, also check these tools:
 
 - 'application-info'
 - 'workflow-plan'
@@ -410,7 +443,7 @@ Prefer:
 
 Use typed payloads with small identifiers. For billing:send-invoice, SendInvoice is the payload and SendInvoiceJob is the definition. Use the definition to Enqueue and Register. Use New for per-delivery options. To inject a sender, add billing.SendInvoiceJob.Sender to appSet and accept queue.Sender[billing.SendInvoice]. Give each injected sender a distinct payload type. Use fake.Dispatcher() with the recording fake. When a handler needs dependencies, inject its service into registerJobHandlers and register the method in place of the standalone handler. Preserve existing HandleTask registrations for older jobs. Do not dispatch anonymous or untracked queue work.
 
-Verify with 'forj build', Go tests, Atlas 'resource-inventory', and worker startup when useful.
+Verify with 'forj build', Go tests and worker startup when useful. Check 'forj resources:list' or Atlas 'resource-inventory'.
 `
 
 const addSchedule = `
@@ -418,7 +451,7 @@ const addSchedule = `
 
 Use this skill when adding recurring work.
 
-Start with Atlas:
+Inspect the owning App's schedules.go and wire/inject_schedules_app.go. If Atlas MCP is available, also check these tools:
 
 - 'application-info'
 - 'workflow-plan'
@@ -432,7 +465,7 @@ Prefer:
 
 Keep 'app/schedules.go' or 'app/<app>/schedules.go' declarative. A schedule should call a domain-owned method or dispatch an existing job. Schedules are not durable queues and schedule names are not locking mechanisms. Do not hide production schedules behind anonymous callbacks.
 
-Verify with 'forj build', Go tests, and Atlas 'schedule-list'.
+Verify with 'forj build', Go tests, and a schedule test. Atlas 'schedule-list' can also confirm registration when available.
 `
 
 const addEventWorkflow = `
@@ -442,7 +475,7 @@ Use this skill when publishing typed facts or adding subscribers.
 
 Start by deciding whether the work is an event or a job. Use events for fan-out and facts. Use jobs when work must be durable, retried, delayed, or worker-managed.
 
-Ask Atlas for:
+Inspect the owning App's wire/inject_subscribers_app.go. If Atlas MCP is available, also check these tools:
 
 - 'workflow-plan'
 - 'registration-points'
@@ -466,7 +499,7 @@ const addDataResource = `
 
 Use this skill for repositories, models, migrations, database access, cache access, storage disks, or named data resources.
 
-Start with Atlas:
+Inspect .goforj.yml, the App's migrations and 'forj resources:list'. If Atlas MCP is available, also check these tools:
 
 - 'workflow-plan'
 - 'database-connections'
@@ -480,10 +513,9 @@ With Cache v0.8.0 or later, use cache.NewMemory() for an isolated unit test. Kee
 
 When a feature introduces a durable file category such as avatars, invoices, exports, or attachments, inspect existing resources and prefer a purpose-named storage resource when the category has distinct access, retention, or deployment policy. Inject its generated manager/accessor into the owning service; do not write directly to an incidental local directory.
 
-Prefer make commands for generated artifacts:
+For a new table, read goforj-migrations and run 'forj make:migration create_posts'. Use s.CreateTable and s.DropTable for the schema. Reserve s.SQL for operations the DSL cannot express. Confirm the App and local connection, preview with 'forj migrate --dry-run' and apply with 'forj migrate'. Scope both commands when multiple Apps or connections exist.
 
-- 'forj make:model <table> --package <package>'
-- 'forj make:migration <name>'
+Once the table exists, run 'forj make:model posts --package posts'. Check NewPostRepo in inject_repositories_app.go. Add queries in internal/posts/queries.go using r.Builder(ctx). Inject *PostRepo into NewService and register posts.NewService in inject_services_app.go. Read goforj-app-registration for the command and controller constructors.
 
 Read the configured managers under 'internal/resources/'. Pass the caller context to operations such as 'disk.Put(ctx, path, body)' and 'profiles.GetString(ctx, key)'.
 
@@ -491,7 +523,7 @@ Generated repositories resolve 'db.For(ctx).Default()' for each operation. Coord
 
 The model generator derives fields from an existing table and reads supported relationship declarations from '.db-relationships.yaml'. Inspect the actual schema first, use the relationship config for generated fields, then keep relationship loading and repository query policy in App-owned repository code.
 
-Verify with 'forj build', Go tests, safe Atlas schema inspection, and app-specific migration or route commands when relevant.
+Verify with 'forj build', Go tests and App-specific migration or route commands when relevant. Use read-only Atlas schema inspection when available.
 `
 
 const wireRepair = `
@@ -499,9 +531,7 @@ const wireRepair = `
 
 Use this skill when 'forj build' or Wire reports missing providers, duplicate providers, type mismatches, or stale generated output.
 
-First classify the failure with Atlas 'wire-diagnostics'.
-
-Then inspect:
+Trace the missing or duplicate type in the build error to the constructor and its provider set under the owning App's wire directory. If Atlas MCP is available, use 'wire-diagnostics' and inspect:
 
 - 'registration-points'
 - 'project-layout'
@@ -517,7 +547,7 @@ const debugRuntime = `
 
 Use this skill when investigating local runtime failures, missing routes, bad URLs, browser errors, logs, metrics, or Lighthouse/inspect behavior.
 
-Gather evidence first:
+Check the selected App's configuration, 'forj resources:list', CLI help and local logs. If Atlas MCP is available, gather more evidence with:
 
 - 'application-info'
 - 'route-list', 'schedule-list', or 'command-list'
@@ -530,9 +560,9 @@ Gather evidence first:
 
 Reason with app/runtime identity. Do not guess ports, route registration, metrics labels, or scheduler state when Atlas can report them. Lighthouse is useful, but it is not the only observability surface.
 
-Use normal runtime commands such as 'forj api', 'forj worker', 'forj scheduler', or app-prefixed equivalents only after Atlas evidence points to the runtime to inspect.
+Use normal runtime commands such as 'forj api', 'forj worker', 'forj scheduler', or app-prefixed equivalents only after identifying the runtime to inspect.
 
-Verify fixes with 'forj build', Go tests, and the relevant Atlas runtime tool output.
+Verify fixes with 'forj build', Go tests, and the relevant runtime behavior.
 `
 
 const multiAppChange = `
@@ -540,7 +570,7 @@ const multiAppChange = `
 
 Use this skill when a project has named apps or the task mentions an app such as marketplace, admin, backstage, or billing.
 
-Call 'application-info' first and choose the owning app before generating or editing files.
+Choose the owning App from .goforj.yml and the app directory before generating or editing files. If Atlas MCP is available, confirm with 'application-info'.
 
 Default app surfaces:
 
@@ -556,7 +586,7 @@ Named app surfaces:
 
 Use 'forj <app> make:*' for generated artifacts owned by a named app. Do not write registration into the default app when a named app owns the route, command, job, schedule, subscriber, or repository.
 
-Verify with 'forj <app> build' and app-scoped Atlas tools such as 'route-list', 'command-list', or 'schedule-list'.
+Verify with 'forj <app> build' and the named App's tests. When available, use Atlas tools such as 'route-list', 'command-list', or 'schedule-list'.
 `
 
 const validateChange = `
@@ -564,14 +594,14 @@ const validateChange = `
 
 Use this skill before marking GoForj work complete.
 
-Ask Atlas for 'validation-plan' with the task and selected app. Verify by running the smallest checks that prove the change:
+If Atlas MCP is available, ask for 'validation-plan' with the task and selected App. Verify by running the smallest checks that prove the change:
 
 - 'go test ./...'
 - 'forj build' or 'forj <app> build'
 - 'forj route:list' or Atlas 'route-list' for HTTP changes
-- Atlas 'command-list' for command changes
-- Atlas 'schedule-list' for scheduler changes
-- Atlas database/schema/log/browser/metrics tools for runtime diagnostics
+- 'forj <command> --help' and a test invocation for command changes, or Atlas 'command-list' to check registration
+- check the App's schedules.go and test the scheduled behavior, or use Atlas 'schedule-list' to check registration
+- local logs and focused runtime checks, plus Atlas diagnostics when available
 
 For GoForj framework render validation, render test projects in '/tmp', never inside the GoForj repo.
 
@@ -583,7 +613,7 @@ const catalogSearch = `
 
 Use this skill when an App needs lexical text matching, typed filters, facets, pagination, or highlights. Consider 'goforj.dev/search' for a portable typed index boundary. It provides literal all-terms lexical search, not vector or semantic search. Retain adequate database queries or an explicit existing search dependency when the task does not justify another index.
 
-Inspect the owning App, existing imports, go.mod versions, supported generators, and library documentation before selecting a backend. Search roots and drivers are independently versioned modules: verify both pins and their minimum Go versions. Start with Atlas 'search-docs' for search, then 'read-doc-section' for the selected API. Use 'go list -m goforj.dev/search goforj.dev/search/driver/blevesearch' to check the modules selected for an embedded Bleve backend.
+Inspect the owning App, existing imports, go.mod versions, supported generators, and library documentation before selecting a backend. Search roots and drivers are independently versioned modules: verify both pins and their minimum Go versions. When Atlas MCP is available, use 'search-docs' and 'read-doc-section' for the selected API. Use 'go list -m goforj.dev/search goforj.dev/search/driver/blevesearch' to check the modules selected for an embedded Bleve backend.
 
 Keep an authoritative source such as database records or Markdown files. Build or rebuild the index from that source. When adding or deleting records, update the source first and decide when search results should reflect the change. An accepted Upsert receipt does not prove visibility: call Index.Wait with the caller context and inspect Outcome.State, including terminal failure and unknown outcomes, before promising a searchable update. Do not blindly retry an uncertain accepted write.
 

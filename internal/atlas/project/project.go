@@ -10,6 +10,7 @@ type Project struct {
 	Root           string   `json:"root"`
 	Name           string   `json:"name"`
 	GoVersion      string   `json:"go_version"`
+	CLIVersion     string   `json:"cli_version,omitempty"`
 	GoForjVersion  string   `json:"goforj_version"`
 	DocsRevision   string   `json:"docs_revision,omitempty"`
 	Components     []string `json:"components,omitempty"`

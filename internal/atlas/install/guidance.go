@@ -208,7 +208,7 @@ func planNativeGuidance(root string, selection project.AgentGuidance, targets []
 
 // composeProjectGuidance adds GoForj's upgrade entry point to the shared Atlas baseline.
 func composeProjectGuidance(root string) string {
-	return strings.TrimRight(guidelines.Compose(atlas.Project(root)), "\n") + "\n\n## Upgrading GoForj\n\n" +
+	return strings.TrimRight(guidelines.Compose(atlas.Project(root)), "\n") + "\n\n## After cloning\n\nIf `.env` is missing, let `forj build` initialize it with fresh local keys. Continue with local instructions and installed skills when MCP is unavailable. To troubleshoot a configured Atlas installation, use `forj atlas:doctor`. When restoring agent files is part of the task, run `forj atlas:update` and start a new session.\n\n## Upgrading GoForj\n\n" +
 		"For a framework upgrade, use `.ai/skills/upgrading-goforj/SKILL.md` if present, or follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading). " +
 		"Start by inspecting the Project with the target CLI's `forj render --plan`. " +
 		"Check the target tag's `UPGRADING.md` for changes to environment defaults that the render plan can miss.\n"

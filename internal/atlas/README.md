@@ -50,6 +50,14 @@ in `.goforj/atlas.json`. Native files such as `AGENTS.md`, `.agents/skills`, and
 `.codex/config.toml` are projections written only for the selected agents so the
 tools can discover them without manual setup.
 
+### After cloning
+
+Start Codex in the Project root or use `codex -C /path/to/project`. A session started above the repository can miss its guidance. In that session, ask Codex to read the Project's `AGENTS.md` and relevant `.agents/skills/*/SKILL.md` files directly. Commit the selected guidance and skills so they are available without MCP.
+
+To use the optional Atlas tools, run `forj atlas:doctor` in the Project root. Check the line for your agent. A clone can have all its skills and still report `mcp_config=false` because generated Projects ignore `.codex/`. If the Project enables MCP for Codex, run `forj atlas:update`, then run `forj atlas:doctor` again. Look for `mcp_config=true` and `ready=true`. Start a new Codex session to load the tools. The local instructions and skills work without MCP.
+
+Atlas reads the framework module version from `go.mod` and reports the CLI build separately. The scaffold stamp in `.goforj.yml` tracks configuration compatibility. After a CLI or module upgrade, run `forj atlas:update` and review the generated changes.
+
 A normal update follows the committed selection instead of re-detecting every
 agent installed on the machine:
 

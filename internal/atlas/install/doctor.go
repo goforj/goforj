@@ -31,6 +31,9 @@ func (c *DoctorCmd) Run() error {
 	}
 	fmt.Fprintf(os.Stdout, "Atlas installed: %t\n", status.Installed)
 	fmt.Fprintf(os.Stdout, "Project: %s\n", status.Project)
+	if status.CLIVersion != "" {
+		fmt.Fprintf(os.Stdout, "GoForj CLI: %s\n", status.CLIVersion)
+	}
 	if status.GoForjVersion != "" {
 		fmt.Fprintf(os.Stdout, "GoForj: %s\n", status.GoForjVersion)
 	}

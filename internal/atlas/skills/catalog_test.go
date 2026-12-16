@@ -141,3 +141,32 @@ func TestRecommendedLibraryGuidance(t *testing.T) {
 		})
 	}
 }
+
+// TestFeatureSkillsTeachTheSameWorkflow checks each skill independently because an agent may load only one.
+func TestFeatureSkillsTeachTheSameWorkflow(t *testing.T) {
+	for name, phrases := range map[string][]string{
+		"goforj-migrations":        {"s.CreateTable", "s.DropTable", "Reserve s.SQL", "forj migrate --dry-run"},
+		"goforj-add-data-resource": {"s.CreateTable", "forj make:model posts --package posts", "r.Builder(ctx)", "inject_services_app.go"},
+		"goforj-app-registration":  {"NewService(repo *PostRepo)", "NewController(service *Service)", "NewAddCmd(service *Service)", "appSet"},
+		"goforj-add-app-command":   {"cmd.Arg(&c.Title)", "cmd.Flag(&c.DryRun)", "c.service.Add(ctx, c.Title)", "forj posts:add --help"},
+	} {
+		skill, ok := ByName(name)
+		for _, phrase := range phrases {
+			if !ok || !strings.Contains(skill.Content, phrase) {
+				t.Errorf("%s missing %q", name, phrase)
+			}
+		}
+	}
+}
+
+// TestWorkflowSkillsSupportLocalInspection keeps the first step usable in skills-only installations.
+func TestWorkflowSkillsSupportLocalInspection(t *testing.T) {
+	for name, local := range map[string]string{
+		"goforj-add-http-route": "routes.go", "goforj-add-app-command": "commands.go", "goforj-add-data-resource": "forj resources:list", "goforj-add-event-workflow": "inject_subscribers_app.go", "goforj-add-schedule": "schedules.go", "goforj-add-job": "inject_jobs_app.go", "goforj-wire-repair": "build error", "goforj-debug-runtime": "local logs", "goforj-multi-app-change": ".goforj.yml", "goforj-validate-change": "go test ./...",
+	} {
+		skill, ok := ByName(name)
+		if !ok || !strings.Contains(skill.Content, local) || !strings.Contains(skill.Content, "If Atlas MCP is available") {
+			t.Errorf("%s lacks local guidance for %q", name, local)
+		}
+	}
+}

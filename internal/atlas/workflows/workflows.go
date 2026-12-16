@@ -204,12 +204,12 @@ func ClassifyAll(task string) []string {
 	add("goforj-feature-rollouts", featureTask)
 	if !focused {
 		add("goforj-wire-repair", containsAny(lower, "wire", "missing dependency", "duplicate provider") || featureTask && containsAny(lower, "missing provider", "no provider"))
-		add("goforj-add-data-resource", (containsAny(lower, "database", "repository", "migration", "model", "persistence", "schema") || hasTaskWord(lower, "table", "tables")) && (!catalogSearchTask(lower) || catalogPersistentDataTask(lower)))
+		add("goforj-add-data-resource", (containsAny(lower, "database", "repository", "migration", "model", "persistence", "schema") || hasTaskWord(lower, "table", "tables", "sqlite", "postgresql", "mysql")) && (!catalogSearchTask(lower) || catalogPersistentDataTask(lower)))
 		add("goforj-add-http-route", featureTask && featureHTTPConcern(lower) || isNotificationTask(lower) && notificationHTTPConcern(lower) || !featureTask && !isNotificationTask(lower) && containsAny(lower, "route", "controller", "http", "api", "json response", "upload"))
 		add("goforj-add-job", containsAny(lower, "job", "queue", "worker", "background"))
-		add("goforj-add-event-workflow", containsAny(lower, "event", "subscriber", "publish"))
+		add("goforj-add-event-workflow", containsAny(lower, "event", "subscriber") || hasTaskWord(lower, "publish", "publishes"))
 		add("goforj-add-schedule", containsAny(lower, "schedule", "scheduler", "cron", "recurring", "daily") && (!featureTask || containsAny(lower, "cron", "scheduler", "scheduled job", "recurring job", "daily job")))
-		add("goforj-add-app-command", containsAny(lower, "command", "cli", "operator"))
+		add("goforj-add-app-command", appCommandTask(lower))
 		add("goforj-frontend-change", hasTaskWord(lower, "frontend", "ui", "view", "views", "page", "pages", "react", "vue", "templ", "htmx"))
 		add("goforj-debug-runtime", containsAny(lower, "debug", "diagnose", "runtime failure", "investigate logs", "troubleshoot"))
 		add("goforj-multi-app-change", containsAny(lower, "named app", "multi-app", "additional app"))
@@ -279,11 +279,11 @@ func Classify(task string) string {
 		return "goforj-notification-delivery"
 	case containsAny(lower, "job", "queue", "worker", "background"):
 		return "goforj-add-job"
-	case containsAny(lower, "event", "subscriber", "publish"):
+	case containsAny(lower, "event", "subscriber") || hasTaskWord(lower, "publish", "publishes"):
 		return "goforj-add-event-workflow"
-	case containsAny(lower, "database", "repository", "migration", "model", "cache", "storage", "disk"):
+	case containsAny(lower, "database", "repository", "migration", "model", "cache", "storage", "disk") || hasTaskWord(lower, "sqlite", "postgresql", "mysql"):
 		return "goforj-add-data-resource"
-	case containsAny(lower, "command", "cli", "operator"):
+	case appCommandTask(lower):
 		return "goforj-add-app-command"
 	case containsAny(lower, "validate", "test", "verify", "review"):
 		return "goforj-validate-change"
@@ -560,7 +560,7 @@ func workflowCommands(workflowID string, scope appScope) []string {
 	case "goforj-add-event-workflow":
 		return []string{strings.Replace(scope.make, "*", "event <name>", 1), strings.Replace(scope.make, "*", "subscriber <name>", 1), scope.build}
 	case "goforj-add-data-resource":
-		return []string{strings.Replace(scope.make, "*", "migration <name>", 1), scope.command("migrate"), "Atlas database-schema", strings.Replace(scope.make, "*", "model <table> --package <package>", 1), scope.build}
+		return []string{strings.Replace(scope.make, "*", "migration <name>", 1), scope.command("migrate --dry-run"), scope.command("migrate"), "Atlas database-schema", strings.Replace(scope.make, "*", "model <table> --package <package>", 1), scope.build}
 	case "goforj-frontend-change":
 		return []string{scope.build}
 	default:
@@ -584,7 +584,7 @@ func workflowFiles(workflowID string, layout layout) []string {
 	case "goforj-add-http-route":
 		return []string{"internal/<domain>/controller.go", "internal/<domain>/service.go", "internal/<domain>/repository.go", layout.composition + "/routes.go", layout.wire + "/inject_http_controllers_app.go", layout.wire + "/inject_services_app.go", layout.wire + "/inject_repositories_app.go"}
 	case "goforj-add-app-command":
-		return []string{"internal/<domain>/<name>_cmd.go", layout.composition + "/commands.go", layout.wire + "/inject_cmd_app.go"}
+		return []string{"internal/<domain>/<name>_cmd.go", layout.composition + "/commands.go", layout.wire + "/inject_cmd_app.go", layout.wire + "/inject_services_app.go"}
 	case "goforj-add-job":
 		return []string{"internal/<domain>/<name>_job.go", layout.wire + "/inject_jobs_app.go"}
 	case "goforj-add-job-schedule":
@@ -667,6 +667,7 @@ func workflowWarnings(workflowID string) []string {
 		return []string{"Inspect app/runtime identity and recent logs before changing code."}
 	case "goforj-add-data-resource":
 		return []string{
+			"Use the schema DSL for supported operations. Reserve s.SQL for unsupported changes. Scope migration previews and writes to the intended development database.",
 			"Never hand-create GORM models or persistence repositories when make:model applies. If the table does not exist, create and apply its migration first.",
 			"Use domain-native table names. Do not add a project-name prefix unless an existing schema or explicit requirement requires it.",
 			"Keep application-specific data access methods in the generated repository's package after generation.",
@@ -841,10 +842,18 @@ func workflowSteps(workflowID string, scope appScope) []PlanStep {
 			{WorkflowID: workflowID, Action: "register the service constructor in the owning App service Wire set (inject_services_app.go), inject *features.Manager, and select its configured named evaluator once; leave generated manager construction and cleanup to the framework; use Enabled for ordinary checks or Snapshot() for related decisions requiring consistency", Purpose: "match the task's targeting and consistency requirements"},
 		}
 	}
+	if workflowID == "goforj-add-app-command" {
+		return []PlanStep{
+			{WorkflowID: workflowID, Action: strings.Replace(scope.make, "*", "command <name>", 1), Purpose: "register the command with the owning App"},
+			{WorkflowID: workflowID, Action: "bind cmd.Arg and cmd.Flag fields in Define and pass the Run context to the injected service", Purpose: "keep parsing and application behavior separate"},
+			{WorkflowID: workflowID, Action: "register the service constructor in inject_services_app.go and accept it in the command constructor", Purpose: "let Wire supply dependencies during the App build"},
+		}
+	}
 	if workflowID == "goforj-add-data-resource" {
 		return []PlanStep{
 			{WorkflowID: workflowID, Action: strings.Replace(scope.make, "*", "migration <name>", 1), Purpose: "create the Go migration for the App and connection"},
-			{WorkflowID: workflowID, Action: "implement Up and Down with schema.Editor", Purpose: "define a domain-native schema without unnecessary project-name prefixes"},
+			{WorkflowID: workflowID, Action: "use the schema.Editor DSL in Up and Down (s.CreateTable and s.DropTable for a new table)", Purpose: "reserve s.SQL for operations the DSL cannot express"},
+			{WorkflowID: workflowID, Action: scope.command("migrate --dry-run"), Purpose: "confirm the intended App and connection before applying pending migrations"},
 			{WorkflowID: workflowID, Action: scope.command("migrate"), Purpose: "apply the schema before model introspection"},
 			{WorkflowID: workflowID, Action: "Atlas database-schema", Purpose: "inspect the applied table and confirm its columns"},
 			{WorkflowID: workflowID, Action: "declare relationships in .db-relationships.yaml when needed", Purpose: "make relationship generation explicit"},
@@ -914,6 +923,30 @@ func isFeatureRolloutTask(task string) bool {
 // featureHTTPConcern keeps flag API discussions separate from an explicitly requested HTTP transport.
 func featureHTTPConcern(task string) bool {
 	return containsAny(task, "route", "controller", "http endpoint", "api endpoint", "http api", "json response", "upload")
+}
+
+// appCommandTask recognizes a requested invocation even when the user never says "command".
+func appCommandTask(task string) bool {
+	if containsAny(task, "command", "operator") || hasTaskWord(task, "cli") {
+		return true
+	}
+	for _, invocation := range strings.Split(task, "forj ")[1:] {
+		fields := strings.Fields(invocation)
+		if len(fields) == 0 {
+			continue
+		}
+		namespace, action, ok := strings.Cut(strings.Trim(fields[0], "`'\".,()"), ":")
+		if !ok || namespace == "" || action == "" {
+			continue
+		}
+		switch namespace {
+		case "make", "atlas", "route", "migrate", "resources", "env", "build", "schedule":
+			continue
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 // hasTaskWord bounds table cues so stable tenant rollouts retain their evaluator workflow.

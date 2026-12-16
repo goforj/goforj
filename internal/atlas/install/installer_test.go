@@ -494,3 +494,29 @@ func TestSwitchToNewAgentWithDisabledSurfacesLeavesExistingFiles(t *testing.T) {
 		t.Fatal("modified a previously unmanaged agent")
 	}
 }
+
+// TestCloneRestoresCodexLauncher checks the files a new contributor can use before MCP starts.
+func TestCloneRestoresCodexLauncher(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	installer := NewInstaller()
+	if _, err := installer.Install(t.Context(), Options{Root: root, Agents: []string{"codex"}}); err != nil {
+		t.Fatal(err)
+	}
+	launcher := filepath.Join(root, ".codex", "config.toml")
+	if err := os.Remove(launcher); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"forj atlas:doctor", "forj atlas:update", "s.CreateTable", "s.DropTable", "Reserve `s.SQL`", "forj migrate --dry-run", "forj make:model posts --package posts", "NewService(repo *PostRepo)", "cmd.Arg(&c.Title)", "cmd.Flag(&c.DryRun)", "Run(ctx context.Context)", "forj posts:add --help", "forj build"} {
+		assertContains(t, filepath.Join(root, "AGENTS.md"), want)
+	}
+	for _, v := range []string{"v0.55.0", "v0.56.0"} {
+		if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/blog\nrequire goforj.dev "+v+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installer.Update(t.Context(), Options{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+		assertContains(t, filepath.Join(root, "AGENTS.md"), v)
+		assertContains(t, launcher, "atlas:mcp")
+	}
+}

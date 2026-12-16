@@ -11,6 +11,7 @@ import (
 	"goforj.dev/internal/atlas"
 	"goforj.dev/internal/atlas/diagnostics"
 	"goforj.dev/internal/atlas/workflows"
+	"goforj.dev/version"
 )
 
 // TestProjectUsesGoForjConfig checks that the framework config supplies overrides for disk discovery.
@@ -35,11 +36,12 @@ render:
 	writeFile(t, filepath.Join(root, "cmd", "marketplace", "main.go"), "package main\n")
 	writeFile(t, filepath.Join(root, "app", "marketplace", "routes.go"), "package marketplace\n")
 
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/demo\nrequire goforj.dev v0.54.0\n")
 	project := atlas.Project(root)
 	if project.Name != "demo" {
 		t.Fatalf("project name = %q", project.Name)
 	}
-	if project.GoForjVersion != "0.18.0" {
+	if project.GoForjVersion != "v0.54.0" || project.CLIVersion != version.Version {
 		t.Fatalf("goforj version = %q", project.GoForjVersion)
 	}
 	if project.FrontendKit != "vue" {
@@ -408,4 +410,27 @@ func resourceLinkByID(resources []workflows.ResourceLink, id string) (workflows.
 		}
 	}
 	return workflows.ResourceLink{}, false
+}
+
+// TestProjectTracksFrameworkUpgrades separates module upgrades from the original scaffold stamp.
+func TestProjectTracksFrameworkUpgrades(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, ".goforj.yml"), "render:\n  goforj_version: 0.24.0\n")
+	if got := atlas.Project(root).GoForjVersion; got != "" {
+		t.Fatalf("missing module reported %q", got)
+	}
+	for _, tc := range []struct{ mod, want string }{
+		{"module example.com/blog\nrequire goforj.dev v0.55.0", "v0.55.0"},
+		{"module example.com/blog\nrequire (\n goforj.dev v0.56.0\n)", "v0.56.0"},
+		{"require goforj.dev v0.55.0\nreplace goforj.dev => goforj.dev v0.56.1", "v0.56.1"},
+		{"require goforj.dev v0.55.0\nreplace goforj.dev v0.55.0 => ../checkout", ""},
+		{"require goforj.dev v0.55.0\nreplace goforj.dev v0.54.0 => ../checkout", "v0.55.0"},
+		{"require goforj.dev/command v0.4.0", ""},
+		{"require (", ""},
+	} {
+		writeFile(t, filepath.Join(root, "go.mod"), tc.mod+"\n")
+		if got := atlas.Project(root).GoForjVersion; got != tc.want {
+			t.Errorf("go.mod %q gave %q, want %q", tc.mod, got, tc.want)
+		}
+	}
 }

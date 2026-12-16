@@ -1,0 +1,168 @@
+schema_version: 2
+id: posts-app
+title: Publish Posts from the Terminal
+description: Save a post with a command and read the same posts through the HTTP API.
+app:
+  module_name: example.com/posteval
+  doc_module_name: your/module
+  components:
+    cli: true
+    web_api: true
+    database_sqlite: true
+prepare:
+  checks:
+    - command: [forj, build]
+steps:
+  - id: create-posts
+    title: Define the posts table
+    write:
+      path: migrations/app/default/2026_12_15_000001_create_posts.go
+      language: go
+      content: |
+        // Package migrations registers the default database changes.
+        package migrations
+
+        import "goforj.dev/schema"
+
+        // init registers both directions in the default connection stream.
+        func init() { Migrations.Add(CreatePosts{}) }
+
+        // CreatePosts stores the titles published by editors.
+        type CreatePosts struct{}
+
+        // Up assigns each title a database ID.
+        func (CreatePosts) Up(s *schema.Editor) {
+                s.CreateTable("posts", schema.ID("id"), schema.Text("title"))
+        }
+
+        // Down removes the posts table during rollback.
+        func (CreatePosts) Down(s *schema.Editor) {
+                s.DropTable("posts")
+        }
+  - id: register
+    title: Register the migration stream
+    command: [forj, render]
+  - id: migrate
+    title: Apply the schema before model generation
+    command: [forj, migrate]
+  - id: model
+    title: Generate Post and PostRepo
+    command: [forj, make:model, posts, --package, posts]
+  - id: service
+    title: Share the repository between the command and the API
+    write:
+      path: internal/posts/service.go
+      language: go
+      content: |
+        // Package posts publishes posts for readers.
+        package posts
+
+        import "context"
+
+        // Service shares publishing behavior across entry points.
+        type Service struct { repo *PostRepo }
+
+        // NewService accepts the repository supplied by Wire.
+        func NewService(repo *PostRepo) *Service { return &Service{repo: repo} }
+
+        // Add leaves ID assignment to the database.
+        func (s *Service) Add(ctx context.Context, title string) error {
+                return s.repo.Create(ctx, &Post{Title: title})
+        }
+
+        // List returns an empty collection before the first post.
+        func (s *Service) List(ctx context.Context) ([]Post, error) {
+                posts, err := s.repo.All(ctx)
+                if posts == nil && err == nil { return []Post{}, nil }
+                return posts, err
+        }
+  - id: import
+    title: Import the posts package
+    replace:
+      path: app/wire/inject_services_app.go
+      language: go
+      old: "import (\n"
+      new: "import (\n\t\"example.com/posteval/internal/posts\"\n"
+  - id: provide
+    title: Register the service constructor
+    replace:
+      path: app/wire/inject_services_app.go
+      language: go
+      old: "var appSet = wire.NewSet("
+      new: "var appSet = wire.NewSet(\n\tposts.NewService,\n"
+  - id: command
+    title: Register the publishing command
+    command: [forj, make:command, posts:add]
+  - id: implement
+    title: Bind the title and pass it to the service
+    write:
+      path: internal/posts/add_cmd.go
+      language: go
+      content: |
+        // Package posts publishes posts for readers.
+        package posts
+
+        import (
+                "context"
+                "goforj.dev/command"
+        )
+
+        // AddCmd accepts a title from an editor.
+        type AddCmd struct {
+                Title string
+                service *Service
+        }
+
+        // NewAddCmd receives the App's publishing service.
+        func NewAddCmd(service *Service) *AddCmd { return &AddCmd{service: service} }
+
+        // Define binds the positional title before execution.
+        func (c *AddCmd) Define(cmd *command.Command) {
+                cmd.Name("posts:add").Summary("Publish a post")
+                cmd.Arg(&c.Title).Help("Post title")
+        }
+
+        // Run forwards cancellation to the database operation.
+        func (c *AddCmd) Run(ctx context.Context) error {
+                return c.service.Add(ctx, c.Title)
+        }
+  - id: controller
+    title: Register the posts controller
+    command: [forj, make:controller, posts]
+  - id: list
+    title: Return published posts as JSON
+    write:
+      path: internal/posts/controller.go
+      language: go
+      content: |
+        // Package posts publishes posts for readers.
+        package posts
+
+        import (
+                "net/http"
+                "goforj.dev/web"
+        )
+
+        // Controller exposes the posts collection to readers.
+        type Controller struct { service *Service }
+
+        // NewController receives the same service as the command.
+        func NewController(service *Service) *Controller { return &Controller{service: service} }
+
+        // Routes mounts the collection under the App's API prefix.
+        func (c *Controller) Routes() []web.Route {
+                return []web.Route{web.NewRoute(http.MethodGet, "/posts", c.Index)}
+        }
+
+        // Index passes request cancellation to the service.
+        func (c *Controller) Index(ctx web.Context) error {
+                posts, err := c.service.List(ctx.Context())
+                if err != nil { return err }
+                return ctx.JSON(http.StatusOK, posts)
+        }
+checks:
+  - command: [forj, build]
+  - command: [go, test, ./...]
+  - command: [forj, posts:add, First post]
+  - command: [forj, route:list]
+    contains: [/api/v1/posts]
