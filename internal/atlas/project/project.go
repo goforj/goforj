@@ -18,6 +18,9 @@ type Project struct {
 	FrontendKit    string   `json:"frontend_kit,omitempty"`
 	DatabaseDriver string   `json:"database_driver,omitempty"`
 	QueueDriver    string   `json:"queue_driver,omitempty"`
+
+	// Requirements records GoForj module versions for local guidance without exposing replacement paths.
+	Requirements map[string]string `json:"-"`
 }
 
 // App describes one runnable GoForj app boundary.

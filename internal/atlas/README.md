@@ -50,6 +50,21 @@ in `.goforj/atlas.json`. Native files such as `AGENTS.md`, `.agents/skills`, and
 `.codex/config.toml` are projections written only for the selected agents so the
 tools can discover them without manual setup.
 
+### Find the right library
+
+Find the **GoForj library conventions** section in your agent's Project instructions. Each entry links to the library documentation and shows a task, an import path or CLI command, a short example and a related skill. Atlas lists modules declared in `go.mod` separately from other libraries you could use.
+
+For example, the [Validation](https://goforj.dev/validation) entry points to `goforj.dev/validation/input` for writable fields and [Web](https://goforj.dev/web) for request binding. Check both APIs from the Project root.
+
+```sh
+go doc goforj.dev/validation/input.Define
+go doc goforj.dev/web.BindValid
+```
+
+For older module paths and local replacements, the guide points to local API checks. Run `forj atlas:update` after changing dependencies to refresh the examples. The index works without MCP and stays in the Project's instructions.
+
+Edit [the library catalog](guidelines/libraries.go) when a public library changes. Run `go test -tags integration ./internal/atlas/guidelines` to compile the examples. Set `GOFORJ_DOCS_PATH` to your docs checkout to check the public catalog and links.
+
 ### Use OpenCode with Codex
 
 To keep both agents configured, select both in the same installation.

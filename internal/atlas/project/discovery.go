@@ -45,23 +45,28 @@ func (p *Project) discoverModule() {
 	if file.Go != nil {
 		p.GoVersion = file.Go.Version
 	}
-	p.GoForjVersion = frameworkVersion(file)
+	p.Requirements = map[string]string{}
+	for _, req := range file.Require {
+		path := req.Mod.Path
+		if path == "goforj.dev" {
+			p.GoForjVersion = requiredVersion(file, req)
+		} else if strings.HasPrefix(path, "goforj.dev/") || strings.HasPrefix(path, "github.com/goforj/") {
+			p.Requirements[path] = requiredVersion(file, req)
+		}
+	}
 }
 
-// frameworkVersion leaves local replacements unversioned so guidance asks agents to check the source.
-func frameworkVersion(file *modfile.File) string {
-	for _, req := range file.Require {
-		if req.Mod.Path != "goforj.dev" {
-			continue
-		}
-		for _, replacement := range file.Replace {
-			if replacement.Old.Path == req.Mod.Path && (replacement.Old.Version == "" || replacement.Old.Version == req.Mod.Version) {
-				return replacement.New.Version
+// requiredVersion deliberately leaves local and forked libraries unverified.
+func requiredVersion(file *modfile.File, req *modfile.Require) string {
+	for _, replacement := range file.Replace {
+		if replacement.Old.Path == req.Mod.Path && (replacement.Old.Version == "" || replacement.Old.Version == req.Mod.Version) {
+			if req.Mod.Path != "goforj.dev" && replacement.New.Path != req.Mod.Path {
+				return ""
 			}
+			return replacement.New.Version
 		}
-		return req.Mod.Version
 	}
-	return ""
+	return req.Mod.Version
 }
 
 // discoverComponents reads the current simple component shapes from `.goforj.yml`.

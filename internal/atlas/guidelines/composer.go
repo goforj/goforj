@@ -42,6 +42,8 @@ func Compose(p project.Project) string {
 	out.WriteString("6. For HTTP, run `forj make:controller posts`. Bind and validate input, pass `ctx.Context()` to the same service and return the response. Check `routes.go` and `wire/inject_http_controllers_app.go`.\n")
 	out.WriteString("7. Run `forj build` to regenerate Wire. For a command, check `forj posts:add --help` and run it with test data. For HTTP, check `forj route:list` and exercise the route. Use `forj run <command>` if a native CLI command shadows the App command.\n\n")
 
+	writeLibraryGuide(&out, p)
+
 	out.WriteString("## Ownership\n\n")
 	out.WriteString("- Keep `app/` focused on App composition and transport registration. Put shared implementation and domain behavior in focused packages under `internal/`.\n")
 	out.WriteString("- Keep packages as flat, self-contained, and portable as practical. Start with one cohesive package for a responsibility and add files within it. Create a subpackage only when it has a cohesive API and can stand on its own; avoid Java/PHP-style category nesting such as `services`, `handlers`, `models`, `types`, or `utils` merely to sort code.\n")
