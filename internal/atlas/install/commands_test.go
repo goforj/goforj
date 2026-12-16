@@ -13,7 +13,7 @@ import (
 )
 
 func TestInstallCmdWritesDefaultCodexFiles(t *testing.T) {
-	t.Setenv("CODEX_HOME", t.TempDir())
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", `
 project_name: demo
@@ -38,7 +38,7 @@ render:
 }
 
 func TestInstallCmdDryRunDoesNotWriteFiles(t *testing.T) {
-	t.Setenv("CODEX_HOME", t.TempDir())
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", `
 project_name: demo
@@ -61,7 +61,7 @@ render:
 }
 
 func TestInstallCmdWritesGeminiFiles(t *testing.T) {
-	t.Setenv("CODEX_HOME", t.TempDir())
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", `
 project_name: demo
@@ -84,7 +84,7 @@ render:
 }
 
 func TestDoctorCmdReportsAtlasStatus(t *testing.T) {
-	t.Setenv("CODEX_HOME", t.TempDir())
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", `
 project_name: demo
@@ -113,7 +113,7 @@ render:
 
 // TestDoctorCmdReportsMCPProbeFailure keeps configuration presence distinct from runtime readiness.
 func TestDoctorCmdReportsMCPProbeFailure(t *testing.T) {
-	t.Setenv("CODEX_HOME", t.TempDir())
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", "project_name: demo\n")
 	if err := (&InstallCmd{Agent: []string{"codex"}, NoInteraction: true}).Run(); err != nil {
@@ -176,7 +176,7 @@ func writeFile(t *testing.T, path string, content string) {
 // TestDoctorDoesNotProbeAnUnregisteredLauncher prevents an unrelated MCP server from making Atlas appear ready.
 func TestDoctorDoesNotProbeAnUnregisteredLauncher(t *testing.T) {
 	root := writeGuidanceTestProject(t)
-	t.Setenv("CODEX_HOME", t.TempDir())
+	isolateDiscovery(t)
 	t.Chdir(root)
 	if err := (&InstallCmd{Agent: []string{"codex"}}).Run(); err != nil {
 		t.Fatal(err)

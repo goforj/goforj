@@ -12,6 +12,7 @@ func TestGlobalDiscoveryLifecycle(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 	t.Setenv("HOME", root)
+	isolateDiscovery(t)
 	t.Setenv("CODEX_HOME", "")
 	path := filepath.Join(root, ".codex", "AGENTS.md")
 	for _, run := range []func() error{
@@ -87,13 +88,14 @@ func TestGlobalDiscoveryLifecycle(t *testing.T) {
 // TestGlobalDiscoveryRefusesAmbiguousEdits keeps invalid requests away from user instructions.
 func TestGlobalDiscoveryRefusesAmbiguousEdits(t *testing.T) {
 	home := t.TempDir()
+	isolateDiscovery(t)
 	t.Setenv("CODEX_HOME", home)
 	for _, run := range []func() error{
 		(&InstallCmd{Remove: true}).Run,
-		(&InstallCmd{Global: true, AllAgents: true}).Run,
+		(&InstallCmd{Global: true, AllAgents: true, Agent: []string{"codex"}}).Run,
 		(&InstallCmd{Global: true, NoGlobal: true}).Run,
 		(&UpdateCmd{Global: true, NoGlobal: true}).Run,
-		(&InstallCmd{Global: true, Agent: []string{"claude"}}).Run,
+		(&InstallCmd{Global: true, Agent: []string{"codex", "unknown"}}).Run,
 		(&InstallCmd{Global: true, MCP: new(bool)}).Run,
 		(&UpdateCmd{Global: true, Discover: true}).Run,
 	} {
@@ -105,7 +107,7 @@ func TestGlobalDiscoveryRefusesAmbiguousEdits(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("unexpected instructions")
 	}
-	install := &InstallCmd{Global: true}
+	install := &InstallCmd{Global: true, Agent: []string{"codex"}}
 	writeFile(t, path, "<!-- goforj-atlas-discovery:start -->")
 	if err := install.Run(); err == nil {
 		t.Fatal("accepted broken marker")
@@ -135,10 +137,11 @@ func TestGlobalDiscoveryRefusesAmbiguousEdits(t *testing.T) {
 func TestProjectDiscoveryDefaults(t *testing.T) {
 	t.Chdir(t.TempDir())
 	home := t.TempDir()
+	isolateDiscovery(t)
 	t.Setenv("CODEX_HOME", home)
 	path := filepath.Join(home, "AGENTS.md")
 	writeFile(t, ".goforj.yml", "project_name: demo\nmodule_name: example.com/demo\nrender:\n  components:\n    cli: true\n")
-	InstallDiscovery([]string{"claude"}, false)
+	InstallDiscovery(nil, false)
 	for _, run := range []func() error{
 		(&InstallCmd{Agent: []string{"codex"}, NoGlobal: true}).Run,
 		(&UpdateCmd{NoGlobal: true}).Run,
@@ -161,8 +164,107 @@ func TestProjectDiscoveryDefaults(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if !strings.Contains(output, "skipped user-wide Codex discovery") {
+	if !strings.Contains(output, "skipped user-wide discovery") {
 		t.Fatalf("missing warning: %s", output)
 	}
 	assertContains(t, "AGENTS.md", "GoForj Atlas")
+}
+
+// isolateDiscovery prevents CLI tests from reading or updating developer instructions.
+func isolateDiscovery(t *testing.T) {
+	t.Helper()
+	for _, env := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "GEMINI_CLI_HOME", "COPILOT_HOME"} {
+		t.Setenv(env, t.TempDir())
+	}
+}
+
+// TestDiscoveryAcrossClients exercises stale and duplicate sections with surrounding personal guidance.
+func TestDiscoveryAcrossClients(t *testing.T) {
+	isolateDiscovery(t)
+	paths := []string{
+		filepath.Join(os.Getenv("CODEX_HOME"), "AGENTS.md"),
+		filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "CLAUDE.md"),
+		filepath.Join(os.Getenv("GEMINI_CLI_HOME"), ".gemini", "GEMINI.md"),
+		filepath.Join(os.Getenv("COPILOT_HOME"), "instructions", "goforj-atlas.instructions.md"),
+	}
+	const start = "<!-- goforj-atlas-discovery:start -->"
+	const end = "<!-- goforj-atlas-discovery:end -->"
+	read := func(path string) string {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	install := &InstallCmd{Global: true, AllAgents: true}
+	if err := install.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(read(paths[3]), "---\napplyTo: \"**/*\"\n---\n"+start) {
+		t.Fatal("missing Copilot front matter")
+	}
+	originals := map[string]string{}
+	for _, path := range paths {
+		rule := read(path)
+		if strings.Count(rule, start) != 1 || strings.Count(rule, end) != 1 {
+			t.Fatalf("missing anchors at %s", path)
+		}
+		originals[path] = rule
+		stale := strings.Replace(rule, "GoForj Projects", "obsolete", 1)
+		writeFile(t, path, stale+"Personal note\n"+start+"\nold\n"+end+"\nTail")
+	}
+	if err := (&UpdateCmd{Global: true}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := install.Run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if read(path) != originals[path]+"Personal note\nTail" {
+			t.Fatalf("incorrect refresh at %s", path)
+		}
+	}
+	if err := (&InstallCmd{Global: true, Remove: true}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		header, _, _ := strings.Cut(originals[path], start)
+		if read(path) != header+"Personal note\nTail" {
+			t.Fatalf("incorrect removal at %s", path)
+		}
+	}
+}
+
+// TestDiscoveryPartialConflict keeps a malformed file isolated from other selected clients.
+func TestDiscoveryPartialConflict(t *testing.T) {
+	isolateDiscovery(t)
+	path := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "CLAUDE.md")
+	writeFile(t, path, "<!-- goforj-atlas-discovery:end -->")
+	err := (&InstallCmd{Global: true, Agent: []string{"claude", "gemini", "gemini"}}).Run()
+	if err == nil || !strings.Contains(err.Error(), "unmatched") {
+		t.Fatalf("expected marker conflict, got %v", err)
+	}
+	assertContains(t, filepath.Join(os.Getenv("GEMINI_CLI_HOME"), ".gemini", "GEMINI.md"), "GoForj Projects")
+	if _, err := os.Stat(filepath.Join(os.Getenv("CODEX_HOME"), "AGENTS.md")); !os.IsNotExist(err) {
+		t.Fatal("unexpected Codex file")
+	}
+}
+
+// TestDiscoveryDetectsExistingCustomHome covers user-level setup launched outside a Project.
+func TestDiscoveryDetectsExistingCustomHome(t *testing.T) {
+	isolateDiscovery(t)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	t.Chdir(t.TempDir())
+	path := filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "CLAUDE.md")
+	writeFile(t, path, "My notes")
+	if err := (&InstallCmd{Global: true}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, path, "GoForj Projects")
+	assertContains(t, path, "My notes")
+	t.Setenv("CLAUDE_CONFIG_DIR", "relative")
+	if err := (&InstallCmd{Global: true}).Run(); err == nil {
+		t.Fatal("accepted a relative configuration directory")
+	}
 }

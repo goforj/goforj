@@ -73,19 +73,30 @@ generated skill files when an agent or surface is deselected.
 
 ## Find a Project from another directory
 
-When Codex is selected, `forj new`, `forj atlas:install` and `forj atlas:update` automatically add or refresh a short rule in `~/.codex/AGENTS.md` (or `$CODEX_HOME/AGENTS.md`). Atlas manages only its marked block. Use `--no-global` on any of these commands to leave user instructions unchanged.
+If you start an agent in `~/code/b` and ask it to edit `~/code/a`, it can miss the instructions in `a`. Atlas adds a rule that asks the agent to find the target's `.goforj.yml`, read its instructions and relevant skills before editing, and run framework commands from that Project root. The rule asks the agent to use Atlas MCP only when it serves the target Project.
 
-If you start Codex in `~/code/b` and ask it to edit `~/code/a`, the rule asks Codex to find the target's `.goforj.yml` and read its `AGENTS.md` and relevant skills before editing. It also directs Codex to run framework commands from the target root and use Atlas MCP only when it serves that Project.
+`forj new`, `forj atlas:install` and `forj atlas:update` maintain this rule for each selected agent. Use `--no-global` to leave user instructions unchanged.
 
-Check the rule from any directory, then start a new Codex session.
+| Agent | Default user file | Custom location |
+| --- | --- | --- |
+| Codex | `~/.codex/AGENTS.md` | `$CODEX_HOME/AGENTS.md` |
+| Claude Code | `~/.claude/CLAUDE.md` | `$CLAUDE_CONFIG_DIR/CLAUDE.md` |
+| Gemini CLI | `~/.gemini/GEMINI.md` | `$GEMINI_CLI_HOME/.gemini/GEMINI.md` |
+| GitHub Copilot | `~/.copilot/instructions/goforj-atlas.instructions.md` | `$COPILOT_HOME/instructions/goforj-atlas.instructions.md` for Copilot CLI |
+
+Keep personal instructions outside the `<!-- goforj-atlas-discovery:start -->` and `<!-- goforj-atlas-discovery:end -->` lines. Atlas replaces the text between them and consolidates duplicate sections. If a marker is missing or nested, Atlas leaves that file alone and reports the problem. A nonempty Codex `AGENTS.override.md` also blocks installation for Codex.
+
+To manage discovery from any directory, preview the files for all agents or install for specific agents.
 
 ```sh
+forj atlas:install --global --all-agents --dry-run
+forj atlas:install --global --agent codex --agent claude
 forj atlas:doctor --global
 ```
 
-Look for `Codex discovery: current`. If a nonempty `AGENTS.override.md` takes precedence or Atlas cannot safely edit the file, setup warns you and leaves the Project installation in place.
+Look for `current` beside each selected agent, then start a new session. Without an explicit selection, `forj atlas:install --global` uses detected agents and defaults to Codex if none are detected. `forj atlas:update --global` refreshes existing sections. `forj atlas:install --global --remove` removes them. Use `--no-global` on subsequent Project setup and update commands to keep them absent.
 
-To manage just the rule, use `forj atlas:install --global`, `forj atlas:update --global` or `forj atlas:install --global --remove`. After removal, use `--no-global` on subsequent Project setup and update commands to keep the rule absent.
+Edit [discovery.md](guidelines/discovery.md) to change the shared rule. Keep the marker names stable so older installations update in place.
 
 ## Safety Model
 

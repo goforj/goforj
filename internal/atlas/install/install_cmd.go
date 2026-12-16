@@ -24,8 +24,8 @@ type InstallCmd struct {
 // Define declares the command metadata for InstallCmd.
 func (c *InstallCmd) Define(cmd *command.Command) {
 	cmd.Name("atlas:install").Summary("Install Atlas agent integration")
-	cmd.Flag(&c.Global).Help("Manage only the user-wide GoForj discovery rule for Codex")
-	cmd.Flag(&c.NoGlobal).Help("Skip automatic setup of user-wide Codex discovery")
+	cmd.Flag(&c.Global).Help("Manage only the user-wide GoForj discovery rule for selected agents")
+	cmd.Flag(&c.NoGlobal).Help("Skip automatic setup of user-wide agent discovery")
 	cmd.Flag(&c.Remove).Help("Remove the discovery block with --global")
 	cmd.Flag(&c.Agent).Help("Agent to install. Repeatable. Supported: codex, claude, copilot, gemini")
 	cmd.Flag(&c.AllAgents).Help("Install all supported agents")
@@ -46,7 +46,7 @@ func (c *InstallCmd) Run() error {
 		if c.Remove {
 			action = discoveryRemove
 		}
-		return runDiscovery(action, c.DryRun, c.Agent, c.NoGlobal || c.AllAgents || c.Guidelines != nil || c.Skills != nil || c.MCP != nil)
+		return runDiscovery(action, c.DryRun, c.Agent, c.AllAgents, c.NoGlobal || c.Guidelines != nil || c.Skills != nil || c.MCP != nil)
 	}
 	result, err := NewInstaller().Install(context.Background(), Options{
 		Root:       ".",

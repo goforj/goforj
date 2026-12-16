@@ -1943,9 +1943,9 @@ func (m model) renderAtlasInstallSummary() string {
 	var names []string
 	for _, agent := range selectedAgents {
 		names = append(names, agents.DisplayName(agent))
-		if agent == "codex" && !m.noGlobal {
-			surfaces = append(surfaces, "user-wide Codex discovery")
-		}
+	}
+	if !m.noGlobal {
+		surfaces = append(surfaces, "user-wide agent discovery")
 	}
 	return labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»") + " " + normalStyle.Render(strings.Join(names, ", ")+" · "+strings.Join(surfaces, ", "))
 }
@@ -2571,7 +2571,7 @@ type NewProjectCmd struct {
 	Atlas string
 	// AtlasAgents selects explicit catalog agents for the custom preset.
 	AtlasAgents string
-	// NoGlobal keeps Codex configuration local to the Project.
+	// NoGlobal keeps agent configuration local to the Project.
 	NoGlobal bool
 	// AtlasSurfaces selects explicit integration surfaces for the custom preset.
 	AtlasSurfaces string
@@ -2611,7 +2611,7 @@ func (c *NewProjectCmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.HelpFormat).Default("framework").Help("Generated CLI help format")
 	cmd.Flag(&c.Atlas).Default("recommended").Help("Agent support preset: recommended, minimal, custom, skip")
 	cmd.Flag(&c.AtlasAgents).Default("@default").Help("Comma-separated agent keys for custom Atlas support")
-	cmd.Flag(&c.NoGlobal).Help("Skip automatic setup of user-wide Codex discovery")
+	cmd.Flag(&c.NoGlobal).Help("Skip automatic setup of user-wide agent discovery")
 	cmd.Flag(&c.AtlasSurfaces).Default("@default").Help("Comma-separated integration keys for custom Atlas support")
 	cmd.Flag(&c.Demo).Help("Include the framework demo application")
 	cmd.Flag(&c.Example).Help("Reference app: gopher_eats")

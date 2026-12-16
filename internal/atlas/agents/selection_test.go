@@ -77,3 +77,31 @@ func TestAgentDetectionUsesNativeInstallSignals(t *testing.T) {
 		t.Fatal("Gemini home directory not detected")
 	}
 }
+
+// TestDiscoveryPaths verifies native defaults and rejects ambiguous configuration roots.
+func TestDiscoveryPaths(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, tc := range []struct {
+		agent     Agent
+		env, path string
+	}{
+		{Codex, "CODEX_HOME", ".codex/AGENTS.md"},
+		{Claude, "CLAUDE_CONFIG_DIR", ".claude/CLAUDE.md"},
+		{Gemini, "GEMINI_CLI_HOME", ".gemini/GEMINI.md"},
+		{Copilot, "COPILOT_HOME", ".copilot/instructions/goforj-atlas.instructions.md"},
+	} {
+		t.Setenv(tc.env, "")
+		if path, err := tc.agent.DiscoveryPath(); err != nil || path != filepath.Join(home, tc.path) {
+			t.Fatalf("%s: %s, %v", tc.agent, path, err)
+		}
+		t.Setenv(tc.env, "relative")
+		if _, err := tc.agent.DiscoveryPath(); err == nil {
+			t.Fatalf("accepted relative %s", tc.env)
+		}
+	}
+	if _, err := Agent("unknown").DiscoveryPath(); err == nil {
+		t.Fatal("accepted unknown client")
+	}
+}

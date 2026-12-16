@@ -17,14 +17,14 @@ type DoctorCmd struct {
 
 // Define declares the command metadata for DoctorCmd.
 func (c *DoctorCmd) Define(cmd *command.Command) {
-	cmd.Flag(&c.Global).Help("Check user-wide Codex discovery instructions")
+	cmd.Flag(&c.Global).Help("Check user-wide agent discovery instructions")
 	cmd.Name("atlas:doctor").Summary("Report Atlas install health")
 }
 
 // Run executes the Atlas install status check.
 func (c *DoctorCmd) Run() error {
 	if c.Global {
-		return runDiscovery(discoveryCheck, false, nil, false)
+		return runDiscovery(discoveryCheck, false, nil, true, false)
 	}
 	ctx := context.Background()
 	status, err := Status(ctx, StatusOptions{

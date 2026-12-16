@@ -2,6 +2,7 @@ package agents
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -105,3 +106,34 @@ func ByName(name string) (Agent, bool) {
 
 // Builtins returns the clients in installation preference order.
 func Builtins() []Agent { return []Agent{Codex, Claude, Copilot, Gemini} }
+
+// DiscoveryPath resolves the native user-level instruction file independently of the current Project.
+func (a Agent) DiscoveryPath() (string, error) {
+	var env, dir, file string
+	switch a {
+	case Codex:
+		env, dir, file = "CODEX_HOME", ".codex", "AGENTS.md"
+	case Claude:
+		env, dir, file = "CLAUDE_CONFIG_DIR", ".claude", "CLAUDE.md"
+	case Gemini:
+		env, dir, file = "GEMINI_CLI_HOME", ".gemini", "GEMINI.md"
+	case Copilot:
+		env, dir, file = "COPILOT_HOME", ".copilot", filepath.Join("instructions", "goforj-atlas.instructions.md")
+	default:
+		return "", fmt.Errorf("unknown agent %q", a)
+	}
+	base := os.Getenv(env)
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		base = filepath.Join(home, dir)
+	} else if !filepath.IsAbs(base) {
+		return "", fmt.Errorf("%s must be an absolute path", env)
+	} else if a == Gemini {
+		// Gemini overrides the parent home, while other clients override their configuration directory.
+		base = filepath.Join(base, dir)
+	}
+	return filepath.Join(base, file), nil
+}

@@ -478,7 +478,7 @@ func TestNewProjectCreationKeepsWorkInsideTarget(t *testing.T) {
 	}
 
 	if data, err := os.ReadFile(filepath.Join(home, "AGENTS.md")); err != nil || !strings.Contains(string(data), "goforj-atlas-discovery:start") {
-		t.Fatalf("missing user-wide Codex discovery: %v", err)
+		t.Fatalf("missing user-wide agent discovery: %v", err)
 	}
 	if cwd, err := os.Getwd(); err != nil || cwd != sentinel {
 		t.Fatalf("working directory = %q, %v; want unchanged %q", cwd, err, sentinel)
@@ -1676,11 +1676,11 @@ func TestAtlasDiscoveryPreview(t *testing.T) {
 	}{
 		{"codex", false, true},
 		{"codex", true, false},
-		{"claude", false, false},
+		{"claude", false, true},
 	} {
 		m.atlasRecommendations = []string{tc.agent}
 		m.noGlobal = tc.skip
-		if got := m.renderAtlasInstallSummary(); strings.Contains(got, "user-wide Codex discovery") != tc.want {
+		if got := m.renderAtlasInstallSummary(); strings.Contains(got, "user-wide agent discovery") != tc.want {
 			t.Errorf("preview for %s with no-global=%t: %s", tc.agent, tc.skip, got)
 		}
 	}

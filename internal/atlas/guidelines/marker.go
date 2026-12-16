@@ -1,6 +1,7 @@
 package guidelines
 
 import (
+	_ "embed"
 	"fmt"
 	"strings"
 )
@@ -77,7 +78,7 @@ func markerBlocks(existing, marker string) ([]markerSpan, error) {
 	var blocks []markerSpan
 	opening, offset := -1, 0
 	for line := range strings.SplitAfterSeq(existing, "\n") {
-		switch strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r") {
+		switch strings.TrimSpace(line) {
 		case start:
 			if opening >= 0 {
 				return nil, fmt.Errorf("nested %s start marker", marker)
@@ -98,26 +99,13 @@ func markerBlocks(existing, marker string) ([]markerSpan, error) {
 	return blocks, nil
 }
 
-// DiscoveryBlock keeps cross-project discovery independent of generated Project guidance.
-// Prepending one complete block preserves even a final line without a newline on removal.
+//go:embed discovery.md
+var discoveryText string
+
+// DiscoveryBlock replaces all complete discovery sections with at most one current copy.
 func DiscoveryBlock(existing string, remove bool) (string, bool, error) {
 	const marker = "goforj-atlas-discovery"
-	const block = `<!-- goforj-atlas-discovery:start -->
-## GoForj Projects
-
-Before editing a repository, locate the target Project root even if you started
-elsewhere. Check the target directory and its ancestors for .goforj.yml.
-For each GoForj Project you find, before making changes:
-
-- Read its AGENTS.md if present. Find and read relevant .agents/skills/*/SKILL.md files.
-- Check .goforj.yml and go.mod. Follow that Project's GoForj conventions for
-  generators, schema definitions, commands and dependency injection.
-- Run framework commands from that Project root.
-- Use Atlas MCP only when it serves that Project. If unavailable or pointed
-  elsewhere, use local guidance, source and command help.
-
-<!-- goforj-atlas-discovery:end -->
-`
+	block := "<!-- " + marker + ":start -->\n" + strings.TrimSpace(strings.ReplaceAll(discoveryText, "\r\n", "\n")) + "\n<!-- " + marker + ":end -->\n"
 	spans, err := markerBlocks(existing, marker)
 	if err != nil {
 		return existing, false, err
@@ -129,6 +117,18 @@ For each GoForj Project you find, before making changes:
 	if len(spans) == 0 {
 		if remove {
 			return existing, false, nil
+		}
+		// Keep YAML front matter at the start of native instruction files.
+		offset := 0
+		if strings.HasPrefix(existing, "---\n") || strings.HasPrefix(existing, "---\r\n") {
+			for line := range strings.SplitAfterSeq(existing, "\n") {
+				closing := offset > 0 && strings.TrimSpace(line) == "---"
+				offset += len(line)
+				if closing && strings.HasSuffix(line, "\n") {
+					return existing[:offset] + replacement + existing[offset:], false, nil
+				}
+			}
+			return existing, false, fmt.Errorf("cannot safely insert discovery after front matter")
 		}
 		return replacement + existing, false, nil
 	}

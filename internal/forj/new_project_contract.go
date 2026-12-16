@@ -105,7 +105,7 @@ func projectCreationSchema() NewProjectSchema {
 		{Key: "atlas", Label: "Atlas agent support", Kind: "select", Step: "Options", Default: "recommended", Options: modes},
 		{Key: "atlas-agents", Label: "Agents", Kind: "multi", Step: "Options", Required: true, Default: recommended, Options: agents, When: map[string]string{"atlas": "custom"}, Description: "Select at least one agent"},
 		{Key: "atlas-surfaces", Label: "Agent integration", Kind: "multi", Step: "Options", Required: true, Default: defaultSurfaces, Options: surfaces, When: map[string]string{"atlas": "custom"}, Description: "Select at least one integration"},
-		{Key: "no-global", Label: "Skip user-wide Codex discovery", Kind: "boolean", Step: "Options", Default: false, Description: "Leave user-level Codex instructions unchanged"},
+		{Key: "no-global", Label: "Skip user-wide agent discovery", Kind: "boolean", Step: "Options", Default: false, Description: "Leave user-level agent instructions unchanged"},
 		{Key: "demo", Label: "Demo application", Kind: "boolean", Step: "Options", Default: false, Description: "Include the framework demo, using its MySQL and frontend defaults"},
 		{Key: "example", Label: "Reference app", Kind: "select", Step: "Options", Default: "", Options: []NewProjectOption{{Value: "", Label: "None"}, {Value: "gopher_eats", Label: "Gopher Eats", Description: "Multi-app pizza delivery with realtime events and distributed tracing"}}},
 	}}

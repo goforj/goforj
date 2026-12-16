@@ -2,11 +2,13 @@ package install
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 
+	"goforj.dev/internal/atlas/agents"
 	"goforj.dev/internal/atlas/guidelines"
 )
 
@@ -19,35 +21,60 @@ const (
 	discoveryCheck   discoveryAction = "check"
 )
 
-// InstallDiscovery keeps a local configuration problem from failing a completed Project setup.
+// InstallDiscovery keeps user configuration conflicts from failing a completed Project setup.
 func InstallDiscovery(selected []string, dry bool) {
-	if !slices.Contains(selected, "codex") {
+	if len(selected) == 0 {
 		return
 	}
-	if err := runDiscovery(discoveryInstall, dry, nil, false); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: skipped user-wide Codex discovery: %v\n", err)
+	if err := runDiscovery(discoveryInstall, dry, selected, false, false); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: skipped user-wide discovery for affected agents: %v\n", err)
 	}
 }
 
-// runDiscovery deliberately bypasses Project detection so setup works from any directory.
-func runDiscovery(action discoveryAction, dry bool, selected []string, projectFlags bool) error {
-	if projectFlags || (len(selected) > 0 && !slices.Equal(selected, []string{"codex"})) {
-		return fmt.Errorf("--global supports only Codex and cannot be combined with Project settings")
+// runDiscovery validates the selection before touching any files and reports each client independently.
+func runDiscovery(action discoveryAction, dry bool, names []string, all, projectFlags bool) error {
+	if projectFlags || (all && len(names) > 0) {
+		return fmt.Errorf("--global cannot combine Project settings, --no-global or conflicting agent selections")
 	}
-	home := os.Getenv("CODEX_HOME")
-	if home == "" {
-		dir, err := os.UserHomeDir()
-		if err != nil {
-			return err
+	if len(names) == 0 && !all {
+		if action == discoveryInstall {
+			for _, agent := range agents.Builtins() {
+				path, err := agent.DiscoveryPath()
+				if err != nil {
+					return err
+				}
+				if _, err := os.Lstat(path); err == nil || agent.DetectSystem(context.Background()) {
+					names = append(names, agent.Name())
+				}
+			}
+			if len(names) == 0 {
+				names = []string{agents.Codex.Name()}
+			}
+		} else {
+			all = true
 		}
-		home = filepath.Join(dir, ".codex")
 	}
-	if !filepath.IsAbs(home) {
-		return fmt.Errorf("CODEX_HOME must be an absolute path")
+	selected, err := NewInstaller().selectAgents(context.Background(), Options{Agents: names, AllAgents: all})
+	if err != nil {
+		return err
 	}
-	path := filepath.Join(home, "AGENTS.md")
-	if action != discoveryRemove {
-		override := filepath.Join(home, "AGENTS.override.md")
+	var failures []error
+	for _, agent := range selected {
+		if err := manageDiscovery(agent, action, dry); err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", agent.DisplayName(), err))
+		}
+	}
+	return errors.Join(failures...)
+}
+
+// manageDiscovery uses the same anchored rule for every native instruction format.
+func manageDiscovery(agent agents.Agent, action discoveryAction, dry bool) error {
+	path, err := agent.DiscoveryPath()
+	if err != nil {
+		return err
+	}
+	if agent == agents.Codex && action != discoveryRemove {
+		override := filepath.Join(filepath.Dir(path), "AGENTS.override.md")
 		data, _, err := readDiscovery(override)
 		if err != nil {
 			return err
@@ -60,7 +87,12 @@ func runDiscovery(action discoveryAction, dry bool, selected []string, projectFl
 	if err != nil {
 		return err
 	}
-	next, present, err := guidelines.DiscoveryBlock(string(content), action == discoveryRemove)
+	original := string(content)
+	// Copilot reads this modular file in both the CLI and VS Code.
+	if agent == agents.Copilot && original == "" && action == discoveryInstall {
+		original = "---\napplyTo: \"**/*\"\n---\n"
+	}
+	next, present, err := guidelines.DiscoveryBlock(original, action == discoveryRemove)
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -71,20 +103,20 @@ func runDiscovery(action discoveryAction, dry bool, selected []string, projectFl
 		state = "stale"
 	}
 	if action == discoveryCheck || (action != discoveryInstall && !present) || next == string(content) {
-		fmt.Printf("Codex discovery: %s (%s)\n", state, path)
+		fmt.Printf("%s discovery: %s (%s)\n", agent.DisplayName(), state, path)
 		return nil
 	}
 	if dry {
-		fmt.Printf("Would %s Codex discovery in %s\n", action, path)
+		fmt.Printf("Would %s %s discovery in %s\n", action, agent.DisplayName(), path)
 		return nil
 	}
 	if err := writeDiscovery(path, []byte(next), mode); err != nil {
 		return err
 	}
 	if action == discoveryRemove {
-		fmt.Printf("Removed GoForj discovery from %s. Start a new Codex session.\n", path)
+		fmt.Printf("Removed GoForj discovery from %s. Start a new session.\n", path)
 	} else {
-		fmt.Printf("Added or refreshed GoForj discovery in %s. Start a new Codex session.\n", path)
+		fmt.Printf("Added or refreshed GoForj discovery in %s. Start a new session.\n", path)
 	}
 	return nil
 }
