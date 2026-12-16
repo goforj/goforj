@@ -180,8 +180,15 @@ For typed commands, keep the public name and inputs in 'Define(cmd *command.Comm
 Inspect existing source before running a maker. When help describes '--dry-run' as a removal preview, use it only with '--remove'. After changing a named queue in '.env', run 'forj generate' to refresh the accessors and environment contracts.
 `
 
+// GoDocComments keeps skills-only installations aligned with the Project instructions.
+const GoDocComments = "Before finishing, check every new or changed Go declaration. Document each package, type, constant, package-level variable, function and method, including unexported ones. Start each doc comment with the declared name and write a complete sentence. Start package comments with `Package <name>`. Explain the purpose, constraints or decisions that callers and maintainers need. Avoid narrating ordinary control flow."
+
 const goPackageDesign = `
 # GoForj Go Package Design
+
+Before writing or reviewing Go, read the relevant sections of Google Go Style under .goforj/go-style/ from the Project root. Start with guide.md, use decisions.md for specific questions such as indentation confusion, and consult best-practices.md for examples.
+
+` + GoDocComments + `
 
 Keep Go packages as flat, self-contained, and portable as practical. Begin with one cohesive package for a responsibility and add files inside it as the implementation grows.
 

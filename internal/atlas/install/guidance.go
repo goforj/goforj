@@ -67,11 +67,11 @@ func ReconcileAgentGuidance(root string, selection project.AgentGuidance) (Recon
 	if !selection.Valid() {
 		return ReconcileGuidanceResult{}, fmt.Errorf("unsupported agent guidance %q", selection)
 	}
-	targets, err := guidanceTargets(root)
+	targets, skills, err := guidanceTargets(root)
 	if err != nil {
 		return ReconcileGuidanceResult{}, err
 	}
-	plan, err := planNativeGuidance(root, selection, targets)
+	plan, err := planNativeGuidance(root, selection, targets, skills)
 	if err != nil {
 		return ReconcileGuidanceResult{}, err
 	}
@@ -80,7 +80,7 @@ func ReconcileAgentGuidance(root string, selection project.AgentGuidance) (Recon
 
 // SetAgentGuidance persists a render selection and updates the Project's configured targets.
 func SetAgentGuidance(root string, selection project.AgentGuidance) (ReconcileGuidanceResult, error) {
-	targets, err := guidanceTargets(root)
+	targets, skills, err := guidanceTargets(root)
 	if err != nil {
 		return ReconcileGuidanceResult{}, err
 	}
@@ -88,7 +88,7 @@ func SetAgentGuidance(root string, selection project.AgentGuidance) (ReconcileGu
 	if err != nil {
 		return ReconcileGuidanceResult{}, err
 	}
-	return applyGuidance(root, cfg, selection, targets, false)
+	return applyGuidance(root, cfg, selection, targets, skills, false)
 }
 
 // loadGuidanceConfig checks the Project policy before installation writes any agent files.
@@ -109,8 +109,8 @@ func frameworkGuidance(enabled bool) project.AgentGuidance {
 }
 
 // applyGuidance validates targets before publishing the render policy and projecting native files.
-func applyGuidance(root string, cfg *project.Config, selection project.AgentGuidance, targets []string, dryRun bool) (ReconcileGuidanceResult, error) {
-	plan, err := planGuidance(root, cfg, selection, targets)
+func applyGuidance(root string, cfg *project.Config, selection project.AgentGuidance, targets []string, skills, dryRun bool) (ReconcileGuidanceResult, error) {
+	plan, err := planGuidance(root, cfg, selection, targets, skills)
 	if err != nil {
 		return ReconcileGuidanceResult{}, err
 	}
@@ -129,7 +129,7 @@ type guidanceEdit struct {
 type guidancePlan []guidanceEdit
 
 // planGuidance checks the Project and all native files before an install can change any managed state.
-func planGuidance(root string, cfg *project.Config, selection project.AgentGuidance, targets []string) (guidancePlan, error) {
+func planGuidance(root string, cfg *project.Config, selection project.AgentGuidance, targets []string, skills bool) (guidancePlan, error) {
 	if !selection.Valid() {
 		return nil, fmt.Errorf("unsupported agent guidance %q", selection)
 	}
@@ -137,7 +137,7 @@ func planGuidance(root string, cfg *project.Config, selection project.AgentGuida
 	if err != nil {
 		return nil, err
 	}
-	plan, err := planNativeGuidance(root, selection, selected)
+	plan, err := planNativeGuidance(root, selection, selected, skills)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func (plan guidancePlan) apply(dryRun bool) (ReconcileGuidanceResult, error) {
 }
 
 // planNativeGuidance reads every target before publishing a change to any agent.
-func planNativeGuidance(root string, selection project.AgentGuidance, targets []string) (guidancePlan, error) {
+func planNativeGuidance(root string, selection project.AgentGuidance, targets []string, skills bool) (guidancePlan, error) {
 	content := composeProjectGuidance(root)
 	var plan guidancePlan
 	// Multiple clients can own a single AGENTS.md. Plan each path only once.
@@ -199,7 +199,11 @@ func planNativeGuidance(root string, selection project.AgentGuidance, targets []
 			return nil, err
 		}
 		current := string(existing)
-		next, err := guidelines.UpdateMarkerBlock(current, content, selected)
+		instructions := content
+		if agent == agents.Copilot {
+			instructions = strings.ReplaceAll(content, "](.goforj/go-style/", "](../.goforj/go-style/")
+		}
+		next, err := guidelines.UpdateMarkerBlock(current, instructions, selected)
 		if err != nil {
 			return nil, fmt.Errorf("reconcile %s guidance (%s): %w", agent.Name(), path, err)
 		}
@@ -214,7 +218,11 @@ func planNativeGuidance(root string, selection project.AgentGuidance, targets []
 		}
 		plan = append(plan, guidanceEdit{path: path, content: []byte(next), mode: mode, remove: next == ""})
 	}
-	return plan, nil
+	style, err := planGoStyle(root, selection == project.AgentGuidanceBaseline || skills)
+	if err != nil {
+		return nil, err
+	}
+	return append(plan, style...), nil
 }
 
 // composeProjectGuidance adds GoForj's upgrade entry point to the shared Atlas baseline.
@@ -239,28 +247,28 @@ func validatedGuidanceTargets(targets []string) ([]string, error) {
 }
 
 // guidanceTargets uses committed Atlas selection and a stable Codex fallback instead of host discovery.
-func guidanceTargets(root string) ([]string, error) {
+func guidanceTargets(root string) ([]string, bool, error) {
 	if _, err := os.Stat(config.FilePath(root)); errors.Is(err, os.ErrNotExist) {
-		return []string{"codex"}, nil
+		return []string{"codex"}, false, nil
 	} else if err != nil {
-		return nil, fmt.Errorf("inspect Atlas state: %w", err)
+		return nil, false, fmt.Errorf("inspect Atlas state: %w", err)
 	}
 	cfg, err := config.Load(root)
 	if err != nil {
-		return nil, fmt.Errorf("load Atlas state: %w", err)
+		return nil, false, fmt.Errorf("load Atlas state: %w", err)
 	}
 	if len(cfg.Agents) == 0 {
-		return []string{"codex"}, nil
+		return []string{"codex"}, cfg.Features.Skills, nil
 	}
 	targets := slices.Clone(cfg.Agents)
 	slices.Sort(targets)
 	targets = slices.Compact(targets)
 	for _, name := range targets {
 		if _, ok := agents.ByName(name); !ok {
-			return nil, fmt.Errorf("Atlas state selects unsupported agent %q", name)
+			return nil, false, fmt.Errorf("Atlas state selects unsupported agent %q", name)
 		}
 	}
-	return targets, nil
+	return targets, cfg.Features.Skills, nil
 }
 
 // writeGuidanceAtomically prevents an interrupted projection from publishing partial native instructions.

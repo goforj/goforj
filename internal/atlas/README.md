@@ -50,6 +50,16 @@ in `.goforj/atlas.json`. Native files such as `AGENTS.md`, `.agents/skills`, and
 `.codex/config.toml` are projections written only for the selected agents so the
 tools can discover them without manual setup.
 
+### Write and review Go
+
+Project instructions and the Go package design skill ask agents to document packages, types, constants, package-level variables, functions and methods, including unexported declarations. Explain the behavior or constraint a reader needs to understand.
+
+When you enable Project instructions or skills, Atlas installs the [Google Go Style Guide](https://google.github.io/styleguide/go/guide), [Style Decisions](https://google.github.io/styleguide/go/decisions) and [Best Practices](https://google.github.io/styleguide/go/best-practices) in `.goforj/go-style/`. All agents share these files. They can read individual sections offline without MCP. Commit the directory with your agent instructions so new clones have the same reference.
+
+Run `forj atlas:update` to refresh the copy in an Atlas installation. Keep Project-specific rules outside these files. Atlas preserves edits and reports a conflict if a local copy has changed.
+
+To refresh the bundled sources, update the revision and checksums in `scripts/generate-atlas-go-style.py` and run `python3 scripts/generate-atlas-go-style.py` from the framework root.
+
 ### Find the right library
 
 Find the **GoForj library conventions** section in your agent's Project instructions. Each entry links to the library documentation and shows a task, an import path or CLI command, a short example and a related skill. Atlas lists modules declared in `go.mod` separately from other libraries you could use.

@@ -86,7 +86,7 @@ func manageDiscovery(agent agents.Agent, action discoveryAction, dry bool, plann
 	}
 	if agent == agents.Codex && action != discoveryRemove {
 		override := filepath.Join(filepath.Dir(path), "AGENTS.override.md")
-		data, _, err := readDiscovery(override)
+		data, _, err := readInstructionFile(override, 0600)
 		if err != nil {
 			return err
 		}
@@ -94,7 +94,7 @@ func manageDiscovery(agent agents.Agent, action discoveryAction, dry bool, plann
 			return fmt.Errorf("%s takes precedence over %s, so Codex will skip discovery there", override, path)
 		}
 	}
-	content, mode, err := readDiscovery(path)
+	content, mode, err := readInstructionFile(path, 0600)
 	if err != nil {
 		return err
 	}
@@ -161,11 +161,11 @@ func writeDiscovery(path string, content []byte, mode os.FileMode) error {
 	return os.Rename(f.Name(), path)
 }
 
-// readDiscovery treats missing instructions as empty and avoids replacing links or opening devices.
-func readDiscovery(path string) ([]byte, os.FileMode, error) {
+// readInstructionFile treats missing instructions as empty and avoids replacing links or opening devices.
+func readInstructionFile(path string, defaultMode os.FileMode) ([]byte, os.FileMode, error) {
 	info, err := os.Lstat(path)
 	if os.IsNotExist(err) {
-		return nil, 0600, nil
+		return nil, defaultMode, nil
 	}
 	if err != nil {
 		return nil, 0, err
@@ -189,7 +189,7 @@ func openCodeFallback(action discoveryAction, plannedClaude string) (bool, error
 		return false, err
 	}
 	path := filepath.Join(home, ".claude", "CLAUDE.md")
-	data, _, err := readDiscovery(path)
+	data, _, err := readInstructionFile(path, 0600)
 	if err == nil && path == plannedClaude && action == discoveryInstall {
 		fmt.Printf("OpenCode would inherit discovery from %s\n", path)
 		return true, nil

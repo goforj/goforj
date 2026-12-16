@@ -54,6 +54,7 @@ func ResolveProjectGuidance(profile string, facts project.Project) (Guidance, er
 	if name == GuidanceProfileNone {
 		return guidance, nil
 	}
+	guidance.Files = guidelines.GoStyleFiles()
 	guidance.Files["AGENTS.md"] = []byte(strings.TrimSpace(guidelines.Compose(facts)) + "\n")
 	if name == GuidanceProfileAgentsSkills || name == GuidanceProfileAtlas {
 		guidance.Skills = skills.RecommendedNames(facts)

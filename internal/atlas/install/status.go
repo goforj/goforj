@@ -104,6 +104,13 @@ func Status(ctx context.Context, opts StatusOptions) (StatusResult, error) {
 	if !result.Installed {
 		result.Warnings = append(result.Warnings, "Atlas project config is missing. Run forj atlas:install.")
 	}
+	if result.Installed && (cfg.Features.Guidelines || cfg.Features.Skills) {
+		if plan, err := planGoStyle(opts.Root, true); err != nil {
+			result.Warnings = append(result.Warnings, "Google Go Style: "+err.Error())
+		} else if len(plan) > 0 {
+			result.Warnings = append(result.Warnings, "Google Go Style reference is missing or stale. Run forj atlas:update.")
+		}
+	}
 	if result.Skills.Stale {
 		result.Warnings = append(result.Warnings, "Installed skill list differs from the current Atlas catalog. Run forj atlas:update.")
 	}

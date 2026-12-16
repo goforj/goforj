@@ -107,7 +107,7 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 	for _, agent := range selected {
 		result.Agents = append(result.Agents, agent.Name())
 	}
-	guidance, err := planGuidance(opts.Root, projectConfig, frameworkGuidance(features.Guidelines), result.Agents)
+	guidance, err := planGuidance(opts.Root, projectConfig, frameworkGuidance(features.Guidelines), result.Agents, features.Skills)
 	if err != nil {
 		return Result{}, err
 	}
@@ -210,10 +210,11 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 	if err != nil {
 		return result, err
 	}
-	if opts.DryRun {
-		result.Files = append(result.Files, applied.Updated...)
-	} else if err := config.Save(opts.Root, cfg); err != nil {
-		return result, err
+	result.Files = append(result.Files, applied.Updated...)
+	if !opts.DryRun {
+		if err := config.Save(opts.Root, cfg); err != nil {
+			return result, err
+		}
 	}
 	return result, nil
 }

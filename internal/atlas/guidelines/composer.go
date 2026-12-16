@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/atlas/skills"
 )
 
 // Compose builds the short generated guideline block for local agents.
@@ -22,6 +23,12 @@ func Compose(p project.Project) string {
 	out.WriteString("- default app binary entrypoint lives in `cmd/app/main.go`\n")
 	out.WriteString("- named apps use `app/<name>/` and `cmd/<name>/main.go`\n")
 	out.WriteString("- shared implementation and domain code live in `internal/`\n\n")
+
+	out.WriteString("## Writing Go\n\n")
+	out.WriteString("Follow the Project's conventions and the [Google Go Style Guide](.goforj/go-style/guide.md). Read the relevant sections before writing or reviewing Go. Use the Project's conventions when they differ.\n\n")
+	out.WriteString("- Run gofmt. Choose clear names, handle errors explicitly and keep the main path easy to follow. Avoid wrapping a condition where it looks like part of the body. See [indentation confusion](.goforj/go-style/decisions.md#indentation-confusion).\n")
+	out.WriteString("- " + skills.GoDocComments + " See [Commentary](.goforj/go-style/decisions.md#commentary) and [Documentation](.goforj/go-style/best-practices.md#documentation).\n")
+	out.WriteString("- Consult [Style Decisions](.goforj/go-style/decisions.md) for naming, interfaces, errors and formatting. Use [Best Practices](.goforj/go-style/best-practices.md) for examples, including testing and error handling.\n\n")
 
 	out.WriteString("## Framework Workflow\n\n")
 	out.WriteString("- Inspect `.goforj.yml`, the owning App, nearby packages, and `forj` command help before changing framework structure.\n")
