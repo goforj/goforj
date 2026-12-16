@@ -140,6 +140,7 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 		}
 	}
 
+	skillRoots := map[string]bool{}
 	for _, agent := range selected {
 		if features.MCP {
 			if !opts.DryRun {
@@ -149,11 +150,12 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 			}
 			result.Files = append(result.Files, agent.MCPConfigPath(opts.Root))
 		}
-		if features.Skills {
+		if features.Skills && !skillRoots[agent.SkillsPath(opts.Root)] {
+			skillRoots[agent.SkillsPath(opts.Root)] = true
 			paths, err := skills.Write(skills.WriteOptions{
 				Root: opts.Root, Agent: agent, Project: opts.Project,
 				IncludePrompts: true, DryRun: opts.DryRun,
-				PreviousSkills: previousSkills, PreviousFiles: previousGeneratedFiles(prior, agent.Name()),
+				PreviousSkills: previousSkills, PreviousFiles: previousGeneratedFiles(prior, agent),
 			})
 			if err != nil {
 				return Result{}, err
@@ -184,7 +186,7 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 				Root:      opts.Root,
 				MCP:       mcp[name],
 				RemoveMCP: prior.Features.MCP,
-				Skills:    prior.Features.Skills,
+				Skills:    prior.Features.Skills && !skillRoots[agent.SkillsPath(opts.Root)],
 				DryRun:    opts.DryRun,
 			})
 			if err != nil {
@@ -300,10 +302,16 @@ func appNames(p project.Project) []string {
 	return names
 }
 
-// previousGeneratedFiles returns a copy of one agent's recorded Atlas projections.
-func previousGeneratedFiles(cfg *config.Config, agentName string) []string {
+// previousGeneratedFiles transfers skill ownership when switching clients that share a directory.
+func previousGeneratedFiles(cfg *config.Config, agent agents.Agent) []string {
 	if cfg == nil {
 		return nil
 	}
-	return append([]string(nil), cfg.GeneratedFiles[agentName]...)
+	var paths []string
+	for _, name := range cfg.Agents {
+		if previous, ok := agents.ByName(name); ok && previous.SkillsPath("") == agent.SkillsPath("") {
+			paths = append(paths, cfg.GeneratedFiles[name]...)
+		}
+	}
+	return paths
 }

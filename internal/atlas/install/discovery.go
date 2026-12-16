@@ -58,17 +58,28 @@ func runDiscovery(action discoveryAction, dry bool, names []string, all, project
 	if err != nil {
 		return err
 	}
+	// Resolve the Claude fallback after any selected Claude installation, regardless of flag order.
+	for i, agent := range selected {
+		if agent == agents.OpenCode {
+			copy(selected[i:], selected[i+1:])
+			selected[len(selected)-1] = agent
+			break
+		}
+	}
 	var failures []error
+	var plannedClaude string
 	for _, agent := range selected {
-		if err := manageDiscovery(agent, action, dry); err != nil {
+		if err := manageDiscovery(agent, action, dry, plannedClaude); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", agent.DisplayName(), err))
+		} else if dry && agent == agents.Claude {
+			plannedClaude, _ = agent.DiscoveryPath()
 		}
 	}
 	return errors.Join(failures...)
 }
 
 // manageDiscovery uses the same anchored rule for every native instruction format.
-func manageDiscovery(agent agents.Agent, action discoveryAction, dry bool) error {
+func manageDiscovery(agent agents.Agent, action discoveryAction, dry bool, plannedClaude string) error {
 	path, err := agent.DiscoveryPath()
 	if err != nil {
 		return err
@@ -86,6 +97,11 @@ func manageDiscovery(agent agents.Agent, action discoveryAction, dry bool) error
 	content, mode, err := readDiscovery(path)
 	if err != nil {
 		return err
+	}
+	if agent == agents.OpenCode && content == nil && action != discoveryRemove {
+		if inherited, err := openCodeFallback(action, plannedClaude); inherited || err != nil {
+			return err
+		}
 	}
 	original := string(content)
 	// Copilot reads this modular file in both the CLI and VS Code.
@@ -159,4 +175,50 @@ func readDiscovery(path string) ([]byte, os.FileMode, error) {
 	}
 	data, err := os.ReadFile(path)
 	return data, info.Mode().Perm(), err
+}
+
+// openCodeFallback avoids shadowing the user's Claude instructions or editing another client's profile.
+func openCodeFallback(action discoveryAction, plannedClaude string) (bool, error) {
+	for _, key := range []string{"OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT"} {
+		if value := os.Getenv(key); value == "1" || value == "true" {
+			return false, nil
+		}
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false, err
+	}
+	path := filepath.Join(home, ".claude", "CLAUDE.md")
+	data, _, err := readDiscovery(path)
+	if err == nil && path == plannedClaude && action == discoveryInstall {
+		fmt.Printf("OpenCode would inherit discovery from %s\n", path)
+		return true, nil
+	}
+	if err != nil || data == nil {
+		return false, err
+	}
+	next, present, err := guidelines.DiscoveryBlock(string(data), false)
+	if err != nil {
+		return false, fmt.Errorf("%s: %w", path, err)
+	}
+	if present && path == plannedClaude && action == discoveryUpdate {
+		fmt.Printf("OpenCode would inherit discovery from %s\n", path)
+		return true, nil
+	}
+	if present && next == string(data) {
+		fmt.Printf("OpenCode discovery: current (inherited from %s)\n", path)
+		return true, nil
+	}
+	if action == discoveryCheck {
+		state := "absent"
+		if present {
+			state = "stale"
+		}
+		fmt.Printf("OpenCode discovery: %s (inherited from %s)\n", state, path)
+		return true, nil
+	}
+	if action == discoveryUpdate && !present {
+		return true, nil
+	}
+	return true, fmt.Errorf("creating AGENTS.md would hide %s. To include discovery in that file, run forj atlas:install --global --agent claude", path)
 }

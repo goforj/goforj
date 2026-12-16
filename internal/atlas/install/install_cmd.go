@@ -27,7 +27,7 @@ func (c *InstallCmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.Global).Help("Manage only the user-wide GoForj discovery rule for selected agents")
 	cmd.Flag(&c.NoGlobal).Help("Skip automatic setup of user-wide agent discovery")
 	cmd.Flag(&c.Remove).Help("Remove the discovery block with --global")
-	cmd.Flag(&c.Agent).Help("Agent to install. Repeatable. Supported: codex, claude, copilot, gemini")
+	cmd.Flag(&c.Agent).Help("Agent to install. Repeatable. Supported: codex, claude, copilot, gemini, opencode")
 	cmd.Flag(&c.AllAgents).Help("Install all supported agents")
 	cmd.Flag(&c.Guidelines).Help("Install generated guideline files")
 	cmd.Flag(&c.Skills).Help("Install generated skill or instruction files")

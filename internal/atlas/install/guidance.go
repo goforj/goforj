@@ -180,9 +180,20 @@ func (plan guidancePlan) apply(dryRun bool) (ReconcileGuidanceResult, error) {
 func planNativeGuidance(root string, selection project.AgentGuidance, targets []string) (guidancePlan, error) {
 	content := composeProjectGuidance(root)
 	var plan guidancePlan
+	// Multiple clients can own a single AGENTS.md. Plan each path only once.
+	paths := map[string]bool{}
 	for _, agent := range agents.Builtins() {
 		path := agent.GuidelinesPath(root)
-		selected := selection == project.AgentGuidanceBaseline && slices.Contains(targets, agent.Name())
+		paths[path] = paths[path] || slices.Contains(targets, agent.Name())
+	}
+	for _, agent := range agents.Builtins() {
+		path := agent.GuidelinesPath(root)
+		enabled, ok := paths[path]
+		if !ok {
+			continue
+		}
+		delete(paths, path)
+		selected := selection == project.AgentGuidanceBaseline && enabled
 		existing, err := os.ReadFile(path)
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return nil, err

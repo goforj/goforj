@@ -140,8 +140,10 @@ func skillStatus(root string, agentList []agents.Agent, cfg config.Config, p pro
 	}
 	names := skills.RecommendedNames(p)
 	configured := []agents.Agent{}
+	seen := map[string]bool{}
 	for _, agent := range agentList {
-		if slices.Contains(cfg.Agents, agent.Name()) {
+		if slices.Contains(cfg.Agents, agent.Name()) && !seen[agent.SkillsPath(root)] {
+			seen[agent.SkillsPath(root)] = true
 			configured = append(configured, agent)
 		}
 	}

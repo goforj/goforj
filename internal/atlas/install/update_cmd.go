@@ -25,7 +25,7 @@ func (c *UpdateCmd) Define(cmd *command.Command) {
 	cmd.Name("atlas:update").Summary("Update Atlas agent integration")
 	cmd.Flag(&c.Global).Help("Manage only the user-wide GoForj discovery rule for selected agents")
 	cmd.Flag(&c.NoGlobal).Help("Skip automatic setup of user-wide agent discovery")
-	cmd.Flag(&c.Agent).Help("Agent to update. Repeatable. Supported: codex, claude, copilot, gemini")
+	cmd.Flag(&c.Agent).Help("Agent to update. Repeatable. Supported: codex, claude, copilot, gemini, opencode")
 	cmd.Flag(&c.AllAgents).Help("Update all supported agents")
 	cmd.Flag(&c.Discover).Help("Re-detect the preferred local agent and update the committed selection")
 	cmd.Flag(&c.Guidelines).Help("Update generated guideline files")

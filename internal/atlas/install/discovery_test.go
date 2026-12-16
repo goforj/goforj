@@ -173,7 +173,8 @@ func TestProjectDiscoveryDefaults(t *testing.T) {
 // isolateDiscovery prevents CLI tests from reading or updating developer instructions.
 func isolateDiscovery(t *testing.T) {
 	t.Helper()
-	for _, env := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "GEMINI_CLI_HOME", "COPILOT_HOME"} {
+	t.Setenv("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT", "1")
+	for _, env := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "GEMINI_CLI_HOME", "COPILOT_HOME", "XDG_CONFIG_HOME"} {
 		t.Setenv(env, t.TempDir())
 	}
 }
@@ -186,6 +187,7 @@ func TestDiscoveryAcrossClients(t *testing.T) {
 		filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "CLAUDE.md"),
 		filepath.Join(os.Getenv("GEMINI_CLI_HOME"), ".gemini", "GEMINI.md"),
 		filepath.Join(os.Getenv("COPILOT_HOME"), "instructions", "goforj-atlas.instructions.md"),
+		filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "opencode", "AGENTS.md"),
 	}
 	const start = "<!-- goforj-atlas-discovery:start -->"
 	const end = "<!-- goforj-atlas-discovery:end -->"
@@ -267,4 +269,59 @@ func TestDiscoveryDetectsExistingCustomHome(t *testing.T) {
 	if err := (&InstallCmd{Global: true}).Run(); err == nil {
 		t.Fatal("accepted a relative configuration directory")
 	}
+}
+
+// TestOpenCodeClaudeFallback keeps the active Claude profile intact during OpenCode setup.
+func TestOpenCodeClaudeFallback(t *testing.T) {
+	isolateDiscovery(t)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("OPENCODE_DISABLE_CLAUDE_CODE", "")
+	t.Setenv("OPENCODE_DISABLE_CLAUDE_CODE_PROMPT", "")
+	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
+	fallback := filepath.Join(home, ".claude", "CLAUDE.md")
+	path := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "opencode", "AGENTS.md")
+	preview := &InstallCmd{Global: true, Agent: []string{"opencode", "claude"}, DryRun: true}
+	if err := preview.Run(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, fallback, "Personal rules")
+	if err := preview.Run(); err != nil {
+		t.Fatal(err)
+	}
+	install := &InstallCmd{Global: true, Agent: []string{"opencode"}}
+	if err := install.Run(); err == nil || !strings.Contains(err.Error(), "would hide") {
+		t.Fatalf("expected conflict: %v", err)
+	}
+	if readFile(t, fallback) != "Personal rules" {
+		t.Fatal("changed Claude profile")
+	}
+	if err := (&DoctorCmd{Global: true}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&UpdateCmd{Global: true, Agent: install.Agent}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&InstallCmd{Global: true, Agent: []string{"opencode", "claude"}}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := install.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("shadowed inherited instructions")
+	}
+	if err := (&UpdateCmd{Global: true, AllAgents: true, DryRun: true}).Run(); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, fallback, "<!-- goforj-atlas-discovery:start -->")
+	if err := install.Run(); err == nil {
+		t.Fatal("ignored malformed inherited section")
+	}
+	t.Setenv("OPENCODE_DISABLE_CLAUDE_CODE", "1")
+	if err := install.Run(); err != nil {
+		t.Fatal(err)
+	}
+	assertContains(t, path, "GoForj Projects")
 }

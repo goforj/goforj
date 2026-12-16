@@ -21,6 +21,8 @@ const (
 	Copilot Agent = "copilot"
 	// Gemini configures Gemini CLI.
 	Gemini Agent = "gemini"
+	// OpenCode shares the standard Project instructions and skills with Codex.
+	OpenCode Agent = "opencode"
 )
 
 type layout struct {
@@ -32,10 +34,11 @@ type layout struct {
 }
 
 var layouts = map[Agent]layout{
-	Codex:   {displayName: "Codex", projectDir: ".codex", guidelines: "AGENTS.md", skills: ".agents/skills", mcp: ".codex/config.toml"},
-	Claude:  {displayName: "Claude Code", projectDir: ".claude", guidelines: "CLAUDE.md", skills: ".claude/skills", mcp: ".mcp.json"},
-	Copilot: {displayName: "GitHub Copilot", projectDir: ".vscode", guidelines: ".github/copilot-instructions.md", skills: ".github/instructions", mcp: ".vscode/mcp.json"},
-	Gemini:  {displayName: "Gemini CLI", projectDir: ".gemini", guidelines: "GEMINI.md", skills: ".gemini/skills", mcp: ".gemini/settings.json"},
+	Codex:    {displayName: "Codex", projectDir: ".codex", guidelines: "AGENTS.md", skills: ".agents/skills", mcp: ".codex/config.toml"},
+	Claude:   {displayName: "Claude Code", projectDir: ".claude", guidelines: "CLAUDE.md", skills: ".claude/skills", mcp: ".mcp.json"},
+	Copilot:  {displayName: "GitHub Copilot", projectDir: ".vscode", guidelines: ".github/copilot-instructions.md", skills: ".github/instructions", mcp: ".vscode/mcp.json"},
+	OpenCode: {displayName: "OpenCode", projectDir: ".opencode", guidelines: "AGENTS.md", skills: ".agents/skills", mcp: "opencode.json"},
+	Gemini:   {displayName: "Gemini CLI", projectDir: ".gemini", guidelines: "GEMINI.md", skills: ".gemini/skills", mcp: ".gemini/settings.json"},
 }
 
 // Name returns the id stored in Atlas Project settings.
@@ -58,6 +61,13 @@ func CopilotPromptsPath(root string) string { return filepath.Join(root, ".githu
 
 // DetectProject reports whether native instructions or configuration identify the client in this Project.
 func (a Agent) DetectProject(root string) bool {
+	// A shared AGENTS.md alone cannot identify an OpenCode installation.
+	if a == OpenCode {
+		return dirExists(filepath.Join(root, ".opencode")) || fileExists(a.MCPConfigPath(root)) || fileExists(filepath.Join(root, "opencode.jsonc"))
+	}
+	if a == Codex && OpenCode.DetectProject(root) {
+		return dirExists(filepath.Join(root, ".codex"))
+	}
 	return fileExists(a.GuidelinesPath(root)) || dirExists(filepath.Join(root, layouts[a].projectDir))
 }
 
@@ -71,6 +81,14 @@ func (a Agent) DetectSystem(context.Context) bool {
 		if dirExists(filepath.Join(home, layouts[a].projectDir)) {
 			return true
 		}
+	}
+	if a == OpenCode {
+		path, err := a.DiscoveryPath()
+		if err == nil && dirExists(filepath.Dir(path)) {
+			return true
+		}
+		_, err = exec.LookPath("opencode")
+		return err == nil
 	}
 	if a == Gemini {
 		_, err := exec.LookPath("gemini")
@@ -105,7 +123,7 @@ func ByName(name string) (Agent, bool) {
 }
 
 // Builtins returns the clients in installation preference order.
-func Builtins() []Agent { return []Agent{Codex, Claude, Copilot, Gemini} }
+func Builtins() []Agent { return []Agent{Codex, Claude, Copilot, Gemini, OpenCode} }
 
 // DiscoveryPath resolves the native user-level instruction file independently of the current Project.
 func (a Agent) DiscoveryPath() (string, error) {
@@ -113,6 +131,8 @@ func (a Agent) DiscoveryPath() (string, error) {
 	switch a {
 	case Codex:
 		env, dir, file = "CODEX_HOME", ".codex", "AGENTS.md"
+	case OpenCode:
+		env, dir, file = "XDG_CONFIG_HOME", ".config", filepath.Join("opencode", "AGENTS.md")
 	case Claude:
 		env, dir, file = "CLAUDE_CONFIG_DIR", ".claude", "CLAUDE.md"
 	case Gemini:

@@ -43,6 +43,13 @@ type launcher struct {
 	Enabled *bool    `json:"enabled,omitempty" toml:"enabled"`
 }
 
+// openCodeLauncher models OpenCode's local process as a single argument vector.
+type openCodeLauncher struct {
+	Type    string   `json:"type"`
+	Command []string `json:"command"`
+	Enabled *bool    `json:"enabled,omitempty"`
+}
+
 // ProjectMCPConfigured reports whether the agent registers the same Atlas command that doctor probes.
 func ProjectMCPConfigured(agent Agent, root string) (bool, error) {
 	path := agent.MCPConfigPath(root)
@@ -71,6 +78,13 @@ func ProjectMCPConfigured(agent Agent, root string) (bool, error) {
 		raw, ok := servers[cfg.Name]
 		if !ok {
 			return false, nil
+		}
+		if agent == OpenCode {
+			var local openCodeLauncher
+			if err := json.Unmarshal(raw, &local); err != nil {
+				return false, err
+			}
+			return local.Type == "local" && (local.Enabled == nil || *local.Enabled) && slices.Equal(local.Command, append([]string{cfg.Command}, cfg.Args()...)), nil
 		}
 		if err := json.Unmarshal(raw, &entry); err != nil {
 			return false, err
@@ -144,6 +158,9 @@ func (edit MCPConfigEdit) Apply() error {
 
 // serverMapKey follows the native JSON schema for each client.
 func serverMapKey(agent Agent) string {
+	if agent == OpenCode {
+		return "mcp"
+	}
 	if agent == Copilot {
 		return "servers"
 	}
@@ -157,7 +174,11 @@ func updateJSONServer(content []byte, key string, server MCPServerConfig, instal
 		return nil, err
 	}
 	if install {
-		servers[server.Name], err = json.Marshal(launcher{Command: server.Command, Args: server.Args(), CWD: server.CWD})
+		var entry any = launcher{Command: server.Command, Args: server.Args(), CWD: server.CWD}
+		if key == "mcp" {
+			entry = openCodeLauncher{Type: "local", Command: append([]string{server.Command}, server.Args()...)}
+		}
+		servers[server.Name], err = json.Marshal(entry)
 		if err != nil {
 			return nil, err
 		}
