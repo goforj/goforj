@@ -26,6 +26,7 @@ type StatusOptions struct {
 type StatusResult struct {
 	Installed     bool          `json:"installed"`
 	Project       string        `json:"project,omitempty"`
+	CLIVersion    string        `json:"cli_version,omitempty"`
 	GoForjVersion string        `json:"goforj_version,omitempty"`
 	DocsVersion   string        `json:"docs_version,omitempty"`
 	DocsRevision  string        `json:"docs_revision,omitempty"`
@@ -76,6 +77,7 @@ func Status(ctx context.Context, opts StatusOptions) (StatusResult, error) {
 	result := StatusResult{
 		Installed:     configExists(opts.Root),
 		Project:       opts.Project.Name,
+		CLIVersion:    opts.Project.CLIVersion,
 		GoForjVersion: opts.Project.GoForjVersion,
 		DocsVersion:   manifest.Version,
 		DocsRevision:  manifest.Revision,
@@ -101,6 +103,13 @@ func Status(ctx context.Context, opts StatusOptions) (StatusResult, error) {
 	}
 	if !result.Installed {
 		result.Warnings = append(result.Warnings, "Atlas project config is missing. Run forj atlas:install.")
+	}
+	if result.Installed && (cfg.Features.Guidelines || cfg.Features.Skills) {
+		if plan, err := planGoStyle(opts.Root, true); err != nil {
+			result.Warnings = append(result.Warnings, "Google Go Style: "+err.Error())
+		} else if len(plan) > 0 {
+			result.Warnings = append(result.Warnings, "Google Go Style reference is missing or stale. Run forj atlas:update.")
+		}
 	}
 	if result.Skills.Stale {
 		result.Warnings = append(result.Warnings, "Installed skill list differs from the current Atlas catalog. Run forj atlas:update.")
@@ -138,8 +147,10 @@ func skillStatus(root string, agentList []agents.Agent, cfg config.Config, p pro
 	}
 	names := skills.RecommendedNames(p)
 	configured := []agents.Agent{}
+	seen := map[string]bool{}
 	for _, agent := range agentList {
-		if slices.Contains(cfg.Agents, agent.Name()) {
+		if slices.Contains(cfg.Agents, agent.Name()) && !seen[agent.SkillsPath(root)] {
+			seen[agent.SkillsPath(root)] = true
 			configured = append(configured, agent)
 		}
 	}

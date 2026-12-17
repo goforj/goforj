@@ -13,6 +13,7 @@ import (
 )
 
 func TestInstallCmdWritesDefaultCodexFiles(t *testing.T) {
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", `
 project_name: demo
@@ -28,6 +29,7 @@ render:
 		t.Fatalf("run install: %v", err)
 	}
 
+	assertContains(t, filepath.Join(os.Getenv("CODEX_HOME"), "AGENTS.md"), "goforj-atlas-discovery:start")
 	assertContains(t, "AGENTS.md", "GoForj Atlas")
 	assertContains(t, filepath.Join(".codex", "config.toml"), "atlas:mcp")
 	assertContains(t, filepath.Join(".codex", "config.toml"), `cwd = "."`)
@@ -36,6 +38,7 @@ render:
 }
 
 func TestInstallCmdDryRunDoesNotWriteFiles(t *testing.T) {
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", `
 project_name: demo
@@ -52,9 +55,13 @@ render:
 	if _, err := os.Stat("AGENTS.md"); !os.IsNotExist(err) {
 		t.Fatalf("dry run wrote AGENTS.md: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(os.Getenv("CODEX_HOME"), "AGENTS.md")); !os.IsNotExist(err) {
+		t.Fatalf("dry run wrote user instructions: %v", err)
+	}
 }
 
 func TestInstallCmdWritesGeminiFiles(t *testing.T) {
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", `
 project_name: demo
@@ -77,6 +84,7 @@ render:
 }
 
 func TestDoctorCmdReportsAtlasStatus(t *testing.T) {
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", `
 project_name: demo
@@ -105,6 +113,7 @@ render:
 
 // TestDoctorCmdReportsMCPProbeFailure keeps configuration presence distinct from runtime readiness.
 func TestDoctorCmdReportsMCPProbeFailure(t *testing.T) {
+	isolateDiscovery(t)
 	t.Chdir(t.TempDir())
 	writeFile(t, ".goforj.yml", "project_name: demo\n")
 	if err := (&InstallCmd{Agent: []string{"codex"}, NoInteraction: true}).Run(); err != nil {
@@ -167,6 +176,7 @@ func writeFile(t *testing.T, path string, content string) {
 // TestDoctorDoesNotProbeAnUnregisteredLauncher prevents an unrelated MCP server from making Atlas appear ready.
 func TestDoctorDoesNotProbeAnUnregisteredLauncher(t *testing.T) {
 	root := writeGuidanceTestProject(t)
+	isolateDiscovery(t)
 	t.Chdir(root)
 	if err := (&InstallCmd{Agent: []string{"codex"}}).Run(); err != nil {
 		t.Fatal(err)

@@ -78,8 +78,10 @@ func (workspace *Workspace) execute(command workspaceCommand) error {
 	cmd := execx.Command(command.args[0], command.args[1:]...).
 		Dir(workspace.dir).
 		EnvAppend(map[string]string{
-			"GOMODCACHE": workspace.caches.ModulePath,
-			"GOCACHE":    workspace.caches.BuildPath,
+			// The render harness replaces the framework module with the checkout under test.
+			"GOFORJ_TOOLCHAIN": "local",
+			"GOMODCACHE":       workspace.caches.ModulePath,
+			"GOCACHE":          workspace.caches.BuildPath,
 		}).
 		EnvAppend(command.environment)
 

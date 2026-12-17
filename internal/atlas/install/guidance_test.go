@@ -25,7 +25,12 @@ func TestReconcileAgentGuidanceUsesStableCodexFallback(t *testing.T) {
 	if !strings.Contains(content, "`forj make:*`") || !strings.Contains(content, "flat, self-contained, and portable") || !strings.Contains(content, "can stand on its own") || !strings.Contains(content, "<!-- "+guidelines.Marker+":start -->") {
 		t.Fatalf("AGENTS.md missing canonical baseline:\n%s", content)
 	}
-	if len(result.Updated) != 1 || result.Updated[0] != filepath.Join(root, "AGENTS.md") {
+	for _, want := range []string{"s.CreateTable", "forj make:model posts --package posts", "NewService(repo *PostRepo)", "cmd.Arg(&c.Title)", "when MCP is unavailable", "fresh local keys"} {
+		if !strings.Contains(content, want) {
+			t.Errorf("guidelines-only install missing %q", want)
+		}
+	}
+	if len(result.Updated) != 4 || !slices.Contains(result.Updated, filepath.Join(root, "AGENTS.md")) {
 		t.Fatalf("result = %#v", result)
 	}
 	if _, err := os.Stat(config.FilePath(root)); !os.IsNotExist(err) {
@@ -120,7 +125,7 @@ func TestApplyGuidanceUsesEveryTarget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := applyGuidance(root, cfg, project.AgentGuidanceBaseline, targets, false); err != nil {
+	if _, err := applyGuidance(root, cfg, project.AgentGuidanceBaseline, targets, false, false); err != nil {
 		t.Fatalf("ApplyGuidance(): %v", err)
 	}
 	for _, agent := range agents.Builtins() {
@@ -143,7 +148,7 @@ func TestApplyGuidanceRejectsTargetsBeforeMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = applyGuidance(root, cfg, project.AgentGuidanceNone, []string{"unsupported"}, false)
+	_, err = applyGuidance(root, cfg, project.AgentGuidanceNone, []string{"unsupported"}, false, false)
 	if err == nil || !strings.Contains(err.Error(), `unsupported agent "unsupported"`) {
 		t.Fatalf("ApplyGuidance() error = %v, want unsupported target", err)
 	}
@@ -260,7 +265,7 @@ func TestPlanGuidanceReportsRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := applyGuidance(root, cfg, project.AgentGuidanceNone, []string{"codex"}, true)
+	result, err := applyGuidance(root, cfg, project.AgentGuidanceNone, []string{"codex"}, false, true)
 	if err != nil {
 		t.Fatalf("PlanGuidance(): %v", err)
 	}

@@ -10,6 +10,7 @@ type Project struct {
 	Root           string   `json:"root"`
 	Name           string   `json:"name"`
 	GoVersion      string   `json:"go_version"`
+	CLIVersion     string   `json:"cli_version,omitempty"`
 	GoForjVersion  string   `json:"goforj_version"`
 	DocsRevision   string   `json:"docs_revision,omitempty"`
 	Components     []string `json:"components,omitempty"`
@@ -17,6 +18,9 @@ type Project struct {
 	FrontendKit    string   `json:"frontend_kit,omitempty"`
 	DatabaseDriver string   `json:"database_driver,omitempty"`
 	QueueDriver    string   `json:"queue_driver,omitempty"`
+
+	// Requirements records GoForj module versions for local guidance without exposing replacement paths.
+	Requirements map[string]string `json:"-"`
 }
 
 // App describes one runnable GoForj app boundary.

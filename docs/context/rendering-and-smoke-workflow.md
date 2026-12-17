@@ -15,7 +15,9 @@ The rendered app is a smoke target and integration target.
 
 ## CLI and Scaffold Versions
 
-Go module build metadata identifies a released CLI. Run `forj --version` to verify the installed build. Use Project history or an exact CLI pin to choose the baseline for an upgrade plan.
+Go module build metadata identifies a released CLI. Run `forj --version` to verify the installed build. The launcher selects the `goforj.dev` requirement in the Project's `go.mod` for App commands and Atlas MCP. Use Project history or an exact CLI pin to choose the baseline for an upgrade plan.
+
+When a smoke Project replaces `goforj.dev` with a local checkout, run the trusted test executable with `GOFORJ_TOOLCHAIN=local`. This keeps generated code, command behavior and Atlas on the revision under test. The integration harness sets this automatically. Leave it unset to test published versions and the global router.
 
 `forj new` copies `version.GoForjConfigVersion` to `render.goforj_version` in the new Project's `.goforj.yml`. A render preserves the creation stamp in an existing Project.
 

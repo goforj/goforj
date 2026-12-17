@@ -24,6 +24,7 @@ import (
 	"goforj.dev/internal/atlas/agents"
 	"goforj.dev/internal/atlas/eval"
 	"goforj.dev/internal/atlas/eval/prepare"
+	"goforj.dev/internal/atlas/guidelines"
 	"goforj.dev/internal/atlas/install"
 	"goforj.dev/internal/atlas/skills"
 	"goforj.dev/project"
@@ -1395,6 +1396,11 @@ func materializeEvaluationGuidance(ctx context.Context, prepared eval.PreparedPr
 	if err := recordEvaluationGuidanceFile(root, "AGENTS.md", result.Files); err != nil {
 		return eval.Guidance{}, err
 	}
+	for path := range guidelines.GoStyleFiles() {
+		if err := recordEvaluationGuidanceFile(root, path, result.Files); err != nil {
+			return eval.Guidance{}, err
+		}
+	}
 	if len(guidance.Skills) > 0 {
 		paths, err := skills.Write(skills.WriteOptions{Root: root, Agent: agents.Codex, Project: atlas.Project(root)})
 		if err != nil {
@@ -1775,6 +1781,7 @@ func evaluationEnvironmentWithTools(workRoot string, tools evaluationTools) ([]s
 		"GOTOOLCHAIN":             "local",
 		"GOROOT":                  tools.goRoot,
 		"GOWORK":                  "off",
+		"GOFORJ_TOOLCHAIN":        "local", // Use the sealed evaluation executable for every treatment.
 		"HOME":                    home,
 		"GOTMPDIR":                temporary,
 		"PATH":                    tools.dir,

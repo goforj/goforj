@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"goforj.dev/internal/atlas"
 	"goforj.dev/internal/atlas/agents"
 	"goforj.dev/internal/atlas/config"
 	atlasdocs "goforj.dev/internal/atlas/docs"
@@ -31,8 +32,8 @@ func TestInstallerWritesAgentFilesAndConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install failed: %v", err)
 	}
-	if len(result.Agents) != 4 {
-		t.Fatalf("expected 4 agents, got %d", len(result.Agents))
+	if len(result.Agents) != 5 {
+		t.Fatalf("expected 5 agents, got %d", len(result.Agents))
 	}
 
 	for _, path := range []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md", filepath.Join(".github", "copilot-instructions.md")} {
@@ -492,5 +493,76 @@ func TestSwitchToNewAgentWithDisabledSurfacesLeavesExistingFiles(t *testing.T) {
 	}
 	if readFile(t, skill) != "hand-maintained" || readFile(t, filepath.Join(root, ".mcp.json")) != "hand-maintained" {
 		t.Fatal("modified a previously unmanaged agent")
+	}
+}
+
+// TestCloneRestoresCodexLauncher checks the files a new contributor can use before MCP starts.
+func TestCloneRestoresCodexLauncher(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	installer := NewInstaller()
+	if _, err := installer.Install(t.Context(), Options{Root: root, Agents: []string{"codex"}}); err != nil {
+		t.Fatal(err)
+	}
+	launcher := filepath.Join(root, ".codex", "config.toml")
+	if err := os.Remove(launcher); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"forj atlas:doctor", "forj atlas:update", "s.CreateTable", "s.DropTable", "Reserve `s.SQL`", "forj migrate --dry-run", "forj make:model posts --package posts", "NewService(repo *PostRepo)", "cmd.Arg(&c.Title)", "cmd.Flag(&c.DryRun)", "Run(ctx context.Context)", "forj posts:add --help", "forj build"} {
+		assertContains(t, filepath.Join(root, "AGENTS.md"), want)
+	}
+	for _, v := range []string{"v0.55.0", "v0.56.0"} {
+		if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/blog\nrequire goforj.dev "+v+"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := installer.Update(t.Context(), Options{Root: root}); err != nil {
+			t.Fatal(err)
+		}
+		assertContains(t, filepath.Join(root, "AGENTS.md"), v)
+		assertContains(t, launcher, "atlas:mcp")
+	}
+}
+
+// TestSharedOpenCodeFiles checks switching owners and keeping unrelated OpenCode settings.
+func TestSharedOpenCodeFiles(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	launcher := filepath.Join(root, "opencode.json")
+	writeFile(t, launcher, `{"theme":"system","mcp":{"other":{"enabled":false}}}`)
+	skill := filepath.Join(root, ".agents", "skills", "goforj-make-commands", "SKILL.md")
+	installer := NewInstaller()
+	var expected int
+	for _, names := range [][]string{{"opencode"}, {"codex", "opencode"}, {"opencode"}, {"codex"}, {"opencode", "codex"}, {"codex"}} {
+		result, err := installer.Install(t.Context(), Options{Root: root, Agents: names})
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := 0
+		for _, path := range result.Files {
+			if path == skill {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Fatalf("skill written %d times for %v", count, names)
+		}
+		if strings.Count(readFile(t, filepath.Join(root, "AGENTS.md")), "<!-- goforj-atlas:start -->") != 1 {
+			t.Fatal("incorrect shared guidance")
+		}
+		assertContains(t, skill, "forj")
+		status, err := Status(t.Context(), StatusOptions{Root: root, Project: atlas.Project(root)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if expected == 0 {
+			expected = status.Skills.Expected
+		}
+		if expected == 0 || status.Skills.Expected != expected || status.Skills.Present != expected {
+			t.Fatalf("skills for %v: %+v", names, status.Skills)
+		}
+		enabled, err := agents.ProjectMCPConfigured(agents.OpenCode, root)
+		if err != nil || enabled != slices.Contains(names, "opencode") {
+			t.Fatalf("OpenCode MCP for %v: %t %v", names, enabled, err)
+		}
+		assertContains(t, launcher, `"other"`)
+		assertContains(t, launcher, `"theme": "system"`)
 	}
 }

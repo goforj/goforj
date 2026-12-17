@@ -23,6 +23,9 @@ type MCPServerConfig struct {
 
 // Args returns the stable command arguments for running Atlas through GoForj.
 func (c MCPServerConfig) Args() []string {
+	if c.Name == routerName {
+		return []string{"atlas:mcp", "--router"}
+	}
 	return []string{"atlas:mcp"}
 }
 
@@ -41,6 +44,13 @@ type launcher struct {
 	Command string   `json:"command" toml:"command"`
 	CWD     string   `json:"cwd" toml:"cwd"`
 	Enabled *bool    `json:"enabled,omitempty" toml:"enabled"`
+}
+
+// openCodeLauncher models OpenCode's local process as a single argument vector.
+type openCodeLauncher struct {
+	Type    string   `json:"type"`
+	Command []string `json:"command"`
+	Enabled *bool    `json:"enabled,omitempty"`
 }
 
 // ProjectMCPConfigured reports whether the agent registers the same Atlas command that doctor probes.
@@ -71,6 +81,13 @@ func ProjectMCPConfigured(agent Agent, root string) (bool, error) {
 		raw, ok := servers[cfg.Name]
 		if !ok {
 			return false, nil
+		}
+		if agent == OpenCode {
+			var local openCodeLauncher
+			if err := json.Unmarshal(raw, &local); err != nil {
+				return false, err
+			}
+			return local.Type == "local" && (local.Enabled == nil || *local.Enabled) && slices.Equal(local.Command, append([]string{cfg.Command}, cfg.Args()...)), nil
 		}
 		if err := json.Unmarshal(raw, &entry); err != nil {
 			return false, err
@@ -144,6 +161,9 @@ func (edit MCPConfigEdit) Apply() error {
 
 // serverMapKey follows the native JSON schema for each client.
 func serverMapKey(agent Agent) string {
+	if agent == OpenCode {
+		return "mcp"
+	}
 	if agent == Copilot {
 		return "servers"
 	}
@@ -157,7 +177,11 @@ func updateJSONServer(content []byte, key string, server MCPServerConfig, instal
 		return nil, err
 	}
 	if install {
-		servers[server.Name], err = json.Marshal(launcher{Command: server.Command, Args: server.Args(), CWD: server.CWD})
+		var entry any = launcher{Command: server.Command, Args: server.Args(), CWD: server.CWD}
+		if key == "mcp" {
+			entry = openCodeLauncher{Type: "local", Command: append([]string{server.Command}, server.Args()...)}
+		}
+		servers[server.Name], err = json.Marshal(entry)
 		if err != nil {
 			return nil, err
 		}
@@ -225,7 +249,10 @@ func updateTOMLServer(existing string, server MCPServerConfig, install bool) (st
 			}
 			// A closed inline table must be edited in place. Keep other settings and the trailing comment at their original positions.
 			if install {
-				entry := map[string]any{"command": server.Command, "args": server.Args(), "cwd": server.CWD}
+				entry := map[string]any{"command": server.Command, "args": server.Args()}
+				if server.CWD != "" {
+					entry["cwd"] = server.CWD
+				}
 				if server.Required {
 					entry["required"] = true
 				}
@@ -261,7 +288,11 @@ func updateTOMLServer(existing string, server MCPServerConfig, install bool) (st
 		}
 		return base, nil
 	}
-	block := "[mcp_servers." + server.Name + "]\ncommand = " + quoteTOML(server.Command) + "\nargs = [" + quoteTOML(server.Args()[0]) + "]\ncwd = " + quoteTOML(server.CWD) + "\n"
+	args, _ := json.Marshal(server.Args())
+	block := "[mcp_servers." + server.Name + "]\ncommand = " + quoteTOML(server.Command) + "\nargs = " + string(args) + "\n"
+	if server.CWD != "" {
+		block += "cwd = " + quoteTOML(server.CWD) + "\n"
+	}
 	if server.Required {
 		block += "required = true\n"
 	}

@@ -4,13 +4,12 @@ import (
 	"bufio"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
-)
 
-// moduleLinePattern extracts the module path without needing a full Go module parser.
-var moduleLinePattern = regexp.MustCompile(`^module\s+(.+)$`)
+	"goforj.dev/version"
+	"golang.org/x/mod/modfile"
+)
 
 // Discover inspects a GoForj project root and returns the facts Atlas needs.
 func Discover(root string) (Project, error) {
@@ -22,51 +21,52 @@ func Discover(root string) (Project, error) {
 	project := Project{
 		Root:       absRoot,
 		Name:       filepath.Base(absRoot),
-		GoVersion:  discoverGoVersion(absRoot),
+		CLIVersion: version.Version,
 		Components: discoverComponents(absRoot),
 		Apps:       discoverApps(absRoot),
 	}
-	if module := discoverModule(absRoot); module != "" {
-		project.Name = moduleName(module)
-	}
-
+	project.discoverModule()
 	return project.WithDiscoveredDefaults(), nil
 }
 
-// discoverModule reads go.mod directly so Atlas can stay lightweight.
-func discoverModule(root string) string {
-	file, err := os.Open(filepath.Join(root, "go.mod"))
+// discoverModule keeps CLI, scaffold and dependency versions distinct without invoking the Go toolchain.
+func (p *Project) discoverModule() {
+	data, err := os.ReadFile(filepath.Join(p.Root, "go.mod"))
 	if err != nil {
-		return ""
+		return
 	}
-	defer file.Close()
-
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		matches := moduleLinePattern.FindStringSubmatch(scanner.Text())
-		if len(matches) == 2 {
-			return strings.TrimSpace(matches[1])
+	file, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
+		return
+	}
+	if file.Module != nil {
+		p.Name = moduleName(file.Module.Mod.Path)
+	}
+	if file.Go != nil {
+		p.GoVersion = file.Go.Version
+	}
+	p.Requirements = map[string]string{}
+	for _, req := range file.Require {
+		path := req.Mod.Path
+		if path == "goforj.dev" {
+			p.GoForjVersion = requiredVersion(file, req)
+		} else if strings.HasPrefix(path, "goforj.dev/") || strings.HasPrefix(path, "github.com/goforj/") {
+			p.Requirements[path] = requiredVersion(file, req)
 		}
 	}
-	return ""
 }
 
-// discoverGoVersion reads the module's Go version without shelling out to `go`.
-func discoverGoVersion(root string) string {
-	file, err := os.Open(filepath.Join(root, "go.mod"))
-	if err != nil {
-		return ""
-	}
-	defer file.Close()
-
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "go ") {
-			return strings.TrimSpace(strings.TrimPrefix(line, "go "))
+// requiredVersion deliberately leaves local and forked libraries unverified.
+func requiredVersion(file *modfile.File, req *modfile.Require) string {
+	for _, replacement := range file.Replace {
+		if replacement.Old.Path == req.Mod.Path && (replacement.Old.Version == "" || replacement.Old.Version == req.Mod.Version) {
+			if req.Mod.Path != "goforj.dev" && replacement.New.Path != req.Mod.Path {
+				return ""
+			}
+			return replacement.New.Version
 		}
 	}
-	return ""
+	return req.Mod.Version
 }
 
 // discoverComponents reads the current simple component shapes from `.goforj.yml`.

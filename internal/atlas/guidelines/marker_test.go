@@ -51,3 +51,51 @@ func TestUpdateMarkerBlockOwnership(t *testing.T) {
 		t.Fatalf("CRLF update: %q, %v", got, err)
 	}
 }
+
+// TestDiscoveryBlockOwnership keeps Project markers and user edits intact around duplicate rules.
+func TestDiscoveryBlockOwnership(t *testing.T) {
+	rule, present, err := DiscoveryBlock("", false)
+	if err != nil || present || rule == "" {
+		t.Fatalf("new rule: present=%t err=%v", present, err)
+	}
+	prefix := Block("Project instructions") + "\n\n"
+	suffix := "\nUser instructions without a final newline"
+	existing := prefix + rule + rule + suffix
+	for _, remove := range []bool{false, true} {
+		got, found, err := DiscoveryBlock(existing, remove)
+		want := prefix + rule + suffix
+		if remove {
+			want = prefix + suffix
+		}
+		if err != nil || !found || got != want {
+			t.Fatalf("remove=%t found=%t err=%v result=%q", remove, found, err, got)
+		}
+	}
+}
+
+// TestDiscoveryFrontMatter ensures file metadata still precedes the managed section.
+func TestDiscoveryFrontMatter(t *testing.T) {
+	const header = "---\r\napplyTo: '*'\r\n---\r\n"
+	got, _, err := DiscoveryBlock(header+"Body", false)
+	if err != nil || !strings.HasPrefix(got, header+"<!-- goforj-atlas-discovery:start -->\r\n") {
+		t.Fatalf("metadata changed: %q %v", got, err)
+	}
+	if original, _, err := DiscoveryBlock(got, true); err != nil || original != header+"Body" {
+		t.Fatalf("remove: %q %v", original, err)
+	}
+	if _, _, err := DiscoveryBlock("---\nunfinished", false); err == nil {
+		t.Fatal("accepted unfinished metadata")
+	}
+}
+
+// TestDiscoveryAnchorSpacing prevents trailing whitespace from hiding an installed section.
+func TestDiscoveryAnchorSpacing(t *testing.T) {
+	rule, _, err := DiscoveryBlock("", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spaced := strings.ReplaceAll(rule, "-->\n", "-->  \n")
+	if got, found, err := DiscoveryBlock(spaced+rule, false); err != nil || !found || got != rule {
+		t.Fatalf("duplicate section: %q %v", got, err)
+	}
+}

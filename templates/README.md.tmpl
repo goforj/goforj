@@ -9,6 +9,11 @@
 {{ .ProjectName }} is built with [GoForj](https://goforj.dev), the composable stack for building applications in Go.
 
 ## Getting Started
+
+If you use Codex, start it in the Project root or run `codex -C /path/to/project`. If your session started outside the Project, ask it to read the Project's `AGENTS.md` and relevant `.agents/skills/*/SKILL.md` files when present. These files work without MCP.
+
+If the Project includes `.goforj/atlas.json` and you want to use Atlas tools, run `forj atlas:doctor`. The Project ignores the local Codex MCP launcher. Run `forj atlas:update` to restore missing files for the configured agents, then start a new session.
+
 {{- if or .Dev.Apps .Dev.Watches }}
 
 Start the local development environment from the project root:

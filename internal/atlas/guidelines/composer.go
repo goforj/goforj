@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/atlas/skills"
 )
 
 // Compose builds the short generated guideline block for local agents.
@@ -16,11 +17,19 @@ func Compose(p project.Project) string {
 	out.WriteString("Use local Project evidence and GoForj's supported workflows before inventing framework conventions.\n\n")
 	out.WriteString("## Project Shape\n\n")
 	fmt.Fprintf(&out, "- project: `%s`\n", p.Name)
-	fmt.Fprintf(&out, "- GoForj version: `%s`\n", fallback(p.GoForjVersion, "unknown"))
+	fmt.Fprintf(&out, "- GoForj CLI at guidance generation: `%s`. Check `forj --version` on this machine.\n", fallback(p.CLIVersion, "unknown"))
+	fmt.Fprintf(&out, "- GoForj module: `%s`. Check `go.mod` and replacements for the APIs this Project uses. `render.goforj_version` records scaffold compatibility.\n", fallback(p.GoForjVersion, "unconfirmed"))
+	out.WriteString("- Run commands at the Project root. The global launcher selects the framework version in go.mod for App commands. When using goforj-router, pass the absolute Project root to project-tools and project-call. Prefer the target version's command help and tool schemas if guidance differs.\n")
 	out.WriteString("- default app composition lives in `app/`\n")
 	out.WriteString("- default app binary entrypoint lives in `cmd/app/main.go`\n")
 	out.WriteString("- named apps use `app/<name>/` and `cmd/<name>/main.go`\n")
 	out.WriteString("- shared implementation and domain code live in `internal/`\n\n")
+
+	out.WriteString("## Writing Go\n\n")
+	out.WriteString("Follow the Project's conventions and the [Google Go Style Guide](.goforj/go-style/guide.md). Read the relevant sections before writing or reviewing Go. Use the Project's conventions when they differ.\n\n")
+	out.WriteString("- Run gofmt. Choose clear names, handle errors explicitly and keep the main path easy to follow. Avoid wrapping a condition where it looks like part of the body. See [indentation confusion](.goforj/go-style/decisions.md#indentation-confusion).\n")
+	out.WriteString("- " + skills.GoDocComments + " See [Commentary](.goforj/go-style/decisions.md#commentary) and [Documentation](.goforj/go-style/best-practices.md#documentation).\n")
+	out.WriteString("- Consult [Style Decisions](.goforj/go-style/decisions.md) for naming, interfaces, errors and formatting. Use [Best Practices](.goforj/go-style/best-practices.md) for examples, including testing and error handling.\n\n")
 
 	out.WriteString("## Framework Workflow\n\n")
 	out.WriteString("- Inspect `.goforj.yml`, the owning App, nearby packages, and `forj` command help before changing framework structure.\n")
@@ -30,6 +39,18 @@ func Compose(p project.Project) string {
 	out.WriteString("- When an existing cohesive package owns the behavior, use a grouped generator name so the artifact lands with its owner, for example `forj make:job invoices:receipt`; do not create category packages such as `internal/jobs` around it.\n")
 	out.WriteString("- After generation, inspect the generated file and every registration or Wire file changed by the command before adding behavior. Never edit `wire_gen.go`; regenerate Wire through GoForj.\n")
 	out.WriteString("- If an artifact intentionally should not be registered, inspect generator help and local conventions first, then use a manual implementation only when that ownership choice is clear.\n\n")
+
+	out.WriteString("## Build a feature\n\n")
+	out.WriteString("Follow the relevant steps for the components enabled in this App, even when Atlas MCP is unavailable. Read the installed skills for each part of the feature, including `goforj-migrations`, `goforj-add-data-resource`, `goforj-app-registration` and `goforj-add-app-command` when relevant.\n\n")
+	out.WriteString("1. For a new table, run `forj make:migration create_posts`. In the generated Go migration, use the schema DSL in both directions. For example, use `s.CreateTable(\"posts\", schema.ID(\"id\"), schema.Text(\"title\"))` in Up and `s.DropTable(\"posts\")` in Down. Use `s.AddColumn`, `s.Index` and their inverses for changes. Reserve `s.SQL` for operations the DSL cannot express.\n")
+	out.WriteString("2. Confirm the target App and development connection. Preview with `forj migrate --dry-run`, then apply with `forj migrate`. Scope both commands in multi-App Projects because unqualified migrate covers all streams. For an existing table, start by inspecting its schema.\n")
+	out.WriteString("3. Run `forj make:model posts --package posts` against the applied table. Keep the generated model, repository and Wire registration. Add custom queries in `internal/posts/queries.go` using `r.Builder(ctx)`.\n")
+	out.WriteString("4. Pass dependencies through constructors. For example, `NewService(repo *PostRepo)` receives the repository and `NewAddCmd(service *Service)` and `NewController(service *Service)` share the service. Register `posts.NewService` in `appSet` in the owning App's `wire/inject_services_app.go`. Never construct these dependencies in Run or a handler.\n")
+	out.WriteString("5. For a CLI entry point, run `forj make:command posts:add`. In `Define(cmd *command.Command)`, set `cmd.Name(\"posts:add\")` and bind fields with `cmd.Arg(&c.Title)` or `cmd.Flag(&c.DryRun)`. In `Run(ctx context.Context) error`, pass ctx to the service and report the result. Check `commands.go` and `wire/inject_cmd_app.go`.\n")
+	out.WriteString("6. For HTTP, run `forj make:controller posts`. Bind and validate input, pass `ctx.Context()` to the same service and return the response. Check `routes.go` and `wire/inject_http_controllers_app.go`.\n")
+	out.WriteString("7. Run `forj build` to regenerate Wire. For a command, check `forj posts:add --help` and run it with test data. For HTTP, check `forj route:list` and exercise the route. Use `forj run <command>` if a native CLI command shadows the App command.\n\n")
+
+	writeLibraryGuide(&out, p)
 
 	out.WriteString("## Ownership\n\n")
 	out.WriteString("- Keep `app/` focused on App composition and transport registration. Put shared implementation and domain behavior in focused packages under `internal/`.\n")

@@ -419,6 +419,7 @@ type majorSurfaceVerifierCase struct {
 	mutant               string
 	additional           []evaluationMutation
 	behavior             *evaluationBehaviorMutation
+	extraMutants         []evaluationBehaviorMutation
 	alternates           []evaluationFileMutation
 	reindexAlternate     bool
 	alternateRenames     []evaluationPathRename
@@ -454,6 +455,19 @@ type evaluationFileMutation struct {
 type evaluationPathRename struct {
 	from string
 	to   string
+}
+
+// TestBuildPostsAppVerifierCalibration checks the DSL and the observable command-to-HTTP result.
+func TestBuildPostsAppVerifierCalibration(t *testing.T) {
+	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
+		evaluation: "build-posts-app", scenario: "posts-app",
+		path: "migrations/app/default/*_create_posts.go",
+		old:  `s.DropTable("posts")`, mutant: `s.SQL("DROP TABLE posts")`, wantFailed: "posts-schema", wantCompile: true,
+		extraMutants: []evaluationBehaviorMutation{{
+			path: "internal/posts/add_cmd.go", old: "c.service.Add(ctx, c.Title)", mutant: "NewService(c.service.repo).Add(ctx, c.Title)", wantFailed: "posts-injection", wantCompile: true,
+		}},
+		behavior: &evaluationBehaviorMutation{path: "internal/posts/add_cmd.go", old: "c.service.Add(ctx, c.Title)", mutant: `c.service.Add(ctx, "fixed")`, wantFailed: "posts-publishing", wantCompile: true},
+	})
 }
 
 // TestAddAppCommandVerifierCalibration proves the App command contract accepts its golden Project and rejects lost cancellation.
@@ -1137,11 +1151,16 @@ func testMajorSurfaceVerifierCalibration(t *testing.T, test majorSurfaceVerifier
 	if !evaluationCheckFailed(mutantResult.Checks, test.wantFailed) {
 		t.Fatalf("mutant checks = %#v, want %q to fail", mutantResult.Checks, test.wantFailed)
 	}
-	if test.behavior != nil {
+	if test.behavior != nil || len(test.extraMutants) > 0 {
 		if err := os.WriteFile(path, body, 0o644); err != nil {
 			t.Fatalf("restore structural mutant target: %v", err)
 		}
-		verifyEvaluationBehaviorMutant(t, resolved.Verifier, prepared.Result().ProjectRoot, projectRoot, *test.behavior, environment)
+		for _, mutation := range test.extraMutants {
+			verifyEvaluationBehaviorMutant(t, resolved.Verifier, prepared.Result().ProjectRoot, projectRoot, mutation, environment)
+		}
+		if test.behavior != nil {
+			verifyEvaluationBehaviorMutant(t, resolved.Verifier, prepared.Result().ProjectRoot, projectRoot, *test.behavior, environment)
+		}
 	}
 	return result
 }
@@ -1267,6 +1286,11 @@ func verifyEvaluationBehaviorMutant(t *testing.T, verifier eval.Verifier, baseli
 	if strings.Count(string(body), mutation.old) != 1 {
 		t.Fatalf("behavior mutant target %q count = %d", mutation.old, strings.Count(string(body), mutation.old))
 	}
+	defer func() {
+		if err := os.WriteFile(path, body, 0644); err != nil {
+			t.Errorf("restore mutant: %v", err)
+		}
+	}()
 	mutant := strings.Replace(string(body), mutation.old, mutation.mutant, 1)
 	if err := os.WriteFile(path, []byte(mutant), 0o644); err != nil {
 		t.Fatalf("write behavior mutant: %v", err)

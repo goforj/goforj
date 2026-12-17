@@ -11,16 +11,21 @@ import (
 
 // DoctorCmd reports local Atlas install health.
 type DoctorCmd struct {
-	probe func(context.Context, string) mcpProbeResult
+	Global bool
+	probe  func(context.Context, string) mcpProbeResult
 }
 
 // Define declares the command metadata for DoctorCmd.
 func (c *DoctorCmd) Define(cmd *command.Command) {
+	cmd.Flag(&c.Global).Help("Check user-wide agent discovery and MCP registration")
 	cmd.Name("atlas:doctor").Summary("Report Atlas install health")
 }
 
 // Run executes the Atlas install status check.
 func (c *DoctorCmd) Run() error {
+	if c.Global {
+		return runDiscovery(discoveryCheck, false, nil, true, false, true)
+	}
 	ctx := context.Background()
 	status, err := Status(ctx, StatusOptions{
 		Root:    ".",
@@ -31,6 +36,9 @@ func (c *DoctorCmd) Run() error {
 	}
 	fmt.Fprintf(os.Stdout, "Atlas installed: %t\n", status.Installed)
 	fmt.Fprintf(os.Stdout, "Project: %s\n", status.Project)
+	if status.CLIVersion != "" {
+		fmt.Fprintf(os.Stdout, "GoForj CLI: %s\n", status.CLIVersion)
+	}
 	if status.GoForjVersion != "" {
 		fmt.Fprintf(os.Stdout, "GoForj: %s\n", status.GoForjVersion)
 	}

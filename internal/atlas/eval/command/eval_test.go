@@ -1315,7 +1315,7 @@ func TestMaterializeEvaluationGuidanceUsesProductionDurablePath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("materializeEvaluationGuidance(atlas): %v", err)
 	}
-	for _, path := range []string{"AGENTS.md", filepath.Join(".agents", "skills", "goforj-app-architecture", "SKILL.md"), filepath.Join(".codex", "config.toml")} {
+	for _, path := range []string{"AGENTS.md", filepath.Join(".goforj", "go-style", "best-practices.md"), filepath.Join(".agents", "skills", "goforj-app-architecture", "SKILL.md"), filepath.Join(".codex", "config.toml")} {
 		if len(atlasGuidance.Files[path]) == 0 {
 			t.Fatalf("atlas guidance missing %q: %#v", path, atlasGuidance.Files)
 		}

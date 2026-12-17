@@ -7,7 +7,6 @@ import (
 
 	atlasproject "goforj.dev/internal/atlas/project"
 	"goforj.dev/project"
-	"goforj.dev/version"
 	"gopkg.in/yaml.v3"
 )
 
@@ -17,14 +16,12 @@ func Project(root string) atlasproject.Project {
 	if err != nil {
 		discovered = atlasproject.Project{Root: root, Name: "goforj-project"}
 	}
-	discovered.GoForjVersion = version.String()
 
 	cfg, err := loadProjectConfig(root)
 	if err != nil {
 		return discovered.WithDiscoveredDefaults()
 	}
 	discovered.Name = firstNonEmpty(cfg.ProjectName, discovered.Name)
-	discovered.GoForjVersion = firstNonEmpty(cfg.Render.GoForjVersion, discovered.GoForjVersion)
 	discovered.Components = componentNames(project.ProjectComponents(cfg))
 	discovered.FrontendKit = string(cfg.Render.StarterKit)
 	discovered.DatabaseDriver = cfg.Render.Components.DatabaseDriver()

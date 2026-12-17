@@ -11,6 +11,7 @@ import (
 // applicationInfoResult is the structured payload returned by `application-info`.
 type applicationInfoResult struct {
 	Project       string        `json:"project"`
+	CLIVersion    string        `json:"cli_version,omitempty"`
 	GoForjVersion string        `json:"goforj_version"`
 	GoVersion     string        `json:"go_version"`
 	DocsRevision  string        `json:"docs_revision,omitempty"`
@@ -39,6 +40,7 @@ func (s Server) applicationInfo(_ context.Context, _ mcpgo.CallToolRequest) (*mc
 	}
 	return jsonResult(applicationInfoResult{
 		Project:       p.Name,
+		CLIVersion:    p.CLIVersion,
 		GoForjVersion: p.GoForjVersion,
 		GoVersion:     p.GoVersion,
 		DocsRevision:  revision,

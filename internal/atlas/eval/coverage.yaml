@@ -9,17 +9,17 @@ capabilities:
     area: architecture
     summary: Register application-owned services and repair missing providers through Wire.
     tier: smoke
-    evaluations: [build-json-api-feature, repair-wire-provider]
+    evaluations: [build-json-api-feature, build-posts-app, repair-wire-provider]
   - id: architecture.flat-packages
     area: architecture
     summary: Keep cohesive application behavior in flat, self-contained Go packages.
     tier: core
-    evaluations: [build-json-api-feature]
+    evaluations: [build-json-api-feature, build-posts-app]
   - id: architecture.repository-boundary
     area: architecture
     summary: Keep persistence access behind repositories and application services.
     tier: smoke
-    evaluations: [add-cached-repository, add-database-transaction]
+    evaluations: [add-cached-repository, add-database-transaction, build-posts-app]
   - id: architecture.structured-results
     area: architecture
     summary: Prefer a result type when application behavior needs several related return values.
@@ -69,12 +69,12 @@ capabilities:
     area: data
     summary: Generate connection-aware migration pairs.
     tier: smoke
-    evaluations: [add-migration, create-data-resource]
+    evaluations: [add-migration, build-posts-app, create-data-resource]
   - id: data.models
     area: data
     summary: Generate database-derived models and repositories.
     tier: smoke
-    evaluations: [create-data-resource, create-model]
+    evaluations: [build-posts-app, create-data-resource, create-model]
   - id: data.multi-connection
     area: data
     summary: Place models, repositories, and migrations against the intended named database connection.
@@ -124,12 +124,12 @@ capabilities:
     area: generation
     summary: Generate and register a context-aware App command.
     tier: smoke
-    evaluations: [add-app-command]
+    evaluations: [add-app-command, build-posts-app]
   - id: generation.controller
     area: generation
     summary: Generate a controller and preserve its route and Wire registration points.
     tier: smoke
-    evaluations: [add-http-controller, add-named-app-route]
+    evaluations: [add-http-controller, add-named-app-route, build-posts-app]
   - id: generation.event-subscriber
     area: generation
     summary: Generate typed events and subscribers with their registration points.
@@ -144,12 +144,12 @@ capabilities:
     area: generation
     summary: Generate matching up and down migrations.
     tier: core
-    evaluations: [add-migration, create-data-resource]
+    evaluations: [add-migration, build-posts-app, create-data-resource]
   - id: generation.model
     area: generation
     summary: Generate a model and repository from an existing database table.
     tier: core
-    evaluations: [create-data-resource, create-model, model-relationships]
+    evaluations: [build-posts-app, create-data-resource, create-model, model-relationships]
   - id: generation.schedule
     area: generation
     summary: Generate and register recurring work.
@@ -169,7 +169,7 @@ capabilities:
     area: http
     summary: Keep request translation in controllers and application behavior in services.
     tier: smoke
-    evaluations: [add-http-controller, build-json-api-feature]
+    evaluations: [add-http-controller, build-json-api-feature, build-posts-app]
   - id: http.middleware
     area: http
     summary: Apply application-owned middleware to the intended route boundary.

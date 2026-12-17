@@ -2,6 +2,7 @@ package workflows
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -551,4 +552,43 @@ func contains(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// TestPublishingPlan connects a product request to the database, command and HTTP workflows.
+func TestPublishingPlan(t *testing.T) {
+	result, ok := Plan(fixtureContext(), PlanRequest{Task: "Build a publishing app. An editor runs forj posts:add to save a title in SQLite. Readers call GET /api/v1/posts."})
+	if !ok || !slices.Equal(result.WorkflowIDs, []string{"goforj-add-data-resource", "goforj-add-http-route", "goforj-add-app-command"}) {
+		t.Fatalf("workflows: %v", result.WorkflowIDs)
+	}
+	var steps []string
+	for _, step := range result.Steps {
+		steps = append(steps, step.Action)
+	}
+	last := -1
+	for _, want := range []string{"make:migration", "s.CreateTable", "migrate --dry-run", "forj migrate", "make:model", "make:command", "cmd.Arg", "inject_services_app.go", "forj build"} {
+		index := slices.IndexFunc(steps[last+1:], func(s string) bool { return strings.Contains(s, want) })
+		if index < 0 {
+			t.Fatalf("missing or misplaced %q in %v", want, steps)
+		}
+		last += index + 1
+	}
+}
+
+// TestReleaseVersionPrefixes avoids reporting a mismatch when docs omit the Go tag prefix.
+func TestReleaseVersionPrefixes(t *testing.T) {
+	p := fixtureContext().Project
+	p.GoForjVersion = "v0.55.1"
+	result := VersionAlignment(p, "0.55.1", atlasdocs.Manifest{Version: "0.55.1", Ref: "v0.55.1"})
+	if !result.Aligned {
+		t.Fatalf("equivalent releases: %v", result.Warnings)
+	}
+}
+
+// TestCommandTaskCues distinguishes a requested App invocation from a generator or client.
+func TestCommandTaskCues(t *testing.T) {
+	for task, want := range map[string]bool{"build a cli": true, "use the client": false, "forj posts:add": true, "forj make:model posts": false, "forj ": false, "forj build": false, "forj build then forj posts:add": true, "forj route:list": false, "forj atlas:doctor": false, "forj build:": false, "forj :missing": false} {
+		if got := appCommandTask(task); got != want {
+			t.Errorf("%q: got %t, want %t", task, got, want)
+		}
+	}
 }

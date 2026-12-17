@@ -209,10 +209,11 @@ func writeSkillTestFile(t *testing.T, path string, content string) {
 // TestSkillPreviewMatchesInstalledFiles checks the preview and native copies of built-in and Project-owned skills.
 func TestSkillPreviewMatchesInstalledFiles(t *testing.T) {
 	paths := map[agents.Agent]string{
-		agents.Codex:   ".agents/skills/%s/SKILL.md",
-		agents.Claude:  ".claude/skills/%s/SKILL.md",
-		agents.Copilot: ".github/instructions/%s.instructions.md",
-		agents.Gemini:  ".gemini/skills/%s/SKILL.md",
+		agents.Codex:    ".agents/skills/%s/SKILL.md",
+		agents.OpenCode: ".agents/skills/%s/SKILL.md",
+		agents.Claude:   ".claude/skills/%s/SKILL.md",
+		agents.Copilot:  ".github/instructions/%s.instructions.md",
+		agents.Gemini:   ".gemini/skills/%s/SKILL.md",
 	}
 	for _, agent := range agents.Builtins() {
 		t.Run(agent.Name(), func(t *testing.T) {

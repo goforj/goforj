@@ -12,16 +12,7 @@ func appResourceRuntimeContract(id, packageName, testSource, commandSource strin
 }
 
 // appResourceRuntimeHelpers keeps supervisor mutations limited to an existing generated command in the isolated clone.
-const appResourceRuntimeHelpers = `
-// atlasAppRoot locates the generated Project from the supervised resource package.
-func atlasAppRoot(t *testing.T) string {
-    t.Helper()
-    root, err := filepath.Abs(filepath.Join("..", ".."))
-    if err != nil { t.Fatal(err) }
-    if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil { t.Fatalf("generated Project root: %v", err) }
-    return root
-}
-
+const appResourceRuntimeHelpers = appToolHelpers + `
 // atlasBuildResourceApp makes the real App consume the resource through its existing command registration.
 func atlasBuildResourceApp(t *testing.T, root string, env []string) {
     t.Helper()
@@ -36,6 +27,19 @@ func atlasRunResourceApp(t *testing.T, root string, env []string) (string, error
     t.Helper()
     output, err := atlasRunResourceTool(t, root, env, "go", "run", "./cmd/app", "hello:world")
     return strings.TrimSpace(output), err
+}
+
+`
+
+// appToolHelpers lets runtime probes invoke the supervisor's toolchain with bounded output.
+const appToolHelpers = `
+// atlasAppRoot locates the generated Project from the supervised resource package.
+func atlasAppRoot(t *testing.T) string {
+    t.Helper()
+    root, err := filepath.Abs(filepath.Join("..", ".."))
+    if err != nil { t.Fatal(err) }
+    if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil { t.Fatalf("generated Project root: %v", err) }
+    return root
 }
 
 // atlasResourceOutput bounds shared stdout and stderr before retaining subprocess output.
