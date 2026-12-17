@@ -29,6 +29,7 @@ type Options struct {
 
 // Result describes the files and agents touched during install.
 type Result struct {
+	MCP    bool
 	Agents []string
 	Files  []string
 }
@@ -103,7 +104,7 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 	if err != nil {
 		return Result{}, err
 	}
-	result := Result{}
+	result := Result{MCP: features.MCP}
 	for _, agent := range selected {
 		result.Agents = append(result.Agents, agent.Name())
 	}

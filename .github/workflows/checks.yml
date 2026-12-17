@@ -190,6 +190,7 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP:$PATH"
           export TEMPL_TEST_PROJECT="$(mktemp -d /tmp/templ-blog-XXXXXX)"
+          export GOFORJ_TOOLCHAIN=local
           npm ci --prefix lighthouseui/frontend --prefer-offline --no-audit
           forj new --no-interaction --name Blog --module example.com/blog --path "$TEMPL_TEST_PROJECT" --components web_ui --starter-kit templ_htmx --atlas skip
           # Exercise the same framework revision as the generated parser and makers.

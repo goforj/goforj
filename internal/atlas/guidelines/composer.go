@@ -19,6 +19,7 @@ func Compose(p project.Project) string {
 	fmt.Fprintf(&out, "- project: `%s`\n", p.Name)
 	fmt.Fprintf(&out, "- GoForj CLI at guidance generation: `%s`. Check `forj --version` on this machine.\n", fallback(p.CLIVersion, "unknown"))
 	fmt.Fprintf(&out, "- GoForj module: `%s`. Check `go.mod` and replacements for the APIs this Project uses. `render.goforj_version` records scaffold compatibility.\n", fallback(p.GoForjVersion, "unconfirmed"))
+	out.WriteString("- Run commands at the Project root. The global launcher selects the framework version in go.mod for App commands. When using goforj-router, pass the absolute Project root to project-tools and project-call. Prefer the target version's command help and tool schemas if guidance differs.\n")
 	out.WriteString("- default app composition lives in `app/`\n")
 	out.WriteString("- default app binary entrypoint lives in `cmd/app/main.go`\n")
 	out.WriteString("- named apps use `app/<name>/` and `cmd/<name>/main.go`\n")

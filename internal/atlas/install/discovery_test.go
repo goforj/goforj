@@ -141,7 +141,7 @@ func TestProjectDiscoveryDefaults(t *testing.T) {
 	t.Setenv("CODEX_HOME", home)
 	path := filepath.Join(home, "AGENTS.md")
 	writeFile(t, ".goforj.yml", "project_name: demo\nmodule_name: example.com/demo\nrender:\n  components:\n    cli: true\n")
-	InstallDiscovery(nil, false)
+	InstallDiscovery(nil, false, false)
 	for _, run := range []func() error{
 		(&InstallCmd{Agent: []string{"codex"}, NoGlobal: true}).Run,
 		(&UpdateCmd{NoGlobal: true}).Run,

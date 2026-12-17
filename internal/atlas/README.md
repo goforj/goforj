@@ -13,8 +13,8 @@ practices. It shows agents how to put business behavior in domain packages
 under `internal/<domain>` and register and wire changes in the App that owns
 them.
 
-Atlas installs reusable skills or agent-native instructions and configures one
-project-level MCP server. Agents can look up version-aware docs, inspect the
+Atlas installs reusable skills or agent-native instructions and configures a
+Project MCP server and a user-wide router. Agents can look up version-aware docs, inspect the
 project's App and resource boundaries, and use read-only diagnostics to check
 runtime behavior.
 
@@ -38,7 +38,7 @@ Atlas gives local agents a framework-aware view of a GoForj project:
 
 - concise project guidance for Codex, Claude Code, GitHub Copilot, Gemini CLI, and OpenCode
 - synchronized skills and agent-native instruction files
-- one project-level MCP server
+- a Project MCP server and a user-wide router for sessions started elsewhere
 - app-aware project layout, route, schedule, and command inspection
 - version-aware docs search and section reads
 - safe database, log, browser, URL, and metrics inspection hooks
@@ -111,7 +111,7 @@ generated skill files when an agent or surface is deselected.
 
 If you start an agent in `~/code/b` and ask it to edit `~/code/a`, it can miss the instructions in `a`. Atlas adds a rule that asks the agent to find the target's `.goforj.yml`, read its instructions and relevant skills before editing, and run framework commands from that Project root. The rule asks the agent to use Atlas MCP only when it serves the target Project.
 
-`forj new`, `forj atlas:install` and `forj atlas:update` maintain this rule for each selected agent. Use `--no-global` to leave user instructions unchanged.
+`forj new`, `forj atlas:install` and `forj atlas:update` maintain this rule for each selected agent. With MCP enabled, these commands also register `goforj-router` in the selected agent's user profile. Use `--no-global` to leave user files unchanged. Existing registrations stay active until you remove them.
 
 | Agent | Default user file | Custom location |
 | --- | --- | --- |
@@ -125,7 +125,7 @@ If OpenCode has no global `AGENTS.md`, it can [fall back to Claude instructions]
 
 Keep personal instructions outside the `<!-- goforj-atlas-discovery:start -->` and `<!-- goforj-atlas-discovery:end -->` lines. Atlas replaces the text between them and consolidates duplicate sections. If a marker is missing or nested, Atlas leaves that file alone and reports the problem. A nonempty Codex `AGENTS.override.md` also blocks installation for Codex.
 
-To manage discovery from any directory, preview the files for all agents or install for specific agents.
+To manage only the user profile from any directory, preview the files for all agents or install for specific agents.
 
 ```sh
 forj atlas:install --global --all-agents --dry-run
@@ -133,7 +133,35 @@ forj atlas:install --global --agent codex --agent claude
 forj atlas:doctor --global
 ```
 
-Look for `current` beside each selected agent, then start a new session. Without an explicit selection, `forj atlas:install --global` uses detected agents and defaults to Codex if none are detected. `forj atlas:update --global` refreshes existing sections. `forj atlas:install --global --remove` removes them. Use `--no-global` on subsequent Project setup and update commands to keep them absent.
+Look for `current` beside each selected agent, then start a new session. Without an explicit selection, `forj atlas:install --global` uses detected agents and defaults to Codex if none are detected. `forj atlas:update --global` refreshes existing sections. `forj atlas:install --global --remove` removes managed discovery sections and router entries. Use `--no-global` on subsequent Project setup and update commands to keep them absent.
+
+### Use the global router
+
+Start a new agent session. In a trusted Project, use its `goforj-atlas` server. From another directory, the agent can call `project-tools` with the absolute `project_root` of the target Project. The result identifies the selected version and available read-only tools. For example, to inspect a Project at `/work/blog`, call `project-call` with this input.
+
+```json
+{"project_root":"/work/blog","tool":"application-info","arguments":{}}
+```
+
+The router checks the Project on every call and starts a separate `forj atlas:mcp` process for each Project. It replaces that process when the framework version changes. The agent can switch Projects in the same session. A Project that disables MCP in `.goforj/atlas.json` also disables routed calls.
+
+Run `forj atlas:doctor --global` to check the user files. The router starts as `forj atlas:mcp --router` and requires `forj` on the agent's PATH. Atlas preserves customized entries named `goforj-router`. If you already have a global `opencode.jsonc`, add the local server there manually.
+
+| Client | Default router configuration |
+| --- | --- |
+| Codex | `~/.codex/config.toml` |
+| Claude Code | `~/.claude.json` |
+| OpenCode | `~/.config/opencode/opencode.json` |
+| Gemini CLI | `~/.gemini/settings.json` |
+| Copilot CLI | `~/.copilot/mcp-config.json` |
+
+### How GoForj chooses a version
+
+Run commands from the Project root. App commands, generators and Atlas MCP use the `goforj.dev` requirement in `go.mod`, including a versioned replacement of that same module. The launcher reuses a matching executable or runs `go install` into a private directory under the user cache. The first call for a version needs Go and access to any missing modules. Later calls can use the cached executable offline.
+
+`forj --version` reports the installed launcher. Use that launcher for `forj new`, `forj render` and global setup. Run `forj atlas:update` after changing the framework version. If the target predates routing or cannot be installed, setup reports the fallback and uses the installed guidance with the Project's dependency information. App commands report unavailable versions. Local instructions and skills remain available.
+
+For a local checkout or a fork, use a trusted build explicitly, for example `GOFORJ_TOOLCHAIN=local forj build`. GoForj never selects a binary from a Project's replacement directory.
 
 Edit [discovery.md](guidelines/discovery.md) to change the shared rule. Keep the marker names stable so older installations update in place.
 
@@ -160,7 +188,7 @@ Atlas evaluates how coding agents work in generated Projects. Run `forj atlas:ev
 
 ## Development
 
-Atlas ships in the GoForj root module and uses the installed `forj` version. From the GoForj repository root, run the package, CLI, and scenario preparation tests together:
+Atlas ships in the GoForj root module. The evaluation harness uses the exact build under test. From the GoForj repository root, run the package, CLI, and scenario preparation tests together:
 
 ```sh
 go test ./internal/atlas/...

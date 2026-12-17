@@ -1680,7 +1680,7 @@ func TestAtlasDiscoveryPreview(t *testing.T) {
 	} {
 		m.atlasRecommendations = []string{tc.agent}
 		m.noGlobal = tc.skip
-		if got := m.renderAtlasInstallSummary(); strings.Contains(got, "user-wide agent discovery") != tc.want {
+		if got := m.renderAtlasInstallSummary(); strings.Contains(got, "user-wide agent discovery") != tc.want || strings.Contains(got, "user-wide MCP router") != tc.want {
 			t.Errorf("preview for %s with no-global=%t: %s", tc.agent, tc.skip, got)
 		}
 	}

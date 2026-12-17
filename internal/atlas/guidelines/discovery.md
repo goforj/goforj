@@ -11,5 +11,7 @@ matching directory as the Project root.
 - Check `.goforj.yml` and `go.mod`. Follow the Project's conventions for generators,
   schema definitions, commands and dependency injection.
 - Run framework commands from the Project root.
-- Use Atlas MCP only when it serves this Project. Otherwise use local guidance,
-  source and command help.
+- Use Atlas MCP only when it serves this Project. If the session started elsewhere,
+  use the goforj-router project-tools and project-call tools with the absolute
+  target directory as project_root on each call. Check the resolved version.
+  If Atlas is unavailable, use local guidance, source and command help.

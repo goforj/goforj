@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -1946,6 +1947,9 @@ func (m model) renderAtlasInstallSummary() string {
 	}
 	if !m.noGlobal {
 		surfaces = append(surfaces, "user-wide agent discovery")
+		if slices.Contains(surfaces, "MCP") {
+			surfaces = append(surfaces, "user-wide MCP router")
+		}
 	}
 	return labelKeyStyle.Render("Will install") + " " + labelSepStyle.Render("»") + " " + normalStyle.Render(strings.Join(names, ", ")+" · "+strings.Join(surfaces, ", "))
 }
@@ -2611,7 +2615,7 @@ func (c *NewProjectCmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.HelpFormat).Default("framework").Help("Generated CLI help format")
 	cmd.Flag(&c.Atlas).Default("recommended").Help("Agent support preset: recommended, minimal, custom, skip")
 	cmd.Flag(&c.AtlasAgents).Default("@default").Help("Comma-separated agent keys for custom Atlas support")
-	cmd.Flag(&c.NoGlobal).Help("Skip automatic setup of user-wide agent discovery")
+	cmd.Flag(&c.NoGlobal).Help("Skip automatic setup of user-wide agent discovery and MCP registration")
 	cmd.Flag(&c.AtlasSurfaces).Default("@default").Help("Comma-separated integration keys for custom Atlas support")
 	cmd.Flag(&c.Demo).Help("Include the framework demo application")
 	cmd.Flag(&c.Example).Help("Reference app: gopher_eats")
@@ -2761,7 +2765,7 @@ func (c *NewProjectCmd) createProject(m model) error {
 		fmt.Println(c.renderer.creationSummary(m.atlasSummary()))
 	}
 	if m.atlasInstallEnabled() && !c.NoGlobal {
-		install.InstallDiscovery(m.selectedAtlasAgents(), false)
+		install.InstallDiscovery(m.selectedAtlasAgents(), false, m.selectedAtlasSurfaces().mcp)
 	}
 
 	return nil

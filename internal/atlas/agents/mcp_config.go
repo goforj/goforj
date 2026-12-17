@@ -23,6 +23,9 @@ type MCPServerConfig struct {
 
 // Args returns the stable command arguments for running Atlas through GoForj.
 func (c MCPServerConfig) Args() []string {
+	if c.Name == routerName {
+		return []string{"atlas:mcp", "--router"}
+	}
 	return []string{"atlas:mcp"}
 }
 
@@ -246,7 +249,10 @@ func updateTOMLServer(existing string, server MCPServerConfig, install bool) (st
 			}
 			// A closed inline table must be edited in place. Keep other settings and the trailing comment at their original positions.
 			if install {
-				entry := map[string]any{"command": server.Command, "args": server.Args(), "cwd": server.CWD}
+				entry := map[string]any{"command": server.Command, "args": server.Args()}
+				if server.CWD != "" {
+					entry["cwd"] = server.CWD
+				}
 				if server.Required {
 					entry["required"] = true
 				}
@@ -282,7 +288,11 @@ func updateTOMLServer(existing string, server MCPServerConfig, install bool) (st
 		}
 		return base, nil
 	}
-	block := "[mcp_servers." + server.Name + "]\ncommand = " + quoteTOML(server.Command) + "\nargs = [" + quoteTOML(server.Args()[0]) + "]\ncwd = " + quoteTOML(server.CWD) + "\n"
+	args, _ := json.Marshal(server.Args())
+	block := "[mcp_servers." + server.Name + "]\ncommand = " + quoteTOML(server.Command) + "\nargs = " + string(args) + "\n"
+	if server.CWD != "" {
+		block += "cwd = " + quoteTOML(server.CWD) + "\n"
+	}
 	if server.Required {
 		block += "required = true\n"
 	}

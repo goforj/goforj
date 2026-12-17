@@ -7,16 +7,20 @@ import (
 )
 
 // MCPCmd starts the Atlas MCP server over stdio.
-type MCPCmd struct{}
+type MCPCmd struct{ Router bool }
 
 // Define declares the command metadata for MCPCmd.
 func (c *MCPCmd) Define(cmd *command.Command) {
 	cmd.Name("atlas:mcp").Summary("Start the Atlas MCP server")
+	cmd.Flag(&c.Router).Help("Route Atlas calls to the CLI selected by each Project")
 	cmd.Hidden()
 }
 
 // Run starts Atlas MCP over stdio. Stdout must stay reserved for MCP JSON-RPC.
-func (*MCPCmd) Run() error {
+func (c *MCPCmd) Run() error {
+	if c.Router {
+		return mcp.ServeRouter()
+	}
 	return mcp.ServeStdio(mcp.Server{
 		Project:     Project("."),
 		Diagnostics: Diagnostics("."),

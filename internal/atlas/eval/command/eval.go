@@ -1781,6 +1781,7 @@ func evaluationEnvironmentWithTools(workRoot string, tools evaluationTools) ([]s
 		"GOTOOLCHAIN":             "local",
 		"GOROOT":                  tools.goRoot,
 		"GOWORK":                  "off",
+		"GOFORJ_TOOLCHAIN":        "local", // Use the sealed evaluation executable for every treatment.
 		"HOME":                    home,
 		"GOTMPDIR":                temporary,
 		"PATH":                    tools.dir,

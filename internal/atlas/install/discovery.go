@@ -22,17 +22,17 @@ const (
 )
 
 // InstallDiscovery keeps user configuration conflicts from failing a completed Project setup.
-func InstallDiscovery(selected []string, dry bool) {
+func InstallDiscovery(selected []string, dry, router bool) {
 	if len(selected) == 0 {
 		return
 	}
-	if err := runDiscovery(discoveryInstall, dry, selected, false, false); err != nil {
+	if err := runDiscovery(discoveryInstall, dry, selected, false, false, router); err != nil {
 		fmt.Fprintf(os.Stderr, "Warning: skipped user-wide discovery for affected agents: %v\n", err)
 	}
 }
 
 // runDiscovery validates the selection before touching any files and reports each client independently.
-func runDiscovery(action discoveryAction, dry bool, names []string, all, projectFlags bool) error {
+func runDiscovery(action discoveryAction, dry bool, names []string, all, projectFlags, router bool) error {
 	if projectFlags || (all && len(names) > 0) {
 		return fmt.Errorf("--global cannot combine Project settings, --no-global or conflicting agent selections")
 	}
@@ -69,6 +69,11 @@ func runDiscovery(action discoveryAction, dry bool, names []string, all, project
 	var failures []error
 	var plannedClaude string
 	for _, agent := range selected {
+		if router {
+			if err := manageRouter(agent, action, dry); err != nil {
+				failures = append(failures, fmt.Errorf("%s: %w", agent.DisplayName(), err))
+			}
+		}
 		if err := manageDiscovery(agent, action, dry, plannedClaude); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", agent.DisplayName(), err))
 		} else if dry && agent == agents.Claude {
