@@ -1,0 +1,106 @@
+package workflows
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"goforj.dev/internal/atlas/docs"
+	"goforj.dev/internal/atlas/skills"
+)
+
+// TestFrameworkTopicDiscovery exercises read-only discovery independently of generator selection.
+func TestFrameworkTopicDiscovery(t *testing.T) {
+	prompts := map[string]string{
+		"Routing":                     "mount routes",
+		"Handlers":                    "a controller",
+		"Application Services":        "dependency injection",
+		"Middleware":                  "a request body limit",
+		"Requests":                    "query parameters",
+		"Validation":                  "input validation",
+		"Responses":                   "return JSON",
+		"URL Generation":              "build a URL",
+		"Session":                     "the signed-in user",
+		"Cookies":                     "a preference cookie",
+		"CSRF Protection":             "cross-site request forgery",
+		"Error Handling":              "handle errors",
+		"Logging":                     "structured logs",
+		"Tracing":                     "OpenTelemetry spans",
+		"Cache":                       "caching",
+		"Console Commands":            "a CLI command",
+		"Events":                      "event subscribers",
+		"Feature Flags":               "a feature flag",
+		"File Storage":                "file uploads",
+		"HTTP Client":                 "an outbound HTTP call",
+		"Jobs, Events, and Schedules": "background work",
+		"Mail":                        "sending email",
+		"Notifications":               "a notification",
+		"Queues":                      "a queue worker",
+		"Rate Limiting":               "throttling",
+		"Search":                      "catalog search",
+		"Task Scheduling":             "a recurring task",
+		"WebSockets":                  "a WebSocket",
+	}
+	for _, guide := range skills.FrameworkGuides() {
+		for _, topic := range guide.Topics {
+			task := "Explain " + prompts[topic.Title]
+			plan, ok := Plan(fixtureContext(), PlanRequest{Task: task})
+			if !ok || len(plan.Commands) != 0 || len(plan.Files) != 0 || !slices.ContainsFunc(plan.Docs, func(ref DocReference) bool {
+				return ref.Path == topic.Path+".md" && ref.Heading == topic.Heading && strings.Contains(ref.Reason, guide.Name)
+			}) {
+				t.Errorf("%q missing %s: %v", task, topic.Title, plan.Docs)
+			}
+			delete(prompts, topic.Title)
+		}
+	}
+	if len(prompts) != 0 {
+		t.Errorf("uncovered topics: %v", prompts)
+	}
+}
+
+// TestFrameworkChanges distinguishes editing an existing route from generating a new one.
+func TestFrameworkChanges(t *testing.T) {
+	for _, task := range []string{
+		"Add rate limiting to the existing route",
+		"Add rate limiting to a route",
+		"Add caching for the post list",
+		"Add logging to the request",
+		"Configure file storage for uploads",
+		"Add an HTTP client for invoices",
+		"Protect existing browser writes with CSRF",
+		"Update request validation for PATCH settings",
+		"Instrument requests with tracing",
+	} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{Task: task, App: "marketplace"})
+		if !ok || !slices.Equal(plan.Commands, []string{"forj marketplace build", "go test ./..."}) || len(plan.Files) == 0 || !strings.HasPrefix(plan.Files[0]+"/", "app/marketplace/") {
+			t.Errorf("%s: %v %v", task, plan.Commands, plan.Files)
+		}
+	}
+	for _, task := range []string{"Create a route with rate limiting and input validation", "Add POST /feedback with validation and rate limiting", "Add POST /feedback and validate input before returning 429"} {
+		plan, _ := Plan(fixtureContext(), PlanRequest{Task: task})
+		if plan.WorkflowID != "goforj-add-http-route" || !slices.Contains(plan.WorkflowIDs, "goforj-add-http-route") || !docsContain(plan.Docs, "applications/rate-limiting.md") || !docsContain(plan.Docs, "applications/requests-validation.md") {
+			t.Errorf("mixed plan for %q: %v %v", task, plan.WorkflowIDs, plan.Docs)
+		}
+	}
+}
+
+// TestFrameworkKeywords keeps ordinary prose and documentation searches out of unrelated guides.
+func TestFrameworkKeywords(t *testing.T) {
+	for _, task := range []string{"Search docs for middleware", "Explain email", "Explain traceable identifiers", "Explain the commandment"} {
+		plan, _ := Plan(fixtureContext(), PlanRequest{Task: task})
+		for _, path := range []string{"applications/search.md", "applications/tracing.md", "applications/commands.md"} {
+			if docsContain(plan.Docs, path) {
+				t.Errorf("%q unexpectedly matched %s", task, path)
+			}
+		}
+	}
+}
+
+// TestFrameworkSectionPack verifies that MCP retrieves the implementation section for the selected policy.
+func TestFrameworkSectionPack(t *testing.T) {
+	provider := docs.StaticProvider{Docs: []docs.Document{{Path: "applications/rate-limiting.md", Content: "# Rate Limiting\n\n## Limit the User Route\n\nShare the configured limiter."}}}
+	pack, err := DocsSectionPack(t.Context(), provider, "", "Add rate limiting to an existing route", 80)
+	if err != nil || len(pack.Sections) == 0 || !pack.Sections[0].Found || pack.Sections[0].Reference.Path != "applications/rate-limiting.md" {
+		t.Fatalf("rate limit section: %v, %v", pack, err)
+	}
+}

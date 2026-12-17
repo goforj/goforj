@@ -21,7 +21,7 @@ type Prompt struct {
 
 // Catalog returns the built-in GoForj Atlas skills.
 func Catalog() []Skill {
-	return []Skill{
+	catalog := []Skill{
 		skill("goforj-catalog-search", "Choose lexical catalog search, typed filters, indexing visibility, and safe highlights.", catalogSearch),
 		skill("goforj-feature-rollouts", "Stable tenant rollouts, explicit fallback, and request configuration snapshots.", featureRollouts),
 		skill("goforj-app-architecture", "Project, app, runtime, and package layout.", appArchitecture),
@@ -48,6 +48,10 @@ func Catalog() []Skill {
 		skill("goforj-multi-app-change", "Workflow for app selection and named app changes.", multiAppChange),
 		skill("goforj-validate-change", "Workflow for selecting build, test, and inspection checks.", validateChange),
 	}
+	for _, guide := range FrameworkGuides() {
+		catalog = append(catalog, guide.offlineSkill())
+	}
+	return catalog
 }
 
 // Prompts returns workflow-oriented Copilot prompt templates.

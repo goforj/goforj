@@ -26,6 +26,9 @@ func Recommended(p project.Project) []Skill {
 		"goforj-validate-change":        true,
 		"goforj-notification-delivery":  true,
 	}
+	for _, guide := range FrameworkGuides() {
+		enabled[guide.Name] = true
+	}
 	if hasComponent(p, "web-api") || hasComponent(p, "web-ui") {
 		enabled["goforj-add-http-route"] = true
 	}

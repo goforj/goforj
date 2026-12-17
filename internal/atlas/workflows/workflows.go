@@ -170,7 +170,7 @@ func Plan(ctx Context, req PlanRequest) (PlanResult, bool) {
 		WorkflowIDs: workflowIDs,
 		App:         app.Name,
 		Files:       mergeWorkflowFiles(workflowIDs, layout),
-		Docs:        mergeWorkflowDocs(workflowIDs),
+		Docs:        frameworkDocs(req.Task, mergeWorkflowDocs(workflowIDs)),
 		Tools:       mergeWorkflowTools(workflowIDs),
 		Overlays:    mergeOverlays(productOverlays(p, req.Task), matchingOverlays(ctx.Overlays, req.Task)),
 		Commands:    mergeWorkflowCommands(workflowIDs, scope),
@@ -205,7 +205,7 @@ func ClassifyAll(task string) []string {
 	if !focused {
 		add("goforj-wire-repair", containsAny(lower, "wire", "missing dependency", "duplicate provider") || featureTask && containsAny(lower, "missing provider", "no provider"))
 		add("goforj-add-data-resource", (containsAny(lower, "database", "repository", "migration", "model", "persistence", "schema") || hasTaskWord(lower, "table", "tables", "sqlite", "postgresql", "mysql")) && (!catalogSearchTask(lower) || catalogPersistentDataTask(lower)))
-		add("goforj-add-http-route", featureTask && featureHTTPConcern(lower) || isNotificationTask(lower) && notificationHTTPConcern(lower) || !featureTask && !isNotificationTask(lower) && containsAny(lower, "route", "controller", "http", "api", "json response", "upload"))
+		add("goforj-add-http-route", featureTask && featureHTTPConcern(lower) || isNotificationTask(lower) && notificationHTTPConcern(lower) || !featureTask && !isNotificationTask(lower) && (newHTTPMethod.MatchString(lower) || containsAny(lower, "route", "controller", "http", "api", "json response", "upload")))
 		add("goforj-add-job", containsAny(lower, "job", "queue", "worker", "background"))
 		add("goforj-add-event-workflow", containsAny(lower, "event", "subscriber") || hasTaskWord(lower, "publish", "publishes"))
 		add("goforj-add-schedule", containsAny(lower, "schedule", "scheduler", "cron", "recurring", "daily") && (!featureTask || containsAny(lower, "cron", "scheduler", "scheduled job", "recurring job", "daily job")))
@@ -229,7 +229,7 @@ func Classify(task string) string {
 	if id := nonImplementationWorkflow(lower); id != "" {
 		return id
 	}
-	if catalogSearchEndpoint(lower) {
+	if newHTTPMethod.MatchString(lower) || catalogSearchEndpoint(lower) {
 		return "goforj-add-http-route"
 	}
 	if isFeatureRolloutTask(lower) {

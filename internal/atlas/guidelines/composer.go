@@ -50,6 +50,14 @@ func Compose(p project.Project) string {
 	out.WriteString("6. For HTTP, run `forj make:controller posts`. Bind and validate input, pass `ctx.Context()` to the same service and return the response. Check `routes.go` and `wire/inject_http_controllers_app.go`.\n")
 	out.WriteString("7. Run `forj build` to regenerate Wire. For a command, check `forj posts:add --help` and run it with test data. For HTTP, check `forj route:list` and exercise the route. Use `forj run <command>` if a native CLI command shadows the App command.\n\n")
 
+	out.WriteString("## Framework task guide\n\nRead each matching skill if installed. Check the owning App's components and pinned APIs before using a recipe. Examples use the default App.\n")
+	for _, guide := range skills.FrameworkGuides() {
+		fmt.Fprintf(&out, "\n### `%s`\n\n", guide.Name)
+		for _, topic := range guide.Topics {
+			fmt.Fprintf(&out, "- [%s](https://goforj.dev/%s) %s\n", topic.Title, topic.Path, topic.Action)
+		}
+	}
+	out.WriteString("\n")
 	writeLibraryGuide(&out, p)
 
 	out.WriteString("## Ownership\n\n")
