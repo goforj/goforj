@@ -518,6 +518,10 @@ func TestAddMigrationVerifierCalibration(t *testing.T) {
 		old:        `schema.Text("status")`,
 		mutant:     `schema.Text("state")`,
 		wantFailed: "migration-round-trip",
+		extraMutants: []evaluationBehaviorMutation{
+			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `s.AddColumn("invoices", schema.Text("status").Default("open"))`, mutant: `s.SQL("ALTER TABLE invoices ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")`, wantFailed: "migration-up", wantCompile: true},
+			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `s.DropColumn("invoices", "status")`, mutant: `s.SQL("ALTER TABLE invoices DROP COLUMN status")`, wantFailed: "migration-down", wantCompile: true},
+		},
 	})
 }
 
@@ -568,6 +572,10 @@ func TestCreateModelVerifierCalibration(t *testing.T) {
 // TestCreateDataResourceVerifierCalibration proves schema-first generation, repository registration, and App-owned extension remain one contract.
 func TestCreateDataResourceVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{evaluation: "create-data-resource", scenario: "create-photo-data-resource", path: "internal/photos/photo.go", old: "func (r *PhotoRepo) FindReady", mutant: "func (r *PhotoRepo) FindAvailable", wantFailed: "photo-model-repository",
+		extraMutants: []evaluationBehaviorMutation{
+			{path: "migrations/app/default/2026_08_20_000001_create_photos.go", old: `s.CreateTable("photos", schema.ID("id"), schema.Text("storage_key"), schema.Timestamp("created_at"))`, mutant: `s.SQL("CREATE TABLE photos (id INTEGER PRIMARY KEY, storage_key TEXT NOT NULL, created_at TIMESTAMP NOT NULL)")`, wantFailed: "photos-migration-up", wantCompile: true},
+			{path: "migrations/app/default/2026_08_20_000001_create_photos.go", old: `s.DropTable("photos")`, mutant: `s.DropTable("photos"); s.SQL("SELECT 1")`, wantFailed: "photos-migration-down", wantCompile: true},
+		},
 		behavior: &evaluationBehaviorMutation{
 			path:       "migrations/app/default/2026_08_20_000001_create_photos.go",
 			old:        `schema.Timestamp("created_at")`,

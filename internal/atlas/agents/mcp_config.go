@@ -15,10 +15,11 @@ import (
 
 // MCPServerConfig describes the project-level Atlas MCP server for an agent.
 type MCPServerConfig struct {
-	Name     string `json:"name"`
-	Command  string `json:"command"`
-	CWD      string `json:"cwd"`
-	Required bool   `json:"-"` // Evaluation treatments require a live server at startup.
+	Name           string `json:"name"`
+	Command        string `json:"command"`
+	CWD            string `json:"cwd"`
+	LocalToolchain bool   `json:"-"` // Pin the trusted executable in disposable Codex evaluation Projects.
+	Required       bool   `json:"-"` // Evaluation treatments require a live server at startup.
 }
 
 // Args returns the stable command arguments for running Atlas through GoForj.
@@ -253,6 +254,9 @@ func updateTOMLServer(existing string, server MCPServerConfig, install bool) (st
 				if server.CWD != "" {
 					entry["cwd"] = server.CWD
 				}
+				if server.LocalToolchain {
+					entry["env"] = map[string]string{"GOFORJ_TOOLCHAIN": "local"}
+				}
 				if server.Required {
 					entry["required"] = true
 				}
@@ -292,6 +296,9 @@ func updateTOMLServer(existing string, server MCPServerConfig, install bool) (st
 	block := "[mcp_servers." + server.Name + "]\ncommand = " + quoteTOML(server.Command) + "\nargs = " + string(args) + "\n"
 	if server.CWD != "" {
 		block += "cwd = " + quoteTOML(server.CWD) + "\n"
+	}
+	if server.LocalToolchain {
+		block += "env = { GOFORJ_TOOLCHAIN = \"local\" }\n"
 	}
 	if server.Required {
 		block += "required = true\n"

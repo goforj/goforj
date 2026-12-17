@@ -68,11 +68,11 @@ func promotedSurfaceContracts() []surfaceContract {
 			}),
 		},
 		{
-			id:             "add-migration/v2",
+			id:             "add-migration/v3",
 			allowedChanges: []string{"migrations/app/default/*_add_status_to_invoices.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go"},
 			sources: []sourceContract{
-				{id: "migration-up", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true}}},
-				{id: "migration-down", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true}}},
+				{id: "migration-up", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"AddColumn"}, forbiddenCalls: []string{"SQL"}}}},
+				{id: "migration-down", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true, selectorCalls: []string{"DropColumn"}, forbiddenCalls: []string{"SQL"}}}},
 			},
 			commands: standardSurfaceCommands(migrationRoundTrip(
 				`_add_status_to_invoices.go`,
@@ -121,11 +121,11 @@ func promotedSurfaceContracts() []surfaceContract {
 			commands: standardSurfaceCommands(),
 		},
 		{
-			id:             "create-data-resource/v2",
+			id:             "create-data-resource/v3",
 			allowedChanges: []string{"migrations/app/default/*_create_photos.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go", "internal/photos/*.go", "app/wire/inject_repositories_app.go"},
 			sources: []sourceContract{
-				{id: "photos-migration-up", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true}}},
-				{id: "photos-migration-down", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true}}},
+				{id: "photos-migration-up", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"CreateTable"}, forbiddenCalls: []string{"SQL"}}}},
+				{id: "photos-migration-down", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true, selectorCalls: []string{"DropTable"}, forbiddenCalls: []string{"SQL"}}}},
 				{id: "photo-model-repository", paths: []string{"internal/photos/*.go"}, identifiers: []string{"Photo", "StorageKey", "CreatedAt", "PhotoRepo", "ByID", "Builder", "FindReady"}, stringLiterals: []string{"photos"}},
 				{id: "photo-repository-registration", paths: []string{"app/wire/inject_repositories_app.go"}, identifiers: []string{"NewPhotoRepo"}},
 			},

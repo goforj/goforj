@@ -248,3 +248,19 @@ func TestInlineCodexServerMap(t *testing.T) {
 		}
 	}
 }
+
+// TestCodexEvaluationToolchain confines the local executable override to evaluation servers.
+func TestCodexEvaluationToolchain(t *testing.T) {
+	for _, initial := range []string{"", "mcp_servers = {}\n"} {
+		server := DefaultMCPServerConfig()
+		server.LocalToolchain = true
+		configured, err := updateTOMLServer(initial, server, true)
+		if err != nil || !strings.Contains(configured, "GOFORJ_TOOLCHAIN") || !strings.Contains(configured, "local") {
+			t.Fatalf("evaluation config = %q, %v", configured, err)
+		}
+		normal, err := updateTOMLServer(configured, DefaultMCPServerConfig(), true)
+		if err != nil || strings.Contains(normal, "GOFORJ_TOOLCHAIN") {
+			t.Fatalf("project config = %q, %v", normal, err)
+		}
+	}
+}

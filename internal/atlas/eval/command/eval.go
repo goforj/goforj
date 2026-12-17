@@ -1419,6 +1419,8 @@ func materializeEvaluationGuidance(ctx context.Context, prepared eval.PreparedPr
 		codex := agents.Codex
 		server := agents.DefaultMCPServerConfig()
 		server.Required = true
+		// Codex filters the parent environment before starting MCP, including the toolchain selector.
+		server.LocalToolchain = true
 		server.Command = prepared.Result().ForjExecutable
 		if strings.TrimSpace(server.Command) == "" {
 			return eval.Guidance{}, fmt.Errorf("prepared GoForj executable is required for Atlas MCP")
