@@ -281,7 +281,7 @@ import (
 	"strings"
 	"testing"
 
-	"goforj.dev/web/webtest"
+	"goforj.dev/web/adapter/echoweb"
 )
 
 // TestAtlasInvoiceValidationBehavior proves malformed, invalid, and valid payloads remain distinct.
@@ -301,14 +301,35 @@ func TestAtlasInvoiceValidationBehavior(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPost, "/invoices", strings.NewReader(test.body))
 			request.Header.Set("Content-Type", "application/json")
 			response := httptest.NewRecorder()
-			requestContext := webtest.NewContext(request, response, "/invoices", nil)
-			if err := controller.Store(requestContext); err != nil {
-				t.Fatalf("Store(): %v", err)
+			server := echoweb.New()
+			for _, route := range controller.Routes() {
+				if err := server.Router().Handle(route.Method(), route.Path(), route.Handler(), route.Middlewares()...); err != nil {
+					t.Fatal(err)
+				}
 			}
+			server.ServeHTTP(response, request)
 			if response.Code != test.wantStatus {
 				t.Fatalf("status = %d, want %d", response.Code, test.wantStatus)
 			}
-			if test.name == "valid" {
+			if test.name != "valid" {
+				var failure struct {
+					Error string
+					Code string
+					Fields map[string]string
+				}
+				if err := json.Unmarshal(response.Body.Bytes(), &failure); err != nil {
+					t.Fatal(err)
+				}
+				if failure.Error == "" {
+					failure.Error = failure.Code
+				}
+				if test.name == "malformed" && failure.Error != "invalid_payload" {
+					t.Fatalf("malformed input response = %s", response.Body)
+				}
+				if test.name == "invalid" && (failure.Error != "validation_failed" || len(failure.Fields["customer_id"]) == 0 || len(failure.Fields["total_cents"]) == 0) {
+					t.Fatalf("invalid fields response = %s", response.Body)
+				}
+			} else {
 				var created Invoice
 				if err := json.Unmarshal(response.Body.Bytes(), &created); err != nil {
 					t.Fatalf("decode created invoice: %v", err)

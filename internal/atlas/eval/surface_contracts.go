@@ -318,12 +318,12 @@ func promotedSurfaceContracts() []surfaceContract {
 			}),
 		},
 		{
-			id:                  "add-validated-write-endpoint/v1",
+			id:                  "add-validated-write-endpoint/v2",
 			httpTestApps:        []string{"app"},
-			allowedChanges:      []string{"internal/invoices/*.go"},
+			allowedChanges:      []string{"go.mod", "internal/invoices/*.go"},
 			qualityTestPatterns: []string{"internal/invoices/*_test.go"},
 			sources: []sourceContract{
-				{id: "validated-request-boundary", paths: []string{"internal/invoices/controller.go"}, identifiers: []string{"createInvoiceRequest", "validationErrorResponse", "CreateInput", "MethodPost"}, forbiddenCalls: []string{"TODO"}, stringLiterals: []string{"/invoices", "invalid_payload", "validation_failed", "customer_id", "total_cents"}, declarations: []declarationContract{{name: "Store", receiver: "Controller", selectorCalls: []string{"Bind", "Create", "JSON"}, forbiddenCalls: []string{"Background"}}}},
+				{id: "validated-request-boundary", paths: []string{"internal/invoices/controller.go"}, identifiers: []string{"createInvoiceRequest", "validationErrorResponse", "CreateInput", "MethodPost"}, forbiddenCalls: []string{"TODO"}, stringLiterals: []string{"/invoices"}, declarations: []declarationContract{{name: "Store", receiver: "Controller", selectorCalls: []string{"Create", "JSON"}, selectorCallChoices: [][]string{{"Bind", "BindValid"}}, forbiddenCalls: []string{"Background"}}}},
 				{id: "invoice-create-behavior", paths: []string{"internal/invoices/repository.go", "internal/invoices/service.go"}, identifiers: []string{"Repository", "Create", "CreateInput"}, forbiddenCalls: []string{"Background", "TODO"}, declarations: []declarationContract{{name: "Repository", identifiers: []string{"Create"}}, {name: "Create", receiver: "MemoryRepository", identifiers: []string{"Invoice"}}, {name: "Create", receiver: "Service", identifiers: []string{"ctx"}, selectorCalls: []string{"Create"}}}},
 			},
 			commands: append(standardSurfaceCommands(commandContract{

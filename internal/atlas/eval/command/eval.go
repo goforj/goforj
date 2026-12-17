@@ -1773,7 +1773,16 @@ func evaluationEnvironmentWithTools(workRoot string, tools evaluationTools) ([]s
 	if err := errors.Join(os.MkdirAll(goCache, 0o700), os.MkdirAll(moduleCache, 0o700), os.MkdirAll(goPath, 0o700), os.MkdirAll(home, 0o700), os.MkdirAll(temporary, 0o700)); err != nil {
 		return nil, err
 	}
+	// The Go telemetry subprocess can outlive a short command and race removal of its disposable home.
+	telemetry := filepath.Join(workRoot, "telemetry")
+	if err := os.MkdirAll(telemetry, 0700); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(telemetry, "mode"), []byte("off\n"), 0600); err != nil {
+		return nil, err
+	}
 	overrides := map[string]string{
+		"TEST_TELEMETRY_DIR":      telemetry,
 		"GOCACHE":                 goCache,
 		"GOENV":                   "off",
 		"GOMODCACHE":              moduleCache,

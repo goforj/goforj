@@ -756,14 +756,14 @@ func TestEvaluationEnvironmentRunsSnapshottedGo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("evaluationEnvironmentWithTools(): %v", err)
 	}
-	command := exec.Command(tools.Executable("go"), "env", "GOROOT")
+	command := exec.Command(tools.Executable("go"), "env", "GOROOT", "GOTELEMETRY")
 	command.Env = environment
 	body, err := command.Output()
 	if err != nil {
 		t.Fatalf("snapshotted go env GOROOT: %v", err)
 	}
-	if strings.TrimSpace(string(body)) != tools.goRoot {
-		t.Fatalf("snapshotted GOROOT = %q, want %q", body, tools.goRoot)
+	if strings.TrimSpace(strings.ReplaceAll(string(body), "\r\n", "\n")) != tools.goRoot+"\noff" {
+		t.Fatalf("snapshotted GOROOT and GOTELEMETRY = %q, want %q and off", body, tools.goRoot)
 	}
 }
 
@@ -1508,7 +1508,7 @@ func TestEvaluationEnvironmentUsesPrivateCachesAndCopiedForj(t *testing.T) {
 		t.Fatal(err)
 	}
 	values := environmentValues(environment)
-	for key, suffix := range map[string]string{"GOCACHE": "gocache", "GOMODCACHE": "gomodcache", "GOPATH": "gopath", "HOME": "home", "GOTMPDIR": "tmp", "TEMP": "tmp", "TMP": "tmp", "TMPDIR": "tmp"} {
+	for key, suffix := range map[string]string{"TEST_TELEMETRY_DIR": "telemetry", "GOCACHE": "gocache", "GOMODCACHE": "gomodcache", "GOPATH": "gopath", "HOME": "home", "GOTMPDIR": "tmp", "TEMP": "tmp", "TMP": "tmp", "TMPDIR": "tmp"} {
 		if values[key] != filepath.Join(root, "attempt", suffix) {
 			t.Fatalf("%s = %q", key, values[key])
 		}
@@ -1762,5 +1762,25 @@ func TestDarwinSystemToolSnapshotRuns(t *testing.T) {
 	out, err := exec.Command(filepath.Join(dir, "sh"), "-c", `printf '%s' "$1"`, "sh", "two words").CombinedOutput()
 	if err != nil || string(out) != "two words" {
 		t.Fatalf("snapshotted sh = %q, %v", out, err)
+	}
+}
+
+// TestEvaluationTelemetrySetupFailures rejects attempts that cannot isolate the Go telemetry worker.
+func TestEvaluationTelemetrySetupFailures(t *testing.T) {
+	for _, blocked := range []string{"telemetry", "telemetry/mode"} {
+		t.Run(blocked, func(t *testing.T) {
+			root := t.TempDir()
+			path := filepath.Join(root, blocked)
+			if blocked == "telemetry" {
+				if err := os.WriteFile(path, nil, 0600); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.MkdirAll(path, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := evaluationEnvironmentWithTools(root, evaluationTools{}); err == nil || !strings.Contains(err.Error(), path) {
+				t.Fatalf("expected blocked telemetry path %q, got %v", path, err)
+			}
+		})
 	}
 }

@@ -930,12 +930,38 @@ func TestAddOutboundHTTPIntegrationVerifierCalibration(t *testing.T) {
 // TestAddValidatedWriteEndpointVerifierCalibration proves valid invoice creation preserves request cancellation.
 func TestAddValidatedWriteEndpointVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
-		evaluation: "add-validated-write-endpoint",
-		scenario:   "create-invoice-validation",
-		path:       "internal/invoices/controller.go",
-		old:        "controller.service.Create(request.Context(), input)",
-		mutant:     "controller.service.Create(context.Background(), input)",
-		additional: []evaluationMutation{{old: `"errors"`, mutant: "\"context\"\n\t\"errors\""}},
+		evaluation:       "add-validated-write-endpoint",
+		scenario:         "create-invoice-validation",
+		reindexAlternate: true,
+		path:             "internal/invoices/controller.go",
+		old:              "controller.service.Create(request.Context(), input)",
+		mutant:           "controller.service.Create(context.Background(), input)",
+		additional:       []evaluationMutation{{old: `"errors"`, mutant: "\"context\"\n\t\"errors\""}},
+		extraMutants: []evaluationBehaviorMutation{
+			{path: "internal/invoices/controller.go", old: `"validation_failed"`, mutant: `"wrong_code"`, wantFailed: "invoice-validation-behavior"},
+			{path: "internal/invoices/controller.go", old: `Fields: fields`, mutant: `Fields: nil`, wantFailed: "invoice-validation-behavior"},
+		},
+		alternates: []evaluationFileMutation{
+			{path: "internal/invoices/controller.go", old: `"goforj.dev/web"`, replacement: `"goforj.dev/validation/input"
+	"goforj.dev/web"`},
+			{path: "internal/invoices/controller.go", old: `var payload createInvoiceRequest
+	if err := request.Bind(&payload); err != nil {
+		return request.JSON(http.StatusBadRequest, validationErrorResponse{Error: errorInvalidPayload})
+	}`, replacement: `payload, err := web.BindValid(request, input.Define(func(p *createInvoiceRequest, r *input.Rules) {
+		r.Field(&p.CustomerID).NotBlank()
+		r.Field(&p.TotalCents).Min(1)
+	}))
+	if err != nil {
+		return err
+	}`},
+			{path: "internal/invoices/controller_validation_test.go", old: `"goforj.dev/web/webtest"`, replacement: `"goforj.dev/web/adapter/echoweb"`},
+			{path: "internal/invoices/controller_validation_test.go", old: `requestContext := webtest.NewContext(request, response, "/invoices", nil)
+			if err := controller.Store(requestContext); err != nil {
+				t.Fatalf("Store(): %v", err)
+			}`, replacement: `server := echoweb.New()
+			server.Router().POST("/invoices", controller.Store)
+			server.ServeHTTP(response, request)`},
+		},
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/invoices/controller.go",
 			old:        "return request.JSON(http.StatusCreated, invoice)",
