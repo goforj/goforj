@@ -107,7 +107,7 @@ func TestFrameworkSectionPack(t *testing.T) {
 
 // TestMigrationPlanning keeps standalone schema requests out of controller and model generation.
 func TestMigrationPlanning(t *testing.T) {
-	for _, task := range []string{"Add a status column to invoices", "Create a migration for the default connection", "Add a unique index to posts"} {
+	for _, task := range []string{"Add a status column to invoices", "Create a migration for the default connection", "Add a unique index to posts", "Create a photos table", "Add an index on invoices.created_at"} {
 		plan, ok := Plan(fixtureContext(), PlanRequest{App: "marketplace", Task: task})
 		if !ok || plan.WorkflowID != "goforj-add-migration" || !slices.Equal(plan.Commands, []string{"forj marketplace make:migration <name>", "forj marketplace migrate --dry-run", "forj marketplace build", "go test ./..."}) || !slices.ContainsFunc(plan.Steps, func(step PlanStep) bool {
 			return strings.Contains(step.Action, "s.AddColumn") && strings.Contains(step.Action, "s.DropColumn")
@@ -115,9 +115,61 @@ func TestMigrationPlanning(t *testing.T) {
 			t.Errorf("%s: %#v", task, plan)
 		}
 	}
-	for _, task := range []string{"Add a migration and a repository", "Add columns to a CSV report", "Create a grid layout with three columns", "Explain migrations"} {
+	for _, task := range []string{"Add columns to a CSV report", "Create a grid layout with three columns", "Add a dashboard table"} {
+		ids := ClassifyAll(task)
+		if slices.Contains(ids, "goforj-add-data-resource") || slices.Contains(ids, "goforj-add-migration") {
+			t.Errorf("unexpected database workflow for %q: %v", task, ids)
+		}
+	}
+	for _, task := range []string{"Add a migration and a repository", "Explain migrations"} {
 		if slices.Contains(ClassifyAll(task), "goforj-add-migration") {
 			t.Errorf("unexpected migration-only plan for %q", task)
 		}
+	}
+}
+
+// TestExplicitMethodWithResource keeps the primary route in plans that also need resource setup.
+func TestExplicitMethodWithResource(t *testing.T) {
+	for _, task := range []string{"Add POST /reports behind a feature flag", "Create GET /alerts and send a notification", "Implement `PATCH /users/:id` with input validation"} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{Task: task})
+		if !ok || plan.WorkflowID != "goforj-add-http-route" || !slices.Contains(plan.WorkflowIDs, plan.WorkflowID) || !slices.Contains(plan.Commands, "forj make:controller <name>") {
+			t.Errorf("%q: primary %q, workflows %v, commands %v", task, plan.WorkflowID, plan.WorkflowIDs, plan.Commands)
+		}
+	}
+}
+
+// TestFrameworkChecksFollowOneBuild keeps verification behind all edits in a multi-topic plan.
+func TestFrameworkChecksFollowOneBuild(t *testing.T) {
+	for _, task := range []string{"Add a status column to invoices", "Add rate limiting and CSRF protection to the existing route"} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{Task: task, App: "marketplace"})
+		builds, checks := 0, 0
+		for i, step := range plan.Steps {
+			if step.Order != i+1 {
+				t.Errorf("unexpected step order: %v", step)
+			}
+			switch step.Action {
+			case "forj marketplace build":
+				builds++
+			case "go test ./...":
+				if i != len(plan.Steps)-1 {
+					t.Errorf("tests preceded checks: %v", plan.Steps)
+				}
+			default:
+				if builds > 0 {
+					checks++
+				}
+			}
+		}
+		if !ok || builds != 1 || checks != len(plan.WorkflowIDs) {
+			t.Errorf("unexpected plan for %q: %v", task, plan.Steps)
+		}
+	}
+}
+
+// TestSchemaAndHTTPPlanning preserves both requested generators when a table backs a new endpoint.
+func TestSchemaAndHTTPPlanning(t *testing.T) {
+	ids := ClassifyAll("Create a photos table and add POST /photos")
+	if !slices.Contains(ids, "goforj-add-data-resource") || !slices.Contains(ids, "goforj-add-http-route") || slices.Contains(ids, "goforj-add-migration") {
+		t.Fatalf("workflows = %v", ids)
 	}
 }

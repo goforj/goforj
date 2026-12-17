@@ -1216,3 +1216,33 @@ func TestMigrationDSLContracts(t *testing.T) {
 		})
 	}
 }
+
+// TestValidationDependencyPromotion distinguishes an import from changes to the Project's dependency versions.
+func TestValidationDependencyPromotion(t *testing.T) {
+	root := t.TempDir()
+	before := "module example.com/demo\n\nrequire (\n\tgoforj.dev v0.55.0\n\tgoforj.dev/web v0.13.0\n)\n\nrequire (\n\tgoforj.dev/validation v0.5.0 // indirect\n\tgolang.org/x/mod v0.43.0 // indirect\n)\n"
+	after := strings.Replace(strings.Replace(before, "\tgoforj.dev/validation v0.5.0 // indirect\n", "", 1), "\tgoforj.dev/web", "\tgoforj.dev/validation v0.5.0\n\tgoforj.dev/web", 1)
+	change := ProjectChange{Path: "go.mod", Before: ProjectPathState{Kind: "file", Digest: digestBytes([]byte(before))}, After: ProjectPathState{Kind: "file"}}
+	if validationDependencyPromotion(root, change) {
+		t.Fatal("accepted missing file")
+	}
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{after, true}, {before, false}, {"malformed", false},
+		{strings.Replace(after, "v0.5.0", "v0.6.0", 1), false},
+		{after + "\nreplace goforj.dev => ../other\n", false},
+	} {
+		if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(tc.body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := validationDependencyPromotion(root, change); got != tc.want {
+			t.Errorf("promotion=%v for %s", got, tc.body)
+		}
+	}
+	change.After.Kind = "symlink"
+	if validationDependencyPromotion(root, change) {
+		t.Fatal("accepted a symlink")
+	}
+}

@@ -204,8 +204,8 @@ func ClassifyAll(task string) []string {
 	add("goforj-feature-rollouts", featureTask)
 	if !focused {
 		add("goforj-wire-repair", containsAny(lower, "wire", "missing dependency", "duplicate provider") || featureTask && containsAny(lower, "missing provider", "no provider"))
-		add("goforj-add-data-resource", (containsAny(lower, "database", "repository", "migration", "model", "persistence", "schema") || hasTaskWord(lower, "table", "tables", "sqlite", "postgresql", "mysql")) && (!catalogSearchTask(lower) || catalogPersistentDataTask(lower)))
-		add("goforj-add-http-route", featureTask && featureHTTPConcern(lower) || isNotificationTask(lower) && notificationHTTPConcern(lower) || !featureTask && !isNotificationTask(lower) && (newHTTPMethod.MatchString(lower) || containsAny(lower, "route", "controller", "http", "api", "json response", "upload")))
+		add("goforj-add-data-resource", (containsAny(lower, "database", "repository", "migration", "model", "persistence", "schema") || migrationTopic(lower) || hasTaskWord(lower, "sqlite", "postgresql", "mysql")) && (!catalogSearchTask(lower) || catalogPersistentDataTask(lower)))
+		add("goforj-add-http-route", featureTask && featureHTTPConcern(lower) || isNotificationTask(lower) && notificationHTTPConcern(lower) || !featureTask && !isNotificationTask(lower) && containsAny(lower, "route", "controller", "http", "api", "json response", "upload"))
 		add("goforj-add-job", containsAny(lower, "job", "queue", "worker", "background"))
 		add("goforj-add-event-workflow", containsAny(lower, "event", "subscriber") || hasTaskWord(lower, "publish", "publishes"))
 		add("goforj-add-schedule", containsAny(lower, "schedule", "scheduler", "cron", "recurring", "daily") && (!featureTask || containsAny(lower, "cron", "scheduler", "scheduled job", "recurring job", "daily job")))
@@ -215,7 +215,7 @@ func ClassifyAll(task string) []string {
 		add("goforj-multi-app-change", containsAny(lower, "named app", "multi-app", "additional app"))
 	}
 	add("goforj-catalog-search", catalogSearchTask(lower))
-	add("goforj-add-http-route", catalogSearchEndpoint(lower))
+	add("goforj-add-http-route", newHTTPMethod.MatchString(lower) || catalogSearchEndpoint(lower))
 	add("goforj-notification-delivery", isNotificationTask(lower))
 	if len(ids) == 0 {
 		return []string{Classify(task)}
@@ -776,13 +776,23 @@ func mergeWorkflowWarnings(workflowIDs []string) []string {
 func workflowSegments(workflowIDs []string, scope appScope, layout layout) ([]WorkflowSegment, []PlanStep) {
 	segments := make([]WorkflowSegment, 0, len(workflowIDs))
 	steps := []PlanStep{}
-	postBuild := []PlanStep{}
+	var checks, postBuild []PlanStep
 	for _, workflowID := range workflowIDs {
 		segmentSteps := workflowSteps(workflowID, scope)
 		keptSteps := segmentSteps[:0]
+		// Defer each segment's checks until all changes share one regenerated App.
+		afterBuild := false
 		for _, step := range segmentSteps {
+			if step.Action == scope.build {
+				afterBuild = true
+				continue
+			}
 			if isPostBuildCommand(step.Action) {
 				postBuild = appendUniquePostBuildStep(postBuild, step)
+				continue
+			}
+			if afterBuild {
+				checks = appendUniquePostBuildStep(checks, step)
 				continue
 			}
 			keptSteps = append(keptSteps, step)
@@ -806,7 +816,7 @@ func workflowSegments(workflowIDs []string, scope appScope, layout layout) ([]Wo
 		})
 	}
 	steps = append(steps, PlanStep{Order: len(steps) + 1, WorkflowID: "goforj-validate-change", Action: scope.build, Purpose: "regenerate shared outputs and verify the complete App after all workflow segments"})
-	for _, step := range postBuild {
+	for _, step := range append(checks, postBuild...) {
 		step.Order = len(steps) + 1
 		steps = append(steps, step)
 	}

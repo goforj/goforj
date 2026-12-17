@@ -320,7 +320,7 @@ func promotedSurfaceContracts() []surfaceContract {
 		{
 			id:                  "add-validated-write-endpoint/v2",
 			httpTestApps:        []string{"app"},
-			allowedChanges:      []string{"go.mod", "internal/invoices/*.go"},
+			allowedChanges:      []string{"internal/invoices/*.go"},
 			qualityTestPatterns: []string{"internal/invoices/*_test.go"},
 			sources: []sourceContract{
 				{id: "validated-request-boundary", paths: []string{"internal/invoices/controller.go"}, identifiers: []string{"createInvoiceRequest", "validationErrorResponse", "CreateInput", "MethodPost"}, forbiddenCalls: []string{"TODO"}, stringLiterals: []string{"/invoices"}, declarations: []declarationContract{{name: "Store", receiver: "Controller", selectorCalls: []string{"Create", "JSON"}, selectorCallChoices: [][]string{{"Bind", "BindValid"}}, forbiddenCalls: []string{"Background"}}}},

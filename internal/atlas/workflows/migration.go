@@ -25,10 +25,19 @@ func init() {
 
 // migrationTopic recognizes column changes even when the request omits the word migration.
 func migrationTopic(task string) bool {
-	return hasTaskWord(task, "migration", "migrations", "column", "columns") || containsAny(task, "create table", "create a table", "unique index", "database index")
+	if hasTaskWord(task, "migration", "migrations") {
+		return true
+	}
+	if hasTaskWord(task, "csv", "spreadsheet", "grid", "css", "layout", "frontend", "html", "ui", "markdown", "dashboard", "vue", "react") {
+		return false
+	}
+	return hasTaskWord(task, "column", "columns", "table", "tables") || containsAny(task, "unique index", "database index", "index on ")
 }
 
 // migrationOnly leaves combined features with the workflows that also generate their adapters.
 func migrationOnly(task string) bool {
-	return migrationTopic(task) && !hasTaskWord(task, "model", "models", "repository", "repositories", "resource", "resources", "controller", "route", "endpoint", "job", "command", "schedule", "event", "wire", "search", "csv", "spreadsheet", "grid", "css", "layout", "frontend") && !isDatabaseTransactionTask(task)
+	if !migrationTopic(task) || isDatabaseTransactionTask(task) || newHTTPMethod.MatchString(task) || appCommandTask(task) {
+		return false
+	}
+	return !hasTaskWord(task, "model", "models", "repository", "repositories", "resource", "resources", "controller", "route", "endpoint", "job", "schedule", "event", "wire", "search")
 }

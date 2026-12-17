@@ -76,7 +76,7 @@ func init() {
 	}
 }
 
-var newHTTPMethod = regexp.MustCompile(`\b(add|create|expose|implement) (a |an )?(get|post|patch|put|delete) /`)
+var newHTTPMethod = regexp.MustCompile("\\b(add|create|expose|implement) +((a|an) +)?`?(get|post|patch|put|delete) +/")
 
 // frameworkChange limits focused plans to tasks without a more specific generator or resource workflow.
 func frameworkChange(topic skills.Topic, task string) bool {

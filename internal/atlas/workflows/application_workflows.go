@@ -87,11 +87,11 @@ func applicationWorkflowIDs(task string, requireChange bool) []string {
 	}
 	ids := make([]string, 0, len(applicationWorkflowDefinitions))
 	for id, definition := range applicationWorkflowDefinitions {
-		matches := definition.docsTopic(task)
+		matches := definition.docsTopic
 		if requireChange {
-			matches = definition.matches(task)
+			matches = definition.matches
 		}
-		if matches {
+		if matches(task) {
 			ids = append(ids, id)
 		}
 	}
