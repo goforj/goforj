@@ -12,6 +12,7 @@ func (worker renderComboWorker) runForj(arguments ...string) error {
 	command := exec.Command(worker.forjExecutable, arguments...)
 	command.Dir = worker.workspaceRoot
 	command.Env = append(os.Environ(),
+		"GOFORJ_TOOLCHAIN=local",
 		"GOMODCACHE="+worker.moduleCache,
 		"GOCACHE="+worker.buildCache,
 	)

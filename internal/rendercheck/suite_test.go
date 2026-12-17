@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -622,5 +623,21 @@ func TestNotificationResourceSentinelsCoverMaximumCompositions(t *testing.T) {
 		if !requireRenderComboID(t, combos, id).components.Notification {
 			t.Fatalf("%s omitted Notifications", id)
 		}
+	}
+}
+
+// TestRenderWorkerToolchain keeps the checkout's forj active when a fixture replaces goforj.dev.
+func TestRenderWorkerToolchain(t *testing.T) {
+	if os.Getenv("GOFORJ_RENDER_CHECK_HELPER") == "1" {
+		if got := os.Getenv("GOFORJ_TOOLCHAIN"); got != "local" {
+			t.Fatalf("GOFORJ_TOOLCHAIN = %q, want local", got)
+		}
+		return
+	}
+	t.Setenv("GOFORJ_RENDER_CHECK_HELPER", "1")
+	t.Setenv("GOFORJ_TOOLCHAIN", "auto")
+	worker := renderComboWorker{forjExecutable: os.Args[0], workspaceRoot: t.TempDir()}
+	if err := worker.runForj("-test.run=^TestRenderWorkerToolchain$"); err != nil {
+		t.Fatal(err)
 	}
 }
