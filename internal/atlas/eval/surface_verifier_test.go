@@ -1160,3 +1160,59 @@ func TestGeneratedStatuspageGuidance(t *testing.T) {
 		}
 	}
 }
+
+// TestMigrationDSLContracts keeps the SQL escape hatch out of routine changes even when the resulting schema is correct.
+func TestMigrationDSLContracts(t *testing.T) {
+	for _, tc := range []struct {
+		evaluation, filename, up, down string
+	}{
+		{"add-migration", "add_status_to_invoices", `s.AddColumn("invoices", schema.Text("status"))`, `s.DropColumn("invoices", "status")`},
+		{"create-data-resource", "create_photos", `s.CreateTable("photos", schema.ID("id"))`, `s.DropTable("photos")`},
+		{"build-posts-app", "create_posts", `s.CreateTable("posts", schema.ID("id"))`, `s.DropTable("posts")`},
+	} {
+		t.Run(tc.evaluation, func(t *testing.T) {
+			def, err := LoadPromotedDefinition(tc.evaluation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			contracts := promotedSurfaceContracts()
+			index := slices.IndexFunc(contracts, func(c surfaceContract) bool { return c.id == def.VerifierID })
+			if index < 0 {
+				t.Fatal(def.VerifierID)
+			}
+			root := t.TempDir()
+			dir := filepath.Join(root, "migrations", "app", "default")
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "2026_01_01_000001_"+tc.filename+".go")
+			for _, change := range []struct {
+				up, down string
+				want     bool
+			}{
+				{tc.up, tc.down, true},
+				{`s.SQL("raw") // ` + tc.up, tc.down, false},
+				{tc.up, `s.SQL("raw") // ` + tc.down, false},
+				{tc.up + "\n" + `s.SQL("raw")`, tc.down, false},
+			} {
+				body := fmt.Sprintf("package migrations\nfunc (M) Up(s *schema.Editor){\n%s\n}\nfunc (M) Down(s *schema.Editor){\n%s\n}\n", change.up, change.down)
+				if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+					t.Fatal(err)
+				}
+				matched, passed := false, true
+				for _, source := range contracts[index].sources {
+					if !slices.Contains(source.paths, "migrations/app/default/*_"+tc.filename+".go") {
+						continue
+					}
+					matched = true
+					if verifySurfaceSource(root, source).Status != EndpointPassed {
+						passed = false
+					}
+				}
+				if !matched || passed != change.want {
+					t.Errorf("matched=%v passed=%v for %s", matched, passed, body)
+				}
+			}
+		})
+	}
+}

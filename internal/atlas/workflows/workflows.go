@@ -624,7 +624,7 @@ func workflowTools(workflowID string) []string {
 		return append(tools, "schedule-list")
 	case "goforj-add-event-workflow":
 		return append(tools, "scenario-guide")
-	case "goforj-add-data-resource":
+	case "goforj-add-data-resource", "goforj-add-migration":
 		return append(tools, "database-connections", "database-schema", "resource-inventory")
 	case "goforj-frontend-change":
 		return append(tools, "resource-inventory")

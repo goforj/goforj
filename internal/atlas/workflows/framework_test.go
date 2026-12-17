@@ -104,3 +104,20 @@ func TestFrameworkSectionPack(t *testing.T) {
 		t.Fatalf("rate limit section: %v, %v", pack, err)
 	}
 }
+
+// TestMigrationPlanning keeps standalone schema requests out of controller and model generation.
+func TestMigrationPlanning(t *testing.T) {
+	for _, task := range []string{"Add a status column to invoices", "Create a migration for the default connection", "Add a unique index to posts"} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{App: "marketplace", Task: task})
+		if !ok || plan.WorkflowID != "goforj-add-migration" || !slices.Equal(plan.Commands, []string{"forj marketplace make:migration <name>", "forj marketplace migrate --dry-run", "forj marketplace build", "go test ./..."}) || !slices.ContainsFunc(plan.Steps, func(step PlanStep) bool {
+			return strings.Contains(step.Action, "s.AddColumn") && strings.Contains(step.Action, "s.DropColumn")
+		}) {
+			t.Errorf("%s: %#v", task, plan)
+		}
+	}
+	for _, task := range []string{"Add a migration and a repository", "Add columns to a CSV report", "Create a grid layout with three columns", "Explain migrations"} {
+		if slices.Contains(ClassifyAll(task), "goforj-add-migration") {
+			t.Errorf("unexpected migration-only plan for %q", task)
+		}
+	}
+}
