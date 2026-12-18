@@ -12,6 +12,8 @@ on:
       - 'internal/scenarios/**'
       - 'templates/**'
       - 'internal/generate/**'
+      - 'makecmd/**'
+      - 'schema/**'
       - '.github/workflows/verifier-calibration.yml'
 
 concurrency:
@@ -43,9 +45,15 @@ jobs:
       - name: calibrate framework convention checks without a provider session
         run: |
           export GOPROXY="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)"
-          go test -count=1 -parallel=3 -timeout=20m -tags 'integration verifiercalibration' \
+          set -o pipefail
+          go test -v -count=1 -parallel=3 -timeout=20m -tags 'integration verifiercalibration' \
             -run '^Test(AddAppCommand|AddMigration|AddValidatedWriteEndpoint|BuildPostsApp|CreateDataResource|ModelRelationships|RepairWireProvider)VerifierCalibration$' \
-            ./internal/atlas/eval/prepare
+            ./internal/atlas/eval/prepare | tee "$RUNNER_TEMP/conventions.log"
+          passed=$(grep -c '^--- PASS: Test.*VerifierCalibration ' "$RUNNER_TEMP/conventions.log" || true)
+          if [ "$passed" -ne 7 ]; then
+            echo "Expected seven convention calibrations to pass, got $passed"
+            exit 1
+          fi
 
   calibration-shards:
     if: github.event_name == 'workflow_dispatch'

@@ -2,6 +2,8 @@ package command
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -36,8 +38,8 @@ func TestPairedSummary(t *testing.T) {
 			}},
 		}}
 	}
-	pair := func(a, b eval.EndpointStatus) eval.GuidanceDiagnosticResult {
-		return eval.GuidanceDiagnosticResult{Attempts: []eval.GuidanceDiagnosticAttempt{attempt("agents", a), attempt("atlas", b)}}
+	pair := func(a, b eval.EndpointStatus) comparisonResult {
+		return comparisonResult{GuidanceDiagnosticResult: eval.GuidanceDiagnosticResult{Attempts: []eval.GuidanceDiagnosticAttempt{attempt("agents", a), attempt("atlas", b)}}}
 	}
 	pass, fail := eval.EndpointPassed, eval.EndpointFailed
 	broken := pair(pass, pass)
@@ -48,7 +50,7 @@ func TestPairedSummary(t *testing.T) {
 	partial.Attempts = partial.Attempts[:1]
 	skipped := pair(pass, pass)
 	skipped.Attempts[1].Result.Verification.Checks = nil
-	results := []eval.GuidanceDiagnosticResult{pair(pass, pass), pair(pass, fail), pair(fail, pass), pair(fail, pass), pair(fail, fail), pair(pass, eval.EndpointIneligible), broken, invalid, partial, skipped}
+	results := []comparisonResult{pair(pass, pass), pair(pass, fail), pair(fail, pass), pair(fail, pass), pair(fail, fail), pair(pass, eval.EndpointIneligible), broken, invalid, partial, skipped}
 	var out bytes.Buffer
 	printPairedSummary(&out, []string{"posts", "unstarted"}, 11, []string{"agents", "atlas"}, results)
 	for _, line := range []string{"posts/quality/docs\t1\t1\t2\t1\t6", "posts/check/schema\t6\t0\t0\t0\t5", "posts/diagnostic-completed\t7\t0\t0\t0\t4", "unstarted/diagnostic-completed\t0\t0\t0\t0\t11"} {
@@ -58,5 +60,37 @@ func TestPairedSummary(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "private evidence") {
 		t.Fatal("summary leaked evidence")
+	}
+}
+
+// TestRejectedPairRemainsUnpaired keeps individually successful attempts out of a rejected comparison.
+func TestRejectedPairRemainsUnpaired(t *testing.T) {
+	profiles := []string{"agents-skills", "atlas"}
+	ids := []string{"add-migration"}
+	results, failures := runEvaluationComparisonJobs(t.Context(), nil, evaluationComparisonJobs(ids, 1), 1, 1, func(context.Context, evaluationComparisonJob, int) (eval.GuidanceDiagnosticResult, []error) {
+		pair := eval.GuidanceDiagnosticResult{LogicalTrialID: "trial"}
+		for _, profile := range profiles {
+			pair.Attempts = append(pair.Attempts, eval.GuidanceDiagnosticAttempt{Profile: profile, Result: eval.AttemptResult{
+				EvaluationID: ids[0], AgentOutcome: eval.AgentCompleted, EvaluationStatus: eval.EvaluationDiagnostic,
+				Verification: &eval.VerificationResult{Checks: []eval.EndpointResult{{ID: "migration-up", Status: eval.EndpointPassed}}},
+			}})
+		}
+		return pair, []error{errors.New("paired treatments received different prepared trees")}
+	})
+	if len(failures) != 1 || len(results) != 1 || len(results[0].Attempts) != 2 {
+		t.Fatal("lost diagnostic evidence")
+	}
+	got, err := marshalRedactedEvaluation(results[0], eval.NewRedactor(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := marshalRedactedEvaluation(results[0].GuidanceDiagnosticResult, eval.NewRedactor(nil))
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("diagnostic JSON changed: %s, %v", got, err)
+	}
+	var out bytes.Buffer
+	printPairedSummary(&out, ids, 1, profiles, results)
+	if !strings.Contains(out.String(), "add-migration/diagnostic-completed\t0\t0\t0\t0\t1") || strings.Contains(out.String(), "migration-up\t1") {
+		t.Fatal(out.String())
 	}
 }

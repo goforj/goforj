@@ -1191,6 +1191,7 @@ func TestMigrationDSLContracts(t *testing.T) {
 				want             bool
 			}{
 				{tc.up, tc.down, "", true},
+				{strings.Replace(tc.up, `schema.Text("status").Default("open")`, "invoiceStatus()", 1), tc.down, `func invoiceStatus() schema.Column { return schema.Text("status").Default("open") }`, true},
 				{`s.SQL("raw") // ` + tc.up, tc.down, "", false},
 				{tc.up, `s.SQL("raw") // ` + tc.down, "", false},
 				{tc.up + "\n" + `s.SQL("raw")`, tc.down, "", false},

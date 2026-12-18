@@ -71,7 +71,12 @@ func promotedSurfaceContracts() []surfaceContract {
 			id:             "add-migration/v4",
 			allowedChanges: []string{"migrations/app/default/*_add_status_to_invoices.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go"},
 			sources: []sourceContract{
-				{id: "migration-up", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"AddColumn", "Default", "CreateTable", "References", "CascadeOnDelete", "UniqueIndex"}, forbiddenCalls: []string{"SQL"}}}},
+				{
+					id: "migration-up", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"},
+					// Column helpers may live outside Up. The SQLite probe checks which columns actually receive the modifiers.
+					selectorCalls: []string{"Default", "References", "CascadeOnDelete"},
+					declarations:  []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"AddColumn", "CreateTable", "UniqueIndex"}, forbiddenCalls: []string{"SQL"}}},
+				},
 				{id: "migration-down", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true, selectorCalls: []string{"DropColumn", "DropTable"}, forbiddenCalls: []string{"SQL"}}}},
 				{id: "migration-dsl", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, forbiddenCalls: []string{"SQL"}},
 			},

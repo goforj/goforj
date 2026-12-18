@@ -628,7 +628,7 @@ func evaluationComparisonJobs(evaluationIDs []string, trials int) []evaluationCo
 }
 
 // runEvaluationComparisonJobs stores each worker outcome at its planned position, keeping command output reproducible.
-func runEvaluationComparisonJobs(ctx context.Context, progress io.Writer, jobs []evaluationComparisonJob, workerCount, trials int, run func(context.Context, evaluationComparisonJob, int) (eval.GuidanceDiagnosticResult, []error)) ([]eval.GuidanceDiagnosticResult, []error) {
+func runEvaluationComparisonJobs(ctx context.Context, progress io.Writer, jobs []evaluationComparisonJob, workerCount, trials int, run func(context.Context, evaluationComparisonJob, int) (eval.GuidanceDiagnosticResult, []error)) ([]comparisonResult, []error) {
 	commandContext, stop := context.WithCancel(ctx)
 	defer stop()
 	results := make([]eval.GuidanceDiagnosticResult, len(jobs))
@@ -646,11 +646,11 @@ func runEvaluationComparisonJobs(ctx context.Context, progress io.Writer, jobs [
 			stop()
 		}
 	})
-	orderedResults := make([]eval.GuidanceDiagnosticResult, 0, len(jobs))
+	orderedResults := make([]comparisonResult, 0, len(jobs))
 	var attemptErrors []error
 	for index, jobErrors := range errorsByJob {
 		if completed[index] {
-			orderedResults = append(orderedResults, results[index])
+			orderedResults = append(orderedResults, comparisonResult{GuidanceDiagnosticResult: results[index], rejected: len(jobErrors) != 0})
 		}
 		attemptErrors = append(attemptErrors, jobErrors...)
 	}

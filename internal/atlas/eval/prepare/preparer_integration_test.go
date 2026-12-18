@@ -519,6 +519,13 @@ func TestAddMigrationVerifierCalibration(t *testing.T) {
 		old:        `schema.Text("status")`,
 		mutant:     `schema.Text("state")`,
 		wantFailed: "migration-round-trip",
+		alternates: []evaluationFileMutation{
+			{path: "migrations/app/default/*_add_status_to_invoices.go", old: `schema.Text("status").Default("open")`, replacement: "invoiceStatus()"},
+			{path: "migrations/app/default/*_add_status_to_invoices.go", old: `type AddStatusToInvoices struct{}`, replacement: `type AddStatusToInvoices struct{}
+
+// invoiceStatus keeps pre-existing invoices readable after the migration.
+func invoiceStatus() schema.Column { return schema.Text("status").Default("open") }`},
+		},
 		extraMutants: []evaluationBehaviorMutation{
 			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `.CascadeOnDelete()`, mutant: "", wantFailed: "migration-up", wantCompile: true},
 			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `"invoice_labels_unique", "invoice_id", "label"`, mutant: `"invoice_labels_unique", "label"`, wantFailed: "migration-round-trip", wantCompile: true},

@@ -63,7 +63,7 @@ Use the evaluation program at three cadences:
 | Provider smoke | Fresh sessions over the smallest release-critical tier | Detect tool-discovery and agent-behavior regressions early. |
 | Release benchmark | Repeated paired trials over the promoted portfolio | Publish reliability, per-capability outcomes, failure classes, and treatment attribution. |
 
-Pull requests that change Atlas, scenarios, templates, the generator, or the calibration workflow run the seven [framework convention checks](#framework-conventions) against generated Projects. Start the `verifier calibration` workflow manually to run all 24 shards. The ordinary framework integration profile deliberately excludes these exhaustive fixture permutations:
+Pull requests that change Atlas, scenarios, templates, the generator, make commands, the schema DSL, or the calibration workflow run the seven [framework convention checks](#framework-conventions) against generated Projects. Start the `verifier calibration` workflow manually to run all 24 shards. The ordinary framework integration profile deliberately excludes these exhaustive fixture permutations:
 
 ```sh
 forj test:integration framework --framework-profile=verifiercalibration --shard=1/24
@@ -109,7 +109,7 @@ The `add-migration/v4` verifier starts with an existing SQLite invoice. It check
 
 To compare offline guidance with Atlas MCP, use the [treatment ladder](#treatment-ladder) command with `--tier conventions --control agents-skills --treatment atlas`. One trial starts 14 fresh Codex sessions. Use a disposable credential and a separate artifact key. The local backend runs agent code without isolation. CI only runs calibration against maintained examples and deliberately broken variants. It needs no provider credentials.
 
-Read the paired counts on standard error after `suite` or `compare` finishes. Each row counts trials where both profiles passed a check, only the control passed, only the treatment passed, both failed, or a comparison was unavailable. Unpaired trials include skipped checks, ineligible evidence and interrupted sessions. The `diagnostic-completed` row tracks whether both attempts finished verification. Inspect individual checks to see what the applications did. The JSON results on standard output and the retained attempt reports contain the details.
+Read the paired counts on standard error after `suite` or `compare` finishes. Each row counts trials where both profiles passed a check, only the control passed, only the treatment passed, both failed, or a comparison was unavailable. Unpaired trials include skipped checks, ineligible evidence, interrupted sessions and pairs the supervisor rejected. The `diagnostic-completed` row counts pairs that finished verification and passed the supervisor’s comparison checks. Inspect individual checks to see what the applications did. The JSON results on standard output and the retained attempt reports contain the details.
 
 Quality checks do not change the application outcome. `new-go-doc-comments` looks for comments starting with the declaration name on functions, methods, types, constants and package variables in new production Go files. It skips tests and files with a Go generated-code header. `invoice-validation-api` looks for `web.BindValid` in `Controller.Store` with inline `input.Define` rules or a direct binding in the same file. A helper in another file can escape this syntax check. The HTTP probe tests whether the endpoint accepts valid requests and returns the expected errors.
 

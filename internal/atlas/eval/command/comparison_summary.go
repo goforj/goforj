@@ -15,6 +15,12 @@ var conventionEvaluations = []string{
 	"create-data-resource", "model-relationships", "repair-wire-provider",
 }
 
+// comparisonResult retains both attempts for JSON output even if the supervisor rejected the pair.
+type comparisonResult struct {
+	eval.GuidanceDiagnosticResult
+	rejected bool
+}
+
 // pairedCounts preserves direction and missing evidence even when the run stops before all jobs start.
 type pairedCounts struct {
 	both, controlOnly, treatmentOnly, neither int
@@ -60,7 +66,7 @@ func comparisonChecks(attempt eval.GuidanceDiagnosticAttempt) map[string]eval.En
 }
 
 // printPairedSummary uses planned trials as the denominator and never prints candidate-supplied evidence.
-func printPairedSummary(w io.Writer, ids []string, trials int, profiles []string, results []eval.GuidanceDiagnosticResult) {
+func printPairedSummary(w io.Writer, ids []string, trials int, profiles []string, results []comparisonResult) {
 	if w == nil {
 		return
 	}
@@ -69,7 +75,7 @@ func printPairedSummary(w io.Writer, ids []string, trials int, profiles []string
 		rows[id] = map[string]pairedCounts{"diagnostic-completed": {}}
 	}
 	for _, pair := range results {
-		if len(pair.Attempts) != 2 {
+		if pair.rejected || len(pair.Attempts) != 2 {
 			continue
 		}
 		a, b := pair.Attempts[0], pair.Attempts[1]
