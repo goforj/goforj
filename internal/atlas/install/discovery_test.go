@@ -1,6 +1,7 @@
 package install
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -324,4 +325,32 @@ func TestOpenCodeClaudeFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertContains(t, path, "GoForj Projects")
+}
+
+// TestDiscoverySessionHint distinguishes real profile changes from previews and repeat installs.
+func TestDiscoverySessionHint(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		existing             string
+		dry, router, changed bool
+		want                 string
+	}{
+		{"preview", "", true, true, false, "Would install Codex Atlas router"},
+		{"guidance only", "", false, false, true, "Added or refreshed GoForj discovery"},
+		{"add router", "guidance", false, true, true, "Updated Codex Atlas router"},
+		{"already current", "both", false, true, false, "Codex discovery: current"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			isolateDiscovery(t)
+			selected := []string{"codex"}
+			if tc.existing != "" {
+				InstallDiscoveryTo(io.Discard, selected, false, tc.existing == "both")
+			}
+			var details strings.Builder
+			changed := InstallDiscoveryTo(&details, selected, tc.dry, tc.router)
+			if changed != tc.changed || !strings.Contains(details.String(), tc.want) {
+				t.Fatalf("changed=%t, details=%q", changed, details.String())
+			}
+		})
+	}
 }

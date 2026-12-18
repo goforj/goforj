@@ -127,3 +127,18 @@ func TestComponentErrorIndent(t *testing.T) {
 		}
 	}
 }
+
+// TestAtlasSessionHint keeps agent setup advice beside the installation summary and above the next steps.
+func TestAtlasSessionHint(t *testing.T) {
+	renderer := ProjectRenderer{config: &project.Config{ProjectName: "Ledger"}, stats: &renderStats{}}
+	for _, changed := range []bool{false, true} {
+		summary := ansi.Strip(renderer.creationSummary("Codex · guidelines, skills, MCP" + atlasSessionHint(changed)))
+		want := "   Atlas · Codex · guidelines, skills, MCP"
+		if changed {
+			want += " · Start a new agent session"
+		}
+		if !strings.Contains(summary, "\n"+want+"\n\n   Review .env") || strings.Contains(summary, "config.toml") {
+			t.Fatalf("changed=%t: %s", changed, summary)
+		}
+	}
+}

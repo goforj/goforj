@@ -8,6 +8,14 @@ import (
 	"goforj.dev/console"
 )
 
+// atlasSessionHint keeps the restart advice next to Atlas instead of repeating it for every updated file.
+func atlasSessionHint(changed bool) string {
+	if !changed {
+		return ""
+	}
+	return console.Style(" · Start a new agent session", console.ColorGray)
+}
+
 // hasDevWatches mirrors the dev command's startup check before suggesting a long-running process.
 func (p *ProjectRenderer) hasDevWatches() bool {
 	return len(p.config.Dev.Apps) > 0 || len(p.config.Dev.Watches) > 0
