@@ -17,6 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"goforj.dev/cache"
 	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
 	"goforj.dev/web"
@@ -26,7 +27,8 @@ import (
 {{- end }}
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/gorm"
+	"database/sql"
+	"goforj.dev/orm"
 )
 
 const (
@@ -88,16 +90,11 @@ const invalidPasswordHash = "$2a$10$7EqJtq98hPqEX7fNZaFWoOHi9r4XN0S7MsOoJ162i3A1
 
 // Service owns authentication, session issuance, and session lifecycle policy.
 type Service struct {
-	users         *UserRepo
-	sessions      *AuthSessionRepo
+	db orm.DB
+	cache *cache.Cache
 	{{- if .Components.OAuth }}
-	identities    *AuthIdentityRepo
-	oauthStates   *OAuthStateRepo
 	providers     *OAuthProviders
 	{{- end }}
-	verifications *EmailVerificationRepo
-	resets        *PasswordResetRepo
-	attempts      *LoginAttemptRepo
 	delivery      Delivery
 	logger        *logger.AppLogger
 	refreshLocks  [refreshSessionLockStripes]sync.Mutex
@@ -184,16 +181,11 @@ type TokenSession struct {
 
 // NewService creates the generated auth service.
 func NewService(
-	users *UserRepo,
-	sessions *AuthSessionRepo,
+	db orm.DB,
+	cacheStore *cache.Cache,
 	{{- if .Components.OAuth }}
-	identities *AuthIdentityRepo,
-	oauthStates *OAuthStateRepo,
 	providers *OAuthProviders,
 	{{- end }}
-	verifications *EmailVerificationRepo,
-	resets *PasswordResetRepo,
-	attempts *LoginAttemptRepo,
 	delivery Delivery,
 	logger *logger.AppLogger,
 	{{- if .Components.Metrics }}
@@ -205,16 +197,11 @@ func NewService(
 		componentLogger = componentLogger.WithComponent("Auth")
 	}
 	return &Service{
-		users:         users,
-		sessions:      sessions,
+		db: db,
+		cache: cacheStore,
 		{{- if .Components.OAuth }}
-		identities:    identities,
-		oauthStates:   oauthStates,
 		providers:     providers,
 		{{- end }}
-		verifications: verifications,
-		resets:        resets,
-		attempts:      attempts,
 		delivery:      delivery,
 		logger:        componentLogger,
 		{{- if .Components.Metrics }}
@@ -323,9 +310,9 @@ func (s *Service) Authenticate(ctx context.Context, input AuthenticateInput) (*U
 {{- end }}
 		return nil, SessionTokens{}, ErrRateLimited
 	}
-	user, err := s.users.WithContext(ctx).ByLogin(login)
+	user, err := s.usersByLogin(ctx, login)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 			// Spend roughly the same bcrypt work here so the missing-user path
 			// does not return materially faster than the wrong-password path.
 			_ = bcrypt.CompareHashAndPassword([]byte(invalidPasswordHash), []byte(password))
@@ -388,7 +375,7 @@ func (s *Service) Authenticate(ctx context.Context, input AuthenticateInput) (*U
 	now = time.Now().UTC()
 	user.LastLoginAt = &now
 	user.LastSeenAt = &now
-	if err := s.users.Save(ctx, user); err != nil {
+	if err := s.usersSave(ctx, user); err != nil {
 		return nil, SessionTokens{}, err
 	}
 {{- if .Components.Metrics }}
@@ -412,14 +399,14 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (*RegisterR
 	if username == "" {
 		username = email
 	}
-	if _, err := s.users.WithContext(ctx).ByEmail(email); err == nil {
+	if _, err := s.usersByEmail(ctx, email); err == nil {
 		return nil, ErrEmailTaken
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if _, err := s.users.WithContext(ctx).ByLogin(username); err == nil {
+	if _, err := s.usersByLogin(ctx, username); err == nil {
 		return nil, ErrUsernameTaken
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 
@@ -445,7 +432,7 @@ func (s *Service) Register(ctx context.Context, input RegisterInput) (*RegisterR
 	now := time.Now().UTC()
 	user.LastLoginAt = &now
 	user.LastSeenAt = &now
-	if err := s.users.Save(ctx, user); err != nil {
+	if err := s.usersSave(ctx, user); err != nil {
 		return nil, err
 	}
 	return &RegisterResult{
@@ -491,8 +478,8 @@ func (s *Service) handleRefreshSession(r web.Context, allowReplay, rotate bool) 
 		if session.LastSeenAt != nil {
 			lastSeenAt = session.LastSeenAt.UTC()
 		}
-		s.users.TouchProfileLastSeen(r.Context(), user, lastSeenAt)
-		if err := s.users.PersistLastSeen(r.Context(), user.ID, lastSeenAt); err != nil {
+		s.usersTouchProfileLastSeen(r.Context(), user, lastSeenAt)
+		if err := s.usersPersistLastSeen(r.Context(), user.ID, lastSeenAt); err != nil {
 			return nil, SessionTokens{}, err
 		}
 		return user, tokens, nil
@@ -518,7 +505,7 @@ func (s *Service) Logout(r web.Context) error {
 	defer flow.Done()
 {{- end }}
 	if sessionID := s.sessionIDFromRequest(r); sessionID != "" {
-		if err := s.sessions.Revoke(r.Context(), sessionID, time.Now().UTC()); err != nil {
+		if err := s.sessionsRevoke(r.Context(), sessionID, time.Now().UTC()); err != nil {
 {{- if .Components.Metrics }}
 			flow.Set("failed", "revoke_failed")
 {{- end }}
@@ -547,7 +534,7 @@ func (s *Service) LogoutAll(r web.Context) error {
 		s.ClearSessionCookies(r)
 		return nil
 	}
-	if err := s.sessions.RevokeAllForUser(r.Context(), userID, time.Now().UTC()); err != nil {
+	if err := s.sessionsRevokeAllForUser(r.Context(), userID, time.Now().UTC()); err != nil {
 {{- if .Components.Metrics }}
 		flow.Set("failed", "revoke_failed")
 {{- end }}
@@ -559,14 +546,14 @@ func (s *Service) LogoutAll(r web.Context) error {
 
 // CreateUser creates a local auth user explicitly through the service layer.
 func (s *Service) CreateUser(ctx context.Context, username, email, password, displayName string, active bool) (*User, error) {
-	if _, err := s.users.WithContext(ctx).ByLogin(username); err == nil {
+	if _, err := s.usersByLogin(ctx, username); err == nil {
 		return nil, ErrUsernameTaken
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
-	if _, err := s.users.WithContext(ctx).ByEmail(email); err == nil {
+	if _, err := s.usersByEmail(ctx, email); err == nil {
 		return nil, ErrEmailTaken
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if err := s.validatePassword(password); err != nil {
@@ -587,7 +574,7 @@ func (s *Service) CreateUser(ctx context.Context, username, email, password, dis
 		PasswordHash: string(hash),
 		Active:       active,
 	}
-	if err := s.users.Create(ctx, user); err != nil {
+	if err := s.usersCreate(ctx, user); err != nil {
 		return nil, err
 	}
 	return user, nil
@@ -595,7 +582,7 @@ func (s *Service) CreateUser(ctx context.Context, username, email, password, dis
 
 // SetPassword replaces a local auth user's password and clears lockout state.
 func (s *Service) SetPassword(ctx context.Context, login, password string) (*User, error) {
-	user, err := s.users.WithContext(ctx).ByLogin(login)
+	user, err := s.usersByLogin(ctx, login)
 	if err != nil {
 		return nil, err
 	}
@@ -609,7 +596,7 @@ func (s *Service) SetPassword(ctx context.Context, login, password string) (*Use
 	user.PasswordHash = string(hash)
 	user.FailedLoginAttempts = 0
 	user.LockedUntil = nil
-	if err := s.users.Save(ctx, user); err != nil {
+	if err := s.usersSave(ctx, user); err != nil {
 		return nil, err
 	}
 	return user, nil
@@ -693,7 +680,7 @@ func (s *Service) beginOAuth(r web.Context, providerName string, linkUserID *int
 		RedirectTo:   sanitizeOAuthRedirectTarget(r.Query("next")),
 		ExpiresAt:    time.Now().UTC().Add(oauthStateTTL()),
 	}
-	if err := s.oauthStates.WithContext(r.Context()).Save(state); err != nil {
+	if err := s.oauthStatesSave(r.Context(), state); err != nil {
 		return "", err
 	}
 	return provider.AuthCodeURL(state, oauthCallbackURL(r, provider.Name()))
@@ -714,9 +701,9 @@ func (s *Service) CompleteOAuthCallback(r web.Context, providerName, stateValue,
 		return nil, ErrProviderDisabled
 	}
 	now := time.Now().UTC()
-	state, err := s.oauthStates.WithContext(r.Context()).ActiveByProviderState(str.Of(provider.Name()).ToLower().TrimSpace().String(), strings.TrimSpace(stateValue), now)
+	state, err := s.oauthStatesActiveByProviderState(r.Context(), str.Of(provider.Name()).ToLower().TrimSpace().String(), strings.TrimSpace(stateValue), now)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 {{- if .Components.Metrics }}
 			flow.Set("invalid", "invalid_state")
 {{- end }}
@@ -724,7 +711,7 @@ func (s *Service) CompleteOAuthCallback(r web.Context, providerName, stateValue,
 		}
 		return nil, err
 	}
-	if err := s.oauthStates.WithContext(r.Context()).MarkUsed(state.ID, now); err != nil {
+	if err := s.oauthStatesMarkUsed(r.Context(), state.ID, now); err != nil {
 		return nil, err
 	}
 	callback := OAuthCallback{
@@ -748,7 +735,7 @@ func (s *Service) CompleteOAuthCallback(r web.Context, providerName, stateValue,
 			}
 			return nil, err
 		}
-		user, err := s.users.ByID(r.Context(), *state.LinkUserID)
+		user, err := s.usersByID(r.Context(), *state.LinkUserID)
 		if err != nil {
 			return nil, err
 		}
@@ -795,9 +782,9 @@ func (s *Service) FindOrCreateUserFromProviderIdentity(ctx context.Context, iden
 	if identity.Provider == "" || identity.Subject == "" {
 		return nil, nil, false, ErrUnauthorized
 	}
-	existingIdentity, err := s.identities.WithContext(ctx).ByProviderSubject(identity.Provider, identity.Subject)
+	existingIdentity, err := s.identitiesByProviderSubject(ctx, identity.Provider, identity.Subject)
 	if err == nil {
-			user, userErr := s.users.ByIDFresh(ctx, existingIdentity.UserID)
+			user, userErr := s.usersByIDFresh(ctx, existingIdentity.UserID)
 		if userErr != nil {
 			return nil, nil, false, userErr
 		}
@@ -809,17 +796,17 @@ func (s *Service) FindOrCreateUserFromProviderIdentity(ctx context.Context, iden
 		}
 		return user, existingIdentity, false, nil
 	}
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, false, err
 	}
 	if identity.Email != "" {
-		user, emailErr := s.users.WithContext(ctx).ByEmail(identity.Email)
+		user, emailErr := s.usersByEmail(ctx, identity.Email)
 		if emailErr == nil {
 			// Do not auto-link by shared email. Provider auth must explicitly link
 			// to an authenticated account so same-email collisions stay deliberate.
 			return user, nil, false, ErrIdentityLinkRequired
 		}
-		if emailErr != nil && !errors.Is(emailErr, gorm.ErrRecordNotFound) {
+		if emailErr != nil && !errors.Is(emailErr, sql.ErrNoRows) {
 			return nil, nil, false, emailErr
 		}
 	}
@@ -835,7 +822,7 @@ func (s *Service) FindOrCreateUserFromProviderIdentity(ctx context.Context, iden
 	if identity.EmailVerified && user.Email != "" && !strings.HasSuffix(user.Email, ".oauth.invalid") {
 		user.EmailVerifiedAt = &now
 	}
-	if err := s.users.Create(ctx, user); err != nil {
+	if err := s.usersCreate(ctx, user); err != nil {
 		return nil, nil, false, err
 	}
 	authIdentity := &AuthIdentity{
@@ -853,11 +840,11 @@ func (s *Service) LinkIdentity(ctx context.Context, userID int64, identity Provi
 	if identity.Provider == "" || identity.Subject == "" {
 		return nil, ErrUnauthorized
 	}
-	user, err := s.users.ByIDFresh(ctx, userID)
+	user, err := s.usersByIDFresh(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	existingIdentity, err := s.identities.WithContext(ctx).ByProviderSubject(identity.Provider, identity.Subject)
+	existingIdentity, err := s.identitiesByProviderSubject(ctx, identity.Provider, identity.Subject)
 	if err == nil {
 		if existingIdentity.UserID != userID {
 			return nil, ErrIdentityAlreadyLinked
@@ -867,7 +854,7 @@ func (s *Service) LinkIdentity(ctx context.Context, userID int64, identity Provi
 		}
 		return existingIdentity, nil
 	}
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	authIdentity := &AuthIdentity{
@@ -879,7 +866,7 @@ func (s *Service) LinkIdentity(ctx context.Context, userID int64, identity Provi
 	if identity.EmailVerified && user.EmailVerifiedAt == nil && strings.EqualFold(user.Email, identity.Email) {
 		now := time.Now().UTC()
 		user.EmailVerifiedAt = &now
-			if err := s.users.Save(ctx, user); err != nil {
+			if err := s.usersSave(ctx, user); err != nil {
 			return nil, err
 		}
 	}
@@ -888,9 +875,9 @@ func (s *Service) LinkIdentity(ctx context.Context, userID int64, identity Provi
 
 // UnlinkIdentity removes one linked provider identity when another auth path remains.
 func (s *Service) UnlinkIdentity(ctx context.Context, userID int64, provider, subject string) error {
-	identity, err := s.identities.WithContext(ctx).ByProviderSubject(provider, subject)
+	identity, err := s.identitiesByProviderSubject(ctx, provider, subject)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return ErrIdentityNotFound
 		}
 		return err
@@ -898,23 +885,23 @@ func (s *Service) UnlinkIdentity(ctx context.Context, userID int64, provider, su
 	if identity.UserID != userID {
 		return ErrUnauthorized
 	}
-	user, err := s.users.ByIDFresh(ctx, userID)
+	user, err := s.usersByIDFresh(ctx, userID)
 	if err != nil {
 		return err
 	}
-	count, err := s.identities.CountByUserID(userID)
+	count, err := s.identitiesCountByUserID(context.Background(), userID)
 	if err != nil {
 		return err
 	}
 	if count <= 1 && !hasUsableLocalPassword(user) {
 		return ErrLastAuthMethod
 	}
-	return s.identities.Delete(identity.ID)
+	return s.identitiesDelete(context.Background(), identity.ID)
 }
 
 // Identities returns the linked provider identities for one user.
 func (s *Service) Identities(userID int64) ([]AuthIdentity, error) {
-	return s.identities.ByUserID(userID)
+	return s.identitiesByUserID(context.Background(), userID)
 }
 
 // AuthenticateWithProvider resolves one provider identity and issues a local auth session.
@@ -942,11 +929,11 @@ func (s *Service) AuthenticateWithProvider(ctx context.Context, provider OAuthPr
 	user.LastSeenAt = &now
 	if authIdentity != nil {
 		authIdentity.LastLoginAt = &now
-		if err := s.identities.WithContext(ctx).Save(authIdentity); err != nil {
+		if err := s.identitiesSave(ctx, authIdentity); err != nil {
 			return nil, nil, SessionTokens{}, err
 		}
 	}
-	if err := s.users.Save(ctx, user); err != nil {
+	if err := s.usersSave(ctx, user); err != nil {
 		return nil, nil, SessionTokens{}, err
 	}
 	return user, authIdentity, tokens, nil
@@ -967,7 +954,7 @@ func (s *Service) ChangePassword(r web.Context, currentPassword, newPassword str
 {{- end }}
 		return nil, ErrUnauthorized
 	}
-	user, err := s.users.ByIDFresh(r.Context(), userID)
+	user, err := s.usersByIDFresh(r.Context(), userID)
 	if err != nil || !user.Active {
 {{- if .Components.Metrics }}
 		flow.Set("unauthorized", "unauthorized")
@@ -990,10 +977,10 @@ func (s *Service) ChangePassword(r web.Context, currentPassword, newPassword str
 	user.PasswordHash = string(hash)
 	now := time.Now().UTC()
 	user.LastSeenAt = &now
-	if err := s.users.Save(r.Context(), user); err != nil {
+	if err := s.usersSave(r.Context(), user); err != nil {
 		return nil, err
 	}
-	if err := s.sessions.RevokeAllForUserExcept(r.Context(), userID, currentSessionID, now); err != nil {
+	if err := s.sessionsRevokeAllForUserExcept(r.Context(), userID, currentSessionID, now); err != nil {
 		return nil, err
 	}
 {{- if .Components.Metrics }}
@@ -1008,7 +995,7 @@ func (s *Service) UpdateProfile(r web.Context, displayName, email string) (*User
 	if userID == 0 {
 		return nil, ErrUnauthorized
 	}
-	user, err := s.users.ByIDFresh(r.Context(), userID)
+	user, err := s.usersByIDFresh(r.Context(), userID)
 	if err != nil || !user.Active {
 		return nil, ErrUnauthorized
 	}
@@ -1017,11 +1004,11 @@ func (s *Service) UpdateProfile(r web.Context, displayName, email string) (*User
 	if displayName == "" || email == "" {
 		return nil, errors.New("display_name and email are required")
 	}
-	existingUser, err := s.users.WithContext(r.Context()).ByEmail(email)
+	existingUser, err := s.usersByEmail(r.Context(), email)
 	switch {
 	case err == nil && existingUser.ID != user.ID:
 		return nil, ErrEmailTaken
-	case err != nil && !errors.Is(err, gorm.ErrRecordNotFound):
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
 		return nil, err
 	}
 	emailChanged := !strings.EqualFold(strings.TrimSpace(user.Email), email)
@@ -1032,7 +1019,7 @@ func (s *Service) UpdateProfile(r web.Context, displayName, email string) (*User
 	}
 	now := time.Now().UTC()
 	user.LastSeenAt = &now
-	if err := s.users.Save(r.Context(), user); err != nil {
+	if err := s.usersSave(r.Context(), user); err != nil {
 		return nil, err
 	}
 	return user, nil
@@ -1052,9 +1039,9 @@ func (s *Service) RequestPasswordReset(ctx context.Context, login, userAgent, ip
 		return "", nil
 	}
 	ipAddress = normalizeIPAddress(ipAddress)
-	user, err := s.users.WithContext(ctx).ByLogin(normalizedLogin)
+	user, err := s.usersByLogin(ctx, normalizedLogin)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 {{- if .Components.Metrics }}
 			flow.Set("noop", "missing_user")
 {{- end }}
@@ -1069,7 +1056,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, login, userAgent, ip
 		return "", nil
 	}
 	now := time.Now().UTC()
-	if err := s.resets.WithContext(ctx).RevokeActiveForUser(user.ID, now); err != nil {
+	if err := s.resetsRevokeActiveForUser(ctx, user.ID, now); err != nil {
 		return "", err
 	}
 	rawToken, err := randomToken(32)
@@ -1083,7 +1070,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, login, userAgent, ip
 		UserAgent: strings.TrimSpace(userAgent),
 		IPAddress: strings.TrimSpace(ipAddress),
 	}
-	if err := s.resets.WithContext(ctx).Save(reset); err != nil {
+	if err := s.resetsSave(ctx, reset); err != nil {
 		return "", err
 	}
 	if err := s.delivery.SendPasswordReset(ctx, PasswordResetDelivery{
@@ -1120,7 +1107,7 @@ func (s *Service) RequestEmailVerification(r web.Context) (string, error) {
 {{- end }}
 		return "", ErrUnauthorized
 	}
-	user, err := s.users.ByIDFresh(r.Context(), userID)
+	user, err := s.usersByIDFresh(r.Context(), userID)
 	if err != nil || !user.Active {
 {{- if .Components.Metrics }}
 		flow.Set("unauthorized", "unauthorized")
@@ -1151,7 +1138,7 @@ func (s *Service) RequestEmailVerification(r web.Context) (string, error) {
 
 func (s *Service) issueEmailVerification(ctx context.Context, user *User, userAgent, ipAddress string) (string, error) {
 	now := time.Now().UTC()
-	if err := s.verifications.WithContext(ctx).RevokeActiveForUser(user.ID, now); err != nil {
+	if err := s.verificationsRevokeActiveForUser(ctx, user.ID, now); err != nil {
 		return "", err
 	}
 	rawToken, err := randomToken(32)
@@ -1165,7 +1152,7 @@ func (s *Service) issueEmailVerification(ctx context.Context, user *User, userAg
 		UserAgent: strings.TrimSpace(userAgent),
 		IPAddress: normalizeIPAddress(ipAddress),
 	}
-	if err := s.verifications.WithContext(ctx).Save(verification); err != nil {
+	if err := s.verificationsSave(ctx, verification); err != nil {
 		return "", err
 	}
 	if err := s.delivery.SendEmailVerification(ctx, EmailVerificationDelivery{
@@ -1197,9 +1184,9 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 		return ErrInvalidPasswordResetToken
 	}
 	now := time.Now().UTC()
-	reset, err := s.resets.WithContext(ctx).ActiveByTokenHash(hashOpaqueToken(token), now)
+	reset, err := s.resetsActiveByTokenHash(ctx, hashOpaqueToken(token), now)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 {{- if .Components.Metrics }}
 			flow.Set("invalid", "invalid_token")
 {{- end }}
@@ -1207,7 +1194,7 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 		}
 		return err
 	}
-	user, err := s.users.ByIDFresh(ctx, reset.UserID)
+	user, err := s.usersByIDFresh(ctx, reset.UserID)
 	if err != nil || !user.Active {
 {{- if .Components.Metrics }}
 		flow.Set("invalid", "invalid_token")
@@ -1225,13 +1212,13 @@ func (s *Service) ResetPassword(ctx context.Context, token, newPassword string) 
 	user.FailedLoginAttempts = 0
 	user.LockedUntil = nil
 	user.LastSeenAt = &now
-	if err := s.users.Save(ctx, user); err != nil {
+	if err := s.usersSave(ctx, user); err != nil {
 		return err
 	}
-	if err := s.resets.WithContext(ctx).MarkUsed(reset.ID, now); err != nil {
+	if err := s.resetsMarkUsed(ctx, reset.ID, now); err != nil {
 		return err
 	}
-	if err := s.sessions.RevokeAllForUser(ctx, user.ID, now); err != nil {
+	if err := s.sessionsRevokeAllForUser(ctx, user.ID, now); err != nil {
 		return err
 	}
 {{- if .Components.Metrics }}
@@ -1254,9 +1241,9 @@ func (s *Service) VerifyEmail(ctx context.Context, token string) (*User, error) 
 		return nil, ErrInvalidEmailVerificationToken
 	}
 	now := time.Now().UTC()
-	verification, err := s.verifications.WithContext(ctx).ActiveByTokenHash(hashOpaqueToken(token), now)
+	verification, err := s.verificationsActiveByTokenHash(ctx, hashOpaqueToken(token), now)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 {{- if .Components.Metrics }}
 			flow.Set("invalid", "invalid_token")
 {{- end }}
@@ -1264,7 +1251,7 @@ func (s *Service) VerifyEmail(ctx context.Context, token string) (*User, error) 
 		}
 		return nil, err
 	}
-	user, err := s.users.ByIDFresh(ctx, verification.UserID)
+	user, err := s.usersByIDFresh(ctx, verification.UserID)
 	if err != nil || !user.Active {
 {{- if .Components.Metrics }}
 		flow.Set("invalid", "invalid_token")
@@ -1273,10 +1260,10 @@ func (s *Service) VerifyEmail(ctx context.Context, token string) (*User, error) 
 	}
 	user.EmailVerifiedAt = &now
 	user.LastSeenAt = &now
-	if err := s.users.Save(ctx, user); err != nil {
+	if err := s.usersSave(ctx, user); err != nil {
 		return nil, err
 	}
-	if err := s.verifications.WithContext(ctx).MarkUsed(verification.ID, now); err != nil {
+	if err := s.verificationsMarkUsed(ctx, verification.ID, now); err != nil {
 		return nil, err
 	}
 {{- if .Components.Metrics }}
@@ -1305,7 +1292,7 @@ func (s *Service) RevokeSession(r web.Context, sessionID string) (bool, error) {
 {{- end }}
 		return false, ErrUnauthorized
 	}
-	session, err := s.sessions.ByIDFresh(r.Context(), sessionID)
+	session, err := s.sessionsByIDFresh(r.Context(), sessionID)
 	if err != nil {
 {{- if .Components.Metrics }}
 		flow.Set("unauthorized", "invalid_session")
@@ -1318,7 +1305,7 @@ func (s *Service) RevokeSession(r web.Context, sessionID string) (bool, error) {
 {{- end }}
 		return false, ErrUnauthorized
 	}
-	if err := s.sessions.Revoke(r.Context(), sessionID, time.Now().UTC()); err != nil {
+	if err := s.sessionsRevoke(r.Context(), sessionID, time.Now().UTC()); err != nil {
 		return false, err
 	}
 	current := sessionID == s.sessionIDFromRequest(r)
@@ -1349,7 +1336,7 @@ func (s *Service) Sessions(r web.Context) ([]TokenSession, error) {
 		return nil, ErrUnauthorized
 	}
 	currentSessionID := s.sessionIDFromRequest(r)
-	sessions, err := s.sessions.WithContext(r.Context()).ActiveByUserID(userID, time.Now().UTC())
+	sessions, err := s.sessionsActiveByUserID(r.Context(), userID, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -1365,28 +1352,28 @@ func (s *Service) Sessions(r web.Context) ([]TokenSession, error) {
 
 // CleanupExpiredSessions removes expired session rows.
 func (s *Service) CleanupExpiredSessions(now time.Time) (int64, error) {
-	return s.sessions.CleanupExpired(context.Background(), now)
+	return s.sessionsCleanupExpired(context.Background(), now)
 }
 
 // CleanupExpiredPasswordResets removes stale password reset grants.
 func (s *Service) CleanupExpiredPasswordResets(now time.Time) (int64, error) {
-	return s.resets.WithContext(context.Background()).CleanupExpired(now)
+	return s.resetsCleanupExpired(context.Background(), now)
 }
 
 // CleanupExpiredEmailVerifications removes stale email verification grants.
 func (s *Service) CleanupExpiredEmailVerifications(now time.Time) (int64, error) {
-	return s.verifications.WithContext(context.Background()).CleanupExpired(now)
+	return s.verificationsCleanupExpired(context.Background(), now)
 }
 
 // CleanupExpiredLoginAttempts removes stale login attempt tracker rows.
 func (s *Service) CleanupExpiredLoginAttempts(now time.Time) (int64, error) {
-	return s.attempts.WithContext(context.Background()).CleanupExpired(now)
+	return s.attemptsCleanupExpired(context.Background(), now)
 }
 
 {{- if .Components.OAuth }}
 // CleanupExpiredOAuthStates removes stale OAuth callback state rows.
 func (s *Service) CleanupExpiredOAuthStates(now time.Time) (int64, error) {
-	return s.oauthStates.WithContext(context.Background()).CleanupExpired(now)
+	return s.oauthStatesCleanupExpired(context.Background(), now)
 }
 {{- end }}
 
@@ -1454,7 +1441,7 @@ func (s *Service) EnsureBootstrapUserFromEnv() (bool, error) {
 {{- end }}
 		return false, nil
 	}
-	if _, err := s.users.WithContext(context.Background()).ByLogin(username); err == nil {
+	if _, err := s.usersByLogin(context.Background(), username); err == nil {
 {{- if .Components.Metrics }}
 		flow.Set("noop", "already_exists")
 {{- end }}
@@ -1464,7 +1451,7 @@ func (s *Service) EnsureBootstrapUserFromEnv() (bool, error) {
 		flow.Set("noop", "no_migrations")
 {{- end }}
 		return false, nil
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -1478,7 +1465,7 @@ func (s *Service) EnsureBootstrapUserFromEnv() (bool, error) {
 		PasswordHash: string(hash),
 		Active:       true,
 	}
-	if err := s.users.Create(context.Background(), user); err != nil {
+	if err := s.usersCreate(context.Background(), user); err != nil {
 		if isMissingUsersTableError(err) {
 {{- if .Components.Metrics }}
 			flow.Set("noop", "no_migrations")
@@ -1562,7 +1549,7 @@ func (s *Service) userFromAccessCookie(r web.Context) (*User, error) {
 		s.logAuthRequestDebug(r, "access_cookie_rejected", "invalid_access_token", nil, nil, nil, time.Now().UTC())
 		return nil, ErrUnauthorized
 	}
-	session, err := s.sessions.ByID(r.Context(), claims.SessionID)
+	session, err := s.sessionsByID(r.Context(), claims.SessionID)
 	if err != nil {
 		s.logAuthRequestDebug(r, "access_cookie_rejected", "session_not_found", claims, nil, nil, time.Now().UTC())
 		return nil, ErrUnauthorized
@@ -1580,12 +1567,12 @@ func (s *Service) userFromAccessCookie(r web.Context) (*User, error) {
 		s.logAuthRequestDebug(r, "access_cookie_rejected", "session_idle_expired", claims, session, nil, now)
 		return nil, ErrUnauthorized
 	}
-	user, err := s.users.ByIDProfile(r.Context(), claims.UserID)
+	user, err := s.usersByIDProfile(r.Context(), claims.UserID)
 	if err != nil {
 		s.logAuthRequestDebug(r, "access_cookie_rejected", "user_not_found", claims, session, nil, now)
 		return nil, ErrUnauthorized
 	}
-	active, err := s.users.Active(r.Context(), claims.UserID)
+	active, err := s.usersActive(r.Context(), claims.UserID)
 	if err != nil {
 		s.logAuthRequestDebug(r, "access_cookie_rejected", "user_not_found", claims, session, nil, now)
 		return nil, ErrUnauthorized
@@ -1610,7 +1597,7 @@ func (s *Service) authenticateRefreshSession(r web.Context, allowReplay bool) (*
 		s.logAuthRequestDebug(r, "refresh_cookie_rejected", "invalid_refresh_token", nil, nil, nil, time.Now().UTC())
 		return nil, nil, "", false, ErrUnauthorized
 	}
-	session, err := s.sessions.ByIDFresh(r.Context(), sessionID)
+	session, err := s.sessionsByIDFresh(r.Context(), sessionID)
 	if err != nil {
 		s.logAuthRequestDebug(r, "refresh_cookie_rejected", "session_not_found", &accessClaims{SessionID: sessionID}, nil, nil, time.Now().UTC())
 		return nil, nil, "", false, ErrUnauthorized
@@ -1630,12 +1617,12 @@ func (s *Service) authenticateRefreshSession(r web.Context, allowReplay bool) (*
 	}
 	if hashRefreshSecret(secret) != session.RefreshTokenHash {
 		if allowReplay && s.allowRefreshGraceReplay(session, r.Request().UserAgent(), r.RealIP(), now) {
-			user, err := s.users.ByIDProfile(r.Context(), session.UserID)
+			user, err := s.usersByIDProfile(r.Context(), session.UserID)
 			if err != nil {
 				s.logAuthRequestDebug(r, "refresh_cookie_rejected", "user_not_found", &accessClaims{SessionID: sessionID, UserID: session.UserID}, session, nil, now)
 				return nil, nil, "", false, ErrUnauthorized
 			}
-			active, err := s.users.Active(r.Context(), session.UserID)
+			active, err := s.usersActive(r.Context(), session.UserID)
 			if err != nil {
 				s.logAuthRequestDebug(r, "refresh_cookie_rejected", "user_not_found", &accessClaims{SessionID: sessionID, UserID: session.UserID}, session, nil, now)
 				return nil, nil, "", false, ErrUnauthorized
@@ -1651,12 +1638,12 @@ func (s *Service) authenticateRefreshSession(r web.Context, allowReplay bool) (*
 		s.logAuthRequestDebug(r, "refresh_cookie_rejected", "refresh_hash_mismatch", &accessClaims{SessionID: sessionID}, session, nil, now)
 		return nil, nil, "", false, ErrUnauthorized
 	}
-	user, err := s.users.ByIDProfile(r.Context(), session.UserID)
+	user, err := s.usersByIDProfile(r.Context(), session.UserID)
 	if err != nil {
 		s.logAuthRequestDebug(r, "refresh_cookie_rejected", "user_not_found", &accessClaims{SessionID: sessionID, UserID: session.UserID}, session, nil, now)
 		return nil, nil, "", false, ErrUnauthorized
 	}
-	active, err := s.users.Active(r.Context(), session.UserID)
+	active, err := s.usersActive(r.Context(), session.UserID)
 	if err != nil {
 		s.logAuthRequestDebug(r, "refresh_cookie_rejected", "user_not_found", &accessClaims{SessionID: sessionID, UserID: session.UserID}, session, nil, now)
 		return nil, nil, "", false, ErrUnauthorized
@@ -1704,7 +1691,7 @@ func (s *Service) issueSession(ctx context.Context, user *User, remember bool, u
 		UserAgent:        strings.TrimSpace(userAgent),
 		IPAddress:        normalizeIPAddress(ipAddress),
 	}
-	if err := s.sessions.Save(ctx, session); err != nil {
+	if err := s.sessionsCreate(ctx, session); err != nil {
 		return SessionTokens{}, err
 	}
 	return s.buildTokenPairForSession(user, session, refreshSecret)
@@ -1722,7 +1709,7 @@ func (s *Service) rotateRefreshSession(ctx context.Context, user *User, session 
 	session.LastSeenAt = &now
 	session.UserAgent = strings.TrimSpace(userAgent)
 	session.IPAddress = normalizeIPAddress(ipAddress)
-	if err := s.sessions.Save(ctx, session); err != nil {
+	if err := s.sessionsSave(ctx, session); err != nil {
 		return SessionTokens{}, err
 	}
 	return s.buildTokenPairForSession(user, session, refreshSecret)
@@ -1734,7 +1721,7 @@ func (s *Service) issueTokenPairForSession(ctx context.Context, user *User, sess
 	session.LastSeenAt = &now
 	session.UserAgent = strings.TrimSpace(userAgent)
 	session.IPAddress = normalizeIPAddress(ipAddress)
-	if err := s.sessions.Save(ctx, session); err != nil {
+	if err := s.sessionsSave(ctx, session); err != nil {
 		return SessionTokens{}, err
 	}
 	return s.buildTokenPairForSession(user, session, refreshSecret)
@@ -1745,8 +1732,8 @@ func (s *Service) issueAccessOnlyForSession(ctx context.Context, user *User, ses
 	session.LastSeenAt = &now
 	session.UserAgent = strings.TrimSpace(userAgent)
 	session.IPAddress = normalizeIPAddress(ipAddress)
-	s.sessions.TouchLastSeen(ctx, session, now)
-	if err := s.sessions.PersistLastSeen(ctx, session.ID, now); err != nil {
+	s.sessionsTouchLastSeen(ctx, session, now)
+	if err := s.sessionsPersistLastSeen(ctx, session.ID, now); err != nil {
 		return SessionTokens{}, err
 	}
 	return s.issueAccessForSession(user, session)
@@ -1784,16 +1771,16 @@ func (s *Service) persistRequestLastSeen(ctx context.Context, user *User, sessio
 	now = now.UTC()
 	if session != nil {
 		previousSessionSeenAt := session.LastSeenAt
-		s.sessions.TouchLastSeen(ctx, session, now)
+		s.sessionsTouchLastSeen(ctx, session, now)
 		if s.shouldPersistLastSeen(previousSessionSeenAt, now) {
-			_ = s.sessions.PersistLastSeen(ctx, session.ID, now)
+			_ = s.sessionsPersistLastSeen(ctx, session.ID, now)
 		}
 	}
 	if user != nil {
 		previousUserSeenAt := user.LastSeenAt
-		s.users.TouchProfileLastSeen(ctx, user, now)
+		s.usersTouchProfileLastSeen(ctx, user, now)
 		if s.shouldPersistLastSeen(previousUserSeenAt, now) {
-			_ = s.users.PersistLastSeen(ctx, user.ID, now)
+			_ = s.usersPersistLastSeen(ctx, user.ID, now)
 		}
 	}
 }
@@ -1991,7 +1978,7 @@ func (s *Service) userIDFromRequest(r web.Context) int64 {
 		}
 	}
 	if sessionID := s.sessionIDFromRequest(r); sessionID != "" {
-		session, err := s.sessions.ByID(r.Context(), sessionID)
+		session, err := s.sessionsByID(r.Context(), sessionID)
 		if err == nil {
 			return session.UserID
 		}
@@ -2242,9 +2229,9 @@ func (s *Service) loginAttemptBlocked(identifier, ipAddress string, now time.Tim
 	if identifier == "" {
 		return false, nil
 	}
-	attempt, err := s.attempts.WithContext(context.Background()).ByScopeIdentifierIP("login", identifier, ipAddress)
+	attempt, err := s.attemptsByScopeIdentifierIP(context.Background(), "login", identifier, ipAddress)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
 		return false, err
@@ -2256,11 +2243,11 @@ func (s *Service) recordFailedLoginAttempt(ctx context.Context, identifier, ipAd
 	if identifier == "" {
 		return false, nil
 	}
-	attempt, err := s.attempts.WithContext(ctx).ByScopeIdentifierIP("login", identifier, ipAddress)
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	attempt, err := s.attemptsByScopeIdentifierIP(ctx, "login", identifier, ipAddress)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	if attempt == nil || errors.Is(err, gorm.ErrRecordNotFound) {
+	if attempt == nil || errors.Is(err, sql.ErrNoRows) {
 		attempt = &LoginAttempt{
 			Scope:         "login",
 			Identifier:    identifier,
@@ -2279,7 +2266,7 @@ func (s *Service) recordFailedLoginAttempt(ctx context.Context, identifier, ipAd
 		blockedUntil := now.Add(s.loginRateLimitDuration())
 		attempt.BlockedUntil = &blockedUntil
 	}
-	if err := s.attempts.WithContext(ctx).Save(attempt); err != nil {
+	if err := s.attemptsSave(ctx, attempt); err != nil {
 		return false, err
 	}
 	if user != nil {
@@ -2289,7 +2276,7 @@ func (s *Service) recordFailedLoginAttempt(ctx context.Context, identifier, ipAd
 			user.LockedUntil = &lockedUntil
 			user.FailedLoginAttempts = 0
 		}
-			if err := s.users.Save(ctx, user); err != nil {
+			if err := s.usersSave(ctx, user); err != nil {
 			return false, err
 		}
 	}
@@ -2298,7 +2285,7 @@ func (s *Service) recordFailedLoginAttempt(ctx context.Context, identifier, ipAd
 
 func (s *Service) clearFailedLoginState(ctx context.Context, identifier, ipAddress string, user *User) {
 	if identifier != "" {
-		_ = s.attempts.WithContext(ctx).DeleteByScopeIdentifierIP("login", identifier, ipAddress)
+		_ = s.attemptsDeleteByScopeIdentifierIP(ctx, "login", identifier, ipAddress)
 	}
 	if user == nil {
 		return
@@ -2308,7 +2295,7 @@ func (s *Service) clearFailedLoginState(ctx context.Context, identifier, ipAddre
 	}
 	user.FailedLoginAttempts = 0
 	user.LockedUntil = nil
-	_ = s.users.Save(ctx, user)
+	_ = s.usersSave(ctx, user)
 }
 
 {{- if .Components.OAuth }}
@@ -2331,7 +2318,7 @@ func (s *Service) refreshIdentity(authIdentity *AuthIdentity, identity ProviderI
 	authIdentity.ProviderDisplayName = identity.DisplayName
 	authIdentity.ProviderAvatarURL = identity.AvatarURL
 	authIdentity.LastLoginAt = &now
-	return s.identities.WithContext(context.Background()).Save(authIdentity)
+	return s.identitiesSave(context.Background(), authIdentity)
 }
 
 func (s *Service) generateUniqueIdentityUsername(identity ProviderIdentity) string {
@@ -2352,7 +2339,7 @@ func (s *Service) generateUniqueIdentityUsername(identity ProviderIdentity) stri
 	}
 	candidate := base
 	for i := 0; i < 1000; i++ {
-		if _, err := s.users.WithContext(context.Background()).ByLogin(candidate); errors.Is(err, gorm.ErrRecordNotFound) {
+		if _, err := s.usersByLogin(context.Background(), candidate); errors.Is(err, sql.ErrNoRows) {
 			return candidate
 		}
 		if i == 0 {
@@ -2374,7 +2361,7 @@ func (s *Service) generateIdentityEmail(identity ProviderIdentity) string {
 	}
 	candidate := local + "@" + identity.Provider + ".oauth.invalid"
 	for i := 0; i < 1000; i++ {
-		if _, err := s.users.WithContext(context.Background()).ByEmail(candidate); errors.Is(err, gorm.ErrRecordNotFound) {
+		if _, err := s.usersByEmail(context.Background(), candidate); errors.Is(err, sql.ErrNoRows) {
 			return candidate
 		}
 		candidate = fmt.Sprintf("%s_%d@%s.oauth.invalid", local, i+1, identity.Provider)

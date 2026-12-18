@@ -603,8 +603,7 @@ func TestScaffoldTemplHTMXStarterKit(t *testing.T) {
 		`req.AddCookie(cookie)`,
 		`HX-Redirect`,
 		`auth.NewService`,
-		`auth.NewAuthIdentityRepo`,
-		`auth.NewOAuthStateRepo`,
+		`database.NewORM(conns)`,
 		`auth.NewOAuthProviders`,
 		`metrics.NewManager`,
 	} {

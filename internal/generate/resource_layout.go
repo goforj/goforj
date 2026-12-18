@@ -46,6 +46,7 @@ func collectResourceArtifacts() []ResourceArtifact {
 	}
 	// Existing flat-layout Projects may still own these retired SQL helpers.
 	artifacts := []ResourceArtifact{
+		{Flat: "internal/database/gorm_log_writer.go", Namespaced: "internal/resources/database/gorm_log_writer.go"},
 		{Flat: "internal/database/fingerprinting.go", Namespaced: "internal/resources/database/fingerprinting.go"},
 		{Flat: "internal/database/fingerprinting_test.go", Namespaced: "internal/resources/database/fingerprinting_test.go"},
 	}

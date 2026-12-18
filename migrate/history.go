@@ -3,39 +3,21 @@ package migrate
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"goforj.dev/schema"
-
-	"gorm.io/gorm"
 )
 
-// migrationRecord stores the migration identity fields that make app-scoped runs auditable.
-type migrationRecord struct {
-	ID         uint
-	Name       string
-	App        string
-	Connection string
-	SourcePath string
-	AppliedAt  time.Time
-}
-
-// TableName keeps GORM column migration pointed at the existing migrations table.
-func (migrationRecord) TableName() string {
-	return "migrations"
-}
-
 // historyTable keeps SQLite bookkeeping in the database that persists after the session closes.
-func historyTable(db *gorm.DB) string {
-	if db.Dialector.Name() == "sqlite" {
+func historyTable(db *session) string {
+	if db.dialect == "sqlite" {
 		return "main.migrations"
 	}
 	return "migrations"
 }
 
 // ensureMigrationsTable creates the migration table and adds app metadata columns for older databases.
-func ensureMigrationsTable(dbConn *gorm.DB) error {
-	driver := dbConn.Dialector.Name()
+func ensureMigrationsTable(dbConn *session) error {
+	driver := dbConn.dialect
 	if driver == "postgres" || driver == "sqlite" {
 		exists, err := hasHistory(dbConn)
 		if err != nil {
@@ -98,10 +80,10 @@ CREATE TABLE IF NOT EXISTS migrations (
 }
 
 // upgradeHistory adds metadata to the same table the runner uses for preview and history writes.
-func upgradeHistory(db *gorm.DB) error {
+func upgradeHistory(db *session) error {
 	query := `SELECT attname AS name FROM pg_attribute WHERE attrelid = 'migrations'::regclass
 AND attname IN ('app', 'connection', 'source_path') AND NOT attisdropped`
-	if db.Dialector.Name() == "sqlite" {
+	if db.dialect == "sqlite" {
 		// An application table can shadow the table-valued pragma_table_info function.
 		query = "PRAGMA main.table_info(migrations)"
 	}
@@ -125,11 +107,15 @@ AND attname IN ('app', 'connection', 'source_path') AND NOT attisdropped`
 }
 
 // ensureMigrationColumn adds a metadata column only when an existing migration table is missing it.
-func ensureMigrationColumn(dbConn *gorm.DB, column string) error {
-	if dbConn.Migrator().HasColumn("migrations", column) {
+func ensureMigrationColumn(dbConn *session, column string) error {
+	var exists bool
+	if err := dbConn.Raw("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='migrations' AND column_name=?)", column).Scan(&exists).Error; err != nil {
+		return err
+	}
+	if exists {
 		return nil
 	}
-	if err := dbConn.Migrator().AddColumn(&migrationRecord{}, column); err != nil {
+	if err := dbConn.Exec("ALTER TABLE migrations ADD COLUMN " + column + " TEXT").Error; err != nil {
 		return fmt.Errorf("failed to add migrations.%s: %w", column, err)
 	}
 	return nil
@@ -142,7 +128,7 @@ type plannedChange struct {
 }
 
 // pendingChanges reconciles the entire stream before any DDL can commit.
-func pendingChanges(db *gorm.DB, changes []Change, opts Options) ([]plannedChange, error) {
+func pendingChanges(db *session, changes []Change, opts Options) ([]plannedChange, error) {
 	stream := opts.Stream
 	if stream.App == "" && stream.Connection == "" && len(changes) > 0 {
 		stream.App, stream.Connection = changes[0].app, changes[0].connection
@@ -154,7 +140,7 @@ func pendingChanges(db *gorm.DB, changes []Change, opts Options) ([]plannedChang
 		if change.app != app || change.connection != conn {
 			return nil, fmt.Errorf("migration %s belongs to %s/%s, expected %s/%s", change.name, change.app, change.connection, app, conn)
 		}
-		if scoped, ok := change.migration.(schema.DialectMigration); ok && !scoped.AppliesTo(db.Dialector.Name()) {
+		if scoped, ok := change.migration.(schema.DialectMigration); ok && !scoped.AppliesTo(db.dialect) {
 			continue
 		}
 		if _, exists := byName[change.name]; exists {
@@ -179,14 +165,14 @@ func pendingChanges(db *gorm.DB, changes []Change, opts Options) ([]plannedChang
 	}
 	if exists {
 		fields := "*"
-		if db.Dialector.Name() == "postgres" {
+		if db.dialect == "postgres" {
 			fields = "id, name, app, connection"
 			if opts.Preview {
 				// Keep the prepared result type stable across an in-place history upgrade.
 				fields = "id, name, to_jsonb(migrations)->>'app' AS app, to_jsonb(migrations)->>'connection' AS connection"
 			}
 		}
-		if err := db.Table(historyTable(db)).Select(fields).Order("id DESC").Scan(&history).Error; err != nil {
+		if err := db.Raw("SELECT " + fields + " FROM " + historyTable(db) + " ORDER BY id DESC").Scan(&history).Error; err != nil {
 			return nil, err
 		}
 	}
@@ -201,7 +187,7 @@ func pendingChanges(db *gorm.DB, changes []Change, opts Options) ([]plannedChang
 			continue
 		}
 		if !found {
-			return nil, fmt.Errorf("applied migration %s in %s/%s is missing from the %s catalog; restore its original migration before continuing", row.Name, app, conn, db.Dialector.Name())
+			return nil, fmt.Errorf("applied migration %s in %s/%s is missing from the %s catalog; restore its original migration before continuing", row.Name, app, conn, db.dialect)
 		}
 		if opts.Rollback {
 			ordered = append(ordered, plannedChange{Change: change, historyID: row.ID})

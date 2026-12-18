@@ -8,11 +8,10 @@ import (
 
 	"goforj.dev/migrate"
 	"goforj.dev/schema"
-	"gorm.io/gorm"
 )
 
 // testNamedConstraints verifies the data each constraint protects, including PostgreSQL's deferred scan of historical rows.
-func testNamedConstraints(t *testing.T, engine string, db *gorm.DB) {
+func testNamedConstraints(t *testing.T, engine string, db *session) {
 	t.Helper()
 	exec := func(sql string) {
 		t.Helper()
@@ -41,7 +40,7 @@ func testNamedConstraints(t *testing.T, engine string, db *gorm.DB) {
 	}
 	changes := []migrate.Change{change{"add_constraints", add, drop}.registered()}
 	run := func(opts migrate.Options) ([]migrate.Result, error) {
-		return migrate.Run(t.Context(), db, changes, opts)
+		return migrate.Run(t.Context(), db.conn, db.dialect, changes, opts)
 	}
 	if engine == "postgres" {
 		exec(invalidFK)

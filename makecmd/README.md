@@ -19,7 +19,7 @@ Resource makers such as `make:queue` update App configuration instead of creatin
 
 `make:migration` writes one timestamped Go file with `init`, `Up`, and `Down`. The first migration in a connection stream also creates its package-level set and links the package to the App's migration commands. Subsequent migrations in that stream change only the new file.
 
-`make:model` inspects your database schema, generates models + repositories, and wires repositories into Wire. It also supports relationships and per-field encryption/compression hooks.
+`make:model` reads an existing table on the default connection. It creates an editable model and refreshes the package’s shared query bindings.
 
 ## Opening Generated Files
 
@@ -32,124 +32,26 @@ FORJ_EDITOR=code
 
 `FORJ_MAKE_OPEN` defaults to `never`. Use `always` to open even outside an interactive terminal, or add `--no-open` to skip opening for one run. `FORJ_EDITOR` accepts an editor command. Leave it unset to use editor discovery.
 
-## Quick Start
+## Generate models
 
-```
-forj make:model users
-```
+Apply the migrations to a development database first. Preview the changes before writing files.
 
-Outputs:
-
-- `internal/models/user.go`
-- Repository methods and Wire registration
-
-## Model Output
-
-Generated model files include:
-
-- Struct fields with `gorm` and `json` tags
-- `TableName` and `Relationships` helpers
-- Optional GORM hooks for encryption/compression
-- A repository with basic CRUD helpers
-
-## Relationships (.db-relationships.yaml)
-
-Relationships are configured via `.db-relationships.yaml` and applied during generation.
-
-Syntax:
-
-```
-<relationship_type> <local_key> -> <remote_table>:<remote_key> [via join_table:local_key:remote_key]
+```sh
+forj make:model users --package blog
+forj make:model posts --package blog --diff
+forj make:model posts --package blog
 ```
 
-Supported types:
+Keep model fields and reusable query methods in `internal/blog/post.go`. The maker infers relationships from foreign keys between models in the same package. Commit `queries_gen.go` alongside the models. When a migration changes a column, edit the scalar field in Go and rerun the maker to refresh the bindings. The maker owns the marked relationship blocks.
 
-- `1-1` (one-to-one)
-- `1-many` (one-to-many)
-- `many-many` (many-to-many)
-- `poly` (polymorphic has‑many)
+Inject `orm.DB` into the service and register its constructor once in `inject_services_app.go`. For a posts table with a boolean published column, the service can load visible posts with this query.
 
-### Examples
-
-```
-users:
-  - "1-many id -> posts:user_id"
-posts:
-  - "1-1 user_id -> users:id"
+```go
+posts, err := s.db.Query[blog.Post]().
+    Filter(blog.Posts().Published.Eq(true)).
+    All(ctx)
 ```
 
-Many-to-many with join table:
+Use `--encrypt` and `--compress` on the first run for string or nullable string columns. For example, `forj make:model notes --encrypt=body --compress=body` creates hooks for the body field. Maintain those hooks in the model file. Test partial writes separately because they can bypass model hooks.
 
-```
-users:
-  - "many-many id -> roles:id via user_roles:user_id:role_id"
-```
-
-Polymorphic:
-
-```
-posts:
-  - "poly commentable_id,commentable_type -> comments:id as Commentable value=posts"
-```
-
-Notes:
-
-- `many-many` requires `via`. If `join_remote_key` is omitted, it is inferred from the join table.
-- Polymorphic relationships assume the `commentable_*` columns are on the *remote* table.
-
-## Encryption & Compression (per field)
-
-Use flags on `make:model` to mark fields:
-
-```
-forj make:model users --encrypt=password_hash
-forj make:model users --encrypt=password_hash --compress=password_hash
-```
-
-Behavior:
-
-- Adds `forj:"encrypt"` or `forj:"encrypt,compress"` tag to the field.
-- Generates `BeforeSave` and `AfterFind` hooks on the model.
-- Hooks are **idempotent**:
-  - If hooks already exist and flags are omitted, they are not removed.
-  - If flags change, hooks are regenerated to match the current directives.
-
-Supported types:
-
-- `string`
-- `null.String`
-
-Compression uses `zstd`. If compression is enabled without encryption, data is Base64‑encoded.
-
-## Repository Generation
-
-Each model includes a repository with common operations:
-
-- `Builder()`, `ByID`, `All`, `GetWhere`, `FirstWhere`, `Create`, `Update`, `DeleteByID`, `DeleteWhere`
-
-Repositories are injected into Wire automatically.
-
-## Updating Models
-
-Re-running `make:model` updates:
-
-- Struct fields (add/remove/rename by schema)
-- Relationship fields (adds/removes when config changes)
-- `forj` tags (merged without clobbering other tags)
-
-Custom tags (e.g., `json:"-"`) are preserved.
-
-## Integration Tests
-
-MySQL integration tests validate:
-
-- Relationship generation and preload behavior
-- Polymorphic scenarios
-- Join key inference
-- Hook generation & idempotency
-
-Run:
-
-```
-forj test:integration -v
-```
+Follow the [ORM upgrade guide](../docs/upgrades/orm.md) for existing Projects.

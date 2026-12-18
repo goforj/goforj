@@ -39,7 +39,8 @@ import (
 	"{{.GoModuleName}}/internal/models"
 	"{{.GoModuleName}}/internal/notification"
 	"{{.GoModuleName}}/internal/resources/storages"
-	"gorm.io/gorm"
+	"database/sql"
+"goforj.dev/orm"
 )
 
 type Controller struct {
@@ -1157,9 +1158,9 @@ func (c *Controller) MonitorFavicon(r web.Context) error {
 	}
 
 		type monitorTarget struct {
-			ID     int64  `gorm:"column:id"`
-			Type   string `gorm:"column:monitor_type"`
-			Target string `gorm:"column:target"`
+			ID     int64
+			Type   string
+			Target string
 		}
 	m := monitorTarget{
 		ID:     model.Id,
@@ -2470,7 +2471,7 @@ func (c *Controller) CreateMonitor(r web.Context) error {
 	model := &models.Monitor{
 		Name:            in.Name,
 		MonitorType:     in.Type,
-		NotificationChannelIDsRaw: models.SerializeNotificationChannelIDs(channelIDs),
+		NotificationChannelIDsRaw: models.Text(models.SerializeNotificationChannelIDs(channelIDs)),
 		IntervalSeconds: in.IntervalSeconds,
 		TimeoutMs:       in.TimeoutMS,
 		RetryAttempts:   in.RetryAttempts,
@@ -2556,7 +2557,7 @@ func (c *Controller) UpdateMonitor(r web.Context) error {
 	current.ResendIntervalChecks = in.ResendIntervalChecks
 	current.MaintenanceStartsAt = maintenanceStartsAt
 	current.MaintenanceEndsAt = maintenanceEndsAt
-	current.NotificationChannelIDsRaw = models.SerializeNotificationChannelIDs(channelIDs)
+	current.NotificationChannelIDsRaw = models.Text(models.SerializeNotificationChannelIDs(channelIDs))
 	current.Enabled = in.Enabled
 	current.UpdatedAt = time.Now().UTC()
 	if err := c.monitorRepo.WithContext(r.Context()).Update(current); err != nil {
@@ -2611,35 +2612,32 @@ func (c *Controller) DeleteMonitor(r web.Context) error {
 	if err != nil {
 		return r.JSON(http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
 	}
-	conn = conn.WithContext(r.Context())
 
-	err = conn.Transaction(func(tx *gorm.DB) error {
+	err = conn.Transaction(r.Context(), func(tx orm.DB) error {
 		monitorPK, parseErr := strconv.ParseInt(strings.TrimSpace(monitorID), 10, 64)
 		if parseErr != nil || monitorPK <= 0 {
-			return gorm.ErrRecordNotFound
+			return sql.ErrNoRows
 		}
-		if err := tx.Where("monitor_id = ?", monitorPK).Delete(&models.MonitorCheck{}).Error; err != nil {
+		if _, err := tx.Query[models.MonitorCheck]().Where("monitor_id = ?", monitorPK).Delete(r.Context()); err != nil {
 			return err
 		}
-		if err := tx.Where("monitor_id = ?", monitorPK).Delete(&models.Incident{}).Error; err != nil {
+		if _, err := tx.Query[models.Incident]().Where("monitor_id = ?", monitorPK).Delete(r.Context()); err != nil {
 			return err
 		}
-		if err := tx.Where("monitor_id = ?", monitorPK).Delete(&models.MonitorCheckRollup{}).Error; err != nil {
+		if _, err := tx.Query[models.MonitorCheckRollup]().Where("monitor_id = ?", monitorPK).Delete(r.Context()); err != nil {
 			return err
 		}
-		if err := tx.Where("monitor_id = ?", monitorPK).Delete(&models.AlertDispatchEvent{}).Error; err != nil {
+		if _, err := tx.Query[models.AlertDispatchEvent]().Where("monitor_id = ?", monitorPK).Delete(r.Context()); err != nil {
 			return err
 		}
-		result := tx.Where("id = ?", monitorID).Delete(&models.Monitor{})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
+		changed, deleteErr := tx.Query[models.Monitor]().Where("id = ?", monitorPK).Delete(r.Context())
+		if deleteErr != nil { return deleteErr }
+		if changed == 0 {
+			return sql.ErrNoRows
 		}
 		return nil
 	})
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(err, sql.ErrNoRows) {
 		return r.JSON(http.StatusNotFound, map[string]any{"ok": false, "error": "monitor not found"})
 	}
 	if err != nil {
@@ -2723,7 +2721,7 @@ func (c *Controller) MonitorPush(r web.Context) error {
 	}
 	globalMaintenance := c.monitoringMaintenanceWindow(r.Context(), now)
 	maintenanceMode := maintenanceActive(globalMaintenance, monitor.MaintenanceStartsAt, monitor.MaintenanceEndsAt, now)
-	channelIDs := models.ParseNotificationChannelIDs(monitor.NotificationChannelIDsRaw)
+	channelIDs := models.ParseNotificationChannelIDs(string(monitor.NotificationChannelIDsRaw))
 	transitionPayload := monitorTransition{
 		MonitorID:    monitorID,
 		MonitorName:  monitor.Name,

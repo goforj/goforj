@@ -507,7 +507,7 @@ func TestCloneRestoresCodexLauncher(t *testing.T) {
 	if err := os.Remove(launcher); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"forj atlas:doctor", "forj atlas:update", "s.CreateTable", "s.DropTable", "Reserve `s.SQL`", "forj migrate --dry-run", "forj make:model posts --package posts", "NewService(repo *PostRepo)", "cmd.Arg(&c.Title)", "cmd.Flag(&c.DryRun)", "Run(ctx context.Context)", "forj posts:add --help", "forj build"} {
+	for _, want := range []string{"forj atlas:doctor", "forj atlas:update", "s.CreateTable", "s.DropTable", "Reserve `s.SQL`", "forj migrate --dry-run", "forj make:model posts --package posts", "NewService(db orm.DB)", "cmd.Arg(&c.Title)", "cmd.Flag(&c.DryRun)", "Run(ctx context.Context)", "forj posts:add --help", "forj build"} {
 		assertContains(t, filepath.Join(root, "AGENTS.md"), want)
 	}
 	for _, v := range []string{"v0.55.0", "v0.56.0"} {
@@ -564,5 +564,69 @@ func TestSharedOpenCodeFiles(t *testing.T) {
 		}
 		assertContains(t, launcher, `"other"`)
 		assertContains(t, launcher, `"theme": "system"`)
+	}
+}
+
+// TestUpdateInstallsORMGuide keeps migration guidance current even in Projects rendered before the switch.
+func TestUpdateInstallsORMGuide(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	source := filepath.Join(root, ".ai", "skills", "upgrading-goforj", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+		t.Fatal(err)
+	}
+	const custom = "# Local upgrade procedure\n"
+	if err := os.WriteFile(source, []byte(custom), 0644); err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Root: root, Agents: []string{"codex", "copilot"}, Project: project.Project{Root: root, Name: "demo", Components: []string{"database_sqlite"}}}
+	for range 2 {
+		if _, err := NewInstaller().Update(t.Context(), opts); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{".agents/skills/goforj-orm/SKILL.md", ".github/instructions/goforj-orm.instructions.md"} {
+			for _, want := range []string{"# GoForj ORM", "db.Query[Post]()", "forj make:model posts --package blog", "queries_gen.go", "func(tx orm.DB) error"} {
+				assertContains(t, filepath.Join(root, path), want)
+			}
+		}
+		for _, path := range []string{source, filepath.Join(root, ".agents/skills/upgrading-goforj/SKILL.md")} {
+			if readFile(t, path) != custom {
+				t.Fatalf("overwrote Project guidance at %s", path)
+			}
+		}
+	}
+}
+
+// TestSkillsOnlyRefreshRetiresRepositoryAdvice checks both the durable source and its agent copy.
+func TestSkillsOnlyRefreshRetiresRepositoryAdvice(t *testing.T) {
+	root := writeGuidanceTestProject(t)
+	source := filepath.Join(root, ".ai/skills/upgrading-goforj/SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(source), 0755); err != nil {
+		t.Fatal(err)
+	}
+	previous := "# App instructions\r\n\r\n" + strings.ReplaceAll(legacyRepositoryAdvice, "\n", "\r\n") + "\r\n\r\nKeep this procedure.\r\n"
+	if err := os.WriteFile(source, []byte(previous), 0644); err != nil {
+		t.Fatal(err)
+	}
+	enabled := true
+	opts := Options{Root: root, Agents: []string{"codex"}, Skills: &enabled, DryRun: true, Project: project.Project{Root: root, Name: "demo", Components: []string{"cli"}}}
+	result, err := NewInstaller().Update(t.Context(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(result.Files, source) || readFile(t, source) != previous {
+		t.Fatal("preview must report the source without changing it")
+	}
+	opts.DryRun = false
+	for range 2 {
+		if _, err := NewInstaller().Update(t.Context(), opts); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{source, filepath.Join(root, ".agents/skills/upgrading-goforj/SKILL.md")} {
+			got := readFile(t, path)
+			if strings.Contains(got, "GORM") || !strings.Contains(got, "docs/upgrades/orm.md") || !strings.HasPrefix(got, "# App instructions\r\n") || !strings.HasSuffix(got, "Keep this procedure.\r\n") {
+				t.Fatalf("unexpected guidance: %s", got)
+			}
+		}
+		assertContains(t, filepath.Join(root, ".agents/skills/goforj-orm/SKILL.md"), "db.Query[Post]()")
 	}
 }

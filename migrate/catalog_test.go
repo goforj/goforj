@@ -6,8 +6,7 @@ import (
 	"testing"
 
 	"goforj.dev/schema"
-	"goforj.dev/sqlite/gorm"
-	"gorm.io/gorm"
+	_ "goforj.dev/sqlite"
 )
 
 // addStatus represents a new migration added to an upgraded Project.
@@ -38,7 +37,7 @@ func TestUpgradeRetainsAppliedNames(t *testing.T) {
 	if err != nil || len(changes) != 2 {
 		t.Fatal(changes, err)
 	}
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "app.db")), &gorm.Config{})
+	db, err := openTestSQL(filepath.Join(t.TempDir(), "app.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,11 +51,11 @@ func TestUpgradeRetainsAppliedNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	preview, err := Run(t.Context(), db, changes, Options{Preview: true})
+	preview, err := Run(t.Context(), db.conn, "sqlite", changes, Options{Preview: true})
 	if err != nil || len(preview) != 1 || db.Migrator().HasColumn("migrations", "source_path") {
 		t.Fatal(preview, err)
 	}
-	r, err := Run(t.Context(), db, changes, Options{})
+	r, err := Run(t.Context(), db.conn, "sqlite", changes, Options{})
 	if err != nil || len(r) != 1 {
 		t.Fatal(r, err)
 	}
@@ -64,7 +63,7 @@ func TestUpgradeRetainsAppliedNames(t *testing.T) {
 	if err := db.Raw("SELECT COUNT(*) FROM invoices WHERE id IN (1,2) AND status='open'").Scan(&count).Error; err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
-	r, err = Run(t.Context(), db, changes, Options{Rollback: true, Step: 1})
+	r, err = Run(t.Context(), db.conn, "sqlite", changes, Options{Rollback: true, Step: 1})
 	if err != nil || len(r) != 1 || r[0].Name != "2026_01_01_000000_three" || db.Migrator().HasColumn("invoices", "status") {
 		t.Fatal(r, err)
 	}
@@ -86,7 +85,7 @@ func TestRollbackRequiresHistoryDeletion(t *testing.T) {
 		{"SELECT RAISE(ABORT,'history protected')", "history protected"},
 	} {
 		t.Run(failure.want, func(t *testing.T) {
-			db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "db")), &gorm.Config{})
+			db, err := openTestSQL(filepath.Join(t.TempDir(), "db"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -99,13 +98,13 @@ func TestRollbackRequiresHistoryDeletion(t *testing.T) {
 				t.Fatal(err)
 			}
 			changes := []Change{Typed("app", "default", "status", "status.go", addStatus{})}
-			if _, err := Run(t.Context(), db, changes, Options{}); err != nil {
+			if _, err := Run(t.Context(), db.conn, "sqlite", changes, Options{}); err != nil {
 				t.Fatal(err)
 			}
 			if err := db.Exec("CREATE TRIGGER protect_history BEFORE DELETE ON migrations BEGIN " + failure.sql + "; END").Error; err != nil {
 				t.Fatal(err)
 			}
-			if _, err := Run(t.Context(), db, changes, Options{Rollback: true}); err == nil || !strings.Contains(err.Error(), failure.want) {
+			if _, err := Run(t.Context(), db.conn, "sqlite", changes, Options{Rollback: true}); err == nil || !strings.Contains(err.Error(), failure.want) {
 				t.Fatalf("rollback error = %v", err)
 			}
 			if !db.Migrator().HasColumn("invoices", "status") {
@@ -144,7 +143,7 @@ func TestSetRequiresMigrationCaller(t *testing.T) {
 
 // TestNegativeStepPreservesHistory prevents a bad limit from expanding into an unlimited rollback.
 func TestNegativeStepPreservesHistory(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "step.db")), &gorm.Config{})
+	db, err := openTestSQL(filepath.Join(t.TempDir(), "step.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,14 +157,14 @@ func TestNegativeStepPreservesHistory(t *testing.T) {
 	}
 	changes := []Change{Typed("app", "default", "status", "status.go", addStatus{})}
 	for _, opts := range []Options{{Step: -1}, {Preview: true, Step: -1}} {
-		if _, err := Run(t.Context(), db, changes, opts); err == nil || db.Migrator().HasTable("migrations") {
+		if _, err := Run(t.Context(), db.conn, "sqlite", changes, opts); err == nil || db.Migrator().HasTable("migrations") {
 			t.Fatal(opts, err)
 		}
 	}
-	if _, err := Run(t.Context(), db, changes, Options{}); err != nil {
+	if _, err := Run(t.Context(), db.conn, "sqlite", changes, Options{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Run(t.Context(), db, changes, Options{Rollback: true, Step: -1}); err == nil {
+	if _, err := Run(t.Context(), db.conn, "sqlite", changes, Options{Rollback: true, Step: -1}); err == nil {
 		t.Fatal("accepted a negative rollback limit")
 	}
 	var n int64

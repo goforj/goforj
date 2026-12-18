@@ -4,7 +4,6 @@ package integration_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -12,15 +11,14 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"goforj.dev/migrate"
 	"goforj.dev/schema"
-	"goforj.dev/sqlite/gorm"
+	_ "goforj.dev/sqlite"
 	"goforj.dev/templates/migrations/builtin"
-	"gorm.io/driver/mysql"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
 )
 
 // change binds the normal editor API to a stable test history entry.
@@ -52,11 +50,11 @@ func TestMigrationContract(t *testing.T) {
 }
 
 // openMigrationDatabase owns the engine for the entire suite, including all forward and rollback cases.
-func openMigrationDatabase(t *testing.T, engine string) *gorm.DB {
+func openMigrationDatabase(t *testing.T, engine string) *session {
 	t.Helper()
-	var driver gorm.Dialector
+	var driver, dsn string
 	if engine == "sqlite" {
-		driver = sqlite.Open(filepath.Join(t.TempDir(), "app.sqlite") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)")
+		driver, dsn = "goforj-sqlite", filepath.Join(t.TempDir(), "app.sqlite")+"?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"
 	} else {
 		image, port := "mysql:8.4", "3306/tcp"
 		env := map[string]string{"MYSQL_DATABASE": "app", "MYSQL_USER": "app", "MYSQL_PASSWORD": "local", "MYSQL_ROOT_PASSWORD": "localroot"}
@@ -67,8 +65,12 @@ func openMigrationDatabase(t *testing.T, engine string) *gorm.DB {
 			image, port = "postgres:16-alpine", "5432/tcp"
 			env = map[string]string{"POSTGRES_DB": "app", "POSTGRES_USER": "app", "POSTGRES_PASSWORD": "local"}
 		}
+		var command []string
+		if engine != "postgres" {
+			command = []string{"--log-bin-trust-function-creators=1"}
+		}
 		container, err := testcontainers.GenericContainer(t.Context(), testcontainers.GenericContainerRequest{
-			ContainerRequest: testcontainers.ContainerRequest{Image: image, ExposedPorts: []string{port}, Env: env,
+			ContainerRequest: testcontainers.ContainerRequest{Image: image, Cmd: command, ExposedPorts: []string{port}, Env: env,
 				WaitingFor: wait.ForListeningPort(port).WithStartupTimeout(90 * time.Second)},
 			Started: true,
 		})
@@ -81,15 +83,15 @@ func openMigrationDatabase(t *testing.T, engine string) *gorm.DB {
 			t.Fatal(err)
 		}
 		if engine == "postgres" {
-			driver = postgres.Open("postgres://app:local@" + address + "/app?sslmode=disable")
+			driver, dsn = "pgx", "postgres://app:local@"+address+"/app?sslmode=disable"
 		} else {
-			driver = mysql.New(mysql.Config{DSN: "app:local@tcp(" + address + ")/app?parseTime=true", DisableWithReturning: true})
+			driver, dsn = "mysql", "app:local@tcp("+address+")/app?parseTime=true"
 		}
 	}
-	var db *gorm.DB
+	var db *session
 	var err error
 	for deadline := time.Now().Add(90 * time.Second); time.Now().Before(deadline); {
-		db, err = gorm.Open(driver, &gorm.Config{SkipDefaultTransaction: true})
+		db, err = openTestSQL(driver, dsn)
 		if err == nil {
 			break
 		}
@@ -107,7 +109,7 @@ func openMigrationDatabase(t *testing.T, engine string) *gorm.DB {
 }
 
 // testMigrationContract exercises the editor and migration history over one shared database connection pool.
-func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
+func testMigrationContract(t *testing.T, engine string, db *session) {
 	t.Helper()
 	exec := func(t *testing.T, sql string) {
 		t.Helper()
@@ -124,7 +126,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 	}
 	run := func(t *testing.T, changes []migrate.Change, opts migrate.Options) []migrate.Result {
 		t.Helper()
-		r, err := migrate.Run(t.Context(), db, changes, opts)
+		r, err := migrate.Run(t.Context(), db.conn, db.dialect, changes, opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,11 +160,11 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 	t.Run("caller_connection", func(t *testing.T) {
 		edit := change{"read_staging", func(s *schema.Editor) { s.SQL("INSERT INTO migration_staging VALUES (23)") }, func(s *schema.Editor) { s.Noop() }}
 		group := []migrate.Change{edit.registered()}
-		err := db.Connection(func(conn *gorm.DB) error {
+		err := db.Connection(func(conn *session) error {
 			if err := conn.Exec("CREATE TEMPORARY TABLE migration_staging (id INTEGER)").Error; err != nil {
 				return err
 			}
-			if _, err := migrate.Run(t.Context(), conn, group, migrate.Options{}); err != nil {
+			if _, err := migrate.Run(t.Context(), conn.conn, conn.dialect, group, migrate.Options{}); err != nil {
 				return err
 			}
 			return conn.Exec("DROP TABLE migration_staging").Error
@@ -170,12 +172,12 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := db.Transaction(func(tx *gorm.DB) error {
-			_, err := migrate.Run(t.Context(), tx, group, migrate.Options{Rollback: true})
+		if err := db.Transaction(func(tx *session) error {
+			_, err := migrate.Run(t.Context(), tx.conn, tx.dialect, group, migrate.Options{Rollback: true})
 			if err == nil || !strings.Contains(err.Error(), "outside the caller's transaction") {
 				return fmt.Errorf("rollback inside a caller transaction returned %v", err)
 			}
-			preview, err := migrate.Run(t.Context(), tx, group, migrate.Options{Preview: true, Rollback: true})
+			preview, err := migrate.Run(t.Context(), tx.conn, tx.dialect, group, migrate.Options{Preview: true, Rollback: true})
 			if err == nil && len(preview) != 1 {
 				return fmt.Errorf("expected one rollback in preview, got %v", preview)
 			}
@@ -238,7 +240,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 				changes []migrate.Change
 				want    string
 			}{{[]migrate.Change{other}, "recorded for app/default"}, {[]migrate.Change{first}, "is missing"}, {nil, "is missing"}} {
-				if _, err := migrate.Run(t.Context(), db, tc.changes, opts); err == nil || !strings.Contains(err.Error(), tc.want) {
+				if _, err := migrate.Run(t.Context(), db.conn, db.dialect, tc.changes, opts); err == nil || !strings.Contains(err.Error(), tc.want) {
 					t.Fatalf("%+v: %v", opts, err)
 				}
 			}
@@ -249,17 +251,17 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		}
 		run(t, changes, migrate.Options{Rollback: true})
 		count(t, "SELECT COUNT(*) FROM migrations", 0)
-		selected := driverChange{change{"", noop, noop}, db.Dialector.Name()}
+		selected := driverChange{change{"", noop, noop}, db.dialect}
 		if rows := run(t, []migrate.Change{migrate.Typed("billing", "default", "driver_specific", "driver.go", selected)}, migrate.Options{}); len(rows) != 1 {
 			t.Fatalf("eligible driver skipped: %v", rows)
 		}
-		if _, err := migrate.Run(t.Context(), db, nil, migrate.Options{Stream: migrate.Stream{App: "billing"}, Preview: true}); err == nil {
+		if _, err := migrate.Run(t.Context(), db.conn, db.dialect, nil, migrate.Options{Stream: migrate.Stream{App: "billing"}, Preview: true}); err == nil {
 			t.Fatal("empty named catalog hid history")
 		}
-		if _, err := migrate.Run(t.Context(), db, []migrate.Change{first, other}, migrate.Options{Preview: true}); err == nil {
+		if _, err := migrate.Run(t.Context(), db.conn, db.dialect, []migrate.Change{first, other}, migrate.Options{Preview: true}); err == nil {
 			t.Fatal("mixed streams accepted")
 		}
-		if _, err := migrate.Run(t.Context(), db, []migrate.Change{first, first}, migrate.Options{Preview: true}); err == nil {
+		if _, err := migrate.Run(t.Context(), db.conn, db.dialect, []migrate.Change{first, first}, migrate.Options{Preview: true}); err == nil {
 			t.Fatal("duplicate name accepted")
 		}
 		run(t, []migrate.Change{migrate.Typed("billing", "default", "driver_specific", "driver.go", selected)}, migrate.Options{Rollback: true})
@@ -292,7 +294,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				r, e := migrate.Run(context.Background(), db, group, migrate.Options{})
+				r, e := migrate.Run(context.Background(), db.conn, db.dialect, group, migrate.Options{})
 				errs <- e
 				applied <- len(r)
 			}()
@@ -325,20 +327,24 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 	})
 	t.Run("failed_history_write", func(t *testing.T) {
 		// Reject the history write after successful DDL to exercise the bookkeeping boundary.
-		const historyFailure = "migration_contract:history_failure"
-		if err := db.Callback().Create().Before("gorm:create").Register(historyFailure, func(tx *gorm.DB) {
-			if tx.Statement.Table == "migrations" {
-				tx.AddError(errors.New("history rejected"))
-			}
-		}); err != nil {
-			t.Fatal(err)
+		switch db.dialect {
+		case "sqlite":
+			exec(t, "CREATE TRIGGER reject_history BEFORE INSERT ON migrations BEGIN SELECT RAISE(ABORT,'history rejected'); END")
+		case "postgres":
+			exec(t, "CREATE FUNCTION reject_history() RETURNS TRIGGER LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'history rejected'; END $$")
+			exec(t, "CREATE TRIGGER reject_history BEFORE INSERT ON migrations FOR EACH ROW EXECUTE FUNCTION reject_history()")
+		default:
+			exec(t, "CREATE TRIGGER reject_history BEFORE INSERT ON migrations FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='history rejected'")
 		}
 		history := []migrate.Change{change{"history_failure", func(s *schema.Editor) { s.CreateTable("history_probe", schema.ID("id")) }, nil}.registered()}
-		if _, err := migrate.Run(t.Context(), db, history, migrate.Options{}); err == nil || !strings.Contains(err.Error(), "history rejected") {
+		if _, err := migrate.Run(t.Context(), db.conn, db.dialect, history, migrate.Options{}); err == nil || !strings.Contains(err.Error(), "history rejected") {
 			t.Fatalf("history failure = %v", err)
 		}
-		if err := db.Callback().Create().Remove(historyFailure); err != nil {
-			t.Fatal(err)
+		if db.dialect == "postgres" {
+			exec(t, "DROP TRIGGER reject_history ON migrations")
+			exec(t, "DROP FUNCTION reject_history()")
+		} else {
+			exec(t, "DROP TRIGGER reject_history")
 		}
 		implicit := engine == "mysql" || engine == "mariadb"
 		count(t, "SELECT COUNT(*) FROM migrations WHERE name='history_failure'", 0)
@@ -361,7 +367,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 				t.Cleanup(func() { exec(t, "DROP TRIGGER skip_history") })
 			}
 			edit := change{"ignored_history", func(s *schema.Editor) { s.CreateTable("ignored_probe", schema.ID("id")) }, nil}
-			got, err := migrate.Run(t.Context(), db, []migrate.Change{edit.registered()}, migrate.Options{})
+			got, err := migrate.Run(t.Context(), db.conn, db.dialect, []migrate.Change{edit.registered()}, migrate.Options{})
 			if err == nil || !strings.Contains(err.Error(), "history insert for app/default/ignored_history affected 0 rows") || len(got) != 0 || db.Migrator().HasTable("ignored_probe") {
 				t.Fatalf("skipped history insert: results=%v, error=%v", got, err)
 			}
@@ -373,7 +379,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		t.Run("postgres_escape_modes", func(t *testing.T) {
 			const literal = `path\new\it's`
 			for _, mode := range []string{"on", "off"} {
-				err := db.Transaction(func(tx *gorm.DB) error {
+				err := db.Transaction(func(tx *session) error {
 					if err := tx.Exec("SET LOCAL standard_conforming_strings = " + mode).Error; err != nil {
 						return err
 					}
@@ -420,7 +426,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 			s.CreateTable("partial_change", schema.Integer("n"))
 			s.SQL("INSERT INTO absent_table VALUES (1)")
 		}, nil}.registered()}
-		_, err := migrate.Run(t.Context(), db, broken, migrate.Options{})
+		_, err := migrate.Run(t.Context(), db.conn, db.dialect, broken, migrate.Options{})
 		if err == nil || !strings.Contains(err.Error(), "statement 2 of 2") {
 			t.Fatalf("failure position: %v", err)
 		}
@@ -431,7 +437,7 @@ func testMigrationContract(t *testing.T, engine string, db *gorm.DB) {
 		}
 		if partial {
 			for _, options := range []migrate.Options{{}, {Preview: true}, {Preview: true, Rollback: true}} {
-				_, err = migrate.Run(t.Context(), db, broken, options)
+				_, err = migrate.Run(t.Context(), db.conn, db.dialect, broken, options)
 				if err == nil || !strings.Contains(err.Error(), "migration_attempts") {
 					t.Fatalf("unfinished migration with options %+v: %v", options, err)
 				}

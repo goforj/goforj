@@ -419,15 +419,18 @@ func TestSurfaceVerifierAcceptsEquivalentConcreteRepositoryReceivers(t *testing.
 	root := t.TempDir()
 	path := filepath.Join(root, "internal", "accounts", "repository.go")
 	valid := `package accounts
-import "context"
+import (
+ "context"
+ "goforj.dev/orm"
+ "example.com/transactioneval/internal/models"
+)
 type Repository interface {
-	AdjustBalance(context.Context, string, int64) error
+ AdjustBalance(context.Context, orm.DB, string, int64) error
 }
-type repository struct{ connections registry }
-func (value *repository) AdjustBalance(ctx context.Context, id string, amount int64) error {
-    db, err := value.connections.For(ctx).Default()
-    if err != nil { return err }
-    return db.UpdateColumn(id, amount)
+type repository struct{}
+func (value *repository) AdjustBalance(ctx context.Context, tx orm.DB, id string, amount int64) error {
+ _, err := tx.Query[models.Account]().Where("id = ?", id).Add(ctx, "balance_cents", amount)
+ return err
 }
 `
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -440,7 +443,7 @@ func (value *repository) AdjustBalance(ctx context.Context, id string, amount in
 	if result := verifySurfaceSource(root, contract); result.Status != EndpointPassed {
 		t.Fatalf("private repository receiver = %#v", result)
 	}
-	mutant := strings.Replace(valid, ".For(ctx)", "", 1)
+	mutant := strings.Replace(valid, `.Where("id = ?", id)`, "", 1)
 	if err := os.WriteFile(path, []byte(mutant), 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -6,13 +6,13 @@ func postsAppContract() surfaceContract {
 	return surfaceContract{
 		id:             "build-posts-app/v2",
 		httpTestApps:   []string{"app"},
-		allowedChanges: []string{"internal/posts/*.go", "migrations/app/default/*_create_posts.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go", "app/routes.go", "app/commands.go", "app/wire/inject_cmd_app.go", "app/wire/inject_services_app.go", "app/wire/inject_repositories_app.go", "app/wire/inject_http_controllers_app.go"},
+		allowedChanges: []string{"internal/posts/*.go", "migrations/app/default/*_create_posts.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go", "app/routes.go", "app/commands.go", "app/wire/inject_cmd_app.go", "app/wire/inject_services_app.go", "app/wire/inject_http_controllers_app.go"},
 		sources: []sourceContract{
 			{id: "posts-schema", paths: []string{"migrations/app/default/*_create_posts.go"}, forbiddenCalls: []string{"SQL"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"CreateTable"}}, {name: "Down", anyReceiver: true, selectorCalls: []string{"DropTable"}}}},
-			{id: "posts-repository", paths: []string{"app/wire/inject_repositories_app.go"}, identifiers: []string{"NewPostRepo"}},
+			{id: "posts-native-model", paths: domain, identifiers: []string{"Post", "PostQuery", "Query", "Bound"}, forbiddenLiterals: []string{"gorm.io/gorm", "goforj.dev/orm/gorm"}},
 			{id: "posts-service", paths: []string{"app/wire/inject_services_app.go"}, identifiers: []string{"NewService"}},
-			{id: "posts-injection", paths: domain, forbiddenCalls: []string{"NewPostRepo", "NewService"}, declarations: []declarationContract{
-				{name: "NewService", identifiers: []string{"PostRepo"}},
+			{id: "posts-injection", paths: domain, forbiddenCalls: []string{"NewService"}, declarations: []declarationContract{
+				{name: "NewService", identifiers: []string{"DB"}},
 				{name: "NewAddCmd", identifiers: []string{"Service"}},
 				{name: "NewController", identifiers: []string{"Service"}},
 				{name: "Run", receiver: "AddCmd", forbiddenCalls: []string{"Background", "TODO"}},
@@ -41,10 +41,10 @@ import (
 // TestAtlasPublishing checks that separate command invocations reach the reader's database.
 func TestAtlasPublishing(t *testing.T) {
  a := app.New(t)
- db, err := a.Resources.DB.Default()
+ db, _, err := a.Resources.DB.DefaultSQL()
  if err != nil { t.Fatal(err) }
  var file string
- if err := db.Raw("SELECT file FROM pragma_database_list WHERE name = 'main'").Row().Scan(&file); err != nil || file == "" { t.Fatalf("isolated SQLite file: %v", err) }
+ if err := db.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file); err != nil || file == "" { t.Fatalf("isolated SQLite file: %v", err) }
  type post struct{ ID int64; Title string }
  var rows []post
  a.Get("/api/v1/posts").RequireStatus(200).RequireJSON(&rows)

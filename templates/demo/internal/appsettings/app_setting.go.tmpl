@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
+	"database/sql"
 	"goforj.dev/cache"
+	"goforj.dev/orm"
 	"goforj.dev/str/v3"
 	"{{.GoModuleName}}/internal/resources/caches"
-	"gorm.io/gorm"
-	"{{.GoModuleName}}/internal/resources/database"
 )
 
 const (
@@ -72,24 +72,24 @@ var defaultSettings = []DefaultSetting{
 	},
 }
 
+// AppSetting maps the persisted appsettings configuration.
+//
+//orm:columns
 type AppSetting struct {
-	ID        int64     `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	KeyName   string    `gorm:"column:key_name" json:"key_name"`
-	Value     string    `gorm:"column:value" json:"value"`
-	CreatedAt time.Time `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt time.Time `gorm:"column:updated_at" json:"updated_at"`
+	ID        int64     `json:"id"`
+	KeyName   string    `json:"key_name"`
+	Value     string    `json:"value"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
-func (*AppSetting) TableName() string {
+// TableName identifies the configuration table.
+func (AppSetting) TableName() string {
 	return "app_settings"
 }
 
-func (*AppSetting) Relationships() []string {
-	return []string{}
-}
-
 type AppSettingRepo struct {
-	db     *database.Connections
+	db     orm.DB
 	caches *caches.Manager
 }
 
@@ -99,21 +99,17 @@ type MonitoringMaintenanceWindow struct {
 	Active   bool       `json:"active"`
 }
 
-func NewAppSettingRepo(db *database.Connections, caches *caches.Manager) *AppSettingRepo {
+func NewAppSettingRepo(db orm.DB, caches *caches.Manager) *AppSettingRepo {
 	return &AppSettingRepo{
 		db:     db,
 		caches: caches,
 	}
 }
 
-func (r *AppSettingRepo) connection() (*gorm.DB, error) {
-	return r.db.Default()
-}
-
 func (r *AppSettingRepo) Get(ctx context.Context, key string) (*AppSetting, error) {
 	normKey := str.Of(key).TrimSpace().String()
 	if normKey == "" {
-		return nil, gorm.ErrRecordNotFound
+		return nil, sql.ErrNoRows
 	}
 	settings, err := r.settingsMap(ctx)
 	if err != nil {
@@ -121,19 +117,15 @@ func (r *AppSettingRepo) Get(ctx context.Context, key string) (*AppSetting, erro
 	}
 	row, ok := settings[normKey]
 	if !ok {
-		return nil, gorm.ErrRecordNotFound
+		return nil, sql.ErrNoRows
 	}
 	return &row, nil
 }
 
 func (r *AppSettingRepo) settingsMap(ctx context.Context) (map[string]AppSetting, error) {
 	return cache.Remember[map[string]AppSetting](ctx, r.caches.Settings(), r.cacheKeyAll(), 0, func() (map[string]AppSetting, error) {
-		conn, err := r.connection()
+		rows, err := r.db.Query[AppSetting]().All(ctx)
 		if err != nil {
-			return nil, err
-		}
-		var rows []AppSetting
-		if err := conn.Find(&rows).Error; err != nil {
 			if isMissingAppSettingsTableError(err) {
 				return map[string]AppSetting{}, nil
 			}
@@ -154,7 +146,7 @@ func (r *AppSettingRepo) settingsMap(ctx context.Context) (map[string]AppSetting
 func (r *AppSettingRepo) GetValue(ctx context.Context, key string, fallback string) (string, error) {
 	row, err := r.Get(ctx, key)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return fallback, nil
 		}
 		return fallback, err
@@ -208,10 +200,6 @@ func monitoringMaintenanceWindowActive(start, end *time.Time, now time.Time) boo
 }
 
 func (r *AppSettingRepo) Upsert(ctx context.Context, key, value string) error {
-	conn, err := r.connection()
-	if err != nil {
-		return err
-	}
 	now := time.Now().UTC()
 	row := AppSetting{
 		KeyName:   str.Of(key).TrimSpace().String(),
@@ -221,33 +209,19 @@ func (r *AppSettingRepo) Upsert(ctx context.Context, key, value string) error {
 	if row.KeyName == "" {
 		return nil
 	}
-	if err := conn.
-		Where("key_name = ?", row.KeyName).
-		Assign(map[string]any{
-			"value":      row.Value,
-			"updated_at": row.UpdatedAt,
-		}).
-		FirstOrCreate(&row).Error; err != nil {
+	row.CreatedAt = now
+	row, err := r.db.Query[AppSetting]().
+		OnConflict(AppSettings().KeyName).
+		Replace(AppSettings().Value, AppSettings().UpdatedAt).
+		UpsertReturning(ctx, row)
+	if err != nil {
 		return err
-	}
-
-	if existing, err := r.Get(ctx, row.KeyName); err == nil && existing != nil {
-		if row.CreatedAt.IsZero() {
-			row.CreatedAt = existing.CreatedAt
-		}
-		if row.ID == 0 {
-			row.ID = existing.ID
-		}
 	}
 	r.writeCache(ctx, row)
 	return nil
 }
 
 func (r *AppSettingRepo) PreseedDefaults(ctx context.Context) (int, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return 0, err
-	}
 	keys := make([]string, 0, len(defaultSettings))
 	normalizedDefaults := make([]DefaultSetting, 0, len(defaultSettings))
 	for _, def := range defaultSettings {
@@ -266,19 +240,16 @@ func (r *AppSettingRepo) PreseedDefaults(ctx context.Context) (int, error) {
 		return 0, nil
 	}
 
-	existingKeys := make([]string, 0, len(normalizedDefaults))
-	if err := conn.
-		Model(&AppSetting{}).
-		Where("key_name IN ?", keys).
-		Pluck("key_name", &existingKeys).Error; err != nil {
+	rows, err := r.db.Query[AppSetting]().Filter(AppSettings().KeyName.In(keys...)).All(ctx)
+	if err != nil {
 		if isMissingAppSettingsTableError(err) {
 			return 0, nil
 		}
 		return 0, err
 	}
-	existing := make(map[string]struct{}, len(existingKeys))
-	for _, key := range existingKeys {
-		existing[str.Of(key).TrimSpace().String()] = struct{}{}
+	existing := make(map[string]struct{}, len(rows))
+	for _, row := range rows {
+		existing[str.Of(row.KeyName).TrimSpace().String()] = struct{}{}
 	}
 
 	inserted := 0

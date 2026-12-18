@@ -1,0 +1,72 @@
+package models
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"testing"
+)
+
+// TestReportParameters covers scalar and list bindings for supported dialects.
+func TestReportParameters(t *testing.T) {
+	cases := []struct {
+		name, driver, statement, want string
+		args, values                  []any
+	}{
+		{"sqlite", "sqlite", "id IN ? AND status = ?", "id IN (?, ?) AND status = ?", []any{[]int64{1, 2}, "up"}, []any{int64(1), int64(2), "up"}},
+		{"postgres", "postgres", "id IN ? AND status = ?", "id IN ($1, $2) AND status = $3", []any{[]int64{1, 2}, "up"}, []any{int64(1), int64(2), "up"}},
+		{"empty", "mysql", "id IN ?", "id IN (NULL)", []any{[]string{}}, []any{}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			statement, args := reportParameters(tc.statement, tc.driver, tc.args)
+			if statement != tc.want || !reflect.DeepEqual(args, tc.values) {
+				t.Fatalf("got %q %v, want %q %v", statement, args, tc.want, tc.values)
+			}
+		})
+	}
+}
+
+// TestReadReportIntoPreservesDestination checks that failed scans do not replace results.
+func TestReadReportIntoPreservesDestination(t *testing.T) {
+	value := "existing"
+	failure := errors.New("scan failed")
+	if err := readReportInto(&value, reportResult[string]{value: "partial", err: failure}); !errors.Is(err, failure) || value != "existing" {
+		t.Fatalf("value=%q err=%v", value, err)
+	}
+	if err := readReportInto(&value, reportResult[string]{value: "updated"}); err != nil || value != "updated" {
+		t.Fatalf("value=%q err=%v", value, err)
+	}
+}
+
+// TestTextPreservesLegacyJSON checks nullable text without changing the response shape.
+func TestTextPreservesLegacyJSON(t *testing.T) {
+	for _, tc := range []struct {
+		source any
+		want   Text
+	}{
+		{nil, ""},
+		{"message", "message"},
+		{[]byte("bytes"), "bytes"},
+	} {
+		value := Text("old")
+		if err := value.Scan(tc.source); err != nil || value != tc.want {
+			t.Fatalf("Scan(%v): %q %v", tc.source, value, err)
+		}
+		encoded, err := json.Marshal(struct {
+			Value Text `json:"value"`
+		}{value})
+		want, _ := json.Marshal(map[string]string{"value": string(tc.want)})
+		if err != nil || string(encoded) != string(want) {
+			t.Fatalf("JSON=%s err=%v, want %s", encoded, err, want)
+		}
+		stored, err := value.Value()
+		if err != nil || stored != string(tc.want) {
+			t.Fatalf("Value=%v err=%v", stored, err)
+		}
+	}
+	value := Text("preserved")
+	if err := value.Scan(struct{}{}); err == nil || value != "preserved" {
+		t.Fatalf("unsupported scan: value=%q err=%v", value, err)
+	}
+}

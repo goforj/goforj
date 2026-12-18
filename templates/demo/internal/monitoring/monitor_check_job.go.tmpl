@@ -13,7 +13,7 @@ import (
 	"{{.GoModuleName}}/internal/models"
 	"{{.GoModuleName}}/internal/resources/queues"
 	"goforj.dev/queue"
-	"gorm.io/gorm"
+	"database/sql"
 )
 
 // CheckMonitorsJob keeps retry and timeout defaults common to immediate and scheduled checks.
@@ -241,7 +241,7 @@ func (j *MonitorCheckJob) pollTargets(ctx context.Context, monitorID string) ([]
 	}
 	model, err := j.monitorRepo.WithContext(ctx).ByID(trimmed)
 	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
+		if errors.Is(err, sql.ErrNoRows) {
 			return nil, fmt.Errorf("monitor %s not found or not enabled", trimmed)
 		}
 		return nil, err

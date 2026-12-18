@@ -5,12 +5,11 @@ import (
 	"strings"
 
 	"goforj.dev/schema"
-	"gorm.io/gorm"
 )
 
 // applyConcurrentIndex reconciles DDL and history across PostgreSQL's required commit boundary.
 // The caller holds the same session advisory lock during inspection, DDL and the history write.
-func applyConcurrentIndex(db *gorm.DB, index schema.ConcurrentIndex, statement string) error {
+func applyConcurrentIndex(db *session, index schema.ConcurrentIndex, statement string) error {
 	// Resolve both objects in the table's namespace. An unqualified DROP could
 	// otherwise remove a same-named index earlier on the connection's search path.
 	const inspect = `

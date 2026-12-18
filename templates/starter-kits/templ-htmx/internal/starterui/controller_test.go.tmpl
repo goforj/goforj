@@ -343,17 +343,15 @@ func newStarterUITestAuthFixture(t *testing.T) starterUITestAuthFixture {
 	}
 	sessionCache := cacheManager.Sessions()
 	appLogger := logger.NewSilentLogger()
+	db,err := database.NewORM(conns)
+	if err != nil { t.Fatal(err) }
 	service := auth.NewService(
-		auth.NewUserRepo(conns, sessionCache),
-		auth.NewAuthSessionRepo(conns, sessionCache),
+		db, sessionCache,
 {{- if .Components.OAuth }}
-		auth.NewAuthIdentityRepo(conns),
-		auth.NewOAuthStateRepo(conns),
+
 		auth.NewOAuthProviders(),
 {{- end }}
-		auth.NewEmailVerificationRepo(conns),
-		auth.NewPasswordResetRepo(conns),
-		auth.NewLoginAttemptRepo(conns),
+
 		auth.NewLogDelivery(appLogger),
 		appLogger,
 {{- if .Components.Metrics }}

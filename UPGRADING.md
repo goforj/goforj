@@ -23,6 +23,16 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Move database Apps from GORM to GoForj ORM
+
+Follow [Move an existing Project from GORM to GoForj ORM](docs/upgrades/orm.md) before applying the new database scaffold. This changes the connection API, generated model shape, transaction callbacks, auth providers and migration runner. Keep App-owned methods, persisted values and GoForj migration history intact. Use the native ORM instructions in place of earlier repository generation steps when crossing this boundary.
+
+For an existing database Project, run `GOFORJ_TOOLCHAIN=local forj atlas:update --skills --no-global` with the target CLI on your PATH. This installs `goforj-orm` even when the Project still pins the previous release. Atlas replaces the stock repository instructions in `upgrading-goforj` and preserves surrounding Project guidance. Start a new agent session to load the updated skills.
+
+New Projects record scaffold version `0.25.0` in `.goforj.yml`. Keep the original creation stamp in existing Projects.
+
 ## v0.55.0
 
 ### Project CLI selection and Atlas routing

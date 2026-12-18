@@ -1,0 +1,125 @@
+package models
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"sort"
+	"strings"
+
+	"{{.GoModuleName}}/internal/resources/database"
+	"goforj.dev/orm"
+)
+
+// reportResult carries a report value and its query error together.
+type reportResult[T any] struct {
+	value T
+	err   error
+}
+
+// readReportInto preserves the destination when the report fails.
+func readReportInto[T any](dest *T, result reportResult[T]) error {
+	if result.err == nil {
+		*dest = result.value
+	}
+	return result.err
+}
+
+// queryReport scans a SQL projection using its explicit column binding.
+func queryReport[T any](ctx context.Context, connections *database.Connections, statement string, bind func(*T) []any, args ...any) reportResult[[]T] {
+	result := reportResult[[]T]{value: make([]T, 0)}
+	pool, driver, err := connections.DefaultSQL()
+	if err != nil {
+		result.err = err
+		return result
+	}
+	statement, args = reportParameters(statement, driver, args)
+	rows, err := pool.QueryContext(ctx, statement, args...)
+	if err != nil {
+		result.err = err
+		return result
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row T
+		if err := rows.Scan(bind(&row)...); err != nil {
+			result.err = err
+			return result
+		}
+		result.value = append(result.value, row)
+	}
+	result.err = rows.Err()
+	return result
+}
+
+// queryReportOne scans a projection containing at most one row.
+func queryReportOne[T any](ctx context.Context, connections *database.Connections, statement string, bind func(*T) []any, args ...any) reportResult[T] {
+	rows := queryReport(ctx, connections, statement, bind, args...)
+	var result reportResult[T]
+	result.err = rows.err
+	if len(rows.value) > 0 {
+		result.value = rows.value[0]
+	}
+	return result
+}
+
+// reportParameters expands list parameters and numbers PostgreSQL placeholders.
+func reportParameters(statement, driver string, args []any) (string, []any) {
+	var out strings.Builder
+	values := make([]any, 0, len(args))
+	index := 0
+	for _, c := range statement {
+		if c != '?' {
+			out.WriteRune(c)
+			continue
+		}
+		arg := args[index]
+		index++
+		value := reflect.ValueOf(arg)
+		list := value.IsValid() && (value.Kind() == reflect.Slice || value.Kind() == reflect.Array)
+		count := 1
+		if list {
+			count = value.Len()
+			out.WriteByte('(')
+		}
+		if count == 0 {
+			out.WriteString("NULL")
+		}
+		for i := 0; i < count; i++ {
+			if i > 0 {
+				out.WriteString(", ")
+			}
+			if list {
+				values = append(values, value.Index(i).Interface())
+			} else {
+				values = append(values, arg)
+			}
+			if driver == "postgres" || driver == "pgx" {
+				fmt.Fprintf(&out, "$%d", len(values))
+			} else {
+				out.WriteByte('?')
+			}
+		}
+		if list {
+			out.WriteByte(')')
+		}
+	}
+	return out.String(), values
+}
+
+// modelWhere applies deterministic equality predicates for repository callers.
+func modelWhere[T any](query orm.Query[T], values map[string]any) orm.Query[T] {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if values[key] == nil {
+			query = query.Where(key + " IS NULL")
+		} else {
+			query = query.Where(key+" = ?", values[key])
+		}
+	}
+	return query
+}

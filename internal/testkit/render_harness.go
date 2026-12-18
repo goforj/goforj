@@ -3,6 +3,7 @@ package testkit
 import (
 	"bytes"
 	"context"
+	"debug/buildinfo"
 	"fmt"
 	"net"
 	"os"
@@ -117,6 +118,24 @@ func EnsureIntegrationRedis(t *testing.T, start func(Logf, map[string]string) (f
 	return sharedRedisHost, sharedRedisPort
 }
 
+// linkPinnedTool avoids contacting the module proxy again in each isolated test process.
+// A private link lets harness cleanup remove only its own directory.
+func linkPinnedTool(destination, target string) bool {
+	source, err := exec.LookPath(filepath.Base(destination))
+	if err != nil {
+		return false
+	}
+	source, err = filepath.EvalSymlinks(source)
+	if err != nil {
+		return false
+	}
+	info, err := buildinfo.ReadFile(source)
+	if err != nil || info.Main.Replace != nil || info.Path+"@"+info.Main.Version != target {
+		return false
+	}
+	return os.Link(source, destination) == nil
+}
+
 // EnsureIntegrationToolsDir installs pinned generator tools once so every rendered project exercises the same binaries.
 func EnsureIntegrationToolsDir(t *testing.T) string {
 	t.Helper()
@@ -131,6 +150,9 @@ func EnsureIntegrationToolsDir(t *testing.T) string {
 		installTarget := integrationWireInstallTarget
 		toolName := filepath.Base(strings.SplitN(installTarget, "@", 2)[0])
 		toolPath := filepath.Join(toolsDir, toolName)
+		if linkPinnedTool(toolPath, installTarget) {
+			return
+		}
 		buildEnv := append(BuildEnv(), "GOBIN="+toolsDir)
 		installCmd := exec.Command("go", "install", installTarget)
 		installCmd.Dir = integrationRepoRoot(t)

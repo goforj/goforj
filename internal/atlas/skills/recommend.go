@@ -12,6 +12,7 @@ func Recommended(p project.Project) []Skill {
 		return Catalog()
 	}
 	enabled := map[string]bool{
+		"goforj-orm":                    true,
 		"goforj-catalog-search":         true,
 		"goforj-feature-rollouts":       true,
 		"goforj-app-architecture":       true,

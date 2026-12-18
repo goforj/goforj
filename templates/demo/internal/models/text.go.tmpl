@@ -1,0 +1,22 @@
+package models
+
+import (
+	"database/sql"
+	"database/sql/driver"
+)
+
+// Text preserves the demo's empty-string JSON values when legacy SQL columns contain NULL.
+type Text string
+
+// Scan maps SQL NULL to the same empty string exposed by the API before native queries.
+func (value *Text) Scan(source any) error {
+	var scanned sql.NullString
+	if err := scanned.Scan(source); err != nil {
+		return err
+	}
+	*value = Text(scanned.String)
+	return nil
+}
+
+// Value writes text without introducing new NULL values.
+func (value Text) Value() (driver.Value, error) { return string(value), nil }

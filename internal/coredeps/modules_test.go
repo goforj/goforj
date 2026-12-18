@@ -284,7 +284,8 @@ func TestFrameworkModuleFollowsInstalledCLI(t *testing.T) {
 		{"dev", false, FrameworkModuleFallback},
 		{"v0.45.5", false, FrameworkModuleFallback},
 		{"v0.52.0", false, FrameworkModuleFallback},
-		{"v0.52.1-integration", false, "v0.52.1-integration"},
+		{"v0.56.0", false, FrameworkModuleFallback},
+		{"v0.56.1-integration", false, "v0.56.1-integration"},
 		{"v1.0.0", false, "v1.0.0"},
 		{"v1.0.0-rc.1", false, "v1.0.0-rc.1"},
 		{"v1.0.0", true, FrameworkModuleFallback},
@@ -324,5 +325,17 @@ func TestIsDownloadedFramework(t *testing.T) {
 				t.Errorf("isDownloadedFramework = %t, want %t", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestDatabaseRendersPinORM prevents tidy from searching the parent framework for a nested module.
+func TestDatabaseRendersPinORM(t *testing.T) {
+	for _, components := range []project.Components{{DatabaseSQLite: true}, {DatabaseMySQL: true}, {DatabasePostgres: true}, {DemoApp: true}} {
+		if !slices.Contains(SyncCoreLibraries(components), "goforj.dev/orm@v0.3.0") {
+			t.Errorf("missing native ORM requirement before tidy for %+v", components)
+		}
+	}
+	if !UsesMinimumVersion("goforj.dev/orm") {
+		t.Fatal("render must preserve newer ORM versions")
 	}
 }

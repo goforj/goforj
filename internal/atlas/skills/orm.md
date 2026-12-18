@@ -1,0 +1,62 @@
+Use GoForj ORM for new models, typed queries, relationships and transactions. Check the Project's pinned framework and ORM versions before generating code. If the App lacks the database resource, configure its database component and render it first. Use GoForj migrations for schema changes.
+
+## Generate a model
+
+For a posts table with an integer id and a required text title, run these commands from the Project root. Confirm the App and default database first. Apply pending migrations only to the intended development database.
+
+```sh
+forj migrate --dry-run
+forj migrate
+forj make:model posts --package blog --diff
+forj make:model posts --package blog
+```
+
+Use the named App prefix when needed. SQLite generation requires a file-backed database. The maker runs the pinned ormgen CLI. Generate related tables in the same package so foreign keys can produce relationship loaders.
+
+## Keep queries beside the model
+
+Add reusable filters to `internal/blog/post.go`. Keep the struct, its scalar fields, JSON tags and business methods in that file. Preserve `TableName` and `//orm:columns`. After a schema change, edit the scalar fields and rerun the maker. Let ormgen maintain the marked relationship blocks and `queries_gen.go`. Commit both files.
+
+```go
+// Titled selects posts with the supplied title.
+func (q PostQuery) Titled(title string) PostQuery {
+    return q.Filter(Posts().Title.Eq(title))
+}
+```
+
+## Inject the session once
+
+In the blog package, import `context` and `goforj.dev/orm`. Register `blog.NewService` once in the owning App's `wire/inject_services_app.go`. The database resource provides `orm.DB` through `database.NewORM`. There is no per-model Wire registration.
+
+```go
+// Service shares the App's database session across publishing operations.
+type Service struct {
+    db orm.DB
+}
+
+// NewService receives the App's default session.
+func NewService(db orm.DB) *Service {
+    return &Service{db: db}
+}
+
+// ByTitle lists matching posts with the newest IDs first.
+func (s *Service) ByTitle(ctx context.Context, title string) ([]Post, error) {
+    return s.db.Query[Post]().Titled(title).Sort(Posts().ID.Desc()).All(ctx)
+}
+
+// PublishPair keeps both posts in the same transaction.
+func (s *Service) PublishPair(ctx context.Context, first, second *Post) error {
+    return s.db.Transaction(ctx, func(tx orm.DB) error {
+        if err := tx.Query[Post]().Insert(ctx, first); err != nil {
+            return err
+        }
+        return tx.Query[Post]().Insert(ctx, second)
+    })
+}
+```
+
+Pass the callback session into participating helpers. The caller's context alone does not select the transaction. For named connections, inject `*database.Connections` and resolve `connections.Connection("analytics")` before starting the transaction. Keep the pool lifecycle with the App.
+
+Use `ByID(ctx, id)` for a single key and check `errors.Is(err, sql.ErrNoRows)` for missing records. Use generated loaders such as `WithUser()` only when present. Check public response fields before returning a model as JSON.
+
+Run `forj build` and `go test ./...`. Verify a failed second write rolls back the first and leaves unrelated rows unchanged. Rerun the maker and check that the model methods and bindings are stable.

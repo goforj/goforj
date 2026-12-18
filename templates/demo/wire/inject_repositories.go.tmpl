@@ -7,7 +7,7 @@ import (
 	"{{.GoModuleName}}/internal/notification"
 )
 
-// repositorySet is a wire set for generated repositories.
+// repositorySet is a Wire set for application repositories.
 // Add repository providers here as you generate them.
 var repositorySet = wire.NewSet(
 	appsettings.NewAppSettingRepo,

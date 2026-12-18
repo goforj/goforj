@@ -5,6 +5,9 @@
 package wire
 
 import (
+{{- if .Components.HasDatabase }}
+    "{{.GoModuleName}}/internal/resources/database"
+{{- end }}
 	"github.com/goforj/wire"
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 	"{{.GoModuleName}}/internal/http"
@@ -25,6 +28,7 @@ var testHTTPSet = wire.NewSet(serviceSet, appHttpControllerSet,
 {{- end }}
 	{{.AppPackageName}}.ProvideRoutes,
 {{- if .Components.HasDatabase }}
+	database.NewORM,
 	repositorySet,
 {{- end }}
 	http.NewInProcessServer,

@@ -1,0 +1,160 @@
+{{define "native"}}
+package modelgen
+
+import (
+ "fmt"
+ "os"
+ "os/exec"
+ "path/filepath"
+ "strings"
+ "testing"
+
+ "goforj.dev/env/v3"
+ "goforj.dev/makecmd"
+ "{{.GoModuleName}}/internal/resources/database"
+ "{{.GoModuleName}}/internal/inspects"
+ {{if .Components.Metrics}}"{{.GoModuleName}}/internal/metrics"{{end}}
+)
+
+// TestNativeModelGeneration exercises schema discovery, editable models and generated graph queries.
+func TestNativeModelGeneration(t *testing.T) {
+ root, err := os.Getwd()
+ if err != nil { t.Fatal(err) }
+ for { if _,err:=os.Stat(filepath.Join(root,"go.mod"));err==nil {break}; parent:=filepath.Dir(root);if parent==root {t.Fatal("module root missing")};root=parent }
+ t.Chdir(root)
+ if err:=env.Load();err!=nil {t.Fatal(err)}
+ conns:=database.NewConnections({{if .Components.Metrics}}metrics.NewManager(),{{end}}(*inspects.Manager)(nil))
+ defer conns.Close(t.Context())
+ pool,dialect,err:=conns.DefaultSQL()
+ if err!=nil {t.Fatal(err)}
+ if dialect!="{{.Driver}}" {t.Fatalf("expected {{.Driver}}, got %s",dialect)}
+ tables:=[]string{"fixture_authors","fixture_posts","fixture_comments","fixture_profiles","fixture_categories","fixture_roles","fixture_author_roles"}
+ {{if eq .Driver "sqlite"}}tables=append(tables,"fixture_secrets"){{end}}
+ cleanup:=func(){for i:=len(tables)-1;i>=0;i--{if _,err:=pool.Exec("DROP TABLE IF EXISTS "+tables[i]);err!=nil{t.Error(err)}}}
+ cleanup()
+ defer cleanup()
+ id:="INTEGER PRIMARY KEY AUTOINCREMENT"
+ key:="INTEGER"
+ if dialect=="postgres" {id="BIGSERIAL PRIMARY KEY";key="BIGINT"}
+ if dialect=="mysql" {id="BIGINT PRIMARY KEY AUTO_INCREMENT";key="BIGINT"}
+ statements:=[]string{
+  "CREATE TABLE fixture_authors (id "+id+", name VARCHAR(100) NOT NULL, nickname VARCHAR(100) NULL)",
+  "CREATE TABLE fixture_posts (id "+id+", author_id "+key+" NOT NULL, title VARCHAR(100) NOT NULL, FOREIGN KEY(author_id) REFERENCES fixture_authors(id))",
+  "CREATE TABLE fixture_comments (id "+id+", post_id "+key+" NOT NULL, body VARCHAR(100) NOT NULL, FOREIGN KEY(post_id) REFERENCES fixture_posts(id))",
+  "CREATE TABLE fixture_profiles (id "+id+", author_id "+key+" NOT NULL UNIQUE, bio VARCHAR(100) NOT NULL, FOREIGN KEY(author_id) REFERENCES fixture_authors(id))",
+  "CREATE TABLE fixture_categories (id "+id+", parent_id "+key+" NULL, name VARCHAR(100) NOT NULL, FOREIGN KEY(parent_id) REFERENCES fixture_categories(id))",
+  "CREATE TABLE fixture_roles (id "+id+", name VARCHAR(100) NOT NULL)",
+  "CREATE TABLE fixture_author_roles (id "+id+", author_id "+key+" NOT NULL, role_id "+key+" NOT NULL, FOREIGN KEY(author_id) REFERENCES fixture_authors(id), FOREIGN KEY(role_id) REFERENCES fixture_roles(id))",
+  "INSERT INTO fixture_roles(name) VALUES ('editor')",
+  "INSERT INTO fixture_authors(name) VALUES ('alice')",
+  "INSERT INTO fixture_author_roles(author_id,role_id) VALUES (1,1)",
+  "INSERT INTO fixture_posts(author_id,title) VALUES (1,'hello')",
+  "INSERT INTO fixture_comments(post_id,body) VALUES (1,'first')",
+  "INSERT INTO fixture_profiles(author_id,bio) VALUES (1,'writer')",
+  "INSERT INTO fixture_categories(name) VALUES ('root')",
+  "INSERT INTO fixture_categories(parent_id,name) VALUES (1,'child')",
+ }
+ {{if eq .Driver "sqlite"}}statements=append(statements,"CREATE TABLE fixture_secrets (id INTEGER PRIMARY KEY AUTOINCREMENT, encrypted TEXT NOT NULL, compressed TEXT NOT NULL, combined TEXT NULL)"){{end}}
+ for _,statement:=range statements {if _,err:=pool.Exec(statement);err!=nil {t.Fatal(err)}}
+ dir,err:=os.MkdirTemp(filepath.Join(root,"internal"),"modelgenfixture")
+ if err!=nil {t.Fatal(err)}
+ defer os.RemoveAll(dir)
+ cmd:=makecmd.NewModelCmd(conns.ORMSource)
+ cmd.Output=dir
+ cmd.NoOpen=true
+ cmd.Table=tables[0]
+ cmd.DryRun=true
+ if err:=cmd.Run();err!=nil {t.Fatal(err)}
+ entries,err:=os.ReadDir(dir)
+ if err!=nil||len(entries)!=0 {t.Fatalf("preview wrote files: %v, %v",entries,err)}
+ cmd.DryRun=false
+ for _,table:=range tables {cmd.Table=table;
+ {{if eq .Driver "sqlite"}}cmd.Encrypt=nil;cmd.Compress=nil;if table=="fixture_secrets" {cmd.Encrypt=[]string{" encrypted , combined "};cmd.Compress=[]string{" compressed , combined "}}
+ {{end}}if err:=cmd.Run();err!=nil {t.Fatal(err)}}
+ relationships:=fmt.Sprintf("package %s\nimport \"goforj.dev/orm\"\n// Relationships names the many-to-many path through the database's foreign keys.\nfunc (FixtureAuthor) Relationships(r orm.Relationships) { r.ManyToMany(FixtureRole{},FixtureAuthorRole{}.AuthorID,FixtureAuthorRole{}.RoleID,\"Roles\") }\n",filepath.Base(dir))
+ if err:=os.WriteFile(filepath.Join(dir,"relationships.go"),[]byte(relationships),0600);err!=nil {t.Fatal(err)}
+ cmd.Table=tables[0];cmd.Encrypt=nil;cmd.Compress=nil
+ if err:=cmd.Run();err!=nil {t.Fatal(err)}
+ model:=filepath.Join(dir,"fixture_author.go")
+ original,err:=os.ReadFile(model)
+ if err!=nil {t.Fatal(err)}
+ custom:=append(original,[]byte("\n// DisplayName preserves application-owned model behavior.\nfunc (m FixtureAuthor) DisplayName() string { return m.Name }\n")...)
+ if err:=os.WriteFile(model,custom,0600);err!=nil {t.Fatal(err)}
+ cmd.Table=tables[0]
+ cmd.Encrypt=nil;cmd.Compress=nil
+ if err:=cmd.Run();err!=nil {t.Fatal(err)}
+ after,err:=os.ReadFile(model)
+ if err!=nil||string(after)!=string(custom) {t.Fatal("repeat generation changed editable model",err)}
+ bindings,err:=os.ReadFile(filepath.Join(dir,"queries_gen.go"))
+ if err!=nil {t.Fatal(err)}
+ if !strings.Contains(string(bindings),"goforj.dev/orm") {t.Fatal("native bindings missing")}
+ files,err:=os.ReadDir(dir)
+ if err!=nil {t.Fatal(err)}
+ for _,file:=range files {if strings.Contains(file.Name(),"repo") {t.Fatalf("unexpected repository %s",file.Name())}}
+ code:=fmt.Sprintf(nativeQueryTest,filepath.Base(dir))
+ if err:=os.WriteFile(filepath.Join(dir,"native_test.go"),[]byte(code),0600);err!=nil {t.Fatal(err)}
+ test:=exec.CommandContext(t.Context(),"go","test","-mod=mod","./internal/"+filepath.Base(dir),"-run","^TestNativeGraph$")
+ test.Dir=root
+ test.Env=os.Environ()
+ if output,err:=test.CombinedOutput();err!=nil {t.Fatalf("generated queries: %v\n%s",err,output)}
+}
+
+// nativeQueryTest verifies loaded relationships and persisted rollback results through generated queries.
+const nativeQueryTest=`package %s
+
+import (
+ "errors"
+ "testing"
+ "goforj.dev/orm"
+ {{if eq .Driver "sqlite"}}"goforj.dev/crypt/v2"{{end}}
+ "{{.GoModuleName}}/internal/resources/database"
+ "{{.GoModuleName}}/internal/inspects"
+ {{if .Components.Metrics}}"{{.GoModuleName}}/internal/metrics"{{end}}
+)
+
+// TestNativeGraph exercises nested, unique and self references inferred from real foreign keys.
+func TestNativeGraph(t *testing.T) {
+ // go test starts in internal/<fixture>. Resolve relative SQLite paths from
+ // the same Project root where the parent test created the tables.
+ t.Chdir("../..")
+ conns:=database.NewConnections({{if .Components.Metrics}}metrics.NewManager(),{{end}}(*inspects.Manager)(nil))
+ defer conns.Close(t.Context())
+ db,err:=database.NewORM(conns)
+ if err!=nil {t.Fatal(err)}
+ ctx:=t.Context()
+ rows,err:=db.Query[FixtureAuthor]().WithFixturePosts(FixturePost{}.WithFixtureComments()).WithFixtureProfile().WithRoles().All(ctx)
+ if err!=nil {t.Fatal(err)}
+ if len(rows)!=1||rows[0].DisplayName()!="alice"||rows[0].Nickname!=nil||len(rows[0].FixturePosts)!=1||len(rows[0].FixturePosts[0].FixtureComments)!=1||rows[0].FixtureProfile==nil||rows[0].FixtureProfile.Bio!="writer"||len(rows[0].Roles)!=1||rows[0].Roles[0].Name!="editor" {t.Fatalf("author graph: %%+v",rows)}
+ categories,err:=db.Query[FixtureCategory]().WithFixtureCategory().WithFixtureCategories().All(ctx)
+ if err!=nil||len(categories)!=2 {t.Fatalf("categories: %%+v, %%v",categories,err)}
+ parents,children:=0,0
+ for _,category:=range categories {if category.FixtureCategory!=nil {parents++};children+=len(category.FixtureCategories)}
+ if parents!=1||children!=1 {t.Fatalf("self references: %%+v",categories)}
+ undo:=errors.New("rollback")
+ err=db.Transaction(ctx,func(tx orm.DB)error {returnErr:=tx.Query[FixtureAuthor]().Insert(ctx,&FixtureAuthor{Name:"undo"});if returnErr!=nil{return returnErr};return undo})
+ if !errors.Is(err,undo) {t.Fatal(err)}
+ count,err:=db.Query[FixtureAuthor]().Count(ctx)
+ if err!=nil||count!=1 {t.Fatalf("rollback count %%d: %%v",count,err)}
+ {{if eq .Driver "sqlite"}}
+ key,err:=crypt.GenerateKey();if err!=nil {t.Fatal(err)};t.Setenv("APP_KEY",key)
+ pool,_,err:=conns.DefaultSQL();if err!=nil {t.Fatal(err)}
+ for _,value:=range []string{"  keep whitespace \t\n", ""} {
+  combined:=value
+  row:=FixtureSecret{Encrypted:value,Compressed:value,Combined:&combined}
+  if err:=db.Query[FixtureSecret]().Insert(ctx,&row);err!=nil {t.Fatal(err)}
+  if row.Encrypted!=value||row.Compressed!=value||row.Combined==nil||*row.Combined!=value {t.Fatalf("insert changed plaintext: %%+v",row)}
+  var encrypted,compressed,storedCombined string
+  if err:=pool.QueryRow("SELECT encrypted, compressed, combined FROM fixture_secrets WHERE id=?",row.ID).Scan(&encrypted,&compressed,&storedCombined);err!=nil {t.Fatal(err)}
+  if value!=""&&(encrypted==value||compressed==value)||storedCombined==value {t.Fatalf("storage transform missing")}
+  saved,err:=db.Query[FixtureSecret]().ByID(ctx,row.ID)
+  if err!=nil||saved.Encrypted!=value||saved.Compressed!=value||saved.Combined==nil||*saved.Combined!=value {t.Fatalf("round trip: %%+v, %%v",saved,err)}
+ }
+ nilRow:=FixtureSecret{}
+ if err:=db.Query[FixtureSecret]().Insert(ctx,&nilRow);err!=nil {t.Fatal(err)}
+ saved,err:=db.Query[FixtureSecret]().ByID(ctx,nilRow.ID)
+ if err!=nil||saved.Combined!=nil {t.Fatalf("nullable round trip: %%+v, %%v",saved,err)}
+ {{end}}
+
+}
+`
+{{end}}

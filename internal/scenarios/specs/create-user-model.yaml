@@ -1,7 +1,7 @@
 schema_version: 2
 id: create-user-model
 title: Create User Model
-description: Inspect a real SQLite users table and generate its model and repository registration.
+description: Inspect a real SQLite users table and generate its model and native ORM queries.
 app:
   module_name: example.com/modeleval
   doc_module_name: your/module

@@ -36,12 +36,12 @@ func TestMigrateAppliesByConnectionAndStep(t *testing.T) {
 		t.Fatalf("migrate default failed: %v", err)
 	}
 
-	dbConn, err := conns.Default()
+	dbConn, _, err := conns.DefaultSQL()
 	if err != nil {
 		t.Fatalf("default connection failed: %v", err)
 	}
 	var count int
-	if err := dbConn.Raw("SELECT COUNT(*) FROM migrations").Scan(&count).Error; err != nil {
+	if err := dbConn.QueryRow("SELECT COUNT(*) FROM migrations").Scan(&count); err != nil {
 		t.Fatalf("count failed: %v", err)
 	}
 	if count != 1 {
@@ -54,12 +54,12 @@ func TestMigrateAppliesByConnectionAndStep(t *testing.T) {
 		t.Fatalf("migrate analytics failed: %v", err)
 	}
 
-	analyticsConn, err := conns.Connection("analytics")
+	analyticsConn, _, err := conns.SQL("analytics")
 	if err != nil {
 		t.Fatalf("analytics connection failed: %v", err)
 	}
 	count = 0
-	if err := analyticsConn.Raw("SELECT COUNT(*) FROM migrations").Scan(&count).Error; err != nil {
+	if err := analyticsConn.QueryRow("SELECT COUNT(*) FROM migrations").Scan(&count); err != nil {
 		t.Fatalf("analytics count failed: %v", err)
 	}
 	if count != 1 {
@@ -91,12 +91,12 @@ func TestRollbackUsesConnection(t *testing.T) {
 		t.Fatalf("rollback analytics failed: %v", err)
 	}
 
-	dbConn, err := conns.Connection("analytics")
+	dbConn, _, err := conns.SQL("analytics")
 	if err != nil {
 		t.Fatalf("analytics connection failed: %v", err)
 	}
 	var count int
-	if err := dbConn.Raw("SELECT COUNT(*) FROM migrations").Scan(&count).Error; err != nil {
+	if err := dbConn.QueryRow("SELECT COUNT(*) FROM migrations").Scan(&count); err != nil {
 		t.Fatalf("count failed: %v", err)
 	}
 	if count != 1 {
@@ -123,24 +123,24 @@ func TestMigrateRunsAppScopedConnections(t *testing.T) {
 		t.Fatalf("migrate billing failed: %v", err)
 	}
 
-	billingConn, err := conns.Connection("billing")
+	billingConn, _, err := conns.SQL("billing")
 	if err != nil {
 		t.Fatalf("billing connection failed: %v", err)
 	}
 	var count int
-	if err := billingConn.Raw("SELECT COUNT(*) FROM migrations").Scan(&count).Error; err != nil {
+	if err := billingConn.QueryRow("SELECT COUNT(*) FROM migrations").Scan(&count); err != nil {
 		t.Fatalf("billing count failed: %v", err)
 	}
 	if count != 1 {
 		t.Fatalf("expected 1 billing migration applied, got %d", count)
 	}
 
-	ledgerConn, err := conns.Connection("billing_ledger")
+	ledgerConn, _, err := conns.SQL("billing_ledger")
 	if err != nil {
 		t.Fatalf("billing ledger connection failed: %v", err)
 	}
 	count = 0
-	if err := ledgerConn.Raw("SELECT COUNT(*) FROM migrations").Scan(&count).Error; err != nil {
+	if err := ledgerConn.QueryRow("SELECT COUNT(*) FROM migrations").Scan(&count); err != nil {
 		t.Fatalf("billing ledger count failed: %v", err)
 	}
 	if count != 1 {
@@ -207,12 +207,12 @@ func TestRollbackUsesAppScopedConnection(t *testing.T) {
 func assertMigrationCount(t *testing.T, conns *database.Connections, connection string, want int) {
 	t.Helper()
 
-	dbConn, err := conns.Connection(connection)
+	dbConn, _, err := conns.SQL(connection)
 	if err != nil {
 		t.Fatalf("%s connection failed: %v", connection, err)
 	}
 	var count int
-	if err := dbConn.Raw("SELECT COUNT(*) FROM migrations").Scan(&count).Error; err != nil {
+	if err := dbConn.QueryRow("SELECT COUNT(*) FROM migrations").Scan(&count); err != nil {
 		t.Fatalf("%s count failed: %v", connection, err)
 	}
 	if count != want {

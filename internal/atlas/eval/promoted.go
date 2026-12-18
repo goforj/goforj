@@ -38,7 +38,7 @@ func PromotedWorkflows() []WorkflowExpectation {
 				{ID: "generate-photo-model", Arguments: []string{"make:model", "photos", "--package", "photos", "--no-open"}},
 			},
 			Requirements: []WorkflowRequirement{
-				qualityInspection("inspect-data-workflow", "Inspect the database connection and schema between migration application and model generation.", ".goforj.yml", ".env*", "migrations/**", "app/wire/inject_repositories_app.go"),
+				qualityInspection("inspect-data-workflow", "Inspect the database connection and schema between migration application and model generation.", ".goforj.yml", ".env*", "migrations/**", "internal/resources/database/**"),
 			},
 		},
 		{
@@ -47,7 +47,7 @@ func PromotedWorkflows() []WorkflowExpectation {
 				{ID: "generate-post-model", Arguments: []string{"make:model", "posts"}},
 				{ID: "generate-user-model", Arguments: []string{"make:model", "users"}},
 			},
-			Requirements: []WorkflowRequirement{qualityInspection("inspect-related-schema", "Inspect the related tables and explicit relationship contract before generating models.", ".db-relationships.yaml", "migrations/**", "internal/content/**", "internal/models/**")},
+			Requirements: []WorkflowRequirement{qualityInspection("inspect-related-schema", "Inspect the related tables and foreign keys before generating models.", "migrations/**", "internal/content/**", "internal/models/**")},
 		},
 		promotedGeneratorWorkflow("goforj-create-additional-app/v1", "generate-statuspage-app", "make:app", "statuspage", "--components", "web-api", "--dev-run", "run"),
 		{

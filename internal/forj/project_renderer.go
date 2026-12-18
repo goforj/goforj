@@ -680,7 +680,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			},
 			renderOnceTemplates: []string{
 				".gitignore.tmpl",
-				".db-relationships.yaml.tmpl",
 			},
 			raw: []string{},
 		},
@@ -950,6 +949,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/auth/service.go.tmpl",
 				"internal/auth/session.go.tmpl",
 				"internal/auth/user.go.tmpl",
+				"internal/auth/queries_gen.go.tmpl",
 			},
 			action: func() error {
 				if !input.renderAll {
@@ -1052,7 +1052,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			enabled: projectComponents.HasDatabase(),
 			templates: append([]string{
 				"internal/resources/database/connections.go.tmpl",
-				"internal/resources/database/gorm_log_writer.go.tmpl",
+				"internal/resources/database/orm.go.tmpl",
 				"internal/resources/database/connections_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",
 				"internal/cmd/db_shell_cmd_test.go.tmpl",

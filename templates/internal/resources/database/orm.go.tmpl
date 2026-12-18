@@ -1,0 +1,35 @@
+package database
+
+import (
+	"errors"
+	"strings"
+
+	"goforj.dev/orm"
+)
+
+// NewORM supplies the default native session for dependency injection.
+func NewORM(c *Connections) (orm.DB, error) { return c.Default() }
+
+// ORMSource supplies the default dialect and generator input without logging a DSN.
+func (c *Connections) ORMSource() (string, string, error) {
+	pool, dialect, err := c.DefaultSQL()
+	if err != nil {
+		return "", "", err
+	}
+	if dialect == "sqlite" {
+		var file string
+		if err := pool.QueryRow("SELECT file FROM pragma_database_list WHERE name='main'").Scan(&file); err != nil {
+			return "", "", err
+		}
+		if file == "" {
+			return "", "", errors.New("ormgen requires a file-backed SQLite database")
+		}
+		return dialect, file, nil
+	}
+	name := c.defaultName()
+	dsn := strings.TrimSpace(envOr(name, "DSN"))
+	if dsn == "" {
+		dsn, err = buildDSN(name, dialect)
+	}
+	return dialect, dsn, err
+}

@@ -2,6 +2,10 @@
 
 This package owns database connection configuration, lazy connection creation, and code-generated accessors. It is designed for multiple connections and multiple drivers, configured entirely from environment variables.
 
+## Model queries
+
+Inject `orm.DB` into a service and use `db.Query[Post]().All(ctx)` for the default connection. For a named connection, inject `*database.Connections` and use `connections.Connection("analytics")`. Pass the callback session to every helper in `db.Transaction(ctx, func(tx orm.DB) error { ... })`. The registry owns the underlying pools.
+
 ## Overview
 
 - `database.Connections` provides access to the default connection and any named connections.
@@ -43,7 +47,7 @@ DB_ANALYTICS_MAX_OPEN_CONNECTIONS=20
 DB_ANALYTICS_CONN_MAX_LIFETIME_MINUTES=5
 ```
 
-SQLite uses `goforj.dev/sqlite/gorm` and accepts a file path or DSN. Framework driver names remain `sqlite` and `sqlite3`. Direct `database/sql` callers use the `goforj.dev/sqlite` package and `sqlite.DriverName`.
+SQLite uses `goforj.dev/sqlite` and accepts a file path or DSN. Framework driver names remain `sqlite` and `sqlite3`. Direct `database/sql` callers use the `goforj.dev/sqlite` package and `sqlite.DriverName`.
 
 Configure the database path:
 
@@ -117,10 +121,10 @@ To use a driver that is not built in, add it to `DB_SUPPORTED_DRIVERS`, run `for
 
 ```go
 db, err := conns.Default()
-analytics, err := conns.Analytics()
+analytics, err := conns.GetAnalytics()
 ```
 
-Accessors are generated from env var prefixes (`DB_ANALYTICS_*` -> `Analytics()`).
+Accessors are generated from env var prefixes (`DB_ANALYTICS_*` -> `GetAnalytics()`).
 
 ## Generation
 

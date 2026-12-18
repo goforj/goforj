@@ -12,8 +12,8 @@ import (
 // TestResourceLayoutInventory distinguishes emitted artifacts from domain and source-only files.
 func TestResourceLayoutInventory(t *testing.T) {
 	artifacts := ResourceArtifacts()
-	if len(artifacts) != 34 {
-		t.Fatalf("resource inventory has %d artifacts, want 34", len(artifacts))
+	if len(artifacts) != 35 {
+		t.Fatalf("resource inventory has %d artifacts, want 35", len(artifacts))
 	}
 	seen := map[string]bool{}
 	for _, artifact := range artifacts {
@@ -26,6 +26,9 @@ func TestResourceLayoutInventory(t *testing.T) {
 		if strings.HasPrefix(artifact.Flat, "internal/database/fingerprinting") && artifact.Template != "" {
 			t.Fatalf("retired fingerprint helper still has a render template: %+v", artifact)
 		}
+	}
+	if !seen["internal/resources/database/orm.go"] {
+		t.Fatal("database render is missing the native ORM provider")
 	}
 	for _, owner := range []string{
 		"internal/resources/eventbus/topics.go", "internal/resources/mail/auth_delivery.go",

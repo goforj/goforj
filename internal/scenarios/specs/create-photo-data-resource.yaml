@@ -1,7 +1,7 @@
 schema_version: 2
 id: create-photo-data-resource
 title: Add a Database-Backed Resource
-description: Follow the schema-first workflow from migration through a generated model, registered repository, and application-owned query.
+description: Apply a photos schema, generate a native ORM model, and extend its typed query.
 app:
   module_name: example.com/photoeval
   doc_module_name: your/module
@@ -10,104 +10,111 @@ app:
     database_sqlite: true
 markdown:
   estimated_minutes: 15
-  intro: |
-    This scenario uses photos as a concrete example of adding a database-backed resource without hand-writing the persistence layer.
-
-    The order matters. The database schema must exist before `make:model` can inspect it and generate the matching model, repository, and Wire registration. Application-specific queries are added only after that framework-owned shape exists.
+  intro: Create the photos table before running `make:model`. The command inspects the applied schema and generates the model
+    and typed query bindings.
   what_you_build:
-    - "A reversible migration creates the domain-native `photos` table."
-    - "`forj make:model` derives `Photo` and `PhotoRepo` from the applied schema."
-    - "The generated repository constructor is registered with the App through Wire."
-    - "`FindReady` extends the repository package with application-specific lookup behavior."
+  - A reversible migration creates the photos table.
+  - '`forj make:model` generates `Photo` and `PhotoQuery` from the applied schema.'
+  - '`FindReady` extends `PhotoQuery` with application lookup behavior.'
   prerequisites: |
     Start from a GoForj App with SQLite database support enabled. Run the workflow from the Project root so `forj migrate` and `make:model` use the App's configured database.
   before: |
-    the App has database support but no photos table, model, repository, or repository registration.
-  after: |
-    the App has an applied photos schema, a schema-derived model and repository, Wire registration, and an application-owned query that propagates context into the database operation.
+    the App has database support but no photos table, model, or typed query.
+  after: the App has an applied photos schema, a generated native ORM model, and a typed query method that preserves the caller
+    context.
   files:
+  - migrations/app/default/2026_08_20_000001_create_photos.go
+  - migrations/migration_catalog_gen.go
+  - internal/photos/photo.go
+  file_groups:
+  - title: Database schema
+    files:
     - migrations/app/default/2026_08_20_000001_create_photos.go
     - migrations/migration_catalog_gen.go
+  - title: Photos data boundary
+    files:
     - internal/photos/photo.go
-    - app/wire/inject_repositories_app.go
-  file_groups:
-    - title: Database schema
-      files:
-        - migrations/app/default/2026_08_20_000001_create_photos.go
-        - migrations/migration_catalog_gen.go
-    - title: Photos data boundary
-      files:
-        - internal/photos/photo.go
-    - title: App wiring
-      files:
-        - app/wire/inject_repositories_app.go
   common_mistakes:
-    - Do not hand-create a GORM model or repository when `make:model` applies.
-    - Do not run `make:model` before applying the migration; the command derives its output from the live schema.
-    - Do not prefix `photos` with the Project name unless an existing schema or explicit requirement calls for that convention.
-    - Do not move application queries into controllers or services; keep persistence access inside the repository package.
+  - Apply the migration before running `make:model`.
+  - Add application query methods to the editable model file. Keep generated bindings in `queries_gen.go`.
   next_steps:
-    - "Add relationships in `.db-relationships.yaml` before regenerating models that depend on related tables."
-    - "[Repositories](/data/repositories) explains schema-derived generation and application-owned query methods in depth."
-    - "[Database Migrations](/data/migrations) covers connection-specific migration workflows."
+  - Declare foreign keys in migrations so ormgen can infer relationships between models.
+  - '[Repositories](/data/repositories) explains schema-derived generation and application-owned query methods in depth.'
+  - '[Database Migrations](/data/migrations) covers connection-specific migration workflows.'
 prepare:
   checks:
-    - command: [forj, build]
+  - command:
+    - forj
+    - build
 steps:
-  - id: add-photos-migration
-    title: Add the photos schema
-    write:
-      path: migrations/app/default/2026_08_20_000001_create_photos.go
-      language: go
-      content: |
-        // Package migrations contains the schema changes compiled into this App.
-        package migrations
+- id: add-photos-migration
+  title: Add the photos schema
+  write:
+    path: migrations/app/default/2026_08_20_000001_create_photos.go
+    language: go
+    content: |
+      // Package migrations contains the schema changes compiled into this App.
+      package migrations
 
-        import "goforj.dev/schema"
+      import "goforj.dev/schema"
 
-        // init includes this migration in its connection stream.
-        func init() { Migrations.Add(CreatePhotos{}) }
+      // init includes this migration in its connection stream.
+      func init() { Migrations.Add(CreatePhotos{}) }
 
-        // CreatePhotos defines both directions of the migration.
-        type CreatePhotos struct{}
+      // CreatePhotos defines both directions of the migration.
+      type CreatePhotos struct{}
 
-        // Up applies the schema change.
-        func (CreatePhotos) Up(s *schema.Editor) {
-            s.CreateTable("photos", schema.ID("id"), schema.Text("storage_key"), schema.Timestamp("created_at"))
-        }
+      // Up applies the schema change.
+      func (CreatePhotos) Up(s *schema.Editor) {
+          s.CreateTable("photos", schema.ID("id"), schema.Text("storage_key"), schema.Timestamp("created_at"))
+      }
 
-        // Down reverses the schema change.
-        func (CreatePhotos) Down(s *schema.Editor) {
-            s.DropTable("photos")
-        }
-  - id: register-migration
-    title: Link the migration stream
-    command: [forj, render]
-  - id: migrate-photos-table
-    title: Apply the photos schema
-    command: [forj, migrate]
-  - id: generate-photo-model
-    title: Generate the photo model and repository
-    command: [forj, make:model, photos, --package, photos]
-  - id: extend-photo-repository
-    title: Add the application query
-    append:
-      path: internal/photos/photo.go
-      language: go
-      content: |
+      // Down reverses the schema change.
+      func (CreatePhotos) Down(s *schema.Editor) {
+          s.DropTable("photos")
+      }
+- id: register-migration
+  title: Link the migration stream
+  command:
+  - forj
+  - render
+- id: migrate-photos-table
+  title: Apply the photos schema
+  command:
+  - forj
+  - migrate
+- id: generate-photo-model
+  title: Generate the photo model and typed query
+  command:
+  - forj
+  - make:model
+  - photos
+  - --package
+  - photos
+- id: import-query-context
+  title: Import the query context
+  replace:
+    path: internal/photos/photo.go
+    language: go
+    old: import "time"
+    new: "import (\n\t\"context\"\n\t\"time\"\n)"
+- id: extend-photo-query
+  title: Add the application query
+  append:
+    path: internal/photos/photo.go
+    language: go
+    content: |2
 
-        // FindReady returns photos available to application workflows in newest-first order.
-        func (r *PhotoRepo) FindReady(ctx context.Context) ([]Photo, error) {
-                connection, err := r.Builder(ctx)
-                if err != nil {
-                        return nil, err
-                }
-                var photos []Photo
-                if err := connection.Order("created_at DESC").Find(&photos).Error; err != nil {
-                        return nil, err
-                }
-                return photos, nil
-        }
+
+      // FindReady returns photos in newest-first order through this session.
+      func (q PhotoQuery) FindReady(ctx context.Context) ([]Photo, error) {
+          return q.OrderByDesc("created_at").All(ctx)
+      }
 checks:
-  - command: [forj, build]
-  - command: [go, test, ./...]
+- command:
+  - forj
+  - build
+- command:
+  - go
+  - test
+  - ./...

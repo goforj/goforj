@@ -6,34 +6,30 @@ import (
 	"time"
 
 	"goforj.dev/str/v3"
-	"gorm.io/gorm"
-	"{{.GoModuleName}}/internal/resources/database"
 )
 
 // AuthIdentity is the provider linkage record for one external identity.
+//
+//orm:columns
 type AuthIdentity struct {
-	ID                    int64      `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	UserID                int64      `gorm:"column:user_id" json:"user_id"`
-	Provider              string     `gorm:"column:provider" json:"provider"`
-	ProviderSubject       string     `gorm:"column:provider_subject" json:"provider_subject"`
-	ProviderEmail         string     `gorm:"column:provider_email" json:"provider_email"`
-	ProviderEmailVerified bool       `gorm:"column:provider_email_verified" json:"provider_email_verified"`
-	ProviderUsername      string     `gorm:"column:provider_username" json:"provider_username"`
-	ProviderDisplayName   string     `gorm:"column:provider_display_name" json:"provider_display_name"`
-	ProviderAvatarURL     string     `gorm:"column:provider_avatar_url" json:"provider_avatar_url"`
-	LastLoginAt           *time.Time `gorm:"column:last_login_at" json:"last_login_at"`
-	CreatedAt             time.Time  `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt             time.Time  `gorm:"column:updated_at" json:"updated_at"`
+	ID                    int64      `db:"id" json:"id"`
+	UserID                int64      `db:"user_id" json:"user_id"`
+	Provider              string     `db:"provider" json:"provider"`
+	ProviderSubject       string     `db:"provider_subject" json:"provider_subject"`
+	ProviderEmail         string     `db:"provider_email" json:"provider_email"`
+	ProviderEmailVerified bool       `db:"provider_email_verified" json:"provider_email_verified"`
+	ProviderUsername      string     `db:"provider_username" json:"provider_username"`
+	ProviderDisplayName   string     `db:"provider_display_name" json:"provider_display_name"`
+	ProviderAvatarURL     string     `db:"provider_avatar_url" json:"provider_avatar_url"`
+	LastLoginAt           *time.Time `db:"last_login_at" json:"last_login_at"`
+	CreatedAt             time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt             time.Time  `db:"updated_at" json:"updated_at"`
+	User                  *User      `json:"-"`
 }
 
 // TableName returns the database table name for auth identities.
 func (*AuthIdentity) TableName() string {
 	return "auth_identities"
-}
-
-// Relationships returns generated relationship metadata for model tooling.
-func (*AuthIdentity) Relationships() []string {
-	return []string{}
 }
 
 // ProviderIdentity is the normalized identity payload returned by an OAuth provider.
@@ -59,88 +55,42 @@ type OAuthCallback struct {
 	Nonce        string
 }
 
-// AuthIdentityRepo provides persistence helpers for external auth identity rows.
-type AuthIdentityRepo struct {
-	db  *database.Connections
-	ctx context.Context
-}
-
-// NewAuthIdentityRepo creates an auth identity repository.
-func NewAuthIdentityRepo(db *database.Connections) *AuthIdentityRepo {
-	return &AuthIdentityRepo{db: db}
-}
-
-func (r *AuthIdentityRepo) WithContext(ctx context.Context) *AuthIdentityRepo {
-	if r == nil {
-		return nil
-	}
-	clone := *r
-	clone.ctx = ctx
-	return &clone
-}
-
-func (r *AuthIdentityRepo) connection() (*gorm.DB, error) {
-	conn, err := r.db.Default()
+// identitiesByProviderSubject loads one identity by provider and provider subject.
+func (s *Service) identitiesByProviderSubject(ctx context.Context, provider, subject string) (*AuthIdentity, error) {
+	conn := s.db.Query[AuthIdentity]()
+	identity, err := conn.
+		Filter(
+			AuthIdentities().Provider.Eq(str.Of(provider).ToLower().TrimSpace().String()),
+			AuthIdentities().ProviderSubject.Eq(strings.TrimSpace(subject)),
+		).
+		First(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
-	}
-	return conn, nil
-}
-
-// ByProviderSubject loads one identity by provider and provider subject.
-func (r *AuthIdentityRepo) ByProviderSubject(provider, subject string) (*AuthIdentity, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
-	var identity AuthIdentity
-	if err := conn.
-		Where("provider = ? AND provider_subject = ?", str.Of(provider).ToLower().TrimSpace().String(), strings.TrimSpace(subject)).
-		Limit(1).
-		First(&identity).Error; err != nil {
 		return nil, err
 	}
 	return &identity, nil
 }
 
-// ByUserID lists identities linked to one user.
-func (r *AuthIdentityRepo) ByUserID(userID int64) ([]AuthIdentity, error) {
-	conn, err := r.connection()
+// identitiesByUserID lists identities linked to one user.
+func (s *Service) identitiesByUserID(ctx context.Context, userID int64) ([]AuthIdentity, error) {
+	conn := s.db.Query[AuthIdentity]()
+	identities, err := conn.
+		Filter(AuthIdentities().UserID.Eq(userID)).
+		OrderBy("provider").OrderBy("created_at").
+		All(ctx)
 	if err != nil {
-		return nil, err
-	}
-	var identities []AuthIdentity
-	if err := conn.
-		Where("user_id = ?", userID).
-		Order("provider ASC, created_at ASC").
-		Find(&identities).Error; err != nil {
 		return nil, err
 	}
 	return identities, nil
 }
 
-// CountByUserID returns how many identities are linked to one user.
-func (r *AuthIdentityRepo) CountByUserID(userID int64) (int64, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return 0, err
-	}
-	var count int64
-	if err := conn.Model(&AuthIdentity{}).Where("user_id = ?", userID).Count(&count).Error; err != nil {
-		return 0, err
-	}
-	return count, nil
+// identitiesCountByUserID returns how many identities are linked to one user.
+func (s *Service) identitiesCountByUserID(ctx context.Context, userID int64) (int64, error) {
+	conn := s.db.Query[AuthIdentity]()
+	return conn.Filter(AuthIdentities().UserID.Eq(userID)).Count(ctx)
 }
 
-// Save inserts or updates an auth identity row.
-func (r *AuthIdentityRepo) Save(identity *AuthIdentity) error {
-	conn, err := r.connection()
-	if err != nil {
-		return err
-	}
+// identitiesSave inserts or updates an auth identity row.
+func (s *Service) identitiesSave(ctx context.Context, identity *AuthIdentity) error {
 	now := time.Now().UTC()
 	identity.Provider = str.Of(identity.Provider).ToLower().TrimSpace().String()
 	identity.ProviderSubject = strings.TrimSpace(identity.ProviderSubject)
@@ -152,14 +102,12 @@ func (r *AuthIdentityRepo) Save(identity *AuthIdentity) error {
 		identity.CreatedAt = now
 	}
 	identity.UpdatedAt = now
-	return conn.Save(identity).Error
+	return s.db.Query[AuthIdentity]().Save(ctx, identity)
 }
 
-// Delete removes one linked identity row.
-func (r *AuthIdentityRepo) Delete(id int64) error {
-	conn, err := r.connection()
-	if err != nil {
-		return err
-	}
-	return conn.Delete(&AuthIdentity{}, id).Error
+// identitiesDelete removes one linked identity row.
+func (s *Service) identitiesDelete(ctx context.Context, id int64) error {
+	conn := s.db.Query[AuthIdentity]()
+	_, err := conn.WhereID(id).Delete(ctx)
+	return err
 }

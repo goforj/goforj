@@ -1025,7 +1025,7 @@ func TestMakeAppUpgradesLegacyMakerDependency(t *testing.T) {
 			if got := state.requires["goforj.dev"]; got != target {
 				t.Fatalf("framework requirement = %s, want %s", got, target)
 			}
-			assertProjectRendererFileContains(t, filepath.Join("app", "admin", "make_commands.go"), "makecmd.NewModelCmd(db.DefaultSQL)")
+			assertProjectRendererFileContains(t, filepath.Join("app", "admin", "make_commands.go"), "makecmd.NewModelCmd(db.ORMSource)")
 			assertProjectRendererFileContains(t, filepath.Join("internal", "resources", "database", "connections_gen.go"), "func (c *Connections) DefaultSQL()")
 		})
 	}

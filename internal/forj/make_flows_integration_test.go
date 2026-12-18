@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"database/sql"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
-	"goforj.dev/sqlite/gorm"
+	"goforj.dev/sqlite"
 	"goforj.dev/templates"
-	"gorm.io/gorm"
 )
 
 func TestMakeFlowsIntegration(t *testing.T) {
@@ -796,15 +796,9 @@ func TestMakeModelFlowIntegration(t *testing.T) {
 
 	assertFileContains(t, filepath.Join(projectDir, "internal", "models", "widget.go"), []string{
 		"type Widget struct",
-		`gorm:"column:name`,
-		`func (*Widget) TableName() string`,
-		"type WidgetRepo struct",
-		"func NewWidgetRepo(",
+		"Name", "TableName() string",
 	})
-	assertFileContains(t, filepath.Join(projectDir, "app", "wire", "inject_repositories_app.go"), []string{
-		"\n\tmodels.NewWidgetRepo,\n\tmodels.NewReceiptRepo,\n)",
-	})
-
+	assertFileContains(t, filepath.Join(projectDir, "internal", "models", "queries_gen.go"), []string{"type WidgetQuery struct", "type ReceiptQuery struct", "func Widgets()"})
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binPath, "build", "-o", "./bin/app")
@@ -823,96 +817,34 @@ func TestMakeModelFlowIntegration(t *testing.T) {
 import (
 	"context"
 	"errors"
-	"os"
+	"goforj.dev/orm"
 	"testing"
 
 	"example.com/testapp/internal/resources/database"
 )
 
-// TestRepositoryContext verifies cancellation skips connection setup and stays scoped to one operation.
-func TestRepositoryContext(t *testing.T) {
-	root := t.TempDir()
-	connections := database.NewIsolatedSQLiteConnections(root, "app")
-	t.Cleanup(func() {
-		if err := connections.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	repo := NewWidgetRepo(connections)
-	ctx, cancel := context.WithCancel(t.Context())
-	cancel()
-	if _, err := repo.ByID(ctx, 1); !errors.Is(err, context.Canceled) {
-		t.Fatalf("canceled first lookup returned %v", err)
-	}
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("canceled first lookup opened SQLite: %v", entries)
-	}
-
-	db, err := repo.Builder(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if db.Statement.Context != t.Context() {
-		t.Fatal("builder did not receive the caller context")
-	}
-	if err := db.Exec("CREATE TABLE widgets (id INTEGER PRIMARY KEY, name TEXT, enabled BOOLEAN, created_at DATETIME)").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec("INSERT INTO widgets (id, name) VALUES (1, 'widget')").Error; err != nil {
-		t.Fatal(err)
-	}
-	if _, err := repo.ByID(t.Context(), 1); err != nil {
-		t.Fatalf("next lookup inherited a canceled context: %v", err)
-	}
-}
-
-// TestRepositoryTransaction commits and rolls back operations from two generated repositories.
-func TestRepositoryTransaction(t *testing.T) {
-	ctx := t.Context()
-	connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "billing")
-	t.Cleanup(func() {
-		if err := connections.Close(context.Background()); err != nil {
-			t.Error(err)
-		}
-	})
-	widgets := NewWidgetRepo(connections)
-	receipts := NewReceiptRepo(connections)
-	db, err := widgets.Builder(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := db.AutoMigrate(&Widget{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Exec("CREATE TABLE receipts (code TEXT NOT NULL PRIMARY KEY)").Error; err != nil {
-		t.Fatal(err)
-	}
-	if _, err := connections.For(ctx).GetAnalytics(); err != nil {
-		t.Fatalf("named accessor outside transaction: %v", err)
-	}
-	place := func(ctx context.Context) error {
-		if _, err := connections.For(ctx).GetAnalytics(); err == nil {
-			t.Fatal("named accessor opened another database inside the transaction")
-		}
-		if err := widgets.Create(ctx, &Widget{}); err != nil {
-			t.Fatalf("first repository write: %v", err)
-		}
-		return receipts.Create(ctx, &Receipt{Code: "unique"})
-	}
-	if err := connections.Transaction(ctx, place); err != nil {
-		t.Fatal(err)
-	}
-	if err := connections.Transaction(ctx, place); err == nil {
-		t.Fatal("expected duplicate receipt to roll back the second widget")
-	}
-	all, err := widgets.All(ctx)
-	if err != nil || len(all) != 1 {
-		t.Fatalf("widgets after rollback = %v, error = %v", all, err)
-	}
+// TestTransaction verifies cancellation and rollback across two models.
+func TestTransaction(t *testing.T) {
+    ctx := t.Context()
+    conns := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
+    defer conns.Close(ctx)
+    db,err:=conns.Default()
+    if err!=nil { t.Fatal(err) }
+    canceled,cancel:=context.WithCancel(ctx)
+    cancel()
+    if _,err:=db.Query[Widget]().All(canceled); !errors.Is(err,context.Canceled){t.Fatal(err)}
+    pool,_,err:=conns.DefaultSQL()
+    if err!=nil { t.Fatal(err) }
+    for _,ddl:=range []string{"CREATE TABLE widgets (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled BOOLEAN NOT NULL DEFAULT 1, created_at DATETIME NULL)", "CREATE TABLE receipts(code TEXT NOT NULL PRIMARY KEY)"} {
+        if _,err:=pool.Exec(ddl);err!=nil {t.Fatal(err)}
+    }
+    place:=func(tx orm.DB) error {
+        if err:=tx.Query[Widget]().Insert(ctx,&Widget{Name:"test"});err!=nil{return err}
+        return tx.Query[Receipt]().Insert(ctx,&Receipt{ID:"unique"})
+    }
+    if err:=db.Transaction(ctx,place);err!=nil{t.Fatal(err)}
+    if err:=db.Transaction(ctx,place);err==nil{t.Fatal("expected duplicate receipt")}
+    if n,err:=db.Query[Widget]().Count(ctx);err!=nil||n!=1{t.Fatalf("count %d: %v",n,err)}
 }
 
 `)
@@ -920,7 +852,7 @@ func TestRepositoryTransaction(t *testing.T) {
 	cmd.Dir = projectDir
 	cmd.Env = testkit.IntegrationGoProcessEnv(t, nil)
 	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("generated repository tests: %v\n%s", err, output)
+		t.Fatalf("generated query tests: %v\n%s", err, output)
 	}
 }
 
@@ -947,32 +879,26 @@ func assertScaffoldIsolation(t *testing.T, cliPath, appPath string) {
 	}
 }
 
-// seedSQLiteMakeModelTable creates a small schema that exercises make:model repository wiring.
+// seedSQLiteMakeModelTable creates a small schema that exercises make:model bindings.
 func seedSQLiteMakeModelTable(t *testing.T, dbPath string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
 		t.Fatalf("prepare sqlite dir: %v", err)
 	}
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	db, err := sql.Open(sqlite.DriverName, dbPath)
 	if err != nil {
 		t.Fatalf("open sqlite db: %v", err)
 	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("sqlite sql db: %v", err)
-	}
-	t.Cleanup(func() {
-		_ = sqlDB.Close()
-	})
-	if err := db.Exec(`CREATE TABLE widgets (
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.Exec(`CREATE TABLE widgets (
 		id INTEGER PRIMARY KEY AUTOINCREMENT,
 		name TEXT NOT NULL,
 		enabled BOOLEAN NOT NULL DEFAULT 1,
 		created_at DATETIME NULL
-	)`).Error; err != nil {
+	)`); err != nil {
 		t.Fatalf("create widgets table: %v", err)
 	}
-	if err := db.Exec("CREATE TABLE receipts (code TEXT NOT NULL PRIMARY KEY)").Error; err != nil {
+	if _, err := db.Exec("CREATE TABLE receipts (code TEXT NOT NULL PRIMARY KEY)"); err != nil {
 		t.Fatalf("create receipts table: %v", err)
 	}
 }
@@ -1051,7 +977,7 @@ func TestNewAppRuntimeDependencies(t *testing.T) {
 		"go.opentelemetry.io/proto/otlp/collector/logs/v1":  false,
 		"go.opentelemetry.io/proto/otlp/collector/trace/v1": false,
 		"goforj.dev/scheduler/v2":                           true,
-		"goforj.dev/sqlite/gorm":                            true,
+		"goforj.dev/sqlite":                                 true,
 		"goforj.dev/templates":                              false,
 		"goforj.dev/cache/driver/rediscache":                true,
 		"goforj.dev/events/driver/redisevents":              true,

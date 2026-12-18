@@ -1762,7 +1762,7 @@ func (s *CheckService) applyCheckPolicy(ctx context.Context, monitorID string, m
 		monitorName = monitor.Name
 		monitorType = monitor.MonitorType
 		target = monitor.Target
-		channelIDs = models.ParseNotificationChannelIDs(monitor.NotificationChannelIDsRaw)
+		channelIDs = models.ParseNotificationChannelIDs(string(monitor.NotificationChannelIDsRaw))
 		if monitor.DownConfirmAttempts > 0 {
 			downConfirm = monitor.DownConfirmAttempts
 		}
@@ -1846,7 +1846,7 @@ func (s *CheckService) applyCheckPolicy(ctx context.Context, monitorID string, m
 			if transition.Changed && batchCtx != nil {
 				monitorPK := monitorIDInt64(monitor, monitorID)
 				batchCtx.openIncidents[monitorID] = models.Incident{
-					Id:        null.StringFrom(transition.IncidentID),
+					Id:        transition.IncidentID,
 					MonitorId: monitorPK,
 					OpenedAt:  now.UTC(),
 					Summary:   transition.Summary,

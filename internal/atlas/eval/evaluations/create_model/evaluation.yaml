@@ -1,6 +1,6 @@
 schema_version: 1
 id: create-model
-summary: Generate a user model and repository from the seeded database table.
+summary: Generate a user model and native ORM queries from the seeded database table.
 suite: core
 task_kind: scaffold
 project_scenario: create-user-model

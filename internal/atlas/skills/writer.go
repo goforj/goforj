@@ -288,6 +288,9 @@ func copilotPrompt(prompt Prompt) string {
 
 // title converts stable skill ids into readable Markdown titles.
 func title(name string) string {
+	if name == "goforj-orm" {
+		return "GoForj ORM"
+	}
 	parts := strings.Split(name, "-")
 	for i, part := range parts {
 		if part == "" {

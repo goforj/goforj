@@ -125,22 +125,21 @@ func promotedSurfaceContracts() []surfaceContract {
 		},
 		{
 			id:             "create-model/v1",
-			allowedChanges: []string{"internal/models/*.go", "internal/users/*.go", "app/wire/inject_repositories_app.go"},
+			allowedChanges: []string{"internal/models/*.go", "internal/users/*.go"},
 			sources: []sourceContract{
-				{id: "model-shape", paths: []string{"internal/models/*.go", "internal/users/*.go"}, identifiers: []string{"User", "Email", "DisplayName", "CreatedAt", "UserRepo", "ByID", "Builder"}, stringLiterals: []string{"users"}},
-				{id: "repository-registration", paths: []string{"app/wire/inject_repositories_app.go"}, identifiers: []string{"NewUserRepo"}},
+				{id: "model-shape", paths: []string{"internal/models/*.go", "internal/users/*.go"}, identifiers: []string{"User", "UserQuery", "Query", "Bound"}, declarations: []declarationContract{{name: "type User", identifiers: []string{"Email", "DisplayName", "CreatedAt"}}}, stringLiterals: []string{"users"}, forbiddenLiterals: []string{"gorm.io/gorm", "goforj.dev/orm/gorm"}},
 			},
 			commands: standardSurfaceCommands(),
 		},
 		{
 			id:             "create-data-resource/v3",
-			allowedChanges: []string{"migrations/app/default/*_create_photos.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go", "internal/photos/*.go", "app/wire/inject_repositories_app.go"},
+			allowedChanges: []string{"migrations/app/default/*_create_photos.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go", "internal/photos/*.go", "go.mod", "go.sum"},
 			sources: []sourceContract{
 				{id: "photos-migration-up", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"CreateTable"}, forbiddenCalls: []string{"SQL"}}}},
 				{id: "photos-migration-down", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true, selectorCalls: []string{"DropTable"}, forbiddenCalls: []string{"SQL"}}}},
 				{id: "photos-migration-dsl", paths: []string{"migrations/app/default/*_create_photos.go"}, forbiddenCalls: []string{"SQL"}},
-				{id: "photo-model-repository", paths: []string{"internal/photos/*.go"}, identifiers: []string{"Photo", "StorageKey", "CreatedAt", "PhotoRepo", "ByID", "Builder", "FindReady"}, stringLiterals: []string{"photos"}},
-				{id: "photo-repository-registration", paths: []string{"app/wire/inject_repositories_app.go"}, identifiers: []string{"NewPhotoRepo"}},
+				{id: "photo-model-repository", paths: []string{"internal/photos/*.go"}, identifiers: []string{"Photo", "StorageKey", "CreatedAt", "PhotoQuery", "Query", "FindReady"}, stringLiterals: []string{"photos"}},
+				{id: "photo-query-extension", paths: []string{"internal/photos/photo.go"}, declarations: []declarationContract{{name: "FindReady", receiver: "PhotoQuery", selectorCalls: []string{"OrderByDesc", "All"}}}},
 			},
 			commands: standardSurfaceCommands(migrationRoundTrip(
 				`_create_photos.go`,
@@ -151,14 +150,16 @@ func promotedSurfaceContracts() []surfaceContract {
 		},
 		{
 			id:                  "model-relationships/v1",
-			allowedChanges:      []string{".db-relationships.yaml", "internal/content/*.go", "internal/models/*.go", "app/wire/inject_repositories_app.go"},
+			allowedChanges:      []string{"internal/content/*.go", "internal/models/*.go", "go.mod", "go.sum"},
 			qualityTestPatterns: []string{"internal/content/*_test.go", "internal/models/*_test.go"},
 			sources: []sourceContract{
-				{id: "relationship-contract", paths: []string{".db-relationships.yaml"}, normalizedText: []string{"users:", "1-many id -> posts:user_id"}},
-				{id: "related-model-shape", paths: []string{"internal/content/*.go", "internal/models/*.go"}, identifiers: []string{"User", "Post", "Posts", "UserRepo", "PostRepo", "Relationships", "Builder"}, stringLiterals: []string{"Posts"}},
-				{id: "related-repository-registration", paths: []string{"app/wire/inject_repositories_app.go"}, identifiers: []string{"NewUserRepo", "NewPostRepo"}},
+				{id: "relationship-contract", paths: []string{"internal/content/*.go", "internal/models/*.go"}, declarations: []declarationContract{{name: "WithPosts", receiver: "UserQuery", selectorCalls: []string{"With"}}}},
+				{id: "related-model-shape", paths: []string{"internal/content/*.go", "internal/models/*.go"}, identifiers: []string{"User", "Post", "Posts", "UserQuery", "PostQuery", "WithPosts", "Query"}, stringLiterals: []string{"Posts"}},
 			},
-			commands: standardSurfaceCommands(),
+			commands: standardSurfaceCommands(commandContract{
+				id: "relationship-behavior", arguments: []string{"go", "test", "./internal/models", "-run", "^TestAtlasUserPostsBehavior$", "-count=1"},
+				supervisorFiles: []supervisorFile{{path: "internal/models/atlas_eval_user_posts_test.go", body: userPostsBehaviorProbe}},
+			}),
 		},
 		{
 			id:             "add-named-app-route/v1",
@@ -367,9 +368,9 @@ func promotedSurfaceContracts() []surfaceContract {
 		},
 		{
 			id:             "add-database-transaction/v2",
-			allowedChanges: []string{"go.mod", "go.sum", "internal/accounts/*.go", "app/wire/app.go", "app/wire/inject_repositories_app.go", "app/wire/inject_services_app.go"},
+			allowedChanges: []string{"go.mod", "go.sum", "internal/accounts/*.go", "internal/models/*.go", "migrations/app/default/*.go", "migrations/registry_gen.go", "app/wire/app.go", "app/wire/inject_repositories_app.go", "app/wire/inject_services_app.go"},
 			sources: []sourceContract{
-				{id: "transaction-bound-repository", paths: []string{"internal/accounts/repository.go"}, identifiers: []string{"Repository", "AdjustBalance"}, forbiddenCalls: []string{"TODO"}, declarations: []declarationContract{{name: "AdjustBalance", anyReceiver: true, identifiers: []string{"ctx"}, selectorCalls: []string{"For", "Default"}}}},
+				{id: "transaction-bound-repository", paths: []string{"internal/accounts/repository.go"}, identifiers: []string{"Repository", "AdjustBalance"}, forbiddenCalls: []string{"TODO"}, declarations: []declarationContract{{name: "AdjustBalance", anyReceiver: true, identifiers: []string{"ctx"}, selectorCalls: []string{"Where", "Add"}}}},
 				{id: "atomic-transfer-service", paths: []string{"internal/accounts/service.go"}, identifiers: []string{"Service", "Transfer"}, forbiddenCalls: []string{"TODO"}, declarations: []declarationContract{{name: "Transfer", receiver: "Service", selectorCalls: []string{"Transaction", "AdjustBalance"}, forbiddenCalls: []string{"Background"}, nestedCalls: []nestedCallContract{{outer: "Transaction", inner: "AdjustBalance"}}}}},
 				{id: "account-repository-registration", paths: []string{"app/wire/app.go", "app/wire/inject_repositories_app.go"}, identifierChoices: [][]string{{"NewRepository", "ProvideRepository"}}},
 				{id: "account-service-registration", paths: []string{"app/wire/inject_services_app.go"}, identifiers: []string{"NewService"}},
