@@ -1,6 +1,9 @@
 package eval
 
-import "strconv"
+import (
+	"strconv"
+	"strings"
+)
 
 const namedQueueBehaviorProbe = `package invoices
 
@@ -409,8 +412,38 @@ func atlasAssertBalance(t *testing.T, db *gorm.DB, id string, want int64) {
 }
 `
 
+// invoiceLabelsProbe exercises constraint behavior before rollback on the same SQLite connection.
+const invoiceLabelsProbe = `
+			for _, statement := range []string{
+				"INSERT INTO invoices(id) VALUES (42)",
+				"INSERT INTO invoice_labels(invoice_id,label) VALUES (41,'paid'),(42,'paid'),(41,'due')",
+			} {
+				if _, err := db.Exec(statement); err != nil {
+					t.Fatalf("%s: %v", statement, err)
+				}
+			}
+			if _, err := db.Exec("INSERT INTO invoice_labels(invoice_id,label) VALUES (41,'paid')"); err == nil {
+				t.Fatal("duplicate invoice label accepted")
+			}
+			var status string
+			if err := db.QueryRow("SELECT status FROM invoices WHERE id=42").Scan(&status); err != nil || status != "open" {
+				t.Fatalf("new invoice status = %q: %v", status, err)
+			}
+			if _, err := db.Exec("DELETE FROM invoices WHERE id=42"); err != nil {
+				t.Fatal(err)
+			}
+			var valid bool
+			if err := db.QueryRow("SELECT count(*)=2 AND max(invoice_id)=41 FROM invoice_labels").Scan(&valid); err != nil || !valid {
+				t.Fatalf("cascade failed: %v", err)
+			}
+`
+
 // migrationRoundTrip grades the registered migration against durable SQLite schema changes.
-func migrationRoundTrip(filenameSuffix, setup, afterUp, afterDown string) commandContract {
+func migrationRoundTrip(filenameSuffix string, setup []string, afterUp, afterDown, probe string) commandContract {
+	var statements []string
+	for _, statement := range setup {
+		statements = append(statements, strconv.Quote(statement))
+	}
 	body := `package migrations
 
 import (
@@ -446,10 +479,12 @@ func TestAtlasMigrationRoundTrip(t *testing.T) {
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
-	if _, err := db.Exec(` + strconv.Quote(setup) + `); err != nil {
-		t.Fatal(err)
+	for _, statement := range []string{` + strings.Join(statements, ",") + `} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
 	}
-	for _, step := range []struct {
+	for i, step := range []struct {
 		direction func(*schema.Editor)
 		check     string
 	}{{target.Up, ` + strconv.Quote(afterUp) + `}, {target.Down, ` + strconv.Quote(afterDown) + `}} {
@@ -465,6 +500,8 @@ func TestAtlasMigrationRoundTrip(t *testing.T) {
 		var ok bool
 		if err := db.QueryRow(step.check).Scan(&ok); err != nil || !ok {
 			t.Fatalf("%s: matched=%v err=%v", step.check, ok, err)
+		}
+		if i == 0 {` + probe + `
 		}
 	}
 }

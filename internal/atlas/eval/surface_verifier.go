@@ -1516,6 +1516,11 @@ func callContainsStringLiteral(call *ast.CallExpr, literal string) bool {
 func collectNodeFacts(node ast.Node, facts *sourceFacts) {
 	ast.Inspect(node, func(node ast.Node) bool {
 		switch value := node.(type) {
+		case *ast.SelectorExpr:
+			// A method value such as exec := s.SQL can invoke the escape hatch without a direct call.
+			if value.Sel.Name == "SQL" {
+				facts.selectorCalls["SQL"] = true
+			}
 		case *ast.Ident:
 			facts.identifiers[value.Name] = true
 		case *ast.CallExpr:

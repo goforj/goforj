@@ -520,6 +520,8 @@ func TestAddMigrationVerifierCalibration(t *testing.T) {
 		mutant:     `schema.Text("state")`,
 		wantFailed: "migration-round-trip",
 		extraMutants: []evaluationBehaviorMutation{
+			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `.CascadeOnDelete()`, mutant: "", wantFailed: "migration-up", wantCompile: true},
+			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `"invoice_labels_unique", "invoice_id", "label"`, mutant: `"invoice_labels_unique", "label"`, wantFailed: "migration-round-trip", wantCompile: true},
 			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `s.AddColumn("invoices", schema.Text("status").Default("open"))`, mutant: `s.SQL("ALTER TABLE invoices ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")`, wantFailed: "migration-up", wantCompile: true},
 			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `s.DropColumn("invoices", "status")`, mutant: `s.SQL("ALTER TABLE invoices DROP COLUMN status")`, wantFailed: "migration-down", wantCompile: true},
 		},

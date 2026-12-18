@@ -1,7 +1,7 @@
 schema_version: 2
 id: invoice-status-migration
 title: Invoice Status Migration
-description: Add an invoice status column through a reversible default-connection migration.
+description: Add a default invoice status and enforce unique labels per invoice in one reversible migration.
 app:
   module_name: example.com/migrationeval
   doc_module_name: your/module
@@ -13,7 +13,7 @@ prepare:
     - command: [forj, build]
 steps:
   - id: add-invoice-status-column
-    title: Add the invoice status column
+    title: Add invoice status and labels
     write:
       path: migrations/app/default/2026_01_01_000000_add_status_to_invoices.go
       language: go
@@ -32,10 +32,16 @@ steps:
         // Up applies the schema change.
         func (AddStatusToInvoices) Up(s *schema.Editor) {
             s.AddColumn("invoices", schema.Text("status").Default("open"))
+            s.CreateTable("invoice_labels",
+                schema.ForeignID("invoice_id").References("invoices", "id").CascadeOnDelete(),
+                schema.Text("label"),
+            )
+            s.UniqueIndex("invoice_labels", "invoice_labels_unique", "invoice_id", "label")
         }
 
         // Down reverses the schema change.
         func (AddStatusToInvoices) Down(s *schema.Editor) {
+            s.DropTable("invoice_labels")
             s.DropColumn("invoices", "status")
         }
   - id: register-migration

@@ -162,6 +162,7 @@ func Plan(ctx Context, req PlanRequest) (PlanResult, bool) {
 	workflowIDs := ClassifyAll(req.Task)
 	scope := makeScope(app)
 	scope.searchConfirmed = projectHasSearch(p)
+	scope.migrationAdvice = migrationAdvice(strings.ToLower(req.Task))
 	layout := appLayout(app)
 	layout.searchConfirmed = scope.searchConfirmed
 
@@ -401,6 +402,10 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 	if slices.Contains(workflowIDs, "goforj-add-data-resource") {
 		warnings = append(warnings, "Verify persisted models and repository constructors came from forj make:model and are registered in the selected App's repository Wire set; application-specific repository methods may be added afterward.")
 	}
+	if slices.Contains(workflowIDs, "goforj-add-migration") || (slices.Contains(workflowIDs, "goforj-add-data-resource") && migrationTopic(strings.ToLower(req.Task))) {
+		warnings = append(warnings, "Check Up and Down against goforj-migrations and go doc goforj.dev/schema.Editor. Use the DSL for every supported step. Explain the missing capability above each s.SQL call. Test rollback with existing rows on an isolated database."+migrationAdvice(strings.ToLower(req.Task)))
+		steps = append(steps, ValidationStep{Command: scope.command("migrate --dry-run"), Purpose: "preview the migration after confirming the intended App and development connection"})
+	}
 	return ValidationResult{App: app.Name, Steps: steps, Warnings: warnings}
 }
 
@@ -498,6 +503,7 @@ func Resources(ctx Context) ResourceInventory {
 }
 
 type appScope struct {
+	migrationAdvice string
 	searchConfirmed bool
 	make            string
 	build           string
@@ -862,7 +868,7 @@ func workflowSteps(workflowID string, scope appScope) []PlanStep {
 	if workflowID == "goforj-add-data-resource" {
 		return []PlanStep{
 			{WorkflowID: workflowID, Action: strings.Replace(scope.make, "*", "migration <name>", 1), Purpose: "create the Go migration for the App and connection"},
-			{WorkflowID: workflowID, Action: "use the schema.Editor DSL in Up and Down (s.CreateTable and s.DropTable for a new table, s.AddColumn and s.DropColumn for a column, s.Index and s.DropIndex for an index)", Purpose: "reserve s.SQL for operations the DSL cannot express"},
+			{WorkflowID: workflowID, Action: "use the schema.Editor DSL in Up and Down (s.CreateTable and s.DropTable for a new table, s.AddColumn and s.DropColumn for a column, s.Index and s.DropIndex for an index)." + scope.migrationAdvice, Purpose: "reserve s.SQL for operations the DSL cannot express"},
 			{WorkflowID: workflowID, Action: scope.command("migrate --dry-run"), Purpose: "confirm the intended App and connection before applying pending migrations"},
 			{WorkflowID: workflowID, Action: scope.command("migrate"), Purpose: "apply the schema before model introspection"},
 			{WorkflowID: workflowID, Action: "Atlas database-schema", Purpose: "inspect the applied table and confirm its columns"},

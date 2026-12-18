@@ -1166,7 +1166,7 @@ func TestMigrationDSLContracts(t *testing.T) {
 	for _, tc := range []struct {
 		evaluation, filename, up, down string
 	}{
-		{"add-migration", "add_status_to_invoices", `s.AddColumn("invoices", schema.Text("status"))`, `s.DropColumn("invoices", "status")`},
+		{"add-migration", "add_status_to_invoices", `s.AddColumn("invoices", schema.Text("status").Default("open")); s.CreateTable("invoice_labels", schema.ForeignID("invoice_id").References("invoices","id").CascadeOnDelete(),schema.Text("label")); s.UniqueIndex("invoice_labels","invoice_labels_unique","invoice_id","label")`, `s.DropTable("invoice_labels"); s.DropColumn("invoices", "status")`},
 		{"create-data-resource", "create_photos", `s.CreateTable("photos", schema.ID("id"))`, `s.DropTable("photos")`},
 		{"build-posts-app", "create_posts", `s.CreateTable("posts", schema.ID("id"))`, `s.DropTable("posts")`},
 	} {
@@ -1187,15 +1187,17 @@ func TestMigrationDSLContracts(t *testing.T) {
 			}
 			path := filepath.Join(dir, "2026_01_01_000001_"+tc.filename+".go")
 			for _, change := range []struct {
-				up, down string
-				want     bool
+				up, down, helper string
+				want             bool
 			}{
-				{tc.up, tc.down, true},
-				{`s.SQL("raw") // ` + tc.up, tc.down, false},
-				{tc.up, `s.SQL("raw") // ` + tc.down, false},
-				{tc.up + "\n" + `s.SQL("raw")`, tc.down, false},
+				{tc.up, tc.down, "", true},
+				{`s.SQL("raw") // ` + tc.up, tc.down, "", false},
+				{tc.up, `s.SQL("raw") // ` + tc.down, "", false},
+				{tc.up + "\n" + `s.SQL("raw")`, tc.down, "", false},
+				{tc.up + "\n" + `exec := s.SQL; exec("raw")`, tc.down, "", false},
+				{tc.up + "\nhelper(s)", tc.down, `func helper(e *schema.Editor) { e.SQL("raw") }`, false},
 			} {
-				body := fmt.Sprintf("package migrations\nfunc (M) Up(s *schema.Editor){\n%s\n}\nfunc (M) Down(s *schema.Editor){\n%s\n}\n", change.up, change.down)
+				body := fmt.Sprintf("package migrations\nfunc (M) Up(s *schema.Editor){\n%s\n}\nfunc (M) Down(s *schema.Editor){\n%s\n}\n%s\n", change.up, change.down, change.helper)
 				if err := os.WriteFile(path, []byte(body), 0644); err != nil {
 					t.Fatal(err)
 				}

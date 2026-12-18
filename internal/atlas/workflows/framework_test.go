@@ -173,3 +173,42 @@ func TestSchemaAndHTTPPlanning(t *testing.T) {
 		t.Fatalf("workflows = %v", ids)
 	}
 }
+
+// TestMigrationAdvice covers both an isolated schema edit and a feature with model generation.
+func TestMigrationAdvice(t *testing.T) {
+	for _, tc := range []struct {
+		task, workflow string
+		want           []string
+	}{
+		{"Add a cascading foreign key on the child table", "goforj-add-migration", []string{"s.AddForeignKey", "References", "SQLite"}},
+		{"Add a PostgreSQL check constraint as NOT VALID", "goforj-add-migration", []string{"s.AddCheck", "NotValid()", "s.ValidateConstraint"}},
+		{"Build a composite index concurrently", "goforj-add-migration", []string{"Concurrently()", "s.DropIndex"}},
+		{"Create a model and migration with a nullable column, a unique index and foreign keys", "goforj-add-data-resource", []string{"Nullable()", "s.UniqueIndex", "schema.ForeignID"}},
+	} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{App: "marketplace", Task: tc.task})
+		if !ok || !slices.Contains(plan.WorkflowIDs, tc.workflow) {
+			t.Errorf("%q: %v", tc.task, plan.WorkflowIDs)
+			continue
+		}
+		for _, want := range tc.want {
+			contains := func(step PlanStep) bool { return step.WorkflowID == tc.workflow && strings.Contains(step.Action, want) }
+			if !slices.ContainsFunc(plan.Steps, contains) || !slices.ContainsFunc(plan.Segments, func(segment WorkflowSegment) bool { return slices.ContainsFunc(segment.Steps, contains) }) {
+				t.Errorf("%q missing %s", tc.task, want)
+			}
+		}
+	}
+}
+
+// TestMigrationValidationPlan covers agents that ask only for verification commands.
+func TestMigrationValidationPlan(t *testing.T) {
+	for _, task := range []string{"add migration", "create a photos table and model", "add a foreign key"} {
+		result := ValidationPlan(fixtureContext(), PlanRequest{App: "marketplace", Task: task})
+		if !containsPart(result.Warnings, "s.SQL") || !validationContainsPart(result.Steps, "forj marketplace migrate --dry-run") {
+			t.Errorf("%s: %+v", task, result)
+		}
+	}
+	result := ValidationPlan(fixtureContext(), PlanRequest{App: "marketplace", Task: "update a repository method"})
+	if containsPart(result.Warnings, "s.SQL") || validationContainsPart(result.Steps, "migrate --dry-run") {
+		t.Errorf("unrelated migration advice: %+v", result)
+	}
+}

@@ -28,7 +28,7 @@ func Catalog() []Skill {
 		skill("goforj-app-registration", "Inject dependencies through constructors and register service providers with Wire.", appRegistration),
 		skill("goforj-make-commands", "Prefer GoForj make commands for framework scaffolding.", makeCommands),
 		skill("goforj-go-package-design", "Package-scoped Go code and cohesive API shapes instead of class-style nesting.", goPackageDesign),
-		skill("goforj-migrations", "Reversible Go migrations and App-scoped connection streams.", migrations),
+		skill("goforj-migrations", "Go schema DSL for migrations, columns, foreign keys, constraints, indexes, backfills and rollback.", migrations),
 		skill("goforj-runtime-workflows", "Build, run, dev, app prefixes, and binaries.", runtimeWorkflows),
 		skill("goforj-database-and-data-access", "Repository/service boundaries, schema-derived models, relationships, and safe schema inspection.", databaseDataAccess),
 		skill("goforj-observability", "Logs, metrics, app/runtime identity, and Lighthouse boundaries.", observability),
@@ -225,19 +225,64 @@ const migrations = `
 
 Use 'forj make:migration <name>' to create a timestamped Go file under 'migrations/<app>/<connection>/'. The default App and connection use 'migrations/app/default/'.
 
-Implement Up and Down with the framework schema.Editor. Use the portable schema DSL for every supported operation. For example, in Up use:
+Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc goforj.dev/schema.Column'. Implement Up and Down with schema.Editor. Use the DSL for every operation it can express, even when another step needs SQL.
 
-    s.CreateTable("posts", schema.ID("id"), schema.Text("title"))
-    s.Index("posts", "posts_title", "title")
+## Create related tables
 
-In Down use s.DropTable("posts"). For an existing table, use the matching Editor calls in Up and Down. For example, to add a column with a default for existing rows:
+Suppose teams already exists. In Up, create the child table before its indexes. A member can have a different handle in each team.
+
+    s.CreateTable("members",
+        schema.ID("id"),
+        schema.ForeignID("team_id").References("teams", "id").CascadeOnDelete(),
+        schema.String("handle", 80),
+        schema.Text("bio").Nullable(),
+        schema.Boolean("active").Default(true),
+        schema.Timestamp("created_at").CurrentTimestamp(),
+    )
+    s.UniqueIndex("members", "members_team_handle", "team_id", "handle")
+    s.Index("members", "members_created", "created_at")
+
+In Down, s.DropTable("members") removes its indexes too. Drop child tables before their parents. Use CascadeOnDelete only when deleting the parent should delete its children. ForeignID alone sets the column type. References enforces the relationship.
+
+## Choose columns and defaults
+
+Columns are required unless you call Nullable(). Use schema.ID for an auto-generated primary key or PrimaryKey() on one application-supplied key. Use Unique() for a single column on a new table. For a combination of columns, use s.UniqueIndex in key order. A unique index does not create a composite primary key.
+
+Use schema.Integer or schema.BigInteger for signed numbers, schema.Boolean for flags, schema.String for bounded strings and schema.Text for long text. On PostgreSQL schema.Timestamp represents an instant and schema.DateTime stores a local date and time without a time zone. CurrentTimestamp() evaluates the insert time. Default() accepts a compatible literal string, signed integer or boolean. A string containing a SQL expression is still a literal.
+
+## Change an existing table
 
     // Up
     s.AddColumn("posts", schema.Text("visibility").Default("private"))
+    s.Index("posts", "posts_visibility", "visibility")
     // Down
+    s.DropIndex("posts", "posts_visibility")
     s.DropColumn("posts", "visibility")
 
-Pair Index or UniqueIndex with DropIndex. Check 'go doc goforj.dev/schema.Editor' and 'go doc goforj.dev/schema.Column' for the pinned API before writing any SQL. Reserve s.SQL for operations the DSL cannot express, such as a data backfill or a partial index. Explain the reason and check the target dialect.
+Pair Index or UniqueIndex with DropIndex on an existing table. AddColumn rejects primary keys, Unique(), References() and CurrentTimestamp(). Add a plain column first and use a separate unique index or named constraint where supported. Check existing rows before enforcing uniqueness. Use a table migration for changes the engine cannot apply in place.
+
+## Choose constraints by engine
+
+PostgreSQL, MySQL and MariaDB support named constraints on existing tables. Pass a trusted predicate to AddCheck and pair foreign key columns in the same order.
+
+    // Up
+    s.AddForeignKey("orders", "orders_team_fk", []string{"team_id"}, "teams", []string{"id"})
+    s.AddCheck("orders", "orders_total_check", "total >= 0")
+    // Down
+    s.DropConstraint("orders", "orders_total_check")
+    s.DropConstraint("orders", "orders_team_fk")
+
+SQLite needs a table rebuild to change these constraints. Prefer References() at creation. The DSL has no inline CHECK constructor. Preserve existing rows, indexes and triggers when a rebuild is necessary.
+
+On PostgreSQL, chain NotValid() on AddCheck or AddForeignKey to defer checking historical rows. Repair violations before calling s.ValidateConstraint("orders", "orders_total_check") in a later migration. For an online index, use s.Index("orders", "orders_created", "created_at").Concurrently() and s.DropIndex("orders", "orders_created").Concurrently() as the only operations in their respective directions. UniqueIndex also supports Concurrently(). Keep concurrent indexes out of explicit transactions.
+
+Use s.Dialect() for engine-specific steps. MariaDB shares "mysql". Implement schema.DialectMigration with AppliesTo when the entire migration belongs only in one engine's history. Use s.Noop() alone for an intentionally empty direction.
+
+## Limit raw SQL
+
+Reserve s.SQL for an unsupported operation such as a data backfill or a partial index. Above each call, explain what the pinned API cannot express and which engines support the statement. Keep schema changes in the DSL. Pass one complete statement per call. Leave transaction control to the runner. For a backfill, state how rollback protects pre-existing data. Never invent a destructive inverse.
+
+Check both directions with schema.Statements(driver, direction) or schema.Compile(driver, direction) and exercise the migration on a disposable database with representative rows. Rendering alone cannot prove that existing rows survive or constraints work.
 
 Confirm the local database and preview 'forj migrate --dry-run'. In multi-App Projects, unqualified migrate covers all streams. Scope the preview and apply to the intended App and connection, for example 'forj admin migrate --connection archive --dry-run'. Keep the generated init registration in the migration file. Use 'forj render' to refresh the generated stream and catalog when adding a migration by hand. Apply the migration with 'forj migrate' before deriving models from the database.
 `

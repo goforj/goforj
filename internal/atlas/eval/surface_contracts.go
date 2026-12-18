@@ -68,17 +68,24 @@ func promotedSurfaceContracts() []surfaceContract {
 			}),
 		},
 		{
-			id:             "add-migration/v3",
+			id:             "add-migration/v4",
 			allowedChanges: []string{"migrations/app/default/*_add_status_to_invoices.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go"},
 			sources: []sourceContract{
-				{id: "migration-up", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"AddColumn"}, forbiddenCalls: []string{"SQL"}}}},
-				{id: "migration-down", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true, selectorCalls: []string{"DropColumn"}, forbiddenCalls: []string{"SQL"}}}},
+				{id: "migration-up", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"AddColumn", "Default", "CreateTable", "References", "CascadeOnDelete", "UniqueIndex"}, forbiddenCalls: []string{"SQL"}}}},
+				{id: "migration-down", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true, selectorCalls: []string{"DropColumn", "DropTable"}, forbiddenCalls: []string{"SQL"}}}},
+				{id: "migration-dsl", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, forbiddenCalls: []string{"SQL"}},
 			},
 			commands: standardSurfaceCommands(migrationRoundTrip(
 				`_add_status_to_invoices.go`,
-				`CREATE TABLE invoices (id INTEGER PRIMARY KEY)`,
-				`SELECT count(*) = 2 FROM pragma_table_info('invoices') WHERE name IN ('id', 'status')`,
-				`SELECT count(*) = 1 AND min(name) = 'id' FROM pragma_table_info('invoices')`,
+				[]string{`PRAGMA foreign_keys = ON`, `CREATE TABLE invoices (id INTEGER PRIMARY KEY)`, `INSERT INTO invoices(id) VALUES (41)`},
+				`SELECT (SELECT count(*) FROM invoices WHERE id=41 AND status='open')=1
+                    AND EXISTS (SELECT 1 FROM pragma_table_info('invoices') WHERE name='status' AND type='TEXT' AND "notnull"=1)
+                    AND (SELECT count(*) FROM pragma_table_info('invoice_labels') WHERE "notnull"=1 AND ((name='invoice_id' AND type='INTEGER') OR (name='label' AND type='TEXT')))=2
+                    AND EXISTS (SELECT 1 FROM pragma_foreign_key_list('invoice_labels') WHERE "table"='invoices' AND "from"='invoice_id' AND "to"='id' AND on_delete='CASCADE')`,
+				`SELECT count(*) = 1 AND min(name) = 'id' AND min(pk)=1 AND min(type)='INTEGER'
+                    AND NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name='invoice_labels')
+                    AND (SELECT count(*) FROM invoices WHERE id=41)=1 FROM pragma_table_info('invoices')`,
+				invoiceLabelsProbe,
 			)),
 		},
 		{
@@ -126,14 +133,15 @@ func promotedSurfaceContracts() []surfaceContract {
 			sources: []sourceContract{
 				{id: "photos-migration-up", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"CreateTable"}, forbiddenCalls: []string{"SQL"}}}},
 				{id: "photos-migration-down", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true, selectorCalls: []string{"DropTable"}, forbiddenCalls: []string{"SQL"}}}},
+				{id: "photos-migration-dsl", paths: []string{"migrations/app/default/*_create_photos.go"}, forbiddenCalls: []string{"SQL"}},
 				{id: "photo-model-repository", paths: []string{"internal/photos/*.go"}, identifiers: []string{"Photo", "StorageKey", "CreatedAt", "PhotoRepo", "ByID", "Builder", "FindReady"}, stringLiterals: []string{"photos"}},
 				{id: "photo-repository-registration", paths: []string{"app/wire/inject_repositories_app.go"}, identifiers: []string{"NewPhotoRepo"}},
 			},
 			commands: standardSurfaceCommands(migrationRoundTrip(
 				`_create_photos.go`,
-				`SELECT 1`,
+				nil,
 				`SELECT count(*) = 3 FROM pragma_table_info('photos') WHERE (name = 'id' AND upper(type) = 'INTEGER') OR (name = 'storage_key' AND "notnull" = 1) OR (name = 'created_at' AND upper(type) IN ('DATETIME','TIMESTAMP') AND "notnull" = 1)`,
-				`SELECT count(*) = 0 FROM sqlite_master WHERE type = 'table' AND name = 'photos'`,
+				`SELECT count(*) = 0 FROM sqlite_master WHERE type = 'table' AND name = 'photos'`, "",
 			)),
 		},
 		{
