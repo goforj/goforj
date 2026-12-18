@@ -122,7 +122,7 @@ func generateObservabilityFiles(input generationInput) (int, error) {
 	}
 	content = append(content, '\n')
 
-	changed, err := writeObservabilityTargets(
+	changed, err := writeGeneratedJSON(
 		filepath.Join(input.projectDir, ObservabilityTargetsPath),
 		content,
 	)
@@ -135,8 +135,8 @@ func generateObservabilityFiles(input generationInput) (int, error) {
 	return 1, nil
 }
 
-// writeObservabilityTargets publishes complete discovery documents with rename semantics so vmagent never observes a partially written target file.
-func writeObservabilityTargets(path string, content []byte) (bool, error) {
+// writeGeneratedJSON publishes complete documents so readers never see partial targets or retry state.
+func writeGeneratedJSON(path string, content []byte) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return false, err
 	}
@@ -148,7 +148,7 @@ func writeObservabilityTargets(path string, content []byte) (bool, error) {
 		return false, err
 	}
 
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".metrics-targets-*")
+	temporary, err := os.CreateTemp(filepath.Dir(path), ".generated-json-*")
 	if err != nil {
 		return false, err
 	}

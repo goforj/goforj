@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"goforj.dev/command"
 	"goforj.dev/internal/commanddiag"
@@ -139,19 +140,8 @@ func (c *Cmd) run(tidy moduleTidyRunner) error {
 	if err != nil {
 		return err
 	}
-	run, err := runGenerationLifecycle(input, selection)
-	if err != nil {
-		return err
-	}
-	if run.dependencyTaskRan {
-		if _, err := syncGeneratedModuleRequirements(".", selection); err != nil {
-			return err
-		}
-		if err := tidy("."); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err = generateAndSyncDependencies(input, selection, tidy, true)
+	return err
 }
 
 // GenerateProjectFiles regenerates selected resources beneath projectDir and returns named file accounting.
@@ -165,20 +155,8 @@ func generateProjectFiles(projectDir string, selection GenerationSelection, tidy
 	if err != nil {
 		return GenerationResult{}, err
 	}
-	run, err := runGenerationLifecycle(input, selection)
-	result := GenerationResult{TotalFiles: run.totalFiles, ChangedFiles: run.changedFiles}
-	if err != nil {
-		return result, err
-	}
-	if run.dependencyFilesChanged {
-		if _, err := syncGeneratedModuleRequirements(projectDir, selection); err != nil {
-			return result, err
-		}
-		if err := tidy(projectDir); err != nil {
-			return result, err
-		}
-	}
-	return result, nil
+	run, err := generateAndSyncDependencies(input, selection, tidy, false)
+	return GenerationResult{TotalFiles: run.totalFiles, ChangedFiles: run.changedFiles}, err
 }
 
 // runGenerationLifecycle keeps environment contract synchronization at the generation boundary shared by direct, build, and dev workflows.
@@ -305,10 +283,10 @@ func validateRequestedGenerationSelection(requested, available GenerationSelecti
 	return nil
 }
 
-// generationTasksFor preserves the stable generation order and keeps per-resource behavior out of orchestration code.
+// generationTasksFor preserves the stable reporting order and keeps per-resource behavior out of orchestration code.
 func generationTasksFor(selection GenerationSelection) []generationTask {
 	queueFiles, eventFiles := 2, 2
-	// The first selected async generator owns the shared adapter in file totals.
+	// Queue owns the shared adapter when both generators run.
 	if selection.Queue {
 		queueFiles++
 	} else if selection.Events {
@@ -322,7 +300,15 @@ func generationTasksFor(selection GenerationSelection) []generationTask {
 		{selected: selection.Notification, generatedFiles: 2, updatesDependencies: true, disabledRequestError: "cannot generate Notifications: the Notifications component is disabled in .goforj.yml", generate: generateNotificationFiles},
 		{selected: selection.Mail, generatedFiles: 2, updatesDependencies: true, disabledRequestError: "cannot generate Mail: the Mail component is disabled in .goforj.yml", generate: generateMailFiles},
 		{selected: selection.Queue, generatedFiles: queueFiles, updatesDependencies: true, disabledRequestError: "cannot generate Queue: the Background Jobs component is disabled; enable it in .goforj.yml", generate: generateQueueFiles},
-		{selected: selection.Events, generatedFiles: eventFiles, updatesDependencies: true, disabledRequestError: "cannot generate Events: the Events component is disabled in .goforj.yml", generate: generateEventFiles},
+		{
+			selected:             selection.Events,
+			generatedFiles:       eventFiles,
+			updatesDependencies:  true,
+			disabledRequestError: "cannot generate Events: the Events component is disabled in .goforj.yml",
+			generate: func(input generationInput) (int, error) {
+				return generateEvents(input, !selection.Queue)
+			},
+		},
 		{selected: selection.Database, generatedFiles: 1, updatesDependencies: true, disabledRequestError: "cannot generate DB: no Database component is enabled in .goforj.yml", generate: generateDBFiles},
 		{selected: selection.Observability, generatedFiles: 1, disabledRequestError: "cannot generate Observability: the Observability component is disabled in .goforj.yml", generate: generateObservabilityFiles},
 	}
@@ -330,23 +316,49 @@ func generationTasksFor(selection GenerationSelection) []generationTask {
 
 // runGenerationTasks executes the canonical task inventory and preserves file-count and dependency metadata for its caller.
 func runGenerationTasks(input generationInput, selection GenerationSelection) (generationRun, error) {
-	run := generationRun{}
-	for _, task := range generationTasksFor(selection) {
+	return executeGenerationTasks(input, generationTasksFor(selection))
+}
+
+// executeGenerationTasks waits for every writer before reporting results in inventory order.
+func executeGenerationTasks(input generationInput, tasks []generationTask) (generationRun, error) {
+	type result struct {
+		written int
+		err     error
+	}
+	results := make([]result, len(tasks))
+	var group sync.WaitGroup
+	for i, task := range tasks {
+		if task.selected {
+			group.Go(func() {
+				results[i].written, results[i].err = task.generate(input)
+			})
+		}
+	}
+	group.Wait()
+
+	var run generationRun
+	var firstErr error
+	for i, task := range tasks {
 		if !task.selected {
 			continue
 		}
-		written, err := task.generate(input)
-		if err != nil {
-			return run, err
+		written := results[i].written
+		run.changedFiles += written
+		if task.updatesDependencies && written > 0 {
+			run.dependencyFilesChanged = true
+		}
+		if results[i].err != nil {
+			if firstErr == nil {
+				firstErr = results[i].err
+			}
+			continue
 		}
 		run.totalFiles += task.generatedFiles
-		run.changedFiles += written
 		if task.updatesDependencies {
 			run.dependencyTaskRan = true
-			run.dependencyFilesChanged = run.dependencyFilesChanged || written > 0
 		}
 	}
-	return run, nil
+	return run, firstErr
 }
 
 // anyGenerationDirectoryExists reports whether any legacy or prerequisite package marker is an existing directory.
