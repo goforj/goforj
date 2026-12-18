@@ -5,7 +5,7 @@ suite: core
 task_kind: feature
 project_scenario: create-invoice-validation
 workflow: goforj-add-validated-write-endpoint/v1
-verifier: add-validated-write-endpoint/v1
+verifier: add-validated-write-endpoint/v2
 limits:
   wall_time: 8m
   commands: 50

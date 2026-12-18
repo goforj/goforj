@@ -1,0 +1,175 @@
+package workflows
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"goforj.dev/internal/atlas/docs"
+	"goforj.dev/internal/atlas/skills"
+)
+
+// TestFrameworkTopicDiscovery exercises read-only discovery independently of generator selection.
+func TestFrameworkTopicDiscovery(t *testing.T) {
+	prompts := map[string]string{
+		"Routing":                     "mount routes",
+		"Handlers":                    "a controller",
+		"Application Services":        "dependency injection",
+		"Middleware":                  "a request body limit",
+		"Requests":                    "query parameters",
+		"Validation":                  "input validation",
+		"Responses":                   "return JSON",
+		"URL Generation":              "build a URL",
+		"Session":                     "the signed-in user",
+		"Cookies":                     "a preference cookie",
+		"CSRF Protection":             "cross-site request forgery",
+		"Error Handling":              "handle errors",
+		"Logging":                     "structured logs",
+		"Tracing":                     "OpenTelemetry spans",
+		"Cache":                       "caching",
+		"Console Commands":            "a CLI command",
+		"Events":                      "event subscribers",
+		"Feature Flags":               "a feature flag",
+		"File Storage":                "file uploads",
+		"HTTP Client":                 "an outbound HTTP call",
+		"Jobs, Events, and Schedules": "background work",
+		"Mail":                        "sending email",
+		"Notifications":               "a notification",
+		"Queues":                      "a queue worker",
+		"Rate Limiting":               "throttling",
+		"Search":                      "catalog search",
+		"Task Scheduling":             "a recurring task",
+		"WebSockets":                  "a WebSocket",
+	}
+	for _, guide := range skills.FrameworkGuides() {
+		for _, topic := range guide.Topics {
+			task := "Explain " + prompts[topic.Title]
+			plan, ok := Plan(fixtureContext(), PlanRequest{Task: task})
+			if !ok || len(plan.Commands) != 0 || len(plan.Files) != 0 || !slices.ContainsFunc(plan.Docs, func(ref DocReference) bool {
+				return ref.Path == topic.Path+".md" && ref.Heading == topic.Heading && strings.Contains(ref.Reason, guide.Name)
+			}) {
+				t.Errorf("%q missing %s: %v", task, topic.Title, plan.Docs)
+			}
+			delete(prompts, topic.Title)
+		}
+	}
+	if len(prompts) != 0 {
+		t.Errorf("uncovered topics: %v", prompts)
+	}
+}
+
+// TestFrameworkChanges distinguishes editing an existing route from generating a new one.
+func TestFrameworkChanges(t *testing.T) {
+	for _, task := range []string{
+		"Add rate limiting to the existing route",
+		"Add rate limiting to a route",
+		"Add caching for the post list",
+		"Add logging to the request",
+		"Configure file storage for uploads",
+		"Add an HTTP client for invoices",
+		"Protect existing browser writes with CSRF",
+		"Update request validation for PATCH settings",
+		"Instrument requests with tracing",
+	} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{Task: task, App: "marketplace"})
+		if !ok || !slices.Equal(plan.Commands, []string{"forj marketplace build", "go test ./..."}) || len(plan.Files) == 0 || !strings.HasPrefix(plan.Files[0]+"/", "app/marketplace/") {
+			t.Errorf("%s: %v %v", task, plan.Commands, plan.Files)
+		}
+	}
+	for _, task := range []string{"Create a route with rate limiting and input validation", "Add POST /feedback with validation and rate limiting", "Add POST /feedback and validate input before returning 429"} {
+		plan, _ := Plan(fixtureContext(), PlanRequest{Task: task})
+		if plan.WorkflowID != "goforj-add-http-route" || !slices.Contains(plan.WorkflowIDs, "goforj-add-http-route") || !docsContain(plan.Docs, "applications/rate-limiting.md") || !docsContain(plan.Docs, "applications/requests-validation.md") {
+			t.Errorf("mixed plan for %q: %v %v", task, plan.WorkflowIDs, plan.Docs)
+		}
+	}
+}
+
+// TestFrameworkKeywords keeps ordinary prose and documentation searches out of unrelated guides.
+func TestFrameworkKeywords(t *testing.T) {
+	for _, task := range []string{"Search docs for middleware", "Explain email", "Explain traceable identifiers", "Explain the commandment"} {
+		plan, _ := Plan(fixtureContext(), PlanRequest{Task: task})
+		for _, path := range []string{"applications/search.md", "applications/tracing.md", "applications/commands.md"} {
+			if docsContain(plan.Docs, path) {
+				t.Errorf("%q unexpectedly matched %s", task, path)
+			}
+		}
+	}
+}
+
+// TestFrameworkSectionPack verifies that MCP retrieves the implementation section for the selected policy.
+func TestFrameworkSectionPack(t *testing.T) {
+	provider := docs.StaticProvider{Docs: []docs.Document{{Path: "applications/rate-limiting.md", Content: "# Rate Limiting\n\n## Limit the User Route\n\nShare the configured limiter."}}}
+	pack, err := DocsSectionPack(t.Context(), provider, "", "Add rate limiting to an existing route", 80)
+	if err != nil || len(pack.Sections) == 0 || !pack.Sections[0].Found || pack.Sections[0].Reference.Path != "applications/rate-limiting.md" {
+		t.Fatalf("rate limit section: %v, %v", pack, err)
+	}
+}
+
+// TestMigrationPlanning keeps standalone schema requests out of controller and model generation.
+func TestMigrationPlanning(t *testing.T) {
+	for _, task := range []string{"Add a status column to invoices", "Create a migration for the default connection", "Add a unique index to posts", "Create a photos table", "Add an index on invoices.created_at"} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{App: "marketplace", Task: task})
+		if !ok || plan.WorkflowID != "goforj-add-migration" || !slices.Equal(plan.Commands, []string{"forj marketplace make:migration <name>", "forj marketplace migrate --dry-run", "forj marketplace build", "go test ./..."}) || !slices.ContainsFunc(plan.Steps, func(step PlanStep) bool {
+			return strings.Contains(step.Action, "s.AddColumn") && strings.Contains(step.Action, "s.DropColumn")
+		}) {
+			t.Errorf("%s: %#v", task, plan)
+		}
+	}
+	for _, task := range []string{"Add columns to a CSV report", "Create a grid layout with three columns", "Add a dashboard table"} {
+		ids := ClassifyAll(task)
+		if slices.Contains(ids, "goforj-add-data-resource") || slices.Contains(ids, "goforj-add-migration") {
+			t.Errorf("unexpected database workflow for %q: %v", task, ids)
+		}
+	}
+	for _, task := range []string{"Add a migration and a repository", "Explain migrations"} {
+		if slices.Contains(ClassifyAll(task), "goforj-add-migration") {
+			t.Errorf("unexpected migration-only plan for %q", task)
+		}
+	}
+}
+
+// TestExplicitMethodWithResource keeps the primary route in plans that also need resource setup.
+func TestExplicitMethodWithResource(t *testing.T) {
+	for _, task := range []string{"Add POST /reports behind a feature flag", "Create GET /alerts and send a notification", "Implement `PATCH /users/:id` with input validation"} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{Task: task})
+		if !ok || plan.WorkflowID != "goforj-add-http-route" || !slices.Contains(plan.WorkflowIDs, plan.WorkflowID) || !slices.Contains(plan.Commands, "forj make:controller <name>") {
+			t.Errorf("%q: primary %q, workflows %v, commands %v", task, plan.WorkflowID, plan.WorkflowIDs, plan.Commands)
+		}
+	}
+}
+
+// TestFrameworkChecksFollowOneBuild keeps verification behind all edits in a multi-topic plan.
+func TestFrameworkChecksFollowOneBuild(t *testing.T) {
+	for _, task := range []string{"Add a status column to invoices", "Add rate limiting and CSRF protection to the existing route"} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{Task: task, App: "marketplace"})
+		builds, checks := 0, 0
+		for i, step := range plan.Steps {
+			if step.Order != i+1 {
+				t.Errorf("unexpected step order: %v", step)
+			}
+			switch step.Action {
+			case "forj marketplace build":
+				builds++
+			case "go test ./...":
+				if i != len(plan.Steps)-1 {
+					t.Errorf("tests preceded checks: %v", plan.Steps)
+				}
+			default:
+				if builds > 0 {
+					checks++
+				}
+			}
+		}
+		if !ok || builds != 1 || checks != len(plan.WorkflowIDs) {
+			t.Errorf("unexpected plan for %q: %v", task, plan.Steps)
+		}
+	}
+}
+
+// TestSchemaAndHTTPPlanning preserves both requested generators when a table backs a new endpoint.
+func TestSchemaAndHTTPPlanning(t *testing.T) {
+	ids := ClassifyAll("Create a photos table and add POST /photos")
+	if !slices.Contains(ids, "goforj-add-data-resource") || !slices.Contains(ids, "goforj-add-http-route") || slices.Contains(ids, "goforj-add-migration") {
+		t.Fatalf("workflows = %v", ids)
+	}
+}

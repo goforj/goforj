@@ -21,7 +21,7 @@ type Prompt struct {
 
 // Catalog returns the built-in GoForj Atlas skills.
 func Catalog() []Skill {
-	return []Skill{
+	catalog := []Skill{
 		skill("goforj-catalog-search", "Choose lexical catalog search, typed filters, indexing visibility, and safe highlights.", catalogSearch),
 		skill("goforj-feature-rollouts", "Stable tenant rollouts, explicit fallback, and request configuration snapshots.", featureRollouts),
 		skill("goforj-app-architecture", "Project, app, runtime, and package layout.", appArchitecture),
@@ -48,6 +48,10 @@ func Catalog() []Skill {
 		skill("goforj-multi-app-change", "Workflow for app selection and named app changes.", multiAppChange),
 		skill("goforj-validate-change", "Workflow for selecting build, test, and inspection checks.", validateChange),
 	}
+	for _, guide := range FrameworkGuides() {
+		catalog = append(catalog, guide.offlineSkill())
+	}
+	return catalog
 }
 
 // Prompts returns workflow-oriented Copilot prompt templates.
@@ -226,7 +230,14 @@ Implement Up and Down with the framework schema.Editor. Use the portable schema 
     s.CreateTable("posts", schema.ID("id"), schema.Text("title"))
     s.Index("posts", "posts_title", "title")
 
-In Down use s.DropTable("posts"). For changes to existing tables, pair AddColumn with DropColumn and Index or UniqueIndex with DropIndex. Reserve s.SQL for operations the DSL cannot express, such as a data backfill or a partial index. Explain the reason and check the target dialect.
+In Down use s.DropTable("posts"). For an existing table, use the matching Editor calls in Up and Down. For example, to add a column with a default for existing rows:
+
+    // Up
+    s.AddColumn("posts", schema.Text("visibility").Default("private"))
+    // Down
+    s.DropColumn("posts", "visibility")
+
+Pair Index or UniqueIndex with DropIndex. Check 'go doc goforj.dev/schema.Editor' and 'go doc goforj.dev/schema.Column' for the pinned API before writing any SQL. Reserve s.SQL for operations the DSL cannot express, such as a data backfill or a partial index. Explain the reason and check the target dialect.
 
 Confirm the local database and preview 'forj migrate --dry-run'. In multi-App Projects, unqualified migrate covers all streams. Scope the preview and apply to the intended App and connection, for example 'forj admin migrate --connection archive --dry-run'. Keep the generated init registration in the migration file. Use 'forj render' to refresh the generated stream and catalog when adding a migration by hand. Apply the migration with 'forj migrate' before deriving models from the database.
 `

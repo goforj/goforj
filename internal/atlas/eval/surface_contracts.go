@@ -68,11 +68,11 @@ func promotedSurfaceContracts() []surfaceContract {
 			}),
 		},
 		{
-			id:             "add-migration/v2",
+			id:             "add-migration/v3",
 			allowedChanges: []string{"migrations/app/default/*_add_status_to_invoices.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go"},
 			sources: []sourceContract{
-				{id: "migration-up", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true}}},
-				{id: "migration-down", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true}}},
+				{id: "migration-up", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"AddColumn"}, forbiddenCalls: []string{"SQL"}}}},
+				{id: "migration-down", paths: []string{"migrations/app/default/*_add_status_to_invoices.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true, selectorCalls: []string{"DropColumn"}, forbiddenCalls: []string{"SQL"}}}},
 			},
 			commands: standardSurfaceCommands(migrationRoundTrip(
 				`_add_status_to_invoices.go`,
@@ -121,11 +121,11 @@ func promotedSurfaceContracts() []surfaceContract {
 			commands: standardSurfaceCommands(),
 		},
 		{
-			id:             "create-data-resource/v2",
+			id:             "create-data-resource/v3",
 			allowedChanges: []string{"migrations/app/default/*_create_photos.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go", "internal/photos/*.go", "app/wire/inject_repositories_app.go"},
 			sources: []sourceContract{
-				{id: "photos-migration-up", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true}}},
-				{id: "photos-migration-down", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true}}},
+				{id: "photos-migration-up", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Up", anyReceiver: true, selectorCalls: []string{"CreateTable"}, forbiddenCalls: []string{"SQL"}}}},
+				{id: "photos-migration-down", paths: []string{"migrations/app/default/*_create_photos.go"}, declarations: []declarationContract{{name: "Down", anyReceiver: true, selectorCalls: []string{"DropTable"}, forbiddenCalls: []string{"SQL"}}}},
 				{id: "photo-model-repository", paths: []string{"internal/photos/*.go"}, identifiers: []string{"Photo", "StorageKey", "CreatedAt", "PhotoRepo", "ByID", "Builder", "FindReady"}, stringLiterals: []string{"photos"}},
 				{id: "photo-repository-registration", paths: []string{"app/wire/inject_repositories_app.go"}, identifiers: []string{"NewPhotoRepo"}},
 			},
@@ -318,12 +318,12 @@ func promotedSurfaceContracts() []surfaceContract {
 			}),
 		},
 		{
-			id:                  "add-validated-write-endpoint/v1",
+			id:                  "add-validated-write-endpoint/v2",
 			httpTestApps:        []string{"app"},
 			allowedChanges:      []string{"internal/invoices/*.go"},
 			qualityTestPatterns: []string{"internal/invoices/*_test.go"},
 			sources: []sourceContract{
-				{id: "validated-request-boundary", paths: []string{"internal/invoices/controller.go"}, identifiers: []string{"createInvoiceRequest", "validationErrorResponse", "CreateInput", "MethodPost"}, forbiddenCalls: []string{"TODO"}, stringLiterals: []string{"/invoices", "invalid_payload", "validation_failed", "customer_id", "total_cents"}, declarations: []declarationContract{{name: "Store", receiver: "Controller", selectorCalls: []string{"Bind", "Create", "JSON"}, forbiddenCalls: []string{"Background"}}}},
+				{id: "validated-request-boundary", paths: []string{"internal/invoices/controller.go"}, identifiers: []string{"createInvoiceRequest", "validationErrorResponse", "CreateInput", "MethodPost"}, forbiddenCalls: []string{"TODO"}, stringLiterals: []string{"/invoices"}, declarations: []declarationContract{{name: "Store", receiver: "Controller", selectorCalls: []string{"Create", "JSON"}, selectorCallChoices: [][]string{{"Bind", "BindValid"}}, forbiddenCalls: []string{"Background"}}}},
 				{id: "invoice-create-behavior", paths: []string{"internal/invoices/repository.go", "internal/invoices/service.go"}, identifiers: []string{"Repository", "Create", "CreateInput"}, forbiddenCalls: []string{"Background", "TODO"}, declarations: []declarationContract{{name: "Repository", identifiers: []string{"Create"}}, {name: "Create", receiver: "MemoryRepository", identifiers: []string{"Invoice"}}, {name: "Create", receiver: "Service", identifiers: []string{"ctx"}, selectorCalls: []string{"Create"}}}},
 			},
 			commands: append(standardSurfaceCommands(commandContract{

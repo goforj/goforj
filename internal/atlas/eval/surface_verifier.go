@@ -22,6 +22,7 @@ import (
 	"goforj.dev/internal/atlas"
 	"goforj.dev/internal/atlas/guidelines"
 	"goforj.dev/internal/atlas/project"
+	"golang.org/x/mod/modfile"
 	"gopkg.in/yaml.v3"
 )
 
@@ -227,6 +228,7 @@ func (verifier *surfaceVerifier) Verify(ctx context.Context, input VerificationI
 	ownedPatterns = append(ownedPatterns, verifier.namedResourceOwnershipPatterns(input.ProjectRoot)...)
 	ownershipChanges := slices.DeleteFunc(slices.Clone(input.Changes), func(change ProjectChange) bool {
 		return newAppHTTPTest(change, verifier.contract.httpTestApps...) ||
+			(verifier.contract.id == "add-validated-write-endpoint/v2" && validationDependencyPromotion(input.ProjectRoot, change)) ||
 			(verifier.contract.id == "create-additional-app/v1" && generatedStatuspageGuidance(input.ProjectRoot, change))
 	})
 	documents := changedOpenAPIEmbeds(verifier.contract.commands, input.Changes)
@@ -1669,4 +1671,32 @@ func summarizeSurfaceChecks(id string, checks []EndpointResult) EndpointResult {
 		return EndpointResult{ID: id, Status: EndpointIneligible, Details: fmt.Sprintf("%d of %d framework checks lack authoritative evidence", ineligible, len(checks))}
 	}
 	return EndpointResult{ID: id, Status: EndpointPassed}
+}
+
+// validationDependencyPromotion accepts go mod tidy moving the pinned validation dependency into the direct block.
+// Restoring the indirect marker must reproduce the entire original module, including its replacements.
+func validationDependencyPromotion(root string, change ProjectChange) bool {
+	if change.Path != "go.mod" || change.Before.Kind != "file" || change.After.Kind != "file" || change.Before.Mode != change.After.Mode {
+		return false
+	}
+	body, err := os.ReadFile(filepath.Join(root, "go.mod"))
+	if err != nil {
+		return false
+	}
+	module, err := modfile.Parse("go.mod", body, nil)
+	if err != nil {
+		return false
+	}
+	for i, dep := range module.Require {
+		if dep.Mod.Path != "goforj.dev/validation" || dep.Indirect {
+			continue
+		}
+		requirements := slices.Clone(module.Require)
+		requirements[i] = &modfile.Require{Mod: dep.Mod, Indirect: true}
+		module.SetRequireSeparateIndirect(requirements)
+		module.Cleanup()
+		original, err := module.Format()
+		return err == nil && digestBytes(original) == change.Before.Digest
+	}
+	return false
 }

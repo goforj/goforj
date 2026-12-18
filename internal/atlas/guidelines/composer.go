@@ -42,7 +42,7 @@ func Compose(p project.Project) string {
 
 	out.WriteString("## Build a feature\n\n")
 	out.WriteString("Follow the relevant steps for the components enabled in this App, even when Atlas MCP is unavailable. Read the installed skills for each part of the feature, including `goforj-migrations`, `goforj-add-data-resource`, `goforj-app-registration` and `goforj-add-app-command` when relevant.\n\n")
-	out.WriteString("1. For a new table, run `forj make:migration create_posts`. In the generated Go migration, use the schema DSL in both directions. For example, use `s.CreateTable(\"posts\", schema.ID(\"id\"), schema.Text(\"title\"))` in Up and `s.DropTable(\"posts\")` in Down. Use `s.AddColumn`, `s.Index` and their inverses for changes. Reserve `s.SQL` for operations the DSL cannot express.\n")
+	out.WriteString("1. For a new table, run `forj make:migration create_posts`. In the generated Go migration, use the schema DSL in both directions. For example, use `s.CreateTable(\"posts\", schema.ID(\"id\"), schema.Text(\"title\"))` in Up and `s.DropTable(\"posts\")` in Down. For an existing table, pair `s.AddColumn(\"posts\", schema.Text(\"visibility\").Default(\"private\"))` with `s.DropColumn(\"posts\", \"visibility\")`. Pair `s.Index` or `s.UniqueIndex` with `s.DropIndex`. Do not write raw SQL for these operations. Reserve `s.SQL` for operations the DSL cannot express. Check `go doc goforj.dev/schema.Editor` first and explain the unsupported operation in the migration.\n")
 	out.WriteString("2. Confirm the target App and development connection. Preview with `forj migrate --dry-run`, then apply with `forj migrate`. Scope both commands in multi-App Projects because unqualified migrate covers all streams. For an existing table, start by inspecting its schema.\n")
 	out.WriteString("3. Run `forj make:model posts --package posts` against the applied table. Keep the generated model, repository and Wire registration. Add custom queries in `internal/posts/queries.go` using `r.Builder(ctx)`.\n")
 	out.WriteString("4. Pass dependencies through constructors. For example, `NewService(repo *PostRepo)` receives the repository and `NewAddCmd(service *Service)` and `NewController(service *Service)` share the service. Register `posts.NewService` in `appSet` in the owning App's `wire/inject_services_app.go`. Never construct these dependencies in Run or a handler.\n")
@@ -50,6 +50,14 @@ func Compose(p project.Project) string {
 	out.WriteString("6. For HTTP, run `forj make:controller posts`. Bind and validate input, pass `ctx.Context()` to the same service and return the response. Check `routes.go` and `wire/inject_http_controllers_app.go`.\n")
 	out.WriteString("7. Run `forj build` to regenerate Wire. For a command, check `forj posts:add --help` and run it with test data. For HTTP, check `forj route:list` and exercise the route. Use `forj run <command>` if a native CLI command shadows the App command.\n\n")
 
+	out.WriteString("## Framework task guide\n\nRead each matching skill if installed. Check the owning App's components and pinned APIs before using a recipe. Examples use the default App.\n")
+	for _, guide := range skills.FrameworkGuides() {
+		fmt.Fprintf(&out, "\n### `%s`\n\n", guide.Name)
+		for _, topic := range guide.Topics {
+			fmt.Fprintf(&out, "- [%s](https://goforj.dev/%s) %s\n", topic.Title, topic.Path, topic.Action)
+		}
+	}
+	out.WriteString("\n")
 	writeLibraryGuide(&out, p)
 
 	out.WriteString("## Ownership\n\n")

@@ -1160,3 +1160,89 @@ func TestGeneratedStatuspageGuidance(t *testing.T) {
 		}
 	}
 }
+
+// TestMigrationDSLContracts keeps the SQL escape hatch out of routine changes even when the resulting schema is correct.
+func TestMigrationDSLContracts(t *testing.T) {
+	for _, tc := range []struct {
+		evaluation, filename, up, down string
+	}{
+		{"add-migration", "add_status_to_invoices", `s.AddColumn("invoices", schema.Text("status"))`, `s.DropColumn("invoices", "status")`},
+		{"create-data-resource", "create_photos", `s.CreateTable("photos", schema.ID("id"))`, `s.DropTable("photos")`},
+		{"build-posts-app", "create_posts", `s.CreateTable("posts", schema.ID("id"))`, `s.DropTable("posts")`},
+	} {
+		t.Run(tc.evaluation, func(t *testing.T) {
+			def, err := LoadPromotedDefinition(tc.evaluation)
+			if err != nil {
+				t.Fatal(err)
+			}
+			contracts := promotedSurfaceContracts()
+			index := slices.IndexFunc(contracts, func(c surfaceContract) bool { return c.id == def.VerifierID })
+			if index < 0 {
+				t.Fatal(def.VerifierID)
+			}
+			root := t.TempDir()
+			dir := filepath.Join(root, "migrations", "app", "default")
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(dir, "2026_01_01_000001_"+tc.filename+".go")
+			for _, change := range []struct {
+				up, down string
+				want     bool
+			}{
+				{tc.up, tc.down, true},
+				{`s.SQL("raw") // ` + tc.up, tc.down, false},
+				{tc.up, `s.SQL("raw") // ` + tc.down, false},
+				{tc.up + "\n" + `s.SQL("raw")`, tc.down, false},
+			} {
+				body := fmt.Sprintf("package migrations\nfunc (M) Up(s *schema.Editor){\n%s\n}\nfunc (M) Down(s *schema.Editor){\n%s\n}\n", change.up, change.down)
+				if err := os.WriteFile(path, []byte(body), 0644); err != nil {
+					t.Fatal(err)
+				}
+				matched, passed := false, true
+				for _, source := range contracts[index].sources {
+					if !slices.Contains(source.paths, "migrations/app/default/*_"+tc.filename+".go") {
+						continue
+					}
+					matched = true
+					if verifySurfaceSource(root, source).Status != EndpointPassed {
+						passed = false
+					}
+				}
+				if !matched || passed != change.want {
+					t.Errorf("matched=%v passed=%v for %s", matched, passed, body)
+				}
+			}
+		})
+	}
+}
+
+// TestValidationDependencyPromotion distinguishes an import from changes to the Project's dependency versions.
+func TestValidationDependencyPromotion(t *testing.T) {
+	root := t.TempDir()
+	before := "module example.com/demo\n\nrequire (\n\tgoforj.dev v0.55.0\n\tgoforj.dev/web v0.13.0\n)\n\nrequire (\n\tgoforj.dev/validation v0.5.0 // indirect\n\tgolang.org/x/mod v0.43.0 // indirect\n)\n"
+	after := strings.Replace(strings.Replace(before, "\tgoforj.dev/validation v0.5.0 // indirect\n", "", 1), "\tgoforj.dev/web", "\tgoforj.dev/validation v0.5.0\n\tgoforj.dev/web", 1)
+	change := ProjectChange{Path: "go.mod", Before: ProjectPathState{Kind: "file", Digest: digestBytes([]byte(before))}, After: ProjectPathState{Kind: "file"}}
+	if validationDependencyPromotion(root, change) {
+		t.Fatal("accepted missing file")
+	}
+	for _, tc := range []struct {
+		body string
+		want bool
+	}{
+		{after, true}, {before, false}, {"malformed", false},
+		{strings.Replace(after, "v0.5.0", "v0.6.0", 1), false},
+		{after + "\nreplace goforj.dev => ../other\n", false},
+	} {
+		if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte(tc.body), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got := validationDependencyPromotion(root, change); got != tc.want {
+			t.Errorf("promotion=%v for %s", got, tc.body)
+		}
+	}
+	change.After.Kind = "symlink"
+	if validationDependencyPromotion(root, change) {
+		t.Fatal("accepted a symlink")
+	}
+}

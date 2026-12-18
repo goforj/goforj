@@ -75,6 +75,16 @@ For older module paths and local replacements, the guide points to local API che
 
 Edit [the library catalog](guidelines/libraries.go) when a public library changes. Run `go test -tags integration ./internal/atlas/guidelines` to compile the examples. Set `GOFORJ_DOCS_PATH` to your docs checkout to check the public catalog and links.
 
+### Find a framework recipe
+
+Look under **Framework task guide** in the Project instructions. For example, to limit requests to a route, read `goforj-http-policies`. It explains where to create the limiter and how to check that one client receives 429 while another can still use the route. The skill works offline. With MCP, ask `workflow-plan` for the task and use `docs-section-pack` to read the relevant sections.
+
+When you add a page to **The Basics** or **Digging Deeper**, update the [framework guides](skills/framework.go) and add a natural-language prompt to [the discovery test](workflows/framework_test.go). Check the navigation, headings and generated instructions against a local docs checkout.
+
+```sh
+GOFORJ_DOCS_PATH=~/code/goforj-docs go test -count=1 ./internal/atlas/guidelines ./internal/atlas/workflows
+```
+
 ### Use OpenCode with Codex
 
 To keep both agents configured, select both in the same installation.

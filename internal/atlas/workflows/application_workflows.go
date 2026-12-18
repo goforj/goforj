@@ -87,11 +87,11 @@ func applicationWorkflowIDs(task string, requireChange bool) []string {
 	}
 	ids := make([]string, 0, len(applicationWorkflowDefinitions))
 	for id, definition := range applicationWorkflowDefinitions {
-		matches := definition.docsTopic(task)
+		matches := definition.docsTopic
 		if requireChange {
-			matches = definition.matches(task)
+			matches = definition.matches
 		}
-		if matches {
+		if matches(task) {
 			ids = append(ids, id)
 		}
 	}
@@ -106,7 +106,7 @@ func applicationWorkflows(task string) []string {
 		return nil
 	}
 	for _, match := range applicationSurfacePattern.FindAllStringSubmatch(task, -1) {
-		if containsAny(" "+match[0]+" ", " existing ", " to ", " in ", " for ", " on ") {
+		if existingSurface(match[0]) {
 			continue
 		}
 		id := ""
@@ -181,9 +181,9 @@ func applicationWorkflowSteps(id string, scope appScope) ([]PlanStep, bool) {
 // applicationWorkflowDocs keeps read-only discovery focused on the requested topic and valid existing docs.
 func applicationWorkflowDocs(id, task string) []DocReference {
 	if id != "goforj-read-docs" {
-		return WorkflowDocsMap[id]
+		return frameworkDocs(task, WorkflowDocsMap[id])
 	}
-	refs := []DocReference{}
+	refs := frameworkDocs(task, nil)
 	for _, workflowID := range applicationWorkflowIDs(strings.ToLower(task), false) {
 		for _, ref := range WorkflowDocsMap[workflowID] {
 			if !docRefsContainSection(refs, ref) {

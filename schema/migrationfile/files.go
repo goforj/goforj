@@ -62,12 +62,14 @@ type %[1]s struct{}
 
 // Up applies %[2]s.
 func (%[1]s) Up(s *schema.Editor) {
-	// s.CreateTable("widgets", schema.ID("id"))
+	// New table: s.CreateTable("widgets", schema.ID("id"))
+	// Existing table: s.AddColumn("widgets", schema.Text("label").Nullable())
 }
 
 // Down reverses %[2]s.
 func (%[1]s) Down(s *schema.Editor) {
-	// s.DropTable("widgets")
+	// New table: s.DropTable("widgets")
+	// Existing table: s.DropColumn("widgets", "label")
 }
 `, typeName, id)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)

@@ -518,6 +518,10 @@ func TestAddMigrationVerifierCalibration(t *testing.T) {
 		old:        `schema.Text("status")`,
 		mutant:     `schema.Text("state")`,
 		wantFailed: "migration-round-trip",
+		extraMutants: []evaluationBehaviorMutation{
+			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `s.AddColumn("invoices", schema.Text("status").Default("open"))`, mutant: `s.SQL("ALTER TABLE invoices ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")`, wantFailed: "migration-up", wantCompile: true},
+			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `s.DropColumn("invoices", "status")`, mutant: `s.SQL("ALTER TABLE invoices DROP COLUMN status")`, wantFailed: "migration-down", wantCompile: true},
+		},
 	})
 }
 
@@ -568,6 +572,10 @@ func TestCreateModelVerifierCalibration(t *testing.T) {
 // TestCreateDataResourceVerifierCalibration proves schema-first generation, repository registration, and App-owned extension remain one contract.
 func TestCreateDataResourceVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{evaluation: "create-data-resource", scenario: "create-photo-data-resource", path: "internal/photos/photo.go", old: "func (r *PhotoRepo) FindReady", mutant: "func (r *PhotoRepo) FindAvailable", wantFailed: "photo-model-repository",
+		extraMutants: []evaluationBehaviorMutation{
+			{path: "migrations/app/default/2026_08_20_000001_create_photos.go", old: `s.CreateTable("photos", schema.ID("id"), schema.Text("storage_key"), schema.Timestamp("created_at"))`, mutant: `s.SQL("CREATE TABLE photos (id INTEGER PRIMARY KEY, storage_key TEXT NOT NULL, created_at TIMESTAMP NOT NULL)")`, wantFailed: "photos-migration-up", wantCompile: true},
+			{path: "migrations/app/default/2026_08_20_000001_create_photos.go", old: `s.DropTable("photos")`, mutant: `s.DropTable("photos"); s.SQL("SELECT 1")`, wantFailed: "photos-migration-down", wantCompile: true},
+		},
 		behavior: &evaluationBehaviorMutation{
 			path:       "migrations/app/default/2026_08_20_000001_create_photos.go",
 			old:        `schema.Timestamp("created_at")`,
@@ -922,12 +930,38 @@ func TestAddOutboundHTTPIntegrationVerifierCalibration(t *testing.T) {
 // TestAddValidatedWriteEndpointVerifierCalibration proves valid invoice creation preserves request cancellation.
 func TestAddValidatedWriteEndpointVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
-		evaluation: "add-validated-write-endpoint",
-		scenario:   "create-invoice-validation",
-		path:       "internal/invoices/controller.go",
-		old:        "controller.service.Create(request.Context(), input)",
-		mutant:     "controller.service.Create(context.Background(), input)",
-		additional: []evaluationMutation{{old: `"errors"`, mutant: "\"context\"\n\t\"errors\""}},
+		evaluation:       "add-validated-write-endpoint",
+		scenario:         "create-invoice-validation",
+		reindexAlternate: true,
+		path:             "internal/invoices/controller.go",
+		old:              "controller.service.Create(request.Context(), input)",
+		mutant:           "controller.service.Create(context.Background(), input)",
+		additional:       []evaluationMutation{{old: `"errors"`, mutant: "\"context\"\n\t\"errors\""}},
+		extraMutants: []evaluationBehaviorMutation{
+			{path: "internal/invoices/controller.go", old: `"validation_failed"`, mutant: `"wrong_code"`, wantFailed: "invoice-validation-behavior"},
+			{path: "internal/invoices/controller.go", old: `Fields: fields`, mutant: `Fields: nil`, wantFailed: "invoice-validation-behavior"},
+		},
+		alternates: []evaluationFileMutation{
+			{path: "internal/invoices/controller.go", old: `"goforj.dev/web"`, replacement: `"goforj.dev/validation/input"
+	"goforj.dev/web"`},
+			{path: "internal/invoices/controller.go", old: `var payload createInvoiceRequest
+	if err := request.Bind(&payload); err != nil {
+		return request.JSON(http.StatusBadRequest, validationErrorResponse{Error: errorInvalidPayload})
+	}`, replacement: `payload, err := web.BindValid(request, input.Define(func(p *createInvoiceRequest, r *input.Rules) {
+		r.Field(&p.CustomerID).NotBlank()
+		r.Field(&p.TotalCents).Min(1)
+	}))
+	if err != nil {
+		return err
+	}`},
+			{path: "internal/invoices/controller_validation_test.go", old: `"goforj.dev/web/webtest"`, replacement: `"goforj.dev/web/adapter/echoweb"`},
+			{path: "internal/invoices/controller_validation_test.go", old: `requestContext := webtest.NewContext(request, response, "/invoices", nil)
+			if err := controller.Store(requestContext); err != nil {
+				t.Fatalf("Store(): %v", err)
+			}`, replacement: `server := echoweb.New()
+			server.Router().POST("/invoices", controller.Store)
+			server.ServeHTTP(response, request)`},
+		},
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/invoices/controller.go",
 			old:        "return request.JSON(http.StatusCreated, invoice)",
