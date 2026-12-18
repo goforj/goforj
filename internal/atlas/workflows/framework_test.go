@@ -213,3 +213,17 @@ func TestMigrationValidationPlan(t *testing.T) {
 		t.Errorf("unrelated migration advice: %+v", result)
 	}
 }
+
+// TestDatabasePlanPreservesConfiguration covers both planning and verification entry points.
+func TestDatabasePlanPreservesConfiguration(t *testing.T) {
+	for _, task := range []string{"add a foreign key", "create a photos table and model", "update a repository method"} {
+		req := PlanRequest{App: "marketplace", Task: task}
+		plan, ok := Plan(fixtureContext(), req)
+		if !ok || !containsPart(plan.Warnings, "DB_DRIVER") {
+			t.Errorf("%s missing database guidance in workflow plan", task)
+		}
+		if !containsPart(ValidationPlan(fixtureContext(), req).Warnings, "DB_DRIVER") {
+			t.Errorf("%s missing database guidance in validation plan", task)
+		}
+	}
+}

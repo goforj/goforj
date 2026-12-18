@@ -192,3 +192,22 @@ func TestStarterKitReuse(t *testing.T) {
 		}
 	}
 }
+
+// TestDatabaseGuidance keeps a single installed skill sufficient to distinguish test and App databases.
+func TestDatabaseGuidance(t *testing.T) {
+	for _, name := range []string{"goforj-orm", "goforj-add-data-resource", "goforj-database-and-data-access", "goforj-migrations", "goforj-testing-and-validation"} {
+		skill, ok := ByName(name)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		for _, phrase := range []string{"Keep the App's configured database", "DB_DRIVER", "DB_SUPPORTED_DRIVERS", "DB_DATABASE", "Docker Compose", "isolated"} {
+			if !strings.Contains(skill.Content, phrase) {
+				t.Errorf("%s missing %q", name, phrase)
+			}
+		}
+	}
+	skill, _ := ByName("goforj-testing-and-validation")
+	if !strings.Contains(skill.Content, "HTTP test helper") || strings.Contains(skill.Content, "Database tests use temporary SQLite") {
+		t.Error("scope temporary SQLite databases to the generated HTTP test helper")
+	}
+}

@@ -48,6 +48,7 @@ func Compose(p project.Project) string {
 
 	out.WriteString("## Build a feature\n\n")
 	out.WriteString("Follow the relevant steps for the components enabled in this App, even when Atlas MCP is unavailable. Read the installed skills for each part of the feature, including `goforj-migrations`, `goforj-add-data-resource`, `goforj-app-registration` and `goforj-add-app-command` when relevant.\n\n")
+	out.WriteString(skills.DatabaseSelection + "\n\n")
 	out.WriteString("1. For a new table, run `forj make:migration create_posts`. In the generated Go migration, use the schema DSL in both directions. Use `s.CreateTable` in Up and `s.DropTable(\"posts\")` in Down.\n\n")
 	out.WriteString("   ```go\n   s.CreateTable(\"posts\",\n       schema.ID(\"id\"),\n       schema.Text(\"title\"),\n   )\n   ```\n\n")
 	out.WriteString("   For an existing table, pair `s.AddColumn(\"posts\", schema.Text(\"visibility\").Default(\"private\"))` with `s.DropColumn(\"posts\", \"visibility\")`. Pair `s.Index` or `s.UniqueIndex` with `s.DropIndex`. Use `schema.ForeignID` with `References` for child tables. See `goforj-migrations` for composite indexes, named constraints and engine limits. Do not write raw SQL for these operations. Reserve `s.SQL` for operations the DSL cannot express. Check `go doc goforj.dev/schema.Editor` first and explain the unsupported operation above each SQL call. Keep supported steps in the DSL even during backfills.\n")

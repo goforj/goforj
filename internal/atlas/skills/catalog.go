@@ -32,7 +32,7 @@ func Catalog() []Skill {
 		skill("goforj-migrations", "Go schema DSL for migrations, columns, foreign keys, constraints, indexes, backfills and rollback.", migrations),
 		skill("goforj-runtime-workflows", "Build, run, dev, app prefixes, and binaries.", runtimeWorkflows),
 		skill("goforj-database-and-data-access", "Inject ORM sessions, generate models and compose typed queries and relationships.", databaseDataAccess),
-		skill("goforj-orm", "Generate thin models, inject orm.DB and compose typed queries, relationship loaders and transactions with GoForj ORM.", ormGuide),
+		skill("goforj-orm", "Generate thin models, inject orm.DB and compose typed queries, relationship loaders and transactions with GoForj ORM.", DatabaseSelection+"\n\n"+ormGuide),
 		skill("goforj-observability", "Logs, metrics, app/runtime identity, and Lighthouse boundaries.", observability),
 		skill("goforj-vue-starter-kit", "Build Vue screens with the existing shadcn-vue components, router, theme and authentication.", vueStarterKit),
 		skill("goforj-react-starter-kit", "Build React screens with the existing shadcn/ui components, router, theme and authentication.", reactStarterKit),
@@ -225,8 +225,13 @@ When several returned values describe one application result, prefer a named res
 // MigrationLayout keeps schema examples consistent across local guidance and MCP plans.
 const MigrationLayout = "Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table and leave a blank line between tables."
 
+// DatabaseSelection keeps local test setup separate from the App's database configuration.
+const DatabaseSelection = "Keep the App's configured database unless the user requests a change. Check .goforj.yml and the active App environment. Use the existing Docker Compose service for local development when available. If MySQL or PostgreSQL is unavailable, report which checks are blocked. Do not switch the App to SQLite. Run tests against an isolated database without changing DB_DRIVER, DB_SUPPORTED_DRIVERS or DB_DATABASE in .env, .env.example or .env.testing."
+
 const migrations = `
 # GoForj Migrations
+
+` + DatabaseSelection + `
 
 Use 'forj make:migration <name>' to create a timestamped Go file under 'migrations/<app>/<connection>/'. The default App and connection use 'migrations/app/default/'.
 
@@ -338,6 +343,8 @@ const NativeModels = "Read goforj-orm for model and transaction examples. Run 'f
 
 const databaseDataAccess = `
 # GoForj Database And Data Access
+
+` + DatabaseSelection + `
 
 ` + NativeModels + `
 
@@ -453,7 +460,9 @@ Resolve data required for the initial page contract before rendering that page. 
 const testingValidation = `
 # GoForj Testing And Validation
 
-For HTTP integration tests, check for 'internal/testing/<app-name>/app_generated.go'. When present, use its in-process client to exercise the selected App's routes. Create a fresh instance with 'a := app.New(t)' and inspect its enabled managers through 'a.Resources'. Cache stores are isolated in memory for each test App. Database tests use temporary SQLite databases, even for Apps deployed with PostgreSQL or MySQL. Use the configured resource name (usually 'default') to inspect a.Mail, a.Events, a.Notifications, or a.Queues when enabled. Queue statistics record dispatches without running workers.
+` + DatabaseSelection + `
+
+For HTTP integration tests, check for 'internal/testing/<app-name>/app_generated.go'. When present, use its in-process client to exercise the selected App's routes. Create a fresh instance with 'a := app.New(t)' and inspect its enabled managers through 'a.Resources'. Cache stores are isolated in memory for each test App. The generated HTTP test helper creates temporary SQLite databases. SQLite support is built in, so the helper needs no changes to DB_SUPPORTED_DRIVERS. Test engine-specific behavior on an isolated instance of the configured engine. Use the configured resource name (usually 'default') to inspect a.Mail, a.Events, a.Notifications, or a.Queues when enabled. Queue statistics record dispatches without running workers.
 
 If rendering would remove a helper used by existing tests, restore the previous App configuration or migrate those tests before retrying. Preserve the tests and their assertions. Use 'goforj.dev/web/webtest' for an isolated handler or middleware test.
 
@@ -607,6 +616,8 @@ Verify with 'forj build', 'go test ./...', and a test that observes the delivere
 
 const addDataResource = `
 # GoForj Add Data Resource
+
+` + DatabaseSelection + `
 
 Use this skill for repositories, models, migrations, database access, cache access, storage disks, or named data resources.
 

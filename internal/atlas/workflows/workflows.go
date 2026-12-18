@@ -408,6 +408,9 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 		steps = append(steps, ValidationStep{Command: "Atlas read-log-entries and last-error", Purpose: "inspect recent runtime failures before guessing", Required: true})
 	}
 	warnings := []string{}
+	if slices.Contains(workflowIDs, "goforj-add-data-resource") || slices.Contains(workflowIDs, "goforj-add-migration") {
+		warnings = append(warnings, skills.DatabaseSelection)
+	}
 	if slices.Contains(workflowIDs, "goforj-add-data-resource") {
 		warnings = append(warnings, "Verify forj make:model preserves custom query methods on rerun. Test transaction rollback using the callback session.")
 	}
@@ -688,6 +691,7 @@ func workflowWarnings(workflowID string) []string {
 		return []string{"Inspect app/runtime identity and recent logs before changing code."}
 	case "goforj-add-data-resource":
 		return []string{
+			skills.DatabaseSelection,
 			"Use the schema DSL for supported operations. Reserve s.SQL for unsupported changes. Scope migration previews and writes to the intended development database.",
 			"Generate persisted models and typed queries with make:model. If the table does not exist, create and apply its migration first.",
 			"Use domain-native table names. Do not add a project-name prefix unless an existing schema or explicit requirement requires it.",
