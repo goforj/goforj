@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"goforj.dev/internal/toolchain"
+	"goforj.dev/version"
 )
 
 // projectCommand keeps creation, upgrades and user configuration on the invoking launcher.
@@ -50,6 +51,9 @@ func dispatchProject(args []string) {
 	if guidance && !supportsRouting(target.Path) {
 		fmt.Fprintf(os.Stderr, "GoForj %s predates Atlas routing. Using the installed guidance with this Project's module versions.\n", target.Version)
 		return
+	}
+	if guidance {
+		fmt.Fprintf(os.Stderr, "Atlas is using GoForj %s from go.mod. To use this CLI (%s), rerun %s with GOFORJ_TOOLCHAIN=local.\n", target.Version, version.Version, args[0])
 	}
 	cmd := exec.Command(target.Path, args...)
 	cmd.Env = target.Environment(os.Environ())
