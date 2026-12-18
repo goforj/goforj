@@ -140,19 +140,8 @@ func (c *Cmd) run(tidy moduleTidyRunner) error {
 	if err != nil {
 		return err
 	}
-	run, err := runGenerationLifecycle(input, selection)
-	if err != nil {
-		return err
-	}
-	if run.dependencyTaskRan {
-		if _, err := syncGeneratedModuleRequirements(".", selection); err != nil {
-			return err
-		}
-		if err := tidy("."); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err = generateAndSyncDependencies(input, selection, tidy, true)
+	return err
 }
 
 // GenerateProjectFiles regenerates selected resources beneath projectDir and returns named file accounting.
@@ -166,20 +155,8 @@ func generateProjectFiles(projectDir string, selection GenerationSelection, tidy
 	if err != nil {
 		return GenerationResult{}, err
 	}
-	run, err := runGenerationLifecycle(input, selection)
-	result := GenerationResult{TotalFiles: run.totalFiles, ChangedFiles: run.changedFiles}
-	if err != nil {
-		return result, err
-	}
-	if run.dependencyFilesChanged {
-		if _, err := syncGeneratedModuleRequirements(projectDir, selection); err != nil {
-			return result, err
-		}
-		if err := tidy(projectDir); err != nil {
-			return result, err
-		}
-	}
-	return result, nil
+	run, err := generateAndSyncDependencies(input, selection, tidy, false)
+	return GenerationResult{TotalFiles: run.totalFiles, ChangedFiles: run.changedFiles}, err
 }
 
 // runGenerationLifecycle keeps environment contract synchronization at the generation boundary shared by direct, build, and dev workflows.
@@ -367,6 +344,9 @@ func executeGenerationTasks(input generationInput, tasks []generationTask) (gene
 		}
 		written := results[i].written
 		run.changedFiles += written
+		if task.updatesDependencies && written > 0 {
+			run.dependencyFilesChanged = true
+		}
 		if results[i].err != nil {
 			if firstErr == nil {
 				firstErr = results[i].err
@@ -376,7 +356,6 @@ func executeGenerationTasks(input generationInput, tasks []generationTask) (gene
 		run.totalFiles += task.generatedFiles
 		if task.updatesDependencies {
 			run.dependencyTaskRan = true
-			run.dependencyFilesChanged = run.dependencyFilesChanged || written > 0
 		}
 	}
 	return run, firstErr

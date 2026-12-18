@@ -418,3 +418,105 @@ var _ trace.TracerProvider
 		}
 	}
 }
+
+// TestGenerationRetriesPartialDependencyChanges covers a build retry after a sibling generator failed.
+func TestGenerationRetriesPartialDependencyChanges(t *testing.T) {
+	root := t.TempDir()
+	writeModuleRequirementsFixture(t, root, map[string]string{
+		"go.mod":      "module example.com/retry\n\ngo 1.27.0\n",
+		".goforj.yml": "project_name: Retry\nmodule_name: example.com/retry\nrender:\n  components: [cli, jobs, events]\n",
+	})
+	const driver = "goforj.dev/events/driver/natsevents"
+	calls := 0
+	generate := func(queue, events string) error {
+		t.Helper()
+		writeModuleRequirementsFixture(t, root, map[string]string{
+			".env": "QUEUE_DRIVER=" + queue + "\nQUEUE_SUPPORTED_DRIVERS=null\nEVENTS_DRIVER=inproc\nEVENTS_SUPPORTED_DRIVERS=" + events + "\n",
+		})
+		_, err := generateProjectFiles(root, GenerationSelection{Queue: true, Events: true}, func(string) error {
+			calls++
+			return nil
+		})
+		return err
+	}
+	if err := generate("null", "inproc"); err != nil {
+		t.Fatal(err)
+	}
+	if err := generate("bad", "inproc,nats"); err == nil || !strings.Contains(err.Error(), "QUEUE_DRIVER") || calls != 1 {
+		t.Fatalf("invalid queue: error=%v tidy calls=%d", err, calls)
+	}
+	for range 2 {
+		if err := generate("null", "inproc,nats"); err != nil {
+			t.Fatal(err)
+		}
+		versions := moduleRequirementsFixtureVersions(readModuleRequirementsFixture(t, root))
+		if versions[driver] != coredeps.MustVersionFor(driver) || calls != 2 {
+			t.Fatalf("retry: %s version=%q tidy calls=%d", driver, versions[driver], calls)
+		}
+	}
+}
+
+// TestGenerationRetriesTidyWithNarrowerSelection keeps pending imports pinned across separate invocations.
+func TestGenerationRetriesTidyWithNarrowerSelection(t *testing.T) {
+	root := t.TempDir()
+	writeModuleRequirementsFixture(t, root, map[string]string{
+		"go.mod": "module example.com/retry\n\ngo 1.27.0\n",
+		".env":   "QUEUE_DRIVER=null\nQUEUE_SUPPORTED_DRIVERS=null\nEVENTS_DRIVER=inproc\nEVENTS_SUPPORTED_DRIVERS=inproc,nats\n",
+	})
+	failure := errors.New("tidy failed")
+	fail := func(string) error { return failure }
+	if _, err := generateProjectFiles(root, GenerationSelection{Queue: true, Events: true}, fail); !errors.Is(err, failure) {
+		t.Fatalf("initial error = %v", err)
+	}
+	// A failed resolver can leave the manifest without the requested dependency.
+	writeModuleRequirementsFixture(t, root, map[string]string{"go.mod": "module example.com/retry\n\ngo 1.27.0\n"})
+	selection := GenerationSelection{Queue: true}
+	if _, err := generateProjectFiles(root, selection, fail); !errors.Is(err, failure) {
+		t.Fatalf("retry error = %v", err)
+	}
+	const driver = "goforj.dev/events/driver/natsevents"
+	versions := moduleRequirementsFixtureVersions(readModuleRequirementsFixture(t, root))
+	if versions[driver] != coredeps.MustVersionFor(driver) {
+		t.Fatalf("pending version = %q", versions[driver])
+	}
+	calls := 0
+	for range 2 {
+		_, err := generateProjectFiles(root, selection, func(string) error { calls++; return nil })
+		if err != nil || calls != 1 {
+			t.Fatalf("retry error=%v tidy calls=%d", err, calls)
+		}
+	}
+}
+
+// TestGenerationRetryStateErrors preserves invalid state and reports why dependency recovery cannot run.
+func TestGenerationRetryStateErrors(t *testing.T) {
+	for _, contents := range []string{"bad json", ""} {
+		root := t.TempDir()
+		path := filepath.Join(root, "_data", "forj", "pending-generation.json")
+		if contents == "" {
+			if err := os.MkdirAll(path, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			writeModuleRequirementsFixture(t, root, map[string]string{"_data/forj/pending-generation.json": contents})
+		}
+		if _, err := generateProjectFiles(root, GenerationSelection{Queue: true}, skipModuleTidy); err == nil {
+			t.Fatal("expected unreadable pending state to fail")
+		}
+	}
+}
+
+// TestGenerationRetrySaveError preserves both the dependency error and the failed checkpoint.
+func TestGenerationRetrySaveError(t *testing.T) {
+	root := t.TempDir()
+	writeModuleRequirementsFixture(t, root, map[string]string{"go.mod": "module example.com/blocked\n\ngo 1.27.0\n"})
+	failure := errors.New("tidy failed")
+	_, err := generateProjectFiles(root, GenerationSelection{Events: true}, func(string) error {
+		writeModuleRequirementsFixture(t, root, map[string]string{"_data": "blocked"})
+		return failure
+	})
+	var pathErr *os.PathError
+	if !errors.Is(err, failure) || !errors.As(err, &pathErr) {
+		t.Fatalf("expected both failures, got %v", err)
+	}
+}
