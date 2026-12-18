@@ -151,6 +151,9 @@ func TestFeatureSkillsTeachTheSameWorkflow(t *testing.T) {
 		"goforj-migrations": {
 			"Prefer one migration per new table",
 			"apply and roll them back together",
+			"Create parents before children in Up",
+			"drop children before parents in Down",
+			"grouping them alone cannot resolve the cycle",
 			"forj make:migration create_teams",
 			"forj make:migration create_members",
 			"create_members sorts before create_teams",

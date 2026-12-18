@@ -911,6 +911,7 @@ func workflowSteps(workflowID string, scope appScope) []PlanStep {
 	}
 	if workflowID == "goforj-add-data-resource" {
 		steps := []PlanStep{
+			{WorkflowID: workflowID, Action: skills.MigrationPlan, Purpose: "choose migration boundaries and rollback order"},
 			{WorkflowID: workflowID, Action: strings.Replace(scope.make, "*", "migration <name>", 1), Purpose: "create the Go migration for the App and connection"},
 			{WorkflowID: workflowID, Action: "use the schema.Editor DSL in Up and Down (s.CreateTable and s.DropTable for a new table, s.AddColumn and s.DropColumn for a column, s.Index and s.DropIndex for an index)." + scope.migrationAdvice, Purpose: "reserve s.SQL for operations the DSL cannot express"},
 			{WorkflowID: workflowID, Action: scope.command("migrate --dry-run"), Purpose: "confirm the intended App and connection before applying pending migrations"},

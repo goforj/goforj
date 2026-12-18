@@ -202,6 +202,15 @@ func TestMigrationAdvice(t *testing.T) {
 			t.Errorf("%q: %v", tc.task, plan.WorkflowIDs)
 			continue
 		}
+		planning := slices.IndexFunc(plan.Steps, func(step PlanStep) bool {
+			return step.WorkflowID == tc.workflow && strings.Contains(step.Action, "map foreign keys")
+		})
+		generation := slices.IndexFunc(plan.Steps, func(step PlanStep) bool {
+			return step.WorkflowID == tc.workflow && strings.Contains(step.Action, "make:migration")
+		})
+		if planning < 0 || planning >= generation {
+			t.Errorf("%q must plan foreign keys before generating migrations", tc.task)
+		}
 		for _, want := range tc.want {
 			contains := func(step PlanStep) bool { return step.WorkflowID == tc.workflow && strings.Contains(step.Action, want) }
 			if !slices.ContainsFunc(plan.Steps, contains) || !slices.ContainsFunc(plan.Segments, func(segment WorkflowSegment) bool { return slices.ContainsFunc(segment.Steps, contains) }) {
