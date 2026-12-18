@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -115,5 +116,43 @@ func TestNativeRemoval(t *testing.T) {
 				t.Fatalf("%s survived removal: %v", file, err)
 			}
 		}
+	}
+}
+
+// TestORMGenModuleResolution requires an explicit nested module download before running the tool.
+func TestORMGenModuleResolution(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX command fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("TRACE_FILE", filepath.Join(dir, "calls"))
+	t.Setenv("ORM_DATABASE", "")
+	script := `#!/bin/sh
+printf '%s %s %s %s\n' "$1" "$2" "$3" "$ORM_DATABASE" >> "$TRACE_FILE"
+if [ "$1" = mod ]; then exit "$DOWNLOAD_STATUS"; fi
+exit 1
+`
+	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	c := NewModelCmd(func() (string, string, error) { return "sqlite", "fixture.db", nil })
+	c.Table = "posts"
+	c.Output = filepath.Join(dir, "blog")
+	t.Setenv("DOWNLOAD_STATUS", "1")
+	if err := c.Run(); err == nil || !strings.Contains(err.Error(), "download "+ormgenModule) {
+		t.Fatalf("missing download error: %v", err)
+	}
+	t.Setenv("DOWNLOAD_STATUS", "0")
+	if err := c.Run(); err == nil || !strings.Contains(err.Error(), "ormgen make:model") {
+		t.Fatalf("expected fixture stop: %v", err)
+	}
+	got, err := os.ReadFile(os.Getenv("TRACE_FILE"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const download = "mod download " + ormgenModule + " \n"
+	if string(got) != download+download+"run "+ormgenModule+" make:model fixture.db\n" {
+		t.Fatalf("unexpected tool sequence: %q", got)
 	}
 }
