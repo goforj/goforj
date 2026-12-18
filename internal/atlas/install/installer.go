@@ -141,6 +141,15 @@ func (i Installer) apply(ctx context.Context, opts Options, update bool) (Result
 		}
 	}
 
+	if features.Skills {
+		path, err := refreshUpgradeSkill(opts.Root, opts.DryRun)
+		if err != nil {
+			return result, err
+		}
+		if path != "" {
+			result.Files = append(result.Files, path)
+		}
+	}
 	skillRoots := map[string]bool{}
 	for _, agent := range selected {
 		if features.MCP {

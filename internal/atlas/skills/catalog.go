@@ -1,6 +1,7 @@
 package skills
 
 import (
+	_ "embed"
 	"sort"
 	"strings"
 )
@@ -30,7 +31,8 @@ func Catalog() []Skill {
 		skill("goforj-go-package-design", "Package-scoped Go code and cohesive API shapes instead of class-style nesting.", goPackageDesign),
 		skill("goforj-migrations", "Go schema DSL for migrations, columns, foreign keys, constraints, indexes, backfills and rollback.", migrations),
 		skill("goforj-runtime-workflows", "Build, run, dev, app prefixes, and binaries.", runtimeWorkflows),
-		skill("goforj-database-and-data-access", "Repository/service boundaries, schema-derived models, relationships, and safe schema inspection.", databaseDataAccess),
+		skill("goforj-database-and-data-access", "Inject ORM sessions, generate models and compose typed queries and relationships.", databaseDataAccess),
+		skill("goforj-orm", "Generate thin models, inject orm.DB and compose typed queries, relationship loaders and transactions with GoForj ORM.", ormGuide),
 		skill("goforj-observability", "Logs, metrics, app/runtime identity, and Lighthouse boundaries.", observability),
 		skill("goforj-vue-starter-kit", "Build Vue screens with the existing shadcn-vue components, router, theme and authentication.", vueStarterKit),
 		skill("goforj-react-starter-kit", "Build React screens with the existing shadcn/ui components, router, theme and authentication.", reactStarterKit),
@@ -326,8 +328,13 @@ Built binaries map to app entrypoints:
 - './bin/<app>'
 `
 
+// ormGuide ships the native workflow even before a Project enables a database.
+//
+//go:embed orm.md
+var ormGuide string
+
 // NativeModels keeps the model ownership and transaction rules consistent across Atlas surfaces.
-const NativeModels = "Run 'forj make:model posts --package posts' against the applied table on the default database. Keep Post and reusable PostQuery methods in internal/posts/post.go. Generate related models in the same package so ormgen can infer relationship fields from foreign keys. Let ormgen own queries_gen.go and the marked relationship blocks. Maintain scalar fields in the Go model before regenerating. Inject orm.DB from database.NewORM once into the service. Call db.Query[posts.Post]().All(ctx) or compose typed filters with posts.Posts(). Pass the callback session tx to every helper in db.Transaction(ctx, func(tx orm.DB) error { ... }). Skip per-model repository providers."
+const NativeModels = "Read goforj-orm for model and transaction examples. Run 'forj make:model posts --package posts' against the applied table on the default database. Keep Post and reusable PostQuery methods in internal/posts/post.go. Generate related models in the same package so ormgen can infer relationship fields from foreign keys. Let ormgen own queries_gen.go and the marked relationship blocks. Maintain scalar fields in the Go model before regenerating. Inject orm.DB from database.NewORM once into the service. Call db.Query[posts.Post]().All(ctx) or compose typed filters with posts.Posts(). Pass the callback session tx to every helper in db.Transaction(ctx, func(tx orm.DB) error { ... }). Skip per-model repository providers."
 
 const databaseDataAccess = `
 # GoForj Database And Data Access

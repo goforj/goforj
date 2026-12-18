@@ -33,13 +33,7 @@ When the target release switches SQL migrations to Go, inventory the Project's `
 
 When the target upgrade notes move runtime providers out of App service registrations, apply that migration to every App before rendering. Follow nested Wire sets, preserve App services, and verify any custom lifecycle or timeout behavior using the steps in `UPGRADING.md`.
 
-### Move GORM Projects to GoForj ORM
-
-If the target tag contains `docs/upgrades/orm.md`, follow that guide before applying database template changes. Inventory GORM models, Wire providers, scopes, hooks, named connections and custom auth code in every App. Compare a clean target render with the current Project. Generate native models against a disposable database, move reusable queries onto the model's query type, inject `orm.DB` and pass the transaction session explicitly. Preserve JSON, null handling, timestamps, encrypted values and GoForj migration history.
-
-Verify auth and OAuth behavior, direct SQL reads, rollback and unaffected rows. Run `go list -deps -test ./...` in each module and check that no GORM packages remain in the application graph. Report incompatible custom code or missing coverage. For older targets that still generate GORM repositories, follow only the repository instructions for that tag.
-
-### Finish the upgrade
+For a database upgrade, follow the target tag's `docs/upgrades/orm.md` when present. Check all Apps, auth providers, hooks, stored values and transaction boundaries before changing the scaffold. Keep GoForj migration history intact. Read `goforj-orm` for model generation, session injection and query examples. Verify rollback, unaffected rows and public JSON responses.
 
 When the target includes the embedded OpenAPI reference, follow the OpenAPI section in its `UPGRADING.md`. Update the Project dependency before a scoped render, rebuild each API-enabled App, and verify its document at `/openapi/doc.json`. Preserve intentional external document overrides and disabled reference routes.
 
