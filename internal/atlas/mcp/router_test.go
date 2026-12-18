@@ -11,7 +11,6 @@ import (
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"goforj.dev/internal/atlas/config"
-	"goforj.dev/version"
 )
 
 // TestRouterBoundaries ensures the caller cannot use an implicit root, an opted-out Project or a stale worker.
@@ -53,12 +52,13 @@ func TestRouterBoundaries(t *testing.T) {
 
 // TestRouterPool exercises negotiation, routing, eviction and capability filtering without external releases.
 func TestRouterPool(t *testing.T) {
+	const workerVersion = "v0.99.0"
 	starts := 0
 	r := &router{children: map[string]*worker{}, connect: func(root string) (*client.Client, error) {
 		starts++
-		s := server.NewMCPServer("atlas", "1", server.WithToolCapabilities(false))
+		s := server.NewMCPServer("atlas", workerVersion+" (1234567)", server.WithToolCapabilities(false))
 		s.AddTool(baseTool("application-info", "info"), func(_ context.Context, _ mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-			return jsonResult(map[string]string{"project": root, "goforj_version": "v0.24.0", "cli_version": version.Version})
+			return jsonResult(map[string]string{"project": root, "goforj_version": "v0.24.0", "cli_version": workerVersion})
 		})
 		s.AddTool(mcpgo.NewTool("unverified"), func(_ context.Context, _ mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 			return mcpgo.NewToolResultError("unexpected tool"), nil
@@ -99,9 +99,12 @@ func TestRouterPool(t *testing.T) {
 		if list.IsError || len(r.children[path].tools) != 1 {
 			t.Fatalf("discovery: %v", list)
 		}
+		if metadata, ok := list.StructuredContent.(map[string]any); !ok || metadata["version"] != workerVersion {
+			t.Fatalf("discovery should report the worker version, got %v", metadata["version"])
+		}
 		got := call("project-call", "application-info", nil)
 		info, ok := got.StructuredContent.(map[string]any)
-		if !ok || info["project"] != path || info["goforj_version"] != "v0.24.0" || info["cli_version"] != version.Version {
+		if !ok || info["project"] != path || info["goforj_version"] != "v0.24.0" || info["cli_version"] != workerVersion {
 			t.Fatalf("incorrect application info: %v", got)
 		}
 		if !call("project-call", "unverified", nil).IsError || !call("project-call", "application-info", "bad").IsError {

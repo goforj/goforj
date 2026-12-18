@@ -12,7 +12,7 @@ type MCPCmd struct{ Router bool }
 // Define declares the command metadata for MCPCmd.
 func (c *MCPCmd) Define(cmd *command.Command) {
 	cmd.Name("atlas:mcp").Summary("Start the Atlas MCP server")
-	cmd.Flag(&c.Router).Help("Route Atlas calls to the CLI selected by each Project")
+	cmd.Flag(&c.Router).Help("Run an isolated Atlas server for each Project using this CLI")
 	cmd.Hidden()
 }
 

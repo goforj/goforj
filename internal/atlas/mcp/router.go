@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,10 +30,11 @@ type router struct {
 
 // worker holds the capabilities negotiated with one isolated Project process.
 type worker struct {
-	manifest []byte
-	client   *client.Client
-	tools    []mcpgo.Tool
-	used     time.Time
+	manifest   []byte
+	cliVersion string
+	client     *client.Client
+	tools      []mcpgo.Tool
+	used       time.Time
 }
 
 // ServeRouter uses the running CLI for each Project while isolating working directories.
@@ -86,7 +88,7 @@ func (r *router) handle(ctx context.Context, req mcpgo.CallToolRequest) (*mcpgo.
 		return mcpgo.NewToolResultError(fmt.Sprintf("Atlas unavailable for %s: %v. Use the Project instructions and skills.", root, err)), nil
 	}
 	if req.Params.Name == "project-tools" {
-		return mcpgo.NewToolResultJSON(map[string]any{"project_root": root, "version": version.Version, "tools": w.tools})
+		return mcpgo.NewToolResultJSON(map[string]any{"project_root": root, "version": w.cliVersion, "tools": w.tools})
 	}
 	name := req.GetString("tool", "")
 	for _, t := range w.tools {
@@ -107,7 +109,7 @@ func (r *router) handle(ctx context.Context, req mcpgo.CallToolRequest) (*mcpgo.
 		}
 		return result, nil
 	}
-	return mcpgo.NewToolResultError(fmt.Sprintf("Atlas %s does not advertise %q. Check project-tools.", version.Version, name)), nil
+	return mcpgo.NewToolResultError(fmt.Sprintf("Atlas %s does not advertise %q. Check project-tools.", w.cliVersion, name)), nil
 }
 
 // acquire refreshes Project metadata when go.mod changes without changing executables.
@@ -147,10 +149,13 @@ func (r *router) acquire(ctx context.Context, root string) (*worker, error) {
 	var init mcpgo.InitializeRequest
 	init.Params.ProtocolVersion = mcpgo.LATEST_PROTOCOL_VERSION
 	init.Params.ClientInfo = mcpgo.Implementation{Name: "goforj-router", Version: version.String()}
-	if _, err := c.Initialize(ctx, init); err != nil {
+	initialized, err := c.Initialize(ctx, init)
+	if err != nil {
 		c.Close()
-		return nil, fmt.Errorf("initialize Atlas %s: %w", version.Version, err)
+		return nil, fmt.Errorf("initialize Atlas: %w", err)
 	}
+	// A CLI update can replace the executable while this router is still running.
+	cliVersion, _, _ := strings.Cut(initialized.ServerInfo.Version, " ")
 	list, err := c.ListTools(ctx, mcpgo.ListToolsRequest{})
 	if err != nil {
 		c.Close()
@@ -161,9 +166,15 @@ func (r *router) acquire(ctx context.Context, root string) (*worker, error) {
 	})
 	if len(tools) == 0 {
 		c.Close()
-		return nil, fmt.Errorf("Atlas %s has no read-only tools", version.Version)
+		return nil, fmt.Errorf("Atlas %s has no read-only tools", cliVersion)
 	}
-	w := &worker{manifest: manifest, client: c, tools: tools, used: time.Now()}
+	w := &worker{
+		manifest:   manifest,
+		cliVersion: cliVersion,
+		client:     c,
+		tools:      tools,
+		used:       time.Now(),
+	}
 	r.children[root] = w
 	return w, nil
 }
