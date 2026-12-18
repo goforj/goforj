@@ -179,6 +179,9 @@ func Plan(ctx Context, req PlanRequest) (PlanResult, bool) {
 		Commands:    mergeWorkflowCommands(workflowIDs, scope),
 		Warnings:    mergeWorkflowWarnings(workflowIDs),
 	}
+	if hasTaskWord(strings.ToLower(req.Task), "orm") {
+		result.Warnings = appendUniqueStrings(result.Warnings, skills.QueryLayout)
+	}
 	if slices.Contains(workflowIDs, "goforj-catalog-search") && !scope.searchConfirmed {
 		result.Warnings = append([]string{searchCapabilityWarning}, result.Warnings...)
 	}
@@ -407,7 +410,10 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 	case "goforj-debug-runtime":
 		steps = append(steps, ValidationStep{Command: "Atlas read-log-entries and last-error", Purpose: "inspect recent runtime failures before guessing", Required: true})
 	}
-	warnings := []string{}
+	warnings := []string{skills.GoReadabilityReview}
+	if slices.Contains(workflowIDs, "goforj-add-data-resource") || hasTaskWord(strings.ToLower(req.Task), "orm") {
+		warnings = append(warnings, skills.QueryLayout)
+	}
 	if slices.Contains(workflowIDs, "goforj-add-data-resource") || slices.Contains(workflowIDs, "goforj-add-migration") {
 		warnings = append(warnings, skills.DatabaseSelection)
 	}
@@ -675,6 +681,8 @@ func workflowWarnings(workflowID string) []string {
 		return append([]string(nil), definition.warnings...)
 	}
 	switch workflowID {
+	case "goforj-validate-change":
+		return []string{skills.GoReadabilityReview}
 	case "goforj-catalog-search":
 		return []string{"Read goforj-catalog-search before choosing lexical search; preserve the database as durable truth.", "Declare App-owned schemas, provision explicitly before initialization, and reuse generated named accessors; do not invent make:search.", "Wait for mutation visibility and inspect terminal outcomes; highlights remain untrusted text."}
 	case "goforj-feature-rollouts":
@@ -692,6 +700,7 @@ func workflowWarnings(workflowID string) []string {
 	case "goforj-add-data-resource":
 		return []string{
 			skills.DatabaseSelection,
+			skills.QueryLayout,
 			"Use the schema DSL for supported operations. Reserve s.SQL for unsupported changes. Scope migration previews and writes to the intended development database.",
 			"Generate persisted models and typed queries with make:model. If the table does not exist, create and apply its migration first.",
 			"Use domain-native table names. Do not add a project-name prefix unless an existing schema or explicit requirement requires it.",

@@ -211,3 +211,29 @@ func TestDatabaseGuidance(t *testing.T) {
 		t.Error("scope temporary SQLite databases to the generated HTTP test helper")
 	}
 }
+
+// TestQueryLayout keeps the example and review instructions available in skills-only installs.
+func TestQueryLayout(t *testing.T) {
+	for _, name := range []string{"goforj-go-package-design", "goforj-add-data-resource", "goforj-database-and-data-access"} {
+		skill, ok := ByName(name)
+		if !ok || !strings.Contains(skill.Content, QueryLayout) {
+			t.Errorf("%s missing query layout", name)
+		}
+	}
+	for _, name := range []string{"goforj-validate-change", "goforj-testing-and-validation"} {
+		skill, ok := ByName(name)
+		if !ok || !strings.Contains(skill.Content, GoReadabilityReview) {
+			t.Errorf("%s missing readability review", name)
+		}
+	}
+	guide, _ := ByName("goforj-orm")
+	for _, example := range []string{
+		"Query[Delivery]().\n    Filter(\n        Deliveries().Sent.Eq(0),\n        Deliveries().RetryAt.Lte(now),\n    ).\n    Limit(100).\n    All(ctx)",
+		"ticket, err := s.db.Query[Ticket]().ByID(ctx, id)",
+		"Query[Post]().\n        Titled(title).\n        Sort(Posts().ID.Desc()).\n        All(ctx)",
+	} {
+		if !strings.Contains(guide.Content, example) {
+			t.Errorf("missing ORM example:\n%s", example)
+		}
+	}
+}

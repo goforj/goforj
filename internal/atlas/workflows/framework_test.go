@@ -227,3 +227,20 @@ func TestDatabasePlanPreservesConfiguration(t *testing.T) {
 		}
 	}
 }
+
+// TestQueryLayoutPlanning covers agents that request only a plan or a validation checklist.
+func TestQueryLayoutPlanning(t *testing.T) {
+	for _, task := range []string{"update a repository method", "review an ORM query"} {
+		req := PlanRequest{App: "marketplace", Task: task}
+		plan, ok := Plan(fixtureContext(), req)
+		if !ok || !slices.Contains(plan.Warnings, skills.QueryLayout) {
+			t.Errorf("%s missing query layout in workflow plan", task)
+		}
+		result := ValidationPlan(fixtureContext(), req)
+		for _, want := range []string{skills.GoReadabilityReview, skills.QueryLayout} {
+			if !slices.Contains(result.Warnings, want) {
+				t.Errorf("%s missing validation guidance: %s", task, want)
+			}
+		}
+	}
+}

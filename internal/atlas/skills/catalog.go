@@ -186,6 +186,12 @@ For typed commands, keep the public name and inputs in 'Define(cmd *command.Comm
 Inspect existing source before running a maker. When help describes '--dry-run' as a removal preview, use it only with '--remove'. After changing a named queue in '.env', run 'forj generate' to refresh the accessors and environment contracts.
 `
 
+// QueryLayout keeps the same query convention in Project instructions, skills and workflow plans.
+const QueryLayout = "For multi-stage ORM queries, put each stage on its own line with the dot at the end of the preceding line. In a Filter with multiple predicates, put each predicate on its own line with a trailing comma. Keep short calls such as db.Query[Ticket]().ByID(ctx, id) on one line."
+
+// GoReadabilityReview covers layout decisions that gofmt leaves to the author.
+const GoReadabilityReview = "Before finishing, review changed Go files for dense method chains, compound predicates and long composite literals. Group related inputs and split distinct steps across lines. Run gofmt after editing. It preserves long single-line expressions."
+
 // GoDocComments keeps skills-only installations aligned with the Project instructions.
 const GoDocComments = "Before finishing, check every new or changed Go declaration. Document each package, type, constant, package-level variable, function and method, including unexported ones. Start each doc comment with the declared name and write a complete sentence. Start package comments with `Package <name>`. Explain the purpose, constraints or decisions that callers and maintainers need. Avoid narrating ordinary control flow. Replace scaffold comments when behavior changes. Describe a concrete rule, such as `// List limits results to departments the caller can access.` Avoid comments that only repeat the method name."
 
@@ -193,6 +199,8 @@ const goPackageDesign = `
 # GoForj Go Package Design
 
 Before writing or reviewing Go, read the relevant sections of Google Go Style under .goforj/go-style/ from the Project root. Start with guide.md, use decisions.md for specific questions such as indentation confusion, and consult best-practices.md for examples.
+
+` + QueryLayout + `
 
 ` + GoDocComments + `
 
@@ -348,6 +356,8 @@ const databaseDataAccess = `
 
 ` + NativeModels + `
 
+` + QueryLayout + `
+
 Agents should inspect schema through Atlas read-only tools when available. Do not guess table names when the project can report them.
 
 Use connections.Connection(name) for a named session. Resolve it before opening a transaction.
@@ -459,6 +469,8 @@ Resolve data required for the initial page contract before rendering that page. 
 
 const testingValidation = `
 # GoForj Testing And Validation
+
+` + GoReadabilityReview + `
 
 ` + DatabaseSelection + `
 
@@ -639,6 +651,8 @@ For a new table, read goforj-migrations and run 'forj make:migration create_post
 
 ` + NativeModels + `
 
+` + QueryLayout + `
+
 Register posts.NewService in inject_services_app.go. Read goforj-app-registration for the command and controller constructors.
 
 Read the configured managers under 'internal/resources/'. Pass the caller context to operations such as 'disk.Put(ctx, path, body)' and 'profiles.GetString(ctx, key)'.
@@ -714,6 +728,8 @@ const validateChange = `
 # GoForj Validate Change
 
 Use this skill before marking GoForj work complete.
+
+` + GoReadabilityReview + `
 
 If Atlas MCP is available, ask for 'validation-plan' with the task and selected App. Verify by running the smallest checks that prove the change:
 
