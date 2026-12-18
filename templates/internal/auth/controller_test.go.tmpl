@@ -30,6 +30,7 @@ func TestAuthInputErrors(t *testing.T) {
 		{"login", c.Login, `{"login":" ","password":"secret"}`, "login and password are required"},
 		{"malformed", c.Login, `{"login":`, "invalid payload"},
 		{"wrong type", c.Login, `{"login":"user","password":42}`, "invalid payload"},
+		{"null optional field", c.Login, `{"login":"user","password":"secret","remember":null}`, "invalid payload"},
 		{"extra document", c.Login, `{"login":"user","password":"secret"} {}`, "invalid payload"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

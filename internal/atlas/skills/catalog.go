@@ -559,7 +559,11 @@ Bind the request in the handler before calling the service.
         return err
     }
 
-Set server-owned values after binding. Use JSON tags for the client's field names. The decoder ignores unknown keys. For PATCH, preserve the distinction between omitted fields, null and zero values when the API requires it. ` + HTTPValidationReview + `
+Set server-owned values after binding. Use JSON tags for the client's field names. MaxLen counts Unicode code points. Keep a separate byte check when the API limits bytes.
+
+The input decoder ignores unknown keys and rejects explicit null for selected fields. For PATCH, use optional pointer fields to distinguish omission from zero or false. If null clears a value, use a decoder that preserves all three states. Test each case.
+
+` + HTTPValidationReview + `
 
 Run the selected App's build after changing its HTTP contract. Check the operation in its generated OpenAPI document at 'build/openapi.json' for the default App or 'build/<app>/openapi.json' for a named App. The App embeds that document in its executable.
 
