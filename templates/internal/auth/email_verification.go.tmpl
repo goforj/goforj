@@ -35,15 +35,18 @@ func (s *Service) verificationsSave(ctx context.Context, token *EmailVerificatio
 		token.CreatedAt = now
 	}
 	token.UpdatedAt = now
-	return s.saveEmailVerificationToken(ctx, token)
+	return s.db.Query[EmailVerificationToken]().Save(ctx, token)
 }
 
 // verificationsActiveByTokenHash loads an unused, unexpired email verification grant by token hash.
 func (s *Service) verificationsActiveByTokenHash(ctx context.Context, tokenHash string, now time.Time) (*EmailVerificationToken, error) {
 	conn := s.db.Query[EmailVerificationToken]()
 	token, err := conn.
-		Filter(EmailVerificationToken{}.Columns().TokenHash.Eq(tokenHash).And(EmailVerificationToken{}.Columns().UsedAt.IsNull()).And(EmailVerificationToken{}.Columns().ExpiresAt.Gt(now.UTC()))).
-		Limit(1).
+		Filter(
+			EmailVerificationTokens().TokenHash.Eq(tokenHash),
+			EmailVerificationTokens().UsedAt.IsNull(),
+			EmailVerificationTokens().ExpiresAt.Gt(now.UTC()),
+		).
 		First(ctx)
 	if err != nil {
 		return nil, err
@@ -55,8 +58,11 @@ func (s *Service) verificationsActiveByTokenHash(ctx context.Context, tokenHash 
 func (s *Service) verificationsRevokeActiveForUser(ctx context.Context, userID int64, usedAt time.Time) error {
 	conn := s.db.Query[EmailVerificationToken]()
 	_, err := conn.
-		Filter(EmailVerificationToken{}.Columns().UserID.Eq(userID).And(EmailVerificationToken{}.Columns().UsedAt.IsNull())).
-		Update(ctx, orm.Changes(EmailVerificationToken{}.Columns().UsedAt.Set(usedAt.UTC()), EmailVerificationToken{}.Columns().UpdatedAt.Set(usedAt.UTC())))
+		Filter(
+			EmailVerificationTokens().UserID.Eq(userID),
+			EmailVerificationTokens().UsedAt.IsNull(),
+		).
+		Update(ctx, orm.Changes(EmailVerificationTokens().UsedAt.Set(usedAt.UTC()), EmailVerificationTokens().UpdatedAt.Set(usedAt.UTC())))
 	return err
 }
 
@@ -64,8 +70,11 @@ func (s *Service) verificationsRevokeActiveForUser(ctx context.Context, userID i
 func (s *Service) verificationsMarkUsed(ctx context.Context, id int64, usedAt time.Time) error {
 	conn := s.db.Query[EmailVerificationToken]()
 	_, err := conn.
-		Filter(EmailVerificationToken{}.Columns().ID.Eq(id).And(EmailVerificationToken{}.Columns().UsedAt.IsNull())).
-		Update(ctx, orm.Changes(EmailVerificationToken{}.Columns().UsedAt.Set(usedAt.UTC()), EmailVerificationToken{}.Columns().UpdatedAt.Set(usedAt.UTC())))
+		Filter(
+			EmailVerificationTokens().ID.Eq(id),
+			EmailVerificationTokens().UsedAt.IsNull(),
+		).
+		Update(ctx, orm.Changes(EmailVerificationTokens().UsedAt.Set(usedAt.UTC()), EmailVerificationTokens().UpdatedAt.Set(usedAt.UTC())))
 	return err
 }
 
@@ -73,20 +82,10 @@ func (s *Service) verificationsMarkUsed(ctx context.Context, id int64, usedAt ti
 func (s *Service) verificationsCleanupExpired(ctx context.Context, now time.Time) (int64, error) {
 	conn := s.db.Query[EmailVerificationToken]()
 	removed, err := conn.
-		Filter(EmailVerificationToken{}.Columns().ExpiresAt.Lte(now.UTC()).Or(EmailVerificationToken{}.Columns().UsedAt.IsNotNull())).
+		Filter(EmailVerificationTokens().ExpiresAt.Lte(now.UTC()).Or(EmailVerificationTokens().UsedAt.IsNotNull())).
 		Delete(ctx)
 	if err != nil {
 		return 0, err
 	}
 	return removed, nil
-}
-
-// saveEmailVerificationToken persists every mutable field, including zero values.
-func (s *Service) saveEmailVerificationToken(ctx context.Context, row *EmailVerificationToken) error {
-	q := s.db.Query[EmailVerificationToken]()
-	if row.ID == 0 {
-		return q.Insert(ctx, row)
-	}
-	_, err := q.WhereID(row.ID).Select(EmailVerificationToken{}.Columns().UserID, EmailVerificationToken{}.Columns().TokenHash, EmailVerificationToken{}.Columns().ExpiresAt, EmailVerificationToken{}.Columns().UsedAt, EmailVerificationToken{}.Columns().UserAgent, EmailVerificationToken{}.Columns().IPAddress, EmailVerificationToken{}.Columns().CreatedAt, EmailVerificationToken{}.Columns().UpdatedAt).Update(ctx, *row)
-	return err
 }

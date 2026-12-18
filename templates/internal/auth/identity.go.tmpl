@@ -59,8 +59,10 @@ type OAuthCallback struct {
 func (s *Service) identitiesByProviderSubject(ctx context.Context, provider, subject string) (*AuthIdentity, error) {
 	conn := s.db.Query[AuthIdentity]()
 	identity, err := conn.
-		Filter(AuthIdentity{}.Columns().Provider.Eq(str.Of(provider).ToLower().TrimSpace().String()).And(AuthIdentity{}.Columns().ProviderSubject.Eq(strings.TrimSpace(subject)))).
-		Limit(1).
+		Filter(
+			AuthIdentities().Provider.Eq(str.Of(provider).ToLower().TrimSpace().String()),
+			AuthIdentities().ProviderSubject.Eq(strings.TrimSpace(subject)),
+		).
 		First(ctx)
 	if err != nil {
 		return nil, err
@@ -72,7 +74,7 @@ func (s *Service) identitiesByProviderSubject(ctx context.Context, provider, sub
 func (s *Service) identitiesByUserID(ctx context.Context, userID int64) ([]AuthIdentity, error) {
 	conn := s.db.Query[AuthIdentity]()
 	identities, err := conn.
-		Filter(AuthIdentity{}.Columns().UserID.Eq(userID)).
+		Filter(AuthIdentities().UserID.Eq(userID)).
 		OrderBy("provider").OrderBy("created_at").
 		All(ctx)
 	if err != nil {
@@ -84,7 +86,7 @@ func (s *Service) identitiesByUserID(ctx context.Context, userID int64) ([]AuthI
 // identitiesCountByUserID returns how many identities are linked to one user.
 func (s *Service) identitiesCountByUserID(ctx context.Context, userID int64) (int64, error) {
 	conn := s.db.Query[AuthIdentity]()
-	return conn.Filter(AuthIdentity{}.Columns().UserID.Eq(userID)).Count(ctx)
+	return conn.Filter(AuthIdentities().UserID.Eq(userID)).Count(ctx)
 }
 
 // identitiesSave inserts or updates an auth identity row.
@@ -100,22 +102,12 @@ func (s *Service) identitiesSave(ctx context.Context, identity *AuthIdentity) er
 		identity.CreatedAt = now
 	}
 	identity.UpdatedAt = now
-	return s.saveAuthIdentity(ctx, identity)
+	return s.db.Query[AuthIdentity]().Save(ctx, identity)
 }
 
 // identitiesDelete removes one linked identity row.
 func (s *Service) identitiesDelete(ctx context.Context, id int64) error {
 	conn := s.db.Query[AuthIdentity]()
 	_, err := conn.WhereID(id).Delete(ctx)
-	return err
-}
-
-// saveAuthIdentity persists every mutable field, including zero values.
-func (s *Service) saveAuthIdentity(ctx context.Context, row *AuthIdentity) error {
-	q := s.db.Query[AuthIdentity]()
-	if row.ID == 0 {
-		return q.Insert(ctx, row)
-	}
-	_, err := q.WhereID(row.ID).Select(AuthIdentity{}.Columns().UserID, AuthIdentity{}.Columns().Provider, AuthIdentity{}.Columns().ProviderSubject, AuthIdentity{}.Columns().ProviderEmail, AuthIdentity{}.Columns().ProviderEmailVerified, AuthIdentity{}.Columns().ProviderUsername, AuthIdentity{}.Columns().ProviderDisplayName, AuthIdentity{}.Columns().ProviderAvatarURL, AuthIdentity{}.Columns().LastLoginAt, AuthIdentity{}.Columns().CreatedAt, AuthIdentity{}.Columns().UpdatedAt).Update(ctx, *row)
 	return err
 }

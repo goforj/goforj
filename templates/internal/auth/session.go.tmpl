@@ -2,8 +2,6 @@ package auth
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"strings"
 	"time"
 
@@ -61,7 +59,7 @@ func (s *Service) sessionsByID(ctx context.Context, id string) (*AuthSession, er
 // sessionsByIDFresh loads a session by its stable session identifier directly from the database.
 func (s *Service) sessionsByIDFresh(ctx context.Context, id string) (*AuthSession, error) {
 	conn := s.db.Query[AuthSession]()
-	session, err := conn.Filter(AuthSession{}.Columns().ID.Eq(id)).Limit(1).First(ctx)
+	session, err := conn.ByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +71,11 @@ func (s *Service) sessionsByIDFresh(ctx context.Context, id string) (*AuthSessio
 func (s *Service) sessionsActiveByUserID(ctx context.Context, userID int64, now time.Time) ([]AuthSession, error) {
 	conn := s.db.Query[AuthSession]()
 	sessions, err := conn.
-		Filter(AuthSession{}.Columns().UserID.Eq(userID).And(AuthSession{}.Columns().RevokedAt.IsNull()).And(AuthSession{}.Columns().ExpiresAt.Gt(now.UTC()))).
+		Filter(
+			AuthSessions().UserID.Eq(userID),
+			AuthSessions().RevokedAt.IsNull(),
+			AuthSessions().ExpiresAt.Gt(now.UTC()),
+		).
 		OrderByDesc("created_at").
 		All(ctx)
 	if err != nil {
@@ -82,14 +84,22 @@ func (s *Service) sessionsActiveByUserID(ctx context.Context, userID int64, now 
 	return sessions, nil
 }
 
-// sessionsSave inserts or updates a session row.
-func (s *Service) sessionsSave(ctx context.Context, session *AuthSession) error {
+// sessionsCreate inserts a newly issued session with its application-assigned key.
+func (s *Service) sessionsCreate(ctx context.Context, session *AuthSession) error {
 	now := time.Now().UTC()
-	if session.CreatedAt.IsZero() {
-		session.CreatedAt = now
-	}
+	session.CreatedAt = now
 	session.UpdatedAt = now
-	if err := s.saveAuthSession(ctx, session); err != nil {
+	if err := s.db.Query[AuthSession]().Insert(ctx, session); err != nil {
+		return err
+	}
+	s.sessionsCacheSession(ctx, session)
+	return nil
+}
+
+// sessionsSave updates an existing session without recreating a removed row.
+func (s *Service) sessionsSave(ctx context.Context, session *AuthSession) error {
+	session.UpdatedAt = time.Now().UTC()
+	if err := s.db.Query[AuthSession]().Save(ctx, session); err != nil {
 		return err
 	}
 	s.sessionsCacheSession(ctx, session)
@@ -111,8 +121,8 @@ func (s *Service) sessionsPersistLastSeen(ctx context.Context, sessionID string,
 	conn := s.db.Query[AuthSession]()
 	seenAt = seenAt.UTC()
 	_, err := conn.
-		Filter(AuthSession{}.Columns().ID.Eq(strings.TrimSpace(sessionID))).
-		Update(ctx, orm.Changes(AuthSession{}.Columns().LastSeenAt.Set(seenAt), AuthSession{}.Columns().UpdatedAt.Set(seenAt)))
+		WhereID(strings.TrimSpace(sessionID)).
+		Update(ctx, orm.Changes(AuthSessions().LastSeenAt.Set(seenAt), AuthSessions().UpdatedAt.Set(seenAt)))
 	return err
 }
 
@@ -120,8 +130,11 @@ func (s *Service) sessionsPersistLastSeen(ctx context.Context, sessionID string,
 func (s *Service) sessionsRevoke(ctx context.Context, id string, revokedAt time.Time) error {
 	conn := s.db.Query[AuthSession]()
 	if _, err := conn.
-		Filter(AuthSession{}.Columns().ID.Eq(id).And(AuthSession{}.Columns().RevokedAt.IsNull())).
-		Update(ctx, orm.Changes(AuthSession{}.Columns().RevokedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().UpdatedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().LastSeenAt.Set(revokedAt.UTC()))); err != nil {
+		Filter(
+			AuthSessions().ID.Eq(id),
+			AuthSessions().RevokedAt.IsNull(),
+		).
+		Update(ctx, orm.Changes(AuthSessions().RevokedAt.Set(revokedAt.UTC()), AuthSessions().UpdatedAt.Set(revokedAt.UTC()), AuthSessions().LastSeenAt.Set(revokedAt.UTC()))); err != nil {
 		return err
 	}
 	s.sessionsInvalidateSession(ctx, id)
@@ -136,8 +149,11 @@ func (s *Service) sessionsRevokeAllForUser(ctx context.Context, userID int64, re
 		return err
 	}
 	if _, err := conn.
-		Filter(AuthSession{}.Columns().UserID.Eq(userID).And(AuthSession{}.Columns().RevokedAt.IsNull())).
-		Update(ctx, orm.Changes(AuthSession{}.Columns().RevokedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().UpdatedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().LastSeenAt.Set(revokedAt.UTC()))); err != nil {
+		Filter(
+			AuthSessions().UserID.Eq(userID),
+			AuthSessions().RevokedAt.IsNull(),
+		).
+		Update(ctx, orm.Changes(AuthSessions().RevokedAt.Set(revokedAt.UTC()), AuthSessions().UpdatedAt.Set(revokedAt.UTC()), AuthSessions().LastSeenAt.Set(revokedAt.UTC()))); err != nil {
 		return err
 	}
 	s.sessionsInvalidateSessions(ctx, activeSessions)
@@ -152,8 +168,12 @@ func (s *Service) sessionsRevokeAllForUserExcept(ctx context.Context, userID int
 		return err
 	}
 	if _, err := conn.
-		Filter(AuthSession{}.Columns().UserID.Eq(userID).And(AuthSession{}.Columns().ID.Ne(keepID)).And(AuthSession{}.Columns().RevokedAt.IsNull())).
-		Update(ctx, orm.Changes(AuthSession{}.Columns().RevokedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().UpdatedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().LastSeenAt.Set(revokedAt.UTC()))); err != nil {
+		Filter(
+			AuthSessions().UserID.Eq(userID),
+			AuthSessions().ID.Ne(keepID),
+			AuthSessions().RevokedAt.IsNull(),
+		).
+		Update(ctx, orm.Changes(AuthSessions().RevokedAt.Set(revokedAt.UTC()), AuthSessions().UpdatedAt.Set(revokedAt.UTC()), AuthSessions().LastSeenAt.Set(revokedAt.UTC()))); err != nil {
 		return err
 	}
 	filtered := make([]AuthSession, 0, len(activeSessions))
@@ -171,12 +191,12 @@ func (s *Service) sessionsRevokeAllForUserExcept(ctx context.Context, userID int
 func (s *Service) sessionsCleanupExpired(ctx context.Context, now time.Time) (int64, error) {
 	conn := s.db.Query[AuthSession]()
 	expiredSessions, err := conn.
-		Filter(AuthSession{}.Columns().ExpiresAt.Lte(now.UTC())).
+		Filter(AuthSessions().ExpiresAt.Lte(now.UTC())).
 		All(ctx)
 	if err != nil {
 		return 0, err
 	}
-	removed, err := conn.Filter(AuthSession{}.Columns().ExpiresAt.Lte(now.UTC())).Delete(ctx)
+	removed, err := conn.Filter(AuthSessions().ExpiresAt.Lte(now.UTC())).Delete(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -251,16 +271,4 @@ func (s *Service) sessionsInvalidateSessions(ctx context.Context, sessions []Aut
 		return
 	}
 	_ = s.cache.DeleteMany(ctx, keys...)
-}
-
-// saveAuthSession persists every mutable field, including zero values.
-func (s *Service) saveAuthSession(ctx context.Context, row *AuthSession) error {
-	q := s.db.Query[AuthSession]()
-	if _, err := q.ByID(ctx, row.ID); errors.Is(err, sql.ErrNoRows) {
-		return q.Insert(ctx, row)
-	} else if err != nil {
-		return err
-	}
-	_, err := q.WhereID(row.ID).Select(AuthSession{}.Columns().UserID, AuthSession{}.Columns().RefreshTokenHash, AuthSession{}.Columns().RefreshRotatedAt, AuthSession{}.Columns().ExpiresAt, AuthSession{}.Columns().RevokedAt, AuthSession{}.Columns().LastSeenAt, AuthSession{}.Columns().UserAgent, AuthSession{}.Columns().IPAddress, AuthSession{}.Columns().CreatedAt, AuthSession{}.Columns().UpdatedAt).Update(ctx, *row)
-	return err
 }

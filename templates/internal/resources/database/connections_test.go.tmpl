@@ -224,6 +224,62 @@ func TestNativePools(t *testing.T) {
 	}
 }
 
+// TestMemoryPoolLifetime keeps a private SQLite schema alive across statements.
+func TestMemoryPoolLifetime(t *testing.T) {
+	for _, dsn := range []string{":memory:", ":memory:?_pragma=foreign_keys(1)", "file::memory:", "file:example?mode=memory"} {
+		t.Run(dsn, func(t *testing.T) {
+			c := NewConnections({{- if .Components.Metrics }}nil, {{- end }}nil)
+			defer c.Close(context.Background())
+			cfg := connectionConfig{driver: "sqlite", dsn: dsn, maxOpen: 4, lifetime: time.Nanosecond}
+			if _, err := c.openConfiguredConnection("default", cfg); err != nil {
+				t.Fatal(err)
+			}
+			pool := c.pools["default"]
+			if got := pool.Stats().MaxOpenConnections; got != 1 {
+				t.Fatalf("private memory pool allows %d connections", got)
+			}
+			if _, err := pool.Exec("CREATE TABLE records (id INTEGER PRIMARY KEY)"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec("INSERT INTO records VALUES (1)"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	for _, dsn := range []string{"app.db", "file:app.db?mode=rwc", "file:app?mode=memory&cache=shared"} {
+		cfg := connectionConfig{dsn: dsn, maxOpen: 4, lifetime: time.Minute}
+		cfg.keepSQLiteMemory()
+		want := time.Minute
+		if dsn == "file:app?mode=memory&cache=shared" {
+			want = 0
+		}
+		if cfg.maxOpen != 4 || cfg.lifetime != want {
+			t.Fatalf("%s: unexpected pool settings %d, %s", dsn, cfg.maxOpen, cfg.lifetime)
+		}
+	}
+}
+
+// TestClosedConnections rejects cached and previously unseen names after shutdown.
+func TestClosedConnections(t *testing.T) {
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_DSN", ":memory:")
+	c := NewConnections({{- if .Components.Metrics }}nil, {{- end }}nil)
+	if _, _, err := c.DefaultSQL(); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Close(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"default", "other"} {
+		if _, err := c.Connection(name); err == nil {
+			t.Fatalf("returned closed connection %s", name)
+		}
+		if _, _, err := c.SQL(name); err == nil {
+			t.Fatalf("returned closed pool %s", name)
+		}
+	}
+}
+
 // TestSQLiteFailures verifies invalid isolation roots and foreign key settings fail.
 func TestSQLiteFailures(t *testing.T) {
 	if _, err := NewIsolatedSQLiteConnections("relative", "app").Default(); err == nil {

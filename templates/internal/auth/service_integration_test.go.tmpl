@@ -3536,7 +3536,7 @@ func TestCleanupExpiredSessionsRemovesExpiredRowsIntegration(t *testing.T) {
 		RefreshTokenHash: "expired-hash",
 		ExpiresAt:        time.Now().UTC().Add(-time.Hour),
 	}
-	if err := h.sessionsSave(context.Background(), expiredSession); err != nil {
+	if err := h.sessionsCreate(context.Background(), expiredSession); err != nil {
 		t.Fatalf("save expired session: %v", err)
 	}
 
@@ -3546,7 +3546,7 @@ func TestCleanupExpiredSessionsRemovesExpiredRowsIntegration(t *testing.T) {
 		RefreshTokenHash: "active-hash",
 		ExpiresAt:        time.Now().UTC().Add(time.Hour),
 	}
-	if err := h.sessionsSave(context.Background(), activeSession); err != nil {
+	if err := h.sessionsCreate(context.Background(), activeSession); err != nil {
 		t.Fatalf("save active session: %v", err)
 	}
 	if _, err := h.sessionsByID(context.Background(), expiredSession.ID); err != nil {
@@ -3754,6 +3754,35 @@ func TestUserPersistenceActiveCachesSecurityStateAndSaveRefreshesItIntegration(t
 	}
 	if freshActive {
 		t.Fatalf("fresh active = %v, want false", freshActive)
+	}
+}
+
+// TestNativeSaveExistingRowsIntegration checks zero values and stale writes against persisted rows.
+func TestNativeSaveExistingRowsIntegration(t *testing.T) {
+	h := newAuthIntegrationHarness(t)
+	ctx := t.Context()
+	user := h.createUser(t, authIntegrationUserInput{
+		Username: "alice", Email: "alice@example.com", Password: "Secret-pass", Active: true,
+	})
+	user.Active = false
+	if err := h.usersSave(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := h.db.Query[User]().ByID(ctx, user.ID)
+	if err != nil || stored.Active {
+		t.Fatalf("persist inactive user: active=%v, err=%v", stored.Active, err)
+	}
+	missing := *user
+	missing.ID = -1
+	if err := h.usersSave(ctx, &missing); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("save missing user: %v", err)
+	}
+	session := &AuthSession{ID: "removed", UserID: user.ID, RefreshTokenHash: "sample", ExpiresAt: time.Now().UTC().Add(time.Hour)}
+	if err := h.sessionsSave(ctx, session); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("update missing session: %v", err)
+	}
+	if _, err := h.db.Query[AuthSession]().ByID(ctx, session.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("unexpected session after stale update: %v", err)
 	}
 }
 

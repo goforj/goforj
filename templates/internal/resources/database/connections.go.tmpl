@@ -35,7 +35,7 @@ type Connections struct {
 	inspectManager *inspects.Manager
 	isolatedRoot string
 	isolatedDefault string
-	isolatedClosed bool
+	closed bool
 }
 
 // NewConnections creates a new lazy connection registry.
@@ -84,12 +84,10 @@ func (c *Connections) Connection(name string) (orm.DB, error) {
 	return c.get(name)
 }
 
-// Close closes any opened sql.DB handles managed by the registry.
+// Close stops further lookups before closing the pools owned by the registry.
 func (c *Connections) Close(ctx context.Context) error {
 	c.mu.Lock()
-	if c.isolatedDefault != "" {
-		c.isolatedClosed = true
-	}
+	c.closed = true
 	opened := make(map[string]*sql.DB, len(c.pools))
 	for name, db := range c.pools {
 		opened[name] = db
@@ -117,8 +115,8 @@ func (c *Connections) Close(ctx context.Context) error {
 func (c *Connections) get(name string) (orm.DB, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.isolatedClosed {
-		return orm.DB{}, errors.New("isolated SQLite connections are closed")
+	if c.closed {
+		return orm.DB{}, errors.New("database connections are closed")
 	}
 	if db, ok := c.opened[name]; ok {
 		return db, nil
@@ -248,11 +246,35 @@ type connectionConfig struct {
 	maxIdle, maxOpen        int
 }
 
+// keepSQLiteMemory prevents pool rotation from discarding an in-memory schema.
+// Private databases also require every statement to use the same connection.
+func (cfg *connectionConfig) keepSQLiteMemory() {
+	name, query, _ := strings.Cut(cfg.dsn, "?")
+	if name == ":memory:" {
+		cfg.maxOpen, cfg.lifetime = 1, 0
+		return
+	}
+	if !strings.HasPrefix(name, "file:") {
+		return
+	}
+	params, _ := url.ParseQuery(query)
+	if name != "file::memory:" && params.Get("mode") != "memory" {
+		return
+	}
+	cfg.lifetime = 0
+	if params.Get("cache") != "shared" {
+		cfg.maxOpen = 1
+	}
+}
+
 // openConfiguredConnection opens a native pool and applies shared lifecycle settings.
 func (c *Connections) openConfiguredConnection(name string, cfg connectionConfig) (orm.DB, error) {
 	sqlDB, dialect, err := openSQL(cfg.driver, cfg.dsn)
 	if err != nil {
 		return orm.DB{}, err
+	}
+	if dialect == "sqlite" {
+		cfg.keepSQLiteMemory()
 	}
 	if cfg.maxIdle > 0 {
 		sqlDB.SetMaxIdleConns(cfg.maxIdle)

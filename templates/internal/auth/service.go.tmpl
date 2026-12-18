@@ -1691,7 +1691,7 @@ func (s *Service) issueSession(ctx context.Context, user *User, remember bool, u
 		UserAgent:        strings.TrimSpace(userAgent),
 		IPAddress:        normalizeIPAddress(ipAddress),
 	}
-	if err := s.sessionsSave(ctx, session); err != nil {
+	if err := s.sessionsCreate(ctx, session); err != nil {
 		return SessionTokens{}, err
 	}
 	return s.buildTokenPairForSession(user, session, refreshSecret)

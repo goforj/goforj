@@ -30,8 +30,11 @@ func (*LoginAttempt) TableName() string {
 func (s *Service) attemptsByScopeIdentifierIP(ctx context.Context, scope, identifier, ipAddress string) (*LoginAttempt, error) {
 	conn := s.db.Query[LoginAttempt]()
 	attempt, err := conn.
-		Filter(LoginAttempt{}.Columns().Scope.Eq(scope).And(LoginAttempt{}.Columns().Identifier.Eq(identifier)).And(LoginAttempt{}.Columns().IPAddress.Eq(ipAddress))).
-		Limit(1).
+		Filter(
+			LoginAttempts().Scope.Eq(scope),
+			LoginAttempts().Identifier.Eq(identifier),
+			LoginAttempts().IPAddress.Eq(ipAddress),
+		).
 		First(ctx)
 	if err != nil {
 		return nil, err
@@ -46,13 +49,17 @@ func (s *Service) attemptsSave(ctx context.Context, attempt *LoginAttempt) error
 		attempt.CreatedAt = now
 	}
 	attempt.UpdatedAt = now
-	return s.saveLoginAttempt(ctx, attempt)
+	return s.db.Query[LoginAttempt]().Save(ctx, attempt)
 }
 
 // attemptsDeleteByScopeIdentifierIP removes one login attempt tracker row.
 func (s *Service) attemptsDeleteByScopeIdentifierIP(ctx context.Context, scope, identifier, ipAddress string) error {
 	conn := s.db.Query[LoginAttempt]()
-	_, err := conn.Filter(LoginAttempt{}.Columns().Scope.Eq(scope).And(LoginAttempt{}.Columns().Identifier.Eq(identifier)).And(LoginAttempt{}.Columns().IPAddress.Eq(ipAddress))).Delete(ctx)
+	_, err := conn.Filter(
+		LoginAttempts().Scope.Eq(scope),
+		LoginAttempts().Identifier.Eq(identifier),
+		LoginAttempts().IPAddress.Eq(ipAddress),
+	).Delete(ctx)
 	return err
 }
 
@@ -60,20 +67,13 @@ func (s *Service) attemptsDeleteByScopeIdentifierIP(ctx context.Context, scope, 
 func (s *Service) attemptsCleanupExpired(ctx context.Context, now time.Time) (int64, error) {
 	conn := s.db.Query[LoginAttempt]()
 	removed, err := conn.
-		Filter(LoginAttempt{}.Columns().BlockedUntil.IsNotNull().And(LoginAttempt{}.Columns().BlockedUntil.Lte(now.UTC()))).
+		Filter(
+			LoginAttempts().BlockedUntil.IsNotNull(),
+			LoginAttempts().BlockedUntil.Lte(now.UTC()),
+		).
 		Delete(ctx)
 	if err != nil {
 		return 0, err
 	}
 	return removed, nil
-}
-
-// saveLoginAttempt persists every mutable field, including zero values.
-func (s *Service) saveLoginAttempt(ctx context.Context, row *LoginAttempt) error {
-	q := s.db.Query[LoginAttempt]()
-	if row.ID == 0 {
-		return q.Insert(ctx, row)
-	}
-	_, err := q.WhereID(row.ID).Select(LoginAttempt{}.Columns().Scope, LoginAttempt{}.Columns().Identifier, LoginAttempt{}.Columns().IPAddress, LoginAttempt{}.Columns().FailedAttempts, LoginAttempt{}.Columns().FirstFailedAt, LoginAttempt{}.Columns().LastFailedAt, LoginAttempt{}.Columns().BlockedUntil, LoginAttempt{}.Columns().CreatedAt, LoginAttempt{}.Columns().UpdatedAt).Update(ctx, *row)
-	return err
 }

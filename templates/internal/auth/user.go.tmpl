@@ -111,7 +111,7 @@ func (s *Service) usersByIDProfile(ctx context.Context, id int64) (*User, error)
 // usersByIDFresh loads a user by primary key directly from the database.
 func (s *Service) usersByIDFresh(ctx context.Context, id int64) (*User, error) {
 	conn := s.db.Query[User]()
-	user, err := conn.Filter(User{}.Columns().ID.Eq(id)).Limit(1).First(ctx)
+	user, err := conn.ByID(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -161,8 +161,7 @@ func (s *Service) usersByLogin(ctx context.Context, login string) (*User, error)
 		return nil, sql.ErrNoRows
 	}
 	user, err := conn.
-		Filter(User{}.Columns().Username.Lower().Eq(normalized).Or(User{}.Columns().Email.Lower().Eq(normalized))).
-		Limit(1).
+		Filter(Users().Username.Lower().Eq(normalized).Or(Users().Email.Lower().Eq(normalized))).
 		First(ctx)
 	if err != nil {
 		return nil, err
@@ -178,8 +177,7 @@ func (s *Service) usersByEmail(ctx context.Context, email string) (*User, error)
 		return nil, sql.ErrNoRows
 	}
 	user, err := conn.
-		Filter(User{}.Columns().Email.Lower().Eq(normalized)).
-		Limit(1).
+		Filter(Users().Email.Lower().Eq(normalized)).
 		First(ctx)
 	if err != nil {
 		return nil, err
@@ -217,7 +215,7 @@ func (s *Service) usersSave(ctx context.Context, user *User) error {
 	user.Timezone = strings.TrimSpace(user.Timezone)
 	user.Locale = strings.TrimSpace(user.Locale)
 	user.UpdatedAt = time.Now().UTC()
-	if err := s.saveUser(ctx, user); err != nil {
+	if err := s.db.Query[User]().Save(ctx, user); err != nil {
 		return err
 	}
 	s.usersCacheUser(ctx, user)
@@ -252,8 +250,8 @@ func (s *Service) usersPersistLastSeen(ctx context.Context, userID int64, seenAt
 	conn := s.db.Query[User]()
 	seenAt = seenAt.UTC()
 	_, err := conn.
-		Filter(User{}.Columns().ID.Eq(userID)).
-		Update(ctx, orm.Changes(User{}.Columns().LastSeenAt.Set(seenAt), User{}.Columns().UpdatedAt.Set(seenAt)))
+		WhereID(userID).
+		Update(ctx, orm.Changes(Users().LastSeenAt.Set(seenAt), Users().UpdatedAt.Set(seenAt)))
 	return err
 }
 
@@ -389,14 +387,4 @@ func isMissingUsersTableError(err error) bool {
 		strings.Contains(msg, "doesn't exist") ||
 		strings.Contains(msg, "undefined table") ||
 		strings.Contains(msg, "relation") && strings.Contains(msg, "does not exist")
-}
-
-// saveUser persists every mutable field, including zero values.
-func (s *Service) saveUser(ctx context.Context, row *User) error {
-	q := s.db.Query[User]()
-	if row.ID == 0 {
-		return q.Insert(ctx, row)
-	}
-	_, err := q.WhereID(row.ID).Select(User{}.Columns().Username, User{}.Columns().Email, User{}.Columns().DisplayName, User{}.Columns().AvatarURL, User{}.Columns().PasswordHash, User{}.Columns().Active, User{}.Columns().FailedLoginAttempts, User{}.Columns().EmailVerifiedAt, User{}.Columns().LastLoginAt, User{}.Columns().LastSeenAt, User{}.Columns().LockedUntil, User{}.Columns().Timezone, User{}.Columns().Locale, User{}.Columns().CreatedAt, User{}.Columns().UpdatedAt).Update(ctx, *row)
-	return err
 }

@@ -37,15 +37,19 @@ func (s *Service) oauthStatesSave(ctx context.Context, state *OAuthStateToken) e
 		state.CreatedAt = now
 	}
 	state.UpdatedAt = now
-	return s.saveOAuthStateToken(ctx, state)
+	return s.db.Query[OAuthStateToken]().Save(ctx, state)
 }
 
 // oauthStatesActiveByProviderState loads one unused, unexpired OAuth state row.
 func (s *Service) oauthStatesActiveByProviderState(ctx context.Context, provider, state string, now time.Time) (*OAuthStateToken, error) {
 	conn := s.db.Query[OAuthStateToken]()
 	row, err := conn.
-		Filter(OAuthStateToken{}.Columns().Provider.Eq(provider).And(OAuthStateToken{}.Columns().State.Eq(state)).And(OAuthStateToken{}.Columns().UsedAt.IsNull()).And(OAuthStateToken{}.Columns().ExpiresAt.Gt(now.UTC()))).
-		Limit(1).
+		Filter(
+			OAuthStateTokens().Provider.Eq(provider),
+			OAuthStateTokens().State.Eq(state),
+			OAuthStateTokens().UsedAt.IsNull(),
+			OAuthStateTokens().ExpiresAt.Gt(now.UTC()),
+		).
 		First(ctx)
 	if err != nil {
 		return nil, err
@@ -57,8 +61,11 @@ func (s *Service) oauthStatesActiveByProviderState(ctx context.Context, provider
 func (s *Service) oauthStatesMarkUsed(ctx context.Context, id int64, usedAt time.Time) error {
 	conn := s.db.Query[OAuthStateToken]()
 	_, err := conn.
-		Filter(OAuthStateToken{}.Columns().ID.Eq(id).And(OAuthStateToken{}.Columns().UsedAt.IsNull())).
-		Update(ctx, orm.Changes(OAuthStateToken{}.Columns().UsedAt.Set(usedAt.UTC()), OAuthStateToken{}.Columns().UpdatedAt.Set(usedAt.UTC())))
+		Filter(
+			OAuthStateTokens().ID.Eq(id),
+			OAuthStateTokens().UsedAt.IsNull(),
+		).
+		Update(ctx, orm.Changes(OAuthStateTokens().UsedAt.Set(usedAt.UTC()), OAuthStateTokens().UpdatedAt.Set(usedAt.UTC())))
 	return err
 }
 
@@ -66,20 +73,10 @@ func (s *Service) oauthStatesMarkUsed(ctx context.Context, id int64, usedAt time
 func (s *Service) oauthStatesCleanupExpired(ctx context.Context, now time.Time) (int64, error) {
 	conn := s.db.Query[OAuthStateToken]()
 	removed, err := conn.
-		Filter(OAuthStateToken{}.Columns().ExpiresAt.Lte(now.UTC()).Or(OAuthStateToken{}.Columns().UsedAt.IsNotNull())).
+		Filter(OAuthStateTokens().ExpiresAt.Lte(now.UTC()).Or(OAuthStateTokens().UsedAt.IsNotNull())).
 		Delete(ctx)
 	if err != nil {
 		return 0, err
 	}
 	return removed, nil
-}
-
-// saveOAuthStateToken persists every mutable field, including zero values.
-func (s *Service) saveOAuthStateToken(ctx context.Context, row *OAuthStateToken) error {
-	q := s.db.Query[OAuthStateToken]()
-	if row.ID == 0 {
-		return q.Insert(ctx, row)
-	}
-	_, err := q.WhereID(row.ID).Select(OAuthStateToken{}.Columns().Provider, OAuthStateToken{}.Columns().State, OAuthStateToken{}.Columns().CodeVerifier, OAuthStateToken{}.Columns().Nonce, OAuthStateToken{}.Columns().LinkUserID, OAuthStateToken{}.Columns().RedirectTo, OAuthStateToken{}.Columns().ExpiresAt, OAuthStateToken{}.Columns().UsedAt, OAuthStateToken{}.Columns().CreatedAt, OAuthStateToken{}.Columns().UpdatedAt).Update(ctx, *row)
-	return err
 }
