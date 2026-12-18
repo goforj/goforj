@@ -192,8 +192,11 @@ const GoChainLayout = "Keep short method chains on one line when they express on
 // QueryLayout adds predicate formatting to the general rule for method chains.
 const QueryLayout = GoChainLayout + " In a `Filter` with multiple predicates, put each predicate on its own line with a trailing comma. A direct lookup such as `db.Query[Ticket]().ByID(ctx, id)` fits on one line."
 
+// structLayout keeps field mapping rules consistent in the Go skill and review plans.
+const structLayout = "When a struct literal maps several fields or mixes copied values with defaults, put each field on its own line with a trailing comma. Keep simple literals like `Point{X: x, Y: y}` on one line."
+
 // GoReadabilityReview covers layout decisions that gofmt leaves to the author.
-const GoReadabilityReview = "Before finishing, review changed Go files for dense method chains, compound predicates and long composite literals. Group related inputs and split distinct steps across lines. Run gofmt after editing. It preserves long single-line expressions."
+const GoReadabilityReview = "Before finishing, review changed Go files for dense method chains, compound predicates and long composite literals. Group related inputs and split distinct steps across lines. " + structLayout + " Run gofmt after editing. It preserves long single-line expressions."
 
 // GoDocComments keeps skills-only installations aligned with the Project instructions.
 const GoDocComments = "Before finishing, check every new or changed Go declaration. Document each package, type, constant, package-level variable, function and method, including unexported ones. Start each doc comment with the declared name and write a complete sentence. Start package comments with `Package <name>`. Explain the purpose, constraints or decisions that callers and maintainers need. Avoid narrating ordinary control flow. Replace scaffold comments when behavior changes. Describe a concrete rule, such as `// List limits results to departments the caller can access.` Avoid comments that only repeat the method name."
@@ -213,6 +216,16 @@ Use the injected mail manager to select the default mailer. Keep the recipient's
         Subject(subject).
         Text(body).
         Send(ctx)
+
+` + structLayout + `
+
+    p := Person{
+        ID:          u.ID,
+        Username:    u.Username,
+        Name:        u.DisplayName,
+        Role:        "customer",
+        Departments: []int64{},
+    }
 
 ` + GoDocComments + `
 

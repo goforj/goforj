@@ -35,6 +35,8 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		"db.Query[Ticket]().ByID(ctx, id)",
 		"review changed Go files for dense method chains",
 		"long composite literals",
+		"put each field on its own line with a trailing comma",
+		"Point{X: x, Y: y}",
 		"call a typed service method",
 		"Replace scaffold comments when behavior changes",
 		"s.CreateTable(\"posts\",\n       schema.ID(\"id\"),\n       schema.Text(\"title\"),\n   )",

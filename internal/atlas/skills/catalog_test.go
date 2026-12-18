@@ -229,6 +229,24 @@ func TestGoChainLayout(t *testing.T) {
 	}
 }
 
+// TestStructLayout keeps the field mapping example available in skills-only installs.
+func TestStructLayout(t *testing.T) {
+	guide, ok := ByName("goforj-go-package-design")
+	if !ok || !strings.Contains(guide.Content, structLayout) {
+		t.Fatal("missing struct literal guidance")
+	}
+	const example = `p := Person{
+        ID:          u.ID,
+        Username:    u.Username,
+        Name:        u.DisplayName,
+        Role:        "customer",
+        Departments: []int64{},
+    }`
+	if !strings.Contains(guide.Content, example) {
+		t.Fatal("show copied fields and defaults on separate lines")
+	}
+}
+
 // TestQueryLayout keeps the example and review instructions available in skills-only installs.
 func TestQueryLayout(t *testing.T) {
 	for _, name := range []string{"goforj-go-package-design", "goforj-add-data-resource", "goforj-database-and-data-access"} {
