@@ -212,6 +212,23 @@ func TestDatabaseGuidance(t *testing.T) {
 	}
 }
 
+// TestGoChainLayout checks the general Go skill without requiring a database.
+func TestGoChainLayout(t *testing.T) {
+	guide, ok := ByName("goforj-go-package-design")
+	if !ok || !strings.Contains(guide.Content, GoChainLayout) {
+		t.Fatal("missing general method chain guidance")
+	}
+	const example = `mailer := manager.Default()
+    return mailer.Message().
+        To(email, name).
+        Subject(subject).
+        Text(body).
+        Send(ctx)`
+	if !strings.Contains(guide.Content, example) {
+		t.Fatal("mail example should separate operations and keep recipient arguments together")
+	}
+}
+
 // TestQueryLayout keeps the example and review instructions available in skills-only installs.
 func TestQueryLayout(t *testing.T) {
 	for _, name := range []string{"goforj-go-package-design", "goforj-add-data-resource", "goforj-database-and-data-access"} {

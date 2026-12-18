@@ -186,8 +186,11 @@ For typed commands, keep the public name and inputs in 'Define(cmd *command.Comm
 Inspect existing source before running a maker. When help describes '--dry-run' as a removal preview, use it only with '--remove'. After changing a named queue in '.env', run 'forj generate' to refresh the accessors and environment contracts.
 `
 
-// QueryLayout keeps the same query convention in Project instructions, skills and workflow plans.
-const QueryLayout = "For multi-stage ORM queries, put each stage on its own line with the dot at the end of the preceding line. In a Filter with multiple predicates, put each predicate on its own line with a trailing comma. Keep short calls such as db.Query[Ticket]().ByID(ctx, id) on one line."
+// GoChainLayout applies to fluent Go APIs regardless of the installed components.
+const GoChainLayout = "Keep short method chains on one line when they express one operation. When a chain combines distinct operations, put each stage on its own line. Leave the dot at the end of the preceding line. Keep related arguments together. Apply this rule to queries, HTTP requests, validation rules and other builders."
+
+// QueryLayout adds predicate formatting to the general rule for method chains.
+const QueryLayout = GoChainLayout + " In a Filter with multiple predicates, put each predicate on its own line with a trailing comma. A direct lookup such as db.Query[Ticket]().ByID(ctx, id) fits on one line."
 
 // GoReadabilityReview covers layout decisions that gofmt leaves to the author.
 const GoReadabilityReview = "Before finishing, review changed Go files for dense method chains, compound predicates and long composite literals. Group related inputs and split distinct steps across lines. Run gofmt after editing. It preserves long single-line expressions."
@@ -201,6 +204,15 @@ const goPackageDesign = `
 Before writing or reviewing Go, read the relevant sections of Google Go Style under .goforj/go-style/ from the Project root. Start with guide.md, use decisions.md for specific questions such as indentation confusion, and consult best-practices.md for examples.
 
 ` + QueryLayout + `
+
+Use the injected mail manager to select the default mailer. Keep the recipient's email and name together in one call.
+
+    mailer := manager.Default()
+    return mailer.Message().
+        To(email, name).
+        Subject(subject).
+        Text(body).
+        Send(ctx)
 
 ` + GoDocComments + `
 
