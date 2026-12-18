@@ -52,13 +52,8 @@ func Recommended(p project.Project) []Skill {
 	if hasAnyComponent(p, "metrics", "observability") {
 		enabled["goforj-observability"] = true
 	}
-	switch strings.ToLower(strings.TrimSpace(p.FrontendKit)) {
-	case "vue":
-		enabled["goforj-vue-starter-kit"] = true
-	case "react":
-		enabled["goforj-react-starter-kit"] = true
-	case "templ", "templ-htmx", "templ_htmx", "htmx":
-		enabled["goforj-templ-htmx-starter-kit"] = true
+	if name, _ := StarterKitGuidance(p.FrontendKit); name != "" {
+		enabled[name] = true
 	}
 
 	out := []Skill{}
@@ -99,4 +94,18 @@ func hasComponent(p project.Project, part string) bool {
 		}
 	}
 	return false
+}
+
+// StarterKitGuidance keeps the installed skill, Project instructions and MCP plan on the same kit.
+func StarterKitGuidance(kit string) (name, guidance string) {
+	switch strings.ToLower(strings.TrimSpace(kit)) {
+	case "vue":
+		return "goforj-vue-starter-kit", vueDesign
+	case "react":
+		return "goforj-react-starter-kit", reactDesign
+	case "templ", "templ-htmx", "templ_htmx", "htmx":
+		return "goforj-templ-htmx-starter-kit", "Extend the existing templ/htmx pages, shared layout and navigation in the owning App."
+	default:
+		return "", ""
+	}
 }

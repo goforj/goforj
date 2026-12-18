@@ -55,3 +55,37 @@ func TestComposePermitsIntentionalManualOwnership(t *testing.T) {
 		t.Fatalf("Compose() omitted the advanced ownership escape hatch:\n%s", content)
 	}
 }
+
+// TestStarterKitGuidance makes the design choice discoverable without MCP or installed skills.
+func TestStarterKitGuidance(t *testing.T) {
+	for _, tc := range []struct{ kit, name, component string }{
+		{"vue", "goforj-vue-starter-kit", "shadcn-vue"},
+		{"react", "goforj-react-starter-kit", "shadcn/ui"},
+		{"templ_htmx", "goforj-templ-htmx-starter-kit", "shared layout"},
+	} {
+		t.Run(tc.kit, func(t *testing.T) {
+			body := Compose(project.Project{Name: "support", FrontendKit: tc.kit})
+			for _, want := range []string{tc.name, tc.component, "cmd/<app>/frontend/"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+			if tc.kit == "templ_htmx" {
+				if strings.Contains(body, "shadcn") {
+					t.Error("templ inherited SPA instructions")
+				}
+				return
+			}
+			for _, want := range []string{"ask once", "existing frontend already selects reuse", "unattended runs", "custom design"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+		})
+	}
+	for _, kit := range []string{"", "none", "custom"} {
+		if strings.Contains(Compose(project.Project{Name: "cli", FrontendKit: kit}), "## Frontend") {
+			t.Errorf("unexpected kit for %q", kit)
+		}
+	}
+}

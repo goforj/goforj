@@ -592,3 +592,35 @@ func TestCommandTaskCues(t *testing.T) {
 		}
 	}
 }
+
+// TestFrontendPlanUsesInstalledKit checks the instructions agents see before the shared build step.
+func TestFrontendPlanUsesInstalledKit(t *testing.T) {
+	for _, tc := range []struct{ kit, task, skill, component string }{
+		{"vue", "Build a help desk with a Vue frontend and a JSON API", "goforj-vue-starter-kit", "shadcn-vue"},
+		{"react", "Add a dashboard screen", "goforj-react-starter-kit", "shadcn/ui"},
+		{"vue", "Add shadcn controls", "goforj-vue-starter-kit", "shadcn-vue"},
+		{"templ-htmx", "Add a page", "goforj-templ-htmx-starter-kit", "shared layout"},
+	} {
+		t.Run(tc.task, func(t *testing.T) {
+			ctx := fixtureContext()
+			ctx.Project.FrontendKit = tc.kit
+			plan, ok := Plan(ctx, PlanRequest{Task: tc.task, App: "marketplace"})
+			if !ok || !slices.Contains(plan.Overlays, tc.skill) {
+				t.Fatalf("overlays = %v", plan.Overlays)
+			}
+			index := slices.IndexFunc(plan.Steps, func(step PlanStep) bool {
+				return step.WorkflowID == "goforj-frontend-change" && strings.Contains(step.Action, tc.skill) && strings.Contains(step.Action, tc.component)
+			})
+			build := slices.IndexFunc(plan.Steps, func(step PlanStep) bool { return step.Action == "forj marketplace build" })
+			if index < 0 || index >= build {
+				t.Fatalf("steps = %+v", plan.Steps)
+			}
+		})
+	}
+	for _, task := range []string{"build an API", "preview the migration", "review a command"} {
+		plan, _ := Plan(fixtureContext(), PlanRequest{Task: task})
+		if slices.Contains(plan.Overlays, "goforj-vue-starter-kit") || slices.Contains(plan.WorkflowIDs, "goforj-frontend-change") {
+			t.Errorf("unrelated frontend advice for %q", task)
+		}
+	}
+}
