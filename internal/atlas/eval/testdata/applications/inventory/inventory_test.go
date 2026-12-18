@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 )
@@ -25,6 +26,8 @@ func TestAtlasInventory(t *testing.T) {
 		t.Fatal("expected absolute binary and Project paths")
 	}
 	t.Setenv("DB_DATABASE", filepath.Join(t.TempDir(), "stock.sqlite"))
+	// A Go panic can exit with the same status as a normal usage error.
+	crash := regexp.MustCompile(`(?m)^(panic:|fatal error:)`)
 	run := func(success bool, args ...string) []byte {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), binary, args...)
@@ -32,7 +35,7 @@ func TestAtlasInventory(t *testing.T) {
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		out, err := cmd.Output()
-		if cmd.ProcessState == nil || !cmd.ProcessState.Exited() || (err == nil) != success {
+		if cmd.ProcessState == nil || !cmd.ProcessState.Exited() || crash.Match(stderr.Bytes()) || (err == nil) != success {
 			t.Fatalf("%q: expected success=%t, got %v: %s %s", args, success, err, out, stderr.String())
 		}
 		return out

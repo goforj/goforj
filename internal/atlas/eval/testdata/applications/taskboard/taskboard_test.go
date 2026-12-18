@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -47,13 +48,15 @@ func TestAtlasTaskboard(t *testing.T) {
 	if err := db.QueryRow("SELECT file FROM pragma_database_list WHERE name = 'main'").Scan(&file); err != nil || !filepath.IsAbs(file) {
 		t.Fatalf("isolated database: %v", err)
 	}
+	// A Go panic can exit with the same status as a normal usage error.
+	crash := regexp.MustCompile(`(?m)^(panic:|fatal error:)`)
 	run := func(wantSuccess bool, args ...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), binary, args...)
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "DB_DATABASE="+file, "QUEUE_DRIVER=workerpool", "NOTIFICATION_DRIVER=log")
 		out, err := cmd.CombinedOutput()
-		if (err == nil) != wantSuccess {
+		if cmd.ProcessState == nil || !cmd.ProcessState.Exited() || crash.Match(out) || (err == nil) != wantSuccess {
 			t.Fatalf("%s: expected success=%t, got %v: %s", args[0], wantSuccess, err, out)
 		}
 		return string(out)
