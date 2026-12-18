@@ -1,0 +1,93 @@
+package auth
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"goforj.dev/web"
+	"goforj.dev/web/adapter/echoweb"
+	"goforj.dev/web/webtest"
+)
+
+// TestAuthInputErrors keeps the browser's error contract stable across request validators.
+func TestAuthInputErrors(t *testing.T) {
+	c := &Controller{}
+	for _, tc := range []struct {
+		name    string
+		handler func(web.Context) error
+		body    string
+		message string
+	}{
+		{"register", c.Register, `{"display_name":" ","email":"a@example.org","password":"secret"}`, "display_name, email, and password are required"},
+		{"verify", c.VerifyEmail, `{"token":" "}`, "token is required"},
+		{"request reset", c.RequestPasswordReset, `{}`, "login is required"},
+		{"reset", c.ResetPassword, `{"token":"token","new_password":""}`, "token and new_password are required"},
+		{"change", c.ChangePassword, `{"current_password":"secret"}`, "current_password and new_password are required"},
+		{"profile", c.UpdateProfile, `{"display_name":"Jane","email":" "}`, "display_name and email are required"},
+		{"login", c.Login, `{"login":" ","password":"secret"}`, "login and password are required"},
+		{"malformed", c.Login, `{"login":`, "invalid payload"},
+		{"wrong type", c.Login, `{"login":"user","password":42}`, "invalid payload"},
+		{"extra document", c.Login, `{"login":"user","password":"secret"} {}`, "invalid payload"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json; charset=utf-8")
+			res := httptest.NewRecorder()
+			if err := tc.handler(webtest.NewContext(req, res, "/", nil)); err != nil {
+				t.Fatal(err)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(res.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if res.Code != http.StatusBadRequest || len(body) != 2 || body["ok"] != false || body["error"] != tc.message {
+				t.Fatalf("unexpected auth error %d %s", res.Code, res.Body)
+			}
+		})
+	}
+}
+
+// TestLoginRules preserves password whitespace and permits an omitted remember flag.
+func TestLoginRules(t *testing.T) {
+	payload, err := loginRules.Decode(t.Context(), strings.NewReader(`{"login":"user","password":"  "}`))
+	if err != nil || payload.Password != "  " || payload.Remember {
+		t.Fatal("login must pass the original password to authentication")
+	}
+}
+
+// TestAuthAdapterInput checks that existing XML clients share the JSON field rules.
+func TestAuthAdapterInput(t *testing.T) {
+	adapter := echoweb.New()
+	adapter.Router().POST("/", func(ctx web.Context) error {
+		if authJSON(ctx) {
+			t.Fatal("XML must use the adapter")
+		}
+		payload, err := bindOtherAuthInput(ctx, loginRules)
+		if err != nil {
+			return authInputError(ctx, err, "login and password are required")
+		}
+		if !payload.Remember || payload.Login != "user" || payload.Password != "secret" {
+			t.Fatal("unexpected XML binding")
+		}
+		return ctx.NoContent(http.StatusNoContent)
+	})
+	for _, tc := range []struct {
+		body   string
+		status int
+	}{
+		{`<auth><Login>user</Login><Password>secret</Password><Remember>true</Remember></auth>`, http.StatusNoContent},
+		{`<auth><Login> </Login><Password>secret</Password></auth>`, http.StatusBadRequest},
+		{`<auth>`, http.StatusBadRequest},
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/xml")
+		res := httptest.NewRecorder()
+		adapter.ServeHTTP(res, req)
+		if res.Code != tc.status {
+			t.Fatalf("got %d, want %d", res.Code, tc.status)
+		}
+	}
+}

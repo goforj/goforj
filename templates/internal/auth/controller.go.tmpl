@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 
+	"goforj.dev/validation"
+	"goforj.dev/validation/input"
 	"goforj.dev/web"
 )
 
@@ -104,24 +106,67 @@ func (c *Controller) CompleteOAuth(r web.Context) error {
 }
 {{- end }}
 
+// authJSON selects the JSON validator without changing how the HTTP adapter binds other media types.
+func authJSON(r web.Context) bool {
+	media, _, _ := strings.Cut(r.Header("Content-Type"), ";")
+	return r.Request().ContentLength != 0 && strings.EqualFold(strings.TrimSpace(media), "application/json")
+}
+
+// bindOtherAuthInput preserves the adapter's existing form and XML support under the same field rules.
+func bindOtherAuthInput[T any](r web.Context, spec *input.Validator[T]) (*T, error) {
+	var payload T
+	if err := r.Bind(&payload); err != nil {
+		return nil, err
+	}
+	if err := spec.Validate(r.Context(), &payload); err != nil {
+		return nil, err
+	}
+	return &payload, nil
+}
+
+// authInputError preserves the auth clients' 400 responses without exposing submitted credentials.
+func authInputError(r web.Context, err error, required string) error {
+	message := "invalid payload"
+	var fields *validation.Errors
+	if errors.As(err, &fields) {
+		message = required
+	}
+	return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": message})
+}
+
+// registerRequest limits Register to client-supplied fields.
+type registerRequest struct {
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+	Password    string `json:"password"`
+	Remember    bool   `json:"remember"`
+}
+
+// registerRules defines the writable fields for Register.
+var registerRules = input.Define(func(p *registerRequest, r *input.Rules) {
+	r.Field(&p.Username).Optional()
+	r.Field(&p.DisplayName).NotBlank()
+	r.Field(&p.Email).NotBlank()
+	r.Field(&p.Password).Required()
+	r.Field(&p.Remember).Optional()
+})
+
 // Register creates a local user account and starts an auth session.
 func (c *Controller) Register(r web.Context) error {
-	var payload struct {
-		Username    string `json:"username"`
-		DisplayName string `json:"display_name"`
-		Email       string `json:"email"`
-		Password    string `json:"password"`
-		Remember    bool   `json:"remember"`
+	var payload *registerRequest
+	var err error
+	if authJSON(r) {
+		payload, err = web.BindValid(r, registerRules)
+	} else {
+		payload, err = bindOtherAuthInput(r, registerRules)
 	}
-	if err := r.Bind(&payload); err != nil {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid payload"})
+	if err != nil {
+		return authInputError(r, err, "display_name, email, and password are required")
 	}
 	payload.Username = strings.TrimSpace(payload.Username)
 	payload.DisplayName = strings.TrimSpace(payload.DisplayName)
 	payload.Email = strings.TrimSpace(payload.Email)
-	if payload.DisplayName == "" || payload.Email == "" || payload.Password == "" {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "display_name, email, and password are required"})
-	}
 	result, err := c.auth.Register(r.Context(), RegisterInput{
 		Username:    payload.Username,
 		DisplayName: payload.DisplayName,
@@ -178,16 +223,27 @@ func (c *Controller) RequestEmailVerification(r web.Context) error {
 	return r.JSON(http.StatusOK, body)
 }
 
+// verifyEmailRequest limits VerifyEmail to client-supplied fields.
+type verifyEmailRequest struct {
+	Token string `json:"token"`
+}
+
+// verifyEmailRules defines the writable fields for VerifyEmail.
+var verifyEmailRules = input.Define(func(p *verifyEmailRequest, r *input.Rules) {
+	r.Field(&p.Token).NotBlank()
+})
+
 // VerifyEmail redeems an email verification grant and marks the user as verified.
 func (c *Controller) VerifyEmail(r web.Context) error {
-	var payload struct {
-		Token string `json:"token"`
+	var payload *verifyEmailRequest
+	var err error
+	if authJSON(r) {
+		payload, err = web.BindValid(r, verifyEmailRules)
+	} else {
+		payload, err = bindOtherAuthInput(r, verifyEmailRules)
 	}
-	if err := r.Bind(&payload); err != nil {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid payload"})
-	}
-	if strings.TrimSpace(payload.Token) == "" {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "token is required"})
+	if err != nil {
+		return authInputError(r, err, "token is required")
 	}
 	user, err := c.auth.VerifyEmail(r.Context(), payload.Token)
 	if err != nil {
@@ -202,18 +258,29 @@ func (c *Controller) VerifyEmail(r web.Context) error {
 	})
 }
 
+// passwordResetLinkRequest limits RequestPasswordReset to client-supplied fields.
+type passwordResetLinkRequest struct {
+	Login string `json:"login"`
+}
+
+// passwordResetLinkRules defines the writable fields for RequestPasswordReset.
+var passwordResetLinkRules = input.Define(func(p *passwordResetLinkRequest, r *input.Rules) {
+	r.Field(&p.Login).NotBlank()
+})
+
 // RequestPasswordReset creates a password reset grant without leaking account existence.
 func (c *Controller) RequestPasswordReset(r web.Context) error {
-	var payload struct {
-		Login string `json:"login"`
+	var payload *passwordResetLinkRequest
+	var err error
+	if authJSON(r) {
+		payload, err = web.BindValid(r, passwordResetLinkRules)
+	} else {
+		payload, err = bindOtherAuthInput(r, passwordResetLinkRules)
 	}
-	if err := r.Bind(&payload); err != nil {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid payload"})
+	if err != nil {
+		return authInputError(r, err, "login is required")
 	}
 	login := strings.TrimSpace(payload.Login)
-	if login == "" {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "login is required"})
-	}
 	resetToken, err := c.auth.RequestPasswordReset(r.Context(), login, r.Request().UserAgent(), r.RealIP())
 	if err != nil {
 		return r.JSON(http.StatusInternalServerError, map[string]any{"ok": false, "error": err.Error()})
@@ -225,17 +292,29 @@ func (c *Controller) RequestPasswordReset(r web.Context) error {
 	return r.JSON(http.StatusOK, body)
 }
 
+// resetPasswordRequest limits ResetPassword to client-supplied fields.
+type resetPasswordRequest struct {
+	Token       string `json:"token"`
+	NewPassword string `json:"new_password"`
+}
+
+// resetPasswordRules defines the writable fields for ResetPassword.
+var resetPasswordRules = input.Define(func(p *resetPasswordRequest, r *input.Rules) {
+	r.Field(&p.Token).NotBlank()
+	r.Field(&p.NewPassword).Required()
+})
+
 // ResetPassword redeems a password reset grant and replaces the local password.
 func (c *Controller) ResetPassword(r web.Context) error {
-	var payload struct {
-		Token       string `json:"token"`
-		NewPassword string `json:"new_password"`
+	var payload *resetPasswordRequest
+	var err error
+	if authJSON(r) {
+		payload, err = web.BindValid(r, resetPasswordRules)
+	} else {
+		payload, err = bindOtherAuthInput(r, resetPasswordRules)
 	}
-	if err := r.Bind(&payload); err != nil {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid payload"})
-	}
-	if strings.TrimSpace(payload.Token) == "" || payload.NewPassword == "" {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "token and new_password are required"})
+	if err != nil {
+		return authInputError(r, err, "token and new_password are required")
 	}
 	if err := c.auth.ResetPassword(r.Context(), payload.Token, payload.NewPassword); err != nil {
 		if errors.Is(err, ErrInvalidPasswordResetToken) {
@@ -250,17 +329,29 @@ func (c *Controller) ResetPassword(r web.Context) error {
 	return r.JSON(http.StatusOK, map[string]any{"ok": true})
 }
 
+// changePasswordRequest limits ChangePassword to client-supplied fields.
+type changePasswordRequest struct {
+	CurrentPassword string `json:"current_password"`
+	NewPassword     string `json:"new_password"`
+}
+
+// changePasswordRules defines the writable fields for ChangePassword.
+var changePasswordRules = input.Define(func(p *changePasswordRequest, r *input.Rules) {
+	r.Field(&p.CurrentPassword).Required()
+	r.Field(&p.NewPassword).Required()
+})
+
 // ChangePassword updates the authenticated user's password and revokes other sessions.
 func (c *Controller) ChangePassword(r web.Context) error {
-	var payload struct {
-		CurrentPassword string `json:"current_password"`
-		NewPassword     string `json:"new_password"`
+	var payload *changePasswordRequest
+	var err error
+	if authJSON(r) {
+		payload, err = web.BindValid(r, changePasswordRules)
+	} else {
+		payload, err = bindOtherAuthInput(r, changePasswordRules)
 	}
-	if err := r.Bind(&payload); err != nil {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid payload"})
-	}
-	if payload.CurrentPassword == "" || payload.NewPassword == "" {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "current_password and new_password are required"})
+	if err != nil {
+		return authInputError(r, err, "current_password and new_password are required")
 	}
 	user, err := c.auth.ChangePassword(r, payload.CurrentPassword, payload.NewPassword)
 	if err != nil {
@@ -281,20 +372,32 @@ func (c *Controller) ChangePassword(r web.Context) error {
 	})
 }
 
+// updateProfileRequest limits UpdateProfile to client-supplied fields.
+type updateProfileRequest struct {
+	DisplayName string `json:"display_name"`
+	Email       string `json:"email"`
+}
+
+// updateProfileRules defines the writable fields for UpdateProfile.
+var updateProfileRules = input.Define(func(p *updateProfileRequest, r *input.Rules) {
+	r.Field(&p.DisplayName).NotBlank()
+	r.Field(&p.Email).NotBlank()
+})
+
 // UpdateProfile updates the authenticated user's profile fields.
 func (c *Controller) UpdateProfile(r web.Context) error {
-	var payload struct {
-		DisplayName string `json:"display_name"`
-		Email       string `json:"email"`
+	var payload *updateProfileRequest
+	var err error
+	if authJSON(r) {
+		payload, err = web.BindValid(r, updateProfileRules)
+	} else {
+		payload, err = bindOtherAuthInput(r, updateProfileRules)
 	}
-	if err := r.Bind(&payload); err != nil {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid payload"})
+	if err != nil {
+		return authInputError(r, err, "display_name and email are required")
 	}
 	payload.DisplayName = strings.TrimSpace(payload.DisplayName)
 	payload.Email = strings.TrimSpace(payload.Email)
-	if payload.DisplayName == "" || payload.Email == "" {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "display_name and email are required"})
-	}
 	user, err := c.auth.UpdateProfile(r, payload.DisplayName, payload.Email)
 	if err != nil {
 		if errors.Is(err, ErrUnauthorized) {
@@ -311,21 +414,34 @@ func (c *Controller) UpdateProfile(r web.Context) error {
 	})
 }
 
+// loginRequest limits Login to client-supplied fields.
+type loginRequest struct {
+	Login    string `json:"login"`
+	Password string `json:"password"`
+	Remember bool   `json:"remember"`
+}
+
+// loginRules defines the writable fields for Login.
+var loginRules = input.Define(func(p *loginRequest, r *input.Rules) {
+	r.Field(&p.Login).NotBlank()
+	r.Field(&p.Password).Required()
+	r.Field(&p.Remember).Optional()
+})
+
 // Login authenticates local credentials and sets auth cookies.
 func (c *Controller) Login(r web.Context) error {
-	var payload struct {
-		Login    string `json:"login"`
-		Password string `json:"password"`
-		Remember bool   `json:"remember"`
+	var payload *loginRequest
+	var err error
+	if authJSON(r) {
+		payload, err = web.BindValid(r, loginRules)
+	} else {
+		payload, err = bindOtherAuthInput(r, loginRules)
 	}
-	if err := r.Bind(&payload); err != nil {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid payload"})
+	if err != nil {
+		return authInputError(r, err, "login and password are required")
 	}
 	login := strings.TrimSpace(payload.Login)
 	password := payload.Password
-	if login == "" || password == "" {
-		return r.JSON(http.StatusBadRequest, map[string]any{"ok": false, "error": "login and password are required"})
-	}
 	user, tokens, err := c.auth.Authenticate(r.Context(), AuthenticateInput{
 		Login:     login,
 		Password:  password,

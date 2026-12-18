@@ -307,8 +307,8 @@ func renderAuthIntegrationApp(t *testing.T, tc authRenderedIntegrationCase) stri
 // runRenderedAuthPackageTests centralizes run rendered auth package tests behavior so callers follow the same contract.
 func runRenderedAuthPackageTests(t *testing.T, projectDir, driver string, envOverrides map[string]string) {
 	t.Helper()
-	args := []string{"go", "test", "./internal/auth", "-tags=integration," + driver, "-count=1", "-run", "^$"}
-	label := "go test ./internal/auth (compile check)"
+	args := []string{"go", "test", "./internal/auth", "-tags=integration," + driver, "-count=1", "-run", "^Test(AuthInputErrors|LoginRules|AuthAdapterInput)$"}
+	label := "go test ./internal/auth (request validation)"
 	testEnv := map[string]string{
 		"DB_DRIVER":            driver,
 		"DB_SUPPORTED_DRIVERS": driver,

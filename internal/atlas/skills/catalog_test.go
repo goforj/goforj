@@ -145,7 +145,14 @@ func TestRecommendedLibraryGuidance(t *testing.T) {
 // TestFeatureSkillsTeachTheSameWorkflow checks each skill independently because an agent may load only one.
 func TestFeatureSkillsTeachTheSameWorkflow(t *testing.T) {
 	for name, phrases := range map[string][]string{
-		"goforj-add-http-route":    {"call a typed service method", "shared switch"},
+		"goforj-add-http-route": {
+			"call a typed service method",
+			"shared switch",
+			"custom request structs",
+			"input.Define(func(p *renameTicket",
+			"web.BindValid(ctx, renameRules)",
+			"Explain any custom binding",
+		},
 		"goforj-http-handlers":     {"call a typed service method", "shared switch"},
 		"goforj-go-package-design": {"Replace scaffold comments when behavior changes"},
 		"goforj-migrations":        {"Put each column on its own line", "s.CreateTable", "s.DropTable", "s.AddColumn", "s.DropColumn", "Reserve s.SQL", "forj migrate --dry-run"},
@@ -272,6 +279,22 @@ func TestQueryLayout(t *testing.T) {
 	} {
 		if !strings.Contains(guide.Content, example) {
 			t.Errorf("missing ORM example:\n%s", example)
+		}
+	}
+}
+
+// TestHTTPValidation keeps request definitions and their review checks available in skills-only installs.
+func TestHTTPValidation(t *testing.T) {
+	for _, name := range []string{"goforj-http-handlers", "goforj-add-http-route"} {
+		guide, ok := ByName(name)
+		if !ok || !strings.Contains(guide.Content, HTTPValidation) {
+			t.Errorf("%s must cover validation of custom request structs", name)
+		}
+	}
+	for _, name := range []string{"goforj-validate-change", "goforj-testing-and-validation"} {
+		guide, ok := ByName(name)
+		if !ok || !strings.Contains(guide.Content, HTTPValidationReview) {
+			t.Errorf("%s must review handwritten request binding", name)
 		}
 	}
 }

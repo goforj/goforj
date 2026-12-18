@@ -937,6 +937,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 				"internal/auth/mail_delivery.go.tmpl",
 				"internal/auth/README.md.tmpl",
 				"internal/auth/controller.go.tmpl",
+				"internal/auth/controller_test.go.tmpl",
 				"internal/auth/delivery.go.tmpl",
 				"internal/auth/bootstrap_cmd.go.tmpl",
 				"internal/auth/create_user_cmd.go.tmpl",
