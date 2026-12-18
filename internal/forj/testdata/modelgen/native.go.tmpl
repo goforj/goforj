@@ -114,6 +114,9 @@ import (
 
 // TestNativeGraph exercises nested, unique and self references inferred from real foreign keys.
 func TestNativeGraph(t *testing.T) {
+ // go test starts in internal/<fixture>. Resolve relative SQLite paths from
+ // the same Project root where the parent test created the tables.
+ t.Chdir("../..")
  conns:=database.NewConnections({{if .Components.Metrics}}metrics.NewManager(),{{end}}(*inspects.Manager)(nil))
  defer conns.Close(t.Context())
  db,err:=database.NewORM(conns)

@@ -271,7 +271,7 @@ func (c *Connections) openConfiguredConnection(name string, cfg connectionConfig
 	}
 {{- if .Components.Metrics }}
 	if c.inspectManager != nil || (c.metrics != nil && c.metrics.DatabaseEnabled()) {
-		config.Logger = c.statementLogger(name, dialect, sqlDB, cfg)
+		config.Logger = statementLogger(c.metrics, c.inspectManager, name, dialect, sqlDB, cfg)
 	}
 {{- end }}
 	c.pools[name] = sqlDB

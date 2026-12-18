@@ -27,9 +27,9 @@ type metricsQueryLogger struct {
 const databasePoolStatsSampleInterval = time.Second
 
 // statementLogger keeps SQL instrumentation separate from parameter logging.
-func (c *Connections) statementLogger(name, driver string, pool *sql.DB, cfg connectionConfig) *orm.Logger {
+func statementLogger(manager *metrics.Manager, inspector *inspects.Manager, name, driver string, pool *sql.DB, cfg connectionConfig) *orm.Logger {
 	var handler slog.Handler = &metricsQueryLogger{
-		metrics: c.metrics, inspectManager: c.inspectManager, connection: name,
+		metrics: manager, inspectManager: inspector, connection: name,
 		driver: driver, sqlDB: pool, slowQueryThreshold: cfg.slowThreshold,
 	}
 	if cfg.logQueries {

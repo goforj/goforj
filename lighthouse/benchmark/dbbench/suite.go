@@ -226,8 +226,6 @@ func runDBBenchmarkConnection(
 	started time.Time,
 ) (benchmark.Result, error) {
 	warmup := benchstat.Warmup(duration)
-	measureStart := started.Add(warmup)
-	deadline := measureStart.Add(duration)
 	db, dialect, err := dbConnections.SQL(connectionName)
 	if err != nil {
 		return benchmark.Result{}, err
@@ -250,11 +248,13 @@ func runDBBenchmarkConnection(
 	}
 	firstRunID := runBaseID + 1
 	nowMS := time.Now().UnixMilli()
-	maxID := int64(runBaseID + uint64(seedRows))
+	maxID := int64(runBaseID)
+	var failedWrites []uint64
+	var failedMu sync.Mutex
 	defer func() {
 		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		cleanupDBBenchmarkRun(clean, db, dialect, firstRunID, uint64(atomic.LoadInt64(&maxID)))
+		cleanupDBBenchmarkRun(clean, db, dialect, firstRunID, uint64(atomic.LoadInt64(&maxID)), failedWrites)
 	}()
 	for first := 1; first <= seedRows; first += 200 {
 		last := min(first+199, seedRows)
@@ -268,6 +268,7 @@ func runDBBenchmarkConnection(
 		if _, err := db.ExecContext(ctx, "INSERT INTO lighthouse_benchmark_records (id,value,updated_at_ms) VALUES "+strings.Join(values, ","), args...); err != nil {
 			return benchmark.Result{}, err
 		}
+		maxID = int64(runBaseID) + int64(last)
 	}
 
 	var ops int64
@@ -298,6 +299,9 @@ func runDBBenchmarkConnection(
 			workerConcurrency = 4
 		}
 	}
+	// Setup and earlier connections must not consume this connection's measurement window.
+	measureStart := time.Now().Add(warmup)
+	deadline := measureStart.Add(duration)
 	var wg sync.WaitGroup
 	for worker := 0; worker < workerConcurrency; worker++ {
 		wg.Add(1)
@@ -305,7 +309,7 @@ func runDBBenchmarkConnection(
 			defer wg.Done()
 			rng := rand.New(rand.NewSource(time.Now().UnixNano() + int64(workerID+1)*7919))
 			for {
-				if time.Now().After(deadline) {
+				if ctx.Err() != nil || time.Now().After(deadline) {
 					return
 				}
 				opStarted := time.Now()
@@ -315,7 +319,7 @@ func runDBBenchmarkConnection(
 				updateThreshold := readPercent + updatePercent
 				switch {
 				case opKind < readThreshold:
-					id := firstRunID + uint64(rng.Int63n(atomic.LoadInt64(&maxID)-int64(firstRunID)+1))
+					id := firstRunID + uint64(rng.Int63n(int64(seedRows)))
 					var rowID uint64
 					var rowValue string
 					err := runDBOpWithRetry(isSQLite, func() error {
@@ -336,7 +340,7 @@ func runDBBenchmarkConnection(
 						atomic.AddInt64(&readOps, 1)
 					}
 				case opKind < updateThreshold:
-					id := firstRunID + uint64(rng.Int63n(atomic.LoadInt64(&maxID)-int64(firstRunID)+1))
+					id := firstRunID + uint64(rng.Int63n(int64(seedRows)))
 					err := runDBOpWithRetry(isSQLite, func() error {
 						_, err := db.ExecContext(ctx, "UPDATE lighthouse_benchmark_records SET value = "+dbPlaceholder(dialect, 1)+", updated_at_ms = "+dbPlaceholder(dialect, 2)+" WHERE id = "+dbPlaceholder(dialect, 3), payloadStr, time.Now().UnixMilli(), id)
 						return err
@@ -360,6 +364,10 @@ func runDBBenchmarkConnection(
 						return err
 					})
 					if err != nil {
+						// An allocated ID may belong to another run if the insert failed.
+						failedMu.Lock()
+						failedWrites = append(failedWrites, id)
+						failedMu.Unlock()
 						if measured {
 							atomic.AddInt64(&errs, 1)
 							errClassMu.Lock()
@@ -432,11 +440,21 @@ func runDBBenchmarkConnection(
 }
 
 // cleanupDBBenchmarkRun removes only records created by the current benchmark identifier range.
-func cleanupDBBenchmarkRun(ctx context.Context, db *sql.DB, dialect string, firstID, lastID uint64) {
+func cleanupDBBenchmarkRun(ctx context.Context, db *sql.DB, dialect string, firstID, lastID uint64, failed []uint64) {
 	if firstID == 0 || lastID < firstID {
 		return
 	}
-	_, _ = db.ExecContext(ctx, "DELETE FROM lighthouse_benchmark_records WHERE id >= "+dbPlaceholder(dialect, 1)+" AND id <= "+dbPlaceholder(dialect, 2), firstID, lastID)
+	remove := func(lo, hi uint64) {
+		if lo <= hi {
+			_, _ = db.ExecContext(ctx, "DELETE FROM lighthouse_benchmark_records WHERE id >= "+dbPlaceholder(dialect, 1)+" AND id <= "+dbPlaceholder(dialect, 2), lo, hi)
+		}
+	}
+	sort.Slice(failed, func(i, j int) bool { return failed[i] < failed[j] })
+	for _, id := range failed {
+		remove(firstID, id-1)
+		firstID = id + 1
+	}
+	remove(firstID, lastID)
 }
 
 // dbPlaceholder preserves PostgreSQL numbering while other drivers use question marks.
