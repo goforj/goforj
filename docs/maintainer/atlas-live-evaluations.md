@@ -113,6 +113,56 @@ Read the paired counts on standard error after `suite` or `compare` finishes. Ea
 
 Quality checks do not change the application outcome. `new-go-doc-comments` looks for comments starting with the declaration name on functions, methods, types, constants and package variables in new production Go files. It skips tests and files with a Go generated-code header. `invoice-validation-api` looks for `web.BindValid` in `Controller.Store` with inline `input.Define` rules or a direct binding in the same file. A helper in another file can escape this syntax check. The HTTP probe tests whether the endpoint accepts valid requests and returns the expected errors.
 
+## Taskboard application trial
+
+Use this experiment to check whether a fresh Codex session can build a complete App from a released CLI. The [assignment](../../internal/atlas/eval/testdata/taskboard/prompt.md) describes observable behavior without naming generators, schema APIs, or Wire providers. It covers a shared workspace, CSV imports, authenticated HTTP, background reminders and an hourly schedule.
+
+Run in a disposable environment with Go, a published `forj` on PATH, Codex, and the normal Project build tools. The scripts execute candidate code and share writable build caches. Use disposable provider access and keep the working directory private. This experiment runs outside the signed evaluation runner. Keep its results separate from the promoted benchmark.
+
+From the framework root, prepare one clean Project and four independent copies.
+
+```sh
+lab=internal/atlas/eval/testdata/taskboard
+root=$(bash "$lab/prepare.sh")
+cat "$root/version"
+```
+
+| Case | Launch directory | Guidance |
+| --- | --- | --- |
+| `offline-inside` | Project root | Global discovery, Project instructions and skills |
+| `offline-outside` | Empty sibling | Same offline guidance |
+| `atlas-inside` | Project root | Offline guidance, Project MCP and global router |
+| `atlas-outside` | Empty sibling | Same Atlas configuration, with the global router available from the sibling |
+
+Here, offline means the agent has no configured Atlas MCP server. Codex still needs provider access. Each case has its own `agent/.codex` directory. Provision disposable Codex access for each profile without changing the generated instructions or MCP settings. Keep credentials outside the Project and never include profiles or raw logs in a report.
+
+Choose the exact model in `MODEL`. Start each case once. A complete trial uses four provider sessions.
+
+```sh
+for name in offline-inside offline-outside atlas-inside atlas-outside; do
+  bash "$lab/run.sh" "$root/$name" "$MODEL"
+done
+```
+
+Review each session's `log` for tool calls, then grade the submitted Projects in a disposable environment. The grader builds a copy and shares an isolated SQLite database between the App's authenticated test client and CLI processes.
+
+```sh
+for name in offline-inside offline-outside atlas-inside atlas-outside; do
+  echo "$name"
+  bash "$lab/grade.sh" "$root/$name/project"
+done
+```
+
+`TestAtlasTaskboard` checks unauthorized requests, registration, empty results, rejection of invalid CSV without partial writes, duplicate imports, same-named projects on different teams, task completion, and reminder state across two runs. The local log driver records captures without payloads. Review the submitted sender code and tests for the task title. Compare `project` with `original` for migration DSL use, model generation, dependency wiring, hourly registration, and job dispatch. Run each submission's own tests separately. A passing probe does not demonstrate that an hour elapsed or that an external notification arrived.
+
+Record the CLI, Codex and model versions, case, observed MCP use, failures and unmeasured behavior. Repeat preparation for each new trial. Revoke disposable access and remove the trial directory when finished.
+
+### First trial on v0.56.0
+
+With GoForj v0.56.0 (`090b073e`), Codex CLI 0.177.4 and `gpt-6.3-astra` at medium reasoning effort, one session per case passed the probe and its own App tests. All four sessions consulted Project instructions and skills, used the migration DSL for all three tables and wired dependencies through the App. The Atlas session inside the Project called the Project MCP server. The Atlas session outside called the global router. Neither offline session made MCP calls.
+
+The probe rejected the empty scaffold at the first protected route and caught a modified submission that failed to persist completion. A single run per case shows that each path worked once. It cannot establish a success rate or measure the benefit of MCP.
+
 ## Adding an Evaluation
 
 Prefer one realistic task that crosses related surfaces over several narrow tests. The retry-safe report job is the reference shape: it measures typed generator use, an ID-only payload, retry and timeout policy, current-state repository lookup, deterministic storage, event follow-up registration, and cancellation in one coherent workflow.
