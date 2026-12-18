@@ -184,6 +184,11 @@ func GenerateEventFiles(projectDir string) (int, error) {
 
 // generateEventFiles uses one captured environment for validation, rendering, and named-resource discovery.
 func generateEventFiles(input generationInput) (int, error) {
+	return generateEvents(input, true)
+}
+
+// generateEvents leaves the propagation adapter to Queue when both resources are selected.
+func generateEvents(input generationInput, includePropagator bool) (int, error) {
 	if err := validatePrimitiveEnv(input, primitiveEnvContract{
 		Prefix:        "EVENTS",
 		DefaultDriver: "inproc",
@@ -216,14 +221,16 @@ func generateEventFiles(input generationInput) (int, error) {
 		return 0, fmt.Errorf("failed to format generated events accessors: %w", err)
 	}
 	written := 0
-	changed, err := generateMessageContextPropagator(input.projectDir)
-	if err != nil {
-		return written, err
+	if includePropagator {
+		changed, err := generateMessageContextPropagator(input.projectDir)
+		if err != nil {
+			return written, err
+		}
+		if changed {
+			written++
+		}
 	}
-	if changed {
-		written++
-	}
-	changed, err = writeGeneratedSource(filepath.Join(input.projectDir, EventsManagerPath), formattedManager)
+	changed, err := writeGeneratedSource(filepath.Join(input.projectDir, EventsManagerPath), formattedManager)
 	if err != nil {
 		return written, err
 	}
