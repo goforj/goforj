@@ -62,7 +62,12 @@ type %[1]s struct{}
 
 // Up applies %[2]s.
 func (%[1]s) Up(s *schema.Editor) {
-	// New table: s.CreateTable("widgets", schema.ID("id"))
+	// New table
+	// s.CreateTable("widgets",
+	//     schema.ID("id"),
+	//     schema.Text("name"),
+	// )
+
 	// Existing table: s.AddColumn("widgets", schema.Text("label").Nullable())
 }
 

@@ -57,7 +57,7 @@ func FrameworkGuides() []FrameworkGuide {
 				Path:     "applications/controllers",
 				Heading:  "Call a Service",
 				Keywords: "handler|handlers|controller|controllers|endpoint|endpoints",
-				Action:   "Use `forj make:controller users` for a new controller. Pass `ctx.Context()` to the injected service.",
+				Action:   "Use `forj make:controller users` for a new controller. Pass `ctx.Context()` to the injected service. " + HTTPHandlerDesign,
 				Check:    "Exercise the registered handler and check that cancellation reaches the service.",
 			},
 			{

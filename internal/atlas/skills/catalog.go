@@ -185,7 +185,7 @@ Inspect existing source before running a maker. When help describes '--dry-run' 
 `
 
 // GoDocComments keeps skills-only installations aligned with the Project instructions.
-const GoDocComments = "Before finishing, check every new or changed Go declaration. Document each package, type, constant, package-level variable, function and method, including unexported ones. Start each doc comment with the declared name and write a complete sentence. Start package comments with `Package <name>`. Explain the purpose, constraints or decisions that callers and maintainers need. Avoid narrating ordinary control flow."
+const GoDocComments = "Before finishing, check every new or changed Go declaration. Document each package, type, constant, package-level variable, function and method, including unexported ones. Start each doc comment with the declared name and write a complete sentence. Start package comments with `Package <name>`. Explain the purpose, constraints or decisions that callers and maintainers need. Avoid narrating ordinary control flow. Replace scaffold comments when behavior changes. Describe a concrete rule, such as `// List limits results to departments the caller can access.` Avoid comments that only repeat the method name."
 
 const goPackageDesign = `
 # GoForj Go Package Design
@@ -228,6 +228,8 @@ Use 'forj make:migration <name>' to create a timestamped Go file under 'migratio
 Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc goforj.dev/schema.Column'. Implement Up and Down with schema.Editor. Use the DSL for every operation it can express, even when another step needs SQL.
 
 ## Create related tables
+
+Put each column on its own line in s.CreateTable. Use a trailing comma and close the call on a separate line. Keep column names, types and constraints visible together. Avoid local helpers that only abbreviate a column declaration. Group each table with its indexes and leave a blank line before the next table.
 
 Suppose teams already exists. In Up, create the child table before its indexes. A member can have a different handle in each team.
 
@@ -417,6 +419,9 @@ When validating GoForj framework renders, render test projects in '/tmp'. Never 
 Prefer focused tests first, then rendered smoke tests when templates or generated behavior changed.
 `
 
+// HTTPHandlerDesign keeps the same route boundary in Project instructions, skills and workflow plans.
+const HTTPHandlerDesign = "Each handler should bind its own input, call a typed service method and return the response. Share authentication and error handling where useful. Avoid forwarding operation names to a shared switch."
+
 const addHTTPRoute = `
 # GoForj Add HTTP Route
 
@@ -434,7 +439,7 @@ Prefer the make-command path:
 - default app: 'forj make:controller <name>'
 - named app: 'forj <app> make:controller <name>'
 
-Keep the controller thin. Put business behavior in an application service under 'internal/<domain>'. Wire service constructors through the selected app's service set. Do not edit 'wire_gen.go'.
+` + HTTPHandlerDesign + ` Put business behavior in an application service under 'internal/<domain>'. Wire service constructors through the selected app's service set. Do not edit 'wire_gen.go'.
 
 For a JSON create endpoint on a generated model, check that the Project's pinned web and validation modules provide 'web.BindValid' and 'input.Define'. Declare its writable fields with 'goforj.dev/validation/input' and pass that definition to 'web.BindValid(ctx, definition)'. Set server-owned values after binding. When extending an existing endpoint, preserve its public error codes and response shape.
 

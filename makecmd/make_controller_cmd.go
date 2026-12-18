@@ -199,24 +199,24 @@ import (
 	"net/http"
 )
 
-// Controller handles HTTP requests.
+// Controller owns the {{ .RoutePath }} endpoint.
 type Controller struct {
 	logger *logger.AppLogger
 }
 
-// NewController creates a Controller.
+// NewController uses the App logger so requests appear in the configured log output.
 func NewController(logger *logger.AppLogger) *Controller {
 	return &Controller{logger: logger}
 }
 
-// Routes returns the HTTP routes handled by Controller.
+// Routes declares paths relative to the App's route group.
 func (c *Controller) Routes() []web.Route {
 	return []web.Route{
 		web.NewRoute(http.MethodGet, "{{ .RoutePath }}", c.Get),
 	}
 }
 
-// Get handles the controller's GET route.
+// Get returns a greeting so the route can be verified before the service is connected.
 func (c *Controller) Get(r web.Context) error {
 	c.logger.Info().Msg("{{ .LogText }}")
 	return r.Text(http.StatusOK, "{{ .LogText }}")
