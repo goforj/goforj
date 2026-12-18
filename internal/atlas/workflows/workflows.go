@@ -179,9 +179,7 @@ func Plan(ctx Context, req PlanRequest) (PlanResult, bool) {
 		Commands:    mergeWorkflowCommands(workflowIDs, scope),
 		Warnings:    mergeWorkflowWarnings(workflowIDs),
 	}
-	if hasTaskWord(strings.ToLower(req.Task), "orm") {
-		result.Warnings = appendUniqueStrings(result.Warnings, skills.QueryLayout)
-	}
+	result.Warnings = databaseWarnings(result.Warnings, workflowIDs, req.Task)
 	if slices.Contains(workflowIDs, "goforj-catalog-search") && !scope.searchConfirmed {
 		result.Warnings = append([]string{searchCapabilityWarning}, result.Warnings...)
 	}
@@ -410,13 +408,7 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 	case "goforj-debug-runtime":
 		steps = append(steps, ValidationStep{Command: "Atlas read-log-entries and last-error", Purpose: "inspect recent runtime failures before guessing", Required: true})
 	}
-	warnings := []string{skills.GoReadabilityReview}
-	if slices.Contains(workflowIDs, "goforj-add-data-resource") || hasTaskWord(strings.ToLower(req.Task), "orm") {
-		warnings = append(warnings, skills.QueryLayout)
-	}
-	if slices.Contains(workflowIDs, "goforj-add-data-resource") || slices.Contains(workflowIDs, "goforj-add-migration") {
-		warnings = append(warnings, skills.DatabaseSelection)
-	}
+	warnings := databaseWarnings([]string{skills.GoReadabilityReview}, workflowIDs, req.Task)
 	if slices.Contains(workflowIDs, "goforj-add-data-resource") {
 		warnings = append(warnings, "Verify forj make:model preserves custom query methods on rerun. Test transaction rollback using the callback session.")
 	}
@@ -675,12 +667,31 @@ func workflowDocs(workflowID string) []DocReference {
 	return []DocReference{{Path: "reference/make-commands.md", Heading: "Choose a Command or Workflow"}}
 }
 
+// databaseWarnings also covers test and review requests that bypass implementation workflows.
+// Keep these hints separate from classification so a review never schedules a migration.
+func databaseWarnings(warnings, workflows []string, task string) []string {
+	task = strings.ToLower(task)
+	query := slices.Contains(workflows, "goforj-add-data-resource") ||
+		slices.Contains(workflows, "goforj-add-database-transaction") ||
+		isDatabaseTransactionTask(task) || hasTaskWord(task, "orm", "ormgen")
+	if query || slices.Contains(workflows, "goforj-add-migration") ||
+		hasTaskWord(task, "database", "databases", "migration", "migrations", "sql", "mysql", "mariadb", "postgres", "postgresql", "sqlite") {
+		warnings = appendUniqueStrings(warnings, skills.DatabaseSelection)
+	}
+	if query {
+		warnings = appendUniqueStrings(warnings, skills.QueryLayout)
+	}
+	return warnings
+}
+
 // workflowWarnings identifies mistakes relevant to the selected task.
 func workflowWarnings(workflowID string) []string {
 	if definition, ok := applicationWorkflowDefinitions[workflowID]; ok && len(definition.warnings) != 0 {
 		return append([]string(nil), definition.warnings...)
 	}
 	switch workflowID {
+	case "goforj-add-database-transaction":
+		return []string{skills.DatabaseSelection, skills.QueryLayout}
 	case "goforj-validate-change":
 		return []string{skills.GoReadabilityReview}
 	case "goforj-catalog-search":

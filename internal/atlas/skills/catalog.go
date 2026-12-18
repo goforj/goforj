@@ -190,7 +190,7 @@ Inspect existing source before running a maker. When help describes '--dry-run' 
 const GoChainLayout = "Keep short method chains on one line when they express one operation. When a chain combines distinct operations, put each stage on its own line. Leave the dot at the end of the preceding line. Keep related arguments together. Apply this rule to queries, HTTP requests, validation rules and other builders."
 
 // QueryLayout adds predicate formatting to the general rule for method chains.
-const QueryLayout = GoChainLayout + " In a Filter with multiple predicates, put each predicate on its own line with a trailing comma. A direct lookup such as db.Query[Ticket]().ByID(ctx, id) fits on one line."
+const QueryLayout = GoChainLayout + " In a `Filter` with multiple predicates, put each predicate on its own line with a trailing comma. A direct lookup such as `db.Query[Ticket]().ByID(ctx, id)` fits on one line."
 
 // GoReadabilityReview covers layout decisions that gofmt leaves to the author.
 const GoReadabilityReview = "Before finishing, review changed Go files for dense method chains, compound predicates and long composite literals. Group related inputs and split distinct steps across lines. Run gofmt after editing. It preserves long single-line expressions."
@@ -246,7 +246,7 @@ When several returned values describe one application result, prefer a named res
 const MigrationLayout = "Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table and leave a blank line between tables."
 
 // DatabaseSelection keeps local test setup separate from the App's database configuration.
-const DatabaseSelection = "Keep the App's configured database unless the user requests a change. Check .goforj.yml and the active App environment. Use the existing Docker Compose service for local development when available. If MySQL or PostgreSQL is unavailable, report which checks are blocked. Do not switch the App to SQLite. Run tests against an isolated database without changing DB_DRIVER, DB_SUPPORTED_DRIVERS or DB_DATABASE in .env, .env.example or .env.testing."
+const DatabaseSelection = "Keep the App's configured database unless the user requests a change. Check .goforj.yml and the active App environment. Use the existing Docker Compose service for local development when available. If the service is unavailable, report which checks are blocked. Do not switch the App to SQLite to unblock tests. Run tests against an isolated database without changing DB_DRIVER, DB_SUPPORTED_DRIVERS or DB_DATABASE in .env, .env.example or .env.testing."
 
 const migrations = `
 # GoForj Migrations
