@@ -1,6 +1,10 @@
 package workflows
 
-import "strings"
+import (
+	"strings"
+
+	"goforj.dev/internal/atlas/skills"
+)
 
 // init separates a reversible schema edit from the longer model and repository workflow.
 func init() {
@@ -47,7 +51,7 @@ func migrationOnly(task string) bool {
 
 // migrationAdvice identifies the relevant DSL operations for both standalone and composed schema plans.
 func migrationAdvice(task string) string {
-	var hints []string
+	hints := []string{skills.MigrationLayout}
 	if containsAny(task, "foreign key", "belongs to", "relationship") || hasTaskWord(task, "reference", "references", "referencing", "cascade", "cascading") {
 		hints = append(hints, "For a new child table use schema.ForeignID with References and, only for dependent rows, CascadeOnDelete. For existing tables use s.AddForeignKey and s.DropConstraint on PostgreSQL, MySQL or MariaDB. SQLite requires a rebuild.")
 	}
@@ -62,9 +66,6 @@ func migrationAdvice(task string) string {
 	}
 	if containsAny(task, "default value", "defaults to", "default to", "nullable", "backfill", "timestamp") {
 		hints = append(hints, "Use Nullable() or a typed Default() for existing rows. AddColumn rejects CurrentTimestamp(), keys and references. Isolate any data backfill from the DSL steps.")
-	}
-	if len(hints) == 0 {
-		return ""
 	}
 	return " " + strings.Join(hints, " ")
 }

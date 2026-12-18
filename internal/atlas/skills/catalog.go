@@ -220,6 +220,9 @@ Package-scoped implementation still registers through the selected app's composi
 When several returned values describe one application result, prefer a named result struct with meaningful fields over an expanding tuple. Preserve conventional and naturally small returns such as '(value, error)'; do not introduce a struct merely to satisfy a numeric rule.
 `
 
+// MigrationLayout keeps schema examples consistent across local guidance and MCP plans.
+const MigrationLayout = "Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table and leave a blank line between tables."
+
 const migrations = `
 # GoForj Migrations
 
@@ -229,9 +232,15 @@ Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc
 
 ## Create related tables
 
-Put each column on its own line in s.CreateTable. Use a trailing comma and close the call on a separate line. Keep column names, types and constraints visible together. Avoid local helpers that only abbreviate a column declaration. Group each table with its indexes and leave a blank line before the next table.
+` + MigrationLayout + `
 
-Suppose teams already exists. In Up, create the child table before its indexes. A member can have a different handle in each team.
+Create the parent table first. A handle must be unique within a team, but different teams can use the same handle.
+
+    // Up
+    s.CreateTable("teams",
+        schema.ID("id"),
+        schema.String("name", 80),
+    )
 
     s.CreateTable("members",
         schema.ID("id"),
@@ -244,7 +253,11 @@ Suppose teams already exists. In Up, create the child table before its indexes. 
     s.UniqueIndex("members", "members_team_handle", "team_id", "handle")
     s.Index("members", "members_created", "created_at")
 
-In Down, s.DropTable("members") removes its indexes too. Drop child tables before their parents. Use CascadeOnDelete only when deleting the parent should delete its children. ForeignID alone sets the column type. References enforces the relationship.
+    // Down
+    s.DropTable("members")
+    s.DropTable("teams")
+
+Drop child tables before their parents. Dropping a table removes its indexes too. Use CascadeOnDelete only when deleting the parent should delete its children. ForeignID alone sets the column type. References enforces the relationship.
 
 ## Choose columns and defaults
 
@@ -581,7 +594,7 @@ With Cache v0.8.0 or later, use cache.NewMemory() for an isolated unit test. Kee
 
 When a feature introduces a durable file category such as avatars, invoices, exports, or attachments, inspect existing resources and prefer a purpose-named storage resource when the category has distinct access, retention, or deployment policy. Inject its generated manager/accessor into the owning service; do not write directly to an incidental local directory.
 
-For a new table, read goforj-migrations and run 'forj make:migration create_posts'. Use s.CreateTable and s.DropTable for the schema. Reserve s.SQL for operations the DSL cannot express. Confirm the App and local connection, preview with 'forj migrate --dry-run' and apply with 'forj migrate'. Scope both commands when multiple Apps or connections exist.
+For a new table, read goforj-migrations and run 'forj make:migration create_posts'. Use s.CreateTable and s.DropTable for the schema. ` + MigrationLayout + ` Reserve s.SQL for operations the DSL cannot express. Confirm the App and local connection, preview with 'forj migrate --dry-run' and apply with 'forj migrate'. Scope both commands when multiple Apps or connections exist.
 
 Once the table exists, run 'forj make:model posts --package posts'. Check NewPostRepo in inject_repositories_app.go. Add queries in internal/posts/queries.go using r.Builder(ctx). Inject *PostRepo into NewService and register posts.NewService in inject_services_app.go. Read goforj-app-registration for the command and controller constructors.
 

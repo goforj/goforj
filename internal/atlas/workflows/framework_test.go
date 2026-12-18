@@ -180,10 +180,11 @@ func TestMigrationAdvice(t *testing.T) {
 		task, workflow string
 		want           []string
 	}{
+		{"Create a migration for tickets and departments", "goforj-add-migration", []string{"each column on its own line", "blank line between tables"}},
 		{"Add a cascading foreign key on the child table", "goforj-add-migration", []string{"s.AddForeignKey", "References", "SQLite"}},
 		{"Add a PostgreSQL check constraint as NOT VALID", "goforj-add-migration", []string{"s.AddCheck", "NotValid()", "s.ValidateConstraint"}},
 		{"Build a composite index concurrently", "goforj-add-migration", []string{"Concurrently()", "s.DropIndex"}},
-		{"Create a model and migration with a nullable column, a unique index and foreign keys", "goforj-add-data-resource", []string{"Nullable()", "s.UniqueIndex", "schema.ForeignID"}},
+		{"Create a model and migration with a nullable column, a unique index and foreign keys", "goforj-add-data-resource", []string{"Nullable()", "s.UniqueIndex", "schema.ForeignID", "each column on its own line"}},
 	} {
 		plan, ok := Plan(fixtureContext(), PlanRequest{App: "marketplace", Task: tc.task})
 		if !ok || !slices.Contains(plan.WorkflowIDs, tc.workflow) {
