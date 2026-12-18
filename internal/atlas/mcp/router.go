@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -15,32 +16,32 @@ import (
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"goforj.dev/internal/atlas/config"
-	"goforj.dev/internal/toolchain"
 	"goforj.dev/version"
+	"golang.org/x/mod/modfile"
 )
 
 // router serializes access to the bounded process pool so eviction never closes an active call.
 type router struct {
 	mu       sync.Mutex
 	children map[string]*worker
-	connect  func(string, toolchain.Target) (*client.Client, error)
+	connect  func(string) (*client.Client, error)
 }
 
-// worker holds the capabilities negotiated with one Project's exact CLI.
+// worker holds the capabilities negotiated with one isolated Project process.
 type worker struct {
-	target toolchain.Target
-	client *client.Client
-	tools  []mcpgo.Tool
-	used   time.Time
+	manifest []byte
+	client   *client.Client
+	tools    []mcpgo.Tool
+	used     time.Time
 }
 
-// ServeRouter exposes stable tools even when Projects implement different Atlas protocols.
+// ServeRouter uses the running CLI for each Project while isolating working directories.
 func ServeRouter() error {
 	r := &router{children: make(map[string]*worker), connect: connectWorker}
 	defer r.close()
 	s := server.NewMCPServer("goforj-router", version.String(), server.WithToolCapabilities(false), server.WithRecovery())
 	root := mcpgo.WithString("project_root", mcpgo.Required(), mcpgo.Description("Absolute path of the target GoForj Project containing .goforj.yml and go.mod."))
-	s.AddTool(baseTool("project-tools", "List read-only Atlas tools and input schemas for this GoForj Project's framework version.", root), r.handle)
+	s.AddTool(baseTool("project-tools", "List read-only Atlas tools and input schemas for this GoForj Project.", root), r.handle)
 	s.AddTool(baseTool("project-call", "Call a read-only tool advertised by project-tools for this GoForj Project.", root, mcpgo.WithString("tool", mcpgo.Required()), mcpgo.WithObject("arguments", mcpgo.Description("Arguments matching the selected tool's input schema."))), r.handle)
 	return server.ServeStdio(s)
 }
@@ -70,7 +71,7 @@ func routerRoot(path string) (string, error) {
 	return root, nil
 }
 
-// handle rechecks the pin for every request, including calls after an upgrade in the same session.
+// handle rechecks the Project for every request, including calls after an upgrade in the same session.
 func (r *router) handle(ctx context.Context, req mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 	root, err := routerRoot(req.GetString("project_root", ""))
 	if err != nil {
@@ -85,7 +86,7 @@ func (r *router) handle(ctx context.Context, req mcpgo.CallToolRequest) (*mcpgo.
 		return mcpgo.NewToolResultError(fmt.Sprintf("Atlas unavailable for %s: %v. Use the Project instructions and skills.", root, err)), nil
 	}
 	if req.Params.Name == "project-tools" {
-		return mcpgo.NewToolResultJSON(map[string]any{"project_root": root, "version": w.target.Version, "tools": w.tools})
+		return mcpgo.NewToolResultJSON(map[string]any{"project_root": root, "version": version.Version, "tools": w.tools})
 	}
 	name := req.GetString("tool", "")
 	for _, t := range w.tools {
@@ -104,37 +105,31 @@ func (r *router) handle(ctx context.Context, req mcpgo.CallToolRequest) (*mcpgo.
 			r.drop(root)
 			return mcpgo.NewToolResultError(err.Error()), nil
 		}
-		if name == "application-info" && !result.IsError {
-			if info, ok := result.StructuredContent.(map[string]any); ok {
-				// Older Atlas versions returned the scaffold creation stamp in goforj_version.
-				if _, exists := info["cli_version"]; !exists {
-					info["scaffold_version"] = info["goforj_version"]
-					info["goforj_version"] = w.target.Version
-					info["cli_version"] = w.target.Version
-					return jsonResult(info)
-				}
-			}
-		}
 		return result, nil
 	}
-	return mcpgo.NewToolResultError(fmt.Sprintf("Atlas %s does not advertise %q. Check project-tools.", w.target.Version, name)), nil
+	return mcpgo.NewToolResultError(fmt.Sprintf("Atlas %s does not advertise %q. Check project-tools.", version.Version, name)), nil
 }
 
-// acquire limits the number of idle servers and replaces stale versions before dispatch.
+// acquire refreshes Project metadata when go.mod changes without changing executables.
 func (r *router) acquire(ctx context.Context, root string) (*worker, error) {
-	target, err := toolchain.Resolve(ctx, root)
+	path := filepath.Join(root, "go.mod")
+	manifest, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
-	if target.Version == "" {
-		return nil, fmt.Errorf("go.mod has no goforj.dev requirement")
-	}
 	if w := r.children[root]; w != nil {
-		if w.target == target {
+		if bytes.Equal(w.manifest, manifest) {
 			w.used = time.Now()
 			return w, nil
 		}
 		r.drop(root)
+	}
+	file, err := modfile.Parse(path, manifest, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(file.Require, func(req *modfile.Require) bool { return req.Mod.Path == "goforj.dev" }) {
+		return nil, fmt.Errorf("go.mod has no goforj.dev requirement")
 	}
 	if len(r.children) >= 4 {
 		oldest := ""
@@ -145,7 +140,7 @@ func (r *router) acquire(ctx context.Context, root string) (*worker, error) {
 		}
 		r.drop(oldest)
 	}
-	c, err := r.connect(root, target)
+	c, err := r.connect(root)
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +149,7 @@ func (r *router) acquire(ctx context.Context, root string) (*worker, error) {
 	init.Params.ClientInfo = mcpgo.Implementation{Name: "goforj-router", Version: version.String()}
 	if _, err := c.Initialize(ctx, init); err != nil {
 		c.Close()
-		return nil, fmt.Errorf("initialize Atlas %s: %w", target.Version, err)
+		return nil, fmt.Errorf("initialize Atlas %s: %w", version.Version, err)
 	}
 	list, err := c.ListTools(ctx, mcpgo.ListToolsRequest{})
 	if err != nil {
@@ -166,9 +161,9 @@ func (r *router) acquire(ctx context.Context, root string) (*worker, error) {
 	})
 	if len(tools) == 0 {
 		c.Close()
-		return nil, fmt.Errorf("Atlas %s has no read-only tools", target.Version)
+		return nil, fmt.Errorf("Atlas %s has no read-only tools", version.Version)
 	}
-	w := &worker{target: target, client: c, tools: tools, used: time.Now()}
+	w := &worker{manifest: manifest, client: c, tools: tools, used: time.Now()}
 	r.children[root] = w
 	return w, nil
 }
@@ -189,19 +184,14 @@ func (r *router) close() {
 }
 
 // connectWorker isolates each server in its own working directory.
-func connectWorker(root string, target toolchain.Target) (*client.Client, error) {
-	var err error
-	path := target.Path
-	if path == "" {
-		path, err = os.Executable()
-		if err != nil {
-			return nil, err
-		}
+func connectWorker(root string) (*client.Client, error) {
+	path, err := os.Executable()
+	if err != nil {
+		return nil, err
 	}
 	return client.NewStdioMCPClientWithOptions(path, nil, []string{"atlas:mcp"}, transport.WithCommandFunc(func(ctx context.Context, command string, _ []string, args []string) (*exec.Cmd, error) {
 		cmd := exec.CommandContext(ctx, command, args...)
 		cmd.Dir = root
-		cmd.Env = target.Environment(cmd.Environ())
 		return cmd, nil
 	}))
 }

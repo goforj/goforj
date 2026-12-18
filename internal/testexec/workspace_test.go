@@ -24,7 +24,6 @@ func TestWorkspaceExecutionAppliesWorkspacePolicy(t *testing.T) {
 	dir := t.TempDir()
 	modCache := filepath.Join(t.TempDir(), "module")
 	buildCache := filepath.Join(t.TempDir(), "build")
-	t.Setenv("GOFORJ_TOOLCHAIN", "auto")
 	t.Setenv(helperModeEnv, "verify")
 	t.Setenv(helperDirEnv, dir)
 	t.Setenv(helperModCacheEnv, modCache)
@@ -99,7 +98,6 @@ func TestWorkspaceHelperProcess(t *testing.T) {
 		os.Exit(7)
 	case "verify":
 		assertHelperPath(t, "working directory", currentDir(t), os.Getenv(helperDirEnv))
-		assertHelperValue(t, "GOFORJ_TOOLCHAIN", os.Getenv("GOFORJ_TOOLCHAIN"), "local")
 		assertHelperValue(t, "GOMODCACHE", os.Getenv("GOMODCACHE"), os.Getenv(helperModCacheEnv))
 		assertHelperValue(t, "GOCACHE", os.Getenv("GOCACHE"), os.Getenv(helperBuildCacheEnv))
 		if expected := os.Getenv(helperExpectedStep); expected != "" {

@@ -39,7 +39,6 @@ func Run() {
 	if build.HandleProfileTool(os.Args[1:]) {
 		return
 	}
-	dispatchProject(os.Args[1:])
 	launcher.Capture()
 	args := os.Args[1:]
 	inGeneratedApp := isGeneratedAppDir()

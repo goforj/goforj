@@ -11,7 +11,7 @@ import (
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 	"goforj.dev/internal/atlas/config"
-	"goforj.dev/internal/toolchain"
+	"goforj.dev/version"
 )
 
 // TestRouterBoundaries ensures the caller cannot use an implicit root, an opted-out Project or a stale worker.
@@ -36,22 +36,29 @@ func TestRouterBoundaries(t *testing.T) {
 	if err := config.Save(root, config.Default()); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("GOFORJ_TOOLCHAIN", "auto")
 	r := &router{}
 	if _, err := r.acquire(t.Context(), root); err == nil || !strings.Contains(err.Error(), "no goforj.dev") {
 		t.Fatalf("accepted unpinned Project: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("require goforj.dev latest\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.acquire(t.Context(), root); err == nil {
+		t.Fatal("accepted malformed manifest")
+	}
+	if _, err := r.acquire(t.Context(), t.TempDir()); !os.IsNotExist(err) {
+		t.Fatalf("missing manifest: %v", err)
 	}
 }
 
 // TestRouterPool exercises negotiation, routing, eviction and capability filtering without external releases.
 func TestRouterPool(t *testing.T) {
-	t.Setenv("GOFORJ_TOOLCHAIN", "local")
 	starts := 0
-	r := &router{children: map[string]*worker{}, connect: func(root string, _ toolchain.Target) (*client.Client, error) {
+	r := &router{children: map[string]*worker{}, connect: func(root string) (*client.Client, error) {
 		starts++
-		s := server.NewMCPServer("legacy", "1", server.WithToolCapabilities(false))
+		s := server.NewMCPServer("atlas", "1", server.WithToolCapabilities(false))
 		s.AddTool(baseTool("application-info", "info"), func(_ context.Context, _ mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-			return jsonResult(map[string]string{"project": root, "goforj_version": "0.24.0"})
+			return jsonResult(map[string]string{"project": root, "goforj_version": "v0.24.0", "cli_version": version.Version})
 		})
 		s.AddTool(mcpgo.NewTool("unverified"), func(_ context.Context, _ mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 			return mcpgo.NewToolResultError("unexpected tool"), nil
@@ -65,8 +72,11 @@ func TestRouterPool(t *testing.T) {
 	defer r.close()
 	for i := range 5 {
 		root := t.TempDir()
-		for _, file := range []string{".goforj.yml", "go.mod"} {
-			if err := os.WriteFile(filepath.Join(root, file), nil, 0600); err != nil {
+		for file, content := range map[string]string{
+			".goforj.yml": "project_name: demo\n",
+			"go.mod":      "module example.org/demo\nrequire goforj.dev v0.24.0\n",
+		} {
+			if err := os.WriteFile(filepath.Join(root, file), []byte(content), 0600); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -91,8 +101,8 @@ func TestRouterPool(t *testing.T) {
 		}
 		got := call("project-call", "application-info", nil)
 		info, ok := got.StructuredContent.(map[string]any)
-		if !ok || info["project"] != path || info["scaffold_version"] != "0.24.0" || info["cli_version"] == nil {
-			t.Fatalf("incorrect legacy info: %v", got)
+		if !ok || info["project"] != path || info["goforj_version"] != "v0.24.0" || info["cli_version"] != version.Version {
+			t.Fatalf("incorrect application info: %v", got)
 		}
 		if !call("project-call", "unverified", nil).IsError || !call("project-call", "application-info", "bad").IsError {
 			t.Fatal("accepted invalid call")
@@ -102,7 +112,9 @@ func TestRouterPool(t *testing.T) {
 		}
 	}
 	for root, w := range r.children {
-		w.target.Version = "stale"
+		if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("require goforj.dev v0.25.0\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
 		if got, err := r.acquire(t.Context(), root); err != nil || got == w {
 			t.Fatalf("did not replace stale worker: %v", err)
 		}

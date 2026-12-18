@@ -25,11 +25,17 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 ## Unreleased
 
+### Use the CLI you invoke
+
+Run `forj --version` to check the CLI that runs your commands. GoForj no longer installs or switches to another CLI based on the Project's `go.mod`. Go still uses that file to resolve App dependencies.
+
+If your CI workflow relied on automatic CLI selection, install the intended CLI version before running `forj`. You can remove `GOFORJ_TOOLCHAIN` from scripts that use this release. Run `forj atlas:update` to refresh Project guidance, then restart your agent to reload Atlas.
+
 ### Move database Apps from GORM to GoForj ORM
 
 Follow [Move an existing Project from GORM to GoForj ORM](docs/upgrades/orm.md) before applying the new database scaffold. This changes the connection API, generated model shape, transaction callbacks, auth providers and migration runner. Keep App-owned methods, persisted values and GoForj migration history intact. Use the native ORM instructions in place of earlier repository generation steps when crossing this boundary.
 
-For an existing database Project, run `GOFORJ_TOOLCHAIN=local forj atlas:update --skills --no-global` with the target CLI on your PATH. This installs `goforj-orm` even when the Project still pins the previous release. Atlas replaces the stock repository instructions in `upgrading-goforj` and preserves surrounding Project guidance. Start a new agent session to load the updated skills.
+For an existing database Project, run `forj atlas:update --skills --no-global` with the target CLI on your PATH. This installs `goforj-orm` even when the Project still pins the previous release. Atlas replaces the stock repository instructions in `upgrading-goforj` and preserves surrounding Project guidance. Start a new agent session to load the updated skills.
 
 New Projects record scaffold version `0.25.0` in `.goforj.yml`. Keep the original creation stamp in existing Projects.
 
@@ -37,7 +43,7 @@ New Projects record scaffold version `0.25.0` in `.goforj.yml`. Keep the origina
 
 ### Project CLI selection and Atlas routing
 
-From a Project root, App commands and Atlas MCP now use the `goforj.dev` version in `go.mod`. The first call may install that version into the user cache. For offline builds, preinstall a matching CLI. If your development or CI workflow replaces `goforj.dev` with a checkout or fork, select your trusted build with `GOFORJ_TOOLCHAIN=local`.
+In v0.55.0, App commands and Atlas MCP use the `goforj.dev` version in `go.mod`. The first call may install that version into the user cache. For offline builds, preinstall a matching CLI. If your development or CI workflow replaces `goforj.dev` with a checkout or fork, select your trusted build with `GOFORJ_TOOLCHAIN=local`.
 
 Run `forj atlas:update` and restart the agent to enable routing from another working directory. Use `--no-global` to skip user profile changes. The Project instructions and skills still work offline.
 

@@ -147,13 +147,13 @@ Look for `current` beside each selected agent, then start a new session. Without
 
 ### Use the global router
 
-Start a new agent session. In a trusted Project, use its `goforj-atlas` server. From another directory, the agent can call `project-tools` with the absolute `project_root` of the target Project. The result identifies the selected version and available read-only tools. For example, to inspect a Project at `/work/blog`, call `project-call` with this input.
+Start a new agent session. In a trusted Project, use its `goforj-atlas` server. From another directory, the agent can call `project-tools` with the absolute `project_root` of the target Project. The result identifies the CLI version and available read-only tools. For example, to inspect a Project at `/work/blog`, call `project-call` with this input.
 
 ```json
 {"project_root":"/work/blog","tool":"application-info","arguments":{}}
 ```
 
-The router checks the Project on every call and starts a separate `forj atlas:mcp` process for each Project. It replaces that process when the framework version changes. The agent can switch Projects in the same session. A Project that disables MCP in `.goforj/atlas.json` also disables routed calls.
+The router checks the Project on every call and starts a separate `forj atlas:mcp` process for each Project. Each process uses the router’s executable. The router restarts the Project process when `go.mod` changes. The agent can switch Projects in the same session. A Project that disables MCP in `.goforj/atlas.json` also disables routed calls.
 
 Run `forj atlas:doctor --global` to check the user files. The router starts as `forj atlas:mcp --router` and requires `forj` on the agent's PATH. Atlas preserves customized entries named `goforj-router`. If you already have a global `opencode.jsonc`, add the local server there manually.
 
@@ -165,13 +165,11 @@ Run `forj atlas:doctor --global` to check the user files. The router starts as `
 | Gemini CLI | `~/.gemini/settings.json` |
 | Copilot CLI | `~/.copilot/mcp-config.json` |
 
-### How GoForj chooses a version
+### CLI and Project versions
 
-Run commands from the Project root. App commands, generators and Atlas MCP use the `goforj.dev` requirement in `go.mod`, including a versioned replacement of that same module. The launcher reuses a matching executable or runs `go install` into a private directory under the user cache. The first call for a version needs Go and access to any missing modules. Later calls can use the cached executable offline.
+Run `forj --version` to check the CLI that handles your commands. From the Project root, run `forj atlas:update` to install guidance from that CLI. Restart your agent after updating the CLI or guidance.
 
-`forj --version` reports the installed launcher. Use that launcher for `forj new`, `forj render` and global setup. Run `forj atlas:update` after changing the framework version. If the target predates routing or cannot be installed, setup reports the fallback and uses the installed guidance with the Project's dependency information. App commands report unavailable versions. Local instructions and skills remain available.
-
-For a local checkout or a fork, use a trusted build explicitly, for example `GOFORJ_TOOLCHAIN=local forj build`. GoForj never selects a binary from a Project's replacement directory.
+Atlas uses the Project's `go.mod` to identify the framework and library APIs available to the App. Changing a dependency or adding a local replacement leaves the CLI unchanged. The `application-info` tool reports the CLI version in `cli_version` and the framework dependency in `goforj_version`. A local checkout can have an unknown module version.
 
 Edit [discovery.md](guidelines/discovery.md) to change the shared rule. Keep the marker names stable so older installations update in place.
 

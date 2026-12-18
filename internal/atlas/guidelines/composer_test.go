@@ -19,6 +19,8 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 	})
 	for _, expected := range []string{
 		"Inspect `.goforj.yml`",
+		"The `forj` binary you invoke runs the command.",
+		"The App uses the dependencies in `go.mod`.",
 		"Keep the App's configured database",
 		"DB_SUPPORTED_DRIVERS",
 		"use the matching `forj make:*` generator",

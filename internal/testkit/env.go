@@ -43,8 +43,6 @@ func ProcessEnv(toolsDir string, overrides map[string]string) []string {
 	base = append(base,
 		"GOFLAGS=",
 		"GOWORK=off",
-		// Rendered integration Projects intentionally replace goforj.dev with this checkout.
-		"GOFORJ_TOOLCHAIN=local",
 	)
 	return WithEnvOverrides(base, overrides)
 }
