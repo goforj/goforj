@@ -240,7 +240,8 @@ jobs:
   integration-shards:
     name: integration (${{ matrix.name }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Cold framework shards compile several independent generated apps, including race builds.
+    timeout-minutes: ${{ startsWith(matrix.name, 'framework ') && 25 || 15 }}
     strategy:
       fail-fast: false
       max-parallel: 5
