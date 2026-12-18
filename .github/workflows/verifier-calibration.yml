@@ -5,6 +5,14 @@ permissions:
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'internal/atlas/**'
+      - 'internal/scenarios/**'
+      - 'templates/**'
+      - 'internal/generate/**'
+      - '.github/workflows/verifier-calibration.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -17,7 +25,30 @@ env:
   WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
 
 jobs:
+  conventions:
+    if: github.event_name == 'pull_request'
+    name: Atlas framework conventions
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: set up go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: install wire
+        run: go install "$WIRE_INSTALL_TARGET"
+      - name: calibrate framework convention checks without a provider session
+        run: |
+          export GOPROXY="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)"
+          go test -count=1 -parallel=3 -timeout=20m -tags 'integration verifiercalibration' \
+            -run '^Test(AddAppCommand|AddMigration|AddValidatedWriteEndpoint|BuildPostsApp|CreateDataResource|ModelRelationships|RepairWireProvider)VerifierCalibration$' \
+            ./internal/atlas/eval/prepare
+
   calibration-shards:
+    if: github.event_name == 'workflow_dispatch'
     name: calibration (${{ matrix.shard }}/24)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -53,7 +84,7 @@ jobs:
 
   calibration:
     name: verifier calibration
-    if: ${{ always() }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
     needs: calibration-shards
     runs-on: ubuntu-latest
     steps:

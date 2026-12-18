@@ -63,7 +63,7 @@ Use the evaluation program at three cadences:
 | Provider smoke | Fresh sessions over the smallest release-critical tier | Detect tool-discovery and agent-behavior regressions early. |
 | Release benchmark | Repeated paired trials over the promoted portfolio | Publish reliability, per-capability outcomes, failure classes, and treatment attribution. |
 
-Start the `verifier calibration` workflow manually for changes to verifiers, scenario inputs, or the framework behavior they measure. The ordinary framework integration profile deliberately excludes these exhaustive fixture permutations:
+Pull requests that change Atlas, scenarios, templates, the generator, or the calibration workflow run the seven [framework convention checks](#framework-conventions) against generated Projects. Start the `verifier calibration` workflow manually to run all 24 shards. The ordinary framework integration profile deliberately excludes these exhaustive fixture permutations:
 
 ```sh
 forj test:integration framework --framework-profile=verifiercalibration --shard=1/24
@@ -100,6 +100,16 @@ The published scorecard includes all four profiles for the 32 evaluations promot
 ```
 
 Run `none` against `atlas` only to measure the combined experience. The CLI prints the number of provider sessions, maximum wall time, and scratch estimate before it loads provider authority; review those values before continuing. The current matrix is a coverage-complete diagnostic snapshot assembled from exact revision cohorts and targeted reruns. It is not a confidence interval or a claim that one attempt predicts future reliability.
+
+## Framework Conventions
+
+Use `--tier conventions` to check commands, migrations, validated writes, schema-derived models and repositories, relationships, provider wiring, and a publishing App. The publishing task asks an agent to save posts from the terminal and list them over HTTP. The verifier runs the command and reads the saved titles through the App against the same SQLite database.
+
+To compare offline guidance with Atlas MCP, use the [treatment ladder](#treatment-ladder) command with `--tier conventions --control agents-skills --treatment atlas`. One trial starts 14 fresh Codex sessions. Use a disposable credential and a separate artifact key. The local backend runs agent code without isolation. CI only runs calibration against maintained examples and deliberately broken variants. It needs no provider credentials.
+
+Read the paired counts on standard error after `suite` or `compare` finishes. Each row counts trials where both profiles passed a check, only the control passed, only the treatment passed, both failed, or a comparison was unavailable. Unpaired trials include skipped checks, ineligible evidence and interrupted sessions. The `diagnostic-completed` row tracks whether both attempts finished verification. Inspect individual checks to see what the applications did. The JSON results on standard output and the retained attempt reports contain the details.
+
+Quality checks do not change the application outcome. `new-go-doc-comments` looks for comments starting with the declaration name on functions, methods, types, constants and package variables in new production Go files. It skips tests and files with a Go generated-code header. `invoice-validation-api` looks for `web.BindValid` in `Controller.Store` with inline `input.Define` rules or a direct binding in the same file. A helper in another file can escape this syntax check. The HTTP probe tests whether the endpoint accepts valid requests and returns the expected errors.
 
 ## Adding an Evaluation
 

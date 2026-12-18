@@ -228,6 +228,7 @@ func (verifier *surfaceVerifier) Verify(ctx context.Context, input VerificationI
 	ownedPatterns = append(ownedPatterns, verifier.namedResourceOwnershipPatterns(input.ProjectRoot)...)
 	ownershipChanges := slices.DeleteFunc(slices.Clone(input.Changes), func(change ProjectChange) bool {
 		return newAppHTTPTest(change, verifier.contract.httpTestApps...) ||
+			(verifier.ID() == "build-posts-app/v2" && newPublishingReadme(change)) ||
 			(verifier.contract.id == "add-validated-write-endpoint/v2" && validationDependencyPromotion(input.ProjectRoot, change)) ||
 			(verifier.contract.id == "create-additional-app/v1" && generatedStatuspageGuidance(input.ProjectRoot, change))
 	})
@@ -236,6 +237,12 @@ func (verifier *surfaceVerifier) Verify(ctx context.Context, input VerificationI
 		ownedPatterns = append(ownedPatterns, doc.change.Path)
 	}
 	checks := []EndpointResult{verifySurfaceOwnership(ownershipChanges, ownedPatterns), verifyChangedGoFormatting(input.ProjectRoot, input.Changes)}
+	if docs := newGoDocumentation(input.ProjectRoot, input.Changes); docs.Status != EndpointIneligible {
+		checks = append(checks, docs)
+	}
+	if verifier.ID() == "add-validated-write-endpoint/v2" {
+		checks = append(checks, invoiceValidationCalls(input.ProjectRoot))
+	}
 	if len(verifier.contract.requiredChanges) > 0 {
 		checks = append(checks, verifyRequiredSurfaceChanges(input.Changes, verifier.contract.requiredChanges))
 	}
