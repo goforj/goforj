@@ -90,7 +90,9 @@ func sqliteTransaction(db *session, rebuild bool, fn func() error) (err error) {
 	cleanup := db.WithContext(context.WithoutCancel(db.ctx))
 	restore := func(query string) {
 		if cleanupErr := cleanup.Exec(query).Error; cleanupErr != nil {
-			_ = db.conn.(*sql.Conn).Raw(func(any) error { return driver.ErrBadConn })
+			if conn, ok := db.conn.(interface{ Raw(func(any) error) error }); ok {
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			}
 			err = errors.Join(err, fmt.Errorf("%s: %w", query, cleanupErr))
 		}
 	}

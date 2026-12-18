@@ -37,7 +37,9 @@ func Run(ctx context.Context, db Connection, dialect string, changes []Change, o
 	}
 	current := &session{ctx: ctx, conn: db, dialect: dialect}
 	switch source := db.(type) {
-	case *sql.DB:
+	case interface {
+		Conn(context.Context) (*sql.Conn, error)
+	}:
 		conn, err := source.Conn(ctx)
 		if err != nil {
 			return nil, err

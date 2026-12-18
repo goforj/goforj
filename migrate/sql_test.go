@@ -3,6 +3,7 @@ package migrate
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"testing"
 )
@@ -91,5 +92,53 @@ func TestPostgresParametersPreserveSQL(t *testing.T) {
 		if got := db.bind(tc.query, tc.args...); got != tc.want {
 			t.Errorf("bind(%q) = %q, want %q", tc.query, got, tc.want)
 		}
+	}
+}
+
+// wrappedPool exposes database/sql connection pinning through an application wrapper.
+type wrappedPool struct{ *sql.DB }
+
+// TestWrappedPoolPinsSQLite checks that DDL, history and transaction control share one connection.
+func TestWrappedPoolPinsSQLite(t *testing.T) {
+	db := parentFixture(t, true)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Closing each idle connection makes any unpinned transaction fail deterministically.
+	pool.SetMaxIdleConns(0)
+	change := Typed("app", "default", "rebuild", "", rebuildParent{})
+	if _, err := Run(t.Context(), wrappedPool{pool}, "sqlite", []Change{change}, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	checkParentFixture(t, db, true)
+}
+
+// rollbackFailure simulates a caller-owned connection that cannot discard a driver handle.
+type rollbackFailure struct {
+	Connection
+	err error
+}
+
+// ExecContext reports the cleanup failure after SQLite has released the fixture lock.
+func (c rollbackFailure) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	result, err := c.Connection.ExecContext(ctx, query, args...)
+	if query == "ROLLBACK" && err == nil {
+		return nil, c.err
+	}
+	return result, err
+}
+
+// TestWrappedSQLiteRollbackFailure keeps both causes available to the caller.
+func TestWrappedSQLiteRollbackFailure(t *testing.T) {
+	db := parentFixture(t, true)
+	applyErr := errors.New("apply failure")
+	rollbackErr := errors.New("rollback failure")
+	err := db.Connection(func(pinned *session) error {
+		pinned.conn = rollbackFailure{pinned.conn, rollbackErr}
+		return sqliteTransaction(pinned, false, func() error { return applyErr })
+	})
+	if !errors.Is(err, applyErr) || !errors.Is(err, rollbackErr) {
+		t.Fatalf("lost migration errors: %v", err)
 	}
 }

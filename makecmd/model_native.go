@@ -26,7 +26,15 @@ func (c *ModelCmd) checkModelMode() error {
 	if err != nil {
 		return err
 	}
-	if current.exists && (!bytes.HasPrefix(current.data, []byte(nativeHeader)) || !bytes.Contains(current.data, []byte(`"goforj.dev/orm"`)) || bytes.Contains(current.data, []byte(`"gorm.io/gorm"`))) {
+	if current.exists {
+		return checkNativeBindings(path, current.data)
+	}
+	return nil
+}
+
+// checkNativeBindings checks the actual bytes being staged as well as the early preflight.
+func checkNativeBindings(path string, data []byte) error {
+	if !bytes.HasPrefix(data, []byte(nativeHeader)) || !bytes.Contains(data, []byte(`"goforj.dev/orm"`)) || bytes.Contains(data, []byte(`"gorm.io/gorm"`)) {
 		return fmt.Errorf("refusing to replace %s, choose a separate package", path)
 	}
 	return nil
@@ -134,6 +142,11 @@ func (c *ModelCmd) stageNative(plan *makerPlan, dialect string, run func(...stri
 		data, err := plan.read(path)
 		if err != nil {
 			return false, "", err
+		}
+		if file == "queries_gen.go" {
+			if err := checkNativeBindings(path, data); err != nil {
+				return false, "", err
+			}
 		}
 		parsed, err := parser.ParseFile(token.NewFileSet(), path, data, parser.ParseComments)
 		if err != nil {

@@ -269,9 +269,14 @@ func (p *makerPlan) finishRemoval(path string, preview bool) error {
 	if err := maker.ValidateBehaviorDestination(path); err != nil {
 		return err
 	}
-	source, err := inspectFile(path)
-	if err != nil {
-		return err
+	// Keep the snapshot that passed the ownership checks before generation.
+	source, inspected := p.originals[path]
+	if !inspected {
+		var err error
+		source, err = inspectFile(path)
+		if err != nil {
+			return err
+		}
 	}
 	if source.exists {
 		p.edits = append(p.edits, makerEdit{path: path, before: source})

@@ -55,6 +55,16 @@ func TestNativeStageGuards(t *testing.T) {
 	if _, _, err := cmd.stageNative(&plan, "sqlite", run); err == nil || err.Error() != "sync failed" || len(plan.edits) != 0 {
 		t.Fatalf("failed sync: %v", err)
 	}
+	bindings := filepath.Join(dir, "queries_gen.go")
+	if err := os.WriteFile(bindings, []byte("package blog"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := cmd.stageNative(&plan, "sqlite", run); err == nil || !strings.Contains(err.Error(), "refusing") {
+		t.Fatalf("staged unowned bindings: %v", err)
+	}
+	if err := os.Remove(bindings); err != nil {
+		t.Fatal(err)
+	}
 	file := filepath.Join(dir, "post.go")
 	if _, err := os.Stat(file); !os.IsNotExist(err) {
 		t.Fatalf("unexpected model: %v", err)
@@ -154,5 +164,42 @@ exit 1
 	const download = "mod download " + ormgenModule + " \n"
 	if string(got) != download+download+"run "+ormgenModule+" make:model fixture.db\n" {
 		t.Fatalf("unexpected tool sequence: %q", got)
+	}
+}
+
+// TestNativeRemovalConcurrentEdit keeps both files when the owner edits a model during sync.
+func TestNativeRemovalConcurrentEdit(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "blog")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	model := filepath.Join(dir, "post.go")
+	queries := filepath.Join(dir, "queries_gen.go")
+	const scaffold = "package blog\n//orm:columns\ntype Post struct{}\nfunc(Post) TableName()string{return \"posts\"}\n"
+	const edited = scaffold + "func(PostQuery) Published() {}\n"
+	const bindings = nativeHeader + "package blog\nimport \"goforj.dev/orm\"\n"
+	for path, data := range map[string]string{model: scaffold, queries: bindings} {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := ModelCmd{Output: dir, Table: "posts", Remove: true}
+	var plan makerPlan
+	_, path, err := cmd.stageNative(&plan, "sqlite", func(args ...string) error {
+		if err := os.WriteFile(model, []byte(edited), 0600); err != nil {
+			return err
+		}
+		return os.Remove(filepath.Join(args[5], "queries_gen.go"))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.finishRemoval(path, false); err == nil || !strings.Contains(err.Error(), "changed during generation") {
+		t.Fatalf("expected stale model error, got %v", err)
+	}
+	for file, want := range map[string]string{model: edited, queries: bindings} {
+		if got, err := os.ReadFile(file); err != nil || string(got) != want {
+			t.Fatalf("%s changed after rejected removal: %v", file, err)
+		}
 	}
 }
