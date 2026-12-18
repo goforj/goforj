@@ -1052,6 +1052,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			enabled: projectComponents.HasDatabase(),
 			templates: append([]string{
 				"internal/resources/database/connections.go.tmpl",
+				"internal/resources/database/orm.go.tmpl",
 				"internal/resources/database/gorm_log_writer.go.tmpl",
 				"internal/resources/database/connections_test.go.tmpl",
 				"internal/cmd/db_shell_cmd.go.tmpl",

@@ -13,6 +13,7 @@ import (
 // databaseSet is a wire set that provides the database connection.
 var databaseSet = wire.NewSet(
 	database.NewConnections,
+	database.NewORM,
 	migrations.NewMigrateCmd,
 	migrations.NewMigrateRollbackCmd,
 	repositorySet,

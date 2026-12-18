@@ -48,6 +48,7 @@ const (
 
 // ModelCmd generates models and repository helpers from database tables.
 type ModelCmd struct {
+	Native        bool
 	Config        string
 	Table         string
 	Output        string
@@ -63,6 +64,7 @@ type ModelCmd struct {
 	EditorCommand string
 
 	openDatabase func() (*sql.DB, string, error)
+	ormSource    func() (string, string, error)
 }
 
 // NewModelCmd defers opening the App database until a command needs to inspect its schema.
@@ -74,6 +76,7 @@ func NewModelCmd(openDatabase func() (*sql.DB, string, error)) *ModelCmd {
 func (c *ModelCmd) Define(cmd *command.Command) {
 	cmd.Name("make:model").Summary("Create a new model")
 	cmd.Description(c.Help())
+	cmd.Flag(&c.Native).Help("Generate a native ORM model and package queries without a repository. Repeats preserve model fields and refresh bindings.")
 	cmd.Flag(&c.Config).Help("Optional path to YAML relationship config").Default(".db-relationships.yaml")
 	cmd.Arg(&c.Table).Help("Table name to generate model for")
 	cmd.Flag(&c.Output).Help("Directory to write the model to").Default("./internal/models")
@@ -93,6 +96,7 @@ func (c *ModelCmd) Define(cmd *command.Command) {
 func (*ModelCmd) Help() string {
 	return maker.CommandExamples(
 		maker.CommandExample("make:model", "users"),
+		maker.CommandExample("make:model", "posts", "--package", "blog", "--native"),
 	)
 }
 
@@ -162,6 +166,9 @@ func (c *ModelCmd) Run() error {
 	if c.Diff && c.Remove {
 		return fmt.Errorf("--diff is only supported for creation")
 	}
+	if err := c.checkModelMode(); err != nil {
+		return err
+	}
 	if c.Remove {
 		return c.remove()
 	}
@@ -170,7 +177,11 @@ func (c *ModelCmd) Run() error {
 	}
 
 	var plan makerPlan
-	updated, filename, err := c.run(&plan)
+	generate := c.run
+	if c.Native {
+		generate = c.runNative
+	}
+	updated, filename, err := generate(&plan)
 	if err != nil {
 		return err
 	}

@@ -144,7 +144,7 @@ Common default app files:
 
 For named apps, use 'app/<name>/...' and 'app/<name>/wire/...'.
 
-When a feature has multiple entry points, share behavior through an injected service. For example, after generating the posts repository, add these constructors in internal/posts. Store each dependency on the receiving type.
+When a feature has multiple entry points, share behavior through an injected service. For a native ORM package, inject orm.DB into NewService. For a GORM package, after generating the posts repository, add these constructors in internal/posts. Store each dependency on the receiving type.
 
     // NewService receives the repository registered by make:model.
     func NewService(repo *PostRepo) *Service { return &Service{repo: repo} }
@@ -326,18 +326,23 @@ Built binaries map to app entrypoints:
 - './bin/<app>'
 `
 
+// NativeModels keeps the model ownership and transaction rules consistent across Atlas surfaces.
+const NativeModels = "For native ORM packages, confirm 'forj make:model --help' lists --native and database.NewORM is wired. Run 'forj make:model posts --package blog --native' against the default database. Keep Post and reusable PostQuery methods in internal/blog/post.go. Let ormgen own queries_gen.go and relationship blocks. Reruns refresh bindings from the Go model. Add new scalar fields to the model before regenerating. Inject orm.DB once into the service and call db.Query[blog.Post]().All(ctx). Use the callback tx for native transactions. Inside Connections.Transaction borrow connections.For(ctx).ORM(\"default\") with the callback context. Skip repository providers. Native queries bypass GORM hooks, including encryption and compression. Keep existing GORM packages on their current path."
+
 const databaseDataAccess = `
 # GoForj Database And Data Access
 
-Resolve database handles per operation. In generated repositories, use 'Builder(ctx)' for custom queries. For a workflow that writes through several repositories, open a transaction on the shared connections and give every repository the callback context.
+` + NativeModels + `
+
+For GORM, resolve database handles per operation. In generated repositories, use 'Builder(ctx)' for custom queries. For a workflow that writes through several repositories, open a transaction on the shared connections and give every repository the callback context.
 
 Agents should inspect schema through Atlas read-only tools when available. Do not guess table names when the project can report them.
 
-Use 'forj make:model <table> --package <package>' when an existing table needs GoForj's schema-derived model and repository scaffold. Inspect related tables, foreign keys, and nearby repository conventions before modeling relationships. Declare supported relationships in '.db-relationships.yaml' so the generator can validate keys and emit relationship fields; keep preload, join, and repository query policy in App-owned repository methods.
+For GORM, use 'forj make:model <table> --package <package>' when an existing table needs GoForj's schema-derived model and repository scaffold. Inspect related tables, foreign keys, and nearby repository conventions before modeling relationships. Declare supported relationships in '.db-relationships.yaml' so the generator can validate keys and emit relationship fields; keep preload, join, and repository query policy in App-owned repository methods.
 
 Check the installed Crypt major version before editing encrypted fields. With 'goforj.dev/crypt/v2', use 'crypt.Encrypt(value)' and 'crypt.Decrypt[T](token)'. Read model text as 'string' and compressed data as '[]byte'. Keep the existing APP_KEY and previous keys during upgrades.
 
-Keep relationship lookup and persistence-specific eager loading in repositories. Controllers, commands, jobs, and frontend code should call application services rather than navigating the database directly.
+Keep GORM relationship lookup and persistence-specific eager loading in repositories. Controllers, commands, jobs, and frontend code should call application services rather than navigating the database directly.
 
 Never expose database secrets in agent output. Read-only query tools must be bounded by timeout and row limits.
 `
@@ -616,13 +621,15 @@ When a feature introduces a durable file category such as avatars, invoices, exp
 
 For a new table, read goforj-migrations and run 'forj make:migration create_posts'. Use s.CreateTable and s.DropTable for the schema. ` + MigrationLayout + ` Reserve s.SQL for operations the DSL cannot express. Confirm the App and local connection, preview with 'forj migrate --dry-run' and apply with 'forj migrate'. Scope both commands when multiple Apps or connections exist.
 
-Once the table exists, run 'forj make:model posts --package posts'. Check NewPostRepo in inject_repositories_app.go. Add queries in internal/posts/queries.go using r.Builder(ctx). Inject *PostRepo into NewService and register posts.NewService in inject_services_app.go. Read goforj-app-registration for the command and controller constructors.
+` + NativeModels + `
+
+For GORM, once the table exists, run 'forj make:model posts --package posts'. Check NewPostRepo in inject_repositories_app.go. Add queries in internal/posts/queries.go using r.Builder(ctx). Inject *PostRepo into NewService and register posts.NewService in inject_services_app.go. Read goforj-app-registration for the command and controller constructors.
 
 Read the configured managers under 'internal/resources/'. Pass the caller context to operations such as 'disk.Put(ctx, path, body)' and 'profiles.GetString(ctx, key)'.
 
 Generated repositories resolve 'db.For(ctx).Default()' for each operation. Coordinate writes across repositories with 'db.Transaction(ctx, func(txCtx context.Context) error { ... })' and pass txCtx to every participating repository call.
 
-The model generator derives fields from an existing table and reads supported relationship declarations from '.db-relationships.yaml'. Inspect the actual schema first, use the relationship config for generated fields, then keep relationship loading and repository query policy in App-owned repository code.
+The GORM model generator derives fields from an existing table and reads supported relationship declarations from '.db-relationships.yaml'. Inspect the actual schema first, use the relationship config for generated fields, then keep relationship loading and repository query policy in App-owned repository code.
 
 Verify with 'forj build', Go tests and App-specific migration or route commands when relevant. Use read-only Atlas schema inspection when available.
 `

@@ -1,0 +1,71 @@
+package database
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	"goforj.dev/orm"
+	"goforj.dev/orm/plugins/gormbridge"
+)
+
+// NewORM supplies one injectable session over the App's default pool.
+// Inside Connections.Transaction use For(ctx).ORM("default") to share its transaction.
+func NewORM(c *Connections) (orm.DB, error) {
+	pool, dialect, err := c.DefaultSQL()
+	if err != nil {
+		return orm.DB{}, err
+	}
+	switch orm.Dialect(dialect) {
+	case orm.SQLite, orm.Postgres, orm.MySQL:
+	default:
+		return orm.DB{}, fmt.Errorf("database: unsupported ORM dialect %q", dialect)
+	}
+	return orm.Open(nil, orm.Config{
+		Dialect: orm.Dialect(dialect),
+		Resolve: func(ctx context.Context, route orm.Route) (*sql.DB, error) {
+			if _, active := ctx.Value(transactionKey{}).(transactionScope); active {
+				return nil, errors.New("database: inside Connections.Transaction use connections.For(ctx).ORM(\"default\")")
+			}
+			if route.Shard != "" {
+				return nil, errors.New("database: use connections.For(ctx).ORM(name) for named connections")
+			}
+			return pool, nil
+		},
+	}), nil
+}
+
+// ORM borrows the selected pool or active transaction without inheriting GORM callbacks.
+func (s ScopedConnections) ORM(name string) (orm.DB, error) {
+	conn, err := s.Connection(name)
+	if err != nil {
+		return orm.DB{}, err
+	}
+	return gormbridge.Borrow(conn)
+}
+
+// ORMSource supplies the default dialect and generator input without logging a DSN.
+func (c *Connections) ORMSource() (string, string, error) {
+	pool, dialect, err := c.DefaultSQL()
+	if err != nil {
+		return "", "", err
+	}
+	if dialect == "sqlite" {
+		var file string
+		if err := pool.QueryRow("SELECT file FROM pragma_database_list WHERE name='main'").Scan(&file); err != nil {
+			return "", "", err
+		}
+		if file == "" {
+			return "", "", errors.New("ormgen requires a file-backed SQLite database")
+		}
+		return dialect, file, nil
+	}
+	name := c.defaultName()
+	dsn := strings.TrimSpace(envOr(name, "DSN"))
+	if dsn == "" {
+		dsn, err = buildDSN(name, dialect)
+	}
+	return dialect, dsn, err
+}

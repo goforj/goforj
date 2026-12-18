@@ -77,6 +77,8 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/queue/driver/sqlqueuecore":                          "v0.8.0",
 	"goforj.dev/queue/driver/sqsqueue":                              "v0.8.0",
 	"goforj.dev/scheduler/v2":                                       "v2.6.0",
+	"goforj.dev/orm":                                                "v0.3.0",
+	"goforj.dev/orm/plugins/gormbridge":                             "v0.3.0",
 	"goforj.dev/sqlite":                                             "v1.0.0",
 	"goforj.dev/storage":                                            "v0.21.0",
 	"goforj.dev/storage/driver/dropboxstorage":                      "v0.21.0",

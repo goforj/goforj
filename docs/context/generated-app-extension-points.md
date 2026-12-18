@@ -14,6 +14,38 @@ Use this when adding:
 - shutdown hooks
 - custom app runtime wiring
 
+## Native ORM models
+
+For a new package, apply the migration to the App's default database and preview the model.
+
+```sh
+forj make:model posts --package blog --native --diff
+forj make:model posts --package blog --native
+```
+
+The maker runs the pinned ormgen CLI. Its first run may download Go modules. SQLite requires a file-backed database. Generate related tables in the same package so ormgen can follow foreign keys.
+
+Keep domain methods and reusable query filters beside the struct in `internal/blog/post.go`. For a table with a boolean `published` column, add this method.
+
+```go
+// Published selects posts visible to readers.
+func (q PostQuery) Published() PostQuery {
+    return q.Filter(Posts().Published.Eq(true))
+}
+```
+
+Inject `orm.DB` from `goforj.dev/orm` into the service. Run `forj build` after changing the constructor. The same dependency serves every model.
+
+```go
+posts, err := s.db.Query[blog.Post]().Published().All(ctx)
+```
+
+Use the callback session for every operation inside `s.db.Transaction`. For an existing GoForj `Connections.Transaction`, call `connections.For(ctx).ORM("default")` with the callback context. The injected session rejects queries with that context to prevent writes outside the transaction. Use the scoped adapter for named connections and raw SQL. The App owns the pool and closes it at shutdown.
+
+Rerun the same maker command to refresh `queries_gen.go` and the marked relationship fields. The initial scaffold derives scalar fields from the table. Maintain those fields yourself as the schema changes. Review JSON tags before exposing a model through an API.
+
+Keep GORM models in separate packages and continue using the maker without `--native` for them. Native queries bypass GORM callbacks, logging and scopes. Models that depend on encryption or compression hooks require the GORM path.
+
 ## Routes
 
 Use the app’s route registration surfaces and generated controller wiring.

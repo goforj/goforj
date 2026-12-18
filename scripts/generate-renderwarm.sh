@@ -27,6 +27,7 @@ module_for_import() {
     go.opentelemetry.io/proto/otlp/*) echo "go.opentelemetry.io/proto/otlp" ;;
     charm.land/lipgloss/v2/*) echo "charm.land/lipgloss/v2" ;;
     goforj.dev/search/driver/blevesearch) echo "goforj.dev/search/driver/blevesearch" ;;
+    goforj.dev/orm/plugins/gormbridge) echo "$1" ;;
     goforj.dev/search/*) echo "goforj.dev/search" ;;
     goforj.dev/events/eventscore) echo "goforj.dev/events/eventscore" ;;
     goforj.dev/events/eventscore/*) echo "goforj.dev/events/eventscore" ;;
@@ -160,6 +161,7 @@ override_version_for_module() {
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
     go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk) echo "v1.47.0" ;;
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
+    goforj.dev/orm|goforj.dev/orm/plugins/gormbridge) echo "v0.3.0" ;;
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.0" ;;
     goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.3.0" ;;
