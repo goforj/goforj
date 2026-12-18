@@ -4,12 +4,6 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
-## Project CLI selection and Atlas routing
-
-From a Project root, App commands and Atlas MCP now use the `goforj.dev` version in `go.mod`. The first call may install that version into the user cache. For offline builds, preinstall a matching CLI. If your development or CI workflow replaces `goforj.dev` with a checkout or fork, select your trusted build with `GOFORJ_TOOLCHAIN=local`.
-
-Run `forj atlas:update` and restart the agent to enable routing from another working directory. Use `--no-global` to skip user profile changes. The Project instructions and skills still work offline.
-
 ## Review environment defaults on every upgrade
 
 A render can leave earlier defaults in Project-owned files. Compare the settings that changed between releases with `.env`, `.env.example`, environment-specific files, and deployment overrides. Use the previous template and Project history to distinguish stock values from deliberate overrides. Keep custom settings and flag any values whose purpose is unclear.
@@ -28,6 +22,14 @@ Clear the old `90s` value only if it came from the template and the App still us
 After rebuilding an App with the scheduler enabled, run `forj about` or `forj <app> about` in the affected environment. After this change, the Runtime section should show `30s` for both settings. If you still see `1m30s (effective 30s)`, check which override supplies the old value.
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
+
+## v0.55.0
+
+### Project CLI selection and Atlas routing
+
+From a Project root, App commands and Atlas MCP now use the `goforj.dev` version in `go.mod`. The first call may install that version into the user cache. For offline builds, preinstall a matching CLI. If your development or CI workflow replaces `goforj.dev` with a checkout or fork, select your trusted build with `GOFORJ_TOOLCHAIN=local`.
+
+Run `forj atlas:update` and restart the agent to enable routing from another working directory. Use `--no-global` to skip user profile changes. The Project instructions and skills still work offline.
 
 ## v0.53.0
 
