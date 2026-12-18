@@ -28,7 +28,7 @@ require (
 	go.opentelemetry.io/otel/sdk/log v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.0
-	goforj.dev v0.56.1-0.20261218081821-ffc06a801f08
+	goforj.dev v0.56.1-0.20261218082805-72355e9d5aea
 	goforj.dev/cache v0.10.1
 	goforj.dev/cache/cachecore v0.10.1
 	goforj.dev/cache/driver/rediscache v0.10.1
