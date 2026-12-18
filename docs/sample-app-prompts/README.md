@@ -1,6 +1,6 @@
 # Sample App Prompts
 
-These prompts are small, repeatable application builds for evaluating how effectively an AI agent can work with a stock GoForj project.
+These prompts are repeatable application builds for evaluating how effectively an AI agent can work with a stock GoForj project.
 
 The applications intentionally use ordinary product requirements rather than framework-specific implementation instructions. An effective agent should discover and use GoForj's generated structure, maker commands, App composition points, primitives, development workflow, and inspection surfaces.
 
@@ -9,6 +9,9 @@ The applications intentionally use ordinary product requirements rather than fra
 - [PhotoDrop](photodrop.md): a private photo library with people tagging and controlled sharing
 - [PocketDesk](pocketdesk.md): a small team support desk
 - [Gather](gather.md): event registration with capacity and a waitlist
+- [Lantern](lantern.md) tests a Vue help desk with department permissions, response deadlines, and background reports.
+
+For Lantern, start with the Vue starter kit, SQLite, and local services. Give the agent only the Lantern prompt and the path to the Project. To test discovery, launch the agent from an empty sibling directory. After the first build, keep the populated database and start a fresh session with [Lantern's company isolation follow-up](lantern-companies.md). The follow-up uses the same Project.
 
 PhotoDrop is the recommended flagship benchmark. It is immediately relatable,
 visually demonstrable, connected to the existing GoForj site, and exercises most
