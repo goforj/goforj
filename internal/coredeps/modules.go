@@ -11,7 +11,7 @@ import (
 )
 
 // FrameworkModuleMinimum keeps generated Apps on a revision with native ORM makers, migrations and benchmarks.
-const FrameworkModuleMinimum = "v0.56.1-0.20261218080359-b37010a5ffa8"
+const FrameworkModuleMinimum = "v0.56.1-0.20261218081821-ffc06a801f08"
 
 // FrameworkModuleFallback supplies compatible runtime APIs for locally built renderers.
 const FrameworkModuleFallback = FrameworkModuleMinimum
