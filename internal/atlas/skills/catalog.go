@@ -187,7 +187,7 @@ Inspect existing source before running a maker. When help describes '--dry-run' 
 `
 
 // GoChainLayout applies to fluent Go APIs regardless of the installed components.
-const GoChainLayout = "Keep short method chains on one line when they express one operation. When a chain combines distinct operations, put each stage on its own line. Leave the dot at the end of the preceding line. Keep related arguments together. Apply this rule to queries, HTTP requests, validation rules and other builders."
+const GoChainLayout = "Keep short method chains on one line when they describe one operation and fit within 100 columns, including indentation. For example, keep `cmd.Name(...).Summary(...)` together when it fits. Above 100 columns, wrap between calls. Keep string literals intact. When a chain combines distinct operations, put each stage on its own line even below that limit. Leave the dot at the end of the preceding line. Keep related arguments together. Apply this rule to queries, HTTP requests, validation rules and other builders."
 
 // QueryLayout adds predicate formatting to the general rule for method chains.
 const QueryLayout = GoChainLayout + " In a `Filter` with multiple predicates, put each predicate on its own line with a trailing comma. A direct lookup such as `db.Query[Ticket]().ByID(ctx, id)` fits on one line."
@@ -207,6 +207,15 @@ const goPackageDesign = `
 Before writing or reviewing Go, read the relevant sections of Google Go Style under .goforj/go-style/ from the Project root. Start with guide.md, use decisions.md for specific questions such as indentation confusion, and consult best-practices.md for examples.
 
 ` + QueryLayout + `
+
+A command name and summary describe one command. This declaration fits on one line.
+
+    cmd.Name("lantern:resolve").Summary("Resolve tickets waiting longer than seven days")
+
+A longer summary takes the chain past 100 columns. Break after the dot.
+
+    cmd.Name("lantern:resolve").
+        Summary("Resolve tickets that have waited more than seven days for a customer response")
 
 Use the injected mail manager to select the default mailer. Keep the recipient's email and name together in one call.
 

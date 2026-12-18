@@ -229,6 +229,20 @@ func TestGoChainLayout(t *testing.T) {
 	}
 }
 
+// TestCommandChainLayout keeps the examples on opposite sides of the wrapping threshold.
+func TestCommandChainLayout(t *testing.T) {
+	guide, _ := ByName("goforj-go-package-design")
+	const short = `    cmd.Name("lantern:resolve").Summary("Resolve tickets waiting longer than seven days")`
+	const wrapped = `    cmd.Name("lantern:resolve").
+        Summary("Resolve tickets that have waited more than seven days for a customer response")`
+	if len(short) > 100 || !strings.Contains(guide.Content, short) {
+		t.Error("keep a command declaration within 100 columns inline")
+	}
+	if len(strings.Replace(wrapped, "\n        ", "", 1)) <= 100 || !strings.Contains(guide.Content, wrapped) {
+		t.Error("wrap longer command declarations between calls")
+	}
+}
+
 // TestStructLayout keeps the field mapping example available in skills-only installs.
 func TestStructLayout(t *testing.T) {
 	guide, ok := ByName("goforj-go-package-design")
