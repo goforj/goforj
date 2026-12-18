@@ -225,7 +225,7 @@ func FrameworkGuides() []FrameworkGuide {
 				Path:     "applications/mail",
 				Heading:  "Send a Message",
 				Keywords: "mail|email|mailer|emails",
-				Action:   "Inject the mail manager and send through `Default().To(email, name).Subject(subject).Text(body).Send(ctx)`.",
+				Action:   "Inject the mail manager. Start with `mailer := manager.Default()` and build the message with `mailer.Message()`. Put `To(email, name)`, `Subject(subject)`, `Text(body)` and `Send(ctx)` on separate lines.",
 				Check:    "Check recipient, subject and body in local capture. Exercise delivery failure without contacting a real recipient.",
 			},
 			{

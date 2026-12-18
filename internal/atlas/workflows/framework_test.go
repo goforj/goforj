@@ -213,3 +213,73 @@ func TestMigrationValidationPlan(t *testing.T) {
 		t.Errorf("unrelated migration advice: %+v", result)
 	}
 }
+
+// TestDatabasePlanPreservesConfiguration covers both planning and verification entry points.
+func TestDatabasePlanPreservesConfiguration(t *testing.T) {
+	for _, task := range []string{"add a foreign key", "create a photos table and model", "update a repository method"} {
+		req := PlanRequest{App: "marketplace", Task: task}
+		plan, ok := Plan(fixtureContext(), req)
+		if !ok || !containsPart(plan.Warnings, "DB_DRIVER") {
+			t.Errorf("%s missing database guidance in workflow plan", task)
+		}
+		if !containsPart(ValidationPlan(fixtureContext(), req).Warnings, "DB_DRIVER") {
+			t.Errorf("%s missing database guidance in validation plan", task)
+		}
+	}
+}
+
+// TestQueryLayoutPlanning covers agents that request only a plan or a validation checklist.
+func TestQueryLayoutPlanning(t *testing.T) {
+	for _, task := range []string{"update a repository method", "review an ORM query"} {
+		req := PlanRequest{App: "marketplace", Task: task}
+		plan, ok := Plan(fixtureContext(), req)
+		if !ok || !slices.Contains(plan.Warnings, skills.QueryLayout) {
+			t.Errorf("%s missing query layout in workflow plan", task)
+		}
+		result := ValidationPlan(fixtureContext(), req)
+		for _, want := range []string{skills.GoReadabilityReview, skills.QueryLayout} {
+			if !slices.Contains(result.Warnings, want) {
+				t.Errorf("%s missing validation guidance: %s", task, want)
+			}
+		}
+	}
+}
+
+// TestDatabaseReviewGuidance keeps test, review and transaction plans on the configured engine.
+func TestDatabaseReviewGuidance(t *testing.T) {
+	for _, task := range []string{
+		"write tests for MySQL",
+		"review an ORM query",
+		"debug PostgreSQL migrations",
+		"review a migration",
+		"verify database settings",
+		"add a database transaction across repositories",
+		"atomic account transfer",
+	} {
+		req := PlanRequest{App: "marketplace", Task: task}
+		plan, ok := Plan(fixtureContext(), req)
+		if !ok || !slices.Contains(plan.Warnings, skills.DatabaseSelection) {
+			t.Errorf("%s missing database selection in plan", task)
+		}
+		checks := ValidationPlan(fixtureContext(), req)
+		if !slices.Contains(checks.Warnings, skills.DatabaseSelection) {
+			t.Errorf("%s missing database selection in checks", task)
+		}
+		if containsPart(plan.Commands, "migrate") || validationContainsPart(checks.Steps, "migrate") {
+			t.Errorf("%s introduced migration commands", task)
+		}
+		for _, step := range plan.Steps {
+			if strings.Contains(step.Action, "isolated SQLite connections") {
+				t.Errorf("%s hardcodes the test engine", task)
+			}
+		}
+	}
+	for _, task := range []string{"review a form component", "read docs about MySQL"} {
+		req := PlanRequest{App: "marketplace", Task: task}
+		plan, _ := Plan(fixtureContext(), req)
+		checks := ValidationPlan(fixtureContext(), req)
+		if slices.Contains(plan.Warnings, skills.DatabaseSelection) || slices.Contains(checks.Warnings, skills.DatabaseSelection) {
+			t.Errorf("%s received unrelated database instructions", task)
+		}
+	}
+}

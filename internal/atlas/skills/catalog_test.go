@@ -192,3 +192,86 @@ func TestStarterKitReuse(t *testing.T) {
 		}
 	}
 }
+
+// TestDatabaseGuidance keeps a single installed skill sufficient to distinguish test and App databases.
+func TestDatabaseGuidance(t *testing.T) {
+	for _, name := range []string{"goforj-orm", "goforj-add-data-resource", "goforj-database-and-data-access", "goforj-migrations", "goforj-testing-and-validation"} {
+		skill, ok := ByName(name)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		for _, phrase := range []string{"Keep the App's configured database", "DB_DRIVER", "DB_SUPPORTED_DRIVERS", "DB_DATABASE", "Docker Compose", "isolated"} {
+			if !strings.Contains(skill.Content, phrase) {
+				t.Errorf("%s missing %q", name, phrase)
+			}
+		}
+	}
+	skill, _ := ByName("goforj-testing-and-validation")
+	if !strings.Contains(skill.Content, "HTTP test helper") || strings.Contains(skill.Content, "Database tests use temporary SQLite") {
+		t.Error("scope temporary SQLite databases to the generated HTTP test helper")
+	}
+}
+
+// TestGoChainLayout checks the general Go skill without requiring a database.
+func TestGoChainLayout(t *testing.T) {
+	guide, ok := ByName("goforj-go-package-design")
+	if !ok || !strings.Contains(guide.Content, GoChainLayout) {
+		t.Fatal("missing general method chain guidance")
+	}
+	const example = `mailer := manager.Default()
+    return mailer.Message().
+        To(email, name).
+        Subject(subject).
+        Text(body).
+        Send(ctx)`
+	if !strings.Contains(guide.Content, example) {
+		t.Fatal("mail example should separate operations and keep recipient arguments together")
+	}
+}
+
+// TestStructLayout keeps the field mapping example available in skills-only installs.
+func TestStructLayout(t *testing.T) {
+	guide, ok := ByName("goforj-go-package-design")
+	if !ok || !strings.Contains(guide.Content, structLayout) {
+		t.Fatal("missing struct literal guidance")
+	}
+	const example = `p := Person{
+        ID:          u.ID,
+        Username:    u.Username,
+        Name:        u.DisplayName,
+        Role:        "customer",
+        Departments: []int64{},
+    }`
+	if !strings.Contains(guide.Content, example) {
+		t.Fatal("show copied fields and defaults on separate lines")
+	}
+}
+
+// TestQueryLayout keeps the example and review instructions available in skills-only installs.
+func TestQueryLayout(t *testing.T) {
+	for _, name := range []string{"goforj-go-package-design", "goforj-add-data-resource", "goforj-database-and-data-access"} {
+		skill, ok := ByName(name)
+		if !ok || !strings.Contains(skill.Content, QueryLayout) {
+			t.Errorf("%s missing query layout", name)
+		}
+	}
+	for _, name := range []string{"goforj-validate-change", "goforj-testing-and-validation"} {
+		skill, ok := ByName(name)
+		if !ok || !strings.Contains(skill.Content, GoReadabilityReview) {
+			t.Errorf("%s missing readability review", name)
+		}
+	}
+	guide, _ := ByName("goforj-orm")
+	for _, example := range []string{
+		"func (t Ticket) Relationships(r orm.Relations) {\n    r.BelongsTo(Department{}, t.DepartmentID)\n    r.HasMany(Entry{}.TicketID)\n}",
+		"forj make:model tickets --package support",
+		"db.Query[Ticket]().\n    WithDepartment().\n    WithEntries().\n    ByID(ctx, id)",
+		"Query[Delivery]().\n    Filter(\n        Deliveries().Sent.Eq(0),\n        Deliveries().RetryAt.Lte(now),\n    ).\n    Limit(100).\n    All(ctx)",
+		"ticket, err := s.db.Query[Ticket]().ByID(ctx, id)",
+		"Query[Post]().\n        Titled(title).\n        Sort(Posts().ID.Desc()).\n        All(ctx)",
+	} {
+		if !strings.Contains(guide.Content, example) {
+			t.Errorf("missing ORM example:\n%s", example)
+		}
+	}
+}

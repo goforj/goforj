@@ -24,6 +24,65 @@ func (q PostQuery) Titled(title string) PostQuery {
 }
 ```
 
+## Declare relationships without foreign keys
+
+The maker infers supported relationships from database foreign keys within the model package. A field named `DepartmentID` alone does not declare a relationship. When the schema omits constraints, declare the links in Go. This does not enforce referential integrity in the database.
+
+For example, generate `Ticket`, `Department` and `Entry` in the same package, `internal/support`. Add `import "goforj.dev/orm"` and this method beside `TableName` in `ticket.go`. Keep it outside the generated relationship block.
+
+```go
+// Relationships links tickets to their department and entries without foreign keys.
+func (t Ticket) Relationships(r orm.Relations) {
+    r.BelongsTo(Department{}, t.DepartmentID)
+    r.HasMany(Entry{}.TicketID)
+}
+```
+
+`BelongsTo` uses the ticket's department ID to load its department. `HasMany` finds entries whose ticket ID matches the ticket's primary key. Declare only the links that the maker cannot infer.
+
+Run `forj make:model tickets --package support` again. The maker maintains the `Department` and `Entries` fields between the relationship markers and writes the loaders to `queries_gen.go`. Use the generated methods to load both relationships.
+
+```go
+ticket, err := db.Query[Ticket]().
+    WithDepartment().
+    WithEntries().
+    ByID(ctx, id)
+```
+
+## Format queries by stage
+
+Put each stage of a multi-stage query on its own line. Leave the dot at the end of the preceding line. When a filter combines predicates, put each predicate on its own line with a trailing comma.
+
+### Preferred
+
+This delivery queue uses an integer sent flag. The query selects up to 100 unsent deliveries due for retry.
+
+```go
+rows, err := s.db.Query[Delivery]().
+    Filter(
+        Deliveries().Sent.Eq(0),
+        Deliveries().RetryAt.Lte(now),
+    ).
+    Limit(100).
+    All(ctx)
+```
+
+### Short lookup
+
+Keep a direct lookup on one line.
+
+```go
+ticket, err := s.db.Query[Ticket]().ByID(ctx, id)
+```
+
+### Avoid dense chains
+
+Avoid packing the filter, limit and read into one line. Running `gofmt` leaves this expression intact.
+
+```go
+rows, err := s.db.Query[Delivery]().Filter(Deliveries().Sent.Eq(0), Deliveries().RetryAt.Lte(now)).Limit(100).All(ctx)
+```
+
 ## Inject the session once
 
 In the blog package, import `context` and `goforj.dev/orm`. Register `blog.NewService` once in the owning App's `wire/inject_services_app.go`. The database resource provides `orm.DB` through `database.NewORM`. There is no per-model Wire registration.
@@ -41,7 +100,10 @@ func NewService(db orm.DB) *Service {
 
 // ByTitle lists matching posts with the newest IDs first.
 func (s *Service) ByTitle(ctx context.Context, title string) ([]Post, error) {
-    return s.db.Query[Post]().Titled(title).Sort(Posts().ID.Desc()).All(ctx)
+    return s.db.Query[Post]().
+        Titled(title).
+        Sort(Posts().ID.Desc()).
+        All(ctx)
 }
 
 // PublishPair keeps both posts in the same transaction.

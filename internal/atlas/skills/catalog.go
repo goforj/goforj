@@ -32,7 +32,7 @@ func Catalog() []Skill {
 		skill("goforj-migrations", "Go schema DSL for migrations, columns, foreign keys, constraints, indexes, backfills and rollback.", migrations),
 		skill("goforj-runtime-workflows", "Build, run, dev, app prefixes, and binaries.", runtimeWorkflows),
 		skill("goforj-database-and-data-access", "Inject ORM sessions, generate models and compose typed queries and relationships.", databaseDataAccess),
-		skill("goforj-orm", "Generate thin models, inject orm.DB and compose typed queries, relationship loaders and transactions with GoForj ORM.", ormGuide),
+		skill("goforj-orm", "Generate thin models, inject orm.DB and compose typed queries, relationship loaders and transactions with GoForj ORM.", DatabaseSelection+"\n\n"+ormGuide),
 		skill("goforj-observability", "Logs, metrics, app/runtime identity, and Lighthouse boundaries.", observability),
 		skill("goforj-vue-starter-kit", "Build Vue screens with the existing shadcn-vue components, router, theme and authentication.", vueStarterKit),
 		skill("goforj-react-starter-kit", "Build React screens with the existing shadcn/ui components, router, theme and authentication.", reactStarterKit),
@@ -186,6 +186,18 @@ For typed commands, keep the public name and inputs in 'Define(cmd *command.Comm
 Inspect existing source before running a maker. When help describes '--dry-run' as a removal preview, use it only with '--remove'. After changing a named queue in '.env', run 'forj generate' to refresh the accessors and environment contracts.
 `
 
+// GoChainLayout applies to fluent Go APIs regardless of the installed components.
+const GoChainLayout = "Keep short method chains on one line when they express one operation. When a chain combines distinct operations, put each stage on its own line. Leave the dot at the end of the preceding line. Keep related arguments together. Apply this rule to queries, HTTP requests, validation rules and other builders."
+
+// QueryLayout adds predicate formatting to the general rule for method chains.
+const QueryLayout = GoChainLayout + " In a `Filter` with multiple predicates, put each predicate on its own line with a trailing comma. A direct lookup such as `db.Query[Ticket]().ByID(ctx, id)` fits on one line."
+
+// structLayout keeps field mapping rules consistent in the Go skill and review plans.
+const structLayout = "When a struct literal maps several fields or mixes copied values with defaults, put each field on its own line with a trailing comma. Keep simple literals like `Point{X: x, Y: y}` on one line."
+
+// GoReadabilityReview covers layout decisions that gofmt leaves to the author.
+const GoReadabilityReview = "Before finishing, review changed Go files for dense method chains, compound predicates and long composite literals. Group related inputs and split distinct steps across lines. " + structLayout + " Run gofmt after editing. It preserves long single-line expressions."
+
 // GoDocComments keeps skills-only installations aligned with the Project instructions.
 const GoDocComments = "Before finishing, check every new or changed Go declaration. Document each package, type, constant, package-level variable, function and method, including unexported ones. Start each doc comment with the declared name and write a complete sentence. Start package comments with `Package <name>`. Explain the purpose, constraints or decisions that callers and maintainers need. Avoid narrating ordinary control flow. Replace scaffold comments when behavior changes. Describe a concrete rule, such as `// List limits results to departments the caller can access.` Avoid comments that only repeat the method name."
 
@@ -193,6 +205,27 @@ const goPackageDesign = `
 # GoForj Go Package Design
 
 Before writing or reviewing Go, read the relevant sections of Google Go Style under .goforj/go-style/ from the Project root. Start with guide.md, use decisions.md for specific questions such as indentation confusion, and consult best-practices.md for examples.
+
+` + QueryLayout + `
+
+Use the injected mail manager to select the default mailer. Keep the recipient's email and name together in one call.
+
+    mailer := manager.Default()
+    return mailer.Message().
+        To(email, name).
+        Subject(subject).
+        Text(body).
+        Send(ctx)
+
+` + structLayout + `
+
+    p := Person{
+        ID:          u.ID,
+        Username:    u.Username,
+        Name:        u.DisplayName,
+        Role:        "customer",
+        Departments: []int64{},
+    }
 
 ` + GoDocComments + `
 
@@ -225,8 +258,13 @@ When several returned values describe one application result, prefer a named res
 // MigrationLayout keeps schema examples consistent across local guidance and MCP plans.
 const MigrationLayout = "Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table and leave a blank line between tables."
 
+// DatabaseSelection keeps local test setup separate from the App's database configuration.
+const DatabaseSelection = "Keep the App's configured database unless the user requests a change. Check .goforj.yml and the active App environment. Use the existing Docker Compose service for local development when available. If the service is unavailable, report which checks are blocked. Do not switch the App to SQLite to unblock tests. Run tests against an isolated database without changing DB_DRIVER, DB_SUPPORTED_DRIVERS or DB_DATABASE in .env, .env.example or .env.testing."
+
 const migrations = `
 # GoForj Migrations
+
+` + DatabaseSelection + `
 
 Use 'forj make:migration <name>' to create a timestamped Go file under 'migrations/<app>/<connection>/'. The default App and connection use 'migrations/app/default/'.
 
@@ -339,7 +377,11 @@ const NativeModels = "Read goforj-orm for model and transaction examples. Run 'f
 const databaseDataAccess = `
 # GoForj Database And Data Access
 
+` + DatabaseSelection + `
+
 ` + NativeModels + `
+
+` + QueryLayout + `
 
 Agents should inspect schema through Atlas read-only tools when available. Do not guess table names when the project can report them.
 
@@ -453,7 +495,11 @@ Resolve data required for the initial page contract before rendering that page. 
 const testingValidation = `
 # GoForj Testing And Validation
 
-For HTTP integration tests, check for 'internal/testing/<app-name>/app_generated.go'. When present, use its in-process client to exercise the selected App's routes. Create a fresh instance with 'a := app.New(t)' and inspect its enabled managers through 'a.Resources'. Cache stores are isolated in memory for each test App. Database tests use temporary SQLite databases, even for Apps deployed with PostgreSQL or MySQL. Use the configured resource name (usually 'default') to inspect a.Mail, a.Events, a.Notifications, or a.Queues when enabled. Queue statistics record dispatches without running workers.
+` + GoReadabilityReview + `
+
+` + DatabaseSelection + `
+
+For HTTP integration tests, check for 'internal/testing/<app-name>/app_generated.go'. When present, use its in-process client to exercise the selected App's routes. Create a fresh instance with 'a := app.New(t)' and inspect its enabled managers through 'a.Resources'. Cache stores are isolated in memory for each test App. The generated HTTP test helper creates temporary SQLite databases. SQLite support is built in, so the helper needs no changes to DB_SUPPORTED_DRIVERS. Test engine-specific behavior on an isolated instance of the configured engine. Use the configured resource name (usually 'default') to inspect a.Mail, a.Events, a.Notifications, or a.Queues when enabled. Queue statistics record dispatches without running workers.
 
 If rendering would remove a helper used by existing tests, restore the previous App configuration or migrate those tests before retrying. Preserve the tests and their assertions. Use 'goforj.dev/web/webtest' for an isolated handler or middleware test.
 
@@ -608,6 +654,8 @@ Verify with 'forj build', 'go test ./...', and a test that observes the delivere
 const addDataResource = `
 # GoForj Add Data Resource
 
+` + DatabaseSelection + `
+
 Use this skill for repositories, models, migrations, database access, cache access, storage disks, or named data resources.
 
 Inspect .goforj.yml, the App's migrations and 'forj resources:list'. If Atlas MCP is available, also check these tools:
@@ -627,6 +675,8 @@ When a feature introduces a durable file category such as avatars, invoices, exp
 For a new table, read goforj-migrations and run 'forj make:migration create_posts'. Use s.CreateTable and s.DropTable for the schema. ` + MigrationLayout + ` Reserve s.SQL for operations the DSL cannot express. Confirm the App and local connection, preview with 'forj migrate --dry-run' and apply with 'forj migrate'. Scope both commands when multiple Apps or connections exist.
 
 ` + NativeModels + `
+
+` + QueryLayout + `
 
 Register posts.NewService in inject_services_app.go. Read goforj-app-registration for the command and controller constructors.
 
@@ -703,6 +753,8 @@ const validateChange = `
 # GoForj Validate Change
 
 Use this skill before marking GoForj work complete.
+
+` + GoReadabilityReview + `
 
 If Atlas MCP is available, ask for 'validation-plan' with the task and selected App. Verify by running the smallest checks that prove the change:
 

@@ -25,7 +25,7 @@ func init() {
 			{Action: "{build}", Purpose: "compile the registered migration"},
 			{Action: "Exercise Up and Down on an isolated database with the starting schema.", Purpose: "verify the forward change and restoration without rolling back unrelated work"},
 		},
-		warnings: []string{"Check go doc goforj.dev/schema.Editor before using s.SQL. Explain the missing DSL capability above each s.SQL call. Keep supported steps in the DSL."},
+		warnings: []string{skills.DatabaseSelection, "Check go doc goforj.dev/schema.Editor before using s.SQL. Explain the missing DSL capability above each s.SQL call. Keep supported steps in the DSL."},
 	})
 }
 
