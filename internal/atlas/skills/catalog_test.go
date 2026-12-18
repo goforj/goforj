@@ -263,6 +263,9 @@ func TestQueryLayout(t *testing.T) {
 	}
 	guide, _ := ByName("goforj-orm")
 	for _, example := range []string{
+		"func (t Ticket) Relationships(r orm.Relations) {\n    r.BelongsTo(Department{}, t.DepartmentID)\n    r.HasMany(Entry{}.TicketID)\n}",
+		"forj make:model tickets --package support",
+		"db.Query[Ticket]().\n    WithDepartment().\n    WithEntries().\n    ByID(ctx, id)",
 		"Query[Delivery]().\n    Filter(\n        Deliveries().Sent.Eq(0),\n        Deliveries().RetryAt.Lte(now),\n    ).\n    Limit(100).\n    All(ctx)",
 		"ticket, err := s.db.Query[Ticket]().ByID(ctx, id)",
 		"Query[Post]().\n        Titled(title).\n        Sort(Posts().ID.Desc()).\n        All(ctx)",

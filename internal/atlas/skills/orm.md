@@ -24,6 +24,31 @@ func (q PostQuery) Titled(title string) PostQuery {
 }
 ```
 
+## Declare relationships without foreign keys
+
+The maker infers supported relationships from database foreign keys within the model package. A field named `DepartmentID` alone does not declare a relationship. When the schema omits constraints, declare the links in Go. This does not enforce referential integrity in the database.
+
+For example, generate `Ticket`, `Department` and `Entry` in the same package, `internal/support`. Add `import "goforj.dev/orm"` and this method beside `TableName` in `ticket.go`. Keep it outside the generated relationship block.
+
+```go
+// Relationships links tickets to their department and entries without foreign keys.
+func (t Ticket) Relationships(r orm.Relations) {
+    r.BelongsTo(Department{}, t.DepartmentID)
+    r.HasMany(Entry{}.TicketID)
+}
+```
+
+`BelongsTo` uses the ticket's department ID to load its department. `HasMany` finds entries whose ticket ID matches the ticket's primary key. Declare only the links that the maker cannot infer.
+
+Run `forj make:model tickets --package support` again. The maker maintains the `Department` and `Entries` fields between the relationship markers and writes the loaders to `queries_gen.go`. Use the generated methods to load both relationships.
+
+```go
+ticket, err := db.Query[Ticket]().
+    WithDepartment().
+    WithEntries().
+    ByID(ctx, id)
+```
+
 ## Format queries by stage
 
 Put each stage of a multi-stage query on its own line. Leave the dot at the end of the preceding line. When a filter combines predicates, put each predicate on its own line with a trailing comma.
