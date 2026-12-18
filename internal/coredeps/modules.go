@@ -10,10 +10,10 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// FrameworkModuleMinimum is the oldest release with context-aware Console prompts for generated Apps.
-const FrameworkModuleMinimum = "v0.52.1-0.20261214025028-226b9e839b23"
+// FrameworkModuleMinimum keeps generated Apps on a revision with native ORM makers, migrations and benchmarks.
+const FrameworkModuleMinimum = "v0.56.1-0.20261218080359-b37010a5ffa8"
 
-// FrameworkModuleFallback pins development builds to context-aware Console prompts for generated Apps.
+// FrameworkModuleFallback supplies compatible runtime APIs for locally built renderers.
 const FrameworkModuleFallback = FrameworkModuleMinimum
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
@@ -113,7 +113,7 @@ var pinnedModuleVersions = map[string]string{
 // UsesMinimumVersion identifies ecosystem fixes that must not downgrade a caller-selected newer version.
 func UsesMinimumVersion(module string) bool {
 	switch module {
-	case "goforj.dev", "google.golang.org/grpc", "github.com/andybalholm/brotli", "github.com/gorilla/websocket":
+	case "goforj.dev", "goforj.dev/orm", "google.golang.org/grpc", "github.com/andybalholm/brotli", "github.com/gorilla/websocket":
 		return true
 	case "go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace",
 		"go.opentelemetry.io/otel/log", "go.opentelemetry.io/otel/sdk/log",
@@ -215,7 +215,9 @@ var mailRendererSyncModules = []string{
 	"goforj.dev/mail/mailses",
 }
 
+// The database resource imports ORM even when the generated accessors only import SQL drivers.
 var databaseRendererSyncModules = []string{
+	"goforj.dev/orm",
 	"goforj.dev/crypt/v2",
 }
 
