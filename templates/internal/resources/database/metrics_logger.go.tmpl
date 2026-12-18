@@ -3,86 +3,76 @@ package database
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"strings"
+	"log/slog"
+	"os"
 	"sync/atomic"
 	"time"
 
 	"{{.GoModuleName}}/internal/metrics"
 	"{{.GoModuleName}}/internal/inspects"
 	{{if ne .Fingerprint.Package "fingerprint"}}{{.Fingerprint.Package}} {{end}}"goforj.dev/fingerprint"
-	"gorm.io/gorm"
-	gormLogger "gorm.io/gorm/logger"
+	"goforj.dev/orm"
 )
 
 type metricsQueryLogger struct {
-	delegate   gormLogger.Interface
-	metrics    *metrics.Manager
-	inspectManager *inspects.Manager
-	connection string
-	driver     string
-	sqlDB      *sql.DB
-	slowQueryThreshold time.Duration
+	metrics               *metrics.Manager
+	inspectManager        *inspects.Manager
+	connection            string
+	driver                string
+	sqlDB                 *sql.DB
+	slowQueryThreshold    time.Duration
 	nextPoolStatsSampleAt int64
 }
 
 const databasePoolStatsSampleInterval = time.Second
 
-func newMetricsQueryLogger(delegate gormLogger.Interface, metrics *metrics.Manager, inspectManager *inspects.Manager, connection, driver string, slowQueryThreshold time.Duration) gormLogger.Interface {
-	if delegate == nil {
-		delegate = gormLogger.Default
+// statementLogger keeps SQL instrumentation separate from parameter logging.
+func (c *Connections) statementLogger(name, driver string, pool *sql.DB, cfg connectionConfig) *orm.Logger {
+	var handler slog.Handler = &metricsQueryLogger{
+		metrics: c.metrics, inspectManager: c.inspectManager, connection: name,
+		driver: driver, sqlDB: pool, slowQueryThreshold: cfg.slowThreshold,
 	}
-	return &metricsQueryLogger{
-		delegate:   delegate,
-		metrics:    metrics,
-		inspectManager: inspectManager,
-		connection: strings.TrimSpace(connection),
-		driver:     strings.TrimSpace(driver),
-		slowQueryThreshold: slowQueryThreshold,
+	if cfg.logQueries {
+		handler = slog.NewMultiHandler(handler, slog.NewTextHandler(os.Stderr, nil))
 	}
+	logger := orm.NewLogger(slog.New(handler))
+	logger.SlowThreshold = cfg.slowThreshold
+	return logger
 }
 
-func (l *metricsQueryLogger) LogMode(level gormLogger.LogLevel) gormLogger.Interface {
-	return &metricsQueryLogger{
-		delegate:   l.delegate.LogMode(level),
-		metrics:    l.metrics,
-		inspectManager: l.inspectManager,
-		connection: l.connection,
-		driver:     l.driver,
-		sqlDB:      l.sqlDB,
-		slowQueryThreshold: l.slowQueryThreshold,
-		nextPoolStatsSampleAt: l.nextPoolStatsSampleAt,
+// Enabled includes successful statements in query counters.
+func (*metricsQueryLogger) Enabled(context.Context, slog.Level) bool { return true }
+
+// WithAttrs ignores log decoration because only ORM statement attributes define metrics.
+func (l *metricsQueryLogger) WithAttrs([]slog.Attr) slog.Handler { return l }
+
+// WithGroup keeps metric labels independent of log grouping.
+func (l *metricsQueryLogger) WithGroup(string) slog.Handler { return l }
+
+// Handle processes each statement once, including individual eager loads.
+func (l *metricsQueryLogger) Handle(ctx context.Context, record slog.Record) error {
+	var sql string
+	var duration time.Duration
+	var rowsAffected int64
+	record.Attrs(func(a slog.Attr) bool {
+		switch a.Key {
+		case "sql":
+			sql = a.Value.String()
+		case "duration":
+			duration = a.Value.Duration()
+		case "rows":
+			rowsAffected = a.Value.Int64()
+		}
+		return true
+	})
+	if sql == "" {
+		return nil
 	}
-}
-
-func (l *metricsQueryLogger) BindSQLDB(sqlDB *sql.DB) {
-	if l == nil {
-		return
+	status := "ok"
+	if record.Level >= slog.LevelError {
+		status = "error"
 	}
-	l.sqlDB = sqlDB
-}
-
-func (l *metricsQueryLogger) Info(ctx context.Context, msg string, data ...interface{}) {
-	l.delegate.Info(ctx, msg, data...)
-}
-
-func (l *metricsQueryLogger) Warn(ctx context.Context, msg string, data ...interface{}) {
-	l.delegate.Warn(ctx, msg, data...)
-}
-
-func (l *metricsQueryLogger) Error(ctx context.Context, msg string, data ...interface{}) {
-	l.delegate.Error(ctx, msg, data...)
-}
-
-func (l *metricsQueryLogger) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
-	l.delegate.Trace(ctx, begin, fc, err)
-	if l.metrics == nil && l.inspectManager == nil {
-		return
-	}
-	sql, rowsAffected := fc()
-	duration := time.Since(begin)
 	operation, target := {{.Fingerprint.Package}}.Statement(sql)
-	status := classifyDBStatus(err)
 	queryID := {{if .Fingerprint.LocalSQL}}fingerprintDBQuery{{else}}{{.Fingerprint.Package}}.SQL{{end}}(sql)
 {{- if .Fingerprint.LocalLabel }}
 	shape := dbQueryShapeLabel(sql)
@@ -90,7 +80,7 @@ func (l *metricsQueryLogger) Trace(ctx context.Context, begin time.Time, fc func
 {{- if .Fingerprint.LocalInspect }}
 	inspectShape := dbQueryInspectShape(sql)
 {{- end }}
-	if l.metrics != nil {
+	if l.metrics != nil && l.metrics.DatabaseEnabled() {
 		l.metrics.RecordDatabaseStatement(metrics.DatabaseStatementMetricEvent{
 			Connection: l.connection,
 			Driver:     l.driver,
@@ -125,7 +115,7 @@ func (l *metricsQueryLogger) Trace(ctx context.Context, begin time.Time, fc func
 			Duration:     duration,
 		})
 	}
-	if l.metrics != nil && l.shouldRecordSlowQuery(duration) {
+	if l.metrics != nil && l.metrics.DatabaseEnabled() && l.shouldRecordSlowQuery(duration) {
 		l.metrics.RecordDatabaseSlowQuery(metrics.DatabaseSlowQueryMetricEvent{
 			Connection:  l.connection,
 			Driver:      l.driver,
@@ -136,11 +126,13 @@ func (l *metricsQueryLogger) Trace(ctx context.Context, begin time.Time, fc func
 			Duration:    duration,
 		})
 	}
-	if l.metrics != nil && l.sqlDB != nil && l.shouldSamplePoolStats(time.Now()) {
+	if l.metrics != nil && l.metrics.DatabaseEnabled() && l.sqlDB != nil && l.shouldSamplePoolStats(time.Now()) {
 		l.metrics.RecordDatabasePoolStats(l.connection, l.driver, l.sqlDB.Stats())
 	}
+    return nil
 }
 
+// shouldRecordSlowQuery applies the connection threshold.
 func (l *metricsQueryLogger) shouldRecordSlowQuery(duration time.Duration) bool {
 	if l == nil || l.slowQueryThreshold <= 0 {
 		return false
@@ -148,6 +140,7 @@ func (l *metricsQueryLogger) shouldRecordSlowQuery(duration time.Duration) bool 
 	return duration >= l.slowQueryThreshold
 }
 
+// shouldSamplePoolStats bounds metric work under heavy query traffic.
 func (l *metricsQueryLogger) shouldSamplePoolStats(now time.Time) bool {
 	if l == nil {
 		return false
@@ -159,15 +152,4 @@ func (l *metricsQueryLogger) shouldSamplePoolStats(now time.Time) bool {
 	}
 	nextUnix := now.Add(databasePoolStatsSampleInterval).UnixNano()
 	return atomic.CompareAndSwapInt64(&l.nextPoolStatsSampleAt, next, nextUnix)
-}
-
-func classifyDBStatus(err error) string {
-	switch {
-	case err == nil:
-		return "ok"
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		return "not_found"
-	default:
-		return "error"
-	}
 }

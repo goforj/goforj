@@ -378,7 +378,7 @@ func TestCorrectedVerifierContractsPreserveBehaviorOverImplementationSpelling(t 
 		paths    []string
 	}{
 		{contract: "add-cached-repository/v1", paths: []string{"app/wire/inject_repositories_app.go", "app/wire/inject_services_app.go", "app/wire/wire.go"}},
-		{contract: "create-model/v1", paths: []string{"internal/users/user.go", "app/wire/inject_repositories_app.go"}},
+		{contract: "create-model/v1", paths: []string{"internal/users/user.go", "internal/users/queries_gen.go"}},
 		{contract: "publish-domain-event/v1", paths: []string{"app/lifecycle.go", "app/wire/app.go", "app/wire/inject_subscribers_app.go"}},
 	} {
 		contract := contracts[calibration.contract]
@@ -716,27 +716,20 @@ func (*Service) Find(context.Context, string) error { return nil }
 	}
 }
 
-// TestModelRelationshipContractAcceptsConventionalPackageAndSpacing avoids coupling generated relationships to a custom package or YAML spacing.
+// TestModelRelationshipContractAcceptsConventionalPackage checks native relationship declarations.
 func TestModelRelationshipContractAcceptsConventionalPackageAndSpacing(t *testing.T) {
 	root := t.TempDir()
-	writeVerifierFile(t, root, ".db-relationships.yaml", "users:\n  - 1-many   id  ->  posts:user_id\n")
 	writeVerifierFile(t, root, "internal/models/models.go", `package models
-
-type Post struct{}
-type User struct{ Posts []Post }
-type UserRepo struct{}
-type PostRepo struct{}
-func (UserRepo) Relationships() []string { return []string{"Posts"} }
-func (UserRepo) Builder() UserRepo { return UserRepo{} }
-`)
-	writeVerifierFile(t, root, "app/wire/inject_repositories_app.go", `package wire
-func NewUserRepo() {}
-func NewPostRepo() {}
-`)
-	contract := promotedContract(t, "model-relationships/v1")
-	for _, source := range contract.sources {
+ type Post struct{}
+ type User struct{ Posts []Post }
+ type PostQuery struct{}
+ type UserQuery struct{}
+ func (User) Query() UserQuery { return UserQuery{} }
+ func (q UserQuery) WithPosts() UserQuery { return q.With("Posts") }
+ `)
+	for _, source := range promotedContract(t, "model-relationships/v1").sources {
 		if result := verifySurfaceSource(root, source); result.Status != EndpointPassed {
-			t.Fatalf("source %q result = %#v", source.id, result)
+			t.Fatalf("%s: %#v", source.id, result)
 		}
 	}
 }
@@ -753,11 +746,10 @@ type User struct {
 	CreatedAt string
 }
 
-type UserRepo struct{}
-
-func (UserRepo) TableName() string { return "users" }
-func (UserRepo) ByID() *User { return nil }
-func (UserRepo) Builder() UserRepo { return UserRepo{} }
+type UserQuery struct { Bound }
+type Bound struct{}
+func (User) TableName() string { return "users" }
+func (User) Query() UserQuery { return UserQuery{} }
 `)
 
 	result := verifySurfaceSource(root, promotedSourceContract(t, "create-model/v1", "model-shape"))
@@ -775,18 +767,49 @@ func (UserRepo) Builder() UserRepo { return UserRepo{} }
 	}
 }
 
-// TestModelRelationshipContractRejectsInvalidLocalKey keeps the verifier tied to the declared relationship key.
+// TestCreateModelContractRejectsLegacyORM rejects compatibility queries in native model output.
+func TestCreateModelContractRejectsLegacyORM(t *testing.T) {
+	root := t.TempDir()
+	writeVerifierFile(t, root, "internal/users/user.go", `package users
+ import "gorm.io/gorm"
+ type User struct { Email, DisplayName, CreatedAt string }
+ type UserQuery struct { Bound }
+ type Bound struct{}
+ func (User) TableName() string { return "users" }
+ func (User) Query() UserQuery { return UserQuery{} }
+ `)
+	result := verifySurfaceSource(root, promotedSourceContract(t, "create-model/v1", "model-shape"))
+	if result.Status != EndpointFailed {
+		t.Fatalf("legacy model result = %#v", result)
+	}
+}
+
+// TestCreateModelContractRejectsMissingField ignores matching references in generated bindings.
+func TestCreateModelContractRejectsMissingField(t *testing.T) {
+	root := t.TempDir()
+	writeVerifierFile(t, root, "internal/users/user.go", `package users
+ type User struct { EmailAddress, DisplayName, CreatedAt string }
+ type UserQuery struct { Bound }
+ type Bound struct{}
+ var Email string
+ func (User) TableName() string { return "users" }
+ func (User) Query() UserQuery { return UserQuery{} }
+ `)
+	result := verifySurfaceSource(root, promotedSourceContract(t, "create-model/v1", "model-shape"))
+	if result.Status != EndpointFailed {
+		t.Fatalf("missing-field model result = %#v", result)
+	}
+}
+
+// TestModelRelationshipContractRejectsInvalidLocalKey rejects a missing eager-load method.
 func TestModelRelationshipContractRejectsInvalidLocalKey(t *testing.T) {
-	contract := promotedSourceContract(t, "model-relationships/v1", "relationship-contract")
-	for _, key := range []string{"wrong", "i d"} {
-		t.Run(key, func(t *testing.T) {
-			root := t.TempDir()
-			writeVerifierFile(t, root, ".db-relationships.yaml", "users:\n  - 1-many "+key+" -> posts:user_id\n")
-			result := verifySurfaceSource(root, contract)
-			if result.Status != EndpointFailed || !strings.Contains(result.Details, "1-many id -> posts:user_id") {
-				t.Fatalf("relationship result = %#v", result)
-			}
-		})
+	root := t.TempDir()
+	writeVerifierFile(t, root, "internal/models/models.go", `package models
+ type UserQuery struct{}
+ func (q UserQuery) WithArticles() UserQuery { return q.With("Posts") }
+ `)
+	if result := verifySurfaceSource(root, promotedSourceContract(t, "model-relationships/v1", "relationship-contract")); result.Status != EndpointFailed {
+		t.Fatalf("result: %#v", result)
 	}
 }
 

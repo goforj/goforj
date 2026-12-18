@@ -162,12 +162,10 @@ func Plan(ctx Context, req PlanRequest) (PlanResult, bool) {
 	workflowID := Classify(req.Task)
 	workflowIDs := ClassifyAll(req.Task)
 	scope := makeScope(app)
-	scope.native = nativeModelTask(req.Task)
 	scope.searchConfirmed = projectHasSearch(p)
 	scope.migrationAdvice = migrationAdvice(strings.ToLower(req.Task))
 	scope.frontendKit = p.FrontendKit
 	layout := appLayout(app)
-	layout.native = scope.native
 	layout.searchConfirmed = scope.searchConfirmed
 
 	result := PlanResult{
@@ -214,7 +212,7 @@ func ClassifyAll(task string) []string {
 	add("goforj-feature-rollouts", featureTask)
 	if !focused {
 		add("goforj-wire-repair", containsAny(lower, "wire", "missing dependency", "duplicate provider") || featureTask && containsAny(lower, "missing provider", "no provider"))
-		add("goforj-add-data-resource", (nativeModelTask(lower) || containsAny(lower, "database", "repository", "migration", "model", "persistence", "schema") || migrationTopic(lower) || hasTaskWord(lower, "sqlite", "postgresql", "mysql")) && (!catalogSearchTask(lower) || catalogPersistentDataTask(lower)))
+		add("goforj-add-data-resource", (containsAny(lower, "ormgen", "native orm", "goforj.dev/orm") || containsAny(lower, "database", "repository", "migration", "model", "persistence", "schema") || migrationTopic(lower) || hasTaskWord(lower, "sqlite", "postgresql", "mysql")) && (!catalogSearchTask(lower) || catalogPersistentDataTask(lower)))
 		add("goforj-add-http-route", featureTask && featureHTTPConcern(lower) || isNotificationTask(lower) && notificationHTTPConcern(lower) || !featureTask && !isNotificationTask(lower) && containsAny(lower, "route", "controller", "http", "api", "json response", "upload"))
 		add("goforj-add-job", containsAny(lower, "job", "queue", "worker", "background"))
 		add("goforj-add-event-workflow", containsAny(lower, "event", "subscriber") || hasTaskWord(lower, "publish", "publishes"))
@@ -291,7 +289,7 @@ func Classify(task string) string {
 		return "goforj-add-job"
 	case containsAny(lower, "event", "subscriber") || hasTaskWord(lower, "publish", "publishes"):
 		return "goforj-add-event-workflow"
-	case nativeModelTask(lower) || containsAny(lower, "database", "repository", "migration", "model", "cache", "storage", "disk") || hasTaskWord(lower, "sqlite", "postgresql", "mysql"):
+	case containsAny(lower, "ormgen", "native orm", "goforj.dev/orm") || containsAny(lower, "database", "repository", "migration", "model", "cache", "storage", "disk") || hasTaskWord(lower, "sqlite", "postgresql", "mysql"):
 		return "goforj-add-data-resource"
 	case appCommandTask(lower):
 		return "goforj-add-app-command"
@@ -362,7 +360,7 @@ func RegistrationPoints(p project.Project, appName string) (RegistrationResult, 
 			{Kind: "schedules", App: app.Name, Files: []string{layout.composition + "/schedules.go", layout.wire + "/inject_schedules_app.go"}, ComponentRequired: "scheduler"},
 			{Kind: "subscribers", App: app.Name, Files: []string{layout.composition + "/lifecycle.go", layout.wire + "/inject_subscribers_app.go"}, ComponentRequired: "events"},
 			{Kind: "services", App: app.Name, Files: []string{layout.wire + "/inject_services_app.go"}},
-			{Kind: "repositories", App: app.Name, Files: []string{layout.wire + "/inject_repositories_app.go"}, ComponentRequired: "database"},
+			{Kind: "models", App: app.Name, Files: []string{"internal/<package>/queries_gen.go", layout.wire + "/inject_services_app.go"}, ComponentRequired: "database"},
 		},
 	}, true
 }
@@ -384,7 +382,6 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 	workflowID := Classify(req.Task)
 	workflowIDs := ClassifyAll(req.Task)
 	scope := makeScope(app)
-	scope.native = nativeModelTask(req.Task)
 	steps := []ValidationStep{
 		{Command: "go test ./...", Purpose: "run Project tests", Required: true},
 		{Command: "test -z \"$(gofmt -l $(find . -type f -name '*.go' -not -path './vendor/*'))\"", Purpose: "reject unformatted Go source before accepting the change", Required: true},
@@ -412,11 +409,7 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 	}
 	warnings := []string{}
 	if slices.Contains(workflowIDs, "goforj-add-data-resource") {
-		if scope.native {
-			warnings = append(warnings, "Verify forj make:model --native preserves custom query methods on rerun. Test transaction rollback using the callback session.")
-		} else {
-			warnings = append(warnings, "Verify persisted models and repository constructors came from forj make:model and are registered in the selected App's repository Wire set; application-specific repository methods may be added afterward.")
-		}
+		warnings = append(warnings, "Verify forj make:model preserves custom query methods on rerun. Test transaction rollback using the callback session.")
 	}
 	if slices.Contains(workflowIDs, "goforj-add-migration") || (slices.Contains(workflowIDs, "goforj-add-data-resource") && migrationTopic(strings.ToLower(req.Task))) {
 		warnings = append(warnings, "Check Up and Down against goforj-migrations and go doc goforj.dev/schema.Editor. Use the DSL for every supported step. Explain the missing capability above each s.SQL call. Test rollback with existing rows on an isolated database."+migrationAdvice(strings.ToLower(req.Task)))
@@ -518,23 +511,13 @@ func Resources(ctx Context) ResourceInventory {
 	}
 }
 
-// nativeModelTask selects the repository-free recipe only for explicit native requests.
-func nativeModelTask(task string) bool {
-	return containsAny(strings.ToLower(task), "native orm", "ormgen", "--native", "goforj.dev/orm")
-}
-
-// modelCommand uses the owning App's maker prefix for both model layouts.
+// modelCommand uses the owning App's maker prefix for typed model generation.
 func (s appScope) modelCommand() string {
-	command := strings.Replace(s.make, "*", "model <table> --package <package>", 1)
-	if s.native {
-		return command + " --native"
-	}
-	return command
+	return strings.Replace(s.make, "*", "model <table> --package <package>", 1)
 }
 
 type appScope struct {
 	frontendKit     string
-	native          bool
 	migrationAdvice string
 	searchConfirmed bool
 	make            string
@@ -543,7 +526,6 @@ type appScope struct {
 }
 
 type layout struct {
-	native          bool
 	searchConfirmed bool
 	composition     string
 	wire            string
@@ -621,7 +603,7 @@ func workflowFiles(workflowID string, layout layout) []string {
 	case "goforj-feature-rollouts":
 		return []string{".goforj.yml", ".env", "internal/resources/features/manager_gen.go", "internal/resources/features/accessors_gen.go", "internal/<domain>/service.go", "internal/<domain>/service_test.go", layout.wire + "/inject_services_app.go"}
 	case "goforj-add-http-route":
-		return []string{"internal/<domain>/controller.go", "internal/<domain>/service.go", "internal/<domain>/repository.go", layout.composition + "/routes.go", layout.wire + "/inject_http_controllers_app.go", layout.wire + "/inject_services_app.go", layout.wire + "/inject_repositories_app.go"}
+		return []string{"internal/<domain>/controller.go", "internal/<domain>/service.go", layout.composition + "/routes.go", layout.wire + "/inject_http_controllers_app.go", layout.wire + "/inject_services_app.go"}
 	case "goforj-add-app-command":
 		return []string{"internal/<domain>/<name>_cmd.go", layout.composition + "/commands.go", layout.wire + "/inject_cmd_app.go", layout.wire + "/inject_services_app.go"}
 	case "goforj-add-job":
@@ -633,10 +615,7 @@ func workflowFiles(workflowID string, layout layout) []string {
 	case "goforj-add-event-workflow":
 		return []string{"internal/<domain>/<name>_event.go", "internal/<domain>/<name>_subscriber.go", layout.composition + "/lifecycle.go", layout.wire + "/inject_subscribers_app.go"}
 	case "goforj-add-data-resource":
-		if layout.native {
-			return []string{"migrations/<app>/<connection>/", "internal/<package>/<model>.go", "internal/<package>/queries_gen.go", layout.wire + "/inject_services_app.go"}
-		}
-		return []string{"migrations/<app>/<connection>/", ".db-relationships.yaml", "internal/<package>/<model>.go", "internal/<package>/repository.go", layout.wire + "/inject_repositories_app.go", layout.wire + "/inject_services_app.go"}
+		return []string{"migrations/<app>/<connection>/", "internal/<package>/<model>.go", "internal/<package>/queries_gen.go", layout.wire + "/inject_services_app.go"}
 	case "goforj-frontend-change":
 		return []string{"cmd/<app>/frontend/"}
 	case "goforj-wire-repair":
@@ -710,9 +689,9 @@ func workflowWarnings(workflowID string) []string {
 	case "goforj-add-data-resource":
 		return []string{
 			"Use the schema DSL for supported operations. Reserve s.SQL for unsupported changes. Scope migration previews and writes to the intended development database.",
-			"Never hand-create GORM models or persistence repositories when make:model applies. If the table does not exist, create and apply its migration first.",
+			"Generate persisted models and typed queries with make:model. If the table does not exist, create and apply its migration first.",
 			"Use domain-native table names. Do not add a project-name prefix unless an existing schema or explicit requirement requires it.",
-			"Extend native ModelQuery types in the model file. Keep GORM repository methods in the generated repository package.",
+			"Extend ModelQuery types beside their models and inject orm.DB into application services.",
 		}
 	default:
 		return nil
@@ -914,16 +893,9 @@ func workflowSteps(workflowID string, scope appScope) []PlanStep {
 			{WorkflowID: workflowID, Action: scope.command("migrate"), Purpose: "apply the schema before model introspection"},
 			{WorkflowID: workflowID, Action: "Atlas database-schema", Purpose: "inspect the applied table and confirm its columns"},
 		}
-		if scope.native {
-			return append(steps,
-				PlanStep{WorkflowID: workflowID, Action: scope.modelCommand(), Purpose: "derive native queries from the default database and its foreign keys"},
-				PlanStep{WorkflowID: workflowID, Action: "extend PostQuery in post.go and inject orm.DB into the service", Purpose: "compose db.Query[blog.Post]() without repository wiring"})
-		}
 		return append(steps,
-			PlanStep{WorkflowID: workflowID, Action: "declare relationships in .db-relationships.yaml when needed", Purpose: "make relationship generation explicit"},
-			PlanStep{WorkflowID: workflowID, Action: scope.modelCommand(), Purpose: "derive the model, repository, and Wire registration from the live schema"},
-			PlanStep{WorkflowID: workflowID, Action: "extend the generated repository package", Purpose: "keep application-specific data access behind the repository boundary"},
-		)
+			PlanStep{WorkflowID: workflowID, Action: scope.modelCommand(), Purpose: "derive typed queries from the default database and its foreign keys"},
+			PlanStep{WorkflowID: workflowID, Action: "extend PostQuery in post.go and inject orm.DB into the service", Purpose: "compose db.Query[blog.Post]() in application services"})
 	}
 	commands := workflowCommands(workflowID, scope)
 	steps := make([]PlanStep, 0, len(commands))

@@ -25,7 +25,7 @@ func TestReconcileAgentGuidanceUsesStableCodexFallback(t *testing.T) {
 	if !strings.Contains(content, "`forj make:*`") || !strings.Contains(content, "flat, self-contained, and portable") || !strings.Contains(content, "can stand on its own") || !strings.Contains(content, "<!-- "+guidelines.Marker+":start -->") {
 		t.Fatalf("AGENTS.md missing canonical baseline:\n%s", content)
 	}
-	for _, want := range []string{"s.CreateTable", "forj make:model posts --package posts", "NewService(repo *PostRepo)", "cmd.Arg(&c.Title)", "when MCP is unavailable", "fresh local keys"} {
+	for _, want := range []string{"s.CreateTable", "forj make:model posts --package posts", "NewService(db orm.DB)", "docs/upgrades/orm.md", "cmd.Arg(&c.Title)", "when MCP is unavailable", "fresh local keys"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("guidelines-only install missing %q", want)
 		}

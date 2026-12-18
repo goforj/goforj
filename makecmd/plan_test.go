@@ -90,7 +90,7 @@ func TestMakerPreviewSpecialCases(t *testing.T) {
 	if out := checkPreview(t, migration, &migration.DryRun, &migration.Diff); !strings.Contains(out, "migration_catalog_gen.go") || !strings.Contains(out, "+type CreatePosts") {
 		t.Fatal(out)
 	}
-	db, err := sql.Open(sqlite.DriverName, ":memory:")
+	db, err := sql.Open(sqlite.DriverName, "preview.db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,9 +99,9 @@ func TestMakerPreviewSpecialCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	makertest.WriteFile(t, "internal/resources/database/connections.go", "package database\ntype ScopedConnections struct{}\n")
-	model := NewModelCmd(func() (*sql.DB, string, error) { return db, "sqlite", nil })
+	model := NewModelCmd(func() (string, string, error) { return "sqlite", "preview.db", nil })
 	model.Table = "posts"
-	if out := checkPreview(t, model, &model.DryRun, &model.Diff); !strings.Contains(out, "NewPostRepo") || !strings.Contains(out, "inject_repositories_app.go") {
+	if out := checkPreview(t, model, &model.DryRun, &model.Diff); !strings.Contains(out, "queries_gen.go") || strings.Contains(out, "NewPostRepo") {
 		t.Fatal(out)
 	}
 }

@@ -1,4 +1,4 @@
-// Package dbbench measures configured GORM connections.
+// Package dbbench measures configured SQL connections.
 package dbbench
 
 import (
@@ -13,11 +13,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"database/sql"
 	"goforj.dev/env/v3"
 	"goforj.dev/lighthouse/benchmark"
 	"goforj.dev/lighthouse/internal/benchstat"
 	"goforj.dev/project/resource"
-	"gorm.io/gorm"
 )
 
 // backend carries the configured resources for one suite.
@@ -26,10 +26,10 @@ type backend struct {
 	discover func() []resource.Instance
 }
 
-// Connections resolves the live GORM connection selected by the operator.
+// Connections resolves the live SQL connection selected by the operator.
 type Connections interface {
-	// Connection resolves a configured connection by its App name.
-	Connection(string) (*gorm.DB, error)
+	// SQL resolves a configured connection by its App name.
+	SQL(string) (*sql.DB, string, error)
 }
 
 // Suite exposes the configured db instances to the CLI and console.
@@ -71,17 +71,6 @@ func (r *backend) runDB(ctx context.Context, instanceName string, duration time.
 		return report, nil
 	}
 	return r.runDBBenchmark(ctx, r.db, duration, concurrency, payloadSize, started)
-}
-
-type lighthouseBenchmarkDBRecord struct {
-	ID          uint64 `gorm:"primaryKey;autoIncrement:false"`
-	Value       string `gorm:"size:512;not null"`
-	UpdatedAtMS int64  `gorm:"column:updated_at_ms;not null"`
-}
-
-// TableName isolates benchmark records from application-owned tables.
-func (lighthouseBenchmarkDBRecord) TableName() string {
-	return "lighthouse_benchmark_records"
 }
 
 // runDBBenchmark selects a generated connection before starting a bounded benchmark run.
@@ -239,11 +228,11 @@ func runDBBenchmarkConnection(
 	warmup := benchstat.Warmup(duration)
 	measureStart := started.Add(warmup)
 	deadline := measureStart.Add(duration)
-	db, err := dbConnections.Connection(connectionName)
+	db, dialect, err := dbConnections.SQL(connectionName)
 	if err != nil {
 		return benchmark.Result{}, err
 	}
-	if err := db.WithContext(ctx).AutoMigrate(&lighthouseBenchmarkDBRecord{}); err != nil {
+	if _, err := db.ExecContext(ctx, "CREATE TABLE IF NOT EXISTS lighthouse_benchmark_records (id BIGINT PRIMARY KEY, value TEXT NOT NULL, updated_at_ms BIGINT NOT NULL)"); err != nil {
 		return benchmark.Result{}, err
 	}
 	payload := bytes.Repeat([]byte{'d'}, payloadSize)
@@ -255,32 +244,31 @@ func runDBBenchmarkConnection(
 	if seedRows < 500 {
 		seedRows = 500
 	}
-	runBaseID := uint64(started.UnixNano()) * 100000
+	runBaseID := uint64(started.UnixNano()%1_000_000_000_000) * 100000
 	if runBaseID == 0 {
 		runBaseID = 100000
 	}
 	firstRunID := runBaseID + 1
 	nowMS := time.Now().UnixMilli()
-	seed := make([]lighthouseBenchmarkDBRecord, 0, seedRows)
-	for i := 1; i <= seedRows; i++ {
-		seed = append(seed, lighthouseBenchmarkDBRecord{
-			ID:          runBaseID + uint64(i),
-			Value:       payloadStr,
-			UpdatedAtMS: nowMS,
-		})
-	}
-	if err := db.WithContext(ctx).CreateInBatches(seed, 200).Error; err != nil {
-		return benchmark.Result{}, err
-	}
-	maxBenchmarkID := int64(runBaseID + uint64(seedRows))
-	maxID := maxBenchmarkID
-	defer cleanupDBBenchmarkRun(ctx, db, firstRunID, func() uint64 {
-		current := atomic.LoadInt64(&maxID)
-		if current < int64(firstRunID) {
-			current = int64(firstRunID)
+	maxID := int64(runBaseID + uint64(seedRows))
+	defer func() {
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		cleanupDBBenchmarkRun(clean, db, dialect, firstRunID, uint64(atomic.LoadInt64(&maxID)))
+	}()
+	for first := 1; first <= seedRows; first += 200 {
+		last := min(first+199, seedRows)
+		var values []string
+		var args []any
+		for i := first; i <= last; i++ {
+			base := len(args)
+			values = append(values, "("+dbPlaceholder(dialect, base+1)+","+dbPlaceholder(dialect, base+2)+","+dbPlaceholder(dialect, base+3)+")")
+			args = append(args, runBaseID+uint64(i), payloadStr, nowMS)
 		}
-		return uint64(current)
-	}())
+		if _, err := db.ExecContext(ctx, "INSERT INTO lighthouse_benchmark_records (id,value,updated_at_ms) VALUES "+strings.Join(values, ","), args...); err != nil {
+			return benchmark.Result{}, err
+		}
+	}
 
 	var ops int64
 	var errs int64
@@ -294,7 +282,7 @@ func runDBBenchmarkConnection(
 	windowCounts := benchstat.InitWindowCounts(duration)
 	var windowMu sync.Mutex
 
-	dialect := strings.ToLower(db.Dialector.Name())
+	dialect = strings.ToLower(dialect)
 	driver := detectDBDriver(connectionName, dialect)
 	isSQLite := strings.Contains(dialect, "sqlite")
 	workerConcurrency := concurrency
@@ -327,13 +315,14 @@ func runDBBenchmarkConnection(
 				updateThreshold := readPercent + updatePercent
 				switch {
 				case opKind < readThreshold:
-					id := firstRunID + uint64(rng.Int63n(maxID-int64(firstRunID)+1))
-					var row lighthouseBenchmarkDBRecord
+					id := firstRunID + uint64(rng.Int63n(atomic.LoadInt64(&maxID)-int64(firstRunID)+1))
+					var rowID uint64
+					var rowValue string
 					err := runDBOpWithRetry(isSQLite, func() error {
-						return db.WithContext(ctx).Select("id", "value").Where("id = ?", id).Take(&row).Error
+						return db.QueryRowContext(ctx, "SELECT id,value FROM lighthouse_benchmark_records WHERE id = "+dbPlaceholder(dialect, 1), id).Scan(&rowID, &rowValue)
 					})
 					if err != nil {
-						if !errors.Is(err, gorm.ErrRecordNotFound) {
+						if !errors.Is(err, sql.ErrNoRows) {
 							if measured {
 								atomic.AddInt64(&errs, 1)
 								errClassMu.Lock()
@@ -347,15 +336,10 @@ func runDBBenchmarkConnection(
 						atomic.AddInt64(&readOps, 1)
 					}
 				case opKind < updateThreshold:
-					id := firstRunID + uint64(rng.Int63n(maxID-int64(firstRunID)+1))
+					id := firstRunID + uint64(rng.Int63n(atomic.LoadInt64(&maxID)-int64(firstRunID)+1))
 					err := runDBOpWithRetry(isSQLite, func() error {
-						return db.WithContext(ctx).
-							Model(&lighthouseBenchmarkDBRecord{}).
-							Where("id = ?", id).
-							Updates(map[string]any{
-								"value":         payloadStr,
-								"updated_at_ms": time.Now().UnixMilli(),
-							}).Error
+						_, err := db.ExecContext(ctx, "UPDATE lighthouse_benchmark_records SET value = "+dbPlaceholder(dialect, 1)+", updated_at_ms = "+dbPlaceholder(dialect, 2)+" WHERE id = "+dbPlaceholder(dialect, 3), payloadStr, time.Now().UnixMilli(), id)
+						return err
 					})
 					if err != nil {
 						if measured {
@@ -372,11 +356,8 @@ func runDBBenchmarkConnection(
 				default:
 					id := uint64(atomic.AddInt64(&maxID, 1))
 					err := runDBOpWithRetry(isSQLite, func() error {
-						return db.WithContext(ctx).Create(&lighthouseBenchmarkDBRecord{
-							ID:          id,
-							Value:       payloadStr,
-							UpdatedAtMS: time.Now().UnixMilli(),
-						}).Error
+						_, err := db.ExecContext(ctx, "INSERT INTO lighthouse_benchmark_records (id,value,updated_at_ms) VALUES ("+dbPlaceholder(dialect, 1)+","+dbPlaceholder(dialect, 2)+","+dbPlaceholder(dialect, 3)+")", id, payloadStr, time.Now().UnixMilli())
+						return err
 					})
 					if err != nil {
 						if measured {
@@ -451,13 +432,19 @@ func runDBBenchmarkConnection(
 }
 
 // cleanupDBBenchmarkRun removes only records created by the current benchmark identifier range.
-func cleanupDBBenchmarkRun(ctx context.Context, db *gorm.DB, firstID, lastID uint64) {
-	if db == nil || firstID == 0 || lastID < firstID {
+func cleanupDBBenchmarkRun(ctx context.Context, db *sql.DB, dialect string, firstID, lastID uint64) {
+	if firstID == 0 || lastID < firstID {
 		return
 	}
-	_ = db.WithContext(ctx).
-		Where("id >= ? AND id <= ?", firstID, lastID).
-		Delete(&lighthouseBenchmarkDBRecord{}).Error
+	_, _ = db.ExecContext(ctx, "DELETE FROM lighthouse_benchmark_records WHERE id >= "+dbPlaceholder(dialect, 1)+" AND id <= "+dbPlaceholder(dialect, 2), firstID, lastID)
+}
+
+// dbPlaceholder preserves PostgreSQL numbering while other drivers use question marks.
+func dbPlaceholder(dialect string, ordinal int) string {
+	if dialect == "postgres" {
+		return fmt.Sprintf("$%d", ordinal)
+	}
+	return "?"
 }
 
 // detectDBDriver reconciles generated connection metadata with the active dialect.

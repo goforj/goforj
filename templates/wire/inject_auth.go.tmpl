@@ -11,7 +11,7 @@ import (
 	"{{.GoModuleName}}/internal/logger"
 )
 
-// authSet provides auth-owned repositories and services.
+// authSet provides auth-owned services.
 var authSet = wire.NewSet(authServices,
 	{{- if .Components.OAuth }}
 	auth.NewOAuthProviders,
@@ -28,20 +28,13 @@ var testAuthSet = wire.NewSet(authServices,
 {{ end }}
 var authServices = wire.NewSet(
 	{{- if .Components.OAuth }}
-	auth.NewAuthIdentityRepo,
 	{{- end }}
-	auth.NewAuthSessionRepo,
 	auth.NewBootstrapCmd,
 	auth.NewCreateUserCmd,
 	{{- if .Components.OAuth }}
-	auth.NewOAuthStateRepo,
 	{{- end }}
-	auth.NewEmailVerificationRepo,
-	auth.NewLoginAttemptRepo,
-	auth.NewPasswordResetRepo,
 	auth.NewService,
 	auth.NewSetPasswordCmd,
-	auth.NewUserRepo,
 	auth.NewAuthDelivery,
 	preseedAuthDefaults,
 	provideAuthSessionCache,

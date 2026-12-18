@@ -4,23 +4,25 @@ import (
 	"context"
 	"time"
 
-	"gorm.io/gorm"
-	"{{.GoModuleName}}/internal/resources/database"
+	"goforj.dev/orm"
 )
 
 // OAuthStateToken stores one in-flight OAuth state for login or account linking.
+//
+//orm:columns
 type OAuthStateToken struct {
-	ID           int64      `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	Provider     string     `gorm:"column:provider" json:"provider"`
-	State        string     `gorm:"column:state" json:"state"`
-	CodeVerifier string     `gorm:"column:code_verifier" json:"-"`
-	Nonce        string     `gorm:"column:nonce" json:"-"`
-	LinkUserID   *int64     `gorm:"column:link_user_id" json:"link_user_id"`
-	RedirectTo   string     `gorm:"column:redirect_to" json:"redirect_to"`
-	ExpiresAt    time.Time  `gorm:"column:expires_at" json:"expires_at"`
-	UsedAt       *time.Time `gorm:"column:used_at" json:"used_at"`
-	CreatedAt    time.Time  `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt    time.Time  `gorm:"column:updated_at" json:"updated_at"`
+	ID           int64      `db:"id" json:"id"`
+	Provider     string     `db:"provider" json:"provider"`
+	State        string     `db:"state" json:"state"`
+	CodeVerifier string     `db:"code_verifier" json:"-"`
+	Nonce        string     `db:"nonce" json:"-"`
+	LinkUserID   *int64     `db:"link_user_id" json:"link_user_id"`
+	RedirectTo   string     `db:"redirect_to" json:"redirect_to"`
+	ExpiresAt    time.Time  `db:"expires_at" json:"expires_at"`
+	UsedAt       *time.Time `db:"used_at" json:"used_at"`
+	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt    time.Time  `db:"updated_at" json:"updated_at"`
+	User         *User      `json:"-"`
 }
 
 // TableName returns the database table name for OAuth state rows.
@@ -28,97 +30,56 @@ func (*OAuthStateToken) TableName() string {
 	return "auth_oauth_states"
 }
 
-// Relationships returns generated relationship metadata for model tooling.
-func (*OAuthStateToken) Relationships() []string {
-	return []string{}
-}
-
-// OAuthStateRepo provides persistence helpers for OAuth state rows.
-type OAuthStateRepo struct {
-	db  *database.Connections
-	ctx context.Context
-}
-
-// NewOAuthStateRepo creates an OAuth state repository.
-func NewOAuthStateRepo(db *database.Connections) *OAuthStateRepo {
-	return &OAuthStateRepo{db: db}
-}
-
-func (r *OAuthStateRepo) WithContext(ctx context.Context) *OAuthStateRepo {
-	if r == nil {
-		return nil
-	}
-	clone := *r
-	clone.ctx = ctx
-	return &clone
-}
-
-func (r *OAuthStateRepo) connection() (*gorm.DB, error) {
-	conn, err := r.db.Default()
-	if err != nil {
-		return nil, err
-	}
-	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
-	}
-	return conn, nil
-}
-
-// Save inserts or updates an OAuth state row.
-func (r *OAuthStateRepo) Save(state *OAuthStateToken) error {
-	conn, err := r.connection()
-	if err != nil {
-		return err
-	}
+// oauthStatesSave inserts or updates an OAuth state row.
+func (s *Service) oauthStatesSave(ctx context.Context, state *OAuthStateToken) error {
 	now := time.Now().UTC()
 	if state.CreatedAt.IsZero() {
 		state.CreatedAt = now
 	}
 	state.UpdatedAt = now
-	return conn.Save(state).Error
+	return s.saveOAuthStateToken(ctx, state)
 }
 
-// ActiveByProviderState loads one unused, unexpired OAuth state row.
-func (r *OAuthStateRepo) ActiveByProviderState(provider, state string, now time.Time) (*OAuthStateToken, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
-	var row OAuthStateToken
-	if err := conn.
-		Where("provider = ? AND state = ? AND used_at IS NULL AND expires_at > ?", provider, state, now.UTC()).
+// oauthStatesActiveByProviderState loads one unused, unexpired OAuth state row.
+func (s *Service) oauthStatesActiveByProviderState(ctx context.Context, provider, state string, now time.Time) (*OAuthStateToken, error) {
+	conn := s.db.Query[OAuthStateToken]()
+	row, err := conn.
+		Filter(OAuthStateToken{}.Columns().Provider.Eq(provider).And(OAuthStateToken{}.Columns().State.Eq(state)).And(OAuthStateToken{}.Columns().UsedAt.IsNull()).And(OAuthStateToken{}.Columns().ExpiresAt.Gt(now.UTC()))).
 		Limit(1).
-		First(&row).Error; err != nil {
+		First(ctx)
+	if err != nil {
 		return nil, err
 	}
 	return &row, nil
 }
 
-// MarkUsed closes one OAuth state after callback completion.
-func (r *OAuthStateRepo) MarkUsed(id int64, usedAt time.Time) error {
-	conn, err := r.connection()
-	if err != nil {
-		return err
-	}
-	return conn.Model(&OAuthStateToken{}).
-		Where("id = ? AND used_at IS NULL", id).
-		Updates(map[string]any{
-			"used_at":    usedAt.UTC(),
-			"updated_at": usedAt.UTC(),
-		}).Error
+// oauthStatesMarkUsed closes one OAuth state after callback completion.
+func (s *Service) oauthStatesMarkUsed(ctx context.Context, id int64, usedAt time.Time) error {
+	conn := s.db.Query[OAuthStateToken]()
+	_, err := conn.
+		Filter(OAuthStateToken{}.Columns().ID.Eq(id).And(OAuthStateToken{}.Columns().UsedAt.IsNull())).
+		Update(ctx, orm.Changes(OAuthStateToken{}.Columns().UsedAt.Set(usedAt.UTC()), OAuthStateToken{}.Columns().UpdatedAt.Set(usedAt.UTC())))
+	return err
 }
 
-// CleanupExpired deletes expired or already-used OAuth states.
-func (r *OAuthStateRepo) CleanupExpired(now time.Time) (int64, error) {
-	conn, err := r.connection()
+// oauthStatesCleanupExpired deletes expired or already-used OAuth states.
+func (s *Service) oauthStatesCleanupExpired(ctx context.Context, now time.Time) (int64, error) {
+	conn := s.db.Query[OAuthStateToken]()
+	removed, err := conn.
+		Filter(OAuthStateToken{}.Columns().ExpiresAt.Lte(now.UTC()).Or(OAuthStateToken{}.Columns().UsedAt.IsNotNull())).
+		Delete(ctx)
 	if err != nil {
 		return 0, err
 	}
-	result := conn.
-		Where("expires_at <= ? OR used_at IS NOT NULL", now.UTC()).
-		Delete(&OAuthStateToken{})
-	if result.Error != nil {
-		return 0, result.Error
+	return removed, nil
+}
+
+// saveOAuthStateToken persists every mutable field, including zero values.
+func (s *Service) saveOAuthStateToken(ctx context.Context, row *OAuthStateToken) error {
+	q := s.db.Query[OAuthStateToken]()
+	if row.ID == 0 {
+		return q.Insert(ctx, row)
 	}
-	return result.RowsAffected, nil
+	_, err := q.WhereID(row.ID).Select(OAuthStateToken{}.Columns().Provider, OAuthStateToken{}.Columns().State, OAuthStateToken{}.Columns().CodeVerifier, OAuthStateToken{}.Columns().Nonce, OAuthStateToken{}.Columns().LinkUserID, OAuthStateToken{}.Columns().RedirectTo, OAuthStateToken{}.Columns().ExpiresAt, OAuthStateToken{}.Columns().UsedAt, OAuthStateToken{}.Columns().CreatedAt, OAuthStateToken{}.Columns().UpdatedAt).Update(ctx, *row)
+	return err
 }

@@ -186,12 +186,10 @@ func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabl
 		t.Fatalf("read %s: %v", injectPath, err)
 	}
 	hasOAuthProviders := strings.Contains(string(injectSrc), "auth.NewOAuthProviders")
-	hasOAuthStates := strings.Contains(string(injectSrc), "auth.NewOAuthStateRepo")
-	hasOAuthIdentities := strings.Contains(string(injectSrc), "auth.NewAuthIdentityRepo")
-	if enabled && (!hasOAuthProviders || !hasOAuthStates || !hasOAuthIdentities) {
+	if enabled && !hasOAuthProviders {
 		t.Fatalf("expected oauth authSet wiring in %s", injectPath)
 	}
-	if !enabled && (hasOAuthProviders || hasOAuthStates || hasOAuthIdentities) {
+	if !enabled && hasOAuthProviders {
 		t.Fatalf("expected oauth authSet wiring to be absent from %s", injectPath)
 	}
 

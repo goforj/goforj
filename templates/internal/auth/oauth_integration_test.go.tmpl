@@ -22,7 +22,7 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"gorm.io/gorm"
+	"database/sql"
 )
 
 type fakeOAuthProvider struct {
@@ -66,7 +66,7 @@ func TestBeginOAuthLoginIntegration(t *testing.T) {
 	if !strings.Contains(authorizationURL, "https://provider.example/authorize?") {
 		t.Fatalf("authorization url = %q, want provider authorize URL", authorizationURL)
 	}
-	dbState, err := h.oauthStates.ActiveByProviderState("fake", firstQueryValue(t, authorizationURL, "state"), time.Now().UTC())
+	dbState, err := h.oauthStatesActiveByProviderState(context.Background(), "fake", firstQueryValue(t, authorizationURL, "state"), time.Now().UTC())
 	if err != nil {
 		t.Fatalf("load oauth state: %v", err)
 	}
@@ -109,8 +109,8 @@ func TestCompleteOAuthCallbackLoginIntegration(t *testing.T) {
 	if result.Tokens.SessionID == "" {
 		t.Fatal("expected oauth login to issue a session")
 	}
-	stateRow, err := h.oauthStates.ActiveByProviderState("fake", state, time.Now().UTC())
-	if !errors.Is(err, gorm.ErrRecordNotFound) && stateRow != nil {
+	stateRow, err := h.oauthStatesActiveByProviderState(context.Background(), "fake", state, time.Now().UTC())
+	if !errors.Is(err, sql.ErrNoRows) && stateRow != nil {
 		t.Fatalf("expected oauth state to be unavailable after use, err=%v row=%#v", err, stateRow)
 	}
 }
@@ -179,10 +179,10 @@ func TestCleanupExpiredOAuthStatesIntegration(t *testing.T) {
 		Nonce:        "nonce",
 		ExpiresAt:    now.Add(time.Hour),
 	}
-	if err := h.oauthStates.Save(expired); err != nil {
+	if err := h.oauthStatesSave(context.Background(), expired); err != nil {
 		t.Fatalf("save expired oauth state: %v", err)
 	}
-	if err := h.oauthStates.Save(active); err != nil {
+	if err := h.oauthStatesSave(context.Background(), active); err != nil {
 		t.Fatalf("save active oauth state: %v", err)
 	}
 	removed, err := h.service.CleanupExpiredOAuthStates(now)
@@ -192,10 +192,10 @@ func TestCleanupExpiredOAuthStatesIntegration(t *testing.T) {
 	if removed < 1 {
 		t.Fatalf("removed oauth states = %d, want at least 1", removed)
 	}
-	if _, err := h.oauthStates.ActiveByProviderState("fake", "expired-state", now); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("expired oauth state lookup err = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.oauthStatesActiveByProviderState(context.Background(), "fake", "expired-state", now); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expired oauth state lookup err = %v, want %v", err, sql.ErrNoRows)
 	}
-	if _, err := h.oauthStates.ActiveByProviderState("fake", "active-state", now); err != nil {
+	if _, err := h.oauthStatesActiveByProviderState(context.Background(), "fake", "active-state", now); err != nil {
 		t.Fatalf("active oauth state should remain: %v", err)
 	}
 }

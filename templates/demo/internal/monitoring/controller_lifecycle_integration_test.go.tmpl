@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"strconv"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -31,6 +32,7 @@ import (
 	"{{.GoModuleName}}/internal/notification"
 	"{{.GoModuleName}}/internal/resources/storages"
 	"{{.GoModuleName}}/internal/inspects"
+"{{.GoModuleName}}/migrations"
 )
 
 func TestSetMonitorEnabled_PauseThenResumeKeepsSinglePausedMarker(t *testing.T) {
@@ -976,17 +978,16 @@ func newControllerLifecycleHarness(t *testing.T) controllerLifecycleHarness {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	if err := db.AutoMigrate(
-		&appsettings.AppSetting{},
-		&notification.Channel{},
-		&models.Monitor{},
-		&models.MonitorCheck{},
-		&models.Incident{},
-		&models.MonitorCheckRollup{},
-		&models.AlertDispatchEvent{},
-	); err != nil {
-		t.Fatalf("automigrate: %v", err)
+	if err := migrations.ApplyApp(t.Context(), "app", conns); err != nil {
+		t.Fatalf("migrate: %v", err)
 	}
+ // Builtin migrations seed demo data; each test owns an empty monitoring dataset.
+ pool, _, err := conns.DefaultSQL()
+ if err != nil { t.Fatal(err) }
+ for _, table := range []string{"monitor_checks", "monitors"} {
+  if _, err := pool.ExecContext(t.Context(), "DELETE FROM "+table); err != nil { t.Fatal(err) }
+ }
+
 
 	monitorRepo := models.NewMonitorRepo(conns)
 	monitorCheckRepo := models.NewMonitorCheckRepo(conns)
@@ -998,8 +999,8 @@ func newControllerLifecycleHarness(t *testing.T) controllerLifecycleHarness {
 	if err != nil {
 		t.Fatalf("new cache manager: %v", err)
 	}
-	channelRepo := notification.NewChannelRepo(conns, cacheManager)
-	appSettingRepo := appsettings.NewAppSettingRepo(conns, cacheManager)
+	channelRepo := notification.NewChannelRepo(db, cacheManager)
+	appSettingRepo := appsettings.NewAppSettingRepo(db, cacheManager)
 	alertDispatchEventRepo := models.NewAlertDispatchEventRepo(conns)
 	eventManager, err := eventbus.NewManager()
 	if err != nil {
@@ -1186,5 +1187,55 @@ func TestMonitorFavicon_CachesNotFoundOnDisk(t *testing.T) {
 	}
 	if requests.Load() != firstCount {
 		t.Fatalf("expected second request to use disk-backed miss cache, got remote requests %d -> %d", firstCount, requests.Load())
+	}
+}
+
+// TestNativeLegacyNullableColumns preserves native reads and JSON for existing SQL NULL values.
+func TestNativeLegacyNullableColumns(t *testing.T) {
+	h := newControllerLifecycleHarness(t)
+	monitor := &models.Monitor{Name: "nullable legacy", MonitorType: "http", Target: "https://example.com", Enabled: true, IntervalSeconds: 60, TimeoutMs: 1000}
+	if err := h.monitorRepo.Create(monitor); err != nil {
+		t.Fatal(err)
+	}
+	pool, _, err := h.conns.DefaultSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(t.Context(), "UPDATE monitors SET notification_channel_ids=NULL WHERE id=?", monitor.Id); err != nil {
+		t.Fatal(err)
+	}
+	found, err := h.monitorRepo.ByID(monitor.Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found.NotificationChannelIDsRaw != "" {
+		t.Fatalf("channel ids=%q", found.NotificationChannelIDsRaw)
+	}
+	event := &models.AlertDispatchEvent{MonitorID: monitor.Id, MonitorName: monitor.Name, MonitorType: monitor.MonitorType, Target: monitor.Target, CheckedAt: time.Now().UTC(), Event: "monitor.down", Status: "down"}
+	if err := h.alertDispatchEventRepo.Create(event); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(t.Context(), "UPDATE alert_dispatch_events SET incident_id=NULL,summary=NULL,error_message=NULL WHERE id=?", event.ID); err != nil {
+		t.Fatal(err)
+	}
+	events, err := h.alertDispatchEventRepo.Recent(1, strconv.FormatInt(monitor.Id, 10), time.Time{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].IncidentID != "" || events[0].Summary != "" || events[0].ErrorMessage != "" {
+		t.Fatalf("events=%+v", events)
+	}
+	encoded, err := json.Marshal(events[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var response map[string]any
+	if err := json.Unmarshal(encoded, &response); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"incident_id", "summary", "error_message"} {
+		if response[key] != "" {
+			t.Fatalf("%s=%v", key, response[key])
+		}
 	}
 }

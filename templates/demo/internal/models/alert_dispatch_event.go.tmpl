@@ -3,50 +3,53 @@ package models
 import (
 	"context"
 	"fmt"
+	"goforj.dev/orm"
 	"strconv"
 	"strings"
 	"time"
 
-	"gorm.io/gorm"
 	"{{.GoModuleName}}/internal/resources/database"
 )
 
+// AlertDispatchEvent maps a database row.
+//
+//orm:columns
 type AlertDispatchEvent struct {
-	ID           int64     `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	CreatedAt    time.Time `gorm:"column:created_at" json:"created_at"`
-	CheckedAt    time.Time `gorm:"column:checked_at" json:"checked_at"`
-	Event        string    `gorm:"column:event" json:"event"`
-	MonitorID    int64     `gorm:"column:monitor_id" json:"monitor_id"`
-	MonitorName  string    `gorm:"column:monitor_name" json:"monitor_name"`
-	MonitorType  string    `gorm:"column:monitor_type" json:"monitor_type"`
-	Target       string    `gorm:"column:target" json:"target"`
-	Status       string    `gorm:"column:status" json:"status"`
-	IncidentID   string    `gorm:"column:incident_id" json:"incident_id"`
-	Summary      string    `gorm:"column:summary" json:"summary"`
-	ChannelID    int64     `gorm:"column:channel_id" json:"channel_id"`
-	ChannelName  string    `gorm:"column:channel_name" json:"channel_name"`
-	Provider     string    `gorm:"column:provider" json:"provider"`
-	Delivery     string    `gorm:"column:delivery" json:"delivery"`
-	ErrorMessage string    `gorm:"column:error_message" json:"error_message"`
+	ID           int64     `db:"id,pk,auto" json:"id"`
+	CreatedAt    time.Time `db:"created_at" json:"created_at"`
+	CheckedAt    time.Time `db:"checked_at" json:"checked_at"`
+	Event        string    `db:"event" json:"event"`
+	MonitorID    int64     `db:"monitor_id" json:"monitor_id"`
+	MonitorName  string    `db:"monitor_name" json:"monitor_name"`
+	MonitorType  string    `db:"monitor_type" json:"monitor_type"`
+	Target       string    `db:"target" json:"target"`
+	Status       string    `db:"status" json:"status"`
+	IncidentID   Text      `db:"incident_id" json:"incident_id"`
+	Summary      Text      `db:"summary" json:"summary"`
+	ChannelID    int64     `db:"channel_id" json:"channel_id"`
+	ChannelName  string    `db:"channel_name" json:"channel_name"`
+	Provider     string    `db:"provider" json:"provider"`
+	Delivery     string    `db:"delivery" json:"delivery"`
+	ErrorMessage Text      `db:"error_message" json:"error_message"`
 }
 
+// TableName identifies the table used by schema generation.
 func (*AlertDispatchEvent) TableName() string {
 	return "alert_dispatch_events"
 }
 
-func (*AlertDispatchEvent) Relationships() []string {
-	return []string{}
-}
-
+// AlertDispatchEventRepo persists notification delivery history.
 type AlertDispatchEventRepo struct {
 	db  *database.Connections
 	ctx context.Context
 }
 
+// NewAlertDispatchEventRepo creates dispatch event persistence for background jobs.
 func NewAlertDispatchEventRepo(db *database.Connections) *AlertDispatchEventRepo {
 	return &AlertDispatchEventRepo{db: db}
 }
 
+// WithContext returns an independent repository using the caller context.
 func (r *AlertDispatchEventRepo) WithContext(ctx context.Context) *AlertDispatchEventRepo {
 	if r == nil {
 		return nil
@@ -56,17 +59,24 @@ func (r *AlertDispatchEventRepo) WithContext(ctx context.Context) *AlertDispatch
 	return &clone
 }
 
-func (r *AlertDispatchEventRepo) connection() (*gorm.DB, error) {
+// connection binds native model queries to the default connection.
+func (r *AlertDispatchEventRepo) connection() (AlertDispatchEventQuery, error) {
 	conn, err := r.db.Default()
 	if err != nil {
-		return nil, err
+		return AlertDispatchEventQuery{}, err
 	}
-	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
-	}
-	return conn, nil
+	return conn.Query[AlertDispatchEvent](), nil
 }
 
+// context returns the caller context or a background context.
+func (r *AlertDispatchEventRepo) context() context.Context {
+	if r.ctx != nil {
+		return r.ctx
+	}
+	return context.Background()
+}
+
+// Create persists a dispatch event after validating its monitor key.
 func (r *AlertDispatchEventRepo) Create(model *AlertDispatchEvent) error {
 	conn, err := r.connection()
 	if err != nil {
@@ -75,9 +85,10 @@ func (r *AlertDispatchEventRepo) Create(model *AlertDispatchEvent) error {
 	if model.MonitorID <= 0 {
 		return fmt.Errorf("alert dispatch event create: monitor_id must be > 0")
 	}
-	return conn.Create(model).Error
+	return conn.Insert(r.context(), model)
 }
 
+// Recent limits dispatch history by monitor and timestamp.
 func (r *AlertDispatchEventRepo) Recent(limit int, monitorID string, since time.Time) ([]AlertDispatchEvent, error) {
 	conn, err := r.connection()
 	if err != nil {
@@ -89,50 +100,46 @@ func (r *AlertDispatchEventRepo) Recent(limit int, monitorID string, since time.
 	if limit > 500 {
 		limit = 500
 	}
-	q := conn.Table("alert_dispatch_events e").
-		Select("e.id, e.created_at, e.checked_at, e.event, e.monitor_id, e.monitor_name, e.monitor_type, e.target, e.status, e.incident_id, e.summary, e.channel_id, e.channel_name, e.provider, e.delivery, e.error_message").
-		Order("e.created_at DESC, e.id DESC").
-		Limit(limit)
+	q := conn.OrderByDesc("created_at").OrderByDesc("id").Limit(limit)
 	if monitorID != "" {
 		monitorPK, parseErr := strconv.ParseInt(monitorID, 10, 64)
 		if parseErr != nil || monitorPK <= 0 {
 			return []AlertDispatchEvent{}, nil
 		}
-		q = q.Where("e.monitor_id = ?", monitorPK)
+		q = q.Where("monitor_id = ?", monitorPK)
 	}
 	if !since.IsZero() {
-		q = q.Where("e.created_at >= ?", since.UTC())
+		q = q.Where("created_at >= ?", since.UTC())
 	}
 	rows := make([]AlertDispatchEvent, 0, limit)
-	if err := q.Scan(&rows).Error; err != nil {
+	rows, err = q.All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil
 }
 
+// DeleteOlderThan removes rows outside the retention window.
 func (r *AlertDispatchEventRepo) DeleteOlderThan(cutoff time.Time) (int64, error) {
 	conn, err := r.connection()
 	if err != nil {
 		return 0, err
 	}
-	tx := conn.Where("created_at < ?", cutoff.UTC()).Delete(&AlertDispatchEvent{})
-	return tx.RowsAffected, tx.Error
+	return conn.Where("created_at < ?", cutoff.UTC()).Delete(r.context())
 }
 
+// IncidentDeliveryRow maps a database row.
 type IncidentDeliveryRow struct {
-	IncidentID  string    `gorm:"column:incident_id" json:"incident_id"`
-	ChannelID   int64     `gorm:"column:channel_id" json:"channel_id"`
-	ChannelName string    `gorm:"column:channel_name" json:"channel_name"`
-	Provider    string    `gorm:"column:provider" json:"provider"`
-	Delivery    string    `gorm:"column:delivery" json:"delivery"`
-	CreatedAt   time.Time `gorm:"column:created_at" json:"created_at"`
+	IncidentID  string    `db:"incident_id" json:"incident_id"`
+	ChannelID   int64     `db:"channel_id" json:"channel_id"`
+	ChannelName string    `db:"channel_name" json:"channel_name"`
+	Provider    string    `db:"provider" json:"provider"`
+	Delivery    string    `db:"delivery" json:"delivery"`
+	CreatedAt   time.Time `db:"created_at" json:"created_at"`
 }
 
+// DeliveryRowsByIncidentIDs returns delivery history for the selected incidents.
 func (r *AlertDispatchEventRepo) DeliveryRowsByIncidentIDs(incidentIDs []string, limit int) ([]IncidentDeliveryRow, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	ids := make([]string, 0, len(incidentIDs))
 	for _, id := range incidentIDs {
 		id = strings.TrimSpace(id)
@@ -148,13 +155,18 @@ func (r *AlertDispatchEventRepo) DeliveryRowsByIncidentIDs(incidentIDs []string,
 		limit = 1000
 	}
 	rows := make([]IncidentDeliveryRow, 0)
-	if err := conn.Model(&AlertDispatchEvent{}).
-		Select("incident_id, channel_id, channel_name, provider, delivery, created_at").
-		Where("incident_id IN ?", ids).
-		Order("created_at DESC, id DESC").
-		Limit(limit).
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT COALESCE(incident_id, '') AS incident_id, channel_id, COALESCE(channel_name, '') AS channel_name, COALESCE(provider, '') AS provider, COALESCE(delivery, '') AS delivery, created_at FROM alert_dispatch_events  WHERE (incident_id IN ?) ORDER BY created_at DESC, id DESC LIMIT ?", func(row *IncidentDeliveryRow) []any {
+		return []any{&row.IncidentID, &row.ChannelID, &row.ChannelName, &row.Provider, &row.Delivery, &row.CreatedAt}
+	}, ids, limit)); err != nil {
 		return nil, err
 	}
 	return rows, nil
+}
+
+// BeforeCreate timestamps dispatch events created by background jobs.
+func (m *AlertDispatchEvent) BeforeCreate(_ context.Context, _ orm.DB) error {
+	if m.CreatedAt.IsZero() {
+		m.CreatedAt = time.Now().UTC()
+	}
+	return nil
 }

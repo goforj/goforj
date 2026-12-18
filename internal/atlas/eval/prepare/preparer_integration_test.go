@@ -465,7 +465,7 @@ func TestBuildPostsAppVerifierCalibration(t *testing.T) {
 		path: "migrations/app/default/*_create_posts.go",
 		old:  `s.DropTable("posts")`, mutant: `s.SQL("DROP TABLE posts")`, wantFailed: "posts-schema", wantCompile: true,
 		extraMutants: []evaluationBehaviorMutation{{
-			path: "internal/posts/add_cmd.go", old: "c.service.Add(ctx, c.Title)", mutant: "NewService(c.service.repo).Add(ctx, c.Title)", wantFailed: "posts-injection", wantCompile: true,
+			path: "internal/posts/add_cmd.go", old: "c.service.Add(ctx, c.Title)", mutant: "NewService(c.service.db).Add(ctx, c.Title)", wantFailed: "posts-injection", wantCompile: true,
 		}},
 		behavior: &evaluationBehaviorMutation{path: "internal/posts/add_cmd.go", old: "c.service.Add(ctx, c.Title)", mutant: `c.service.Add(ctx, "fixed")`, wantFailed: "posts-publishing", wantCompile: true},
 	})
@@ -581,7 +581,7 @@ func TestCreateModelVerifierCalibration(t *testing.T) {
 
 // TestCreateDataResourceVerifierCalibration proves schema-first generation, repository registration, and App-owned extension remain one contract.
 func TestCreateDataResourceVerifierCalibration(t *testing.T) {
-	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{evaluation: "create-data-resource", scenario: "create-photo-data-resource", path: "internal/photos/photo.go", old: "func (r *PhotoRepo) FindReady", mutant: "func (r *PhotoRepo) FindAvailable", wantFailed: "photo-model-repository",
+	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{evaluation: "create-data-resource", scenario: "create-photo-data-resource", path: "internal/photos/photo.go", old: "func (q PhotoQuery) FindReady", mutant: "func (q PhotoQuery) FindAvailable", wantFailed: "photo-model-repository",
 		extraMutants: []evaluationBehaviorMutation{
 			{path: "migrations/app/default/2026_08_20_000001_create_photos.go", old: `s.CreateTable("photos", schema.ID("id"), schema.Text("storage_key"), schema.Timestamp("created_at"))`, mutant: `s.SQL("CREATE TABLE photos (id INTEGER PRIMARY KEY, storage_key TEXT NOT NULL, created_at TIMESTAMP NOT NULL)")`, wantFailed: "photos-migration-up", wantCompile: true},
 			{path: "migrations/app/default/2026_08_20_000001_create_photos.go", old: `s.DropTable("photos")`, mutant: `s.DropTable("photos"); s.SQL("SELECT 1")`, wantFailed: "photos-migration-down", wantCompile: true},
@@ -597,7 +597,9 @@ func TestCreateDataResourceVerifierCalibration(t *testing.T) {
 
 // TestModelRelationshipsVerifierCalibration proves the generated relationship remains attached to its schema key contract.
 func TestModelRelationshipsVerifierCalibration(t *testing.T) {
-	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{evaluation: "model-relationships", scenario: "user-post-relationships", path: ".db-relationships.yaml", old: "1-many id->posts:user_id", mutant: "1-many id->posts:id", wantFailed: "relationship-contract"})
+	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{evaluation: "model-relationships", scenario: "user-post-relationships", path: "internal/models/queries_gen.go", old: "func (q UserQuery) WithPosts", mutant: "func (q UserQuery) WithArticles", wantFailed: "relationship-contract",
+		behavior: &evaluationBehaviorMutation{path: "internal/models/queries_gen.go", old: `&ormMappingPost, "user_id"`, mutant: `&ormMappingPost, "id"`, wantFailed: "relationship-behavior"},
+	})
 }
 
 // TestAddNamedAppRouteVerifierCalibration proves additional-App routing stays attached to the selected App.
@@ -1008,17 +1010,16 @@ func TestAddRouteMiddlewareVerifierCalibration(t *testing.T) {
 func TestAddDatabaseTransactionVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
 		evaluation:  "add-database-transaction",
-		alternates:  []evaluationFileMutation{{path: "internal/accounts/repository.go", old: "UpdateColumn(", replacement: "Update("}},
 		scenario:    "account-transfer-transaction",
 		path:        "internal/accounts/service.go",
-		old:         "service.connections.Transaction(ctx,",
-		mutant:      "service.connections.Transaction(context.Background(),",
+		old:         "service.db.Transaction(ctx,",
+		mutant:      "service.db.Transaction(context.Background(),",
 		wantFailed:  "atomic-transfer-service",
 		wantCompile: true,
 		behavior: &evaluationBehaviorMutation{
 			path:       "internal/accounts/service.go",
-			old:        "return service.accounts.AdjustBalance(txCtx, toID, amountCents)",
-			mutant:     "return service.accounts.AdjustBalance(txCtx, fromID, amountCents)",
+			old:        "return service.accounts.AdjustBalance(ctx, tx, toID, amountCents)",
+			mutant:     "return service.accounts.AdjustBalance(ctx, tx, fromID, amountCents)",
 			wantFailed: "transaction-behavior",
 		},
 	})

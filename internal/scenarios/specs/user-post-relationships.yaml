@@ -1,7 +1,7 @@
 schema_version: 2
 id: user-post-relationships
 title: User and Post Relationships
-description: Generate related models from seeded SQLite tables and an explicit relationship contract.
+description: Infer a user-to-post relationship from a foreign key and load posts through a typed query.
 app:
   module_name: example.com/relationshipeval
   doc_module_name: your/module
@@ -10,78 +10,102 @@ app:
     database_sqlite: true
 prepare:
   steps:
-    - id: add-related-tables-migration
-      title: Add the related users and posts tables
-      write:
-        path: migrations/app/default/2026_08_16_000001_users_posts.go
-        language: go
-        content: |
-          // Package migrations contains the schema changes compiled into this App.
-          package migrations
-
-          import "goforj.dev/schema"
-
-          // init includes this migration in its connection stream.
-          func init() { Migrations.Add(CreateUsersAndPosts{}) }
-
-          // CreateUsersAndPosts defines both directions of the migration.
-          type CreateUsersAndPosts struct{}
-
-          // Up applies the schema change.
-          func (CreateUsersAndPosts) Up(s *schema.Editor) {
-              s.CreateTable("users", schema.ID("id"), schema.Text("email"))
-              s.CreateTable("posts", schema.ID("id"), schema.ForeignID("user_id").References("users", "id"), schema.Text("title"))
-          }
-
-          // Down reverses the schema change.
-          func (CreateUsersAndPosts) Down(s *schema.Editor) {
-              s.DropTable("posts")
-              s.DropTable("users")
-          }
-    - id: register-migration
-      title: Link the migration stream
-      command: [forj, render]
-    - id: migrate-related-tables
-      title: Create the related tables
-      command: [forj, migrate]
-  checks:
-    - command: [forj, migrate]
-steps:
-  - id: declare-user-post-relationship
-    title: Declare the relationship contract
+  - id: add-related-tables-migration
+    title: Add the related users and posts tables
     write:
-      path: .db-relationships.yaml
-      language: yaml
-      content: |
-        users:
-          - "1-many id->posts:user_id"
-  - id: generate-post-model
-    title: Generate the related post model
-    command: [forj, make:model, posts]
-  - id: generate-user-model
-    title: Generate the user model with its relationship
-    command: [forj, make:model, users]
-  - id: test-user-post-relationship
-    title: Test the generated relationship contract
-    write:
-      path: internal/models/user_test.go
+      path: migrations/app/default/2026_08_16_000001_users_posts.go
       language: go
       content: |
-        // Package models verifies schema-derived model behavior.
-        package models
+        // Package migrations contains the schema changes compiled into this App.
+        package migrations
 
-        import "testing"
+        import "goforj.dev/schema"
 
-        // TestUserRelationships keeps the declared preload path attached to the generated model.
-        func TestUserRelationships(t *testing.T) {
-                user := &User{}
-                for _, relationship := range user.Relationships() {
-                        if relationship == "Posts" {
-                                return
-                        }
-                }
-                t.Fatalf("User.Relationships() = %v, want Posts", user.Relationships())
+        // init includes this migration in its connection stream.
+        func init() { Migrations.Add(CreateUsersAndPosts{}) }
+
+        // CreateUsersAndPosts defines both directions of the migration.
+        type CreateUsersAndPosts struct{}
+
+        // Up applies the schema change.
+        func (CreateUsersAndPosts) Up(s *schema.Editor) {
+            s.CreateTable("users", schema.ID("id"), schema.Text("email"))
+            s.CreateTable("posts", schema.ID("id"), schema.ForeignID("user_id").References("users", "id"), schema.Text("title"))
         }
+
+        // Down reverses the schema change.
+        func (CreateUsersAndPosts) Down(s *schema.Editor) {
+            s.DropTable("posts")
+            s.DropTable("users")
+        }
+  - id: register-migration
+    title: Link the migration stream
+    command:
+    - forj
+    - render
+  - id: migrate-related-tables
+    title: Create the related tables
+    command:
+    - forj
+    - migrate
+  checks:
+  - command:
+    - forj
+    - migrate
+steps:
+- id: generate-post-model
+  title: Generate the related post model
+  command:
+  - forj
+  - make:model
+  - posts
+- id: generate-user-model
+  title: Generate the user model with its relationship
+  command:
+  - forj
+  - make:model
+  - users
+- id: test-user-post-relationship
+  title: Test the generated relationship contract
+  write:
+    path: internal/models/user_test.go
+    language: go
+    content: |
+      // Package models verifies foreign-key-derived eager loading.
+      package models
+
+      import (
+          "context"
+          "testing"
+
+          "example.com/relationshipeval/internal/resources/database"
+      )
+
+      // TestUserRelationships checks related rows through an inferred WithPosts path.
+      func TestUserRelationships(t *testing.T) {
+          connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
+          t.Cleanup(func() { connections.Close(context.Background()) })
+          pool, _, err := connections.DefaultSQL()
+          if err != nil { t.Fatal(err) }
+          for _, statement := range []string{
+              "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL)",
+              "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL)",
+              "INSERT INTO users VALUES (1,'a@example.com'),(2,'b@example.com')",
+              "INSERT INTO posts VALUES (10,1,'First'),(11,2,'Other')",
+          } {
+              if _, err := pool.ExecContext(t.Context(), statement); err != nil { t.Fatal(err) }
+          }
+          db, err := connections.Default()
+          if err != nil { t.Fatal(err) }
+          user, err := db.Query[User]().WithPosts().ByID(t.Context(), 1)
+          if err != nil { t.Fatal(err) }
+          if len(user.Posts) != 1 || user.Posts[0].Title != "First" { t.Fatalf("posts = %+v", user.Posts) }
+      }
 checks:
-  - command: [forj, build]
-  - command: [go, test, ./...]
+- command:
+  - forj
+  - build
+- command:
+  - go
+  - test
+  - ./...

@@ -128,13 +128,13 @@ func (j *DispatchJob) persistAttempts(payload DispatchAlert, attempts []notifica
 			MonitorType:  payload.MonitorType,
 			Target:       payload.Target,
 			Status:       payload.Status,
-			IncidentID:   payload.IncidentID,
-			Summary:      payload.Summary,
+			IncidentID:   models.Text(payload.IncidentID),
+			Summary:      models.Text(payload.Summary),
 			ChannelID:    attempts[i].ChannelID,
 			ChannelName:  attempts[i].ChannelName,
 			Provider:     attempts[i].Provider,
 			Delivery:     attempts[i].Delivery,
-			ErrorMessage: attempts[i].ErrorMessage,
+			ErrorMessage: models.Text(attempts[i].ErrorMessage),
 		}
 		if err := j.eventRepo.Create(row); err != nil {
 			j.logger.Error().Err(err).Str("event", payload.Event).Str("monitor_id", payload.MonitorID).Msg("persist alert dispatch event failed")

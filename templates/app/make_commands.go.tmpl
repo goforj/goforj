@@ -40,19 +40,13 @@ type MakeCommands struct {
 
 // NewMakeCommands initializes the makers that need App dependencies.
 func NewMakeCommands({{if .Components.HasDatabase}}db *database.Connections{{end}}) *MakeCommands {
-	commands := &MakeCommands{
+	return &MakeCommands{
 		MakeCommandCmd: *makecmd.NewCommandCmd(),
 {{- if .Components.HasDatabase }}
-		MakeModelCmd: *makecmd.NewModelCmd(db.DefaultSQL),
+		MakeModelCmd: *makecmd.NewModelCmd(db.ORMSource),
 {{- end }}
 	}
-{{- if .Components.HasDatabase }}
-    // A Project may still pin a framework release that predates native models.
-    if maker, ok := any(&commands.MakeModelCmd).(interface{ SetORMSource(func() (string, string, error)) }); ok {
-        maker.SetORMSource(db.ORMSource)
-    }
-{{- end }}
-    return commands
+
 }
 
 // CommandList exposes wired instances in declaration order.

@@ -79,7 +79,7 @@ func RunEvalFixtures(ctx Context, captureTranscript bool) Scorecard {
 		}
 		for _, file := range plan.Files {
 			policy := FilePolicy(FilePolicyRequest{Path: file, Task: fixture.Task, WorkflowIDs: plan.WorkflowIDs})
-			result.addCheck("ownership allows "+file, policy.Editable, file+" classified as "+policy.Classification+" through "+policy.ChangeThrough)
+			result.addCheck("ownership allows "+file, (policy.Editable || policy.Owner == "ormgen" && policy.PreferredAction == "regenerate"), file+" classified as "+policy.Classification+" through "+policy.ChangeThrough)
 		}
 		if captureTranscript {
 			for _, check := range result.Checks {

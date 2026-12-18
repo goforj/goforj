@@ -25,7 +25,7 @@ func TestNativeModelFlow(t *testing.T) {
 			ProjectName:  "Native",
 			GoModuleName: "example.com/native",
 			Render: project.RenderConfig{
-				Components: project.Components{CLI: true, WebAPI: true, DatabaseSQLite: true},
+				Components: project.Components{CLI: true, WebAPI: true, DatabaseSQLite: true, Metrics: true},
 			},
 		},
 		ModuleReplaces: map[string]string{"goforj.dev": repo},
@@ -53,7 +53,7 @@ func TestNativeModelFlow(t *testing.T) {
 	}
 	wire := "app/wire/inject_repositories_app.go"
 	before := read(wire)
-	args := []string{"make:model", "widgets", "--native", "--package", "catalog"}
+	args := []string{"make:model", "widgets", "--package", "catalog"}
 	preview := run(bin, append(args, "--diff")...)
 	if !strings.Contains(preview, "queries_gen.go") {
 		t.Fatal(preview)
@@ -84,7 +84,10 @@ func (q WidgetQuery) Enabled() WidgetQuery {
 		t.Fatal("both production and HTTP test graphs must inject the session")
 	}
 	writeMakeFlowFile(t, filepath.Join(root, "internal/catalog/session_test.go"), nativeSessionTest)
-	run("go", "test", "-mod=readonly", "./internal/catalog")
+	run("go", "test", "-mod=readonly", "./internal/catalog", "./internal/resources/database")
+	if imports := run("go", "list", "-deps", "-test", "./..."); strings.Contains(imports, "gorm.io/") || strings.Contains(imports, "gormbridge") {
+		t.Fatal("unexpected legacy ORM in application dependencies")
+	}
 }
 
 // nativeSessionTest checks persisted state independently of the generated queries.
@@ -110,7 +113,7 @@ func TestSession(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	if _, err := pool.Exec("CREATE TABLE widgets(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled BOOLEAN NOT NULL DEFAULT 1, created_at DATETIME NULL)"); err != nil { t.Fatal(err) }
 	if err := db.Query[Widget]().Insert(ctx, &Widget{Name:"keep", Enabled:true}); err != nil { t.Fatal(err) }
-	if _, err := db.Shard("other").Query[Widget]().Count(ctx); err == nil { t.Fatal("unconfigured shard") }
+
     undo := errors.New("undo")
 	check := func(ctx context.Context, tx orm.DB) error {
 		if err := tx.Query[Widget]().Insert(ctx, &Widget{Name:"undo",Enabled:true}); err != nil { return err }
@@ -118,15 +121,10 @@ func TestSession(t *testing.T) {
 		return undo
 	}
 	if err := db.Transaction(ctx, func(tx orm.DB) error { return check(ctx,tx) }); !errors.Is(err,undo) { t.Fatal(err) }
-	err = c.Transaction(ctx, func(ctx context.Context) error {
-		if _, err := db.Query[Widget]().Count(ctx); err == nil { t.Fatal("escaped transaction") }
-		if _, err := c.For(ctx).ORM("other"); err == nil { t.Fatal("crossed connections") }
-		tx, err := c.For(ctx).ORM("default")
-		if err != nil { return err }
-		return check(ctx,tx)
-	})
-	if !errors.Is(err,undo) { t.Fatal(err) }
-	var names string
+	other, err := c.Connection("other")
+    if err != nil { t.Fatal(err) }
+    if _, err := other.Query[Widget]().Count(ctx); err == nil { t.Fatal("named pool shared default schema") }
+    var names string
 	if err := pool.QueryRow("SELECT group_concat(name) FROM widgets").Scan(&names); err != nil || names != "keep" { t.Fatalf("after rollback: %s, %v",names,err) }
 }
 `

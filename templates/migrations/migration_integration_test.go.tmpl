@@ -12,9 +12,9 @@ import (
 
 	"goforj.dev/env/v3"
 	"goforj.dev/str/v3"
-	"gorm.io/driver/mysql"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
+	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"database/sql"
 	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 	"{{.GoModuleName}}/internal/logger"
@@ -91,7 +91,7 @@ func TestMigrationRollbackAcrossConnectionsIntegration(t *testing.T) {
 	assertMigrationNames(t, conns, "default", []string{"2026_01_05_000000_default"})
 	assertMigrationNames(t, conns, "analytics", []string{})
 
-	dbConn, err := conns.Default()
+	dbConn, _, err := conns.DefaultSQL()
 	if err != nil {
 		t.Fatalf("default connection failed: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestDriverSpecificMigrationIntegration(t *testing.T) {
 	log := logger.NewSilentLogger()
 	runMigrate(t, log, conns, "default")
 
-	dbConn, err := conns.Default()
+	dbConn, _, err := conns.DefaultSQL()
 	if err != nil {
 		t.Fatalf("default connection failed: %v", err)
 	}
@@ -190,11 +190,13 @@ func ensureMySQLDatabase(host, port, name string) error {
 		pass = env.Get("DB_PASSWORD", "")
 	}
 	dsn := fmt.Sprintf("%s:%s@tcp(%s:%s)/?parseTime=true&loc=UTC&time_zone=%%27%%2B00%%3A00%%27&multiStatements=true", user, pass, host, port)
-	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
+	db, err := sql.Open("mysql", dsn)
 	if err != nil {
 		return err
 	}
-	return db.Exec(fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s", name)).Error
+	defer db.Close()
+ _, err = db.Exec(fmt.Sprintf("CREATE DATABASE IF NOT EXISTS %s", name))
+ return err
 }
 
 func ensurePostgresDatabase(host, port, user, pass, name string) error {
@@ -203,18 +205,20 @@ func ensurePostgresDatabase(host, port, user, pass, name string) error {
 		dbName = "postgres"
 	}
 	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable TimeZone=UTC", host, port, user, pass, dbName)
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	db, err := sql.Open("pgx", dsn)
 	if err != nil {
 		return err
 	}
-	var exists int
-	if err := db.Raw("SELECT 1 FROM pg_database WHERE datname = ?", name).Scan(&exists).Error; err != nil {
+	defer db.Close()
+ var exists bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname = $1)", name).Scan(&exists); err != nil {
 		return err
 	}
-	if exists == 1 {
+	if exists {
 		return nil
 	}
-	return db.Exec(fmt.Sprintf("CREATE DATABASE %s", name)).Error
+	_, err = db.Exec(fmt.Sprintf("CREATE DATABASE %s", name))
+ return err
 }
 
 func ensureSQLiteAnalytics(defaultPath string) (string, error) {
@@ -246,21 +250,23 @@ func runMigrate(t *testing.T, log logger.AppLogger, conns *database.Connections,
 func assertMigrationNames(t *testing.T, conns *database.Connections, name string, expected []string) {
 	t.Helper()
 
-	var db *gorm.DB
+	var db *sql.DB
 	var err error
-	if name == "" || name == "default" {
-		db, err = conns.Default()
+	if !name.Valid || name.String == "" || name == "default" {
+		db, _, err = conns.DefaultSQL()
 	} else {
-		db, err = conns.Connection(name)
+		db, _, err = conns.SQL(name)
 	}
 	if err != nil {
 		t.Fatalf("connection %s failed: %v", name, err)
 	}
 
-	var rows []string
-	if err := db.Raw("SELECT name FROM migrations ORDER BY name").Scan(&rows).Error; err != nil {
-		t.Fatalf("read migrations for %s failed: %v", name, err)
-	}
+ var rows []string
+ result, err := db.Query("SELECT name FROM migrations ORDER BY name")
+ if err != nil { t.Fatal(err) }
+ defer result.Close()
+ for result.Next() { var name string; if err := result.Scan(&name); err != nil { t.Fatal(err) }; rows=append(rows,name) }
+ if err := result.Err(); err != nil { t.Fatal(err) }
 
 	sort.Strings(expected)
 	if len(rows) != len(expected) {
@@ -286,26 +292,26 @@ func driverSpecificSQL(driver string) string {
 	}
 }
 
-func ensureDriverFeatureTable(db *gorm.DB, driver string) error {
+func ensureDriverFeatureTable(db *sql.DB, driver string) error {
 	switch driver {
 	case "mysql", "mariadb":
-		var name string
-		return db.Raw("SHOW TABLES LIKE 'driver_feature'").Scan(&name).Error
+		var name sql.NullString
+		return db.QueryRow("SHOW TABLES LIKE 'driver_feature'").Scan(&name)
 	case "postgres", "postgresql":
-		var name string
-		if err := db.Raw("SELECT to_regclass('driver_feature')").Scan(&name).Error; err != nil {
+		var name sql.NullString
+		if err := db.QueryRow("SELECT to_regclass('driver_feature')").Scan(&name); err != nil {
 			return err
 		}
-		if name == "" {
+		if !name.Valid || name.String == "" {
 			return fmt.Errorf("driver_feature missing")
 		}
 		return nil
 	case "sqlite", "sqlite3":
-		var name string
-		if err := db.Raw("SELECT name FROM sqlite_master WHERE type='table' AND name='driver_feature'").Scan(&name).Error; err != nil {
+		var name sql.NullString
+		if err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name='driver_feature'").Scan(&name); err != nil {
 			return err
 		}
-		if name == "" {
+		if !name.Valid || name.String == "" {
 			return fmt.Errorf("driver_feature missing")
 		}
 		return nil
@@ -314,32 +320,32 @@ func ensureDriverFeatureTable(db *gorm.DB, driver string) error {
 	}
 }
 
-func assertTableExists(db *gorm.DB, driver, table string) error {
+func assertTableExists(db *sql.DB, driver, table string) error {
 	switch driver {
 	case "mysql", "mariadb":
-		var name string
-		if err := db.Raw("SHOW TABLES LIKE ?", table).Scan(&name).Error; err != nil {
+		var name sql.NullString
+		if err := db.QueryRow("SHOW TABLES LIKE ?", table).Scan(&name); err != nil {
 			return err
 		}
-		if name == "" {
+		if !name.Valid || name.String == "" {
 			return fmt.Errorf("table %s missing", table)
 		}
 		return nil
 	case "postgres", "postgresql":
-		var name string
-		if err := db.Raw("SELECT to_regclass(?)", table).Scan(&name).Error; err != nil {
+		var name sql.NullString
+		if err := db.QueryRow("SELECT to_regclass($1)", table).Scan(&name); err != nil {
 			return err
 		}
-		if name == "" {
+		if !name.Valid || name.String == "" {
 			return fmt.Errorf("table %s missing", table)
 		}
 		return nil
 	case "sqlite", "sqlite3":
-		var name string
-		if err := db.Raw("SELECT name FROM sqlite_master WHERE type='table' AND name = ?", table).Scan(&name).Error; err != nil {
+		var name sql.NullString
+		if err := db.QueryRow("SELECT name FROM sqlite_master WHERE type='table' AND name = ?", table).Scan(&name); err != nil {
 			return err
 		}
-		if name == "" {
+		if !name.Valid || name.String == "" {
 			return fmt.Errorf("table %s missing", table)
 		}
 		return nil

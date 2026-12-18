@@ -13,6 +13,7 @@ import (
 	"{{.GoModuleName}}/internal/logger"
 	"{{.GoModuleName}}/internal/models"
 	"{{.GoModuleName}}/internal/inspects"
+"{{.GoModuleName}}/migrations"
 )
 
 func TestSanitizeRetentionPolicy(t *testing.T) {
@@ -239,18 +240,18 @@ func newRetentionTestContext(t *testing.T) retentionTestContext {
 	if err != nil {
 		t.Fatalf("open default db: %v", err)
 	}
-	if err := db.AutoMigrate(
-		&appsettings.AppSetting{},
-		&models.Monitor{},
-		&models.MonitorCheck{},
-		&models.MonitorCheckRollup{},
-		&models.AlertDispatchEvent{},
-		&models.Incident{},
-	); err != nil {
-		t.Fatalf("automigrate retention tables: %v", err)
+	if err := migrations.ApplyApp(t.Context(), "app", conns); err != nil {
+		t.Fatalf("migrate retention tables: %v", err)
 	}
+ // Builtin migrations seed demo data; each test owns an empty monitoring dataset.
+ pool, _, err := conns.DefaultSQL()
+ if err != nil { t.Fatal(err) }
+ for _, table := range []string{"monitor_checks", "monitors"} {
+  if _, err := pool.ExecContext(t.Context(), "DELETE FROM "+table); err != nil { t.Fatal(err) }
+ }
 
-	settingRepo := appsettings.NewAppSettingRepo(conns, caches)
+
+	settingRepo := appsettings.NewAppSettingRepo(db, caches)
 	mustUpsertSetting(t, settingRepo, appsettings.SettingMonitoringRetentionRawDays, "7")
 	mustUpsertSetting(t, settingRepo, appsettings.SettingMonitoringRetentionDownsampleHourlyAfterDays, "1")
 	mustUpsertSetting(t, settingRepo, appsettings.SettingMonitoringRetentionDownsampleDailyAfterDays, "3")
@@ -381,14 +382,14 @@ func seedRetentionFixture(t *testing.T, ctx retentionTestContext, now time.Time)
 	resolvedAtOld := now.Add(-10 * 24 * time.Hour)
 	incidents := []models.Incident{
 		{
-			Id:         null.StringFrom("inc-old"),
+			Id:         "inc-old",
 			MonitorId:  m1,
 			OpenedAt:   now.Add(-11 * 24 * time.Hour),
 			ResolvedAt: &resolvedAtOld,
 			Summary:    "old resolved",
 		},
 		{
-			Id:        null.StringFrom("inc-open"),
+			Id:        "inc-open",
 			MonitorId: m1,
 			OpenedAt:  now.Add(-1 * 24 * time.Hour),
 			Summary:   "open",
@@ -414,10 +415,15 @@ func mustCountRows(t *testing.T, conns *database.Connections, model any) int64 {
 	if err != nil {
 		t.Fatalf("open db for counting rows: %v", err)
 	}
-	var count int64
-	if err := db.Model(model).Count(&count).Error; err != nil {
-		t.Fatalf("count rows for model %T: %v", model, err)
-	}
+ var count int64
+ switch model.(type) {
+ case *models.MonitorCheck: count, err = db.Query[models.MonitorCheck]().Count(t.Context())
+ case *models.MonitorCheckRollup: count, err = db.Query[models.MonitorCheckRollup]().Count(t.Context())
+ case *models.AlertDispatchEvent: count, err = db.Query[models.AlertDispatchEvent]().Count(t.Context())
+ case *models.Incident: count, err = db.Query[models.Incident]().Count(t.Context())
+ default: t.Fatalf("unsupported count model %T", model)
+ }
+ if err != nil { t.Fatal(err) }
 	return count
 }
 
@@ -427,9 +433,7 @@ func mustListRollups(t *testing.T, conns *database.Connections) []models.Monitor
 	if err != nil {
 		t.Fatalf("open db for listing rollups: %v", err)
 	}
-	rows := make([]models.MonitorCheckRollup, 0)
-	if err := db.Order("resolution ASC, monitor_id ASC, bucket_start ASC").Find(&rows).Error; err != nil {
-		t.Fatalf("list rollups: %v", err)
-	}
+ rows, err := db.Query[models.MonitorCheckRollup]().OrderBy("resolution").OrderBy("monitor_id").OrderBy("bucket_start").All(t.Context())
+ if err != nil { t.Fatalf("list rollups: %v", err) }
 	return rows
 }

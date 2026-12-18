@@ -8,12 +8,10 @@ import (
 
 	"goforj.dev/migrate"
 	"goforj.dev/schema"
-	"gorm.io/driver/postgres"
-	"gorm.io/gorm"
 )
 
 // testPostgresConcurrentIndex exercises the commit gap on both sides of the migration history row.
-func testPostgresConcurrentIndex(t *testing.T, shared *gorm.DB) {
+func testPostgresConcurrentIndex(t *testing.T, shared *session) {
 	t.Helper()
 	// Keep this two-schema search path stable for the lifetime of its prepared statements.
 	if err := shared.Exec("CREATE SCHEMA online_case").Error; err != nil {
@@ -32,8 +30,8 @@ func testPostgresConcurrentIndex(t *testing.T, shared *gorm.DB) {
 			t.Error(err)
 		}
 	})
-	dsn := shared.Dialector.(*postgres.Dialector).DSN + "&search_path=online_case,online_store&quote_all_identifiers=on"
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{})
+	dsn := shared.dsn + "&search_path=online_case,online_store&quote_all_identifiers=on"
+	db, err := openTestSQL("pgx", dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +63,7 @@ func testPostgresConcurrentIndex(t *testing.T, shared *gorm.DB) {
 	}.registered()}
 	run := func(opts migrate.Options, wantErr string) []migrate.Result {
 		t.Helper()
-		results, err := migrate.Run(t.Context(), db, changes, opts)
+		results, err := migrate.Run(t.Context(), db.conn, db.dialect, changes, opts)
 		if wantErr == "" && err != nil || wantErr != "" && (err == nil || !strings.Contains(err.Error(), wantErr)) {
 			t.Fatalf("run %+v: results %v, %v, want error containing %q", opts, results, err, wantErr)
 		}
@@ -81,12 +79,12 @@ func testPostgresConcurrentIndex(t *testing.T, shared *gorm.DB) {
 	}
 	count(valid, 0)
 	futureDrop := change{"drop_future", func(s *schema.Editor) { s.DropIndex("future_table", "future_idx").Concurrently() }, nil}
-	future, err := migrate.Run(t.Context(), db, []migrate.Change{futureDrop.registered()}, migrate.Options{Preview: true})
+	future, err := migrate.Run(t.Context(), db.conn, db.dialect, []migrate.Change{futureDrop.registered()}, migrate.Options{Preview: true})
 	if err != nil || len(future) != 1 || future[0].Statements[0] != `DROP INDEX CONCURRENTLY "future_idx"` {
 		t.Fatal(future, err)
 	}
 	// Upgrade the historical table in place before injecting an interrupted history write.
-	if _, err := migrate.Run(t.Context(), db, nil, up); err != nil {
+	if _, err := migrate.Run(t.Context(), db.conn, db.dialect, nil, up); err != nil {
 		t.Fatal(err)
 	}
 	count("SELECT COUNT(*) FROM pg_class WHERE oid=to_regclass('online_case.migrations')", 0)

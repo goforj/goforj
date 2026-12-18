@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"database/sql"
 	"goforj.dev/cache"
 	"goforj.dev/crypt/v2"
+	"goforj.dev/orm"
 	"goforj.dev/str/v3"
 	"{{.GoModuleName}}/internal/resources/caches"
-	"{{.GoModuleName}}/internal/resources/database"
-	"gorm.io/gorm"
 )
 
 const (
@@ -24,23 +24,23 @@ const (
 	ProviderSMTP    = "smtp"
 )
 
+// Channel maps the persisted notification configuration.
+//
+//orm:columns
 type Channel struct {
-	ID         int64     `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	Name       string    `gorm:"column:name" json:"name"`
-	Provider   string    `gorm:"column:provider" json:"provider"`
-	IsEnabled  bool      `gorm:"column:is_enabled" json:"is_enabled"`
-	ConfigJSON string    `gorm:"column:config_json" json:"-"`
-	SecretEnc  string    `gorm:"column:secret_enc" json:"-"`
-	CreatedAt  time.Time `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt  time.Time `gorm:"column:updated_at" json:"updated_at"`
+	ID         int64     `json:"id"`
+	Name       string    `json:"name"`
+	Provider   string    `json:"provider"`
+	IsEnabled  bool      `json:"is_enabled"`
+	ConfigJSON string    `json:"-"`
+	SecretEnc  *string   `json:"-"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-func (*Channel) TableName() string {
+// TableName identifies the configuration table.
+func (Channel) TableName() string {
 	return "notification_channels"
-}
-
-func (*Channel) Relationships() []string {
-	return []string{}
 }
 
 type RuntimeChannel struct {
@@ -72,15 +72,16 @@ type UpsertChannelInput struct {
 }
 
 type ChannelRepo struct {
-	db     *database.Connections
+	db     orm.DB
 	caches *caches.Manager
 	ctx    context.Context
 }
 
 // NewChannelRepo constructs a repository for notification channel persistence.
-func NewChannelRepo(db *database.Connections, caches *caches.Manager) *ChannelRepo {
+func NewChannelRepo(db orm.DB, caches *caches.Manager) *ChannelRepo {
 	return &ChannelRepo{
 		db:     db,
+		ctx:    context.Background(),
 		caches: caches,
 	}
 }
@@ -94,26 +95,11 @@ func (r *ChannelRepo) WithContext(ctx context.Context) *ChannelRepo {
 	return &clone
 }
 
-func (r *ChannelRepo) connection() (*gorm.DB, error) {
-	conn, err := r.db.Default()
-	if err != nil {
-		return nil, err
-	}
-	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
-	}
-	return conn, nil
-}
-
 // ListRuntimeEnabled returns enabled channels with decrypted secrets for runtime delivery.
 func (r *ChannelRepo) ListRuntimeEnabled(ctx context.Context) ([]RuntimeChannel, error) {
 	out, err := cache.Remember[[]RuntimeChannel](ctx, r.caches.Default(), r.runtimeCacheKey(), 0, func() ([]RuntimeChannel, error) {
-		conn, err := r.connection()
+		rows, err := r.db.Query[Channel]().Filter(Channels().IsEnabled.Eq(true)).Sort(Channels().ID.Asc()).All(ctx)
 		if err != nil {
-			return nil, err
-		}
-		var rows []Channel
-		if err := conn.Where("is_enabled = ?", true).Order("id ASC").Find(&rows).Error; err != nil {
 			if isMissingNotificationChannelsTableError(err) {
 				return []RuntimeChannel{}, nil
 			}
@@ -134,16 +120,8 @@ func (r *ChannelRepo) ListRuntimeEnabledByIDs(ids []int64) ([]RuntimeChannel, er
 	if len(ids) == 0 {
 		return nil, nil
 	}
-	conn, err := r.connection()
+	rows, err := r.db.Query[Channel]().Filter(Channels().IsEnabled.Eq(true), Channels().ID.In(ids...)).Sort(Channels().ID.Asc()).All(r.ctx)
 	if err != nil {
-		return nil, err
-	}
-	var rows []Channel
-	if err := conn.
-		Where("is_enabled = ?", true).
-		Where("id IN ?", ids).
-		Order("id ASC").
-		Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	return runtimeChannelsFromRows(rows), nil
@@ -151,21 +129,17 @@ func (r *ChannelRepo) ListRuntimeEnabledByIDs(ids []int64) ([]RuntimeChannel, er
 
 // ListSummaries returns API-safe channel records without exposing decrypted secrets.
 func (r *ChannelRepo) ListSummaries() ([]ChannelSummary, error) {
-	conn, err := r.connection()
+	rows, err := r.db.Query[Channel]().Sort(Channels().ID.Asc()).All(r.ctx)
 	if err != nil {
-		return nil, err
-	}
-	var rows []Channel
-	if err := conn.Order("id ASC").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	out := make([]ChannelSummary, 0, len(rows))
 	for i := range rows {
 		cfg, _ := decodeStringMap(rows[i].ConfigJSON)
 		secretsPresent := []string{}
-		hasSecrets := str.Of(rows[i].SecretEnc).TrimSpace().String() != ""
+		hasSecrets := rows[i].SecretEnc != nil && str.Of(*rows[i].SecretEnc).TrimSpace().String() != ""
 		if hasSecrets {
-			secrets, _ := decryptSecretMap(rows[i].SecretEnc)
+			secrets, _ := decryptSecretMap(*rows[i].SecretEnc)
 			for key := range secrets {
 				secretsPresent = append(secretsPresent, key)
 			}
@@ -185,10 +159,6 @@ func (r *ChannelRepo) ListSummaries() ([]ChannelSummary, error) {
 
 // Upsert creates or updates a channel and invalidates runtime cache.
 func (r *ChannelRepo) Upsert(ctx context.Context, input UpsertChannelInput) (ChannelSummary, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return ChannelSummary{}, err
-	}
 	name := str.Of(input.Name).TrimSpace().String()
 	provider := NormalizeProviderID(input.Provider)
 	if name == "" {
@@ -201,15 +171,20 @@ func (r *ChannelRepo) Upsert(ctx context.Context, input UpsertChannelInput) (Cha
 
 	var existing Channel
 	if input.ID > 0 {
-		if err := conn.Where("id = ?", input.ID).Limit(1).First(&existing).Error; err != nil {
+		var err error
+		existing, err = r.db.Query[Channel]().ByID(ctx, input.ID)
+		if err != nil {
 			return ChannelSummary{}, err
 		}
 	}
 
-	secretEnc := existing.SecretEnc
+	secretEnc := ""
+	if existing.SecretEnc != nil {
+		secretEnc = *existing.SecretEnc
+	}
 	mergedSecrets := map[string]string{}
-	if str.Of(existing.SecretEnc).TrimSpace().String() != "" {
-		existingSecrets, decErr := decryptSecretMap(existing.SecretEnc)
+	if str.Of(secretEnc).TrimSpace().String() != "" {
+		existingSecrets, decErr := decryptSecretMap(secretEnc)
 		if decErr != nil {
 			return ChannelSummary{}, decErr
 		}
@@ -257,33 +232,22 @@ func (r *ChannelRepo) Upsert(ctx context.Context, input UpsertChannelInput) (Cha
 		Provider:   provider,
 		IsEnabled:  input.IsEnabled,
 		ConfigJSON: configJSON,
-		SecretEnc:  secretEnc,
+		SecretEnc:  &secretEnc,
 		UpdatedAt:  now,
 	}
 
 	if input.ID > 0 {
-		if err := conn.Model(&Channel{}).Where("id = ?", input.ID).Updates(map[string]any{
-			"name":        row.Name,
-			"provider":    row.Provider,
-			"is_enabled":  row.IsEnabled,
-			"config_json": row.ConfigJSON,
-			"secret_enc":  row.SecretEnc,
-			"updated_at":  row.UpdatedAt,
-		}).Error; err != nil {
-			return ChannelSummary{}, err
-		}
+		row.CreatedAt = existing.CreatedAt
+		err = r.db.Query[Channel]().Save(ctx, &row)
 	} else {
-		if err := conn.
-			Where("provider = ? AND name = ?", row.Provider, row.Name).
-			Assign(map[string]any{
-				"is_enabled":  row.IsEnabled,
-				"config_json": row.ConfigJSON,
-				"secret_enc":  row.SecretEnc,
-				"updated_at":  row.UpdatedAt,
-			}).
-			FirstOrCreate(&row).Error; err != nil {
-			return ChannelSummary{}, err
-		}
+		row.CreatedAt = now
+		row, err = r.db.Query[Channel]().
+			OnConflict(Channels().Provider, Channels().Name).
+			Replace(Channels().IsEnabled, Channels().ConfigJSON, Channels().SecretEnc, Channels().UpdatedAt).
+			UpsertReturning(ctx, row)
+	}
+	if err != nil {
+		return ChannelSummary{}, err
 	}
 	r.invalidateRuntimeCache(ctx)
 	summaries, err := r.ListSummaries()
@@ -303,11 +267,7 @@ func (r *ChannelRepo) Delete(ctx context.Context, id int64) error {
 	if id <= 0 {
 		return nil
 	}
-	conn, err := r.connection()
-	if err != nil {
-		return err
-	}
-	if err := conn.Where("id = ?", id).Delete(&Channel{}).Error; err != nil {
+	if _, err := r.db.Query[Channel]().Filter(Channels().ID.Eq(id)).Delete(ctx); err != nil {
 		return err
 	}
 	r.invalidateRuntimeCache(ctx)
@@ -316,19 +276,14 @@ func (r *ChannelRepo) Delete(ctx context.Context, id int64) error {
 
 // PreseedDefaults inserts the default log channel when no log channel exists.
 func (r *ChannelRepo) PreseedDefaults(ctx context.Context) (int, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return 0, err
-	}
-	var existing Channel
-	if err := conn.Where("provider = ?", ProviderLog).Limit(1).First(&existing).Error; err == nil {
+	if _, err := r.db.Query[Channel]().Filter(Channels().Provider.Eq(ProviderLog)).First(ctx); err == nil {
 		return 0, nil
 	} else if isMissingNotificationChannelsTableError(err) {
 		return 0, nil
-	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+	} else if !errors.Is(err, sql.ErrNoRows) {
 		return 0, err
 	}
-	_, err = r.Upsert(ctx, UpsertChannelInput{
+	_, err := r.Upsert(ctx, UpsertChannelInput{
 		Name:      "Default Log",
 		Provider:  ProviderLog,
 		IsEnabled: true,
@@ -348,8 +303,8 @@ func runtimeChannelsFromRows(rows []Channel) []RuntimeChannel {
 			cfg = map[string]string{}
 		}
 		secrets := map[string]string{}
-		if str.Of(rows[i].SecretEnc).TrimSpace().String() != "" {
-			dec, decErr := decryptSecretMap(rows[i].SecretEnc)
+		if rows[i].SecretEnc != nil && str.Of(*rows[i].SecretEnc).TrimSpace().String() != "" {
+			dec, decErr := decryptSecretMap(*rows[i].SecretEnc)
 			if decErr == nil {
 				secrets = dec
 			}

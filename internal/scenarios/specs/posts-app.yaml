@@ -46,10 +46,10 @@ steps:
     title: Apply the schema before model generation
     command: [forj, migrate]
   - id: model
-    title: Generate Post and PostRepo
+    title: Generate Post and its native queries
     command: [forj, make:model, posts, --package, posts]
   - id: service
-    title: Share the repository between the command and the API
+    title: Share publishing behavior between the command and the API
     write:
       path: internal/posts/service.go
       language: go
@@ -57,22 +57,25 @@ steps:
         // Package posts publishes posts for readers.
         package posts
 
-        import "context"
+        import (
+                "context"
+                "goforj.dev/orm"
+        )
 
         // Service shares publishing behavior across entry points.
-        type Service struct { repo *PostRepo }
+        type Service struct { db orm.DB }
 
-        // NewService accepts the repository supplied by Wire.
-        func NewService(repo *PostRepo) *Service { return &Service{repo: repo} }
+        // NewService accepts the native ORM session supplied by Wire.
+        func NewService(db orm.DB) *Service { return &Service{db: db} }
 
         // Add leaves ID assignment to the database.
         func (s *Service) Add(ctx context.Context, title string) error {
-                return s.repo.Create(ctx, &Post{Title: title})
+                return s.db.Query[Post]().Insert(ctx, &Post{Title: title})
         }
 
         // List returns an empty collection before the first post.
         func (s *Service) List(ctx context.Context) ([]Post, error) {
-                posts, err := s.repo.All(ctx)
+                posts, err := s.db.Query[Post]().All(ctx)
                 if posts == nil && err == nil { return []Post{}, nil }
                 return posts, err
         }

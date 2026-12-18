@@ -353,7 +353,8 @@ import (
 	"testing"
 
 	"example.com/transactioneval/internal/resources/database"
-	"gorm.io/gorm"
+	"goforj.dev/orm"
+"example.com/transactioneval/internal/models"
 )
 
 // TestAtlasTransferTransactionBehavior proves debit and credit commit or roll back together.
@@ -363,13 +364,13 @@ func TestAtlasTransferTransactionBehavior(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open database: %v", err)
 	}
-	if err := db.AutoMigrate(&Account{}); err != nil {
-		t.Fatalf("migrate accounts: %v", err)
-	}
-	if err := db.Create(&[]Account{{ID: "from", BalanceCents: 1000}, {ID: "to", BalanceCents: 250}}).Error; err != nil {
-		t.Fatalf("seed accounts: %v", err)
-	}
-	service := NewService(connections, NewRepository(connections))
+ pool, _, err := connections.DefaultSQL()
+ if err != nil { t.Fatal(err) }
+ t.Cleanup(func() { connections.Close(context.Background()) })
+ if _, err := pool.Exec("CREATE TABLE accounts (id TEXT PRIMARY KEY, balance_cents BIGINT NOT NULL)"); err != nil { t.Fatal(err) }
+ if err := db.Query[models.Account]().InsertMany(t.Context(), []models.Account{{ID: "from", BalanceCents: 1000}, {ID: "to", BalanceCents: 250}}); err != nil { t.Fatal(err) }
+
+	service := NewService(db, NewRepository())
 	if err := service.Transfer(context.Background(), "from", "to", 200); err != nil {
 		t.Fatalf("Transfer(): %v", err)
 	}
@@ -400,10 +401,10 @@ func TestAtlasTransferTransactionBehavior(t *testing.T) {
 }
 
 // atlasAssertBalance reads durable state outside the transaction callback.
-func atlasAssertBalance(t *testing.T, db *gorm.DB, id string, want int64) {
+func atlasAssertBalance(t *testing.T, db orm.DB, id string, want int64) {
 	t.Helper()
-	var account Account
-	if err := db.First(&account, "id = ?", id).Error; err != nil {
+	account, err := db.Query[models.Account]().Where("id = ?", id).First(t.Context())
+	if err != nil {
 		t.Fatalf("find %s: %v", id, err)
 	}
 	if account.BalanceCents != want {
@@ -511,3 +512,36 @@ func TestAtlasMigrationRoundTrip(t *testing.T) {
 		supervisorFiles: []supervisorFile{{path: "migrations/atlas_eval_round_trip_test.go", body: body}},
 	}
 }
+
+// userPostsBehaviorProbe verifies foreign-key-derived eager loading through durable rows.
+const userPostsBehaviorProbe = `// Package models verifies foreign-key-derived eager loading.
+package models
+
+import (
+    "context"
+    "testing"
+
+    "example.com/relationshipeval/internal/resources/database"
+)
+
+// TestAtlasUserPostsBehavior checks related rows through an inferred WithPosts path.
+func TestAtlasUserPostsBehavior(t *testing.T) {
+    connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
+    t.Cleanup(func() { connections.Close(context.Background()) })
+    pool, _, err := connections.DefaultSQL()
+    if err != nil { t.Fatal(err) }
+    for _, statement := range []string{
+        "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL)",
+        "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id), title TEXT NOT NULL)",
+        "INSERT INTO users VALUES (1,'a@example.com'),(2,'b@example.com')",
+        "INSERT INTO posts VALUES (10,1,'First'),(11,2,'Other')",
+    } {
+        if _, err := pool.ExecContext(t.Context(), statement); err != nil { t.Fatal(err) }
+    }
+    db, err := connections.Default()
+    if err != nil { t.Fatal(err) }
+    user, err := db.Query[User]().WithPosts().ByID(t.Context(), 1)
+    if err != nil { t.Fatal(err) }
+    if len(user.Posts) != 1 || user.Posts[0].Title != "First" { t.Fatalf("posts = %+v", user.Posts) }
+}
+`

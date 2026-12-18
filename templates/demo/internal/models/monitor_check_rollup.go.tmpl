@@ -5,42 +5,45 @@ import (
 	"fmt"
 	"time"
 
-	"gorm.io/gorm"
 	"{{.GoModuleName}}/internal/resources/database"
+	"goforj.dev/orm"
 )
 
+// MonitorCheckRollup maps a database row.
+//
+//orm:columns
 type MonitorCheckRollup struct {
-	ID             int64     `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	MonitorID      int64     `gorm:"column:monitor_id" json:"monitor_id"`
-	Resolution     string    `gorm:"column:resolution" json:"resolution"`
-	BucketStart    time.Time `gorm:"column:bucket_start" json:"bucket_start"`
-	SampleCount    int64     `gorm:"column:sample_count" json:"sample_count"`
-	UpCount        int64     `gorm:"column:up_count" json:"up_count"`
-	DownCount      int64     `gorm:"column:down_count" json:"down_count"`
-	AvgDurationMs  int64     `gorm:"column:avg_duration_ms" json:"avg_duration_ms"`
-	FirstCheckedAt time.Time `gorm:"column:first_checked_at" json:"first_checked_at"`
-	LastCheckedAt  time.Time `gorm:"column:last_checked_at" json:"last_checked_at"`
-	CreatedAt      time.Time `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt      time.Time `gorm:"column:updated_at" json:"updated_at"`
+	ID             int64     `db:"id,pk,auto" json:"id"`
+	MonitorID      int64     `db:"monitor_id" json:"monitor_id"`
+	Resolution     string    `db:"resolution" json:"resolution"`
+	BucketStart    time.Time `db:"bucket_start" json:"bucket_start"`
+	SampleCount    int64     `db:"sample_count" json:"sample_count"`
+	UpCount        int64     `db:"up_count" json:"up_count"`
+	DownCount      int64     `db:"down_count" json:"down_count"`
+	AvgDurationMs  int64     `db:"avg_duration_ms" json:"avg_duration_ms"`
+	FirstCheckedAt time.Time `db:"first_checked_at" json:"first_checked_at"`
+	LastCheckedAt  time.Time `db:"last_checked_at" json:"last_checked_at"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
 }
 
+// TableName identifies the table used by schema generation.
 func (*MonitorCheckRollup) TableName() string {
 	return "monitor_check_rollups"
 }
 
-func (*MonitorCheckRollup) Relationships() []string {
-	return []string{}
-}
-
+// MonitorCheckRollupRepo persists downsampled monitoring history.
 type MonitorCheckRollupRepo struct {
 	db  *database.Connections
 	ctx context.Context
 }
 
+// NewMonitorCheckRollupRepo creates persistence for downsampled monitoring history.
 func NewMonitorCheckRollupRepo(db *database.Connections) *MonitorCheckRollupRepo {
 	return &MonitorCheckRollupRepo{db: db}
 }
 
+// WithContext returns an independent repository using the caller context.
 func (r *MonitorCheckRollupRepo) WithContext(ctx context.Context) *MonitorCheckRollupRepo {
 	if r == nil {
 		return nil
@@ -50,17 +53,24 @@ func (r *MonitorCheckRollupRepo) WithContext(ctx context.Context) *MonitorCheckR
 	return &clone
 }
 
-func (r *MonitorCheckRollupRepo) connection() (*gorm.DB, error) {
+// connection binds native model queries to the default connection.
+func (r *MonitorCheckRollupRepo) connection() (MonitorCheckRollupQuery, error) {
 	conn, err := r.db.Default()
 	if err != nil {
-		return nil, err
+		return MonitorCheckRollupQuery{}, err
 	}
-	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
-	}
-	return conn, nil
+	return conn.Query[MonitorCheckRollup](), nil
 }
 
+// context returns the caller context or a background context.
+func (r *MonitorCheckRollupRepo) context() context.Context {
+	if r.ctx != nil {
+		return r.ctx
+	}
+	return context.Background()
+}
+
+// UpsertBatch replaces aggregate values without changing bucket identity.
 func (r *MonitorCheckRollupRepo) UpsertBatch(rows []MonitorCheckRollup) (int, error) {
 	if len(rows) == 0 {
 		return 0, nil
@@ -78,18 +88,7 @@ func (r *MonitorCheckRollupRepo) UpsertBatch(rows []MonitorCheckRollup) (int, er
 		}
 		row.CreatedAt = now
 		row.UpdatedAt = now
-		if err := conn.
-			Where("monitor_id = ? AND resolution = ? AND bucket_start = ?", row.MonitorID, row.Resolution, row.BucketStart).
-			Assign(map[string]any{
-				"sample_count":     row.SampleCount,
-				"up_count":         row.UpCount,
-				"down_count":       row.DownCount,
-				"avg_duration_ms":  row.AvgDurationMs,
-				"first_checked_at": row.FirstCheckedAt,
-				"last_checked_at":  row.LastCheckedAt,
-				"updated_at":       row.UpdatedAt,
-			}).
-			FirstOrCreate(&row).Error; err != nil {
+		if err := conn.Upsert(r.context(), []MonitorCheckRollup{row}, orm.Conflict{Columns: []string{"monitor_id", "resolution", "bucket_start"}, Update: []string{"sample_count", "up_count", "down_count", "avg_duration_ms", "first_checked_at", "last_checked_at", "updated_at"}}); err != nil {
 			return updated, err
 		}
 		updated++
@@ -97,11 +96,11 @@ func (r *MonitorCheckRollupRepo) UpsertBatch(rows []MonitorCheckRollup) (int, er
 	return updated, nil
 }
 
+// DeleteOlderThan removes rows outside the retention window.
 func (r *MonitorCheckRollupRepo) DeleteOlderThan(resolution string, cutoff time.Time) (int64, error) {
 	conn, err := r.connection()
 	if err != nil {
 		return 0, err
 	}
-	tx := conn.Where("resolution = ? AND bucket_start < ?", resolution, cutoff.UTC()).Delete(&MonitorCheckRollup{})
-	return tx.RowsAffected, tx.Error
+	return conn.Where("resolution = ?", resolution).Where("bucket_start < ?", cutoff.UTC()).Delete(r.context())
 }

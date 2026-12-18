@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -93,5 +94,23 @@ func TestCreateUserInterrupted(t *testing.T) {
 	cancel()
 	if err := cmd.Run(ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected cancellation, got %v", err)
+	}
+}
+
+// TestAuthModelJSON keeps ORM relationship fields and authentication secrets private.
+func TestAuthModelJSON(t *testing.T) {
+	nested := AuthSession{ID: "nested-session"}
+	user := &User{ID: 1, PasswordHash: "private-password", AuthSessions: []AuthSession{nested}}
+	session := &AuthSession{ID: "public-session", RefreshTokenHash: "private-refresh", User: user}
+	for _, model := range []any{user, session} {
+		payload, err := json.Marshal(model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, forbidden := range []string{"private-password", "private-refresh", "nested-session", "AuthSessions", "\"User\""} {
+			if strings.Contains(string(payload), forbidden) {
+				t.Fatalf("auth JSON exposes %q: %s", forbidden, payload)
+			}
+		}
 	}
 }

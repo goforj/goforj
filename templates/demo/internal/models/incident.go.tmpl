@@ -3,30 +3,28 @@ package models
 import (
 	"context"
 	"fmt"
-	"github.com/goforj/null/v6"
-	"gorm.io/gorm"
+
+	"{{.GoModuleName}}/internal/resources/database"
+	"goforj.dev/orm"
 	"strconv"
 	"strings"
 	"time"
-	"{{.GoModuleName}}/internal/resources/database"
 )
 
+// Incident maps a database row.
+//
+//orm:columns
 type Incident struct {
-	Id         null.String `gorm:"column:id" json:"id"`
-	MonitorId  int64       `gorm:"column:monitor_id" json:"monitor_id"`
-	OpenedAt   time.Time   `gorm:"column:opened_at" json:"opened_at"`
-	ResolvedAt *time.Time  `gorm:"column:resolved_at" json:"resolved_at"`
-	Summary    string      `gorm:"column:summary" json:"summary"`
+	Id         string     `db:"id,pk" json:"id"`
+	MonitorId  int64      `db:"monitor_id" json:"monitor_id"`
+	OpenedAt   time.Time  `db:"opened_at" json:"opened_at"`
+	ResolvedAt *time.Time `db:"resolved_at" json:"resolved_at"`
+	Summary    string     `db:"summary" json:"summary"`
 }
 
 // TableName returns the database table name.
 func (*Incident) TableName() string {
 	return "incidents"
-}
-
-// Relationships returns the relationship paths for eager loading.
-func (*Incident) Relationships() []string {
-	return []string{}
 }
 
 //
@@ -44,6 +42,7 @@ func NewIncidentRepo(db *database.Connections) *IncidentRepo {
 	return &IncidentRepo{db: db}
 }
 
+// WithContext returns an independent repository using the caller context.
 func (r *IncidentRepo) WithContext(ctx context.Context) *IncidentRepo {
 	if r == nil {
 		return nil
@@ -55,22 +54,26 @@ func (r *IncidentRepo) WithContext(ctx context.Context) *IncidentRepo {
 
 // Builder returns a query builder for Incident.
 // Treat this as an escape hatch for quick manual querying; prefer repository methods.
-func (r *IncidentRepo) Builder() (*gorm.DB, error) {
-	return r.connection()
-}
+func (r *IncidentRepo) Builder() (orm.DB, error) { return r.db.Default() }
 
 // connection resolves the default database connection for repository actions.
-func (r *IncidentRepo) connection() (*gorm.DB, error) {
+func (r *IncidentRepo) connection() (IncidentQuery, error) {
 	conn, err := r.db.Default()
 	if err != nil {
-		return nil, err
+		return IncidentQuery{}, err
 	}
-	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
-	}
-	return conn, nil
+	return conn.Query[Incident](), nil
 }
 
+// context returns the caller context or a background context.
+func (r *IncidentRepo) context() context.Context {
+	if r.ctx != nil {
+		return r.ctx
+	}
+	return context.Background()
+}
+
+// parseIncidentMonitorID validates numeric monitor keys supplied by API callers.
 func parseIncidentMonitorID(monitorID string) (int64, error) {
 	parsed, err := strconv.ParseInt(strings.TrimSpace(monitorID), 10, 64)
 	if err != nil || parsed <= 0 {
@@ -85,15 +88,11 @@ func (r *IncidentRepo) ByID(id any) (*Incident, error) {
 	if err != nil {
 		return nil, err
 	}
-	var model Incident
-	if idAsString, ok := id.(string); ok {
-		if err := conn.Where("id = ?", idAsString).First(&model).Error; err != nil {
-			return nil, err
-		}
-	} else if err := conn.First(&model, id).Error; err != nil {
+	row, err := conn.Where("id = ?", id).First(r.context())
+	if err != nil {
 		return nil, err
 	}
-	return &model, nil
+	return &row, nil
 }
 
 // GetWhere fetches matching Incident rows by a where map.
@@ -102,11 +101,7 @@ func (r *IncidentRepo) GetWhere(where map[string]any) ([]Incident, error) {
 	if err != nil {
 		return nil, err
 	}
-	var models []Incident
-	if err := conn.Where(where).Find(&models).Error; err != nil {
-		return nil, err
-	}
-	return models, nil
+	return modelWhere(conn.Query, where).All(r.context())
 }
 
 // All fetches all Incident rows.
@@ -115,11 +110,7 @@ func (r *IncidentRepo) All() ([]Incident, error) {
 	if err != nil {
 		return nil, err
 	}
-	var models []Incident
-	if err := conn.Find(&models).Error; err != nil {
-		return nil, err
-	}
-	return models, nil
+	return conn.All(r.context())
 }
 
 // CountOpen returns number of unresolved incidents.
@@ -129,7 +120,8 @@ func (r *IncidentRepo) CountOpen() (int64, error) {
 		return 0, err
 	}
 	var count int64
-	if err := conn.Model(&Incident{}).Where("resolved_at IS NULL").Count(&count).Error; err != nil {
+	count, err = conn.Where("resolved_at IS NULL").Count(r.context())
+	if err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -137,52 +129,38 @@ func (r *IncidentRepo) CountOpen() (int64, error) {
 
 // RecentWithMonitor returns latest incidents with monitor names.
 func (r *IncidentRepo) RecentWithMonitor(limit int) ([]IncidentWithMonitor, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	if limit <= 0 {
 		limit = 100
 	}
 	var rows []IncidentWithMonitor
-	if err := conn.Table("incidents i").
-		Select("i.id, m.id AS monitor_id, m.name AS monitor_name, m.monitor_type AS monitor_type, i.opened_at, i.resolved_at, i.summary").
-		Joins("LEFT JOIN monitors m ON m.id = i.monitor_id").
-		Order("i.opened_at DESC").
-		Limit(limit).
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT COALESCE(i.id, '') AS id, m.id AS monitor_id, COALESCE(m.name, '') AS monitor_name, COALESCE(m.monitor_type, '') AS monitor_type, i.opened_at, i.resolved_at, COALESCE(i.summary, '') AS summary FROM incidents i LEFT JOIN monitors m ON m.id = i.monitor_id ORDER BY i.opened_at DESC LIMIT ?", func(row *IncidentWithMonitor) []any {
+		return []any{&row.ID, (*Text)(&row.MonitorID), &row.MonitorName, &row.MonitorType, &row.OpenedAt, &row.ResolvedAt, &row.Summary}
+	}, limit)); err != nil {
 		return nil, err
 	}
 	return rows, nil
 }
 
+// IncidentWithMonitor maps a database row.
 type IncidentWithMonitor struct {
-	ID          string     `gorm:"column:id" json:"id"`
-	MonitorID   string     `gorm:"column:monitor_id" json:"monitor_id"`
-	MonitorName string     `gorm:"column:monitor_name" json:"monitor_name"`
-	MonitorType string     `gorm:"column:monitor_type" json:"monitor_type"`
-	OpenedAt    time.Time  `gorm:"column:opened_at" json:"opened_at"`
-	ResolvedAt  *time.Time `gorm:"column:resolved_at" json:"resolved_at"`
-	Summary     string     `gorm:"column:summary" json:"summary"`
+	ID          string     `db:"id,pk" json:"id"`
+	MonitorID   string     `db:"monitor_id" json:"monitor_id"`
+	MonitorName string     `db:"monitor_name" json:"monitor_name"`
+	MonitorType string     `db:"monitor_type" json:"monitor_type"`
+	OpenedAt    time.Time  `db:"opened_at" json:"opened_at"`
+	ResolvedAt  *time.Time `db:"resolved_at" json:"resolved_at"`
+	Summary     string     `db:"summary" json:"summary"`
 }
 
 // RecentOpenWithMonitor returns latest unresolved incidents with monitor names.
 func (r *IncidentRepo) RecentOpenWithMonitor(limit int) ([]IncidentWithMonitor, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	if limit <= 0 {
 		limit = 100
 	}
 	var rows []IncidentWithMonitor
-	if err := conn.Table("incidents i").
-		Select("i.id, m.id AS monitor_id, m.name AS monitor_name, m.monitor_type AS monitor_type, i.opened_at, i.resolved_at, i.summary").
-		Joins("LEFT JOIN monitors m ON m.id = i.monitor_id").
-		Where("i.resolved_at IS NULL").
-		Order("i.opened_at DESC").
-		Limit(limit).
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT COALESCE(i.id, '') AS id, m.id AS monitor_id, COALESCE(m.name, '') AS monitor_name, COALESCE(m.monitor_type, '') AS monitor_type, i.opened_at, i.resolved_at, COALESCE(i.summary, '') AS summary FROM incidents i LEFT JOIN monitors m ON m.id = i.monitor_id WHERE (i.resolved_at IS NULL) ORDER BY i.opened_at DESC LIMIT ?", func(row *IncidentWithMonitor) []any {
+		return []any{&row.ID, (*Text)(&row.MonitorID), &row.MonitorName, &row.MonitorType, &row.OpenedAt, &row.ResolvedAt, &row.Summary}
+	}, limit)); err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -190,10 +168,6 @@ func (r *IncidentRepo) RecentOpenWithMonitor(limit int) ([]IncidentWithMonitor, 
 
 // RecentByMonitor returns latest incidents for one monitor.
 func (r *IncidentRepo) RecentByMonitor(monitorID string, limit int) ([]Incident, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	if limit <= 0 {
 		limit = 20
 	}
@@ -202,12 +176,12 @@ func (r *IncidentRepo) RecentByMonitor(monitorID string, limit int) ([]Incident,
 	if parseErr != nil {
 		return []Incident{}, nil
 	}
-	if err := conn.Table("incidents i").
-		Select("i.id, i.monitor_id, i.opened_at, i.resolved_at, i.summary").
-		Where("i.monitor_id = ?", monitorPK).
-		Order("i.opened_at DESC").
-		Limit(limit).
-		Scan(&rows).Error; err != nil {
+	conn, err := r.connection()
+	if err != nil {
+		return nil, err
+	}
+	rows, err = conn.Where("monitor_id = ?", monitorPK).OrderByDesc("opened_at").Limit(limit).All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -215,10 +189,6 @@ func (r *IncidentRepo) RecentByMonitor(monitorID string, limit int) ([]Incident,
 
 // OpenByMonitorIDs returns the latest unresolved incident for each monitor id.
 func (r *IncidentRepo) OpenByMonitorIDs(monitorIDs []string) (map[string]Incident, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	ids := make([]string, 0, len(monitorIDs))
 	seen := map[string]struct{}{}
 	for _, id := range monitorIDs {
@@ -248,12 +218,12 @@ func (r *IncidentRepo) OpenByMonitorIDs(monitorIDs []string) (map[string]Inciden
 		return out, nil
 	}
 	rows := make([]Incident, 0, len(ids))
-	if err := conn.
-		Table("incidents i").
-		Select("i.id, i.monitor_id, i.opened_at, i.resolved_at, i.summary").
-		Where("i.monitor_id IN ? AND i.resolved_at IS NULL", monitorPKs).
-		Order("i.opened_at DESC, i.id DESC").
-		Scan(&rows).Error; err != nil {
+	conn, err := r.connection()
+	if err != nil {
+		return nil, err
+	}
+	rows, err = conn.Where("monitor_id IN ?", monitorPKs).Where("resolved_at IS NULL").OrderByDesc("opened_at").OrderByDesc("id").All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -272,11 +242,11 @@ func (r *IncidentRepo) FirstWhere(where map[string]any) (*Incident, error) {
 	if err != nil {
 		return nil, err
 	}
-	var model Incident
-	if err := conn.Where(where).First(&model).Error; err != nil {
+	row, err := modelWhere(conn.Query, where).First(r.context())
+	if err != nil {
 		return nil, err
 	}
-	return &model, nil
+	return &row, nil
 }
 
 // Create inserts a new Incident row.
@@ -288,7 +258,7 @@ func (r *IncidentRepo) Create(model *Incident) error {
 	if model.MonitorId <= 0 {
 		return fmt.Errorf("incident create: monitor_id must be > 0")
 	}
-	return conn.Create(model).Error
+	return conn.Insert(r.context(), model)
 }
 
 // Update persists changes to an existing Incident row.
@@ -297,7 +267,7 @@ func (r *IncidentRepo) Update(model *Incident) error {
 	if err != nil {
 		return err
 	}
-	return conn.Save(model).Error
+	return conn.Save(r.context(), model)
 }
 
 // DeleteByID removes a Incident row by primary key.
@@ -306,7 +276,8 @@ func (r *IncidentRepo) DeleteByID(id any) error {
 	if err != nil {
 		return err
 	}
-	return conn.Delete(&Incident{}, id).Error
+	_, err = conn.Where("id = ?", id).Delete(r.context())
+	return err
 }
 
 // DeleteWhere removes Incident rows matching a where map.
@@ -315,7 +286,8 @@ func (r *IncidentRepo) DeleteWhere(where map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return conn.Where(where).Delete(&Incident{}).Error
+	_, err = modelWhere(conn.Query, where).Delete(r.context())
+	return err
 }
 
 // PurgeAll removes all incident rows.
@@ -324,7 +296,8 @@ func (r *IncidentRepo) PurgeAll() error {
 	if err != nil {
 		return err
 	}
-	return conn.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Incident{}).Error
+	_, err = conn.Where("id IS NOT NULL").Delete(r.context())
+	return err
 }
 
 // DeleteResolvedOlderThan removes resolved incidents older than the given timestamp.
@@ -333,6 +306,5 @@ func (r *IncidentRepo) DeleteResolvedOlderThan(cutoff time.Time) (int64, error) 
 	if err != nil {
 		return 0, err
 	}
-	tx := conn.Where("resolved_at IS NOT NULL AND resolved_at < ?", cutoff.UTC()).Delete(&Incident{})
-	return tx.RowsAffected, tx.Error
+	return conn.Where("resolved_at IS NOT NULL").Where("resolved_at < ?", cutoff.UTC()).Delete(r.context())
 }

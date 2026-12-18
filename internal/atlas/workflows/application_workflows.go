@@ -31,8 +31,8 @@ func init() {
 		commands: []string{"{build}", "go test ./..."},
 		docs:     []DocReference{{Path: "data/transactions.md", Heading: "Verify Rollback"}, {Path: "data/transactions.md", Heading: "After Commit {#side-effects}"}},
 		steps: []PlanStep{
-			{Action: "inspect the App's database connections and the repositories that participate in the operation", Purpose: "confirm that each repository resolves its handle from the same connections and context"},
-			{Action: "call Connections.Transaction in the service and pass the callback context to each repository", Purpose: "commit or roll back the default-connection writes together"},
+			{Action: "inspect the App's database connections and services that participate in the operation", Purpose: "confirm that each query uses the same ORM session"},
+			{Action: "call orm.DB.Transaction in the service and pass the callback session to each query", Purpose: "commit or roll back the default-connection writes together"},
 			{Action: "exercise a successful commit and a failure after the first write against isolated SQLite connections", Purpose: "verify persisted state after the transaction returns"},
 		},
 	})
@@ -41,7 +41,7 @@ func init() {
 
 // isDatabaseTransactionTask distinguishes multi-write database workflows from schema generation.
 func isDatabaseTransactionTask(task string) bool {
-	return containsAny(task, "database transaction", "transaction across repositories", "transaction between repositories", "atomic account transfer")
+	return containsAny(task, "database transaction", "transaction across repositories", "transaction between repositories", "transaction across services", "orm transaction", "atomic account transfer")
 }
 
 // registerApplicationWorkflow installs immutable package-owned definitions before planning starts.

@@ -507,7 +507,7 @@ func TestCloneRestoresCodexLauncher(t *testing.T) {
 	if err := os.Remove(launcher); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"forj atlas:doctor", "forj atlas:update", "s.CreateTable", "s.DropTable", "Reserve `s.SQL`", "forj migrate --dry-run", "forj make:model posts --package posts", "NewService(repo *PostRepo)", "cmd.Arg(&c.Title)", "cmd.Flag(&c.DryRun)", "Run(ctx context.Context)", "forj posts:add --help", "forj build"} {
+	for _, want := range []string{"forj atlas:doctor", "forj atlas:update", "s.CreateTable", "s.DropTable", "Reserve `s.SQL`", "forj migrate --dry-run", "forj make:model posts --package posts", "NewService(db orm.DB)", "cmd.Arg(&c.Title)", "cmd.Flag(&c.DryRun)", "Run(ctx context.Context)", "forj posts:add --help", "forj build"} {
 		assertContains(t, filepath.Join(root, "AGENTS.md"), want)
 	}
 	for _, v := range []string{"v0.55.0", "v0.56.0"} {

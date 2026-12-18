@@ -1,5 +1,5 @@
 // App-owned Wire injector. EDIT THIS FILE.
-// Add repository providers here, or use `forj make:model`.
+// Register optional application repository providers here.
 
 package wire
 
@@ -12,7 +12,7 @@ import (
 {{- end }}
 )
 
-// repositorySet is a wire set for generated repositories.
+// repositorySet is a Wire set for application repositories.
 var repositorySet = wire.NewSet(
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 	appsettings.NewAppSettingRepo,
@@ -27,5 +27,5 @@ var repositorySet = wire.NewSet(
 {{- end }}
 )
 
-// repositorySetPlaceholder keeps repositorySet non-empty until repos are generated.
+// repositorySetPlaceholder keeps repositorySet non-empty until a provider is registered.
 type repositorySetPlaceholder struct{}

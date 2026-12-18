@@ -19,8 +19,8 @@ Use this when adding:
 For a new package, apply the migration to the App's default database and preview the model.
 
 ```sh
-forj make:model posts --package blog --native --diff
-forj make:model posts --package blog --native
+forj make:model posts --package blog --diff
+forj make:model posts --package blog
 ```
 
 The maker runs the pinned ormgen CLI. Its first run may download Go modules. SQLite requires a file-backed database. Generate related tables in the same package so ormgen can follow foreign keys.
@@ -40,11 +40,11 @@ Inject `orm.DB` from `goforj.dev/orm` into the service. Run `forj build` after c
 posts, err := s.db.Query[blog.Post]().Published().All(ctx)
 ```
 
-Use the callback session for every operation inside `s.db.Transaction`. For an existing GoForj `Connections.Transaction`, call `connections.For(ctx).ORM("default")` with the callback context. The injected session rejects queries with that context to prevent writes outside the transaction. Use the scoped adapter for named connections and raw SQL. The App owns the pool and closes it at shutdown.
+Pass the callback session to every helper inside `s.db.Transaction`. For named connections, resolve `connections.Connection(name)` before opening the transaction. The App owns the pool and closes it at shutdown.
 
 Rerun the same maker command to refresh `queries_gen.go` and the marked relationship fields. The initial scaffold derives scalar fields from the table. Maintain those fields yourself as the schema changes. Review JSON tags before exposing a model through an API.
 
-Keep GORM models in separate packages and continue using the maker without `--native` for them. Native queries bypass GORM callbacks, logging and scopes. Models that depend on encryption or compression hooks require the GORM path.
+For existing Projects, follow the [ORM upgrade guide](../upgrades/orm.md) before replacing database code.
 
 ## Routes
 

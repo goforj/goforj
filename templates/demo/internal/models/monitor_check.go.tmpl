@@ -5,31 +5,30 @@ import (
 	"fmt"
 	"github.com/goforj/null/v6"
 	"goforj.dev/str/v3"
-	"gorm.io/gorm"
+
+	"{{.GoModuleName}}/internal/resources/database"
+	"goforj.dev/orm"
 	"strconv"
 	"strings"
 	"time"
-	"{{.GoModuleName}}/internal/resources/database"
 )
 
+// MonitorCheck maps a database row.
+//
+//orm:columns
 type MonitorCheck struct {
-	Id           int64       `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	MonitorId    int64       `gorm:"column:monitor_id" json:"monitor_id"`
-	CheckedAt    time.Time   `gorm:"column:checked_at" json:"checked_at"`
-	Status       string      `gorm:"column:status" json:"status"`
-	StatusCode   null.Int    `gorm:"column:status_code" json:"status_code"`
-	DurationMs   null.Int    `gorm:"column:duration_ms" json:"duration_ms"`
-	ErrorMessage null.String `gorm:"column:error_message" json:"error_message"`
+	Id           int64       `db:"id,pk,auto" json:"id"`
+	MonitorId    int64       `db:"monitor_id" json:"monitor_id"`
+	CheckedAt    time.Time   `db:"checked_at" json:"checked_at"`
+	Status       string      `db:"status" json:"status"`
+	StatusCode   null.Int    `db:"status_code" json:"status_code"`
+	DurationMs   null.Int    `db:"duration_ms" json:"duration_ms"`
+	ErrorMessage null.String `db:"error_message" json:"error_message"`
 }
 
 // TableName returns the database table name.
 func (*MonitorCheck) TableName() string {
 	return "monitor_checks"
-}
-
-// Relationships returns the relationship paths for eager loading.
-func (*MonitorCheck) Relationships() []string {
-	return []string{}
 }
 
 //
@@ -47,6 +46,7 @@ func NewMonitorCheckRepo(db *database.Connections) *MonitorCheckRepo {
 	return &MonitorCheckRepo{db: db}
 }
 
+// WithContext returns an independent repository using the caller context.
 func (r *MonitorCheckRepo) WithContext(ctx context.Context) *MonitorCheckRepo {
 	if r == nil {
 		return nil
@@ -58,22 +58,26 @@ func (r *MonitorCheckRepo) WithContext(ctx context.Context) *MonitorCheckRepo {
 
 // Builder returns a query builder for MonitorCheck.
 // Treat this as an escape hatch for quick manual querying; prefer repository methods.
-func (r *MonitorCheckRepo) Builder() (*gorm.DB, error) {
-	return r.connection()
-}
+func (r *MonitorCheckRepo) Builder() (orm.DB, error) { return r.db.Default() }
 
 // connection resolves the default database connection for repository actions.
-func (r *MonitorCheckRepo) connection() (*gorm.DB, error) {
+func (r *MonitorCheckRepo) connection() (MonitorCheckQuery, error) {
 	conn, err := r.db.Default()
 	if err != nil {
-		return nil, err
+		return MonitorCheckQuery{}, err
 	}
-	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
-	}
-	return conn, nil
+	return conn.Query[MonitorCheck](), nil
 }
 
+// context returns the caller context or a background context.
+func (r *MonitorCheckRepo) context() context.Context {
+	if r.ctx != nil {
+		return r.ctx
+	}
+	return context.Background()
+}
+
+// parseMonitorID validates numeric monitor keys supplied by API callers.
 func parseMonitorID(monitorID string) (int64, error) {
 	parsed, err := strconv.ParseInt(strings.TrimSpace(monitorID), 10, 64)
 	if err != nil || parsed <= 0 {
@@ -82,6 +86,7 @@ func parseMonitorID(monitorID string) (int64, error) {
 	return parsed, nil
 }
 
+// normalizeMonitorPKs discards invalid keys before batched monitor queries.
 func normalizeMonitorPKs(monitorIDs []string) []int64 {
 	seen := map[int64]struct{}{}
 	monitorPKs := make([]int64, 0, len(monitorIDs))
@@ -105,19 +110,11 @@ func (r *MonitorCheckRepo) ByID(id any) (*MonitorCheck, error) {
 	if err != nil {
 		return nil, err
 	}
-	var model MonitorCheck
-	if idAsString, ok := id.(string); ok {
-		parsed, parseErr := strconv.ParseInt(strings.TrimSpace(idAsString), 10, 64)
-		if parseErr != nil || parsed <= 0 {
-			return nil, gorm.ErrRecordNotFound
-		}
-		if err := conn.Where("id = ?", parsed).First(&model).Error; err != nil {
-			return nil, err
-		}
-	} else if err := conn.First(&model, id).Error; err != nil {
+	row, err := conn.Where("id = ?", id).First(r.context())
+	if err != nil {
 		return nil, err
 	}
-	return &model, nil
+	return &row, nil
 }
 
 // GetWhere fetches matching MonitorCheck rows by a where map.
@@ -126,11 +123,7 @@ func (r *MonitorCheckRepo) GetWhere(where map[string]any) ([]MonitorCheck, error
 	if err != nil {
 		return nil, err
 	}
-	var models []MonitorCheck
-	if err := conn.Where(where).Find(&models).Error; err != nil {
-		return nil, err
-	}
-	return models, nil
+	return modelWhere(conn.Query, where).All(r.context())
 }
 
 // All fetches all MonitorCheck rows.
@@ -139,28 +132,21 @@ func (r *MonitorCheckRepo) All() ([]MonitorCheck, error) {
 	if err != nil {
 		return nil, err
 	}
-	var models []MonitorCheck
-	if err := conn.Find(&models).Error; err != nil {
-		return nil, err
-	}
-	return models, nil
+	return conn.All(r.context())
 }
 
 // Latest fetches newest monitor checks globally.
 func (r *MonitorCheckRepo) Latest(limit int) ([]MonitorCheck, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	if limit <= 0 {
 		limit = 100
 	}
 	var models []MonitorCheck
-	if err := conn.Table("monitor_checks c").
-		Select("c.id, c.monitor_id, c.checked_at, c.status, c.status_code, c.duration_ms, c.error_message").
-		Order("c.checked_at DESC, c.id DESC").
-		Limit(limit).
-		Scan(&models).Error; err != nil {
+	conn, err := r.connection()
+	if err != nil {
+		return nil, err
+	}
+	models, err = conn.OrderByDesc("checked_at").OrderByDesc("id").Limit(limit).All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return models, nil
@@ -172,15 +158,13 @@ func (r *MonitorCheckRepo) Since(since time.Time, limit int) ([]MonitorCheck, er
 	if err != nil {
 		return nil, err
 	}
-	q := conn.Table("monitor_checks c").
-		Select("c.id, c.monitor_id, c.checked_at, c.status, c.status_code, c.duration_ms, c.error_message").
-		Where("c.checked_at >= ?", since).
-		Order("c.checked_at DESC, c.id DESC")
+	q := conn.Where("checked_at >= ?", since).OrderByDesc("checked_at").OrderByDesc("id")
 	if limit > 0 {
 		q = q.Limit(limit)
 	}
 	var models []MonitorCheck
-	if err := q.Scan(&models).Error; err != nil {
+	models, err = q.All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return models, nil
@@ -196,15 +180,13 @@ func (r *MonitorCheckRepo) ByMonitorSince(monitorID string, since time.Time, lim
 	if err != nil {
 		return []MonitorCheck{}, nil
 	}
-	q := conn.Table("monitor_checks c").
-		Select("c.id, c.monitor_id, c.checked_at, c.status, c.status_code, c.duration_ms, c.error_message").
-		Where("c.monitor_id = ? AND c.checked_at >= ?", monitorPK, since).
-		Order("c.checked_at DESC, c.id DESC")
+	q := conn.Where("monitor_id = ?", monitorPK).Where("checked_at >= ?", since).OrderByDesc("checked_at").OrderByDesc("id")
 	if limit > 0 {
 		q = q.Limit(limit)
 	}
 	var models []MonitorCheck
-	if err := q.Scan(&models).Error; err != nil {
+	models, err = q.All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return models, nil
@@ -212,29 +194,18 @@ func (r *MonitorCheckRepo) ByMonitorSince(monitorID string, since time.Time, lim
 
 // ByMonitorSinceView fetches monitor checks for one monitor in API-friendly shape.
 func (r *MonitorCheckRepo) ByMonitorSinceView(monitorID string, since time.Time, limit int) ([]MonitorCheckView, error) {
-	conn, err := r.connection()
+	checks, err := r.ByMonitorSince(monitorID, since, limit)
 	if err != nil {
 		return nil, err
 	}
-	monitorPK, err := parseMonitorID(monitorID)
-	if err != nil {
-		return []MonitorCheckView{}, nil
-	}
-	q := conn.Model(&MonitorCheck{}).
-		Table("monitor_checks c").
-		Select("c.id, c.checked_at, c.status, c.status_code, c.duration_ms, c.error_message").
-		Where("c.monitor_id = ? AND c.checked_at >= ?", monitorPK, since).
-		Order("c.checked_at DESC, c.id DESC")
-	if limit > 0 {
-		q = q.Limit(limit)
-	}
-	rows := make([]MonitorCheckView, 0)
-	if err := q.Scan(&rows).Error; err != nil {
-		return nil, err
+	rows := make([]MonitorCheckView, 0, len(checks))
+	for _, check := range checks {
+		rows = append(rows, MonitorCheckView{ID: check.Id, CheckedAt: check.CheckedAt, Status: check.Status, StatusCode: int(check.StatusCode.Int64), DurationMS: int(check.DurationMs.Int64), ErrorText: check.ErrorMessage.String})
 	}
 	return rows, nil
 }
 
+// MonitorCheckView maps a database row.
 type MonitorCheckView struct {
 	ID         int64     `json:"id"`
 	CheckedAt  time.Time `json:"checked_at"`
@@ -246,25 +217,19 @@ type MonitorCheckView struct {
 
 // LatestHeartbeatRows fetches recent check rows for heartbeat aggregation.
 func (r *MonitorCheckRepo) LatestHeartbeatRows(limit int) ([]HeartbeatRow, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	if limit <= 0 {
 		limit = 5000
 	}
 	rows := make([]HeartbeatRow, 0)
-	if err := conn.Model(&MonitorCheck{}).
-		Table("monitor_checks c").
-		Select("c.monitor_id, c.status, c.checked_at, COALESCE(c.duration_ms, 0) AS duration_ms").
-		Order("c.checked_at DESC, c.id DESC").
-		Limit(limit).
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT c.monitor_id, COALESCE(c.status, '') AS status, c.checked_at, COALESCE(c.duration_ms, 0) AS duration_ms FROM monitor_checks c  ORDER BY c.checked_at DESC, c.id DESC LIMIT ?", func(row *HeartbeatRow) []any {
+		return []any{&row.MonitorID, &row.Status, &row.CheckedAt, &row.DurationMS}
+	}, limit)); err != nil {
 		return nil, err
 	}
 	return rows, nil
 }
 
+// HeartbeatRow maps a database row.
 type HeartbeatRow struct {
 	MonitorID  int64     `json:"monitor_id"`
 	Status     string    `json:"status"`
@@ -272,6 +237,7 @@ type HeartbeatRow struct {
 	DurationMS int64     `json:"duration_ms"`
 }
 
+// UptimeStat maps a database row.
 type UptimeStat struct {
 	Total   int64
 	UpCount int64
@@ -279,10 +245,6 @@ type UptimeStat struct {
 
 // LatestByMonitor fetches newest checks for one monitor.
 func (r *MonitorCheckRepo) LatestByMonitor(monitorID string, limit int) ([]MonitorCheck, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	monitorPK, err := parseMonitorID(monitorID)
 	if err != nil {
 		return []MonitorCheck{}, nil
@@ -291,12 +253,12 @@ func (r *MonitorCheckRepo) LatestByMonitor(monitorID string, limit int) ([]Monit
 		limit = 1
 	}
 	var models []MonitorCheck
-	if err := conn.Table("monitor_checks c").
-		Select("c.id, c.monitor_id, c.checked_at, c.status, c.status_code, c.duration_ms, c.error_message").
-		Where("c.monitor_id = ?", monitorPK).
-		Order("c.checked_at DESC, c.id DESC").
-		Limit(limit).
-		Scan(&models).Error; err != nil {
+	conn, err := r.connection()
+	if err != nil {
+		return nil, err
+	}
+	models, err = conn.Where("monitor_id = ?", monitorPK).OrderByDesc("checked_at").OrderByDesc("id").Limit(limit).All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return models, nil
@@ -304,10 +266,6 @@ func (r *MonitorCheckRepo) LatestByMonitor(monitorID string, limit int) ([]Monit
 
 // LatestByMonitorIDs fetches newest checks for many monitors and groups rows by monitor id.
 func (r *MonitorCheckRepo) LatestByMonitorIDs(monitorIDs []string, perMonitorLimit int) (map[string][]MonitorCheck, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	ids := make([]string, 0, len(monitorIDs))
 	seen := map[string]struct{}{}
 	for _, id := range monitorIDs {
@@ -334,15 +292,9 @@ func (r *MonitorCheckRepo) LatestByMonitorIDs(monitorIDs []string, perMonitorLim
 	}
 	if perMonitorLimit == 1 {
 		rows := make([]MonitorCheck, 0, len(ids))
-		if err := conn.Table("monitor_checks c").
-			Select("c.id, c.monitor_id, c.checked_at, c.status, c.status_code, c.duration_ms, c.error_message").
-			Joins(`LEFT JOIN monitor_checks newer
-				ON newer.monitor_id = c.monitor_id
-				AND (newer.checked_at > c.checked_at OR (newer.checked_at = c.checked_at AND newer.id > c.id))`).
-			Where("c.monitor_id IN ?", monitorPKs).
-			Where("newer.id IS NULL").
-			Order("c.monitor_id ASC, c.checked_at DESC, c.id DESC").
-			Scan(&rows).Error; err != nil {
+		if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT c.id, c.monitor_id, c.checked_at, COALESCE(c.status, '') AS status, c.status_code, c.duration_ms, c.error_message FROM monitor_checks c LEFT JOIN monitor_checks newer\n\t\t\t\tON newer.monitor_id = c.monitor_id\n\t\t\t\tAND (newer.checked_at > c.checked_at OR (newer.checked_at = c.checked_at AND newer.id > c.id)) WHERE (c.monitor_id IN ?) AND (newer.id IS NULL) ORDER BY c.monitor_id ASC, c.checked_at DESC, c.id DESC", func(row *MonitorCheck) []any {
+			return []any{&row.Id, &row.MonitorId, &row.CheckedAt, &row.Status, &row.StatusCode, &row.DurationMs, &row.ErrorMessage}
+		}, monitorPKs)); err != nil {
 			return nil, err
 		}
 		for _, row := range rows {
@@ -357,14 +309,9 @@ func (r *MonitorCheckRepo) LatestByMonitorIDs(monitorIDs []string, perMonitorLim
 		return out, nil
 	}
 	rows := make([]MonitorCheck, 0, len(ids)*perMonitorLimit)
-	ranked := conn.Table("monitor_checks c").
-		Select("c.id, c.monitor_id, c.checked_at, c.status, c.status_code, c.duration_ms, c.error_message, ROW_NUMBER() OVER (PARTITION BY c.monitor_id ORDER BY c.checked_at DESC, c.id DESC) AS row_num").
-		Where("c.monitor_id IN ?", monitorPKs)
-	if err := conn.Table("(?) AS ranked_checks", ranked).
-		Select("ranked_checks.id, ranked_checks.monitor_id, ranked_checks.checked_at, ranked_checks.status, ranked_checks.status_code, ranked_checks.duration_ms, ranked_checks.error_message").
-		Where("ranked_checks.row_num <= ?", perMonitorLimit).
-		Order("ranked_checks.monitor_id ASC, ranked_checks.checked_at DESC, ranked_checks.id DESC").
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT ranked_checks.id, ranked_checks.monitor_id, ranked_checks.checked_at, COALESCE(ranked_checks.status, '') AS status, ranked_checks.status_code, ranked_checks.duration_ms, ranked_checks.error_message FROM (SELECT id, monitor_id, checked_at, status, status_code, duration_ms, error_message, ROW_NUMBER() OVER (PARTITION BY monitor_id ORDER BY checked_at DESC, id DESC) AS row_num FROM monitor_checks WHERE monitor_id IN ?) AS ranked_checks  WHERE (ranked_checks.row_num <= ?) ORDER BY ranked_checks.monitor_id ASC, ranked_checks.checked_at DESC, ranked_checks.id DESC", func(row *MonitorCheck) []any {
+		return []any{&row.Id, &row.MonitorId, &row.CheckedAt, &row.Status, &row.StatusCode, &row.DurationMs, &row.ErrorMessage}
+	}, monitorPKs, perMonitorLimit)); err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -383,28 +330,17 @@ func (r *MonitorCheckRepo) LatestByMonitorIDs(monitorIDs []string, perMonitorLim
 	return out, nil
 }
 
+// LatestTerminalByMonitorIDs selects the latest nonpending check for each monitor.
 func (r *MonitorCheckRepo) LatestTerminalByMonitorIDs(monitorIDs []string) (map[string]MonitorCheck, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	monitorPKs := normalizeMonitorPKs(monitorIDs)
 	out := map[string]MonitorCheck{}
 	if len(monitorPKs) == 0 {
 		return out, nil
 	}
 	rows := make([]MonitorCheck, 0, len(monitorPKs))
-	if err := conn.Table("monitor_checks c").
-		Select("c.id, c.monitor_id, c.checked_at, c.status, c.status_code, c.duration_ms, c.error_message").
-		Joins(`LEFT JOIN monitor_checks newer
-			ON newer.monitor_id = c.monitor_id
-			AND LOWER(TRIM(newer.status)) NOT IN (?, ?, ?)
-			AND (newer.checked_at > c.checked_at OR (newer.checked_at = c.checked_at AND newer.id > c.id))`, "pending", "unknown", "").
-		Where("c.monitor_id IN ?", monitorPKs).
-		Where("LOWER(TRIM(c.status)) NOT IN ?", []string{"pending", "unknown", ""}).
-		Where("newer.id IS NULL").
-		Order("c.monitor_id ASC").
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT c.id, c.monitor_id, c.checked_at, COALESCE(c.status, '') AS status, c.status_code, c.duration_ms, c.error_message FROM monitor_checks c LEFT JOIN monitor_checks newer\n\t\t\tON newer.monitor_id = c.monitor_id\n\t\t\tAND LOWER(TRIM(newer.status)) NOT IN (?, ?, ?)\n\t\t\tAND (newer.checked_at > c.checked_at OR (newer.checked_at = c.checked_at AND newer.id > c.id)) WHERE (c.monitor_id IN ?) AND (LOWER(TRIM(c.status)) NOT IN ?) AND (newer.id IS NULL) ORDER BY c.monitor_id ASC", func(row *MonitorCheck) []any {
+		return []any{&row.Id, &row.MonitorId, &row.CheckedAt, &row.Status, &row.StatusCode, &row.DurationMs, &row.ErrorMessage}
+	}, "pending", "unknown", "", monitorPKs, []string{"pending", "unknown", ""})); err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -477,6 +413,7 @@ func (r *MonitorCheckRepo) LatestDisplayStatusByMonitor(limit int) (map[string]M
 	return out, nil
 }
 
+// LatestDisplayStatusByMonitorIDs preserves the latest terminal status while a check is pending.
 func (r *MonitorCheckRepo) LatestDisplayStatusByMonitorIDs(monitorIDs []string) (map[string]MonitorCheck, error) {
 	latestByMonitor, err := r.LatestByMonitorIDs(monitorIDs, 1)
 	if err != nil {
@@ -549,7 +486,8 @@ func (r *MonitorCheckRepo) CountSince(since time.Time) (int64, error) {
 		return 0, err
 	}
 	var count int64
-	if err := conn.Model(&MonitorCheck{}).Where("checked_at >= ?", since).Count(&count).Error; err != nil {
+	count, err = conn.Where("checked_at >= ?", since).Count(r.context())
+	if err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -561,11 +499,11 @@ func (r *MonitorCheckRepo) FirstWhere(where map[string]any) (*MonitorCheck, erro
 	if err != nil {
 		return nil, err
 	}
-	var model MonitorCheck
-	if err := conn.Where(where).First(&model).Error; err != nil {
+	row, err := modelWhere(conn.Query, where).First(r.context())
+	if err != nil {
 		return nil, err
 	}
-	return &model, nil
+	return &row, nil
 }
 
 // Create inserts a new MonitorCheck row.
@@ -577,7 +515,7 @@ func (r *MonitorCheckRepo) Create(model *MonitorCheck) error {
 	if model.MonitorId <= 0 {
 		return fmt.Errorf("monitor check create: monitor_id must be > 0")
 	}
-	return conn.Create(model).Error
+	return conn.Insert(r.context(), model)
 }
 
 // CreateBatch inserts many MonitorCheck rows in one call.
@@ -596,7 +534,7 @@ func (r *MonitorCheckRepo) CreateBatch(models []MonitorCheck) error {
 		return fmt.Errorf("monitor check create batch: monitor_id must be > 0")
 	}
 	// Keep batches conservative so SQLite does not exceed variable limits.
-	return conn.CreateInBatches(&models, 200).Error
+	return conn.InsertMany(r.context(), models)
 }
 
 // Update persists changes to an existing MonitorCheck row.
@@ -605,7 +543,7 @@ func (r *MonitorCheckRepo) Update(model *MonitorCheck) error {
 	if err != nil {
 		return err
 	}
-	return conn.Save(model).Error
+	return conn.Save(r.context(), model)
 }
 
 // DeleteByID removes a MonitorCheck row by primary key.
@@ -614,7 +552,8 @@ func (r *MonitorCheckRepo) DeleteByID(id any) error {
 	if err != nil {
 		return err
 	}
-	return conn.Delete(&MonitorCheck{}, id).Error
+	_, err = conn.Where("id = ?", id).Delete(r.context())
+	return err
 }
 
 // DeleteWhere removes MonitorCheck rows matching a where map.
@@ -623,7 +562,8 @@ func (r *MonitorCheckRepo) DeleteWhere(where map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return conn.Where(where).Delete(&MonitorCheck{}).Error
+	_, err = modelWhere(conn.Query, where).Delete(r.context())
+	return err
 }
 
 // PurgeAll removes all monitor check rows.
@@ -632,7 +572,8 @@ func (r *MonitorCheckRepo) PurgeAll() error {
 	if err != nil {
 		return err
 	}
-	return conn.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&MonitorCheck{}).Error
+	_, err = conn.Where("id IS NOT NULL").Delete(r.context())
+	return err
 }
 
 // Between fetches monitor checks in [start,end) or (-inf,end) when start is nil.
@@ -641,12 +582,13 @@ func (r *MonitorCheckRepo) Between(start *time.Time, end time.Time) ([]MonitorCh
 	if err != nil {
 		return nil, err
 	}
-	q := conn.Model(&MonitorCheck{}).Where("checked_at < ?", end.UTC()).Order("checked_at ASC, id ASC")
+	q := conn.Where("checked_at < ?", end.UTC()).OrderBy("checked_at").OrderBy("id")
 	if start != nil && !start.IsZero() {
 		q = q.Where("checked_at >= ?", start.UTC())
 	}
 	rows := make([]MonitorCheck, 0)
-	if err := q.Find(&rows).Error; err != nil {
+	rows, err = q.All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return rows, nil
@@ -658,6 +600,5 @@ func (r *MonitorCheckRepo) DeleteOlderThan(cutoff time.Time) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	tx := conn.Where("checked_at < ?", cutoff.UTC()).Delete(&MonitorCheck{})
-	return tx.RowsAffected, tx.Error
+	return conn.Where("checked_at < ?", cutoff.UTC()).Delete(r.context())
 }

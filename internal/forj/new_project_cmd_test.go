@@ -510,6 +510,9 @@ func TestNewProjectCreationKeepsWorkInsideTarget(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read Codex upgrade skill: %v", err)
 	}
+	if !strings.Contains(string(skill), "docs/upgrades/orm.md") {
+		t.Fatal("upgrade skill missing the ORM migration guide")
+	}
 	if string(nativeSkill) != string(skill) {
 		t.Fatal("Codex upgrade skill differs from the Project copy")
 	}

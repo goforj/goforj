@@ -49,6 +49,10 @@ func TestDemoAppRenderIntegration(t *testing.T) {
 	})
 
 	required := []string{
+		filepath.Join("internal", "models", "queries_gen.go"),
+		filepath.Join("internal", "models", "report.go"),
+		filepath.Join("internal", "models", "report_test.go"),
+		filepath.Join("internal", "models", "text.go"),
 		filepath.Join("internal", "monitoring", "controller.go"),
 		filepath.Join("internal", "monitoring", "heartbeat_bucketing_test.go"),
 		filepath.Join("internal", "monitoring", "check_service.go"),
@@ -160,7 +164,7 @@ func TestDemoAppRenderIntegration(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "test", "./internal/monitoring", "./internal/jobs", "./internal/http", "./internal/logger", "./internal/maintenance", "./internal/notification")
+	cmd := exec.CommandContext(ctx, "go", "test", "./internal/models", "./internal/monitoring", "./internal/jobs", "./internal/http", "./internal/logger", "./internal/maintenance", "./internal/notification")
 	cmd.Dir = projectDir
 	cmd.Env = testkit.ProcessGoEnv("", nil)
 	var out bytes.Buffer

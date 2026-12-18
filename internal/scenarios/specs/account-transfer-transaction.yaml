@@ -7,209 +7,249 @@ app:
   doc_module_name: your/module
   components:
     database_sqlite: true
+    cli: true
 markdown:
   intro: |
     Add an account transfer whose debit and credit commit or roll back together.
   before: |
     the App has a generated SQLite connection but no account workflow.
-  after: |
-    the service owns the transaction boundary and repository calls share the transaction context.
+  after: the service passes its native ORM transaction session to both repository calls.
   files:
-    - internal/accounts/account.go
-    - internal/accounts/repository.go
-    - internal/accounts/service.go
-    - internal/accounts/service_test.go
-    - app/wire/inject_services_app.go
+  - migrations/app/default/2026_08_16_000001_accounts.go
+  - internal/models/account.go
+  - internal/accounts/repository.go
+  - internal/accounts/service.go
+  - internal/accounts/service_test.go
+  - app/wire/inject_services_app.go
+prepare:
+  steps:
+  - id: add-account-migration
+    title: Define the account table
+    write:
+      path: migrations/app/default/2026_08_16_000001_accounts.go
+      language: go
+      content: |
+        // Package migrations defines the account schema.
+        package migrations
+
+        import "goforj.dev/schema"
+
+        // init registers the accounts table migration.
+        func init() { Migrations.Add(CreateAccounts{}) }
+
+        // CreateAccounts defines the accounts table.
+        type CreateAccounts struct{}
+
+        // Up creates account balances.
+        func (CreateAccounts) Up(s *schema.Editor) {
+            s.CreateTable("accounts", schema.Text("id").PrimaryKey(), schema.BigInteger("balance_cents"))
+        }
+
+        // Down removes account balances.
+        func (CreateAccounts) Down(s *schema.Editor) { s.DropTable("accounts") }
+  - id: register-account-migration
+    title: Register the migration stream
+    command:
+    - forj
+    - render
+  - id: migrate-accounts
+    title: Create the account table
+    command:
+    - forj
+    - migrate
+  checks:
+  - command:
+    - forj
+    - migrate
 steps:
-  - id: add-account-model
-    title: Add the account model
-    write:
-      path: internal/accounts/account.go
-      language: go
-      content: |
-        // Package accounts owns atomic account workflows and persistence.
-        package accounts
+- id: generate-account-model
+  title: Generate the account model and repository
+  command:
+  - forj
+  - make:model
+  - accounts
+- id: add-account-repository
+  title: Pass the transaction session to the repository
+  write:
+    path: internal/accounts/repository.go
+    language: go
+    content: |
+      // Package accounts owns atomic account workflows.
+      package accounts
 
-        // Account is the balance changed by an atomic transfer.
-        type Account struct {
-                ID           string `gorm:"primaryKey"`
-                BalanceCents int64
-        }
-  - id: add-account-repository
-    title: Add the context-aware repository
-    write:
-      path: internal/accounts/repository.go
-      language: go
-      content: |
-        // Package accounts owns atomic account workflows and persistence.
-        package accounts
+      import (
+          "context"
+          "errors"
+          "fmt"
 
-        import (
-                "context"
-                "errors"
-                "fmt"
+          "example.com/transactioneval/internal/models"
+          "goforj.dev/orm"
+      )
 
-                "example.com/transactioneval/internal/resources/database"
-                "gorm.io/gorm"
-        )
+      // ErrAccountNotFound reports a missing account identifier.
+      var ErrAccountNotFound = errors.New("account not found")
 
-        // ErrAccountNotFound reports that an account identifier does not exist.
-        var ErrAccountNotFound = errors.New("account not found")
+      // Repository changes balances through the caller's session.
+      type Repository struct{}
 
-        // Repository resolves the database handle for each caller's context.
-        type Repository struct {
-                connections *database.Connections
-        }
+      // NewRepository provides account persistence operations.
+      func NewRepository() *Repository { return &Repository{} }
 
-        // NewRepository shares the App's connection registry with the transfer service.
-        func NewRepository(connections *database.Connections) *Repository {
-                return &Repository{connections: connections}
-        }
+      // AdjustBalance changes exactly one balance through the supplied transaction.
+      func (repository *Repository) AdjustBalance(ctx context.Context, tx orm.DB, id string, delta int64) error {
+          changed, err := tx.Query[models.Account]().Where("id = ?", id).Add(ctx, "balance_cents", delta)
+          if err != nil {
+              return err
+          }
+          if changed != 1 {
+              return fmt.Errorf("%w: %s", ErrAccountNotFound, id)
+          }
+          return nil
+      }
+- id: add-transfer-service
+  title: Own the transaction in the service
+  write:
+    path: internal/accounts/service.go
+    language: go
+    content: |
+      // Package accounts owns atomic account workflows.
+      package accounts
 
-        // AdjustBalance changes exactly one account balance.
-        func (repository *Repository) AdjustBalance(ctx context.Context, id string, delta int64) error {
-                db, err := repository.connections.For(ctx).Default()
-                if err != nil {
-                        return err
-                }
-                result := db.
-                        Model(&Account{}).
-                        Where("id = ?", id).
-                        UpdateColumn("balance_cents", gorm.Expr("balance_cents + ?", delta))
-                if result.Error != nil {
-                        return result.Error
-                }
-                if result.RowsAffected != 1 {
-                        return fmt.Errorf("%w: %s", ErrAccountNotFound, id)
-                }
-                return nil
-        }
-  - id: add-transfer-service
-    title: Own the transaction in the service
-    write:
-      path: internal/accounts/service.go
-      language: go
-      content: |
-        // Package accounts owns atomic account workflows and persistence.
-        package accounts
+      import (
+          "context"
+          "errors"
 
-        import (
-                "context"
-                "errors"
+          "goforj.dev/orm"
+      )
 
-                "example.com/transactioneval/internal/resources/database"
-        )
+      // Service owns the account transfer transaction.
+      type Service struct {
+          db       orm.DB
+          accounts *Repository
+      }
 
-        // Service owns account transfer policy.
-        type Service struct {
-                connections *database.Connections
-                accounts *Repository
-        }
+      // NewService receives the App's injectable ORM session and account operations.
+      func NewService(db orm.DB, accounts *Repository) *Service {
+          return &Service{db: db, accounts: accounts}
+      }
 
-        // NewService constructs the account service with its required repository.
-        func NewService(connections *database.Connections, accounts *Repository) *Service {
-                return &Service{connections: connections, accounts: accounts}
-        }
+      // Transfer commits both balance changes together.
+      func (service *Service) Transfer(ctx context.Context, fromID string, toID string, amountCents int64) error {
+          if amountCents <= 0 {
+              return errors.New("transfer amount must be positive")
+          }
+          return service.db.Transaction(ctx, func(tx orm.DB) error {
+              if err := service.accounts.AdjustBalance(ctx, tx, fromID, -amountCents); err != nil {
+                  return err
+              }
+              return service.accounts.AdjustBalance(ctx, tx, toID, amountCents)
+          })
+      }
+- id: test-transfer-rollback
+  title: Prove commit and rollback behavior
+  write:
+    path: internal/accounts/service_test.go
+    language: go
+    content: |
+      // Package accounts owns atomic account workflows and persistence.
+      package accounts
 
-        // Transfer moves a positive amount between two accounts atomically.
-        func (service *Service) Transfer(ctx context.Context, fromID string, toID string, amountCents int64) error {
-                if amountCents <= 0 {
-                        return errors.New("transfer amount must be positive")
-                }
-                return service.connections.Transaction(ctx, func(txCtx context.Context) error {
-                        if err := service.accounts.AdjustBalance(txCtx, fromID, -amountCents); err != nil {
-                                return err
-                        }
-                        return service.accounts.AdjustBalance(txCtx, toID, amountCents)
-                })
-        }
-  - id: test-transfer-rollback
-    title: Prove commit and rollback behavior
-    write:
-      path: internal/accounts/service_test.go
-      language: go
-      content: |
-        // Package accounts owns atomic account workflows and persistence.
-        package accounts
+      import (
+          "context"
+          "testing"
 
-        import (
-                "context"
-                "testing"
+          "example.com/transactioneval/internal/models"
+          "example.com/transactioneval/internal/resources/database"
+          "goforj.dev/orm"
+      )
 
-                "example.com/transactioneval/internal/resources/database"
-                "gorm.io/gorm"
-        )
+      // TestTransferCommitsOrRollsBack proves both writes share one transaction.
+      func TestTransferCommitsOrRollsBack(t *testing.T) {
+          connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
+          db, err := connections.Default()
+          if err != nil {
+              t.Fatalf("open database: %v", err)
+          }
+          pool, _, err := connections.DefaultSQL()
+          if err != nil {
+              t.Fatal(err)
+          }
+          t.Cleanup(func() { connections.Close(context.Background()) })
+          if _, err := pool.Exec("CREATE TABLE accounts (id TEXT PRIMARY KEY, balance_cents BIGINT NOT NULL)"); err != nil {
+              t.Fatal(err)
+          }
+          if err := db.Query[models.Account]().InsertMany(t.Context(), []models.Account{{ID: "from", BalanceCents: 1000}, {ID: "to", BalanceCents: 250}}); err != nil {
+              t.Fatal(err)
+          }
 
-        // TestTransferCommitsOrRollsBack proves both writes share one transaction.
-        func TestTransferCommitsOrRollsBack(t *testing.T) {
-                connections := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
-                db, err := connections.Default()
-                if err != nil {
-                        t.Fatalf("open database: %v", err)
-                }
-                if err := db.AutoMigrate(&Account{}); err != nil {
-                        t.Fatalf("migrate accounts: %v", err)
-                }
-                if err := db.Create(&[]Account{{ID: "from", BalanceCents: 1000}, {ID: "to", BalanceCents: 250}}).Error; err != nil {
-                        t.Fatalf("seed accounts: %v", err)
-                }
+          service := NewService(db, NewRepository())
+          if err := service.Transfer(context.Background(), "from", "to", 200); err != nil {
+              t.Fatalf("Transfer(): %v", err)
+          }
+          assertBalance(t, db, "from", 800)
+          assertBalance(t, db, "to", 450)
 
-                service := NewService(connections, NewRepository(connections))
-                if err := service.Transfer(context.Background(), "from", "to", 200); err != nil {
-                        t.Fatalf("Transfer(): %v", err)
-                }
-                assertBalance(t, db, "from", 800)
-                assertBalance(t, db, "to", 450)
+          if err := service.Transfer(context.Background(), "from", "missing", 100); err == nil {
+              t.Fatal("Transfer() accepted a missing destination")
+          }
+          assertBalance(t, db, "from", 800)
+      }
 
-                if err := service.Transfer(context.Background(), "from", "missing", 100); err == nil {
-                        t.Fatal("Transfer() accepted a missing destination")
-                }
-                assertBalance(t, db, "from", 800)
-        }
-
-        // assertBalance keeps the test focused on durable state outside the transaction callback.
-        func assertBalance(t *testing.T, db *gorm.DB, id string, want int64) {
-                t.Helper()
-                var account Account
-                if err := db.First(&account, "id = ?", id).Error; err != nil {
-                        t.Fatalf("find %s: %v", id, err)
-                }
-                if account.BalanceCents != want {
-                        t.Fatalf("balance %s = %d, want %d", id, account.BalanceCents, want)
-                }
-        }
-  - id: import-account-providers
-    title: Import the account service
-    replace:
-      path: app/wire/inject_services_app.go
-      language: go
-      old: "import (\n"
-      new: "import (\n\t\"example.com/transactioneval/internal/accounts\"\n"
-  - id: provide-account-services
-    title: Provide the account service
-    replace:
-      path: app/wire/inject_services_app.go
-      language: go
-      old: "var appSet = wire.NewSet("
-      new: "var appSet = wire.NewSet(\n\taccounts.NewService,\n"
-  - id: import-account-repository
-    title: Import the account repository
-    replace:
-      path: app/wire/inject_repositories_app.go
-      language: go
-      old: "\t\"github.com/goforj/wire\"\n"
-      new: "\t\"github.com/goforj/wire\"\n\t\"example.com/transactioneval/internal/accounts\"\n"
-  - id: provide-account-repository
-    title: Provide the account repository
-    replace:
-      path: app/wire/inject_repositories_app.go
-      language: go
-      old: "\twire.Value(repositorySetPlaceholder{}),\n"
-      new: "\taccounts.NewRepository,\n"
-  - id: tidy-account-dependencies
-    title: Resolve account persistence dependencies
-    command: [go, mod, tidy]
+      // assertBalance keeps the test focused on durable state outside the transaction callback.
+      func assertBalance(t *testing.T, db orm.DB, id string, want int64) {
+          t.Helper()
+          account, err := db.Query[models.Account]().Where("id = ?", id).First(t.Context())
+          if err != nil {
+              t.Fatalf("find %s: %v", id, err)
+          }
+          if account.BalanceCents != want {
+              t.Fatalf("balance %s = %d, want %d", id, account.BalanceCents, want)
+          }
+      }
+- id: import-account-providers
+  title: Import the account service
+  replace:
+    path: app/wire/inject_services_app.go
+    language: go
+    old: |
+      import (
+    new: "import (\n\t\"example.com/transactioneval/internal/accounts\"\n"
+- id: provide-account-services
+  title: Provide the account service
+  replace:
+    path: app/wire/inject_services_app.go
+    language: go
+    old: var appSet = wire.NewSet(
+    new: "var appSet = wire.NewSet(\n\taccounts.NewService,\n"
+- id: import-account-repository
+  title: Import the account repository
+  replace:
+    path: app/wire/inject_repositories_app.go
+    language: go
+    old: "\t\"github.com/goforj/wire\"\n"
+    new: "\t\"github.com/goforj/wire\"\n\t\"example.com/transactioneval/internal/accounts\"\n"
+- id: provide-account-repository
+  title: Provide the account repository
+  replace:
+    path: app/wire/inject_repositories_app.go
+    language: go
+    old: var repositorySet = wire.NewSet(
+    new: "var repositorySet = wire.NewSet(\n\taccounts.NewRepository,"
+- id: tidy-account-dependencies
+  title: Resolve account persistence dependencies
+  command:
+  - go
+  - mod
+  - tidy
 checks:
-  - command: [go, test, ./internal/accounts]
-  - command: [forj, build]
-  - command: [go, test, ./...]
+- command:
+  - go
+  - test
+  - ./internal/accounts
+- command:
+  - forj
+  - build
+- command:
+  - go
+  - test
+  - ./...

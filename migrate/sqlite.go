@@ -10,12 +10,11 @@ import (
 	"strings"
 
 	"goforj.dev/schema"
-	"gorm.io/gorm"
 )
 
 // runSQLite groups adjacent changes by enforcement mode. SQLite only accepts
 // changes to foreign_keys outside a transaction on the same physical connection.
-func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
+func runSQLite(db *session, changes []Change, opts Options) ([]Result, error) {
 	var results []Result
 	rebuild := false
 	var next *schema.Plan
@@ -87,11 +86,11 @@ func runSQLite(db *gorm.DB, changes []Change, opts Options) ([]Result, error) {
 
 // sqliteTransaction holds the writer lock through history reconciliation and DDL.
 // A failed cleanup must never return an open transaction or disabled enforcement to the pool.
-func sqliteTransaction(db *gorm.DB, rebuild bool, fn func() error) (err error) {
-	cleanup := db.WithContext(context.WithoutCancel(db.Statement.Context))
+func sqliteTransaction(db *session, rebuild bool, fn func() error) (err error) {
+	cleanup := db.WithContext(context.WithoutCancel(db.ctx))
 	restore := func(query string) {
 		if cleanupErr := cleanup.Exec(query).Error; cleanupErr != nil {
-			_ = db.Statement.ConnPool.(*sql.Conn).Raw(func(any) error { return driver.ErrBadConn })
+			_ = db.conn.(*sql.Conn).Raw(func(any) error { return driver.ErrBadConn })
 			err = errors.Join(err, fmt.Errorf("%s: %w", query, cleanupErr))
 		}
 	}
@@ -131,14 +130,14 @@ type sqliteDatabase struct {
 }
 
 // sqliteDatabases includes temporary and attached objects visible to a migration on this connection.
-func sqliteDatabases(db *gorm.DB) ([]sqliteDatabase, error) {
+func sqliteDatabases(db *session) ([]sqliteDatabase, error) {
 	var databases []sqliteDatabase
 	err := db.Raw("PRAGMA database_list").Scan(&databases).Error
 	return databases, err
 }
 
 // checkSQLiteForeignKeys checks every database because SQLite suspends enforcement for the entire connection.
-func checkSQLiteForeignKeys(db *gorm.DB) error {
+func checkSQLiteForeignKeys(db *session) error {
 	databases, err := sqliteDatabases(db)
 	if err != nil {
 		return err
@@ -148,7 +147,7 @@ func checkSQLiteForeignKeys(db *gorm.DB) error {
 		var rowID sql.NullInt64 // WITHOUT ROWID child tables report NULL.
 		var constraint int
 		query := "PRAGMA " + quoteIdentifier(namespace.Name) + ".foreign_key_check"
-		err := db.Statement.ConnPool.QueryRowContext(db.Statement.Context, query).Scan(&child, &rowID, &parent, &constraint)
+		err := db.conn.QueryRowContext(db.ctx, query).Scan(&child, &rowID, &parent, &constraint)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}

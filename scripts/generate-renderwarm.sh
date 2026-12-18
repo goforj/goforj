@@ -27,7 +27,6 @@ module_for_import() {
     go.opentelemetry.io/proto/otlp/*) echo "go.opentelemetry.io/proto/otlp" ;;
     charm.land/lipgloss/v2/*) echo "charm.land/lipgloss/v2" ;;
     goforj.dev/search/driver/blevesearch) echo "goforj.dev/search/driver/blevesearch" ;;
-    goforj.dev/orm/plugins/gormbridge) echo "$1" ;;
     goforj.dev/search/*) echo "goforj.dev/search" ;;
     goforj.dev/events/eventscore) echo "goforj.dev/events/eventscore" ;;
     goforj.dev/events/eventscore/*) echo "goforj.dev/events/eventscore" ;;
@@ -53,7 +52,6 @@ module_for_import() {
     golang.org/x/net/*) echo "golang.org/x/net" ;;
     golang.org/x/term/*) echo "golang.org/x/term" ;;
     golang.org/x/tools/*) echo "golang.org/x/tools" ;;
-    gorm.io/gorm/*) echo "gorm.io/gorm" ;;
     *)
       root_module_for_import "$1"
       ;;
@@ -113,7 +111,7 @@ inferred_module_for_import() {
     github.com/*/*/v[0-9]*/*|golang.org/x/*/v[0-9]*/*)
       echo "$import_path" | awk -F/ '{ print $1 "/" $2 "/" $3 "/" $4 }'
       ;;
-    github.com/*/*/*|golang.org/x/*/*|gorm.io/*/*)
+    github.com/*/*/*|golang.org/x/*/*)
       echo "$import_path" | awk -F/ '{ print $1 "/" $2 "/" $3 }'
       ;;
     *)
@@ -161,7 +159,7 @@ override_version_for_module() {
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
     go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk) echo "v1.47.0" ;;
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
-    goforj.dev/orm|goforj.dev/orm/plugins/gormbridge) echo "v0.3.0" ;;
+    goforj.dev/orm) echo "v0.3.0" ;;
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.0" ;;
     goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.3.0" ;;
@@ -197,8 +195,6 @@ override_version_for_module() {
     github.com/gomodule/redigo) echo "v1.9.3" ;;
     golang.org/x/net) echo "v0.64.0" ;;
     golang.org/x/tools) echo "v0.53.0" ;;
-    gorm.io/driver/mysql) echo "v1.6.0" ;;
-    gorm.io/driver/postgres) echo "v1.6.3" ;;
     *)
       return 1
       ;;
@@ -236,7 +232,7 @@ if [[ ! -s "$go_files_file" ]]; then
 fi
 
 # Model hooks add imports when a user runs make:model after the initial render.
-echo "makecmd/make_model_cmd.go" >> "$go_files_file"
+echo "makecmd/model_crypt.go" >> "$go_files_file"
 
 : > "$raw_imports_file"
 while IFS= read -r path; do
@@ -257,17 +253,17 @@ while IFS= read -r path; do
       /^[[:space:]]*import[[:space:]]+/ {
         print
       }
-    ' "$path" | grep -hEo '"(charm\.land/[^"]+|github\.com/[^"]+|go\.opentelemetry\.io/[^"]+|golang\.org/x/[^"]+|gorm\.io/[^"]+|gopkg\.in/[^"]+)"' >> "$raw_imports_file" || true
+    ' "$path" | grep -hEo '"(charm\.land/[^"]+|github\.com/[^"]+|go\.opentelemetry\.io/[^"]+|golang\.org/x/[^"]+|gopkg\.in/[^"]+)"' >> "$raw_imports_file" || true
     continue
   fi
-  grep -hEo '"(charm\.land/[^"]+|github\.com/[^"]+|go\.opentelemetry\.io/[^"]+|golang\.org/x/[^"]+|gorm\.io/[^"]+|gopkg\.in/[^"]+)"' "$path" >> "$raw_imports_file" || true
+  grep -hEo '"(charm\.land/[^"]+|github\.com/[^"]+|go\.opentelemetry\.io/[^"]+|golang\.org/x/[^"]+|gopkg\.in/[^"]+)"' "$path" >> "$raw_imports_file" || true
 done < "$go_files_file"
 
 {
   sed 's/^"//' "$raw_imports_file" \
     | sed 's/"$//' \
     | grep -Ev '^$' \
-    | grep -E '^(charm\.land|github\.com|go\.opentelemetry\.io|golang\.org/x|gorm\.io|gopkg\.in)/[A-Za-z0-9._/~+-]+(/[A-Za-z0-9._/~+-]+)*$' \
+    | grep -E '^(charm\.land|github\.com|go\.opentelemetry\.io|golang\.org/x|gopkg\.in)/[A-Za-z0-9._/~+-]+(/[A-Za-z0-9._/~+-]+)*$' \
     | grep -Ev '^github\.com/goforj/goforj(/|$)'
   # Framework import paths also occur in telemetry scope strings. Select actual import lines.
   while IFS= read -r path; do
@@ -282,7 +278,9 @@ done < "$go_files_file"
     ' "$path"
   done < "$go_files_file" | grep -v '/internal/'
   # The database generator selects the SQLite driver outside the embedded templates.
-  echo "goforj.dev/sqlite/gorm"
+  echo "goforj.dev/sqlite"
+  echo "github.com/jackc/pgx/v5/stdlib"
+  echo "github.com/go-sql-driver/mysql"
   # Feature managers are generated from Go source templates outside the .tmpl inventory.
   echo "goforj.dev/feature"
   echo "github.com/fsnotify/fsnotify"

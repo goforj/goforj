@@ -140,13 +140,13 @@ func TestImportChainToTarget(t *testing.T) {
 		roots: []string{"example.com/app/wire"},
 		packages: map[string]goListPackage{
 			"example.com/app/wire":              {ImportPath: "example.com/app/wire", Imports: []string{"example.com/app/internal/database"}},
-			"example.com/app/internal/database": {ImportPath: "example.com/app/internal/database", Imports: []string{"goforj.dev/sqlite/gorm"}},
-			"goforj.dev/sqlite/gorm":            {ImportPath: "goforj.dev/sqlite/gorm", Imports: []string{"modernc.org/sqlite/lib"}},
+			"example.com/app/internal/database": {ImportPath: "example.com/app/internal/database", Imports: []string{"goforj.dev/sqlite"}},
+			"goforj.dev/sqlite":                 {ImportPath: "goforj.dev/sqlite", Imports: []string{"modernc.org/sqlite/lib"}},
 			"modernc.org/sqlite/lib":            {ImportPath: "modernc.org/sqlite/lib"},
 		},
 	}
 	chain := importChainToTarget(loaded, "modernc.org/sqlite/lib")
-	want := []string{"example.com/app/wire", "example.com/app/internal/database", "goforj.dev/sqlite/gorm", "modernc.org/sqlite/lib"}
+	want := []string{"example.com/app/wire", "example.com/app/internal/database", "goforj.dev/sqlite", "modernc.org/sqlite/lib"}
 	if strings.Join(chain, "|") != strings.Join(want, "|") {
 		t.Fatalf("chain = %#v, want %#v", chain, want)
 	}

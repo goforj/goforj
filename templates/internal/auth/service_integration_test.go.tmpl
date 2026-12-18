@@ -25,7 +25,8 @@ import (
 	testcontainers "github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"golang.org/x/crypto/bcrypt"
-	"gorm.io/gorm"
+	"database/sql"
+	"goforj.dev/orm"
 	"{{.GoModuleName}}/internal/resources/caches"
 	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/logger"
@@ -125,24 +126,14 @@ func waitForDefaultDatabaseReady(timeout time.Duration) error {
 	var lastErr error
 	for time.Now().Before(deadline) {
 		conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}nil)
-		db, err := conns.Default()
-		if err == nil {
-			sqlDB, sqlErr := db.DB()
-			if sqlErr == nil {
-				pingCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-				pingErr := sqlDB.PingContext(pingCtx)
-				cancel()
-				if pingErr == nil {
-					_ = conns.Close(context.Background())
-					return nil
-				}
-				lastErr = pingErr
-			} else {
-				lastErr = sqlErr
-			}
-		} else {
-			lastErr = err
-		}
+		db, _, err := conns.DefaultSQL()
+        if err == nil {
+            pingCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+            err = db.PingContext(pingCtx)
+            cancel()
+            if err == nil { _ = conns.Close(context.Background()); return nil }
+        }
+        lastErr = err
 		_ = conns.Close(context.Background())
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -299,7 +290,7 @@ func TestEnsureBootstrapUserCreatesLocalAdminIntegration(t *testing.T) {
 		t.Fatal("expected bootstrap user to be created")
 	}
 
-	user, err := h.users.ByLogin("admin")
+	user, err := h.usersByLogin(context.Background(), "admin")
 	if err != nil {
 		t.Fatalf("find bootstrap user: %v", err)
 	}
@@ -351,7 +342,7 @@ func TestEnsureBootstrapUserNoOpsBeforeMigrationsIntegration(t *testing.T) {
 	t.Cleanup(func() {
 		_ = conns.Close(context.Background())
 	})
-	db, err := conns.Default()
+	db, _, err := conns.DefaultSQL()
 	if err != nil {
 		t.Fatalf("default db: %v", err)
 	}
@@ -367,7 +358,7 @@ func TestEnsureBootstrapUserNoOpsBeforeMigrationsIntegration(t *testing.T) {
 		"DROP TABLE IF EXISTS users",
 		"DROP TABLE IF EXISTS migrations",
 	} {
-		if err := db.Exec(statement).Error; err != nil {
+		if _, err := db.Exec(statement); err != nil {
 			t.Fatalf("reset pre-migration auth schema with %q: %v", statement, err)
 		}
 	}
@@ -377,17 +368,13 @@ func TestEnsureBootstrapUserNoOpsBeforeMigrationsIntegration(t *testing.T) {
 	}
 	sessionCache := cacheManager.Sessions()
 
+	ormDB, err := conns.Default()
+	if err != nil { t.Fatal(err) }
 	service := NewService(
-		NewUserRepo(conns, sessionCache),
-		NewAuthSessionRepo(conns, sessionCache),
+		ormDB, sessionCache,
 		{{- if .Components.OAuth }}
-		NewAuthIdentityRepo(conns),
-		NewOAuthStateRepo(conns),
 		NewOAuthProviders(),
 		{{- end }}
-		NewEmailVerificationRepo(conns),
-		NewPasswordResetRepo(conns),
-		NewLoginAttemptRepo(conns),
 		NewLogDelivery(logger.NewSilentLogger()),
 		logger.NewSilentLogger(),
 		{{- if .Components.Metrics }}
@@ -416,8 +403,8 @@ func TestEnsureBootstrapUserNoOpsOutsideLocalIntegration(t *testing.T) {
 	if created {
 		t.Fatal("expected bootstrap user creation to no-op outside local env")
 	}
-	if _, err := h.users.ByLogin("admin"); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("outside-local bootstrap user lookup error = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.usersByLogin(context.Background(), "admin"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("outside-local bootstrap user lookup error = %v, want %v", err, sql.ErrNoRows)
 	}
 }
 
@@ -461,7 +448,7 @@ func TestCreateUserIntegration(t *testing.T) {
 		t.Fatal("expected created user password hash")
 	}
 
-	reloadedUser, err := h.users.ByLogin("alice")
+	reloadedUser, err := h.usersByLogin(context.Background(), "alice")
 	if err != nil {
 		t.Fatalf("reload created user: %v", err)
 	}
@@ -489,7 +476,7 @@ func TestCreateUserEnforcesConfiguredPasswordPolicyIntegration(t *testing.T) {
 	}
 }
 
-func TestCreateUserReportsCombinedPasswordRequirementsIntegration(t *testing.T) {
+func TestCreateUserPersistencertsCombinedPasswordRequirementsIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	t.Setenv("AUTH_PASSWORD_MIN_LENGTH", "10")
 	t.Setenv("AUTH_PASSWORD_REQUIRE_UPPER", "true")
@@ -516,7 +503,7 @@ func TestSetPasswordIntegration(t *testing.T) {
 	lockUntil := time.Now().UTC().Add(time.Hour)
 	user.FailedLoginAttempts = 3
 	user.LockedUntil = &lockUntil
-	if err := h.users.Save(context.Background(), user); err != nil {
+	if err := h.usersSave(context.Background(), user); err != nil {
 		t.Fatalf("seed locked user: %v", err)
 	}
 
@@ -646,7 +633,7 @@ func TestFindOrCreateUserFromProviderIdentityReusesExistingIdentityIntegration(t
 	if reusedIdentity.ID != identity.ID {
 		t.Fatalf("reused identity id = %d, want %d", reusedIdentity.ID, identity.ID)
 	}
-	reloadedIdentity, err := h.identities.ByProviderSubject("google", "google-subject-reuse")
+	reloadedIdentity, err := h.identitiesByProviderSubject(context.Background(), "google", "google-subject-reuse")
 	if err != nil {
 		t.Fatalf("reload reused identity: %v", err)
 	}
@@ -682,7 +669,7 @@ func TestLinkIdentityIntegration(t *testing.T) {
 	if identity.UserID != user.ID {
 		t.Fatalf("identity user_id = %d, want %d", identity.UserID, user.ID)
 	}
-	reloadedUser, err := h.users.ByID(context.Background(), user.ID)
+	reloadedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload linked user: %v", err)
 	}
@@ -749,8 +736,8 @@ func TestUnlinkIdentityProtectsLastAuthMethodIntegration(t *testing.T) {
 	if err := h.service.UnlinkIdentity(context.Background(), user.ID, "google", "google-subject-5"); err != nil {
 		t.Fatalf("unlink identity after local password: %v", err)
 	}
-	if _, err := h.identities.ByProviderSubject("google", "google-subject-5"); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("identity lookup after unlink error = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.identitiesByProviderSubject(context.Background(), "google", "google-subject-5"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("identity lookup after unlink error = %v, want %v", err, sql.ErrNoRows)
 	}
 }
 
@@ -784,7 +771,7 @@ func TestAuthenticateWithProviderIntegration(t *testing.T) {
 	if tokens.SessionID == "" || tokens.RefreshToken == "" || tokens.AccessToken == "" {
 		t.Fatalf("provider tokens = %#v, want populated session tokens", tokens)
 	}
-	session, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	session, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load provider session: %v", err)
 	}
@@ -881,7 +868,7 @@ func TestAuthenticateByUsernameAndEmailIntegration(t *testing.T) {
 		t.Fatalf("expected non-empty session tokens, got %#v", tokens)
 	}
 
-	session, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	session, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load created session: %v", err)
 	}
@@ -892,7 +879,7 @@ func TestAuthenticateByUsernameAndEmailIntegration(t *testing.T) {
 		t.Fatalf("session ip = %q, want %q", session.IPAddress, "127.0.0.1")
 	}
 
-	reloadedUser, err := h.users.ByID(context.Background(), user.ID)
+	reloadedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload user after login: %v", err)
 	}
@@ -976,7 +963,7 @@ func TestAuthenticateRateLimitsAndLocksAccountIntegration(t *testing.T) {
 		t.Fatalf("locked account authenticate error = %v, want %v", err, ErrAccountLocked)
 	}
 
-	reloadedUser, err := h.users.ByID(context.Background(), user.ID)
+	reloadedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload locked user: %v", err)
 	}
@@ -1012,7 +999,7 @@ func TestAuthenticateClearsFailedStateAfterSuccessfulLoginIntegration(t *testing
 		t.Fatalf("authenticate after one failure: %v", err)
 	}
 
-	reloadedUser, err := h.users.ByID(context.Background(), user.ID)
+	reloadedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload user after successful login: %v", err)
 	}
@@ -1022,8 +1009,8 @@ func TestAuthenticateClearsFailedStateAfterSuccessfulLoginIntegration(t *testing
 	if reloadedUser.LockedUntil != nil {
 		t.Fatalf("locked_until = %v, want nil", reloadedUser.LockedUntil)
 	}
-	if _, err := h.attempts.ByScopeIdentifierIP("login", user.Username, "127.0.0.1"); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("login attempt lookup error = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.attemptsByScopeIdentifierIP(context.Background(), "login", user.Username, "127.0.0.1"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("login attempt lookup error = %v, want %v", err, sql.ErrNoRows)
 	}
 }
 
@@ -1132,7 +1119,7 @@ func TestControllerLoginMeLogoutIntegration(t *testing.T) {
 
 	logoutCtx, _ := h.newContext(http.MethodPost, "/auth/logout", nil, loginRec.Result().Cookies(), nil)
 	sessionID := h.service.sessionIDFromRequest(logoutCtx)
-	session, err := h.sessions.ByID(context.Background(), sessionID)
+	session, err := h.sessionsByID(context.Background(), sessionID)
 	if err != nil {
 		t.Fatalf("load revoked session: %v", err)
 	}
@@ -1158,10 +1145,10 @@ func TestControllerLogoutAllRevokesEverySessionIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authenticate second session: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), firstTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), firstTokens.SessionID); err != nil {
 		t.Fatalf("prime first session cache: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), secondTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), secondTokens.SessionID); err != nil {
 		t.Fatalf("prime second session cache: %v", err)
 	}
 
@@ -1181,7 +1168,7 @@ func TestControllerLogoutAllRevokesEverySessionIntegration(t *testing.T) {
 		t.Fatalf("logout-all status = %d, want %d\nbody:\n%s", logoutAllRec.Code, http.StatusOK, logoutAllRec.Body.String())
 	}
 
-	firstSession, err := h.sessions.ByID(context.Background(), firstTokens.SessionID)
+	firstSession, err := h.sessionsByID(context.Background(), firstTokens.SessionID)
 	if err != nil {
 		t.Fatalf("load first session: %v", err)
 	}
@@ -1189,7 +1176,7 @@ func TestControllerLogoutAllRevokesEverySessionIntegration(t *testing.T) {
 		t.Fatal("expected first session to be revoked by logout-all")
 	}
 
-	secondSession, err := h.sessions.ByID(context.Background(), secondTokens.SessionID)
+	secondSession, err := h.sessionsByID(context.Background(), secondTokens.SessionID)
 	if err != nil {
 		t.Fatalf("load second session: %v", err)
 	}
@@ -1230,7 +1217,7 @@ func TestControllerSessionsListsOnlyCurrentUsersActiveSessionsIntegration(t *tes
 	if err != nil {
 		t.Fatalf("authenticate bob session: %v", err)
 	}
-	if err := h.sessions.Revoke(context.Background(), aliceOther.SessionID, time.Now().UTC()); err != nil {
+	if err := h.sessionsRevoke(context.Background(), aliceOther.SessionID, time.Now().UTC()); err != nil {
 		t.Fatalf("revoke alice other session: %v", err)
 	}
 
@@ -1285,7 +1272,7 @@ func TestControllerSessionsListsOnlyCurrentUsersActiveSessionsIntegration(t *tes
 		t.Fatal("expected session expires_at to be populated")
 	}
 
-	if _, err := h.sessions.ByID(context.Background(), bobTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), bobTokens.SessionID); err != nil {
 		t.Fatalf("expected bob session to remain present: %v", err)
 	}
 }
@@ -1303,7 +1290,7 @@ func TestControllerPasswordResetRequestAndConfirmIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authenticate current session: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), existingTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), existingTokens.SessionID); err != nil {
 		t.Fatalf("prime existing session cache: %v", err)
 	}
 
@@ -1343,7 +1330,7 @@ func TestControllerPasswordResetRequestAndConfirmIntegration(t *testing.T) {
 		t.Fatalf("authenticate new password after reset: %v", err)
 	}
 
-	existingSession, err := h.sessions.ByID(context.Background(), existingTokens.SessionID)
+	existingSession, err := h.sessionsByID(context.Background(), existingTokens.SessionID)
 	if err != nil {
 		t.Fatalf("load existing session after password reset: %v", err)
 	}
@@ -1351,8 +1338,8 @@ func TestControllerPasswordResetRequestAndConfirmIntegration(t *testing.T) {
 		t.Fatal("expected password reset to revoke existing sessions")
 	}
 
-	if _, err := h.resets.ActiveByTokenHash(hashOpaqueToken(resetToken), time.Now().UTC()); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("active reset lookup error = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.resetsActiveByTokenHash(context.Background(), hashOpaqueToken(resetToken), time.Now().UTC()); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("active reset lookup error = %v, want %v", err, sql.ErrNoRows)
 	}
 }
 
@@ -1437,15 +1424,15 @@ func TestControllerEmailVerificationRequestAndConfirmIntegration(t *testing.T) {
 		t.Fatal("expected email_verified_at to be populated after verification")
 	}
 
-	reloadedUser, err := h.users.ByID(context.Background(), user.ID)
+	reloadedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload verified user: %v", err)
 	}
 	if reloadedUser.EmailVerifiedAt == nil {
 		t.Fatal("expected persisted email_verified_at after verification")
 	}
-	if _, err := h.verifications.ActiveByTokenHash(hashOpaqueToken(verificationToken), time.Now().UTC()); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("active verification lookup error = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.verificationsActiveByTokenHash(context.Background(), hashOpaqueToken(verificationToken), time.Now().UTC()); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("active verification lookup error = %v, want %v", err, sql.ErrNoRows)
 	}
 }
 
@@ -1616,13 +1603,13 @@ func TestControllerEmailVerificationRejectsExpiredReusedAndInactiveTokensIntegra
 		t.Fatalf("reused verification token status = %d, want %d\nbody:\n%s", reuseRec.Code, http.StatusUnauthorized, reuseRec.Body.String())
 	}
 
-	reloadedUser, err := h.users.ByID(context.Background(), user.ID)
+	reloadedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload verified user: %v", err)
 	}
 	reloadedUser.EmailVerifiedAt = nil
 	reloadedUser.Active = true
-	if err := h.users.Save(context.Background(), reloadedUser); err != nil {
+	if err := h.usersSave(context.Background(), reloadedUser); err != nil {
 		t.Fatalf("reset user email verification: %v", err)
 	}
 	requestRec = h.doJSON(http.MethodPost, "/auth/email-verification/request", nil, requestHandler, nil, cookies)
@@ -1631,7 +1618,7 @@ func TestControllerEmailVerificationRejectsExpiredReusedAndInactiveTokensIntegra
 		t.Fatal("expected inactive verification token")
 	}
 	reloadedUser.Active = false
-	if err := h.users.Save(context.Background(), reloadedUser); err != nil {
+	if err := h.usersSave(context.Background(), reloadedUser); err != nil {
 		t.Fatalf("deactivate user: %v", err)
 	}
 
@@ -1786,12 +1773,12 @@ func TestControllerPasswordResetRejectsExpiredReusedAndInactiveTokensIntegration
 	if inactiveToken == "" {
 		t.Fatal("expected inactive test reset token")
 	}
-	reloadedUser, err := h.users.ByID(context.Background(), user.ID)
+	reloadedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload user for inactive reset test: %v", err)
 	}
 	reloadedUser.Active = false
-	if err := h.users.Save(context.Background(), reloadedUser); err != nil {
+	if err := h.usersSave(context.Background(), reloadedUser); err != nil {
 		t.Fatalf("deactivate user: %v", err)
 	}
 
@@ -1823,7 +1810,7 @@ func TestCleanupRemovesExpiredEmailVerificationsPasswordResetsAndLoginAttemptsIn
 		TokenHash: "expired-verification-hash",
 		ExpiresAt: now.Add(-time.Hour),
 	}
-	if err := h.verifications.Save(expiredVerification); err != nil {
+	if err := h.verificationsSave(context.Background(), expiredVerification); err != nil {
 		t.Fatalf("save expired verification: %v", err)
 	}
 	activeVerification := &EmailVerificationToken{
@@ -1831,7 +1818,7 @@ func TestCleanupRemovesExpiredEmailVerificationsPasswordResetsAndLoginAttemptsIn
 		TokenHash: "active-verification-hash",
 		ExpiresAt: now.Add(time.Hour),
 	}
-	if err := h.verifications.Save(activeVerification); err != nil {
+	if err := h.verificationsSave(context.Background(), activeVerification); err != nil {
 		t.Fatalf("save active verification: %v", err)
 	}
 	expiredReset := &PasswordResetToken{
@@ -1839,7 +1826,7 @@ func TestCleanupRemovesExpiredEmailVerificationsPasswordResetsAndLoginAttemptsIn
 		TokenHash: "expired-reset-hash",
 		ExpiresAt: now.Add(-time.Hour),
 	}
-	if err := h.resets.Save(expiredReset); err != nil {
+	if err := h.resetsSave(context.Background(), expiredReset); err != nil {
 		t.Fatalf("save expired reset: %v", err)
 	}
 	activeReset := &PasswordResetToken{
@@ -1847,7 +1834,7 @@ func TestCleanupRemovesExpiredEmailVerificationsPasswordResetsAndLoginAttemptsIn
 		TokenHash: "active-reset-hash",
 		ExpiresAt: now.Add(time.Hour),
 	}
-	if err := h.resets.Save(activeReset); err != nil {
+	if err := h.resetsSave(context.Background(), activeReset); err != nil {
 		t.Fatalf("save active reset: %v", err)
 	}
 	expiredAttempt := &LoginAttempt{
@@ -1859,7 +1846,7 @@ func TestCleanupRemovesExpiredEmailVerificationsPasswordResetsAndLoginAttemptsIn
 		LastFailedAt:   now.Add(-time.Hour),
 		BlockedUntil:   ptrTime(now.Add(-time.Minute)),
 	}
-	if err := h.attempts.Save(expiredAttempt); err != nil {
+	if err := h.attemptsSave(context.Background(), expiredAttempt); err != nil {
 		t.Fatalf("save expired login attempt: %v", err)
 	}
 	activeAttempt := &LoginAttempt{
@@ -1871,7 +1858,7 @@ func TestCleanupRemovesExpiredEmailVerificationsPasswordResetsAndLoginAttemptsIn
 		LastFailedAt:   now.Add(-time.Minute),
 		BlockedUntil:   ptrTime(now.Add(time.Hour)),
 	}
-	if err := h.attempts.Save(activeAttempt); err != nil {
+	if err := h.attemptsSave(context.Background(), activeAttempt); err != nil {
 		t.Fatalf("save active login attempt: %v", err)
 	}
 
@@ -1879,22 +1866,22 @@ func TestCleanupRemovesExpiredEmailVerificationsPasswordResetsAndLoginAttemptsIn
 		t.Fatalf("run auth cleanup: %v", err)
 	}
 
-	if _, err := h.verifications.ActiveByTokenHash(expiredVerification.TokenHash, now); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("expired verification lookup error = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.verificationsActiveByTokenHash(context.Background(), expiredVerification.TokenHash, now); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expired verification lookup error = %v, want %v", err, sql.ErrNoRows)
 	}
-	if _, err := h.verifications.ActiveByTokenHash(activeVerification.TokenHash, now); err != nil {
+	if _, err := h.verificationsActiveByTokenHash(context.Background(), activeVerification.TokenHash, now); err != nil {
 		t.Fatalf("active verification lookup: %v", err)
 	}
-	if _, err := h.resets.ActiveByTokenHash(expiredReset.TokenHash, now); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("expired reset lookup error = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.resetsActiveByTokenHash(context.Background(), expiredReset.TokenHash, now); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expired reset lookup error = %v, want %v", err, sql.ErrNoRows)
 	}
-	if _, err := h.resets.ActiveByTokenHash(activeReset.TokenHash, now); err != nil {
+	if _, err := h.resetsActiveByTokenHash(context.Background(), activeReset.TokenHash, now); err != nil {
 		t.Fatalf("active reset lookup: %v", err)
 	}
-	if _, err := h.attempts.ByScopeIdentifierIP("login", expiredAttempt.Identifier, expiredAttempt.IPAddress); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("expired attempt lookup error = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.attemptsByScopeIdentifierIP(context.Background(), "login", expiredAttempt.Identifier, expiredAttempt.IPAddress); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expired attempt lookup error = %v, want %v", err, sql.ErrNoRows)
 	}
-	if _, err := h.attempts.ByScopeIdentifierIP("login", activeAttempt.Identifier, activeAttempt.IPAddress); err != nil {
+	if _, err := h.attemptsByScopeIdentifierIP(context.Background(), "login", activeAttempt.Identifier, activeAttempt.IPAddress); err != nil {
 		t.Fatalf("active attempt lookup: %v", err)
 	}
 }
@@ -1964,7 +1951,7 @@ func TestControllerRevokeSessionRevokesOnlyRequestedOwnedSessionIntegration(t *t
 		t.Fatalf("revoke session status = %d, want %d\nbody:\n%s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 
-	currentSession, err := h.sessions.ByID(context.Background(), currentTokens.SessionID)
+	currentSession, err := h.sessionsByID(context.Background(), currentTokens.SessionID)
 	if err != nil {
 		t.Fatalf("load current session: %v", err)
 	}
@@ -1972,7 +1959,7 @@ func TestControllerRevokeSessionRevokesOnlyRequestedOwnedSessionIntegration(t *t
 		t.Fatal("expected current session to remain active")
 	}
 
-	otherSession, err := h.sessions.ByID(context.Background(), otherTokens.SessionID)
+	otherSession, err := h.sessionsByID(context.Background(), otherTokens.SessionID)
 	if err != nil {
 		t.Fatalf("load other session: %v", err)
 	}
@@ -1998,10 +1985,10 @@ func TestControllerChangePasswordRevokesOtherSessionsIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authenticate other session: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), currentTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), currentTokens.SessionID); err != nil {
 		t.Fatalf("prime current session cache: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), otherTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), otherTokens.SessionID); err != nil {
 		t.Fatalf("prime other session cache: %v", err)
 	}
 
@@ -2024,7 +2011,7 @@ func TestControllerChangePasswordRevokesOtherSessionsIntegration(t *testing.T) {
 		t.Fatalf("change password status = %d, want %d\nbody:\n%s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 
-	currentSession, err := h.sessions.ByID(context.Background(), currentTokens.SessionID)
+	currentSession, err := h.sessionsByID(context.Background(), currentTokens.SessionID)
 	if err != nil {
 		t.Fatalf("load current session: %v", err)
 	}
@@ -2032,7 +2019,7 @@ func TestControllerChangePasswordRevokesOtherSessionsIntegration(t *testing.T) {
 		t.Fatal("expected current session to remain active after password change")
 	}
 
-	otherSession, err := h.sessions.ByID(context.Background(), otherTokens.SessionID)
+	otherSession, err := h.sessionsByID(context.Background(), otherTokens.SessionID)
 	if err != nil {
 		t.Fatalf("load other session: %v", err)
 	}
@@ -2135,7 +2122,7 @@ func TestControllerUpdateProfileIntegration(t *testing.T) {
 		t.Fatalf("response email_verified_at = %#v, want nil after email change", got)
 	}
 
-	reloadedUser, err := h.users.ByIDFresh(context.Background(), user.ID)
+	reloadedUser, err := h.usersByIDFresh(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload user: %v", err)
 	}
@@ -2270,7 +2257,7 @@ func TestControllerRegisterCreatesSessionAndReturnsUserIntegration(t *testing.T)
 		t.Fatalf("register username = %#v, want %q", got, "alice@example.com")
 	}
 
-	user, err := h.users.ByEmail("alice@example.com")
+	user, err := h.usersByEmail(context.Background(), "alice@example.com")
 	if err != nil {
 		t.Fatalf("reload registered user: %v", err)
 	}
@@ -2310,7 +2297,7 @@ func TestControllerRegisterRequiresEmailVerificationIntegration(t *testing.T) {
 		t.Fatalf("expected verification_token in local register response, got %#v", body)
 	}
 
-	user, err := h.users.ByEmail("alice@example.com")
+	user, err := h.usersByEmail(context.Background(), "alice@example.com")
 	if err != nil {
 		t.Fatalf("reload registered user: %v", err)
 	}
@@ -2460,7 +2447,7 @@ func TestRequireAuthRejectsRevokedSessionIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authenticate: %v", err)
 	}
-	if err := h.sessions.Revoke(context.Background(), tokens.SessionID, time.Now().UTC()); err != nil {
+	if err := h.sessionsRevoke(context.Background(), tokens.SessionID, time.Now().UTC()); err != nil {
 		t.Fatalf("revoke session: %v", err)
 	}
 
@@ -2543,11 +2530,11 @@ func TestRequireAuthSkipsLastSeenWriteWhenFreshIntegration(t *testing.T) {
 		t.Fatalf("authenticate: %v", err)
 	}
 
-	originalSession, err := h.sessions.ByIDFresh(context.Background(), tokens.SessionID)
+	originalSession, err := h.sessionsByIDFresh(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load original session: %v", err)
 	}
-	originalUser, err := h.users.ByIDFresh(context.Background(), user.ID)
+	originalUser, err := h.usersByIDFresh(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("load original user: %v", err)
 	}
@@ -2573,11 +2560,11 @@ func TestRequireAuthSkipsLastSeenWriteWhenFreshIntegration(t *testing.T) {
 		t.Fatalf("fresh access auth status = %d, want %d\nbody:\n%s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 
-	reloadedSession, err := h.sessions.ByIDFresh(context.Background(), tokens.SessionID)
+	reloadedSession, err := h.sessionsByIDFresh(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("reload session: %v", err)
 	}
-	reloadedUser, err := h.users.ByIDFresh(context.Background(), user.ID)
+	reloadedUser, err := h.usersByIDFresh(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload user: %v", err)
 	}
@@ -2607,7 +2594,7 @@ func TestRequireAuthUsesCachedSessionForFreshAccessIntegration(t *testing.T) {
 	}
 
 	// Prime both repo caches before mutating the backing rows.
-	cachedSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	cachedSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("prime session cache: %v", err)
 	}
@@ -2617,12 +2604,7 @@ func TestRequireAuthUsesCachedSessionForFreshAccessIntegration(t *testing.T) {
 		t.Fatalf("default db: %v", err)
 	}
 	expiredAt := time.Now().UTC().Add(-time.Hour)
-	if err := db.Exec(
-		"UPDATE auth_sessions SET revoked_at = ?, expires_at = ? WHERE id = ?",
-		expiredAt,
-		expiredAt,
-		tokens.SessionID,
-	).Error; err != nil {
+	if _, err := db.Query[AuthSession]().WhereID(tokens.SessionID).Update(context.Background(), orm.Changes(AuthSession{}.Columns().RevokedAt.Set(expiredAt), AuthSession{}.Columns().ExpiresAt.Set(expiredAt))); err != nil {
 		t.Fatalf("expire session row: %v", err)
 	}
 
@@ -2651,7 +2633,7 @@ func TestRequireAuthUsesCachedSessionForFreshAccessIntegration(t *testing.T) {
 		t.Fatalf("cached access auth status = %d, want %d\nbody:\n%s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 
-	reloadedSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	reloadedSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("reload cached session: %v", err)
 	}
@@ -2678,21 +2660,21 @@ func TestRequireAuthPersistsLastSeenWhenStaleIntegration(t *testing.T) {
 	}
 
 	staleSeenAt := time.Now().UTC().Add(-(lastSeenWriteInterval + time.Minute))
-	session, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	session, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load session: %v", err)
 	}
 	session.LastSeenAt = &staleSeenAt
-	if err := h.sessions.Save(context.Background(), session); err != nil {
+	if err := h.sessionsSave(context.Background(), session); err != nil {
 		t.Fatalf("persist stale session: %v", err)
 	}
 
-	reloadedUser, err := h.users.ByID(context.Background(), user.ID)
+	reloadedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("load user: %v", err)
 	}
 	reloadedUser.LastSeenAt = &staleSeenAt
-	if err := h.users.Save(context.Background(), reloadedUser); err != nil {
+	if err := h.usersSave(context.Background(), reloadedUser); err != nil {
 		t.Fatalf("persist stale user: %v", err)
 	}
 
@@ -2715,11 +2697,11 @@ func TestRequireAuthPersistsLastSeenWhenStaleIntegration(t *testing.T) {
 		t.Fatalf("stale access auth status = %d, want %d\nbody:\n%s", rec.Code, http.StatusOK, rec.Body.String())
 	}
 
-	updatedSession, err := h.sessions.ByIDFresh(context.Background(), tokens.SessionID)
+	updatedSession, err := h.sessionsByIDFresh(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("reload updated session: %v", err)
 	}
-	updatedUser, err := h.users.ByIDFresh(context.Background(), user.ID)
+	updatedUser, err := h.usersByIDFresh(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload updated user: %v", err)
 	}
@@ -2816,7 +2798,7 @@ func TestLogoutAllRevokesEverySessionForUserIntegration(t *testing.T) {
 		t.Fatalf("logout all: %v", err)
 	}
 
-	firstSession, err := h.sessions.ByID(context.Background(), firstTokens.SessionID)
+	firstSession, err := h.sessionsByID(context.Background(), firstTokens.SessionID)
 	if err != nil {
 		t.Fatalf("load first session: %v", err)
 	}
@@ -2824,7 +2806,7 @@ func TestLogoutAllRevokesEverySessionForUserIntegration(t *testing.T) {
 		t.Fatal("expected first session to be revoked by logout all")
 	}
 
-	secondSession, err := h.sessions.ByID(context.Background(), secondTokens.SessionID)
+	secondSession, err := h.sessionsByID(context.Background(), secondTokens.SessionID)
 	if err != nil {
 		t.Fatalf("load second session: %v", err)
 	}
@@ -2846,12 +2828,12 @@ func TestRequireAuthRejectsInactiveUserWithValidSessionIntegration(t *testing.T)
 	if err != nil {
 		t.Fatalf("authenticate: %v", err)
 	}
-	if _, err := h.users.Active(context.Background(), user.ID); err != nil {
+	if _, err := h.usersActive(context.Background(), user.ID); err != nil {
 		t.Fatalf("prime user security cache: %v", err)
 	}
 
 	user.Active = false
-	if err := h.users.Save(context.Background(), user); err != nil {
+	if err := h.usersSave(context.Background(), user); err != nil {
 		t.Fatalf("deactivate user: %v", err)
 	}
 
@@ -2895,7 +2877,7 @@ func TestRefreshRejectsReplayedRefreshTokenIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authenticate: %v", err)
 	}
-	originalSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	originalSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load original session: %v", err)
 	}
@@ -2914,7 +2896,7 @@ func TestRefreshRejectsReplayedRefreshTokenIntegration(t *testing.T) {
 	if firstRefreshRec.Code != http.StatusOK {
 		t.Fatalf("first refresh status = %d, want %d\nbody:\n%s", firstRefreshRec.Code, http.StatusOK, firstRefreshRec.Body.String())
 	}
-	rotatedSession, err := h.sessions.ByIDFresh(context.Background(), tokens.SessionID)
+	rotatedSession, err := h.sessionsByIDFresh(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load rotated session: %v", err)
 	}
@@ -2991,7 +2973,7 @@ func TestRequireAuthUsesCachedUserForAccessCookieIntegration(t *testing.T) {
 		t.Fatalf("authenticate: %v", err)
 	}
 
-	cachedUser, err := h.users.ByID(context.Background(), user.ID)
+	cachedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("prime cached user: %v", err)
 	}
@@ -3000,9 +2982,7 @@ func TestRequireAuthUsesCachedUserForAccessCookieIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("default db: %v", err)
 	}
-	if err := db.Model(&User{}).
-		Where("id = ?", user.ID).
-		Update("display_name", "Changed In DB").Error; err != nil {
+	if _, err := db.Query[User]().Where("id = ?",user.ID).Update(context.Background(), orm.Changes(User{}.Columns().DisplayName.Set("Changed In DB"))); err != nil {
 		t.Fatalf("update user directly: %v", err)
 	}
 
@@ -3057,7 +3037,7 @@ func TestRequireAuthRefreshFallbackUsesCachedUserIntegration(t *testing.T) {
 		t.Fatalf("authenticate: %v", err)
 	}
 
-	cachedUser, err := h.users.ByID(context.Background(), user.ID)
+	cachedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("prime cached user: %v", err)
 	}
@@ -3066,9 +3046,7 @@ func TestRequireAuthRefreshFallbackUsesCachedUserIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("default db: %v", err)
 	}
-	if err := db.Model(&User{}).
-		Where("id = ?", user.ID).
-		Update("display_name", "Changed In DB").Error; err != nil {
+	if _, err := db.Query[User]().Where("id = ?",user.ID).Update(context.Background(), orm.Changes(User{}.Columns().DisplayName.Set("Changed In DB"))); err != nil {
 		t.Fatalf("update user directly: %v", err)
 	}
 
@@ -3124,7 +3102,7 @@ func TestRequireAuthRefreshesExpiredAccessTokenIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("authenticate: %v", err)
 	}
-	originalSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	originalSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load session: %v", err)
 	}
@@ -3159,7 +3137,7 @@ func TestRequireAuthRefreshesExpiredAccessTokenIntegration(t *testing.T) {
 		t.Fatal("expected middleware refresh to preserve refresh cookie when reissued")
 	}
 
-	updatedSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	updatedSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load updated session: %v", err)
 	}
@@ -3173,7 +3151,7 @@ func TestRequireAuthRefreshesExpiredAccessTokenIntegration(t *testing.T) {
 		t.Fatal("expected session last_seen_at to be updated")
 	}
 
-	reloadedUser, err := h.users.ByID(context.Background(), updatedSession.UserID)
+	reloadedUser, err := h.usersByID(context.Background(), updatedSession.UserID)
 	if err != nil {
 		t.Fatalf("reload user after refresh: %v", err)
 	}
@@ -3215,7 +3193,7 @@ func TestRequireAuthAllowsProtectedRequestsAfterConcurrentRefreshRotationIntegra
 	if refreshRec.Code != http.StatusOK {
 		t.Fatalf("refresh status = %d, want %d\nbody:\n%s", refreshRec.Code, http.StatusOK, refreshRec.Body.String())
 	}
-	rotatedSession, err := h.sessions.ByIDFresh(context.Background(), tokens.SessionID)
+	rotatedSession, err := h.sessionsByIDFresh(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load rotated session: %v", err)
 	}
@@ -3261,7 +3239,7 @@ func TestRequireAuthAllowsProtectedRequestsAfterConcurrentRefreshRotationIntegra
 			t.Fatalf("protected request %d status = %d, want %d\nbody:\n%s", i, rec.code, http.StatusOK, rec.body)
 		}
 	}
-	recoveredSession, err := h.sessions.ByIDFresh(context.Background(), tokens.SessionID)
+	recoveredSession, err := h.sessionsByIDFresh(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load recovered session: %v", err)
 	}
@@ -3443,7 +3421,7 @@ func TestRequireAuthStaleRefreshRecoveryDoesNotOverwriteRotatedRefreshCookieInte
 	if refreshRec.Code != http.StatusOK {
 		t.Fatalf("refresh status = %d, want %d\nbody:\n%s", refreshRec.Code, http.StatusOK, refreshRec.Body.String())
 	}
-	rotatedSession, err := h.sessions.ByIDFresh(context.Background(), tokens.SessionID)
+	rotatedSession, err := h.sessionsByIDFresh(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load rotated session: %v", err)
 	}
@@ -3476,7 +3454,7 @@ func TestRequireAuthStaleRefreshRecoveryDoesNotOverwriteRotatedRefreshCookieInte
 	if staleRefresh := h.cookie(staleRec, RefreshCookieName); staleRefresh != nil {
 		t.Fatalf("stale protected request set refresh cookie = %+v, want none", staleRefresh)
 	}
-	recoveredSession, err := h.sessions.ByIDFresh(context.Background(), tokens.SessionID)
+	recoveredSession, err := h.sessionsByIDFresh(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load recovered session: %v", err)
 	}
@@ -3558,7 +3536,7 @@ func TestCleanupExpiredSessionsRemovesExpiredRowsIntegration(t *testing.T) {
 		RefreshTokenHash: "expired-hash",
 		ExpiresAt:        time.Now().UTC().Add(-time.Hour),
 	}
-	if err := h.sessions.Save(context.Background(), expiredSession); err != nil {
+	if err := h.sessionsSave(context.Background(), expiredSession); err != nil {
 		t.Fatalf("save expired session: %v", err)
 	}
 
@@ -3568,13 +3546,13 @@ func TestCleanupExpiredSessionsRemovesExpiredRowsIntegration(t *testing.T) {
 		RefreshTokenHash: "active-hash",
 		ExpiresAt:        time.Now().UTC().Add(time.Hour),
 	}
-	if err := h.sessions.Save(context.Background(), activeSession); err != nil {
+	if err := h.sessionsSave(context.Background(), activeSession); err != nil {
 		t.Fatalf("save active session: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), expiredSession.ID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), expiredSession.ID); err != nil {
 		t.Fatalf("prime expired session cache: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), activeSession.ID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), activeSession.ID); err != nil {
 		t.Fatalf("prime active session cache: %v", err)
 	}
 
@@ -3586,15 +3564,15 @@ func TestCleanupExpiredSessionsRemovesExpiredRowsIntegration(t *testing.T) {
 		t.Fatalf("cleanup removed = %d, want %d", removed, 1)
 	}
 
-	if _, err := h.sessions.ByID(context.Background(), expiredSession.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
-		t.Fatalf("expired session lookup error = %v, want %v", err, gorm.ErrRecordNotFound)
+	if _, err := h.sessionsByID(context.Background(), expiredSession.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("expired session lookup error = %v, want %v", err, sql.ErrNoRows)
 	}
-	if _, err := h.sessions.ByID(context.Background(), activeSession.ID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), activeSession.ID); err != nil {
 		t.Fatalf("active session should remain, got %v", err)
 	}
 }
 
-func TestUserRepoByIDCachesAndPreservesPasswordHashIntegration(t *testing.T) {
+func TestUserPersistenceByIDCachesAndPreservesPasswordHashIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	user := h.createUser(t, authIntegrationUserInput{
 		Username: "alice",
@@ -3603,7 +3581,7 @@ func TestUserRepoByIDCachesAndPreservesPasswordHashIntegration(t *testing.T) {
 		Active:   true,
 	})
 
-	cachedUser, err := h.users.ByID(context.Background(), user.ID)
+	cachedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("prime cached user: %v", err)
 	}
@@ -3612,16 +3590,11 @@ func TestUserRepoByIDCachesAndPreservesPasswordHashIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("default db: %v", err)
 	}
-	if err := db.Model(&User{}).
-		Where("id = ?", user.ID).
-		Updates(map[string]any{
-			"display_name":  "Changed In DB",
-			"password_hash": "db-only-hash",
-		}).Error; err != nil {
+	if _, err := db.Query[User]().Where("id = ?",user.ID).Update(context.Background(), orm.Changes(User{}.Columns().DisplayName.Set("Changed In DB"), User{}.Columns().PasswordHash.Set("db-only-hash"))); err != nil {
 		t.Fatalf("update user directly: %v", err)
 	}
 
-	reloadedCached, err := h.users.ByID(context.Background(), user.ID)
+	reloadedCached, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("load cached user: %v", err)
 	}
@@ -3632,7 +3605,7 @@ func TestUserRepoByIDCachesAndPreservesPasswordHashIntegration(t *testing.T) {
 		t.Fatalf("cached user password_hash = %q, want original cached value", reloadedCached.PasswordHash)
 	}
 
-	reloadedFresh, err := h.users.ByIDFresh(context.Background(), user.ID)
+	reloadedFresh, err := h.usersByIDFresh(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("load fresh user: %v", err)
 	}
@@ -3644,7 +3617,7 @@ func TestUserRepoByIDCachesAndPreservesPasswordHashIntegration(t *testing.T) {
 	}
 }
 
-func TestUserRepoByIDProfileCachesDisplayPayloadWithoutSecurityFactsIntegration(t *testing.T) {
+func TestUserPersistenceByIDProfileCachesDisplayPayloadWithoutSecurityFactsIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	user := h.createUser(t, authIntegrationUserInput{
 		Username: "alice",
@@ -3653,7 +3626,7 @@ func TestUserRepoByIDProfileCachesDisplayPayloadWithoutSecurityFactsIntegration(
 		Active:   true,
 	})
 
-	cachedProfile, err := h.users.ByIDProfile(context.Background(), user.ID)
+	cachedProfile, err := h.usersByIDProfile(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("prime cached profile user: %v", err)
 	}
@@ -3669,19 +3642,11 @@ func TestUserRepoByIDProfileCachesDisplayPayloadWithoutSecurityFactsIntegration(
 		t.Fatalf("default db: %v", err)
 	}
 	lockUntil := time.Now().UTC().Add(time.Hour).Truncate(time.Second)
-	if err := db.Model(&User{}).
-		Where("id = ?", user.ID).
-		Updates(map[string]any{
-			"display_name":          "Changed In DB",
-			"password_hash":         "db-only-hash",
-			"active":                false,
-			"failed_login_attempts": 3,
-			"locked_until":          lockUntil,
-		}).Error; err != nil {
+	if _, err := db.Query[User]().Where("id = ?",user.ID).Update(context.Background(), orm.Changes(User{}.Columns().DisplayName.Set("Changed In DB"), User{}.Columns().PasswordHash.Set("db-only-hash"), User{}.Columns().Active.Set(false), User{}.Columns().FailedLoginAttempts.Set(3), User{}.Columns().LockedUntil.Set(lockUntil.UTC()))); err != nil {
 		t.Fatalf("update user directly: %v", err)
 	}
 
-	reloadedCached, err := h.users.ByIDProfile(context.Background(), user.ID)
+	reloadedCached, err := h.usersByIDProfile(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("load cached profile user: %v", err)
 	}
@@ -3701,7 +3666,7 @@ func TestUserRepoByIDProfileCachesDisplayPayloadWithoutSecurityFactsIntegration(
 		t.Fatalf("cached profile failed_login_attempts = %d, want 0", reloadedCached.FailedLoginAttempts)
 	}
 
-	reloadedFresh, err := h.users.ByIDFresh(context.Background(), user.ID)
+	reloadedFresh, err := h.usersByIDFresh(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("load fresh user: %v", err)
 	}
@@ -3722,7 +3687,7 @@ func TestUserRepoByIDProfileCachesDisplayPayloadWithoutSecurityFactsIntegration(
 	}
 }
 
-func TestUserRepoActiveCachesSecurityStateAndSaveRefreshesItIntegration(t *testing.T) {
+func TestUserPersistenceActiveCachesSecurityStateAndSaveRefreshesItIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	user := h.createUser(t, authIntegrationUserInput{
 		Username: "alice",
@@ -3731,11 +3696,11 @@ func TestUserRepoActiveCachesSecurityStateAndSaveRefreshesItIntegration(t *testi
 		Active:   true,
 	})
 
-	if err := h.users.cache.Delete(context.Background(), cacheUserSecurityKey(user.ID)); err != nil {
+	if err := h.cache.Delete(context.Background(), cacheUserSecurityKey(user.ID)); err != nil {
 		t.Fatalf("clear security cache: %v", err)
 	}
 
-	active, err := h.users.Active(context.Background(), user.ID)
+	active, err := h.usersActive(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("prime active cache: %v", err)
 	}
@@ -3747,26 +3712,22 @@ func TestUserRepoActiveCachesSecurityStateAndSaveRefreshesItIntegration(t *testi
 	if err != nil {
 		t.Fatalf("default db: %v", err)
 	}
-	if err := db.Model(&User{}).
-		Where("id = ?", user.ID).
-		Update("active", false).Error; err != nil {
+	if _, err := db.Query[User]().Where("id = ?",user.ID).Update(context.Background(), orm.Changes(User{}.Columns().Active.Set(false))); err != nil {
 		t.Fatalf("update user active directly after cold load: %v", err)
 	}
 
-	cachedAfterColdLoad, err := h.users.Active(context.Background(), user.ID)
+	cachedAfterColdLoad, err := h.usersActive(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload cached active after cold load: %v", err)
 	}
 	if !cachedAfterColdLoad {
 		t.Fatalf("cached active after cold load = %v, want cached true", cachedAfterColdLoad)
 	}
-	if err := db.Model(&User{}).
-		Where("id = ?", user.ID).
-		Update("active", false).Error; err != nil {
+	if _, err := db.Query[User]().Where("id = ?",user.ID).Update(context.Background(), orm.Changes(User{}.Columns().Active.Set(false))); err != nil {
 		t.Fatalf("update user active directly: %v", err)
 	}
 
-	cachedActive, err := h.users.Active(context.Background(), user.ID)
+	cachedActive, err := h.usersActive(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload cached active: %v", err)
 	}
@@ -3775,11 +3736,11 @@ func TestUserRepoActiveCachesSecurityStateAndSaveRefreshesItIntegration(t *testi
 	}
 
 	user.Active = false
-	if err := h.users.Save(context.Background(), user); err != nil {
+	if err := h.usersSave(context.Background(), user); err != nil {
 		t.Fatalf("save user inactive: %v", err)
 	}
 
-	reloadedActive, err := h.users.Active(context.Background(), user.ID)
+	reloadedActive, err := h.usersActive(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload active after save: %v", err)
 	}
@@ -3787,7 +3748,7 @@ func TestUserRepoActiveCachesSecurityStateAndSaveRefreshesItIntegration(t *testi
 		t.Fatalf("active after save = %v, want false", reloadedActive)
 	}
 
-	freshActive, err := h.users.ActiveFresh(context.Background(), user.ID)
+	freshActive, err := h.usersActiveFresh(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload fresh active: %v", err)
 	}
@@ -3796,7 +3757,7 @@ func TestUserRepoActiveCachesSecurityStateAndSaveRefreshesItIntegration(t *testi
 	}
 }
 
-func TestUserRepoSaveRefreshesCachedUserIntegration(t *testing.T) {
+func TestUserPersistenceSaveRefreshesCachedUserIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	user := h.createUser(t, authIntegrationUserInput{
 		Username: "alice",
@@ -3805,29 +3766,29 @@ func TestUserRepoSaveRefreshesCachedUserIntegration(t *testing.T) {
 		Active:   true,
 	})
 
-	cachedUser, err := h.users.ByID(context.Background(), user.ID)
+	cachedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("prime cached user: %v", err)
 	}
-	cachedUser.DisplayName = "Saved Through Repo"
+	cachedUser.DisplayName = "Saved Through Service"
 	cachedUser.PasswordHash = "saved-through-repo"
-	if err := h.users.Save(context.Background(), cachedUser); err != nil {
+	if err := h.usersSave(context.Background(), cachedUser); err != nil {
 		t.Fatalf("save user: %v", err)
 	}
 
-	reloadedUser, err := h.users.ByID(context.Background(), user.ID)
+	reloadedUser, err := h.usersByID(context.Background(), user.ID)
 	if err != nil {
 		t.Fatalf("reload user: %v", err)
 	}
-	if reloadedUser.DisplayName != "Saved Through Repo" {
-		t.Fatalf("reloaded user display_name = %q, want %q", reloadedUser.DisplayName, "Saved Through Repo")
+	if reloadedUser.DisplayName != "Saved Through Service" {
+		t.Fatalf("reloaded user display_name = %q, want %q", reloadedUser.DisplayName, "Saved Through Service")
 	}
 	if reloadedUser.PasswordHash != "saved-through-repo" {
 		t.Fatalf("reloaded user password_hash = %q, want %q", reloadedUser.PasswordHash, "saved-through-repo")
 	}
 }
 
-func TestAuthSessionRepoByIDCachesAndPreservesRefreshTokenHashIntegration(t *testing.T) {
+func TestSessionPersistenceByIDCachesAndPreservesRefreshTokenHashIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	user := h.createUser(t, authIntegrationUserInput{
 		Username: "alice",
@@ -3841,7 +3802,7 @@ func TestAuthSessionRepoByIDCachesAndPreservesRefreshTokenHashIntegration(t *tes
 		t.Fatalf("authenticate: %v", err)
 	}
 
-	cachedSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	cachedSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("prime cached session: %v", err)
 	}
@@ -3851,17 +3812,11 @@ func TestAuthSessionRepoByIDCachesAndPreservesRefreshTokenHashIntegration(t *tes
 	if err != nil {
 		t.Fatalf("default db: %v", err)
 	}
-	if err := db.Model(&AuthSession{}).
-		Where("id = ?", tokens.SessionID).
-		Updates(map[string]any{
-			"refresh_token_hash": "db-only-refresh-hash",
-			"refresh_rotated_at": rotatedAt,
-			"user_agent":         "db-only-agent",
-		}).Error; err != nil {
+	if _, err := db.Query[AuthSession]().Where("id = ?",tokens.SessionID).Update(context.Background(), orm.Changes(AuthSession{}.Columns().RefreshTokenHash.Set("db-only-refresh-hash"), AuthSession{}.Columns().RefreshRotatedAt.Set(rotatedAt.UTC()), AuthSession{}.Columns().UserAgent.Set("db-only-agent"))); err != nil {
 		t.Fatalf("update session directly: %v", err)
 	}
 
-	reloadedCached, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	reloadedCached, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load cached session: %v", err)
 	}
@@ -3875,7 +3830,7 @@ func TestAuthSessionRepoByIDCachesAndPreservesRefreshTokenHashIntegration(t *tes
 		t.Fatalf("cached session refresh_rotated_at = %v, want cached value %v", reloadedCached.RefreshRotatedAt, cachedSession.RefreshRotatedAt)
 	}
 
-	reloadedFresh, err := h.sessions.ByIDFresh(context.Background(), tokens.SessionID)
+	reloadedFresh, err := h.sessionsByIDFresh(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("load fresh session: %v", err)
 	}
@@ -3890,7 +3845,7 @@ func TestAuthSessionRepoByIDCachesAndPreservesRefreshTokenHashIntegration(t *tes
 	}
 }
 
-func TestAuthSessionRepoSaveRefreshesCachedSessionIntegration(t *testing.T) {
+func TestSessionPersistenceSaveRefreshesCachedSessionIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	user := h.createUser(t, authIntegrationUserInput{
 		Username: "alice",
@@ -3904,7 +3859,7 @@ func TestAuthSessionRepoSaveRefreshesCachedSessionIntegration(t *testing.T) {
 		t.Fatalf("authenticate: %v", err)
 	}
 
-	cachedSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	cachedSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("prime cached session: %v", err)
 	}
@@ -3912,11 +3867,11 @@ func TestAuthSessionRepoSaveRefreshesCachedSessionIntegration(t *testing.T) {
 	cachedSession.RefreshTokenHash = "saved-refresh-hash"
 	rotatedAt := time.Now().UTC().Add(2 * time.Minute).Truncate(time.Second)
 	cachedSession.RefreshRotatedAt = &rotatedAt
-	if err := h.sessions.Save(context.Background(), cachedSession); err != nil {
+	if err := h.sessionsSave(context.Background(), cachedSession); err != nil {
 		t.Fatalf("save session: %v", err)
 	}
 
-	reloadedSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	reloadedSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("reload session: %v", err)
 	}
@@ -3931,7 +3886,7 @@ func TestAuthSessionRepoSaveRefreshesCachedSessionIntegration(t *testing.T) {
 	}
 }
 
-func TestAuthSessionRepoRevokeInvalidatesCachedSessionIntegration(t *testing.T) {
+func TestSessionPersistenceRevokeInvalidatesCachedSessionIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	user := h.createUser(t, authIntegrationUserInput{
 		Username: "alice",
@@ -3945,7 +3900,7 @@ func TestAuthSessionRepoRevokeInvalidatesCachedSessionIntegration(t *testing.T) 
 		t.Fatalf("authenticate: %v", err)
 	}
 
-	cachedSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	cachedSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("prime cached session: %v", err)
 	}
@@ -3954,11 +3909,11 @@ func TestAuthSessionRepoRevokeInvalidatesCachedSessionIntegration(t *testing.T) 
 	}
 
 	revokedAt := time.Now().UTC()
-	if err := h.sessions.Revoke(context.Background(), tokens.SessionID, revokedAt); err != nil {
+	if err := h.sessionsRevoke(context.Background(), tokens.SessionID, revokedAt); err != nil {
 		t.Fatalf("revoke session: %v", err)
 	}
 
-	reloadedSession, err := h.sessions.ByID(context.Background(), tokens.SessionID)
+	reloadedSession, err := h.sessionsByID(context.Background(), tokens.SessionID)
 	if err != nil {
 		t.Fatalf("reload session after revoke: %v", err)
 	}
@@ -3967,7 +3922,7 @@ func TestAuthSessionRepoRevokeInvalidatesCachedSessionIntegration(t *testing.T) 
 	}
 }
 
-func TestAuthSessionRepoRevokeAllForUserInvalidatesCachedSessionsIntegration(t *testing.T) {
+func TestSessionPersistenceRevokeAllForUserInvalidatesCachedSessionsIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	user := h.createUser(t, authIntegrationUserInput{
 		Username: "alice",
@@ -3984,26 +3939,26 @@ func TestAuthSessionRepoRevokeAllForUserInvalidatesCachedSessionsIntegration(t *
 	if err != nil {
 		t.Fatalf("authenticate second session: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), firstTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), firstTokens.SessionID); err != nil {
 		t.Fatalf("prime first session cache: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), secondTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), secondTokens.SessionID); err != nil {
 		t.Fatalf("prime second session cache: %v", err)
 	}
 
 	revokedAt := time.Now().UTC()
-	if err := h.sessions.RevokeAllForUser(context.Background(), user.ID, revokedAt); err != nil {
+	if err := h.sessionsRevokeAllForUser(context.Background(), user.ID, revokedAt); err != nil {
 		t.Fatalf("revoke all sessions: %v", err)
 	}
 
-	reloadedFirst, err := h.sessions.ByID(context.Background(), firstTokens.SessionID)
+	reloadedFirst, err := h.sessionsByID(context.Background(), firstTokens.SessionID)
 	if err != nil {
 		t.Fatalf("reload first session after revoke all: %v", err)
 	}
 	if reloadedFirst.RevokedAt == nil {
 		t.Fatal("expected first session revoked_at after cache invalidation")
 	}
-	reloadedSecond, err := h.sessions.ByID(context.Background(), secondTokens.SessionID)
+	reloadedSecond, err := h.sessionsByID(context.Background(), secondTokens.SessionID)
 	if err != nil {
 		t.Fatalf("reload second session after revoke all: %v", err)
 	}
@@ -4012,7 +3967,7 @@ func TestAuthSessionRepoRevokeAllForUserInvalidatesCachedSessionsIntegration(t *
 	}
 }
 
-func TestAuthSessionRepoRevokeAllForUserExceptInvalidatesRevokedCachedSessionsIntegration(t *testing.T) {
+func TestSessionPersistenceRevokeAllForUserExceptInvalidatesRevokedCachedSessionsIntegration(t *testing.T) {
 	h := newAuthIntegrationHarness(t)
 	user := h.createUser(t, authIntegrationUserInput{
 		Username: "alice",
@@ -4029,26 +3984,26 @@ func TestAuthSessionRepoRevokeAllForUserExceptInvalidatesRevokedCachedSessionsIn
 	if err != nil {
 		t.Fatalf("authenticate revoke session: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), keepTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), keepTokens.SessionID); err != nil {
 		t.Fatalf("prime keep session cache: %v", err)
 	}
-	if _, err := h.sessions.ByID(context.Background(), revokeTokens.SessionID); err != nil {
+	if _, err := h.sessionsByID(context.Background(), revokeTokens.SessionID); err != nil {
 		t.Fatalf("prime revoke session cache: %v", err)
 	}
 
 	revokedAt := time.Now().UTC()
-	if err := h.sessions.RevokeAllForUserExcept(context.Background(), user.ID, keepTokens.SessionID, revokedAt); err != nil {
+	if err := h.sessionsRevokeAllForUserExcept(context.Background(), user.ID, keepTokens.SessionID, revokedAt); err != nil {
 		t.Fatalf("revoke all sessions except keep: %v", err)
 	}
 
-	keptSession, err := h.sessions.ByID(context.Background(), keepTokens.SessionID)
+	keptSession, err := h.sessionsByID(context.Background(), keepTokens.SessionID)
 	if err != nil {
 		t.Fatalf("reload kept session: %v", err)
 	}
 	if keptSession.RevokedAt != nil {
 		t.Fatalf("kept session revoked_at = %v, want nil", keptSession.RevokedAt)
 	}
-	revokedSession, err := h.sessions.ByID(context.Background(), revokeTokens.SessionID)
+	revokedSession, err := h.sessionsByID(context.Background(), revokeTokens.SessionID)
 	if err != nil {
 		t.Fatalf("reload revoked session: %v", err)
 	}
@@ -4058,19 +4013,13 @@ func TestAuthSessionRepoRevokeAllForUserExceptInvalidatesRevokedCachedSessionsIn
 }
 
 type authIntegrationHarness struct {
+	*Service
 	conns         *database.Connections
 	{{- if .Components.Metrics }}
 	metrics       *metrics.Manager
 	{{- end }}
-	users         *UserRepo
-	sessions      *AuthSessionRepo
 	{{- if .Components.OAuth }}
-	identities    *AuthIdentityRepo
-	oauthStates   *OAuthStateRepo
 	{{- end }}
-	verifications *EmailVerificationRepo
-	resets        *PasswordResetRepo
-	attempts      *LoginAttemptRepo
 	delivery      Delivery
 	service       *Service
 	controller    *Controller
@@ -4111,31 +4060,31 @@ func newAuthIntegrationHarness(t *testing.T) authIntegrationHarness {
 		t.Fatalf("run migrations: %v", err)
 	}
 
-	db, err := conns.Default()
+	db, _, err := conns.DefaultSQL()
 	if err != nil {
 		t.Fatalf("default db: %v", err)
 	}
-	if err := db.Exec("DELETE FROM auth_sessions").Error; err != nil {
+	if _, err := db.Exec("DELETE FROM auth_sessions"); err != nil {
 		t.Fatalf("clear auth_sessions: %v", err)
 	}
 	{{- if .Components.OAuth }}
-	if err := db.Exec("DELETE FROM auth_oauth_states").Error; err != nil {
+	if _, err := db.Exec("DELETE FROM auth_oauth_states"); err != nil {
 		t.Fatalf("clear auth_oauth_states: %v", err)
 	}
-	if err := db.Exec("DELETE FROM auth_identities").Error; err != nil {
+	if _, err := db.Exec("DELETE FROM auth_identities"); err != nil {
 		t.Fatalf("clear auth_identities: %v", err)
 	}
 	{{- end }}
-	if err := db.Exec("DELETE FROM auth_email_verifications").Error; err != nil {
+	if _, err := db.Exec("DELETE FROM auth_email_verifications"); err != nil {
 		t.Fatalf("clear auth_email_verifications: %v", err)
 	}
-	if err := db.Exec("DELETE FROM auth_password_resets").Error; err != nil {
+	if _, err := db.Exec("DELETE FROM auth_password_resets"); err != nil {
 		t.Fatalf("clear auth_password_resets: %v", err)
 	}
-	if err := db.Exec("DELETE FROM auth_login_attempts").Error; err != nil {
+	if _, err := db.Exec("DELETE FROM auth_login_attempts"); err != nil {
 		t.Fatalf("clear auth_login_attempts: %v", err)
 	}
-	if err := db.Exec("DELETE FROM users").Error; err != nil {
+	if _, err := db.Exec("DELETE FROM users"); err != nil {
 		t.Fatalf("clear users: %v", err)
 	}
 
@@ -4147,27 +4096,16 @@ func newAuthIntegrationHarness(t *testing.T) authIntegrationHarness {
 	{{- if .Components.Metrics }}
 	metricsManager := metrics.NewManager()
 	{{- end }}
-	users := NewUserRepo(conns, sessionCache)
-	sessions := NewAuthSessionRepo(conns, sessionCache)
 	{{- if .Components.OAuth }}
-	identities := NewAuthIdentityRepo(conns)
-	oauthStates := NewOAuthStateRepo(conns)
 	{{- end }}
-	verifications := NewEmailVerificationRepo(conns)
-	resets := NewPasswordResetRepo(conns)
-	attempts := NewLoginAttemptRepo(conns)
 	delivery := NewLogDelivery(logger.NewSilentLogger())
+	ormDB, err := conns.Default()
+	if err != nil { t.Fatal(err) }
 	service := NewService(
-		users,
-		sessions,
+		ormDB, sessionCache,
 		{{- if .Components.OAuth }}
-		identities,
-		oauthStates,
 		NewOAuthProviders(),
 		{{- end }}
-		verifications,
-		resets,
-		attempts,
 		delivery,
 		logger.NewSilentLogger(),
 		{{- if .Components.Metrics }}
@@ -4177,19 +4115,13 @@ func newAuthIntegrationHarness(t *testing.T) authIntegrationHarness {
 	controller := NewController(service)
 
 	return authIntegrationHarness{
+		Service: service,
 		conns:         conns,
 		{{- if .Components.Metrics }}
 		metrics:       metricsManager,
 		{{- end }}
-		users:         users,
-		sessions:      sessions,
 		{{- if .Components.OAuth }}
-		identities:    identities,
-		oauthStates:   oauthStates,
 		{{- end }}
-		verifications: verifications,
-		resets:        resets,
-		attempts:      attempts,
 		delivery:      delivery,
 		service:       service,
 		controller:    controller,
@@ -4224,11 +4156,11 @@ func TestAuthIntegrationSQLiteIsolation(t *testing.T) {
 	provisionAuthIntegrationDatabase(t)
 	conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}nil)
 	t.Cleanup(func() { _ = conns.Close(context.Background()) })
-	db, err := conns.Default()
+	db, _, err := conns.DefaultSQL()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("CREATE TABLE isolation_probe (id INTEGER)").Error; err != nil {
+	if _, err := db.Exec("CREATE TABLE isolation_probe (id INTEGER)"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(configured); !errors.Is(err, os.ErrNotExist) {
@@ -4399,7 +4331,7 @@ func (h authIntegrationHarness) createUser(t *testing.T, input authIntegrationUs
 	if user.DisplayName == "" {
 		user.DisplayName = input.Username
 	}
-	if err := h.users.Create(context.Background(), user); err != nil {
+	if err := h.usersCreate(context.Background(), user); err != nil {
 		t.Fatalf("create user: %v", err)
 	}
 	return user

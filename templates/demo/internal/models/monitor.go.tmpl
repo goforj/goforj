@@ -2,49 +2,54 @@ package models
 
 import (
 	"context"
+	"database/sql"
 	"github.com/goforj/null/v6"
+	"{{.GoModuleName}}/internal/resources/database"
+	"goforj.dev/orm"
 	"goforj.dev/str/v3"
-	"gorm.io/gorm"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-	"{{.GoModuleName}}/internal/resources/database"
 )
 
+// Monitor maps a database row.
+//
+//orm:columns
 type Monitor struct {
-	Id                        int64       `gorm:"column:id;primaryKey;autoIncrement" json:"id"`
-	Name                      string      `gorm:"column:name" json:"name"`
-	MonitorType               string      `gorm:"column:monitor_type" json:"monitor_type"`
-	Target                    string      `gorm:"column:target" json:"target"`
-	TargetURL                 null.String `gorm:"column:target_url" json:"target_url"`
-	TargetRecordType          null.String `gorm:"column:target_record_type" json:"target_record_type"`
-	TargetKeyword             null.String `gorm:"column:target_keyword" json:"target_keyword"`
-	TargetExpected            null.String `gorm:"column:target_expected" json:"target_expected"`
-	TargetContainer           null.String `gorm:"column:target_container" json:"target_container"`
-	TargetDockerHost          null.String `gorm:"column:target_docker_host" json:"target_docker_host"`
-	TargetPushToken           null.String `gorm:"column:target_push_token" json:"target_push_token"`
-	NotificationChannelIDsRaw string      `gorm:"column:notification_channel_ids" json:"-"`
-	IntervalSeconds           int         `gorm:"column:interval_seconds" json:"interval_seconds"`
-	TimeoutMs                 int         `gorm:"column:timeout_ms" json:"timeout_ms"`
-	RetryAttempts             int         `gorm:"column:retry_attempts" json:"retry_attempts"`
-	RetryBackoffMs            int         `gorm:"column:retry_backoff_ms" json:"retry_backoff_ms"`
-	ScheduleJitterMs          int         `gorm:"column:schedule_jitter_ms" json:"schedule_jitter_ms"`
-	DownConfirmAttempts       int         `gorm:"column:down_confirm_attempts" json:"down_confirm_attempts"`
-	RecoveryConfirmAttempts   int         `gorm:"column:recovery_confirm_attempts" json:"recovery_confirm_attempts"`
-	ResendIntervalChecks      int         `gorm:"column:resend_interval_checks" json:"resend_interval_checks"`
-	DNSTLSFailureStreak       int         `gorm:"column:dns_tls_failure_streak" json:"dns_tls_failure_streak"`
-	FailureStreak             int         `gorm:"column:failure_streak" json:"failure_streak"`
-	CircuitOpenUntil          *time.Time  `gorm:"column:circuit_open_until" json:"circuit_open_until"`
-	CircuitReason             null.String `gorm:"column:circuit_reason" json:"circuit_reason"`
-	MaintenanceStartsAt       *time.Time  `gorm:"column:maintenance_starts_at" json:"maintenance_starts_at"`
-	MaintenanceEndsAt         *time.Time  `gorm:"column:maintenance_ends_at" json:"maintenance_ends_at"`
-	Enabled                   bool        `gorm:"column:enabled" json:"enabled"`
-	CreatedAt                 time.Time   `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt                 time.Time   `gorm:"column:updated_at" json:"updated_at"`
+	Id                        int64       `db:"id,pk,auto" json:"id"`
+	Name                      string      `db:"name" json:"name"`
+	MonitorType               string      `db:"monitor_type" json:"monitor_type"`
+	Target                    string      `db:"target" json:"target"`
+	TargetURL                 null.String `db:"target_url" json:"target_url"`
+	TargetRecordType          null.String `db:"target_record_type" json:"target_record_type"`
+	TargetKeyword             null.String `db:"target_keyword" json:"target_keyword"`
+	TargetExpected            null.String `db:"target_expected" json:"target_expected"`
+	TargetContainer           null.String `db:"target_container" json:"target_container"`
+	TargetDockerHost          null.String `db:"target_docker_host" json:"target_docker_host"`
+	TargetPushToken           null.String `db:"target_push_token" json:"target_push_token"`
+	NotificationChannelIDsRaw Text        `db:"notification_channel_ids" json:"-"`
+	IntervalSeconds           int         `db:"interval_seconds" json:"interval_seconds"`
+	TimeoutMs                 int         `db:"timeout_ms" json:"timeout_ms"`
+	RetryAttempts             int         `db:"retry_attempts" json:"retry_attempts"`
+	RetryBackoffMs            int         `db:"retry_backoff_ms" json:"retry_backoff_ms"`
+	ScheduleJitterMs          int         `db:"schedule_jitter_ms" json:"schedule_jitter_ms"`
+	DownConfirmAttempts       int         `db:"down_confirm_attempts" json:"down_confirm_attempts"`
+	RecoveryConfirmAttempts   int         `db:"recovery_confirm_attempts" json:"recovery_confirm_attempts"`
+	ResendIntervalChecks      int         `db:"resend_interval_checks" json:"resend_interval_checks"`
+	DNSTLSFailureStreak       int         `db:"dns_tls_failure_streak" json:"dns_tls_failure_streak"`
+	FailureStreak             int         `db:"failure_streak" json:"failure_streak"`
+	CircuitOpenUntil          *time.Time  `db:"circuit_open_until" json:"circuit_open_until"`
+	CircuitReason             null.String `db:"circuit_reason" json:"circuit_reason"`
+	MaintenanceStartsAt       *time.Time  `db:"maintenance_starts_at" json:"maintenance_starts_at"`
+	MaintenanceEndsAt         *time.Time  `db:"maintenance_ends_at" json:"maintenance_ends_at"`
+	Enabled                   bool        `db:"enabled" json:"enabled"`
+	CreatedAt                 time.Time   `db:"created_at" json:"created_at"`
+	UpdatedAt                 time.Time   `db:"updated_at" json:"updated_at"`
 }
 
+// MaintenanceActiveAt checks whether the timestamp falls in the configured maintenance window.
 func MaintenanceActiveAt(start, end *time.Time, now time.Time) bool {
 	if start == nil || end == nil {
 		return false
@@ -58,6 +63,7 @@ func MaintenanceActiveAt(start, end *time.Time, now time.Time) bool {
 	return !nowUTC.Before(startUTC) && nowUTC.Before(endUTC)
 }
 
+// MaintenanceActiveAt checks whether the timestamp falls in the configured maintenance window.
 func (m Monitor) MaintenanceActiveAt(now time.Time) bool {
 	return MaintenanceActiveAt(m.MaintenanceStartsAt, m.MaintenanceEndsAt, now)
 }
@@ -65,11 +71,6 @@ func (m Monitor) MaintenanceActiveAt(now time.Time) bool {
 // TableName returns the database table name.
 func (*Monitor) TableName() string {
 	return "monitors"
-}
-
-// Relationships returns the relationship paths for eager loading.
-func (*Monitor) Relationships() []string {
-	return []string{}
 }
 
 //
@@ -87,6 +88,7 @@ func NewMonitorRepo(db *database.Connections) *MonitorRepo {
 	return &MonitorRepo{db: db}
 }
 
+// WithContext returns an independent repository using the caller context.
 func (r *MonitorRepo) WithContext(ctx context.Context) *MonitorRepo {
 	if r == nil {
 		return nil
@@ -98,20 +100,23 @@ func (r *MonitorRepo) WithContext(ctx context.Context) *MonitorRepo {
 
 // Builder returns a query builder for Monitor.
 // Treat this as an escape hatch for quick manual querying; prefer repository methods.
-func (r *MonitorRepo) Builder() (*gorm.DB, error) {
-	return r.connection()
-}
+func (r *MonitorRepo) Builder() (orm.DB, error) { return r.db.Default() }
 
 // connection resolves the default database connection for repository actions.
-func (r *MonitorRepo) connection() (*gorm.DB, error) {
+func (r *MonitorRepo) connection() (MonitorQuery, error) {
 	conn, err := r.db.Default()
 	if err != nil {
-		return nil, err
+		return MonitorQuery{}, err
 	}
+	return conn.Query[Monitor](), nil
+}
+
+// context returns the caller context or a background context.
+func (r *MonitorRepo) context() context.Context {
 	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
+		return r.ctx
 	}
-	return conn, nil
+	return context.Background()
 }
 
 // ByID fetches a Monitor by primary key.
@@ -120,19 +125,11 @@ func (r *MonitorRepo) ByID(id any) (*Monitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	var model Monitor
-	if idAsString, ok := id.(string); ok {
-		parsed, parseErr := strconv.ParseInt(strings.TrimSpace(idAsString), 10, 64)
-		if parseErr != nil {
-			return nil, gorm.ErrRecordNotFound
-		}
-		if err := conn.Where("id = ?", parsed).First(&model).Error; err != nil {
-			return nil, err
-		}
-	} else if err := conn.Where("id = ?", id).First(&model).Error; err != nil {
+	row, err := conn.Where("id = ?", id).First(r.context())
+	if err != nil {
 		return nil, err
 	}
-	return &model, nil
+	return &row, nil
 }
 
 // GetWhere fetches matching Monitor rows by a where map.
@@ -141,11 +138,7 @@ func (r *MonitorRepo) GetWhere(where map[string]any) ([]Monitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	var models []Monitor
-	if err := conn.Where(where).Find(&models).Error; err != nil {
-		return nil, err
-	}
-	return models, nil
+	return modelWhere(conn.Query, where).All(r.context())
 }
 
 // All fetches all Monitor rows.
@@ -154,11 +147,7 @@ func (r *MonitorRepo) All() ([]Monitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	var models []Monitor
-	if err := conn.Find(&models).Error; err != nil {
-		return nil, err
-	}
-	return models, nil
+	return conn.All(r.context())
 }
 
 // AllOrderedByName fetches all Monitor rows ordered by name.
@@ -168,7 +157,8 @@ func (r *MonitorRepo) AllOrderedByName() ([]Monitor, error) {
 		return nil, err
 	}
 	var models []Monitor
-	if err := conn.Order("name ASC").Find(&models).Error; err != nil {
+	models, err = conn.OrderBy("name").All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return models, nil
@@ -176,35 +166,27 @@ func (r *MonitorRepo) AllOrderedByName() ([]Monitor, error) {
 
 // IdentitiesOrderedByName fetches lightweight monitor rows used by heartbeat logic.
 func (r *MonitorRepo) IdentitiesOrderedByName() ([]MonitorIdentity, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	rows := make([]MonitorIdentity, 0)
-	if err := conn.Model(&Monitor{}).
-		Select("id AS id, enabled, interval_seconds, schedule_jitter_ms, maintenance_starts_at, maintenance_ends_at").
-		Order("name ASC").
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT id, enabled, interval_seconds, schedule_jitter_ms, maintenance_starts_at, maintenance_ends_at FROM monitors  ORDER BY name ASC", func(row *MonitorIdentity) []any {
+		return []any{&row.ID, &row.Enabled, &row.IntervalSeconds, &row.ScheduleJitterMs, &row.MaintenanceStartsAt, &row.MaintenanceEndsAt}
+	})); err != nil {
 		return nil, err
 	}
 	return rows, nil
 }
 
+// MonitorIdentity maps a database row.
 type MonitorIdentity struct {
-	ID               string `json:"id"`
-	Enabled          bool   `json:"enabled"`
-	IntervalSeconds  int    `json:"interval_seconds"`
-	ScheduleJitterMs int    `json:"schedule_jitter_ms"`
+	ID                  string     `json:"id"`
+	Enabled             bool       `json:"enabled"`
+	IntervalSeconds     int        `json:"interval_seconds"`
+	ScheduleJitterMs    int        `json:"schedule_jitter_ms"`
 	MaintenanceStartsAt *time.Time `json:"maintenance_starts_at"`
 	MaintenanceEndsAt   *time.Time `json:"maintenance_ends_at"`
 }
 
 // SidebarItemsOrderedByName returns lightweight monitor rows shaped for sidebar rendering.
 func (r *MonitorRepo) SidebarItemsOrderedByName(offset, limit int) ([]MonitorSidebarItem, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	if offset < 0 {
 		offset = 0
 	}
@@ -212,12 +194,9 @@ func (r *MonitorRepo) SidebarItemsOrderedByName(offset, limit int) ([]MonitorSid
 		limit = 200
 	}
 	rows := make([]MonitorSidebarItem, 0)
-	if err := conn.Model(&Monitor{}).
-		Select("id AS id, name, monitor_type AS type, target, maintenance_starts_at, maintenance_ends_at, enabled").
-		Order("name ASC").
-		Offset(offset).
-		Limit(limit).
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT id, COALESCE(name, '') AS name, COALESCE(monitor_type, '') AS type, COALESCE(target, '') AS target, maintenance_starts_at, maintenance_ends_at, enabled FROM monitors  ORDER BY name ASC LIMIT ? OFFSET ?", func(row *MonitorSidebarItem) []any {
+		return []any{&row.ID, &row.Name, &row.Type, &row.Target, &row.MaintenanceStartsAt, &row.MaintenanceEndsAt, &row.Enabled}
+	}, limit, offset)); err != nil {
 		return nil, err
 	}
 	for i := range rows {
@@ -226,30 +205,26 @@ func (r *MonitorRepo) SidebarItemsOrderedByName(offset, limit int) ([]MonitorSid
 	return rows, nil
 }
 
+// MonitorSidebarItem maps a database row.
 type MonitorSidebarItem struct {
-	ID                 string     `json:"id"`
-	Name               string     `json:"name"`
-	Type               string     `json:"type"`
-	Target             string     `json:"-"`
-	TargetDisplay      string     `json:"target_display"`
+	ID                  string     `json:"id"`
+	Name                string     `json:"name"`
+	Type                string     `json:"type"`
+	Target              string     `json:"-"`
+	TargetDisplay       string     `json:"target_display"`
 	MaintenanceStartsAt *time.Time `json:"maintenance_starts_at"`
 	MaintenanceEndsAt   *time.Time `json:"maintenance_ends_at"`
 	MaintenanceActive   bool       `json:"maintenance_active"`
-	Enabled            bool       `json:"enabled"`
-	LastStatus         string     `json:"last_status"`
+	Enabled             bool       `json:"enabled"`
+	LastStatus          string     `json:"last_status"`
 }
 
 // ListItemsOrderedByName returns monitor rows shaped for API responses.
 func (r *MonitorRepo) ListItemsOrderedByName() ([]MonitorListItem, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	rows := make([]MonitorListItem, 0)
-	if err := conn.Model(&Monitor{}).
-		Select("id AS id, name, monitor_type AS type, target, target_url, target_record_type, target_keyword, target_expected, target_container, target_docker_host, target_push_token, notification_channel_ids, interval_seconds, timeout_ms, retry_attempts, retry_backoff_ms, schedule_jitter_ms, down_confirm_attempts, recovery_confirm_attempts, resend_interval_checks, maintenance_starts_at, maintenance_ends_at, enabled").
-		Order("name ASC").
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT id, COALESCE(name, '') AS name, COALESCE(monitor_type, '') AS type, COALESCE(target, '') AS target, COALESCE(target_url, '') AS target_url, COALESCE(target_record_type, '') AS target_record_type, COALESCE(target_keyword, '') AS target_keyword, COALESCE(target_expected, '') AS target_expected, COALESCE(target_container, '') AS target_container, COALESCE(target_docker_host, '') AS target_docker_host, COALESCE(target_push_token, '') AS target_push_token, COALESCE(notification_channel_ids, '') AS notification_channel_ids, interval_seconds, timeout_ms, retry_attempts, retry_backoff_ms, schedule_jitter_ms, down_confirm_attempts, recovery_confirm_attempts, resend_interval_checks, maintenance_starts_at, maintenance_ends_at, enabled FROM monitors  ORDER BY name ASC", func(row *MonitorListItem) []any {
+		return []any{&row.ID, &row.Name, &row.Type, &row.Target, &row.TargetURL, &row.TargetRecordType, &row.TargetKeyword, &row.TargetExpected, &row.TargetContainer, &row.TargetDockerHost, &row.TargetPushToken, &row.NotificationChannelIDsRaw, &row.IntervalSeconds, &row.TimeoutMS, &row.RetryAttempts, &row.RetryBackoffMS, &row.ScheduleJitterMS, &row.DownConfirmAttempts, &row.RecoveryConfirmAttempts, &row.ResendIntervalChecks, &row.MaintenanceStartsAt, &row.MaintenanceEndsAt, &row.Enabled}
+	})); err != nil {
 		return nil, err
 	}
 	for i := range rows {
@@ -258,6 +233,7 @@ func (r *MonitorRepo) ListItemsOrderedByName() ([]MonitorListItem, error) {
 	return rows, nil
 }
 
+// MonitorListItem maps a database row.
 type MonitorListItem struct {
 	ID                        string     `json:"id"`
 	Name                      string     `json:"name"`
@@ -270,8 +246,8 @@ type MonitorListItem struct {
 	TargetContainer           string     `json:"target_container"`
 	TargetDockerHost          string     `json:"target_docker_host"`
 	TargetPushToken           string     `json:"target_push_token"`
-	NotificationChannelIDs    []int64    `gorm:"-" json:"notification_channel_ids"`
-	NotificationChannelIDsRaw string     `gorm:"column:notification_channel_ids" json:"-"`
+	NotificationChannelIDs    []int64    `db:"-" json:"notification_channel_ids"`
+	NotificationChannelIDsRaw string     `db:"notification_channel_ids" json:"-"`
 	IntervalSeconds           int        `json:"interval_seconds"`
 	TimeoutMS                 int        `json:"timeout_ms"`
 	RetryAttempts             int        `json:"retry_attempts"`
@@ -291,25 +267,20 @@ type MonitorListItem struct {
 
 // DetailByID fetches one monitor shaped for API response.
 func (r *MonitorRepo) DetailByID(id string) (*MonitorDetailItem, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	var row MonitorDetailItem
-	if err := conn.Model(&Monitor{}).
-		Select("id AS id, name, monitor_type AS type, target, target_url, target_record_type, target_keyword, target_expected, target_container, target_docker_host, target_push_token, notification_channel_ids, interval_seconds, timeout_ms, retry_attempts, retry_backoff_ms, schedule_jitter_ms, down_confirm_attempts, recovery_confirm_attempts, resend_interval_checks, dns_tls_failure_streak, failure_streak, circuit_open_until, COALESCE(circuit_reason, '') AS circuit_reason, maintenance_starts_at, maintenance_ends_at, enabled, updated_at").
-		Where("id = ?", id).
-		Limit(1).
-		Scan(&row).Error; err != nil {
+	if err := readReportInto(&row, queryReportOne(r.context(), r.db, "SELECT id, COALESCE(name, '') AS name, COALESCE(monitor_type, '') AS type, COALESCE(target, '') AS target, COALESCE(target_url, '') AS target_url, COALESCE(target_record_type, '') AS target_record_type, COALESCE(target_keyword, '') AS target_keyword, COALESCE(target_expected, '') AS target_expected, COALESCE(target_container, '') AS target_container, COALESCE(target_docker_host, '') AS target_docker_host, COALESCE(target_push_token, '') AS target_push_token, COALESCE(notification_channel_ids, '') AS notification_channel_ids, interval_seconds, timeout_ms, retry_attempts, retry_backoff_ms, schedule_jitter_ms, down_confirm_attempts, recovery_confirm_attempts, resend_interval_checks, dns_tls_failure_streak, failure_streak, circuit_open_until, COALESCE(circuit_reason, '') AS circuit_reason, maintenance_starts_at, maintenance_ends_at, enabled, updated_at FROM monitors  WHERE (id = ?) LIMIT ?", func(row *MonitorDetailItem) []any {
+		return []any{&row.ID, &row.Name, &row.Type, &row.Target, &row.TargetURL, &row.TargetRecordType, &row.TargetKeyword, &row.TargetExpected, &row.TargetContainer, &row.TargetDockerHost, &row.TargetPushToken, &row.NotificationChannelIDsRaw, &row.IntervalSeconds, &row.TimeoutMS, &row.RetryAttempts, &row.RetryBackoffMS, &row.ScheduleJitterMS, &row.DownConfirmAttempts, &row.RecoveryConfirmAttempts, &row.ResendIntervalChecks, &row.DNSTLSFailureStreak, &row.FailureStreak, &row.CircuitOpenUntil, &row.CircuitReason, &row.MaintenanceStartsAt, &row.MaintenanceEndsAt, &row.Enabled, &row.UpdatedAt}
+	}, id, 1)); err != nil {
 		return nil, err
 	}
 	if row.ID == "" {
-		return nil, gorm.ErrRecordNotFound
+		return nil, sql.ErrNoRows
 	}
 	row.NotificationChannelIDs = ParseNotificationChannelIDs(row.NotificationChannelIDsRaw)
 	return &row, nil
 }
 
+// MonitorDetailItem maps a database row.
 type MonitorDetailItem struct {
 	ID                        string     `json:"id"`
 	Name                      string     `json:"name"`
@@ -322,8 +293,8 @@ type MonitorDetailItem struct {
 	TargetContainer           string     `json:"target_container"`
 	TargetDockerHost          string     `json:"target_docker_host"`
 	TargetPushToken           string     `json:"target_push_token"`
-	NotificationChannelIDs    []int64    `gorm:"-" json:"notification_channel_ids"`
-	NotificationChannelIDsRaw string     `gorm:"column:notification_channel_ids" json:"-"`
+	NotificationChannelIDs    []int64    `db:"-" json:"notification_channel_ids"`
+	NotificationChannelIDsRaw string     `db:"notification_channel_ids" json:"-"`
 	IntervalSeconds           int        `json:"interval_seconds"`
 	TimeoutMS                 int        `json:"timeout_ms"`
 	RetryAttempts             int        `json:"retry_attempts"`
@@ -345,30 +316,25 @@ type MonitorDetailItem struct {
 
 // EnabledStatusRowsOrderedByName returns status-page service rows for enabled monitors.
 func (r *MonitorRepo) EnabledStatusRowsOrderedByName() ([]StatusPageService, error) {
-	conn, err := r.connection()
-	if err != nil {
-		return nil, err
-	}
 	rows := make([]StatusPageService, 0)
-	if err := conn.Model(&Monitor{}).
-		Select("id AS id, name, monitor_type AS type, target, maintenance_starts_at, maintenance_ends_at").
-		Where("enabled = ?", true).
-		Order("name ASC").
-		Scan(&rows).Error; err != nil {
+	if err := readReportInto(&rows, queryReport(r.context(), r.db, "SELECT id, COALESCE(name, '') AS name, COALESCE(monitor_type, '') AS type, COALESCE(target, '') AS target, maintenance_starts_at, maintenance_ends_at FROM monitors  WHERE (enabled = ?) ORDER BY name ASC", func(row *StatusPageService) []any {
+		return []any{&row.ID, &row.Name, &row.Type, &row.Target, &row.MaintenanceStartsAt, &row.MaintenanceEndsAt}
+	}, true)); err != nil {
 		return nil, err
 	}
 	return rows, nil
 }
 
+// StatusPageService maps a database row.
 type StatusPageService struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Type        string     `json:"type"`
-	Target      string     `json:"target"`
+	ID                  string     `json:"id"`
+	Name                string     `json:"name"`
+	Type                string     `json:"type"`
+	Target              string     `json:"target"`
 	MaintenanceStartsAt *time.Time `json:"maintenance_starts_at"`
 	MaintenanceEndsAt   *time.Time `json:"maintenance_ends_at"`
-	LastStatus  string     `json:"last_status"`
-	LastChecked *time.Time `json:"last_checked"`
+	LastStatus          string     `json:"last_status"`
+	LastChecked         *time.Time `json:"last_checked"`
 }
 
 // EnabledOrderedByName fetches enabled monitors ordered by name.
@@ -378,7 +344,8 @@ func (r *MonitorRepo) EnabledOrderedByName() ([]Monitor, error) {
 		return nil, err
 	}
 	var models []Monitor
-	if err := conn.Where("enabled = ?", true).Order("name ASC").Find(&models).Error; err != nil {
+	models, err = conn.Where("enabled = ?", true).OrderBy("name").All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return models, nil
@@ -394,11 +361,8 @@ func (r *MonitorRepo) EnabledByIDs(ids []string) ([]Monitor, error) {
 		return nil, err
 	}
 	var models []Monitor
-	if err := conn.
-		Where("enabled = ?", true).
-		Where("id IN ?", ids).
-		Order("name ASC").
-		Find(&models).Error; err != nil {
+	models, err = conn.Where("enabled = ?", true).Where("id IN ?", ids).OrderBy("name").All(r.context())
+	if err != nil {
 		return nil, err
 	}
 	return models, nil
@@ -411,9 +375,8 @@ func (r *MonitorRepo) CountByTypeAndTarget(monitorType, target string) (int64, e
 		return 0, err
 	}
 	var count int64
-	if err := conn.Model(&Monitor{}).
-		Where("monitor_type = ? AND target = ?", monitorType, target).
-		Count(&count).Error; err != nil {
+	count, err = conn.Where("monitor_type = ?", monitorType).Where("target = ?", target).Count(r.context())
+	if err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -430,9 +393,8 @@ func (r *MonitorRepo) CountByTypeAndTargetExcludingID(monitorType, target, exclu
 		excludeIDValue = -1
 	}
 	var count int64
-	if err := conn.Model(&Monitor{}).
-		Where("monitor_type = ? AND target = ? AND id <> ?", monitorType, target, excludeIDValue).
-		Count(&count).Error; err != nil {
+	count, err = conn.Where("monitor_type = ?", monitorType).Where("target = ?", target).Where("id <> ?", excludeIDValue).Count(r.context())
+	if err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -444,11 +406,11 @@ func (r *MonitorRepo) FirstWhere(where map[string]any) (*Monitor, error) {
 	if err != nil {
 		return nil, err
 	}
-	var model Monitor
-	if err := conn.Where(where).First(&model).Error; err != nil {
+	row, err := modelWhere(conn.Query, where).First(r.context())
+	if err != nil {
 		return nil, err
 	}
-	return &model, nil
+	return &row, nil
 }
 
 // Create inserts a new Monitor row.
@@ -457,7 +419,7 @@ func (r *MonitorRepo) Create(model *Monitor) error {
 	if err != nil {
 		return err
 	}
-	return conn.Create(model).Error
+	return conn.Insert(r.context(), model)
 }
 
 // CreateBatch inserts many Monitor rows in one call.
@@ -469,8 +431,7 @@ func (r *MonitorRepo) CreateBatch(models []Monitor) error {
 	if err != nil {
 		return err
 	}
-	// Keep batches conservative so SQLite does not exceed variable limits.
-	return conn.CreateInBatches(&models, 50).Error
+	return conn.InsertMany(r.context(), models)
 }
 
 // Update persists changes to an existing Monitor row.
@@ -479,7 +440,7 @@ func (r *MonitorRepo) Update(model *Monitor) error {
 	if err != nil {
 		return err
 	}
-	return conn.Save(model).Error
+	return conn.Save(r.context(), model)
 }
 
 // DeleteByID removes a Monitor row by primary key.
@@ -488,14 +449,8 @@ func (r *MonitorRepo) DeleteByID(id any) error {
 	if err != nil {
 		return err
 	}
-	if idAsString, ok := id.(string); ok {
-		parsed, parseErr := strconv.ParseInt(strings.TrimSpace(idAsString), 10, 64)
-		if parseErr != nil {
-			return nil
-		}
-		return conn.Where("id = ?", parsed).Delete(&Monitor{}).Error
-	}
-	return conn.Delete(&Monitor{}, id).Error
+	_, err = conn.Where("id = ?", id).Delete(r.context())
+	return err
 }
 
 // DeleteByIDs removes Monitor rows by primary key.
@@ -507,7 +462,8 @@ func (r *MonitorRepo) DeleteByIDs(ids []int64) error {
 	if err != nil {
 		return err
 	}
-	return conn.Where("id IN ?", ids).Delete(&Monitor{}).Error
+	_, err = conn.Where("id IN ?", ids).Delete(r.context())
+	return err
 }
 
 // DeleteWhere removes Monitor rows matching a where map.
@@ -516,7 +472,8 @@ func (r *MonitorRepo) DeleteWhere(where map[string]any) error {
 	if err != nil {
 		return err
 	}
-	return conn.Where(where).Delete(&Monitor{}).Error
+	_, err = modelWhere(conn.Query, where).Delete(r.context())
+	return err
 }
 
 // DeleteByTypeAndTargets removes monitors for a type whose normalized target is in the provided set.
@@ -544,7 +501,8 @@ func (r *MonitorRepo) DeleteByTypeAndTargets(monitorType string, targets []strin
 	if err != nil {
 		return err
 	}
-	return conn.Where("monitor_type = ?", monitorType).Where("LOWER(TRIM(target)) IN ?", normalized).Delete(&Monitor{}).Error
+	_, err = conn.Where("monitor_type = ?", monitorType).Filter(Monitors().Target.Trim().Lower().In(normalized...)).Delete(r.context())
+	return err
 }
 
 // PurgeAll removes all monitor rows.
@@ -553,7 +511,8 @@ func (r *MonitorRepo) PurgeAll() error {
 	if err != nil {
 		return err
 	}
-	return conn.Session(&gorm.Session{AllowGlobalUpdate: true}).Delete(&Monitor{}).Error
+	_, err = conn.Where("id IS NOT NULL").Delete(r.context())
+	return err
 }
 
 // TargetSetByType returns a normalized set of targets for a monitor type.
@@ -563,9 +522,8 @@ func (r *MonitorRepo) TargetSetByType(monitorType string) (map[string]struct{}, 
 		return nil, err
 	}
 	rows := make([]string, 0)
-	if err := conn.Model(&Monitor{}).
-		Where("monitor_type = ?", monitorType).
-		Pluck("target", &rows).Error; err != nil {
+	rows, err = orm.DistinctValues[string](r.context(), conn.Where("monitor_type = ?", monitorType), "target")
+	if err != nil {
 		return nil, err
 	}
 	out := make(map[string]struct{}, len(rows))
@@ -590,10 +548,12 @@ func (r *MonitorRepo) BackfillNormalizedTargets(limit int) (int, error) {
 		limit = 2000
 	}
 	rows := make([]Monitor, 0)
-	if err := conn.
-		Where("TRIM(COALESCE(target_url, '')) = ''").
-		Limit(limit).
-		Find(&rows).Error; err != nil {
+	err = readReportInto(&rows, queryReport(r.context(), r.db, "SELECT "+strings.Join(ormMappingMonitor.Columns, ", ")+" FROM monitors WHERE TRIM(COALESCE(target_url, '')) = '' LIMIT ?", func(row *Monitor) []any {
+		values := make([]any, len(ormMappingMonitor.Columns))
+		ormMappingMonitor.Bind(row, values)
+		return values
+	}, limit))
+	if err != nil {
 		if isMissingMonitorTableOrColumnsError(err) {
 			return 0, nil
 		}
@@ -607,18 +567,16 @@ func (r *MonitorRepo) BackfillNormalizedTargets(limit int) (int, error) {
 			continue
 		}
 		row.UpdatedAt = now
-		if err := conn.Model(&Monitor{}).
-			Where("id = ?", row.Id).
-			Updates(map[string]any{
-				"target_url":         row.TargetURL,
-				"target_record_type": row.TargetRecordType,
-				"target_keyword":     row.TargetKeyword,
-				"target_expected":    row.TargetExpected,
-				"target_container":   row.TargetContainer,
-				"target_docker_host": row.TargetDockerHost,
-				"target_push_token":  row.TargetPushToken,
-				"updated_at":         row.UpdatedAt,
-			}).Error; err != nil {
+		if err := conn.UpdateByID(r.context(), row.Id, map[string]any{
+			"target_url":         row.TargetURL,
+			"target_record_type": row.TargetRecordType,
+			"target_keyword":     row.TargetKeyword,
+			"target_expected":    row.TargetExpected,
+			"target_container":   row.TargetContainer,
+			"target_docker_host": row.TargetDockerHost,
+			"target_push_token":  row.TargetPushToken,
+			"updated_at":         row.UpdatedAt,
+		}); err != nil {
 			return updated, err
 		}
 		updated++
@@ -626,6 +584,7 @@ func (r *MonitorRepo) BackfillNormalizedTargets(limit int) (int, error) {
 	return updated, nil
 }
 
+// applyNormalizedTargetFields populates structured targets from legacy target strings.
 func applyNormalizedTargetFields(m *Monitor) bool {
 	monitorType := str.Of(m.MonitorType).TrimSpace().ToLower().String()
 	target := str.Of(m.Target).TrimSpace().String()
@@ -762,6 +721,7 @@ func MonitorDisplayTarget(monitorType, target string) string {
 	}
 }
 
+// isMissingMonitorTableOrColumnsError recognizes schemas awaiting the target-column migration.
 func isMissingMonitorTableOrColumnsError(err error) bool {
 	if err == nil {
 		return false
@@ -826,4 +786,22 @@ func ParseNotificationChannelIDs(raw string) []int64 {
 		ids = append(ids, next)
 	}
 	return NormalizeNotificationChannelIDs(ids)
+}
+
+// BeforeCreate initializes timestamps for inserts outside the HTTP controller.
+func (m *Monitor) BeforeCreate(_ context.Context, _ orm.DB) error {
+	now := time.Now().UTC()
+	if m.CreatedAt.IsZero() {
+		m.CreatedAt = now
+	}
+	if m.UpdatedAt.IsZero() {
+		m.UpdatedAt = now
+	}
+	return nil
+}
+
+// BeforeUpdate advances the modification time for complete record saves.
+func (m *Monitor) BeforeUpdate(_ context.Context, _ orm.DB) error {
+	m.UpdatedAt = time.Now().UTC()
+	return nil
 }

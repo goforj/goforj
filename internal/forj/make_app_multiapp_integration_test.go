@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
+	"database/sql"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
-	"goforj.dev/sqlite/gorm"
-	"gorm.io/gorm"
+	"goforj.dev/sqlite"
 )
 
 // TestMakeAppMultiAppRuntimeSmoke proves make:app-created apps can run together without port conflicts.
@@ -247,24 +247,25 @@ func writeTypedSmokeMigration(t *testing.T, root, app, table string) {
 // assertMakeAppSmokeSQLiteTables verifies each app migrated only its own SQLite database.
 func assertMakeAppSmokeSQLiteTables(t *testing.T, dbPath string, present []string, absent []string) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	db, err := sql.Open(sqlite.DriverName, dbPath)
 	if err != nil {
 		t.Fatalf("open sqlite db %s: %v", dbPath, err)
 	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("sqlite sql db %s: %v", dbPath, err)
+	t.Cleanup(func() { _ = db.Close() })
+	hasTable := func(name string) bool {
+		var exists bool
+		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?)", name).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		return exists
 	}
-	t.Cleanup(func() {
-		_ = sqlDB.Close()
-	})
 	for _, table := range present {
-		if !db.Migrator().HasTable(table) {
+		if !hasTable(table) {
 			t.Fatalf("expected %s to contain table %s", dbPath, table)
 		}
 	}
 	for _, table := range absent {
-		if db.Migrator().HasTable(table) {
+		if hasTable(table) {
 			t.Fatalf("expected %s not to contain table %s", dbPath, table)
 		}
 	}

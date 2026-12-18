@@ -11,24 +11,12 @@ import (
 // TestNativeModeGuards protects model files even when the generated bindings are missing.
 func TestNativeModeGuards(t *testing.T) {
 	dir := t.TempDir()
-	cmd := ModelCmd{Output: dir, Table: "posts", Native: true}
-	for _, modify := range []func(*ModelCmd){
-		func(c *ModelCmd) { c.Remove = true },
-		func(c *ModelCmd) { c.Encrypt = []string{"title"} },
-		func(c *ModelCmd) { c.Compress = []string{"body"} },
-		func(c *ModelCmd) { c.Config = "custom.yaml" },
-	} {
-		copy := cmd
-		modify(&copy)
-		if err := copy.Run(); err == nil || !strings.Contains(err.Error(), "cannot be used") {
-			t.Fatalf("incompatible options: %v", err)
-		}
-	}
+	cmd := ModelCmd{Output: dir, Table: "posts"}
 	if err := cmd.Run(); err == nil || !strings.Contains(err.Error(), "database resource") {
 		t.Fatalf("missing resource: %v", err)
 	}
 	want := errors.New("source unavailable")
-	cmd.SetORMSource(func() (string, string, error) { return "", "", want })
+	cmd.ormSource = func() (string, string, error) { return "", "", want }
 	if err := cmd.Run(); !errors.Is(err, want) {
 		t.Fatal(err)
 	}
@@ -39,18 +27,11 @@ func TestNativeModeGuards(t *testing.T) {
 		}
 	}
 	write("post.go", "package blog\n//orm:columns\ntype Post struct{}\n")
-	legacy := ModelCmd{Output: dir, Table: "posts", Remove: true}
-	if err := legacy.Run(); err == nil || !strings.Contains(err.Error(), "ORM directives") {
-		t.Fatalf("native removal: %v", err)
-	}
 	write("queries_gen.go", "package blog\n")
 	if err := cmd.Run(); err == nil || !strings.Contains(err.Error(), "refusing") {
 		t.Fatalf("unowned file: %v", err)
 	}
 	write("queries_gen.go", nativeHeader+"package blog\nimport \"goforj.dev/orm\"\n")
-	if err := legacy.Run(); err == nil || !strings.Contains(err.Error(), "use --native") {
-		t.Fatalf("mixed modes: %v", err)
-	}
 	if err := cmd.Run(); !errors.Is(err, want) {
 		t.Fatal(err)
 	}
@@ -62,7 +43,7 @@ func TestNativeStageGuards(t *testing.T) {
 	if err := os.Mkdir(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	cmd := ModelCmd{Output: dir, Table: "posts", Native: true}
+	cmd := ModelCmd{Output: dir, Table: "posts"}
 	run := func(args ...string) error {
 		if args[0] == "make:model" {
 			return os.WriteFile(filepath.Join(args[4], "post.go"), []byte("package blog"), 0600)
@@ -78,15 +59,61 @@ func TestNativeStageGuards(t *testing.T) {
 		t.Fatalf("unexpected model: %v", err)
 	}
 	for input, want := range map[string]string{
-		"package blog\ntype Post struct{}\nfunc(Post) TableName()string{return \"archive\"}": "TableName mapping",
-		"package blog\ntype Post struct{ ID int `gorm:\"column:id\"` }":                      "uses GORM",
-		"package blog\nfunc(Post) TableName()string{return \"posts\"}":                       "sync failed",
+		"package blog\ntype Post struct{}\nfunc(Post) TableName()string{return \"archive\"}":              "TableName mapping",
+		"package blog\ntype Post struct{ ID int `gorm:\"column:id\"` }":                                   "uses GORM",
+		"package blog\nfunc(Post) TableName()string{return \"posts\"}":                                    "lacks the //orm:columns",
+		"package blog\n//orm:columns\ntype Post struct{}\nfunc(Post) TableName()string{return \"posts\"}": "sync failed",
 	} {
 		if err := os.WriteFile(file, []byte(input), 0600); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := cmd.stageNative(&plan, "sqlite", run); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("expected %s: %v", want, err)
+		}
+	}
+}
+
+// TestNativeRemoval protects custom methods and removes stale bindings with the last scaffold.
+func TestNativeRemoval(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "blog")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := ModelCmd{Output: dir, Table: "posts", Remove: true}
+	model := filepath.Join(dir, "post.go")
+	queries := filepath.Join(dir, "queries_gen.go")
+	if err := os.WriteFile(queries, []byte(nativeHeader+"package blog\nimport \"goforj.dev/orm\"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) error {
+		if args[0] != "sync" {
+			t.Fatalf("unexpected call %v", args)
+		}
+		return os.Remove(filepath.Join(args[5], "queries_gen.go"))
+	}
+	const scaffold = "package blog\n//orm:columns\ntype Post struct{}\nfunc(Post) TableName()string{return \"posts\"}\n"
+	for _, extra := range []string{"func(PostQuery) Published() {}\n", ""} {
+		if err := os.WriteFile(model, []byte(scaffold+extra), 0600); err != nil {
+			t.Fatal(err)
+		}
+		var plan makerPlan
+		_, path, err := cmd.stageNative(&plan, "sqlite", run)
+		if extra != "" {
+			if err == nil || !strings.Contains(err.Error(), "custom declarations") {
+				t.Fatalf("custom method: %v", err)
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := plan.finishRemoval(path, false); err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range []string{model, queries} {
+			if _, err := os.Stat(file); !os.IsNotExist(err) {
+				t.Fatalf("%s survived removal: %v", file, err)
+			}
 		}
 	}
 }

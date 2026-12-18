@@ -2,44 +2,36 @@ package auth
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"strings"
 	"time"
 
 	"goforj.dev/cache"
-	"gorm.io/gorm"
-	"{{.GoModuleName}}/internal/resources/database"
+	"goforj.dev/orm"
 )
 
 // AuthSession is the server-authoritative session record for refresh-backed auth.
+//
+//orm:columns
 type AuthSession struct {
-	ID               string     `gorm:"column:id;primaryKey" json:"id"`
-	UserID           int64      `gorm:"column:user_id" json:"user_id"`
-	RefreshTokenHash string     `gorm:"column:refresh_token_hash" json:"-"`
-	RefreshRotatedAt *time.Time `gorm:"column:refresh_rotated_at" json:"refresh_rotated_at"`
-	ExpiresAt        time.Time  `gorm:"column:expires_at" json:"expires_at"`
-	RevokedAt        *time.Time `gorm:"column:revoked_at" json:"revoked_at"`
-	LastSeenAt       *time.Time `gorm:"column:last_seen_at" json:"last_seen_at"`
-	UserAgent        string     `gorm:"column:user_agent" json:"user_agent"`
-	IPAddress        string     `gorm:"column:ip_address" json:"ip_address"`
-	CreatedAt        time.Time  `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt        time.Time  `gorm:"column:updated_at" json:"updated_at"`
+	ID               string     `db:"id" json:"id"`
+	UserID           int64      `db:"user_id" json:"user_id"`
+	RefreshTokenHash string     `db:"refresh_token_hash" json:"-"`
+	RefreshRotatedAt *time.Time `db:"refresh_rotated_at" json:"refresh_rotated_at"`
+	ExpiresAt        time.Time  `db:"expires_at" json:"expires_at"`
+	RevokedAt        *time.Time `db:"revoked_at" json:"revoked_at"`
+	LastSeenAt       *time.Time `db:"last_seen_at" json:"last_seen_at"`
+	UserAgent        string     `db:"user_agent" json:"user_agent"`
+	IPAddress        string     `db:"ip_address" json:"ip_address"`
+	CreatedAt        time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt        time.Time  `db:"updated_at" json:"updated_at"`
+	User             *User      `json:"-"`
 }
 
 // TableName returns the database table name for auth sessions.
 func (*AuthSession) TableName() string {
 	return "auth_sessions"
-}
-
-// Relationships returns generated relationship metadata for model tooling.
-func (*AuthSession) Relationships() []string {
-	return []string{}
-}
-
-// AuthSessionRepo provides persistence helpers for auth session rows.
-type AuthSessionRepo struct {
-	db    *database.Connections
-	cache *cache.Cache
-	ctx   context.Context
 }
 
 type cachedSession struct {
@@ -56,176 +48,112 @@ type cachedSession struct {
 	UpdatedAt        time.Time  `json:"updated_at"`
 }
 
-// NewAuthSessionRepo creates an auth session repository.
-func NewAuthSessionRepo(db *database.Connections, cacheStore *cache.Cache) *AuthSessionRepo {
-	return &AuthSessionRepo{
-		db:    db,
-		cache: cacheStore,
-	}
-}
-
-func (r *AuthSessionRepo) WithContext(ctx context.Context) *AuthSessionRepo {
-	if r == nil {
-		return nil
-	}
-	clone := *r
-	clone.ctx = ctx
-	return &clone
-}
-
-func (r *AuthSessionRepo) connection() (*gorm.DB, error) {
-	conn, err := r.db.Default()
-	if err != nil {
-		return nil, err
-	}
-	if r.ctx != nil {
-		conn = conn.WithContext(r.ctx)
-	}
-	return conn, nil
-}
-
-// ByID loads a session by its stable session identifier.
-func (r *AuthSessionRepo) ByID(ctx context.Context, id string) (*AuthSession, error) {
-	if r.cache != nil {
-		if snapshot, ok, err := cache.Get[cachedSession](ctx, r.cache, cacheSessionKey(id)); err == nil && ok {
+// sessionsByID loads a session by its stable session identifier.
+func (s *Service) sessionsByID(ctx context.Context, id string) (*AuthSession, error) {
+	if s.cache != nil {
+		if snapshot, ok, err := cache.Get[cachedSession](ctx, s.cache, cacheSessionKey(id)); err == nil && ok {
 			return hydrateSession(snapshot), nil
 		}
 	}
-	return r.ByIDFresh(ctx, id)
+	return s.sessionsByIDFresh(ctx, id)
 }
 
-// ByIDFresh loads a session by its stable session identifier directly from the database.
-func (r *AuthSessionRepo) ByIDFresh(ctx context.Context, id string) (*AuthSession, error) {
-	conn, err := r.WithContext(ctx).connection()
+// sessionsByIDFresh loads a session by its stable session identifier directly from the database.
+func (s *Service) sessionsByIDFresh(ctx context.Context, id string) (*AuthSession, error) {
+	conn := s.db.Query[AuthSession]()
+	session, err := conn.Filter(AuthSession{}.Columns().ID.Eq(id)).Limit(1).First(ctx)
 	if err != nil {
 		return nil, err
 	}
-	var session AuthSession
-	if err := conn.Where("id = ?", id).Limit(1).First(&session).Error; err != nil {
-		return nil, err
-	}
-	r.cacheSession(ctx, &session)
+	s.sessionsCacheSession(ctx, &session)
 	return &session, nil
 }
 
-// ActiveByUserID lists non-revoked, non-expired sessions for a user.
-func (r *AuthSessionRepo) ActiveByUserID(userID int64, now time.Time) ([]AuthSession, error) {
-	conn, err := r.connection()
+// sessionsActiveByUserID lists non-revoked, non-expired sessions for a user.
+func (s *Service) sessionsActiveByUserID(ctx context.Context, userID int64, now time.Time) ([]AuthSession, error) {
+	conn := s.db.Query[AuthSession]()
+	sessions, err := conn.
+		Filter(AuthSession{}.Columns().UserID.Eq(userID).And(AuthSession{}.Columns().RevokedAt.IsNull()).And(AuthSession{}.Columns().ExpiresAt.Gt(now.UTC()))).
+		OrderByDesc("created_at").
+		All(ctx)
 	if err != nil {
-		return nil, err
-	}
-	var sessions []AuthSession
-	if err := conn.
-		Where("user_id = ? AND revoked_at IS NULL AND expires_at > ?", userID, now.UTC()).
-		Order("created_at DESC").
-		Find(&sessions).Error; err != nil {
 		return nil, err
 	}
 	return sessions, nil
 }
 
-// Save inserts or updates a session row.
-func (r *AuthSessionRepo) Save(ctx context.Context, session *AuthSession) error {
-	conn, err := r.WithContext(ctx).connection()
-	if err != nil {
-		return err
-	}
+// sessionsSave inserts or updates a session row.
+func (s *Service) sessionsSave(ctx context.Context, session *AuthSession) error {
 	now := time.Now().UTC()
 	if session.CreatedAt.IsZero() {
 		session.CreatedAt = now
 	}
 	session.UpdatedAt = now
-	if err := conn.Save(session).Error; err != nil {
+	if err := s.saveAuthSession(ctx, session); err != nil {
 		return err
 	}
-	r.cacheSession(ctx, session)
+	s.sessionsCacheSession(ctx, session)
 	return nil
 }
 
-// TouchLastSeen updates the cached last_seen_at for a session without forcing a database write.
-func (r *AuthSessionRepo) TouchLastSeen(ctx context.Context, session *AuthSession, seenAt time.Time) {
+// sessionsTouchLastSeen updates the cached last_seen_at for a session without forcing a database write.
+func (s *Service) sessionsTouchLastSeen(ctx context.Context, session *AuthSession, seenAt time.Time) {
 	if session == nil {
 		return
 	}
 	seenAt = seenAt.UTC()
 	session.LastSeenAt = &seenAt
-	r.cacheSession(ctx, session)
+	s.sessionsCacheSession(ctx, session)
 }
 
-// PersistLastSeen writes only the session activity timestamp columns.
-func (r *AuthSessionRepo) PersistLastSeen(ctx context.Context, sessionID string, seenAt time.Time) error {
-	conn, err := r.WithContext(ctx).connection()
-	if err != nil {
-		return err
-	}
+// sessionsPersistLastSeen writes only the session activity timestamp columns.
+func (s *Service) sessionsPersistLastSeen(ctx context.Context, sessionID string, seenAt time.Time) error {
+	conn := s.db.Query[AuthSession]()
 	seenAt = seenAt.UTC()
-	return conn.Model(&AuthSession{}).
-		Where("id = ?", strings.TrimSpace(sessionID)).
-		Updates(map[string]any{
-			"last_seen_at": seenAt,
-			"updated_at":   seenAt,
-		}).Error
+	_, err := conn.
+		Filter(AuthSession{}.Columns().ID.Eq(strings.TrimSpace(sessionID))).
+		Update(ctx, orm.Changes(AuthSession{}.Columns().LastSeenAt.Set(seenAt), AuthSession{}.Columns().UpdatedAt.Set(seenAt)))
+	return err
 }
 
-// Revoke marks a single session as revoked.
-func (r *AuthSessionRepo) Revoke(ctx context.Context, id string, revokedAt time.Time) error {
-	conn, err := r.WithContext(ctx).connection()
-	if err != nil {
+// sessionsRevoke marks a single session as revoked.
+func (s *Service) sessionsRevoke(ctx context.Context, id string, revokedAt time.Time) error {
+	conn := s.db.Query[AuthSession]()
+	if _, err := conn.
+		Filter(AuthSession{}.Columns().ID.Eq(id).And(AuthSession{}.Columns().RevokedAt.IsNull())).
+		Update(ctx, orm.Changes(AuthSession{}.Columns().RevokedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().UpdatedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().LastSeenAt.Set(revokedAt.UTC()))); err != nil {
 		return err
 	}
-	if err := conn.Model(&AuthSession{}).
-		Where("id = ? AND revoked_at IS NULL", id).
-		Updates(map[string]any{
-			"revoked_at":   revokedAt.UTC(),
-			"updated_at":   revokedAt.UTC(),
-			"last_seen_at": revokedAt.UTC(),
-		}).Error; err != nil {
-		return err
-	}
-	r.invalidateSession(ctx, id)
+	s.sessionsInvalidateSession(ctx, id)
 	return nil
 }
 
-// RevokeAllForUser marks every active session for the given user as revoked.
-func (r *AuthSessionRepo) RevokeAllForUser(ctx context.Context, userID int64, revokedAt time.Time) error {
-	conn, err := r.WithContext(ctx).connection()
+// sessionsRevokeAllForUser marks every active session for the given user as revoked.
+func (s *Service) sessionsRevokeAllForUser(ctx context.Context, userID int64, revokedAt time.Time) error {
+	conn := s.db.Query[AuthSession]()
+	activeSessions, err := s.sessionsActiveByUserID(ctx, userID, revokedAt)
 	if err != nil {
 		return err
 	}
-	activeSessions, err := r.ActiveByUserID(userID, revokedAt)
-	if err != nil {
+	if _, err := conn.
+		Filter(AuthSession{}.Columns().UserID.Eq(userID).And(AuthSession{}.Columns().RevokedAt.IsNull())).
+		Update(ctx, orm.Changes(AuthSession{}.Columns().RevokedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().UpdatedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().LastSeenAt.Set(revokedAt.UTC()))); err != nil {
 		return err
 	}
-	if err := conn.Model(&AuthSession{}).
-		Where("user_id = ? AND revoked_at IS NULL", userID).
-		Updates(map[string]any{
-			"revoked_at":   revokedAt.UTC(),
-			"updated_at":   revokedAt.UTC(),
-			"last_seen_at": revokedAt.UTC(),
-		}).Error; err != nil {
-		return err
-	}
-	r.invalidateSessions(ctx, activeSessions)
+	s.sessionsInvalidateSessions(ctx, activeSessions)
 	return nil
 }
 
-// RevokeAllForUserExcept marks every active session for the user as revoked except one.
-func (r *AuthSessionRepo) RevokeAllForUserExcept(ctx context.Context, userID int64, keepID string, revokedAt time.Time) error {
-	conn, err := r.WithContext(ctx).connection()
+// sessionsRevokeAllForUserExcept marks every active session for the user as revoked except one.
+func (s *Service) sessionsRevokeAllForUserExcept(ctx context.Context, userID int64, keepID string, revokedAt time.Time) error {
+	conn := s.db.Query[AuthSession]()
+	activeSessions, err := s.sessionsActiveByUserID(ctx, userID, revokedAt)
 	if err != nil {
 		return err
 	}
-	activeSessions, err := r.ActiveByUserID(userID, revokedAt)
-	if err != nil {
-		return err
-	}
-	if err := conn.Model(&AuthSession{}).
-		Where("user_id = ? AND id <> ? AND revoked_at IS NULL", userID, keepID).
-		Updates(map[string]any{
-			"revoked_at":   revokedAt.UTC(),
-			"updated_at":   revokedAt.UTC(),
-			"last_seen_at": revokedAt.UTC(),
-		}).Error; err != nil {
+	if _, err := conn.
+		Filter(AuthSession{}.Columns().UserID.Eq(userID).And(AuthSession{}.Columns().ID.Ne(keepID)).And(AuthSession{}.Columns().RevokedAt.IsNull())).
+		Update(ctx, orm.Changes(AuthSession{}.Columns().RevokedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().UpdatedAt.Set(revokedAt.UTC()), AuthSession{}.Columns().LastSeenAt.Set(revokedAt.UTC()))); err != nil {
 		return err
 	}
 	filtered := make([]AuthSession, 0, len(activeSessions))
@@ -235,35 +163,33 @@ func (r *AuthSessionRepo) RevokeAllForUserExcept(ctx context.Context, userID int
 		}
 		filtered = append(filtered, activeSessions[i])
 	}
-	r.invalidateSessions(ctx, filtered)
+	s.sessionsInvalidateSessions(ctx, filtered)
 	return nil
 }
 
-// CleanupExpired deletes expired session rows and returns the number removed.
-func (r *AuthSessionRepo) CleanupExpired(ctx context.Context, now time.Time) (int64, error) {
-	conn, err := r.WithContext(ctx).connection()
+// sessionsCleanupExpired deletes expired session rows and returns the number removed.
+func (s *Service) sessionsCleanupExpired(ctx context.Context, now time.Time) (int64, error) {
+	conn := s.db.Query[AuthSession]()
+	expiredSessions, err := conn.
+		Filter(AuthSession{}.Columns().ExpiresAt.Lte(now.UTC())).
+		All(ctx)
 	if err != nil {
 		return 0, err
 	}
-	var expiredSessions []AuthSession
-	if err := conn.
-		Select("id").
-		Where("expires_at <= ?", now.UTC()).
-		Find(&expiredSessions).Error; err != nil {
+	removed, err := conn.Filter(AuthSession{}.Columns().ExpiresAt.Lte(now.UTC())).Delete(ctx)
+	if err != nil {
 		return 0, err
 	}
-	result := conn.Where("expires_at <= ?", now.UTC()).Delete(&AuthSession{})
-	if result.Error != nil {
-		return 0, result.Error
-	}
-	r.invalidateSessions(ctx, expiredSessions)
-	return result.RowsAffected, nil
+	s.sessionsInvalidateSessions(ctx, expiredSessions)
+	return removed, nil
 }
 
+// cacheSessionKey keeps session snapshots separate from other cache entries.
 func cacheSessionKey(sessionID string) string {
 	return "auth:session:" + strings.TrimSpace(sessionID)
 }
 
+// snapshotSession retains refresh state for internal session validation.
 func snapshotSession(session *AuthSession) cachedSession {
 	return cachedSession{
 		ID:               session.ID,
@@ -280,6 +206,7 @@ func snapshotSession(session *AuthSession) cachedSession {
 	}
 }
 
+// hydrateSession restores refresh state without exposing its secret hash through JSON.
 func hydrateSession(snapshot cachedSession) *AuthSession {
 	return &AuthSession{
 		ID:               snapshot.ID,
@@ -296,21 +223,24 @@ func hydrateSession(snapshot cachedSession) *AuthSession {
 	}
 }
 
-func (r *AuthSessionRepo) cacheSession(ctx context.Context, session *AuthSession) {
+// sessionsCacheSession refreshes validation state after successful session persistence.
+func (s *Service) sessionsCacheSession(ctx context.Context, session *AuthSession) {
 	if session == nil || strings.TrimSpace(session.ID) == "" {
 		return
 	}
-	_ = cache.Set(ctx, r.cache, cacheSessionKey(session.ID), snapshotSession(session), authCacheTTL)
+	_ = cache.Set(ctx, s.cache, cacheSessionKey(session.ID), snapshotSession(session), authCacheTTL)
 }
 
-func (r *AuthSessionRepo) invalidateSession(ctx context.Context, sessionID string) {
+// sessionsInvalidateSession prevents revoked state from surviving in the session cache.
+func (s *Service) sessionsInvalidateSession(ctx context.Context, sessionID string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return
 	}
-	_ = r.cache.Delete(ctx, cacheSessionKey(sessionID))
+	_ = s.cache.Delete(ctx, cacheSessionKey(sessionID))
 }
 
-func (r *AuthSessionRepo) invalidateSessions(ctx context.Context, sessions []AuthSession) {
+// sessionsInvalidateSessions removes cached validation state for every affected session.
+func (s *Service) sessionsInvalidateSessions(ctx context.Context, sessions []AuthSession) {
 	keys := make([]string, 0, len(sessions))
 	for i := range sessions {
 		if id := strings.TrimSpace(sessions[i].ID); id != "" {
@@ -320,5 +250,17 @@ func (r *AuthSessionRepo) invalidateSessions(ctx context.Context, sessions []Aut
 	if len(keys) == 0 {
 		return
 	}
-	_ = r.cache.DeleteMany(ctx, keys...)
+	_ = s.cache.DeleteMany(ctx, keys...)
+}
+
+// saveAuthSession persists every mutable field, including zero values.
+func (s *Service) saveAuthSession(ctx context.Context, row *AuthSession) error {
+	q := s.db.Query[AuthSession]()
+	if _, err := q.ByID(ctx, row.ID); errors.Is(err, sql.ErrNoRows) {
+		return q.Insert(ctx, row)
+	} else if err != nil {
+		return err
+	}
+	_, err := q.WhereID(row.ID).Select(AuthSession{}.Columns().UserID, AuthSession{}.Columns().RefreshTokenHash, AuthSession{}.Columns().RefreshRotatedAt, AuthSession{}.Columns().ExpiresAt, AuthSession{}.Columns().RevokedAt, AuthSession{}.Columns().LastSeenAt, AuthSession{}.Columns().UserAgent, AuthSession{}.Columns().IPAddress, AuthSession{}.Columns().CreatedAt, AuthSession{}.Columns().UpdatedAt).Update(ctx, *row)
+	return err
 }

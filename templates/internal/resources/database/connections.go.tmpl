@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"log"
+	"database/sql"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -20,14 +20,15 @@ import (
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
 	"{{.GoModuleName}}/internal/inspects"
-	"gorm.io/gorm"
-	gormLogger "gorm.io/gorm/logger"
+	"goforj.dev/orm"
 )
 
 // Connections manages lazy database connections keyed by name.
 type Connections struct {
 	mu     sync.Mutex
-	opened map[string]*gorm.DB
+	opened map[string]orm.DB
+	pools map[string]*sql.DB
+	dialects map[string]string
 {{- if .Components.Metrics }}
 	metrics *metrics.Manager
 {{- end }}
@@ -45,7 +46,7 @@ func NewConnections(
 	inspectManager *inspects.Manager,
 ) *Connections {
 	return &Connections{
-		opened: make(map[string]*gorm.DB),
+		opened: make(map[string]orm.DB), pools: make(map[string]*sql.DB), dialects: make(map[string]string),
 {{- if .Components.Metrics }}
 		metrics: metricsManager,
 {{- end }}
@@ -59,15 +60,15 @@ func NewIsolatedSQLiteConnections(root, app string) *Connections {
 	if app != "app" {
 		name = str.Of(app).Snake().String()
 	}
-	return &Connections{opened: make(map[string]*gorm.DB), isolatedRoot: root, isolatedDefault: name}
+	return &Connections{opened: make(map[string]orm.DB), pools: make(map[string]*sql.DB), dialects: make(map[string]string), isolatedRoot: root, isolatedDefault: name}
 }
 
 // Default returns the default connection.
-func (c *Connections) Default() (*gorm.DB, error) {
+func (c *Connections) Default() (orm.DB, error) {
 	return c.get(c.defaultName())
 }
 
-// defaultName identifies the pool used by generated repositories.
+// defaultName identifies the pool used by the injected session.
 func (c *Connections) defaultName() string {
 	if c.isolatedDefault != "" {
 		return c.isolatedDefault
@@ -76,86 +77,11 @@ func (c *Connections) defaultName() string {
 }
 
 // Connection returns a connection by name, defaulting to the default connection.
-func (c *Connections) Connection(name string) (*gorm.DB, error) {
+func (c *Connections) Connection(name string) (orm.DB, error) {
 	if name == "" || name == "default" {
 		return c.Default()
 	}
 	return c.get(name)
-}
-
-// transactionKey identifies the active repository transaction in a callback context.
-type transactionKey struct{}
-
-// transactionScope binds a transaction to its registry and physical connection name.
-type transactionScope struct {
-	owner *Connections
-	name  string
-	tx    *gorm.DB
-}
-
-// For selects database connections for one operation.
-func (c *Connections) For(ctx context.Context) ScopedConnections {
-	return ScopedConnections{connections: c, ctx: ctx}
-}
-
-// ScopedConnections provides the default and generated named accessors for one context.
-type ScopedConnections struct {
-	connections *Connections
-	ctx         context.Context
-}
-
-// Default returns the default database for this operation.
-func (s ScopedConnections) Default() (*gorm.DB, error) {
-	return s.Connection("default")
-}
-
-// Connection resolves a runtime-selected name and enforces the callback's transaction boundary.
-func (s ScopedConnections) Connection(name string) (*gorm.DB, error) {
-	c, ctx := s.connections, s.ctx
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if scope, ok := ctx.Value(transactionKey{}).(transactionScope); ok {
-		if scope.owner != c {
-			return nil, errors.New("transaction belongs to a different database registry")
-		}
-		if name != "" && name != "default" && name != scope.name {
-			return nil, fmt.Errorf("database %q is outside the active transaction on %q", name, scope.name)
-		}
-		return scope.tx.WithContext(ctx), nil
-	}
-	db, err := c.Connection(name)
-	if err != nil {
-		return nil, err
-	}
-	return db.WithContext(ctx), nil
-}
-
-// Transaction runs fn on the default connection and commits when fn returns nil.
-// Pass the callback context to repositories that use For(ctx). Raw pool access and cache writes
-// are outside the transaction. Nested calls return an error.
-func (c *Connections) Transaction(ctx context.Context, fn func(context.Context) error) error {
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if _, ok := ctx.Value(transactionKey{}).(transactionScope); ok {
-		return errors.New("database transaction already active")
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	name := c.defaultName()
-	db, err := c.get(name)
-	if err != nil {
-		return err
-	}
-	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		scope := transactionScope{owner: c, name: name, tx: tx}
-		return fn(context.WithValue(ctx, transactionKey{}, scope))
-	})
 }
 
 // Close closes any opened sql.DB handles managed by the registry.
@@ -164,28 +90,20 @@ func (c *Connections) Close(ctx context.Context) error {
 	if c.isolatedDefault != "" {
 		c.isolatedClosed = true
 	}
-	opened := make(map[string]*gorm.DB, len(c.opened))
-	for name, db := range c.opened {
+	opened := make(map[string]*sql.DB, len(c.pools))
+	for name, db := range c.pools {
 		opened[name] = db
 	}
 	c.mu.Unlock()
 
 	var joined error
-	for name, db := range opened {
+	for name, sqlDB := range opened {
 		if ctx != nil {
 			select {
 			case <-ctx.Done():
 				return errors.Join(joined, ctx.Err())
 			default:
 			}
-		}
-		if db == nil {
-			continue
-		}
-		sqlDB, err := db.DB()
-		if err != nil {
-			joined = errors.Join(joined, fmt.Errorf("database %s: %w", name, err))
-			continue
 		}
 		if err := sqlDB.Close(); err != nil {
 			joined = errors.Join(joined, fmt.Errorf("database %s: %w", name, err))
@@ -196,11 +114,11 @@ func (c *Connections) Close(ctx context.Context) error {
 
 // get returns a connection by name, opening it on first use.
 // Callers should pass normalized lowercase names.
-func (c *Connections) get(name string) (*gorm.DB, error) {
+func (c *Connections) get(name string) (orm.DB, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.isolatedClosed {
-		return nil, errors.New("isolated SQLite connections are closed")
+		return orm.DB{}, errors.New("isolated SQLite connections are closed")
 	}
 	if db, ok := c.opened[name]; ok {
 		return db, nil
@@ -208,7 +126,7 @@ func (c *Connections) get(name string) (*gorm.DB, error) {
 
 	db, err := c.openConnection(name)
 	if err != nil {
-		return nil, err
+		return orm.DB{}, err
 	}
 
 	c.opened[name] = db
@@ -223,6 +141,7 @@ func defaultConnectionName() string {
 	return "default"
 }
 
+// dbScope selects connection-specific settings.
 func dbScope(name string) env.Scope {
 	scope := env.WithPrefix("DB")
 	if name == "default" {
@@ -257,17 +176,17 @@ func databaseEnvOr(name, driver string) string {
 }
 
 // openConnection opens a new database connection for the name.
-func (c *Connections) openConnection(name string) (*gorm.DB, error) {
+func (c *Connections) openConnection(name string) (orm.DB, error) {
 	if c.isolatedDefault != "" {
 		if !filepath.IsAbs(c.isolatedRoot) {
-			return nil, errors.New("isolated SQLite requires an absolute temporary directory")
+			return orm.DB{}, errors.New("isolated SQLite requires an absolute temporary directory")
 		}
 		file := filepath.ToSlash(filepath.Join(c.isolatedRoot, fmt.Sprintf("%x.db", sha256.Sum256([]byte(name)))))
 		if !strings.HasPrefix(file, "/") {
 			file = "/" + file
 		}
 		dsn := (&url.URL{Scheme: "file", Path: file, RawQuery: "_pragma=foreign_keys(1)"}).String()
-		return c.openConfiguredConnection(name, connectionConfig{driver: "sqlite", dsn: dsn, logMode: gormLogger.Silent, slowThreshold: 250 * time.Millisecond, lifetime: 3 * time.Minute})
+		return c.openConfiguredConnection(name, connectionConfig{driver: "sqlite", dsn: dsn, logQueries: false, slowThreshold: 250 * time.Millisecond, lifetime: 3 * time.Minute})
 	}
 	driver := str.Of(envOr(name, "DRIVER")).TrimSpace().ToLower().String()
 	if driver == "" {
@@ -281,12 +200,12 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 		var err error
 		dsn, err = buildDSN(name, driver)
 		if err != nil {
-			return nil, err
+			return orm.DB{}, err
 		}
 		if setting := envOr(name, "SQLITE_FOREIGN_KEYS"); setting != "" && (driver == "sqlite" || driver == "sqlite3") {
 			enforce, err := strconv.ParseBool(setting)
 			if err != nil {
-				return nil, fmt.Errorf("SQLite foreign key enforcement: %w", err)
+				return orm.DB{}, fmt.Errorf("SQLite foreign key enforcement: %w", err)
 			}
 			if enforce {
 				separator := "?"
@@ -298,9 +217,9 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 		}
 	}
 
-	logMode := gormLogger.Silent
+	logQueries := false
 	if str.Of(envOr(name, "QUERY_LOGGING")).TrimSpace().ToLower().String() == "true" {
-		logMode = gormLogger.Info
+		logQueries = true
 	}
 
 	defaultThreshold := env.Get("DB_SLOW_QUERY_THRESHOLD", time.Duration(0))
@@ -314,94 +233,63 @@ func (c *Connections) openConnection(name string) (*gorm.DB, error) {
 		lifetimeMinutes = 3
 	}
 	return c.openConfiguredConnection(name, connectionConfig{
-		driver: driver, dsn: dsn, logMode: logMode, slowThreshold: slowQueryThreshold,
+		driver: driver, dsn: dsn, logQueries: logQueries, slowThreshold: slowQueryThreshold,
 		maxIdle: getIntEnv(name, "MAX_IDLE_CONNECTIONS", "DB_MAX_IDLE_CONNECTIONS", "MYSQL_MAX_IDLE_CONNECTIONS"),
 		maxOpen: getIntEnv(name, "MAX_OPEN_CONNECTIONS", "DB_MAX_OPEN_CONNECTIONS", "MYSQL_MAX_OPEN_CONNECTIONS"),
 		lifetime: time.Minute * time.Duration(lifetimeMinutes),
 	})
 }
 
-// connectionConfig captures the inputs needed to open one GORM pool.
+// connectionConfig captures native pool settings.
 type connectionConfig struct {
-	driver, dsn string
-	logMode gormLogger.LogLevel
+	driver, dsn             string
+	logQueries              bool
 	slowThreshold, lifetime time.Duration
-	maxIdle, maxOpen int
+	maxIdle, maxOpen        int
 }
 
-// openConfiguredConnection keeps production and isolated databases on the same GORM path.
-func (c *Connections) openConfiguredConnection(name string, cfg connectionConfig) (*gorm.DB, error) {
-	dialector, err := openDialector(cfg.driver, cfg.dsn)
+// openConfiguredConnection opens a native pool and applies shared lifecycle settings.
+func (c *Connections) openConfiguredConnection(name string, cfg connectionConfig) (orm.DB, error) {
+	sqlDB, dialect, err := openSQL(cfg.driver, cfg.dsn)
 	if err != nil {
-		return nil, err
+		return orm.DB{}, err
 	}
-	queryLogger := newGORMQueryLogger(cfg.logMode, cfg.slowThreshold)
-{{- if .Components.Metrics }}
-	if c != nil && (c.inspectManager != nil || (c.metrics != nil && c.metrics.DatabaseEnabled())) {
-		var metricsManager *metrics.Manager
-		if c.metrics != nil && c.metrics.DatabaseEnabled() {
-			metricsManager = c.metrics
-		}
-		queryLogger = newMetricsQueryLogger(queryLogger, metricsManager, c.inspectManager, name, cfg.driver, cfg.slowThreshold)
-	}
-{{- end }}
-
-	db, err := gorm.Open(dialector, newGORMConfig(queryLogger))
-	if err != nil {
-		return nil, err
-	}
-
-	sqlDB, err := db.DB()
-	if err != nil {
-		return nil, err
-	}
-{{- if .Components.Metrics }}
-	if metricsLogger, ok := queryLogger.(*metricsQueryLogger); ok {
-		metricsLogger.BindSQLDB(sqlDB)
-	}
-{{- end }}
-
 	if cfg.maxIdle > 0 {
 		sqlDB.SetMaxIdleConns(cfg.maxIdle)
 	}
-
 	if cfg.maxOpen > 0 {
 		sqlDB.SetMaxOpenConns(cfg.maxOpen)
 	}
-
 	sqlDB.SetConnMaxLifetime(cfg.lifetime)
 	if err := sqlDB.Ping(); err != nil {
-		return nil, errors.Join(err, sqlDB.Close())
+		return orm.DB{}, errors.Join(err, sqlDB.Close())
 	}
-
-	return db, nil
+	config := orm.Config{Dialect: orm.Dialect(dialect)}
+	if cfg.logQueries {
+		config.Logger = orm.NewConsoleLogger(os.Stderr)
+		config.Logger.SlowThreshold = cfg.slowThreshold
+	}
+{{- if .Components.Metrics }}
+	if c.inspectManager != nil || (c.metrics != nil && c.metrics.DatabaseEnabled()) {
+		config.Logger = c.statementLogger(name, dialect, sqlDB, cfg)
+	}
+{{- end }}
+	c.pools[name] = sqlDB
+	c.dialects[name] = dialect
+	return orm.Open(sqlDB, config), nil
 }
 
-// newGORMConfig keeps persisted timestamps independent of the host machine's timezone.
-func newGORMConfig(queryLogger gormLogger.Interface) *gorm.Config {
-	return &gorm.Config{
-		SkipDefaultTransaction:                   true,
-		DisableForeignKeyConstraintWhenMigrating: true,
-		DisableAutomaticPing:                     false,
-		FullSaveAssociations:                     false,
-		Logger:                                   queryLogger,
-		NowFunc: func() time.Time {
-			return time.Now().UTC()
-		},
+// SQL supplies the selected native pool and its canonical dialect.
+func (c *Connections) SQL(name string) (*sql.DB, string, error) {
+	if name == "" || name == "default" {
+		name = c.defaultName()
 	}
-}
-
-func newGORMQueryLogger(level gormLogger.LogLevel, slowThreshold time.Duration) gormLogger.Interface {
-	return gormLogger.New(
-		log.New(newGORMSingleLineWriter(os.Stderr), "", 0),
-		gormLogger.Config{
-			SlowThreshold:             slowThreshold,
-			LogLevel:                  level,
-			IgnoreRecordNotFoundError: false,
-			ParameterizedQueries:      false,
-			Colorful:                  true,
-		},
-	)
+	if _, err := c.get(name); err != nil {
+		return nil, "", err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pools[name], c.dialects[name], nil
 }
 
 // buildDSN builds a driver-specific DSN from environment variables.

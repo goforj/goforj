@@ -46,7 +46,6 @@ var WorkflowDocsMap = map[string][]DocReference{
 		{Path: "async/event-subscribers.md", Heading: "Registration Timing"},
 	},
 	"goforj-add-data-resource": {
-		{Path: "data/repositories.md", Heading: "Generate a Repository"},
 		{Path: "data/migrations.md", Heading: "Create a Migration"},
 		{Path: "data/driver-selection.md", Heading: "Build with Both Drivers {#two-decisions}"},
 	},
@@ -205,7 +204,7 @@ func EvalFixtures() []EvalFixture {
 			Task:                "add users HTTP route with service and repository",
 			WantWorkflowID:      "goforj-add-http-route",
 			WantCommandParts:    []string{"make:controller", "route:list"},
-			WantFileParts:       []string{"internal/<domain>/controller.go", "internal/<domain>/service.go", "internal/<domain>/repository.go", "app/routes.go", "inject_http_controllers_app.go", "inject_repositories_app.go"},
+			WantFileParts:       []string{"internal/<domain>/controller.go", "internal/<domain>/service.go", "app/routes.go", "inject_http_controllers_app.go"},
 			WantDocsPaths:       []string{"applications/routes.md", "applications/controllers.md", "developer-tools/wiring-recipes.md"},
 			WantTools:           []string{"workflow-plan", "registration-points", "docs-section-pack", "generated-file-policy", "validation-plan", "route-list"},
 			WantValidationParts: []string{"go test ./...", "forj build", "route:list"},
@@ -281,7 +280,7 @@ func RegressionFixtures() []EvalFixture {
 				"goforj-frontend-change",
 			},
 			WantCommandParts: []string{"make:migration", "forj migrate", "make:model", "make:controller", "make:job", "make:event", "make:subscriber", "make:schedule", "make:command"},
-			WantWarningParts: []string{"Never hand-create GORM models", "domain-native table names"},
+			WantWarningParts: []string{"Generate persisted models and typed queries with make:model", "domain-native table names"},
 		},
 		{
 			Name:           "library application composition generalization",
@@ -328,8 +327,8 @@ func likelyProviderSet(output string) string {
 		return "inject_jobs_app.go"
 	case strings.Contains(lower, "schedule"):
 		return "inject_schedules_app.go"
-	case strings.Contains(lower, "repository"):
-		return "inject_repositories_app.go"
+	case strings.Contains(lower, "repository") || strings.Contains(lower, "orm.db"):
+		return "inject_services_app.go"
 	default:
 		return "inject_services_app.go"
 	}

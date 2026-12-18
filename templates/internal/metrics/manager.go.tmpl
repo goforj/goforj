@@ -1080,7 +1080,7 @@ type DatabaseStatementMetricEvent struct {
 	Duration   time.Duration
 }
 
-// RecordDatabaseStatement updates framework-owned database metrics from GORM inspect events.
+// RecordDatabaseStatement updates framework-owned database metrics from ORM events.
 func (m *Manager) RecordDatabaseStatement(event DatabaseStatementMetricEvent) {
 	if !m.DatabaseEnabled() {
 		return
@@ -1121,7 +1121,7 @@ func (m *Manager) RecordDatabaseQueryFingerprintInfo(event DatabaseQueryFingerpr
 	m.databaseQueryFingerprintInfo.WithLabelValues(connection, driver, target, fingerprint, queryShape).Set(1)
 }
 
-// RecordDatabaseSlowQuery updates framework-owned slow query metrics from GORM inspect events.
+// RecordDatabaseSlowQuery updates framework-owned slow query metrics from ORM events.
 func (m *Manager) RecordDatabaseSlowQuery(event DatabaseSlowQueryMetricEvent) {
 	if !m.DatabaseEnabled() {
 		return
