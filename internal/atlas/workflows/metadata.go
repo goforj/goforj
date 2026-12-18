@@ -7,6 +7,7 @@ import (
 
 	atlasdocs "goforj.dev/internal/atlas/docs"
 	"goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/atlas/skills"
 )
 
 // WorkflowDocsMap maps workflow ids to the docs sections agents should read first.
@@ -368,23 +369,13 @@ func matchingOverlays(overlays []string, task string) []string {
 // productOverlays selects starter-kit guidance for tasks that touch the frontend.
 func productOverlays(project project.Project, task string) []string {
 	lower := strings.ToLower(task)
-	kit := strings.ToLower(strings.TrimSpace(project.FrontendKit))
-	if kit == "" {
+	if !frontendTask(lower) && !hasTaskWord(lower, "login", "auth", "authentication", "starter") {
 		return nil
 	}
-	if !containsAny(lower, "frontend", "ui", "view", "page", "screen", "dashboard", "login", "auth", "vue", "react", "templ", "htmx", "starter") {
-		return nil
+	if name, _ := skills.StarterKitGuidance(project.FrontendKit); name != "" {
+		return []string{name}
 	}
-	switch kit {
-	case "vue":
-		return []string{"goforj-vue-starter-kit"}
-	case "react":
-		return []string{"goforj-react-starter-kit"}
-	case "templ_htmx", "templ-htmx", "templ", "htmx":
-		return []string{"goforj-templ-htmx-starter-kit"}
-	default:
-		return nil
-	}
+	return nil
 }
 
 // mergeOverlays combines applicable skills in first-seen order.

@@ -9,6 +9,7 @@ import (
 	"goforj.dev/internal/atlas/diagnostics"
 	atlasdocs "goforj.dev/internal/atlas/docs"
 	"goforj.dev/internal/atlas/project"
+	"goforj.dev/internal/atlas/skills"
 )
 
 // Inventory contains app-aware project facts used by workflow planning.
@@ -163,6 +164,7 @@ func Plan(ctx Context, req PlanRequest) (PlanResult, bool) {
 	scope := makeScope(app)
 	scope.searchConfirmed = projectHasSearch(p)
 	scope.migrationAdvice = migrationAdvice(strings.ToLower(req.Task))
+	scope.frontendKit = p.FrontendKit
 	layout := appLayout(app)
 	layout.searchConfirmed = scope.searchConfirmed
 
@@ -188,6 +190,11 @@ func Plan(ctx Context, req PlanRequest) (PlanResult, bool) {
 	return result, true
 }
 
+// frontendTask matches explicit UI work without treating words such as build or preview as frontend tasks.
+func frontendTask(task string) bool {
+	return hasTaskWord(task, "frontend", "ui", "view", "views", "page", "pages", "screen", "screens", "dashboard", "shadcn", "react", "vue", "templ", "htmx")
+}
+
 // ClassifyAll returns every independently useful workflow present in a broad task.
 func ClassifyAll(task string) []string {
 	lower := strings.ToLower(task)
@@ -211,10 +218,10 @@ func ClassifyAll(task string) []string {
 		add("goforj-add-event-workflow", containsAny(lower, "event", "subscriber") || hasTaskWord(lower, "publish", "publishes"))
 		add("goforj-add-schedule", containsAny(lower, "schedule", "scheduler", "cron", "recurring", "daily") && (!featureTask || containsAny(lower, "cron", "scheduler", "scheduled job", "recurring job", "daily job")))
 		add("goforj-add-app-command", appCommandTask(lower))
-		add("goforj-frontend-change", hasTaskWord(lower, "frontend", "ui", "view", "views", "page", "pages", "react", "vue", "templ", "htmx"))
 		add("goforj-debug-runtime", containsAny(lower, "debug", "diagnose", "runtime failure", "investigate logs", "troubleshoot"))
 		add("goforj-multi-app-change", containsAny(lower, "named app", "multi-app", "additional app"))
 	}
+	add("goforj-frontend-change", frontendTask(lower))
 	add("goforj-catalog-search", catalogSearchTask(lower))
 	add("goforj-add-http-route", newHTTPMethod.MatchString(lower) || catalogSearchEndpoint(lower))
 	add("goforj-notification-delivery", isNotificationTask(lower))
@@ -286,6 +293,8 @@ func Classify(task string) string {
 		return "goforj-add-data-resource"
 	case appCommandTask(lower):
 		return "goforj-add-app-command"
+	case frontendTask(lower):
+		return "goforj-frontend-change"
 	case containsAny(lower, "validate", "test", "verify", "review"):
 		return "goforj-validate-change"
 	default:
@@ -503,6 +512,7 @@ func Resources(ctx Context) ResourceInventory {
 }
 
 type appScope struct {
+	frontendKit     string
 	migrationAdvice string
 	searchConfirmed bool
 	make            string
@@ -833,6 +843,11 @@ func workflowSegments(workflowIDs []string, scope appScope, layout layout) ([]Wo
 func workflowSteps(workflowID string, scope appScope) []PlanStep {
 	if steps, ok := applicationWorkflowSteps(workflowID, scope); ok {
 		return steps
+	}
+	if workflowID == "goforj-frontend-change" {
+		if name, guidance := skills.StarterKitGuidance(scope.frontendKit); name != "" {
+			return []PlanStep{{WorkflowID: workflowID, Action: "Read " + name + " when available. " + guidance, Purpose: "choose the UI approach before building screens"}}
+		}
 	}
 	if workflowID == "goforj-catalog-search" {
 		if !scope.searchConfirmed {

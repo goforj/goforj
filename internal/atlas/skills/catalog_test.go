@@ -173,3 +173,22 @@ func TestWorkflowSkillsSupportLocalInspection(t *testing.T) {
 		}
 	}
 }
+
+// TestStarterKitReuse keeps the local entry points available to skills-only clients.
+func TestStarterKitReuse(t *testing.T) {
+	for _, tc := range []struct{ kit, entry, shell string }{
+		{"vue", "src/router.ts", "src/App.vue"},
+		{"react", "src/main.tsx", "src/App.tsx"},
+	} {
+		name, _ := StarterKitGuidance(tc.kit)
+		kit, ok := ByName(name)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		for _, want := range []string{tc.entry, tc.shell, "components.json", "src/components/ui", "src/style.css", "ask once", "unattended runs"} {
+			if !strings.Contains(kit.Content, want) {
+				t.Errorf("%s missing %q", name, want)
+			}
+		}
+	}
+}

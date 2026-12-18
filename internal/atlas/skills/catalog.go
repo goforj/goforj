@@ -32,8 +32,8 @@ func Catalog() []Skill {
 		skill("goforj-runtime-workflows", "Build, run, dev, app prefixes, and binaries.", runtimeWorkflows),
 		skill("goforj-database-and-data-access", "Repository/service boundaries, schema-derived models, relationships, and safe schema inspection.", databaseDataAccess),
 		skill("goforj-observability", "Logs, metrics, app/runtime identity, and Lighthouse boundaries.", observability),
-		skill("goforj-vue-starter-kit", "Vue starter kit paths, auth defaults, and embedded frontend assets.", vueStarterKit),
-		skill("goforj-react-starter-kit", "React starter kit paths, auth defaults, and embedded frontend assets.", reactStarterKit),
+		skill("goforj-vue-starter-kit", "Build Vue screens with the existing shadcn-vue components, router, theme and authentication.", vueStarterKit),
+		skill("goforj-react-starter-kit", "Build React screens with the existing shadcn/ui components, router, theme and authentication.", reactStarterKit),
 		skill("goforj-templ-htmx-starter-kit", "templ and htmx starter kit paths, server-rendered UI, auth defaults, and embedded frontend assets.", templHTMXStarterKit),
 		skill("goforj-testing-and-validation", "Validation commands and render hygiene.", testingValidation),
 		skill("goforj-add-http-route", "Workflow for adding HTTP routes, controllers, services, and route verification.", addHTTPRoute),
@@ -354,10 +354,26 @@ Use app/runtime identity when reasoning about logs and metrics:
 Each App wires its routes, resource managers, logger, and inspect history into the shared Lighthouse runtime. Look in the App's wiring for missing resources or inspects. Group metrics by App. Lighthouse is the operator UI; Atlas is the agent-facing guidance and read-only tool layer.
 `
 
+// designChoice reserves the design question for new interfaces where the user has not chosen a direction.
+const designChoice = "For a new UI with no stated design preference, ask once before building screens. Name the available components and recommend extending the installed kit. Offer a custom design as the alternative. An instruction to use the existing frontend already selects reuse. Honor explicit choices without asking again. For incremental work or unattended runs, reuse the existing UI by default. Preserve routing, authentication, layout and theme unless the task calls for changes."
+
+// vueDesign identifies the controls to inspect before proposing a new Vue interface.
+const vueDesign = "Inspect the Vue starter's components.json and src/components/ui for shadcn-vue controls. " + designChoice
+
+// reactDesign identifies the controls to inspect before proposing a new React interface.
+const reactDesign = "Inspect the React starter's components.json and src/components/ui for shadcn/ui controls. " + designChoice
+
+// componentReuse keeps feature styling compatible with the installed design system.
+const componentReuse = "Read src/style.css and a working screen before editing. Use the local Button, Input, Dialog and other available controls. Compose missing features from those controls and existing theme tokens. A disabled showcase can still leave the components installed. Check the files before assuming anything is missing. Keep custom styles local to the feature. Verify the result in the existing layout and test keyboard navigation, theme switching and sign-in where enabled."
+
 const vueStarterKit = `
 # GoForj Vue Starter Kit
 
-The Vue starter kit is app-local.
+` + vueDesign + `
+
+Read src/main.ts, src/App.vue and src/router.ts. Add screens under src/views and extend the existing routes and navigation. Check src/components/AppSidebar.vue and src/components/PageHeader.vue before creating equivalents. Keep the router, theme initialization and stylesheet imports in src/main.ts unless the task requires changing them.
+
+` + componentReuse + `
 
 Default app frontend source lives under:
 
@@ -377,7 +393,11 @@ Keep fast requests visually stable: delay transient skeletons or spinners briefl
 const reactStarterKit = `
 # GoForj React Starter Kit
 
-The React starter kit is app-local.
+` + reactDesign + `
+
+Read src/main.tsx and src/App.tsx. Extend the existing routes and navigation. Keep the router, theme initialization and stylesheet imports in src/main.tsx unless the task requires changing them.
+
+` + componentReuse + `
 
 Default app frontend source lives under:
 
