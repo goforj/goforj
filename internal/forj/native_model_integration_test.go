@@ -36,7 +36,7 @@ func TestNativeModelFlow(t *testing.T) {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), program, args...)
 		cmd.Dir = root
-		cmd.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off", "GOFORJ_TOOLCHAIN": "local"})
+		cmd.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s %v: %v\n%s", program, args, err, out)

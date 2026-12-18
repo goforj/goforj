@@ -626,17 +626,23 @@ func TestNotificationResourceSentinelsCoverMaximumCompositions(t *testing.T) {
 	}
 }
 
-// TestRenderWorkerToolchain keeps the checkout's forj active when a fixture replaces goforj.dev.
+// TestRenderWorkerToolchain verifies that the render worker runs its selected executable with the workspace caches.
 func TestRenderWorkerToolchain(t *testing.T) {
 	if os.Getenv("GOFORJ_RENDER_CHECK_HELPER") == "1" {
-		if got := os.Getenv("GOFORJ_TOOLCHAIN"); got != "local" {
-			t.Fatalf("GOFORJ_TOOLCHAIN = %q, want local", got)
+		if os.Getenv("GOMODCACHE") != os.Getenv("TEST_MODULE_CACHE") || os.Getenv("GOCACHE") != os.Getenv("TEST_BUILD_CACHE") {
+			t.Fatal("render worker did not pass the workspace caches")
 		}
 		return
 	}
 	t.Setenv("GOFORJ_RENDER_CHECK_HELPER", "1")
-	t.Setenv("GOFORJ_TOOLCHAIN", "auto")
-	worker := renderComboWorker{forjExecutable: os.Args[0], workspaceRoot: t.TempDir()}
+	worker := renderComboWorker{
+		forjExecutable: os.Args[0],
+		workspaceRoot:  t.TempDir(),
+		moduleCache:    t.TempDir(),
+		buildCache:     t.TempDir(),
+	}
+	t.Setenv("TEST_MODULE_CACHE", worker.moduleCache)
+	t.Setenv("TEST_BUILD_CACHE", worker.buildCache)
 	if err := worker.runForj("-test.run=^TestRenderWorkerToolchain$"); err != nil {
 		t.Fatal(err)
 	}
