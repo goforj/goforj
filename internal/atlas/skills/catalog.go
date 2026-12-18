@@ -265,7 +265,8 @@ When several returned values describe one application result, prefer a named res
 `
 
 // MigrationLayout keeps schema examples consistent across local guidance and MCP plans.
-const MigrationLayout = "Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table and leave a blank line between tables."
+const MigrationLayout = "Prefer one migration per new table. Group related tables when it makes sense to apply and roll them back together. " +
+	"Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table. In a shared migration, leave a blank line between tables."
 
 // DatabaseSelection keeps local test setup separate from the App's database configuration.
 const DatabaseSelection = "Keep the App's configured database unless the user requests a change. Check .goforj.yml and the active App environment. Use the existing Docker Compose service for local development when available. If the service is unavailable, report which checks are blocked. Do not switch the App to SQLite to unblock tests. Run tests against an isolated database without changing DB_DRIVER, DB_SUPPORTED_DRIVERS or DB_DATABASE in .env, .env.example or .env.testing."
@@ -283,7 +284,9 @@ Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc
 
 ` + MigrationLayout + `
 
-Create the parent table first. A handle must be unique within a team, but different teams can use the same handle.
+Usually, run 'forj make:migration create_teams' first and 'forj make:migration create_members' second so the parent table exists before the child references it.
+
+In this example, the App introduces teams and memberships as a single feature and rolls them back together. The shared migration creates the parent first and drops it last. Each handle must be unique within its team.
 
     // Up
     s.CreateTable("teams",
