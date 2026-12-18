@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -23,16 +24,35 @@ const (
 
 // InstallDiscovery keeps user configuration conflicts from failing a completed Project setup.
 func InstallDiscovery(selected []string, dry, router bool) {
-	if len(selected) == 0 {
-		return
-	}
-	if err := runDiscovery(discoveryInstall, dry, selected, false, false, router); err != nil {
-		fmt.Fprintf(os.Stderr, "Warning: skipped user-wide discovery for affected agents: %v\n", err)
-	}
+	InstallDiscoveryTo(os.Stdout, selected, dry, router)
 }
 
-// runDiscovery validates the selection before touching any files and reports each client independently.
+// InstallDiscoveryTo separates per-file details from warnings and reports whether a new agent session is needed.
+func InstallDiscoveryTo(out io.Writer, selected []string, dry, router bool) bool {
+	if len(selected) == 0 {
+		return false
+	}
+	run := discoveryRun{out: out}
+	if err := run.apply(discoveryInstall, dry, selected, false, false, router); err != nil {
+		fmt.Fprintf(os.Stderr, "Warning: skipped user-wide discovery for affected agents: %v\n", err)
+	}
+	return run.changed
+}
+
+// discoveryRun tracks successful writes across clients, including partial installs.
+type discoveryRun struct {
+	out     io.Writer
+	changed bool
+}
+
+// runDiscovery shows per-client details for explicit Atlas commands.
 func runDiscovery(action discoveryAction, dry bool, names []string, all, projectFlags, router bool) error {
+	run := discoveryRun{out: os.Stdout}
+	return run.apply(action, dry, names, all, projectFlags, router)
+}
+
+// apply validates the selection before touching any files and reports each client independently.
+func (r *discoveryRun) apply(action discoveryAction, dry bool, names []string, all, projectFlags, router bool) error {
 	if projectFlags || (all && len(names) > 0) {
 		return fmt.Errorf("--global cannot combine Project settings, --no-global or conflicting agent selections")
 	}
@@ -70,11 +90,11 @@ func runDiscovery(action discoveryAction, dry bool, names []string, all, project
 	var plannedClaude string
 	for _, agent := range selected {
 		if router {
-			if err := manageRouter(agent, action, dry); err != nil {
+			if err := r.manageRouter(agent, action, dry); err != nil {
 				failures = append(failures, fmt.Errorf("%s: %w", agent.DisplayName(), err))
 			}
 		}
-		if err := manageDiscovery(agent, action, dry, plannedClaude); err != nil {
+		if err := r.manageDiscovery(agent, action, dry, plannedClaude); err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", agent.DisplayName(), err))
 		} else if dry && agent == agents.Claude {
 			plannedClaude, _ = agent.DiscoveryPath()
@@ -84,7 +104,7 @@ func runDiscovery(action discoveryAction, dry bool, names []string, all, project
 }
 
 // manageDiscovery uses the same anchored rule for every native instruction format.
-func manageDiscovery(agent agents.Agent, action discoveryAction, dry bool, plannedClaude string) error {
+func (r *discoveryRun) manageDiscovery(agent agents.Agent, action discoveryAction, dry bool, plannedClaude string) error {
 	path, err := agent.DiscoveryPath()
 	if err != nil {
 		return err
@@ -104,7 +124,7 @@ func manageDiscovery(agent agents.Agent, action discoveryAction, dry bool, plann
 		return err
 	}
 	if agent == agents.OpenCode && content == nil && action != discoveryRemove {
-		if inherited, err := openCodeFallback(action, plannedClaude); inherited || err != nil {
+		if inherited, err := r.openCodeFallback(action, plannedClaude); inherited || err != nil {
 			return err
 		}
 	}
@@ -124,20 +144,21 @@ func manageDiscovery(agent agents.Agent, action discoveryAction, dry bool, plann
 		state = "stale"
 	}
 	if action == discoveryCheck || (action != discoveryInstall && !present) || next == string(content) {
-		fmt.Printf("%s discovery: %s (%s)\n", agent.DisplayName(), state, path)
+		fmt.Fprintf(r.out, "%s discovery: %s (%s)\n", agent.DisplayName(), state, path)
 		return nil
 	}
 	if dry {
-		fmt.Printf("Would %s %s discovery in %s\n", action, agent.DisplayName(), path)
+		fmt.Fprintf(r.out, "Would %s %s discovery in %s\n", action, agent.DisplayName(), path)
 		return nil
 	}
 	if err := writeDiscovery(path, []byte(next), mode); err != nil {
 		return err
 	}
+	r.changed = true
 	if action == discoveryRemove {
-		fmt.Printf("Removed GoForj discovery from %s. Start a new session.\n", path)
+		fmt.Fprintf(r.out, "Removed GoForj discovery from %s. Start a new session.\n", path)
 	} else {
-		fmt.Printf("Added or refreshed GoForj discovery in %s. Start a new session.\n", path)
+		fmt.Fprintf(r.out, "Added or refreshed GoForj discovery in %s. Start a new session.\n", path)
 	}
 	return nil
 }
@@ -183,7 +204,7 @@ func readInstructionFile(path string, defaultMode os.FileMode) ([]byte, os.FileM
 }
 
 // openCodeFallback avoids shadowing the user's Claude instructions or editing another client's profile.
-func openCodeFallback(action discoveryAction, plannedClaude string) (bool, error) {
+func (r *discoveryRun) openCodeFallback(action discoveryAction, plannedClaude string) (bool, error) {
 	for _, key := range []string{"OPENCODE_DISABLE_CLAUDE_CODE", "OPENCODE_DISABLE_CLAUDE_CODE_PROMPT"} {
 		if value := os.Getenv(key); value == "1" || value == "true" {
 			return false, nil
@@ -196,7 +217,7 @@ func openCodeFallback(action discoveryAction, plannedClaude string) (bool, error
 	path := filepath.Join(home, ".claude", "CLAUDE.md")
 	data, _, err := readInstructionFile(path, 0600)
 	if err == nil && path == plannedClaude && action == discoveryInstall {
-		fmt.Printf("OpenCode would inherit discovery from %s\n", path)
+		fmt.Fprintf(r.out, "OpenCode would inherit discovery from %s\n", path)
 		return true, nil
 	}
 	if err != nil || data == nil {
@@ -207,11 +228,11 @@ func openCodeFallback(action discoveryAction, plannedClaude string) (bool, error
 		return false, fmt.Errorf("%s: %w", path, err)
 	}
 	if present && path == plannedClaude && action == discoveryUpdate {
-		fmt.Printf("OpenCode would inherit discovery from %s\n", path)
+		fmt.Fprintf(r.out, "OpenCode would inherit discovery from %s\n", path)
 		return true, nil
 	}
 	if present && next == string(data) {
-		fmt.Printf("OpenCode discovery: current (inherited from %s)\n", path)
+		fmt.Fprintf(r.out, "OpenCode discovery: current (inherited from %s)\n", path)
 		return true, nil
 	}
 	if action == discoveryCheck {
@@ -219,7 +240,7 @@ func openCodeFallback(action discoveryAction, plannedClaude string) (bool, error
 		if present {
 			state = "stale"
 		}
-		fmt.Printf("OpenCode discovery: %s (inherited from %s)\n", state, path)
+		fmt.Fprintf(r.out, "OpenCode discovery: %s (inherited from %s)\n", state, path)
 		return true, nil
 	}
 	if action == discoveryUpdate && !present {

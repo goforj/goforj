@@ -145,8 +145,11 @@ func TestRecommendedLibraryGuidance(t *testing.T) {
 // TestFeatureSkillsTeachTheSameWorkflow checks each skill independently because an agent may load only one.
 func TestFeatureSkillsTeachTheSameWorkflow(t *testing.T) {
 	for name, phrases := range map[string][]string{
-		"goforj-migrations":        {"s.CreateTable", "s.DropTable", "s.AddColumn", "s.DropColumn", "Reserve s.SQL", "forj migrate --dry-run"},
-		"goforj-add-data-resource": {"s.CreateTable", "forj make:model posts --package posts", "r.Builder(ctx)", "inject_services_app.go"},
+		"goforj-add-http-route":    {"call a typed service method", "shared switch"},
+		"goforj-http-handlers":     {"call a typed service method", "shared switch"},
+		"goforj-go-package-design": {"Replace scaffold comments when behavior changes"},
+		"goforj-migrations":        {"Put each column on its own line", "s.CreateTable", "s.DropTable", "s.AddColumn", "s.DropColumn", "Reserve s.SQL", "forj migrate --dry-run"},
+		"goforj-add-data-resource": {"each column on its own line", "s.CreateTable", "forj make:model posts --package posts", "r.Builder(ctx)", "inject_services_app.go"},
 		"goforj-app-registration":  {"NewService(repo *PostRepo)", "NewController(service *Service)", "NewAddCmd(service *Service)", "appSet"},
 		"goforj-add-app-command":   {"cmd.Arg(&c.Title)", "cmd.Flag(&c.DryRun)", "c.service.Add(ctx, c.Title)", "forj posts:add --help"},
 	} {

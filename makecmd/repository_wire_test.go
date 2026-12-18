@@ -142,3 +142,61 @@ func customProvider() int { return 1 }
 		}
 	}
 }
+
+// TestRepositorySetLayout keeps repeated model generation readable, including sets written by older makers.
+func TestRepositorySetLayout(t *testing.T) {
+	const importPath = "example.com/test/internal/lantern"
+	const packed = `package wire
+
+import (
+	"github.com/goforj/wire"
+	"example.com/test/internal/lantern"
+)
+
+var other = wire.NewSet(first, second)
+var repositorySet = wire.NewSet(
+	wire.Value("keep, this"), // custom provider
+	lantern.NewTicketRepo, lantern.NewDepartmentRepo)
+`
+	for _, tc := range []struct {
+		name, source, prefix string
+	}{
+		{"new", emptyRepositorySet, "\twire.Value(repositorySetPlaceholder{}),\n"},
+		{"empty", "package wire\nimport \"github.com/goforj/wire\"\nvar repositorySet = wire.NewSet()\n", "\twire.Value(repositorySetPlaceholder{}),\n"},
+		{"packed", packed, "\twire.Value(\"keep, this\"), // custom provider\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "repositories.go")
+			if err := os.WriteFile(path, []byte(tc.source), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if tc.source == packed {
+				changed, err := updateRepositorySet(path, importPath, "lantern", "NewTicketRepo")
+				if err != nil || !changed {
+					t.Fatalf("regenerating a packed provider should repair its layout: %v", err)
+				}
+			}
+			for _, name := range []string{"Ticket", "Department", "Staff", "Membership", "Entry", "Attachment", "Delivery", "Export"} {
+				if _, err := updateRepositorySet(path, importPath, "lantern", "New"+name+"Repo"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "var repositorySet = wire.NewSet(\n" + tc.prefix + `	lantern.NewTicketRepo,
+	lantern.NewDepartmentRepo,
+	lantern.NewStaffRepo,
+	lantern.NewMembershipRepo,
+	lantern.NewEntryRepo,
+	lantern.NewAttachmentRepo,
+	lantern.NewDeliveryRepo,
+	lantern.NewExportRepo,
+)`
+			if !strings.Contains(string(got), want) || (tc.source == packed && !strings.Contains(string(got), "wire.NewSet(first, second)")) {
+				t.Fatalf("unexpected provider layout:\n%s", got)
+			}
+		})
+	}
+}

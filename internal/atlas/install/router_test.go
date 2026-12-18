@@ -11,6 +11,7 @@ import (
 // TestGlobalRouterLifecycle checks native formats and protects user edits during removal.
 func TestGlobalRouterLifecycle(t *testing.T) {
 	isolateDiscovery(t)
+	run := discoveryRun{out: os.Stdout}
 	for _, a := range agents.Builtins() {
 		path, err := a.RouterPath()
 		if err != nil {
@@ -23,10 +24,10 @@ func TestGlobalRouterLifecycle(t *testing.T) {
 			marker = "# Keep this comment"
 		}
 		writeFile(t, path, prior)
-		if err := manageRouter(a, discoveryInstall, true); err != nil || readFile(t, path) != prior {
+		if err := run.manageRouter(a, discoveryInstall, true); err != nil || readFile(t, path) != prior {
 			t.Fatalf("preview %s: %v", a, err)
 		}
-		if err := manageRouter(a, discoveryInstall, false); err != nil {
+		if err := run.manageRouter(a, discoveryInstall, false); err != nil {
 			t.Fatal(err)
 		}
 		first := readFile(t, path)
@@ -35,18 +36,18 @@ func TestGlobalRouterLifecycle(t *testing.T) {
 				t.Errorf("%s missing %q", path, token)
 			}
 		}
-		if err := manageRouter(a, discoveryInstall, false); err != nil || readFile(t, path) != first {
+		if err := run.manageRouter(a, discoveryInstall, false); err != nil || readFile(t, path) != first {
 			t.Fatalf("duplicate %s: %v", a, err)
 		}
 		custom := strings.Replace(first, "--router", "--custom", 1)
 		writeFile(t, path, custom)
 		for _, action := range []discoveryAction{discoveryInstall, discoveryUpdate, discoveryRemove} {
-			if err := manageRouter(a, action, false); err == nil || readFile(t, path) != custom {
+			if err := run.manageRouter(a, action, false); err == nil || readFile(t, path) != custom {
 				t.Fatalf("lost custom %s settings", a)
 			}
 		}
 		writeFile(t, path, first)
-		if err := manageRouter(a, discoveryRemove, false); err != nil {
+		if err := run.manageRouter(a, discoveryRemove, false); err != nil {
 			t.Fatal(err)
 		}
 		if body := readFile(t, path); strings.Contains(body, "goforj-router") || !strings.Contains(body, marker) {

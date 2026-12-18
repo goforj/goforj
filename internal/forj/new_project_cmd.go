@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -2746,6 +2747,7 @@ func (c *NewProjectCmd) createProject(m model) error {
 		c.renderer.printRenderDetails()
 	}
 
+	var sessionHint string
 	if m.atlasInstallEnabled() {
 		err = runWithLoader("Installing Atlas agent support", func() error {
 			_, installErr := install.NewInstaller().Install(context.Background(), m.atlasInstallOptions(targetPath))
@@ -2754,18 +2756,23 @@ func (c *NewProjectCmd) createProject(m model) error {
 		if err != nil {
 			return fmt.Errorf("install Atlas in %s: %w", targetPath, err)
 		}
+		if !c.NoGlobal {
+			details := io.Discard
+			if c.Verbose {
+				details = os.Stdout
+			}
+			changed := install.InstallDiscoveryTo(details, m.selectedAtlasAgents(), false, m.selectedAtlasSurfaces().mcp)
+			sessionHint = atlasSessionHint(changed && !c.Verbose)
+		}
 		if c.NoInteraction {
-			clioutput.Result("Installed Atlas agent support")
+			clioutput.Result("Installed Atlas agent support" + sessionHint)
 		}
 	}
 	if c.NoInteraction {
 		clioutput.Result("Project initialized at " + targetPath)
 		c.renderer.printNextSteps()
 	} else {
-		fmt.Println(c.renderer.creationSummary(m.atlasSummary()))
-	}
-	if m.atlasInstallEnabled() && !c.NoGlobal {
-		install.InstallDiscovery(m.selectedAtlasAgents(), false, m.selectedAtlasSurfaces().mcp)
+		fmt.Println(c.renderer.creationSummary(m.atlasSummary() + sessionHint))
 	}
 
 	return nil

@@ -45,17 +45,34 @@ func TestMigrationSkillCoversSchemaAPI(t *testing.T) {
 
 // TestMigrationSkillExamples renders the actual offline examples so guidance cannot drift from the schema API.
 func TestMigrationSkillExamples(t *testing.T) {
-	examples := regexp.MustCompile("(?m)(?:^    [^\\n]+\\n)+").FindAllString(migrations, -1)
+	examples := regexp.MustCompile(`(?m)(?:^    [^\n]+\n(?:\n)?)+`).FindAllString(migrations, -1)
 	if len(examples) != 3 {
 		t.Fatalf("expected table, column and constraint examples, got %d", len(examples))
+	}
+	for _, layout := range []string{
+		`s.CreateTable("teams",
+        schema.ID("id"),
+        schema.String("name", 80),
+    )
+
+    s.CreateTable("members",
+        schema.ID("id"),
+        schema.ForeignID("team_id")`,
+		`schema.Timestamp("created_at").CurrentTimestamp(),
+    )
+    s.UniqueIndex("members",`,
+		`s.DropTable("members")
+    s.DropTable("teams")`,
+	} {
+		if !strings.Contains(examples[0], layout) {
+			t.Fatalf("missing related-table layout %q in:\n%s", layout, examples[0])
+		}
 	}
 	var program strings.Builder
 	program.WriteString("package main\nimport \"goforj.dev/schema\"\nfunc main(){\n")
 	for index, example := range examples {
 		up, down, ok := strings.Cut(example, "// Down")
-		if index == 0 {
-			down = `s.DropTable("members")`
-		} else if !ok {
+		if !ok {
 			t.Fatal("missing rollback example")
 		}
 		for _, driver := range []string{"sqlite", "postgres", "mysql", "mariadb"} {

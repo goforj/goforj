@@ -21,7 +21,12 @@ func TestCreateCommentsBothDirections(t *testing.T) {
 	}
 	for _, example := range []string{
 		`func (CreateOrders) Up(s *schema.Editor) {
-	// New table: s.CreateTable("widgets", schema.ID("id"))
+	// New table
+	// s.CreateTable("widgets",
+	//     schema.ID("id"),
+	//     schema.Text("name"),
+	// )
+
 	// Existing table: s.AddColumn("widgets", schema.Text("label").Nullable())
 }`,
 		`func (CreateOrders) Down(s *schema.Editor) {

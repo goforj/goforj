@@ -1464,25 +1464,9 @@ func (plan *makerPlan) updateRepositorySet(path, repoImportPath, repoPackage, re
 		return false, err
 	}
 	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, path, data, parser.ParseComments)
+	file, set, err := parseRepositorySet(fset, path, data)
 	if err != nil {
 		return false, err
-	}
-	var set *ast.CallExpr
-	for _, decl := range file.Decls {
-		group, ok := decl.(*ast.GenDecl)
-		if !ok || group.Tok != token.VAR {
-			continue
-		}
-		for _, spec := range group.Specs {
-			value := spec.(*ast.ValueSpec)
-			if len(value.Names) == 1 && value.Names[0].Name == "repositorySet" && len(value.Values) == 1 {
-				set, _ = value.Values[0].(*ast.CallExpr)
-			}
-		}
-	}
-	if set == nil || !isWireNewSet(set.Fun) {
-		return false, fmt.Errorf("cannot identify repositorySet in %s", path)
 	}
 	alias := ""
 	if repoPackage != filepath.Base(repoImportPath) {
@@ -1505,7 +1489,7 @@ func (plan *makerPlan) updateRepositorySet(path, repoImportPath, repoPackage, re
 		pkg, ok := sel.X.(*ast.Ident)
 		return ok && pkg.Name == repoPackage && sel.Sel.Name == repoCtor
 	})
-	if (remove && idx < 0) || (!remove && idx >= 0) {
+	if remove && idx < 0 {
 		return false, nil
 	}
 	if remove {
@@ -1513,7 +1497,7 @@ func (plan *makerPlan) updateRepositorySet(path, repoImportPath, repoPackage, re
 		if !astutil.UsesImport(file, repoImportPath) {
 			astutil.DeleteNamedImport(fset, file, alias, repoImportPath)
 		}
-	} else {
+	} else if idx < 0 {
 		astutil.AddNamedImport(fset, file, alias, repoImportPath)
 		if len(set.Args) == 0 && file.Scope.Lookup("repositorySetPlaceholder") == nil {
 			placeholder, err := parser.ParseExpr("wire.Value(repositorySetPlaceholder{})")
@@ -1529,7 +1513,72 @@ func (plan *makerPlan) updateRepositorySet(path, repoImportPath, repoPackage, re
 	if err := format.Node(&buf, fset, file); err != nil {
 		return false, err
 	}
-	return true, plan.goLines(path, strings.Split(buf.String(), "\n"))
+	source, err := layoutRepositorySet(path, buf.String())
+	if err != nil {
+		return false, err
+	}
+	if !remove && idx >= 0 && source == buf.String() {
+		return false, nil
+	}
+	return true, plan.goLines(path, strings.Split(source, "\n"))
+}
+
+// parseRepositorySet identifies the App-owned set without touching other Wire declarations.
+func parseRepositorySet(fset *token.FileSet, path string, data []byte) (*ast.File, *ast.CallExpr, error) {
+	file, err := parser.ParseFile(fset, path, data, parser.ParseComments)
+	if err != nil {
+		return nil, nil, err
+	}
+	var set *ast.CallExpr
+	for _, decl := range file.Decls {
+		group, ok := decl.(*ast.GenDecl)
+		if !ok || group.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range group.Specs {
+			value := spec.(*ast.ValueSpec)
+			if len(value.Names) == 1 && value.Names[0].Name == "repositorySet" && len(value.Values) == 1 {
+				set, _ = value.Values[0].(*ast.CallExpr)
+			}
+		}
+	}
+	if set == nil || !isWireNewSet(set.Fun) {
+		return nil, nil, fmt.Errorf("cannot identify repositorySet in %s", path)
+	}
+	return file, set, nil
+}
+
+// layoutRepositorySet restores line breaks that gofmt cannot infer for newly inserted AST nodes.
+func layoutRepositorySet(path, source string) (string, error) {
+	// Import edits change byte offsets. Use the printed arguments so nested calls and comments stay intact.
+	fset := token.NewFileSet()
+	_, set, err := parseRepositorySet(fset, path, []byte(source))
+	if err != nil {
+		return "", err
+	}
+	file := fset.File(set.Lparen)
+	var out strings.Builder
+	start := 0
+	prev := set.Lparen
+	for _, arg := range set.Args {
+		if file.Line(prev) == file.Line(arg.Pos()) {
+			pos := file.Offset(arg.Pos())
+			out.WriteString(source[start:pos])
+			out.WriteByte('\n')
+			start = pos
+		}
+		prev = arg.End()
+	}
+	if len(set.Args) > 0 && file.Line(prev) == file.Line(set.Rparen) {
+		end := file.Offset(prev)
+		out.WriteString(source[start:end])
+		out.WriteByte(',')
+		start = file.Offset(set.Rparen)
+		out.WriteString(source[end:start])
+		out.WriteByte('\n')
+	}
+	out.WriteString(source[start:])
+	return out.String(), nil
 }
 
 // isWireNewSet reports whether the function expression is wire.NewSet.

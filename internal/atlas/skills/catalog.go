@@ -185,7 +185,7 @@ Inspect existing source before running a maker. When help describes '--dry-run' 
 `
 
 // GoDocComments keeps skills-only installations aligned with the Project instructions.
-const GoDocComments = "Before finishing, check every new or changed Go declaration. Document each package, type, constant, package-level variable, function and method, including unexported ones. Start each doc comment with the declared name and write a complete sentence. Start package comments with `Package <name>`. Explain the purpose, constraints or decisions that callers and maintainers need. Avoid narrating ordinary control flow."
+const GoDocComments = "Before finishing, check every new or changed Go declaration. Document each package, type, constant, package-level variable, function and method, including unexported ones. Start each doc comment with the declared name and write a complete sentence. Start package comments with `Package <name>`. Explain the purpose, constraints or decisions that callers and maintainers need. Avoid narrating ordinary control flow. Replace scaffold comments when behavior changes. Describe a concrete rule, such as `// List limits results to departments the caller can access.` Avoid comments that only repeat the method name."
 
 const goPackageDesign = `
 # GoForj Go Package Design
@@ -220,6 +220,9 @@ Package-scoped implementation still registers through the selected app's composi
 When several returned values describe one application result, prefer a named result struct with meaningful fields over an expanding tuple. Preserve conventional and naturally small returns such as '(value, error)'; do not introduce a struct merely to satisfy a numeric rule.
 `
 
+// MigrationLayout keeps schema examples consistent across local guidance and MCP plans.
+const MigrationLayout = "Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table and leave a blank line between tables."
+
 const migrations = `
 # GoForj Migrations
 
@@ -229,7 +232,15 @@ Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc
 
 ## Create related tables
 
-Suppose teams already exists. In Up, create the child table before its indexes. A member can have a different handle in each team.
+` + MigrationLayout + `
+
+Create the parent table first. A handle must be unique within a team, but different teams can use the same handle.
+
+    // Up
+    s.CreateTable("teams",
+        schema.ID("id"),
+        schema.String("name", 80),
+    )
 
     s.CreateTable("members",
         schema.ID("id"),
@@ -242,7 +253,11 @@ Suppose teams already exists. In Up, create the child table before its indexes. 
     s.UniqueIndex("members", "members_team_handle", "team_id", "handle")
     s.Index("members", "members_created", "created_at")
 
-In Down, s.DropTable("members") removes its indexes too. Drop child tables before their parents. Use CascadeOnDelete only when deleting the parent should delete its children. ForeignID alone sets the column type. References enforces the relationship.
+    // Down
+    s.DropTable("members")
+    s.DropTable("teams")
+
+Drop child tables before their parents. Dropping a table removes its indexes too. Use CascadeOnDelete only when deleting the parent should delete its children. ForeignID alone sets the column type. References enforces the relationship.
 
 ## Choose columns and defaults
 
@@ -417,6 +432,9 @@ When validating GoForj framework renders, render test projects in '/tmp'. Never 
 Prefer focused tests first, then rendered smoke tests when templates or generated behavior changed.
 `
 
+// HTTPHandlerDesign keeps the same route boundary in Project instructions, skills and workflow plans.
+const HTTPHandlerDesign = "Each handler should bind its own input, call a typed service method and return the response. Share authentication and error handling where useful. Avoid forwarding operation names to a shared switch."
+
 const addHTTPRoute = `
 # GoForj Add HTTP Route
 
@@ -434,7 +452,7 @@ Prefer the make-command path:
 - default app: 'forj make:controller <name>'
 - named app: 'forj <app> make:controller <name>'
 
-Keep the controller thin. Put business behavior in an application service under 'internal/<domain>'. Wire service constructors through the selected app's service set. Do not edit 'wire_gen.go'.
+` + HTTPHandlerDesign + ` Put business behavior in an application service under 'internal/<domain>'. Wire service constructors through the selected app's service set. Do not edit 'wire_gen.go'.
 
 For a JSON create endpoint on a generated model, check that the Project's pinned web and validation modules provide 'web.BindValid' and 'input.Define'. Declare its writable fields with 'goforj.dev/validation/input' and pass that definition to 'web.BindValid(ctx, definition)'. Set server-owned values after binding. When extending an existing endpoint, preserve its public error codes and response shape.
 
@@ -576,7 +594,7 @@ With Cache v0.8.0 or later, use cache.NewMemory() for an isolated unit test. Kee
 
 When a feature introduces a durable file category such as avatars, invoices, exports, or attachments, inspect existing resources and prefer a purpose-named storage resource when the category has distinct access, retention, or deployment policy. Inject its generated manager/accessor into the owning service; do not write directly to an incidental local directory.
 
-For a new table, read goforj-migrations and run 'forj make:migration create_posts'. Use s.CreateTable and s.DropTable for the schema. Reserve s.SQL for operations the DSL cannot express. Confirm the App and local connection, preview with 'forj migrate --dry-run' and apply with 'forj migrate'. Scope both commands when multiple Apps or connections exist.
+For a new table, read goforj-migrations and run 'forj make:migration create_posts'. Use s.CreateTable and s.DropTable for the schema. ` + MigrationLayout + ` Reserve s.SQL for operations the DSL cannot express. Confirm the App and local connection, preview with 'forj migrate --dry-run' and apply with 'forj migrate'. Scope both commands when multiple Apps or connections exist.
 
 Once the table exists, run 'forj make:model posts --package posts'. Check NewPostRepo in inject_repositories_app.go. Add queries in internal/posts/queries.go using r.Builder(ctx). Inject *PostRepo into NewService and register posts.NewService in inject_services_app.go. Read goforj-app-registration for the command and controller constructors.
 

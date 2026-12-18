@@ -802,7 +802,7 @@ func TestMakeModelFlowIntegration(t *testing.T) {
 		"func NewWidgetRepo(",
 	})
 	assertFileContains(t, filepath.Join(projectDir, "app", "wire", "inject_repositories_app.go"), []string{
-		"models.NewWidgetRepo",
+		"\n\tmodels.NewWidgetRepo,\n\tmodels.NewReceiptRepo,\n)",
 	})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)

@@ -8,7 +8,7 @@ import (
 )
 
 // manageRouter keeps user-wide launchers independent of the working directory and Project files.
-func manageRouter(agent agents.Agent, action discoveryAction, dry bool) error {
+func (r *discoveryRun) manageRouter(agent agents.Agent, action discoveryAction, dry bool) error {
 	path, err := agent.RouterPath()
 	if err != nil {
 		return err
@@ -26,11 +26,11 @@ func manageRouter(agent agents.Agent, action discoveryAction, dry bool) error {
 		if present {
 			state = "current"
 		}
-		fmt.Printf("%s Atlas router: %s (%s)\n", agent.DisplayName(), state, path)
+		fmt.Fprintf(r.out, "%s Atlas router: %s (%s)\n", agent.DisplayName(), state, path)
 		return nil
 	}
 	if dry {
-		fmt.Printf("Would %s %s Atlas router in %s\n", action, agent.DisplayName(), path)
+		fmt.Fprintf(r.out, "Would %s %s Atlas router in %s\n", action, agent.DisplayName(), path)
 		return nil
 	}
 	if len(next) == 0 {
@@ -39,7 +39,8 @@ func manageRouter(agent agents.Agent, action discoveryAction, dry bool) error {
 		err = writeDiscovery(path, next, mode)
 	}
 	if err == nil {
-		fmt.Printf("Updated %s Atlas router configuration in %s. Start a new session.\n", agent.DisplayName(), path)
+		r.changed = true
+		fmt.Fprintf(r.out, "Updated %s Atlas router configuration in %s. Start a new session.\n", agent.DisplayName(), path)
 	}
 	return err
 }
