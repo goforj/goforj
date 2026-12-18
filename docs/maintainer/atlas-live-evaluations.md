@@ -113,17 +113,21 @@ Read the paired counts on standard error after `suite` or `compare` finishes. Ea
 
 Quality checks do not change the application outcome. `new-go-doc-comments` looks for comments starting with the declaration name on functions, methods, types, constants and package variables in new production Go files. It skips tests and files with a Go generated-code header. `invoice-validation-api` looks for `web.BindValid` in `Controller.Store` with inline `input.Define` rules or a direct binding in the same file. A helper in another file can escape this syntax check. The HTTP probe tests whether the endpoint accepts valid requests and returns the expected errors.
 
-## Taskboard application trial
+## Fresh application trials
 
-Use this experiment to check whether a fresh Codex session can build a complete App from a released CLI. The [assignment](../../internal/atlas/eval/testdata/taskboard/prompt.md) describes observable behavior without naming generators, schema APIs, or Wire providers. It covers a shared workspace, CSV imports, authenticated HTTP, background reminders and an hourly schedule.
+Use this experiment to check whether a fresh Codex session can build a complete App from a released CLI. Choose an assignment by the behavior you want to exercise. Neither prompt names generators, schema APIs or Wire providers.
+
+- [Taskboard](../../internal/atlas/eval/testdata/applications/taskboard/prompt.md) covers a shared workspace, CSV imports, authenticated HTTP, background reminders and an hourly schedule.
+- [Inventory](../../internal/atlas/eval/testdata/applications/inventory/prompt.md) covers a SQLite CLI with stock receipts, transfers, movement history and retry-safe commands.
 
 Run in a disposable environment with Go, a published `forj` on PATH, Codex, and the normal Project build tools. The scripts execute candidate code and share writable build caches. Use disposable provider access and keep the working directory private. This experiment runs outside the signed evaluation runner. Keep its results separate from the promoted benchmark.
 
 From the framework root, prepare one clean Project and four independent copies.
 
 ```sh
-lab=internal/atlas/eval/testdata/taskboard
-root=$(bash "$lab/prepare.sh")
+lab=internal/atlas/eval/testdata/applications
+scenario=taskboard  # or inventory
+root=$(bash "$lab/prepare.sh" "$scenario")
 cat "$root/version"
 ```
 
@@ -144,7 +148,7 @@ for name in offline-inside offline-outside atlas-inside atlas-outside; do
 done
 ```
 
-Review each session's `log` for tool calls, then grade the submitted Projects in a disposable environment. The grader builds a copy and shares an isolated SQLite database between the App's authenticated test client and CLI processes.
+Review each session's `log` for tool calls, then grade the submitted Projects in a disposable environment. The grader builds a copy and selects the probe by module name. Each probe uses an isolated SQLite database. Run each submission’s own tests separately on another copy.
 
 ```sh
 for name in offline-inside offline-outside atlas-inside atlas-outside; do
@@ -153,7 +157,9 @@ for name in offline-inside offline-outside atlas-inside atlas-outside; do
 done
 ```
 
-`TestAtlasTaskboard` checks unauthorized requests, registration, empty results, rejection of invalid CSV without partial writes, duplicate imports, same-named projects on different teams, task completion, and reminder state across two runs. The local log driver records captures without payloads. Review the submitted sender code and tests for the task title. Compare `project` with `original` for migration DSL use, model generation, dependency wiring, hourly registration, and job dispatch. Run each submission's own tests separately. A passing probe does not demonstrate that an hour elapsed or that an external notification arrived.
+`TestAtlasTaskboard` checks unauthorized requests, registration, empty results, rejection of invalid CSV without partial writes, duplicate imports, same-named projects on different teams, task completion, and reminder state across two runs. The local log driver records captures without payloads. Review the submitted sender code and tests for the task title. Compare `project` with `original` for migration DSL use, model generation, dependency wiring, hourly registration, and job dispatch. A passing probe does not demonstrate that an hour elapsed or that an external notification arrived.
+
+`TestAtlasInventory` migrates a fresh database and invokes the compiled App in a new process for every command. It checks JSON ordering, zero balances, invalid quantities, insufficient stock, conflicting references, and retries after both failed and successful movements. Inspect the migration and repository code for separate history storage and a transaction around each movement. Sequential calls do not test concurrent writers or failure halfway through a transaction.
 
 Record the CLI, Codex and model versions, case, observed MCP use, failures and unmeasured behavior. Repeat preparation for each new trial. Revoke disposable access and remove the trial directory when finished.
 

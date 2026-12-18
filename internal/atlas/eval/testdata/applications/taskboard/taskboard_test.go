@@ -28,7 +28,7 @@ func TestAtlasTaskboard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	binary := os.Getenv("ATLAS_TASKBOARD_BINARY")
+	binary := os.Getenv("ATLAS_APP_BINARY")
 	if !filepath.IsAbs(binary) {
 		t.Fatal("expected an absolute App binary path")
 	}

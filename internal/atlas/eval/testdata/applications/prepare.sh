@@ -3,15 +3,21 @@
 set -euo pipefail
 umask 077
 here=$(cd "$(dirname "$0")" && pwd)
-root=$(mktemp -d /tmp/atlas-taskboard.XXXXXXXX)
+scenario=${1:-taskboard}
+case "$scenario" in
+  taskboard) name=Taskboard; components=cli,web_api,database_sqlite,auth,jobs,scheduler,notification ;;
+  inventory) name=Inventory; components=cli,database_sqlite ;;
+  *) echo "Expected taskboard or inventory" >&2; exit 1 ;;
+esac
+root=$(mktemp -d "/tmp/atlas-$scenario.XXXXXXXX")
 # Match normal scaffold permissions inside the private trial directory.
 umask 022
 export GOWORK=off
 unset GOFORJ_TOOLCHAIN
 cd "$root"
 forj --version >version
-forj new --no-interaction --name=Taskboard --module=example.com/taskboard \
-  --path="$root/base" --components=cli,web_api,database_sqlite,auth,jobs,scheduler,notification \
+forj new --no-interaction --name="$name" --module="example.com/$scenario" \
+  --path="$root/base" --components="$components" \
   --atlas=custom --atlas-agents=codex --atlas-surfaces=guidelines,skills --no-global >&2
 (
   cd base
@@ -33,6 +39,6 @@ for mode in offline-inside atlas-inside offline-outside atlas-outside; do
     esac
   )
   cp -pR "$dir/project" "$dir/original"
-  sed "s@PROJECT_ROOT@$dir/project@" "$here/prompt.md" >"$dir/prompt"
+  sed "s@PROJECT_ROOT@$dir/project@" "$here/$scenario/prompt.md" >"$dir/prompt"
 done
 printf '%s\n' "$root"

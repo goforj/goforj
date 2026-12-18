@@ -11,7 +11,7 @@ test -s "$dir/prompt"
 case "${dir##*/}" in
   atlas-outside|offline-outside) cd "$dir/elsewhere" ;;
   atlas-inside|offline-inside) cd "$dir/project" ;;
-  *) echo "Expected a prepared Taskboard case" >&2; exit 1 ;;
+  *) echo "Expected a prepared application case" >&2; exit 1 ;;
 esac
 # A second session in a modified Project would invalidate the comparison.
 mkdir "$dir/tmp"
