@@ -266,6 +266,7 @@ When several returned values describe one application result, prefer a named res
 
 // MigrationLayout keeps schema examples consistent across local guidance and MCP plans.
 const MigrationLayout = "Prefer one migration per new table. Group related tables when it makes sense to apply and roll them back together. " +
+	"For separate migrations, check that the parent filename sorts before the child filename. Migrations created in the same second sort by name. " +
 	"Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table. In a shared migration, leave a blank line between tables."
 
 // DatabaseSelection keeps local test setup separate from the App's database configuration.
@@ -284,7 +285,7 @@ Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc
 
 ` + MigrationLayout + `
 
-Usually, run 'forj make:migration create_teams' first and 'forj make:migration create_members' second so the parent table exists before the child references it.
+For separate files, run 'forj make:migration create_teams' and 'forj make:migration create_members'. If the timestamps match, create_members sorts before create_teams. Give the new child migration a later timestamp in its filename before applying either migration. Never rename an applied migration. Confirm the order with 'forj migrate --dry-run'.
 
 In this example, the App introduces teams and memberships as a single feature and rolls them back together. The shared migration creates the parent first and drops it last. Each handle must be unique within its team.
 

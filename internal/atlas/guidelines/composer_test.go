@@ -27,6 +27,7 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		"`forj admin make:controller reports`",
 		"`forj make:job invoices:receipt`",
 		"Never edit `wire_gen.go`",
+		"parent filename sorts before the child filename",
 		"put each provider on its own line",
 		"Keep short method chains on one line",
 		"fit within 100 columns, including indentation",
