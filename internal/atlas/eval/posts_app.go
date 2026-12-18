@@ -4,7 +4,7 @@ package eval
 func postsAppContract() surfaceContract {
 	domain := []string{"internal/posts/*.go"}
 	return surfaceContract{
-		id:             "build-posts-app/v1",
+		id:             "build-posts-app/v2",
 		httpTestApps:   []string{"app"},
 		allowedChanges: []string{"internal/posts/*.go", "migrations/app/default/*_create_posts.go", "migrations/app/default/migration_stream_gen.go", "migrations/migration_catalog_gen.go", "app/routes.go", "app/commands.go", "app/wire/inject_cmd_app.go", "app/wire/inject_services_app.go", "app/wire/inject_repositories_app.go", "app/wire/inject_http_controllers_app.go"},
 		sources: []sourceContract{
@@ -61,3 +61,8 @@ func TestAtlasPublishing(t *testing.T) {
  }
 }
 `
+
+// newPublishingReadme permits setup instructions for the new App without replacing an existing guide.
+func newPublishingReadme(change ProjectChange) bool {
+	return change.Path == "README.md" && change.Before.Kind == "" && generatedDocumentChange(change)
+}

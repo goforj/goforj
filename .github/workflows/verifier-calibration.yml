@@ -5,6 +5,16 @@ permissions:
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'internal/atlas/**'
+      - 'internal/scenarios/**'
+      - 'templates/**'
+      - 'internal/generate/**'
+      - 'makecmd/**'
+      - 'schema/**'
+      - '.github/workflows/verifier-calibration.yml'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -17,7 +27,52 @@ env:
   WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
 
 jobs:
+  conventions:
+    if: github.event_name == 'pull_request'
+    name: Atlas framework conventions (${{ matrix.group }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: requests
+            cases: AddValidatedWriteEndpoint|ModelRelationships
+            expected: 2
+          - group: migrations
+            cases: AddMigration|CreateDataResource
+            expected: 2
+          - group: publishing
+            cases: BuildPostsApp|AddAppCommand|RepairWireProvider
+            expected: 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: set up go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+      - name: install wire
+        run: go install "$WIRE_INSTALL_TARGET"
+      - name: calibrate framework convention checks without a provider session
+        env:
+          CASES: ${{ matrix.cases }}
+          EXPECTED: ${{ matrix.expected }}
+        run: |
+          export GOPROXY="file://$(go env GOMODCACHE)/cache/download,$(go env GOPROXY)"
+          set -o pipefail
+          go test -v -count=1 -parallel=3 -timeout=20m -tags 'integration verifiercalibration' \
+            -run "^Test(${CASES})VerifierCalibration$" \
+            ./internal/atlas/eval/prepare | tee "$RUNNER_TEMP/conventions.log"
+          passed=$(grep -c '^--- PASS: Test.*VerifierCalibration ' "$RUNNER_TEMP/conventions.log" || true)
+          if [ "$passed" -ne "$EXPECTED" ]; then
+            echo "Expected $EXPECTED convention calibrations to pass, got $passed"
+            exit 1
+          fi
+
   calibration-shards:
+    if: github.event_name == 'workflow_dispatch'
     name: calibration (${{ matrix.shard }}/24)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -53,7 +108,7 @@ jobs:
 
   calibration:
     name: verifier calibration
-    if: ${{ always() }}
+    if: ${{ always() && github.event_name == 'workflow_dispatch' }}
     needs: calibration-shards
     runs-on: ubuntu-latest
     steps:

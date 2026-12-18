@@ -280,7 +280,7 @@ func (c *EvalSuiteCmd) Define(cmd *command.Command) {
 	cmd.Name("suite").Summary("Run every promoted evaluation in a suite")
 	cmd.Arg(&c.Suite).Help("Promoted evaluation suite").Default("core")
 	cmd.Flag(&c.Kind).Help("Limit the suite to one measurement kind").In("all", "scaffold", "feature", "repair", "abstention").Default("all")
-	cmd.Flag(&c.Tier).Help("Limit the suite to a cumulative capability tier").In("all", "smoke", "core", "extended").Default("all")
+	cmd.Flag(&c.Tier).Help("Select a capability tier or the framework conventions suite").In("all", "smoke", "core", "extended", "conventions").Default("all")
 	cmd.Flag(&c.Model).Help("Exact Codex model identity").Required()
 	cmd.Flag(&c.ModelProvider).Help("Codex model provider").Default("openai")
 	cmd.Flag(&c.CodexExecutable).Name("codex").Help("Codex executable or PATH name").Default("codex")
@@ -327,13 +327,16 @@ func evaluationIDsForTier(ids []string, tier string) ([]string, error) {
 	if tier == "all" {
 		return append([]string(nil), ids...), nil
 	}
-	catalog, err := eval.LoadCoverageCatalog()
-	if err != nil {
-		return nil, err
-	}
-	covered, err := catalog.EvaluationIDs(eval.CoverageTier(tier))
-	if err != nil {
-		return nil, err
+	covered := conventionEvaluations
+	if tier != "conventions" {
+		catalog, err := eval.LoadCoverageCatalog()
+		if err != nil {
+			return nil, err
+		}
+		covered, err = catalog.EvaluationIDs(eval.CoverageTier(tier))
+		if err != nil {
+			return nil, err
+		}
 	}
 	allowed := make(map[string]bool, len(covered))
 	for _, id := range covered {
@@ -425,7 +428,7 @@ func (command *EvalCompareCmd) Run() (runErr error) {
 func (command *EvalCompareCmd) run(ctx context.Context) (runErr error) {
 	return runEvaluationComparisons(ctx, evaluationInvocation{
 		Model: command.Model, ModelProvider: command.ModelProvider, CodexExecutable: command.CodexExecutable,
-		Credential: command.Credential, Artifacts: command.Artifacts, ArtifactKey: command.ArtifactKey,
+		Credential: command.Credential, Artifacts: command.Artifacts, ArtifactKey: command.ArtifactKey, Progress: os.Stderr,
 	}, []string{command.Evaluation}, command.Trials, 1, []string{command.Control, command.Treatment})
 }
 
@@ -487,6 +490,7 @@ func runEvaluationComparisons(ctx context.Context, invocation evaluationInvocati
 	results, attemptErrors := runEvaluationComparisonJobs(ctx, invocation.Progress, jobs, len(executions), trials, func(ctx context.Context, job evaluationComparisonJob, worker int) (eval.GuidanceDiagnosticResult, []error) {
 		return runEvaluationComparisonJob(ctx, executions[worker], authority.tools, job, profiles)
 	})
+	printPairedSummary(invocation.Progress, evaluationIDs, trials, profiles, results)
 	if err := printEvaluationResults(results, authority.redactor, authority.artifactRoot); err != nil {
 		return err
 	}
@@ -624,7 +628,7 @@ func evaluationComparisonJobs(evaluationIDs []string, trials int) []evaluationCo
 }
 
 // runEvaluationComparisonJobs stores each worker outcome at its planned position, keeping command output reproducible.
-func runEvaluationComparisonJobs(ctx context.Context, progress io.Writer, jobs []evaluationComparisonJob, workerCount, trials int, run func(context.Context, evaluationComparisonJob, int) (eval.GuidanceDiagnosticResult, []error)) ([]eval.GuidanceDiagnosticResult, []error) {
+func runEvaluationComparisonJobs(ctx context.Context, progress io.Writer, jobs []evaluationComparisonJob, workerCount, trials int, run func(context.Context, evaluationComparisonJob, int) (eval.GuidanceDiagnosticResult, []error)) ([]comparisonResult, []error) {
 	commandContext, stop := context.WithCancel(ctx)
 	defer stop()
 	results := make([]eval.GuidanceDiagnosticResult, len(jobs))
@@ -642,11 +646,11 @@ func runEvaluationComparisonJobs(ctx context.Context, progress io.Writer, jobs [
 			stop()
 		}
 	})
-	orderedResults := make([]eval.GuidanceDiagnosticResult, 0, len(jobs))
+	orderedResults := make([]comparisonResult, 0, len(jobs))
 	var attemptErrors []error
 	for index, jobErrors := range errorsByJob {
 		if completed[index] {
-			orderedResults = append(orderedResults, results[index])
+			orderedResults = append(orderedResults, comparisonResult{GuidanceDiagnosticResult: results[index], rejected: len(jobErrors) != 0})
 		}
 		attemptErrors = append(attemptErrors, jobErrors...)
 	}

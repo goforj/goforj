@@ -181,7 +181,7 @@ func TestRunEvaluationComparisonJobsOrdersOutOfOrderWorkerResults(t *testing.T) 
 		completed[index] = make(chan struct{})
 	}
 	type output struct {
-		results []eval.GuidanceDiagnosticResult
+		results []comparisonResult
 		errors  []error
 	}
 	done := make(chan output, 1)
@@ -263,7 +263,7 @@ func TestRunEvaluationComparisonJobsStopsAfterSharedPreparationCacheFailure(t *t
 	var ran []int
 	var lock sync.Mutex
 	done := make(chan struct{})
-	var results []eval.GuidanceDiagnosticResult
+	var results []comparisonResult
 	var runErrors []error
 	go func() {
 		results, runErrors = runEvaluationComparisonJobs(context.Background(), nil, jobs, 2, 2, func(ctx context.Context, job evaluationComparisonJob, _ int) (eval.GuidanceDiagnosticResult, []error) {

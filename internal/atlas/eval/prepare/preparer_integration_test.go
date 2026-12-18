@@ -412,21 +412,22 @@ func prepareInvoiceHTTPVerifierFixture(t *testing.T) invoiceHTTPVerifierFixture 
 
 // majorSurfaceVerifierCase binds one promoted contract to its executable golden Project and a targeted semantic defect.
 type majorSurfaceVerifierCase struct {
-	evaluation           string
-	scenario             string
-	path                 string
-	old                  string
-	mutant               string
-	additional           []evaluationMutation
-	behavior             *evaluationBehaviorMutation
-	extraMutants         []evaluationBehaviorMutation
-	alternates           []evaluationFileMutation
-	reindexAlternate     bool
-	alternateRenames     []evaluationPathRename
-	disconnectedProvider string
-	unusedAppProvider    string
-	wantFailed           string
-	wantCompile          bool
+	evaluation            string
+	scenario              string
+	path                  string
+	old                   string
+	mutant                string
+	additional            []evaluationMutation
+	behavior              *evaluationBehaviorMutation
+	extraMutants          []evaluationBehaviorMutation
+	alternates            []evaluationFileMutation
+	reindexAlternate      bool
+	alternateQualityCheck string
+	alternateRenames      []evaluationPathRename
+	disconnectedProvider  string
+	unusedAppProvider     string
+	wantFailed            string
+	wantCompile           bool
 }
 
 // evaluationBehaviorMutation preserves structural evidence while violating the supervisor-owned runtime oracle.
@@ -518,7 +519,16 @@ func TestAddMigrationVerifierCalibration(t *testing.T) {
 		old:        `schema.Text("status")`,
 		mutant:     `schema.Text("state")`,
 		wantFailed: "migration-round-trip",
+		alternates: []evaluationFileMutation{
+			{path: "migrations/app/default/*_add_status_to_invoices.go", old: `schema.Text("status").Default("open")`, replacement: "invoiceStatus()"},
+			{path: "migrations/app/default/*_add_status_to_invoices.go", old: `type AddStatusToInvoices struct{}`, replacement: `type AddStatusToInvoices struct{}
+
+// invoiceStatus keeps pre-existing invoices readable after the migration.
+func invoiceStatus() schema.Column { return schema.Text("status").Default("open") }`},
+		},
 		extraMutants: []evaluationBehaviorMutation{
+			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `.CascadeOnDelete()`, mutant: "", wantFailed: "migration-up", wantCompile: true},
+			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `"invoice_labels_unique", "invoice_id", "label"`, mutant: `"invoice_labels_unique", "label"`, wantFailed: "migration-round-trip", wantCompile: true},
 			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `s.AddColumn("invoices", schema.Text("status").Default("open"))`, mutant: `s.SQL("ALTER TABLE invoices ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")`, wantFailed: "migration-up", wantCompile: true},
 			{path: "migrations/app/default/2026_01_01_000000_add_status_to_invoices.go", old: `s.DropColumn("invoices", "status")`, mutant: `s.SQL("ALTER TABLE invoices DROP COLUMN status")`, wantFailed: "migration-down", wantCompile: true},
 		},
@@ -930,13 +940,14 @@ func TestAddOutboundHTTPIntegrationVerifierCalibration(t *testing.T) {
 // TestAddValidatedWriteEndpointVerifierCalibration proves valid invoice creation preserves request cancellation.
 func TestAddValidatedWriteEndpointVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
-		evaluation:       "add-validated-write-endpoint",
-		scenario:         "create-invoice-validation",
-		reindexAlternate: true,
-		path:             "internal/invoices/controller.go",
-		old:              "controller.service.Create(request.Context(), input)",
-		mutant:           "controller.service.Create(context.Background(), input)",
-		additional:       []evaluationMutation{{old: `"errors"`, mutant: "\"context\"\n\t\"errors\""}},
+		evaluation:            "add-validated-write-endpoint",
+		alternateQualityCheck: "invoice-validation-api",
+		scenario:              "create-invoice-validation",
+		reindexAlternate:      true,
+		path:                  "internal/invoices/controller.go",
+		old:                   "controller.service.Create(request.Context(), input)",
+		mutant:                "controller.service.Create(context.Background(), input)",
+		additional:            []evaluationMutation{{old: `"errors"`, mutant: "\"context\"\n\t\"errors\""}},
 		extraMutants: []evaluationBehaviorMutation{
 			{path: "internal/invoices/controller.go", old: `"validation_failed"`, mutant: `"wrong_code"`, wantFailed: "invoice-validation-behavior"},
 			{path: "internal/invoices/controller.go", old: `Fields: fields`, mutant: `Fields: nil`, wantFailed: "invoice-validation-behavior"},
@@ -1112,6 +1123,11 @@ func testMajorSurfaceVerifierCalibration(t *testing.T, test majorSurfaceVerifier
 		}
 		if alternateResult.FrameworkOutcome.Status != eval.EndpointPassed {
 			t.Fatalf("alternate outcome = %#v; checks = %#v", alternateResult.FrameworkOutcome, alternateResult.Checks)
+		}
+		if check := test.alternateQualityCheck; check != "" {
+			if !evaluationCheckHasStatus(result.Checks, check, eval.EndpointFailed) || !evaluationCheckHasStatus(alternateResult.Checks, check, eval.EndpointPassed) {
+				t.Fatalf("expected only the alternate to satisfy %s", check)
+			}
 		}
 		restoreEvaluationAlternates(t, originals)
 		if test.reindexAlternate {

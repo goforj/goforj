@@ -140,7 +140,7 @@ func applicationWorkflowCommands(id string, scope appScope) ([]string, bool) {
 // applicationCommandTemplates scopes real declared commands without creating generators from task nouns.
 func applicationCommandTemplates(commands []string, scope appScope) []string {
 	result := make([]string, len(commands))
-	replacer := strings.NewReplacer("{forj}", strings.TrimSpace(scope.command("")), "{build}", scope.build)
+	replacer := strings.NewReplacer("{forj}", strings.TrimSpace(scope.command("")), "{build}", scope.build, "{migrationAdvice}", scope.migrationAdvice)
 	for index, command := range commands {
 		result[index] = replacer.Replace(command)
 	}

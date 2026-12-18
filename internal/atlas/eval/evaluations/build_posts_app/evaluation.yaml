@@ -5,7 +5,7 @@ suite: core
 task_kind: feature
 project_scenario: posts-app
 workflow: goforj-build-posts-app/v1
-verifier: build-posts-app/v1
+verifier: build-posts-app/v2
 limits:
   wall_time: 15m
   commands: 80
