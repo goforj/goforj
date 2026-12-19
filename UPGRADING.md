@@ -25,6 +25,12 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 ## Unreleased
 
+### Exercise event subscribers in HTTP tests
+
+Run `forj render` to include the App's `wire/inject_subscribers_app.go` registrations in the isolated HTTP test graph. Remove test setup that repeats those registrations. Subscriber dependencies must resolve from the test graph. Replace external clients with local doubles before publishing events in tests.
+
+The isolated bus invokes subscribers synchronously. A subscriber error can now reach the publisher. The recorder counts the attempt even on failure. Check the subscriber's effect separately, such as a queued job or notification.
+
 ### Run App job handlers in HTTP tests
 
 Run `forj render` to refresh the test injector. For Apps with Jobs enabled, `app.New(t)` and `app.NewWithClock(t, clock)` now register the handlers from the App's `wire/inject_jobs_app.go`. Remove test setup that repeats those registrations. Wire must be able to construct each handler with the test App's providers.

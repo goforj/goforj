@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"example.com/catalog/internal/auth"
+	"example.com/catalog/internal/billing"
 	"example.com/catalog/internal/jobs"
 	"example.com/catalog/internal/testing/app"
 	"goforj.dev/feature"
@@ -35,12 +36,6 @@ func TestCatalog(t *testing.T) {
 			}).RequireStatus(http.StatusOK)
 			a.Outbox().RequireCount(1).RequireSentTo("owner@example.com")
 			checkInvoiceDispatch(t, a, clock.Now())
-			if err := a.Resources.Events.Default().Publish(ctx, InvoiceCreated{}); err != nil {
-				t.Fatal(err)
-			}
-			if a.Events["default"].Count() != 1 {
-				t.Fatal("expected one publication")
-			}
 			checkScheduledFlags(t, a, clock)
 			index := a.Resources.Searches.Index("catalog")
 			if before, err := index.Search(ctx, search.Query{Text: "red"}); err != nil || before.Total.Value != 0 {
@@ -59,9 +54,6 @@ func TestCatalog(t *testing.T) {
 		})
 	}
 }
-
-// InvoiceCreated is a local event published without subscribing workers.
-type InvoiceCreated struct{}
 
 // TestActingAs checks that the built-in login route leaves the original client anonymous.
 func TestActingAs(t *testing.T) {
@@ -91,13 +83,52 @@ func checkInvoiceDispatch(t *testing.T, a *app.App, now time.Time) {
 		t.Fatal("test account timestamps must use the current App clock")
 	}
 	other := a.Users.Create()
+	pool, _, err := a.Resources.DB.DefaultSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := pool.ExecContext(ctx, "CREATE TABLE invoice_requests (owner_id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, "INSERT INTO invoice_requests VALUES (?)", other.ID); err != nil {
+		t.Fatal(err)
+	}
+	checkRows := func(want int) {
+		t.Helper()
+		var total, owned, retained int
+		err := pool.QueryRowContext(ctx,
+			"SELECT COUNT(*), SUM(owner_id = ?), SUM(owner_id = ?) FROM invoice_requests",
+			owner.ID, other.ID,
+		).Scan(&total, &owned, &retained)
+		if err != nil || total != want || owned != want-1 || retained != 1 {
+			t.Fatalf("requests = %d, owner = %d, unrelated = %d, want %d, %d, 1: %v",
+				total, owned, retained, want, want-1, err)
+		}
+	}
 	path := "/api/v1/enqueue?owner=" + owner.Username
 	a.PostJSON(path, nil).RequireStatus(http.StatusUnauthorized)
 	other.PostJSON(path, nil).RequireStatus(http.StatusForbidden)
 	a.Jobs.AssertNothingDispatched(t)
 	a.Disk().RequireMissing("receipt.txt")
 	a.Notifier().RequireCount(0)
+	a.Jobs.FailNext(errors.New("queue unavailable"))
+	owner.PostJSON(path, nil).RequireStatus(http.StatusServiceUnavailable)
+	checkRows(1)
+	a.Jobs.AssertNothingDispatched(t)
+	a.Outbox().RequireCount(0)
+	a.Notifier().RequireCount(0)
+	a.Disk().RequireMissing("receipt.txt")
+	if a.Events["default"].Count() != 0 {
+		t.Fatal("failed request published an event")
+	}
+
 	owner.PostJSON(path, nil).RequireStatus(http.StatusAccepted)
+	checkRows(2)
+	records := a.Events["default"].Records()
+	if len(records) != 1 || records[0].Event != (billing.InvoiceQueued{OwnerID: owner.ID}) {
+		t.Fatal("missing committed invoice event")
+	}
 	a.Jobs.AssertCount(t, 1)
 	a.Jobs.AssertDispatchedOn(t, "default", "invoice")
 	a.Outbox().RequireCount(0)
@@ -222,4 +253,35 @@ func checkScheduledFlags(t *testing.T, a *app.App, clock *businessClock) {
 	if !a.Resources.Features.Checkout().Enabled(t.Context(), "sale") {
 		t.Fatal("clearing default changed checkout")
 	}
+}
+
+// TestResendHandoff distinguishes an attempted publish from an accepted job.
+func TestResendHandoff(t *testing.T) {
+	t.Parallel()
+	a := app.New(t)
+	ctx := t.Context()
+	event := billing.ResendRequested{OwnerID: 42}
+	bus := a.Resources.Events.Default()
+	offline := errors.New("offline")
+	a.Jobs.FailNext(offline)
+	if err := bus.Publish(ctx, event); !errors.Is(err, offline) {
+		t.Fatalf("subscriber returned %v, want queue failure", err)
+	}
+	if a.Events["default"].Count() != 1 {
+		t.Fatal("failed publication was not recorded")
+	}
+	a.Jobs.AssertNothingDispatched(t)
+	a.Outbox().RequireCount(0)
+	if err := bus.Publish(ctx, event); err != nil {
+		t.Fatal(err)
+	}
+	a.Jobs.AssertCount(t, 1)
+	if id := a.Jobs.RequirePayload(t, jobs.InvoiceJob); id != event.OwnerID {
+		t.Fatalf("queued owner = %d, want %d", id, event.OwnerID)
+	}
+	a.Outbox().RequireCount(0)
+	if err := a.Jobs.Run(ctx, 0); err != nil {
+		t.Fatal(err)
+	}
+	a.Outbox().RequireCount(1).RequireSentTo("owner@example.com")
 }
