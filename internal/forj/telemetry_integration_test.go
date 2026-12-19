@@ -39,22 +39,21 @@ func TestRenderedTelemetryContract(t *testing.T) {
 				packages = append(packages, "./app/admin/wire", "./internal/resources/queues", "./internal/resources/eventbus", "./internal/observability", "./internal/metrics")
 			}
 			renderStart := time.Now()
-			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, Config: project.Config{
+			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, EnvOverrides: fixtureBuildEnv(), Config: project.Config{
 				ProjectName: "Telemetry Test", GoModuleName: "example.com/telemetrytest", Render: project.RenderConfig{Components: components}, Apps: apps,
 			}})
 			t.Logf("render took %s", time.Since(renderStart).Round(time.Millisecond))
 			if !full {
 				addTelemetryCLIPrivacyFixture(t, root)
 			}
-			args := append([]string{"test", "-race"}, packages...)
+			args := append([]string{"test", "-count=1", "-race"}, packages...)
 			cmd := exec.CommandContext(t.Context(), "go", args...)
 			cmd.Dir = filepath.Clean(root)
 			// Each privacy case launches a race-instrumented subprocess. Avoid
 			// paying the race runtime's exit delay for every completed case.
-			cmd.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{
-				"GOWORK": "off",
-				"GORACE": "atexit_sleep_ms=0",
-			})
+			env := fixtureBuildEnv()
+			env["GORACE"] = "atexit_sleep_ms=0"
+			cmd.Env = testkit.IntegrationGoProcessEnv(t, env)
 			raceStart := time.Now()
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("rendered telemetry contract: %v\n%s", err, out)
@@ -68,7 +67,7 @@ func TestRenderedTelemetryContract(t *testing.T) {
 				t.Fatalf("rendered modules must resolve published versions without replacements: %v\n%s", err, out)
 			}
 			if !full {
-				grpc := exec.CommandContext(t.Context(), "go", "test", "-tags", "otlpgrpc", "./internal/inspects", "./internal/logger")
+				grpc := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-tags", "otlpgrpc", "./internal/inspects", "./internal/logger")
 				grpc.Dir, grpc.Env = root, cmd.Env
 				if out, err := grpc.CombinedOutput(); err != nil {
 					t.Fatalf("opt-in gRPC transport: %v\n%s", err, out)

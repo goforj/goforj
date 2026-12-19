@@ -45,6 +45,7 @@ func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 			},
 		},
 		ModuleReplaces: map[string]string{"goforj.dev": repo},
+		EnvOverrides:   fixtureBuildEnv(),
 	})
 	forj := testkit.EnsureIntegrationForjBinary(t)
 	before := moduleRenameSnapshot(t, root)
@@ -68,12 +69,12 @@ func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 		}
 	}
 	// Compiling before rendering prevents regenerated files from hiding an incomplete rename.
-	runModuleRenameIntegration(t, root, "go", "test", "./...", "-run", "^$")
+	runModuleRenameIntegration(t, root, "go", "test", "-count=1", "./...", "-run", "^$")
 	runModuleRenameIntegration(t, root, forj, "make:command", "RenameCheck", "--no-open")
 	runModuleRenameIntegration(t, root, forj, "render")
 	// Compile the Wire output from render before another generation can replace it.
 	runModuleRenameIntegration(t, root, forj, "build", "--skip-wire")
-	runModuleRenameIntegration(t, root, "go", "test", "./...", "-run", "^$")
+	runModuleRenameIntegration(t, root, "go", "test", "-count=1", "./...", "-run", "^$")
 	plan, err := planProjectModuleRename(root, newModule)
 	if err != nil || len(plan.files) != 0 {
 		t.Fatalf("render lost renamed identity: %#v, %v", plan, err)
@@ -87,7 +88,9 @@ func runModuleRenameIntegration(t *testing.T, root, executable string, args ...s
 	defer cancel()
 	command := exec.CommandContext(ctx, executable, args...)
 	command.Dir = root
-	command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off", "FORJ_MAKE_OPEN": "never"})
+	env := fixtureBuildEnv()
+	env["FORJ_MAKE_OPEN"] = "never"
+	command.Env = testkit.IntegrationGoProcessEnv(t, env)
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s %s: %v\n%s", executable, strings.Join(args, " "), err, output)
@@ -145,5 +148,5 @@ func TestProjectRenameModuleTemplIntegration(t *testing.T) {
 	forj := testkit.EnsureIntegrationForjBinary(t)
 	runModuleRenamePromptIntegration(t, root, forj, "example.org/templ-renamed\nyes\n")
 	runModuleRenameIntegration(t, root, forj, "build")
-	runModuleRenameIntegration(t, root, "go", "test", "./...", "-run", "^$")
+	runModuleRenameIntegration(t, root, "go", "test", "-count=1", "./...", "-run", "^$")
 }

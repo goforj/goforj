@@ -176,6 +176,17 @@ func renderAppAtDir(t *testing.T, dir string) {
 	})
 }
 
+// fixtureBuildEnv makes compiled packages reusable across fresh CI workspaces.
+// The module cache and generated files remain private to the current fixture.
+func fixtureBuildEnv() map[string]string {
+	env := map[string]string{"GOWORK": "off"}
+	if cache := os.Getenv("FORJ_FIXTURE_BUILD_CACHE"); cache != "" {
+		env["GOCACHE"] = cache
+		env["GOFLAGS"] = "-trimpath"
+	}
+	return env
+}
+
 // buildRenderedDefaultApp keeps the build rendered default app representation consistent.
 func buildRenderedDefaultApp(t *testing.T, projectDir string, env map[string]string, label string) string {
 	t.Helper()
@@ -230,5 +241,19 @@ func generateRenderedProject(t *testing.T, projectDir string, env map[string]str
 	cmd.Stderr = &out
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("generate rendered project: %v\n%s", err, out.String())
+	}
+}
+
+// TestFixtureBuildEnv keeps developer builds unchanged and the CI module cache private.
+func TestFixtureBuildEnv(t *testing.T) {
+	t.Setenv("FORJ_FIXTURE_BUILD_CACHE", "")
+	if env := fixtureBuildEnv(); len(env) != 1 || env["GOWORK"] != "off" {
+		t.Fatalf("unexpected local fixture environment: %v", env)
+	}
+	cache := t.TempDir()
+	t.Setenv("FORJ_FIXTURE_BUILD_CACHE", cache)
+	env := fixtureBuildEnv()
+	if len(env) != 3 || env["GOWORK"] != "off" || env["GOCACHE"] != cache || env["GOFLAGS"] != "-trimpath" {
+		t.Fatalf("unexpected CI fixture environment: %v", env)
 	}
 }

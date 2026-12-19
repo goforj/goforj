@@ -336,6 +336,25 @@ jobs:
           find "$bundle/internal" -name '*.test' -exec chmod +x {} +
           echo "$bundle" >> "$GITHUB_PATH"
 
+      # Follow the test plan when duration weights move a fixture to another shard.
+      - name: identify full DemoApp fixtures
+        if: matrix.shard
+        id: fixtures
+        run: |
+          plan="$RUNNER_TEMP/framework/shard-${{ matrix.shard }}"
+          fixtures=$(awk '$2 == "TestRenderedTelemetryContract" || $2 == "TestProjectRenameModuleRenderedIntegration" {print $2}' "$plan" | paste -sd -)
+          if [[ -n "$fixtures" ]]; then
+            echo "names=$fixtures" >> "$GITHUB_OUTPUT"
+            echo "FORJ_FIXTURE_BUILD_CACHE=$RUNNER_TEMP/fixture-build" >> "$GITHUB_ENV"
+          fi
+
+      - name: cache full DemoApp builds
+        if: steps.fixtures.outputs.names != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/fixture-build
+          key: fixture-${{ steps.fixtures.outputs.names }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+
       - name: verify native MySQL and MariaDB version compatibility
         if: matrix.name == 'rendered mysql'
         env:
