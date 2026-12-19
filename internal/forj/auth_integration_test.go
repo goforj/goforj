@@ -22,6 +22,10 @@ import (
 	"goforj.dev/project"
 )
 
+// renderedAccessTTL leaves a full second to observe the initial cookie even
+// when its expiration timestamp loses fractional seconds on the wire.
+const renderedAccessTTL = 2 * time.Second
+
 type authRenderedIntegrationCase struct {
 	name       string
 	moduleName string
@@ -409,6 +413,11 @@ func runRenderedAuthAppAssertions(t *testing.T, baseURL string) {
 		t.Fatalf("login username = %q, want %q", loginResp.User.Username, "admin")
 	}
 
+	beforeAccess := authCookieValue(t, client.jar, baseURL, "auth_access")
+	if beforeAccess == "" {
+		t.Fatal("expected auth_access cookie after login")
+	}
+
 	meResp := client.me()
 	if meResp.User.Username != "admin" {
 		t.Fatalf("me username = %q, want %q", meResp.User.Username, "admin")
@@ -436,12 +445,7 @@ func runRenderedAuthAppAssertions(t *testing.T, baseURL string) {
 		t.Fatalf("hello body = %q, want %q", strings.TrimSpace(helloResp), "Hello, World!")
 	}
 
-	beforeAccess := authCookieValue(t, client.jar, baseURL, "auth_access")
-	if beforeAccess == "" {
-		t.Fatal("expected auth_access cookie after login")
-	}
-
-	waitForRenderedAuthAccessRotation(t, client, baseURL, beforeAccess, 3*time.Second)
+	waitForRenderedAuthAccessRotation(t, client, baseURL, beforeAccess, renderedAccessTTL+2*time.Second)
 
 	sessionsResp = client.sessions()
 	if len(sessionsResp.Sessions) != 2 {
@@ -573,7 +577,7 @@ func setupRenderedAuthEnv(t *testing.T, projectDir string) {
 		key   string
 		value string
 	}{
-		{"AUTH_ACCESS_TOKEN_TTL", "1s"},
+		{"AUTH_ACCESS_TOKEN_TTL", renderedAccessTTL.String()},
 		{"AUTH_SESSION_IDLE_TTL", "30m"},
 		{"AUTH_SESSION_TTL", "30m"},
 		{"AUTH_COOKIE_SECURE", "false"},
