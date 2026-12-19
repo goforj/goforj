@@ -6,10 +6,10 @@ import (
 	"goforj.dev/project"
 )
 
-// resourceDefinitions retains every active consumer of a shared key instead of assigning it to only one resource family.
+// resourceDefinitions returns read-only metadata for every active consumer of a shared key.
 func resourceDefinitions(config *project.Config, key string) []project.ResourceDefinition {
 	var definitions []project.ResourceDefinition
-	for _, definition := range project.ResourceCatalog() {
+	for _, definition := range lookupResources {
 		prefix := definition.EnvironmentPrefix + "_"
 		participates := strings.HasPrefix(key, prefix) && definition.AppliesTo(project.ProjectComponents(config)) && resourceScopeAllowed(config, key, definition, "")
 		for name, app := range config.Apps {
@@ -26,7 +26,7 @@ func resourceDefinitions(config *project.Config, key string) []project.ResourceD
 			return nil
 		}
 		base := resourceKey(config, key)
-		for _, definition := range project.ResourceCatalog() {
+		for _, definition := range lookupResources {
 			if appAwareResource(definition.Key) && !definition.AppliesTo(project.ProjectComponents(config)) {
 				continue
 			}

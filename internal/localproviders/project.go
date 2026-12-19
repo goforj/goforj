@@ -12,6 +12,10 @@ import (
 	"goforj.dev/str/v3"
 )
 
+// lookupResources is private to read-only resource checks. Resources returned to
+// callers use fresh definitions so changes to their slices stay local.
+var lookupResources = project.ResourceCatalog()
+
 // Resource identifies an editable root or named resource within an App.
 type Resource struct {
 	Key, SupportedKey, Label string
@@ -89,12 +93,13 @@ func resources(root string, config *project.Config, values map[string]string) []
 		if owner, enabled := managedAppResourceOwner(config, key); owner != "" && !enabled {
 			continue
 		}
-		for _, definition := range project.ResourceCatalog() {
-			base := resourceKey(config, key)
+		base := resourceKey(config, key)
+		for _, definition := range lookupResources {
 			if !definition.AppliesTo(components) || !strings.HasPrefix(base, definition.EnvironmentPrefix+"_") {
 				continue
 			}
-			byKey[key] = Resource{Key: key, SupportedKey: definition.EnvironmentKey("SUPPORTED_DRIVERS"), Label: key, Definition: definition}
+			owned, _ := project.ResourceDefinitionByKey(definition.Key)
+			byKey[key] = Resource{Key: key, SupportedKey: definition.EnvironmentKey("SUPPORTED_DRIVERS"), Label: key, Definition: owned}
 		}
 	}
 	out := make([]Resource, 0, len(byKey))
@@ -126,7 +131,7 @@ func resourceNamesForScope(global map[project.ResourceKey][]string, config *proj
 	for _, key := range []project.ResourceKey{project.ResourceFeature, project.ResourceSearch, project.ResourceNotification} {
 		names[key] = local[key]
 	}
-	for _, definition := range project.ResourceCatalog() {
+	for _, definition := range lookupResources {
 		for _, named := range definition.NamedResources {
 			if named.RequiredComponent != "" && !project.ProjectComponents(config).Enabled(named.RequiredComponent) {
 				continue
@@ -166,13 +171,10 @@ func resourceKey(config *project.Config, key string) string {
 	if participating != "" {
 		return strings.TrimPrefix(key, participating)
 	}
-	if resourceAppliesTo(key, project.ProjectComponents(config)) {
+	if longest == "" || resourceAppliesTo(key, project.ProjectComponents(config)) {
 		return key
 	}
-	if longest != "" {
-		return strings.TrimPrefix(key, longest)
-	}
-	return key
+	return strings.TrimPrefix(key, longest)
 }
 
 // knownAppResourceOwner shares the longest App boundary across provider inventories, validation, and targets.
@@ -223,7 +225,7 @@ func resourceScopeAllowed(config *project.Config, key string, definition project
 
 // resourceAppliesTo distinguishes live resource scopes while allowing definitions for future components to retain their fallback interpretation.
 func resourceAppliesTo(key string, components project.Components) bool {
-	for _, definition := range project.ResourceCatalog() {
+	for _, definition := range lookupResources {
 		if strings.HasPrefix(key, definition.EnvironmentPrefix+"_") {
 			return definition.AppliesTo(components)
 		}
@@ -245,11 +247,11 @@ func rootResourceKey(config *project.Config, key string) bool {
 	if strings.HasPrefix(key, "REDIS_") {
 		return true
 	}
-	for _, definition := range project.ResourceCatalog() {
-		if appAwareResource(definition.Key) && !definition.AppliesTo(project.ProjectComponents(config)) {
+	for _, definition := range lookupResources {
+		if !strings.HasPrefix(key, definition.EnvironmentPrefix+"_") {
 			continue
 		}
-		if strings.HasPrefix(key, definition.EnvironmentPrefix+"_") {
+		if !appAwareResource(definition.Key) || definition.AppliesTo(project.ProjectComponents(config)) {
 			return true
 		}
 	}
