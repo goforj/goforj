@@ -22,7 +22,7 @@ env:
   WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
 
 jobs:
-  # Start long builds first. Queue the root and database checks after backup,
+  # Start long builds first. Queue root and SQLite checks after backup,
   # then let the remaining short jobs follow watcher stress. These are scheduling
   # dependencies only, so a failed prerequisite must not suppress other checks.
   checks:
@@ -347,7 +347,7 @@ jobs:
           fi
 
   integration-profiles:
-    needs: backup-integration
+    needs: [backup-integration, watcher-stress]
     if: ${{ !cancelled() }}
     name: integration (${{ matrix.name }})
     runs-on: ubuntu-latest
