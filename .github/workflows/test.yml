@@ -407,6 +407,32 @@ jobs:
           CACHED_FIXTURES: ${{ steps.fixtures.outputs.names }}
         run: bash scripts/run-framework-shard.sh "$RUNNER_TEMP/framework" "${{ matrix.shard }}"
 
+      - name: pull rendered database and mail images in parallel
+        if: matrix.name == 'rendered mysql' || matrix.name == 'rendered postgres'
+        env:
+          PROFILE: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          mail=$(awk '$1 == "image:" {print $2; exit}' templates/containers/developer-services/mailpit.yml.tmpl)
+          if [[ "$PROFILE" == 'rendered mysql' ]]; then
+            database=$(awk '$1 == "FROM" {print $2; exit}' templates/containers/mariadb/Dockerfile)
+            driver=mysql
+          else
+            database=$(awk '$1 == "image:" && $2 ~ /^postgres:/ {print $2; exit}' templates/docker-compose.yml.tmpl)
+            driver=postgres
+          fi
+          auth=$(awk -F'"' -v driver="$driver" '/Image:/ && index($2, driver ":") == 1 {print $2; exit}' templates/internal/auth/service_integration_test.go.tmpl)
+          # Retry registry requests only. Each test runs once.
+          pull_image() {
+            docker pull "$1" || { sleep 2; docker pull "$1"; }
+          }
+          pids=()
+          for image in "${mail:?}" "${database:?}" "${auth:?}"; do
+            pull_image "$image" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
+
       - name: run integration profile
         if: matrix.name
         env:
