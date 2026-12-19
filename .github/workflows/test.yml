@@ -176,7 +176,8 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      - name: restore go cache (renders)
+      - &restore-render-cache
+        name: restore generated App dependencies
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -280,13 +281,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: set up go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            internal/coredeps/modules.go
+          cache: false
+
+      # Reuse the last render build without waiting for the seed job on a miss.
+      - *restore-render-cache
 
       - name: verify docker runtime
         run: |
