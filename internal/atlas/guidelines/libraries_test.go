@@ -75,7 +75,7 @@ require (
  github.com/goforj/env/v2 v2.0.0
  goforj.dev/storage v0.1.0
  goforj.dev/process v0.1.0
- goforj.dev/cache v0.10.1
+ goforj.dev/cache v0.10.2
  goforj.dev/str/v3 v3.0.0
  goforj.dev/queue v0.8.0
 )
