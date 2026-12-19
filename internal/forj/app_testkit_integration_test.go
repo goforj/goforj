@@ -436,3 +436,18 @@ func TestMakeAppRefreshesRuntimeClock(t *testing.T) {
 	requireAppTestkitCommand(t, dir, env, forj, "make:app", "reports", "--components", "cli")
 	requireAppTestkitCommand(t, dir, env, "go", "test", "./cmd/...")
 }
+
+// TestMakeAppRefreshesTestModules checks incremental rendering with pre-upgrade library pins.
+func TestMakeAppRefreshesTestModules(t *testing.T) {
+	testkit.UsePublishedIntegrationForj(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "desk")
+	forj := testkit.EnsureIntegrationForjBinary(t)
+	env := testkit.ProcessGoEnv(testkit.EnsureIntegrationToolsDir(t), nil)
+	requireAppTestkitCommand(t, root, env, forj, "new", "--no-interaction", "--name=Desk", "--module=example.com/desk",
+		"--path="+dir, "--components=cli,web_api,mail", "--atlas=skip")
+	requireAppTestkitCommand(t, dir, env, "go", "mod", "edit", "-require=goforj.dev/mail@v0.4.0")
+	requireAppTestkitCommand(t, dir, env, "go", "mod", "tidy")
+	requireAppTestkitCommand(t, dir, env, forj, "make:app", "reports", "--components", "web-api,mail")
+	requireAppTestkitCommand(t, dir, env, "go", "test", "./internal/testing/...")
+}
