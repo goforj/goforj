@@ -19,6 +19,13 @@ func TestPlanNamedAppHTTPRoute(t *testing.T) {
 	if result.WorkflowID != "goforj-add-http-route" {
 		t.Fatalf("workflow = %q", result.WorkflowID)
 	}
+	if !containsPart(result.Warnings, "web.BindValid") {
+		t.Errorf("HTTP plan omitted request validation: %v", result.Warnings)
+	}
+	review := ValidationPlan(fixtureContext(), PlanRequest{Task: "add checkout route", App: "marketplace"})
+	if !containsPart(review.Warnings, "handwritten binding") {
+		t.Errorf("HTTP review omitted custom binding checks: %v", review.Warnings)
+	}
 	if !contains(result.Commands, "forj marketplace make:controller <name>") {
 		t.Fatalf("commands = %#v", result.Commands)
 	}

@@ -187,7 +187,7 @@ Inspect existing source before running a maker. When help describes '--dry-run' 
 `
 
 // GoChainLayout applies to fluent Go APIs regardless of the installed components.
-const GoChainLayout = "Keep short method chains on one line when they express one operation. When a chain combines distinct operations, put each stage on its own line. Leave the dot at the end of the preceding line. Keep related arguments together. Apply this rule to queries, HTTP requests, validation rules and other builders."
+const GoChainLayout = "Keep short method chains on one line when they describe one operation and fit within 100 columns, including indentation. For example, keep `cmd.Name(...).Summary(...)` together when it fits. Above 100 columns, wrap between calls. Keep string literals intact. When a chain combines distinct operations, put each stage on its own line even below that limit. Leave the dot at the end of the preceding line. Keep related arguments together. Apply this rule to queries, HTTP requests, validation rules and other builders."
 
 // QueryLayout adds predicate formatting to the general rule for method chains.
 const QueryLayout = GoChainLayout + " In a `Filter` with multiple predicates, put each predicate on its own line with a trailing comma. A direct lookup such as `db.Query[Ticket]().ByID(ctx, id)` fits on one line."
@@ -207,6 +207,15 @@ const goPackageDesign = `
 Before writing or reviewing Go, read the relevant sections of Google Go Style under .goforj/go-style/ from the Project root. Start with guide.md, use decisions.md for specific questions such as indentation confusion, and consult best-practices.md for examples.
 
 ` + QueryLayout + `
+
+A command name and summary describe one command. This declaration fits on one line.
+
+    cmd.Name("lantern:resolve").Summary("Resolve tickets waiting longer than seven days")
+
+A longer summary takes the chain past 100 columns. Break after the dot.
+
+    cmd.Name("lantern:resolve").
+        Summary("Resolve tickets that have waited more than seven days for a customer response")
 
 Use the injected mail manager to select the default mailer. Keep the recipient's email and name together in one call.
 
@@ -255,8 +264,14 @@ Package-scoped implementation still registers through the selected app's composi
 When several returned values describe one application result, prefer a named result struct with meaningful fields over an expanding tuple. Preserve conventional and naturally small returns such as '(value, error)'; do not introduce a struct merely to satisfy a numeric rule.
 `
 
+// MigrationPlan puts dependency decisions before file generation in both Atlas workflows.
+const MigrationPlan = "Create one migration per new table by default. Before generating migrations, map foreign keys from child tables to their parents. " +
+	"Create parents before children in Up and drop children before parents in Down. A foreign key alone does not justify a shared migration. " +
+	"Group tables only when they must be applied and rolled back as a unit. Explain why in the migration type's doc comment."
+
 // MigrationLayout keeps schema examples consistent across local guidance and MCP plans.
-const MigrationLayout = "Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table and leave a blank line between tables."
+const MigrationLayout = "For separate migrations, check that the parent filename sorts before the child filename. Migrations created in the same second sort by name. " +
+	"Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table. In a shared migration, leave a blank line between tables."
 
 // DatabaseSelection keeps local test setup separate from the App's database configuration.
 const DatabaseSelection = "Keep the App's configured database unless the user requests a change. Check .goforj.yml and the active App environment. Use the existing Docker Compose service for local development when available. If the service is unavailable, report which checks are blocked. Do not switch the App to SQLite to unblock tests. Run tests against an isolated database without changing DB_DRIVER, DB_SUPPORTED_DRIVERS or DB_DATABASE in .env, .env.example or .env.testing."
@@ -270,11 +285,13 @@ Use 'forj make:migration <name>' to create a timestamped Go file under 'migratio
 
 Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc goforj.dev/schema.Column'. Implement Up and Down with schema.Editor. Use the DSL for every operation it can express, even when another step needs SQL.
 
-## Create related tables
+## Create related tables in separate migrations
 
-` + MigrationLayout + `
+` + MigrationPlan + " " + MigrationLayout + `
 
-Create the parent table first. A handle must be unique within a team, but different teams can use the same handle.
+Run 'forj make:migration create_teams' and 'forj make:migration create_members'. The members table references teams, so check the generated filenames. If the timestamps match, create_members sorts before create_teams. Give the new child migration a later timestamp in its filename before applying either migration. Never rename an applied migration. Confirm the order with 'forj migrate --dry-run'.
+
+### 2026_01_01_000001_create_teams.go
 
     // Up
     s.CreateTable("teams",
@@ -282,6 +299,14 @@ Create the parent table first. A handle must be unique within a team, but differ
         schema.String("name", 80),
     )
 
+    // Down
+    s.DropTable("teams")
+
+### 2026_01_01_000002_create_members.go
+
+Reference teams.id and keep both indexes with members. Each handle must be unique within its team.
+
+    // Up
     s.CreateTable("members",
         schema.ID("id"),
         schema.ForeignID("team_id").References("teams", "id").CascadeOnDelete(),
@@ -295,9 +320,10 @@ Create the parent table first. A handle must be unique within a team, but differ
 
     // Down
     s.DropTable("members")
-    s.DropTable("teams")
 
-Drop child tables before their parents. Dropping a table removes its indexes too. Use CascadeOnDelete only when deleting the parent should delete its children. ForeignID alone sets the column type. References enforces the relationship.
+If two tables reference each other, grouping them alone cannot resolve the cycle. On PostgreSQL, MySQL and MariaDB, add one foreign key after both tables exist and drop that constraint first in Down. On SQLite, declare both references when creating the tables and test both directions with foreign keys enabled.
+
+Dropping a table removes its indexes too. Use CascadeOnDelete only when deleting the parent should delete its children. ForeignID alone sets the column type. References enforces the relationship.
 
 ## Choose columns and defaults
 
@@ -497,6 +523,8 @@ const testingValidation = `
 
 ` + GoReadabilityReview + `
 
+` + HTTPValidationReview + `
+
 ` + DatabaseSelection + `
 
 For HTTP integration tests, check for 'internal/testing/<app-name>/app_generated.go'. When present, use its in-process client to exercise the selected App's routes. Create a fresh instance with 'a := app.New(t)' and inspect its enabled managers through 'a.Resources'. Cache stores are isolated in memory for each test App. The generated HTTP test helper creates temporary SQLite databases. SQLite support is built in, so the helper needs no changes to DB_SUPPORTED_DRIVERS. Test engine-specific behavior on an isolated instance of the configured engine. Use the configured resource name (usually 'default') to inspect a.Mail, a.Events, a.Notifications, or a.Queues when enabled. Queue statistics record dispatches without running workers.
@@ -510,6 +538,12 @@ Prefer focused tests first, then rendered smoke tests when templates or generate
 
 // HTTPHandlerDesign keeps the same route boundary in Project instructions, skills and workflow plans.
 const HTTPHandlerDesign = "Each handler should bind its own input, call a typed service method and return the response. Share authentication and error handling where useful. Avoid forwarding operation names to a shared switch."
+
+// HTTPValidation keeps writable fields explicit for both request structs and generated models.
+const HTTPValidation = "For JSON requests, use the same rules for custom request structs and generated models. On create and update, define writable fields with `input.Define` and bind with `web.BindValid(ctx, spec)` before calling the service. Keep business rules, permissions and database checks in the service."
+
+// HTTPValidationReview flags duplicated field checks while preserving existing endpoint contracts.
+const HTTPValidationReview = "Review changed JSON handlers for handwritten binding and field checks. Prefer input.Define and web.BindValid when the pinned versions support the request. Explain any custom binding, such as rejecting unknown fields or handling nested uploads. Preserve body limits, accepted media types and existing error responses."
 
 const addHTTPRoute = `
 # GoForj Add HTTP Route
@@ -530,7 +564,32 @@ Prefer the make-command path:
 
 ` + HTTPHandlerDesign + ` Put business behavior in an application service under 'internal/<domain>'. Wire service constructors through the selected app's service set. Do not edit 'wire_gen.go'.
 
-For a JSON create endpoint on a generated model, check that the Project's pinned web and validation modules provide 'web.BindValid' and 'input.Define'. Declare its writable fields with 'goforj.dev/validation/input' and pass that definition to 'web.BindValid(ctx, definition)'. Set server-owned values after binding. When extending an existing endpoint, preserve its public error codes and response shape.
+Check the pinned APIs in 'goforj.dev/validation/input' and 'goforj.dev/web'. ` + HTTPValidation + `
+
+For example, only the subject is writable when renaming a ticket. Pass the ticket ID from the route and the caller from the authenticated session to the service.
+
+    // renameTicket selects the fields a caller can change.
+    type renameTicket struct {
+        Subject string ` + "`json:\"subject\"`" + `
+    }
+
+    // renameRules requires a nonblank subject.
+    var renameRules = input.Define(func(p *renameTicket, r *input.Rules) {
+        r.Field(&p.Subject).NotBlank().MaxLen(180)
+    })
+
+Bind the request in the handler before calling the service.
+
+    payload, err := web.BindValid(ctx, renameRules)
+    if err != nil {
+        return err
+    }
+
+Set server-owned values after binding. Use JSON tags for the client's field names. MaxLen counts Unicode code points. Keep a separate byte check when the API limits bytes.
+
+The input decoder ignores unknown keys and rejects explicit null for selected fields. For PATCH, use optional pointer fields to distinguish omission from zero or false. If null clears a value, use a decoder that preserves all three states. Test each case.
+
+` + HTTPValidationReview + `
 
 Run the selected App's build after changing its HTTP contract. Check the operation in its generated OpenAPI document at 'build/openapi.json' for the default App or 'build/<app>/openapi.json' for a named App. The App embeds that document in its executable.
 
@@ -686,6 +745,8 @@ With Cache v0.8.0 or later, use cache.NewMemory() for an isolated unit test. Kee
 
 When a feature introduces a durable file category such as avatars, invoices, exports, or attachments, inspect existing resources and prefer a purpose-named storage resource when the category has distinct access, retention, or deployment policy. Inject its generated manager/accessor into the owning service; do not write directly to an incidental local directory.
 
+` + MigrationPlan + `
+
 For a new table, read goforj-migrations and run 'forj make:migration create_posts'. Use s.CreateTable and s.DropTable for the schema. ` + MigrationLayout + ` Reserve s.SQL for operations the DSL cannot express. Confirm the App and local connection, preview with 'forj migrate --dry-run' and apply with 'forj migrate'. Scope both commands when multiple Apps or connections exist.
 
 ` + NativeModels + `
@@ -769,6 +830,8 @@ const validateChange = `
 Use this skill before marking GoForj work complete.
 
 ` + GoReadabilityReview + `
+
+` + HTTPValidationReview + `
 
 If Atlas MCP is available, ask for 'validation-plan' with the task and selected App. Verify by running the smallest checks that prove the change:
 

@@ -180,7 +180,19 @@ func TestMigrationAdvice(t *testing.T) {
 		task, workflow string
 		want           []string
 	}{
-		{"Create a migration for tickets and departments", "goforj-add-migration", []string{"each column on its own line", "blank line between tables"}},
+		{
+			"Create a migration for tickets and departments",
+			"goforj-add-migration",
+			[]string{
+				"Create one migration per new table by default",
+				"A foreign key alone does not justify a shared migration",
+				"migration type's doc comment",
+				"parent filename sorts before the child filename",
+				"same second sort by name",
+				"each column on its own line",
+				"blank line between tables",
+			},
+		},
 		{"Add a cascading foreign key on the child table", "goforj-add-migration", []string{"s.AddForeignKey", "References", "SQLite"}},
 		{"Add a PostgreSQL check constraint as NOT VALID", "goforj-add-migration", []string{"s.AddCheck", "NotValid()", "s.ValidateConstraint"}},
 		{"Build a composite index concurrently", "goforj-add-migration", []string{"Concurrently()", "s.DropIndex"}},
@@ -190,6 +202,15 @@ func TestMigrationAdvice(t *testing.T) {
 		if !ok || !slices.Contains(plan.WorkflowIDs, tc.workflow) {
 			t.Errorf("%q: %v", tc.task, plan.WorkflowIDs)
 			continue
+		}
+		planning := slices.IndexFunc(plan.Steps, func(step PlanStep) bool {
+			return step.WorkflowID == tc.workflow && strings.Contains(step.Action, "map foreign keys")
+		})
+		generation := slices.IndexFunc(plan.Steps, func(step PlanStep) bool {
+			return step.WorkflowID == tc.workflow && strings.Contains(step.Action, "make:migration")
+		})
+		if planning < 0 || planning >= generation {
+			t.Errorf("%q must plan foreign keys before generating migrations", tc.task)
 		}
 		for _, want := range tc.want {
 			contains := func(step PlanStep) bool { return step.WorkflowID == tc.workflow && strings.Contains(step.Action, want) }

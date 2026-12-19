@@ -53,6 +53,13 @@ Browser auth routes:
 {{- else }}
 ## Generated HTTP API
 
+For JSON requests, send one object with the exact field names in the OpenAPI
+schema. Omit optional fields such as `remember` instead of sending `null`.
+The controller uses `input.Define` and `web.BindValid` to select writable fields
+and ignores unknown keys. Malformed JSON and invalid fields return HTTP 400
+with `ok: false` and an `error` message. The service checks credentials and
+enforces password policy.
+
 Baseline auth routes:
 
 - `POST /api/v1/auth/login`

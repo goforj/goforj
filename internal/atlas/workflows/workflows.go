@@ -409,6 +409,9 @@ func ValidationPlan(ctx Context, req PlanRequest) ValidationResult {
 		steps = append(steps, ValidationStep{Command: "Atlas read-log-entries and last-error", Purpose: "inspect recent runtime failures before guessing", Required: true})
 	}
 	warnings := databaseWarnings([]string{skills.GoReadabilityReview}, workflowIDs, req.Task)
+	if slices.Contains(workflowIDs, "goforj-add-http-route") {
+		warnings = append(warnings, skills.HTTPValidationReview)
+	}
 	if slices.Contains(workflowIDs, "goforj-add-data-resource") {
 		warnings = append(warnings, "Verify forj make:model preserves custom query methods on rerun. Test transaction rollback using the callback session.")
 	}
@@ -692,8 +695,10 @@ func workflowWarnings(workflowID string) []string {
 	switch workflowID {
 	case "goforj-add-database-transaction":
 		return []string{skills.DatabaseSelection, skills.QueryLayout}
+	case "goforj-add-http-route":
+		return []string{skills.HTTPValidation}
 	case "goforj-validate-change":
-		return []string{skills.GoReadabilityReview}
+		return []string{skills.GoReadabilityReview, skills.HTTPValidationReview}
 	case "goforj-catalog-search":
 		return []string{"Read goforj-catalog-search before choosing lexical search; preserve the database as durable truth.", "Declare App-owned schemas, provision explicitly before initialization, and reuse generated named accessors; do not invent make:search.", "Wait for mutation visibility and inspect terminal outcomes; highlights remain untrusted text."}
 	case "goforj-feature-rollouts":
@@ -911,6 +916,7 @@ func workflowSteps(workflowID string, scope appScope) []PlanStep {
 	}
 	if workflowID == "goforj-add-data-resource" {
 		steps := []PlanStep{
+			{WorkflowID: workflowID, Action: skills.MigrationPlan, Purpose: "choose migration boundaries and rollback order"},
 			{WorkflowID: workflowID, Action: strings.Replace(scope.make, "*", "migration <name>", 1), Purpose: "create the Go migration for the App and connection"},
 			{WorkflowID: workflowID, Action: "use the schema.Editor DSL in Up and Down (s.CreateTable and s.DropTable for a new table, s.AddColumn and s.DropColumn for a column, s.Index and s.DropIndex for an index)." + scope.migrationAdvice, Purpose: "reserve s.SQL for operations the DSL cannot express"},
 			{WorkflowID: workflowID, Action: scope.command("migrate --dry-run"), Purpose: "confirm the intended App and connection before applying pending migrations"},
