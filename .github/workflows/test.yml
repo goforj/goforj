@@ -22,17 +22,10 @@ env:
   WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
 
 jobs:
-  # Start long builds first. Queue root and SQLite checks after backup,
-  # then let the remaining short jobs follow watcher stress. These are scheduling
-  # dependencies only, so a failed prerequisite must not suppress other checks.
   checks:
-    needs: backup-integration
-    if: ${{ !cancelled() }}
     uses: ./.github/workflows/checks.yml
 
   gopher-eats-demo:
-    needs: [backup-integration, watcher-stress]
-    if: ${{ !cancelled() }}
     name: gopher eats (multi-app demo)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -69,8 +62,6 @@ jobs:
         run: go test -tags=integration_eats ./internal/forj -run '^TestRenderedGopherEats$' -count=1 -v -timeout=8m
 
   platform:
-    needs: [backup-integration, watcher-stress]
-    if: ${{ !cancelled() }}
     name: platform (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -114,8 +105,6 @@ jobs:
         run: go test -tags=watcherstress -count=1 -timeout=5m ./internal/forj -run '^TestDevWatcherBuildThunderingHerd$'
 
   watcher-stress:
-    needs: renders-cache
-    if: ${{ !cancelled() }}
     name: watcher churn (race)
     runs-on: ubuntu-latest
     env:
@@ -174,10 +163,7 @@ jobs:
       - name: record watcher coordination benchmarks
         run: go test ./internal/forj -run '^$' -bench '^BenchmarkDevWatcherBuildGate' -benchmem -count=3
 
-  # Start renders after the longest integration jobs have claimed runners.
   renders:
-    needs: renders-cache
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -281,10 +267,14 @@ jobs:
             args: framework --shard=8/8
           - name: rendered mysql
             args: rendered --variant=mysql
+          - name: rendered postgres
+            args: rendered --variant=postgres
+          - name: multi-app
+            args: framework --framework-profile=multiapp
     env:
       CLICOLOR_FORCE: "1"
 
-    steps: &integration-steps
+    steps:
       - name: start integration timer
         run: echo "INTEGRATION_STARTED=$(date +%s)" >> "$GITHUB_ENV"
 
@@ -346,45 +336,24 @@ jobs:
             echo "::warning::${{ matrix.name }} exceeded the ten-minute integration budget (${elapsed}s)."
           fi
 
-  integration-profiles:
-    needs: [backup-integration, watcher-stress]
-    if: ${{ !cancelled() }}
-    name: integration (${{ matrix.name }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: multi-app
-            args: framework --framework-profile=multiapp
-          - name: rendered postgres
-            args: rendered --variant=postgres
-    env:
-      CLICOLOR_FORCE: "1"
-    steps: *integration-steps
-
   integration:
     name: integration
     if: ${{ always() }}
-    needs: [integration-shards, integration-profiles, checks, migration-editor]
+    needs: [integration-shards, checks, migration-editor]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
         env:
           SHARD_RESULT: ${{ needs.integration-shards.result }}
-          PROFILE_RESULT: ${{ needs.integration-profiles.result }}
           CHECK_RESULT: ${{ needs.checks.result }}
           EDITOR_RESULT: ${{ needs.migration-editor.result }}
         run: |
-          if [[ "$SHARD_RESULT" != success || "$PROFILE_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success ]]; then
-            echo "Integration shards: $SHARD_RESULT. Profiles: $PROFILE_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT."
+          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success ]]; then
+            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT."
             exit 1
           fi
 
   lighthouse-integration:
-    needs: [backup-integration, watcher-stress]
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -419,8 +388,6 @@ jobs:
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration framework --framework-profile=lighthouse -v'
 
   migration-editor:
-    needs: [backup-integration, watcher-stress]
-    if: ${{ !cancelled() }}
     name: migration editor / ${{ matrix.engine }}
     runs-on: ubuntu-latest
     strategy:
@@ -496,8 +463,6 @@ jobs:
             -count=1 -v
 
   uptime-gopher-demo:
-    needs: [backup-integration, watcher-stress]
-    if: ${{ !cancelled() }}
     name: uptime gopher (demo)
     runs-on: ubuntu-latest
     env:
@@ -582,8 +547,6 @@ jobs:
           npm run test:monitoring-ui
 
   generator-integration:
-    needs: [backup-integration, watcher-stress]
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       CLICOLOR_FORCE: "1"

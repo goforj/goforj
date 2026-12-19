@@ -17,11 +17,7 @@ env:
   WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
 
 jobs:
-  # Give the two long Go builds first access to runners. The smaller checks
-  # remain independent of the SQLite result.
   vue-starter:
-    needs: rendered-sqlite
-    if: ${{ !cancelled() }}
     name: vue starter
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -45,8 +41,6 @@ jobs:
         run: node --test internal/forj/frontendtest/vue_starter_build.test.mjs
 
   lighthouse-ui:
-    needs: rendered-sqlite
-    if: ${{ !cancelled() }}
     name: lighthouse UI
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -151,8 +145,6 @@ jobs:
           key: ${{ steps.test-cache.outputs.cache-primary-key }}
 
   atlas-race:
-    needs: rendered-sqlite
-    if: ${{ !cancelled() }}
     name: Atlas MCP readiness (race)
     runs-on: ubuntu-latest
     steps:

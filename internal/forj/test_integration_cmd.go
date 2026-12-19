@@ -388,7 +388,7 @@ func integrationTestSeconds(test integrationTestName) int {
 		case "TestRenderedTelemetryContract":
 			return 370
 		case "TestLocalProvidersRenderedComposition":
-			return 220
+			return 260
 		case "TestGeneratedAuthRenderedIntegration", "TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
 			return 180
 		case "TestMakeAppBuildsNamedAppAfterFullRender", "TestRenderedAppTestkit":
@@ -398,6 +398,8 @@ func integrationTestSeconds(test integrationTestName) int {
 			"TestLighthouseUIBundleIntegration", "TestRenderedDemoAppRuntime",
 			"TestRunnableScenarioPathIntegration":
 			return 100
+		case "TestMakeAppUpgrades":
+			return 70
 		case "TestProjectRenameModuleRenderedIntegration", "TestProjectRenameModuleTemplIntegration",
 			"TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",
 			"TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestMakeFlowsIntegration",

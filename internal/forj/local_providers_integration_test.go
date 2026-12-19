@@ -18,7 +18,7 @@ import (
 	"goforj.dev/project"
 )
 
-// TestLocalProvidersRenderedComposition builds the complete feature composition before and after restoring service settings.
+// TestLocalProvidersRenderedComposition builds both Apps at every provider transition.
 func TestLocalProvidersRenderedComposition(t *testing.T) {
 	testkit.UsePublishedIntegrationForj(t)
 	root := t.TempDir()
@@ -108,23 +108,16 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 		}
 		// Regenerate driver bindings after every edit. The App graph comes from
 		// render and stays fixed while the provider settings change.
-		build := phase == "local" || phase == "restored"
-		args := []string{"generate"}
-		if build {
-			args = []string{"build", "--skip-wire"}
-		}
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
-		command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), args...)
+		command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), "build", "--skip-wire")
 		command.Dir = root
 		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
 		output, err := command.CombinedOutput()
 		cancel()
 		if err != nil {
-			t.Fatalf("%s forj %s: %v\n%s", phase, args[0], err, output)
+			t.Fatalf("%s forj build: %v\n%s", phase, err, output)
 		}
-		if build {
-			buildMultiAppRuntimeBinaries(t, root, []multiAppRuntimeSpec{{name: "admin", packagePath: "./cmd/admin"}})
-		}
+		buildMultiAppRuntimeBinaries(t, root, []multiAppRuntimeSpec{{name: "admin", packagePath: "./cmd/admin"}})
 		fresh, err := localproviders.Open(root)
 		if err != nil {
 			t.Fatal(err)
