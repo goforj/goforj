@@ -106,19 +106,23 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		// The picker only writes environment and state files. Build both Apps at the
-		// endpoints and exercise the generated resolvers at every intermediate step.
-		if phase == "local" || phase == "restored" {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), "build")
-			command.Dir = root
-			command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
-			output, err := command.CombinedOutput()
-			cancel()
-			if err != nil {
-				t.Fatalf("%s forj build: %v\n%s", phase, err, output)
-			}
-			// forj build already compiled the default App, so only compile the additional App here.
+		// Regenerate driver bindings after every edit. The App graph comes from
+		// render and stays fixed while the provider settings change.
+		build := phase == "local" || phase == "restored"
+		args := []string{"generate"}
+		if build {
+			args = []string{"build", "--skip-wire"}
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+		command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), args...)
+		command.Dir = root
+		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+		output, err := command.CombinedOutput()
+		cancel()
+		if err != nil {
+			t.Fatalf("%s forj %s: %v\n%s", phase, args[0], err, output)
+		}
+		if build {
 			buildMultiAppRuntimeBinaries(t, root, []multiAppRuntimeSpec{{name: "admin", packagePath: "./cmd/admin"}})
 		}
 		fresh, err := localproviders.Open(root)

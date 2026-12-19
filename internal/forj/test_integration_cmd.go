@@ -380,17 +380,17 @@ func selectIntegrationTestTargets(testNames []integrationTestName, shard framewo
 }
 
 // integrationTestSeconds uses rounded command durations from Linux runs
-// 50471533124 and 50475125978. Use elapsed time from the CLI, since Go excludes
+// 50475125978 and 50476015388. Use elapsed time from the CLI, since Go excludes
 // parallel subtests from the parent duration (notably the auth database matrix).
 func integrationTestSeconds(test integrationTestName) int {
 	if test.packagePath == "goforj.dev/internal/forj" {
 		switch test.name {
 		case "TestProjectRenameModuleRenderedIntegration":
-			return 360
+			return 320
 		case "TestRenderedTelemetryContract":
-			return 300
+			return 310
 		case "TestLocalProvidersRenderedComposition":
-			return 260
+			return 300
 		case "TestGeneratedAuthRenderedIntegration":
 			return 230
 		case "TestSearchResourceFullComposition":
@@ -405,7 +405,7 @@ func integrationTestSeconds(test integrationTestName) int {
 		case "TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",
 			"TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestMakeFlowsIntegration",
 			"TestInvoiceHTTPRouteScenarioIntegration", "TestRenderedIngressResources",
-			"TestMakeModelFlowIntegration", "TestNativeModelFlow":
+			"TestMakeModelFlowIntegration", "TestNativeModelFlow", "TestMakeFlowsAppIsolationIntegration":
 			return 40
 		}
 	}
