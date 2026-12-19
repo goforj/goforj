@@ -22,10 +22,16 @@ env:
   WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
 
 jobs:
+  # Queue shorter jobs after the cache refresh to give long shards the first
+  # available runners. A failed refresh must still leave these checks runnable.
   checks:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/checks.yml
 
   gopher-eats-demo:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     name: gopher eats (multi-app demo)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -91,6 +97,8 @@ jobs:
         run: go test -tags=watcherstress -count=1 -timeout=5m ./internal/forj -run '^TestDevWatcherBuildThunderingHerd$'
 
   watcher-stress:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     name: watcher churn (race)
     runs-on: ubuntu-latest
     env:
@@ -353,8 +361,6 @@ jobs:
             exit 1
           fi
 
-  # Queue shorter jobs after the cache refresh to give long shards the first
-  # available runners. A failed refresh must still leave these checks runnable.
   lighthouse-integration:
     needs: renders-cache
     if: ${{ !cancelled() }}
