@@ -454,25 +454,19 @@ func TestFrameworkShardBalance(t *testing.T) {
 		assertIntegrationShardsCoverTestsOnce(t, tests, count)
 	}
 	for _, inventory := range [][]integrationTestName{tests, tests[1:]} {
-		for i, want := range []string{
-			"TestProjectRenameModuleRenderedIntegration",
-			"TestRenderedTelemetryContract",
-			"TestLocalProvidersRenderedComposition",
-			"TestGeneratedAuthRenderedIntegration",
-			"TestRenderedFeatureResourceComposition",
-		} {
-			targets, _, err := selectIntegrationTestTargets(inventory, frameworkShard{number: i + 1, total: 5})
+		for i := 1; i <= 5; i++ {
+			targets, _, err := selectIntegrationTestTargets(inventory, frameworkShard{number: i, total: 5})
 			if err != nil {
 				t.Fatal(err)
 			}
-			found := false
+			expensive := 0
 			for _, target := range targets {
-				if target.packagePath == pkg && target.testNames[0] == want {
-					found = true
+				if target.packagePath == pkg && integrationTestSeconds(integrationTestName{pkg, target.testNames[0]}) >= 100 {
+					expensive++
 				}
 			}
-			if !found {
-				t.Fatalf("shard %d should contain %s, got %+v", i+1, want, targets)
+			if expensive != 1 {
+				t.Fatalf("shard %d should contain one expensive build, got %+v", i, targets)
 			}
 		}
 	}

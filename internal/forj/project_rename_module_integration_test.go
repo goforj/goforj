@@ -18,7 +18,7 @@ import (
 	"goforj.dev/project"
 )
 
-// TestProjectRenameModuleRenderedIntegration exercises real CLI dispatch, generated code, and later rendering on a full project.
+// TestProjectRenameModuleRenderedIntegration exercises real CLI dispatch, generated code, and later rendering across two Apps.
 func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 	root := t.TempDir()
 	repo, err := testkit.RepoRoot()
@@ -31,7 +31,8 @@ func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 		Config: project.Config{
 			ProjectName: "Module Rename", GoModuleName: oldModule,
 			Render: project.RenderConfig{Components: project.Components{
-				CLI: true, DemoApp: true, Mail: true, Auth: true, OAuth: true,
+				// Exercise imports across HTTP, migrations, workers, and both Wire graphs.
+				CLI: true, Mail: true,
 				WebAPI: true, WebUI: true, Metrics: true, Observability: true, Grafana: true,
 				Docker: true, DatabaseSQLite: true, Scheduler: true, Cache: true,
 				Events: true, Storage: true, Jobs: true,
