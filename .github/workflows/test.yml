@@ -40,10 +40,23 @@ jobs:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: set up go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
+          cache: false
+      - &restore-render-cache
+        name: restore generated App dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go', 'scripts/generate-renderwarm.sh', 'templates/**/*.go.tmpl', 'templates/embed.go', 'tools/renderwarm/go.mod', 'tools/renderwarm/go.sum', 'tools/renderwarm/main.go') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
+            go-${{ runner.os }}-${{ env.GO_VERSION }}-
+
       - name: set up node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -177,7 +190,6 @@ jobs:
       FORJ_DEBUG: "1"
       # FORJ_RENDER_TIMINGS: "1"
       FORJ_TEST_RENDERS_WORKERS: "2"
-      FORJ_TEST_RENDERS_CACHE_TESTS: "1"
       FORJ_TEST_RENDERS_SHARD_COUNT: "6"
       FORJ_TEST_RENDERS_SHARD_INDEX: ${{ matrix.shard }}
 
@@ -192,17 +204,7 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      - &restore-render-cache
-        name: restore generated App dependencies
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go', 'scripts/generate-renderwarm.sh', 'templates/**/*.go.tmpl', 'templates/embed.go', 'tools/renderwarm/go.mod', 'tools/renderwarm/go.sum', 'tools/renderwarm/main.go') }}
-          restore-keys: |
-            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
-            go-${{ runner.os }}-${{ env.GO_VERSION }}-
+      - *restore-render-cache
 
       - name: install wire
         run: go install "$WIRE_INSTALL_TARGET"

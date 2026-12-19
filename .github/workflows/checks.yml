@@ -89,19 +89,18 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      # Each PR can restore the main cache. Only main publishes this multi-gigabyte archive.
-      - name: restore Go test dependencies and builds
-        id: test-cache
+      # Share the compiled dependency cache maintained by the render workflow.
+      - &restore-build-cache
+        name: restore generated App dependencies
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go') }}
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go', 'scripts/generate-renderwarm.sh', 'templates/**/*.go.tmpl', 'templates/embed.go', 'tools/renderwarm/go.mod', 'tools/renderwarm/go.sum', 'tools/renderwarm/main.go') }}
           restore-keys: |
-            test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
-            test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
-            test-go-${{ runner.os }}-
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
+            go-${{ runner.os }}-${{ env.GO_VERSION }}-
 
       - name: install wire
         run: go install "$WIRE_INSTALL_TARGET"
@@ -135,15 +134,6 @@ jobs:
       - name: build goforj binary
         run: go install ./cmd/forj
 
-      - name: save main Go test cache
-        if: github.ref == 'refs/heads/main' && steps.test-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ steps.test-cache.outputs.cache-primary-key }}
-
   atlas-race:
     name: Atlas MCP readiness (race)
     runs-on: ubuntu-latest
@@ -171,13 +161,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: set up go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            internal/coredeps/modules.go
+          cache: false
+
+      - *restore-build-cache
 
       - name: verify docker runtime
         run: |

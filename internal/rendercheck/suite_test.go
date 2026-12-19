@@ -677,13 +677,3 @@ func TestRenderShardSeparatesFullProjects(t *testing.T) {
 		t.Fatalf("expected full and named auth projects, got %d demos and %d named auth builds", full, named)
 	}
 }
-
-// TestRenderedTestArgs keeps full package discovery in both modes and requires explicit cache opt-in.
-func TestRenderedTestArgs(t *testing.T) {
-	for setting, want := range map[string]string{"": "test -count=1 ./...", "0": "test -count=1 ./...", "1": "test ./..."} {
-		t.Setenv("FORJ_TEST_RENDERS_CACHE_TESTS", setting)
-		if got := strings.Join(renderedTestArgs(), " "); got != want {
-			t.Fatalf("cache setting %q gave %q, want %q", setting, got, want)
-		}
-	}
-}

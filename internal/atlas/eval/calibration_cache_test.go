@@ -16,8 +16,8 @@ func TestCalibrationCacheIsolation(t *testing.T) {
 	}
 	project := VerifierProject{Root: t.TempDir()}
 	runner := CalibrationCommands{
-		VerifierCommands:     VerifierCommands{WorkRoot: t.TempDir(), ForjExecutable: os.Args[0]},
-		StandardLibraryCache: seed,
+		VerifierCommands: VerifierCommands{WorkRoot: t.TempDir(), ForjExecutable: os.Args[0]},
+		BuildCache:       seed,
 	}
 	for range 2 {
 		session, err := runner.Open(t.Context(), project)
@@ -35,7 +35,7 @@ func TestCalibrationCacheIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	runner.StandardLibraryCache = filepath.Join(seed, "missing")
+	runner.BuildCache = filepath.Join(seed, "missing")
 	if _, err := runner.Open(t.Context(), project); err == nil {
 		t.Fatal("missing seed accepted")
 	}
