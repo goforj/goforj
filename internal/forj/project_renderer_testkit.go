@@ -47,13 +47,30 @@ func appTestkitMappings(app project.App) []templateMapping {
 	}
 }
 
+// databaseTestkitMapping keeps service tests independent of the HTTP and Wire packages.
+func databaseTestkitMapping(app project.App) templateMapping {
+	return mapTemplateTo("testing/testdb.go.tmpl", filepath.Join("internal", "testing", app.Name, "testdb", "database_generated.go"))
+}
+
+// supportsDatabaseTestkit includes database-backed CLI and worker Apps without HTTP.
+func supportsDatabaseTestkit(config *project.Config, app project.App) bool {
+	return config.Render.Example == "" && appRenderComponents(config, app).HasDatabase()
+}
+
 // validateAppTestkitDestinations checks owner files before either render path writes its first artifact.
 func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) error {
 	retiring := make(map[string]string)
 	inspectedClient := false
 	for _, app := range apps {
+		app = projectlayout.NormalizeApp(app)
+		if supportsDatabaseTestkit(p.config, app) {
+			if err := p.validateAppTestkitDestination(databaseTestkitMapping(app).dest); err != nil {
+				return err
+			}
+		} else {
+			retiring[app.Name+"/testdb"] = "database disabled"
+		}
 		if !supportsAppTestkit(p.config, app) {
-			app = projectlayout.NormalizeApp(app)
 			reason := "web_api disabled"
 			if p.config.Render.Example != "" {
 				reason = "example " + p.config.Render.Example
@@ -67,7 +84,7 @@ func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) err
 			}
 			inspectedClient = true
 		}
-		for _, mapping := range appTestkitMappings(projectlayout.NormalizeApp(app)) {
+		for _, mapping := range appTestkitMappings(app) {
 			if err := p.validateAppTestkitDestination(mapping.dest); err != nil {
 				return err
 			}
@@ -81,7 +98,11 @@ func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string, 
 	dirs := make(map[string]string)
 	for app := range retiring {
 		dir := "internal/testing/" + app
-		source, err := p.workspace.readFile(dir, "app_generated.go")
+		file := "app_generated.go"
+		if strings.HasSuffix(app, "/testdb") {
+			file = "database_generated.go"
+		}
+		source, err := p.workspace.readFile(dir, file)
 		if os.IsNotExist(err) {
 			continue
 		}
@@ -121,7 +142,9 @@ func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string, 
 		if err != nil {
 			return err
 		}
-		if local != "" && (name == "app_generated.go" || name == "health_generated_test.go") && isGeneratedAppTestkitSource(source) {
+		generatedHTTP := (local != "" || dirs[dir+"/testdb"] != "") && name == "app_generated.go"
+		generatedHelper := local != "" && (name == "health_generated_test.go" || name == "database_generated.go")
+		if (generatedHTTP || generatedHelper) && isGeneratedAppTestkitSource(source) {
 			return nil
 		}
 		mode := parser.ImportsOnly
@@ -133,7 +156,7 @@ func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string, 
 			return fmt.Errorf("check App test dependencies: %w", err)
 		}
 		block := func(app string) error {
-			return fmt.Errorf("App %q (%s) would lose internal/testing/%s used by %s. Restore the previous App configuration or migrate that test dependency before rendering", app, retiring[app], app, path)
+			return fmt.Errorf("App %q (%s) would lose internal/testing/%s used by %s. Restore the previous App configuration or migrate that test dependency before rendering", strings.TrimSuffix(app, "/testdb"), retiring[app], app, path)
 		}
 		for _, spec := range file.Imports {
 			target, _ := strconv.Unquote(spec.Path.Value)
@@ -141,9 +164,16 @@ func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string, 
 				return block(dirs[rel])
 			}
 		}
-		if local != "" && file.Name.Name == project.AppPackageName(local) {
+		if local == "" {
+			return nil
+		}
+		pkg, symbol := project.AppPackageName(local), "App"
+		if strings.HasSuffix(local, "/testdb") {
+			pkg, symbol = "testdb", "Connections"
+		}
+		if file.Name.Name == pkg {
 			for _, id := range file.Unresolved {
-				if id.Name == "New" || id.Name == "App" {
+				if id.Name == "New" || id.Name == symbol {
 					return block(local)
 				}
 			}
@@ -170,6 +200,14 @@ func (p *ProjectRenderer) validateAppTestkitDestination(path string) error {
 
 // renderAppTestkit reconciles only the test files belonging to one App.
 func (p *ProjectRenderer) renderAppTestkit(app project.App) error {
+	database := []templateMapping{databaseTestkitMapping(app)}
+	if supportsDatabaseTestkit(p.config, app) {
+		if err := p.writeTemplateMappingsForApp(app, database); err != nil {
+			return err
+		}
+	} else if _, err := p.removeGeneratedAppTestkitFiles(database); err != nil {
+		return err
+	}
 	mappings := appTestkitMappings(app)
 	if !supportsAppTestkit(p.config, app) {
 		_, err := p.removeGeneratedAppTestkitFiles(mappings)
@@ -189,7 +227,7 @@ func isGeneratedAppTestkitSource(content []byte) bool {
 
 // removeAppTestkit removes retired generated sources while preserving tests and fixtures authored by the App owner.
 func (p *ProjectRenderer) removeAppTestkit(app project.App) ([]string, error) {
-	return p.removeGeneratedAppTestkitFiles(appTestkitMappings(app))
+	return p.removeGeneratedAppTestkitFiles(append(appTestkitMappings(app), databaseTestkitMapping(app)))
 }
 
 // removeGeneratedAppTestkitFiles removes only sources that still carry the generator header.

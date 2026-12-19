@@ -455,3 +455,50 @@ func TestAppTestkitResourceCatalog(t *testing.T) {
 		}
 	}
 }
+
+// TestDatabaseTestkitOwnership protects service fixtures independently of HTTP composition.
+func TestDatabaseTestkitOwnership(t *testing.T) {
+	root := t.TempDir()
+	app := project.DefaultApp()
+	components := project.Components{CLI: true, DatabaseSQLite: true}
+	config := &project.Config{GoModuleName: "example.com/desk", Render: project.RenderConfig{Components: components}}
+	r := &ProjectRenderer{workspace: projectRenderWorkspace{root: root}, config: config, stats: &renderStats{}}
+	apps := []project.App{app}
+	r.resources.plan = defaultResourcePlanForTest(t, components)
+	path := filepath.Join(root, databaseTestkitMapping(app).dest)
+	writeProjectRendererTestFile(t, path, "package testdb\n")
+	if err := r.validateAppTestkitDestinations(apps); err == nil {
+		t.Fatal("accepted a collision with owner source")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.renderAppTestkit(app); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.Contains(data, []byte("func New(t testing.TB) orm.DB")) || bytes.Contains(data, []byte("/wire")) {
+		t.Fatalf("service test helper: %v\n%s", err, data)
+	}
+	config.Render.Components.DatabaseSQLite = false
+	for _, tc := range []struct{ path, source string }{
+		{"internal/domain/db_test.go", "package domain\nimport \"example.com/desk/internal/testing/app/testdb\"\n"},
+		{"internal/testing/app/testdb/user_test.go", "package testdb\nvar use = Connections\n"},
+	} {
+		file := filepath.Join(root, tc.path)
+		writeProjectRendererTestFile(t, file, tc.source)
+		if err := r.validateAppTestkitDestinations(apps); err == nil || !strings.Contains(err.Error(), "testdb") {
+			t.Fatalf("missed %q: %v", tc.path, err)
+		}
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.validateAppTestkitDestinations(apps); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.renderAppTestkit(app); err != nil {
+		t.Fatal(err)
+	}
+	assertProjectRendererTestFileMissing(t, path)
+}

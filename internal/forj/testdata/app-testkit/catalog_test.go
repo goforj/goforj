@@ -2,6 +2,7 @@
 package consumer_test
 
 import (
+	"crypto/rand"
 	"net/http"
 	"testing"
 
@@ -76,3 +77,20 @@ func TestCatalog(t *testing.T) {
 
 // InvoiceCreated is a local event published without subscribing workers.
 type InvoiceCreated struct{}
+
+// TestActingAs checks that the built-in login route leaves the original client anonymous.
+func TestActingAs(t *testing.T) {
+	t.Setenv("API_JWT_SECRET_KEY", rand.Text())
+	a := app.New(t)
+	const email = "owner@example.com"
+	password := rand.Text() + "Aa!1"
+	a.PostJSON("/api/v1/auth/register", map[string]string{
+		"display_name": "Test Owner",
+		"email":        email,
+		"password":     password,
+	}).RequireStatus(http.StatusOK)
+	a.Get("/api/v1/hello").RequireStatus(http.StatusUnauthorized)
+	owner := a.ActingAs(email, password)
+	owner.Get("/api/v1/hello").RequireStatus(http.StatusOK)
+	a.Get("/api/v1/hello").RequireStatus(http.StatusUnauthorized)
+}

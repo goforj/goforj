@@ -1687,7 +1687,7 @@ func appRemovalTrees(app project.App) []string {
 
 // validateRemoveAppTransition rejects removal of the last App owning a capability whose shared generated surface cannot be reconciled safely.
 func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
-	if err := p.validateTestkitRetirement(map[string]string{app.Name: "App removal"}, appRemovalTrees(app)...); err != nil {
+	if err := p.validateTestkitRetirement(map[string]string{app.Name: "App removal", app.Name + "/testdb": "App removal"}, appRemovalTrees(app)...); err != nil {
 		return err
 	}
 	prospective := *p.config

@@ -527,7 +527,13 @@ const testingValidation = `
 
 ` + DatabaseSelection + `
 
+Test each behavior at the smallest boundary that exercises it. Call pure functions directly. For service tests that need persistence, look for 'internal/testing/<app-name>/testdb' and use 'db := testdb.New(t)' for a fresh migrated SQLite database. Use 'testdb.Connections(t)' when the service needs named connections. Neither starts the HTTP App.
+
+Keep repeated setup in small test helpers with 't.Helper()'. Name actors by role and use the IDs returned by inserts. If the installed ORM includes 'goforj.dev/orm/ormtest', use 'ormtest.Insert(t, db, row)' for fixtures and 'ormtest.RequireCount(t, query, want)' for persisted results. Keep the operation under test and its expected outcome visible. For rejection cases, vary one input at a time, check the specific error and verify affected records stayed unchanged when that matters.
+
 For HTTP integration tests, check for 'internal/testing/<app-name>/app_generated.go'. When present, use its in-process client to exercise the selected App's routes. Create a fresh instance with 'a := app.New(t)' and inspect its enabled managers through 'a.Resources'. Cache stores are isolated in memory for each test App. The generated HTTP test helper creates temporary SQLite databases. SQLite support is built in, so the helper needs no changes to DB_SUPPORTED_DRIVERS. Test engine-specific behavior on an isolated instance of the configured engine. Use the configured resource name (usually 'default') to inspect a.Mail, a.Events, a.Notifications, or a.Queues when enabled. Queue statistics record dispatches without running workers.
+
+Use separate clients for different users. When the generated App provides 'a.ActingAs(login, password)', pass an existing test account to sign in through the built-in login route. The returned client has its own cookies. For built-in auth tests, set a fresh test-only signing key with 't.Setenv("API_JWT_SECRET_KEY", rand.Text())' before 'app.New(t)' in a nonparallel test. Registration can sign in its caller, so use a separate client for registration when the original client should stay anonymous. Use 'RequireJSONPath' when available for individual fields and 'RequireJSON' for typed responses.
 
 If rendering would remove a helper used by existing tests, restore the previous App configuration or migrate those tests before retrying. Preserve the tests and their assertions. Use 'goforj.dev/web/webtest' for an isolated handler or middleware test.
 

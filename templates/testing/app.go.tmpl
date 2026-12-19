@@ -3,6 +3,8 @@
 // Package {{.AppPackageName}} constructs the {{.App.Name}} App for in-process tests.
 package {{.AppPackageName}}
 
+{{- $login := and .Components.Auth .Components.HasDatabase (not .LegacyTestHTTPClient) (or (ne .StarterKit "templ_htmx") (not .FrontendAuth)) }}
+
 import (
 	"context"
 	"testing"
@@ -11,14 +13,16 @@ import (
 	"{{.GoModuleName}}/{{.WireImportPath}}"
 {{- if .Components.HasDatabase }}
 
-	"{{.GoModuleName}}/migrations"
+	"{{.GoModuleName}}/internal/testing/{{.App.Name}}/testdb"
 {{- end }}
 	"{{.GoModuleName}}/internal/logger"
 {{- if .Components.Search }}
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 {{- end }}
 {{- range .AppResources }}
+{{- if ne .Field "DB" }}
 	"{{$.GoModuleName}}/internal/resources/{{.Package}}"
+{{- end }}
 {{- if .RecorderImport }}
 	"{{.RecorderImport}}"
 {{- end }}
@@ -35,6 +39,10 @@ import (
 // App is an isolated instance of the {{.App.Name}} App's HTTP composition.
 type App struct {
 	*testhttp.Client
+{{- if $login }}
+	t testing.TB
+	newClient func() *testhttp.Client
+{{- end }}
 	Resources http.Resources
 {{- range .AppResources }}
 {{- if .RecorderType }}
@@ -51,17 +59,7 @@ func New(t testing.TB) *App {
 	a := &App{}
 	var checks []http.ReadinessCheck
 {{- if .Components.HasDatabase }}
-	resourceDB := database.NewIsolatedSQLiteConnections(t.TempDir(), appName)
-	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := resourceDB.Close(ctx); err != nil {
-			t.Errorf("close test App %q database: %v", appName, err)
-		}
-	})
-	if err := migrations.ApplyApp(t.Context(), appName, resourceDB); err != nil {
-		t.Fatalf("migrate test App %q: %v", appName, err)
-	}
+	resourceDB := testdb.Connections(t)
 {{- end }}
 {{- range .AppResources }}
 {{- if ne .Field "DB" }}
@@ -123,6 +121,28 @@ func New(t testing.TB) *App {
 	if err != nil {
 		t.Fatalf("build HTTP handler for test App %q: %v", appName, err)
 	}
+{{- if $login }}
+	a.t = t
+	a.newClient = func() *testhttp.Client { return testhttp.New(t, handler) }
+	a.Client = a.newClient()
+{{- else }}
 	a.Client = testhttp.New(t, handler)
+{{- end }}
 	return a
 }
+
+{{- if $login }}
+
+// ActingAs signs a fresh client into the built-in login route using a test account.
+// The original client and other callers keep their own cookies.
+// Set API_JWT_SECRET_KEY to a test-only value before New when testing built-in auth.
+func (a *App) ActingAs(login, password string) *testhttp.Client {
+	a.t.Helper()
+	client := a.newClient()
+	client.PostJSON("/api/v1/auth/login", map[string]string{
+		"login": login,
+		"password": password,
+	}).RequireStatus(200)
+	return client
+}
+{{- end }}

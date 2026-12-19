@@ -144,6 +144,13 @@ func TestClientCaptureLimit(t *testing.T) {
 // TestClientFailures verifies fatal diagnostics without making the parent test fail.
 func TestClientFailures(t *testing.T) {
 	for _, test := range []struct{ name, diagnosis string }{
+		{"header", "response header"},
+		{"missing", "JSON path"},
+		{"index", "JSON path"},
+		{"mismatch", "differs from expected value"},
+		{"invalidJSON", "not a single JSON value"},
+		{"invalidWant", "encode expected value"},
+		{"pathTruncated", "byte capture limit"},
 		{"absolute", "HTTP test requests require a local path beginning with /"},
 		{"authority", "HTTP test requests require a local path beginning with /"},
 		{"relative", "HTTP test requests require a local path beginning with /"},
@@ -183,13 +190,30 @@ func TestClientFailureFixture(t *testing.T) {
 	}
 	client := New(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Private", "private-secret")
-		if failure == "truncated" {
+		if failure == "truncated" || failure == "pathTruncated" {
 			_, _ = io.WriteString(w, strings.Repeat("x", resultLimit+1))
 			return
 		}
 		_, _ = io.WriteString(w, "private-secret")
 	}))
 	switch failure {
+	case "header":
+		client.Get("/").RequireHeader("X-Private", "other")
+	case "invalidJSON", "pathTruncated":
+		client.Get("/").RequireJSONPath("a", nil)
+	case "missing", "index", "mismatch", "invalidWant":
+		response := client.Get("/")
+		response.body = []byte(`{"a":["private-secret"]}`)
+		switch failure {
+		case "missing":
+			response.RequireJSONPath("b", nil)
+		case "index":
+			response.RequireJSONPath("a.1", nil)
+		case "mismatch":
+			response.RequireJSONPath("a.0", "other")
+		case "invalidWant":
+			response.RequireJSONPath("a.0", make(chan int))
+		}
 	case "absolute":
 		client.Get("https://private-secret.test/")
 	case "authority":
@@ -213,5 +237,49 @@ func TestClientFailureFixture(t *testing.T) {
 		client.Get("/private-secret").RequireJSON(&value)
 	default:
 		t.Fatalf("unknown failure fixture %q", failure)
+	}
+}
+
+// TestFluentClient keeps each caller's state private while sharing the handler.
+func TestFluentClient(t *testing.T) {
+	client := New(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Method == http.MethodGet {
+			if _, err := r.Cookie("language"); err != nil {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+		} else {
+			body, err := io.ReadAll(r.Body)
+			if err != nil || string(body) != `{"id":1}` || r.Header.Get("Content-Type") != "application/json" {
+				t.Errorf("invalid %s body", r.Method)
+			}
+			http.SetCookie(w, &http.Cookie{Name: "language", Value: "en"})
+		}
+		w.Header().Set("X-Method", r.Method)
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"users":[{"id":9007199254740993,"deleted":null}]}`)
+	}))
+	client.PutJSON("/", map[string]int{"id": 1}).RequireOK().RequireHeader("x-method", "PUT")
+	client.PatchJSON("/", map[string]int{"id": 1}).RequireHeader("X-Method", "PATCH")
+	client.Get("/").
+		RequireOK().
+		RequireJSONPath("users.0.id", int64(9007199254740993)).
+		RequireJSONPath("users.0.deleted", nil)
+	client.NewClient().Get("/").RequireUnauthorized()
+	client.Delete("/").RequireNoContent()
+	for code, check := range map[int]func(*Response) *Response{
+		201: (*Response).RequireCreated,
+		403: (*Response).RequireForbidden,
+		404: (*Response).RequireNotFound,
+		422: (*Response).RequireUnprocessableEntity,
+	} {
+		response := &Response{t: t, code: code}
+		if check(response) != response {
+			t.Fatalf("status %d broke chain", code)
+		}
 	}
 }
