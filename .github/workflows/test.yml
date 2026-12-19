@@ -107,7 +107,8 @@ jobs:
   watcher-stress:
     name: watcher churn (race)
     runs-on: ubuntu-latest
-    env:
+    env: &race-env
+      GORACE: atexit_sleep_ms=0
       GOCACHE: /tmp/gocache
       GOMODCACHE: /tmp/gomodcache
 
@@ -115,7 +116,8 @@ jobs:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: set up go
+      - &setup-race-go
+        name: set up go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -162,6 +164,36 @@ jobs:
 
       - name: record watcher coordination benchmarks
         run: go test ./internal/forj -run '^$' -bench '^BenchmarkDevWatcherBuildGate' -benchmem -count=3
+
+  mysql-readiness:
+    name: native MySQL and MariaDB (race)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: *race-env
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *setup-race-go
+
+      - name: verify native MySQL and MariaDB version compatibility
+        env:
+          GOFORJ_NATIVE_MYSQL_READINESS: "1"
+          GOWORK: "off"
+        run: |
+          set -euo pipefail
+          go test -race -tags=integration_mysql_readiness ./internal/forj \
+            -run '^TestNativeMySQLAuthenticatedReadiness$' -parallel=3 \
+            -count=1 -timeout=10m -v | tee mysql-authenticated-readiness.log
+          grep -q '^--- PASS: TestNativeMySQLAuthenticatedReadiness ' mysql-authenticated-readiness.log
+
+      - name: retain native database compatibility results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mysql-authenticated-readiness-${{ github.run_id }}
+          path: mysql-authenticated-readiness.log
+          if-no-files-found: warn
+          retention-days: 7
 
   renders:
     runs-on: ubuntu-latest
@@ -355,26 +387,6 @@ jobs:
           path: ${{ runner.temp }}/fixture-build
           key: fixture-${{ steps.fixtures.outputs.names }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
 
-      - name: verify native MySQL and MariaDB version compatibility
-        if: matrix.name == 'rendered mysql'
-        env:
-          GOFORJ_NATIVE_MYSQL_READINESS: "1"
-          GOWORK: "off"
-        run: |
-          set -euo pipefail
-          go test -race -tags=integration_mysql_readiness ./internal/forj \
-            -run '^TestNativeMySQLAuthenticatedReadiness$' -parallel=3 \
-            -count=1 -timeout=10m -v | tee mysql-authenticated-readiness.log
-
-      - name: retain native database compatibility results
-        if: always() && matrix.name == 'rendered mysql'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mysql-authenticated-readiness-${{ github.run_id }}
-          path: mysql-authenticated-readiness.log
-          if-no-files-found: warn
-          retention-days: 7
-
       - name: run framework shard
         if: matrix.shard
         run: bash scripts/run-framework-shard.sh "$RUNNER_TEMP/framework" "${{ matrix.shard }}"
@@ -397,17 +409,18 @@ jobs:
   integration:
     name: integration
     if: ${{ always() }}
-    needs: [integration-shards, checks, migration-editor]
+    needs: [integration-shards, checks, migration-editor, mysql-readiness]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
         env:
           SHARD_RESULT: ${{ needs.integration-shards.result }}
           CHECK_RESULT: ${{ needs.checks.result }}
+          READINESS_RESULT: ${{ needs.mysql-readiness.result }}
           EDITOR_RESULT: ${{ needs.migration-editor.result }}
         run: |
-          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success ]]; then
-            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT."
+          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success || "$READINESS_RESULT" != success ]]; then
+            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT. Database readiness: $READINESS_RESULT."
             exit 1
           fi
 
