@@ -22,9 +22,8 @@ env:
   WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
 
 jobs:
-  # Queue renders and root tests after cache setup, then shorter checks after
-  # backup. These barriers reserve early runners for the longest jobs. A
-  # failed prerequisite must still leave the independent checks runnable.
+  # Reserve early runners for long builds. Shorter checks can still run
+  # if cache setup or backup fails.
   checks:
     needs: renders-cache
     if: ${{ !cancelled() }}
@@ -174,11 +173,8 @@ jobs:
       - name: record watcher coordination benchmarks
         run: go test ./internal/forj -run '^$' -bench '^BenchmarkDevWatcherBuildGate' -benchmem -count=3
 
-  # Let integration shards claim runners during cache restore. The render
-  # matrix can still compile from scratch if the cache job fails.
+  # Restore the last available cache while the seed job refreshes it.
   renders:
-    needs: renders-cache
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -282,16 +278,12 @@ jobs:
             args: framework --shard=8/9
           - name: framework 9/9
             args: framework --shard=9/9
-          - name: multi-app
-            args: framework --framework-profile=multiapp
           - name: rendered mysql
             args: rendered --variant=mysql
-          - name: rendered postgres
-            args: rendered --variant=postgres
     env:
       CLICOLOR_FORCE: "1"
 
-    steps:
+    steps: &integration-steps
       - name: start integration timer
         run: echo "INTEGRATION_STARTED=$(date +%s)" >> "$GITHUB_ENV"
 
@@ -353,20 +345,39 @@ jobs:
             echo "::warning::${{ matrix.name }} exceeded the ten-minute integration budget (${elapsed}s)."
           fi
 
+  integration-profiles:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
+    name: integration (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: multi-app
+            args: framework --framework-profile=multiapp
+          - name: rendered postgres
+            args: rendered --variant=postgres
+    env:
+      CLICOLOR_FORCE: "1"
+    steps: *integration-steps
+
   integration:
     name: integration
     if: ${{ always() }}
-    needs: [integration-shards, checks, migration-editor]
+    needs: [integration-shards, integration-profiles, checks, migration-editor]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
         env:
           SHARD_RESULT: ${{ needs.integration-shards.result }}
+          PROFILE_RESULT: ${{ needs.integration-profiles.result }}
           CHECK_RESULT: ${{ needs.checks.result }}
           EDITOR_RESULT: ${{ needs.migration-editor.result }}
         run: |
-          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success ]]; then
-            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT."
+          if [[ "$SHARD_RESULT" != success || "$PROFILE_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success ]]; then
+            echo "Integration shards: $SHARD_RESULT. Profiles: $PROFILE_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT."
             exit 1
           fi
 
