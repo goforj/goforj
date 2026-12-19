@@ -201,9 +201,18 @@ func renderComboApps(combo renderCombo) ([]project.App, error) {
 	return apps, nil
 }
 
+// renderedTestArgs lets CI reuse successful tests for identical packages across
+// clean renders. Local runs continue to exercise every package from scratch.
+func renderedTestArgs() []string {
+	if os.Getenv("FORJ_TEST_RENDERS_CACHE_TESTS") == "1" {
+		return []string{"test", "./..."}
+	}
+	return []string{"test", "-count=1", "./..."}
+}
+
 // runRenderedGoTests clears inherited workspace flags so generated projects are tested as independent modules.
 func runRenderedGoTests(dir, modCache, buildCache string) error {
-	args := []string{"test", "-count=1", "./..."}
+	args := renderedTestArgs()
 	goTest := exec.Command("go", args...)
 	goTest.Dir = dir
 	goTest.Env = append(os.Environ(),
@@ -217,7 +226,7 @@ func runRenderedGoTests(dir, modCache, buildCache string) error {
 		return formatCommandFailure("go test", err, string(output), "")
 	}
 	if renderDebugEnabled() {
-		console.Infof("go test packages: ./...")
+		console.Infof("go test packages: ./... (%d cached)", strings.Count(string(output), "(cached)"))
 	}
 	return nil
 }
