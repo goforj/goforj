@@ -22,15 +22,16 @@ env:
   WIRE_INSTALL_TARGET: "github.com/goforj/wire/cmd/wire@v1.4.0"
 
 jobs:
-  # Queue shorter jobs after the cache refresh to give long shards the first
-  # available runners. A failed refresh must still leave these checks runnable.
+  # Queue renders and root tests after cache setup, then shorter checks after
+  # backup. These barriers reserve early runners for the longest jobs. A
+  # failed prerequisite must still leave the independent checks runnable.
   checks:
     needs: renders-cache
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/checks.yml
 
   gopher-eats-demo:
-    needs: renders-cache
+    needs: backup-integration
     if: ${{ !cancelled() }}
     name: gopher eats (multi-app demo)
     runs-on: ubuntu-latest
@@ -55,7 +56,7 @@ jobs:
         run: go test -tags=integration_eats ./internal/forj -run '^TestRenderedGopherEats$' -count=1 -v -timeout=8m
 
   platform:
-    needs: renders-cache
+    needs: backup-integration
     if: ${{ !cancelled() }}
     name: platform (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
@@ -100,7 +101,7 @@ jobs:
         run: go test -tags=watcherstress -count=1 -timeout=5m ./internal/forj -run '^TestDevWatcherBuildThunderingHerd$'
 
   watcher-stress:
-    needs: renders-cache
+    needs: backup-integration
     if: ${{ !cancelled() }}
     name: watcher churn (race)
     runs-on: ubuntu-latest
@@ -160,9 +161,11 @@ jobs:
       - name: record watcher coordination benchmarks
         run: go test ./internal/forj -run '^$' -bench '^BenchmarkDevWatcherBuildGate' -benchmem -count=3
 
-  # Start the long builds immediately. Go can fill any missing entries while
-  # renders-cache prepares the next exact cache in parallel.
+  # Let integration shards claim runners during cache restore. The render
+  # matrix can still compile from scratch if the cache job fails.
   renders:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -365,7 +368,7 @@ jobs:
           fi
 
   lighthouse-integration:
-    needs: renders-cache
+    needs: backup-integration
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -400,8 +403,6 @@ jobs:
           FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/forj
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration framework --framework-profile=lighthouse -v'
 
-  # Queue the short migration, uptime and generator jobs after backup so they
-  # leave runners for longer SQLite and platform checks. Run even if backup fails.
   migration-editor:
     needs: backup-integration
     if: ${{ !cancelled() }}

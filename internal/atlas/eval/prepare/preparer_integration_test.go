@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"flag"
 	"fmt"
 	"go/format"
 	"os"
@@ -409,6 +410,9 @@ func prepareInvoiceHTTPVerifierFixture(t *testing.T) invoiceHTTPVerifierFixture 
 	})
 	return invoiceHTTPVerifierFixture{projectRoot: projectRoot, verifier: verifier, forjExecutable: forjExecutable, environment: environment}
 }
+
+// calibrationStandardLibraryCache is supplied only by the convention matrix.
+var calibrationStandardLibraryCache = flag.String("calibration-std-cache", "", "Private seed of Go standard library build artifacts")
 
 // majorSurfaceVerifierCase binds one promoted contract to its executable golden Project and a targeted semantic defect.
 type majorSurfaceVerifierCase struct {
@@ -1070,7 +1074,10 @@ func testMajorSurfaceVerifierCalibration(t *testing.T, test majorSurfaceVerifier
 	environment := testkit.IntegrationGoProcessEnv(t, nil)
 	preparer := NewPreparer(filepath.Join(t.TempDir(), "bases"), environment, logger.NewAppLogger(), nil)
 	t.Cleanup(func() { _ = preparer.Close(context.Background()) })
-	runner := eval.VerifierCommands{WorkRoot: t.TempDir(), ForjExecutable: forjExecutable, Environment: environment}
+	runner := eval.CalibrationCommands{
+		VerifierCommands:     eval.VerifierCommands{WorkRoot: t.TempDir(), ForjExecutable: forjExecutable, Environment: environment},
+		StandardLibraryCache: *calibrationStandardLibraryCache,
+	}
 	registry, err := eval.NewRegistry(eval.PromotedWorkflows(), eval.PromotedVerifiers(runner))
 	if err != nil {
 		t.Fatalf("NewRegistry(): %v", err)

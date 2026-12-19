@@ -55,6 +55,14 @@ jobs:
           cache: true
       - name: install wire
         run: go install "$WIRE_INSTALL_TARGET"
+      - name: compile standard library packages once for isolated phases
+        run: |
+          seed="$(mktemp -d "$RUNNER_TEMP/calibration-std.XXXXXX")"
+          GOCACHE="$seed" go build net/http net/http/httptest testing database/sql os/exec go/parser go/types encoding/json
+          echo "CALIBRATION_STD_CACHE=$seed" >> "$GITHUB_ENV"
+      - name: check phase isolation
+        if: matrix.group == 'migrations'
+        run: go test -tags 'integration verifiercalibration' ./internal/atlas/eval -run '^TestCalibrationCacheIsolation$' -count=1
       - name: calibrate framework convention checks without a provider session
         env:
           CASES: ${{ matrix.cases }}
@@ -64,7 +72,7 @@ jobs:
           set -o pipefail
           go test -v -count=1 -parallel=3 -timeout=20m -tags 'integration verifiercalibration' \
             -run "^Test(${CASES})VerifierCalibration$" \
-            ./internal/atlas/eval/prepare | tee "$RUNNER_TEMP/conventions.log"
+            ./internal/atlas/eval/prepare -args -calibration-std-cache="$CALIBRATION_STD_CACHE" | tee "$RUNNER_TEMP/conventions.log"
           passed=$(grep -c '^--- PASS: Test.*VerifierCalibration ' "$RUNNER_TEMP/conventions.log" || true)
           if [ "$passed" -ne "$EXPECTED" ]; then
             echo "Expected $EXPECTED convention calibrations to pass, got $passed"
