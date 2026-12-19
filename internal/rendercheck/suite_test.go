@@ -647,3 +647,33 @@ func TestRenderWorkerToolchain(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestRenderShardSeparatesFullProjects keeps additional auth builds off the
+// same runners as the two most expensive demo combinations.
+func TestRenderShardSeparatesFullProjects(t *testing.T) {
+	var full, named int
+	for _, shard := range partitionRenderCombos(buildRenderCombos(renderProfilePR), 6) {
+		var demos, auth int
+		for _, combo := range shard {
+			if combo.components.DemoApp {
+				demos++
+				full++
+			}
+			if combo.components.Auth {
+				auth++
+			}
+			for _, app := range combo.apps {
+				if app.Components.Auth {
+					auth++
+					named++
+				}
+			}
+		}
+		if demos > 1 || demos == 1 && auth > 3 {
+			t.Fatalf("overloaded shard has %d demo projects and %d auth builds", demos, auth)
+		}
+	}
+	if full < 2 || named == 0 {
+		t.Fatalf("expected full and named auth projects, got %d demos and %d named auth builds", full, named)
+	}
+}

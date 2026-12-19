@@ -71,7 +71,8 @@ func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 	runModuleRenameIntegration(t, root, "go", "test", "./...", "-run", "^$")
 	runModuleRenameIntegration(t, root, forj, "make:command", "RenameCheck", "--no-open")
 	runModuleRenameIntegration(t, root, forj, "render")
-	runModuleRenameIntegration(t, root, forj, "build")
+	// Compile the Wire output from render before another generation can replace it.
+	runModuleRenameIntegration(t, root, forj, "build", "--skip-wire")
 	runModuleRenameIntegration(t, root, "go", "test", "./...", "-run", "^$")
 	plan, err := planProjectModuleRename(root, newModule)
 	if err != nil || len(plan.files) != 0 {

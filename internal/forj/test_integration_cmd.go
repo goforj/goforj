@@ -380,29 +380,28 @@ func selectIntegrationTestTargets(testNames []integrationTestName, shard framewo
 }
 
 // integrationTestSeconds uses rounded command durations from Linux runs
-// 50464135605 and 50471533124. Use elapsed time from the CLI, since Go excludes
+// 50471533124 and 50475125978. Use elapsed time from the CLI, since Go excludes
 // parallel subtests from the parent duration (notably the auth database matrix).
 func integrationTestSeconds(test integrationTestName) int {
 	if test.packagePath == "goforj.dev/internal/forj" {
 		switch test.name {
 		case "TestProjectRenameModuleRenderedIntegration":
-			return 450
+			return 360
 		case "TestRenderedTelemetryContract":
-			return 440
+			return 300
 		case "TestLocalProvidersRenderedComposition":
-			return 290
-		case "TestRenderedFeatureResourceComposition", "TestGeneratedAuthRenderedIntegration", "TestSearchResourceFullComposition":
+			return 260
+		case "TestGeneratedAuthRenderedIntegration":
 			return 230
-		case "TestMakeAppBuildsNamedAppAfterFullRender":
+		case "TestSearchResourceFullComposition":
+			return 150
+		case "TestRenderedFeatureResourceComposition", "TestMakeAppBuildsNamedAppAfterFullRender":
 			return 180
-		case "TestRenderedAppTestkit", "TestRenderedAppTestkitCatalog":
-			return 125
-		case "TestDemoAppQueueDriversIntegration", "TestDemoAppRenderIntegration",
-			"TestLighthouseUIBundleIntegration", "TestRenderedSchedulerSourceMetrics",
-			"TestRunnableScenarioPathIntegration", "TestRenderedDemoAppStartupSourceMetrics":
+		case "TestRenderedAppTestkit", "TestRenderedAppTestkitCatalog",
+			"TestDemoAppQueueDriversIntegration", "TestDemoAppRenderIntegration",
+			"TestLighthouseUIBundleIntegration", "TestRenderedDemoAppMetrics",
+			"TestRunnableScenarioPathIntegration":
 			return 100
-		case "TestRenderedJobsSourceMetrics", "TestRenderedDemoAppMonitoringMetrics":
-			return 70
 		case "TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",
 			"TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestMakeFlowsIntegration",
 			"TestInvoiceHTTPRouteScenarioIntegration", "TestRenderedIngressResources",

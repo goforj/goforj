@@ -106,17 +106,21 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), "build")
-		command.Dir = root
-		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
-		output, err := command.CombinedOutput()
-		cancel()
-		if err != nil {
-			t.Fatalf("%s forj build: %v\n%s", phase, err, output)
+		// The picker only writes environment and state files. Build both Apps at the
+		// endpoints and exercise the generated resolvers at every intermediate step.
+		if phase == "local" || phase == "restored" {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), "build")
+			command.Dir = root
+			command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+			output, err := command.CombinedOutput()
+			cancel()
+			if err != nil {
+				t.Fatalf("%s forj build: %v\n%s", phase, err, output)
+			}
+			// forj build already compiled the default App, so only compile the additional App here.
+			buildMultiAppRuntimeBinaries(t, root, []multiAppRuntimeSpec{{name: "admin", packagePath: "./cmd/admin"}})
 		}
-		// forj build already compiled the default App, so only compile the additional App here.
-		buildMultiAppRuntimeBinaries(t, root, []multiAppRuntimeSpec{{name: "admin", packagePath: "./cmd/admin"}})
 		fresh, err := localproviders.Open(root)
 		if err != nil {
 			t.Fatal(err)
