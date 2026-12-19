@@ -625,11 +625,11 @@ Prefer:
 
 ` + ScheduleDesign + `
 
-For a grouped schedule, import the Project's internal/schedules package. Inside that package use *Schedule directly.
+Import the Project's internal/schedule package for the definition. Keep runtime registration in the generated Wire provider.
 
     // Define checks for overdue work once a minute.
-    func (s *CheckSchedule) Define(schedule *schedules.Schedule) {
-        schedule.Name("tickets:check").EveryMinute()
+    func (s *CheckSchedule) Define(def *schedule.Definition) {
+        def.Name("tickets:check").EveryMinute()
     }
 
 Use Every(90 * time.Second) for elapsed time, DailyAt("08:00").Timezone("America/Chicago") for a local time, or Cron("0 3 * * *") for a calendar expression. Add WithoutOverlapping() for process-local overlap prevention or Environments("production") to restrict registration. The framework binds Handle and adds inspection. Let the maker wire schedules.Defined in inject_schedules_app.go. On older runtimes, keep the shape produced by the maker.

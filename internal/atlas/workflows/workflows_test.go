@@ -189,6 +189,7 @@ func TestFilePolicyClassifiesGeneratedAndAppOwnedPaths(t *testing.T) {
 		{path: "cmd/app/frontend/src/App.vue", classification: "frontend-owned", editable: true, action: "direct edit", app: "app", frontendKit: "vue"},
 		{path: "cmd/app/main.go", classification: "framework-owned-entrypoint", editable: false, action: "do not edit", app: "app"},
 		{path: "internal/runtime/server.go", classification: "framework-owned-runtime", editable: false, action: "do not edit"},
+		{path: "internal/schedule/definition.go", classification: "framework-owned-runtime", editable: false, action: "do not edit"},
 		{path: "internal/users/service.go", classification: "user-owned-domain", editable: true, action: "direct edit"},
 		{path: "internal/searches/accessors_gen.go", classification: "generated", editable: false, action: "inspect migration plan"},
 		{path: "internal/notifications/subscribers.go", classification: "user-owned-domain", editable: true, action: "direct edit"},

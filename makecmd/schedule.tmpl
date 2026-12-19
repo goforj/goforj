@@ -23,8 +23,8 @@ func New{{ .StructName }}() *{{ .StructName }} {
 
 {{if .Cadence -}}
 // Define sets the operational name and cadence.
-func (s *{{ .StructName }}) Define(schedule *{{ .Qualifier }}Schedule) {
-	schedule.Name("{{ .ScheduleName }}").{{ .Cadence }}
+func (s *{{ .StructName }}) Define(def *{{ if .Import }}schedule.{{ end }}Definition) {
+	def.Name("{{ .ScheduleName }}").{{ .Cadence }}
 }
 {{- else -}}
 // Name returns the operational schedule name.

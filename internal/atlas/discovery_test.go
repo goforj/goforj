@@ -442,22 +442,28 @@ func TestScheduleInventory(t *testing.T) {
 	writeFile(t, filepath.Join(root, "cmd/app/main.go"), "package main\n")
 	writeFile(t, filepath.Join(root, "cmd/worker/main.go"), "package main\n")
 	writeFile(t, filepath.Join(root, "internal/desk/check_schedule.go"), `package desk
-func (*CheckSchedule) Define(schedule *schedules.Schedule) {
-	schedule.EveryMinute().Name("desk:check")
+func (*CheckSchedule) Define(def *schedule.Definition) {
+	def.EveryMinute().Name("desk:check")
 	other.Name("unrelated")
 	factory().Name("other")
-	_ = func() { schedule.Name("nested") }
+	_ = func() { def.Name("nested") }
 }
-func (*OtherSchedule) Define(schedule *schedules.Schedule) {
-	schedule.Name("desk:other").EveryMinute()
+func (*OtherSchedule) Define(def *schedule.Definition) {
+	def.Name("desk:other").EveryMinute()
 }
 func (*CleanupSchedule) Name() string { return "desk:cleanup" }
 `)
 	for app, handler := range map[string]string{"app": "CheckSchedule", "app/worker": "CleanupSchedule"} {
+		arg := "task"
+		if handler == "CheckSchedule" {
+			arg = "registry.Defined(task)"
+		}
 		writeFile(t, filepath.Join(root, app, "wire/inject_schedules_app.go"), `package wire
 import support "example.com/desk/internal/desk"
-func ProvideAppSchedules(task *support.`+handler+`) *schedules.AppSchedules {
-	return schedules.NewAppSchedules(task)
+import registry "example.com/desk/internal/schedules"
+func ProvideAppSchedules(task *support.`+handler+`, unused *support.OtherSchedule) *registry.AppSchedules {
+	_ = registry.NewAppSchedules(registry.Defined(unused))
+	return registry.NewAppSchedules(`+arg+`)
 }
 `)
 	}

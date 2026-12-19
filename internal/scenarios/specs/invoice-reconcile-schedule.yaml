@@ -29,7 +29,7 @@ steps:
                 "context"
                 "time"
 
-                "example.com/invoiceeval/internal/schedules"
+                "example.com/invoiceeval/internal/schedule"
         )
 
         // ReconcileSchedule runs periodic invoice reconciliation.
@@ -43,8 +43,8 @@ steps:
         }
 
         // Define sets the operational name and cadence.
-        func (s *ReconcileSchedule) Define(schedule *schedules.Schedule) {
-                schedule.Name("invoices:reconcile").Every(time.Hour)
+        func (s *ReconcileSchedule) Define(def *schedule.Definition) {
+                def.Name("invoices:reconcile").Every(time.Hour)
         }
 
         // Handle propagates scheduler cancellation into invoice behavior.

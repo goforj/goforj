@@ -6,17 +6,27 @@ import (
 	"testing"
 	"time"
 
+	"example.com/testapp/internal/reports"
+	"example.com/testapp/internal/schedule"
 	"goforj.dev/scheduler/v2"
 )
 
+// TestDomainSchedule verifies an ungrouped handler can depend on a domain with its own schedule.
+func TestDomainSchedule(t *testing.T) {
+	task := Defined(reports.NewDailySchedule())
+	if task.Name() != "reports:daily" {
+		t.Fatalf("unexpected domain schedule %q", task.Name())
+	}
+}
+
 // testHandler lets each case supply only its definition.
 type testHandler struct {
-	define func(*Schedule)
+	define func(*schedule.Definition)
 	ran    chan context.Context
 }
 
 // Define configures the test schedule.
-func (h testHandler) Define(s *Schedule) { h.define(s) }
+func (h testHandler) Define(s *schedule.Definition) { h.define(s) }
 
 // Handle records the actual scheduler context.
 func (h testHandler) Handle(ctx context.Context) error {
@@ -42,7 +52,7 @@ func TestDefinedSchedule(t *testing.T) {
 	engine := testScheduleRuntime(t)
 	ran := make(chan context.Context, 1)
 	calls := 0
-	task := Defined(testHandler{define: func(d *Schedule) {
+	task := Defined(testHandler{define: func(d *schedule.Definition) {
 		calls++
 		d.Name("check").EveryMinute().WithoutOverlapping().Environments("testing")
 	}, ran: ran})
@@ -50,7 +60,7 @@ func TestDefinedSchedule(t *testing.T) {
 	if err != nil || interval != time.Minute {
 		t.Fatalf("interval %v: %v", interval, err)
 	}
-	skipped := Defined(testHandler{define: func(d *Schedule) {
+	skipped := Defined(testHandler{define: func(d *schedule.Definition) {
 		d.Name("skip").EveryFiveMinutes().Environments("production")
 	}})
 	if err := NewAppSchedules(task, skipped).Register(engine); err != nil {
@@ -76,9 +86,9 @@ func TestDefinedSchedule(t *testing.T) {
 // TestCalendarSchedule checks that a wall-clock cadence never becomes a fixed duration.
 func TestCalendarSchedule(t *testing.T) {
 	engine := testScheduleRuntime(t)
-	for _, define := range []func(*Schedule){
-		func(d *Schedule) { d.Name("daily").DailyAt("08:00").Timezone("Asia/Tokyo") },
-		func(d *Schedule) { d.Name("cron").Timezone("Asia/Tokyo").Cron("0 8 * * *") },
+	for _, define := range []func(*schedule.Definition){
+		func(d *schedule.Definition) { d.Name("daily").DailyAt("08:00").Timezone("Asia/Tokyo") },
+		func(d *schedule.Definition) { d.Name("cron").Timezone("Asia/Tokyo").Cron("0 8 * * *") },
 	} {
 		task := Defined(testHandler{define: define, ran: make(chan context.Context, 1)})
 		if _, err := task.Interval(); err == nil {
@@ -102,15 +112,15 @@ func TestCalendarSchedule(t *testing.T) {
 // TestInvalidSchedule prevents an invalid definition from silently losing recurring work.
 func TestInvalidSchedule(t *testing.T) {
 	engine := testScheduleRuntime(t)
-	for name, define := range map[string]func(*Schedule){
-		"name":            func(d *Schedule) { d.EveryMinute() },
-		"missing cadence": func(d *Schedule) { d.Name("missing") },
-		"negative":        func(d *Schedule) { d.Name("bad").Every(-time.Second) },
-		"zero":            func(d *Schedule) { d.Name("bad").Every(0) },
-		"conflict":        func(d *Schedule) { d.Name("bad").EveryMinute().DailyAt("12:00") },
-		"zone":            func(d *Schedule) { d.Name("bad").DailyAt("12:00").Timezone("Bad/Zone") },
-		"clock":           func(d *Schedule) { d.Name("bad").DailyAt("25:72") },
-		"cron":            func(d *Schedule) { d.Name("bad").Cron("invalid") },
+	for name, define := range map[string]func(*schedule.Definition){
+		"name":            func(d *schedule.Definition) { d.EveryMinute() },
+		"missing cadence": func(d *schedule.Definition) { d.Name("missing") },
+		"negative":        func(d *schedule.Definition) { d.Name("bad").Every(-time.Second) },
+		"zero":            func(d *schedule.Definition) { d.Name("bad").Every(0) },
+		"conflict":        func(d *schedule.Definition) { d.Name("bad").EveryMinute().DailyAt("12:00") },
+		"zone":            func(d *schedule.Definition) { d.Name("bad").DailyAt("12:00").Timezone("Bad/Zone") },
+		"clock":           func(d *schedule.Definition) { d.Name("bad").DailyAt("25:72") },
+		"cron":            func(d *schedule.Definition) { d.Name("bad").Cron("invalid") },
 	} {
 		if err := RegisterRecurring(engine, Defined(testHandler{define: define})); err == nil {
 			t.Errorf("accepted %s", name)

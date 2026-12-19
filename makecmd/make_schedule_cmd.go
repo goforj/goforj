@@ -215,20 +215,19 @@ func (c *ScheduleCmd) writeScheduleFile(plan *makerPlan, target scheduleTarget) 
 		return err
 	}
 
-	var scheduleImport, qualifier string
-	if target.cadence != "" && !isDefaultScheduleOutputDir(c.OutputDir) {
+	var scheduleImport string
+	if target.cadence != "" && filepath.Clean(c.OutputDir) != filepath.Join("internal", "schedule") {
 		module, err := getGoModuleName()
 		if err != nil {
 			return err
 		}
-		scheduleImport, qualifier = module+"/internal/schedules", "schedules."
+		scheduleImport = module + "/internal/schedule"
 	}
 	var buf bytes.Buffer
 	tmpl := template.Must(template.New("schedule").Parse(string(scheduleTmpl)))
 	if err := tmpl.Execute(&buf, map[string]any{
 		"Cadence":      target.cadence,
 		"Import":       scheduleImport,
-		"Qualifier":    qualifier,
 		"UseTime":      target.cadence == "" || strings.Contains(target.cadence, "time."),
 		"PackageName":  generatedPackageName(c.OutputDir, "schedules"),
 		"StructName":   target.structName,

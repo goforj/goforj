@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -87,7 +88,11 @@ func schedulePackages(file *ast.File, module string) map[string]map[string]bool 
 		if !ok || fn.Name.Name != "ProvideAppSchedules" {
 			continue
 		}
+		registered := registeredScheduleParams(fn, imports)
 		for _, param := range fn.Type.Params.List {
+			if !slices.ContainsFunc(param.Names, func(id *ast.Ident) bool { return registered[id.Name] }) {
+				continue
+			}
 			ptr, ok := param.Type.(*ast.StarExpr)
 			if !ok {
 				continue
@@ -105,6 +110,47 @@ func schedulePackages(file *ast.File, module string) map[string]map[string]bool 
 		}
 	}
 	return packages
+}
+
+// registeredScheduleParams counts only handlers returned in the App collection.
+// A Wire provider can also receive dependencies that never run on a schedule.
+func registeredScheduleParams(fn *ast.FuncDecl, imports map[string]string) map[string]bool {
+	names := map[string]bool{}
+	if fn.Body == nil {
+		return names
+	}
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		if _, nested := node.(*ast.FuncLit); nested {
+			return false
+		}
+		ret, ok := node.(*ast.ReturnStmt)
+		if !ok || len(ret.Results) != 1 {
+			return true
+		}
+		for _, arg := range scheduleCallArgs(ret.Results[0], "NewAppSchedules", imports) {
+			if wrapped := scheduleCallArgs(arg, "Defined", imports); len(wrapped) == 1 {
+				arg = wrapped[0]
+			}
+			if name := astName(arg); name != "" {
+				names[name] = true
+			}
+		}
+		return false
+	})
+	return names
+}
+
+// scheduleCallArgs recognizes calls through the runtime import, including local aliases.
+func scheduleCallArgs(expr ast.Expr, method string, imports map[string]string) []ast.Expr {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != method || imports[astName(sel.X)] != "internal/schedules" {
+		return nil
+	}
+	return call.Args
 }
 
 // astName leaves computed expressions unresolved during static discovery.

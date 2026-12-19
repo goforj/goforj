@@ -82,8 +82,8 @@ markdown:
     For a fast local check, first edit `DailySchedule.Define` in `internal/reports/daily_schedule.go` to use a short interval:
 
     ```go
-    func (s *DailySchedule) Define(schedule *schedules.Schedule) {
-      schedule.Name("reports:daily").Every(30 * time.Second)
+    func (s *DailySchedule) Define(def *schedule.Definition) {
+      def.Name("reports:daily").Every(30 * time.Second)
     }
     ```
 
@@ -255,7 +255,7 @@ steps:
                 "context"
                 "time"
 
-                "example.com/scenarioapp/internal/schedules"
+                "example.com/scenarioapp/internal/schedule"
         )
 
         // DailySchedule dispatches the daily report workflow on its configured interval.
@@ -269,8 +269,8 @@ steps:
         }
 
         // Define sets the operational name and cadence.
-        func (s *DailySchedule) Define(schedule *schedules.Schedule) {
-                schedule.Name("reports:daily").Every(24 * time.Hour)
+        func (s *DailySchedule) Define(def *schedule.Definition) {
+                def.Name("reports:daily").Every(24 * time.Hour)
         }
 
         // Handle dispatches eligible report work when the schedule is due.
