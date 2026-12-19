@@ -537,6 +537,10 @@ When available, 'customer := a.Users.Create()' creates an active, verified accou
 
 For web.BindValid responses, use 'RequireValidationError("email")' when supported to check HTTP 422 and the specific field. Use 'RequireJSONPath' for a particular code or a custom error shape and 'RequireJSON' for typed responses. Start with valid input and change the field under test.
 
+In generated Apps that wire appSubscriberSet into testHTTPSet, 'app.New(t)' registers the App's subscribers on isolated synchronous buses. 'a.Events["default"].Records()' includes failed publish attempts. Assert the subscriber's effect separately. For a queued handoff, check the payload before running the job.
+
+When a transaction must roll back on queue rejection, use 'a.Jobs.FailNext(err)' and check the stored row, an unrelated row and any success effects. A database rollback cannot undo an accepted job. Use a transactional outbox when both writes must succeed together.
+
 For jobs dispatched through the generated manager or its queue handles, use 'a.Jobs.AssertDispatchedOn(t, "billing", "invoice")' to check routing. Compare 'a.Jobs.RequirePayload(t, invoice)' with the persisted record when exactly one job matches the typed definition. For several jobs, inspect 'a.Jobs.Records()'. Check denied requests with 'a.Jobs.AssertNothingDispatched(t)' on a fresh App. Use 'a.Jobs.FailNext(err)' to test a rejected enqueue.
 
 The isolated App loads the handlers from 'inject_jobs_app.go' without starting workers. Use the App's own bindings so a missing registration fails the test. Check the error from 'a.Jobs.Run(ctx, 0)' and assert the handler's effect. Each call runs one attempt without middleware or automatic retries. To test recovery, clear the failure and run the same record again.
@@ -740,6 +744,8 @@ Prefer make commands:
 Publish from services, not controllers. Subscribers should delegate to services or dispatch jobs. Do not register subscribers in package init functions.
 
 When an existing service gains a required publisher, update its Wire provider and its test constructors together. Use a test publisher to keep existing lookup and error cases covered.
+
+When the generated test injector includes appSubscriberSet, exercise the actual subscriber through the App's event bus. Check the publish error and the downstream effect. A recorded attempt alone cannot prove delivery. Use a transport integration test for broker behavior.
 
 Verify with 'forj build', 'go test ./...', and a test that observes the delivered event.
 `

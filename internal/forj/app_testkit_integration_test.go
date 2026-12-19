@@ -30,7 +30,7 @@ func TestRenderedAppTestkit(t *testing.T) {
 	}
 	run(root, forj, "new", "--no-interaction", "--name=Testkit", "--module=example.com/app-testkit",
 		"--path="+dir, "--components=web_api,metrics", "--atlas=skip")
-	run(dir, forj, "make:app", "admin", "--components", "web-api,database-sqlite")
+	run(dir, forj, "make:app", "admin", "--components", "web-api,database-sqlite,events")
 	run(dir, "go", "test", "./internal/testing/...")
 	module, err := runAppTestkitCommand(t, dir, env, "go", "list", "-m", "-f", "{{if .Replace}}replaced{{else}}downloaded{{end}}", "goforj.dev")
 	if err != nil || strings.TrimSpace(module) != "downloaded" {
@@ -355,6 +355,8 @@ func TestRenderedAppTestkitCatalog(t *testing.T) {
 	requireAppTestkitCommand(t, root, env, forj, "new", "--no-interaction", "--name=Catalog", "--module=example.com/catalog",
 		"--path="+dir, "--components="+strings.Join(components, ","), "--atlas=skip")
 	setRenderedEnvValue(t, dir, "FEATURE_CHECKOUT_DRIVER", "memory")
+	copyAppTestkitFixture(t, dir, "billing.go", "internal/billing/billing.go")
+	copyAppTestkitFixture(t, dir, "subscribers.go", "app/wire/inject_subscribers_app.go")
 	copyAppTestkitFixture(t, dir, "invoice.go", "internal/jobs/invoice.go")
 	const injector = "app/wire/inject_jobs_app.go"
 	bindings := readRenderedFile(t, dir, injector)
@@ -376,10 +378,12 @@ func SearchDefinitions() map[string]search.Definition {
 `)
 	routes := readRenderedFile(t, dir, "app/routes.go")
 	routes = strings.Replace(routes, "import (", `import (
-		"example.com/catalog/internal/resources/notifications"
+		"errors"
+		"example.com/catalog/internal/billing"
+		"example.com/catalog/internal/resources/eventbus"
 		"example.com/catalog/internal/resources/storages"
 		"example.com/catalog/internal/runtime"
-		"goforj.dev/notification"
+		"goforj.dev/orm"
 		"goforj.dev/queue"
 		"time"
 	`, 1)
@@ -387,21 +391,22 @@ func SearchDefinitions() map[string]search.Definition {
 		dispatcher queue.Dispatcher,
 		clock runtime.Clock,
 		disks *storages.Manager,
-		senders *notifications.Manager,
+		db orm.DB,
+		events *eventbus.Manager,
 	`, 1)
 	routes = strings.Replace(routes, "return routes.Groups()", `protected.Mount([]web.Route{web.NewRoute("POST", "/enqueue", func(c web.Context) error {
 		user := auth.CurrentUser(c)
 		if c.Request().URL.Query().Get("owner") != user.Username {
 			return c.NoContent(403)
 		}
-		if _, err := dispatcher.Dispatch(c.Context(), queue.NewJob("invoice").Payload(user.ID)); err != nil {
+		if err := billing.Request(c.Context(), db, dispatcher, events.Default(), user.ID); err != nil {
+			if errors.Is(err, billing.ErrDispatch) {
+				return c.NoContent(503)
+			}
 			return err
 		}
 		receipt := []byte(clock.Now().Format(time.RFC3339))
 		if err := disks.Default().Put(c.Context(), "receipt.txt", receipt); err != nil {
-			return err
-		}
-		if err := senders.Default().Send(c.Context(), notification.Message{Body: "Created"}); err != nil {
 			return err
 		}
 		return c.NoContent(202)
