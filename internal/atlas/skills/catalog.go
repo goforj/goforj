@@ -539,6 +539,12 @@ For web.BindValid responses, use 'RequireValidationError("email")' when supporte
 
 For jobs dispatched through queue.Dispatcher or the generated Manager.Dispatch, use 'a.Jobs.AssertDispatchedOn(t, "billing", "invoice")' when available. Check the count before reading 'a.Jobs.Records()' and compare the job payload with the persisted record. Check denied requests with 'a.Jobs.AssertNothingDispatched(t)' on a fresh App. Calls directly on a queue handle only update 'a.Queues' statistics. Test worker behavior separately. The isolated App never starts workers.
 
+Check effects on the App that handled the request. When generated, use 'a.Outbox().RequireCount(1).RequireSentTo(email)' for accepted mail to a direct recipient, 'a.Notifier().RequireRecorded(message)' for a notification attempt, and 'a.Disk().RequireContent(path, want)' for exact file bytes. Select a named resource with 'a.Disk("public")', 'a.Outbox("billing")' or 'a.Notifier("alerts")'. Check for unexpected effects after rejected requests as well.
+
+For failure tests, 'a.Mail["default"].SetError(err)' prevents successful mail capture. 'a.Notifications["default"].Respond(err)' still records valid attempts. Check the operation's error separately. Clear the configured failure with nil before retrying. Neither recorder proves external delivery.
+
+When a service owns a deadline, inject the generated internal/runtime.Clock and call its Now method. If the installed framework includes goforj.dev/testing/testclock, create 'clock := testclock.New(start)' at a fixed instant. Pass it directly to the service or use 'app.NewWithClock(t, clock)' for HTTP tests. Use 'clock.Advance(time.Second)' to check behavior before, at and after the deadline. Invoke the worker or schedule explicitly after advancing. This clock affects only consumers that use it. System timers, time.Now and request deadlines keep running normally.
+
 If rendering would remove a helper used by existing tests, restore the previous App configuration or migrate those tests before retrying. Preserve the tests and their assertions. Use 'goforj.dev/web/webtest' for an isolated handler or middleware test.
 
 When validating GoForj framework renders, render test projects in '/tmp'. Never render test projects inside the GoForj repo.

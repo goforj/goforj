@@ -355,6 +355,7 @@ func TestRenderedAppTestkitCatalog(t *testing.T) {
 	requireAppTestkitCommand(t, root, env, forj, "new", "--no-interaction", "--name=Catalog", "--module=example.com/catalog",
 		"--path="+dir, "--components="+strings.Join(components, ","), "--atlas=skip")
 	copyAppTestkitFixture(t, dir, "catalog_test.go", "internal/consumer/catalog_test.go")
+	copyAppTestkitFixture(t, dir, "assertions_test.go", "internal/testing/app/assertions_test.go")
 	writeAppTestkitFile(t, dir, "app/search.go", `package app
 
 import "goforj.dev/search"
@@ -365,8 +366,20 @@ func SearchDefinitions() map[string]search.Definition {
 }
 `)
 	routes := readRenderedFile(t, dir, "app/routes.go")
-	routes = strings.Replace(routes, "import (", "import (\n \"goforj.dev/queue\"", 1)
-	routes = strings.Replace(routes, "func ProvideRoutes(", "func ProvideRoutes(\n dispatcher queue.Dispatcher,", 1)
+	routes = strings.Replace(routes, "import (", `import (
+		"example.com/catalog/internal/resources/notifications"
+		"example.com/catalog/internal/resources/storages"
+		"example.com/catalog/internal/runtime"
+		"goforj.dev/notification"
+		"goforj.dev/queue"
+		"time"
+	`, 1)
+	routes = strings.Replace(routes, "func ProvideRoutes(", `func ProvideRoutes(
+		dispatcher queue.Dispatcher,
+		clock runtime.Clock,
+		disks *storages.Manager,
+		senders *notifications.Manager,
+	`, 1)
 	routes = strings.Replace(routes, "return routes.Groups()", `protected.Mount([]web.Route{web.NewRoute("POST", "/enqueue", func(c web.Context) error {
 		user := auth.CurrentUser(c)
 		if c.Request().URL.Query().Get("owner") != user.Username {
@@ -375,12 +388,19 @@ func SearchDefinitions() map[string]search.Definition {
 		if _, err := dispatcher.Dispatch(c.Context(), queue.NewJob("invoice").Payload(user.ID)); err != nil {
 			return err
 		}
+		receipt := []byte(clock.Now().Format(time.RFC3339))
+		if err := disks.Default().Put(c.Context(), "receipt.txt", receipt); err != nil {
+			return err
+		}
+		if err := senders.Default().Send(c.Context(), notification.Message{Body: "Created"}); err != nil {
+			return err
+		}
 		return c.NoContent(202)
 	})})
 	return routes.Groups()`, 1)
 	writeAppTestkitFile(t, dir, "app/routes.go", routes)
 	requireAppTestkitCommand(t, dir, env, forj, "render")
-	requireAppTestkitCommand(t, dir, testkit.WithEnvOverrides(env, overrides), "go", "test", "-count=2", "./internal/consumer")
+	requireAppTestkitCommand(t, dir, testkit.WithEnvOverrides(env, overrides), "go", "test", "-count=2", "./internal/consumer", "./internal/testing/app")
 }
 
 // resourceComponent keeps new resource families in the rendered test without a separate fixture list.

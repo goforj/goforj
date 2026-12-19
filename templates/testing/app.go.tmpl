@@ -6,6 +6,9 @@ package {{.AppPackageName}}
 {{- $login := and .Components.Auth .Components.HasDatabase (not .LegacyTestHTTPClient) (or (ne .StarterKit "templ_htmx") (not .FrontendAuth)) }}
 
 import (
+{{- if .Components.Storage }}
+	"bytes"
+{{- end }}
 	"context"
 {{- if $login }}
 	"crypto/rand"
@@ -17,6 +20,12 @@ import (
 {{- if $login }}
 	"golang.org/x/crypto/bcrypt"
 	"{{.GoModuleName}}/internal/auth"
+{{- end }}
+{{- if .Components.Storage }}
+	"goforj.dev/storage"
+{{- end }}
+{{- if .Components.Notification }}
+	"goforj.dev/notification"
 {{- end }}
 	"{{.GoModuleName}}/{{.WireImportPath}}"
 {{- if .Components.HasDatabase }}
@@ -38,6 +47,7 @@ import (
 {{- end }}
 	"{{.GoModuleName}}/internal/http"
 	"{{.GoModuleName}}/internal/inspects"
+ "{{.GoModuleName}}/internal/runtime"
 {{- if .LegacyTestHTTPClient }}
 	"{{.GoModuleName}}/internal/testhttp"
 {{- else }}
@@ -48,9 +58,9 @@ import (
 // App is an isolated instance of the {{.App.Name}} App's HTTP composition.
 type App struct {
 	*testhttp.Client
+	t testing.TB
 {{- if $login }}
 	Users Users
-	t testing.TB
 	newClient func() *testhttp.Client
 {{- end }}
 {{- if .Components.HasDatabase }}
@@ -73,9 +83,16 @@ type App struct {
 // New builds the App's HTTP graph and binds its resources to the test.
 func New(t testing.TB) *App {
 	t.Helper()
+	return NewWithClock(t, runtime.NewClock())
+}
+
+// NewWithClock supplies the same clock to all services accepting runtime.Clock.
+// The clock does not replace system timers or request deadlines.
+func NewWithClock(t testing.TB, clock runtime.Clock) *App {
+	t.Helper()
 	const appName = {{printf "%q" .App.Name}}
 	const prefix = {{printf "%q" .AppEnvPrefix}}
-	a := &App{}
+	a := &App{t: t}
 	var checks []http.ReadinessCheck
 {{- if .Components.HasDatabase }}
 	resourceDB := testdb.Connections(t)
@@ -141,7 +158,7 @@ func New(t testing.TB) *App {
 		}
 	})
 	config := http.InProcessConfig{AppName: appName}
-	server, cleanup, err := wire.AssembleTestHTTP(config, inspectManager, a.Resources, checks)
+	server, cleanup, err := wire.AssembleTestHTTPWithClock(config, inspectManager, a.Resources, checks, clock)
 	if err != nil {
 		t.Fatalf("assemble test App %q: %v", appName, err)
 	}
@@ -151,7 +168,6 @@ func New(t testing.TB) *App {
 		t.Fatalf("build HTTP handler for test App %q: %v", appName, err)
 	}
 {{- if $login }}
-	a.t = t
 	a.Users = Users{app: a}
 	a.newClient = func() *testhttp.Client { return testhttp.New(t, handler) }
 	a.Client = a.newClient()
@@ -212,5 +228,166 @@ func (a *App) ActingAs(login, password string) *testhttp.Client {
 		"password": password,
 	}).RequireStatus(200)
 	return client
+}
+{{- end }}
+
+{{- if or .Components.Mail .Components.Notification .Components.Storage }}
+
+// resourceName keeps the default implicit and rejects ambiguous selections.
+func resourceName(t testing.TB, names []string) string {
+	t.Helper()
+	if len(names) == 0 {
+		return "default"
+	}
+	if len(names) != 1 || names[0] == "" {
+		t.Fatal("specify one nonempty resource name or omit it for default")
+	}
+	return names[0]
+}
+{{- end }}
+{{- if .Components.Mail }}
+
+// Outbox checks messages accepted by a test mail driver.
+type Outbox struct {
+	t testing.TB
+	name string
+	driver *mailfake.Driver
+}
+
+// Outbox selects the default mailer or one named mailer.
+func (a *App) Outbox(names ...string) Outbox {
+	a.t.Helper()
+	name := resourceName(a.t, names)
+	driver, ok := a.Mail[name]
+	if !ok {
+		a.t.Fatalf("unknown test mailer %q", name)
+	}
+	return Outbox{t: a.t, name: name, driver: driver}
+}
+
+// RequireCount checks successful sends. Failed attempts are excluded.
+func (o Outbox) RequireCount(want int) Outbox {
+	o.t.Helper()
+	if got := o.driver.SentCount(); got != want {
+		o.t.Fatalf("mailer %q sent %d messages, want %d", o.name, got, want)
+	}
+	return o
+}
+
+// RequireSentTo looks for an exact address in the To list, excluding Cc and Bcc.
+func (o Outbox) RequireSentTo(email string) Outbox {
+	o.t.Helper()
+	messages := o.driver.Messages()
+	for _, message := range messages {
+		for _, recipient := range message.To {
+			if recipient.Email == email {
+				return o
+			}
+		}
+	}
+	o.t.Fatalf("mailer %q found no matching To address in %d messages", o.name, len(messages))
+	return o
+}
+{{- end }}
+{{- if .Components.Notification }}
+
+// NotificationLog checks valid send attempts, including attempts that returned a configured error.
+type NotificationLog struct {
+	t testing.TB
+	name string
+	sender *notificationfake.Fake
+}
+
+// Notifier selects the default notification sender or one named sender.
+func (a *App) Notifier(names ...string) NotificationLog {
+	a.t.Helper()
+	name := resourceName(a.t, names)
+	sender, ok := a.Notifications[name]
+	if !ok {
+		a.t.Fatalf("unknown test notifier %q", name)
+	}
+	return NotificationLog{t: a.t, name: name, sender: sender}
+}
+
+// RequireCount checks recorded attempts independently of the provider result.
+func (n NotificationLog) RequireCount(want int) NotificationLog {
+	n.t.Helper()
+	if got := len(n.sender.Messages()); got != want {
+		n.t.Fatalf("notifier %q recorded %d attempts, want %d", n.name, got, want)
+	}
+	return n
+}
+
+// RequireRecorded checks title and body together without printing message contents.
+func (n NotificationLog) RequireRecorded(want notification.Message) NotificationLog {
+	n.t.Helper()
+	messages := n.sender.Messages()
+	for _, got := range messages {
+		if got.Title == want.Title && got.Body == want.Body {
+			return n
+		}
+	}
+	n.t.Fatalf("notifier %q found no matching message in %d attempts", n.name, len(messages))
+	return n
+}
+{{- end }}
+{{- if .Components.Storage }}
+
+// Disk checks the same isolated storage used by the App.
+type Disk struct {
+	t testing.TB
+	name string
+	disk storage.Storage
+}
+
+// Disk selects the default disk or one named disk.
+func (a *App) Disk(names ...string) Disk {
+	a.t.Helper()
+	name := resourceName(a.t, names)
+	for _, instance := range a.Resources.Storage.Instances() {
+		if instance.Name == name {
+			return Disk{t: a.t, name: name, disk: instance.Disk}
+		}
+	}
+	a.t.Fatalf("unknown test disk %q", name)
+	return Disk{}
+}
+
+// RequireExists checks that a file is present.
+func (d Disk) RequireExists(path string) Disk {
+	d.t.Helper()
+	return d.requirePresence(path, true)
+}
+
+// RequireMissing checks absence without treating a failed lookup as a missing file.
+func (d Disk) RequireMissing(path string) Disk {
+	d.t.Helper()
+	return d.requirePresence(path, false)
+}
+
+// requirePresence keeps private paths out of storage diagnostics.
+func (d Disk) requirePresence(path string, want bool) Disk {
+	d.t.Helper()
+	got, err := d.disk.Exists(d.t.Context(), path)
+	if err != nil {
+		d.t.Fatalf("disk %q existence check failed (%T)", d.name, err)
+	}
+	if got != want {
+		d.t.Fatalf("disk %q file exists = %t, want %t", d.name, got, want)
+	}
+	return d
+}
+
+// RequireContent compares exact bytes without printing the file or its path.
+func (d Disk) RequireContent(path string, want []byte) Disk {
+	d.t.Helper()
+	got, err := d.disk.Get(d.t.Context(), path)
+	if err != nil {
+		d.t.Fatalf("disk %q read failed (%T)", d.name, err)
+	}
+	if !bytes.Equal(got, want) {
+		d.t.Fatalf("disk %q contents differ (got %d bytes, want %d)", d.name, len(got), len(want))
+	}
+	return d
 }
 {{- end }}

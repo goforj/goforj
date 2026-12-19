@@ -3,11 +3,14 @@ package consumer_test
 
 import (
 	"crypto/rand"
+	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"example.com/catalog/internal/auth"
 	"example.com/catalog/internal/testing/app"
+	"goforj.dev/mail"
 	"goforj.dev/notification"
 	"goforj.dev/search"
 )
@@ -18,18 +21,16 @@ func TestCatalog(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			a := app.New(t)
+			clock := &businessClock{at: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)}
+			a := app.NewWithClock(t, clock)
+			clock.at = clock.at.Add(time.Hour)
 			a.Get("/-/ready").RequireStatus(http.StatusOK)
 			a.Get("/api/v1/hello").RequireStatus(http.StatusUnauthorized)
-			if a.Mail["default"].SentCount() != 0 {
-				t.Fatal("unexpected mail during boot")
-			}
+			a.Outbox().RequireCount(0)
 			a.PostJSON("/api/v1/auth/register", map[string]string{
 				"display_name": "Test Owner", "email": "owner@example.com", "password": "Strong!45678Password",
 			}).RequireStatus(http.StatusOK)
-			if a.Mail["default"].SentCount() != 1 {
-				t.Fatal("expected a verification email")
-			}
+			a.Outbox().RequireCount(1).RequireSentTo("owner@example.com")
 			checkInvoiceDispatch(t, a)
 			if err := a.Resources.Events.Default().Publish(ctx, InvoiceCreated{}); err != nil {
 				t.Fatal(err)
@@ -37,23 +38,8 @@ func TestCatalog(t *testing.T) {
 			if a.Events["default"].Count() != 1 {
 				t.Fatal("expected one publication")
 			}
-			if err := a.Resources.Notifications.Default().Send(ctx, notification.Message{Body: "Created"}); err != nil {
-				t.Fatal(err)
-			}
-			if len(a.Notifications["default"].Messages()) != 1 {
-				t.Fatal("expected one notification")
-			}
 			if a.Resources.Features.Default() == nil {
 				t.Fatal("missing feature evaluator")
-			}
-			if found, err := a.Resources.Storage.Default().Exists(ctx, "receipt.txt"); err != nil || found {
-				t.Fatalf("unexpected existing file: %v", err)
-			}
-			if err := a.Resources.Storage.Default().Put(ctx, "receipt.txt", []byte(name)); err != nil {
-				t.Fatal(err)
-			}
-			if found, err := a.Resources.Storage.Public().Exists(ctx, "receipt.txt"); err != nil || found {
-				t.Fatalf("public disk shares private files: %v", err)
 			}
 			index := a.Resources.Searches.Index("catalog")
 			if before, err := index.Search(ctx, search.Query{Text: "red"}); err != nil || before.Total.Value != 0 {
@@ -102,6 +88,8 @@ func checkInvoiceDispatch(t *testing.T, a *app.App) {
 	a.PostJSON(path, nil).RequireStatus(http.StatusUnauthorized)
 	other.PostJSON(path, nil).RequireStatus(http.StatusForbidden)
 	a.Jobs.AssertNothingDispatched(t)
+	a.Disk().RequireMissing("receipt.txt")
+	a.Notifier().RequireCount(0)
 	owner.PostJSON(path, nil).RequireStatus(http.StatusAccepted)
 	a.Jobs.AssertCount(t, 1)
 	a.Jobs.AssertDispatchedOn(t, "default", "invoice")
@@ -113,10 +101,42 @@ func checkInvoiceDispatch(t *testing.T, a *app.App) {
 	if err != nil || user.Username != owner.Username {
 		t.Fatalf("missing invoice owner in App database: %v", err)
 	}
-	if a.Mail["default"].SentCount() != 1 {
-		t.Fatal("creating fixtures or dispatching a job sent mail")
-	}
+	a.Outbox().RequireCount(1)
+	a.Notifier().RequireCount(1).RequireRecorded(notification.Message{Body: "Created"})
+	a.Disk().RequireExists("receipt.txt").
+		RequireContent("receipt.txt", []byte("2026-01-01T01:00:00Z"))
+	a.Disk("public").RequireMissing("receipt.txt")
 	if counters, ok := a.Queues["default"].Snapshot().Queue("default"); !ok || counters.Pending != 1 {
 		t.Fatalf("expected one dispatch, got %v", counters)
 	}
+}
+
+// businessClock lets the fixture exercise injection with an older published framework module.
+type businessClock struct{ at time.Time }
+
+// Now returns the instant selected after App construction.
+func (c *businessClock) Now() time.Time { return c.at }
+
+// TestFailedSends distinguishes accepted mail from attempted notifications.
+func TestFailedSends(t *testing.T) {
+	t.Parallel()
+	a := app.New(t)
+	offline := errors.New("offline")
+	a.Mail["default"].SetError(offline)
+	message := mail.Message{
+		From:    &mail.Recipient{Email: "billing@example.com"},
+		To:      []mail.Recipient{{Email: "owner@example.com"}},
+		Subject: "Invoice",
+		Text:    "Created",
+	}
+	if err := a.Resources.Mail.Default().Send(t.Context(), message); !errors.Is(err, offline) {
+		t.Fatalf("mail failure = %v", err)
+	}
+	a.Outbox("default").RequireCount(0)
+	a.Notifications["default"].Respond(offline)
+	alert := notification.Message{Title: "Invoice", Body: "Created"}
+	if err := a.Resources.Notifications.Default().Send(t.Context(), alert); !errors.Is(err, offline) {
+		t.Fatalf("notification failure = %v", err)
+	}
+	a.Notifier("default").RequireCount(1).RequireRecorded(alert)
 }

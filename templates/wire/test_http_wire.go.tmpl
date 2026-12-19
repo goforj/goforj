@@ -12,6 +12,7 @@ import (
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 	"{{.GoModuleName}}/internal/http"
 	"{{.GoModuleName}}/internal/inspects"
+	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
@@ -49,6 +50,11 @@ func provideTestMetrics(config http.InProcessConfig) *metrics.Manager {
 {{ end -}}
 // AssembleTestHTTP resolves the same App route, controller, repository, and service providers as production.
 func AssembleTestHTTP(config http.InProcessConfig, inspectManager *inspects.Manager, resources http.Resources, checks []http.ReadinessCheck) (*http.Server, func(), error) {
+	return AssembleTestHTTPWithClock(config, inspectManager, resources, checks, runtime.NewClock())
+}
+
+// AssembleTestHTTPWithClock injects the selected business clock into the test graph.
+func AssembleTestHTTPWithClock(config http.InProcessConfig, inspectManager *inspects.Manager, resources http.Resources, checks []http.ReadinessCheck, clock runtime.Clock) (*http.Server, func(), error) {
 	wire.Build(testHTTPSet)
 	return nil, nil, nil
 }
