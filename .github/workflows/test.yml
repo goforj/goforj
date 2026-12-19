@@ -297,7 +297,7 @@ jobs:
       - name: build tools and discover framework tests
         id: plan
         env:
-          SHARDS: "12"
+          SHARDS: "13"
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/framework"

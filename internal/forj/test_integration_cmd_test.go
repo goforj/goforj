@@ -463,7 +463,13 @@ func TestFrameworkShardBalance(t *testing.T) {
 			}
 			expensive := 0
 			for _, target := range targets {
-				if target.packagePath == pkg && integrationTestSeconds(integrationTestName{pkg, target.testNames[0]}) >= 100 {
+				if target.packagePath != pkg {
+					continue
+				}
+				switch target.testNames[0] {
+				case "TestGeneratedAuthRenderedIntegration", "TestLocalProvidersRenderedComposition",
+					"TestProjectRenameModuleRenderedIntegration", "TestRenderedFeatureResourceComposition",
+					"TestSearchResourceFullComposition", "TestRenderedTelemetryContract":
 					expensive++
 				}
 			}

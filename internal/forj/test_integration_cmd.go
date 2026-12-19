@@ -380,22 +380,22 @@ func selectIntegrationTestTargets(testNames []integrationTestName, shard framewo
 }
 
 // integrationTestSeconds estimates Linux job time from runs 50534080375,
-// 50537563497 and 50538567861. Keep headroom for cold full-project builds.
+// 50539758469 and 50540763814. Keep headroom for cold full-project builds.
 // Use elapsed time for auth since Go excludes parallel cases from the parent.
 func integrationTestSeconds(test integrationTestName) int {
 	if test.packagePath == "goforj.dev/internal/forj" {
 		switch test.name {
-		case "TestGeneratedAuthRenderedIntegration":
-			return 210
 		case "TestMakeAppBuildsNamedAppAfterFullRender":
 			return 170
 		case "TestRenderedAppTestkit":
-			return 120
-		case "TestLocalProvidersRenderedComposition":
-			return 110
-		case "TestRenderedTelemetryContract", "TestProjectRenameModuleRenderedIntegration",
-			"TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
+			return 150
+		case "TestGeneratedAuthRenderedIntegration":
 			return 100
+		case "TestRenderedTelemetryContract", "TestLocalProvidersRenderedComposition":
+			return 80
+		case "TestProjectRenameModuleRenderedIntegration",
+			"TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
+			return 75
 		case "TestRenderedAppTestkitCatalog", "TestDemoAppRenderIntegration",
 			"TestRenderedDemoAppRuntime", "TestRunnableScenarioPathIntegration":
 			return 90
