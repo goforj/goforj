@@ -11,5 +11,7 @@ Register the service constructor in the owning App's inject_services_app.go. Wir
 
 With Feature v0.3.0 or later, use feature.NewMemory with fixed definitions in unit tests. Use feature.Default(false).When("role", "editor", true) for an exact string match. Keep the generated manager for live refresh.
 
+In a generated HTTP test App with SetFlags, call 'a.SetFlags(map[string]feature.Flag{"sale": feature.Default(true)})' before making the request. Pass the evaluator name as the second argument for a named resource. Each call replaces all flags on that evaluator. Use 'app.NewWithClock(t, clock)' and advance the clock across the start and end of a scheduled rule.
+
 When related decisions require one configuration revision and evaluation time, capture flags.Snapshot() once, handle its error, then bind the target on that snapshot. Ordinary For scopes can observe newer configurations on successive evaluations. Test that a request keeps its decisions across a refresh while a new request can see the update. Use the complete snapshot example in the generated README.
 `

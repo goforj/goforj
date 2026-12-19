@@ -354,6 +354,15 @@ func TestRenderedAppTestkitCatalog(t *testing.T) {
 	}
 	requireAppTestkitCommand(t, root, env, forj, "new", "--no-interaction", "--name=Catalog", "--module=example.com/catalog",
 		"--path="+dir, "--components="+strings.Join(components, ","), "--atlas=skip")
+	setRenderedEnvValue(t, dir, "FEATURE_CHECKOUT_DRIVER", "memory")
+	copyAppTestkitFixture(t, dir, "invoice.go", "internal/jobs/invoice.go")
+	const injector = "app/wire/inject_jobs_app.go"
+	bindings := readRenderedFile(t, dir, injector)
+	bindings = strings.Replace(bindings, "func registerJobHandlers(", `func registerJobHandlers(
+		resources jobs.Resources,`, 1)
+	bindings = strings.Replace(bindings, "return &jobHandlerRegistration{}", `jobs.InvoiceJob.Register(queueManager, jobs.SendInvoice(resources.Mail.Default()))
+	return &jobHandlerRegistration{}`, 1)
+	writeAppTestkitFile(t, dir, injector, bindings)
 	copyAppTestkitFixture(t, dir, "catalog_test.go", "internal/consumer/catalog_test.go")
 	copyAppTestkitFixture(t, dir, "assertions_test.go", "internal/testing/app/assertions_test.go")
 	writeAppTestkitFile(t, dir, "app/search.go", `package app

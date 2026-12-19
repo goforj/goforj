@@ -152,6 +152,30 @@ func configureFeatureFixture(t *testing.T) string {
     return path
 }
 
+// TestIsolatedFeatureFixtures keeps App instances independent and preserves the last valid flags.
+func TestIsolatedFeatureFixtures(t *testing.T) {
+    ctx := context.Background()
+    first, fixtures, err := NewTestManager(ctx, "", time.Now)
+    if err != nil { t.Fatal(err) }
+    defer first.Close()
+    second, err := NewIsolatedManager(ctx, "")
+    if err != nil { t.Fatal(err) }
+    defer second.Close()
+    fixture := fixtures["default"]
+    if err := fixture.Replace(ctx, map[string]feature.Flag{"sale": feature.Default(true)}); err != nil {
+        t.Fatal(err)
+    }
+    if err := fixture.Replace(ctx, map[string]feature.Flag{"": feature.Default(true)}); !errors.Is(err, feature.ErrInvalidDocument) {
+        t.Fatalf("invalid flags returned %v", err)
+    }
+    if !first.Default().Enabled(ctx, "sale") || second.Default().Enabled(ctx, "sale") {
+        t.Fatal("invalid update changed the active flags or leaked into the second App")
+    }
+    if _, _, err := NewTestManager(ctx, "absent", time.Now); err == nil {
+        t.Fatal("unknown App prefix accepted")
+    }
+}
+
 // TestManagedFeatureMemoryWithoutDocument starts the default evaluator without an inline environment definition.
 func TestManagedFeatureMemoryWithoutDocument(t *testing.T) {
     path := configureFeatureFixture(t)

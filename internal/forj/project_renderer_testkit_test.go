@@ -529,6 +529,7 @@ func TestAppProviderRefresh(t *testing.T) {
 	cli := project.Components{CLI: true}
 	db := project.Components{CLI: true, DatabaseSQLite: true}
 	jobs := project.Components{WebAPI: true, Jobs: true}
+	flags := project.Components{WebAPI: true, Feature: true}
 	auth := project.Components{WebAPI: true, Auth: true, DatabaseSQLite: true}
 	for _, tc := range []struct {
 		name         string
@@ -540,6 +541,8 @@ func TestAppProviderRefresh(t *testing.T) {
 		{"CLI without test providers", cli, "", "", false, ""},
 		{"current service database", db, "", "", false, ""},
 		{"missing service database", db, "resources/database", "", true, ""},
+		{"current features", flags, "", "", false, ""},
+		{"old features", flags, "resources/features", "func NewIsolatedManager() {}", true, ""},
 		{"current queues", jobs, "", "", false, ""},
 		{"old queues", jobs, "resources/queues", "func NewIsolatedManager() {}", true, ""},
 		{"current auth", auth, "", "", false, ""},
@@ -554,6 +557,7 @@ func TestAppProviderRefresh(t *testing.T) {
 				"auth":               "func NewIsolatedService() {}",
 				"resources/database": "func NewIsolatedSQLiteConnections() {}",
 				"resources/queues":   "func NewRecordingManager() {}",
+				"resources/features": "func NewTestManager() {}",
 				"resources/caches":   "func NewIsolatedManager() {}",
 				"resources/mail":     "func NewIsolatedManager() {}",
 			}

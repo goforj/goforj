@@ -2,18 +2,19 @@
 package consumer_test
 
 import (
-	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
 	"example.com/catalog/internal/auth"
+	"example.com/catalog/internal/jobs"
 	"example.com/catalog/internal/testing/app"
+	"goforj.dev/feature"
 	"goforj.dev/mail"
 	"goforj.dev/notification"
-	"goforj.dev/queue"
 	"goforj.dev/search"
 )
 
@@ -40,9 +41,7 @@ func TestCatalog(t *testing.T) {
 			if a.Events["default"].Count() != 1 {
 				t.Fatal("expected one publication")
 			}
-			if a.Resources.Features.Default() == nil {
-				t.Fatal("missing feature evaluator")
-			}
+			checkScheduledFlags(t, a, clock)
 			index := a.Resources.Searches.Index("catalog")
 			if before, err := index.Search(ctx, search.Query{Text: "red"}); err != nil || before.Total.Value != 0 {
 				t.Fatalf("unexpected initial index: %v", err)
@@ -84,6 +83,8 @@ func TestActingAs(t *testing.T) {
 // checkInvoiceDispatch ties the authenticated HTTP request to the persisted owner and queued payload.
 func checkInvoiceDispatch(t *testing.T, a *app.App, now time.Time) {
 	t.Helper()
+	outbox := a.Mail["default"]
+	outbox.Reset()
 	owner := a.Users.Create()
 	if !owner.CreatedAt.Equal(now) || !owner.UpdatedAt.Equal(now) ||
 		owner.EmailVerifiedAt == nil || !owner.EmailVerifiedAt.Equal(now) {
@@ -99,19 +100,26 @@ func checkInvoiceDispatch(t *testing.T, a *app.App, now time.Time) {
 	owner.PostJSON(path, nil).RequireStatus(http.StatusAccepted)
 	a.Jobs.AssertCount(t, 1)
 	a.Jobs.AssertDispatchedOn(t, "default", "invoice")
-	invoice := queue.Define[int64]("invoice")
-	id := a.Jobs.RequirePayload(t, invoice)
+	a.Outbox().RequireCount(0)
+	id := a.Jobs.RequirePayload(t, jobs.InvoiceJob)
 	if id != owner.ID {
 		t.Fatalf("invoice owner = %d, want %d", id, owner.ID)
 	}
-	var handled int64
-	invoice.Register(a.Resources.Queues, func(_ context.Context, ownerID int64) error {
-		handled = ownerID
-		return nil
-	})
-	if err := a.Jobs.Run(t.Context(), 0); err != nil || handled != owner.ID {
-		t.Fatalf("invoice handler received %d, want %d: %v", handled, owner.ID, err)
+	offline := errors.New("offline")
+	outbox.SetError(offline)
+	if err := a.Jobs.Run(t.Context(), 0); !errors.Is(err, offline) {
+		t.Fatalf("invoice delivery = %v, want offline", err)
 	}
+	a.Outbox().RequireCount(0)
+	outbox.SetError(nil)
+	if err := a.Jobs.Run(t.Context(), 0); err != nil {
+		t.Fatal(err)
+	}
+	a.Jobs.AssertCount(t, 1)
+	outbox.RequireMessage(t, func(sent mail.Message) bool {
+		return sent.Subject == fmt.Sprintf("Invoice for account %d", owner.ID) &&
+			len(sent.To) == 1 && sent.To[0].Email == "owner@example.com"
+	})
 	user, err := a.DB.Query[auth.User]().ByID(t.Context(), id)
 	if err != nil || user.Username != owner.Username {
 		t.Fatalf("missing invoice owner in App database: %v", err)
@@ -173,5 +181,45 @@ func TestFailedSends(t *testing.T) {
 	attempts := a.Notifications["default"].Attempts()
 	if !errors.Is(attempts[0].Err, offline) || attempts[1].Err != nil {
 		t.Fatal("unexpected notification retry history")
+	}
+}
+
+// checkScheduledFlags exercises the same evaluator across both activation boundaries.
+func checkScheduledFlags(t *testing.T, a *app.App, clock *businessClock) {
+	t.Helper()
+	start := clock.Now().Add(time.Hour)
+	end := start.Add(time.Hour)
+	flags := a.Resources.Features.Default()
+	a.SetFlags(map[string]feature.Flag{"sale": feature.Default(true)}, "checkout")
+	if !a.Resources.Features.Checkout().Enabled(t.Context(), "sale") || flags.Enabled(t.Context(), "sale") {
+		t.Fatal("named evaluator must be independent of default")
+	}
+	a.SetFlags(map[string]feature.Flag{
+		"sale": {
+			Default: false,
+			Rules:   []feature.Rule{{Start: &start, End: &end, Value: true}},
+		},
+	})
+	if flags.Enabled(t.Context(), "sale") {
+		t.Fatal("sale enabled before start")
+	}
+	clock.at = start
+	if !flags.Enabled(t.Context(), "sale") {
+		t.Fatal("sale disabled at start")
+	}
+	clock.at = end
+	if flags.Enabled(t.Context(), "sale") {
+		t.Fatal("sale enabled at end")
+	}
+	a.SetFlags(map[string]feature.Flag{"sale": feature.Default(true)}, "default")
+	if !flags.Enabled(t.Context(), "sale") {
+		t.Fatal("replacement did not reach existing evaluator")
+	}
+	a.SetFlags(map[string]feature.Flag{})
+	if flags.Enabled(t.Context(), "sale") {
+		t.Fatal("cleared flag still enabled")
+	}
+	if !a.Resources.Features.Checkout().Enabled(t.Context(), "sale") {
+		t.Fatal("clearing default changed checkout")
 	}
 }

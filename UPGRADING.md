@@ -25,6 +25,12 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 ## Unreleased
 
+### Run App job handlers in HTTP tests
+
+Run `forj render` to refresh the test injector. For Apps with Jobs enabled, `app.New(t)` and `app.NewWithClock(t, clock)` now register the handlers from the App's `wire/inject_jobs_app.go`. Remove test setup that repeats those registrations. Wire must be able to construct each handler with the test App's providers.
+
+After dispatch, check the error from `a.Jobs.Run(t.Context(), 0)` and assert the first job's effect. Each call runs one attempt. The test App starts no workers and skips worker middleware and automatic retries.
+
 ### Use the CLI you invoke
 
 Run `forj --version` to check the CLI that runs your commands. GoForj no longer installs or switches to another CLI based on the Project's `go.mod`. Go still uses that file to resolve App dependencies.
