@@ -70,6 +70,8 @@ func (p *ProjectRenderer) requiresAppProviderRefresh(app project.App) (bool, err
 			provider = "NewIsolatedSQLiteConnections"
 		case !httpTestkit:
 			continue
+		case resource.Field == "Features":
+			provider = "NewTestManager"
 		case resource.Field == "Queues":
 			provider = "NewRecordingManager"
 		}

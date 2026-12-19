@@ -58,6 +58,7 @@ func TestSkillEffectivenessPhrases(t *testing.T) {
 		"a.Jobs.RequirePayload",
 		"inject_jobs_app.go",
 		"a.Jobs.Run(ctx, 0)",
+		"a.SetFlags(",
 		"RespondNext(err)",
 		"RequireMessage(t, matches)",
 		"a.Outbox().RequireCount(1).RequireSentTo(email)",

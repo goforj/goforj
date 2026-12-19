@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"goforj.dev/feature"
 	"goforj.dev/notification"
 )
 
@@ -42,6 +43,10 @@ func TestAssertionFailures(t *testing.T) {
 	}{
 		{"empty", "nonempty resource", func(a *App) { a.Outbox("") }},
 		{"multiple", "one nonempty", func(a *App) { a.Disk("one", "two") }},
+		{"unknown evaluator", "unknown test feature evaluator", func(a *App) { a.SetFlags(nil, "other") }},
+		{"invalid flags", "set flags for evaluator", func(a *App) {
+			a.SetFlags(map[string]feature.Flag{"": feature.Default(private)})
+		}},
 		{"mailer", "unknown test mailer", func(a *App) { a.Outbox("other") }},
 		{"sender", "unknown test notifier", func(a *App) { a.Notifier("other") }},
 		{"disk", "unknown test disk", func(a *App) { a.Disk("other") }},

@@ -208,23 +208,45 @@ type ReadinessCheck struct { Name string; Check func(context.Context) error }
 
 // NewIsolatedManager gives every declared evaluator an empty document without polling owner files.
 func NewIsolatedManager(ctx context.Context, prefix string) (*Manager, error) {
+    manager, _, err := NewTestManager(ctx, prefix, time.Now)
+    return manager, err
+}
+
+// Fixture updates the in-memory source already used by the App's handlers.
+type Fixture struct {
+    source *feature.MemorySource
+    client *feature.Client
+}
+
+// Replace publishes a complete set of flags to this evaluator without polling.
+func (f *Fixture) Replace(ctx context.Context, flags map[string]feature.Flag) error {
+    if err := f.source.Replace(feature.Document{Schema: feature.TypedSchemaVersion, Flags: flags}); err != nil {
+        return err
+    }
+    return f.client.Refresh(ctx)
+}
+
+// NewTestManager shares the App clock with scheduled rules and keeps fixtures local to this App.
+func NewTestManager(ctx context.Context, prefix string, now func() time.Time) (*Manager, map[string]*Fixture, error) {
 	names, enabled := featureAppResources[strings.ToUpper(strings.TrimSpace(prefix))]
 	if !enabled {
-		return nil, fmt.Errorf("feature resources are not enabled for App prefix %q", prefix)
+		return nil, nil, fmt.Errorf("feature resources are not enabled for App prefix %q", prefix)
 	}
 	manager := &Manager{}
+	fixtures := make(map[string]*Fixture)
 	for _, name := range append([]string{"default"}, names...) {
 		source, err := feature.NewMemorySource(feature.Document{Schema: feature.TypedSchemaVersion, Flags: map[string]feature.Flag{}})
 		if err != nil {
-			return nil, errors.Join(err, manager.Close())
+			return nil, nil, errors.Join(err, manager.Close())
 		}
-		client, err := feature.Open(ctx, source)
+		client, err := feature.Open(ctx, source, feature.WithClock(now))
 		if err != nil {
-			return nil, errors.Join(err, manager.Close())
+			return nil, nil, errors.Join(err, manager.Close())
 		}
+		fixtures[strings.ToLower(name)] = &Fixture{source: source, client: client}
 		manager.resources = append(manager.resources, managedEvaluator{name: strings.ToLower(name), driver: "memory", client: client, flags: feature.New(client)})
 	}
-	return manager, nil
+	return manager, fixtures, nil
 }
 
 // NewManager loads default App sources synchronously without starting workers.

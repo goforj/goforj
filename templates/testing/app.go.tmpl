@@ -18,6 +18,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"{{.GoModuleName}}/internal/auth"
 {{- end }}
+{{- if .Components.Feature }}
+	"goforj.dev/feature"
+{{- end }}
 {{- if .Components.Storage }}
 	"goforj.dev/storage/storagetest/diskassert"
 {{- end }}
@@ -68,6 +71,9 @@ type App struct {
 	// Jobs records accepted dispatches through the manager and direct queue handles.
 	Jobs *queue.FakeQueue
 {{- end }}
+{{- if .Components.Feature }}
+	flags map[string]*features.Fixture
+{{- end }}
 	Resources http.Resources
 {{- range .AppResources }}
 {{- if .RecorderType }}
@@ -106,6 +112,9 @@ func NewWithClock(t testing.TB, clock runtime.Clock) *App {
 {{- if eq .Field "Queues" }}
 	a.Jobs = queue.NewFake()
 	resourceQueues, err := queues.NewRecordingManager(a.Queues, a.Jobs)
+{{- else if eq .Field "Features" }}
+	resourceFeatures, fixtures, err := features.NewTestManager({{.TestArguments $.AppPackageName}}, clock.Now)
+	a.flags = fixtures
 {{- else }}
 	resource{{.Field}}{{if .Fallible}}, err{{end}} := {{.Package}}.NewIsolatedManager({{.TestArguments $.AppPackageName}})
 {{- end }}
@@ -229,7 +238,24 @@ func (a *App) ActingAs(login, password string) *testhttp.Client {
 }
 {{- end }}
 
-{{- if or .Components.Mail .Components.Notification .Components.Storage }}
+{{- if .Components.Feature }}
+
+// SetFlags replaces all flags on the default evaluator or the named evaluator.
+// Pass an empty map to clear the flags. Scheduled rules use the App clock.
+func (a *App) SetFlags(flags map[string]feature.Flag, names ...string) {
+	a.t.Helper()
+	name := resourceName(a.t, names)
+	fixture, ok := a.flags[name]
+	if !ok {
+		a.t.Fatalf("unknown test feature evaluator %q", name)
+	}
+	if err := fixture.Replace(a.t.Context(), flags); err != nil {
+		a.t.Fatalf("set flags for evaluator %q: %v", name, err)
+	}
+}
+{{- end }}
+
+{{- if or .Components.Mail .Components.Notification .Components.Storage .Components.Feature }}
 
 // resourceName keeps the default implicit and rejects ambiguous selections.
 func resourceName(t testing.TB, names []string) string {

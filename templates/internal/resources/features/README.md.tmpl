@@ -22,6 +22,17 @@ On macOS/BSD, kqueue also uses file descriptors for entries inside watched ances
 
 Memory sources start no background workers. Shutdown cancels and joins file workers. Invalid refresh retains valid decisions and keeps readiness usable. After a source read failure, relevant file or directory permission changes trigger another refresh. `Instances()` exposes the last refresh error and freshness timestamps; startup still fails when no valid initial configuration can be loaded.
 
+In a generated HTTP test App, set flags before the request. The App's handlers see the change through their existing evaluator.
+
+```go
+a := app.New(t)
+a.SetFlags(map[string]feature.Flag{
+    "post-grid": feature.Default(false).When("role", "editor", true),
+})
+```
+
+Each call replaces the selected evaluator's flags. Pass the name as a second argument to update a named evaluator, for example `a.SetFlags(flags, "checkout")`. An empty map clears that evaluator. For scheduled rules, use `app.NewWithClock(t, clock)` and advance the clock between requests.
+
 For a unit test that needs a fixed set of flags, import `goforj.dev/feature` and supply a local evaluator in place of `manager.Default()`. Each `When` compares one string attribute. The first match wins.
 
 ```go

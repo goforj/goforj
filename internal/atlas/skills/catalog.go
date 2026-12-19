@@ -545,6 +545,8 @@ Check effects on the App that handled the request. When generated, use 'a.Outbox
 
 For failure tests, 'a.Mail["default"].SetError(err)' prevents mail capture until you call 'SetError(nil)'. Notifications record valid attempts even when sending fails. Use 'a.Notifications["default"].RespondNext(err)' for a single failure or 'Respond(err)' for a persistent failure. Check the returned error and use 'Attempts()' to verify retry order. Neither recorder proves external delivery.
 
+For generated Apps with Feature and SetFlags, use 'a.SetFlags(map[string]feature.Flag{"sale": feature.Default(true)})' to replace the default evaluator's flags. A second argument selects a named evaluator. Scheduled rules use the App clock.
+
 When a service owns a deadline, inject the generated internal/runtime.Clock and call its Now method. If the installed framework includes goforj.dev/testing/testclock, create 'clock := testclock.New(start)' at a fixed instant. Pass it directly to the service or use 'app.NewWithClock(t, clock)' for HTTP tests. Use 'clock.Advance(time.Second)' to check behavior before, at and after the deadline. Invoke the worker or schedule explicitly after advancing. With the generated clock-aware Users helper, 'a.Users.Create()' timestamps the account at the current App time. Advancing the clock leaves session expiration, system timers and request deadlines on wall time.
 
 If rendering would remove a helper used by existing tests, restore the previous App configuration or migrate those tests before retrying. Preserve the tests and their assertions. Use 'goforj.dev/web/webtest' for an isolated handler or middleware test.
