@@ -380,25 +380,26 @@ func selectIntegrationTestTargets(testNames []integrationTestName, shard framewo
 }
 
 // integrationTestSeconds uses rounded command durations from Linux runs
-// 50478182535 and 50479189868. Use elapsed time from the CLI, since Go excludes
+// 50479189868 and 50480471395. Use elapsed time from the CLI, since Go excludes
 // parallel subtests from the parent duration (notably the auth database matrix).
 func integrationTestSeconds(test integrationTestName) int {
 	if test.packagePath == "goforj.dev/internal/forj" {
 		switch test.name {
 		case "TestRenderedTelemetryContract":
-			return 330
+			return 370
 		case "TestLocalProvidersRenderedComposition":
-			return 250
+			return 220
 		case "TestGeneratedAuthRenderedIntegration", "TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
-			return 200
-		case "TestMakeAppBuildsNamedAppAfterFullRender":
+			return 180
+		case "TestMakeAppBuildsNamedAppAfterFullRender", "TestRenderedAppTestkit":
 			return 150
-		case "TestRenderedAppTestkit", "TestRenderedAppTestkitCatalog",
-			"TestDemoAppRenderIntegration", "TestProjectRenameModuleRenderedIntegration",
+		case "TestRenderedAppTestkitCatalog",
+			"TestDemoAppRenderIntegration",
 			"TestLighthouseUIBundleIntegration", "TestRenderedDemoAppRuntime",
 			"TestRunnableScenarioPathIntegration":
 			return 100
-		case "TestProjectRenameModuleTemplIntegration", "TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",
+		case "TestProjectRenameModuleRenderedIntegration", "TestProjectRenameModuleTemplIntegration",
+			"TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",
 			"TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestMakeFlowsIntegration",
 			"TestInvoiceHTTPRouteScenarioIntegration", "TestRenderedIngressResources",
 			"TestMakeModelFlowIntegration", "TestNativeModelFlow", "TestMakeFlowsAppIsolationIntegration":

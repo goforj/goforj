@@ -25,7 +25,7 @@ jobs:
   # Reserve early runners for long builds. Shorter checks can still run
   # if cache setup or backup fails.
   checks:
-    needs: renders-cache
+    needs: backup-integration
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/checks.yml
 
@@ -173,8 +173,10 @@ jobs:
       - name: record watcher coordination benchmarks
         run: go test ./internal/forj -run '^$' -bench '^BenchmarkDevWatcherBuildGate' -benchmem -count=3
 
-  # Restore the last available cache while the seed job refreshes it.
+  # Start renders after the longest integration jobs have claimed runners.
   renders:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -260,24 +262,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: framework 1/9
-            args: framework --shard=1/9
-          - name: framework 2/9
-            args: framework --shard=2/9
-          - name: framework 3/9
-            args: framework --shard=3/9
-          - name: framework 4/9
-            args: framework --shard=4/9
-          - name: framework 5/9
-            args: framework --shard=5/9
-          - name: framework 6/9
-            args: framework --shard=6/9
-          - name: framework 7/9
-            args: framework --shard=7/9
-          - name: framework 8/9
-            args: framework --shard=8/9
-          - name: framework 9/9
-            args: framework --shard=9/9
+          - name: framework 1/8
+            args: framework --shard=1/8
+          - name: framework 2/8
+            args: framework --shard=2/8
+          - name: framework 3/8
+            args: framework --shard=3/8
+          - name: framework 4/8
+            args: framework --shard=4/8
+          - name: framework 5/8
+            args: framework --shard=5/8
+          - name: framework 6/8
+            args: framework --shard=6/8
+          - name: framework 7/8
+            args: framework --shard=7/8
+          - name: framework 8/8
+            args: framework --shard=8/8
           - name: rendered mysql
             args: rendered --variant=mysql
     env:
@@ -346,7 +346,7 @@ jobs:
           fi
 
   integration-profiles:
-    needs: renders-cache
+    needs: backup-integration
     if: ${{ !cancelled() }}
     name: integration (${{ matrix.name }})
     runs-on: ubuntu-latest

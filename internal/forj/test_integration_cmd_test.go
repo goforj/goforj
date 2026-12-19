@@ -446,6 +446,7 @@ func TestFrameworkShardBalance(t *testing.T) {
 		{pkg, "TestNewB"},
 		{pkg, "TestProjectRenameModuleRenderedIntegration"},
 		{pkg, "TestRenderedFeatureResourceComposition"},
+		{pkg, "TestSearchResourceFullComposition"},
 		{pkg, "TestShortA"},
 		{pkg, "TestShortB"},
 		{pkg, "TestRenderedTelemetryContract"},
