@@ -2,6 +2,7 @@
 package consumer_test
 
 import (
+	"context"
 	"crypto/rand"
 	"errors"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"example.com/catalog/internal/testing/app"
 	"goforj.dev/mail"
 	"goforj.dev/notification"
+	"goforj.dev/queue"
 	"goforj.dev/search"
 )
 
@@ -93,9 +95,18 @@ func checkInvoiceDispatch(t *testing.T, a *app.App) {
 	owner.PostJSON(path, nil).RequireStatus(http.StatusAccepted)
 	a.Jobs.AssertCount(t, 1)
 	a.Jobs.AssertDispatchedOn(t, "default", "invoice")
-	id, err := a.Jobs.Records()[0].Job.PayloadAs[int64]()
-	if err != nil || id != owner.ID {
-		t.Fatalf("invoice owner = %d, want %d: %v", id, owner.ID, err)
+	invoice := queue.Define[int64]("invoice")
+	id := a.Jobs.RequirePayload(t, invoice)
+	if id != owner.ID {
+		t.Fatalf("invoice owner = %d, want %d", id, owner.ID)
+	}
+	var handled int64
+	invoice.Register(a.Resources.Queues, func(_ context.Context, ownerID int64) error {
+		handled = ownerID
+		return nil
+	})
+	if err := a.Jobs.Run(t.Context(), 0); err != nil || handled != owner.ID {
+		t.Fatalf("invoice handler received %d, want %d: %v", handled, owner.ID, err)
 	}
 	user, err := a.DB.Query[auth.User]().ByID(t.Context(), id)
 	if err != nil || user.Username != owner.Username {
@@ -133,10 +144,27 @@ func TestFailedSends(t *testing.T) {
 		t.Fatalf("mail failure = %v", err)
 	}
 	a.Outbox("default").RequireCount(0)
-	a.Notifications["default"].Respond(offline)
+	outbox := a.Mail["default"]
+	outbox.SetError(nil)
+	if err := a.Resources.Mail.Default().Send(t.Context(), message); err != nil {
+		t.Fatal(err)
+	}
+	outbox.RequireMessage(t, func(sent mail.Message) bool {
+		return sent.Subject == message.Subject && len(sent.To) == 1 && sent.To[0] == message.To[0]
+	})
+
+	a.Notifications["default"].RespondNext(offline)
 	alert := notification.Message{Title: "Invoice", Body: "Created"}
 	if err := a.Resources.Notifications.Default().Send(t.Context(), alert); !errors.Is(err, offline) {
 		t.Fatalf("notification failure = %v", err)
 	}
 	a.Notifier("default").RequireCount(1).RequireRecorded(alert)
+	if err := a.Resources.Notifications.Default().Send(t.Context(), alert); err != nil {
+		t.Fatal(err)
+	}
+	a.Notifier().RequireCount(2)
+	attempts := a.Notifications["default"].Attempts()
+	if !errors.Is(attempts[0].Err, offline) || attempts[1].Err != nil {
+		t.Fatal("unexpected notification retry history")
+	}
 }

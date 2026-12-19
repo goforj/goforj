@@ -511,7 +511,6 @@ var queueRootKeys = []string{
 
 // Manager owns the queues and worker settings generated from the project's build contract.
 type Manager struct {
-	dispatches *queue.FakeQueue
 	defaultQueue *queue.Queue
 	defaultQueueName string
 	defaultWorkers int
@@ -604,21 +603,20 @@ func recordQueuedJobPayload(ctx context.Context, job queue.Job) {
 	})
 }
 
-// NewRecordingManager also captures jobs routed through Manager.Dispatch for App tests.
-func NewRecordingManager(records map[string]*queue.StatsCollector, jobs *queue.FakeQueue) (*Manager, error) {
-	manager, err := NewIsolatedManager(records)
-	if err != nil {
-		return nil, err
-	}
-	manager.dispatches = jobs
-	return manager, nil
-}
-
 // NewIsolatedManager records dispatch statistics without starting workers or contacting a broker.
 func NewIsolatedManager(records map[string]*queue.StatsCollector) (*Manager, error) {
+	return NewRecordingManager(records, nil)
+}
+
+// NewRecordingManager optionally captures jobs accepted through the manager or a queue handle.
+func NewRecordingManager(records map[string]*queue.StatsCollector, jobs *queue.FakeQueue) (*Manager, error) {
 	create := func(name string) (*queue.Queue, error) {
 		records[name] = queue.NewStatsCollector()
-		return queue.New(queue.Config{Driver: queue.DriverNull, DefaultQueue: name}, queue.WithObserver(records[name]))
+		observer := queue.WithObserver(records[name])
+		if jobs != nil {
+			return jobs.Queue(name, observer)
+		}
+		return queue.New(queue.Config{Driver: queue.DriverNull, DefaultQueue: name}, observer)
 	}
 	current, err := create("default")
 	if err != nil {
@@ -749,15 +747,6 @@ func (m *Manager) Dispatch(ctx context.Context, job queue.Job) (queue.DispatchRe
 func (m *Manager) dispatchJob(ctx context.Context, instance *queue.Queue, job queue.Job) (result queue.DispatchResult, err error) {
 	if ctx == nil {
 		ctx = context.Background()
-	}
-	if m.dispatches != nil {
-		recordQueuedJobPayload(ctx, job)
-		result, err := instance.Dispatch(ctx, job)
-		if err != nil {
-			return result, err
-		}
-		// A cancellation after acceptance must not erase a recorded dispatch.
-		return result, m.dispatches.Dispatch(context.WithoutCancel(ctx), job)
 	}
 	if m.inspects == nil || !m.inspects.TracingEnabled() {
 		recordQueuedJobPayload(ctx, job)

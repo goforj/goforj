@@ -6,9 +6,6 @@ package {{.AppPackageName}}
 {{- $login := and .Components.Auth .Components.HasDatabase (not .LegacyTestHTTPClient) (or (ne .StarterKit "templ_htmx") (not .FrontendAuth)) }}
 
 import (
-{{- if .Components.Storage }}
-	"bytes"
-{{- end }}
 	"context"
 {{- if $login }}
 	"crypto/rand"
@@ -22,7 +19,7 @@ import (
 	"{{.GoModuleName}}/internal/auth"
 {{- end }}
 {{- if .Components.Storage }}
-	"goforj.dev/storage"
+	"goforj.dev/storage/storagetest/diskassert"
 {{- end }}
 {{- if .Components.Notification }}
 	"goforj.dev/notification"
@@ -68,8 +65,7 @@ type App struct {
 	DB orm.DB
 {{- end }}
 {{- if .Components.Jobs }}
-	// Jobs records Manager.Dispatch calls, including injected queue.Dispatcher calls.
-	// Direct queue handles report statistics through Queues instead.
+	// Jobs records accepted dispatches through the manager and direct queue handles.
 	Jobs *queue.FakeQueue
 {{- end }}
 	Resources http.Resources
@@ -245,12 +241,25 @@ func resourceName(t testing.TB, names []string) string {
 	return names[0]
 }
 {{- end }}
+{{- if or .Components.Mail .Components.Notification }}
+
+// resourceTest identifies the selected resource when a library assertion fails.
+type resourceTest struct {
+	testing.TB
+	kind, name string
+}
+
+// Fatalf preserves the caller location and the library's redacted diagnostic.
+func (r resourceTest) Fatalf(format string, args ...any) {
+	r.Helper()
+	r.TB.Fatalf("%s %q: "+format, append([]any{r.kind, r.name}, args...)...)
+}
+{{- end }}
 {{- if .Components.Mail }}
 
 // Outbox checks messages accepted by a test mail driver.
 type Outbox struct {
 	t testing.TB
-	name string
 	driver *mailfake.Driver
 }
 
@@ -262,30 +271,20 @@ func (a *App) Outbox(names ...string) Outbox {
 	if !ok {
 		a.t.Fatalf("unknown test mailer %q", name)
 	}
-	return Outbox{t: a.t, name: name, driver: driver}
+	return Outbox{t: resourceTest{a.t, "mailer", name}, driver: driver}
 }
 
 // RequireCount checks successful sends. Failed attempts are excluded.
 func (o Outbox) RequireCount(want int) Outbox {
 	o.t.Helper()
-	if got := o.driver.SentCount(); got != want {
-		o.t.Fatalf("mailer %q sent %d messages, want %d", o.name, got, want)
-	}
+	o.driver.RequireCount(o.t, want)
 	return o
 }
 
 // RequireSentTo looks for an exact address in the To list, excluding Cc and Bcc.
 func (o Outbox) RequireSentTo(email string) Outbox {
 	o.t.Helper()
-	messages := o.driver.Messages()
-	for _, message := range messages {
-		for _, recipient := range message.To {
-			if recipient.Email == email {
-				return o
-			}
-		}
-	}
-	o.t.Fatalf("mailer %q found no matching To address in %d messages", o.name, len(messages))
+	o.driver.RequireSentTo(o.t, email)
 	return o
 }
 {{- end }}
@@ -294,7 +293,6 @@ func (o Outbox) RequireSentTo(email string) Outbox {
 // NotificationLog checks valid send attempts, including attempts that returned a configured error.
 type NotificationLog struct {
 	t testing.TB
-	name string
 	sender *notificationfake.Fake
 }
 
@@ -306,39 +304,27 @@ func (a *App) Notifier(names ...string) NotificationLog {
 	if !ok {
 		a.t.Fatalf("unknown test notifier %q", name)
 	}
-	return NotificationLog{t: a.t, name: name, sender: sender}
+	return NotificationLog{t: resourceTest{a.t, "notifier", name}, sender: sender}
 }
 
 // RequireCount checks recorded attempts independently of the provider result.
 func (n NotificationLog) RequireCount(want int) NotificationLog {
 	n.t.Helper()
-	if got := len(n.sender.Messages()); got != want {
-		n.t.Fatalf("notifier %q recorded %d attempts, want %d", n.name, got, want)
-	}
+	n.sender.RequireCount(n.t, want)
 	return n
 }
 
 // RequireRecorded checks title and body together without printing message contents.
 func (n NotificationLog) RequireRecorded(want notification.Message) NotificationLog {
 	n.t.Helper()
-	messages := n.sender.Messages()
-	for _, got := range messages {
-		if got.Title == want.Title && got.Body == want.Body {
-			return n
-		}
-	}
-	n.t.Fatalf("notifier %q found no matching message in %d attempts", n.name, len(messages))
+	n.sender.RequireRecorded(n.t, want)
 	return n
 }
 {{- end }}
 {{- if .Components.Storage }}
 
-// Disk checks the same isolated storage used by the App.
-type Disk struct {
-	t testing.TB
-	name string
-	disk storage.Storage
-}
+// Disk binds storage assertions to the selected App disk.
+type Disk = diskassert.Disk
 
 // Disk selects the default disk or one named disk.
 func (a *App) Disk(names ...string) Disk {
@@ -346,48 +332,10 @@ func (a *App) Disk(names ...string) Disk {
 	name := resourceName(a.t, names)
 	for _, instance := range a.Resources.Storage.Instances() {
 		if instance.Name == name {
-			return Disk{t: a.t, name: name, disk: instance.Disk}
+			return diskassert.New(a.t, name, instance.Disk)
 		}
 	}
 	a.t.Fatalf("unknown test disk %q", name)
 	return Disk{}
-}
-
-// RequireExists checks that a file is present.
-func (d Disk) RequireExists(path string) Disk {
-	d.t.Helper()
-	return d.requirePresence(path, true)
-}
-
-// RequireMissing checks absence without treating a failed lookup as a missing file.
-func (d Disk) RequireMissing(path string) Disk {
-	d.t.Helper()
-	return d.requirePresence(path, false)
-}
-
-// requirePresence keeps private paths out of storage diagnostics.
-func (d Disk) requirePresence(path string, want bool) Disk {
-	d.t.Helper()
-	got, err := d.disk.Exists(d.t.Context(), path)
-	if err != nil {
-		d.t.Fatalf("disk %q existence check failed (%T)", d.name, err)
-	}
-	if got != want {
-		d.t.Fatalf("disk %q file exists = %t, want %t", d.name, got, want)
-	}
-	return d
-}
-
-// RequireContent compares exact bytes without printing the file or its path.
-func (d Disk) RequireContent(path string, want []byte) Disk {
-	d.t.Helper()
-	got, err := d.disk.Get(d.t.Context(), path)
-	if err != nil {
-		d.t.Fatalf("disk %q read failed (%T)", d.name, err)
-	}
-	if !bytes.Equal(got, want) {
-		d.t.Fatalf("disk %q contents differ (got %d bytes, want %d)", d.name, len(got), len(want))
-	}
-	return d
 }
 {{- end }}

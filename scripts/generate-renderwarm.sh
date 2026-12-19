@@ -43,6 +43,7 @@ module_for_import() {
     goforj.dev/storage/driver/redisstorage) echo "goforj.dev/storage/driver/redisstorage" ;;
     goforj.dev/storage) echo "goforj.dev/storage" ;;
     goforj.dev/storage/storagecore) echo "goforj.dev/storage/storagecore" ;;
+    goforj.dev/storage/storagetest/*) echo "goforj.dev/storage/storagetest" ;;
     goforj.dev/queue/*) echo "goforj.dev/queue" ;;
     github.com/klauspost/compress/*) echo "github.com/klauspost/compress" ;;
     github.com/labstack/echo/v4/*) echo "github.com/labstack/echo/v4" ;;
@@ -161,7 +162,7 @@ override_version_for_module() {
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
     goforj.dev/orm) echo "v0.3.0" ;;
     goforj.dev/feature) echo "v0.3.0" ;;
-    goforj.dev/notification) echo "v0.2.0" ;;
+    goforj.dev/notification) echo "v0.2.1" ;;
     goforj.dev/search|goforj.dev/search/driver/blevesearch) echo "v0.3.0" ;;
     goforj.dev/cache) echo "v0.10.1" ;;
     goforj.dev/cache/cachecore) echo "v0.10.1" ;;
@@ -177,7 +178,7 @@ override_version_for_module() {
     goforj.dev/godump) echo "v1.11.0" ;;
     goforj.dev/httpclient) echo "v0.5.0" ;;
     github.com/imroc/req/v3) echo "v3.61.0" ;;
-    goforj.dev/mail) echo "v0.4.0" ;;
+    goforj.dev/mail) echo "v0.4.1" ;;
     goforj.dev/mail/mailses) echo "v0.4.0" ;;
     goforj.dev/metrics) echo "v0.3.0" ;;
     github.com/goforj/null/v6) echo "v6.0.2" ;;
@@ -185,7 +186,8 @@ override_version_for_module() {
     goforj.dev/storage/driver/redisstorage) echo "v0.21.0" ;;
     goforj.dev/storage) echo "v0.21.0" ;;
     goforj.dev/storage/storagecore) echo "v0.21.0" ;;
-    goforj.dev/queue) echo "v0.8.0" ;;
+    goforj.dev/storage/storagetest) echo "v0.21.1" ;;
+    goforj.dev/queue) echo "v0.8.1" ;;
     goforj.dev/scheduler/v2) echo "v2.6.0" ;;
     goforj.dev/validation) echo "v0.5.0" ;;
     goforj.dev/web) echo "v0.13.0" ;;

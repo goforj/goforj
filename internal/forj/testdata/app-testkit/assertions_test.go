@@ -45,9 +45,9 @@ func TestAssertionFailures(t *testing.T) {
 		{"mailer", "unknown test mailer", func(a *App) { a.Outbox("other") }},
 		{"sender", "unknown test notifier", func(a *App) { a.Notifier("other") }},
 		{"disk", "unknown test disk", func(a *App) { a.Disk("other") }},
-		{"mail count", "sent 0 messages, want 1", func(a *App) { a.Outbox().RequireCount(1) }},
+		{"mail count", `mailer "default": mail: sent 0 messages, want 1`, func(a *App) { a.Outbox().RequireCount(1) }},
 		{"recipient", "no matching To", func(a *App) { a.Outbox().RequireSentTo(private) }},
-		{"attempt count", "recorded 0 attempts, want 1", func(a *App) { a.Notifier().RequireCount(1) }},
+		{"attempt count", `notifier "default": notification: recorded 0 attempts, want 1`, func(a *App) { a.Notifier().RequireCount(1) }},
 		{"message", "no matching message", func(a *App) {
 			a.Notifier().RequireRecorded(notification.Message{Body: private})
 		}},

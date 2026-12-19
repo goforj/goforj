@@ -200,6 +200,22 @@ func TestGeneratedAccessorsRecordDispatch(t *testing.T) {
 	if got, ok := stats["critical"].Snapshot().Queue("critical"); !ok || got.Pending != 1 {
 		t.Fatal("missing named queue statistics")
 	}
+	receipt := queue.Define[int]("receipt").OnQueue("default")
+	jobs.FailNext(context.Canceled)
+	if err := receipt.Enqueue(t.Context(), manager.Default(), 7); err != context.Canceled {
+		t.Fatal(err)
+	}
+	jobs.AssertCount(t, 1)
+	if err := receipt.Enqueue(t.Context(), manager.Default(), 7); err != nil {
+		t.Fatal(err)
+	}
+	jobs.AssertCount(t, 2)
+	if got := jobs.RequirePayload(t, receipt); got != 7 {
+		t.Fatal(got)
+	}
+	if got, ok := stats["default"].Snapshot().Queue("default"); !ok || got.Pending != 1 {
+		t.Fatal("incorrect direct queue statistics")
+	}
 }
 
 // TestGeneratedAccessors checks that the selected queue owns both delivery and its inspection labels.
