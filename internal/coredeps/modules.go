@@ -10,8 +10,8 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// FrameworkModuleMinimum keeps generated Apps on a revision with native ORM makers, migrations and benchmarks.
-const FrameworkModuleMinimum = "v0.56.1-0.20261218093559-f1925a7a6018"
+// FrameworkModuleMinimum keeps App-owned make commands compatible with the generated schedule runtime.
+const FrameworkModuleMinimum = "v0.56.1-0.20261219013056-2481b3e43380"
 
 // FrameworkModuleFallback supplies compatible runtime APIs for locally built renderers.
 const FrameworkModuleFallback = FrameworkModuleMinimum
