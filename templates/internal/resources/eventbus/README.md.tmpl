@@ -116,12 +116,31 @@ forj make:subscriber billing:invoice-paid
 
 This creates a colocated subscriber, wires its provider into `wire/inject_subscribers_app.go`, and subscribes it to the default event bus. Use `--bus audit` to subscribe through a named event bus configured by `EVENTS_AUDIT_DRIVER`.
 
+### Test a subscriber
+
+In an HTTP App with Events and Jobs, `app.New(t)` registers the App's subscribers on isolated synchronous buses. If the subscriber enqueues an invoice job, check the job's payload before you run it.
+
+```go
+a := app.New(t)
+ctx := t.Context()
+event := billing.ResendRequested{OwnerID: 42}
+if err := a.Resources.Events.Default().Publish(ctx, event); err != nil {
+    t.Fatal(err)
+}
+a.Jobs.AssertCount(t, 1)
+if id := a.Jobs.RequirePayload(t, jobs.InvoiceJob); id != event.OwnerID {
+    t.Fatalf("queued owner = %d, want %d", id, event.OwnerID)
+}
+```
+
+Use `a.Jobs.FailNext(err)` before publishing to exercise a rejected enqueue. Check the returned error and call `a.Jobs.AssertNothingDispatched(t)`. The event recorder counts the publication attempt even when the subscriber fails.
+
 ## Behavior notes
 
 - `inproc` is process-local and non-durable.
 - transport-backed drivers are generated from `EVENTS_SUPPORTED_DRIVERS`. If that env var is unset, generation falls back to the currently active `EVENTS_DRIVER` and `EVENTS_<NAME>_DRIVER` values.
 - if a runtime bus selects a driver that is not listed in `EVENTS_SUPPORTED_DRIVERS`, generation fails fast with a validation error.
-- Handler errors are ignored by the bus; handle/log inside your handlers.
+- The isolated synchronous bus returns subscriber errors from `Publish`. For asynchronous transports, check delivery and failure handling at the subscriber.
 
 ## Trace continuity
 
