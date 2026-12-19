@@ -56,6 +56,8 @@ func TestSkillEffectivenessPhrases(t *testing.T) {
 		"RequireValidationError",
 		"a.Jobs.AssertDispatchedOn",
 		"a.Jobs.RequirePayload",
+		"inject_jobs_app.go",
+		"a.Jobs.Run(ctx, 0)",
 		"RespondNext(err)",
 		"RequireMessage(t, matches)",
 		"a.Outbox().RequireCount(1).RequireSentTo(email)",

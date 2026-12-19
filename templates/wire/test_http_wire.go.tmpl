@@ -55,6 +55,23 @@ func AssembleTestHTTP(config http.InProcessConfig, inspectManager *inspects.Mana
 
 // AssembleTestHTTPWithClock injects the selected business clock into the test graph.
 func AssembleTestHTTPWithClock(config http.InProcessConfig, inspectManager *inspects.Manager, resources http.Resources, checks []http.ReadinessCheck, clock runtime.Clock) (*http.Server, func(), error) {
+{{- if .Components.Jobs }}
+	app, cleanup, err := assembleTestHTTPWithJobs(config, inspectManager, resources, checks, clock)
+	return app.Server, cleanup, err
+}
+
+// testHTTPApp requires the same handler bindings as production without starting a worker.
+type testHTTPApp struct {
+	Server *http.Server
+	Registration *jobHandlerRegistration
+}
+
+// assembleTestHTTPWithJobs resolves routes and handlers against the same isolated resources.
+func assembleTestHTTPWithJobs(config http.InProcessConfig, inspectManager *inspects.Manager, resources http.Resources, checks []http.ReadinessCheck, clock runtime.Clock) (testHTTPApp, func(), error) {
+	wire.Build(testHTTPSet, wire.Struct(new(testHTTPApp), "*"))
+	return testHTTPApp{}, nil, nil
+{{- else }}
 	wire.Build(testHTTPSet)
 	return nil, nil, nil
+{{- end }}
 }
