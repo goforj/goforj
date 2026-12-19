@@ -416,3 +416,23 @@ func resourceComponent(t *testing.T, resource project.ResourceDefinition) projec
 	t.Fatalf("no component enables %s", resource.Key)
 	return ""
 }
+
+// TestMakeAppRefreshesRuntimeClock covers an existing Project whose module is current
+// but whose shared runtime predates the clock required by generated Wire providers.
+func TestMakeAppRefreshesRuntimeClock(t *testing.T) {
+	testkit.UsePublishedIntegrationForj(t)
+	root := t.TempDir()
+	dir := filepath.Join(root, "desk")
+	forj := testkit.EnsureIntegrationForjBinary(t)
+	env := testkit.ProcessGoEnv(testkit.EnsureIntegrationToolsDir(t), nil)
+	requireAppTestkitCommand(t, root, env, forj, "new", "--no-interaction", "--name=Desk", "--module=example.com/desk",
+		"--path="+dir, "--components=cli", "--atlas=skip")
+	const runtimeFile = "internal/runtime/runtime.go"
+	_, legacy, ok := strings.Cut(readRenderedFile(t, dir, runtimeFile), "// RuntimeIdentity ")
+	if !ok {
+		t.Fatal("missing shared runtime declarations")
+	}
+	writeAppTestkitFile(t, dir, runtimeFile, "package runtime\n\nimport \"context\"\n\n// RuntimeIdentity "+legacy)
+	requireAppTestkitCommand(t, dir, env, forj, "make:app", "reports", "--components", "cli")
+	requireAppTestkitCommand(t, dir, env, "go", "test", "./cmd/...")
+}

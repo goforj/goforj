@@ -523,3 +523,54 @@ func TestDatabaseTestkitOwnership(t *testing.T) {
 	}
 	assertProjectRendererTestFileMissing(t, path)
 }
+
+// TestAppProviderRefresh checks the providers consumed by each incremental App render.
+func TestAppProviderRefresh(t *testing.T) {
+	cli := project.Components{CLI: true}
+	db := project.Components{CLI: true, DatabaseSQLite: true}
+	jobs := project.Components{WebAPI: true, Jobs: true}
+	auth := project.Components{WebAPI: true, Auth: true, DatabaseSQLite: true}
+	for _, tc := range []struct {
+		name         string
+		components   project.Components
+		file, source string
+		refresh      bool
+		diagnostic   string
+	}{
+		{"CLI without test providers", cli, "", "", false, ""},
+		{"current service database", db, "", "", false, ""},
+		{"missing service database", db, "resources/database", "", true, ""},
+		{"current queues", jobs, "", "", false, ""},
+		{"old queues", jobs, "resources/queues", "func NewIsolatedManager() {}", true, ""},
+		{"current auth", auth, "", "", false, ""},
+		{"old auth", auth, "auth", "func NewService() {}", true, ""},
+		{"invalid auth", auth, "auth", "func NewService(", false, "inspect auth test providers"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			config := &project.Config{Render: project.RenderConfig{Components: tc.components}}
+			r := &ProjectRenderer{config: config, workspace: projectRenderWorkspace{root: root}}
+			packages := map[string]string{
+				"auth":               "func NewIsolatedService() {}",
+				"resources/database": "func NewIsolatedSQLiteConnections() {}",
+				"resources/queues":   "func NewRecordingManager() {}",
+				"resources/caches":   "func NewIsolatedManager() {}",
+				"resources/mail":     "func NewIsolatedManager() {}",
+			}
+			if tc.file != "" {
+				packages[tc.file] = tc.source
+			}
+			for dir, source := range packages {
+				writeProjectRendererTestFile(t, filepath.Join(root, "internal", dir, "providers.go"), "package "+filepath.Base(dir)+"\n"+source)
+			}
+			got, err := r.requiresAppProviderRefresh(project.DefaultApp())
+			if tc.diagnostic != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.diagnostic) {
+					t.Fatalf("expected %q, got %v", tc.diagnostic, err)
+				}
+			} else if err != nil || got != tc.refresh {
+				t.Fatalf("refresh = %t, want %t, err = %v", got, tc.refresh, err)
+			}
+		})
+	}
+}

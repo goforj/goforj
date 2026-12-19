@@ -1383,20 +1383,10 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		return err
 	}
 	fullRender := projectCapabilitiesChanged || upgradeFramework
-	// Existing Projects may predate a resource's test constructor even at the current module version.
-	if !fullRender && supportsAppTestkit(p.config, app) {
-		for _, resource := range bindingsFor(appRenderComponents(p.config, app)) {
-			if resource.Field == "DB" {
-				continue
-			}
-			hasProvider, err := p.workspace.localPackageDeclares(project.ResourcePackagePath(resource.Package), "NewIsolatedManager")
-			if err != nil {
-				return fmt.Errorf("inspect %s test providers: %w", resource.Package, err)
-			}
-			if !hasProvider {
-				fullRender = true
-				break
-			}
+	if !fullRender {
+		fullRender, err = p.requiresAppProviderRefresh(app)
+		if err != nil {
+			return err
 		}
 	}
 	launchers := []project.App{app}
@@ -1453,6 +1443,8 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	if err := p.writeTemplates([]string{
 		"internal/cmd/launch.go.tmpl",
 		"internal/cmd/launch_test.go.tmpl",
+		// Every App's managerSet needs runtime.NewClock, including CLI-only Apps.
+		"internal/runtime/runtime.go.tmpl",
 		"internal/runtime/apps.go.tmpl",
 		"internal/runtime/apps_test.go.tmpl",
 	}); err != nil {

@@ -58,6 +58,41 @@ func supportsDatabaseTestkit(config *project.Config, app project.App) bool {
 	return config.Render.Example == "" && appRenderComponents(config, app).HasDatabase()
 }
 
+// requiresAppProviderRefresh detects shared test providers that an incremental
+// App render would leave behind after a framework upgrade.
+func (p *ProjectRenderer) requiresAppProviderRefresh(app project.App) (bool, error) {
+	components := appRenderComponents(p.config, app)
+	httpTestkit := supportsAppTestkit(p.config, app)
+	for _, resource := range bindingsFor(components) {
+		provider := "NewIsolatedManager"
+		switch {
+		case resource.Field == "DB" && supportsDatabaseTestkit(p.config, app):
+			provider = "NewIsolatedSQLiteConnections"
+		case !httpTestkit:
+			continue
+		case resource.Field == "Queues":
+			provider = "NewRecordingManager"
+		}
+		hasProvider, err := p.workspace.localPackageDeclares(project.ResourcePackagePath(resource.Package), provider)
+		if err != nil {
+			return false, fmt.Errorf("inspect %s test providers: %w", resource.Package, err)
+		}
+		if !hasProvider {
+			return true, nil
+		}
+	}
+	if httpTestkit && components.Auth && components.HasDatabase() {
+		isolated, err := p.workspace.localPackageDeclares("internal/auth", "NewIsolatedService")
+		if err != nil {
+			return false, fmt.Errorf("inspect auth test providers: %w", err)
+		}
+		if !isolated {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // validateAppTestkitDestinations checks owner files before either render path writes its first artifact.
 func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) error {
 	retiring := make(map[string]string)
