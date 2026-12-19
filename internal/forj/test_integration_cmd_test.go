@@ -433,3 +433,33 @@ func TestApplyRenderedIntegrationEnvironmentReturnsEnvWriteFailure(t *testing.T)
 		t.Fatal("expected missing env file error")
 	}
 }
+
+// TestFrameworkShardBalance keeps expensive generated App builds apart even when
+// new tests change their alphabetical positions.
+func TestFrameworkShardBalance(t *testing.T) {
+	const pkg = "goforj.dev/internal/forj"
+	tests := []integrationTestName{
+		{"example.com/other", "TestRenderedTelemetryContract"},
+		{pkg, "TestLocalProvidersRenderedComposition"},
+		{pkg, "TestNewA"},
+		{pkg, "TestNewB"},
+		{pkg, "TestProjectRenameModuleRenderedIntegration"},
+		{pkg, "TestShortA"},
+		{pkg, "TestShortB"},
+		{pkg, "TestRenderedTelemetryContract"},
+	}
+	for count := 1; count <= len(tests); count++ {
+		assertIntegrationShardsCoverTestsOnce(t, tests, count)
+	}
+	for _, inventory := range [][]integrationTestName{tests, tests[1:]} {
+		for number, want := range []string{"TestProjectRenameModuleRenderedIntegration", "TestRenderedTelemetryContract"} {
+			targets, _, err := selectIntegrationTestTargets(inventory, frameworkShard{number: number + 1, total: 3})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(targets) != 1 || targets[0].packagePath != pkg || targets[0].testNames[0] != want {
+				t.Fatalf("shard %d should contain only %s, got %+v", number+1, want, targets)
+			}
+		}
+	}
+}
