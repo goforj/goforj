@@ -26,6 +26,7 @@ jobs:
     uses: ./.github/workflows/checks.yml
 
   gopher-eats-demo:
+    needs: framework-build
     name: gopher eats (multi-app demo)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -56,8 +57,21 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: templates/starter-kits/vue/frontend/package-lock.json
-      - name: install wire
-        run: go install "$WIRE_INSTALL_TARGET"
+      - &download-framework
+        name: download framework programs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: framework-tests
+          path: ${{ runner.temp }}/framework
+      - &install-framework
+        name: restore executable permissions
+        run: |
+          bundle="$RUNNER_TEMP/framework"
+          chmod +x "$bundle/forj" "$bundle/wire"
+          find "$bundle/internal" -name '*.test' -exec chmod +x {} +
+          echo "$bundle" >> "$GITHUB_PATH"
+          echo "FORJ_INTEGRATION_FORJ_PATH=$bundle/forj" >> "$GITHUB_ENV"
+
       - name: verify generated Vue UI and cross-service order workflows
         run: go test -tags=integration_eats ./internal/forj -run '^TestRenderedGopherEats$' -count=1 -v -timeout=8m
 
@@ -356,17 +370,8 @@ jobs:
           docker info >/dev/null
           docker compose version >/dev/null
 
-      - name: download framework programs
-        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: framework-tests
-          path: ${{ runner.temp }}/framework
-      - name: restore executable permissions
-        run: |
-          bundle="$RUNNER_TEMP/framework"
-          chmod +x "$bundle/forj" "$bundle/wire"
-          find "$bundle/internal" -name '*.test' -exec chmod +x {} +
-          echo "$bundle" >> "$GITHUB_PATH"
+      - *download-framework
+      - *install-framework
 
       # Follow the test plan when duration weights move a fixture to another shard.
       - name: identify expensive App fixtures
@@ -435,8 +440,6 @@ jobs:
 
       - name: run integration profile
         if: matrix.name
-        env:
-          FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/framework/forj
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration ${{ matrix.args }} -v'
 
       - name: report integration duration
@@ -467,6 +470,7 @@ jobs:
           fi
 
   lighthouse-integration:
+    needs: framework-build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -489,30 +493,29 @@ jobs:
           docker info >/dev/null
           docker compose version >/dev/null
 
-      - name: install wire
-        run: go install "$WIRE_INSTALL_TARGET"
-
-      - name: build goforj binary
-        run: go build -o "$RUNNER_TEMP/forj" ./cmd/forj
+      - *download-framework
+      - *install-framework
 
       - name: run lighthouse integration tests
-        env:
-          FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/forj
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration framework --framework-profile=lighthouse -v'
 
   migration-editor:
-    name: migration editor / ${{ matrix.engine }}
+    name: migration editor
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [sqlite, postgres, mysql, mariadb]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-      - run: go test -C integration -tags=integration_migrations . -run '^TestMigrationContract$/^${{ matrix.engine }}$' -count=1 -timeout=6m -v
+      - name: run all four migration engines in parallel
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/migration-editor.log"
+          go test -C integration -tags=integration_migrations . -run '^TestMigrationContract$' \
+            -count=1 -parallel=4 -timeout=6m -v | tee "$results"
+          for engine in sqlite postgres mysql mariadb; do
+            grep -Eq "^[[:space:]]*--- PASS: TestMigrationContract/$engine " "$results"
+          done
 
   backup-integration:
     name: backup and restore integration
@@ -571,6 +574,7 @@ jobs:
             -count=1 -v
 
   uptime-gopher-demo:
+    needs: framework-build
     name: uptime gopher (demo)
     runs-on: ubuntu-latest
     env:
@@ -597,11 +601,8 @@ jobs:
           cache: npm
           cache-dependency-path: templates/demo/frontend/package-lock.json
 
-      - name: install wire
-        run: go install "$WIRE_INSTALL_TARGET"
-
-      - name: build goforj binary
-        run: go build -o "$RUNNER_TEMP/forj" ./cmd/forj
+      - *download-framework
+      - *install-framework
 
       - name: render demo app
         run: |
@@ -639,7 +640,7 @@ jobs:
           cd "${UPTIME_GOPHER_DEMO_DIR}"
           go mod init example.com/demomonitoringverify
           go mod edit "-replace=goforj.dev=$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/forj" render
+          "$FORJ_INTEGRATION_FORJ_PATH" render
 
       - name: run demo backend monitoring tests
         run: |
