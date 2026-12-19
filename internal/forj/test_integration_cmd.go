@@ -379,38 +379,42 @@ func selectIntegrationTestTargets(testNames []integrationTestName, shard framewo
 	return targets, len(targets), nil
 }
 
-// integrationTestSeconds uses rounded command durations from Linux runs
-// 50479189868 and 50480471395. Use elapsed time from the CLI, since Go excludes
-// parallel subtests from the parent duration (notably the auth database matrix).
+// integrationTestSeconds estimates Linux job time from runs 50534080375,
+// 50537563497 and 50538567861. Keep headroom for cold full-project builds.
+// Use elapsed time for auth since Go excludes parallel cases from the parent.
 func integrationTestSeconds(test integrationTestName) int {
 	if test.packagePath == "goforj.dev/internal/forj" {
 		switch test.name {
-		case "TestRenderedTelemetryContract":
-			return 370
-		case "TestProjectRenameModuleRenderedIntegration":
-			return 350
+		case "TestGeneratedAuthRenderedIntegration":
+			return 210
+		case "TestMakeAppBuildsNamedAppAfterFullRender":
+			return 170
+		case "TestRenderedAppTestkit":
+			return 120
 		case "TestLocalProvidersRenderedComposition":
-			return 260
-		case "TestGeneratedAuthRenderedIntegration", "TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
-			return 180
-		case "TestMakeAppBuildsNamedAppAfterFullRender", "TestRenderedAppTestkit":
-			return 150
-		case "TestRenderedAppTestkitCatalog",
-			"TestDemoAppRenderIntegration",
-			"TestLighthouseUIBundleIntegration", "TestRenderedDemoAppRuntime",
-			"TestRunnableScenarioPathIntegration":
+			return 110
+		case "TestRenderedTelemetryContract", "TestProjectRenameModuleRenderedIntegration",
+			"TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
 			return 100
-		case "TestMakeAppUpgrades":
+		case "TestRenderedAppTestkitCatalog", "TestDemoAppRenderIntegration",
+			"TestRenderedDemoAppRuntime", "TestRunnableScenarioPathIntegration":
+			return 90
+		case "TestLighthouseUIBundleIntegration":
 			return 70
-		case "TestProjectRenameModuleTemplIntegration",
-			"TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",
-			"TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestMakeFlowsIntegration",
-			"TestInvoiceHTTPRouteScenarioIntegration", "TestRenderedIngressResources",
-			"TestMakeModelFlowIntegration", "TestNativeModelFlow", "TestMakeFlowsAppIsolationIntegration":
+		case "TestRenderedAsyncTraceSeparateProcesses":
+			return 50
+		case "TestMakeAppUpgrades", "TestRenderedObservabilityComposeStartsAndSeedsGrafana",
+			"TestMakeFlowsIntegration", "TestInvoiceHTTPRouteScenarioIntegration":
 			return 40
+		case "TestRemoveCacheWithIngressCarriers", "TestRenderedIngressResources":
+			return 30
+		case "TestMakeModelFlowIntegration", "TestNativeModelFlow", "TestMakeFlowsAppIsolationIntegration",
+			"TestMakeCommandIntegration", "TestProjectRenameModuleTemplIntegration",
+			"TestSearchResourceWordAppRuntime", "TestRenderedCLIHelpPreservesRenamedOwnerFormatters":
+			return 20
 		}
 	}
-	return 12
+	return 10
 }
 
 // makeIntegrationTestPattern produces an exact Go test filter for one package's selected top-level tests.

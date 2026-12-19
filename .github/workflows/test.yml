@@ -383,7 +383,6 @@ jobs:
           ' "$plan" | paste -sd - -)
           if [[ -n "$fixtures" ]]; then
             echo "names=$fixtures" >> "$GITHUB_OUTPUT"
-            echo "FORJ_FIXTURE_BUILD_CACHE=$RUNNER_TEMP/fixture-build" >> "$GITHUB_ENV"
           fi
 
       - name: cache full DemoApp builds
@@ -395,6 +394,8 @@ jobs:
 
       - name: run framework shard
         if: matrix.shard
+        env:
+          CACHED_FIXTURES: ${{ steps.fixtures.outputs.names }}
         run: bash scripts/run-framework-shard.sh "$RUNNER_TEMP/framework" "${{ matrix.shard }}"
 
       - name: run integration profile
