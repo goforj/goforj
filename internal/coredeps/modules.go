@@ -10,8 +10,8 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-// FrameworkModuleMinimum keeps generated Apps on a revision with native ORM makers, migrations and benchmarks.
-const FrameworkModuleMinimum = "v0.56.1-0.20261218093559-f1925a7a6018"
+// FrameworkModuleMinimum keeps App-owned make commands compatible with the generated schedule runtime.
+const FrameworkModuleMinimum = "v0.56.1-0.20261219013056-2481b3e43380"
 
 // FrameworkModuleFallback supplies compatible runtime APIs for locally built renderers.
 const FrameworkModuleFallback = FrameworkModuleMinimum
@@ -62,12 +62,12 @@ var pinnedModuleVersions = map[string]string{
 	"github.com/goforj/execx":                                       "v1.2.2",
 	"goforj.dev/godump":                                             "v1.11.0",
 	"goforj.dev/httpclient":                                         "v0.5.0",
-	"goforj.dev/notification":                                       "v0.2.0",
-	"goforj.dev/mail":                                               "v0.4.0",
+	"goforj.dev/notification":                                       "v0.2.1",
+	"goforj.dev/mail":                                               "v0.4.1",
 	"goforj.dev/mail/mailses":                                       "v0.4.0",
 	"goforj.dev/metrics":                                            "v0.3.0",
 	"github.com/goforj/null/v6":                                     "v6.0.2",
-	"goforj.dev/queue":                                              "v0.8.0",
+	"goforj.dev/queue":                                              "v0.8.1",
 	"goforj.dev/queue/driver/mysqlqueue":                            "v0.8.0",
 	"goforj.dev/queue/driver/natsqueue":                             "v0.8.0",
 	"goforj.dev/queue/driver/postgresqueue":                         "v0.8.0",
@@ -92,7 +92,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/storage/driver/s3storage":                           "v0.21.0",
 	"goforj.dev/storage/driver/sftpstorage":                         "v0.21.0",
 	"goforj.dev/storage/storagecore":                                "v0.21.0",
-	"goforj.dev/storage/storagetest":                                "v0.21.0",
+	"goforj.dev/storage/storagetest":                                "v0.21.1",
 	"goforj.dev/str/v3":                                             "v3.1.0",
 	"goforj.dev/validation":                                         "v0.5.0",
 	"goforj.dev/web":                                                "v0.13.0",
@@ -113,6 +113,8 @@ var pinnedModuleVersions = map[string]string{
 // UsesMinimumVersion identifies ecosystem fixes that must not downgrade a caller-selected newer version.
 func UsesMinimumVersion(module string) bool {
 	switch module {
+	case "goforj.dev/mail", "goforj.dev/notification", "goforj.dev/queue", "goforj.dev/storage/storagetest":
+		return true
 	case "goforj.dev", "goforj.dev/orm", "google.golang.org/grpc", "github.com/andybalholm/brotli", "github.com/gorilla/websocket":
 		return true
 	case "go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace",
@@ -199,6 +201,7 @@ var storageRendererSyncModules = []string{
 	"github.com/rclone/rclone",
 	"goforj.dev/storage",
 	"goforj.dev/storage/storagecore",
+	"goforj.dev/storage/storagetest",
 	"goforj.dev/storage/driver/dropboxstorage",
 	"goforj.dev/storage/driver/ftpstorage",
 	"goforj.dev/storage/driver/gcsstorage",

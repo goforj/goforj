@@ -82,6 +82,7 @@ import (
 	_ "goforj.dev/sqlite"
 	_ "goforj.dev/storage"
 	_ "goforj.dev/storage/driver/redisstorage"
+	_ "goforj.dev/storage/storagetest/diskassert"
 	_ "goforj.dev/str/v3"
 	_ "goforj.dev/terminalinput"
 	_ "goforj.dev/testing/testhttp"

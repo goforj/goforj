@@ -173,6 +173,51 @@ import (
 	"goforj.dev/queue"
 )
 
+// TestGeneratedAccessorsRecordDispatch checks queue selection and successful dispatches only.
+func TestGeneratedAccessorsRecordDispatch(t *testing.T) {
+	stats := make(map[string]*queue.StatsCollector)
+	jobs := queue.NewFake()
+	manager, err := NewRecordingManager(stats, jobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, instance := range manager.Instances() {
+		t.Cleanup(func() {
+			if err := instance.Queue.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if _, err := manager.Dispatch(t.Context(), queue.NewJob("")); err == nil {
+		t.Fatal("accepted an unnamed job")
+	}
+	jobs.AssertNothingDispatched(t)
+	if _, err := manager.Dispatch(t.Context(), queue.NewJob("invoice").OnQueue("critical")); err != nil {
+		t.Fatal(err)
+	}
+	jobs.AssertCount(t, 1)
+	jobs.AssertDispatchedOn(t, "critical", "invoice")
+	if got, ok := stats["critical"].Snapshot().Queue("critical"); !ok || got.Pending != 1 {
+		t.Fatal("missing named queue statistics")
+	}
+	receipt := queue.Define[int]("receipt").OnQueue("default")
+	jobs.FailNext(context.Canceled)
+	if err := receipt.Enqueue(t.Context(), manager.Default(), 7); err != context.Canceled {
+		t.Fatal(err)
+	}
+	jobs.AssertCount(t, 1)
+	if err := receipt.Enqueue(t.Context(), manager.Default(), 7); err != nil {
+		t.Fatal(err)
+	}
+	jobs.AssertCount(t, 2)
+	if got := jobs.RequirePayload(t, receipt); got != 7 {
+		t.Fatal(got)
+	}
+	if got, ok := stats["default"].Snapshot().Queue("default"); !ok || got.Pending != 1 {
+		t.Fatal("incorrect direct queue statistics")
+	}
+}
+
 // TestGeneratedAccessors checks that the selected queue owns both delivery and its inspection labels.
 func TestGeneratedAccessors(t *testing.T) {
 	t.Setenv("QUEUE_DRIVER", "null")

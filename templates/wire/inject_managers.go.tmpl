@@ -56,6 +56,7 @@ import (
 )
 
 var managerSet = wire.NewSet(
+	runtime.NewClock,
 {{- if or .Components.WebAPI .Components.WebUI }}
 	wire.Struct(new(http.Resources),{{ template "ingress-wire-fields" . }}
 	),

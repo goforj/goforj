@@ -2,6 +2,7 @@
 package app_test
 
 import (
+	"database/sql"
 	"net/http"
 	"os"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"example.com/app-testkit/internal/testing/admin"
+	"example.com/app-testkit/internal/testing/admin/testdb"
 	"example.com/app-testkit/internal/testing/app"
 )
 
@@ -97,4 +99,25 @@ func TestAppTestkitResponseFailure(t *testing.T) {
 		adminapp.New(t).Get("/reports/large").RequireJSON(&value)
 	})
 	a.Get("/-/health").RequireStatus(http.StatusOK)
+}
+
+// TestServiceDatabase checks migration selection without constructing an HTTP App.
+func TestServiceDatabase(t *testing.T) {
+	db := testdb.New(t)
+	err := db.Raw(t.Context(), "SELECT count(*) FROM reports", func(rows *sql.Rows) error {
+		if !rows.Next() {
+			t.Fatal("expected a report count")
+		}
+		var count int
+		if err := rows.Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			t.Fatalf("new database contains %d reports", count)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

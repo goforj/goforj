@@ -256,10 +256,48 @@ func TestFrameworkUpgradeRetainsLocalMakerMarker(t *testing.T) {
 			if test.ownerSource != "" {
 				writeProjectRendererTestFile(t, renderer.workspace.path("app/root_cmd.go"), test.ownerSource)
 			}
-			got, err := renderer.requiresFrameworkUpgrade()
+			got, err := renderer.requiresFrameworkUpgrade(project.DefaultApp())
 			if err != nil || got != test.want {
 				t.Fatalf("requiresFrameworkUpgrade() = %t, %v; want %t", got, err, test.want)
 			}
+		})
+	}
+}
+
+// TestAppTestkitLibraryMinimums checks incremental renders without resolving a module graph.
+func TestAppTestkitLibraryMinimums(t *testing.T) {
+	for _, tc := range []struct {
+		module     string
+		components project.Components
+	}{
+		{"goforj.dev/mail", project.Components{Mail: true}},
+		{"goforj.dev/notification", project.Components{Notification: true}},
+		{"goforj.dev/queue", project.Components{Jobs: true}},
+		{"goforj.dev/storage/storagetest", project.Components{Storage: true}},
+	} {
+		t.Run(tc.module, func(t *testing.T) {
+			r := projectRendererForGoModTest(t, "example.com/desk")
+			r.config.Render.Components = tc.components
+			app := project.DefaultApp()
+			base := "module example.com/desk\nrequire goforj.dev " + coredeps.FrameworkModuleMinimum + "\n"
+			require := "require " + tc.module + " "
+			old := require + "v0.0.1\n"
+			check := func(extra string, want bool) {
+				t.Helper()
+				writeProjectRendererTestFile(t, r.workspace.path("go.mod"), base+extra)
+				got, err := r.requiresFrameworkUpgrade(app)
+				if err != nil || got != want {
+					t.Fatalf("upgrade with %q = %t, %v, want %t", extra, got, err, want)
+				}
+			}
+			check("", false)
+			r.config.Render.Components.WebAPI = true
+			check("", true)
+			check(old, true)
+			check(require+coredeps.MustVersionFor(tc.module)+"\n", false)
+			check(require+"v0.99.0\n", false)
+			check(old+"replace "+tc.module+" => ../local\n", false)
+			check(old+"replace "+tc.module+" v0.0.1 => ../local\n", false)
 		})
 	}
 }

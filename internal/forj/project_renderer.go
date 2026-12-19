@@ -1378,25 +1378,15 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 		appConfigChanged = true
 		p.setAppDevRun(app.Name, opts.DevRunCommand)
 	}
-	upgradeFramework, err := p.requiresFrameworkUpgrade()
+	upgradeFramework, err := p.requiresFrameworkUpgrade(app)
 	if err != nil {
 		return err
 	}
 	fullRender := projectCapabilitiesChanged || upgradeFramework
-	// Existing Projects may predate a resource's test constructor even at the current module version.
-	if !fullRender && supportsAppTestkit(p.config, app) {
-		for _, resource := range bindingsFor(appRenderComponents(p.config, app)) {
-			if resource.Field == "DB" {
-				continue
-			}
-			hasProvider, err := p.workspace.localPackageDeclares(project.ResourcePackagePath(resource.Package), "NewIsolatedManager")
-			if err != nil {
-				return fmt.Errorf("inspect %s test providers: %w", resource.Package, err)
-			}
-			if !hasProvider {
-				fullRender = true
-				break
-			}
+	if !fullRender {
+		fullRender, err = p.requiresAppProviderRefresh(app)
+		if err != nil {
+			return err
 		}
 	}
 	launchers := []project.App{app}
@@ -1453,6 +1443,8 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 	if err := p.writeTemplates([]string{
 		"internal/cmd/launch.go.tmpl",
 		"internal/cmd/launch_test.go.tmpl",
+		// Every App's managerSet needs runtime.NewClock, including CLI-only Apps.
+		"internal/runtime/runtime.go.tmpl",
 		"internal/runtime/apps.go.tmpl",
 		"internal/runtime/apps_test.go.tmpl",
 	}); err != nil {
@@ -1472,7 +1464,7 @@ func (p *ProjectRenderer) RenderAppOnly(app project.App, opts makeapp.RenderOpti
 }
 
 // requiresFrameworkUpgrade refreshes dependency selections and legacy maker registrations before wiring new Apps.
-func (p *ProjectRenderer) requiresFrameworkUpgrade() (bool, error) {
+func (p *ProjectRenderer) requiresFrameworkUpgrade(app project.App) (bool, error) {
 	// A Project may have updated its dependency (or replaced it locally) while its generated registration still uses local makers.
 	source, err := p.workspace.readFile("app", "root_cmd.go")
 	if err != nil && !os.IsNotExist(err) {
@@ -1489,7 +1481,25 @@ func (p *ProjectRenderer) requiresFrameworkUpgrade() (bool, error) {
 	if err != nil {
 		return false, p.workspace.logicalError(err)
 	}
-	pending, _, err := coreModulesNeedingSync(path, []string{"goforj.dev@" + coredeps.FrameworkModuleMinimum})
+	// A current manager can still wrap a library that predates the generated assertions.
+	desired := []string{"goforj.dev@" + coredeps.FrameworkModuleMinimum}
+	if supportsAppTestkit(p.config, app) {
+		components := appRenderComponents(p.config, app)
+		for _, dep := range []struct {
+			enabled bool
+			module  string
+		}{
+			{components.Mail, "goforj.dev/mail"},
+			{components.Notification, "goforj.dev/notification"},
+			{components.Jobs, "goforj.dev/queue"},
+			{components.Storage, "goforj.dev/storage/storagetest"},
+		} {
+			if dep.enabled {
+				desired = append(desired, dep.module+"@"+coredeps.MustVersionFor(dep.module))
+			}
+		}
+	}
+	pending, _, err := coreModulesNeedingSync(path, desired)
 	return len(pending) != 0, p.workspace.logicalError(err)
 }
 
@@ -1687,7 +1697,7 @@ func appRemovalTrees(app project.App) []string {
 
 // validateRemoveAppTransition rejects removal of the last App owning a capability whose shared generated surface cannot be reconciled safely.
 func (p *ProjectRenderer) validateRemoveAppTransition(app project.App) error {
-	if err := p.validateTestkitRetirement(map[string]string{app.Name: "App removal"}, appRemovalTrees(app)...); err != nil {
+	if err := p.validateTestkitRetirement(map[string]string{app.Name: "App removal", app.Name + "/testdb": "App removal"}, appRemovalTrees(app)...); err != nil {
 		return err
 	}
 	prospective := *p.config
