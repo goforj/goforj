@@ -36,11 +36,17 @@ func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 				Docker: true, DatabaseSQLite: true, Scheduler: true, Cache: true,
 				Events: true, Storage: true, Jobs: true,
 			}},
+			// Render both Apps together so fixture setup needs only one module sync and Wire pass.
+			Apps: map[string]project.AppConfig{
+				"admin": {Components: project.Components{
+					CLI: true, WebAPI: true, Metrics: true, Jobs: true, Scheduler: true,
+					Cache: true, Events: true, Storage: true,
+				}},
+			},
 		},
 		ModuleReplaces: map[string]string{"goforj.dev": repo},
 	})
 	forj := testkit.EnsureIntegrationForjBinary(t)
-	runModuleRenameIntegration(t, root, forj, "make:app", "admin", "--components", "web-api,jobs,scheduler,cache,events,storage")
 	before := moduleRenameSnapshot(t, root)
 	runModuleRenamePromptIntegration(t, root, forj, newModule+"\n", "--dry-run")
 	if !reflect.DeepEqual(before, moduleRenameSnapshot(t, root)) {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -114,7 +115,8 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s forj build: %v\n%s", phase, err, output)
 		}
-		buildMultiAppRuntimeBinaries(t, root, []multiAppRuntimeSpec{{name: "app", packagePath: "./cmd/app"}, {name: "admin", packagePath: "./cmd/admin"}})
+		// forj build already compiled the default App, so only compile the additional App here.
+		buildMultiAppRuntimeBinaries(t, root, []multiAppRuntimeSpec{{name: "admin", packagePath: "./cmd/admin"}})
 		fresh, err := localproviders.Open(root)
 		if err != nil {
 			t.Fatal(err)
@@ -216,11 +218,31 @@ func TestDriverSwitchRuntimeDSN(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Compile the current generated sources once per phase.
+	// Both Apps exercise the same probes with different environments.
+	probeDir := t.TempDir()
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	command := exec.CommandContext(ctx, "go", "test", "-c", "-o", probeDir+string(os.PathSeparator),
+		"./internal/cmd", "./internal/resources/database")
+	command.Dir = root
+	command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	output, err := command.CombinedOutput()
+	cancel()
+	if err != nil {
+		t.Fatalf("%s compile provider probes: %v\n%s", phase, err, output)
+	}
 	for _, app := range []string{"app", "admin"} {
-		for _, probe := range []struct{ path, name string }{{"./internal/cmd", "TestDriverSwitchAppOverlay"}, {"./internal/resources/database", "TestDriverSwitchRuntimeDSN"}} {
+		for _, probe := range []struct{ binary, path, name string }{
+			{"cmd.test", "internal/cmd", "TestDriverSwitchAppOverlay"},
+			{"database.test", "internal/resources/database", "TestDriverSwitchRuntimeDSN"},
+		} {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			command := exec.CommandContext(ctx, "go", "test", probe.path, "-run", "^"+probe.name+"$", "-count=1")
-			command.Dir = root
+			command := exec.CommandContext(ctx, filepath.Join(probeDir, probe.binary+suffix), "-test.run", "^"+probe.name+"$", "-test.count=1")
+			command.Dir = filepath.Join(root, probe.path)
 			command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off", "FORJ_PROVIDER_PROBE_VALUES": valuesPath, "FORJ_PROVIDER_PROBE_RESULT": resultPath, "FORJ_PROVIDER_PROBE_APP": app})
 			output, err := command.CombinedOutput()
 			cancel()
