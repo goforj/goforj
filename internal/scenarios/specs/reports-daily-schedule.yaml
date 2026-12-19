@@ -79,11 +79,11 @@ markdown:
       - app/wire/inject_services_app.go
   manual_check_title: Verify the Schedule
   manual_check: |
-    For a fast local check, first edit `DailySchedule.Interval` in `internal/reports/daily_schedule.go` to use a short interval:
+    For a fast local check, first edit `DailySchedule.Define` in `internal/reports/daily_schedule.go` to use a short interval:
 
     ```go
-    func (s *DailySchedule) Interval() (time.Duration, error) {
-      return 30 * time.Second, nil
+    func (s *DailySchedule) Define(schedule *schedules.Schedule) {
+      schedule.Name("reports:daily").Every(30 * time.Second)
     }
     ```
 
@@ -254,6 +254,8 @@ steps:
         import (
                 "context"
                 "time"
+
+                "example.com/scenarioapp/internal/schedules"
         )
 
         // DailySchedule dispatches the daily report workflow on its configured interval.
@@ -266,14 +268,9 @@ steps:
                 return &DailySchedule{runner: runner}
         }
 
-        // Name returns the operational schedule name.
-        func (s *DailySchedule) Name() string {
-                return "reports:daily"
-        }
-
-        // Interval returns how often the schedule should run.
-        func (s *DailySchedule) Interval() (time.Duration, error) {
-                return 24 * time.Hour, nil
+        // Define sets the operational name and cadence.
+        func (s *DailySchedule) Define(schedule *schedules.Schedule) {
+                schedule.Name("reports:daily").Every(24 * time.Hour)
         }
 
         // Handle dispatches eligible report work when the schedule is due.

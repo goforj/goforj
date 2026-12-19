@@ -164,12 +164,26 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"example.com/invoiceeval/internal/schedules"
 )
 
 // TestAtlasReconcileScheduleBehavior proves the generated cadence and registered work remain executable.
 func TestAtlasReconcileScheduleBehavior(t *testing.T) {
 	schedule := NewReconcileSchedule(NewService(&MemoryRepository{}))
-	interval, err := schedule.Interval()
+	var registered schedules.AppSchedule
+	switch task := any(schedule).(type) {
+	case schedules.Handler:
+		registered = schedules.Defined(task)
+	case schedules.AppSchedule:
+		registered = task
+	default:
+		t.Fatal("unsupported schedule")
+	}
+	if registered.Name() != "invoices:reconcile" {
+		t.Fatalf("schedule name = %q", registered.Name())
+	}
+	interval, err := registered.Interval()
 	if err != nil || interval != time.Hour {
 		t.Fatalf("schedule.Interval() = %s, %v; want 1h", interval, err)
 	}

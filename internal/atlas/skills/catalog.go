@@ -603,6 +603,9 @@ Use typed payloads with small identifiers. For billing:send-invoice, SendInvoice
 Verify with 'forj build', Go tests and worker startup when useful. Check 'forj resources:list' or Atlas 'resource-inventory'.
 `
 
+// ScheduleDesign keeps generated schedules declarative across agent guidance and MCP.
+const ScheduleDesign = "Set the name and one cadence in Define. Keep Handle(ctx) focused on the work and pass ctx to the injected service or job. Existing Name and Interval schedules remain supported."
+
 const addSchedule = `
 # GoForj Add Schedule
 
@@ -619,6 +622,17 @@ Prefer:
 
 - default app: 'forj make:schedule <name> --every <duration>'
 - named app: 'forj <app> make:schedule <name> --every <duration>'
+
+` + ScheduleDesign + `
+
+For a grouped schedule, import the Project's internal/schedules package. Inside that package use *Schedule directly.
+
+    // Define checks for overdue work once a minute.
+    func (s *CheckSchedule) Define(schedule *schedules.Schedule) {
+        schedule.Name("tickets:check").EveryMinute()
+    }
+
+Use Every(90 * time.Second) for elapsed time, DailyAt("08:00").Timezone("America/Chicago") for a local time, or Cron("0 3 * * *") for a calendar expression. Add WithoutOverlapping() for process-local overlap prevention or Environments("production") to restrict registration. The framework binds Handle and adds inspection. Let the maker wire schedules.Defined in inject_schedules_app.go. On older runtimes, keep the shape produced by the maker.
 
 Keep 'app/schedules.go' or 'app/<app>/schedules.go' declarative. A schedule should call a domain-owned method or dispatch an existing job. Schedules are not durable queues and schedule names are not locking mechanisms. Do not hide production schedules behind anonymous callbacks.
 

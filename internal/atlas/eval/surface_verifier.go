@@ -804,7 +804,7 @@ func matchingDeclaration(declarations map[string]*sourceFacts, names []string, c
 func verifyScheduleRegistration(root string, paths []string) string {
 	candidates := scheduleCandidates(paths)
 	if len(candidates) == 0 {
-		return "no schedule with Interval and Handle methods is present"
+		return "no schedule with Define or Interval and a Handle method is present"
 	}
 	for _, path := range paths {
 		if !isApplicationSource(root, path) {
@@ -861,7 +861,7 @@ func scheduleCandidates(paths []string) []scheduleCandidate {
 			if !ok {
 				continue
 			}
-			if receiver := functionReceiverName(function); receiver != "" && (function.Name.Name == "Interval" || function.Name.Name == "Handle") {
+			if receiver := functionReceiverName(function); receiver != "" && (function.Name.Name == "Interval" || function.Name.Name == "Define" || function.Name.Name == "Handle") {
 				key := scheduleTypeKey{directory: filepath.Dir(path), name: receiver}
 				if types[key] == nil {
 					types[key] = map[string]bool{}
@@ -878,7 +878,7 @@ func scheduleCandidates(paths []string) []scheduleCandidate {
 	}
 	candidates := make([]scheduleCandidate, 0)
 	for key, methods := range types {
-		if !methods["Interval"] || !methods["Handle"] {
+		if (!methods["Interval"] && !methods["Define"]) || !methods["Handle"] {
 			continue
 		}
 		if !constructors[key] {

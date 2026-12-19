@@ -81,10 +81,10 @@ func (c *ScheduleCmd) Run() error {
 		return err
 	}
 
-	if err := c.writeScheduleFile(&plan, target.structName, target.scheduleName, target.interval, target.outputPath); err != nil {
+	if err := c.writeScheduleFile(&plan, target); err != nil {
 		return err
 	}
-	if err := c.injectIntoWireFile(&plan, target.structName); err != nil {
+	if err := c.injectIntoWireFile(&plan, target); err != nil {
 		return err
 	}
 
@@ -110,6 +110,7 @@ type scheduleTarget struct {
 	structName   string
 	scheduleName string
 	interval     string
+	cadence      string
 }
 
 // target derives the source location used by creation and removal.
@@ -121,8 +122,24 @@ func (c *ScheduleCmd) target() (scheduleTarget, error) {
 	if interval == "" {
 		interval = "1h"
 	}
-	if _, err := time.ParseDuration(interval); err != nil {
+	duration, err := time.ParseDuration(interval)
+	if err != nil {
 		return scheduleTarget{}, fmt.Errorf("invalid --every duration %q: %w", interval, err)
+	}
+
+	var cadence string
+	if !c.Remove {
+		if duration <= 0 {
+			return scheduleTarget{}, fmt.Errorf("--every must be positive")
+		}
+		// Older Apps keep using Name and Interval until their scheduler runtime is refreshed.
+		runtime, err := os.ReadFile(filepath.Join(defaultScheduleOutputDir, "app_schedules.go"))
+		if err != nil && !os.IsNotExist(err) {
+			return scheduleTarget{}, err
+		}
+		if bytes.Contains(runtime, []byte("func Defined(")) {
+			cadence = scheduleCadence(duration)
+		}
 	}
 
 	rawName := str.Of(c.Name).TrimSpace().String()
@@ -148,6 +165,7 @@ func (c *ScheduleCmd) target() (scheduleTarget, error) {
 		structName:   structName,
 		scheduleName: scheduleName,
 		interval:     interval,
+		cadence:      cadence,
 	}, nil
 }
 
@@ -165,19 +183,57 @@ func (c *ScheduleCmd) remove(target scheduleTarget) error {
 //go:embed schedule.tmpl
 var scheduleTmpl []byte
 
+// scheduleCadence preserves exact elapsed time, including fractional and compound durations.
+func scheduleCadence(duration time.Duration) string {
+	switch duration {
+	case time.Minute:
+		return "EveryMinute()"
+	case 5 * time.Minute:
+		return "EveryFiveMinutes()"
+	}
+	for _, unit := range []struct {
+		size time.Duration
+		name string
+	}{
+		{time.Hour, "Hour"}, {time.Minute, "Minute"}, {time.Second, "Second"},
+		{time.Millisecond, "Millisecond"}, {time.Microsecond, "Microsecond"}, {time.Nanosecond, "Nanosecond"},
+	} {
+		if duration%unit.size == 0 {
+			if duration == unit.size {
+				return "Every(time." + unit.name + ")"
+			}
+			return fmt.Sprintf("Every(%d * time.%s)", duration/unit.size, unit.name)
+		}
+	}
+	panic("unreachable: every duration is a whole number of nanoseconds")
+}
+
 // writeScheduleFile renders the schedule implementation.
-func (c *ScheduleCmd) writeScheduleFile(plan *makerPlan, structName, scheduleName, interval, outputPath string) error {
+func (c *ScheduleCmd) writeScheduleFile(plan *makerPlan, target scheduleTarget) error {
+	outputPath := target.outputPath
 	if err := maker.ValidateBehaviorDestination(filepath.Dir(outputPath)); err != nil {
 		return err
 	}
 
+	var scheduleImport, qualifier string
+	if target.cadence != "" && !isDefaultScheduleOutputDir(c.OutputDir) {
+		module, err := getGoModuleName()
+		if err != nil {
+			return err
+		}
+		scheduleImport, qualifier = module+"/internal/schedules", "schedules."
+	}
 	var buf bytes.Buffer
 	tmpl := template.Must(template.New("schedule").Parse(string(scheduleTmpl)))
-	if err := tmpl.Execute(&buf, map[string]string{
+	if err := tmpl.Execute(&buf, map[string]any{
+		"Cadence":      target.cadence,
+		"Import":       scheduleImport,
+		"Qualifier":    qualifier,
+		"UseTime":      target.cadence == "" || strings.Contains(target.cadence, "time."),
 		"PackageName":  generatedPackageName(c.OutputDir, "schedules"),
-		"StructName":   structName,
-		"ScheduleName": scheduleName,
-		"Interval":     interval,
+		"StructName":   target.structName,
+		"ScheduleName": target.scheduleName,
+		"Interval":     target.interval,
 	}); err != nil {
 		return err
 	}
@@ -187,7 +243,8 @@ func (c *ScheduleCmd) writeScheduleFile(plan *makerPlan, structName, scheduleNam
 }
 
 // injectIntoWireFile adds the generated schedule to the app schedule collection.
-func (c *ScheduleCmd) injectIntoWireFile(plan *makerPlan, structName string) error {
+func (c *ScheduleCmd) injectIntoWireFile(plan *makerPlan, target scheduleTarget) error {
+	structName := target.structName
 	injectPath := maker.ActiveAppWireFile("inject_schedules_app.go", "./wire/inject_schedules_app.go")
 
 	moduleName, err := getGoModuleName()
@@ -205,6 +262,9 @@ func (c *ScheduleCmd) injectIntoWireFile(plan *makerPlan, structName string) err
 	typeRef := fmt.Sprintf("%s.%s", pkgRef, structName)
 	paramLine := fmt.Sprintf("\t%s *%s,", paramName, typeRef)
 	scheduleLine := fmt.Sprintf("\t\t%s,", paramName)
+	if target.cadence != "" {
+		scheduleLine = fmt.Sprintf("\t\tschedules.Defined(%s),", paramName)
+	}
 
 	lines, _, err := plan.readLines(injectPath)
 	if err != nil {
@@ -265,6 +325,7 @@ func (c *ScheduleCmd) removeFromWireFile(plan *makerPlan, structName string) err
 	lines, _ = removeExactLine(lines, constructorLine)
 	lines, _ = removeExactLine(lines, paramLine)
 	lines, _ = removeExactLine(lines, scheduleLine)
+	lines, _ = removeExactLine(lines, fmt.Sprintf("\t\tschedules.Defined(%s),", paramName))
 
 	lines = removeGoImportIfUnused(lines, importPath)
 

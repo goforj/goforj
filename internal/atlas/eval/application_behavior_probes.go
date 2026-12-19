@@ -681,6 +681,8 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"example.com/scenarioapp/internal/schedules"
 )
 
 // atlasDailyTargets returns deterministic identities to the scheduled workflow.
@@ -699,7 +701,19 @@ func TestAtlasDailyScheduleBehavior(t *testing.T) {
 		return nil
 	}
 	schedule := NewDailySchedule(NewDailyRunner(atlasDailyTargets{}, send))
-	interval, err := schedule.Interval()
+	var registered schedules.AppSchedule
+	switch task := any(schedule).(type) {
+	case schedules.Handler:
+		registered = schedules.Defined(task)
+	case schedules.AppSchedule:
+		registered = task
+	default:
+		t.Fatal("unsupported schedule")
+	}
+	if registered.Name() != "reports:daily" {
+		t.Fatalf("schedule name = %q", registered.Name())
+	}
+	interval, err := registered.Interval()
 	if err != nil || interval != 24*time.Hour {
 		t.Fatalf("Interval() = %s, %v", interval, err)
 	}

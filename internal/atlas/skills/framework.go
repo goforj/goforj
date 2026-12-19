@@ -275,7 +275,7 @@ func FrameworkGuides() []FrameworkGuide {
 				Path:     "async/scheduler",
 				Heading:  "Generate a Schedule",
 				Keywords: "task scheduling|schedule|scheduler|schedules|cron|recurring",
-				Action:   "Use `forj make:schedule posts:audit --every 5s`. Keep Handle(ctx) thin and inspect wire/inject_schedules_app.go.",
+				Action:   "Use `forj make:schedule posts:audit --every 5s`. Inspect wire/inject_schedules_app.go. " + ScheduleDesign,
 				Check:    "Run the scheduler locally and observe the expected operation on successive ticks.",
 			},
 		}},

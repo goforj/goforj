@@ -5,7 +5,11 @@ package schedules
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
+
+	"goforj.dev/scheduler/v2"
 )
 
 // AppSchedule is implemented by application-owned recurring schedule handlers.
@@ -20,14 +24,149 @@ type ScheduleRegistry interface {
 	Register(*Scheduler) error
 }
 
-// RegisterRecurring attaches a generated recurring schedule to the scheduler.
-func RegisterRecurring(s *Scheduler, schedule AppSchedule) error {
-	interval, err := schedule.Interval()
+// Schedule describes one task before the scheduler registers it.
+type Schedule struct {
+	name           string
+	interval       time.Duration
+	calendar       func(*scheduler.Scheduler) *scheduler.JobBuilder
+	zone           string
+	environments   []string
+	withoutOverlap bool
+	err            error
+}
+
+// Name sets the identity shared by listings, logs and runtime inspection.
+func (d *Schedule) Name(name string) *Schedule {
+	d.name = strings.TrimSpace(name)
+	return d
+}
+
+// Every selects an elapsed interval independent of wall-clock changes.
+func (d *Schedule) Every(interval time.Duration) *Schedule {
+	if interval <= 0 {
+		d.err = fmt.Errorf("interval must be positive")
+	}
+	return d.cadence(interval, nil)
+}
+
+// EveryMinute runs the task once per minute.
+func (d *Schedule) EveryMinute() *Schedule { return d.Every(time.Minute) }
+
+// EveryFiveMinutes runs the task at five-minute intervals.
+func (d *Schedule) EveryFiveMinutes() *Schedule { return d.Every(5 * time.Minute) }
+
+// DailyAt selects a local wall-clock time in HH:MM format.
+func (d *Schedule) DailyAt(at string) *Schedule {
+	return d.cadence(0, func(engine *scheduler.Scheduler) *scheduler.JobBuilder {
+		return engine.DailyAt(at)
+	})
+}
+
+// Cron uses the scheduler's cron syntax and timezone handling.
+func (d *Schedule) Cron(expr string) *Schedule {
+	return d.cadence(0, func(engine *scheduler.Scheduler) *scheduler.JobBuilder {
+		return engine.Cron(expr)
+	})
+}
+
+// cadence rejects conflicting timings instead of silently choosing the last one.
+func (d *Schedule) cadence(interval time.Duration, calendar func(*scheduler.Scheduler) *scheduler.JobBuilder) *Schedule {
+	if d.interval != 0 || d.calendar != nil {
+		d.err = fmt.Errorf("choose only one cadence")
+	}
+	d.interval, d.calendar = interval, calendar
+	return d
+}
+
+// Timezone overrides the scheduler location for calendar schedules.
+func (d *Schedule) Timezone(zone string) *Schedule {
+	d.zone = zone
+	return d
+}
+
+// WithoutOverlapping prevents simultaneous runs of this task in the same scheduler.
+func (d *Schedule) WithoutOverlapping() *Schedule {
+	d.withoutOverlap = true
+	return d
+}
+
+// Environments limits registration to the listed APP_ENV values.
+func (d *Schedule) Environments(names ...string) *Schedule {
+	d.environments = append([]string(nil), names...)
+	return d
+}
+
+// Handler separates schedule configuration from execution.
+type Handler interface {
+	Define(*Schedule)
+	Handle(context.Context) error
+}
+
+// definedSchedule adapts a definition to the existing AppSchedule collection.
+type definedSchedule struct {
+	Handler
+	definition Schedule
+}
+
+// Defined captures the definition once so registration and inspection use the same values.
+func Defined(handler Handler) AppSchedule {
+	task := &definedSchedule{Handler: handler}
+	handler.Define(&task.definition)
+	return task
+}
+
+// Name returns the identity captured during definition.
+func (task *definedSchedule) Name() string { return task.definition.name }
+
+// Interval reports fixed intervals only. Calendar schedules have no constant duration.
+func (task *definedSchedule) Interval() (time.Duration, error) {
+	if task.definition.calendar != nil {
+		return 0, fmt.Errorf("calendar schedule %q has no fixed interval", task.Name())
+	}
+	return task.definition.interval, task.definition.err
+}
+
+// register attaches framework inspection to the same job that owns the execution policy.
+func (d *Schedule) register(s *Scheduler, handle func(context.Context) error) error {
+	if d.err != nil {
+		return d.err
+	}
+	if d.name == "" {
+		return fmt.Errorf("schedule name is required")
+	}
+	var job *scheduler.JobBuilder
+	switch {
+	case d.calendar != nil:
+		job = d.calendar(s.Scheduler)
+	case d.interval > 0:
+		job = s.EveryDuration(d.interval)
+	default:
+		return fmt.Errorf("schedule cadence is required")
+	}
+	if d.withoutOverlap {
+		job.WithoutOverlapping()
+	}
+	return job.Name(d.name).
+		Timezone(d.zone).
+		Environments(d.environments...).
+		Do(s.InspectTask(d.name, handle)).
+		Error()
+}
+
+// RegisterRecurring preserves registration for existing Name and Interval implementations.
+func RegisterRecurring(s *Scheduler, task AppSchedule) error {
+	if defined, ok := task.(*definedSchedule); ok {
+		if err := defined.definition.register(s, task.Handle); err != nil {
+			return fmt.Errorf("schedule %q: %w", task.Name(), err)
+		}
+		return nil
+	}
+	interval, err := task.Interval()
 	if err != nil {
 		return err
 	}
-	s.EveryDuration(interval).Name(schedule.Name()).Do(s.InspectTask(schedule.Name(), schedule.Handle))
-	return nil
+	name := task.Name()
+	return s.EveryDuration(interval).Name(name).Do(s.InspectTask(name, task.Handle)).Error()
 }
 
 // Register attaches the app schedule collection to the scheduler.
