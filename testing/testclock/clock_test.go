@@ -1,3 +1,4 @@
+// Package testclock_test checks deadline behavior and concurrent clock advances.
 package testclock_test
 
 import (
