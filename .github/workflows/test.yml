@@ -241,36 +241,61 @@ jobs:
           GOWORK=off go mod tidy
           GOWORK=off go build .
 
+  framework-build:
+    name: compile framework tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: set up go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - *restore-render-cache
+      - name: build tools and discover framework tests
+        id: plan
+        env:
+          SHARDS: "10"
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/framework"
+          mkdir -p "$bundle"
+          GOBIN="$bundle" go install "$WIRE_INSTALL_TARGET"
+          go build -o "$bundle/forj" ./cmd/forj
+          go test -tags=frameworkci ./internal/forj -count=1 -v -run '^TestPrepareFrameworkCI$' \
+            -args -framework-bundle="$bundle" -framework-shards="$SHARDS"
+          jq -cn --argjson n "$SHARDS" '
+            [range(1; $n+1) | {shard: .}] + [
+              {name: "rendered mysql", args: "rendered --variant=mysql"},
+              {name: "rendered postgres", args: "rendered --variant=postgres"},
+              {name: "multi-app", args: "framework --framework-profile=multiapp"}
+            ] | "shards=\(tojson)"' -r >> "$GITHUB_OUTPUT"
+      - name: share compiled programs and plans for this run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: framework-tests
+          path: ${{ runner.temp }}/framework
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+          overwrite: true
+
   integration-shards:
-    name: integration (${{ matrix.name }})
+    needs: framework-build
+    name: integration (${{ matrix.name || format('framework {0}', matrix.shard) }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: framework 1/8
-            args: framework --shard=1/8
-          - name: framework 2/8
-            args: framework --shard=2/8
-          - name: framework 3/8
-            args: framework --shard=3/8
-          - name: framework 4/8
-            args: framework --shard=4/8
-          - name: framework 5/8
-            args: framework --shard=5/8
-          - name: framework 6/8
-            args: framework --shard=6/8
-          - name: framework 7/8
-            args: framework --shard=7/8
-          - name: framework 8/8
-            args: framework --shard=8/8
-          - name: rendered mysql
-            args: rendered --variant=mysql
-          - name: rendered postgres
-            args: rendered --variant=postgres
-          - name: multi-app
-            args: framework --framework-profile=multiapp
+        include: ${{ fromJSON(needs.framework-build.outputs.shards) }}
     env:
       CLICOLOR_FORCE: "1"
 
@@ -296,11 +321,17 @@ jobs:
           docker info >/dev/null
           docker compose version >/dev/null
 
-      - name: install wire
-        run: go install "$WIRE_INSTALL_TARGET"
-
-      - name: build goforj binary
-        run: go build -o "$RUNNER_TEMP/forj" ./cmd/forj
+      - name: download framework programs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: framework-tests
+          path: ${{ runner.temp }}/framework
+      - name: restore executable permissions
+        run: |
+          bundle="$RUNNER_TEMP/framework"
+          chmod +x "$bundle/forj" "$bundle/wire"
+          find "$bundle/internal" -name '*.test' -exec chmod +x {} +
+          echo "$bundle" >> "$GITHUB_PATH"
 
       - name: verify native MySQL and MariaDB version compatibility
         if: matrix.name == 'rendered mysql'
@@ -322,18 +353,23 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      - name: run integration shard
+      - name: run framework shard
+        if: matrix.shard
+        run: bash scripts/run-framework-shard.sh "$RUNNER_TEMP/framework" "${{ matrix.shard }}"
+
+      - name: run integration profile
+        if: matrix.name
         env:
-          FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/forj
+          FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/framework/forj
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration ${{ matrix.args }} -v'
 
       - name: report integration duration
         if: always() && env.INTEGRATION_STARTED != ''
         run: |
           elapsed=$(( $(date +%s) - INTEGRATION_STARTED ))
-          echo "${{ matrix.name }} took ${elapsed}s on the runner (target 600s)." >> "$GITHUB_STEP_SUMMARY"
-          if (( elapsed > 600 )); then
-            echo "::warning::${{ matrix.name }} exceeded the ten-minute integration budget (${elapsed}s)."
+          echo "${{ matrix.name || matrix.shard }} took ${elapsed}s on the runner (target 360s)." >> "$GITHUB_STEP_SUMMARY"
+          if (( elapsed > 360 )); then
+            echo "::warning::${{ matrix.name || matrix.shard }} exceeded the six-minute integration budget (${elapsed}s)."
           fi
 
   integration:
