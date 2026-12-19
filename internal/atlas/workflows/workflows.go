@@ -708,7 +708,7 @@ func workflowWarnings(workflowID string) []string {
 	case "goforj-add-job-schedule":
 		return []string{"Use the schedule to dispatch durable queue work instead of doing long-running work inline.", "Keep the job payload small and typed."}
 	case "goforj-add-schedule":
-		return []string{"Schedules are not durable queues.", "Do not hide production schedules behind anonymous callbacks."}
+		return []string{skills.ScheduleDesign, "Schedules are not durable queues.", "Do not hide production schedules behind anonymous callbacks."}
 	case "goforj-wire-repair":
 		return []string{"Do not edit wire_gen.go by hand.", "Do not add nil guards around required constructor dependencies."}
 	case "goforj-debug-runtime":

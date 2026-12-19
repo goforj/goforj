@@ -97,7 +97,7 @@ func promotedSurfaceContracts() []surfaceContract {
 			id:             "add-schedule/v1",
 			allowedChanges: []string{"internal/*/*.go", "app/*_schedule.go", "app/wire/*schedule*.go", "app/schedules.go"},
 			sources: []sourceContract{
-				{id: "schedule-shape", paths: []string{"internal/*/*.go", "app/*_schedule.go"}, identifiers: []string{"Interval", "Service"}, forbiddenCalls: []string{"TODO"}, stringLiterals: []string{"invoices:reconcile"}, declarations: []declarationContract{{name: "Handle", identifiers: []string{"ctx"}, selectorCalls: []string{"Find"}, forbiddenCalls: []string{"Background"}}}},
+				{id: "schedule-shape", paths: []string{"internal/*/*.go", "app/*_schedule.go"}, identifiers: []string{"Service"}, identifierChoices: [][]string{{"Define", "Interval"}}, forbiddenCalls: []string{"TODO"}, stringLiterals: []string{"invoices:reconcile"}, declarations: []declarationContract{{name: "Handle", identifiers: []string{"ctx"}, selectorCalls: []string{"Find"}, forbiddenCalls: []string{"Background"}}}},
 				{id: "schedule-registration", paths: []string{"internal/*/*.go", "app/*.go", "app/wire/*.go"}, scheduleRegistration: true},
 			},
 			commands: standardSurfaceCommands(commandContract{
@@ -485,7 +485,7 @@ func promotedSurfaceContracts() []surfaceContract {
 			id:             "schedule-existing-job/v1",
 			allowedChanges: []string{"internal/reports/*.go", "internal/users/*.go", "app/wire/inject_schedules_app.go", "app/wire/inject_services_app.go"},
 			sources: []sourceContract{
-				{id: "scheduled-job-dispatch", paths: []string{"internal/reports/*.go"}, identifiers: []string{"DailyTargetRepository", "DailyRunner", "DailySchedule", "Interval", "Handle"}, forbiddenCalls: []string{"Background", "TODO"}, stringLiterals: []string{"reports:daily"}, declarations: []declarationContract{{name: "Run", receiver: "DailyRunner", selectorCalls: []string{"ListDailyReportTargets"}, identifiers: []string{"Generate", "UserID"}}, {name: "Handle", receiver: "DailySchedule", selectorCalls: []string{"Run"}}}},
+				{id: "scheduled-job-dispatch", paths: []string{"internal/reports/*.go"}, identifiers: []string{"DailyTargetRepository", "DailyRunner", "DailySchedule", "Handle"}, identifierChoices: [][]string{{"Define", "Interval"}}, forbiddenCalls: []string{"Background", "TODO"}, stringLiterals: []string{"reports:daily"}, declarations: []declarationContract{{name: "Run", receiver: "DailyRunner", selectorCalls: []string{"ListDailyReportTargets"}, identifiers: []string{"Generate", "UserID"}}, {name: "Handle", receiver: "DailySchedule", selectorCalls: []string{"Run"}}}},
 				{id: "daily-target-repository", paths: []string{"internal/users/*.go"}, identifiers: []string{"ListDailyReportTargets"}},
 				{id: "daily-schedule-registration", paths: []string{"app/wire/inject_schedules_app.go", "app/wire/inject_services_app.go"}, identifiers: []string{"NewDailySchedule", "NewDailyRunner"}},
 			},

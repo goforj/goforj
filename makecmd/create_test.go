@@ -44,7 +44,7 @@ func TestOwnerEditsSurviveGeneration(t *testing.T) {
 		}},
 		{"Schedule", "internal/users/daily_schedule.go", func(plan *makerPlan) error {
 			cmd := &ScheduleCmd{OutputDir: "internal/users"}
-			return cmd.writeScheduleFile(plan, "DailySchedule", "users:daily", "24h", "internal/users/daily_schedule.go")
+			return cmd.writeScheduleFile(plan, scheduleTarget{structName: "DailySchedule", scheduleName: "users:daily", interval: "24h", outputPath: "internal/users/daily_schedule.go"})
 		}},
 		{"Controller", "internal/users/controller.go", func(plan *makerPlan) error {
 			_, err := writeControllerFile(plan, "Users", "internal/users/controller.go", "/users")

@@ -28,6 +28,8 @@ steps:
         import (
                 "context"
                 "time"
+
+                "example.com/invoiceeval/internal/schedule"
         )
 
         // ReconcileSchedule runs periodic invoice reconciliation.
@@ -40,11 +42,10 @@ steps:
                 return &ReconcileSchedule{service: service}
         }
 
-        // Name returns the operator-facing schedule identity.
-        func (*ReconcileSchedule) Name() string { return "invoices:reconcile" }
-
-        // Interval keeps cadence separate from the work implementation.
-        func (*ReconcileSchedule) Interval() (time.Duration, error) { return time.Hour, nil }
+        // Define sets the operational name and cadence.
+        func (s *ReconcileSchedule) Define(def *schedule.Definition) {
+                def.Name("invoices:reconcile").Every(time.Hour)
+        }
 
         // Handle propagates scheduler cancellation into invoice behavior.
         func (schedule *ReconcileSchedule) Handle(ctx context.Context) error {

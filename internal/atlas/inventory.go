@@ -69,7 +69,7 @@ func Inventory(root string) mcp.Inventory {
 	links := resourceLinks(cfg, env)
 	return mcp.Inventory{
 		Routes:     discoverAppSymbols(root, apps, "routes.go", routeGroupPattern, routeLabel),
-		Schedules:  discoverAppSymbols(root, apps, "schedules.go", scheduleNamePattern, strings.TrimSpace),
+		Schedules:  discoverSchedules(root, apps),
 		Commands:   discoverAppSymbols(root, apps, "commands.go", commandFieldPattern, strings.TrimSpace),
 		Queues:     resourceLinkLabels(links, "queue"),
 		Caches:     caches,

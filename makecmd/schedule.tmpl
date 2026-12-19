@@ -4,7 +4,13 @@ package {{ .PackageName }}
 
 import (
 	"context"
+	{{- if .UseTime }}
 	"time"
+	{{- end }}
+	{{- if .Import }}
+
+	"{{ .Import }}"
+	{{- end }}
 )
 
 // {{ .StructName }} is a scheduled task.
@@ -15,6 +21,12 @@ func New{{ .StructName }}() *{{ .StructName }} {
 	return &{{ .StructName }}{}
 }
 
+{{if .Cadence -}}
+// Define sets the operational name and cadence.
+func (s *{{ .StructName }}) Define(def *{{ if .Import }}schedule.{{ end }}Definition) {
+	def.Name("{{ .ScheduleName }}").{{ .Cadence }}
+}
+{{- else -}}
 // Name returns the operational schedule name.
 func (s *{{ .StructName }}) Name() string {
 	return "{{ .ScheduleName }}"
@@ -24,6 +36,7 @@ func (s *{{ .StructName }}) Name() string {
 func (s *{{ .StructName }}) Interval() (time.Duration, error) {
 	return time.ParseDuration("{{ .Interval }}")
 }
+{{- end }}
 
 // Handle runs the scheduled task.
 func (s *{{ .StructName }}) Handle(ctx context.Context) error {

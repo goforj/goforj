@@ -434,3 +434,41 @@ func TestProjectTracksFrameworkUpgrades(t *testing.T) {
 		}
 	}
 }
+
+// TestScheduleInventory follows the selected App's Wire providers across grouped schedules.
+func TestScheduleInventory(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/desk\n")
+	writeFile(t, filepath.Join(root, "cmd/app/main.go"), "package main\n")
+	writeFile(t, filepath.Join(root, "cmd/worker/main.go"), "package main\n")
+	writeFile(t, filepath.Join(root, "internal/desk/check_schedule.go"), `package desk
+func (*CheckSchedule) Define(def *schedule.Definition) {
+	def.EveryMinute().Name("desk:check")
+	other.Name("unrelated")
+	factory().Name("other")
+	_ = func() { def.Name("nested") }
+}
+func (*OtherSchedule) Define(def *schedule.Definition) {
+	def.Name("desk:other").EveryMinute()
+}
+func (*CleanupSchedule) Name() string { return "desk:cleanup" }
+`)
+	for app, handler := range map[string]string{"app": "CheckSchedule", "app/worker": "CleanupSchedule"} {
+		arg := "task"
+		if handler == "CheckSchedule" {
+			arg = "registry.Defined(task)"
+		}
+		writeFile(t, filepath.Join(root, app, "wire/inject_schedules_app.go"), `package wire
+import support "example.com/desk/internal/desk"
+import registry "example.com/desk/internal/schedules"
+func ProvideAppSchedules(task *support.`+handler+`, unused *support.OtherSchedule) *registry.AppSchedules {
+	_ = registry.NewAppSchedules(registry.Defined(unused))
+	return registry.NewAppSchedules(`+arg+`)
+}
+`)
+	}
+	got := atlas.Inventory(root).Schedules
+	if !slices.Equal(got["app"], []string{"desk:check"}) || !slices.Equal(got["worker"], []string{"desk:cleanup"}) {
+		t.Fatalf("unexpected App schedules %v", got)
+	}
+}

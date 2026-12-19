@@ -334,3 +334,12 @@ func TestHTTPValidation(t *testing.T) {
 		}
 	}
 }
+
+// TestScheduleGuidance keeps the generated definition and execution examples aligned.
+func TestScheduleGuidance(t *testing.T) {
+	guide, ok := ByName("goforj-add-schedule")
+	if !ok || !strings.Contains(guide.Content, ScheduleDesign) ||
+		!strings.Contains(guide.Content, `def.Name("tickets:check").EveryMinute()`) {
+		t.Fatal("missing schedule definition guidance")
+	}
+}

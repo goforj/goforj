@@ -96,7 +96,7 @@ func FilePolicy(req FilePolicyRequest) FilePolicyResult {
 		return FilePolicyResult{Path: clean, Classification: "frontend-owned", Editable: true, PreferredAction: "direct edit", ChangeThrough: "starter-kit frontend workflow", App: appName, FrontendKit: frontendKit, Owner: "app-frontend", Reason: frontendReason(frontendKit)}
 	case strings.HasPrefix(clean, "cmd/"):
 		return FilePolicyResult{Path: clean, Classification: "framework-owned-entrypoint", Editable: false, PreferredAction: "do not edit", ChangeThrough: "app composition and runtime wiring", App: appName, Owner: "framework", Reason: "App binary entrypoints should stay thin."}
-	case strings.HasPrefix(clean, "internal/runtime") || strings.HasPrefix(clean, "internal/http") || strings.HasPrefix(clean, "internal/jobs") || strings.HasPrefix(clean, "internal/schedules"):
+	case clean == "internal/schedule/definition.go", strings.HasPrefix(clean, "internal/runtime") || strings.HasPrefix(clean, "internal/http") || strings.HasPrefix(clean, "internal/jobs") || strings.HasPrefix(clean, "internal/schedules"):
 		return FilePolicyResult{Path: clean, Classification: "framework-owned-runtime", Editable: false, PreferredAction: "do not edit", ChangeThrough: "GoForj templates or generated extension points", Owner: "framework", Reason: "Framework runtime packages own bootstrap and lifecycle behavior."}
 	case dataGeneratorPolicyApplies(req, clean):
 		resource := dataPolicyResource(req, clean)
