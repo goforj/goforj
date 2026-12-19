@@ -391,16 +391,21 @@ func integrationTestSeconds(test integrationTestName) int {
 			return 150
 		case "TestGeneratedAuthRenderedIntegration":
 			return 100
-		case "TestRenderedTelemetryContract", "TestLocalProvidersRenderedComposition":
+		case "TestLocalProvidersRenderedComposition":
+			return 130
+		case "TestRenderedTelemetryContract":
 			return 80
 		case "TestProjectRenameModuleRenderedIntegration",
 			"TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
 			return 75
-		case "TestRenderedAppTestkitCatalog", "TestDemoAppRenderIntegration",
-			"TestRenderedDemoAppRuntime", "TestRunnableScenarioPathIntegration":
+		case "TestRenderedAppTestkitCatalog", "TestRunnableScenarioPathIntegration":
 			return 90
 		case "TestLighthouseUIBundleIntegration":
 			return 70
+		case "TestDemoAppRenderIntegration", "TestDemoAppQueueDriversIntegration",
+			"TestRenderedDemoAppStartupSourceMetrics", "TestRenderedDemoAppMonitoringMetrics",
+			"TestRenderedJobsSourceMetrics", "TestRenderedSchedulerSourceMetrics":
+			return 40
 		case "TestRenderedAsyncTraceSeparateProcesses":
 			return 50
 		case "TestMakeAppUpgrades", "TestRenderedObservabilityComposeStartsAndSeedsGrafana",

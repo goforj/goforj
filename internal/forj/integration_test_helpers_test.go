@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -178,8 +179,11 @@ func renderAppAtDir(t *testing.T, dir string) {
 
 // fixtureBuildEnv makes compiled packages reusable across fresh CI workspaces.
 // The module cache and generated files remain private to the current fixture.
-func fixtureBuildEnv() map[string]string {
+func fixtureBuildEnv(overrides ...map[string]string) map[string]string {
 	env := map[string]string{"GOWORK": "off"}
+	for _, values := range overrides {
+		maps.Copy(env, values)
+	}
 	if cache := os.Getenv("FORJ_FIXTURE_BUILD_CACHE"); cache != "" {
 		env["GOCACHE"] = cache
 		env["GOFLAGS"] = "-trimpath"
@@ -246,6 +250,10 @@ func generateRenderedProject(t *testing.T, projectDir string, env map[string]str
 
 // TestFixtureBuildEnv keeps developer builds unchanged and the CI module cache private.
 func TestFixtureBuildEnv(t *testing.T) {
+	settings := map[string]string{"QUEUE_DRIVER": "redis"}
+	if env := fixtureBuildEnv(settings); env["QUEUE_DRIVER"] != "redis" || len(settings) != 1 {
+		t.Fatalf("fixture settings lost or mutated: env=%v settings=%v", env, settings)
+	}
 	t.Setenv("FORJ_FIXTURE_BUILD_CACHE", "")
 	if env := fixtureBuildEnv(); len(env) != 1 || env["GOWORK"] != "off" {
 		t.Fatalf("unexpected local fixture environment: %v", env)

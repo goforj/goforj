@@ -388,8 +388,19 @@ jobs:
             $2 == "TestSearchResourceFullComposition" ||
             $2 == "TestRenderedFeatureResourceComposition" {print $2}
           ' "$plan" | paste -sd - -)
-          if [[ -n "$fixtures" ]]; then
-            echo "names=$fixtures" >> "$GITHUB_OUTPUT"
+          # These projects differ in enabled components but share most dependencies.
+          demos=$(awk '
+            $2 == "TestDemoAppRenderIntegration" ||
+            $2 == "TestDemoAppQueueDriversIntegration" ||
+            $2 == "TestRenderedDemoAppStartupSourceMetrics" ||
+            $2 == "TestRenderedDemoAppMonitoringMetrics" ||
+            $2 == "TestRenderedJobsSourceMetrics" ||
+            $2 == "TestRenderedSchedulerSourceMetrics" {print $2}
+          ' "$plan" | paste -sd - -)
+          if [[ -n "$fixtures$demos" ]]; then
+            names="${fixtures:+$fixtures-}$demos"
+            echo "names=${names%-}" >> "$GITHUB_OUTPUT"
+            echo "key=${fixtures:-demo}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: cache generated App builds
@@ -398,7 +409,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/fixture-build
-          key: fixture-${{ steps.fixtures.outputs.names }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+          key: fixture-${{ steps.fixtures.outputs.key }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
 
       # Warm full App dependencies before the timed upgrade or parallel auth cases.
       - name: warm full App dependencies

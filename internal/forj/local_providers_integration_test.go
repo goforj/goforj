@@ -105,10 +105,9 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		// Regenerate driver bindings after every edit. The App graph comes from
-		// render and stays fixed while the provider settings change.
+		// Exercise normal Wire generation after each provider change.
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
-		command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), "build", "--skip-wire")
+		command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), "build")
 		command.Dir = root
 		command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 		output, err := command.CombinedOutput()
