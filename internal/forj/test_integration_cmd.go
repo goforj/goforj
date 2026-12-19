@@ -379,17 +379,21 @@ func selectIntegrationTestTargets(testNames []integrationTestName, shard framewo
 	return targets, len(targets), nil
 }
 
-// integrationTestSeconds estimates the largest generated App builds from Linux
-// runs 50460656235 and 50461249781. Round to buckets so small timing changes
-// don't reshuffle the suite. New and short tests share a positive default.
+// integrationTestSeconds uses rounded command durations from Linux runs
+// 50461249781 and 50464135605. Use elapsed time from the CLI, since Go excludes
+// parallel subtests from the parent duration (notably the auth database matrix).
 func integrationTestSeconds(test integrationTestName) int {
 	if test.packagePath == "goforj.dev/internal/forj" {
 		switch test.name {
-		case "TestRenderedTelemetryContract", "TestProjectRenameModuleRenderedIntegration":
-			return 320
-		case "TestLocalProvidersRenderedComposition", "TestRenderedFeatureResourceComposition":
+		case "TestProjectRenameModuleRenderedIntegration":
+			return 410
+		case "TestRenderedTelemetryContract":
+			return 360
+		case "TestLocalProvidersRenderedComposition":
+			return 290
+		case "TestRenderedFeatureResourceComposition", "TestGeneratedAuthRenderedIntegration", "TestSearchResourceFullComposition":
 			return 230
-		case "TestSearchResourceFullComposition", "TestMakeAppBuildsNamedAppAfterFullRender":
+		case "TestMakeAppBuildsNamedAppAfterFullRender":
 			return 180
 		case "TestRenderedAppTestkit", "TestRenderedAppTestkitCatalog":
 			return 125
@@ -402,7 +406,8 @@ func integrationTestSeconds(test integrationTestName) int {
 		case "TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",
 			"TestMakeAppRefreshesRuntimeClock", "TestMakeAppRefreshesTestModules",
 			"TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestMakeFlowsIntegration",
-			"TestInvoiceHTTPRouteScenarioIntegration":
+			"TestInvoiceHTTPRouteScenarioIntegration", "TestRenderedIngressResources",
+			"TestMakeModelFlowIntegration", "TestNativeModelFlow":
 			return 40
 		}
 	}

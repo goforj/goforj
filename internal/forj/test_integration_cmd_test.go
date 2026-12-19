@@ -440,10 +440,12 @@ func TestFrameworkShardBalance(t *testing.T) {
 	const pkg = "goforj.dev/internal/forj"
 	tests := []integrationTestName{
 		{"example.com/other", "TestRenderedTelemetryContract"},
+		{pkg, "TestGeneratedAuthRenderedIntegration"},
 		{pkg, "TestLocalProvidersRenderedComposition"},
 		{pkg, "TestNewA"},
 		{pkg, "TestNewB"},
 		{pkg, "TestProjectRenameModuleRenderedIntegration"},
+		{pkg, "TestRenderedFeatureResourceComposition"},
 		{pkg, "TestShortA"},
 		{pkg, "TestShortB"},
 		{pkg, "TestRenderedTelemetryContract"},
@@ -452,13 +454,25 @@ func TestFrameworkShardBalance(t *testing.T) {
 		assertIntegrationShardsCoverTestsOnce(t, tests, count)
 	}
 	for _, inventory := range [][]integrationTestName{tests, tests[1:]} {
-		for number, want := range []string{"TestProjectRenameModuleRenderedIntegration", "TestRenderedTelemetryContract"} {
-			targets, _, err := selectIntegrationTestTargets(inventory, frameworkShard{number: number + 1, total: 3})
+		for i, want := range []string{
+			"TestProjectRenameModuleRenderedIntegration",
+			"TestRenderedTelemetryContract",
+			"TestLocalProvidersRenderedComposition",
+			"TestGeneratedAuthRenderedIntegration",
+			"TestRenderedFeatureResourceComposition",
+		} {
+			targets, _, err := selectIntegrationTestTargets(inventory, frameworkShard{number: i + 1, total: 5})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(targets) != 1 || targets[0].packagePath != pkg || targets[0].testNames[0] != want {
-				t.Fatalf("shard %d should contain only %s, got %+v", number+1, want, targets)
+			found := false
+			for _, target := range targets {
+				if target.packagePath == pkg && target.testNames[0] == want {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("shard %d should contain %s, got %+v", i+1, want, targets)
 			}
 		}
 	}
