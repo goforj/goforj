@@ -31,8 +31,7 @@ func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 		Config: project.Config{
 			ProjectName: "Module Rename", GoModuleName: oldModule,
 			Render: project.RenderConfig{Components: project.Components{
-				// Exercise imports across HTTP, migrations, workers, and both Wire graphs.
-				CLI: true, Mail: true,
+				CLI: true, DemoApp: true, Mail: true, Auth: true, OAuth: true,
 				WebAPI: true, WebUI: true, Metrics: true, Observability: true, Grafana: true,
 				Docker: true, DatabaseSQLite: true, Scheduler: true, Cache: true,
 				Events: true, Storage: true, Jobs: true,

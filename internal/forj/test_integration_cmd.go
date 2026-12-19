@@ -387,6 +387,8 @@ func integrationTestSeconds(test integrationTestName) int {
 		switch test.name {
 		case "TestRenderedTelemetryContract":
 			return 370
+		case "TestProjectRenameModuleRenderedIntegration":
+			return 350
 		case "TestLocalProvidersRenderedComposition":
 			return 260
 		case "TestGeneratedAuthRenderedIntegration", "TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
@@ -400,7 +402,7 @@ func integrationTestSeconds(test integrationTestName) int {
 			return 100
 		case "TestMakeAppUpgrades":
 			return 70
-		case "TestProjectRenameModuleRenderedIntegration", "TestProjectRenameModuleTemplIntegration",
+		case "TestProjectRenameModuleTemplIntegration",
 			"TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",
 			"TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestMakeFlowsIntegration",
 			"TestInvoiceHTTPRouteScenarioIntegration", "TestRenderedIngressResources",

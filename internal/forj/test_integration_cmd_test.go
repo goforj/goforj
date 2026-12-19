@@ -455,8 +455,9 @@ func TestFrameworkShardBalance(t *testing.T) {
 		assertIntegrationShardsCoverTestsOnce(t, tests, count)
 	}
 	for _, inventory := range [][]integrationTestName{tests, tests[1:]} {
-		for i := 1; i <= 5; i++ {
-			targets, _, err := selectIntegrationTestTargets(inventory, frameworkShard{number: i, total: 5})
+		const shards = 6
+		for i := 1; i <= shards; i++ {
+			targets, _, err := selectIntegrationTestTargets(inventory, frameworkShard{number: i, total: shards})
 			if err != nil {
 				t.Fatal(err)
 			}
