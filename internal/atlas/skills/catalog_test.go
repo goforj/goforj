@@ -149,8 +149,9 @@ func TestFeatureSkillsTeachTheSameWorkflow(t *testing.T) {
 		"goforj-http-handlers":     {"call a typed service method", "shared switch"},
 		"goforj-go-package-design": {"Replace scaffold comments when behavior changes"},
 		"goforj-migrations": {
-			"Prefer one migration per new table",
-			"apply and roll them back together",
+			"Create one migration per new table by default",
+			"Group tables only when they must be applied and rolled back as a unit",
+			"migration type's doc comment",
 			"Create parents before children in Up",
 			"drop children before parents in Down",
 			"grouping them alone cannot resolve the cycle",

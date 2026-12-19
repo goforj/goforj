@@ -265,7 +265,9 @@ When several returned values describe one application result, prefer a named res
 `
 
 // MigrationPlan puts dependency decisions before file generation in both Atlas workflows.
-const MigrationPlan = "Before generating migrations, map foreign keys from child tables to their parents. Create parents before children in Up and drop children before parents in Down. Prefer one migration per new table. Group related tables when that simplifies foreign key ordering or when you need to apply and roll them back together."
+const MigrationPlan = "Create one migration per new table by default. Before generating migrations, map foreign keys from child tables to their parents. " +
+	"Create parents before children in Up and drop children before parents in Down. A foreign key alone does not justify a shared migration. " +
+	"Group tables only when they must be applied and rolled back as a unit. Explain why in the migration type's doc comment."
 
 // MigrationLayout keeps schema examples consistent across local guidance and MCP plans.
 const MigrationLayout = "For separate migrations, check that the parent filename sorts before the child filename. Migrations created in the same second sort by name. " +
@@ -283,13 +285,13 @@ Use 'forj make:migration <name>' to create a timestamped Go file under 'migratio
 
 Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc goforj.dev/schema.Column'. Implement Up and Down with schema.Editor. Use the DSL for every operation it can express, even when another step needs SQL.
 
-## Create related tables
+## Create related tables in separate migrations
 
 ` + MigrationPlan + " " + MigrationLayout + `
 
-For separate files, run 'forj make:migration create_teams' and 'forj make:migration create_members'. If the timestamps match, create_members sorts before create_teams. Give the new child migration a later timestamp in its filename before applying either migration. Never rename an applied migration. Confirm the order with 'forj migrate --dry-run'.
+Run 'forj make:migration create_teams' and 'forj make:migration create_members'. The members table references teams, so check the generated filenames. If the timestamps match, create_members sorts before create_teams. Give the new child migration a later timestamp in its filename before applying either migration. Never rename an applied migration. Confirm the order with 'forj migrate --dry-run'.
 
-Here, members.team_id references teams.id. The App introduces both tables together and rolls them back together. The shared migration creates the parent first and drops it last. Each handle must be unique within its team.
+### 2026_01_01_000001_create_teams.go
 
     // Up
     s.CreateTable("teams",
@@ -297,6 +299,14 @@ Here, members.team_id references teams.id. The App introduces both tables togeth
         schema.String("name", 80),
     )
 
+    // Down
+    s.DropTable("teams")
+
+### 2026_01_01_000002_create_members.go
+
+Reference teams.id and keep both indexes with members. Each handle must be unique within its team.
+
+    // Up
     s.CreateTable("members",
         schema.ID("id"),
         schema.ForeignID("team_id").References("teams", "id").CascadeOnDelete(),
@@ -310,7 +320,6 @@ Here, members.team_id references teams.id. The App introduces both tables togeth
 
     // Down
     s.DropTable("members")
-    s.DropTable("teams")
 
 If two tables reference each other, grouping them alone cannot resolve the cycle. On PostgreSQL, MySQL and MariaDB, add one foreign key after both tables exist and drop that constraint first in Down. On SQLite, declare both references when creating the tables and test both directions with foreign keys enabled.
 

@@ -28,7 +28,7 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		"`forj make:job invoices:receipt`",
 		"Never edit `wire_gen.go`",
 		"map foreign keys from child tables to their parents",
-		"Group related tables when that simplifies foreign key ordering",
+		"A foreign key alone does not justify a shared migration",
 		"parent filename sorts before the child filename",
 		"put each provider on its own line",
 		"Keep short method chains on one line",

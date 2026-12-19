@@ -184,8 +184,9 @@ func TestMigrationAdvice(t *testing.T) {
 			"Create a migration for tickets and departments",
 			"goforj-add-migration",
 			[]string{
-				"Prefer one migration per new table",
-				"Group related tables",
+				"Create one migration per new table by default",
+				"A foreign key alone does not justify a shared migration",
+				"migration type's doc comment",
 				"parent filename sorts before the child filename",
 				"same second sort by name",
 				"each column on its own line",

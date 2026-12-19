@@ -46,37 +46,37 @@ func TestMigrationSkillCoversSchemaAPI(t *testing.T) {
 // TestMigrationSkillExamples renders the actual offline examples so guidance cannot drift from the schema API.
 func TestMigrationSkillExamples(t *testing.T) {
 	examples := regexp.MustCompile(`(?m)(?:^    [^\n]+\n(?:\n)?)+`).FindAllString(migrations, -1)
-	if len(examples) != 3 {
-		t.Fatalf("expected table, column and constraint examples, got %d", len(examples))
+	if len(examples) != 4 {
+		t.Fatalf("expected parent, child, column and constraint examples, got %d", len(examples))
+	}
+	for index, table := range []string{"teams", "members"} {
+		up, down, ok := strings.Cut(examples[index], "// Down")
+		if !ok || strings.Count(examples[index], "s.CreateTable(") != 1 ||
+			!strings.Contains(up, fmt.Sprintf("s.CreateTable(%q,\n        schema.ID(\"id\"),", table)) ||
+			strings.TrimSpace(down) != fmt.Sprintf("s.DropTable(%q)", table) {
+			t.Fatalf("expected a separate reversible migration for %s:\n%s", table, examples[index])
+		}
 	}
 	for _, layout := range []string{
-		`s.CreateTable("teams",
-        schema.ID("id"),
-        schema.String("name", 80),
-    )
-
-    s.CreateTable("members",
-        schema.ID("id"),
-        schema.ForeignID("team_id")`,
+		`schema.ForeignID("team_id").References("teams", "id")`,
 		`schema.Timestamp("created_at").CurrentTimestamp(),
     )
     s.UniqueIndex("members",`,
-		`s.DropTable("members")
-    s.DropTable("teams")`,
+		`s.Index("members", "members_created", "created_at")`,
 	} {
-		if !strings.Contains(examples[0], layout) {
-			t.Fatalf("missing related-table layout %q in:\n%s", layout, examples[0])
+		if !strings.Contains(examples[1], layout) {
+			t.Fatalf("missing child migration layout %q in:\n%s", layout, examples[1])
 		}
 	}
 	var program strings.Builder
 	program.WriteString("package main\nimport \"goforj.dev/schema\"\nfunc main(){\n")
-	for index, example := range examples {
+	for _, example := range examples {
 		up, down, ok := strings.Cut(example, "// Down")
 		if !ok {
 			t.Fatal("missing rollback example")
 		}
 		for _, driver := range []string{"sqlite", "postgres", "mysql", "mariadb"} {
-			if index == 2 && driver == "sqlite" {
+			if driver == "sqlite" && strings.Contains(up, "s.AddForeignKey(") {
 				continue
 			}
 			for _, direction := range []string{up, down} {
