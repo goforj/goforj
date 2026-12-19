@@ -163,7 +163,7 @@ func buildMultiAppRuntimeBinaries(t *testing.T, projectDir string, apps []multiA
 	}
 	buildCmd := exec.Command("go", args...)
 	buildCmd.Dir = projectDir
-	buildCmd.Env = testkit.IntegrationGoProcessEnv(t, nil)
+	buildCmd.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 	if out, err := buildCmd.CombinedOutput(); err != nil {
 		t.Fatalf("build runtime binaries: %v\n%s", err, out)
 	}

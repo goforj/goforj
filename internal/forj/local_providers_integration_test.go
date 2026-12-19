@@ -26,8 +26,7 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 		t.Fatal(err)
 	}
 	components := project.Components{CLI: true, DemoApp: true, Mail: true, Notification: true, Auth: true, OAuth: true, WebAPI: true, WebUI: true, Metrics: true, Observability: true, Grafana: true, Docker: true, DatabaseMySQL: true, Scheduler: true, Cache: true, Events: true, Storage: true, Jobs: true}
-	modCache, buildCache := testkit.GoCachePaths()
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, EnvOverrides: map[string]string{"GOMODCACHE": modCache, "GOCACHE": buildCache, "GOWORK": "off"}, Config: project.Config{
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, EnvOverrides: fixtureBuildEnv(), Config: project.Config{
 		ProjectName: "Local Providers", GoModuleName: "example.com/localproviders", Render: project.RenderConfig{Components: components},
 		Apps: map[string]project.AppConfig{"admin": {Components: components}},
 	}})
@@ -111,7 +110,7 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 		command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), "build", "--skip-wire")
 		command.Dir = root
-		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+		command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 		output, err := command.CombinedOutput()
 		cancel()
 		if err != nil {
@@ -126,7 +125,7 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 	}
 	command := exec.Command("go", "list", "-m", "-f", "{{if .Replace}}{{.Path}}{{end}}", "all")
 	command.Dir = root
-	command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("inspect published modules: %v\n%s", err, output)
@@ -230,7 +229,7 @@ func TestDriverSwitchRuntimeDSN(t *testing.T) {
 	command := exec.CommandContext(ctx, "go", "test", "-c", "-o", probeDir+string(os.PathSeparator),
 		"./internal/cmd", "./internal/resources/database")
 	command.Dir = root
-	command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 	output, err := command.CombinedOutput()
 	cancel()
 	if err != nil {

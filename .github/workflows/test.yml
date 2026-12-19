@@ -297,7 +297,7 @@ jobs:
       - name: build tools and discover framework tests
         id: plan
         env:
-          SHARDS: "10"
+          SHARDS: "12"
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/framework"
@@ -374,7 +374,13 @@ jobs:
         id: fixtures
         run: |
           plan="$RUNNER_TEMP/framework/shard-${{ matrix.shard }}"
-          fixtures=$(awk '$2 == "TestRenderedTelemetryContract" || $2 == "TestProjectRenameModuleRenderedIntegration" {print $2}' "$plan" | paste -sd -)
+          fixtures=$(awk '
+            $2 == "TestRenderedTelemetryContract" ||
+            $2 == "TestProjectRenameModuleRenderedIntegration" ||
+            $2 == "TestLocalProvidersRenderedComposition" ||
+            $2 == "TestSearchResourceFullComposition" ||
+            $2 == "TestRenderedFeatureResourceComposition" {print $2}
+          ' "$plan" | paste -sd - -)
           if [[ -n "$fixtures" ]]; then
             echo "names=$fixtures" >> "$GITHUB_OUTPUT"
             echo "FORJ_FIXTURE_BUILD_CACHE=$RUNNER_TEMP/fixture-build" >> "$GITHUB_ENV"

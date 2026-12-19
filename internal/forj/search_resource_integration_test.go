@@ -39,9 +39,9 @@ func TestSearchResourceFullComposition(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, ModuleReplaces: map[string]string{"goforj.dev": repository}})
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, EnvOverrides: fixtureBuildEnv(), ModuleReplaces: map[string]string{"goforj.dev": repository}})
 	forj := testkit.EnsureIntegrationForjBinary(t)
-	environment := testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	environment := testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 	// Compile the complete composition while running the shutdown regression in the same test binaries.
 	for _, arguments := range [][]string{
 		{"go", "test", "./...", "-run", "^TestSearchShutdownReturnsBackendFailure$", "-count=1"},
