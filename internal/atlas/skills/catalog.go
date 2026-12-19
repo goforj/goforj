@@ -187,7 +187,7 @@ Inspect existing source before running a maker. When help describes '--dry-run' 
 `
 
 // GoChainLayout applies to fluent Go APIs regardless of the installed components.
-const GoChainLayout = "Keep short method chains on one line when they express one operation. When a chain combines distinct operations, put each stage on its own line. Leave the dot at the end of the preceding line. Keep related arguments together. Apply this rule to queries, HTTP requests, validation rules and other builders."
+const GoChainLayout = "Keep short method chains on one line when they describe one operation and fit within 100 columns, including indentation. For example, keep `cmd.Name(...).Summary(...)` together when it fits. Above 100 columns, wrap between calls. Keep string literals intact. When a chain combines distinct operations, put each stage on its own line even below that limit. Leave the dot at the end of the preceding line. Keep related arguments together. Apply this rule to queries, HTTP requests, validation rules and other builders."
 
 // QueryLayout adds predicate formatting to the general rule for method chains.
 const QueryLayout = GoChainLayout + " In a `Filter` with multiple predicates, put each predicate on its own line with a trailing comma. A direct lookup such as `db.Query[Ticket]().ByID(ctx, id)` fits on one line."
@@ -207,6 +207,15 @@ const goPackageDesign = `
 Before writing or reviewing Go, read the relevant sections of Google Go Style under .goforj/go-style/ from the Project root. Start with guide.md, use decisions.md for specific questions such as indentation confusion, and consult best-practices.md for examples.
 
 ` + QueryLayout + `
+
+A command name and summary describe one command. This declaration fits on one line.
+
+    cmd.Name("lantern:resolve").Summary("Resolve tickets waiting longer than seven days")
+
+A longer summary takes the chain past 100 columns. Break after the dot.
+
+    cmd.Name("lantern:resolve").
+        Summary("Resolve tickets that have waited more than seven days for a customer response")
 
 Use the injected mail manager to select the default mailer. Keep the recipient's email and name together in one call.
 
@@ -255,8 +264,14 @@ Package-scoped implementation still registers through the selected app's composi
 When several returned values describe one application result, prefer a named result struct with meaningful fields over an expanding tuple. Preserve conventional and naturally small returns such as '(value, error)'; do not introduce a struct merely to satisfy a numeric rule.
 `
 
+// MigrationPlan puts dependency decisions before file generation in both Atlas workflows.
+const MigrationPlan = "Create one migration per new table by default. Before generating migrations, map foreign keys from child tables to their parents. " +
+	"Create parents before children in Up and drop children before parents in Down. A foreign key alone does not justify a shared migration. " +
+	"Group tables only when they must be applied and rolled back as a unit. Explain why in the migration type's doc comment."
+
 // MigrationLayout keeps schema examples consistent across local guidance and MCP plans.
-const MigrationLayout = "Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table and leave a blank line between tables."
+const MigrationLayout = "For separate migrations, check that the parent filename sorts before the child filename. Migrations created in the same second sort by name. " +
+	"Put each column on its own line in s.CreateTable. Write schema constructors directly so names, types and constraints stay visible. Avoid local shorthand like id(), dept() or stamp(). End each column with a comma and close the call on its own line. Keep indexes with their table. In a shared migration, leave a blank line between tables."
 
 // DatabaseSelection keeps local test setup separate from the App's database configuration.
 const DatabaseSelection = "Keep the App's configured database unless the user requests a change. Check .goforj.yml and the active App environment. Use the existing Docker Compose service for local development when available. If the service is unavailable, report which checks are blocked. Do not switch the App to SQLite to unblock tests. Run tests against an isolated database without changing DB_DRIVER, DB_SUPPORTED_DRIVERS or DB_DATABASE in .env, .env.example or .env.testing."
@@ -270,11 +285,13 @@ Use 'forj make:migration <name>' to create a timestamped Go file under 'migratio
 
 Read the Project's pinned API with 'go doc goforj.dev/schema.Editor' and 'go doc goforj.dev/schema.Column'. Implement Up and Down with schema.Editor. Use the DSL for every operation it can express, even when another step needs SQL.
 
-## Create related tables
+## Create related tables in separate migrations
 
-` + MigrationLayout + `
+` + MigrationPlan + " " + MigrationLayout + `
 
-Create the parent table first. A handle must be unique within a team, but different teams can use the same handle.
+Run 'forj make:migration create_teams' and 'forj make:migration create_members'. The members table references teams, so check the generated filenames. If the timestamps match, create_members sorts before create_teams. Give the new child migration a later timestamp in its filename before applying either migration. Never rename an applied migration. Confirm the order with 'forj migrate --dry-run'.
+
+### 2026_01_01_000001_create_teams.go
 
     // Up
     s.CreateTable("teams",
@@ -282,6 +299,14 @@ Create the parent table first. A handle must be unique within a team, but differ
         schema.String("name", 80),
     )
 
+    // Down
+    s.DropTable("teams")
+
+### 2026_01_01_000002_create_members.go
+
+Reference teams.id and keep both indexes with members. Each handle must be unique within its team.
+
+    // Up
     s.CreateTable("members",
         schema.ID("id"),
         schema.ForeignID("team_id").References("teams", "id").CascadeOnDelete(),
@@ -295,9 +320,10 @@ Create the parent table first. A handle must be unique within a team, but differ
 
     // Down
     s.DropTable("members")
-    s.DropTable("teams")
 
-Drop child tables before their parents. Dropping a table removes its indexes too. Use CascadeOnDelete only when deleting the parent should delete its children. ForeignID alone sets the column type. References enforces the relationship.
+If two tables reference each other, grouping them alone cannot resolve the cycle. On PostgreSQL, MySQL and MariaDB, add one foreign key after both tables exist and drop that constraint first in Down. On SQLite, declare both references when creating the tables and test both directions with foreign keys enabled.
+
+Dropping a table removes its indexes too. Use CascadeOnDelete only when deleting the parent should delete its children. ForeignID alone sets the column type. References enforces the relationship.
 
 ## Choose columns and defaults
 
@@ -671,6 +697,8 @@ Keep durable data in the database. Use cache for temporary or derived data. Use 
 With Cache v0.8.0 or later, use cache.NewMemory() for an isolated unit test. Keep the configured cache from the generated manager in the App.
 
 When a feature introduces a durable file category such as avatars, invoices, exports, or attachments, inspect existing resources and prefer a purpose-named storage resource when the category has distinct access, retention, or deployment policy. Inject its generated manager/accessor into the owning service; do not write directly to an incidental local directory.
+
+` + MigrationPlan + `
 
 For a new table, read goforj-migrations and run 'forj make:migration create_posts'. Use s.CreateTable and s.DropTable for the schema. ` + MigrationLayout + ` Reserve s.SQL for operations the DSL cannot express. Confirm the App and local connection, preview with 'forj migrate --dry-run' and apply with 'forj migrate'. Scope both commands when multiple Apps or connections exist.
 

@@ -19,6 +19,7 @@ func init() {
 		},
 		commands: []string{"{forj} make:migration <name>", "{forj} migrate --dry-run", "{build}", "go test ./..."},
 		steps: []PlanStep{
+			{Action: skills.MigrationPlan, Purpose: "choose migration boundaries and rollback order"},
 			{Action: "{forj} make:migration <name>", Purpose: "create the timestamped Go migration and register the selected App's stream"},
 			{Action: "Read goforj-migrations and implement both directions with schema.Editor. Pair s.AddColumn with s.DropColumn, s.CreateTable with s.DropTable, and s.Index or s.UniqueIndex with s.DropIndex.{migrationAdvice}", Purpose: "keep supported schema changes portable across database engines"},
 			{Action: "{forj} migrate --dry-run", Purpose: "preview changes after confirming the development connection and App scope"},

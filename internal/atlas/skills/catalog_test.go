@@ -148,7 +148,26 @@ func TestFeatureSkillsTeachTheSameWorkflow(t *testing.T) {
 		"goforj-add-http-route":    {"call a typed service method", "shared switch"},
 		"goforj-http-handlers":     {"call a typed service method", "shared switch"},
 		"goforj-go-package-design": {"Replace scaffold comments when behavior changes"},
-		"goforj-migrations":        {"Put each column on its own line", "s.CreateTable", "s.DropTable", "s.AddColumn", "s.DropColumn", "Reserve s.SQL", "forj migrate --dry-run"},
+		"goforj-migrations": {
+			"Create one migration per new table by default",
+			"Group tables only when they must be applied and rolled back as a unit",
+			"migration type's doc comment",
+			"Create parents before children in Up",
+			"drop children before parents in Down",
+			"grouping them alone cannot resolve the cycle",
+			"forj make:migration create_teams",
+			"forj make:migration create_members",
+			"create_members sorts before create_teams",
+			"later timestamp in its filename",
+			"Never rename an applied migration",
+			"Put each column on its own line",
+			"s.CreateTable",
+			"s.DropTable",
+			"s.AddColumn",
+			"s.DropColumn",
+			"Reserve s.SQL",
+			"forj migrate --dry-run",
+		},
 		"goforj-add-data-resource": {"each column on its own line", "s.CreateTable", "forj make:model posts --package posts", "db.Query[posts.Post]().All(ctx)", "inject_services_app.go"},
 		"goforj-app-registration":  {"NewService(db orm.DB)", "NewController(service *Service)", "NewAddCmd(service *Service)", "appSet"},
 		"goforj-add-app-command":   {"cmd.Arg(&c.Title)", "cmd.Flag(&c.DryRun)", "c.service.Add(ctx, c.Title)", "forj posts:add --help"},
@@ -226,6 +245,20 @@ func TestGoChainLayout(t *testing.T) {
         Send(ctx)`
 	if !strings.Contains(guide.Content, example) {
 		t.Fatal("mail example should separate operations and keep recipient arguments together")
+	}
+}
+
+// TestCommandChainLayout keeps the examples on opposite sides of the wrapping threshold.
+func TestCommandChainLayout(t *testing.T) {
+	guide, _ := ByName("goforj-go-package-design")
+	const short = `    cmd.Name("lantern:resolve").Summary("Resolve tickets waiting longer than seven days")`
+	const wrapped = `    cmd.Name("lantern:resolve").
+        Summary("Resolve tickets that have waited more than seven days for a customer response")`
+	if len(short) > 100 || !strings.Contains(guide.Content, short) {
+		t.Error("keep a command declaration within 100 columns inline")
+	}
+	if len(strings.Replace(wrapped, "\n        ", "", 1)) <= 100 || !strings.Contains(guide.Content, wrapped) {
+		t.Error("wrap longer command declarations between calls")
 	}
 }
 
