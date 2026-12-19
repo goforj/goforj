@@ -3,6 +3,7 @@ package forj
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -95,7 +96,7 @@ func (p *ProjectRenderer) validateAppTestkitDestinations(apps []project.App) err
 
 // validateTestkitRetirement checks only existing generated helpers, before the renderer publishes changes.
 func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string, removedTrees ...string) error {
-	dirs := make(map[string]string)
+	helpers := make(map[string]*ast.File)
 	for app := range retiring {
 		dir := "internal/testing/" + app
 		file := "app_generated.go"
@@ -110,10 +111,15 @@ func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string, 
 			return err
 		}
 		if isGeneratedAppTestkitSource(source) {
-			dirs[dir] = app
+			// The installed helper reflects the previous component selection and CLI version.
+			helper, err := parser.ParseFile(token.NewFileSet(), dir+"/"+file, source, 0)
+			if err != nil {
+				return fmt.Errorf("check generated App test helper: %w", err)
+			}
+			helpers[dir] = helper
 		}
 	}
-	if len(dirs) == 0 {
+	if len(helpers) == 0 {
 		return nil
 	}
 
@@ -137,44 +143,40 @@ func (p *ProjectRenderer) validateTestkitRetirement(retiring map[string]string, 
 			return nil
 		}
 		dir := filepath.ToSlash(filepath.Dir(path))
-		local := dirs[dir]
+		local := helpers[dir]
 		source, err := p.workspace.readFile(path)
 		if err != nil {
 			return err
 		}
-		generatedHTTP := (local != "" || dirs[dir+"/testdb"] != "") && name == "app_generated.go"
-		generatedHelper := local != "" && (name == "health_generated_test.go" || name == "database_generated.go")
+		generatedHTTP := (local != nil || helpers[dir+"/testdb"] != nil) && name == "app_generated.go"
+		generatedHelper := local != nil && (name == "health_generated_test.go" || name == "database_generated.go")
 		if (generatedHTTP || generatedHelper) && isGeneratedAppTestkitSource(source) {
 			return nil
 		}
 		mode := parser.ImportsOnly
-		if local != "" {
+		if local != nil {
 			mode = 0
 		}
-		file, err := parser.ParseFile(token.NewFileSet(), path, source, mode)
+		positions := token.NewFileSet()
+		file, err := parser.ParseFile(positions, path, source, mode)
 		if err != nil {
 			return fmt.Errorf("check App test dependencies: %w", err)
 		}
-		block := func(app string) error {
-			return fmt.Errorf("App %q (%s) would lose internal/testing/%s used by %s. Restore the previous App configuration or migrate that test dependency before rendering", strings.TrimSuffix(app, "/testdb"), retiring[app], app, path)
+		block := func(dir, symbol string, pos token.Pos) error {
+			app := strings.TrimPrefix(dir, "internal/testing/")
+			return fmt.Errorf("App %q (%s) would lose %s%s used by %s:%d. Restore the previous App configuration or migrate that test dependency before rendering",
+				strings.TrimSuffix(app, "/testdb"), retiring[app], dir, symbol, path, positions.PositionFor(pos, false).Line)
 		}
 		for _, spec := range file.Imports {
 			target, _ := strconv.Unquote(spec.Path.Value)
-			if rel, ok := strings.CutPrefix(target, prefix); ok && dirs[rel] != "" {
-				return block(dirs[rel])
+			if rel, ok := strings.CutPrefix(target, prefix); ok && helpers[rel] != nil {
+				return block(rel, "", spec.Path.Pos())
 			}
 		}
-		if local == "" {
-			return nil
-		}
-		pkg, symbol := project.AppPackageName(local), "App"
-		if strings.HasSuffix(local, "/testdb") {
-			pkg, symbol = "testdb", "Connections"
-		}
-		if file.Name.Name == pkg {
+		if local != nil && file.Name.Name == local.Name.Name {
 			for _, id := range file.Unresolved {
-				if id.Name == "New" || id.Name == symbol {
-					return block(local)
+				if local.Scope.Lookup(id.Name) != nil {
+					return block(dir, "."+id.Name, id.Pos())
 				}
 			}
 		}
