@@ -39,13 +39,13 @@ require (
 	go.opentelemetry.io/otel/sdk/log v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.0
-	goforj.dev/cache v0.10.1
-	goforj.dev/cache/cachecore v0.10.1
+	goforj.dev/cache v0.10.2
+	goforj.dev/cache/cachecore v0.10.2
 	goforj.dev/command v0.4.0
 	goforj.dev/console v0.7.0
 	goforj.dev/crypt/v2 v2.0.0
 	goforj.dev/env/v3 v3.0.0
-	goforj.dev/httpclient v0.5.0
+	goforj.dev/httpclient v0.6.0
 	goforj.dev/queue v0.8.1
 	goforj.dev/scheduler/v2 v2.6.0
 	goforj.dev/sqlite v1.0.0
