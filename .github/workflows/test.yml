@@ -380,6 +380,7 @@ jobs:
         run: |
           plan="$RUNNER_TEMP/framework/shard-${{ matrix.shard }}"
           fixtures=$(awk '
+            $2 == "TestMakeAppBuildsNamedAppAfterFullRender" ||
             $2 == "TestGeneratedAuthRenderedIntegration" ||
             $2 == "TestRenderedTelemetryContract" ||
             $2 == "TestProjectRenameModuleRenderedIntegration" ||
@@ -399,9 +400,12 @@ jobs:
           path: ${{ runner.temp }}/fixture-build
           key: fixture-${{ steps.fixtures.outputs.names }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
 
-      # Avoid four concurrent compilers rebuilding the same dependencies on a miss.
-      - name: warm shared auth dependencies
-        if: contains(steps.fixtures.outputs.names, 'TestGeneratedAuthRenderedIntegration') && steps.fixture-cache.outputs.cache-hit != 'true'
+      # Warm full App dependencies before the timed upgrade or parallel auth cases.
+      - name: warm full App dependencies
+        if: |
+          steps.fixture-cache.outputs.cache-hit != 'true' &&
+          (contains(steps.fixtures.outputs.names, 'TestGeneratedAuthRenderedIntegration') ||
+           contains(steps.fixtures.outputs.names, 'TestMakeAppBuildsNamedAppAfterFullRender'))
         env:
           GOCACHE: ${{ runner.temp }}/fixture-build
         run: go -C tools/renderwarm test -trimpath -count=1 ./calibration
