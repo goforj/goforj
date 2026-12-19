@@ -12,6 +12,9 @@ import (
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 	"{{.GoModuleName}}/internal/http"
 	"{{.GoModuleName}}/internal/inspects"
+{{- if .Components.Jobs }}
+	"{{.GoModuleName}}/internal/jobs"
+{{- end }}
 	"{{.GoModuleName}}/internal/runtime"
 {{- if .ProjectComponents.Metrics }}
 	"{{.GoModuleName}}/internal/metrics"
@@ -25,6 +28,7 @@ var testHTTPSet = wire.NewSet(serviceSet, appHttpControllerSet,
 {{- end }}
 {{- if .Components.Jobs }}
 	appJobSet,
+	provideTestJobResources,
 	provideTestDispatcher,
 {{- end }}
 	{{.AppPackageName}}.ProvideRoutes,
@@ -58,6 +62,12 @@ func AssembleTestHTTPWithClock(config http.InProcessConfig, inspectManager *insp
 {{- if .Components.Jobs }}
 	app, cleanup, err := assembleTestHTTPWithJobs(config, inspectManager, resources, checks, clock)
 	return app.Server, cleanup, err
+}
+
+// provideTestJobResources shares the App's isolated managers across both ingress types.
+// Both structs come from the same ingress resource template.
+func provideTestJobResources(resources http.Resources) jobs.Resources {
+	return jobs.Resources(resources)
 }
 
 // testHTTPApp requires the same handler bindings as production without starting a worker.
