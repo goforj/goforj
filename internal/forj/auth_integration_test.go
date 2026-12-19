@@ -275,7 +275,7 @@ func renderAuthIntegrationApp(t *testing.T, tc authRenderedIntegrationCase) stri
 	t.Helper()
 
 	projectDir := t.TempDir()
-	renderEnv := map[string]string{}
+	renderEnv := fixtureBuildEnv()
 	if driver := tc.components.DatabaseDriver(); driver != "" {
 		renderEnv["DB_DRIVER"] = driver
 		renderEnv["DB_SUPPORTED_DRIVERS"] = driver
@@ -313,10 +313,9 @@ func runRenderedAuthPackageTests(t *testing.T, projectDir, driver string, envOve
 	t.Helper()
 	args := []string{"go", "test", "./internal/auth", "-tags=integration," + driver, "-count=1", "-run", "^Test(AuthInputErrors|LoginRules|AuthAdapterInput)$"}
 	label := "go test ./internal/auth (request validation)"
-	testEnv := map[string]string{
-		"DB_DRIVER":            driver,
-		"DB_SUPPORTED_DRIVERS": driver,
-	}
+	testEnv := fixtureBuildEnv()
+	testEnv["DB_DRIVER"] = driver
+	testEnv["DB_SUPPORTED_DRIVERS"] = driver
 	for key, value := range envOverrides {
 		testEnv[key] = value
 	}
@@ -333,7 +332,7 @@ func runRenderedAuthPackageTests(t *testing.T, projectDir, driver string, envOve
 func startRenderedAuthApp(t *testing.T, projectDir string) (*procHandle, string) {
 	t.Helper()
 
-	buildRenderedDefaultAppTo(t, projectDir, filepath.Join(projectDir, "bin", "app"), nil, "go build")
+	buildRenderedDefaultAppTo(t, projectDir, filepath.Join(projectDir, "bin", "app"), fixtureBuildEnv(), "go build")
 	runRenderedAuthCommand(
 		t,
 		projectDir,

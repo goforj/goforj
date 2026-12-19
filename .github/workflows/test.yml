@@ -369,12 +369,13 @@ jobs:
           echo "$bundle" >> "$GITHUB_PATH"
 
       # Follow the test plan when duration weights move a fixture to another shard.
-      - name: identify full DemoApp fixtures
+      - name: identify expensive App fixtures
         if: matrix.shard
         id: fixtures
         run: |
           plan="$RUNNER_TEMP/framework/shard-${{ matrix.shard }}"
           fixtures=$(awk '
+            $2 == "TestGeneratedAuthRenderedIntegration" ||
             $2 == "TestRenderedTelemetryContract" ||
             $2 == "TestProjectRenameModuleRenderedIntegration" ||
             $2 == "TestLocalProvidersRenderedComposition" ||
@@ -385,12 +386,20 @@ jobs:
             echo "names=$fixtures" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: cache full DemoApp builds
+      - name: cache generated App builds
+        id: fixture-cache
         if: steps.fixtures.outputs.names != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/fixture-build
           key: fixture-${{ steps.fixtures.outputs.names }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+
+      # Avoid four concurrent compilers rebuilding the same dependencies on a miss.
+      - name: warm shared auth dependencies
+        if: contains(steps.fixtures.outputs.names, 'TestGeneratedAuthRenderedIntegration') && steps.fixture-cache.outputs.cache-hit != 'true'
+        env:
+          GOCACHE: ${{ runner.temp }}/fixture-build
+        run: go -C tools/renderwarm test -trimpath -count=1 ./calibration
 
       - name: run framework shard
         if: matrix.shard
@@ -483,8 +492,6 @@ jobs:
     name: backup and restore integration
     runs-on: ubuntu-latest
     env:
-      GOCACHE: /tmp/gocache
-      GOMODCACHE: /tmp/gomodcache
       GOFORJ_BACKUP_INTEGRATION: "1"
 
     steps:
@@ -492,14 +499,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: set up go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            integration/go.sum
-            internal/coredeps/modules.go
+          cache: false
+
+      - *restore-render-cache
 
       - name: verify docker runtime
         run: docker info
@@ -518,9 +524,7 @@ jobs:
         run: GOWORK=off go mod download
 
       - name: validate generated app resource contract
-        run: |
-          GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache \
-            go run ./cmd/forj --dev test:render --silent
+        run: go run ./cmd/forj --dev test:render --silent
 
       - name: run portable matrix and native sqlite/mysql recovery
         working-directory: integration
