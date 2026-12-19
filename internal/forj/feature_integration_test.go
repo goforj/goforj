@@ -135,7 +135,8 @@ func TestRemovedAppFeatureOwnership(t *testing.T) {
 			}
 		}
 		for _, app := range []string{"app", "billing"} {
-			args := []string{"build"}
+			// Feature values change generated accessors, but the wiring from render is unchanged.
+			args := []string{"build", "--skip-wire"}
 			if app != "app" {
 				args = append([]string{app}, args...)
 			}

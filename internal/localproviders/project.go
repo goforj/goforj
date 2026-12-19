@@ -2,6 +2,7 @@ package localproviders
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -37,11 +38,12 @@ func (s *Session) ResourcesFor(values map[string]string) []Resource {
 func resources(root string, config *project.Config, values map[string]string) []Resource {
 	byKey := map[string]Resource{}
 	components := project.ProjectComponents(config)
-	names := resourceNamesForScope(root, config, values, "")
+	global := generate.ResourceNames(root, values)
+	names := resourceNamesForScope(global, config, values, "")
 	appNames := map[string]map[project.ResourceKey][]string{}
 	for app := range config.Apps {
 		if app != project.DefaultAppName {
-			appNames[app] = resourceNamesForScope(root, config, values, app)
+			appNames[app] = resourceNamesForScope(global, config, values, app)
 		}
 	}
 
@@ -102,8 +104,8 @@ func resources(root string, config *project.Config, values map[string]string) []
 	return out
 }
 
-// resourceNamesForScope keeps legacy manager names global while limiting Feature names to inherited App declarations.
-func resourceNamesForScope(root string, config *project.Config, values map[string]string, app string) map[project.ResourceKey][]string {
+// resourceNamesForScope keeps legacy manager names global while scoping Feature, Search and Notification names to each App.
+func resourceNamesForScope(global map[project.ResourceKey][]string, config *project.Config, values map[string]string, app string) map[project.ResourceKey][]string {
 	scoped := map[string]string{}
 	for key, value := range values {
 		if resourceKey(config, key) == key {
@@ -119,17 +121,18 @@ func resourceNamesForScope(root string, config *project.Config, values map[strin
 			}
 		}
 	}
-	names := generate.ResourceNames(root, values)
-	names[project.ResourceFeature] = generate.ResourceNamesInScope(scoped)[project.ResourceFeature]
-	names[project.ResourceSearch] = generate.ResourceNamesInScope(scoped)[project.ResourceSearch]
-	names[project.ResourceNotification] = generate.ResourceNamesInScope(scoped)[project.ResourceNotification]
+	names := maps.Clone(global)
+	local := generate.ResourceNamesInScope(scoped)
+	for _, key := range []project.ResourceKey{project.ResourceFeature, project.ResourceSearch, project.ResourceNotification} {
+		names[key] = local[key]
+	}
 	for _, definition := range project.ResourceCatalog() {
 		for _, named := range definition.NamedResources {
 			if named.RequiredComponent != "" && !project.ProjectComponents(config).Enabled(named.RequiredComponent) {
 				continue
 			}
 			if !slices.Contains(names[definition.Key], named.Name) {
-				names[definition.Key] = append(names[definition.Key], named.Name)
+				names[definition.Key] = append(slices.Clip(names[definition.Key]), named.Name)
 			}
 		}
 	}

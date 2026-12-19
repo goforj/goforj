@@ -64,3 +64,19 @@ func TestResourceNamesInScopePreservesProjectedNames(t *testing.T) {
 		t.Fatalf("project-wide ownership changed: %#v", names)
 	}
 }
+
+// TestResourceNamesReloadsAppOwnership keeps a single discovery pass from affecting later project edits.
+func TestResourceNamesReloadsAppOwnership(t *testing.T) {
+	root := t.TempDir()
+	values := map[string]string{"ADMIN_FEATURE_CHECKOUT_DRIVER": "memory"}
+	for _, components := range []string{"cli, feature", "cli", "cli, feature"} {
+		config := "apps:\n  admin:\n    components: [" + components + "]\n"
+		if err := os.WriteFile(filepath.Join(root, ".goforj.yml"), []byte(config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		names := ResourceNames(root, values)[project.ResourceFeature]
+		if slices.Contains(names, "checkout") != (components != "cli") {
+			t.Fatalf("admin components %q produced feature names %v", components, names)
+		}
+	}
+}

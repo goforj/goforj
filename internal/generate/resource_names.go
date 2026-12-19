@@ -9,7 +9,16 @@ import (
 // ResourceNames exposes the generator's named-resource discovery to configuration tooling.
 func ResourceNames(root string, values map[string]string) map[project.ResourceKey][]string {
 	environment := generationEnvironment{values: values}
-	input := generationInput{projectDir: root, environment: environment, appPrefixes: newGenerationEnvironmentFilter(root, environment).sortedAppPrefixes()}
+	input := generationInput{projectDir: root, environment: environment}
+	// Share one snapshot across managers. A missing or invalid config still
+	// follows each generator's existing fallback for direct invocation.
+	if strings.TrimSpace(root) != "" {
+		if config, err := input.projectConfig(); err == nil {
+			input.config = config
+			input.appNames = generationKnownAppNames(root, config)
+		}
+	}
+	input.appPrefixes = sortStrings(generationAppEnvPrefixSetWithConfigured(environment, generationEnvironmentResources(), input.configuredAppEnvPrefixes()))
 	return resourceNames(input)
 }
 

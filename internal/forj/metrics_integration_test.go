@@ -10,7 +10,9 @@ import (
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -153,27 +155,68 @@ func runRenderedMaintenanceCommand(t *testing.T, projectDir, binPath string, env
 	}
 }
 
-func TestRenderedDemoAppStartupSourceMetrics(t *testing.T) {
+// TestRenderedDemoAppRuntime shares generated code while each runtime case owns its files and processes.
+func TestRenderedDemoAppRuntime(t *testing.T) {
 	projectDir := t.TempDir()
 	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
 		Config: project.Config{
-			ProjectName:  "Startup Metrics App",
-			GoModuleName: "example.com/startupmetricsapp",
+			ProjectName:  "Demo Metrics App",
+			GoModuleName: "example.com/demometricsapp",
 			UpdatedAt:    "2026-05-06 00:00:00 UTC",
 			Render: project.RenderConfig{
 				Components: project.Components{
+					CLI:            true,
 					WebAPI:         true,
 					Metrics:        true,
 					DemoApp:        true,
 					Jobs:           true,
+					Scheduler:      true,
 					DatabaseSQLite: true,
 				},
 			},
 		},
+		EnvOverrides: map[string]string{"QUEUE_SUPPORTED_DRIVERS": "redis,sync,workerpool"},
 	})
 	selectRenderedDemoSQLite(t, projectDir)
+	if err := testkit.ReplaceOrAppendEnvValues(
+		[]string{filepath.Join(projectDir, ".env"), filepath.Join(projectDir, ".env.host")},
+		map[string]string{"QUEUE_SUPPORTED_DRIVERS": "redis,sync,workerpool"},
+	); err != nil {
+		t.Fatalf("set queue supported drivers: %v", err)
+	}
+	generateRenderedProject(t, projectDir, nil)
+	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered demo metrics app")
 
-	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered demo app")
+	for _, test := range []struct {
+		name string
+		run  func(*testing.T, string, string)
+	}{
+		{"startup", assertRenderedDemoAppStartupSourceMetrics},
+		{"monitoring", assertRenderedDemoAppMonitoringMetrics},
+		{"jobs", assertRenderedJobsSourceMetrics},
+		{"scheduler", assertRenderedSchedulerSourceMetrics},
+		{"queue", assertDemoQueueDrivers},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Only configuration is shared. Relative database and storage paths stay inside each case's directory.
+			runtimeDir := t.TempDir()
+			for _, name := range []string{".env", ".env.host", ".env.local"} {
+				data, err := os.ReadFile(filepath.Join(projectDir, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(runtimeDir, name), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			test.run(t, runtimeDir, binPath)
+		})
+	}
+}
+
+// assertRenderedDemoAppStartupSourceMetrics verifies startup cache attribution in a fresh process.
+func assertRenderedDemoAppStartupSourceMetrics(t *testing.T, projectDir, binPath string) {
+	t.Helper()
 
 	httpAddr := findFreeAddr(t)
 	_, httpPort, err := net.SplitHostPort(httpAddr)
@@ -226,27 +269,9 @@ func TestRenderedDemoAppStartupSourceMetrics(t *testing.T) {
 	}
 }
 
-func TestRenderedDemoAppMonitoringMetrics(t *testing.T) {
-	projectDir := t.TempDir()
-	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
-		Config: project.Config{
-			ProjectName:  "Monitoring Metrics App",
-			GoModuleName: "example.com/monitoringmetricsapp",
-			UpdatedAt:    "2026-05-12 00:00:00 UTC",
-			Render: project.RenderConfig{
-				Components: project.Components{
-					CLI:            true,
-					WebAPI:         true,
-					Metrics:        true,
-					DemoApp:        true,
-					DatabaseSQLite: true,
-				},
-			},
-		},
-	})
-	selectRenderedDemoSQLite(t, projectDir)
-
-	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered monitoring metrics app")
+// assertRenderedDemoAppMonitoringMetrics verifies authenticated monitoring metrics in a fresh database.
+func assertRenderedDemoAppMonitoringMetrics(t *testing.T, projectDir, binPath string) {
+	t.Helper()
 
 	runCommandSuccess(t, projectDir, binPath, nil, "migrate")
 
@@ -352,7 +377,9 @@ func loginRenderedMonitoringClient(t *testing.T, client *http.Client, baseURL st
 	}
 }
 
-func TestRenderedJobsSourceMetrics(t *testing.T) {
+// assertRenderedJobsSourceMetrics verifies worker attribution while HTTP maintenance is enabled.
+func assertRenderedJobsSourceMetrics(t *testing.T, projectDir, binPath string) {
+	t.Helper()
 	redisHost, redisPort := testkit.EnsureIntegrationRedis(t, services.StartRedisTestcontainer)
 	queueEnv := map[string]string{
 		"QUEUE_DRIVER": "redis",
@@ -361,32 +388,6 @@ func TestRenderedJobsSourceMetrics(t *testing.T) {
 		"REDIS_HOST":   redisHost,
 		"REDIS_PORT":   redisPort,
 	}
-
-	projectDir := t.TempDir()
-	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
-		Config: project.Config{
-			ProjectName:  "Jobs Metrics App",
-			GoModuleName: "example.com/jobsmetricsapp",
-			UpdatedAt:    "2026-05-06 00:00:00 UTC",
-			Render: project.RenderConfig{
-				Components: project.Components{
-					CLI:            true,
-					WebAPI:         true,
-					Metrics:        true,
-					Jobs:           true,
-					DemoApp:        true,
-					DatabaseSQLite: true,
-				},
-			},
-		},
-		EnvOverrides: queueEnv,
-	})
-	selectRenderedDemoSQLite(t, projectDir)
-	for key, value := range queueEnv {
-		setRenderedEnvValue(t, projectDir, key, value)
-	}
-
-	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered jobs app")
 
 	runCommandSuccess(t, projectDir, binPath, queueEnv, "migrate")
 	runCommandSuccess(t, projectDir, binPath, queueEnv, "monitor:reset", "--confirm")
@@ -436,7 +437,9 @@ func TestRenderedJobsSourceMetrics(t *testing.T) {
 	}
 }
 
-func TestRenderedSchedulerSourceMetrics(t *testing.T) {
+// assertRenderedSchedulerSourceMetrics verifies scheduler attribution while HTTP maintenance is enabled.
+func assertRenderedSchedulerSourceMetrics(t *testing.T, projectDir, binPath string) {
+	t.Helper()
 	redisHost, redisPort := testkit.EnsureIntegrationRedis(t, services.StartRedisTestcontainer)
 	validQueueEnv := map[string]string{
 		"QUEUE_DRIVER": "redis",
@@ -452,30 +455,6 @@ func TestRenderedSchedulerSourceMetrics(t *testing.T) {
 		"REDIS_HOST":   "127.0.0.1",
 		"REDIS_PORT":   "1",
 	}
-
-	projectDir := t.TempDir()
-	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
-		Config: project.Config{
-			ProjectName:  "Scheduler Metrics App",
-			GoModuleName: "example.com/schedulermetricsapp",
-			UpdatedAt:    "2026-05-06 00:00:00 UTC",
-			Render: project.RenderConfig{
-				Components: project.Components{
-					CLI:            true,
-					WebAPI:         true,
-					Jobs:           true,
-					Scheduler:      true,
-					Metrics:        true,
-					DemoApp:        true,
-					DatabaseSQLite: true,
-				},
-			},
-		},
-		EnvOverrides: validQueueEnv,
-	})
-	selectRenderedDemoSQLite(t, projectDir)
-
-	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered scheduler app")
 
 	runCommandSuccess(t, projectDir, binPath, validQueueEnv, "migrate")
 	runCommandSuccess(t, projectDir, binPath, validQueueEnv, "monitor:seed")

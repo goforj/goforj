@@ -33,10 +33,23 @@ jobs:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: set up go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
+          cache: false
+      - &restore-render-cache
+        name: restore generated App dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go', 'scripts/generate-renderwarm.sh', 'templates/**/*.go.tmpl', 'templates/embed.go', 'tools/renderwarm/go.mod', 'tools/renderwarm/go.sum', 'tools/renderwarm/main.go') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
+            go-${{ runner.os }}-${{ env.GO_VERSION }}-
+
       - name: set up node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -73,7 +86,8 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
 
       - name: compile root packages and tests
         run: go test -run '^$' ./...
@@ -150,7 +164,6 @@ jobs:
         run: go test ./internal/forj -run '^$' -bench '^BenchmarkDevWatcherBuildGate' -benchmem -count=3
 
   renders:
-    needs: renders-cache
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -176,16 +189,7 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      - name: restore go cache (renders)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go', 'scripts/generate-renderwarm.sh', 'templates/**/*.go.tmpl', 'templates/embed.go', 'tools/renderwarm/go.mod', 'tools/renderwarm/go.sum', 'tools/renderwarm/main.go') }}
-          restore-keys: |
-            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
-            go-${{ runner.os }}-${{ env.GO_VERSION }}-
+      - *restore-render-cache
 
       - name: install wire
         run: go install "$WIRE_INSTALL_TARGET"
@@ -240,46 +244,52 @@ jobs:
   integration-shards:
     name: integration (${{ matrix.name }})
     runs-on: ubuntu-latest
-    # Cold framework shards compile several independent generated apps, including race builds.
-    timeout-minutes: ${{ startsWith(matrix.name, 'framework ') && 25 || 15 }}
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      max-parallel: 5
       matrix:
         include:
-          - name: framework 1/6
-            args: framework --shard=1/6
-          - name: framework 2/6
-            args: framework --shard=2/6
-          - name: framework 3/6
-            args: framework --shard=3/6
-          - name: framework 4/6
-            args: framework --shard=4/6
-          - name: framework 5/6
-            args: framework --shard=5/6
-          - name: framework 6/6
-            args: framework --shard=6/6
-          - name: multi-app
-            args: framework --framework-profile=multiapp
+          - name: framework 1/8
+            args: framework --shard=1/8
+          - name: framework 2/8
+            args: framework --shard=2/8
+          - name: framework 3/8
+            args: framework --shard=3/8
+          - name: framework 4/8
+            args: framework --shard=4/8
+          - name: framework 5/8
+            args: framework --shard=5/8
+          - name: framework 6/8
+            args: framework --shard=6/8
+          - name: framework 7/8
+            args: framework --shard=7/8
+          - name: framework 8/8
+            args: framework --shard=8/8
           - name: rendered mysql
             args: rendered --variant=mysql
           - name: rendered postgres
             args: rendered --variant=postgres
+          - name: multi-app
+            args: framework --framework-profile=multiapp
     env:
       CLICOLOR_FORCE: "1"
 
     steps:
+      - name: start integration timer
+        run: echo "INTEGRATION_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: set up go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            internal/coredeps/modules.go
+          cache: false
+
+      # Reuse the last render build without waiting for the seed job on a miss.
+      - *restore-render-cache
 
       - name: verify docker runtime
         run: |
@@ -316,6 +326,15 @@ jobs:
         env:
           FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/forj
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration ${{ matrix.args }} -v'
+
+      - name: report integration duration
+        if: always() && env.INTEGRATION_STARTED != ''
+        run: |
+          elapsed=$(( $(date +%s) - INTEGRATION_STARTED ))
+          echo "${{ matrix.name }} took ${elapsed}s on the runner (target 600s)." >> "$GITHUB_STEP_SUMMARY"
+          if (( elapsed > 600 )); then
+            echo "::warning::${{ matrix.name }} exceeded the ten-minute integration budget (${elapsed}s)."
+          fi
 
   integration:
     name: integration

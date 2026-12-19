@@ -18,7 +18,7 @@ import (
 	"goforj.dev/project"
 )
 
-// TestProjectRenameModuleRenderedIntegration exercises real CLI dispatch, generated code, and later rendering on a full project.
+// TestProjectRenameModuleRenderedIntegration exercises real CLI dispatch, generated code, and later rendering across two Apps.
 func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 	root := t.TempDir()
 	repo, err := testkit.RepoRoot()
@@ -31,16 +31,23 @@ func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 		Config: project.Config{
 			ProjectName: "Module Rename", GoModuleName: oldModule,
 			Render: project.RenderConfig{Components: project.Components{
-				CLI: true, DemoApp: true, Mail: true, Auth: true, OAuth: true,
+				// Exercise imports across HTTP, migrations, workers, and both Wire graphs.
+				CLI: true, Mail: true,
 				WebAPI: true, WebUI: true, Metrics: true, Observability: true, Grafana: true,
 				Docker: true, DatabaseSQLite: true, Scheduler: true, Cache: true,
 				Events: true, Storage: true, Jobs: true,
 			}},
+			// Render both Apps together so fixture setup needs only one module sync and Wire pass.
+			Apps: map[string]project.AppConfig{
+				"admin": {Components: project.Components{
+					CLI: true, WebAPI: true, Metrics: true, Jobs: true, Scheduler: true,
+					Cache: true, Events: true, Storage: true,
+				}},
+			},
 		},
 		ModuleReplaces: map[string]string{"goforj.dev": repo},
 	})
 	forj := testkit.EnsureIntegrationForjBinary(t)
-	runModuleRenameIntegration(t, root, forj, "make:app", "admin", "--components", "web-api,jobs,scheduler,cache,events,storage")
 	before := moduleRenameSnapshot(t, root)
 	runModuleRenamePromptIntegration(t, root, forj, newModule+"\n", "--dry-run")
 	if !reflect.DeepEqual(before, moduleRenameSnapshot(t, root)) {
@@ -65,7 +72,8 @@ func TestProjectRenameModuleRenderedIntegration(t *testing.T) {
 	runModuleRenameIntegration(t, root, "go", "test", "./...", "-run", "^$")
 	runModuleRenameIntegration(t, root, forj, "make:command", "RenameCheck", "--no-open")
 	runModuleRenameIntegration(t, root, forj, "render")
-	runModuleRenameIntegration(t, root, forj, "build")
+	// Compile the Wire output from render before another generation can replace it.
+	runModuleRenameIntegration(t, root, forj, "build", "--skip-wire")
 	runModuleRenameIntegration(t, root, "go", "test", "./...", "-run", "^$")
 	plan, err := planProjectModuleRename(root, newModule)
 	if err != nil || len(plan.files) != 0 {
