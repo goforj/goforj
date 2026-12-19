@@ -33,7 +33,7 @@ func TestCatalog(t *testing.T) {
 				"display_name": "Test Owner", "email": "owner@example.com", "password": "Strong!45678Password",
 			}).RequireStatus(http.StatusOK)
 			a.Outbox().RequireCount(1).RequireSentTo("owner@example.com")
-			checkInvoiceDispatch(t, a)
+			checkInvoiceDispatch(t, a, clock.Now())
 			if err := a.Resources.Events.Default().Publish(ctx, InvoiceCreated{}); err != nil {
 				t.Fatal(err)
 			}
@@ -82,9 +82,13 @@ func TestActingAs(t *testing.T) {
 }
 
 // checkInvoiceDispatch ties the authenticated HTTP request to the persisted owner and queued payload.
-func checkInvoiceDispatch(t *testing.T, a *app.App) {
+func checkInvoiceDispatch(t *testing.T, a *app.App, now time.Time) {
 	t.Helper()
 	owner := a.Users.Create()
+	if !owner.CreatedAt.Equal(now) || !owner.UpdatedAt.Equal(now) ||
+		owner.EmailVerifiedAt == nil || !owner.EmailVerifiedAt.Equal(now) {
+		t.Fatal("test account timestamps must use the current App clock")
+	}
 	other := a.Users.Create()
 	path := "/api/v1/enqueue?owner=" + owner.Username
 	a.PostJSON(path, nil).RequireStatus(http.StatusUnauthorized)
@@ -111,6 +115,9 @@ func checkInvoiceDispatch(t *testing.T, a *app.App) {
 	user, err := a.DB.Query[auth.User]().ByID(t.Context(), id)
 	if err != nil || user.Username != owner.Username {
 		t.Fatalf("missing invoice owner in App database: %v", err)
+	}
+	if !user.CreatedAt.Equal(now) || user.EmailVerifiedAt == nil || !user.EmailVerifiedAt.Equal(now) {
+		t.Fatal("persisted account timestamps differ from the App clock")
 	}
 	a.Outbox().RequireCount(1)
 	a.Notifier().RequireCount(1).RequireRecorded(notification.Message{Body: "Created"})

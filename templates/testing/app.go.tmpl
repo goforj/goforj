@@ -164,7 +164,7 @@ func NewWithClock(t testing.TB, clock runtime.Clock) *App {
 		t.Fatalf("build HTTP handler for test App %q: %v", appName, err)
 	}
 {{- if $login }}
-	a.Users = Users{app: a}
+	a.Users = Users{app: a, clock: clock}
 	a.newClient = func() *testhttp.Client { return testhttp.New(t, handler) }
 	a.Client = a.newClient()
 {{- else }}
@@ -178,6 +178,7 @@ func NewWithClock(t testing.TB, clock runtime.Clock) *App {
 // Users creates independent accounts in the current test App.
 type Users struct {
 	app *App
+	clock runtime.Clock
 }
 
 // User combines a persisted account with its own signed-in HTTP client.
@@ -186,7 +187,8 @@ type User struct {
 	*testhttp.Client
 }
 
-// Create inserts an active test account and signs it in through the normal login route.
+// Create timestamps an active, verified account with the App clock and signs it
+// in through the normal login route. Session expiration still uses system time.
 func (u Users) Create() User {
 	a := u.app
 	a.t.Helper()
@@ -196,7 +198,7 @@ func (u Users) Create() User {
 	if err != nil {
 		a.t.Fatal("hash test user password")
 	}
-	now := time.Now().UTC()
+	now := u.clock.Now().UTC()
 	row := auth.User{
 		Username: name,
 		Email: name + "@example.com",

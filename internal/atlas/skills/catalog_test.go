@@ -62,6 +62,7 @@ func TestSkillEffectivenessPhrases(t *testing.T) {
 		"a.Notifier().RequireRecorded(message)",
 		"a.Disk().RequireContent(path, want)",
 		"app.NewWithClock(t, clock)",
+		"session expiration, system timers and request deadlines",
 		"testclock.New(start)",
 		"render test projects in '/tmp'",
 		"workflow-plan",
