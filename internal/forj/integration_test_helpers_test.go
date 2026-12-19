@@ -184,13 +184,14 @@ func buildRenderedDefaultApp(t *testing.T, projectDir string, env map[string]str
 	return binPath
 }
 
-// buildRenderedDefaultAppTo keeps the build rendered default app to representation consistent.
+// buildRenderedDefaultAppTo omits debugger data from disposable runtime binaries.
+// Go stack traces still include function names and source locations.
 func buildRenderedDefaultAppTo(t *testing.T, projectDir string, binPath string, env map[string]string, label string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
 		t.Fatalf("mkdir bin dir: %v", err)
 	}
-	cmd := exec.Command("go", "build", "-o", binPath, "./cmd/app")
+	cmd := exec.Command("go", "build", "-ldflags=-w", "-o", binPath, "./cmd/app")
 	cmd.Dir = projectDir
 	cmd.Env = testkit.IntegrationGoProcessEnv(t, env)
 	var out bytes.Buffer

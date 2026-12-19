@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'internal/atlas/**'
+      - 'tools/renderwarm/**'
       - 'internal/scenarios/**'
       - 'templates/**'
       - 'internal/generate/**'
@@ -59,10 +60,8 @@ jobs:
         run: |
           seed="$(mktemp -d "$RUNNER_TEMP/calibration-build.XXXXXX")"
           # Trim paths so compiled dependencies work in each private module cache.
-          GOCACHE="$seed" go -C tools/renderwarm build -trimpath \
-            net/http/httptest testing os/exec go/parser go/types \
-            goforj.dev/command goforj.dev/env/v3 goforj.dev/orm goforj.dev/sqlite \
-            goforj.dev/validation goforj.dev/web/adapter/echoweb goforj.dev/otlp
+          # Match the compiler and vet settings used by each verifier's go test.
+          GOCACHE="$seed" go -C tools/renderwarm test -trimpath -count=1 ./calibration
           echo "CALIBRATION_BUILD_CACHE=$seed" >> "$GITHUB_ENV"
       - name: check phase isolation
         if: matrix.group == 'migrations'

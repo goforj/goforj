@@ -271,7 +271,7 @@ jobs:
           bundle="$RUNNER_TEMP/framework"
           mkdir -p "$bundle"
           GOBIN="$bundle" go install "$WIRE_INSTALL_TARGET"
-          go build -o "$bundle/forj" ./cmd/forj
+          go build -ldflags=-w -o "$bundle/forj" ./cmd/forj
           go test -tags=frameworkci ./internal/forj -count=1 -v -run '^TestPrepareFrameworkCI$' \
             -args -framework-bundle="$bundle" -framework-shards="$SHARDS"
           jq -cn --argjson n "$SHARDS" '

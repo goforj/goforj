@@ -157,7 +157,7 @@ func buildMultiAppRuntimeBinaries(t *testing.T, projectDir string, apps []multiA
 	if err := os.MkdirAll(binDir, 0o755); err != nil {
 		t.Fatalf("create bin dir: %v", err)
 	}
-	args := []string{"build", "-o", binDir}
+	args := []string{"build", "-ldflags=-w", "-o", binDir}
 	for _, app := range apps {
 		args = append(args, app.packagePath)
 	}
