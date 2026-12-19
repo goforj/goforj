@@ -55,6 +55,8 @@ jobs:
         run: go test -tags=integration_eats ./internal/forj -run '^TestRenderedGopherEats$' -count=1 -v -timeout=8m
 
   platform:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     name: platform (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
