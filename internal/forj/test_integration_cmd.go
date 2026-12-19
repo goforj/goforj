@@ -398,8 +398,8 @@ func integrationTestSeconds(test integrationTestName) int {
 		case "TestRenderedFeatureResourceComposition", "TestMakeAppBuildsNamedAppAfterFullRender":
 			return 180
 		case "TestRenderedAppTestkit", "TestRenderedAppTestkitCatalog",
-			"TestDemoAppQueueDriversIntegration", "TestDemoAppRenderIntegration",
-			"TestLighthouseUIBundleIntegration", "TestRenderedDemoAppMetrics",
+			"TestDemoAppRenderIntegration",
+			"TestLighthouseUIBundleIntegration", "TestRenderedDemoAppRuntime",
 			"TestRunnableScenarioPathIntegration":
 			return 100
 		case "TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",

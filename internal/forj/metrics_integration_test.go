@@ -155,8 +155,8 @@ func runRenderedMaintenanceCommand(t *testing.T, projectDir, binPath string, env
 	}
 }
 
-// TestRenderedDemoAppMetrics shares generated code while each runtime case owns its files and processes.
-func TestRenderedDemoAppMetrics(t *testing.T) {
+// TestRenderedDemoAppRuntime shares generated code while each runtime case owns its files and processes.
+func TestRenderedDemoAppRuntime(t *testing.T) {
 	projectDir := t.TempDir()
 	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
 		Config: project.Config{
@@ -175,8 +175,16 @@ func TestRenderedDemoAppMetrics(t *testing.T) {
 				},
 			},
 		},
+		EnvOverrides: map[string]string{"QUEUE_SUPPORTED_DRIVERS": "redis,sync,workerpool"},
 	})
 	selectRenderedDemoSQLite(t, projectDir)
+	if err := testkit.ReplaceOrAppendEnvValues(
+		[]string{filepath.Join(projectDir, ".env"), filepath.Join(projectDir, ".env.host")},
+		map[string]string{"QUEUE_SUPPORTED_DRIVERS": "redis,sync,workerpool"},
+	); err != nil {
+		t.Fatalf("set queue supported drivers: %v", err)
+	}
+	generateRenderedProject(t, projectDir, nil)
 	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered demo metrics app")
 
 	for _, test := range []struct {
@@ -187,6 +195,7 @@ func TestRenderedDemoAppMetrics(t *testing.T) {
 		{"monitoring", assertRenderedDemoAppMonitoringMetrics},
 		{"jobs", assertRenderedJobsSourceMetrics},
 		{"scheduler", assertRenderedSchedulerSourceMetrics},
+		{"queue", assertDemoQueueDrivers},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Only configuration is shared. Relative database and storage paths stay inside each case's directory.

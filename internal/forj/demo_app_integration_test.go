@@ -175,44 +175,9 @@ func TestDemoAppRenderIntegration(t *testing.T) {
 	}
 }
 
-func TestDemoAppQueueDriversIntegration(t *testing.T) {
-	projectDir := t.TempDir()
-	orig, _ := os.Getwd()
-	defer os.Chdir(orig)
-	if err := os.Chdir(projectDir); err != nil {
-		t.Fatalf("chdir: %v", err)
-	}
-	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
-		Config: project.Config{
-			ProjectName:  "DemoQueueDrivers",
-			GoModuleName: "example.com/demoqueuedrivers",
-			UpdatedAt:    "2026-01-01 00:00:00 UTC",
-			Render: project.RenderConfig{
-				Components: project.Components{
-					WebAPI:         true,
-					WebUI:          false,
-					Scheduler:      true,
-					Jobs:           true,
-					DatabaseSQLite: true,
-					DemoApp:        true,
-				},
-			},
-		},
-		EnvOverrides: map[string]string{
-			"QUEUE_SUPPORTED_DRIVERS": "redis,sync,workerpool",
-		},
-	})
-	selectRenderedDemoSQLite(t, projectDir)
-	if err := testkit.ReplaceOrAppendEnvValues(
-		[]string{filepath.Join(projectDir, ".env"), filepath.Join(projectDir, ".env.host")},
-		map[string]string{"QUEUE_SUPPORTED_DRIVERS": "redis,sync,workerpool"},
-	); err != nil {
-		t.Fatalf("set queue supported drivers: %v", err)
-	}
-	generateRenderedProject(t, projectDir, nil)
-
-	buildRenderedDefaultAppTo(t, projectDir, filepath.Join(projectDir, "bin", "app"), nil, "build app")
-
+// assertDemoQueueDrivers checks both local workers against the same binary used for Redis.
+func assertDemoQueueDrivers(t *testing.T, projectDir, binPath string) {
+	t.Helper()
 	for _, driver := range []string{"sync", "workerpool"} {
 		t.Run(driver, func(t *testing.T) {
 			if err := setQueueDriverInEnvFiles(projectDir, driver); err != nil {
@@ -220,7 +185,7 @@ func TestDemoAppQueueDriversIntegration(t *testing.T) {
 			}
 
 			workerCtx, workerCancel := context.WithCancel(context.Background())
-			worker := exec.CommandContext(workerCtx, "./bin/app", "queue:work")
+			worker := exec.CommandContext(workerCtx, binPath, "queue:work")
 			worker.Dir = projectDir
 			worker.Env = append(os.Environ(),
 				"QUEUE_DRIVER="+driver,
@@ -243,7 +208,6 @@ func TestDemoAppQueueDriversIntegration(t *testing.T) {
 			if !waitForOutputContains(proc, tokens, 5*time.Second) {
 				t.Fatalf("expected queue worker start log for %s, got:\n%s", driver, ansiEscapeRe.ReplaceAllString(proc.Output(), ""))
 			}
-			stopProcAsync(t, "queue-worker-"+driver, proc, time.Second)
 		})
 	}
 }
