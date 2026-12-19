@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"goforj.dev/internal/coredeps"
 	"goforj.dev/internal/forj/makeapp"
 	"goforj.dev/project"
 )
@@ -576,5 +577,35 @@ func TestAppProviderRefresh(t *testing.T) {
 				t.Fatalf("refresh = %t, want %t, err = %v", got, tc.refresh, err)
 			}
 		})
+	}
+}
+
+// TestMakeAppRefreshesRuntimeClock covers incremental CLI generation when the
+// existing runtime predates the clock required by the new App's provider set.
+func TestMakeAppRefreshesRuntimeClock(t *testing.T) {
+	components := project.Components{CLI: true}
+	usePrimitiveRendererRoot(t)
+	config := &project.Config{
+		ProjectName:  "Desk",
+		GoModuleName: "example.com/desk",
+		Render:       project.RenderConfig{Components: components},
+	}
+	if err := writeProjectConfig(".goforj.yml", config); err != nil {
+		t.Fatal(err)
+	}
+	writePrimitiveRendererFile(t, "go.mod", "module example.com/desk\n\nrequire goforj.dev "+coredeps.FrameworkModuleMinimum+"\n")
+	renderer := unitProjectRenderer(t)
+	const path = "internal/runtime/runtime.go"
+	writePrimitiveRendererFile(t, path, "package runtime\n\ntype RuntimeIdentity struct{}\n")
+	if err := renderer.RenderAppOnly(project.DefaultNamedApp("reports"), makeapp.RenderOptions{
+		Components: components, SkipWire: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(readPrimitiveRendererFile(t, path), "func NewClock() Clock") {
+		t.Fatal("shared runtime did not gain a clock")
+	}
+	if !strings.Contains(readPrimitiveRendererFile(t, "app/reports/wire/inject_managers.go"), "runtime.NewClock") {
+		t.Fatal("reports provider set did not include the clock")
 	}
 }

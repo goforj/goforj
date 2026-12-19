@@ -404,7 +404,6 @@ func integrationTestSeconds(test integrationTestName) int {
 		case "TestRenderedJobsSourceMetrics", "TestRenderedDemoAppMonitoringMetrics":
 			return 70
 		case "TestRenderedAsyncTraceSeparateProcesses", "TestRemoveCacheWithIngressCarriers",
-			"TestMakeAppRefreshesRuntimeClock", "TestMakeAppRefreshesTestModules",
 			"TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestMakeFlowsIntegration",
 			"TestInvoiceHTTPRouteScenarioIntegration", "TestRenderedIngressResources",
 			"TestMakeModelFlowIntegration", "TestNativeModelFlow":
