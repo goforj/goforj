@@ -144,6 +144,10 @@ func TestClientCaptureLimit(t *testing.T) {
 // TestClientFailures verifies fatal diagnostics without making the parent test fail.
 func TestClientFailures(t *testing.T) {
 	for _, test := range []struct{ name, diagnosis string }{
+		{"validationStatus", "got 200, want 422"},
+		{"validationCode", "expected validation_failed"},
+		{"validationField", "missing validation error"},
+		{"validationEmpty", "missing validation error"},
 		{"header", "response header"},
 		{"missing", "JSON path"},
 		{"index", "JSON path"},
@@ -197,6 +201,19 @@ func TestClientFailureFixture(t *testing.T) {
 		_, _ = io.WriteString(w, "private-secret")
 	}))
 	switch failure {
+	case "validationStatus":
+		client.Get("/").RequireValidationError("email")
+	case "validationCode", "validationField", "validationEmpty":
+		response := client.Get("/")
+		response.code = http.StatusUnprocessableEntity
+		response.body = []byte(`{"error":"validation_failed","fields":{"title":"required","email":""}}`)
+		if failure == "validationCode" {
+			response.body = []byte(`{"error":"private-secret","fields":{"title":"required"}}`)
+		}
+		if failure == "validationEmpty" {
+			response.RequireValidationError("email")
+		}
+		response.RequireValidationError("title", "body")
 	case "header":
 		client.Get("/").RequireHeader("X-Private", "other")
 	case "invalidJSON", "pathTruncated":
@@ -282,4 +299,15 @@ func TestFluentClient(t *testing.T) {
 			t.Fatalf("status %d broke chain", code)
 		}
 	}
+}
+
+// TestValidationError accepts additional failures and literal dots in field names.
+func TestValidationError(t *testing.T) {
+	client := New(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, `{"error":"validation_failed","fields":{"address.zip":"required","email":"invalid","name":"not_blank"}}`)
+	}))
+	client.PostJSON("/", nil).
+		RequireValidationError("email", "address.zip").
+		RequireJSONPath("fields.email", "invalid")
 }

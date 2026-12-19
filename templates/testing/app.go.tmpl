@@ -7,12 +7,21 @@ package {{.AppPackageName}}
 
 import (
 	"context"
+{{- if $login }}
+	"crypto/rand"
+	"strings"
+{{- end }}
 	"testing"
 	"time"
 
+{{- if $login }}
+	"golang.org/x/crypto/bcrypt"
+	"{{.GoModuleName}}/internal/auth"
+{{- end }}
 	"{{.GoModuleName}}/{{.WireImportPath}}"
 {{- if .Components.HasDatabase }}
 
+	"goforj.dev/orm"
 	"{{.GoModuleName}}/internal/testing/{{.App.Name}}/testdb"
 {{- end }}
 	"{{.GoModuleName}}/internal/logger"
@@ -40,8 +49,18 @@ import (
 type App struct {
 	*testhttp.Client
 {{- if $login }}
+	Users Users
 	t testing.TB
 	newClient func() *testhttp.Client
+{{- end }}
+{{- if .Components.HasDatabase }}
+	// DB is the default database used by the HTTP handlers.
+	DB orm.DB
+{{- end }}
+{{- if .Components.Jobs }}
+	// Jobs records Manager.Dispatch calls, including injected queue.Dispatcher calls.
+	// Direct queue handles report statistics through Queues instead.
+	Jobs *queue.FakeQueue
 {{- end }}
 	Resources http.Resources
 {{- range .AppResources }}
@@ -60,13 +79,23 @@ func New(t testing.TB) *App {
 	var checks []http.ReadinessCheck
 {{- if .Components.HasDatabase }}
 	resourceDB := testdb.Connections(t)
+	db, err := resourceDB.Default()
+	if err != nil {
+		t.Fatalf("open test App %q database: %v", appName, err)
+	}
+	a.DB = db
 {{- end }}
 {{- range .AppResources }}
 {{- if ne .Field "DB" }}
 {{- if .RecorderType }}
 	a.{{.Field}} = make(map[string]*{{.RecorderType}})
 {{- end }}
+{{- if eq .Field "Queues" }}
+	a.Jobs = queue.NewFake()
+	resourceQueues, err := queues.NewRecordingManager(a.Queues, a.Jobs)
+{{- else }}
 	resource{{.Field}}{{if .Fallible}}, err{{end}} := {{.Package}}.NewIsolatedManager({{.TestArguments $.AppPackageName}})
+{{- end }}
 {{- if .Fallible }}
 	if err != nil {
 		t.Fatalf("initialize test App %q {{.Package}}: %v", appName, err)
@@ -123,6 +152,7 @@ func New(t testing.TB) *App {
 	}
 {{- if $login }}
 	a.t = t
+	a.Users = Users{app: a}
 	a.newClient = func() *testhttp.Client { return testhttp.New(t, handler) }
 	a.Client = a.newClient()
 {{- else }}
@@ -133,9 +163,47 @@ func New(t testing.TB) *App {
 
 {{- if $login }}
 
+// Users creates independent accounts in the current test App.
+type Users struct {
+	app *App
+}
+
+// User combines a persisted account with its own signed-in HTTP client.
+type User struct {
+	auth.User
+	*testhttp.Client
+}
+
+// Create inserts an active test account and signs it in through the normal login route.
+func (u Users) Create() User {
+	a := u.app
+	a.t.Helper()
+	name := "user" + strings.ToLower(rand.Text()[:12])
+	password := rand.Text() + "Aa1!"
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		a.t.Fatal("hash test user password")
+	}
+	now := time.Now().UTC()
+	row := auth.User{
+		Username: name,
+		Email: name + "@example.com",
+		DisplayName: name,
+		PasswordHash: string(hash),
+		Active: true,
+		EmailVerifiedAt: &now,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := a.DB.Query[auth.User]().Insert(a.t.Context(), &row); err != nil {
+		a.t.Fatalf("insert test user: %v", err)
+	}
+	row.PasswordHash = ""
+	return User{User: row, Client: a.ActingAs(row.Email, password)}
+}
+
 // ActingAs signs a fresh client into the built-in login route using a test account.
 // The original client and other callers keep their own cookies.
-// Set API_JWT_SECRET_KEY to a test-only value before New when testing built-in auth.
 func (a *App) ActingAs(login, password string) *testhttp.Client {
 	a.t.Helper()
 	client := a.newClient()

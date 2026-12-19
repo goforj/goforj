@@ -241,6 +241,26 @@ func (r *Response) RequireUnprocessableEntity() *Response {
 	return r.RequireStatus(http.StatusUnprocessableEntity)
 }
 
+// RequireValidationError checks the 422 response returned by web.BindValid.
+// Each requested field must have a nonempty error code. Extra fields are allowed.
+func (r *Response) RequireValidationError(field string, others ...string) *Response {
+	r.t.Helper()
+	var result struct {
+		Code   string            `json:"error"`
+		Fields map[string]string `json:"fields"`
+	}
+	r.RequireUnprocessableEntity().RequireJSON(&result)
+	if result.Code != "validation_failed" {
+		r.t.Fatalf("%s response expected validation_failed", r.method)
+	}
+	for _, name := range append([]string{field}, others...) {
+		if name == "" || result.Fields[name] == "" {
+			r.t.Fatalf("%s response missing validation error for field %q", r.method, name)
+		}
+	}
+	return r
+}
+
 // RequireHeader checks the first response header value without printing its contents.
 func (r *Response) RequireHeader(key, want string) *Response {
 	r.t.Helper()

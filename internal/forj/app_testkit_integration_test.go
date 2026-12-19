@@ -367,8 +367,12 @@ func SearchDefinitions() map[string]search.Definition {
 	routes := readRenderedFile(t, dir, "app/routes.go")
 	routes = strings.Replace(routes, "import (", "import (\n \"goforj.dev/queue\"", 1)
 	routes = strings.Replace(routes, "func ProvideRoutes(", "func ProvideRoutes(\n dispatcher queue.Dispatcher,", 1)
-	routes = strings.Replace(routes, "return routes.Groups()", `api.Mount([]web.Route{web.NewRoute("GET", "/enqueue", func(c web.Context) error {
-		if _, err := dispatcher.Dispatch(c.Context(), queue.NewJob("invoice")); err != nil {
+	routes = strings.Replace(routes, "return routes.Groups()", `protected.Mount([]web.Route{web.NewRoute("POST", "/enqueue", func(c web.Context) error {
+		user := auth.CurrentUser(c)
+		if c.Request().URL.Query().Get("owner") != user.Username {
+			return c.NoContent(403)
+		}
+		if _, err := dispatcher.Dispatch(c.Context(), queue.NewJob("invoice").Payload(user.ID)); err != nil {
 			return err
 		}
 		return c.NoContent(202)

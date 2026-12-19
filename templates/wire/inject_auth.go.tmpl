@@ -13,6 +13,7 @@ import (
 
 // authSet provides auth-owned services.
 var authSet = wire.NewSet(authServices,
+	auth.NewService,
 	{{- if .Components.OAuth }}
 	auth.NewOAuthProviders,
 	{{- end }}
@@ -21,6 +22,7 @@ var authSet = wire.NewSet(authServices,
 {{ if .AppTestkit -}}
 // testAuthSet excludes external OAuth providers from the isolated HTTP graph.
 var testAuthSet = wire.NewSet(authServices,
+	auth.NewIsolatedService,
 	{{- if .Components.OAuth }}
 	wire.Struct(new(auth.OAuthProviders)),
 	{{- end }}
@@ -33,7 +35,6 @@ var authServices = wire.NewSet(
 	auth.NewCreateUserCmd,
 	{{- if .Components.OAuth }}
 	{{- end }}
-	auth.NewService,
 	auth.NewSetPasswordCmd,
 	auth.NewAuthDelivery,
 	preseedAuthDefaults,

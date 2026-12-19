@@ -90,6 +90,7 @@ const invalidPasswordHash = "$2a$10$7EqJtq98hPqEX7fNZaFWoOHi9r4XN0S7MsOoJ162i3A1
 
 // Service owns authentication, session issuance, and session lifecycle policy.
 type Service struct {
+	isolatedSigningKey string
 	db orm.DB
 	cache *cache.Cache
 	{{- if .Components.OAuth }}
@@ -177,6 +178,33 @@ type TokenSession struct {
 	UserAgent   string     `json:"user_agent"`
 	IPAddress   string     `json:"ip_address"`
 	CreatedAt   time.Time  `json:"created_at"`
+}
+
+// NewIsolatedService gives each in-process test App a separate signing key.
+func NewIsolatedService(
+	db orm.DB,
+	cacheStore *cache.Cache,
+	{{- if .Components.OAuth }}
+	providers *OAuthProviders,
+	{{- end }}
+	delivery Delivery,
+	logger *logger.AppLogger,
+	{{- if .Components.Metrics }}
+	metrics *metrics.Manager,
+	{{- end }}
+) *Service {
+	service := NewService(
+		db, cacheStore,
+		{{- if .Components.OAuth }}
+		providers,
+		{{- end }}
+		delivery, logger,
+		{{- if .Components.Metrics }}
+		metrics,
+		{{- end }}
+	)
+	service.isolatedSigningKey = rand.Text() + rand.Text()
+	return service
 }
 
 // NewService creates the generated auth service.
@@ -1987,6 +2015,9 @@ func (s *Service) userIDFromRequest(r web.Context) int64 {
 }
 
 func (s *Service) jwtSecret() (string, error) {
+	if s.isolatedSigningKey != "" {
+		return s.isolatedSigningKey, nil
+	}
 	secret := strings.TrimSpace(env.Get("API_JWT_SECRET_KEY", ""))
 	if secret == "" {
 		return "", ErrInvalidConfig

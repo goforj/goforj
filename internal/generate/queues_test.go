@@ -173,6 +173,35 @@ import (
 	"goforj.dev/queue"
 )
 
+// TestGeneratedAccessorsRecordDispatch checks queue selection and successful dispatches only.
+func TestGeneratedAccessorsRecordDispatch(t *testing.T) {
+	stats := make(map[string]*queue.StatsCollector)
+	jobs := queue.NewFake()
+	manager, err := NewRecordingManager(stats, jobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, instance := range manager.Instances() {
+		t.Cleanup(func() {
+			if err := instance.Queue.Shutdown(context.Background()); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	if _, err := manager.Dispatch(t.Context(), queue.NewJob("")); err == nil {
+		t.Fatal("accepted an unnamed job")
+	}
+	jobs.AssertNothingDispatched(t)
+	if _, err := manager.Dispatch(t.Context(), queue.NewJob("invoice").OnQueue("critical")); err != nil {
+		t.Fatal(err)
+	}
+	jobs.AssertCount(t, 1)
+	jobs.AssertDispatchedOn(t, "critical", "invoice")
+	if got, ok := stats["critical"].Snapshot().Queue("critical"); !ok || got.Pending != 1 {
+		t.Fatal("missing named queue statistics")
+	}
+}
+
 // TestGeneratedAccessors checks that the selected queue owns both delivery and its inspection labels.
 func TestGeneratedAccessors(t *testing.T) {
 	t.Setenv("QUEUE_DRIVER", "null")
