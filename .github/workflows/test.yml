@@ -149,8 +149,9 @@ jobs:
       - name: record watcher coordination benchmarks
         run: go test ./internal/forj -run '^$' -bench '^BenchmarkDevWatcherBuildGate' -benchmem -count=3
 
+  # Start the long builds immediately. Go can fill any missing entries while
+  # renders-cache prepares the next exact cache in parallel.
   renders:
-    needs: renders-cache
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -352,7 +353,11 @@ jobs:
             exit 1
           fi
 
+  # Queue shorter jobs after the cache refresh to give long shards the first
+  # available runners. A failed refresh must still leave these checks runnable.
   lighthouse-integration:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -387,6 +392,8 @@ jobs:
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration framework --framework-profile=lighthouse -v'
 
   migration-editor:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     name: migration editor / ${{ matrix.engine }}
     runs-on: ubuntu-latest
     strategy:
@@ -401,6 +408,8 @@ jobs:
       - run: go test -C integration -tags=integration_migrations . -run '^TestMigrationContract$/^${{ matrix.engine }}$' -count=1 -timeout=6m -v
 
   backup-integration:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     name: backup and restore integration
     runs-on: ubuntu-latest
     env:
@@ -462,6 +471,8 @@ jobs:
             -count=1 -v
 
   uptime-gopher-demo:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     name: uptime gopher (demo)
     runs-on: ubuntu-latest
     env:
@@ -546,6 +557,8 @@ jobs:
           npm run test:monitoring-ui
 
   generator-integration:
+    needs: renders-cache
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       CLICOLOR_FORCE: "1"
