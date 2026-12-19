@@ -85,6 +85,7 @@ import (
 	_ "goforj.dev/str/v3"
 	_ "goforj.dev/terminalinput"
 	_ "goforj.dev/testing/testhttp"
+	_ "goforj.dev/validation"
 	_ "goforj.dev/validation/input"
 	_ "goforj.dev/web"
 	_ "goforj.dev/web/adapter/echoweb"

@@ -523,6 +523,8 @@ const testingValidation = `
 
 ` + GoReadabilityReview + `
 
+` + HTTPValidationReview + `
+
 ` + DatabaseSelection + `
 
 For HTTP integration tests, check for 'internal/testing/<app-name>/app_generated.go'. When present, use its in-process client to exercise the selected App's routes. Create a fresh instance with 'a := app.New(t)' and inspect its enabled managers through 'a.Resources'. Cache stores are isolated in memory for each test App. The generated HTTP test helper creates temporary SQLite databases. SQLite support is built in, so the helper needs no changes to DB_SUPPORTED_DRIVERS. Test engine-specific behavior on an isolated instance of the configured engine. Use the configured resource name (usually 'default') to inspect a.Mail, a.Events, a.Notifications, or a.Queues when enabled. Queue statistics record dispatches without running workers.
@@ -536,6 +538,12 @@ Prefer focused tests first, then rendered smoke tests when templates or generate
 
 // HTTPHandlerDesign keeps the same route boundary in Project instructions, skills and workflow plans.
 const HTTPHandlerDesign = "Each handler should bind its own input, call a typed service method and return the response. Share authentication and error handling where useful. Avoid forwarding operation names to a shared switch."
+
+// HTTPValidation keeps writable fields explicit for both request structs and generated models.
+const HTTPValidation = "For JSON requests, use the same rules for custom request structs and generated models. On create and update, define writable fields with `input.Define` and bind with `web.BindValid(ctx, spec)` before calling the service. Keep business rules, permissions and database checks in the service."
+
+// HTTPValidationReview flags duplicated field checks while preserving existing endpoint contracts.
+const HTTPValidationReview = "Review changed JSON handlers for handwritten binding and field checks. Prefer input.Define and web.BindValid when the pinned versions support the request. Explain any custom binding, such as rejecting unknown fields or handling nested uploads. Preserve body limits, accepted media types and existing error responses."
 
 const addHTTPRoute = `
 # GoForj Add HTTP Route
@@ -556,7 +564,32 @@ Prefer the make-command path:
 
 ` + HTTPHandlerDesign + ` Put business behavior in an application service under 'internal/<domain>'. Wire service constructors through the selected app's service set. Do not edit 'wire_gen.go'.
 
-For a JSON create endpoint on a generated model, check that the Project's pinned web and validation modules provide 'web.BindValid' and 'input.Define'. Declare its writable fields with 'goforj.dev/validation/input' and pass that definition to 'web.BindValid(ctx, definition)'. Set server-owned values after binding. When extending an existing endpoint, preserve its public error codes and response shape.
+Check the pinned APIs in 'goforj.dev/validation/input' and 'goforj.dev/web'. ` + HTTPValidation + `
+
+For example, only the subject is writable when renaming a ticket. Pass the ticket ID from the route and the caller from the authenticated session to the service.
+
+    // renameTicket selects the fields a caller can change.
+    type renameTicket struct {
+        Subject string ` + "`json:\"subject\"`" + `
+    }
+
+    // renameRules requires a nonblank subject.
+    var renameRules = input.Define(func(p *renameTicket, r *input.Rules) {
+        r.Field(&p.Subject).NotBlank().MaxLen(180)
+    })
+
+Bind the request in the handler before calling the service.
+
+    payload, err := web.BindValid(ctx, renameRules)
+    if err != nil {
+        return err
+    }
+
+Set server-owned values after binding. Use JSON tags for the client's field names. MaxLen counts Unicode code points. Keep a separate byte check when the API limits bytes.
+
+The input decoder ignores unknown keys and rejects explicit null for selected fields. For PATCH, use optional pointer fields to distinguish omission from zero or false. If null clears a value, use a decoder that preserves all three states. Test each case.
+
+` + HTTPValidationReview + `
 
 Run the selected App's build after changing its HTTP contract. Check the operation in its generated OpenAPI document at 'build/openapi.json' for the default App or 'build/<app>/openapi.json' for a named App. The App embeds that document in its executable.
 
@@ -783,6 +816,8 @@ const validateChange = `
 Use this skill before marking GoForj work complete.
 
 ` + GoReadabilityReview + `
+
+` + HTTPValidationReview + `
 
 If Atlas MCP is available, ask for 'validation-plan' with the task and selected App. Verify by running the smallest checks that prove the change:
 

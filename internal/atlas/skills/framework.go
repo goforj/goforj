@@ -81,8 +81,8 @@ func FrameworkGuides() []FrameworkGuide {
 				Path:     "applications/requests-validation",
 				Heading:  "Bind and Validate",
 				Keywords: "validation|validate input|validate requests|validate a request|validate the body|bindvalid|422",
-				Action:   "Define writable fields and rules with `input.Define`. Return errors from `web.BindValid(ctx, spec)` before calling the service.",
-				Check:    "Test malformed JSON (400), invalid fields (422) and a valid write. For PATCH, distinguish omitted fields from explicit null, zero and false.",
+				Action:   HTTPValidation,
+				Check:    "Test malformed JSON (400), invalid fields (422 by default) and a valid write. Preserve existing response contracts. For PATCH, distinguish omitted fields from explicit null, zero and false.",
 			},
 			{
 				Title:    "Responses",
