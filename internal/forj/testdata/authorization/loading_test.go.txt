@@ -13,9 +13,11 @@ import (
 	"goforj.dev/orm"
 )
 
-// TestWarmMembership holds the only SQL connection while verifying each promised in-memory check.
+// TestWarmMembership holds the only connection to distinguish primary checks
+// from lookups that the provider can serve entirely from memory.
 func TestWarmMembership(t *testing.T) {
 	const mode = rbac.PerUser
+	const singleWriter = false
 	ctx := t.Context()
 	dbs := testdb.Connections(t)
 	pool, dialect, err := dbs.DefaultSQL()
@@ -39,6 +41,34 @@ func TestWarmMembership(t *testing.T) {
 			t.Fatal("first request", err)
 		}
 	}
+	requiresPrimary := func(subject string) {
+		t.Helper()
+		conn, err := pool.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waits := pool.Stats().WaitCount
+		blocked, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		g, err := roles.Grants(blocked, "north", subject)
+		cancel()
+		conn.Close()
+		if !errors.Is(err, context.DeadlineExceeded) || g.Can("read") || pool.Stats().WaitCount == waits {
+			t.Fatalf("lookup for %s bypassed the primary or leaked grants: %v, %v", subject, g.Permissions(), err)
+		}
+	}
+	if !singleWriter {
+		requiresPrimary("alice")
+		if err := source.Scope("north").As("worker").Apply(ctx, 1, rbac.Remove("alice", "reader")); err != nil {
+			t.Fatal(err)
+		}
+		for _, subject := range []string{"alice", "bob"} {
+			m, err := roles.Lookup(ctx, "north", subject)
+			if err != nil || m.Revision != 2 || m.Grants.Can("read") != (subject == "bob") {
+				t.Fatalf("membership after worker edit for %s at revision %d: %v, %v", subject, m.Revision, m.Grants.Permissions(), err)
+			}
+		}
+		return
+	}
 	check := func(subject string, want bool) {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(ctx, time.Second)
@@ -58,18 +88,7 @@ func TestWarmMembership(t *testing.T) {
 	check("alice", true)
 	if mode == rbac.PerUser {
 		// Loading Alice must not make Bob available until his own first request.
-		conn, err := pool.Conn(ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		waits := pool.Stats().WaitCount
-		cold, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
-		g, err := roles.Grants(cold, "north", "bob")
-		cancel()
-		conn.Close()
-		if !errors.Is(err, context.DeadlineExceeded) || g.Can("read") || pool.Stats().WaitCount == waits {
-			t.Fatalf("cold Bob lookup bypassed the database or leaked grants: %v, %v", g.Permissions(), err)
-		}
+		requiresPrimary("bob")
 		if g, err := roles.Grants(ctx, "north", "bob"); err != nil || !g.Can("read") {
 			t.Fatal("first successful request for Bob", err)
 		}

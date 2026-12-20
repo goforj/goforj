@@ -150,6 +150,13 @@ func TestAuthorizationLoading(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	testPath := filepath.Join(dir, "app", "loading_test.go")
+	t.Run("Default", func(t *testing.T) {
+		if err := os.WriteFile(testPath, test, 0644); err != nil {
+			t.Fatal(err)
+		}
+		authorizationRunner(t, dir)("go", "test", "-count=1", "-run", "^TestWarmMembership$", "./app")
+	})
 	for _, mode := range []string{"PerUser", "PerScope", "OnStartup"} {
 		t.Run(mode, func(t *testing.T) {
 			run := authorizationRunner(t, dir)
@@ -161,8 +168,8 @@ func TestAuthorizationLoading(t *testing.T) {
 			if err := os.WriteFile(path, []byte(edited), 0644); err != nil {
 				t.Fatal(err)
 			}
-			testPath := filepath.Join(dir, "app", "loading_test.go")
-			fixture := strings.Replace(string(test), "const mode = rbac.PerUser", "const mode = rbac."+mode, 1)
+			fixture := strings.Replace(string(test), "const singleWriter = false", "const singleWriter = true", 1)
+			fixture = strings.Replace(fixture, "const mode = rbac.PerUser", "const mode = rbac."+mode, 1)
 			if err := os.WriteFile(testPath, []byte(fixture), 0644); err != nil {
 				t.Fatal(err)
 			}
