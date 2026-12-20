@@ -4,6 +4,7 @@ package hello
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -28,7 +29,18 @@ func (c *Controller) EditorRoutes() []web.Route {
 func (c *Controller) Editor(r web.Context) error {
 	grants := r.Get("grants").(authz.Grants)
 	if grants.Can("roles:manage") {
-		return r.HTML(200, "<form method=post action=/api/v1/readers><input name=subject><input name=revision type=number><button>Add reader</button></form>")
+		view, err := r.Get("roles").(*rbac.Store).Read(r.Context(), "north")
+		if err != nil {
+			return r.Text(authzhttp.Status(err), "Editor unavailable")
+		}
+		actor := strconv.FormatInt(auth.CurrentUser(r).ID, 10)
+		if !view.Allows(actor, "roles:manage") {
+			return r.Text(403, "Forbidden")
+		}
+		return r.HTML(200, fmt.Sprintf(`<form method="post" action="/api/v1/readers">
+<label>Member ID <input name="subject" required></label>
+<input type="hidden" name="revision" value="%d">
+<button>Add reader</button></form>`, view.Revision()))
 	}
 	if !grants.Can("publish") {
 		return r.HTML(200, "Read only")
@@ -73,6 +85,11 @@ func addReader(ctx context.Context, roles *rbac.Store, actor string, input assig
 	}
 	if view.Revision() != input.Revision {
 		return authz.ErrConflict
+	}
+	// A role name alone cannot establish what an operator is allowed to delegate.
+	grants, parents, exists := view.Direct("reader")
+	if !exists || len(parents) != 0 || len(grants) != 1 || grants[0] != "hello:read" {
+		return authz.ErrDenied
 	}
 	_, err = roles.Apply(ctx, "north", actor, view.Revision(), rbac.Assign(input.Subject, "reader"))
 	return err

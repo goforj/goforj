@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"github.com/goforj/authz"
-	"goforj.dev/queue"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,9 +12,11 @@ import (
 	"example.com/portal/internal/auth"
 	"example.com/portal/internal/testing/app"
 	"github.com/goforj/auth/ormauth"
+	"github.com/goforj/authz"
 	"github.com/goforj/authz/rbac"
 	"github.com/goforj/authz/rbac/ormrbac"
 	"goforj.dev/orm"
+	"goforj.dev/queue"
 )
 
 // TestPortal uses an independently wired worker store to revoke a live HTTP session's grant.
@@ -174,9 +174,11 @@ func TestRoleEditor(t *testing.T) {
 	if _, err := roles.Apply(ctx, "north", "owner", 0, rbac.Create("manager", "roles:manage"), rbac.Create("member", "member"), rbac.Create("reader", "hello:read"), rbac.Assign(id, "manager"), rbac.Assign(target, "member")); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(admin.Get("/api/v1/editor").RequireOK().Body()), "Add reader") {
-		t.Fatal("missing editor")
+	form := string(admin.Get("/api/v1/editor").RequireOK().Body())
+	if !strings.Contains(form, "Add reader") || !strings.Contains(form, `type="hidden" name="revision" value="1"`) {
+		t.Fatal("missing editor revision", form)
 	}
+	admin.PostJSON("/api/v1/readers", map[string]any{"revision": 1}).RequireStatus(400)
 	input := map[string]any{"subject": target, "revision": 1}
 	member.PostJSON("/api/v1/readers", input).RequireForbidden()
 	admin.PostJSON("/api/v1/readers", map[string]any{"subject": "outside", "revision": 1}).RequireForbidden()
@@ -188,5 +190,43 @@ func TestRoleEditor(t *testing.T) {
 	view, err := roles.Read(ctx, "north")
 	if err != nil || view.Actor() != id || view.Revision() != 2 {
 		t.Fatal(view.Actor(), view.Revision(), err)
+	}
+	if !strings.Contains(string(admin.Get("/api/v1/editor").RequireOK().Body()), `name="revision" value="2"`) {
+		t.Fatal("the editor did not refresh its revision")
+	}
+}
+
+// TestDelegation checks that changing a role's meaning cannot expand an operator's authority.
+func TestDelegation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		changes []rbac.Change
+	}{
+		{"missing", nil},
+		{"empty", []rbac.Change{rbac.Create("reader")}},
+		{"wrong", []rbac.Change{rbac.Create("reader", "publish")}},
+		{"extra", []rbac.Change{rbac.Create("reader", "hello:read", "publish")}},
+		{"inherited", []rbac.Change{rbac.Create("reader", "hello:read"), rbac.Inherit("reader", "manager")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := app.New(t)
+			admin, member := a.Users.Create(), a.Users.Create()
+			id, target := strconv.FormatInt(admin.ID, 10), strconv.FormatInt(member.ID, 10)
+			roles, err := workerapp.NewRoles(a.Resources.DB, a.Resources.Caches)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			initial := []rbac.Change{rbac.Create("manager", "roles:manage"), rbac.Create("member", "member"), rbac.Assign(id, "manager"), rbac.Assign(target, "member")}
+			if _, err := roles.Apply(ctx, "north", "owner", 0, append(initial, tc.changes...)...); err != nil {
+				t.Fatal(err)
+			}
+			admin.PostJSON("/api/v1/readers", map[string]any{"subject": target, "revision": 1}).RequireForbidden()
+			member.Get("/api/v1/hello").RequireForbidden()
+			view, err := roles.Read(ctx, "north")
+			if err != nil || view.Revision() != 1 || view.Allows(target, "roles:manage") {
+				t.Fatal("rejected delegation changed membership", err)
+			}
+		})
 	}
 }
