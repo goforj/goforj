@@ -380,6 +380,8 @@ jobs:
         run: |
           plan="$RUNNER_TEMP/framework/shard-${{ matrix.shard }}"
           fixtures=$(awk '
+            $2 == "TestRenderedAppTestkit" ||
+            $2 == "TestLighthouseUIBundleIntegration" ||
             $2 == "TestMakeAppBuildsNamedAppAfterFullRender" ||
             $2 == "TestGeneratedAuthRenderedIntegration" ||
             $2 == "TestRenderedTelemetryContract" ||

@@ -379,43 +379,40 @@ func selectIntegrationTestTargets(testNames []integrationTestName, shard framewo
 	return targets, len(targets), nil
 }
 
-// integrationTestSeconds estimates Linux job time from runs 50534080375,
-// 50539758469 and 50540763814. Keep headroom for cold full-project builds.
-// Use elapsed time for auth since Go excludes parallel cases from the parent.
+// integrationTestSeconds estimates Linux runner work from runs 50556677736,
+// 50557549524 and 50559292203. Allow for cache restoration and occasional
+// misses on generated builds. Auth includes parallel cases omitted by Go's parent timer.
 func integrationTestSeconds(test integrationTestName) int {
 	if test.packagePath == "goforj.dev/internal/forj" {
 		switch test.name {
-		case "TestMakeAppBuildsNamedAppAfterFullRender":
-			return 170
-		case "TestRenderedAppTestkit":
-			return 150
+		case "TestRunnableScenarioPathIntegration":
+			return 95
+		case "TestLocalProvidersRenderedComposition", "TestProjectRenameModuleRenderedIntegration",
+			"TestRenderedAppTestkitCatalog":
+			return 85
 		case "TestGeneratedAuthRenderedIntegration":
-			return 100
-		case "TestLocalProvidersRenderedComposition":
-			return 130
-		case "TestRenderedTelemetryContract":
-			return 80
-		case "TestProjectRenameModuleRenderedIntegration",
-			"TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
-			return 75
-		case "TestRenderedAppTestkitCatalog", "TestRunnableScenarioPathIntegration":
-			return 90
-		case "TestLighthouseUIBundleIntegration":
-			return 70
+			return 65
+		case "TestRenderedAppTestkit", "TestRemoveCacheWithIngressCarriers", "TestRenderedTelemetryContract":
+			return 55
+		case "TestLighthouseUIBundleIntegration", "TestMakeAppBuildsNamedAppAfterFullRender",
+			"TestRenderedAsyncTraceSeparateProcesses", "TestRenderedFeatureResourceComposition",
+			"TestSearchResourceFullComposition":
+			return 50
+		case "TestMakeFlowsIntegration":
+			return 45
+		case "TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestInvoiceHTTPRouteScenarioIntegration":
+			return 40
+		case "TestMakeAppUpgrades", "TestNativeModelFlow", "TestMakeModelFlowIntegration",
+			"TestRenderedIngressResources", "TestSearchResourceWordAppRuntime":
+			return 30
 		case "TestDemoAppRenderIntegration", "TestDemoAppQueueDriversIntegration",
 			"TestRenderedDemoAppStartupSourceMetrics", "TestRenderedDemoAppMonitoringMetrics",
 			"TestRenderedJobsSourceMetrics", "TestRenderedSchedulerSourceMetrics":
-			return 40
-		case "TestRenderedAsyncTraceSeparateProcesses":
-			return 50
-		case "TestMakeAppUpgrades", "TestRenderedObservabilityComposeStartsAndSeedsGrafana",
-			"TestMakeFlowsIntegration", "TestInvoiceHTTPRouteScenarioIntegration":
-			return 40
-		case "TestRemoveCacheWithIngressCarriers", "TestRenderedIngressResources":
-			return 30
-		case "TestMakeModelFlowIntegration", "TestNativeModelFlow", "TestMakeFlowsAppIsolationIntegration",
-			"TestMakeCommandIntegration", "TestProjectRenameModuleTemplIntegration",
-			"TestSearchResourceWordAppRuntime", "TestRenderedCLIHelpPreservesRenamedOwnerFormatters":
+			return 25
+		case "TestMakeCommandIntegration", "TestRenderedCLIHelpPreservesRenamedOwnerFormatters",
+			"TestLighthouseComponentIsolationIntegration", "TestLighthouseCombinedInspectRoutingIntegration",
+			"TestMakeFlowsAppIsolationIntegration", "TestRenderedAppTestkitCacheTransition",
+			"TestProjectRenameModuleTemplIntegration":
 			return 20
 		}
 	}

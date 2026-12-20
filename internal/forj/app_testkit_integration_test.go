@@ -22,7 +22,7 @@ func TestRenderedAppTestkit(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "project")
 	forj := testkit.EnsureIntegrationForjBinary(t)
-	env := testkit.ProcessGoEnv(testkit.EnsureIntegrationToolsDir(t), nil)
+	env := testkit.ProcessGoEnv(testkit.EnsureIntegrationToolsDir(t), fixtureBuildEnv())
 	run := func(dir, executable string, args ...string) {
 		t.Helper()
 		if output, err := runAppTestkitCommand(t, dir, env, executable, args...); err != nil {
@@ -32,7 +32,7 @@ func TestRenderedAppTestkit(t *testing.T) {
 	run(root, forj, "new", "--no-interaction", "--name=Testkit", "--module=example.com/app-testkit",
 		"--path="+dir, "--components=web_api,metrics", "--atlas=skip")
 	run(dir, forj, "make:app", "admin", "--components", "web-api,database-sqlite,events")
-	run(dir, "go", "test", "./internal/testing/...")
+	run(dir, "go", "test", "-count=1", "./internal/testing/...")
 	module, err := runAppTestkitCommand(t, dir, env, "go", "list", "-m", "-f", "{{if .Replace}}replaced{{else}}downloaded{{end}}", "goforj.dev")
 	if err != nil || strings.TrimSpace(module) != "downloaded" {
 		t.Fatalf("check generated Project framework module: %v\n%s", err, module)
@@ -67,7 +67,7 @@ func (WrongApp) Up(s *schema.Editor) { s.SQL("CREATE TABLE wrong_app (id INTEGER
 func (WrongApp) Down(s *schema.Editor) { s.DropTable("wrong_app") }
 `)
 	run(dir, forj, "render")
-	run(dir, "go", "test", "./...")
+	run(dir, "go", "test", "-count=1", "./...")
 	dependencies, err := runAppTestkitCommand(t, dir, env, "go", "list", "-deps", "./cmd/app", "./cmd/admin")
 	if err != nil || strings.Contains(dependencies, "example.com/app-testkit/internal/testhttp") ||
 		strings.Contains(dependencies, "goforj.dev/testing/testhttp") ||
@@ -97,7 +97,7 @@ func (WrongApp) Down(s *schema.Editor) { s.DropTable("wrong_app") }
 	failureEnv := testkit.WithEnvOverrides(isolatedEnv, map[string]string{
 		"TESTKIT_REJECT_BOOT": "1", "TMPDIR": failureDir, "TMP": failureDir, "TEMP": failureDir,
 	})
-	output, err := runAppTestkitCommand(t, dir, failureEnv, "go", "test", "./internal/testing/app", "-run", "^TestAppTestkitBootFailure$")
+	output, err := runAppTestkitCommand(t, dir, failureEnv, "go", "test", "-count=1", "./internal/testing/app", "-run", "^TestAppTestkitBootFailure$")
 	if err == nil || !strings.Contains(output, "assemble test App \"admin\": fixture provider rejected boot") {
 		t.Fatalf("expected the fixture provider failure, got %v\n%s", err, output)
 	}
@@ -110,7 +110,7 @@ func (WrongApp) Down(s *schema.Editor) { s.DropTable("wrong_app") }
 	}
 
 	failureEnv = testkit.WithEnvOverrides(isolatedEnv, map[string]string{"TESTKIT_REJECT_RESPONSE": "1"})
-	output, err = runAppTestkitCommand(t, dir, failureEnv, "go", "test", "./internal/testing/app", "-run", "^TestAppTestkitResponseFailure$")
+	output, err = runAppTestkitCommand(t, dir, failureEnv, "go", "test", "-count=1", "./internal/testing/app", "-run", "^TestAppTestkitResponseFailure$")
 	if err == nil || strings.Contains(output, "fixture-confidential") || strings.Contains(output, "fixture confidential") || strings.Contains(output, "panic:") {
 		t.Fatalf("expected a redacted assertion failure, got %v\n%s", err, output)
 	}
@@ -155,7 +155,7 @@ func TestOwnerHealth(t *testing.T) {
 }
 `)
 	run(dir, forj, "render")
-	run(dir, "go", "test", "./internal/testing/...")
+	run(dir, "go", "test", "-count=1", "./internal/testing/...")
 	if err := os.Rename(local, filepath.Join(t.TempDir(), "old-client")); err != nil {
 		t.Fatal(err)
 	}
