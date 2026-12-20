@@ -36,15 +36,15 @@ require (
 	goforj.dev/console v0.7.0
 	goforj.dev/crypt/v2 v2.0.0
 	goforj.dev/env/v3 v3.0.0
-	goforj.dev/events v0.5.1
-	goforj.dev/events/driver/redisevents v0.5.1
-	goforj.dev/events/eventscore v0.5.1
+	goforj.dev/events v0.5.2
+	goforj.dev/events/driver/redisevents v0.5.2
+	goforj.dev/events/eventscore v0.5.2
 	goforj.dev/feature v0.3.0
 	goforj.dev/httpclient v0.6.0
 	goforj.dev/mail v0.4.1
 	goforj.dev/metrics v0.3.0
 	goforj.dev/notification v0.2.1
-	goforj.dev/orm v0.3.0
+	goforj.dev/orm v0.4.0
 	goforj.dev/queue v0.8.1
 	goforj.dev/queue/driver/redisqueue v0.8.0
 	goforj.dev/scheduler/v2 v2.6.0
