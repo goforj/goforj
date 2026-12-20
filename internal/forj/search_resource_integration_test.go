@@ -45,8 +45,8 @@ func TestSearchResourceFullComposition(t *testing.T) {
 	// Compile the complete composition while running the shutdown regression in the same test binaries.
 	for _, arguments := range [][]string{
 		{"go", "test", "./...", "-run", "^TestSearchShutdownReturnsBackendFailure$", "-count=1"},
-		{forj, "catalog", "build", "--skip-wire"},
-		{forj, "plain", "build", "--skip-wire"},
+		{forj, "catalog", "build"},
+		{forj, "plain", "build"},
 	} {
 		command := exec.CommandContext(t.Context(), arguments[0], arguments[1:]...)
 		command.Dir = root

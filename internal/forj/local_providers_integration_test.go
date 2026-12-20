@@ -240,13 +240,15 @@ func TestDriverSwitchRuntimeDSN(t *testing.T) {
 			{"database.test", "internal/resources/database", "TestDriverSwitchRuntimeDSN"},
 		} {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			command := exec.CommandContext(ctx, filepath.Join(probeDir, probe.binary+suffix), "-test.run", "^"+probe.name+"$", "-test.count=1")
+			command := exec.CommandContext(ctx, filepath.Join(probeDir, probe.binary+suffix),
+				"-test.run", "^"+probe.name+"$", "-test.count=1", "-test.v",
+			)
 			command.Dir = filepath.Join(root, probe.path)
 			command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off", "FORJ_PROVIDER_PROBE_VALUES": valuesPath, "FORJ_PROVIDER_PROBE_RESULT": resultPath, "FORJ_PROVIDER_PROBE_APP": app})
 			output, err := command.CombinedOutput()
 			cancel()
-			if err != nil {
-				t.Fatalf("%s/%s %s: %v\n%s", phase, app, probe.name, err, output)
+			if err != nil || !strings.Contains(string(output), "--- PASS: "+probe.name+" ") {
+				t.Fatalf("%s/%s %s did not pass (error %v)\n%s", phase, app, probe.name, err, output)
 			}
 		}
 	}

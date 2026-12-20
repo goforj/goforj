@@ -20,9 +20,9 @@ while IFS=$'\t' read -r package name; do
     fi
     "$bundle/$package.test" -test.run="^${name}$" -test.count=1 -test.paniconexit0 -test.v -test.timeout=10m
   ) </dev/null | tee "$log"
-  # The testing package exits successfully when a filter matches nothing.
-  if ! grep -Eq "^--- (PASS|SKIP): ${name} " "$log"; then
-    echo "Missing result for $package $name" >&2
+  # A missing test or a skipped prerequisite still gives the test binary exit status zero.
+  if ! grep -Eq "^--- PASS: ${name} " "$log"; then
+    echo "Missing passing result for $package $name" >&2
     exit 1
   fi
 done < "$plan"
