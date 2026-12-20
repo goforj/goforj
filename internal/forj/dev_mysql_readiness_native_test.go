@@ -22,6 +22,61 @@ type nativeMySQLReadinessFixture struct {
 	vendor, version, image, client, environment string
 }
 
+// pullNativeDatabaseImage retries a registry gateway failure once before any container starts.
+func pullNativeDatabaseImage(t *testing.T, pull func() (execx.Result, error)) (execx.Result, error) {
+	t.Helper()
+	result, err := pull()
+	if err == nil && !result.OK() {
+		for _, status := range []string{"502 Bad Gateway", "503 Service Unavailable", "504 Gateway Timeout"} {
+			if strings.Contains(result.Stderr, status) {
+				t.Logf("registry returned %s, retrying pinned image pull once", status)
+				return pull()
+			}
+		}
+	}
+	return result, err
+}
+
+// TestNativeDatabaseImagePull keeps registry retries bounded and preserves permanent failures.
+func TestNativeDatabaseImagePull(t *testing.T) {
+	failed := execx.Result{ExitCode: 1, Stderr: "registry: 502 Bad Gateway"}
+	invalid := execx.Result{ExitCode: 1, Stderr: "manifest unknown"}
+	calls := 0
+	_, err := pullNativeDatabaseImage(t, func() (execx.Result, error) {
+		calls++
+		return failed, context.Canceled
+	})
+	if calls != 1 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled pull: calls=%d err=%v", calls, err)
+	}
+	for _, tc := range []struct {
+		name        string
+		first, last execx.Result
+		calls       int
+	}{
+		{"success", execx.Result{}, execx.Result{}, 1},
+		{"invalid", invalid, invalid, 1},
+		{"recovered", failed, execx.Result{}, 2},
+		{"unavailable", execx.Result{ExitCode: 1, Stderr: "503 Service Unavailable"}, execx.Result{}, 2},
+		{"timeout", execx.Result{ExitCode: 1, Stderr: "504 Gateway Timeout"}, execx.Result{}, 2},
+		{"persistent", failed, failed, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			result, err := pullNativeDatabaseImage(t, func() (execx.Result, error) {
+				calls++
+				if calls == 1 {
+					return tc.first, nil
+				}
+				return tc.last, nil
+			})
+			if err != nil || calls != tc.calls || result.ExitCode != tc.last.ExitCode || result.Stderr != tc.last.Stderr {
+				t.Fatalf("pulls=%d result=%+v err=%v", calls, result, err)
+			}
+		})
+	}
+}
+
 // TestNativeMySQLAuthenticatedReadiness exercises legacy and current servers through fresh, concurrent initialization.
 func TestNativeMySQLAuthenticatedReadiness(t *testing.T) {
 	if os.Getenv("GOFORJ_NATIVE_MYSQL_READINESS") != "1" {
@@ -47,7 +102,9 @@ func TestNativeMySQLAuthenticatedReadiness(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 			defer cancel()
 			// Pulls are outside the production readiness budget, just as Compose pulls before preparing databases.
-			pulled, err := runNativeMySQLReadinessCommand(ctx, "", "docker", "pull", fixture.image)
+			pulled, err := pullNativeDatabaseImage(t, func() (execx.Result, error) {
+				return runNativeMySQLReadinessCommand(ctx, "", "docker", "pull", fixture.image)
+			})
 			if err != nil || !pulled.OK() {
 				t.Fatalf("pull pinned database image: %v, %s", err, pulled.Stderr)
 			}

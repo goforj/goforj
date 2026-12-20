@@ -15,6 +15,8 @@ while IFS=$'\t' read -r package name; do
     cd "$package"
     if [[ "-${CACHED_FIXTURES:-}-" == *"-$name-"* ]]; then
       export FORJ_FIXTURE_BUILD_CACHE="$RUNNER_TEMP/fixture-build"
+    elif [[ "-${CACHED_DEMOS:-}-" == *"-$name-"* ]]; then
+      export FORJ_FIXTURE_BUILD_CACHE="$RUNNER_TEMP/demo-build"
     fi
     "$bundle/$package.test" -test.run="^${name}$" -test.count=1 -test.paniconexit0 -test.v -test.timeout=10m
   ) </dev/null | tee "$log"

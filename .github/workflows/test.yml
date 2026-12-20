@@ -196,7 +196,7 @@ jobs:
         run: |
           set -euo pipefail
           go test -race -tags=integration_mysql_readiness ./internal/forj \
-            -run '^TestNativeMySQLAuthenticatedReadiness$' -parallel=3 \
+            -run '^TestNative(MySQLAuthenticatedReadiness|DatabaseImagePull)$' -parallel=3 \
             -count=1 -timeout=10m -v | tee mysql-authenticated-readiness.log
           grep -q '^--- PASS: TestNativeMySQLAuthenticatedReadiness ' mysql-authenticated-readiness.log
 
@@ -397,11 +397,8 @@ jobs:
             $2 == "TestRenderedJobsSourceMetrics" ||
             $2 == "TestRenderedSchedulerSourceMetrics" {print $2}
           ' "$plan" | paste -sd - -)
-          if [[ -n "$fixtures$demos" ]]; then
-            names="${fixtures:+$fixtures-}$demos"
-            echo "names=${names%-}" >> "$GITHUB_OUTPUT"
-            echo "key=${fixtures:-demo}" >> "$GITHUB_OUTPUT"
-          fi
+          echo "names=$fixtures" >> "$GITHUB_OUTPUT"
+          echo "demos=$demos" >> "$GITHUB_OUTPUT"
 
       - name: cache generated App builds
         id: fixture-cache
@@ -409,7 +406,14 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/fixture-build
-          key: fixture-${{ steps.fixtures.outputs.key }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+          key: fixture-${{ steps.fixtures.outputs.names }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+
+      - name: cache DemoApp dependencies independently of shard assignments
+        if: steps.fixtures.outputs.demos != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/demo-build
+          key: fixture-demo-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
 
       # Warm full App dependencies before the timed upgrade or parallel auth cases.
       - name: warm full App dependencies
@@ -425,6 +429,7 @@ jobs:
         if: matrix.shard
         env:
           CACHED_FIXTURES: ${{ steps.fixtures.outputs.names }}
+          CACHED_DEMOS: ${{ steps.fixtures.outputs.demos }}
         run: bash scripts/run-framework-shard.sh "$RUNNER_TEMP/framework" "${{ matrix.shard }}"
 
       - name: pull rendered database and mail images in parallel
