@@ -22,6 +22,7 @@ fi
 
 module_for_import() {
   case "$1" in
+    github.com/goforj/auth/authapp) echo "$1" ;;
     go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk/log/*) echo "go.opentelemetry.io/otel/sdk/log" ;;
     go.opentelemetry.io/otel/sdk/*) echo "go.opentelemetry.io/otel/sdk" ;;
     go.opentelemetry.io/proto/otlp/*) echo "go.opentelemetry.io/proto/otlp" ;;
@@ -160,6 +161,7 @@ override_version_for_module() {
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
     go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk) echo "v1.47.0" ;;
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
+    github.com/goforj/auth/authapp) echo "v0.0.0-20261220071942-d00f5845890e" ;;
     goforj.dev/orm) echo "v0.4.1" ;;
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.1" ;;

@@ -1,6 +1,6 @@
 # Auth
 
-This app ships with a generated auth package under `internal/auth`.
+{{if .LegacyAuth}}This app uses `internal/auth`.{{else}}This app uses [authapp](https://github.com/goforj/auth/tree/main/authapp). The Project owns routes and migrations.{{end}}
 
 The generated setup gives you:
 
@@ -38,7 +38,7 @@ Generated component rules:
 {{- if and (eq .StarterKit "templ_htmx") .FrontendAuth }}
 ## Generated Templ Auth Routes
 
-The templ starter owns the browser-facing auth routes and calls `internal/auth`
+The templ starter owns the browser-facing auth routes and calls the auth service
 services directly. It does not mount the JSON `/api/v1/auth/*` controller.
 
 Browser auth routes:
@@ -265,7 +265,7 @@ web.NewRoute(http.MethodGet, "/auth/me", controller.Me, authService.RequireAuth)
 Read the authenticated user inside a handler:
 
 ```go
-user := auth.CurrentUser(c)
+user := {{if .LegacyAuth}}auth{{else}}authapp{{end}}.CurrentUser(c)
 if user == nil {
 	return c.JSON(http.StatusUnauthorized, map[string]any{"ok": false})
 }
@@ -297,4 +297,4 @@ Operator-oriented auth commands typically include:
 - Refresh rotation is intentional. Reuse of old refresh material should be treated as invalid.
 - Request auth should prefer cached profile reads plus short-lived cached security-state checks, not full cached user records for credential or lockout decisions.
 - `Mail` should remain wired even if your app does not yet expose every auth flow in the UI.
-- Keep this README aligned with `internal/auth` routes, env vars, and policy behavior whenever auth changes.
+- Keep this README aligned with auth routes, env vars, and policy behavior whenever auth changes.

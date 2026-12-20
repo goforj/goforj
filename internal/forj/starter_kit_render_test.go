@@ -602,9 +602,9 @@ func TestScaffoldTemplHTMXStarterKit(t *testing.T) {
 		`rec.Result().Cookies()`,
 		`req.AddCookie(cookie)`,
 		`HX-Redirect`,
-		`auth.NewService`,
+		`authapp.NewService`,
 		`database.NewORM(conns)`,
-		`auth.NewOAuthProviders`,
+		`authapp.NewOAuthProviders`,
 		`metrics.NewManager`,
 	} {
 		if !strings.Contains(controllerTestText, expected) {
@@ -881,7 +881,7 @@ func TestTemplSessionChanges(t *testing.T) {
 	components.Metrics, components.OAuth = true, true
 	render()
 	assertStarterKitFileContains(t, tests, "metrics.NewManager()")
-	assertStarterKitFileContains(t, tests, "auth.NewOAuthProviders()")
+	assertStarterKitFileContains(t, tests, "authapp.NewOAuthProviders()")
 	*components = project.Components{WebUI: true}
 	render()
 	assertFileOmits(t, controller, "requirePageAuth")
@@ -983,10 +983,10 @@ func TestStarterAuthRouteChanges(t *testing.T) {
 	render(true)
 	render(false)
 	assertStarterKitFileContains(t, routes, "api.Mount(authController.Routes())")
-	assertStarterKitFileContains(t, providers, "auth.NewController")
+	assertStarterKitFileContains(t, providers, "authapp.NewController")
 	render(true)
 	assertFileOmits(t, routes, "authController")
-	assertFileOmits(t, providers, "auth.NewController")
+	assertFileOmits(t, providers, "authapp.NewController")
 	content, err := os.ReadFile(providers)
 	if err != nil {
 		t.Fatal(err)

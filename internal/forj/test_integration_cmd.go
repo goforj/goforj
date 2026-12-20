@@ -609,7 +609,7 @@ func (cmd *TestIntegrationCmd) writeRenderedIntegrationConfig(dir, variant strin
 // renderedIntegrationSteps maps a user target to deterministic generated-package test commands.
 func renderedIntegrationSteps(tag, target string) ([]integrationStep, error) {
 	all := []integrationStep{
-		{name: "auth", args: []string{"go", "test", "./internal/auth", "-tags=integration," + tag}},
+		{name: "auth", args: []string{"go", "test", "github.com/goforj/auth/authapp", "-tags=integration," + tag}},
 		{name: "makecmd", args: []string{"go", "test", "./internal/modelgentest", "-tags=integration," + tag}},
 		{name: "migrations", args: []string{"go", "test", "./migrations", "-tags=integration," + tag}},
 		{name: "database", args: []string{"go", "test", "./internal/resources/database", "-tags=integration," + tag}},

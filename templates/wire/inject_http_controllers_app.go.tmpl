@@ -1,3 +1,4 @@
+{{ $auth := "authapp" -}}{{ if .LegacyAuth }}{{ $auth = "auth" }}{{ end -}}
 // App-owned Wire injector. EDIT THIS FILE.
 // Add HTTP controller providers here, or use `forj make:controller`.
 
@@ -10,7 +11,7 @@ import (
 	"{{.GoModuleName}}/internal/appsettings"
 {{- end }}
 {{- if and .Components.Auth .Components.HasDatabase (or (ne .StarterKit "templ_htmx") (not .FrontendAuth)) }}
-	"{{.GoModuleName}}/internal/auth"
+	{{if .LegacyAuth}}"{{.GoModuleName}}/internal/auth"{{else}}"github.com/goforj/auth/authapp"{{end}}
 {{- end }}
 	"{{.GoModuleName}}/internal/hello"
 {{- if and .Components.DemoApp .Components.HasDatabase }}
@@ -28,7 +29,7 @@ var appHttpControllerSet = wire.NewSet(
 	appsettings.NewController,
 {{- end }}
 {{- if and .Components.Auth .Components.HasDatabase (or (ne .StarterKit "templ_htmx") (not .FrontendAuth)) }}
-	auth.NewController,
+	{{$auth}}.NewController,
 {{- end }}
 	hello.NewController,
 {{- if and .Components.DemoApp .Components.HasDatabase }}

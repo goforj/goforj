@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"example.com/catalog/internal/auth"
 	"example.com/catalog/internal/billing"
 	"example.com/catalog/internal/jobs"
 	"example.com/catalog/internal/testing/app"
+	"github.com/goforj/auth/authapp"
 	"goforj.dev/feature"
 	"goforj.dev/mail"
 	"goforj.dev/notification"
@@ -151,7 +151,7 @@ func checkInvoiceDispatch(t *testing.T, a *app.App, now time.Time) {
 		return sent.Subject == fmt.Sprintf("Invoice for account %d", owner.ID) &&
 			len(sent.To) == 1 && sent.To[0].Email == "owner@example.com"
 	})
-	user, err := a.DB.Query[auth.User]().ByID(t.Context(), id)
+	user, err := a.DB.Query[authapp.User]().ByID(t.Context(), id)
 	if err != nil || user.Username != owner.Username {
 		t.Fatalf("missing invoice owner in App database: %v", err)
 	}

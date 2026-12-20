@@ -10,6 +10,7 @@ import (
 	_ "os/exec"
 	_ "testing"
 
+	_ "github.com/goforj/auth/authapp"
 	_ "goforj.dev/command"
 	_ "goforj.dev/env/v3"
 	_ "goforj.dev/orm"

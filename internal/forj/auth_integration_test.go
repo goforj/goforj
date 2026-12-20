@@ -149,15 +149,11 @@ func assertRenderedMailComponent(t *testing.T, projectDir string, enabled bool) 
 func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabled bool) {
 	t.Helper()
 
+	if _, err := os.Stat(filepath.Join(projectDir, "internal", "auth")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected local auth package: %v", err)
+	}
 	requiredFiles := []string{
-		filepath.Join(projectDir, "internal", "auth", "identity.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_state.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider_apple.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider_github.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider_google.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider_microsoft.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_integration_test.go"),
+		filepath.Join(projectDir, "migrations", "app", "default", "2026_12_20_000008_oauth_bindings.go"),
 		filepath.Join(projectDir, "migrations", "app", "default", "2026_04_09_000006_auth_identities.go"),
 		filepath.Join(projectDir, "migrations", "app", "default", "2026_04_09_000007_auth_oauth_states.go"),
 	}
@@ -171,25 +167,12 @@ func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabl
 		}
 	}
 
-	controllerPath := filepath.Join(projectDir, "internal", "auth", "controller.go")
-	controllerSrc, err := os.ReadFile(controllerPath)
-	if err != nil {
-		t.Fatalf("read %s: %v", controllerPath, err)
-	}
-	hasOAuthRoute := strings.Contains(string(controllerSrc), "/auth/oauth/:provider/")
-	if enabled && !hasOAuthRoute {
-		t.Fatalf("expected oauth routes in %s", controllerPath)
-	}
-	if !enabled && hasOAuthRoute {
-		t.Fatalf("expected oauth routes to be absent from %s", controllerPath)
-	}
-
 	injectPath := filepath.Join(projectDir, "app", "wire", "inject_auth.go")
 	injectSrc, err := os.ReadFile(injectPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", injectPath, err)
 	}
-	hasOAuthProviders := strings.Contains(string(injectSrc), "auth.NewOAuthProviders")
+	hasOAuthProviders := strings.Contains(string(injectSrc), "authapp.NewOAuthProviders")
 	if enabled && !hasOAuthProviders {
 		t.Fatalf("expected oauth authSet wiring in %s", injectPath)
 	}
@@ -206,7 +189,7 @@ func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabl
 		t.Fatalf("expected OAuth configuration to stay out of %s", envPath)
 	}
 
-	readmePath := filepath.Join(projectDir, "internal", "auth", "README.md")
+	readmePath := filepath.Join(projectDir, "docs", "auth.md")
 	readmeSrc, err := os.ReadFile(readmePath)
 	if err != nil {
 		t.Fatalf("read %s: %v", readmePath, err)
@@ -311,8 +294,8 @@ func renderAuthIntegrationApp(t *testing.T, tc authRenderedIntegrationCase) stri
 // runRenderedAuthPackageTests centralizes run rendered auth package tests behavior so callers follow the same contract.
 func runRenderedAuthPackageTests(t *testing.T, projectDir, driver string, envOverrides map[string]string) {
 	t.Helper()
-	args := []string{"go", "test", "./internal/auth", "-tags=integration," + driver, "-count=1", "-run", "^Test(AuthInputErrors|LoginRules|AuthAdapterInput)$"}
-	label := "go test ./internal/auth (request validation)"
+	args := []string{"go", "test", "github.com/goforj/auth/authapp", "-count=1", "-run", "^Test(AuthInputErrors|LoginRules|AuthAdapterInput)$"}
+	label := "go test github.com/goforj/auth/authapp (request validation)"
 	testEnv := fixtureBuildEnv()
 	testEnv["DB_DRIVER"] = driver
 	testEnv["DB_SUPPORTED_DRIVERS"] = driver

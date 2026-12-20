@@ -84,6 +84,10 @@ func (p *ProjectRenderer) requiresAppProviderRefresh(app project.App) (bool, err
 		}
 	}
 	if httpTestkit && components.Auth && components.HasDatabase() {
+		local, err := p.workspace.exists("internal/auth/service.go")
+		if err != nil || !local {
+			return false, err
+		}
 		isolated, err := p.workspace.localPackageDeclares("internal/auth", "NewIsolatedService")
 		if err != nil {
 			return false, fmt.Errorf("inspect auth test providers: %w", err)

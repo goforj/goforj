@@ -60,7 +60,41 @@ func openAPIOptions(paths paths, buildTags []string) (webindex.OpenAPIOptions, e
 	if err != nil {
 		return webindex.OpenAPIOptions{}, fmt.Errorf("inspect generated auth package for %q: %w", authControllerPath, err)
 	}
-	if !parsed || !generatedAuthControllerTypesExact(authFiles) {
+	if !parsed {
+		// Library controllers live outside the Project. Scope the middleware rule
+		// to the exact imported service in the App's composition.
+		const library = "github.com/goforj/auth/authapp"
+		group, controller, err := generatedRoutePolicies(paths.routeComposition, library)
+		if err != nil {
+			return webindex.OpenAPIOptions{}, err
+		}
+		if group {
+			source, err := projectSourcePath(paths.root, paths.routeComposition)
+			if err != nil {
+				return webindex.OpenAPIOptions{}, err
+			}
+			options.MiddlewareSecurityRules = []webindex.OpenAPIMiddlewareSecurityRule{{Expression: "authService.RequireAuth", SourceFile: source, Function: "ProvideRoutes", Requirements: requireAuth}}
+		}
+		if controller {
+			for _, op := range []struct{ method, name string }{
+				{"POST", "RequestEmailVerification"}, {"POST", "ChangePassword"}, {"POST", "UpdateProfile"}, {"POST", "LogoutAll"}, {"GET", "Me"}, {"GET", "Sessions"}, {"POST", "RevokeSession"}, {"GET", "StartOAuthLink"}, {"POST", "Refresh"},
+			} {
+				policy := requireAuth
+				if op.name == "Refresh" {
+					policy = refreshAuth
+				}
+				options.Operations = append(options.Operations, webindex.OpenAPIOperationOverride{
+					Match:    webindex.OpenAPIOperationSelector{ImportPath: library, Receiver: "Controller", Function: op.name, Method: op.method},
+					Security: &webindex.OpenAPISecurityPolicy{Requirements: cloneSecurityRequirements(policy)},
+				})
+			}
+		}
+		if group || controller {
+			options.SecuritySchemes = generatedAuthSecuritySchemes()
+		}
+		return options, nil
+	}
+	if !generatedAuthControllerTypesExact(authFiles) {
 		return options, nil
 	}
 	groupAuthSelected, authRoutesSelected, err := generatedRoutePolicies(paths.routeComposition, generatedAuthImportPath)

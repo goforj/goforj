@@ -927,3 +927,38 @@ func writeOpenAPIFile(t *testing.T, path string, content string) {
 		t.Fatalf("write OpenAPI fixture: %v", err)
 	}
 }
+
+// TestLibraryAuthPolicy checks an App with no local auth controller.
+func TestLibraryAuthPolicy(t *testing.T) {
+	root := t.TempDir()
+	writeOpenAPIFile(t, filepath.Join(root, ".goforj.yml"), `project_name: Commerce
+module_name: example.com/commerce
+render:
+  components:
+    web_api: true
+    auth: true
+    database_sqlite: true
+`)
+	composition := filepath.Join(root, "app", "routes.go")
+	writeOpenAPIFile(t, composition, `package app
+import (
+ "github.com/goforj/auth/authapp"
+ "goforj.dev/web"
+)
+func ProvideRoutes(authController *authapp.Controller, authService *authapp.Service) []web.RouteGroup {
+ var routes web.RouteMap
+ api:=routes.Group("/api/v1")
+ api.Mount(authController.Routes())
+ protected:=api.With(authService.RequireAuth)
+ protected.Mount(hello.Routes())
+ return routes.Groups()
+}
+`)
+	options, err := openAPIOptions(paths{root: root, appName: "app", routeComposition: composition}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(options.MiddlewareSecurityRules) != 1 || len(options.Operations) != 9 {
+		t.Fatalf("library policy missing: %d rules, %d operations", len(options.MiddlewareSecurityRules), len(options.Operations))
+	}
+}

@@ -205,6 +205,7 @@ type templateRenderConfig struct {
 	LocalKongHelp               bool
 	HelpImportAlias             string
 	LegacyTestHTTPClient        bool
+	LegacyAuth                  bool
 	CustomLighthouseDashboard   bool
 	Fingerprint                 databaseFingerprintRenderValues
 	App                         project.App
@@ -455,6 +456,10 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		return err
 	}
 	projectComponents := project.ProjectComponents(p.config)
+	legacyAuth, err := p.workspace.exists("internal/auth/service.go")
+	if err != nil {
+		return fmt.Errorf("inspect Project auth: %w", err)
+	}
 	if err := projectComponents.ValidateRenderContract(); err != nil {
 		return fmt.Errorf("project component envelope: %w", err)
 	}
@@ -933,25 +938,6 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		{
 			title:   "Auth Components Rendering",
 			enabled: projectComponents.Auth && projectComponents.HasDatabase(),
-			templates: []string{
-				"internal/auth/mail_delivery.go.tmpl",
-				"internal/auth/README.md.tmpl",
-				"internal/auth/controller.go.tmpl",
-				"internal/auth/controller_test.go.tmpl",
-				"internal/auth/delivery.go.tmpl",
-				"internal/auth/bootstrap_cmd.go.tmpl",
-				"internal/auth/create_user_cmd.go.tmpl",
-				"internal/auth/create_user_cmd_test.go.tmpl",
-				"internal/auth/email_verification.go.tmpl",
-				"internal/auth/login_attempt.go.tmpl",
-				"internal/auth/service_integration_test.go.tmpl",
-				"internal/auth/password_reset.go.tmpl",
-				"internal/auth/set_password_cmd.go.tmpl",
-				"internal/auth/service.go.tmpl",
-				"internal/auth/session.go.tmpl",
-				"internal/auth/user.go.tmpl",
-				"internal/auth/queries_gen.go.tmpl",
-			},
 			action: func() error {
 				if !input.renderAll {
 					if err := p.writeTemplateMappings([]templateMapping{
@@ -966,32 +952,74 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 						return err
 					}
 				}
-				return p.seedTypedMigrations(
+				if err := p.seedTypedMigrations(
 					"migrations/builtin/2026_04_09_000001_auth_users.go",
 					"migrations/builtin/2026_04_09_000002_auth_sessions.go",
 					"migrations/builtin/2026_04_09_000003_auth_password_resets.go",
 					"migrations/builtin/2026_04_09_000004_auth_login_attempts.go",
 					"migrations/builtin/2026_04_09_000005_auth_email_verifications.go",
+				); err != nil {
+					return err
+				}
+				if legacyAuth {
+					return p.writeTemplatesOnce([]string{
+						"internal/auth/mail_delivery.go.tmpl",
+						"internal/auth/README.md.tmpl",
+						"internal/auth/controller.go.tmpl",
+						"internal/auth/controller_test.go.tmpl",
+						"internal/auth/delivery.go.tmpl",
+						"internal/auth/bootstrap_cmd.go.tmpl",
+						"internal/auth/create_user_cmd.go.tmpl",
+						"internal/auth/create_user_cmd_test.go.tmpl",
+						"internal/auth/email_verification.go.tmpl",
+						"internal/auth/login_attempt.go.tmpl",
+						"internal/auth/service_integration_test.go.tmpl",
+						"internal/auth/password_reset.go.tmpl",
+						"internal/auth/set_password_cmd.go.tmpl",
+						"internal/auth/service.go.tmpl",
+						"internal/auth/session.go.tmpl",
+						"internal/auth/user.go.tmpl",
+						"internal/auth/queries_gen.go.tmpl",
+					})
+				}
+				if !input.renderAll {
+					if err := p.seedAuthOptions(project.DefaultApp()); err != nil {
+						return err
+					}
+				}
+				if err := p.writeTemplateMappingsOnce([]templateMapping{mapTemplateTo("internal/auth/README.md.tmpl", "docs/auth.md")}); err != nil {
+					return err
+				}
+				return p.seedTypedMigrations(
+					"migrations/builtin/2026_12_19_000006_browser_sessions.go",
+					"migrations/builtin/2026_12_20_000007_bind_auth_grants.go",
 				)
 			},
 		},
 		{
 			title:   "OAuth Components Rendering",
 			enabled: projectComponents.Auth && projectComponents.OAuth && projectComponents.HasDatabase(),
-			templates: []string{
-				"internal/auth/identity.go.tmpl",
-				"internal/auth/oauth_provider.go.tmpl",
-				"internal/auth/oauth_provider_apple.go.tmpl",
-				"internal/auth/oauth_provider_github.go.tmpl",
-				"internal/auth/oauth_provider_google.go.tmpl",
-				"internal/auth/oauth_provider_microsoft.go.tmpl",
-				"internal/auth/oauth_integration_test.go.tmpl",
-				"internal/auth/oauth_state.go.tmpl",
-			},
 			action: func() error {
-				return p.seedTypedMigrations(
+				if err := p.seedTypedMigrations(
 					"migrations/builtin/2026_04_09_000006_auth_identities.go",
 					"migrations/builtin/2026_04_09_000007_auth_oauth_states.go",
+				); err != nil {
+					return err
+				}
+				if legacyAuth {
+					return p.writeTemplatesOnce([]string{
+						"internal/auth/identity.go.tmpl",
+						"internal/auth/oauth_provider.go.tmpl",
+						"internal/auth/oauth_provider_apple.go.tmpl",
+						"internal/auth/oauth_provider_github.go.tmpl",
+						"internal/auth/oauth_provider_google.go.tmpl",
+						"internal/auth/oauth_provider_microsoft.go.tmpl",
+						"internal/auth/oauth_integration_test.go.tmpl",
+						"internal/auth/oauth_state.go.tmpl",
+					})
+				}
+				return p.seedTypedMigrations(
+					"migrations/builtin/2026_12_20_000008_oauth_bindings.go",
 				)
 			},
 		},
@@ -2890,6 +2918,13 @@ func (p *ProjectRenderer) renderNamedApps() error {
 	return nil
 }
 
+// seedAuthOptions keeps customization separate from the regenerated injector.
+func (p *ProjectRenderer) seedAuthOptions(app project.App) error {
+	return p.writeTemplateMappingsOnceForApp(app, []templateMapping{
+		mapTemplateTo("wire/auth_options.go.tmpl", filepath.Join(projectlayout.WireDir(".", app), "auth_options.go")),
+	})
+}
+
 // renderApp writes the app entrypoint, composition files, and app-local Wire graph.
 func (p *ProjectRenderer) renderApp(app project.App) error {
 	app = projectlayout.NormalizeApp(app)
@@ -2910,6 +2945,17 @@ func (p *ProjectRenderer) renderApp(app project.App) error {
 	}
 	if err := p.writeTemplateMappingsOnceForApp(app, p.appOwnedMappings(app)); err != nil {
 		return err
+	}
+	if components := appRenderComponents(p.config, app); components.Auth && components.HasDatabase() {
+		legacy, err := p.workspace.exists("internal/auth/service.go")
+		if err != nil {
+			return err
+		}
+		if !legacy {
+			if err := p.seedAuthOptions(app); err != nil {
+				return err
+			}
+		}
 	}
 	if err := p.renderAppTestkit(app); err != nil {
 		return err
@@ -4260,6 +4306,13 @@ func (p *ProjectRenderer) prepareTemplateData(tmpl string, data any) (any, error
 		value = p.workspace.templateDataForApp(&config, project.DefaultApp())
 	}
 	if config, ok := value.(templateRenderConfig); ok {
+		if config.Components.Auth {
+			local, err := p.workspace.exists("internal/auth/service.go")
+			if err != nil {
+				return nil, err
+			}
+			config.LegacyAuth = local
+		}
 		if tmpl == "testing/app.go.tmpl" {
 			local, err := p.workspace.legacyTestHTTPClient()
 			if err != nil {

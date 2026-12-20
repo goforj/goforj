@@ -1,3 +1,4 @@
+{{ $auth := "authapp" -}}{{ if .LegacyAuth }}{{ $auth = "auth" }}{{ end -}}
 // App-owned command registration. EDIT THIS FILE.
 // Add command fields here, or use `forj make:command`.
 
@@ -6,7 +7,7 @@ package {{.AppPackageName}}
 import (
 	"goforj.dev/command"
 {{- if and .Components.Auth .Components.HasDatabase }}
-	"{{.GoModuleName}}/internal/auth"
+	{{if .LegacyAuth}}"{{.GoModuleName}}/internal/auth"{{else}}"github.com/goforj/auth/authapp"{{end}}
 {{- end }}
 	"{{.GoModuleName}}/internal/cmd"
 {{- if and .Components.DemoApp .Components.HasDatabase }}
@@ -20,9 +21,9 @@ type Commands struct {
 	ResourcesCmd cmd.ResourcesCmd
 	AboutCmd cmd.AboutCmd
 	{{- if and .Components.Auth .Components.HasDatabase }}
-	AuthCreateUserCmd auth.CreateUserCmd
-	AuthSetPasswordCmd auth.SetPasswordCmd
-	AuthBootstrapCmd auth.BootstrapCmd
+	AuthCreateUserCmd {{$auth}}.CreateUserCmd
+	AuthSetPasswordCmd {{$auth}}.SetPasswordCmd
+	AuthBootstrapCmd {{$auth}}.BootstrapCmd
 	{{- end }}
 	{{- if or .Components.WebAPI .Components.WebUI }}
 	HealthCmd cmd.HealthCmd
@@ -45,9 +46,9 @@ func NewCommands(
 	resourcesCmd *cmd.ResourcesCmd,
 	aboutCmd *cmd.AboutCmd,
 	{{- if and .Components.Auth .Components.HasDatabase }}
-	authCreateUserCmd *auth.CreateUserCmd,
-	authSetPasswordCmd *auth.SetPasswordCmd,
-	authBootstrapCmd *auth.BootstrapCmd,
+	authCreateUserCmd *{{$auth}}.CreateUserCmd,
+	authSetPasswordCmd *{{$auth}}.SetPasswordCmd,
+	authBootstrapCmd *{{$auth}}.BootstrapCmd,
 	{{- end }}
 	{{- if or .Components.WebAPI .Components.WebUI }}
 	healthCmd *cmd.HealthCmd,
