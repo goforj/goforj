@@ -284,3 +284,24 @@ func TestMakerGroupRejectsLinkedFile(t *testing.T) {
 		t.Fatalf("accepted linked destination: %v", err)
 	}
 }
+
+// TestAppRBACDatabase prevents a sibling App's database from masking a missing worker dependency.
+func TestAppRBACDatabase(t *testing.T) {
+	t.Chdir(t.TempDir())
+	config := &project.Config{
+		Render: project.RenderConfig{Components: project.Components{CLI: true}},
+		Apps: map[string]project.AppConfig{
+			"reports": {Components: project.Components{DatabaseSQLite: true}},
+			"worker":  {Components: project.Components{RBAC: true}},
+		},
+	}
+	renderer := projectRendererForTest(t, config)
+	apps := renderer.workspace.runtimeApps(config)
+	if err := renderer.validateAppComposition(apps); err == nil || !strings.Contains(err.Error(), "worker") || !strings.Contains(err.Error(), "rbac component requires a database") {
+		t.Fatalf("worker without a database: %v", err)
+	}
+	config.Render.Components.DatabaseSQLite = true
+	if err := renderer.validateAppComposition(apps); err != nil {
+		t.Fatalf("worker with shared database: %v", err)
+	}
+}

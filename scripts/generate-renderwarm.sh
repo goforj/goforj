@@ -22,6 +22,7 @@ fi
 
 module_for_import() {
   case "$1" in
+    github.com/goforj/authz/rbac/ormrbac) echo "$1" ;;
     go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk/log/*) echo "go.opentelemetry.io/otel/sdk/log" ;;
     go.opentelemetry.io/otel/sdk/*) echo "go.opentelemetry.io/otel/sdk" ;;
     go.opentelemetry.io/proto/otlp/*) echo "go.opentelemetry.io/proto/otlp" ;;
@@ -154,13 +155,14 @@ generated_version_for_module() {
 
 override_version_for_module() {
   case "$1" in
-    goforj.dev) echo "v0.56.1-0.20261219013056-2481b3e43380" ;;
+    goforj.dev) echo "v0.57.1-0.20261220080829-5898dd0ae137" ;;
     google.golang.org/grpc) echo "v1.83.2" ;;
     github.com/andybalholm/brotli) echo "v1.2.7" ;;
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
     go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk) echo "v1.47.0" ;;
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
-    github.com/goforj/authz) echo "v0.2.0" ;;
+    github.com/goforj/authz) echo "v0.2.1-0.20261220075931-fd8e3f1ddd49" ;;
+    github.com/goforj/authz/rbac/ormrbac) echo "v0.0.0-20261220080210-78a56e758c8c" ;;
     goforj.dev/orm) echo "v0.4.1" ;;
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.1" ;;
@@ -263,12 +265,11 @@ while IFS= read -r path; do
 done < "$go_files_file"
 
 {
-  # Persistent RBAC still requires local module replacements until both modules ship.
   sed 's/^"//' "$raw_imports_file" \
     | sed 's/"$//' \
     | grep -Ev '^$' \
     | grep -E '^(charm\.land|github\.com|go\.opentelemetry\.io|golang\.org/x|gopkg\.in)/[A-Za-z0-9._/~+-]+(/[A-Za-z0-9._/~+-]+)*$' \
-    | grep -Ev '^github\.com/goforj/(goforj|authz/rbac)(/|$)'
+    | grep -Ev '^github\.com/goforj/goforj(/|$)'
   # Framework import paths also occur in telemetry scope strings. Select actual import lines.
   while IFS= read -r path; do
     awk '

@@ -9,6 +9,8 @@ import (
 	_ "github.com/go-sql-driver/mysql"
 	_ "github.com/goforj/authz"
 	_ "github.com/goforj/authz/authzhttp"
+	_ "github.com/goforj/authz/rbac"
+	_ "github.com/goforj/authz/rbac/ormrbac"
 	_ "github.com/goforj/null/v6"
 	_ "github.com/goforj/wire"
 	_ "github.com/golang-jwt/jwt/v5"

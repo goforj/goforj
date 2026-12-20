@@ -13,18 +13,13 @@ import (
 	"goforj.dev/project"
 )
 
-// TestAuthorizationProject composes the unreleased sibling with a generated API and a separate worker App.
+// TestAuthorizationProject exercises the pinned RBAC modules in a generated API and a separate worker App.
 func TestAuthorizationProject(t *testing.T) {
-	root := os.Getenv("GOFORJ_AUTHZ_PATH")
-	if root == "" {
-		t.Skip("set GOFORJ_AUTHZ_PATH to the authz checkout containing rbac/ormrbac")
-	}
 	dir := t.TempDir()
 	components := project.Components{CLI: true, WebAPI: true, Auth: true, Authorization: true, RBAC: true, DatabaseSQLite: true, Cache: true, Mail: true, Jobs: true, Scheduler: true}
 	worker := project.Components{CLI: true, Authorization: true, RBAC: true, DatabaseSQLite: true, Cache: true, Jobs: true, Scheduler: true}
 	request := testkit.RenderProjectRequest{
-		Config:         project.Config{ProjectName: "Portal", GoModuleName: "example.com/portal", Render: project.RenderConfig{Components: components}, Apps: map[string]project.AppConfig{"worker": {Components: worker}}},
-		ModuleReplaces: map[string]string{"github.com/goforj/authz": root, "github.com/goforj/authz/rbac/ormrbac": filepath.Join(root, "rbac", "ormrbac")},
+		Config: project.Config{ProjectName: "Portal", GoModuleName: "example.com/portal", Render: project.RenderConfig{Components: components}, Apps: map[string]project.AppConfig{"worker": {Components: worker}}},
 	}
 	testkit.RenderProjectWithForj(t, dir, request)
 	forj := testkit.EnsureIntegrationForjBinary(t)

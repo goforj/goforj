@@ -104,13 +104,6 @@ func (worker renderComboWorker) run(combo renderCombo) *renderComboFailure {
 		}
 	}
 
-	if root := os.Getenv("GOFORJ_AUTHZ_PATH"); cfg.Render.Components.RBAC && root != "" {
-		if cfg.Render.ModuleReplaces == nil {
-			cfg.Render.ModuleReplaces = make(map[string]string)
-		}
-		cfg.Render.ModuleReplaces["github.com/goforj/authz"] = root
-		cfg.Render.ModuleReplaces["github.com/goforj/authz/rbac/ormrbac"] = filepath.Join(root, "rbac", "ormrbac")
-	}
 	console.Actionf("Rendering components %s", strings.Join(combo.enabled, ", "))
 
 	timer := newStepTimer()

@@ -1487,9 +1487,9 @@ func (p *ProjectRenderer) requiresFrameworkUpgrade(app project.App) (bool, error
 		return false, p.workspace.logicalError(err)
 	}
 	// A current manager can still wrap a library that predates the generated assertions.
-	desired := []string{"goforj.dev@" + coredeps.FrameworkModuleMinimum}
+	components := appRenderComponents(p.config, app)
+	desired := []string{"goforj.dev@" + coredeps.FrameworkMinimumFor(components)}
 	if supportsAppTestkit(p.config, app) {
-		components := appRenderComponents(p.config, app)
 		for _, dep := range []struct {
 			enabled bool
 			module  string
