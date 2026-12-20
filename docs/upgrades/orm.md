@@ -32,7 +32,7 @@ Check each old relationship against actual foreign keys and the generated loader
 
 ## Update App-owned wiring
 
-Update the Project's `goforj.dev` requirement to the target release before running App commands. Match the target render's ORM and driver versions in each affected module. This scaffold uses `goforj.dev/orm` and `goforj.dev/orm/cmd/ormgen` at `v0.3.0`. The maker runs the pinned CLI itself.
+Update the Project's `goforj.dev` requirement to the target release before running App commands. Match the target render's ORM and driver versions in each affected module. This scaffold uses `goforj.dev/orm` and `goforj.dev/orm/cmd/ormgen` at `v0.4.0`. The maker runs the pinned CLI itself.
 
 | App-owned code | Change |
 | --- | --- |

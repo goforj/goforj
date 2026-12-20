@@ -163,16 +163,16 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "goforj.dev/scheduler/v2", version: "v2.6.0"},
 		{module: "github.com/goforj/null/v6", version: "v6.0.2"},
 		{module: "github.com/goforj/wire", version: "v1.4.0"},
-		{module: "goforj.dev/events", version: "v0.5.1"},
-		{module: "goforj.dev/events/eventscore", version: "v0.5.1"},
-		{module: "goforj.dev/events/driver/gcppubsubevents", version: "v0.5.1"},
-		{module: "goforj.dev/events/driver/kafkaevents", version: "v0.5.1"},
-		{module: "goforj.dev/events/driver/natsevents", version: "v0.5.1"},
-		{module: "goforj.dev/events/driver/natsjetstreamevents", version: "v0.5.1"},
-		{module: "goforj.dev/events/driver/redisevents", version: "v0.5.1"},
-		{module: "goforj.dev/events/driver/snsevents", version: "v0.5.1"},
-		{module: "goforj.dev/events/eventsfake", version: "v0.5.1"},
-		{module: "goforj.dev/events/eventstest", version: "v0.5.1"},
+		{module: "goforj.dev/events", version: "v0.5.2"},
+		{module: "goforj.dev/events/eventscore", version: "v0.5.2"},
+		{module: "goforj.dev/events/driver/gcppubsubevents", version: "v0.5.2"},
+		{module: "goforj.dev/events/driver/kafkaevents", version: "v0.5.2"},
+		{module: "goforj.dev/events/driver/natsevents", version: "v0.5.2"},
+		{module: "goforj.dev/events/driver/natsjetstreamevents", version: "v0.5.2"},
+		{module: "goforj.dev/events/driver/redisevents", version: "v0.5.2"},
+		{module: "goforj.dev/events/driver/snsevents", version: "v0.5.2"},
+		{module: "goforj.dev/events/eventsfake", version: "v0.5.2"},
+		{module: "goforj.dev/events/eventstest", version: "v0.5.2"},
 		{module: "goforj.dev/env/v3", version: "v3.0.0"},
 		{module: "goforj.dev/str/v3", version: "v3.1.0"},
 		{module: "goforj.dev/queue", version: "v0.8.1"},
@@ -331,7 +331,7 @@ func TestIsDownloadedFramework(t *testing.T) {
 // TestDatabaseRendersPinORM prevents tidy from searching the parent framework for a nested module.
 func TestDatabaseRendersPinORM(t *testing.T) {
 	for _, components := range []project.Components{{DatabaseSQLite: true}, {DatabaseMySQL: true}, {DatabasePostgres: true}, {DemoApp: true}} {
-		if !slices.Contains(SyncCoreLibraries(components), "goforj.dev/orm@v0.3.0") {
+		if !slices.Contains(SyncCoreLibraries(components), "goforj.dev/orm@v0.4.0") {
 			t.Errorf("missing native ORM requirement before tidy for %+v", components)
 		}
 	}
