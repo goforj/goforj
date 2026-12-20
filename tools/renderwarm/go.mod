@@ -9,6 +9,7 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-co-op/gocron/v2 v2.23.2
 	github.com/go-sql-driver/mysql v1.11.0
+	github.com/goforj/authz v0.2.0
 	github.com/goforj/null/v6 v6.0.2
 	github.com/goforj/wire v1.4.0
 	github.com/golang-jwt/jwt/v5 v5.3.1

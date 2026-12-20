@@ -165,6 +165,8 @@ func prSentinelRenderCombos() []renderCombo {
 		id  string
 		cfg project.Components
 	}{
+		{id: "sentinel_authorization", cfg: project.Components{CLI: true, WebAPI: true, Authorization: true}},
+		{id: "sentinel_rbac", cfg: project.Components{CLI: true, WebAPI: true, Auth: true, DatabaseSQLite: true, Authorization: true, RBAC: true, Cache: true}},
 		{
 			id:  "sentinel_recommended_default",
 			cfg: project.DefaultSelectedComponents(),

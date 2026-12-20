@@ -23,6 +23,12 @@ import (
 
 	"{{.GoModuleName}}/{{.AppImportPath}}"
 	"{{.GoModuleName}}/internal/runtime"
+{{- if .Components.Authorization }}
+ "github.com/goforj/authz"
+{{- end }}
+{{- if .Components.RBAC }}
+ "github.com/goforj/authz/rbac"
+{{- end }}
 {{- if .Components.Feature }}
 	"{{.GoModuleName}}/internal/resources/features"
 {{- end }}
@@ -60,6 +66,12 @@ import (
 
 // App is the root App resource
 type App struct {
+{{- if .Components.Authorization }}
+ access *authz.Access
+{{- end }}
+{{- if .Components.RBAC }}
+ roles *rbac.Store
+{{- end }}
 {{- if .Components.Feature }}
 	features *features.Manager
 {{- end }}
@@ -396,6 +408,12 @@ func NewApplication(
 	_ *demoPreseedReady,
 	{{- end }}
 	appLogger *logger.AppLogger,
+{{- if .Components.Authorization }}
+ access *authz.Access,
+{{- end }}
+{{- if .Components.RBAC }}
+ roles *rbac.Store,
+{{- end }}
 	rootCmd *{{.AppPackageName}}.RootCmd,
 	appTimeouts *runtime.Timeouts,
 	lifecycleRegistry *{{.AppPackageName}}.LifecycleRegistry,
@@ -457,6 +475,12 @@ func NewApplication(
 	lifecycleRegistry.Register(lifecycleManager)
 
 	return App{
+{{- if .Components.Authorization }}
+ access: access,
+{{- end }}
+{{- if .Components.RBAC }}
+ roles: roles,
+{{- end }}
 {{- if .Components.Feature }}
 		features: featureManager,
 {{- end }}
@@ -640,6 +664,14 @@ func (a *App) appShutdownTimeout() time.Duration {
 	return a.appTimeouts.ShutdownTimeout()
 }
 
+{{ if .Components.Authorization }}
+// Authorization returns the catalog compiled for this App.
+func (a *App) Authorization() *authz.Access { return a.access }
+{{- end }}
+{{- if .Components.RBAC }}
+ // Roles returns the revisioned role store for this App.
+func (a *App) Roles() *rbac.Store { return a.roles }
+{{- end }}
 {{ if .Components.Feature }}
 // Features returns this App's configured evaluator resources without capturing request state.
 func (a *App) Features() *features.Manager { return a.features }

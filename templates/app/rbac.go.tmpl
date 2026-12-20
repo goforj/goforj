@@ -1,0 +1,27 @@
+package {{.AppPackageName}}
+
+import (
+ {{- if .Components.Cache }}
+ "time"
+ "{{.GoModuleName}}/internal/resources/caches"
+ {{- end }}
+ "{{.GoModuleName}}/internal/resources/database"
+ "github.com/goforj/authz/rbac"
+ "github.com/goforj/authz/rbac/ormrbac"
+ "goforj.dev/orm"
+)
+
+// NewRoles binds this App's store to the default pool. Apply migrations before use.
+// For writes inside an existing transaction use ormrbac.New(tx).
+func NewRoles(db *database.Connections{{if .Components.Cache}}, stores *caches.Manager{{end}}) (*rbac.Store,error) {
+ pool,dialect,err:=db.DefaultSQL()
+ if err!=nil{return nil,err}
+ roles,err:=ormrbac.Open(pool,orm.Config{Dialect:orm.Dialect(dialect)},"authz_")
+ if err!=nil{return nil,err}
+ {{- if .Components.Cache }}
+ // Use a separate namespace for each database and rotate it after a restore.
+ return roles.WithCache(stores.Default().Store(),"{{.GoModuleName}}:{{.App.Name}}:authz_",time.Minute)
+ {{- else }}
+ return roles,nil
+ {{- end }}
+}

@@ -30,6 +30,9 @@ func Recommended(p project.Project) []Skill {
 	for _, guide := range FrameworkGuides() {
 		enabled[guide.Name] = true
 	}
+	if hasAnyComponent(p, "authorization", "rbac") {
+		enabled["goforj-authorization"] = true
+	}
 	if hasComponent(p, "web-api") || hasComponent(p, "web-ui") {
 		enabled["goforj-add-http-route"] = true
 	}

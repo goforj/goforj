@@ -996,6 +996,11 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			},
 		},
 		{
+			title:   "Persistent role migrations",
+			enabled: projectComponents.RBAC && projectComponents.HasDatabase(),
+			action:  func() error { return p.seedTypedMigrations("migrations/builtin/2026_12_20_000001_authorization.go") },
+		},
+		{
 			title:   "Demo App Components Rendering",
 			enabled: input.renderAll && p.config.Render.Components.DemoApp,
 			action: func() error {
@@ -3143,6 +3148,15 @@ func (p *ProjectRenderer) appOwnedMappings(app project.App) []templateMapping {
 		mapTemplateTo("app/commands.go.tmpl", filepath.Join(appDir, "commands.go")),
 		mapTemplateTo("wire/inject_services_app.go.tmpl", filepath.Join(wireDir, "inject_services_app.go")),
 		mapTemplateTo("wire/inject_cmd_app.go.tmpl", filepath.Join(wireDir, "inject_cmd_app.go")),
+	}
+	if components.RBAC {
+		mappings = append(mappings, mapTemplateTo("app/rbac.go.tmpl", filepath.Join(appDir, "rbac.go")))
+	}
+	if components.Authorization {
+		mappings = append(mappings, mapTemplateTo("app/authorization.go.tmpl", filepath.Join(appDir, "authorization.go")))
+		if components.WebAPI || components.WebUI {
+			mappings = append(mappings, mapTemplateTo("app/authorization_http.go.tmpl", filepath.Join(appDir, "authorization_http.go")))
+		}
 	}
 	if components.Search {
 		mappings = append(mappings, mapTemplateTo("app/search.go.tmpl", filepath.Join(appDir, "search.go")))

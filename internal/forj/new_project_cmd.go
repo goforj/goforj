@@ -2279,6 +2279,8 @@ func (m model) databaseCapabilityBlockers() []string {
 			continue
 		}
 		switch item.Key {
+		case project.ComponentRBAC:
+			blockers = append(blockers, "Persistent roles")
 		case project.ComponentAuth:
 			blockers = append(blockers, "Auth")
 		case project.ComponentOAuth:
@@ -2304,7 +2306,7 @@ func (m *model) selectedComponentConfig() project.Components {
 		}
 		components.SetEnabled(it.Key, true)
 	}
-	if (components.Auth || components.OAuth || m.demoAppEnabled) && !components.HasDatabase() {
+	if (components.Auth || components.OAuth || components.RBAC || m.demoAppEnabled) && !components.HasDatabase() {
 		components.SetEnabled(m.selectedDatabaseComponentKey(), true)
 	}
 	return components

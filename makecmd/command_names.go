@@ -79,6 +79,7 @@ func discoverProjectCommandNames(root, destination string) map[string]string {
 	if config, err := project.LoadProjectConfigAt(root); err == nil {
 		components := project.ProjectComponents(config)
 		for name, enabled := range map[string]bool{
+			"make:policy":     components.Authorization,
 			"make:controller": components.WebAPI || components.WebUI,
 			"make:event":      components.Events, "make:subscriber": components.Events,
 			"make:job": components.Jobs, "make:queue": components.Jobs,

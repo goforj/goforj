@@ -1,0 +1,99 @@
+package {{.AppPackageName}}
+
+import (
+ "fmt"
+ "reflect"
+ "net/http"
+ "strings"
+
+ "github.com/goforj/authz"
+ "github.com/goforj/authz/authzhttp"
+ "goforj.dev/web"
+ {{- if and .Components.Auth (ne .Render.Example "gopher_eats") }}
+ "{{.GoModuleName}}/internal/auth"
+ {{- end }}
+)
+
+// DeclaredRoutes keeps the original mounts available to the API index.
+type DeclaredRoutes []web.RouteGroup
+
+// RequireDeclaration marks a mount for classification even if every path changes.
+// A server that bypasses AuthorizeRoutes must never run this handler.
+func RequireDeclaration(web.Handler) web.Handler {panic("missing route declarations")}
+
+// AuthorizeRoutes applies the same declarations to the production and test servers.
+// Each opted-in mount must classify every route it contains.
+func AuthorizeRoutes(groups DeclaredRoutes) []web.RouteGroup {
+ for i,group:=range groups {
+  chain:=group.Middlewares()
+  if len(chain)==0 || reflect.ValueOf(chain[len(chain)-1]).Pointer()!=reflect.ValueOf(RequireDeclaration).Pointer(){continue}
+   {{- if and .Components.Auth (ne .Render.Example "gopher_eats") }}
+   rules:=map[string]RouteAccess{"GET /hello":{Authenticated:true}}
+   resolve:=func(r web.Context)(authz.Grants,error){
+    if auth.CurrentUser(r)==nil{return authz.Grants{},authz.ErrUnauthenticated}
+    return authz.Grants{},nil
+   }
+   {{- else }}
+   rules:=map[string]RouteAccess{"GET /hello":{Public:true}}
+   var resolve func(web.Context)(authz.Grants,error)
+   {{- end }}
+   routes:=ProtectRoutes(group.Routes(),rules,resolve)
+   groups[i]=web.NewRouteGroup(group.RoutePrefix(),routes,chain[:len(chain)-1]...).WithMiddlewareNames(group.MiddlewareNames()...)
+ }
+ return groups
+}
+
+// RouteAccess declares one route's requirement. The zero value is invalid.
+type RouteAccess struct {
+ Public bool
+ Authenticated bool
+ Permission authz.Permission
+}
+
+// ProtectRoutes checks every method and path before mounting the group.
+// Resolve must return authz.ErrUnauthenticated for an unverified caller.
+// Keep object ownership and tenant checks in the service.
+func ProtectRoutes(routes []web.Route, rules map[string]RouteAccess, resolve func(web.Context) (authz.Grants,error)) []web.Route {
+ protected:=make([]web.Route,0,len(routes))
+ for _,route:=range routes {
+  key:=route.Method()+" "+route.Path()
+  rule:=rules[key]
+  name:="public"
+  var guard web.Middleware
+  switch {
+  case rule.Public && !rule.Authenticated && rule.Permission=="":
+   guard=func(next web.Handler)web.Handler{return next}
+  case !rule.Public && rule.Authenticated && rule.Permission=="":
+   name="authenticated"
+   guard=authorizeRoute(resolve,"")
+  case !rule.Public && !rule.Authenticated && strings.TrimSpace(string(rule.Permission))!="":
+   name="permission:"+string(rule.Permission)
+   guard=authorizeRoute(resolve,rule.Permission)
+  default: panic(fmt.Sprintf("missing or ambiguous access rule for %s",key))
+  }
+  chain:=append([]web.Middleware{guard},route.Middlewares()...)
+  names:=append([]string{name},route.MiddlewareNames()...)
+  var next web.Route
+  if route.IsWebSocket(){next=web.NewWebSocketRoute(route.Path(),route.WebSocketHandler(),chain...)}else{
+   next=web.NewRoute(route.Method(),route.Path(),route.Handler(),chain...)
+  }
+  protected=append(protected,next.WithMiddlewareNames(names...))
+ }
+ return protected
+}
+
+// authorizeRoute keeps policy errors private and distinguishes a missing identity from a denial.
+func authorizeRoute(resolve func(web.Context)(authz.Grants,error),permission authz.Permission)web.Middleware{
+ if resolve==nil{panic("protected routes require an identity resolver")}
+ return func(next web.Handler)web.Handler{
+  return func(r web.Context)error{
+   grants,err:=resolve(r)
+   if err==nil && permission!=""{err=grants.Require(permission)}
+   if err!=nil{
+    status:=authzhttp.Status(err)
+    return r.JSON(status,map[string]string{"error":http.StatusText(status)})
+   }
+   return next(r)
+  }
+ }
+}

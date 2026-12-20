@@ -1,0 +1,9 @@
+package {{.AppPackageName}}
+
+import "github.com/goforj/authz"
+
+// NewAuthorization compiles this App's roles at startup. Add role definitions
+// here and resolve membership from the verified actor for each operation.
+func NewAuthorization() (*authz.Access, error) {
+    return authz.NewRoles()
+}

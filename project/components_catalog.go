@@ -16,6 +16,10 @@ const (
 	ComponentMail ComponentKey = "mail"
 	// ComponentAuth enables user, session, and auth route scaffolding.
 	ComponentAuth ComponentKey = "auth"
+	// ComponentAuthorization enables application-owned policies independently of identity.
+	ComponentAuthorization ComponentKey = "authorization"
+	// ComponentRBAC persists revisioned role assignments for this App.
+	ComponentRBAC ComponentKey = "rbac"
 	// ComponentOAuth enables OAuth provider scaffolding layered on auth.
 	ComponentOAuth ComponentKey = "oauth"
 	// ComponentWebAPI enables HTTP API runtime support.
@@ -68,6 +72,8 @@ var componentCatalog = []ComponentDefinition{
 	{Key: ComponentNotification, Label: "Notifications", Description: "Send synchronous messages through configured channels", DefaultSelected: true},
 	{Key: ComponentMail, Label: "Mail", Description: "Send email from your app", DefaultSelected: true},
 	{Key: ComponentAuth, Label: "Auth", Description: "User sign up, login, and sessions", DefaultSelected: true, Requires: []ComponentKey{ComponentMail, ComponentWebAPI, ComponentCache}},
+	{Key: ComponentAuthorization, Label: "Authorization", Description: "Define permissions and enforce application policies"},
+	{Key: ComponentRBAC, Label: "Persistent roles", Description: "Manage roles and membership in the database", Requires: []ComponentKey{ComponentAuthorization}, Parent: ComponentAuthorization},
 	{Key: ComponentOAuth, Label: "OAuth", Description: "Sign in with external providers", DefaultSelected: true, Requires: []ComponentKey{ComponentAuth}, Parent: ComponentAuth},
 	{Key: ComponentWebAPI, Label: "Web API", Description: "Build endpoints for clients and frontends", DefaultSelected: true},
 	{Key: ComponentWebUI, Label: "Web UI", Description: "Serve a browser frontend", DefaultSelected: true},

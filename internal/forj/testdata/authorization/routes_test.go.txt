@@ -1,0 +1,46 @@
+package app
+
+import (
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/goforj/authz"
+	"goforj.dev/web"
+	"goforj.dev/web/webtest"
+)
+
+// TestRouteCoverage rejects omissions and contradictory declarations at composition time.
+func TestRouteCoverage(t *testing.T) {
+	route := web.NewRoute(http.MethodGet, "/item", func(r web.Context) error { return r.Text(200, "allowed") })
+	for _, rule := range []RouteAccess{{}, {Public: true, Authenticated: true}, {Permission: " "}, {Authenticated: true}} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("accepted invalid policy %#v", rule)
+				}
+			}()
+			ProtectRoutes([]web.Route{route}, map[string]RouteAccess{"GET /item": rule}, nil)
+		}()
+	}
+	for _, tc := range []struct {
+		rule    RouteAccess
+		failure error
+		status  int
+	}{
+		{RouteAccess{Public: true}, authz.ErrDenied, 200},
+		{RouteAccess{Authenticated: true}, authz.ErrUnauthenticated, 401},
+		{RouteAccess{Permission: "read"}, nil, 403},
+		{RouteAccess{Permission: "read"}, errors.New("private"), 500},
+	} {
+		routes := ProtectRoutes([]web.Route{route}, map[string]RouteAccess{"GET /item": tc.rule}, func(web.Context) (authz.Grants, error) { return authz.Grants{}, tc.failure })
+		r := routes[0]
+		w := httptest.NewRecorder()
+		c := webtest.NewContext(httptest.NewRequest("GET", "/item", nil), w, "/item", nil)
+		if err := r.Middlewares()[0](r.Handler())(c); err != nil || w.Code != tc.status || strings.Contains(w.Body.String(), "private") {
+			t.Fatal(w.Code, w.Body, err)
+		}
+	}
+}

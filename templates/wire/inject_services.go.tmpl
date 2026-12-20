@@ -12,6 +12,12 @@ import (
 // serviceSet supplies both production and in-process HTTP test injectors.
 var serviceSet = wire.NewSet(
 	appSet,
+{{- if .Components.Authorization }}
+ {{.AppPackageName}}.NewAuthorization,
+{{- end }}
+{{- if .Components.RBAC }}
+ {{.AppPackageName}}.NewRoles,
+{{- end }}
 	{{.AppPackageName}}.NewLifecycleRegistry,
 	runtime.NewTimeouts,
 )
