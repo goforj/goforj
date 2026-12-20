@@ -388,7 +388,7 @@ jobs:
             $2 == "TestSearchResourceFullComposition" ||
             $2 == "TestRenderedFeatureResourceComposition" {print $2}
           ' "$plan" | paste -sd - -)
-          # These projects differ in enabled components but share most dependencies.
+          # Each DemoApp module has distinct package paths. Keep its compiled packages across runs.
           demos=$(awk '
             $2 == "TestDemoAppRenderIntegration" ||
             $2 == "TestDemoAppQueueDriversIntegration" ||
@@ -413,7 +413,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/demo-build
-          key: fixture-demo-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+          key: fixture-demo-${{ steps.fixtures.outputs.demos }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
 
       # Warm full App dependencies before the timed upgrade or parallel auth cases.
       - name: warm full App dependencies
