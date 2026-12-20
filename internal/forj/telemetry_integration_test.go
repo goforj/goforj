@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
@@ -15,7 +16,9 @@ import (
 
 // TestRenderedTelemetryContract validates OTel export, Lighthouse projection, HTTP instrumentation, and app shutdown in real generated code.
 func TestRenderedTelemetryContract(t *testing.T) {
+	started := time.Now()
 	testkit.UsePublishedIntegrationForj(t)
+	t.Logf("published CLI setup took %s", time.Since(started).Round(time.Millisecond))
 
 	for _, full := range []bool{false, true} {
 		name := "minimal"
@@ -35,20 +38,27 @@ func TestRenderedTelemetryContract(t *testing.T) {
 				apps["admin"] = project.AppConfig{Components: components}
 				packages = append(packages, "./app/admin/wire", "./internal/resources/queues", "./internal/resources/eventbus", "./internal/observability", "./internal/metrics")
 			}
-			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, Config: project.Config{
+			renderStart := time.Now()
+			testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, EnvOverrides: fixtureBuildEnv(), Config: project.Config{
 				ProjectName: "Telemetry Test", GoModuleName: "example.com/telemetrytest", Render: project.RenderConfig{Components: components}, Apps: apps,
 			}})
+			t.Logf("render took %s", time.Since(renderStart).Round(time.Millisecond))
 			if !full {
 				addTelemetryCLIPrivacyFixture(t, root)
 			}
-			args := append([]string{"test", "-race"}, packages...)
-			cmd := exec.Command("go", args...)
+			args := append([]string{"test", "-count=1", "-race"}, packages...)
+			cmd := exec.CommandContext(t.Context(), "go", args...)
 			cmd.Dir = filepath.Clean(root)
-			cmd.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+			// Each privacy case launches a race-instrumented subprocess. Avoid
+			// paying the race runtime's exit delay for every completed case.
+			env := fixtureBuildEnv()
+			env["GORACE"] = "atexit_sleep_ms=0"
+			cmd.Env = testkit.IntegrationGoProcessEnv(t, env)
+			raceStart := time.Now()
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("rendered telemetry contract: %v\n%s", err, out)
 			} else {
-				t.Logf("%s", out)
+				t.Logf("race tests took %s\n%s", time.Since(raceStart).Round(time.Millisecond), out)
 			}
 			modules := exec.Command("go", "list", "-m", "-f", "{{if .Replace}}{{.Path}}{{end}}", "all")
 			modules.Dir = root
@@ -57,7 +67,7 @@ func TestRenderedTelemetryContract(t *testing.T) {
 				t.Fatalf("rendered modules must resolve published versions without replacements: %v\n%s", err, out)
 			}
 			if !full {
-				grpc := exec.CommandContext(t.Context(), "go", "test", "-tags", "otlpgrpc", "./internal/inspects", "./internal/logger")
+				grpc := exec.CommandContext(t.Context(), "go", "test", "-count=1", "-tags", "otlpgrpc", "./internal/inspects", "./internal/logger")
 				grpc.Dir, grpc.Env = root, cmd.Env
 				if out, err := grpc.CombinedOutput(); err != nil {
 					t.Fatalf("opt-in gRPC transport: %v\n%s", err, out)

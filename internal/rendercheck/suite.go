@@ -239,8 +239,17 @@ func estimatedRenderComboCost(combo renderCombo) int {
 	if combo.starterKit == project.StarterKitTemplHTMX {
 		cost += 4
 	}
+	// Auth combinations dominated the render, build and test times in
+	// run 50472675473, including projects with auth only in a named App.
+	auth := combo.components.Auth
+	for _, app := range combo.apps {
+		auth = auth || app.Components.Auth
+	}
+	if auth {
+		cost += 80
+	}
 	if combo.components.DemoApp {
-		cost += 4
+		cost += 100
 	}
 	return cost
 }

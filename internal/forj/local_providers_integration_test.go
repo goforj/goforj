@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ import (
 	"goforj.dev/project"
 )
 
-// TestLocalProvidersRenderedComposition builds the complete feature composition before and after restoring service settings.
+// TestLocalProvidersRenderedComposition builds both Apps at every provider transition.
 func TestLocalProvidersRenderedComposition(t *testing.T) {
 	testkit.UsePublishedIntegrationForj(t)
 	root := t.TempDir()
@@ -25,8 +26,7 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 		t.Fatal(err)
 	}
 	components := project.Components{CLI: true, DemoApp: true, Mail: true, Notification: true, Auth: true, OAuth: true, WebAPI: true, WebUI: true, Metrics: true, Observability: true, Grafana: true, Docker: true, DatabaseMySQL: true, Scheduler: true, Cache: true, Events: true, Storage: true, Jobs: true}
-	modCache, buildCache := testkit.GoCachePaths()
-	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, EnvOverrides: map[string]string{"GOMODCACHE": modCache, "GOCACHE": buildCache, "GOWORK": "off"}, Config: project.Config{
+	testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Published: true, EnvOverrides: fixtureBuildEnv(), Config: project.Config{
 		ProjectName: "Local Providers", GoModuleName: "example.com/localproviders", Render: project.RenderConfig{Components: components},
 		Apps: map[string]project.AppConfig{"admin": {Components: components}},
 	}})
@@ -105,16 +105,17 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		// Exercise normal Wire generation after each provider change.
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 		command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), "build")
 		command.Dir = root
-		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+		command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 		output, err := command.CombinedOutput()
 		cancel()
 		if err != nil {
 			t.Fatalf("%s forj build: %v\n%s", phase, err, output)
 		}
-		buildMultiAppRuntimeBinaries(t, root, []multiAppRuntimeSpec{{name: "app", packagePath: "./cmd/app"}, {name: "admin", packagePath: "./cmd/admin"}})
+		buildMultiAppRuntimeBinaries(t, root, []multiAppRuntimeSpec{{name: "admin", packagePath: "./cmd/admin"}})
 		fresh, err := localproviders.Open(root)
 		if err != nil {
 			t.Fatal(err)
@@ -123,7 +124,7 @@ func TestLocalProvidersRenderedComposition(t *testing.T) {
 	}
 	command := exec.Command("go", "list", "-m", "-f", "{{if .Replace}}{{.Path}}{{end}}", "all")
 	command.Dir = root
-	command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("inspect published modules: %v\n%s", err, output)
@@ -216,16 +217,38 @@ func TestDriverSwitchRuntimeDSN(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Compile the current generated sources once per phase.
+	// Both Apps exercise the same probes with different environments.
+	probeDir := t.TempDir()
+	suffix := ""
+	if runtime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	command := exec.CommandContext(ctx, "go", "test", "-c", "-o", probeDir+string(os.PathSeparator),
+		"./internal/cmd", "./internal/resources/database")
+	command.Dir = root
+	command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
+	output, err := command.CombinedOutput()
+	cancel()
+	if err != nil {
+		t.Fatalf("%s compile provider probes: %v\n%s", phase, err, output)
+	}
 	for _, app := range []string{"app", "admin"} {
-		for _, probe := range []struct{ path, name string }{{"./internal/cmd", "TestDriverSwitchAppOverlay"}, {"./internal/resources/database", "TestDriverSwitchRuntimeDSN"}} {
+		for _, probe := range []struct{ binary, path, name string }{
+			{"cmd.test", "internal/cmd", "TestDriverSwitchAppOverlay"},
+			{"database.test", "internal/resources/database", "TestDriverSwitchRuntimeDSN"},
+		} {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-			command := exec.CommandContext(ctx, "go", "test", probe.path, "-run", "^"+probe.name+"$", "-count=1")
-			command.Dir = root
+			command := exec.CommandContext(ctx, filepath.Join(probeDir, probe.binary+suffix),
+				"-test.run", "^"+probe.name+"$", "-test.count=1", "-test.v",
+			)
+			command.Dir = filepath.Join(root, probe.path)
 			command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off", "FORJ_PROVIDER_PROBE_VALUES": valuesPath, "FORJ_PROVIDER_PROBE_RESULT": resultPath, "FORJ_PROVIDER_PROBE_APP": app})
 			output, err := command.CombinedOutput()
 			cancel()
-			if err != nil {
-				t.Fatalf("%s/%s %s: %v\n%s", phase, app, probe.name, err, output)
+			if err != nil || !strings.Contains(string(output), "--- PASS: "+probe.name+" ") {
+				t.Fatalf("%s/%s %s did not pass (error %v)\n%s", phase, app, probe.name, err, output)
 			}
 		}
 	}

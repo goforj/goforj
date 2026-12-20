@@ -348,12 +348,75 @@ func selectIntegrationTestTargets(testNames []integrationTestName, shard framewo
 		return nil, 0, fmt.Errorf("framework shard count %d exceeds %d integration tests", shard.total, len(testNames))
 	}
 	targets := make([]integrationTestTarget, 0, (len(testNames)+shard.total-1)/shard.total)
+	// Discovery sorts by package and name, so equal weights have a stable tie break.
+	order := make([]int, len(testNames))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		return integrationTestSeconds(testNames[order[i]]) > integrationTestSeconds(testNames[order[j]])
+	})
+
+	loads := make([]int, shard.total)
+	selected := make([]bool, len(testNames))
+	for _, index := range order {
+		lightest := 0
+		for i, load := range loads {
+			if load < loads[lightest] {
+				lightest = i
+			}
+		}
+		loads[lightest] += integrationTestSeconds(testNames[index])
+		selected[index] = lightest == shard.number-1
+	}
+
+	// Preserve the original execution order, including unsharded local runs.
 	for index, testName := range testNames {
-		if index%shard.total == shard.number-1 {
+		if selected[index] {
 			targets = append(targets, integrationTestTarget{packagePath: testName.packagePath, testNames: []string{testName.name}})
 		}
 	}
 	return targets, len(targets), nil
+}
+
+// integrationTestSeconds estimates Linux runner work from runs 50556677736,
+// 50557549524 and 50559292203. Allow for cache restoration and occasional
+// misses on generated builds. Auth includes parallel cases omitted by Go's parent timer.
+func integrationTestSeconds(test integrationTestName) int {
+	if test.packagePath == "goforj.dev/internal/forj" {
+		switch test.name {
+		case "TestRunnableScenarioPathIntegration":
+			return 95
+		case "TestLocalProvidersRenderedComposition", "TestProjectRenameModuleRenderedIntegration",
+			"TestRenderedAppTestkitCatalog":
+			return 85
+		case "TestGeneratedAuthRenderedIntegration":
+			return 65
+		case "TestRenderedAppTestkit", "TestRemoveCacheWithIngressCarriers", "TestRenderedTelemetryContract":
+			return 55
+		case "TestLighthouseUIBundleIntegration", "TestMakeAppBuildsNamedAppAfterFullRender",
+			"TestRenderedAsyncTraceSeparateProcesses", "TestRenderedFeatureResourceComposition",
+			"TestSearchResourceFullComposition":
+			return 50
+		case "TestMakeFlowsIntegration":
+			return 45
+		case "TestRenderedObservabilityComposeStartsAndSeedsGrafana", "TestInvoiceHTTPRouteScenarioIntegration":
+			return 40
+		case "TestMakeAppUpgrades", "TestNativeModelFlow", "TestMakeModelFlowIntegration",
+			"TestRenderedIngressResources", "TestSearchResourceWordAppRuntime":
+			return 30
+		case "TestDemoAppRenderIntegration", "TestDemoAppQueueDriversIntegration",
+			"TestRenderedDemoAppStartupSourceMetrics", "TestRenderedDemoAppMonitoringMetrics",
+			"TestRenderedJobsSourceMetrics", "TestRenderedSchedulerSourceMetrics":
+			return 25
+		case "TestMakeCommandIntegration", "TestRenderedCLIHelpPreservesRenamedOwnerFormatters",
+			"TestLighthouseComponentIsolationIntegration", "TestLighthouseCombinedInspectRoutingIntegration",
+			"TestMakeFlowsAppIsolationIntegration", "TestRenderedAppTestkitCacheTransition",
+			"TestProjectRenameModuleTemplIntegration":
+			return 20
+		}
+	}
+	return 10
 }
 
 // makeIntegrationTestPattern produces an exact Go test filter for one package's selected top-level tests.

@@ -26,6 +26,7 @@ jobs:
     uses: ./.github/workflows/checks.yml
 
   gopher-eats-demo:
+    needs: framework-build
     name: gopher eats (multi-app demo)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -33,18 +34,44 @@ jobs:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: set up go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
+          cache: false
+      - &restore-render-cache
+        name: restore generated App dependencies
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-vet1-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go', 'scripts/generate-renderwarm.sh', 'templates/**/*.go.tmpl', 'templates/embed.go', 'tools/renderwarm/go.mod', 'tools/renderwarm/go.sum', 'tools/renderwarm/main.go') }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
+            go-${{ runner.os }}-${{ env.GO_VERSION }}-
+
       - name: set up node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: templates/starter-kits/vue/frontend/package-lock.json
-      - name: install wire
-        run: go install "$WIRE_INSTALL_TARGET"
+      - &download-framework
+        name: download framework programs
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: framework-tests
+          path: ${{ runner.temp }}/framework
+      - &install-framework
+        name: restore executable permissions
+        run: |
+          bundle="$RUNNER_TEMP/framework"
+          chmod +x "$bundle/forj" "$bundle/wire"
+          find "$bundle/internal" -name '*.test' -exec chmod +x {} +
+          echo "$bundle" >> "$GITHUB_PATH"
+          echo "FORJ_INTEGRATION_FORJ_PATH=$bundle/forj" >> "$GITHUB_ENV"
+
       - name: verify generated Vue UI and cross-service order workflows
         run: go test -tags=integration_eats ./internal/forj -run '^TestRenderedGopherEats$' -count=1 -v -timeout=8m
 
@@ -73,7 +100,8 @@ jobs:
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: false
+          cache: true
+          cache-dependency-path: go.sum
 
       - name: compile root packages and tests
         run: go test -run '^$' ./...
@@ -93,7 +121,8 @@ jobs:
   watcher-stress:
     name: watcher churn (race)
     runs-on: ubuntu-latest
-    env:
+    env: &race-env
+      GORACE: atexit_sleep_ms=0
       GOCACHE: /tmp/gocache
       GOMODCACHE: /tmp/gomodcache
 
@@ -101,7 +130,8 @@ jobs:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: set up go
+      - &setup-race-go
+        name: set up go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -149,8 +179,37 @@ jobs:
       - name: record watcher coordination benchmarks
         run: go test ./internal/forj -run '^$' -bench '^BenchmarkDevWatcherBuildGate' -benchmem -count=3
 
+  mysql-readiness:
+    name: native MySQL and MariaDB (race)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env: *race-env
+    steps:
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *setup-race-go
+
+      - name: verify native MySQL and MariaDB version compatibility
+        env:
+          GOFORJ_NATIVE_MYSQL_READINESS: "1"
+          GOWORK: "off"
+        run: |
+          set -euo pipefail
+          go test -race -tags=integration_mysql_readiness ./internal/forj \
+            -run '^TestNative(MySQLAuthenticatedReadiness|DatabaseImagePull)$' -parallel=3 \
+            -count=1 -timeout=10m -v | tee mysql-authenticated-readiness.log
+          grep -q '^--- PASS: TestNativeMySQLAuthenticatedReadiness ' mysql-authenticated-readiness.log
+
+      - name: retain native database compatibility results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mysql-authenticated-readiness-${{ github.run_id }}
+          path: mysql-authenticated-readiness.log
+          if-no-files-found: warn
+          retention-days: 7
+
   renders:
-    needs: renders-cache
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -176,16 +235,7 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      - name: restore go cache (renders)
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go', 'scripts/generate-renderwarm.sh', 'templates/**/*.go.tmpl', 'templates/embed.go', 'tools/renderwarm/go.mod', 'tools/renderwarm/go.sum', 'tools/renderwarm/main.go') }}
-          restore-keys: |
-            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
-            go-${{ runner.os }}-${{ env.GO_VERSION }}-
+      - *restore-render-cache
 
       - name: install wire
         run: go install "$WIRE_INSTALL_TARGET"
@@ -216,7 +266,7 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go', 'scripts/generate-renderwarm.sh', 'templates/**/*.go.tmpl', 'templates/embed.go', 'tools/renderwarm/go.mod', 'tools/renderwarm/go.sum', 'tools/renderwarm/main.go') }}
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-vet1-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go', 'scripts/generate-renderwarm.sh', 'templates/**/*.go.tmpl', 'templates/embed.go', 'tools/renderwarm/go.mod', 'tools/renderwarm/go.sum', 'tools/renderwarm/main.go') }}
           restore-keys: |
             go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
             go-${{ runner.os }}-${{ env.GO_VERSION }}-
@@ -236,105 +286,213 @@ jobs:
           cd tools/renderwarm
           GOWORK=off go mod tidy
           GOWORK=off go build .
+          # Seed dependency vet facts with the same analyzer set as go test.
+          # The generated Apps still run their own tests with -count=1.
+          GOWORK=off go test -count=1 .
 
-  integration-shards:
-    name: integration (${{ matrix.name }})
+  framework-build:
+    name: compile framework tests
     runs-on: ubuntu-latest
-    # Cold framework shards compile several independent generated apps, including race builds.
-    timeout-minutes: ${{ startsWith(matrix.name, 'framework ') && 25 || 15 }}
-    strategy:
-      fail-fast: false
-      max-parallel: 5
-      matrix:
-        include:
-          - name: framework 1/6
-            args: framework --shard=1/6
-          - name: framework 2/6
-            args: framework --shard=2/6
-          - name: framework 3/6
-            args: framework --shard=3/6
-          - name: framework 4/6
-            args: framework --shard=4/6
-          - name: framework 5/6
-            args: framework --shard=5/6
-          - name: framework 6/6
-            args: framework --shard=6/6
-          - name: multi-app
-            args: framework --framework-profile=multiapp
-          - name: rendered mysql
-            args: rendered --variant=mysql
-          - name: rendered postgres
-            args: rendered --variant=postgres
-    env:
-      CLICOLOR_FORCE: "1"
-
+    timeout-minutes: 10
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
     steps:
       - name: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: set up go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            internal/coredeps/modules.go
+          cache: false
+
+      - *restore-render-cache
+      - name: build tools and discover framework tests
+        id: plan
+        env:
+          SHARDS: "13"
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/framework"
+          mkdir -p "$bundle"
+          GOBIN="$bundle" go install "$WIRE_INSTALL_TARGET"
+          go build -ldflags=-w -o "$bundle/forj" ./cmd/forj
+          go test -tags=frameworkci ./internal/forj -count=1 -v -run '^TestPrepareFrameworkCI$' \
+            -args -framework-bundle="$bundle" -framework-shards="$SHARDS"
+          jq -cn --argjson n "$SHARDS" '
+            [range(1; $n+1) | {shard: .}] + [
+              {name: "rendered mysql", args: "rendered --variant=mysql"},
+              {name: "rendered postgres", args: "rendered --variant=postgres"},
+              {name: "multi-app", args: "framework --framework-profile=multiapp"}
+            ] | "shards=\(tojson)"' -r >> "$GITHUB_OUTPUT"
+      - name: share compiled programs and plans for this run
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: framework-tests
+          path: ${{ runner.temp }}/framework
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+          overwrite: true
+
+  integration-shards:
+    needs: framework-build
+    name: integration (${{ matrix.name || format('framework {0}', matrix.shard) }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.framework-build.outputs.shards) }}
+    env:
+      CLICOLOR_FORCE: "1"
+
+    steps:
+      - name: start integration timer
+        run: echo "INTEGRATION_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: set up go
+        id: setup-go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      # Reuse the last render build without waiting for the seed job on a miss.
+      - *restore-render-cache
 
       - name: verify docker runtime
         run: |
           docker info >/dev/null
           docker compose version >/dev/null
 
-      - name: install wire
-        run: go install "$WIRE_INSTALL_TARGET"
+      - *download-framework
+      - *install-framework
 
-      - name: build goforj binary
-        run: go build -o "$RUNNER_TEMP/forj" ./cmd/forj
+      # Follow the test plan when duration weights move a fixture to another shard.
+      - name: identify expensive App fixtures
+        if: matrix.shard
+        id: fixtures
+        run: |
+          plan="$RUNNER_TEMP/framework/shard-${{ matrix.shard }}"
+          fixtures=$(awk '
+            $2 == "TestRenderedAppTestkit" ||
+            $2 == "TestLighthouseUIBundleIntegration" ||
+            $2 == "TestMakeAppBuildsNamedAppAfterFullRender" ||
+            $2 == "TestGeneratedAuthRenderedIntegration" ||
+            $2 == "TestRenderedTelemetryContract" ||
+            $2 == "TestProjectRenameModuleRenderedIntegration" ||
+            $2 == "TestLocalProvidersRenderedComposition" ||
+            $2 == "TestSearchResourceFullComposition" ||
+            $2 == "TestRenderedFeatureResourceComposition" {print $2}
+          ' "$plan" | paste -sd - -)
+          # Each DemoApp module has distinct package paths. Keep its compiled packages across runs.
+          demos=$(awk '
+            $2 == "TestDemoAppRenderIntegration" ||
+            $2 == "TestDemoAppQueueDriversIntegration" ||
+            $2 == "TestRenderedDemoAppStartupSourceMetrics" ||
+            $2 == "TestRenderedDemoAppMonitoringMetrics" ||
+            $2 == "TestRenderedJobsSourceMetrics" ||
+            $2 == "TestRenderedSchedulerSourceMetrics" {print $2}
+          ' "$plan" | paste -sd - -)
+          echo "names=$fixtures" >> "$GITHUB_OUTPUT"
+          echo "demos=$demos" >> "$GITHUB_OUTPUT"
 
-      - name: verify native MySQL and MariaDB version compatibility
-        if: matrix.name == 'rendered mysql'
+      - name: cache generated App builds
+        id: fixture-cache
+        if: steps.fixtures.outputs.names != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/fixture-build
+          key: fixture-${{ steps.fixtures.outputs.names }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+
+      - name: cache DemoApp dependencies independently of shard assignments
+        if: steps.fixtures.outputs.demos != ''
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/demo-build
+          key: fixture-demo-${{ steps.fixtures.outputs.demos }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+
+      # Warm full App dependencies before the timed upgrade or parallel auth cases.
+      - name: warm full App dependencies
+        if: |
+          steps.fixture-cache.outputs.cache-hit != 'true' &&
+          (contains(steps.fixtures.outputs.names, 'TestGeneratedAuthRenderedIntegration') ||
+           contains(steps.fixtures.outputs.names, 'TestMakeAppBuildsNamedAppAfterFullRender'))
         env:
-          GOFORJ_NATIVE_MYSQL_READINESS: "1"
-          GOWORK: "off"
+          GOCACHE: ${{ runner.temp }}/fixture-build
+        run: go -C tools/renderwarm test -trimpath -count=1 ./calibration
+
+      - name: run framework shard
+        if: matrix.shard
+        env:
+          CACHED_FIXTURES: ${{ steps.fixtures.outputs.names }}
+          CACHED_DEMOS: ${{ steps.fixtures.outputs.demos }}
+        run: bash scripts/run-framework-shard.sh "$RUNNER_TEMP/framework" "${{ matrix.shard }}"
+
+      - name: pull rendered database and mail images in parallel
+        if: matrix.name == 'rendered mysql' || matrix.name == 'rendered postgres'
+        env:
+          PROFILE: ${{ matrix.name }}
         run: |
           set -euo pipefail
-          go test -race -tags=integration_mysql_readiness ./internal/forj \
-            -run '^TestNativeMySQLAuthenticatedReadiness$' -parallel=3 \
-            -count=1 -timeout=10m -v | tee mysql-authenticated-readiness.log
+          mail=$(awk '$1 == "image:" {print $2; exit}' templates/containers/developer-services/mailpit.yml.tmpl)
+          if [[ "$PROFILE" == 'rendered mysql' ]]; then
+            database=$(awk '$1 == "FROM" {print $2; exit}' templates/containers/mariadb/Dockerfile)
+            driver=mysql
+          else
+            database=$(awk '$1 == "image:" && $2 ~ /^postgres:/ {print $2; exit}' templates/docker-compose.yml.tmpl)
+            driver=postgres
+          fi
+          auth=$(awk -F'"' -v driver="$driver" '/Image:/ && index($2, driver ":") == 1 {print $2; exit}' templates/internal/auth/service_integration_test.go.tmpl)
+          # Retry registry requests only. Each test runs once.
+          pull_image() {
+            docker pull "$1" || { sleep 2; docker pull "$1"; }
+          }
+          pids=()
+          for image in "${mail:?}" "${database:?}" "${auth:?}"; do
+            pull_image "$image" &
+            pids+=("$!")
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
 
-      - name: retain native database compatibility results
-        if: always() && matrix.name == 'rendered mysql'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mysql-authenticated-readiness-${{ github.run_id }}
-          path: mysql-authenticated-readiness.log
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: run integration shard
-        env:
-          FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/forj
+      - name: run integration profile
+        if: matrix.name
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration ${{ matrix.args }} -v'
+
+      - name: report integration duration
+        if: always() && env.INTEGRATION_STARTED != ''
+        run: |
+          elapsed=$(( $(date +%s) - INTEGRATION_STARTED ))
+          echo "${{ matrix.name || matrix.shard }} took ${elapsed}s on the runner (target 360s)." >> "$GITHUB_STEP_SUMMARY"
+          if (( elapsed > 360 )); then
+            echo "::warning::${{ matrix.name || matrix.shard }} exceeded the six-minute integration budget (${elapsed}s)."
+          fi
 
   integration:
     name: integration
     if: ${{ always() }}
-    needs: [integration-shards, checks, migration-editor]
+    needs: [integration-shards, checks, migration-editor, mysql-readiness]
     runs-on: ubuntu-latest
     steps:
       - name: require every integration shard
         env:
           SHARD_RESULT: ${{ needs.integration-shards.result }}
           CHECK_RESULT: ${{ needs.checks.result }}
+          READINESS_RESULT: ${{ needs.mysql-readiness.result }}
           EDITOR_RESULT: ${{ needs.migration-editor.result }}
         run: |
-          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success ]]; then
-            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT."
+          if [[ "$SHARD_RESULT" != success || "$CHECK_RESULT" != success || "$EDITOR_RESULT" != success || "$READINESS_RESULT" != success ]]; then
+            echo "Integration shards: $SHARD_RESULT. Build and SQLite checks: $CHECK_RESULT. Migration editor: $EDITOR_RESULT. Database readiness: $READINESS_RESULT."
             exit 1
           fi
 
   lighthouse-integration:
+    needs: framework-build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -357,37 +515,34 @@ jobs:
           docker info >/dev/null
           docker compose version >/dev/null
 
-      - name: install wire
-        run: go install "$WIRE_INSTALL_TARGET"
-
-      - name: build goforj binary
-        run: go build -o "$RUNNER_TEMP/forj" ./cmd/forj
+      - *download-framework
+      - *install-framework
 
       - name: run lighthouse integration tests
-        env:
-          FORJ_INTEGRATION_FORJ_PATH: ${{ runner.temp }}/forj
         run: '"$FORJ_INTEGRATION_FORJ_PATH" test:integration framework --framework-profile=lighthouse -v'
 
   migration-editor:
-    name: migration editor / ${{ matrix.engine }}
+    name: migration editor
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [sqlite, postgres, mysql, mariadb]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-      - run: go test -C integration -tags=integration_migrations . -run '^TestMigrationContract$/^${{ matrix.engine }}$' -count=1 -timeout=6m -v
+      - name: run all four migration engines in parallel
+        run: |
+          set -euo pipefail
+          results="$RUNNER_TEMP/migration-editor.log"
+          go test -C integration -tags=integration_migrations . -run '^TestMigrationContract$' \
+            -count=1 -parallel=4 -timeout=6m -v | tee "$results"
+          for engine in sqlite postgres mysql mariadb; do
+            grep -Eq "^[[:space:]]*--- PASS: TestMigrationContract/$engine " "$results"
+          done
 
   backup-integration:
     name: backup and restore integration
     runs-on: ubuntu-latest
     env:
-      GOCACHE: /tmp/gocache
-      GOMODCACHE: /tmp/gomodcache
       GOFORJ_BACKUP_INTEGRATION: "1"
 
     steps:
@@ -395,14 +550,13 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: set up go
+        id: setup-go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ env.GO_VERSION }}
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            integration/go.sum
-            internal/coredeps/modules.go
+          cache: false
+
+      - *restore-render-cache
 
       - name: verify docker runtime
         run: docker info
@@ -421,9 +575,7 @@ jobs:
         run: GOWORK=off go mod download
 
       - name: validate generated app resource contract
-        run: |
-          GOCACHE=/tmp/gocache GOMODCACHE=/tmp/gomodcache \
-            go run ./cmd/forj --dev test:render --silent
+        run: go run ./cmd/forj --dev test:render --silent
 
       - name: run portable matrix and native sqlite/mysql recovery
         working-directory: integration
@@ -444,6 +596,7 @@ jobs:
             -count=1 -v
 
   uptime-gopher-demo:
+    needs: framework-build
     name: uptime gopher (demo)
     runs-on: ubuntu-latest
     env:
@@ -470,11 +623,8 @@ jobs:
           cache: npm
           cache-dependency-path: templates/demo/frontend/package-lock.json
 
-      - name: install wire
-        run: go install "$WIRE_INSTALL_TARGET"
-
-      - name: build goforj binary
-        run: go build -o "$RUNNER_TEMP/forj" ./cmd/forj
+      - *download-framework
+      - *install-framework
 
       - name: render demo app
         run: |
@@ -512,7 +662,7 @@ jobs:
           cd "${UPTIME_GOPHER_DEMO_DIR}"
           go mod init example.com/demomonitoringverify
           go mod edit "-replace=goforj.dev=$GITHUB_WORKSPACE"
-          "$RUNNER_TEMP/forj" render
+          "$FORJ_INTEGRATION_FORJ_PATH" render
 
       - name: run demo backend monitoring tests
         run: |

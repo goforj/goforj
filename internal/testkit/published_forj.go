@@ -68,7 +68,7 @@ func UsePublishedIntegrationForj(t *testing.T) {
 		t.Fatal(err)
 	}
 	binary := filepath.Join(fixture, "forj")
-	build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-X goforj.dev/version.Version="+version, "-o", binary, "./cmd/forj")
+	build := exec.CommandContext(ctx, "go", "build", "-ldflags", "-w -X goforj.dev/version.Version="+version, "-o", binary, "./cmd/forj")
 	build.Dir = downloaded.Dir
 	build.Env = WithEnvOverrides(BuildEnv(), map[string]string{"GOCACHE": buildCache})
 	if output, err := build.CombinedOutput(); err != nil {

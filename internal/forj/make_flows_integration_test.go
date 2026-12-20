@@ -633,7 +633,9 @@ func TestMakeFlowsAppIsolationIntegration(t *testing.T) {
 
 func TestMakeAppBuildsNamedAppAfterFullRender(t *testing.T) {
 	projectDir := t.TempDir()
+	env := fixtureBuildEnv()
 	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
+		EnvOverrides: env,
 		Config: project.Config{
 			ProjectName:  "TestApp",
 			GoModuleName: "example.com/testapp",
@@ -667,11 +669,14 @@ func TestMakeAppBuildsNamedAppAfterFullRender(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, binPath, args...)
 		cmd.Dir = projectDir
-		cmd.Env = testkit.IntegrationGoProcessEnv(t, nil)
+		cmd.Env = testkit.IntegrationGoProcessEnv(t, env)
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		cmd.Stderr = &out
 		if err := cmd.Run(); err != nil {
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
 			tb.Fatalf("forj %s failed: %v\n%s", strings.Join(args, " "), err, out.String())
 		}
 		return out.String()
@@ -723,9 +728,9 @@ func TestMakeAppBuildsNamedAppAfterFullRender(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "test", "./internal/cmd")
+	cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "./internal/cmd")
 	cmd.Dir = projectDir
-	cmd.Env = testkit.IntegrationGoProcessEnv(t, nil)
+	cmd.Env = testkit.IntegrationGoProcessEnv(t, env)
 	var generatedTestOut bytes.Buffer
 	cmd.Stdout = &generatedTestOut
 	cmd.Stderr = &generatedTestOut
@@ -749,6 +754,10 @@ func TestMakeAppBuildsNamedAppAfterFullRender(t *testing.T) {
 	}
 	var out bytes.Buffer
 	var errOut bytes.Buffer
+	// runDevBuild launches Go from this process, outside the CLI test harness.
+	for key, value := range env {
+		t.Setenv(key, value)
+	}
 	if err := runDevBuild(cfg, &out, &errOut); err != nil {
 		t.Fatalf("runDevBuild failed: %v\nstdout:\n%s\nstderr:\n%s", err, out.String(), errOut.String())
 	}

@@ -147,6 +147,10 @@ func fixtureGoEnv(extra map[string]string) []string {
 		"GOPRIVATE=",
 		"GONOSUMDB=",
 	)
+	// The generated modules compile driver SDKs that the root module never imports.
+	if cache := os.Getenv("GOFORJ_GENERATOR_TEST_CACHE"); cache != "" {
+		env = append(env, "GOCACHE="+cache)
+	}
 	for key, value := range extra {
 		env = append(env, key+"="+value)
 	}
@@ -158,18 +162,33 @@ func TestFixtureGoEnvPreservesCallerCaches(t *testing.T) {
 	t.Setenv("GOCACHE", "/tmp/caller-build-cache")
 	t.Setenv("GOMODCACHE", "/tmp/caller-module-cache")
 
-	values := map[string]string{}
-	for _, entry := range fixtureGoEnv(nil) {
-		key, value, ok := strings.Cut(entry, "=")
-		if ok {
-			values[key] = value
-		}
-	}
-	if got := values["GOCACHE"]; got != "/tmp/caller-build-cache" {
-		t.Fatalf("GOCACHE = %q, want caller cache", got)
-	}
-	if got := values["GOMODCACHE"]; got != "/tmp/caller-module-cache" {
-		t.Fatalf("GOMODCACHE = %q, want caller cache", got)
+	for _, tc := range []struct {
+		name, cache, want string
+		extra             map[string]string
+	}{
+		{"caller", "", "/tmp/caller-build-cache", nil},
+		{"generator", "/tmp/fixture-cache", "/tmp/fixture-cache", map[string]string{"GOFLAGS": "-race"}},
+		{"explicit", "/tmp/fixture-cache", "/tmp/explicit", map[string]string{"GOCACHE": "/tmp/explicit"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("GOFORJ_GENERATOR_TEST_CACHE", tc.cache)
+			values := map[string]string{}
+			for _, entry := range fixtureGoEnv(tc.extra) {
+				key, value, ok := strings.Cut(entry, "=")
+				if ok {
+					values[key] = value
+				}
+			}
+			if got := values["GOCACHE"]; got != tc.want {
+				t.Fatalf("GOCACHE = %q, want %q", got, tc.want)
+			}
+			if got := values["GOMODCACHE"]; got != "/tmp/caller-module-cache" {
+				t.Fatalf("GOMODCACHE = %q, want caller cache", got)
+			}
+			if flags, ok := tc.extra["GOFLAGS"]; ok && values["GOFLAGS"] != flags {
+				t.Fatalf("GOFLAGS = %q, want %q", values["GOFLAGS"], flags)
+			}
+		})
 	}
 }
 

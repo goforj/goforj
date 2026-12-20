@@ -19,7 +19,8 @@ import (
 // TestLighthouseUIBundleIntegration verifies stock and Project-owned bundles in a full rendered composition.
 func TestLighthouseUIBundleIntegration(t *testing.T) {
 	root := t.TempDir()
-	request := testkit.RenderProjectRequest{Config: project.Config{
+	env := fixtureBuildEnv()
+	request := testkit.RenderProjectRequest{EnvOverrides: env, Config: project.Config{
 		ProjectName: "Lighthouse UI Contract", GoModuleName: "example.com/lighthouse-ui-contract",
 		Render: project.RenderConfig{Components: project.Components{
 			CLI: true, WebAPI: true, WebUI: true, Auth: true, OAuth: true,
@@ -35,7 +36,7 @@ func TestLighthouseUIBundleIntegration(t *testing.T) {
 		defer cancel()
 		cmd := exec.CommandContext(ctx, "go", args...)
 		cmd.Dir = root
-		cmd.Env = testkit.BuildEnv()
+		cmd.Env = testkit.WithEnvOverrides(testkit.BuildEnv(), env)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("go %v: %v\n%s", args, err, out)
 		}
@@ -43,7 +44,7 @@ func TestLighthouseUIBundleIntegration(t *testing.T) {
 	render()
 	assertProjectRendererTestFileMissing(t, filepath.Join(root, "internal/lighthouse"))
 	runGo("build", "./...")
-	runGo("test", "./internal/inspects", "-run", "^TestRecordQueryEventNormalizesInspectEvent$")
+	runGo("test", "-count=1", "./internal/inspects", "-run", "^TestRecordQueryEventNormalizesInspectEvent$")
 	bundle := filepath.Join(root, "internal/http/lighthouse-ui")
 	const customIndex = `<script src="/lighthouse/assets/owner.js"></script>`
 	writeProjectRendererTestFile(t, filepath.Join(bundle, "index.html"), customIndex)

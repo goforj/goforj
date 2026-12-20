@@ -110,7 +110,7 @@ func TestRemovedAppFeatureOwnership(t *testing.T) {
 		components.DemoApp = true
 		components.Feature = true
 		config := project.Config{ProjectName: "Feature Composition", GoModuleName: "example.com/featurecomposition", Render: project.RenderConfig{Components: components}, Apps: map[string]project.AppConfig{"billing": {Components: project.Components{CLI: true, WebAPI: true, Feature: true}}}}
-		testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config})
+		testkit.RenderProjectWithForj(t, root, testkit.RenderProjectRequest{Config: config, EnvOverrides: fixtureBuildEnv()})
 		for _, path := range []string{".env", ".env.example"} {
 			body, err := os.ReadFile(filepath.Join(root, path))
 			if err != nil {
@@ -141,16 +141,16 @@ func TestRemovedAppFeatureOwnership(t *testing.T) {
 			}
 			runFeatureRenderCommand(t, root, args...)
 		}
-		command := exec.Command("go", "test", "./...", "-run", "^$")
+		command := exec.Command("go", "test", "-count=1", "./...", "-run", "^$")
 		command.Dir = root
-		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+		command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 		if output, err := command.CombinedOutput(); err != nil {
 			t.Fatalf("compile complete feature composition: %v\n%s", err, output)
 		}
 		const featureModule = "goforj.dev/feature"
 		command = exec.Command("go", "list", "-m", "-f", "{{.Version}}{{if .Replace}} (replaced){{end}}", featureModule)
 		command.Dir = root
-		command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+		command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 		output, err := command.CombinedOutput()
 		if err != nil || strings.TrimSpace(string(output)) != coredeps.MustVersionFor(featureModule) {
 			t.Fatalf("feature module resolution: %v\n%s", err, output)
@@ -165,7 +165,7 @@ func runFeatureRenderCommand(t *testing.T, root string, args ...string) {
 	defer cancel()
 	command := exec.CommandContext(ctx, testkit.EnsureIntegrationForjBinary(t), args...)
 	command.Dir = root
-	command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off"})
+	command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 	if output, err := command.CombinedOutput(); err != nil {
 		t.Fatalf("forj %v: %v\n%s", args, err, output)
 	}

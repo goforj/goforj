@@ -377,7 +377,7 @@ func (c *Components) ResolveDependencies() {
 	changed := true
 	for changed {
 		changed = false
-		for _, definition := range ComponentCatalog() {
+		for _, definition := range componentCatalog {
 			if !c.Enabled(definition.Key) {
 				continue
 			}

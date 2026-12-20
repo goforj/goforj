@@ -106,3 +106,25 @@ func TestResourceStillRejectsDriversOutsideTheCompiledContract(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestResourceInventoryOwnsDrivers protects later lookups from edits to returned driver metadata.
+func TestResourceInventoryOwnsDrivers(t *testing.T) {
+	session := openTest(t, fixture(t))
+	values := map[string]string{"DB_REPORTS_DRIVER": "sqlite"}
+	find := func() project.ResourceDefinition {
+		t.Helper()
+		for _, resource := range session.ResourcesFor(values) {
+			if resource.Key == "DB_REPORTS_DRIVER" {
+				return resource.Definition
+			}
+		}
+		t.Fatal("named database missing")
+		return project.ResourceDefinition{}
+	}
+	first := find()
+	want := first.Drivers[0].Name
+	first.Drivers[0].Name = "changed"
+	if got := find().Drivers[0].Name; got != want {
+		t.Fatalf("next lookup returned driver %s, want %s", got, want)
+	}
+}

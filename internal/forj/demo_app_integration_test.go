@@ -43,9 +43,9 @@ func TestDemoAppRenderIntegration(t *testing.T) {
 				},
 			},
 		},
-		EnvOverrides: map[string]string{
+		EnvOverrides: fixtureBuildEnv(map[string]string{
 			"CACHE_OPERATIONS_DRIVER": "memory",
-		},
+		}),
 	})
 
 	required := []string{
@@ -164,9 +164,9 @@ func TestDemoAppRenderIntegration(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "test", "./internal/models", "./internal/monitoring", "./internal/jobs", "./internal/http", "./internal/logger", "./internal/maintenance", "./internal/notification")
+	cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "./internal/models", "./internal/monitoring", "./internal/jobs", "./internal/http", "./internal/logger", "./internal/maintenance", "./internal/notification")
 	cmd.Dir = projectDir
-	cmd.Env = testkit.ProcessGoEnv("", nil)
+	cmd.Env = testkit.ProcessGoEnv("", fixtureBuildEnv())
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -175,6 +175,7 @@ func TestDemoAppRenderIntegration(t *testing.T) {
 	}
 }
 
+// TestDemoAppQueueDriversIntegration exercises local queue workers without the metrics component.
 func TestDemoAppQueueDriversIntegration(t *testing.T) {
 	projectDir := t.TempDir()
 	orig, _ := os.Getwd()
@@ -198,9 +199,9 @@ func TestDemoAppQueueDriversIntegration(t *testing.T) {
 				},
 			},
 		},
-		EnvOverrides: map[string]string{
+		EnvOverrides: fixtureBuildEnv(map[string]string{
 			"QUEUE_SUPPORTED_DRIVERS": "redis,sync,workerpool",
-		},
+		}),
 	})
 	selectRenderedDemoSQLite(t, projectDir)
 	if err := testkit.ReplaceOrAppendEnvValues(
@@ -209,9 +210,9 @@ func TestDemoAppQueueDriversIntegration(t *testing.T) {
 	); err != nil {
 		t.Fatalf("set queue supported drivers: %v", err)
 	}
-	generateRenderedProject(t, projectDir, nil)
+	generateRenderedProject(t, projectDir, fixtureBuildEnv())
 
-	buildRenderedDefaultAppTo(t, projectDir, filepath.Join(projectDir, "bin", "app"), nil, "build app")
+	buildRenderedDefaultAppTo(t, projectDir, filepath.Join(projectDir, "bin", "app"), fixtureBuildEnv(), "build app")
 
 	for _, driver := range []string{"sync", "workerpool"} {
 		t.Run(driver, func(t *testing.T) {

@@ -433,3 +433,60 @@ func TestApplyRenderedIntegrationEnvironmentReturnsEnvWriteFailure(t *testing.T)
 		t.Fatal("expected missing env file error")
 	}
 }
+
+// TestFrameworkShardBalance keeps expensive generated App builds apart even when
+// new tests change their alphabetical positions.
+func TestFrameworkShardBalance(t *testing.T) {
+	const pkg = "goforj.dev/internal/forj"
+	tests := []integrationTestName{
+		{"example.com/other", "TestRenderedTelemetryContract"},
+		{pkg, "TestGeneratedAuthRenderedIntegration"},
+		{pkg, "TestLocalProvidersRenderedComposition"},
+		{pkg, "TestNewA"},
+		{pkg, "TestNewB"},
+		{pkg, "TestProjectRenameModuleRenderedIntegration"},
+		{pkg, "TestRenderedFeatureResourceComposition"},
+		{pkg, "TestSearchResourceFullComposition"},
+		{pkg, "TestShortA"},
+		{pkg, "TestShortB"},
+		{pkg, "TestRenderedTelemetryContract"},
+	}
+	expanded := append(tests,
+		integrationTestName{pkg, "TestLighthouseUIBundleIntegration"},
+		integrationTestName{pkg, "TestRenderedAppTestkit"},
+		integrationTestName{pkg, "TestMakeAppBuildsNamedAppAfterFullRender"},
+	)
+	for _, tc := range []struct {
+		inventory []integrationTestName
+		shards    int
+	}{{tests, 6}, {expanded, 9}} {
+		tests, shards := tc.inventory, tc.shards
+		for count := 1; count <= len(tests); count++ {
+			assertIntegrationShardsCoverTestsOnce(t, tests, count)
+		}
+		for _, inventory := range [][]integrationTestName{tests, tests[1:]} {
+			for i := 1; i <= shards; i++ {
+				targets, _, err := selectIntegrationTestTargets(inventory, frameworkShard{number: i, total: shards})
+				if err != nil {
+					t.Fatal(err)
+				}
+				expensive := 0
+				for _, target := range targets {
+					if target.packagePath != pkg {
+						continue
+					}
+					switch target.testNames[0] {
+					case "TestLighthouseUIBundleIntegration", "TestRenderedAppTestkit", "TestMakeAppBuildsNamedAppAfterFullRender",
+						"TestGeneratedAuthRenderedIntegration", "TestLocalProvidersRenderedComposition",
+						"TestProjectRenameModuleRenderedIntegration", "TestRenderedFeatureResourceComposition",
+						"TestSearchResourceFullComposition", "TestRenderedTelemetryContract":
+						expensive++
+					}
+				}
+				if expensive != 1 {
+					t.Fatalf("shard %d should contain one expensive build, got %+v", i, targets)
+				}
+			}
+		}
+	}
+}

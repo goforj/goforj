@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths:
       - 'internal/atlas/**'
+      - 'tools/renderwarm/**'
       - 'internal/scenarios/**'
       - 'templates/**'
       - 'internal/generate/**'
@@ -35,14 +36,14 @@ jobs:
       matrix:
         include:
           - group: requests
-            cases: AddValidatedWriteEndpoint|ModelRelationships
-            expected: 2
+            cases: AddValidatedWriteEndpoint|ModelRelationships|RepairWireProvider
+            expected: 3
           - group: migrations
             cases: AddMigration|CreateDataResource
             expected: 2
           - group: publishing
-            cases: BuildPostsApp|AddAppCommand|RepairWireProvider
-            expected: 3
+            cases: BuildPostsApp|AddAppCommand
+            expected: 2
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -55,6 +56,16 @@ jobs:
           cache: true
       - name: install wire
         run: go install "$WIRE_INSTALL_TARGET"
+      - name: compile shared dependencies once for isolated phases
+        run: |
+          seed="$(mktemp -d "$RUNNER_TEMP/calibration-build.XXXXXX")"
+          # Trim paths so compiled dependencies work in each private module cache.
+          # Match the compiler and vet settings used by each verifier's go test.
+          GOCACHE="$seed" go -C tools/renderwarm test -trimpath -count=1 ./calibration
+          echo "CALIBRATION_BUILD_CACHE=$seed" >> "$GITHUB_ENV"
+      - name: check phase isolation
+        if: matrix.group == 'migrations'
+        run: go test -tags 'integration verifiercalibration' ./internal/atlas/eval -run '^TestCalibrationCacheIsolation$' -count=1
       - name: calibrate framework convention checks without a provider session
         env:
           CASES: ${{ matrix.cases }}
@@ -64,7 +75,7 @@ jobs:
           set -o pipefail
           go test -v -count=1 -parallel=3 -timeout=20m -tags 'integration verifiercalibration' \
             -run "^Test(${CASES})VerifierCalibration$" \
-            ./internal/atlas/eval/prepare | tee "$RUNNER_TEMP/conventions.log"
+            ./internal/atlas/eval/prepare -args -calibration-build-cache="$CALIBRATION_BUILD_CACHE" | tee "$RUNNER_TEMP/conventions.log"
           passed=$(grep -c '^--- PASS: Test.*VerifierCalibration ' "$RUNNER_TEMP/conventions.log" || true)
           if [ "$passed" -ne "$EXPECTED" ]; then
             echo "Expected $EXPECTED convention calibrations to pass, got $passed"

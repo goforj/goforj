@@ -22,6 +22,10 @@ import (
 	"goforj.dev/project"
 )
 
+// renderedAccessTTL leaves a full second to observe the initial cookie even
+// when its expiration timestamp loses fractional seconds on the wire.
+const renderedAccessTTL = 2 * time.Second
+
 type authRenderedIntegrationCase struct {
 	name       string
 	moduleName string
@@ -271,7 +275,7 @@ func renderAuthIntegrationApp(t *testing.T, tc authRenderedIntegrationCase) stri
 	t.Helper()
 
 	projectDir := t.TempDir()
-	renderEnv := map[string]string{}
+	renderEnv := fixtureBuildEnv()
 	if driver := tc.components.DatabaseDriver(); driver != "" {
 		renderEnv["DB_DRIVER"] = driver
 		renderEnv["DB_SUPPORTED_DRIVERS"] = driver
@@ -309,10 +313,9 @@ func runRenderedAuthPackageTests(t *testing.T, projectDir, driver string, envOve
 	t.Helper()
 	args := []string{"go", "test", "./internal/auth", "-tags=integration," + driver, "-count=1", "-run", "^Test(AuthInputErrors|LoginRules|AuthAdapterInput)$"}
 	label := "go test ./internal/auth (request validation)"
-	testEnv := map[string]string{
-		"DB_DRIVER":            driver,
-		"DB_SUPPORTED_DRIVERS": driver,
-	}
+	testEnv := fixtureBuildEnv()
+	testEnv["DB_DRIVER"] = driver
+	testEnv["DB_SUPPORTED_DRIVERS"] = driver
 	for key, value := range envOverrides {
 		testEnv[key] = value
 	}
@@ -329,7 +332,7 @@ func runRenderedAuthPackageTests(t *testing.T, projectDir, driver string, envOve
 func startRenderedAuthApp(t *testing.T, projectDir string) (*procHandle, string) {
 	t.Helper()
 
-	buildRenderedDefaultAppTo(t, projectDir, filepath.Join(projectDir, "bin", "app"), nil, "go build")
+	buildRenderedDefaultAppTo(t, projectDir, filepath.Join(projectDir, "bin", "app"), fixtureBuildEnv(), "go build")
 	runRenderedAuthCommand(
 		t,
 		projectDir,
@@ -409,6 +412,11 @@ func runRenderedAuthAppAssertions(t *testing.T, baseURL string) {
 		t.Fatalf("login username = %q, want %q", loginResp.User.Username, "admin")
 	}
 
+	beforeAccess := authCookieValue(t, client.jar, baseURL, "auth_access")
+	if beforeAccess == "" {
+		t.Fatal("expected auth_access cookie after login")
+	}
+
 	meResp := client.me()
 	if meResp.User.Username != "admin" {
 		t.Fatalf("me username = %q, want %q", meResp.User.Username, "admin")
@@ -436,12 +444,7 @@ func runRenderedAuthAppAssertions(t *testing.T, baseURL string) {
 		t.Fatalf("hello body = %q, want %q", strings.TrimSpace(helloResp), "Hello, World!")
 	}
 
-	beforeAccess := authCookieValue(t, client.jar, baseURL, "auth_access")
-	if beforeAccess == "" {
-		t.Fatal("expected auth_access cookie after login")
-	}
-
-	waitForRenderedAuthAccessRotation(t, client, baseURL, beforeAccess, 3*time.Second)
+	waitForRenderedAuthAccessRotation(t, client, baseURL, beforeAccess, renderedAccessTTL+2*time.Second)
 
 	sessionsResp = client.sessions()
 	if len(sessionsResp.Sessions) != 2 {
@@ -573,7 +576,7 @@ func setupRenderedAuthEnv(t *testing.T, projectDir string) {
 		key   string
 		value string
 	}{
-		{"AUTH_ACCESS_TOKEN_TTL", "1s"},
+		{"AUTH_ACCESS_TOKEN_TTL", renderedAccessTTL.String()},
 		{"AUTH_SESSION_IDLE_TTL", "30m"},
 		{"AUTH_SESSION_TTL", "30m"},
 		{"AUTH_COOKIE_SECURE", "false"},

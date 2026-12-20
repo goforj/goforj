@@ -89,19 +89,16 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           cache: false
 
-      # Each PR can restore the main cache. Only main publishes this multi-gigabyte archive.
-      - name: restore Go test dependencies and builds
-        id: test-cache
+      # Reuse the render seed so unit tests do not publish a second copy of the module and build caches.
+      - name: restore shared Go dependencies and builds
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-${{ hashFiles('go.mod', 'go.sum', 'internal/coredeps/modules.go') }}
+          key: go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-vet1-
           restore-keys: |
-            test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
-            test-go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-
-            test-go-${{ runner.os }}-
+            go-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ env.WIRE_INSTALL_TARGET }}-
 
       - name: install wire
         run: go install "$WIRE_INSTALL_TARGET"
@@ -114,8 +111,16 @@ jobs:
           fi
           go test -tags=integration -count=1 ./cli -run '^TestInteractiveCompletion$'
 
+      # The driver matrices compile SDKs outside the render dependency set.
+      - name: cache compiled generator fixture packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/generator-fixtures
+          key: generator-fixtures-${{ runner.os }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum', 'internal/coredeps/modules.go') }}
+
       - name: run go tests
         env:
+          GOFORJ_GENERATOR_TEST_CACHE: ${{ runner.temp }}/generator-fixtures
           OPENAPIUI_TEST_CHROME: google-chrome
         run: go test ./... -count=1 -v
 
@@ -134,15 +139,6 @@ jobs:
 
       - name: build goforj binary
         run: go install ./cmd/forj
-
-      - name: save main Go test cache
-        if: github.ref == 'refs/heads/main' && steps.test-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/go/pkg/mod
-            ~/.cache/go-build
-          key: ${{ steps.test-cache.outputs.cache-primary-key }}
 
   atlas-race:
     name: Atlas MCP readiness (race)

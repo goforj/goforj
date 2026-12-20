@@ -294,6 +294,13 @@ func TestAppTestkitLibraryMinimums(t *testing.T) {
 			r.config.Render.Components.WebAPI = true
 			check("", true)
 			check(old, true)
+			// Exercise the actual upgrade without a second project build per library.
+			if err := r.syncCoreLibraries(); err != nil {
+				t.Fatal(err)
+			}
+			if pending, err := r.requiresFrameworkUpgrade(app); err != nil || pending {
+				t.Fatalf("still needs an upgrade after syncing %s: pending=%t, err=%v", tc.module, pending, err)
+			}
 			check(require+coredeps.MustVersionFor(tc.module)+"\n", false)
 			check(require+"v0.99.0\n", false)
 			check(old+"replace "+tc.module+" => ../local\n", false)

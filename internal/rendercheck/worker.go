@@ -133,66 +133,34 @@ func (worker renderComboWorker) run(combo renderCombo) *renderComboFailure {
 		}
 	}
 
-	if combo.starterKit == project.StarterKitTemplHTMX {
-		if err := timer.Track("templ_generate", func() error {
-			templCmd := exec.Command("go", "run", "github.com/a-h/templ/cmd/templ@v0.3.1020", "generate")
-			templCmd.Dir = worker.workspaceRoot
-			templCmd.Env = append(os.Environ(),
-				"GOMODCACHE="+worker.moduleCache,
-				"GOCACHE="+worker.buildCache,
-			)
-			output, err := templCmd.CombinedOutput()
-			if err != nil {
-				return formatCommandFailure("templ generate", err, string(output), "")
-			}
-			return nil
-		}); err != nil {
-			return newRenderComboFailure("templ generate failed", comboID, &cfg, err)
-		}
-	}
-
-	if err := timer.Track("wire_gen", func() error {
-		for _, app := range apps {
-			wireCmd := exec.Command("wire")
-			wireCmd.Dir = filepath.Join(worker.workspaceRoot, app.WireDir)
-			wireCmd.Env = append(os.Environ(),
-				"GOMODCACHE="+worker.moduleCache,
-				"GOCACHE="+worker.buildCache,
-			)
-			if output, err := wireCmd.CombinedOutput(); err != nil {
-				return formatCommandFailure("wire generate "+app.Name, err, string(output), "")
-			}
-		}
-		return nil
-	}); err != nil {
-		return newRenderComboFailure("wire generate failed", comboID, &cfg, err)
-	}
-
+	// Compile the files delivered by render. Running templ or Wire again
+	// here can repair missing output before the build has a chance to catch it.
 	if err := timer.Track("go_build", func() error {
 		binDir := filepath.Join(worker.workspaceRoot, "bin")
 		if err := os.MkdirAll(binDir, 0o755); err != nil {
 			return fmt.Errorf("create bin dir: %w", err)
 		}
+		// These binaries are discarded after the check. Build all Apps
+		// in one Go invocation without generating unused debug information.
+		args := []string{"build", "-ldflags=-w", "-o", binDir + string(os.PathSeparator)}
+		if renderBuildTraceEnabled() {
+			args = append(args, "-x")
+		}
 		for _, app := range apps {
-			args := []string{"build"}
-			if renderBuildTraceEnabled() {
-				args = append(args, "-x")
-			}
-			target := "./" + filepath.ToSlash(filepath.Dir(app.Entrypoint))
-			args = append(args, "-o", filepath.Join(binDir, app.Name), target)
-			build := exec.Command("go", args...)
-			build.Dir = worker.workspaceRoot
-			build.Env = append(os.Environ(),
-				"GOMODCACHE="+worker.moduleCache,
-				"GOCACHE="+worker.buildCache,
-			)
-			output, err := build.CombinedOutput()
-			if err != nil {
-				return formatCommandFailure("go build "+app.Name, err, string(output), "")
-			}
-			if renderBuildTraceEnabled() {
-				console.Infof("go build trace for combo %s App %s:\n%s", comboID, app.Name, strings.TrimSpace(string(output)))
-			}
+			args = append(args, "./"+filepath.ToSlash(filepath.Dir(app.Entrypoint)))
+		}
+		build := exec.Command("go", args...)
+		build.Dir = worker.workspaceRoot
+		build.Env = append(os.Environ(),
+			"GOMODCACHE="+worker.moduleCache,
+			"GOCACHE="+worker.buildCache,
+		)
+		output, err := build.CombinedOutput()
+		if err != nil {
+			return formatCommandFailure("go "+strings.Join(args, " "), err, string(output), "")
+		}
+		if renderBuildTraceEnabled() {
+			console.Infof("go build trace for combo %s:\n%s", comboID, strings.TrimSpace(string(output)))
 		}
 		return nil
 	}); err != nil {

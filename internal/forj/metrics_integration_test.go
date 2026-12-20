@@ -153,9 +153,11 @@ func runRenderedMaintenanceCommand(t *testing.T, projectDir, binPath string, env
 	}
 }
 
+// TestRenderedDemoAppStartupSourceMetrics checks startup attribution without the CLI or scheduler.
 func TestRenderedDemoAppStartupSourceMetrics(t *testing.T) {
 	projectDir := t.TempDir()
 	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
+		EnvOverrides: fixtureBuildEnv(),
 		Config: project.Config{
 			ProjectName:  "Startup Metrics App",
 			GoModuleName: "example.com/startupmetricsapp",
@@ -173,7 +175,7 @@ func TestRenderedDemoAppStartupSourceMetrics(t *testing.T) {
 	})
 	selectRenderedDemoSQLite(t, projectDir)
 
-	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered demo app")
+	binPath := buildRenderedDefaultApp(t, projectDir, fixtureBuildEnv(), "build rendered demo app")
 
 	httpAddr := findFreeAddr(t)
 	_, httpPort, err := net.SplitHostPort(httpAddr)
@@ -226,9 +228,11 @@ func TestRenderedDemoAppStartupSourceMetrics(t *testing.T) {
 	}
 }
 
+// TestRenderedDemoAppMonitoringMetrics checks monitoring in a CLI project without the scheduler.
 func TestRenderedDemoAppMonitoringMetrics(t *testing.T) {
 	projectDir := t.TempDir()
 	testkit.RenderProjectWithForj(t, projectDir, testkit.RenderProjectRequest{
+		EnvOverrides: fixtureBuildEnv(),
 		Config: project.Config{
 			ProjectName:  "Monitoring Metrics App",
 			GoModuleName: "example.com/monitoringmetricsapp",
@@ -246,7 +250,7 @@ func TestRenderedDemoAppMonitoringMetrics(t *testing.T) {
 	})
 	selectRenderedDemoSQLite(t, projectDir)
 
-	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered monitoring metrics app")
+	binPath := buildRenderedDefaultApp(t, projectDir, fixtureBuildEnv(), "build rendered monitoring metrics app")
 
 	runCommandSuccess(t, projectDir, binPath, nil, "migrate")
 
@@ -352,6 +356,7 @@ func loginRenderedMonitoringClient(t *testing.T, client *http.Client, baseURL st
 	}
 }
 
+// TestRenderedJobsSourceMetrics isolates worker metrics from scheduled jobs.
 func TestRenderedJobsSourceMetrics(t *testing.T) {
 	redisHost, redisPort := testkit.EnsureIntegrationRedis(t, services.StartRedisTestcontainer)
 	queueEnv := map[string]string{
@@ -379,14 +384,14 @@ func TestRenderedJobsSourceMetrics(t *testing.T) {
 				},
 			},
 		},
-		EnvOverrides: queueEnv,
+		EnvOverrides: fixtureBuildEnv(queueEnv),
 	})
 	selectRenderedDemoSQLite(t, projectDir)
 	for key, value := range queueEnv {
 		setRenderedEnvValue(t, projectDir, key, value)
 	}
 
-	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered jobs app")
+	binPath := buildRenderedDefaultApp(t, projectDir, fixtureBuildEnv(), "build rendered jobs app")
 
 	runCommandSuccess(t, projectDir, binPath, queueEnv, "migrate")
 	runCommandSuccess(t, projectDir, binPath, queueEnv, "monitor:reset", "--confirm")
@@ -436,6 +441,7 @@ func TestRenderedJobsSourceMetrics(t *testing.T) {
 	}
 }
 
+// TestRenderedSchedulerSourceMetrics checks scheduler attribution with Redis available and unavailable.
 func TestRenderedSchedulerSourceMetrics(t *testing.T) {
 	redisHost, redisPort := testkit.EnsureIntegrationRedis(t, services.StartRedisTestcontainer)
 	validQueueEnv := map[string]string{
@@ -471,11 +477,11 @@ func TestRenderedSchedulerSourceMetrics(t *testing.T) {
 				},
 			},
 		},
-		EnvOverrides: validQueueEnv,
+		EnvOverrides: fixtureBuildEnv(validQueueEnv),
 	})
 	selectRenderedDemoSQLite(t, projectDir)
 
-	binPath := buildRenderedDefaultApp(t, projectDir, nil, "build rendered scheduler app")
+	binPath := buildRenderedDefaultApp(t, projectDir, fixtureBuildEnv(), "build rendered scheduler app")
 
 	runCommandSuccess(t, projectDir, binPath, validQueueEnv, "migrate")
 	runCommandSuccess(t, projectDir, binPath, validQueueEnv, "monitor:seed")

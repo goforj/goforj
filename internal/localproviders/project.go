@@ -2,6 +2,7 @@ package localproviders
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -10,6 +11,10 @@ import (
 	"goforj.dev/project"
 	"goforj.dev/str/v3"
 )
+
+// lookupResources is private to read-only resource checks. Resources returned to
+// callers use fresh definitions so changes to their slices stay local.
+var lookupResources = project.ResourceCatalog()
 
 // Resource identifies an editable root or named resource within an App.
 type Resource struct {
@@ -37,11 +42,12 @@ func (s *Session) ResourcesFor(values map[string]string) []Resource {
 func resources(root string, config *project.Config, values map[string]string) []Resource {
 	byKey := map[string]Resource{}
 	components := project.ProjectComponents(config)
-	names := resourceNamesForScope(root, config, values, "")
+	global := generate.ResourceNames(root, values)
+	names := resourceNamesForScope(global, config, values, "")
 	appNames := map[string]map[project.ResourceKey][]string{}
 	for app := range config.Apps {
 		if app != project.DefaultAppName {
-			appNames[app] = resourceNamesForScope(root, config, values, app)
+			appNames[app] = resourceNamesForScope(global, config, values, app)
 		}
 	}
 
@@ -87,12 +93,13 @@ func resources(root string, config *project.Config, values map[string]string) []
 		if owner, enabled := managedAppResourceOwner(config, key); owner != "" && !enabled {
 			continue
 		}
-		for _, definition := range project.ResourceCatalog() {
-			base := resourceKey(config, key)
+		base := resourceKey(config, key)
+		for _, definition := range lookupResources {
 			if !definition.AppliesTo(components) || !strings.HasPrefix(base, definition.EnvironmentPrefix+"_") {
 				continue
 			}
-			byKey[key] = Resource{Key: key, SupportedKey: definition.EnvironmentKey("SUPPORTED_DRIVERS"), Label: key, Definition: definition}
+			owned, _ := project.ResourceDefinitionByKey(definition.Key)
+			byKey[key] = Resource{Key: key, SupportedKey: definition.EnvironmentKey("SUPPORTED_DRIVERS"), Label: key, Definition: owned}
 		}
 	}
 	out := make([]Resource, 0, len(byKey))
@@ -102,8 +109,8 @@ func resources(root string, config *project.Config, values map[string]string) []
 	return out
 }
 
-// resourceNamesForScope keeps legacy manager names global while limiting Feature names to inherited App declarations.
-func resourceNamesForScope(root string, config *project.Config, values map[string]string, app string) map[project.ResourceKey][]string {
+// resourceNamesForScope keeps legacy manager names global while scoping Feature, Search and Notification names to each App.
+func resourceNamesForScope(global map[project.ResourceKey][]string, config *project.Config, values map[string]string, app string) map[project.ResourceKey][]string {
 	scoped := map[string]string{}
 	for key, value := range values {
 		if resourceKey(config, key) == key {
@@ -119,17 +126,18 @@ func resourceNamesForScope(root string, config *project.Config, values map[strin
 			}
 		}
 	}
-	names := generate.ResourceNames(root, values)
-	names[project.ResourceFeature] = generate.ResourceNamesInScope(scoped)[project.ResourceFeature]
-	names[project.ResourceSearch] = generate.ResourceNamesInScope(scoped)[project.ResourceSearch]
-	names[project.ResourceNotification] = generate.ResourceNamesInScope(scoped)[project.ResourceNotification]
-	for _, definition := range project.ResourceCatalog() {
+	names := maps.Clone(global)
+	local := generate.ResourceNamesInScope(scoped)
+	for _, key := range []project.ResourceKey{project.ResourceFeature, project.ResourceSearch, project.ResourceNotification} {
+		names[key] = local[key]
+	}
+	for _, definition := range lookupResources {
 		for _, named := range definition.NamedResources {
 			if named.RequiredComponent != "" && !project.ProjectComponents(config).Enabled(named.RequiredComponent) {
 				continue
 			}
 			if !slices.Contains(names[definition.Key], named.Name) {
-				names[definition.Key] = append(names[definition.Key], named.Name)
+				names[definition.Key] = append(slices.Clip(names[definition.Key]), named.Name)
 			}
 		}
 	}
@@ -163,13 +171,10 @@ func resourceKey(config *project.Config, key string) string {
 	if participating != "" {
 		return strings.TrimPrefix(key, participating)
 	}
-	if resourceAppliesTo(key, project.ProjectComponents(config)) {
+	if longest == "" || resourceAppliesTo(key, project.ProjectComponents(config)) {
 		return key
 	}
-	if longest != "" {
-		return strings.TrimPrefix(key, longest)
-	}
-	return key
+	return strings.TrimPrefix(key, longest)
 }
 
 // knownAppResourceOwner shares the longest App boundary across provider inventories, validation, and targets.
@@ -220,7 +225,7 @@ func resourceScopeAllowed(config *project.Config, key string, definition project
 
 // resourceAppliesTo distinguishes live resource scopes while allowing definitions for future components to retain their fallback interpretation.
 func resourceAppliesTo(key string, components project.Components) bool {
-	for _, definition := range project.ResourceCatalog() {
+	for _, definition := range lookupResources {
 		if strings.HasPrefix(key, definition.EnvironmentPrefix+"_") {
 			return definition.AppliesTo(components)
 		}
@@ -242,11 +247,11 @@ func rootResourceKey(config *project.Config, key string) bool {
 	if strings.HasPrefix(key, "REDIS_") {
 		return true
 	}
-	for _, definition := range project.ResourceCatalog() {
-		if appAwareResource(definition.Key) && !definition.AppliesTo(project.ProjectComponents(config)) {
+	for _, definition := range lookupResources {
+		if !strings.HasPrefix(key, definition.EnvironmentPrefix+"_") {
 			continue
 		}
-		if strings.HasPrefix(key, definition.EnvironmentPrefix+"_") {
+		if !appAwareResource(definition.Key) || definition.AppliesTo(project.ProjectComponents(config)) {
 			return true
 		}
 	}
