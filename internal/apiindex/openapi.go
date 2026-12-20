@@ -64,7 +64,7 @@ func openAPIOptions(paths paths, buildTags []string) (webindex.OpenAPIOptions, e
 		// Library controllers live outside the Project. Scope the middleware rule
 		// to the exact imported service in the App's composition.
 		const library = "github.com/goforj/auth/authapp"
-		group, controller, err := generatedRoutePolicies(paths.routeComposition, library)
+		group, _, err := generatedRoutePolicies(paths.routeComposition, library)
 		if err != nil {
 			return webindex.OpenAPIOptions{}, err
 		}
@@ -73,23 +73,12 @@ func openAPIOptions(paths paths, buildTags []string) (webindex.OpenAPIOptions, e
 			if err != nil {
 				return webindex.OpenAPIOptions{}, err
 			}
-			options.MiddlewareSecurityRules = []webindex.OpenAPIMiddlewareSecurityRule{{Expression: "authService.RequireAuth", SourceFile: source, Function: "ProvideRoutes", Requirements: requireAuth}}
-		}
-		if controller {
-			for _, op := range []struct{ method, name string }{
-				{"POST", "RequestEmailVerification"}, {"POST", "ChangePassword"}, {"POST", "UpdateProfile"}, {"POST", "LogoutAll"}, {"GET", "Me"}, {"GET", "Sessions"}, {"POST", "RevokeSession"}, {"GET", "StartOAuthLink"}, {"POST", "Refresh"},
-			} {
-				policy := requireAuth
-				if op.name == "Refresh" {
-					policy = refreshAuth
-				}
-				options.Operations = append(options.Operations, webindex.OpenAPIOperationOverride{
-					Match:    webindex.OpenAPIOperationSelector{ImportPath: library, Receiver: "Controller", Function: op.name, Method: op.method},
-					Security: &webindex.OpenAPISecurityPolicy{Requirements: cloneSecurityRequirements(policy)},
-				})
-			}
-		}
-		if group || controller {
+			options.MiddlewareSecurityRules = []webindex.OpenAPIMiddlewareSecurityRule{{
+				Expression:   "authService.RequireAuth",
+				SourceFile:   source,
+				Function:     "ProvideRoutes",
+				Requirements: requireAuth,
+			}}
 			options.SecuritySchemes = generatedAuthSecuritySchemes()
 		}
 		return options, nil

@@ -958,7 +958,7 @@ func ProvideRoutes(authController *authapp.Controller, authService *authapp.Serv
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(options.MiddlewareSecurityRules) != 1 || len(options.Operations) != 9 {
+	if len(options.MiddlewareSecurityRules) != 1 || len(options.Operations) != 0 || len(options.SecuritySchemes) != 2 {
 		t.Fatalf("library policy missing: %d rules, %d operations", len(options.MiddlewareSecurityRules), len(options.Operations))
 	}
 }
