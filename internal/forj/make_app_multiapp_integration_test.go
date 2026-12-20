@@ -131,6 +131,48 @@ func (AddBillingNotes) Down(s *schema.Editor) { s.DropTable("billing_notes") }
 	assertMakeAppSmokeSQLiteTables(t, filepath.Join(projectDir, "_data", "sqlite", "reporting.db"), []string{"reporting_widgets"}, []string{"app_widgets", "billing_widgets", "billing_notes"})
 }
 
+// TestNamedAppRoleMigrations proves the first role store can live outside the default App.
+func TestNamedAppRoleMigrations(t *testing.T) {
+	dir := t.TempDir()
+	testkit.RenderProjectWithForj(t, dir, testkit.RenderProjectRequest{
+		Config: project.Config{
+			ProjectName:  "RoleEditors",
+			GoModuleName: "example.com/editors",
+			Render:       project.RenderConfig{Components: project.Components{CLI: true}},
+		},
+	})
+	tables := []string{"authz_revisions", "authz_roles", "authz_permissions", "authz_subject_roles", "authz_role_permissions", "authz_role_inheritance", "authz_audit_log"}
+	runMakeAppSmokeForj(t, dir, "make:app", "backoffice", "--components", "rbac,database-sqlite")
+	runMakeAppSmokeForj(t, dir, "backoffice", "migrate")
+	assertMakeAppSmokeSQLiteTables(t, filepath.Join(dir, "_data", "sqlite", "backoffice.db"), tables, nil)
+
+	// Adding an earlier App must not register the same schema twice on a shared database.
+	runMakeAppSmokeForj(t, dir, "make:app", "admin", "--components", "rbac,database-sqlite")
+	runMakeAppSmokeForj(t, dir, "render")
+	files, err := filepath.Glob(filepath.Join(dir, "migrations", "*", "default", "*_authorization.go"))
+	if err != nil || len(files) != 1 || filepath.Dir(files[0]) != filepath.Join(dir, "migrations", "backoffice", "default") {
+		t.Fatalf("role migration changed streams: %v, %v", files, err)
+	}
+	// A second independent database opts in by reusing the Project's migration source.
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := filepath.Join(dir, "migrations", "admin", "default")
+	if err := os.MkdirAll(other, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(other, filepath.Base(files[0])), data, 0644); err != nil {
+		t.Fatal(err)
+	}
+	runMakeAppSmokeForj(t, dir, "render")
+	runMakeAppSmokeForj(t, dir, "admin", "migrate")
+	assertMakeAppSmokeSQLiteTables(t, filepath.Join(dir, "_data", "sqlite", "admin.db"), tables, nil)
+	if out := runMakeAppSmokeForj(t, dir, "backoffice", "migrate"); !strings.Contains(out, "migrations complete (0)") {
+		t.Fatalf("unexpected pending migration in backoffice: %s", out)
+	}
+}
+
 // renderMakeAppSmokeProject keeps the fixture dependency-light so CI can prove multi-app behavior without Docker.
 func renderMakeAppSmokeProject(t *testing.T, dir string) {
 	t.Helper()

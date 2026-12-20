@@ -9,7 +9,7 @@ import (
 // init registers the revision history in the default migration stream.
 func init() { Migrations.Add(CreateAuthorization{}) }
 
-// CreateAuthorization owns the role history shared by the Apps in this Project.
+// CreateAuthorization owns the role history shared by Apps using this database.
 type CreateAuthorization struct{}
 
 // Up preserves case-sensitive identity keys and the original revision claim.
@@ -40,7 +40,7 @@ func (CreateAuthorization) Up(s *schema.Editor) {
 	}
 }
 
-// Down removes the Project's authorization history when this migration is rolled back.
+// Down removes this database's authorization history when this migration is rolled back.
 func (CreateAuthorization) Down(s *schema.Editor) {
 	for _, table := range []string{"subject_roles", "role_inheritance", "role_permissions", "permissions", "roles", "audit_log", "revisions"} {
 		s.DropTable("authz_" + table)

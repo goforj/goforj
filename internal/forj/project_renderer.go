@@ -998,7 +998,7 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		{
 			title:   "Persistent role migrations",
 			enabled: projectComponents.RBAC && projectComponents.HasDatabase(),
-			action:  func() error { return p.seedTypedMigrations("migrations/builtin/2026_12_20_000001_authorization.go") },
+			action:  p.seedRoleMigration,
 		},
 		{
 			title:   "Demo App Components Rendering",
@@ -4697,6 +4697,23 @@ func (p *ProjectRenderer) writeTemplatesOnce(tmpls []string) error {
 
 		if err := p.renderTemplateFileWithAtomicWrite(dest, path, p.config, false, 0o644, "seed"); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// seedRoleMigration assigns one owner to a shared role schema. Keep its stream stable
+// when another App enables RBAC or the original migration has been customized.
+func (p *ProjectRenderer) seedRoleMigration() error {
+	const name = "2026_12_20_000001_authorization.go"
+	existing, err := fs.Glob(os.DirFS(p.workspace.path()), "migrations/*/*/"+name)
+	if err != nil || len(existing) != 0 {
+		return err
+	}
+	for _, app := range p.workspace.runtimeApps(p.config) {
+		if appRenderComponents(p.config, app).RBAC {
+			dest := filepath.Join("migrations", app.Name, "default", name)
+			return p.writeTemplateMappingsOnce([]templateMapping{mapTemplateTo("migrations/builtin/"+name, dest)})
 		}
 	}
 	return nil

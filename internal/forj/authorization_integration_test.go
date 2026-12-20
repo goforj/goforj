@@ -34,6 +34,13 @@ func TestAuthorizationProject(t *testing.T) {
 		}
 		return string(output)
 	}
+	// The API and worker share a database. Each migration must have exactly one owner.
+	if out := run(forj, "migrate"); strings.Count(out, "2026_12_20_000001_authorization") != 1 {
+		t.Fatal(out)
+	}
+	if out := run(forj, "migrate"); !strings.Contains(out, "migrations complete (0)") {
+		t.Fatal(out)
+	}
 	if out := run(forj, "route:list", "--json"); !strings.Contains(out, `"authenticated"`) || strings.Contains(out, "RequireDeclaration") {
 		t.Fatal(out)
 	}
