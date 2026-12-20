@@ -34,7 +34,7 @@ func TestAuthorizationProject(t *testing.T) {
 		}
 		return string(output)
 	}
-	if out := run(forj, "route:list", "--json"); !strings.Contains(out, `"authenticated"`) {
+	if out := run(forj, "route:list", "--json"); !strings.Contains(out, `"authenticated"`) || strings.Contains(out, "RequireDeclaration") {
 		t.Fatal(out)
 	}
 	run(forj, "make:policy", "articles:publish")
@@ -60,7 +60,7 @@ func TestAuthorizationProject(t *testing.T) {
 	for _, change := range [][2]string{
 		{"import (", "import (\n \"strconv\"\n \"github.com/goforj/authz/rbac\""},
 		{"AuthorizeRoutes(groups DeclaredRoutes)", "AuthorizeRoutes(groups DeclaredRoutes, roles *rbac.Store)"},
-		{`"GET /hello": {Authenticated: true}`, `"GET /hello": {Permission:"hello:read"}, "GET /baseline": {Public:true}, "GET /editor": {Authenticated:true}, "POST /publish": {Permission:"publish"}, "POST /readers": {Permission:"roles:manage"}`},
+		{`"GET /api/v1/hello": {Authenticated: true}`, `"GET /api/v1/hello": {Permission:"hello:read"}, "GET /api/v1/baseline": {Public:true}, "GET /api/v1/editor": {Authenticated:true}, "POST /api/v1/publish": {Permission:"publish"}, "POST /api/v1/readers": {Permission:"roles:manage"}`},
 		{"return authz.Grants{}, nil", `grants,err:=roles.Grants(r.Context(), "north", strconv.FormatInt(auth.CurrentUser(r).ID, 10)); r.Set("grants",grants);r.Set("roles",roles); return grants,err`},
 	} {
 		if strings.Count(source, change[0]) != 1 {

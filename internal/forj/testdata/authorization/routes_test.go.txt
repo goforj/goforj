@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,16 +16,15 @@ import (
 // TestRouteCoverage rejects omissions and contradictory declarations at composition time.
 func TestRouteCoverage(t *testing.T) {
 	route := web.NewRoute(http.MethodGet, "/item", func(r web.Context) error { return r.Text(200, "allowed") })
-	for _, rule := range []RouteAccess{{}, {Public: true, Authenticated: true}, {Permission: " "}, {Authenticated: true}} {
-		func() {
-			defer func() {
-				if recover() == nil {
-					t.Errorf("accepted invalid policy %#v", rule)
-				}
-			}()
-			ProtectRoutes([]web.Route{route}, map[string]RouteAccess{"GET /item": rule}, nil)
-		}()
+	groups := DeclaredRoutes{web.NewRouteGroup("/api", []web.Route{route}, RequireDeclaration)}
+	verified := func(web.Context) (authz.Grants, error) { return authz.Grants{}, nil }
+	for _, rule := range []RouteAccess{{}, {Public: true, Authenticated: true}, {Public: true, Permission: "read"}, {Authenticated: true, Permission: "read"}, {Permission: " "}, {Permission: " read"}, {Permission: "read\nitem"}} {
+		expectInvalidRoute(t, func() { ProtectRoutes(groups, map[string]RouteAccess{"GET /api/item": rule}, verified) })
 	}
+	expectInvalidRoute(t, func() { ProtectRoutes(groups, map[string]RouteAccess{"GET /api/item": {Authenticated: true}}, nil) })
+	expectInvalidRoute(t, func() { ProtectRoutes(groups, map[string]RouteAccess{"GET /other/item": {Public: true}}, verified) })
+	duplicate := DeclaredRoutes{web.NewRouteGroup("/api", []web.Route{route}, RequireDeclaration, RequireDeclaration)}
+	expectInvalidRoute(t, func() { ProtectRoutes(duplicate, map[string]RouteAccess{"GET /api/item": {Public: true}}, verified) })
 	for _, tc := range []struct {
 		rule    RouteAccess
 		failure error
@@ -33,14 +33,57 @@ func TestRouteCoverage(t *testing.T) {
 		{RouteAccess{Public: true}, authz.ErrDenied, 200},
 		{RouteAccess{Authenticated: true}, authz.ErrUnauthenticated, 401},
 		{RouteAccess{Permission: "read"}, nil, 403},
+		{RouteAccess{Permission: "read"}, authz.ErrHidden, 404},
 		{RouteAccess{Permission: "read"}, errors.New("private"), 500},
 	} {
-		routes := ProtectRoutes([]web.Route{route}, map[string]RouteAccess{"GET /item": tc.rule}, func(web.Context) (authz.Grants, error) { return authz.Grants{}, tc.failure })
-		r := routes[0]
+		protected := ProtectRoutes(groups, map[string]RouteAccess{"GET /api/item": tc.rule}, func(web.Context) (authz.Grants, error) { return authz.Grants{}, tc.failure })
+		r := protected[0].Routes()[0]
 		w := httptest.NewRecorder()
-		c := webtest.NewContext(httptest.NewRequest("GET", "/item", nil), w, "/item", nil)
+		c := webtest.NewContext(httptest.NewRequest("GET", "/api/item", nil), w, "/api/item", nil)
 		if err := r.Middlewares()[0](r.Handler())(c); err != nil || w.Code != tc.status || strings.Contains(w.Body.String(), "private") {
 			t.Fatal(w.Code, w.Body, err)
 		}
+	}
+}
+
+// expectInvalidRoute requires an invalid mount to fail before the server handles requests.
+func expectInvalidRoute(t *testing.T, assemble func()) {
+	t.Helper()
+	defer func() {
+		if recover() == nil {
+			t.Error("accepted an invalid route declaration")
+		}
+	}()
+	assemble()
+}
+
+// TestRouteMounts preserves group and controller middleware, including WebSocket routes.
+func TestRouteMounts(t *testing.T) {
+	pass := func(next web.Handler) web.Handler { return next }
+	called := false
+	socket := web.NewWebSocketRoute("/feed", func(web.Context, web.WebSocketConn) error { called = true; return nil }, pass).WithMiddlewareNames("controller")
+	routes := []web.Route{socket}
+	groups := DeclaredRoutes{
+		web.NewRouteGroup("/public", routes, RequireDeclaration),
+		web.NewRouteGroup("/members", routes, pass, RequireDeclaration, pass).WithMiddlewareNames("first", "marker", "last"),
+		web.NewRouteGroup("/unchanged", routes, pass),
+	}
+	verify := func(web.Context) (authz.Grants, error) { return authz.NewGrants("watch") }
+	protected := ProtectRoutes(groups, map[string]RouteAccess{
+		"GETWS /public/feed":  {Public: true},
+		"GETWS /members/feed": {Permission: "watch"},
+	}, verify)
+	if len(groups[1].Middlewares()) != 3 || len(protected[1].Middlewares()) != 2 || !slices.Equal(protected[1].MiddlewareNames(), []string{"first", "last"}) {
+		t.Fatal("mount middleware changed", groups[1].MiddlewareNames(), protected[1].MiddlewareNames())
+	}
+	if len(protected[0].Middlewares()) != 0 || protected[0].Routes()[0].MiddlewareNames()[0] != "public" || len(protected[2].Routes()[0].Middlewares()) != 1 {
+		t.Fatal("route leaked between groups")
+	}
+	r := protected[1].Routes()[0]
+	if !r.IsWebSocket() || !slices.Equal(r.MiddlewareNames(), []string{"permission:watch", "controller"}) {
+		t.Fatal("lost socket declaration", r.MiddlewareNames())
+	}
+	if err := r.Middlewares()[0](func(c web.Context) error { return r.WebSocketHandler()(c, nil) })(nil); err != nil || !called {
+		t.Fatal("lost socket handler", err)
 	}
 }
