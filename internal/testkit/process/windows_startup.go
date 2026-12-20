@@ -4,6 +4,7 @@ package process
 import (
 	"errors"
 	"os/exec"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -42,13 +43,16 @@ func CombinedOutputWithWindowsStartupRetry(t testing.TB, newCommand func() *exec
 	return output, err
 }
 
-// windowsCommandStartupFailed recognizes only a silent loader exit or the assembler probe diagnostic from go test.
+// windowsCommandStartupFailed limits retries to loader failures before any test runs.
 func windowsCommandStartupFailed(args []string, exitCode int, output string) bool {
 	if IsWindowsDLLInitFailure(exitCode) {
 		return output == ""
 	}
 	if exitCode != 1 || len(args) < 2 || args[0] != "go" || args[1] != "test" {
 		return false
+	}
+	if compilerStartupFailure.MatchString(output) {
+		return true
 	}
 	// Go reports the assembler's status while probing its build ID, before the fixture runs.
 	const assemblerFailure = "go: error obtaining buildID for go tool asm: exit status 0xc0000142"
@@ -59,3 +63,8 @@ func windowsCommandStartupFailed(args []string, exitCode int, output string) boo
 	}
 	return true
 }
+
+// compilerStartupFailure requires the complete single-package build failure so
+// a second diagnostic or failed assertion never causes a fixture to run again.
+var compilerStartupFailure = regexp.MustCompile(`^\S+: [A-Za-z]:\\[^\r\n]+\\pkg\\tool\\windows_\w+\\compile\.exe: exit status 0xc0000142\r?\n` +
+	`FAIL[ \t]+\S+[ \t]+\[build failed\]\r?\nFAIL\r?\n?$`)
