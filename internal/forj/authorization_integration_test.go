@@ -37,6 +37,9 @@ func TestAuthorizationProject(t *testing.T) {
 	if out := run(forj, "route:list", "--json"); !strings.Contains(out, `"authenticated"`) || strings.Contains(out, "RequireDeclaration") {
 		t.Fatal(out)
 	}
+	if out := run(forj, "worker", "--help"); !strings.Contains(out, "make:policy") {
+		t.Fatalf("worker help is missing the policy maker: %s", out)
+	}
 	run(forj, "make:policy", "articles:publish")
 	for _, name := range []string{"operations_test.go", "portal_test.go", "enroll_test.go", "routes_test.go"} {
 		data, err := os.ReadFile(filepath.Join("testdata", "authorization", name+".txt"))

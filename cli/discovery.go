@@ -344,6 +344,7 @@ func makerNode(name string) *command.Help {
 		"JobCmd":        &makecmd.JobCmd{},
 		"MigrationCmd":  &makecmd.MigrationCmd{},
 		"ModelCmd":      &makecmd.ModelCmd{},
+		"PolicyCmd":     &makecmd.PolicyCmd{},
 		"QueueCmd":      &makecmd.QueueCmd{},
 		"ScheduleCmd":   &makecmd.ScheduleCmd{},
 		"SubscriberCmd": &makecmd.SubscriberCmd{},
