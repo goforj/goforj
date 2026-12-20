@@ -396,7 +396,7 @@ func SearchDefinitions() map[string]search.Definition {
 		events *eventbus.Manager,
 	`, 1)
 	routes = strings.Replace(routes, "return routes.Groups()", `protected.Mount([]web.Route{web.NewRoute("POST", "/enqueue", func(c web.Context) error {
-		user := auth.CurrentUser(c)
+		user := authapp.CurrentUser(c)
 		if c.Request().URL.Query().Get("owner") != user.Username {
 			return c.NoContent(403)
 		}
