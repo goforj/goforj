@@ -1,8 +1,11 @@
 package makecmd
 
 import (
+	"errors"
 	"fmt"
+	"go/build"
 	"go/token"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -44,26 +47,42 @@ func (c *PolicyCmd) Run() error {
 	if len(dirs) != len(parts)-1 || dirs[0] == "resources" {
 		return fmt.Errorf("invalid policy domain %q", c.Name)
 	}
+	for _, segment := range dirs {
+		if !token.IsIdentifier(segment) {
+			return fmt.Errorf("invalid policy domain %q", c.Name)
+		}
+	}
 	dir := filepath.Join(append([]string{"internal"}, dirs...)...)
 	if err := maker.ValidateBehaviorDestination(dir); err != nil {
 		return err
 	}
 	name := str.Of(parts[len(parts)-1]).Pascal().String() + "Policy"
+	if !token.IsIdentifier(name) || !token.IsExported(name) {
+		return fmt.Errorf("invalid policy action %q", parts[len(parts)-1])
+	}
+	pkg, err := policyPackage(dir)
+	if err != nil {
+		return err
+	}
 	path := filepath.Join(dir, str.Of(name).Snake().String()+".go")
-	src := fmt.Sprintf(`package %s
+	src := fmt.Sprintf(`// Package %s contains application-owned domain logic.
+package %s
 
 import (
- "context"
- "github.com/goforj/authz"
+	"context"
+
+	"github.com/goforj/authz"
 )
 
 // %s denies access until the domain verifies the actor and target.
 // Replace the string IDs with your domain types when the decision needs more context.
 func %s(ctx context.Context, actorID, targetID string) error {
- if err:=ctx.Err();err!=nil{return err}
- return authz.ErrDenied
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return authz.ErrDenied
 }
-`, generatedPackageName(dir, "policies"), name, name)
+`, pkg, pkg, name, name)
 	var plan makerPlan
 	created, err := plan.createSource("Policy", path, []byte(src))
 	if err != nil {
@@ -79,4 +98,20 @@ func %s(ctx context.Context, actorID, targetID string) error {
 		printMakerResult("Created", "Policy "+name, makerDetail("File", path))
 	}
 	return nil
+}
+
+// policyPackage honors a domain's existing package clause even when it differs from the directory name.
+func policyPackage(dir string) (string, error) {
+	if _, err := os.Stat(dir); os.IsNotExist(err) {
+		return generatedPackageName(dir, "policies"), nil
+	}
+	pkg, err := build.ImportDir(dir, 0)
+	var empty *build.NoGoError
+	if errors.As(err, &empty) {
+		return generatedPackageName(dir, "policies"), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("inspect policy domain %s: %w", dir, err)
+	}
+	return pkg.Name, nil
 }
