@@ -23,7 +23,21 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-## Unreleased
+## v0.57.0
+
+### Move database Apps from GORM to GoForj ORM
+
+Follow [Move an existing Project from GORM to GoForj ORM](docs/upgrades/orm.md) before applying the new database scaffold. This changes the connection API, generated model shape, transaction callbacks, auth providers and migration runner. Keep App-owned methods, persisted values and GoForj migration history intact. Use the native ORM instructions in place of earlier repository generation steps when crossing this boundary.
+
+For an existing database Project, run `forj atlas:update --skills --no-global` with the target CLI on your PATH. This installs `goforj-orm` even when the Project still pins the previous release. Atlas replaces the stock repository instructions in `upgrading-goforj` and preserves surrounding Project guidance. Start a new agent session to load the updated skills.
+
+New Projects record scaffold version `0.25.0` in `.goforj.yml`. Keep the original creation stamp in existing Projects.
+
+### Use the CLI you invoke
+
+Run `forj --version` to check the CLI that runs your commands. GoForj no longer installs or switches to another CLI based on the Project's `go.mod`. Go still uses that file to resolve App dependencies.
+
+If your CI workflow relied on automatic CLI selection, install the intended CLI version before running `forj`. You can remove `GOFORJ_TOOLCHAIN` from scripts that use this release. Run `forj atlas:update` to refresh Project guidance, then restart your agent to reload Atlas.
 
 ### Check ORM transactions and custom keys
 
@@ -43,20 +57,6 @@ The isolated bus invokes subscribers synchronously. A subscriber error can now r
 Run `forj render` to refresh the test injector. For Apps with Jobs enabled, `app.New(t)` and `app.NewWithClock(t, clock)` now register the handlers from the App's `wire/inject_jobs_app.go`. Remove test setup that repeats those registrations. Wire must be able to construct each handler with the test App's providers.
 
 After dispatch, check the error from `a.Jobs.Run(t.Context(), 0)` and assert the first job's effect. Each call runs one attempt. The test App starts no workers and skips worker middleware and automatic retries.
-
-### Use the CLI you invoke
-
-Run `forj --version` to check the CLI that runs your commands. GoForj no longer installs or switches to another CLI based on the Project's `go.mod`. Go still uses that file to resolve App dependencies.
-
-If your CI workflow relied on automatic CLI selection, install the intended CLI version before running `forj`. You can remove `GOFORJ_TOOLCHAIN` from scripts that use this release. Run `forj atlas:update` to refresh Project guidance, then restart your agent to reload Atlas.
-
-### Move database Apps from GORM to GoForj ORM
-
-Follow [Move an existing Project from GORM to GoForj ORM](docs/upgrades/orm.md) before applying the new database scaffold. This changes the connection API, generated model shape, transaction callbacks, auth providers and migration runner. Keep App-owned methods, persisted values and GoForj migration history intact. Use the native ORM instructions in place of earlier repository generation steps when crossing this boundary.
-
-For an existing database Project, run `forj atlas:update --skills --no-global` with the target CLI on your PATH. This installs `goforj-orm` even when the Project still pins the previous release. Atlas replaces the stock repository instructions in `upgrading-goforj` and preserves surrounding Project guidance. Start a new agent session to load the updated skills.
-
-New Projects record scaffold version `0.25.0` in `.goforj.yml`. Keep the original creation stamp in existing Projects.
 
 ## v0.55.0
 
