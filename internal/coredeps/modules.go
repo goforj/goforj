@@ -29,8 +29,8 @@ const FrameworkModuleFallback = FrameworkModuleMinimum
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
-	"github.com/goforj/authz":                                       "v0.2.1-0.20261220083105-bd103e1538e4",
-	"github.com/goforj/authz/rbac/ormrbac":                          "v0.0.0-20261220083205-eab8e9067dad",
+	"github.com/goforj/authz":                                       "v0.2.1-0.20261220194018-74e44d49ef96",
+	"github.com/goforj/authz/rbac/ormrbac":                          "v0.0.0-20261220194051-2c99b44ea830",
 	"github.com/imroc/req/v3":                                       "v3.61.0",
 	"github.com/gomodule/redigo":                                    "v1.9.3",
 	"github.com/fsnotify/fsnotify":                                  "v1.10.1",
@@ -303,7 +303,7 @@ func SyncCoreLibraries(components project.Components) []string {
 		modules = append(modules, "github.com/goforj/authz")
 	}
 	if components.RBAC {
-		modules = append(modules, "github.com/goforj/authz/rbac/ormrbac")
+		modules = append(modules, "github.com/goforj/authz/rbac/ormrbac", "goforj.dev/cache")
 	}
 	if components.Feature {
 		modules = append(modules, "goforj.dev/feature", "github.com/fsnotify/fsnotify")

@@ -63,6 +63,8 @@ func nonImplementationWorkflow(task string) string {
 		return "goforj-validate-change"
 	case strings.HasPrefix(task, "debug "), strings.HasPrefix(task, "diagnose "), strings.HasPrefix(task, "troubleshoot "), strings.HasPrefix(task, "investigate "):
 		return "goforj-debug-runtime"
+	case strings.HasPrefix(task, "choose ") && isAuthorizationTask(task) && !applicationChangePattern.MatchString(task):
+		return "goforj-read-docs"
 	case strings.HasPrefix(task, "explain "), hasTaskPrefix(task, "search docs", "search documentation", "read docs", "read documentation", "find docs", "show docs", "browse docs"), strings.HasPrefix(task, "look up ") && containsAny(task, "docs", "documentation", "api reference"):
 		return "goforj-read-docs"
 	default:

@@ -4,10 +4,17 @@ import "testing"
 
 // TestAuthorizationWorkflow keeps authentication tasks out of role administration.
 func TestAuthorizationWorkflow(t *testing.T) {
-	for _, task := range []string{"add an ownership policy", "implement RBAC", "configure role permissions"} {
+	for _, task := range []string{"add an ownership policy", "implement RBAC", "configure role permissions", "configure role caching", "configure an authorization cache", "choose and configure an authorization cache"} {
 		plan, ok := Plan(fixtureContext(), PlanRequest{Task: task})
 		if !ok || plan.WorkflowID != "goforj-authorization" {
-			t.Fatalf("%s: %#v", task, plan)
+			t.Fatalf("%s routed to %s", task, plan.WorkflowID)
+		}
+	}
+	for _, task := range []string{"choose an authorization cache", "explain role caching"} {
+		plan, ok := Plan(fixtureContext(), PlanRequest{Task: task})
+		ref := DocReference{Path: "security/authorization.md", Heading: "Cache Membership"}
+		if !ok || plan.WorkflowID != "goforj-read-docs" || len(plan.Commands) != 0 || !docRefsContainSection(plan.Docs, ref) {
+			t.Fatalf("%s routed to %s with docs %v", task, plan.WorkflowID, plan.Docs)
 		}
 	}
 	if Classify("add a login endpoint") == "goforj-authorization" {

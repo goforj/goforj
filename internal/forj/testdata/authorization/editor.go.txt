@@ -27,22 +27,14 @@ func (c *Controller) EditorRoutes() []web.Route {
 
 // Editor renders actions from the same grant set as the POST boundary.
 func (c *Controller) Editor(r web.Context) error {
-	grants := r.Get("grants").(authz.Grants)
-	if grants.Can("roles:manage") {
-		view, err := r.Get("roles").(*rbac.Store).Read(r.Context(), "north")
-		if err != nil {
-			return r.Text(authzhttp.Status(err), "Editor unavailable")
-		}
-		actor := strconv.FormatInt(auth.CurrentUser(r).ID, 10)
-		if !view.Allows(actor, "roles:manage") {
-			return r.Text(403, "Forbidden")
-		}
+	member := r.Get("member").(rbac.Member)
+	if member.Grants.Can("roles:manage") {
 		return r.HTML(200, fmt.Sprintf(`<form method="post" action="/api/v1/readers">
 <label>Member ID <input name="subject" required></label>
 <input type="hidden" name="revision" value="%d">
-<button>Add reader</button></form>`, view.Revision()))
+<button>Add reader</button></form>`, member.Revision))
 	}
-	if !grants.Can("publish") {
+	if !member.Grants.Can("publish") {
 		return r.HTML(200, "Read only")
 	}
 	return r.HTML(200, "<form method=post action=/api/v1/publish><button>Publish</button></form>")
@@ -76,21 +68,27 @@ func (c *Controller) AddReader(r web.Context) error {
 // addReader protects the revision checked by the operator and disallows self-assignment.
 // Only users already enrolled as members of this workspace may receive the role.
 func addReader(ctx context.Context, roles *rbac.Store, actor string, input assignment) error {
-	view, err := roles.Read(ctx, "north")
+	operator, err := roles.Lookup(ctx, "north", actor)
 	if err != nil {
 		return err
 	}
-	if actor == input.Subject || !view.Allows(actor, "roles:manage") || !view.Allows(input.Subject, "member") {
+	if actor == input.Subject || !operator.Grants.Can("roles:manage") {
 		return authz.ErrDenied
 	}
-	if view.Revision() != input.Revision {
+	target, err := roles.Lookup(ctx, "north", input.Subject)
+	if err != nil {
+		return err
+	}
+	if !target.Grants.Can("member") {
+		return authz.ErrDenied
+	}
+	if operator.Revision != input.Revision || target.Revision != input.Revision {
 		return authz.ErrConflict
 	}
 	// A role name alone cannot establish what an operator is allowed to delegate.
-	grants, parents, exists := view.Direct("reader")
+	grants, parents, exists := operator.Direct("reader")
 	if !exists || len(parents) != 0 || len(grants) != 1 || grants[0] != "hello:read" {
 		return authz.ErrDenied
 	}
-	_, err = roles.Apply(ctx, "north", actor, view.Revision(), rbac.Assign(input.Subject, "reader"))
-	return err
+	return roles.Scope("north").As(actor).Apply(ctx, input.Revision, rbac.Assign(input.Subject, "reader"))
 }

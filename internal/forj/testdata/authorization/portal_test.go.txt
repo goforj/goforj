@@ -67,6 +67,13 @@ func TestPortal(t *testing.T) {
 func TestProvisioning(t *testing.T) {
 	a := app.New(t)
 	ctx := t.Context()
+	worker, err := workerapp.NewRoles(a.Resources.DB, a.Resources.Caches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if member, err := worker.Lookup(ctx, "team", "visitor"); err != nil || member.Revision != 0 {
+		t.Fatal("warm enrollment scope", err)
+	}
 	abort := errors.New("cancel enrollment")
 	for _, result := range []error{abort, nil} {
 		var id int64
@@ -92,6 +99,10 @@ func TestProvisioning(t *testing.T) {
 		grants, err := ormrbac.New(a.DB).Grants(ctx, "team", strconv.FormatInt(id, 10))
 		if err != nil || grants.Can("read") != (result == nil) {
 			t.Fatal("assignment", err)
+		}
+		member, err := worker.Lookup(ctx, "team", strconv.FormatInt(id, 10))
+		if err != nil || member.Grants.Can("read") != (result == nil) || (member.Revision == 1) != (result == nil) {
+			t.Fatal("worker saw an incorrect enrollment revision", member.Revision, err)
 		}
 	}
 }

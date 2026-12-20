@@ -23,9 +23,11 @@ func TestAuthorizationModules(t *testing.T) {
 		{project.Components{CLI: true, Auth: true, DatabaseSQLite: true}, FrameworkModuleMinimum, false, false},
 		{project.Components{Authorization: true}, authorizationFrameworkMinimum, true, false},
 		{project.Components{RBAC: true, DatabaseSQLite: true}, authorizationFrameworkMinimum, true, true},
+		{project.Components{RBAC: true, DatabaseSQLite: true, Cache: true}, authorizationFrameworkMinimum, true, true},
 	} {
 		modules := SyncCoreLibraries(tc.components)
-		if !slices.Contains(modules, "goforj.dev@"+tc.framework) ||
+		cache := "goforj.dev/cache@" + MustVersionFor("goforj.dev/cache")
+		if slices.Contains(modules, cache) != tc.persistent || !slices.Contains(modules, "goforj.dev@"+tc.framework) ||
 			slices.Contains(modules, root+"@"+MustVersionFor(root)) != tc.standalone ||
 			slices.Contains(modules, adapter+"@"+MustVersionFor(adapter)) != tc.persistent {
 			t.Errorf("unexpected dependencies for %+v: %v", tc.components, modules)

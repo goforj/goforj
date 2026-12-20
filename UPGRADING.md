@@ -23,6 +23,16 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Enable authorization in an existing App
+
+Existing Projects keep their current routes and dependencies until an App opts in. Add `authorization` for policies. For editable roles, also select `rbac` and a database. Run `forj render` from the Project root. Review the new App files and migration before running `forj migrate` or `forj <app> migrate`. Keep one migration owner for each shared database. Reconcile any existing role tables with the migration history first.
+
+The renderer preserves App-owned providers. In an existing Web API App, change `ProvideRoutes` to return `DeclaredRoutes` and add the App's `AuthorizeRoutes` provider to `appHttpControllerSet` before marking protected mounts. Run `forj build` and inspect `forj route:list --json`.
+
+If you tried an earlier development version, review `NewRoles` in `app/rbac.go`. Existing providers can keep `WithCache` for shared effective grants. To cache active memberships instead, wrap the original ORM store with `rbac.NewCached` and supply a GoForj cache store. Keep revision checks enabled when separate processes can edit roles. Confirm a signed-in user loses access after revocation and a queued job checks again before writing.
+
 ## v0.57.0
 
 ### Move database Apps from GORM to GoForj ORM

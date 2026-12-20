@@ -1,0 +1,92 @@
+package app_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"example.com/reader/app"
+	"example.com/reader/internal/testing/app/testdb"
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+	"goforj.dev/orm"
+)
+
+// TestWarmMembership holds the only SQL connection while verifying each promised in-memory check.
+func TestWarmMembership(t *testing.T) {
+	const mode = rbac.PerUser
+	ctx := t.Context()
+	dbs := testdb.Connections(t)
+	pool, dialect, err := dbs.DefaultSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	source, err := ormrbac.Open(pool, orm.Config{Dialect: orm.Dialect(dialect)}, "authz_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Apply(ctx, "north", "setup", 0, rbac.Create("reader", "read"), rbac.Assign("alice", "reader"), rbac.Assign("bob", "reader")); err != nil {
+		t.Fatal(err)
+	}
+	roles, err := app.NewRoles(dbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != rbac.OnStartup {
+		if m, err := roles.Lookup(ctx, "north", "alice"); err != nil || !m.Grants.Can("read") || m.Revision != 1 {
+			t.Fatal("first request", err)
+		}
+	}
+	check := func(subject string, want bool) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		conn, err := pool.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		for range 10 {
+			g, err := roles.Grants(ctx, "north", subject)
+			if err != nil || g.Can("read") != want {
+				t.Fatalf("warm grants for %s: %v, %v", subject, g.Permissions(), err)
+			}
+		}
+	}
+	check("alice", true)
+	if mode == rbac.PerUser {
+		// Loading Alice must not make Bob available until his own first request.
+		conn, err := pool.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waits := pool.Stats().WaitCount
+		cold, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		g, err := roles.Grants(cold, "north", "bob")
+		cancel()
+		conn.Close()
+		if !errors.Is(err, context.DeadlineExceeded) || g.Can("read") || pool.Stats().WaitCount == waits {
+			t.Fatalf("cold Bob lookup bypassed the database or leaked grants: %v, %v", g.Permissions(), err)
+		}
+		if g, err := roles.Grants(ctx, "north", "bob"); err != nil || !g.Can("read") {
+			t.Fatal("first successful request for Bob", err)
+		}
+	}
+	check("bob", true)
+	edit := roles.Scope("north").As("admin")
+	if err := edit.Apply(ctx, 1, rbac.Remove("alice", "reader")); err != nil {
+		t.Fatal(err)
+	}
+	check("alice", false)
+	if err := edit.Apply(ctx, 2, rbac.Assign("alice", "reader")); err != nil {
+		t.Fatal(err)
+	}
+	check("alice", true)
+	if err := edit.Revoke(ctx, "reader", "read"); err != nil {
+		t.Fatal(err)
+	}
+	check("alice", false)
+	check("bob", false)
+}

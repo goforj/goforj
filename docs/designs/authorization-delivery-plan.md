@@ -4,6 +4,15 @@ Proposed scope, December 11, 2026. The [design and experiments](authorization-li
 
 ## Implementation record
 
+The development branches now cover standalone rules, persistent role administration and opt-in framework generation. See the [library change](https://github.com/goforj/authz/pull/2), [framework change](https://github.com/goforj/goforj/pull/434) and [guide](https://github.com/goforj/docs/pull/195). The work remains untagged.
+
+- The Go 1.24 root stays dependency-free. `rbac` supports scoped roles, inheritance, conditional edits and audit history. The original `authzadmin` package remains compatible. The Go 1.27 ORM module uses the existing seven tables and supports transactions shared with account provisioning.
+- The [App provider](../../templates/app/rbac.go.tmpl) defaults to one active member at a time. `rbac.NewCached` also supports all assignments in a scope on first use or explicit scopes at startup. The default checks the primary revision. Only a coordinated writer can skip that check safely.
+- The [generated Project tests](../../internal/forj/authorization_integration_test.go) cover an API and worker, sign-in, a revision-checked role editor and all three loading modes. The [ownership scenario](../../internal/scenarios/specs/article-authorization.yaml) works without role storage. The application owns identity resolution, record visibility, delegation limits and audit retention.
+- Use the [scale workload](https://github.com/goforj/authz/blob/74e44d49ef9655d987fcba0749dc54d0bf69620a/examples/integrations/administration/scale_test.go) to compare a million stored users in one scope and across 1,000 scopes. Workload throughput depends on the database, worker count and mix of active users.
+
+### Initial standalone experiment
+
 The [standalone checkout at a0f0787](https://github.com/goforj/authz/tree/a0f07875cfe924fce2b216b494bd46e0fa3be865) includes the memory engine, detached catalogs, effective grants, typed policies, HTTP middleware and an optional cache integration. The library requires Go 1.24 and has no external dependencies. The integrations module requires Go 1.27. Only the SQLite administration example needs cgo.
 
 - **Core.** Local race tests covered 198 of 198 library statements. The independent set comparison, concurrent publication tests and bitset boundary checks passed. Three deliberately broken copies failed their checks for unknown permissions, tenant isolation and revision isolation.
