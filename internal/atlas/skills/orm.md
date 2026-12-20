@@ -24,6 +24,8 @@ func (q PostQuery) Titled(title string) PostQuery {
 }
 ```
 
+With GoForj ORM v0.4.1 or later, if only `*Code` implements both `sql.Scanner` and `driver.Valuer`, pass decoded keys to filters and `orm.Constraint.Value`. For example, if `Value` adds the prefix `stored-`, use `Code("a")` to match `stored-a`. In `Where` or a policy constraint, pass the plain string `"stored-a"` if you already encoded it. The ORM encodes `Code("stored-a")` as `"stored-stored-a"`, which can match a different row.
+
 ## Declare relationships without foreign keys
 
 The maker infers supported relationships from database foreign keys within the model package. A field named `DepartmentID` alone does not declare a relationship. When the schema omits constraints, declare the links in Go. This does not enforce referential integrity in the database.
@@ -117,7 +119,9 @@ func (s *Service) PublishPair(ctx context.Context, first, second *Post) error {
 }
 ```
 
-Pass the callback session into participating helpers. The caller's context alone does not select the transaction. For named connections, inject `*database.Connections` and resolve `connections.Connection("analytics")` before starting the transaction. Keep the pool lifecycle with the App.
+Run one operation at a time on each transaction. Pass the innermost callback session into helpers, including inside hooks. The caller's context alone does not select the transaction. Resume using the parent after the nested callback returns. If ORM v0.4.1 or later returns `orm.ErrTxBusy`, check for a captured parent or parallel queries on the same transaction.
+
+For named connections, inject `*database.Connections` and resolve `connections.Connection("analytics")` before starting the transaction. Keep the pool lifecycle with the App.
 
 Use `ByID(ctx, id)` for a single key and check `errors.Is(err, sql.ErrNoRows)` for missing records. Use generated loaders such as `WithUser()` only when present. Check public response fields before returning a model as JSON.
 
