@@ -584,7 +584,17 @@ func TestUpdateInstallsORMGuide(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, path := range []string{".agents/skills/goforj-orm/SKILL.md", ".github/instructions/goforj-orm.instructions.md"} {
-			for _, want := range []string{"# GoForj ORM", "db.Query[Post]()", "forj make:model posts --package blog", "queries_gen.go", "func(tx orm.DB) error"} {
+			for _, want := range []string{
+				"# GoForj ORM",
+				"db.Query[Post]()",
+				"forj make:model posts --package blog",
+				"queries_gen.go",
+				"func(tx orm.DB) error",
+				"innermost callback session",
+				"orm.ErrTxBusy",
+				"orm.Constraint.Value",
+				`Code("a")`,
+			} {
 				assertContains(t, filepath.Join(root, path), want)
 			}
 		}

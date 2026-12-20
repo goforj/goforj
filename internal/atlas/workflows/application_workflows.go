@@ -32,7 +32,7 @@ func init() {
 		docs:     []DocReference{{Path: "data/transactions.md", Heading: "Verify Rollback"}, {Path: "data/transactions.md", Heading: "After Commit {#side-effects}"}},
 		steps: []PlanStep{
 			{Action: "inspect the App's database connections and services that participate in the operation", Purpose: "confirm that each query uses the same ORM session"},
-			{Action: "call orm.DB.Transaction in the service and pass the callback session to each query", Purpose: "commit or roll back writes on the selected connection together"},
+			{Action: "call orm.DB.Transaction in the service and run queries sequentially on the innermost callback session", Purpose: "commit or roll back writes on the selected connection together"},
 			{Action: "test a successful commit and a failure after the first write on an isolated database using the configured engine", Purpose: "verify persisted state after the transaction returns"},
 		},
 	})

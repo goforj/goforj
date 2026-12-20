@@ -79,7 +79,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/scheduler/v2":                                       "v2.6.0",
 	"github.com/go-sql-driver/mysql":                                "v1.11.0",
 	"github.com/jackc/pgx/v5":                                       "v5.13.0",
-	"goforj.dev/orm":                                                "v0.4.0",
+	"goforj.dev/orm":                                                "v0.4.1",
 	"goforj.dev/sqlite":                                             "v1.0.0",
 	"goforj.dev/storage":                                            "v0.21.0",
 	"goforj.dev/storage/driver/dropboxstorage":                      "v0.21.0",

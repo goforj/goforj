@@ -78,7 +78,7 @@ func Compose(p project.Project) string {
 	out.WriteString("- Register application service constructors in the owning App's `wire/inject_services_app.go`; keep controller, command, job, and subscriber Wire sets focused on those adapter providers.\n")
 	out.WriteString("- Use `forj resources:list` and `forj resources:show queue reports` to inspect Project configuration offline. For a named App, put its name after `forj`. Add `--check` only to query the running App on localhost.\n")
 	out.WriteString("- For a named cache, queue, or storage, use its generator, inject the resource manager into the owning service, and resolve the generated named accessor there.\n")
-	out.WriteString("- Compose typed queries in the service and pass the caller's context to execution. Use the transaction session for every participating query.\n")
+	out.WriteString("- Compose typed queries in the service and pass the caller's context to execution. Use the transaction session passed to the innermost callback. Run one query at a time on that session.\n")
 	out.WriteString("- Treat generated registration points as in-use framework code: preserve the generated integration unless the requested design deliberately replaces it.\n\n")
 
 	out.WriteString("## Evidence And Validation\n\n")

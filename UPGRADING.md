@@ -25,6 +25,13 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 ## Unreleased
 
+### Check ORM transactions and custom keys
+
+For Projects that already use GoForj ORM, run `go list -m goforj.dev/orm` after rendering. If the selected version is older than v0.4.1, run `go get goforj.dev/orm@v0.4.1`. You can keep the existing bindings and schema.
+
+- Run one operation at a time on each transaction. Pass the innermost callback session into helpers. Overlapping calls can now return `orm.ErrTxBusy`.
+- If only a pointer to your key type implements both `sql.Scanner` and `driver.Valuer`, remove manual encoding from named keys in filters and policy constraints. Pass an already encoded key as a plain driver value. Check which rows earlier writes affected. The [runtime update](https://github.com/goforj/orm/releases/tag/v0.4.1) cannot restore earlier data.
+
 ### Exercise event subscribers in HTTP tests
 
 Run `forj render` to include the App's `wire/inject_subscribers_app.go` registrations in the isolated HTTP test graph. Remove test setup that repeats those registrations. Subscriber dependencies must resolve from the test graph. Replace external clients with local doubles before publishing events in tests.

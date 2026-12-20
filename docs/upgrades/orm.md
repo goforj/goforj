@@ -32,7 +32,7 @@ Check each old relationship against actual foreign keys and the generated loader
 
 ## Update App-owned wiring
 
-Update the Project's `goforj.dev` requirement to the target release before running App commands. Match the target render's ORM and driver versions in each affected module. This scaffold uses `goforj.dev/orm` and `goforj.dev/orm/cmd/ormgen` at `v0.4.0`. The maker runs the pinned CLI itself.
+Update the Project's `goforj.dev` requirement to the target release before running App commands. Match the target render's ORM and driver versions in each affected module. This scaffold requires `goforj.dev/orm` v0.4.1 or later and uses `goforj.dev/orm/cmd/ormgen` v0.4.0. The maker runs the pinned CLI itself.
 
 | App-owned code | Change |
 | --- | --- |
@@ -72,7 +72,7 @@ posts, err := s.db.Query[blog.Post]().
 | Named connection | Inject `*database.Connections` when needed. Resolve `db, err := connections.Connection("analytics")`. Keep each transaction on its selected session. |
 | Direct SQL | Use `connections.SQL(name)` for a pool and dialect, or `DefaultSQL()`. The registry owns the pool. Pool calls do not join a transaction. |
 
-Pass the callback session through every participating helper. Passing the callback's context alone no longer selects the active transaction.
+Run queries one at a time and pass the innermost callback session through every participating helper. Passing the callback's context alone no longer selects the active transaction.
 
 ```go
 return s.db.Transaction(ctx, func(tx orm.DB) error {
