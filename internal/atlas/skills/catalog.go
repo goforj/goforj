@@ -24,6 +24,7 @@ type Prompt struct {
 func Catalog() []Skill {
 	catalog := []Skill{
 		skill("goforj-catalog-search", "Choose lexical catalog search, typed filters, indexing visibility, and safe highlights.", catalogSearch),
+		skill("goforj-authorization", "App-owned policies, scoped grants and permission checks.", authorization),
 		skill("goforj-feature-rollouts", "Stable tenant rollouts, explicit fallback, and request configuration snapshots.", featureRollouts),
 		skill("goforj-app-architecture", "Project, app, runtime, and package layout.", appArchitecture),
 		skill("goforj-app-registration", "Inject dependencies through constructors and register service providers with Wire.", appRegistration),

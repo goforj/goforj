@@ -117,6 +117,7 @@ func PromotedWorkflows() []WorkflowExpectation {
 			ID:           "goforj-catalog-search/v1",
 			Requirements: []WorkflowRequirement{qualityInspection("inspect-catalog-boundary", "Inspect the projection schema, independently pinned modules, and App composition before adding search behavior.", "go.mod", "internal/catalog/**", "internal/resources/searches/**", "app/search.go", "app/wire/**")},
 		},
+		promotedGeneratorWorkflow("goforj-authorization/v1", "generate-article-policy", "make:policy", "articles:edit"),
 		{ID: "goforj-target-feature-rollout/v1", Requirements: []WorkflowRequirement{qualityInspection("inspect-rollout-boundary", "Inspect the checkout request boundary and existing configuration before adding a stable rollout.", "internal/checkout/**", "app/wire/**", "go.mod")}},
 	}
 }

@@ -14,6 +14,8 @@ var appComponentKeys = []ComponentKey{
 	ComponentWebAPI,
 	ComponentWebUI,
 	ComponentAuth,
+	ComponentAuthorization,
+	ComponentRBAC,
 	ComponentOAuth,
 	ComponentDatabaseMySQL,
 	ComponentDatabasePostgres,
@@ -93,6 +95,9 @@ func NormalizeAppComponents(available Components, selected Components) Component
 	if selected.WebUI {
 		selected.WebAPI = true
 	}
+	if selected.RBAC && !selected.HasDatabase() && available.HasDatabase() {
+		setAppDatabaseDriver(&selected, available.DatabaseDriver())
+	}
 	if selected.OAuth {
 		selected.Auth = true
 	}
@@ -146,6 +151,8 @@ func AppComponentRequires(component ComponentKey, required ComponentKey) bool {
 	switch component {
 	case ComponentWebUI:
 		return required == ComponentWebAPI
+	case ComponentRBAC:
+		return IsAppDatabaseComponent(required)
 	case ComponentAuth:
 		return required == ComponentWebAPI || IsAppDatabaseComponent(required)
 	case ComponentOAuth:

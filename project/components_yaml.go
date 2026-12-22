@@ -13,6 +13,8 @@ var componentYAMLKeys = []ComponentKey{
 	ComponentDemoApp,
 	ComponentMail,
 	ComponentAuth,
+	ComponentAuthorization,
+	ComponentRBAC,
 	ComponentOAuth,
 	ComponentWebAPI,
 	ComponentWebUI,

@@ -1,0 +1,69 @@
+{{- $auth := and .Components.Auth (ne .Render.Example "gopher_eats") -}}
+{{- $roles := and $auth .Components.RBAC -}}
+package {{.AppPackageName}}
+
+import (
+	{{- if $roles }}
+	"strconv"
+	{{- end }}
+
+	{{- if $auth }}
+	"github.com/goforj/authz"
+	{{- end }}
+	{{- if $roles }}
+	"github.com/goforj/authz/rbac"
+	{{- end }}
+	"goforj.dev/web"
+	"{{.GoModuleName}}/internal/http/grants"
+	{{- if $auth }}
+	"{{.GoModuleName}}/internal/auth"
+	{{- end }}
+)
+
+// DeclaredRoutes keeps the original mounts available to the API index.
+type DeclaredRoutes []web.RouteGroup
+
+// RequireDeclaration marks a mount for classification even if every path changes.
+// A server that bypasses AuthorizeRoutes must never run this handler.
+func RequireDeclaration(web.Handler) web.Handler {
+	panic("missing route declarations")
+}
+
+// AuthorizeRoutes applies the same declarations to the production and test servers.
+// Use the full mounted path so different groups can protect the same controller differently.
+func AuthorizeRoutes(groups DeclaredRoutes{{if $roles}}, roles *rbac.Store{{end}}) ([]web.RouteGroup, error) {
+	{{- if $auth }}
+	rules := grants.Rules{
+		"GET /api/v1/hello": grants.Authenticated(),
+	}
+	{{- if $roles }}
+	// Change the rule above to grants.Require("hello:read") to check a role grant.
+	return rules.Protect(groups, RequireDeclaration, func(r web.Context, permission authz.Permission) (authz.Grants, error) {
+		user := auth.CurrentUser(r)
+		if user == nil {
+			return authz.Grants{}, authz.ErrUnauthenticated
+		}
+		if permission == "" {
+			return authz.Grants{}, nil
+		}
+		// This App has one scope. For multiple workspaces, verify membership before choosing the scope.
+		return roles.Grants(r.Context(), "app", strconv.FormatInt(user.ID, 10))
+	})
+	{{- else }}
+	return rules.Protect(groups, RequireDeclaration, func(r web.Context, _ authz.Permission) (authz.Grants, error) {
+		if auth.CurrentUser(r) == nil {
+			return authz.Grants{}, authz.ErrUnauthenticated
+		}
+		// Resolve your App's grants here before declaring a permission.
+		return authz.Grants{}, nil
+	})
+	{{- end }}
+	{{- else }}
+	rules := grants.Rules{
+		{{- if ne .Render.Example "gopher_eats" }}
+		"GET /api/v1/hello": grants.Public(),
+		{{- end }}
+	}
+	return rules.Protect(groups, RequireDeclaration, nil)
+	{{- end }}
+}

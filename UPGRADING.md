@@ -23,6 +23,22 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Enable authorization in an existing App
+
+Existing Projects keep their current routes and dependencies until an App opts in. Add `authorization` for policies. For editable roles, also select `rbac` and a database. Run `forj render` from the Project root. Review the new App files and migration before running `forj migrate` or `forj <app> migrate`. Keep one migration owner for each shared database. Reconcile any existing role tables with the migration history first.
+
+The renderer preserves App-owned providers. In an existing Web API App, change `ProvideRoutes` to return `DeclaredRoutes` and add the App's `AuthorizeRoutes` provider to `appHttpControllerSet` before marking protected mounts. Run `forj build` and inspect `forj route:list --json`.
+
+New Projects use `internal/http/grants` to declare route requirements. For example, use `grants.Require("hello:read")` for `GET /api/v1/hello`. The generated resolver in an App with Auth and RBAC uses the verified account ID and the `"app"` scope. Choose the scope from verified membership when serving multiple workspaces. If you have an earlier resolver that returns empty grants, inject `roles *rbac.Store` into `AuthorizeRoutes` and return `roles.Grants(r.Context(), workspaceID, accountID)` after verifying both IDs. Keep any existing custom checks.
+
+If you imported `github.com/goforj/authz/authzadmin`, change the import to `github.com/goforj/authz/rbac` and replace `authzadmin.` with `rbac.`. The package rename requires no schema change. Keep the current table prefix.
+
+Rendering preserves existing `authorization_http.go` files. To adopt the current route API, replace `map[string]RouteAccess` with `grants.Rules`. Use `grants.Public()`, `grants.Authenticated()` or `grants.Require(permission)` for each value. Return `rules.Protect(groups, RequireDeclaration, resolve)` from `AuthorizeRoutes` with the result type `([]web.RouteGroup, error)`. The resolver now takes `authz.Permission` after `web.Context`. An empty permission means the route requires sign-in only. Remove the old `ProtectRoutes` helper and `RouteAccess` alias after updating their callers.
+
+If you tried an earlier development version, review `NewRoles` in `app/rbac.go`. Existing providers can keep `WithCache` for shared effective grants. To cache active memberships instead, wrap the original ORM store with `rbac.NewCached` and supply a GoForj cache store. Keep revision checks enabled when separate processes can edit roles. Confirm a signed-in user loses access after revocation and a queued job checks again before writing.
+
 ## v0.57.0
 
 ### Move database Apps from GORM to GoForj ORM

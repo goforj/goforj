@@ -1,0 +1,13 @@
+package app_test
+
+import (
+	"context"
+
+	"github.com/goforj/auth"
+	"github.com/goforj/auth/ormauth"
+)
+
+// enroll keeps account creation independent of membership policy.
+func enroll(ctx context.Context, accounts *ormauth.Store, password string) (int64, error) {
+	return accounts.CreateLocal(ctx, auth.PasswordPolicy{}, auth.LocalCredentials{Username: "pat", Email: "pat@example.test", Password: password, Active: true})
+}

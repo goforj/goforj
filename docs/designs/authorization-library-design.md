@@ -1,6 +1,6 @@
 # Authorization for Go applications
 
-Research proposal, December 11, 2026. The APIs and framework additions below are sketches. No published package or generator change is assumed.
+The December 11 proposal below records the original design. The development implementation uses `github.com/goforj/authz` for compiled roles and policies, `authz/rbac` for revisioned stores and the separate `authz/rbac/ormrbac` module for GoForj ORM. See the [implementation record](authorization-delivery-plan.md#implementation-record) before using an API shown in the proposal.
 
 See the [delivery plan](authorization-delivery-plan.md) for scope, decision contracts, tests and release criteria.
 

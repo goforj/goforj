@@ -1,0 +1,231 @@
+schema_version: 2
+id: article-authorization
+title: Article Ownership Policy
+description: Restrict edits to a verified owner in the same workspace without a role database.
+app:
+  module_name: example.com/articles
+  doc_module_name: your/module
+  components:
+    cli: true
+    authorization: true
+markdown:
+  intro: |
+    A workspace member can edit their own draft. The same account has no access through a different workspace.
+  before: |
+    the App has an empty role catalog.
+  after: |
+    a domain policy checks both the workspace and the owner before changing a draft.
+  files:
+    - internal/articles/edit_policy.go
+    - internal/articles/edit_policy_test.go
+    - internal/articles/workspace.go
+    - internal/articles/workspace_test.go
+steps:
+  - id: generate-edit-policy
+    title: Generate a policy that denies access
+    command: [forj, make:policy, articles:edit]
+  - id: implement-edit-policy
+    title: Use the verified membership and the stored draft
+    write:
+      path: internal/articles/edit_policy.go
+      language: go
+      content: |
+        // Package articles applies workspace ownership rules to stored drafts.
+        package articles
+
+        import (
+            "context"
+            "github.com/goforj/authz"
+        )
+
+        // Member represents an account verified in the active workspace.
+        type Member struct { Workspace, Account string }
+
+        // Draft carries the stored owner and workspace alongside the editable title.
+        type Draft struct { Workspace, Owner, Title string }
+
+        // EditPolicy grants access only within the owner's workspace.
+        func EditPolicy(ctx context.Context, actor Member, draft Draft) error {
+            if err := ctx.Err(); err != nil { return err }
+            if actor.Account == "" || actor.Workspace == "" { return authz.ErrUnauthenticated }
+            if draft.Workspace != actor.Workspace || draft.Owner != actor.Account { return authz.ErrDenied }
+            return nil
+        }
+
+        // Rename checks the stored draft before accepting a new title.
+        func (d *Draft) Rename(ctx context.Context, actor Member, title string) error {
+            if err := EditPolicy(ctx, actor, *d); err != nil { return err }
+            d.Title = title
+            return nil
+        }
+  - id: test-edit-policy
+    title: Verify that rejected edits leave the draft intact
+    write:
+      path: internal/articles/edit_policy_test.go
+      language: go
+      content: |
+        // Package articles applies workspace ownership rules to stored drafts.
+        package articles
+
+        import (
+            "testing"
+            "github.com/goforj/authz"
+        )
+
+        // TestRename checks both identity boundaries and the resulting title.
+        func TestRename(t *testing.T) {
+            d := Draft{Workspace: "north", Owner: "alice", Title: "Draft"}
+            for _, actor := range []Member{{"north", "bob"}, {"south", "alice"}} {
+                if err := d.Rename(t.Context(), actor, "Wrong"); err != authz.ErrDenied || d.Title != "Draft" {
+                    t.Fatal(actor, err, d.Title)
+                }
+            }
+            if err := d.Rename(t.Context(), Member{}, "Wrong"); err != authz.ErrUnauthenticated || d.Title != "Draft" {
+                t.Fatal(err, d.Title)
+            }
+            if err := d.Rename(t.Context(), Member{"north", "alice"}, "Ready"); err != nil || d.Title != "Ready" {
+                t.Fatal(err, d.Title)
+            }
+        }
+  - id: workspace
+    title: Resolve workspace membership and restrict draft queries
+    write:
+      path: internal/articles/workspace.go
+      language: go
+      content: |
+        // Package articles restricts drafts to verified workspace members.
+        package articles
+
+        import (
+            "context"
+            "strings"
+
+            "github.com/goforj/authz"
+        )
+
+        // Directory maps verified external identities to local workspace accounts.
+        type Directory map[string]map[string]string
+
+        // Resolve requires explicit membership even when the external identity is valid.
+        func (d Directory) Resolve(identity, workspace string) (Member, error) {
+            if identity == "" {
+                return Member{}, authz.ErrUnauthenticated
+            }
+            account := d[identity][workspace]
+            if account == "" || workspace == "" {
+                return Member{}, authz.ErrDenied
+            }
+            return Member{workspace, account}, nil
+        }
+
+        // Journal stores draft history under the same visibility rule as drafts.
+        type Journal struct {
+            Drafts []Draft
+            Events []Draft
+        }
+
+        // Visible applies access and search before counting, pagination or export.
+        // A database-backed repository should apply both predicates in its query.
+        func Visible(ctx context.Context, actor Member, rows []Draft, query string, offset, limit int) ([]Draft, int, error) {
+            var visible []Draft
+            total := 0
+            for _, row := range rows {
+                err := EditPolicy(ctx, actor, row)
+                if err == authz.ErrDenied {
+                    continue
+                }
+                if err != nil {
+                    return nil, 0, err
+                }
+                if !strings.Contains(row.Title, query) {
+                    continue
+                }
+                if total >= offset && (limit == 0 || len(visible) < limit) {
+                    visible = append(visible, row)
+                }
+                total++
+            }
+            return visible, total, nil
+        }
+
+        // RenameAll checks the entire selection before recording any change.
+        func (j *Journal) RenameAll(ctx context.Context, actor Member, indices []int, title string) error {
+            for _, i := range indices {
+                if i < 0 || i >= len(j.Drafts) {
+                    return authz.ErrDenied
+                }
+                if err := EditPolicy(ctx, actor, j.Drafts[i]); err != nil {
+                    return err
+                }
+            }
+            for _, i := range indices {
+                j.Drafts[i].Title = title
+                j.Events = append(j.Events, j.Drafts[i])
+            }
+            return nil
+        }
+  - id: workspace-test
+    title: Verify filtered pages, exports, bulk edits and audit visibility
+    write:
+      path: internal/articles/workspace_test.go
+      language: go
+      content: |
+        // Package articles restricts drafts to verified workspace members.
+        package articles
+
+        import (
+            "github.com/goforj/authz"
+            "testing"
+        )
+
+        // TestWorkspace checks the same external identity with different local accounts.
+        func TestWorkspace(t *testing.T) {
+            ctx := t.Context()
+            d := Directory{"external:42": {"north": "a", "south": "b"}}
+            if _, err := d.Resolve("", "north"); err != authz.ErrUnauthenticated {
+                t.Fatal(err)
+            }
+            if _, err := d.Resolve("external:42", "other"); err != authz.ErrDenied {
+                t.Fatal(err)
+            }
+            actor, err := d.Resolve("external:42", "north")
+            if err != nil {
+                t.Fatal(err)
+            }
+            south, err := d.Resolve("external:42", "south")
+            if err != nil {
+                t.Fatal(err)
+            }
+            j := Journal{Drafts: []Draft{{"south", "b", "Private"}, {"north", "a", "Draft 1"}, {"north", "b", "Private"}, {"north", "a", "Draft 2"}}}
+            page, n, err := Visible(ctx, actor, j.Drafts, "", 1, 1)
+            if err != nil || n != 2 || len(page) != 1 || page[0].Title != "Draft 2" {
+                t.Fatal(page, n, err)
+            }
+            export, n, err := Visible(ctx, actor, j.Drafts, "Draft", 0, 0)
+            if err != nil || n != 2 || len(export) != 2 {
+                t.Fatal(export, n, err)
+            }
+            if _, n, err := Visible(ctx, actor, j.Drafts, "Private", 0, 0); err != nil || n != 0 {
+                t.Fatal(n, err)
+            }
+            for _, index := range []int{-1, 0, 2, 4} {
+                if err := j.RenameAll(ctx, actor, []int{1, index}, "Rejected"); err != authz.ErrDenied || len(j.Events) != 0 || j.Drafts[1].Title != "Draft 1" {
+                    t.Fatal(err, j)
+                }
+            }
+            if err := j.RenameAll(ctx, actor, []int{1, 3}, "Ready"); err != nil {
+                t.Fatal(err)
+            }
+            if _, n, err := Visible(ctx, south, j.Events, "", 0, 0); err != nil || n != 0 {
+                t.Fatal(n, err)
+            }
+            if _, n, err := Visible(ctx, actor, j.Events, "", 0, 0); err != nil || n != 2 {
+                t.Fatal(n, err)
+            }
+            if _, _, err := Visible(ctx, Member{}, j.Events, "", 0, 0); err != authz.ErrUnauthenticated {
+                t.Fatal(err)
+            }
+        }
+checks:
+  - command: [go, test, ./internal/articles]
+  - command: [forj, build]

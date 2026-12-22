@@ -1,0 +1,94 @@
+// Package hello exercises protected handlers in a generated App.
+package hello
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+
+	"example.com/portal/internal/auth"
+	"github.com/goforj/authz"
+	"github.com/goforj/authz/authzhttp"
+	"github.com/goforj/authz/rbac"
+	"goforj.dev/web"
+)
+
+// EditorRoutes places the forms and actions under the declared mount.
+func (c *Controller) EditorRoutes() []web.Route {
+	return []web.Route{
+		web.NewRoute(http.MethodGet, "/baseline", c.Hello),
+		web.NewRoute(http.MethodGet, "/editor", c.Editor),
+		web.NewRoute(http.MethodPost, "/publish", c.Publish),
+		web.NewRoute(http.MethodPost, "/readers", c.AddReader),
+	}
+}
+
+// Editor renders actions from the same grant set as the POST boundary.
+func (c *Controller) Editor(r web.Context) error {
+	member := r.Get("member").(rbac.Member)
+	if member.Grants.Can("roles:manage") {
+		return r.HTML(200, fmt.Sprintf(`<form method="post" action="/api/v1/readers">
+<label>Member ID <input name="subject" required></label>
+<input type="hidden" name="revision" value="%d">
+<button>Add reader</button></form>`, member.Revision))
+	}
+	if !member.Grants.Can("publish") {
+		return r.HTML(200, "Read only")
+	}
+	return r.HTML(200, "<form method=post action=/api/v1/publish><button>Publish</button></form>")
+}
+
+// Publish serves direct requests through the same route policy.
+func (c *Controller) Publish(r web.Context) error { return r.Text(200, "Published") }
+
+type assignment struct {
+	Subject  string `json:"subject" form:"subject"`
+	Revision uint64 `json:"revision" form:"revision"`
+}
+
+// AddReader takes the actor from the verified session and restricts delegation to readers.
+func (c *Controller) AddReader(r web.Context) error {
+	var input assignment
+	if err := r.Bind(&input); err != nil || input.Subject == "" {
+		return r.Text(400, "Invalid assignment")
+	}
+	actor := strconv.FormatInt(auth.CurrentUser(r).ID, 10)
+	err := addReader(r.Context(), r.Get("roles").(*rbac.Store), actor, input)
+	if errors.Is(err, authz.ErrConflict) {
+		return r.Text(409, "Reload roles")
+	}
+	if err != nil {
+		return r.Text(authzhttp.Status(err), "Assignment failed")
+	}
+	return r.Text(200, "Saved")
+}
+
+// addReader protects the revision checked by the operator and disallows self-assignment.
+// Only users already enrolled as members of this workspace may receive the role.
+func addReader(ctx context.Context, roles *rbac.Store, actor string, input assignment) error {
+	operator, err := roles.Lookup(ctx, "north", actor)
+	if err != nil {
+		return err
+	}
+	if actor == input.Subject || !operator.Grants.Can("roles:manage") {
+		return authz.ErrDenied
+	}
+	target, err := roles.Lookup(ctx, "north", input.Subject)
+	if err != nil {
+		return err
+	}
+	if !target.Grants.Can("member") {
+		return authz.ErrDenied
+	}
+	if operator.Revision != input.Revision || target.Revision != input.Revision {
+		return authz.ErrConflict
+	}
+	// A role name alone cannot establish what an operator is allowed to delegate.
+	grants, parents, exists := operator.Direct("reader")
+	if !exists || len(parents) != 0 || len(grants) != 1 || grants[0] != "hello:read" {
+		return authz.ErrDenied
+	}
+	return roles.Scope("north").As(actor).Apply(ctx, input.Revision, rbac.Assign(input.Subject, "reader"))
+}

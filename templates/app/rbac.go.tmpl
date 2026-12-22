@@ -1,0 +1,42 @@
+package {{.AppPackageName}}
+
+import (
+	"context"
+
+	{{- if .Components.Cache }}
+	"{{.GoModuleName}}/internal/resources/caches"
+	{{- end }}
+	"{{.GoModuleName}}/internal/resources/database"
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+	{{- if not .Components.Cache }}
+	"goforj.dev/cache"
+	{{- end }}
+	"goforj.dev/orm"
+)
+
+// NewRoles keeps role definitions, assignments and audit history in the database.
+// Every loading mode commits edits before updating the cache. Run migrations
+// before the first lookup. Use ormrbac.New(tx) inside a transaction.
+func NewRoles(db *database.Connections{{if .Components.Cache}}, stores *caches.Manager{{end}}) (*rbac.Store, error) {
+	pool, dialect, err := db.DefaultSQL()
+	if err != nil {
+		return nil, err
+	}
+	source, err := ormrbac.Open(pool, orm.Config{Dialect: orm.Dialect(dialect)}, "authz_")
+	if err != nil {
+		return nil, err
+	}
+	ctx := context.Background()
+	// SingleWriter skips revision checks on warm reads. Enable it only when
+	// every edit goes through this store. Writes still use the database.
+	// PerScope loads all members on first use. OnStartup also requires Scopes.
+	return rbac.NewCached(ctx, source, rbac.CacheConfig{
+		Load: rbac.PerUser,
+		{{- if .Components.Cache }}
+		Store: stores.Default().Store(),
+		{{- else }}
+		Store: cache.NewMemoryStore(ctx),
+		{{- end }}
+	})
+}

@@ -996,6 +996,11 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 			},
 		},
 		{
+			title:   "Persistent role migrations",
+			enabled: projectComponents.RBAC && projectComponents.HasDatabase(),
+			action:  p.seedRoleMigration,
+		},
+		{
 			title:   "Demo App Components Rendering",
 			enabled: input.renderAll && p.config.Render.Components.DemoApp,
 			action: func() error {
@@ -1482,9 +1487,9 @@ func (p *ProjectRenderer) requiresFrameworkUpgrade(app project.App) (bool, error
 		return false, p.workspace.logicalError(err)
 	}
 	// A current manager can still wrap a library that predates the generated assertions.
-	desired := []string{"goforj.dev@" + coredeps.FrameworkModuleMinimum}
+	components := appRenderComponents(p.config, app)
+	desired := []string{"goforj.dev@" + coredeps.FrameworkMinimumFor(components)}
 	if supportsAppTestkit(p.config, app) {
-		components := appRenderComponents(p.config, app)
 		for _, dep := range []struct {
 			enabled bool
 			module  string
@@ -3144,6 +3149,18 @@ func (p *ProjectRenderer) appOwnedMappings(app project.App) []templateMapping {
 		mapTemplateTo("wire/inject_services_app.go.tmpl", filepath.Join(wireDir, "inject_services_app.go")),
 		mapTemplateTo("wire/inject_cmd_app.go.tmpl", filepath.Join(wireDir, "inject_cmd_app.go")),
 	}
+	if components.RBAC {
+		mappings = append(mappings, mapTemplateTo("app/rbac.go.tmpl", filepath.Join(appDir, "rbac.go")))
+	}
+	if components.Authorization {
+		mappings = append(mappings, mapTemplateTo("app/authorization.go.tmpl", filepath.Join(appDir, "authorization.go")))
+		if components.WebAPI || components.WebUI {
+			mappings = append(mappings,
+				mapTemplateTo("app/authorization_http.go.tmpl", filepath.Join(appDir, "authorization_http.go")),
+				mapTemplate("internal/http/grants/routes.go.tmpl"),
+			)
+		}
+	}
 	if components.Search {
 		mappings = append(mappings, mapTemplateTo("app/search.go.tmpl", filepath.Join(appDir, "search.go")))
 	}
@@ -4688,6 +4705,23 @@ func (p *ProjectRenderer) writeTemplatesOnce(tmpls []string) error {
 	return nil
 }
 
+// seedRoleMigration assigns one owner to a shared role schema. Keep its stream stable
+// when another App enables RBAC or the original migration has been customized.
+func (p *ProjectRenderer) seedRoleMigration() error {
+	const name = "2026_12_20_000001_authorization.go"
+	existing, err := fs.Glob(os.DirFS(p.workspace.path()), "migrations/*/*/"+name)
+	if err != nil || len(existing) != 0 {
+		return err
+	}
+	for _, app := range p.workspace.runtimeApps(p.config) {
+		if appRenderComponents(p.config, app).RBAC {
+			dest := filepath.Join("migrations", app.Name, "default", name)
+			return p.writeTemplateMappingsOnce([]templateMapping{mapTemplateTo("migrations/builtin/"+name, dest)})
+		}
+	}
+	return nil
+}
+
 // seedTypedMigrations leaves each App-owned migration in its stream package across renders.
 func (p *ProjectRenderer) seedTypedMigrations(paths ...string) error {
 	var mappings []templateMapping
@@ -4820,6 +4854,13 @@ func (p *ProjectRenderer) nextSteps() []string {
 		}
 		if p.config.Render.Components.HasDatabase() {
 			steps = append(steps, fmt.Sprintf("Review initial migrations under %s before first run", renderCommand("migrations")))
+		}
+		if components := p.config.Render.Components; components.Authorization {
+			if components.WebAPI || components.WebUI {
+				steps = append(steps, fmt.Sprintf("Declare access in %s and inspect routes with %s", renderCommand("app/authorization_http.go"), renderCommand("forj route:list --json")))
+			} else {
+				steps = append(steps, "Create a policy with "+renderCommand("forj make:policy articles:edit"))
+			}
 		}
 		if p.config.Render.Components.Observability {
 			steps = append(steps, fmt.Sprintf("Start local services: %s", renderCommand("docker-compose up -d")))

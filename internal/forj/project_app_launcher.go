@@ -51,6 +51,9 @@ func (p *ProjectRenderer) validateAppComposition(apps []project.App) error {
 	}
 	defer root.Close()
 	for _, app := range apps {
+		if err := appRenderComponents(p.config, app).ValidateRenderContract(); err != nil {
+			return fmt.Errorf("App %s: %w", app.Name, err)
+		}
 		if _, err := p.appOpenAPIEmbed(app); err != nil {
 			return err
 		}

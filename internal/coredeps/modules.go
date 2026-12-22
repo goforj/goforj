@@ -13,11 +13,24 @@ import (
 // FrameworkModuleMinimum keeps App-owned make commands compatible with the generated schedule runtime.
 const FrameworkModuleMinimum = "v0.56.1-0.20261219013056-2481b3e43380"
 
+// authorizationFrameworkMinimum keeps the controller and policy makers aligned with the generated access rules.
+const authorizationFrameworkMinimum = "v0.57.1-0.20261222034005-90cd1d7a8293"
+
+// FrameworkMinimumFor keeps existing Projects on their usual baseline until they opt in.
+func FrameworkMinimumFor(components project.Components) string {
+	if components.Authorization || components.RBAC {
+		return authorizationFrameworkMinimum
+	}
+	return FrameworkModuleMinimum
+}
+
 // FrameworkModuleFallback supplies compatible runtime APIs for locally built renderers.
 const FrameworkModuleFallback = FrameworkModuleMinimum
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
+	"github.com/goforj/authz":                                       "v0.2.1-0.20261222061207-a7ac70be05fc",
+	"github.com/goforj/authz/rbac/ormrbac":                          "v0.0.0-20261222061222-62d023024b08",
 	"github.com/imroc/req/v3":                                       "v3.61.0",
 	"github.com/gomodule/redigo":                                    "v1.9.3",
 	"github.com/fsnotify/fsnotify":                                  "v1.10.1",
@@ -113,6 +126,8 @@ var pinnedModuleVersions = map[string]string{
 // UsesMinimumVersion identifies ecosystem fixes that must not downgrade a caller-selected newer version.
 func UsesMinimumVersion(module string) bool {
 	switch module {
+	case "github.com/goforj/authz", "github.com/goforj/authz/rbac/ormrbac":
+		return true
 	case "goforj.dev/mail", "goforj.dev/notification", "goforj.dev/queue", "goforj.dev/storage/storagetest":
 		return true
 	case "goforj.dev", "goforj.dev/orm", "google.golang.org/grpc", "github.com/andybalholm/brotli", "github.com/gorilla/websocket":
@@ -284,6 +299,12 @@ func SyncCoreLibraries(components project.Components) []string {
 	if components.WebAPI || components.WebUI {
 		modules = append(modules, webRendererSyncModules...)
 	}
+	if components.Authorization || components.RBAC {
+		modules = append(modules, "github.com/goforj/authz")
+	}
+	if components.RBAC {
+		modules = append(modules, "github.com/goforj/authz/rbac/ormrbac", "goforj.dev/cache")
+	}
 	if components.Feature {
 		modules = append(modules, "goforj.dev/feature", "github.com/fsnotify/fsnotify")
 	}
@@ -324,7 +345,11 @@ func SyncCoreLibraries(components project.Components) []string {
 			continue
 		}
 		seen[module] = struct{}{}
-		out = append(out, module+"@"+MustVersionFor(module))
+		selected := MustVersionFor(module)
+		if minimum := FrameworkMinimumFor(components); module == "goforj.dev" && semver.Compare(selected, minimum) < 0 {
+			selected = minimum
+		}
+		out = append(out, module+"@"+selected)
 	}
 	return out
 }

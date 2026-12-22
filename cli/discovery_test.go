@@ -32,7 +32,7 @@ func TestSourceDiscoveryTracksRegistration(t *testing.T) {
 	writeDiscoveryFile(t, "go.mod", "module example.org/sample\n")
 	writeDiscoveryFile(t, ".goforj.yml", "project_name: Ledger\n")
 	writeDiscoveryFile(t, "app/root.go", "package app\ntype RootCmd struct{ Commands; Ignored `kong:\"-\"` }; type Ignored struct{ Missing External `cmd:\"\"` }")
-	writeDiscoveryFile(t, "app/admin/root.go", "package admin\nimport \"goforj.dev/makecmd\"\ntype RootCmd struct{ Make makecmd.ControllerCmd `cmd:\"\"`; Private makecmd.JobCmd `cmd:\"\" hidden:\"\"` }")
+	writeDiscoveryFile(t, "app/admin/root.go", "package admin\nimport \"goforj.dev/makecmd\"\ntype RootCmd struct{ Policy makecmd.PolicyCmd `cmd:\"\"`; Make makecmd.ControllerCmd `cmd:\"\"`; Private makecmd.JobCmd `cmd:\"\" hidden:\"\"` }")
 	writeDiscoveryFile(t, "app/commands.go", "package app\nimport a \"example.org/sample/internal/audit\"\ntype Commands struct{ Ping *a.Ping `cmd:\"\"`; Hidden a.Ping `cmd:\"\" name:\"secret\" hidden:\"\"` }")
 	source := "package audit\ntype Ping struct { DryRun bool `aliases:\"preview, simulate\" short:\"d\" help:\"Preview\"`; Token string `hidden:\"\"`; ID string `arg:\"\"` }\nfunc (*Ping) Signature() string {return `name:\"audit:ping\" aliases:\"ping, check\" help:\"Check ledger\"`}\nfunc (*Ping) Help() string{return \"Extra detail\"}"
 	writeDiscoveryFile(t, "internal/audit/cmd.go", source)
@@ -54,11 +54,12 @@ func TestSourceDiscoveryTracksRegistration(t *testing.T) {
 		{[]string{"ping", "-d"}, []string{"-d"}},
 		{[]string{"secret"}, nil},
 		{[]string{"admin", "audit:"}, nil},
-		{[]string{"admin", "make:"}, []string{"make:controller"}},
+		{[]string{"admin", "make:"}, []string{"make:controller", "make:policy"}},
+		{[]string{"admin", "make:policy", "--d"}, []string{"--diff", "--dry-run"}},
 		{[]string{"admin", "make:controller", "--o"}, []string{"--open", "--output-dir"}},
 		{[]string{"admin", "make:controller", "--", ""}, nil},
-		{[]string{"help", "admin", "make:"}, []string{"make:controller"}},
-		{[]string{"admin", "help", "make:"}, []string{"make:controller"}},
+		{[]string{"help", "admin", "make:"}, []string{"make:controller", "make:policy"}},
+		{[]string{"admin", "help", "make:"}, []string{"make:controller", "make:policy"}},
 	} {
 		if got := completions(root, tc.words, true); !slices.Equal(got, tc.want) {
 			t.Errorf("%q = %q, want %q", tc.words, got, tc.want)
