@@ -94,9 +94,14 @@ func %s(ctx context.Context, actorID, targetID string) error {
 	if err := plan.apply(); err != nil {
 		return err
 	}
-	if created {
-		printMakerResult("Created", "Policy "+name, makerDetail("File", path))
+	action := "Created"
+	if !created {
+		action = "Unchanged"
 	}
+	printMakerResult(action, "Policy "+name,
+		makerDetail("File", path),
+		makerDetail("Access", "Denies every request until you implement "+name+"."),
+	)
 	return nil
 }
 

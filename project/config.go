@@ -423,7 +423,7 @@ func (c Components) HasRuntime() bool {
 func (c Components) ValidateRenderContract() error {
 	c = c.WithResolvedDependencies()
 	if c.RBAC && !c.HasDatabase() {
-		return fmt.Errorf("rbac component requires a database")
+		return fmt.Errorf("rbac component requires a database. Add database_sqlite, database_mysql or database_postgres")
 	}
 	if c.Auth && !c.HasDatabase() {
 		return fmt.Errorf("auth component requires a database")

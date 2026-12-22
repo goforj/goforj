@@ -1,9 +1,12 @@
 package makecmd
 
 import (
+	"bytes"
 	"os"
 	"strings"
 	"testing"
+
+	"goforj.dev/console"
 )
 
 // TestPolicyMaker preserves hand-written domain checks across repeated maker runs.
@@ -21,9 +24,19 @@ func TestPolicyMaker(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Diff = false
-	for range 2 {
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	var out bytes.Buffer
+	console.SetDefault(console.New(console.Config{Stdout: &out, Color: console.ColorNever, Width: 100}))
+	for _, action := range []string{"Created", "Unchanged"} {
+		out.Reset()
 		if err := c.Run(); err != nil {
 			t.Fatal(err)
+		}
+		for _, want := range []string{action, path, "Denies every request until you implement PublishPolicy."} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("missing %q in %q", want, out.String())
+			}
 		}
 	}
 	data, err := os.ReadFile(path)

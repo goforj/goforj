@@ -297,7 +297,7 @@ func TestAppRBACDatabase(t *testing.T) {
 	}
 	renderer := projectRendererForTest(t, config)
 	apps := renderer.workspace.runtimeApps(config)
-	if err := renderer.validateAppComposition(apps); err == nil || !strings.Contains(err.Error(), "worker") || !strings.Contains(err.Error(), "rbac component requires a database") {
+	if err := renderer.validateAppComposition(apps); err == nil || !strings.Contains(err.Error(), "worker") || !strings.Contains(err.Error(), "rbac component requires a database. Add database_sqlite, database_mysql or database_postgres") {
 		t.Fatalf("worker without a database: %v", err)
 	}
 	config.Render.Components.DatabaseSQLite = true
