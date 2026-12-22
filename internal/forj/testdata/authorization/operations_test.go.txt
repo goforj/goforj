@@ -1,0 +1,79 @@
+package app_test
+
+import (
+	"context"
+	"errors"
+	"example.com/portal/app/worker"
+	"example.com/portal/internal/schedule"
+	"example.com/portal/internal/schedules"
+	"example.com/portal/internal/testing/app"
+	"github.com/goforj/authz"
+	"github.com/goforj/authz/rbac"
+	"goforj.dev/command"
+	"testing"
+)
+
+// exportCommand binds a service identity at startup and checks it again on each invocation.
+type exportCommand struct {
+	roles  *rbac.Store
+	writes int
+}
+
+// Define exposes the export through the standard command dispatcher.
+func (c *exportCommand) Define(cmd *command.Command) {
+	cmd.Name("reports:export").Summary("Export reports")
+}
+
+// Run keeps the authorization decision next to the side effect.
+func (c *exportCommand) Run(ctx context.Context) error {
+	grants, err := c.roles.Grants(ctx, "north", "reporter")
+	if err != nil {
+		return err
+	}
+	if err := grants.Require("export"); err != nil {
+		return err
+	}
+	c.writes++
+	return nil
+}
+
+type exportSchedule struct{ cmd *exportCommand }
+
+// Define configures the recurring export through the generated schedule adapter.
+func (s exportSchedule) Define(d *schedule.Definition) { d.Name("reports:export").EveryMinute() }
+
+// Handle delegates to the same checked operation as the command.
+func (s exportSchedule) Handle(ctx context.Context) error { return s.cmd.Run(ctx) }
+
+// TestScheduledExport verifies repeated invocations do not capture startup grants.
+func TestScheduledExport(t *testing.T) {
+	a := app.New(t)
+	roles, err := workerapp.NewRoles(a.Resources.DB, a.Resources.Caches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := roles.Apply(ctx, "north", "owner", 0, rbac.Create("report", "export"), rbac.Assign("reporter", "report")); err != nil {
+		t.Fatal(err)
+	}
+	cmd := &exportCommand{roles: roles}
+	cli := command.New("portal")
+	cli.Add(cmd)
+	task := schedules.Defined(exportSchedule{cmd})
+	run := func() error { return cli.Run(ctx, []string{"reports:export"}) }
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := task.Handle(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := roles.Scope("north").As("owner").Remove(ctx, "reporter", "report"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); !errors.Is(err, authz.ErrDenied) {
+		t.Fatal(err)
+	}
+	if err := task.Handle(ctx); !errors.Is(err, authz.ErrDenied) || cmd.writes != 2 {
+		t.Fatal(err, cmd.writes)
+	}
+}

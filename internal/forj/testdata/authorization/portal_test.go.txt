@@ -1,0 +1,243 @@
+package app_test
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"strconv"
+	"strings"
+	"testing"
+
+	"example.com/portal/app/worker"
+	"example.com/portal/internal/testing/app"
+	"github.com/goforj/auth/authapp"
+	"github.com/goforj/auth/ormauth"
+	"github.com/goforj/authz"
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+	"goforj.dev/orm"
+	"goforj.dev/queue"
+)
+
+// TestPortal uses an independently wired worker store to revoke a live HTTP session's grant.
+func TestPortal(t *testing.T) {
+	a := app.New(t)
+	a.Get("/api/v1/hello").RequireUnauthorized()
+	alice := a.Users.Create()
+	bob := a.Users.Create()
+	alice.Get("/api/v1/hello").RequireForbidden()
+	roles, err := workerapp.NewRoles(a.Resources.DB, a.Resources.Caches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	id := strconv.FormatInt(alice.ID, 10)
+	for _, scope := range []string{"north", "south"} {
+		if _, err := roles.Apply(ctx, scope, "operator", 0, rbac.Create("reader", "hello:read", "publish")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := roles.Scope("south").As("operator").Assign(ctx, id, "reader"); err != nil {
+		t.Fatal(err)
+	}
+	alice.Get("/api/v1/hello").RequireForbidden()
+	editor := roles.Scope("north").As("operator")
+	if err := editor.Assign(ctx, id, "reader"); err != nil {
+		t.Fatal(err)
+	}
+	alice.Get("/api/v1/hello").RequireOK()
+	page := alice.Get("/api/v1/editor")
+	page.RequireOK()
+	if !strings.Contains(string(page.Body()), "<button>Publish") {
+		t.Fatal("missing action", string(page.Body()))
+	}
+	alice.PostJSON("/api/v1/publish", nil).RequireOK()
+	bob.Get("/api/v1/hello").RequireForbidden()
+	if err := editor.Remove(ctx, id, "reader"); err != nil {
+		t.Fatal(err)
+	}
+	alice.Get("/api/v1/hello").RequireForbidden()
+	if body := string(alice.Get("/api/v1/editor").Body()); body != "Read only" {
+		t.Fatal(body)
+	}
+	alice.PostJSON("/api/v1/publish", nil).RequireForbidden()
+}
+
+// TestProvisioning checks that ormauth and ormrbac participate in the same outer transaction.
+func TestProvisioning(t *testing.T) {
+	a := app.New(t)
+	ctx := t.Context()
+	worker, err := workerapp.NewRoles(a.Resources.DB, a.Resources.Caches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if member, err := worker.Lookup(ctx, "team", "visitor"); err != nil || member.Revision != 0 {
+		t.Fatal("warm enrollment scope", err)
+	}
+	abort := errors.New("cancel enrollment")
+	for _, result := range []error{abort, nil} {
+		var id int64
+		err := a.DB.Transaction(ctx, func(tx orm.DB) error {
+			var err error
+			id, err = enroll(ctx, ormauth.New(tx, orm.SQLite), rand.Text())
+			if err != nil {
+				return err
+			}
+			_, err = ormrbac.New(tx).Apply(ctx, "team", "system", 0, rbac.Create("reader", "read"), rbac.Assign(strconv.FormatInt(id, 10), "reader"))
+			if err != nil {
+				return err
+			}
+			return result
+		})
+		if err != result {
+			t.Fatal(err)
+		}
+		count, err := a.DB.Query[authapp.User]().WhereID(id).Count(ctx)
+		if err != nil || (count == 1) != (result == nil) {
+			t.Fatal("account", count, err)
+		}
+		grants, err := ormrbac.New(a.DB).Grants(ctx, "team", strconv.FormatInt(id, 10))
+		if err != nil || grants.Can("read") != (result == nil) {
+			t.Fatal("assignment", err)
+		}
+		member, err := worker.Lookup(ctx, "team", strconv.FormatInt(id, 10))
+		if err != nil || member.Grants.Can("read") != (result == nil) || (member.Revision == 1) != (result == nil) {
+			t.Fatal("worker saw an incorrect enrollment revision", member.Revision, err)
+		}
+	}
+}
+
+// TestQueuedRevocation proves a recorded dispatch cannot retain a withdrawn permission.
+func TestQueuedRevocation(t *testing.T) {
+	a := app.New(t)
+	roles, err := workerapp.NewRoles(a.Resources.DB, a.Resources.Caches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := roles.Apply(ctx, "north", "owner", 0, rbac.Create("publisher", "publish"), rbac.Assign("alice", "publisher")); err != nil {
+		t.Fatal(err)
+	}
+	publish := queue.Define[string]("publish")
+	writes := 0
+	publish.Register(a.Resources.Queues, func(ctx context.Context, subject string) error {
+		grants, err := roles.Grants(ctx, "north", subject)
+		if err != nil {
+			return err
+		}
+		if err := grants.Require("publish"); err != nil {
+			return err
+		}
+		writes++
+		return nil
+	})
+	if err := publish.Sender(a.Resources.Queues)(ctx, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	a.Jobs.AssertCount(t, 1)
+	editor := roles.Scope("north").As("owner")
+	if err := editor.Remove(ctx, "alice", "publisher"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Jobs.Run(ctx, 0); !errors.Is(err, authz.ErrDenied) || writes != 0 {
+		t.Fatalf("revoked job wrote %d times: %v", writes, err)
+	}
+	if err := editor.Assign(ctx, "alice", "publisher"); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Jobs.Run(ctx, 0); err != nil || writes != 1 {
+		t.Fatalf("restored job wrote %d times: %v", writes, err)
+	}
+}
+
+// BenchmarkPortal includes session verification, routing and the test HTTP client.
+func BenchmarkPortal(b *testing.B) {
+	a := app.New(b)
+	user := a.Users.Create()
+	roles, err := workerapp.NewRoles(a.Resources.DB, a.Resources.Caches)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err := roles.Apply(b.Context(), "north", "owner", 0, rbac.Create("reader", "hello:read", "publish"), rbac.Assign(strconv.FormatInt(user.ID, 10), "reader")); err != nil {
+		b.Fatal(err)
+	}
+	// Both requests traverse RequireAuth and the same controller.
+	for _, path := range []string{"/api/v1/baseline", "/api/v1/hello"} {
+		b.Run(path, func(b *testing.B) {
+			user.Get(path).RequireOK()
+			for b.Loop() {
+				user.Get(path).RequireOK()
+			}
+		})
+	}
+}
+
+// TestRoleEditor checks stale forms, tenant membership, audit attribution and direct requests.
+func TestRoleEditor(t *testing.T) {
+	a := app.New(t)
+	admin, member := a.Users.Create(), a.Users.Create()
+	id, target := strconv.FormatInt(admin.ID, 10), strconv.FormatInt(member.ID, 10)
+	roles, err := workerapp.NewRoles(a.Resources.DB, a.Resources.Caches)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if _, err := roles.Apply(ctx, "north", "owner", 0, rbac.Create("manager", "roles:manage"), rbac.Create("member", "member"), rbac.Create("reader", "hello:read"), rbac.Assign(id, "manager"), rbac.Assign(target, "member")); err != nil {
+		t.Fatal(err)
+	}
+	form := string(admin.Get("/api/v1/editor").RequireOK().Body())
+	if !strings.Contains(form, "Add reader") || !strings.Contains(form, `type="hidden" name="revision" value="1"`) {
+		t.Fatal("missing editor revision", form)
+	}
+	admin.PostJSON("/api/v1/readers", map[string]any{"revision": 1}).RequireStatus(400)
+	input := map[string]any{"subject": target, "revision": 1}
+	member.PostJSON("/api/v1/readers", input).RequireForbidden()
+	admin.PostJSON("/api/v1/readers", map[string]any{"subject": "outside", "revision": 1}).RequireForbidden()
+	admin.PostJSON("/api/v1/readers", map[string]any{"subject": id, "revision": 1}).RequireForbidden()
+	member.Get("/api/v1/hello").RequireForbidden()
+	admin.PostJSON("/api/v1/readers", input).RequireOK()
+	admin.PostJSON("/api/v1/readers", input).RequireStatus(409)
+	member.Get("/api/v1/hello").RequireOK()
+	view, err := roles.Read(ctx, "north")
+	if err != nil || view.Actor() != id || view.Revision() != 2 {
+		t.Fatal(view.Actor(), view.Revision(), err)
+	}
+	if !strings.Contains(string(admin.Get("/api/v1/editor").RequireOK().Body()), `name="revision" value="2"`) {
+		t.Fatal("the editor did not refresh its revision")
+	}
+}
+
+// TestDelegation checks that changing a role's meaning cannot expand an operator's authority.
+func TestDelegation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		changes []rbac.Change
+	}{
+		{"missing", nil},
+		{"empty", []rbac.Change{rbac.Create("reader")}},
+		{"wrong", []rbac.Change{rbac.Create("reader", "publish")}},
+		{"extra", []rbac.Change{rbac.Create("reader", "hello:read", "publish")}},
+		{"inherited", []rbac.Change{rbac.Create("reader", "hello:read"), rbac.Inherit("reader", "manager")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := app.New(t)
+			admin, member := a.Users.Create(), a.Users.Create()
+			id, target := strconv.FormatInt(admin.ID, 10), strconv.FormatInt(member.ID, 10)
+			roles, err := workerapp.NewRoles(a.Resources.DB, a.Resources.Caches)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx := t.Context()
+			initial := []rbac.Change{rbac.Create("manager", "roles:manage"), rbac.Create("member", "member"), rbac.Assign(id, "manager"), rbac.Assign(target, "member")}
+			if _, err := roles.Apply(ctx, "north", "owner", 0, append(initial, tc.changes...)...); err != nil {
+				t.Fatal(err)
+			}
+			admin.PostJSON("/api/v1/readers", map[string]any{"subject": target, "revision": 1}).RequireForbidden()
+			member.Get("/api/v1/hello").RequireForbidden()
+			view, err := roles.Read(ctx, "north")
+			if err != nil || view.Revision() != 1 || view.Allows(target, "roles:manage") {
+				t.Fatal("rejected delegation changed membership", err)
+			}
+		})
+	}
+}

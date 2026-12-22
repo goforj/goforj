@@ -102,13 +102,18 @@ func (c *ControllerCmd) Run() error {
 	if created {
 		action = "Created"
 	}
-	printMakerResult(action, "Controller",
+	details := []console.KeyValue{
 		makerDetail("File", target.outputPath),
 		makerDetail("Provider", providerPath),
 		makerDetail("Routes", routePath),
 		makerDetail("Handler", "GET "+target.routePath+" (relative to group)"),
-		makerDetail("Inspect", console.Colorize(console.ColorCyan, maker.CommandExample("route:list"))),
-	)
+	}
+	if created && strings.Contains(strings.Join(routeLines, "\n"), "RequireDeclaration") {
+		policyPath := filepath.Join(filepath.Dir(routePath), "authorization_http.go")
+		details = append(details, makerDetail("Access", "New mounts skip RequireDeclaration. To protect this controller, move its mount to the marked group and add a rule in "+policyPath+"."))
+	}
+	details = append(details, makerDetail("Inspect", console.Colorize(console.ColorCyan, maker.CommandExample("route:list"))))
+	printMakerResult(action, "Controller", details...)
 
 	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          target.outputPath,

@@ -104,3 +104,21 @@ func TestDispatchFollowupWorkflowUsesConventionalJobPlacement(t *testing.T) {
 		t.Fatalf("dispatch generator arguments = %#v, want %#v", found.Generators, want)
 	}
 }
+
+// TestAuthorizationWorkflow checks trusted generation of the requested domain policy.
+func TestAuthorizationWorkflow(t *testing.T) {
+	for _, workflow := range PromotedWorkflows() {
+		if workflow.ID != "goforj-authorization/v1" {
+			continue
+		}
+		for args, want := range map[string]EndpointStatus{`["make:policy","articles:edit"]`: EndpointPassed, `["make:policy","billing:edit"]`: EndpointFailed, `["make:controller","articles"]`: EndpointFailed} {
+			events := []Event{{Kind: EventCommandStarted, Fields: map[string]string{EventFieldCommandID: "1", EventFieldExecutableDigest: "forj", EventFieldArguments: args}}, {Kind: EventCommandFinished, Fields: map[string]string{EventFieldCommandID: "1", EventFieldExitCode: "0"}}}
+			result, _ := EvaluateWorkflow(workflow, events, "forj", []Capability{CapabilityCommands})
+			if result.Status != want {
+				t.Fatal(args, result)
+			}
+		}
+		return
+	}
+	t.Fatal("missing authorization workflow")
+}

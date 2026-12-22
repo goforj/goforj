@@ -1,0 +1,13 @@
+package {{.AppPackageName}}
+
+import "github.com/goforj/authz"
+
+// NewAuthorization compiles fixed roles defined in code at startup.
+{{- if .Components.RBAC }}
+// Use NewRoles in rbac.go for roles and assignments stored in the database.
+{{- else }}
+// Resolve membership from the verified actor for each operation.
+{{- end }}
+func NewAuthorization() (*authz.Access, error) {
+    return authz.NewRoles()
+}

@@ -14,6 +14,9 @@ import (
 // MakeCommands exposes the built-in makers enabled for this App.
 type MakeCommands struct {
 	MakeCommandCmd makecmd.CommandCmd
+{{- if .Components.Authorization }}
+ MakePolicyCmd makecmd.PolicyCmd
+{{- end }}
 {{- if or .Components.WebAPI .Components.WebUI }}
 	MakeControllerCmd makecmd.ControllerCmd
 {{- end }}
@@ -53,6 +56,9 @@ func NewMakeCommands({{if .Components.HasDatabase}}db *database.Connections{{end
 func (r *MakeCommands) CommandList() []command.Definition {
 	return []command.Definition{
 		&r.MakeCommandCmd,
+{{- if .Components.Authorization }}
+ &r.MakePolicyCmd,
+{{- end }}
 {{- if or .Components.WebAPI .Components.WebUI }}
 		&r.MakeControllerCmd,
 {{- end }}

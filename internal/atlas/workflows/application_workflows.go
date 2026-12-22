@@ -20,7 +20,7 @@ type applicationWorkflowDefinition struct {
 }
 
 var applicationWorkflowDefinitions = map[string]applicationWorkflowDefinition{}
-var applicationChangePattern = regexp.MustCompile(`\b(add|create|implement|update|change|configure|bind|wire|inject|use|validate|normalize|preserve|distinguish|encrypt|decrypt|rotate|read|resolve|fetch|load|protect|reject|require|introduce|integrate|fix|repair|support|ensure|make|set up|look up|declare|harden|build|improve|send|notify|search|index|target|evaluate|enable|disable|roll out|instrument|increment|record|observe|measure)\b`)
+var applicationChangePattern = regexp.MustCompile(`\b(add|create|implement|update|change|configure|bind|wire|inject|use|validate|normalize|preserve|distinguish|encrypt|decrypt|rotate|read|resolve|fetch|load|protect|reject|require|introduce|integrate|fix|repair|support|ensure|make|set up|set (?:route|role) permissions|look up|declare|harden|build|improve|send|notify|search|index|target|evaluate|enable|disable|roll out|instrument|increment|record|observe|measure)\b`)
 var applicationSurfacePattern = regexp.MustCompile(`\b(add|create|generate|introduce|expose)\s+(?:[a-z0-9_-]+\s+){0,4}(routes?|endpoints?|controllers?|jobs?|schedules?|commands?)\b`)
 
 // init registers documentation retrieval and database transaction workflows.
@@ -63,6 +63,8 @@ func nonImplementationWorkflow(task string) string {
 		return "goforj-validate-change"
 	case strings.HasPrefix(task, "debug "), strings.HasPrefix(task, "diagnose "), strings.HasPrefix(task, "troubleshoot "), strings.HasPrefix(task, "investigate "):
 		return "goforj-debug-runtime"
+	case strings.HasPrefix(task, "choose ") && isAuthorizationTask(task) && !applicationChangePattern.MatchString(task):
+		return "goforj-read-docs"
 	case strings.HasPrefix(task, "explain "), hasTaskPrefix(task, "search docs", "search documentation", "read docs", "read documentation", "find docs", "show docs", "browse docs"), strings.HasPrefix(task, "look up ") && containsAny(task, "docs", "documentation", "api reference"):
 		return "goforj-read-docs"
 	default:

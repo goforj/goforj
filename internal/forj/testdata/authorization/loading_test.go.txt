@@ -1,0 +1,191 @@
+package app_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/reader/app"
+	"example.com/reader/internal/resources/database"
+	"example.com/reader/internal/testing/app/testdb"
+	"example.com/reader/migrations"
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+	"goforj.dev/orm"
+)
+
+// TestWarmMembership holds the only connection to distinguish primary checks
+// from lookups that the provider can serve entirely from memory.
+func TestWarmMembership(t *testing.T) {
+	const mode = rbac.PerUser
+	const singleWriter = false
+	ctx := t.Context()
+	dbs := testdb.Connections(t)
+	pool, dialect, err := dbs.DefaultSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	source, err := ormrbac.Open(pool, orm.Config{Dialect: orm.Dialect(dialect)}, "authz_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := source.Apply(ctx, "north", "setup", 0, rbac.Create("reader", "read"), rbac.Assign("alice", "reader"), rbac.Assign("bob", "reader")); err != nil {
+		t.Fatal(err)
+	}
+	roles, err := app.NewRoles(dbs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode != rbac.OnStartup {
+		if m, err := roles.Lookup(ctx, "north", "alice"); err != nil || !m.Grants.Can("read") || m.Revision != 1 {
+			t.Fatal("first request", err)
+		}
+	}
+	requiresPrimary := func(subject string) {
+		t.Helper()
+		conn, err := pool.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waits := pool.Stats().WaitCount
+		blocked, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+		g, err := roles.Grants(blocked, "north", subject)
+		cancel()
+		conn.Close()
+		if !errors.Is(err, context.DeadlineExceeded) || g.Can("read") || pool.Stats().WaitCount == waits {
+			t.Fatalf("lookup for %s bypassed the primary or leaked grants: %v, %v", subject, g.Permissions(), err)
+		}
+	}
+	if !singleWriter {
+		requiresPrimary("alice")
+		if err := source.Scope("north").As("worker").Apply(ctx, 1, rbac.Remove("alice", "reader")); err != nil {
+			t.Fatal(err)
+		}
+		for _, subject := range []string{"alice", "bob"} {
+			m, err := roles.Lookup(ctx, "north", subject)
+			if err != nil || m.Revision != 2 || m.Grants.Can("read") != (subject == "bob") {
+				t.Fatalf("membership after worker edit for %s at revision %d: %v, %v", subject, m.Revision, m.Grants.Permissions(), err)
+			}
+		}
+		return
+	}
+	check := func(subject string, want bool) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(ctx, time.Second)
+		defer cancel()
+		conn, err := pool.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		for range 10 {
+			g, err := roles.Grants(ctx, "north", subject)
+			if err != nil || g.Can("read") != want {
+				t.Fatalf("warm grants for %s: %v, %v", subject, g.Permissions(), err)
+			}
+		}
+	}
+	check("alice", true)
+	if mode == rbac.PerUser {
+		// Loading Alice must not make Bob available until his own first request.
+		requiresPrimary("bob")
+		if g, err := roles.Grants(ctx, "north", "bob"); err != nil || !g.Can("read") {
+			t.Fatal("first successful request for Bob", err)
+		}
+	}
+	check("bob", true)
+	edit := roles.Scope("north").As("admin")
+	if err := edit.Apply(ctx, 1, rbac.Remove("alice", "reader")); err != nil {
+		t.Fatal(err)
+	}
+	check("alice", false)
+	if err := edit.Apply(ctx, 2, rbac.Assign("alice", "reader")); err != nil {
+		t.Fatal(err)
+	}
+	check("alice", true)
+	if err := edit.Revoke(ctx, "reader", "read"); err != nil {
+		t.Fatal(err)
+	}
+	check("alice", false)
+	check("bob", false)
+}
+
+// TestRolePersistence reopens the same database with an empty cache after each phase.
+// A failed transaction must never grant access, even to a cached member.
+func TestRolePersistence(t *testing.T) {
+	root := t.TempDir()
+	withFreshStore := func(run func(*rbac.Store, *sql.DB)) {
+		t.Helper()
+		dbs := database.NewIsolatedSQLiteConnections(root, "app")
+		defer func() {
+			if err := dbs.Close(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}()
+		if err := migrations.ApplyApp(t.Context(), "app", dbs); err != nil {
+			t.Fatal(err)
+		}
+		pool, _, err := dbs.DefaultSQL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		roles, err := app.NewRoles(dbs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(roles, pool)
+	}
+	check := func(roles *rbac.Store, revision uint64, aliceAllowed bool) {
+		t.Helper()
+		for _, id := range []string{"alice", "bob"} {
+			m, err := roles.Lookup(t.Context(), "north", id)
+			if err != nil || m.Revision != revision || m.Grants.Can("read") != (id == "alice" && aliceAllowed) {
+				t.Fatalf("%s at revision %d: %v, %v", id, m.Revision, m.Grants.Permissions(), err)
+			}
+		}
+	}
+	withFreshStore(func(roles *rbac.Store, pool *sql.DB) {
+		ctx := t.Context()
+		edit := roles.Scope("north").As("owner")
+		if err := edit.Apply(ctx, 0, rbac.Create("reader", "read"), rbac.Assign("alice", "reader")); err != nil {
+			t.Fatal(err)
+		}
+		check(roles, 1, true)
+		// Fail at the audit insert so the database has to roll back the edit.
+		if _, err := pool.ExecContext(ctx, "CREATE TRIGGER reject_edit BEFORE INSERT ON authz_audit_log BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END"); err != nil {
+			t.Fatal(err)
+		}
+		if err := edit.Apply(ctx, 1, rbac.Assign("bob", "reader")); err == nil || !strings.Contains(err.Error(), "audit unavailable") {
+			t.Fatalf("expected the database to reject the assignment, got %v", err)
+		}
+		check(roles, 1, true)
+		if _, err := pool.ExecContext(ctx, "DROP TRIGGER reject_edit"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	// The first restart must recover only the successful assignment.
+	withFreshStore(func(roles *rbac.Store, _ *sql.DB) {
+		check(roles, 1, true)
+		if err := roles.Scope("north").As("admin").Apply(t.Context(), 1, rbac.Revoke("reader", "read")); err != nil {
+			t.Fatal(err)
+		}
+		check(roles, 2, false)
+	})
+	withFreshStore(func(roles *rbac.Store, _ *sql.DB) {
+		check(roles, 2, false)
+		for i, actor := range []string{"owner", "admin"} {
+			revision := uint64(i + 1)
+			view, err := roles.At(t.Context(), "north", revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view.Actor() != actor || view.Grants("alice").Can("read") != (revision == 1) || view.Grants("bob").Can("read") {
+				t.Fatalf("unexpected history for revision %d by %s", revision, view.Actor())
+			}
+		}
+	})
+}

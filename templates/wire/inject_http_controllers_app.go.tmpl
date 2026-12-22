@@ -6,6 +6,9 @@ package wire
 
 import (
 	"github.com/goforj/wire"
+{{- if .Components.Authorization }}
+ "{{.GoModuleName}}/{{.AppImportPath}}"
+{{- end }}
 	{{if eq .Render.Example "gopher_eats"}}"{{.GoModuleName}}/internal/eats"{{end}}
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 	"{{.GoModuleName}}/internal/appsettings"
@@ -24,6 +27,9 @@ import (
 
 // appHttpControllerSet provides all HTTP route controllers.
 var appHttpControllerSet = wire.NewSet(
+{{- if .Components.Authorization }}
+ {{.AppPackageName}}.AuthorizeRoutes,
+{{- end }}
 	{{if eq .Render.Example "gopher_eats"}}eats.NewController,{{end}}
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 	appsettings.NewController,

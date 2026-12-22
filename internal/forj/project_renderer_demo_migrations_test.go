@@ -81,3 +81,48 @@ func TestSeedTypedMigrationsPreservesAppSources(t *testing.T) {
 		t.Fatalf("missing stock migration: %v", err)
 	}
 }
+
+// TestSeedRoleMigration keeps one migration even when an owner moves it to a custom connection.
+func TestSeedRoleMigration(t *testing.T) {
+	t.Chdir(t.TempDir())
+	renderer := unitProjectRenderer(t)
+	renderer.config = &project.Config{
+		GoModuleName: "example.com/editors",
+		Render:       project.RenderConfig{Components: project.Components{CLI: true}},
+	}
+	if err := renderer.seedRoleMigration(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("migrations"); !os.IsNotExist(err) {
+		t.Fatalf("unexpected migration directory: %v", err)
+	}
+	roles := project.Components{CLI: true, RBAC: true, DatabaseSQLite: true}
+	renderer.config.Apps = map[string]project.AppConfig{"writer": {Components: roles}, "reader": {Components: roles}}
+	initializeDefaultResourceStateForTest(t, renderer)
+	if err := renderer.seedRoleMigration(); err != nil {
+		t.Fatal(err)
+	}
+	const name = "2026_12_20_000001_authorization.go"
+	original := filepath.Join("migrations", "reader", "default", name)
+	owner := filepath.Join("migrations", "reader", "accounts")
+	if err := os.MkdirAll(owner, 0755); err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(owner, name)
+	if err := os.Rename(original, moved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(moved, []byte("customized"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	renderer.config.Render.Components = roles
+	if err := renderer.seedRoleMigration(); err != nil {
+		t.Fatal(err)
+	}
+	if files, err := filepath.Glob(filepath.Join("migrations", "*", "*", name)); err != nil || len(files) != 1 || files[0] != moved {
+		t.Fatalf("migration owners: %v, %v", files, err)
+	}
+	if data, err := os.ReadFile(moved); err != nil || string(data) != "customized" {
+		t.Fatalf("migration edited: %q, %v", data, err)
+	}
+}

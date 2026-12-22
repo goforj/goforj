@@ -10,6 +10,8 @@ require (
 	github.com/go-co-op/gocron/v2 v2.23.2
 	github.com/go-sql-driver/mysql v1.11.0
 	github.com/goforj/auth/authapp v0.0.0-20261222061714-a6ff9ac27482
+	github.com/goforj/authz v0.2.1-0.20261222061207-a7ac70be05fc
+	github.com/goforj/authz/rbac/ormrbac v0.0.0-20261222061222-62d023024b08
 	github.com/goforj/null/v6 v6.0.2
 	github.com/goforj/wire v1.4.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
@@ -29,7 +31,7 @@ require (
 	go.opentelemetry.io/otel/sdk/log v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
 	go.opentelemetry.io/proto/otlp v1.11.0
-	goforj.dev v0.57.0
+	goforj.dev v0.57.1-0.20261222034005-90cd1d7a8293
 	goforj.dev/cache v0.10.2
 	goforj.dev/cache/cachecore v0.10.2
 	goforj.dev/cache/driver/rediscache v0.10.2

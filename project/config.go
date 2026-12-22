@@ -246,6 +246,8 @@ type Components struct {
 	Notification     bool `yaml:"notification" json:"notification,omitempty"`
 	Mail             bool `yaml:"mail" json:"mail"`
 	Auth             bool `yaml:"auth" json:"auth"`
+	Authorization    bool `yaml:"authorization,omitempty" json:"authorization,omitempty"`
+	RBAC             bool `yaml:"rbac,omitempty" json:"rbac,omitempty"`
 	OAuth            bool `yaml:"oauth" json:"oauth"`
 	WebAPI           bool `yaml:"web_api" json:"web_api"`
 	WebUI            bool `yaml:"web_ui" json:"web_ui"`
@@ -275,6 +277,10 @@ func (c Components) Enabled(key ComponentKey) bool {
 		return c.Notification
 	case ComponentMail:
 		return c.Mail
+	case ComponentRBAC:
+		return c.RBAC
+	case ComponentAuthorization:
+		return c.Authorization
 	case ComponentAuth:
 		return c.Auth
 	case ComponentOAuth:
@@ -327,6 +333,10 @@ func (c *Components) SetEnabled(key ComponentKey, enabled bool) {
 		c.Notification = enabled
 	case ComponentMail:
 		c.Mail = enabled
+	case ComponentRBAC:
+		c.RBAC = enabled
+	case ComponentAuthorization:
+		c.Authorization = enabled
 	case ComponentAuth:
 		c.Auth = enabled
 	case ComponentOAuth:
@@ -412,6 +422,9 @@ func (c Components) HasRuntime() bool {
 // ValidateRenderContract reports invalid component combinations that cannot be rendered coherently.
 func (c Components) ValidateRenderContract() error {
 	c = c.WithResolvedDependencies()
+	if c.RBAC && !c.HasDatabase() {
+		return fmt.Errorf("rbac component requires a database. Add database_sqlite, database_mysql or database_postgres")
+	}
 	if c.Auth && !c.HasDatabase() {
 		return fmt.Errorf("auth component requires a database")
 	}
