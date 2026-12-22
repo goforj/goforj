@@ -7,7 +7,9 @@ import (
 	"strconv"
 	{{- end }}
 
+	{{- if $auth }}
 	"github.com/goforj/authz"
+	{{- end }}
 	{{- if $roles }}
 	"github.com/goforj/authz/rbac"
 	{{- end }}
@@ -26,9 +28,6 @@ type DeclaredRoutes []web.RouteGroup
 func RequireDeclaration(web.Handler) web.Handler {
 	panic("missing route declarations")
 }
-
-// RouteAccess names one requirement for Apps that build a policy map dynamically.
-type RouteAccess = grants.Rule
 
 // AuthorizeRoutes applies the same declarations to the production and test servers.
 // Use the full mounted path so different groups can protect the same controller differently.
@@ -67,18 +66,4 @@ func AuthorizeRoutes(groups DeclaredRoutes{{if $roles}}, roles *rbac.Store{{end}
 	}
 	return rules.Protect(groups, RequireDeclaration, nil)
 	{{- end }}
-}
-
-// ProtectRoutes uses one identity resolver for both sign-in and permission checks.
-// It panics on invalid declarations. Use rules.Protect to return errors to Wire.
-func ProtectRoutes(groups DeclaredRoutes, rules map[string]RouteAccess, resolve func(web.Context) (authz.Grants, error)) []web.RouteGroup {
-	var resolver grants.Resolver
-	if resolve != nil {
-		resolver = func(r web.Context, _ authz.Permission) (authz.Grants, error) { return resolve(r) }
-	}
-	protected, err := grants.Rules(rules).Protect(groups, RequireDeclaration, resolver)
-	if err != nil {
-		panic(err)
-	}
-	return protected
 }

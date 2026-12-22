@@ -33,6 +33,10 @@ The renderer preserves App-owned providers. In an existing Web API App, change `
 
 New Projects use `internal/http/grants` to declare route requirements. For example, use `grants.Require("hello:read")` for `GET /api/v1/hello`. The generated resolver in an App with Auth and RBAC uses the verified account ID and the `"app"` scope. Choose the scope from verified membership when serving multiple workspaces. If you have an earlier resolver that returns empty grants, inject `roles *rbac.Store` into `AuthorizeRoutes` and return `roles.Grants(r.Context(), workspaceID, accountID)` after verifying both IDs. Keep any existing custom checks.
 
+If you imported `github.com/goforj/authz/authzadmin`, change the import to `github.com/goforj/authz/rbac` and replace `authzadmin.` with `rbac.`. The package rename requires no schema change. Keep the current table prefix.
+
+Rendering preserves existing `authorization_http.go` files. To adopt the current route API, replace `map[string]RouteAccess` with `grants.Rules`. Use `grants.Public()`, `grants.Authenticated()` or `grants.Require(permission)` for each value. Return `rules.Protect(groups, RequireDeclaration, resolve)` from `AuthorizeRoutes` with the result type `([]web.RouteGroup, error)`. The resolver now takes `authz.Permission` after `web.Context`. An empty permission means the route requires sign-in only. Remove the old `ProtectRoutes` helper and `RouteAccess` alias after updating their callers.
+
 If you tried an earlier development version, review `NewRoles` in `app/rbac.go`. Existing providers can keep `WithCache` for shared effective grants. To cache active memberships instead, wrap the original ORM store with `rbac.NewCached` and supply a GoForj cache store. Keep revision checks enabled when separate processes can edit roles. Confirm a signed-in user loses access after revocation and a queued job checks again before writing.
 
 ## v0.57.0

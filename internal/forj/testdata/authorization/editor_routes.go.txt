@@ -1,5 +1,5 @@
 // AuthorizeRoutes shares the workspace member with the editor and its guarded actions.
-func AuthorizeRoutes(groups DeclaredRoutes, roles *rbac.Store) []web.RouteGroup {
+func AuthorizeRoutes(groups DeclaredRoutes, roles *rbac.Store) ([]web.RouteGroup, error) {
 	rules := grants.Rules{
 		"GET /api/v1/hello":     grants.Require("hello:read"),
 		"GET /api/v1/baseline":  grants.Public(),
@@ -7,7 +7,7 @@ func AuthorizeRoutes(groups DeclaredRoutes, roles *rbac.Store) []web.RouteGroup 
 		"POST /api/v1/publish":  grants.Require("publish"),
 		"POST /api/v1/readers":  grants.Require("roles:manage"),
 	}
-	return ProtectRoutes(groups, rules, func(r web.Context) (authz.Grants, error) {
+	return rules.Protect(groups, RequireDeclaration, func(r web.Context, _ authz.Permission) (authz.Grants, error) {
 		user := auth.CurrentUser(r)
 		if user == nil {
 			return authz.Grants{}, authz.ErrUnauthenticated

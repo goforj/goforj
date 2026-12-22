@@ -69,12 +69,11 @@ func TestAuthorizationProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	imports, provider, ok := strings.Cut(string(data), "// AuthorizeRoutes ")
-	_, helpers, end := strings.Cut(provider, "// ProtectRoutes ")
-	if !ok || !end {
+	imports, _, ok := strings.Cut(string(data), "// AuthorizeRoutes ")
+	if !ok {
 		t.Fatal("cannot locate the generated AuthorizeRoutes provider")
 	}
-	if err := os.WriteFile(path, []byte(imports+string(editor)+"\n// ProtectRoutes "+helpers), 0644); err != nil {
+	if err := os.WriteFile(path, []byte(imports+string(editor)), 0644); err != nil {
 		t.Fatal(err)
 	}
 	controller := filepath.Join(dir, "internal", "hello", "editor.go")
