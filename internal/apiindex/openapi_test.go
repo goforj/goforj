@@ -940,7 +940,7 @@ render:
     database_sqlite: true
 `)
 	composition := filepath.Join(root, "app", "routes.go")
-	writeOpenAPIFile(t, composition, `package app
+	const source = `package app
 import (
  "github.com/goforj/auth/authapp"
  "goforj.dev/web"
@@ -948,17 +948,39 @@ import (
 func ProvideRoutes(authController *authapp.Controller, authService *authapp.Service) []web.RouteGroup {
  var routes web.RouteMap
  api:=routes.Group("/api/v1")
- api.Mount(authController.LocalRoutes())
+ MOUNTS
  protected:=api.With(authService.RequireAuth)
  protected.Mount(hello.Routes())
  return routes.Groups()
 }
-`)
-	options, err := openAPIOptions(paths{root: root, appName: "app", routeComposition: composition}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(options.MiddlewareSecurityRules) != 3 || len(options.Operations) != 1 || len(options.SecuritySchemes) != 2 {
-		t.Fatalf("library policy missing: %d rules, %d operations", len(options.MiddlewareSecurityRules), len(options.Operations))
+`
+	const local = "api.Mount(authController.LocalRoutes())"
+	const oauth = "api.Mount(authController.OAuthRoutes())"
+	for _, tc := range []struct {
+		name, mounts string
+		methods      []string
+		refresh      int
+	}{
+		{"local", local, []string{"LocalRoutes"}, 1},
+		{"oauth", oauth, []string{"OAuthRoutes"}, 0},
+		{"both", local + "\n" + oauth, []string{"LocalRoutes", "OAuthRoutes"}, 1},
+		{"neither", "", nil, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			writeOpenAPIFile(t, composition, strings.Replace(source, "MOUNTS", tc.mounts, 1))
+			options, err := openAPIOptions(paths{root: root, appName: "app", routeComposition: composition}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rules := options.MiddlewareSecurityRules
+			if len(rules) != 1+len(tc.methods) || len(options.Operations) != tc.refresh || len(options.SecuritySchemes) != 2 {
+				t.Fatalf("library policy: %d rules, %d operations", len(rules), len(options.Operations))
+			}
+			for i, method := range tc.methods {
+				if rules[i+1].Function != method {
+					t.Fatalf("expected %s policy, got %s", method, rules[i+1].Function)
+				}
+			}
+		})
 	}
 }

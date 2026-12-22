@@ -56,8 +56,8 @@ func ProvideAppRoutes(authController *auth.Controller) []web.RouteGroup {
 		t.Fatal(err)
 	}
 	group, controller, err := generatedRoutePolicies(path, "example.com/app/internal/auth")
-	if err != nil || !group || !controller {
-		t.Fatalf("group and controller policy: %t, %t, %v", group, controller, err)
+	if err != nil || !group || len(controller) != 1 || controller[0] != "Routes" {
+		t.Fatalf("group and controller policy: %t, %v, %v", group, controller, err)
 	}
 }
 
@@ -74,8 +74,8 @@ func TestGeneratedRoutePoliciesUnavailableSource(t *testing.T) {
 		{dir, "auth", true},
 	} {
 		group, controller, err := generatedRoutePolicies(tc.path, tc.auth)
-		if group || controller || (err != nil) != tc.wantError {
-			t.Fatalf("%q, %q: group=%t, controller=%t, err=%v", tc.path, tc.auth, group, controller, err)
+		if group || len(controller) != 0 || (err != nil) != tc.wantError {
+			t.Fatalf("%q, %q: group=%t, controller=%v, err=%v", tc.path, tc.auth, group, controller, err)
 		}
 	}
 }
