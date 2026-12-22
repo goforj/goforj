@@ -948,7 +948,7 @@ import (
 func ProvideRoutes(authController *authapp.Controller, authService *authapp.Service) []web.RouteGroup {
  var routes web.RouteMap
  api:=routes.Group("/api/v1")
- api.Mount(authController.Routes())
+ api.Mount(authController.LocalRoutes())
  protected:=api.With(authService.RequireAuth)
  protected.Mount(hello.Routes())
  return routes.Groups()
@@ -958,7 +958,7 @@ func ProvideRoutes(authController *authapp.Controller, authService *authapp.Serv
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(options.MiddlewareSecurityRules) != 1 || len(options.Operations) != 0 || len(options.SecuritySchemes) != 2 {
+	if len(options.MiddlewareSecurityRules) != 3 || len(options.Operations) != 1 || len(options.SecuritySchemes) != 2 {
 		t.Fatalf("library policy missing: %d rules, %d operations", len(options.MiddlewareSecurityRules), len(options.Operations))
 	}
 }

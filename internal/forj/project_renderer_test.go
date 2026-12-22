@@ -1090,7 +1090,7 @@ func TestRenderAppTemplAuthUsesStarterUIInsteadOfAuthAPIController(t *testing.T)
 	)
 	assertProjectRendererFileNotContains(t, routesPath,
 		"authController *authapp.Controller",
-		"authController.Routes()",
+		"authController.LocalRoutes()",
 	)
 
 	injectPath := filepath.Join("app", "wire", "inject_http_controllers_app.go")

@@ -9,7 +9,7 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-co-op/gocron/v2 v2.23.2
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/goforj/auth/authapp v0.0.0-20261220071942-d00f5845890e
+	github.com/goforj/auth/authapp v0.0.0-20261222061714-a6ff9ac27482
 	github.com/goforj/null/v6 v6.0.2
 	github.com/goforj/wire v1.4.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
@@ -57,7 +57,7 @@ require (
 	goforj.dev/storage/storagetest v0.21.1
 	goforj.dev/str/v3 v3.1.0
 	goforj.dev/validation v0.5.0
-	goforj.dev/web v0.13.0
+	goforj.dev/web v0.13.1-0.20261222062052-d30e38a33de6
 	golang.org/x/crypto v0.61.0
 	golang.org/x/net v0.65.0
 	golang.org/x/oauth2 v0.38.0
@@ -123,9 +123,9 @@ require (
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-openapi/jsonpointer v1.0.0 // indirect
-	github.com/goforj/auth v0.0.0-20261220070224-f9a6d6803e32 // indirect
-	github.com/goforj/auth/ormauth v0.0.0-20261220070224-f9a6d6803e32 // indirect
-	github.com/goforj/auth/session/ormsession v0.0.0-20261220070224-f9a6d6803e32 // indirect
+	github.com/goforj/auth v0.0.0-20261222061203-76c51b550570 // indirect
+	github.com/goforj/auth/ormauth v0.0.0-20261222061203-76c51b550570 // indirect
+	github.com/goforj/auth/session/ormsession v0.0.0-20261222061203-76c51b550570 // indirect
 	github.com/gofrs/flock v0.12.1 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/google/go-querystring v1.2.0 // indirect

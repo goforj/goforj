@@ -85,7 +85,7 @@ import (
 var authSet = wire.NewSet(authServices,
 	authapp.NewService,
 	{{- if .Components.OAuth }}
-	authapp.NewOAuthProviders,
+	authProviders,
 	{{- else }}
 	wire.Struct(new(authapp.OAuthProviders)),
 	{{- end }}

@@ -5,6 +5,7 @@ package forj
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"goforj.dev/httpclient"
+	"goforj.dev/internal/apiindex"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/internal/testkit/services"
 	"goforj.dev/project"
@@ -96,6 +98,9 @@ func TestGeneratedAuthRenderedIntegration(t *testing.T) {
 			t.Parallel()
 
 			projectDir := renderAuthIntegrationApp(t, tc)
+			if tc.driver == "sqlite" {
+				assertRenderedAuthContract(t, projectDir, tc.components.OAuth)
+			}
 			assertRenderedAuthSchedulerCleanup(t, projectDir)
 			assertRenderedOAuthComponent(t, projectDir, tc.driver, tc.components.OAuth)
 			assertRenderedMailComponent(t, projectDir, tc.components.Mail || tc.components.Auth)
@@ -108,6 +113,43 @@ func TestGeneratedAuthRenderedIntegration(t *testing.T) {
 			defer stopProcAsync(t, "auth-api", handle, time.Second)
 			runRenderedAuthAppAssertions(t, baseURL)
 		})
+	}
+}
+
+// assertRenderedAuthContract checks the actual mounted dependency in both SQLite variants.
+func assertRenderedAuthContract(t *testing.T, root string, oauth bool) {
+	t.Helper()
+	runner := apiindex.NewRunner(project.DefaultApp)
+	if _, err := runner.RunDefault(apiindex.Options{Root: root, Strict: true}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "build", "openapi.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Security []map[string][]string
+		}
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "/api/v1/auth/"
+	login, ok := doc.Paths[prefix+"login"]["post"]
+	if !ok || len(login.Security) != 0 {
+		t.Fatal("expected public login")
+	}
+	if len(doc.Paths[prefix+"me"]["get"].Security) != 2 {
+		t.Fatal("missing account cookie policy")
+	}
+	refresh := doc.Paths[prefix+"refresh"]["post"].Security
+	if len(refresh) != 1 || refresh[0]["authRefresh"] == nil {
+		t.Fatal("missing refresh cookie policy")
+	}
+	callback := doc.Paths[prefix+"oauth/{provider}/callback"]
+	if oauth && len(callback) != 2 || !oauth && len(callback) != 0 {
+		t.Fatalf("OAuth enabled=%t, callback methods=%d", oauth, len(callback))
 	}
 }
 
@@ -172,7 +214,14 @@ func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabl
 	if err != nil {
 		t.Fatalf("read %s: %v", injectPath, err)
 	}
-	hasOAuthProviders := strings.Contains(string(injectSrc), "authapp.NewOAuthProviders")
+	options, err := os.ReadFile(filepath.Join(projectDir, "app", "wire", "auth_options.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(options), "func authProviders()") || !strings.Contains(string(options), "return authapp.NewOAuthProviders()") {
+		t.Fatal("expected App-owned provider selection")
+	}
+	hasOAuthProviders := strings.Contains(string(injectSrc), "authProviders,")
 	if enabled && !hasOAuthProviders {
 		t.Fatalf("expected oauth authSet wiring in %s", injectPath)
 	}

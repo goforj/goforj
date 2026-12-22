@@ -17,7 +17,21 @@ The generated setup gives you:
 - optional OAuth provider sign-in and account linking
 {{- end }}
 
-## Component Model
+{{if and .Components.OAuth (not .LegacyAuth)}}## Choose providers
+
+Edit `authProviders` in the App’s `wire/auth_options.go`. The default registry includes all built-in providers. For example, to offer only Google and GitHub, replace the function with this version.
+
+```go
+func authProviders() *authapp.OAuthProviders {
+    return (&authapp.OAuthProviders{}).
+        With(authapp.NewGoogleProvider()).
+        With(authapp.NewGitHubProvider())
+}
+```
+
+`forj render` preserves this file. Configure credentials for each provider you select.
+
+{{end}}## Component Model
 
 Generated auth is a top-level framework component.
 

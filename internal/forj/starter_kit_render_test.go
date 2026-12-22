@@ -959,10 +959,10 @@ func TestNamedStarterKitAuthIsolation(t *testing.T) {
 	assertFileOmits(t, "internal/starterui/controller.go", `http.MethodGet, "/settings/profile"`)
 	assertFileOmits(t, "internal/starterui/layout.templ", "@appUserMenu(data.User)")
 	assertStarterKitFileContains(t, "cmd/admin/frontend/src/style.css", "../../../../app/admin/starterui/")
-	assertStarterKitFileContains(t, "app/routes.go", "authController.Routes()")
+	assertStarterKitFileContains(t, "app/routes.go", "authController.LocalRoutes()")
 	assertStarterKitFileContains(t, "app/admin/starterui/controller.go", `"/login"`)
 	assertStarterKitFileContains(t, "app/admin/routes.go", "example.com/sample/app/admin/starterui")
-	assertFileOmits(t, "app/admin/routes.go", "authController.Routes()")
+	assertFileOmits(t, "app/admin/routes.go", "authController.LocalRoutes()")
 }
 
 // TestStarterAuthRouteChanges checks both directions and keeps custom provider sets paired with their routes.
@@ -982,7 +982,7 @@ func TestStarterAuthRouteChanges(t *testing.T) {
 	const providers = "app/wire/inject_http_controllers_app.go"
 	render(true)
 	render(false)
-	assertStarterKitFileContains(t, routes, "api.Mount(authController.Routes())")
+	assertStarterKitFileContains(t, routes, "api.Mount(authController.LocalRoutes())")
 	assertStarterKitFileContains(t, providers, "authapp.NewController")
 	render(true)
 	assertFileOmits(t, routes, "authController")

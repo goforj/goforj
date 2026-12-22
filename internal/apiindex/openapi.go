@@ -18,6 +18,8 @@ import (
 )
 
 const (
+	// libraryAuthPath identifies the external controller used by new Projects.
+	libraryAuthPath = "github.com/goforj/auth/authapp"
 	// authAccessSecurityScheme names the generated short-lived access-cookie policy.
 	authAccessSecurityScheme = "authAccess"
 	// authRefreshSecurityScheme names the generated refresh-cookie policy.
@@ -61,29 +63,8 @@ func openAPIOptions(paths paths, buildTags []string) (webindex.OpenAPIOptions, e
 		return webindex.OpenAPIOptions{}, fmt.Errorf("inspect generated auth package for %q: %w", authControllerPath, err)
 	}
 	if !parsed {
-		// Library controllers live outside the Project. Scope the middleware rule
-		// to the exact imported service in the App's composition.
-		const library = "github.com/goforj/auth/authapp"
-		group, _, err := generatedRoutePolicies(paths.routeComposition, library)
-		if err != nil {
-			return webindex.OpenAPIOptions{}, err
-		}
-		if group {
-			source, err := projectSourcePath(paths.root, paths.routeComposition)
-			if err != nil {
-				return webindex.OpenAPIOptions{}, err
-			}
-			options.MiddlewareSecurityRules = []webindex.OpenAPIMiddlewareSecurityRule{{
-				Expression:   "authService.RequireAuth",
-				SourceFile:   source,
-				Function:     "ProvideRoutes",
-				Requirements: requireAuth,
-			}}
-			options.SecuritySchemes = generatedAuthSecuritySchemes()
-		}
-		return options, nil
-	}
-	if !generatedAuthControllerTypesExact(authFiles) {
+		generatedAuthImportPath = libraryAuthPath
+	} else if !generatedAuthControllerTypesExact(authFiles) {
 		return options, nil
 	}
 	groupAuthSelected, authRoutesSelected, err := generatedRoutePolicies(paths.routeComposition, generatedAuthImportPath)
@@ -104,18 +85,25 @@ func openAPIOptions(paths paths, buildTags []string) (webindex.OpenAPIOptions, e
 	}
 
 	if authRoutesSelected {
-		controllerSource, sourceErr := projectSourcePath(paths.root, authControllerPath)
-		if sourceErr != nil {
-			return webindex.OpenAPIOptions{}, sourceErr
+		controllerSource := libraryAuthPath + "/controller.go"
+		methods := []string{"LocalRoutes", "OAuthRoutes"}
+		if parsed {
+			controllerSource, err = projectSourcePath(paths.root, authControllerPath)
+			if err != nil {
+				return webindex.OpenAPIOptions{}, err
+			}
+			methods = []string{"Routes"}
 		}
-		options.MiddlewareSecurityRules = append(options.MiddlewareSecurityRules, webindex.OpenAPIMiddlewareSecurityRule{
-			Expression:   "c.auth.RequireAuth",
-			SourceFile:   controllerSource,
-			Function:     "Routes",
-			Receiver:     "Controller",
-			Requirements: cloneSecurityRequirements(requireAuth),
-		})
-		if generatedAuthRefreshContractExact(authFiles) {
+		for _, method := range methods {
+			options.MiddlewareSecurityRules = append(options.MiddlewareSecurityRules, webindex.OpenAPIMiddlewareSecurityRule{
+				Expression:   "c.auth.RequireAuth",
+				SourceFile:   controllerSource,
+				Function:     method,
+				Receiver:     "Controller",
+				Requirements: cloneSecurityRequirements(requireAuth),
+			})
+		}
+		if !parsed || generatedAuthRefreshContractExact(authFiles) {
 			options.Operations = append(options.Operations, webindex.OpenAPIOperationOverride{
 				Match: webindex.OpenAPIOperationSelector{
 					ImportPath: generatedAuthImportPath,
@@ -826,6 +814,9 @@ func generatedRoutePolicies(path, authImportPath string) (groupAuth, controllerA
 	controller := sourceReturnContract{
 		functionName: "ProvideRoutes", expression: "authController.Routes",
 		parameter: importedPointerParameterContract{name: "authController", importPath: authImportPath, typeName: "Controller"},
+	}
+	if authImportPath == libraryAuthPath {
+		controller.expression = "authController.LocalRoutes"
 	}
 	groupAuth = sourceReturnsTypedPolicy(file, imports, service)
 	controllerAuth = sourceReturnsTypedPolicy(file, imports, controller)

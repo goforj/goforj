@@ -62,7 +62,14 @@ func ProvideRoutes(
 	api := routes.Group("/api/v1")
 	{{- if and .Components.Auth .Components.HasDatabase}}
 	{{- if or (ne .StarterKit "templ_htmx") (not .FrontendAuth)}}
+	{{- if .LegacyAuth}}
 	api.Mount(authController.Routes())
+	{{- else}}
+	api.Mount(authController.LocalRoutes())
+	{{- if .Components.OAuth}}
+	api.Mount(authController.OAuthRoutes())
+	{{- end}}
+	{{- end}}
 	{{- end}}
 	{{- if .Components.DemoApp}}
 	api.Mount(monitoringController.PublicRoutes())

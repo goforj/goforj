@@ -6,3 +6,9 @@ import "github.com/goforj/auth/authapp"
 // configureAuth lets this App customize registration, profiles and callback URLs.
 func configureAuth(options *authapp.Options) {
 }
+
+// authProviders selects providers when the OAuth component is enabled.
+// Start with &authapp.OAuthProviders{} and call With to select a subset.
+func authProviders() *authapp.OAuthProviders {
+	return authapp.NewOAuthProviders()
+}
