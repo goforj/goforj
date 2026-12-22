@@ -92,6 +92,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/scheduler/v2":                                       "v2.6.0",
 	"github.com/go-sql-driver/mysql":                                "v1.11.0",
 	"github.com/jackc/pgx/v5":                                       "v5.13.0",
+	"github.com/goforj/auth/authapp":                                "v0.0.0-20261222061714-a6ff9ac27482",
 	"goforj.dev/orm":                                                "v0.4.1",
 	"goforj.dev/sqlite":                                             "v1.0.0",
 	"goforj.dev/storage":                                            "v0.21.0",
@@ -108,7 +109,7 @@ var pinnedModuleVersions = map[string]string{
 	"goforj.dev/storage/storagetest":                                "v0.21.1",
 	"goforj.dev/str/v3":                                             "v3.1.0",
 	"goforj.dev/validation":                                         "v0.5.0",
-	"goforj.dev/web":                                                "v0.13.0",
+	"goforj.dev/web":                                                "v0.13.1-0.20261222062052-d30e38a33de6",
 	"github.com/goforj/wire":                                        "v1.4.0",
 	"github.com/gorilla/websocket":                                  "v1.5.4-0.20240701034025-d67f41855da4",
 	"github.com/klauspost/compress":                                 "v1.20.5",
@@ -130,7 +131,7 @@ func UsesMinimumVersion(module string) bool {
 		return true
 	case "goforj.dev/mail", "goforj.dev/notification", "goforj.dev/queue", "goforj.dev/storage/storagetest":
 		return true
-	case "goforj.dev", "goforj.dev/orm", "google.golang.org/grpc", "github.com/andybalholm/brotli", "github.com/gorilla/websocket":
+	case "github.com/goforj/auth/authapp", "goforj.dev", "goforj.dev/orm", "google.golang.org/grpc", "github.com/andybalholm/brotli", "github.com/gorilla/websocket":
 		return true
 	case "go.opentelemetry.io/otel", "go.opentelemetry.io/otel/trace",
 		"go.opentelemetry.io/otel/log", "go.opentelemetry.io/otel/sdk/log",
@@ -328,6 +329,9 @@ func SyncCoreLibraries(components project.Components) []string {
 	}
 	if components.Mail {
 		modules = append(modules, mailRendererSyncModules...)
+	}
+	if components.Auth && components.HasDatabase() {
+		modules = append(modules, "github.com/goforj/auth/authapp")
 	}
 	if components.HasDatabase() || components.DemoApp {
 		modules = append(modules, databaseRendererSyncModules...)

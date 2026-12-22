@@ -99,8 +99,12 @@ func needsLocalCheck(path, version string) bool {
 	return version == "" || semver.Compare(version, exampleVersion(path)) < 0
 }
 
-// exampleVersion uses framework pins where available and records the versions tested for standalone libraries.
+// exampleVersion records verified example versions and otherwise follows framework pins.
 func exampleVersion(path string) string {
+	// Web's indexing changes do not affect the JSON and BindValid examples.
+	if path == "goforj.dev/web" {
+		return "v0.13.0"
+	}
 	if version, ok := coredeps.VersionFor(path); ok {
 		return version
 	}

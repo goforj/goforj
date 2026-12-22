@@ -115,7 +115,7 @@ func FrameworkGuides() []FrameworkGuide {
 				Path:     "security/sessions-cookies",
 				Heading:  "Read the Signed-In User",
 				Keywords: "session|sessions|signed in user|current user",
-				Action:   "In an auth-enabled App, mount `authService.RequireAuth` before reading `auth.CurrentUser(ctx)`. Authorize the operation separately.",
+				Action:   "In an auth-enabled App, mount `authService.RequireAuth` before reading `authapp.CurrentUser(ctx)` (legacy Projects use `auth.CurrentUser(ctx)`). Customize library options and select OAuth providers with `authProviders` in the App’s `wire/auth_options.go`. Authorize the operation separately.",
 				Check:    "Check signed-out access returns 401 and a signed-in user cannot access another user's data.",
 			},
 			{

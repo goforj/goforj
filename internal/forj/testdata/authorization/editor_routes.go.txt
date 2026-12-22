@@ -8,7 +8,7 @@ func AuthorizeRoutes(groups DeclaredRoutes, roles *rbac.Store) ([]web.RouteGroup
 		"POST /api/v1/readers":  grants.Require("roles:manage"),
 	}
 	return rules.Protect(groups, RequireDeclaration, func(r web.Context, _ authz.Permission) (authz.Grants, error) {
-		user := auth.CurrentUser(r)
+		user := authapp.CurrentUser(r)
 		if user == nil {
 			return authz.Grants{}, authz.ErrUnauthenticated
 		}

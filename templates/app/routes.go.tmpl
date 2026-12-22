@@ -1,3 +1,4 @@
+{{ $auth := "authapp" -}}{{ if .LegacyAuth }}{{ $auth = "auth" }}{{ end -}}
 package {{.AppPackageName}}
 
 import (
@@ -7,7 +8,7 @@ import (
 	"{{.GoModuleName}}/internal/eats"
 	{{- end}}
 	{{- if and .Components.Auth .Components.HasDatabase}}
-	"{{.GoModuleName}}/internal/auth"
+	{{if .LegacyAuth}}"{{.GoModuleName}}/internal/auth"{{else}}"github.com/goforj/auth/authapp"{{end}}
 	{{- end}}
 	{{- if and .Components.DemoApp .Components.HasDatabase}}
 	"{{.GoModuleName}}/internal/appsettings"
@@ -28,7 +29,7 @@ func ProvideRoutes(
 	{{- end}}
 	{{- end}}
 	{{- if and .Components.Auth .Components.HasDatabase (or (ne .StarterKit "templ_htmx") (not .FrontendAuth))}}
-	authController *auth.Controller,
+	authController *{{$auth}}.Controller,
 	{{- end}}
 	helloController *hello.Controller,
 	{{- if and .Components.DemoApp .Components.HasDatabase}}
@@ -39,7 +40,7 @@ func ProvideRoutes(
 	starterUIController *starterui.Controller,
 	{{- end}}
 	{{- if and .Components.Auth .Components.HasDatabase}}
-	authService *auth.Service,
+	authService *{{$auth}}.Service,
 	{{- end}}
 ) {{if .Components.Authorization}}DeclaredRoutes{{else}}[]web.RouteGroup{{end}} {
 	var routes web.RouteMap
@@ -67,7 +68,14 @@ func ProvideRoutes(
 	api := routes.Group("/api/v1")
 	{{- if and .Components.Auth .Components.HasDatabase}}
 	{{- if or (ne .StarterKit "templ_htmx") (not .FrontendAuth)}}
+	{{- if .LegacyAuth}}
 	api.Mount(authController.Routes())
+	{{- else}}
+	api.Mount(authController.LocalRoutes())
+	{{- if .Components.OAuth}}
+	api.Mount(authController.OAuthRoutes())
+	{{- end}}
+	{{- end}}
 	{{- end}}
 	{{- if .Components.DemoApp}}
 	api.Mount(monitoringController.PublicRoutes())

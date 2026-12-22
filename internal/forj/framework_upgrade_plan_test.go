@@ -327,6 +327,7 @@ func TestFrameworkUpgradeSnapshotMatchesRenderer(t *testing.T) {
 func TestFrameworkUpgradeCommandPreservesApp(t *testing.T) {
 	root := frameworkUpgradeFixture(t, true)
 	t.Chdir(root)
+	writeProjectRendererTestFile(t, filepath.Join(root, "app/wire/inject_auth.go"), "package wire\n// locally configured providers\n")
 	before := openAPIUpgradeSnapshot(t, root)
 	command := RenderCmd{Plan: true, JSON: true}
 	var output bytes.Buffer
@@ -632,7 +633,7 @@ func TestFrameworkUpgradeMaximalInventoryNeedsNoTools(t *testing.T) {
 			t.Fatal("private generated values escaped inventory")
 		}
 	}
-	for _, name := range []string{"internal/auth/service.go", "internal/resources/eventbus/manager_gen.go", "internal/resources/storages/manager_gen.go", "internal/resources/queues/manager_gen.go", "internal/resources/mail/manager_gen.go", "internal/schedules/scheduler.go", "internal/logger/app.go", "docker-compose.yml", "containers/observability/grafana/dashboards/logs-overview.json"} {
+	for _, name := range []string{"app/wire/inject_auth.go", "internal/resources/eventbus/manager_gen.go", "internal/resources/storages/manager_gen.go", "internal/resources/queues/manager_gen.go", "internal/resources/mail/manager_gen.go", "internal/schedules/scheduler.go", "internal/logger/app.go", "docker-compose.yml", "containers/observability/grafana/dashboards/logs-overview.json"} {
 		if !seen[name] {
 			t.Fatalf("maximal framework artifact missing: %s", name)
 		}

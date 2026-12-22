@@ -566,7 +566,7 @@ func TestAppProviderRefresh(t *testing.T) {
 				packages[tc.file] = tc.source
 			}
 			for dir, source := range packages {
-				writeProjectRendererTestFile(t, filepath.Join(root, "internal", dir, "providers.go"), "package "+filepath.Base(dir)+"\n"+source)
+				writeProjectRendererTestFile(t, filepath.Join(root, "internal", dir, "service.go"), "package "+filepath.Base(dir)+"\n"+source)
 			}
 			got, err := r.requiresAppProviderRefresh(project.DefaultApp())
 			if tc.diagnostic != "" {

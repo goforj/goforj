@@ -5,6 +5,7 @@ package forj
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"time"
 
 	"goforj.dev/httpclient"
+	"goforj.dev/internal/apiindex"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/internal/testkit/services"
 	"goforj.dev/project"
@@ -96,6 +98,9 @@ func TestGeneratedAuthRenderedIntegration(t *testing.T) {
 			t.Parallel()
 
 			projectDir := renderAuthIntegrationApp(t, tc)
+			if tc.driver == "sqlite" {
+				assertRenderedAuthContract(t, projectDir, tc.components.OAuth)
+			}
 			assertRenderedAuthSchedulerCleanup(t, projectDir)
 			assertRenderedOAuthComponent(t, projectDir, tc.driver, tc.components.OAuth)
 			assertRenderedMailComponent(t, projectDir, tc.components.Mail || tc.components.Auth)
@@ -108,6 +113,43 @@ func TestGeneratedAuthRenderedIntegration(t *testing.T) {
 			defer stopProcAsync(t, "auth-api", handle, time.Second)
 			runRenderedAuthAppAssertions(t, baseURL)
 		})
+	}
+}
+
+// assertRenderedAuthContract checks the actual mounted dependency in both SQLite variants.
+func assertRenderedAuthContract(t *testing.T, root string, oauth bool) {
+	t.Helper()
+	runner := apiindex.NewRunner(project.DefaultApp)
+	if _, err := runner.RunDefault(apiindex.Options{Root: root, Strict: true}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, "build", "openapi.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Paths map[string]map[string]struct {
+			Security []map[string][]string
+		}
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	const prefix = "/api/v1/auth/"
+	login, ok := doc.Paths[prefix+"login"]["post"]
+	if !ok || len(login.Security) != 0 {
+		t.Fatal("expected public login")
+	}
+	if len(doc.Paths[prefix+"me"]["get"].Security) != 2 {
+		t.Fatal("missing account cookie policy")
+	}
+	refresh := doc.Paths[prefix+"refresh"]["post"].Security
+	if len(refresh) != 1 || refresh[0]["authRefresh"] == nil {
+		t.Fatal("missing refresh cookie policy")
+	}
+	callback := doc.Paths[prefix+"oauth/{provider}/callback"]
+	if oauth && len(callback) != 2 || !oauth && len(callback) != 0 {
+		t.Fatalf("OAuth enabled=%t, callback methods=%d", oauth, len(callback))
 	}
 }
 
@@ -149,15 +191,11 @@ func assertRenderedMailComponent(t *testing.T, projectDir string, enabled bool) 
 func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabled bool) {
 	t.Helper()
 
+	if _, err := os.Stat(filepath.Join(projectDir, "internal", "auth")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected local auth package: %v", err)
+	}
 	requiredFiles := []string{
-		filepath.Join(projectDir, "internal", "auth", "identity.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_state.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider_apple.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider_github.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider_google.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_provider_microsoft.go"),
-		filepath.Join(projectDir, "internal", "auth", "oauth_integration_test.go"),
+		filepath.Join(projectDir, "migrations", "app", "default", "2026_12_20_000008_oauth_bindings.go"),
 		filepath.Join(projectDir, "migrations", "app", "default", "2026_04_09_000006_auth_identities.go"),
 		filepath.Join(projectDir, "migrations", "app", "default", "2026_04_09_000007_auth_oauth_states.go"),
 	}
@@ -171,25 +209,19 @@ func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabl
 		}
 	}
 
-	controllerPath := filepath.Join(projectDir, "internal", "auth", "controller.go")
-	controllerSrc, err := os.ReadFile(controllerPath)
-	if err != nil {
-		t.Fatalf("read %s: %v", controllerPath, err)
-	}
-	hasOAuthRoute := strings.Contains(string(controllerSrc), "/auth/oauth/:provider/")
-	if enabled && !hasOAuthRoute {
-		t.Fatalf("expected oauth routes in %s", controllerPath)
-	}
-	if !enabled && hasOAuthRoute {
-		t.Fatalf("expected oauth routes to be absent from %s", controllerPath)
-	}
-
 	injectPath := filepath.Join(projectDir, "app", "wire", "inject_auth.go")
 	injectSrc, err := os.ReadFile(injectPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", injectPath, err)
 	}
-	hasOAuthProviders := strings.Contains(string(injectSrc), "auth.NewOAuthProviders")
+	options, err := os.ReadFile(filepath.Join(projectDir, "app", "wire", "auth_options.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(options), "func authProviders()") || !strings.Contains(string(options), "return authapp.NewOAuthProviders()") {
+		t.Fatal("expected App-owned provider selection")
+	}
+	hasOAuthProviders := strings.Contains(string(injectSrc), "authProviders,")
 	if enabled && !hasOAuthProviders {
 		t.Fatalf("expected oauth authSet wiring in %s", injectPath)
 	}
@@ -206,7 +238,7 @@ func assertRenderedOAuthComponent(t *testing.T, projectDir, driver string, enabl
 		t.Fatalf("expected OAuth configuration to stay out of %s", envPath)
 	}
 
-	readmePath := filepath.Join(projectDir, "internal", "auth", "README.md")
+	readmePath := filepath.Join(projectDir, "docs", "auth.md")
 	readmeSrc, err := os.ReadFile(readmePath)
 	if err != nil {
 		t.Fatalf("read %s: %v", readmePath, err)
@@ -311,8 +343,8 @@ func renderAuthIntegrationApp(t *testing.T, tc authRenderedIntegrationCase) stri
 // runRenderedAuthPackageTests centralizes run rendered auth package tests behavior so callers follow the same contract.
 func runRenderedAuthPackageTests(t *testing.T, projectDir, driver string, envOverrides map[string]string) {
 	t.Helper()
-	args := []string{"go", "test", "./internal/auth", "-tags=integration," + driver, "-count=1", "-run", "^Test(AuthInputErrors|LoginRules|AuthAdapterInput)$"}
-	label := "go test ./internal/auth (request validation)"
+	args := []string{"go", "test", "github.com/goforj/auth/authapp", "-count=1", "-run", "^Test(AuthInputErrors|LoginRules|AuthAdapterInput)$"}
+	label := "go test github.com/goforj/auth/authapp (request validation)"
 	testEnv := fixtureBuildEnv()
 	testEnv["DB_DRIVER"] = driver
 	testEnv["DB_SUPPORTED_DRIVERS"] = driver

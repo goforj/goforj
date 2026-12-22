@@ -1089,15 +1089,15 @@ func TestRenderAppTemplAuthUsesStarterUIInsteadOfAuthAPIController(t *testing.T)
 		"authService.RequireAuth",
 	)
 	assertProjectRendererFileNotContains(t, routesPath,
-		"authController *auth.Controller",
-		"authController.Routes()",
+		"authController *authapp.Controller",
+		"authController.LocalRoutes()",
 	)
 
 	injectPath := filepath.Join("app", "wire", "inject_http_controllers_app.go")
 	assertProjectRendererFileContains(t, injectPath, "starterui.NewController")
 	assertProjectRendererFileNotContains(t, injectPath,
-		`"example.com/test/internal/auth"`,
-		"auth.NewController",
+		`"github.com/goforj/auth/authapp"`,
+		"authapp.NewController",
 	)
 }
 
@@ -2718,6 +2718,64 @@ func TestCoreModulesNeedingSyncPreservesNewerMinimums(t *testing.T) {
 				}
 			} else if len(pending) != 0 || skipped != 1 {
 				t.Fatalf("pending=%v skipped=%d, want retained selection", pending, skipped)
+			}
+		})
+	}
+}
+
+// TestAuthRenderOwnership keeps framework wiring and App edits on the same auth implementation.
+func TestAuthRenderOwnership(t *testing.T) {
+	for _, legacy := range []bool{true, false} {
+		name := "library"
+		if legacy {
+			name = "legacy"
+		}
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			r := &ProjectRenderer{
+				workspace: currentProjectRenderWorkspace(t),
+				config: &project.Config{
+					GoModuleName: "example.com/shop",
+					Render:       project.RenderConfig{Components: project.Components{WebAPI: true, Auth: true, OAuth: true, DatabaseSQLite: true}},
+				},
+				stats: &renderStats{},
+			}
+			initializeDefaultResourceStateForTest(t, r)
+			service := "internal/auth/service.go"
+			options := "app/wire/auth_options.go"
+			owned := options
+			path, other := "github.com/goforj/auth/authapp", "example.com/shop/internal/auth"
+			if legacy {
+				owned = service
+				path, other = other, path
+				writeProjectRendererTestFile(t, service, "package auth\n")
+			}
+			if err := r.renderApp(project.DefaultApp()); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.OpenFile(owned, os.O_APPEND|os.O_WRONLY, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = f.WriteString("// custom account policy\n"); err != nil {
+				t.Fatal(err)
+			}
+			if err = f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.renderApp(project.DefaultApp()); err != nil {
+				t.Fatal(err)
+			}
+			assertProjectRendererFileContains(t, owned, "custom account policy")
+			for _, file := range []string{"app/routes.go", "app/wire/inject_auth.go", "app/wire/inject_http_controllers_app.go"} {
+				assertProjectRendererFileContains(t, file, path)
+				assertProjectRendererFileNotContains(t, file, other)
+			}
+			if legacy {
+				assertProjectRendererTestFileMissing(t, options)
+			} else {
+				assertProjectRendererTestFileMissing(t, service)
 			}
 		})
 	}

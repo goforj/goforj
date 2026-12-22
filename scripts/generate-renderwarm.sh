@@ -22,6 +22,7 @@ fi
 
 module_for_import() {
   case "$1" in
+    github.com/goforj/auth/authapp) echo "$1" ;;
     github.com/goforj/authz/rbac/ormrbac) echo "$1" ;;
     go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk/log/*) echo "go.opentelemetry.io/otel/sdk/log" ;;
     go.opentelemetry.io/otel/sdk/*) echo "go.opentelemetry.io/otel/sdk" ;;
@@ -161,6 +162,7 @@ override_version_for_module() {
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
     go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk) echo "v1.47.0" ;;
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
+    github.com/goforj/auth/authapp) echo "v0.0.0-20261222061714-a6ff9ac27482" ;;
     github.com/goforj/authz) echo "v0.2.1-0.20261222061207-a7ac70be05fc" ;;
     github.com/goforj/authz/rbac/ormrbac) echo "v0.0.0-20261222061222-62d023024b08" ;;
     goforj.dev/orm) echo "v0.4.1" ;;
@@ -193,7 +195,7 @@ override_version_for_module() {
     goforj.dev/queue) echo "v0.8.1" ;;
     goforj.dev/scheduler/v2) echo "v2.6.0" ;;
     goforj.dev/validation) echo "v0.5.0" ;;
-    goforj.dev/web) echo "v0.13.0" ;;
+    goforj.dev/web) echo "v0.13.1-0.20261222062052-d30e38a33de6" ;;
     github.com/klauspost/compress) echo "v1.20.5" ;;
     github.com/labstack/echo/v4) echo "v4.16.0" ;;
     github.com/labstack/echo/v5) echo "v5.4.7" ;;

@@ -97,7 +97,6 @@ func TestAuthorizationProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run("go", "mod", "edit", "-require=github.com/goforj/auth/ormauth@v0.0.0-20261220070224-f9a6d6803e32")
 	run("go", "mod", "tidy")
 	run(forj, "render")
 	current, err := os.ReadFile(path)

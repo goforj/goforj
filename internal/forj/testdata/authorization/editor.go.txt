@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"example.com/portal/internal/auth"
+	"github.com/goforj/auth/authapp"
 	"github.com/goforj/authz"
 	"github.com/goforj/authz/authzhttp"
 	"github.com/goforj/authz/rbac"
@@ -54,7 +54,7 @@ func (c *Controller) AddReader(r web.Context) error {
 	if err := r.Bind(&input); err != nil || input.Subject == "" {
 		return r.Text(400, "Invalid assignment")
 	}
-	actor := strconv.FormatInt(auth.CurrentUser(r).ID, 10)
+	actor := strconv.FormatInt(authapp.CurrentUser(r).ID, 10)
 	err := addReader(r.Context(), r.Get("roles").(*rbac.Store), actor, input)
 	if errors.Is(err, authz.ErrConflict) {
 		return r.Text(409, "Reload roles")

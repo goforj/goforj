@@ -1,3 +1,4 @@
+{{ $auth := "authapp" -}}{{ if .LegacyAuth }}{{ $auth = "auth" }}{{ end -}}
 package starterui
 
 import (
@@ -24,7 +25,8 @@ import (
 {{- end }}
 	"goforj.dev/web/webtest"
 {{- if .FrontendAuth }}
-	"{{.GoModuleName}}/internal/auth"
+	{{if .LegacyAuth}}"{{.GoModuleName}}/internal/auth"{{else}}"github.com/goforj/auth/authapp"{{end}}
+{{if not .LegacyAuth}}"goforj.dev/orm"{{end}}
 	"{{.GoModuleName}}/internal/resources/caches"
 	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/logger"
@@ -309,7 +311,7 @@ func TestStarterUIUnauthenticatedHTMXPageRedirectsToLogin(t *testing.T) {
 }
 
 type starterUITestAuthFixture struct {
-	Service  *auth.Service
+	Service  *{{$auth}}.Service
 	Login    string
 	Password string
 }
@@ -345,6 +347,7 @@ func newStarterUITestAuthFixture(t *testing.T) starterUITestAuthFixture {
 	appLogger := logger.NewSilentLogger()
 	db,err := database.NewORM(conns)
 	if err != nil { t.Fatal(err) }
+	{{if .LegacyAuth -}}
 	service := auth.NewService(
 		db, sessionCache,
 {{- if .Components.OAuth }}
@@ -359,9 +362,22 @@ func newStarterUITestAuthFixture(t *testing.T) starterUITestAuthFixture {
 {{- end }}
 	)
 
+	{{else -}}
+	service := {{$auth}}.NewService(
+		db, sessionCache,
+{{- if .Components.OAuth }}
+		{{$auth}}.NewOAuthProviders(),
+{{- else }}
+		&{{$auth}}.OAuthProviders{},
+{{- end }}
+		{{$auth}}.NewLogDelivery(appLogger),
+		appLogger,
+		{{$auth}}.Options{Dialect: orm.SQLite,{{if .Components.Metrics}} Metrics: metricsManager,{{end}}},
+	)
+	{{end}}
 	login := str.Of(t.Name()).ToLower().ReplaceAll("/", "-").ReplaceAll(" ", "-").String() + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	password := "Admin!123"
-	if _, err := service.Register(t.Context(), auth.RegisterInput{
+	if _, err := service.Register(t.Context(), {{$auth}}.RegisterInput{
 		Username:    login,
 		DisplayName: "Admin User",
 		Email:       login + "@example.com",

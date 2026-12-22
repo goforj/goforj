@@ -1,6 +1,8 @@
 # Auth
 
-This document captures the current generated auth model so future work extends it coherently instead of reopening solved design choices.
+New Projects use [authapp](https://github.com/goforj/auth/tree/main/authapp) for authentication. The Project owns migrations, routes and `app/wire/auth_options.go`. See the generated `docs/auth.md` for configuration and [upgrade notes](../../UPGRADING.md#authentication-in-new-projects) for existing Projects.
+
+The following sections describe the legacy implementation retained for Projects with `internal/auth/service.go`.
 
 ## Goal
 

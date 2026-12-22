@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"example.com/portal/app/worker"
-	"example.com/portal/internal/auth"
 	"example.com/portal/internal/testing/app"
+	"github.com/goforj/auth/authapp"
 	"github.com/goforj/auth/ormauth"
 	"github.com/goforj/authz"
 	"github.com/goforj/authz/rbac"
@@ -92,7 +92,7 @@ func TestProvisioning(t *testing.T) {
 		if err != result {
 			t.Fatal(err)
 		}
-		count, err := a.DB.Query[auth.User]().Where("id = ?", id).Count(ctx)
+		count, err := a.DB.Query[authapp.User]().WhereID(id).Count(ctx)
 		if err != nil || (count == 1) != (result == nil) {
 			t.Fatal("account", count, err)
 		}

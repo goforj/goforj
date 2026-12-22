@@ -4,6 +4,16 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
+## Authentication in new Projects
+
+New Projects use `github.com/goforj/auth/authapp`. Applications with `internal/auth/service.go` keep their local implementation and wiring on render. Leave it in place until you have tested the migration on a copy of your database.
+
+The API index scans Project source. It documents cookie requirements on protected Project routes, but it cannot enumerate handlers inside an external module. If you publish generated clients for the auth endpoints or require a warning-free strict index, keep the local controller until your API contract covers those routes.
+
+To opt in, compare your auth code with the library and port custom registration and profile behavior to the hooks in `app/wire/auth_options.go`. Move the old package out of the build, update App-owned routes, commands, schedules, Wire providers and tests to import `authapp`, then run `forj render`. Check every named App too. Render seeds the options file and additional migrations. Keep the original migrations and their history.
+
+Stop old writers before running `forj migrate`. The new migrations invalidate pending reset links, email confirmations and OAuth callbacks. Users should request new links or restart sign-in. Test login, refresh, logout and recovery before resuming traffic. Rolling the schema back cannot restore invalidated links.
+
 ## Review environment defaults on every upgrade
 
 A render can leave earlier defaults in Project-owned files. Compare the settings that changed between releases with `.env`, `.env.example`, environment-specific files, and deployment overrides. Use the previous template and Project history to distinguish stock values from deliberate overrides. Keep custom settings and flag any values whose purpose is unclear.

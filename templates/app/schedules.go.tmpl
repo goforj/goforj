@@ -1,3 +1,4 @@
+{{ $auth := "authapp" -}}{{ if .LegacyAuth }}{{ $auth = "auth" }}{{ end -}}
 package {{.AppPackageName}}
 
 import (
@@ -5,7 +6,7 @@ import (
 	"goforj.dev/env/v3"
 {{- end }}
 {{- if and .Components.Auth .Components.HasDatabase }}
-	"{{.GoModuleName}}/internal/auth"
+	{{if .LegacyAuth}}"{{.GoModuleName}}/internal/auth"{{else}}"github.com/goforj/auth/authapp"{{end}}
 {{- end }}
 {{- if or (and .Components.DemoApp .Components.HasDatabase) (and .Components.DemoApp .Components.Jobs) }}
 	"{{.GoModuleName}}/internal/monitoring"
@@ -19,7 +20,7 @@ import (
 type ScheduleRegistry struct {
 	appSchedules *schedules.AppSchedules
 {{- if and .Components.Auth .Components.HasDatabase }}
-	authService *auth.Service
+	authService *{{$auth}}.Service
 {{- end }}
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 	retentionService *monitoring.RetentionService
@@ -33,7 +34,7 @@ type ScheduleRegistry struct {
 func NewScheduleRegistry(
 	appSchedules *schedules.AppSchedules,
 {{- if and .Components.Auth .Components.HasDatabase }}
-	authService *auth.Service,
+	authService *{{$auth}}.Service,
 {{- end }}
 {{- if and .Components.DemoApp .Components.HasDatabase }}
 	retentionService *monitoring.RetentionService,

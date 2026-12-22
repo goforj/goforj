@@ -602,9 +602,9 @@ func TestScaffoldTemplHTMXStarterKit(t *testing.T) {
 		`rec.Result().Cookies()`,
 		`req.AddCookie(cookie)`,
 		`HX-Redirect`,
-		`auth.NewService`,
+		`authapp.NewService`,
 		`database.NewORM(conns)`,
-		`auth.NewOAuthProviders`,
+		`authapp.NewOAuthProviders`,
 		`metrics.NewManager`,
 	} {
 		if !strings.Contains(controllerTestText, expected) {
@@ -881,7 +881,7 @@ func TestTemplSessionChanges(t *testing.T) {
 	components.Metrics, components.OAuth = true, true
 	render()
 	assertStarterKitFileContains(t, tests, "metrics.NewManager()")
-	assertStarterKitFileContains(t, tests, "auth.NewOAuthProviders()")
+	assertStarterKitFileContains(t, tests, "authapp.NewOAuthProviders()")
 	*components = project.Components{WebUI: true}
 	render()
 	assertFileOmits(t, controller, "requirePageAuth")
@@ -959,10 +959,10 @@ func TestNamedStarterKitAuthIsolation(t *testing.T) {
 	assertFileOmits(t, "internal/starterui/controller.go", `http.MethodGet, "/settings/profile"`)
 	assertFileOmits(t, "internal/starterui/layout.templ", "@appUserMenu(data.User)")
 	assertStarterKitFileContains(t, "cmd/admin/frontend/src/style.css", "../../../../app/admin/starterui/")
-	assertStarterKitFileContains(t, "app/routes.go", "authController.Routes()")
+	assertStarterKitFileContains(t, "app/routes.go", "authController.LocalRoutes()")
 	assertStarterKitFileContains(t, "app/admin/starterui/controller.go", `"/login"`)
 	assertStarterKitFileContains(t, "app/admin/routes.go", "example.com/sample/app/admin/starterui")
-	assertFileOmits(t, "app/admin/routes.go", "authController.Routes()")
+	assertFileOmits(t, "app/admin/routes.go", "authController.LocalRoutes()")
 }
 
 // TestStarterAuthRouteChanges checks both directions and keeps custom provider sets paired with their routes.
@@ -982,11 +982,11 @@ func TestStarterAuthRouteChanges(t *testing.T) {
 	const providers = "app/wire/inject_http_controllers_app.go"
 	render(true)
 	render(false)
-	assertStarterKitFileContains(t, routes, "api.Mount(authController.Routes())")
-	assertStarterKitFileContains(t, providers, "auth.NewController")
+	assertStarterKitFileContains(t, routes, "api.Mount(authController.LocalRoutes())")
+	assertStarterKitFileContains(t, providers, "authapp.NewController")
 	render(true)
 	assertFileOmits(t, routes, "authController")
-	assertFileOmits(t, providers, "auth.NewController")
+	assertFileOmits(t, providers, "authapp.NewController")
 	content, err := os.ReadFile(providers)
 	if err != nil {
 		t.Fatal(err)

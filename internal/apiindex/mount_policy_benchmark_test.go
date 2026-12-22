@@ -39,8 +39,8 @@ func BenchmarkRoutePolicy(b *testing.B) {
 					b.ReportAllocs()
 					for b.Loop() {
 						group, controller, err := generatedRoutePolicies(path, "example.com/app/internal/auth")
-						if err != nil || !group || !controller {
-							b.Fatalf("group and controller policy: %t, %t, %v", group, controller, err)
+						if err != nil || !group || len(controller) != 1 || controller[0] != "Routes" {
+							b.Fatalf("group and controller policy: %t, %v, %v", group, controller, err)
 						}
 					}
 				})

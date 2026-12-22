@@ -311,6 +311,7 @@ func (r *Runner) runIndex(paths paths, options runOptions) (webindex.BuildResult
 		DiagnosticsPath:      paths.diagnostics,
 		OpenAPIPath:          paths.openAPI,
 		OpenAPI:              openAPIOptions,
+		ProviderPackages:     []string{libraryAuthPath},
 		RouteCompositionPath: paths.routeComposition,
 		BuildTags:            options.buildTags,
 		Strict:               options.strict,

@@ -1,4 +1,6 @@
 {{- $auth := and .Components.Auth (ne .Render.Example "gopher_eats") -}}
+{{- $account := "authapp" -}}
+{{- if .LegacyAuth }}{{ $account = "auth" }}{{ end -}}
 {{- $roles := and $auth .Components.RBAC -}}
 package {{.AppPackageName}}
 
@@ -16,7 +18,7 @@ import (
 	"goforj.dev/web"
 	"{{.GoModuleName}}/internal/http/grants"
 	{{- if $auth }}
-	"{{.GoModuleName}}/internal/auth"
+	{{if .LegacyAuth}}"{{.GoModuleName}}/internal/auth"{{else}}"github.com/goforj/auth/authapp"{{end}}
 	{{- end }}
 )
 
@@ -39,7 +41,7 @@ func AuthorizeRoutes(groups DeclaredRoutes{{if $roles}}, roles *rbac.Store{{end}
 	{{- if $roles }}
 	// Change the rule above to grants.Require("hello:read") to check a role grant.
 	return rules.Protect(groups, RequireDeclaration, func(r web.Context, permission authz.Permission) (authz.Grants, error) {
-		user := auth.CurrentUser(r)
+		user := {{$account}}.CurrentUser(r)
 		if user == nil {
 			return authz.Grants{}, authz.ErrUnauthenticated
 		}
@@ -51,7 +53,7 @@ func AuthorizeRoutes(groups DeclaredRoutes{{if $roles}}, roles *rbac.Store{{end}
 	})
 	{{- else }}
 	return rules.Protect(groups, RequireDeclaration, func(r web.Context, _ authz.Permission) (authz.Grants, error) {
-		if auth.CurrentUser(r) == nil {
+		if {{$account}}.CurrentUser(r) == nil {
 			return authz.Grants{}, authz.ErrUnauthenticated
 		}
 		// Resolve your App's grants here before declaring a permission.

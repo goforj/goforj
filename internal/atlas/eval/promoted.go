@@ -76,7 +76,7 @@ func PromotedWorkflows() []WorkflowExpectation {
 		},
 		{
 			ID:           "goforj-protect-route-with-auth/v1",
-			Requirements: []WorkflowRequirement{qualityInspection("inspect-auth-route-groups", "Inspect generated Auth route composition and reuse its existing middleware boundary.", "app/routes.go", "internal/auth/**")},
+			Requirements: []WorkflowRequirement{qualityInspection("inspect-auth-route-groups", "Inspect generated Auth route composition and reuse its existing middleware boundary.", "app/routes.go", "app/wire/inject_auth.go", "internal/auth/**")},
 		},
 		promotedGeneratorWorkflow("goforj-add-named-app-route/v1", "generate-admin-audit-controller", "admin", "make:controller", "audits"),
 		promotedGeneratorWorkflow("goforj-add-named-resource/v1", "generate-reports-queue", "make:queue", "reports", "--workers", "2"),

@@ -1,3 +1,4 @@
+{{ $auth := "authapp" -}}{{ if .LegacyAuth }}{{ $auth = "auth" }}{{ end -}}
 package starterui
 
 import (
@@ -15,7 +16,7 @@ import (
 {{- if .FrontendAuth }}
 	"golang.org/x/crypto/bcrypt"
 
-	"{{.GoModuleName}}/internal/auth"
+	{{if .LegacyAuth}}"{{.GoModuleName}}/internal/auth"{{else}}"github.com/goforj/auth/authapp"{{end}}
 {{- end }}
 )
 
@@ -28,14 +29,14 @@ type Controller struct {
 	posts []post
 {{- end }}
 {{- if .FrontendAuth }}
-	auth *auth.Service
+	auth *{{$auth}}.Service
 {{- end }}
 }
 
 // NewController creates the starter UI controller.
 func NewController(
 {{- if .FrontendAuth }}
-	authService *auth.Service,
+	authService *{{$auth}}.Service,
 {{- end }}
 ) *Controller {
 	return &Controller{
@@ -151,7 +152,7 @@ func (c *Controller) ChangePassword(r web.Context) error {
 	if err := http.NewCrossOriginProtection().Check(r.Request()); err != nil {
 		return r.NoContent(http.StatusForbidden)
 	}
-	return c.requirePageAuth(r, func(r web.Context, user *auth.User) error {
+	return c.requirePageAuth(r, func(r web.Context, user *{{$auth}}.User) error {
 		result := c.updatePassword(r)
 		if r.IsHTMXTarget("password-form") {
 			return render(r, passwordForm(result))
@@ -180,11 +181,11 @@ func (c *Controller) updatePassword(r web.Context) passwordResult {
 	switch {
 	case err == nil:
 		return passwordResult{Saved: true}
-	case errors.Is(err, auth.ErrInvalidCredentials):
+	case errors.Is(err, {{$auth}}.ErrInvalidCredentials):
 		return passwordResult{Error: "Current password is incorrect."}
 	case errors.Is(err, bcrypt.ErrPasswordTooLong):
 		return passwordResult{Error: "New password must be 72 bytes or fewer."}
-	case errors.Is(err, auth.ErrWeakPassword):
+	case errors.Is(err, {{$auth}}.ErrWeakPassword):
 		return passwordResult{Error: err.Error()}
 	default:
 		return passwordResult{Error: "Unable to update your password. Please try again."}
@@ -200,7 +201,7 @@ func (c *Controller) SettingsAppearance(r web.Context) error {
 // renderAppPage keeps full pages and htmx fragments behind the same session check.
 func (c *Controller) renderAppPage(r web.Context, title string, page func(PageData) templ.Component) error {
 {{- if .FrontendAuth }}
-	return c.requirePageAuth(r, func(_ web.Context, user *auth.User) error {
+	return c.requirePageAuth(r, func(_ web.Context, user *{{$auth}}.User) error {
 		return render(r, page(PageData{
 			Title: title,
 			User:  UserFromAuth(user),
@@ -213,10 +214,10 @@ func (c *Controller) renderAppPage(r web.Context, title string, page func(PageDa
 
 {{- if .FrontendAuth }}
 // requirePageAuth redirects expired sessions before rendering any part of a page.
-func (c *Controller) requirePageAuth(r web.Context, next func(web.Context, *auth.User) error) error {
+func (c *Controller) requirePageAuth(r web.Context, next func(web.Context, *{{$auth}}.User) error) error {
 	user, err := c.auth.AuthenticateRequest(r)
 	if err != nil {
-		if errors.Is(err, auth.ErrUnauthorized) {
+		if errors.Is(err, {{$auth}}.ErrUnauthorized) {
 			if r.IsHTMX() {
 				return r.HTMXRedirect("/login")
 			}
@@ -268,7 +269,7 @@ func (c *Controller) Login(r web.Context) error {
 			Error: "Username and password are required",
 		}))
 	}
-	_, tokens, err := c.auth.Authenticate(r.Context(), auth.AuthenticateInput{
+	_, tokens, err := c.auth.Authenticate(r.Context(), {{$auth}}.AuthenticateInput{
 		Login:     login,
 		Password:  password,
 		Remember:  remember,
@@ -277,7 +278,7 @@ func (c *Controller) Login(r web.Context) error {
 	})
 	if err != nil {
 		message := "Unable to sign in"
-		if errors.Is(err, auth.ErrInvalidCredentials) {
+		if errors.Is(err, {{$auth}}.ErrInvalidCredentials) {
 			message = "Invalid credentials"
 		}
 		return render(r, LoginPage(LoginPageData{
@@ -294,7 +295,7 @@ func (c *Controller) Login(r web.Context) error {
 
 // Logout revokes the current session and returns to the login page.
 func (c *Controller) Logout(r web.Context) error {
-	if err := c.auth.Logout(r); err != nil && !errors.Is(err, auth.ErrUnauthorized) {
+	if err := c.auth.Logout(r); err != nil && !errors.Is(err, {{$auth}}.ErrUnauthorized) {
 		return err
 	}
 	if r.IsHTMX() {
@@ -306,7 +307,7 @@ func (c *Controller) Logout(r web.Context) error {
 
 {{- if .FrontendAuth }}
 // UserFromAuth converts an auth user into display data.
-func UserFromAuth(user *auth.User) UserData {
+func UserFromAuth(user *{{$auth}}.User) UserData {
 	if user == nil {
 		return UserData{Name: "Signed out", Email: "No active session"}
 	}

@@ -7,6 +7,7 @@ import (
 	_ "github.com/fsnotify/fsnotify"
 	_ "github.com/go-co-op/gocron/v2"
 	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/goforj/auth/authapp"
 	_ "github.com/goforj/authz"
 	_ "github.com/goforj/authz/authzhttp"
 	_ "github.com/goforj/authz/rbac"
