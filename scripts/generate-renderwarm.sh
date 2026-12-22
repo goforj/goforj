@@ -161,8 +161,8 @@ override_version_for_module() {
     go.opentelemetry.io/proto/otlp) echo "v1.11.0" ;;
     go.opentelemetry.io/otel/log|go.opentelemetry.io/otel/sdk/log|go.opentelemetry.io/otel/sdk) echo "v1.47.0" ;;
     github.com/charmbracelet/x/cellbuf) echo "v0.0.15" ;;
-    github.com/goforj/authz) echo "v0.2.1-0.20261222052325-745049d33fc2" ;;
-    github.com/goforj/authz/rbac/ormrbac) echo "v0.0.0-20261222052414-4c02e5250b7c" ;;
+    github.com/goforj/authz) echo "v0.2.1-0.20261222061207-a7ac70be05fc" ;;
+    github.com/goforj/authz/rbac/ormrbac) echo "v0.0.0-20261222061222-62d023024b08" ;;
     goforj.dev/orm) echo "v0.4.1" ;;
     goforj.dev/feature) echo "v0.3.0" ;;
     goforj.dev/notification) echo "v0.2.1" ;;

@@ -23,7 +23,7 @@ func TestAuthenticatedRoute(t *testing.T) {
 	a.Users.Create().Get("/api/v1/hello").RequireOK()
 }
 
-// TestPermissionRoute changes membership through a second store while the session stays open.
+// TestPermissionRoute transfers a role through a second store while both sessions stay open.
 func TestPermissionRoute(t *testing.T) {
 	a := app.New(t)
 	a.Get("/api/v1/hello").RequireUnauthorized()
@@ -43,9 +43,14 @@ func TestPermissionRoute(t *testing.T) {
 		}
 	}
 	alice.Get("/api/v1/hello").RequireOK()
-	a.Users.Create().Get("/api/v1/hello").RequireForbidden()
-	if err := roles.Scope("app").As("provisioner").Remove(ctx, id, "reader"); err != nil {
+	bob := a.Users.Create()
+	bob.Get("/api/v1/hello").RequireForbidden()
+	if err := roles.Scope("app").As("provisioner").Apply(ctx, 1,
+		rbac.Remove(id, "reader"),
+		rbac.Assign(strconv.FormatInt(bob.ID, 10), "reader"),
+	); err != nil {
 		t.Fatal(err)
 	}
 	alice.Get("/api/v1/hello").RequireForbidden()
+	bob.Get("/api/v1/hello").RequireOK()
 }

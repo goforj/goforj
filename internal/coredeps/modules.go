@@ -29,8 +29,8 @@ const FrameworkModuleFallback = FrameworkModuleMinimum
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
-	"github.com/goforj/authz":                                       "v0.2.1-0.20261222052325-745049d33fc2",
-	"github.com/goforj/authz/rbac/ormrbac":                          "v0.0.0-20261222052414-4c02e5250b7c",
+	"github.com/goforj/authz":                                       "v0.2.1-0.20261222061207-a7ac70be05fc",
+	"github.com/goforj/authz/rbac/ormrbac":                          "v0.0.0-20261222061222-62d023024b08",
 	"github.com/imroc/req/v3":                                       "v3.61.0",
 	"github.com/gomodule/redigo":                                    "v1.9.3",
 	"github.com/fsnotify/fsnotify":                                  "v1.10.1",
