@@ -142,3 +142,44 @@ func TestAtlasSessionHint(t *testing.T) {
 		}
 	}
 }
+
+// TestAuthorizationInstructions keeps the first command specific to the selected App components.
+func TestAuthorizationInstructions(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		components project.Components
+		command    string
+	}{
+		{"without authorization", project.Components{CLI: true, WebAPI: true}, ""},
+		{"policy", project.Components{CLI: true, Authorization: true}, "forj make:policy articles:edit"},
+		{"custom identity", project.Components{CLI: true, WebAPI: true, Authorization: true}, "forj route:list --json"},
+		{"roles", project.Components{CLI: true, WebAPI: true, Auth: true, RBAC: true, DatabaseSQLite: true}, "forj route:list --json"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			components := tc.components.WithResolvedDependencies()
+			renderer := projectRendererForTest(t, &project.Config{Render: project.RenderConfig{Components: components}})
+			renderer.stats = &renderStats{}
+			initializeDefaultResourceStateForTest(t, renderer)
+			if err := renderer.writeTemplatesOnce([]string{"README.md.tmpl"}); err != nil {
+				t.Fatal(err)
+			}
+			readme, err := os.ReadFile("README.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			steps := strings.Join(renderer.nextSteps(), "\n")
+			for _, text := range []string{string(readme), steps} {
+				if tc.command != "" && !strings.Contains(text, tc.command) {
+					t.Errorf("missing %s in %s", tc.command, text)
+				}
+				if !components.Authorization && (strings.Contains(text, "make:policy") || strings.Contains(text, "authorization_http.go")) {
+					t.Error("suggested authorization without opting in")
+				}
+			}
+			if strings.Contains(string(readme), "grants.Require(") != (components.Auth && components.RBAC) || strings.Contains(string(readme), "app/rbac.go") != components.RBAC {
+				t.Errorf("role instructions do not match the selected components: %s", readme)
+			}
+		})
+	}
+}

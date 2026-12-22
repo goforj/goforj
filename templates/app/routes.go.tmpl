@@ -57,7 +57,13 @@ func ProvideRoutes(
 	routes.Mount(starterUIController.Routes())
 	{{- end}}
 
+	{{- if .Components.Authorization }}
+
+	// Move any mount that needs a rule to declared below and add the rule in authorization_http.go.
+	{{- else }}
+
 	// API controllers share this prefix and can set middleware on individual routes.
+	{{- end }}
 	api := routes.Group("/api/v1")
 	{{- if and .Components.Auth .Components.HasDatabase}}
 	{{- if or (ne .StarterKit "templ_htmx") (not .FrontendAuth)}}

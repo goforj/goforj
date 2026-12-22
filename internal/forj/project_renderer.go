@@ -3155,7 +3155,10 @@ func (p *ProjectRenderer) appOwnedMappings(app project.App) []templateMapping {
 	if components.Authorization {
 		mappings = append(mappings, mapTemplateTo("app/authorization.go.tmpl", filepath.Join(appDir, "authorization.go")))
 		if components.WebAPI || components.WebUI {
-			mappings = append(mappings, mapTemplateTo("app/authorization_http.go.tmpl", filepath.Join(appDir, "authorization_http.go")))
+			mappings = append(mappings,
+				mapTemplateTo("app/authorization_http.go.tmpl", filepath.Join(appDir, "authorization_http.go")),
+				mapTemplate("internal/http/grants/routes.go.tmpl"),
+			)
 		}
 	}
 	if components.Search {
@@ -4851,6 +4854,13 @@ func (p *ProjectRenderer) nextSteps() []string {
 		}
 		if p.config.Render.Components.HasDatabase() {
 			steps = append(steps, fmt.Sprintf("Review initial migrations under %s before first run", renderCommand("migrations")))
+		}
+		if components := p.config.Render.Components; components.Authorization {
+			if components.WebAPI || components.WebUI {
+				steps = append(steps, fmt.Sprintf("Declare access in %s and inspect routes with %s", renderCommand("app/authorization_http.go"), renderCommand("forj route:list --json")))
+			} else {
+				steps = append(steps, "Create a policy with "+renderCommand("forj make:policy articles:edit"))
+			}
 		}
 		if p.config.Render.Components.Observability {
 			steps = append(steps, fmt.Sprintf("Start local services: %s", renderCommand("docker-compose up -d")))

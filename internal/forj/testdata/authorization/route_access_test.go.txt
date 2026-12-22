@@ -1,0 +1,51 @@
+package app_test
+
+import (
+	"strconv"
+	"testing"
+
+	"example.com/portal/internal/testing/app"
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+)
+
+// TestAuthenticatedRoute keeps the sign-in check independent of the role tables.
+func TestAuthenticatedRoute(t *testing.T) {
+	a := app.New(t)
+	pool, _, err := a.Resources.DB.DefaultSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(t.Context(), "DROP TABLE authz_revisions"); err != nil {
+		t.Fatal(err)
+	}
+	a.Get("/api/v1/hello").RequireUnauthorized()
+	a.Users.Create().Get("/api/v1/hello").RequireOK()
+}
+
+// TestPermissionRoute changes membership through a second store while the session stays open.
+func TestPermissionRoute(t *testing.T) {
+	a := app.New(t)
+	a.Get("/api/v1/hello").RequireUnauthorized()
+	alice := a.Users.Create()
+	alice.Get("/api/v1/hello").RequireForbidden()
+
+	ctx := t.Context()
+	id := strconv.FormatInt(alice.ID, 10)
+	roles := ormrbac.New(a.DB)
+	for _, scope := range []string{"other", "app"} {
+		editor := roles.Scope(scope).As("provisioner")
+		if err := editor.Apply(ctx, 0, rbac.Create("reader", "hello:read"), rbac.Assign(id, "reader")); err != nil {
+			t.Fatal(err)
+		}
+		if scope == "other" {
+			alice.Get("/api/v1/hello").RequireForbidden()
+		}
+	}
+	alice.Get("/api/v1/hello").RequireOK()
+	a.Users.Create().Get("/api/v1/hello").RequireForbidden()
+	if err := roles.Scope("app").As("provisioner").Remove(ctx, id, "reader"); err != nil {
+		t.Fatal(err)
+	}
+	alice.Get("/api/v1/hello").RequireForbidden()
+}

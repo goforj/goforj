@@ -2,12 +2,14 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
 
+	"example.com/portal/internal/http/grants"
 	"github.com/goforj/authz"
 	"goforj.dev/web"
 	"goforj.dev/web/webtest"
@@ -19,12 +21,25 @@ func TestRouteCoverage(t *testing.T) {
 	groups := DeclaredRoutes{web.NewRouteGroup("/api", []web.Route{route}, RequireDeclaration)}
 	verified := func(web.Context) (authz.Grants, error) { return authz.Grants{}, nil }
 	for _, rule := range []RouteAccess{{}, {Public: true, Authenticated: true}, {Public: true, Permission: "read"}, {Authenticated: true, Permission: "read"}, {Permission: " "}, {Permission: " read"}, {Permission: "read\nitem"}} {
-		expectInvalidRoute(t, func() { ProtectRoutes(groups, map[string]RouteAccess{"GET /api/item": rule}, verified) })
+		expectInvalidRoute(t, "GET /api/item", func() { ProtectRoutes(groups, map[string]RouteAccess{"GET /api/item": rule}, verified) })
 	}
-	expectInvalidRoute(t, func() { ProtectRoutes(groups, map[string]RouteAccess{"GET /api/item": {Authenticated: true}}, nil) })
-	expectInvalidRoute(t, func() { ProtectRoutes(groups, map[string]RouteAccess{"GET /other/item": {Public: true}}, verified) })
+	expectInvalidRoute(t, "GET /api/item requires an identity resolver", func() {
+		ProtectRoutes(groups, grants.Rules{"GET /api/item": grants.Authenticated()}, nil)
+	})
+	expectInvalidRoute(t, "GET /api/item: choose grants.Public()", func() {
+		ProtectRoutes(groups, grants.Rules{"GET /other/item": grants.Public()}, verified)
+	})
+	unmarked := DeclaredRoutes{web.NewRouteGroup("/api", []web.Route{route})}
+	expectInvalidRoute(t, "GET /api/item has no declared route", func() {
+		ProtectRoutes(unmarked, grants.Rules{"GET /api/item": grants.Require("read")}, verified)
+	})
+	rules := grants.Rules{"GET /api/item": grants.Public(), "GET /api/old": grants.Require("read")}
+	expectInvalidRoute(t, "GET /api/old has no declared route", func() { ProtectRoutes(groups, rules, verified) })
+	if len(rules) != 2 {
+		t.Fatal("route validation mutated the App's rules")
+	}
 	duplicate := DeclaredRoutes{web.NewRouteGroup("/api", []web.Route{route}, RequireDeclaration, RequireDeclaration)}
-	expectInvalidRoute(t, func() { ProtectRoutes(duplicate, map[string]RouteAccess{"GET /api/item": {Public: true}}, verified) })
+	expectInvalidRoute(t, "duplicate RequireDeclaration on /api", func() { ProtectRoutes(duplicate, map[string]RouteAccess{"GET /api/item": {Public: true}}, verified) })
 	for _, tc := range []struct {
 		rule    RouteAccess
 		failure error
@@ -47,11 +62,11 @@ func TestRouteCoverage(t *testing.T) {
 }
 
 // expectInvalidRoute requires an invalid mount to fail before the server handles requests.
-func expectInvalidRoute(t *testing.T, assemble func()) {
+func expectInvalidRoute(t *testing.T, want string, assemble func()) {
 	t.Helper()
 	defer func() {
-		if recover() == nil {
-			t.Error("accepted an invalid route declaration")
+		if got := fmt.Sprint(recover()); !strings.Contains(got, want) {
+			t.Errorf("expected %q in route diagnostic, got %q", want, got)
 		}
 	}()
 	assemble()

@@ -69,6 +69,24 @@ shows how to use `app.New(t)` with the App's real routes. See
 [in-process App tests](internal/http/README.md#in-process-app-tests).
 {{ end }}
 
+{{ if .Render.Components.Authorization -}}
+## Authorization
+
+Keep record and workspace checks in the service that performs the action. Run `forj make:policy articles:edit` to start with a policy that denies access until you implement it.
+{{- if or .Render.Components.WebAPI .Render.Components.WebUI }}
+
+Mount controllers that need access rules with `RequireDeclaration` in [app/routes.go](app/routes.go). Add one rule per method and full path in [app/authorization_http.go](app/authorization_http.go). Run `forj route:list --json` to check which rule each route uses.
+{{- if and .Render.Components.Auth .Render.Components.RBAC (ne .Render.Example "gopher_eats") }}
+
+To require a permission on the hello route, change `grants.Authenticated()` to `grants.Require("hello:read")`. The resolver uses the verified account ID in the `"app"` scope. For multiple workspaces, use a verified workspace ID instead.
+{{- end }}
+{{- end }}
+{{- if .Render.Components.RBAC }}
+
+Review the authorization migration before running `forj migrate`. [app/rbac.go](app/rbac.go) configures the role store. By default, it caches members on demand and checks the primary database for edits by other processes.
+{{- end }}
+
+{{ end -}}
 ## Upgrading GoForj
 
 Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) to inspect changes before updating the Project. If you work with a coding agent, ask it to use the [Project's upgrade skill](.ai/skills/upgrading-goforj/SKILL.md).

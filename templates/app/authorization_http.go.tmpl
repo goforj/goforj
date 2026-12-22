@@ -1,15 +1,19 @@
+{{- $auth := and .Components.Auth (ne .Render.Example "gopher_eats") -}}
+{{- $roles := and $auth .Components.RBAC -}}
 package {{.AppPackageName}}
 
 import (
-	"fmt"
-	"net/http"
-	"reflect"
-	"slices"
+	{{- if $roles }}
+	"strconv"
+	{{- end }}
 
 	"github.com/goforj/authz"
-	"github.com/goforj/authz/authzhttp"
+	{{- if $roles }}
+	"github.com/goforj/authz/rbac"
+	{{- end }}
 	"goforj.dev/web"
-	{{- if and .Components.Auth (ne .Render.Example "gopher_eats") }}
+	"{{.GoModuleName}}/internal/http/grants"
+	{{- if $auth }}
 	"{{.GoModuleName}}/internal/auth"
 	{{- end }}
 )
@@ -23,115 +27,58 @@ func RequireDeclaration(web.Handler) web.Handler {
 	panic("missing route declarations")
 }
 
-// RouteAccess declares one route's requirement. The zero value is invalid.
-type RouteAccess struct {
-	Public        bool
-	Authenticated bool
-	Permission    authz.Permission
-}
+// RouteAccess names one requirement for Apps that build a policy map dynamically.
+type RouteAccess = grants.Rule
 
 // AuthorizeRoutes applies the same declarations to the production and test servers.
 // Use the full mounted path so different groups can protect the same controller differently.
-func AuthorizeRoutes(groups DeclaredRoutes) []web.RouteGroup {
-	{{- if and .Components.Auth (ne .Render.Example "gopher_eats") }}
-	rules := map[string]RouteAccess{
-		"GET /api/v1/hello": {Authenticated: true},
+func AuthorizeRoutes(groups DeclaredRoutes{{if $roles}}, roles *rbac.Store{{end}}) ([]web.RouteGroup, error) {
+	{{- if $auth }}
+	rules := grants.Rules{
+		"GET /api/v1/hello": grants.Authenticated(),
 	}
-	resolve := func(r web.Context) (authz.Grants, error) {
+	{{- if $roles }}
+	// Change the rule above to grants.Require("hello:read") to check a role grant.
+	return rules.Protect(groups, RequireDeclaration, func(r web.Context, permission authz.Permission) (authz.Grants, error) {
+		user := auth.CurrentUser(r)
+		if user == nil {
+			return authz.Grants{}, authz.ErrUnauthenticated
+		}
+		if permission == "" {
+			return authz.Grants{}, nil
+		}
+		// This App has one scope. For multiple workspaces, verify membership before choosing the scope.
+		return roles.Grants(r.Context(), "app", strconv.FormatInt(user.ID, 10))
+	})
+	{{- else }}
+	return rules.Protect(groups, RequireDeclaration, func(r web.Context, _ authz.Permission) (authz.Grants, error) {
 		if auth.CurrentUser(r) == nil {
 			return authz.Grants{}, authz.ErrUnauthenticated
 		}
+		// Resolve your App's grants here before declaring a permission.
 		return authz.Grants{}, nil
-	}
-	{{- else }}
-	rules := map[string]RouteAccess{
-		"GET /api/v1/hello": {Public: true},
-	}
-	var resolve func(web.Context) (authz.Grants, error)
+	})
 	{{- end }}
-	return ProtectRoutes(groups, rules, resolve)
+	{{- else }}
+	rules := grants.Rules{
+		{{- if ne .Render.Example "gopher_eats" }}
+		"GET /api/v1/hello": grants.Public(),
+		{{- end }}
+	}
+	return rules.Protect(groups, RequireDeclaration, nil)
+	{{- end }}
 }
 
-// ProtectRoutes checks every method and mounted path in a marked group before serving.
-// Resolve must return authz.ErrUnauthenticated for an unverified caller.
-// Keep object ownership and tenant checks in the service.
+// ProtectRoutes uses one identity resolver for both sign-in and permission checks.
+// It panics on invalid declarations. Use rules.Protect to return errors to Wire.
 func ProtectRoutes(groups DeclaredRoutes, rules map[string]RouteAccess, resolve func(web.Context) (authz.Grants, error)) []web.RouteGroup {
-	protected := slices.Clone(groups)
-	for i, group := range groups {
-		chain := group.Middlewares()
-		marker := slices.IndexFunc(chain, isDeclaration)
-		if marker < 0 {
-			continue
-		}
-		if slices.ContainsFunc(chain[marker+1:], isDeclaration) {
-			panic("duplicate RequireDeclaration on " + group.RoutePrefix())
-		}
-		routes := slices.Clone(group.Routes())
-		for j, route := range routes {
-			key := route.Method() + " " + group.RoutePrefix() + route.Path()
-			routes[j] = protectRoute(route, key, rules[key], resolve)
-		}
-		names := group.MiddlewareNames()
-		if len(names) == len(chain) {
-			names = slices.Delete(names, marker, marker+1)
-		}
-		chain = slices.Delete(slices.Clone(chain), marker, marker+1)
-		protected[i] = web.NewRouteGroup(group.RoutePrefix(), routes, chain...).WithMiddlewareNames(names...)
+	var resolver grants.Resolver
+	if resolve != nil {
+		resolver = func(r web.Context, _ authz.Permission) (authz.Grants, error) { return resolve(r) }
+	}
+	protected, err := grants.Rules(rules).Protect(groups, RequireDeclaration, resolver)
+	if err != nil {
+		panic(err)
 	}
 	return protected
-}
-
-// isDeclaration identifies the mount marker independently of names supplied for route reporting.
-func isDeclaration(middleware web.Middleware) bool {
-	return reflect.ValueOf(middleware).Pointer() == reflect.ValueOf(RequireDeclaration).Pointer()
-}
-
-// protectRoute preserves controller middleware and WebSocket handlers when adding a guard.
-func protectRoute(route web.Route, key string, rule RouteAccess, resolve func(web.Context) (authz.Grants, error)) web.Route {
-	name := "public"
-	var guard web.Middleware
-	switch {
-	case rule.Public && !rule.Authenticated && rule.Permission == "":
-		guard = func(next web.Handler) web.Handler { return next }
-	case !rule.Public && rule.Authenticated && rule.Permission == "":
-		name = "authenticated"
-		guard = authorizeRoute(resolve, "")
-	case !rule.Public && !rule.Authenticated && rule.Permission != "":
-		if _, err := authz.NewGrants(rule.Permission); err != nil {
-			panic(fmt.Sprintf("invalid permission for %s: %v", key, err))
-		}
-		name = "permission:" + string(rule.Permission)
-		guard = authorizeRoute(resolve, rule.Permission)
-	default:
-		panic(fmt.Sprintf("missing or ambiguous access rule for %s", key))
-	}
-	chain := append([]web.Middleware{guard}, route.Middlewares()...)
-	names := append([]string{name}, route.MiddlewareNames()...)
-	var next web.Route
-	if route.IsWebSocket() {
-		next = web.NewWebSocketRoute(route.Path(), route.WebSocketHandler(), chain...)
-	} else {
-		next = web.NewRoute(route.Method(), route.Path(), route.Handler(), chain...)
-	}
-	return next.WithMiddlewareNames(names...)
-}
-
-// authorizeRoute keeps policy errors private and distinguishes a missing identity from a denial.
-func authorizeRoute(resolve func(web.Context) (authz.Grants, error), permission authz.Permission) web.Middleware {
-	if resolve == nil {
-		panic("protected routes require an identity resolver")
-	}
-	return func(next web.Handler) web.Handler {
-		return func(r web.Context) error {
-			grants, err := resolve(r)
-			if err == nil && permission != "" {
-				err = grants.Require(permission)
-			}
-			if err != nil {
-				status := authzhttp.Status(err)
-				return r.JSON(status, map[string]string{"error": http.StatusText(status)})
-			}
-			return next(r)
-		}
-	}
 }

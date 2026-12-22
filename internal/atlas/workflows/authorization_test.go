@@ -4,7 +4,7 @@ import "testing"
 
 // TestAuthorizationWorkflow keeps authentication tasks out of role administration.
 func TestAuthorizationWorkflow(t *testing.T) {
-	for _, task := range []string{"add an ownership policy", "implement RBAC", "configure role permissions", "configure role caching", "configure an authorization cache", "choose and configure an authorization cache"} {
+	for _, task := range []string{"add an ownership policy", "implement RBAC", "protect a route with grants.Require", "set route permissions", "set role permissions", "configure role permissions", "configure role caching", "configure an authorization cache", "choose and configure an authorization cache"} {
 		plan, ok := Plan(fixtureContext(), PlanRequest{Task: task})
 		if !ok || plan.WorkflowID != "goforj-authorization" {
 			t.Fatalf("%s routed to %s", task, plan.WorkflowID)
@@ -16,6 +16,11 @@ func TestAuthorizationWorkflow(t *testing.T) {
 		if !ok || plan.WorkflowID != "goforj-read-docs" || len(plan.Commands) != 0 || !docRefsContainSection(plan.Docs, ref) {
 			t.Fatalf("%s routed to %s with docs %v", task, plan.WorkflowID, plan.Docs)
 		}
+	}
+	plan, ok := Plan(fixtureContext(), PlanRequest{Task: "explain grants.Require for route permissions"})
+	ref := DocReference{Path: "security/authorization.md", Heading: "Declare Route Access"}
+	if !ok || plan.WorkflowID != "goforj-read-docs" || len(plan.Commands) != 0 || !docRefsContainSection(plan.Docs, ref) {
+		t.Fatalf("route question returned %s with docs %v", plan.WorkflowID, plan.Docs)
 	}
 	if Classify("add a login endpoint") == "goforj-authorization" {
 		t.Fatal("login classified as authorization")

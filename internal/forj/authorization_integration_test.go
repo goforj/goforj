@@ -38,7 +38,20 @@ func TestAuthorizationProject(t *testing.T) {
 	if out := run(forj, "worker", "--help"); !strings.Contains(out, "make:policy") {
 		t.Fatalf("worker help is missing the policy maker: %s", out)
 	}
-	run(forj, "make:policy", "articles:publish")
+	for _, action := range []string{"Created", "Unchanged"} {
+		if out := run(forj, "make:policy", "articles:publish"); !strings.Contains(out, action) || !strings.Contains(out, "PublishPolicy") || !strings.Contains(out, "Denies") {
+			t.Fatalf("unexpected policy maker output: %s", out)
+		}
+	}
+	path := filepath.Join(dir, "app", "authorization_http.go")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	testGeneratedRouteAccess(t, dir, path, string(data), run)
+	if out := run(forj, "route:list", "--json"); !strings.Contains(out, `"permission:hello:read"`) {
+		t.Fatalf("missing permission on the sample route: %s", out)
+	}
 	for _, name := range []string{"operations_test.go", "portal_test.go", "enroll_test.go", "routes_test.go"} {
 		data, err := os.ReadFile(filepath.Join("testdata", "authorization", name+".txt"))
 		if err != nil {
@@ -52,28 +65,16 @@ func TestAuthorizationProject(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	path := filepath.Join(dir, "app", "authorization_http.go")
-	data, err := os.ReadFile(path)
+	editor, err := os.ReadFile(filepath.Join("testdata", "authorization", "editor_routes.go.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := string(data)
-	for _, change := range [][2]string{
-		{"import (", "import (\n \"strconv\"\n \"github.com/goforj/authz/rbac\""},
-		{"AuthorizeRoutes(groups DeclaredRoutes)", "AuthorizeRoutes(groups DeclaredRoutes, roles *rbac.Store)"},
-		{`"GET /api/v1/hello": {Authenticated: true}`, `"GET /api/v1/hello": {Permission:"hello:read"}, "GET /api/v1/baseline": {Public:true}, "GET /api/v1/editor": {Authenticated:true}, "POST /api/v1/publish": {Permission:"publish"}, "POST /api/v1/readers": {Permission:"roles:manage"}`},
-		{"return authz.Grants{}, nil", `member,err:=roles.Lookup(r.Context(), "north", strconv.FormatInt(auth.CurrentUser(r).ID, 10))
-		if err!=nil{return authz.Grants{},err}
-		r.Set("member", member)
-		r.Set("roles",roles)
-		return member.Grants,nil`},
-	} {
-		if strings.Count(source, change[0]) != 1 {
-			t.Fatalf("expected unique source %q", change[0])
-		}
-		source = strings.Replace(source, change[0], change[1], 1)
+	imports, provider, ok := strings.Cut(string(data), "// AuthorizeRoutes ")
+	_, helpers, end := strings.Cut(provider, "// ProtectRoutes ")
+	if !ok || !end {
+		t.Fatal("cannot locate the generated AuthorizeRoutes provider")
 	}
-	if err := os.WriteFile(path, []byte(source), 0644); err != nil {
+	if err := os.WriteFile(path, []byte(imports+string(editor)+"\n// ProtectRoutes "+helpers), 0644); err != nil {
 		t.Fatal(err)
 	}
 	controller := filepath.Join(dir, "internal", "hello", "editor.go")
@@ -110,6 +111,32 @@ func TestAuthorizationProject(t *testing.T) {
 	assertPublishedModules(t, run)
 	run("go", "test", "-count=1", "./...")
 	t.Log(run("go", "test", "-run", "^$", "-bench", "BenchmarkPortal", "-benchmem", "-benchtime=500x", "./internal/testing/app"))
+}
+
+// testGeneratedRouteAccess exercises the stock resolver before the editor customizes it.
+func testGeneratedRouteAccess(t *testing.T, dir, path, source string, run func(string, ...string) string) {
+	t.Helper()
+	test, err := os.ReadFile(filepath.Join("testdata", "authorization", "route_access_test.go.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "internal", "testing", "app", "route_access_test.go")
+	if err := os.WriteFile(target, test, 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Log(run("go", "test", "-v", "-count=1", "-run", "^TestAuthenticatedRoute$", "./internal/testing/app"))
+	const original = `"GET /api/v1/hello": grants.Authenticated()`
+	const guarded = `"GET /api/v1/hello": grants.Require("hello:read")`
+	if strings.Count(source, original) != 1 {
+		t.Fatalf("expected one generated rule %s", original)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(source, original, guarded, 1)), 0644); err != nil {
+		t.Fatal(err)
+	}
+	t.Log(run("go", "test", "-v", "-count=1", "-run", "^TestPermissionRoute$", "./internal/testing/app"))
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // authorizationRunner keeps child commands inside the generated Project and its integration environment.

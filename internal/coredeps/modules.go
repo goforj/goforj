@@ -13,8 +13,8 @@ import (
 // FrameworkModuleMinimum keeps App-owned make commands compatible with the generated schedule runtime.
 const FrameworkModuleMinimum = "v0.56.1-0.20261219013056-2481b3e43380"
 
-// authorizationFrameworkMinimum is the first pinned framework with the Project-owned policy maker.
-const authorizationFrameworkMinimum = "v0.57.1-0.20261220080829-5898dd0ae137"
+// authorizationFrameworkMinimum keeps the controller and policy makers aligned with the generated access rules.
+const authorizationFrameworkMinimum = "v0.57.1-0.20261222034005-90cd1d7a8293"
 
 // FrameworkMinimumFor keeps existing Projects on their usual baseline until they opt in.
 func FrameworkMinimumFor(components project.Components) string {
