@@ -178,25 +178,35 @@ func TestAuthorizationLoading(t *testing.T) {
 		t.Fatal(err)
 	}
 	testPath := filepath.Join(dir, "app", "loading_test.go")
-	t.Run("Default", func(t *testing.T) {
-		if err := os.WriteFile(testPath, test, 0644); err != nil {
-			t.Fatal(err)
-		}
-		authorizationRunner(t, dir)("go", "test", "-count=1", "-run", "^TestWarmMembership$", "./app")
-	})
-	for _, mode := range []string{"PerUser", "PerScope", "OnStartup"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		mode         string
+		singleWriter bool
+	}{
+		{"Default", "PerUser", false},
+		{"CheckedPerScope", "PerScope", false},
+		{"CheckedOnStartup", "OnStartup", false},
+		{"PerUser", "PerUser", true},
+		{"PerScope", "PerScope", true},
+		{"OnStartup", "OnStartup", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			run := authorizationRunner(t, dir)
-			cfg := "rbac." + mode + ",\nSingleWriter: true,"
-			if mode == "OnStartup" {
+			cfg := "rbac." + tc.mode + ","
+			if tc.singleWriter {
+				cfg += "\nSingleWriter: true,"
+			}
+			if tc.mode == "OnStartup" {
 				cfg += "\nScopes: []string{\"north\"},"
 			}
 			edited := strings.Replace(string(provider), "rbac.PerUser,", cfg, 1)
 			if err := os.WriteFile(path, []byte(edited), 0644); err != nil {
 				t.Fatal(err)
 			}
-			fixture := strings.Replace(string(test), "const singleWriter = false", "const singleWriter = true", 1)
-			fixture = strings.Replace(fixture, "const mode = rbac.PerUser", "const mode = rbac."+mode, 1)
+			fixture := strings.Replace(string(test), "const mode = rbac.PerUser", "const mode = rbac."+tc.mode, 1)
+			if tc.singleWriter {
+				fixture = strings.Replace(fixture, "const singleWriter = false", "const singleWriter = true", 1)
+			}
 			if err := os.WriteFile(testPath, []byte(fixture), 0644); err != nil {
 				t.Fatal(err)
 			}
@@ -209,7 +219,7 @@ func TestAuthorizationLoading(t *testing.T) {
 			if after, err := os.ReadFile(path); err != nil || string(before) != string(after) {
 				t.Fatalf("custom loading mode changed on render: %v", err)
 			}
-			run("go", "test", "-count=1", "-run", "^TestWarmMembership$", "./app")
+			t.Log(run("go", "test", "-count=1", "-v", "-run", "^Test(WarmMembership|RolePersistence)$", "./app"))
 		})
 	}
 	assertPublishedModules(t, run)

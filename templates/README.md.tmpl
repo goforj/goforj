@@ -83,7 +83,7 @@ To require a permission on the hello route, change `grants.Authenticated()` to `
 {{- end }}
 {{- if .Render.Components.RBAC }}
 
-Review the authorization migration before running `forj migrate`. [app/rbac.go](app/rbac.go) configures the role store. By default, it caches members on demand and checks the primary database for edits by other processes.
+Review the authorization migration before running `forj migrate`. Use the role store from [app/rbac.go](app/rbac.go) for reads and edits. Every loading mode saves edits to the database before updating the cache. The default loads one member on demand and checks the primary database for edits by other processes.
 {{- end }}
 
 {{ end -}}

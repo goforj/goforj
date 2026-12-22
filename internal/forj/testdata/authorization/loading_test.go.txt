@@ -2,12 +2,16 @@ package app_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"example.com/reader/app"
+	"example.com/reader/internal/resources/database"
 	"example.com/reader/internal/testing/app/testdb"
+	"example.com/reader/migrations"
 	"github.com/goforj/authz/rbac"
 	"github.com/goforj/authz/rbac/ormrbac"
 	"goforj.dev/orm"
@@ -108,4 +112,80 @@ func TestWarmMembership(t *testing.T) {
 	}
 	check("alice", false)
 	check("bob", false)
+}
+
+// TestRolePersistence reopens the same database with an empty cache after each phase.
+// A failed transaction must never grant access, even to a cached member.
+func TestRolePersistence(t *testing.T) {
+	root := t.TempDir()
+	withFreshStore := func(run func(*rbac.Store, *sql.DB)) {
+		t.Helper()
+		dbs := database.NewIsolatedSQLiteConnections(root, "app")
+		defer func() {
+			if err := dbs.Close(t.Context()); err != nil {
+				t.Error(err)
+			}
+		}()
+		if err := migrations.ApplyApp(t.Context(), "app", dbs); err != nil {
+			t.Fatal(err)
+		}
+		pool, _, err := dbs.DefaultSQL()
+		if err != nil {
+			t.Fatal(err)
+		}
+		roles, err := app.NewRoles(dbs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(roles, pool)
+	}
+	check := func(roles *rbac.Store, revision uint64, aliceAllowed bool) {
+		t.Helper()
+		for _, id := range []string{"alice", "bob"} {
+			m, err := roles.Lookup(t.Context(), "north", id)
+			if err != nil || m.Revision != revision || m.Grants.Can("read") != (id == "alice" && aliceAllowed) {
+				t.Fatalf("%s at revision %d: %v, %v", id, m.Revision, m.Grants.Permissions(), err)
+			}
+		}
+	}
+	withFreshStore(func(roles *rbac.Store, pool *sql.DB) {
+		ctx := t.Context()
+		edit := roles.Scope("north").As("owner")
+		if err := edit.Apply(ctx, 0, rbac.Create("reader", "read"), rbac.Assign("alice", "reader")); err != nil {
+			t.Fatal(err)
+		}
+		check(roles, 1, true)
+		// Fail at the audit insert so the database has to roll back the edit.
+		if _, err := pool.ExecContext(ctx, "CREATE TRIGGER reject_edit BEFORE INSERT ON authz_audit_log BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END"); err != nil {
+			t.Fatal(err)
+		}
+		if err := edit.Apply(ctx, 1, rbac.Assign("bob", "reader")); err == nil || !strings.Contains(err.Error(), "audit unavailable") {
+			t.Fatalf("expected the database to reject the assignment, got %v", err)
+		}
+		check(roles, 1, true)
+		if _, err := pool.ExecContext(ctx, "DROP TRIGGER reject_edit"); err != nil {
+			t.Fatal(err)
+		}
+	})
+	// The first restart must recover only the successful assignment.
+	withFreshStore(func(roles *rbac.Store, _ *sql.DB) {
+		check(roles, 1, true)
+		if err := roles.Scope("north").As("admin").Apply(t.Context(), 1, rbac.Revoke("reader", "read")); err != nil {
+			t.Fatal(err)
+		}
+		check(roles, 2, false)
+	})
+	withFreshStore(func(roles *rbac.Store, _ *sql.DB) {
+		check(roles, 2, false)
+		for i, actor := range []string{"owner", "admin"} {
+			revision := uint64(i + 1)
+			view, err := roles.At(t.Context(), "north", revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if view.Actor() != actor || view.Grants("alice").Can("read") != (revision == 1) || view.Grants("bob").Can("read") {
+				t.Fatalf("unexpected history for revision %d by %s", revision, view.Actor())
+			}
+		}
+	})
 }
