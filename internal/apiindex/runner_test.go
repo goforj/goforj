@@ -626,3 +626,57 @@ func TestMatchesFileContent(t *testing.T) {
 		}
 	}
 }
+
+// TestRunIndexMountedDependency exercises a package the framework has no prior knowledge of.
+func TestRunIndexMountedDependency(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "app")
+	writeOpenAPIFile(t, filepath.Join(root, "go.mod"), `module example.org/app
+
+go 1.27
+require example.org/updates v0.0.0
+replace example.org/updates => ../updates
+`)
+	writeOpenAPIFile(t, filepath.Join(dir, "updates", "go.mod"), "module example.org/updates\n\ngo 1.27\n")
+	writeOpenAPIFile(t, filepath.Join(dir, "updates", "controller.go"), `package updates
+import "goforj.dev/web"
+type Controller struct{}
+func (c *Controller) Routes() []web.Route {
+	return []web.Route{web.NewRoute("GET", "/updates", c.List)}
+}
+func (c *Controller) List(r web.Context) error { return r.Text(200, "updates") }
+`)
+	composition := filepath.Join(root, "app", "routes.go")
+	writeOpenAPIFile(t, composition, `package app
+import (
+	"example.org/updates"
+	"goforj.dev/web"
+)
+func ProvideRoutes(c *updates.Controller) []web.RouteGroup {
+	var routes web.RouteMap
+	api := routes.Group("/api")
+	api.Mount(c.Routes())
+	return routes.Groups()
+}
+`)
+	input, err := resolvePaths(paths{
+		root:             root,
+		routeComposition: composition,
+		out:              filepath.Join(root, "build", "api_index.json"),
+		diagnostics:      filepath.Join(root, "build", "diagnostics.json"),
+		openAPI:          filepath.Join(root, "build", "openapi.json"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newTestRunner().runIndex(input, runOptions{strict: true}); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := os.ReadFile(input.openAPI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(spec, []byte(`"/api/updates"`)) {
+		t.Fatalf("missing mounted dependency in OpenAPI: %s", spec)
+	}
+}
