@@ -399,6 +399,12 @@ jobs:
             $2 == "TestRenderedJobsSourceMetrics" ||
             $2 == "TestRenderedSchedulerSourceMetrics" {print $2}
           ' "$plan" | paste -sd - -)
+          # Mixed shards compile the same SQLite, HTTP and ORM stack. Share
+          # one Go build cache so a cold shard pays for those packages once.
+          if [[ -n "$fixtures" && -n "$demos" ]]; then
+            fixtures="$fixtures-$demos"
+            demos=""
+          fi
           echo "names=$fixtures" >> "$GITHUB_OUTPUT"
           echo "demos=$demos" >> "$GITHUB_OUTPUT"
 
@@ -417,11 +423,12 @@ jobs:
           path: ${{ runner.temp }}/demo-build
           key: fixture-demo-${{ steps.fixtures.outputs.demos }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
 
-      # Warm full App dependencies before the timed upgrade or parallel auth cases.
+      # Warm full App dependencies before time-limited renders on a cold cache.
       - name: warm full App dependencies
         if: |
           steps.fixture-cache.outputs.cache-hit != 'true' &&
-          (contains(steps.fixtures.outputs.names, 'TestGeneratedAuthRenderedIntegration') ||
+          (contains(steps.fixtures.outputs.names, 'TestSearchResourceFullComposition') ||
+           contains(steps.fixtures.outputs.names, 'TestGeneratedAuthRenderedIntegration') ||
            contains(steps.fixtures.outputs.names, 'TestMakeAppBuildsNamedAppAfterFullRender'))
         env:
           GOCACHE: ${{ runner.temp }}/fixture-build

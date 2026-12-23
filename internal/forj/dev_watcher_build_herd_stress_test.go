@@ -3,9 +3,9 @@
 package forj
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"math/rand"
 	"os"
 	"path/filepath"
@@ -90,7 +90,8 @@ func TestDevWatcherBuildThunderingHerd(t *testing.T) {
 			Command: command("custom", "prepare", 13*time.Millisecond), Postpone: true,
 		},
 	}
-	controller, err := newDevWatcherController(compiled, nil, io.Discard, io.Discard, false)
+	var output bytes.Buffer
+	controller, err := newDevWatcherController(compiled, nil, &output, &output, false)
 	if err != nil {
 		t.Fatalf("start build-herd watcher controller: %v", err)
 	}
@@ -100,6 +101,7 @@ func TestDevWatcherBuildThunderingHerd(t *testing.T) {
 			controller.stop(5 * time.Second)
 		}
 		if t.Failed() {
+			t.Logf("build-herd subprocess output:\n%s", output.String())
 			t.Logf("build-herd state: %+v", readDevWatcherBuildHerdState(t, statePath))
 		}
 	})
@@ -418,25 +420,6 @@ func updateDevWatcherBuildHerdState(path string, update func(*devWatcherBuildHer
 		return err
 	}
 	return updateErr
-}
-
-// acquireDevWatcherBuildHerdStateLock uses atomic directory creation because the stress helper must run unchanged on every supported OS.
-func acquireDevWatcherBuildHerdStateLock(path string) (func(), error) {
-	deadline := time.Now().Add(devWatcherBuildHerdTimeout)
-	for {
-		err := os.Mkdir(path, 0o700)
-		if err == nil {
-			return func() { _ = os.Remove(path) }, nil
-		}
-		if !os.IsExist(err) {
-			return nil, err
-		}
-		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("acquire build-herd state lock: timed out")
-		}
-		timer := time.NewTimer(time.Millisecond)
-		<-timer.C
-	}
 }
 
 // loadDevWatcherBuildHerdState returns one consistent state snapshot under the same writer lock.
