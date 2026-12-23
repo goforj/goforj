@@ -44,9 +44,9 @@ As of September 5, 2026, the baseline is merged in all 22 non-docs repositories.
 
 `github.com/klauspost/compress` must resolve to v1.20.2 or newer in the framework, renderer warm module, generated Apps, and rebuilt Docker plugins and engine binaries. [GHSA-fpmh-frq8-7rj8](https://github.com/klauspost/compress/security/advisories/GHSA-fpmh-frq8-7rj8) describes a crafted zstd frame that panics in both buffered and streaming decoders on earlier versions.
 
-The test image rebuilds Buildx and Compose from their configured releases. It also rebuilds `dockerd`, `containerd`, and `ctr` from the packaged engine source revisions, preserving their original toolchains, build tags, CGO settings, and version metadata. The engine rebuild also enforces the existing patched `golang.org/x/net` minimum used by the plugins, so scanner-visible HTTP/2 security fixes survive the rebuild. Rebuilt engine revisions carry a `-goforj.1` suffix. Native build dependencies stay in a separate build stage, and application tests retain the configured Go compiler.
+The test image uses [Go 1.27.5](https://go.dev/doc/devel/release#go1.27.5) for application tests and to build the pinned Buildx and Compose releases. Both plugins use `golang.org/x/net` v0.65.0. The framework's minimum Go version stays at 1.27.0.
 
-The image's application toolchain and rebuilt Docker plugins use Go 1.26.10 for the `crypto/x509` certificate-validation fix. The containerd rebuild also selects Go JOSE v4.1.7 to reject malformed RSA key parameters. These image fixes do not change the framework's Go 1.26 minimum.
+The image also rebuilds `dockerd`, `containerd` and `ctr` from the packaged engine revisions. The rebuilds preserve their original toolchains, build tags, CGO settings and version metadata. They require at least `golang.org/x/net` v0.65.0 for the [HTTP fix](https://pkg.go.dev/vuln/GO-2026-7051). The containerd rebuild also selects Go JOSE v4.1.7. Rebuilt engine revisions carry a `-goforj.1` suffix. Native build dependencies stay in a separate stage.
 
 An upstream advisory can be public before it appears in the global advisory index or Go vulnerability database. The two-block fixture in `internal/backup/zstd_security_test.go` independently verifies decoder rejection, so a clean scanner result alone does not establish this fix.
 
@@ -58,15 +58,15 @@ Echo v5.4 changes runtime proxy trust. Loopback, private, link-local, and unix-s
 
 The generated `echoweb.NewServer` bootstrap does not expose the native extractor. For that bootstrap, deploy through a trusted local or private proxy that replaces incoming scheme headers. Deployments that must trust public proxy CIDRs directly need a custom bootstrap using `echoweb.New`: configure its native extractor before serving, mount the existing routes and middleware, and retain the HTTP lifecycle and shutdown handling. Do not mutate the extractor from request middleware.
 
-This dependency correction changes no GoForj API or configuration format and retains the framework's Go 1.26 minimum. The standalone native-Echo profiling fixture requires Go 1.26 for its fixed `golang.org/x/net` dependency, and the OpenAPI fixture requires Go 1.26 for the web adapter; the standard-library comparison fixtures retain Go 1.25. Existing Apps must update their Echo dependency and review proxy configuration; an unpublished web-library main commit alone does not update their module graph.
+This Echo update preserved the GoForj API and configuration format. Existing Apps must update their Echo dependency and review their proxy configuration. Check `go list -m github.com/labstack/echo/v5` in each Project to verify the selected release.
 
 Echo v5.4.4 also fixes static-route handling and proxy identity extraction. Storage v0.6.1 updates Go JOSE to v4.1.7 and Chi to v5.5.0. These fixes reach existing Apps when their module dependencies are updated.
 
 ## Published Sibling Baseline
 
-The dependency catalog, generated Apps, integration fixtures and renderer warm module use [Events v0.2.1](https://github.com/goforj/events/releases/tag/v0.2.1) and [Storage v0.19.1](https://github.com/goforj/storage/releases/tag/v0.19.1). Cache core, test helpers and drivers use [v0.4.3](https://github.com/goforj/cache/releases/tag/v0.4.3), while the Cache root remains v0.4.0: newer Cache roots require Go 1.27, and their independently versioned drivers work with the retained root on Go 1.26. Dependabot holds the incompatible root line while allowing core and driver updates.
+GoForj and new Projects require Go 1.27. Check the [dependency catalog](../../internal/coredeps/modules.go) for the versions selected by the renderer and [the render-warm module](../../tools/renderwarm/go.mod) for the versions CI prepares. For an existing Project, run `forj render`, review the changes to `go.mod` and check the selected versions with `go list -m all`.
 
-GoForj and generated Apps retain Go 1.26. The all-driver Cache integration fixture now requires Go 1.26 because its NATS driver selects a dependency with that minimum. Storage now takes a context per call. See the [upgrade notes](../../UPGRADING.md#storage-operations-take-a-context) for the API migration. The sibling release notes document each driver's compiler requirement. Existing Apps receive the catalog selections on their next `forj render` and should review the HTTP proxy guidance above.
+Review the HTTP proxy guidance above before deploying. If your App still uses Storage without passing a context to each operation, follow the [Storage upgrade notes](../../UPGRADING.md#storage-operations-take-a-context).
 
 ## Exception Policy
 
