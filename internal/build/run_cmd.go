@@ -51,30 +51,10 @@ func (c *RunCmd) Define(cmd *command.Command) {
 	cmd.Arg(&c.Args).Passthrough().Help("Arguments passed through to the compiled app")
 }
 
-// Run executes generation, API indexing, and the generated app command.
+// Run delegates App arguments to a validated executable and forwards its exit status.
 func (c *RunCmd) Run() error {
-	root, err := resolveProjectRoot(c.Root)
-	if err != nil {
+	if err := c.launch(c.startBinary); err != nil {
 		return err
-	}
-	c.waitCh = nil
-	c.process = nil
-	c.outputGate = nil
-	c.transientProgress = shouldUseTransientRunProgress(c.Timings)
-	runArgs, err := c.runArgsAt(root)
-	if err != nil {
-		return err
-	}
-	if err := c.pipeline.Run(root, "run", Step{
-		Name: c.launchCommand(runArgs),
-		Run:  c.runBinary,
-	}, RunOptions{
-		Timings:                  c.Timings,
-		APIIndexStrict:           c.APIIndexStrict,
-		TransientProgress:        c.transientProgress,
-		ClearProgressBeforeFinal: shouldClearRunProgressBeforeFinal(c.transientProgress, c.shouldPreserveTTY()),
-	}); err != nil {
-		return c.handlePipelineError(err)
 	}
 	if c.outputGate != nil {
 		c.outputGate.Release()
@@ -88,16 +68,87 @@ func (c *RunCmd) Run() error {
 	return nil
 }
 
+// RunHelp gives root help the same validation and publication boundary as App commands.
+// The probe owns its timeout so generation and compilation do not consume it.
+func (c RunCmd) RunHelp(probe func(string) error) error {
+	c.Args = []string{"--help"}
+	return c.launch(func(_ string, _ []string, prepared preparedRunBinary) (string, error) {
+		defer prepared.cleanup()
+		return "help", probe(prepared.executable)
+	})
+}
+
+// runLauncher owns the executable lease and any temporary files after handoff.
+type runLauncher func(string, []string, preparedRunBinary) (string, error)
+
+// launch validates the same executable for an interactive command or a bounded help probe.
+func (c *RunCmd) launch(start runLauncher) error {
+	root, err := resolveProjectRoot(c.Root)
+	if err != nil {
+		return err
+	}
+	c.waitCh = nil
+	c.process = nil
+	c.outputGate = nil
+	c.transientProgress = shouldUseTransientRunProgress(c.Timings)
+	runArgs, err := c.runArgsAt(root)
+	if err != nil {
+		return err
+	}
+	inputs := c.runContext(root, runArgs[0])
+	if prepared, ok := cachedLaunch(root, runArgs[0], inputs); ok {
+		_, err := start(root, runArgs, prepared)
+		return err
+	}
+	var manifest runManifest
+	if err := c.pipeline.Run(root, "run", Step{
+		Name: c.launchCommand(runArgs),
+		Run: func(root string) (string, error) {
+			manifest = c.discoverManifest(root, runArgs[0], inputs)
+			return c.prepareAndStart(root, runArgs, &manifest.Executable, start)
+		},
+	}, RunOptions{
+		Timings:                  c.Timings,
+		APIIndexStrict:           c.APIIndexStrict,
+		TransientProgress:        c.transientProgress,
+		ClearProgressBeforeFinal: shouldClearRunProgressBeforeFinal(c.transientProgress, c.shouldPreserveTTY()),
+	}); err != nil {
+		return c.handlePipelineError(err)
+	}
+	if manifest.Executable != "" && manifest.Digest != "" &&
+		inputs == c.runContext(root, runArgs[0]) &&
+		manifest.Digest == runInputs(root, inputs, manifest.Paths, 0) {
+		saveLaunch(root, runArgs[0], manifest)
+	}
+	return nil
+}
+
 // runBinary starts the source app process without waiting for it to finish.
 func (c *RunCmd) runBinary(root string) (string, error) {
 	args, err := c.runArgsAt(root)
 	if err != nil {
 		return "", err
 	}
+	return c.prepareAndStart(root, args, nil, c.startBinary)
+}
+
+// prepareAndStart captures the checked inode while the launch lease is still held.
+func (c *RunCmd) prepareAndStart(root string, args []string, stamp *string, start runLauncher) (string, error) {
 	prepared, err := c.preflightBinary(root, args[0])
 	if err != nil {
 		return "", err
 	}
+	if stamp != nil && !prepared.reused {
+		prepared.pinBuild(runCachePath(root, args[0]))
+	}
+	if stamp != nil && prepared.lease != nil {
+		*stamp = executableStamp(prepared.executable)
+	}
+	return start(root, args, prepared)
+}
+
+// startBinary gives cached and freshly compiled commands identical process semantics.
+func (c *RunCmd) startBinary(root string, args []string, prepared preparedRunBinary) (string, error) {
 	cmd := exec.Command(prepared.executable, args[1:]...)
 	cmd.Dir = root
 	if c.shouldPreserveTTY() {
@@ -120,6 +171,7 @@ func (c *RunCmd) runBinary(root string) (string, error) {
 		prepared.cleanup()
 		return "", fmt.Errorf("start compiled app: %w", err)
 	}
+	prepared.releaseLaunch()
 	c.process = cmd.Process
 	waitCh := make(chan error, 1)
 	go func() {
@@ -139,17 +191,33 @@ func (c *RunCmd) runBinary(root string) (string, error) {
 		case <-time.After(2 * time.Second):
 		}
 	}
+	if prepared.reused {
+		return "started, reused binary", nil
+	}
 	return "started", nil
 }
 
-// preparedRunBinary owns the temporary executable produced by compilation preflight.
+// preparedRunBinary owns a temporary directory and may lease a stable launch path.
 type preparedRunBinary struct {
 	executable string
+	tempDir    string
+	lease      *os.File
+	reused     bool
 }
 
-// cleanup removes the one-shot executable after start failure or process exit.
-func (p preparedRunBinary) cleanup() {
-	_ = os.RemoveAll(filepath.Dir(p.executable))
+// releaseLaunch lets another command replace the link once the kernel has
+// started the checked executable. Long-running children never hold the lock.
+func (p *preparedRunBinary) releaseLaunch() {
+	if p.lease != nil {
+		_ = p.lease.Close()
+		p.lease = nil
+	}
+}
+
+// cleanup removes only the private directory, never the shared launch path.
+func (p *preparedRunBinary) cleanup() {
+	p.releaseLaunch()
+	_ = os.RemoveAll(p.tempDir)
 }
 
 // preflightBinary proves the selected run package compiles before a candidate API contract can be published.
@@ -158,7 +226,16 @@ func (c *RunCmd) preflightBinary(root string, packagePath string) (preparedRunBi
 	if err != nil {
 		return preparedRunBinary{}, fmt.Errorf("prepare app compilation: %w", err)
 	}
-	prepared := preparedRunBinary{executable: filepath.Join(outputDir, runPreflightExecutableName())}
+	prepared := preparedRunBinary{
+		executable: filepath.Join(outputDir, runPreflightExecutableName()),
+		tempDir:    outputDir,
+	}
+
+	cache := runCachePath(root, packagePath)
+	if cache != "" && c.reuseExecutable(root, packagePath, &prepared, cache) {
+		prepared.reused = true
+		return prepared, nil
+	}
 
 	cmd := exec.Command("go", "build", "-o", prepared.executable, packagePath)
 	cmd.Dir = root
@@ -167,6 +244,9 @@ func (c *RunCmd) preflightBinary(root string, packagePath string) (preparedRunBi
 	}
 	output, err := cmd.CombinedOutput()
 	if err == nil {
+		if cache != "" {
+			cacheRunBinary(prepared.executable, cache)
+		}
 		return prepared, nil
 	}
 	prepared.cleanup()

@@ -138,6 +138,8 @@ Important reminders:
 
 ### App Commands
 
+See the [App command cache](../maintainer/app-command-cache.md) for dependency discovery, invalidation, and startup benchmarks.
+
 Mental model:
 
 - `forj <app-command>` is the normal generated App development surface

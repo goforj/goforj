@@ -118,7 +118,9 @@ func Run() {
 			help.FrameworkFormatter(os.Stdout, model)
 			if inGeneratedApp {
 				printAppUsageHelp(apps)
-				if err := printGeneratedAppHelp(apps, appHelpTimeout); err != nil {
+				if len(args) == 0 {
+					printCurrentAppHelp(apps, app.RootCmd().RootCmd.RunCmd)
+				} else if err := printGeneratedAppHelp(apps, appHelpTimeout); err != nil {
 					if code, ok := build.ChildExitCode(err); ok {
 						os.Exit(code)
 					}
@@ -627,7 +629,11 @@ func renderAppUsageRow(command string, help string) {
 
 // printGeneratedAppHelp prints generated app help screens in app order after collecting them concurrently.
 func printGeneratedAppHelp(apps []string, timeout time.Duration) error {
-	all := collectGeneratedAppHelp(apps, timeout)
+	return renderGeneratedAppHelp(collectGeneratedAppHelp(apps, timeout))
+}
+
+// renderGeneratedAppHelp keeps the same command grouping for source and runtime help.
+func renderGeneratedAppHelp(all []appHelpResult) error {
 	for _, r := range all {
 		if r.partial {
 			reportPartial(r.app)
@@ -908,6 +914,11 @@ func runAppHelpForApp(appName string, multi bool, timeout time.Duration) (string
 	if !regularFileExists(binPath) {
 		return "", errAppBinaryNotFound
 	}
+	return probeAppHelp(binPath, appName, multi, timeout)
+}
+
+// probeAppHelp limits the child process independently of any preceding build.
+func probeAppHelp(binPath, appName string, multi bool, timeout time.Duration) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	command := exec.CommandContext(ctx, binPath, "--help")
