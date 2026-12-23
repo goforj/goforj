@@ -241,14 +241,14 @@ func TestRunCmdPreservesTTYForAppCommands(t *testing.T) {
 	}
 }
 
-func TestShouldClearRunProgressBeforeFinal(t *testing.T) {
-	if !shouldClearRunProgressBeforeFinal(true, true) {
+func TestShouldClearBeforeAppStart(t *testing.T) {
+	if !shouldClearBeforeAppStart(true, true) {
 		t.Fatal("expected transient progress to clear before a TTY-preserved app command")
 	}
-	if shouldClearRunProgressBeforeFinal(false, true) {
+	if shouldClearBeforeAppStart(false, true) {
 		t.Fatal("expected non-transient progress not to clear before final command")
 	}
-	if shouldClearRunProgressBeforeFinal(true, false) {
+	if shouldClearBeforeAppStart(true, false) {
 		t.Fatal("expected non-TTY-preserved app command to use the output gate instead")
 	}
 }

@@ -78,6 +78,15 @@ The build pipeline constructs a dedicated `Console` whose stdout and stderr both
 target the status stream. That keeps transient build progress isolated from
 machine-readable command output.
 
+On an interactive terminal, `internal/build/step_loader.go` waits 150 ms before
+showing the `Console.StepLoader` line. Assets and Wire can run together. Each
+worker updates its own indicator, so the line shows which work is still running.
+Keep the grouped pipeline step intact for `--timings` and the `forj dev` markers.
+
+Explicit builds leave a summary with elapsed time. Delegated commands clear
+the line before the App takes over the terminal. Debug logs, redirected stderr
+and timing reports bypass the animation.
+
 The `forj dev` Bubble Tea implementation may consume console marks, colors, and
 text utilities, but Bubble Tea remains the owner of the interactive terminal
 experience.

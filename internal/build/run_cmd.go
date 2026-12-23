@@ -33,6 +33,7 @@ type RunCmd struct {
 	process           *os.Process
 	outputGate        *firstOutputGate
 	transientProgress bool
+	progress          buildProgressReporter
 }
 
 // NewRunCmd creates the command that compiles and launches an app from its selected source package.
@@ -90,6 +91,7 @@ func (c *RunCmd) launch(start runLauncher) error {
 	c.waitCh = nil
 	c.process = nil
 	c.outputGate = nil
+	c.progress = nil
 	c.transientProgress = shouldUseTransientRunProgress(c.Timings)
 	runArgs, err := c.runArgsAt(root)
 	if err != nil {
@@ -107,12 +109,7 @@ func (c *RunCmd) launch(start runLauncher) error {
 			manifest = c.discoverManifest(root, runArgs[0], inputs)
 			return c.prepareAndStart(root, runArgs, &manifest.Executable, start)
 		},
-	}, RunOptions{
-		Timings:                  c.Timings,
-		APIIndexStrict:           c.APIIndexStrict,
-		TransientProgress:        c.transientProgress,
-		ClearProgressBeforeFinal: shouldClearRunProgressBeforeFinal(c.transientProgress, c.shouldPreserveTTY()),
-	}); err != nil {
+	}, c.runOptions()); err != nil {
 		return c.handlePipelineError(err)
 	}
 	if manifest.Executable != "" && manifest.Digest != "" &&
@@ -166,6 +163,9 @@ func (c *RunCmd) startBinary(root string, args []string, prepared preparedRunBin
 	}
 	if c.Env != nil {
 		cmd.Env = c.Env
+	}
+	if c.progress != nil && shouldClearBeforeAppStart(c.transientProgress, c.shouldPreserveTTY()) {
+		c.progress.State("done")
 	}
 	if err := cmd.Start(); err != nil {
 		prepared.cleanup()
@@ -251,6 +251,9 @@ func (c *RunCmd) preflightBinary(root string, packagePath string) (preparedRunBi
 	}
 	prepared.cleanup()
 	if detail := strings.TrimSpace(string(output)); detail != "" {
+		if c.progress != nil {
+			c.progress.State("failed")
+		}
 		printBuildFailureDetail(detail)
 	}
 	return preparedRunBinary{}, fmt.Errorf("compile app target: %w", err)
@@ -289,8 +292,22 @@ func (c *RunCmd) shouldPreserveTTY() bool {
 	return c.PreserveTTY || len(c.Args) > 0
 }
 
-// shouldClearRunProgressBeforeFinal reports whether progress should clear before the app owns the TTY.
-func shouldClearRunProgressBeforeFinal(transientProgress bool, preserveTTY bool) bool {
+// runOptions keeps the loader visible during compilation until the child needs the terminal.
+func (c *RunCmd) runOptions() RunOptions {
+	opts := RunOptions{
+		Timings:           c.Timings,
+		APIIndexStrict:    c.APIIndexStrict,
+		TransientProgress: c.transientProgress,
+	}
+	if c.transientProgress {
+		c.progress = newBuildProgressReporter(false, opts)
+		opts.progress = c.progress
+	}
+	return opts
+}
+
+// shouldClearBeforeAppStart reports whether progress should clear before the app owns the TTY.
+func shouldClearBeforeAppStart(transientProgress bool, preserveTTY bool) bool {
 	return transientProgress && preserveTTY
 }
 

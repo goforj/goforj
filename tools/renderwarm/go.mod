@@ -36,7 +36,7 @@ require (
 	goforj.dev/cache/cachecore v0.10.2
 	goforj.dev/cache/driver/rediscache v0.10.2
 	goforj.dev/command v0.4.0
-	goforj.dev/console v0.7.0
+	goforj.dev/console v0.7.1-0.20261223073153-3092f8ac7eaf
 	goforj.dev/crypt/v2 v2.0.0
 	goforj.dev/env/v3 v3.0.0
 	goforj.dev/events v0.5.2
