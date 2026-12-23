@@ -97,7 +97,9 @@ func runModuleRenamePromptIntegration(t *testing.T, root, forj, input string, ar
 	defer cancel()
 	command := exec.CommandContext(ctx, forj, append([]string{"project:rename-module"}, args...)...)
 	command.Dir = root
-	command.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{"GOWORK": "off", "TERM": "dumb", "NO_COLOR": "1", "CI": "false"})
+	command.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv(map[string]string{
+		"TERM": "dumb", "NO_COLOR": "1", "CI": "false",
+	}))
 	terminal, err := pty.Start(command)
 	if err != nil {
 		t.Fatal(err)

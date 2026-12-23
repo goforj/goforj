@@ -379,24 +379,33 @@ func selectIntegrationTestTargets(testNames []integrationTestName, shard framewo
 	return targets, len(targets), nil
 }
 
-// integrationTestSeconds estimates Linux runner work from runs 50556677736,
-// 50557549524 and 50559292203. Allow for cache restoration and occasional
-// misses on generated builds. Auth includes parallel cases omitted by Go's parent timer.
+// integrationTestSeconds accounts for cold builds in Linux run 51258492432
+// and warm builds in runs 50556677736, 50557549524 and 50559292203.
+// Parallel auth cases run after the parent timer stops.
 func integrationTestSeconds(test integrationTestName) int {
 	if test.packagePath == "goforj.dev/internal/forj" {
 		switch test.name {
+		case "TestProjectRenameModuleRenderedIntegration":
+			return 300
+		case "TestLocalProvidersRenderedComposition":
+			return 245
+		case "TestAuthorizationProject":
+			return 180
+		case "TestGeneratedAuthRenderedIntegration":
+			return 150
+		case "TestRenderedFeatureResourceComposition", "TestSearchResourceFullComposition":
+			return 120
 		case "TestRunnableScenarioPathIntegration":
 			return 95
-		case "TestLocalProvidersRenderedComposition", "TestProjectRenameModuleRenderedIntegration",
-			"TestRenderedAppTestkitCatalog":
+		case "TestRenderedAppTestkitCatalog", "TestDemoAppRenderIntegration":
 			return 85
-		case "TestGeneratedAuthRenderedIntegration":
+		case "TestDemoAppQueueDriversIntegration", "TestRenderedDemoAppStartupSourceMetrics",
+			"TestRenderedDemoAppMonitoringMetrics", "TestRenderedJobsSourceMetrics", "TestRenderedSchedulerSourceMetrics":
 			return 65
 		case "TestRenderedAppTestkit", "TestRemoveCacheWithIngressCarriers", "TestRenderedTelemetryContract":
 			return 55
 		case "TestLighthouseUIBundleIntegration", "TestMakeAppBuildsNamedAppAfterFullRender",
-			"TestRenderedAsyncTraceSeparateProcesses", "TestRenderedFeatureResourceComposition",
-			"TestSearchResourceFullComposition":
+			"TestRenderedAsyncTraceSeparateProcesses":
 			return 50
 		case "TestMakeFlowsIntegration":
 			return 45
@@ -405,9 +414,7 @@ func integrationTestSeconds(test integrationTestName) int {
 		case "TestMakeAppUpgrades", "TestNativeModelFlow", "TestMakeModelFlowIntegration",
 			"TestRenderedIngressResources", "TestSearchResourceWordAppRuntime":
 			return 30
-		case "TestDemoAppRenderIntegration", "TestDemoAppQueueDriversIntegration",
-			"TestRenderedDemoAppStartupSourceMetrics", "TestRenderedDemoAppMonitoringMetrics",
-			"TestRenderedJobsSourceMetrics", "TestRenderedSchedulerSourceMetrics":
+		case "TestAuthorizationLoading":
 			return 25
 		case "TestMakeCommandIntegration", "TestRenderedCLIHelpPreservesRenamedOwnerFormatters",
 			"TestLighthouseComponentIsolationIntegration", "TestLighthouseCombinedInspectRoutingIntegration",

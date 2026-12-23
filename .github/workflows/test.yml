@@ -380,6 +380,7 @@ jobs:
         run: |
           plan="$RUNNER_TEMP/framework/shard-${{ matrix.shard }}"
           fixtures=$(awk '
+            $2 == "TestAuthorizationProject" ||
             $2 == "TestRenderedAppTestkit" ||
             $2 == "TestLighthouseUIBundleIntegration" ||
             $2 == "TestMakeAppBuildsNamedAppAfterFullRender" ||
@@ -415,6 +416,8 @@ jobs:
         with:
           path: ${{ runner.temp }}/fixture-build
           key: fixture-${{ steps.fixtures.outputs.names }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+          restore-keys: |
+            fixture-${{ steps.fixtures.outputs.names }}-${{ steps.setup-go.outputs.go-version }}-
 
       - name: cache DemoApp dependencies independently of shard assignments
         if: steps.fixtures.outputs.demos != ''
@@ -422,12 +425,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/demo-build
           key: fixture-demo-${{ steps.fixtures.outputs.demos }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('internal/coredeps/modules.go', 'tools/renderwarm/go.sum') }}
+          restore-keys: |
+            fixture-demo-${{ steps.fixtures.outputs.demos }}-${{ steps.setup-go.outputs.go-version }}-
 
       # Warm full App dependencies before time-limited renders on a cold cache.
       - name: warm full App dependencies
         if: |
           steps.fixture-cache.outputs.cache-hit != 'true' &&
-          (contains(steps.fixtures.outputs.names, 'TestSearchResourceFullComposition') ||
+          (contains(steps.fixtures.outputs.names, 'TestAuthorizationProject') ||
+           contains(steps.fixtures.outputs.names, 'TestSearchResourceFullComposition') ||
            contains(steps.fixtures.outputs.names, 'TestGeneratedAuthRenderedIntegration') ||
            contains(steps.fixtures.outputs.names, 'TestMakeAppBuildsNamedAppAfterFullRender'))
         env:
