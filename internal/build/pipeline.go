@@ -7,15 +7,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"goforj.dev/str/v3"
 
-	"goforj.dev/console"
 	"goforj.dev/internal/apiindex"
 	"goforj.dev/internal/appassets"
-	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/generate"
 	"goforj.dev/internal/logger"
 	"goforj.dev/project"
@@ -24,8 +21,9 @@ import (
 
 // Step names one observable pipeline action whose runner receives the validated project root.
 type Step struct {
-	Name string
-	Run  func(root string) (string, error)
+	Name       string
+	Run        func(root string) (string, error)
+	activities []string
 }
 
 // Pipeline coordinates source generation, indexing, and the caller's final build or launch step.
@@ -34,6 +32,7 @@ type Pipeline struct {
 	apiIndex      apiindex.Preparer
 	prepareAssets func(root string, assets []appassets.Asset) (string, error)
 	prepareWire   func(root string) (string, error)
+	activity      *buildProgressTTYReporter
 }
 
 const buildProgressMarker = "__FORJ_BUILD_PROGRESS__"
@@ -65,48 +64,6 @@ func (buildProgressMarkerReporter) State(state string) {
 	fmt.Fprintf(os.Stderr, "%s %s\n", buildProgressMarker, strings.TrimSpace(state))
 }
 
-type buildProgressTTYReporter struct {
-	mu             sync.Mutex
-	loader         *console.Loader
-	started        bool
-	clearOnDone    bool
-	successMessage string
-}
-
-// Step starts the shared console loader on its first update and changes its durable label thereafter.
-func (r *buildProgressTTYReporter) Step(index int, total int, step string) {
-	r.loader.Update(fmt.Sprintf("%d/%d %s", index, total, strings.TrimSpace(step)))
-	r.mu.Lock()
-	if r.started {
-		r.mu.Unlock()
-		return
-	}
-	r.started = true
-	r.mu.Unlock()
-	// The reporter owns a dedicated console, so no other transient display can contend with it.
-	_ = r.loader.Start()
-}
-
-// State turns the live loader into the terminal outcome expected by the pipeline mode.
-func (r *buildProgressTTYReporter) State(state string) {
-	r.mu.Lock()
-	if !r.started {
-		r.mu.Unlock()
-		return
-	}
-	r.started = false
-	r.mu.Unlock()
-	if strings.EqualFold(strings.TrimSpace(state), "done") {
-		if r.clearOnDone {
-			r.loader.Stop()
-			return
-		}
-		r.loader.Success(r.successMessage)
-		return
-	}
-	r.loader.Fail("")
-}
-
 // RunOptions controls diagnostics, source selection, and progress behavior for one pipeline invocation.
 type RunOptions struct {
 	Timings  bool
@@ -118,10 +75,10 @@ type RunOptions struct {
 	// APIIndexStrict fails the pipeline when web indexing reports warnings or errors.
 	APIIndexStrict bool
 	// BuildTags keeps API indexing on the same conditional source surface as the final Go build.
-	BuildTags                []string
-	TransientProgress        bool
-	ClearProgressBeforeFinal bool
-	successMessage           string
+	BuildTags         []string
+	TransientProgress bool
+	progress          buildProgressReporter
+	successMessage    string
 }
 
 // NewPipeline creates a build pipeline whose index candidates share the final step's success boundary.
@@ -131,7 +88,6 @@ func NewPipeline(appLogger *logger.AppLogger, apiIndex apiindex.Preparer) Pipeli
 		apiIndex:      apiIndex,
 		prepareAssets: prepareAppAssets,
 	}
-	pipeline.prepareWire = pipeline.runWireGenerate
 	return pipeline
 }
 
@@ -149,7 +105,11 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 	}
 
 	debug := debugEnabled()
-	progress := newBuildProgressReporter(debug, opts)
+	progress := opts.progress
+	if progress == nil {
+		progress = newBuildProgressReporter(debug, opts)
+	}
+	p.activity, _ = progress.(*buildProgressTTYReporter)
 	progressState := "done"
 	defer func() {
 		progress.State(progressState)
@@ -181,16 +141,16 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 			}
 		}
 		if !opts.SkipWire && (opts.PreparationOnly || len(assets) == 0) {
-			steps = append(steps, Step{Name: "wire", Run: p.prepareWire})
+			steps = append(steps, Step{Name: "wire", Run: p.wire})
 		}
 	}
 	if !opts.PreparationOnly {
 		if len(assets) > 0 {
-			stepName := "assets + api-index"
+			activities := []string{"assets", "api-index"}
 			if !opts.SkipWire {
-				stepName = "assets + wire + api-index"
+				activities = []string{"assets", "wire", "api-index"}
 			}
-			steps = append(steps, Step{Name: stepName, Run: func(root string) (string, error) {
+			steps = append(steps, Step{Name: strings.Join(activities, " + "), activities: activities, Run: func(root string) (string, error) {
 				status, candidate, err := p.prepareAssetsWireAndAPIIndex(root, assets, !opts.SkipWire, opts.APIIndexStrict, opts.BuildTags...)
 				pendingAPIIndex = candidate
 				return status, err
@@ -204,6 +164,9 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 		}
 		steps = append(steps, final)
 	}
+	if p.activity != nil {
+		p.activity.configure(steps)
+	}
 	prettyTimings := opts.Timings && !buildProgressEnabled() && term.IsTerminal(int(os.Stderr.Fd()))
 	start := time.Now()
 	if prettyTimings {
@@ -214,9 +177,6 @@ func (p Pipeline) Run(root string, kind string, final Step, opts RunOptions) (er
 			p.logger.Info().Str("kind", kind).Str("step", step.Name).Msg("Running pipeline step")
 		}
 		progress.Step(index+1, len(steps), step.Name)
-		if !opts.PreparationOnly && index == len(steps)-1 && opts.ClearProgressBeforeFinal {
-			progress.State("done")
-		}
 		startedAt := time.Now()
 		var status string
 		if !opts.PreparationOnly && index == len(steps)-1 {
@@ -256,26 +216,36 @@ type apiIndexPreparationResult struct {
 
 // prepareAssetsWireAndAPIIndex overlaps assets with Go preparation while keeping Wire's writes ahead of API-index reads.
 func (p Pipeline) prepareAssetsWireAndAPIIndex(root string, assets []appassets.Asset, runWire bool, strict bool, buildTags ...string) (string, apiindex.Candidate, error) {
+	p.activity.begin("assets")
 	assetResults := make(chan assetPreparationResult, 1)
 	go func() {
 		status, err := p.prepareAssets(root, assets)
+		p.activity.end("assets", err)
 		assetResults <- assetPreparationResult{status: status, err: err}
 	}()
 	wireStatus := ""
 	var wireErr error
 	if runWire {
-		wireStatus, wireErr = p.prepareWire(root)
+		p.activity.begin("wire")
+		wireStatus, wireErr = p.wire(root)
+		p.activity.end("wire", wireErr)
 	}
 	apiIndexResult := apiIndexPreparationResult{}
 	if wireErr == nil {
+		p.activity.begin("api-index")
 		apiIndexResult.preparation, apiIndexResult.err = p.prepareAPIIndex(root, strict, buildTags...)
+		if apiIndexResult.err == nil {
+			p.activity.end("api-index", nil)
+		}
 	}
 	assetsResult := <-assetResults
 	// A bundler can replace go:embed targets during analysis. Retry once against
 	// the finished tree, without rerunning owner commands or publishing stale data.
-	if apiIndexResult.err != nil && apiIndexResult.preparation.Candidate == nil &&
-		assetsResult.err == nil && assetsResult.status != currentAssetsStatus {
-		apiIndexResult.preparation, apiIndexResult.err = p.prepareAPIIndex(root, strict, buildTags...)
+	if apiIndexResult.err != nil {
+		if apiIndexResult.preparation.Candidate == nil && assetsResult.err == nil && assetsResult.status != currentAssetsStatus {
+			apiIndexResult.preparation, apiIndexResult.err = p.prepareAPIIndex(root, strict, buildTags...)
+		}
+		p.activity.end("api-index", apiIndexResult.err)
 	}
 	statuses := make([]string, 0, 3)
 	if strings.TrimSpace(assetsResult.status) != "" {
@@ -338,33 +308,6 @@ func buildProgressEnabled() bool {
 	return value != "" && value != "0" && !strings.EqualFold(value, "false")
 }
 
-// newBuildProgressReporter selects private marker output, durable output, or an interactive console loader.
-func newBuildProgressReporter(debug bool, opts RunOptions) buildProgressReporter {
-	if buildProgressEnabled() {
-		return buildProgressMarkerReporter{}
-	}
-	if debug || opts.Timings || !term.IsTerminal(int(os.Stderr.Fd())) {
-		return buildProgressNoop{}
-	}
-	marks := console.DefaultMarks()
-	if !console.SupportsUnicode() {
-		marks = console.ASCIIMarks()
-	}
-	labels := clioutput.Labels(marks)
-	labels.Success = clioutput.ResultLabel()
-	progressConsole := console.New(console.Config{
-		Marks:          &labels,
-		Stdout:         os.Stderr,
-		Stderr:         os.Stderr,
-		LoaderInterval: 120 * time.Millisecond,
-	})
-	return &buildProgressTTYReporter{
-		loader:         progressConsole.Loader(""),
-		clearOnDone:    opts.TransientProgress,
-		successMessage: opts.successMessage,
-	}
-}
-
 // terminalTiming separates stage names from durations without repeating the invocation.
 func terminalTiming(name string, elapsed time.Duration, status string) string {
 	switch name {
@@ -424,11 +367,20 @@ func (p Pipeline) runTemplGenerate(root string) (string, error) {
 	if err != nil {
 		detail := strings.TrimSpace(string(output))
 		if detail != "" {
+			p.activity.failBeforeDetail("templ")
 			printBuildFailureDetail(detail)
 		}
 		return "", fmt.Errorf("templ generate: %w", err)
 	}
 	return "generated", nil
+}
+
+// wire binds the default runner to this invocation's terminal display.
+func (p Pipeline) wire(root string) (string, error) {
+	if p.prepareWire != nil {
+		return p.prepareWire(root)
+	}
+	return p.runWireGenerate(root)
 }
 
 // runWireGenerate evaluates every configured dependency-injection root beneath the selected project.
@@ -488,6 +440,7 @@ func (p Pipeline) runWireCommand(wirePath string, debug bool) (string, error) {
 		err = retryErr
 	}
 	if result.detail != "" {
+		p.activity.failBeforeDetail("wire")
 		printBuildFailureDetail(result.detail)
 		return "", fmt.Errorf("wire (%s): %w", wirePath, err)
 	}
