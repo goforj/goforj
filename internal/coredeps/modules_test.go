@@ -137,6 +137,8 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		module  string
 		version string
 	}{
+		{module: "github.com/goforj/authz", version: "v0.3.0"},
+		{module: "github.com/goforj/authz/rbac/ormrbac", version: "v0.1.0"},
 		{module: "goforj.dev/metrics", version: "v0.3.0"},
 		{module: "goforj.dev/search", version: "v0.3.0"},
 		{module: "goforj.dev/search/driver/blevesearch", version: "v0.3.0"},
