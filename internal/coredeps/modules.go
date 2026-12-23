@@ -14,7 +14,7 @@ import (
 const FrameworkModuleMinimum = "v0.56.1-0.20261219013056-2481b3e43380"
 
 // authorizationFrameworkMinimum keeps the controller and policy makers aligned with the generated access rules.
-const authorizationFrameworkMinimum = "v0.57.1-0.20261222034005-90cd1d7a8293"
+const authorizationFrameworkMinimum = "v0.58.0"
 
 // FrameworkMinimumFor keeps existing Projects on their usual baseline until they opt in.
 func FrameworkMinimumFor(components project.Components) string {
@@ -29,8 +29,8 @@ const FrameworkModuleFallback = FrameworkModuleMinimum
 
 // pinnedModuleVersions records validated framework releases and ecosystem security minimums for rendered projects.
 var pinnedModuleVersions = map[string]string{
-	"github.com/goforj/authz":                                       "v0.2.1-0.20261222061207-a7ac70be05fc",
-	"github.com/goforj/authz/rbac/ormrbac":                          "v0.0.0-20261222061222-62d023024b08",
+	"github.com/goforj/authz":                                       "v0.3.0",
+	"github.com/goforj/authz/rbac/ormrbac":                          "v0.1.0",
 	"github.com/imroc/req/v3":                                       "v3.61.0",
 	"github.com/gomodule/redigo":                                    "v1.9.3",
 	"github.com/fsnotify/fsnotify":                                  "v1.10.1",
