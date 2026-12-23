@@ -152,7 +152,7 @@ func TestQualityReleaseVersionsArePinned(t *testing.T) {
 		{module: "goforj.dev/cache/driver/sqlcore", version: "v0.10.2"},
 		{module: "goforj.dev/cache/driver/sqlitecache", version: "v0.10.2"},
 		{module: "goforj.dev/command", version: "v0.4.0"},
-		{module: "goforj.dev/console", version: "v0.7.1-0.20261223073153-3092f8ac7eaf"},
+		{module: "goforj.dev/console", version: "v0.8.0"},
 		{module: "goforj.dev/mail", version: "v0.4.1"},
 		{module: "goforj.dev/mail/mailses", version: "v0.4.0"},
 		{module: "github.com/goforj/execx", version: "v1.2.2"},

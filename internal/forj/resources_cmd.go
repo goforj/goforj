@@ -136,20 +136,22 @@ func printInventory(out io.Writer, app string, items []inventoryItem, detail, ch
 
 // inventoryDetails keeps long configuration keys and driver lists aligned when they wrap.
 func inventoryDetails(item inventoryItem) string {
-	fields := []console.KeyValue{console.KV("Driver", item.Driver), console.KV("Source", item.Source)}
+	c := console.Default()
+	fields := c.Summary().
+		Row("Driver", item.Driver).
+		Row("Source", item.Source)
 	if item.Backend != "" {
-		fields = append(fields, console.KV("Backend", item.Backend))
+		fields.Row("Backend", item.Backend)
 	}
 	if len(item.Supported) > 0 {
-		fields = append(fields, console.KV("Supported", strings.Join(item.Supported, ", ")))
+		fields.Row("Supported", strings.Join(item.Supported, ", "))
 	}
 	if item.Accessor != "" {
-		fields = append(fields, console.KV("Accessor", console.Colorize(console.ColorCyan, item.Accessor)))
+		fields.Row("Accessor", c.Colorize(console.ColorCyan, item.Accessor))
 	} else if item.Name != "default" || item.Default {
-		fields = append(fields, console.KV("Accessor", "not found, run forj generate"))
+		fields.Row("Accessor", "not found, run forj generate")
 	}
-	fields = append(fields, console.KV("Health", inventoryHealth(item.Health)))
-	return console.RenderKeyValues(fields...)
+	return fields.Row("Health", inventoryHealth(item.Health)).Render()
 }
 
 // inventoryTable omits the backend column when no queue needs a separate transport name.
@@ -185,20 +187,21 @@ func inventoryTable(items []inventoryItem, check bool) string {
 		}
 		width += longest
 	}
-	if width <= console.Width() {
-		return console.RenderTable(headers, rows, console.TableCompact())
+	c := console.Default()
+	if width <= c.Width() {
+		return c.RenderTable(headers, rows, console.TableCompact())
 	}
 	// Keep identifiers together in narrow terminal panes.
 	blocks := make([]string, 0, len(rows))
 	for _, row := range rows {
-		title := console.Style(row[0]+" · "+row[1], console.StyleBold)
-		fields := []console.KeyValue{}
+		title := c.Style(row[0]+" · "+row[1], console.StyleBold)
+		fields := c.Summary()
 		for i := 2; i < len(row); i++ {
 			if row[i] != "" {
-				fields = append(fields, console.KV(headers[i], row[i]))
+				fields.Row(headers[i], row[i])
 			}
 		}
-		blocks = append(blocks, console.Wrap(title, console.Width())+"\n"+console.RenderKeyValues(fields...))
+		blocks = append(blocks, c.Wrap(title, c.Width())+"\n"+fields.Render())
 	}
 	return strings.Join(blocks, "\n\n")
 }
