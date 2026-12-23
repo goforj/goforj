@@ -140,8 +140,10 @@ func assertRenderedAuthContract(t *testing.T, root string, oauth bool) {
 	if !ok || len(login.Security) != 0 {
 		t.Fatal("expected public login")
 	}
-	if len(doc.Paths[prefix+"me"]["get"].Security) != 2 {
-		t.Fatal("missing account cookie policy")
+	for _, path := range []string{prefix + "me", "/api/v1/hello"} {
+		if len(doc.Paths[path]["get"].Security) != 2 {
+			t.Fatalf("missing account cookie policy on %s", path)
+		}
 	}
 	refresh := doc.Paths[prefix+"refresh"]["post"].Security
 	if len(refresh) != 1 || refresh[0]["authRefresh"] == nil {

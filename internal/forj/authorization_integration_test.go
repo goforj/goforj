@@ -23,6 +23,7 @@ func TestAuthorizationProject(t *testing.T) {
 		Config:    project.Config{ProjectName: "Portal", GoModuleName: "example.com/portal", Render: project.RenderConfig{Components: components}, Apps: map[string]project.AppConfig{"worker": {Components: worker}}},
 	}
 	testkit.RenderProjectWithForj(t, dir, request)
+	assertRenderedAuthContract(t, dir, components.OAuth)
 	forj := testkit.EnsureIntegrationForjBinary(t)
 	run := authorizationRunner(t, dir)
 	// The API and worker share a database. Each migration must have exactly one owner.
