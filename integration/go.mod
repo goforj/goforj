@@ -129,7 +129,7 @@ require (
 	go.shabbyrobe.org/gocovmerge v0.0.0-20230507111327-fa4f82cfbf4d // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	goforj.dev/command v0.4.0 // indirect
-	goforj.dev/console v0.7.1-0.20261223073153-3092f8ac7eaf // indirect
+	goforj.dev/console v0.8.0 // indirect
 	goforj.dev/crypt/v2 v2.0.0 // indirect
 	goforj.dev/env/v3 v3.0.0 // indirect
 	goforj.dev/godump v1.11.0 // indirect
