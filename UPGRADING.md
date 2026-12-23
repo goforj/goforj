@@ -33,7 +33,15 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
-## Unreleased
+## v0.59.0
+
+### Update authorization dependencies
+
+For a Project generated with v0.58.0 and `rbac`, run `forj render --plan` with the v0.59.0 CLI. Review the plan, run `forj render` and check the selected versions with `go list -m github.com/goforj/authz github.com/goforj/authz/rbac/ormrbac`. New Projects use [authz v0.3.0 and ormrbac v0.1.0](https://github.com/goforj/authz/releases/tag/v0.3.0).
+
+The version updates require no new database migration. Keep your existing authorization migration, route rules in `app/authorization_http.go` and cache settings in `app/rbac.go`. Run `forj build` and check the permissions in `forj route:list --json`.
+
+## v0.58.0
 
 ### Enable authorization in an existing App
 
