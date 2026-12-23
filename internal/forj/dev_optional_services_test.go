@@ -281,7 +281,11 @@ func TestComposeStatusTimeout(t *testing.T) {
 func TestComposeStatusRecovery(t *testing.T) {
 	config := optionalServiceFixture(t, `
 case "$1" in
- up) while [ ! -f queried ]; do sleep 0.02; done; echo "Mailpit failed" >&2; exit 1 ;;
+ up) # A foreground fallback cannot wait for a query made after run returns.
+     test "$COMPOSE_PROFILES" = mailpit,victoriametrics,grafana,mysql
+     while [ ! -f queried ]; do sleep 0.02; done
+     echo "Mailpit failed" >&2
+     exit 1 ;;
  ps) if [ -f queried ]; then echo db-container; exit 0; fi
      if [ -f preparing ]; then touch queried; exit 1; fi ;;
 esac`)
@@ -297,6 +301,11 @@ esac`)
 	}
 	if err := services.waitForDatabase(ctx, "mysql"); err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-services.done:
+	case <-ctx.Done():
+		t.Fatalf("waiting for optional failure: %v", ctx.Err())
 	}
 	if services.err == nil || !strings.Contains(services.err.Error(), "Mailpit failed") {
 		t.Fatalf("lost optional failure: %v", services.err)
