@@ -127,7 +127,12 @@ func TestRunUsesPublishedBuild(t *testing.T) {
 	}
 	checkRun(t, root, pkg, "one!", false)
 	checkRun(t, root, pkg, "one!", true)
-	if got, err := exec.Command(filepath.Join(root, "bin", "app")).CombinedOutput(); err != nil || string(got) != "admin" {
+	// Windows requires an executable suffix even when go build -o publishes bin/app.
+	published := filepath.Join(t.TempDir(), runPreflightExecutableName())
+	if err := copyBuiltBinary(filepath.Join(root, "bin", "app"), published); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := exec.Command(published).CombinedOutput(); err != nil || string(got) != "admin" {
 		t.Fatalf("published build changed: %q, %v", got, err)
 	}
 }
