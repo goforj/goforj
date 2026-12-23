@@ -37,6 +37,12 @@ func (c *RunCmd) runContext(root, pkg string) string {
 	var settings []string
 	for _, entry := range env {
 		key, value, _ := strings.Cut(entry, "=")
+		// The selected package identifies the App. Spelling out the default
+		// App changes child help and routing variables without changing the build.
+		switch key {
+		case "FORJ_APP", "FORJ_COMMAND_PREFIX", "FORJ_MULTI_APP_HELP", "FORJ_NATIVE_COMMAND_NAMES":
+			continue
+		}
 		if key == "GOFLAGS" && value != "" {
 			return ""
 		}
@@ -51,7 +57,7 @@ func (c *RunCmd) runContext(root, pkg string) string {
 	}
 	slices.Sort(settings)
 	digest := sha256.New()
-	fmt.Fprintf(digest, "%q %q %q", root, pkg, settings)
+	fmt.Fprintf(digest, "%q %q %q %q", root, pkg, ActiveApp().Name, settings)
 	for dir := root; ; dir = filepath.Dir(dir) {
 		if !missingInput(filepath.Join(dir, "go.work")) {
 			return ""

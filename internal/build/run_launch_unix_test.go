@@ -420,3 +420,30 @@ func TestRunRedirectedCache(t *testing.T) {
 		})
 	}
 }
+
+// TestDefaultAppInvocationAliases keeps presentation and command spelling out of build identity.
+func TestDefaultAppInvocationAliases(t *testing.T) {
+	root := runFixture(t)
+	t.Setenv("FORJ_APP", "")
+	t.Setenv("FORJ_DEBUG", "")
+	t.Setenv("DEBUG", "")
+	t.Setenv("FORJ_BUILD_PROGRESS", "")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	run := RunCmd{Env: []string{"FORJ_COMMAND_PREFIX=forj"}}
+	key := run.runContext(root, "./cmd/app")
+	t.Setenv("FORJ_APP", "app")
+	run.Env = []string{"FORJ_APP=app", "FORJ_COMMAND_PREFIX=forj app", "FORJ_MULTI_APP_HELP=1", "FORJ_NATIVE_COMMAND_NAMES=run"}
+	if key == "" || run.runContext(root, "./cmd/app") != key {
+		t.Fatal("explicit default App missed the unqualified cache")
+	}
+	t.Setenv("FORJ_APP", "admin")
+	if run.runContext(root, "./cmd/admin") == key {
+		t.Fatal("named App reused default inputs")
+	}
+	t.Setenv("FORJ_APP", "app")
+	run.Env = append(run.Env, "CGO_ENABLED=0")
+	if run.runContext(root, "./cmd/app") == key {
+		t.Fatal("ignored a compiler setting")
+	}
+}
