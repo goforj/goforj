@@ -1,0 +1,131 @@
+package cli
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+const deploymentFixture = `project: shop-prod
+files: [compose.yml, production.yml]
+env_file: production.env
+apps:
+  app: {service: api, binary: /app}
+  admin: {service: staff, binary: /admin}
+`
+
+// TestDeploymentSelection confines automatic routing to a bound directory.
+func TestDeploymentSelection(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if cmd, err := deploymentCommand([]string{"about"}); cmd != nil || err != nil {
+		t.Fatalf("unbound command: %v %v", cmd, err)
+	}
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy/prod.yml", []byte(deploymentFixture+"host: deploy@host\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COMPOSE_PROFILES", "unrelated")
+	for _, args := range [][]string{{"--env", "prod", "deploy"}, {"--env=prod", "deploy"}} {
+		cmd, err := deploymentCommand(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"docker", "--host", "ssh://deploy@host", "compose", "--project-name", "shop-prod", "--env-file", "production.env", "--file", "compose.yml", "--file", "production.yml", "up", "--detach", "--wait", "--build"}
+		if !reflect.DeepEqual(cmd.Args, want) || strings.Contains(strings.Join(cmd.Env, "\n"), "COMPOSE_PROFILES=") {
+			t.Fatalf("wrong Compose invocation: %q", cmd.Args)
+		}
+	}
+	for _, args := range [][]string{{"--env"}, {"--env", "../prod", "ps"}, {"--env", "missing", "about"}, {"--env=prod"}, {"--env=prod", "down", "-v"}, {"--env=prod", "up", "-f", "other.yml"}, {"--env=prod", "admin"}} {
+		if _, err := deploymentCommand(args); err == nil {
+			t.Errorf("accepted %q", args)
+		}
+	}
+}
+
+// TestDeploymentBindingErrors prevents malformed release configuration from reaching source dispatch.
+func TestDeploymentBindingErrors(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, data := range []string{"", "{}", deploymentFixture + "bogus: true", deploymentFixture + "---\n{}", deploymentFixture + "host: -bad", strings.Replace(deploymentFixture, "/app", "relative", 1), strings.Replace(deploymentFixture, "compose.yml", "''", 1)} {
+		if err := os.WriteFile("forj.deploy.yml", []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := deploymentCommand([]string{"up"}); err == nil {
+			t.Errorf("accepted %q", data)
+		}
+	}
+}
+
+// TestReadyContainer exercises the JSON array and record formats emitted by Compose.
+func TestReadyContainer(t *testing.T) {
+	const ready = `{"Project":"shop","Service":"api","State":"running","ID":"selected","Health":"healthy"}`
+	for _, field := range []string{"shop", "api", "running", "healthy", "selected"} {
+		replacement := "different"
+		if field == "selected" {
+			replacement = ""
+		}
+		other := strings.Replace(ready, field, replacement, 1)
+		if _, err := readyContainer([]byte(other), "shop", "api"); err == nil {
+			t.Errorf("accepted mismatched %s", field)
+		}
+		for _, output := range []string{"[" + other + "," + ready + "]", other + "\n" + ready} {
+			id, err := readyContainer([]byte(output), "shop", "api")
+			if err != nil || id != "selected" {
+				t.Fatalf("selected %q: %v", id, err)
+			}
+		}
+	}
+	for _, output := range []string{"", "[]", "{bad"} {
+		if _, err := readyContainer([]byte(output), "shop", "api"); err == nil {
+			t.Errorf("accepted %q", output)
+		}
+	}
+}
+
+// TestDeploymentAppDispatch verifies argv boundaries and the single selected container.
+func TestDeploymentAppDispatch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const script = `#!/bin/sh
+for service do :; done
+printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "$service"
+`
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"", "app", "admin"} {
+		args := []string{"reports:export", "two words", "--env", "staging", "$literal"}
+		binary := "/app"
+		if prefix == "admin" {
+			binary = "/admin"
+		}
+		want := append([]string{"one", binary}, args...)
+		if prefix != "" {
+			args = append([]string{prefix}, args...)
+		}
+		cmd, err := deploymentCommand(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(cmd.Args[len(cmd.Args)-len(want):], want) {
+			t.Errorf("unexpected exec: %q", cmd.Args)
+		}
+	}
+	if err := os.Remove("docker"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deploymentCommand([]string{"about"}); err == nil {
+		t.Fatal("missing Docker fell back to local command")
+	}
+}

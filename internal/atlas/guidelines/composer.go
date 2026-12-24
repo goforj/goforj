@@ -40,6 +40,7 @@ func Compose(p project.Project) string {
 	out.WriteString("- Consult [Style Decisions](.goforj/go-style/decisions.md) for naming, interfaces, errors and formatting. Use [Best Practices](.goforj/go-style/best-practices.md) for examples, including testing and error handling.\n\n")
 
 	out.WriteString("## Framework Workflow\n\n")
+	out.WriteString("- Check for `forj.deploy.yml` before running commands. In a bound directory or with a leading `--env NAME`, App commands execute in a deployed container and `down` removes that Compose stack. Verify the project and host first.\n")
 	out.WriteString("- Inspect `.goforj.yml`, the owning App, nearby packages, and `forj` command help before changing framework structure.\n")
 	out.WriteString("- Before hand-writing a controller, command, job, schedule, event, subscriber, model, migration, or named queue, use the matching `forj make:*` generator when the artifact should participate in App registration.\n")
 	out.WriteString("- The default App uses `forj make:<artifact> <name>`. An additional App uses `forj <app> make:<artifact> <name>`, for example `forj admin make:controller reports`.\n")
