@@ -25,4 +25,8 @@ while IFS=$'\t' read -r package name; do
     echo "Missing passing result for $package $name" >&2
     exit 1
   fi
+  if [[ "$name" == TestNativeModelFlow ]] && ! grep -q -- '--- PASS: TestNativeModelFlow/dev_SQL ' "$log"; then
+    echo "Missing passing result for generated SQL methods" >&2
+    exit 1
+  fi
 done < "$plan"

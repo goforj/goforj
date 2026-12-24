@@ -383,6 +383,9 @@ jobs:
         id: fixtures
         run: |
           plan="$RUNNER_TEMP/framework/shard-${{ matrix.shard }}"
+          if grep -q $'\tTestNativeModelFlow$' "$plan"; then
+            echo "native-model=true" >> "$GITHUB_OUTPUT"
+          fi
           fixtures=$(awk '
             $2 == "TestAuthorizationProject" ||
             $2 == "TestRenderedAppTestkit" ||
@@ -443,6 +446,17 @@ jobs:
         env:
           GOCACHE: ${{ runner.temp }}/fixture-build
         run: go -C tools/renderwarm test -trimpath -count=1 ./calibration
+
+      - name: install sqlc for the native model workflow
+        if: steps.fixtures.outputs.native-model == 'true'
+        working-directory: ${{ runner.temp }}/framework
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --max-time 30 -o sqlc.tar.gz \
+            https://github.com/sqlc-dev/sqlc/releases/download/v1.31.1/sqlc_1.31.1_linux_amd64.tar.gz
+          echo '497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354  sqlc.tar.gz' | sha256sum -c -
+          tar -xzf sqlc.tar.gz sqlc
+          sqlc version
 
       - name: run framework shard
         if: matrix.shard
