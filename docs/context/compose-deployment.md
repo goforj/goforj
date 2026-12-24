@@ -91,6 +91,16 @@ forj deploy --host deploy@shop.example.com --domain billing.example.com
 
 Each checkout remembers its domain for `forj deploy`. GoForj rejects a name that another Project already uses. Additional Apps stay on their own loopback ports. Taking a stack down leaves the shared proxy and domain reservation in place. To use a proxy on the host, omit `--domain` and configure a stable loopback port in `compose.override.yaml`.
 
+### Update an HTTP App under traffic
+
+Run `forj deploy` from the source checkout. When GoForj Ingress already serves the domain, the CLI can start a temporary copy of the default HTTP App alongside the running one. It checks readiness, switches HTTPS to the temporary container and waits for the previous NGINX workers to finish. Compose then replaces the main service. Once that service is healthy, the CLI switches traffic back, waits for outstanding requests and removes the temporary container.
+
+Allow enough memory for both processes. They share the App data volume. NGINX gives retiring workers up to 30 seconds to finish, so long requests and WebSockets can disconnect. Loopback clients still connect directly to the Compose service.
+
+This applies to a default App whose only role is HTTP. Projects with migration services or `compose.override.yaml` use the usual Compose replacement order. The same applies to legacy Caddy hosts, external proxies, portable bundles and explicit rollbacks.
+
+If the temporary App fails readiness, the current service keeps serving. If the CLI reports that it kept a handoff container, inspect `docker exec forj-ingress ingress list` on the host and retry `forj deploy` with the same settings. Leave the temporary container running while the route points to it.
+
 ### Withdraw a public route
 
 Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It checks the Docker daemon and Project ownership, removes the public route, disconnects the shared proxy from that Project's ingress network and clears the checkout's saved domain. The containers, certificate data and other Projects stay in place. Manage public DNS separately. A later `forj deploy` stays private unless you supply a domain again. Update any CI variable that passes `--domain`.

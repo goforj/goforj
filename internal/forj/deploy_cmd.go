@@ -199,10 +199,9 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 		deploymentProgress.Infof("Migrations run before App replacement. Keep schema changes compatible with the running release. Automatic rollback is disabled.")
 	}
 	deploymentProgress.Actionf("Starting %s and waiting for readiness", stack.Name)
-	if err := history.activate(ctx, cmd, release, c.Verbose); err != nil {
-		return err
-	}
-	if err := stack.proxyRoute(ctx, dockerArgs, "publish"); err != nil {
+	if err := stack.activateRouted(ctx, dockerArgs, history.Active, release, func() error {
+		return history.activate(ctx, cmd, release, c.Verbose)
+	}); err != nil {
 		return err
 	}
 	if err := stack.bindSource(c.Host); err != nil {
