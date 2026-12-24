@@ -336,6 +336,9 @@ func TestQueryLayout(t *testing.T) {
 		"ticket, err := s.db.Query[Ticket]().ByID(ctx, id)",
 		"db.RawAs[Latest](ctx, query, departmentID)",
 		"v0.5.0 or later",
+		"From ORM v0.6.0",
+		"Return query and scan errors from the transaction callback",
+		"use a nested `tx.Transaction`",
 		"reject policies, table routing, resolvers and shard sessions",
 		"Query[Post]().\n        Titled(title).\n        Sort(Posts().ID.Desc()).\n        All(ctx)",
 	} {
