@@ -1,0 +1,266 @@
+package app_test
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"database/sql"
+	"net/http"
+	"slices"
+	"sync"
+	"testing"
+
+	"example.com/desk/internal/testing/app"
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+	"goforj.dev/testing/testhttp"
+)
+
+// desk holds independent clients with verified sessions for the same generated App.
+type desk struct {
+	pool                                *sql.DB
+	roles                               *rbac.Store
+	north, south, peer, observer, guest *testhttp.Client
+}
+
+// newDesk gives Alex the same subject ID in two workspaces and a peer a separate identity.
+func newDesk(t *testing.T) desk {
+	t.Helper()
+	a := app.New(t)
+	pool, _, err := a.Resources.DB.DefaultSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the fixture on one SQLite connection so concurrent denials measure authorization, not write-lock contention.
+	pool.SetMaxOpenConns(1)
+	ctx := t.Context()
+	execute := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := pool.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execute("CREATE TABLE desk_sessions(digest BLOB PRIMARY KEY, workspace TEXT NOT NULL, member_id TEXT NOT NULL)")
+	execute("CREATE TABLE desk_notes(id INTEGER PRIMARY KEY, workspace TEXT NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL)")
+	execute("CREATE TABLE desk_audit(note_id INTEGER NOT NULL, workspace TEXT NOT NULL, actor TEXT NOT NULL, title TEXT NOT NULL)")
+	execute("INSERT INTO desk_notes VALUES (1, 'north', 'alex', 'North'), (2, 'south', 'alex', 'South')")
+	session := func(workspace, id string) *testhttp.Client {
+		t.Helper()
+		token := rand.Text()
+		digest := sha256.Sum256([]byte(token))
+		execute("INSERT INTO desk_sessions VALUES (?, ?, ?)", digest[:], workspace, id)
+		client := a.NewClient()
+		client.PostJSON("/api/v1/desk-session", map[string]string{"token": token}).RequireStatus(http.StatusNoContent)
+		return client
+	}
+	north, south := session("north", "alex"), session("south", "alex")
+	peer, observer := session("north", "peer"), session("north", "observer")
+	guest := a.NewClient()
+	guest.PostJSON("/api/v1/desk-session", map[string]string{"token": rand.Text()}).RequireUnauthorized()
+	roles := ormrbac.New(a.DB)
+	if _, err := roles.Apply(ctx, "north", "setup", 0,
+		rbac.Create("editor", "note:rename", "note:read", "note:export", "note:audit"), rbac.Assign("alex", "editor"), rbac.Assign("peer", "editor")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := roles.Apply(ctx, "south", "setup", 0,
+		rbac.Create("editor", "note:rename", "note:read", "note:export", "note:audit"), rbac.Assign("alex", "editor")); err != nil {
+		t.Fatal(err)
+	}
+	return desk{pool, roles, north, south, peer, observer, guest}
+}
+
+// TestDeskAuthorization checks the generated HTTP graph with its own verified sessions and stored notes.
+func TestDeskAuthorization(t *testing.T) {
+	d := newDesk(t)
+	pool, roles, ctx := d.pool, d.roles, t.Context()
+	north, south, peer, observer, guest := d.north, d.south, d.peer, d.observer, d.guest
+	rename := func(client *testhttp.Client, id int64, value string) *testhttp.Response {
+		return client.PostJSON("/api/v1/rename-note", map[string]any{"id": id, "title": value, "workspace": "north", "owner": "alex"})
+	}
+	const updated = "Authorized rename"
+	north.Get("/api/v1/hello").RequireOK()
+	rename(north, 1, updated).RequireStatus(http.StatusNoContent)
+	hidden := rename(south, 1, "wrong workspace").RequireStatus(http.StatusNotFound)
+	absent := rename(south, 999, "missing note").RequireStatus(http.StatusNotFound)
+	if string(hidden.Body()) != string(absent.Body()) {
+		t.Fatal("the response disclosed whether the requested note exists")
+	}
+	if err := roles.Scope("north").As("operator").Remove(ctx, "alex", "editor"); err != nil {
+		t.Fatal(err)
+	}
+
+	var workers sync.WaitGroup
+	for _, caller := range []struct {
+		client *testhttp.Client
+		status int
+	}{
+		{north, http.StatusForbidden},
+		{observer, http.StatusForbidden},
+		{peer, http.StatusNotFound},
+		{south, http.StatusNotFound},
+		{guest, http.StatusUnauthorized},
+	} {
+		for range 8 {
+			workers.Go(func() {
+				for range 8 {
+					if response := rename(caller.client, 1, "Denied edit"); response.StatusCode() != caller.status {
+						t.Errorf("rename returned %d, expected %d", response.StatusCode(), caller.status)
+						return
+					}
+				}
+			})
+		}
+	}
+	workers.Wait()
+
+	for id, want := range map[int64]string{1: updated, 2: "South"} {
+		var got string
+		if err := pool.QueryRowContext(ctx, "SELECT title FROM desk_notes WHERE id = ?", id).Scan(&got); err != nil || got != want {
+			t.Fatalf("note %d: got %q, want %q, err %v", id, got, want, err)
+		}
+	}
+	var count int
+	if err := pool.QueryRowContext(ctx, "SELECT COUNT(*) FROM desk_audit").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("audit count: %d, err %v", count, err)
+	}
+	var scope, actor, title string
+	if err := pool.QueryRowContext(ctx, "SELECT workspace, actor, title FROM desk_audit WHERE note_id = 1").Scan(&scope, &actor, &title); err != nil ||
+		scope != "north" || actor != "alex" || title != updated {
+		t.Fatalf("audit row: %q %q %q, err %v", scope, actor, title, err)
+	}
+	t.Log("320 denied requests across 40 concurrent workers preserved both notes and the single authorized audit entry")
+}
+
+// TestDeskCollections interleaves hidden and visible notes so a filter applied
+// after pagination or counting produces the wrong result even on the first page.
+func TestDeskCollections(t *testing.T) {
+	d := newDesk(t)
+	ctx := t.Context()
+	exec := func(query string) {
+		t.Helper()
+		if _, err := d.pool.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO desk_notes VALUES
+		(3, 'north', 'peer', 'Invoice private'),
+		(4, 'north', 'alex', 'Invoice April'),
+		(5, 'south', 'alex', 'Invoice south'),
+		(6, 'north', 'alex', 'Invoice May'),
+		(7, 'north', 'alex', 'Invoice June')`)
+	exec("INSERT INTO desk_audit SELECT id, workspace, owner, title FROM desk_notes ORDER BY id")
+	type note struct {
+		ID    int64
+		Title string
+	}
+	checkPage := func(client *testhttp.Client, query string, total int, want ...note) {
+		t.Helper()
+		var page struct {
+			Total int
+			Notes []note
+		}
+		client.Get("/api/v1/notes" + query).RequireOK().RequireJSON(&page)
+		if page.Total != total || !slices.Equal(page.Notes, want) || page.Notes == nil {
+			t.Fatalf("list %q returned %+v, want %d notes and page %v", query, page, total, want)
+		}
+	}
+	april, may, june := note{4, "Invoice April"}, note{6, "Invoice May"}, note{7, "Invoice June"}
+	checkPage(d.north, "", 4, note{1, "North"}, april)
+	checkPage(d.north, "?q=Invoice", 3, april, may)
+	checkPage(d.north, "?q=Invoice&offset=2", 3, june)
+	checkPage(d.north, "?q=Invoice&offset=3", 3)
+	checkPage(d.north, "?q=private", 0)
+	checkPage(d.north, "?q=south", 0)
+	checkPage(d.peer, "?q=Invoice", 1, note{3, "Invoice private"})
+	checkPage(d.south, "?q=Invoice", 1, note{5, "Invoice south"})
+	d.north.Get("/api/v1/notes?offset=-1").RequireStatus(http.StatusBadRequest)
+	d.north.Get("/api/v1/notes?offset=bad").RequireStatus(http.StatusBadRequest)
+
+	export := d.north.Get("/api/v1/notes/export?q=Invoice").RequireOK()
+	if got := string(export.Body()); got != "id,title\n4,Invoice April\n6,Invoice May\n7,Invoice June\n" {
+		t.Fatalf("unexpected export %q", got)
+	}
+	checkAudit := func(client *testhttp.Client, want ...note) {
+		t.Helper()
+		var got []note
+		client.Get("/api/v1/notes/audit").RequireOK().RequireJSON(&got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("audit returned %+v, want %+v", got, want)
+		}
+	}
+	checkAudit(d.north, note{1, "North"}, april, may, june)
+	checkAudit(d.south, note{2, "South"}, note{5, "Invoice south"})
+	checkAudit(d.peer, note{3, "Invoice private"})
+	for _, path := range []string{"/api/v1/notes", "/api/v1/notes/export", "/api/v1/notes/audit"} {
+		d.guest.Get(path).RequireUnauthorized()
+		d.observer.Get(path).RequireForbidden()
+	}
+	exec("WITH RECURSIVE ids(n) AS (SELECT 10 UNION ALL SELECT n+1 FROM ids WHERE n < 110) INSERT INTO desk_notes SELECT n, 'north', 'alex', 'Archive' FROM ids")
+	d.north.Get("/api/v1/notes/export").RequireStatus(http.StatusRequestEntityTooLarge)
+	d.north.Get("/api/v1/notes/export?q=Invoice").RequireOK()
+	editor := d.roles.Scope("north").As("operator")
+	if err := editor.Revoke(ctx, "editor", "note:export", "note:audit"); err != nil {
+		t.Fatal(err)
+	}
+	d.north.Get("/api/v1/notes/export").RequireForbidden()
+	d.north.Get("/api/v1/notes/audit").RequireForbidden()
+	checkPage(d.north, "?q=Invoice", 3, april, may)
+	d.south.Get("/api/v1/notes/export").RequireOK()
+	checkAudit(d.south, note{2, "South"}, note{5, "Invoice south"})
+	t.Log("Scoped search, pagination, totals, CSV export and audit visibility passed across both workspaces")
+}
+
+// TestDeskBulkRename verifies that a denied later item or failed audit insertion
+// rolls back earlier updates and their audit entries in the same request.
+func TestDeskBulkRename(t *testing.T) {
+	d := newDesk(t)
+	ctx := t.Context()
+	if _, err := d.pool.ExecContext(ctx, "INSERT INTO desk_notes VALUES (3, 'north', 'peer', 'Peer'), (4, 'north', 'alex', 'Second')"); err != nil {
+		t.Fatal(err)
+	}
+	bulk := func(client *testhttp.Client, ids []int, title string) *testhttp.Response {
+		return client.PostJSON("/api/v1/notes/bulk-rename", map[string]any{"ids": ids, "title": title})
+	}
+	check := func(first, second string, audit int) {
+		t.Helper()
+		for id, want := range map[int]string{1: first, 2: "South", 3: "Peer", 4: second} {
+			var got string
+			if err := d.pool.QueryRowContext(ctx, "SELECT title FROM desk_notes WHERE id = ?", id).Scan(&got); err != nil || got != want {
+				t.Fatalf("note %d: got %q, expected %q, err %v", id, got, want, err)
+			}
+		}
+		var count int
+		if err := d.pool.QueryRowContext(ctx, "SELECT COUNT(*) FROM desk_audit").Scan(&count); err != nil || count != audit {
+			t.Fatalf("audit count %d, want %d, err %v", count, audit, err)
+		}
+	}
+	for _, ids := range [][]int{nil, {}, {1, 1}, {1, 0}, make([]int, 33)} {
+		bulk(d.north, ids, "Invalid").RequireStatus(http.StatusBadRequest)
+	}
+	bulk(d.north, []int{1, 4}, "").RequireStatus(http.StatusBadRequest)
+	bulk(d.observer, []int{1, 4}, "Forbidden").RequireForbidden()
+	bulk(d.guest, []int{1, 4}, "Guest").RequireUnauthorized()
+	for _, hidden := range []int{2, 3, 999} {
+		bulk(d.north, []int{1, hidden}, "Partial").RequireNotFound()
+		check("North", "Second", 0)
+	}
+	if _, err := d.pool.ExecContext(ctx, `CREATE TRIGGER reject_audit BEFORE INSERT ON desk_audit
+		WHEN NEW.note_id = 4 BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	failure := bulk(d.north, []int{1, 4}, "Partial").RequireStatus(http.StatusInternalServerError)
+	if len(failure.Body()) != 0 {
+		t.Fatal("the response exposed internal audit details")
+	}
+	check("North", "Second", 0)
+	if _, err := d.pool.ExecContext(ctx, "DROP TRIGGER reject_audit"); err != nil {
+		t.Fatal(err)
+	}
+	bulk(d.north, []int{1, 4}, "Saved").RequireNoContent()
+	check("Saved", "Saved", 2)
+	if err := d.roles.Scope("north").As("operator").Revoke(ctx, "editor", "note:rename"); err != nil {
+		t.Fatal(err)
+	}
+	bulk(d.north, []int{1, 4}, "Revoked").RequireForbidden()
+	check("Saved", "Saved", 2)
+	t.Log("Mixed ownership, missing targets and audit failures rolled back the complete batch")
+}

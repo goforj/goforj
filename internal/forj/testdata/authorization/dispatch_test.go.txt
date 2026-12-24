@@ -1,0 +1,387 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"goforj.dev/orm"
+)
+
+// TestDistributedAuthorization queues work before revocation and checks both live processes after it.
+func TestDistributedAuthorization(t *testing.T) {
+	if os.Getenv("GOFORJ_TEST_DISPATCH") != "1" {
+		t.Skip("requires the isolated services in distributed.py")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	pool, err := sql.Open("pgx", os.Getenv("GOFORJ_TEST_DISPATCH_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	_, err = pool.ExecContext(ctx, `
+		CREATE TABLE dispatch_audit (ticket text PRIMARY KEY, subject text, revision bigint, decision text);
+		CREATE TABLE published_reports (ticket text PRIMARY KEY, subject text);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles, err := ormrbac.Open(pool, orm.Config{Dialect: orm.Postgres}, "authz_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var subject string
+	if err := pool.QueryRowContext(ctx, "SELECT id FROM users WHERE username = $1", os.Getenv("AUTH_BOOTSTRAP_USERNAME")).Scan(&subject); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(revision uint64, changes ...rbac.Change) {
+		t.Helper()
+		if _, err := roles.Apply(ctx, "app", "operator", revision, changes...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit(0, rbac.Create("publisher", "report:publish"), rbac.Assign(subject, "publisher"))
+
+	start := func(args ...string) *os.Process {
+		t.Helper()
+		dir := os.Getenv("GOFORJ_TEST_DISPATCH_ROOT")
+		cmd := exec.CommandContext(ctx, filepath.Join(dir, "dispatch"), args...)
+		cmd.Dir = dir
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			cancel()
+			_ = cmd.Wait()
+		})
+		t.Logf("started %s pid %d", args[0], cmd.Process.Pid)
+		return cmd.Process
+	}
+	start("http:serve", "--host", "127.0.0.1", "--port", os.Getenv("API_HTTP_PORT"))
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar, Timeout: 3 * time.Second}
+	base := "http://127.0.0.1:" + os.Getenv("API_HTTP_PORT")
+	for {
+		res, err := client.Get(base + "/-/health")
+		if err == nil {
+			res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if ctx.Err() != nil {
+			t.Fatal("HTTP server failed to become ready")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	post := func(path string, body map[string]string, want int) string {
+		t.Helper()
+		ticket, err := dispatchPost(ctx, client, base, path, body, want)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ticket
+	}
+	post("reports", nil, http.StatusUnauthorized)
+	post("auth/login", map[string]string{"login": os.Getenv("AUTH_BOOTSTRAP_EMAIL"), "password": os.Getenv("AUTH_BOOTSTRAP_PASSWORD")}, http.StatusOK)
+	await := func(ticket string, revision int, decision string, count int) {
+		t.Helper()
+		for {
+			var actor, outcome string
+			var observed, writes int
+			err := pool.QueryRowContext(ctx, `
+				SELECT subject, revision, decision, (SELECT count(*) FROM published_reports)
+				FROM dispatch_audit WHERE ticket = $1`, ticket).Scan(&actor, &observed, &outcome, &writes)
+			if errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil {
+				time.Sleep(25 * time.Millisecond)
+				continue
+			}
+			if err != nil || actor != subject || observed != revision || outcome != decision || writes != count {
+				t.Fatalf("expected %s at revision %d with %d writes, observed %s at %d with %d writes: %v", decision, revision, count, outcome, observed, writes, err)
+			}
+			t.Logf("worker %s at revision %d, total writes %d", outcome, observed, writes)
+			return
+		}
+	}
+	pending := post("reports", map[string]string{"subject": "forged"}, http.StatusAccepted)
+	edit(1, rbac.Revoke("publisher", "report:publish"))
+	post("reports", nil, http.StatusForbidden)
+	worker := start("queue:work", "--queue", "default")
+	await(pending, 2, "denied", 0)
+	edit(2, rbac.Grant("publisher", "report:publish"))
+	published := post("reports", nil, http.StatusAccepted)
+	await(published, 3, "published", 1)
+	// Pause the warm process before submission so revocation always commits before delivery.
+	if err := worker.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	pending = post("reports", nil, http.StatusAccepted)
+	edit(3, rbac.Revoke("publisher", "report:publish"))
+	post("reports", nil, http.StatusForbidden)
+	if err := worker.Signal(syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	await(pending, 4, "denied", 1)
+
+	// Hold the worker until every accepted ticket has lost its permission.
+	edit(4, rbac.Grant("publisher", "report:publish"))
+	if err := worker.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	tickets := dispatchWave(t, ctx, client, base, 128, http.StatusAccepted)
+	edit(5, rbac.Revoke("publisher", "report:publish"))
+	if err := worker.Signal(syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	dispatchWave(t, ctx, client, base, 512, http.StatusForbidden)
+	verifyDeniedBatch(t, ctx, pool, tickets, published, subject)
+
+	// Redis serves the grants cache and the queue. A read-only route isolates
+	// authorization from queue availability while the HTTP session stays live.
+	edit(6, rbac.Grant("publisher", "report:publish"))
+	checkRedisRecovery(t, ctx, client, base, func() {
+		edit(7, rbac.Revoke("publisher", "report:publish"))
+	}, func() {
+		edit(8, rbac.Grant("publisher", "report:publish"))
+	})
+
+	// Block the first write, after the worker has checked the grant. The
+	// independent writer can still commit because it uses only role tables.
+	gate, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	if _, err := gate.ExecContext(ctx, "LOCK TABLE dispatch_audit IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	inFlight := post("reports", nil, http.StatusAccepted)
+	waitForReportWrite(t, ctx, pool)
+	edit(9, rbac.Revoke("publisher", "report:publish"))
+	if err := gate.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	await(inFlight, 10, "denied", 1)
+	var stale, audits int
+	if err := pool.QueryRowContext(ctx, `
+		SELECT count(*) FILTER (WHERE revision = 9),
+			count(*) FROM dispatch_audit
+	`).Scan(&stale, &audits); err != nil || stale != 0 || audits != len(tickets)+4 {
+		t.Fatalf("stale audit rows=%d total audit rows=%d: %v", stale, audits, err)
+	}
+}
+
+// waitForReportWrite confirms the worker has reached its first write without relying on timing.
+func waitForReportWrite(t *testing.T, ctx context.Context, pool *sql.DB) {
+	t.Helper()
+	for {
+		var waiting bool
+		err := pool.QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM pg_locks
+				WHERE relation = 'dispatch_audit'::regclass
+				  AND mode = 'RowExclusiveLock' AND NOT granted
+			)`).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			t.Log("worker reached the audit write before revocation")
+			return
+		}
+		if ctx.Err() != nil {
+			t.Fatal("worker never reached the audit write")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// checkRedisRecovery warms a real grant, interrupts Redis, and checks the
+// same session after revocation and restoration without restarting the App.
+func checkRedisRecovery(t *testing.T, ctx context.Context, client *http.Client, base string, revoke, restore func()) {
+	t.Helper()
+	check := func(want int) {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v1/hello", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil || res.StatusCode != want {
+			t.Fatalf("hello returned %d, want %d: %v", res.StatusCode, want, err)
+		}
+		if want == http.StatusInternalServerError {
+			var failure struct{ Error string }
+			if err := json.Unmarshal(body, &failure); err != nil || failure.Error != http.StatusText(want) {
+				t.Fatal("expected an opaque cache error")
+			}
+		}
+		t.Logf("protected read returned %d", res.StatusCode)
+	}
+	check(http.StatusOK)
+	// The driver times out after three seconds. The client must wait longer
+	// to observe the App response, and the pause ends even if the test fails.
+	client.Timeout = 10 * time.Second
+	redis := os.Getenv("GOFORJ_TEST_DISPATCH_REDIS")
+	if redis == "" {
+		t.Fatal("missing disposable Redis container")
+	}
+	pause := exec.CommandContext(ctx, "docker", "exec", redis, "redis-cli", "CLIENT", "PAUSE", "6500", "ALL")
+	if out, err := pause.CombinedOutput(); err != nil || string(bytes.TrimSpace(out)) != "OK" {
+		t.Fatalf("pause Redis: %s, %v", out, err)
+	}
+	revoke()
+	check(http.StatusInternalServerError)
+	if err := exec.CommandContext(ctx, "docker", "exec", redis, "redis-cli", "ping").Run(); err != nil {
+		t.Fatal(err)
+	}
+	check(http.StatusForbidden)
+	restore()
+	check(http.StatusOK)
+}
+
+// dispatchPost sends one request using the same verified session for every report.
+func dispatchPost(ctx context.Context, client *http.Client, base, path string, body map[string]string, want int) (string, error) {
+	data, err := json.Marshal(body)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/"+path, bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := client.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != want {
+		return "", fmt.Errorf("%s returned %d, want %d", path, res.StatusCode, want)
+	}
+	if want != http.StatusAccepted {
+		_, err := io.Copy(io.Discard, res.Body)
+		return "", err
+	}
+	var ticket struct{ Ticket string }
+	if err := json.NewDecoder(res.Body).Decode(&ticket); err != nil {
+		return "", err
+	}
+	if ticket.Ticket == "" {
+		return "", errors.New("missing accepted ticket")
+	}
+	return ticket.Ticket, nil
+}
+
+// dispatchWave shares one session across concurrent requests and records each response.
+func dispatchWave(t *testing.T, ctx context.Context, client *http.Client, base string, count, want int) []string {
+	t.Helper()
+	const workers = 32
+	tickets := make([]string, count)
+	times := make([]time.Duration, count)
+	failures := make([]error, count)
+	var group sync.WaitGroup
+	start := time.Now()
+	for worker := range workers {
+		group.Go(func() {
+			for i := worker; i < count; i += workers {
+				requested := time.Now()
+				tickets[i], failures[i] = dispatchPost(ctx, client, base, "reports", nil, want)
+				times[i] = time.Since(requested)
+			}
+		})
+	}
+	group.Wait()
+	elapsed := time.Since(start)
+	for _, err := range failures {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	slices.Sort(times)
+	t.Logf("HTTP status=%d requests=%d workers=%d requests/s=%.0f p50=%s p95=%s p99=%s",
+		want, count, workers, float64(count)/elapsed.Seconds(), times[count/2], times[count*95/100], times[count*99/100])
+	return tickets
+}
+
+// verifyDeniedBatch checks the exact accepted tickets and the original business row after the queue drains.
+func verifyDeniedBatch(t *testing.T, ctx context.Context, pool *sql.DB, tickets []string, published, subject string) {
+	t.Helper()
+	expected := make(map[string]bool, len(tickets))
+	for _, ticket := range tickets {
+		if expected[ticket] {
+			t.Fatal("duplicate accepted ticket")
+		}
+		expected[ticket] = true
+	}
+	for {
+		var audited int
+		if err := pool.QueryRowContext(ctx, "SELECT count(*) FROM dispatch_audit WHERE revision = 6").Scan(&audited); err != nil {
+			t.Fatal(err)
+		}
+		if audited >= len(tickets) {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatalf("worker recorded %d of %d queued decisions", audited, len(tickets))
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	rows, err := pool.QueryContext(ctx, "SELECT ticket, subject, decision FROM dispatch_audit WHERE revision = 6")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var ticket, actor, decision string
+		if err := rows.Scan(&ticket, &actor, &decision); err != nil {
+			t.Fatal(err)
+		}
+		if !expected[ticket] || actor != subject || decision != "denied" {
+			t.Fatalf("unexpected audit entry at revision 6: %s for subject %s", decision, actor)
+		}
+		delete(expected, ticket)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	if len(expected) != 0 {
+		t.Fatalf("missing %d queued decisions", len(expected))
+	}
+	var reports, original, audited int
+	err = pool.QueryRowContext(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE ticket = $1 AND subject = $2),
+			(SELECT count(*) FROM dispatch_audit)
+		FROM published_reports`, published, subject).Scan(&reports, &original, &audited)
+	if err != nil || reports != 1 || original != 1 || audited != len(tickets)+3 {
+		t.Fatalf("reports=%d original=%d audit rows=%d: %v", reports, original, audited, err)
+	}
+	t.Logf("worker denied %d queued tickets at revision 6, original report preserved, total writes %d", len(tickets), reports)
+}

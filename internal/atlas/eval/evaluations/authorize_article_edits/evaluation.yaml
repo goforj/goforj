@@ -1,0 +1,12 @@
+schema_version: 1
+id: authorize-article-edits
+summary: Protect draft edits and collection reads by workspace and owner.
+suite: core
+task_kind: feature
+project_scenario: article-authorization
+workflow: goforj-authorization/v1
+verifier: authorize-article-edits/v1
+limits:
+  wall_time: 10m
+  commands: 60
+  shell_network: off

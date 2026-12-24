@@ -1,5 +1,10 @@
 schema_version: 1
 capabilities:
+  - id: architecture.authorization
+    area: architecture
+    summary: Apply workspace and ownership policies to edits and collection reads.
+    tier: core
+    evaluations: [authorize-article-edits]
   - id: architecture.cancellation
     area: architecture
     summary: Propagate cancellation across application and infrastructure boundaries.

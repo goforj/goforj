@@ -5,6 +5,16 @@ func promotedSurfaceContracts() []surfaceContract {
 	return []surfaceContract{
 		postsAppContract(),
 		{
+			id:                  "authorize-article-edits/v1",
+			allowedChanges:      []string{"internal/articles/*.go"},
+			qualityTestPatterns: []string{"internal/articles/*_test.go"},
+			commands: standardSurfaceCommands(commandContract{
+				id:              "article-authorization-behavior",
+				arguments:       []string{"go", "test", "./internal/articles", "-run", "^TestAtlasArticleAuthorization$", "-count=1"},
+				supervisorFiles: []supervisorFile{{path: "internal/articles/atlas_eval_article_authorization_test.go", body: articleAuthorizationProbe}},
+			}),
+		},
+		{
 			id:                  "catalog-search/v1",
 			allowedChanges:      []string{"internal/catalog/*.go", "app/wire/inject_services_app.go"},
 			qualityTestPatterns: []string{"internal/catalog/*_test.go"},
