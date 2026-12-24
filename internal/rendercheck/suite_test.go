@@ -632,6 +632,17 @@ func TestAuthorizationMaximumCompositions(t *testing.T) {
 		combos := buildRenderCombos(profile)
 		for _, id := range []string{"sentinel_max_mysql", "sentinel_max_postgres"} {
 			c := requireRenderComboID(t, combos, id).components
+			if got, want := c.DatabaseDriver(), strings.TrimPrefix(id, "sentinel_max_"); got != want {
+				t.Fatalf("%s %s selected database %q, want %q", profile, id, got, want)
+			}
+			plan, err := project.DefaultResourcePlan(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			database, ok := plan.Selection(project.ResourceDatabase)
+			if want := c.DatabaseDriver(); !ok || database.Active != want {
+				t.Fatalf("%s %s resolves database %q, want %q", profile, id, database.Active, want)
+			}
 			if !c.Auth || !c.Authorization || !c.RBAC || !c.Cache || !c.HasDatabase() {
 				t.Fatalf("%s %s omitted a required authorization component", profile, id)
 			}
@@ -668,9 +679,11 @@ func TestRenderShardSeparatesFullProjects(t *testing.T) {
 	for _, shard := range partitionRenderCombos(buildRenderCombos(renderProfilePR), 6) {
 		var demos, auth int
 		for _, combo := range shard {
+			if strings.HasPrefix(combo.id, "sentinel_max_") {
+				full++
+			}
 			if combo.components.DemoApp {
 				demos++
-				full++
 			}
 			if combo.components.Auth {
 				auth++
@@ -687,6 +700,6 @@ func TestRenderShardSeparatesFullProjects(t *testing.T) {
 		}
 	}
 	if full < 2 || named == 0 {
-		t.Fatalf("expected full and named auth projects, got %d demos and %d named auth builds", full, named)
+		t.Fatalf("expected full and named auth projects, got %d maximum projects and %d named auth builds", full, named)
 	}
 }
