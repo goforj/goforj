@@ -121,7 +121,33 @@ rows, err := db.Query[Ticket]().
     All(ctx)
 ```
 
-For a window function or custom join, check `go list -m goforj.dev/orm` first. With v0.5.0 or later, use `RawAs` for a slice of structs. This SQLite example returns the latest entry ID for each ticket in one department.
+## Generate typed methods from SQL
+
+Use the fluent builder for composable filters. For a reusable join or report, use ORM v0.8.0 or later and ormgen v0.6.0 or later. Install sqlc v1.31.1 on your PATH. Apply migrations to the App's default development database before generating queries.
+
+For a method on `TicketQuery`, put a named statement in `ticket.sql` beside `ticket.go`. For a result that spans models, put the SQL in its own file. This example in `internal/reports/activity.sql` counts entries per ticket.
+
+```sql
+-- orm:queries
+
+-- name: ByTicket :many
+SELECT ticket_id, COUNT(*) AS entry_count
+FROM entries
+GROUP BY ticket_id
+ORDER BY ticket_id;
+```
+
+Run `forj dev` with a managed database App. Saving the SQL triggers the normal generation phase. The pinned ormgen checks the schema and writes `queries_gen.go` before compilation. Call the generated method on the current session.
+
+```go
+rows, err := db.Query[reports.Activity]().ByTicket(ctx)
+```
+
+Keep tenant and soft-delete predicates in the SQL. Start with a fresh query. Commit the SQL and generated Go files together. Ordinary builds use the committed bindings. For manual generation, set `ORM_DATABASE` to the migrated database and run `ormgen sync -native -driver sqlite -dir internal/reports` with the matching driver. Use `-check` in CI.
+
+## Run inline SQL
+
+For a one-off window function or custom join, check `go list -m goforj.dev/orm` first. With v0.5.0 or later, use `RawAs` for a slice of structs. This SQLite example returns the latest entry ID for each ticket in one department.
 
 ```go
 type Latest struct {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -217,6 +218,10 @@ func compileStructuredAppBuild(config *project.Config, app project.App, appConfi
 		if commandConfig.PostponeSet {
 			postpone = commandConfig.Postpone
 		}
+	}
+	// Include SQL in managed Go builds, including existing generated watch lists.
+	if isManagedDevBuildCommand(execCommand) && appRenderComponents(config, app).HasDatabase() && slices.Contains(includes, ".go") {
+		includes = appendUniqueDevMatchers(includes, `re:^internal/.*\.sql$`)
 	}
 	compiledWatch, err := compileStructuredWatchSpec(id, project.DevWatch{
 		Roots:    []string{root},

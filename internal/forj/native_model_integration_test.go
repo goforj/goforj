@@ -105,6 +105,50 @@ func (w Widget) Fields(f orm.Fields) {
 	if imports := run("go", "list", "-deps", "-test", "./..."); strings.Contains(imports, "gorm.io/") || strings.Contains(imports, "gormbridge") {
 		t.Fatal("unexpected legacy ORM in application dependencies")
 	}
+	t.Run("dev SQL", func(t *testing.T) {
+		if _, err := exec.LookPath("sqlc"); err != nil {
+			t.Skip("requires sqlc")
+		}
+		if got := strings.TrimSpace(run("go", "list", "-m", "goforj.dev/orm")); got != "goforj.dev/orm v0.8.0" {
+			t.Fatal(got)
+		}
+		prepare := func() {
+			t.Helper()
+			cmd := exec.CommandContext(t.Context(), bin, "build")
+			cmd.Dir = root
+			cmd.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{
+				"GOWORK": "off", "FORJ_COMMAND_ORIGIN": "dev_command", "FORJ_DEV_BUILD_PHASE": "prepare",
+			})
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("dev prepare: %v\n%s", err, out)
+			}
+		}
+		sql := filepath.Join(root, "internal/catalog/widget.sql")
+		report := filepath.Join(root, "internal/reports/stock.sql")
+		writeMakeFlowFile(t, sql, "-- name: Listed :many\nSELECT id, labels, name, enabled, created_at FROM widgets ORDER BY id;\n")
+		writeMakeFlowFile(t, report, "-- orm:queries\n-- name: Total :one\nSELECT COUNT(*) AS total FROM widgets;\n")
+		prepare()
+		queries := read("internal/catalog/queries_gen.go")
+		if !strings.Contains(queries, " Listed(") || !strings.Contains(read("internal/reports/queries_gen.go"), " Total(") {
+			t.Fatal("missing generated methods")
+		}
+		run(bin, args...)
+		if read("internal/catalog/queries_gen.go") != queries {
+			t.Fatal("maker lost SQL methods")
+		}
+		run("go", "test", "-mod=readonly", "./internal/catalog", "./internal/reports")
+		if err := os.Remove(report); err != nil {
+			t.Fatal(err)
+		}
+		writeMakeFlowFile(t, sql, "-- name: Renamed :many\nSELECT id, labels, name, enabled, created_at FROM widgets ORDER BY id;\n")
+		prepare()
+		if _, err := os.Stat(filepath.Join(root, "internal/reports/queries_gen.go")); !os.IsNotExist(err) {
+			t.Fatalf("stale standalone report: %v", err)
+		}
+		if got := read("internal/catalog/queries_gen.go"); strings.Contains(got, " Listed(") || !strings.Contains(got, " Renamed(") {
+			t.Fatal("stale model method")
+		}
+	})
 }
 
 // nativeSessionTest checks persisted state independently of the generated queries.

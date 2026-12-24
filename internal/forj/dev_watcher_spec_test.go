@@ -742,3 +742,31 @@ func TestManagedBuildTimingDefaults(t *testing.T) {
 		})
 	}
 }
+
+// TestDevReportWatch includes SQL on existing managed database watches without widening custom builds.
+func TestDevReportWatch(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		database bool
+		command  string
+		watch    []string
+		want     bool
+	}{
+		{"defaults", true, "", nil, true},
+		{"existing", true, "forj build -o ./bin/app", []string{".go", ".env"}, true},
+		{"custom command", true, "go build .", []string{".go"}, false},
+		{"custom includes", true, "forj build", []string{".env"}, false},
+		{"no database", false, "forj build", []string{".go"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			config := &project.Config{Render: project.RenderConfig{Components: project.Components{DatabaseSQLite: tc.database}}}
+			spec, err := compileStructuredAppBuild(config, project.App{Name: project.DefaultAppName}, project.DevApp{Build: &project.DevAppCommand{Exec: tc.command, Watch: tc.watch}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if spec.Watch.Matches("internal/blog/post.sql") != tc.want || spec.Watch.Matches("migrations/app/schema.sql") {
+				t.Fatal("unexpected SQL watch")
+			}
+		})
+	}
+}
