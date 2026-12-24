@@ -62,3 +62,7 @@ Following GitHub workflow commit `8c245436`, launched `forj deploy:listen lab/pr
 GoForj owns the deployment contract. Ship is a downstream consumer. Keep framework behavior useful independently of Ship. A two-App fixture deployed with `forj deploy --ingress external` and then `forj deploy --json` kept both ports internal, reported 3000 and 3001, and routed `forj --env production admin about` to production. Both Apps kept their original environment file contract.
 
 A temporary compatibility test against Ship `76d1352` ran the unchanged GoForj Compose definition and both image contexts through the existing Compose executor with a synthetic environment file. Both Apps reported production. Ship's full-profile focused Docker test passed using its normal Go module cache after the temporary module cache failed to resolve existing dependencies. Removed the test worktree. This verifies the executor only. End-user Ship integration belongs downstream.
+
+### Existing PostgreSQL
+
+After external ingress commit `954bd50d`, deployed a PostgreSQL Project on Linux arm64 with a separately managed PostgreSQL 16 service. Only the migration and App services were in the generated stack. The external database contained the migrations table, the App returned 200 at `/-/ready` and `forj --env production migrate --dry-run` found no pending migrations. After removing the stack, the external service still accepted connections. Removed the isolated database and test network.

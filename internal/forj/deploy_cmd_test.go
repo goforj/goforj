@@ -173,3 +173,49 @@ func TestDeploymentTunnel(t *testing.T) {
 		t.Fatal("unexpected tunnel for local or private services")
 	}
 }
+
+// TestDeploymentExternalDatabase ensures migration and runtime share production settings without embedding values.
+func TestDeploymentExternalDatabase(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := project.Components{DatabasePostgres: true, WebAPI: true}
+	for _, name := range []string{"app", "admin"} {
+		prefix := ""
+		if name == "admin" {
+			prefix = "ADMIN_"
+		}
+		req := ProjectDescribeServiceRequirement{Owner: "compose", Kind: "database", Driver: "postgres", Consumers: []string{name}}
+		run := func(values string) (deploymentStack, error) {
+			t.Helper()
+			if err := os.WriteFile(deploymentDir+"/.env", []byte(strings.ReplaceAll(values, "DB_", prefix+"DB_")), 0600); err != nil {
+				t.Fatal(err)
+			}
+			stack := newDeploymentStack("fixture")
+			stack.addApp(ProjectDescribeApp{Name: name}, c, "./app", "amd64")
+			err := stack.database(name, c, []ProjectDescribeServiceRequirement{req})
+			return stack, err
+		}
+		values := "DB_HOST=private.test\nDB_PORT=5432\nDB_DATABASE=private_fixture\nDB_USERNAME=example\nDB_PASSWORD=synthetic-secret\n"
+		for _, invalid := range []string{"DB_HOST=\n", "DB_HOST=server\n", strings.Replace(values, "5432", "0", 1), strings.Replace(values, "5432", "bad", 1)} {
+			if _, err := run(invalid); err == nil {
+				t.Fatal("incomplete external settings fell back to local service")
+			}
+		}
+		stack, err := run(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stack.Services) != 2 || stack.Services["migrate_"+name]["depends_on"] != nil || len(stack.Credentials) != 0 {
+			t.Fatal("external database created local state")
+		}
+		data, err := yaml.Marshal(stack)
+		if err != nil || bytes.Contains(data, []byte("synthetic-secret")) || bytes.Contains(data, []byte("private.test")) {
+			t.Fatal("embedded private settings")
+		}
+		if name == "admin" && !bytes.Contains(data, []byte("ADMIN_DB_HOST")) {
+			t.Fatal("lost named App settings")
+		}
+	}
+}

@@ -86,7 +86,13 @@ docker compose up -d --build --wait
 
 For a separate host, transfer the entire directory privately, including `.env` and the image directories. Keep a backup of the production secrets. A new checkout creates new credentials. Restore the original `.env` before deploying to existing database volumes. Keep secrets out of version control.
 
-The generator preserves `.env` and reads `compose.override.yaml` on each render. Put custom ports, proxy configuration and other service overrides there. The generated stack uses named volumes for data and runs migrations before starting each database-backed App. It supports SQLite and Compose-managed PostgreSQL and MariaDB. External database connections currently require a custom deployment.
+The generator preserves `.env` and reads `compose.override.yaml` on each render. Put custom ports, proxy configuration and other service overrides there. The generated stack uses named volumes for data and runs migrations before starting each database-backed App. It supports SQLite and Compose-managed PostgreSQL and MariaDB.
+
+## Connect to an existing database
+
+For PostgreSQL or MariaDB, set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD` in `deploy/production/.env` before deploying. Use an address reachable from the container. For the `admin` App, use `ADMIN_DB_HOST`, `ADMIN_DB_PORT` and the same prefix for the other three settings. A host setting selects the existing database for that App and removes its local database service from the generated definition. An incomplete connection stops deployment.
+
+The App's migration service uses the same connection. Check that it points to the intended database before running `forj deploy`. Setting the connection does not transfer data from a previous database. If you use a separate Docker network, attach the migration service and App to that network through `compose.override.yaml`.
 
 ## Prepare a fresh host
 

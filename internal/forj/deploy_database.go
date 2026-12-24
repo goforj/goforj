@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"goforj.dev/internal/envcontract"
@@ -22,8 +23,9 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 		if requirement.Kind != "database" || !slices.Contains(requirement.Consumers, name) {
 			continue
 		}
-		if requirement.Owner != "compose" {
-			return fmt.Errorf("App %s uses an external %s database, supply production settings before deployment", name, requirement.Driver)
+		external, err := s.externalDatabase(name, requirement)
+		if err != nil || external {
+			return err
 		}
 		driver := requirement.Driver
 		service := "database_" + name
@@ -51,6 +53,43 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 		return fmt.Errorf("no database service resolved for %s", name)
 	}
 	return nil
+}
+
+// externalDatabase selects an existing database only from the production file, never the developer's shell.
+func (s *deploymentStack) externalDatabase(name string, requirement ProjectDescribeServiceRequirement) (bool, error) {
+	data, err := os.ReadFile(filepath.Join(deploymentDir, ".env"))
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	lines := strings.Split(string(data), "\n")
+	prefix := project.AppEnvironmentPrefix(name)
+	if prefix != "" {
+		prefix += "_"
+	}
+	host, configured := envfile.Lookup(lines, prefix+"DB_HOST")
+	if !configured && requirement.Owner == "compose" {
+		return false, nil
+	}
+	if strings.TrimSpace(host) == "" {
+		return false, fmt.Errorf("set %sDB_HOST in %s/.env for the external %s database", prefix, deploymentDir, requirement.Driver)
+	}
+	env := s.Services[name]["environment"].(map[string]string)
+	env["DB_DRIVER"] = requirement.Driver
+	for _, key := range []string{"DB_HOST", "DB_PORT", "DB_DATABASE", "DB_USERNAME", "DB_PASSWORD"} {
+		value, _ := envfile.Lookup(lines, prefix+key)
+		if strings.TrimSpace(value) == "" {
+			return false, fmt.Errorf("set %s%s in %s/.env for App %s", prefix, key, deploymentDir, name)
+		}
+		if prefix != "" {
+			env[key] = "${" + prefix + key + ":?missing " + prefix + key + "}"
+		}
+		if key == "DB_PORT" {
+			if port, err := strconv.ParseUint(value, 10, 16); err != nil || port == 0 {
+				return false, fmt.Errorf("expected %sDB_PORT between 1 and 65535 in %s/.env", prefix, deploymentDir)
+			}
+		}
+	}
+	return true, nil
 }
 
 // databaseService reuses the catalog's image and health policy without its development port bindings.
