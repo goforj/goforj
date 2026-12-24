@@ -2,6 +2,7 @@ package migrations
 
 import (
 	"context"
+	"fmt"
 
 	"goforj.dev/command"
 	"goforj.dev/console"
@@ -34,18 +35,11 @@ func (c *MigrateRollbackCmd) Define(cmd *command.Command) {
 // Run executes rollback for one or more app-scoped migration streams.
 func (c *MigrateRollbackCmd) Run() error {
 	streams := migrationPlan(c.Connection)
-	if len(streams) == 0 {
-		console.Infof("no migrations rolled back")
-		console.Successf("rollback complete (0)")
-		return nil
-	}
-
 	total := 0
 	for _, stream := range streams {
 		rolledBack, err := c.rollbackStream(stream)
 		if err != nil {
-			console.Fatalf("%v", err)
-			return nil
+			return fmt.Errorf("roll back %s/%s: %w", stream.App, stream.Connection, err)
 		}
 		total += rolledBack
 	}
@@ -71,9 +65,8 @@ func (c *MigrateRollbackCmd) rollbackStream(stream migrate.Stream) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	results, err := migrate.Run(context.Background(), dbConn, dialect, changes, migrate.Options{Stream: stream, Step: c.Step, Rollback: true})
-	for _, r := range results {
-		console.Successf("reverted %s → app=%s connection=%s database=%s", r.Name, stream.App, stream.Connection, stream.DatabaseConnection)
-	}
+	opts := migrate.Options{Stream: stream, Step: c.Step, Rollback: true}
+	results, err := migrate.Run(context.Background(), dbConn, dialect, changes, opts)
+	reportMigrations(opts, results)
 	return len(results), err
 }

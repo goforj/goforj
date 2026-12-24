@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"goforj.dev/console"
 	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/logger"
 	"goforj.dev/project"
 )
 
@@ -485,5 +487,101 @@ func TestRerenderOutput(t *testing.T) {
 		if out.String() != want {
 			t.Fatalf("got %q, want %q", out.String(), want)
 		}
+	}
+}
+
+// TestTerminalSummaries verifies links, phase durations and totals in a real terminal layout.
+func TestTerminalSummaries(t *testing.T) {
+	t.Setenv("FORJ_COMMAND_ORIGIN", "")
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	var out bytes.Buffer
+	console.SetDefault(console.New(console.Config{
+		Stdout:             &out,
+		InteractiveEnabled: new(true),
+		Color:              console.ColorNever,
+		Width:              72,
+	}))
+	lines := buildDevReadySummaryLines(&project.Config{}, map[string]string{"APP_URL": "http://localhost:9000"})
+	if len(lines) < 2 || !strings.HasSuffix(lines[1], " http://localhost:9000") {
+		t.Fatalf("App link missing: %q", lines)
+	}
+	phase := renderCountsLineWithTiming("App", 3, 1, "files", 40*time.Millisecond)
+	renderer := ProjectRenderer{stats: &renderStats{created: []string{"a"}}}
+	renderer.printOverallSummary(false)
+	for _, line := range []string{lines[1], phase, strings.TrimSuffix(out.String(), "\n")} {
+		if !strings.Contains(line, "...") || console.VisibleWidth(line) != 72 {
+			t.Errorf("unaligned terminal row %q", line)
+		}
+	}
+}
+
+// TestInventoryHeadingKeepsAppName guards against losing the target in a narrow terminal.
+func TestInventoryHeadingKeepsAppName(t *testing.T) {
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	console.SetDefault(console.New(console.Config{Color: console.ColorNever, Width: 18}))
+	got := inventoryHeading("Queue · reports · backoffice")
+	if !strings.Contains(got, "reports") || !strings.Contains(got, "backoffice") {
+		t.Fatal(got)
+	}
+	for _, line := range strings.Split(got, "\n") {
+		if console.VisibleWidth(line) > 18 {
+			t.Fatalf("title overflow: %q", line)
+		}
+	}
+}
+
+// TestRenderLoaderFailure checks cleanup when configuration loading fails before the first phase.
+func TestRenderLoaderFailure(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("FORJ_COMMAND_ORIGIN", "")
+	if err := os.WriteFile(".goforj.yml", []byte("invalid: ["), 0600); err != nil {
+		t.Fatal(err)
+	}
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	for _, mode := range []string{"terminal", "busy", "dev", "redirected"} {
+		t.Run(mode, func(t *testing.T) {
+			if mode == "dev" {
+				t.Setenv("FORJ_COMMAND_ORIGIN", "dev_command")
+			}
+			out := &consoleLoaderWriter{}
+			c := console.New(console.Config{
+				Stdout:             out,
+				Stderr:             out,
+				Color:              console.ColorNever,
+				InteractiveEnabled: new(mode != "redirected"),
+				AnimationsEnabled:  new(true),
+				IsTerminal:         func(int) bool { return true },
+				LoaderInterval:     time.Hour,
+			})
+			console.SetDefault(c)
+			if mode == "busy" {
+				owner := c.Loader("Existing task")
+				if err := owner.Start(); err != nil {
+					t.Fatal(err)
+				}
+				defer owner.Stop()
+			}
+			log := logger.NewSilentLogger()
+			cmd := NewCmd(log, NewProjectRenderer(log))
+			if err := cmd.Run(); err == nil || errors.Is(err, console.ErrTransientActive) {
+				t.Fatalf("expected configuration error, got %v", err)
+			}
+			if strings.Contains(out.String(), "Rendering project files") != (mode == "terminal") {
+				t.Fatalf("unexpected progress: %q", out.String())
+			}
+			next := c.Loader("Next task")
+			err := next.Start()
+			defer next.Stop()
+			if mode == "busy" {
+				if !errors.Is(err, console.ErrTransientActive) {
+					t.Fatalf("lost existing display: %v", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

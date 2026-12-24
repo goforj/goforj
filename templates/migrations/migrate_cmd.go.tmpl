@@ -2,6 +2,7 @@ package migrations
 
 import (
 	"context"
+	"fmt"
 
 	"goforj.dev/command"
 	"goforj.dev/console"
@@ -39,13 +40,12 @@ func (c *MigrateCmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.Connection).Help("Database connection name")
 }
 
-// Run executes the command.
+// Run reports the completed count to the CLI and the dev watcher.
 func (c *MigrateCmd) Run() error {
 	streams := migrationPlan(c.Connection)
 	total, err := c.run(context.Background(), streams, true)
 	if err != nil {
-		console.Fatalf("%v", err)
-		return nil
+		return err
 	}
 
 	if c.DryRun {
@@ -70,7 +70,7 @@ func (c *MigrateCmd) run(ctx context.Context, streams []migrate.Stream, report b
 		applied, err := c.runStream(ctx, stream, report)
 		total += applied
 		if err != nil {
-			return total, err
+			return total, fmt.Errorf("migrate %s/%s: %w", stream.App, stream.Connection, err)
 		}
 	}
 	return total, nil
@@ -86,16 +86,38 @@ func (c *MigrateCmd) runStream(ctx context.Context, stream migrate.Stream, repor
 	if err != nil {
 		return 0, err
 	}
-	results, err := migrate.Run(ctx, dbConn, dialect, changes, migrate.Options{Stream: stream, Step: c.Step, Preview: c.DryRun})
-	for _, r := range results {
-		if c.DryRun {
-			console.Infof("would apply %s → app=%s connection=%s database=%s", r.Name, stream.App, stream.Connection, stream.DatabaseConnection)
-			for _, sql := range r.Statements {
-				console.Infof("%s", sql)
-			}
-		} else if report {
-			console.Successf("applied %s → app=%s connection=%s database=%s", r.Name, stream.App, stream.Connection, stream.DatabaseConnection)
-		}
+	opts := migrate.Options{Stream: stream, Step: c.Step, Preview: c.DryRun}
+	results, err := migrate.Run(ctx, dbConn, dialect, changes, opts)
+	if report {
+		reportMigrations(opts, results)
 	}
 	return len(results), err
+}
+
+// reportMigrations groups terminal output by stream and keeps redirected results self-contained.
+func reportMigrations(opts migrate.Options, results []migrate.Result) {
+	if len(results) == 0 {
+		return
+	}
+	c := console.Default()
+	stream := opts.Stream
+	suffix := ""
+	if c.IsInteractive() {
+		c.Infof("Target %s/%s · database %s", stream.App, stream.Connection, stream.DatabaseConnection)
+	} else {
+		suffix = fmt.Sprintf(" → app=%s connection=%s database=%s", stream.App, stream.Connection, stream.DatabaseConnection)
+	}
+	for _, result := range results {
+		switch {
+		case opts.Preview:
+			c.Infof("would apply %s%s", result.Name, suffix)
+			for _, sql := range result.Statements {
+				c.Info(sql)
+			}
+		case opts.Rollback:
+			c.Successf("reverted %s%s", result.Name, suffix)
+		default:
+			c.Successf("applied %s%s", result.Name, suffix)
+		}
+	}
 }

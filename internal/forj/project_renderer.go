@@ -78,7 +78,7 @@ func (e *wireGenerateError) Unwrap() error {
 
 // ComponentRenderInput controls whether rendering uses explicit components or the stored project config.
 type ComponentRenderInput struct {
-	// progress lets the interactive wizard own the transient status and final report.
+	// progress gives the caller ownership of transient updates and the final report.
 	progress           func(string)
 	verbose            bool
 	components         project.Components
@@ -270,7 +270,12 @@ func (s *renderStats) counts() renderCounts {
 
 // renderCountsLine keeps the render counts line representation consistent.
 func renderCountsLine(title string, created, skipped int, unit string) string {
-	label := fmt.Sprintf("%-40s", title)
+	// Leave space for counts and elapsed time in narrow terminals.
+	width := 40
+	if console.IsInteractive() {
+		width = min(width, max(0, console.Width()-34))
+	}
+	label := console.PadRight(title, width)
 	line := fmt.Sprintf("  %s  %d", label, created)
 	if created == 1 {
 		unit = strings.TrimSuffix(unit, "s")
@@ -290,17 +295,14 @@ func renderCountsLineWithTiming(title string, created, skipped int, unit string,
 	return appendRenderTiming(line, elapsed)
 }
 
-// formatRenderElapsed keeps the format render elapsed representation consistent.
-func formatRenderElapsed(elapsed time.Duration) string {
-	return formatDevElapsed(elapsed)
-}
-
 // appendRenderTiming centralizes append render timing behavior so callers follow the same contract.
 func appendRenderTiming(line string, elapsed time.Duration) string {
 	if elapsed <= 0 {
 		return line
 	}
-	return line + "  " + console.Colorize(console.StyleDim, formatRenderElapsed(elapsed))
+	c := console.Default()
+	duration := c.Style(clioutput.Elapsed(elapsed), console.StyleDim)
+	return clioutput.Pair(c, line, "  ", duration, 0)
 }
 
 // maybeFormatGoSource centralizes maybe format go source behavior so callers follow the same contract.
@@ -1263,7 +1265,9 @@ func (p *ProjectRenderer) Render(input ComponentRenderInput) error {
 		}
 	}
 
-	// Run go mod tidy to ensure all dependencies are downloaded
+	if input.progress != nil {
+		input.progress("Resolving Go modules")
+	}
 	if err := p.timeRenderStage("goModTidy", func() error { return p.tidyModule(p) }); err != nil {
 		if commanddiag.HasAction(err, "go mod tidy") {
 			return err
@@ -4875,7 +4879,9 @@ func (p *ProjectRenderer) printOverallSummary(verbose bool) {
 		console.Successf("Render complete (created: %d, skipped: %d)", total.created, total.skipped)
 		return
 	}
-	clioutput.Result(fmt.Sprintf("Project rendered   %d created, %d skipped", total.created, total.skipped))
+	counts := fmt.Sprintf("%d created, %d skipped", total.created, total.skipped)
+	reserved := console.VisibleWidth(clioutput.ResultLabel()) + 1
+	clioutput.Result(clioutput.Pair(console.Default(), "Project rendered", "   ", counts, reserved))
 }
 
 // printNextSteps gives noninteractive creation the setup instructions shown by the wizard.

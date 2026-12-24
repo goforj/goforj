@@ -12,7 +12,6 @@ import (
 	"text/template"
 
 	"goforj.dev/command"
-	"goforj.dev/console"
 	"goforj.dev/makecmd/internal/maker"
 	"goforj.dev/str/v3"
 )
@@ -95,7 +94,10 @@ func (c *SubscriberCmd) Run() error {
 	if err := plan.apply(); err != nil {
 		return err
 	}
-	console.Successf("subscribed %s on %s", target.structName, busName)
+	printMakerResult("Registered", "Subscriber "+target.structName,
+		makerDetail("File", target.outputPath),
+		makerDetail("Bus", busName),
+	)
 	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          target.outputPath,
 		Line:          1,

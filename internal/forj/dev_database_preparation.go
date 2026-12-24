@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/goforj/execx"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/project"
 )
 
@@ -80,7 +81,7 @@ func (preparation *devDatabasePreparation) prepare(stdout, stderr io.Writer, ser
 		prepared = true
 	}
 	if prepared {
-		writeDevSuccessLine(stdout, "Databases", formatDevElapsed(time.Since(started)))
+		writeDevSuccessLine(stdout, "Databases", clioutput.Elapsed(time.Since(started)))
 	}
 	return nil
 }

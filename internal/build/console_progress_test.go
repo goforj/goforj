@@ -98,9 +98,6 @@ func TestBuildDisplayLabels(t *testing.T) {
 			t.Fatalf("%s: %q", name, got)
 		}
 	}
-	if buildDuration(1270*time.Millisecond) != "1.3s" || buildDuration(120*time.Millisecond) != "120ms" {
-		t.Fatal("unexpected precision")
-	}
 }
 
 // buildTerminal lets the test capture animated frames without a physical terminal.

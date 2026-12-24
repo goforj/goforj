@@ -4,9 +4,12 @@
 package migrations
 
 import (
+	"bytes"
 	"os"
+	"strings"
 	"testing"
 
+	"goforj.dev/console"
 	"{{.GoModuleName}}/internal/resources/database"
 	"{{.GoModuleName}}/internal/inspects"
 	"{{.GoModuleName}}/internal/logger"
@@ -14,6 +17,67 @@ import (
 	"{{.GoModuleName}}/internal/metrics"
 {{- end }}
 )
+
+// TestMigrationOutput preserves stream identity in logs and groups terminal results.
+func TestMigrationOutput(t *testing.T) {
+	previous := console.Default()
+	t.Cleanup(func() { console.SetDefault(previous) })
+	t.Setenv("FORJ_APP", "app")
+	t.Setenv("FORJ_COMMAND_PREFIX", "")
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_DATABASE", ":memory:")
+	useTestCatalog(t)
+	addTestMigration("app/default", "2026_01_01_000000_first.go", testMigration{"CREATE TABLE first (id INTEGER);", "DROP TABLE first;"})
+	addTestMigration("app/default", "2026_01_02_000000_second.go", testMigration{"CREATE TABLE second (id INTEGER);", "DROP TABLE second;"})
+	conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil))
+	cmd := NewMigrateCmd(logger.NewSilentLogger(), conns)
+	cmd.DryRun = true
+	for _, interactive := range []bool{true, false} {
+		var out bytes.Buffer
+		console.SetDefault(console.New(console.Config{
+			Stdout: &out,
+			Color: console.ColorNever,
+			InteractiveEnabled: &interactive,
+		}))
+		if err := cmd.Run(); err != nil {
+			t.Fatal(err)
+		}
+		got := out.String()
+		if !strings.Contains(got, "dry-run complete (2)") || strings.Count(got, "CREATE TABLE") != 2 {
+			t.Fatalf("missing preview results: %q", got)
+		}
+		if interactive {
+			if strings.Count(got, "Target app/default · database default") != 1 || strings.Contains(got, "app=") {
+				t.Fatalf("terminal output: %q", got)
+			}
+		} else if strings.Count(got, "app=app connection=default database=default") != 2 {
+			t.Fatalf("redirected output: %q", got)
+		}
+	}
+}
+
+// TestMigrationErrorsIdentifyStream verifies the launcher can report a failure once.
+func TestMigrationErrorsIdentifyStream(t *testing.T) {
+	t.Setenv("FORJ_APP", "app")
+	t.Setenv("FORJ_COMMAND_PREFIX", "")
+	t.Setenv("DB_DRIVER", "sqlite")
+	t.Setenv("DB_DATABASE", ":memory:")
+	useTestCatalog(t)
+	addTestMigration("app/default", "2026_01_01_000000_first.go", testMigration{"CREATE TABLE first (id INTEGER);", "DROP TABLE missing;"})
+	conns := database.NewConnections({{- if .Components.Metrics }}metrics.NewManager(), {{- end }}(*inspects.Manager)(nil))
+	log := logger.NewSilentLogger()
+	cmd := NewMigrateCmd(log, conns)
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := NewMigrateRollbackCmd(log, conns).Run(); err == nil || !strings.Contains(err.Error(), "roll back app/default") {
+		t.Fatalf("rollback error = %v", err)
+	}
+	addTestMigration("app/default", "2026_01_02_000000_second.go", testMigration{"CREATE TABLE first (id INTEGER);", "DROP TABLE first;"})
+	if err := cmd.Run(); err == nil || !strings.Contains(err.Error(), "migrate app/default") {
+		t.Fatalf("migration error = %v", err)
+	}
+}
 
 func TestMigrateAppliesByConnectionAndStep(t *testing.T) {
 	useTestCatalog(t)

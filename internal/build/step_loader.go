@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 	"golang.org/x/term"
 )
 
@@ -163,7 +164,7 @@ func (r *buildProgressTTYReporter) State(state string) {
 			stage = r.current
 		}
 		phase := describeBuildStage(stage).phase
-		r.loader.Fail(fmt.Sprintf("Build failed during %s after %s", phase, buildDuration(elapsed)))
+		r.loader.Fail(fmt.Sprintf("Build failed during %s after %s", phase, clioutput.Elapsed(elapsed)))
 		return
 	}
 	if r.clearOnDone {
@@ -174,13 +175,6 @@ func (r *buildProgressTTYReporter) State(state string) {
 	if message == "" {
 		message = "Build completed"
 	}
-	r.loader.Success(message + " in " + buildDuration(elapsed))
-}
-
-// buildDuration preserves millisecond precision for short builds and tenths for longer ones.
-func buildDuration(elapsed time.Duration) string {
-	if elapsed < time.Second {
-		return elapsed.Round(time.Millisecond).String()
-	}
-	return elapsed.Round(100 * time.Millisecond).String()
+	reserved := console.VisibleWidth(r.output.SuccessMark()) + 1
+	r.loader.Success(clioutput.Pair(r.output, message, " in ", clioutput.Elapsed(elapsed), reserved))
 }
