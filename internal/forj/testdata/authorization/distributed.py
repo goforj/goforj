@@ -34,6 +34,8 @@ def customize(project):
     edit(project, "app/routes.go", "helloController *hello.Controller,", "helloController *hello.Controller,\nreportsController *reports.Controller,")
     edit(project, "app/routes.go", "declared.Mount(helloController.Routes())",
          "declared.Mount(helloController.Routes())\ndeclared.Mount(reportsController.Routes())")
+    edit(project, "app/authorization_http.go", '"GET /api/v1/hello": grants.Authenticated(),',
+         '"GET /api/v1/hello": grants.Require("report:publish"),')
     edit(project, "app/authorization_http.go", "rules := grants.Rules{",
          'rules := grants.Rules{\n"POST /api/v1/reports": grants.Require("report:publish"),')
     edit(project, "app/wire/inject_http_controllers_app.go", "hello.NewController,", "hello.NewController,\nreports.NewController,")
@@ -54,6 +56,8 @@ def service(stack, image, port, options, arguments, ready, env):
         ["docker", "run", "--rm", "--pull=never", "-d", "-p", f"127.0.0.1::{port}", *options, image, *arguments],
         env=env, text=True).strip()
     stack.callback(subprocess.run, ["docker", "stop", container], stdout=subprocess.DEVNULL, check=True)
+    if image == "redis:7-alpine":
+        env["GOFORJ_TEST_DISPATCH_REDIS"] = container
     address = subprocess.check_output(["docker", "port", container, f"{port}/tcp"], text=True).strip()
     for _ in range(100):
         if subprocess.run(["docker", "exec", container, *ready], capture_output=True).returncode == 0:
