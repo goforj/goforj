@@ -28,6 +28,20 @@ After a successful deploy, `deploy/production.yml` records the target for that c
 
 For CI, run `forj deploy --json`. On success, standard output contains one JSON object with `schema_version`, the Project, environment, architecture, optional SSH host and domain, and the roles and available Docker host addresses for each App. Progress goes to standard error. Check the exit code before reading the report.
 
+## Inspect production
+
+Run `forj deploy:status` in the checkout used to deploy. The command verifies the saved Docker daemon, then reports containers, health and published ports. For GoForj Ingress it shows the upstream, TLS issuer and certificate expiry. Verify public DNS and connectivity separately.
+
+```sh
+forj deploy:status
+forj deploy:status --json
+forj deploy:status --logs
+```
+
+Release history shows the last two distinct releases recorded in this checkout. The short ID identifies the generated Compose manifest. A verified Git revision appears when deployment used `--revision`. Older records may lack a timestamp. Another checkout can deploy a new version independently, so check the live services as well.
+
+JSON output omits logs. A successful status command means the inspection completed. Check service states and health to decide whether to send traffic. The separate `--logs` option prints the last 20 lines per container. Review them for secrets before sharing.
+
 ## Deploy from GitHub Actions
 
 Run `forj deploy:ci` once in your Project. It generates `.github/workflows/forj-deploy.yml` for review. By default, it waits for a successful push build named `CI` on `main`. It ignores pull requests, forks and unsuccessful builds. Choose one trigger when generating the file.

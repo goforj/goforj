@@ -207,6 +207,7 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	if err := stack.bindSource(c.Host); err != nil {
 		return err
 	}
+	release.Revision = c.Revision
 	if err := history.record(release); err != nil {
 		return fmt.Errorf("deployment running but release history could not be saved: %w", err)
 	}
@@ -251,7 +252,7 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	if tunnel := deploymentTunnel(c.Host, forwards); tunnel != "" {
 		console.Infof("Open locally with %s", tunnel)
 	}
-	console.Infof("Inspect with forj --env production ps")
+	console.Infof("Inspect with forj deploy:status")
 	return nil
 }
 

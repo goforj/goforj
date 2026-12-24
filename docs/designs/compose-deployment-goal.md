@@ -27,7 +27,7 @@ The [prototype guide](../context/compose-deployment.md) describes current behavi
 
 - [x] Verify public ACME issuance and trusted HTTPS through the shared proxy.
 - [ ] Observe renewal of a public certificate on a long-lived deployment. The disposable guest verified certificate persistence across restart. Only the local authority test exercised renewal.
-- [ ] Verify GitHub event delivery in an authorized test repository with a deployment runner and webhook endpoint. The local checks use the generated workflow script and signed fixture events.
+- [x] Verify GitHub Actions deployment and direct signed push delivery to a dedicated webhook listener.
 
 ## Completion evidence
 
@@ -133,12 +133,20 @@ A separate fresh HTTP Project exercised the installation prompt on Debian 13. Co
 
 The generated workflow script initially failed on a clean Git commit because the build populated an OpenAPI placeholder and wrote index files. Revision builds now run in a temporary detached Git worktree. The original checkout still has to pass the revision check before activation. Running the generated script against the guest from two successive commits returned both expected revision IDs, removed the temporary production environment file and served the changed response.
 
-A local sender delivered signed workflow completion events to the running `forj deploy:listen` process. A failed build returned 204, a successful build returned 202 and a duplicate returned 204. The receiver fetched a third commit from a local Git origin, fast-forwarded the dedicated clone and deployed it to the guest. The App served `Hello, webhook release!` and the other two Projects returned ready responses. This exercise used fixture events. Delivery from GitHub remains an external check.
+A local sender delivered signed workflow completion events to the running `forj deploy:listen` process. A failed build returned 204, a successful build returned 202 and a duplicate returned 204. The receiver fetched a third commit from a local Git origin, fast-forwarded the dedicated clone and deployed it to the guest. The App served `Hello, webhook release!` and the other two Projects returned ready responses. This exercise used fixture events. The live push test below exercises delivery from GitHub.
 
 ### Hosted CI and HTTP replacement
 
-A [GitHub push build](https://github.com/goforj/compose-deploy-smoke/actions/runs/51642468557) triggered a [successful deployment](https://github.com/goforj/compose-deploy-smoke/actions/runs/51642621350) on a standard Ubuntu runner. The fixture used the generated script, synthetic settings and loopback SSH. It deployed the exact build revision, checked readiness and the API response, and removed the stack. Direct GitHub delivery to the optional signed listener remains unverified.
+A [GitHub push build](https://github.com/goforj/compose-deploy-smoke/actions/runs/51642468557) triggered a [successful deployment](https://github.com/goforj/compose-deploy-smoke/actions/runs/51642621350) on a standard Ubuntu runner. The fixture used the generated script, synthetic settings and loopback SSH. It deployed the exact build revision, checked readiness and the API response, and removed the stack. The signed listener ran separately from this workflow.
 
 On a local arm64 Docker host, an isolated network joined GoForj Ingress v0.1.0, a private ACME authority and an HTTPS client. A generated HTTP App ran on its own Project network. Before the handoff, a normal replacement returned two 502s in 406 requests. With the temporary container, six clients opened separate TLS connections for each request. All 11,145 requests succeeded during one update. During a second update, a 16-second request finished on the outgoing release while 18,248 short requests succeeded across the switch.
 
 A candidate that exited before readiness left the original container online for all 1,155 probes. Forcing the final route registration to fail kept the temporary App serving. All 8,525 requests during that test and 5,038 during the retry returned 200. The retry removed the temporary container. A repeat deployment preserved the main container ID. These results cover the managed HTTP path under the tested load.
+
+### Live signed push and final deployment checks
+
+On December 24, 2026, provisioned a disposable Debian 13 guest and deployed two independent Projects. One served public HTTPS through GoForj Ingress. The second ran privately and received updates from a dedicated checkout. A temporary forwarding rule on the HTTPS endpoint sent only `POST /deploy` to the loopback listener. An unsigned request returned 401.
+
+GitHub delivered a signed [push to the test branch](https://github.com/goforj/compose-deploy-smoke/commit/06a3b8599ba2bb5eb34ce9db6931e2883a78a9fa). The listener returned 202, fast-forwarded the checkout and deployed that exact revision. The private API returned the new response. GitHub redelivery returned 204. The public App stayed ready. Removed the webhook and archived the public test repository.
+
+The public App returned 308 over HTTP and 200 over HTTPS with a trusted Let's Encrypt certificate. A second release changed its API response. A deliberately failing candidate exited before readiness and the second release kept serving. Running `forj deploy:rollback` restored the original response and preserved the certificate serial. The status report showed the restored manifest as current, the second release as previous, the live upstream, service health and certificate expiry. Removing the route left both private Apps ready. Removed the temporary DNS record, firewall rules, forwarding, guest, disks, key and staging directory.

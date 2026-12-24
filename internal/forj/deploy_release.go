@@ -22,15 +22,17 @@ const releaseHistoryPath = "_data/forj/production-releases.json"
 
 // deploymentRelease stores generated descriptors only. Credentials remain in the operator's environment.
 type deploymentRelease struct {
-	Daemon   string
-	Project  string
-	Domain   string
-	Ingress  string
-	Manifest string
-	Binding  string
-	Inputs   string
-	Apps     []string
-	Migrates bool
+	Revision   string `json:",omitempty"`
+	DeployedAt string `json:",omitempty"`
+	Daemon     string
+	Project    string
+	Domain     string
+	Ingress    string
+	Manifest   string
+	Binding    string
+	Inputs     string
+	Apps       []string
+	Migrates   bool
 }
 
 type deploymentHistory struct {
@@ -59,6 +61,7 @@ func (h deploymentHistory) record(next deploymentRelease) error {
 	if h.Active.Manifest != next.Manifest || h.Active.Inputs != next.Inputs || h.Active.Daemon != next.Daemon {
 		h.Previous = h.Active
 	}
+	next.DeployedAt = time.Now().UTC().Format(time.RFC3339)
 	h.Active = next
 	data, err := json.Marshal(h)
 	if err != nil {
