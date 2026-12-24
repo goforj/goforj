@@ -5,6 +5,7 @@ package devwatch
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -14,6 +15,119 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+// TestWindowsProcessTreeRetainsExitedLeader prevents shutdown from signaling a PID after Cmd.Wait releases its handle.
+func TestWindowsProcessTreeRetainsExitedLeader(t *testing.T) {
+	cmd, tree, input := windowsProcessFixture(t)
+	if err := tree.terminate(cmd); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("terminate before attachment: %v", err)
+	}
+	if err := tree.attach(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if err := input.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := windows.WaitForSingleObject(tree.leader, 0); err != nil || state != windows.WAIT_OBJECT_0 {
+		t.Fatalf("retained leader state = %d, err = %v", state, err)
+	}
+	if err := tree.terminate(cmd); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("terminate exited leader: %v", err)
+	}
+	if err := tree.close(); err != nil {
+		t.Fatal(err)
+	}
+	if tree.job != 0 || tree.leader != 0 {
+		t.Fatal("cleanup retained a process or Job Object handle")
+	}
+	if err := tree.terminate(cmd); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("terminate closed tree: %v", err)
+	}
+	if err := tree.close(); err != nil {
+		t.Fatalf("repeat cleanup: %v", err)
+	}
+}
+
+// TestWindowsProcessTreeWaitFailure preserves kernel errors instead of sending an unchecked console event.
+func TestWindowsProcessTreeWaitFailure(t *testing.T) {
+	cmd, tree, _ := windowsProcessFixture(t)
+	if err := tree.attach(cmd); err != nil {
+		t.Fatal(err)
+	}
+	var restricted windows.Handle
+	if err := windows.DuplicateHandle(windows.CurrentProcess(), tree.leader, windows.CurrentProcess(), &restricted, windows.PROCESS_TERMINATE, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(restricted)
+	leader := tree.leader
+	tree.leader = restricted
+	defer func() { tree.leader = leader }()
+	if err := tree.terminate(cmd); !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		t.Fatalf("wait without SYNCHRONIZE: %v", err)
+	}
+}
+
+// TestWindowsProcessTreeAttachFailure keeps failed attachment from retaining the leader handle.
+func TestWindowsProcessTreeAttachFailure(t *testing.T) {
+	cmd, tree, _ := windowsProcessFixture(t)
+	if err := windows.CloseHandle(tree.job); err != nil {
+		t.Fatal(err)
+	}
+	tree.job = 0
+	handle, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(os.Getpid()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree.job = handle
+	if err := tree.attach(cmd); err == nil {
+		t.Fatal("attachment accepted a process handle as a Job Object")
+	}
+	if tree.leader != 0 {
+		t.Fatal("failed attachment retained the leader")
+	}
+	if err := tree.terminate(cmd); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("terminate after failed attachment: %v", err)
+	}
+}
+
+// TestWindowsProcessTreeClosedBeforeAttach keeps cleanup final when launch setup is interrupted.
+func TestWindowsProcessTreeClosedBeforeAttach(t *testing.T) {
+	cmd, tree, _ := windowsProcessFixture(t)
+	if err := tree.close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := tree.attach(cmd); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("attach closed tree: %v", err)
+	}
+}
+
+// windowsProcessFixture holds a child at stdin so attachment cannot race a fast exit.
+func windowsProcessFixture(t *testing.T) (*exec.Cmd, *processTree, io.WriteCloser) {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSnapshotOwnerRetainedHandle$")
+	cmd.Env = append(os.Environ(), "FORJ_TEST_HOLD_HANDLE=1")
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = input.Close() })
+	tree, err := newProcessTree(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tree.release)
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	return cmd, tree, input
+}
 
 // processTestShellCommand uses cmd.exe's native line ending so shared shell tests retain an exact output assertion.
 func processTestShellCommand() (string, string) {
