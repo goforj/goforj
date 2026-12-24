@@ -5,19 +5,15 @@ permissions:
   contents: read
 jobs:
   windows-probe:
-    name: Windows package probe (${{ matrix.mode }}, trial ${{ matrix.trial }})
+    name: Windows runtime serial (trial ${{ matrix.trial }})
     runs-on: windows-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {mode: parallel, flags: '', trial: 1}
-          - {mode: serial, flags: '-p=1', trial: 1}
-          - {mode: serial, flags: '-p=1', trial: 2}
+        trial: [1, 2]
     env:
-      GOMAXPROCS: '2'
-      GOFLAGS: ${{ matrix.flags }}
+      GOMAXPROCS: '1'
       GOPRIVATE: github.com/goforj/*
       GONOPROXY: none
     steps:
