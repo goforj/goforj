@@ -45,6 +45,14 @@ func TestAuthorizationProject(t *testing.T) {
 			t.Fatalf("unexpected policy maker output: %s", out)
 		}
 	}
+	policy, err := os.ReadFile(filepath.Join("testdata", "authorization", "policy_test.go.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "internal", "articles", "publish_policy_test.go"), policy, 0644); err != nil {
+		t.Fatal(err)
+	}
+	run("go", "test", "-count=1", "-run", "^TestUnimplementedPolicyDenies$", "./internal/articles")
 	path := filepath.Join(dir, "app", "authorization_http.go")
 	data, err := os.ReadFile(path)
 	if err != nil {
