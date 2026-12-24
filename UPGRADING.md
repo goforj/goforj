@@ -4,6 +4,14 @@ Follow the [GoForj upgrade guide](https://goforj.dev/getting-started/upgrading) 
 
 When a release moves generated code into a framework package, remove each stock local copy as part of the upgrade. Follow the [component migration guides](docs/upgrades/) at the target tag to identify the old files, switch App-owned callers, and rerender. Keep any adapters the guide identifies. If a copy has custom behavior, port it and its tests first, or document the specific reason it must stay.
 
+## Review raw SQL in transactions
+
+When moving to `goforj.dev/orm` v0.6.0, check calls to `Raw` and `RawAs` inside transactions. They now reuse the transaction directly unless a `Before` or `After` hook requires a savepoint. Standalone calls keep their own transaction.
+
+Return query and scan errors from the transaction callback. If you use `BindTx`, roll back the underlying `*sql.Tx` on error. Ignoring an error can leave a PostgreSQL transaction unusable or commit a write whose result failed to scan.
+
+To recover and continue, wrap the operation in a nested `tx.Transaction`. Return the error from the inner callback so the ORM rolls back to the savepoint. Test that the failed operation leaves no changes and that the next query succeeds.
+
 ## Authentication in new Projects
 
 New Projects use `github.com/goforj/auth/authapp`. Applications with `internal/auth/service.go` keep their local implementation and wiring on render. Leave it in place until you have tested the migration on a copy of your database.

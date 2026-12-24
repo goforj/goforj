@@ -123,6 +123,8 @@ Bind values separately. Use `$1` for PostgreSQL. Give each column a unique label
 
 Use `tx.RawAs` inside a transaction. For streaming or older runtimes with callback support, use `Raw`. Both require an unscoped writer and reject policies, table routing, resolvers and shard sessions. Keep tenant predicates explicit in SQL. Keep scoped queries on the typed API.
 
+From ORM v0.6.0, ordinary `Raw` and `RawAs` calls reuse the active transaction. Return query and scan errors from the transaction callback. To continue after a failure, use a nested `tx.Transaction` and return the error from the inner callback so the ORM rolls back to its savepoint. With `BindTx`, the caller owns rollback.
+
 ## Inject the session once
 
 In the blog package, import `context` and `goforj.dev/orm`. Register `blog.NewService` once in the owning App's `wire/inject_services_app.go`. The database resource provides `orm.DB` through `database.NewORM`. There is no per-model Wire registration.

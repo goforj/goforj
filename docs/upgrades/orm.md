@@ -32,7 +32,7 @@ Check each old relationship against actual foreign keys and the generated loader
 
 ## Update App-owned wiring
 
-Update the Project's `goforj.dev` requirement to the target release before running App commands. Match the target render's ORM and driver versions in each affected module. New database Projects select `goforj.dev/orm` v0.5.0 and use `goforj.dev/orm/cmd/ormgen` v0.4.0. The maker runs the pinned CLI itself.
+Update the Project's `goforj.dev` requirement to the target release before running App commands. Match the target render's ORM and driver versions in each affected module. New database Projects select `goforj.dev/orm` v0.6.0 and use `goforj.dev/orm/cmd/ormgen` v0.4.0. The maker runs the pinned CLI itself.
 
 | App-owned code | Change |
 | --- | --- |
@@ -94,6 +94,8 @@ Compare the old and new field types, column names, key widths, null handling, bo
 Review each GORM `Save` call. With an explicit key, native `Save` updates an existing row and returns `sql.ErrNoRows` when it is missing. Use an explicit insert or upsert when creation is intentional. Test a missing key and verify unrelated rows remain unchanged.
 
 Use `Report[Row]()` for typed projections. For custom SQL on an unscoped writer, v0.5.0 adds `db.RawAs[Row](ctx, query, args...)`. Match result aliases to exported fields and pass values separately. Use the callback's `tx.RawAs` for transactional reads. Preserve tenant predicates. Both `Raw` and `RawAs` reject policies, table routing, resolvers and shard sessions.
+
+With ORM v0.6.0, return `Raw` and `RawAs` errors from the transaction callback. If the caller needs to continue after a failure, [use an explicit savepoint](../../UPGRADING.md#review-raw-sql-in-transactions).
 
 Translate custom GORM hooks to native callbacks with the signature `BeforeSave(context.Context, orm.DB) error` or `AfterFind(context.Context, orm.DB) error` as appropriate. Review each write path separately. Bulk operations and partial changes can bypass complete-record hooks. For encrypted or compressed fields, keep historical keys and formats. Verify a previously encoded fixture can be read, then save twice and independently inspect the stored bytes. Stop if values are written in plaintext, double encoded or unreadable by the rollback binary.
 
