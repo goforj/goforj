@@ -1,0 +1,135 @@
+package forj
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"goforj.dev/internal/commandtest"
+	"goforj.dev/project"
+	"gopkg.in/yaml.v3"
+)
+
+// TestDeploymentCommands exercises both source entry points before any Docker access.
+func TestDeploymentCommands(t *testing.T) {
+	root := RootCmd{}
+	if _, err := commandtest.Parse(t.Context(), []string{"deploy:render", "--arch", "amd64"}, root.CommandList()...); err != nil || root.DeployRenderCmd.Arch != "amd64" {
+		t.Fatalf("render: %v", err)
+	}
+	if _, err := commandtest.Parse(t.Context(), []string{"deploy", "--host", "user@host:2222"}, root.CommandList()...); err != nil || root.DeployCmd.Host != "user@host:2222" {
+		t.Fatalf("deploy: %v", err)
+	}
+	if _, err := commandtest.Parse(t.Context(), []string{"deploy:render", "--arch", "unknown"}, root.CommandList()...); err == nil {
+		t.Fatal("accepted an unsupported platform")
+	}
+}
+
+// TestDeploymentBundle checks private state and repeat rendering across Apps.
+func TestDeploymentBundle(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir := deploymentDir
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	stack := newDeploymentStack("test-production")
+	cfg := &project.Config{Render: project.RenderConfig{Components: project.Components{WebAPI: true, DatabaseSQLite: true}}, Apps: map[string]project.AppConfig{"worker": {Components: project.Components{Jobs: true}}}}
+	apps := projectDescribeApps(cfg, []project.App{project.DefaultApp(), project.AppForName("worker")})
+	for _, app := range apps {
+		stack.addApp(app, projectDescribeAppComponents(cfg, app.Name), "./build", "arm64")
+	}
+	if stack.Services["app"]["healthcheck"] == nil || stack.Services["migrate_app"] == nil || stack.Services["worker"]["healthcheck"] != nil || stack.Services["worker"]["ports"] != nil {
+		t.Fatal("unexpected HTTP or migration ownership")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compose.override.yaml"), []byte("services: {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := stack.publish(dir); err != nil {
+		t.Fatal(err)
+	}
+	before := read("compose.yaml")
+	private := read(".env")
+	if bytes.Equal(private, read(".env.example")) {
+		t.Fatal("missing production secrets")
+	}
+	if err := stack.publish(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, read("compose.yaml")) || !bytes.Equal(private, read(".env")) {
+		t.Fatal("repeat render changed the release or private state")
+	}
+	if !strings.Contains(string(read("forj.deploy.yml")), "compose.override.yaml") {
+		t.Fatal("missing owner override")
+	}
+	if err := stack.bindSource("user@host"); err != nil {
+		t.Fatal(err)
+	}
+	if host, err := deploymentDestination(); err != nil || host != "user@host" {
+		t.Fatalf("destination %q: %v", host, err)
+	}
+	if err := os.WriteFile(deploymentDir+".yml", []byte("host: owner"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deploymentDestination(); err == nil {
+		t.Fatal("accepted an owner-managed binding")
+	}
+}
+
+// TestDeploymentDatabase verifies that credentials, internal endpoints and volumes agree.
+func TestDeploymentDatabase(t *testing.T) {
+	for _, driver := range []string{"postgres", "mysql"} {
+		t.Run(driver, func(t *testing.T) {
+			dir := t.TempDir()
+			stack := newDeploymentStack("test-production")
+			c := project.Components{WebAPI: true, DatabasePostgres: driver == "postgres", DatabaseMySQL: driver == "mysql"}
+			stack.addApp(ProjectDescribeApp{Name: "app"}, c, "./image", "amd64")
+			port := 5432
+			if driver == "mysql" {
+				port = 3306
+			}
+			requirement := ProjectDescribeServiceRequirement{Kind: "database", Owner: "compose", Driver: driver, Consumers: []string{"app"}, Endpoints: []ProjectDescribeServiceEndpoint{{NativePort: port}}}
+			if err := stack.database("app", c, []ProjectDescribeServiceRequirement{requirement}); err != nil {
+				t.Fatal(err)
+			}
+			env := stack.Services["app"]["environment"].(map[string]string)
+			db := stack.Services[env["DB_HOST"]]
+			if env["DB_PORT"] == "" || db["ports"] != nil || db["profiles"] != nil || db["healthcheck"] == nil || db["image"] == nil {
+				t.Fatal("incomplete or publicly exposed database")
+			}
+			if err := stack.publish(dir); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := os.ReadFile(filepath.Join(dir, ".env"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := stack.publish(dir); err != nil {
+				t.Fatal(err)
+			}
+			again, err := os.ReadFile(filepath.Join(dir, ".env"))
+			if err != nil || !bytes.Equal(saved, again) {
+				t.Fatal("database password changed")
+			}
+			manifest, err := yaml.Marshal(stack)
+			if err != nil || !bytes.Contains(manifest, []byte("FORJ_APP_APP_DB_PASSWORD")) {
+				t.Fatal("missing password reference")
+			}
+			requirement.Owner = "external"
+			if err := stack.database("app", c, []ProjectDescribeServiceRequirement{requirement}); err == nil {
+				t.Fatal("adopted an external database")
+			}
+			if err := stack.database("app", c, nil); err == nil {
+				t.Fatal("ignored an unresolved database")
+			}
+		})
+	}
+}

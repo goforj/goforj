@@ -1,6 +1,36 @@
 # Compose deployment prototype
 
-Use the same App commands against a Linux container from your workstation or the Docker host. This prototype requires Docker with the Compose plugin and an existing Compose definition for the App. The development catalog alone supplies infrastructure services.
+From a GoForj Project with a web App, worker or scheduler, run the following command against your active Docker context. You need the Project's build tools and Docker with the Compose plugin.
+
+```sh
+forj deploy
+```
+
+GoForj builds Linux binaries for the Docker host, creates `deploy/production/`, starts the stack and waits for readiness. Open the printed HTTP URL on the Docker host. Each web App gets a loopback port. Public routing and TLS require a separate proxy. Use unique Project names on a shared daemon because the normalized name determines the Compose project and its volumes.
+
+To target a Docker host over SSH, run the following commands from your checkout.
+
+```sh
+forj deploy --host deploy@shop.example.com
+forj --env production ps
+forj --env production about
+```
+
+After a successful deploy, `deploy/production.yml` records the target for that checkout. Run `forj deploy` again to update it. Use `--verbose` to see Docker build and startup logs. The client keeps the Compose files and sends image build contexts to the daemon.
+
+## Run with Docker Compose
+
+To package without a Docker connection, choose the architecture of the Linux host. The default matches your build machine.
+
+```sh
+forj deploy:render --arch amd64
+cd deploy/production
+docker compose up -d --build --wait
+```
+
+For a separate host, transfer the entire directory privately, including `.env` and the image directories. Keep a backup of the production secrets. A new checkout creates new credentials. Restore the original `.env` before deploying to existing database volumes. Keep secrets out of version control.
+
+The generator preserves `.env` and reads `compose.override.yaml` on each render. Put custom ports, proxy configuration and other service overrides there. The generated stack uses named volumes for data and runs migrations before starting each database-backed App. It supports SQLite and Compose-managed PostgreSQL and MariaDB. External database connections currently require a custom deployment.
 
 ## Prepare a fresh host
 
@@ -20,9 +50,9 @@ forj host:provision deploy@shop.example.com --grant-docker-access
 
 For a root SSH login, use `forj host:provision root@shop.example.com`. Append a port to the destination for a nonstandard listener, for example `deploy@shop.example.com:2222`. GoForj verifies access in a fresh SSH session. Expect `Docker and Compose are ready`. Provisioning runs independently of the deployment binding.
 
-## Select a deployment
+## Use existing Compose files
 
-Create `deploy/production.yml` in the directory where you run `forj`. Give each deployment on the daemon a unique Compose project name. Paths in this file start at the working directory.
+If you manage your own stack, create `deploy/production.yml` in the directory where you run `forj`. Give each deployment on the daemon a unique Compose project name. Paths in this file start at the working directory.
 
 ```yaml
 project: shop-production
@@ -49,7 +79,7 @@ Check the project and service names in `ps` and the environment in the JSON outp
 
 ## Run on the host
 
-In a dedicated release directory, save the binding as `forj.deploy.yml` and omit `host` for local Docker. Its presence routes commands to the deployment before source discovery. Keep this file out of development checkouts.
+The generated directory already contains a binding. For a custom release directory, save the binding as `forj.deploy.yml` and omit `host` for local Docker. Its presence routes commands to the deployment before source discovery. Keep this file out of development checkouts.
 
 ```sh
 forj up
@@ -61,4 +91,4 @@ forj logs --tail 20
 
 `up` runs Compose detached and waits for running or healthy services. `deploy` also requests a build. `start`, `stop`, `restart`, `logs`, and `ps` use Compose service names. `down` removes the stack and preserves named volumes. Use an explicit App prefix for App commands that share a lifecycle command name.
 
-Compose can replace a serving container before a new health check fails. This prototype provides no automatic rollback, migration coordination, or traffic switching.
+Compose can replace a serving container before a new health check fails. This prototype provides no automatic rollback, cross-release migration locking or traffic switching.
