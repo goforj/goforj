@@ -76,6 +76,8 @@ func TestDevReportConnection(t *testing.T) {
 		{"app", map[string]string{"DB_DSN": "file:my%20db.db"}, "sqlite", "my db.db"},
 		{"app", map[string]string{"DB_DSN": "file:bad%zz"}, "", ""},
 		{"app", map[string]string{"DB_DSN": "file:temp?mode=memory"}, "", ""},
+		{"app", map[string]string{"DB_DSN": "app.db?_pragma=foreign_keys(1)"}, "sqlite", "app.db"},
+		{"app", map[string]string{"DB_DSN": ":memory:?_pragma=foreign_keys(1)"}, "", ""},
 		{"app", map[string]string{"DB_DSN": ":memory:"}, "", ""},
 		{"app", map[string]string{"DB_DRIVER": "postgres"}, "", ""},
 	} {
@@ -194,7 +196,7 @@ func TestDevReportReuse(t *testing.T) {
 	check := func(want ...string) {
 		t.Helper()
 		calls = nil
-		cache, err := reportCacheFor(session, root, "postgres", "db")
+		cache, err := reportCacheFor(session, root, "app", "postgres", "db")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -216,7 +218,7 @@ func TestDevReportReuse(t *testing.T) {
 	}
 	check("catalog")
 	write("orders/report.sql", "broken")
-	cache, err := reportCacheFor(session, root, "postgres", "db")
+	cache, err := reportCacheFor(session, root, "app", "postgres", "db")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,19 +241,34 @@ func TestDevReportReuse(t *testing.T) {
 // TestDevReportSchemaKey covers database changes independent of SQL and model edits.
 func TestDevReportSchemaKey(t *testing.T) {
 	root, session := t.TempDir(), t.TempDir()
-	if _, err := reportCacheFor(session, root, "sqlite", "missing.db"); !os.IsNotExist(err) {
+	if _, err := reportCacheFor(session, root, "app", "sqlite", "missing.db"); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	key := func(driver, source string) reportCache {
 		t.Helper()
-		cache, err := reportCacheFor(session, root, driver, source)
+		cache, err := reportCacheFor(session, root, "app", driver, source)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return cache
 	}
-	if key("postgres", "one") == key("postgres", "two") {
-		t.Fatal("ignored changed connection")
+	initial := key("postgres", "one")
+	if initial != key("postgres", "two") {
+		t.Fatal("connection strings must not participate in the cache key")
+	}
+	other, err := reportCacheFor(session, root, "admin", "postgres", "one")
+	if err != nil || initial == other {
+		t.Fatal("different apps shared a cache key", err)
+	}
+	for _, name := range []string{".env", ".env.example"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("DB_DEFAULT=analytics"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		changed := key("postgres", "one")
+		if initial == changed {
+			t.Fatalf("ignored change to %s", name)
+		}
+		initial = changed
 	}
 	path := filepath.Join(root, "local.db")
 	if err := os.WriteFile(path, []byte("schema"), 0600); err != nil {

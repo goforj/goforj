@@ -32,7 +32,7 @@ func syncDevReports(input generationInput, app string) (int, error) {
 		return 0, err
 	}
 	session := os.Getenv(ormtool.SessionEnv)
-	cache, err := reportCacheFor(session, input.projectDir, dialect, source)
+	cache, err := reportCacheFor(session, input.projectDir, app, dialect, source)
 	if err != nil {
 		return 0, err
 	}
@@ -59,12 +59,24 @@ type reportCache struct {
 }
 
 // reportCacheFor invalidates the session on connection, migration or SQLite file changes.
-func reportCacheFor(session, root, dialect, source string) (reportCache, error) {
+func reportCacheFor(session, root, app, dialect, source string) (reportCache, error) {
 	if session == "" {
 		return reportCache{}, nil
 	}
 	h := sha256.New()
-	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", ormtool.Module, root, dialect, source)
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", ormtool.Module, root, app, dialect)
+	// Generation reads project configuration from these files. Their metadata
+	// invalidates a changed connection without storing or hashing credentials.
+	for _, name := range []string{".env", ".env.example"} {
+		info, err := os.Stat(filepath.Join(root, name))
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return reportCache{}, err
+		}
+		fmt.Fprintf(h, "%s:%d:%d;", name, info.Size(), info.ModTime().UnixNano())
+	}
 	if dialect == "sqlite" {
 		path := source
 		if !filepath.IsAbs(path) {
@@ -165,7 +177,7 @@ func (cache reportCache) stageReport(dir string, syncPackage func(string) error)
 		h.Write(data)
 	}
 	if cache.dir != "" {
-		change.stamp = filepath.Join(cache.dir, fmt.Sprintf("%x.sum", sha256.Sum256([]byte(dir))))
+		change.stamp = ormtool.StampPath(cache.dir, dir)
 		if old, err := os.ReadFile(change.stamp); err == nil && change.before != nil {
 			output := sha256.Sum256(change.before)
 			if bytes.Equal(old, append(h.Sum(nil), output[:]...)) {
@@ -368,6 +380,9 @@ func reportDatabase(env generationEnvironment, app string) (string, string, erro
 					return "", "", fmt.Errorf("invalid SQLite file path")
 				}
 			}
+		} else {
+			// The SQLite driver strips options from plain paths before opening them.
+			dsn, _, _ = strings.Cut(dsn, "?")
 		}
 		if dsn == "" || dsn == ":memory:" {
 			return "", "", fmt.Errorf("ormgen requires a file-backed SQLite database")

@@ -225,8 +225,6 @@ func compileStructuredAppBuild(config *project.Config, app project.App, appConfi
 	watchORM := managed && appRenderComponents(config, app).HasDatabase() && slices.Contains(includes, ".go")
 	if watchORM {
 		includes = appendUniqueDevMatchers(includes, `re:^internal/.*\.sql$`)
-		// Preparation already compiles these bindings in the current build.
-		ignores = appendUniqueDevMatchers(ignores, `re:^internal/(.*/)?queries_gen\.go$`)
 	}
 	compiledWatch, err := compileStructuredWatchSpec(id, project.DevWatch{
 		Roots:    []string{root},

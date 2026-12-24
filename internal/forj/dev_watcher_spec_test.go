@@ -767,10 +767,10 @@ func TestDevReportWatch(t *testing.T) {
 			if spec.WatchORM != tc.want || spec.Watch.Matches("internal/blog/post.sql") != tc.want || spec.Watch.Matches("migrations/app/schema.sql") {
 				t.Fatal("unexpected SQL watch")
 			}
-			if tc.want && (spec.Watch.Matches("internal/blog/queries_gen.go") ||
+			if tc.want && (!spec.Watch.Matches("internal/blog/queries_gen.go") ||
 				!spec.Watch.Matches("internal/blog/post.go") ||
 				!spec.Watch.Matches("internal/blog/queries.go")) {
-				t.Fatal("managed builds should watch sources and skip their own generated bindings")
+				t.Fatal("managed builds must receive changes to externally generated bindings")
 			}
 			if tc.name == "custom command" && !spec.Watch.Matches("internal/blog/queries_gen.go") {
 				t.Fatal("custom builds own their generated file policy")

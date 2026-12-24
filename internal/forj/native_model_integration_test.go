@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"goforj.dev/internal/ormtool"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
 )
@@ -113,13 +114,14 @@ func (w Widget) Fields(f orm.Fields) {
 			t.Fatal(got)
 		}
 		session := t.TempDir()
+		t.Setenv(ormtool.SessionEnv, session)
 		prepare := func(wantError string) {
 			t.Helper()
 			cmd := exec.CommandContext(t.Context(), bin, "build")
 			cmd.Dir = root
 			cmd.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{
 				"GOWORK": "off", "FORJ_COMMAND_ORIGIN": "dev_command", "FORJ_DEV_BUILD_PHASE": "prepare",
-				"FORJ_DEV_ORM_SESSION": session,
+				ormtool.SessionEnv: session,
 			})
 			out, err := cmd.CombinedOutput()
 			if (err != nil) != (wantError != "") || !strings.Contains(filepath.ToSlash(string(out)), wantError) {
@@ -131,6 +133,11 @@ func (w Widget) Fields(f orm.Fields) {
 		writeMakeFlowFile(t, sql, "-- name: Listed :many\nSELECT id, labels, name, enabled, created_at FROM widgets ORDER BY id;\n")
 		writeMakeFlowFile(t, report, "-- orm:queries\n-- name: Total :one\nSELECT COUNT(*) AS total FROM widgets;\n")
 		prepare("")
+		for _, dir := range []string{"catalog", "reports"} {
+			if !ormtool.CurrentOutput(filepath.Join(root, "internal", dir, "queries_gen.go")) {
+				t.Fatalf("missing publication stamp for %s", dir)
+			}
+		}
 		queries := read("internal/catalog/queries_gen.go")
 		if !strings.Contains(queries, " Listed(") || !strings.Contains(read("internal/reports/queries_gen.go"), " Total(") {
 			t.Fatal("missing generated methods")

@@ -15,6 +15,7 @@ import (
 
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/ormtool"
 	"goforj.dev/project"
 )
 
@@ -610,6 +611,9 @@ func (c *devWatcherController) forwardEngineEvents(engine *devwatch.Engine) {
 					continue
 				}
 				if task.spec.WatchORM {
+					if devORMOutputsOnly(event) {
+						continue
+					}
 					task.requestWithORMCheck(devORMInputsChanged(event))
 				} else {
 					task.request()
@@ -735,6 +739,17 @@ func (c *devWatcherController) handleProcessExit(exit devwatch.Exit) {
 // request coalesces duplicate events and interrupts only restart-style custom commands.
 func (t *devWatcherTask) request() {
 	t.requestWithORMCheck(true)
+}
+
+// devORMOutputsOnly suppresses a rebuild only when this session already
+// published every changed file. Other tools may also own queries_gen.go.
+func devORMOutputsOnly(event devwatch.Event) bool {
+	for _, change := range event.Changes {
+		if filepath.Base(change.Path) != "queries_gen.go" || !ormtool.CurrentOutput(change.Path) {
+			return false
+		}
+	}
+	return len(event.Changes) != 0
 }
 
 // devORMInputsChanged avoids walking the project for a Go save in an unrelated package.
