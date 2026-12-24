@@ -5,17 +5,17 @@ permissions:
   contents: read
 jobs:
   windows-probe:
-    name: Windows devwatch isolation (${{ matrix.name }})
+    name: Windows leader lifetime (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {name: windows-jobs, os: windows-latest, mode: jobs}
-          - {name: generic-process, os: windows-latest, mode: processes}
-          - {name: snapshots, os: windows-latest, mode: snapshots}
-          - {name: other, os: windows-latest, mode: other}
+          - {name: unfixed-blocked, os: windows-latest, mode: blocked, fixed: false}
+          - {name: unfixed-healthy, os: windows-latest, mode: healthy, fixed: false}
+          - {name: fixed-full-1, os: windows-latest, mode: all, fixed: true}
+          - {name: fixed-full-2, os: windows-latest, mode: all, fixed: true}
     env:
       GOMAXPROCS: '2'
       GOPRIVATE: github.com/goforj/*
@@ -23,6 +23,11 @@ jobs:
       PROBE_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+      - name: restore control implementation
+        if: ${{ !matrix.fixed }}
+        run: git restore --source=HEAD^ -- internal/devwatch/process_windows.go internal/devwatch/process_windows_test.go
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.27.5'
@@ -36,10 +41,9 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $false
           $result = 0
           switch ($env:PROBE_MODE) {
-            'jobs' { & go test -count=10 ./internal/devwatch -run 'WindowsJobObject|WindowsJobAfter|SnapshotOwnerRetainedHandle' }
-            'processes' { & go test -count=10 ./internal/devwatch -run '^TestDevProcess' -skip 'Windows|JobObject' }
-            'snapshots' { & go test -count=10 ./internal/devwatch -run 'Snapshot|Interrupted' -skip 'SnapshotOwnerRetainedHandle' }
-            'other' { & go test -count=10 ./internal/devwatch -skip '^TestDevProcess|Snapshot|Interrupted' }
+            'blocked' { & go test -count=20 ./internal/devwatch -run '^TestDevProcessSupervisor(ForcedStopBoundsWaitReaping|ShutdownRetainsFailedRuntimes)$' }
+            'healthy' { & go test -count=10 ./internal/devwatch -run '^TestDevProcess' -skip 'Windows|JobObject|ForcedStopBoundsWaitReaping|ShutdownRetainsFailedRuntimes' }
+            'all' { & go test -count=10 ./internal/devwatch ./internal/build ./internal/envfile ./internal/projectlayout ./internal/projectupgrade ./internal/testexec ./project ./tools/upgradespike }
           }
           $result = $LASTEXITCODE
           & go test -count=10 ./internal/build
