@@ -16,6 +16,8 @@ forj --env production ps
 forj --env production about
 ```
 
+Run the printed `ssh -N` command in a separate terminal to open the private HTTP URLs on your workstation. Leave that terminal open while you use the Apps.
+
 After a successful deploy, `deploy/production.yml` records the target for that checkout. Run `forj deploy` again to update it. Use `--verbose` to see Docker build and startup logs. The client keeps the Compose files and sends image build contexts to the daemon.
 
 ## Run with Docker Compose
@@ -40,6 +42,14 @@ For a new Debian 13 or Ubuntu 24.04 host on amd64 or arm64, first verify that yo
 forj host:provision deploy@shop.example.com --dry-run
 ```
 
+To install Docker and deploy in one command using a root login, run the following from your Project.
+
+```sh
+forj deploy --host root@shop.example.com --provision
+```
+
+For a dedicated account with passwordless sudo, add `--grant-docker-access` to grant root-equivalent access through the Docker group. GoForj requires an explicit `--host` for provisioning. Subsequent deploys need only `forj deploy`.
+
 The check reports the distribution, architecture and proposed installation on a fresh host. If the login can already use Docker and Compose, the command reports that the host is ready. If it detects existing runtime files, missing Compose or an inaccessible daemon, resolve that installation separately.
 
 For a dedicated deployment account with passwordless sudo, the following command installs Docker Engine, Buildx and Compose through the distribution's apt repositories. It enables Docker at boot and adds the SSH account to the Docker group. Membership gives the account root-equivalent access.
@@ -48,7 +58,7 @@ For a dedicated deployment account with passwordless sudo, the following command
 forj host:provision deploy@shop.example.com --grant-docker-access
 ```
 
-For a root SSH login, use `forj host:provision root@shop.example.com`. Append a port to the destination for a nonstandard listener, for example `deploy@shop.example.com:2222`. GoForj verifies access in a fresh SSH session. Expect `Docker and Compose are ready`. Provisioning runs independently of the deployment binding.
+For a root SSH login, use `forj host:provision root@shop.example.com`. Append a port to the destination for a nonstandard listener, for example `deploy@shop.example.com:2222`. GoForj verifies access in a fresh SSH session. Expect `Docker and Compose are ready`. Use `host:provision` on its own to prepare a server without deploying an App.
 
 ## Use existing Compose files
 

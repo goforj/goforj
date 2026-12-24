@@ -26,3 +26,13 @@ The [prototype guide](../context/compose-deployment.md) describes current behavi
 ## Completion evidence
 
 Keep the tested revision, operating system, command transcript, prompt count, observed endpoint or job result, recovery evidence and cleanup outcome for each scenario. Use disposable guests for host changes. Preserve CI runner accounts, caches, other workloads and user data. Record any unavailable external prerequisite as an open check. Close the goal only after the full user journeys pass.
+
+### Production bundle, 1e556e94
+
+- On macOS arm64 with a Linux Docker daemon, `forj deploy` took zero prompts for four generated Projects. Two HTTP Apps returned 200 from `/-/ready`. A SQLite Project with storage, jobs and scheduling started after migrations. A PostgreSQL Project reached readiness after fixing the internal database port. A Vue starter served its homepage and ran seven authentication migrations. `forj --env production migrate --dry-run` reported zero pending. Removed the four stacks, test volumes and local service images.
+- Built the two-App Project with `forj deploy:render --arch amd64`. In a disposable Debian 13 guest with Compose 2.26.1, `docker compose up -d --build --wait` started both services healthy. `forj about --json` and `forj admin about --json` reported production. `forj deploy` left both container IDs unchanged. Removed the stack, guest and staging directory.
+- The integration tests for repeat Linux rendering and the full Vue multi-App build passed. The latter verifies the build, with a full production deployment still pending. Worker execution, scheduler ownership and failure recovery still need runtime checks.
+
+### One-command provisioning
+
+A second disposable Debian 13 amd64 guest started without Docker. From a macOS arm64 checkout, `forj deploy --host deployer@HOST:PORT --provision --grant-docker-access` installed Docker, verified a fresh non-root SSH session and started two healthy Apps with zero prompts. The lab SSH relay kept the guest private. Both `forj --env production app about --json` and `forj --env production admin about --json` reported production. Both forwarded readiness URLs returned HTTP 200. Plain `forj deploy` reused the destination without prompting and retained both container IDs. A deliberately broken App build exited with the source location, preserved both IDs and left `about` working. The guest, disks, ephemeral SSH key and staging directory were removed.

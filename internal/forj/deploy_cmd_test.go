@@ -18,7 +18,7 @@ func TestDeploymentCommands(t *testing.T) {
 	if _, err := commandtest.Parse(t.Context(), []string{"deploy:render", "--arch", "amd64"}, root.CommandList()...); err != nil || root.DeployRenderCmd.Arch != "amd64" {
 		t.Fatalf("render: %v", err)
 	}
-	if _, err := commandtest.Parse(t.Context(), []string{"deploy", "--host", "user@host:2222"}, root.CommandList()...); err != nil || root.DeployCmd.Host != "user@host:2222" {
+	if _, err := commandtest.Parse(t.Context(), []string{"deploy", "--host", "user@host:2222", "--provision", "--grant-docker-access"}, root.CommandList()...); err != nil || root.DeployCmd.Host != "user@host:2222" || !root.DeployCmd.Provision || !root.DeployCmd.GrantDockerAccess {
 		t.Fatalf("deploy: %v", err)
 	}
 	if _, err := commandtest.Parse(t.Context(), []string{"deploy:render", "--arch", "unknown"}, root.CommandList()...); err == nil {
@@ -131,5 +131,42 @@ func TestDeploymentDatabase(t *testing.T) {
 				t.Fatal("ignored an unresolved database")
 			}
 		})
+	}
+}
+
+// TestDeploymentProvisionRequiresExplicitHost prevents a saved destination from authorizing host changes.
+func TestDeploymentProvisionRequiresExplicitHost(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := newDeploymentStack("test-production").bindSource("user@saved"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		cmd  DeployCmd
+		want string
+	}{
+		{DeployCmd{Provision: true}, "specify --host"},
+		{DeployCmd{GrantDockerAccess: true}, "requires --provision"},
+		{DeployCmd{Provision: true, Host: "-invalid"}, "expected an SSH host"},
+	} {
+		if err := tc.cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("want %q, got %v", tc.want, err)
+		}
+	}
+}
+
+// TestDeploymentTunnel covers custom SSH ports and ignores untrusted or public port output.
+func TestDeploymentTunnel(t *testing.T) {
+	endpoints := []string{"127.0.0.1:4001", "127.0.0.1:4002", "0.0.0.0:80", "bad", "127.0.0.1:0", "127.0.0.1:bad"}
+	if got := deploymentTunnel("user@host:2222", endpoints); got != "ssh -N -L 127.0.0.1:4001:127.0.0.1:4001 -L 127.0.0.1:4002:127.0.0.1:4002 -p 2222 user@host" {
+		t.Fatal(got)
+	}
+	if deploymentTunnel("", endpoints) != "" || deploymentTunnel("host", nil) != "" {
+		t.Fatal("unexpected tunnel for local or private services")
 	}
 }

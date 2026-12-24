@@ -6,12 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/rogpeppe/go-internal/lockedfile"
@@ -48,14 +50,18 @@ func (c *DeployRenderCmd) Run(ctx context.Context) error {
 
 // DeployCmd selects a Docker destination independently of the portable artifacts.
 type DeployCmd struct {
-	Host    string
-	Verbose bool
+	Host              string
+	Verbose           bool
+	Provision         bool
+	GrantDockerAccess bool
 }
 
 // Define keeps deployment from source to one command.
 func (c *DeployCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy").Summary("Build and start the production Compose stack")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port] (defaults to saved host or active Docker context)")
+	cmd.Flag(&c.Provision).Help("Install Docker if needed on a fresh, explicitly selected SSH host")
+	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant the SSH login root-equivalent Docker group access")
 	cmd.Flag(&c.Verbose).Help("Stream Docker build and startup details")
 }
 
@@ -69,6 +75,17 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	host, err := deploymentDestination()
 	if err != nil {
 		return err
+	}
+	if c.GrantDockerAccess && !c.Provision {
+		return errors.New("--grant-docker-access requires --provision")
+	}
+	if c.Provision {
+		if c.Host == "" {
+			return errors.New("specify --host USER@HOST explicitly when using --provision")
+		}
+		if err := provision.Host(ctx, c.Host, false, c.GrantDockerAccess, os.Stdout); err != nil {
+			return err
+		}
 	}
 	if c.Host == "" {
 		c.Host = host
@@ -120,17 +137,49 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		return err
 	}
 	console.Successf("Deployment ready · %s", stack.Name)
+	var forwards []string
 	for _, name := range stack.HTTPApps {
 		service := stack.Apps[name]["service"]
 		port := stack.Services[service]["environment"].(map[string]string)["API_HTTP_PORT"]
 		address := exec.CommandContext(ctx, "docker", append(dockerArgs, "compose", "port", service, port)...)
 		address.Dir = deploymentDir
 		if output, err := address.Output(); err == nil && len(output) > 0 {
-			console.Infof("%s · http://%s (Docker host)", name, strings.TrimSpace(string(output)))
+			endpoint := strings.TrimSpace(string(output))
+			console.Infof("%s · http://%s (Docker host)", name, endpoint)
+			forwards = append(forwards, endpoint)
 		}
+	}
+	if tunnel := deploymentTunnel(c.Host, forwards); tunnel != "" {
+		console.Infof("Open locally with %s", tunnel)
 	}
 	console.Infof("Inspect with forj --env production ps")
 	return nil
+}
+
+// deploymentTunnel forwards private HTTP ports on a validated SSH target without exposing public listeners.
+func deploymentTunnel(host string, endpoints []string) string {
+	if host == "" {
+		return ""
+	}
+	args := []string{"ssh", "-N"}
+	for _, endpoint := range endpoints {
+		addr, port, err := net.SplitHostPort(endpoint)
+		if err != nil || addr != "127.0.0.1" {
+			continue
+		}
+		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+			continue
+		}
+		args = append(args, "-L", endpoint+":"+endpoint)
+	}
+	if len(args) == 2 {
+		return ""
+	}
+	name, port, custom := strings.Cut(host, ":")
+	if custom {
+		args = append(args, "-p", port)
+	}
+	return strings.Join(append(args, name), " ")
 }
 
 // activateDeployment keeps the default output short while retaining Docker diagnostics on failure.
