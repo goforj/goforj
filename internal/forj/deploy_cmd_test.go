@@ -76,6 +76,13 @@ func TestDeploymentBundle(t *testing.T) {
 	if err := stack.bindSource("user@host"); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{deploymentDir + ".yml", filepath.Join(dir, "forj.deploy.yml")} {
+		data, err := os.ReadFile(name)
+		var binding struct{ Migrations []string }
+		if err != nil || yaml.Unmarshal(data, &binding) != nil || strings.Join(binding.Migrations, ",") != "migrate_app" {
+			t.Fatalf("incorrect migration ownership in %s", name)
+		}
+	}
 	if host, err := deploymentDestination(); err != nil || host.Host != "user@host" {
 		t.Fatalf("destination %q: %v", host.Host, err)
 	}

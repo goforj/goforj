@@ -141,3 +141,64 @@ func TestProvisionRunsOutsideDeployment(t *testing.T) {
 		t.Fatalf("host setup delegated to deployment: %v, %v", cmd, err)
 	}
 }
+
+// TestDeploymentMigrationGate proves a failed candidate cannot reach the App replacement command.
+func TestDeploymentMigrationGate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	const script = `#!/bin/sh
+printf '%s\n' "$*" >> calls
+case "$*" in
+ *"config --services") [ "$MODE" != inspect ] || exit 1; printf '%s\n' "$SERVICES" ;;
+ *build) [ "$MODE" != build ] || exit 2 ;;
+ *"run --rm -T migrate_app") [ "$MODE" != migrate ] || exit 23 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	d := composeDeployment{Migrations: []string{"migrate_app"}}
+	if _, err := d.lifecycle([]string{"compose"}, []string{"deploy", "api"}); err == nil {
+		t.Fatal("service selection bypassed migration gate")
+	}
+	for _, tc := range []struct{ mode, services, want string }{
+		{"inspect", "", "inspect deployment services"},
+		{"missing", "api", "unavailable"},
+		{"empty", "migrate_app", "no runtime"},
+		{"build", "api migrate_app", "build release"},
+		{"migrate", "api migrate_app", "migration migrate_app failed"},
+		{"ready", "api migrate_app db", ""},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			t.Setenv("MODE", tc.mode)
+			t.Setenv("SERVICES", tc.services)
+			if err := os.WriteFile("calls", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			cmd, err := d.lifecycle([]string{"compose"}, []string{"deploy"})
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) || cmd != nil {
+					t.Fatalf("unexpected result %v, %v", cmd, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Run(); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile("calls")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != "compose config --services\ncompose build\ncompose run --rm -T migrate_app\ncompose up --detach --wait --no-build --no-deps api db\n" {
+				t.Fatalf("unexpected calls: %s", data)
+			}
+		})
+	}
+}

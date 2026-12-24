@@ -16,7 +16,7 @@ The [prototype guide](../context/compose-deployment.md) describes current behavi
 
 - [x] Establish local and SSH Compose execution, multi-App routing and isolated project names. Prototype commit `018cff76` used a hand-written production layer. Two deployments, scaled API, stopped service, failed build and persistent volume checks passed.
 - [x] Provision fresh Docker hosts through embedded scripts. Commit `4ce6e4fb` passed disposable Debian 13 and Ubuntu 24.04 amd64 tests. Debian also ran two deployed Apps. Arm64 has build coverage only.
-- [ ] Generate portable production artifacts from Project selections. Start with `forj deploy:render`. Reuse shared Compose definitions, omit development ports and profiles by default, preserve owner overrides, and verify repeat rendering. Include image builds, embedded frontend assets, runtime roles, persistent storage, migration ownership, health checks and secret references. Run the output with plain Compose.
+- [x] Generate portable production artifacts from Project selections. Start with `forj deploy:render`. Reuse shared Compose definitions, omit development ports and profiles by default, preserve owner overrides, and verify repeat rendering. Include image builds, embedded frontend assets, runtime roles, persistent storage, migration ownership, health checks and secret references. Run the output with plain Compose.
 - [ ] Integrate generation into first-run and repeat `forj deploy` and local `forj up`. Support existing resources and standalone, shared, external and private ingress. Verify domain conflicts, TLS issuance and renewal, and routing for two independent projects on one host. Keep private services isolated.
 - [ ] Prove release behavior under failure. Test concurrent deploys, stale revisions, interrupted transfers, bad builds, failed migrations, failed readiness, worker draining, scheduler ownership, reboot and rollback. Preserve data and the last healthy release. Explain incompatible schema changes before applying them.
 - [ ] Provide CI setup for push, successful build and release triggers. Deploy the tested revision or digest. Verify signed webhook handling, duplicate delivery, out-of-order events and failed CI. Keep the receiver optional.
@@ -31,7 +31,7 @@ Keep the tested revision, operating system, command transcript, prompt count, ob
 
 - On macOS arm64 with a Linux Docker daemon, `forj deploy` took zero prompts for four generated Projects. Two HTTP Apps returned 200 from `/-/ready`. A SQLite Project with storage, jobs and scheduling started after migrations. A PostgreSQL Project reached readiness after fixing the internal database port. A Vue starter served its homepage and ran seven authentication migrations. `forj --env production migrate --dry-run` reported zero pending. Removed the four stacks, test volumes and local service images.
 - Built the two-App Project with `forj deploy:render --arch amd64`. In a disposable Debian 13 guest with Compose 2.26.1, `docker compose up -d --build --wait` started both services healthy. `forj about --json` and `forj admin about --json` reported production. `forj deploy` left both container IDs unchanged. Removed the stack, guest and staging directory.
-- The integration tests for repeat Linux rendering and the full Vue multi-App build passed. The latter verifies the build, with a full production deployment still pending. Worker execution, scheduler ownership and failure recovery still need runtime checks.
+- The integration tests for repeat Linux rendering and the full Vue multi-App build passed. Full production deployments are recorded below. Worker execution, scheduler ownership and failure recovery still need runtime checks.
 
 ### One-command provisioning
 
@@ -70,3 +70,9 @@ After external ingress commit `954bd50d`, deployed a PostgreSQL Project on Linux
 ### Development lifecycle
 
 After the database work in `97bb89c2`, `forj up` from a generated PostgreSQL Project started the selected development service in an isolated Compose project. `forj down` removed the service and network. Verified redirected startup logs contain no terminal escapes and cleaned up the test volume. The development startup command skips unrelated setup tasks.
+
+### Full Projects and migration failure
+
+After development changes `e2893157` and `8d995e48`, created separate Vue and demo Projects with MariaDB, jobs, scheduler, mail, authentication, storage and observability. Added a second HTTP App with `forj make:app billing --components web-api` in each. On Linux arm64, one `forj deploy --json` per Project required zero prompts and zero manual infrastructure files. Four readiness endpoints and the Vue homepage returned HTTP 200. Both migration dry runs reported zero pending. The operations guide preview in the docs checkout at `f52da47` passed the site build.
+
+Changing the Vue binary and forcing the migration entrypoint to exit 23 reproduced premature App replacement. After separating migrations from activation, the same failure preserved the App container ID and both readiness endpoints returned 200. A normal retry succeeded. Removing the containers and network with Compose and rerunning `forj deploy --json` retained the database volume and left zero pending migrations.

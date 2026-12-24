@@ -92,6 +92,10 @@ The generator preserves `.env` and reads `compose.override.yaml` on each render.
 
 For PostgreSQL or MariaDB, set `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` and `DB_PASSWORD` in `deploy/production/.env` before deploying. Use an address reachable from the container. For the `admin` App, use `ADMIN_DB_HOST`, `ADMIN_DB_PORT` and the same prefix for the other three settings. A host setting selects the existing database for that App and removes its local database service from the generated definition. An incomplete connection stops deployment.
 
+Before deploying a schema change, check that the running version can use the new schema. Add columns first and remove obsolete columns in a later release. Back up the database before destructive changes.
+
+With a generated binding, `forj deploy` builds all images and runs migration services in sequence before replacing Apps. A failed migration leaves the old App containers in place. Earlier database changes can still persist. Fix the migration and rerun the command. The final activation starts all selected runtime services together. Custom dependencies that require strict startup ordering need their own readiness checks and retries. Plain Compose and `forj up` use Compose dependency ordering and can replace containers before a migration finishes.
+
 The App's migration service uses the same connection. Check that it points to the intended database before running `forj deploy`. Setting the connection does not transfer data from a previous database. If you use a separate Docker network, attach the migration service and App to that network through `compose.override.yaml`.
 
 ## Prepare a fresh host

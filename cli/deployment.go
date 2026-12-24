@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"goforj.dev/internal/provision"
@@ -20,13 +21,14 @@ import (
 // composeDeployment binds commands to a specific Compose project, even in a
 // release directory with neither Go source nor locally built binaries.
 type composeDeployment struct {
-	Project string
-	Files   []string
-	EnvFile string `yaml:"env_file"`
-	Host    string
-	Domain  string
-	Ingress string
-	Apps    map[string]struct {
+	Migrations []string
+	Project    string
+	Files      []string
+	EnvFile    string `yaml:"env_file"`
+	Host       string
+	Domain     string
+	Ingress    string
+	Apps       map[string]struct {
 		Service string
 		Binary  string
 	}
@@ -162,6 +164,12 @@ func (d composeDeployment) lifecycle(base, args []string) (*exec.Cmd, error) {
 			return nil, errors.New("-f is only supported for following logs")
 		}
 	}
+	if args[0] == "deploy" && len(d.Migrations) > 0 && !slices.Contains(args, "--help") {
+		if len(args) > 1 && !slices.Equal(args[1:], []string{"--build"}) {
+			return nil, errors.New("run forj deploy without service filters or options to migrate the whole deployment")
+		}
+		return d.migrateBeforeReplace(base)
+	}
 	switch args[0] {
 	case "up", "deploy":
 		options := []string{"up", "--detach", "--wait"}
@@ -172,6 +180,46 @@ func (d composeDeployment) lifecycle(base, args []string) (*exec.Cmd, error) {
 		args = args[1:]
 	}
 	return d.docker(append(base, args...)...), nil
+}
+
+// migrateBeforeReplace keeps healthy containers serving until the candidate migrations succeed.
+// Compose can otherwise replace the App before it checks service_completed_successfully.
+func (d composeDeployment) migrateBeforeReplace(base []string) (*exec.Cmd, error) {
+	services, err := d.docker(append(base, "config", "--services")...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("inspect deployment services: %w", err)
+	}
+	enabled := strings.Fields(string(services))
+	for _, migration := range d.Migrations {
+		if strings.HasPrefix(migration, "-") || !slices.Contains(enabled, migration) {
+			return nil, fmt.Errorf("migration service %q is unavailable", migration)
+		}
+	}
+	var runtime []string
+	for _, name := range enabled {
+		if !slices.Contains(d.Migrations, name) {
+			runtime = append(runtime, name)
+		}
+	}
+	if len(runtime) == 0 {
+		return nil, errors.New("no runtime services selected")
+	}
+	run := func(args ...string) error {
+		cmd := d.docker(append(base, args...)...)
+		cmd.Stdout = os.Stderr
+		return cmd.Run()
+	}
+	if err := run("build"); err != nil {
+		return nil, fmt.Errorf("build release: %w", err)
+	}
+	for _, migration := range d.Migrations {
+		if err := run("run", "--rm", "-T", migration); err != nil {
+			return nil, fmt.Errorf("migration %s failed before App replacement: %w", migration, err)
+		}
+	}
+	// Explicit service selection prevents Compose from scheduling a second migration.
+	args := append(base, "up", "--detach", "--wait", "--no-build", "--no-deps")
+	return d.docker(append(args, runtime...)...), nil
 }
 
 // execApp forwards App arguments as argv and keeps redirected output free of terminal escapes.

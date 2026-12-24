@@ -469,6 +469,7 @@ ENTRYPOINT ["/app"]
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
+	Migrations  []string                       `yaml:"-"`
 	Ingress     string                         `yaml:"-"`
 	Roles       map[string]deploymentAppReport `yaml:"-"`
 	Domain      string                         `yaml:"-"`
@@ -527,6 +528,7 @@ func (s *deploymentStack) addApp(app ProjectDescribeApp, c project.Components, i
 	}
 	if c.HasDatabase() {
 		migration := "migrate_" + service
+		s.Migrations = append(s.Migrations, migration)
 		s.Services[migration] = map[string]any{
 			"build":       image,
 			"platform":    spec["platform"],
@@ -569,7 +571,7 @@ func (s deploymentStack) publish(dir string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	binding := map[string]any{"project": s.Name, "files": files, "apps": s.Apps, "env_file": ".env"}
+	binding := map[string]any{"project": s.Name, "files": files, "apps": s.Apps, "migrations": s.Migrations, "env_file": ".env"}
 	ignorePath := filepath.Join(dir, ".gitignore")
 	if _, err := os.Lstat(ignorePath); os.IsNotExist(err) {
 		if err := writeFileAtomically(ignorePath, []byte("image-*/\n.build-*/\n.env\n"), 0644); err != nil {
@@ -613,7 +615,7 @@ func (s deploymentStack) bindSource(host string) error {
 	if _, err := os.Stat(deploymentDir + "/compose.override.yaml"); err == nil {
 		files = append(files, deploymentDir+"/compose.override.yaml")
 	}
-	data, err := yaml.Marshal(map[string]any{"project": s.Name, "files": files, "host": host, "domain": s.Domain, "ingress": s.Ingress, "apps": s.Apps, "env_file": deploymentDir + "/.env"})
+	data, err := yaml.Marshal(map[string]any{"project": s.Name, "files": files, "host": host, "domain": s.Domain, "ingress": s.Ingress, "apps": s.Apps, "migrations": s.Migrations, "env_file": deploymentDir + "/.env"})
 	if err != nil {
 		return err
 	}
