@@ -38,6 +38,20 @@ In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination a
 
 For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. The command checks the checkout before building from source. It does not reuse an image from a previous CI job.
 
+## Receive GitHub webhooks
+
+Use a dedicated clone on a trusted machine that has the Project's build tools, Docker access and read access to `origin`. Check out the production branch and run `forj deploy` there once. The receiver fast-forwards that checkout and uses the same saved host, environment and domain for subsequent deployments. Keep development work in another clone.
+
+Configure a dedicated random secret of at least 32 bytes as `FORJ_WEBHOOK_SECRET` in the receiver's process environment. Use the same secret for the GitHub webhook. Start the receiver in the Project root.
+
+```sh
+forj deploy:listen owner/repo
+```
+
+Forward an HTTPS endpoint to `http://127.0.0.1:9417/deploy` and configure GitHub to send JSON **Workflow runs** events. Preserve the request body and the `X-Hub-Signature-256` and `X-GitHub-Event` headers. See [GitHub webhook validation](https://docs.github.com/en/webhooks/using-webhooks/validating-webhook-deliveries). The default accepts completed, successful `CI` runs for pushes to `main` from the named repository. Set `--workflow` and `--branch` to match your build. For immediate deployment on each push, use `--on push` and subscribe to **Pushes** instead.
+
+HTTP 202 means the revision was queued. Check the receiver's output for deployment results. Pending and completed revisions are recorded under `_data/forj/hooks/`. Duplicate and unrelated events return 204. An older revision is skipped when the remote branch has moved on. If a build fails, fix the problem and redeliver the event or push a correction. Use one trigger per deployment to avoid competing releases.
+
 ## Share HTTPS across Projects
 
 Point your domain at the Docker host and allow incoming connections on ports 80 and 443. On a host where those ports are available, run the following from the first Project.

@@ -52,3 +52,7 @@ Following release recovery commit `464f74ad`, a generated SQLite Project produce
 ### GitHub Actions and commit selection
 
 After JSON support in `934aa4cb`, generated the default workflow with `forj deploy:ci` in a fresh two-App Git fixture. Ran the generated Bash step locally against a disposable Debian 13 amd64 guest, with a synthetic production environment. Both HTTP readiness probes returned 200. The report matched the checked-out commit. Replaying the first commit after advancing the branch failed before Docker access. Deploying the new commit and repeating it succeeded. The temporary environment file was removed. The guest, ephemeral SSH key and disks were removed. Tests check the push, successful push workflow and published release definitions, including rejection of pull-request build events. GitHub-hosted event delivery remains unverified.
+
+### Optional webhook receiver
+
+Following GitHub workflow commit `8c245436`, launched `forj deploy:listen lab/proof` twice in a dedicated two-App clone with a local Git origin, using synthetic signed GitHub workflow JSON. An invalid signature returned 401, a failed build returned 204, an older commit was ignored and the current successful commit fast-forwarded the clone. Both Apps reached readiness. Duplicate deliveries during the deployment and after restarting the listener returned 204. Repeated with a newer commit and removed the local stack and volumes. Public webhook delivery is still unverified.

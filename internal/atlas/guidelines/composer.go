@@ -44,6 +44,7 @@ func Compose(p project.Project) string {
 	out.WriteString("- The first `forj deploy --domain NAME` starts a shared HTTPS proxy on ports 80 and 443. Check DNS, port availability and the saved host and domain before deploying.\n")
 	out.WriteString("- From the same source checkout, `forj deploy:rollback` restores a compatible previous deployment. Migration services, changed overrides and changed production environment files prevent automatic recovery.\n")
 	out.WriteString("- `forj deploy:ci` writes a GitHub Actions workflow for review. The default requires a successful CI push build on main. Keep production secrets in the deployment environment.\n")
+	out.WriteString("- Run `forj deploy:listen owner/repo` only in a dedicated production clone. Signed events can fast-forward that clone and run deployments.\n")
 	out.WriteString("- Use `forj host:provision USER@HOST --dry-run` to inspect a deployment host. Installation changes the host. The optional `--grant-docker-access` flag grants root-equivalent access.\n")
 	out.WriteString("- Check for `forj.deploy.yml` before running commands. In a bound directory or with a leading `--env NAME`, App commands execute in a deployed container and `down` removes that Compose stack. Verify the project and host first.\n")
 	out.WriteString("- Inspect `.goforj.yml`, the owning App, nearby packages, and `forj` command help before changing framework structure.\n")
