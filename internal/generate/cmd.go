@@ -23,6 +23,8 @@ type moduleTidyRunner func(projectDir string) error
 
 // GenerationSelection names the project-owned surfaces that should be regenerated.
 type GenerationSelection struct {
+	// DevORMApp enables live schema access only during a managed development build.
+	DevORMApp     string `json:"-"`
 	Feature       bool
 	Notification  bool
 	Search        bool
@@ -316,7 +318,13 @@ func generationTasksFor(selection GenerationSelection) []generationTask {
 
 // runGenerationTasks executes the canonical task inventory and preserves file-count and dependency metadata for its caller.
 func runGenerationTasks(input generationInput, selection GenerationSelection) (generationRun, error) {
-	return executeGenerationTasks(input, generationTasksFor(selection))
+	tasks := generationTasksFor(selection)
+	if selection.Database && selection.DevORMApp != "" {
+		tasks = append(tasks, generationTask{selected: true, generate: func(input generationInput) (int, error) {
+			return syncDevReports(input, selection.DevORMApp)
+		}})
+	}
+	return executeGenerationTasks(input, tasks)
 }
 
 // executeGenerationTasks waits for every writer before reporting results in inventory order.
@@ -353,7 +361,8 @@ func executeGenerationTasks(input generationInput, tasks []generationTask) (gene
 			}
 			continue
 		}
-		run.totalFiles += task.generatedFiles
+		// Dynamic tasks such as ORM sync discover their outputs at runtime.
+		run.totalFiles += max(task.generatedFiles, written)
 		if task.updatesDependencies {
 			run.dependencyTaskRan = true
 		}

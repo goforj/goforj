@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/ormtool"
 )
 
 // TestNativeModeGuards protects model files even when the generated bindings are missing.
@@ -45,9 +47,17 @@ func TestNativeStageGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := ModelCmd{Output: dir, Table: "posts"}
+	const sql = "-- name: AllPosts :many\nSELECT * FROM posts;"
+	if err := os.WriteFile(filepath.Join(dir, "post.sql"), []byte(sql), 0600); err != nil {
+		t.Fatal(err)
+	}
 	run := func(args ...string) error {
 		if args[0] == "make:model" {
 			return os.WriteFile(filepath.Join(args[4], "post.go"), []byte("package blog"), 0600)
+		}
+		got, err := os.ReadFile(filepath.Join(args[len(args)-1], "post.sql"))
+		if err != nil || string(got) != sql {
+			t.Fatalf("staged SQL = %q, %v", got, err)
 		}
 		return errors.New("sync failed")
 	}
@@ -141,6 +151,7 @@ func TestORMGenModuleResolution(t *testing.T) {
 	script := `#!/bin/sh
 printf '%s %s %s %s\n' "$1" "$2" "$3" "$ORM_DATABASE" >> "$TRACE_FILE"
 if [ "$1" = mod ]; then exit "$DOWNLOAD_STATUS"; fi
+echo "$TOOL_ERROR"
 exit 1
 `
 	if err := os.WriteFile(filepath.Join(dir, "go"), []byte(script), 0755); err != nil {
@@ -150,7 +161,7 @@ exit 1
 	c.Table = "posts"
 	c.Output = filepath.Join(dir, "blog")
 	t.Setenv("DOWNLOAD_STATUS", "1")
-	if err := c.Run(); err == nil || !strings.Contains(err.Error(), "download "+ormgenModule) {
+	if err := c.Run(); err == nil || !strings.Contains(err.Error(), "download "+ormtool.Module) {
 		t.Fatalf("missing download error: %v", err)
 	}
 	t.Setenv("DOWNLOAD_STATUS", "0")
@@ -161,9 +172,13 @@ exit 1
 	if err != nil {
 		t.Fatal(err)
 	}
-	const download = "mod download " + ormgenModule + " \n"
-	if string(got) != download+download+"run "+ormgenModule+" make:model fixture.db\n" {
+	const download = "mod download " + ormtool.Module + " \n"
+	if string(got) != download+download+"run "+ormtool.Module+" make:model fixture.db\n" {
 		t.Fatalf("unexpected tool sequence: %q", got)
+	}
+	t.Setenv("TOOL_ERROR", `sqlc generate: exec: "sqlc": executable file not found`)
+	if err := ormtool.Run(dir, "postgres", "fixture", os.Environ(), "sync"); err == nil || !strings.Contains(err.Error(), "install sqlc") {
+		t.Fatalf("missing sqlc guidance: %v", err)
 	}
 }
 

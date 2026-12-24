@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"goforj.dev/internal/launcher"
+	"goforj.dev/internal/ormtool"
 	"golang.org/x/mod/semver"
 )
 
@@ -112,6 +113,23 @@ func resolve(ctx context.Context, name string) (string, error) {
 // prepare publishes completed release binaries atomically. Local builds rely
 // on the Go build cache so a modified checkout cannot reuse a stale helper.
 func prepare(ctx context.Context, name, version, root, cache string) (string, error) {
+	return prepareTool(ctx, name, version, root, cache, "goforj.dev/cmd/"+name, nil)
+}
+
+// ORMGen reuses the companion cache across dev sessions. The generator is a
+// separately versioned module even for local framework builds.
+func ORMGen(ctx context.Context, env []string) (string, error) {
+	if cacheErr != nil {
+		return "", cacheErr
+	}
+	cache := filepath.Join(cacheDir, "goforj", "companions")
+	return prepareTool(ctx, "ormgen", ormtool.Version, "", cache, ormtool.PackagePath, func() error {
+		return ormtool.Download(env)
+	})
+}
+
+// prepareTool publishes a binary only after the pinned install completes.
+func prepareTool(ctx context.Context, name, version, root, cache, module string, download func() error) (string, error) {
 	binary := name
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
@@ -144,7 +162,12 @@ func prepare(ctx context.Context, name, version, root, cache string) (string, er
 		return "", err
 	}
 	defer os.RemoveAll(stage)
-	if err := install(ctx, stage, stage, "goforj.dev/cmd/"+name+"@"+version); err != nil {
+	if download != nil {
+		if err := download(); err != nil {
+			return "", err
+		}
+	}
+	if err := install(ctx, stage, stage, module+"@"+version); err != nil {
 		return "", err
 	}
 	if err := os.Rename(filepath.Join(stage, binary), target); err != nil {

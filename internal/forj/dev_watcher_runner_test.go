@@ -2,6 +2,7 @@ package forj
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/devwatch"
+	"goforj.dev/internal/ormtool"
 	"goforj.dev/project"
 )
 
@@ -221,7 +223,7 @@ func TestDevWatcherControllerRunsManagedAppBuildInTwoPhases(t *testing.T) {
 				"GOFORJ_DEV_WATCHER_LOG":     logPath,
 				"GOFORJ_DEV_WATCHER_COUNTER": filepath.Join(directory, "build-count"),
 			}),
-			PhasedBuild: true, Postpone: true, OnSuccess: []string{"Run App"},
+			PhasedBuild: true, WatchORM: true, Postpone: true, OnSuccess: []string{"Run App"},
 		},
 		{
 			Name: "Run App", Kind: devWatcherAppRun, App: "app",
@@ -262,7 +264,7 @@ func TestDevWatcherControllerStopsManagedAppBuildAfterPreparationFailure(t *test
 				"GOFORJ_DEV_WATCHER_COUNTER":    filepath.Join(directory, "build-count"),
 				"GOFORJ_DEV_WATCHER_FAIL_FIRST": "1",
 			}),
-			PhasedBuild: true, Postpone: true, OnSuccess: []string{"Run App"},
+			PhasedBuild: true, WatchORM: true, Postpone: true, OnSuccess: []string{"Run App"},
 		},
 		{
 			Name: "Run App", Kind: devWatcherAppRun, App: "app",
@@ -283,6 +285,15 @@ func TestDevWatcherControllerStopsManagedAppBuildAfterPreparationFailure(t *test
 	}
 	if runtimes := countDevWatcherRunnerLines(lines, "runtime-start:"); runtimes != 0 {
 		t.Fatalf("preparation failure unexpectedly published the runtime: %v", lines)
+	}
+	task := controller.tasks["Build App"]
+	task.requestWithORMCheck(false)
+	waitForDevWatcherRunnerTaskIdle(t, task, logPath, "build-start:3:")
+	task.requestWithORMCheck(false)
+	waitForDevWatcherRunnerTaskIdle(t, task, logPath, "build-start:5:")
+	lines = readDevWatcherRunnerLog(t, logPath)
+	if countDevWatcherRunnerLines(lines, "skip-orm:") != 1 || countDevWatcherRunnerLines(lines, "skip-orm:4:") != 1 {
+		t.Fatalf("expected ORM retry before returning to fast path: %v", lines)
 	}
 }
 
@@ -1701,6 +1712,9 @@ func runDevWatcherRunnerBuildHelper() {
 		os.Exit(3)
 	}
 	appendDevWatcherRunnerLog(fmt.Sprintf("build-start:%d:%d", index, os.Getpid()))
+	if os.Getenv(build.DevSkipORMEnvironment) == "1" {
+		appendDevWatcherRunnerLog(fmt.Sprintf("skip-orm:%d:", index))
+	}
 	appendDevWatcherRunnerLog(fmt.Sprintf("build-phase:%d:%s", index, os.Getenv(build.DevBuildPhaseEnvironment)))
 	appendDevWatcherRunnerLog(fmt.Sprintf("build-origin:%d:%s", index, os.Getenv("FORJ_COMMAND_ORIGIN")))
 	blockIndex := 1
@@ -1950,5 +1964,100 @@ func requireDevWatcherRunnerTestPlatform(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("native watcher command wrapper currently uses POSIX shell syntax")
+	}
+}
+
+// TestDevORMInputsChanged only skips unrelated Go edits with an inspectable package.
+func TestDevORMInputsChanged(t *testing.T) {
+	dir := t.TempDir()
+	change := func(path string) devwatch.Change {
+		return devwatch.Change{RelativePath: path, Path: filepath.Join(dir, path)}
+	}
+	goFile := change("handler.go")
+	if devORMInputsChanged(devwatch.Event{Changes: []devwatch.Change{goFile}}) {
+		t.Fatal("unrelated save needs no ORM work")
+	}
+	// A package can be replaced by a file between the event and directory read.
+	if err := os.WriteFile(filepath.Join(dir, "replaced"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range []devwatch.Event{
+		{},
+		{Changes: []devwatch.Change{change("replaced/file.go")}},
+		{Changes: []devwatch.Change{goFile, change("report.sql")}},
+		{Changes: []devwatch.Change{change("migrations/change.go")}},
+		{Changes: []devwatch.Change{change("gone/file.go")}},
+	} {
+		if !devORMInputsChanged(event) {
+			t.Fatalf("missed %v", event)
+		}
+	}
+	for _, name := range []string{"report.sql", "queries_gen.go"} {
+		file := filepath.Join(dir, name)
+		if err := os.WriteFile(file, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if !devORMInputsChanged(devwatch.Event{Changes: []devwatch.Change{goFile}}) {
+			t.Fatal(name)
+		}
+		if err := os.Remove(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// TestDevORMOutputsOnly keeps external edits and mixed batches visible to the watcher.
+func TestDevORMOutputsOnly(t *testing.T) {
+	dir := t.TempDir()
+	output := filepath.Join(dir, "queries_gen.go")
+	event := devwatch.Event{Changes: []devwatch.Change{{Path: output}}}
+	write := func(path string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data := []byte("package reports")
+	write(output, data)
+	t.Setenv(ormtool.SessionEnv, "")
+	if devORMOutputsOnly(event) || devORMOutputsOnly(devwatch.Event{}) {
+		t.Fatal("no generator has published this file")
+	}
+	session := t.TempDir()
+	t.Setenv(ormtool.SessionEnv, session)
+	stamp := ormtool.StampPath(session, dir)
+	write(stamp, []byte("interrupted"))
+	if devORMOutputsOnly(event) {
+		t.Fatal("incomplete stamp suppressed a build")
+	}
+	record := func(data []byte) {
+		sum := sha256.Sum256(data)
+		write(stamp, append(make([]byte, sha256.Size), sum[:]...))
+	}
+	record(data)
+	if !devORMOutputsOnly(event) {
+		t.Fatal("binding just generated by this session triggered a rebuild")
+	}
+	mixed := devwatch.Event{Changes: []devwatch.Change{{Path: output}, {Path: filepath.Join(dir, "query.sql")}}}
+	if devORMOutputsOnly(mixed) {
+		t.Fatal("SQL change lost in a mixed batch")
+	}
+	write(output, []byte("package other"))
+	if devORMOutputsOnly(event) {
+		t.Fatal("external edit was ignored")
+	}
+	if err := os.Remove(output); err != nil {
+		t.Fatal(err)
+	}
+	if devORMOutputsOnly(event) {
+		t.Fatal("external deletion was ignored")
+	}
+	record(nil)
+	if !devORMOutputsOnly(event) {
+		t.Fatal("generator removal triggered a rebuild")
+	}
+	write(output, nil)
+	if devORMOutputsOnly(event) {
+		t.Fatal("empty file mistaken for a deletion")
 	}
 }
