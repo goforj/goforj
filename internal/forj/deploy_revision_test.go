@@ -34,6 +34,10 @@ func TestDeploymentRevision(t *testing.T) {
 	git("init", "-q")
 	git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "--allow-empty", "-qm", "test: initialize deployment fixture")
 	rev := git("rev-parse", "HEAD")
+	listener := DeployListenCmd{Branch: git("symbolic-ref", "--short", "HEAD")}
+	if err := listener.checkBranch(ctx); err != nil {
+		t.Fatal(err)
+	}
 	check(rev, "")
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
@@ -57,6 +61,9 @@ func TestDeploymentRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(rev, "local changes")
+	if err := listener.checkBranch(ctx); err == nil || !strings.Contains(err.Error(), "git status") {
+		t.Fatalf("dirty listener checkout: %v", err)
+	}
 	git("add", "main.go")
 	check(rev, "local changes")
 }

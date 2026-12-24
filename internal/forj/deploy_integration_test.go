@@ -46,4 +46,29 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 	if err != nil || len(files) != 2 || filepath.Base(files[0]) != "Dockerfile" || filepath.Base(files[1]) != "app" {
 		t.Fatalf("unexpected build contents %v: %v", files, err)
 	}
+
+	// A normal git add must include operator overrides without staging generated destinations.
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = dir
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
+		}
+		return string(out)
+	}
+	git("init", "-q")
+	if err := os.WriteFile(filepath.Join(dir, deploymentDir+".yml"), []byte(deploymentHeader), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := git("ls-files", "--others", "--exclude-standard", "deploy"); got != "" {
+		t.Fatalf("unexpected generated files in Git: %s", got)
+	}
+	if err := os.WriteFile(filepath.Join(dir, deploymentDir, "compose.override.yaml"), []byte("services: {}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := git("ls-files", "--others", "--exclude-standard", "deploy"); got != "deploy/production/compose.override.yaml\n" {
+		t.Fatalf("missing operator override: %s", got)
+	}
 }

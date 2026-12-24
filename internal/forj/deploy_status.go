@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"goforj.dev/command"
-	"goforj.dev/internal/provision"
 )
 
 // DeployStatusCmd inspects the saved production destination without building or starting services.
@@ -82,33 +81,21 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if target.Project == "" || h.Active.Project != target.Project {
-		return errors.New("no matching release in this checkout, run forj deploy first")
-	}
-	var args []string
-	if target.Host != "" {
-		if _, err := provision.SSHArgs(target.Host); err != nil {
-			return err
-		}
-		args = []string{"--host", "ssh://" + target.Host}
-	} else {
-		target.Host = "active Docker context"
-	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	run := func(a ...string) (string, error) { return proxyDocker(ctx, args, a...) }
-	daemon, err := run("info", "--format", "{{.ID}}")
+	args, err := target.verifiedDocker(ctx, h.Active)
 	if err != nil {
 		return err
 	}
-	if daemon == "" || daemon != h.Active.Daemon {
-		return errors.New("Docker daemon differs from the saved deployment")
+	if target.Host == "" {
+		target.Host = "active Docker context"
 	}
+	run := func(a ...string) (string, error) { return proxyDocker(ctx, args, a...) }
 	status := deploymentStatus{SchemaVersion: 1, Project: target.Project, Host: target.Host, Domain: target.Domain, Ingress: target.Ingress, Current: h.Active.summary()}
 	if status.Ingress == "" {
 		status.Ingress = "loopback"
 	}
-	if h.Previous.Project == target.Project && h.Previous.Daemon == daemon {
+	if h.Previous.Project == target.Project && h.Previous.Daemon == h.Active.Daemon {
 		prior := h.Previous.summary()
 		status.Previous = &prior
 	}

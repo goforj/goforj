@@ -15,7 +15,6 @@ import (
 
 	"goforj.dev/command"
 	"goforj.dev/console"
-	"goforj.dev/internal/provision"
 )
 
 const releaseHistoryPath = "_data/forj/production-releases.json"
@@ -184,22 +183,12 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) (runErr error) {
 	}
 	cmd := exec.CommandContext(ctx, executable, "deploy")
 	cmd.Dir = deploymentDir
-	info := exec.CommandContext(ctx, "docker", "info", "--format", "{{.ID}}")
-	var dockerArgs []string
-	if target.Host != "" {
-		if _, err := provision.SSHArgs(target.Host); err != nil {
-			return err
-		}
-		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+target.Host)
-		info.Env = cmd.Env
-		dockerArgs = []string{"--host", "ssh://" + target.Host}
-	}
-	id, err := info.Output()
+	dockerArgs, err := target.verifiedDocker(ctx, history.Active)
 	if err != nil {
-		return fmt.Errorf("check rollback target: %w", err)
+		return err
 	}
-	if strings.TrimSpace(string(id)) != history.Active.Daemon {
-		return errors.New("Docker daemon differs from the saved deployment")
+	if target.Host != "" {
+		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+target.Host)
 	}
 	releaseLock, err := lockDeploymentHost(ctx, dockerArgs, target.Project)
 	if err != nil {

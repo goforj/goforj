@@ -18,14 +18,14 @@ func TestDeploymentWebhook(t *testing.T) {
 	cmd := DeployListenCmd{Repository: "acme/shop", On: "push", Branch: "main"}
 	dir := t.TempDir()
 	key := []byte("synthetic receiver test")
-	wake := make(chan struct{}, 1)
+	queue := newDeploymentQueue()
 	send := func(payload, signature string, want int) {
 		t.Helper()
 		req := httptest.NewRequest("POST", "/deploy", strings.NewReader(payload))
 		req.Header.Set("X-GitHub-Event", "push")
 		req.Header.Set("X-Hub-Signature-256", signature)
 		res := httptest.NewRecorder()
-		cmd.handler(key, dir, wake).ServeHTTP(res, req)
+		cmd.handler(key, dir, queue.notify).ServeHTTP(res, req)
 		if res.Code != want {
 			t.Fatalf("status %d, want %d", res.Code, want)
 		}
@@ -39,13 +39,13 @@ func TestDeploymentWebhook(t *testing.T) {
 	send(strings.Repeat("x", (2<<20)+1), sig, 413)
 	cmd.On = "success"
 	send(body, sig, 204)
-	if len(wake) != 0 {
+	if len(queue.pending) != 0 {
 		t.Fatal("ignored event triggered deployment")
 	}
 	cmd.On = "push"
 	send(body, sig, 202)
 	send(body, sig, 204)
-	if len(wake) != 1 {
+	if len(queue.pending) != 1 || <-queue.pending != rev {
 		t.Fatal("expected one deployment")
 	}
 	if err := os.WriteFile(filepath.Join(dir, rev), []byte("handled\n"), 0600); err != nil {

@@ -30,6 +30,11 @@ func verifyDeploymentRevision(ctx context.Context, revision string) error {
 	if actual != revision {
 		return fmt.Errorf("checkout is at %s, expected %s", actual, revision)
 	}
+	return checkDeploymentChanges(ctx)
+}
+
+// checkDeploymentChanges keeps generated release metadata separate from uncommitted source.
+func checkDeploymentChanges(ctx context.Context) error {
 	changes, err := exec.CommandContext(ctx, "git", "status", "--porcelain", "-z", "--untracked-files=all", "--", ".").Output()
 	if err != nil {
 		return fmt.Errorf("check deployment checkout: %w", err)

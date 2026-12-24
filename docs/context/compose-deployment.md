@@ -60,7 +60,7 @@ For push and successful build triggers, the runner checks out the production bra
 
 ## Receive GitHub webhooks
 
-Use a dedicated clone on a trusted machine that has the Project's build tools, Docker access and read access to `origin`. Check out the production branch and run `forj deploy` there once. The receiver fast-forwards that checkout and uses the same saved host, environment and domain for subsequent deployments. Keep development work in another clone.
+Use a dedicated clone on a trusted machine that has the Project's build tools, Docker access and read access to `origin`. Check out the production branch and run `forj deploy --host deploy@shop.example.com --revision "$(git rev-parse HEAD)"` there once. Add `--domain shop.example.com` for managed HTTPS. The revision flag isolates generated files in a temporary worktree and keeps the listener checkout clean. The receiver fast-forwards that checkout and uses the same saved host, environment and domain for subsequent deployments. Keep development work in another clone.
 
 Configure a dedicated random secret of at least 32 bytes as `FORJ_WEBHOOK_SECRET` in the receiver's process environment. Use the same secret for the GitHub webhook. Start the receiver in the Project root.
 

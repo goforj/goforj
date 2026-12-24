@@ -10,7 +10,6 @@ import (
 
 	"goforj.dev/command"
 	"goforj.dev/console"
-	"goforj.dev/internal/provision"
 	"gopkg.in/yaml.v3"
 )
 
@@ -43,21 +42,11 @@ func (c *DeployUnrouteCmd) Run(ctx context.Context) (runErr error) {
 	if target.Project != history.Active.Project || target.Domain != history.Active.Domain {
 		return errors.New("the saved route differs from the last deployment")
 	}
-	var args []string
-	if target.Host != "" {
-		if _, err := provision.SSHArgs(target.Host); err != nil {
-			return err
-		}
-		args = []string{"--host", "ssh://" + target.Host}
-	}
-	run := func(a ...string) (string, error) { return proxyDocker(ctx, args, a...) }
-	id, err := run("info", "--format", "{{.ID}}")
+	args, err := target.verifiedDocker(ctx, history.Active)
 	if err != nil {
 		return err
 	}
-	if id == "" || id != history.Active.Daemon {
-		return errors.New("Docker daemon differs from the saved deployment")
-	}
+	run := func(a ...string) (string, error) { return proxyDocker(ctx, args, a...) }
 	release, err := lockDeploymentHost(ctx, args, target.Project)
 	if err != nil {
 		return err

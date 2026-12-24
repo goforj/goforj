@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/internal/provision"
 	"goforj.dev/project"
 	"golang.org/x/term"
@@ -89,13 +89,7 @@ func (d composeDeployment) docker(args ...string) *exec.Cmd {
 		args = append([]string{"--host", "ssh://" + d.Host}, args...)
 	}
 	cmd := exec.Command("docker", args...)
-	for _, entry := range os.Environ() {
-		key, _, _ := strings.Cut(entry, "=")
-		if strings.HasPrefix(key, "COMPOSE_") || (d.Host != "" && (key == "DOCKER_HOST" || key == "DOCKER_CONTEXT")) {
-			continue
-		}
-		cmd.Env = append(cmd.Env, entry)
-	}
+	cmd.Env = compose.Environment(d.Host != "")
 	cmd.Stderr = os.Stderr
 	return cmd
 }
@@ -257,19 +251,11 @@ func (d composeDeployment) execApp(base []string, service, binary string, args [
 // readyContainer pins a single running replica by ID so a concurrent replacement
 // cannot redirect a command or cause a retry after an uncertain result.
 func readyContainer(output []byte, projectName, service string) (string, error) {
-	decoder := json.NewDecoder(bytes.NewReader(output))
-	if bytes.HasPrefix(bytes.TrimSpace(output), []byte("[")) {
-		if _, err := decoder.Token(); err != nil {
-			return "", err
-		}
+	rows, err := compose.Containers(output)
+	if err != nil {
+		return "", err
 	}
-	for decoder.More() {
-		var container struct {
-			ID, Project, Service, State, Health string
-		}
-		if err := decoder.Decode(&container); err != nil {
-			return "", err
-		}
+	for _, container := range rows {
 		if container.Project == projectName && container.Service == service && container.State == "running" &&
 			(container.Health == "" || container.Health == "healthy") && container.ID != "" {
 			return container.ID, nil

@@ -91,6 +91,11 @@ func TestGeneratedGitignoreCoversProjectLocalArtifacts(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"storage/",
+		"/deploy/production.yml",
+		"/deploy/production/.gitignore",
+		"/deploy/production/.env.example",
+		"/deploy/production/compose.yaml",
+		"/deploy/production/forj.deploy.yml",
 		"*.log",
 		"node_modules/",
 		".env.backup",

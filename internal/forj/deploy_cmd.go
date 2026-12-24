@@ -217,6 +217,10 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 		deploymentProgress.Infof("HTTPS route configured · https://%s", stack.Domain)
 		deploymentProgress.Infof("Certificate issuance can take time. Verify HTTPS with curl -fsS https://%s/-/ready", stack.Domain)
 	}
+	addresses, err := stack.addresses(ctx, dockerArgs)
+	if err != nil {
+		deploymentProgress.Infof("Services are running but %v. Check forj --env production ps", err)
+	}
 	var forwards []string
 	for _, name := range stack.HTTPApps {
 		service := stack.Apps[name]["service"]
@@ -226,11 +230,7 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 			}
 			continue
 		}
-		port := stack.Services[service]["environment"].(map[string]string)["API_HTTP_PORT"]
-		address := exec.CommandContext(ctx, "docker", append(dockerArgs, "compose", "port", service, port)...)
-		address.Dir = deploymentDir
-		if output, err := address.Output(); err == nil && len(output) > 0 {
-			endpoint := strings.TrimSpace(string(output))
+		if endpoint := addresses[service]; endpoint != "" {
 			app := report.Apps[name]
 			app.Address = endpoint
 			report.Apps[name] = app

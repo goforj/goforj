@@ -2,6 +2,7 @@ package forj
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os/exec"
@@ -57,7 +58,11 @@ func (s *deploymentStack) route(domain string) error {
 // proxyDocker sends every operation to the same daemon selected for the build.
 func proxyDocker(ctx context.Context, dockerArgs []string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, "docker", append(dockerArgs, args...)...)
-	out, err := cmd.CombinedOutput()
+	out, err := cmd.Output()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		out = exit.Stderr
+	}
 	if err != nil {
 		return "", fmt.Errorf("proxy %s: %w: %s", args[0], err, strings.TrimSpace(string(out)))
 	}

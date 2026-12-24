@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 )
 
@@ -139,15 +140,10 @@ func (s deploymentStack) activeUpstream(ctx context.Context, args []string) (str
 // startHandoff uses a one-off container so Compose leaves the serving instance alone during replacement.
 func (s deploymentStack) startHandoff(ctx context.Context, args []string, name, label string) error {
 	deploymentProgress.Actionf("Checking replacement for %s before switching HTTPS", s.Domain)
-	compose := []string{"compose", "-p", s.Name, "-f", "compose.yaml", "run", "--build", "--no-deps", "--detach", "--name", name, "--label", label, project.DefaultAppName}
-	cmd := exec.CommandContext(ctx, "docker", append(args, compose...)...)
+	options := []string{"compose", "-p", s.Name, "-f", "compose.yaml", "run", "--build", "--no-deps", "--detach", "--name", name, "--label", label, project.DefaultAppName}
+	cmd := exec.CommandContext(ctx, "docker", append(args, options...)...)
 	cmd.Dir = deploymentDir
-	cmd.Env = []string{}
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "COMPOSE_") {
-			cmd.Env = append(cmd.Env, entry)
-		}
-	}
+	cmd.Env = compose.Environment(len(args) > 0)
 	return activateDeployment(cmd, false)
 }
 

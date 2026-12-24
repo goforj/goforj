@@ -76,7 +76,7 @@ func (c *DeployListenCmd) revision(event string, body []byte) string {
 }
 
 // handler acknowledges accepted revisions only after the durable queue file is closed.
-func (c *DeployListenCmd) handler(secret []byte, dir string, wake chan<- struct{}) http.Handler {
+func (c *DeployListenCmd) handler(secret []byte, dir string, notify func(string)) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /deploy", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 2<<20))
@@ -106,10 +106,7 @@ func (c *DeployListenCmd) handler(secret []byte, dir string, wake chan<- struct{
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		select {
-		case wake <- struct{}{}:
-		default:
-		}
+		notify(rev)
 		w.WriteHeader(http.StatusAccepted)
 	})
 	return mux
@@ -130,8 +127,8 @@ func (c *DeployListenCmd) Run(ctx context.Context) error {
 	if c.Port < 1 || c.Port > 65535 {
 		return errors.New("expected a port between 1 and 65535")
 	}
-	if _, err := os.Stat(deploymentDir + "/.env"); err != nil {
-		return fmt.Errorf("run forj deploy first in the dedicated checkout: %w", err)
+	if err := verifyListenerTarget(ctx); err != nil {
+		return fmt.Errorf("%w\nFor a new clone, run forj deploy --host USER@HOST --revision \"$(git rev-parse HEAD)\"", err)
 	}
 	if err := c.checkBranch(ctx); err != nil {
 		return err
@@ -144,54 +141,92 @@ func (c *DeployListenCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	wake := make(chan struct{}, 1)
-	wake <- struct{}{}
-	server := &http.Server{Handler: c.handler([]byte(secret), dir, wake), ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
+	queue := newDeploymentQueue()
+	queue.rescan <- struct{}{}
+	server := &http.Server{Handler: c.handler([]byte(secret), dir, queue.notify), ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second}
 	defer server.Close()
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	deploymentProgress.Infof("Listening on http://%s/deploy for %s", listener.Addr(), c.Repository)
 	for {
+		var revision string
 		select {
 		case <-ctx.Done():
 			return nil
 		case err := <-done:
 			return err
-		case <-wake:
-			if err := c.drain(ctx, dir); err != nil {
-				deploymentProgress.Errorf("Deployment queue: %v", err)
-			}
+		case revision = <-queue.pending:
+		case <-queue.rescan:
+		}
+		if err := c.drain(ctx, dir, revision); err != nil {
+			deploymentProgress.Errorf("Deployment queue: %v", err)
 		}
 	}
 }
 
-// checkBranch rejects detached and unrelated checkouts before any working tree update.
+// deploymentQueue uses the durable markers as its fallback when bursts outpace the worker.
+type deploymentQueue struct {
+	pending chan string
+	rescan  chan struct{}
+}
+
+// newDeploymentQueue bounds memory independently of the number of deliveries.
+func newDeploymentQueue() deploymentQueue {
+	return deploymentQueue{pending: make(chan string, 64), rescan: make(chan struct{}, 1)}
+}
+
+// notify never blocks GitHub on a running build. One scan covers all overflow markers.
+func (q deploymentQueue) notify(revision string) {
+	select {
+	case q.pending <- revision:
+	default:
+		select {
+		case q.rescan <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// checkBranch rejects detached, unrelated or dirty checkouts before accepting or merging events.
 func (c *DeployListenCmd) checkBranch(ctx context.Context) error {
 	branch, err := exec.CommandContext(ctx, "git", "symbolic-ref", "--short", "HEAD").Output()
 	if err != nil || strings.TrimSpace(string(branch)) != c.Branch {
 		return fmt.Errorf("check out branch %s in a dedicated deployment clone", c.Branch)
 	}
+	if err := checkDeploymentChanges(ctx); err != nil {
+		return fmt.Errorf("%w. Inspect git status before starting the listener. Use forj deploy --host USER@HOST --revision \"$(git rev-parse HEAD)\" in a clean clone to isolate generated files", err)
+	}
 	return nil
 }
 
 // drain serializes accepted deliveries and keeps successful markers across receiver restarts.
-func (c *DeployListenCmd) drain(ctx context.Context, dir string) error {
+func (c *DeployListenCmd) drain(ctx context.Context, dir, revision string) error {
 	unlock, err := lockedfile.MutexAt(filepath.Join(dir, "queue.lock")).Lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return err
+	revisions := []string{revision}
+	if revision == "" {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			return err
+		}
+		revisions = make([]string, 0, len(entries))
+		for _, entry := range entries {
+			revisions = append(revisions, entry.Name())
+		}
 	}
-	for _, entry := range entries {
-		rev := entry.Name()
+	for _, rev := range revisions {
 		if !deploymentCommit.MatchString(rev) {
 			continue
 		}
 		path := filepath.Join(dir, rev)
-		info, err := entry.Info()
+		info, err := os.Stat(path)
+		if os.IsNotExist(err) {
+			// A recovery scan may have already processed and removed a failed delivery.
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -239,6 +274,9 @@ func (c *DeployListenCmd) deliver(ctx context.Context, rev string) error {
 		return nil
 	}
 	if err := run("git", "merge", "--ff-only", "--no-overwrite-ignore", rev); err != nil {
+		return err
+	}
+	if err := verifyListenerTarget(ctx); err != nil {
 		return err
 	}
 	executable, err := os.Executable()
