@@ -8,7 +8,7 @@ Framework source at `894f8d097` selects `authz v0.3.0` and `rbac/ormrbac v0.1.0`
 
 | Area | Verified behavior | Remaining evidence |
 | --- | --- | --- |
-| Standalone | Authz and its standalone examples passed race tests on Go 1.24.13. An external quick start ran against v0.3.0 with the workspace disabled and no replacements. The root module has no dependencies. | The combined candidate passed the Go 1.24.13 race suite and both fuzz targets. Recheck the eventual distribution artifact. |
+| Standalone | Authz and its standalone examples passed race tests on Go 1.24.13. An external quick start ran against v0.3.0 with the workspace disabled and no replacements. The root module has no dependencies. | The combined candidate passed the Go 1.24.13 race suite, both fuzz targets and a clean archive consumer. Recheck the eventual distribution artifact. |
 | Source and data compatibility | v0.1.0 and v0.2.0 contain the published `authzadmin` package. v0.3.0 removes that package. Existing consumers must change imports when upgrading. SQL and ORM share the seven `authz_` tables, prefix support, and revision history. The administration suite tests old-schema upgrades and cross-adapter reads. | The local authz candidate `test/authorization-candidate` at `4ef7777` includes the source compatibility change from `cd2cb0e`. The framework still uses published v0.3.0. Resolve the package decision before changing pins. |
 | ORM and account provisioning | The Go 1.27 adapter uses native ORM records and transactions. The generated [enrollment test](../../internal/forj/testdata/authorization/portal_test.go.txt) checks one outer transaction for the account and its assignment, including rollback and an independent worker read. The [driver test](../../internal/forj/testdata/authorization/provisioning_driver_test.go.txt) also checks the database audit count and a separate process revoking the grant on PostgreSQL and MySQL. | The generated Project passed with the local authz candidate and the pinned Auth modules. Rerun when the Auth pins change. |
 | Framework | The generated tests execute the default-deny policy with equal, different and empty IDs and a canceled context. They exercise sign-in, route classification, a role editor, conditional edits, commands, schedules, queued revocation, and provider changes made by a separate role-store instance. The [ownership scenario](../../internal/scenarios/specs/article-authorization.yaml) requires no role tables. A second generated app exercises its own session lookup, membership scope, stored notes, and app audit records from real HTTP routes. The App preserved its files across two renders. The [collection tests](../../internal/forj/testdata/authorization/custom_test.go.txt) check filtering before pagination, search, counts, CSV exports, audit visibility, and atomic bulk edits. The largest MySQL and PostgreSQL [render cases](../../internal/rendercheck/matrix.go) include both authorization components and passed the build and test checks. A Project generated with the v0.57.0 CLI kept its public route and user test after rerendering and selecting the published v0.59.0 module. It gained no authorization dependencies or schema. | Repeat the distributed check when the framework selects the new authz version. |
@@ -59,7 +59,7 @@ The test checks each ticket's subject, decision and revision in PostgreSQL. The 
 
 ### Unpublished candidate
 
-The generated Project checks used a local replacement for `github.com/goforj/authz` at `4ef7777` with `GOWORK=off`. They retained the published `ormrbac v0.1.0` and the Auth module versions above. Both MySQL and PostgreSQL passed the enrollment rollback, commit and separate-process revocation checks. The HTTP and worker test passed with Redis and PostgreSQL. The original no-replacement test used authz v0.3.0.
+The generated Project checks used a local replacement for `github.com/goforj/authz` at `4ef7777` with `GOWORK=off`. They retained the published `ormrbac v0.1.0` and the Auth module versions above. Both MySQL and PostgreSQL passed the enrollment rollback, commit and separate-process revocation checks. The HTTP and worker test passed with Redis and PostgreSQL. The original no-replacement test used authz v0.3.0. A second run selected an unpublished archive of `4ef7777` through a local file proxy. The standalone quick start, legacy consumers and generated HTTP and Redis worker tests passed with no module replacements. The file proxy supplied only the authz archive. The framework dependency catalog still selects v0.3.0.
 
 The framework authorization integration test also ran the generated policy before adding domain rules. Equal, different and empty IDs all returned `authz.ErrDenied`. A canceled context returned `context.Canceled`. The Atlas packages and workflow documentation checks passed. A live paired guidance evaluation remains open.
 
@@ -121,6 +121,20 @@ The 256-slot experiment reduced SQL traffic but increased median p99. The 1,024-
 The first full run failed the two-query budget after the benchmark truncated the database and reused a SQL store with graphs from a prior dataset. The revised fixture creates a new store for each dataset. The full run passed in 160 seconds, with two queries per direct SQL lookup in all three single-tenant datasets. Both million-key sweeps retained 65,536 keys. Across 1,000 tenants the checked SQL cache handled 45,796 checks per second at 11.72 ms p99 and 1.185 SQL calls per check.
 
 The mixed cases checked revocation after each committed removal. Every check denied access. The slowest post-removal check took 13.96 ms for SQL and 202.24 ms for ORM in the 1,000-tenant case. The latter is a latency outlier in this run. The result measures the time to return a fresh decision after commit.
+
+### Database connection waits under concurrent edits
+
+The mixed workload assigns and removes a temporary role 128 times through an independent store. After each removal, the reader asks for the subject's current grants. All checks denied access. In five repeats the longest ORM check reached 203.68 ms once. The blocking profile showed substantial time waiting for database connections. It does not identify a cause for an individual slow request.
+
+The scale test at `beb6deb` records the connection pool's wait count and total wait time. Five runs at each pool size used 128 readers, 65,536 checks and 1,000 tenants with one million members. These are medians for this local PostgreSQL instance. The 16- and 64-connection experiments changed only the test pool. The benchmark retains its 32-connection baseline.
+
+| Connections | SQL reads per second | SQL p99 | ORM reads per second | ORM p99 |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 33,911 | 13.85 ms | 30,994 | 13.68 ms |
+| 32 | 29,591 | 17.99 ms | 29,587 | 14.60 ms |
+| 64 | 22,430 | 180.07 ms | 24,139 | 167.70 ms |
+
+The larger pool reduced the number of waits. It also increased p99 and reduced throughput in this environment. These results depend on database capacity and concurrent demand.
 
 ### Profile of the checked cache across 1,000 tenants
 
