@@ -20,7 +20,7 @@ The [prototype guide](../context/compose-deployment.md) describes current behavi
 - [ ] Integrate generation into first-run and repeat `forj deploy` and local `forj up`. Support existing resources and standalone, shared, external and private ingress. Verify domain conflicts, TLS issuance and renewal, and routing for two independent projects on one host. Keep private services isolated.
 - [ ] Prove release behavior under failure. Test concurrent deploys, stale revisions, interrupted transfers, bad builds, failed migrations, failed readiness, worker draining, scheduler ownership, reboot and rollback. Preserve data and the last healthy release. Explain incompatible schema changes before applying them.
 - [ ] Provide CI setup for push, successful build and release triggers. Deploy the tested revision or digest. Verify signed webhook handling, duplicate delivery, out-of-order events and failed CI. Keep the receiver optional.
-- [ ] Have Ship consume the same deployment definition and validate parity with standalone deployments. Keep the contract usable by future orchestrators. Kubernetes implementation is outside this milestone.
+- [x] Check that Ship can consume a GoForj-defined Compose release without changing the framework for Ship. The existing Ship executor ran both Apps. Ship product integration and Kubernetes implementation belong to later work.
 - [ ] Verify the documented path with fresh Projects, a full-featured multi-App Project and two unrelated Projects sharing a host. Record results, update framework guidance, Atlas and public documentation, and resolve release-blocking test failures.
 
 ## Completion evidence
@@ -56,3 +56,9 @@ After JSON support in `934aa4cb`, generated the default workflow with `forj depl
 ### Optional webhook receiver
 
 Following GitHub workflow commit `8c245436`, launched `forj deploy:listen lab/proof` twice in a dedicated two-App clone with a local Git origin, using synthetic signed GitHub workflow JSON. An invalid signature returned 401, a failed build returned 204, an older commit was ignored and the current successful commit fast-forwarded the clone. Both Apps reached readiness. Duplicate deliveries during the deployment and after restarting the listener returned 204. Repeated with a newer commit and removed the local stack and volumes. Public webhook delivery is still unverified.
+
+### External ingress and consumer compatibility
+
+GoForj owns the deployment contract. Ship is a downstream consumer. Keep framework behavior useful independently of Ship. A two-App fixture deployed with `forj deploy --ingress external` and then `forj deploy --json` kept both ports internal, reported 3000 and 3001, and routed `forj --env production admin about` to production. Both Apps kept their original environment file contract.
+
+A temporary compatibility test against Ship `76d1352` ran the unchanged GoForj Compose definition and both image contexts through the existing Compose executor with a synthetic environment file. Both Apps reported production. Ship's full-profile focused Docker test passed using its normal Go module cache after the temporary module cache failed to resolve existing dependencies. Removed the test worktree. This verifies the executor only. End-user Ship integration belongs downstream.

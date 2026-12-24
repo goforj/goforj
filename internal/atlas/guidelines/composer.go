@@ -41,6 +41,7 @@ func Compose(p project.Project) string {
 
 	out.WriteString("## Framework Workflow\n\n")
 	out.WriteString("- From source, `forj deploy:render` builds a portable Linux Compose bundle in `deploy/production/`. Keep its .env private. `forj deploy` starts services and can run migrations. Check the saved SSH host or active Docker context first.\n")
+	out.WriteString("- Use `forj deploy --ingress external` for an existing container proxy. Apps keep their environment and expose HTTP only on the Compose network.\n")
 	out.WriteString("- The first `forj deploy --domain NAME` starts a shared HTTPS proxy on ports 80 and 443. Check DNS, port availability and the saved host and domain before deploying.\n")
 	out.WriteString("- From the same source checkout, `forj deploy:rollback` restores a compatible previous deployment. Migration services, changed overrides and changed production environment files prevent automatic recovery.\n")
 	out.WriteString("- `forj deploy:ci` writes a GitHub Actions workflow for review. The default requires a successful CI push build on main. Keep production secrets in the deployment environment.\n")

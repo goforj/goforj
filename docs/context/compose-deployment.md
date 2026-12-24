@@ -68,7 +68,11 @@ From another Project with a different name, select the same host and a different
 forj deploy --host deploy@shop.example.com --domain billing.example.com
 ```
 
-Each checkout remembers its domain for `forj deploy`. GoForj rejects a name that another Project already uses. Additional Apps stay on their own loopback ports. Taking a stack down leaves the shared proxy and domain reservation in place. To use an existing proxy, omit `--domain` on the first deployment and configure a stable upstream port in `compose.override.yaml`.
+Each checkout remembers its domain for `forj deploy`. GoForj rejects a name that another Project already uses. Additional Apps stay on their own loopback ports. Taking a stack down leaves the shared proxy and domain reservation in place. To use a proxy on the host, omit `--domain` and configure a stable loopback port in `compose.override.yaml`.
+
+## Use an existing container proxy
+
+Run `forj deploy --ingress external` to keep HTTP ports inside the Compose network. The command reports each App's internal port and remembers the setting for subsequent deployments. Connect the proxy to the Project's network and route to the service name and internal port, for example `app:3000`. Use a unique network alias when multiple Projects share a proxy. This mode leaves the environment, volumes and health checks unchanged. It does not start Caddy. For a portable bundle, use `forj deploy:render --ingress external`.
 
 ## Run with Docker Compose
 

@@ -55,3 +55,24 @@ func TestDeploymentRoute(t *testing.T) {
 		t.Fatalf("missing saved domain: %v", err)
 	}
 }
+
+// TestDeploymentExternalIngress checks that changing ingress never changes credentials or worker visibility.
+func TestDeploymentExternalIngress(t *testing.T) {
+	stack := newDeploymentStack("shop-production")
+	cfg := &project.Config{Render: project.RenderConfig{Components: project.Components{CLI: true, WebAPI: true, DatabaseSQLite: true}}, Apps: map[string]project.AppConfig{"worker": {Components: project.Components{Jobs: true}}}}
+	for _, app := range projectDescribeApps(cfg, []project.App{project.DefaultApp(), project.AppForName("worker")}) {
+		stack.addApp(app, projectDescribeAppComponents(cfg, app.Name), "./build", "amd64")
+	}
+	stack.configureIngress("external")
+	for name, service := range stack.Services {
+		if service["ports"] != nil || service["env_file"] == nil {
+			t.Fatalf("unexpected port or credential change for %s", name)
+		}
+		if (name == "app") != (service["expose"] != nil) {
+			t.Fatalf("unexpected endpoint for %s", name)
+		}
+	}
+	if stack.Roles["app"].InternalPort != "3000" {
+		t.Fatal("missing internal port")
+	}
+}

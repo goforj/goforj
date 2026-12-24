@@ -25,6 +25,7 @@ type deploymentRelease struct {
 	Daemon   string
 	Project  string
 	Domain   string
+	Ingress  string
 	Manifest string
 	Binding  string
 	Inputs   string
@@ -85,7 +86,7 @@ func releaseInputs() (string, error) {
 
 // release captures exactly the generated inputs that will be handed to Compose.
 func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
-	r := deploymentRelease{Daemon: daemon, Project: s.Name, Domain: s.Domain}
+	r := deploymentRelease{Daemon: daemon, Project: s.Name, Domain: s.Domain, Ingress: s.Ingress}
 	for name := range s.Apps {
 		r.Apps = append(r.Apps, name)
 	}
@@ -109,7 +110,7 @@ func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
 
 // compatible limits automatic recovery to replacements with the same schema, topology and operator inputs.
 func (r deploymentRelease) compatible(next deploymentRelease) bool {
-	return r.Daemon != "" && r.Daemon == next.Daemon && r.Project == next.Project && r.Domain == next.Domain &&
+	return r.Daemon != "" && r.Daemon == next.Daemon && r.Project == next.Project && r.Domain == next.Domain && r.Ingress == next.Ingress &&
 		!r.Migrates && !next.Migrates && r.Inputs == next.Inputs && slices.Equal(r.Apps, next.Apps) &&
 		strings.HasPrefix(r.Manifest, deploymentHeader) && strings.HasPrefix(r.Binding, deploymentHeader)
 }
@@ -171,7 +172,7 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if inputs != history.Active.Inputs || target.Domain != history.Active.Domain || target.Project != history.Active.Project {
+	if inputs != history.Active.Inputs || target.Domain != history.Active.Domain || target.Ingress != history.Active.Ingress || target.Project != history.Active.Project {
 		return errors.New("deployment inputs changed since the last successful deployment")
 	}
 	executable, err := os.Executable()

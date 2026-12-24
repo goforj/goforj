@@ -30,12 +30,14 @@ import (
 
 // DeployRenderCmd packages Linux binaries for a standalone Compose directory.
 type DeployRenderCmd struct {
-	Arch string
+	Arch    string
+	Ingress string
 }
 
 // Define exposes cross-compilation without needing a running Docker daemon.
 func (c *DeployRenderCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:render").Summary("Build a portable production Compose directory")
+	cmd.Flag(&c.Ingress).Default("loopback").In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
 	cmd.Flag(&c.Arch).Default(runtime.GOARCH).In("amd64", "arm64").Help("Target Linux architecture")
 }
 
@@ -46,7 +48,7 @@ func (c *DeployRenderCmd) Run(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	_, err = renderDeployment(ctx, c.Arch, "")
+	_, err = renderDeployment(ctx, c.Arch, "", c.Ingress)
 	return err
 }
 
@@ -54,6 +56,7 @@ func (c *DeployRenderCmd) Run(ctx context.Context) error {
 type DeployCmd struct {
 	Host              string
 	Revision          string
+	Ingress           string
 	Domain            string
 	Verbose           bool
 	JSON              bool
@@ -66,6 +69,7 @@ func (c *DeployCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy").Summary("Build and start the production Compose stack")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port] (defaults to saved host or active Docker context)")
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
+	cmd.Flag(&c.Ingress).In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
 	cmd.Flag(&c.Domain).Help("Serve the default HTTP App through shared HTTPS on ports 80 and 443")
 	cmd.Flag(&c.Provision).Help("Install Docker if needed on a fresh, explicitly selected SSH host")
 	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant the SSH login root-equivalent Docker group access")
@@ -87,8 +91,14 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if c.Ingress == "" {
+		c.Ingress = target.Ingress
+	}
 	if c.Domain == "" {
 		c.Domain = target.Domain
+	}
+	if c.Ingress == "external" && c.Domain != "" {
+		return errors.New("--ingress external cannot be combined with a managed domain")
 	}
 	c.Domain, err = deploymentDomain(c.Domain)
 	if err != nil {
@@ -141,7 +151,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	default:
 		return fmt.Errorf("unsupported Docker architecture %q", strings.TrimSpace(string(raw)))
 	}
-	stack, err := renderDeployment(ctx, arch, c.Domain)
+	stack, err := renderDeployment(ctx, arch, c.Domain, c.Ingress)
 	if err != nil {
 		return err
 	}
@@ -186,6 +196,12 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	var forwards []string
 	for _, name := range stack.HTTPApps {
 		service := stack.Apps[name]["service"]
+		if stack.Ingress == "external" {
+			if !c.JSON {
+				console.Infof("%s · internal HTTP port %s", name, report.Apps[name].InternalPort)
+			}
+			continue
+		}
 		port := stack.Services[service]["environment"].(map[string]string)["API_HTTP_PORT"]
 		address := exec.CommandContext(ctx, "docker", append(dockerArgs, "compose", "port", service, port)...)
 		address.Dir = deploymentDir
@@ -205,7 +221,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	}
 	for _, name := range release.Apps {
 		app := report.Apps[name]
-		if app.Address == "" {
+		if app.Address == "" && app.InternalPort == "" {
 			console.Infof("%s · %s", name, strings.Join(app.Roles, ", "))
 		}
 	}
@@ -282,8 +298,9 @@ type deploymentReport struct {
 }
 
 type deploymentAppReport struct {
-	Roles   []string `json:"roles"`
-	Address string   `json:"address,omitempty"`
+	InternalPort string   `json:"internal_port,omitempty"`
+	Roles        []string `json:"roles"`
+	Address      string   `json:"address,omitempty"`
 }
 
 const deploymentDir = "deploy/production"
@@ -304,6 +321,7 @@ func lockDeployment() (func(), error) {
 }
 
 type deploymentTarget struct {
+	Ingress string
 	Project string
 	Host    string
 	Domain  string
@@ -329,7 +347,7 @@ func deploymentDestination() (deploymentTarget, error) {
 }
 
 // renderDeployment keeps development credentials outside all image build contexts.
-func renderDeployment(ctx context.Context, arch, domain string) (*deploymentStack, error) {
+func renderDeployment(ctx context.Context, arch, domain, ingress string) (*deploymentStack, error) {
 	cfg, err := project.LoadProjectConfig()
 	if err != nil {
 		return nil, err
@@ -385,6 +403,7 @@ func renderDeployment(ctx context.Context, arch, domain string) (*deploymentStac
 	if err := stack.route(domain); err != nil {
 		return nil, err
 	}
+	stack.configureIngress(ingress)
 	if err := stack.publish(dir); err != nil {
 		return nil, err
 	}
@@ -450,6 +469,7 @@ ENTRYPOINT ["/app"]
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
+	Ingress     string                         `yaml:"-"`
 	Roles       map[string]deploymentAppReport `yaml:"-"`
 	Domain      string                         `yaml:"-"`
 	Networks    map[string]any                 `yaml:"networks,omitempty"`
@@ -525,6 +545,22 @@ func (s *deploymentStack) addApp(app ProjectDescribeApp, c project.Components, i
 	s.Apps[app.Name] = map[string]string{"service": service, "binary": "/app"}
 }
 
+// configureIngress preserves the same services, volumes and environment for any external proxy.
+func (s *deploymentStack) configureIngress(ingress string) {
+	s.Ingress = ingress
+	if ingress != "external" {
+		return
+	}
+	for _, name := range s.HTTPApps {
+		service := s.Services[name]
+		delete(service, "ports")
+		app := s.Roles[name]
+		app.InternalPort = service["environment"].(map[string]string)["API_HTTP_PORT"]
+		s.Roles[name] = app
+		service["expose"] = []string{app.InternalPort}
+	}
+}
+
 // publish creates private keys once and leaves operator-owned overrides intact.
 func (s deploymentStack) publish(dir string) error {
 	files := []string{"compose.yaml"}
@@ -577,7 +613,7 @@ func (s deploymentStack) bindSource(host string) error {
 	if _, err := os.Stat(deploymentDir + "/compose.override.yaml"); err == nil {
 		files = append(files, deploymentDir+"/compose.override.yaml")
 	}
-	data, err := yaml.Marshal(map[string]any{"project": s.Name, "files": files, "host": host, "domain": s.Domain, "apps": s.Apps, "env_file": deploymentDir + "/.env"})
+	data, err := yaml.Marshal(map[string]any{"project": s.Name, "files": files, "host": host, "domain": s.Domain, "ingress": s.Ingress, "apps": s.Apps, "env_file": deploymentDir + "/.env"})
 	if err != nil {
 		return err
 	}
