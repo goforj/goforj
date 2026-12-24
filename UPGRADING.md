@@ -33,6 +33,18 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## v0.61.0
+
+### Check ORM field storage before adopting it
+
+New database Projects use GoForj ORM v0.7.0. The framework's model maker runs ormgen v0.5.0. Existing models can keep their bindings and stored data.
+
+Install the CLI with `go install goforj.dev/forj@v0.61.0` and check `forj --version`. The App compiles its model maker from the Project's framework dependency. Updating the CLI or refreshing Atlas alone does not change that dependency.
+
+To use `Fields`, run `go list -m goforj.dev goforj.dev/orm` from the Project root. If the framework is older than v0.61.0, run `go get goforj.dev@v0.61.0`. If the ORM is older than v0.7.0, run `go get goforj.dev/orm@v0.7.0`. Run `forj atlas:update` to refresh the guidance.
+
+Review [field storage](https://github.com/goforj/orm/blob/v0.7.0/README.md#compress-and-encrypt-fields) before converting existing hooks. The maker still generates hooks for `--encrypt` and `--compress`. Do not apply the same transform twice. Verify compatibility with existing rows and defaults before deploying a new encoding. Regenerate each affected model package with `forj make:model` and test full saves and typed patches.
+
 ## v0.60.0
 
 ### Refresh migration output

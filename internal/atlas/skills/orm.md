@@ -26,6 +26,25 @@ func (q PostQuery) Titled(title string) PostQuery {
 
 With GoForj ORM v0.4.1 or later, if only `*Code` implements both `sql.Scanner` and `driver.Valuer`, pass decoded keys to filters and `orm.Constraint.Value`. For example, if `Value` adds the prefix `stored-`, use `Code("a")` to match `stored-a`. In `Where` or a policy constraint, pass the plain string `"stored-a"` if you already encoded it. The ORM encodes `Code("stored-a")` as `"stored-stored-a"`, which can match a different row.
 
+## Store a field as JSON, compressed data, or ciphertext
+
+Check `go list -m goforj.dev goforj.dev/orm` in the Project. Native field storage needs ORM v0.7.0 or later and a framework maker that runs ormgen v0.5.0 or later. Refreshing Atlas alone does not update either dependency.
+
+For a `labels` column stored as JSON or text, use `Labels []string` on `Post`. Add `import "goforj.dev/orm"` and declare the rule in `internal/blog/post.go` outside the generated markers.
+
+```go
+// Fields stores labels as one JSON array.
+func (p Post) Fields(f orm.Fields) {
+    f.Field(p.Labels).JSON()
+}
+```
+
+Run `forj make:model posts --package blog --diff`, review the changes, then rerun without `--diff`. Commit the model and `queries_gen.go` together. Test a typed update and read the stored value independently. A nil slice writes SQL NULL. An empty string slice writes `[]`.
+
+For another format, use `.Codec(codec)` instead of `.JSON()`. The stock database resource supplies no compression or encryption providers. Pass application-owned, concurrency-safe providers declared at package scope, for example `f.Field(p.Body).Compress(compressor).Encrypt(cipher)` for a string or byte slice. Writes serialize first, then compress and encrypt. Reads reverse those steps. Use a binary column for bytes or variable-length text for base64. Keep fields used in keys, filters, and ordering separate.
+
+Typed patches apply field rules but skip record hooks. Use full-record saves for rules that depend on another field. The maker flags `--encrypt` and `--compress` create hooks on new models. Never apply both a hook and a field rule to the same value. Before changing an existing format, verify old rows, defaults, NULLs, and empty values. Plan a data migration if the formats differ.
+
 ## Declare relationships without foreign keys
 
 The maker infers supported relationships from database foreign keys within the model package. A field named `DepartmentID` alone does not declare a relationship. When the schema omits constraints, declare the links in Go. This does not enforce referential integrity in the database.

@@ -333,7 +333,7 @@ func TestIsDownloadedFramework(t *testing.T) {
 // TestDatabaseRendersPinORM prevents tidy from searching the parent framework for a nested module.
 func TestDatabaseRendersPinORM(t *testing.T) {
 	for _, components := range []project.Components{{DatabaseSQLite: true}, {DatabaseMySQL: true}, {DatabasePostgres: true}, {DemoApp: true}} {
-		if !slices.Contains(SyncCoreLibraries(components), "goforj.dev/orm@v0.6.0") {
+		if !slices.Contains(SyncCoreLibraries(components), "goforj.dev/orm@v0.7.0") {
 			t.Errorf("missing native ORM requirement before tidy for %+v", components)
 		}
 	}

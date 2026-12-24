@@ -920,7 +920,7 @@ func assertScaffoldIsolation(t *testing.T, cliPath, appPath string) {
 }
 
 // seedSQLiteMakeModelTable creates a small schema that exercises make:model bindings.
-func seedSQLiteMakeModelTable(t *testing.T, dbPath string) {
+func seedSQLiteMakeModelTable(t *testing.T, dbPath string) *sql.DB {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
 		t.Fatalf("prepare sqlite dir: %v", err)
@@ -941,6 +941,7 @@ func seedSQLiteMakeModelTable(t *testing.T, dbPath string) {
 	if _, err := db.Exec("CREATE TABLE receipts (code TEXT NOT NULL PRIMARY KEY)"); err != nil {
 		t.Fatalf("create receipts table: %v", err)
 	}
+	return db
 }
 
 // assertGlob verifies generators created at least one timestamped file for the requested pattern.
