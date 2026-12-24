@@ -129,3 +129,15 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 		t.Fatal("missing Docker fell back to local command")
 	}
 }
+
+// TestProvisionRunsOutsideDeployment ensures host setup works before an App is deployed.
+func TestProvisionRunsOutsideDeployment(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, err := deploymentCommand([]string{"host:provision", "box", "--dry-run"})
+	if err != nil || cmd != nil {
+		t.Fatalf("host setup delegated to deployment: %v, %v", cmd, err)
+	}
+}

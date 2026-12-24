@@ -2,6 +2,24 @@
 
 Use the same App commands against a Linux container from your workstation or the Docker host. This prototype requires Docker with the Compose plugin and an existing Compose definition for the App. The development catalog alone supplies infrastructure services.
 
+## Prepare a fresh host
+
+For a new Debian 13 or Ubuntu 24.04 host on amd64 or arm64, first verify that you can connect through SSH with a trusted host key and noninteractive authentication. The client needs OpenSSH. The installation scripts ship in the `forj` binary.
+
+```sh
+forj host:provision deploy@shop.example.com --dry-run
+```
+
+The check reports the distribution, architecture and proposed installation on a fresh host. If the login can already use Docker and Compose, the command reports that the host is ready. If it detects existing runtime files, missing Compose or an inaccessible daemon, resolve that installation separately.
+
+For a dedicated deployment account with passwordless sudo, the following command installs Docker Engine, Buildx and Compose through the distribution's apt repositories. It enables Docker at boot and adds the SSH account to the Docker group. Membership gives the account root-equivalent access.
+
+```sh
+forj host:provision deploy@shop.example.com --grant-docker-access
+```
+
+For a root SSH login, use `forj host:provision root@shop.example.com`. Append a port to the destination for a nonstandard listener, for example `deploy@shop.example.com:2222`. GoForj verifies access in a fresh SSH session. Expect `Docker and Compose are ready`. Provisioning runs independently of the deployment binding.
+
 ## Select a deployment
 
 Create `deploy/production.yml` in the directory where you run `forj`. Give each deployment on the daemon a unique Compose project name. Paths in this file start at the working directory.

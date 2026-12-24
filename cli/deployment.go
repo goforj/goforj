@@ -9,9 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"goforj.dev/internal/provision"
 	"goforj.dev/project"
 	"golang.org/x/term"
 	"gopkg.in/yaml.v3"
@@ -32,7 +32,11 @@ type composeDeployment struct {
 
 // deploymentCommand resolves explicit environments before any source or dotenv discovery.
 func deploymentCommand(args []string) (*exec.Cmd, error) {
-	if len(args) == 0 || args[0] == "__complete" || args[0] == "completion" || args[0] == "--version" {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	switch args[0] {
+	case "__complete", "completion", "--version", "host:provision":
 		return nil, nil
 	}
 	path := "forj.deploy.yml"
@@ -92,15 +96,15 @@ func (d composeDeployment) docker(args ...string) *exec.Cmd {
 	return cmd
 }
 
-var deploymentHost = regexp.MustCompile(`^([a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]*(:[0-9]+)?$`)
-
 // command separates stack operations from application arguments before selecting a replica.
 func (d composeDeployment) command(args []string) (*exec.Cmd, error) {
 	if !project.IsSafeAppName(d.Project) || len(d.Files) == 0 || len(d.Apps) == 0 {
 		return nil, errors.New("deployment requires a lowercase project name, files and apps")
 	}
-	if d.Host != "" && !deploymentHost.MatchString(d.Host) {
-		return nil, errors.New("expected an SSH host in [user@]host[:port] form")
+	if d.Host != "" {
+		if _, err := provision.SSHArgs(d.Host); err != nil {
+			return nil, err
+		}
 	}
 	for name, app := range d.Apps {
 		if !project.IsSafeAppName(name) || app.Service == "" || strings.HasPrefix(app.Service, "-") || !strings.HasPrefix(app.Binary, "/") {
