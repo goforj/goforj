@@ -116,3 +116,140 @@ caddy() { test "$REJECT" != "true"; }
 	}
 	check()
 }
+
+// TestProxySelection covers fresh hosts, existing managed proxies and ambiguous ownership.
+func TestProxySelection(t *testing.T) {
+	for _, tc := range []struct{ raw, expected string }{
+		{"", ""}, {"forj-ingress nginx-v1", proxyContainer}, {"forj-proxy v1", legacyProxyContainer},
+	} {
+		got, err := selectProxy(tc.raw)
+		if err != nil || got != tc.expected {
+			t.Fatalf("select %q: %q %v", tc.raw, got, err)
+		}
+	}
+	for _, bad := range []string{"forj-ingress", "forj-proxy nginx-v1", "forj-ingress nginx-v1\nforj-proxy v1"} {
+		if _, err := selectProxy(bad); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
+// TestIngressArchive checks that only exact release bytes reach the image loader.
+func TestIngressArchive(t *testing.T) {
+	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+	var dst strings.Builder
+	if err := verifyIngressArchive(&dst, strings.NewReader("abc"), digest); err != nil || dst.String() != "abc" {
+		t.Fatal(err)
+	}
+	if err := verifyIngressArchive(&dst, strings.NewReader("abd"), digest); err == nil {
+		t.Fatal("accepted wrong archive")
+	}
+	if err := installIngressImage(t.Context(), nil, "unknown"); err == nil {
+		t.Fatal("accepted unsupported architecture")
+	}
+}
+
+// TestUnrouteBinding preserves operator selection when withdrawing a public hostname.
+func TestUnrouteBinding(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := DeployUnrouteCmd{}
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "no managed domain") {
+		t.Fatal(err)
+	}
+	stack := newDeploymentStack("demo-production")
+	stack.Domain = "demo.example.com"
+	if err := stack.bindSource("user@host"); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "differs") {
+		t.Fatal(err)
+	}
+	if err := forgetDomain(); err != nil {
+		t.Fatal(err)
+	}
+	dest, err := deploymentDestination()
+	if err != nil || dest.Project != stack.Name || dest.Host != "user@host" || dest.Domain != "" {
+		t.Fatal(dest, err)
+	}
+}
+
+// TestUnrouteOwnership keeps the saved domain available for retry when Docker refuses a step.
+func TestUnrouteOwnership(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	const docker = `#!/bin/sh
+echo "$*" >> calls
+[ "$1" != "$FAIL" ] || exit 9
+case "$1 $2" in
+"info --format") echo "$DAEMON" ;;
+"volume create") echo "${4#*=}" > owner ;;
+"volume inspect") read -r value < owner; echo "$value" ;;
+"volume rm") /bin/rm owner ;;
+"container inspect") echo "$OWNER" ;;
+"exec forj-ingress") [ "$*" = "exec forj-ingress ingress remove --project demo-production --domain demo.example.com" ] ;;
+"inspect -f") echo "$NETWORK" ;;
+"network disconnect") [ "$*" = "network disconnect demo-production-ingress forj-ingress" ] ;;
+*) exit 10 ;;
+esac`
+	for _, tc := range []struct{ fail, daemon, owner, network, want string }{
+		{"info", "host", "nginx-v1", "", "proxy info"},
+		{"", "other", "nginx-v1", "", "daemon differs"},
+		{"", "host", "other", "", "requires a managed"},
+		{"container", "host", "", "", "requires a managed"},
+		{"exec", "host", "nginx-v1", "", "proxy exec"},
+		{"inspect", "host", "nginx-v1", "", "proxy inspect"},
+		{"network", "host", "nginx-v1", "demo-production-ingress", "proxy network"},
+		{"", "host", "nginx-v1", "other-ingress", ""},
+		{"", "host", "nginx-v1", "demo-production-ingress", ""},
+	} {
+		t.Run(tc.fail+tc.want, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("PATH", dir)
+			t.Setenv("FAIL", tc.fail)
+			t.Setenv("DAEMON", tc.daemon)
+			t.Setenv("OWNER", tc.owner)
+			t.Setenv("NETWORK", tc.network)
+			for path, data := range map[string]string{"docker": docker, ".goforj.yml": ""} {
+				if err := os.WriteFile(path, []byte(data), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, path := range []string{deploymentDir, "_data/forj"} {
+				if err := os.MkdirAll(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stack := newDeploymentStack("demo-production")
+			stack.Domain = "demo.example.com"
+			if err := stack.bindSource(""); err != nil {
+				t.Fatal(err)
+			}
+			if err := (deploymentHistory{}).record(deploymentRelease{Project: stack.Name, Domain: stack.Domain, Daemon: "host"}); err != nil {
+				t.Fatal(err)
+			}
+			err := (&DeployUnrouteCmd{}).Run(t.Context())
+			if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+			dest, err := deploymentDestination()
+			if err != nil || (dest.Domain == "") != (tc.want == "") {
+				t.Fatal(dest, err)
+			}
+			calls, err := os.ReadFile("calls")
+			if err != nil || strings.Contains(string(calls), "network disconnect") != (tc.network == "demo-production-ingress") {
+				t.Fatalf("unexpected Docker commands %s, %v", calls, err)
+			}
+			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
+				t.Fatal("lock remains")
+			}
+		})
+	}
+}

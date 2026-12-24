@@ -176,7 +176,7 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	if c.Domain != "" {
 		deploymentProgress.Actionf("Preparing shared HTTPS for %s on ports 80 and 443", c.Domain)
 	}
-	if err := stack.prepareProxy(ctx, dockerArgs); err != nil {
+	if err := stack.prepareProxy(ctx, dockerArgs, arch); err != nil {
 		return err
 	}
 	release, err := stack.release(fields[1])
@@ -481,6 +481,7 @@ ENTRYPOINT ["/app"]
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
+	legacyProxy bool
 	Migrations  []string                       `yaml:"-"`
 	Ingress     string                         `yaml:"-"`
 	Roles       map[string]deploymentAppReport `yaml:"-"`

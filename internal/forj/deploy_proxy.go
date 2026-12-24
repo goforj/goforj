@@ -8,13 +8,15 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"goforj.dev/project"
 )
 
-const proxyContainer = "forj-proxy"
+const proxyContainer = "forj-ingress"
+const legacyProxyContainer = "forj-proxy"
 const proxyOwner = "dev.goforj.proxy"
-const proxyImage = "caddy:2.11.9-alpine"
+const proxyImage = "ghcr.io/goforj/ingress:" + ingressVersion
 
 var dnsLabel = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 
@@ -63,7 +65,7 @@ func proxyDocker(ctx context.Context, dockerArgs []string, args ...string) (stri
 }
 
 // prepareProxy checks ownership before reusing host-wide resources.
-func (s deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string) error {
+func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string, arch string) error {
 	if s.Domain == "" {
 		return nil
 	}
@@ -77,28 +79,62 @@ func (s deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string) 
 	} else if owner != s.Name {
 		return fmt.Errorf("network %s belongs to another deployment", network)
 	}
-	owner, err = run("container", "inspect", "-f", `{{index .Config.Labels "dev.goforj.proxy"}}`, proxyContainer)
+	containers, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", `{{.Names}} {{.Label "dev.goforj.proxy"}}`)
 	if err != nil {
-		if _, err := run("run", "-d", "--name", proxyContainer, "--label", proxyOwner+"=v1",
-			"--restart", "unless-stopped", "-p", "80:80", "-p", "443:443", "-v", "forj-proxy-data:/data",
-			proxyImage, "sh", "-ec", proxyStart); err != nil {
-			return err
-		}
-	} else if owner != "v1" {
-		return fmt.Errorf("container %s is not a GoForj proxy", proxyContainer)
-	} else if _, err := run("start", proxyContainer); err != nil {
 		return err
 	}
-	attached, err := run("inspect", "-f", `{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}`, proxyContainer)
+	container, err := selectProxy(containers)
+	if err != nil {
+		return err
+	}
+	if container == "" {
+		container = proxyContainer
+		if err := installIngressImage(ctx, dockerArgs, arch); err != nil {
+			return err
+		}
+		if _, err := run("run", "-d", "--pull=never", "--name", container, "--label", proxyOwner+"=nginx-v1",
+			"--restart", "unless-stopped", "-p", "80:80", "-p", "443:443", "-v", "forj-ingress-data:/data", proxyImage); err != nil {
+			return err
+		}
+	} else if _, err := run("start", container); err != nil {
+		return err
+	}
+	s.legacyProxy = container == legacyProxyContainer
+	attached, err := run("inspect", "-f", `{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}`, container)
 	if err != nil {
 		return err
 	}
 	if !slices.Contains(strings.Fields(attached), network) {
-		if _, err := run("network", "connect", network, proxyContainer); err != nil {
+		if _, err := run("network", "connect", network, container); err != nil {
 			return err
 		}
 	}
+	if !s.legacyProxy {
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			if _, err := run("exec", container, "ingress", "health"); err == nil {
+				break
+			} else if ctx.Err() != nil || time.Now().After(deadline) {
+				return fmt.Errorf("ingress did not start: %w", err)
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	}
 	return s.proxyRoute(ctx, dockerArgs, "check")
+}
+
+// selectProxy preserves existing Caddy hosts and refuses to take over unowned containers.
+func selectProxy(containers string) (string, error) {
+	switch strings.TrimSpace(containers) {
+	case "":
+		return "", nil
+	case proxyContainer + " nginx-v1":
+		return proxyContainer, nil
+	case legacyProxyContainer + " v1":
+		return legacyProxyContainer, nil
+	default:
+		return "", fmt.Errorf("expected one GoForj-managed proxy, check docker ps -a for %s and %s", proxyContainer, legacyProxyContainer)
+	}
 }
 
 // proxyRoute checks ownership again under the proxy lock when publishing a healthy service.
@@ -107,15 +143,16 @@ func (s deploymentStack) proxyRoute(ctx context.Context, dockerArgs []string, ac
 		return nil
 	}
 	port := s.Services[project.DefaultAppName]["environment"].(map[string]string)["API_HTTP_PORT"]
-	_, err := proxyDocker(ctx, dockerArgs, "exec", proxyContainer, "sh", "-ec", proxyUpdate, "route", s.Name, s.Domain, port, action)
+	if !s.legacyProxy {
+		if action == "publish" {
+			action = "register"
+		}
+		_, err := proxyDocker(ctx, dockerArgs, "exec", proxyContainer, "ingress", action, "--project", s.Name, "--domain", s.Domain, "--upstream", s.Name+"-web:"+port)
+		return err
+	}
+	_, err := proxyDocker(ctx, dockerArgs, "exec", legacyProxyContainer, "sh", "-ec", proxyUpdate, "route", s.Name, s.Domain, port, action)
 	return err
 }
-
-const proxyStart = `
-mkdir -p /data/routes
-printf 'import /data/routes/*.caddy\n' >/data/Caddyfile
-exec caddy run --config /data/Caddyfile --adapter caddyfile
-`
 
 // proxyUpdate retains idle upstream connections through short bursts. The default
 // pool exhausted the available source ports under sustained single-App traffic.

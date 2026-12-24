@@ -108,3 +108,19 @@ Removed the temporary DNS record, firewall exception, port forwarding, guest, di
 ### Shared ingress at scale
 
 The [ingress comparison](compose-ingress.md) records 90 trials across 50 GoForj containers, certificate and restart checks, and Docker address pool capacity. Commit `43ecb455` raises the idle upstream pool on generated Caddy routes. Existing Projects apply it on their next managed deployment.
+
+### GoForj Ingress v0.1.0
+
+The [release workflow](https://github.com/goforj/ingress/actions/runs/51632214253) published Linux amd64 and arm64 images. Anonymous pulls from GHCR failed. The CLI downloads the [public release archive](https://github.com/goforj/ingress/releases/tag/v0.1.0) for the Docker host and verifies its pinned SHA-256 checksum before loading it. Fresh hosts use NGINX. Hosts with a managed Caddy proxy keep their existing routes and certificate store.
+
+On December 24, 2026, provisioned a fresh Debian 13 amd64 guest from macOS arm64 and deployed a Project with two Apps. Added a public route with `forj deploy --domain deploy-test.goforj.dev`. Let’s Encrypt issued a trusted certificate. HTTP redirected with 308. HTTPS returned 200 at `/-/ready` and served `Hello, World!` at `/api/v1/hello`. Only the default App joined the proxy network.
+
+A repeat deployment preserved both App containers, the proxy and the certificate. Restarting NGINX preserved the certificate serial. Running `forj deploy:unroute` removed the route and disconnected the proxy from the Project network. Private requests still succeeded. The next `forj deploy` stayed private. Removed the temporary DNS record, port forwarding, firewall rules, guest and staging directory. Verified the public listeners closed.
+
+Isolated Docker tests on amd64 and arm64 covered two domains, conflicting ownership, proxy recreation and route withdrawal. An additional arm64 test sent client-supplied forwarding headers and verified the upstream received the actual peer address, public host, HTTPS scheme and port 443. A WebSocket client completed the upgrade and received a data frame through NGINX.
+
+The private ACME authority did not issue a two-minute certificate during the test window. With a six-minute lifetime, the served expiry advanced from 17:28:13 UTC to 17:30:45 UTC without a restart or route update. The client verified HTTPS again with the lab root. Public renewal still requires a long-lived deployment.
+
+In a disposable container, hiding the NGINX PID file forced a reload failure when adding a second domain. The original route list and HTTPS response survived. Restoring the PID file and retrying brought both domains online.
+
+A separate test gave two HTTP containers the same Docker alias and removed the first after checking the replacement. One of 100 HTTPS probes failed. The final 62 requests all reached the replacement. This test exercised Docker DNS in the released proxy. The MVP does not guarantee uninterrupted backend replacement.

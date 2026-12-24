@@ -60,13 +60,22 @@ Point your domain at the Docker host and allow incoming connections on ports 80 
 forj deploy --host deploy@shop.example.com --domain shop.example.com
 ```
 
-GoForj starts a shared Caddy container named `forj-proxy` and connects it to a dedicated network for this Project's default HTTP App. Caddy stores routes and certificate data in the `forj-proxy-data` volume. It requests certificates automatically. The CLI reports when the services are ready and the route is configured. Certificate issuance can take longer. Before sending traffic to the App, verify the public endpoint from a client that uses public DNS.
+On a fresh host, the CLI downloads the [GoForj Ingress release](https://github.com/goforj/ingress/releases/tag/v0.1.0) for the host architecture, verifies the pinned SHA-256 checksum and loads it through Docker. No registry login is required. The shared `forj-ingress` container runs NGINX and connects to a dedicated network for this Project's default HTTP App. Protect the `forj-ingress-data` volume. It contains route configuration, certificate keys and ACME state.
+
+NGINX requests and renews certificates using Let's Encrypt. Register only domains you control. Registration accepts the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/). The CLI reports when the services are ready and the route is configured. Certificate issuance can take longer. Before sending traffic to the App, verify the public endpoint from a client that uses public DNS.
 
 ```sh
 curl -fsS https://shop.example.com/-/ready
 ```
 
-If the TLS handshake fails, check the domain’s DNS records and ports 80 and 443. On the Docker host, run `docker logs --tail 50 forj-proxy` to check certificate issuance and retries.
+If the TLS handshake fails, check the domain’s DNS records and ports 80 and 443. On the Docker host, run `docker logs --tail 50 forj-ingress` to check certificate issuance and retries. Inspect the routes and the certificate served by NGINX with these commands.
+
+```sh
+docker exec forj-ingress ingress list
+docker exec forj-ingress ingress status --domain shop.example.com
+```
+
+Existing GoForj Caddy containers named `forj-proxy` continue using their own routes and data. The CLI does not migrate existing certificate stores. Avoid running both managed proxies on the same host.
 
 From another Project with a different name, select the same host and a different domain.
 
@@ -76,9 +85,13 @@ forj deploy --host deploy@shop.example.com --domain billing.example.com
 
 Each checkout remembers its domain for `forj deploy`. GoForj rejects a name that another Project already uses. Additional Apps stay on their own loopback ports. Taking a stack down leaves the shared proxy and domain reservation in place. To use a proxy on the host, omit `--domain` and configure a stable loopback port in `compose.override.yaml`.
 
+### Withdraw a public route
+
+Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It checks the Docker daemon and Project ownership, removes the public route, disconnects the shared proxy from that Project's ingress network and clears the checkout's saved domain. The containers, certificate data and other Projects stay in place. Manage public DNS separately. A later `forj deploy` stays private unless you supply a domain again. Update any CI variable that passes `--domain`.
+
 ## Use an existing container proxy
 
-Run `forj deploy --ingress external` to keep HTTP ports inside the Compose network. The command reports each App's internal port and remembers the setting for subsequent deployments. Connect the proxy to the Project's network and route to the service name and internal port, for example `app:3000`. Use a unique network alias when multiple Projects share a proxy. This mode leaves the environment, volumes and health checks unchanged. It does not start Caddy. For a portable bundle, use `forj deploy:render --ingress external`.
+Run `forj deploy --ingress external` to keep HTTP ports inside the Compose network. The command reports each App's internal port and remembers the setting for subsequent deployments. Connect the proxy to the Project's network and route to the service name and internal port, for example `app:3000`. Use a unique network alias when multiple Projects share a proxy. This mode leaves the environment, volumes and health checks unchanged. It does not start a managed proxy. For a portable bundle, use `forj deploy:render --ingress external`.
 
 ## Run with Docker Compose
 
