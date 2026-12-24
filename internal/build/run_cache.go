@@ -2,6 +2,7 @@ package build
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -57,7 +58,11 @@ func (c *RunCmd) reuseExecutable(root, pkg string, prepared *preparedRunBinary, 
 			continue
 		}
 		if lease == nil {
-			return os.Rename(target, prepared.executable) == nil
+			err := os.Rename(target, prepared.executable)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "PROBE pin launch: %v\n", err)
+			}
+			return err == nil
 		}
 		// Go expects the package basename under GOBIN. Keep argv[0] consistent
 		// with a cold launch even when the App has a different name.
@@ -102,7 +107,7 @@ func pinExecutable(source, target string) bool {
 // currentTarget lets Go check the complete link action, including dependencies,
 // build flags and embedded assets. GOBIN applies only to this probe.
 func (c *RunCmd) currentTarget(root, pkg, target string) bool {
-	const format = `{{if and (eq .Name "main") (not .Stale)}}{{.Target}}{{end}}`
+	const format = `{{.Name}}|{{.Stale}}|{{.Target}}|{{.StaleReason}}`
 	cmd := exec.Command("go", "list", "-f", format, pkg)
 	cmd.Dir = root
 	cmd.Env = c.Env
@@ -111,7 +116,16 @@ func (c *RunCmd) currentTarget(root, pkg, target string) bool {
 		cmd.Env = probeEnvironment(cmd.Env, runtime.GOMAXPROCS(0))
 	}
 	output, err := cmd.Output()
-	return err == nil && strings.TrimSpace(string(output)) == target
+	fields := strings.Split(strings.TrimSpace(string(output)), "|")
+	current := err == nil && len(fields) >= 3 && fields[0] == "main" && fields[1] == "false" && fields[2] == target
+	if !current {
+		var detail []byte
+		if exit, ok := err.(*exec.ExitError); ok {
+			detail = exit.Stderr
+		}
+		fmt.Fprintf(os.Stderr, "PROBE currentTarget target=%q output=%q err=%v stderr=%q\n", target, output, err, detail)
+	}
+	return current
 }
 
 // probeEnvironment limits package loading contention on Apple Silicon.
@@ -138,7 +152,9 @@ func cacheRunBinary(source, cache string) {
 		final:   cache,
 	}
 	defer plan.cleanup()
-	_ = publishBuiltBinary(&plan)
+	if err := publishBuiltBinary(&plan); err != nil {
+		fmt.Fprintf(os.Stderr, "PROBE publish cache=%q err=%v\n", cache, err)
+	}
 }
 
 // cachedLaunch verifies the exact executable under the same lease used for startup.
