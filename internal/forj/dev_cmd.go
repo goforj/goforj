@@ -25,6 +25,7 @@ import (
 	"goforj.dev/console"
 	envx "goforj.dev/env/v3"
 	"goforj.dev/internal/build"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/internal/launcher"
 	"goforj.dev/internal/projectlayout"
@@ -782,11 +783,11 @@ func (b *devTaskOutputBlock) finish(success bool, elapsed time.Duration) (bool, 
 	if !success {
 		status = "Failed"
 	}
-	footerContent := joinDevLifecycleFields(status, formatDevElapsed(elapsed))
+	footerContent := joinDevLifecycleFields(status, clioutput.Elapsed(elapsed))
 	if success {
-		footerContent = console.SuccessMark() + " " + joinDevLifecycleFields(status, formatDevElapsed(elapsed))
+		footerContent = console.SuccessMark() + " " + joinDevLifecycleFields(status, clioutput.Elapsed(elapsed))
 		if phaseOutput {
-			footerContent = formatDevSuccessLine(status, formatDevElapsed(elapsed))
+			footerContent = formatDevSuccessLine(status, clioutput.Elapsed(elapsed))
 		}
 	}
 	footer := devTaskOutputBoundary("┗") + " " + footerContent + "\n"
@@ -1018,7 +1019,7 @@ func runDevAppSetupWithResult(preparation *devDatabasePreparation, outWriter io.
 	result.MigrateElapsed = time.Since(start)
 	if phaseOutput {
 		if total, ok := devMigrationTotal(res.Stdout); ok {
-			fields := []string{strconv.Itoa(total), formatDevElapsed(result.MigrateElapsed)}
+			fields := []string{strconv.Itoa(total), clioutput.Elapsed(result.MigrateElapsed)}
 			writeDevSuccessLine(outWriter, "Migrations", fields...)
 		} else if strings.TrimSpace(res.Stdout) != "" {
 			_, _ = io.WriteString(outWriter, res.Stdout)
@@ -1027,7 +1028,7 @@ func runDevAppSetupWithResult(preparation *devDatabasePreparation, outWriter io.
 			_, _ = io.WriteString(errWriter, res.Stderr)
 		}
 	} else {
-		writeDevTimingLine(outWriter, "Auto-migrate · "+formatDevElapsed(result.MigrateElapsed))
+		writeDevTimingLine(outWriter, "Auto-migrate · "+clioutput.Elapsed(result.MigrateElapsed))
 	}
 	return result, nil
 }
@@ -2051,7 +2052,7 @@ func runDevInitialSPABuilds(config *project.Config, outWriter, errWriter io.Writ
 		built = true
 	}
 	if built && compactLifecycle {
-		writeDevSuccessLine(outWriter, "SPA", formatDevElapsed(time.Since(startedAt)))
+		writeDevSuccessLine(outWriter, "SPA", clioutput.Elapsed(time.Since(startedAt)))
 	}
 	return built, nil
 }
@@ -2099,7 +2100,7 @@ func runDevBuildJobs(config *project.Config, outWriter io.Writer, errWriter io.W
 			return fmt.Errorf("%s: %w", failurePrefix, err)
 		}
 		if reportSuccess {
-			writeDevSuccessLine(outWriter, "Build", formatDevElapsed(time.Since(start)))
+			writeDevSuccessLine(outWriter, "Build", clioutput.Elapsed(time.Since(start)))
 		}
 		return nil
 	}
@@ -2136,7 +2137,7 @@ func runDevBuildJobs(config *project.Config, outWriter io.Writer, errWriter io.W
 		return fmt.Errorf("%s: %s", failurePrefix, strings.Join(failures, "; "))
 	}
 	if reportSuccess {
-		writeDevSuccessLine(outWriter, "Build", formatDevElapsed(time.Since(start)))
+		writeDevSuccessLine(outWriter, "Build", clioutput.Elapsed(time.Since(start)))
 	}
 	return nil
 }
@@ -2494,14 +2495,6 @@ func writeDevTimingLine(out io.Writer, message string) {
 	_, _ = io.WriteString(out, line+"\n")
 }
 
-// formatDevElapsed keeps the format dev elapsed representation consistent.
-func formatDevElapsed(elapsed time.Duration) string {
-	if elapsed < time.Second {
-		return elapsed.Round(time.Millisecond).String()
-	}
-	return elapsed.Round(100 * time.Millisecond).String()
-}
-
 // writeDevAppBuildLine makes convention-expanded apps visible without adding a large startup block.
 func writeDevAppBuildLine(out io.Writer, apps []project.App) {
 	names := devAppBuildNames(apps)
@@ -2548,16 +2541,16 @@ func buildDevReadySummaryLines(config *project.Config, env map[string]string) []
 		return nil
 	}
 
-	lines := []string{
-		fmt.Sprintf("%s %s", console.SuccessMark(), console.Colorize(console.ColorBoldWhite, "Dev ready")),
-	}
+	c := console.Default()
+	lines := []string{c.SuccessMark() + " " + c.Colorize(console.ColorBoldWhite, "Dev ready")}
+	arrow := c.Colorize(console.ColorBoldGreen, "→")
 	for _, tool := range tools {
-		line := fmt.Sprintf("  %s %s", console.Colorize(console.ColorBoldGreen, "→"), console.Colorize(console.ColorBoldWhite, tool.Label))
+		label := clioutput.Inset + arrow + " " + c.Colorize(console.ColorBoldWhite, tool.Label)
 		if tool.Detail != "" {
-			line += " " + console.Colorize(console.ColorGray, tool.Detail)
+			label += " " + c.Colorize(console.ColorGray, tool.Detail)
 		}
-		line += ": " + console.Colorize(console.ColorBoldWhite, tool.URL)
-		lines = append(lines, line)
+		url := c.Colorize(console.ColorBoldWhite, tool.URL)
+		lines = append(lines, clioutput.Pair(c, label, ": ", url, 0))
 	}
 	return lines
 }

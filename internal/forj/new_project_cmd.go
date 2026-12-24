@@ -2737,12 +2737,7 @@ func (c *NewProjectCmd) createProject(m model) error {
 	if err := loader.Start(); err != nil {
 		return err
 	}
-	i.progress = loader.Update
-	err = func() error {
-		defer loader.Stop()
-		return c.renderer.Render(i)
-	}()
-	if err != nil {
+	if err := c.renderer.renderWithLoader(i, loader); err != nil {
 		return fmt.Errorf("create project in %s: %w", targetPath, err)
 	}
 	if c.Verbose || c.renderer.renderTimingEnabled() {

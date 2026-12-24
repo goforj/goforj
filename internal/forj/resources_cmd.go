@@ -119,19 +119,28 @@ func printInventory(out io.Writer, app string, items []inventoryItem, detail, ch
 	if detail {
 		item := items[0]
 		title := str.Of(string(item.Kind)).Pascal().String() + " · " + item.Name + " · " + app
-		_, err := fmt.Fprintln(out, console.RenderSection(title)+"\n\n"+inventoryDetails(item))
+		_, err := fmt.Fprintln(out, inventoryHeading(title)+"\n\n"+inventoryDetails(item))
 		return err
 	}
 	label := "resources"
 	if len(items) == 1 {
 		label = "resource"
 	}
-	title := console.RenderSection(fmt.Sprintf("%s · %d %s", app, len(items), label))
+	title := inventoryHeading(fmt.Sprintf("%s · %d %s", app, len(items), label))
 	if len(items) > 0 {
 		title += "\n\n" + inventoryTable(items, check)
 	}
 	_, err := fmt.Fprintln(out, title)
 	return err
+}
+
+// inventoryHeading keeps the App and resource name visible even in a narrow pane.
+func inventoryHeading(title string) string {
+	c := console.Default()
+	if console.VisibleWidth(title)+2 <= c.Width() {
+		return c.RenderSection(title)
+	}
+	return c.Wrap(c.RenderSection("")+" "+c.Style(title, console.ColorBoldWhite), c.Width())
 }
 
 // inventoryDetails keeps long configuration keys and driver lists aligned when they wrap.

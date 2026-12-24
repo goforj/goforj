@@ -96,7 +96,10 @@ func (c *MigrationCmd) Run() error {
 	if err != nil {
 		return err
 	}
-	console.Successf("generated %s", openPath)
+	printMakerResult("Created", "Migration "+snake,
+		makerDetail("File", openPath),
+		makerDetail("Connection", connName),
+	)
 
 	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          openPath,

@@ -93,3 +93,26 @@ func ProvideRoutes(hello *hello.Controller) DeclaredRoutes {
 		})
 	}
 }
+
+// TestMakerDetailsKeepsPathsCopyable protects the file path from hard line breaks.
+func TestMakerDetailsKeepsPathsCopyable(t *testing.T) {
+	t.Parallel()
+	c := console.New(console.Config{Width: 30, Color: console.ColorNever})
+	path := "migrations/app/default/2026_01_01_000000_create_widgets.go"
+	rows := []console.KeyValue{makerDetail("File", path), makerDetail("Connection", "default")}
+	control := makerDetail("File", path+"\r")
+	for _, tc := range []struct {
+		rows []console.KeyValue
+		want string
+	}{
+		{nil, ""},
+		{[]console.KeyValue{control}, c.RenderKeyValues(control)},
+		{rows[:1], "  File\n    " + path},
+		{rows, "  File\n    " + path + "\n  Connection  default"},
+		{rows[1:], "  Connection  default"},
+	} {
+		if got := makerDetails(c, tc.rows); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"goforj.dev/command"
+	"goforj.dev/console"
 	"goforj.dev/internal/logger"
 )
 
@@ -111,9 +112,24 @@ func (c *RenderCmd) Run() error {
 		}
 	}
 
-	err = c.renderer.Render(i)
-	if err != nil {
+	if !console.IsInteractive() || runningInsideDevCommand() {
+		return c.renderer.Render(i)
+	}
+	loader := console.NewLoader("Rendering project files")
+	if err := loader.Start(); err != nil {
+		// Another display already owns the line. Rendering can still proceed.
+		return c.renderer.Render(i)
+	}
+	if err := c.renderer.renderWithLoader(i, loader); err != nil {
 		return err
 	}
+	c.renderer.printOverallSummary(i.verbose)
 	return nil
+}
+
+// renderWithLoader releases the active line before the caller prints results or diagnostics.
+func (p *ProjectRenderer) renderWithLoader(input ComponentRenderInput, loader *console.Loader) error {
+	defer loader.Stop()
+	input.progress = loader.Update
+	return p.Render(input)
 }

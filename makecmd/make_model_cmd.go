@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 
 	"goforj.dev/command"
-	"goforj.dev/console"
 	"goforj.dev/makecmd/internal/maker"
 	"goforj.dev/str/v3"
 )
@@ -79,11 +78,14 @@ func (c *ModelCmd) Run() error {
 	if err := plan.apply(); err != nil {
 		return err
 	}
+	action := "Created"
 	if updated {
-		console.Successf("updated model %s", filename)
-	} else {
-		console.Successf("generated model %s", filename)
+		action = "Updated"
 	}
+	printMakerResult(action, "Model "+c.modelName(),
+		makerDetail("File", filename),
+		makerDetail("Table", c.Table),
+	)
 	return maker.MaybeOpenGeneratedFile(maker.GeneratedFileOpenOptions{
 		Path:          filename,
 		Line:          1,
