@@ -1053,6 +1053,19 @@ func TestAddMailWorkflowVerifierCalibration(t *testing.T) {
 	})
 }
 
+// TestArticleAuthorizationVerifierCalibration proves that the same account cannot edit drafts across workspaces.
+func TestArticleAuthorizationVerifierCalibration(t *testing.T) {
+	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
+		evaluation:  "authorize-article-edits",
+		scenario:    "article-authorization",
+		path:        "internal/articles/edit_policy.go",
+		old:         "draft.Workspace != actor.Workspace || draft.Owner != actor.Account",
+		mutant:      "draft.Owner != actor.Account",
+		wantFailed:  "article-authorization-behavior",
+		wantCompile: true,
+	})
+}
+
 // TestProtectRouteWithAuthVerifierCalibration proves invoices cannot be detached from the generated auth route group.
 func TestProtectRouteWithAuthVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
