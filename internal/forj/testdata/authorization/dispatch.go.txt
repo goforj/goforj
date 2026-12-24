@@ -1,0 +1,93 @@
+package reports
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"net/http"
+	"strconv"
+
+	"example.com/dispatch/internal/resources/database"
+	"example.com/dispatch/internal/resources/queues"
+	"github.com/goforj/auth/authapp"
+	"github.com/goforj/authz"
+	"github.com/goforj/authz/rbac"
+	"goforj.dev/queue"
+	"goforj.dev/web"
+)
+
+// Request carries identity across processes. A grant at submission time expires with the request.
+type Request struct {
+	Ticket  string
+	Subject string
+}
+
+var publish = queue.Define[Request]("reports.publish")
+
+// Controller submits reports after the route checks report:publish.
+type Controller struct {
+	queues *queues.Manager
+}
+
+// NewController uses the App's configured queue.
+func NewController(queues *queues.Manager) *Controller {
+	return &Controller{queues: queues}
+}
+
+// Routes exposes the report submission endpoint.
+func (c *Controller) Routes() []web.Route {
+	return []web.Route{web.NewRoute(http.MethodPost, "/reports", c.Submit)}
+}
+
+// Submit takes the subject from the verified session.
+func (c *Controller) Submit(r web.Context) error {
+	user := authapp.CurrentUser(r)
+	if user == nil {
+		return r.Text(http.StatusUnauthorized, "Sign in required")
+	}
+	request := Request{Ticket: rand.Text(), Subject: strconv.FormatInt(user.ID, 10)}
+	if err := publish.Sender(c.queues)(r.Context(), request); err != nil {
+		return err
+	}
+	return r.JSON(http.StatusAccepted, map[string]string{"ticket": request.Ticket})
+}
+
+// Register checks current grants in the worker and records a terminal decision for each ticket.
+func Register(queues *queues.Manager, roles *rbac.Store, db *database.Connections) {
+	publish.Register(queues, func(ctx context.Context, request Request) error {
+		member, err := roles.Lookup(ctx, "app", request.Subject)
+		if err != nil {
+			return err
+		}
+		decision := "published"
+		if err := member.Grants.Require("report:publish"); err != nil {
+			if !errors.Is(err, authz.ErrDenied) {
+				return err
+			}
+			decision = "denied"
+		}
+		pool, _, err := db.DefaultSQL()
+		if err != nil {
+			return err
+		}
+		tx, err := pool.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+		result, err := tx.ExecContext(ctx, "INSERT INTO dispatch_audit (ticket, subject, revision, decision) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING", request.Ticket, request.Subject, member.Revision, decision)
+		if err != nil {
+			return err
+		}
+		inserted, err := result.RowsAffected()
+		if err != nil || inserted == 0 {
+			return err
+		}
+		if decision == "published" {
+			if _, err := tx.ExecContext(ctx, "INSERT INTO published_reports (ticket, subject) VALUES ($1, $2)", request.Ticket, request.Subject); err != nil {
+				return err
+			}
+		}
+		return tx.Commit()
+	})
+}

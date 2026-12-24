@@ -9,11 +9,17 @@ Framework source at `894f8d097` selects `authz v0.3.0` and `rbac/ormrbac v0.1.0`
 | Area | Verified behavior | Remaining evidence |
 | --- | --- | --- |
 | Standalone | Authz and its standalone examples passed race tests on Go 1.24.13. An external quick start ran against v0.3.0 with the workspace disabled and no replacements. The root module has no dependencies. | Repeat fuzz and API review on the final change. |
-| Source and data compatibility | v0.1.0 and v0.2.0 contain the published `authzadmin` package. v0.3.0 removes that package. Existing consumers must change imports when upgrading. SQL and ORM share the seven `authz_` tables, prefix support, and revision history. The administration suite tests old-schema upgrades and cross-adapter reads. | Published source compatibility remains open. The current package layout follows the decision to remove the old import. Keep data compatibility separate from a decision about restoring that import. |
-| ORM and account provisioning | The Go 1.27 adapter uses native ORM records and transactions. The generated [enrollment test](../../internal/forj/testdata/authorization/portal_test.go.txt) checks one outer transaction for the account and its assignment, including rollback and an independent worker read. The [driver test](../../internal/forj/testdata/authorization/provisioning_driver_test.go.txt) also checks the database audit count and a separate process revoking the grant on PostgreSQL and MySQL. | Rerun on the final Auth pins and verify a generated HTTP server with a separate worker against the same database. |
-| Framework | The generated tests exercise sign-in, route classification, a role editor, conditional edits, commands, schedules, queued revocation, and provider changes made by a separate role-store instance. The [ownership scenario](../../internal/scenarios/specs/article-authorization.yaml) requires no role tables. A second generated app exercises its own session lookup, membership scope, stored notes, and app audit records from real HTTP routes. The App preserved its files across two renders. The [collection tests](../../internal/forj/testdata/authorization/custom_test.go.txt) check filtering before pagination, search, counts, CSV exports, audit visibility, and atomic bulk edits. The largest MySQL and PostgreSQL [render cases](../../internal/rendercheck/matrix.go) include both authorization components and passed the build and test checks. A Project generated with the v0.57.0 CLI kept its public route and user test after rerendering and selecting the published v0.59.0 module. It gained no authorization dependencies or schema. | Verify a distributed generated deployment with HTTP traffic and a separate worker. |
-| Distributed scale | The PostgreSQL workload below passed with up to a million stored users. Separate integration tests cover two processes, delayed fills, restart, revocation, and Redis recovery. The default [App provider](../../templates/app/rbac.go.tmpl) resolves memberships per user and checks the primary revision. Full-scope loading and startup loading remain explicit choices. | Compare all modes under the same application workload and profile the checked many-tenant path. Recheck distributed behavior in the final generated deployment. |
+| Source and data compatibility | v0.1.0 and v0.2.0 contain the published `authzadmin` package. v0.3.0 removes that package. Existing consumers must change imports when upgrading. SQL and ORM share the seven `authz_` tables, prefix support, and revision history. The administration suite tests old-schema upgrades and cross-adapter reads. | The isolated authz branch `test/authorization-published-source` at `cd2cb0e` restores the import. The framework still uses published v0.3.0. Resolve the package decision before changing pins. |
+| ORM and account provisioning | The Go 1.27 adapter uses native ORM records and transactions. The generated [enrollment test](../../internal/forj/testdata/authorization/portal_test.go.txt) checks one outer transaction for the account and its assignment, including rollback and an independent worker read. The [driver test](../../internal/forj/testdata/authorization/provisioning_driver_test.go.txt) also checks the database audit count and a separate process revoking the grant on PostgreSQL and MySQL. | Rerun on the final Auth pins. |
+| Framework | The generated tests exercise sign-in, route classification, a role editor, conditional edits, commands, schedules, queued revocation, and provider changes made by a separate role-store instance. The [ownership scenario](../../internal/scenarios/specs/article-authorization.yaml) requires no role tables. A second generated app exercises its own session lookup, membership scope, stored notes, and app audit records from real HTTP routes. The App preserved its files across two renders. The [collection tests](../../internal/forj/testdata/authorization/custom_test.go.txt) check filtering before pagination, search, counts, CSV exports, audit visibility, and atomic bulk edits. The largest MySQL and PostgreSQL [render cases](../../internal/rendercheck/matrix.go) include both authorization components and passed the build and test checks. A Project generated with the v0.57.0 CLI kept its public route and user test after rerendering and selecting the published v0.59.0 module. It gained no authorization dependencies or schema. | Repeat the distributed check on the final framework pins. |
+| Distributed scale | The PostgreSQL workload below passed with up to a million stored users. Separate integration tests cover two processes, delayed fills, restart, revocation, and Redis recovery. The default [App provider](../../templates/app/rbac.go.tmpl) resolves memberships per user and checks the primary revision. Full-scope loading and startup loading remain explicit choices. | Compare all modes under the same application workload. Recheck distributed behavior on the final pins. |
 | Release readiness | The compatibility change and published pins have upgrade notes. The current evidence includes local tests, a no-replacement consumer, executable generated fixtures, and the Atlas workflow documentation check. Atlas guidance covers scoped collections and atomic edits. The existing authentication route verifier passed its calibration. | Complete the outstanding checks, run the final Atlas evaluations, and verify CI on the candidate commit. |
+
+### Published consumer check
+
+The unmodified v0.2.0 management and SaaS examples build and pass their tests against v0.2.0 with Go 1.24.13, `GOWORK=off` and no replacements. Changing only the version to v0.3.0 fails at the `authzadmin` import. The isolated candidate shares the `rbac` types and delegates the old constructors and edits to the same store. The examples pass with a local replacement pointing at the candidate. This verifies source compatibility for these consumers. Code that compares error strings still sees the `rbac:` prefix.
+
+To reproduce, copy `examples/management` and `examples/saas` from the v0.2.0 tag into a new Go 1.24 module. Select each published version in turn and run `go test -mod=readonly -race -count=1 ./...`. For the local candidate, set a module replacement to the candidate checkout. Its root tests covered all 1,353 statements. The ORM suite covered all 139 statements. Both README generation passes matched.
 
 ### Generated Apps and database drivers
 
@@ -28,6 +34,26 @@ go test -race -mod=readonly -count=1 -v -run '^TestProvisioningDriver$' ./intern
 The test creates a synthetic account and a unique scope. It forces a rollback and checks the account, grants, and audit rows. A retry commits them. The test then starts a second process using the generated provider. The first process must deny the next lookup after that process revokes membership. The ordinary generated App test kit uses SQLite, so this fixture opens the configured database directly.
 
 The driver run selected `goforj.dev v0.58.0`, `authapp v0.0.0-20261222061714-a6ff9ac27482`, `ormauth v0.0.0-20261222061203-76c51b550570`, `authz v0.3.0`, `ormrbac v0.1.0`, and `goforj.dev/orm v0.6.0`. The generated Projects used published modules without replacements. The separate render matrix built against the framework checkout. MySQL applied 28 migrations in the demo. PostgreSQL applied 11 migrations in the regular Project. The MySQL demo logged a missing `app_settings` table on the initial migration. The next invocation completed the monitoring backfill after the table existed. The authorization migration ran once in both Projects.
+
+### Revocation across a generated HTTP server and worker
+
+Run the [distributed fixture](../../internal/forj/testdata/authorization/distributed.py) from the framework checkout on macOS or Linux. Use Python 3, Go 1.27, the CLI built from this checkout, and Docker with the local images `postgres:16-alpine` and `redis:7-alpine`. The runner creates a Project under `/tmp`, starts both services on loopback, and removes the Project and containers on exit.
+
+```sh
+python3 internal/forj/testdata/authorization/distributed.py "$(command -v forj)"
+```
+
+The fixture adds a [report controller and job](../../internal/forj/testdata/authorization/dispatch.go.txt) through App-owned routes and Wire injectors. It renders twice and checks that the second render leaves every Go source byte-identical. It builds with the race detector and resolves the published modules listed above with `GOWORK=off` and no replacements. Redis handles the queue and the default grants cache. The HTTP process keeps sessions in memory.
+
+The [test](../../internal/forj/testdata/authorization/dispatch_test.go.txt) signs in through the generated login endpoint. The server derives the subject from the session even when the client sends a different subject. A separate store writes role edits to PostgreSQL. The same session receives HTTP 403 after each revocation.
+
+| Worker state when the request was accepted | Revision at execution | Decision | Total reports |
+| --- | --- | --- | --- |
+| Before startup | 2 | Denied | 0 |
+| Running after the grant was restored | 3 | Published | 1 |
+| Paused after a successful publish | 4 | Denied | 1 |
+
+The test checks each ticket's subject, decision and revision in PostgreSQL. The worker checks grants at execution and commits the report and its audit row together. Both revocations commit before the worker checks the grant. An edit that commits after the lookup can race with the report transaction.
 
 ### PostgreSQL scale run
 
@@ -49,6 +75,24 @@ AUTHZ_SCALE=long go test -mod=readonly -count=1 -v -timeout=20m -run '^TestScale
 | Checked cache, mixed reads and peer writes | 1,000 | 36,962 | 1.70 ms | 5.71 ms | 10.39 ms | 1.259 |
 
 The checked cache avoided membership queries on every prewarmed read. Revision checks still ran. Mixed cases avoided membership queries on 74.12% of reads in one tenant and 79.94% of reads across 1,000 tenants. The slowest first check after a revocation committed took 4.14 ms in one tenant and 16.49 ms across 1,000 tenants. Those checks denied access on their first lookup. The sweep used single-writer mode, retained 65,536 cache keys, and measured about 25.4 MiB and 28.1 MiB of additional live Go heap after collection. Both adapters loaded two assignment rows in one query for a two-member edit. The workload enforces query, returned-row, hit-rate, and cache-size budgets. The timings are one host's results and exclude HTTP and authentication.
+
+### Profile of the checked cache across 1,000 tenants
+
+The allocation profile attributed 84.9% of allocated bytes to the ORM revision lookup, including its query and database driver. Five paired runs alternated the current indexed lookup with an experimental scalar maximum on the same PostgreSQL instance. Each run used 65,536 reads and 128 workers against one million stored users. Both variants had a 100% membership hit rate.
+
+| Median across five runs | Reads per second | p99 | Bytes per read | Allocations per read | SQL calls per read |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ordered first revision | 56,848 | 5.10 ms | 2,126 | 36 | 0.815 |
+| Scalar maximum | 61,319 | 5.57 ms | 1,917 | 37 | 0.829 |
+
+The scalar lookup allocated fewer bytes and had a higher median p99. Throughput varied considerably across runs. The adapter keeps the indexed lookup. To profile the current path, use the same PostgreSQL setup as above and select the checked hot case.
+
+```sh
+AUTHZ_SCALE=long go test -mod=readonly -count=1 -v \
+  -run '^TestScale$/^1000000-users-1000-tenants$/^orm-local-checked-hot$' \
+  -cpuprofile cpu.out -memprofile memory.out ./administration
+go tool pprof -top -alloc_space memory.out
+```
 
 ### Other measured paths
 

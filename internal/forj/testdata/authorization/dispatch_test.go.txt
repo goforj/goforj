@@ -1,0 +1,159 @@
+package app_test
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"goforj.dev/orm"
+)
+
+// TestDistributedAuthorization queues work before revocation and checks both live processes after it.
+func TestDistributedAuthorization(t *testing.T) {
+	if os.Getenv("GOFORJ_TEST_DISPATCH") != "1" {
+		t.Skip("requires the isolated services in distributed.py")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	pool, err := sql.Open("pgx", os.Getenv("GOFORJ_TEST_DISPATCH_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	_, err = pool.ExecContext(ctx, `
+		CREATE TABLE dispatch_audit (ticket text PRIMARY KEY, subject text, revision bigint, decision text);
+		CREATE TABLE published_reports (ticket text PRIMARY KEY, subject text);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles, err := ormrbac.Open(pool, orm.Config{Dialect: orm.Postgres}, "authz_")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var subject string
+	if err := pool.QueryRowContext(ctx, "SELECT id FROM users WHERE username = $1", os.Getenv("AUTH_BOOTSTRAP_USERNAME")).Scan(&subject); err != nil {
+		t.Fatal(err)
+	}
+	edit := func(revision uint64, changes ...rbac.Change) {
+		t.Helper()
+		if _, err := roles.Apply(ctx, "app", "operator", revision, changes...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edit(0, rbac.Create("publisher", "report:publish"), rbac.Assign(subject, "publisher"))
+
+	start := func(args ...string) *os.Process {
+		t.Helper()
+		dir := os.Getenv("GOFORJ_TEST_DISPATCH_ROOT")
+		cmd := exec.CommandContext(ctx, filepath.Join(dir, "dispatch"), args...)
+		cmd.Dir = dir
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			cancel()
+			_ = cmd.Wait()
+		})
+		t.Logf("started %s pid %d", args[0], cmd.Process.Pid)
+		return cmd.Process
+	}
+	start("http:serve", "--host", "127.0.0.1", "--port", os.Getenv("API_HTTP_PORT"))
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Jar: jar, Timeout: 3 * time.Second}
+	base := "http://127.0.0.1:" + os.Getenv("API_HTTP_PORT")
+	for {
+		res, err := client.Get(base + "/-/health")
+		if err == nil {
+			res.Body.Close()
+			if res.StatusCode == http.StatusOK {
+				break
+			}
+		}
+		if ctx.Err() != nil {
+			t.Fatal("HTTP server failed to become ready")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	post := func(path string, body map[string]string, want int) string {
+		t.Helper()
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := client.Post(base+"/api/v1/"+path, "application/json", bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		if res.StatusCode != want {
+			t.Fatalf("%s returned %d, want %d", path, res.StatusCode, want)
+		}
+		if want != http.StatusAccepted {
+			io.Copy(io.Discard, res.Body)
+			return ""
+		}
+		var ticket struct{ Ticket string }
+		if err := json.NewDecoder(res.Body).Decode(&ticket); err != nil || ticket.Ticket == "" {
+			t.Fatalf("missing accepted ticket: %v", err)
+		}
+		return ticket.Ticket
+	}
+	post("reports", nil, http.StatusUnauthorized)
+	post("auth/login", map[string]string{"login": os.Getenv("AUTH_BOOTSTRAP_EMAIL"), "password": os.Getenv("AUTH_BOOTSTRAP_PASSWORD")}, http.StatusOK)
+	await := func(ticket string, revision int, decision string, count int) {
+		t.Helper()
+		for {
+			var actor, outcome string
+			var observed, writes int
+			err := pool.QueryRowContext(ctx, `
+				SELECT subject, revision, decision, (SELECT count(*) FROM published_reports)
+				FROM dispatch_audit WHERE ticket = $1`, ticket).Scan(&actor, &observed, &outcome, &writes)
+			if errors.Is(err, sql.ErrNoRows) && ctx.Err() == nil {
+				time.Sleep(25 * time.Millisecond)
+				continue
+			}
+			if err != nil || actor != subject || observed != revision || outcome != decision || writes != count {
+				t.Fatalf("expected %s at revision %d with %d writes, observed %s at %d with %d writes: %v", decision, revision, count, outcome, observed, writes, err)
+			}
+			t.Logf("worker %s at revision %d, total writes %d", outcome, observed, writes)
+			return
+		}
+	}
+	pending := post("reports", map[string]string{"subject": "forged"}, http.StatusAccepted)
+	edit(1, rbac.Revoke("publisher", "report:publish"))
+	post("reports", nil, http.StatusForbidden)
+	worker := start("queue:work", "--queue", "default")
+	await(pending, 2, "denied", 0)
+	edit(2, rbac.Grant("publisher", "report:publish"))
+	await(post("reports", nil, http.StatusAccepted), 3, "published", 1)
+	// Pause the warm process before submission so revocation always commits before delivery.
+	if err := worker.Signal(syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	pending = post("reports", nil, http.StatusAccepted)
+	edit(3, rbac.Revoke("publisher", "report:publish"))
+	post("reports", nil, http.StatusForbidden)
+	if err := worker.Signal(syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	await(pending, 4, "denied", 1)
+}
