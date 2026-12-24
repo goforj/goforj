@@ -118,6 +118,10 @@ jobs:
       - name: run portable build-herd stress test
         run: go test -tags=watcherstress -count=1 -timeout=5m ./internal/forj -run '^TestDevWatcherBuildThunderingHerd$'
 
+      - name: repeat blocked PTY completion regression
+        if: matrix.name == 'macos'
+        run: go test -count=20 -timeout=1m ./internal/devwatch -run '^TestDevProcessSupervisorPTYBoundsBlockedSink$'
+
   watcher-stress:
     name: watcher churn (race)
     runs-on: ubuntu-latest
