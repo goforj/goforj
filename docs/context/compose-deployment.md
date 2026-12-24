@@ -6,7 +6,7 @@ From a GoForj Project with a web App, worker or scheduler, run the following com
 forj deploy
 ```
 
-GoForj builds Linux binaries for the Docker host, creates `deploy/production/`, starts the stack and waits for readiness. Open the printed HTTP URL on the Docker host. Each web App gets a loopback port. Public routing and TLS require a separate proxy. Use unique Project names on a shared daemon because the normalized name determines the Compose project and its volumes.
+GoForj builds Linux binaries for the Docker host, creates `deploy/production/`, starts the stack and waits for readiness. Open the printed HTTP URL on the Docker host. Each web App gets a loopback port. Add a domain to enable shared HTTPS, or use your existing reverse proxy. Use unique Project names on a shared daemon because the normalized name determines the Compose project and its volumes.
 
 To target a Docker host over SSH, run the following commands from your checkout.
 
@@ -19,6 +19,24 @@ forj --env production about
 Run the printed `ssh -N` command in a separate terminal to open the private HTTP URLs on your workstation. Leave that terminal open while you use the Apps.
 
 After a successful deploy, `deploy/production.yml` records the target for that checkout. Run `forj deploy` again to update it. Use `--verbose` to see Docker build and startup logs. The client keeps the Compose files and sends image build contexts to the daemon.
+
+## Share HTTPS across Projects
+
+Point your domain at the Docker host and allow incoming connections on ports 80 and 443. On a host where those ports are available, run the following from the first Project.
+
+```sh
+forj deploy --host deploy@shop.example.com --domain shop.example.com
+```
+
+GoForj starts a shared Caddy container named `forj-proxy` and connects it to a dedicated network for this Project's default HTTP App. Caddy stores routes and certificate data in the `forj-proxy-data` volume. It requests certificates automatically. Check DNS and certificate issuance before directing users to the site. App readiness covers the internal HTTP service.
+
+From another Project with a different name, select the same host and a different domain.
+
+```sh
+forj deploy --host deploy@shop.example.com --domain billing.example.com
+```
+
+Each checkout remembers its domain for `forj deploy`. GoForj rejects a name that another Project already uses. Additional Apps stay on their own loopback ports. Taking a stack down leaves the shared proxy and domain reservation in place. To use an existing proxy, omit `--domain` on the first deployment and configure a stable upstream port in `compose.override.yaml`.
 
 ## Run with Docker Compose
 

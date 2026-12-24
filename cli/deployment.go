@@ -24,6 +24,7 @@ type composeDeployment struct {
 	Files   []string
 	EnvFile string `yaml:"env_file"`
 	Host    string
+	Domain  string
 	Apps    map[string]struct {
 		Service string
 		Binary  string

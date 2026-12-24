@@ -44,13 +44,14 @@ func (c *DeployRenderCmd) Run(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	_, err = renderDeployment(ctx, c.Arch)
+	_, err = renderDeployment(ctx, c.Arch, "")
 	return err
 }
 
 // DeployCmd selects a Docker destination independently of the portable artifacts.
 type DeployCmd struct {
 	Host              string
+	Domain            string
 	Verbose           bool
 	Provision         bool
 	GrantDockerAccess bool
@@ -60,6 +61,7 @@ type DeployCmd struct {
 func (c *DeployCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy").Summary("Build and start the production Compose stack")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port] (defaults to saved host or active Docker context)")
+	cmd.Flag(&c.Domain).Help("Serve the default HTTP App through shared HTTPS on ports 80 and 443")
 	cmd.Flag(&c.Provision).Help("Install Docker if needed on a fresh, explicitly selected SSH host")
 	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant the SSH login root-equivalent Docker group access")
 	cmd.Flag(&c.Verbose).Help("Stream Docker build and startup details")
@@ -72,7 +74,14 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	host, err := deploymentDestination()
+	target, err := deploymentDestination()
+	if err != nil {
+		return err
+	}
+	if c.Domain == "" {
+		c.Domain = target.Domain
+	}
+	c.Domain, err = deploymentDomain(c.Domain)
 	if err != nil {
 		return err
 	}
@@ -88,7 +97,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		}
 	}
 	if c.Host == "" {
-		c.Host = host
+		c.Host = target.Host
 	}
 	destination := "active Docker context"
 	var dockerArgs []string
@@ -115,7 +124,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	default:
 		return fmt.Errorf("unsupported Docker architecture %q", strings.TrimSpace(string(raw)))
 	}
-	stack, err := renderDeployment(ctx, arch)
+	stack, err := renderDeployment(ctx, arch, c.Domain)
 	if err != nil {
 		return err
 	}
@@ -129,14 +138,26 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	if c.Host != "" {
 		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+c.Host)
 	}
+	if c.Domain != "" {
+		console.Actionf("Preparing shared HTTPS for %s on ports 80 and 443", c.Domain)
+	}
+	if err := stack.prepareProxy(ctx, dockerArgs); err != nil {
+		return err
+	}
 	console.Actionf("Starting %s and waiting for readiness", stack.Name)
 	if err := activateDeployment(cmd, c.Verbose); err != nil {
+		return err
+	}
+	if err := stack.proxyRoute(ctx, dockerArgs, "publish"); err != nil {
 		return err
 	}
 	if err := stack.bindSource(c.Host); err != nil {
 		return err
 	}
 	console.Successf("Deployment ready · %s", stack.Name)
+	if stack.Domain != "" {
+		console.Infof("HTTPS route · https://%s", stack.Domain)
+	}
 	var forwards []string
 	for _, name := range stack.HTTPApps {
 		service := stack.Apps[name]["service"]
@@ -213,27 +234,32 @@ func lockDeployment() (func(), error) {
 	return lockedfile.MutexAt(filepath.Join(dir, "production.lock")).Lock()
 }
 
+type deploymentTarget struct {
+	Host   string
+	Domain string
+}
+
 // deploymentDestination preserves a previous SSH selection and protects hand-written bindings.
-func deploymentDestination() (string, error) {
+func deploymentDestination() (deploymentTarget, error) {
 	data, err := os.ReadFile(deploymentDir + ".yml")
 	if os.IsNotExist(err) {
-		return "", nil
+		return deploymentTarget{}, nil
 	}
 	if err != nil {
-		return "", err
+		return deploymentTarget{}, err
 	}
 	if !strings.HasPrefix(string(data), deploymentHeader) {
-		return "", errors.New("deploy/production.yml is user-owned, run forj --env production deploy to use it")
+		return deploymentTarget{}, errors.New("deploy/production.yml is user-owned, run forj --env production deploy to use it")
 	}
-	var binding struct{ Host string }
+	var binding deploymentTarget
 	if err := yaml.Unmarshal(data, &binding); err != nil {
-		return "", err
+		return deploymentTarget{}, err
 	}
-	return binding.Host, nil
+	return binding, nil
 }
 
 // renderDeployment keeps development credentials outside all image build contexts.
-func renderDeployment(ctx context.Context, arch string) (*deploymentStack, error) {
+func renderDeployment(ctx context.Context, arch, domain string) (*deploymentStack, error) {
 	cfg, err := project.LoadProjectConfig()
 	if err != nil {
 		return nil, err
@@ -285,6 +311,9 @@ func renderDeployment(ctx context.Context, arch string) (*deploymentStack, error
 		if err := stack.database(app.Name, components, requirements); err != nil {
 			return nil, err
 		}
+	}
+	if err := stack.route(domain); err != nil {
+		return nil, err
 	}
 	if err := stack.publish(dir); err != nil {
 		return nil, err
@@ -351,6 +380,8 @@ ENTRYPOINT ["/app"]
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
+	Domain      string         `yaml:"-"`
+	Networks    map[string]any `yaml:"networks,omitempty"`
 	Name        string
 	Services    map[string]map[string]any
 	Volumes     map[string]struct{}
@@ -463,7 +494,7 @@ func (s deploymentStack) bindSource(host string) error {
 	if _, err := os.Stat(deploymentDir + "/compose.override.yaml"); err == nil {
 		files = append(files, deploymentDir+"/compose.override.yaml")
 	}
-	data, err := yaml.Marshal(map[string]any{"project": s.Name, "files": files, "host": host, "apps": s.Apps, "env_file": deploymentDir + "/.env"})
+	data, err := yaml.Marshal(map[string]any{"project": s.Name, "files": files, "host": host, "domain": s.Domain, "apps": s.Apps, "env_file": deploymentDir + "/.env"})
 	if err != nil {
 		return err
 	}

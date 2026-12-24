@@ -73,8 +73,8 @@ func TestDeploymentBundle(t *testing.T) {
 	if err := stack.bindSource("user@host"); err != nil {
 		t.Fatal(err)
 	}
-	if host, err := deploymentDestination(); err != nil || host != "user@host" {
-		t.Fatalf("destination %q: %v", host, err)
+	if host, err := deploymentDestination(); err != nil || host.Host != "user@host" {
+		t.Fatalf("destination %q: %v", host.Host, err)
 	}
 	if err := os.WriteFile(deploymentDir+".yml", []byte("host: owner"), 0600); err != nil {
 		t.Fatal(err)
