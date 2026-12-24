@@ -1977,8 +1977,13 @@ func TestDevORMInputsChanged(t *testing.T) {
 	if devORMInputsChanged(devwatch.Event{Changes: []devwatch.Change{goFile}}) {
 		t.Fatal("unrelated save needs no ORM work")
 	}
+	// A package can be replaced by a file between the event and directory read.
+	if err := os.WriteFile(filepath.Join(dir, "replaced"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, event := range []devwatch.Event{
 		{},
+		{Changes: []devwatch.Change{change("replaced/file.go")}},
 		{Changes: []devwatch.Change{goFile, change("report.sql")}},
 		{Changes: []devwatch.Change{change("migrations/change.go")}},
 		{Changes: []devwatch.Change{change("gone/file.go")}},

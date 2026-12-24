@@ -146,7 +146,12 @@ func (w Widget) Fields(f orm.Fields) {
 		if read("internal/catalog/queries_gen.go") != queries {
 			t.Fatal("maker lost SQL methods")
 		}
+		reportTest := filepath.Join(root, "internal/reports/stock_test.go")
+		writeMakeFlowFile(t, reportTest, nativeReportTest)
 		run("go", "test", "-mod=readonly", "./internal/catalog", "./internal/reports")
+		if err := os.Remove(reportTest); err != nil {
+			t.Fatal(err)
+		}
 		previous := read("internal/reports/queries_gen.go")
 		writeMakeFlowFile(t, sql, "-- name: Renamed :many\nSELECT id, labels, name, enabled, created_at FROM widgets ORDER BY id;\n")
 		writeMakeFlowFile(t, report, "-- orm:queries\n-- name: Total :one\nSELECT missing_column FROM widgets;\n")
@@ -219,5 +224,40 @@ func TestSession(t *testing.T) {
     if _, err := other.Query[Widget]().Count(ctx); err == nil { t.Fatal("named pool shared default schema") }
     var names string
 	if err := pool.QueryRow("SELECT group_concat(name) FROM widgets").Scan(&names); err != nil || names != "keep" { t.Fatalf("after rollback: %s, %v",names,err) }
+}
+`
+
+// nativeReportTest exercises the generated method against rows inserted independently.
+const nativeReportTest = `package reports
+
+import (
+	"testing"
+
+	"example.com/native/internal/resources/database"
+)
+
+// TestStock checks the generated projection through a real application session.
+func TestStock(t *testing.T) {
+	ctx := t.Context()
+	c := database.NewIsolatedSQLiteConnections(t.TempDir(), "app")
+	defer c.Close(ctx)
+	db, err := database.NewORM(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool, _, err := c.DefaultSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec("CREATE TABLE widgets(id INTEGER PRIMARY KEY)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec("INSERT INTO widgets VALUES(1),(2)"); err != nil {
+		t.Fatal(err)
+	}
+	row, err := Stock{}.Query(db).Total(ctx)
+	if err != nil || row.Total != 2 {
+		t.Fatalf("stock count = %v, %v", row, err)
+	}
 }
 `

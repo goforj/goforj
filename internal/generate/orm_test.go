@@ -1,12 +1,16 @@
 package generate
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/ormtool"
 )
 
 // TestDevReportInputs includes old bindings after deletion but leaves nested modules to their owners.
@@ -280,5 +284,115 @@ func TestDevReportSchemaKey(t *testing.T) {
 	}
 	if first == key("sqlite", "local.db") {
 		t.Fatal("ignored WAL")
+	}
+}
+
+// BenchmarkDevReportWarm measures discovery and stamp checks without launching subprocesses.
+func BenchmarkDevReportWarm(b *testing.B) {
+	for _, count := range []int{0, 1, 10} {
+		b.Run(fmt.Sprintf("%dReports", count), func(b *testing.B) {
+			root, session := b.TempDir(), b.TempDir()
+			for i := range 200 {
+				dir := filepath.Join(root, "internal", fmt.Sprintf("pkg%d", i))
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					b.Fatal(err)
+				}
+				if i < count {
+					if err := os.WriteFile(filepath.Join(dir, "sales.sql"), []byte("-- orm:queries\n-- name: Total :one\nSELECT COUNT(*) AS total FROM orders;"), 0600); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+			dirs, err := reportDirectories(root)
+			if err != nil || len(dirs) != count {
+				b.Fatal(dirs, err)
+			}
+			cache, err := reportCacheFor(session, root, "app", "postgres", "fixture")
+			if err != nil {
+				b.Fatal(err)
+			}
+			seed := func(stage string) error {
+				return os.WriteFile(filepath.Join(stage, "queries_gen.go"), []byte("package "+filepath.Base(stage)), 0600)
+			}
+			if n, err := cache.generateReports(root, dirs, seed); err != nil || n != count {
+				b.Fatal(n, err)
+			}
+			b.Setenv(ormtool.SessionEnv, session)
+			input := fixtureGenerationInput(root, map[string]string{"DB_DRIVER": "postgres", "DB_DSN": "fixture"})
+			b.ReportAllocs()
+			for b.Loop() {
+				if n, err := syncDevReports(input, "app"); err != nil || n != 0 {
+					b.Fatal(n, err)
+				}
+			}
+		})
+	}
+}
+
+// TestDevReportInFlightEdits forces a save between staging and publication.
+// A subsequent build must see the newer inputs even if the first sync succeeds.
+func TestDevReportInFlightEdits(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "catalog")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, value string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("item.go", "original model")
+	write("item.sql", "original query")
+	write("queries_gen.go", "last good output")
+	cache := reportCache{dir: t.TempDir()}
+	builds := 0
+	generate := func(stage string) error {
+		builds++
+		var data []byte
+		for _, name := range []string{"item.go", "item.sql"} {
+			b, err := os.ReadFile(filepath.Join(stage, name))
+			if err != nil {
+				return err
+			}
+			data = append(data, b...)
+			data = append(data, '\n')
+		}
+		if err := os.WriteFile(filepath.Join(stage, "queries_gen.go"), data, 0600); err != nil {
+			return err
+		}
+		switch builds {
+		case 1:
+			return context.Canceled
+		case 2:
+			write("item.go", "latest model")
+			write("item.sql", "latest query")
+		}
+		return nil
+	}
+	run := func() error {
+		_, err := cache.generateReports(root, []string{"catalog"}, generate)
+		return err
+	}
+	check := func(want string) {
+		t.Helper()
+		got, err := os.ReadFile(filepath.Join(dir, "queries_gen.go"))
+		if err != nil || string(got) != want {
+			t.Fatalf("got %q, want %q: %v", got, want, err)
+		}
+	}
+	if err := run(); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	check("last good output")
+	for range 3 {
+		if err := run(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check("latest model\nlatest query\n")
+	if builds != 3 {
+		t.Fatalf("got %d generator calls, want interrupted, retried and latest", builds)
 	}
 }

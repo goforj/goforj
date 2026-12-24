@@ -768,12 +768,18 @@ func devORMInputsChanged(event devwatch.Event) bool {
 			continue
 		}
 		lastDir = dir
-		files, err := os.ReadDir(dir)
+		// An unrelated save needs only sibling names, in any order.
+		f, err := os.Open(dir)
 		if err != nil {
 			return true
 		}
-		for _, file := range files {
-			if file.Name() == "queries_gen.go" || filepath.Ext(file.Name()) == ".sql" {
+		names, err := f.Readdirnames(-1)
+		f.Close()
+		if err != nil {
+			return true
+		}
+		for _, name := range names {
+			if name == "queries_gen.go" || filepath.Ext(name) == ".sql" {
 				return true
 			}
 		}
