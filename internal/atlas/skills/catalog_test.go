@@ -334,6 +334,9 @@ func TestQueryLayout(t *testing.T) {
 		"db.Query[Ticket]().\n    WithDepartment().\n    WithEntries().\n    ByID(ctx, id)",
 		"Query[Delivery]().\n    Filter(\n        Deliveries().Sent.Eq(0),\n        Deliveries().RetryAt.Lte(now),\n    ).\n    Limit(100).\n    All(ctx)",
 		"ticket, err := s.db.Query[Ticket]().ByID(ctx, id)",
+		"db.RawAs[Latest](ctx, query, departmentID)",
+		"v0.5.0 or later",
+		"reject policies, table routing, resolvers and shard sessions",
 		"Query[Post]().\n        Titled(title).\n        Sort(Posts().ID.Desc()).\n        All(ctx)",
 	} {
 		if !strings.Contains(guide.Content, example) {

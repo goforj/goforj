@@ -85,6 +85,44 @@ Avoid packing the filter, limit and read into one line. Running `gofmt` leaves t
 rows, err := s.db.Query[Delivery]().Filter(Deliveries().Sent.Eq(0), Deliveries().RetryAt.Lte(now)).Limit(100).All(ctx)
 ```
 
+## Choose a report shape
+
+Use typed filters and `Report[Row]()` for projections and aggregates. When several expressions use the same model, give its selector a short local name. Use a different name for each side of a join. Keep a single column reference inline.
+
+```go
+type Summary struct {
+    DepartmentID int64
+    Count        int64
+}
+
+rows, err := db.Query[Ticket]().
+    Report[Summary]().
+    GroupBy(Tickets().DepartmentID).
+    Count().
+    All(ctx)
+```
+
+For a window function or custom join, check `go list -m goforj.dev/orm` first. With v0.5.0 or later, use `RawAs` for a slice of structs. This SQLite example returns the latest entry ID for each ticket in one department.
+
+```go
+type Latest struct {
+    TicketID int64
+    EntryID  int64
+}
+
+const query = `SELECT e.ticket_id, MAX(e.id) AS entry_id
+FROM entries e
+JOIN tickets t ON t.id = e.ticket_id
+WHERE t.department_id = ?
+GROUP BY e.ticket_id`
+
+rows, err := db.RawAs[Latest](ctx, query, departmentID)
+```
+
+Bind values separately. Use `$1` for PostgreSQL. Give each column a unique label that matches one exported field, ignoring case and underscores. Use pointers or `sql.Null[T]` for nullable values. Test empty results and rows outside the requested scope.
+
+Use `tx.RawAs` inside a transaction. For streaming or older runtimes with callback support, use `Raw`. Both require an unscoped writer and reject policies, table routing, resolvers and shard sessions. Keep tenant predicates explicit in SQL. Keep scoped queries on the typed API.
+
 ## Inject the session once
 
 In the blog package, import `context` and `goforj.dev/orm`. Register `blog.NewService` once in the owning App's `wire/inject_services_app.go`. The database resource provides `orm.DB` through `database.NewORM`. There is no per-model Wire registration.
