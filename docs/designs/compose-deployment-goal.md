@@ -104,3 +104,7 @@ On December 24, 2026, deployed a two-App Project to a disposable Debian 13 guest
 Let’s Encrypt validated the domain. Two certificate downloads returned 404. After restarting the guest proxy, Caddy obtained a trusted certificate. HTTP redirected with 308. HTTPS returned 200 at `/-/ready` and `Hello, World!` at `/api/v1/hello`. The lab host resolved the name normally. The workstation resolver returned intermittent failures, so external curl checks also used the authoritative A record with `--resolve` and normal certificate validation. A second proxy restart preserved the certificate serial and both responses.
 
 Removed the temporary DNS record, firewall exception, port forwarding, guest, disks, SSH key and guest workspace. Verified the public listeners closed.
+
+### Shared ingress at scale
+
+The [ingress comparison](compose-ingress.md) records 90 trials across 50 GoForj containers, certificate and restart checks, and Docker address pool capacity. Commit `43ecb455` raises the idle upstream pool on generated Caddy routes. Existing Projects apply it on their next managed deployment.
