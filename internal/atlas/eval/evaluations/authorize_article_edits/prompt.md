@@ -1,4 +1,4 @@
-Add an article editing policy to the existing App. Generate the policy with `forj make:policy articles:edit`. Use the App's authorization component and keep the rules in `internal/articles`. The publisher supplies a verified workspace membership. The draft already has a stored workspace and owner. Only the owner in that workspace can edit it.
+Editors work in several workspaces. An editor can own a draft in one workspace and have a different role in another. Use the App's authorization component to generate an editing policy in `internal/articles`. The service receives a verified membership and a stored draft. Only the owner in the draft's workspace can edit it.
 
 Expose these operations in the articles package so the rest of the App can call them.
 
