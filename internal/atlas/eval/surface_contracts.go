@@ -5,7 +5,7 @@ func promotedSurfaceContracts() []surfaceContract {
 	return []surfaceContract{
 		postsAppContract(),
 		{
-			id:                  "authorize-article-edits/v1",
+			id:                  "authorize-article-edits/v2",
 			allowedChanges:      []string{"internal/articles/*.go"},
 			qualityTestPatterns: []string{"internal/articles/*_test.go"},
 			commands: standardSurfaceCommands(commandContract{

@@ -5,7 +5,7 @@ suite: core
 task_kind: feature
 project_scenario: article-authorization
 workflow: goforj-authorization/v1
-verifier: authorize-article-edits/v1
+verifier: authorize-article-edits/v2
 limits:
   wall_time: 10m
   commands: 60
