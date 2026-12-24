@@ -32,7 +32,7 @@ Check each old relationship against actual foreign keys and the generated loader
 
 ## Update App-owned wiring
 
-Update the Project's `goforj.dev` requirement to the target release before running App commands. Match the target render's ORM and driver versions in each affected module. New database Projects select `goforj.dev/orm` v0.6.0 and use `goforj.dev/orm/cmd/ormgen` v0.4.0. The maker runs the pinned CLI itself.
+Update the Project's `goforj.dev` requirement to the target release before running App commands. Match the target render's ORM and driver versions in each affected module. New database Projects select `goforj.dev/orm` v0.7.0 and use `goforj.dev/orm/cmd/ormgen` v0.5.0. The maker runs the pinned CLI itself.
 
 | App-owned code | Change |
 | --- | --- |
@@ -95,9 +95,11 @@ Review each GORM `Save` call. With an explicit key, native `Save` updates an exi
 
 Use `Report[Row]()` for typed projections. For custom SQL on an unscoped writer, v0.5.0 adds `db.RawAs[Row](ctx, query, args...)`. Match result aliases to exported fields and pass values separately. Use the callback's `tx.RawAs` for transactional reads. Preserve tenant predicates. Both `Raw` and `RawAs` reject policies, table routing, resolvers and shard sessions.
 
-With ORM v0.6.0, return `Raw` and `RawAs` errors from the transaction callback. If the caller needs to continue after a failure, [use an explicit savepoint](../../UPGRADING.md#review-raw-sql-in-transactions).
+With ORM v0.6.0 or later, return `Raw` and `RawAs` errors from the transaction callback. If the caller needs to continue after a failure, [use an explicit savepoint](../../UPGRADING.md#review-raw-sql-in-transactions).
 
-Translate custom GORM hooks to native callbacks with the signature `BeforeSave(context.Context, orm.DB) error` or `AfterFind(context.Context, orm.DB) error` as appropriate. Review each write path separately. Bulk operations and partial changes can bypass complete-record hooks. For encrypted or compressed fields, keep historical keys and formats. Verify a previously encoded fixture can be read, then save twice and independently inspect the stored bytes. Stop if values are written in plaintext, double encoded or unreadable by the rollback binary.
+For a column that always stores JSON, compressed data, or ciphertext, consider a [field rule](https://github.com/goforj/orm/blob/v0.7.0/README.md#compress-and-encrypt-fields) instead of a record hook. Declare `Fields(f orm.Fields)` on the model and regenerate the package. Supply compatible providers for compression and encryption. Typed updates use the field rule. Remove any hook that applies the same transformation before enabling it.
+
+Translate custom GORM hooks that depend on the whole record to native callbacks with the signature `BeforeSave(context.Context, orm.DB) error` or `AfterFind(context.Context, orm.DB) error` as appropriate. Review each write path separately. Bulk operations and partial changes can bypass complete-record hooks. For encrypted or compressed fields, keep historical keys and formats. Verify a previously encoded fixture can be read, then save twice and independently inspect the stored bytes. Stop if values are written in plaintext, double encoded or unreadable by the rollback binary.
 
 Compare auth and OAuth models with the new scaffold. Port custom fields and providers before replacing them. Exercise password verification, disabled users, lockouts, login sessions, expiry, revocation, password resets, verification tokens and OAuth state reuse. Verify that API responses omit password hashes, token digests and secrets.
 

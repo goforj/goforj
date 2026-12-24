@@ -592,6 +592,10 @@ func TestUpdateInstallsORMGuide(t *testing.T) {
 				"func(tx orm.DB) error",
 				"innermost callback session",
 				"orm.ErrTxBusy",
+				"func (p Post) Fields(f orm.Fields)",
+				"f.Field(p.Labels).JSON()",
+				"f.Field(p.Body).Compress(compressor).Encrypt(cipher)",
+				"Typed patches apply field rules but skip record hooks",
 				"orm.Constraint.Value",
 				`Code("a")`,
 			} {

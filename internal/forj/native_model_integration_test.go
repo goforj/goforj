@@ -30,7 +30,7 @@ func TestNativeModelFlow(t *testing.T) {
 		},
 		ModuleReplaces: map[string]string{"goforj.dev": repo},
 	})
-	seedSQLiteMakeModelTable(t, filepath.Join(root, "_data", "sqlite", "app.db"))
+	schema := seedSQLiteMakeModelTable(t, filepath.Join(root, "_data", "sqlite", "app.db"))
 	bin := testkit.EnsureIntegrationForjBinary(t)
 	run := func(program string, args ...string) string {
 		t.Helper()
@@ -75,6 +75,23 @@ func (q WidgetQuery) Enabled() WidgetQuery {
 	if read(path) != model || read("internal/catalog/queries_gen.go") != bindings || strings.Contains(model, "WidgetRepo") || read(wire) != before {
 		t.Fatal("native generation changed user code, bindings or repository wiring")
 	}
+	// Exercise a migration on an existing model without replacing its query methods.
+	if _, err := schema.Exec("ALTER TABLE widgets ADD COLUMN labels TEXT"); err != nil {
+		t.Fatal(err)
+	}
+	model = strings.Replace(model, "package catalog", "package catalog\n\nimport \"goforj.dev/orm\"", 1)
+	model = strings.Replace(model, "type Widget struct {", "type Widget struct {\n\tLabels []string", 1)
+	model += `
+// Fields stores the labels as one JSON array.
+func (w Widget) Fields(f orm.Fields) {
+	f.Field(w.Labels).JSON()
+}
+`
+	writeMakeFlowFile(t, filepath.Join(root, path), model)
+	run(bin, args...)
+	if read("internal/catalog/queries_gen.go") == bindings {
+		t.Fatal("model storage change did not regenerate bindings")
+	}
 	controller := "internal/hello/controller.go"
 	code := strings.Replace(read(controller), "import (", "import (\n\t\"goforj.dev/orm\"", 1)
 	code = strings.Replace(code, "func NewController(", "func NewController(db orm.DB, ", 1)
@@ -111,8 +128,24 @@ func TestSession(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	pool, _, err := c.DefaultSQL()
 	if err != nil { t.Fatal(err) }
-	if _, err := pool.Exec("CREATE TABLE widgets(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled BOOLEAN NOT NULL DEFAULT 1, created_at DATETIME NULL)"); err != nil { t.Fatal(err) }
-	if err := db.Query[Widget]().Insert(ctx, &Widget{Name:"keep", Enabled:true}); err != nil { t.Fatal(err) }
+	if _, err := pool.Exec("CREATE TABLE widgets(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, enabled BOOLEAN NOT NULL DEFAULT 1, created_at DATETIME NULL, labels TEXT)"); err != nil { t.Fatal(err) }
+	widget := Widget{Name: "keep", Enabled: true, Labels: []string{"blue"}}
+	widgets := db.Query[Widget]()
+	if err := widgets.Insert(ctx, &widget); err != nil { t.Fatal(err) }
+	checkLabels := func(want string) {
+		t.Helper()
+		var stored string
+		if err := pool.QueryRow("SELECT labels FROM widgets WHERE id = ?", widget.ID).Scan(&stored); err != nil || stored != want {
+			t.Fatalf("stored labels %q, want %q: %v", stored, want, err)
+		}
+	}
+	checkLabels("[\"blue\"]")
+	if err := widgets.UpdateOne(ctx, widget.ID, Widgets().Labels.Set([]string{"red"})); err != nil { t.Fatal(err) }
+	checkLabels("[\"red\"]")
+	got, err := widgets.ByID(ctx, widget.ID)
+	if err != nil || len(got.Labels) != 1 || got.Labels[0] != "red" {
+		t.Fatalf("loaded labels %v: %v", got.Labels, err)
+	}
 
     undo := errors.New("undo")
 	check := func(ctx context.Context, tx orm.DB) error {
