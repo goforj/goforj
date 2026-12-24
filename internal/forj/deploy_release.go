@@ -134,7 +134,7 @@ func (h deploymentHistory) activate(ctx context.Context, cmd *exec.Cmd, next dep
 	if err == nil || !h.Active.compatible(next) || ctx.Err() != nil {
 		return err
 	}
-	console.Actionf("Restoring the last healthy release of %s", next.Project)
+	deploymentProgress.Actionf("Restoring the last healthy release of %s", next.Project)
 	if recovery := h.Active.restore(ctx, cmd, verbose); recovery != nil {
 		return errors.Join(err, fmt.Errorf("restore last healthy release: %w", recovery))
 	}

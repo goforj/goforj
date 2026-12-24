@@ -3,6 +3,7 @@ package forj
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"github.com/rogpeppe/go-internal/lockedfile"
 	"goforj.dev/command"
 	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/internal/provision"
@@ -53,6 +55,7 @@ type DeployCmd struct {
 	Host              string
 	Domain            string
 	Verbose           bool
+	JSON              bool
 	Provision         bool
 	GrantDockerAccess bool
 }
@@ -64,6 +67,7 @@ func (c *DeployCmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.Domain).Help("Serve the default HTTP App through shared HTTPS on ports 80 and 443")
 	cmd.Flag(&c.Provision).Help("Install Docker if needed on a fresh, explicitly selected SSH host")
 	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant the SSH login root-equivalent Docker group access")
+	cmd.Flag(&c.JSON).Help("Write a deployment report to stdout and progress to stderr")
 	cmd.Flag(&c.Verbose).Help("Stream Docker build and startup details")
 }
 
@@ -92,7 +96,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		if c.Host == "" {
 			return errors.New("specify --host USER@HOST explicitly when using --provision")
 		}
-		if err := provision.Host(ctx, c.Host, false, c.GrantDockerAccess, os.Stdout); err != nil {
+		if err := provision.Host(ctx, c.Host, false, c.GrantDockerAccess, os.Stderr); err != nil {
 			return err
 		}
 	}
@@ -108,7 +112,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		destination = c.Host
 		dockerArgs = []string{"--host", "ssh://" + c.Host}
 	}
-	console.Actionf("Checking Docker on %s", destination)
+	deploymentProgress.Actionf("Checking Docker on %s", destination)
 	info := exec.CommandContext(ctx, "docker", append(dockerArgs, "info", "--format", "{{.Architecture}} {{.ID}}")...)
 	info.Stderr = os.Stderr
 	raw, err := info.Output()
@@ -147,7 +151,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+c.Host)
 	}
 	if c.Domain != "" {
-		console.Actionf("Preparing shared HTTPS for %s on ports 80 and 443", c.Domain)
+		deploymentProgress.Actionf("Preparing shared HTTPS for %s on ports 80 and 443", c.Domain)
 	}
 	if err := stack.prepareProxy(ctx, dockerArgs); err != nil {
 		return err
@@ -156,7 +160,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	console.Actionf("Starting %s and waiting for readiness", stack.Name)
+	deploymentProgress.Actionf("Starting %s and waiting for readiness", stack.Name)
 	if err := history.activate(ctx, cmd, release, c.Verbose); err != nil {
 		return err
 	}
@@ -169,8 +173,9 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	if err := history.record(release); err != nil {
 		return fmt.Errorf("deployment running but release history could not be saved: %w", err)
 	}
-	console.Successf("Deployment ready · %s", stack.Name)
-	if stack.Domain != "" {
+	deploymentProgress.Successf("Deployment ready · %s", stack.Name)
+	report := deploymentReport{SchemaVersion: 1, Project: stack.Name, Environment: "production", Host: c.Host, Domain: stack.Domain, Architecture: arch, Apps: stack.Roles}
+	if !c.JSON && stack.Domain != "" {
 		console.Infof("HTTPS route · https://%s", stack.Domain)
 	}
 	var forwards []string
@@ -181,8 +186,22 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		address.Dir = deploymentDir
 		if output, err := address.Output(); err == nil && len(output) > 0 {
 			endpoint := strings.TrimSpace(string(output))
-			console.Infof("%s · http://%s (Docker host)", name, endpoint)
+			app := report.Apps[name]
+			app.Address = endpoint
+			report.Apps[name] = app
+			if !c.JSON {
+				console.Infof("%s · http://%s (Docker host)", name, endpoint)
+			}
 			forwards = append(forwards, endpoint)
+		}
+	}
+	if c.JSON {
+		return json.NewEncoder(os.Stdout).Encode(report)
+	}
+	for _, name := range release.Apps {
+		app := report.Apps[name]
+		if app.Address == "" {
+			console.Infof("%s · %s", name, strings.Join(app.Roles, ", "))
 		}
 	}
 	if tunnel := deploymentTunnel(c.Host, forwards); tunnel != "" {
@@ -221,7 +240,7 @@ func deploymentTunnel(host string, endpoints []string) string {
 // activateDeployment keeps the default output short while retaining Docker diagnostics on failure.
 func activateDeployment(cmd *exec.Cmd, verbose bool) error {
 	if verbose {
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		return cmd.Run()
 	}
 	_, err := cmd.Output()
@@ -230,6 +249,35 @@ func activateDeployment(cmd *exec.Cmd, verbose bool) error {
 		return fmt.Errorf("Compose startup failed: %w\n%s", err, strings.TrimSpace(string(exit.Stderr)))
 	}
 	return err
+}
+
+var deploymentProgress = deploymentConsole()
+
+// deploymentConsole reserves standard output for CI reports while retaining the CLI's progress labels.
+func deploymentConsole() *console.Console {
+	cfg := console.Config{Stdout: os.Stderr, Stderr: os.Stderr}
+	marks := console.DefaultMarks()
+	if !console.New(cfg).SupportsUnicode() {
+		marks = console.ASCIIMarks()
+	}
+	labels := clioutput.Labels(marks)
+	cfg.Marks = &labels
+	return console.New(cfg)
+}
+
+type deploymentReport struct {
+	SchemaVersion int                            `json:"schema_version"`
+	Project       string                         `json:"project"`
+	Environment   string                         `json:"environment"`
+	Host          string                         `json:"host,omitempty"`
+	Domain        string                         `json:"domain,omitempty"`
+	Architecture  string                         `json:"architecture"`
+	Apps          map[string]deploymentAppReport `json:"apps"`
+}
+
+type deploymentAppReport struct {
+	Roles   []string `json:"roles"`
+	Address string   `json:"address,omitempty"`
 }
 
 const deploymentDir = "deploy/production"
@@ -318,7 +366,7 @@ func renderDeployment(ctx context.Context, arch, domain string) (*deploymentStac
 		if !components.HasRuntime() {
 			return nil, fmt.Errorf("App %s has no HTTP, worker or scheduler role to run", app.Name)
 		}
-		console.Actionf("Building %s for linux/%s", app.Name, arch)
+		deploymentProgress.Actionf("Building %s for linux/%s", app.Name, arch)
 		image, err := packageDeploymentApp(ctx, dir, app.Name, arch)
 		if err != nil {
 			return nil, err
@@ -334,7 +382,7 @@ func renderDeployment(ctx context.Context, arch, domain string) (*deploymentStac
 	if err := stack.publish(dir); err != nil {
 		return nil, err
 	}
-	console.Successf("Rendered %s", dir)
+	deploymentProgress.Successf("Rendered %s", dir)
 	return &stack, nil
 }
 
@@ -356,7 +404,7 @@ func packageDeploymentApp(ctx context.Context, dir, name, arch string) (string, 
 	binary := filepath.Join(stage, "app")
 	cmd := exec.CommandContext(ctx, executable, name, "build", "-o", binary, "-trimpath", "-buildvcs=false", "-tags=timetzdata")
 	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("build %s: %w", name, err)
 	}
@@ -396,8 +444,9 @@ ENTRYPOINT ["/app"]
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
-	Domain      string         `yaml:"-"`
-	Networks    map[string]any `yaml:"networks,omitempty"`
+	Roles       map[string]deploymentAppReport `yaml:"-"`
+	Domain      string                         `yaml:"-"`
+	Networks    map[string]any                 `yaml:"networks,omitempty"`
 	Name        string
 	Services    map[string]map[string]any
 	Volumes     map[string]struct{}
@@ -409,6 +458,7 @@ type deploymentStack struct {
 // newDeploymentStack isolates project resources using Compose's project name.
 func newDeploymentStack(name string) deploymentStack {
 	return deploymentStack{
+		Roles:    make(map[string]deploymentAppReport),
 		Name:     name,
 		Services: make(map[string]map[string]any),
 		Volumes:  make(map[string]struct{}),
@@ -419,6 +469,17 @@ func newDeploymentStack(name string) deploymentStack {
 // addApp keeps enabled roles together so process-local queues continue to work.
 func (s *deploymentStack) addApp(app ProjectDescribeApp, c project.Components, image, arch string) {
 	service := app.Name
+	var roles []string
+	if len(app.Runtimes) > 0 {
+		roles = append(roles, "http")
+	}
+	if c.Jobs {
+		roles = append(roles, "worker")
+	}
+	if c.Scheduler {
+		roles = append(roles, "scheduler")
+	}
+	s.Roles[service] = deploymentAppReport{Roles: roles}
 	volume := service + "-data"
 	s.Volumes[volume] = struct{}{}
 	env := map[string]string{"APP_NAME": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}

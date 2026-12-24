@@ -18,7 +18,7 @@ func TestDeploymentCommands(t *testing.T) {
 	if _, err := commandtest.Parse(t.Context(), []string{"deploy:render", "--arch", "amd64"}, root.CommandList()...); err != nil || root.DeployRenderCmd.Arch != "amd64" {
 		t.Fatalf("render: %v", err)
 	}
-	if _, err := commandtest.Parse(t.Context(), []string{"deploy", "--host", "user@host:2222", "--provision", "--grant-docker-access"}, root.CommandList()...); err != nil || root.DeployCmd.Host != "user@host:2222" || !root.DeployCmd.Provision || !root.DeployCmd.GrantDockerAccess {
+	if _, err := commandtest.Parse(t.Context(), []string{"deploy", "--json", "--host", "user@host:2222", "--provision", "--grant-docker-access"}, root.CommandList()...); err != nil || root.DeployCmd.Host != "user@host:2222" || !root.DeployCmd.JSON || !root.DeployCmd.Provision || !root.DeployCmd.GrantDockerAccess {
 		t.Fatalf("deploy: %v", err)
 	}
 	if _, err := commandtest.Parse(t.Context(), []string{"deploy:render", "--arch", "unknown"}, root.CommandList()...); err == nil {
@@ -46,6 +46,9 @@ func TestDeploymentBundle(t *testing.T) {
 	apps := projectDescribeApps(cfg, []project.App{project.DefaultApp(), project.AppForName("worker")})
 	for _, app := range apps {
 		stack.addApp(app, projectDescribeAppComponents(cfg, app.Name), "./build", "arm64")
+	}
+	if strings.Join(stack.Roles["worker"].Roles, ",") != "worker" || strings.Join(stack.Roles["app"].Roles, ",") != "http" {
+		t.Fatal("unexpected deployment roles")
 	}
 	if stack.Services["app"]["healthcheck"] == nil || stack.Services["migrate_app"] == nil || stack.Services["worker"]["healthcheck"] != nil || stack.Services["worker"]["ports"] != nil {
 		t.Fatal("unexpected HTTP or migration ownership")

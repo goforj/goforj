@@ -44,3 +44,7 @@ A disposable Debian 13 amd64 guest hosted two independent Projects. The first us
 ### Release recovery
 
 After the shared ingress change in `fbd579f9`, a two-App deployment on the local Linux arm64 daemon exercised two recovery paths. A deliberately failing health command caused `forj deploy` to exit nonzero, restore the prior generated definitions and return both services to healthy status. The admin container stayed up. The default App changed loopback ports during replacement. A subsequent healthy binary emitted a revision marker through `forj --env production about --json`. After `forj deploy:rollback`, that marker disappeared and the environment remained production. Recovery currently excludes migrations, changed inputs and topology changes. It rebuilds from saved contexts and allows downtime.
+
+### Automation output
+
+Following release recovery commit `464f74ad`, a generated SQLite Project produced identical parseable reports with `forj deploy --json` and `forj deploy --json --verbose`. The reported loopback endpoint returned 200 and the HTTP, worker and scheduler roles matched startup logs. `forj --env production queue:hello-test` produced ten greetings using the command's local queue processing. This leaves cross-process delivery and scheduler ownership to verify. Removed the test stack and volume.

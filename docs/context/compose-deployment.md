@@ -20,6 +20,8 @@ Run the printed `ssh -N` command in a separate terminal to open the private HTTP
 
 After a successful deploy, `deploy/production.yml` records the target for that checkout. Run `forj deploy` again to update it. Use `--verbose` to see Docker build and startup logs. The client keeps the Compose files and sends image build contexts to the daemon.
 
+For CI, run `forj deploy --json`. On success, standard output contains one JSON object with `schema_version`, the Project, environment, architecture, optional SSH host and domain, and the roles and available Docker host addresses for each App. Progress goes to standard error. Check the exit code before reading the report.
+
 ## Share HTTPS across Projects
 
 Point your domain at the Docker host and allow incoming connections on ports 80 and 443. On a host where those ports are available, run the following from the first Project.
