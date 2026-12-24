@@ -53,6 +53,7 @@ func (c *DeployRenderCmd) Run(ctx context.Context) error {
 // DeployCmd selects a Docker destination independently of the portable artifacts.
 type DeployCmd struct {
 	Host              string
+	Revision          string
 	Domain            string
 	Verbose           bool
 	JSON              bool
@@ -64,6 +65,7 @@ type DeployCmd struct {
 func (c *DeployCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy").Summary("Build and start the production Compose stack")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port] (defaults to saved host or active Docker context)")
+	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
 	cmd.Flag(&c.Domain).Help("Serve the default HTTP App through shared HTTPS on ports 80 and 443")
 	cmd.Flag(&c.Provision).Help("Install Docker if needed on a fresh, explicitly selected SSH host")
 	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant the SSH login root-equivalent Docker group access")
@@ -78,6 +80,9 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
+	if err := verifyDeploymentRevision(ctx, c.Revision); err != nil {
+		return err
+	}
 	target, err := deploymentDestination()
 	if err != nil {
 		return err
@@ -174,7 +179,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		return fmt.Errorf("deployment running but release history could not be saved: %w", err)
 	}
 	deploymentProgress.Successf("Deployment ready · %s", stack.Name)
-	report := deploymentReport{SchemaVersion: 1, Project: stack.Name, Environment: "production", Host: c.Host, Domain: stack.Domain, Architecture: arch, Apps: stack.Roles}
+	report := deploymentReport{Revision: c.Revision, SchemaVersion: 1, Project: stack.Name, Environment: "production", Host: c.Host, Domain: stack.Domain, Architecture: arch, Apps: stack.Roles}
 	if !c.JSON && stack.Domain != "" {
 		console.Infof("HTTPS route · https://%s", stack.Domain)
 	}
@@ -266,6 +271,7 @@ func deploymentConsole() *console.Console {
 }
 
 type deploymentReport struct {
+	Revision      string                         `json:"revision,omitempty"`
 	SchemaVersion int                            `json:"schema_version"`
 	Project       string                         `json:"project"`
 	Environment   string                         `json:"environment"`

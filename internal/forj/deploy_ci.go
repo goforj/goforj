@@ -1,0 +1,129 @@
+package forj
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"goforj.dev/command"
+	"goforj.dev/console"
+	"gopkg.in/yaml.v3"
+)
+
+// DeployCICmd creates a reviewable workflow without changing repository settings or uploading secrets.
+type DeployCICmd struct {
+	On       string
+	Branch   string
+	Workflow string
+}
+
+// Define defaults to deploying only after a successful build on the production branch.
+func (c *DeployCICmd) Define(cmd *command.Command) {
+	cmd.Name("deploy:ci").Summary("Generate a GitHub Actions production deployment workflow")
+	cmd.Flag(&c.On).Default("success").In("push", "success", "release").Help("Trigger on push, successful workflow or published release")
+	cmd.Flag(&c.Branch).Default("main").Help("Production branch for push and success triggers")
+	cmd.Flag(&c.Workflow).Default("CI").Help("Exact name of the workflow that must succeed")
+}
+
+const deploymentWorkflowPath = ".github/workflows/forj-deploy.yml"
+
+// Run creates a single workflow and leaves existing customizations untouched.
+func (c *DeployCICmd) Run(context.Context) error {
+	if _, err := os.Stat(".goforj.yml"); err != nil {
+		return err
+	}
+	data, err := c.workflow()
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(deploymentWorkflowPath), 0755); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(deploymentWorkflowPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%s already exists, review it before generating a replacement", deploymentWorkflowPath)
+	}
+	if err != nil {
+		return err
+	}
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return err
+	}
+	console.Successf("Created %s", deploymentWorkflowPath)
+	console.Infof("Use a trusted runner labeled forj-deploy with forj, Docker, build tools and SSH access")
+	console.Infof("Set production variable FORJ_HOST and secret FORJ_PRODUCTION_ENV from deploy/production/.env")
+	return nil
+}
+
+// workflow binds checkout and deployment to the same revision, excluding builds from pull requests.
+func (c *DeployCICmd) workflow() ([]byte, error) {
+	trigger := map[string]any{}
+	revision := "${{ github.sha }}"
+	condition := ""
+	if c.On != "release" && (strings.TrimSpace(c.Branch) == "" || strings.ContainsAny(c.Branch, "*?[]!+\\\r\n") || strings.Contains(c.Branch, "${{")) {
+		return nil, errors.New("--branch requires one literal production branch")
+	}
+	switch c.On {
+	case "push":
+		trigger["push"] = map[string]any{"branches": []string{c.Branch}}
+	case "success":
+		if strings.TrimSpace(c.Workflow) == "" || strings.Contains(c.Workflow, "${{") {
+			return nil, errors.New("--workflow requires a literal workflow name")
+		}
+		trigger["workflow_run"] = map[string]any{"workflows": []string{c.Workflow}, "types": []string{"completed"}, "branches": []string{c.Branch}}
+		revision = "${{ github.event.workflow_run.head_sha }}"
+		condition = "github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_repository.full_name == github.repository"
+	case "release":
+		trigger["release"] = map[string]any{"types": []string{"published"}}
+	default:
+		return nil, fmt.Errorf("unsupported deployment trigger %q", c.On)
+	}
+	// An older successful build must fail the revision check if the branch has advanced.
+	checkout := "refs/heads/" + c.Branch
+	if c.On == "release" {
+		checkout = revision
+	}
+	job := map[string]any{
+		"environment": "production",
+		"runs-on":     []string{"self-hosted", "forj-deploy"},
+		"steps": []any{
+			map[string]any{"uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1", "with": map[string]any{"ref": checkout, "persist-credentials": false}},
+			map[string]any{"name": "Deploy production", "shell": "bash", "env": map[string]string{
+				"FORJ_REVISION":       revision,
+				"FORJ_HOST":           "${{ vars.FORJ_HOST }}",
+				"FORJ_DOMAIN":         "${{ vars.FORJ_DOMAIN }}",
+				"FORJ_PRODUCTION_ENV": "${{ secrets.FORJ_PRODUCTION_ENV }}",
+			}, "run": deploymentWorkflowScript},
+		},
+	}
+	if condition != "" {
+		job["if"] = condition
+	}
+	return yaml.Marshal(map[string]any{
+		"name": "Deploy production", "on": trigger, "permissions": map[string]string{"contents": "read"},
+		"concurrency": map[string]any{"group": "forj-production", "cancel-in-progress": false},
+		"jobs":        map[string]any{"deploy": job},
+	})
+}
+
+const deploymentWorkflowScript = `set -eu
+: "${FORJ_HOST:?Set the production FORJ_HOST variable}"
+: "${FORJ_REVISION:?Missing revision}"
+: "${FORJ_PRODUCTION_ENV:?Set the production FORJ_PRODUCTION_ENV secret}"
+umask 077
+test ! -L deploy
+test ! -L deploy/production
+mkdir -p deploy/production
+test ! -L deploy/production/.env
+test ! -e deploy/production/.env
+trap 'unlink deploy/production/.env' EXIT
+printf '%s\n' "$FORJ_PRODUCTION_ENV" > deploy/production/.env
+unset FORJ_PRODUCTION_ENV
+args=(--host "$FORJ_HOST" --revision "$FORJ_REVISION" --json)
+if [ -n "${FORJ_DOMAIN:-}" ]; then args+=(--domain "$FORJ_DOMAIN"); fi
+forj deploy "${args[@]}"
+`

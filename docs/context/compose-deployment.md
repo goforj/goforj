@@ -22,6 +22,22 @@ After a successful deploy, `deploy/production.yml` records the target for that c
 
 For CI, run `forj deploy --json`. On success, standard output contains one JSON object with `schema_version`, the Project, environment, architecture, optional SSH host and domain, and the roles and available Docker host addresses for each App. Progress goes to standard error. Check the exit code before reading the report.
 
+## Deploy from GitHub Actions
+
+Run `forj deploy:ci` once in your Project. It generates `.github/workflows/forj-deploy.yml` for review. By default, it waits for a successful push build named `CI` on `main`. It ignores pull requests, forks and unsuccessful builds. Choose one trigger when generating the file.
+
+| Trigger | Command |
+| --- | --- |
+| After a successful workflow | `forj deploy:ci --workflow Tests --branch main` |
+| Every push to a branch | `forj deploy:ci --on push --branch main` |
+| Published GitHub release | `forj deploy:ci --on release` |
+
+Use a trusted self-hosted runner labeled `forj-deploy` with this version of `forj`, the Project's build tools, Docker CLI, Compose and a working SSH login with a trusted host key. Keep the runner dedicated to trusted deployments. Prepare Docker on the target before enabling the workflow.
+
+In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination and optionally set `FORJ_DOMAIN`. Store the contents of your production `deploy/production/.env` as the `FORJ_PRODUCTION_ENV` secret. Use the existing production values when deploying to a running stack. The script removes its temporary environment file on exit.
+
+For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. The command checks the checkout before building from source. It does not reuse an image from a previous CI job.
+
 ## Share HTTPS across Projects
 
 Point your domain at the Docker host and allow incoming connections on ports 80 and 443. On a host where those ports are available, run the following from the first Project.

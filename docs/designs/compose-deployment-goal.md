@@ -48,3 +48,7 @@ After the shared ingress change in `fbd579f9`, a two-App deployment on the local
 ### Automation output
 
 Following release recovery commit `464f74ad`, a generated SQLite Project produced identical parseable reports with `forj deploy --json` and `forj deploy --json --verbose`. The reported loopback endpoint returned 200 and the HTTP, worker and scheduler roles matched startup logs. `forj --env production queue:hello-test` produced ten greetings using the command's local queue processing. This leaves cross-process delivery and scheduler ownership to verify. Removed the test stack and volume.
+
+### GitHub Actions and commit selection
+
+After JSON support in `934aa4cb`, generated the default workflow with `forj deploy:ci` in a fresh two-App Git fixture. Ran the generated Bash step locally against a disposable Debian 13 amd64 guest, with a synthetic production environment. Both HTTP readiness probes returned 200. The report matched the checked-out commit. Replaying the first commit after advancing the branch failed before Docker access. Deploying the new commit and repeating it succeeded. The temporary environment file was removed. The guest, ephemeral SSH key and disks were removed. Tests check the push, successful push workflow and published release definitions, including rejection of pull-request build events. GitHub-hosted event delivery remains unverified.
