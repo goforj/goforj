@@ -1,0 +1,92 @@
+package forj
+
+import (
+	"os"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+// TestDeploymentPromptSelection protects unattended deployments and saved local selections.
+func TestDeploymentPromptSelection(t *testing.T) {
+	empty := deploymentTarget{}
+	cmd := DeployCmd{}
+	if !cmd.firstRun(empty) || cmd.firstRun(deploymentTarget{Project: "local"}) || cmd.firstRun(deploymentTarget{Host: "remote"}) {
+		t.Fatal("unexpected first deployment detection")
+	}
+	for _, c := range []DeployCmd{{JSON: true}, {NoInteraction: true}, {Revision: "sha"}, {Host: "host"}, {Domain: "a.test"}, {Ingress: "external"}, {Provision: true}, {GrantDockerAccess: true}} {
+		if c.firstRun(empty) {
+			t.Fatalf("unexpected prompt for %+v", c)
+		}
+	}
+}
+
+// TestDeploymentPrompt exercises terminal cancellation without touching the developer's Docker context.
+func TestDeploymentPrompt(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		web   bool
+		want  string
+	}{
+		{"", false, "cancelled"}, {"\n", true, "cancelled"}, {"\n", false, ""}, {"\n\n", true, ""},
+		{"bad host\n", true, "SSH host"}, {"\ninvalid\n", true, "DNS name"}, {"\nSHOP.example.com.\n", true, ""},
+	} {
+		var out strings.Builder
+		c := DeployCmd{}
+		err := c.askDestination(t.Context(), "shop", tc.web, strings.NewReader(tc.input), &out)
+		if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%q: %v", tc.input, err)
+		}
+		if !tc.web && strings.Contains(out.String(), "Public domain") || strings.Contains(tc.input, "SHOP") && c.Domain != "shop.example.com" {
+			t.Fatalf("%q: %s %s", tc.input, c.Domain, out.String())
+		}
+	}
+}
+
+// TestDeploymentInstallConsent verifies that a fresh host requires affirmative input for privilege changes.
+func TestDeploymentInstallConsent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX SSH fixture")
+	}
+	const ssh = `#!/bin/sh
+if [ "$1" != "-T" ]; then exit 1; fi
+if [ "$MODE" = ready ] || [ -e installed ]; then echo ready
+elif [ "$MODE" = incomplete ]; then echo incomplete
+elif [ "$#" -gt 10 ]; then echo "$*" >installed; echo "package details"; if [ "$MODE" = failed ]; then exit 1; fi
+else echo fresh debian 13 x86_64 1000
+fi`
+	for _, tc := range []struct{ mode, answer, want string }{
+		{"ready", "", ""}, {"incomplete", "", "Compose plugin"}, {"fresh", "", "cancelled"}, {"fresh", "\n", "cancelled"},
+		{"fresh", "no\n", "cancelled"}, {"fresh", "yes\n", ""}, {"fresh", "Y\n", ""}, {"failed", "yes\n", "install Docker"}, {"verbose", "y\n", ""},
+	} {
+		t.Run(tc.mode+strings.TrimSpace(tc.answer), func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("PATH", dir)
+			t.Setenv("MODE", tc.mode)
+			if err := os.WriteFile("ssh", []byte(ssh), 0700); err != nil {
+				t.Fatal(err)
+			}
+			c := DeployCmd{Verbose: tc.mode == "verbose"}
+			var out strings.Builder
+			err := c.askDestination(t.Context(), "shop", false, strings.NewReader("user@host\n"+tc.answer), &out)
+			if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("%v %s", err, out.String())
+			}
+			if (tc.mode != "ready" && tc.mode != "incomplete") != strings.Contains(out.String(), "root-equivalent") || c.Host != "user@host" {
+				t.Fatal(out.String())
+			}
+			raw, err := os.ReadFile("installed")
+			if strings.Contains(out.String(), "package details") != (tc.mode == "failed" || tc.mode == "verbose") {
+				t.Fatal(out.String())
+			}
+			if tc.mode == "verbose" || tc.mode == "failed" || tc.mode == "fresh" && tc.want == "" {
+				if err != nil || !strings.Contains(string(raw), "sudo -n sh -s -- grant") {
+					t.Fatal(string(raw), err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatal("unexpected installation")
+			}
+		})
+	}
+}

@@ -1,8 +1,10 @@
 package forj
 
 import (
+	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -57,4 +59,59 @@ func TestDeploymentRevision(t *testing.T) {
 	check(rev, "local changes")
 	git("add", "main.go")
 	check(rev, "local changes")
+}
+
+// TestDeploymentBuildSource checks isolation for a nested Project even when the build is cancelled.
+func TestDeploymentBuildSource(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if _, _, err := deploymentBuildSource(ctx, "missing"); err == nil {
+		t.Fatal("accepted a non-repository")
+	}
+	git := func(args ...string) string {
+		t.Helper()
+		out, err := exec.CommandContext(ctx, "git", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q")
+	if err := os.Mkdir("shop", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("shop/openapi.json", []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "shop/openapi.json")
+	git("commit", "-qm", "test: record generated placeholder")
+	rev := git("rev-parse", "HEAD")
+	if err := os.Chdir("shop"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := deploymentBuildSource(ctx, strings.Repeat("0", len(rev))); err == nil {
+		t.Fatal("accepted a missing revision")
+	}
+	source, cleanup, err := deploymentBuildSource(ctx, rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(source, "openapi.json")
+	if data, err := os.ReadFile(path); err != nil || string(data) != "original" {
+		t.Fatal(string(data), err)
+	}
+	if err := os.WriteFile(path, []byte("generated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyDeploymentRevision(ctx, rev); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := cleanup(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(source); !os.IsNotExist(err) {
+		t.Fatal("worktree remains")
+	}
 }

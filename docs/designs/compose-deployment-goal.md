@@ -124,3 +124,13 @@ The private ACME authority did not issue a two-minute certificate during the tes
 In a disposable container, hiding the NGINX PID file forced a reload failure when adding a second domain. The original route list and HTTPS response survived. Restoring the PID file and retrying brought both domains online.
 
 A separate test gave two HTTP containers the same Docker alias and removed the first after checking the replacement. One of 100 HTTPS probes failed. The final 62 requests all reached the replacement. This test exercised Docker DNS in the released proxy. The MVP does not guarantee uninterrupted backend replacement.
+
+### Guided first deploy and revision builds
+
+On December 24, 2026, created a Project with `forj new myapp --no-global` in a terminal. Accepted the suggested module, chose the API preset and skipped agent setup. From the new directory, `forj deploy` asked for an SSH host and an optional domain. The SQLite migration exited successfully and the private App returned a ready response and `Hello, World!`.
+
+A separate fresh HTTP Project exercised the installation prompt on Debian 13. Confirming the displayed package and Docker group changes installed Docker. The next bare `forj deploy` asked no questions and kept the same container and loopback address. A local arm64 deployment also passed readiness.
+
+The generated workflow script initially failed on a clean Git commit because the build populated an OpenAPI placeholder and wrote index files. Revision builds now run in a temporary detached Git worktree. The original checkout still has to pass the revision check before activation. Running the generated script against the guest from two successive commits returned both expected revision IDs, removed the temporary production environment file and served the changed response.
+
+A local sender delivered signed workflow completion events to the running `forj deploy:listen` process. A failed build returned 204, a successful build returned 202 and a duplicate returned 204. The receiver fetched a third commit from a local Git origin, fast-forwarded the dedicated clone and deployed it to the guest. The App served `Hello, webhook release!` and the other two Projects returned ready responses. This exercise used fixture events. Delivery from GitHub remains an external check.

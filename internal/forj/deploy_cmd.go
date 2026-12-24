@@ -48,12 +48,13 @@ func (c *DeployRenderCmd) Run(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	_, err = renderDeployment(ctx, c.Arch, "", c.Ingress)
+	_, err = renderDeployment(ctx, c.Arch, "", c.Ingress, "")
 	return err
 }
 
 // DeployCmd selects a Docker destination independently of the portable artifacts.
 type DeployCmd struct {
+	NoInteraction     bool
 	Host              string
 	Revision          string
 	Ingress           string
@@ -67,6 +68,7 @@ type DeployCmd struct {
 // Define keeps deployment from source to one command.
 func (c *DeployCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy").Summary("Build and start the production Compose stack")
+	cmd.Flag(&c.NoInteraction).Help("Use the saved destination or active Docker context without prompts")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port] (defaults to saved host or active Docker context)")
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
 	cmd.Flag(&c.Ingress).In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
@@ -91,6 +93,16 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	if err != nil {
 		return err
 	}
+	if c.firstRun(target) && deploymentTerminal() {
+		cfg, err := project.LoadProjectConfig()
+		if err != nil {
+			return err
+		}
+		components := projectDescribeAppComponents(cfg, project.DefaultAppName)
+		if err := c.askDestination(ctx, cfg.ProjectName, components.WebAPI || components.WebUI, os.Stdin, os.Stderr); err != nil {
+			return err
+		}
+	}
 	if c.Ingress == "" {
 		c.Ingress = target.Ingress
 	}
@@ -111,7 +123,7 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 		if c.Host == "" {
 			return errors.New("specify --host USER@HOST explicitly when using --provision")
 		}
-		if err := provision.Host(ctx, c.Host, false, c.GrantDockerAccess, os.Stderr); err != nil {
+		if err := provision.Deploy(ctx, c.Host, provision.Options{Grant: c.GrantDockerAccess, Verbose: c.Verbose}, os.Stderr); err != nil {
 			return err
 		}
 	}
@@ -151,7 +163,7 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	default:
 		return fmt.Errorf("unsupported Docker architecture %q", strings.TrimSpace(string(raw)))
 	}
-	stack, err := renderDeployment(ctx, arch, c.Domain, c.Ingress)
+	stack, err := renderDeployment(ctx, arch, c.Domain, c.Ingress, c.Revision)
 	if err != nil {
 		return err
 	}
@@ -359,7 +371,7 @@ func deploymentDestination() (deploymentTarget, error) {
 }
 
 // renderDeployment keeps development credentials outside all image build contexts.
-func renderDeployment(ctx context.Context, arch, domain, ingress string) (*deploymentStack, error) {
+func renderDeployment(ctx context.Context, arch, domain, ingress, revision string) (result *deploymentStack, runErr error) {
 	cfg, err := project.LoadProjectConfig()
 	if err != nil {
 		return nil, err
@@ -397,13 +409,18 @@ func renderDeployment(ctx context.Context, arch, domain, ingress string) (*deplo
 			return nil, readErr
 		}
 	}
+	source, cleanup, err := deploymentBuildSource(ctx, revision)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { runErr = errors.Join(runErr, cleanup()) }()
 	for _, app := range apps {
 		components := projectDescribeAppComponents(cfg, app.Name)
 		if !components.HasRuntime() {
 			return nil, fmt.Errorf("App %s has no HTTP, worker or scheduler role to run", app.Name)
 		}
 		deploymentProgress.Actionf("Building %s for linux/%s", app.Name, arch)
-		image, err := packageDeploymentApp(ctx, dir, app.Name, arch)
+		image, err := packageDeploymentApp(ctx, dir, app.Name, arch, source)
 		if err != nil {
 			return nil, err
 		}
@@ -424,7 +441,7 @@ func renderDeployment(ctx context.Context, arch, domain, ingress string) (*deplo
 }
 
 // packageDeploymentApp stages a complete image context before changing the active Compose file.
-func packageDeploymentApp(ctx context.Context, dir, name, arch string) (string, error) {
+func packageDeploymentApp(ctx context.Context, dir, name, arch, source string) (string, error) {
 	stage, err := os.MkdirTemp(dir, ".build-")
 	if err != nil {
 		return "", err
@@ -438,8 +455,12 @@ func packageDeploymentApp(ctx context.Context, dir, name, arch string) (string, 
 	if err := os.Mkdir(contextDir, 0700); err != nil {
 		return "", err
 	}
-	binary := filepath.Join(stage, "app")
+	binary, err := filepath.Abs(filepath.Join(stage, "app"))
+	if err != nil {
+		return "", err
+	}
 	cmd := exec.CommandContext(ctx, executable, name, "build", "-o", binary, "-trimpath", "-buildvcs=false", "-tags=timetzdata")
+	cmd.Dir = source
 	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {

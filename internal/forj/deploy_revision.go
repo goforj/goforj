@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var deploymentCommit = regexp.MustCompile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
@@ -40,4 +43,33 @@ func verifyDeploymentRevision(ctx context.Context, revision string) error {
 		return errors.New("deployment source has local changes, use a clean checkout of the tested revision")
 	}
 	return nil
+}
+
+// deploymentBuildSource isolates generated OpenAPI and frontend files from the checkout checked before activation.
+func deploymentBuildSource(ctx context.Context, revision string) (string, func() error, error) {
+	if revision == "" {
+		return "", func() error { return nil }, nil
+	}
+	prefix, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-prefix").Output()
+	if err != nil {
+		return "", nil, fmt.Errorf("locate deployment project: %w", err)
+	}
+	dir, err := os.MkdirTemp("", "forj-release-")
+	if err != nil {
+		return "", nil, err
+	}
+	tree := filepath.Join(dir, "source")
+	if out, err := exec.CommandContext(ctx, "git", "worktree", "add", "--quiet", "--detach", tree, revision).CombinedOutput(); err != nil {
+		os.RemoveAll(dir)
+		return "", nil, fmt.Errorf("check out deployment revision: %w: %s", err, out)
+	}
+	cleanup := func() error {
+		clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		if out, err := exec.CommandContext(clean, "git", "worktree", "remove", "--force", tree).CombinedOutput(); err != nil {
+			return fmt.Errorf("remove deployment worktree %s: %w: %s", tree, err, out)
+		}
+		return os.Remove(dir)
+	}
+	return filepath.Join(tree, strings.TrimRight(string(prefix), "\r\n")), cleanup, nil
 }

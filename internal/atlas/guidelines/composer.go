@@ -41,6 +41,7 @@ func Compose(p project.Project) string {
 
 	out.WriteString("## Framework Workflow\n\n")
 	out.WriteString("- In a development checkout, `forj up` starts only the selected Compose services. `forj dev` runs the full development session.\n")
+	out.WriteString("- On the first interactive `forj deploy`, choose SSH or the active Docker context and optionally a domain for the default HTTP App. Review host changes before approving installation. For unattended deployments, specify the target explicitly or verify the saved destination before using `--no-interaction`.\n")
 	out.WriteString("- From source, `forj deploy:render` builds a portable Linux Compose bundle in `deploy/production/`. Keep its .env private. `forj deploy` runs generated migrations before replacing Apps. Check schema compatibility with the running version. Check the saved SSH host or active Docker context first.\n")
 	out.WriteString("- Use `forj deploy --ingress external` for an existing container proxy. Apps keep their environment and expose HTTP only on the Compose network.\n")
 	out.WriteString("- The first `forj deploy --domain NAME` starts GoForj Ingress on ports 80 and 443 on a fresh host. Existing managed Caddy hosts keep Caddy. Use `forj deploy:unroute` to withdraw a GoForj Ingress route while keeping the App online. Check DNS, port availability and the saved host and domain before deploying.\n")

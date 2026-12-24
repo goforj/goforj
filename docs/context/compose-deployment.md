@@ -1,10 +1,16 @@
 # Compose deployment prototype
 
-From a GoForj Project with a web App, worker or scheduler, run the following command against your active Docker context. You need the Project's build tools and Docker with the Compose plugin.
+Deploy a Project with a web App, worker or scheduler from your checkout. You need the Project's build tools and the Docker CLI with the Compose plugin. To start a new Project, run these commands and choose a preset with an HTTP App in the wizard.
 
 ```sh
+forj new shop
+cd shop
 forj deploy
 ```
+
+The wizard suggests `example.com/shop` as the module path. Edit it to match your repository. On the first interactive deployment, enter an SSH destination such as `deploy@shop.example.com` or press Enter to use the active Docker context. For a default HTTP App, enter a domain for HTTPS or press Enter to keep the service private. On a supported fresh SSH host, review the Docker installation plan and confirm it to continue. Adding your login to the Docker group grants root-equivalent access.
+
+Run `forj deploy` again to reuse the saved settings. An explicit destination or routing flag skips the questions. For scripts, `--no-interaction` uses the saved settings or the active Docker context. JSON output, revision checks, CI and redirected streams also skip the questions.
 
 GoForj builds Linux binaries for the Docker host, creates `deploy/production/`, starts the stack and waits for readiness. Open the printed HTTP URL on the Docker host. Each web App gets a loopback port. Add a domain to enable shared HTTPS, or use your existing reverse proxy. Use unique Project names on a shared daemon because the normalized name determines the Compose project and its volumes.
 
@@ -36,7 +42,7 @@ Use a trusted self-hosted runner labeled `forj-deploy` with this version of `for
 
 In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination and optionally set `FORJ_DOMAIN`. Store the contents of your production `deploy/production/.env` as the `FORJ_PRODUCTION_ENV` secret. Use the existing production values when deploying to a running stack. The script removes its temporary environment file on exit.
 
-For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. The command checks the checkout before building from source. It does not reuse an image from a previous CI job.
+For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. GoForj builds the selected commit in a temporary Git worktree so generated files stay out of the runner checkout. It checks the original checkout again before activation. Include all required source files in Git.
 
 ## Receive GitHub webhooks
 

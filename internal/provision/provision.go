@@ -2,6 +2,7 @@
 package provision
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
@@ -42,6 +43,19 @@ func SSHArgs(host string) ([]string, error) {
 
 // Host checks a new SSH session after installation so Docker access is verified as the deploy user.
 func Host(ctx context.Context, host string, dryRun, grant bool, out io.Writer) error {
+	return Deploy(ctx, host, Options{DryRun: dryRun, Grant: grant, Verbose: true}, out)
+}
+
+// Options separates explicit installation flags from a terminal approval of the displayed plan.
+type Options struct {
+	DryRun  bool
+	Grant   bool
+	Verbose bool
+	Confirm func() error
+}
+
+// Deploy binds installation to the exact plan produced by this inspection.
+func Deploy(ctx context.Context, host string, options Options, out io.Writer) error {
 	args, err := SSHArgs(host)
 	if err != nil {
 		return err
@@ -57,14 +71,26 @@ func Host(ctx context.Context, host string, dryRun, grant bool, out io.Writer) e
 		fmt.Fprintln(out, "Docker and Compose are ready")
 		return nil
 	}
-	install, err := installation(state, grant, dryRun, out)
-	if err != nil || dryRun {
+	install, err := installation(state, options.Grant || options.Confirm != nil, options.DryRun, out)
+	if err != nil || options.DryRun {
 		return err
+	}
+	if options.Confirm != nil {
+		if err := options.Confirm(); err != nil {
+			return err
+		}
 	}
 	cmd := exec.CommandContext(ctx, "ssh", append(args, install...)...)
 	cmd.Stdin = strings.NewReader(aptScript)
-	cmd.Stdout, cmd.Stderr = out, os.Stderr
+	var logs bytes.Buffer
+	if options.Verbose {
+		cmd.Stdout, cmd.Stderr = out, os.Stderr
+	} else {
+		fmt.Fprintf(out, "Installing Docker on %s...\n", host)
+		cmd.Stdout, cmd.Stderr = &logs, &logs
+	}
 	if err := cmd.Run(); err != nil {
+		fmt.Fprint(out, logs.String())
 		return fmt.Errorf("install Docker on %s: %w", host, err)
 	}
 	state, err = inspect(ctx, args)

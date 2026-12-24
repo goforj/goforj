@@ -784,15 +784,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.errorMsg = "Project name is required."
 					return m, nil
 				}
-				m.config.ProjectName = m.projectInput.Value()
-				m.banner.frame = bannerFrames - 1
-				m.stage = StageModuleName
-				m.projectInput.Blur()
-				m.moduleInput.Placeholder = "example.com/" + m.projectSlug()
-				m.moduleInput.Focus()
-				m.moduleInput.CharLimit = 128
-				m.moduleInput.SetWidth(40)
-				m.errorMsg = ""
+				m.openModule()
 				return m, nil
 			}
 			var cmd tea.Cmd
@@ -2552,6 +2544,8 @@ func packageJSONHasNpmDev(root string) bool {
 
 // NewProjectCmd owns interactive and schema-driven project creation.
 type NewProjectCmd struct {
+	// Directory supplies convenient defaults for a named child directory.
+	Directory string
 	// Verbose includes per-stage render counts in the interactive wizard.
 	Verbose bool
 	// Schema emits the versioned creation contract without starting the wizard.
@@ -2605,6 +2599,7 @@ func NewNewProjectCmd(logger *logger.AppLogger, renderer *ProjectRenderer) *NewP
 // Define exposes the project wizard as the `forj new` command.
 func (c *NewProjectCmd) Define(cmd *command.Command) {
 	cmd.Name("new").Summary("Create a GoForj project")
+	cmd.Arg(&c.Directory).Optional().Help("Project directory name, for example myapp")
 	cmd.Flag(&c.Verbose).Short('v').Help("Show detailed project rendering counts")
 	cmd.Flag(&c.Schema).Help("Print the versioned JSON creation schema")
 	cmd.Flag(&c.NoInteraction).Help("Create using explicit options without a terminal wizard")
@@ -2625,10 +2620,48 @@ func (c *NewProjectCmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.AllowNonEmpty).Help("Allow creating a project in a non-empty directory")
 }
 
+// openModule keeps named creation and the first wizard step in sync.
+func (m *model) openModule() {
+	m.config.ProjectName = m.projectInput.Value()
+	m.banner.frame = bannerFrames - 1
+	m.stage = StageModuleName
+	m.projectInput.Blur()
+	m.moduleInput.Placeholder = "example.com/" + m.projectSlug()
+	m.moduleInput.Focus()
+	m.moduleInput.CharLimit = 128
+	m.moduleInput.SetWidth(40)
+	m.errorMsg = ""
+}
+
+// directoryDefaults keeps the positional shortcut inside a single child directory.
+func (c *NewProjectCmd) directoryDefaults() error {
+	if c.Directory == "" {
+		return nil
+	}
+	if c.Name != "" || c.Path != "" {
+		return fmt.Errorf("use either a directory argument or --name and --path")
+	}
+	if len([]rune(c.Directory)) > 64 || strings.ContainsAny(c.Directory, `/\`) || strings.TrimSpace(c.Directory) != c.Directory {
+		return fmt.Errorf("use a single project directory name of up to 64 characters")
+	}
+	module := "example.com/" + c.Directory
+	if err := validateNewProjectModulePath(module); err != nil {
+		return err
+	}
+	c.Name, c.Path = c.Directory, c.Directory
+	if c.Module == "" {
+		c.Module = module
+	}
+	return nil
+}
+
 // Run selects schema discovery, argument-driven creation, or the interactive project wizard.
 func (c *NewProjectCmd) Run() error {
 	if c.Schema {
 		return writeProjectCreationSchema()
+	}
+	if err := c.directoryDefaults(); err != nil {
+		return err
 	}
 	if c.NoInteraction {
 		m, err := c.noninteractiveModel()
@@ -2641,7 +2674,14 @@ func (c *NewProjectCmd) Run() error {
 		allowNonEmpty: c.AllowNonEmpty,
 	})
 	wizard.noGlobal = c.NoGlobal
-	wizard.banner = newProjectBanner()
+	if c.Directory != "" {
+		wizard.projectInput.SetValue(c.Name)
+		wizard.pathInput.SetValue(c.Path)
+		wizard.moduleInput.SetValue(c.Module)
+		wizard.openModule()
+	} else {
+		wizard.banner = newProjectBanner()
+	}
 	resultModel, err := tea.NewProgram(wizard).Run()
 	if err != nil {
 		return projectWizardError(err)
