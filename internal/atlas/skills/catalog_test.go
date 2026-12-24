@@ -11,6 +11,7 @@ import (
 // TestCatalogContainsFoundationSkills covers the catalog entries outside the workflow section checks.
 func TestCatalogContainsFoundationSkills(t *testing.T) {
 	for _, name := range []string{
+		"goforj-authorization",
 		"goforj-feature-rollouts",
 		"goforj-app-architecture",
 		"goforj-app-registration",
@@ -370,5 +371,18 @@ func TestScheduleGuidance(t *testing.T) {
 	if !ok || !strings.Contains(guide.Content, ScheduleDesign) ||
 		!strings.Contains(guide.Content, `def.Name("tickets:check").EveryMinute()`) {
 		t.Fatal("missing schedule definition guidance")
+	}
+}
+
+// TestAuthorizationCollectionGuidance keeps the installed skill aligned with the generated Desk fixture.
+func TestAuthorizationCollectionGuidance(t *testing.T) {
+	skill, ok := ByName("goforj-authorization")
+	if !ok {
+		t.Fatal("missing authorization skill")
+	}
+	for _, phrase := range []string{"before search, counts, pagination and exports", "same scope for audit history", "check every target inside the write transaction", "mixed batch with an allowed item first"} {
+		if !strings.Contains(skill.Content, phrase) {
+			t.Fatalf("missing authorization guidance %q", phrase)
+		}
 	}
 }

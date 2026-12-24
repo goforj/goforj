@@ -200,7 +200,7 @@ func prSentinelRenderCombos() []renderCombo {
 			cfg: project.Components{
 				CLI: true, DemoApp: true, Mail: true, Auth: true, OAuth: true, WebAPI: true, WebUI: true,
 				Metrics: true, Observability: true, Grafana: true, Docker: true, DatabaseMySQL: true,
-				Scheduler: true, Search: true, Cache: true, Events: true, Storage: true, Feature: true, Jobs: true, Notification: true,
+				Authorization: true, RBAC: true, Scheduler: true, Search: true, Cache: true, Events: true, Storage: true, Feature: true, Jobs: true, Notification: true,
 			},
 		},
 		{
@@ -208,7 +208,7 @@ func prSentinelRenderCombos() []renderCombo {
 			cfg: project.Components{
 				CLI: true, DemoApp: true, Mail: true, Auth: true, OAuth: true, WebAPI: true, WebUI: true,
 				Metrics: true, Observability: true, Grafana: true, Docker: true, DatabasePostgres: true,
-				Scheduler: true, Search: true, Cache: true, Events: true, Storage: true, Feature: true, Jobs: true, Notification: true,
+				Authorization: true, RBAC: true, Scheduler: true, Search: true, Cache: true, Events: true, Storage: true, Feature: true, Jobs: true, Notification: true,
 			},
 		},
 		{

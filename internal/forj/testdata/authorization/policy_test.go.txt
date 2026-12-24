@@ -1,0 +1,24 @@
+package articles_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"example.com/portal/internal/articles"
+	"github.com/goforj/authz"
+)
+
+// TestUnimplementedPolicyDenies executes the generated policy before the domain supplies any rules.
+func TestUnimplementedPolicyDenies(t *testing.T) {
+	for _, ids := range [][2]string{{"alice", "alice"}, {"alice", "bob"}, {"", ""}} {
+		if err := articles.PublishPolicy(t.Context(), ids[0], ids[1]); !errors.Is(err, authz.ErrDenied) {
+			t.Fatalf("policy for %q returned %v", ids, err)
+		}
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := articles.PublishPolicy(ctx, "alice", "alice"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}

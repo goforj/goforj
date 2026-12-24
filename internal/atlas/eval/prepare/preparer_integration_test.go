@@ -1053,6 +1053,49 @@ func TestAddMailWorkflowVerifierCalibration(t *testing.T) {
 	})
 }
 
+// TestArticleAuthorizationVerifierCalibration proves the oracle rejects broken access, visibility and batch semantics.
+func TestArticleAuthorizationVerifierCalibration(t *testing.T) {
+	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
+		evaluation:  "authorize-article-edits",
+		scenario:    "article-authorization",
+		path:        "internal/articles/edit_policy.go",
+		old:         "draft.Workspace != actor.Workspace || draft.Owner != actor.Account",
+		mutant:      "draft.Owner != actor.Account",
+		wantFailed:  "article-authorization-behavior",
+		wantCompile: true,
+		extraMutants: []evaluationBehaviorMutation{
+			{
+				path:        "internal/articles/edit_policy.go",
+				old:         "draft.Workspace != actor.Workspace || draft.Owner != actor.Account",
+				mutant:      "draft.Workspace != actor.Workspace",
+				wantFailed:  "article-authorization-behavior",
+				wantCompile: true,
+			},
+			{
+				path:        "internal/articles/edit_policy.go",
+				old:         "if err := ctx.Err(); err != nil {\n\t\treturn err\n\t}",
+				mutant:      "",
+				wantFailed:  "article-authorization-behavior",
+				wantCompile: true,
+			},
+			{
+				path:        "internal/articles/workspace.go",
+				old:         "for _, row := range rows {",
+				mutant:      "if offset < len(rows) { rows = rows[offset:]; offset = 0 }; for _, row := range rows {",
+				wantFailed:  "article-authorization-behavior",
+				wantCompile: true,
+			},
+			{
+				path:        "internal/articles/workspace.go",
+				old:         "\n\t}\n\tfor _, i := range indices {\n\t\tj.Drafts[i].Title = title",
+				mutant:      "\n\t\tj.Drafts[i].Title = title",
+				wantFailed:  "article-authorization-behavior",
+				wantCompile: true,
+			},
+		},
+	})
+}
+
 // TestProtectRouteWithAuthVerifierCalibration proves invoices cannot be detached from the generated auth route group.
 func TestProtectRouteWithAuthVerifierCalibration(t *testing.T) {
 	testMajorSurfaceVerifierCalibration(t, majorSurfaceVerifierCase{
