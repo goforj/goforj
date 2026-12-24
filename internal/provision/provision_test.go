@@ -3,6 +3,7 @@ package provision
 import (
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -34,7 +35,7 @@ func TestInstallation(t *testing.T) {
 		for _, arch := range []string{"x86_64", "aarch64"} {
 			prefix := "fresh " + distro + " " + arch + " "
 			args, err := installation(prefix+"0", false, false, io.Discard)
-			if err != nil || strings.Join(args, " ") != "sh -s -- keep" {
+			if err != nil || strings.Join(args, " ") != "sh -s -- keep fresh" {
 				t.Fatalf("root %q: %v %v", prefix, args, err)
 			}
 			if _, err := installation(prefix+"1000", false, false, io.Discard); err == nil {
@@ -44,7 +45,7 @@ func TestInstallation(t *testing.T) {
 				t.Fatal(err)
 			}
 			args, err = installation(prefix+"1000", true, false, io.Discard)
-			if err != nil || strings.Join(args, " ") != "sudo -n sh -s -- grant" {
+			if err != nil || strings.Join(args, " ") != "sudo -n sh -s -- grant fresh" {
 				t.Fatalf("non-root %q: %v %v", prefix, args, err)
 			}
 		}
@@ -109,5 +110,90 @@ fi
 	}
 	if err := Host(t.Context(), "-x", false, false, io.Discard); err == nil {
 		t.Fatal("invalid destination accepted")
+	}
+}
+
+// TestClientInstallation keeps the original approval boundary when only the engine is missing.
+func TestClientInstallation(t *testing.T) {
+	const state = "client debian 13 x86_64 "
+	var out strings.Builder
+	if args, err := installation(state+"1000", false, true, &out); err != nil || len(args) > 0 || !strings.Contains(out.String(), "Keep the installed Docker CLI") {
+		t.Fatalf("dry run: %v %v %s", args, err, out.String())
+	}
+	if _, err := installation(state+"1000", false, false, io.Discard); err == nil {
+		t.Fatal("unexpected group grant")
+	}
+	if _, err := installation("client ubuntu 24.04 x86_64 0", true, false, io.Discard); err == nil {
+		t.Fatal("unverified package layout accepted")
+	}
+	for uid, want := range map[string]string{"0": "sh -s -- keep client", "1000": "sudo -n sh -s -- grant client"} {
+		args, err := installation(state+uid, true, false, io.Discard)
+		if err != nil || strings.Join(args, " ") != want {
+			t.Fatalf("uid %s: %v %v", uid, args, err)
+		}
+	}
+}
+
+// TestRuntimeInspection runs the embedded probe with isolated package, service and data paths.
+func TestRuntimeInspection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX provisioning scripts")
+	}
+	for _, tc := range []struct{ name, tools, owner, marker, want string }{
+		{"empty", "", "", "", "fresh"},
+		{"client", "docker", "docker-cli", "", "client"},
+		{"client with compose", "docker docker-compose", "docker-cli", "", "client"},
+		{"custom client", "docker", "custom", "", "existing"},
+		{"standalone compose", "docker-compose", "", "", "existing"},
+		{"daemon", "docker dockerd", "docker-cli", "", "existing"},
+		{"containerd", "containerd", "", "", "existing"},
+		{"podman", "podman", "", "", "existing"},
+		{"data", "docker", "docker-cli", "/var/lib/docker", "existing"},
+		{"socket", "docker", "docker-cli", "/run/docker.sock", "existing"},
+		{"unit", "docker", "docker-cli", "/usr/lib/systemd/system/docker.service", "existing"},
+		{"config", "docker", "docker-cli", "/etc/docker", "existing"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			bin := dir + "/usr/bin"
+			if err := os.MkdirAll(bin, 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin)
+			t.Setenv("OWNER", tc.owner)
+			write := func(path, body string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte(body), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, tool := range strings.Fields(tc.tools) {
+				write(bin+"/"+tool, "#!/bin/sh\nexit 1\n")
+			}
+			write(bin+"/dpkg-query", `#!/bin/sh
+case "$2" in
+ */docker-compose) echo "docker-compose: $2" ;;
+ *) echo "$OWNER: $2" ;;
+esac
+`)
+			if tc.marker != "" {
+				if strings.HasSuffix(tc.marker, "docker") {
+					if err := os.MkdirAll(dir+tc.marker, 0700); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					write(dir+tc.marker, "")
+				}
+			}
+			script := strings.NewReplacer("/usr/", dir+"/usr/", "/etc/", dir+"/etc/", "/var/", dir+"/var/", "/run/", dir+"/run/").Replace(runtimeScript)
+			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", script+"\ninstallation_kind")
+			output, err := cmd.CombinedOutput()
+			if err != nil || strings.TrimSpace(string(output)) != tc.want {
+				t.Fatalf("expected %s, got %s: %v", tc.want, output, err)
+			}
+		})
 	}
 }

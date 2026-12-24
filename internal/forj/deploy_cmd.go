@@ -73,7 +73,7 @@ func (c *DeployCmd) Define(cmd *command.Command) {
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
 	cmd.Flag(&c.Ingress).In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
 	cmd.Flag(&c.Domain).Help("Serve the default HTTP App through shared HTTPS on ports 80 and 443")
-	cmd.Flag(&c.Provision).Help("Install Docker if needed on a fresh, explicitly selected SSH host")
+	cmd.Flag(&c.Provision).Help("Install Docker if needed on an explicitly selected SSH host")
 	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant the SSH login root-equivalent Docker group access")
 	cmd.Flag(&c.JSON).Help("Write a deployment report to stdout and progress to stderr")
 	cmd.Flag(&c.Verbose).Help("Stream Docker build and startup details")

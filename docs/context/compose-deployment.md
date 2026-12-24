@@ -163,7 +163,7 @@ forj deploy --host root@shop.example.com --provision
 
 For a dedicated account with passwordless sudo, add `--grant-docker-access` to grant root-equivalent access through the Docker group. GoForj requires an explicit `--host` for provisioning. Subsequent deploys need only `forj deploy`.
 
-The check reports the distribution, architecture and proposed installation on a fresh host. If the login can already use Docker and Compose, the command reports that the host is ready. If it detects existing runtime files, missing Compose or an inaccessible daemon, resolve that installation separately.
+The check reports the distribution, architecture and proposed installation. On Debian 13, a host with the distribution’s `docker-cli` package and no local runtime or Docker data can keep its client tools. GoForj installs the missing engine and any missing Buildx or Compose packages. If the login can already use Docker and Compose, the command reports that the host is ready. If it detects existing runtime files, missing Compose or an inaccessible daemon, resolve that installation separately.
 
 For a dedicated deployment account with passwordless sudo, the following command installs Docker Engine, Buildx and Compose through the distribution's apt repositories. It enables Docker at boot and adds the SSH account to the Docker group. Membership gives the account root-equivalent access.
 

@@ -16,6 +16,9 @@ import (
 	"time"
 )
 
+//go:embed scripts/v1/runtime.sh
+var runtimeScript string
+
 //go:embed scripts/v1/inspect.sh
 var inspectScript string
 
@@ -81,7 +84,7 @@ func Deploy(ctx context.Context, host string, options Options, out io.Writer) er
 		}
 	}
 	cmd := exec.CommandContext(ctx, "ssh", append(args, install...)...)
-	cmd.Stdin = strings.NewReader(aptScript)
+	cmd.Stdin = strings.NewReader(runtimeScript + "\n" + aptScript)
 	var logs bytes.Buffer
 	if options.Verbose {
 		cmd.Stdout, cmd.Stderr = out, os.Stderr
@@ -109,7 +112,7 @@ func inspect(ctx context.Context, args []string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "ssh", append(args, "sh", "-s")...)
-	cmd.Stdin = strings.NewReader(inspectScript)
+	cmd.Stdin = strings.NewReader(runtimeScript + "\n" + inspectScript)
 	cmd.Stderr = os.Stderr
 	data, err := cmd.Output()
 	if err != nil {
@@ -129,7 +132,7 @@ func installation(state string, grant, dryRun bool, out io.Writer) ([]string, er
 		return nil, errors.New("existing container runtime or Docker data found. Check the installation manually")
 	}
 	fields := strings.Fields(state)
-	if len(fields) != 5 || fields[0] != "fresh" {
+	if len(fields) != 5 || (fields[0] != "fresh" && fields[0] != "client") {
 		return nil, errors.New("unexpected host inspection result")
 	}
 	osVersion := fields[1] + " " + fields[2]
@@ -139,9 +142,18 @@ func installation(state string, grant, dryRun bool, out io.Writer) ([]string, er
 	if fields[3] != "x86_64" && fields[3] != "aarch64" {
 		return nil, fmt.Errorf("unsupported host architecture %s", fields[3])
 	}
-	fmt.Fprintf(out, "%s (%s)\nInstall Docker Engine, Buildx and Compose from apt and enable Docker at boot\n", osVersion, fields[3])
+	fmt.Fprintf(out, "%s (%s)\n", osVersion, fields[3])
+	kind := fields[0]
+	if kind == "client" {
+		if osVersion != "debian 13" {
+			return nil, errors.New("only Debian 13 supports adding an engine to an existing docker-cli package")
+		}
+		fmt.Fprintln(out, "Keep the installed Docker CLI. Install Docker Engine and any missing Buildx or Compose packages from apt and enable Docker at boot")
+	} else {
+		fmt.Fprintln(out, "Install Docker Engine, Buildx and Compose from apt and enable Docker at boot")
+	}
 	if fields[4] == "0" {
-		return []string{"sh", "-s", "--", "keep"}, nil
+		return []string{"sh", "-s", "--", "keep", kind}, nil
 	}
 	if !grant {
 		if dryRun {
@@ -151,5 +163,5 @@ func installation(state string, grant, dryRun bool, out io.Writer) ([]string, er
 		return nil, errors.New("use a root login or pass --grant-docker-access to add the SSH user to the docker group (root-equivalent access)")
 	}
 	fmt.Fprintln(out, "Use passwordless sudo and add the SSH login to the docker group (root-equivalent access)")
-	return []string{"sudo", "-n", "sh", "-s", "--", "grant"}, nil
+	return []string{"sudo", "-n", "sh", "-s", "--", "grant", kind}, nil
 }
