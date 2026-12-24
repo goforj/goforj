@@ -347,3 +347,15 @@ A changed Dockerfile does not prove an existing Compose image was rebuilt. Compa
 ## Working Rule
 
 If the bug reappears after rerender, the real fix was not made in the right place.
+
+## Compare CLI output on a pull request
+
+The [CLI previews workflow](../../.github/workflows/cli-previews.yml) runs when a PR changes the command output files listed in its path filters. Open the workflow summary and download `cli-previews` within 14 days. The GIFs compare the base commit with the proposed merge. Check the render phases, build duration, narrow database heading, migration file path, SQL preview and applied migration count.
+
+To reproduce the recordings locally, install [forj-record](https://github.com/goforj/console/tree/main/docs/preview), Go, Wire v1.4.0 and Python 3. From the framework repository root, pass the paths to two checkouts and an output directory.
+
+```sh
+bash scripts/record-cli-previews.sh ../goforj-main . /tmp/cli-previews
+```
+
+The script builds and runs both revisions. Use trusted checkouts and a clean shell without database overrides. Each revision gets a temporary SQLite Project under `/tmp`. The script removes both Projects on exit and leaves the GIFs in the output directory. The recorded times come from individual runs.
