@@ -33,6 +33,14 @@ After rebuilding an App with the scheduler enabled, run `forj about` or `forj <a
 
 <!-- When cutting a release, move the notes that ship with it under its version heading. -->
 
+## Unreleased
+
+### Update authorization to v0.3.1
+
+Authorization-enabled Projects can adopt [authz v0.3.1](https://github.com/goforj/authz/releases/tag/v0.3.1) with `go get github.com/goforj/authz@v0.3.1`. Run `go test ./...` and `forj build` from the Project root. The framework now selects this patch when rendering authorization dependencies. Existing route rules, cache providers, table prefixes and migrations stay in place.
+
+Direct SQL lookups now retain compiled role graphs and check the primary revision before reuse. After restoring a database, recreate store handles and rotate shared cache namespaces before serving requests. See the [cache guidance](https://github.com/goforj/authz/blob/v0.3.1/docs/administration.md).
+
 ## v0.61.0
 
 ### Check ORM field storage before adopting it
