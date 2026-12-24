@@ -55,7 +55,9 @@ The [test](../../internal/forj/testdata/authorization/dispatch_test.go.txt) sign
 | Running after the grant was restored | 3 | Published | 1 |
 | Paused after a successful publish | 4 | Denied | 1 |
 
-The test checks each ticket's subject, decision and revision in PostgreSQL. The worker checks grants at execution and commits the report and its audit row together. Each queued revocation commits before the worker checks the grant. An edit that commits after the lookup can race with the report transaction.
+The test checks each ticket's subject, decision and revision in PostgreSQL. The worker checks grants at execution and commits the report and its audit row together. The queued revocations commit before the worker checks the grant. The final case blocks the worker's audit insert after it reads revision 9, commits revocation at revision 10 and releases the audit lock. The report insert checks the current role revision in the same SQL statement. A mismatch rolls back the report transaction and its audit row. The worker reloads grants and records a denial at revision 10.
+
+The original worker published a second report at revision 9 after the external revocation committed. The regression test reproduced that result before the change. Framework commit `81683d59` conditions the report insert and reloads grants after a conflict. The regression passed with the published authz v0.3.0 and the local candidate archive. The candidate run also checked that the failed attempt left no revision 9 audit row. The conditional insert uses PostgreSQL READ COMMITTED so it observes edits committed before that statement's snapshot. An edit committed after the snapshot can overlap the transaction. Applications choose their synchronization rules when stricter ordering is required.
 
 ### Concurrent traffic and cache recovery
 
