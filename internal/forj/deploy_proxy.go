@@ -117,6 +117,8 @@ printf 'import /data/routes/*.caddy\n' >/data/Caddyfile
 exec caddy run --config /data/Caddyfile --adapter caddyfile
 `
 
+// proxyUpdate retains idle upstream connections through short bursts. The default
+// pool exhausted the available source ports under sustained single-App traffic.
 const proxyUpdate = `
 exec 9>/data/route.lock
 flock 9
@@ -130,7 +132,15 @@ for route in *.caddy; do
     fi
 done
 [ "$4" = publish ] || exit 0
-printf '%s {\n reverse_proxy %s-web:%s\n}\n' "$2" "$1" "$3" > "$file.new"
+cat > "$file.new" <<EOF
+$2 {
+	reverse_proxy $1-web:$3 {
+		transport http {
+			keepalive_idle_conns_per_host 128
+		}
+	}
+}
+EOF
 if [ -e "$file" ]; then cp "$file" "$file.old"; fi
 mv "$file.new" "$file"
 if ! caddy reload --config /data/Caddyfile --adapter caddyfile; then

@@ -2,6 +2,8 @@ package forj
 
 import (
 	"os"
+	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -75,4 +77,42 @@ func TestDeploymentExternalIngress(t *testing.T) {
 	if stack.Roles["app"].InternalPort != "3000" {
 		t.Fatal("missing internal port")
 	}
+}
+
+// TestProxyRoutePublication checks the actual route file and preserves ownership across failed reloads.
+func TestProxyRoutePublication(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the proxy runs a POSIX shell")
+	}
+	t.Chdir(t.TempDir())
+	if err := os.Mkdir("routes", 0700); err != nil {
+		t.Fatal(err)
+	}
+	script := `flock() { :; }
+caddy() { test "$REJECT" != "true"; }
+` + strings.ReplaceAll(proxyUpdate, "/data/", "./")
+	publish := func(project, domain string) error {
+		cmd := exec.Command("sh", "-ec", script, "route", project, domain, "3000", "publish")
+		return cmd.Run()
+	}
+	t.Setenv("REJECT", "")
+	if err := publish("shop", "shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	check := func() {
+		t.Helper()
+		data, err := os.ReadFile("routes/shop.caddy")
+		if err != nil || !strings.HasPrefix(string(data), "shop.example.com {\n") || !strings.Contains(string(data), "reverse_proxy shop-web:3000 {") || !strings.Contains(string(data), "keepalive_idle_conns_per_host 128") {
+			t.Fatalf("unexpected route %s, %v", data, err)
+		}
+	}
+	check()
+	if err := publish("other", "shop.example.com"); err == nil {
+		t.Fatal("a different Project claimed an existing domain")
+	}
+	t.Setenv("REJECT", "true")
+	if err := publish("shop", "new.example.com"); err == nil {
+		t.Fatal("accepted a failed reload")
+	}
+	check()
 }
