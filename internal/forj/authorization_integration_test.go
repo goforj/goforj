@@ -19,8 +19,9 @@ func TestAuthorizationProject(t *testing.T) {
 	components := project.Components{CLI: true, WebAPI: true, Auth: true, Authorization: true, RBAC: true, DatabaseSQLite: true, Cache: true, Mail: true, Jobs: true, Scheduler: true}
 	worker := project.Components{CLI: true, Authorization: true, RBAC: true, DatabaseSQLite: true, Cache: true, Jobs: true, Scheduler: true}
 	request := testkit.RenderProjectRequest{
-		Published: true,
-		Config:    project.Config{ProjectName: "Portal", GoModuleName: "example.com/portal", Render: project.RenderConfig{Components: components}, Apps: map[string]project.AppConfig{"worker": {Components: worker}}},
+		Published:    true,
+		EnvOverrides: fixtureBuildEnv(),
+		Config:       project.Config{ProjectName: "Portal", GoModuleName: "example.com/portal", Render: project.RenderConfig{Components: components}, Apps: map[string]project.AppConfig{"worker": {Components: worker}}},
 	}
 	testkit.RenderProjectWithForj(t, dir, request)
 	assertRenderedAuthContract(t, dir, components.OAuth)
@@ -144,7 +145,7 @@ func authorizationRunner(t *testing.T, dir string) func(string, ...string) strin
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), program, args...)
 		cmd.Dir = dir
-		cmd.Env = testkit.IntegrationProcessEnv(t, nil)
+		cmd.Env = testkit.IntegrationGoProcessEnv(t, fixtureBuildEnv())
 		output, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s %v: %v\n%s", program, args, err, output)
@@ -157,7 +158,8 @@ func authorizationRunner(t *testing.T, dir string) func(string, ...string) strin
 func TestAuthorizationLoading(t *testing.T) {
 	dir := t.TempDir()
 	testkit.RenderProjectWithForj(t, dir, testkit.RenderProjectRequest{
-		Published: true,
+		Published:    true,
+		EnvOverrides: fixtureBuildEnv(),
 		Config: project.Config{ProjectName: "Reader", GoModuleName: "example.com/reader", Render: project.RenderConfig{
 			Components: project.Components{CLI: true, WebAPI: true, Authorization: true, RBAC: true, DatabaseSQLite: true},
 		}},

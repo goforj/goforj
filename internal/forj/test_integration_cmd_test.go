@@ -440,6 +440,7 @@ func TestFrameworkShardBalance(t *testing.T) {
 	const pkg = "goforj.dev/internal/forj"
 	tests := []integrationTestName{
 		{"example.com/other", "TestRenderedTelemetryContract"},
+		{pkg, "TestAuthorizationProject"},
 		{pkg, "TestGeneratedAuthRenderedIntegration"},
 		{pkg, "TestLocalProvidersRenderedComposition"},
 		{pkg, "TestNewA"},
@@ -459,7 +460,7 @@ func TestFrameworkShardBalance(t *testing.T) {
 	for _, tc := range []struct {
 		inventory []integrationTestName
 		shards    int
-	}{{tests, 6}, {expanded, 9}} {
+	}{{tests, 7}, {expanded, 10}} {
 		tests, shards := tc.inventory, tc.shards
 		for count := 1; count <= len(tests); count++ {
 			assertIntegrationShardsCoverTestsOnce(t, tests, count)
@@ -477,7 +478,7 @@ func TestFrameworkShardBalance(t *testing.T) {
 					}
 					switch target.testNames[0] {
 					case "TestLighthouseUIBundleIntegration", "TestRenderedAppTestkit", "TestMakeAppBuildsNamedAppAfterFullRender",
-						"TestGeneratedAuthRenderedIntegration", "TestLocalProvidersRenderedComposition",
+						"TestAuthorizationProject", "TestGeneratedAuthRenderedIntegration", "TestLocalProvidersRenderedComposition",
 						"TestProjectRenameModuleRenderedIntegration", "TestRenderedFeatureResourceComposition",
 						"TestSearchResourceFullComposition", "TestRenderedTelemetryContract":
 						expensive++
