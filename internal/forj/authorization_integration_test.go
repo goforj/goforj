@@ -246,6 +246,7 @@ func TestAuthorizationCustomIdentity(t *testing.T) {
 	files := map[string]string{
 		"app/authorization_http.go":         "custom_routes.go.txt",
 		"internal/notes/notes.go":           "custom_notes.go.txt",
+		"internal/notes/collection.go":      "custom_collection.go.txt",
 		"internal/testing/app/desk_test.go": "custom_test.go.txt",
 	}
 	for target, source := range files {
@@ -275,7 +276,7 @@ func TestAuthorizationCustomIdentity(t *testing.T) {
 		{"hello.NewController,", "hello.NewController,\n notes.NewController,"},
 	})
 	run := authorizationRunner(t, dir)
-	run("gofmt", "-w", "app/authorization_http.go", mounts, injector, "internal/notes/notes.go", "internal/testing/app/desk_test.go")
+	run("gofmt", "-w", "app/authorization_http.go", mounts, injector, "internal/notes/notes.go", "internal/notes/collection.go", "internal/testing/app/desk_test.go")
 	files[mounts], files[injector] = "", ""
 	saved := make(map[string]string, len(files))
 	for name := range files {
@@ -295,8 +296,11 @@ func TestAuthorizationCustomIdentity(t *testing.T) {
 			}
 		}
 	}
-	if out := run(forj, "route:list", "--json"); !strings.Contains(out, "permission:note:rename") {
-		t.Fatalf("route list is missing the custom permission: %s", out)
+	out := run(forj, "route:list", "--json")
+	for _, permission := range []string{"note:rename", "note:read", "note:export", "note:audit"} {
+		if !strings.Contains(out, "permission:"+permission) {
+			t.Fatalf("route list is missing %s: %s", permission, out)
+		}
 	}
 	assertPublishedModules(t, run)
 	if modules := run("go", "list", "-m", "all"); strings.Contains(modules, "github.com/goforj/auth/authapp ") {

@@ -11,5 +11,7 @@ Configure rbac.NewCached around the ORM store in the App-owned NewRoles provider
 
 Inspect app/routes.go and app/authorization_http.go, or app/<name>/ for a named App. New controller mounts start outside RequireDeclaration. Move a protected mount to the declared group and add its full method and mounted path to the rules. In new Projects, grants.Require("articles:edit") comes from internal/http/grants. With Auth and RBAC, the sample uses the verified account ID in the "app" scope. Verify workspace membership before selecting a tenant scope. Preserve existing App-owned resolvers.
 
+For collections, apply workspace and record visibility in the query before search, counts, pagination and exports. Use the same scope for audit history. A route permission alone does not establish ownership. For a bulk edit, check every target inside the write transaction. Roll back the entire batch if any target is hidden or the audit write fails. Test a mixed batch with an allowed item first and verify both the records and audit history.
+
 Run forj build and forj route:list --json for an HTTP App. Check permission:articles:edit on the intended route. Test the same actor across tenants, a revoked role with an existing session and a denied write with unchanged state.
 `

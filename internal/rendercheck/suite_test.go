@@ -626,6 +626,19 @@ func TestNotificationResourceSentinelsCoverMaximumCompositions(t *testing.T) {
 	}
 }
 
+// TestAuthorizationMaximumCompositions keeps persistent roles in the largest CI builds.
+func TestAuthorizationMaximumCompositions(t *testing.T) {
+	for _, profile := range []string{renderProfilePR, renderProfileFull} {
+		combos := buildRenderCombos(profile)
+		for _, id := range []string{"sentinel_max_mysql", "sentinel_max_postgres"} {
+			c := requireRenderComboID(t, combos, id).components
+			if !c.Auth || !c.Authorization || !c.RBAC || !c.Cache || !c.HasDatabase() {
+				t.Fatalf("%s %s omitted a required authorization component", profile, id)
+			}
+		}
+	}
+}
+
 // TestRenderWorkerToolchain verifies that the render worker runs its selected executable with the workspace caches.
 func TestRenderWorkerToolchain(t *testing.T) {
 	if os.Getenv("GOFORJ_RENDER_CHECK_HELPER") == "1" {

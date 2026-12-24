@@ -25,9 +25,13 @@ func AuthorizeRoutes(groups DeclaredRoutes, roles *rbac.Store, db *database.Conn
 		return nil, err
 	}
 	rules := grants.Rules{
-		"GET /api/v1/hello":         grants.Public(),
-		"POST /api/v1/desk-session": grants.Public(),
-		"POST /api/v1/rename-note":  grants.Require("note:rename"),
+		"GET /api/v1/hello":              grants.Public(),
+		"POST /api/v1/desk-session":      grants.Public(),
+		"POST /api/v1/rename-note":       grants.Require("note:rename"),
+		"POST /api/v1/notes/bulk-rename": grants.Require("note:rename"),
+		"GET /api/v1/notes":              grants.Require("note:read"),
+		"GET /api/v1/notes/export":       grants.Require("note:export"),
+		"GET /api/v1/notes/audit":        grants.Require("note:audit"),
 	}
 	return rules.Protect(groups, RequireDeclaration, func(r web.Context, _ authz.Permission) (authz.Grants, error) {
 		cookie, err := r.Cookie("desk_session")

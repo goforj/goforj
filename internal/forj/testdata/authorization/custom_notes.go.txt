@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
+	"slices"
 
 	"example.com/desk/internal/resources/database"
 	"github.com/goforj/authz"
@@ -33,16 +34,26 @@ func Resolve(ctx context.Context, pool *sql.DB, token string) (Member, error) {
 }
 
 // Controller exposes notes through the same controller contract as generated routes.
-type Controller struct{ db *database.Connections }
+type Controller struct{ pool *sql.DB }
 
 // NewController reuses the App's database for notes and sessions.
-func NewController(db *database.Connections) *Controller { return &Controller{db: db} }
+func NewController(db *database.Connections) (*Controller, error) {
+	pool, _, err := db.DefaultSQL()
+	if err != nil {
+		return nil, err
+	}
+	return &Controller{pool: pool}, nil
+}
 
 // Routes attaches the help-desk operations to the App's declared mount.
 func (c *Controller) Routes() []web.Route {
 	return []web.Route{
 		web.NewRoute(http.MethodPost, "/desk-session", c.startSession),
 		web.NewRoute(http.MethodPost, "/rename-note", c.renameNote),
+		web.NewRoute(http.MethodPost, "/notes/bulk-rename", c.renameBatch),
+		web.NewRoute(http.MethodGet, "/notes", c.list),
+		web.NewRoute(http.MethodGet, "/notes/export", c.export),
+		web.NewRoute(http.MethodGet, "/notes/audit", c.audit),
 	}
 }
 
@@ -52,11 +63,7 @@ func (c *Controller) startSession(r web.Context) error {
 	if err := r.Bind(&input); err != nil {
 		return r.NoContent(http.StatusBadRequest)
 	}
-	pool, _, err := c.db.DefaultSQL()
-	if err != nil {
-		return r.NoContent(http.StatusInternalServerError)
-	}
-	if _, err := Resolve(r.Context(), pool, input.Token); err != nil {
+	if _, err := Resolve(r.Context(), c.pool, input.Token); err != nil {
 		return r.NoContent(authzhttp.Status(err))
 	}
 	r.SetCookie(&http.Cookie{Name: "desk_session", Value: input.Token, Path: "/", HttpOnly: true, Secure: true})
@@ -72,40 +79,60 @@ func (c *Controller) renameNote(r web.Context) error {
 	if err := r.Bind(&input); err != nil || input.ID <= 0 || input.Title == "" {
 		return r.NoContent(http.StatusBadRequest)
 	}
-	pool, _, err := c.db.DefaultSQL()
-	if err != nil {
-		return r.NoContent(http.StatusInternalServerError)
+	return c.applyRename(r, []int64{input.ID}, input.Title)
+}
+
+// renameBatch rejects duplicate targets so one request cannot create duplicate audit entries.
+func (c *Controller) renameBatch(r web.Context) error {
+	var input struct {
+		IDs   []int64
+		Title string
 	}
+	if err := r.Bind(&input); err != nil || len(input.IDs) == 0 || len(input.IDs) > 32 || input.Title == "" {
+		return r.NoContent(http.StatusBadRequest)
+	}
+	for i, id := range input.IDs {
+		if id <= 0 || slices.Contains(input.IDs[:i], id) {
+			return r.NoContent(http.StatusBadRequest)
+		}
+	}
+	return c.applyRename(r, input.IDs, input.Title)
+}
+
+// applyRename shares the same ownership check and audit policy across both routes.
+func (c *Controller) applyRename(r web.Context, ids []int64, title string) error {
 	member, ok := r.Get("desk.member").(Member)
 	if !ok {
 		return r.NoContent(http.StatusUnauthorized)
 	}
-	if err := rename(r.Context(), pool, member, input.ID, input.Title); err != nil {
+	if err := rename(r.Context(), c.pool, member, ids, title); err != nil {
 		return r.NoContent(authzhttp.Status(err))
 	}
 	return r.NoContent(http.StatusNoContent)
 }
 
-// rename conditions the write on workspace and owner and records its audit entry in the same transaction.
-func rename(ctx context.Context, pool *sql.DB, member Member, id int64, title string) error {
+// rename commits every update and audit row together or rolls back the entire batch.
+func rename(ctx context.Context, pool *sql.DB, member Member, ids []int64, title string) error {
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, "UPDATE desk_notes SET title = ? WHERE id = ? AND workspace = ? AND owner = ?", title, id, member.Workspace, member.ID)
-	if err != nil {
-		return err
-	}
-	n, err := result.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return authz.ErrHidden
-	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO desk_audit (note_id, workspace, actor, title) VALUES (?, ?, ?, ?)", id, member.Workspace, member.ID, title); err != nil {
-		return err
+	for _, id := range ids {
+		result, err := tx.ExecContext(ctx, "UPDATE desk_notes SET title = ? WHERE id = ? AND workspace = ? AND owner = ?", title, id, member.Workspace, member.ID)
+		if err != nil {
+			return err
+		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return authz.ErrHidden
+		}
+		if _, err := tx.ExecContext(ctx, "INSERT INTO desk_audit (note_id, workspace, actor, title) VALUES (?, ?, ?, ?)", id, member.Workspace, member.ID, title); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
