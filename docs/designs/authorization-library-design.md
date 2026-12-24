@@ -1,8 +1,16 @@
 # Authorization for Go applications
 
-The December 11 proposal below records the original design. The development implementation uses `github.com/goforj/authz` for compiled roles and policies, `authz/rbac` for revisioned stores and the separate `authz/rbac/ormrbac` module for GoForj ORM. See the [implementation record](authorization-delivery-plan.md#implementation-record) before using an API shown in the proposal.
+GoForj's authorization components use `github.com/goforj/authz` for compiled grants and typed policies. The optional `authz/rbac` store manages revisioned roles and assignments. The separate `authz/rbac/ormrbac` module persists that state through GoForj ORM. The [delivery record](authorization-delivery-plan.md#implementation-record) lists the pinned versions, test results, and open requirements.
 
-See the [delivery plan](authorization-delivery-plan.md) for scope, decision contracts, tests and release criteria.
+## Current design
+
+- Applications own identity, workspace resolution, business rules, and filtering. Static grants and ownership policies need no role database. An app can supply its own resolver or use GoForj Auth's verified account.
+- Apps opt in to `authorization` for policies and route declarations. `rbac` adds the provider and a Project-owned migration. The route declarations classify access with `grants.Public()`, `grants.Authenticated()`, and `grants.Require(...)`. The declared mount rejects missing rules. `forj make:policy` generates a policy that denies access until the app implements it.
+- Persistent stores use the same seven revisioned tables in SQL and ORM. Use `ormrbac.New(tx)` when account creation and role assignment must commit together. Keep transaction-bound grants out of shared caches.
+- The generated provider loads one user's memberships at a time and checks the primary revision. Edits commit before another lookup can observe them. A decision already in flight can finish on its earlier revision. Condition a sensitive write on the relevant authorization state or check it inside the same transaction.
+- The published source import changed from `authzadmin` to `rbac` in v0.3.0. The [upgrade guidance](https://github.com/goforj/authz/blob/v0.3.0/docs/administration.md#move-from-authzadmin) describes the import change and storage migration separately.
+
+The following sections retain the original December 11 proposal and measurements. Read the [implementation record](authorization-delivery-plan.md#implementation-record) for current behavior.
 
 ## Start with one decision
 

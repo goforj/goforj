@@ -1,0 +1,111 @@
+// Package notes keeps help-desk identity, note ownership, and audit rules in the App.
+package notes
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"errors"
+	"net/http"
+
+	"example.com/desk/internal/resources/database"
+	"github.com/goforj/authz"
+	"github.com/goforj/authz/authzhttp"
+	"goforj.dev/web"
+)
+
+// Member identifies the workspace and account associated with a desk session.
+type Member struct {
+	Workspace string
+	ID        string
+}
+
+// Resolve reads the active workspace from the session record before role lookup.
+func Resolve(ctx context.Context, pool *sql.DB, token string) (Member, error) {
+	digest := sha256.Sum256([]byte(token))
+	var member Member
+	err := pool.QueryRowContext(ctx, "SELECT workspace, member_id FROM desk_sessions WHERE digest = ?", digest[:]).
+		Scan(&member.Workspace, &member.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Member{}, authz.ErrUnauthenticated
+	}
+	return member, err
+}
+
+// Controller exposes notes through the same controller contract as generated routes.
+type Controller struct{ db *database.Connections }
+
+// NewController reuses the App's database for notes and sessions.
+func NewController(db *database.Connections) *Controller { return &Controller{db: db} }
+
+// Routes attaches the help-desk operations to the App's declared mount.
+func (c *Controller) Routes() []web.Route {
+	return []web.Route{
+		web.NewRoute(http.MethodPost, "/desk-session", c.startSession),
+		web.NewRoute(http.MethodPost, "/rename-note", c.renameNote),
+	}
+}
+
+// startSession creates a browser session only after resolving a stored credential.
+func (c *Controller) startSession(r web.Context) error {
+	var input struct{ Token string }
+	if err := r.Bind(&input); err != nil {
+		return r.NoContent(http.StatusBadRequest)
+	}
+	pool, _, err := c.db.DefaultSQL()
+	if err != nil {
+		return r.NoContent(http.StatusInternalServerError)
+	}
+	if _, err := Resolve(r.Context(), pool, input.Token); err != nil {
+		return r.NoContent(authzhttp.Status(err))
+	}
+	r.SetCookie(&http.Cookie{Name: "desk_session", Value: input.Token, Path: "/", HttpOnly: true, Secure: true})
+	return r.NoContent(http.StatusNoContent)
+}
+
+// renameNote accepts editable fields and uses the identity resolved by the route policy.
+func (c *Controller) renameNote(r web.Context) error {
+	var input struct {
+		ID    int64
+		Title string
+	}
+	if err := r.Bind(&input); err != nil || input.ID <= 0 || input.Title == "" {
+		return r.NoContent(http.StatusBadRequest)
+	}
+	pool, _, err := c.db.DefaultSQL()
+	if err != nil {
+		return r.NoContent(http.StatusInternalServerError)
+	}
+	member, ok := r.Get("desk.member").(Member)
+	if !ok {
+		return r.NoContent(http.StatusUnauthorized)
+	}
+	if err := rename(r.Context(), pool, member, input.ID, input.Title); err != nil {
+		return r.NoContent(authzhttp.Status(err))
+	}
+	return r.NoContent(http.StatusNoContent)
+}
+
+// rename conditions the write on workspace and owner and records its audit entry in the same transaction.
+func rename(ctx context.Context, pool *sql.DB, member Member, id int64, title string) error {
+	tx, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, "UPDATE desk_notes SET title = ? WHERE id = ? AND workspace = ? AND owner = ?", title, id, member.Workspace, member.ID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return authz.ErrHidden
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO desk_audit (note_id, workspace, actor, title) VALUES (?, ?, ?, ?)", id, member.Workspace, member.ID, title); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

@@ -1,15 +1,52 @@
 # Authorization library delivery plan
 
-Proposed scope, December 11, 2026. The [design and experiments](authorization-library-design.md) establish feasibility. The milestones describe acceptance criteria. The implementation record distinguishes completed checks from remaining work.
+The December 11 proposal defines the acceptance criteria. The implementation record below tracks verified behavior and remaining work. The historical experiments use the versions identified in each entry.
 
 ## Implementation record
 
-The development branches now cover standalone rules, persistent role administration and opt-in framework generation. See the [library change](https://github.com/goforj/authz/pull/2), [framework change](https://github.com/goforj/goforj/pull/434) and [guide](https://github.com/goforj/docs/pull/195). The work remains untagged.
+Framework source at `894f8d097` selects `authz v0.3.0` and `rbac/ormrbac v0.1.0`. The modules are already published and GoForj v0.59.0 pins both. Auth integration selects an `authapp` pseudo-version. The generated tests resolve `ormauth` through that dependency. See the [library changes](https://github.com/goforj/authz/pull/2), the [framework integration](https://github.com/goforj/goforj/pull/434), and the [upgrade guide](../../UPGRADING.md#update-authorization-dependencies).
 
-- The Go 1.24 root stays dependency-free. `rbac` supports scoped roles, inheritance, conditional edits and audit history. Applications using the former `authzadmin` package must change the import and qualifiers to `rbac`. Existing SQL data and audit history stay in place. The Go 1.27 ORM module uses the existing seven tables and supports transactions shared with account provisioning.
-- The [App provider](../../templates/app/rbac.go.tmpl) defaults to one active member at a time. `rbac.NewCached` also supports all assignments in a scope on first use or explicit scopes at startup. The default checks the primary revision. Requests in the same scope can share a query that starts after they arrive. Only a coordinated writer can skip that check safely.
-- The [generated Project tests](../../internal/forj/authorization_integration_test.go) cover an API and worker, sign-in, a role transfer between two active sessions, a revision-checked role editor and all three loading modes. The [ownership scenario](../../internal/scenarios/specs/article-authorization.yaml) works without role storage. The application owns identity resolution, record visibility, delegation limits and audit retention.
-- Use the [scale workload](https://github.com/goforj/authz/blob/4967ab8dde1236ec3f0e97585bda323cfd442422/examples/integrations/administration/scale_test.go) to compare a million stored users in one scope and across 1,000 scopes. The two-member edit checks that both adapters read only the affected assignments. Workload throughput depends on the database, worker count and mix of active users.
+| Area | Verified behavior | Remaining evidence |
+| --- | --- | --- |
+| Standalone | Authz and its standalone examples passed race tests on Go 1.24.13. An external quick start ran against v0.3.0 with the workspace disabled and no replacements. The root module has no dependencies. | Repeat fuzz and API review on the final change. |
+| Source and data compatibility | v0.1.0 and v0.2.0 contain the published `authzadmin` package. v0.3.0 removes that package. Existing consumers must change imports when upgrading. SQL and ORM share the seven `authz_` tables, prefix support, and revision history. The administration suite tests old-schema upgrades and cross-adapter reads. | Published source compatibility remains open. The current package layout follows the decision to remove the old import. Keep data compatibility separate from a decision about restoring that import. |
+| ORM and account provisioning | The Go 1.27 adapter uses native ORM records and transactions. The generated [enrollment test](../../internal/forj/testdata/authorization/portal_test.go.txt) checks one outer transaction for the account and its assignment, including rollback and an independent worker read. | Rerun on the final Auth pins. SQLite enrollment does not establish equivalent account composition on MySQL and PostgreSQL. |
+| Framework | The generated tests exercise sign-in, route classification, a role editor, conditional edits, commands, schedules, queued revocation, and provider changes made by a separate role-store instance. The [ownership scenario](../../internal/scenarios/specs/article-authorization.yaml) requires no role tables. A second generated app exercises its own session lookup, membership scope, stored notes, and app audit records from real HTTP routes. The App preserved its files across two renders. A Project generated with the v0.57.0 CLI kept its public route and user test after rerendering and selecting the published v0.59.0 module. It gained no authorization dependencies or schema. | Prove list visibility before pagination, search, counts, exports, and bulk edits in the generated app. Validate the largest supported composition and a distributed generated deployment. |
+| Distributed scale | The PostgreSQL workload below passed with up to a million stored users. Separate integration tests cover two processes, delayed fills, restart, revocation, and Redis recovery. The default [App provider](../../templates/app/rbac.go.tmpl) resolves memberships per user and checks the primary revision. Full-scope loading and startup loading remain explicit choices. | Compare all modes under the same application workload and profile the checked many-tenant path. Recheck distributed behavior in the final generated deployment. |
+| Release readiness | The compatibility change and published pins have upgrade notes. The current evidence includes local tests, a no-replacement consumer, executable generated fixtures, and the Atlas workflow documentation check. | Complete the outstanding checks, run the final Atlas evaluations, and verify CI on the candidate commit. |
+
+### PostgreSQL scale run
+
+The [v0.3.0 workload](https://github.com/goforj/authz/blob/v0.3.0/examples/integrations/administration/scale_test.go) passed in 121 seconds on an Apple M4 Max with Go 1.27.0 and PostgreSQL 16.16 in a local container. The database pool used 32 connections. The long profile issues 65,536 reads from 128 workers and performs 128 grant and revoke pairs in mixed cases. It tests 1,000 users, 100,000 users and one million users in one tenant, then one million users in 1,000 tenants. It also requests all one million memberships in each largest dataset.
+
+Run against a disposable PostgreSQL database from `authz/examples/integrations`, with `AUTHZ_POSTGRES_DSN` set for that database.
+
+```sh
+AUTHZ_SCALE=long go test -mod=readonly -count=1 -v -timeout=20m -run '^TestScale$' ./administration
+```
+
+| One-million-user case | Tenants | Reads per second | p50 | p95 | p99 | SQL calls per read |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Raw SQL, skewed keys | 1 | 10,448 | 10.89 ms | 18.99 ms | 24.67 ms | 6.000 |
+| Native ORM, skewed keys | 1 | 29,129 | 3.33 ms | 8.11 ms | 11.26 ms | 2.000 |
+| Checked cache, prewarmed keys | 1 | 462,350 | 0.27 ms | 0.40 ms | 0.49 ms | 0.028 |
+| Checked cache, mixed reads and peer writes | 1 | 68,868 | 0.71 ms | 2.09 ms | 2.83 ms | 0.378 |
+| Checked cache, prewarmed keys | 1,000 | 55,449 | 1.28 ms | 3.68 ms | 5.68 ms | 0.817 |
+| Checked cache, mixed reads and peer writes | 1,000 | 36,962 | 1.70 ms | 5.71 ms | 10.39 ms | 1.259 |
+
+The checked cache avoided membership queries on every prewarmed read. Revision checks still ran. Mixed cases avoided membership queries on 74.12% of reads in one tenant and 79.94% of reads across 1,000 tenants. The slowest first check after a revocation committed took 4.14 ms in one tenant and 16.49 ms across 1,000 tenants. Those checks denied access on their first lookup. The sweep used single-writer mode, retained 65,536 cache keys, and measured about 25.4 MiB and 28.1 MiB of additional live Go heap after collection. Both adapters loaded two assignment rows in one query for a two-member edit. The workload enforces query, returned-row, hit-rate, and cache-size budgets. The timings are one host's results and exclude HTTP and authentication.
+
+### Other measured paths
+
+- The [generated App benchmark](../../internal/forj/testdata/authorization/portal_test.go.txt) compares an authenticated baseline with a permission gate in the same test server. In 500 iterations per case on the same Mac, the baseline took 56.9 µs per request and 218 allocations. The permission gate took 76.0 µs and 266 allocations. Both values include the test client and authentication. Run it through `TestAuthorizationProject`.
+- The [standalone benchmarks](https://github.com/goforj/authz/blob/v0.3.0/benchmark_test.go) isolate compiled permission checks from membership lookup and transport. A separate GM5 comparison executed all 35 Casbin call sites and matched 9,328 decisions per database on SQLite, MySQL, and MariaDB. The GM5 replay tests a migration candidate under GM5's rules. The [optional Casbin example](https://github.com/goforj/authz/tree/v0.3.0/examples/integrations/casbin) remains in its own integration module.
+
+Run the framework checks on the branch containing the fixture.
+
+```sh
+go test -tags integration -count=1 -run '^TestAuthorization(Project|Loading|CustomIdentity)$' ./internal/forj
+go test -tags integration -count=1 -run '^TestArticleAuthorization$' ./internal/scenarios
+```
 
 ### Initial standalone experiment
 

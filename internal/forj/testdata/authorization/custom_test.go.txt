@@ -1,0 +1,113 @@
+package app_test
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"net/http"
+	"sync"
+	"testing"
+
+	"example.com/desk/internal/testing/app"
+	"github.com/goforj/authz/rbac"
+	"github.com/goforj/authz/rbac/ormrbac"
+	"goforj.dev/testing/testhttp"
+)
+
+// TestDeskAuthorization checks the generated HTTP graph with its own verified sessions and stored notes.
+func TestDeskAuthorization(t *testing.T) {
+	a := app.New(t)
+	pool, _, err := a.Resources.DB.DefaultSQL()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Keep the fixture on one SQLite connection so concurrent denials measure authorization, not write-lock contention.
+	pool.SetMaxOpenConns(1)
+	ctx := t.Context()
+	execute := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := pool.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execute("CREATE TABLE desk_sessions(digest BLOB PRIMARY KEY, workspace TEXT NOT NULL, member_id TEXT NOT NULL)")
+	execute("CREATE TABLE desk_notes(id INTEGER PRIMARY KEY, workspace TEXT NOT NULL, owner TEXT NOT NULL, title TEXT NOT NULL)")
+	execute("CREATE TABLE desk_audit(note_id INTEGER NOT NULL, workspace TEXT NOT NULL, actor TEXT NOT NULL, title TEXT NOT NULL)")
+	execute("INSERT INTO desk_notes VALUES (1, 'north', 'alex', 'North'), (2, 'south', 'alex', 'South')")
+	session := func(workspace, id string) *testhttp.Client {
+		t.Helper()
+		token := rand.Text()
+		digest := sha256.Sum256([]byte(token))
+		execute("INSERT INTO desk_sessions VALUES (?, ?, ?)", digest[:], workspace, id)
+		client := a.NewClient()
+		client.PostJSON("/api/v1/desk-session", map[string]string{"token": token}).RequireStatus(http.StatusNoContent)
+		return client
+	}
+	north, south := session("north", "alex"), session("south", "alex")
+	peer, observer := session("north", "peer"), session("north", "observer")
+	guest := a.NewClient()
+	guest.PostJSON("/api/v1/desk-session", map[string]string{"token": rand.Text()}).RequireUnauthorized()
+	roles := ormrbac.New(a.DB)
+	if _, err := roles.Apply(ctx, "north", "setup", 0,
+		rbac.Create("editor", "note:rename"), rbac.Assign("alex", "editor"), rbac.Assign("peer", "editor")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := roles.Apply(ctx, "south", "setup", 0,
+		rbac.Create("editor", "note:rename"), rbac.Assign("alex", "editor")); err != nil {
+		t.Fatal(err)
+	}
+	rename := func(client *testhttp.Client, id int64, value string) *testhttp.Response {
+		return client.PostJSON("/api/v1/rename-note", map[string]any{"id": id, "title": value, "workspace": "north", "owner": "alex"})
+	}
+	const updated = "Authorized rename"
+	north.Get("/api/v1/hello").RequireOK()
+	rename(north, 1, updated).RequireStatus(http.StatusNoContent)
+	hidden := rename(south, 1, "wrong workspace").RequireStatus(http.StatusNotFound)
+	absent := rename(south, 999, "missing note").RequireStatus(http.StatusNotFound)
+	if string(hidden.Body()) != string(absent.Body()) {
+		t.Fatal("the response disclosed whether the requested note exists")
+	}
+	if err := roles.Scope("north").As("operator").Remove(ctx, "alex", "editor"); err != nil {
+		t.Fatal(err)
+	}
+
+	var workers sync.WaitGroup
+	for _, caller := range []struct {
+		client *testhttp.Client
+		status int
+	}{
+		{north, http.StatusForbidden},
+		{observer, http.StatusForbidden},
+		{peer, http.StatusNotFound},
+		{south, http.StatusNotFound},
+		{guest, http.StatusUnauthorized},
+	} {
+		for range 8 {
+			workers.Go(func() {
+				for range 8 {
+					if response := rename(caller.client, 1, "Denied edit"); response.StatusCode() != caller.status {
+						t.Errorf("rename returned %d, expected %d", response.StatusCode(), caller.status)
+						return
+					}
+				}
+			})
+		}
+	}
+	workers.Wait()
+
+	for id, want := range map[int64]string{1: updated, 2: "South"} {
+		var got string
+		if err := pool.QueryRowContext(ctx, "SELECT title FROM desk_notes WHERE id = ?", id).Scan(&got); err != nil || got != want {
+			t.Fatalf("note %d: got %q, want %q, err %v", id, got, want, err)
+		}
+	}
+	var count int
+	if err := pool.QueryRowContext(ctx, "SELECT COUNT(*) FROM desk_audit").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("audit count: %d, err %v", count, err)
+	}
+	var scope, actor, title string
+	if err := pool.QueryRowContext(ctx, "SELECT workspace, actor, title FROM desk_audit WHERE note_id = 1").Scan(&scope, &actor, &title); err != nil ||
+		scope != "north" || actor != "alex" || title != updated {
+		t.Fatalf("audit row: %q %q %q, err %v", scope, actor, title, err)
+	}
+	t.Log("320 denied requests across 40 concurrent workers preserved both notes and the single authorized audit entry")
+}
