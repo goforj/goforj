@@ -183,3 +183,16 @@ func TestAuthorizationInstructions(t *testing.T) {
 		})
 	}
 }
+
+// TestDeploymentHint makes the preview discoverable without suggesting a live deploy during setup.
+func TestDeploymentHint(t *testing.T) {
+	renderer := ProjectRenderer{config: &project.Config{}, workspace: currentProjectRenderWorkspace(t), stats: &renderStats{}}
+	for _, c := range []project.Components{{}, {WebAPI: true}, {WebUI: true}} {
+		renderer.config.Render.Components = c
+		for _, output := range []string{renderer.creationSummary("Skip"), strings.Join(renderer.nextSteps(), "\n")} {
+			if strings.Contains(output, "forj deploy --help") != (c.WebAPI || c.WebUI) {
+				t.Fatalf("unexpected deployment guidance in %s", output)
+			}
+		}
+	}
+}

@@ -81,5 +81,8 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 			lines = append(lines, "   Grafana           "+emphasis("http://localhost:13001")+"   admin / admin")
 		}
 	}
+	if c.WebAPI || c.WebUI {
+		lines = append(lines, "", "   Explore production deployment with "+emphasis("forj deploy --help"))
+	}
 	return strings.Join(lines, "\n")
 }

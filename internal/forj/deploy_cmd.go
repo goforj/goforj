@@ -67,7 +67,7 @@ type DeployCmd struct {
 
 // Define keeps deployment from source to one command.
 func (c *DeployCmd) Define(cmd *command.Command) {
-	cmd.Name("deploy").Summary("Build and start the production Compose stack")
+	cmd.Name("deploy").Summary("Deploy with Compose. Run without flags for guided first deployment.")
 	cmd.Flag(&c.NoInteraction).Help("Use the saved destination or active Docker context without prompts")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port] (defaults to saved host or active Docker context)")
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
@@ -253,6 +253,7 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 		console.Infof("Open locally with %s", tunnel)
 	}
 	console.Infof("Inspect with forj deploy:status")
+	console.Infof("Check the running App with forj --env production about")
 	return nil
 }
 

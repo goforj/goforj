@@ -39,31 +39,38 @@ func (c *DeployCmd) askDestination(ctx context.Context, name string, web bool, i
 		return strings.TrimSpace(scanner.Text()), nil
 	}
 	fmt.Fprintf(out, "Deploy %s to production\n", name)
-	host, err := ask("SSH host (user@host, Enter for the active Docker context)")
-	if err != nil {
-		return err
-	}
-	if host != "" {
-		if _, err := provision.SSHArgs(host); err != nil {
+	for {
+		host, err := ask("SSH host (user@host, Enter for the active Docker context)")
+		if err != nil {
 			return err
 		}
+		if host != "" {
+			if _, err := provision.SSHArgs(host); err != nil {
+				fmt.Fprintln(out, err)
+				continue
+			}
+		}
+		c.Host = host
+		break
 	}
-	c.Host = host
 	if web {
-		domain, err := ask("Public domain for Let's Encrypt HTTPS (Enter to keep private)")
-		if err != nil {
-			return err
-		}
-		c.Domain, err = deploymentDomain(domain)
-		if err != nil {
-			return err
+		for {
+			domain, err := ask("Public domain for Let's Encrypt HTTPS (Enter to keep private)")
+			if err != nil {
+				return err
+			}
+			c.Domain, err = deploymentDomain(domain)
+			if err == nil {
+				break
+			}
+			fmt.Fprintln(out, "Enter a domain such as shop.example.com without a scheme, port or path.")
 		}
 	}
-	if host == "" {
+	if c.Host == "" {
 		return nil
 	}
 	confirm := func() error {
-		answer, err := ask("Apply these changes on " + host + " and deploy? [y/N]")
+		answer, err := ask("Apply these changes on " + c.Host + " and deploy? [y/N]")
 		if err != nil {
 			return err
 		}
@@ -72,5 +79,5 @@ func (c *DeployCmd) askDestination(ctx context.Context, name string, web bool, i
 		}
 		return nil
 	}
-	return provision.Deploy(ctx, host, provision.Options{Confirm: confirm, Verbose: c.Verbose}, out)
+	return provision.Deploy(ctx, c.Host, provision.Options{Confirm: confirm, Verbose: c.Verbose}, out)
 }

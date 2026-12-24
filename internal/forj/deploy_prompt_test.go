@@ -29,7 +29,7 @@ func TestDeploymentPrompt(t *testing.T) {
 		want  string
 	}{
 		{"", false, "cancelled"}, {"\n", true, "cancelled"}, {"\n", false, ""}, {"\n\n", true, ""},
-		{"bad host\n", true, "SSH host"}, {"\ninvalid\n", true, "DNS name"}, {"\nSHOP.example.com.\n", true, ""},
+		{"bad host\n", true, "cancelled"}, {"\ninvalid\n", true, "cancelled"}, {"\nSHOP.example.com.\n", true, ""},
 	} {
 		var out strings.Builder
 		c := DeployCmd{}
@@ -88,5 +88,32 @@ fi`
 				t.Fatal("unexpected installation")
 			}
 		})
+	}
+}
+
+// TestDeploymentPromptRetry keeps corrections local to the field that failed validation.
+func TestDeploymentPromptRetry(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX SSH fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	if err := os.WriteFile("ssh", []byte("#!/bin/sh\necho ready\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	var cmd DeployCmd
+	in := strings.NewReader("bad host\ndeploy@host\nhttps://shop.example.com\nSHOP.example.com\n")
+	if err := cmd.askDestination(t.Context(), "shop", true, in, &out); err != nil {
+		t.Fatal(err)
+	}
+	if cmd.Host != "deploy@host" || cmd.Domain != "shop.example.com" {
+		t.Fatalf("unexpected destination %+v", cmd)
+	}
+	for _, hint := range []string{"expected an SSH host", "without a scheme"} {
+		if !strings.Contains(out.String(), hint) {
+			t.Fatalf("unexpected prompt for %q in %s", hint, out.String())
+		}
 	}
 }
