@@ -1,0 +1,77 @@
+name: CLI previews
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/cli-previews.yml'
+      - 'scripts/record-cli-previews.sh'
+      - 'internal/clioutput/**'
+      - 'internal/build/step_loader.go'
+      - 'internal/forj/project_renderer*.go'
+      - 'internal/forj/resources_cmd.go'
+      - 'makecmd/output.go'
+      - 'makecmd/make_migration_cmd.go'
+      - 'templates/migrations/migrate*_cmd.go.tmpl'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-previews-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out the base
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: before
+          persist-credentials: false
+      - name: Check out the proposed merge
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: after
+          persist-credentials: false
+      - name: Check out the recorder
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: goforj/console
+          ref: 17020ffb07b9d13605fc99db6628ce8368bc732b
+          sparse-checkout: docs/preview
+          path: console
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27'
+          cache-dependency-path: after/go.sum
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - name: Install recording tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          go install github.com/goforj/wire/cmd/wire@v1.4.0
+          npm ci --prefix console/docs/preview
+          ln -s "$PWD/console/docs/preview/record.mjs" "$RUNNER_TEMP/forj-record"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Record terminal output
+        run: bash after/scripts/record-cli-previews.sh before after previews
+      - name: Upload comparisons
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-previews
+          path: previews/*.gif
+          if-no-files-found: error
+          retention-days: 14
+      - name: Link the recordings
+        env:
+          URL: ${{ steps.upload.outputs.artifact-url }}
+        run: echo "[Download the CLI comparisons]($URL)" >> "$GITHUB_STEP_SUMMARY"
