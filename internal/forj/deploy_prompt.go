@@ -54,6 +54,7 @@ func (c *DeployCmd) askDestination(ctx context.Context, name string, web bool, i
 		break
 	}
 	if web {
+		fmt.Fprintln(out, "For public HTTPS, point DNS at this host and open ports 80 and 443.")
 		for {
 			domain, err := ask("Public domain for Let's Encrypt HTTPS (Enter to keep private)")
 			if err != nil {

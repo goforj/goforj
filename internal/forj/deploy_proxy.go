@@ -69,6 +69,12 @@ func proxyDocker(ctx context.Context, dockerArgs []string, args ...string) (stri
 	return strings.TrimSpace(string(out)), nil
 }
 
+// hasLegacyProxy recognizes managed Caddy hosts that predate the ingress command.
+func hasLegacyProxy(ctx context.Context, args []string) bool {
+	owner, err := proxyDocker(ctx, args, "inspect", "-f", `{{index .Config.Labels "dev.goforj.proxy"}}`, legacyProxyContainer)
+	return err == nil && owner == "v1"
+}
+
 // prepareProxy checks ownership before reusing host-wide resources.
 func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string, arch string) error {
 	if s.Domain == "" {

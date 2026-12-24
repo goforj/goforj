@@ -25,9 +25,9 @@ func (s deploymentStack) canOverlap() bool {
 }
 
 // activateRouted keeps the public route independent of Compose's stop-before-start replacement.
-func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, activate func() error) error {
+func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, activate func(action string) error) error {
 	regular := func() error {
-		if err := activate(); err != nil {
+		if err := activate("deploy"); err != nil {
 			return err
 		}
 		return s.proxyRoute(ctx, args, "publish")
@@ -70,6 +70,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	if id == "" && previous.compatible(next) && previous.Manifest == next.Manifest {
 		return regular()
 	}
+	action := "deploy"
 	if id == "" {
 		if err := s.startHandoff(ctx, args, name, label); err != nil {
 			return err
@@ -87,10 +88,15 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		if _, err := proxyDocker(ctx, args, "exec", proxyContainer, "ingress", "register", "--project", s.Name, "--domain", s.Domain, "--upstream", name+":"+port); err != nil {
 			return fmt.Errorf("switch HTTPS to %s, retry deployment to reconcile the route: %w", name, err)
 		}
+		// Compose run --build just built the default service. Other services and
+		// candidates left by an interrupted deployment still require a full build.
+		if len(s.Services) == 1 {
+			action = "up"
+		}
 	} else if !validHandoffID(id) {
 		return errors.New("expected one handoff container")
 	}
-	return s.replaceBehindHandoff(ctx, args, id, name, activate)
+	return s.replaceBehindHandoff(ctx, args, id, name, func() error { return activate(action) })
 }
 
 // replaceBehindHandoff keeps the candidate alive until both the replacement and route are confirmed.

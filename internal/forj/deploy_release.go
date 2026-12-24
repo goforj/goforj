@@ -117,8 +117,23 @@ func (r deploymentRelease) compatible(next deploymentRelease) bool {
 		strings.HasPrefix(r.Manifest, deploymentHeader) && strings.HasPrefix(r.Binding, deploymentHeader)
 }
 
+// runDeployment keeps activation and recovery on the same Docker host and portable binding.
+func runDeployment(ctx context.Context, host, action string, verbose bool) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, executable, action)
+	cmd.Dir = deploymentDir
+	cmd.Stdin = os.Stdin
+	if host != "" {
+		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+host)
+	}
+	return activateDeployment(cmd, verbose)
+}
+
 // restore uses the saved build contexts so a broken checkout cannot prevent recovery.
-func (r deploymentRelease) restore(ctx context.Context, cmd *exec.Cmd, verbose bool) error {
+func (r deploymentRelease) restore(ctx context.Context, host string, verbose bool) error {
 	for name, body := range map[string]string{"compose.yaml": r.Manifest, "forj.deploy.yml": r.Binding} {
 		if err := writeFileAtomically(filepath.Join(deploymentDir, name), []byte(body), 0644); err != nil {
 			return err
@@ -126,22 +141,40 @@ func (r deploymentRelease) restore(ctx context.Context, cmd *exec.Cmd, verbose b
 	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
-	retry := exec.CommandContext(ctx, cmd.Path, "deploy")
-	retry.Env, retry.Dir = cmd.Env, cmd.Dir
-	return activateDeployment(retry, verbose)
+	// Always rebuild from the saved manifest, even if activation reused a handoff image.
+	return runDeployment(ctx, host, "deploy", verbose)
 }
 
 // activate returns the original failure even when the last healthy release recovers.
-func (h deploymentHistory) activate(ctx context.Context, cmd *exec.Cmd, next deploymentRelease, verbose bool) error {
-	err := activateDeployment(cmd, verbose)
+func (h deploymentHistory) activate(ctx context.Context, host, action string, next deploymentRelease, verbose bool) error {
+	err := runDeployment(ctx, host, action, verbose)
 	if err == nil || !h.Active.compatible(next) || ctx.Err() != nil {
 		return err
 	}
 	deploymentProgress.Actionf("Restoring the last healthy release of %s", next.Project)
-	if recovery := h.Active.restore(ctx, cmd, verbose); recovery != nil {
+	if recovery := h.Active.restore(ctx, host, verbose); recovery != nil {
 		return errors.Join(err, fmt.Errorf("restore last healthy release: %w", recovery))
 	}
 	return fmt.Errorf("%w\nRestored the last healthy release of %s", err, next.Project)
+}
+
+// verifyRollbackRoute avoids reporting a restored release while ingress still serves a handoff.
+func (t deploymentTarget) verifyRollbackRoute(ctx context.Context, args []string) error {
+	if t.Domain == "" {
+		return nil
+	}
+	stack := deploymentStack{Name: t.Project, Domain: t.Domain}
+	upstream, err := stack.activeUpstream(ctx, args)
+	if err != nil {
+		if hasLegacyProxy(ctx, args) {
+			return nil
+		}
+		return fmt.Errorf("cannot verify the HTTPS route before rollback: %w", err)
+	}
+	if !strings.HasPrefix(upstream, t.Project+"-web:") {
+		return fmt.Errorf("HTTPS for %s is not routed to the main service, run forj deploy to reconcile the route before rollback", t.Domain)
+	}
+	return nil
 }
 
 // DeployRollbackCmd reactivates the prior compatible release from the current checkout.
@@ -177,27 +210,21 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) (runErr error) {
 	if inputs != history.Active.Inputs || target.Domain != history.Active.Domain || target.Ingress != history.Active.Ingress || target.Project != history.Active.Project {
 		return errors.New("deployment inputs changed since the last successful deployment")
 	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	cmd := exec.CommandContext(ctx, executable, "deploy")
-	cmd.Dir = deploymentDir
 	dockerArgs, err := target.verifiedDocker(ctx, history.Active)
 	if err != nil {
 		return err
-	}
-	if target.Host != "" {
-		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+target.Host)
 	}
 	releaseLock, err := lockDeploymentHost(ctx, dockerArgs, target.Project)
 	if err != nil {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, releaseLock()) }()
+	if err := target.verifyRollbackRoute(ctx, dockerArgs); err != nil {
+		return err
+	}
 	console.Actionf("Restoring %s", target.Project)
-	if err := history.Previous.restore(ctx, cmd, false); err != nil {
-		return errors.Join(err, history.Active.restore(ctx, cmd, false))
+	if err := history.Previous.restore(ctx, target.Host, false); err != nil {
+		return errors.Join(err, history.Active.restore(ctx, target.Host, false))
 	}
 	if err := history.record(history.Previous); err != nil {
 		return err

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -144,6 +145,35 @@ func TestDeploymentDatabase(t *testing.T) {
 				t.Fatal("ignored an unresolved database")
 			}
 		})
+	}
+}
+
+// TestDeploymentDockerUnavailable keeps remediation specific to the selected destination.
+func TestDeploymentDockerUnavailable(t *testing.T) {
+	t.Chdir(t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := DeployCmd{Host: "user@host"}
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Docker CLI with Compose on this machine") {
+		t.Fatalf("missing Docker CLI: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ host, hint string }{
+		{"", "active context, check docker info"},
+		{"user@host:2222", "forj host:provision user@host:2222 --dry-run"},
+	} {
+		cmd := DeployCmd{Host: tc.host, NoInteraction: true}
+		if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.hint) {
+			t.Fatalf("want %q, got %v", tc.hint, err)
+		}
 	}
 }
 

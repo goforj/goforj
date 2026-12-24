@@ -120,7 +120,7 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 				}
 				status.Certificate = &cert
 			}
-		} else if owner, err := run("inspect", "-f", `{{index .Config.Labels "dev.goforj.proxy"}}`, legacyProxyContainer); err == nil && owner == "v1" {
+		} else if hasLegacyProxy(ctx, args) {
 			status.Ingress = "legacy Caddy"
 		}
 	}

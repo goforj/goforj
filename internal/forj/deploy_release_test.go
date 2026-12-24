@@ -2,6 +2,7 @@ package forj
 
 import (
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -82,5 +83,45 @@ func TestDeploymentReleaseInputs(t *testing.T) {
 	}
 	if value, err := releaseInputs(); err != nil || value == first.Inputs {
 		t.Fatalf("missed updated override: %v", err)
+	}
+}
+
+// TestDeploymentRollbackRoute ensures only the main service can be restored behind managed HTTPS.
+func TestDeploymentRollbackRoute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	target := deploymentTarget{Project: "shop"}
+	if err := target.verifyRollbackRoute(t.Context(), nil); err != nil {
+		t.Fatal(err)
+	}
+	target.Domain = "shop.example.com"
+	const docker = `#!/bin/sh
+case "$*" in
+"exec forj-ingress ingress list")
+  if [ "$ROUTE" = error ]; then exit 1; fi
+  echo "$ROUTE";;
+"inspect "*forj-proxy) echo "$OWNER";;
+*) exit 2;;
+esac`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ route, owner, want string }{
+		{`[{"project":"shop","domain":"shop.example.com","upstream":"shop-web:3000"}]`, "", ""},
+		{`[{"project":"shop","domain":"shop.example.com","upstream":"shop-handoff:3000"}]`, "", "run forj deploy"},
+		{"[]", "", "run forj deploy"},
+		{"error", "v1", ""},
+		{"error", "", "cannot verify"},
+	} {
+		t.Setenv("ROUTE", tc.route)
+		t.Setenv("OWNER", tc.owner)
+		err := target.verifyRollbackRoute(t.Context(), nil)
+		if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("route %s, owner %q: %v", tc.route, tc.owner, err)
+		}
 	}
 }

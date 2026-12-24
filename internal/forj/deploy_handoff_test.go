@@ -74,17 +74,18 @@ case "$*" in
 "rm $ID") step remove; /bin/rm "$ROOT/exists";;
 *) echo "Unexpected $*" >&2; exit 2;;
 esac`
-	const normal = "list find start find ready switch drain activate publish drain stop remove"
+	const normal = "list find start find ready switch drain up publish drain stop remove"
 	for _, tc := range []struct {
 		mode, fail, steps string
 		wantErr           bool
 	}{
 		{"replace", "", normal, false},
-		{"first", "", "list activate publish", false},
-		{"override", "", "activate publish", false},
-		{"unchanged", "", "list find activate publish", false},
+		{"multiple", "", strings.Replace(normal, " up ", " deploy ", 1), false},
+		{"first", "", "list deploy publish", false},
+		{"override", "", "deploy publish", false},
+		{"unchanged", "", "list find deploy publish", false},
 		{"stale", "", "list find drain stop remove " + strings.TrimPrefix(normal, "list find "), false},
-		{"retry", "", "list find drain activate publish drain stop remove", false},
+		{"retry", "", "list find drain deploy publish drain stop remove", false},
 		{"invalid", "", "list", true},
 		{"ambiguous", "", "list find drain", true},
 		{"lookup", "list", "list", true},
@@ -93,9 +94,9 @@ esac`
 		{"unhealthy", "ready", "list find start find ready status stop remove", true},
 		{"ambiguous-switch", "switch", "list find start find ready switch", true},
 		{"busy", "drain", "list find start find ready switch drain", true},
-		{"activation", "", "list find start find ready switch drain activate recover", true},
-		{"recovered", "", "list find start find ready switch drain activate recover publish drain stop remove", true},
-		{"unavailable", "publish", "list find start find ready switch drain activate publish", true},
+		{"activation", "", "list find start find ready switch drain up recover", true},
+		{"recovered", "", "list find start find ready switch drain up recover publish drain stop remove", true},
+		{"unavailable", "publish", "list find start find ready switch drain up publish", true},
 		{"cleanup", "stop", strings.TrimSuffix(normal, " remove"), true},
 		{"cleanup", "remove", normal, true},
 	} {
@@ -122,7 +123,10 @@ esac`
 			previous := deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: deploymentHeader + "old", Binding: deploymentHeader}
 			next := previous
 			next.Manifest = deploymentHeader + "new"
+			stack := handoffStack()
 			switch tc.mode {
+			case "multiple":
+				stack.Services["worker"] = map[string]any{}
 			case "first":
 				routes = "[]"
 			case "invalid":
@@ -143,9 +147,9 @@ esac`
 				t.Setenv("HEALTHY", "restored")
 			}
 			t.Setenv("ROUTES", routes)
-			err := handoffStack().activateRouted(t.Context(), nil, previous, next, func() error {
+			err := stack.activateRouted(t.Context(), nil, previous, next, func(action string) error {
 				before, _ := os.ReadFile("steps")
-				write("steps", string(before)+"activate\n")
+				write("steps", string(before)+action+"\n")
 				if tc.mode == "activation" || tc.mode == "recovered" {
 					return errors.New("replacement failed")
 				}

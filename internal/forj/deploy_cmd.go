@@ -142,9 +142,15 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	deploymentProgress.Actionf("Checking Docker on %s", destination)
 	info := exec.CommandContext(ctx, "docker", append(dockerArgs, "info", "--format", "{{.Architecture}} {{.ID}}")...)
 	info.Stderr = os.Stderr
+	if info.Err != nil {
+		return fmt.Errorf("install the Docker CLI with Compose on this machine to deploy: %w", info.Err)
+	}
 	raw, err := info.Output()
 	if err != nil {
-		return fmt.Errorf("cannot reach Docker, inspect a fresh SSH host with forj host:provision USER@HOST --dry-run: %w", err)
+		if c.Host == "" {
+			return fmt.Errorf("cannot reach Docker in the active context, check docker info: %w", err)
+		}
+		return fmt.Errorf("cannot reach Docker on %s, inspect the host with forj host:provision %s --dry-run: %w", c.Host, c.Host, err)
 	}
 	fields := strings.Fields(string(raw))
 	if len(fields) != 2 {
@@ -166,16 +172,6 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	stack, err := renderDeployment(ctx, arch, c.Domain, c.Ingress, c.Revision)
 	if err != nil {
 		return err
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	cmd := exec.CommandContext(ctx, executable, "deploy")
-	cmd.Dir = deploymentDir
-	cmd.Stdin = os.Stdin
-	if c.Host != "" {
-		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+c.Host)
 	}
 	releaseLock, err := lockDeploymentHost(ctx, dockerArgs, stack.Name)
 	if err != nil {
@@ -199,8 +195,8 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 		deploymentProgress.Infof("Migrations run before App replacement. Keep schema changes compatible with the running release. Automatic rollback is disabled.")
 	}
 	deploymentProgress.Actionf("Starting %s and waiting for readiness", stack.Name)
-	if err := stack.activateRouted(ctx, dockerArgs, history.Active, release, func() error {
-		return history.activate(ctx, cmd, release, c.Verbose)
+	if err := stack.activateRouted(ctx, dockerArgs, history.Active, release, func(action string) error {
+		return history.activate(ctx, c.Host, action, release, c.Verbose)
 	}); err != nil {
 		return err
 	}
