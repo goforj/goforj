@@ -253,3 +253,58 @@ esac`
 		})
 	}
 }
+
+// TestDeploymentProxyPreflight keeps rejected domains from allocating or attaching a Project network.
+func TestDeploymentProxyPreflight(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	const script = `#!/bin/sh
+echo "$1 $2" >> calls
+case "$1 $2" in
+"ps -a") echo "forj-ingress nginx-v1" ;;
+"start forj-ingress") ;;
+"exec forj-ingress")
+ case "$4" in
+ health) exit 0 ;;
+ check) if [ "$MODE" = conflict ]; then echo 'already routed' >&2; exit 1; fi ;;
+ *) exit 3 ;;
+ esac ;;
+"network inspect")
+ case "$MODE" in
+ new) exit 1 ;;
+ foreign) echo other ;;
+ *) echo shop-production ;;
+ esac ;;
+"network create"|"network connect") ;;
+"inspect -f") if [ "$MODE" = connected ];then echo shop-production-ingress;fi ;;
+*) exit 4 ;;
+esac`
+	for _, tc := range []struct{ mode, want, network string }{
+		{"conflict", "already routed", ""},
+		{"foreign", "another deployment", "network inspect"},
+		{"new", "", "network inspect\nnetwork create\ninspect -f\nnetwork connect"},
+		{"connected", "", "network inspect\ninspect -f"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("PATH", dir)
+			t.Setenv("MODE", tc.mode)
+			if err := os.WriteFile("docker", []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			stack := handoffStack()
+			stack.Name = "shop-production"
+			err := stack.prepareProxy(t.Context(), nil, "amd64")
+			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected %q: %v", tc.want, err)
+			}
+			calls, err := os.ReadFile("calls")
+			want := "ps -a\nstart forj-ingress\nexec forj-ingress\nexec forj-ingress\n" + tc.network
+			if err != nil || strings.TrimSpace(string(calls)) != strings.TrimSpace(want) {
+				t.Fatalf("calls %s: %v", calls, err)
+			}
+		})
+	}
+}

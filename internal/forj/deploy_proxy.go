@@ -75,15 +75,6 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		return nil
 	}
 	run := func(args ...string) (string, error) { return proxyDocker(ctx, dockerArgs, args...) }
-	network := s.Name + "-ingress"
-	owner, err := run("network", "inspect", "-f", `{{index .Labels "dev.goforj.proxy"}}`, network)
-	if err != nil {
-		if _, err := run("network", "create", "--label", proxyOwner+"="+s.Name, network); err != nil {
-			return err
-		}
-	} else if owner != s.Name {
-		return fmt.Errorf("network %s belongs to another deployment", network)
-	}
 	containers, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", `{{.Names}} {{.Label "dev.goforj.proxy"}}`)
 	if err != nil {
 		return err
@@ -105,15 +96,6 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		return err
 	}
 	s.legacyProxy = container == legacyProxyContainer
-	attached, err := run("inspect", "-f", `{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}`, container)
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(strings.Fields(attached), network) {
-		if _, err := run("network", "connect", network, container); err != nil {
-			return err
-		}
-	}
 	if !s.legacyProxy {
 		deadline := time.Now().Add(10 * time.Second)
 		for {
@@ -125,7 +107,28 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 			time.Sleep(200 * time.Millisecond)
 		}
 	}
-	return s.proxyRoute(ctx, dockerArgs, "check")
+	if err := s.proxyRoute(ctx, dockerArgs, "check"); err != nil {
+		return err
+	}
+	network := s.Name + "-ingress"
+	owner, err := run("network", "inspect", "-f", `{{index .Labels "dev.goforj.proxy"}}`, network)
+	if err != nil {
+		if _, err := run("network", "create", "--label", proxyOwner+"="+s.Name, network); err != nil {
+			return err
+		}
+	} else if owner != s.Name {
+		return fmt.Errorf("network %s belongs to another deployment", network)
+	}
+	attached, err := run("inspect", "-f", `{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}`, container)
+	if err != nil {
+		return err
+	}
+	if !slices.Contains(strings.Fields(attached), network) {
+		if _, err := run("network", "connect", network, container); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // selectProxy preserves existing Caddy hosts and refuses to take over unowned containers.
