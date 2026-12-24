@@ -109,14 +109,22 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		dockerArgs = []string{"--host", "ssh://" + c.Host}
 	}
 	console.Actionf("Checking Docker on %s", destination)
-	info := exec.CommandContext(ctx, "docker", append(dockerArgs, "info", "--format", "{{.Architecture}}")...)
+	info := exec.CommandContext(ctx, "docker", append(dockerArgs, "info", "--format", "{{.Architecture}} {{.ID}}")...)
 	info.Stderr = os.Stderr
 	raw, err := info.Output()
 	if err != nil {
 		return fmt.Errorf("cannot reach Docker, inspect a fresh SSH host with forj host:provision USER@HOST --dry-run: %w", err)
 	}
+	fields := strings.Fields(string(raw))
+	if len(fields) != 2 {
+		return errors.New("Docker did not report architecture and daemon ID")
+	}
+	history, err := readDeploymentHistory()
+	if err != nil {
+		return err
+	}
 	var arch string
-	switch strings.TrimSpace(string(raw)) {
+	switch fields[0] {
 	case "x86_64", "amd64":
 		arch = "amd64"
 	case "aarch64", "arm64":
@@ -144,8 +152,12 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	if err := stack.prepareProxy(ctx, dockerArgs); err != nil {
 		return err
 	}
+	release, err := stack.release(fields[1])
+	if err != nil {
+		return err
+	}
 	console.Actionf("Starting %s and waiting for readiness", stack.Name)
-	if err := activateDeployment(cmd, c.Verbose); err != nil {
+	if err := history.activate(ctx, cmd, release, c.Verbose); err != nil {
 		return err
 	}
 	if err := stack.proxyRoute(ctx, dockerArgs, "publish"); err != nil {
@@ -153,6 +165,9 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	}
 	if err := stack.bindSource(c.Host); err != nil {
 		return err
+	}
+	if err := history.record(release); err != nil {
+		return fmt.Errorf("deployment running but release history could not be saved: %w", err)
 	}
 	console.Successf("Deployment ready · %s", stack.Name)
 	if stack.Domain != "" {
@@ -235,8 +250,9 @@ func lockDeployment() (func(), error) {
 }
 
 type deploymentTarget struct {
-	Host   string
-	Domain string
+	Project string
+	Host    string
+	Domain  string
 }
 
 // deploymentDestination preserves a previous SSH selection and protects hand-written bindings.

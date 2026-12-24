@@ -119,4 +119,15 @@ forj logs --tail 20
 
 `up` runs Compose detached and waits for running or healthy services. `deploy` also requests a build. `start`, `stop`, `restart`, `logs`, and `ps` use Compose service names. `down` removes the stack and preserves named volumes. Use an explicit App prefix for App commands that share a lifecycle command name.
 
-Compose can replace a serving container before a new health check fails. This prototype provides no automatic rollback, cross-release migration locking or traffic switching.
+## Recover a release
+
+From the same source checkout, run the following to restore the previous compatible release.
+
+```sh
+forj deploy:rollback
+forj --env production ps
+```
+
+Source deployments save the two most recent distinct Compose definitions in `_data/forj/production-releases.json`. Keep the generated image directories in `deploy/production/`. Recovery rebuilds the previous binaries into containers from those directories. It uses the current production secrets. It never rewrites your source files.
+
+If Compose startup fails during `forj deploy`, GoForj tries to restore the last healthy definition and returns the original failure. The Docker daemon, Project, Apps, domain, production environment file and overrides must match. Both releases must be free of migration services. For database-backed releases, check schema compatibility and plan recovery separately. A container can be unavailable during replacement, and loopback ports can change. Use `forj --env production ps` to check the current ports. Plain Compose and commands inside a portable directory do not manage release history.

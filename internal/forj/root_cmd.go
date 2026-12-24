@@ -39,6 +39,7 @@ type RootCmd struct {
 	DevStatusCmd              DevStatusCmd
 	DownCmd                   DownCmd
 	HostProvisionCmd          HostProvisionCmd
+	DeployRollbackCmd         DeployRollbackCmd
 	DeployRenderCmd           DeployRenderCmd
 	DeployCmd                 DeployCmd
 	BuildBinaryCmd            BuildBinaryCmd
@@ -155,6 +156,7 @@ func (r *RootCmd) CommandList() []command.Definition {
 		&r.DownCmd,
 		&r.HostProvisionCmd,
 		&r.DeployRenderCmd,
+		&r.DeployRollbackCmd,
 		&r.DeployCmd,
 		&r.BuildBinaryCmd,
 		&r.TestRenderCmd,
