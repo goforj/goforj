@@ -131,7 +131,18 @@ func (w Widget) Fields(f orm.Fields) {
 		sql := filepath.Join(root, "internal/catalog/widget.sql")
 		report := filepath.Join(root, "internal/reports/stock.sql")
 		writeMakeFlowFile(t, sql, "-- name: Listed :many\nSELECT id, labels, name, enabled, created_at FROM widgets ORDER BY id;\n")
-		writeMakeFlowFile(t, report, "-- orm:queries\n-- name: Total :one\nSELECT COUNT(*) AS total FROM widgets;\n")
+		if _, err := schema.Exec("CREATE TABLE inventory (widget_id INTEGER PRIMARY KEY, warehouse VARCHAR(80) NOT NULL)"); err != nil {
+			t.Fatal(err)
+		}
+		writeMakeFlowFile(t, report, `-- orm:queries
+-- name: Total :one
+SELECT i.warehouse, COUNT(*) AS total
+FROM widgets AS w
+JOIN inventory AS i ON i.widget_id = w.id
+GROUP BY i.warehouse
+ORDER BY total DESC, i.warehouse
+LIMIT 1;
+`)
 		prepare("")
 		for _, dir := range []string{"catalog", "reports"} {
 			if !ormtool.CurrentOutput(filepath.Join(root, "internal", dir, "queries_gen.go")) {
@@ -255,9 +266,15 @@ func TestStock(t *testing.T) {
 	if _, err := pool.Exec("INSERT INTO widgets VALUES(1),(2)"); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := pool.Exec("CREATE TABLE inventory (widget_id INTEGER PRIMARY KEY, warehouse VARCHAR(80) NOT NULL)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec("INSERT INTO inventory VALUES (1, 'West'), (2, 'West')"); err != nil {
+		t.Fatal(err)
+	}
 	row, err := Stock{}.Query(db).Total(ctx)
-	if err != nil || row.Total != 2 {
-		t.Fatalf("stock count = %v, %v", row, err)
+	if err != nil || row.Warehouse != "West" || row.Total != 2 {
+		t.Fatalf("stock report = %v, %v", row, err)
 	}
 }
 `

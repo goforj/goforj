@@ -9,7 +9,7 @@ import (
 )
 
 // Version pins the tool independently of the ORM runtime.
-const Version = "v0.6.0"
+const Version = "v0.6.1"
 
 // PackagePath identifies the nested generator module.
 const PackagePath = "goforj.dev/orm/cmd/ormgen"

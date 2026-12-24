@@ -123,7 +123,7 @@ rows, err := db.Query[Ticket]().
 
 ## Generate typed methods from SQL
 
-Use the fluent builder for composable filters. For a reusable join or report, use ORM v0.8.0 or later and ormgen v0.6.0 or later. Install sqlc v1.31.1 on your PATH. Apply migrations to the App's default development database before generating queries.
+Use the fluent builder for composable filters. For a reusable join or report, use ORM v0.8.0 or later and ormgen v0.6.1 or later. Install sqlc v1.31.1 on your PATH. Apply migrations to the App's default development database before generating queries.
 
 For a method on `TicketQuery`, put a named statement in `ticket.sql` beside `ticket.go`. For a result that spans models, put the SQL in its own file. This example in `internal/reports/activity.sql` counts entries per ticket.
 
