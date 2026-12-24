@@ -564,15 +564,16 @@ func preparationPlanDigest(scenarioPlanDigest, forjDigest, toolchainDigest, envi
 // preparationEnvironmentDigest excludes attempt-private tool paths while binding every value that can change the rendered base.
 func preparationEnvironmentDigest(environment []string) string {
 	ignored := map[string]bool{
-		"GOCACHE":    true,
-		"GOMODCACHE": true,
-		"GOTMPDIR":   true,
-		"GOPATH":     true,
-		"HOME":       true,
-		"PATH":       true,
-		"TEMP":       true,
-		"TMP":        true,
-		"TMPDIR":     true,
+		"GOCACHE":            true,
+		"GOMODCACHE":         true,
+		"GOTMPDIR":           true,
+		"GOPATH":             true,
+		"HOME":               true,
+		"PATH":               true,
+		"TEMP":               true,
+		"TMP":                true,
+		"TMPDIR":             true,
+		"TEST_TELEMETRY_DIR": true,
 	}
 	values := make([]string, 0, len(environment))
 	for _, entry := range environment {
