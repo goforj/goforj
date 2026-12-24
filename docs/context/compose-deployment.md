@@ -38,7 +38,7 @@ Run `forj deploy:ci` once in your Project. It generates `.github/workflows/forj-
 | Every push to a branch | `forj deploy:ci --on push --branch main` |
 | Published GitHub release | `forj deploy:ci --on release` |
 
-Use a trusted self-hosted runner labeled `forj-deploy` with this version of `forj`, the Project's build tools, Docker CLI, Compose and a working SSH login with a trusted host key. Keep the runner dedicated to trusted deployments. Prepare Docker on the target before enabling the workflow.
+Use a trusted self-hosted runner labeled `forj-deploy` with this version of `forj`, the Project's build tools, Docker CLI, Compose and a working SSH login with a trusted host key. If Wire is missing, the CLI installs the pinned version in a temporary directory for the build. Keep the runner dedicated to trusted deployments. Prepare Docker on the target before enabling the workflow.
 
 In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination and optionally set `FORJ_DOMAIN`. Store the contents of your production `deploy/production/.env` as the `FORJ_PRODUCTION_ENV` secret. Use the existing production values when deploying to a running stack. The script removes its temporary environment file on exit.
 

@@ -32,7 +32,7 @@ func TestDeploymentRevision(t *testing.T) {
 	check("main", "full lowercase")
 	check(strings.Repeat("a", 40), "read deployment revision")
 	git("init", "-q")
-	git("commit", "--allow-empty", "-qm", "test: initialize deployment fixture")
+	git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "--allow-empty", "-qm", "test: initialize deployment fixture")
 	rev := git("rev-parse", "HEAD")
 	check(rev, "")
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
@@ -85,7 +85,7 @@ func TestDeploymentBuildSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	git("add", "shop/openapi.json")
-	git("commit", "-qm", "test: record generated placeholder")
+	git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.com", "commit", "-qm", "test: record generated placeholder")
 	rev := git("rev-parse", "HEAD")
 	if err := os.Chdir("shop"); err != nil {
 		t.Fatal(err)

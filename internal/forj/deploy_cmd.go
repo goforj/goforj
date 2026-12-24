@@ -414,13 +414,18 @@ func renderDeployment(ctx context.Context, arch, domain, ingress, revision strin
 		return nil, err
 	}
 	defer func() { runErr = errors.Join(runErr, cleanup()) }()
+	buildPath, removeTool, err := deploymentBuildPath(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer removeTool()
 	for _, app := range apps {
 		components := projectDescribeAppComponents(cfg, app.Name)
 		if !components.HasRuntime() {
 			return nil, fmt.Errorf("App %s has no HTTP, worker or scheduler role to run", app.Name)
 		}
 		deploymentProgress.Actionf("Building %s for linux/%s", app.Name, arch)
-		image, err := packageDeploymentApp(ctx, dir, app.Name, arch, source)
+		image, err := packageDeploymentApp(ctx, dir, app.Name, arch, source, buildPath)
 		if err != nil {
 			return nil, err
 		}
@@ -441,7 +446,7 @@ func renderDeployment(ctx context.Context, arch, domain, ingress, revision strin
 }
 
 // packageDeploymentApp stages a complete image context before changing the active Compose file.
-func packageDeploymentApp(ctx context.Context, dir, name, arch, source string) (string, error) {
+func packageDeploymentApp(ctx context.Context, dir, name, arch, source, buildPath string) (string, error) {
 	stage, err := os.MkdirTemp(dir, ".build-")
 	if err != nil {
 		return "", err
@@ -461,7 +466,7 @@ func packageDeploymentApp(ctx context.Context, dir, name, arch, source string) (
 	}
 	cmd := exec.CommandContext(ctx, executable, name, "build", "-o", binary, "-trimpath", "-buildvcs=false", "-tags=timetzdata")
 	cmd.Dir = source
-	cmd.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
+	cmd.Env = append(cmd.Environ(), "PATH="+buildPath, "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("build %s: %w", name, err)
@@ -656,4 +661,23 @@ func (s deploymentStack) bindSource(host string) error {
 		return err
 	}
 	return writeFileAtomically(deploymentDir+".yml", append([]byte(deploymentHeader), data...), 0644)
+}
+
+// deploymentBuildPath supplies Wire to child builds without changing the runner's Go installation.
+func deploymentBuildPath(ctx context.Context) (string, func(), error) {
+	path := os.Getenv("PATH")
+	if _, err := exec.LookPath("wire"); err == nil {
+		return path, func() {}, nil
+	}
+	dir, err := os.MkdirTemp("", "forj-deploy-wire-")
+	if err != nil {
+		return "", nil, err
+	}
+	remove := func() { os.RemoveAll(dir) }
+	deploymentProgress.Actionf("Preparing %s", wireInstallTarget)
+	if _, err := installWireIn(ctx, dir); err != nil {
+		remove()
+		return "", nil, err
+	}
+	return dir + string(os.PathListSeparator) + path, remove, nil
 }
