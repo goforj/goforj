@@ -12,12 +12,12 @@ Framework source at `894f8d097` selects `authz v0.3.0` and `rbac/ormrbac v0.1.0`
 | Source and data compatibility | v0.1.0 and v0.2.0 contain the published `authzadmin` package. v0.3.0 removes that package. Existing consumers must change imports when upgrading. SQL and ORM share the seven `authz_` tables, prefix support, and revision history. The administration suite tests old-schema upgrades and cross-adapter reads. | The isolated authz branch `test/authorization-published-source` at `cd2cb0e` restores the import. The framework still uses published v0.3.0. Resolve the package decision before changing pins. |
 | ORM and account provisioning | The Go 1.27 adapter uses native ORM records and transactions. The generated [enrollment test](../../internal/forj/testdata/authorization/portal_test.go.txt) checks one outer transaction for the account and its assignment, including rollback and an independent worker read. The [driver test](../../internal/forj/testdata/authorization/provisioning_driver_test.go.txt) also checks the database audit count and a separate process revoking the grant on PostgreSQL and MySQL. | Rerun on the final Auth pins. |
 | Framework | The generated tests exercise sign-in, route classification, a role editor, conditional edits, commands, schedules, queued revocation, and provider changes made by a separate role-store instance. The [ownership scenario](../../internal/scenarios/specs/article-authorization.yaml) requires no role tables. A second generated app exercises its own session lookup, membership scope, stored notes, and app audit records from real HTTP routes. The App preserved its files across two renders. The [collection tests](../../internal/forj/testdata/authorization/custom_test.go.txt) check filtering before pagination, search, counts, CSV exports, audit visibility, and atomic bulk edits. The largest MySQL and PostgreSQL [render cases](../../internal/rendercheck/matrix.go) include both authorization components and passed the build and test checks. A Project generated with the v0.57.0 CLI kept its public route and user test after rerendering and selecting the published v0.59.0 module. It gained no authorization dependencies or schema. | Repeat the distributed check on the final framework pins. |
-| Distributed scale | The PostgreSQL workload below passed with up to a million stored users. Separate integration tests cover two processes, delayed fills, restart, revocation, and Redis recovery. The default [App provider](../../templates/app/rbac.go.tmpl) resolves memberships per user and checks the primary revision. Full-scope loading and startup loading remain explicit choices. | Compare all modes under the same application workload. Recheck distributed behavior on the final pins. |
+| Distributed scale | The PostgreSQL workload below passed with up to a million stored users. Separate integration tests cover two processes, delayed fills, restart, revocation, and Redis recovery. The default [App provider](../../templates/app/rbac.go.tmpl) resolves memberships per user and checks the primary revision. Full-scope loading and startup loading remain explicit choices. | Rerun the common workload and distributed checks on the final pins. |
 | Release readiness | The compatibility change and published pins have upgrade notes. The current evidence includes local tests, a no-replacement consumer, executable generated fixtures, and the Atlas workflow documentation check. Atlas guidance covers scoped collections and atomic edits. The existing authentication route verifier passed its calibration. | Complete the outstanding checks, run the final Atlas evaluations, and verify CI on the candidate commit. |
 
 ### Published consumer check
 
-The unmodified v0.2.0 management and SaaS examples build and pass their tests against v0.2.0 with Go 1.24.13, `GOWORK=off` and no replacements. Changing only the version to v0.3.0 fails at the `authzadmin` import. The isolated candidate shares the `rbac` types and delegates the old constructors and edits to the same store. The examples pass with a local replacement pointing at the candidate. This verifies source compatibility for these consumers. Code that compares error strings still sees the `rbac:` prefix.
+The original v0.1.0 and v0.2.0 management and SaaS examples build and pass their tests against their respective versions with Go 1.24.13, `GOWORK=off` and no replacements. Changing only the v0.2.0 dependency to v0.3.0 fails at the `authzadmin` import. The isolated candidate shares the `rbac` types and delegates the old constructors and edits to the same store. The examples pass with a local replacement pointing at the candidate. This verifies source compatibility for these consumers. Code that compares error strings still sees the `rbac:` prefix.
 
 To reproduce, copy `examples/management` and `examples/saas` from the v0.2.0 tag into a new Go 1.24 module. Select each published version in turn and run `go test -mod=readonly -race -count=1 ./...`. For the local candidate, set a module replacement to the candidate checkout. Its root tests covered all 1,353 statements. The ORM suite covered all 139 statements. Both README generation passes matched.
 
@@ -32,6 +32,8 @@ go test -race -mod=readonly -count=1 -v -run '^TestProvisioningDriver$' ./intern
 ```
 
 The test creates a synthetic account and a unique scope. It forces a rollback and checks the account, grants, and audit rows. A retry commits them. The test then starts a second process using the generated provider. The first process must deny the next lookup after that process revokes membership. The ordinary generated App test kit uses SQLite, so this fixture opens the configured database directly.
+
+The separate multi-App test ran with `-tags="integration multiapp"` and verified the authorization migration owner, two independent SQLite databases and an empty second migration run. The generated API and worker composition passed the framework authorization suite with the race detector.
 
 The driver run selected `goforj.dev v0.58.0`, `authapp v0.0.0-20261222061714-a6ff9ac27482`, `ormauth v0.0.0-20261222061203-76c51b550570`, `authz v0.3.0`, `ormrbac v0.1.0`, and `goforj.dev/orm v0.6.0`. The generated Projects used published modules without replacements. The separate render matrix built against the framework checkout. MySQL applied 28 migrations in the demo. PostgreSQL applied 11 migrations in the regular Project. The MySQL demo logged a missing `app_settings` table on the initial migration. The next invocation completed the monitoring backfill after the table existed. The authorization migration ran once in both Projects.
 
@@ -75,6 +77,25 @@ AUTHZ_SCALE=long go test -mod=readonly -count=1 -v -timeout=20m -run '^TestScale
 | Checked cache, mixed reads and peer writes | 1,000 | 36,962 | 1.70 ms | 5.71 ms | 10.39 ms | 1.259 |
 
 The checked cache avoided membership queries on every prewarmed read. Revision checks still ran. Mixed cases avoided membership queries on 74.12% of reads in one tenant and 79.94% of reads across 1,000 tenants. The slowest first check after a revocation committed took 4.14 ms in one tenant and 16.49 ms across 1,000 tenants. Those checks denied access on their first lookup. The sweep used single-writer mode, retained 65,536 cache keys, and measured about 25.4 MiB and 28.1 MiB of additional live Go heap after collection. Both adapters loaded two assignment rows in one query for a two-member edit. The workload enforces query, returned-row, hit-rate, and cache-size budgets. The timings are one host's results and exclude HTTP and authentication.
+
+### Common workload across storage modes
+
+The authz branch `test/authorization-application-load` at `99960bd` extends the long run with a static application directory and a memory store with and without a checked cache. The full run passed in 171 seconds. Every reader checked an allowed read and a denied write. The measured operations include scope and subject resolution. They exclude seeding, HTTP transport and application database writes.
+
+The memory store rejects a one-million-member scope because its encoded snapshot exceeds 4 MiB. The test verified that the rejected batch left revision zero with no roles or assignments. One million members across 1,000 tenants fit. Both persistent cache sweeps retained exactly 65,536 keys after one million distinct lookups.
+
+The following results use the same skewed sequence of 65,536 lookups across 1,000 tenants with 128 workers. In this run, caching a memory store increased latency and reduced throughput. The checked ORM cache reduced SQL traffic and improved both throughput and p99. The SQL directory cache reduced traffic but had a higher p99.
+
+| Mode | Reads per second | p99 | Bytes per read | SQL calls per read | Effective hits |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Static catalog | 16,798,180 | 375 ns | 2 | 0.000 | No cache |
+| Memory | 10,398,207 | 1.167 µs | 2 | 0.000 | No cache |
+| Memory with checked cache | 668,288 | 3.72 ms | 5,357 | 0.000 | 80.03% |
+| SQL | 9,877 | 30.50 ms | 15,662 | 6.000 | No cache |
+| ORM | 17,548 | 32.99 ms | 9,238 | 2.791 | No cache |
+| SQL with directory cache | 10,228 | 128.16 ms | 5,315 | 2.000 | 80.00% |
+| ORM with directory cache | 32,002 | 19.84 ms | 6,324 | 1.764 | 80.00% |
+| ORM with checked per-user cache | 51,184 | 9.96 ms | 3,507 | 1.174 | 80.03% |
 
 ### Profile of the checked cache across 1,000 tenants
 
