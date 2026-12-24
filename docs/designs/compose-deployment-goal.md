@@ -23,9 +23,10 @@ The [prototype guide](../context/compose-deployment.md) describes current behavi
 - [x] Check that Ship can consume a GoForj-defined Compose release without changing the framework for Ship. The existing Ship executor ran both Apps. Ship product integration and Kubernetes implementation belong to later work.
 - [x] Verify the documented path with fresh Projects, a full-featured multi-App Project and two unrelated Projects sharing a host. Record results, update framework guidance, Atlas and public documentation, and resolve release-blocking test failures.
 
-### External checks still open
+### External checks
 
-- [ ] Verify public ACME issuance and renewal with an authorized domain and public ingress. The isolated lab uses a local certificate authority.
+- [x] Verify public ACME issuance and trusted HTTPS through the shared proxy.
+- [ ] Observe renewal of a public certificate on a long-lived deployment. The disposable guest verified certificate persistence across restart. Only the local authority test exercised renewal.
 - [ ] Verify GitHub event delivery in an authorized test repository with a deployment runner and webhook endpoint. The local checks use the generated workflow script and signed fixture events.
 
 ## Completion evidence
@@ -95,3 +96,11 @@ A fresh Debian 13 amd64 guest ran a SQLite Project with HTTP, worker and schedul
 On the rebooted guest, interrupted a changed binary transfer after 512 KiB by closing the lab SSH relay during Compose build. BuildKit reported an unexpected EOF while loading the build context. The running App stayed healthy, the data marker remained and the lock was gone. One `forj deploy --json` retry installed the changed binary. The revision marker appeared in `forj --env production about --json` and the data marker survived. `forj deploy:rollback` refused the migration-backed history. In a separate clean two-App Git checkout, two deployments with the same `--revision` produced identical JSON reports. Removed the local stack and volumes.
 
 Deployed with `--domain ledger.localhost` and verified HTTPS against Caddy's local root. Added a guest-only alias for the same route with a 45-second local certificate and a five-second renewal interval. Applying the interval by live reload let the test certificate expire. Starting the proxy with that interval renewed the certificate with 20 seconds remaining. The served serial changed and both trusted HTTPS probes returned 200. The short interval and alias were confined to the lab. Removed the guest, disks, ephemeral key and staging directory.
+
+### Public HTTPS pilot
+
+On December 24, 2026, deployed a two-App Project to a disposable Debian 13 guest. After private readiness passed, ran `forj deploy --domain deploy-test.goforj.dev --json`. Only the default App and Caddy joined the ingress network. The admin App stayed on loopback. Repeating `forj deploy --json` preserved both App container IDs and produced identical JSON.
+
+Let’s Encrypt validated the domain. Two certificate downloads returned 404. After restarting the guest proxy, Caddy obtained a trusted certificate. HTTP redirected with 308. HTTPS returned 200 at `/-/ready` and `Hello, World!` at `/api/v1/hello`. The lab host resolved the name normally. The workstation resolver returned intermittent failures, so external curl checks also used the authoritative A record with `--resolve` and normal certificate validation. A second proxy restart preserved the certificate serial and both responses.
+
+Removed the temporary DNS record, firewall exception, port forwarding, guest, disks, SSH key and guest workspace. Verified the public listeners closed.

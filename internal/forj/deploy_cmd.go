@@ -199,10 +199,11 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	if err := history.record(release); err != nil {
 		return fmt.Errorf("deployment running but release history could not be saved: %w", err)
 	}
-	deploymentProgress.Successf("Deployment ready · %s", stack.Name)
+	deploymentProgress.Successf("Services ready · %s", stack.Name)
 	report := deploymentReport{Revision: c.Revision, SchemaVersion: 1, Project: stack.Name, Environment: "production", Host: c.Host, Domain: stack.Domain, Architecture: arch, Apps: stack.Roles}
-	if !c.JSON && stack.Domain != "" {
-		console.Infof("HTTPS route · https://%s", stack.Domain)
+	if stack.Domain != "" {
+		deploymentProgress.Infof("HTTPS route configured · https://%s", stack.Domain)
+		deploymentProgress.Infof("Certificate issuance can take time. Verify HTTPS with curl -fsS https://%s/-/ready", stack.Domain)
 	}
 	var forwards []string
 	for _, name := range stack.HTTPApps {

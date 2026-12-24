@@ -60,7 +60,13 @@ Point your domain at the Docker host and allow incoming connections on ports 80 
 forj deploy --host deploy@shop.example.com --domain shop.example.com
 ```
 
-GoForj starts a shared Caddy container named `forj-proxy` and connects it to a dedicated network for this Project's default HTTP App. Caddy stores routes and certificate data in the `forj-proxy-data` volume. It requests certificates automatically. Check DNS and certificate issuance before directing users to the site. App readiness covers the internal HTTP service.
+GoForj starts a shared Caddy container named `forj-proxy` and connects it to a dedicated network for this Project's default HTTP App. Caddy stores routes and certificate data in the `forj-proxy-data` volume. It requests certificates automatically. The CLI reports when the services are ready and the route is configured. Certificate issuance can take longer. Before sending traffic to the App, verify the public endpoint from a client that uses public DNS.
+
+```sh
+curl -fsS https://shop.example.com/-/ready
+```
+
+If the TLS handshake fails, check the domain’s DNS records and ports 80 and 443. On the Docker host, run `docker logs --tail 50 forj-proxy` to check certificate issuance and retries.
 
 From another Project with a different name, select the same host and a different domain.
 
