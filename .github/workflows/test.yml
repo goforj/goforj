@@ -4,59 +4,32 @@ on:
 permissions:
   contents: read
 jobs:
-  windows-probe:
-    name: Windows leader lifetime (${{ matrix.name }})
-    runs-on: ${{ matrix.os }}
+  windows-race:
+    name: Windows process lifetime race check
+    runs-on: windows-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {name: unfixed-blocked, os: windows-latest, mode: blocked, fixed: false}
-          - {name: unfixed-healthy, os: windows-latest, mode: healthy, fixed: false}
-          - {name: fixed-full-1, os: windows-latest, mode: all, fixed: true}
-          - {name: fixed-full-2, os: windows-latest, mode: all, fixed: true}
     env:
       GOMAXPROCS: '2'
+      GORACE: atexit_sleep_ms=0
       GOPRIVATE: github.com/goforj/*
       GONOPROXY: none
-      PROBE_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 2
-      - name: restore control implementation
-        if: ${{ !matrix.fixed }}
-        run: git restore --source=HEAD^ -- internal/devwatch/process_windows.go internal/devwatch/process_windows_test.go
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
           go-version: '1.27.5'
           cache: true
           cache-dependency-path: go.sum
-      - name: compile all root packages
-        run: go test -run '^$' ./...
-      - name: isolate process startup
+      - name: race-check process supervision
         run: |
-          $ErrorActionPreference = 'Continue'
-          $PSNativeCommandUseErrorActionPreference = $false
-          $result = 0
-          switch ($env:PROBE_MODE) {
-            'blocked' { & go test -count=20 ./internal/devwatch -run '^TestDevProcessSupervisor(ForcedStopBoundsWaitReaping|ShutdownRetainsFailedRuntimes)$' }
-            'healthy' { & go test -count=10 ./internal/devwatch -run '^TestDevProcess' -skip 'Windows|JobObject|ForcedStopBoundsWaitReaping|ShutdownRetainsFailedRuntimes' }
-            'all' { & go test -count=10 ./internal/devwatch ./internal/build ./internal/envfile ./internal/projectlayout ./internal/projectupgrade ./internal/testexec ./project ./tools/upgradespike }
-          }
-          $result = $LASTEXITCODE
-          & go test -count=10 ./internal/build
-          if ($LASTEXITCODE -ne 0) { $result = $LASTEXITCODE }
-          Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory, FreeVirtualMemory, TotalVirtualMemorySize | Format-List
-          Get-Process | Group-Object ProcessName | Sort-Object Count -Descending | Select-Object -First 20 Count, Name | Format-Table
-          Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('conhost.exe', 'go.exe', 'compile.exe', 'link.exe') -or $_.ExecutablePath -like '*\Temp\*' } | Select-Object Name, ProcessId, ParentProcessId, HandleCount, ExecutablePath | Format-Table -AutoSize
-          exit $result
-      - name: repeat run cache checks
-        run: go test -count=10 -v -timeout=8m ./internal/build -run '^TestRun(CacheInvalidation|UsesPublishedBuild)$'
-      - name: exercise feature runtime
-        run: go test -count=1 -timeout=3m ./internal/generate -run '^TestGeneratedFeatureManagerExercisesNativeLifecycle$'
-      - name: exercise dev commands
-        run: go test -count=1 ./internal/forj -run '^TestDev'
-      - name: exercise build herd
-        run: go test -tags=watcherstress -count=1 -timeout=5m ./internal/forj -run '^TestDevWatcherBuildThunderingHerd$'
+          & go test -race -count=3 -timeout=10m "-coverprofile=$env:RUNNER_TEMP/windows-process-race.cover" ./internal/devwatch
+          $raceExit = $LASTEXITCODE
+          if ($raceExit -ne 0) { exit $raceExit }
+          & go tool cover "-func=$env:RUNNER_TEMP/windows-process-race.cover"
+      - name: confirm child startup remains healthy
+        run: go test -count=10 ./internal/build -run '^TestRun(CacheInvalidation|UsesPublishedBuild)$'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: windows-process-race
+          path: ${{ runner.temp }}/windows-process-race.cover
