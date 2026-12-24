@@ -764,7 +764,7 @@ func TestDevReportWatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if spec.Watch.Matches("internal/blog/post.sql") != tc.want || spec.Watch.Matches("migrations/app/schema.sql") {
+			if spec.WatchORM != tc.want || spec.Watch.Matches("internal/blog/post.sql") != tc.want || spec.Watch.Matches("migrations/app/schema.sql") {
 				t.Fatal("unexpected SQL watch")
 			}
 			if tc.want && (spec.Watch.Matches("internal/blog/queries_gen.go") ||

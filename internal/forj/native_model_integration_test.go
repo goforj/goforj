@@ -112,12 +112,14 @@ func (w Widget) Fields(f orm.Fields) {
 		if got := strings.TrimSpace(run("go", "list", "-m", "goforj.dev/orm")); got != "goforj.dev/orm v0.8.0" {
 			t.Fatal(got)
 		}
+		session := t.TempDir()
 		prepare := func(wantError string) {
 			t.Helper()
 			cmd := exec.CommandContext(t.Context(), bin, "build")
 			cmd.Dir = root
 			cmd.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{
 				"GOWORK": "off", "FORJ_COMMAND_ORIGIN": "dev_command", "FORJ_DEV_BUILD_PHASE": "prepare",
+				"FORJ_DEV_ORM_SESSION": session,
 			})
 			out, err := cmd.CombinedOutput()
 			if (err != nil) != (wantError != "") || !strings.Contains(filepath.ToSlash(string(out)), wantError) {

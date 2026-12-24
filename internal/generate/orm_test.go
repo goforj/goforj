@@ -123,12 +123,12 @@ func TestDevReportPublication(t *testing.T) {
 		return nil
 	}
 	dirs := []string{"catalog", filepath.Join("catalog", "nested")}
-	if n, err := generateReports(root, dirs, run); n != 0 || !errors.Is(err, os.ErrInvalid) {
+	if n, err := (reportCache{}).generateReports(root, dirs, run); n != 0 || !errors.Is(err, os.ErrInvalid) {
 		t.Fatal(n, err)
 	}
 	check(output, "old")
 	for _, want := range []int{1, 0} {
-		if n, err := generateReports(root, dirs[:1], run); err != nil || n != want {
+		if n, err := (reportCache{}).generateReports(root, dirs[:1], run); err != nil || n != want {
 			t.Fatal(n, err)
 		}
 		check(model, "model")
@@ -137,7 +137,7 @@ func TestDevReportPublication(t *testing.T) {
 	remove := func(stage string) error {
 		return os.Remove(filepath.Join(stage, "queries_gen.go"))
 	}
-	_, err := generateReports(root, dirs[:1], func(stage string) error {
+	_, err := (reportCache{}).generateReports(root, dirs[:1], func(stage string) error {
 		write(output, "edited")
 		return remove(stage)
 	})
@@ -145,7 +145,7 @@ func TestDevReportPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(output, "edited")
-	if n, err := generateReports(root, dirs[:1], remove); err != nil || n != 1 {
+	if n, err := (reportCache{}).generateReports(root, dirs[:1], remove); err != nil || n != 1 {
 		t.Fatal(n, err)
 	}
 	if _, err := os.Stat(output); !os.IsNotExist(err) {
@@ -160,5 +160,108 @@ func TestDevReportCounts(t *testing.T) {
 	})
 	if err != nil || run.totalFiles != 3 || run.changedFiles != 3 || run.dependencyTaskRan {
 		t.Fatalf("dynamic outputs: %+v, %v", run, err)
+	}
+}
+
+// TestDevReportReuse keeps the warm path free of tool launches and retries invalid SQL.
+func TestDevReportReuse(t *testing.T) {
+	root, session := t.TempDir(), t.TempDir()
+	dirs := []string{"catalog", "orders"}
+	write := func(path, value string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, path), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, dir := range dirs {
+		if err := os.Mkdir(filepath.Join(root, dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+		write(filepath.Join(dir, "report.sql"), "first")
+	}
+	var calls []string
+	run := func(stage string) error {
+		calls = append(calls, filepath.Base(stage))
+		sql, err := os.ReadFile(filepath.Join(stage, "report.sql"))
+		if err != nil {
+			return err
+		}
+		if string(sql) == "broken" {
+			return os.ErrInvalid
+		}
+		return os.WriteFile(filepath.Join(stage, "queries_gen.go"), sql, 0600)
+	}
+	check := func(want ...string) {
+		t.Helper()
+		calls = nil
+		cache, err := reportCacheFor(session, root, "postgres", "db")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = cache.generateReports(root, dirs, run)
+		if err != nil || !slices.Equal(calls, want) {
+			t.Fatalf("calls %v, want %v: %v", calls, want, err)
+		}
+	}
+	check(dirs...)
+	check()
+	write("catalog/report.sql", "other")
+	check("catalog")
+	write("orders/order.go", "package orders")
+	check("orders")
+	write("orders/queries_gen.go", "modified")
+	check("orders")
+	if err := os.Remove(filepath.Join(root, "catalog", "queries_gen.go")); err != nil {
+		t.Fatal(err)
+	}
+	check("catalog")
+	write("orders/report.sql", "broken")
+	cache, err := reportCacheFor(session, root, "postgres", "db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := cache.generateReports(root, dirs, run); !errors.Is(err, os.ErrInvalid) {
+			t.Fatal(err)
+		}
+	}
+	write("orders/report.sql", "fixed")
+	check("orders")
+	if err := os.Mkdir(filepath.Join(root, "migrations"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	write("migrations/add.go", "migration")
+	check(dirs...)
+	session = t.TempDir()
+	check(dirs...)
+}
+
+// TestDevReportSchemaKey covers database changes independent of SQL and model edits.
+func TestDevReportSchemaKey(t *testing.T) {
+	root, session := t.TempDir(), t.TempDir()
+	if _, err := reportCacheFor(session, root, "sqlite", "missing.db"); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	key := func(driver, source string) reportCache {
+		t.Helper()
+		cache, err := reportCacheFor(session, root, driver, source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cache
+	}
+	if key("postgres", "one") == key("postgres", "two") {
+		t.Fatal("ignored changed connection")
+	}
+	path := filepath.Join(root, "local.db")
+	if err := os.WriteFile(path, []byte("schema"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	first := key("sqlite", "local.db")
+	if err := os.WriteFile(path+"-wal", []byte("update"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if first == key("sqlite", "local.db") {
+		t.Fatal("ignored WAL")
 	}
 }

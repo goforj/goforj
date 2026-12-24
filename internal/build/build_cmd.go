@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	// DevSkipORMEnvironment marks a batch containing only unrelated Go edits.
+	DevSkipORMEnvironment = "FORJ_DEV_SKIP_ORM"
 	// DevBuildPhaseEnvironment carries the private phase selected by the GoForj development coordinator.
 	DevBuildPhaseEnvironment = "FORJ_DEV_BUILD_PHASE"
 	// DevBuildPhasePrepare stabilizes generated source without indexing or compiling an App.

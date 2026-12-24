@@ -8,23 +8,64 @@ import (
 	"os/exec"
 )
 
-// Module pins the standalone generator independently of the runtime.
-const Module = "goforj.dev/orm/cmd/ormgen@v0.6.0"
+// Version pins the tool independently of the ORM runtime.
+const Version = "v0.6.0"
+
+// PackagePath identifies the nested generator module.
+const PackagePath = "goforj.dev/orm/cmd/ormgen"
+
+// Module is the exact Go tool target for both dev and make:model.
+const Module = PackagePath + "@" + Version
+
+// SessionEnv points dev build subprocesses at a private directory for package checks.
+const SessionEnv = "FORJ_DEV_ORM_SESSION"
+
+// StartSession scopes successful package checks to one dev process.
+func StartSession() (func(), error) {
+	dir, err := os.MkdirTemp("", "forj-dev-orm-*")
+	if err != nil {
+		return nil, err
+	}
+	previous, set := os.LookupEnv(SessionEnv)
+	if err := os.Setenv(SessionEnv, dir); err != nil {
+		os.RemoveAll(dir)
+		return nil, err
+	}
+	return func() {
+		if set {
+			os.Setenv(SessionEnv, previous)
+		} else {
+			os.Unsetenv(SessionEnv)
+		}
+		os.RemoveAll(dir)
+	}, nil
+}
+
+// Sync restricts dev generation to the staged package.
+func Sync(bin, dir, dialect, source, stage string, env []string) error {
+	cmd := exec.Command(bin, "sync", "-native", "-driver", dialect, "-dir", stage)
+	return run(cmd, dir, dialect, source, env, "sync")
+}
 
 // Run supplies the schema source only to the generator process.
 func Run(dir, dialect, source string, environment []string, args ...string) error {
 	cmd := exec.Command("go", append([]string{"run", Module}, args...)...)
+	return run(cmd, dir, dialect, source, environment, args[0])
+}
+
+// run keeps schema source handling identical between the maker and dev.
+func run(cmd *exec.Cmd, dir, dialect, source string, environment []string, action string) error {
 	cmd.Dir = dir
 	cmd.Env = append(environment, "ORM_DATABASE="+source)
 	output, err := cmd.CombinedOutput()
 	if err != nil {
 		if bytes.Contains(output, []byte(`exec: "sqlc":`)) {
-			return fmt.Errorf("ormgen %s needs sqlc on PATH for named SQL, install sqlc v1.31.1: %w", args[0], err)
+			return fmt.Errorf("ormgen %s needs sqlc on PATH for named SQL, install sqlc v1.31.1: %w", action, err)
 		}
 		if dialect != "sqlite" {
-			return fmt.Errorf("ormgen %s failed for %s (connection details withheld): %w", args[0], dialect, err)
+			return fmt.Errorf("ormgen %s failed for %s (connection details withheld): %w", action, dialect, err)
 		}
-		return fmt.Errorf("ormgen %s: %w: %s", args[0], err, bytes.TrimSpace(output))
+		return fmt.Errorf("ormgen %s: %w: %s", action, err, bytes.TrimSpace(output))
 	}
 	return nil
 }

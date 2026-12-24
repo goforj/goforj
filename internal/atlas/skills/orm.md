@@ -137,7 +137,9 @@ GROUP BY ticket_id
 ORDER BY ticket_id;
 ```
 
-Run `forj dev` with a managed database App. Saving the SQL triggers the normal generation phase. The pinned ormgen checks the schema and writes `queries_gen.go` before compilation. Call the generated method on the current session.
+Run `forj dev` with a managed database App. Saving the SQL triggers the normal generation phase. GoForj caches the pinned ormgen executable across runs. On startup, ormgen checks the schema and writes `queries_gen.go` before compilation. During development, unrelated Go edits skip SQL generation. If you change the schema outside the Project, restart `forj dev` to recheck every query.
+
+Call the generated method on the current session.
 
 ```go
 rows, err := db.Query[reports.Activity]().ByTicket(ctx)

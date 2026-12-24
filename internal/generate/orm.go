@@ -2,14 +2,19 @@ package generate
 
 import (
 	"bytes"
+	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
+	"goforj.dev/internal/companion"
 	"goforj.dev/internal/ormtool"
 	"goforj.dev/project"
 	"goforj.dev/str/v3"
@@ -26,57 +31,119 @@ func syncDevReports(input generationInput, app string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	env := generationSubprocessEnvironment(input.projectDir)
-	if err := ormtool.Download(env); err != nil {
+	session := os.Getenv(ormtool.SessionEnv)
+	cache, err := reportCacheFor(session, input.projectDir, dialect, source)
+	if err != nil {
 		return 0, err
 	}
-	return generateReports(input.projectDir, dirs, func(dir string) error {
-		return ormtool.Run(input.projectDir, dialect, source, env, "sync", "-native", "-driver", dialect, "-dir", dir)
+	// Avoid resolving tools or even preparing subprocesses on a cache hit.
+	runner := sync.OnceValues(func() (func(string) error, error) {
+		env := generationSubprocessEnvironment(input.projectDir)
+		bin, err := companion.ORMGen(context.Background(), env)
+		return func(stage string) error {
+			return ormtool.Sync(bin, input.projectDir, dialect, source, stage, env)
+		}, err
 	})
+	return cache.generateReports(input.projectDir, dirs, func(dir string) error {
+		run, err := runner()
+		if err != nil {
+			return err
+		}
+		return run(dir)
+	})
+}
+
+type reportCache struct {
+	dir    string
+	schema [32]byte
+}
+
+// reportCacheFor invalidates the session on connection, migration or SQLite file changes.
+func reportCacheFor(session, root, dialect, source string) (reportCache, error) {
+	if session == "" {
+		return reportCache{}, nil
+	}
+	h := sha256.New()
+	fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\x00", ormtool.Module, root, dialect, source)
+	if dialect == "sqlite" {
+		path := source
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
+		}
+		for _, file := range []string{path, path + "-wal"} {
+			info, err := os.Stat(file)
+			if os.IsNotExist(err) && file != path {
+				continue
+			}
+			if err != nil {
+				return reportCache{}, err
+			}
+			fmt.Fprintf(h, "%d:%d;", info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	base := filepath.Join(root, "migrations")
+	err := filepath.WalkDir(base, func(path string, file fs.DirEntry, err error) error {
+		if path == base && os.IsNotExist(err) {
+			return nil
+		}
+		if err != nil || !file.Type().IsRegular() {
+			return err
+		}
+		info, err := file.Info()
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(h, "%s:%d:%d;", path, info.Size(), info.ModTime().UnixNano())
+		return nil
+	})
+	return reportCache{dir: session, schema: [32]byte(h.Sum(nil))}, err
 }
 
 // generateReports isolates recursive schema sync from unrelated descendants and
 // editable models. A failed query in any package leaves every binding intact.
-func generateReports(root string, dirs []string, syncPackage func(string) error) (int, error) {
-	tmp, err := os.MkdirTemp("", "forj-reports-*")
-	if err != nil {
-		return 0, err
-	}
-	defer os.RemoveAll(tmp)
+func (cache reportCache) generateReports(root string, dirs []string, syncPackage func(string) error) (int, error) {
 	var changes []reportChange
-	for i, dir := range dirs {
-		stage := filepath.Join(tmp, fmt.Sprint(i), filepath.Base(dir))
-		change, err := stageReport(filepath.Join(root, dir), stage, syncPackage)
+	for _, dir := range dirs {
+		change, err := cache.stageReport(filepath.Join(root, dir), syncPackage)
 		if err != nil {
 			return 0, fmt.Errorf("sync ORM reports in %s: %w", dir, err)
 		}
-		if !bytes.Equal(change.before, change.after) {
+		if change.path != "" {
 			changes = append(changes, change)
 		}
 	}
-	for i, change := range changes {
-		if err := change.publish(); err != nil {
-			return i, err
+	written := 0
+	for _, change := range changes {
+		if !bytes.Equal(change.before, change.after) {
+			if err := change.publish(); err != nil {
+				return written, err
+			}
+			written++
+		}
+		if change.stamp != "" {
+			// A missing or interrupted stamp costs only another sync.
+			_ = os.WriteFile(change.stamp, change.sum, 0600)
 		}
 	}
-	return len(changes), nil
+	return written, nil
 }
 
 type reportChange struct {
-	path          string
-	before, after []byte
+	path, stamp        string
+	before, after, sum []byte
 }
 
-// stageReport keeps the package basename for SQL-only packages with no Go declaration.
-func stageReport(dir, stage string, syncPackage func(string) error) (reportChange, error) {
+// stageReport checks the exact source snapshot passed to ormgen, so a concurrent
+// edit cannot accidentally be marked current when the subprocess finishes.
+func (cache reportCache) stageReport(dir string, syncPackage func(string) error) (reportChange, error) {
 	change := reportChange{path: filepath.Join(dir, "queries_gen.go")}
-	if err := os.MkdirAll(stage, 0700); err != nil {
-		return change, err
-	}
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return change, err
 	}
+	inputs := make(map[string][]byte)
+	h := sha256.New()
+	h.Write(cache.schema[:])
 	for _, file := range files {
 		name := file.Name()
 		if file.IsDir() || !(strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".sql")) {
@@ -89,9 +156,33 @@ func stageReport(dir, stage string, syncPackage func(string) error) (reportChang
 		if err != nil {
 			return change, err
 		}
+		inputs[name] = data
 		if name == "queries_gen.go" {
 			change.before = data
+			continue
 		}
+		fmt.Fprintf(h, "%s\x00%d:", name, len(data))
+		h.Write(data)
+	}
+	if cache.dir != "" {
+		change.stamp = filepath.Join(cache.dir, fmt.Sprintf("%x.sum", sha256.Sum256([]byte(dir))))
+		if old, err := os.ReadFile(change.stamp); err == nil && change.before != nil {
+			output := sha256.Sum256(change.before)
+			if bytes.Equal(old, append(h.Sum(nil), output[:]...)) {
+				return reportChange{}, nil
+			}
+		}
+	}
+	tmp, err := os.MkdirTemp("", "forj-reports-*")
+	if err != nil {
+		return change, err
+	}
+	defer os.RemoveAll(tmp)
+	stage := filepath.Join(tmp, filepath.Base(dir))
+	if err := os.Mkdir(stage, 0700); err != nil {
+		return change, err
+	}
+	for name, data := range inputs {
 		if err := os.WriteFile(filepath.Join(stage, name), data, 0600); err != nil {
 			return change, err
 		}
@@ -103,6 +194,8 @@ func stageReport(dir, stage string, syncPackage func(string) error) (reportChang
 	if os.IsNotExist(err) {
 		err = nil
 	}
+	output := sha256.Sum256(change.after)
+	change.sum = append(h.Sum(nil), output[:]...)
 	return change, err
 }
 

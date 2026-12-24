@@ -507,7 +507,8 @@ func (p Pipeline) generateProjectFiles(root string) (string, error) {
 	if config != nil {
 		selection = generate.GenerationSelectionFromComponents(project.ProjectComponents(config))
 	}
-	if selection.Database && os.Getenv("FORJ_COMMAND_ORIGIN") == "dev_command" {
+	if selection.Database && os.Getenv("FORJ_COMMAND_ORIGIN") == "dev_command" &&
+		os.Getenv(DevSkipORMEnvironment) != "1" {
 		app := ActiveApp()
 		enabled := true
 		if config != nil {

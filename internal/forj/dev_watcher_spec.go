@@ -51,6 +51,7 @@ type devCompiledWatcher struct {
 	NativeRuntimeCommand string
 	FullProcessOverride  bool
 	PhasedBuild          bool
+	WatchORM             bool
 }
 
 // compileDevWatchers turns app lifecycle intent and custom watches into one native execution graph.
@@ -220,7 +221,9 @@ func compileStructuredAppBuild(config *project.Config, app project.App, appConfi
 		}
 	}
 	// Include SQL in managed Go builds, including existing generated watch lists.
-	if isManagedDevBuildCommand(execCommand) && appRenderComponents(config, app).HasDatabase() && slices.Contains(includes, ".go") {
+	managed := isManagedDevBuildCommand(execCommand)
+	watchORM := managed && appRenderComponents(config, app).HasDatabase() && slices.Contains(includes, ".go")
+	if watchORM {
 		includes = appendUniqueDevMatchers(includes, `re:^internal/.*\.sql$`)
 		// Preparation already compiles these bindings in the current build.
 		ignores = appendUniqueDevMatchers(ignores, `re:^internal/(.*/)?queries_gen\.go$`)
@@ -235,7 +238,6 @@ func compileStructuredAppBuild(config *project.Config, app project.App, appConfi
 	if err != nil {
 		return nil, fmt.Errorf("compile %s: %w", name, err)
 	}
-	managed := isManagedDevBuildCommand(execCommand)
 	compiledWatch.spec.UseBuildDebounce = managed && strings.TrimSpace(debounce) == "" && strings.TrimSpace(poll) == ""
 	commandEnv := frameworkDevAppEnv(app, env)
 	commandEnv["FORJ_BUILD_PROGRESS"] = "1"
@@ -243,7 +245,7 @@ func compileStructuredAppBuild(config *project.Config, app project.App, appConfi
 		Watch: compiledWatch.spec, ID: id, Name: name, Kind: devWatcherAppBuild, App: app.Name,
 		Command:  devwatch.Command{Shell: execCommand, Dir: workDir, Env: commandEnv},
 		Postpone: postpone, WatchChanges: true, PollInterval: compiledWatch.pollInterval,
-		PhasedBuild: managed,
+		PhasedBuild: managed, WatchORM: watchORM,
 	}, nil
 }
 
