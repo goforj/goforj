@@ -112,22 +112,23 @@ func (w Widget) Fields(f orm.Fields) {
 		if got := strings.TrimSpace(run("go", "list", "-m", "goforj.dev/orm")); got != "goforj.dev/orm v0.8.0" {
 			t.Fatal(got)
 		}
-		prepare := func() {
+		prepare := func(wantError string) {
 			t.Helper()
 			cmd := exec.CommandContext(t.Context(), bin, "build")
 			cmd.Dir = root
 			cmd.Env = testkit.IntegrationGoProcessEnv(t, map[string]string{
 				"GOWORK": "off", "FORJ_COMMAND_ORIGIN": "dev_command", "FORJ_DEV_BUILD_PHASE": "prepare",
 			})
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("dev prepare: %v\n%s", err, out)
+			out, err := cmd.CombinedOutput()
+			if (err != nil) != (wantError != "") || !strings.Contains(filepath.ToSlash(string(out)), wantError) {
+				t.Fatalf("dev prepare: %v, expected error containing %q\n%s", err, wantError, out)
 			}
 		}
 		sql := filepath.Join(root, "internal/catalog/widget.sql")
 		report := filepath.Join(root, "internal/reports/stock.sql")
 		writeMakeFlowFile(t, sql, "-- name: Listed :many\nSELECT id, labels, name, enabled, created_at FROM widgets ORDER BY id;\n")
 		writeMakeFlowFile(t, report, "-- orm:queries\n-- name: Total :one\nSELECT COUNT(*) AS total FROM widgets;\n")
-		prepare()
+		prepare("")
 		queries := read("internal/catalog/queries_gen.go")
 		if !strings.Contains(queries, " Listed(") || !strings.Contains(read("internal/reports/queries_gen.go"), " Total(") {
 			t.Fatal("missing generated methods")
@@ -137,11 +138,17 @@ func (w Widget) Fields(f orm.Fields) {
 			t.Fatal("maker lost SQL methods")
 		}
 		run("go", "test", "-mod=readonly", "./internal/catalog", "./internal/reports")
+		previous := read("internal/reports/queries_gen.go")
+		writeMakeFlowFile(t, sql, "-- name: Renamed :many\nSELECT id, labels, name, enabled, created_at FROM widgets ORDER BY id;\n")
+		writeMakeFlowFile(t, report, "-- orm:queries\n-- name: Total :one\nSELECT missing_column FROM widgets;\n")
+		prepare("internal/reports")
+		if read("internal/catalog/queries_gen.go") != queries || read("internal/reports/queries_gen.go") != previous {
+			t.Fatal("invalid report published partial changes")
+		}
 		if err := os.Remove(report); err != nil {
 			t.Fatal(err)
 		}
-		writeMakeFlowFile(t, sql, "-- name: Renamed :many\nSELECT id, labels, name, enabled, created_at FROM widgets ORDER BY id;\n")
-		prepare()
+		prepare("")
 		if _, err := os.Stat(filepath.Join(root, "internal/reports/queries_gen.go")); !os.IsNotExist(err) {
 			t.Fatalf("stale standalone report: %v", err)
 		}

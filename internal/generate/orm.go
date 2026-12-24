@@ -2,8 +2,9 @@ package generate
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
-	"io/fs"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -29,88 +30,198 @@ func syncDevReports(input generationInput, app string) (int, error) {
 	if err := ormtool.Download(env); err != nil {
 		return 0, err
 	}
-	changed := 0
-	for _, dir := range dirs {
-		path := filepath.Join(input.projectDir, dir, "queries_gen.go")
-		before, err := os.ReadFile(path)
-		if err != nil && !os.IsNotExist(err) {
-			return changed, err
-		}
-		if err := ormtool.Run(input.projectDir, dialect, source, env, "sync", "-native", "-driver", dialect, "-dir", dir); err != nil {
-			return changed, fmt.Errorf("sync ORM reports in %s: %w", dir, err)
-		}
-		after, err := os.ReadFile(path)
-		if err != nil && !os.IsNotExist(err) {
-			return changed, err
-		}
-		if !bytes.Equal(before, after) {
-			changed++
-		}
-	}
-	return changed, nil
+	return generateReports(input.projectDir, dirs, func(dir string) error {
+		return ormtool.Run(input.projectDir, dialect, source, env, "sync", "-native", "-driver", dialect, "-dir", dir)
+	})
 }
 
-// reportDirectories avoids a database connection in projects without SQL sources.
-// A previous binding keeps the package eligible after its last SQL file is removed.
-func reportDirectories(root string) ([]string, error) {
-	base := filepath.Join(root, "internal")
-	var dirs []string
-	err := filepath.WalkDir(base, func(path string, entry fs.DirEntry, err error) error {
+// generateReports isolates recursive schema sync from unrelated descendants and
+// editable models. A failed query in any package leaves every binding intact.
+func generateReports(root string, dirs []string, syncPackage func(string) error) (int, error) {
+	tmp, err := os.MkdirTemp("", "forj-reports-*")
+	if err != nil {
+		return 0, err
+	}
+	defer os.RemoveAll(tmp)
+	var changes []reportChange
+	for i, dir := range dirs {
+		stage := filepath.Join(tmp, fmt.Sprint(i), filepath.Base(dir))
+		change, err := stageReport(filepath.Join(root, dir), stage, syncPackage)
 		if err != nil {
-			if path == base && os.IsNotExist(err) {
-				return nil
-			}
-			return err
+			return 0, fmt.Errorf("sync ORM reports in %s: %w", dir, err)
 		}
-		if !entry.IsDir() {
-			return nil
+		if !bytes.Equal(change.before, change.after) {
+			changes = append(changes, change)
 		}
-		name := entry.Name()
-		if name == "vendor" || name == "testdata" || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") {
-			return filepath.SkipDir
+	}
+	for i, change := range changes {
+		if err := change.publish(); err != nil {
+			return i, err
 		}
+	}
+	return len(changes), nil
+}
+
+type reportChange struct {
+	path          string
+	before, after []byte
+}
+
+// stageReport keeps the package basename for SQL-only packages with no Go declaration.
+func stageReport(dir, stage string, syncPackage func(string) error) (reportChange, error) {
+	change := reportChange{path: filepath.Join(dir, "queries_gen.go")}
+	if err := os.MkdirAll(stage, 0700); err != nil {
+		return change, err
+	}
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return change, err
+	}
+	for _, file := range files {
+		name := file.Name()
+		if file.IsDir() || !(strings.HasSuffix(name, ".go") || strings.HasSuffix(name, ".sql")) {
+			continue
+		}
+		if !file.Type().IsRegular() {
+			return change, fmt.Errorf("expected regular file %s", name)
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return change, err
+		}
+		if name == "queries_gen.go" {
+			change.before = data
+		}
+		if err := os.WriteFile(filepath.Join(stage, name), data, 0600); err != nil {
+			return change, err
+		}
+	}
+	if err := syncPackage(stage); err != nil {
+		return change, err
+	}
+	change.after, err = os.ReadFile(filepath.Join(stage, "queries_gen.go"))
+	if os.IsNotExist(err) {
+		err = nil
+	}
+	return change, err
+}
+
+// publish avoids partial Go files and protects edits made while sqlc was running.
+func (c reportChange) publish() error {
+	current, err := os.ReadFile(c.path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if (err == nil) != (c.before != nil) || !bytes.Equal(current, c.before) {
+		return fmt.Errorf("%s changed during generation", c.path)
+	}
+	if c.after == nil {
+		return os.Remove(c.path)
+	}
+	f, err := os.CreateTemp(filepath.Dir(c.path), ".forj-sql-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, writeErr := f.Write(c.after)
+	if err := errors.Join(writeErr, f.Chmod(0644), f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), c.path)
+}
+
+// reportDirectories scans each directory once. A previous binding keeps the
+// package eligible after its final SQL source is removed.
+func reportDirectories(root string) ([]string, error) {
+	info, err := os.Lstat(filepath.Join(root, "internal"))
+	if os.IsNotExist(err) || (err == nil && !info.IsDir()) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var dirs []string
+	var visit func(string) error
+	visit = func(dir string) error {
+		path := filepath.Join(root, dir)
 		entries, err := os.ReadDir(path)
 		if err != nil {
 			return err
 		}
-		var sql, bindings bool
+		var goFiles []string
+		hasSQL := false
 		for _, file := range entries {
+			if strings.HasSuffix(file.Name(), ".go") && !strings.HasSuffix(file.Name(), "_test.go") && file.Type().IsRegular() {
+				goFiles = append(goFiles, file.Name())
+			}
+			hasSQL = hasSQL || filepath.Ext(file.Name()) == ".sql"
 			if file.Name() == "go.mod" {
-				return filepath.SkipDir
+				return nil
 			}
-			if !file.Type().IsRegular() {
-				continue
-			}
-			if !sql && filepath.Ext(file.Name()) == ".sql" {
-				// Plain SQL assets should never require a live database. Leave
-				// package ownership and statement validation to ormgen.
-				data, err := os.ReadFile(filepath.Join(path, file.Name()))
+		}
+		// A standalone sqlc package may have both Go files and -- name:
+		// comments. Only ORM models give those comments meaning here.
+		models := false
+		if hasSQL {
+			for _, name := range goFiles {
+				if name == "queries_gen.go" || name == "store_gen.go" {
+					continue
+				}
+				data, err := os.ReadFile(filepath.Join(path, name))
 				if err != nil {
 					return err
 				}
-				sql = bytes.Contains(data, []byte("-- name:")) || bytes.Contains(data, []byte("-- orm:queries"))
+				if bytes.Contains(data, []byte("TableName")) {
+					models = true
+					break
+				}
 			}
-			bindings = bindings || file.Name() == "queries_gen.go"
 		}
-		if !sql && bindings {
-			data, err := os.ReadFile(filepath.Join(path, "queries_gen.go"))
+		selected := false
+		for _, file := range entries {
+			name := file.Name()
+			if file.IsDir() {
+				if name != "vendor" && name != "testdata" && !strings.HasPrefix(name, ".") && !strings.HasPrefix(name, "_") {
+					if err := visit(filepath.Join(dir, name)); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+			if selected || !file.Type().IsRegular() || (name != "queries_gen.go" && filepath.Ext(name) != ".sql") {
+				continue
+			}
+			data, err := reportInput(filepath.Join(path, name), models || name == "queries_gen.go")
 			if err != nil {
 				return err
 			}
-			sql = bytes.HasPrefix(data, []byte("// Code generated by ormgen.")) && bytes.Contains(data, []byte("orm.SQLStatement{"))
+			if name == "queries_gen.go" {
+				selected = bytes.HasPrefix(data, []byte("// Code generated by ormgen.")) && bytes.Contains(data, []byte("orm.SQLStatement{"))
+			} else {
+				first, _, _ := bytes.Cut(data, []byte("\n"))
+				selected = string(bytes.TrimSpace(first)) == "-- orm:queries" || (models && bytes.Contains(data, []byte("-- name:")))
+			}
+			if selected {
+				dirs = append(dirs, dir)
+			}
 		}
-		if !sql {
-			return nil
-		}
-		dir, err := filepath.Rel(root, path)
-		if err != nil {
-			return err
-		}
-		dirs = append(dirs, dir)
-		// ormgen sync traverses subpackages itself.
-		return filepath.SkipDir
-	})
+		return nil
+	}
+	err = visit("internal")
 	return dirs, err
+}
+
+// reportInput limits reads of unrelated SQL dumps to ormgen's standalone directive window.
+func reportInput(path string, full bool) ([]byte, error) {
+	if full {
+		return os.ReadFile(path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, 256))
 }
 
 // reportDatabase follows the App's default connection and driver-specific SQLite path.
@@ -155,8 +266,14 @@ func reportDatabase(env generationEnvironment, app string) (string, string, erro
 				return "", "", fmt.Errorf("ormgen requires a local file-backed SQLite database")
 			}
 			dsn = u.Path
+			if len(dsn) > 2 && dsn[0] == '/' && filepath.VolumeName(dsn[1:]) != "" {
+				dsn = dsn[1:]
+			}
 			if dsn == "" {
-				dsn = u.Opaque
+				dsn, err = url.PathUnescape(u.Opaque)
+				if err != nil {
+					return "", "", fmt.Errorf("invalid SQLite file path")
+				}
 			}
 		}
 		if dsn == "" || dsn == ":memory:" {

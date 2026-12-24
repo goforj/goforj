@@ -222,6 +222,8 @@ func compileStructuredAppBuild(config *project.Config, app project.App, appConfi
 	// Include SQL in managed Go builds, including existing generated watch lists.
 	if isManagedDevBuildCommand(execCommand) && appRenderComponents(config, app).HasDatabase() && slices.Contains(includes, ".go") {
 		includes = appendUniqueDevMatchers(includes, `re:^internal/.*\.sql$`)
+		// Preparation already compiles these bindings in the current build.
+		ignores = appendUniqueDevMatchers(ignores, `re:^internal/(.*/)?queries_gen\.go$`)
 	}
 	compiledWatch, err := compileStructuredWatchSpec(id, project.DevWatch{
 		Roots:    []string{root},

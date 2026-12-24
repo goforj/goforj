@@ -361,7 +361,8 @@ func executeGenerationTasks(input generationInput, tasks []generationTask) (gene
 			}
 			continue
 		}
-		run.totalFiles += task.generatedFiles
+		// Dynamic tasks such as ORM sync discover their outputs at runtime.
+		run.totalFiles += max(task.generatedFiles, written)
 		if task.updatesDependencies {
 			run.dependencyTaskRan = true
 		}
