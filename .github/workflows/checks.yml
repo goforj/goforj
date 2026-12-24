@@ -121,8 +121,13 @@ jobs:
       - name: run go tests
         env:
           GOFORJ_GENERATOR_TEST_CACHE: ${{ runner.temp }}/generator-fixtures
-          OPENAPIUI_TEST_CHROME: google-chrome
         run: go test ./... -count=1 -v
+
+      # Keep Chrome startup out of the concurrent package build and test workload.
+      - name: repeat OpenAPI reference checks in Chrome
+        env:
+          OPENAPIUI_TEST_CHROME: google-chrome
+        run: go test ./openapiui -run '^TestBrowserRendersParameterContracts$' -count=20 -failfast -v
 
       - name: check out published framework guides
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
