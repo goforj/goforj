@@ -66,3 +66,7 @@ A temporary compatibility test against Ship `76d1352` ran the unchanged GoForj C
 ### Existing PostgreSQL
 
 After external ingress commit `954bd50d`, deployed a PostgreSQL Project on Linux arm64 with a separately managed PostgreSQL 16 service. Only the migration and App services were in the generated stack. The external database contained the migrations table, the App returned 200 at `/-/ready` and `forj --env production migrate --dry-run` found no pending migrations. After removing the stack, the external service still accepted connections. Removed the isolated database and test network.
+
+### Development lifecycle
+
+After the database work in `97bb89c2`, `forj up` from a generated PostgreSQL Project started the selected development service in an isolated Compose project. `forj down` removed the service and network. Verified redirected startup logs contain no terminal escapes and cleaned up the test volume. The development startup command skips unrelated setup tasks.

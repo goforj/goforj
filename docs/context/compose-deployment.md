@@ -147,6 +147,12 @@ forj --env production admin route:list
 
 Check the project and service names in `ps` and the environment in the JSON output. The CLI selects one running replica with a passing health check or no configured check. A missing replica fails the command. The CLI forwards arguments and the exit code and makes one execution attempt.
 
+## Start development services
+
+Run `forj up` in a source checkout to start the development Compose services selected by the Project. It skips other setup tasks, migrations and watchers. Use `forj dev` for the complete development session. Use `forj down` for configured development teardown.
+
+In a production directory or with `forj --env production up`, the same command starts the deployed stack and waits for readiness.
+
 ## Run on the host
 
 The generated directory already contains a binding. For a custom release directory, save the binding as `forj.deploy.yml` and omit `host` for local Docker. Its presence routes commands to the deployment before source discovery. Keep this file out of development checkouts.

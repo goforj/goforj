@@ -39,7 +39,12 @@ func (c *DownCmd) Run() error {
 		return nil
 	}
 
-	console.Actionf("Bringing down resources:")
+	console.Actionf("Bringing down resources")
+	return runDevelopmentResources(tasks)
+}
+
+// runDevelopmentResources streams Compose output directly so redirected logs remain plain text.
+func runDevelopmentResources(tasks []project.DevTask) error {
 	for _, task := range tasks {
 		console.Infof("%s", task.Name)
 		res, err := execx.Command("bash", "-c", task.Cmd).
@@ -49,10 +54,10 @@ func (c *DownCmd) Run() error {
 			StderrWriter(os.Stderr).
 			Run()
 		if err != nil {
-			return fmt.Errorf("dev_down task '%s' failed: %v", task.Name, err)
+			return fmt.Errorf("development task '%s' failed: %v", task.Name, err)
 		}
 		if !res.OK() {
-			return fmt.Errorf("dev_down task '%s' failed with exit code %d", task.Name, res.ExitCode)
+			return fmt.Errorf("development task '%s' failed with exit code %d", task.Name, res.ExitCode)
 		}
 	}
 
