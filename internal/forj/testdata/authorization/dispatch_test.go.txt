@@ -166,6 +166,56 @@ func TestDistributedAuthorization(t *testing.T) {
 	}, func() {
 		edit(8, rbac.Grant("publisher", "report:publish"))
 	})
+
+	// Block the first write, after the worker has checked the grant. The
+	// independent writer can still commit because it uses only role tables.
+	gate, err := pool.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gate.Rollback()
+	if _, err := gate.ExecContext(ctx, "LOCK TABLE dispatch_audit IN ACCESS EXCLUSIVE MODE"); err != nil {
+		t.Fatal(err)
+	}
+	inFlight := post("reports", nil, http.StatusAccepted)
+	waitForReportWrite(t, ctx, pool)
+	edit(9, rbac.Revoke("publisher", "report:publish"))
+	if err := gate.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	await(inFlight, 10, "denied", 1)
+	var stale, audits int
+	if err := pool.QueryRowContext(ctx, `
+		SELECT count(*) FILTER (WHERE revision = 9),
+			count(*) FROM dispatch_audit
+	`).Scan(&stale, &audits); err != nil || stale != 0 || audits != len(tickets)+4 {
+		t.Fatalf("stale audit rows=%d total audit rows=%d: %v", stale, audits, err)
+	}
+}
+
+// waitForReportWrite confirms the worker has reached its first write without relying on timing.
+func waitForReportWrite(t *testing.T, ctx context.Context, pool *sql.DB) {
+	t.Helper()
+	for {
+		var waiting bool
+		err := pool.QueryRowContext(ctx, `
+			SELECT EXISTS (
+				SELECT 1 FROM pg_locks
+				WHERE relation = 'dispatch_audit'::regclass
+				  AND mode = 'RowExclusiveLock' AND NOT granted
+			)`).Scan(&waiting)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			t.Log("worker reached the audit write before revocation")
+			return
+		}
+		if ctx.Err() != nil {
+			t.Fatal("worker never reached the audit write")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // checkRedisRecovery warms a real grant, interrupts Redis, and checks the

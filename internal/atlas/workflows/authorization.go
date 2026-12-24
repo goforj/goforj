@@ -14,6 +14,7 @@ func init() {
 			{Action: "for persistent roles, inspect NewRoles and identify every process that can write", Purpose: "load one member by default and keep revocations visible across Apps"},
 			{Action: "for collections, filter by workspace and visibility before counting, paginating or exporting", Purpose: "keep hidden records out of totals and results"},
 			{Action: "for bulk edits, check every target and commit the audit in the same transaction", Purpose: "roll back the batch when any item is denied or its audit fails"},
+			{Action: "condition sensitive writes on the checked role revision and retry a failed predicate after reloading grants", Purpose: "reject a revocation committed before the business statement reads its revision"},
 			{Action: "test a permitted edit, a different tenant and a revoked membership", Purpose: "prove denied operations leave the record unchanged"},
 		},
 		warnings: []string{"Use forj make:policy only when the App exposes it. Keep role assignments out of request bodies and queued grant snapshots."},
