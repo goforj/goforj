@@ -78,7 +78,7 @@ func (c *DeployCmd) Define(cmd *command.Command) {
 }
 
 // Run targets the daemon's architecture even when the developer builds on another machine.
-func (c *DeployCmd) Run(ctx context.Context) error {
+func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	unlock, err := lockDeployment()
 	if err != nil {
 		return err
@@ -165,6 +165,14 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	if c.Host != "" {
 		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+c.Host)
 	}
+	releaseLock, err := lockDeploymentHost(ctx, dockerArgs, stack.Name)
+	if err != nil {
+		return err
+	}
+	defer func() { runErr = errors.Join(runErr, releaseLock()) }()
+	if err := verifyDeploymentRevision(ctx, c.Revision); err != nil {
+		return err
+	}
 	if c.Domain != "" {
 		deploymentProgress.Actionf("Preparing shared HTTPS for %s on ports 80 and 443", c.Domain)
 	}
@@ -174,6 +182,9 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	release, err := stack.release(fields[1])
 	if err != nil {
 		return err
+	}
+	if len(stack.Migrations) > 0 {
+		deploymentProgress.Infof("Migrations run before App replacement. Keep schema changes compatible with the running release. Automatic rollback is disabled.")
 	}
 	deploymentProgress.Actionf("Starting %s and waiting for readiness", stack.Name)
 	if err := history.activate(ctx, cmd, release, c.Verbose); err != nil {
@@ -511,12 +522,14 @@ func (s *deploymentStack) addApp(app ProjectDescribeApp, c project.Components, i
 	s.Volumes[volume] = struct{}{}
 	env := map[string]string{"APP_NAME": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}
 	spec := map[string]any{
-		"build":       image,
-		"platform":    "linux/" + arch,
-		"restart":     "unless-stopped",
-		"environment": env,
-		"env_file":    []string{".env"},
-		"volumes":     []string{volume + ":/data"},
+		"build":    image,
+		"platform": "linux/" + arch,
+		"restart":  "unless-stopped",
+		// Allow the default 30-second App shutdown budget plus process exit time.
+		"stop_grace_period": "35s",
+		"environment":       env,
+		"env_file":          []string{".env"},
+		"volumes":           []string{volume + ":/data"},
 	}
 	if len(app.Runtimes) > 0 {
 		s.HTTPApps = append(s.HTTPApps, app.Name)

@@ -151,7 +151,7 @@ func (c *DeployRollbackCmd) Define(cmd *command.Command) {
 }
 
 // Run checks daemon identity before changing the local binding or starting services.
-func (c *DeployRollbackCmd) Run(ctx context.Context) error {
+func (c *DeployRollbackCmd) Run(ctx context.Context) (runErr error) {
 	unlock, err := lockDeployment()
 	if err != nil {
 		return err
@@ -182,12 +182,14 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, executable, "deploy")
 	cmd.Dir = deploymentDir
 	info := exec.CommandContext(ctx, "docker", "info", "--format", "{{.ID}}")
+	var dockerArgs []string
 	if target.Host != "" {
 		if _, err := provision.SSHArgs(target.Host); err != nil {
 			return err
 		}
 		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+target.Host)
 		info.Env = cmd.Env
+		dockerArgs = []string{"--host", "ssh://" + target.Host}
 	}
 	id, err := info.Output()
 	if err != nil {
@@ -196,6 +198,11 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) error {
 	if strings.TrimSpace(string(id)) != history.Active.Daemon {
 		return errors.New("Docker daemon differs from the saved deployment")
 	}
+	releaseLock, err := lockDeploymentHost(ctx, dockerArgs, target.Project)
+	if err != nil {
+		return err
+	}
+	defer func() { runErr = errors.Join(runErr, releaseLock()) }()
 	console.Actionf("Restoring %s", target.Project)
 	if err := history.Previous.restore(ctx, cmd, false); err != nil {
 		return errors.Join(err, history.Active.restore(ctx, cmd, false))

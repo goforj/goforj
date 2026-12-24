@@ -50,6 +50,9 @@ func TestDeploymentBundle(t *testing.T) {
 	if strings.Join(stack.Roles["worker"].Roles, ",") != "worker" || strings.Join(stack.Roles["app"].Roles, ",") != "http" {
 		t.Fatal("unexpected deployment roles")
 	}
+	if stack.Services["worker"]["stop_grace_period"] != "35s" {
+		t.Fatal("worker grace is shorter than the default App shutdown budget")
+	}
 	if stack.Services["app"]["healthcheck"] == nil || stack.Services["migrate_app"] == nil || stack.Services["worker"]["healthcheck"] != nil || stack.Services["worker"]["ports"] != nil {
 		t.Fatal("unexpected HTTP or migration ownership")
 	}

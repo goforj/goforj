@@ -171,6 +171,18 @@ forj logs --tail 20
 
 `up` runs Compose detached and waits for running or healthy services. `deploy` also requests a build. `start`, `stop`, `restart`, `logs`, and `ps` use Compose service names. `down` removes the stack and preserves named volumes. Use an explicit App prefix for App commands that share a lifecycle command name.
 
+## Stop and restart an App
+
+Use `forj --env production stop app` to send the stop signal. Generated Apps get 35 seconds to exit, which covers the default 30-second App shutdown timeout. Increase `stop_grace_period` in your override if you configure longer shutdown timeouts. Keep one replica of an App that owns a scheduler unless you provide coordination between replicas.
+
+Run `forj --env production start app` to start the existing container. Compose can run its migration dependency again. Check `forj --env production ps` for readiness before running App commands. Use `forj --env production up` to wait for the whole stack.
+
+## Coordinate deployments
+
+Source `forj deploy` and `forj deploy:rollback` commands use an empty Docker volume named `forj-deploy-lock-<project>` on the target daemon while activating a release. A concurrent deployment from another checkout exits with the lock name. Retry after the first command finishes. Plain Compose and direct operations in a portable bundle bypass this lock.
+
+If the client is killed or loses its connection, a lock can remain. Check running CI jobs, other operators and target containers first. Confirm the exact volume has the `dev.goforj.deploy.owner` label and no deployment is running. Only then remove that lock volume on the target daemon with `docker volume rm <lock-name>` and retry. Leave all data volumes intact.
+
 ## Recover a release
 
 From the same source checkout, run the following to restore the previous compatible release.

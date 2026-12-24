@@ -213,8 +213,21 @@ func (d composeDeployment) migrateBeforeReplace(base []string) (*exec.Cmd, error
 		return nil, fmt.Errorf("build release: %w", err)
 	}
 	for _, migration := range d.Migrations {
-		if err := run("run", "--rm", "-T", migration); err != nil {
-			return nil, fmt.Errorf("migration %s failed before App replacement: %w", migration, err)
+		// Compose start needs the completed service container after a stop.
+		if err := run("up", "--detach", "--no-build", "--force-recreate", migration); err != nil {
+			return nil, fmt.Errorf("start migration %s: %w", migration, err)
+		}
+		id, err := d.docker(append(base, "ps", "--all", "--quiet", migration)...).Output()
+		if err != nil || len(strings.Fields(string(id))) != 1 {
+			return nil, fmt.Errorf("expected one container for migration %s", migration)
+		}
+		status, err := d.docker("wait", strings.TrimSpace(string(id))).Output()
+		if err != nil {
+			return nil, fmt.Errorf("wait for migration %s: %w", migration, err)
+		}
+		if code := strings.TrimSpace(string(status)); code != "0" {
+			_ = run("logs", "--tail", "30", migration)
+			return nil, fmt.Errorf("migration %s failed before App replacement: exit status %s", migration, code)
 		}
 	}
 	// Explicit service selection prevents Compose from scheduling a second migration.

@@ -155,7 +155,9 @@ printf '%s\n' "$*" >> calls
 case "$*" in
  *"config --services") [ "$MODE" != inspect ] || exit 1; printf '%s\n' "$SERVICES" ;;
  *build) [ "$MODE" != build ] || exit 2 ;;
- *"run --rm -T migrate_app") [ "$MODE" != migrate ] || exit 23 ;;
+ *"--force-recreate migrate_app") [ "$MODE" != start ] || exit 1 ;;
+ *"ps --all --quiet migrate_app") [ "$MODE" != missingID ] || exit 1; echo container ;;
+ "wait container") [ "$MODE" != wait ] || exit 1; if [ "$MODE" = migrate ]; then echo 23; else echo 0; fi ;;
 esac
 `
 	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0700); err != nil {
@@ -170,6 +172,9 @@ esac
 		{"missing", "api", "unavailable"},
 		{"empty", "migrate_app", "no runtime"},
 		{"build", "api migrate_app", "build release"},
+		{"start", "api migrate_app", "start migration"},
+		{"missingID", "api migrate_app", "expected one container"},
+		{"wait", "api migrate_app", "wait for migration"},
 		{"migrate", "api migrate_app", "migration migrate_app failed"},
 		{"ready", "api migrate_app db", ""},
 	} {
@@ -196,7 +201,7 @@ esac
 			if err != nil {
 				t.Fatal(err)
 			}
-			if string(data) != "compose config --services\ncompose build\ncompose run --rm -T migrate_app\ncompose up --detach --wait --no-build --no-deps api db\n" {
+			if string(data) != "compose config --services\ncompose build\ncompose up --detach --no-build --force-recreate migrate_app\ncompose ps --all --quiet migrate_app\nwait container\ncompose up --detach --wait --no-build --no-deps api db\n" {
 				t.Fatalf("unexpected calls: %s", data)
 			}
 		})
