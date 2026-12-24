@@ -32,7 +32,7 @@ func TestCreationSummary(t *testing.T) {
 	renderer.config.Dev.Pre = []project.DevTask{{Cmd: "docker-compose up -d"}}
 	renderer.stats.skipped = []string{"one", "two"}
 	summary = ansi.Strip(renderer.creationSummary("Codex"))
-	for _, want := range []string{"forj dev", "Atlas · Codex", "migrations/", "cd " + shellSingleQuote(renderer.workspace.root), "2 existing files preserved", "docker-compose up -d", "Mailpit", "Grafana", "VictoriaMetrics"} {
+	for _, want := range []string{"forj dev", "Atlas · Codex", "migrations/", "cd " + shellSingleQuote(renderer.workspace.root), "2 existing files preserved", "forj up", "Mailpit", "Grafana", "VictoriaMetrics"} {
 		if !strings.Contains(summary, want) {
 			t.Fatalf("missing %q in %s", want, summary)
 		}
@@ -66,7 +66,7 @@ func TestStartupInstructions(t *testing.T) {
 					t.Fatalf("expected %q in %s", tc.want, output)
 				}
 			}
-			if !strings.Contains(renderer.creationSummary("Skip"), "docker-compose up -d") {
+			if !strings.Contains(renderer.creationSummary("Skip"), "forj up") {
 				t.Fatal("missing service startup instructions")
 			}
 		})

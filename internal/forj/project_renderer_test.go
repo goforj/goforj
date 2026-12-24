@@ -792,7 +792,7 @@ func TestNextStepsUseSimpleLocalServicesCommand(t *testing.T) {
 	}}
 
 	steps := strings.Join(renderer.nextSteps(), "\n")
-	if !strings.Contains(steps, "Start local services") || !strings.Contains(steps, "docker-compose up -d") {
+	if !strings.Contains(steps, "Start local services") || !strings.Contains(steps, "forj up") {
 		t.Fatalf("expected next steps to use simple local services command:\n%s", steps)
 	}
 	if strings.Contains(steps, "Start observability services") {

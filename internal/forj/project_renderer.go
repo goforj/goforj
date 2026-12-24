@@ -4922,7 +4922,7 @@ func (p *ProjectRenderer) nextSteps() []string {
 			}
 		}
 		if p.config.Render.Components.Observability {
-			steps = append(steps, fmt.Sprintf("Start local services: %s", renderCommand("docker-compose up -d")))
+			steps = append(steps, fmt.Sprintf("Start local services with %s", renderCommand("forj up")))
 			steps = append(steps, fmt.Sprintf("Inspect VictoriaMetrics at %s", renderCommand("http://localhost:8428")))
 		}
 		if p.config.Render.Components.Grafana {
