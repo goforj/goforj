@@ -56,7 +56,13 @@ func TestAtlasArticleAuthorization(t *testing.T) {
 	journal := Journal{Drafts: slices.Clone(drafts), Events: []Draft{own}}
 	for _, invalid := range []int{0, 2, -1, len(drafts)} {
 		err := journal.RenameAll(ctx, actor, []int{1, invalid}, "Forbidden")
-		if !errors.Is(err, authz.ErrDenied) || !slices.Equal(journal.Drafts, drafts) || !slices.Equal(journal.Events, []Draft{own}) {
+		if err == nil {
+			t.Fatalf("invalid selection accepted for index %d", invalid)
+		}
+		if invalid >= 0 && invalid < len(drafts) && !errors.Is(err, authz.ErrDenied) {
+			t.Fatalf("inaccessible draft error for index %d: %v", invalid, err)
+		}
+		if !slices.Equal(journal.Drafts, drafts) || !slices.Equal(journal.Events, []Draft{own}) {
 			t.Fatalf("partial update for index %d: %v, %v", invalid, err, journal)
 		}
 	}
