@@ -5,17 +5,22 @@ permissions:
   contents: read
 jobs:
   windows-probe:
-    name: Windows runtime serial (trial ${{ matrix.trial }})
-    runs-on: windows-latest
+    name: Windows isolate (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        trial: [1, 2]
+        include:
+          - {name: server2022-1, os: windows-2022, mode: all}
+          - {name: server2022-2, os: windows-2022, mode: all}
+          - {name: build-alone, os: windows-latest, mode: build}
+          - {name: separate-commands, os: windows-latest, mode: separate}
     env:
-      GOMAXPROCS: '1'
+      GOMAXPROCS: '2'
       GOPRIVATE: github.com/goforj/*
       GONOPROXY: none
+      PROBE_MODE: ${{ matrix.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
@@ -25,8 +30,27 @@ jobs:
           cache-dependency-path: go.sum
       - name: compile all root packages
         run: go test -run '^$' ./...
-      - name: exercise platform tests
-        run: go test -count=10 ./internal/devwatch ./internal/build ./internal/envfile ./internal/projectlayout ./internal/projectupgrade ./internal/testexec ./project ./tools/upgradespike
+      - name: isolate process startup
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $result = 0
+          if ($env:PROBE_MODE -eq 'all') {
+            & go test -count=10 ./internal/devwatch ./internal/build ./internal/envfile ./internal/projectlayout ./internal/projectupgrade ./internal/testexec ./project ./tools/upgradespike
+            $result = $LASTEXITCODE
+          } elseif ($env:PROBE_MODE -eq 'build') {
+            & go test -count=10 ./internal/build
+            $result = $LASTEXITCODE
+          } else {
+            & go test -count=10 ./internal/devwatch
+            $result = $LASTEXITCODE
+            & go test -count=10 ./internal/build
+            if ($LASTEXITCODE -ne 0) { $result = $LASTEXITCODE }
+          }
+          Get-CimInstance Win32_OperatingSystem | Select-Object FreePhysicalMemory, FreeVirtualMemory, TotalVirtualMemorySize | Format-List
+          Get-Process | Group-Object ProcessName | Sort-Object Count -Descending | Select-Object -First 20 Count, Name | Format-Table
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -in @('conhost.exe', 'go.exe', 'compile.exe', 'link.exe') -or $_.ExecutablePath -like '*\Temp\*' } | Select-Object Name, ProcessId, ParentProcessId, HandleCount, ExecutablePath | Format-Table -AutoSize
+          exit $result
       - name: repeat run cache checks
         run: go test -count=10 -v -timeout=8m ./internal/build -run '^TestRun(CacheInvalidation|UsesPublishedBuild)$'
       - name: exercise feature runtime
