@@ -162,3 +162,29 @@ Changed the response at `/api/v1/hello` and ran `forj deploy` without the image 
 Ran `forj deploy:rollback` and checked the restored release ID and original response over HTTPS. The SSH tunnel printed by `forj deploy:status` reached the correct App before and after its port changed. Stopping the second App left the first ready. Running `forj --env production up` restored the second. Restarting the proxy preserved both routes and the first certificate's serial number. Withdrawing one route left its App accessible over SSH and the other Project reachable over HTTPS.
 
 This run exercised the native proxy with a private authority. The public Let's Encrypt checks above used the released GoForj Ingress image.
+
+### Preview, deployment and recovery from a broken checkout
+
+On December 25, 2026, tested the deployment changes in `8769f9b8` from macOS arm64 against a Debian amd64 host with Docker 26.1.5 and Compose 2.26.1. The host already had Docker. The following commands use a sample SSH destination.
+
+```sh
+forj deploy --host deploy@server.example.com --provision --dry-run
+forj host:provision deploy@server.example.com --dry-run
+forj deploy --host deploy@server.example.com --provision --json
+forj --env production ps
+forj --env production about
+forj --env production app hello:world
+forj --env production route:list
+```
+
+The first command needed no Docker or SSH connection. The second inspected the host. The third took 39 seconds with no prompts or manual changes. The API returned `Hello, World!`. Three unchanged deployments kept the container and port. Their median time was 17.37 seconds. With OpenSSH connection sharing enabled for the test, the median of three more was 9.19 seconds. The CLI left the user's SSH settings alone.
+
+Copied the bundle and Linux CLI to the host without source. The bundle's `forj --help`, `forj ps`, `forj about --json`, `forj app route:list --json`, logs, stop, up and down commands worked. A checkout bound to a different Docker daemon rejected both `forj --env production ps` and a repeat `forj deploy`. An explicit SSH destination worked with conflicting development environment variables.
+
+With a native GoForj Ingress test image and a private CA, clients made 5,120 verified HTTPS requests during a local update on the Debian host, a failed startup, `forj --env production up`, and an update from macOS over SSH. All returned 200 with the expected release bodies. The rejected update preserved the serving container, image and descriptors. A separate local test exposed eight 502 responses during rollback. After the fix, three rollbacks served 3,500 successful requests, including two runs with broken source. The released v0.1.0 proxy also passed an update and rollback with 2,532 successful requests.
+
+To repeat the HTTPS test on an isolated Docker daemon, load a trusted GoForj Ingress image and run the following from the framework checkout. The test creates a Project under `/tmp`, issues a private certificate, checks the response during replacement and rollback, withdraws the route, then removes its test resources. It publishes no host ports. It refuses to run alongside an existing managed proxy.
+
+```sh
+scripts/test-compose-deployment.sh ghcr.io/goforj/ingress:v0.1.0
+```

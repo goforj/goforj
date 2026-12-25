@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Exercise the source CLI and real Compose against an isolated ACME issuer.
+set -euo pipefail
+umask 077
+if [[ $# != 1 ]]; then
+  echo "Usage: $0 TRUSTED_LOCAL_INGRESS_IMAGE" >&2
+  exit 2
+fi
+cd "$(dirname "$0")/.."
+image=$(docker image inspect --format '{{.Id}}' -- "$1")
+owner=nginx-v1
+if [[ $(docker image inspect --format '{{index .Config.Labels "dev.goforj.ingress"}}' "$image") == go-v1 ]]; then
+  owner=go-v1
+fi
+existing=$(docker ps -aq --filter 'name=^/forj-(ingress|proxy)$')
+if [[ -n "$existing" ]]; then
+  echo "Use an isolated Docker daemon without forj-ingress or forj-proxy." >&2
+  exit 1
+fi
+
+work=$(mktemp -d /tmp/forj-deployment.XXXXXXXX)
+name=shop$(echo "${work##*.}" | tr '[:upper:]' '[:lower:]')
+project=$name-production
+bundle=$work/shop/deploy/production
+net=$name-edge
+edge= issuer= probe= network_id=
+cleanup_deployment() {
+  local result=$?
+  set +e
+  [[ -z "$edge" ]] || docker rm -fv "$edge" >/dev/null || result=1
+  [[ -z "$issuer" ]] || docker rm -fv "$issuer" >/dev/null || result=1
+  if [[ -n "$probe" ]]; then
+    wait "$probe"
+    result=1
+  fi
+  if [[ -f "$bundle/compose.yaml" ]]; then
+    docker compose -p "$project" -f "$bundle/compose.yaml" down --volumes --remove-orphans || result=1
+    docker image ls -aq --filter "label=com.docker.compose.project=$project" | sort -u |
+      while read -r id; do docker image rm "$id" >/dev/null || exit 1; done || result=1
+  fi
+  if [[ $(docker network inspect --format '{{index .Labels "dev.goforj.proxy"}}' "$project-ingress" 2>/dev/null) == "$project" ]]; then
+    docker network rm "$project-ingress" >/dev/null || result=1
+  fi
+  [[ -z "$network_id" ]] || docker network rm "$network_id" >/dev/null || result=1
+  rm -rf -- "$work"
+  exit "$result"
+}
+trap cleanup_deployment EXIT
+
+unset FORJ_INGRESS_IMAGE
+go build -o "$work/forj" ./cmd/forj
+export PATH="$work:$PATH"
+cd "$work"
+forj new --name "$name" --module "example.com/$name" --path shop --components cli,web_api,docker --atlas skip --no-global --no-interaction
+cd shop
+forj deploy --domain shop.lab.test --dry-run --json
+test ! -e "$bundle"
+
+# Only the disposable issuer and client share this network with ingress.
+network_id=$(docker network create --internal "$net")
+cat >"$work/Caddyfile" <<'CONFIG'
+issuer.lab.test {
+  tls internal
+  acme_server
+}
+CONFIG
+issuer=$(docker create --network "$net" --network-alias issuer.lab.test \
+  caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0)
+docker cp "$work/Caddyfile" "$issuer:/etc/caddy/Caddyfile"
+docker start "$issuer" >/dev/null
+ca=/data/caddy/pki/authorities/local/root.crt
+mkdir "$work/ingress"
+for _ in {1..50}; do
+  if docker cp "$issuer:$ca" "$work/ingress/ca.pem" 2>/dev/null; then break; fi
+  sleep 0.2
+done
+test -s "$work/ingress/ca.pem"
+edge=$(docker create --name forj-ingress --label "dev.goforj.proxy=$owner" \
+  --network "$net" --network-alias shop.lab.test \
+  -e INGRESS_ACME_DIRECTORY=https://issuer.lab.test/acme/local/directory "$image")
+docker cp "$work/ingress" "$edge:/etc/"
+docker start "$edge" >/dev/null
+
+forj deploy --domain shop.lab.test --json
+forj --env production about --json >"$work/about"
+grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
+url=https://shop.lab.test/api/v1/hello
+read_app() {
+  docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$url"
+}
+test "$(read_app)" = 'Hello, World!'
+docker exec "$issuer" sh -ec '
+  while [ ! -f /tmp/stop ]; do
+    body=$(curl --max-time 5 -fsS --cacert "$1" "$2")
+    case "$body" in "Hello, World!"|"Second release") ;; *) exit 2 ;; esac
+    echo "$body"
+    sleep 0.05
+  done
+' probe "$ca" "$url" >"$work/requests" &
+probe=$!
+
+# A quiet sampling interval could hide an ordinary stop-and-start replacement.
+verify_handoff() {
+  if ! forj "$@" 2>"$work/progress"; then
+    cat "$work/progress" >&2
+    return 1
+  fi
+  cat "$work/progress" >&2
+  if ! grep -Fq 'Checking replacement for shop.lab.test' "$work/progress"; then
+    echo "Expected a live HTTPS handoff during $1" >&2
+    return 1
+  fi
+  test -z "$(docker ps -aq --filter "label=dev.goforj.handoff=$project")"
+}
+
+controller=internal/hello/controller.go
+sed 's/Hello, World!/Second release/' "$controller" >"$work/update"
+mv "$work/update" "$controller"
+verify_handoff deploy --json
+test "$(read_app)" = 'Second release'
+service_id() {
+  docker ps -q --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.oneoff=False' --filter health=healthy
+}
+serving=$(service_id)
+test -n "$serving"
+cp "$bundle/compose.yaml" "$work/serving.yaml"
+launcher=internal/cmd/run_cmd.go
+sed 's/if len(c.runtimes) == 0 {/if len(c.runtimes) > 0 {/' "$launcher" >"$work/unhealthy"
+mv "$work/unhealthy" "$launcher"
+if forj deploy --json >"$work/rejected" 2>"$work/error"; then
+  echo "Expected startup failure" >&2
+  exit 1
+fi
+test ! -s "$work/rejected"
+grep -F 'HTTPS still points to the previous service' "$work/error"
+cmp "$bundle/compose.yaml" "$work/serving.yaml"
+forj --env production up
+test "$(service_id)" = "$serving"
+test "$(read_app)" = 'Second release'
+
+# The checkout is still broken. Recovery must use the saved image context.
+verify_handoff deploy:rollback
+test "$(read_app)" = 'Hello, World!'
+docker exec "$issuer" touch /tmp/stop
+wait "$probe"
+probe=
+grep -qx 'Second release' "$work/requests"
+grep -qx 'Hello, World!' "$work/requests"
+echo "Verified $(wc -l <"$work/requests" | tr -d ' ') HTTPS responses during deployment and recovery."
+forj deploy:unroute
+test "$(docker exec "$edge" ingress list)" = '[]'
+test -n "$(service_id)"
