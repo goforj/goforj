@@ -68,10 +68,14 @@ func TestDeploymentHistory(t *testing.T) {
 	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "no compatible") {
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Run forj deploy first") {
 		t.Fatalf("empty history: %v", err)
 	}
 	first := deploymentRelease{Project: "shop", Daemon: "daemon", Manifest: deploymentHeader + "first", Binding: deploymentHeader + "binding", Apps: []string{"app"}}
+	initial := deploymentHistory{Active: first}
+	if err := initial.checkRollback(deploymentTarget{Project: "shop"}); err == nil || !strings.Contains(err.Error(), "only one release") || !strings.Contains(err.Error(), "forj deploy:status") {
+		t.Fatalf("first release: %v", err)
+	}
 	second := first
 	second.Manifest = deploymentHeader + "second"
 	for _, next := range []deploymentRelease{first, second, second} {

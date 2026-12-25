@@ -23,6 +23,15 @@ type DeployCICmd struct {
 // Define defaults to deploying only after a successful build on the production branch.
 func (c *DeployCICmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:ci").Summary("Generate a GitHub Actions production deployment workflow")
+	cmd.Description(`By default, deploy after the CI workflow succeeds on a push to main.
+  forj deploy:ci
+  forj deploy:ci --workflow Tests --branch stable
+  forj deploy:ci --on push
+  forj deploy:ci --on release
+
+Review and commit ` + deploymentWorkflowPath + `.
+Use a trusted self-hosted runner labeled forj-deploy. In the production environment,
+set FORJ_HOST, the FORJ_PRODUCTION_ENV secret and optionally FORJ_DOMAIN for HTTPS.`)
 	cmd.Flag(&c.On).Default("success").In("push", "success", "release").Help("Trigger on push, successful workflow or published release")
 	cmd.Flag(&c.Branch).Default("main").Help("Production branch for push and success triggers")
 	cmd.Flag(&c.Workflow).Default("CI").Help("Exact name of the workflow that must succeed")
@@ -55,7 +64,10 @@ func (c *DeployCICmd) Run(context.Context) error {
 	}
 	console.Successf("Created %s", deploymentWorkflowPath)
 	console.Infof("Use a trusted runner labeled forj-deploy with forj, Docker, build tools and SSH access")
-	console.Infof("Set production variable FORJ_HOST and secret FORJ_PRODUCTION_ENV from deploy/production/.env")
+	console.Infof("Set FORJ_HOST to your SSH destination in the production environment")
+	console.Infof("Store the contents of deploy/production/.env in its FORJ_PRODUCTION_ENV secret")
+	console.Infof("For managed HTTPS, also set the FORJ_DOMAIN variable")
+	console.Infof("Review and commit %s to enable deployments", deploymentWorkflowPath)
 	return nil
 }
 

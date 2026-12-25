@@ -89,6 +89,9 @@ read_app() {
   docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$url"
 }
 test "$(read_app)" = 'Hello, World!'
+forj deploy:status --json >"$work/serving.json"
+grep -Fq '"ingress":"managed"' "$work/serving.json"
+grep -Fq '"certificate":{' "$work/serving.json"
 docker exec "$issuer" sh -ec '
   while [ ! -f /tmp/stop ]; do
     body=$(curl --max-time 5 -fsS --cacert "$1" "$2")
@@ -150,3 +153,14 @@ echo "Verified $(wc -l <"$work/requests" | tr -d ' ') HTTPS responses during dep
 forj deploy:unroute
 test "$(docker exec "$edge" ingress list)" = '[]'
 test -n "$(service_id)"
+
+# After down the App has no logs. Follow the command shown by status.
+forj --env production down
+forj deploy:status >"$work/stopped"
+grep -F 'forj --env production up' "$work/stopped"
+if grep -Fq 'deploy:status --logs' "$work/stopped"; then exit 1; fi
+forj --env production up
+test -n "$(service_id)"
+forj deploy:status >"$work/restarted"
+grep -F 'forj deploy:status --logs' "$work/restarted"
+if grep -Fq 'forj --env production up' "$work/restarted"; then exit 1; fi

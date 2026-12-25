@@ -39,6 +39,11 @@ type DeployRenderCmd struct {
 // Define exposes cross-compilation without needing a running Docker daemon.
 func (c *DeployRenderCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:render").Summary("Build a portable production Compose directory")
+	cmd.Description(`Build for the Linux host's architecture without contacting Docker.
+  forj deploy:render --arch amd64
+
+Copy deploy/production privately, including .env and all image directories.
+In that directory on the host, run forj deploy or docker compose up -d --build --wait.`)
 	cmd.Flag(&c.Ingress).Default("loopback").In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
 	cmd.Flag(&c.Arch).Default(runtime.GOARCH).In("amd64", "arm64").Help("Target Linux architecture")
 }
@@ -90,6 +95,7 @@ func (c *DeployCmd) Define(cmd *command.Command) {
   forj --env production about
 
 Run forj deploy again to reuse this checkout's destination.
+Use forj --env production --help to see the deployed Apps and stack commands.
 Use forj deploy:render to build a portable directory without Docker.`)
 	cmd.Flag(&c.DryRun).Help("Preview Apps, routing and migrations without building, writing files or contacting the host")
 	cmd.Flag(&c.NoInteraction).Help("Use the saved destination or active Docker context without prompts")

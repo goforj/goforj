@@ -73,11 +73,11 @@ func TestDeploymentStatusHistory(t *testing.T) {
 	previous := deploymentRelease{Manifest: "old"}.summary()
 	s.Previous = &previous
 	var out strings.Builder
-	s.print(&out)
+	s.print(&out, []string{"app"})
 	if err := json.NewEncoder(&out).Encode(s); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"missing", "Current", "Previous", "abcd", "certificate unavailable", "2026-12-24", "deploy:status --logs"} {
+	for _, want := range []string{"missing", "Current", "Previous", "abcd", "certificate unavailable", "2026-12-24", "forj --env production up"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("missing %q in %s", want, out.String())
 		}
@@ -85,6 +85,82 @@ func TestDeploymentStatusHistory(t *testing.T) {
 	for _, secret := range []string{r.Manifest, r.Inputs, r.Binding} {
 		if strings.Contains(out.String(), secret) {
 			t.Fatalf("exposed %s", secret)
+		}
+	}
+}
+
+// TestDeploymentRecoveryHints distinguishes stopped Apps from completed migrations and healthy replicas.
+func TestDeploymentRecoveryHints(t *testing.T) {
+	up := serviceStatus{Service: "app", ID: "ok", State: "running"}
+	stopped := serviceStatus{Service: "app", ID: "old", State: "exited"}
+	for _, tc := range []struct {
+		name        string
+		services    []serviceStatus
+		start, logs bool
+	}{
+		{"removed", []serviceStatus{{Service: "app", State: "missing"}}, true, false},
+		{"stopped", []serviceStatus{stopped}, true, true},
+		{"created", []serviceStatus{{Service: "app", ID: "new", State: "created"}}, true, true},
+		{"scaled", []serviceStatus{stopped, up}, false, true},
+		{"unhealthy", []serviceStatus{{Service: "app", ID: "bad", State: "running", Health: "unhealthy"}}, false, true},
+		{"migration done", []serviceStatus{up, {Service: "migrate_app", ID: "migration", State: "exited"}}, false, true},
+		{"only database", []serviceStatus{{Service: "database_app", ID: "db", State: "running"}}, true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			deploymentStatus{Services: tc.services}.print(&out, []string{"app"})
+			if strings.Contains(out.String(), "forj --env production up") != tc.start || strings.Contains(out.String(), "forj deploy:status --logs") != tc.logs {
+				t.Fatal(out.String())
+			}
+		})
+	}
+}
+
+// TestDeploymentStatusInspection coordinates real subprocesses without relying on wall-clock timings.
+func TestDeploymentStatusInspection(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	const docker = `#!/bin/sh
+case "$1" in
+ps)
+  if [ "$MODE" = failed ]; then exit 3; fi
+  if [ "$MODE" = malformed ]; then echo invalid; exit; fi
+  if [ "$MODE" = private ]; then exit; fi
+  : >services
+  while [ ! -e routes ]; do /bin/sleep 0.02; done
+  echo '{"id":"one","service":"app","state":"running"}';;
+exec)
+  : >routes
+  while [ ! -e services ]; do /bin/sleep 0.02; done
+  echo '[]';;
+*) exit 1;;
+esac`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	status := deploymentStatus{Project: "shop", Ingress: "loopback"}
+	t.Setenv("MODE", "private")
+	if err := status.inspect(ctx, nil, []string{"app"}); err != nil || status.Ingress != "loopback" || len(status.Services) != 1 || status.Services[0].State != "missing" {
+		t.Fatalf("private status: %+v, %v", status, err)
+	}
+	if _, err := os.Stat("routes"); !os.IsNotExist(err) {
+		t.Fatal("queried ingress for a private Project")
+	}
+	t.Setenv("MODE", "public")
+	status.Domain = "shop.test"
+	if err := status.inspect(ctx, nil, []string{"app"}); err != nil || status.Ingress != "unavailable" || len(status.Services) != 1 || status.Services[0].ID != "one" {
+		t.Fatalf("missing route: %+v, %v", status, err)
+	}
+	for _, mode := range []string{"failed", "malformed"} {
+		t.Setenv("MODE", mode)
+		if err := status.inspect(ctx, nil, []string{"app"}); err == nil {
+			t.Fatalf("accepted %s Docker output", mode)
 		}
 	}
 }
@@ -203,7 +279,7 @@ func TestDeploymentAccess(t *testing.T) {
 	status = deploymentStatus{Ingress: "loopback", Services: []serviceStatus{{Service: "worker", State: "running"}}}
 	status.resolveAccess("host", deploymentRelease{Apps: []string{"worker"}, Manifest: release.Manifest})
 	out.Reset()
-	status.print(&out)
+	status.print(&out, []string{"worker"})
 	if strings.Contains(out.String(), "Ingress") || strings.Contains(out.String(), "HTTP ") || !strings.Contains(out.String(), "worker") {
 		t.Fatalf("worker-only service: %s", out.String())
 	}
@@ -231,7 +307,7 @@ func TestDeploymentRollbackHint(t *testing.T) {
 		t.Helper()
 		status.rollback = status.rollbackHint(h, target)
 		var out strings.Builder
-		status.print(&out)
+		status.print(&out, nil)
 		if !strings.Contains(out.String(), "Rollback ") || !strings.Contains(status.rollback, want) {
 			t.Fatalf("expected %q in %s", want, out.String())
 		}

@@ -33,6 +33,14 @@ type DeployListenCmd struct {
 // Define exposes only a loopback listener so operators can use an existing TLS endpoint.
 func (c *DeployListenCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:listen").Summary("Receive signed GitHub events and fast-forward a dedicated deployment checkout")
+	cmd.Description(`Deploy once from a dedicated clone on main. Set FORJ_WEBHOOK_SECRET to the same
+random secret of at least 32 bytes used by the GitHub webhook.
+
+  forj deploy:listen owner/shop
+  forj deploy:listen owner/shop --on push
+
+Forward HTTPS POST requests to http://127.0.0.1:9417/deploy. Send JSON for
+Workflow runs (default, after CI succeeds) or Pushes (with --on push).`)
 	cmd.Arg(&c.Repository).Help("GitHub repository in owner/name form")
 	cmd.Flag(&c.Branch).Default("main").Help("Local and origin production branch")
 	cmd.Flag(&c.On).Default("success").In("push", "success").Help("Deploy on push or after a successful workflow")

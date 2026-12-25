@@ -35,6 +35,36 @@ func deploymentPreviewOutput(t *testing.T, args ...string) string {
 	})
 }
 
+// TestDeploymentCommandHelp keeps the full workflow discoverable before configuring a Project or Docker.
+func TestDeploymentCommandHelp(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	for name, examples := range map[string][]string{
+		"deploy":          {"forj deploy --dry-run", "forj --env production --help"},
+		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env"},
+		"deploy:status":   {"forj deploy:status --json", "forj deploy:status --logs"},
+		"deploy:rollback": {"forj deploy:status", "migrations"},
+		"deploy:unroute":  {"FORJ_DOMAIN", "stays private"},
+		"deploy:ci":       {deploymentWorkflowPath, "forj deploy:ci --on push", "FORJ_PRODUCTION_ENV"},
+		"deploy:listen":   {"forj deploy:listen owner/shop", "FORJ_WEBHOOK_SECRET", "127.0.0.1:9417/deploy"},
+		"host:provision":  {"forj host:provision deploy@server.example.com --dry-run", "passwordless sudo"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := RootCmd{}
+			output := captureStdout(t, func() {
+				if err := commandtest.Execute(t.Context(), []string{name, "--help"}, root.CommandList()...); err != nil {
+					t.Fatal(err)
+				}
+			})
+			for _, example := range examples {
+				if !strings.Contains(output, example) {
+					t.Errorf("missing %q in %s", example, output)
+				}
+			}
+		})
+	}
+}
+
 // TestDeploymentPreview guards the no-contact promise even with explicit installation permission.
 func TestDeploymentPreview(t *testing.T) {
 	writePreviewFixture(t, "cli, web_api, database_sqlite")

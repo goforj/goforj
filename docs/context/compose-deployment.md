@@ -57,7 +57,9 @@ Host shop.example.com
 
 ## Inspect production
 
-Run `forj deploy:status` in the checkout used to deploy. The command verifies the saved Docker daemon, then reports containers, health and published ports. For GoForj Ingress it shows the upstream, TLS issuer and certificate expiry. For running web Apps, the text report also shows the current loopback URLs and an SSH tunnel command for remote hosts. Run it again after a rollback or restart to find changed ports. Verify public DNS and connectivity separately.
+Run `forj deploy:status` in the checkout used to deploy. The command verifies the saved Docker daemon, then reports containers, health and published ports. If an App is missing or stopped, use `forj --env production up` to start the stack. The report suggests logs only when a container still exists.
+
+For GoForj Ingress, the report shows the upstream, TLS issuer and certificate expiry. For running web Apps, it also shows the current loopback URLs and an SSH tunnel command for remote hosts. Run it again after a rollback or restart to find changed ports. Verify public DNS and connectivity separately.
 
 ```sh
 forj deploy:status

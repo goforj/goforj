@@ -210,6 +210,12 @@ func (t deploymentTarget) verifyRollbackRoute(ctx context.Context, args []string
 
 // checkRollback keeps the status hint and rollback command on the same local eligibility checks.
 func (h deploymentHistory) checkRollback(target deploymentTarget) error {
+	if h.Active.Project == "" {
+		return errors.New("no deployment in this checkout. Run forj deploy first")
+	}
+	if h.Previous.Project == "" {
+		return errors.New("this checkout has only one release. Run forj deploy:status to inspect it")
+	}
 	if h.Previous.Migrates || h.Active.Migrates {
 		return errors.New("automatic rollback is disabled for releases with migrations")
 	}
@@ -278,6 +284,12 @@ type DeployRollbackCmd struct{}
 // Define keeps release recovery separate from rebuilding current source.
 func (c *DeployRollbackCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:rollback").Summary("Restore the previous compatible deployment on the saved Docker host")
+	cmd.Description(`Run forj deploy:status in the checkout that deployed the Project.
+Keep the generated image directories and production settings unchanged.
+Rollback restores App code from the saved build, even if the checkout no longer
+compiles. Releases with migrations require a separate recovery plan.
+
+After rollback, run forj deploy:status again to check the current ports.`)
 }
 
 // Run checks daemon identity before changing the local binding or starting services.

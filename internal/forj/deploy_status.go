@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"goforj.dev/command"
@@ -26,6 +27,14 @@ type DeployStatusCmd struct {
 // Define keeps potentially sensitive log lines out of structured status reports.
 func (c *DeployStatusCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:status").Summary("Show production services, HTTPS and the last two releases from this checkout")
+	cmd.Description(`Run this in the checkout that deployed the Project.
+  forj deploy:status
+  forj deploy:status --logs
+  forj deploy:status --json
+
+The report combines live Docker state with this checkout's release history.
+Check each service's health in JSON. The command can inspect a stopped App.
+Logs can contain private data and cannot be combined with --json.`)
 	cmd.Flag(&c.JSON).Help("Print the deployment status as JSON")
 	cmd.Flag(&c.Logs).Help("Include the last 20 log lines per container")
 }
@@ -97,7 +106,6 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 	if host == "" {
 		host = "active Docker context"
 	}
-	run := func(a ...string) (string, error) { return proxyDocker(ctx, args, a...) }
 	status := deploymentStatus{SchemaVersion: 1, Project: target.Project, Host: host, Domain: target.Domain, Ingress: target.Ingress, Current: h.Active.summary()}
 	if status.Ingress == "" {
 		status.Ingress = "loopback"
@@ -106,26 +114,8 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 		prior := h.Previous.summary()
 		status.Previous = &prior
 	}
-	raw, err := run("ps", "-a", "--filter", "label=com.docker.compose.project="+target.Project, "--format", `{"id":{{json .ID}},"service":{{json (.Label "com.docker.compose.service")}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}}}`)
-	if err != nil {
+	if err := status.inspect(ctx, args, h.Active.Apps); err != nil {
 		return err
-	}
-	if status.Services, err = deploymentServices(raw, h.Active.Apps); err != nil {
-		return err
-	}
-	if target.Domain != "" {
-		status.Ingress = "unavailable"
-		stack := deploymentStack{Name: target.Project, Domain: target.Domain}
-		if upstream, err := stack.activeUpstream(ctx, args); err == nil && upstream != "" {
-			status.Ingress = "managed"
-			status.Upstream = upstream
-			status.Certificate, err = stack.certificate(ctx, args)
-			if err != nil {
-				return err
-			}
-		} else if hasLegacyProxy(ctx, args) {
-			status.Ingress = "legacy Caddy"
-		}
 	}
 	status.resolveAccess(target.Host, h.Active)
 	if c.JSON {
@@ -134,7 +124,7 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 	if status.Previous != nil {
 		status.rollback = status.rollbackHint(h, target)
 	}
-	status.print(os.Stdout)
+	status.print(os.Stdout, h.Active.Apps)
 	if c.Logs {
 		for _, svc := range status.Services {
 			if svc.ID == "" {
@@ -147,6 +137,38 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 				return fmt.Errorf("logs for %s: %w", svc.Service, err)
 			}
 		}
+	}
+	return nil
+}
+
+// inspect overlaps the independent container and route queries after verifying the Docker host.
+func (s *deploymentStatus) inspect(ctx context.Context, args, apps []string) error {
+	var checks sync.WaitGroup
+	var ingressErr error
+	if s.Domain != "" {
+		checks.Go(func() { ingressErr = s.inspectIngress(ctx, args) })
+	}
+	raw, err := proxyDocker(ctx, args, "ps", "-a", "--filter", "label=com.docker.compose.project="+s.Project, "--format", `{"id":{{json .ID}},"service":{{json (.Label "com.docker.compose.service")}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}}}`)
+	if err == nil {
+		s.Services, err = deploymentServices(raw, apps)
+	}
+	checks.Wait()
+	return errors.Join(err, ingressErr)
+}
+
+// inspectIngress checks the certificate only after identifying the Project's route.
+func (s *deploymentStatus) inspectIngress(ctx context.Context, args []string) error {
+	s.Ingress = "unavailable"
+	stack := deploymentStack{Name: s.Project, Domain: s.Domain}
+	upstream, err := stack.activeUpstream(ctx, args)
+	if err == nil && upstream != "" {
+		s.Ingress = "managed"
+		s.Upstream = upstream
+		s.Certificate, err = stack.certificate(ctx, args)
+		return err
+	}
+	if hasLegacyProxy(ctx, args) {
+		s.Ingress = "legacy Caddy"
 	}
 	return nil
 }
@@ -229,7 +251,7 @@ func (s deploymentStatus) rollbackHint(h deploymentHistory, target deploymentTar
 }
 
 // print distinguishes observed container state from checkout-local release records.
-func (s deploymentStatus) print(out io.Writer) {
+func (s deploymentStatus) print(out io.Writer, apps []string) {
 	fmt.Fprintf(out, "%s · production · %s\n", s.Project, s.Host)
 	for _, svc := range s.Services {
 		state := svc.Status
@@ -258,7 +280,17 @@ func (s deploymentStatus) print(out io.Writer) {
 	if s.rollback != "" {
 		fmt.Fprintln(out, "Rollback", s.rollback)
 	}
-	fmt.Fprintln(out, "Logs     forj deploy:status --logs")
+	for _, app := range apps {
+		if !slices.ContainsFunc(s.Services, func(svc serviceStatus) bool {
+			return svc.Service == app && svc.State != "missing" && svc.State != "exited" && svc.State != "created"
+		}) {
+			fmt.Fprintln(out, "Start    forj --env production up")
+			break
+		}
+	}
+	if slices.ContainsFunc(s.Services, func(svc serviceStatus) bool { return svc.ID != "" }) {
+		fmt.Fprintln(out, "Logs     forj deploy:status --logs")
+	}
 }
 
 // resolveAccess pairs live loopback mappings with the last release's HTTP ports for text and JSON.

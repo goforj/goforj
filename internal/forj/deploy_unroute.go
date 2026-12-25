@@ -19,6 +19,9 @@ type DeployUnrouteCmd struct{}
 // Define makes removal independent of the App lifecycle.
 func (c *DeployUnrouteCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:unroute").Summary("Remove this Project's managed HTTPS route and keep its services running")
+	cmd.Description(`Run this from the checkout that deployed the Project through GoForj Ingress.
+The next deploy from this checkout stays private. Remove FORJ_DOMAIN from CI
+to prevent another deployment from publishing the route again.`)
 }
 
 // Run requires the last successful deployment to match before withdrawing a live domain.
