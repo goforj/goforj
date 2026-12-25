@@ -203,3 +203,14 @@ On December 25, 2026, repeated the following checks from macOS arm64 against loc
 On the Debian 13 amd64 lab host, the same HTTPS test ran from `1c34d614` with Docker 26.1.5, Compose 2.26.1 and native GoForj Ingress `e263b5e`. It deployed the requested commit from a clean clone. All 374 HTTPS requests returned the expected body during the update, rejected replacement, `up` and rollback. Removing the route left the App running. After `down`, status suggested `up`. After restart it suggested logs.
 
 Removed the test containers, volumes, networks and Project images. The signed events in this run used a local fixture. The earlier public GitHub delivery checks are recorded above.
+
+### Nested Projects and production credentials
+
+On December 25, 2026, tested `607326d8` on macOS arm64 and Debian 13 amd64. The Debian node ran Docker 26.1.5 and Compose 2.26.1.
+
+- Put an older Project without the generated bundle ignore rules under `production apps/shop` in Git. The old revision check treated the generated bundle’s `.gitignore` as a local edit. With `b50111b8`, two local `forj deploy --revision "$(git rev-parse HEAD)" --json` runs returned identical reports. An uncommitted Compose override still blocked deployment. A dry run left the Git index byte-for-byte unchanged even after touching a tracked file.
+- Deployed that Project from a Mac to the Debian host with `--host` and `--revision`. From a second clone with no production credentials, the deployment stopped before activation. After restoring `deploy/production/.env`, the retry preserved the release ID, healthy container ID and published port. Both `forj --env production about --json` and the explicit `app about` form reported production. The SSH tunnel from status reached `/-/ready`.
+- Before the change, a fresh controller could generate different credentials for existing data. After the change, removing the file from a known deployment blocked preview, render and deployment. A fresh clone with no history also stopped when only the Docker volume remained after `down`. Restoring the file was sufficient to deploy again.
+- The HTTPS test now checks this second checkout after `down`. The Debian run verified 370 HTTPS responses using native ingress `e263b5e`. Local Linux containers on macOS verified 456 responses with that image and 519 with v0.1.0. All three runs rejected the second checkout and restarted the original stack.
+
+Verified removal of the disposable Projects' resources and deployment locks. The CLI also built for Linux, macOS and Windows on amd64 and arm64.
