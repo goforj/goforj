@@ -214,3 +214,11 @@ On December 25, 2026, tested `607326d8` on macOS arm64 and Debian 13 amd64. The 
 - The HTTPS test now checks this second checkout after `down`. The Debian run verified 370 HTTPS responses using native ingress `e263b5e`. Local Linux containers on macOS verified 456 responses with that image and 519 with v0.1.0. All three runs rejected the second checkout and restarted the original stack.
 
 Verified removal of the disposable Projects' resources and deployment locks. The CLI also built for Linux, macOS and Windows on amd64 and arm64.
+
+### Managed restart after a portable render
+
+On December 25, 2026, a managed deployment reproduced a loss of HTTPS after `forj deploy:render` followed by `forj --env production up`. The App container was healthy, but the portable Compose definition had dropped the original host's ingress network.
+
+With `87d41d7c`, the repeatable test rendered a bundle for an external proxy. The source checkout's `up` kept the healthy container and the original HTTPS response. After `down` and `up`, the recreated App served the same response. The portable Compose file remained byte-for-byte identical. An attempt to rebuild the different bundle with `forj --env production deploy` stopped and directed the operator to `forj deploy` at the Project root.
+
+The rest of the test verified 365 HTTPS responses on Debian 13 with Compose 2.26.1 and native ingress `e263b5e`. On macOS with Linux containers, the same sequence verified 436 responses with the native build and 448 with v0.1.0. All three runs removed their disposable stacks.
