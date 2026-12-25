@@ -288,3 +288,22 @@ On both hosts, a second Project with a compile error tried to claim the same TCP
 Two independent Projects, Shop and Ledger, ran `forj deploy --domain <hostname> --ingress native --json` on a host without a managed proxy. The private ACME test adapter held both clients at `docker run` until each had verified its native image. Docker then arbitrated the name `forj-ingress`. At `cb082810` one command failed with a name conflict. A single immediate lookup could still miss the reserved container.
 
 With bounded discovery retries, both commands succeeded on Linux arm64 and Debian amd64 over SSH. Each Project had a separate network, hostname and response body. The client verified ten HTTPS responses from each App against the private issuer. Running `forj deploy:unroute` for Shop left Ledger serving its own response. The tests in `internal/forj/deploy_proxy_test.go` also exercise delayed visibility, cancellation, a conflicting owner and an incompatible proxy.
+
+The same test passed with the released v0.1.0 image on Debian and with `--ingress pooled` on both architectures. The pooled test verified both Go modules at [55c7aad](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3). A repeat deployment kept the same proxy container. An attempt to switch to `native` failed while both Apps continued serving traffic.
+
+### Pooled HTTP/1.1 and recovery
+
+On an isolated Docker host without a managed proxy, load a trusted image built with `--target pooled`. The [HTTPS test](../../scripts/test-compose-deployment.sh) uses a private issuer and checks the HTTP/1.1 method limit before testing recovery.
+
+```sh
+scripts/test-compose-deployment.sh --pooled forj-ingress:pooled
+scripts/test-compose-deployment.sh --pooled forj-ingress:pooled deploy@lab.example.com
+```
+
+The client verified 435 HTTPS responses on Linux arm64 and 1,021 on Debian amd64 over SSH during replacement, failed startup and rollback. A repeat deployment kept the healthy App container. The test also restored a disconnected network and withdrew HTTPS while TCP stayed available. Passing the standard Go image to `--pooled` failed the method check as expected.
+
+### Ports on a named App
+
+A separate fixture deployed a web App alongside a scheduler App named `game`. The game listened on port 7000 for both TCP and UDP. Each host verified 60 binary TCP exchanges of 131,079 bytes with a client half-close and 60 UDP echoes. Only `game` and `forj-ports` joined the transport network.
+
+The game kept answering when the web App stopped. `forj game about` selected the named App from the deployment directory and `forj --env production game about` did the same from the source checkout. After `forj deploy --publish none`, the game still ran privately.

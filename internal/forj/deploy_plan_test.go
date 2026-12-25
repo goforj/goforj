@@ -42,7 +42,7 @@ func TestDeploymentCommandHelp(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	for name, examples := range map[string][]string{
-		"deploy":          {"forj deploy --dry-run", "forj --env production --help", "--publish 9000:7000/udp", "--ingress native"},
+		"deploy":          {"forj deploy --dry-run", "forj --env production --help", "--publish 9000:7000/udp", "--ingress native", "--ingress pooled"},
 		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env"},
 		"deploy:status":   {"forj deploy:status --json", "forj deploy:status --logs"},
 		"deploy:rollback": {"forj deploy:status", "migrations"},
@@ -97,23 +97,31 @@ func TestDeploymentPreview(t *testing.T) {
 
 // TestDeploymentNativePreview keeps a managed preview offline and reusable from the next checkout command.
 func TestDeploymentNativePreview(t *testing.T) {
-	writePreviewFixture(t, "cli, web_api")
-	output := deploymentPreviewOutput(t, "--domain", "shop.example.com", "--ingress", "native")
-	if !strings.Contains(output, "https://shop.example.com via native GoForj Ingress (preview)") {
-		t.Fatal(output)
-	}
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	saved := newDeploymentStack("shop-production")
-	saved.Ingress, saved.Domain = "native", "shop.example.com"
-	if err := saved.bindSource("deploy@host"); err != nil {
-		t.Fatal(err)
-	}
-	raw := deploymentPreviewOutput(t, "--json")
-	var report deploymentPreview
-	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Ingress != "native" || report.Domain != saved.Domain || report.Host != "deploy@host" {
-		t.Fatal(raw, err)
+	t.Setenv("FORJ_INGRESS_IMAGE", "")
+	for _, mode := range []string{"native", "pooled"} {
+		t.Run(mode, func(t *testing.T) {
+			writePreviewFixture(t, "cli, web_api")
+			output := deploymentPreviewOutput(t, "--domain", "shop.example.com", "--ingress", mode)
+			if !strings.Contains(output, "https://shop.example.com via "+mode+" GoForj Ingress (preview)") {
+				t.Fatal(output)
+			}
+			if strings.Contains(output, "GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS only") != (mode == "pooled") {
+				t.Fatal(output)
+			}
+			if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			saved := newDeploymentStack("shop-production")
+			saved.Ingress, saved.Domain = mode, "shop.example.com"
+			if err := saved.bindSource("deploy@host"); err != nil {
+				t.Fatal(err)
+			}
+			raw := deploymentPreviewOutput(t, "--json")
+			var report deploymentPreview
+			if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Ingress != mode || report.Domain != saved.Domain || report.Host != "deploy@host" {
+				t.Fatal(raw, err)
+			}
+		})
 	}
 }
 

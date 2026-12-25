@@ -14,6 +14,11 @@ import (
 	"goforj.dev/internal/provision"
 )
 
+// goIngress reports whether the operator explicitly chose a Go proxy for managed HTTPS.
+func goIngress(mode string) bool {
+	return mode == "native" || mode == "pooled"
+}
+
 // resolveTarget requires explicit approval for installation before reading a saved SSH destination.
 func (c *DeployCmd) resolveTarget(target deploymentTarget) error {
 	if len(c.Publish) == 0 && target.Publish != "" {
@@ -28,8 +33,11 @@ func (c *DeployCmd) resolveTarget(target deploymentTarget) error {
 	if c.Domain == "" {
 		c.Domain = target.Domain
 	}
-	if c.Ingress == "native" && c.Domain == "" {
-		return errors.New("--ingress native requires a managed domain. Use forj deploy --domain shop.example.com --ingress native")
+	if goIngress(c.Ingress) && c.Domain == "" {
+		return fmt.Errorf("--ingress %[1]s requires a managed domain. Use forj deploy --domain shop.example.com --ingress %[1]s", c.Ingress)
+	}
+	if c.Ingress == "pooled" && os.Getenv("FORJ_INGRESS_IMAGE") != "" {
+		return errors.New("unset FORJ_INGRESS_IMAGE to use the verified --ingress pooled build")
 	}
 	if c.Ingress == "external" && c.Domain != "" {
 		if target.Domain != "" {

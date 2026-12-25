@@ -83,6 +83,7 @@ printf '%s\n' "$@"
 exit "$RESULT"`
 	for _, tc := range []struct{ name, domain, ingress, ports, result, extra string }{
 		{name: "private", result: "0"},
+		{"pooled", "api.example.com", "pooled", "", "0", "--domain\napi.example.com\n--ingress=pooled\n"},
 		{"native", "shop.example.com", "native", "9000:7000,9000:game:7000/udp", "0", "--domain\nshop.example.com\n--ingress=native\n--publish=9000:7000,9000:game:7000/udp\n"},
 		{"withdraw", "", "external", "none", "0", "--ingress=external\n--publish=none\n"},
 		{"failed", "", "", "9000", "1", "--publish=9000\n"},

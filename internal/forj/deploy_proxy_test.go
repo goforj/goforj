@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -130,16 +131,17 @@ func TestProxySelection(t *testing.T) {
 		expected sharedProxy
 	}{
 		{"", sharedProxy{}},
-		{"running forj-ingress go-v1", sharedProxy{proxyContainer, "go-v1", true}},
-		{"forj-ingress nginx-v1", sharedProxy{proxyContainer, "nginx-v1", false}},
-		{"forj-proxy v1", sharedProxy{legacyProxyContainer, "v1", false}},
+		{"running forj-ingress go-v1", sharedProxy{name: proxyContainer, owner: "go-v1", running: true}},
+		{"running forj-ingress go-v1 pooled", sharedProxy{name: proxyContainer, owner: "go-v1", running: true, pooled: true}},
+		{"forj-ingress nginx-v1", sharedProxy{name: proxyContainer, owner: "nginx-v1"}},
+		{"forj-proxy v1", sharedProxy{name: legacyProxyContainer, owner: "v1"}},
 	} {
 		got, err := selectProxy(tc.raw)
 		if err != nil || got != tc.expected {
 			t.Fatalf("select %q: %+v %v", tc.raw, got, err)
 		}
 	}
-	for _, bad := range []string{"forj-ingress", "forj-proxy nginx-v1", "forj-ingress nginx-v1\nforj-proxy v1"} {
+	for _, bad := range []string{"forj-ingress", "forj-proxy nginx-v1", "forj-ingress nginx-v1 pooled", "forj-ingress go-v1 unknown", "forj-ingress nginx-v1\nforj-proxy v1"} {
 		if _, err := selectProxy(bad); err == nil {
 			t.Fatal(bad)
 		}
@@ -176,19 +178,21 @@ func TestUnrouteBinding(t *testing.T) {
 	}
 	stack := newDeploymentStack("demo-production")
 	stack.Domain = "demo.example.com"
-	stack.Ingress = "native"
-	if err := stack.bindSource("user@host"); err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "differs") {
-		t.Fatal(err)
-	}
-	if err := forgetDomain(); err != nil {
-		t.Fatal(err)
-	}
-	dest, err := deploymentDestination()
-	if err != nil || dest.Project != stack.Name || dest.Host != "user@host" || dest.Domain != "" || dest.Ingress != "" {
-		t.Fatal(dest, err)
+	for _, mode := range []string{"native", "pooled"} {
+		stack.Ingress = mode
+		if err := stack.bindSource("user@host"); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "differs") {
+			t.Fatal(err)
+		}
+		if err := forgetDomain(); err != nil {
+			t.Fatal(err)
+		}
+		dest, err := deploymentDestination()
+		if err != nil || dest.Project != stack.Name || dest.Host != "user@host" || dest.Domain != "" || dest.Ingress != "" {
+			t.Fatal(dest, err)
+		}
 	}
 }
 
@@ -450,8 +454,18 @@ func TestDeploymentNativeBootstrap(t *testing.T) {
 		t.Skip("POSIX Docker fixture")
 	}
 	const goTool = `#!/bin/sh
-test "$*" = "mod download -json $MODULE" || exit 2
-test "$MODE" = checksum && SUM=wrong
+case "$*" in
+ "mod download -json $MODULE")
+   test "$MODE" = checksum && SUM=wrong
+   test "$MODE" = root-missing && SOURCE="$SOURCE/missing";;
+ "mod download -json $POOLED")
+   test "$TARGET" = pooled || exit 2
+   SOURCE=$EXTRA SUM=$POOLSUM MODSUM=$POOLMODSUM
+   test "$MODE" = pooled-checksum && SUM=wrong
+   test "$MODE" = pooled-modsum && MODSUM=wrong
+   test "$MODE" = pooled-missing && SOURCE="$SOURCE/missing";;
+ *) exit 2;;
+esac
 echo "{\"Dir\":\"$SOURCE\",\"Sum\":\"$SUM\",\"GoModSum\":\"$MODSUM\"}"
 `
 	const docker = `#!/bin/sh
@@ -464,7 +478,12 @@ case "$1 $2" in
    if test "$MODE" = conflict; then echo "${ID#sha256:}|||"; fi;;
  "container inspect") echo '{"8443/tcp":[{"HostIp":"0.0.0.0","HostPort":"443"}]}';;
  "build --target")
-   test "$3 $4 $5 $6" = "native --platform linux/arm64 --iidfile" && test "$8" = "$SOURCE" || exit 4
+   test "$3 $4 $5 $6" = "$TARGET --platform linux/arm64 --iidfile" || exit 4
+   if test "$TARGET" = pooled; then
+     test "$8" != "$SOURCE" && test -f "$8/pooled.work" && test -f "$8/pooled/go.mod" || exit 4
+   else
+     test "$8" = "$SOURCE" || exit 4
+   fi
    echo "$7" > built
    case "$MODE" in
     failed) exit 1;;
@@ -480,21 +499,48 @@ case "$1 $2" in
  "network inspect") echo 'forj-ingress |shop-production';;
  *) exit 6;;
 esac`
-	for _, tc := range []struct{ mode, existing, want string }{
-		{"build", "", ""}, {"reuse", "running forj-ingress go-v1", ""}, {"restart", "forj-ingress go-v1", ""},
-		{"nginx", "running forj-ingress nginx-v1", "cannot replace"}, {"caddy", "forj-proxy v1", "cannot replace"},
-		{"conflict", "", "use --ingress external without --domain"},
-		{"checksum", "", "checksum"}, {"failed", "", "build native"}, {"missing", "", "read native"}, {"invalid", "", "invalid native"},
+	for _, tc := range []struct{ target, mode, existing, want string }{
+		{"native", "build", "", ""},
+		{"native", "reuse", "running forj-ingress go-v1", ""},
+		{"native", "restart", "forj-ingress go-v1", ""},
+		{"native", "nginx", "running forj-ingress nginx-v1", "cannot replace"},
+		{"native", "caddy", "forj-proxy v1", "cannot replace"},
+		{"native", "conflict", "", "use --ingress external without --domain"},
+		{"native", "checksum", "", "checksum"},
+		{"native", "failed", "", "build native"},
+		{"native", "missing", "", "read native"},
+		{"native", "invalid", "", "invalid native"},
+		{"native", "other", "running forj-ingress go-v1 pooled", "--ingress native cannot replace"},
+		{"pooled", "build", "", ""},
+		{"pooled", "reuse", "running forj-ingress go-v1 pooled", ""},
+		{"pooled", "restart", "forj-ingress go-v1 pooled", ""},
+		{"pooled", "other", "running forj-ingress go-v1", "--ingress pooled cannot replace"},
+		{"pooled", "nginx", "running forj-ingress nginx-v1", "--ingress pooled cannot replace"},
+		{"pooled", "pooled-checksum", "", "checksum"},
+		{"pooled", "pooled-modsum", "", "checksum"},
+		{"pooled", "root-missing", "", "stage ingress source"},
+		{"pooled", "pooled-missing", "", "stage pooled ingress module"},
+		{"pooled", "failed", "", "build pooled"},
 	} {
-		t.Run(tc.mode, func(t *testing.T) {
+		t.Run(tc.target+"/"+tc.mode, func(t *testing.T) {
 			dir := t.TempDir()
 			t.Chdir(dir)
 			t.Setenv("PATH", dir)
 			t.Setenv("FORJ_INGRESS_IMAGE", "")
-			t.Setenv("MODULE", nativeIngressModule+"@"+nativeIngressVersion)
-			t.Setenv("SUM", nativeIngressSum)
-			t.Setenv("MODSUM", nativeIngressModSum)
-			t.Setenv("SOURCE", dir)
+			t.Setenv("MODULE", nativeIngress.path+"@"+nativeIngress.version)
+			t.Setenv("SUM", nativeIngress.sum)
+			t.Setenv("MODSUM", nativeIngress.modSum)
+			t.Setenv("POOLED", pooledIngress.path+"@"+pooledIngress.version)
+			t.Setenv("POOLSUM", pooledIngress.sum)
+			t.Setenv("POOLMODSUM", pooledIngress.modSum)
+			t.Setenv("TARGET", tc.target)
+			for key, filename := range map[string]string{"SOURCE": "pooled.work", "EXTRA": "go.mod"} {
+				source := t.TempDir()
+				if err := os.WriteFile(filepath.Join(source, filename), nil, 0400); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv(key, source)
+			}
 			t.Setenv("MODE", tc.mode)
 			t.Setenv("EXISTING", tc.existing)
 			id := "sha256:" + strings.Repeat("b", 64)
@@ -505,7 +551,7 @@ esac`
 				}
 			}
 			stack := handoffStack()
-			stack.Name, stack.Ingress = "shop-production", "native"
+			stack.Name, stack.Ingress = "shop-production", tc.target
 			err := stack.prepareProxy(t.Context(), []string{"--host", "ssh://ops@lab"}, "arm64")
 			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
@@ -513,17 +559,24 @@ esac`
 			if err == nil && !stack.nativeProxy {
 				t.Fatal("native drain unavailable")
 			}
-			if data, err := os.ReadFile("built"); err == nil {
-				if tc.existing != "" || tc.mode == "checksum" || tc.mode == "conflict" {
-					t.Fatal("built an unexpected image")
+			built, err := os.ReadFile("built")
+			switch tc.mode {
+			case "build", "failed", "missing", "invalid":
+				if err != nil {
+					t.Fatal(err)
 				}
-				if _, err := os.Stat(strings.TrimSpace(string(data))); !os.IsNotExist(err) {
+				if _, err := os.Stat(filepath.Dir(strings.TrimSpace(string(built)))); !os.IsNotExist(err) {
 					t.Fatal("temporary image ID leaked")
+				}
+			default:
+				if !os.IsNotExist(err) {
+					t.Fatal("built an unexpected image")
 				}
 			}
 			data, err := os.ReadFile("run")
 			if tc.mode == "build" {
-				if err != nil || !strings.HasSuffix(string(data), " "+id+"\n") || !strings.Contains(string(data), "--pull=never") {
+				if err != nil || !strings.HasSuffix(string(data), " "+id+"\n") || !strings.Contains(string(data), "--pull=never") ||
+					strings.Contains(string(data), "--label dev.goforj.ingress.variant=pooled") != (tc.target == "pooled") {
 					t.Fatalf("run: %s, %v", data, err)
 				}
 			} else if !os.IsNotExist(err) {

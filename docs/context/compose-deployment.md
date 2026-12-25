@@ -103,7 +103,7 @@ Use a trusted self-hosted runner labeled `forj-deploy` with this version of `for
 
 In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination and optionally set `FORJ_DOMAIN`. Store the contents of your production `deploy/production/.env` as the `FORJ_PRODUCTION_ENV` secret. Use the existing production values when deploying to a running stack. The script removes its temporary environment file on exit.
 
-To use the native Go preview for HTTPS, set `FORJ_INGRESS` to `native` alongside `FORJ_DOMAIN`. Clear both variables when you withdraw the domain. For an external proxy, set `FORJ_INGRESS` to `external` and leave `FORJ_DOMAIN` unset.
+To choose a Go HTTPS preview, set `FORJ_INGRESS` to `native` or `pooled` alongside `FORJ_DOMAIN`. Clear both variables when you withdraw the domain. For an external proxy, set `FORJ_INGRESS` to `external` and leave `FORJ_DOMAIN` unset.
 
 For [TCP or UDP](#publish-tcp-and-udp-ports), set the `FORJ_PUBLISH` variable to the complete list, for example `9000:7000/tcp,9000:7000/udp`. Set it to `none` to withdraw those ports. A checkout with no publication settings stops if it finds an existing port proxy on the host.
 
@@ -139,9 +139,11 @@ To use the **native Go preview** on a fresh host, add `--ingress native` to the 
 forj deploy --host deploy@shop.example.com --domain shop.example.com --ingress native
 ```
 
-The CLI verifies the [pinned Go module](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) and builds its `native` image on the selected Docker host. The first build needs network access to download the Go builder and dependencies. Run `forj deploy` to reuse the proxy on later deployments. Other Projects on the same host can use just `--domain`. GoForj refuses to replace an existing NGINX or Caddy proxy when you select `native`.
+`native` uses Go's standard HTTP library. For pooled HTTP/1.1, use `--ingress pooled` instead. The pooled preview accepts GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. Other HTTP/1.1 methods return 405. Check the [connection limits](https://github.com/goforj/ingress/blob/486fccaabb65c4ecd4469b97a4a3f2bd06413183/README.md#pooled-http11) before choosing it for a shared host.
 
-If you already have a trusted native or pooled image on the Docker host, set `FORJ_INGRESS_IMAGE` to its name for the first deployment. This overrides the verified build. The CLI checks the image label and starts the inspected image ID without pulling it. Leave the variable unset on later deployments.
+The CLI verifies each [pinned Go module](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) and builds the selected image on the Docker host. The first build needs network access to download the Go builder and dependencies. Run `forj deploy` to reuse the proxy on later deployments. Other Projects on the same host can use just `--domain`. If you request a different proxy, GoForj stops the deployment and leaves the current proxy running.
+
+If you already have a trusted Go image on the Docker host, set `FORJ_INGRESS_IMAGE` to its name for the first deployment and omit `--ingress`. This overrides the verified build. The CLI checks the image label and starts the inspected image ID without pulling it. Leave the variable unset on later deployments. The verified `--ingress pooled` build requires this variable to be unset.
 
 Both servers request and renew certificates using Let's Encrypt. Register only domains you control. Registration accepts the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/).
 
@@ -180,7 +182,7 @@ The temporary App uses a separate image tag. If it fails readiness, the current 
 
 ### Withdraw a public route
 
-Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It checks the Docker daemon and Project ownership, withdraws HTTPS, disconnects the shared proxy from the Project's ingress network and clears the saved domain. The containers, certificate data, TCP and UDP ports and other Projects stay in place. Manage public DNS separately. Clear `FORJ_DOMAIN` and any `FORJ_INGRESS=native` setting in CI. To close this Project's TCP and UDP ports as well, run `forj deploy --publish none`.
+Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It checks the Docker daemon and Project ownership, withdraws HTTPS, disconnects the shared proxy from the Project's ingress network and clears the saved domain and Go proxy selection. The containers, certificate data, TCP and UDP ports and other Projects stay in place. Manage public DNS separately. Clear `FORJ_DOMAIN` and `FORJ_INGRESS` in CI. To close this Project's TCP and UDP ports as well, run `forj deploy --publish none`.
 
 ## Publish TCP and UDP ports
 

@@ -79,8 +79,8 @@ func hasLegacyProxy(ctx context.Context, args []string) bool {
 
 // sharedProxy records only a validated Docker name and the state needed for startup.
 type sharedProxy struct {
-	name, owner string
-	running     bool
+	name, owner     string
+	running, pooled bool
 }
 
 // concurrentProxy allows for the interval between Docker reserving a name and listing the container.
@@ -107,9 +107,9 @@ func concurrentProxy(ctx context.Context, inspect func() (sharedProxy, error), c
 
 // sharedProxyImage verifies the requested image before Docker can create a named container.
 func (s deploymentStack) sharedProxyImage(ctx context.Context, dockerArgs []string, arch, image string) (string, string, error) {
-	if s.Ingress == "native" && image == "" {
+	if goIngress(s.Ingress) && image == "" {
 		var err error
-		image, err = buildNativeIngress(ctx, dockerArgs, arch)
+		image, err = buildNativeIngress(ctx, dockerArgs, arch, s.Ingress)
 		if err != nil {
 			return "", "", err
 		}
@@ -141,6 +141,9 @@ func (p sharedProxy) launch(ctx context.Context, dockerArgs []string, image stri
 		// Allow the native server's 30-second drain to finish before Docker kills it.
 		args = append(args, "--stop-timeout", "35")
 	}
+	if p.pooled {
+		args = append(args, "--label", "dev.goforj.ingress.variant=pooled")
+	}
 	_, err := proxyDocker(ctx, dockerArgs, append(args, image)...)
 	return err
 }
@@ -152,7 +155,7 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 	}
 	run := func(args ...string) (string, error) { return proxyDocker(ctx, dockerArgs, args...) }
 	inspect := func() (sharedProxy, error) {
-		row, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", `{{if eq .State "running"}}running {{end}}{{.Names}} {{.Label "dev.goforj.proxy"}}`)
+		row, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", `{{if eq .State "running"}}running {{end}}{{.Names}} {{.Label "dev.goforj.proxy"}} {{.Label "dev.goforj.ingress.variant"}}`)
 		if err != nil {
 			return sharedProxy{}, err
 		}
@@ -173,7 +176,7 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 			if err != nil {
 				return err
 			}
-			proxy = sharedProxy{name: proxyContainer, owner: owner, running: true}
+			proxy = sharedProxy{name: proxyContainer, owner: owner, running: true, pooled: s.Ingress == "pooled"}
 			createErr = proxy.launch(ctx, dockerArgs, id)
 		}
 		if createErr != nil {
@@ -187,8 +190,8 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 	}
 	container := proxy.name
 	s.nativeProxy = proxy.owner == "go-v1"
-	if s.Ingress == "native" && !s.nativeProxy {
-		return fmt.Errorf("--ingress native cannot replace the existing managed proxy on this host. Use --ingress loopback to keep it")
+	if goIngress(s.Ingress) && (!s.nativeProxy || proxy.pooled != (s.Ingress == "pooled")) {
+		return fmt.Errorf("--ingress %s cannot replace the existing managed proxy on this host. Use --ingress loopback to keep it", s.Ingress)
 	}
 	if image != "" && !s.nativeProxy {
 		return fmt.Errorf("FORJ_INGRESS_IMAGE cannot replace an existing managed proxy")
@@ -259,6 +262,8 @@ func selectProxy(containers string) (sharedProxy, error) {
 	switch row {
 	case "":
 		return sharedProxy{}, nil
+	case proxyContainer + " go-v1 pooled":
+		return sharedProxy{name: proxyContainer, owner: "go-v1", running: running, pooled: true}, nil
 	case proxyContainer + " nginx-v1", proxyContainer + " go-v1", legacyProxyContainer + " v1":
 		name, owner, _ := strings.Cut(row, " ")
 		return sharedProxy{name: name, owner: owner, running: running}, nil

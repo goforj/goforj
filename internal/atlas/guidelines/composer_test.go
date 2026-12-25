@@ -21,6 +21,7 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		"forj deploy --dry-run",
 		"forj deploy --dry-run --publish 9000:game:7000/udp",
 		"forj deploy --domain NAME --ingress native",
+		"forj deploy --domain NAME --ingress pooled",
 		"forj --env production --help",
 		"forj host:provision USER@HOST --dry-run",
 		"Inspect `.goforj.yml`",

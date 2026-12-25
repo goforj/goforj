@@ -100,6 +100,7 @@ func (c *DeployCmd) Define(cmd *command.Command) {
   forj deploy --dry-run
   forj deploy --host deploy@server.example.com --domain shop.example.com
   forj deploy --domain shop.example.com --ingress native
+  forj deploy --domain api.example.com --ingress pooled
   forj deploy --publish 9000:7000/tcp --publish 9000:7000/udp
   forj deploy:status
   forj --env production about
@@ -111,7 +112,7 @@ Use forj deploy:render to build a portable directory without Docker.`)
 	cmd.Flag(&c.NoInteraction).Help("Use the saved destination or active Docker context without prompts")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port] (defaults to saved host or active Docker context)")
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
-	cmd.Flag(&c.Ingress).In("loopback", "external", "native").Help("Use loopback ports, an external proxy, or the native Go preview with --domain")
+	cmd.Flag(&c.Ingress).In("loopback", "external", "native", "pooled").Help("Use loopback ports, an external proxy, or a Go preview with --domain (native or pooled HTTP/1.1)")
 	cmd.Flag(&c.Domain).Help("Serve the default HTTP App through shared HTTPS on ports 80 and 443")
 	deploymentPublishFlag(cmd, &c.Publish)
 	cmd.Flag(&c.Provision).Help("Install Docker if needed on an explicitly selected SSH host")

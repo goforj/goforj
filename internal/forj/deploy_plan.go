@@ -210,10 +210,13 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 		switch app.HTTP {
 		case "https":
 			proxy := "GoForj Ingress"
-			if p.Ingress == "native" {
-				proxy = "native GoForj Ingress (preview)"
+			if goIngress(p.Ingress) {
+				proxy = p.Ingress + " GoForj Ingress (preview)"
 			}
 			fmt.Fprintf(&b, "  HTTPS      https://%s via %s on ports 80 and 443\n", p.Domain, proxy)
+			if p.Ingress == "pooled" {
+				fmt.Fprintln(&b, "  HTTP/1.1   GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS only")
+			}
 		case "external":
 			fmt.Fprintf(&b, "  HTTP       Internal port %s for an external proxy\n", app.InternalPort)
 		case "loopback":
