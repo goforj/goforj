@@ -83,10 +83,11 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		return nil
 	}
 	run := func(args ...string) (string, error) { return proxyDocker(ctx, dockerArgs, args...) }
-	containers, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", `{{.Names}} {{.Label "dev.goforj.proxy"}}`)
+	containers, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", `{{if eq .State "running"}}running {{end}}{{.Names}} {{.Label "dev.goforj.proxy"}}`)
 	if err != nil {
 		return err
 	}
+	containers, running := strings.CutPrefix(containers, "running ")
 	container, err := selectProxy(containers)
 	if err != nil {
 		return err
@@ -126,8 +127,10 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		if _, err := run(append(args, image)...); err != nil {
 			return err
 		}
-	} else if _, err := run("start", container); err != nil {
-		return err
+	} else if !running {
+		if _, err := run("start", container); err != nil {
+			return err
+		}
 	}
 	s.legacyProxy = container == legacyProxyContainer
 	if !s.legacyProxy {
@@ -145,24 +148,23 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		return err
 	}
 	network := s.Name + "-ingress"
-	owner, err := run("network", "inspect", "-f", `{{index .Labels "dev.goforj.proxy"}}`, network)
+	// Inspect this Project's endpoints instead of listing every network on the shared proxy.
+	info, err := run("network", "inspect", "-f", `{{range .Containers}}{{.Name}} {{end}}|{{index .Labels "dev.goforj.proxy"}}`, network)
 	if err != nil {
 		if _, err := run("network", "create", "--label", proxyOwner+"="+s.Name, network); err != nil {
 			return err
 		}
-	} else if owner != s.Name {
-		return fmt.Errorf("network %s belongs to another deployment", network)
-	}
-	attached, err := run("inspect", "-f", `{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}`, container)
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(strings.Fields(attached), network) {
-		if _, err := run("network", "connect", network, container); err != nil {
-			return err
+	} else {
+		members, owner, _ := strings.Cut(info, "|")
+		if owner != s.Name {
+			return fmt.Errorf("network %s belongs to another deployment", network)
+		}
+		if slices.Contains(strings.Fields(members), container) {
+			return nil
 		}
 	}
-	return nil
+	_, err = run("network", "connect", network, container)
+	return err
 }
 
 // selectProxy preserves existing Caddy hosts and refuses to take over unowned containers.

@@ -265,8 +265,12 @@ func TestDeploymentProxyPreflight(t *testing.T) {
 	const script = `#!/bin/sh
 echo "$1 $2" >> calls
 case "$1 $2" in
-"ps -a") echo "forj-ingress nginx-v1" ;;
-"start forj-ingress") ;;
+"ps -a")
+ case "$MODE" in
+ stopped|start-error) echo "forj-ingress nginx-v1" ;;
+ *) echo "running forj-ingress nginx-v1" ;;
+ esac ;;
+"start forj-ingress") test "$MODE" != start-error ;;
 "exec forj-ingress")
  case "$4" in
  health) exit 0 ;;
@@ -275,19 +279,27 @@ case "$1 $2" in
  esac ;;
 "network inspect")
  case "$MODE" in
- new) exit 1 ;;
- foreign) echo other ;;
- *) echo shop-production ;;
+ new|create-error) exit 1 ;;
+ foreign) echo 'forj-ingress |other' ;;
+ malformed) echo 'shop-production' ;;
+ connected|stopped) echo 'shop-production-app-1 forj-ingress |shop-production' ;;
+ *) echo 'forj-ingress-other |shop-production' ;;
  esac ;;
-"network create"|"network connect") ;;
-"inspect -f") if [ "$MODE" = connected ];then echo shop-production-ingress;fi ;;
+"network create") test "$MODE" != create-error ;;
+"network connect") test "$MODE" != connect-error ;;
 *) exit 4 ;;
 esac`
 	for _, tc := range []struct{ mode, want, network string }{
 		{"conflict", "already routed", ""},
 		{"foreign", "another deployment", "network inspect"},
-		{"new", "", "network inspect\nnetwork create\ninspect -f\nnetwork connect"},
-		{"connected", "", "network inspect\ninspect -f"},
+		{"malformed", "another deployment", "network inspect"},
+		{"new", "", "network inspect\nnetwork create\nnetwork connect"},
+		{"disconnected", "", "network inspect\nnetwork connect"},
+		{"connected", "", "network inspect"},
+		{"stopped", "", "network inspect"},
+		{"start-error", "proxy start", ""},
+		{"create-error", "proxy network", "network inspect\nnetwork create"},
+		{"connect-error", "proxy network", "network inspect\nnetwork connect"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			dir := t.TempDir()
@@ -304,7 +316,13 @@ esac`
 				t.Fatalf("expected %q: %v", tc.want, err)
 			}
 			calls, err := os.ReadFile("calls")
-			want := "ps -a\nstart forj-ingress\nexec forj-ingress\nexec forj-ingress\n" + tc.network
+			want := "ps -a\n"
+			if tc.mode == "stopped" || tc.mode == "start-error" {
+				want += "start forj-ingress\n"
+			}
+			if tc.mode != "start-error" {
+				want += "exec forj-ingress\nexec forj-ingress\n" + tc.network
+			}
 			if err != nil || strings.TrimSpace(string(calls)) != strings.TrimSpace(want) {
 				t.Fatalf("calls %s: %v", calls, err)
 			}
@@ -323,13 +341,12 @@ case "$1 $2" in
  "image inspect") [ "$IMAGE" != missing ] || exit 1; echo "$IMAGE sha256:abc";;
  "run -d") echo "$*" > run;;
  "start forj-ingress"|"exec forj-ingress") ;;
- "network inspect") echo shop-production;;
- "inspect -f") echo shop-production-ingress;;
+ "network inspect") echo 'forj-ingress |shop-production';;
  *) exit 3;;
 esac`
 	for _, tc := range []struct{ existing, image, want string }{
 		{"", "go-v1", ""}, {"", "missing", "load the native"}, {"", "other", "requires a GoForj"},
-		{"forj-ingress nginx-v1", "go-v1", "cannot replace"}, {"forj-ingress go-v1", "go-v1", ""},
+		{"forj-ingress nginx-v1", "go-v1", "cannot replace"}, {"forj-ingress go-v1", "go-v1", ""}, {"running forj-ingress go-v1", "go-v1", ""},
 	} {
 		t.Run(tc.existing+tc.image, func(t *testing.T) {
 			dir := t.TempDir()

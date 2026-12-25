@@ -110,9 +110,16 @@ forj deploy:status --json >"$work/serving.json"
 grep -Fq '"ingress":"managed"' "$work/serving.json"
 grep -Fq '"certificate":{' "$work/serving.json"
 
-# A bundle rendered for a different proxy must not detach the live App from ingress.
 first=$(service_id)
 test -n "$first"
+docker network disconnect "$project-ingress" "$edge"
+docker stop -t 35 "$edge" >/dev/null
+forj deploy --revision "$revision" --json >"$work/reconnected.json"
+test "$(service_id)" = "$first"
+test "$(read_app)" = 'Hello, World!'
+echo "Verified that a repeat deploy restarted ingress and reconnected the Project network."
+
+# A bundle rendered for a different proxy must not detach the live App from ingress.
 forj deploy:render --ingress external
 cp "$bundle/compose.yaml" "$work/portable.yaml"
 if forj --env production deploy >"$work/unsafe.out" 2>"$work/unsafe.err"; then
