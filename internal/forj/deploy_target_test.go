@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/compose"
 )
 
 // TestDeploymentListenerTarget requires a successful deployment and verifies live identity on every check.
@@ -76,12 +78,18 @@ func TestVerifyDeploymentTarget(t *testing.T) {
 	}
 	check := func(want string) {
 		t.Helper()
-		err := VerifyDeploymentTarget(t.Context(), "shop", "deploy@host")
+		_, err := VerifyDeploymentTarget(t.Context(), compose.Binding{Project: "shop", Host: "deploy@host"}, "ps")
 		if (want != "") != (err != nil) || err != nil && !strings.Contains(err.Error(), want) {
 			t.Fatalf("expected %q, got %v", want, err)
 		}
 	}
 	check("")
+	for _, operation := range []string{"up", "deploy"} {
+		managed := compose.Binding{Project: "shop", Domain: "shop.example.com"}
+		if _, err := VerifyDeploymentTarget(t.Context(), managed, operation); err == nil || !strings.Contains(err.Error(), "no matching release") {
+			t.Fatalf("missing managed history for %s: %v", operation, err)
+		}
+	}
 	for data, want := range map[string]string{
 		"{": "read " + releaseHistoryPath,
 		`{"Active":{"Project":"elsewhere","Daemon":"prod"}}`: "no matching release",
@@ -99,6 +107,13 @@ func TestVerifyDeploymentTarget(t *testing.T) {
 	}
 	t.Setenv("DAEMON", "prod")
 	check("")
+	managed := compose.Binding{Project: "shop", Host: "deploy@host", Domain: "shop.example.com"}
+	if _, err := VerifyDeploymentTarget(t.Context(), managed, "up"); err == nil || !strings.Contains(err.Error(), "does not match the managed route") {
+		t.Fatalf("unrelated release accepted for managed up: %v", err)
+	}
+	if _, err := VerifyDeploymentTarget(t.Context(), managed, "logs"); err != nil {
+		t.Fatalf("logs should still be available: %v", err)
+	}
 	t.Setenv("DAEMON", "staging")
 	check("Check the SSH destination deploy@host")
 }

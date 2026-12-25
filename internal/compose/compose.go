@@ -39,14 +39,19 @@ func FileEnvironment(path string, remote bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	return ManifestEnvironment(manifest, remote), nil
+}
+
+// ManifestEnvironment applies identical database precedence to a file and a saved release on stdin.
+func ManifestEnvironment(manifest []byte, remote bool) []string {
 	env := Environment(remote)
 	if !bytes.HasPrefix(manifest, []byte(GeneratedHeader)) || !bytes.Contains(manifest, []byte(":?missing ")) {
-		return env, nil
+		return env
 	}
 	return slices.DeleteFunc(env, func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
 		return bytes.Contains(manifest, []byte(FileValue(key)))
-	}), nil
+	})
 }
 
 // Docker isolates every deployment subprocess from development Compose settings.

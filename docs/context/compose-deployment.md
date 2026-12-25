@@ -190,6 +190,8 @@ docker compose up -d --build --wait
 
 For a separate host, transfer the entire directory privately, including `.env` and the image directories. Keep secrets out of version control. The offline `deploy:render` command cannot check the host's volumes. Restore the original `deploy/production/.env` before rendering an existing stack from a fresh checkout.
 
+If this checkout also manages HTTPS, the portable bundle leaves out the original host's ingress network. After a render, `forj --env production up` can restart the saved release with its network intact. The production `.env` and Compose override must still match. GoForj leaves the portable file untouched. Use `forj deploy` from the Project root to publish changes. When the two definitions differ, `forj --env production deploy` stops before rebuilding.
+
 The generator preserves `.env` and reads `compose.override.yaml` on each render. Put custom ports, proxy configuration and other service overrides there. The generated stack uses named volumes for data and runs migrations before starting each database-backed App. It supports SQLite and Compose-managed PostgreSQL and MariaDB.
 
 ## Connect to an existing database

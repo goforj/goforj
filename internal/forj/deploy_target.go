@@ -115,21 +115,27 @@ func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string)
 	return nil
 }
 
-// VerifyDeploymentTarget protects commands issued through a generated source binding.
-// A standalone bundle or a hand-written binding carries no checkout-local release history.
-func VerifyDeploymentTarget(ctx context.Context, project, host string) error {
+// VerifyDeploymentTarget checks the saved daemon and returns a Compose definition only
+// when using the portable file for up would disconnect the managed HTTPS route.
+func VerifyDeploymentTarget(ctx context.Context, binding compose.Binding, operation string) (string, error) {
 	history, err := readDeploymentHistory()
 	if err != nil {
-		return err
+		return "", err
 	}
-	if history.Active.Project == "" && history.Active.Daemon == "" {
-		return nil
+	managedStart := binding.Domain != "" && (operation == "up" || operation == "deploy")
+	if !managedStart && history.Active.Project == "" && history.Active.Daemon == "" {
+		return "", nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	target := deploymentTarget{Project: project, Host: host}
-	_, err = target.verifiedDocker(ctx, history.Active)
-	return err
+	target := deploymentTarget{Project: binding.Project, Host: binding.Host}
+	if _, err := target.verifiedDocker(ctx, history.Active); err != nil {
+		return "", err
+	}
+	if !managedStart {
+		return "", nil
+	}
+	return history.Active.routedManifest(binding.Domain, operation)
 }
 
 // checkDaemon prevents context or SSH alias changes from redirecting a saved deployment.

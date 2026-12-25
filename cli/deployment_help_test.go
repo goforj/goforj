@@ -112,6 +112,48 @@ func TestDeploymentDatabaseEnvironment(t *testing.T) {
 	check(true, "up")
 }
 
+// TestDeploymentSavedStart keeps relative paths, overrides and production database values on a managed restart.
+func TestDeploymentSavedStart(t *testing.T) {
+	t.Setenv("ADMIN_DB_HOST", "development")
+	t.Setenv("PRIVATE_NETWORK", "retain")
+	binding, err := compose.ParseBinding([]byte(deploymentFixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding.Domain = "shop.example.com"
+	binding.EnvFile = "deploy/production/.env"
+	binding.Files = []string{"deploy/production/compose.yaml", "deploy/production/compose.override.yaml"}
+	binding.Migrations = []string{"migrate_admin"}
+	const prefix = "forj --env production"
+	manifest := compose.GeneratedHeader + "DB_HOST: " + compose.FileValue("ADMIN_DB_HOST")
+	d := composeDeployment{Binding: binding, generated: true, savedManifest: manifest}
+	cmd, err := d.command([]string{"up", "--wait-timeout", "30"}, prefix)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"compose", "--project-name", binding.Project, "--env-file", binding.EnvFile, "--project-directory", filepath.Dir(binding.Files[0]),
+		"--file", "-", "--file", binding.Files[1], "up", "--detach", "--wait", "--wait-timeout", "30"}
+	if !slices.Equal(cmd.Args[1:], want) || cmd.Stdin == nil {
+		t.Fatalf("unexpected start command: %v", cmd.Args)
+	}
+	data, err := io.ReadAll(cmd.Stdin)
+	if err != nil || string(data) != manifest || slices.Contains(cmd.Env, "ADMIN_DB_HOST=development") || !slices.Contains(cmd.Env, "PRIVATE_NETWORK=retain") {
+		t.Fatalf("saved Compose inputs changed: %v", err)
+	}
+	if _, err := d.command([]string{"up", "--unsupported"}, prefix); err == nil {
+		t.Fatal("accepted unsupported options for a saved deployment")
+	}
+	for _, operation := range []string{"", "up", "deploy", "ps"} {
+		var out strings.Builder
+		if err := d.help(&out, prefix, operation); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "uses the saved release") != (operation != "ps") {
+			t.Fatal(out.String())
+		}
+	}
+}
+
 // TestDeploymentContextChecks verifies that switching daemons cannot redirect App or Compose commands.
 func TestDeploymentContextChecks(t *testing.T) {
 	if runtime.GOOS == "windows" {

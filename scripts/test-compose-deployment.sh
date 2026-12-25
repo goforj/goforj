@@ -102,10 +102,33 @@ url=https://shop.lab.test/api/v1/hello
 read_app() {
   docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$url"
 }
+service_id() {
+  docker ps -q --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.oneoff=False' --filter health=healthy
+}
 test "$(read_app)" = 'Hello, World!'
 forj deploy:status --json >"$work/serving.json"
 grep -Fq '"ingress":"managed"' "$work/serving.json"
 grep -Fq '"certificate":{' "$work/serving.json"
+
+# A bundle rendered for a different proxy must not detach the live App from ingress.
+first=$(service_id)
+test -n "$first"
+forj deploy:render --ingress external
+cp "$bundle/compose.yaml" "$work/portable.yaml"
+if forj --env production deploy >"$work/unsafe.out" 2>"$work/unsafe.err"; then
+  echo "Expected a managed update to require forj deploy from source" >&2
+  exit 1
+fi
+grep -F 'Run forj deploy from the Project root' "$work/unsafe.err"
+forj --env production up
+test "$(service_id)" = "$first"
+test "$(read_app)" = 'Hello, World!'
+forj --env production down
+forj --env production up
+test "$(read_app)" = 'Hello, World!'
+cmp "$bundle/compose.yaml" "$work/portable.yaml"
+echo "Verified HTTPS after rendering a portable bundle and recreating the deployed stack."
+
 docker exec "$issuer" sh -ec '
   while [ ! -f /tmp/stop ]; do
     body=$(curl --max-time 5 -fsS --cacert "$1" "$2")
@@ -135,9 +158,6 @@ sed 's/Hello, World!/Second release/' "$controller" >"$work/update"
 mv "$work/update" "$controller"
 verify_handoff deploy --json
 test "$(read_app)" = 'Second release'
-service_id() {
-  docker ps -q --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.oneoff=False' --filter health=healthy
-}
 serving=$(service_id)
 test -n "$serving"
 cp "$bundle/compose.yaml" "$work/serving.yaml"

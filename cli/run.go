@@ -49,7 +49,9 @@ func Run() {
 		if deployment == nil {
 			return
 		}
-		deployment.Stdin = os.Stdin
+		if deployment.Stdin == nil {
+			deployment.Stdin = os.Stdin
+		}
 		deployment.Stdout = os.Stdout
 		if err := deployment.Run(); err != nil {
 			exitDelegatedCommand(err)

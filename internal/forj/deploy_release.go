@@ -143,6 +143,35 @@ func runDeployment(ctx context.Context, host, action string, verbose bool) error
 	return activateDeployment(cmd, verbose)
 }
 
+// routedManifest keeps an offline render for another machine from replacing a managed stack.
+// The controller can reuse a recorded release without rewriting the portable files on disk.
+func (r deploymentRelease) routedManifest(domain, operation string) (string, error) {
+	if domain != r.Domain || !strings.HasPrefix(r.Manifest, deploymentHeader) {
+		return "", errors.New("the saved release does not match the managed route. Run forj deploy from the Project root")
+	}
+	current, err := os.ReadFile(filepath.Join(deploymentDir, "compose.yaml"))
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	if string(current) == r.Manifest {
+		return "", nil
+	}
+	if operation == "deploy" {
+		return "", errors.New("the portable bundle differs from the managed HTTPS release. Run forj deploy from the Project root to update it")
+	}
+	inputs, err := releaseInputs()
+	if err != nil {
+		return "", fmt.Errorf("check %s/.env and compose.override.yaml before starting the saved release: %w", deploymentDir, err)
+	}
+	if inputs != r.Inputs {
+		return "", errors.New("the Compose file and production settings have changed. Review deploy/production and run forj deploy from the Project root")
+	}
+	if err := r.checkBuildFiles(); err != nil {
+		return "", err
+	}
+	return r.Manifest, nil
+}
+
 // writeDescriptors restores only generated files, leaving operator credentials and overrides alone.
 func (r deploymentRelease) writeDescriptors() error {
 	for name, body := range map[string]string{"compose.yaml": r.Manifest, "forj.deploy.yml": r.Binding} {

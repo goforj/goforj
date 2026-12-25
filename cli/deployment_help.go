@@ -73,8 +73,13 @@ func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 		}
 		fmt.Fprintf(&b, "\nFollow logs with %s logs -f\n", prefix)
 	}
-	if len(d.Migrations) > 0 && (operation == "" || operation == "deploy" || operation == "up") {
-		fmt.Fprintf(&b, "Use %s deploy to run migrations before replacing Apps.\n", prefix)
+	if operation == "" || operation == "deploy" || operation == "up" {
+		if d.generated && d.Domain != "" {
+			fmt.Fprintln(&b, "Use forj deploy from the Project root to update managed HTTPS.")
+			fmt.Fprintf(&b, "After a portable render, %s up uses the saved release if production settings still match.\n", prefix)
+		} else if len(d.Migrations) > 0 {
+			fmt.Fprintf(&b, "Use %s deploy to run migrations before replacing Apps.\n", prefix)
+		}
 	}
 	_, err := io.WriteString(out, b.String())
 	return err
