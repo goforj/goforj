@@ -46,7 +46,8 @@ func TestDeploymentBundle(t *testing.T) {
 	cfg := &project.Config{Render: project.RenderConfig{Components: project.Components{WebAPI: true, DatabaseSQLite: true}}, Apps: map[string]project.AppConfig{"worker": {Components: project.Components{Jobs: true}}}}
 	apps := projectDescribeApps(cfg, []project.App{project.DefaultApp(), project.AppForName("worker")})
 	for _, app := range apps {
-		stack.addApp(app, projectDescribeAppComponents(cfg, app.Name), "./build", "arm64")
+		stack.addApp(app, projectDescribeAppComponents(cfg, app.Name))
+		stack.setImage(app.Name, "./build", "arm64")
 	}
 	if strings.Join(stack.Roles["worker"].Roles, ",") != "worker" || strings.Join(stack.Roles["app"].Roles, ",") != "http" {
 		t.Fatal("unexpected deployment roles")
@@ -105,7 +106,8 @@ func TestDeploymentDatabase(t *testing.T) {
 			dir := t.TempDir()
 			stack := newDeploymentStack("test-production")
 			c := project.Components{WebAPI: true, DatabasePostgres: driver == "postgres", DatabaseMySQL: driver == "mysql"}
-			stack.addApp(ProjectDescribeApp{Name: "app"}, c, "./image", "amd64")
+			stack.addApp(ProjectDescribeApp{Name: "app"}, c)
+			stack.setImage("app", "./image", "amd64")
 			port := 5432
 			if driver == "mysql" {
 				port = 3306
@@ -153,7 +155,7 @@ func TestDeploymentDockerUnavailable(t *testing.T) {
 	t.Chdir(t.TempDir())
 	bin := t.TempDir()
 	t.Setenv("PATH", bin)
-	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+	if err := os.WriteFile(".goforj.yml", []byte("project_name: Shop\nrender:\n  components: [cli, web_api]\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cmd := DeployCmd{Host: "user@host"}
@@ -163,7 +165,7 @@ func TestDeploymentDockerUnavailable(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		return
 	}
-	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n[ \"$*\" = \"compose version --short\" ] && exit 0\nexit 1\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct{ host, hint string }{
@@ -233,7 +235,8 @@ func TestDeploymentExternalDatabase(t *testing.T) {
 				t.Fatal(err)
 			}
 			stack := newDeploymentStack("fixture")
-			stack.addApp(ProjectDescribeApp{Name: name}, c, "./app", "amd64")
+			stack.addApp(ProjectDescribeApp{Name: name}, c)
+			stack.setImage(name, "./app", "amd64")
 			err := stack.database(name, c, []ProjectDescribeServiceRequirement{req})
 			return stack, err
 		}

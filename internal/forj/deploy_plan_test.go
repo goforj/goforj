@@ -1,0 +1,147 @@
+package forj
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"goforj.dev/internal/commandtest"
+)
+
+// writePreviewFixture gives offline tests a checkout without any host tools, generated state or secrets.
+func writePreviewFixture(t *testing.T, components string) {
+	t.Helper()
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	config := "project_name: 24 Hours\nmodule_name: example.com/shop\nrender:\n  components: [" + components + "]\napps:\n  invoices:\n    components: [cli, jobs, scheduler]\n"
+	if err := os.WriteFile(".goforj.yml", []byte(config), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// deploymentPreviewOutput exercises both the command-line flags and the machine-readable stdout contract.
+func deploymentPreviewOutput(t *testing.T, args ...string) string {
+	t.Helper()
+	root := RootCmd{}
+	if _, err := commandtest.Parse(t.Context(), append([]string{"deploy", "--dry-run"}, args...), root.CommandList()...); err != nil {
+		t.Fatal(err)
+	}
+	return captureStdout(t, func() {
+		if err := root.DeployCmd.Run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+// TestDeploymentPreview guards the no-contact promise even with explicit installation permission.
+func TestDeploymentPreview(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api, database_sqlite")
+	flags := []string{"--domain", "Shop.EXAMPLE.com.", "--host", "ops@host:2222", "--provision", "--grant-docker-access"}
+	human := deploymentPreviewOutput(t, flags...)
+	for _, hint := range []string{"app-24-hours-production", "https://shop.example.com", "ports 80 and 443", "app (http)", "invoices (worker, scheduler)", "migrate_app", "Automatic rollback is disabled", "forj host:provision ops@host:2222 --dry-run", "root-equivalent", "Offline preview"} {
+		if !strings.Contains(human, hint) {
+			t.Errorf("missing %q in %s", hint, human)
+		}
+	}
+	raw := deploymentPreviewOutput(t, append(flags, "--json")...)
+	var report deploymentPreview
+	if err := json.Unmarshal([]byte(raw), &report); err != nil {
+		t.Fatalf("invalid JSON %s: %v", raw, err)
+	}
+	app := report.Apps["app"]
+	if !report.DryRun || report.SchemaVersion != 1 || !report.Provision || !report.GrantDockerAccess ||
+		report.Environment != "production" || report.Host != "ops@host:2222" || report.Domain != "shop.example.com" ||
+		report.Override || len(report.Apps) != 2 || app.HTTP != "https" || app.Database != "sqlite" || app.DatabaseOwner != "volume" ||
+		app.InternalPort != "3000" || report.Apps["invoices"].HTTP != "" || strings.Join(report.Migrations, ",") != "migrate_app" {
+		t.Fatal(raw)
+	}
+	files, err := os.ReadDir(".")
+	if err != nil || len(files) != 1 || files[0].Name() != ".goforj.yml" {
+		t.Fatalf("preview wrote files: %v %v", files, err)
+	}
+}
+
+// TestDeploymentPreviewInputs prevents previews from exposing operator credentials or guessing public endpoints.
+func TestDeploymentPreviewInputs(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api, database_postgres, docker")
+	if output := deploymentPreviewOutput(t); !strings.Contains(output, "Private port") || !strings.Contains(output, "postgres (compose)") || !strings.Contains(output, "active Docker context") {
+		t.Fatal(output)
+	}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	saved := newDeploymentStack("app-24-hours-production")
+	saved.Ingress = "external"
+	if err := saved.bindSource("saved@host"); err != nil {
+		t.Fatal(err)
+	}
+	for name, value := range map[string]string{
+		".env":                  "DB_HOST=db.private\nDB_PORT=5432\nDB_DATABASE=private\nDB_USERNAME=secret-test-owner\nDB_PASSWORD=synthetic-secret\n",
+		"compose.override.yaml": "services: {app: {environment: {ACCESS_TOKEN: private-example}}}\n",
+	} {
+		if err := os.WriteFile(filepath.Join(deploymentDir, name), []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	human, machine := deploymentPreviewOutput(t), deploymentPreviewOutput(t, "--json")
+	for _, secret := range []string{"private", "synthetic-secret", "secret-test-owner", "DB_PASSWORD", "ACCESS_TOKEN"} {
+		if strings.Contains(human+machine, secret) {
+			t.Errorf("preview disclosed %q", secret)
+		}
+	}
+	for _, hint := range []string{"saved@host", "Internal port 3000", "postgres (external)", "compose.override.yaml"} {
+		if !strings.Contains(human, hint) {
+			t.Errorf("missing %q in %s", hint, human)
+		}
+	}
+	if !strings.Contains(machine, `"compose_override":true`) || !strings.Contains(machine, `"database_owner":"external"`) {
+		t.Fatal(machine)
+	}
+}
+
+// TestDeploymentPreflight ensures invalid local inputs fail before a host can be provisioned.
+func TestDeploymentPreflight(t *testing.T) {
+	for _, tc := range []struct{ components, file, domain, want string }{
+		{"cli", "", "", "no HTTP, worker or scheduler"},
+		{"cli, jobs", "", "shop.example.com", "requires a default HTTP App"},
+		{"cli, web_api", "compose.yaml", "", "refusing to replace"},
+		{"cli, web_api", "compose.override.yaml", "", "expected a file"},
+		{"cli, web_api, database_postgres", ".env", "", "DB_PORT"},
+	} {
+		t.Run(tc.components+tc.file, func(t *testing.T) {
+			writePreviewFixture(t, tc.components)
+			if tc.file != "" {
+				if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(deploymentDir, tc.file)
+				if tc.file == "compose.override.yaml" {
+					if err := os.Mkdir(path, 0700); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := os.WriteFile(path, []byte("DB_HOST=db.private\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, dry := range []bool{true, false} {
+				c := DeployCmd{DryRun: dry, Host: "ops@host", Provision: true, Domain: tc.domain}
+				if err := c.Run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("dry=%v expected %q, got %v", dry, tc.want, err)
+				}
+			}
+		})
+	}
+}
+
+// TestDeploymentRequiresProject provides the same recovery step with and without a deployment lock.
+func TestDeploymentRequiresProject(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, dry := range []bool{true, false} {
+		c := DeployCmd{DryRun: dry}
+		if err := c.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Project root") {
+			t.Fatalf("dry=%v got %v", dry, err)
+		}
+	}
+}

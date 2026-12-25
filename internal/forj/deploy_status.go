@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
 
 	"goforj.dev/command"
+	"goforj.dev/internal/compose"
 	"gopkg.in/yaml.v3"
 )
 
@@ -31,12 +31,15 @@ func (c *DeployStatusCmd) Define(cmd *command.Command) {
 }
 
 type deploymentStatus struct {
+	rollback      string
+	noHTTP        bool
 	SchemaVersion int                    `json:"schema_version"`
 	Project       string                 `json:"project"`
 	Host          string                 `json:"host"`
 	Domain        string                 `json:"domain,omitempty"`
 	Ingress       string                 `json:"ingress"`
 	Upstream      string                 `json:"upstream,omitempty"`
+	Tunnel        string                 `json:"tunnel,omitempty"`
 	Certificate   *deploymentCertificate `json:"certificate,omitempty"`
 	Services      []serviceStatus        `json:"services"`
 	Current       releaseStatus          `json:"current"`
@@ -49,12 +52,14 @@ type deploymentCertificate struct {
 }
 
 type serviceStatus struct {
-	ID      string `json:"id,omitempty"`
-	Service string `json:"service"`
-	State   string `json:"state"`
-	Status  string `json:"status,omitempty"`
-	Health  string `json:"health,omitempty"`
-	Ports   string `json:"ports,omitempty"`
+	ID            string   `json:"id,omitempty"`
+	Service       string   `json:"service"`
+	State         string   `json:"state"`
+	Status        string   `json:"status,omitempty"`
+	Health        string   `json:"health,omitempty"`
+	Ports         string   `json:"ports,omitempty"`
+	InternalPort  string   `json:"internal_port,omitempty"`
+	HTTPAddresses []string `json:"http_addresses,omitempty"`
 }
 
 type releaseStatus struct {
@@ -114,30 +119,29 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 		if upstream, err := stack.activeUpstream(ctx, args); err == nil && upstream != "" {
 			status.Ingress = "managed"
 			status.Upstream = upstream
-			raw, err := run("exec", proxyContainer, "ingress", "status", "--domain", target.Domain)
-			if err == nil {
-				var cert deploymentCertificate
-				if err := json.Unmarshal([]byte(raw), &cert); err != nil {
-					return fmt.Errorf("read ingress certificate: %w", err)
-				}
-				status.Certificate = &cert
+			status.Certificate, err = stack.certificate(ctx, args)
+			if err != nil {
+				return err
 			}
 		} else if hasLegacyProxy(ctx, args) {
 			status.Ingress = "legacy Caddy"
 		}
 	}
+	status.resolveAccess(target.Host, h.Active)
 	if c.JSON {
 		return json.NewEncoder(os.Stdout).Encode(status)
 	}
+	if status.Previous != nil {
+		status.rollback = status.rollbackHint(h, target)
+	}
 	status.print(os.Stdout)
-	status.printAccess(os.Stdout, target.Host, h.Active)
 	if c.Logs {
 		for _, svc := range status.Services {
 			if svc.ID == "" {
 				continue
 			}
 			fmt.Printf("\n%s logs · %s\n", svc.Service, svc.ID)
-			cmd := exec.CommandContext(ctx, "docker", append(args, "logs", "--tail", "20", svc.ID)...)
+			cmd := compose.Docker(ctx, args, "logs", "--tail", "20", svc.ID)
 			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 			if err := cmd.Run(); err != nil {
 				return fmt.Errorf("logs for %s: %w", svc.Service, err)
@@ -145,6 +149,39 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// certificate reports the certificate served by ingress itself, independently of public DNS.
+func (s deploymentStack) certificate(ctx context.Context, args []string) (*deploymentCertificate, error) {
+	raw, err := proxyDocker(ctx, args, "exec", proxyContainer, "ingress", "status", "--domain", s.Domain)
+	if err != nil {
+		// A newly registered route may still be waiting for a certificate.
+		return nil, nil
+	}
+	var cert deploymentCertificate
+	if err := json.Unmarshal([]byte(raw), &cert); err != nil {
+		return nil, fmt.Errorf("read ingress certificate: %w", err)
+	}
+	if cert.Expires.IsZero() {
+		return nil, errors.New("read ingress certificate: missing expiry")
+	}
+	return &cert, nil
+}
+
+// waitCertificate allows brief issuance delays without making DNS a prerequisite for a healthy deployment.
+func (s deploymentStack) waitCertificate(ctx context.Context, args []string) *deploymentCertificate {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	for delay := 500 * time.Millisecond; ; delay *= 2 {
+		if cert, err := s.certificate(ctx, args); cert != nil || err != nil {
+			return cert
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(delay):
+		}
+	}
 }
 
 // deploymentServices reports missing Apps after compose down and excludes transient run containers.
@@ -180,6 +217,17 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 	return services, nil
 }
 
+// rollbackHint avoids suggesting a rollback while HTTPS still points at a temporary container.
+func (s deploymentStatus) rollbackHint(h deploymentHistory, target deploymentTarget) string {
+	if err := h.checkRollback(target); err != nil {
+		return strings.TrimPrefix(err.Error(), "automatic rollback is ")
+	}
+	if s.Domain != "" && s.Ingress != "legacy Caddy" && !strings.HasPrefix(s.Upstream, s.Project+"-web:") {
+		return "run forj deploy to reconcile the HTTPS route first"
+	}
+	return "forj deploy:rollback"
+}
+
 // print distinguishes observed container state from checkout-local release records.
 func (s deploymentStatus) print(out io.Writer) {
 	fmt.Fprintf(out, "%s · production · %s\n", s.Project, s.Host)
@@ -190,38 +238,43 @@ func (s deploymentStatus) print(out io.Writer) {
 		}
 		fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("  %-18s %s  %s", svc.Service, state, svc.Ports), " "))
 	}
-	if s.Domain == "" {
-		fmt.Fprintln(out, "Ingress", s.Ingress)
-	} else {
+	if s.Domain != "" {
 		fmt.Fprintf(out, "HTTPS    https://%s  %s  %s\n", s.Domain, s.Ingress, s.Upstream)
 		if s.Certificate != nil {
 			fmt.Fprintf(out, "TLS      %s · expires %s\n", s.Certificate.Issuer, s.Certificate.Expires.UTC().Format(time.RFC3339))
 		} else {
 			fmt.Fprintln(out, "TLS      certificate unavailable")
 		}
+	} else if !s.noHTTP {
+		fmt.Fprintln(out, "Ingress ", s.Ingress)
 	}
+	s.printAccess(out)
 	fmt.Fprintln(out, "Release history in this checkout")
 	for i, r := range []*releaseStatus{&s.Current, s.Previous} {
 		if r != nil {
 			fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("  %-9s %s  %s  %s", []string{"Current", "Previous"}[i], r.ID, r.DeployedAt, r.Revision), " "))
 		}
 	}
+	if s.rollback != "" {
+		fmt.Fprintln(out, "Rollback", s.rollback)
+	}
 	fmt.Fprintln(out, "Logs     forj deploy:status --logs")
 }
 
-// printAccess pairs live loopback mappings with the last release's HTTP ports.
+// resolveAccess pairs live loopback mappings with the last release's HTTP ports for text and JSON.
 // Missing or older manifests still allow service inspection without guessing a URL.
-func (s deploymentStatus) printAccess(out io.Writer, host string, release deploymentRelease) {
-	var manifest struct {
-		Services map[string]struct {
-			Environment map[string]string
-		}
-	}
-	if s.Ingress == "external" || yaml.Unmarshal([]byte(release.Manifest), &manifest) != nil {
+func (s *deploymentStatus) resolveAccess(host string, release deploymentRelease) {
+	var manifest releaseManifest
+	if yaml.Unmarshal([]byte(release.Manifest), &manifest) != nil {
 		return
 	}
+	s.noHTTP = len(release.Apps) > 0 && !slices.ContainsFunc(release.Apps, func(app string) bool {
+		service, exists := manifest.Services[app]
+		return !exists || service.Environment["API_HTTP_PORT"] != ""
+	})
 	var forwards []string
-	for _, svc := range s.Services {
+	for i := range s.Services {
+		svc := &s.Services[i]
 		if svc.State != "running" || !slices.Contains(release.Apps, svc.Service) {
 			continue
 		}
@@ -229,15 +282,32 @@ func (s deploymentStatus) printAccess(out io.Writer, host string, release deploy
 		if port == "" {
 			continue
 		}
+		if s.Ingress == "external" {
+			svc.InternalPort = port
+			continue
+		}
 		for mapping := range strings.SplitSeq(svc.Ports, ",") {
 			endpoint, target, ok := strings.Cut(strings.TrimSpace(mapping), "->")
 			if ok && target == port+"/tcp" && deploymentLoopback(endpoint) {
-				fmt.Fprintf(out, "HTTP     %s · http://%s (Docker host)\n", svc.Service, endpoint)
+				svc.HTTPAddresses = append(svc.HTTPAddresses, endpoint)
 				forwards = append(forwards, endpoint)
 			}
 		}
 	}
-	if tunnel := deploymentTunnel(host, forwards); tunnel != "" {
-		fmt.Fprintln(out, "Tunnel  ", tunnel)
+	s.Tunnel = deploymentTunnel(host, forwards)
+}
+
+// printAccess distinguishes private Docker host URLs from public HTTPS.
+func (s deploymentStatus) printAccess(out io.Writer) {
+	for _, svc := range s.Services {
+		if svc.InternalPort != "" {
+			fmt.Fprintf(out, "HTTP     %s · internal port %s\n", svc.Service, svc.InternalPort)
+		}
+		for _, endpoint := range svc.HTTPAddresses {
+			fmt.Fprintf(out, "HTTP     %s · http://%s (Docker host)\n", svc.Service, endpoint)
+		}
+	}
+	if s.Tunnel != "" {
+		fmt.Fprintln(out, "Tunnel  ", s.Tunnel)
 	}
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os/exec"
 	"strconv"
 
 	"goforj.dev/internal/compose"
@@ -15,9 +14,8 @@ func (s deploymentStack) addresses(ctx context.Context, args []string) (map[stri
 	if len(s.HTTPApps) == 0 || s.Ingress == "external" {
 		return nil, nil
 	}
-	cmd := exec.CommandContext(ctx, "docker", append(args, "compose", "--project-name", s.Name, "ps", "--format", "json")...)
+	cmd := compose.Docker(ctx, args, "compose", "--project-name", s.Name, "ps", "--format", "json")
 	cmd.Dir = deploymentDir
-	cmd.Env = compose.Environment(len(args) > 0)
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, fmt.Errorf("list published ports: %w", err)

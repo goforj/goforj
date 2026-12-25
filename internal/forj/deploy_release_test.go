@@ -2,10 +2,61 @@ package forj
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 )
+
+// TestDeploymentRejectedCandidate preserves the bundle that backs the live route when activation never begins.
+func TestDeploymentRejectedCandidate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("docker", []byte("#!/bin/sh\necho 'route unavailable' >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	stack := handoffStack()
+	active := deploymentRelease{Daemon: "prod", Project: stack.Name, Domain: stack.Domain, Manifest: deploymentHeader + "old compose", Binding: deploymentHeader + "old binding"}
+	next := active
+	next.Manifest, next.Binding = deploymentHeader+"new compose", deploymentHeader+"new binding"
+	for _, compatible := range []bool{true, false} {
+		history := deploymentHistory{Active: active}
+		want := active
+		if !compatible {
+			history.Active.Daemon = "other"
+			want = next
+		}
+		if err := next.writeDescriptors(); err != nil {
+			t.Fatal(err)
+		}
+		err := history.deploy(t.Context(), "", nil, &stack, next, false)
+		if err == nil || !strings.Contains(err.Error(), "route unavailable") {
+			t.Fatalf("did not preserve rejection: %v", err)
+		}
+		for name, body := range map[string]string{"compose.yaml": want.Manifest, "forj.deploy.yml": want.Binding} {
+			if got, err := os.ReadFile(filepath.Join(deploymentDir, name)); err != nil || string(got) != body {
+				t.Fatalf("compatible=%v: %s = %s, %v", compatible, name, got, err)
+			}
+		}
+	}
+	if err := os.Remove(filepath.Join(deploymentDir, "compose.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(deploymentDir, "compose.yaml"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	err := (deploymentHistory{Active: active}).deploy(t.Context(), "", nil, &stack, next, false)
+	if err == nil || !strings.Contains(err.Error(), "route unavailable") || !strings.Contains(err.Error(), "compose.yaml") {
+		t.Fatalf("missing restore failure: %v", err)
+	}
+}
 
 // TestDeploymentHistory preserves an actual rollback target when the same revision is redeployed.
 func TestDeploymentHistory(t *testing.T) {
@@ -83,6 +134,81 @@ func TestDeploymentReleaseInputs(t *testing.T) {
 	}
 	if value, err := releaseInputs(); err != nil || value == first.Inputs {
 		t.Fatalf("missed updated override: %v", err)
+	}
+}
+
+// TestDeploymentRollbackStack recovers routing only from a managed release with an explicit HTTP port.
+func TestDeploymentRollbackStack(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	release := deploymentRelease{Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + `services:
+  app:
+    environment: {API_HTTP_PORT: "8135"}
+  reports: {}`}
+	s := release.rollbackStack()
+	if s == nil || s.Domain != release.Domain || len(s.Services) != 2 || s.Services["app"]["environment"].(map[string]string)["API_HTTP_PORT"] != "8135" || s.canOverlap() {
+		t.Fatalf("rollback must still verify the compiled roles: %+v", s)
+	}
+	for _, edit := range []func(*deploymentRelease){
+		func(r *deploymentRelease) { r.Project = strings.Repeat("x", 128) },
+		func(r *deploymentRelease) { r.Domain = "" },
+		func(r *deploymentRelease) { r.Migrates = true },
+		func(r *deploymentRelease) { r.Manifest = "broken" },
+		func(r *deploymentRelease) { r.Manifest = "services: {}" },
+		func(r *deploymentRelease) { r.Manifest = strings.Replace(r.Manifest, "8135", "0", 1) },
+		func(r *deploymentRelease) { r.Manifest = strings.Replace(r.Manifest, "8135", "65536", 1) },
+	} {
+		changed := release
+		edit(&changed)
+		if changed.rollbackStack() != nil {
+			t.Fatalf("unexpected handoff for %+v", changed)
+		}
+	}
+	if err := os.WriteFile(deploymentDir+"/compose.override.yaml", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if release.rollbackStack() != nil {
+		t.Fatal("custom Compose file allowed duplicate processes")
+	}
+}
+
+// TestDeploymentRollbackInterrupted protects a healthy bundle when ingress becomes unavailable after the role check.
+func TestDeploymentRollbackInterrupted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("ROOT", dir)
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const docker = `#!/bin/sh
+case "$*" in
+"container inspect "*" forj-ingress") echo go-v1;;
+"compose -p shop "*"app about --json")
+ echo '{"app":"app","build":{"components":["lighthouse","http"]}}';;
+"exec forj-ingress ingress list") echo "ingress unavailable" >&2;exit 1;;
+"image rm forj.local/handoff:"*) : >"$ROOT/removed";;
+*) exit 2;;
+esac`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	active := deploymentRelease{Daemon: "docker", Project: "shop", Domain: "shop.test", Binding: deploymentHeader, Manifest: deploymentHeader + "active"}
+	h := deploymentHistory{Active: active, Previous: active}
+	h.Previous.Manifest = deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"
+	if err := h.rollback(t.Context(), "", nil); err == nil || !strings.Contains(err.Error(), "ingress unavailable") {
+		t.Fatalf("rollback: %v", err)
+	}
+	if _, err := os.Stat("removed"); err != nil {
+		t.Fatal("temporary tag was left behind")
+	}
+	if got, err := os.ReadFile(deploymentDir + "/compose.yaml"); err != nil || string(got) != active.Manifest {
+		t.Fatalf("expected active manifest, got %s (%v)", got, err)
 	}
 }
 

@@ -5,6 +5,42 @@ import (
 	"testing"
 )
 
+// TestDocker keeps concurrent port and TLS checks from sharing writable argument storage.
+func TestDocker(t *testing.T) {
+	t.Setenv("COMPOSE_FILE", "development.yml")
+	t.Setenv("DOCKER_CONTEXT", "development")
+	target := []string{"--host", "ssh://ops@prod", "reserved", "reserved"}
+	cmd := Docker(t.Context(), target[:2], "exec", "ingress")
+	if !slices.Equal(cmd.Args, []string{"docker", "--host", "ssh://ops@prod", "exec", "ingress"}) || target[2] != "reserved" {
+		t.Fatalf("unexpected command %v or overwritten target %v", cmd.Args, target)
+	}
+	if slices.Contains(cmd.Env, "DOCKER_CONTEXT=development") || slices.Contains(cmd.Env, "COMPOSE_FILE=development.yml") {
+		t.Fatal("development target leaked into deployment")
+	}
+}
+
+// TestParseBinding requires one well-defined target for both dispatch and source deployment.
+func TestParseBinding(t *testing.T) {
+	const document = `project: shop-production
+host: ops@host
+files: [compose.yaml]
+env_file: .env
+apps:
+  app:
+    service: shop
+    binary: /app
+`
+	b, err := ParseBinding([]byte(GeneratedHeader + document))
+	if err != nil || b.Host != "ops@host" || b.Apps["app"].Service != "shop" || b.EnvFile != ".env" {
+		t.Fatalf("unexpected binding: %+v %v", b, err)
+	}
+	for _, broken := range []string{"", "project: [", document + "hosst: host", document + "---\nhost: another", document + "    bin: /app\n"} {
+		if _, err := ParseBinding([]byte(broken)); err == nil {
+			t.Errorf("accepted malformed binding %q", broken)
+		}
+	}
+}
+
 // TestEnvironment preserves local context selection while keeping explicit SSH targets independent.
 func TestEnvironment(t *testing.T) {
 	t.Setenv("DOCKER_HOST", "local")

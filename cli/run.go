@@ -41,11 +41,14 @@ func Run() {
 	}
 	launcher.Capture()
 	args := os.Args[1:]
-	deployment, err := deploymentCommand(args)
+	deployment, bound, err := deploymentCommand(args, os.Stdout)
 	if err != nil {
 		console.Fatalf("deployment: %v", err)
 	}
-	if deployment != nil {
+	if bound {
+		if deployment == nil {
+			return
+		}
 		deployment.Stdin = os.Stdin
 		deployment.Stdout = os.Stdout
 		if err := deployment.Run(); err != nil {

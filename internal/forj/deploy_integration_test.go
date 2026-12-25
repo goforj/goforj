@@ -4,6 +4,7 @@ package forj
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,11 +21,23 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 		Config: project.Config{
 			ProjectName:  "Portable",
 			GoModuleName: "example.com/portable",
-			Render:       project.RenderConfig{Components: project.Components{CLI: true, WebAPI: true}},
+			Render:       project.RenderConfig{GoForjVersion: "fixture-version", Components: project.Components{CLI: true, WebAPI: true}},
 		},
 	})
 	bin := testkit.EnsureIntegrationForjBinary(t)
 	env := testkit.IntegrationGoProcessEnv(t, nil)
+	preview := exec.CommandContext(t.Context(), bin, "deploy", "--dry-run", "--json", "--host", "ops@preview.invalid", "--provision")
+	preview.Dir, preview.Env = dir, env
+	out, err := preview.CombinedOutput()
+	var report deploymentPreview
+	if err != nil || json.Unmarshal(out, &report) != nil || !report.DryRun || report.Project != "portable-production" || report.Apps["app"].HTTP != "loopback" {
+		t.Fatalf("preview: %v\n%s", err, out)
+	}
+	for _, path := range []string{deploymentDir, deploymentDir + ".yml", "_data/forj/production.lock", releaseHistoryPath} {
+		if _, err := os.Stat(filepath.Join(dir, path)); !os.IsNotExist(err) {
+			t.Fatalf("preview created %s: %v", path, err)
+		}
+	}
 	render := func() []byte {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), bin, "deploy:render", "--arch", "amd64")
@@ -39,13 +52,14 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 		return manifest
 	}
 	first := render()
-	if !bytes.Contains(first, []byte("linux/amd64")) || !bytes.Equal(first, render()) {
+	if !bytes.Contains(first, []byte("name: "+report.Project)) || !bytes.Contains(first, []byte("linux/amd64")) || !bytes.Equal(first, render()) {
 		t.Fatal("expected stable Linux build contexts")
 	}
 	files, err := filepath.Glob(filepath.Join(dir, deploymentDir, "image-*", "*"))
 	if err != nil || len(files) != 2 || filepath.Base(files[0]) != "Dockerfile" || filepath.Base(files[1]) != "app" {
 		t.Fatalf("unexpected build contents %v: %v", files, err)
 	}
+	testPackagedAbout(t, dir)
 
 	// A normal git add must include operator overrides without staging generated destinations.
 	git := func(args ...string) string {
@@ -70,5 +84,34 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 	}
 	if got := git("ls-files", "--others", "--exclude-standard", "deploy"); got != "deploy/production/compose.override.yaml\n" {
 		t.Fatalf("missing operator override: %s", got)
+	}
+}
+
+// testPackagedAbout exercises the generated binary outside its checkout, as it runs in a deployment.
+func testPackagedAbout(t *testing.T, root string) {
+	t.Helper()
+	dir := t.TempDir()
+	app := filepath.Join(dir, "app")
+	env := testkit.IntegrationGoProcessEnv(t, map[string]string{"APP_ENV": "production", "NO_COLOR": "1"})
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", app, "./cmd/app")
+	build.Dir, build.Env = root, env
+	if raw, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build local App: %v\n%s", err, raw)
+	}
+	cfg, err := project.LoadProjectConfigAt(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	about := exec.CommandContext(t.Context(), app, "about")
+	about.Dir, about.Env = dir, env
+	raw, err := about.Output()
+	if err != nil || cfg.Render.GoForjVersion == "" || !bytes.Contains(raw, []byte(cfg.Render.GoForjVersion)) ||
+		bytes.Contains(raw, []byte("Wire Generated")) || bytes.Contains(raw, []byte("\x1b[")) {
+		t.Fatalf("packaged about: %v\n%s", err, raw)
+	}
+	local := exec.CommandContext(t.Context(), app, "about")
+	local.Dir, local.Env = root, env
+	if raw, err := local.Output(); err != nil || !bytes.Contains(raw, []byte("Wire Generated")) {
+		t.Fatalf("source about: %v\n%s", err, raw)
 	}
 }

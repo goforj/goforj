@@ -36,7 +36,8 @@ func TestDeploymentRoute(t *testing.T) {
 	}
 	cfg := &project.Config{Render: project.RenderConfig{Components: project.Components{CLI: true, WebAPI: true, DatabaseSQLite: true}}}
 	for _, app := range projectDescribeApps(cfg, []project.App{project.DefaultApp(), project.AppForName("admin")}) {
-		stack.addApp(app, cfg.Render.Components, "./image", "amd64")
+		stack.addApp(app, cfg.Render.Components)
+		stack.setImage(app.Name, "./image", "amd64")
 	}
 	if err := stack.route("shop.example.com"); err != nil {
 		t.Fatal(err)
@@ -63,7 +64,8 @@ func TestDeploymentExternalIngress(t *testing.T) {
 	stack := newDeploymentStack("shop-production")
 	cfg := &project.Config{Render: project.RenderConfig{Components: project.Components{CLI: true, WebAPI: true, DatabaseSQLite: true}}, Apps: map[string]project.AppConfig{"worker": {Components: project.Components{Jobs: true}}}}
 	for _, app := range projectDescribeApps(cfg, []project.App{project.DefaultApp(), project.AppForName("worker")}) {
-		stack.addApp(app, projectDescribeAppComponents(cfg, app.Name), "./build", "amd64")
+		stack.addApp(app, projectDescribeAppComponents(cfg, app.Name))
+		stack.setImage(app.Name, "./build", "amd64")
 	}
 	stack.configureIngress("external")
 	for name, service := range stack.Services {

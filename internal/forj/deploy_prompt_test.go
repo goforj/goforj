@@ -14,7 +14,7 @@ func TestDeploymentPromptSelection(t *testing.T) {
 	if !cmd.firstRun(empty) || cmd.firstRun(deploymentTarget{Project: "local"}) || cmd.firstRun(deploymentTarget{Host: "remote"}) {
 		t.Fatal("unexpected first deployment detection")
 	}
-	for _, c := range []DeployCmd{{JSON: true}, {NoInteraction: true}, {Revision: "sha"}, {Host: "host"}, {Domain: "a.test"}, {Ingress: "external"}, {Provision: true}, {GrantDockerAccess: true}} {
+	for _, c := range []DeployCmd{{DryRun: true}, {JSON: true}, {NoInteraction: true}, {Revision: "sha"}, {Host: "host"}, {Domain: "a.test"}, {Ingress: "external"}, {Provision: true}, {GrantDockerAccess: true}} {
 		if c.firstRun(empty) {
 			t.Fatalf("unexpected prompt for %+v", c)
 		}

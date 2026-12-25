@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,44 +13,38 @@ import (
 	"strings"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/internal/forj"
 	"goforj.dev/internal/provision"
 	"goforj.dev/project"
 	"golang.org/x/term"
-	"gopkg.in/yaml.v3"
 )
 
-// composeDeployment binds commands to a specific Compose project, even in a
-// release directory with neither Go source nor locally built binaries.
-type composeDeployment struct {
-	Migrations []string
-	Project    string
-	Files      []string
-	EnvFile    string `yaml:"env_file"`
-	Host       string
-	Domain     string
-	Ingress    string
-	Apps       map[string]struct {
-		Service string
-		Binary  string
-	}
+// composeDeployment executes App and lifecycle commands against the selected binding.
+type composeDeployment compose.Binding
+
+// selectedDeployment keeps execution, help and completion on the same binding.
+type selectedDeployment struct {
+	composeDeployment
+	args   []string
+	prefix string
+	saved  bool
 }
 
-// deploymentCommand resolves explicit environments before any source or dotenv discovery.
-func deploymentCommand(args []string) (*exec.Cmd, error) {
-	if len(args) == 0 {
-		return nil, nil
+// selectDeployment resolves the target without contacting Docker or reading development settings.
+func selectDeployment(args []string) (*selectedDeployment, error) {
+	if len(args) > 0 {
+		switch args[0] {
+		case "__complete", "completion", "--version", "host:provision":
+			return nil, nil
+		}
 	}
-	switch args[0] {
-	case "__complete", "completion", "--version", "host:provision":
-		return nil, nil
-	}
-	path := "forj.deploy.yml"
-	explicit := args[0] == "--env" || strings.HasPrefix(args[0], "--env=")
+	path, prefix := "forj.deploy.yml", "forj"
+	explicit := len(args) > 0 && (args[0] == "--env" || strings.HasPrefix(args[0], "--env="))
 	if explicit {
 		name := strings.TrimPrefix(args[0], "--env=")
 		if args[0] == "--env" {
 			if len(args) < 2 {
-				return nil, errors.New("expected an environment after --env")
+				return nil, errors.New("expected an environment after --env, for example forj --env production ps")
 			}
 			name = args[1]
 			args = args[1:]
@@ -58,10 +53,20 @@ func deploymentCommand(args []string) (*exec.Cmd, error) {
 			return nil, fmt.Errorf("invalid deployment environment %q", name)
 		}
 		path = filepath.Join("deploy", name+".yml")
+		prefix += " --env " + name
 		args = args[1:]
 	}
 	data, err := os.ReadFile(path)
-	if !explicit && errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, os.ErrNotExist) {
+		if explicit {
+			if _, statErr := os.Stat("forj.deploy.yml"); statErr == nil {
+				return nil, fmt.Errorf("no deployment binding at %s. Run forj --help in this bundle without --env", path)
+			}
+			if path == filepath.Join("deploy", "production.yml") {
+				return nil, fmt.Errorf("no production deployment in this checkout (%s). Preview with forj deploy --dry-run, then run forj deploy", path)
+			}
+			return nil, fmt.Errorf("no deployment binding at %s. Check the environment name or run forj --env production --help after deploying", path)
+		}
 		// A dangling deployment binding must never fall back to local execution.
 		if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
 			return nil, nil
@@ -70,61 +75,91 @@ func deploymentCommand(args []string) (*exec.Cmd, error) {
 	if err != nil {
 		return nil, err
 	}
-	var deployment composeDeployment
-	decoder := yaml.NewDecoder(bytes.NewReader(data))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&deployment); err != nil {
+	binding, err := compose.ParseBinding(data)
+	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, fmt.Errorf("%s: expected one deployment document", path)
+	deployment := composeDeployment(binding)
+	if err := deployment.validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	return deployment.command(args)
+	return &selectedDeployment{
+		composeDeployment: deployment, args: args, prefix: prefix,
+		saved: path == filepath.Join("deploy", "production.yml") && bytes.HasPrefix(data, []byte(compose.GeneratedHeader)),
+	}, nil
+}
+
+// deploymentCommand resolves explicit environments before any source or dotenv discovery.
+func deploymentCommand(args []string, out io.Writer) (*exec.Cmd, bool, error) {
+	deployment, err := selectDeployment(args)
+	if err != nil {
+		return nil, true, err
+	}
+	if deployment == nil {
+		return nil, false, nil
+	}
+	args = deployment.args
+	if operation, help := deploymentHelpRequest(args); help {
+		return nil, true, deployment.help(out, deployment.prefix, operation)
+	}
+	if args[0] == "deploy" && slices.Contains(args[1:], "--dry-run") {
+		return nil, true, errors.New("preview a deployment from the Project root with forj deploy --dry-run")
+	}
+	if deployment.saved {
+		if err := forj.VerifyDeploymentTarget(context.Background(), deployment.Project, deployment.Host); err != nil {
+			return nil, true, err
+		}
+	}
+	cmd, err := deployment.command(args, deployment.prefix)
+	return cmd, true, err
 }
 
 // docker uses the active Docker context unless the deployment selects an SSH host.
 // Ambient Compose profiles from development must never activate extra services.
 func (d composeDeployment) docker(args ...string) *exec.Cmd {
+	var target []string
 	if d.Host != "" {
-		args = append([]string{"--host", "ssh://" + d.Host}, args...)
+		target = []string{"--host", "ssh://" + d.Host}
 	}
-	cmd := exec.Command("docker", args...)
-	cmd.Env = compose.Environment(d.Host != "")
+	cmd := compose.Docker(context.Background(), target, args...)
 	cmd.Stderr = os.Stderr
 	return cmd
 }
 
-// command separates stack operations from application arguments before selecting a replica.
-func (d composeDeployment) command(args []string) (*exec.Cmd, error) {
+// validate requires an unambiguous binding even when the requested operation is offline help.
+func (d composeDeployment) validate() error {
 	if !project.IsSafeAppName(d.Project) || len(d.Files) == 0 || len(d.Apps) == 0 {
-		return nil, errors.New("deployment requires a lowercase project name, files and apps")
+		return errors.New("deployment requires a lowercase project name, files and apps")
 	}
 	if d.Host != "" {
 		if _, err := provision.SSHArgs(d.Host); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	for name, app := range d.Apps {
 		if !project.IsSafeAppName(name) || app.Service == "" || strings.HasPrefix(app.Service, "-") || !strings.HasPrefix(app.Binary, "/") {
-			return nil, fmt.Errorf("deployment needs a service and absolute binary path for App %q", name)
+			return fmt.Errorf("deployment needs a service and absolute binary path for App %q", name)
 		}
 	}
-	if len(args) == 0 {
-		return nil, errors.New("expected up, deploy, ps, logs, restart, stop, start, down or an App command")
+	for _, file := range d.Files {
+		if file == "" || file == "-" {
+			return errors.New("expected a Compose file path")
+		}
 	}
+	return nil
+}
+
+// command separates stack operations from application arguments before selecting a replica.
+func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, error) {
 	base := []string{"compose", "--project-name", d.Project}
 	if d.EnvFile == "" {
 		d.EnvFile = os.DevNull
 	}
 	base = append(base, "--env-file", d.EnvFile)
 	for _, file := range d.Files {
-		if file == "" || file == "-" {
-			return nil, errors.New("expected a Compose file path")
-		}
 		base = append(base, "--file", file)
 	}
-	switch args[0] {
-	case "up", "deploy", "ps", "logs", "restart", "stop", "start", "down":
+	if isDeploymentOperation(args[0]) {
 		return d.lifecycle(base, args)
 	}
 
@@ -137,9 +172,9 @@ func (d composeDeployment) command(args []string) (*exec.Cmd, error) {
 		return nil, errors.New("deployment has no default App, specify an App name")
 	}
 	if len(args) == 0 {
-		return nil, fmt.Errorf("expected command for App %q", name)
+		return nil, fmt.Errorf("expected a command for App %q. Try %s %s --help", name, prefix, name)
 	}
-	return d.execApp(base, app.Service, app.Binary, args)
+	return d.execApp(base, app.Service, app.Binary, args, prefix)
 }
 
 // lifecycle keeps project selection and volume ownership under the deployment's control.
@@ -230,7 +265,7 @@ func (d composeDeployment) migrateBeforeReplace(base []string) (*exec.Cmd, error
 }
 
 // execApp forwards App arguments as argv and keeps redirected output free of terminal escapes.
-func (d composeDeployment) execApp(base []string, service, binary string, args []string) (*exec.Cmd, error) {
+func (d composeDeployment) execApp(base []string, service, binary string, args []string, prefix string) (*exec.Cmd, error) {
 	list := d.docker(append(base, "ps", "--format", "json", "--no-trunc", service)...)
 	output, err := list.Output()
 	if err != nil {
@@ -238,7 +273,7 @@ func (d composeDeployment) execApp(base []string, service, binary string, args [
 	}
 	id, err := readyContainer(output, d.Project, service)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w. Check %s ps --all and %s logs %s", err, prefix, prefix, service)
 	}
 	execution := []string{"exec", "-i"}
 	if term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd())) {

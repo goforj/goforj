@@ -3,9 +3,12 @@ package compose
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
+	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -22,6 +25,14 @@ func Environment(remote bool) []string {
 		result = append(result, entry)
 	}
 	return result
+}
+
+// Docker isolates every deployment subprocess from development Compose settings.
+// A target contains only the explicit Docker connection flags, when present.
+func Docker(ctx context.Context, target []string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "docker", slices.Concat(target, args)...)
+	cmd.Env = Environment(len(target) > 0)
+	return cmd
 }
 
 // Container selects only the fields needed for dispatch and published addresses.

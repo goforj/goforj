@@ -1,12 +1,54 @@
 package forj
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
+
+// TestDeploymentCertificate handles delayed issuance, cancellation and malformed ingress responses.
+func TestDeploymentCertificate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	const docker = `#!/bin/sh
+test "$*" = "--host ssh://host exec forj-ingress ingress status --domain shop.test" || exit 2
+if [ "$MODE" = pending ]; then exit 1; fi
+if [ "$MODE" = incomplete ]; then echo '{"issuer":"Lab CA"}';exit;fi
+if [ "$MODE" = invalid ]; then echo not-json;exit;fi
+if [ ! -f issued ]; then : >issued;exit 1;fi
+echo '{"domain":"shop.test","issuer":"Lab CA","expires":"2028-06-01T12:00:00Z"}'
+`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	stack := deploymentStack{Domain: "shop.test"}
+	args := []string{"--host", "ssh://host"}
+	if got := stack.waitCertificate(t.Context(), args); got == nil || got.Issuer != "Lab CA" || got.Expires.Year() != 2028 {
+		t.Fatalf("expected a certificate after retry: %+v", got)
+	}
+	t.Setenv("MODE", "incomplete")
+	if _, err := stack.certificate(t.Context(), args); err == nil || !strings.Contains(err.Error(), "missing expiry") {
+		t.Fatalf("expected a missing expiry error: %v", err)
+	}
+	t.Setenv("MODE", "invalid")
+	if got := stack.waitCertificate(t.Context(), args); got != nil {
+		t.Fatalf("accepted invalid certificate response: %+v", got)
+	}
+	t.Setenv("MODE", "pending")
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if got := stack.waitCertificate(ctx, args); got != nil || ctx.Err() == nil {
+		t.Fatalf("expected pending issuance to respect cancellation: %+v", got)
+	}
+}
 
 // TestDeploymentServices keeps the report useful for stopped, missing and scaled services.
 func TestDeploymentServices(t *testing.T) {
@@ -135,23 +177,83 @@ func TestDeploymentAccess(t *testing.T) {
 		{Service: "db", State: "running", Ports: "127.0.0.1:6->3306/tcp"},
 	}}
 	var out strings.Builder
-	status.printAccess(&out, "dev@host:2222", release)
+	status.resolveAccess("dev@host:2222", release)
+	status.printAccess(&out)
+	raw, err := json.Marshal(status)
+	if err != nil || !strings.Contains(string(raw), `"http_addresses":["127.0.0.1:41001"]`) || !strings.Contains(string(raw), `"tunnel":"ssh -N -L`) {
+		t.Fatalf("missing connection details: %s %v", raw, err)
+	}
 	urls := "HTTP     app · http://127.0.0.1:41001 (Docker host)\nHTTP     admin · http://127.0.0.1:41002 (Docker host)\n"
 	if got := out.String(); got != urls+"Tunnel   ssh -N -L 127.0.0.1:41001:127.0.0.1:41001 -L 127.0.0.1:41002:127.0.0.1:41002 -p 2222 dev@host\n" {
 		t.Fatal(got)
 	}
 	out.Reset()
-	status.printAccess(&out, "", release)
+	status.Tunnel = ""
+	status.printAccess(&out)
 	if out.String() != urls {
 		t.Fatal(out.String())
 	}
 	out.Reset()
-	status.Ingress = "external"
-	status.printAccess(&out, "host", release)
-	status.Ingress = "loopback"
+	status = deploymentStatus{Ingress: "external", Services: []serviceStatus{{Service: "app", State: "running", Ports: "127.0.0.1:41001->3000/tcp"}}}
+	status.resolveAccess("host", release)
+	status.printAccess(&out)
+	if out.String() != "HTTP     app · internal port 3000\n" || status.Tunnel != "" {
+		t.Fatalf("unexpected external access: %s", out.String())
+	}
+	status = deploymentStatus{Ingress: "loopback", Services: []serviceStatus{{Service: "worker", State: "running"}}}
+	status.resolveAccess("host", deploymentRelease{Apps: []string{"worker"}, Manifest: release.Manifest})
+	out.Reset()
+	status.print(&out)
+	if strings.Contains(out.String(), "Ingress") || strings.Contains(out.String(), "HTTP ") || !strings.Contains(out.String(), "worker") {
+		t.Fatalf("worker-only service: %s", out.String())
+	}
+	out.Reset()
 	release.Manifest = "broken"
-	status.printAccess(&out, "host", release)
+	status.resolveAccess("host", release)
+	status.printAccess(&out)
 	if out.Len() != 0 {
 		t.Fatal(out.String())
 	}
+}
+
+// TestDeploymentRollbackHint checks that status recommends recovery only for compatible inputs and routes.
+func TestDeploymentRollbackHint(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	target := deploymentTarget{Project: "shop", Domain: "shop.test"}
+	status := deploymentStatus{Project: target.Project, Domain: target.Domain, Ingress: "managed", Upstream: "shop-web:3000"}
+	release := deploymentRelease{Project: target.Project, Domain: target.Domain, Daemon: "prod", Manifest: deploymentHeader + "one", Binding: deploymentHeader}
+	h := deploymentHistory{Previous: release, Active: release}
+	h.Active.Manifest = deploymentHeader + "two"
+	check := func(want string) {
+		t.Helper()
+		status.rollback = status.rollbackHint(h, target)
+		var out strings.Builder
+		status.print(&out)
+		if !strings.Contains(out.String(), "Rollback ") || !strings.Contains(status.rollback, want) {
+			t.Fatalf("expected %q in %s", want, out.String())
+		}
+	}
+	check(".env")
+	if err := os.WriteFile(deploymentDir+"/.env", []byte("KEY=hidden"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("inputs changed")
+	inputs, err := releaseInputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Active.Inputs, h.Previous.Inputs = inputs, inputs
+	check("forj deploy:rollback")
+	status.Upstream = "shop-handoff:3000"
+	check("reconcile")
+	status.Ingress = "legacy Caddy"
+	check("forj deploy:rollback")
+	h.Previous.Migrates = true
+	check("migrations")
+	h.Previous.Migrates = false
+	h.Previous.Domain = "previous.test"
+	check("no compatible")
 }

@@ -18,6 +18,9 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 		},
 	})
 	for _, expected := range []string{
+		"forj deploy --dry-run",
+		"forj --env production --help",
+		"forj host:provision USER@HOST --dry-run",
 		"Inspect `.goforj.yml`",
 		"The `forj` binary you invoke runs the command.",
 		"The App uses the dependencies in `go.mod`.",

@@ -33,6 +33,9 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		return nil
 	}
 	prefix, args := words[len(words)-1], words[:len(words)-1]
+	if candidates, bound := deploymentCompletions(args, prefix); bound {
+		return matchingSuggestions(candidates, prefix)
+	}
 	if len(args) > 0 && args[0] == "help" {
 		args = args[1:]
 	}
@@ -64,6 +67,9 @@ func completions(root *command.Help, words []string, generated bool) []string {
 			}
 		}
 		if strings.HasPrefix(prefix, "-") {
+			if generated && !scoped {
+				candidates = append(candidates, "--env")
+			}
 			candidates = append(candidates, root.Complete([]string{prefix})...)
 		}
 	} else {
@@ -76,6 +82,11 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		h.Flags = append(slices.Clip(h.Flags), command.Input{Name: "help", Short: 'h', Bool: true})
 		candidates = h.Complete(append(slices.Clip(args[1:]), prefix))
 	}
+	return matchingSuggestions(candidates, prefix)
+}
+
+// matchingSuggestions applies the same shell-token restrictions to source and deployed commands.
+func matchingSuggestions(candidates []string, prefix string) []string {
 	candidates = slices.DeleteFunc(candidates, func(s string) bool { return !strings.HasPrefix(s, prefix) || !safeSuggestion(s) })
 	slices.Sort(candidates)
 	return slices.Compact(candidates)

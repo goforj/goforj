@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -20,7 +21,7 @@ apps:
 // TestDeploymentSelection confines automatic routing to a bound directory.
 func TestDeploymentSelection(t *testing.T) {
 	t.Chdir(t.TempDir())
-	if cmd, err := deploymentCommand([]string{"about"}); cmd != nil || err != nil {
+	if cmd, _, err := deploymentCommand([]string{"about"}, io.Discard); cmd != nil || err != nil {
 		t.Fatalf("unbound command: %v %v", cmd, err)
 	}
 	if err := os.Mkdir("deploy", 0700); err != nil {
@@ -31,7 +32,7 @@ func TestDeploymentSelection(t *testing.T) {
 	}
 	t.Setenv("COMPOSE_PROFILES", "unrelated")
 	for _, args := range [][]string{{"--env", "prod", "deploy"}, {"--env=prod", "deploy"}} {
-		cmd, err := deploymentCommand(args)
+		cmd, _, err := deploymentCommand(args, io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -40,8 +41,8 @@ func TestDeploymentSelection(t *testing.T) {
 			t.Fatalf("wrong Compose invocation: %q", cmd.Args)
 		}
 	}
-	for _, args := range [][]string{{"--env"}, {"--env", "../prod", "ps"}, {"--env", "missing", "about"}, {"--env=prod"}, {"--env=prod", "down", "-v"}, {"--env=prod", "up", "-f", "other.yml"}, {"--env=prod", "admin"}} {
-		if _, err := deploymentCommand(args); err == nil {
+	for _, args := range [][]string{{"--env"}, {"--env", "../prod", "ps"}, {"--env", "missing", "about"}, {"--env=prod", "down", "-v"}, {"--env=prod", "up", "-f", "other.yml"}, {"--env=prod", "admin"}} {
+		if _, _, err := deploymentCommand(args, io.Discard); err == nil {
 			t.Errorf("accepted %q", args)
 		}
 	}
@@ -54,7 +55,7 @@ func TestDeploymentBindingErrors(t *testing.T) {
 		if err := os.WriteFile("forj.deploy.yml", []byte(data), 0600); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := deploymentCommand([]string{"up"}); err == nil {
+		if _, _, err := deploymentCommand([]string{"up"}, io.Discard); err == nil {
 			t.Errorf("accepted %q", data)
 		}
 	}
@@ -114,7 +115,7 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 		if prefix != "" {
 			args = append([]string{prefix}, args...)
 		}
-		cmd, err := deploymentCommand(args)
+		cmd, _, err := deploymentCommand(args, io.Discard)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,7 +126,7 @@ printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "
 	if err := os.Remove("docker"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := deploymentCommand([]string{"about"}); err == nil {
+	if _, _, err := deploymentCommand([]string{"about"}, io.Discard); err == nil {
 		t.Fatal("missing Docker fell back to local command")
 	}
 }
@@ -136,7 +137,7 @@ func TestProvisionRunsOutsideDeployment(t *testing.T) {
 	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
 		t.Fatal(err)
 	}
-	cmd, err := deploymentCommand([]string{"host:provision", "box", "--dry-run"})
+	cmd, _, err := deploymentCommand([]string{"host:provision", "box", "--dry-run"}, io.Discard)
 	if err != nil || cmd != nil {
 		t.Fatalf("host setup delegated to deployment: %v, %v", cmd, err)
 	}

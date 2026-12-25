@@ -2,6 +2,7 @@ package forj
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -25,7 +26,7 @@ func (s deploymentStack) canOverlap() bool {
 }
 
 // activateRouted keeps the public route independent of Compose's stop-before-start replacement.
-func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, activate func(action string) error) error {
+func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(action string) error) error {
 	regular := func() error {
 		if err := activate("deploy"); err != nil {
 			return err
@@ -70,9 +71,14 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	if id == "" && previous.compatible(next) && previous.Manifest == next.Manifest {
 		return regular()
 	}
-	action := "deploy"
+	var candidate string
 	if id == "" {
-		if err := s.startHandoff(ctx, args, name, label); err != nil {
+		candidate = s.preparedHandoff
+		if candidate == "" {
+			candidate = newHandoffTag()
+			defer removeHandoffTag(ctx, args, candidate)
+		}
+		if err := s.startHandoff(ctx, args, name, label, candidate, verbose); err != nil {
 			return err
 		}
 		id, err = find()
@@ -83,20 +89,43 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 			return errors.New("expected one handoff container")
 		}
 		if err := waitHandoff(ctx, args, id, port); err != nil {
+			if verbose {
+				err = errors.Join(err, handoffLogs(ctx, args, id))
+			} else if s.preparedHandoff == "" {
+				err = fmt.Errorf("%w\nRetry with --verbose to see the temporary App's last 20 log lines", err)
+			}
 			return errors.Join(err, retireHandoff(ctx, args, id))
 		}
 		if _, err := proxyDocker(ctx, args, "exec", proxyContainer, "ingress", "register", "--project", s.Name, "--domain", s.Domain, "--upstream", name+":"+port); err != nil {
 			return fmt.Errorf("switch HTTPS to %s, retry deployment to reconcile the route: %w", name, err)
 		}
-		// Compose run --build just built the default service. Other services and
-		// candidates left by an interrupted deployment still require a full build.
-		if len(s.Services) == 1 {
-			action = "up"
-		}
 	} else if !validHandoffID(id) {
 		return errors.New("expected one handoff container")
 	}
-	return s.replaceBehindHandoff(ctx, args, id, name, func() error { return activate(action) })
+	return s.replaceBehindHandoff(ctx, args, id, name, func() error {
+		// Only the image we just checked can skip Compose's second build.
+		if candidate != "" && len(s.Services) == 1 {
+			tag := s.Name + "-" + project.DefaultAppName
+			if _, err := proxyDocker(ctx, args, "image", "tag", candidate, tag); err != nil {
+				return fmt.Errorf("promote the ready App image: %w", err)
+			}
+			return activate("up")
+		}
+		return activate("deploy")
+	})
+}
+
+// newHandoffTag separates the candidate from all operator and Compose image names.
+func newHandoffTag() string {
+	return "forj.local/handoff:" + rand.Text()
+}
+
+// removeHandoffTag releases the temporary name without deleting a running container or its promoted image.
+func removeHandoffTag(ctx context.Context, args []string, tag string) {
+	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	// A build can fail before Docker creates the tag. The original error takes precedence.
+	_, _ = proxyDocker(clean, args, "image", "rm", tag)
 }
 
 // replaceBehindHandoff keeps the candidate alive until both the replacement and route are confirmed.
@@ -143,14 +172,60 @@ func (s deploymentStack) activeUpstream(ctx context.Context, args []string) (str
 	return "", nil
 }
 
-// startHandoff uses a one-off container so Compose leaves the serving instance alone during replacement.
-func (s deploymentStack) startHandoff(ctx context.Context, args []string, name, label string) error {
-	deploymentProgress.Actionf("Checking replacement for %s before switching HTTPS", s.Domain)
-	options := []string{"compose", "-p", s.Name, "-f", "compose.yaml", "run", "--build", "--no-deps", "--detach", "--name", name, "--label", label, project.DefaultAppName}
-	cmd := exec.CommandContext(ctx, "docker", append(args, options...)...)
+// handoffCommand prevents Compose run --build from replacing the service tag before readiness.
+func (s deploymentStack) handoffCommand(ctx context.Context, args []string, image string, options ...string) *exec.Cmd {
+	base := []string{"compose", "-p", s.Name, "-f", "compose.yaml", "-f", "-"}
+	cmd := compose.Docker(ctx, args, append(base, options...)...)
 	cmd.Dir = deploymentDir
-	cmd.Env = compose.Environment(len(args) > 0)
-	return activateDeployment(cmd, false)
+	cmd.Stdin = strings.NewReader(fmt.Sprintf(`{"services":{"%s":{"image":"%s","pull_policy":"never"}}}`, project.DefaultAppName, image))
+	return cmd
+}
+
+// startHandoff reuses the exact image inspected during rollback.
+func (s deploymentStack) startHandoff(ctx context.Context, args []string, name, label, image string, verbose bool) error {
+	deploymentProgress.Actionf("Checking replacement for %s before switching HTTPS", s.Domain)
+	options := []string{"run"}
+	if s.preparedHandoff == "" {
+		options = append(options, "--build")
+	}
+	options = append(options, "--no-deps", "--detach", "--name", name, "--label", label, project.DefaultAppName)
+	cmd := s.handoffCommand(ctx, args, image, options...)
+	return activateDeployment(cmd, verbose)
+}
+
+// handoffLogs captures startup diagnostics before removing the temporary container.
+func handoffLogs(ctx context.Context, args []string, id string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := compose.Docker(ctx, args, "logs", "--tail", "20", id)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("read temporary App logs: %w", err)
+	}
+	return nil
+}
+
+// checkRollbackApp asks the saved binary which processes it starts before allowing a second instance.
+func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, image string) bool {
+	cmd := s.handoffCommand(ctx, args, image, "--progress", "quiet", "run", "--build", "--rm", "--no-deps", "-T", project.DefaultAppName, "about", "--json")
+	raw, err := cmd.Output()
+	var report struct {
+		App   string
+		Build struct{ Components []string }
+	}
+	if err != nil || json.Unmarshal(raw, &report) != nil || report.App != project.DefaultAppName || !slices.Contains(report.Build.Components, "http") {
+		return false
+	}
+	for _, component := range report.Build.Components {
+		switch component {
+		case "http", "ui", "cache", "storage", "events", "mail", "lighthouse", "metrics", "observability", "grafana", "demo":
+		default:
+			return false
+		}
+	}
+	s.preparedHandoff = image
+	s.Roles[project.DefaultAppName] = deploymentAppReport{Roles: []string{"http"}}
+	return true
 }
 
 // validHandoffID disallows ambiguous matches or abbreviated identifiers when retiring a container.
@@ -182,9 +257,12 @@ func waitHandoff(ctx context.Context, args []string, id, port string) error {
 		if err == nil {
 			return nil
 		}
-		state, inspectErr := proxyDocker(ctx, args, "inspect", "--format", "{{.State.Status}}", id)
-		if inspectErr != nil || state != "running" {
+		state, inspectErr := proxyDocker(ctx, args, "inspect", "--format", `{{.State.Status}}{{if not .State.Running}} (exit code {{.State.ExitCode}}{{if .State.OOMKilled}}, out of memory{{end}}){{end}}`, id)
+		if inspectErr != nil {
 			return errors.Join(fmt.Errorf("replacement did not become ready: %w", err), inspectErr)
+		}
+		if state != "running" {
+			return fmt.Errorf("temporary App %s before readiness. HTTPS still points to the previous service", state)
 		}
 		select {
 		case <-ctx.Done():

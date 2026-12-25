@@ -2,6 +2,7 @@ package forj
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -59,5 +60,141 @@ echo "$DAEMON"
 	for daemon, want := range map[string]string{"prod": "", "other": "differs", "": "differs", "fail": "host offline"} {
 		t.Setenv("DAEMON", daemon)
 		check(want)
+	}
+}
+
+// TestVerifyDeploymentTarget keeps history-free bundles usable and detects changed source targets.
+func TestVerifyDeploymentTarget(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	if err := os.MkdirAll("_data/forj", 0700); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		err := VerifyDeploymentTarget(t.Context(), "shop", "deploy@host")
+		if (want != "") != (err != nil) || err != nil && !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected %q, got %v", want, err)
+		}
+	}
+	check("")
+	for data, want := range map[string]string{
+		"{": "read " + releaseHistoryPath,
+		`{"Active":{"Project":"elsewhere","Daemon":"prod"}}`: "no matching release",
+	} {
+		if err := os.WriteFile(releaseHistoryPath, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		check(want)
+	}
+	if err := (deploymentHistory{}).record(deploymentRelease{Project: "shop", Daemon: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("docker", []byte("#!/bin/sh\necho \"$DAEMON\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DAEMON", "prod")
+	check("")
+	t.Setenv("DAEMON", "staging")
+	check("Check the SSH destination deploy@host")
+}
+
+// TestDeploymentResolveTarget shows the recovery action for incompatible saved routing modes.
+func TestDeploymentResolveTarget(t *testing.T) {
+	for _, tc := range []struct {
+		saved deploymentTarget
+		cmd   DeployCmd
+		want  string
+	}{
+		{deploymentTarget{Domain: "old.example.com"}, DeployCmd{Ingress: "external"}, "forj deploy:unroute"},
+		{deploymentTarget{Ingress: "external"}, DeployCmd{Domain: "new.example.com"}, "--ingress loopback"},
+		{deploymentTarget{Domain: "not a domain"}, DeployCmd{}, "DNS name"},
+		{deploymentTarget{Host: "not a host"}, DeployCmd{}, "SSH host"},
+	} {
+		if err := tc.cmd.resolveTarget(tc.saved); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("expected %q, got %v", tc.want, err)
+		}
+	}
+	cmd := DeployCmd{Host: "explicit@host", Ingress: "loopback", Domain: "New.Example.Com."}
+	if err := cmd.resolveTarget(deploymentTarget{Host: "saved@host", Ingress: "external"}); err != nil || cmd.Domain != "new.example.com" || cmd.Host != "explicit@host" || cmd.Ingress != "loopback" {
+		t.Fatalf("explicit target was lost: %+v %v", cmd, err)
+	}
+}
+
+// TestDeploymentEngine verifies architecture mapping and isolation from a development Docker context.
+func TestDeploymentEngine(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("DOCKER_HOST", "unix:///development")
+	t.Setenv("DOCKER_CONTEXT", "development")
+	t.Setenv("COMPOSE_PROFILES", "test")
+	const docker = `#!/bin/sh
+test -z "$DOCKER_HOST$DOCKER_CONTEXT$COMPOSE_PROFILES" || exit 2
+test "$*" = "--host ssh://deploy@host info --format {{.Architecture}} {{.ID}}" || exit 3
+echo "$INFO"
+`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := DeployCmd{Host: "deploy@host"}
+	for arch, expected := range map[string]string{"amd64": "amd64", "x86_64": "amd64", "arm64": "arm64", "aarch64": "arm64"} {
+		t.Setenv("INFO", arch+" daemon")
+		got, err := c.inspectDocker(t.Context())
+		if err != nil || got.arch != expected || got.id != "daemon" || strings.Join(got.args, " ") != "--host ssh://deploy@host" {
+			t.Errorf("%s: %+v %v", arch, got, err)
+		}
+	}
+	for info, want := range map[string]string{"arm64": "did not report", "other daemon": "unsupported Docker architecture"} {
+		t.Setenv("INFO", info)
+		if _, err := c.inspectDocker(t.Context()); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v", info, err)
+		}
+	}
+}
+
+// TestDeploymentRejectsChangedDaemon stops before rendering or acquiring a lock on an unrelated server.
+func TestDeploymentRejectsChangedDaemon(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	writePreviewFixture(t, "cli, web_api")
+	for _, path := range []string{"deploy", "_data/forj"} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const docker = `#!/bin/sh
+case "$*" in
+  "compose version --short") echo 2.26.0 ;;
+  "info --format {{.Architecture}} {{.ID}}") echo "amd64 other" ;;
+  *) echo unexpected >unexpected; exit 1 ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	stack := newDeploymentStack("app-24-hours-production")
+	if err := stack.bindSource(""); err != nil {
+		t.Fatal(err)
+	}
+	if err := (deploymentHistory{}).record(deploymentRelease{Project: stack.Name, Daemon: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := DeployCmd{NoInteraction: true}
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "docker context show") {
+		t.Fatalf("changed destination: %v", err)
+	}
+	for _, path := range []string{deploymentDir, "unexpected"} {
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("unexpected side effect at %s: %v", path, err)
+		}
 	}
 }

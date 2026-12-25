@@ -4937,8 +4937,8 @@ func (p *ProjectRenderer) nextSteps() []string {
 		if p.config.Render.Components.Grafana {
 			steps = append(steps, fmt.Sprintf("Open Grafana at %s with %s / %s", renderCommand("http://localhost:13001"), renderCommand("admin"), renderCommand("admin")))
 		}
-		if c := p.config.Render.Components; c.WebAPI || c.WebUI {
-			steps = append(steps, "Explore production deployment with "+renderCommand("forj deploy --help"))
+		if p.config.Render.Components.HasRuntime() {
+			steps = append(steps, "Preview production with "+renderCommand("forj deploy --dry-run"))
 		}
 	}
 

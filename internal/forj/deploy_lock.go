@@ -4,9 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"os/exec"
 	"strings"
 	"time"
+
+	"goforj.dev/internal/compose"
 )
 
 // lockDeploymentHost coordinates independent checkouts through the target daemon.
@@ -16,8 +17,7 @@ func lockDeploymentHost(ctx context.Context, dockerArgs []string, project string
 	const label = "dev.goforj.deploy.owner"
 	owner := rand.Text()
 	run := func(ctx context.Context, args ...string) (string, error) {
-		base := append(dockerArgs, "volume")
-		cmd := exec.CommandContext(ctx, "docker", append(base, args...)...)
+		cmd := compose.Docker(ctx, dockerArgs, append([]string{"volume"}, args...)...)
 		output, err := cmd.Output()
 		if err != nil {
 			return "", fmt.Errorf("deployment lock %s on target Docker host (%s): %w", name, args[0], err)

@@ -36,6 +36,9 @@ func TestCompletionNativeGrammar(t *testing.T) {
 			t.Errorf("%q = %q, want %q", tc.words, got, tc.want)
 		}
 	}
+	if got := completions(&model, []string{"--en"}, true); !slices.Contains(got, "--env") {
+		t.Fatalf("missing environment selector: %q", got)
+	}
 	for _, invalid := range []string{"", "a b", "cmd\nnext", "$(echo bad)", "a\x1b[0m"} {
 		if validCandidate(invalid) {
 			t.Errorf("unsafe completion %q", invalid)

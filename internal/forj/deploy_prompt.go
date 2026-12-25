@@ -15,7 +15,7 @@ import (
 
 // firstRun keeps saved destinations, explicit flags and automation deterministic.
 func (c *DeployCmd) firstRun(target deploymentTarget) bool {
-	return target == (deploymentTarget{}) && !c.NoInteraction && !c.JSON && c.Revision == "" &&
+	return target == (deploymentTarget{}) && !c.DryRun && !c.NoInteraction && !c.JSON && c.Revision == "" &&
 		c.Host == "" && c.Domain == "" && c.Ingress == "" && !c.Provision && !c.GrantDockerAccess
 }
 

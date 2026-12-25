@@ -24,9 +24,36 @@ forj --env production about
 
 Run the printed `ssh -N` command in a separate terminal to open the private HTTP URLs on your workstation. Leave that terminal open while you use the Apps.
 
-After a successful deploy, `deploy/production.yml` records the target for that checkout. Run `forj deploy` again to update it. Use `--verbose` to see Docker build and startup logs. The client keeps the Compose files and sends image build contexts to the daemon.
+After a successful deploy, `deploy/production.yml` records the target for that checkout. Run `forj deploy` again to update it. The client keeps the Compose files and sends image build contexts to the daemon.
 
-For CI, run `forj deploy --json`. On success, standard output contains one JSON object with `schema_version`, the Project, environment, architecture, optional SSH host and domain, and the roles and available Docker host addresses for each App. Progress goes to standard error. Check the exit code before reading the report.
+Use `--verbose` for Docker build and startup details. If a temporary App fails readiness, this also shows its last 20 log lines before removal. Review logs for sensitive data before sharing them.
+
+## Preview a deployment
+
+From the Project root, use the same flags you intend to deploy with. For example, preview a private deployment to an SSH host before building anything.
+
+```sh
+forj deploy --dry-run --host deploy@shop.example.com
+```
+
+Check the Compose project name, destination, App roles, databases, HTTP exposure and migration order. The preview reads local configuration, including any saved destination. It reports the presence of `deploy/production/compose.override.yaml`. Compose applies that file during deployment, so review it for changes to the generated plan.
+
+The preview skips questions, builds, file creation and network access, even with `--provision`. To check Docker on the actual host, use `forj host:provision deploy@shop.example.com --dry-run`. Remove `--dry-run` from the deployment command when you are ready to deploy.
+
+For CI, `forj deploy --dry-run --json` returns a plan with `dry_run` set to `true`. A successful `forj deploy --json` returns the target architecture, App roles and available Docker host addresses. Remote deployments with private HTTP ports also return a `tunnel` command. Both commands write a single JSON object to standard output and progress to standard error. Check the exit code before reading the report.
+
+## Reuse an SSH connection
+
+On a high-latency link, Docker can spend more time opening SSH connections than building the image. To reuse a connection for this host, add the following block to your workstation's `~/.ssh/config`. Replace the hostname with the one you pass to `--host`. Keep the control socket in a private directory.
+
+```sshconfig
+Host shop.example.com
+    ControlMaster auto
+    ControlPath ~/.ssh/forj-%C
+    ControlPersist 30s
+```
+
+[Docker recommends connection reuse](https://docs.docker.com/engine/security/protect-access/#ssh-tips) for repeated CLI calls. [OpenSSH](https://man.openbsd.org/ssh_config#ControlPersist) closes this connection after 30 idle seconds. GoForj leaves your SSH configuration alone.
 
 ## Inspect production
 
@@ -40,7 +67,11 @@ forj deploy:status --logs
 
 Release history shows the last two distinct releases recorded in this checkout. The short ID identifies the generated Compose manifest. A verified Git revision appears when deployment used `--revision`. Older records may lack a timestamp. Another checkout can deploy a new version independently, so check the live services as well.
 
-JSON output omits logs. A successful status command means the inspection completed. Check service states and health to decide whether to send traffic. The separate `--logs` option prints the last 20 lines per container. Review them for secrets before sharing.
+JSON output omits logs. Read `services[].http_addresses` for current private HTTP addresses and `tunnel` for the SSH command when available. A successful status command means the inspection completed. Check service states and health to decide whether to send traffic. The separate `--logs` option prints the last 20 lines per container. Review them for secrets before sharing.
+
+With a generated binding and release history, GoForj checks the Docker daemon ID before a repeat deployment to the same destination and before running `forj --env production` commands. If the daemon changed, check `docker context show`, `DOCKER_HOST` and the saved SSH alias. Use a separate checkout for another host. Hand-written bindings and portable directories select their own destination.
+
+Run `forj --env production --help` to see the stack commands and App names offline. Run `forj --env production app --help` to see commands from the running App. For an App with database migrations, `forj --env production migrate --dry-run` shows pending work.
 
 ## Deploy from GitHub Actions
 
@@ -94,7 +125,9 @@ FORJ_INGRESS_IMAGE=forj-ingress:go forj deploy --host deploy@shop.example.com --
 
 Later deployments reuse the running proxy. Leave the variable unset. Selecting a native image cannot switch an existing NGINX or Caddy host.
 
-Both servers request and renew certificates using Let's Encrypt. Register only domains you control. Registration accepts the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/). The CLI reports when the services are ready and the route is configured. Certificate issuance can take longer. Before sending traffic to the App, verify the public endpoint from a client that uses public DNS.
+Both servers request and renew certificates using Let's Encrypt. Register only domains you control. Registration accepts the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/).
+
+After the App starts, `forj deploy` checks the certificate served by GoForj Ingress for up to eight seconds. When the check succeeds, `--json` includes the issuer and expiry in `certificate`. A healthy deployment can finish while the certificate is pending. Check again with `forj deploy:status`. The check runs inside the ingress container, so verify the public endpoint from a client that uses public DNS.
 
 ```sh
 curl -fsS https://shop.example.com/-/ready
@@ -123,9 +156,9 @@ Run `forj deploy` from the source checkout. When GoForj Ingress already serves t
 
 Allow enough memory for both processes. They share the App data volume. Native GoForj Ingress tracks active requests by domain. The CLI runs `ingress drain --domain` before retiring an upstream. The released image waits for NGINX workers to finish. Long requests and WebSockets can exceed the drain period. Loopback clients still connect directly to the Compose service.
 
-This applies to a default App whose only role is HTTP. Projects with migration services or `compose.override.yaml` use the usual Compose replacement order. The same applies to legacy Caddy hosts, external proxies, portable bundles and explicit rollbacks.
+This applies to a default App whose only role is HTTP. Projects with migration services or `compose.override.yaml` use the usual Compose replacement order. The same applies to legacy Caddy hosts, external proxies and portable bundles.
 
-If the temporary App fails readiness, the current service keeps serving. If the CLI reports that it kept a handoff container, inspect `docker exec forj-ingress ingress list` on the host and retry `forj deploy` with the same settings. Leave the temporary container running while the route points to it.
+The temporary App uses a separate image tag. If it fails readiness, the current service keeps serving and the failed build stays off the service tag. For a compatible update, GoForj restores the previous generated Compose files. If the CLI reports that it kept a handoff container, inspect `docker exec forj-ingress ingress list` on the host and retry `forj deploy` with the same settings. Leave the temporary container running while the route points to it.
 
 ### Withdraw a public route
 
@@ -222,6 +255,8 @@ In a production directory or with `forj --env production up`, the same command s
 
 The generated directory already contains a binding. For a custom release directory, save the binding as `forj.deploy.yml` and omit `host` for local Docker. Its presence routes commands to the deployment before source discovery. Keep this file out of development checkouts.
 
+Run `forj --help` in the bundle to see the available Apps and stack commands, even before starting Docker. Run `forj help logs` for log options. Once the default App is ready, `forj app --help` shows its commands.
+
 ```sh
 forj up
 forj about
@@ -246,13 +281,15 @@ If the client is killed or loses its connection, a lock can remain. Check runnin
 
 ## Recover a release
 
-From the same source checkout, run the following to restore the previous compatible release.
+Run `forj deploy:status` from the checkout that deployed the App. When it lists a previous release, the rollback line shows the command or explains what prevents recovery.
 
 ```sh
 forj deploy:rollback
-forj --env production ps
+forj deploy:status
 ```
 
 Source deployments save the two most recent distinct Compose definitions in `_data/forj/production-releases.json`. Keep the generated image directories in `deploy/production/`. Recovery rebuilds the previous binaries into containers from those directories. It uses the current production secrets. It never rewrites your source files.
+
+For a managed HTTPS route, GoForj checks the previous App's compiled roles with `about --json`. If the saved build confirms an HTTP-only default App, rollback can use the [same temporary container flow](#update-an-http-app-under-traffic) as an update. An unknown role, an unavailable report or a Compose override keeps the usual replacement order, which can briefly interrupt traffic.
 
 If Compose startup fails during `forj deploy`, GoForj tries to restore the last healthy definition and returns the original failure. The Docker daemon, Project, Apps, domain, production environment file and overrides must match. Both releases must be free of migration services. For database-backed releases, check schema compatibility and plan recovery separately. A container can be unavailable during replacement, and loopback ports can change. Run `forj deploy:status` to check the restored release, current ports, and SSH tunnel. Plain Compose and commands inside a portable directory do not manage release history.

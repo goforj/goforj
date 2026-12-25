@@ -10,11 +10,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"goforj.dev/command"
 	"goforj.dev/console"
+	"goforj.dev/project"
+	"gopkg.in/yaml.v3"
 )
 
 const releaseHistoryPath = "_data/forj/production-releases.json"
@@ -37,6 +40,13 @@ type deploymentRelease struct {
 type deploymentHistory struct {
 	Active   deploymentRelease
 	Previous deploymentRelease
+}
+
+// releaseManifest reads the generated service settings without requiring today's Project source.
+type releaseManifest struct {
+	Services map[string]struct {
+		Environment map[string]string
+	}
 }
 
 // readDeploymentHistory rejects corrupt state before attempting a replacement.
@@ -132,17 +142,38 @@ func runDeployment(ctx context.Context, host, action string, verbose bool) error
 	return activateDeployment(cmd, verbose)
 }
 
-// restore uses the saved build contexts so a broken checkout cannot prevent recovery.
-func (r deploymentRelease) restore(ctx context.Context, host string, verbose bool) error {
+// writeDescriptors restores only generated files, leaving operator credentials and overrides alone.
+func (r deploymentRelease) writeDescriptors() error {
 	for name, body := range map[string]string{"compose.yaml": r.Manifest, "forj.deploy.yml": r.Binding} {
 		if err := writeFileAtomically(filepath.Join(deploymentDir, name), []byte(body), 0644); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+// restore uses the saved build contexts so a broken checkout cannot prevent recovery.
+func (r deploymentRelease) restore(ctx context.Context, host string, verbose bool) error {
+	if err := r.writeDescriptors(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	// Always rebuild from the saved manifest, even if activation reused a handoff image.
 	return runDeployment(ctx, host, "deploy", verbose)
+}
+
+// deploy leaves the previous bundle usable when ingress rejects a candidate before Compose starts.
+func (h deploymentHistory) deploy(ctx context.Context, host string, args []string, stack *deploymentStack, next deploymentRelease, verbose bool) error {
+	started := false
+	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(action string) error {
+		started = true
+		return h.activate(ctx, host, action, next, verbose)
+	})
+	if err != nil && !started && h.Active.compatible(next) {
+		return errors.Join(err, h.Active.writeDescriptors())
+	}
+	return err
 }
 
 // activate returns the original failure even when the last healthy release recovers.
@@ -177,6 +208,70 @@ func (t deploymentTarget) verifyRollbackRoute(ctx context.Context, args []string
 	return nil
 }
 
+// checkRollback keeps the status hint and rollback command on the same local eligibility checks.
+func (h deploymentHistory) checkRollback(target deploymentTarget) error {
+	if h.Previous.Migrates || h.Active.Migrates {
+		return errors.New("automatic rollback is disabled for releases with migrations")
+	}
+	if !h.Previous.compatible(h.Active) {
+		return errors.New("no compatible previous release for this target and configuration")
+	}
+	inputs, err := releaseInputs()
+	if err != nil {
+		return err
+	}
+	if inputs != h.Active.Inputs || target.Domain != h.Active.Domain || target.Ingress != h.Active.Ingress || target.Project != h.Active.Project {
+		return errors.New("deployment inputs changed since the last successful deployment")
+	}
+	return nil
+}
+
+// rollbackStack recovers the original port and service count from a managed HTTP release.
+func (r deploymentRelease) rollbackStack() *deploymentStack {
+	if r.Domain == "" || r.Migrates || len(r.Project+"-handoff") > 128 {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.override.yaml")); !os.IsNotExist(err) {
+		return nil
+	}
+	var manifest releaseManifest
+	if yaml.Unmarshal([]byte(r.Manifest), &manifest) != nil {
+		return nil
+	}
+	port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return nil
+	}
+	stack := newDeploymentStack(r.Project)
+	stack.Domain = r.Domain
+	for name, service := range manifest.Services {
+		stack.Services[name] = map[string]any{"environment": service.Environment}
+	}
+	return &stack
+}
+
+// rollback uses normal replacement when a saved release cannot prove that overlap is safe.
+func (h deploymentHistory) rollback(ctx context.Context, host string, args []string) error {
+	if err := h.Previous.writeDescriptors(); err != nil {
+		return errors.Join(err, h.Active.writeDescriptors())
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	if stack := h.Previous.rollbackStack(); stack != nil {
+		owner, err := proxyDocker(ctx, args, "container", "inspect", "--format", `{{index .Config.Labels "dev.goforj.proxy"}}`, proxyContainer)
+		if err == nil && (owner == "go-v1" || owner == "nginx-v1") {
+			stack.nativeProxy = owner == "go-v1"
+			image := newHandoffTag()
+			defer removeHandoffTag(ctx, args, image)
+			if stack.checkRollbackApp(ctx, args, image) {
+				return h.deploy(ctx, host, args, stack, h.Previous, false)
+			}
+			deploymentProgress.Infof("Could not confirm an HTTP-only App. Replacing without overlap.")
+		}
+	}
+	return h.activate(ctx, host, "deploy", h.Previous, false)
+}
+
 // DeployRollbackCmd reactivates the prior compatible release from the current checkout.
 type DeployRollbackCmd struct{}
 
@@ -196,19 +291,12 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) (runErr error) {
 	if err != nil {
 		return err
 	}
-	if !history.Previous.compatible(history.Active) {
-		return errors.New("no compatible previous release for this target, automatic rollback excludes migrations and configuration changes")
-	}
 	target, err := deploymentDestination()
 	if err != nil {
 		return err
 	}
-	inputs, err := releaseInputs()
-	if err != nil {
+	if err := history.checkRollback(target); err != nil {
 		return err
-	}
-	if inputs != history.Active.Inputs || target.Domain != history.Active.Domain || target.Ingress != history.Active.Ingress || target.Project != history.Active.Project {
-		return errors.New("deployment inputs changed since the last successful deployment")
 	}
 	dockerArgs, err := target.verifiedDocker(ctx, history.Active)
 	if err != nil {
@@ -223,12 +311,13 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	console.Actionf("Restoring %s", target.Project)
-	if err := history.Previous.restore(ctx, target.Host, false); err != nil {
-		return errors.Join(err, history.Active.restore(ctx, target.Host, false))
+	if err := history.rollback(ctx, target.Host, dockerArgs); err != nil {
+		return err
 	}
 	if err := history.record(history.Previous); err != nil {
 		return err
 	}
 	console.Successf("Restored %s", target.Project)
+	console.Infof("Check current addresses with forj deploy:status")
 	return nil
 }

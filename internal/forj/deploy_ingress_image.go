@@ -7,8 +7,9 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"time"
+
+	"goforj.dev/internal/compose"
 )
 
 const ingressVersion = "v0.1.0"
@@ -50,7 +51,7 @@ func installIngressImage(ctx context.Context, dockerArgs []string, arch string) 
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return err
 	}
-	cmd := exec.CommandContext(ctx, "docker", append(dockerArgs, "image", "load")...)
+	cmd := compose.Docker(ctx, dockerArgs, "image", "load")
 	cmd.Stdin = file
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("load ingress: %w: %s", err, out)

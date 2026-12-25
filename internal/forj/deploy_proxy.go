@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 )
 
@@ -22,7 +23,7 @@ const proxyImage = "ghcr.io/goforj/ingress:" + ingressVersion
 
 var dnsLabel = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 
-// deploymentDomain allows a single DNS name, since Caddy interprets paths and wildcards as routing rules.
+// deploymentDomain restricts managed routes to one DNS name for the certificate and HTTP host.
 func deploymentDomain(value string) (string, error) {
 	name := strings.ToLower(strings.TrimSuffix(value, "."))
 	if value == "" {
@@ -44,7 +45,7 @@ func (s *deploymentStack) route(domain string) error {
 	if domain == "" {
 		return nil
 	}
-	if !slices.Contains(s.HTTPApps, project.DefaultAppName) {
+	if !s.defaultHTTP() {
 		return fmt.Errorf("--domain requires a default HTTP App")
 	}
 	s.Domain = domain
@@ -58,7 +59,7 @@ func (s *deploymentStack) route(domain string) error {
 
 // proxyDocker sends every operation to the same daemon selected for the build.
 func proxyDocker(ctx context.Context, dockerArgs []string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", append(dockerArgs, args...)...)
+	cmd := compose.Docker(ctx, dockerArgs, args...)
 	out, err := cmd.Output()
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
