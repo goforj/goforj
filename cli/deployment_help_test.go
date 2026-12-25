@@ -48,6 +48,9 @@ func TestDeploymentOfflineHelp(t *testing.T) {
 			}
 		}
 	}
+	if err := os.WriteFile("compose.yml", []byte(compose.GeneratedHeader+"services: {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, args := range [][]string{{"app", "--help"}, {"admin", "--help"}, {"about", "--help"}} {
 		if _, handled, err := deploymentCommand(args, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), "list ") {
 			t.Errorf("App help should use Docker: %q %v", args, err)
@@ -74,6 +77,39 @@ func TestDeploymentHelpSelection(t *testing.T) {
 	if _, handled, err := deploymentCommand([]string{"deploy", "--dry-run"}, io.Discard); !handled || err == nil || !strings.Contains(err.Error(), "Project root") {
 		t.Errorf("bundle preview: %v", err)
 	}
+}
+
+// TestDeploymentDatabaseEnvironment checks binding ownership before applying production file precedence.
+func TestDeploymentDatabaseEnvironment(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ADMIN_DB_HOST", "development")
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"forj.deploy.yml", "deploy/production.yml"} {
+		if err := os.WriteFile(path, []byte(compose.GeneratedHeader+deploymentFixture+"migrations: [migrate_admin]\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, err := deploymentCommand([]string{"ps"}, io.Discard); !os.IsNotExist(err) {
+		t.Fatalf("missing generated Compose file: %v", err)
+	}
+	if err := os.WriteFile("compose.yml", []byte(compose.GeneratedHeader+"DB_HOST: "+compose.FileValue("ADMIN_DB_HOST")), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check := func(shell bool, args ...string) {
+		t.Helper()
+		cmd, handled, err := deploymentCommand(args, io.Discard)
+		if !handled || cmd == nil || err != nil || slices.Contains(cmd.Env, "ADMIN_DB_HOST=development") != shell {
+			t.Fatalf("unexpected database environment for %v, shell=%v: %v", args, shell, err)
+		}
+	}
+	check(false, "ps")
+	check(false, "--env", "production", "up")
+	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture+"migrations: [migrate_admin]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "up")
 }
 
 // TestDeploymentContextChecks verifies that switching daemons cannot redirect App or Compose commands.

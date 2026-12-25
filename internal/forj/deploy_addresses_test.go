@@ -27,6 +27,7 @@ test -z "$COMPOSE_PROJECT_NAME$DOCKER_CONTEXT" || exit 3
 case "$MODE" in
 bad) echo broken; exit 0;;
 fail) exit 4;;
+database) test -z "${ADMIN_DB_HOST+x}" || exit 5;;
 esac
 echo warning >&2
 echo '{"Project":"other","Service":"app","State":"running","Publishers":[{"URL":"wrong","Protocol":"tcp","PublishedPort":1,"TargetPort":3000}]}'
@@ -65,5 +66,17 @@ echo '{"Project":"shop","Service":"admin","State":"running","Publishers":[{"Prot
 		if _, err := s.addresses(t.Context(), args); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%s: %v", mode, err)
 		}
+	}
+	s.Migrations = []string{"migrate_admin"}
+	t.Setenv("MODE", "database")
+	t.Setenv("ADMIN_DB_HOST", "workstation")
+	if _, err := s.addresses(t.Context(), args); !os.IsNotExist(err) {
+		t.Fatalf("missing manifest: %v", err)
+	}
+	if err := os.WriteFile(deploymentDir+"/compose.yaml", []byte(deploymentHeader+"DB_HOST: ${ADMIN_DB_HOST:?missing ADMIN_DB_HOST}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.addresses(t.Context(), args); err != nil {
+		t.Fatal(err)
 	}
 }

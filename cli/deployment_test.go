@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"goforj.dev/internal/compose"
 )
 
 const deploymentFixture = `project: shop-prod
@@ -164,7 +166,7 @@ esac
 	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
-	d := composeDeployment{Migrations: []string{"migrate_app"}}
+	d := composeDeployment{Binding: compose.Binding{Migrations: []string{"migrate_app"}}}
 	if _, err := d.lifecycle([]string{"compose"}, []string{"deploy", "api"}); err == nil {
 		t.Fatal("service selection bypassed migration gate")
 	}

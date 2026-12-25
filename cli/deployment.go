@@ -20,7 +20,11 @@ import (
 )
 
 // composeDeployment executes App and lifecycle commands against the selected binding.
-type composeDeployment compose.Binding
+type composeDeployment struct {
+	compose.Binding
+	generated bool
+	fileEnv   []string
+}
 
 // selectedDeployment keeps execution, help and completion on the same binding.
 type selectedDeployment struct {
@@ -79,13 +83,13 @@ func selectDeployment(args []string) (*selectedDeployment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	deployment := composeDeployment(binding)
+	deployment := composeDeployment{Binding: binding, generated: bytes.HasPrefix(data, []byte(compose.GeneratedHeader))}
 	if err := deployment.validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return &selectedDeployment{
 		composeDeployment: deployment, args: args, prefix: prefix,
-		saved: path == filepath.Join("deploy", "production.yml") && bytes.HasPrefix(data, []byte(compose.GeneratedHeader)),
+		saved: path == filepath.Join("deploy", "production.yml") && deployment.generated,
 	}, nil
 }
 
@@ -122,6 +126,9 @@ func (d composeDeployment) docker(args ...string) *exec.Cmd {
 		target = []string{"--host", "ssh://" + d.Host}
 	}
 	cmd := compose.Docker(context.Background(), target, args...)
+	if d.fileEnv != nil {
+		cmd.Env = d.fileEnv
+	}
 	cmd.Stderr = os.Stderr
 	return cmd
 }
@@ -151,6 +158,13 @@ func (d composeDeployment) validate() error {
 
 // command separates stack operations from application arguments before selecting a replica.
 func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, error) {
+	if d.generated && len(d.Migrations) > 0 {
+		env, err := compose.FileEnvironment(d.Files[0], d.Host != "")
+		if err != nil {
+			return nil, err
+		}
+		d.fileEnv = env
+	}
 	base := []string{"compose", "--project-name", d.Project}
 	if d.EnvFile == "" {
 		d.EnvFile = os.DevNull

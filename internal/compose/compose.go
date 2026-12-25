@@ -27,6 +27,28 @@ func Environment(remote bool) []string {
 	return result
 }
 
+// FileValue marks an input that the generated Compose file requires from its production .env.
+func FileValue(key string) string {
+	return "${" + key + ":?missing " + key + "}"
+}
+
+// FileEnvironment prevents shell values from taking precedence over generated database settings.
+// Overrides remain free to use other shell variables, even when they have similar names.
+func FileEnvironment(path string, remote bool) ([]string, error) {
+	manifest, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	env := Environment(remote)
+	if !bytes.HasPrefix(manifest, []byte(GeneratedHeader)) || !bytes.Contains(manifest, []byte(":?missing ")) {
+		return env, nil
+	}
+	return slices.DeleteFunc(env, func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return bytes.Contains(manifest, []byte(FileValue(key)))
+	}), nil
+}
+
 // Docker isolates every deployment subprocess from development Compose settings.
 // A target contains only the explicit Docker connection flags, when present.
 func Docker(ctx context.Context, target []string, args ...string) *exec.Cmd {

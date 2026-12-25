@@ -1,9 +1,47 @@
 package compose
 
 import (
+	"os"
 	"slices"
 	"testing"
 )
+
+// TestFileEnvironment limits file precedence to the exact placeholders the generator owns.
+func TestFileEnvironment(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ADMIN_DB_HOST", "shell")
+	t.Setenv("ADMIN_DB_HOST_ALIAS", "keep")
+	t.Setenv("FORJ_APP_APP_DB_PASSWORD", "test-value")
+	t.Setenv("COMPOSE_PROJECT_NAME", "dev")
+	t.Setenv("DOCKER_CONTEXT", "dev")
+	if _, err := FileEnvironment("missing", false); !os.IsNotExist(err) {
+		t.Fatalf("expected missing manifest: %v", err)
+	}
+	const values = "DB_HOST: ${ADMIN_DB_HOST:?missing ADMIN_DB_HOST}\nDB_PASSWORD: ${FORJ_APP_APP_DB_PASSWORD:?missing FORJ_APP_APP_DB_PASSWORD}\n"
+	for _, tc := range []struct {
+		name, manifest string
+		shell          bool
+	}{
+		{"generated", GeneratedHeader + values, false},
+		{"custom", values, true},
+		{"no references", GeneratedHeader + "services: {}", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile("compose.yaml", []byte(tc.manifest), 0600); err != nil {
+				t.Fatal(err)
+			}
+			env, err := FileEnvironment("compose.yaml", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for key, want := range map[string]bool{"ADMIN_DB_HOST=shell": tc.shell, "FORJ_APP_APP_DB_PASSWORD=test-value": tc.shell, "COMPOSE_PROJECT_NAME=dev": false, "DOCKER_CONTEXT=dev": false, "ADMIN_DB_HOST_ALIAS=keep": true} {
+				if slices.Contains(env, key) != want {
+					t.Errorf("unexpected handling of %s", key)
+				}
+			}
+		})
+	}
+}
 
 // TestDocker keeps concurrent port and TLS checks from sharing writable argument storage.
 func TestDocker(t *testing.T) {

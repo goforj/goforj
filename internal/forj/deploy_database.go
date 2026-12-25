@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"goforj.dev/internal/compose"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/envfile"
 	"goforj.dev/project"
@@ -30,7 +31,7 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 		driver := requirement.Driver
 		service := "database_" + name
 		key := "FORJ_" + project.AppEnvironmentPrefix("app-"+name) + "_DB_PASSWORD"
-		password := "${" + key + ":?missing " + key + "}"
+		password := compose.FileValue(key)
 		db, err := databaseService(driver, service, password)
 		if err != nil {
 			return err
@@ -81,7 +82,7 @@ func (s *deploymentStack) externalDatabase(name string, requirement ProjectDescr
 			return false, fmt.Errorf("set %s%s in %s/.env for App %s", prefix, key, deploymentDir, name)
 		}
 		if prefix != "" {
-			env[key] = "${" + prefix + key + ":?missing " + prefix + key + "}"
+			env[key] = compose.FileValue(prefix + key)
 		}
 		if key == "DB_PORT" {
 			if port, err := strconv.ParseUint(value, 10, 16); err != nil || port == 0 {
