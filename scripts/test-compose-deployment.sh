@@ -2,11 +2,24 @@
 # Exercise the source CLI and real Compose against an isolated ACME issuer.
 set -euo pipefail
 umask 077
-if [[ $# != 1 ]]; then
-  echo "Usage: $0 TRUSTED_LOCAL_INGRESS_IMAGE" >&2
+if [[ $# != 1 && ( $# != 2 || -z ${2:-} ) ]]; then
+  echo "Usage: $0 TRUSTED_INGRESS_IMAGE [USER@HOST]" >&2
   exit 2
 fi
 cd "$(dirname "$0")/.."
+target=${2:-}
+if [[ -n "$target" ]]; then
+  # The issuer, proxy, probes and cleanup must all run on the daemon selected by --host.
+  unset DOCKER_CONTEXT
+  export DOCKER_HOST="ssh://$target"
+fi
+first_deploy() {
+  if [[ -n "$target" ]]; then
+    forj deploy --host "$target" "$@"
+  else
+    forj deploy "$@"
+  fi
+}
 image=$(docker image inspect --format '{{.Id}}' -- "$1")
 owner=nginx-v1
 if [[ $(docker image inspect --format '{{index .Config.Labels "dev.goforj.ingress"}}' "$image") == go-v1 ]]; then
@@ -59,7 +72,7 @@ git -C source -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fix
   commit --no-gpg-sign -qm 'test: prepare a disposable deployment'
 git clone -q --local source shop
 cd shop
-forj deploy --domain shop.lab.test --dry-run --json
+first_deploy --domain shop.lab.test --dry-run --json
 test ! -e "$bundle"
 
 # Only the disposable issuer and client share this network with ingress.
@@ -88,7 +101,7 @@ docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
 
 revision=$(git rev-parse HEAD)
-if ! forj deploy --domain shop.lab.test --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
+if ! first_deploy --domain shop.lab.test --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
   cat "$work/first.log" >&2
   exit 1
 fi
@@ -98,6 +111,14 @@ grep -Fq "\"revision\":\"$revision\"" "$work/first.json"
 test -z "$(git status --porcelain --untracked-files=all)"
 forj --env production about --json >"$work/about"
 grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
+if [[ -n "$target" ]]; then
+  grep -Fq "\"host\":\"$target\"" "$work/first.json"
+  # A saved SSH binding must still reach the App with a conflicting workstation configuration.
+  DOCKER_HOST="unix://$work/missing.sock" DOCKER_CONTEXT="$project-missing" \
+    forj --env production app about --json >"$work/saved-host.json"
+  grep -Eq '"environment":[[:space:]]*"production"' "$work/saved-host.json"
+  echo "Verified the saved SSH destination with conflicting Docker overrides."
+fi
 url=https://shop.lab.test/api/v1/hello
 read_app() {
   docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$url"
@@ -112,6 +133,24 @@ grep -Fq '"certificate":{' "$work/serving.json"
 
 first=$(service_id)
 test -n "$first"
+cp "$bundle/.env" "$work/first.env"
+TIMEFORMAT='Repeat deployment took %3R seconds.'
+if ! { time forj deploy --revision "$revision" --json >"$work/repeated.json"; } 2>"$work/repeated.log"; then
+  cat "$work/repeated.log" >&2
+  exit 1
+fi
+cat "$work/repeated.log" >&2
+if grep -Fq 'Created .env with fresh local secrets' "$work/first.log" "$work/repeated.log"; then
+  echo "Revision builds must not announce temporary development credentials" >&2
+  exit 1
+fi
+test ! -e .env
+cmp "$bundle/.env" "$work/first.env"
+grep -Fq "\"revision\":\"$revision\"" "$work/repeated.json"
+test "$(service_id)" = "$first"
+test "$(read_app)" = 'Hello, World!'
+echo "Verified a repeat deployment kept the healthy App container."
+
 docker network disconnect "$project-ingress" "$edge"
 docker stop -t 35 "$edge" >/dev/null
 forj deploy --revision "$revision" --json >"$work/reconnected.json"
@@ -208,7 +247,7 @@ grep -F 'forj --env production up' "$work/stopped"
 if grep -Fq 'deploy:status --logs' "$work/stopped"; then exit 1; fi
 # A second checkout has no history, but down has preserved the first App's data.
 git clone -q --local "$work/source" "$work/fresh"
-if (cd "$work/fresh" && forj deploy --revision "$revision" --json) >"$work/foreign.json" 2>"$work/foreign.log"; then
+if (cd "$work/fresh" && first_deploy --revision "$revision" --json) >"$work/foreign.json" 2>"$work/foreign.log"; then
   echo "Expected the fresh clone to require the original credentials" >&2
   exit 1
 fi

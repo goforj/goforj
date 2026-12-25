@@ -189,6 +189,14 @@ To repeat the HTTPS test on an isolated Docker daemon, load a trusted GoForj Ing
 scripts/test-compose-deployment.sh ghcr.io/goforj/ingress:v0.1.0
 ```
 
+To run the same test from your workstation, load the image on an isolated Linux Docker host and supply its SSH destination. The workstation needs the Project build tools, Docker CLI and Compose. The remote host needs Docker and SSH access.
+
+```sh
+scripts/test-compose-deployment.sh ghcr.io/goforj/ingress:v0.1.0 deploy@lab.example.com
+```
+
+The script times a second deployment of the same Git revision. It checks that the App container and production credentials stay unchanged, then disconnects the Project network and stops the test proxy to exercise recovery. The SSH run also checks that a saved destination wins over conflicting workstation settings.
+
 ### Clean CI checkout, database selection and missing build files
 
 On December 25, 2026, repeated the following checks from macOS arm64 against local Linux containers.
