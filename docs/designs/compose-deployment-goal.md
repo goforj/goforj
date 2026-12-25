@@ -259,3 +259,24 @@ Adding an `admin` App to the running Project created one new PostgreSQL password
 With the test at `4a67103b`, a macOS arm64 workstation deployed to Debian amd64 over SSH with native ingress `e263b5e`. A repeat deployment with SSH connection reuse took 11.22 seconds. It kept the healthy App container and left `deploy/production/.env` byte-for-byte unchanged. Building the pinned revision left no development `.env` in the checkout.
 
 The test verified 1,029 HTTPS responses during replacement and recovery. An earlier SSH run with v0.1.0 verified 1,025. Both remote runs reached the saved deployment despite conflicting local Docker settings and restored HTTPS after disconnecting the Project network and stopping the proxy. A local Docker run with v0.1.0 verified 453 responses.
+
+### Native HTTPS and published ports
+
+With `9ba0ff47`, a fresh Project needed one command and no manual image build to select the native preview.
+
+```sh
+forj deploy --host deploy@shop.example.com --domain shop.example.com --ingress native
+```
+
+The CLI verified [ingress 55c7aad](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3), built its native target and selected the resulting image by ID on Linux arm64 and Debian amd64 over SSH. A test adapter checked the bootstrap arguments and used an isolated network, private ACME directory and disposable storage in place of the public sockets and shared volume. Both deployments verified TLS and reused the proxy on the next `forj deploy`. These checks used a private issuer.
+
+The HTTPS test at `8a37ecaf` verified 465 responses locally and 1,018 over SSH during replacement, failed startup and rollback. It then served the same App through HTTPS and a private TCP test listener. After `forj deploy:unroute`, the TCP listener still reached the App through `forj --env production up`. The next `forj deploy --publish none` removed the listener and left the App running. A separate run with the released v0.1.0 proxy verified 482 HTTPS responses on arm64.
+
+The [transport test](../../scripts/test-compose-ports.sh) starts a private Project, then publishes TCP and UDP on the same host port. It uses Compose's `!override` tag to bind only to loopback and Python 3 on the Docker host for the test client. The Debian run used Compose 2.26.1.
+
+```sh
+scripts/test-compose-ports.sh
+scripts/test-compose-ports.sh deploy@lab.example.com
+```
+
+Each host verified 50 TCP responses and 50 UDP replies across repeat deployment, restart and two rejected attempts to deploy without publication settings. One checkout had no history and the other had an earlier private release. The repeat kept the App, proxy and credentials unchanged. Removing the mappings left no transport container or network. The App still reported production through `forj --env production app about`.
