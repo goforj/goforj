@@ -116,3 +116,42 @@ esac`
 	t.Setenv("MODE", "logfailure")
 	check(DeployStatusCmd{Logs: true}, "logs for app")
 }
+
+// TestDeploymentAccess keeps private URLs tied to live App mappings after a port change.
+func TestDeploymentAccess(t *testing.T) {
+	release := deploymentRelease{Apps: []string{"app", "admin", "worker"}, Manifest: `services:
+  app:
+    environment: {API_HTTP_PORT: "3000"}
+  admin:
+    environment: {API_HTTP_PORT: "8080"}
+  worker: {}
+  db:
+    environment: {API_HTTP_PORT: "3306"}`}
+	status := deploymentStatus{Services: []serviceStatus{
+		{Service: "app", State: "running", Ports: "3000/tcp, 127.0.0.1:1->3000/udp, 0.0.0.0:2->3000/tcp, 127.0.0.1:3->5000/tcp, 127.0.0.1:41001->3000/tcp"},
+		{Service: "admin", State: "running", Ports: "127.0.0.1:41002->8080/tcp"},
+		{Service: "app", State: "exited", Ports: "127.0.0.1:4->3000/tcp"},
+		{Service: "worker", State: "running", Ports: "127.0.0.1:5->3000/tcp"},
+		{Service: "db", State: "running", Ports: "127.0.0.1:6->3306/tcp"},
+	}}
+	var out strings.Builder
+	status.printAccess(&out, "dev@host:2222", release)
+	urls := "HTTP     app · http://127.0.0.1:41001 (Docker host)\nHTTP     admin · http://127.0.0.1:41002 (Docker host)\n"
+	if got := out.String(); got != urls+"Tunnel   ssh -N -L 127.0.0.1:41001:127.0.0.1:41001 -L 127.0.0.1:41002:127.0.0.1:41002 -p 2222 dev@host\n" {
+		t.Fatal(got)
+	}
+	out.Reset()
+	status.printAccess(&out, "", release)
+	if out.String() != urls {
+		t.Fatal(out.String())
+	}
+	out.Reset()
+	status.Ingress = "external"
+	status.printAccess(&out, "host", release)
+	status.Ingress = "loopback"
+	release.Manifest = "broken"
+	status.printAccess(&out, "host", release)
+	if out.Len() != 0 {
+		t.Fatal(out.String())
+	}
+}

@@ -150,3 +150,15 @@ On December 24, 2026, provisioned a disposable Debian 13 guest and deployed two 
 GitHub delivered a signed [push to the test branch](https://github.com/goforj/compose-deploy-smoke/commit/06a3b8599ba2bb5eb34ce9db6931e2883a78a9fa). The listener returned 202, fast-forwarded the checkout and deployed that exact revision. The private API returned the new response. GitHub redelivery returned 204. The public App stayed ready. Removed the webhook and archived the public test repository.
 
 The public App returned 308 over HTTP and 200 over HTTPS with a trusted Let's Encrypt certificate. A second release changed its API response. A deliberately failing candidate exited before readiness and the second release kept serving. Running `forj deploy:rollback` restored the original response and preserved the certificate serial. The status report showed the restored manifest as current, the second release as previous, the live upstream, service health and certificate expiry. Removing the route left both private Apps ready. Removed the temporary DNS record, firewall rules, forwarding, guest, disks, key and staging directory.
+
+### Native GoForj Ingress on a shared Docker host
+
+On December 24, 2026, generated two API Projects under a temporary directory. The Linux test node already had Docker. The first private deployment took one command after project creation, with no prompts or infrastructure edits. The printed address served `/-/ready`. The production `ps`, `logs`, `about`, and `app hello:world` commands reached the deployed App.
+
+Built the pooled image from [GoForj Ingress 8e0f933](https://github.com/goforj/ingress/commit/8e0f933) on the node. A test layer supplied the private ACME directory and its root certificate. The first managed deployment used `FORJ_INGRESS_IMAGE`. The CLI started the proxy and published ports 80 and 443. A dedicated Docker network let the private authority resolve the two test hostnames. HTTP returned 308 and a client that trusted the lab root retrieved the App response over HTTPS.
+
+Changed the response at `/api/v1/hello` and ran `forj deploy` without the image variable. A client opened a fresh verified TLS connection for each request. It received 400 responses from the first release and 304 from the second. All 704 returned HTTP 200. A repeat deployment preserved the App container ID and both release IDs. A candidate that exited before readiness left the second release healthy. The second Project reused the proxy and could not claim the first hostname.
+
+Ran `forj deploy:rollback` and checked the restored release ID and original response over HTTPS. The SSH tunnel printed by `forj deploy:status` reached the correct App before and after its port changed. Stopping the second App left the first ready. Running `forj --env production up` restored the second. Restarting the proxy preserved both routes and the first certificate's serial number. Withdrawing one route left its App accessible over SSH and the other Project reachable over HTTPS.
+
+This run exercised the native proxy with a private authority. The public Let's Encrypt checks above used the released GoForj Ingress image.

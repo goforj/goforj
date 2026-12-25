@@ -91,7 +91,8 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		return err
 	}
 	image := os.Getenv("FORJ_INGRESS_IMAGE")
-	if image != "" && container != "" && containers != proxyContainer+" go-v1" {
+	s.nativeProxy = containers == proxyContainer+" go-v1"
+	if image != "" && container != "" && !s.nativeProxy {
 		return fmt.Errorf("FORJ_INGRESS_IMAGE cannot replace an existing managed proxy")
 	}
 	if container == "" {
@@ -108,6 +109,7 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 				return fmt.Errorf("FORJ_INGRESS_IMAGE requires a GoForj native ingress image")
 			}
 			owner, image = kind, id
+			s.nativeProxy = true
 		} else {
 			image = proxyImage
 			if err := installIngressImage(ctx, dockerArgs, arch); err != nil {

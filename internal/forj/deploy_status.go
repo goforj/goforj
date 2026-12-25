@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"goforj.dev/command"
+	"gopkg.in/yaml.v3"
 )
 
 // DeployStatusCmd inspects the saved production destination without building or starting services.
@@ -87,11 +88,12 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if target.Host == "" {
-		target.Host = "active Docker context"
+	host := target.Host
+	if host == "" {
+		host = "active Docker context"
 	}
 	run := func(a ...string) (string, error) { return proxyDocker(ctx, args, a...) }
-	status := deploymentStatus{SchemaVersion: 1, Project: target.Project, Host: target.Host, Domain: target.Domain, Ingress: target.Ingress, Current: h.Active.summary()}
+	status := deploymentStatus{SchemaVersion: 1, Project: target.Project, Host: host, Domain: target.Domain, Ingress: target.Ingress, Current: h.Active.summary()}
 	if status.Ingress == "" {
 		status.Ingress = "loopback"
 	}
@@ -128,6 +130,7 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 		return json.NewEncoder(os.Stdout).Encode(status)
 	}
 	status.print(os.Stdout)
+	status.printAccess(os.Stdout, target.Host, h.Active)
 	if c.Logs {
 		for _, svc := range status.Services {
 			if svc.ID == "" {
@@ -204,4 +207,37 @@ func (s deploymentStatus) print(out io.Writer) {
 		}
 	}
 	fmt.Fprintln(out, "Logs     forj deploy:status --logs")
+}
+
+// printAccess pairs live loopback mappings with the last release's HTTP ports.
+// Missing or older manifests still allow service inspection without guessing a URL.
+func (s deploymentStatus) printAccess(out io.Writer, host string, release deploymentRelease) {
+	var manifest struct {
+		Services map[string]struct {
+			Environment map[string]string
+		}
+	}
+	if s.Ingress == "external" || yaml.Unmarshal([]byte(release.Manifest), &manifest) != nil {
+		return
+	}
+	var forwards []string
+	for _, svc := range s.Services {
+		if svc.State != "running" || !slices.Contains(release.Apps, svc.Service) {
+			continue
+		}
+		port := manifest.Services[svc.Service].Environment["API_HTTP_PORT"]
+		if port == "" {
+			continue
+		}
+		for mapping := range strings.SplitSeq(svc.Ports, ",") {
+			endpoint, target, ok := strings.Cut(strings.TrimSpace(mapping), "->")
+			if ok && target == port+"/tcp" && deploymentLoopback(endpoint) {
+				fmt.Fprintf(out, "HTTP     %s · http://%s (Docker host)\n", svc.Service, endpoint)
+				forwards = append(forwards, endpoint)
+			}
+		}
+	}
+	if tunnel := deploymentTunnel(host, forwards); tunnel != "" {
+		fmt.Fprintln(out, "Tunnel  ", tunnel)
+	}
 }

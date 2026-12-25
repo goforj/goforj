@@ -68,6 +68,7 @@ case "$*" in
 "inspect "*) step status; echo exited;;
 "exec forj-ingress ingress register "*shop-handoff:3000) step switch;;
 "exec forj-ingress ingress register "*shop-web:3000) step publish;;
+"exec forj-ingress ingress drain --domain shop.example.com") step native-drain;;
 "exec forj-ingress sh "*) step drain;;
 "ps -q "*) step recover; echo "$HEALTHY";;
 "stop $ID") step stop;;
@@ -80,6 +81,8 @@ esac`
 		wantErr           bool
 	}{
 		{"replace", "", normal, false},
+		{"native", "", strings.ReplaceAll(normal, " drain", " native-drain"), false},
+		{"native", "native-drain", "list find start find ready switch native-drain", true},
 		{"multiple", "", strings.Replace(normal, " up ", " deploy ", 1), false},
 		{"first", "", "list deploy publish", false},
 		{"override", "", "deploy publish", false},
@@ -125,6 +128,8 @@ esac`
 			next.Manifest = deploymentHeader + "new"
 			stack := handoffStack()
 			switch tc.mode {
+			case "native":
+				stack.nativeProxy = true
 			case "multiple":
 				stack.Services["worker"] = map[string]any{}
 			case "first":

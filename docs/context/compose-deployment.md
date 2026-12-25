@@ -30,7 +30,7 @@ For CI, run `forj deploy --json`. On success, standard output contains one JSON 
 
 ## Inspect production
 
-Run `forj deploy:status` in the checkout used to deploy. The command verifies the saved Docker daemon, then reports containers, health and published ports. For GoForj Ingress it shows the upstream, TLS issuer and certificate expiry. Verify public DNS and connectivity separately.
+Run `forj deploy:status` in the checkout used to deploy. The command verifies the saved Docker daemon, then reports containers, health and published ports. For GoForj Ingress it shows the upstream, TLS issuer and certificate expiry. For running web Apps, the text report also shows the current loopback URLs and an SSH tunnel command for remote hosts. Run it again after a rollback or restart to find changed ports. Verify public DNS and connectivity separately.
 
 ```sh
 forj deploy:status
@@ -80,9 +80,9 @@ Point your domain at the Docker host and allow incoming connections on ports 80 
 forj deploy --host deploy@shop.example.com --domain shop.example.com
 ```
 
-On a fresh host, the CLI downloads the [GoForj Ingress release](https://github.com/goforj/ingress/releases/tag/v0.1.0) for the host architecture, verifies the pinned SHA-256 checksum and loads it through Docker. No registry login is required. The shared `forj-ingress` container runs NGINX and connects to a dedicated network for this Project's default HTTP App. Protect the `forj-ingress-data` volume. It contains route configuration, certificate keys and ACME state.
+On a fresh host, the CLI downloads the [GoForj Ingress release](https://github.com/goforj/ingress/releases/tag/v0.1.0) for the host architecture, verifies the pinned SHA-256 checksum and loads it through Docker. No registry login is required. The released `forj-ingress` container uses NGINX and connects to a dedicated network for this Project's default HTTP App. Protect the `forj-ingress-data` volume. It contains route configuration, certificate keys and ACME state.
 
-To try the experimental Go server on a fresh host, build the `native` target from the ingress checkout on that host. Set `FORJ_INGRESS_IMAGE` when deploying the first Project. Use a trusted build since this bypasses the release download and checksum. The CLI checks the image label and starts the inspected image ID without pulling it.
+To try native GoForj Ingress on a fresh host, use the [ingress source branch](https://github.com/goforj/ingress/tree/bench/ingress-workloads). Build the `native` target on the host for standard Go HTTP forwarding, or `pooled` for the experimental HTTP/1.1 pool. Set `FORJ_INGRESS_IMAGE` when deploying the first Project. Use a trusted build since this bypasses the release download and checksum. The CLI checks the image label and starts the inspected image ID without pulling it.
 
 ```sh
 # On the Docker host, from the ingress checkout
@@ -119,9 +119,9 @@ Each checkout remembers its domain for `forj deploy`. GoForj rejects a name that
 
 ### Update an HTTP App under traffic
 
-Run `forj deploy` from the source checkout. When GoForj Ingress already serves the domain, the CLI can start a temporary copy of the default HTTP App alongside the running one. It checks readiness, switches HTTPS to the temporary container and waits for the previous NGINX workers to finish. Compose then replaces the main service. Once that service is healthy, the CLI switches traffic back, waits for outstanding requests and removes the temporary container.
+Run `forj deploy` from the source checkout. When GoForj Ingress already serves the domain, the CLI can start a temporary copy of the default HTTP App alongside the running one. It checks readiness, switches HTTPS to the temporary container and waits for requests on the previous upstream to finish. Compose then replaces the main service. Once that service is healthy, the CLI switches traffic back, waits for outstanding requests and removes the temporary container.
 
-Allow enough memory for both processes. They share the App data volume. NGINX gives retiring workers up to 30 seconds to finish, so long requests and WebSockets can disconnect. Loopback clients still connect directly to the Compose service.
+Allow enough memory for both processes. They share the App data volume. Native GoForj Ingress tracks active requests by domain. The CLI runs `ingress drain --domain` before retiring an upstream. The released image waits for NGINX workers to finish. Long requests and WebSockets can exceed the drain period. Loopback clients still connect directly to the Compose service.
 
 This applies to a default App whose only role is HTTP. Projects with migration services or `compose.override.yaml` use the usual Compose replacement order. The same applies to legacy Caddy hosts, external proxies, portable bundles and explicit rollbacks.
 
@@ -255,4 +255,4 @@ forj --env production ps
 
 Source deployments save the two most recent distinct Compose definitions in `_data/forj/production-releases.json`. Keep the generated image directories in `deploy/production/`. Recovery rebuilds the previous binaries into containers from those directories. It uses the current production secrets. It never rewrites your source files.
 
-If Compose startup fails during `forj deploy`, GoForj tries to restore the last healthy definition and returns the original failure. The Docker daemon, Project, Apps, domain, production environment file and overrides must match. Both releases must be free of migration services. For database-backed releases, check schema compatibility and plan recovery separately. A container can be unavailable during replacement, and loopback ports can change. Use `forj --env production ps` to check the current ports. Plain Compose and commands inside a portable directory do not manage release history.
+If Compose startup fails during `forj deploy`, GoForj tries to restore the last healthy definition and returns the original failure. The Docker daemon, Project, Apps, domain, production environment file and overrides must match. Both releases must be free of migration services. For database-backed releases, check schema compatibility and plan recovery separately. A container can be unavailable during replacement, and loopback ports can change. Run `forj deploy:status` to check the restored release, current ports, and SSH tunnel. Plain Compose and commands inside a portable directory do not manage release history.

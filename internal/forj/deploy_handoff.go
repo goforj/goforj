@@ -59,7 +59,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	}
 	if id != "" && upstream != name+":"+port {
 		// A previous client can stop after switching back but before retiring its candidate.
-		if err := drainIngress(ctx, args); err != nil {
+		if err := s.drainIngress(ctx, args); err != nil {
 			return err
 		}
 		if err := retireHandoff(ctx, args, id); err != nil {
@@ -101,7 +101,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 
 // replaceBehindHandoff keeps the candidate alive until both the replacement and route are confirmed.
 func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string, id, name string, activate func() error) error {
-	if err := drainIngress(ctx, args); err != nil {
+	if err := s.drainIngress(ctx, args); err != nil {
 		return err
 	}
 	activationErr := activate()
@@ -119,7 +119,7 @@ func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string
 	if err := s.proxyRoute(ctx, args, "publish"); err != nil {
 		return errors.Join(activationErr, fmt.Errorf("kept %s for HTTPS, retry deployment: %w", name, err))
 	}
-	if err := drainIngress(ctx, args); err != nil {
+	if err := s.drainIngress(ctx, args); err != nil {
 		return errors.Join(activationErr, err)
 	}
 	return errors.Join(activationErr, retireHandoff(ctx, args, id))
@@ -194,10 +194,18 @@ func waitHandoff(ctx context.Context, args []string, id, port string) error {
 	}
 }
 
-// drainIngress waits for the previous NGINX workers to release their upstream connections.
-func drainIngress(ctx context.Context, args []string) error {
+// drainIngress lets active requests finish before the outgoing App stops.
+// Native ingress tracks requests per domain and has no shell or NGINX workers.
+func (s deploymentStack) drainIngress(ctx context.Context, args []string) error {
 	ctx, cancel := context.WithTimeout(ctx, 38*time.Second)
 	defer cancel()
+	if s.nativeProxy {
+		_, err := proxyDocker(ctx, args, "exec", proxyContainer, "ingress", "drain", "--domain", s.Domain)
+		if err != nil {
+			return fmt.Errorf("drain ingress for %s: %w", s.Domain, err)
+		}
+		return nil
+	}
 	_, err := proxyDocker(ctx, args, "exec", proxyContainer, "sh", "-ec", strings.TrimSpace(`
 for i in $(seq 1 330); do
   workers=$(ps -o args)

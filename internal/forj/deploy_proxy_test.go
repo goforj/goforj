@@ -345,6 +345,9 @@ esac`
 			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %s: %v", tc.want, err)
 			}
+			if err == nil && !stack.nativeProxy {
+				t.Fatal("missing native drain selection")
+			}
 			data, err := os.ReadFile("run")
 			if tc.want != "" || tc.existing != "" {
 				if !os.IsNotExist(err) {

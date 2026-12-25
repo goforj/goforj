@@ -253,6 +253,13 @@ func (c *DeployCmd) Run(ctx context.Context) (runErr error) {
 	return nil
 }
 
+// deploymentLoopback limits suggested forwarding commands to published host-local TCP ports.
+func deploymentLoopback(endpoint string) bool {
+	addr, port, err := net.SplitHostPort(endpoint)
+	n, parseErr := strconv.ParseUint(port, 10, 16)
+	return err == nil && addr == "127.0.0.1" && parseErr == nil && n > 0
+}
+
 // deploymentTunnel forwards private HTTP ports on a validated SSH target without exposing public listeners.
 func deploymentTunnel(host string, endpoints []string) string {
 	if host == "" {
@@ -260,11 +267,7 @@ func deploymentTunnel(host string, endpoints []string) string {
 	}
 	args := []string{"ssh", "-N"}
 	for _, endpoint := range endpoints {
-		addr, port, err := net.SplitHostPort(endpoint)
-		if err != nil || addr != "127.0.0.1" {
-			continue
-		}
-		if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		if !deploymentLoopback(endpoint) {
 			continue
 		}
 		args = append(args, "-L", endpoint+":"+endpoint)
@@ -505,6 +508,7 @@ ENTRYPOINT ["/app"]
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
 	legacyProxy bool
+	nativeProxy bool
 	Migrations  []string                       `yaml:"-"`
 	Ingress     string                         `yaml:"-"`
 	Roles       map[string]deploymentAppReport `yaml:"-"`
