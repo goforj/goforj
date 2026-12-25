@@ -77,84 +77,136 @@ func hasLegacyProxy(ctx context.Context, args []string) bool {
 	return err == nil && owner == "v1"
 }
 
+// sharedProxy records only a validated Docker name and the state needed for startup.
+type sharedProxy struct {
+	name, owner string
+	running     bool
+}
+
+// concurrentProxy allows for the interval between Docker reserving a name and listing the container.
+func concurrentProxy(ctx context.Context, inspect func() (sharedProxy, error), cause error, launched bool) (sharedProxy, error) {
+	for retry := 0; ; retry++ {
+		proxy, err := inspect()
+		if err != nil || proxy.name == legacyProxyContainer {
+			return sharedProxy{}, errors.Join(cause, err)
+		}
+		if proxy.name == proxyContainer {
+			return proxy, nil
+		}
+		// A container holding a published port is already visible. Only a name reservation can lag.
+		if !launched || retry == 5 {
+			return sharedProxy{}, cause
+		}
+		select {
+		case <-ctx.Done():
+			return sharedProxy{}, errors.Join(cause, ctx.Err())
+		case <-time.After(100 * time.Millisecond << retry):
+		}
+	}
+}
+
+// sharedProxyImage verifies the requested image before Docker can create a named container.
+func (s deploymentStack) sharedProxyImage(ctx context.Context, dockerArgs []string, arch, image string) (string, string, error) {
+	if s.Ingress == "native" && image == "" {
+		var err error
+		image, err = buildNativeIngress(ctx, dockerArgs, arch)
+		if err != nil {
+			return "", "", err
+		}
+	}
+	if image != "" {
+		// Pin the inspected ID so a concurrent re-tag cannot replace the selected image.
+		info, err := proxyDocker(ctx, dockerArgs, "image", "inspect", "--format", `{{index .Config.Labels "dev.goforj.ingress"}} {{.Id}}`, "--", image)
+		if err != nil {
+			return "", "", fmt.Errorf("load the native ingress image on this Docker host first: %w", err)
+		}
+		kind, id, _ := strings.Cut(info, " ")
+		digest, ok := strings.CutPrefix(id, "sha256:")
+		if kind != "go-v1" || !ok || !validDockerID(digest) {
+			return "", "", fmt.Errorf("FORJ_INGRESS_IMAGE requires a GoForj native ingress image")
+		}
+		return kind, id, nil
+	}
+	if err := installIngressImage(ctx, dockerArgs, arch); err != nil {
+		return "", "", err
+	}
+	return "nginx-v1", proxyImage, nil
+}
+
+// launch reserves the host-wide name and public ports with one Docker command.
+func (p sharedProxy) launch(ctx context.Context, dockerArgs []string, image string) error {
+	args := []string{"run", "-d", "--pull=never", "--name", p.name, "--label", proxyOwner + "=" + p.owner,
+		"--restart", "unless-stopped", "-p", "80:80", "-p", "443:443", "-v", "forj-ingress-data:/data"}
+	if p.owner == "go-v1" {
+		// Allow the native server's 30-second drain to finish before Docker kills it.
+		args = append(args, "--stop-timeout", "35")
+	}
+	_, err := proxyDocker(ctx, dockerArgs, append(args, image)...)
+	return err
+}
+
 // prepareProxy checks ownership before reusing host-wide resources.
 func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string, arch string) error {
 	if s.Domain == "" {
 		return nil
 	}
 	run := func(args ...string) (string, error) { return proxyDocker(ctx, dockerArgs, args...) }
-	containers, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", `{{if eq .State "running"}}running {{end}}{{.Names}} {{.Label "dev.goforj.proxy"}}`)
-	if err != nil {
-		return err
+	inspect := func() (sharedProxy, error) {
+		row, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", `{{if eq .State "running"}}running {{end}}{{.Names}} {{.Label "dev.goforj.proxy"}}`)
+		if err != nil {
+			return sharedProxy{}, err
+		}
+		return selectProxy(row)
 	}
-	containers, running := strings.CutPrefix(containers, "running ")
-	container, err := selectProxy(containers)
+	proxy, err := inspect()
 	if err != nil {
 		return err
 	}
 	image := os.Getenv("FORJ_INGRESS_IMAGE")
-	s.nativeProxy = containers == proxyContainer+" go-v1"
-	if s.Ingress == "native" && container != "" && !s.nativeProxy {
+	existingNGINX := proxy.owner == "nginx-v1"
+	var createErr error
+	if proxy.name == "" {
+		createErr = checkPortConflicts(ctx, dockerArgs, "", []string{"tcp:80", "tcp:443"})
+		launched := createErr == nil
+		if launched {
+			owner, id, err := s.sharedProxyImage(ctx, dockerArgs, arch, image)
+			if err != nil {
+				return err
+			}
+			proxy = sharedProxy{name: proxyContainer, owner: owner, running: true}
+			createErr = proxy.launch(ctx, dockerArgs, id)
+		}
+		if createErr != nil {
+			// A different Project can claim the name or bind the ports between discovery and launch.
+			// Never start its container mid-creation. The health check waits for it to become ready.
+			proxy, err = concurrentProxy(ctx, inspect, createErr, launched)
+			if err != nil {
+				return err
+			}
+		}
+	}
+	container := proxy.name
+	s.nativeProxy = proxy.owner == "go-v1"
+	if s.Ingress == "native" && !s.nativeProxy {
 		return fmt.Errorf("--ingress native cannot replace the existing managed proxy on this host. Use --ingress loopback to keep it")
 	}
-	if image != "" && container != "" && !s.nativeProxy {
+	if image != "" && !s.nativeProxy {
 		return fmt.Errorf("FORJ_INGRESS_IMAGE cannot replace an existing managed proxy")
 	}
-	if container == "" {
-		if err := checkPortConflicts(ctx, dockerArgs, "", []string{"tcp:80", "tcp:443"}); err != nil {
-			return err
-		}
-		container = proxyContainer
-		owner := "nginx-v1"
-		if s.Ingress == "native" && image == "" {
-			image, err = buildNativeIngress(ctx, dockerArgs, arch)
-			if err != nil {
-				return err
-			}
-		}
-		if image != "" {
-			// Pin the inspected ID so a concurrent re-tag cannot replace the selected image.
-			info, err := run("image", "inspect", "--format", `{{index .Config.Labels "dev.goforj.ingress"}} {{.Id}}`, "--", image)
-			if err != nil {
-				return fmt.Errorf("load the native ingress image on this Docker host first: %w", err)
-			}
-			kind, id, _ := strings.Cut(info, " ")
-			digest, ok := strings.CutPrefix(id, "sha256:")
-			if kind != "go-v1" || !ok || !validDockerID(digest) {
-				return fmt.Errorf("FORJ_INGRESS_IMAGE requires a GoForj native ingress image")
-			}
-			owner, image = kind, id
-			s.nativeProxy = true
-		} else {
-			image = proxyImage
-			if err := installIngressImage(ctx, dockerArgs, arch); err != nil {
-				return err
-			}
-		}
-		args := []string{"run", "-d", "--pull=never", "--name", container, "--label", proxyOwner + "=" + owner,
-			"--restart", "unless-stopped", "-p", "80:80", "-p", "443:443", "-v", "forj-ingress-data:/data"}
-		if owner == "go-v1" {
-			// Allow the native server's 30-second drain to finish before Docker kills it.
-			args = append(args, "--stop-timeout", "35")
-		}
-		if _, err := run(append(args, image)...); err != nil {
-			return err
-		}
-	} else if !running {
+	if !proxy.running && createErr == nil {
 		if _, err := run("start", container); err != nil {
 			return err
 		}
 	}
 	s.legacyProxy = container == legacyProxyContainer
-	existingNGINX := containers == proxyContainer+" nginx-v1"
-	s.probeNGINX = existingNGINX && !running
+	s.probeNGINX = existingNGINX && !proxy.running
 	if !s.legacyProxy {
 		deadline := time.Now().Add(10 * time.Second)
 		for {
 			if _, err := run("exec", container, "ingress", "health"); err == nil {
 				break
 			} else if ctx.Err() != nil || time.Now().After(deadline) {
-				return fmt.Errorf("ingress did not start: %w", err)
+				return errors.Join(createErr, fmt.Errorf("ingress did not start: %w", err))
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
@@ -202,16 +254,16 @@ exec curl -q --noproxy '*' --resolve "$1:443:127.0.0.1" --max-time 2 --retry 4 -
 }
 
 // selectProxy preserves existing Caddy hosts and refuses to take over unowned containers.
-func selectProxy(containers string) (string, error) {
-	switch strings.TrimSpace(containers) {
+func selectProxy(containers string) (sharedProxy, error) {
+	row, running := strings.CutPrefix(strings.TrimSpace(containers), "running ")
+	switch row {
 	case "":
-		return "", nil
-	case proxyContainer + " nginx-v1", proxyContainer + " go-v1":
-		return proxyContainer, nil
-	case legacyProxyContainer + " v1":
-		return legacyProxyContainer, nil
+		return sharedProxy{}, nil
+	case proxyContainer + " nginx-v1", proxyContainer + " go-v1", legacyProxyContainer + " v1":
+		name, owner, _ := strings.Cut(row, " ")
+		return sharedProxy{name: name, owner: owner, running: running}, nil
 	default:
-		return "", fmt.Errorf("expected one GoForj-managed proxy, check docker ps -a for %s and %s", proxyContainer, legacyProxyContainer)
+		return sharedProxy{}, fmt.Errorf("expected one GoForj-managed proxy, check docker ps -a for %s and %s", proxyContainer, legacyProxyContainer)
 	}
 }
 

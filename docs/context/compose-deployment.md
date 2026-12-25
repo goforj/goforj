@@ -323,6 +323,8 @@ Run `forj --env production start app` to start the existing container. Compose c
 
 ## Coordinate deployments
 
+Different Projects can deploy to the same host at the same time. If two first deployments both try to install GoForj Ingress, Docker reserves the shared name for one proxy. The other deployment checks its ownership, compatibility and health before adding a route. Choose the same proxy for both Projects when setting up a fresh host.
+
 Source `forj deploy` and `forj deploy:rollback` commands use an empty Docker volume named `forj-deploy-lock-<project>` on the target daemon while activating a release. A concurrent deployment from another checkout exits with the lock name. Retry after the first command finishes. Plain Compose and direct operations in a portable bundle bypass this lock.
 
 If the client is killed or loses its connection, a lock can remain. Check running CI jobs, other operators and target containers first. Confirm the exact volume has the `dev.goforj.deploy.owner` label and no deployment is running. Only then remove that lock volume on the target daemon with `docker volume rm <lock-name>` and retry. Leave all data volumes intact.

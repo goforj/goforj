@@ -282,3 +282,9 @@ scripts/test-compose-ports.sh deploy@lab.example.com
 Each host verified 50 TCP responses and 50 UDP replies across repeat deployment, restart and two rejected attempts to deploy without publication settings. One checkout had no history and the other had an earlier private release. The repeat kept the App, proxy and credentials unchanged. Removing the mappings left no transport container or network. The App still reported production through `forj --env production app about`.
 
 On both hosts, a second Project with a compile error tried to claim the same TCP and UDP ports. Each attempt reported the occupied port and Docker container before compilation. It left no deployment bundle, credentials or saved destination. The original Project kept both listeners. This check covers existing Docker bindings when the new Project has no Compose override. Docker resolves races and bindings held by other processes at startup.
+
+### Simultaneous first deployments
+
+Two independent Projects, Shop and Ledger, ran `forj deploy --domain <hostname> --ingress native --json` on a host without a managed proxy. The private ACME test adapter held both clients at `docker run` until each had verified its native image. Docker then arbitrated the name `forj-ingress`. At `cb082810` one command failed with a name conflict. A single immediate lookup could still miss the reserved container.
+
+With bounded discovery retries, both commands succeeded on Linux arm64 and Debian amd64 over SSH. Each Project had a separate network, hostname and response body. The client verified ten HTTPS responses from each App against the private issuer. Running `forj deploy:unroute` for Shop left Ledger serving its own response. The tests in `internal/forj/deploy_proxy_test.go` also exercise delayed visibility, cancellation, a conflicting owner and an incompatible proxy.

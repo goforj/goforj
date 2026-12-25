@@ -1,11 +1,15 @@
 package forj
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"goforj.dev/project"
 )
@@ -121,12 +125,18 @@ caddy() { test "$REJECT" != "true"; }
 
 // TestProxySelection covers fresh hosts, existing managed proxies and ambiguous ownership.
 func TestProxySelection(t *testing.T) {
-	for _, tc := range []struct{ raw, expected string }{
-		{"", ""}, {"forj-ingress go-v1", proxyContainer}, {"forj-ingress nginx-v1", proxyContainer}, {"forj-proxy v1", legacyProxyContainer},
+	for _, tc := range []struct {
+		raw      string
+		expected sharedProxy
+	}{
+		{"", sharedProxy{}},
+		{"running forj-ingress go-v1", sharedProxy{proxyContainer, "go-v1", true}},
+		{"forj-ingress nginx-v1", sharedProxy{proxyContainer, "nginx-v1", false}},
+		{"forj-proxy v1", sharedProxy{legacyProxyContainer, "v1", false}},
 	} {
 		got, err := selectProxy(tc.raw)
 		if err != nil || got != tc.expected {
-			t.Fatalf("select %q: %q %v", tc.raw, got, err)
+			t.Fatalf("select %q: %+v %v", tc.raw, got, err)
 		}
 	}
 	for _, bad := range []string{"forj-ingress", "forj-proxy nginx-v1", "forj-ingress nginx-v1\nforj-proxy v1"} {
@@ -329,6 +339,106 @@ esac`
 			}
 			if err != nil || strings.TrimSpace(string(calls)) != strings.TrimSpace(want) {
 				t.Fatalf("calls %s: %v", calls, err)
+			}
+		})
+	}
+}
+
+// TestConcurrentProxyWait keeps Docker failures bounded and preserves cancellation during a name race.
+func TestConcurrentProxyWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cause := errors.New("Docker could not create ingress")
+		empty := func() (sharedProxy, error) { return sharedProxy{}, nil }
+		start := time.Now()
+		if _, err := concurrentProxy(t.Context(), empty, cause, false); err != cause || time.Since(start) != 0 {
+			t.Fatalf("a port conflict should return immediately: %v", err)
+		}
+		if _, err := concurrentProxy(t.Context(), empty, cause, true); err != cause || time.Since(start) != 3100*time.Millisecond {
+			t.Fatalf("name reservation did not time out: %v", err)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+		defer cancel()
+		_, err := concurrentProxy(ctx, empty, cause, true)
+		if !errors.Is(err, cause) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("lost launch error or cancellation: %v", err)
+		}
+	})
+}
+
+// TestDeploymentConcurrentIngress exercises the two points at which another Project can win host bootstrap.
+func TestDeploymentConcurrentIngress(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	const docker = `#!/bin/sh
+echo "$1 $2" >> calls
+case "$1 $2" in
+ "ps -a")
+   if test -e checked; then
+     test "$MODE" != unavailable || exit 2
+     if test "$MODE" = reserved && ! test -e listed; then : > listed; exit 0; fi
+     echo "$WINNER"
+   fi
+   : > checked;;
+ "ps --no-trunc")
+   if test "$MODE" = port; then echo "$ID|||"; fi;;
+ "container inspect") echo '{"80/tcp":[{"HostIp":"0.0.0.0","HostPort":"80"}]}';;
+ "image inspect") echo "go-v1 sha256:$ID";;
+ "run -d") echo "name already in use" >&2; exit 3;;
+ "exec forj-ingress")
+   echo "$4" >> operations
+   if test "$MODE" = starting && ! test -e pending; then : > pending; exit 4; fi;;
+ "network inspect") echo 'forj-ingress |shop-production';;
+ *) exit 5;;
+esac`
+	for _, tc := range []struct{ mode, winner, want string }{
+		{"name", "running forj-ingress go-v1", ""},
+		{"reserved", "running forj-ingress go-v1", ""},
+		{"port", "running forj-ingress go-v1", ""},
+		{"starting", "forj-ingress go-v1", ""},
+		{"unowned", "running forj-ingress other", "expected one GoForj-managed proxy"},
+		{"incompatible", "running forj-ingress nginx-v1", "cannot replace"},
+		{"legacy", "running forj-proxy v1", "name already in use"},
+		{"unavailable", "", "name already in use"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("PATH", dir)
+			t.Setenv("FORJ_INGRESS_IMAGE", "local-preview")
+			t.Setenv("ID", strings.Repeat("a", 64))
+			t.Setenv("MODE", tc.mode)
+			t.Setenv("WINNER", tc.winner)
+			if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+				t.Fatal(err)
+			}
+			stack := handoffStack()
+			stack.Name, stack.Ingress = "shop-production", "native"
+			err := stack.prepareProxy(t.Context(), nil, "amd64")
+			if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+			raw, err := os.ReadFile("calls")
+			calls := string(raw)
+			lookups := 2
+			if tc.mode == "reserved" {
+				lookups = 3
+			}
+			if err != nil || strings.Count(calls, "ps -a\n") != lookups || strings.Contains(calls, "start ") {
+				t.Fatalf("unexpected bootstrap commands: %s (%v)", calls, err)
+			}
+			if tc.mode == "port" && strings.Contains(calls, "image inspect") {
+				t.Fatal("attempted installation after observing a port conflict")
+			}
+			if tc.want != "" {
+				if strings.Contains(calls, "exec ") || strings.Contains(calls, "network ") {
+					t.Fatalf("touched another proxy: %s", calls)
+				}
+				return
+			}
+			operations, err := os.ReadFile("operations")
+			if err != nil || !stack.nativeProxy || !strings.HasSuffix(string(operations), "health\ncheck\n") {
+				t.Fatalf("missing incumbent health or route check: %s (%v)", operations, err)
 			}
 		})
 	}
