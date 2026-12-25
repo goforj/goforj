@@ -35,19 +35,41 @@ func verifyDeploymentRevision(ctx context.Context, revision string) error {
 
 // checkDeploymentChanges keeps generated release metadata separate from uncommitted source.
 func checkDeploymentChanges(ctx context.Context) error {
-	changes, err := exec.CommandContext(ctx, "git", "status", "--porcelain", "-z", "--untracked-files=all", "--", ".").Output()
+	// A preview must not refresh the checkout's on-disk Git index.
+	changes, err := exec.CommandContext(ctx, "git", "--no-optional-locks", "status", "--porcelain", "-z", "--untracked-files=all", "--", ".").Output()
 	if err != nil {
 		return fmt.Errorf("check deployment checkout: %w", err)
 	}
-	for _, change := range strings.Split(string(changes), "\x00") {
-		switch change {
-		case "", "?? deploy/production.yml", "?? deploy/production/.gitignore", "?? deploy/production/.env", "?? deploy/production/.env.example", "?? deploy/production/compose.yaml", "?? deploy/production/forj.deploy.yml", "?? _data/forj/production.lock", "?? _data/forj/production-releases.json":
-			continue
+	if len(changes) == 0 {
+		return nil
+	}
+	prefix, err := deploymentGitPrefix(ctx)
+	if err != nil {
+		return err
+	}
+	for change := range strings.SplitSeq(strings.TrimSuffix(string(changes), "\x00"), "\x00") {
+		// Git porcelain paths start at the repository root, even with a Project pathspec.
+		path, untracked := strings.CutPrefix(change, "?? "+prefix)
+		if untracked {
+			switch path {
+			case "deploy/production.yml", "deploy/production/.gitignore", "deploy/production/.env",
+				"deploy/production/.env.example", "deploy/production/compose.yaml", "deploy/production/forj.deploy.yml",
+				"_data/forj/production.lock", releaseHistoryPath:
+				continue
+			}
 		}
-
 		return errors.New("deployment source has local changes, use a clean checkout of the tested revision")
 	}
 	return nil
+}
+
+// deploymentGitPrefix keeps the checkout check and detached build rooted in the same Project.
+func deploymentGitPrefix(ctx context.Context) (string, error) {
+	prefix, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-prefix").Output()
+	if err != nil {
+		return "", fmt.Errorf("locate deployment project: %w", err)
+	}
+	return strings.TrimRight(string(prefix), "\r\n"), nil
 }
 
 // deploymentBuildSource isolates generated OpenAPI and frontend files from the checkout checked before activation.
@@ -55,9 +77,9 @@ func deploymentBuildSource(ctx context.Context, revision string) (string, func()
 	if revision == "" {
 		return "", func() error { return nil }, nil
 	}
-	prefix, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-prefix").Output()
+	prefix, err := deploymentGitPrefix(ctx)
 	if err != nil {
-		return "", nil, fmt.Errorf("locate deployment project: %w", err)
+		return "", nil, err
 	}
 	dir, err := os.MkdirTemp("", "forj-release-")
 	if err != nil {
@@ -76,5 +98,5 @@ func deploymentBuildSource(ctx context.Context, revision string) (string, func()
 		}
 		return os.Remove(dir)
 	}
-	return filepath.Join(tree, strings.TrimRight(string(prefix), "\r\n")), cleanup, nil
+	return filepath.Join(tree, prefix), cleanup, nil
 }
