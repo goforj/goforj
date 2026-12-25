@@ -2,9 +2,18 @@
 # Exercise the real CLI with both transports on one host port. Keep the test listeners on loopback.
 set -euo pipefail
 umask 077
-if [[ $# -gt 1 || ${1:-} == -* ]]; then
-  echo "Usage: $0 [USER@HOST]" >&2
+usage() {
+  echo "Usage: $0 [--soak-minutes N] [USER@HOST]" >&2
   exit 2
+}
+soak_minutes=0
+if [[ ${1:-} == --soak-minutes ]]; then
+  [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || usage
+  soak_minutes=$2
+  shift 2
+fi
+if [[ $# -gt 1 || ${1:-} == -* ]]; then
+  usage
 fi
 cd "$(dirname "$0")/.."
 host=${1:-}
@@ -86,8 +95,9 @@ func init() {
 			if err != nil {
 				return
 			}
-			if bytes.Equal(buf[:n], []byte("ping")) {
-				conn.WriteTo([]byte("pong"), sender)
+			if n == 12 && bytes.Equal(buf[:4], []byte("ping")) {
+				copy(buf[:4], "pong")
+				conn.WriteTo(buf[:n], sender)
 			}
 		}
 	}()
@@ -95,22 +105,54 @@ func init() {
 GO
 
 probe_ports() {
-  host_python "$port" "$1" <<'PY'
-import http.client, socket, sys
-port = int(sys.argv[1])
-for _ in range(int(sys.argv[2])):
+  host_python "$port" "$1" "${2:-0}" <<'PY'
+import http.client, socket, sys, time
+port, rounds, minutes = map(int, sys.argv[1:])
+
+def check_tcp():
     client = http.client.HTTPConnection("127.0.0.1", port, timeout=4)
     client.request("GET", "/api/v1/hello")
     response = client.getresponse()
-    assert (response.status, response.read()) == (200, b"Hello, World!")
+    if (response.status, response.read()) != (200, b"Hello, World!"):
+        raise RuntimeError(f"Unexpected TCP response with status {response.status}")
     client.close()
-    with socket.socket(type=socket.SOCK_DGRAM) as udp:
-        udp.settimeout(3)
-        udp.connect(("127.0.0.1", port))
-        udp.send(b"ping")
-        assert udp.recv(16) == b"pong"
-print(f"Verified {sys.argv[2]} TCP and UDP round trips on port {port}.")
+
+def open_udp():
+    udp = socket.socket(type=socket.SOCK_DGRAM)
+    udp.settimeout(3)
+    udp.connect(("127.0.0.1", port))
+    return udp
+
+def check_udp(udp, sequence):
+    tag = sequence.to_bytes(8, "big")
+    udp.send(b"ping" + tag)
+    if udp.recv(16) != b"pong" + tag:
+        raise RuntimeError(f"Unexpected UDP reply for sequence {sequence}")
+
+for i in range(rounds):
+    check_tcp()
+    with open_udp() as udp:
+        check_udp(udp, i)
+if rounds:
+    print(f"Verified {rounds} TCP and UDP round trips on port {port}.")
+if minutes:
+    # The second sender keeps its source port across the proxy's five-second idle timeout.
+    with open_udp() as active, open_udp() as occasional:
+        start = time.monotonic()
+        for tick in range(1, minutes * 60 + 1):
+            time.sleep(max(0, start + tick - time.monotonic()))
+            check_tcp()
+            check_udp(active, 2 * tick)
+            if tick % 10 == 0:
+                check_udp(occasional, 2 * tick + 1)
+            if tick % 60 == 0:
+                print(f"Minute {tick // 60}/{minutes} verified {tick} TCP and {tick + tick // 10} UDP exchanges.", flush=True)
 PY
+}
+service_instances() {
+  docker ps --filter "$select_project" -q | while read -r container; do
+    docker inspect --format '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}' "$container"
+  done | sort
 }
 check_listeners() {
   grep -Fq "\"tcp:$port\":\"app:3000\"" "$1"
@@ -171,6 +213,13 @@ check_listeners "$work/status"
 forj --env production restart forj-ports
 forj --env production up
 probe_ports 20
+if [[ $soak_minutes != 0 ]]; then
+  service_instances >"$work/started"
+  test "$(wc -l <"$work/started")" -eq 2
+  probe_ports 0 "$soak_minutes"
+  service_instances >"$work/finished"
+  cmp "$work/started" "$work/finished"
+fi
 
 # A clean CI checkout needs to carry the publication decision across deployments.
 mv deploy/production.yml "$work/binding"

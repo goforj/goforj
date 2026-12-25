@@ -277,7 +277,10 @@ The [transport test](../../scripts/test-compose-ports.sh) starts a private Proje
 ```sh
 scripts/test-compose-ports.sh
 scripts/test-compose-ports.sh deploy@lab.example.com
+scripts/test-compose-ports.sh --soak-minutes 240 deploy@lab.example.com
 ```
+
+Use `--soak-minutes` to keep testing after the planned proxy restart. Each second, the client opens a new TCP connection and checks a UDP reply. A second UDP sender reuses one source port every ten seconds, longer than the proxy's five-second idle timeout. The test checks each sender's sequence number and fails if either container restarts or changes during the soak.
 
 Each host verified 50 TCP responses and 50 UDP replies across repeat deployment, restart and two rejected attempts to deploy without publication settings. One checkout had no history and the other had an earlier private release. The repeat kept the App, proxy and credentials unchanged. Removing the mappings left no transport container or network. The App still reported production through `forj --env production app about`.
 
