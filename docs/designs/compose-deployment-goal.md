@@ -280,3 +280,5 @@ scripts/test-compose-ports.sh deploy@lab.example.com
 ```
 
 Each host verified 50 TCP responses and 50 UDP replies across repeat deployment, restart and two rejected attempts to deploy without publication settings. One checkout had no history and the other had an earlier private release. The repeat kept the App, proxy and credentials unchanged. Removing the mappings left no transport container or network. The App still reported production through `forj --env production app about`.
+
+On both hosts, a second Project with a compile error tried to claim the same TCP and UDP ports. Each attempt reported the occupied port and Docker container before compilation. It left no deployment bundle, credentials or saved destination. The original Project kept both listeners. This check covers existing Docker bindings when the new Project has no Compose override. Docker resolves races and bindings held by other processes at startup.

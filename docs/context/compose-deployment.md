@@ -202,6 +202,8 @@ These ports listen on **all IPv4 interfaces** of the Docker host by default. The
 
 Omit `--publish` to reuse the saved list on the next deploy from this checkout. Supplying any mappings replaces the whole list. To keep just UDP from the first example, run `forj deploy --publish 9000:7000/udp`. TCP ports 80, 443 and 18081 are reserved. Check the planned mappings offline with `forj deploy --dry-run` and the actual Docker bindings with `forj deploy:status`.
 
+Without a Compose override, GoForj checks for other Docker containers using the requested host ports before building. If a port is taken, change the host side of the mapping. For example, `--publish 9001:7000/udp` keeps the App's port at 7000. Docker can still reject a binding at startup if a host process or a concurrent deployment takes the port.
+
 GoForj builds a [pinned native Go ingress preview](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) alongside the App. Compose runs it as `forj-ports` on a private network with the selected Apps. It has no Docker socket, certificates or App environment file. Changes to the published set can interrupt that Project's raw connections. They leave the shared HTTPS proxy and other Projects running.
 
 For a portable bundle, pass the full list to `forj deploy:render`. This command never copies a checkout's saved public ports into a new bundle automatically. Before replacing a standalone bundle that published ports with one that omits them, run `docker compose rm --stop --force forj-ports` in the old bundle. Compose keeps removed services running by default.

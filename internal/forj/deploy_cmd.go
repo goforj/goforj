@@ -190,6 +190,12 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 			return err
 		}
 	}
+	// A Compose override can change or remove the generated host bindings.
+	if !plan.override {
+		if err := checkPortConflicts(ctx, engine.args, stack.Name, slices.Sorted(maps.Keys(stack.Listeners))); err != nil {
+			return err
+		}
+	}
 	if err := plan.build(ctx, engine.arch, c.Revision); err != nil {
 		return err
 	}

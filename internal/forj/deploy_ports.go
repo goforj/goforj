@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,7 +23,7 @@ type deploymentListeners map[string]string
 
 // deploymentPublishFlag keeps the portable bundle and the managed deployment on the same syntax.
 func deploymentPublishFlag(cmd *command.Command, publish *[]string) {
-	cmd.Flag(publish).Separator(',').Help("Publish HOST[:[APP:]PORT][/tcp|udp] through GoForj Ingress. Repeat for more ports or use none to clear the set")
+	cmd.Flag(publish).Separator(',').Help("Publish on all IPv4 interfaces, e.g. 9000:7000 (TCP) or 9000:game:7000/udp. Repeat for more ports or use none to clear the set")
 }
 
 // deploymentPort requires the same canonical decimal notation as the ingress listener parser.
@@ -139,6 +140,68 @@ func (s *deploymentStack) publishPorts(specs []string) error {
 		"stop_grace_period": "35s",
 	}
 	return nil
+}
+
+// checkPortConflicts catches existing Docker publications before Compose can replace a healthy App.
+// Docker still arbitrates concurrent binds and ports held by processes outside Docker.
+func checkPortConflicts(ctx context.Context, args []string, projectName string, addresses []string) error {
+	if len(addresses) == 0 {
+		return nil
+	}
+	query := []string{"ps", "--no-trunc", "--format", `{{.ID}}|{{.Label "dev.goforj.ports"}}|{{.Label "com.docker.compose.project"}}|{{.Label "com.docker.compose.service"}}`}
+	for _, address := range addresses {
+		proto, port, _ := strings.Cut(address, ":")
+		query = append(query, "--filter", "publish="+port+"/"+proto)
+	}
+	rows, err := proxyDocker(ctx, args, query...)
+	if err != nil {
+		return err
+	}
+	for row := range strings.Lines(rows) {
+		id, owner, _ := strings.Cut(strings.TrimSpace(row), "|")
+		if projectName != "" && owner == projectName+"|"+projectName+"|"+portProxyService {
+			continue
+		}
+		if !validDockerID(id) {
+			return fmt.Errorf("cannot identify the Docker container publishing the requested ports")
+		}
+		raw, err := proxyDocker(ctx, args, "container", "inspect", "--format", `{{json .NetworkSettings.Ports}}`, "--", id)
+		if err != nil {
+			return err
+		}
+		conflict, err := conflictingHostPort(raw, addresses, projectName != "")
+		if err != nil {
+			return err
+		}
+		if conflict != "" {
+			action := "Choose another host port with --publish"
+			if projectName == "" {
+				action = "Managed HTTPS needs ports 80 and 443. To keep your own proxy, use --ingress external without --domain"
+			}
+			return fmt.Errorf("%s is already published by Docker container %.12s. %s", conflict, id, action)
+		}
+	}
+	return nil
+}
+
+// conflictingHostPort accounts for the Project's explicit IPv4 bindings and the shared proxy's dual-stack bindings.
+func conflictingHostPort(raw string, addresses []string, ipv4Only bool) (string, error) {
+	var ports map[string][]struct{ HostIP, HostPort string }
+	if err := json.Unmarshal([]byte(raw), &ports); err != nil {
+		return "", fmt.Errorf("read published Docker ports: %w", err)
+	}
+	for _, target := range slices.Sorted(maps.Keys(ports)) {
+		_, proto, _ := strings.Cut(target, "/")
+		for _, binding := range ports[target] {
+			if ip := net.ParseIP(binding.HostIP); ipv4Only && ip != nil && ip.To4() == nil {
+				continue
+			}
+			if slices.Contains(addresses, proto+":"+binding.HostPort) {
+				return strings.ToUpper(proto) + " port " + binding.HostPort, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // portProxyIDs excludes unrelated services and containers started by other Projects on this daemon.

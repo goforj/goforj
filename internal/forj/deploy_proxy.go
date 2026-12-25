@@ -101,6 +101,9 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		return fmt.Errorf("FORJ_INGRESS_IMAGE cannot replace an existing managed proxy")
 	}
 	if container == "" {
+		if err := checkPortConflicts(ctx, dockerArgs, "", []string{"tcp:80", "tcp:443"}); err != nil {
+			return err
+		}
 		container = proxyContainer
 		owner := "nginx-v1"
 		if s.Ingress == "native" && image == "" {

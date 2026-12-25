@@ -143,6 +143,24 @@ probe_ports 20
 cp "$bundle/.env" "$work/first.env"
 docker ps --filter "$select_project" -q | sort >"$work/before"
 test "$(wc -l <"$work/before")" -eq 2
+
+# A second Project must leave both listeners alone, even when its App cannot build.
+(
+  cd "$work"
+  forj new --name "other$name" --module example.com/other --path other --components cli,web_api,docker --no-global --atlas skip --no-interaction
+  cd other
+  printf 'package main\n\nvar _ = missingSymbol\n' >cmd/app/broken.go
+  for protocol in tcp udp; do
+    if first_deploy --publish "$port:7000/$protocol" --json >"$work/result" 2>"$work/conflict"; then
+      echo "Second Project unexpectedly published $port/$protocol" >&2
+      exit 1
+    fi
+    grep -Fiq "$protocol port $port is already published by Docker container" "$work/conflict"
+    test ! -s "$work/result"
+    test ! -e deploy/production
+    test ! -e deploy/production.yml
+  done
+)
 time forj deploy --json >"$work/repeat"
 check_listeners "$work/repeat"
 docker ps --filter "$select_project" -q | sort >"$work/after"
@@ -186,4 +204,4 @@ test -z "$(docker network ls -q --filter "$select_project" --filter label=com.do
 cmp "$work/first.env" "$bundle/.env"
 forj --env production app about --json >"$work/about"
 grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
-echo "Verified private deployment, publication, restart, missing or stale settings, port removal and private App access."
+echo "Verified private deployment, publication, port conflicts, restart, missing or stale settings, port removal and private App access."

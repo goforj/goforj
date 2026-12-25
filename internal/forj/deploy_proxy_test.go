@@ -349,6 +349,10 @@ test "$1 $2" = "--host ssh://ops@lab" || exit 3
 shift 2
 case "$1 $2" in
  "ps -a") echo "$EXISTING";;
+ "ps --no-trunc")
+   case "$*" in *"publish=80/tcp --filter publish=443/tcp") ;; *) exit 7;; esac
+   if test "$MODE" = conflict; then echo "${ID#sha256:}|||"; fi;;
+ "container inspect") echo '{"8443/tcp":[{"HostIp":"0.0.0.0","HostPort":"443"}]}';;
  "build --target")
    test "$3 $4 $5 $6" = "native --platform linux/arm64 --iidfile" && test "$8" = "$SOURCE" || exit 4
    echo "$7" > built
@@ -369,6 +373,7 @@ esac`
 	for _, tc := range []struct{ mode, existing, want string }{
 		{"build", "", ""}, {"reuse", "running forj-ingress go-v1", ""}, {"restart", "forj-ingress go-v1", ""},
 		{"nginx", "running forj-ingress nginx-v1", "cannot replace"}, {"caddy", "forj-proxy v1", "cannot replace"},
+		{"conflict", "", "use --ingress external without --domain"},
 		{"checksum", "", "checksum"}, {"failed", "", "build native"}, {"missing", "", "read native"}, {"invalid", "", "invalid native"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
@@ -399,7 +404,7 @@ esac`
 				t.Fatal("native drain unavailable")
 			}
 			if data, err := os.ReadFile("built"); err == nil {
-				if tc.existing != "" || tc.mode == "checksum" {
+				if tc.existing != "" || tc.mode == "checksum" || tc.mode == "conflict" {
 					t.Fatal("built an unexpected image")
 				}
 				if _, err := os.Stat(strings.TrimSpace(string(data))); !os.IsNotExist(err) {
@@ -426,6 +431,7 @@ func TestNativeIngressImage(t *testing.T) {
 	const script = `#!/bin/sh
 case "$1 $2" in
  "ps -a") echo "$EXISTING";;
+ "ps --no-trunc") ;;
  "image inspect") [ "$IMAGE" != missing ] || exit 1; echo "$IMAGE sha256:$DIGEST";;
  "run -d") echo "$*" > run;;
  "start forj-ingress"|"exec forj-ingress") ;;

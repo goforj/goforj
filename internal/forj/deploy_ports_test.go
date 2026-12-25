@@ -324,6 +324,97 @@ func TestDeploymentSavedPorts(t *testing.T) {
 	}
 }
 
+// TestDeploymentRejectsBusyPortBeforeBuild catches expensive or stateful work before a known conflict.
+func TestDeploymentRejectsBusyPortBeforeBuild(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	writePreviewFixture(t, "cli, web_api")
+	t.Setenv("ID", strings.Repeat("a", 64))
+	const docker = `#!/bin/sh
+case "$1 $2" in
+ "compose version") echo '2.26.1';;
+ "info --format") echo 'amd64 host';;
+ "ps --no-trunc") echo "$ID|||";;
+ "container inspect") echo '{"8080/tcp":[{"HostIp":"127.0.0.1","HostPort":"9000"}]}';;
+ *) exit 1;;
+esac`
+	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	root := RootCmd{}
+	err := commandtest.Execute(t.Context(), []string{"deploy", "--publish", "9000:3000/tcp", "--no-interaction"}, root.CommandList()...)
+	if err == nil || !strings.Contains(err.Error(), "TCP port 9000 is already published") {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(deploymentDir); !os.IsNotExist(err) {
+		t.Fatal("conflict created a production bundle")
+	}
+}
+
+// TestDeploymentPortConflicts distinguishes the Project's proxy from unrelated publishers on the selected daemon.
+func TestDeploymentPortConflicts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	const script = `#!/bin/sh
+test "$1 $2" = "--host ssh://ops@lab" || exit 2
+shift 2
+case "$1 $2" in
+ "ps --no-trunc")
+  case "$*" in *"--filter publish=9000/tcp --filter publish=7000/udp") ;; *) exit 3;; esac
+  test "$MODE" != ps || exit 4
+  printf '%s' "$ROWS";;
+ "container inspect")
+  test "$5 $6" = "-- $ID" && test "$MODE" != inspect || exit 5
+  printf '%s' "$BINDINGS";;
+ *) exit 6;;
+esac`
+	if err := os.WriteFile("docker", []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("a", 64)
+	t.Setenv("ID", id)
+	if err := checkPortConflicts(t.Context(), nil, "shop", nil); err != nil {
+		t.Fatalf("private deployment queried Docker for ports: %v", err)
+	}
+	own := id + "|shop|shop|forj-ports"
+	other := id + "|other|other|forj-ports"
+	tcp := `{"3000/tcp":[{"HostIp":"127.0.0.1","HostPort":"9000"}]}`
+	for _, tc := range []struct{ mode, rows, bindings, want string }{
+		{"free", "", "", ""},
+		{"reuse", own, "", ""},
+		{"sibling", id + "|shop|shop|app", tcp, "TCP port 9000"},
+		{"foreign", own + "\n" + other, tcp, "--publish"},
+		{"unmanaged", id + "|||", `{"5000/udp":[{"HostIp":"0.0.0.0","HostPort":"7000"}]}`, "UDP port 7000"},
+		{"ipv6", other, `{"80/tcp":[{"HostIp":"::1","HostPort":"9000"}]}`, ""},
+		{"other ports", other, `{"80/udp":[{"HostIp":"0.0.0.0","HostPort":"9000"}],"80/tcp":null}`, ""},
+		{"ps", "", "", "proxy ps"},
+		{"bad id", "short|||", "", "cannot identify"},
+		{"inspect", other, "", "proxy container"},
+		{"malformed", other, "{", "read published Docker ports"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			t.Setenv("ROWS", tc.rows)
+			t.Setenv("MODE", tc.mode)
+			t.Setenv("BINDINGS", tc.bindings)
+			err := checkPortConflicts(t.Context(), []string{"--host", "ssh://ops@lab"}, "shop", []string{"tcp:9000", "udp:7000"})
+			if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+	t.Setenv("ROWS", other)
+	t.Setenv("BINDINGS", `{"80/tcp":[{"HostIp":"::1","HostPort":"9000"}]}`)
+	err := checkPortConflicts(t.Context(), []string{"--host", "ssh://ops@lab"}, "", []string{"tcp:9000", "udp:7000"})
+	if err == nil || !strings.Contains(err.Error(), "TCP port 9000") {
+		t.Fatalf("shared proxy missed an IPv6 conflict: %v", err)
+	}
+}
+
 // TestRemovePortProxy checks the service, Project and ownership labels before withdrawing listeners.
 func TestRemovePortProxy(t *testing.T) {
 	if runtime.GOOS == "windows" {
