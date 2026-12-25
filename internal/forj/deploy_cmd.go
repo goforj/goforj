@@ -247,6 +247,12 @@ func (c DeployCmd) report(ctx context.Context, plan *deploymentPlan, engine depl
 	if stack.Domain != "" {
 		if report.Certificate != nil {
 			deploymentProgress.Infof("TLS verified at ingress · %s · expires %s", report.Certificate.Issuer, report.Certificate.Expires.UTC().Format(time.RFC3339))
+			if stack.probeNGINX {
+				if err := stack.checkReconnectedRoute(ctx, engine.args); err != nil {
+					return fmt.Errorf("the release is running but ingress could not reach https://%s/-/ready. Check forj deploy:status and retry forj deploy: %w", stack.Domain, err)
+				}
+				deploymentProgress.Infof("Verified App readiness through the reconnected HTTPS route")
+			}
 		} else if !stack.legacyProxy {
 			deploymentProgress.Infof("Certificate not verified yet. Check DNS, ports 80 and 443, and forj deploy:status.")
 		}
@@ -556,6 +562,7 @@ type deploymentStack struct {
 	preparedHandoff string
 	legacyProxy     bool
 	nativeProxy     bool
+	probeNGINX      bool
 	Migrations      []string                       `yaml:"-"`
 	Ingress         string                         `yaml:"-"`
 	Roles           map[string]deploymentAppReport `yaml:"-"`

@@ -50,6 +50,53 @@ echo '{"domain":"shop.test","issuer":"Lab CA","expires":"2028-06-01T12:00:00Z"}'
 	}
 }
 
+// TestDeploymentReconnectedRoute checks the App through the local TLS listener after a network outage.
+func TestDeploymentReconnectedRoute(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	const docker = `#!/bin/sh
+test "$1 $2 $3 $4" = "--host ssh://host exec forj-ingress" || exit 2
+case "$5" in
+  ingress) echo '{"domain":"shop.test","issuer":"Lab CA","expires":"2028-06-01T12:00:00Z"}' ;;
+  sh) shift 5; exec /bin/sh "$@" ;;
+  *) exit 2 ;;
+esac`
+	const curl = `#!/bin/sh
+printf '%s\n' "$@" > args
+if [ "$RESPONSE" = failure ]; then echo "failed TLS" >&2; exit 60; fi
+echo "$RESPONSE"`
+	for name, script := range map[string]string{"docker": docker, "curl": curl} {
+		if err := os.WriteFile(name, []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct{ response, want string }{
+		{"200", ""}, {"302", "got \"302\""}, {"502", "got \"502\""}, {"failure", "failed TLS"},
+	} {
+		t.Run(tc.response, func(t *testing.T) {
+			t.Setenv("RESPONSE", tc.response)
+			stack := deploymentStack{Domain: "shop.test", probeNGINX: true}
+			engine := deploymentEngine{args: []string{"--host", "ssh://host"}}
+			err := (DeployCmd{}).report(t.Context(), &deploymentPlan{deploymentStack: &stack}, engine)
+			if (err == nil) != (tc.want == "") || err != nil && (!strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), "forj deploy:status")) {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		})
+	}
+	raw, err := os.ReadFile("args")
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := string(raw)
+	if !strings.Contains(args, "--noproxy\n*\n--resolve\nshop.test:443:127.0.0.1\n") || !strings.HasSuffix(args, "https://shop.test/-/ready\n") {
+		t.Fatalf("probe left the local proxy: %s", args)
+	}
+}
+
 // TestDeploymentServices keeps the report useful for stopped, missing and scaled services.
 func TestDeploymentServices(t *testing.T) {
 	raw := `{"service":"worker","state":"running","status":"Up 2 minutes"}

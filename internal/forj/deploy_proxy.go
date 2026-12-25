@@ -133,6 +133,8 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		}
 	}
 	s.legacyProxy = container == legacyProxyContainer
+	existingNGINX := containers == proxyContainer+" nginx-v1"
+	s.probeNGINX = existingNGINX && !running
 	if !s.legacyProxy {
 		deadline := time.Now().Add(10 * time.Second)
 		for {
@@ -162,9 +164,28 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		if slices.Contains(strings.Fields(members), container) {
 			return nil
 		}
+		s.probeNGINX = existingNGINX
 	}
 	_, err = run("network", "connect", network, container)
 	return err
+}
+
+// checkReconnectedRoute waits for NGINX to refresh Docker DNS after a network outage.
+// TLS alone can succeed while the old upstream is still unavailable.
+func (s deploymentStack) checkReconnectedRoute(ctx context.Context, args []string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	const probe = `if [ -f /etc/ingress/ca.pem ]; then export CURL_CA_BUNDLE=/etc/ingress/ca.pem; fi
+exec curl -q --noproxy '*' --resolve "$1:443:127.0.0.1" --max-time 2 --retry 4 --retry-delay 1 --retry-max-time 5 \
+  --silent --show-error --output /dev/null --write-out '%{http_code}' "https://$1/-/ready"`
+	status, err := proxyDocker(ctx, args, "exec", proxyContainer, "sh", "-ec", probe, "probe", s.Domain)
+	if err != nil {
+		return err
+	}
+	if status != "200" {
+		return fmt.Errorf("expected HTTP 200, got %q", status)
+	}
+	return nil
 }
 
 // selectProxy preserves existing Caddy hosts and refuses to take over unowned containers.

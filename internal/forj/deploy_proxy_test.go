@@ -315,6 +315,9 @@ esac`
 			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected %q: %v", tc.want, err)
 			}
+			if err == nil && stack.probeNGINX != (tc.mode == "stopped" || tc.mode == "disconnected") {
+				t.Errorf("unexpected NGINX recovery check for %s", tc.mode)
+			}
 			calls, err := os.ReadFile("calls")
 			want := "ps -a\n"
 			if tc.mode == "stopped" || tc.mode == "start-error" {
