@@ -231,7 +231,7 @@ func TestDeploymentExistingVolumes(t *testing.T) {
 		t.Fatalf("an existing environment should need no remote check: %v", err)
 	}
 	const docker = `#!/bin/sh
-test "$*" = "--host ssh://deploy@host volume ls --quiet --filter label=com.docker.compose.project=shop-production" || exit 2
+test "$*" = '--host ssh://deploy@host volume ls --format {{.Name}} {{.Label "com.docker.compose.volume"}} --filter label=com.docker.compose.project=shop-production' || exit 2
 test "$STATE" != offline || exit 1
 echo "$STATE"
 `
@@ -240,6 +240,20 @@ echo "$STATE"
 	}
 	plan.createEnv = true
 	for state, want := range map[string]string{"": "", "offline": "check existing Docker volumes", "shop-production_app-data": "Restore deploy/production/.env"} {
+		t.Setenv("STATE", state)
+		err := plan.checkExistingVolumes(t.Context(), args)
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: expected %q, got %v", state, want, err)
+		}
+	}
+	plan.createEnv = false
+	plan.newPasswordKeys = map[string]string{"database_admin": "FORJ_APP_ADMIN_DB_PASSWORD"}
+	for state, want := range map[string]string{
+		"shop-production_database_admin": "Restore FORJ_APP_ADMIN_DB_PASSWORD",
+		"":                               "", "offline": "check existing Docker volumes",
+		"existing app-data\nother database_app":     "",
+		"existing app-data\nrenamed database_admin": "Restore FORJ_APP_ADMIN_DB_PASSWORD",
+	} {
 		t.Setenv("STATE", state)
 		err := plan.checkExistingVolumes(t.Context(), args)
 		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {

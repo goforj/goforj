@@ -34,6 +34,8 @@ After a successful deploy, `deploy/production.yml` records the target for that c
 
 Back up `deploy/production/.env` privately. Before deploying the same stack from another checkout, restore the file at that path. It contains the App keys and database credentials. If the file is missing, GoForj stops when it finds a previous release, a generated bundle or existing Compose volumes for the Project. This also protects data left by `down`. For a separate stack, use a different Project name.
 
+Refresh the backup whenever you add a managed database. If a password is missing or blank, GoForj checks the local bundle and release history before building. During deployment it also checks the host for the corresponding database volume. If the database already exists, restore the named key from your backup and rerun `forj deploy`. GoForj generates a password for a new database.
+
 Use `--verbose` for Docker build and startup details. If a temporary App fails readiness, this also shows its last 20 log lines before removal. Review logs for sensitive data before sharing them.
 
 ## Preview a deployment

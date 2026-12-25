@@ -7,13 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -473,7 +474,14 @@ func (p deploymentPlan) render() error {
 	if err != nil {
 		return err
 	}
-	if create != p.createEnv {
+	var missing map[string]string
+	if !create {
+		missing, err = p.missingDatabasePasswords(deploymentDir)
+		if err != nil {
+			return err
+		}
+	}
+	if create != p.createEnv || !maps.Equal(missing, p.newPasswordKeys) {
 		return fmt.Errorf("%s/.env changed during the build. Check the file and retry", deploymentDir)
 	}
 	dir := filepath.FromSlash(deploymentDir)
@@ -481,7 +489,7 @@ func (p deploymentPlan) render() error {
 		return err
 	}
 	deploymentProgress.Successf("Rendered %s", dir)
-	if p.createEnv {
+	if p.createEnv || len(p.newPasswordKeys) > 0 {
 		deploymentProgress.Infof("Back up %s/.env privately. You need it to deploy from another checkout.", deploymentDir)
 	}
 	return nil
@@ -559,6 +567,7 @@ ENTRYPOINT ["/app"]
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
+	passwordKeys    map[string]string // Compose volume to its password variable in the production .env.
 	preparedHandoff string
 	legacyProxy     bool
 	nativeProxy     bool
@@ -572,18 +581,18 @@ type deploymentStack struct {
 	Services        map[string]map[string]any
 	Volumes         map[string]struct{}
 	HTTPApps        []string                     `yaml:"-"`
-	Credentials     []string                     `yaml:"-"`
 	Apps            map[string]map[string]string `yaml:"-"`
 }
 
 // newDeploymentStack isolates project resources using Compose's project name.
 func newDeploymentStack(name string) deploymentStack {
 	return deploymentStack{
-		Roles:    make(map[string]deploymentAppReport),
-		Name:     name,
-		Services: make(map[string]map[string]any),
-		Volumes:  make(map[string]struct{}),
-		Apps:     make(map[string]map[string]string),
+		Roles:        make(map[string]deploymentAppReport),
+		Name:         name,
+		Services:     make(map[string]map[string]any),
+		Volumes:      make(map[string]struct{}),
+		passwordKeys: make(map[string]string),
+		Apps:         make(map[string]map[string]string),
 	}
 }
 
@@ -665,8 +674,7 @@ func (s deploymentStack) publish(dir string) error {
 	}
 	binding := map[string]any{"project": s.Name, "files": files, "apps": s.Apps, "migrations": s.Migrations, "env_file": ".env"}
 	example := deploymentHeader + "APP_KEY=\nAPP_DIAG_TOKEN=\nAPI_JWT_SECRET_KEY=\n"
-	sort.Strings(s.Credentials)
-	for _, key := range s.Credentials {
+	for _, key := range slices.Sorted(maps.Values(s.passwordKeys)) {
 		example += key + "=\n"
 	}
 	if err := writeFileAtomically(filepath.Join(dir, ".env.example"), []byte(example), 0644); err != nil {

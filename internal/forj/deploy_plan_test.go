@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"goforj.dev/internal/commandtest"
+	"goforj.dev/internal/compose"
 )
 
 // writePreviewFixture gives offline tests a checkout without any host tools, generated state or secrets.
@@ -163,6 +164,108 @@ func TestDeploymentPreflight(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestDeploymentMissingPassword protects a partially restored file before a render can rewrite it.
+func TestDeploymentMissingPassword(t *testing.T) {
+	const key = "FORJ_APP_APP_DB_PASSWORD"
+	for _, source := range []string{"bundle", "history", "invalid history", "new", "restored"} {
+		t.Run(source, func(t *testing.T) {
+			writePreviewFixture(t, "cli, web_api, database_postgres, docker")
+			if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			manifest := deploymentHeader + "password: " + compose.FileValue(key) + "\n"
+			env := "APP_NAME=shop\n"
+			switch source {
+			case "history", "invalid history":
+				if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
+					t.Fatal(err)
+				}
+				env += key + "=\n"
+				if source == "invalid history" {
+					if err := os.WriteFile(releaseHistoryPath, []byte("{"), 0600); err != nil {
+						t.Fatal(err)
+					}
+				} else if err := (deploymentHistory{}).record(deploymentRelease{Project: "app-24-hours-production", Manifest: manifest}); err != nil {
+					t.Fatal(err)
+				}
+			case "restored", "bundle":
+				if source == "restored" {
+					env += key + "=restored\n"
+				}
+				if err := os.WriteFile(deploymentDir+"/compose.yaml", []byte(manifest), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := deploymentDir + "/.env"
+			if err := os.WriteFile(path, []byte(env), 0600); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := planDeployment()
+			switch source {
+			case "new":
+				if err != nil || plan.newPasswordKeys["database_app"] != key {
+					t.Fatalf("expected a check for the new database: %v", err)
+				}
+			case "restored":
+				if err != nil || len(plan.newPasswordKeys) != 0 {
+					t.Fatalf("unexpected password generation: %v", err)
+				}
+			case "invalid history":
+				if err == nil || !strings.Contains(err.Error(), releaseHistoryPath) {
+					t.Fatalf("ignored invalid history: %v", err)
+				}
+			default:
+				if err == nil || !strings.Contains(err.Error(), "Restore "+key+" in "+path) {
+					t.Fatalf("expected password recovery advice: %v", err)
+				}
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != env {
+				t.Fatalf("planning changed the environment: %v", err)
+			}
+		})
+	}
+}
+
+// TestDeploymentPasswordChange keeps a mid-build edit from bypassing the planned volume check.
+func TestDeploymentPasswordChange(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api, database_postgres, docker")
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const path = deploymentDir + "/.env"
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("APP_NAME=shop\n")
+	if output := deploymentPreviewOutput(t); !strings.Contains(output, "Add passwords for new databases") {
+		t.Fatal(output)
+	}
+	write("FORJ_APP_APP_DB_PASSWORD=fixture\n")
+	plan, err := planDeployment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("APP_NAME=shop\n")
+	if err := plan.render(); err == nil || !strings.Contains(err.Error(), "changed during the build") {
+		t.Fatalf("expected a changed credential warning: %v", err)
+	}
+	if _, err := os.Stat(deploymentDir + "/compose.yaml"); !os.IsNotExist(err) {
+		t.Fatalf("published after an unexpected change: %v", err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.checkDatabasePasswords(""); !os.IsNotExist(err) {
+		t.Fatalf("ignored missing production file: %v", err)
+	}
+	if err := plan.ensureCredentials(deploymentDir); !os.IsNotExist(err) {
+		t.Fatalf("generated a password for a missing file: %v", err)
 	}
 }
 

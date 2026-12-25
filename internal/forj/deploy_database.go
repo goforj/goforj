@@ -2,6 +2,7 @@ package forj
 
 import (
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -36,7 +37,7 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 		if err != nil {
 			return err
 		}
-		s.Credentials = append(s.Credentials, key)
+		s.passwordKeys[service] = key
 		s.Volumes[service] = struct{}{}
 		s.Services[service] = db
 		migration := s.Services["migrate_"+name]
@@ -124,20 +125,62 @@ func databaseService(driver, volume, password string) (map[string]any, error) {
 	return result, nil
 }
 
-// ensureCredentials generates a database password only when a new service needs one.
-func (s deploymentStack) ensureCredentials(dir string) error {
-	if len(s.Credentials) == 0 {
-		return nil
+// missingDatabasePasswords indexes absent keys by their Compose volume so adding
+// a new App never requires rotating a password for a database that already has data.
+func (s deploymentStack) missingDatabasePasswords(dir string) (map[string]string, error) {
+	if len(s.passwordKeys) == 0 {
+		return nil, nil
 	}
 	data, err := os.ReadFile(filepath.Join(dir, ".env"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	lines := strings.Split(string(data), "\n")
-	for _, key := range s.Credentials {
-		if value, _ := envfile.Lookup(lines, key); value != "" {
-			continue
+	missing := make(map[string]string)
+	for volume, key := range s.passwordKeys {
+		if value, _ := envfile.Lookup(lines, key); value == "" {
+			missing[volume] = key
 		}
+	}
+	return missing, nil
+}
+
+// checkDatabasePasswords checks both the portable bundle and the active release.
+// A render for another host can replace the bundle without changing the running App.
+func (p *deploymentPlan) checkDatabasePasswords(manifest string) error {
+	if p.createEnv {
+		return nil
+	}
+	missing, err := p.missingDatabasePasswords(deploymentDir)
+	if err != nil || len(missing) == 0 {
+		return err
+	}
+	history, err := readDeploymentHistory()
+	if err != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Values(missing)) {
+		ref := compose.FileValue(key)
+		if strings.Contains(manifest, ref) || history.Active.Project == p.Name && strings.Contains(history.Active.Manifest, ref) {
+			return restoreDatabasePassword(key)
+		}
+	}
+	p.newPasswordKeys = missing
+	return nil
+}
+
+// restoreDatabasePassword names the missing input without disclosing its value.
+func restoreDatabasePassword(key string) error {
+	return fmt.Errorf("an existing database requires its original password. Restore %s in %s/.env from backup before retrying", key, deploymentDir)
+}
+
+// ensureCredentials generates a database password only when a new service needs one.
+func (s deploymentStack) ensureCredentials(dir string) error {
+	missing, err := s.missingDatabasePasswords(dir)
+	if err != nil {
+		return err
+	}
+	for _, key := range slices.Sorted(maps.Values(missing)) {
 		value, err := generateRandomToken("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789", 40)
 		if err != nil {
 			return err

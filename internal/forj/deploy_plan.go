@@ -17,10 +17,11 @@ import (
 // deploymentPlan preserves discovery order and the proposed stack before any build or host changes.
 type deploymentPlan struct {
 	*deploymentStack
-	projectName string
-	apps        []string
-	override    bool
-	createEnv   bool
+	projectName     string
+	apps            []string
+	override        bool
+	createEnv       bool
+	newPasswordKeys map[string]string
 }
 
 // planDeployment lets a preview and a real deployment share resource and ownership checks.
@@ -50,6 +51,7 @@ func planDeployment() (*deploymentPlan, error) {
 		return nil, err
 	}
 	dir := filepath.FromSlash(deploymentDir)
+	var manifest string
 	for _, file := range []string{"compose.yaml", "forj.deploy.yml", ".env.example"} {
 		current, readErr := os.ReadFile(filepath.Join(dir, file))
 		if readErr == nil && !strings.HasPrefix(string(current), deploymentHeader) {
@@ -57,6 +59,9 @@ func planDeployment() (*deploymentPlan, error) {
 		}
 		if readErr != nil && !os.IsNotExist(readErr) {
 			return nil, readErr
+		}
+		if file == "compose.yaml" {
+			manifest = string(current)
 		}
 	}
 	plan := &deploymentPlan{deploymentStack: &stack, projectName: cfg.ProjectName}
@@ -83,6 +88,9 @@ func planDeployment() (*deploymentPlan, error) {
 		if err := stack.database(app.Name, components, requirements); err != nil {
 			return nil, err
 		}
+	}
+	if err := plan.checkDatabasePasswords(manifest); err != nil {
+		return nil, err
 	}
 	return plan, nil
 }
@@ -223,6 +231,8 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 	}
 	if p.createEnv {
 		fmt.Fprintf(&b, "\n  Secrets    Create %s/.env for a new stack. Restore the original for an existing stack.\n", deploymentDir)
+	} else if len(p.newPasswordKeys) > 0 {
+		fmt.Fprintf(&b, "\n  Secrets    Add passwords for new databases to %s/.env. Restore original passwords for existing databases.\n", deploymentDir)
 	}
 	fmt.Fprintln(&b, "\nOffline preview. No files changed or hosts contacted.")
 	fmt.Fprintln(&b, "Remove --dry-run to deploy. Add --no-interaction to skip first-run prompts.")

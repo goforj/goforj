@@ -250,7 +250,7 @@ func TestDeploymentExternalDatabase(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(stack.Services) != 2 || stack.Services["migrate_"+name]["depends_on"] != nil || len(stack.Credentials) != 0 {
+		if len(stack.Services) != 2 || stack.Services["migrate_"+name]["depends_on"] != nil || len(stack.passwordKeys) != 0 {
 			t.Fatal("external database created local state")
 		}
 		data, err := yaml.Marshal(stack)
