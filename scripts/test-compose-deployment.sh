@@ -197,6 +197,12 @@ test -n "$(service_id)"
 
 # After down the App has no logs. Follow the command shown by status.
 forj --env production down
+if forj --env production about --json >"$work/down.json" 2>"$work/down.log"; then exit 1; fi
+test ! -s "$work/down.json"
+grep -F 'Start the stack with forj --env production up' "$work/down.log"
+if (cd "$bundle" && forj about --json) >"$work/bundle-down.json" 2>"$work/bundle-down.log"; then exit 1; fi
+test ! -s "$work/bundle-down.json"
+grep -F 'Start the stack with forj up' "$work/bundle-down.log"
 forj deploy:status >"$work/stopped"
 grep -F 'forj --env production up' "$work/stopped"
 if grep -Fq 'deploy:status --logs' "$work/stopped"; then exit 1; fi

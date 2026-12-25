@@ -291,6 +291,9 @@ func (d composeDeployment) migrateBeforeReplace(base []string) (*exec.Cmd, error
 	return d.docker(append(args, runtime...)...), nil
 }
 
+// errNoRunningService distinguishes an empty Compose listing from a replica still starting.
+var errNoRunningService = errors.New("no running container")
+
 // execApp forwards App arguments as argv and keeps redirected output free of terminal escapes.
 func (d composeDeployment) execApp(base []string, service, binary string, args []string, prefix string) (*exec.Cmd, error) {
 	list := d.docker(append(base, "ps", "--format", "json", "--no-trunc", service)...)
@@ -299,6 +302,9 @@ func (d composeDeployment) execApp(base []string, service, binary string, args [
 		return nil, fmt.Errorf("list %s: %w", service, err)
 	}
 	id, err := readyContainer(output, d.Project, service)
+	if errors.Is(err, errNoRunningService) {
+		return nil, fmt.Errorf("%w. Start the stack with %s up", err, prefix)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w. Check %s ps --all and %s logs %s", err, prefix, prefix, service)
 	}
@@ -316,6 +322,9 @@ func readyContainer(output []byte, projectName, service string) (string, error) 
 	rows, err := compose.Containers(output)
 	if err != nil {
 		return "", err
+	}
+	if len(rows) == 0 {
+		return "", fmt.Errorf("%w for %s/%s", errNoRunningService, projectName, service)
 	}
 	for _, container := range rows {
 		if container.Project == projectName && container.Service == service && container.State == "running" &&

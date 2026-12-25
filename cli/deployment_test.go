@@ -89,6 +89,43 @@ func TestReadyContainer(t *testing.T) {
 	}
 }
 
+// TestDeploymentAppRecovery keeps recovery commands in the environment the user selected.
+func TestDeploymentAppRecovery(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"forj.deploy.yml", "deploy/production.yml"} {
+		if err := os.WriteFile(name, []byte(deploymentFixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const docker = "#!/bin/sh\nprintf '%s\\n' \"$PS_ROWS\"\n"
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args, rows, want string
+	}{
+		{"about", "", "no running container for shop-prod/api. Start the stack with forj up"},
+		{"--env production admin about", "[]", "no running container for shop-prod/staff. Start the stack with forj --env production up"},
+		{"--env production about", `{"Project":"shop-prod","Service":"api","State":"running","Health":"unhealthy","ID":"one"}`, "no ready container for shop-prod/api. Check forj --env production ps --all and forj --env production logs api"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			t.Setenv("PS_ROWS", tc.rows)
+			cmd, selected, err := deploymentCommand(strings.Fields(tc.args), io.Discard)
+			if cmd != nil || !selected || err == nil || err.Error() != tc.want {
+				t.Fatalf("cmd=%v, selected=%v, error=%v, want %q", cmd, selected, err, tc.want)
+			}
+		})
+	}
+}
+
 // TestDeploymentAppDispatch verifies argv boundaries and the single selected container.
 func TestDeploymentAppDispatch(t *testing.T) {
 	if runtime.GOOS == "windows" {
