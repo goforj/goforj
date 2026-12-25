@@ -230,3 +230,32 @@ On December 25, 2026, a managed deployment reproduced a loss of HTTPS after `for
 With `87d41d7c`, the repeatable test rendered a bundle for an external proxy. The source checkout's `up` kept the healthy container and the original HTTPS response. After `down` and `up`, the recreated App served the same response. The portable Compose file remained byte-for-byte identical. An attempt to rebuild the different bundle with `forj --env production deploy` stopped and directed the operator to `forj deploy` at the Project root.
 
 The rest of the test verified 365 HTTPS responses on Debian 13 with Compose 2.26.1 and native ingress `e263b5e`. On macOS with Linux containers, the same sequence verified 436 responses with the native build and 448 with v0.1.0. All three runs removed their disposable stacks.
+
+### Repeat HTTPS deployments over SSH
+
+On December 25, 2026, a macOS arm64 workstation deployed one HTTP App to Debian 13 amd64 with Docker 26.1.5, Compose 2.26.1 and native ingress `e263b5e`. Each run timed `forj deploy --revision "$revision" --json` against the same healthy release. The test alternated which CLI ran first in each pair and checked the Git revision, container ID and HTTPS response after every deploy.
+
+| SSH connections | CLI at `87d41d7c`, seconds | CLI at `6f3dbd81`, seconds | Median before and after |
+| --- | --- | --- | --- |
+| New connections | 29.315, 29.093, 29.011, 30.237 | 27.250, 27.550, 27.084, 27.523 | 29.20 s to 27.39 s |
+| Connection reuse | 11.801, 11.614, 11.587, 11.491 | 12.203, 11.267, 11.284, 11.190 | 11.60 s to 11.28 s |
+
+Every repeat deploy used 16 Docker CLI calls, down from 18. GoForj skipped `docker start` for an already running proxy and checked network ownership and membership together. One pair with reuse was slower. The workstation enabled reuse for the test without changing the user's SSH configuration.
+
+### Restoring a disconnected route
+
+Stopping the proxy after disconnecting its Project network exposed a delay in v0.1.0. NGINX served a valid certificate before it could resolve the App again. Three runs returned 502 immediately after deployment. With `d3f771a3`, all three returned 200 on the first request. During recovery the CLI checks `/-/ready` through the local HTTPS listener with the domain's certificate. Healthy repeat deploys skip that check.
+
+On Debian, `103d8949` verified 366 HTTPS responses during updates and rollback with v0.1.0 and 360 with native ingress. Both runs also checked that a stopped App suggested `forj --env production up` in the checkout and `forj up` in the bundle.
+
+### Restoring a partial database backup
+
+The original render generated a new password after a test removed only the managed database password from `deploy/production/.env`. PostgreSQL still required the original. With `103d8949`, preview, render and deployment reported the missing key and preserved the file.
+
+Adding an `admin` App to the running Project created one new PostgreSQL password and left the first database running. After `down`, a fresh checkout with the older backup stopped before startup and named `FORJ_APP_ADMIN_DB_PASSWORD`. Restoring the current backup brought both Apps and both databases back healthy. Both migration commands worked, and all four volumes retained their original creation times.
+
+### Workstation to Docker host
+
+With the test at `4a67103b`, a macOS arm64 workstation deployed to Debian amd64 over SSH with native ingress `e263b5e`. A repeat deployment with SSH connection reuse took 11.22 seconds. It kept the healthy App container and left `deploy/production/.env` byte-for-byte unchanged. Building the pinned revision left no development `.env` in the checkout.
+
+The test verified 1,029 HTTPS responses during replacement and recovery. An earlier SSH run with v0.1.0 verified 1,025. Both remote runs reached the saved deployment despite conflicting local Docker settings and restored HTTPS after disconnecting the Project network and stopping the proxy. A local Docker run with v0.1.0 verified 453 responses.
