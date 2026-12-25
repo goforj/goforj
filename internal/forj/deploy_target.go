@@ -1,6 +1,7 @@
 package forj
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -15,6 +16,12 @@ import (
 
 // resolveTarget requires explicit approval for installation before reading a saved SSH destination.
 func (c *DeployCmd) resolveTarget(target deploymentTarget) error {
+	if len(c.Publish) == 0 && target.Publish != "" {
+		if c.Host != "" && c.Host != target.Host {
+			return errors.New("the saved ports belong to a different host. Specify --publish for this host or --publish none to deploy without them")
+		}
+		c.Publish = strings.Split(target.Publish, ",")
+	}
 	if c.Ingress == "" {
 		c.Ingress = target.Ingress
 	}
@@ -145,13 +152,24 @@ func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string)
 }
 
 // VerifyDeploymentTarget checks the saved daemon and returns a Compose definition only
-// when using the portable file for up would disconnect the managed HTTPS route.
+// when a portable render would disconnect HTTPS or change published ports.
 func VerifyDeploymentTarget(ctx context.Context, binding compose.Binding, operation string) (string, error) {
 	history, err := readDeploymentHistory()
 	if err != nil {
 		return "", err
 	}
-	managedStart := binding.Domain != "" && (operation == "up" || operation == "deploy")
+	start := operation == "up" || operation == "deploy"
+	managedStart := start && (binding.Domain != "" || binding.Publish != "" || history.Active.Publish != "")
+	if start && !managedStart {
+		// A portable render can add public ports to a previously private checkout.
+		data, err := os.ReadFile(deploymentDir + "/compose.yaml")
+		if err != nil && !os.IsNotExist(err) {
+			return "", err
+		}
+		if bytes.Contains(data, []byte(portProxyLabel+":")) {
+			return "", errors.New("the portable bundle publishes ports that are absent from the saved deployment. Run forj deploy from the Project root with the intended --publish set")
+		}
+	}
 	if !managedStart && history.Active.Project == "" && history.Active.Daemon == "" {
 		return "", nil
 	}
@@ -163,6 +181,9 @@ func VerifyDeploymentTarget(ctx context.Context, binding compose.Binding, operat
 	}
 	if !managedStart {
 		return "", nil
+	}
+	if binding.Publish != history.Active.Publish {
+		return "", errors.New("the saved ports differ from the active release. Run forj deploy from the Project root")
 	}
 	return history.Active.routedManifest(binding.Domain, operation)
 }

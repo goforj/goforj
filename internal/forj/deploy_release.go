@@ -24,6 +24,7 @@ const releaseHistoryPath = "_data/forj/production-releases.json"
 
 // deploymentRelease stores generated descriptors only. Credentials remain in the operator's environment.
 type deploymentRelease struct {
+	Publish    string `json:",omitempty"`
 	Revision   string `json:",omitempty"`
 	DeployedAt string `json:",omitempty"`
 	Daemon     string
@@ -99,7 +100,7 @@ func releaseInputs() (string, error) {
 
 // release captures exactly the generated inputs that will be handed to Compose.
 func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
-	r := deploymentRelease{Daemon: daemon, Project: s.Name, Domain: s.Domain, Ingress: s.Ingress}
+	r := deploymentRelease{Daemon: daemon, Project: s.Name, Domain: s.Domain, Ingress: s.Ingress, Publish: s.Listeners.spec()}
 	for name := range s.Apps {
 		r.Apps = append(r.Apps, name)
 	}
@@ -124,7 +125,7 @@ func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
 // compatible limits automatic recovery to replacements with the same schema, topology and operator inputs.
 func (r deploymentRelease) compatible(next deploymentRelease) bool {
 	return r.Daemon != "" && r.Daemon == next.Daemon && r.Project == next.Project && r.Domain == next.Domain && r.Ingress == next.Ingress &&
-		!r.Migrates && !next.Migrates && r.Inputs == next.Inputs && slices.Equal(r.Apps, next.Apps) &&
+		r.Publish == next.Publish && !r.Migrates && !next.Migrates && r.Inputs == next.Inputs && slices.Equal(r.Apps, next.Apps) &&
 		strings.HasPrefix(r.Manifest, deploymentHeader) && strings.HasPrefix(r.Binding, deploymentHeader)
 }
 
@@ -157,7 +158,7 @@ func (r deploymentRelease) routedManifest(domain, operation string) (string, err
 		return "", nil
 	}
 	if operation == "deploy" {
-		return "", errors.New("the portable bundle differs from the managed HTTPS release. Run forj deploy from the Project root to update it")
+		return "", errors.New("the portable bundle differs from the managed release. Run forj deploy from the Project root to update it")
 	}
 	inputs, err := releaseInputs()
 	if err != nil {
@@ -256,7 +257,7 @@ func (h deploymentHistory) checkRollback(target deploymentTarget) error {
 	if err != nil {
 		return err
 	}
-	if inputs != h.Active.Inputs || target.Domain != h.Active.Domain || target.Ingress != h.Active.Ingress || target.Project != h.Active.Project {
+	if inputs != h.Active.Inputs || target.Domain != h.Active.Domain || target.Ingress != h.Active.Ingress || target.Project != h.Active.Project || target.Publish != h.Active.Publish {
 		return errors.New("deployment inputs changed since the last successful deployment")
 	}
 	return h.Previous.checkBuildFiles()
@@ -272,7 +273,7 @@ func (r deploymentRelease) checkBuildFiles() error {
 	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
 		return fmt.Errorf("read saved Compose manifest: %w", err)
 	}
-	for _, app := range r.Apps {
+	for _, app := range r.runtimeServices() {
 		build := manifest.Services[app].Build
 		if !strings.HasPrefix(build, "./image-") || !filepath.IsLocal(build) {
 			continue
@@ -285,6 +286,14 @@ func (r deploymentRelease) checkBuildFiles() error {
 		}
 	}
 	return nil
+}
+
+// runtimeServices includes the transport proxy in startup and artifact checks without making it an App.
+func (r deploymentRelease) runtimeServices() []string {
+	if r.Publish == "" {
+		return r.Apps
+	}
+	return append(slices.Clone(r.Apps), portProxyService)
 }
 
 // rollbackStack recovers the original port and service count from a managed HTTP release.

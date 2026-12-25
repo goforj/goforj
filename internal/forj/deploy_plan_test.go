@@ -42,11 +42,11 @@ func TestDeploymentCommandHelp(t *testing.T) {
 	t.Chdir(t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	for name, examples := range map[string][]string{
-		"deploy":          {"forj deploy --dry-run", "forj --env production --help"},
+		"deploy":          {"forj deploy --dry-run", "forj --env production --help", "--publish 9000:7000/udp"},
 		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env"},
 		"deploy:status":   {"forj deploy:status --json", "forj deploy:status --logs"},
 		"deploy:rollback": {"forj deploy:status", "migrations"},
-		"deploy:unroute":  {"FORJ_DOMAIN", "stays private"},
+		"deploy:unroute":  {"FORJ_DOMAIN", "stays private", "--publish none"},
 		"deploy:ci":       {deploymentWorkflowPath, "forj deploy:ci --on push", "FORJ_PRODUCTION_ENV"},
 		"deploy:listen":   {"forj deploy:listen owner/shop", "FORJ_WEBHOOK_SECRET", "127.0.0.1:9417/deploy"},
 		"host:provision":  {"forj host:provision deploy@server.example.com --dry-run", "passwordless sudo"},

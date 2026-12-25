@@ -20,8 +20,9 @@ type DeployUnrouteCmd struct{}
 func (c *DeployUnrouteCmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:unroute").Summary("Remove this Project's managed HTTPS route and keep its services running")
 	cmd.Description(`Run this from the checkout that deployed the Project through GoForj Ingress.
-The next deploy from this checkout stays private. Remove FORJ_DOMAIN from CI
-to prevent another deployment from publishing the route again.`)
+The HTTP App stays private on repeat deployments unless you supply another domain.
+Remove FORJ_DOMAIN from CI to avoid republishing it. TCP and UDP ports stay
+open until you run forj deploy --publish none.`)
 }
 
 // Run requires the last successful deployment to match before withdrawing a live domain.
@@ -76,6 +77,9 @@ func (c *DeployUnrouteCmd) Run(ctx context.Context) (runErr error) {
 		return fmt.Errorf("route removed but could not clear saved domain: %w", err)
 	}
 	console.Successf("Removed HTTPS route for %s", target.Domain)
+	if target.Publish != "" {
+		console.Infof("TCP and UDP ports are unchanged. Remove them with forj deploy --publish none")
+	}
 	return nil
 }
 

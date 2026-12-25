@@ -45,6 +45,9 @@ func TestDeploymentWorkflow(t *testing.T) {
 				t.Fatal("missing event or steps")
 			}
 			ref := job.Steps[0].With["ref"]
+			if job.Steps[1].Env["FORJ_PUBLISH"] != "${{ vars.FORJ_PUBLISH }}" || !strings.Contains(job.Steps[1].Run, `args+=("--publish=$FORJ_PUBLISH")`) {
+				t.Fatal("the workflow must forward optional port mappings as one quoted argument")
+			}
 			wantRef := "refs/heads/main"
 			if tc.on == "release" {
 				wantRef = "${{ github.sha }}"

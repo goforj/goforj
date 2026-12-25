@@ -73,6 +73,11 @@ func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 	if operation == "" || operation == "deploy" || operation == "up" {
 		if d.generated && d.Domain != "" {
 			fmt.Fprintln(&b, "Use forj deploy from the Project root to update managed HTTPS.")
+		}
+		if d.generated && d.Publish != "" {
+			fmt.Fprintln(&b, "Use forj deploy --publish from the Project root to replace the public ports. Use --publish none to remove them.")
+		}
+		if d.generated && (d.Domain != "" || d.Publish != "") {
 			fmt.Fprintf(&b, "After a portable render, %s up uses the saved release if production settings still match.\n", prefix)
 		} else if len(d.Migrations) > 0 {
 			fmt.Fprintf(&b, "Use %s deploy to run migrations before replacing Apps.\n", prefix)

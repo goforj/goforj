@@ -40,6 +40,7 @@ Logs can contain private data and cannot be combined with --json.`)
 }
 
 type deploymentStatus struct {
+	Listeners     deploymentListeners `json:"listeners,omitempty"`
 	rollback      string
 	noHTTP        bool
 	SchemaVersion int                    `json:"schema_version"`
@@ -108,6 +109,12 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 		host = "active Docker context"
 	}
 	status := deploymentStatus{SchemaVersion: 1, Project: target.Project, Host: host, Domain: target.Domain, Ingress: target.Ingress, Current: h.Active.summary()}
+	if h.Active.Publish != "" {
+		status.Listeners, err = parseDeploymentListeners(strings.Split(h.Active.Publish, ","), h.Active.Apps)
+		if err != nil {
+			return fmt.Errorf("read saved ports: %w", err)
+		}
+	}
 	if status.Ingress == "" {
 		status.Ingress = "loopback"
 	}
@@ -115,7 +122,7 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 		prior := h.Previous.summary()
 		status.Previous = &prior
 	}
-	if err := status.inspect(ctx, args, h.Active.Apps); err != nil {
+	if err := status.inspect(ctx, args, h.Active.runtimeServices()); err != nil {
 		return err
 	}
 	status.resolveAccess(target.Host, h.Active)
@@ -125,7 +132,7 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 	if status.Previous != nil {
 		status.rollback = status.rollbackHint(h, target)
 	}
-	status.print(os.Stdout, h.Active.Apps)
+	status.print(os.Stdout, h.Active.runtimeServices())
 	if c.Logs {
 		for _, svc := range status.Services {
 			if svc.ID == "" {
@@ -277,6 +284,10 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		fmt.Fprintln(out, "Ingress ", s.Ingress)
 	}
 	s.printAccess(out)
+	if len(s.Listeners) > 0 {
+		fmt.Fprintln(out, "Configured ports")
+		s.Listeners.print(out)
+	}
 	fmt.Fprintln(out, "Release history in this checkout")
 	for i, r := range []*releaseStatus{&s.Current, s.Previous} {
 		if r != nil {

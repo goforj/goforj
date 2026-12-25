@@ -1,0 +1,349 @@
+package forj
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"goforj.dev/internal/commandtest"
+	"goforj.dev/internal/compose"
+	"gopkg.in/yaml.v3"
+)
+
+// TestDeploymentListeners covers both explicit protocol selection and Docker's conventional TCP default.
+func TestDeploymentListeners(t *testing.T) {
+	apps := []string{"app", "game", "localhost"}
+	want := deploymentListeners{"tcp:5000": "app:5000", "tcp:9000": "app:7000", "udp:9000": "game:7000", "udp:443": "app:65535"}
+	listeners, err := parseDeploymentListeners([]string{"9000:game:7000/udp", "9000:7000", "5000", "443:65535/udp"}, apps)
+	if err != nil || !maps.Equal(listeners, want) {
+		t.Fatalf("listeners %v: %v", listeners, err)
+	}
+	again, err := parseDeploymentListeners(strings.Split(listeners.spec(), ","), apps)
+	if err != nil || !maps.Equal(again, want) || again.spec() != listeners.spec() {
+		t.Fatalf("persisted %q: %v", listeners.spec(), err)
+	}
+	for _, tc := range []struct {
+		specs []string
+		want  string
+	}{
+		{nil, ""}, {[]string{"none"}, ""},
+		{[]string{"9000", "9000:game:7000/tcp"}, "duplicate"},
+		{[]string{"none", "9000"}, "by itself"},
+		{[]string{"80:7000"}, "reserved"}, {[]string{"443"}, "reserved"}, {[]string{"18081/tcp"}, "reserved"},
+		{[]string{"1:database_app:5432"}, "Project App"}, {[]string{"1:localhost:2"}, "Project App"},
+	} {
+		got, err := parseDeploymentListeners(tc.specs, apps)
+		if len(got) != 0 || (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("specs %q: %v, %v", tc.specs, got, err)
+		}
+	}
+	for _, invalid := range []string{"", " 1", "+2", "01", "0", "1:0", "1:", "1:65536", "65536", "7000:game:01", "9000:app:7000:12", "9000/", "9000/http", "7000/tcp/udp", "9000-9005"} {
+		if _, err := parseDeploymentListeners([]string{invalid}, apps); err == nil {
+			t.Errorf("accepted %q", invalid)
+		}
+	}
+}
+
+// TestDeploymentPublishPreview exercises the public CLI without a Docker client, resolver or build tool.
+func TestDeploymentPublishPreview(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	raw := deploymentPreviewOutput(t, "--json", "--domain", "shop.example.com", "--publish", "9000:7000", "--publish", "9000:invoices:7000/udp")
+	var report deploymentPreview
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || !maps.Equal(report.Listeners, deploymentListeners{"tcp:9000": "app:7000", "udp:9000": "invoices:7000"}) || report.Domain != "shop.example.com" {
+		t.Fatalf("unexpected preview %s: %v", raw, err)
+	}
+	human := deploymentPreviewOutput(t, "--publish=9000:7000,9000:invoices:7000/udp")
+	for _, want := range []string{"9000 -> app:7000", "9000 -> invoices:7000", "all IPv4 interfaces", "UDP", "TCP"} {
+		if !strings.Contains(human, want) {
+			t.Errorf("missing %s in %s", want, human)
+		}
+	}
+	if out := deploymentPreviewOutput(t, "--publish", "none"); !strings.Contains(out, "Remove this Project's") {
+		t.Fatal(out)
+	}
+	if out := deploymentPreviewOutput(t, "--publish", "none", "--json"); !strings.Contains(out, `"withdraw_listeners":true`) {
+		t.Fatal(out)
+	}
+	if _, err := os.Stat("deploy"); !os.IsNotExist(err) {
+		t.Fatalf("preview wrote to checkout: %v", err)
+	}
+	for _, args := range [][]string{{"deploy", "--dry-run"}, {"deploy:render"}} {
+		root := RootCmd{}
+		err := commandtest.Execute(t.Context(), append(args, "--publish", "5000:typo:6000/udp"), root.CommandList()...)
+		if err == nil || !strings.Contains(err.Error(), "typo") {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+}
+
+// TestDeploymentPortBundle checks the pinned module independently of the workstation's actual Go cache.
+func TestDeploymentPortBundle(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Go fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("GOFLAGS", "-broken")
+	t.Setenv("GOWORK", "project.work")
+	t.Setenv("SOURCE", dir)
+	t.Setenv("MODULE", portProxyModule+"@"+portProxyVersion)
+	t.Setenv("SUM", portProxySum)
+	t.Setenv("MODSUM", portProxyModSum)
+	const tool = `#!/bin/sh
+test "$GOWORK" = off && test -z "$GOFLAGS" || exit 2
+if test "$*" = "mod download -json $MODULE"; then
+ case "$MODE" in
+  missing) echo '{"Error":"module unavailable"}'; exit 1;;
+  invalid) echo 'not JSON'; exit 1;;
+  badmod) MODSUM=wrong;;
+  badsum) SUM=wrong;;
+  nodir) SOURCE="";;
+ esac
+ echo "{\"Dir\":\"$SOURCE\",\"Sum\":\"$SUM\",\"GoModSum\":\"$MODSUM\"}"
+ exit 0
+fi
+test "$1" = build && test "$GOOS/$GOARCH" = linux/arm64 && test "$CGO_ENABLED" = 0 || exit 3
+test "$MODE" = build && exit 4
+while test "$1" != -o; do shift; done
+echo binary >"$2"
+`
+	if err := os.WriteFile("go", []byte(tool), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for mode, want := range map[string]string{"missing": "module unavailable", "invalid": "cannot download", "badmod": "checksum", "badsum": "checksum", "nodir": "checksum", "build": "build GoForj Ingress"} {
+		t.Setenv("MODE", mode)
+		if _, err := packagePortProxy(t.Context(), dir, "arm64"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: expected %q, got %v", mode, want, err)
+		}
+	}
+	t.Setenv("MODE", "")
+	image, err := packagePortProxy(t.Context(), dir, "arm64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := packagePortProxy(t.Context(), dir, "arm64")
+	if err != nil || again != image {
+		t.Fatalf("repeat build %q: %v", again, err)
+	}
+	data, err := os.ReadFile(filepath.Join(image, "Dockerfile"))
+	if err != nil || !bytes.Contains(data, []byte("FROM scratch")) || !bytes.Contains(data, []byte("COPY --chmod=0555 app /ingress")) || !bytes.Contains(data, []byte("USER 65532:65532")) || !bytes.Contains(data, []byte("HEALTHCHECK")) {
+		t.Fatalf("image runtime %s: %v", data, err)
+	}
+	if pending, err := filepath.Glob(".build-*"); err != nil || len(pending) > 0 {
+		t.Fatalf("leaked staging dirs %v: %v", pending, err)
+	}
+}
+
+// TestDeploymentPortBinding protects the saved public exposure after a portable render or binding edit.
+func TestDeploymentPortBinding(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	if err := os.WriteFile("docker", []byte("#!/bin/sh\necho prod\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	release := deploymentRelease{Project: "shop", Daemon: "prod", Publish: "9000:app:7000/tcp", Manifest: deploymentHeader + "services: {}\n"}
+	if err := (deploymentHistory{}).record(release); err != nil {
+		t.Fatal(err)
+	}
+	binding := compose.Binding{Project: "shop"}
+	if _, err := VerifyDeploymentTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "saved ports") {
+		t.Fatalf("changed ports: %v", err)
+	}
+	binding.Publish = release.Publish
+	if _, err := VerifyDeploymentTarget(t.Context(), binding, "deploy"); err == nil || !strings.Contains(err.Error(), "portable bundle") {
+		t.Fatalf("changed bundle: %v", err)
+	}
+	if _, err := VerifyDeploymentTarget(t.Context(), binding, "ps"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestDeploymentPrivateBinding prevents a portable render from silently publishing ports on the saved host.
+func TestDeploymentPrivateBinding(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := deploymentDir + "/compose.yaml"
+	binding := compose.Binding{Project: "shop"}
+	if err := os.WriteFile(path, []byte(deploymentHeader+"services: {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyDeploymentTarget(t.Context(), binding, "up"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(deploymentHeader+"services:\n  forj-ports:\n    labels:\n      dev.goforj.ports: shop\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, operation := range []string{"up", "deploy"} {
+		if _, err := VerifyDeploymentTarget(t.Context(), binding, operation); err == nil || !strings.Contains(err.Error(), "--publish") {
+			t.Fatalf("unconfirmed public ports on %s: %v", operation, err)
+		}
+	}
+	if _, err := VerifyDeploymentTarget(t.Context(), binding, "ps"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyDeploymentTarget(t.Context(), binding, "up"); err == nil {
+		t.Fatal("unreadable manifest accepted")
+	}
+}
+
+// TestDeploymentPortService checks that transport traffic cannot reach an unselected App or database network.
+func TestDeploymentPortService(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api, database_sqlite")
+	p, err := planDeployment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.route("shop.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.publishPorts([]string{"9000:7000/udp", "9000:7000"}); err != nil {
+		t.Fatal(err)
+	}
+	spec := p.Services[portProxyService]
+	if !slices.Equal(spec["ports"].([]string), []string{"0.0.0.0:9000:9000/tcp", "0.0.0.0:9000:9000/udp"}) ||
+		!slices.Equal(spec["networks"].([]string), []string{"ports"}) || spec["volumes"] != nil || spec["env_file"] != nil ||
+		spec["depends_on"].(map[string]map[string]string)["app"]["condition"] != "service_healthy" {
+		t.Fatalf("proxy service: %+v", spec)
+	}
+	command := spec["command"].([]string)
+	if !slices.Equal(command, []string{"serve", "--project", p.Name, "--listeners", `{"tcp:9000":"app:7000","udp:9000":"app:7000"}`}) {
+		t.Fatalf("unexpected argv %v", command)
+	}
+	if p.Services["invoices"]["networks"] != nil || p.Services["migrate_app"]["networks"] != nil || len(p.Services["app"]["networks"].(map[string]any)) != 3 {
+		t.Fatalf("unexpected network membership: %+v", p.Services)
+	}
+	if _, err := yaml.Marshal(p.deploymentStack); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.publishPorts([]string{"9000"}); err == nil {
+		t.Fatal("overwrote a service with the reserved name")
+	}
+	q, err := planDeployment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q.Name = strings.Repeat("x", 129)
+	if err := q.publishPorts([]string{"9000"}); err == nil {
+		t.Fatal("accepted an invalid project name")
+	}
+	q.Name = "shop-production"
+	if err := q.publishPorts([]string{"9000:invoices:8000/udp"}); err != nil {
+		t.Fatal(err)
+	}
+	if q.Services[portProxyService]["depends_on"].(map[string]map[string]string)["invoices"]["condition"] != "service_started" || q.Services["app"]["networks"] != nil {
+		t.Fatal("unexpected worker dependency")
+	}
+}
+
+// TestDeploymentSavedPorts keeps repeat deployments convenient without publishing on a different destination.
+func TestDeploymentSavedPorts(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	p, err := planDeployment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.publishPorts([]string{"9000:7000/udp"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.bindSource("ops@host"); err != nil {
+		t.Fatal(err)
+	}
+	target, err := deploymentDestination()
+	if err != nil || target.Publish != "9000:app:7000/udp" {
+		t.Fatalf("%+v %v", target, err)
+	}
+	if out := deploymentPreviewOutput(t); !strings.Contains(out, "9000 -> app:7000") {
+		t.Fatal(out)
+	}
+	if out := deploymentPreviewOutput(t, "--publish", "9001"); strings.Contains(out, "9000 ->") || !strings.Contains(out, "9001 ->") {
+		t.Fatal(out)
+	}
+	if err := (&DeployCmd{Host: "ops@another"}).resolveTarget(target); err == nil {
+		t.Fatal("reused ports on a different host")
+	}
+	if err := (&DeployCmd{Host: "ops@another", Publish: []string{"none"}}).resolveTarget(target); err != nil {
+		t.Fatal(err)
+	}
+	if (&DeployCmd{Publish: []string{"9000"}}).firstRun(deploymentTarget{}) {
+		t.Fatal("explicit port requested an interactive deployment")
+	}
+	release := deploymentRelease{Daemon: "d", Project: p.Name, Apps: []string{"app"}, Manifest: deploymentHeader + "services: {forj-ports: {build: ./image-transport}}", Binding: deploymentHeader, Publish: target.Publish}
+	if !release.compatible(release) || !slices.Equal(release.runtimeServices(), []string{"app", portProxyService}) {
+		t.Fatal("same listeners must permit recovery")
+	}
+	prior := release
+	prior.Publish = ""
+	if prior.compatible(release) || !slices.Equal(prior.runtimeServices(), []string{"app"}) {
+		t.Fatal("rollback must not re-expose old listeners")
+	}
+	if err := release.checkBuildFiles(); err == nil || !strings.Contains(err.Error(), portProxyService) {
+		t.Fatalf("missing transport image was not detected: %v", err)
+	}
+}
+
+// TestRemovePortProxy checks the service, Project and ownership labels before withdrawing listeners.
+func TestRemovePortProxy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("LOG", filepath.Join(dir, "log"))
+	const docker = `#!/bin/sh
+echo "$*" >>"$LOG"
+if [ "$1" = "$FAIL" ] || [ "$1 $2" = "$FAIL" ]; then exit 1; fi
+case "$*" in
+"ps -aq --no-trunc --filter label=com.docker.compose.project=game --filter label=com.docker.compose.service=forj-ports --filter label=dev.goforj.ports=game") echo "$MATCH";;
+"network ls -q --no-trunc --filter label=com.docker.compose.project=game --filter label=com.docker.compose.network=ports --filter label=dev.goforj.ports=game") echo "$MATCH";;
+"stop id"|"rm id"|"network rm id") ;;
+*) exit 2 ;;
+esac
+`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		match, fail string
+		calls       int
+	}{{"", "", 2}, {"id", "", 5}, {"id", "ps", 1}, {"id", "stop", 2}, {"id", "rm", 3}, {"id", "network ls", 4}, {"id", "network rm", 5}} {
+		t.Setenv("MATCH", tc.match)
+		t.Setenv("FAIL", tc.fail)
+		if err := checkSavedPorts(t.Context(), nil, "game"); (err != nil) != (tc.match != "" || tc.fail == "ps") {
+			t.Errorf("match %q, failure %q, port preflight %v", tc.match, tc.fail, err)
+		}
+		if err := os.WriteFile("log", nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		err := removePortProxy(t.Context(), nil, "game")
+		raw, readErr := os.ReadFile("log")
+		if (err != nil) != (tc.fail != "") || readErr != nil || strings.Count(string(raw), "\n") != tc.calls {
+			t.Errorf("trace %q, error %v", raw, err)
+		}
+	}
+}

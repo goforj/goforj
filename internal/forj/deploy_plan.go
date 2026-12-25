@@ -125,6 +125,8 @@ func (s deploymentStack) defaultHTTP() bool {
 
 // deploymentPreview is an allowlist. Compose services and environment values stay out of reports.
 type deploymentPreview struct {
+	WithdrawListeners bool                            `json:"withdraw_listeners,omitempty"`
+	Listeners         deploymentListeners             `json:"listeners,omitempty"`
 	SchemaVersion     int                             `json:"schema_version"`
 	DryRun            bool                            `json:"dry_run"`
 	Project           string                          `json:"project"`
@@ -181,6 +183,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 		SchemaVersion: 1, DryRun: true, Project: p.Name, Environment: "production",
 		Host: cmd.Host, Domain: p.Domain, Revision: cmd.Revision, Provision: cmd.Provision,
 		GrantDockerAccess: cmd.GrantDockerAccess, Override: p.override, Migrations: p.Migrations,
+		Listeners: p.Listeners, WithdrawListeners: slices.Equal(cmd.Publish, []string{"none"}),
 		Apps: make(map[string]deploymentPreviewApp, len(p.apps)),
 	}
 	for _, name := range p.apps {
@@ -214,6 +217,13 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 		if app.Database != "" {
 			fmt.Fprintf(&b, "  Database   %s (%s)\n", app.Database, app.DatabaseOwner)
 		}
+	}
+	if len(report.Listeners) != 0 {
+		fmt.Fprintln(&b, "\nPublic ports on all IPv4 interfaces of the Docker host")
+		report.Listeners.print(&b)
+	}
+	if report.WithdrawListeners {
+		fmt.Fprintln(&b, "\n  Ports      Remove this Project's TCP and UDP proxy")
 	}
 	if len(report.Migrations) > 0 {
 		fmt.Fprintf(&b, "\n  Migrations %s before App replacement. Automatic rollback is disabled.\n", strings.Join(report.Migrations, ", "))

@@ -35,6 +35,7 @@ import (
 type DeployRenderCmd struct {
 	Arch    string
 	Ingress string
+	Publish []string
 }
 
 // Define exposes cross-compilation without needing a running Docker daemon.
@@ -48,6 +49,7 @@ In that directory on the host, run forj deploy or docker compose up -d --build -
 To update a managed HTTPS deployment, run forj deploy from the Project root.`)
 	cmd.Flag(&c.Ingress).Default("loopback").In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
 	cmd.Flag(&c.Arch).Default(runtime.GOARCH).In("amd64", "arm64").Help("Target Linux architecture")
+	deploymentPublishFlag(cmd, &c.Publish)
 }
 
 // Run publishes the same artifacts used by deploy.
@@ -62,6 +64,9 @@ func (c *DeployRenderCmd) Run(ctx context.Context) error {
 		return err
 	}
 	plan.configureIngress(c.Ingress)
+	if err := plan.publishPorts(c.Publish); err != nil {
+		return err
+	}
 	if err := plan.build(ctx, c.Arch, ""); err != nil {
 		return err
 	}
@@ -75,6 +80,7 @@ func (c *DeployRenderCmd) Run(ctx context.Context) error {
 
 // DeployCmd selects a Docker destination independently of the portable artifacts.
 type DeployCmd struct {
+	Publish           []string
 	DryRun            bool
 	NoInteraction     bool
 	Host              string
@@ -93,6 +99,7 @@ func (c *DeployCmd) Define(cmd *command.Command) {
 	cmd.Description(`Examples
   forj deploy --dry-run
   forj deploy --host deploy@server.example.com --domain shop.example.com
+  forj deploy --publish 9000:7000/tcp --publish 9000:7000/udp
   forj deploy:status
   forj --env production about
 
@@ -105,6 +112,7 @@ Use forj deploy:render to build a portable directory without Docker.`)
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
 	cmd.Flag(&c.Ingress).In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
 	cmd.Flag(&c.Domain).Help("Serve the default HTTP App through shared HTTPS on ports 80 and 443")
+	deploymentPublishFlag(cmd, &c.Publish)
 	cmd.Flag(&c.Provision).Help("Install Docker if needed on an explicitly selected SSH host")
 	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant the SSH login root-equivalent Docker group access")
 	cmd.Flag(&c.JSON).Help("Write a deployment report to stdout and progress to stderr")
@@ -149,6 +157,9 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		if err := stack.route(c.Domain); err != nil {
 			return err
 		}
+	}
+	if err := stack.publishPorts(c.Publish); err != nil {
+		return err
 	}
 	if c.DryRun {
 		return plan.preview(os.Stdout, *c)
@@ -201,6 +212,11 @@ func (c DeployCmd) apply(ctx context.Context, plan *deploymentPlan, engine deplo
 	if err := plan.checkExistingVolumes(ctx, engine.args); err != nil {
 		return err
 	}
+	if len(c.Publish) == 0 && !plan.createEnv && (history.Active.Project != stack.Name || history.Active.Daemon != engine.id || history.Active.Publish != "") {
+		if err := checkSavedPorts(ctx, engine.args, stack.Name); err != nil {
+			return err
+		}
+	}
 	if c.Domain != "" {
 		deploymentProgress.Actionf("Preparing shared HTTPS for %s on ports 80 and 443", c.Domain)
 	}
@@ -221,6 +237,11 @@ func (c DeployCmd) apply(ctx context.Context, plan *deploymentPlan, engine deplo
 	if err := history.deploy(ctx, c.Host, engine.args, stack, release, c.Verbose); err != nil {
 		return err
 	}
+	if slices.Equal(c.Publish, []string{"none"}) {
+		if err := removePortProxy(ctx, engine.args, stack.Name); err != nil {
+			return fmt.Errorf("check the published ports with forj deploy:status and retry forj deploy --publish none: %w", err)
+		}
+	}
 	if err := stack.bindSource(c.Host); err != nil {
 		return err
 	}
@@ -236,6 +257,7 @@ func (c DeployCmd) report(ctx context.Context, plan *deploymentPlan, engine depl
 	stack := plan.deploymentStack
 	deploymentProgress.Successf("Services ready · %s", stack.Name)
 	report := deploymentReport{Revision: c.Revision, SchemaVersion: 1, Project: stack.Name, Environment: "production", Host: c.Host, Domain: stack.Domain, Architecture: engine.arch, Apps: stack.Roles}
+	report.Listeners = stack.Listeners
 	var checks sync.WaitGroup
 	if stack.Domain != "" && !stack.legacyProxy {
 		checks.Go(func() { report.Certificate = stack.waitCertificate(ctx, engine.args) })
@@ -285,6 +307,7 @@ func (c DeployCmd) report(ctx context.Context, plan *deploymentPlan, engine depl
 	if c.JSON {
 		return json.NewEncoder(os.Stdout).Encode(report)
 	}
+	stack.Listeners.print(os.Stdout)
 	for _, name := range plan.apps {
 		app := report.Apps[name]
 		if app.Address == "" && app.InternalPort == "" {
@@ -357,6 +380,7 @@ func deploymentConsole() *console.Console {
 }
 
 type deploymentReport struct {
+	Listeners     deploymentListeners            `json:"listeners,omitempty"`
 	Certificate   *deploymentCertificate         `json:"certificate,omitempty"`
 	Tunnel        string                         `json:"tunnel,omitempty"`
 	Revision      string                         `json:"revision,omitempty"`
@@ -404,6 +428,7 @@ func lockDeployment() (func(), error) {
 }
 
 type deploymentTarget struct {
+	Publish string
 	Ingress string
 	Project string
 	Host    string
@@ -426,7 +451,7 @@ func deploymentDestination() (deploymentTarget, error) {
 	if err != nil {
 		return deploymentTarget{}, fmt.Errorf("%s.yml: %w", deploymentDir, err)
 	}
-	return deploymentTarget{Ingress: binding.Ingress, Domain: binding.Domain, Project: binding.Project, Host: binding.Host}, nil
+	return deploymentTarget{Ingress: binding.Ingress, Domain: binding.Domain, Project: binding.Project, Host: binding.Host, Publish: binding.Publish}, nil
 }
 
 // prepareDeploymentDir excludes staged images before a revision-pinned deploy rechecks the checkout.
@@ -471,6 +496,14 @@ func (p deploymentPlan) build(ctx context.Context, arch, revision string) (runEr
 			return err
 		}
 		p.setImage(name, image, arch)
+	}
+	if len(p.Listeners) != 0 {
+		deploymentProgress.Actionf("Building GoForj Ingress for linux/%s", arch)
+		image, err := packagePortProxy(ctx, dir, arch)
+		if err != nil {
+			return err
+		}
+		p.setImage(portProxyService, image, arch)
 	}
 	return nil
 }
@@ -546,6 +579,11 @@ RUN chmod 0555 /app
 USER 65532:65532
 ENTRYPOINT ["/app"]
 `
+	return stageDeploymentImage(dir, contextDir, binary, dockerfile)
+}
+
+// stageDeploymentImage identifies a portable context by both the binary and its runtime instructions.
+func stageDeploymentImage(dir, contextDir, binary, dockerfile string) (string, error) {
 	if err := os.Rename(binary, filepath.Join(contextDir, "app")); err != nil {
 		return "", err
 	}
@@ -574,7 +612,8 @@ ENTRYPOINT ["/app"]
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
-	passwordKeys    map[string]string // Compose volume to its password variable in the production .env.
+	Listeners       deploymentListeners `yaml:"-"`
+	passwordKeys    map[string]string   // Compose volume to its password variable in the production .env.
 	preparedHandoff string
 	legacyProxy     bool
 	nativeProxy     bool
@@ -714,7 +753,11 @@ func (s deploymentStack) bindSource(host string) error {
 	if _, err := os.Stat(deploymentDir + "/compose.override.yaml"); err == nil {
 		files = append(files, deploymentDir+"/compose.override.yaml")
 	}
-	data, err := yaml.Marshal(map[string]any{"project": s.Name, "files": files, "host": host, "domain": s.Domain, "ingress": s.Ingress, "apps": s.Apps, "migrations": s.Migrations, "env_file": deploymentDir + "/.env"})
+	binding := map[string]any{"project": s.Name, "files": files, "host": host, "domain": s.Domain, "ingress": s.Ingress, "apps": s.Apps, "migrations": s.Migrations, "env_file": deploymentDir + "/.env"}
+	if len(s.Listeners) > 0 {
+		binding["publish"] = s.Listeners.spec()
+	}
+	data, err := yaml.Marshal(binding)
 	if err != nil {
 		return err
 	}

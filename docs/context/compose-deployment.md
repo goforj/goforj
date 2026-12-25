@@ -103,6 +103,8 @@ Use a trusted self-hosted runner labeled `forj-deploy` with this version of `for
 
 In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination and optionally set `FORJ_DOMAIN`. Store the contents of your production `deploy/production/.env` as the `FORJ_PRODUCTION_ENV` secret. Use the existing production values when deploying to a running stack. The script removes its temporary environment file on exit.
 
+For [TCP or UDP](#publish-tcp-and-udp-ports), set the `FORJ_PUBLISH` variable to the complete list, for example `9000:7000/tcp,9000:7000/udp`. Set it to `none` to withdraw those ports. A fresh checkout stops if it finds an existing port proxy and has no publication settings.
+
 For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. GoForj builds the selected commit in a temporary Git worktree so generated files stay out of the runner checkout. It checks the original checkout again before activation. Include all required source files in Git.
 
 ## Receive GitHub webhooks
@@ -179,6 +181,30 @@ The temporary App uses a separate image tag. If it fails readiness, the current 
 ### Withdraw a public route
 
 Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It checks the Docker daemon and Project ownership, removes the public route, disconnects the shared proxy from that Project's ingress network and clears the checkout's saved domain. The containers, certificate data and other Projects stay in place. Manage public DNS separately. A later `forj deploy` stays private unless you supply a domain again. Update any CI variable that passes `--domain`.
+
+## Publish TCP and UDP ports
+
+If your App speaks a protocol such as MQTT or a game protocol, use `--publish` to forward the raw traffic. The App must already listen on its container network interface. The following example sends TCP and UDP on host port 9000 to the default App on port 7000.
+
+```sh
+forj deploy --host deploy@game.example.com --publish 9000:7000/tcp --publish 9000:7000/udp
+forj deploy:status
+```
+
+These ports listen on **all IPv4 interfaces** of the Docker host by default. The App handles authentication and encryption. A managed HTTPS domain protects only its HTTP traffic. Ingress checks TCP connectivity and resolves UDP destinations at startup. Verify packet delivery with your UDP client.
+
+| Flag | Destination |
+| --- | --- |
+| `--publish 1883` | TCP port 1883 on the default App |
+| `--publish 9000:7000/udp` | UDP port 7000 on the default App |
+| `--publish 9000:game:7000/udp` | UDP port 7000 on the `game` App |
+| `--publish none` | Remove this Project's TCP and UDP proxy and leave HTTPS alone |
+
+Omit `--publish` to reuse the saved list on the next deploy from this checkout. Supplying any mappings replaces the whole list. To keep just UDP from the first example, run `forj deploy --publish 9000:7000/udp`. TCP ports 80, 443 and 18081 are reserved. Check the planned mappings offline with `forj deploy --dry-run` and the actual Docker bindings with `forj deploy:status`.
+
+GoForj builds a [pinned native Go ingress preview](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) alongside the App. Compose runs it as `forj-ports` on a private network with the selected Apps. It has no Docker socket, certificates or App environment file. Changes to the published set can interrupt that Project's raw connections. They leave the shared HTTPS proxy and other Projects running.
+
+For a portable bundle, pass the full list to `forj deploy:render`. This command never copies a checkout's saved public ports into a new bundle automatically. Before replacing a standalone bundle that published ports with one that omits them, run `docker compose rm --stop --force forj-ports` in the old bundle. Compose keeps removed services running by default.
 
 ## Use an existing container proxy
 

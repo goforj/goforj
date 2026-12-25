@@ -20,6 +20,7 @@ type Binding struct {
 	Host       string
 	Domain     string
 	Ingress    string
+	Publish    string `yaml:"publish,omitempty"`
 	Apps       map[string]struct {
 		Service string
 		Binary  string

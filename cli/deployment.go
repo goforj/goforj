@@ -184,7 +184,7 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 	if isDeploymentOperation(args[0]) {
 		cmd, err := d.lifecycle(base, args)
 		if err == nil && d.savedManifest != "" {
-			fmt.Fprintln(os.Stderr, "Using the last deployed Compose file to keep HTTPS connected. To apply changes, run forj deploy from the Project root.")
+			fmt.Fprintln(os.Stderr, "Using the last deployed Compose file to keep routing intact. To apply changes, run forj deploy from the Project root.")
 			cmd.Stdin = strings.NewReader(d.savedManifest)
 		}
 		return cmd, err
