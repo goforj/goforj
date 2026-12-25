@@ -418,10 +418,22 @@ func deploymentDestination() (deploymentTarget, error) {
 	return deploymentTarget{Ingress: binding.Ingress, Domain: binding.Domain, Project: binding.Project, Host: binding.Host}, nil
 }
 
+// prepareDeploymentDir excludes staged images before a revision-pinned deploy rechecks the checkout.
+func prepareDeploymentDir(dir string) error {
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	ignorePath := filepath.Join(dir, ".gitignore")
+	if _, err := os.Lstat(ignorePath); !os.IsNotExist(err) {
+		return err
+	}
+	return writeFileAtomically(ignorePath, []byte("image-*/\n.build-*/\n.env\n"), 0644)
+}
+
 // build stages immutable image contexts without replacing a previous release's Compose files.
 func (p deploymentPlan) build(ctx context.Context, arch, revision string) (runErr error) {
 	dir := filepath.FromSlash(deploymentDir)
-	if err := os.MkdirAll(dir, 0700); err != nil {
+	if err := prepareDeploymentDir(dir); err != nil {
 		return err
 	}
 	source, cleanup, err := deploymentBuildSource(ctx, revision)
@@ -631,14 +643,6 @@ func (s deploymentStack) publish(dir string) error {
 		return err
 	}
 	binding := map[string]any{"project": s.Name, "files": files, "apps": s.Apps, "migrations": s.Migrations, "env_file": ".env"}
-	ignorePath := filepath.Join(dir, ".gitignore")
-	if _, err := os.Lstat(ignorePath); os.IsNotExist(err) {
-		if err := writeFileAtomically(ignorePath, []byte("image-*/\n.build-*/\n.env\n"), 0644); err != nil {
-			return err
-		}
-	} else if err != nil {
-		return err
-	}
 	example := deploymentHeader + "APP_KEY=\nAPP_DIAG_TOKEN=\nAPI_JWT_SECRET_KEY=\n"
 	sort.Strings(s.Credentials)
 	for _, key := range s.Credentials {

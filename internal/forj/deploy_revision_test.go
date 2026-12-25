@@ -39,9 +39,20 @@ func TestDeploymentRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(rev, "")
-	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+	if err := prepareDeploymentDir(deploymentDir); err != nil {
 		t.Fatal(err)
 	}
+	// The host lock rechecks HEAD before any Compose descriptors are published.
+	for _, subdir := range []string{"image-" + strings.Repeat("a", 64), ".build-123"} {
+		dir := filepath.Join(deploymentDir, subdir)
+		if err := os.Mkdir(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "app"), []byte("fixture"), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(rev, "")
 	if err := os.WriteFile(deploymentDir+"/compose.yaml", nil, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -66,6 +77,31 @@ func TestDeploymentRevision(t *testing.T) {
 	}
 	git("add", "main.go")
 	check(rev, "local changes")
+}
+
+// TestDeploymentBuildDirectory preserves operator rules and reports an unusable deployment path before building.
+func TestDeploymentBuildDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("blocked", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareDeploymentDir("blocked"); err == nil {
+		t.Fatal("accepted a regular file as the deployment directory")
+	}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	const rules = "operator-rules\n"
+	path := filepath.Join(deploymentDir, ".gitignore")
+	if err := os.WriteFile(path, []byte(rules), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareDeploymentDir(deploymentDir); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != rules {
+		t.Fatalf("operator ignore file changed: %v", err)
+	}
 }
 
 // TestDeploymentBuildSource checks isolation for a nested Project even when the build is cancelled.

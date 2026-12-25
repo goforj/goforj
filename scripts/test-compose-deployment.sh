@@ -51,7 +51,13 @@ unset FORJ_INGRESS_IMAGE
 go build -o "$work/forj" ./cmd/forj
 export PATH="$work:$PATH"
 cd "$work"
-forj new --name "$name" --module "example.com/$name" --path shop --components cli,web_api,docker --atlas skip --no-global --no-interaction
+forj new --name "$name" --module "example.com/$name" --path source --components cli,web_api,docker --atlas skip --no-global --no-interaction
+# A CI checkout has no prior bundle, local environment or generated ignore file.
+git -C source init -q
+git -C source add -- .gitignore .goforj.yml .env.example app cmd containers docker-compose.yml go.mod go.sum internal
+git -C source -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.com \
+  commit --no-gpg-sign -qm 'test: prepare a disposable deployment'
+git clone -q --local source shop
 cd shop
 forj deploy --domain shop.lab.test --dry-run --json
 test ! -e "$bundle"
@@ -81,7 +87,10 @@ edge=$(docker create --name forj-ingress --label "dev.goforj.proxy=$owner" \
 docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
 
-forj deploy --domain shop.lab.test --json
+revision=$(git rev-parse HEAD)
+forj deploy --domain shop.lab.test --revision "$revision" --json >"$work/first.json"
+grep -Fq "\"revision\":\"$revision\"" "$work/first.json"
+test -z "$(git status --porcelain --untracked-files=all)"
 forj --env production about --json >"$work/about"
 grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
 url=https://shop.lab.test/api/v1/hello
