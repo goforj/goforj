@@ -69,7 +69,9 @@ Host shop.example.com
 
 Run `forj deploy:status` in the checkout used to deploy. The command verifies the saved Docker daemon, then reports containers, health and published ports. If an App is missing or stopped, use `forj --env production up` to start the stack. The report suggests logs only when a container still exists.
 
-For GoForj Ingress, the report shows the upstream, TLS issuer and certificate expiry. For running web Apps, it also shows the current loopback URLs and an SSH tunnel command for remote hosts. Run it again after a rollback or restart to find changed ports. Verify public DNS and connectivity separately.
+For GoForj Ingress, the report shows the upstream, TLS issuer and certificate expiry. If ingress is unavailable or still points at a temporary App, wait for any deployment in progress to finish. If the problem persists, run `forj deploy` from the checkout you want to serve. Starting the stack alone cannot restore a missing route.
+
+For running web Apps, the report also shows the current loopback URLs and an SSH tunnel command for remote hosts. Run it again after a rollback or restart to find changed ports. Verify public DNS and connectivity separately.
 
 ```sh
 forj deploy:status
@@ -83,7 +85,7 @@ JSON output omits logs. Read `services[].http_addresses` for current private HTT
 
 With a generated binding and release history, GoForj checks the Docker daemon ID before a repeat deployment to the same destination and before running `forj --env production` commands. If the daemon changed, check `docker context show`, `DOCKER_HOST`, `DOCKER_CONTEXT` and the saved SSH alias. Use a separate checkout for another host. Hand-written bindings and portable directories select their own destination.
 
-The offline preview shows a named `DOCKER_CONTEXT` or identifies a `DOCKER_HOST` override without printing its URL. If both variables are set, unset the one you do not intend to use and check `docker info`. An explicit SSH destination takes precedence over both.
+The offline preview and deployment help show a named `DOCKER_CONTEXT` or identify a `DOCKER_HOST` override without printing its URL. If both variables are set, unset the one you do not intend to use and check `docker info`. An explicit SSH destination takes precedence over both.
 
 Run `forj --env production --help` to see the stack commands and App names offline. Run `forj --env production app --help` to see commands from the running App. For an App with database migrations, `forj --env production migrate --dry-run` shows pending work.
 

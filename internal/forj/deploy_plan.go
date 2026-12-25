@@ -190,7 +190,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 		return json.NewEncoder(out).Encode(report)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, deploymentTargetLabel(cmd.Host))
+	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, DeploymentTargetLabel(cmd.Host))
 	if cmd.Revision != "" {
 		fmt.Fprintf(&b, "  Revision   %s\n", cmd.Revision)
 	}

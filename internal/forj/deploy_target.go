@@ -82,7 +82,7 @@ func deploymentDockerInfo(ctx context.Context, host, format string) (string, []s
 	}
 	if err != nil {
 		if host == "" {
-			return "", nil, fmt.Errorf("cannot connect using %s. Check docker context show and docker info: %w", deploymentTargetLabel(""), err)
+			return "", nil, fmt.Errorf("cannot connect using %s. Check docker context show and docker info: %w", DeploymentTargetLabel(""), err)
 		}
 		// Only explicit SSH targets run without the user's Docker endpoint overrides.
 		var exit *exec.ExitError
@@ -96,7 +96,7 @@ func deploymentDockerInfo(ctx context.Context, host, format string) (string, []s
 
 // inspectDocker uses one request for platform selection and saved destination verification.
 func (c DeployCmd) inspectDocker(ctx context.Context) (deploymentEngine, error) {
-	deploymentProgress.Actionf("Checking Docker on %s", deploymentTargetLabel(c.Host))
+	deploymentProgress.Actionf("Checking Docker on %s", DeploymentTargetLabel(c.Host))
 	raw, args, err := deploymentDockerInfo(ctx, c.Host, "{{.Architecture}} {{.ID}}")
 	engine := deploymentEngine{args: args}
 	if err != nil {

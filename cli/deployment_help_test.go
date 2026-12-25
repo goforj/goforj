@@ -58,6 +58,38 @@ func TestDeploymentOfflineHelp(t *testing.T) {
 	}
 }
 
+// TestDeploymentHelpTarget verifies that offline help identifies overrides without printing endpoint URLs.
+func TestDeploymentHelpTarget(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"forj.deploy.yml", "deploy/production.yml"} {
+		if err := os.WriteFile(path, []byte(deploymentFixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const endpoint = "unix:///tmp/private.sock"
+	for _, tc := range []struct{ host, context, want string }{
+		{"", "", "active Docker context"},
+		{"", "lab-east", `Docker context "lab-east"`},
+		{endpoint, "", "host selected by DOCKER_HOST"},
+		{"", endpoint, "context selected by DOCKER_CONTEXT"},
+		{endpoint, "lab-east", "both DOCKER_HOST and DOCKER_CONTEXT"},
+	} {
+		t.Setenv("DOCKER_HOST", tc.host)
+		t.Setenv("DOCKER_CONTEXT", tc.context)
+		for _, args := range [][]string{{"--help"}, {"--env=production", "up", "--help"}} {
+			var out strings.Builder
+			cmd, handled, err := deploymentCommand(args, &out)
+			if err != nil || cmd != nil || !handled || !strings.Contains(out.String(), tc.want) || strings.Contains(out.String(), endpoint) {
+				t.Errorf("%v expected %q, got %q (%v)", args, tc.want, out.String(), err)
+			}
+		}
+	}
+}
+
 // TestDeploymentHelpSelection protects source help and gives recovery steps when a binding is missing.
 func TestDeploymentHelpSelection(t *testing.T) {
 	t.Chdir(t.TempDir())

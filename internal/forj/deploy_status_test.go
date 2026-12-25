@@ -116,7 +116,7 @@ func TestDeploymentServices(t *testing.T) {
 // TestDeploymentStatusHistory ensures a release never exposes generated credentials or input fingerprints.
 func TestDeploymentStatusHistory(t *testing.T) {
 	r := deploymentRelease{Manifest: "private descriptor", Inputs: "sensitive", Binding: "secret", Revision: "abcd", DeployedAt: "2026-12-24T12:00:00Z"}
-	s := deploymentStatus{Project: "shop", Host: "demo", Domain: "shop.test", Ingress: "managed", Current: r.summary(), Services: []serviceStatus{{Service: "app", State: "missing"}}}
+	s := deploymentStatus{Project: "shop", Host: "demo", Domain: "shop.test", Ingress: "managed", Upstream: "shop-web:3000", Current: r.summary(), Services: []serviceStatus{{Service: "app", State: "missing"}}}
 	previous := deploymentRelease{Manifest: "old"}.summary()
 	s.Previous = &previous
 	var out strings.Builder
@@ -157,6 +157,36 @@ func TestDeploymentRecoveryHints(t *testing.T) {
 			var out strings.Builder
 			deploymentStatus{Services: tc.services}.print(&out, []string{"app"})
 			if strings.Contains(out.String(), "forj --env production up") != tc.start || strings.Contains(out.String(), "forj deploy:status --logs") != tc.logs {
+				t.Fatal(out.String())
+			}
+		})
+	}
+}
+
+// TestDeploymentIngressHints distinguishes a missing route from certificate issuance and a stopped App.
+func TestDeploymentIngressHints(t *testing.T) {
+	for _, tc := range []struct {
+		ingress, upstream string
+		repair, dns       bool
+	}{
+		{"unavailable", "", true, false},
+		{"managed", "shop-handoff:3000", true, false},
+		{"managed", "shop-web:3000", false, true},
+		{"legacy Caddy", "", false, false},
+	} {
+		t.Run(tc.ingress+" "+tc.upstream, func(t *testing.T) {
+			s := deploymentStatus{Project: "shop", Domain: "shop.test", Ingress: tc.ingress, Upstream: tc.upstream}
+			var out strings.Builder
+			s.print(&out, []string{"app"})
+			if strings.Contains(out.String(), "Repair   forj deploy") != tc.repair ||
+				strings.Contains(out.String(), "forj --env production up") == tc.repair ||
+				strings.Contains(out.String(), "ports 80 and 443") != tc.dns {
+				t.Fatal(out.String())
+			}
+			s.Certificate = &deploymentCertificate{Issuer: "Lab CA"}
+			out.Reset()
+			s.print(&out, []string{"app"})
+			if strings.Contains(out.String(), "ports 80 and 443") || !strings.Contains(out.String(), "Lab CA") {
 				t.Fatal(out.String())
 			}
 		})

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"goforj.dev/internal/forj"
 	"goforj.dev/project"
 )
 
@@ -47,11 +48,7 @@ func deploymentHelpRequest(args []string) (string, bool) {
 // help is available before the first start, even on a workstation without Docker.
 func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 	var b strings.Builder
-	host := d.Host
-	if host == "" {
-		host = "active Docker context"
-	}
-	fmt.Fprintf(&b, "Compose deployment · %s · %s\n", d.Project, host)
+	fmt.Fprintf(&b, "Compose deployment · %s · %s\n", d.Project, forj.DeploymentTargetLabel(d.Host))
 	if operation != "" {
 		for _, op := range deploymentOperations {
 			if op.name == operation {

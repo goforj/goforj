@@ -153,6 +153,8 @@ echo "Verified a repeat deployment kept the healthy App container."
 
 docker network disconnect "$project-ingress" "$edge"
 docker stop -t 35 "$edge" >/dev/null
+forj deploy:status >"$work/stopped.status"
+grep -Fq 'Repair   forj deploy' "$work/stopped.status"
 forj deploy --revision "$revision" --json >"$work/reconnected.json"
 test "$(service_id)" = "$first"
 test "$(read_app)" = 'Hello, World!'

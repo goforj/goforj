@@ -102,7 +102,7 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	host := deploymentTargetLabel(target.Host)
+	host := DeploymentTargetLabel(target.Host)
 	if c.JSON && target.Host == "" {
 		// Keep the original machine-readable value for Docker-selected targets.
 		host = "active Docker context"
@@ -240,13 +240,18 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 	return services, nil
 }
 
+// needsRouteRepair identifies routes that starting the Compose services alone cannot restore.
+func (s deploymentStatus) needsRouteRepair() bool {
+	return s.Domain != "" && s.Ingress != "legacy Caddy" && !strings.HasPrefix(s.Upstream, s.Project+"-web:")
+}
+
 // rollbackHint avoids suggesting a rollback while HTTPS still points at a temporary container.
 func (s deploymentStatus) rollbackHint(h deploymentHistory, target deploymentTarget) string {
 	if err := h.checkRollback(target); err != nil {
 		return strings.TrimPrefix(err.Error(), "automatic rollback is ")
 	}
-	if s.Domain != "" && s.Ingress != "legacy Caddy" && !strings.HasPrefix(s.Upstream, s.Project+"-web:") {
-		return "run forj deploy to reconcile the HTTPS route first"
+	if s.needsRouteRepair() {
+		return "reconcile the HTTPS route first"
 	}
 	return "forj deploy:rollback"
 }
@@ -262,11 +267,11 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("  %-18s %s  %s", svc.Service, state, svc.Ports), " "))
 	}
 	if s.Domain != "" {
-		fmt.Fprintf(out, "HTTPS    https://%s  %s  %s\n", s.Domain, s.Ingress, s.Upstream)
+		fmt.Fprintf(out, "HTTPS    https://%s  %s\n", s.Domain, strings.TrimSpace(s.Ingress+"  "+s.Upstream))
 		if s.Certificate != nil {
 			fmt.Fprintf(out, "TLS      %s · expires %s\n", s.Certificate.Issuer, s.Certificate.Expires.UTC().Format(time.RFC3339))
-		} else {
-			fmt.Fprintln(out, "TLS      certificate unavailable")
+		} else if s.Ingress == "managed" && !s.needsRouteRepair() {
+			fmt.Fprintln(out, "TLS      certificate unavailable. Check DNS and ports 80 and 443, then retry forj deploy:status")
 		}
 	} else if !s.noHTTP {
 		fmt.Fprintln(out, "Ingress ", s.Ingress)
@@ -281,16 +286,25 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 	if s.rollback != "" {
 		fmt.Fprintln(out, "Rollback", s.rollback)
 	}
+	s.printRecovery(out, apps)
+	if slices.ContainsFunc(s.Services, func(svc serviceStatus) bool { return svc.ID != "" }) {
+		fmt.Fprintln(out, "Logs     forj deploy:status --logs")
+	}
+}
+
+// printRecovery prioritizes repairing ingress when restarting an App would leave HTTPS unavailable.
+func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
+	if s.needsRouteRepair() {
+		fmt.Fprintln(out, "Repair   forj deploy  (use the intended checkout if no deployment is in progress)")
+		return
+	}
 	for _, app := range apps {
 		if !slices.ContainsFunc(s.Services, func(svc serviceStatus) bool {
 			return svc.Service == app && svc.State != "missing" && svc.State != "exited" && svc.State != "created"
 		}) {
 			fmt.Fprintln(out, "Start    forj --env production up")
-			break
+			return
 		}
-	}
-	if slices.ContainsFunc(s.Services, func(svc serviceStatus) bool { return svc.ID != "" }) {
-		fmt.Fprintln(out, "Logs     forj deploy:status --logs")
 	}
 }
 
