@@ -53,7 +53,7 @@ func (c *DeployUnrouteCmd) Run(ctx context.Context) (runErr error) {
 	}
 	defer func() { runErr = errors.Join(runErr, release()) }()
 	owner, err := run("container", "inspect", "--format", `{{index .Config.Labels "dev.goforj.proxy"}}`, proxyContainer)
-	if err != nil || owner != "nginx-v1" {
+	if err != nil || (owner != "nginx-v1" && owner != "go-v1") {
 		return fmt.Errorf("deploy:unroute requires a managed %s container on the saved host", proxyContainer)
 	}
 	if _, err := run("exec", proxyContainer, "ingress", "remove", "--project", target.Project, "--domain", target.Domain); err != nil {

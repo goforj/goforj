@@ -120,7 +120,7 @@ caddy() { test "$REJECT" != "true"; }
 // TestProxySelection covers fresh hosts, existing managed proxies and ambiguous ownership.
 func TestProxySelection(t *testing.T) {
 	for _, tc := range []struct{ raw, expected string }{
-		{"", ""}, {"forj-ingress nginx-v1", proxyContainer}, {"forj-proxy v1", legacyProxyContainer},
+		{"", ""}, {"forj-ingress go-v1", proxyContainer}, {"forj-ingress nginx-v1", proxyContainer}, {"forj-proxy v1", legacyProxyContainer},
 	} {
 		got, err := selectProxy(tc.raw)
 		if err != nil || got != tc.expected {
@@ -207,6 +207,7 @@ esac`
 		{"inspect", "host", "nginx-v1", "", "proxy inspect"},
 		{"network", "host", "nginx-v1", "demo-production-ingress", "proxy network"},
 		{"", "host", "nginx-v1", "other-ingress", ""},
+		{"", "host", "go-v1", "other-ingress", ""},
 		{"", "host", "nginx-v1", "demo-production-ingress", ""},
 	} {
 		t.Run(tc.fail+tc.want, func(t *testing.T) {
@@ -304,6 +305,55 @@ esac`
 			want := "ps -a\nstart forj-ingress\nexec forj-ingress\nexec forj-ingress\n" + tc.network
 			if err != nil || strings.TrimSpace(string(calls)) != strings.TrimSpace(want) {
 				t.Fatalf("calls %s: %v", calls, err)
+			}
+		})
+	}
+}
+
+// TestNativeIngressImage ensures a local image cannot replace a running proxy or trigger a registry pull.
+func TestNativeIngressImage(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	const script = `#!/bin/sh
+case "$1 $2" in
+ "ps -a") echo "$EXISTING";;
+ "image inspect") [ "$IMAGE" != missing ] || exit 1; echo "$IMAGE sha256:abc";;
+ "run -d") echo "$*" > run;;
+ "start forj-ingress"|"exec forj-ingress") ;;
+ "network inspect") echo shop-production;;
+ "inspect -f") echo shop-production-ingress;;
+ *) exit 3;;
+esac`
+	for _, tc := range []struct{ existing, image, want string }{
+		{"", "go-v1", ""}, {"", "missing", "load the native"}, {"", "other", "requires a GoForj"},
+		{"forj-ingress nginx-v1", "go-v1", "cannot replace"}, {"forj-ingress go-v1", "go-v1", ""},
+	} {
+		t.Run(tc.existing+tc.image, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("PATH", dir)
+			t.Setenv("FORJ_INGRESS_IMAGE", "forj-ingress:go")
+			t.Setenv("IMAGE", tc.image)
+			t.Setenv("EXISTING", tc.existing)
+			if err := os.WriteFile("docker", []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			stack := handoffStack()
+			stack.Name = "shop-production"
+			err := stack.prepareProxy(t.Context(), nil, "amd64")
+			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %s: %v", tc.want, err)
+			}
+			data, err := os.ReadFile("run")
+			if tc.want != "" || tc.existing != "" {
+				if !os.IsNotExist(err) {
+					t.Fatal("unexpected new container")
+				}
+				return
+			}
+			if err != nil || !strings.Contains(string(data), "--pull=never") || !strings.Contains(string(data), "--stop-timeout 35") || !strings.Contains(string(data), "dev.goforj.proxy=go-v1") || !strings.HasSuffix(string(data), " sha256:abc\n") {
+				t.Fatalf("run: %s %v", data, err)
 			}
 		})
 	}

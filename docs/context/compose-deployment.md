@@ -82,13 +82,25 @@ forj deploy --host deploy@shop.example.com --domain shop.example.com
 
 On a fresh host, the CLI downloads the [GoForj Ingress release](https://github.com/goforj/ingress/releases/tag/v0.1.0) for the host architecture, verifies the pinned SHA-256 checksum and loads it through Docker. No registry login is required. The shared `forj-ingress` container runs NGINX and connects to a dedicated network for this Project's default HTTP App. Protect the `forj-ingress-data` volume. It contains route configuration, certificate keys and ACME state.
 
-NGINX requests and renews certificates using Let's Encrypt. Register only domains you control. Registration accepts the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/). The CLI reports when the services are ready and the route is configured. Certificate issuance can take longer. Before sending traffic to the App, verify the public endpoint from a client that uses public DNS.
+To try the experimental Go server on a fresh host, build the `native` target from the ingress checkout on that host. Set `FORJ_INGRESS_IMAGE` when deploying the first Project. Use a trusted build since this bypasses the release download and checksum. The CLI checks the image label and starts the inspected image ID without pulling it.
+
+```sh
+# On the Docker host, from the ingress checkout
+docker build --target native -t forj-ingress:go .
+
+# From the Project checkout
+FORJ_INGRESS_IMAGE=forj-ingress:go forj deploy --host deploy@shop.example.com --domain shop.example.com
+```
+
+Later deployments reuse the running proxy. Leave the variable unset. Selecting a native image cannot switch an existing NGINX or Caddy host.
+
+Both servers request and renew certificates using Let's Encrypt. Register only domains you control. Registration accepts the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/). The CLI reports when the services are ready and the route is configured. Certificate issuance can take longer. Before sending traffic to the App, verify the public endpoint from a client that uses public DNS.
 
 ```sh
 curl -fsS https://shop.example.com/-/ready
 ```
 
-If the TLS handshake fails, check the domain’s DNS records and ports 80 and 443. On the Docker host, run `docker logs --tail 50 forj-ingress` to check certificate issuance and retries. Inspect the routes and the certificate served by NGINX with these commands.
+If the TLS handshake fails, check the domain’s DNS records and ports 80 and 443. On the Docker host, run `docker logs --tail 50 forj-ingress` to check certificate issuance and retries. Inspect the routes and the certificate served by the proxy with these commands.
 
 ```sh
 docker exec forj-ingress ingress list

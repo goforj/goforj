@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -89,13 +90,37 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 	if err != nil {
 		return err
 	}
+	image := os.Getenv("FORJ_INGRESS_IMAGE")
+	if image != "" && container != "" && containers != proxyContainer+" go-v1" {
+		return fmt.Errorf("FORJ_INGRESS_IMAGE cannot replace an existing managed proxy")
+	}
 	if container == "" {
 		container = proxyContainer
-		if err := installIngressImage(ctx, dockerArgs, arch); err != nil {
-			return err
+		owner := "nginx-v1"
+		if image != "" {
+			// Pin the inspected ID so a concurrent re-tag cannot replace the selected image.
+			info, err := run("image", "inspect", "--format", `{{index .Config.Labels "dev.goforj.ingress"}} {{.Id}}`, "--", image)
+			if err != nil {
+				return fmt.Errorf("load the native ingress image on this Docker host first: %w", err)
+			}
+			kind, id, _ := strings.Cut(info, " ")
+			if kind != "go-v1" || !strings.HasPrefix(id, "sha256:") {
+				return fmt.Errorf("FORJ_INGRESS_IMAGE requires a GoForj native ingress image")
+			}
+			owner, image = kind, id
+		} else {
+			image = proxyImage
+			if err := installIngressImage(ctx, dockerArgs, arch); err != nil {
+				return err
+			}
 		}
-		if _, err := run("run", "-d", "--pull=never", "--name", container, "--label", proxyOwner+"=nginx-v1",
-			"--restart", "unless-stopped", "-p", "80:80", "-p", "443:443", "-v", "forj-ingress-data:/data", proxyImage); err != nil {
+		args := []string{"run", "-d", "--pull=never", "--name", container, "--label", proxyOwner + "=" + owner,
+			"--restart", "unless-stopped", "-p", "80:80", "-p", "443:443", "-v", "forj-ingress-data:/data"}
+		if owner == "go-v1" {
+			// Allow the native server's 30-second drain to finish before Docker kills it.
+			args = append(args, "--stop-timeout", "35")
+		}
+		if _, err := run(append(args, image)...); err != nil {
 			return err
 		}
 	} else if _, err := run("start", container); err != nil {
@@ -142,7 +167,7 @@ func selectProxy(containers string) (string, error) {
 	switch strings.TrimSpace(containers) {
 	case "":
 		return "", nil
-	case proxyContainer + " nginx-v1":
+	case proxyContainer + " nginx-v1", proxyContainer + " go-v1":
 		return proxyContainer, nil
 	case legacyProxyContainer + " v1":
 		return legacyProxyContainer, nil
