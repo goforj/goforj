@@ -213,7 +213,7 @@ func (c DeployCmd) apply(ctx context.Context, plan *deploymentPlan, engine deplo
 	if err := plan.checkExistingVolumes(ctx, engine.args); err != nil {
 		return err
 	}
-	if len(c.Publish) == 0 && !plan.createEnv && (history.Active.Project != stack.Name || history.Active.Daemon != engine.id || history.Active.Publish != "") {
+	if len(c.Publish) == 0 {
 		if err := checkSavedPorts(ctx, engine.args, stack.Name); err != nil {
 			return err
 		}

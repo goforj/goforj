@@ -234,6 +234,21 @@ probe=
 grep -qx 'Second release' "$work/requests"
 grep -qx 'Hello, World!' "$work/requests"
 echo "Verified $(wc -l <"$work/requests" | tr -d ' ') HTTPS responses during deployment and recovery."
+
+# Keep the additional TCP endpoint on a private bridge shared only with the test client.
+if [[ "$owner" == go-v1 ]]; then
+  git show "$revision:$launcher" >"$launcher"
+  git show "$revision:$controller" >"$controller"
+  cat >"$bundle/compose.override.yaml" <<'YAML'
+services:
+  forj-ports:
+    ports: !reset []
+YAML
+  forj deploy --publish 9000:3000/tcp --json >"$work/dual.json"
+  test "$(read_app)" = 'Hello, World!'
+  docker network connect "${project}_ports" "$issuer"
+  test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
+fi
 forj deploy:unroute
 test "$(docker exec "$edge" ingress list)" = '[]'
 test -n "$(service_id)"
@@ -241,6 +256,16 @@ forj deploy --dry-run --json >"$work/unrouted.json"
 if grep -Eq '"domain":|"ingress":"native"' "$work/unrouted.json"; then
   echo "The next deploy would reuse a withdrawn HTTPS route." >&2
   exit 1
+fi
+if [[ "$owner" == go-v1 ]]; then
+  grep -Fq '"tcp:9000":"app:3000"' "$work/unrouted.json"
+  forj --env production up
+  test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
+  docker network disconnect "${project}_ports" "$issuer"
+  rm "$bundle/compose.override.yaml"
+  forj deploy --publish none --json >"$work/private.json"
+  test "$(docker exec "$edge" ingress list)" = '[]'
+  echo "Verified independent HTTPS and TCP withdrawal."
 fi
 
 # After down the App has no logs. Follow the command shown by status.

@@ -105,7 +105,7 @@ In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination a
 
 To use the native Go preview for HTTPS, set `FORJ_INGRESS` to `native` alongside `FORJ_DOMAIN`. Clear both variables when you withdraw the domain. For an external proxy, set `FORJ_INGRESS` to `external` and leave `FORJ_DOMAIN` unset.
 
-For [TCP or UDP](#publish-tcp-and-udp-ports), set the `FORJ_PUBLISH` variable to the complete list, for example `9000:7000/tcp,9000:7000/udp`. Set it to `none` to withdraw those ports. A fresh checkout stops if it finds an existing port proxy and has no publication settings.
+For [TCP or UDP](#publish-tcp-and-udp-ports), set the `FORJ_PUBLISH` variable to the complete list, for example `9000:7000/tcp,9000:7000/udp`. Set it to `none` to withdraw those ports. A checkout with no publication settings stops if it finds an existing port proxy on the host.
 
 For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. GoForj builds the selected commit in a temporary Git worktree so generated files stay out of the runner checkout. It checks the original checkout again before activation. Include all required source files in Git.
 
@@ -180,7 +180,7 @@ The temporary App uses a separate image tag. If it fails readiness, the current 
 
 ### Withdraw a public route
 
-Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It checks the Docker daemon and Project ownership, removes the public route, disconnects the shared proxy from that Project's ingress network and clears the checkout's saved domain. The containers, certificate data and other Projects stay in place. Manage public DNS separately. A later `forj deploy` stays private unless you supply a domain again. Update any CI variable that passes `--domain`.
+Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It checks the Docker daemon and Project ownership, withdraws HTTPS, disconnects the shared proxy from the Project's ingress network and clears the saved domain. The containers, certificate data, TCP and UDP ports and other Projects stay in place. Manage public DNS separately. Clear `FORJ_DOMAIN` and any `FORJ_INGRESS=native` setting in CI. To close this Project's TCP and UDP ports as well, run `forj deploy --publish none`.
 
 ## Publish TCP and UDP ports
 

@@ -147,7 +147,8 @@ func runDeployment(ctx context.Context, host, action string, verbose bool) error
 // routedManifest keeps an offline render for another machine from replacing a managed stack.
 // The controller can reuse a recorded release without rewriting the portable files on disk.
 func (r deploymentRelease) routedManifest(domain, operation string) (string, error) {
-	if domain != r.Domain || !strings.HasPrefix(r.Manifest, deploymentHeader) {
+	// Unroute disconnects HTTPS without changing the last deployed manifest or its transport ports.
+	if (domain != "" && domain != r.Domain) || !strings.HasPrefix(r.Manifest, deploymentHeader) {
 		return "", errors.New("the saved release does not match the managed route. Run forj deploy from the Project root")
 	}
 	current, err := os.ReadFile(filepath.Join(deploymentDir, "compose.yaml"))

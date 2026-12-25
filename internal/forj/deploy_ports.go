@@ -149,7 +149,7 @@ func portProxyIDs(ctx context.Context, args []string, projectName string) (strin
 		"--filter", "label="+portProxyLabel+"="+projectName)
 }
 
-// checkSavedPorts prevents a fresh checkout from silently leaving a previous public proxy running.
+// checkSavedPorts catches listeners published by another checkout, even when this one has private history.
 func checkSavedPorts(ctx context.Context, args []string, projectName string) error {
 	ids, err := portProxyIDs(ctx, args, projectName)
 	if err != nil {

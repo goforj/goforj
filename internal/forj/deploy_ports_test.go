@@ -170,6 +170,24 @@ func TestDeploymentPortBinding(t *testing.T) {
 	if _, err := VerifyDeploymentTarget(t.Context(), binding, "ps"); err != nil {
 		t.Fatal(err)
 	}
+	// Unroute clears only the saved domain. The last deployed Compose file still owns the port proxy.
+	release.Domain = "shop.example.com"
+	if err := (deploymentHistory{}).record(release); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(deploymentDir, "compose.yaml"), []byte(release.Manifest), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyDeploymentTarget(t.Context(), binding, "up"); err != nil {
+		t.Fatalf("start after removing HTTPS: %v", err)
+	}
+	binding.Domain = "other.example.com"
+	if _, err := VerifyDeploymentTarget(t.Context(), binding, "up"); err == nil {
+		t.Fatal("accepted an unrelated HTTPS route")
+	}
 }
 
 // TestDeploymentPrivateBinding prevents a portable render from silently publishing ports on the saved host.

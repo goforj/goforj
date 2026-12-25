@@ -127,7 +127,9 @@ first_deploy() {
 first_deploy --publish "$port:3000/tcp" --publish "$port:7000/udp" --dry-run --json >"$work/preview"
 check_listeners "$work/preview"
 test ! -d "$bundle"
-mkdir -p "$bundle"
+first_deploy --no-interaction --json >"$work/initial"
+cp deploy/production.yml "$work/private-binding"
+cp _data/forj/production-releases.json "$work/private-history"
 cat >"$bundle/compose.override.yaml" <<YAML
 services:
   forj-ports:
@@ -160,6 +162,14 @@ if first_deploy --no-interaction >"$work/ci.log" 2>&1; then
   exit 1
 fi
 grep -Fq "FORJ_PUBLISH" "$work/ci.log"
+# A previous private checkout has valid history for the same daemon but no knowledge of these ports.
+cp "$work/private-binding" deploy/production.yml
+cp "$work/private-history" _data/forj/production-releases.json
+if first_deploy --no-interaction >"$work/stale.log" 2>&1; then
+  echo "A stale checkout left public ports on a private deployment" >&2
+  exit 1
+fi
+grep -Fq "FORJ_PUBLISH" "$work/stale.log"
 mv "$work/binding" deploy/production.yml
 mv "$work/releases" _data/forj/production-releases.json
 probe_ports 10
@@ -176,4 +186,4 @@ test -z "$(docker network ls -q --filter "$select_project" --filter label=com.do
 cmp "$work/first.env" "$bundle/.env"
 forj --env production app about --json >"$work/about"
 grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
-echo "Verified repeat deployment, restart, missing CI settings, port removal and private App access."
+echo "Verified private deployment, publication, restart, missing or stale settings, port removal and private App access."
