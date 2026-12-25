@@ -221,8 +221,12 @@ func TestDeployStatusCommand(t *testing.T) {
 	t.Chdir(dir)
 	t.Setenv("PATH", dir)
 	const docker = `#!/bin/sh
-test "$1 $2" = "--host ssh://user@host" || exit 3
-shift 2
+if [ "$MODE" = context ]; then
+ test "$DOCKER_CONTEXT" = lab-2 || exit 3
+else
+ test "$1 $2" = "--host ssh://user@host" || exit 3
+ shift 2
+fi
 case "$1" in
 info) echo "$DAEMON";;
 ps) echo '{"service":"app","id":"abc","state":"running","status":"Up (healthy)"}';;
@@ -280,6 +284,21 @@ esac`
 	check(DeployStatusCmd{}, "read ingress certificate")
 	t.Setenv("MODE", "logfailure")
 	check(DeployStatusCmd{Logs: true}, "logs for app")
+	t.Setenv("MODE", "context")
+	t.Setenv("DOCKER_HOST", "")
+	t.Setenv("DOCKER_CONTEXT", "lab-2")
+	if err := stack.bindSource(""); err != nil {
+		t.Fatal(err)
+	}
+	text := captureStdout(t, func() { check(DeployStatusCmd{}, "") })
+	if !strings.Contains(text, `Docker context "lab-2"`) {
+		t.Fatalf("missing context in status: %s", text)
+	}
+	raw := captureStdout(t, func() { check(DeployStatusCmd{JSON: true}, "") })
+	var status deploymentStatus
+	if err := json.Unmarshal([]byte(raw), &status); err != nil || status.Host != "active Docker context" {
+		t.Fatalf("unexpected JSON host %q: %v", status.Host, err)
+	}
 }
 
 // TestDeploymentAccess keeps private URLs tied to live App mappings after a port change.

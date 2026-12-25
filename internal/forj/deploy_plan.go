@@ -123,14 +123,6 @@ func (s deploymentStack) defaultHTTP() bool {
 	return slices.Contains(s.HTTPApps, project.DefaultAppName)
 }
 
-// destination distinguishes an explicit SSH host from Docker's environment-dependent selection.
-func (c DeployCmd) destination() string {
-	if c.Host != "" {
-		return c.Host
-	}
-	return "active Docker context"
-}
-
 // deploymentPreview is an allowlist. Compose services and environment values stay out of reports.
 type deploymentPreview struct {
 	SchemaVersion     int                             `json:"schema_version"`
@@ -198,7 +190,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 		return json.NewEncoder(out).Encode(report)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, cmd.destination())
+	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, deploymentTargetLabel(cmd.Host))
 	if cmd.Revision != "" {
 		fmt.Fprintf(&b, "  Revision   %s\n", cmd.Revision)
 	}

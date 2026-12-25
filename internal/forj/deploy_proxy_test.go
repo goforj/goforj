@@ -201,7 +201,7 @@ case "$1 $2" in
 *) exit 10 ;;
 esac`
 	for _, tc := range []struct{ fail, daemon, owner, network, want string }{
-		{"info", "host", "nginx-v1", "", "proxy info"},
+		{"info", "host", "nginx-v1", "", "Check docker context show and docker info"},
 		{"", "other", "nginx-v1", "", "daemon differs"},
 		{"", "host", "other", "", "requires a managed"},
 		{"container", "host", "", "", "requires a managed"},

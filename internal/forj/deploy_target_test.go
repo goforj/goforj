@@ -140,6 +140,36 @@ func TestDeploymentResolveTarget(t *testing.T) {
 	}
 }
 
+// TestDeploymentUnavailableTarget makes the next step specific to the saved destination.
+func TestDeploymentUnavailableTarget(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	target := deploymentTarget{Project: "shop"}
+	release := deploymentRelease{Project: "shop", Daemon: "expected"}
+	if _, err := target.verifiedDocker(t.Context(), release); err == nil || !strings.Contains(err.Error(), "install the Docker CLI") {
+		t.Fatalf("missing CLI: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	const docker = "#!/bin/sh\necho \"$DOCKER_HOST\" >&2\nexit 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_HOST", "unix:///private/fixture.sock")
+	t.Setenv("DOCKER_CONTEXT", "lab-2")
+	for _, tc := range []struct{ host, want string }{
+		{"", "both DOCKER_HOST and DOCKER_CONTEXT are set). Check docker context show and docker info"},
+		{"ops@lab:2222", "forj host:provision ops@lab:2222 --dry-run"},
+	} {
+		target.Host = tc.host
+		_, err := target.verifiedDocker(t.Context(), release)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "fixture.sock") || strings.Contains(err.Error(), "proxy info") {
+			t.Errorf("expected %q without endpoint details: %v", tc.want, err)
+		}
+	}
+}
+
 // TestDeploymentEngine verifies architecture mapping and isolation from a development Docker context.
 func TestDeploymentEngine(t *testing.T) {
 	if runtime.GOOS == "windows" {

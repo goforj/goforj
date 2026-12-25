@@ -66,23 +66,43 @@ type deploymentEngine struct {
 	id   string
 }
 
+// deploymentDockerInfo keeps the destination and recovery advice consistent for deploys and saved commands.
+func deploymentDockerInfo(ctx context.Context, host, format string) (string, []string, error) {
+	var args []string
+	if host != "" {
+		if _, err := provision.SSHArgs(host); err != nil {
+			return "", nil, err
+		}
+		args = []string{"--host", "ssh://" + host}
+	}
+	info := compose.Docker(ctx, args, "info", "--format", format)
+	raw, err := info.Output()
+	if errors.Is(err, exec.ErrNotFound) {
+		return "", nil, fmt.Errorf("install the Docker CLI with Compose on this machine and check docker compose version: %w", err)
+	}
+	if err != nil {
+		if host == "" {
+			return "", nil, fmt.Errorf("cannot connect using %s. Check docker context show and docker info: %w", deploymentTargetLabel(""), err)
+		}
+		// Only explicit SSH targets run without the user's Docker endpoint overrides.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && strings.TrimSpace(string(exit.Stderr)) != "" {
+			err = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(exit.Stderr)))
+		}
+		return "", nil, fmt.Errorf("cannot reach Docker on %s. Inspect the host with forj host:provision %s --dry-run: %w", host, host, err)
+	}
+	return strings.TrimSpace(string(raw)), args, nil
+}
+
 // inspectDocker uses one request for platform selection and saved destination verification.
 func (c DeployCmd) inspectDocker(ctx context.Context) (deploymentEngine, error) {
-	var engine deploymentEngine
-	if c.Host != "" {
-		engine.args = []string{"--host", "ssh://" + c.Host}
-	}
-	deploymentProgress.Actionf("Checking Docker on %s", c.destination())
-	info := compose.Docker(ctx, engine.args, "info", "--format", "{{.Architecture}} {{.ID}}")
-	info.Stderr = os.Stderr
-	raw, err := info.Output()
+	deploymentProgress.Actionf("Checking Docker on %s", deploymentTargetLabel(c.Host))
+	raw, args, err := deploymentDockerInfo(ctx, c.Host, "{{.Architecture}} {{.ID}}")
+	engine := deploymentEngine{args: args}
 	if err != nil {
-		if c.Host == "" {
-			return engine, fmt.Errorf("cannot reach Docker in the active context, check docker info: %w", err)
-		}
-		return engine, fmt.Errorf("cannot reach Docker on %s, inspect the host with forj host:provision %s --dry-run: %w", c.Host, c.Host, err)
+		return engine, err
 	}
-	fields := strings.Fields(string(raw))
+	fields := strings.Fields(raw)
 	if len(fields) != 2 {
 		return engine, errors.New("Docker did not report architecture and daemon ID")
 	}
@@ -164,14 +184,7 @@ func (t deploymentTarget) verifiedDocker(ctx context.Context, release deployment
 	if t.Project == "" || t.Project != release.Project {
 		return nil, errors.New("no matching release in this checkout, run forj deploy first")
 	}
-	var args []string
-	if t.Host != "" {
-		if _, err := provision.SSHArgs(t.Host); err != nil {
-			return nil, err
-		}
-		args = []string{"--host", "ssh://" + t.Host}
-	}
-	id, err := proxyDocker(ctx, args, "info", "--format", "{{.ID}}")
+	id, args, err := deploymentDockerInfo(ctx, t.Host, "{{.ID}}")
 	if err != nil {
 		return nil, err
 	}

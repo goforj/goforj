@@ -102,8 +102,9 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	host := target.Host
-	if host == "" {
+	host := deploymentTargetLabel(target.Host)
+	if c.JSON && target.Host == "" {
+		// Keep the original machine-readable value for Docker-selected targets.
 		host = "active Docker context"
 	}
 	status := deploymentStatus{SchemaVersion: 1, Project: target.Project, Host: host, Domain: target.Domain, Ingress: target.Ingress, Current: h.Active.summary()}

@@ -95,9 +95,35 @@ func TestDeploymentPreview(t *testing.T) {
 	}
 }
 
+// TestDeploymentPreviewDestination verifies Docker's selection order without reading a Docker configuration.
+func TestDeploymentPreviewDestination(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	const socket = "unix:///private/fixture.sock"
+	for _, tc := range []struct{ name, endpoint, host, want string }{
+		{"", socket, "", "the host selected by DOCKER_HOST"},
+		{"lab-2", "", "", `Docker context "lab-2"`},
+		{"ssh://private.invalid", "", "", "the context selected by DOCKER_CONTEXT"},
+		{"lab-2", socket, "", "the Docker environment (both DOCKER_HOST and DOCKER_CONTEXT are set)"},
+		{"lab-2", socket, "ops@server", "ops@server"},
+	} {
+		t.Setenv("DOCKER_CONTEXT", tc.name)
+		t.Setenv("DOCKER_HOST", tc.endpoint)
+		var args []string
+		if tc.host != "" {
+			args = []string{"--host", tc.host}
+		}
+		output := deploymentPreviewOutput(t, args...)
+		if !strings.Contains(output, "Target     "+tc.want+"\n") || strings.Contains(output, "private.invalid") || strings.Contains(output, "fixture.sock") {
+			t.Errorf("expected target %q without endpoint URLs", tc.want)
+		}
+	}
+}
+
 // TestDeploymentPreviewInputs prevents previews from exposing operator credentials or guessing public endpoints.
 func TestDeploymentPreviewInputs(t *testing.T) {
 	writePreviewFixture(t, "cli, web_api, database_postgres, docker")
+	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("DOCKER_HOST", "")
 	if output := deploymentPreviewOutput(t); !strings.Contains(output, "Private port") || !strings.Contains(output, "postgres (compose)") || !strings.Contains(output, "active Docker context") {
 		t.Fatal(output)
 	}

@@ -69,6 +69,14 @@ echo "$CHOICE"
 		t.Fatal(got)
 	}
 	t.Setenv("DOCKER_CONTEXT", "lab-2")
+	if got := deploymentDockerChoice(t.Context()); !strings.Contains(got, "both DOCKER_HOST and DOCKER_CONTEXT") {
+		t.Fatal(got)
+	}
+	t.Setenv("DOCKER_HOST", "")
+	if got := deploymentDockerChoice(t.Context()); got != `Docker context "lab-2"` {
+		t.Fatal(got)
+	}
+	t.Setenv("DOCKER_CONTEXT", "")
 	t.Setenv("CHOICE", "lab-2")
 	var out strings.Builder
 	var cmd DeployCmd

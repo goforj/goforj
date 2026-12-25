@@ -30,10 +30,31 @@ func deploymentTerminal() bool {
 
 var deploymentContextName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 
+// deploymentTargetLabel names explicit destinations without exposing endpoint URLs.
+// An offline preview cannot ask the installed Docker client to resolve conflicting overrides.
+func deploymentTargetLabel(host string) string {
+	if host != "" {
+		return host
+	}
+	if name := os.Getenv("DOCKER_CONTEXT"); name != "" {
+		if os.Getenv("DOCKER_HOST") != "" {
+			return "the Docker environment (both DOCKER_HOST and DOCKER_CONTEXT are set)"
+		}
+		if deploymentContextName.MatchString(name) {
+			return fmt.Sprintf("Docker context %q", name)
+		}
+		return "the context selected by DOCKER_CONTEXT"
+	}
+	if os.Getenv("DOCKER_HOST") != "" {
+		return "the host selected by DOCKER_HOST"
+	}
+	return "the active Docker context"
+}
+
 // deploymentDockerChoice identifies the Enter key's destination without printing endpoint URLs.
 func deploymentDockerChoice(ctx context.Context) string {
-	if os.Getenv("DOCKER_HOST") != "" && os.Getenv("DOCKER_CONTEXT") == "" {
-		return "the host selected by DOCKER_HOST"
+	if os.Getenv("DOCKER_HOST") != "" || os.Getenv("DOCKER_CONTEXT") != "" {
+		return deploymentTargetLabel("")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
