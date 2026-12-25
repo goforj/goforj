@@ -98,6 +98,23 @@ func (c DeployCmd) inspectDocker(ctx context.Context) (deploymentEngine, error) 
 	return engine, nil
 }
 
+// checkExistingVolumes runs under the host lock so a second checkout cannot silently rotate
+// credentials for a stack that already has data, even after Compose has removed its containers.
+func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string) error {
+	if !p.createEnv {
+		return nil
+	}
+	cmd := compose.Docker(ctx, args, "volume", "ls", "--quiet", "--filter", "label=com.docker.compose.project="+p.Name)
+	volumes, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("check existing Docker volumes for %s before creating credentials: %w", p.Name, err)
+	}
+	if strings.TrimSpace(string(volumes)) != "" {
+		return fmt.Errorf("the host already has data volumes for %s. Restore %s/.env from the original deployment or choose a different Project name for a new stack", p.Name, deploymentDir)
+	}
+	return nil
+}
+
 // VerifyDeploymentTarget protects commands issued through a generated source binding.
 // A standalone bundle or a hand-written binding carries no checkout-local release history.
 func VerifyDeploymentTarget(ctx context.Context, project, host string) error {

@@ -196,6 +196,9 @@ func (c DeployCmd) apply(ctx context.Context, plan *deploymentPlan, engine deplo
 	if err := verifyDeploymentRevision(ctx, c.Revision); err != nil {
 		return err
 	}
+	if err := plan.checkExistingVolumes(ctx, engine.args); err != nil {
+		return err
+	}
 	if c.Domain != "" {
 		deploymentProgress.Actionf("Preparing shared HTTPS for %s on ports 80 and 443", c.Domain)
 	}
@@ -459,11 +462,21 @@ func (p deploymentPlan) build(ctx context.Context, arch, revision string) (runEr
 
 // render publishes the portable bundle after destination and route checks have succeeded.
 func (p deploymentPlan) render() error {
+	create, err := needsDeploymentEnvironment()
+	if err != nil {
+		return err
+	}
+	if create != p.createEnv {
+		return fmt.Errorf("%s/.env changed during the build. Check the file and retry", deploymentDir)
+	}
 	dir := filepath.FromSlash(deploymentDir)
 	if err := p.publish(dir); err != nil {
 		return err
 	}
 	deploymentProgress.Successf("Rendered %s", dir)
+	if p.createEnv {
+		deploymentProgress.Infof("Back up %s/.env privately. You need it to deploy from another checkout.", deploymentDir)
+	}
 	return nil
 }
 

@@ -88,7 +88,12 @@ docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
 
 revision=$(git rev-parse HEAD)
-forj deploy --domain shop.lab.test --revision "$revision" --json >"$work/first.json"
+if ! forj deploy --domain shop.lab.test --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
+  cat "$work/first.log" >&2
+  exit 1
+fi
+cat "$work/first.log" >&2
+grep -Fq 'Back up deploy/production/.env privately' "$work/first.log"
 grep -Fq "\"revision\":\"$revision\"" "$work/first.json"
 test -z "$(git status --porcelain --untracked-files=all)"
 forj --env production about --json >"$work/about"
@@ -168,6 +173,16 @@ forj --env production down
 forj deploy:status >"$work/stopped"
 grep -F 'forj --env production up' "$work/stopped"
 if grep -Fq 'deploy:status --logs' "$work/stopped"; then exit 1; fi
+# A second checkout has no history, but down has preserved the first App's data.
+git clone -q --local "$work/source" "$work/fresh"
+if (cd "$work/fresh" && forj deploy --revision "$revision" --json) >"$work/foreign.json" 2>"$work/foreign.log"; then
+  echo "Expected the fresh clone to require the original credentials" >&2
+  exit 1
+fi
+test ! -s "$work/foreign.json"
+grep -F "already has data volumes for $project" "$work/foreign.log"
+test ! -e "$work/fresh/deploy/production/.env"
+test ! -e "$work/fresh/deploy/production.yml"
 forj --env production up
 test -n "$(service_id)"
 forj deploy:status >"$work/restarted"

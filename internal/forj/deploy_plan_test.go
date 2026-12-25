@@ -1,6 +1,7 @@
 package forj
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -162,6 +163,88 @@ func TestDeploymentPreflight(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestDeploymentMissingEnvironment requires recovery before a build or connection to a host.
+func TestDeploymentMissingEnvironment(t *testing.T) {
+	for _, marker := range []string{releaseHistoryPath, deploymentDir + "/forj.deploy.yml"} {
+		t.Run(marker, func(t *testing.T) {
+			writePreviewFixture(t, "cli, web_api")
+			if err := os.MkdirAll(filepath.Dir(marker), 0700); err != nil {
+				t.Fatal(err)
+			}
+			data := deploymentHeader
+			if marker == releaseHistoryPath {
+				data = `{"Active":{"Project":"app-24-hours-production"}}`
+			}
+			if err := os.WriteFile(marker, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, run := range []func(context.Context) error{
+				(&DeployCmd{DryRun: true}).Run, (&DeployCmd{Host: "ops@host", Provision: true}).Run, (&DeployRenderCmd{}).Run,
+			} {
+				if err := run(t.Context()); err == nil || !strings.Contains(err.Error(), "Restore "+filepath.Join(deploymentDir, ".env")) {
+					t.Fatalf("missing recovery hint: %v", err)
+				}
+				if _, err := os.Stat(deploymentDir + "/.env"); !os.IsNotExist(err) {
+					t.Fatalf("credentials were regenerated: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// TestDeploymentUnreadableEnvironment prevents filesystem errors from looking like a new deployment.
+func TestDeploymentUnreadableEnvironment(t *testing.T) {
+	for _, path := range []string{"deploy", "_data"} {
+		t.Run(path, func(t *testing.T) {
+			t.Chdir(t.TempDir())
+			if err := os.Symlink(path, path); err != nil {
+				t.Skipf("symlink unavailable: %v", err)
+			}
+			if create, err := needsDeploymentEnvironment(); err == nil || create {
+				t.Fatalf("allowed initialization through an unreadable %s: %v", path, err)
+			}
+		})
+	}
+}
+
+// TestDeploymentEnvironmentChanges catches a file appearing or disappearing during a build.
+func TestDeploymentEnvironmentChanges(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api")
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if output := deploymentPreviewOutput(t); !strings.Contains(output, "Create deploy/production/.env") {
+		t.Fatal(output)
+	}
+	first, err := planDeployment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = deploymentDir + "/.env"
+	if err := os.WriteFile(path, []byte("APP_KEY=fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.render(); err == nil || !strings.Contains(err.Error(), "changed during the build") {
+		t.Fatal(err)
+	}
+	repeat, err := planDeployment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := repeat.render(); err == nil || !strings.Contains(err.Error(), "changed during the build") {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := repeat.render(); err == nil || !strings.Contains(err.Error(), "regular file") {
+		t.Fatal(err)
 	}
 }
 

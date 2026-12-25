@@ -166,10 +166,13 @@ func TestDeploymentRejectsChangedDaemon(t *testing.T) {
 		t.Skip("POSIX Docker fixture")
 	}
 	writePreviewFixture(t, "cli, web_api")
-	for _, path := range []string{"deploy", "_data/forj"} {
+	for _, path := range []string{deploymentDir, "_data/forj"} {
 		if err := os.MkdirAll(path, 0700); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if err := os.WriteFile(deploymentDir+"/.env", []byte("APP_KEY=fixture"), 0600); err != nil {
+		t.Fatal(err)
 	}
 	const docker = `#!/bin/sh
 case "$*" in
@@ -192,9 +195,40 @@ esac
 	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "docker context show") {
 		t.Fatalf("changed destination: %v", err)
 	}
-	for _, path := range []string{deploymentDir, "unexpected"} {
+	for _, path := range []string{deploymentDir + "/compose.yaml", "unexpected"} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("unexpected side effect at %s: %v", path, err)
+		}
+	}
+}
+
+// TestDeploymentExistingVolumes protects data left behind by down or a previous checkout.
+func TestDeploymentExistingVolumes(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	stack := newDeploymentStack("shop-production")
+	plan := deploymentPlan{deploymentStack: &stack}
+	args := []string{"--host", "ssh://deploy@host"}
+	if err := plan.checkExistingVolumes(t.Context(), args); err != nil {
+		t.Fatalf("an existing environment should need no remote check: %v", err)
+	}
+	const docker = `#!/bin/sh
+test "$*" = "--host ssh://deploy@host volume ls --quiet --filter label=com.docker.compose.project=shop-production" || exit 2
+test "$STATE" != offline || exit 1
+echo "$STATE"
+`
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	plan.createEnv = true
+	for state, want := range map[string]string{"": "", "offline": "check existing Docker volumes", "shop-production_app-data": "Restore deploy/production/.env"} {
+		t.Setenv("STATE", state)
+		err := plan.checkExistingVolumes(t.Context(), args)
+		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: expected %q, got %v", state, want, err)
 		}
 	}
 }

@@ -20,6 +20,7 @@ type deploymentPlan struct {
 	projectName string
 	apps        []string
 	override    bool
+	createEnv   bool
 }
 
 // planDeployment lets a preview and a real deployment share resource and ownership checks.
@@ -59,6 +60,10 @@ func planDeployment() (*deploymentPlan, error) {
 		}
 	}
 	plan := &deploymentPlan{deploymentStack: &stack, projectName: cfg.ProjectName}
+	plan.createEnv, err = needsDeploymentEnvironment()
+	if err != nil {
+		return nil, err
+	}
 	override, err := os.Stat(filepath.Join(dir, "compose.override.yaml"))
 	if err == nil {
 		if !override.Mode().IsRegular() {
@@ -80,6 +85,29 @@ func planDeployment() (*deploymentPlan, error) {
 		}
 	}
 	return plan, nil
+}
+
+// needsDeploymentEnvironment distinguishes a new Project from a bundle that lost its secrets.
+func needsDeploymentEnvironment() (bool, error) {
+	path := filepath.Join(deploymentDir, ".env")
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return false, fmt.Errorf("expected a regular file at %s", path)
+		}
+		return false, nil
+	}
+	if !os.IsNotExist(err) {
+		return false, err
+	}
+	for _, marker := range []string{releaseHistoryPath, filepath.Join(deploymentDir, "forj.deploy.yml")} {
+		if _, err := os.Lstat(marker); err == nil {
+			return false, fmt.Errorf("production credentials are missing. Restore %s from backup before retrying", path)
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // defaultHTTP keeps first-run prompts and explicit domain validation in sync.
@@ -192,6 +220,9 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 	}
 	if p.override {
 		fmt.Fprintf(&b, "\n  Override   %s/compose.override.yaml may change these settings.\n", deploymentDir)
+	}
+	if p.createEnv {
+		fmt.Fprintf(&b, "\n  Secrets    Create %s/.env for a new stack. Restore the original for an existing stack.\n", deploymentDir)
 	}
 	fmt.Fprintln(&b, "\nOffline preview. No files changed or hosts contacted.")
 	fmt.Fprintln(&b, "Remove --dry-run to deploy. Add --no-interaction to skip first-run prompts.")

@@ -32,6 +32,8 @@ Run the printed `ssh -N` command in a separate terminal to open the private HTTP
 
 After a successful deploy, `deploy/production.yml` records the target for that checkout. Run `forj deploy` again to update it. The client keeps the Compose files and sends image build contexts to the daemon.
 
+Back up `deploy/production/.env` privately. Before deploying the same stack from another checkout, restore the file at that path. It contains the App keys and database credentials. If the file is missing, GoForj stops when it finds a previous release, a generated bundle or existing Compose volumes for the Project. This also protects data left by `down`. For a separate stack, use a different Project name.
+
 Use `--verbose` for Docker build and startup details. If a temporary App fails readiness, this also shows its last 20 log lines before removal. Review logs for sensitive data before sharing them.
 
 ## Preview a deployment
@@ -186,7 +188,7 @@ cd deploy/production
 docker compose up -d --build --wait
 ```
 
-For a separate host, transfer the entire directory privately, including `.env` and the image directories. Keep a backup of the production secrets. A new checkout creates new credentials. Restore the original `.env` before deploying to existing database volumes. Keep secrets out of version control.
+For a separate host, transfer the entire directory privately, including `.env` and the image directories. Keep secrets out of version control. The offline `deploy:render` command cannot check the host's volumes. Restore the original `deploy/production/.env` before rendering an existing stack from a fresh checkout.
 
 The generator preserves `.env` and reads `compose.override.yaml` on each render. Put custom ports, proxy configuration and other service overrides there. The generated stack uses named volumes for data and runs migrations before starting each database-backed App. It supports SQLite and Compose-managed PostgreSQL and MariaDB.
 
