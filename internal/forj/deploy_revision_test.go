@@ -183,6 +183,15 @@ func TestDeploymentBuildSource(t *testing.T) {
 	if _, _, err := deploymentBuildSource(ctx, strings.Repeat("0", len(rev))); err == nil {
 		t.Fatal("accepted a missing revision")
 	}
+	worktrees := git("worktree", "list", "--porcelain")
+	stack := newDeploymentStack("shop")
+	plan := deploymentPlan{deploymentStack: &stack}
+	if err := plan.build(ctx, "amd64", rev); err == nil || !strings.Contains(err.Error(), ".env.example is missing") {
+		t.Fatalf("expected missing build environment: %v", err)
+	}
+	if git("worktree", "list", "--porcelain") != worktrees {
+		t.Fatal("failed environment initialization left a build checkout behind")
+	}
 	source, cleanup, err := deploymentBuildSource(ctx, rev)
 	if err != nil {
 		t.Fatal(err)

@@ -452,6 +452,13 @@ func (p deploymentPlan) build(ctx context.Context, arch, revision string) (runEr
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, cleanup()) }()
+	if source != "" {
+		// The revision worktree is disposable. Initialize it once so child builds
+		// don't announce temporary keys as a change to the developer's checkout.
+		if _, err := envcontract.Initialize(source); err != nil {
+			return fmt.Errorf("prepare the temporary build environment for revision %s: %w", revision, err)
+		}
+	}
 	buildPath, removeTool, err := deploymentBuildPath(ctx)
 	if err != nil {
 		return err
