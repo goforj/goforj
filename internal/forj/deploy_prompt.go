@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
+	"regexp"
 	"strings"
+	"time"
 
 	"goforj.dev/internal/provision"
 	"golang.org/x/term"
@@ -25,6 +28,23 @@ func deploymentTerminal() bool {
 		term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
 }
 
+var deploymentContextName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+
+// deploymentDockerChoice identifies the Enter key's destination without printing endpoint URLs.
+func deploymentDockerChoice(ctx context.Context) string {
+	if os.Getenv("DOCKER_HOST") != "" && os.Getenv("DOCKER_CONTEXT") == "" {
+		return "the host selected by DOCKER_HOST"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	raw, err := exec.CommandContext(ctx, "docker", "context", "show").Output()
+	name := strings.TrimSpace(string(raw))
+	if err != nil || !deploymentContextName.MatchString(name) {
+		return "the active Docker context"
+	}
+	return fmt.Sprintf("Docker context %q", name)
+}
+
 // askDestination finishes input validation before offering privileged host changes.
 func (c *DeployCmd) askDestination(ctx context.Context, name string, web bool, in io.Reader, out io.Writer) error {
 	scanner := bufio.NewScanner(in)
@@ -39,8 +59,9 @@ func (c *DeployCmd) askDestination(ctx context.Context, name string, web bool, i
 		return strings.TrimSpace(scanner.Text()), nil
 	}
 	fmt.Fprintf(out, "Deploy %s to production\n", name)
+	choice := deploymentDockerChoice(ctx)
 	for {
-		host, err := ask("SSH host (user@host, Enter for the active Docker context)")
+		host, err := ask("SSH host (user@host, Enter for " + choice + ")")
 		if err != nil {
 			return err
 		}

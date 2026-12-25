@@ -300,7 +300,7 @@ func TestDeploymentRollbackHint(t *testing.T) {
 	}
 	target := deploymentTarget{Project: "shop", Domain: "shop.test"}
 	status := deploymentStatus{Project: target.Project, Domain: target.Domain, Ingress: "managed", Upstream: "shop-web:3000"}
-	release := deploymentRelease{Project: target.Project, Domain: target.Domain, Daemon: "prod", Manifest: deploymentHeader + "one", Binding: deploymentHeader}
+	release := deploymentRelease{Project: target.Project, Domain: target.Domain, Daemon: "prod", Manifest: deploymentHeader + "services: {app: {image: one}}", Binding: deploymentHeader}
 	h := deploymentHistory{Previous: release, Active: release}
 	h.Active.Manifest = deploymentHeader + "two"
 	check := func(want string) {

@@ -58,6 +58,59 @@ func TestDeploymentRejectedCandidate(t *testing.T) {
 	}
 }
 
+// TestDeploymentRollbackBuilds verifies that status and rollback both identify a missing saved App.
+func TestDeploymentRollbackBuilds(t *testing.T) {
+	t.Chdir(t.TempDir())
+	build := "image-" + strings.Repeat("a", 64)
+	dir := filepath.Join(deploymentDir, build)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(deploymentDir, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(".env", "KEY=value")
+	inputs, err := releaseInputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := deploymentRelease{Project: "shop", Daemon: "prod", Apps: []string{"app", "admin"}, Inputs: inputs, Binding: deploymentHeader,
+		Manifest: deploymentHeader + "services:\n  app: {image: managed-elsewhere}\n  admin: {build: ./" + build + "}\n"}
+	h := deploymentHistory{Active: r, Previous: r}
+	target := deploymentTarget{Project: r.Project}
+	status := deploymentStatus{Project: r.Project}
+	check := func(missing string) {
+		t.Helper()
+		hint := status.rollbackHint(h, target)
+		err := h.checkRollback(target)
+		if missing == "" {
+			if err != nil || hint != "forj deploy:rollback" {
+				t.Fatalf("rollback unavailable: %s, %v", hint, err)
+			}
+		} else if err == nil || hint != err.Error() || !strings.Contains(hint, "admin") || !strings.Contains(hint, missing) {
+			t.Fatalf("expected recovery step for %s: %s, %v", missing, hint, err)
+		}
+	}
+	check(build + "/Dockerfile")
+	write(build+"/Dockerfile", "FROM scratch")
+	check(build + "/app")
+	write(build+"/app", "")
+	check(build + "/app")
+	write(build+"/app", "binary")
+	check("")
+	h.Previous.Manifest = deploymentHeader + "services: ["
+	if err := h.checkRollback(target); err == nil || !strings.Contains(err.Error(), "read saved Compose manifest") {
+		t.Fatalf("expected invalid saved manifest: %v", err)
+	}
+	write("compose.override.yaml", "services: {}")
+	if err := r.checkBuildFiles(); err != nil {
+		t.Fatalf("unexpected checks on operator-managed images: %v", err)
+	}
+}
+
 // TestDeploymentHistory preserves an actual rollback target when the same revision is redeployed.
 func TestDeploymentHistory(t *testing.T) {
 	t.Chdir(t.TempDir())

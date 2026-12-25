@@ -12,6 +12,12 @@ The wizard suggests `example.com/shop` as the module path. Edit it to match your
 
 Run `forj deploy` again to reuse the saved settings. An explicit destination or routing flag skips the questions. For scripts, `--no-interaction` uses the saved settings or the active Docker context. JSON output, revision checks, CI and redirected streams also skip the questions.
 
+By default the build uses your working files, including uncommitted changes, and can refresh generated API or frontend files. To deploy the current Git commit from a clean checkout, use the following command. GoForj builds in a temporary worktree and checks your revision again before activation.
+
+```sh
+forj deploy --revision "$(git rev-parse HEAD)"
+```
+
 GoForj builds Linux binaries for the Docker host, creates `deploy/production/`, starts the stack and waits for readiness. Open the printed HTTP URL on the Docker host. Each web App gets a loopback port. Add a domain to enable shared HTTPS, or use your existing reverse proxy. Use unique Project names on a shared daemon because the normalized name determines the Compose project and its volumes.
 
 To target a Docker host over SSH, run the following commands from your checkout.
@@ -285,7 +291,7 @@ If the client is killed or loses its connection, a lock can remain. Check runnin
 
 ## Recover a release
 
-Run `forj deploy:status` from the checkout that deployed the App. When it lists a previous release, the rollback line shows the command or explains what prevents recovery.
+Run `forj deploy:status` from the checkout that deployed the App. When it lists a previous release, the rollback line shows the command or explains what prevents recovery. For a generated stack without overrides, GoForj checks that each saved image directory still contains the binary and Dockerfile. Restore missing image directories from backup before retrying.
 
 ```sh
 forj deploy:rollback

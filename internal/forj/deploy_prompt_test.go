@@ -23,6 +23,7 @@ func TestDeploymentPromptSelection(t *testing.T) {
 
 // TestDeploymentPrompt exercises terminal cancellation without touching the developer's Docker context.
 func TestDeploymentPrompt(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
 	for _, tc := range []struct {
 		input string
 		web   bool
@@ -43,6 +44,49 @@ func TestDeploymentPrompt(t *testing.T) {
 		if !tc.web && strings.Contains(out.String(), "Public domain") || strings.Contains(tc.input, "SHOP") && c.Domain != "shop.example.com" {
 			t.Fatalf("%q: %s %s", tc.input, c.Domain, out.String())
 		}
+	}
+}
+
+// TestDeploymentDockerChoice keeps the optional context label local to the first interactive prompt.
+func TestDeploymentDockerChoice(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	t.Setenv("DOCKER_CONTEXT", "")
+	t.Setenv("DOCKER_HOST", "ssh://example.invalid")
+	const docker = `#!/bin/sh
+test "$*" = "context show" || exit 1
+echo called >>calls
+echo "$CHOICE"
+`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if got := deploymentDockerChoice(t.Context()); got != "the host selected by DOCKER_HOST" {
+		t.Fatal(got)
+	}
+	t.Setenv("DOCKER_CONTEXT", "lab-2")
+	t.Setenv("CHOICE", "lab-2")
+	var out strings.Builder
+	var cmd DeployCmd
+	if err := cmd.askDestination(t.Context(), "shop", false, strings.NewReader("bad host\n\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile("calls"); err != nil || string(b) != "called\n" || strings.Count(out.String(), `Enter for Docker context "lab-2"`) != 2 {
+		t.Fatalf("unexpected prompt %q, calls %q, error %v", out.String(), b, err)
+	}
+	for _, value := range []string{"", "ssh://example.invalid", "lab\nunexpected"} {
+		t.Setenv("CHOICE", value)
+		if got := deploymentDockerChoice(t.Context()); got != "the active Docker context" {
+			t.Fatal(got)
+		}
+	}
+	t.Setenv("PATH", t.TempDir())
+	if got := deploymentDockerChoice(t.Context()); got != "the active Docker context" {
+		t.Fatal(got)
 	}
 }
 

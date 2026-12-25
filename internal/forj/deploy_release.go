@@ -45,6 +45,7 @@ type deploymentHistory struct {
 // releaseManifest reads the generated service settings without requiring today's Project source.
 type releaseManifest struct {
 	Services map[string]struct {
+		Build       string
 		Environment map[string]string
 	}
 }
@@ -228,6 +229,31 @@ func (h deploymentHistory) checkRollback(target deploymentTarget) error {
 	}
 	if inputs != h.Active.Inputs || target.Domain != h.Active.Domain || target.Ingress != h.Active.Ingress || target.Project != h.Active.Project {
 		return errors.New("deployment inputs changed since the last successful deployment")
+	}
+	return h.Previous.checkBuildFiles()
+}
+
+// checkBuildFiles catches missing local artifacts before replacing live descriptors or contacting Docker.
+func (r deploymentRelease) checkBuildFiles() error {
+	// An override can supply its own images and build paths. Compose resolves those at activation.
+	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.override.yaml")); !os.IsNotExist(err) {
+		return err
+	}
+	var manifest releaseManifest
+	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+		return fmt.Errorf("read saved Compose manifest: %w", err)
+	}
+	for _, app := range r.Apps {
+		build := manifest.Services[app].Build
+		if !strings.HasPrefix(build, "./image-") || !filepath.IsLocal(build) {
+			continue
+		}
+		for _, name := range []string{"Dockerfile", "app"} {
+			path := filepath.Join(deploymentDir, build, name)
+			if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+				return fmt.Errorf("saved build for %s is incomplete. Restore the image directory containing %s", app, filepath.ToSlash(path))
+			}
+		}
 	}
 	return nil
 }
