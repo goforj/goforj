@@ -85,7 +85,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		if err != nil {
 			return err
 		}
-		if !validHandoffID(id) {
+		if !validDockerID(id) {
 			return errors.New("expected one handoff container")
 		}
 		if err := waitHandoff(ctx, args, id, port); err != nil {
@@ -99,7 +99,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		if _, err := proxyDocker(ctx, args, "exec", proxyContainer, "ingress", "register", "--project", s.Name, "--domain", s.Domain, "--upstream", name+":"+port); err != nil {
 			return fmt.Errorf("switch HTTPS to %s, retry deployment to reconcile the route: %w", name, err)
 		}
-	} else if !validHandoffID(id) {
+	} else if !validDockerID(id) {
 		return errors.New("expected one handoff container")
 	}
 	return s.replaceBehindHandoff(ctx, args, id, name, func() error {
@@ -228,15 +228,15 @@ func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, i
 	return true
 }
 
-// validHandoffID disallows ambiguous matches or abbreviated identifiers when retiring a container.
-func validHandoffID(id string) bool {
+// validDockerID requires the full hexadecimal ID before using an image or retiring a container.
+func validDockerID(id string) bool {
 	_, err := hex.DecodeString(id)
 	return len(id) == 64 && err == nil
 }
 
 // retireHandoff uses the immutable container ID after ingress has moved off the temporary name.
 func retireHandoff(ctx context.Context, args []string, id string) error {
-	if !validHandoffID(id) {
+	if !validDockerID(id) {
 		return errors.New("expected one handoff container")
 	}
 	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 50*time.Second)

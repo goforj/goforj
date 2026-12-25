@@ -125,6 +125,7 @@ func (s deploymentStack) defaultHTTP() bool {
 
 // deploymentPreview is an allowlist. Compose services and environment values stay out of reports.
 type deploymentPreview struct {
+	Ingress           string                          `json:"ingress,omitempty"`
 	WithdrawListeners bool                            `json:"withdraw_listeners,omitempty"`
 	Listeners         deploymentListeners             `json:"listeners,omitempty"`
 	SchemaVersion     int                             `json:"schema_version"`
@@ -181,7 +182,7 @@ func (p deploymentPlan) previewApp(name string) deploymentPreviewApp {
 func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 	report := deploymentPreview{
 		SchemaVersion: 1, DryRun: true, Project: p.Name, Environment: "production",
-		Host: cmd.Host, Domain: p.Domain, Revision: cmd.Revision, Provision: cmd.Provision,
+		Host: cmd.Host, Domain: p.Domain, Ingress: p.Ingress, Revision: cmd.Revision, Provision: cmd.Provision,
 		GrantDockerAccess: cmd.GrantDockerAccess, Override: p.override, Migrations: p.Migrations,
 		Listeners: p.Listeners, WithdrawListeners: slices.Equal(cmd.Publish, []string{"none"}),
 		Apps: make(map[string]deploymentPreviewApp, len(p.apps)),
@@ -208,7 +209,11 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 		fmt.Fprintf(&b, "\n  App        %s (%s)\n", name, strings.Join(app.Roles, ", "))
 		switch app.HTTP {
 		case "https":
-			fmt.Fprintf(&b, "  HTTPS      https://%s via GoForj Ingress on ports 80 and 443\n", p.Domain)
+			proxy := "GoForj Ingress"
+			if p.Ingress == "native" {
+				proxy = "native GoForj Ingress (preview)"
+			}
+			fmt.Fprintf(&b, "  HTTPS      https://%s via %s on ports 80 and 443\n", p.Domain, proxy)
 		case "external":
 			fmt.Fprintf(&b, "  HTTP       Internal port %s for an external proxy\n", app.InternalPort)
 		case "loopback":

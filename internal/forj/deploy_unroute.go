@@ -95,6 +95,9 @@ func forgetDomain() error {
 		return err
 	}
 	binding["domain"] = ""
+	if binding["ingress"] == "native" {
+		binding["ingress"] = ""
+	}
 	data, err := yaml.Marshal(binding)
 	if err != nil {
 		return err

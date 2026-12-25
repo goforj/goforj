@@ -103,6 +103,8 @@ Use a trusted self-hosted runner labeled `forj-deploy` with this version of `for
 
 In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination and optionally set `FORJ_DOMAIN`. Store the contents of your production `deploy/production/.env` as the `FORJ_PRODUCTION_ENV` secret. Use the existing production values when deploying to a running stack. The script removes its temporary environment file on exit.
 
+To use the native Go preview for HTTPS, set `FORJ_INGRESS` to `native` alongside `FORJ_DOMAIN`. Clear both variables when you withdraw the domain. For an external proxy, set `FORJ_INGRESS` to `external` and leave `FORJ_DOMAIN` unset.
+
 For [TCP or UDP](#publish-tcp-and-udp-ports), set the `FORJ_PUBLISH` variable to the complete list, for example `9000:7000/tcp,9000:7000/udp`. Set it to `none` to withdraw those ports. A fresh checkout stops if it finds an existing port proxy and has no publication settings.
 
 For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. GoForj builds the selected commit in a temporary Git worktree so generated files stay out of the runner checkout. It checks the original checkout again before activation. Include all required source files in Git.
@@ -131,17 +133,15 @@ forj deploy --host deploy@shop.example.com --domain shop.example.com
 
 On a fresh host, the CLI downloads the [GoForj Ingress release](https://github.com/goforj/ingress/releases/tag/v0.1.0) for the host architecture, verifies the pinned SHA-256 checksum and loads it through Docker. No registry login is required. The released `forj-ingress` container uses NGINX and connects to a dedicated network for this Project's default HTTP App. Protect the `forj-ingress-data` volume. It contains route configuration, certificate keys and ACME state.
 
-To try native GoForj Ingress on a fresh host, use the [ingress source branch](https://github.com/goforj/ingress/tree/bench/ingress-workloads). Build the `native` target on the host for standard Go HTTP forwarding, or `pooled` for the experimental HTTP/1.1 pool. Set `FORJ_INGRESS_IMAGE` when deploying the first Project. Use a trusted build since this bypasses the release download and checksum. The CLI checks the image label and starts the inspected image ID without pulling it.
+To use the **native Go preview** on a fresh host, add `--ingress native` to the first deployment.
 
 ```sh
-# On the Docker host, from the ingress checkout
-docker build --target native -t forj-ingress:go .
-
-# From the Project checkout
-FORJ_INGRESS_IMAGE=forj-ingress:go forj deploy --host deploy@shop.example.com --domain shop.example.com
+forj deploy --host deploy@shop.example.com --domain shop.example.com --ingress native
 ```
 
-Later deployments reuse the running proxy. Leave the variable unset. Selecting a native image cannot switch an existing NGINX or Caddy host.
+The CLI verifies the [pinned Go module](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) and builds its `native` image on the selected Docker host. The first build needs network access to download the Go builder and dependencies. Run `forj deploy` to reuse the proxy on later deployments. Other Projects on the same host can use just `--domain`. GoForj refuses to replace an existing NGINX or Caddy proxy when you select `native`.
+
+If you already have a trusted native or pooled image on the Docker host, set `FORJ_INGRESS_IMAGE` to its name for the first deployment. This overrides the verified build. The CLI checks the image label and starts the inspected image ID without pulling it. Leave the variable unset on later deployments.
 
 Both servers request and renew certificates using Let's Encrypt. Register only domains you control. Registration accepts the [Let's Encrypt subscriber agreement](https://letsencrypt.org/repository/).
 

@@ -31,8 +31,8 @@ func (c *DeployCICmd) Define(cmd *command.Command) {
 
 Review and commit ` + deploymentWorkflowPath + `.
 Use a trusted self-hosted runner labeled forj-deploy. In the production environment,
-set FORJ_HOST and the FORJ_PRODUCTION_ENV secret. Optionally set FORJ_DOMAIN for HTTPS
-or FORJ_PUBLISH for a comma-separated list of TCP and UDP mappings.`)
+set FORJ_HOST and the FORJ_PRODUCTION_ENV secret. Optionally set FORJ_DOMAIN for HTTPS,
+FORJ_INGRESS for the proxy mode or FORJ_PUBLISH for a list of TCP and UDP mappings.`)
 	cmd.Flag(&c.On).Default("success").In("push", "success", "release").Help("Trigger on push, successful workflow or published release")
 	cmd.Flag(&c.Branch).Default("main").Help("Production branch for push and success triggers")
 	cmd.Flag(&c.Workflow).Default("CI").Help("Exact name of the workflow that must succeed")
@@ -110,6 +110,7 @@ func (c *DeployCICmd) workflow() ([]byte, error) {
 				"FORJ_REVISION":       revision,
 				"FORJ_HOST":           "${{ vars.FORJ_HOST }}",
 				"FORJ_DOMAIN":         "${{ vars.FORJ_DOMAIN }}",
+				"FORJ_INGRESS":        "${{ vars.FORJ_INGRESS }}",
 				"FORJ_PUBLISH":        "${{ vars.FORJ_PUBLISH }}",
 				"FORJ_PRODUCTION_ENV": "${{ secrets.FORJ_PRODUCTION_ENV }}",
 			}, "run": deploymentWorkflowScript},
@@ -140,6 +141,7 @@ printf '%s\n' "$FORJ_PRODUCTION_ENV" > deploy/production/.env
 unset FORJ_PRODUCTION_ENV
 args=(--host "$FORJ_HOST" --revision "$FORJ_REVISION" --json)
 if [ -n "${FORJ_DOMAIN:-}" ]; then args+=(--domain "$FORJ_DOMAIN"); fi
+if [ -n "${FORJ_INGRESS:-}" ]; then args+=("--ingress=$FORJ_INGRESS"); fi
 if [ -n "${FORJ_PUBLISH:-}" ]; then args+=("--publish=$FORJ_PUBLISH"); fi
 forj deploy "${args[@]}"
 `

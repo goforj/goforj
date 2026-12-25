@@ -93,9 +93,9 @@ func TestDeploymentPortBundle(t *testing.T) {
 	t.Setenv("GOFLAGS", "-broken")
 	t.Setenv("GOWORK", "project.work")
 	t.Setenv("SOURCE", dir)
-	t.Setenv("MODULE", portProxyModule+"@"+portProxyVersion)
-	t.Setenv("SUM", portProxySum)
-	t.Setenv("MODSUM", portProxyModSum)
+	t.Setenv("MODULE", nativeIngressModule+"@"+nativeIngressVersion)
+	t.Setenv("SUM", nativeIngressSum)
+	t.Setenv("MODSUM", nativeIngressModSum)
 	const tool = `#!/bin/sh
 test "$GOWORK" = off && test -z "$GOFLAGS" || exit 2
 if test "$*" = "mod download -json $MODULE"; then

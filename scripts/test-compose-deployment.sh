@@ -22,8 +22,10 @@ first_deploy() {
 }
 image=$(docker image inspect --format '{{.Id}}' -- "$1")
 owner=nginx-v1
+https=(--domain shop.lab.test)
 if [[ $(docker image inspect --format '{{index .Config.Labels "dev.goforj.ingress"}}' "$image") == go-v1 ]]; then
   owner=go-v1
+  https+=(--ingress native)
 fi
 existing=$(docker ps -aq --filter 'name=^/forj-(ingress|proxy)$')
 if [[ -n "$existing" ]]; then
@@ -72,7 +74,7 @@ git -C source -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fix
   commit --no-gpg-sign -qm 'test: prepare a disposable deployment'
 git clone -q --local source shop
 cd shop
-first_deploy --domain shop.lab.test --dry-run --json
+first_deploy "${https[@]}" --dry-run --json
 test ! -e "$bundle"
 
 # Only the disposable issuer and client share this network with ingress.
@@ -101,7 +103,7 @@ docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
 
 revision=$(git rev-parse HEAD)
-if ! first_deploy --domain shop.lab.test --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
+if ! first_deploy "${https[@]}" --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
   cat "$work/first.log" >&2
   exit 1
 fi
@@ -235,6 +237,11 @@ echo "Verified $(wc -l <"$work/requests" | tr -d ' ') HTTPS responses during dep
 forj deploy:unroute
 test "$(docker exec "$edge" ingress list)" = '[]'
 test -n "$(service_id)"
+forj deploy --dry-run --json >"$work/unrouted.json"
+if grep -Eq '"domain":|"ingress":"native"' "$work/unrouted.json"; then
+  echo "The next deploy would reuse a withdrawn HTTPS route." >&2
+  exit 1
+fi
 
 # After down the App has no logs. Follow the command shown by status.
 forj --env production down

@@ -3,6 +3,7 @@ package forj
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -45,6 +46,9 @@ func TestDeploymentWorkflow(t *testing.T) {
 				t.Fatal("missing event or steps")
 			}
 			ref := job.Steps[0].With["ref"]
+			if job.Steps[1].Env["FORJ_INGRESS"] != "${{ vars.FORJ_INGRESS }}" || !strings.Contains(job.Steps[1].Run, `args+=("--ingress=$FORJ_INGRESS")`) {
+				t.Fatal("deployment workflow lost the ingress mode")
+			}
 			if job.Steps[1].Env["FORJ_PUBLISH"] != "${{ vars.FORJ_PUBLISH }}" || !strings.Contains(job.Steps[1].Run, `args+=("--publish=$FORJ_PUBLISH")`) {
 				t.Fatal("the workflow must forward optional port mappings as one quoted argument")
 			}
@@ -64,6 +68,41 @@ func TestDeploymentWorkflow(t *testing.T) {
 			}
 			if err := exec.Command("bash", "-n", "-c", job.Steps[1].Run).Run(); err != nil {
 				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestDeploymentWorkflowArguments runs the generated Bash with a local CLI fixture and disposable settings.
+func TestDeploymentWorkflowArguments(t *testing.T) {
+	const fixture = `#!/bin/bash
+set -eu
+test -z "${FORJ_PRODUCTION_ENV+x}"
+test "$(cat deploy/production/.env)" = "APP_ENV=production"
+printf '%s\n' "$@"
+exit "$RESULT"`
+	for _, tc := range []struct{ name, domain, ingress, ports, result, extra string }{
+		{name: "private", result: "0"},
+		{"native", "shop.example.com", "native", "9000:7000,9000:game:7000/udp", "0", "--domain\nshop.example.com\n--ingress=native\n--publish=9000:7000,9000:game:7000/udp\n"},
+		{"withdraw", "", "external", "none", "0", "--ingress=external\n--publish=none\n"},
+		{"failed", "", "", "9000", "1", "--publish=9000\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "forj"), []byte(fixture), 0700); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), "bash", "-c", deploymentWorkflowScript)
+			cmd.Dir = dir
+			cmd.Env = []string{"PATH=" + dir + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"FORJ_HOST=deploy@host", "FORJ_REVISION=revision", "FORJ_PRODUCTION_ENV=APP_ENV=production",
+				"FORJ_DOMAIN=" + tc.domain, "FORJ_INGRESS=" + tc.ingress, "FORJ_PUBLISH=" + tc.ports, "RESULT=" + tc.result}
+			output, err := cmd.CombinedOutput()
+			if (err != nil) != (tc.result == "1") || string(output) != "deploy\n--host\ndeploy@host\n--revision\nrevision\n--json\n"+tc.extra {
+				t.Fatalf("unexpected deployment arguments: %s %v", output, err)
+			}
+			if _, err := os.Stat(filepath.Join(dir, deploymentDir, ".env")); !os.IsNotExist(err) {
+				t.Fatal("workflow left production settings on the runner")
 			}
 		})
 	}

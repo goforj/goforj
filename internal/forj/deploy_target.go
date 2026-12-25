@@ -28,6 +28,9 @@ func (c *DeployCmd) resolveTarget(target deploymentTarget) error {
 	if c.Domain == "" {
 		c.Domain = target.Domain
 	}
+	if c.Ingress == "native" && c.Domain == "" {
+		return errors.New("--ingress native requires a managed domain. Use forj deploy --domain shop.example.com --ingress native")
+	}
 	if c.Ingress == "external" && c.Domain != "" {
 		if target.Domain != "" {
 			return errors.New("--ingress external cannot be combined with a managed domain. Run forj deploy:unroute to withdraw the saved domain first")

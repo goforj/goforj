@@ -94,12 +94,21 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 	}
 	image := os.Getenv("FORJ_INGRESS_IMAGE")
 	s.nativeProxy = containers == proxyContainer+" go-v1"
+	if s.Ingress == "native" && container != "" && !s.nativeProxy {
+		return fmt.Errorf("--ingress native cannot replace the existing managed proxy on this host. Use --ingress loopback to keep it")
+	}
 	if image != "" && container != "" && !s.nativeProxy {
 		return fmt.Errorf("FORJ_INGRESS_IMAGE cannot replace an existing managed proxy")
 	}
 	if container == "" {
 		container = proxyContainer
 		owner := "nginx-v1"
+		if s.Ingress == "native" && image == "" {
+			image, err = buildNativeIngress(ctx, dockerArgs, arch)
+			if err != nil {
+				return err
+			}
+		}
 		if image != "" {
 			// Pin the inspected ID so a concurrent re-tag cannot replace the selected image.
 			info, err := run("image", "inspect", "--format", `{{index .Config.Labels "dev.goforj.ingress"}} {{.Id}}`, "--", image)
@@ -107,7 +116,8 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 				return fmt.Errorf("load the native ingress image on this Docker host first: %w", err)
 			}
 			kind, id, _ := strings.Cut(info, " ")
-			if kind != "go-v1" || !strings.HasPrefix(id, "sha256:") {
+			digest, ok := strings.CutPrefix(id, "sha256:")
+			if kind != "go-v1" || !ok || !validDockerID(digest) {
 				return fmt.Errorf("FORJ_INGRESS_IMAGE requires a GoForj native ingress image")
 			}
 			owner, image = kind, id

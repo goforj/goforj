@@ -127,6 +127,8 @@ func TestDeploymentResolveTarget(t *testing.T) {
 	}{
 		{deploymentTarget{Domain: "old.example.com"}, DeployCmd{Ingress: "external"}, "forj deploy:unroute"},
 		{deploymentTarget{Ingress: "external"}, DeployCmd{Domain: "new.example.com"}, "--ingress loopback"},
+		{deploymentTarget{}, DeployCmd{Ingress: "native"}, "--domain"},
+		{deploymentTarget{Ingress: "native"}, DeployCmd{}, "--domain"},
 		{deploymentTarget{Domain: "not a domain"}, DeployCmd{}, "DNS name"},
 		{deploymentTarget{Host: "not a host"}, DeployCmd{}, "SSH host"},
 	} {

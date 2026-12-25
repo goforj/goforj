@@ -166,6 +166,7 @@ func TestUnrouteBinding(t *testing.T) {
 	}
 	stack := newDeploymentStack("demo-production")
 	stack.Domain = "demo.example.com"
+	stack.Ingress = "native"
 	if err := stack.bindSource("user@host"); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +177,7 @@ func TestUnrouteBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	dest, err := deploymentDestination()
-	if err != nil || dest.Project != stack.Name || dest.Host != "user@host" || dest.Domain != "" {
+	if err != nil || dest.Project != stack.Name || dest.Host != "user@host" || dest.Domain != "" || dest.Ingress != "" {
 		t.Fatal(dest, err)
 	}
 }
@@ -333,6 +334,90 @@ esac`
 	}
 }
 
+// TestDeploymentNativeBootstrap checks the verified build path without Docker, a registry or public ports.
+func TestDeploymentNativeBootstrap(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	const goTool = `#!/bin/sh
+test "$*" = "mod download -json $MODULE" || exit 2
+test "$MODE" = checksum && SUM=wrong
+echo "{\"Dir\":\"$SOURCE\",\"Sum\":\"$SUM\",\"GoModSum\":\"$MODSUM\"}"
+`
+	const docker = `#!/bin/sh
+test "$1 $2" = "--host ssh://ops@lab" || exit 3
+shift 2
+case "$1 $2" in
+ "ps -a") echo "$EXISTING";;
+ "build --target")
+   test "$3 $4 $5 $6" = "native --platform linux/arm64 --iidfile" && test "$8" = "$SOURCE" || exit 4
+   echo "$7" > built
+   case "$MODE" in
+    failed) exit 1;;
+    missing) exit 0;;
+    invalid) echo sha256:abc > "$7";;
+    *) echo "$ID" > "$7";;
+   esac;;
+ "image inspect")
+   test "$6" = "$ID" || exit 5
+   echo "go-v1 $ID";;
+ "run -d") echo "$*" > run;;
+ "start forj-ingress"|"exec forj-ingress") ;;
+ "network inspect") echo 'forj-ingress |shop-production';;
+ *) exit 6;;
+esac`
+	for _, tc := range []struct{ mode, existing, want string }{
+		{"build", "", ""}, {"reuse", "running forj-ingress go-v1", ""}, {"restart", "forj-ingress go-v1", ""},
+		{"nginx", "running forj-ingress nginx-v1", "cannot replace"}, {"caddy", "forj-proxy v1", "cannot replace"},
+		{"checksum", "", "checksum"}, {"failed", "", "build native"}, {"missing", "", "read native"}, {"invalid", "", "invalid native"},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Chdir(dir)
+			t.Setenv("PATH", dir)
+			t.Setenv("FORJ_INGRESS_IMAGE", "")
+			t.Setenv("MODULE", nativeIngressModule+"@"+nativeIngressVersion)
+			t.Setenv("SUM", nativeIngressSum)
+			t.Setenv("MODSUM", nativeIngressModSum)
+			t.Setenv("SOURCE", dir)
+			t.Setenv("MODE", tc.mode)
+			t.Setenv("EXISTING", tc.existing)
+			id := "sha256:" + strings.Repeat("b", 64)
+			t.Setenv("ID", id)
+			for name, script := range map[string]string{"go": goTool, "docker": docker} {
+				if err := os.WriteFile(name, []byte(script), 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stack := handoffStack()
+			stack.Name, stack.Ingress = "shop-production", "native"
+			err := stack.prepareProxy(t.Context(), []string{"--host", "ssh://ops@lab"}, "arm64")
+			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+			if err == nil && !stack.nativeProxy {
+				t.Fatal("native drain unavailable")
+			}
+			if data, err := os.ReadFile("built"); err == nil {
+				if tc.existing != "" || tc.mode == "checksum" {
+					t.Fatal("built an unexpected image")
+				}
+				if _, err := os.Stat(strings.TrimSpace(string(data))); !os.IsNotExist(err) {
+					t.Fatal("temporary image ID leaked")
+				}
+			}
+			data, err := os.ReadFile("run")
+			if tc.mode == "build" {
+				if err != nil || !strings.HasSuffix(string(data), " "+id+"\n") || !strings.Contains(string(data), "--pull=never") {
+					t.Fatalf("run: %s, %v", data, err)
+				}
+			} else if !os.IsNotExist(err) {
+				t.Fatal("unexpected new proxy")
+			}
+		})
+	}
+}
+
 // TestNativeIngressImage ensures a local image cannot replace a running proxy or trigger a registry pull.
 func TestNativeIngressImage(t *testing.T) {
 	if runtime.GOOS == "windows" {
@@ -341,7 +426,7 @@ func TestNativeIngressImage(t *testing.T) {
 	const script = `#!/bin/sh
 case "$1 $2" in
  "ps -a") echo "$EXISTING";;
- "image inspect") [ "$IMAGE" != missing ] || exit 1; echo "$IMAGE sha256:abc";;
+ "image inspect") [ "$IMAGE" != missing ] || exit 1; echo "$IMAGE sha256:$DIGEST";;
  "run -d") echo "$*" > run;;
  "start forj-ingress"|"exec forj-ingress") ;;
  "network inspect") echo 'forj-ingress |shop-production';;
@@ -356,6 +441,7 @@ esac`
 			t.Chdir(dir)
 			t.Setenv("PATH", dir)
 			t.Setenv("FORJ_INGRESS_IMAGE", "forj-ingress:go")
+			t.Setenv("DIGEST", strings.Repeat("a", 64))
 			t.Setenv("IMAGE", tc.image)
 			t.Setenv("EXISTING", tc.existing)
 			if err := os.WriteFile("docker", []byte(script), 0700); err != nil {
@@ -377,7 +463,7 @@ esac`
 				}
 				return
 			}
-			if err != nil || !strings.Contains(string(data), "--pull=never") || !strings.Contains(string(data), "--stop-timeout 35") || !strings.Contains(string(data), "dev.goforj.proxy=go-v1") || !strings.HasSuffix(string(data), " sha256:abc\n") {
+			if err != nil || !strings.Contains(string(data), "--pull=never") || !strings.Contains(string(data), "--stop-timeout 35") || !strings.Contains(string(data), "dev.goforj.proxy=go-v1") || !strings.HasSuffix(string(data), " sha256:"+strings.Repeat("a", 64)+"\n") {
 				t.Fatalf("run: %s %v", data, err)
 			}
 		})

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"goforj.dev/internal/compose"
@@ -17,12 +18,12 @@ import (
 
 const ingressVersion = "v0.1.0"
 
-// The transport preview is built on the workstation. The Docker host only needs the portable bundle.
+// The HTTPS and transport previews share one source pin until there is a native release.
 const (
-	portProxyModule  = "github.com/goforj/ingress"
-	portProxyVersion = "v0.1.1-0.20261225184446-55c7aad1a7a5"
-	portProxySum     = "h1:CKEuhTL6/VMeezFNqCpZVugtf53VUrN5QH7j2ewSxUY="
-	portProxyModSum  = "h1:K8/hUQFD3WWThBoD2u8A+PMd6wUY1X00upJxTMs6zpI="
+	nativeIngressModule  = "github.com/goforj/ingress"
+	nativeIngressVersion = "v0.1.1-0.20261225184446-55c7aad1a7a5"
+	nativeIngressSum     = "h1:CKEuhTL6/VMeezFNqCpZVugtf53VUrN5QH7j2ewSxUY="
+	nativeIngressModSum  = "h1:K8/hUQFD3WWThBoD2u8A+PMd6wUY1X00upJxTMs6zpI="
 )
 
 // packagePortProxy cross-compiles the same native ingress for direct deployments and offline transfers.
@@ -32,7 +33,7 @@ func packagePortProxy(ctx context.Context, dir, arch string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(stage)
-	source, err := portProxySource(ctx)
+	source, err := nativeIngressSource(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -63,9 +64,9 @@ ENTRYPOINT ["/ingress"]
 	return stageDeploymentImage(dir, contextDir, binary, dockerfile)
 }
 
-// portProxySource isolates the build from the Project's go.mod, workspace and replacement directives.
-func portProxySource(ctx context.Context) (string, error) {
-	cmd := exec.CommandContext(ctx, "go", "mod", "download", "-json", portProxyModule+"@"+portProxyVersion)
+// nativeIngressSource isolates the build from the Project's go.mod, workspace and replacement directives.
+func nativeIngressSource(ctx context.Context) (string, error) {
+	cmd := exec.CommandContext(ctx, "go", "mod", "download", "-json", nativeIngressModule+"@"+nativeIngressVersion)
 	cmd.Dir = os.TempDir()
 	cmd.Env = append(cmd.Environ(), "GOWORK=off", "GOFLAGS=")
 	raw, err := cmd.Output()
@@ -76,12 +77,44 @@ func portProxySource(ctx context.Context) (string, error) {
 		if module.Error != "" {
 			return "", fmt.Errorf("download GoForj Ingress: %s", module.Error)
 		}
-		return "", fmt.Errorf("cannot download GoForj Ingress. Check go mod download %s@%s", portProxyModule, portProxyVersion)
+		return "", fmt.Errorf("cannot download GoForj Ingress. Check go mod download %s@%s", nativeIngressModule, nativeIngressVersion)
 	}
-	if module.Dir == "" || module.Sum != portProxySum || module.GoModSum != portProxyModSum {
-		return "", fmt.Errorf("unexpected GoForj Ingress module or checksum for %s", portProxyVersion)
+	if module.Dir == "" || module.Sum != nativeIngressSum || module.GoModSum != nativeIngressModSum {
+		return "", fmt.Errorf("unexpected GoForj Ingress module or checksum for %s", nativeIngressVersion)
 	}
 	return module.Dir, nil
+}
+
+// buildNativeIngress uses the pinned project's native target, including its CA roots for ACME.
+func buildNativeIngress(ctx context.Context, dockerArgs []string, arch string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	deploymentProgress.Actionf("Building native GoForj Ingress preview for linux/%s", arch)
+	source, err := nativeIngressSource(ctx)
+	if err != nil {
+		return "", err
+	}
+	dir, err := os.MkdirTemp("", "forj-ingress-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+
+	// Concurrent Projects can bootstrap the same host. Never resolve a mutable tag after building.
+	path := filepath.Join(dir, "image.id")
+	if _, err := proxyDocker(ctx, dockerArgs, "build", "--target", "native", "--platform", "linux/"+arch, "--iidfile", path, source); err != nil {
+		return "", fmt.Errorf("build native GoForj Ingress: %w", err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read native ingress image ID: %w", err)
+	}
+	id := strings.TrimSpace(string(raw))
+	digest, ok := strings.CutPrefix(id, "sha256:")
+	if !ok || !validDockerID(digest) {
+		return "", fmt.Errorf("Docker returned an invalid native ingress image ID")
+	}
+	return id, nil
 }
 
 // installIngressImage uses the public release archives so the Docker host needs no registry login.
