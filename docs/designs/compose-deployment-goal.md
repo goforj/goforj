@@ -188,3 +188,18 @@ To repeat the HTTPS test on an isolated Docker daemon, load a trusted GoForj Ing
 ```sh
 scripts/test-compose-deployment.sh ghcr.io/goforj/ingress:v0.1.0
 ```
+
+### Clean CI checkout, database selection and missing build files
+
+On December 25, 2026, repeated the following checks from macOS arm64 against local Linux containers.
+
+- With `a5c455ce`, deployed a PostgreSQL Project that also ran a worker and scheduler. A conflicting shell setting did not override the generated database password. The migration exited successfully. Stopping and starting the App left the background roles running.
+- A separate named `admin` App connected to an existing PostgreSQL 16 container on a private network. The shell supplied conflicting host, port, username, database and password values. Both the migration and the App used the production file. The override still resolved the network name from the shell. The two HTTP Apps were healthy. Both `forj --env production admin migrate --dry-run` and the bundle's `forj admin migrate --dry-run` completed.
+- A fresh deployment clone exposed a regression in the second revision check. The build created an image directory before its ignore rules were present. Commit `3c8e53de` creates the existing rules before staging the first image. The HTTPS test now clones a disposable Git repository, deploys the exact revision and checks for a clean worktree. With the fix, 452 verified requests succeeded on the native image built from [GoForj Ingress e263b5e](https://github.com/goforj/ingress/commit/e263b5e). Another 465 succeeded with the released v0.1.0 image.
+- From a dedicated clone, ran `forj deploy --revision "$(git rev-parse HEAD)" --json` and `forj deploy:listen example/ci-probe`. A local Git origin and signed GitHub workflow fixtures exercised the default successful-build trigger. A failed build returned 204. A superseded success returned 202 and left the live release unchanged. The current success returned 202 and deployed the exact commit. Redelivery during the build and after restarting the listener returned 204. Rollback and redeployment restored the expected response and revision each time.
+- In a separate private deployment without HTTPS, a startup failure returned exit status 1 and no JSON on stdout. The last healthy response returned after automatic recovery, with both release records unchanged. The complete failed attempt took 13.7 seconds.
+- With `1c34d614`, the guided first deployment named the active Docker context. A repeat deployment asked no questions and preserved the container, port and release ID. Moving the previous image directory out of the bundle made both status and rollback identify the missing file. Rollback failed locally with Docker unavailable and left both descriptors intact. After the directory was restored, rollback served the previous release.
+
+On the Debian 13 amd64 lab host, the same HTTPS test ran from `1c34d614` with Docker 26.1.5, Compose 2.26.1 and native GoForj Ingress `e263b5e`. It deployed the requested commit from a clean clone. All 374 HTTPS requests returned the expected body during the update, rejected replacement, `up` and rollback. Removing the route left the App running. After `down`, status suggested `up`. After restart it suggested logs.
+
+Removed the test containers, volumes, networks and Project images. The signed events in this run used a local fixture. The earlier public GitHub delivery checks are recorded above.
