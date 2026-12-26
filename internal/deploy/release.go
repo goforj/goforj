@@ -393,6 +393,7 @@ func (h deploymentHistory) rollback(ctx context.Context, host string, args []str
 		if err != nil || (owner != "go-v1" && owner != "nginx-v1") {
 			stack = nil
 		} else {
+			warnNGINX(owner)
 			stack.nativeProxy = owner == "go-v1"
 		}
 	}

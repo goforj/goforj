@@ -179,7 +179,7 @@ func TestDeploymentAuxiliaryCommands(t *testing.T) {
 		t.Fatalf("missing resource defaults or skipped Apps: %+v", report)
 	}
 	output := deploymentPreviewOutput(t, "--domain", "demo.test")
-	for _, want := range []string{"importer (CLI only)", "in-memory cache", "in-process queue", "in-process events", "local storage", "forj --env production about", "new host uses NGINX"} {
+	for _, want := range []string{"importer (CLI only)", "in-memory cache", "in-process queue", "in-process events", "local storage", "forj --env production about", "new host uses native GoForj Ingress"} {
 		if !strings.Contains(output, want) {
 			t.Fatalf("missing %q in %s", want, output)
 		}

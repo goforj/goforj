@@ -295,7 +295,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd Cmd) error {
 		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", p.aboutCommand())
 	}
 	if p.Domain != "" && !goIngress(p.Ingress) {
-		fmt.Fprintln(&b, "GoForj reuses the host's managed proxy. A new host uses NGINX by default.")
+		fmt.Fprintln(&b, "GoForj reuses the host's managed proxy. A new host uses native GoForj Ingress by default.")
 	}
 	if len(report.Listeners) != 0 {
 		fmt.Fprintln(&b, "\nPublic ports on all IPv4 interfaces of the Docker host")

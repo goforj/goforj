@@ -61,6 +61,7 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 	if err != nil || (owner != "nginx-v1" && owner != "go-v1") {
 		return fmt.Errorf("deploy:unroute requires a managed %s container on the saved host", proxyContainer)
 	}
+	warnNGINX(owner)
 	if _, err := run("exec", proxyContainer, "ingress", "remove", "--project", target.Project, "--domain", target.Domain); err != nil {
 		return err
 	}

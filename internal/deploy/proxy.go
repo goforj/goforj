@@ -20,7 +20,6 @@ const proxyContainer = "forj-ingress"
 const legacyProxyContainer = "forj-proxy"
 const sharedProxyFormat = `{{if eq .State "running"}}running {{end}}{{.Names}} {{.Label "dev.goforj.proxy"}} {{.Label "dev.goforj.ingress.variant"}}`
 const proxyOwner = "dev.goforj.proxy"
-const proxyImage = "ghcr.io/goforj/ingress:" + ingressVersion
 
 var dnsLabel = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
 
@@ -84,6 +83,13 @@ type sharedProxy struct {
 	running, pooled bool
 }
 
+// warnNGINX flags a host-wide risk before an existing proxy can reload its workers.
+func warnNGINX(owner string) {
+	if owner == "nginx-v1" {
+		deploymentProgress.Warnf("This host uses legacy NGINX. Route changes can interrupt requests to any App. Migrate the shared proxy to native Go during maintenance.")
+	}
+}
+
 // concurrentProxy allows for the interval between Docker reserving a name and listing the container.
 func concurrentProxy(ctx context.Context, inspect func() (sharedProxy, error), cause error, launched bool) (sharedProxy, error) {
 	for retry := 0; ; retry++ {
@@ -106,32 +112,31 @@ func concurrentProxy(ctx context.Context, inspect func() (sharedProxy, error), c
 	}
 }
 
-// sharedProxyImage verifies the requested image before Docker can create a named container.
-func (s deploymentStack) sharedProxyImage(ctx context.Context, dockerArgs []string, arch, image string) (string, string, error) {
-	if goIngress(s.Ingress) && image == "" {
+// sharedProxyImage defaults only new HTTPS installations to Go. Choosing an engine
+// earlier would also change private deployments and reject existing shared proxies.
+func (s deploymentStack) sharedProxyImage(ctx context.Context, dockerArgs []string, arch, image string) (string, error) {
+	if image == "" {
+		target := "native"
+		if s.Ingress == "pooled" {
+			target = "pooled"
+		}
 		var err error
-		image, err = buildNativeIngress(ctx, dockerArgs, arch, s.Ingress)
+		image, err = buildNativeIngress(ctx, dockerArgs, arch, target)
 		if err != nil {
-			return "", "", err
+			return "", err
 		}
 	}
-	if image != "" {
-		// Pin the inspected ID so a concurrent re-tag cannot replace the selected image.
-		info, err := proxyDocker(ctx, dockerArgs, "image", "inspect", "--format", `{{index .Config.Labels "dev.goforj.ingress"}} {{.Id}}`, "--", image)
-		if err != nil {
-			return "", "", fmt.Errorf("load the native ingress image on this Docker host first: %w", err)
-		}
-		kind, id, _ := strings.Cut(info, " ")
-		digest, ok := strings.CutPrefix(id, "sha256:")
-		if kind != "go-v1" || !ok || !validDockerID(digest) {
-			return "", "", fmt.Errorf("FORJ_INGRESS_IMAGE requires a GoForj native ingress image")
-		}
-		return kind, id, nil
+	// Pin the inspected ID so a concurrent re-tag cannot replace the selected image.
+	info, err := proxyDocker(ctx, dockerArgs, "image", "inspect", "--format", `{{index .Config.Labels "dev.goforj.ingress"}} {{.Id}}`, "--", image)
+	if err != nil {
+		return "", fmt.Errorf("load the native ingress image on this Docker host first: %w", err)
 	}
-	if err := installIngressImage(ctx, dockerArgs, arch); err != nil {
-		return "", "", err
+	kind, id, _ := strings.Cut(info, " ")
+	digest, ok := strings.CutPrefix(id, "sha256:")
+	if kind != "go-v1" || !ok || !validDockerID(digest) {
+		return "", fmt.Errorf("managed HTTPS requires a GoForj native ingress image")
 	}
-	return "nginx-v1", proxyImage, nil
+	return id, nil
 }
 
 // launch reserves the host-wide name and public ports with one Docker command.
@@ -173,11 +178,11 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		createErr = checkPortConflicts(ctx, dockerArgs, "", []string{"tcp:80", "tcp:443"})
 		launched := createErr == nil
 		if launched {
-			owner, id, err := s.sharedProxyImage(ctx, dockerArgs, arch, image)
+			id, err := s.sharedProxyImage(ctx, dockerArgs, arch, image)
 			if err != nil {
 				return err
 			}
-			proxy = sharedProxy{name: proxyContainer, owner: owner, running: true, pooled: s.Ingress == "pooled"}
+			proxy = sharedProxy{name: proxyContainer, owner: "go-v1", running: true, pooled: s.Ingress == "pooled"}
 			createErr = proxy.launch(ctx, dockerArgs, id)
 		}
 		if createErr != nil {
@@ -197,6 +202,7 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 	if image != "" && !s.nativeProxy {
 		return fmt.Errorf("FORJ_INGRESS_IMAGE cannot replace an existing managed proxy")
 	}
+	warnNGINX(proxy.owner)
 	if !proxy.running && createErr == nil {
 		if _, err := run("start", container); err != nil {
 			return err

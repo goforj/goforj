@@ -12,6 +12,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"goforj.dev/console"
 	"goforj.dev/internal/descriptor"
 	"goforj.dev/project"
 )
@@ -149,18 +150,21 @@ func TestProxySelection(t *testing.T) {
 	}
 }
 
-// TestIngressArchive checks that only exact release bytes reach the image loader.
-func TestIngressArchive(t *testing.T) {
-	const digest = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-	var dst strings.Builder
-	if err := verifyIngressArchive(&dst, strings.NewReader("abc"), digest); err != nil || dst.String() != "abc" {
-		t.Fatal(err)
+// TestLegacyIngressWarning confines the reload warning to managed NGINX installations.
+func TestLegacyIngressWarning(t *testing.T) {
+	var out strings.Builder
+	original := deploymentProgress
+	t.Cleanup(func() { deploymentProgress = original })
+	deploymentProgress = console.New(console.Config{Stdout: &out, Stderr: &out})
+	for _, owner := range []string{"go-v1", "v1"} {
+		warnNGINX(owner)
 	}
-	if err := verifyIngressArchive(&dst, strings.NewReader("abd"), digest); err == nil {
-		t.Fatal("accepted wrong archive")
+	if out.Len() != 0 {
+		t.Fatalf("unexpected warning for Go or Caddy: %s", out.String())
 	}
-	if err := installIngressImage(t.Context(), nil, "unknown"); err == nil {
-		t.Fatal("accepted unsupported architecture")
+	warnNGINX("nginx-v1")
+	if !strings.Contains(out.String(), "any App") || !strings.Contains(out.String(), "maintenance") {
+		t.Fatalf("missing host-wide migration warning: %s", out.String())
 	}
 }
 
@@ -503,6 +507,12 @@ case "$1 $2" in
  *) exit 6;;
 esac`
 	for _, tc := range []struct{ target, mode, existing, want string }{
+		{"", "build", "", ""},
+		{"loopback", "build", "", ""},
+		{"", "checksum", "", "checksum"},
+		{"", "failed", "", "build native"},
+		{"", "reuse", "running forj-ingress go-v1", ""},
+		{"", "reuse-pooled", "running forj-ingress go-v1 pooled", ""},
 		{"native", "build", "", ""},
 		{"native", "reuse", "running forj-ingress go-v1", ""},
 		{"native", "restart", "forj-ingress go-v1", ""},
@@ -536,7 +546,11 @@ esac`
 			t.Setenv("POOLED", pooledIngress.path+"@"+pooledIngress.version)
 			t.Setenv("POOLSUM", pooledIngress.sum)
 			t.Setenv("POOLMODSUM", pooledIngress.modSum)
-			t.Setenv("TARGET", tc.target)
+			target := tc.target
+			if target == "" || target == "loopback" {
+				target = "native"
+			}
+			t.Setenv("TARGET", target)
 			for key, filename := range map[string]string{"SOURCE": "pooled.work", "EXTRA": "go.mod"} {
 				source := t.TempDir()
 				if err := os.WriteFile(filepath.Join(source, filename), nil, 0400); err != nil {
@@ -559,8 +573,11 @@ esac`
 			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("want %q, got %v", tc.want, err)
 			}
-			if err == nil && !stack.nativeProxy {
-				t.Fatal("native drain unavailable")
+			if tc.mode == "reuse-pooled" {
+				target = "pooled"
+			}
+			if err == nil && (!stack.nativeProxy || stack.proxyEngine != target || stack.Ingress != tc.target) {
+				t.Fatalf("requested %q, got engine %q with saved mode %q", tc.target, stack.proxyEngine, stack.Ingress)
 			}
 			built, err := os.ReadFile("built")
 			switch tc.mode {
@@ -579,6 +596,7 @@ esac`
 			data, err := os.ReadFile("run")
 			if tc.mode == "build" {
 				if err != nil || !strings.HasSuffix(string(data), " "+id+"\n") || !strings.Contains(string(data), "--pull=never") ||
+					!strings.Contains(string(data), "--label dev.goforj.proxy=go-v1") || !strings.Contains(string(data), "--stop-timeout 35") ||
 					strings.Contains(string(data), "--label dev.goforj.ingress.variant=pooled") != (tc.target == "pooled") {
 					t.Fatalf("run: %s, %v", data, err)
 				}
