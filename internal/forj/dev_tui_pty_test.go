@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/creack/pty"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/project"
 )
@@ -176,14 +177,14 @@ func TestDevTUIWatcherTransitionPTYHelper(t *testing.T) {
 	if releaseFile == "" {
 		t.Fatal("release file is required")
 	}
-	waitForRelease := "while [ ! -f " + shellSingleQuote(releaseFile) + " ]; do sleep 0.01; done"
+	waitForRelease := "while [ ! -f " + clioutput.ShellQuote(releaseFile) + " ]; do sleep 0.01; done"
 	controller, err := newDevWatcherController([]devCompiledWatcher{{
 		ID:       "structured:app:spa:frontend",
 		Name:     "Build app SPA frontend",
 		App:      "app",
 		Kind:     devWatcherSPABuild,
 		Postpone: true,
-		Command:  devwatch.Command{Shell: "sh -c " + shellSingleQuote(waitForRelease)},
+		Command:  devwatch.Command{Shell: "sh -c " + clioutput.ShellQuote(waitForRelease)},
 	}}, nil, writer, writer, false)
 	if err != nil {
 		t.Fatalf("start watcher controller: %v", err)

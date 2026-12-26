@@ -66,3 +66,13 @@ func missingLetter(name, names string) string {
 	}
 	return match
 }
+
+// ShellQuote returns a POSIX single-quoted shell literal.
+func ShellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
+}
+
+// IsRootHelp reports whether args request the root help screen.
+func IsRootHelp(args []string) bool {
+	return len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help")
+}

@@ -2,6 +2,8 @@
 
 A developer with a working GoForj Project and SSH access to a supported Linux host runs `forj deploy` and gets a verified release. For a web app, print the working URL. For a private worker or scheduler, show the running role and how to check its work. The same release runs on a host the developer manages with ordinary Docker Compose.
 
+The CLI registers the deployment commands in [the command list](../../internal/forj/root_cmd.go). [The deploy package](../../internal/deploy) owns planning, release history, routing and command dispatch for running Apps. Development and production use the same [Compose templates](../../internal/compose/development.go) and [App and service descriptions](../../internal/descriptor/descriptor.go).
+
 ## Measure the developer experience
 
 - Start with a clean checkout. Count commands, prompts, manual edits, external prerequisites and recovery steps. Record the transcript with secrets removed. Repeat after every change to the default workflow.
@@ -290,7 +292,7 @@ On both hosts, a second Project with a compile error tried to claim the same TCP
 
 Two independent Projects, Shop and Ledger, ran `forj deploy --domain <hostname> --ingress native --json` on a host without a managed proxy. The private ACME test adapter held both clients at `docker run` until each had verified its native image. Docker then arbitrated the name `forj-ingress`. At `cb082810` one command failed with a name conflict. A single immediate lookup could still miss the reserved container.
 
-With bounded discovery retries, both commands succeeded on Linux arm64 and Debian amd64 over SSH. Each Project had a separate network, hostname and response body. The client verified ten HTTPS responses from each App against the private issuer. Running `forj deploy:unroute` for Shop left Ledger serving its own response. The tests in `internal/forj/deploy_proxy_test.go` also exercise delayed visibility, cancellation, a conflicting owner and an incompatible proxy.
+With bounded discovery retries, both commands succeeded on Linux arm64 and Debian amd64 over SSH. Each Project had a separate network, hostname and response body. The client verified ten HTTPS responses from each App against the private issuer. Running `forj deploy:unroute` for Shop left Ledger serving its own response. The tests in `internal/deploy/proxy_test.go` also exercise delayed visibility, cancellation, a conflicting owner and an incompatible proxy.
 
 The same test passed with the released v0.1.0 image on Debian and with `--ingress pooled` on both architectures. The pooled test verified both Go modules at [55c7aad](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3). A repeat deployment kept the same proxy container. An attempt to switch to `native` failed while both Apps continued serving traffic.
 

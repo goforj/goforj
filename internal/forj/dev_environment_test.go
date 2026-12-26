@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/goforj/execx"
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/internal/testkit/process"
 	"goforj.dev/project"
@@ -100,7 +101,7 @@ func assertDevInheritedEnvironment(t *testing.T, dotenvValue string) {
 // runDevEnvironmentPreTask records inheritance through the real task runner while isolating pre-script Windows loader failures.
 func runDevEnvironmentPreTask(t *testing.T, logPath string) error {
 	t.Helper()
-	command := "printf '%s|%s|%s\\n' \"$INHERITED_TOKEN\" \"$SERVICE_ADDRESS\" \"$DOTENV_ONLY\" >> " + shellSingleQuote(logPath)
+	command := "printf '%s|%s|%s\\n' \"$INHERITED_TOKEN\" \"$SERVICE_ADDRESS\" \"$DOTENV_ONLY\" >> " + clioutput.ShellQuote(logPath)
 	task := project.DevTask{Name: "Record environment", Cmd: command}
 	stdin, err := os.Open(os.DevNull)
 	if err != nil {

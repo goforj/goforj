@@ -9,6 +9,8 @@ import (
 
 	"goforj.dev/cli/help"
 	"goforj.dev/command"
+	"goforj.dev/internal/clioutput"
+	"goforj.dev/internal/deploy"
 	"goforj.dev/project"
 )
 
@@ -33,7 +35,7 @@ func completions(root *command.Help, words []string, generated bool) []string {
 		return nil
 	}
 	prefix, args := words[len(words)-1], words[:len(words)-1]
-	if candidates, bound := deploymentCompletions(args, prefix); bound {
+	if candidates, bound := deploy.Completions(args, prefix); bound {
 		return matchingSuggestions(candidates, prefix)
 	}
 	if slices.Contains(args, "--") {
@@ -129,7 +131,7 @@ func printSourceHelp(args []string) bool {
 	if !isConventionalSourceApp(app) {
 		return false
 	}
-	if scoped && isRootHelp(rest) {
+	if scoped && clioutput.IsRootHelp(rest) {
 		c := discoverCommands(app)
 		fmt.Print(c.sourceHelp(app, true))
 		if c.partial {

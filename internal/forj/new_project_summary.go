@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"goforj.dev/console"
+	"goforj.dev/internal/clioutput"
 )
 
 // atlasSessionHint keeps the restart advice next to Atlas instead of repeating it for every updated file.
@@ -46,7 +47,7 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 	}
 	lines = append(lines, "")
 	if cwd, err := os.Getwd(); err != nil || cwd != p.workspace.root {
-		lines = append(lines, "   "+emphasis("cd "+shellSingleQuote(p.workspace.root)))
+		lines = append(lines, "   "+emphasis("cd "+clioutput.ShellQuote(p.workspace.root)))
 	}
 	if p.hasDevWatches() {
 		lines = append(lines, "   "+emphasis("forj dev"))

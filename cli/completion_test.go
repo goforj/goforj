@@ -1,11 +1,14 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"goforj.dev/command"
 	"goforj.dev/internal/cmd"
+	"goforj.dev/internal/compose"
 )
 
 // TestCompletionNativeGrammar checks public grammar without a generated Project.
@@ -60,5 +63,91 @@ func TestHelpSpelling(t *testing.T) {
 		if got := normalizeHelp(tc.args, true); !slices.Equal(got, tc.want) {
 			t.Errorf("%q = %q, want %q", tc.args, got, tc.want)
 		}
+	}
+}
+
+// deploymentCompletionFixture keeps completion checks independent of Docker and source discovery.
+const deploymentCompletionFixture = `project: shop-prod
+files: [compose.yml, production.yml]
+env_file: production.env
+apps:
+  app: {service: api, binary: /app}
+  admin: {service: staff, binary: /admin}
+`
+
+// TestDeploymentCompletions uses the saved binding without trusting arbitrary names or invoking Docker.
+func TestDeploymentCompletions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if err := os.MkdirAll("deploy/folder.yml", 0700); err != nil {
+		t.Fatal(err)
+	}
+	fixture := deploymentCompletionFixture + "migrations: [migrate_app, 'unsafe name']\n"
+	for _, name := range []string{"production.yml", "preview.yml", "example.yaml", "not valid.yml"} {
+		if err := os.WriteFile(filepath.Join("deploy", name), []byte(fixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		words []string
+		want  []string
+	}{
+		{[]string{"--env", "pr"}, []string{"preview", "production"}},
+		{[]string{"--env=prod"}, []string{"--env=production"}},
+		{[]string{"--env", ""}, []string{"preview", "production"}},
+		{[]string{"--env=production", "a"}, []string{"about", "admin", "app"}},
+		{[]string{"--env=production", "--", ""}, []string{"admin", "app"}},
+		{[]string{"--env=production", "--", "admin", ""}, []string{"--help", "about"}},
+		{[]string{"--env=production", "--", "unknown", ""}, nil},
+		{[]string{"--env=production", "--", "admin", "about", ""}, nil},
+		{[]string{"--env=production", "d"}, []string{"deploy", "down"}},
+		{[]string{"--env", "production", "help", "s"}, []string{"start", "stop"}},
+		{[]string{"--env=production", "logs", ""}, []string{"--follow", "--help", "--since", "--tail", "-f", "api", "migrate_app", "staff"}},
+		{[]string{"--env=production", "up", "--w"}, []string{"--wait-timeout"}},
+		{[]string{"--env=production", "ps", "--"}, []string{"--all", "--format", "--help", "--quiet"}},
+		{[]string{"--env=production", "stop", "s"}, []string{"staff"}},
+		{[]string{"--env=production", "admin", "a"}, []string{"about"}},
+		{[]string{"--env=production", "deploy", "--"}, []string{"--help"}},
+		{[]string{"--env=production", "admin", "run", ""}, nil},
+		{[]string{"--env=production", "unknown", ""}, nil},
+		{[]string{"--env=missing", ""}, nil},
+	} {
+		if got := completions(nil, tc.words, false); !slices.Equal(got, tc.want) {
+			t.Errorf("%q: got %q want %q", tc.words, got, tc.want)
+		}
+	}
+	for _, data := range []string{fixture, "not: a binding"} {
+		if err := os.WriteFile("forj.deploy.yml", []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"logs"}
+		if data != fixture {
+			want = nil
+		}
+		if got := completions(nil, []string{"l"}, false); !slices.Equal(got, want) {
+			t.Errorf("portable completion returned %v", got)
+		}
+	}
+}
+
+// TestDeploymentOfflineCompletions keeps generated source and portable bundle suggestions distinct.
+func TestDeploymentOfflineCompletions(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"forj.deploy.yml", "deploy/production.yml"} {
+		if err := os.WriteFile(file, []byte(compose.GeneratedHeader+deploymentCompletionFixture+"host: ops@host\nmigrations: [migrate_app]\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, words := range [][]string{{"--env", "production", "d"}, {"--env=production", "help", "d"}} {
+		if got := completions(nil, words, false); !slices.Equal(got, []string{"down"}) {
+			t.Errorf("source completion %v: %v", words, got)
+		}
+	}
+	if got := completions(nil, []string{"d"}, false); !slices.Equal(got, []string{"deploy", "down"}) {
+		t.Errorf("bundle completion: %v", got)
 	}
 }

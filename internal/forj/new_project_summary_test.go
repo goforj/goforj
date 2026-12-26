@@ -32,7 +32,7 @@ func TestCreationSummary(t *testing.T) {
 	renderer.config.Dev.Pre = []project.DevTask{{Cmd: "docker-compose up -d"}}
 	renderer.stats.skipped = []string{"one", "two"}
 	summary = ansi.Strip(renderer.creationSummary("Codex"))
-	for _, want := range []string{"forj dev", "Atlas · Codex", "migrations/", "cd " + shellSingleQuote(renderer.workspace.root), "2 existing files preserved", "forj up", "Mailpit", "Grafana", "VictoriaMetrics"} {
+	for _, want := range []string{"forj dev", "Atlas · Codex", "migrations/", "cd " + clioutput.ShellQuote(renderer.workspace.root), "2 existing files preserved", "forj up", "Mailpit", "Grafana", "VictoriaMetrics"} {
 		if !strings.Contains(summary, want) {
 			t.Fatalf("missing %q in %s", want, summary)
 		}

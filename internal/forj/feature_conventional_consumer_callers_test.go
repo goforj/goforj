@@ -7,13 +7,14 @@ import (
 	"sort"
 	"testing"
 
+	"goforj.dev/internal/descriptor"
 	"goforj.dev/project"
 )
 
 // TestProjectDescribeConventionalResourceNamedApps includes filesystem App ownership in service discovery.
 func TestProjectDescribeConventionalResourceNamedApps(t *testing.T) {
 	root, config, _ := conventionalFeatureConsumerFixture(t)
-	requirements, err := projectDescribeServiceRequirements(root, config)
+	requirements, err := descriptor.ServiceRequirements(root, config)
 	if err != nil {
 		t.Fatal(err)
 	}

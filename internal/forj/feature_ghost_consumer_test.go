@@ -3,6 +3,7 @@ package forj
 import (
 	"testing"
 
+	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/generate"
 	"goforj.dev/project"
 )
@@ -22,7 +23,7 @@ func TestFeatureStaleAppOverlayDoesNotBlockDescribe(t *testing.T) {
 	if _, err := generate.GenerateProjectFiles(".", generate.GenerationSelection{Feature: true}); err != nil {
 		t.Fatalf("generate with stale App overlay: %v", err)
 	}
-	if _, err := projectDescribeServiceRequirements(".", config); err != nil {
+	if _, err := descriptor.ServiceRequirements(".", config); err != nil {
 		t.Fatalf("describe configuration accepted by generation: %v", err)
 	}
 }

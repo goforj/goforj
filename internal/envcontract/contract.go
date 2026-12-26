@@ -326,6 +326,22 @@ func materializeLocal(example []byte) ([]byte, error) {
 	return []byte(strings.Join(lines, "\n")), nil
 }
 
+// AlphanumericToken keeps credentials compatible with Project files and services that expect letters and digits.
+func AlphanumericToken(length int) (string, error) {
+	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	if length <= 0 {
+		return "", nil
+	}
+	buf := make([]byte, length)
+	if _, err := io.ReadFull(rand.Reader, buf); err != nil {
+		return "", err
+	}
+	for i := 0; i < length; i++ {
+		buf[i] = charset[int(buf[i])%len(charset)]
+	}
+	return string(buf), nil
+}
+
 // randomToken returns URL-safe random bytes without modulo bias or shell-significant characters.
 func randomToken(size int) (string, error) {
 	raw := make([]byte, size)

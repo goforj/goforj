@@ -10,6 +10,7 @@ import (
 	"goforj.dev/internal/backupcli"
 	"goforj.dev/internal/bench"
 	"goforj.dev/internal/build"
+	"goforj.dev/internal/deploy"
 	"goforj.dev/internal/forj/makeapp"
 	"goforj.dev/internal/generate"
 )
@@ -40,13 +41,13 @@ type RootCmd struct {
 	UpCmd                     UpCmd
 	DownCmd                   DownCmd
 	HostProvisionCmd          HostProvisionCmd
-	DeployStatusCmd           DeployStatusCmd
-	DeployListenCmd           DeployListenCmd
-	DeployCICmd               DeployCICmd
-	DeployRollbackCmd         DeployRollbackCmd
-	DeployUnrouteCmd          DeployUnrouteCmd
-	DeployRenderCmd           DeployRenderCmd
-	DeployCmd                 DeployCmd
+	DeployStatusCmd           deploy.StatusCmd
+	DeployListenCmd           deploy.ListenCmd
+	DeployCICmd               deploy.CICmd
+	DeployRollbackCmd         deploy.RollbackCmd
+	DeployUnrouteCmd          deploy.UnrouteCmd
+	DeployRenderCmd           deploy.RenderCmd
+	DeployCmd                 deploy.Cmd
 	BuildBinaryCmd            BuildBinaryCmd
 	TestRenderCmd             TestRenderCmd
 	TestRendersCmd            TestRendersCmd

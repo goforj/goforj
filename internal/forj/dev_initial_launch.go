@@ -4,6 +4,7 @@ import (
 	"os"
 	"sync/atomic"
 
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/devwatch"
 	"goforj.dev/project"
 )
@@ -50,7 +51,7 @@ func (l *devInitialLaunch) migrationCommand(config *project.Config) (string, err
 	}
 	l.source, l.copyInfo = source, info
 	l.pending.Store(snapshot)
-	return shellSingleQuote(snapshot.Path()) + " migrate", nil
+	return clioutput.ShellQuote(snapshot.Path()) + " migrate", nil
 }
 
 // take transfers ownership once. A rebuild or a migration that modified the copy forces a fresh snapshot.

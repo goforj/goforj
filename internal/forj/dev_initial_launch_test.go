@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"goforj.dev/internal/clioutput"
 	"goforj.dev/project"
 )
 
@@ -39,7 +40,7 @@ func TestDevInitialLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 			snapshot := launch.pending.Load()
-			if snapshot == nil || cmd != shellSingleQuote(snapshot.Path())+" migrate" {
+			if snapshot == nil || cmd != clioutput.ShellQuote(snapshot.Path())+" migrate" {
 				t.Fatalf("unexpected migration command %q", cmd)
 			}
 			switch mode {

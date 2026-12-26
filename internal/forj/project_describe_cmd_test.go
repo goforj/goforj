@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"goforj.dev/internal/commandtest"
+	"goforj.dev/internal/descriptor"
 	"goforj.dev/internal/projectlayout"
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
@@ -81,14 +82,14 @@ func TestProjectDescribeCmdReportsDeterministicStaticTopology(t *testing.T) {
 	if !reflect.DeepEqual(first, second) {
 		t.Fatalf("descriptor object changed between identical reads\nfirst:  %#v\nsecond: %#v", first, second)
 	}
-	wantApps := []ProjectDescribeApp{
+	wantApps := []descriptor.App{
 		{
 			ID: "app", Name: "app", Entrypoint: "cmd/app/main.go",
-			Runtimes: []ProjectDescribeRuntime{{ID: "http", Kind: "http", DefaultPort: 3000, PublicURL: true, ReadinessPath: "/-/ready"}},
+			Runtimes: []descriptor.Runtime{{ID: "http", Kind: "http", DefaultPort: 3000, PublicURL: true, ReadinessPath: "/-/ready"}},
 		},
 		{
 			ID: "billing", Name: "billing", Entrypoint: "cmd/billing/main.go",
-			Runtimes: []ProjectDescribeRuntime{{ID: "http", Kind: "http", DefaultPort: 3001, PublicURL: true, ReadinessPath: "/-/ready"}},
+			Runtimes: []descriptor.Runtime{{ID: "http", Kind: "http", DefaultPort: 3001, PublicURL: true, ReadinessPath: "/-/ready"}},
 		},
 	}
 	if !reflect.DeepEqual(first.Apps, wantApps) {
@@ -179,7 +180,7 @@ func TestProjectDescribeCmdKeepsExternalServiceAffinitySecretFree(t *testing.T) 
 	if len(report.ServiceRequirements) != 2 {
 		t.Fatalf("service requirements = %#v, want available and external Redis requirements", report.ServiceRequirements)
 	}
-	var redis ProjectDescribeServiceRequirement
+	var redis descriptor.ServiceRequirement
 	for _, candidate := range report.ServiceRequirements {
 		if candidate.Owner == "external" {
 			redis = candidate
@@ -259,11 +260,11 @@ func TestProjectDescribeCmdReportsInputFailures(t *testing.T) {
 // TestProjectDescribeDigestChangesWithTopology verifies the digest changes when the advertised static intent changes.
 func TestProjectDescribeDigestChangesWithTopology(t *testing.T) {
 	t.Parallel()
-	withoutHTTP, err := projectDescribeDigest(&project.Config{Render: project.RenderConfig{}}, []ProjectDescribeApp{{ID: "app", Name: "app", Entrypoint: "cmd/app/main.go", Runtimes: []ProjectDescribeRuntime{}}})
+	withoutHTTP, err := projectDescribeDigest(&project.Config{Render: project.RenderConfig{}}, []descriptor.App{{ID: "app", Name: "app", Entrypoint: "cmd/app/main.go", Runtimes: []descriptor.Runtime{}}})
 	if err != nil {
 		t.Fatalf("projectDescribeDigest() error = %v", err)
 	}
-	withHTTP, err := projectDescribeDigest(&project.Config{Render: project.RenderConfig{Components: project.Components{WebAPI: true}}}, []ProjectDescribeApp{{ID: "app", Name: "app", Entrypoint: "cmd/app/main.go", Runtimes: []ProjectDescribeRuntime{{ID: "http", Kind: "http", DefaultPort: 3000, PublicURL: true, ReadinessPath: "/-/ready"}}}})
+	withHTTP, err := projectDescribeDigest(&project.Config{Render: project.RenderConfig{Components: project.Components{WebAPI: true}}}, []descriptor.App{{ID: "app", Name: "app", Entrypoint: "cmd/app/main.go", Runtimes: []descriptor.Runtime{{ID: "http", Kind: "http", DefaultPort: 3000, PublicURL: true, ReadinessPath: "/-/ready"}}}})
 	if err != nil {
 		t.Fatalf("projectDescribeDigest() error = %v", err)
 	}

@@ -23,6 +23,7 @@ import (
 	"goforj.dev/internal/build"
 	"goforj.dev/internal/clioutput"
 	"goforj.dev/internal/cmd"
+	"goforj.dev/internal/deploy"
 	"goforj.dev/internal/envcontract"
 	"goforj.dev/internal/launcher"
 	"goforj.dev/project"
@@ -41,9 +42,9 @@ func Run() {
 	}
 	launcher.Capture()
 	args := os.Args[1:]
-	deployment, bound, err := deploymentCommand(args, os.Stdout)
+	deployment, bound, err := deploy.Dispatch(args, os.Stdout)
 	if err != nil {
-		var exit deploymentExit
+		var exit deploy.ExitError
 		if errors.As(err, &exit) {
 			console.Errorf("deployment: %v", err)
 			os.Exit(exit.ExitCode())
@@ -128,7 +129,7 @@ func Run() {
 	args = insertBuildPassthroughBoundary(args)
 	app.RootCmd().RootCmd.RunCmd.Env = delegatedAppEnv()
 
-	if isRootHelp(args) {
+	if clioutput.IsRootHelp(args) {
 		if appContext != "" {
 			if err := runAppCommandThroughSource(app.RootCmd(), appRootHelpArgs()); err != nil {
 				if code, ok := build.ChildExitCode(err); ok {
@@ -185,7 +186,7 @@ func Run() {
 			return
 		}
 		message := clioutput.CommandError(firstCLICommand(args), usage.Err, "").Error()
-		if hint := deploymentHint(args, false); hint != "" {
+		if hint := deploy.Hint(args, false); hint != "" {
 			message += "\n" + hint
 		}
 		console.Fatal(message)
@@ -201,7 +202,7 @@ func Run() {
 
 // printDeploymentHint keeps the generated App's usage exit code and stdout intact.
 func printDeploymentHint(args []string, bound bool) {
-	if hint := deploymentHint(args, bound); hint != "" {
+	if hint := deploy.Hint(args, bound); hint != "" {
 		fmt.Fprintln(os.Stderr, hint)
 	}
 }
@@ -650,11 +651,6 @@ func setCLIDefaultEnv(key, value string) {
 	}
 	_ = os.Setenv(key, value)
 	cliDefaultedEnv[key] = true
-}
-
-// isRootHelp reports whether args request the root help screen.
-func isRootHelp(args []string) bool {
-	return len(args) == 0 || len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help")
 }
 
 // appRootHelpArgs returns the generated App args used for root help delegation.

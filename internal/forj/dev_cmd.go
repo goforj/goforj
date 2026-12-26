@@ -2777,7 +2777,7 @@ func buildNativeRuntimeExec(execCmd string) string {
 
 // buildPreparedNativeRuntimeExec launches the immutable artifact validated before runtime replacement began.
 func buildPreparedNativeRuntimeExec(execCmd string, target string, preparedPath string) string {
-	return "echo __FORJ_WATCHER_TRIGGER__; exec " + shellSingleQuote(preparedPath) + devExecutableArgSuffix(execCmd, target)
+	return "echo __FORJ_WATCHER_TRIGGER__; exec " + clioutput.ShellQuote(preparedPath) + devExecutableArgSuffix(execCmd, target)
 }
 
 // buildFullProcessRuntimeExec preserves an advanced runtime mapping as shell input without binary rewriting.
@@ -2787,14 +2787,14 @@ func buildFullProcessRuntimeExec(execCmd string) string {
 
 // devExecutableReadinessScript gives file events a short settle window before a replaced binary is executed.
 func devExecutableReadinessScript(target string) string {
-	quotedTarget := shellSingleQuote(target)
+	quotedTarget := clioutput.ShellQuote(target)
 	ready := devExecutableReadyStampTarget(target)
 	maxIterations := "100"
 	readySetup := ""
 	readyCheck := ""
 	if ready != "" {
 		maxIterations = "2400"
-		readySetup = " forj_dev_ready=" + shellSingleQuote(ready) + ";"
+		readySetup = " forj_dev_ready=" + clioutput.ShellQuote(ready) + ";"
 		readyCheck = " [ -f \"$forj_dev_ready\" ] &&"
 	}
 	return " forj_dev_target=" + quotedTarget + ";" + readySetup + " forj_dev_last_size=; forj_dev_stable=0; forj_dev_ready_ok=0; forj_dev_i=0;" +
@@ -2866,11 +2866,6 @@ func devExecutableReadyStampTarget(target string) string {
 		dir = "./" + dir
 	}
 	return strings.TrimRight(dir, "/") + "/." + filepath.Base(target) + ".ready"
-}
-
-// shellSingleQuote returns a POSIX single-quoted shell literal.
-func shellSingleQuote(value string) string {
-	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
 // stop waits for the shared controller generation while leaving logical exit draining to its caller.
@@ -3404,7 +3399,7 @@ func (l *soundLimiter) Allow() bool {
 
 // ensureDevTools installs required dev binaries if they're missing.
 func ensureDevTools() error {
-	if err := ensureTool("wire", wireInstallTarget); err != nil {
+	if err := ensureTool("wire", build.WireInstallTarget); err != nil {
 		return err
 	}
 	return nil
