@@ -68,6 +68,9 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	}
 	name, label := s.handoffIdentity()
 	port := s.httpPort()
+	if strings.HasPrefix(upstream, name+":") && upstream != name+":"+port {
+		return fmt.Errorf("HTTPS for %s still points to %s. Restore the previous HTTP port and retry deployment before replacing the temporary App", s.Domain, upstream)
+	}
 	find := func() (string, error) {
 		return proxyDocker(ctx, args, "ps", "-aq", "--no-trunc", "--filter", "name=^/"+name+"$", "--filter", "label="+label)
 	}
@@ -91,7 +94,9 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	var candidate string
 	var migrated *exec.Cmd
 	if id == "" {
-		candidate = s.rollbackImage
+		if s.rollbackState != nil {
+			candidate = s.rollbackState.image
+		}
 		if candidate == "" {
 			candidate = newHandoffTag()
 			defer removeHandoffTag(ctx, args, candidate)
@@ -119,7 +124,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		if err := waitHandoff(ctx, args, id, port); err != nil {
 			if verbose {
 				err = errors.Join(err, handoffLogs(ctx, args, id))
-			} else if s.rollbackImage == "" {
+			} else if s.rollbackState == nil {
 				err = fmt.Errorf("%w\nRetry with --verbose to see the temporary App's last 20 log lines", err)
 			}
 			return errors.Join(err, retireHandoff(ctx, args, id))
@@ -181,6 +186,10 @@ func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string
 	if err := s.drainHandoff(ctx, args, s.Name+"-web"); err != nil {
 		return errors.Join(activationErr, err)
 	}
+	if s.rollbackState != nil {
+		s.rollbackState.candidate = id
+		return errors.Join(activationErr, stopHandoff(ctx, args, id))
+	}
 	return errors.Join(activationErr, retireHandoff(ctx, args, id))
 }
 
@@ -238,11 +247,11 @@ func (s deploymentStack) startHandoff(ctx context.Context, args []string, image 
 	deploymentProgress.Actionf("Checking replacement for %s before switching HTTPS", s.Domain)
 	name, label := s.handoffIdentity()
 	options := []string{"run"}
-	if s.rollbackImage == "" && len(s.Migrations) == 0 {
+	if s.rollbackState == nil && len(s.Migrations) == 0 {
 		options = append(options, "--build")
 	}
 	options = append(options, "--no-deps", "--detach", "--name", name, "--label", label)
-	if s.rollbackImage != "" {
+	if s.rollbackState != nil {
 		options = append(options, "--label", next.rollbackLabel())
 	}
 	options = append(options, project.DefaultAppName)
@@ -280,7 +289,7 @@ func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, i
 			return false
 		}
 	}
-	s.rollbackImage = image
+	s.rollbackState = &rollbackSwitch{image: image}
 	s.Roles[project.DefaultAppName] = deploymentAppReport{Roles: []string{"http"}}
 	return true
 }
@@ -293,15 +302,28 @@ func validDockerID(id string) bool {
 
 // retireHandoff uses the immutable container ID after ingress has moved off the temporary name.
 func retireHandoff(ctx context.Context, args []string, id string) error {
+	if err := stopHandoff(ctx, args, id); err != nil {
+		return err
+	}
+	return removeStoppedHandoff(ctx, args, id)
+}
+
+// removeStoppedHandoff bounds cleanup separately once the old process has finished serving.
+func removeStoppedHandoff(ctx context.Context, args []string, id string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	_, err := proxyDocker(ctx, args, "rm", id)
+	return err
+}
+
+// stopHandoff preserves a rollback's identity until its promotion is recorded locally.
+func stopHandoff(ctx context.Context, args []string, id string) error {
 	if !validDockerID(id) {
 		return errors.New("expected one handoff container")
 	}
 	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 50*time.Second)
 	defer cancel()
-	if _, err := proxyDocker(clean, args, "stop", id); err != nil {
-		return err
-	}
-	_, err := proxyDocker(clean, args, "rm", id)
+	_, err := proxyDocker(clean, args, "stop", id)
 	return err
 }
 

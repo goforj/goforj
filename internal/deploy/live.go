@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -27,6 +28,11 @@ func (s *deploymentStack) stampBuilds(active deploymentRelease) error {
 			s.generation = active.Generation
 		}
 	}
+	return s.labelBuilds(s.generation)
+}
+
+// labelBuilds lets a copied bundle identify its own services without the source checkout's history.
+func (s *deploymentStack) labelBuilds(generation string) error {
 	builds := make(map[string]string, len(s.Apps))
 	for name, service := range s.Services {
 		if _, app := s.Apps[name]; !app && name != portProxyService {
@@ -42,7 +48,7 @@ func (s *deploymentStack) stampBuilds(active deploymentRelease) error {
 		if err != nil {
 			return err
 		}
-		builds[name] = fmt.Sprintf("%x", sha256.Sum256(append([]byte(s.generation), spec...)))
+		builds[name] = fmt.Sprintf("%x", sha256.Sum256(append([]byte(generation), spec...)))
 		labels[deploymentBuildLabel] = builds[name]
 	}
 	s.releaseID = buildSetID(builds)
@@ -124,6 +130,62 @@ func (r deploymentRelease) identifyRelease(services []serviceStatus) (string, st
 		state = "legacy"
 	}
 	return id, state
+}
+
+// verifyLive prevents a stale checkout from changing a release owned by another deployment.
+// A stack removed by down can still be restarted or have its HTTPS route withdrawn.
+func (r deploymentRelease) verifyLive(ctx context.Context, args []string) error {
+	if len(r.Apps) == 0 {
+		return nil
+	}
+	services, err := inspectDeploymentServices(ctx, args, r.Project, r.runtimeServices())
+	if err != nil {
+		return err
+	}
+	id, state := r.identifyRelease(services)
+	if state == "missing" || state == "legacy" {
+		return nil
+	}
+	// A partial down may have removed some services. Check every surviving replica
+	// against the saved manifest without weakening the full-set check for rollback.
+	if state == "incomplete" && r.ID != "" {
+		return checkServiceBuilds([]byte(r.Manifest), services)
+	}
+	return r.releaseMismatch(id, state)
+}
+
+// checkBundleControls prevents an old bundle from restarting a retired worker on a newer stack.
+func checkBundleControls(ctx context.Context, project, file string) error {
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	services, err := inspectDeploymentServices(ctx, nil, project, nil)
+	if err != nil {
+		return err
+	}
+	return checkServiceBuilds(raw, services)
+}
+
+// checkServiceBuilds ignores stopped orphans but checks stopped services that Compose could start.
+func checkServiceBuilds(raw []byte, services []serviceStatus) error {
+	var manifest releaseManifest
+	if err := yaml.Unmarshal(raw, &manifest); err != nil {
+		return fmt.Errorf("read deployment service labels: %w", err)
+	}
+	for _, service := range services {
+		if service.State == "missing" {
+			continue
+		}
+		spec, planned := manifest.Services[service.Service]
+		if !planned && !service.activeApp() && service.Service != portProxyService {
+			continue
+		}
+		if service.build != spec.Labels[deploymentBuildLabel] {
+			return fmt.Errorf("the live %s service differs from this deployment. Use the checkout or bundle that deployed the current release", service.Service)
+		}
+	}
+	return nil
 }
 
 // releaseMismatch names the safe recovery path without recommending a stale restore.

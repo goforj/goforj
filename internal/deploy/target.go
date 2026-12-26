@@ -218,8 +218,8 @@ func verifyTarget(ctx context.Context, binding compose.Binding, operation string
 	return savedDeployment(ctx, binding, operation, nil)
 }
 
-// startSaved holds the host lock through migrations and Compose startup.
-func startSaved(ctx context.Context, binding compose.Binding, operation string, activate func(string) error) error {
+// operateSaved serializes service changes with source deployments and portable renders.
+func operateSaved(ctx context.Context, binding compose.Binding, operation string, activate func(string) error) error {
 	// A source checkout can render a new bundle during startup. Acquire the same
 	// checkout lock as deploy before inspecting history, then take the host lock.
 	if _, err := os.Stat(".goforj.yml"); err == nil {
@@ -257,8 +257,11 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 	defer cancel()
 	var args []string
 	if !managedStart && history.Active.Project == "" && history.Active.Daemon == "" {
-		if !start {
+		if !changesStack(operation) {
 			return "", nil
+		}
+		if !start {
+			return "", errors.New("no matching release in this checkout. Use the checkout that deployed this Project")
 		}
 		// A copied binding can still target a Project with live listeners.
 		args, err = deploymentDockerArgs(binding.Host)
@@ -269,7 +272,7 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 	if err != nil {
 		return "", err
 	}
-	if !start {
+	if !changesStack(operation) {
 		return "", nil
 	}
 	if activate != nil {
@@ -278,6 +281,17 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 			return "", err
 		}
 		defer func() { runErr = errors.Join(runErr, unlock()) }()
+	}
+	if !start {
+		// A portable render can describe a different set of services. Control the
+		// existing containers without requiring the original build files on disk.
+		if err := history.Active.verifyLive(ctx, args); err != nil {
+			return "", err
+		}
+		if activate != nil {
+			return "", activate(history.Active.Manifest)
+		}
+		return history.Active.Manifest, nil
 	}
 	var manifest string
 	if managedStart || history.Active.Manifest != "" {
@@ -300,19 +314,8 @@ func savedDeployment(ctx context.Context, binding compose.Binding, operation str
 			return "", err
 		}
 	}
-	if len(history.Active.Apps) > 0 {
-		services, err := inspectDeploymentServices(ctx, args, binding.Project, history.Active.runtimeServices())
-		if err != nil {
-			return "", err
-		}
-		id, state := history.Active.identifyRelease(services)
-		// Keep pre-label bundles usable with their original unlabeled containers.
-		// They must never replace a release stamped by a newer controller.
-		if state != "missing" && state != "legacy" {
-			if err := history.Active.releaseMismatch(id, state); err != nil {
-				return "", err
-			}
-		}
+	if err := history.Active.verifyLive(ctx, args); err != nil {
+		return "", err
 	}
 	if binding.EnvFile == deploymentDir+"/.env" {
 		if err := checkBundleVolumes(ctx, args, binding.Project, deploymentDir, manifest); err != nil {

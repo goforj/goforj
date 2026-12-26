@@ -97,7 +97,8 @@ esac`
 		wantErr           bool
 	}{
 		{"replace", "", normal, false},
-		{"rollback", "", strings.Replace(normal, " start ", " reuse ", 1), false},
+		{"rollback", "", strings.TrimSuffix(strings.Replace(normal, " start ", " reuse ", 1), " remove"), false},
+		{"rollback", "stop", strings.TrimSuffix(strings.Replace(normal, " start ", " reuse ", 1), " remove"), true},
 		{"native", "", strings.ReplaceAll(normal, " drain", " native-drain"), false},
 		{"native", "native-drain", "list find start find ready switch native-drain", true},
 		{"multiple", "", strings.Replace(normal, " promote up ", " deploy ", 1), false},
@@ -106,6 +107,8 @@ esac`
 		{"unchanged", "", "list find deploy publish", false},
 		{"stale", "", "list find drain stop remove " + strings.TrimPrefix(normal, "list find "), false},
 		{"retry", "", "list find drain deploy publish drain stop remove", false},
+		{"retry-port", "", "list", true},
+		{"retry-port-missing", "", "list", true},
 		{"invalid", "", "list", true},
 		{"ambiguous", "", "list find drain", true},
 		{"lookup", "list", "list", true},
@@ -155,7 +158,7 @@ esac`
 			case "logfailure":
 				t.Setenv("LOGFAIL", "yes")
 			case "rollback":
-				stack.rollbackImage = "forj.local/handoff:prepared"
+				stack.rollbackState = &rollbackSwitch{image: "forj.local/handoff:prepared"}
 			case "native":
 				stack.nativeProxy = true
 			case "multiple":
@@ -173,6 +176,11 @@ esac`
 			case "retry":
 				write("exists", "")
 				routes = strings.ReplaceAll(routes, "shop-web", "shop-handoff")
+			case "retry-port", "retry-port-missing":
+				if tc.mode == "retry-port" {
+					write("exists", "")
+				}
+				routes = strings.ReplaceAll(routes, "shop-web:3000", "shop-handoff:4000")
 			case "ambiguous":
 				write("exists", "")
 				t.Setenv("ID", "abc\ndef")
@@ -194,6 +202,9 @@ esac`
 				return nil
 			})
 			log, _ := os.ReadFile("steps")
+			if strings.HasPrefix(tc.mode, "retry-port") && (err == nil || !strings.Contains(err.Error(), "shop-handoff:4000") || !strings.Contains(err.Error(), "Restore the previous HTTP port")) {
+				t.Fatalf("missing changed-port recovery guidance: %v", err)
+			}
 			if tc.fail == "ready" && (err == nil || !strings.Contains(err.Error(), "exit code 1") || strings.Contains(err.Error(), "--verbose") == verbose || strings.Contains(err.Error(), "read temporary App logs") != (tc.mode == "logfailure")) {
 				t.Fatalf("unexpected startup diagnostics: %v", err)
 			}
@@ -261,7 +272,7 @@ echo "$REPORT"
 		t.Setenv("REPORT", report)
 		stack := newDeploymentStack("shop")
 		stack.Domain = "shop.test"
-		if got := stack.checkRollbackApp(t.Context(), nil, "candidate"); got != want || stack.canOverlap() != want || (stack.rollbackImage == "candidate") != want {
+		if got := stack.checkRollbackApp(t.Context(), nil, "candidate"); got != want || stack.canOverlap() != want || (stack.rollbackState != nil && stack.rollbackState.image == "candidate") != want {
 			t.Errorf("expected overlap %v for %s, got %v", want, report, got)
 		}
 	}

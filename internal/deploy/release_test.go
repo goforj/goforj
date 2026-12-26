@@ -451,13 +451,16 @@ func TestRollbackFinalDrain(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("PATH", dir)
+	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
 		t.Fatal(err)
 	}
 	const docker = `#!/bin/sh
 case "$*" in
 "exec forj-ingress ingress list") echo '[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]';;
-"ps -q --no-trunc --filter name=^/shop-handoff$ --filter label=dev.goforj.handoff=shop --filter label=dev.goforj.rollback="*)
+"ps -aq --no-trunc --filter name=^/shop-handoff$ --filter label=dev.goforj.handoff=shop --filter label=dev.goforj.rollback="*)
   if [ "$9" = "label=$SAVED_LABEL" ]; then echo "$CANDIDATE"; fi;;
 "container inspect "*" forj-ingress") echo go-v1;;
 "exec forj-ingress ingress drain --domain shop.test") test "$MODE" = finished || exit 1;;
@@ -551,5 +554,174 @@ esac`
 		if got, err := os.ReadFile(deploymentDir + "/compose.yaml"); err != nil || string(got) != h.Active.Manifest {
 			t.Fatalf("active bundle changed: %s (%v)", got, err)
 		}
+	}
+}
+
+// TestRollbackStoppedProof keeps recovery restricted to the saved promotion and running serving candidates.
+func TestRollbackStoppedProof(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	const docker = `#!/bin/sh
+case "$*" in
+"ps -q --no-trunc "*)
+  test "$STATE" = running || exit 0;;
+"ps -aq --no-trunc "*) :;;
+*) exit 2;;
+esac
+if [ "$STATE" = missing ]; then exit 0; fi
+if [ "$STATE" = failed ]; then exit 1; fi
+if [ "$9" = "label=$LABEL" ]; then echo "$CANDIDATE"; fi
+`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	previous := deploymentRelease{ID: strings.Repeat("a", 64), Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
+	h := deploymentHistory{Active: deploymentRelease{ID: strings.Repeat("b", 64)}, Previous: previous}
+	candidate := strings.Repeat("c", 64)
+	for _, tc := range []struct {
+		name, upstream, live, state, label, candidate string
+		want, promoted, failure                       bool
+	}{
+		{"serving", "shop-handoff:3000", h.Active.ID, "running", previous.rollbackLabel(), candidate, true, false, false},
+		{"stopped serving", "shop-handoff:3000", h.Active.ID, "stopped", previous.rollbackLabel(), candidate, false, false, false},
+		{"stopped promoted", "shop-web:3000", previous.ID, "stopped", previous.rollbackLabel(), candidate, true, true, false},
+		{"running promoted", "shop-web:3000", previous.ID, "running", previous.rollbackLabel(), candidate, true, true, false},
+		{"missing proof", "shop-web:3000", previous.ID, "missing", previous.rollbackLabel(), candidate, false, false, false},
+		{"wrong build", "shop-web:3000", h.Active.ID, "stopped", previous.rollbackLabel(), candidate, false, false, false},
+		{"unknown build", "shop-web:3000", "", "stopped", previous.rollbackLabel(), candidate, false, false, false},
+		{"wrong main port", "shop-web:4000", previous.ID, "stopped", previous.rollbackLabel(), candidate, false, false, false},
+		{"wrong temporary port", "shop-handoff:4000", previous.ID, "running", previous.rollbackLabel(), candidate, false, false, false},
+		{"wrong owner", "shop-web:3000", previous.ID, "stopped", "dev.goforj.rollback=other", candidate, false, false, false},
+		{"lookup failure", "shop-web:3000", previous.ID, "failed", previous.rollbackLabel(), candidate, false, false, true},
+		{"ambiguous", "shop-web:3000", previous.ID, "stopped", previous.rollbackLabel(), candidate + "\n" + candidate, false, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("STATE", tc.state)
+			t.Setenv("LABEL", tc.label)
+			t.Setenv("CANDIDATE", tc.candidate)
+			pending, err := previous.pendingRollback(t.Context(), nil, tc.upstream, tc.live)
+			if (err != nil) != tc.failure || (pending.candidate != "") != tc.want || pending.promoted != tc.promoted {
+				t.Fatalf("switch %+v: %v", pending, err)
+			}
+			if tc.live == previous.ID && err == nil {
+				if err := h.verifyLiveRollback(tc.live, "", pending.candidate != "", nil); (err == nil) != tc.want {
+					t.Fatalf("stale checkout protection: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// TestRollbackRecordsBeforeRemoval preserves durable proof through failed history writes and reports completed cleanup failures.
+func TestRollbackRecordsBeforeRemoval(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	for _, failure := range []string{"", "history", "remove", "prior-removal"} {
+		t.Run(failure, func(t *testing.T) {
+			root := t.TempDir()
+			t.Chdir(root)
+			t.Setenv("PATH", root)
+			t.Setenv("FAIL", failure)
+			for _, dir := range []string{deploymentDir, filepath.Dir(releaseHistoryPath)} {
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const docker = `#!/bin/sh
+case "$*" in
+"exec forj-ingress ingress list") echo '[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]';;
+"ps -aq --no-trunc "*)
+  test -f exists && echo "$CANDIDATE";;
+"ps -q --no-trunc "*)
+  test ! -f stopped && echo "$CANDIDATE";;
+"container inspect "*" forj-ingress") echo go-v1;;
+"exec forj-ingress ingress drain --domain shop.test") :;;
+"stop $CANDIDATE") : > stopped;;
+"rm $CANDIDATE")
+  test -f stopped || exit 3
+  /usr/bin/grep -q '"Active":{"ID":"aaaaaaaa' _data/forj/production-releases.json || exit 4
+  : > removed
+  test "$FAIL" != remove && test "$FAIL" != prior-removal || exit 1
+  /bin/rm exists;;
+*) echo "$*" >> unexpected; exit 2;;
+esac`
+			if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+				t.Fatal(err)
+			}
+			candidate := strings.Repeat("c", 64)
+			t.Setenv("CANDIDATE", candidate)
+			previous := deploymentRelease{ID: strings.Repeat("a", 64), Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
+			h := deploymentHistory{Active: deploymentRelease{ID: strings.Repeat("b", 64), Project: "shop", Manifest: deploymentHeader + "active"}, Previous: previous}
+			if err := os.WriteFile("exists", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if failure == "prior-removal" {
+				// Reproduce the old ordering before any history write: stop succeeds, rm fails.
+				if err := h.record(h.Active); err != nil {
+					t.Fatal(err)
+				}
+				if err := retireHandoff(t.Context(), nil, candidate); err == nil {
+					t.Fatal("expected interrupted retirement")
+				}
+				t.Setenv("FAIL", "")
+				pending, err := previous.verifyRollbackRoute(t.Context(), nil, previous.ID)
+				if err != nil || pending.candidate != candidate || !pending.promoted {
+					t.Fatalf("cannot resume stopped candidate: %+v, %v", pending, err)
+				}
+				if err := h.verifyLiveRollback(previous.ID, "", true, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if failure == "history" {
+				if err := os.Mkdir(releaseHistoryPath, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := h.rollback(t.Context(), "", nil, rollbackSwitch{candidate: candidate, promoted: true})
+			if (err != nil) != (failure != "" && failure != "prior-removal") {
+				t.Fatalf("record rollback: %v", err)
+			}
+			switch failure {
+			case "history":
+				if _, err := os.Stat("removed"); !os.IsNotExist(err) {
+					t.Fatal("removed proof before recording history")
+				}
+				if !strings.Contains(err.Error(), "retry forj deploy:rollback") {
+					t.Fatal(err)
+				}
+				if err := os.Remove(releaseHistoryPath); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("FAIL", "")
+				pending, err := previous.verifyRollbackRoute(t.Context(), nil, previous.ID)
+				if err != nil || !pending.promoted || pending.candidate != candidate {
+					t.Fatalf("lost stopped proof: %+v, %v", pending, err)
+				}
+				if err := h.verifyLiveRollback(previous.ID, "", true, nil); err != nil {
+					t.Fatal(err)
+				}
+				if err := h.rollback(t.Context(), "", nil, pending); err != nil {
+					t.Fatal(err)
+				}
+			case "remove":
+				for _, want := range []string{"rollback is complete and recorded", "docker rm " + candidate, "Do not retry forj deploy:rollback"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Fatalf("missing %q: %v", want, err)
+					}
+				}
+			}
+			got, err := readDeploymentHistory()
+			if err != nil || got.Active.ID != previous.ID || got.Previous.ID != h.Active.ID {
+				t.Fatalf("incorrect promoted history: %+v, %v", got, err)
+			}
+			if _, err := os.Stat("unexpected"); !os.IsNotExist(err) {
+				t.Fatal("unexpected deployment command")
+			}
+		})
 	}
 }

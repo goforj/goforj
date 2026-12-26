@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,6 +14,208 @@ import (
 	"goforj.dev/internal/testkit"
 	"goforj.dev/project"
 )
+
+// lifecycleFixture refuses Compose operations outside the Project lock.
+func lifecycleFixture(t *testing.T) {
+	t.Helper()
+	t.Setenv("WORKER", "")
+	t.Setenv("BUSY", "")
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	for _, path := range []string{deploymentDir, filepath.Dir(releaseHistoryPath)} {
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const docker = `#!/bin/sh
+set -eu
+case "$1 $2" in
+  "info --format") echo prod;;
+  "volume create") test "${BUSY:-}" != yes || exit 9; echo "${4#*=}" >owner;;
+  "volume inspect") read -r value <owner; echo "$value";;
+  "volume rm") /bin/rm owner;;
+  "ps -a")
+    test -f owner || exit 10
+    test "$BUILD" != failed || exit 11
+    printf '{"service":"app","id":"abc","state":"exited","build":"%s"}\n' "$BUILD"
+    if [ -n "$WORKER" ]; then printf '{"service":"worker","id":"def","state":"running","build":"%s"}\n' "$WORKER"; fi;;
+  "compose --project-name") test -f owner || exit 11; echo "$*" >>changes;;
+  "container inspect") echo go-v1;;
+  "exec forj-ingress") echo "$*" >>changes;;
+  "inspect -f") echo other;;
+  *) exit 12;;
+esac`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSavedLifecycleChecksLiveRelease keeps an old checkout from stopping a newer release
+// or starting a retired worker after a different checkout replaced it.
+func TestSavedLifecycleChecksLiveRelease(t *testing.T) {
+	lifecycleFixture(t)
+	stack := handoffStack()
+	if err := stack.bindSource(""); err != nil {
+		t.Fatal(err)
+	}
+	build := strings.Repeat("a", 64)
+	release := deploymentRelease{
+		Project: stack.Name, Domain: stack.Domain, Daemon: "prod",
+		ID: buildSetID(map[string]string{"app": build}), Apps: []string{"app"},
+		Manifest: deploymentHeader + "services: {}\n",
+	}
+	if err := (deploymentHistory{}).record(release); err != nil {
+		t.Fatal(err)
+	}
+	if err := release.writeDescriptors(); err != nil {
+		t.Fatal(err)
+	}
+	run := func(op string) error {
+		t.Helper()
+		if op == "unroute" {
+			return (&UnrouteCmd{}).Run(t.Context())
+		}
+		cmd, handled, err := Dispatch([]string{"--env", "production", op}, io.Discard)
+		if cmd != nil || !handled {
+			t.Errorf("%s escaped the deployment lock", op)
+		}
+		return err
+	}
+	for _, op := range []string{"start", "restart", "stop", "down", "unroute"} {
+		for _, worker := range []string{"", strings.Repeat("c", 64)} {
+			t.Setenv("BUILD", strings.Repeat("b", 64))
+			if worker != "" {
+				t.Setenv("BUILD", build)
+			}
+			t.Setenv("WORKER", worker)
+			if err := run(op); err == nil || !strings.Contains(err.Error(), "This checkout last deployed") {
+				t.Errorf("%s accepted a changed release: %v", op, err)
+			}
+			for _, path := range []string{"owner", "changes"} {
+				if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatalf("unexpected %s after %s: %v", path, op, err)
+				}
+			}
+		}
+	}
+	t.Setenv("WORKER", "")
+	t.Setenv("BUILD", "failed")
+	if err := run("stop"); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+		t.Fatalf("service inspection failed open: %v", err)
+	}
+	t.Setenv("BUILD", build)
+	for _, op := range []string{"start", "restart", "stop", "down"} {
+		if err := run(op); err != nil {
+			t.Fatal(err)
+		}
+		calls, err := os.ReadFile("changes")
+		if err != nil || !strings.HasSuffix(string(calls), " "+op+"\n") {
+			t.Fatalf("missing %s inside lock: %s, %v", op, calls, err)
+		}
+	}
+	release.Apps = append(release.Apps, "worker")
+	release.Manifest = deploymentHeader + "services:\n  app:\n    labels:\n      dev.goforj.build: " + build + "\n"
+	if err := (deploymentHistory{}).record(release); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("down"); err != nil {
+		t.Fatalf("could not finish a partial shutdown: %v", err)
+	}
+	t.Setenv("BUILD", strings.Repeat("d", 64))
+	if err := run("down"); err == nil || !strings.Contains(err.Error(), "live app service differs") {
+		t.Fatalf("removed a different release during partial shutdown: %v", err)
+	}
+	if err := os.Remove(releaseHistoryPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := run("restart"); err == nil || !strings.Contains(err.Error(), "no matching release") {
+		t.Fatalf("missing release history: %v", err)
+	}
+
+}
+
+// TestPortableLifecycle checks copied bundles with no checkout history against a newer App set.
+func TestPortableLifecycle(t *testing.T) {
+	lifecycleFixture(t)
+	stack := handoffStack()
+	if err := stack.labelBuilds("portable:app"); err != nil {
+		t.Fatal(err)
+	}
+	appBuild := func() string { return stack.Services["app"]["labels"].(map[string]string)[deploymentBuildLabel] }
+	t.Setenv("BUILD", appBuild())
+	stack.addApp(descriptor.App{Name: "worker"}, project.Components{Jobs: true})
+	if err := stack.labelBuilds("portable:app,worker"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stack.publish("."); err != nil {
+		t.Fatal(err)
+	}
+	portable := func() error {
+		cmd, handled, err := Dispatch([]string{"start", "worker"}, io.Discard)
+		if !handled || cmd != nil {
+			t.Fatalf("portable action escaped the host lock")
+		}
+		if _, statErr := os.Stat("owner"); !os.IsNotExist(statErr) {
+			t.Fatal("portable action leaked its host lock")
+		}
+		return err
+	}
+	if err := portable(); err == nil || !strings.Contains(err.Error(), "live app service differs") {
+		t.Fatalf("old bundle started a retired worker: %v", err)
+	}
+	t.Setenv("BUSY", "yes")
+	if err := portable(); err == nil || !strings.Contains(err.Error(), "deployment lock") {
+		t.Fatal(err)
+	}
+	t.Setenv("BUSY", "")
+	t.Setenv("BUILD", appBuild())
+	if err := portable(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BUILD", "failed")
+	if err := portable(); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+		t.Fatal(err)
+	}
+	if err := os.Remove("compose.yaml"); err != nil {
+		t.Fatal(err)
+	}
+	if err := portable(); err == nil || !strings.Contains(err.Error(), "compose.yaml") {
+		t.Fatal(err)
+	}
+}
+
+// TestPartialServiceBuilds permits retired orphans but protects every service that Compose can start.
+func TestPartialServiceBuilds(t *testing.T) {
+	if err := checkServiceBuilds([]byte("services: ["), nil); err == nil {
+		t.Fatal("accepted damaged service labels")
+	}
+	spec := []byte("services: {app: {labels: {dev.goforj.build: portable}}}")
+	for _, tc := range []struct {
+		service, state, build string
+		refuse                bool
+	}{
+		{"old", "exited", "older", false},
+		{"old", "running", "older", true},
+		{"app", "exited", "older", true},
+		{"app", "running", "portable", false},
+		{"app", "running", "", true},
+		{"app", "missing", "", false},
+		{"override", "running", "", false},
+		{portProxyService, "exited", "older", true},
+	} {
+		err := checkServiceBuilds(spec, []serviceStatus{{Service: tc.service, State: tc.state, build: tc.build}})
+		if (err != nil) != tc.refuse {
+			t.Errorf("%+v: %v", tc, err)
+		}
+	}
+}
 
 // TestDeploymentBuildLabels keeps repeat deploys stable and scopes restarts to changed services.
 func TestDeploymentBuildLabels(t *testing.T) {
@@ -342,11 +545,11 @@ esac`)
 	binding := compose.Binding{Project: "shop", EnvFile: deploymentDir + "/.env"}
 	started := false
 	activate := func(string) error { started = true; return nil }
-	if err := startSaved(t.Context(), binding, "up", activate); err == nil || !strings.Contains(err.Error(), "cannot verify") || started {
+	if err := operateSaved(t.Context(), binding, "up", activate); err == nil || !strings.Contains(err.Error(), "cannot verify") || started {
 		t.Fatalf("old history replaced a labeled release: %v", err)
 	}
 	t.Setenv("BUILD", "")
-	if err := startSaved(t.Context(), binding, "up", activate); err != nil || !started {
+	if err := operateSaved(t.Context(), binding, "up", activate); err != nil || !started {
 		t.Fatalf("old bundle failed to start: %v", err)
 	}
 	t.Setenv("BUILD", build)

@@ -438,15 +438,25 @@ SH
     grep -Fq '"rollback_available":true' "$work/retry.json"
     if [[ $phase == 1 ]]; then
       grep -Fq '"route_state":"handoff"' "$work/retry.json"
+      if forj deploy:unroute >"$work/unfinished.log" 2>&1; then
+        echo "Removed the route while a temporary App was serving" >&2
+        exit 1
+      fi
+      grep -Fq 'finish any interrupted deployment' "$work/unfinished.log"
+      test "$(read_app)" = 'Hello, World!'
     else
       grep -Fq '"route_state":"connected"' "$work/retry.json"
     fi
   done
   promoted=$(service_id)
+  # The client can also disappear between stopping the temporary App and saving history.
+  candidate=$(docker ps -q --no-trunc --filter "label=dev.goforj.handoff=$project")
+  test -n "$candidate"
+  docker stop "$candidate" >/dev/null
   forj deploy:rollback
   test "$(service_id)" = "$promoted"
   test -z "$(docker ps -aq --filter "label=dev.goforj.handoff=$project")"
-  echo "Verified retry after both rollback switches without recreating the restored App."
+  echo "Verified retry after both rollback switches and a stopped temporary App without recreating the restored App."
 else
   verify_handoff deploy:rollback
 fi
@@ -473,7 +483,8 @@ if ! $sqlite; then
   forj deploy:status --json >"$work/stale.json"
   grep -Fq '"live_state":"different"' "$work/stale.json"
   grep -Fq '"rollback_available":false' "$work/stale.json"
-  for action in deploy:rollback '--env production up' '--env production deploy'; do
+  for action in deploy:rollback deploy:unroute '--env production up' '--env production deploy' \
+    '--env production start' '--env production stop' '--env production restart' '--env production down'; do
     read -ra args <<<"$action"
     if forj "${args[@]}" >"$work/stale.log" 2>&1; then
       echo "A stale checkout ran $action against the CI release" >&2
@@ -483,13 +494,13 @@ if ! $sqlite; then
   done
   test "$(service_id)" = "$running"
   test "$(read_app)" = 'Runner release'
-  echo "Verified that a stale checkout could not replace the runner's release."
+  echo "Verified that a stale checkout could not change the runner's services or HTTPS route."
 fi
 
 # Keep the additional TCP endpoint on a private bridge shared only with the test client.
+git show "$revision:$launcher" >"$launcher"
+git show "$revision:$controller" >"$controller"
 if [[ "$owner" == go-v1 ]]; then
-  git show "$revision:$launcher" >"$launcher"
-  git show "$revision:$controller" >"$controller"
   cat >"$bundle/compose.override.yaml" <<'YAML'
 services:
   forj-ports:
@@ -499,6 +510,18 @@ YAML
   test "$(read_app)" = 'Hello, World!'
   docker network connect "${project}_ports" "$issuer"
   test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
+  if ! $sqlite; then
+    if REAL_DOCKER=$real_docker FAIL_DRAIN=1 COUNTER="$work/unroute-count" PATH="$work/drain:$PATH" \
+      forj deploy:unroute >"$work/unroute-interrupted.log" 2>&1; then
+      echo "Expected interruption while draining the withdrawn HTTPS route" >&2
+      exit 1
+    fi
+    grep -Fq 'retry forj deploy:unroute' "$work/unroute-interrupted.log"
+    docker inspect -f '{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}' "$edge" | grep -Fx "$project-ingress"
+  fi
+elif ! $sqlite; then
+  # Take ownership back from the simulated CI runner before removing its route.
+  forj deploy --json >"$work/reclaimed.json"
 fi
 forj deploy:unroute
 test "$(docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$ledger_url")" = Ledger

@@ -110,10 +110,8 @@ func Dispatch(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 	if args[0] == "deploy" && slices.Contains(args[1:], "--dry-run") {
 		return nil, true, errors.New("preview a deployment from the Project root with forj deploy --dry-run")
 	}
-	if args[0] == "deploy" || args[0] == "up" {
-		if deployment.saved || deployment.portable(deployment.prefix) {
-			return nil, true, deployment.start(out)
-		}
+	if changesStack(args[0]) && (deployment.saved || deployment.portable(deployment.prefix)) {
+		return nil, true, deployment.runLocked(out)
 	}
 	if deployment.saved {
 		deployment.savedManifest, err = verifyTarget(context.Background(), deployment.Binding, args[0])
@@ -133,8 +131,17 @@ func (d composeDeployment) portable(prefix string) bool {
 // ExitError preserves Compose's exit code after the controller releases the host lock.
 type ExitError struct{ *exec.ExitError }
 
-// start runs Compose inside the host lock so a concurrent deploy cannot invalidate preflight.
-func (d selectedDeployment) start(out io.Writer) error {
+// changesStack separates Compose mutations from inspection and commands delegated to Apps.
+func changesStack(operation string) bool {
+	switch operation {
+	case "deploy", "up", "start", "restart", "stop", "down":
+		return true
+	}
+	return false
+}
+
+// runLocked keeps the host lock until Compose has finished changing the selected services.
+func (d selectedDeployment) runLocked(out io.Writer) error {
 	ctx := context.Background()
 	activate := func() error {
 		cmd, err := d.command(d.args, d.prefix)
@@ -152,13 +159,23 @@ func (d selectedDeployment) start(out io.Writer) error {
 		return err
 	}
 	if d.saved {
-		return startSaved(ctx, d.Binding, d.args[0], func(manifest string) error {
+		return operateSaved(ctx, d.Binding, d.args[0], func(manifest string) error {
 			d.savedManifest = manifest
 			if d.args[0] == "deploy" {
 				fmt.Fprintln(os.Stderr, "Rebuilding the saved bundle. To ship source changes, run forj deploy from the Project root.")
 			}
 			return activate()
 		})
+	}
+	if d.args[0] != "deploy" && d.args[0] != "up" {
+		unlock, err := lockDeploymentHost(ctx, nil, d.Project)
+		if err != nil {
+			return err
+		}
+		if err := checkBundleControls(ctx, d.Project, d.Files[0]); err != nil {
+			return errors.Join(err, unlock())
+		}
+		return errors.Join(activate(), unlock())
 	}
 	d.withdrawPorts = slices.Equal(d.args, []string{"deploy", "--publish", "none"}) || slices.Equal(d.args, []string{"deploy", "--publish=none"})
 	if d.withdrawPorts {
@@ -249,7 +266,9 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 	if !appOnly && isDeploymentOperation(args[0]) {
 		cmd, err := d.lifecycle(base, args)
 		if err == nil && d.savedManifest != "" {
-			fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
+			if args[0] == "up" || args[0] == "deploy" {
+				fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
+			}
 			cmd.Stdin = strings.NewReader(d.savedManifest)
 		}
 		return cmd, err

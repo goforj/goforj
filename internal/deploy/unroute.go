@@ -57,11 +57,21 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, release()) }()
+	if err := history.Active.verifyLive(ctx, args); err != nil {
+		return err
+	}
 	owner, err := run("container", "inspect", "--format", `{{index .Config.Labels "dev.goforj.proxy"}}`, proxyContainer)
 	if err != nil || (owner != "nginx-v1" && owner != "go-v1") {
 		return fmt.Errorf("deploy:unroute requires a managed %s container on the saved host", proxyContainer)
 	}
 	warnNGINX(owner)
+	route, err := projectRoute(ctx, args, target.Project)
+	if err != nil {
+		return err
+	}
+	if route.Domain != "" && (route.Domain != target.Domain || !strings.HasPrefix(route.Upstream, target.Project+"-web:")) {
+		return fmt.Errorf("the live route for %s differs from the saved main service. Check forj deploy:status and finish any interrupted deployment before removing HTTPS", target.Project)
+	}
 	if _, err := run("exec", proxyContainer, "ingress", "remove", "--project", target.Project, "--domain", target.Domain); err != nil {
 		return err
 	}
@@ -71,6 +81,10 @@ func (c *UnrouteCmd) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	if slices.Contains(strings.Fields(attached), network) {
+		stack := deploymentStack{Domain: target.Domain, nativeProxy: owner == "go-v1"}
+		if err := stack.drainIngress(ctx, args); err != nil {
+			return fmt.Errorf("HTTPS for %s is withdrawn. Leave the network connected and retry forj deploy:unroute after active requests finish: %w", target.Domain, err)
+		}
 		if _, err := run("network", "disconnect", network, proxyContainer); err != nil {
 			return err
 		}

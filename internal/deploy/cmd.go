@@ -74,6 +74,10 @@ func (c *RenderCmd) Run(ctx context.Context) error {
 		return err
 	}
 	plan.offline = true
+	// Include the App set so removing a worker also invalidates its old bundle's start command.
+	if err := plan.labelBuilds("portable:" + strings.Join(plan.apps, ",")); err != nil {
+		return err
+	}
 	if err := plan.render(); err != nil {
 		return err
 	}
@@ -644,7 +648,7 @@ type deploymentStack struct {
 	proxyEngine   string
 	Listeners     deploymentListeners `yaml:"-"`
 	passwordKeys  map[string]string   // Compose volume to its password variable in the production .env.
-	rollbackImage string
+	rollbackState *rollbackSwitch
 	handoffEnv    []string
 	legacyProxy   bool
 	nativeProxy   bool
@@ -692,7 +696,7 @@ func (s *deploymentStack) addApp(app descriptor.App, c project.Components) {
 	env := map[string]string{"APP_NAME": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}
 	spec := map[string]any{
 		"restart": "unless-stopped",
-		// Source deployments replace this ownership marker with a verified build ID.
+		// Rendering replaces this ownership marker with the service's build ID.
 		"labels": map[string]string{deploymentBuildLabel: "portable"},
 		// Allow the default 30-second App shutdown budget plus process exit time.
 		"stop_grace_period": "35s",

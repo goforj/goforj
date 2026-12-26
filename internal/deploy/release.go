@@ -249,11 +249,12 @@ func (r deploymentRelease) rollbackLabel() string {
 
 // rollbackSwitch distinguishes a temporary App carrying traffic from one waiting for retirement.
 type rollbackSwitch struct {
+	image     string
 	candidate string
 	promoted  bool
 }
 
-// pendingRollback accepts only the running App that a rollback started for this release and port.
+// pendingRollback accepts stopped proof only after the saved release is live on its original port.
 func (r deploymentRelease) pendingRollback(ctx context.Context, args []string, upstream, liveID string) (rollbackSwitch, error) {
 	stack := r.rollbackStack()
 	if stack == nil {
@@ -266,7 +267,12 @@ func (r deploymentRelease) pendingRollback(ctx context.Context, args []string, u
 	if !promoted && upstream != name+":"+stack.httpPort() {
 		return rollbackSwitch{}, nil
 	}
-	id, err := proxyDocker(ctx, args, "ps", "-q", "--no-trunc", "--filter", "name=^/"+name+"$",
+	query := "-q"
+	if promoted {
+		// Keep proof across stop, local history writes, and client interruptions.
+		query = "-aq"
+	}
+	id, err := proxyDocker(ctx, args, "ps", query, "--no-trunc", "--filter", "name=^/"+name+"$",
 		"--filter", "label="+label, "--filter", "label="+r.rollbackLabel())
 	if err != nil {
 		return rollbackSwitch{}, fmt.Errorf("check the temporary rollback App: %w", err)
@@ -397,23 +403,45 @@ func (h deploymentHistory) rollback(ctx context.Context, host string, args []str
 			stack.nativeProxy = owner == "go-v1"
 		}
 	}
-	if pending.candidate == "" {
-		return h.applyRollback(ctx, host, args, stack)
+	if pending.candidate != "" {
+		if stack == nil {
+			return errors.New("cannot verify managed ingress to resume rollback. Leave both containers running and retry forj deploy:rollback")
+		}
+		stack.rollbackState = &pending
+		if err := h.resumeRollback(ctx, host, args, stack); err != nil {
+			return err
+		}
+	} else if err := h.applyRollback(ctx, host, args, stack); err != nil {
+		return err
 	}
-	if stack == nil {
-		return errors.New("cannot verify managed ingress to resume rollback. Leave both containers running and retry forj deploy:rollback")
+
+	// Keep the stopped candidate as proof of this switch until history is durable.
+	if stack == nil || stack.rollbackState == nil || stack.rollbackState.candidate == "" {
+		return h.record(h.Previous)
 	}
-	if pending.promoted {
+	id := stack.rollbackState.candidate
+	if err := h.record(h.Previous); err != nil {
+		return fmt.Errorf("record restored release, retry forj deploy:rollback: %w", err)
+	}
+	if err := removeStoppedHandoff(ctx, args, id); err != nil {
+		return fmt.Errorf("rollback is complete and recorded. Remove the stopped temporary App with docker rm %s on the saved Docker host. Do not retry forj deploy:rollback: %w", id, err)
+	}
+	return nil
+}
+
+// resumeRollback uses the already verified candidate without rebuilding the restored release.
+func (h deploymentHistory) resumeRollback(ctx context.Context, host string, args []string, stack *deploymentStack) error {
+	if stack.rollbackState.promoted {
 		if err := stack.drainHandoff(ctx, args, stack.Name+"-web"); err != nil {
 			return err
 		}
 		if err := h.Previous.writeDescriptors(); err != nil {
 			return err
 		}
-		return retireHandoff(ctx, args, pending.candidate)
+		return stopHandoff(ctx, args, stack.rollbackState.candidate)
 	}
 	name, _ := stack.handoffIdentity()
-	return stack.replaceBehindHandoff(ctx, args, pending.candidate, name, func() error {
+	return stack.replaceBehindHandoff(ctx, args, stack.rollbackState.candidate, name, func() error {
 		return h.applyRollback(ctx, host, args, nil)
 	})
 }
@@ -496,9 +524,6 @@ func (c *RollbackCmd) Run(ctx context.Context) (runErr error) {
 	}
 	console.Actionf("Restoring %s", target.Project)
 	if err := history.rollback(ctx, target.Host, dockerArgs, pending); err != nil {
-		return err
-	}
-	if err := history.record(history.Previous); err != nil {
 		return err
 	}
 	console.Successf("Restored %s", target.Project)

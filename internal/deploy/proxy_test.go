@@ -215,7 +215,20 @@ case "$1 $2" in
 "volume inspect") read -r value < owner; echo "$value" ;;
 "volume rm") /bin/rm owner ;;
 "container inspect") echo "$OWNER" ;;
-"exec forj-ingress") [ "$*" = "exec forj-ingress ingress remove --project demo-production --domain demo.example.com" ] ;;
+"exec forj-ingress")
+  case "$3 $4" in
+  "ingress list")
+    case "$FAIL" in
+    handoff) echo '[{"project":"demo-production","domain":"demo.example.com","upstream":"demo-production-handoff:3000"}]' ;;
+    changed) echo '[{"project":"demo-production","domain":"another.example.com","upstream":"demo-production-web:3000"}]' ;;
+    retry) echo '[]' ;;
+    *) echo '[{"project":"demo-production","domain":"demo.example.com","upstream":"demo-production-web:3000"}]' ;;
+    esac ;;
+  "ingress remove") [ "$FAIL" != remove ] && [ "$*" = "exec forj-ingress ingress remove --project demo-production --domain demo.example.com" ] ;;
+  "ingress drain") [ "$FAIL" != drain ] && [ "$OWNER $5 $6" = "go-v1 --domain demo.example.com" ] ;;
+  "sh -ec") [ "$FAIL" != drain ] && [ "$OWNER" = nginx-v1 ] ;;
+  *) exit 12 ;;
+  esac ;;
 "inspect -f") echo "$NETWORK" ;;
 "network disconnect") [ "$*" = "network disconnect demo-production-ingress forj-ingress" ] ;;
 *) exit 10 ;;
@@ -226,6 +239,12 @@ esac`
 		{"", "host", "other", "", "requires a managed"},
 		{"container", "host", "", "", "requires a managed"},
 		{"exec", "host", "nginx-v1", "", "proxy exec"},
+		{"remove", "host", "go-v1", "", "proxy exec"},
+		{"handoff", "host", "go-v1", "", "finish any interrupted deployment"},
+		{"changed", "host", "go-v1", "", "differs from the saved main service"},
+		{"drain", "host", "go-v1", "demo-production-ingress", "retry forj deploy:unroute"},
+		{"drain", "host", "nginx-v1", "demo-production-ingress", "retry forj deploy:unroute"},
+		{"retry", "host", "go-v1", "demo-production-ingress", ""},
 		{"inspect", "host", "nginx-v1", "", "proxy inspect"},
 		{"network", "host", "nginx-v1", "demo-production-ingress", "proxy network"},
 		{"", "host", "nginx-v1", "other-ingress", ""},
@@ -267,8 +286,23 @@ esac`
 				t.Fatal(dest, err)
 			}
 			calls, err := os.ReadFile("calls")
-			if err != nil || strings.Contains(string(calls), "network disconnect") != (tc.network == "demo-production-ingress") {
+			log := string(calls)
+			disconnect := strings.Index(log, "network disconnect")
+			if err != nil || (disconnect >= 0) != (tc.network == "demo-production-ingress" && tc.fail != "drain") {
 				t.Fatalf("unexpected Docker commands %s, %v", calls, err)
+			}
+			remove := strings.Index(log, "ingress remove")
+			if (tc.fail == "handoff" || tc.fail == "changed") && remove >= 0 {
+				t.Fatalf("removed a different route: %s", log)
+			}
+			if disconnect >= 0 {
+				drain := strings.Index(log, "ingress drain")
+				if tc.owner == "nginx-v1" {
+					drain = strings.Index(log, "sh -ec")
+				}
+				if remove < 0 || drain <= remove || disconnect <= drain {
+					t.Fatalf("expected route removal and drain before disconnect: %s", log)
+				}
 			}
 			if _, err := os.Stat("owner"); !os.IsNotExist(err) {
 				t.Fatal("lock remains")
