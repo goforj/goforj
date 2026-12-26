@@ -180,7 +180,16 @@ The default App must run only HTTP. A single App with a generated migration serv
 
 Projects with multiple Apps and migrations, a default App that runs a worker or scheduler, or a `compose.override.yaml` file use the usual Compose replacement order. So do legacy Caddy hosts, external proxies and portable bundles. Expect a brief interruption when Compose replaces the App in these cases.
 
-The temporary App uses a separate image tag. If it fails readiness, the current service keeps serving and the failed build stays off the service tag. For a compatible update, GoForj restores the previous generated Compose files. If the CLI reports that it kept a handoff container, inspect `docker exec forj-ingress ingress list` on the host and retry `forj deploy` with the same settings. Leave the temporary container running while the route points to it.
+The temporary App uses a separate image tag. If it fails readiness, the current service keeps serving and the failed build stays off the service tag. For a compatible update, GoForj restores the previous generated Compose files.
+
+If requests outlast the drain period, leave both containers running. Run `forj deploy:status` from the same checkout to see which App serves new requests. Once the old requests finish, retry the command that timed out.
+
+| Interrupted operation | How to finish |
+| --- | --- |
+| Update | Run `forj deploy` again with the same settings. |
+| Rollback | Run `forj deploy:rollback` again. It recognizes the temporary App for the saved release and can finish even if the current source fails to build. |
+
+Rollback refuses to take over an update or a temporary App from a different release. If the route is unclear, inspect `docker exec forj-ingress ingress list` on the host before changing anything.
 
 ### Withdraw a public route
 

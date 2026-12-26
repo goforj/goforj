@@ -42,6 +42,7 @@ Logs can contain private data and cannot be combined with --json.`)
 type deploymentStatus struct {
 	Listeners     deploymentListeners `json:"listeners,omitempty"`
 	rollback      string
+	rollingBack   bool
 	noHTTP        bool
 	SchemaVersion int                    `json:"schema_version"`
 	Project       string                 `json:"project"`
@@ -130,6 +131,13 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 		return json.NewEncoder(os.Stdout).Encode(status)
 	}
 	if status.Previous != nil {
+		if status.needsRouteRepair() {
+			pending, err := h.Previous.pendingRollback(ctx, args, status.Upstream)
+			if err != nil {
+				return err
+			}
+			status.rollingBack = pending != ""
+		}
 		status.rollback = status.rollbackHint(h, target)
 	}
 	status.print(os.Stdout, h.Active.runtimeServices())
@@ -252,12 +260,12 @@ func (s deploymentStatus) needsRouteRepair() bool {
 	return s.Domain != "" && s.Ingress != "legacy Caddy" && !strings.HasPrefix(s.Upstream, s.Project+"-web:")
 }
 
-// rollbackHint avoids suggesting a rollback while HTTPS still points at a temporary container.
+// rollbackHint distinguishes resuming a rollback from interrupting an unrelated deployment.
 func (s deploymentStatus) rollbackHint(h deploymentHistory, target deploymentTarget) string {
 	if err := h.checkRollback(target); err != nil {
 		return strings.TrimPrefix(err.Error(), "automatic rollback is ")
 	}
-	if s.needsRouteRepair() {
+	if s.needsRouteRepair() && !s.rollingBack {
 		return "reconcile the HTTPS route first"
 	}
 	return "forj deploy:rollback"
@@ -305,6 +313,9 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 
 // printRecovery prioritizes repairing ingress when restarting an App would leave HTTPS unavailable.
 func (s deploymentStatus) printRecovery(out io.Writer, apps []string) {
+	if s.rollingBack {
+		return
+	}
 	if s.needsRouteRepair() {
 		fmt.Fprintln(out, "Repair   forj deploy  (use the intended checkout if no deployment is in progress)")
 		return

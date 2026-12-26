@@ -234,23 +234,53 @@ func (h deploymentHistory) activate(ctx context.Context, host, action string, ne
 	return fmt.Errorf("%w\nRestored the last healthy release of %s", err, next.Project)
 }
 
-// verifyRollbackRoute avoids reporting a restored release while ingress still serves a handoff.
-func (t deploymentTarget) verifyRollbackRoute(ctx context.Context, args []string) error {
-	if t.Domain == "" {
-		return nil
+// rollbackLabel distinguishes deployments of the same build without exposing production settings.
+func (r deploymentRelease) rollbackLabel() string {
+	return fmt.Sprintf("dev.goforj.rollback=%x", sha256.Sum256([]byte(r.DeployedAt+"\x00"+r.Manifest)))
+}
+
+// pendingRollback accepts only the running App that a rollback started for this release and port.
+func (r deploymentRelease) pendingRollback(ctx context.Context, args []string, upstream string) (string, error) {
+	stack := r.rollbackStack()
+	if stack == nil {
+		return "", nil
 	}
-	stack := deploymentStack{Name: t.Project, Domain: t.Domain}
+	name, label := stack.handoffIdentity()
+	if upstream != name+":"+stack.httpPort() {
+		return "", nil
+	}
+	id, err := proxyDocker(ctx, args, "ps", "-q", "--no-trunc", "--filter", "name=^/"+name+"$",
+		"--filter", "label="+label, "--filter", "label="+r.rollbackLabel())
+	if err != nil {
+		return "", fmt.Errorf("check the temporary rollback App: %w", err)
+	}
+	if id != "" && !validDockerID(id) {
+		return "", errors.New("expected one rollback container")
+	}
+	return id, nil
+}
+
+// verifyRollbackRoute refuses to take over a forward deployment or another release's rollback.
+func (r deploymentRelease) verifyRollbackRoute(ctx context.Context, args []string) (string, error) {
+	if r.Domain == "" {
+		return "", nil
+	}
+	stack := deploymentStack{Name: r.Project, Domain: r.Domain}
 	upstream, err := stack.activeUpstream(ctx, args)
 	if err != nil {
 		if hasLegacyProxy(ctx, args) {
-			return nil
+			return "", nil
 		}
-		return fmt.Errorf("cannot verify the HTTPS route before rollback: %w", err)
+		return "", fmt.Errorf("cannot verify the HTTPS route before rollback: %w", err)
 	}
-	if !strings.HasPrefix(upstream, t.Project+"-web:") {
-		return fmt.Errorf("HTTPS for %s is not routed to the main service, run forj deploy to reconcile the route before rollback", t.Domain)
+	if strings.HasPrefix(upstream, r.Project+"-web:") {
+		return "", nil
 	}
-	return nil
+	id, err := r.pendingRollback(ctx, args, upstream)
+	if err != nil || id != "" {
+		return id, err
+	}
+	return "", fmt.Errorf("HTTPS for %s is not routed to the main service, run forj deploy to reconcile the route before rollback", r.Domain)
 }
 
 // checkRollback keeps the status hint and rollback command on the same local eligibility checks.
@@ -336,24 +366,43 @@ func (r deploymentRelease) rollbackStack() *deploymentStack {
 	return &stack
 }
 
-// rollback uses normal replacement when a saved release cannot prove that overlap is safe.
-func (h deploymentHistory) rollback(ctx context.Context, host string, args []string) error {
+// rollback resumes a verified switch before changing descriptors or building another temporary App.
+func (h deploymentHistory) rollback(ctx context.Context, host string, args []string, pending string) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	stack := h.Previous.rollbackStack()
+	if stack != nil {
+		owner, err := proxyDocker(ctx, args, "container", "inspect", "--format", `{{index .Config.Labels "dev.goforj.proxy"}}`, proxyContainer)
+		if err != nil || (owner != "go-v1" && owner != "nginx-v1") {
+			stack = nil
+		} else {
+			stack.nativeProxy = owner == "go-v1"
+		}
+	}
+	if pending == "" {
+		return h.applyRollback(ctx, host, args, stack)
+	}
+	if stack == nil {
+		return errors.New("cannot verify managed ingress to resume rollback. Leave both containers running and retry forj deploy:rollback")
+	}
+	name, _ := stack.handoffIdentity()
+	return stack.replaceBehindHandoff(ctx, args, pending, name, func() error {
+		return h.applyRollback(ctx, host, args, nil)
+	})
+}
+
+// applyRollback starts a second instance only when the saved App confirms HTTP-only roles.
+func (h deploymentHistory) applyRollback(ctx context.Context, host string, args []string, stack *deploymentStack) error {
 	if err := h.Previous.writeDescriptors(); err != nil {
 		return errors.Join(err, h.Active.writeDescriptors())
 	}
-	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	if stack := h.Previous.rollbackStack(); stack != nil {
-		owner, err := proxyDocker(ctx, args, "container", "inspect", "--format", `{{index .Config.Labels "dev.goforj.proxy"}}`, proxyContainer)
-		if err == nil && (owner == "go-v1" || owner == "nginx-v1") {
-			stack.nativeProxy = owner == "go-v1"
-			image := newHandoffTag()
-			defer removeHandoffTag(ctx, args, image)
-			if stack.checkRollbackApp(ctx, args, image) {
-				return h.deploy(ctx, host, args, stack, h.Previous, false)
-			}
-			deploymentProgress.Infof("Could not confirm an HTTP-only App. Replacing without overlap.")
+	if stack != nil {
+		image := newHandoffTag()
+		defer removeHandoffTag(ctx, args, image)
+		if stack.checkRollbackApp(ctx, args, image) {
+			return h.deploy(ctx, host, args, stack, h.Previous, false)
 		}
+		deploymentProgress.Infof("Could not confirm an HTTP-only App. Replacing without overlap.")
 	}
 	return h.activate(ctx, host, "deploy", h.Previous, false)
 }
@@ -368,6 +417,8 @@ func (c *DeployRollbackCmd) Define(cmd *command.Command) {
 Keep the generated image directories and production settings unchanged.
 Rollback restores App code from the saved build, even if the checkout no longer
 compiles. Releases with migrations require a separate recovery plan.
+If active requests delay the HTTPS switch, leave both containers running
+and retry forj deploy:rollback after the requests finish.
 
 After rollback, run forj deploy:status again to check the current ports.`)
 }
@@ -399,11 +450,12 @@ func (c *DeployRollbackCmd) Run(ctx context.Context) (runErr error) {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, releaseLock()) }()
-	if err := target.verifyRollbackRoute(ctx, dockerArgs); err != nil {
+	pending, err := history.Previous.verifyRollbackRoute(ctx, dockerArgs)
+	if err != nil {
 		return err
 	}
 	console.Actionf("Restoring %s", target.Project)
-	if err := history.rollback(ctx, target.Host, dockerArgs); err != nil {
+	if err := history.rollback(ctx, target.Host, dockerArgs, pending); err != nil {
 		return err
 	}
 	if err := history.record(history.Previous); err != nil {

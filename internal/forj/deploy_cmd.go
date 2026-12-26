@@ -554,23 +554,23 @@ func (s *deploymentStack) setImage(name, image, arch string) {
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
-	Listeners       deploymentListeners `yaml:"-"`
-	passwordKeys    map[string]string   // Compose volume to its password variable in the production .env.
-	preparedHandoff string
-	handoffEnv      []string
-	legacyProxy     bool
-	nativeProxy     bool
-	probeNGINX      bool
-	Migrations      []string                       `yaml:"-"`
-	Ingress         string                         `yaml:"-"`
-	Roles           map[string]deploymentAppReport `yaml:"-"`
-	Domain          string                         `yaml:"-"`
-	Networks        map[string]any                 `yaml:"networks,omitempty"`
-	Name            string
-	Services        map[string]map[string]any
-	Volumes         map[string]struct{}
-	HTTPApps        []string                     `yaml:"-"`
-	Apps            map[string]map[string]string `yaml:"-"`
+	Listeners     deploymentListeners `yaml:"-"`
+	passwordKeys  map[string]string   // Compose volume to its password variable in the production .env.
+	rollbackImage string
+	handoffEnv    []string
+	legacyProxy   bool
+	nativeProxy   bool
+	probeNGINX    bool
+	Migrations    []string                       `yaml:"-"`
+	Ingress       string                         `yaml:"-"`
+	Roles         map[string]deploymentAppReport `yaml:"-"`
+	Domain        string                         `yaml:"-"`
+	Networks      map[string]any                 `yaml:"networks,omitempty"`
+	Name          string
+	Services      map[string]map[string]any
+	Volumes       map[string]struct{}
+	HTTPApps      []string                     `yaml:"-"`
+	Apps          map[string]map[string]string `yaml:"-"`
 }
 
 // newDeploymentStack isolates project resources using Compose's project name.

@@ -67,7 +67,7 @@ case "$*" in
  test -z "${COMPOSE_FILE:-}"
  /bin/cat > "$ROOT/override"
  step start; : > "$ROOT/exists";;
-"compose -p shop -f compose.yaml -f - run --no-deps --detach --name shop-handoff --label dev.goforj.handoff=shop app")
+"compose -p shop -f compose.yaml -f - run --no-deps --detach --name shop-handoff --label dev.goforj.handoff=shop --label $ROLLBACK_LABEL app")
  /bin/cat > "$ROOT/override"
  step reuse; : > "$ROOT/exists";;
 "image tag forj.local/handoff:"*" shop-app")
@@ -148,12 +148,13 @@ esac`
 			previous := deploymentRelease{Daemon: "daemon", Project: "shop", Manifest: deploymentHeader + "old", Binding: deploymentHeader}
 			next := previous
 			next.Manifest = deploymentHeader + "new"
+			t.Setenv("ROLLBACK_LABEL", next.rollbackLabel())
 			stack := handoffStack()
 			switch tc.mode {
 			case "logfailure":
 				t.Setenv("LOGFAIL", "yes")
 			case "rollback":
-				stack.preparedHandoff = "forj.local/handoff:prepared"
+				stack.rollbackImage = "forj.local/handoff:prepared"
 			case "native":
 				stack.nativeProxy = true
 			case "multiple":
@@ -259,7 +260,7 @@ echo "$REPORT"
 		t.Setenv("REPORT", report)
 		stack := newDeploymentStack("shop")
 		stack.Domain = "shop.test"
-		if got := stack.checkRollbackApp(t.Context(), nil, "candidate"); got != want || stack.canOverlap() != want || (stack.preparedHandoff == "candidate") != want {
+		if got := stack.checkRollbackApp(t.Context(), nil, "candidate"); got != want || stack.canOverlap() != want || (stack.rollbackImage == "candidate") != want {
 			t.Errorf("expected overlap %v for %s, got %v", want, report, got)
 		}
 	}

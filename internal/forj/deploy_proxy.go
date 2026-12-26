@@ -277,7 +277,7 @@ func (s deploymentStack) proxyRoute(ctx context.Context, dockerArgs []string, ac
 	if s.Domain == "" {
 		return nil
 	}
-	port := s.Services[project.DefaultAppName]["environment"].(map[string]string)["API_HTTP_PORT"]
+	port := s.httpPort()
 	if !s.legacyProxy {
 		if action == "publish" {
 			action = "register"

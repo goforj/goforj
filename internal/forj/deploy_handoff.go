@@ -33,6 +33,16 @@ func (s deploymentStack) canOverlap() bool {
 	return len(s.Apps) == 1 && declared && slices.Equal(s.Migrations, []string{migration})
 }
 
+// handoffIdentity keeps container creation and recovery scoped to the same Project.
+func (s deploymentStack) handoffIdentity() (string, string) {
+	return s.Name + "-handoff", "dev.goforj.handoff=" + s.Name
+}
+
+// httpPort returns the default App's internal listener, independent of host port mappings.
+func (s deploymentStack) httpPort() string {
+	return s.Services[project.DefaultAppName]["environment"].(map[string]string)["API_HTTP_PORT"]
+}
+
 // activateRouted keeps the public route independent of Compose's stop-before-start replacement.
 func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(action string, prepared *exec.Cmd) error) error {
 	regular := func() error {
@@ -56,9 +66,8 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	if upstream == "" {
 		return regular()
 	}
-	name := s.Name + "-handoff"
-	port := s.Services[project.DefaultAppName]["environment"].(map[string]string)["API_HTTP_PORT"]
-	label := "dev.goforj.handoff=" + s.Name
+	name, label := s.handoffIdentity()
+	port := s.httpPort()
 	find := func() (string, error) {
 		return proxyDocker(ctx, args, "ps", "-aq", "--no-trunc", "--filter", "name=^/"+name+"$", "--filter", "label="+label)
 	}
@@ -82,7 +91,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	var candidate string
 	var migrated *exec.Cmd
 	if id == "" {
-		candidate = s.preparedHandoff
+		candidate = s.rollbackImage
 		if candidate == "" {
 			candidate = newHandoffTag()
 			defer removeHandoffTag(ctx, args, candidate)
@@ -94,7 +103,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 				}
 			}
 		}
-		if err := s.startHandoff(ctx, args, name, label, candidate, verbose); err != nil {
+		if err := s.startHandoff(ctx, args, candidate, next, verbose); err != nil {
 			return err
 		}
 		id, err = find()
@@ -107,7 +116,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		if err := waitHandoff(ctx, args, id, port); err != nil {
 			if verbose {
 				err = errors.Join(err, handoffLogs(ctx, args, id))
-			} else if s.preparedHandoff == "" {
+			} else if s.rollbackImage == "" {
 				err = fmt.Errorf("%w\nRetry with --verbose to see the temporary App's last 20 log lines", err)
 			}
 			return errors.Join(err, retireHandoff(ctx, args, id))
@@ -231,13 +240,18 @@ func (s deploymentStack) prepareMigratedHandoff(ctx context.Context, args []stri
 }
 
 // startHandoff reuses the image already built for migrations or inspected during rollback.
-func (s deploymentStack) startHandoff(ctx context.Context, args []string, name, label, image string, verbose bool) error {
+func (s deploymentStack) startHandoff(ctx context.Context, args []string, image string, next deploymentRelease, verbose bool) error {
 	deploymentProgress.Actionf("Checking replacement for %s before switching HTTPS", s.Domain)
+	name, label := s.handoffIdentity()
 	options := []string{"run"}
-	if s.preparedHandoff == "" && len(s.Migrations) == 0 {
+	if s.rollbackImage == "" && len(s.Migrations) == 0 {
 		options = append(options, "--build")
 	}
-	options = append(options, "--no-deps", "--detach", "--name", name, "--label", label, project.DefaultAppName)
+	options = append(options, "--no-deps", "--detach", "--name", name, "--label", label)
+	if s.rollbackImage != "" {
+		options = append(options, "--label", next.rollbackLabel())
+	}
+	options = append(options, project.DefaultAppName)
 	cmd := s.handoffCommand(ctx, args, image, options...)
 	return activateDeployment(cmd, verbose)
 }
@@ -272,7 +286,7 @@ func (s *deploymentStack) checkRollbackApp(ctx context.Context, args []string, i
 			return false
 		}
 	}
-	s.preparedHandoff = image
+	s.rollbackImage = image
 	s.Roles[project.DefaultAppName] = deploymentAppReport{Roles: []string{"http"}}
 	return true
 }

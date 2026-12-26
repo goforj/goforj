@@ -338,7 +338,7 @@ esac`
 	active := deploymentRelease{Daemon: "docker", Project: "shop", Domain: "shop.test", Binding: deploymentHeader, Manifest: deploymentHeader + "active"}
 	h := deploymentHistory{Active: active, Previous: active}
 	h.Previous.Manifest = deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"
-	if err := h.rollback(t.Context(), "", nil); err == nil || !strings.Contains(err.Error(), "ingress unavailable") {
+	if err := h.rollback(t.Context(), "", nil, ""); err == nil || !strings.Contains(err.Error(), "ingress unavailable") {
 		t.Fatalf("rollback: %v", err)
 	}
 	if _, err := os.Stat("removed"); err != nil {
@@ -349,7 +349,7 @@ esac`
 	}
 }
 
-// TestDeploymentRollbackRoute ensures only the main service can be restored behind managed HTTPS.
+// TestDeploymentRollbackRoute prevents rollback from taking over unrelated HTTPS routes.
 func TestDeploymentRollbackRoute(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses a shell fixture")
@@ -357,8 +357,8 @@ func TestDeploymentRollbackRoute(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 	t.Setenv("PATH", root)
-	target := deploymentTarget{Project: "shop"}
-	if err := target.verifyRollbackRoute(t.Context(), nil); err != nil {
+	target := deploymentRelease{Project: "shop"}
+	if _, err := target.verifyRollbackRoute(t.Context(), nil); err != nil {
 		t.Fatal(err)
 	}
 	target.Domain = "shop.example.com"
@@ -382,9 +382,106 @@ esac`
 	} {
 		t.Setenv("ROUTE", tc.route)
 		t.Setenv("OWNER", tc.owner)
-		err := target.verifyRollbackRoute(t.Context(), nil)
+		_, err := target.verifyRollbackRoute(t.Context(), nil)
 		if (err != nil) != (tc.want != "") || err != nil && !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("route %s, owner %q: %v", tc.route, tc.owner, err)
+		}
+	}
+}
+
+// TestPendingRollback requires the saved build, live port and unique running container to agree.
+func TestPendingRollback(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	const docker = `#!/bin/sh
+case "$*" in
+"exec forj-ingress ingress list") echo '[{"project":"shop","domain":"shop.test","upstream":"shop-handoff:3000"}]';;
+"ps -q --no-trunc --filter name=^/shop-handoff$ --filter label=dev.goforj.handoff=shop --filter label=dev.goforj.rollback="*)
+  if [ "$RESULT" = error ]; then exit 1; fi
+  if [ "$9" = "label=$SAVED_LABEL" ]; then echo "$RESULT"; fi;;
+*) exit 2;;
+esac`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	r := deploymentRelease{Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
+	id := strings.Repeat("a", 64)
+	other := r
+	other.Manifest += "\n# other build"
+	redeployed := r
+	redeployed.DeployedAt = "2026-12-26T03:46:30Z"
+	for _, tc := range []struct{ name, label, result, wantID, wantErr string }{
+		{"matching", r.rollbackLabel(), id, id, ""},
+		{"forward deploy", "", id, "", "reconcile the route"},
+		{"different release", other.rollbackLabel(), id, "", "reconcile the route"},
+		{"different deployment of the same build", redeployed.rollbackLabel(), id, "", "reconcile the route"},
+		{"missing or stopped", r.rollbackLabel(), "", "", "reconcile the route"},
+		{"lookup failed", r.rollbackLabel(), "error", "", "check the temporary rollback App"},
+		{"ambiguous", r.rollbackLabel(), id + "\n" + id, "", "expected one rollback container"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("SAVED_LABEL", tc.label)
+			t.Setenv("RESULT", tc.result)
+			got, err := r.verifyRollbackRoute(t.Context(), nil)
+			if got != tc.wantID || (err != nil) != (tc.wantErr != "") || err != nil && !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("rollback container %q, error %v", got, err)
+			}
+		})
+	}
+	t.Setenv("RESULT", "error")
+	if got, err := r.pendingRollback(t.Context(), nil, "shop-handoff:4000"); got != "" || err != nil {
+		t.Fatalf("unexpected port accepted: %q, %v", got, err)
+	}
+	r.Migrates = true
+	if got, err := r.pendingRollback(t.Context(), nil, "shop-handoff:3000"); got != "" || err != nil {
+		t.Fatalf("migration release accepted: %q, %v", got, err)
+	}
+}
+
+// TestRollbackRetryKeepsActiveBundle protects the old release while requests are still draining.
+func TestRollbackRetryKeepsActiveBundle(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	const docker = `#!/bin/sh
+case "$*" in
+"container inspect "*" forj-ingress") echo "$OWNER";;
+"exec forj-ingress ingress drain --domain shop.test") echo "active native requests" >&2; exit 1;;
+"exec forj-ingress sh "*) echo "active nginx requests" >&2; exit 1;;
+*) echo "unexpected $*" >&2; exit 2;;
+esac`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	h := deploymentHistory{
+		Active:   deploymentRelease{Manifest: deploymentHeader + "active"},
+		Previous: deploymentRelease{Project: "shop", Domain: "shop.test", Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"},
+	}
+	if err := h.Active.writeDescriptors(); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ owner, want string }{
+		{"go-v1", "active native requests"},
+		{"nginx-v1", "active nginx requests"},
+		{"unknown", "cannot verify managed ingress"},
+	} {
+		t.Setenv("OWNER", tc.owner)
+		err := h.rollback(t.Context(), "", nil, strings.Repeat("a", 64))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("owner %q: %v", tc.owner, err)
+		}
+		if got, err := os.ReadFile(deploymentDir + "/compose.yaml"); err != nil || string(got) != h.Active.Manifest {
+			t.Fatalf("active bundle changed: %s (%v)", got, err)
 		}
 	}
 }

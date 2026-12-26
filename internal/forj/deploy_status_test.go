@@ -259,11 +259,20 @@ else
 fi
 case "$1" in
 info) echo "$DAEMON";;
-ps) echo '{"service":"app","id":"abc","state":"running","status":"Up (healthy)"}';;
+ps)
+ if [ "$2" = "-q" ]; then
+  if [ "$MODE" = lookup-failed ]; then exit 1; fi
+  echo "$ROLLBACK_ID"
+ else
+  echo '{"service":"app","id":"abc","state":"running","status":"Up (healthy)"}'
+ fi;;
 exec)
  if [ "$MODE" = legacy ]; then exit 1; fi
  case "$4" in
- list) echo '[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]';;
+ list) case "$MODE" in
+ rollback|lookup-failed) echo '[{"project":"shop","domain":"shop.test","upstream":"shop-handoff:3000"}]';;
+ *) echo '[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]';;
+ esac;;
  status) case "$MODE" in
  pending) exit 1;;
  invalid) echo invalid;;
@@ -314,6 +323,32 @@ esac`
 	check(DeployStatusCmd{}, "read ingress certificate")
 	t.Setenv("MODE", "logfailure")
 	check(DeployStatusCmd{Logs: true}, "logs for app")
+	if err := os.WriteFile(deploymentDir+"/.env", []byte("KEY=value"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	inputs, err := releaseInputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Active = deploymentRelease{Daemon: "daemon", Project: stack.Name, Domain: stack.Domain, Inputs: inputs, Binding: deploymentHeader,
+		Manifest: deploymentHeader + "services: {app: {environment: {API_HTTP_PORT: '3000'}}}"}
+	next := h.Active
+	next.Manifest += "\n# newer release"
+	if err := h.record(next); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MODE", "lookup-failed")
+	check(DeployStatusCmd{}, "check the temporary rollback App")
+	check(DeployStatusCmd{JSON: true}, "")
+	t.Setenv("MODE", "rollback")
+	for _, id := range []string{"", strings.Repeat("a", 64)} {
+		t.Setenv("ROLLBACK_ID", id)
+		output := captureStdout(t, func() { check(DeployStatusCmd{}, "") })
+		if strings.Contains(output, "Rollback forj deploy:rollback") != (id != "") ||
+			strings.Contains(output, "Repair   forj deploy ") != (id == "") {
+			t.Fatalf("unexpected recovery advice: %s", output)
+		}
+	}
 	t.Setenv("MODE", "context")
 	t.Setenv("DOCKER_HOST", "")
 	t.Setenv("DOCKER_CONTEXT", "lab-2")
@@ -421,6 +456,14 @@ func TestDeploymentRollbackHint(t *testing.T) {
 	check("forj deploy:rollback")
 	status.Upstream = "shop-handoff:3000"
 	check("reconcile")
+	status.rollingBack = true
+	check("forj deploy:rollback")
+	var out strings.Builder
+	status.print(&out, []string{"app"})
+	if strings.Contains(out.String(), "Repair") || strings.Contains(out.String(), "Start ") {
+		t.Fatal(out.String())
+	}
+	status.rollingBack = false
 	status.Ingress = "legacy Caddy"
 	check("forj deploy:rollback")
 	h.Previous.Migrates = true
