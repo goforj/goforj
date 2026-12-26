@@ -557,6 +557,7 @@ type deploymentStack struct {
 	Listeners       deploymentListeners `yaml:"-"`
 	passwordKeys    map[string]string   // Compose volume to its password variable in the production .env.
 	preparedHandoff string
+	handoffEnv      []string
 	legacyProxy     bool
 	nativeProxy     bool
 	probeNGINX      bool

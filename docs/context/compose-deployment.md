@@ -176,7 +176,9 @@ Run `forj deploy` from the source checkout. When GoForj Ingress already serves t
 
 Allow enough memory for both processes. They share the App data volume. Native GoForj Ingress tracks active requests by domain. The CLI runs `ingress drain --domain` before retiring an upstream. The released image waits for NGINX workers to finish. Long requests and WebSockets can exceed the drain period. Loopback clients still connect directly to the Compose service.
 
-This applies to a default App whose only role is HTTP. Projects with migration services or `compose.override.yaml` use the usual Compose replacement order. The same applies to legacy Caddy hosts, external proxies and portable bundles.
+The default App must run only HTTP. A single App with a generated migration service, including the API preset with SQLite, can use the same handoff. GoForj builds one image and runs its migrations while the current App serves traffic. The replacement starts only after the migration succeeds. Both versions must work with the updated schema. A failed deployment leaves any database changes in place. Automatic rollback stays disabled for releases with migrations.
+
+Projects with multiple Apps and migrations, a default App that runs a worker or scheduler, or a `compose.override.yaml` file use the usual Compose replacement order. So do legacy Caddy hosts, external proxies and portable bundles. Expect a brief interruption when Compose replaces the App in these cases.
 
 The temporary App uses a separate image tag. If it fails readiness, the current service keeps serving and the failed build stays off the service tag. For a compatible update, GoForj restores the previous generated Compose files. If the CLI reports that it kept a handoff container, inspect `docker exec forj-ingress ingress list` on the host and retry `forj deploy` with the same settings. Leave the temporary container running while the route points to it.
 

@@ -124,8 +124,13 @@ func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
 
 // compatible limits automatic recovery to replacements with the same schema, topology and operator inputs.
 func (r deploymentRelease) compatible(next deploymentRelease) bool {
+	return !r.Migrates && r.sameTarget(next)
+}
+
+// sameTarget allows reuse of identical deployment inputs without authorizing a schema rollback.
+func (r deploymentRelease) sameTarget(next deploymentRelease) bool {
 	return r.Daemon != "" && r.Daemon == next.Daemon && r.Project == next.Project && r.Domain == next.Domain && r.Ingress == next.Ingress &&
-		r.Publish == next.Publish && !r.Migrates && !next.Migrates && r.Inputs == next.Inputs && slices.Equal(r.Apps, next.Apps) &&
+		r.Publish == next.Publish && r.Migrates == next.Migrates && r.Inputs == next.Inputs && slices.Equal(r.Apps, next.Apps) &&
 		strings.HasPrefix(r.Manifest, deploymentHeader) && strings.HasPrefix(r.Binding, deploymentHeader)
 }
 
@@ -203,11 +208,14 @@ func (r deploymentRelease) restore(ctx context.Context, host string, verbose boo
 // deploy leaves the previous bundle usable when ingress rejects a candidate before Compose starts.
 func (h deploymentHistory) deploy(ctx context.Context, host string, args []string, stack *deploymentStack, next deploymentRelease, verbose bool) error {
 	started := false
-	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(action string) error {
+	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(action string, prepared *exec.Cmd) error {
 		started = true
+		if prepared != nil {
+			return activateDeployment(prepared, verbose)
+		}
 		return h.activate(ctx, host, action, next, verbose)
 	})
-	if err != nil && !started && h.Active.compatible(next) {
+	if err != nil && !started && h.Active.sameTarget(next) {
 		return errors.Join(err, h.Active.writeDescriptors())
 	}
 	return err

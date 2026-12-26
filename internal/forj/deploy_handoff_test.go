@@ -3,6 +3,7 @@ package forj
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
@@ -72,8 +73,8 @@ case "$*" in
 "image tag forj.local/handoff:"*" shop-app")
  /usr/bin/grep -Fq "\"image\":\"$3\"" "$ROOT/override"
  step promote;;
-"image rm forj.local/handoff:"*)
- /usr/bin/grep -Fq "\"image\":\"$3\"" "$ROOT/override"
+"image rm --force --no-prune forj.local/handoff:"*)
+ /usr/bin/grep -Fq "\"image\":\"$5\"" "$ROOT/override"
  step untag;;
 "exec $ID /app health --url http://127.0.0.1:3000 --fail") step ready;;
 "inspect "*) step status; echo 'exited (exit code 1)';;
@@ -174,7 +175,11 @@ esac`
 			}
 			t.Setenv("ROUTES", routes)
 			verbose := tc.mode == "verbose" || tc.mode == "logfailure"
-			err := stack.activateRouted(t.Context(), nil, previous, next, verbose, func(action string) error {
+			err := stack.activateRouted(t.Context(), nil, previous, next, verbose, func(action string, prepared *exec.Cmd) error {
+				if prepared != nil {
+					t.Fatal("unexpected migration")
+				}
+
 				before, _ := os.ReadFile("steps")
 				write("steps", string(before)+action+"\n")
 				if tc.mode == "activation" || tc.mode == "recovered" {

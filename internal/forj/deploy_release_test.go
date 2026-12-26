@@ -329,7 +329,7 @@ case "$*" in
 "compose -p shop "*"app about --json")
  echo '{"app":"app","build":{"components":["lighthouse","http"]}}';;
 "exec forj-ingress ingress list") echo "ingress unavailable" >&2;exit 1;;
-"image rm forj.local/handoff:"*) : >"$ROOT/removed";;
+"image rm --force --no-prune forj.local/handoff:"*) : >"$ROOT/removed";;
 *) exit 2;;
 esac`
 	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {

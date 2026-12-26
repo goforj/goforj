@@ -3,12 +3,13 @@
 set -euo pipefail
 umask 077
 variant=native
-if [[ ${1:-} == --pooled ]]; then
-  variant=pooled
+sqlite=false
+while [[ ${1:-} == --pooled || ${1:-} == --sqlite ]]; do
+  if [[ $1 == --sqlite ]]; then sqlite=true; else variant=pooled; fi
   shift
-fi
+done
 if [[ $# != 1 && ( $# != 2 || -z ${2:-} ) ]]; then
-  echo "Usage: $0 [--pooled] TRUSTED_INGRESS_IMAGE [USER@HOST]" >&2
+  echo "Usage: $0 [--pooled] [--sqlite] TRUSTED_INGRESS_IMAGE [USER@HOST]" >&2
   exit 2
 fi
 cd "$(dirname "$0")/.."
@@ -54,8 +55,12 @@ cleanup_project() {
   local project=$1 bundle=$2 result=0
   if [[ -f "$bundle/compose.yaml" ]]; then
     docker compose -p "$project" -f "$bundle/compose.yaml" down --volumes --remove-orphans || result=1
-    docker image ls -aq --filter "label=com.docker.compose.project=$project" | sort -u |
-      while read -r id; do docker image rm "$id" >/dev/null || exit 1; done || result=1
+    # The App and its migration may now be two tags on one image.
+    local label="label=com.docker.compose.project=$project"
+    docker image ls --format '{{.Repository}}:{{.Tag}}' --filter "$label" --filter "reference=$project-*:latest" |
+      while read -r tag; do docker image rm --no-prune "$tag" >/dev/null || exit 1; done || result=1
+    docker image ls -aq --filter "$label" --filter dangling=true | sort -u |
+      while read -r id; do docker image rm --no-prune "$id" >/dev/null || exit 1; done || result=1
   fi
   if [[ $(docker network inspect --format '{{index .Labels "dev.goforj.proxy"}}' "$project-ingress" 2>/dev/null) == "$project" ]]; then
     docker network rm "$project-ingress" >/dev/null || result=1
@@ -83,10 +88,16 @@ unset FORJ_INGRESS_IMAGE
 go build -o "$work/forj" ./cmd/forj
 export PATH="$work:$PATH"
 cd "$work"
-forj new --name "$name" --module "example.com/$name" --path source --components cli,web_api,docker --atlas skip --no-global --no-interaction
+components=cli,web_api,docker
+files=(containers docker-compose.yml)
+if $sqlite; then
+  components=cli,web_api,database_sqlite
+  files=(migrations)
+fi
+forj new --name "$name" --module "example.com/$name" --path source --components "$components" --atlas skip --no-global --no-interaction
 # A CI checkout has no prior bundle, local environment or generated ignore file.
 git -C source init -q
-git -C source add -- .gitignore .goforj.yml .env.example app cmd containers docker-compose.yml go.mod go.sum internal
+git -C source add -- .gitignore .goforj.yml .env.example app cmd go.mod go.sum internal "${files[@]}"
 git -C source -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.com \
   commit --no-gpg-sign -qm 'test: prepare a disposable deployment'
 git clone -q --local source shop
@@ -255,6 +266,28 @@ test "$(read_app)" = 'Second release'
 serving=$(service_id)
 test -n "$serving"
 cp "$bundle/compose.yaml" "$work/serving.yaml"
+if $sqlite; then
+  # Reject a migration before a candidate can take traffic or replace the active image.
+  app_image=$(docker image inspect --format '{{.Id}}' "$project-app")
+  migration=migrations/migrate_cmd.go
+  sed '/streams := migrationPlan(c.Connection)/i\
+  if !c.DryRun { return fmt.Errorf("test migration failed") }
+' "$migration" >"$work/invalid-migration"
+  mv "$work/invalid-migration" "$migration"
+  if forj deploy --json >"$work/rejected" 2>"$work/error"; then
+    echo "Expected a failed migration" >&2
+    exit 1
+  fi
+  test ! -s "$work/rejected"
+  grep -F 'migration migrate_app failed before App replacement' "$work/error"
+  cmp "$bundle/compose.yaml" "$work/serving.yaml"
+  test "$(docker image inspect --format '{{.Id}}' "$project-app")" = "$app_image"
+  test "$(docker image inspect --format '{{.Id}}' "$project-migrate_app")" = "$app_image"
+  forj --env production up
+  test "$(service_id)" = "$serving"
+  test "$(read_app)" = 'Second release'
+  git show "$revision:$migration" >"$migration"
+fi
 launcher=internal/cmd/run_cmd.go
 sed 's/if len(c.runtimes) == 0 {/if len(c.runtimes) > 0 {/' "$launcher" >"$work/unhealthy"
 mv "$work/unhealthy" "$launcher"
@@ -269,8 +302,20 @@ forj --env production up
 test "$(service_id)" = "$serving"
 test "$(read_app)" = 'Second release'
 
-# The checkout is still broken. Recovery must use the saved image context.
-verify_handoff deploy:rollback
+if $sqlite; then
+  if forj deploy:rollback >"$work/rollback.out" 2>"$work/rollback.err"; then
+    echo "Expected automatic rollback to stay disabled after migrations" >&2
+    exit 1
+  fi
+  grep -F 'automatic rollback is disabled for releases with migrations' "$work/rollback.err"
+  git show "$revision:$launcher" >"$launcher"
+  git show "$revision:$controller" >"$controller"
+  verify_handoff deploy --json
+  forj --env production migrate --dry-run
+else
+  # The checkout is still broken. Recovery must use the saved image context.
+  verify_handoff deploy:rollback
+fi
 test "$(read_app)" = 'Hello, World!'
 docker exec "$issuer" touch /tmp/stop
 wait "$probe"

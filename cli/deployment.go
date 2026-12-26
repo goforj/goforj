@@ -285,52 +285,21 @@ func (d composeDeployment) lifecycle(base, args []string) (*exec.Cmd, error) {
 	return d.docker(append(base, args...)...), nil
 }
 
-// migrateBeforeReplace keeps healthy containers serving until the candidate migrations succeed.
-// Compose can otherwise replace the App before it checks service_completed_successfully.
+// migrateBeforeReplace uses the same migration order for a portable bundle and a routed update.
 func (d composeDeployment) migrateBeforeReplace(base, enabled []string) (*exec.Cmd, error) {
-	for _, migration := range d.Migrations {
-		if strings.HasPrefix(migration, "-") || !slices.Contains(enabled, migration) {
-			return nil, fmt.Errorf("migration service %q is unavailable", migration)
-		}
+	plan := compose.MigrationPlan{
+		Compose: func(args ...string) *exec.Cmd { return d.docker(append(base, args...)...) },
+		Docker:  d.docker,
+		Run: func(cmd *exec.Cmd) error {
+			cmd.Stdout = os.Stderr
+			return cmd.Run()
+		},
 	}
-	var runtime []string
-	for _, name := range enabled {
-		if !slices.Contains(d.Migrations, name) {
-			runtime = append(runtime, name)
-		}
+	args, err := plan.Prepare(d.Migrations, enabled)
+	if err != nil {
+		return nil, err
 	}
-	if len(runtime) == 0 {
-		return nil, errors.New("no runtime services selected")
-	}
-	run := func(args ...string) error {
-		cmd := d.docker(append(base, args...)...)
-		cmd.Stdout = os.Stderr
-		return cmd.Run()
-	}
-	if err := run("build"); err != nil {
-		return nil, fmt.Errorf("build release: %w", err)
-	}
-	for _, migration := range d.Migrations {
-		// Compose start needs the completed service container after a stop.
-		if err := run("up", "--detach", "--no-build", "--force-recreate", migration); err != nil {
-			return nil, fmt.Errorf("start migration %s: %w", migration, err)
-		}
-		id, err := d.docker(append(base, "ps", "--all", "--quiet", migration)...).Output()
-		if err != nil || len(strings.Fields(string(id))) != 1 {
-			return nil, fmt.Errorf("expected one container for migration %s", migration)
-		}
-		status, err := d.docker("wait", strings.TrimSpace(string(id))).Output()
-		if err != nil {
-			return nil, fmt.Errorf("wait for migration %s: %w", migration, err)
-		}
-		if code := strings.TrimSpace(string(status)); code != "0" {
-			_ = run("logs", "--tail", "30", migration)
-			return nil, fmt.Errorf("migration %s failed before App replacement: exit status %s", migration, code)
-		}
-	}
-	// Explicit service selection prevents Compose from scheduling a second migration.
-	args := append(base, "up", "--detach", "--wait", "--no-build", "--no-deps")
-	return d.docker(append(args, runtime...)...), nil
+	return plan.Compose(args...), nil
 }
 
 // errNoRunningService distinguishes an empty Compose listing from a replica still starting.

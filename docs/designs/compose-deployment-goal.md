@@ -338,3 +338,23 @@ Starting a bundle without port mappings left the previous Compose proxy listenin
 The Docker-only path also worked. Running `docker compose down` in the old directory removed both networks. Starting the new directory with `docker compose up -d --build --wait` restored the App with the original named volume.
 
 On each architecture, the [TCP and UDP test](../../scripts/test-compose-ports.sh) verified 60 replies per protocol across publication, restart, two bundle changes and removal from the source checkout. A copied binding and a stale checkout both stopped before replacing a Project with active listeners. Cleanup removed the test containers, networks, volumes and Project images.
+
+### Update the API preset under load
+
+The API preset runs HTTP with SQLite. At `7cd30aa9`, its generated migration service made Compose stop the running App before the replacement was ready. An unchanged deploy kept the container. Changing only the greeting twice produced the following results through the standard Go ingress image. Each run sent 200 HTTPS requests per second, with one quarter over HTTP/2.
+
+| Docker host | Requests per run | HTTP 502 before | HTTP 502 with handoff |
+| --- | ---: | ---: | ---: |
+| Linux arm64 | 20,000 | 249 | 0 |
+| Debian amd64 over SSH | 36,000 | 398 | 0 |
+
+These requests exercised the greeting route. A separate Debian run inserted 1,800 receipts while the App added a nullable column and changed releases twice. All 18,000 requests succeeded. The client verified each stored ID and payload before and after recreating the Compose stack. A PostgreSQL 16 run on arm64 also retained all 1,500 receipts. Some SQLite write requests exceeded the three-second client deadline on the arm64 development VM. Two writes also timed out in a direct test without ingress or deployments. The database calls took 3.06 and 3.61 seconds. Both rows survived a stack restart. Check a write by its request ID before retrying.
+
+Use a disposable Docker host and a trusted GoForj Ingress image for the [HTTPS test](../../scripts/test-compose-deployment.sh).
+
+```sh
+scripts/test-compose-deployment.sh --sqlite forj-ingress:native
+scripts/test-compose-deployment.sh --sqlite forj-ingress:native deploy@lab.example.com
+```
+
+The test rejects a migration and an App that exits before readiness. It runs `forj --env production up` after each failure and checks that the original container still serves its response. Restoring the generated files leaves the database schema in place. Releases with migrations still require an explicit recovery plan.

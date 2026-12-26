@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,15 +21,22 @@ import (
 
 // canOverlap limits duplicate processes to a generated HTTP service with no background roles.
 func (s deploymentStack) canOverlap() bool {
-	return s.Domain != "" && !s.legacyProxy && len(s.Migrations) == 0 &&
-		slices.Equal(s.Roles[project.DefaultAppName].Roles, []string{"http"}) &&
-		len(s.Name+"-handoff") <= 128
+	if s.Domain == "" || s.legacyProxy || len(s.Name+"-handoff") > 128 || !slices.Equal(s.Roles[project.DefaultAppName].Roles, []string{"http"}) {
+		return false
+	}
+	if len(s.Migrations) == 0 {
+		return true
+	}
+	// Only a single generated HTTP App has an unambiguous migration and promotion order.
+	migration := "migrate_" + project.DefaultAppName
+	_, declared := s.Services[migration]
+	return len(s.Apps) == 1 && declared && slices.Equal(s.Migrations, []string{migration})
 }
 
 // activateRouted keeps the public route independent of Compose's stop-before-start replacement.
-func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(action string) error) error {
+func (s deploymentStack) activateRouted(ctx context.Context, args []string, previous, next deploymentRelease, verbose bool, activate func(action string, prepared *exec.Cmd) error) error {
 	regular := func() error {
-		if err := activate("deploy"); err != nil {
+		if err := activate("deploy", nil); err != nil {
 			return err
 		}
 		return s.proxyRoute(ctx, args, "publish")
@@ -68,15 +76,23 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 		}
 		id = ""
 	}
-	if id == "" && previous.compatible(next) && previous.Manifest == next.Manifest {
+	if id == "" && previous.sameTarget(next) && previous.Manifest == next.Manifest {
 		return regular()
 	}
 	var candidate string
+	var migrated *exec.Cmd
 	if id == "" {
 		candidate = s.preparedHandoff
 		if candidate == "" {
 			candidate = newHandoffTag()
 			defer removeHandoffTag(ctx, args, candidate)
+			if len(s.Migrations) > 0 {
+				s.handoffEnv = compose.ManifestEnvironment([]byte(next.Manifest), len(args) > 0)
+				migrated, err = s.prepareMigratedHandoff(ctx, args, candidate, next.runtimeServices(), verbose)
+				if err != nil {
+					return err
+				}
+			}
 		}
 		if err := s.startHandoff(ctx, args, name, label, candidate, verbose); err != nil {
 			return err
@@ -104,14 +120,15 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	}
 	return s.replaceBehindHandoff(ctx, args, id, name, func() error {
 		// Only the image we just checked can skip Compose's second build.
-		if candidate != "" && len(s.Services) == 1 {
-			tag := s.Name + "-" + project.DefaultAppName
-			if _, err := proxyDocker(ctx, args, "image", "tag", candidate, tag); err != nil {
-				return fmt.Errorf("promote the ready App image: %w", err)
+		if candidate != "" && (len(s.Services) == 1 || migrated != nil) {
+			for _, service := range append(slices.Clone(s.Migrations), project.DefaultAppName) {
+				if _, err := proxyDocker(ctx, args, "image", "tag", candidate, s.Name+"-"+service); err != nil {
+					return fmt.Errorf("promote the ready image for %s: %w", service, err)
+				}
 			}
-			return activate("up")
+			return activate("up", migrated)
 		}
-		return activate("deploy")
+		return activate("deploy", nil)
 	})
 }
 
@@ -124,8 +141,9 @@ func newHandoffTag() string {
 func removeHandoffTag(ctx context.Context, args []string, tag string) {
 	clean, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 	defer cancel()
-	// A build can fail before Docker creates the tag. The original error takes precedence.
-	_, _ = proxyDocker(clean, args, "image", "rm", tag)
+	// The completed migration container may still reference this private tag.
+	// Untag only this random name and keep parent images and other tags intact.
+	_, _ = proxyDocker(clean, args, "image", "rm", "--force", "--no-prune", tag)
 }
 
 // replaceBehindHandoff keeps the candidate alive until both the replacement and route are confirmed.
@@ -174,18 +192,49 @@ func (s deploymentStack) activeUpstream(ctx context.Context, args []string) (str
 
 // handoffCommand prevents Compose run --build from replacing the service tag before readiness.
 func (s deploymentStack) handoffCommand(ctx context.Context, args []string, image string, options ...string) *exec.Cmd {
-	base := []string{"compose", "-p", s.Name, "-f", "compose.yaml", "-f", "-"}
+	base := []string{"compose", "-p", s.Name, "-f", "compose.yaml"}
+	if image != "" {
+		base = append(base, "-f", "-")
+	}
 	cmd := compose.Docker(ctx, args, append(base, options...)...)
 	cmd.Dir = deploymentDir
-	cmd.Stdin = strings.NewReader(fmt.Sprintf(`{"services":{"%s":{"image":"%s","pull_policy":"never"}}}`, project.DefaultAppName, image))
+	if s.handoffEnv != nil {
+		cmd.Env = s.handoffEnv
+	}
+	if image != "" {
+		// Compose must keep both service tags usable if the next migration or App fails.
+		spec := map[string]string{"image": image, "pull_policy": "never"}
+		services := map[string]map[string]string{project.DefaultAppName: spec}
+		for _, migration := range s.Migrations {
+			services[migration] = spec
+		}
+		override, _ := json.Marshal(map[string]any{"services": services})
+		cmd.Stdin = strings.NewReader(string(override))
+	}
 	return cmd
 }
 
-// startHandoff reuses the exact image inspected during rollback.
+// prepareMigratedHandoff builds the candidate under a private tag, keeping the active App intact
+// until both migration and readiness succeed. Promotion uses the normal service tag.
+func (s deploymentStack) prepareMigratedHandoff(ctx context.Context, args []string, image string, builds []string, verbose bool) (*exec.Cmd, error) {
+	plan := compose.MigrationPlan{
+		BuildServices: builds,
+		Compose:       func(options ...string) *exec.Cmd { return s.handoffCommand(ctx, args, image, options...) },
+		Docker:        func(options ...string) *exec.Cmd { return compose.Docker(ctx, args, options...) },
+		Run:           func(cmd *exec.Cmd) error { return activateDeployment(cmd, verbose) },
+	}
+	runtime, err := plan.Prepare(s.Migrations, slices.Sorted(maps.Keys(s.Services)))
+	if err != nil {
+		return nil, err
+	}
+	return s.handoffCommand(ctx, args, "", runtime...), nil
+}
+
+// startHandoff reuses the image already built for migrations or inspected during rollback.
 func (s deploymentStack) startHandoff(ctx context.Context, args []string, name, label, image string, verbose bool) error {
 	deploymentProgress.Actionf("Checking replacement for %s before switching HTTPS", s.Domain)
 	options := []string{"run"}
-	if s.preparedHandoff == "" {
+	if s.preparedHandoff == "" && len(s.Migrations) == 0 {
 		options = append(options, "--build")
 	}
 	options = append(options, "--no-deps", "--detach", "--name", name, "--label", label, project.DefaultAppName)
