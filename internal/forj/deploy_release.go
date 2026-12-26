@@ -1,0 +1,467 @@
+package forj
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"goforj.dev/command"
+	"goforj.dev/console"
+	"goforj.dev/project"
+	"gopkg.in/yaml.v3"
+)
+
+const releaseHistoryPath = "_data/forj/production-releases.json"
+
+// deploymentRelease stores generated descriptors only. Credentials remain in the operator's environment.
+type deploymentRelease struct {
+	Publish    string `json:",omitempty"`
+	Revision   string `json:",omitempty"`
+	DeployedAt string `json:",omitempty"`
+	Daemon     string
+	Project    string
+	Domain     string
+	Ingress    string
+	Manifest   string
+	Binding    string
+	Inputs     string
+	Apps       []string
+	Migrates   bool
+}
+
+type deploymentHistory struct {
+	Active   deploymentRelease
+	Previous deploymentRelease
+}
+
+// releaseManifest reads the generated service settings without requiring today's Project source.
+type releaseManifest struct {
+	Services map[string]struct {
+		Build       string
+		Environment map[string]string
+	}
+}
+
+// readDeploymentHistory rejects corrupt state before attempting a replacement.
+func readDeploymentHistory() (deploymentHistory, error) {
+	var history deploymentHistory
+	data, err := os.ReadFile(releaseHistoryPath)
+	if os.IsNotExist(err) {
+		return history, nil
+	}
+	if err != nil {
+		return history, err
+	}
+	if err := json.Unmarshal(data, &history); err != nil {
+		return history, fmt.Errorf("read %s: %w", releaseHistoryPath, err)
+	}
+	return history, nil
+}
+
+// record preserves the previous distinct release across no-change deploys.
+func (h deploymentHistory) record(next deploymentRelease) error {
+	if h.Active.Manifest != next.Manifest || h.Active.Inputs != next.Inputs || h.Active.Daemon != next.Daemon {
+		h.Previous = h.Active
+	}
+	next.DeployedAt = time.Now().UTC().Format(time.RFC3339)
+	h.Active = next
+	data, err := json.Marshal(h)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomically(releaseHistoryPath, data, 0600)
+}
+
+// releaseInputs detects manual changes without saving copies of credentials or overrides.
+func releaseInputs() (string, error) {
+	hash := sha256.New()
+	for _, name := range []string{".env", "compose.override.yaml"} {
+		data, err := os.ReadFile(filepath.Join(deploymentDir, name))
+		if name == "compose.override.yaml" && os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(hash, "%s:%d:", name, len(data))
+		hash.Write(data)
+	}
+	return fmt.Sprintf("%x", hash.Sum(nil)), nil
+}
+
+// release captures exactly the generated inputs that will be handed to Compose.
+func (s deploymentStack) release(daemon string) (deploymentRelease, error) {
+	r := deploymentRelease{Daemon: daemon, Project: s.Name, Domain: s.Domain, Ingress: s.Ingress, Publish: s.Listeners.spec()}
+	for name := range s.Apps {
+		r.Apps = append(r.Apps, name)
+	}
+	slices.Sort(r.Apps)
+	for name := range s.Services {
+		if strings.HasPrefix(name, "migrate_") {
+			r.Migrates = true
+		}
+	}
+	for name, field := range map[string]*string{"compose.yaml": &r.Manifest, "forj.deploy.yml": &r.Binding} {
+		data, err := os.ReadFile(filepath.Join(deploymentDir, name))
+		if err != nil {
+			return r, err
+		}
+		*field = string(data)
+	}
+	var err error
+	r.Inputs, err = releaseInputs()
+	return r, err
+}
+
+// compatible limits automatic recovery to replacements with the same schema, topology and operator inputs.
+func (r deploymentRelease) compatible(next deploymentRelease) bool {
+	return !r.Migrates && r.sameTarget(next)
+}
+
+// sameTarget allows reuse of identical deployment inputs without authorizing a schema rollback.
+func (r deploymentRelease) sameTarget(next deploymentRelease) bool {
+	return r.Daemon != "" && r.Daemon == next.Daemon && r.Project == next.Project && r.Domain == next.Domain && r.Ingress == next.Ingress &&
+		r.Publish == next.Publish && r.Migrates == next.Migrates && r.Inputs == next.Inputs && slices.Equal(r.Apps, next.Apps) &&
+		strings.HasPrefix(r.Manifest, deploymentHeader) && strings.HasPrefix(r.Binding, deploymentHeader)
+}
+
+// runDeployment keeps activation and recovery on the same Docker host and portable binding.
+func runDeployment(ctx context.Context, host, action string, verbose bool) error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.CommandContext(ctx, executable, action)
+	cmd.Dir = deploymentDir
+	cmd.Stdin = os.Stdin
+	if host != "" {
+		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+host)
+	}
+	// The controller already checks and reconciles ports under the Project lock.
+	cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()))
+	return activateDeployment(cmd, verbose)
+}
+
+// routedManifest keeps an offline render for another machine from replacing a managed stack.
+// The controller can reuse a recorded release without rewriting the portable files on disk.
+func (r deploymentRelease) routedManifest(domain, operation string) (string, error) {
+	// Unroute disconnects HTTPS without changing the last deployed manifest or its transport ports.
+	if (domain != "" && domain != r.Domain) || !strings.HasPrefix(r.Manifest, deploymentHeader) {
+		return "", errors.New("the saved release does not match the managed route. Run forj deploy from the Project root")
+	}
+	current, err := os.ReadFile(filepath.Join(deploymentDir, "compose.yaml"))
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	if string(current) == r.Manifest {
+		return "", nil
+	}
+	if operation == "deploy" {
+		return "", errors.New("the portable bundle differs from the managed release. Run forj deploy from the Project root to update it")
+	}
+	inputs, err := releaseInputs()
+	if err != nil {
+		return "", fmt.Errorf("check %s/.env and compose.override.yaml before starting the saved release: %w", deploymentDir, err)
+	}
+	if inputs != r.Inputs {
+		return "", errors.New("the Compose file and production settings have changed. Review deploy/production and run forj deploy from the Project root")
+	}
+	if err := r.checkBuildFiles(); err != nil {
+		return "", err
+	}
+	return r.Manifest, nil
+}
+
+// writeDescriptors restores only generated files, leaving operator credentials and overrides alone.
+func (r deploymentRelease) writeDescriptors() error {
+	for name, body := range map[string]string{"compose.yaml": r.Manifest, "forj.deploy.yml": r.Binding} {
+		if err := writeFileAtomically(filepath.Join(deploymentDir, name), []byte(body), 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// restore uses the saved build contexts so a broken checkout cannot prevent recovery.
+func (r deploymentRelease) restore(ctx context.Context, host string, verbose bool) error {
+	if err := r.checkBuildFiles(); err != nil {
+		return err
+	}
+	if err := r.writeDescriptors(); err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	// Always rebuild from the saved manifest, even if activation reused a handoff image.
+	return runDeployment(ctx, host, "deploy", verbose)
+}
+
+// deploy leaves the previous bundle usable when ingress rejects a candidate before Compose starts.
+func (h deploymentHistory) deploy(ctx context.Context, host string, args []string, stack *deploymentStack, next deploymentRelease, verbose bool) error {
+	started := false
+	err := stack.activateRouted(ctx, args, h.Active, next, verbose, func(action string, prepared *exec.Cmd) error {
+		started = true
+		if prepared != nil {
+			return activateDeployment(prepared, verbose)
+		}
+		return h.activate(ctx, host, action, next, verbose)
+	})
+	if err != nil && !started && h.Active.sameTarget(next) {
+		return errors.Join(err, h.Active.writeDescriptors())
+	}
+	return err
+}
+
+// activate returns the original failure even when the last healthy release recovers.
+func (h deploymentHistory) activate(ctx context.Context, host, action string, next deploymentRelease, verbose bool) error {
+	err := runDeployment(ctx, host, action, verbose)
+	if err == nil || !h.Active.compatible(next) || ctx.Err() != nil {
+		return err
+	}
+	deploymentProgress.Actionf("Restoring the last healthy release of %s", next.Project)
+	if recovery := h.Active.restore(ctx, host, verbose); recovery != nil {
+		return errors.Join(err, fmt.Errorf("restore last healthy release: %w", recovery))
+	}
+	return fmt.Errorf("%w\nRestored the last healthy release of %s", err, next.Project)
+}
+
+// rollbackLabel distinguishes deployments of the same build without exposing production settings.
+func (r deploymentRelease) rollbackLabel() string {
+	return fmt.Sprintf("dev.goforj.rollback=%x", sha256.Sum256([]byte(r.DeployedAt+"\x00"+r.Manifest)))
+}
+
+// pendingRollback accepts only the running App that a rollback started for this release and port.
+func (r deploymentRelease) pendingRollback(ctx context.Context, args []string, upstream string) (string, error) {
+	stack := r.rollbackStack()
+	if stack == nil {
+		return "", nil
+	}
+	name, label := stack.handoffIdentity()
+	if upstream != name+":"+stack.httpPort() {
+		return "", nil
+	}
+	id, err := proxyDocker(ctx, args, "ps", "-q", "--no-trunc", "--filter", "name=^/"+name+"$",
+		"--filter", "label="+label, "--filter", "label="+r.rollbackLabel())
+	if err != nil {
+		return "", fmt.Errorf("check the temporary rollback App: %w", err)
+	}
+	if id != "" && !validDockerID(id) {
+		return "", errors.New("expected one rollback container")
+	}
+	return id, nil
+}
+
+// verifyRollbackRoute refuses to take over a forward deployment or another release's rollback.
+func (r deploymentRelease) verifyRollbackRoute(ctx context.Context, args []string) (string, error) {
+	if r.Domain == "" {
+		return "", nil
+	}
+	stack := deploymentStack{Name: r.Project, Domain: r.Domain}
+	upstream, err := stack.activeUpstream(ctx, args)
+	if err != nil {
+		if hasLegacyProxy(ctx, args) {
+			return "", nil
+		}
+		return "", fmt.Errorf("cannot verify the HTTPS route before rollback: %w", err)
+	}
+	if strings.HasPrefix(upstream, r.Project+"-web:") {
+		return "", nil
+	}
+	id, err := r.pendingRollback(ctx, args, upstream)
+	if err != nil || id != "" {
+		return id, err
+	}
+	return "", fmt.Errorf("HTTPS for %s is not routed to the main service, run forj deploy to reconcile the route before rollback", r.Domain)
+}
+
+// checkRollback keeps the status hint and rollback command on the same local eligibility checks.
+func (h deploymentHistory) checkRollback(target deploymentTarget) error {
+	if h.Active.Project == "" {
+		return errors.New("no deployment in this checkout. Run forj deploy first")
+	}
+	if h.Previous.Project == "" {
+		return errors.New("this checkout has only one release. Run forj deploy:status to inspect it")
+	}
+	if h.Previous.Migrates || h.Active.Migrates {
+		return errors.New("automatic rollback is disabled for releases with migrations")
+	}
+	if !h.Previous.compatible(h.Active) {
+		return errors.New("no compatible previous release for this target and configuration")
+	}
+	inputs, err := releaseInputs()
+	if err != nil {
+		return err
+	}
+	if inputs != h.Active.Inputs || target.Domain != h.Active.Domain || target.Ingress != h.Active.Ingress || target.Project != h.Active.Project || target.Publish != h.Active.Publish {
+		return errors.New("deployment inputs changed since the last successful deployment")
+	}
+	return h.Previous.checkBuildFiles()
+}
+
+// checkBuildFiles verifies saved artifacts before offering rollback or replacing live descriptors.
+func (r deploymentRelease) checkBuildFiles() error {
+	// An override can supply its own images and build paths. Compose resolves those at activation.
+	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.override.yaml")); !os.IsNotExist(err) {
+		return err
+	}
+	var manifest releaseManifest
+	if err := yaml.Unmarshal([]byte(r.Manifest), &manifest); err != nil {
+		return fmt.Errorf("read saved Compose manifest: %w", err)
+	}
+	for _, app := range r.runtimeServices() {
+		build := manifest.Services[app].Build
+		if !strings.HasPrefix(build, "./image-") || !filepath.IsLocal(build) {
+			continue
+		}
+		dir := filepath.Join(deploymentDir, build)
+		image, _, err := deploymentImageName(dir, "")
+		if err != nil {
+			return fmt.Errorf("saved build for %s is incomplete. Restore %s from backup: %w", app, filepath.ToSlash(dir), err)
+		}
+		if image != filepath.Base(dir) {
+			return fmt.Errorf("saved build for %s has changed. Restore %s from backup", app, filepath.ToSlash(dir))
+		}
+	}
+	return nil
+}
+
+// runtimeServices includes the transport proxy in startup and artifact checks without making it an App.
+func (r deploymentRelease) runtimeServices() []string {
+	if r.Publish == "" {
+		return r.Apps
+	}
+	return append(slices.Clone(r.Apps), portProxyService)
+}
+
+// rollbackStack recovers the original port and service count from a managed HTTP release.
+func (r deploymentRelease) rollbackStack() *deploymentStack {
+	if r.Domain == "" || r.Migrates || len(r.Project+"-handoff") > 128 {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(deploymentDir, "compose.override.yaml")); !os.IsNotExist(err) {
+		return nil
+	}
+	var manifest releaseManifest
+	if yaml.Unmarshal([]byte(r.Manifest), &manifest) != nil {
+		return nil
+	}
+	port := manifest.Services[project.DefaultAppName].Environment["API_HTTP_PORT"]
+	if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+		return nil
+	}
+	stack := newDeploymentStack(r.Project)
+	stack.Domain = r.Domain
+	for name, service := range manifest.Services {
+		stack.Services[name] = map[string]any{"environment": service.Environment}
+	}
+	return &stack
+}
+
+// rollback resumes a verified switch before changing descriptors or building another temporary App.
+func (h deploymentHistory) rollback(ctx context.Context, host string, args []string, pending string) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	stack := h.Previous.rollbackStack()
+	if stack != nil {
+		owner, err := proxyDocker(ctx, args, "container", "inspect", "--format", `{{index .Config.Labels "dev.goforj.proxy"}}`, proxyContainer)
+		if err != nil || (owner != "go-v1" && owner != "nginx-v1") {
+			stack = nil
+		} else {
+			stack.nativeProxy = owner == "go-v1"
+		}
+	}
+	if pending == "" {
+		return h.applyRollback(ctx, host, args, stack)
+	}
+	if stack == nil {
+		return errors.New("cannot verify managed ingress to resume rollback. Leave both containers running and retry forj deploy:rollback")
+	}
+	name, _ := stack.handoffIdentity()
+	return stack.replaceBehindHandoff(ctx, args, pending, name, func() error {
+		return h.applyRollback(ctx, host, args, nil)
+	})
+}
+
+// applyRollback starts a second instance only when the saved App confirms HTTP-only roles.
+func (h deploymentHistory) applyRollback(ctx context.Context, host string, args []string, stack *deploymentStack) error {
+	if err := h.Previous.writeDescriptors(); err != nil {
+		return errors.Join(err, h.Active.writeDescriptors())
+	}
+	if stack != nil {
+		image := newHandoffTag()
+		defer removeHandoffTag(ctx, args, image)
+		if stack.checkRollbackApp(ctx, args, image) {
+			return h.deploy(ctx, host, args, stack, h.Previous, false)
+		}
+		deploymentProgress.Infof("Could not confirm an HTTP-only App. Replacing without overlap.")
+	}
+	return h.activate(ctx, host, "deploy", h.Previous, false)
+}
+
+// DeployRollbackCmd reactivates the prior compatible release from the current checkout.
+type DeployRollbackCmd struct{}
+
+// Define keeps release recovery separate from rebuilding current source.
+func (c *DeployRollbackCmd) Define(cmd *command.Command) {
+	cmd.Name("deploy:rollback").Summary("Restore the previous compatible deployment on the saved Docker host")
+	cmd.Description(`Run forj deploy:status in the checkout that deployed the Project.
+Keep the generated image directories and production settings unchanged.
+Rollback restores App code from the saved build, even if the checkout no longer
+compiles. Releases with migrations require a separate recovery plan.
+If active requests delay the HTTPS switch, leave both containers running
+and retry forj deploy:rollback after the requests finish.
+
+After rollback, run forj deploy:status again to check the current ports.`)
+}
+
+// Run checks daemon identity before changing the local binding or starting services.
+func (c *DeployRollbackCmd) Run(ctx context.Context) (runErr error) {
+	unlock, err := lockDeployment()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	history, err := readDeploymentHistory()
+	if err != nil {
+		return err
+	}
+	target, err := deploymentDestination()
+	if err != nil {
+		return err
+	}
+	if err := history.checkRollback(target); err != nil {
+		return err
+	}
+	dockerArgs, err := target.verifiedDocker(ctx, history.Active)
+	if err != nil {
+		return err
+	}
+	releaseLock, err := lockDeploymentHost(ctx, dockerArgs, target.Project)
+	if err != nil {
+		return err
+	}
+	defer func() { runErr = errors.Join(runErr, releaseLock()) }()
+	pending, err := history.Previous.verifyRollbackRoute(ctx, dockerArgs)
+	if err != nil {
+		return err
+	}
+	console.Actionf("Restoring %s", target.Project)
+	if err := history.rollback(ctx, target.Host, dockerArgs, pending); err != nil {
+		return err
+	}
+	if err := history.record(history.Previous); err != nil {
+		return err
+	}
+	console.Successf("Restored %s", target.Project)
+	console.Infof("Check current addresses with forj deploy:status")
+	return nil
+}

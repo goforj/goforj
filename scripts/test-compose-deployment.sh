@@ -1,0 +1,389 @@
+#!/usr/bin/env bash
+# Exercise the source CLI and real Compose against an isolated ACME issuer.
+set -euo pipefail
+umask 077
+variant=native
+sqlite=false
+while [[ ${1:-} == --pooled || ${1:-} == --sqlite ]]; do
+  if [[ $1 == --sqlite ]]; then sqlite=true; else variant=pooled; fi
+  shift
+done
+if [[ $# != 1 && ( $# != 2 || -z ${2:-} ) ]]; then
+  echo "Usage: $0 [--pooled] [--sqlite] TRUSTED_INGRESS_IMAGE [USER@HOST]" >&2
+  exit 2
+fi
+cd "$(dirname "$0")/.."
+target=${2:-}
+if [[ -n "$target" ]]; then
+  # The issuer, proxy, probes and cleanup must all run on the daemon selected by --host.
+  unset DOCKER_CONTEXT
+  export DOCKER_HOST="ssh://$target"
+fi
+first_deploy() {
+  if [[ -n "$target" ]]; then
+    forj deploy --host "$target" "$@"
+  else
+    forj deploy "$@"
+  fi
+}
+image=$(docker image inspect --format '{{.Id}}' -- "$1")
+owner=nginx-v1
+https=(--domain shop.lab.test)
+if [[ $(docker image inspect --format '{{index .Config.Labels "dev.goforj.ingress"}}' "$image") == go-v1 ]]; then
+  owner=go-v1
+  https+=(--ingress "$variant")
+elif [[ "$variant" == pooled ]]; then
+  echo "--pooled requires a GoForj Ingress image built with --target pooled." >&2
+  exit 2
+fi
+labels=(--label "dev.goforj.proxy=$owner")
+if [[ "$variant" == pooled ]]; then labels+=(--label dev.goforj.ingress.variant=pooled); fi
+existing=$(docker ps -aq --filter 'name=^/forj-(ingress|proxy)$')
+if [[ -n "$existing" ]]; then
+  echo "Use an isolated Docker daemon without forj-ingress or forj-proxy." >&2
+  exit 1
+fi
+
+work=$(mktemp -d /tmp/forj-deployment.XXXXXXXX)
+name=shop$(echo "${work##*.}" | tr '[:upper:]' '[:lower:]')
+ledger=ledger${name#shop}
+project=$name-production
+bundle=$work/shop/deploy/production
+net=$name-edge
+edge= issuer= probe= network_id=
+cleanup_project() {
+  local project=$1 bundle=$2 result=0
+  if [[ -f "$bundle/compose.yaml" ]]; then
+    docker compose -p "$project" -f "$bundle/compose.yaml" down --volumes --remove-orphans || result=1
+    # The App and its migration may now be two tags on one image.
+    local label="label=com.docker.compose.project=$project"
+    docker image ls --format '{{.Repository}}:{{.Tag}}' --filter "$label" --filter "reference=$project-*:latest" |
+      while read -r tag; do docker image rm --no-prune "$tag" >/dev/null || exit 1; done || result=1
+    docker image ls -aq --filter "$label" --filter dangling=true | sort -u |
+      while read -r id; do docker image rm --no-prune "$id" >/dev/null || exit 1; done || result=1
+  fi
+  if [[ $(docker network inspect --format '{{index .Labels "dev.goforj.proxy"}}' "$project-ingress" 2>/dev/null) == "$project" ]]; then
+    docker network rm "$project-ingress" >/dev/null || result=1
+  fi
+  return "$result"
+}
+cleanup_deployment() {
+  local result=$?
+  set +e
+  [[ -z "$edge" ]] || docker rm -fv "$edge" >/dev/null || result=1
+  [[ -z "$issuer" ]] || docker rm -fv "$issuer" >/dev/null || result=1
+  if [[ -n "$probe" ]]; then
+    wait "$probe"
+    result=1
+  fi
+  cleanup_project "$project" "$bundle" || result=1
+  cleanup_project "$ledger-production" "$work/ledger/deploy/production" || result=1
+  [[ -z "$network_id" ]] || docker network rm "$network_id" >/dev/null || result=1
+  rm -rf -- "$work"
+  exit "$result"
+}
+trap cleanup_deployment EXIT
+
+unset FORJ_INGRESS_IMAGE
+go build -o "$work/forj" ./cmd/forj
+export PATH="$work:$PATH"
+cd "$work"
+components=cli,web_api,docker
+files=(containers docker-compose.yml)
+if $sqlite; then
+  components=cli,web_api,database_sqlite
+  files=(migrations)
+fi
+forj new --name "$name" --module "example.com/$name" --path source --components "$components" --atlas skip --no-global --no-interaction
+# A CI checkout has no prior bundle, local environment or generated ignore file.
+git -C source init -q
+git -C source add -- .gitignore .goforj.yml .env.example app cmd go.mod go.sum internal "${files[@]}"
+git -C source -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.com \
+  commit --no-gpg-sign -qm 'test: prepare a disposable deployment'
+git clone -q --local source shop
+cd shop
+first_deploy "${https[@]}" --dry-run --json
+test ! -e "$bundle"
+
+# Only the disposable issuer and client share this network with ingress.
+network_id=$(docker network create --internal "$net")
+cat >"$work/Caddyfile" <<'CONFIG'
+issuer.lab.test {
+  tls internal
+  acme_server
+}
+CONFIG
+issuer=$(docker create --network "$net" --network-alias issuer.lab.test \
+  caddy@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0)
+docker cp "$work/Caddyfile" "$issuer:/etc/caddy/Caddyfile"
+docker start "$issuer" >/dev/null
+ca=/data/caddy/pki/authorities/local/root.crt
+mkdir "$work/ingress"
+for _ in {1..50}; do
+  if docker cp "$issuer:$ca" "$work/ingress/ca.pem" 2>/dev/null; then break; fi
+  sleep 0.2
+done
+test -s "$work/ingress/ca.pem"
+edge=$(docker create --name forj-ingress "${labels[@]}" \
+  --network "$net" --network-alias shop.lab.test --network-alias ledger.lab.test \
+  -e INGRESS_ACME_DIRECTORY=https://issuer.lab.test/acme/local/directory "$image")
+docker cp "$work/ingress" "$edge:/etc/"
+docker start "$edge" >/dev/null
+
+revision=$(git rev-parse HEAD)
+if ! first_deploy "${https[@]}" --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
+  cat "$work/first.log" >&2
+  exit 1
+fi
+cat "$work/first.log" >&2
+grep -Fq 'Back up deploy/production/.env privately' "$work/first.log"
+grep -Fq "\"revision\":\"$revision\"" "$work/first.json"
+test -z "$(git status --porcelain --untracked-files=all)"
+forj --env production about --json >"$work/about"
+grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
+if [[ -n "$target" ]]; then
+  grep -Fq "\"host\":\"$target\"" "$work/first.json"
+  # A saved SSH binding must still reach the App with a conflicting workstation configuration.
+  DOCKER_HOST="unix://$work/missing.sock" DOCKER_CONTEXT="$project-missing" \
+    forj --env production app about --json >"$work/saved-host.json"
+  grep -Eq '"environment":[[:space:]]*"production"' "$work/saved-host.json"
+  echo "Verified the saved SSH destination with conflicting Docker overrides."
+fi
+url=https://shop.lab.test/api/v1/hello
+read_app() {
+  docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$url"
+}
+service_id() {
+  docker ps -q --filter "label=com.docker.compose.project=${1:-$project}" --filter 'label=com.docker.compose.oneoff=False' --filter health=healthy
+}
+test "$(read_app)" = 'Hello, World!'
+if [[ "$variant" == pooled ]]; then
+  # Confirm that the supplied image actually uses the pooled HTTP/1.1 handler.
+  response=$(docker exec "$issuer" curl --max-time 5 -sS --http1.1 --cacert "$ca" -X REPORT -w ' %{http_code}' "$url")
+  if [[ "$response" != 'unsupported method 405' ]]; then
+    echo "Expected the pooled HTTP/1.1 method limit. Check the image was built with --target pooled." >&2
+    exit 1
+  fi
+  echo "Verified the pooled HTTP/1.1 method limit."
+fi
+forj deploy:status --json >"$work/serving.json"
+grep -Fq '"ingress":"managed"' "$work/serving.json"
+grep -Fq '"certificate":{' "$work/serving.json"
+
+first=$(service_id)
+test -n "$first"
+cp "$bundle/.env" "$work/first.env"
+TIMEFORMAT='Repeat deployment took %3R seconds.'
+if ! { time forj deploy --revision "$revision" --json >"$work/repeated.json"; } 2>"$work/repeated.log"; then
+  cat "$work/repeated.log" >&2
+  exit 1
+fi
+cat "$work/repeated.log" >&2
+if grep -Fq 'Created .env with fresh local secrets' "$work/first.log" "$work/repeated.log"; then
+  echo "Revision builds must not announce temporary development credentials" >&2
+  exit 1
+fi
+test ! -e .env
+cmp "$bundle/.env" "$work/first.env"
+grep -Fq "\"revision\":\"$revision\"" "$work/repeated.json"
+test "$(service_id)" = "$first"
+test "$(read_app)" = 'Hello, World!'
+echo "Verified a repeat deployment kept the healthy App container."
+
+docker network disconnect "$project-ingress" "$edge"
+docker stop -t 35 "$edge" >/dev/null
+forj deploy:status >"$work/stopped.status"
+grep -Fq 'Repair   forj deploy' "$work/stopped.status"
+forj deploy --revision "$revision" --json >"$work/reconnected.json"
+test "$(service_id)" = "$first"
+test "$(read_app)" = 'Hello, World!'
+echo "Verified that a repeat deploy restarted ingress and reconnected the Project network."
+
+# A bundle rendered for a different proxy must not detach the live App from ingress.
+forj deploy:render --ingress external
+cp "$bundle/compose.yaml" "$work/portable.yaml"
+if forj --env production deploy >"$work/unsafe.out" 2>"$work/unsafe.err"; then
+  echo "Expected a managed update to require forj deploy from source" >&2
+  exit 1
+fi
+grep -F 'Run forj deploy from the Project root' "$work/unsafe.err"
+forj --env production up
+test "$(service_id)" = "$first"
+test "$(read_app)" = 'Hello, World!'
+forj --env production down
+forj --env production up
+test "$(read_app)" = 'Hello, World!'
+cmp "$bundle/compose.yaml" "$work/portable.yaml"
+echo "Verified HTTPS after rendering a portable bundle and recreating the deployed stack."
+
+# A second Project should reuse the host's proxy with just --domain and keep serving its own body.
+controller=internal/hello/controller.go
+ledger_url=https://ledger.lab.test/api/v1/hello
+(
+  cd "$work"
+  forj new --name "$ledger" --module "example.com/$ledger" --path ledger --components cli,web_api,docker --atlas skip --no-global --no-interaction
+  cd ledger
+  sed 's/Hello, World!/Ledger/' "$controller" >"$work/ledger-update"
+  mv "$work/ledger-update" "$controller"
+  first_deploy --domain ledger.lab.test --json >"$work/ledger.json"
+)
+ledger_instance() {
+  docker inspect --format '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}' "$(service_id "$ledger-production")"
+}
+ledger_before=$(ledger_instance)
+test "$(docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$ledger_url")" = Ledger
+
+docker exec "$issuer" sh -ec '
+  while [ ! -f /tmp/stop ]; do
+    shop=$(curl --http1.1 --max-time 5 -fsS --cacert "$1" -w " %{http_code}" "$2")
+    case "$shop" in "Hello, World! 200"|"Second release 200") ;; *) exit 2 ;; esac
+    ledger=$(curl --max-time 5 -fsS --cacert "$1" -w " %{http_code}" "$3")
+    test "$ledger" = "Ledger 200"
+    echo "${shop% 200}"
+    sleep 0.05
+  done
+' probe "$ca" "$url" "$ledger_url" >"$work/requests" &
+probe=$!
+
+# A quiet sampling interval could hide an ordinary stop-and-start replacement.
+verify_handoff() {
+  if ! forj "$@" 2>"$work/progress"; then
+    cat "$work/progress" >&2
+    return 1
+  fi
+  cat "$work/progress" >&2
+  if ! grep -Fq 'Checking replacement for shop.lab.test' "$work/progress"; then
+    echo "Expected a live HTTPS handoff during $1" >&2
+    return 1
+  fi
+  test -z "$(docker ps -aq --filter "label=dev.goforj.handoff=$project")"
+}
+
+sed 's/Hello, World!/Second release/' "$controller" >"$work/update"
+mv "$work/update" "$controller"
+verify_handoff deploy --json
+test "$(read_app)" = 'Second release'
+serving=$(service_id)
+test -n "$serving"
+cp "$bundle/compose.yaml" "$work/serving.yaml"
+if $sqlite; then
+  # Reject a migration before a candidate can take traffic or replace the active image.
+  app_image=$(docker image inspect --format '{{.Id}}' "$project-app")
+  migration=migrations/migrate_cmd.go
+  sed '/streams := migrationPlan(c.Connection)/i\
+  if !c.DryRun { return fmt.Errorf("test migration failed") }
+' "$migration" >"$work/invalid-migration"
+  mv "$work/invalid-migration" "$migration"
+  if forj deploy --json >"$work/rejected" 2>"$work/error"; then
+    echo "Expected a failed migration" >&2
+    exit 1
+  fi
+  test ! -s "$work/rejected"
+  grep -F 'migration migrate_app failed before App replacement' "$work/error"
+  cmp "$bundle/compose.yaml" "$work/serving.yaml"
+  test "$(docker image inspect --format '{{.Id}}' "$project-app")" = "$app_image"
+  test "$(docker image inspect --format '{{.Id}}' "$project-migrate_app")" = "$app_image"
+  forj --env production up
+  test "$(service_id)" = "$serving"
+  test "$(read_app)" = 'Second release'
+  git show "$revision:$migration" >"$migration"
+fi
+launcher=internal/cmd/run_cmd.go
+sed 's/if len(c.runtimes) == 0 {/if len(c.runtimes) > 0 {/' "$launcher" >"$work/unhealthy"
+mv "$work/unhealthy" "$launcher"
+if forj deploy --json >"$work/rejected" 2>"$work/error"; then
+  echo "Expected startup failure" >&2
+  exit 1
+fi
+test ! -s "$work/rejected"
+grep -F 'HTTPS still points to the previous service' "$work/error"
+cmp "$bundle/compose.yaml" "$work/serving.yaml"
+forj --env production up
+test "$(service_id)" = "$serving"
+test "$(read_app)" = 'Second release'
+
+if $sqlite; then
+  if forj deploy:rollback >"$work/rollback.out" 2>"$work/rollback.err"; then
+    echo "Expected automatic rollback to stay disabled after migrations" >&2
+    exit 1
+  fi
+  grep -F 'automatic rollback is disabled for releases with migrations' "$work/rollback.err"
+  git show "$revision:$launcher" >"$launcher"
+  git show "$revision:$controller" >"$controller"
+  verify_handoff deploy --json
+  forj --env production migrate --dry-run
+else
+  # The checkout is still broken. Recovery must use the saved image context.
+  verify_handoff deploy:rollback
+fi
+test "$(read_app)" = 'Hello, World!'
+docker exec "$issuer" touch /tmp/stop
+wait "$probe"
+probe=
+grep -qx 'Second release' "$work/requests"
+grep -qx 'Hello, World!' "$work/requests"
+echo "Verified $(wc -l <"$work/requests" | tr -d ' ') HTTPS responses per Project during deployment and recovery."
+
+# Keep the additional TCP endpoint on a private bridge shared only with the test client.
+if [[ "$owner" == go-v1 ]]; then
+  git show "$revision:$launcher" >"$launcher"
+  git show "$revision:$controller" >"$controller"
+  cat >"$bundle/compose.override.yaml" <<'YAML'
+services:
+  forj-ports:
+    ports: !reset []
+YAML
+  forj deploy --publish 9000:3000/tcp --json >"$work/dual.json"
+  test "$(read_app)" = 'Hello, World!'
+  docker network connect "${project}_ports" "$issuer"
+  test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
+fi
+forj deploy:unroute
+test "$(docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$ledger_url")" = Ledger
+test "$(ledger_instance)" = "$ledger_before"
+(cd "$work/ledger" && forj deploy:unroute)
+echo "Verified that withdrawing Shop kept Ledger serving from the same running container."
+test "$(docker exec "$edge" ingress list)" = '[]'
+test -n "$(service_id)"
+forj deploy --dry-run --json >"$work/unrouted.json"
+if grep -Eq '"domain":|"ingress":"(native|pooled)"' "$work/unrouted.json"; then
+  echo "The next deploy would reuse a withdrawn HTTPS route." >&2
+  exit 1
+fi
+if [[ "$owner" == go-v1 ]]; then
+  grep -Fq '"tcp:9000":"app:3000"' "$work/unrouted.json"
+  forj --env production up
+  test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
+  docker network disconnect "${project}_ports" "$issuer"
+  rm "$bundle/compose.override.yaml"
+  forj deploy --publish none --json >"$work/private.json"
+  test "$(docker exec "$edge" ingress list)" = '[]'
+  echo "Verified independent HTTPS and TCP withdrawal."
+fi
+
+# After down the App has no logs. Follow the command shown by status.
+forj --env production down
+if forj --env production about --json >"$work/down.json" 2>"$work/down.log"; then exit 1; fi
+test ! -s "$work/down.json"
+grep -F 'Start the stack with forj --env production up' "$work/down.log"
+if (cd "$bundle" && forj about --json) >"$work/bundle-down.json" 2>"$work/bundle-down.log"; then exit 1; fi
+test ! -s "$work/bundle-down.json"
+grep -F 'Start the stack with forj up' "$work/bundle-down.log"
+forj deploy:status >"$work/stopped"
+grep -F 'forj --env production up' "$work/stopped"
+if grep -Fq 'deploy:status --logs' "$work/stopped"; then exit 1; fi
+# A second checkout has no history, but down has preserved the first App's data.
+git clone -q --local "$work/source" "$work/fresh"
+if (cd "$work/fresh" && first_deploy --revision "$revision" --json) >"$work/foreign.json" 2>"$work/foreign.log"; then
+  echo "Expected the fresh clone to require the original credentials" >&2
+  exit 1
+fi
+test ! -s "$work/foreign.json"
+grep -F "already has data volumes for $project" "$work/foreign.log"
+test ! -e "$work/fresh/deploy/production/.env"
+test ! -e "$work/fresh/deploy/production.yml"
+forj --env production up
+test -n "$(service_id)"
+forj deploy:status >"$work/restarted"
+grep -F 'forj deploy:status --logs' "$work/restarted"
+if grep -Fq 'forj --env production up' "$work/restarted"; then exit 1; fi

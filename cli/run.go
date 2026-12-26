@@ -41,6 +41,23 @@ func Run() {
 	}
 	launcher.Capture()
 	args := os.Args[1:]
+	deployment, bound, err := deploymentCommand(args, os.Stdout)
+	if err != nil {
+		console.Fatalf("deployment: %v", err)
+	}
+	if bound {
+		if deployment == nil {
+			return
+		}
+		if deployment.Stdin == nil {
+			deployment.Stdin = os.Stdin
+		}
+		deployment.Stdout = os.Stdout
+		if err := deployment.Run(); err != nil {
+			exitDelegatedCommand(err)
+		}
+		return
+	}
 	inGeneratedApp := isGeneratedAppDir()
 
 	// Default environment
@@ -515,13 +532,18 @@ func runAppBinary(appName string, args []string) bool {
 		if errors.Is(err, errAppBinaryNotFound) {
 			return false
 		}
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			os.Exit(exitErr.ExitCode())
-		}
-		console.Fatalf("%v", err)
+		exitDelegatedCommand(err)
 	}
 	return true
+}
+
+// exitDelegatedCommand preserves exit codes for automation across execution contexts.
+func exitDelegatedCommand(err error) {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		os.Exit(exitErr.ExitCode())
+	}
+	console.Fatalf("%v", err)
 }
 
 // errAppBinaryNotFound lets app-prefix dispatch fall back to source-mode handling.

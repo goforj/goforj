@@ -3583,7 +3583,16 @@ func installWire() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("create wire tool dir: %w", err)
 	}
-	install := exec.Command("go", "install", wireInstallTarget)
+	path, err := installWireIn(context.Background(), toolDir)
+	if err != nil {
+		os.RemoveAll(toolDir)
+	}
+	return path, err
+}
+
+// installWireIn lets a deployment own the lifetime of the pinned host tool across all Apps.
+func installWireIn(ctx context.Context, toolDir string) (string, error) {
+	install := exec.CommandContext(ctx, "go", "install", wireInstallTarget)
 	install.Env = os.Environ()
 	install.Env = append(install.Env, "GOBIN="+toolDir)
 	if out, err := install.CombinedOutput(); err != nil {
@@ -4922,11 +4931,14 @@ func (p *ProjectRenderer) nextSteps() []string {
 			}
 		}
 		if p.config.Render.Components.Observability {
-			steps = append(steps, fmt.Sprintf("Start local services: %s", renderCommand("docker-compose up -d")))
+			steps = append(steps, fmt.Sprintf("Start local services with %s", renderCommand("forj up")))
 			steps = append(steps, fmt.Sprintf("Inspect VictoriaMetrics at %s", renderCommand("http://localhost:8428")))
 		}
 		if p.config.Render.Components.Grafana {
 			steps = append(steps, fmt.Sprintf("Open Grafana at %s with %s / %s", renderCommand("http://localhost:13001"), renderCommand("admin"), renderCommand("admin")))
+		}
+		if p.config.Render.Components.HasRuntime() {
+			steps = append(steps, "Preview production with "+renderCommand("forj deploy --dry-run"))
 		}
 	}
 

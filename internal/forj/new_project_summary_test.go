@@ -32,7 +32,7 @@ func TestCreationSummary(t *testing.T) {
 	renderer.config.Dev.Pre = []project.DevTask{{Cmd: "docker-compose up -d"}}
 	renderer.stats.skipped = []string{"one", "two"}
 	summary = ansi.Strip(renderer.creationSummary("Codex"))
-	for _, want := range []string{"forj dev", "Atlas · Codex", "migrations/", "cd " + shellSingleQuote(renderer.workspace.root), "2 existing files preserved", "docker-compose up -d", "Mailpit", "Grafana", "VictoriaMetrics"} {
+	for _, want := range []string{"forj dev", "Atlas · Codex", "migrations/", "cd " + shellSingleQuote(renderer.workspace.root), "2 existing files preserved", "forj up", "Mailpit", "Grafana", "VictoriaMetrics"} {
 		if !strings.Contains(summary, want) {
 			t.Fatalf("missing %q in %s", want, summary)
 		}
@@ -66,7 +66,7 @@ func TestStartupInstructions(t *testing.T) {
 					t.Fatalf("expected %q in %s", tc.want, output)
 				}
 			}
-			if !strings.Contains(renderer.creationSummary("Skip"), "docker-compose up -d") {
+			if !strings.Contains(renderer.creationSummary("Skip"), "forj up") {
 				t.Fatal("missing service startup instructions")
 			}
 		})
@@ -181,5 +181,18 @@ func TestAuthorizationInstructions(t *testing.T) {
 				t.Errorf("role instructions do not match the selected components: %s", readme)
 			}
 		})
+	}
+}
+
+// TestDeploymentHint makes the preview discoverable without suggesting a live deploy during setup.
+func TestDeploymentHint(t *testing.T) {
+	renderer := ProjectRenderer{config: &project.Config{}, workspace: currentProjectRenderWorkspace(t), stats: &renderStats{}}
+	for _, c := range []project.Components{{}, {CLI: true}, {WebAPI: true}, {WebUI: true}, {Jobs: true}, {Scheduler: true}} {
+		renderer.config.Render.Components = c
+		for _, output := range []string{renderer.creationSummary("Skip"), strings.Join(renderer.nextSteps(), "\n")} {
+			if strings.Contains(output, "forj deploy --dry-run") != c.HasRuntime() {
+				t.Fatalf("unexpected deployment guidance in %s", output)
+			}
+		}
 	}
 }

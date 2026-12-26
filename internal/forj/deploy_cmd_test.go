@@ -1,0 +1,264 @@
+package forj
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+
+	"goforj.dev/internal/commandtest"
+	"goforj.dev/project"
+	"gopkg.in/yaml.v3"
+)
+
+// TestDeploymentCommands exercises both source entry points before any Docker access.
+func TestDeploymentCommands(t *testing.T) {
+	root := RootCmd{}
+	if _, err := commandtest.Parse(t.Context(), []string{"deploy:render", "--arch", "amd64"}, root.CommandList()...); err != nil || root.DeployRenderCmd.Arch != "amd64" {
+		t.Fatalf("render: %v", err)
+	}
+	if _, err := commandtest.Parse(t.Context(), []string{"deploy", "--json", "--host", "user@host:2222", "--provision", "--grant-docker-access"}, root.CommandList()...); err != nil || root.DeployCmd.Host != "user@host:2222" || !root.DeployCmd.JSON || !root.DeployCmd.Provision || !root.DeployCmd.GrantDockerAccess {
+		t.Fatalf("deploy: %v", err)
+	}
+	if _, err := commandtest.Parse(t.Context(), []string{"deploy:render", "--arch", "unknown"}, root.CommandList()...); err == nil {
+		t.Fatal("accepted an unsupported platform")
+	}
+}
+
+// TestDeploymentBundle checks private state and repeat rendering across Apps.
+func TestDeploymentBundle(t *testing.T) {
+	t.Chdir(t.TempDir())
+	dir := deploymentDir
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	stack := newDeploymentStack("test-production")
+	cfg := &project.Config{Render: project.RenderConfig{Components: project.Components{WebAPI: true, DatabaseSQLite: true}}, Apps: map[string]project.AppConfig{"worker": {Components: project.Components{Jobs: true}}}}
+	apps := projectDescribeApps(cfg, []project.App{project.DefaultApp(), project.AppForName("worker")})
+	for _, app := range apps {
+		stack.addApp(app, projectDescribeAppComponents(cfg, app.Name))
+		stack.setImage(app.Name, "./build", "arm64")
+	}
+	if strings.Join(stack.Roles["worker"].Roles, ",") != "worker" || strings.Join(stack.Roles["app"].Roles, ",") != "http" {
+		t.Fatal("unexpected deployment roles")
+	}
+	if stack.Services["worker"]["stop_grace_period"] != "35s" {
+		t.Fatal("worker grace is shorter than the default App shutdown budget")
+	}
+	if stack.Services["app"]["healthcheck"] == nil || stack.Services["migrate_app"] == nil || stack.Services["worker"]["healthcheck"] != nil || stack.Services["worker"]["ports"] != nil {
+		t.Fatal("unexpected HTTP or migration ownership")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compose.override.yaml"), []byte("services: {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := stack.publish(dir); err != nil {
+		t.Fatal(err)
+	}
+	before := read("compose.yaml")
+	private := read(".env")
+	if bytes.Equal(private, read(".env.example")) {
+		t.Fatal("missing production secrets")
+	}
+	if err := stack.publish(dir); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, read("compose.yaml")) || !bytes.Equal(private, read(".env")) {
+		t.Fatal("repeat render changed the release or private state")
+	}
+	if !strings.Contains(string(read("forj.deploy.yml")), "compose.override.yaml") {
+		t.Fatal("missing owner override")
+	}
+	if err := stack.bindSource("user@host"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{deploymentDir + ".yml", filepath.Join(dir, "forj.deploy.yml")} {
+		data, err := os.ReadFile(name)
+		var binding struct{ Migrations []string }
+		if err != nil || yaml.Unmarshal(data, &binding) != nil || strings.Join(binding.Migrations, ",") != "migrate_app" {
+			t.Fatalf("incorrect migration ownership in %s", name)
+		}
+	}
+	if host, err := deploymentDestination(); err != nil || host.Host != "user@host" {
+		t.Fatalf("destination %q: %v", host.Host, err)
+	}
+	if err := os.WriteFile(deploymentDir+".yml", []byte("host: owner"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := deploymentDestination(); err == nil {
+		t.Fatal("accepted an owner-managed binding")
+	}
+}
+
+// TestDeploymentDatabase verifies that credentials, internal endpoints and volumes agree.
+func TestDeploymentDatabase(t *testing.T) {
+	for _, driver := range []string{"postgres", "mysql"} {
+		t.Run(driver, func(t *testing.T) {
+			dir := t.TempDir()
+			stack := newDeploymentStack("test-production")
+			c := project.Components{WebAPI: true, DatabasePostgres: driver == "postgres", DatabaseMySQL: driver == "mysql"}
+			stack.addApp(ProjectDescribeApp{Name: "app"}, c)
+			stack.setImage("app", "./image", "amd64")
+			port := 5432
+			if driver == "mysql" {
+				port = 3306
+			}
+			requirement := ProjectDescribeServiceRequirement{Kind: "database", Owner: "compose", Driver: driver, Consumers: []string{"app"}, Endpoints: []ProjectDescribeServiceEndpoint{{NativePort: port}}}
+			if err := stack.database("app", c, []ProjectDescribeServiceRequirement{requirement}); err != nil {
+				t.Fatal(err)
+			}
+			env := stack.Services["app"]["environment"].(map[string]string)
+			db := stack.Services[env["DB_HOST"]]
+			if env["DB_PORT"] == "" || db["ports"] != nil || db["profiles"] != nil || db["healthcheck"] == nil || db["image"] == nil {
+				t.Fatal("incomplete or publicly exposed database")
+			}
+			if err := stack.publish(dir); err != nil {
+				t.Fatal(err)
+			}
+			saved, err := os.ReadFile(filepath.Join(dir, ".env"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := stack.publish(dir); err != nil {
+				t.Fatal(err)
+			}
+			again, err := os.ReadFile(filepath.Join(dir, ".env"))
+			if err != nil || !bytes.Equal(saved, again) {
+				t.Fatal("database password changed")
+			}
+			manifest, err := yaml.Marshal(stack)
+			if err != nil || !bytes.Contains(manifest, []byte("FORJ_APP_APP_DB_PASSWORD")) {
+				t.Fatal("missing password reference")
+			}
+			requirement.Owner = "external"
+			if err := stack.database("app", c, []ProjectDescribeServiceRequirement{requirement}); err == nil {
+				t.Fatal("adopted an external database")
+			}
+			if err := stack.database("app", c, nil); err == nil {
+				t.Fatal("ignored an unresolved database")
+			}
+		})
+	}
+}
+
+// TestDeploymentDockerUnavailable keeps remediation specific to the selected destination.
+func TestDeploymentDockerUnavailable(t *testing.T) {
+	t.Chdir(t.TempDir())
+	bin := t.TempDir()
+	t.Setenv("PATH", bin)
+	if err := os.WriteFile(".goforj.yml", []byte("project_name: Shop\nrender:\n  components: [cli, web_api]\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := DeployCmd{Host: "user@host"}
+	if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), "Docker CLI with Compose on this machine") {
+		t.Fatalf("missing Docker CLI: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		return
+	}
+	if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\n[ \"$*\" = \"compose version --short\" ] && exit 0\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ host, hint string }{
+		{"", "Check docker context show and docker info"},
+		{"user@host:2222", "forj host:provision user@host:2222 --dry-run"},
+	} {
+		cmd := DeployCmd{Host: tc.host, NoInteraction: true}
+		if err := cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.hint) {
+			t.Fatalf("want %q, got %v", tc.hint, err)
+		}
+	}
+}
+
+// TestDeploymentProvisionRequiresExplicitHost prevents a saved destination from authorizing host changes.
+func TestDeploymentProvisionRequiresExplicitHost(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile(".goforj.yml", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := newDeploymentStack("test-production").bindSource("user@saved"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		cmd  DeployCmd
+		want string
+	}{
+		{DeployCmd{Provision: true}, "specify --host"},
+		{DeployCmd{GrantDockerAccess: true}, "requires --provision"},
+		{DeployCmd{Provision: true, Host: "-invalid"}, "expected an SSH host"},
+	} {
+		if err := tc.cmd.Run(t.Context()); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("want %q, got %v", tc.want, err)
+		}
+	}
+}
+
+// TestDeploymentTunnel covers custom SSH ports and ignores untrusted or public port output.
+func TestDeploymentTunnel(t *testing.T) {
+	endpoints := []string{"127.0.0.1:4001", "127.0.0.1:4002", "0.0.0.0:80", "bad", "127.0.0.1:0", "127.0.0.1:bad"}
+	if got := deploymentTunnel("user@host:2222", endpoints); got != "ssh -N -L 127.0.0.1:4001:127.0.0.1:4001 -L 127.0.0.1:4002:127.0.0.1:4002 -p 2222 user@host" {
+		t.Fatal(got)
+	}
+	if deploymentTunnel("", endpoints) != "" || deploymentTunnel("host", nil) != "" {
+		t.Fatal("unexpected tunnel for local or private services")
+	}
+}
+
+// TestDeploymentExternalDatabase ensures migration and runtime share production settings without embedding values.
+func TestDeploymentExternalDatabase(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	c := project.Components{DatabasePostgres: true, WebAPI: true}
+	for _, name := range []string{"app", "admin"} {
+		prefix := ""
+		if name == "admin" {
+			prefix = "ADMIN_"
+		}
+		req := ProjectDescribeServiceRequirement{Owner: "compose", Kind: "database", Driver: "postgres", Consumers: []string{name}}
+		run := func(values string) (deploymentStack, error) {
+			t.Helper()
+			if err := os.WriteFile(deploymentDir+"/.env", []byte(strings.ReplaceAll(values, "DB_", prefix+"DB_")), 0600); err != nil {
+				t.Fatal(err)
+			}
+			stack := newDeploymentStack("fixture")
+			stack.addApp(ProjectDescribeApp{Name: name}, c)
+			stack.setImage(name, "./app", "amd64")
+			err := stack.database(name, c, []ProjectDescribeServiceRequirement{req})
+			return stack, err
+		}
+		values := "DB_HOST=private.test\nDB_PORT=5432\nDB_DATABASE=private_fixture\nDB_USERNAME=example\nDB_PASSWORD=synthetic-secret\n"
+		for _, invalid := range []string{"DB_HOST=\n", "DB_HOST=server\n", strings.Replace(values, "5432", "0", 1), strings.Replace(values, "5432", "bad", 1)} {
+			if _, err := run(invalid); err == nil {
+				t.Fatal("incomplete external settings fell back to local service")
+			}
+		}
+		stack, err := run(values)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stack.Services) != 2 || stack.Services["migrate_"+name]["depends_on"] != nil || len(stack.passwordKeys) != 0 {
+			t.Fatal("external database created local state")
+		}
+		data, err := yaml.Marshal(stack)
+		if err != nil || bytes.Contains(data, []byte("synthetic-secret")) || bytes.Contains(data, []byte("private.test")) {
+			t.Fatal("embedded private settings")
+		}
+		if name == "admin" && !bytes.Contains(data, []byte("ADMIN_DB_HOST")) {
+			t.Fatal("lost named App settings")
+		}
+	}
+}

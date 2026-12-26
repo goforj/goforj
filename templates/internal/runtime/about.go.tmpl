@@ -455,8 +455,12 @@ func (s *AboutService) sections(report AboutReport, appComponents AppComponents)
 	return sections
 }
 
+// aboutForjVersion keeps the generator version available when an image contains only the App binary.
 func aboutForjVersion() string {
 	data, err := os.ReadFile(".goforj.yml")
+	if os.IsNotExist(err) {
+		return {{ printf "%q" (or .Render.GoForjVersion "-") }}
+	}
 	if err != nil {
 		return "-"
 	}
@@ -475,11 +479,15 @@ func aboutForjVersion() string {
 	return value
 }
 
+// aboutBuildRows reserves source file checks for a checkout where those paths are meaningful.
 func aboutBuildRows(build AboutBuild) []AboutSectionRow {
 	rows := []AboutSectionRow{
 		{Key: "Components", Value: strings.Join(build.Components, ", ")},
-		{Key: "Wire Generated", Value: build.WireGenerated},
 	}
+	if _, err := os.Stat(".goforj.yml"); os.IsNotExist(err) {
+		return rows
+	}
+	rows = append(rows, AboutSectionRow{Key: "Wire Generated", Value: build.WireGenerated})
 	if strings.TrimSpace(build.FrontendDist) != "" {
 		rows = append(rows, AboutSectionRow{Key: "Frontend Dist", Value: build.FrontendDist})
 	}

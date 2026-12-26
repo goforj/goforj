@@ -1,0 +1,249 @@
+package cli
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+
+	"goforj.dev/internal/compose"
+)
+
+const deploymentFixture = `project: shop-prod
+files: [compose.yml, production.yml]
+env_file: production.env
+apps:
+  app: {service: api, binary: /app}
+  admin: {service: staff, binary: /admin}
+`
+
+// TestDeploymentSelection confines automatic routing to a bound directory.
+func TestDeploymentSelection(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if cmd, _, err := deploymentCommand([]string{"about"}, io.Discard); cmd != nil || err != nil {
+		t.Fatalf("unbound command: %v %v", cmd, err)
+	}
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("deploy/prod.yml", []byte(deploymentFixture+"host: deploy@host\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COMPOSE_PROFILES", "unrelated")
+	for _, args := range [][]string{{"--env", "prod", "deploy"}, {"--env=prod", "deploy"}} {
+		cmd, _, err := deploymentCommand(args, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"docker", "--host", "ssh://deploy@host", "compose", "--project-name", "shop-prod", "--env-file", "production.env", "--file", "compose.yml", "--file", "production.yml", "up", "--detach", "--wait", "--build"}
+		if !reflect.DeepEqual(cmd.Args, want) || strings.Contains(strings.Join(cmd.Env, "\n"), "COMPOSE_PROFILES=") {
+			t.Fatalf("wrong Compose invocation: %q", cmd.Args)
+		}
+	}
+	for _, args := range [][]string{{"--env"}, {"--env", "../prod", "ps"}, {"--env", "missing", "about"}, {"--env=prod", "down", "-v"}, {"--env=prod", "up", "-f", "other.yml"}, {"--env=prod", "admin"}} {
+		if _, _, err := deploymentCommand(args, io.Discard); err == nil {
+			t.Errorf("accepted %q", args)
+		}
+	}
+}
+
+// TestDeploymentBindingErrors prevents malformed release configuration from reaching source dispatch.
+func TestDeploymentBindingErrors(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, data := range []string{"", "{}", deploymentFixture + "bogus: true", deploymentFixture + "---\n{}", deploymentFixture + "host: -bad", strings.Replace(deploymentFixture, "/app", "relative", 1), strings.Replace(deploymentFixture, "compose.yml", "''", 1)} {
+		if err := os.WriteFile("forj.deploy.yml", []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := deploymentCommand([]string{"up"}, io.Discard); err == nil {
+			t.Errorf("accepted %q", data)
+		}
+	}
+}
+
+// TestReadyContainer exercises the JSON array and record formats emitted by Compose.
+func TestReadyContainer(t *testing.T) {
+	const ready = `{"Project":"shop","Service":"api","State":"running","ID":"selected","Health":"healthy"}`
+	for _, field := range []string{"shop", "api", "running", "healthy", "selected"} {
+		replacement := "different"
+		if field == "selected" {
+			replacement = ""
+		}
+		other := strings.Replace(ready, field, replacement, 1)
+		if _, err := readyContainer([]byte(other), "shop", "api"); err == nil {
+			t.Errorf("accepted mismatched %s", field)
+		}
+		for _, output := range []string{"[" + other + "," + ready + "]", other + "\n" + ready} {
+			id, err := readyContainer([]byte(output), "shop", "api")
+			if err != nil || id != "selected" {
+				t.Fatalf("selected %q: %v", id, err)
+			}
+		}
+	}
+	for _, output := range []string{"", "[]", "{bad"} {
+		if _, err := readyContainer([]byte(output), "shop", "api"); err == nil {
+			t.Errorf("accepted %q", output)
+		}
+	}
+}
+
+// TestDeploymentAppRecovery keeps recovery commands in the environment the user selected.
+func TestDeploymentAppRecovery(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	if err := os.Mkdir("deploy", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"forj.deploy.yml", "deploy/production.yml"} {
+		if err := os.WriteFile(name, []byte(deploymentFixture), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const docker = "#!/bin/sh\nprintf '%s\\n' \"$PS_ROWS\"\n"
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		args, rows, want string
+	}{
+		{"about", "", "no running container for shop-prod/api. Start the stack with forj up"},
+		{"--env production admin about", "[]", "no running container for shop-prod/staff. Start the stack with forj --env production up"},
+		{"--env production about", `{"Project":"shop-prod","Service":"api","State":"running","Health":"unhealthy","ID":"one"}`, "no ready container for shop-prod/api. Check forj --env production ps --all and forj --env production logs api"},
+	} {
+		t.Run(tc.args, func(t *testing.T) {
+			t.Setenv("PS_ROWS", tc.rows)
+			cmd, selected, err := deploymentCommand(strings.Fields(tc.args), io.Discard)
+			if cmd != nil || !selected || err == nil || err.Error() != tc.want {
+				t.Fatalf("cmd=%v, selected=%v, error=%v, want %q", cmd, selected, err, tc.want)
+			}
+		})
+	}
+}
+
+// TestDeploymentAppDispatch verifies argv boundaries and the single selected container.
+func TestDeploymentAppDispatch(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const script = `#!/bin/sh
+for service do :; done
+printf '{"Project":"shop-prod","Service":"%s","State":"running","ID":"one"}\n' "$service"
+`
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, prefix := range []string{"", "app", "admin"} {
+		args := []string{"reports:export", "two words", "--env", "staging", "$literal"}
+		binary := "/app"
+		if prefix == "admin" {
+			binary = "/admin"
+		}
+		want := append([]string{"one", binary}, args...)
+		if prefix != "" {
+			args = append([]string{prefix}, args...)
+		}
+		cmd, _, err := deploymentCommand(args, io.Discard)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(cmd.Args[len(cmd.Args)-len(want):], want) {
+			t.Errorf("unexpected exec: %q", cmd.Args)
+		}
+	}
+	if err := os.Remove("docker"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := deploymentCommand([]string{"about"}, io.Discard); err == nil {
+		t.Fatal("missing Docker fell back to local command")
+	}
+}
+
+// TestProvisionRunsOutsideDeployment ensures host setup works before an App is deployed.
+func TestProvisionRunsOutsideDeployment(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd, _, err := deploymentCommand([]string{"host:provision", "box", "--dry-run"}, io.Discard)
+	if err != nil || cmd != nil {
+		t.Fatalf("host setup delegated to deployment: %v, %v", cmd, err)
+	}
+}
+
+// TestDeploymentMigrationGate proves a failed candidate cannot reach the App replacement command.
+func TestDeploymentMigrationGate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	root := t.TempDir()
+	t.Chdir(root)
+	t.Setenv("PATH", root)
+	const script = `#!/bin/sh
+printf '%s\n' "$*" >> calls
+case "$*" in
+ *"config --services") [ "$MODE" != inspect ] || exit 1; printf '%s\n' "$SERVICES" ;;
+ *build) [ "$MODE" != build ] || exit 2 ;;
+ *"--force-recreate migrate_app") [ "$MODE" != start ] || exit 1 ;;
+ *"ps --all --quiet migrate_app") [ "$MODE" != missingID ] || exit 1; echo container ;;
+ "wait container") [ "$MODE" != wait ] || exit 1; if [ "$MODE" = migrate ]; then echo 23; else echo 0; fi ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(root, "docker"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	d := composeDeployment{Binding: compose.Binding{Migrations: []string{"migrate_app"}}}
+	if _, err := d.lifecycle([]string{"compose"}, []string{"deploy", "api"}); err == nil {
+		t.Fatal("service selection bypassed migration gate")
+	}
+	for _, tc := range []struct{ mode, services, want string }{
+		{"inspect", "", "inspect deployment services"},
+		{"missing", "api", "unavailable"},
+		{"empty", "migrate_app", "no runtime"},
+		{"build", "api migrate_app", "build release"},
+		{"start", "api migrate_app", "start migration"},
+		{"missingID", "api migrate_app", "expected one container"},
+		{"wait", "api migrate_app", "wait for migration"},
+		{"migrate", "api migrate_app", "migration migrate_app failed"},
+		{"ready", "api migrate_app db", ""},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			t.Setenv("MODE", tc.mode)
+			t.Setenv("SERVICES", tc.services)
+			if err := os.WriteFile("calls", nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			cmd, err := d.lifecycle([]string{"compose"}, []string{"deploy"})
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) || cmd != nil {
+					t.Fatalf("unexpected result %v, %v", cmd, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := cmd.Run(); err != nil {
+				t.Fatal(err)
+			}
+			data, err := os.ReadFile("calls")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(data) != "compose config --services\ncompose build\ncompose up --detach --no-build --force-recreate migrate_app\ncompose ps --all --quiet migrate_app\nwait container\ncompose up --detach --wait --no-build --no-deps api db\n" {
+				t.Fatalf("unexpected calls: %s", data)
+			}
+		})
+	}
+}

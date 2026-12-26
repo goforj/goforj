@@ -62,9 +62,9 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 	for _, task := range p.config.Dev.Pre {
 		if task.Cmd == "docker-compose up -d" {
 			if p.hasDevWatches() {
-				lines = append(lines, "", "   "+console.Style("forj dev starts local services with docker-compose up -d.", console.ColorGray))
+				lines = append(lines, "", "   "+console.Style("forj dev starts local services. Run forj up to start only those services.", console.ColorGray))
 			} else {
-				lines = append(lines, "", "   Start local services with "+emphasis(task.Cmd))
+				lines = append(lines, "", "   Start local services with "+emphasis("forj up"))
 			}
 			break
 		}
@@ -80,6 +80,9 @@ func (p *ProjectRenderer) creationSummary(atlas string) string {
 		if c.Grafana && c.Docker {
 			lines = append(lines, "   Grafana           "+emphasis("http://localhost:13001")+"   admin / admin")
 		}
+	}
+	if c.HasRuntime() {
+		lines = append(lines, "", "   Preview production with "+emphasis("forj deploy --dry-run"))
 	}
 	return strings.Join(lines, "\n")
 }

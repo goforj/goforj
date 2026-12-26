@@ -1,0 +1,65 @@
+package compose
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+)
+
+// MigrationPlan uses the caller's Docker destination, Compose files and progress policy.
+type MigrationPlan struct {
+	// BuildServices limits builds when a migration shares its image with a runtime service.
+	BuildServices []string
+	Compose       func(...string) *exec.Cmd
+	Docker        func(...string) *exec.Cmd
+	Run           func(*exec.Cmd) error
+}
+
+// Prepare builds the release and finishes migrations while the current App is still serving.
+// The caller can check readiness before using the returned arguments to replace runtime services.
+func (plan MigrationPlan) Prepare(migrations, enabled []string) ([]string, error) {
+	for _, migration := range migrations {
+		if strings.HasPrefix(migration, "-") || !slices.Contains(enabled, migration) {
+			return nil, fmt.Errorf("migration service %q is unavailable", migration)
+		}
+	}
+	var runtime []string
+	for _, name := range enabled {
+		if !slices.Contains(migrations, name) {
+			runtime = append(runtime, name)
+		}
+	}
+	if len(runtime) == 0 {
+		return nil, errors.New("no runtime services selected")
+	}
+	run := func(args ...string) error { return plan.Run(plan.Compose(args...)) }
+	if err := run(append([]string{"build"}, plan.BuildServices...)...); err != nil {
+		return nil, fmt.Errorf("build release: %w", err)
+	}
+	for _, migration := range migrations {
+		// Compose start needs the completed service container after a stop.
+		if err := run("up", "--detach", "--no-build", "--force-recreate", migration); err != nil {
+			return nil, fmt.Errorf("start migration %s: %w", migration, err)
+		}
+		id, err := plan.Compose("ps", "--all", "--quiet", migration).Output()
+		if err != nil || len(strings.Fields(string(id))) != 1 {
+			return nil, fmt.Errorf("expected one container for migration %s", migration)
+		}
+		status, err := plan.Docker("wait", strings.TrimSpace(string(id))).Output()
+		if err != nil {
+			return nil, fmt.Errorf("wait for migration %s: %w", migration, err)
+		}
+		if code := strings.TrimSpace(string(status)); code != "0" {
+			logs := plan.Compose("logs", "--tail", "30", migration)
+			logs.Stdout, logs.Stderr = os.Stderr, os.Stderr
+			_ = logs.Run()
+			return nil, fmt.Errorf("migration %s failed before App replacement: exit status %s", migration, code)
+		}
+	}
+	// Explicit service selection prevents Compose from scheduling a second migration.
+	args := []string{"up", "--detach", "--wait", "--no-build", "--no-deps"}
+	return append(args, runtime...), nil
+}

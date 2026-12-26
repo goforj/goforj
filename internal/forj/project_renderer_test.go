@@ -91,6 +91,11 @@ func TestGeneratedGitignoreCoversProjectLocalArtifacts(t *testing.T) {
 	}
 	for _, expected := range []string{
 		"storage/",
+		"/deploy/production.yml",
+		"/deploy/production/.gitignore",
+		"/deploy/production/.env.example",
+		"/deploy/production/compose.yaml",
+		"/deploy/production/forj.deploy.yml",
 		"*.log",
 		"node_modules/",
 		".env.backup",
@@ -792,7 +797,7 @@ func TestNextStepsUseSimpleLocalServicesCommand(t *testing.T) {
 	}}
 
 	steps := strings.Join(renderer.nextSteps(), "\n")
-	if !strings.Contains(steps, "Start local services") || !strings.Contains(steps, "docker-compose up -d") {
+	if !strings.Contains(steps, "Start local services") || !strings.Contains(steps, "forj up") {
 		t.Fatalf("expected next steps to use simple local services command:\n%s", steps)
 	}
 	if strings.Contains(steps, "Start observability services") {

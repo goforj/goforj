@@ -1,0 +1,106 @@
+package forj
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"goforj.dev/command"
+	"goforj.dev/console"
+	"gopkg.in/yaml.v3"
+)
+
+// DeployUnrouteCmd withdraws public access without stopping a Project or deleting its data.
+type DeployUnrouteCmd struct{}
+
+// Define makes removal independent of the App lifecycle.
+func (c *DeployUnrouteCmd) Define(cmd *command.Command) {
+	cmd.Name("deploy:unroute").Summary("Remove this Project's managed HTTPS route and keep its services running")
+	cmd.Description(`Run this from the checkout that deployed the Project through GoForj Ingress.
+The HTTP App stays private on repeat deployments unless you supply another domain.
+Remove FORJ_DOMAIN from CI to avoid republishing it. TCP and UDP ports stay
+open until you run forj deploy --publish none.`)
+}
+
+// Run requires the last successful deployment to match before withdrawing a live domain.
+func (c *DeployUnrouteCmd) Run(ctx context.Context) (runErr error) {
+	unlock, err := lockDeployment()
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	target, err := deploymentDestination()
+	if err != nil {
+		return err
+	}
+	if target.Domain == "" {
+		return errors.New("no managed domain saved for this Project")
+	}
+	history, err := readDeploymentHistory()
+	if err != nil {
+		return err
+	}
+	if target.Project != history.Active.Project || target.Domain != history.Active.Domain {
+		return errors.New("the saved route differs from the last deployment")
+	}
+	args, err := target.verifiedDocker(ctx, history.Active)
+	if err != nil {
+		return err
+	}
+	run := func(a ...string) (string, error) { return proxyDocker(ctx, args, a...) }
+	release, err := lockDeploymentHost(ctx, args, target.Project)
+	if err != nil {
+		return err
+	}
+	defer func() { runErr = errors.Join(runErr, release()) }()
+	owner, err := run("container", "inspect", "--format", `{{index .Config.Labels "dev.goforj.proxy"}}`, proxyContainer)
+	if err != nil || (owner != "nginx-v1" && owner != "go-v1") {
+		return fmt.Errorf("deploy:unroute requires a managed %s container on the saved host", proxyContainer)
+	}
+	if _, err := run("exec", proxyContainer, "ingress", "remove", "--project", target.Project, "--domain", target.Domain); err != nil {
+		return err
+	}
+	network := target.Project + "-ingress"
+	attached, err := run("inspect", "-f", `{{range $key, $_ := .NetworkSettings.Networks}}{{println $key}}{{end}}`, proxyContainer)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(strings.Fields(attached), network) {
+		if _, err := run("network", "disconnect", network, proxyContainer); err != nil {
+			return err
+		}
+	}
+	if err := forgetDomain(); err != nil {
+		return fmt.Errorf("route removed but could not clear saved domain: %w", err)
+	}
+	console.Successf("Removed HTTPS route for %s", target.Domain)
+	if target.Publish != "" {
+		console.Infof("TCP and UDP ports are unchanged. Remove them with forj deploy --publish none")
+	}
+	return nil
+}
+
+// forgetDomain preserves the other generated settings so a repeat deploy stays private.
+func forgetDomain() error {
+	path := deploymentDir + ".yml"
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var binding map[string]any
+	if err := yaml.Unmarshal(raw, &binding); err != nil {
+		return err
+	}
+	binding["domain"] = ""
+	if mode, _ := binding["ingress"].(string); goIngress(mode) {
+		binding["ingress"] = ""
+	}
+	data, err := yaml.Marshal(binding)
+	if err != nil {
+		return err
+	}
+	return writeFileAtomically(path, append([]byte(deploymentHeader), data...), 0644)
+}

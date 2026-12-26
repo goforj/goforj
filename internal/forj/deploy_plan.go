@@ -1,0 +1,251 @@
+package forj
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"goforj.dev/internal/projectlayout"
+	"goforj.dev/project"
+)
+
+// deploymentPlan preserves discovery order and the proposed stack before any build or host changes.
+type deploymentPlan struct {
+	*deploymentStack
+	projectName     string
+	apps            []string
+	override        bool
+	createEnv       bool
+	newPasswordKeys map[string]string
+}
+
+// planDeployment lets a preview and a real deployment share resource and ownership checks.
+func planDeployment() (*deploymentPlan, error) {
+	cfg, err := project.LoadProjectConfig()
+	if err != nil {
+		return nil, err
+	}
+	layout, err := projectlayout.Discover(".")
+	if err != nil {
+		return nil, err
+	}
+	apps := projectDescribeApps(cfg, layout.RuntimeApps(cfg))
+	if len(apps) == 0 {
+		return nil, errors.New("no Apps discovered in this Project")
+	}
+	name := strings.Trim(deploymentSeparators.ReplaceAllString(strings.ToLower(cfg.ProjectName), "-"), "-")
+	if name == "" {
+		return nil, errors.New("use a Project name with at least one letter or digit")
+	}
+	if name[0] < 'a' || name[0] > 'z' {
+		name = "app-" + name
+	}
+	stack := newDeploymentStack(name + "-production")
+	requirements, err := projectDescribeServiceRequirements(".", cfg)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.FromSlash(deploymentDir)
+	var manifest string
+	for _, file := range []string{"compose.yaml", "forj.deploy.yml", ".env.example"} {
+		current, readErr := os.ReadFile(filepath.Join(dir, file))
+		if readErr == nil && !strings.HasPrefix(string(current), deploymentHeader) {
+			return nil, fmt.Errorf("refusing to replace user-owned %s/%s", dir, file)
+		}
+		if readErr != nil && !os.IsNotExist(readErr) {
+			return nil, readErr
+		}
+		if file == "compose.yaml" {
+			manifest = string(current)
+		}
+	}
+	plan := &deploymentPlan{deploymentStack: &stack, projectName: cfg.ProjectName}
+	plan.createEnv, err = needsDeploymentEnvironment()
+	if err != nil {
+		return nil, err
+	}
+	override, err := os.Stat(filepath.Join(dir, "compose.override.yaml"))
+	if err == nil {
+		if !override.Mode().IsRegular() {
+			return nil, fmt.Errorf("expected a file at %s/compose.override.yaml", dir)
+		}
+		plan.override = true
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	for _, app := range apps {
+		components := projectDescribeAppComponents(cfg, app.Name)
+		if !components.HasRuntime() {
+			return nil, fmt.Errorf("App %s has no HTTP, worker or scheduler role to run", app.Name)
+		}
+		plan.apps = append(plan.apps, app.Name)
+		stack.addApp(app, components)
+		if err := stack.database(app.Name, components, requirements); err != nil {
+			return nil, err
+		}
+	}
+	if err := plan.checkDatabasePasswords(manifest); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+// needsDeploymentEnvironment distinguishes a new Project from a bundle that lost its secrets.
+func needsDeploymentEnvironment() (bool, error) {
+	path := filepath.Join(deploymentDir, ".env")
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.Mode().IsRegular() {
+			return false, fmt.Errorf("expected a regular file at %s", path)
+		}
+		return false, nil
+	}
+	if !os.IsNotExist(err) {
+		return false, err
+	}
+	for _, marker := range []string{releaseHistoryPath, filepath.Join(deploymentDir, "forj.deploy.yml")} {
+		if _, err := os.Lstat(marker); err == nil {
+			return false, fmt.Errorf("production credentials are missing. Restore %s from backup before retrying", path)
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// defaultHTTP keeps first-run prompts and explicit domain validation in sync.
+func (s deploymentStack) defaultHTTP() bool {
+	return slices.Contains(s.HTTPApps, project.DefaultAppName)
+}
+
+// deploymentPreview is an allowlist. Compose services and environment values stay out of reports.
+type deploymentPreview struct {
+	Ingress           string                          `json:"ingress,omitempty"`
+	WithdrawListeners bool                            `json:"withdraw_listeners,omitempty"`
+	Listeners         deploymentListeners             `json:"listeners,omitempty"`
+	SchemaVersion     int                             `json:"schema_version"`
+	DryRun            bool                            `json:"dry_run"`
+	Project           string                          `json:"project"`
+	Environment       string                          `json:"environment"`
+	Host              string                          `json:"host,omitempty"`
+	Domain            string                          `json:"domain,omitempty"`
+	Revision          string                          `json:"revision,omitempty"`
+	Provision         bool                            `json:"provision"`
+	GrantDockerAccess bool                            `json:"grant_docker_access"`
+	Override          bool                            `json:"compose_override"`
+	Apps              map[string]deploymentPreviewApp `json:"apps"`
+	Migrations        []string                        `json:"migrations,omitempty"`
+}
+
+// deploymentPreviewApp describes planned exposure without predicting host-assigned ports.
+type deploymentPreviewApp struct {
+	Roles         []string `json:"roles"`
+	HTTP          string   `json:"http,omitempty"`
+	InternalPort  string   `json:"internal_port,omitempty"`
+	Database      string   `json:"database,omitempty"`
+	DatabaseOwner string   `json:"database_owner,omitempty"`
+}
+
+// previewApp derives the public summary from the same services that Compose will run.
+func (p deploymentPlan) previewApp(name string) deploymentPreviewApp {
+	env := p.Services[name]["environment"].(map[string]string)
+	app := deploymentPreviewApp{Roles: p.Roles[name].Roles, InternalPort: env["API_HTTP_PORT"], Database: env["DB_DRIVER"]}
+	if app.InternalPort != "" {
+		switch {
+		case name == project.DefaultAppName && p.Domain != "":
+			app.HTTP = "https"
+		case p.Ingress == "external":
+			app.HTTP = "external"
+		default:
+			app.HTTP = "loopback"
+		}
+	}
+	if app.Database != "" {
+		switch {
+		case app.Database == "sqlite":
+			app.DatabaseOwner = "volume"
+		case p.Services["database_"+name] != nil:
+			app.DatabaseOwner = "compose"
+		default:
+			app.DatabaseOwner = "external"
+		}
+	}
+	return app
+}
+
+// preview keeps offline checks independent of Docker, SSH, Wire and production secrets.
+func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
+	report := deploymentPreview{
+		SchemaVersion: 1, DryRun: true, Project: p.Name, Environment: "production",
+		Host: cmd.Host, Domain: p.Domain, Ingress: p.Ingress, Revision: cmd.Revision, Provision: cmd.Provision,
+		GrantDockerAccess: cmd.GrantDockerAccess, Override: p.override, Migrations: p.Migrations,
+		Listeners: p.Listeners, WithdrawListeners: slices.Equal(cmd.Publish, []string{"none"}),
+		Apps: make(map[string]deploymentPreviewApp, len(p.apps)),
+	}
+	for _, name := range p.apps {
+		report.Apps[name] = p.previewApp(name)
+	}
+	if cmd.JSON {
+		return json.NewEncoder(out).Encode(report)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, DeploymentTargetLabel(cmd.Host))
+	if cmd.Revision != "" {
+		fmt.Fprintf(&b, "  Revision   %s\n", cmd.Revision)
+	}
+	if cmd.Provision {
+		fmt.Fprintf(&b, "  Provision  Install Docker if needed. Inspect with forj host:provision %s --dry-run\n", cmd.Host)
+		if cmd.GrantDockerAccess {
+			fmt.Fprintln(&b, "             Grant root-equivalent Docker group access to the SSH login.")
+		}
+	}
+	for _, name := range p.apps {
+		app := report.Apps[name]
+		fmt.Fprintf(&b, "\n  App        %s (%s)\n", name, strings.Join(app.Roles, ", "))
+		switch app.HTTP {
+		case "https":
+			proxy := "GoForj Ingress"
+			if goIngress(p.Ingress) {
+				proxy = p.Ingress + " GoForj Ingress (preview)"
+			}
+			fmt.Fprintf(&b, "  HTTPS      https://%s via %s on ports 80 and 443\n", p.Domain, proxy)
+			if p.Ingress == "pooled" {
+				fmt.Fprintln(&b, "  HTTP/1.1   GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS only")
+			}
+		case "external":
+			fmt.Fprintf(&b, "  HTTP       Internal port %s for an external proxy\n", app.InternalPort)
+		case "loopback":
+			fmt.Fprintln(&b, "  HTTP       Private port on 127.0.0.1 on the Docker host")
+		}
+		if app.Database != "" {
+			fmt.Fprintf(&b, "  Database   %s (%s)\n", app.Database, app.DatabaseOwner)
+		}
+	}
+	if len(report.Listeners) != 0 {
+		fmt.Fprintln(&b, "\nPublic ports on all IPv4 interfaces of the Docker host")
+		report.Listeners.print(&b)
+	}
+	if report.WithdrawListeners {
+		fmt.Fprintln(&b, "\n  Ports      Remove this Project's TCP and UDP proxy")
+	}
+	if len(report.Migrations) > 0 {
+		fmt.Fprintf(&b, "\n  Migrations %s before App replacement. Automatic rollback is disabled.\n", strings.Join(report.Migrations, ", "))
+	}
+	if p.override {
+		fmt.Fprintf(&b, "\n  Override   %s/compose.override.yaml may change these settings.\n", deploymentDir)
+	}
+	if p.createEnv {
+		fmt.Fprintf(&b, "\n  Secrets    Create %s/.env for a new stack. Restore the original for an existing stack.\n", deploymentDir)
+	} else if len(p.newPasswordKeys) > 0 {
+		fmt.Fprintf(&b, "\n  Secrets    Add passwords for new databases to %s/.env. Restore original passwords for existing databases.\n", deploymentDir)
+	}
+	fmt.Fprintln(&b, "\nOffline preview. No files changed or hosts contacted.")
+	fmt.Fprintln(&b, "Remove --dry-run to deploy. Add --no-interaction to skip first-run prompts.")
+	_, err := io.WriteString(out, b.String())
+	return err
+}

@@ -19,6 +19,13 @@ node_modules/
 !.env.example
 !.env.testing
 
+# Local production destination and generated bundle. Keep compose.override.yaml in Git.
+/deploy/production.yml
+/deploy/production/.gitignore
+/deploy/production/.env.example
+/deploy/production/compose.yaml
+/deploy/production/forj.deploy.yml
+
 # Operating systems
 .DS_Store
 Thumbs.db
