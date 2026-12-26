@@ -137,7 +137,15 @@ func TestDeploymentDatabaseEnvironment(t *testing.T) {
 		}
 	}
 	check(false, "ps")
-	check(false, "--env", "production", "up")
+	check(false, "--env", "production", "ps")
+	if runtime.GOOS != "windows" {
+		bin := t.TempDir()
+		t.Setenv("PATH", bin)
+		if err := os.WriteFile(filepath.Join(bin, "docker"), []byte("#!/bin/sh\ntest \"$1 $2\" = 'ps -aq'\n"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		check(false, "--env", "production", "up")
+	}
 	if err := os.WriteFile("forj.deploy.yml", []byte(deploymentFixture+"migrations: [migrate_admin]\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

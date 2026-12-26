@@ -310,3 +310,31 @@ The client verified 435 HTTPS responses on Linux arm64 and 1,021 on Debian amd64
 A separate fixture deployed a web App alongside a scheduler App named `game`. The game listened on port 7000 for both TCP and UDP. Each host verified 60 binary TCP exchanges of 131,079 bytes with a client half-close and 60 UDP echoes. Only `game` and `forj-ports` joined the transport network.
 
 The game kept answering when the web App stopped. `forj game about` selected the named App from the deployment directory and `forj --env production game about` did the same from the source checkout. After `forj deploy --publish none`, the game still ran privately.
+
+### Two Projects during replacement and rollback
+
+At `53ed1947`, the [HTTPS test](../../scripts/test-compose-deployment.sh) checked Shop and Ledger at the same time. Each cell counts verified responses **per Project**. Across six runs, the clients verified 12,042 responses against the hostname, HTTP status and expected body. The client runs until recovery finishes, so higher counts can reflect longer deploys.
+
+| Ingress image | Linux arm64 | Debian amd64 over SSH |
+| --- | ---: | ---: |
+| GoForj Ingress v0.1.0 | 983 | 1,115 |
+| Standard Go preview | 815 | 1,172 |
+| Pooled Go preview | 726 | 1,210 |
+
+Each run used a private certificate authority. The test replaced Shop, rejected a candidate that failed readiness, rolled back and removed Shop's route. Ledger kept its original container and response. The first Debian attempt with v0.1.0 lost its SSH connection during the build. The table counts the completed run on a fresh connection.
+
+### Image size and recovery
+
+At `18573f5a`, the generated Dockerfile began setting permissions in a build stage. With the same executable on Debian amd64, the final image went from 57.3 MB to 32.8 MB, excluding build cache. The App ran as UID and GID 65532 with a read-only executable and writable data. The Dockerfile change can recreate the App once on the first update from an earlier preview.
+
+On Linux arm64, the CLI from `53ed1947` updated a Project deployed with `9cff8ec8`. A repeat deploy kept the same container. Changing a saved build made `forj deploy:status` identify the directory to restore and blocked `forj deploy:rollback` before replacement. After restoring the directory, the new CLI rolled back to the earlier image and the older CLI returned to the new image. Both kept the executable digest, credentials and data marker.
+
+### Switching standalone bundles
+
+On macOS arm64, `forj deploy:render --arch amd64` built a portable directory without contacting Docker. Repeating the render with the same inputs restored a missing App Dockerfile and port proxy executable. On Debian 13 with Compose 2.26.1, `docker compose up -d --build --wait` started the transferred files without Go, the CLI or the source tree. A repeat kept the same containers. With the preview CLI available, `forj about --json` and `forj app about --json` matched the App's own report.
+
+Starting a bundle without port mappings left the previous Compose proxy listening. In the new bundle, `forj up` and `forj deploy` now stop with a recovery command. A failed build left both listeners answering. After a successful `forj deploy --publish none`, neither protocol answered, the proxy network was gone and the data marker survived. A second run kept the healthy App. An unrelated service with the same Project label stayed running.
+
+The Docker-only path also worked. Running `docker compose down` in the old directory removed both networks. Starting the new directory with `docker compose up -d --build --wait` restored the App with the original named volume.
+
+On each architecture, the [TCP and UDP test](../../scripts/test-compose-ports.sh) verified 60 replies per protocol across publication, restart, two bundle changes and removal from the source checkout. A copied binding and a stale checkout both stopped before replacing a Project with active listeners. Cleanup removed the test containers, networks, volumes and Project images.

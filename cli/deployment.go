@@ -23,6 +23,7 @@ import (
 type composeDeployment struct {
 	compose.Binding
 	generated     bool
+	withdrawPorts bool
 	fileEnv       []string
 	savedManifest string
 }
@@ -115,9 +116,42 @@ func deploymentCommand(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 		if err != nil {
 			return nil, true, err
 		}
+	} else if deployment.portable(deployment.prefix) && (args[0] == "deploy" || args[0] == "up") {
+		cmd, err := deployment.startBundle(out)
+		return cmd, true, err
 	}
 	cmd, err := deployment.command(args, deployment.prefix)
 	return cmd, true, err
+}
+
+// portable limits host-side port management to a generated, local bundle.
+func (d composeDeployment) portable(prefix string) bool {
+	return prefix == "forj" && d.generated && d.Host == "" && d.Files[0] == "compose.yaml"
+}
+
+// startBundle requires an explicit choice before a transferred bundle can withdraw existing ports.
+func (d selectedDeployment) startBundle(out io.Writer) (*exec.Cmd, error) {
+	withdraw := slices.Equal(d.args, []string{"deploy", "--publish", "none"}) || slices.Equal(d.args, []string{"deploy", "--publish=none"})
+	ctx := context.Background()
+	if err := forj.CheckBundlePorts(ctx, d.Project, d.Files[0], withdraw); err != nil {
+		return nil, err
+	}
+	if !withdraw {
+		return d.command(d.args, d.prefix)
+	}
+	d.withdrawPorts = true
+	err := forj.DeployWithoutPorts(ctx, d.Project, func() error {
+		cmd, err := d.command(d.args[:1], d.prefix)
+		if err != nil {
+			return err
+		}
+		cmd.Stdin, cmd.Stdout = os.Stdin, out
+		return cmd.Run()
+	})
+	if err == nil {
+		fmt.Fprintf(out, "Removed the previous TCP and UDP mappings for %s.\n", d.Project)
+	}
+	return nil, err
 }
 
 // docker uses the active Docker context unless the deployment selects an SSH host.
@@ -220,11 +254,24 @@ func (d composeDeployment) lifecycle(base, args []string) (*exec.Cmd, error) {
 			return nil, errors.New("-f is only supported for following logs")
 		}
 	}
-	if args[0] == "deploy" && len(d.Migrations) > 0 && !slices.Contains(args, "--help") {
+	migrate := args[0] == "deploy" && len(d.Migrations) > 0 && !slices.Contains(args, "--help")
+	if migrate {
 		if len(args) > 1 && !slices.Equal(args[1:], []string{"--build"}) {
 			return nil, errors.New("run forj deploy without service filters or options to migrate the whole deployment")
 		}
-		return d.migrateBeforeReplace(base)
+	}
+	if migrate || d.withdrawPorts && len(d.Files) > 1 {
+		services, err := d.docker(append(base, "config", "--services")...).Output()
+		if err != nil {
+			return nil, fmt.Errorf("inspect deployment services: %w", err)
+		}
+		enabled := strings.Fields(string(services))
+		if d.withdrawPorts && slices.Contains(enabled, "forj-ports") {
+			return nil, errors.New("remove the forj-ports service from compose.override.yaml before withdrawing ports")
+		}
+		if migrate {
+			return d.migrateBeforeReplace(base, enabled)
+		}
 	}
 	switch args[0] {
 	case "up", "deploy":
@@ -240,12 +287,7 @@ func (d composeDeployment) lifecycle(base, args []string) (*exec.Cmd, error) {
 
 // migrateBeforeReplace keeps healthy containers serving until the candidate migrations succeed.
 // Compose can otherwise replace the App before it checks service_completed_successfully.
-func (d composeDeployment) migrateBeforeReplace(base []string) (*exec.Cmd, error) {
-	services, err := d.docker(append(base, "config", "--services")...).Output()
-	if err != nil {
-		return nil, fmt.Errorf("inspect deployment services: %w", err)
-	}
-	enabled := strings.Fields(string(services))
+func (d composeDeployment) migrateBeforeReplace(base, enabled []string) (*exec.Cmd, error) {
 	for _, migration := range d.Migrations {
 		if strings.HasPrefix(migration, "-") || !slices.Contains(enabled, migration) {
 			return nil, fmt.Errorf("migration service %q is unavailable", migration)

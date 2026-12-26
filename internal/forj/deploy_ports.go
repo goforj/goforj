@@ -1,15 +1,19 @@
 package forj
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
 	"net"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"goforj.dev/command"
 	"goforj.dev/project"
@@ -17,6 +21,7 @@ import (
 
 const portProxyService = "forj-ports"
 const portProxyLabel = "dev.goforj.ports"
+const deploymentParent = "_FORJ_DEPLOY_PARENT"
 
 // deploymentListeners uses the native ingress wire format, for example tcp:9000 maps to app:7000.
 type deploymentListeners map[string]string
@@ -219,7 +224,53 @@ func checkSavedPorts(ctx context.Context, args []string, projectName string) err
 		return err
 	}
 	if ids != "" {
-		return fmt.Errorf("%s already publishes ports. Supply the complete --publish set or --publish none to remove it. In GitHub Actions, set FORJ_PUBLISH", projectName)
+		return fmt.Errorf("%s already publishes ports. Run forj deploy from the Project root with the complete --publish set or --publish none to remove it. In GitHub Actions, set FORJ_PUBLISH", projectName)
+	}
+	return nil
+}
+
+// CheckBundlePorts prevents a private bundle from leaving an earlier proxy bound to the host.
+func CheckBundlePorts(ctx context.Context, projectName, file string, withdraw bool) error {
+	if !withdraw && os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
+		return nil
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	if bytes.Contains(data, []byte(portProxyLabel+":")) {
+		if withdraw {
+			return errors.New("this bundle still publishes ports. Run forj deploy:render without port mappings and transfer the new bundle first")
+		}
+		return nil
+	}
+	if withdraw {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	ids, err := portProxyIDs(ctx, nil, projectName)
+	if err != nil {
+		return err
+	}
+	if ids != "" {
+		return fmt.Errorf("%s already publishes ports. Run forj deploy --publish none in this bundle to close them, or use a bundle with the intended mappings", projectName)
+	}
+	return nil
+}
+
+// DeployWithoutPorts waits for a successful replacement before withdrawing the old bundle's listeners.
+func DeployWithoutPorts(ctx context.Context, projectName string, activate func() error) (runErr error) {
+	unlock, err := lockDeploymentHost(ctx, nil, projectName)
+	if err != nil {
+		return err
+	}
+	defer func() { runErr = errors.Join(runErr, unlock()) }()
+	if err := activate(); err != nil {
+		return err
+	}
+	if err := removePortProxy(ctx, nil, projectName); err != nil {
+		return fmt.Errorf("check the published ports and retry forj deploy --publish none: %w", err)
 	}
 	return nil
 }

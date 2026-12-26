@@ -20,6 +20,7 @@ func TestComposeCarriesTheBaselineFrameworkContract(t *testing.T) {
 	for _, expected := range []string{
 		"forj deploy --dry-run",
 		"forj deploy --dry-run --publish 9000:game:7000/udp",
+		"forj deploy --publish none",
 		"forj deploy --domain NAME --ingress native",
 		"forj deploy --domain NAME --ingress pooled",
 		"forj --env production --help",

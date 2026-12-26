@@ -141,6 +141,8 @@ func runDeployment(ctx context.Context, host, action string, verbose bool) error
 	if host != "" {
 		cmd.Env = append(os.Environ(), "DOCKER_CONTEXT=", "DOCKER_HOST=ssh://"+host)
 	}
+	// The controller already checks and reconciles ports under the Project lock.
+	cmd.Env = append(cmd.Environ(), deploymentParent+"="+strconv.Itoa(os.Getpid()))
 	return activateDeployment(cmd, verbose)
 }
 

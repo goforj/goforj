@@ -71,6 +71,9 @@ func (d composeDeployment) help(out io.Writer, prefix, operation string) error {
 		fmt.Fprintf(&b, "\nFollow logs with %s logs -f\n", prefix)
 	}
 	if operation == "" || operation == "deploy" || operation == "up" {
+		if d.portable(prefix) {
+			fmt.Fprintln(&b, "To close ports from a previous bundle, use forj deploy --publish none in the new bundle without port mappings.")
+		}
 		if d.generated && d.Domain != "" {
 			fmt.Fprintln(&b, "Use forj deploy from the Project root to update managed HTTPS.")
 		}
@@ -143,7 +146,12 @@ func deploymentCompletions(args []string, prefix string) ([]string, bool) {
 		options = append(options, "--all", "--format", "--quiet")
 	case "up":
 		options = append(options, "--build", "--pull", "--scale", "--wait-timeout")
-	case "deploy", "down":
+	case "deploy":
+		if d.portable(d.prefix) {
+			options = append(options, "--publish=none")
+		}
+		return options, true
+	case "down":
 		return options, true
 	}
 	for _, app := range d.Apps {

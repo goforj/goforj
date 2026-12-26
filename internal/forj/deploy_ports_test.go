@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -198,12 +199,6 @@ func TestDeploymentPrivateBinding(t *testing.T) {
 	}
 	path := deploymentDir + "/compose.yaml"
 	binding := compose.Binding{Project: "shop"}
-	if err := os.WriteFile(path, []byte(deploymentHeader+"services: {}\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := VerifyDeploymentTarget(t.Context(), binding, "up"); err != nil {
-		t.Fatal(err)
-	}
 	if err := os.WriteFile(path, []byte(deploymentHeader+"services:\n  forj-ports:\n    labels:\n      dev.goforj.ports: shop\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -223,6 +218,78 @@ func TestDeploymentPrivateBinding(t *testing.T) {
 	}
 	if _, err := VerifyDeploymentTarget(t.Context(), binding, "up"); err == nil {
 		t.Fatal("unreadable manifest accepted")
+	}
+}
+
+// TestDeploymentPrivateStart checks the live destination even if every local file predates publication.
+func TestDeploymentPrivateStart(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(deploymentDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(deploymentDir+"/compose.yaml", []byte(deploymentHeader+"services: {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const docker = `#!/bin/sh
+case "$*" in
+"--host ssh://ops@server info --format {{.ID}}") echo remote ;;
+"--host ssh://ops@server ps -aq "*label=dev.goforj.ports=shop) test "$PROXY" != unavailable || exit 4; echo "$PROXY" ;;
+*) exit 3 ;;
+esac
+`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	binding := compose.Binding{Project: "shop", Host: "bad host"}
+	if _, err := VerifyDeploymentTarget(t.Context(), binding, "up"); err == nil || !strings.Contains(err.Error(), "SSH host") {
+		t.Fatalf("invalid target: %v", err)
+	}
+	binding.Host = "ops@server"
+	for _, saved := range []bool{false, true} {
+		if saved {
+			release := deploymentRelease{Project: "shop", Daemon: "remote"}
+			if err := (deploymentHistory{}).record(release); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, op := range []string{"up", "deploy"} {
+			t.Setenv("PROXY", "unavailable")
+			if _, err := VerifyDeploymentTarget(t.Context(), binding, op); err == nil || !strings.Contains(err.Error(), "proxy ps") {
+				t.Fatalf("%s accepted an inconclusive port check (saved=%t): %v", op, saved, err)
+			}
+			t.Setenv("PROXY", "running")
+			if _, err := VerifyDeploymentTarget(t.Context(), binding, op); err == nil || !strings.Contains(err.Error(), "already publishes ports") {
+				t.Fatalf("%s ignored the active proxy (saved=%t): %v", op, saved, err)
+			}
+			t.Setenv("PROXY", "")
+			if _, err := VerifyDeploymentTarget(t.Context(), binding, op); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+// TestDeploymentControllerPortCheck confines the redundant probe exemption to the immediate child.
+func TestDeploymentControllerPortCheck(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing")
+	t.Setenv(deploymentParent, strconv.Itoa(os.Getppid()))
+	if err := CheckBundlePorts(t.Context(), "shop", missing, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckBundlePorts(t.Context(), "shop", missing, true); !os.IsNotExist(err) {
+		t.Fatalf("unexpected explicit withdrawal: %v", err)
+	}
+	t.Setenv(deploymentParent, strconv.Itoa(os.Getpid()))
+	if err := CheckBundlePorts(t.Context(), "shop", missing, false); !os.IsNotExist(err) {
+		t.Fatalf("stale marker bypassed verification: %v", err)
 	}
 }
 

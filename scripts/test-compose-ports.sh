@@ -158,6 +158,12 @@ check_listeners() {
   grep -Fq "\"tcp:$port\":\"app:3000\"" "$1"
   grep -Fq "\"udp:$port\":\"app:7000\"" "$1"
 }
+check_withdrawal() {
+  local proxies networks
+  proxies=$(docker ps -aq --filter "$select_project" --filter label=com.docker.compose.service=forj-ports)
+  networks=$(docker network ls -q --filter "$select_project" --filter label=com.docker.compose.network=ports)
+  [[ -z $proxies && -z $networks ]]
+}
 first_deploy() {
   if [[ -n "$host" ]]; then
     forj deploy --host "$host" "$@"
@@ -172,6 +178,7 @@ test ! -d "$bundle"
 first_deploy --no-interaction --json >"$work/initial"
 cp deploy/production.yml "$work/private-binding"
 cp _data/forj/production-releases.json "$work/private-history"
+cp -R "$bundle" "$work/private-bundle"
 cat >"$bundle/compose.override.yaml" <<YAML
 services:
   forj-ports:
@@ -237,8 +244,47 @@ if first_deploy --no-interaction >"$work/stale.log" 2>&1; then
   exit 1
 fi
 grep -Fq "FORJ_PUBLISH" "$work/stale.log"
+# A second checkout also has an older Compose file, so only the host can reveal the proxy.
+mv "$bundle/compose.yaml" "$work/live-compose"
+mv "$bundle/compose.override.yaml" "$work/live-override"
+cp "$work/private-bundle/compose.yaml" "$bundle/compose.yaml"
+for operation in up deploy; do
+  if forj --env production "$operation" >"$work/stale-$operation.log" 2>&1; then
+    echo "A stale checkout started the private release while the proxy was still bound" >&2
+    exit 1
+  fi
+  grep -Fq "already publishes ports" "$work/stale-$operation.log"
+done
+rm _data/forj/production-releases.json
+if forj --env production up >"$work/copied.log" 2>&1; then
+  echo "A copied binding missed the live proxy after losing its local history" >&2
+  exit 1
+fi
+grep -Fq "already publishes ports" "$work/copied.log"
+mv "$work/live-compose" "$bundle/compose.yaml"
+mv "$work/live-override" "$bundle/compose.override.yaml"
 mv "$work/binding" deploy/production.yml
 mv "$work/releases" _data/forj/production-releases.json
+probe_ports 10
+
+# Switching standalone bundles must not leave Compose orphans bound to the host.
+(
+  cd "$work/private-bundle"
+  for operation in up deploy; do
+    if forj "$operation" >"$work/bundle-$operation.log" 2>&1; then
+      echo "A private bundle silently retained the old port proxy" >&2
+      exit 1
+    fi
+    grep -Fq 'forj deploy --publish none' "$work/bundle-$operation.log"
+  done
+  forj deploy --publish none
+  check_withdrawal
+  cmp "$work/first.env" .env
+  forj about --json >"$work/bundle-about"
+  grep -Eq '"environment":[[:space:]]*"production"' "$work/bundle-about"
+)
+grep -Eq '^[[:space:]]+- compose\.override\.yaml$' "$bundle/forj.deploy.yml"
+(cd "$bundle" && forj deploy)
 probe_ports 10
 
 rm "$bundle/compose.override.yaml"
@@ -248,9 +294,8 @@ if grep -q '"listeners"' "$work/status" "$work/private"; then
   echo "Port publication was not withdrawn" >&2
   exit 1
 fi
-test -z "$(docker ps -aq --filter "$select_project" --filter label=com.docker.compose.service=forj-ports)"
-test -z "$(docker network ls -q --filter "$select_project" --filter label=com.docker.compose.network=ports)"
+check_withdrawal
 cmp "$work/first.env" "$bundle/.env"
 forj --env production app about --json >"$work/about"
 grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
-echo "Verified private deployment, publication, port conflicts, restart, missing or stale settings, port removal and private App access."
+echo "Verified private deployment, publication, port conflicts, restart, missing or stale settings, bundle and source port removal, and private App access."

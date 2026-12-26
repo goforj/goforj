@@ -208,7 +208,12 @@ Without a Compose override, GoForj checks for other Docker containers using the 
 
 GoForj builds a [pinned native Go ingress preview](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) alongside the App. Keep BuildKit enabled for the port proxy image. Compose runs it as `forj-ports` on a private network with the selected Apps. It has no Docker socket, certificates or App environment file. Changes to the published set can interrupt that Project's raw connections. They leave the shared HTTPS proxy and other Projects running.
 
-For a portable bundle, pass the full list to `forj deploy:render`. This command never copies a checkout's saved public ports into a new bundle automatically. Before replacing a standalone bundle that published ports with one that omits them, run `docker compose rm --stop --force forj-ports` in the old bundle. Compose keeps removed services running by default.
+For a portable bundle, pass the full list to `forj deploy:render`. This command never copies a checkout's saved public ports into a new bundle automatically.
+
+When a new bundle drops all TCP and UDP mappings, Compose can leave the previous `forj-ports` container running. Keep the same Project name and production `.env`, then choose one of these paths.
+
+- **With the CLI**, run `forj deploy --publish none` in the **new** bundle. GoForj waits for the replacement to be ready before removing the old proxy and its network. If startup fails, the command leaves the proxy in place. Plain `forj up` and `forj deploy` stop and show the command if they find previous mappings.
+- **With Docker Compose alone**, run `docker compose down` in the **old** bundle, then `docker compose up -d --build --wait` in the **new** one. This briefly stops the Project and keeps its named volumes. Leave out `--volumes`.
 
 ## Use an existing container proxy
 
@@ -329,7 +334,7 @@ Run `forj --env production start app` to start the existing container. Compose c
 
 Different Projects can deploy to the same host at the same time. If two first deployments both try to install GoForj Ingress, Docker reserves the shared name for one proxy. The other deployment checks its ownership, compatibility and health before adding a route. Choose the same proxy for both Projects when setting up a fresh host.
 
-Source `forj deploy` and `forj deploy:rollback` commands use an empty Docker volume named `forj-deploy-lock-<project>` on the target daemon while activating a release. A concurrent deployment from another checkout exits with the lock name. Retry after the first command finishes. Plain Compose and direct operations in a portable bundle bypass this lock.
+Source `forj deploy` and `forj deploy:rollback` commands use an empty Docker volume named `forj-deploy-lock-<project>` on the target daemon while activating a release. A concurrent deployment from another checkout exits with the lock name. Retry after the first command finishes. In a portable bundle, only `forj deploy --publish none` uses this lock. Plain Compose bypasses it.
 
 If the client is killed or loses its connection, a lock can remain. Check running CI jobs, other operators and target containers first. Confirm the exact volume has the `dev.goforj.deploy.owner` label and no deployment is running. Only then remove that lock volume on the target daemon with `docker volume rm <lock-name>` and retry. Leave all data volumes intact.
 

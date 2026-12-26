@@ -44,6 +44,7 @@ func (c *DeployRenderCmd) Define(cmd *command.Command) {
 
 Copy deploy/production privately, including .env and all image directories.
 In that directory on the host, run forj deploy or docker compose up -d --build --wait.
+To close previous TCP and UDP ports, run forj deploy --publish none in the new bundle without mappings.
 To update a managed HTTPS deployment, run forj deploy from the Project root.`)
 	cmd.Flag(&c.Ingress).Default("loopback").In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
 	cmd.Flag(&c.Arch).Default(runtime.GOARCH).In("amd64", "arm64").Help("Target Linux architecture")

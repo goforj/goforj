@@ -84,14 +84,22 @@ type deploymentEngine struct {
 	id   string
 }
 
+// deploymentDockerArgs keeps host checks on the same daemon as the selected release.
+func deploymentDockerArgs(host string) ([]string, error) {
+	if host == "" {
+		return nil, nil
+	}
+	if _, err := provision.SSHArgs(host); err != nil {
+		return nil, err
+	}
+	return []string{"--host", "ssh://" + host}, nil
+}
+
 // deploymentDockerInfo keeps the destination and recovery advice consistent for deploys and saved commands.
 func deploymentDockerInfo(ctx context.Context, host, format string) (string, []string, error) {
-	var args []string
-	if host != "" {
-		if _, err := provision.SSHArgs(host); err != nil {
-			return "", nil, err
-		}
-		args = []string{"--host", "ssh://" + host}
+	args, err := deploymentDockerArgs(host)
+	if err != nil {
+		return "", nil, err
 	}
 	info := compose.Docker(ctx, args, "info", "--format", format)
 	raw, err := info.Output()
@@ -181,22 +189,39 @@ func VerifyDeploymentTarget(ctx context.Context, binding compose.Binding, operat
 			return "", errors.New("the portable bundle publishes ports that are absent from the saved deployment. Run forj deploy from the Project root with the intended --publish set")
 		}
 	}
-	if !managedStart && history.Active.Project == "" && history.Active.Daemon == "" {
-		return "", nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	target := deploymentTarget{Project: binding.Project, Host: binding.Host}
-	if _, err := target.verifiedDocker(ctx, history.Active); err != nil {
+	var args []string
+	if !managedStart && history.Active.Project == "" && history.Active.Daemon == "" {
+		if !start {
+			return "", nil
+		}
+		// A copied binding can still target a Project with live listeners.
+		args, err = deploymentDockerArgs(binding.Host)
+	} else {
+		target := deploymentTarget{Project: binding.Project, Host: binding.Host}
+		args, err = target.verifiedDocker(ctx, history.Active)
+	}
+	if err != nil {
 		return "", err
 	}
-	if !managedStart {
-		return "", nil
+	var manifest string
+	if managedStart {
+		if binding.Publish != history.Active.Publish {
+			return "", errors.New("the saved ports differ from the active release. Run forj deploy from the Project root")
+		}
+		manifest, err = history.Active.routedManifest(binding.Domain, operation)
+		if err != nil {
+			return "", err
+		}
 	}
-	if binding.Publish != history.Active.Publish {
-		return "", errors.New("the saved ports differ from the active release. Run forj deploy from the Project root")
+	if start && binding.Publish == "" {
+		// Another checkout can have published ports since this release was recorded.
+		if err := checkSavedPorts(ctx, args, binding.Project); err != nil {
+			return "", err
+		}
 	}
-	return history.Active.routedManifest(binding.Domain, operation)
+	return manifest, nil
 }
 
 // checkDaemon prevents context or SSH alias changes from redirecting a saved deployment.
