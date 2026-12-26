@@ -265,37 +265,61 @@ func TestDeploymentExistingVolumes(t *testing.T) {
 	stack := newDeploymentStack("shop-production")
 	plan := deploymentPlan{deploymentStack: &stack}
 	args := []string{"--host", "ssh://deploy@host"}
+	stack.Volumes["app-data"] = struct{}{}
+	stack.Volumes["database_admin"] = struct{}{}
 	if err := plan.checkExistingVolumes(t.Context(), args); err != nil {
 		t.Fatalf("an existing environment should need no remote check: %v", err)
 	}
 	const docker = `#!/bin/sh
-test "$*" = '--host ssh://deploy@host volume ls --format {{.Name}} {{.Label "com.docker.compose.volume"}} --filter label=com.docker.compose.project=shop-production' || exit 2
-test "$STATE" != offline || exit 1
-echo "$STATE"
+case "$*" in
+  '--host ssh://deploy@host volume ls --format {{.Name}} {{.Label "com.docker.compose.volume"}} --filter label=com.docker.compose.project=shop-production') rows=$LABELED ;;
+  '--host ssh://deploy@host volume ls -q --filter name=shop-production_') rows=$BY_NAME ;;
+  *) exit 2 ;;
+esac
+test "$rows" != offline || exit 1
+printf '%s' "$rows"
 `
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(docker), 0700); err != nil {
 		t.Fatal(err)
 	}
-	plan.createEnv = true
-	for state, want := range map[string]string{"": "", "offline": "check existing Docker volumes", "shop-production_app-data": "Restore deploy/production/.env"} {
-		t.Setenv("STATE", state)
-		err := plan.checkExistingVolumes(t.Context(), args)
-		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: expected %q, got %v", state, want, err)
-		}
-	}
-	plan.createEnv = false
-	plan.newPasswordKeys = map[string]string{"database_admin": "FORJ_APP_ADMIN_DB_PASSWORD"}
-	for state, want := range map[string]string{
-		"shop-production_database_admin": "Restore FORJ_APP_ADMIN_DB_PASSWORD",
-		"":                               "", "offline": "check existing Docker volumes",
-		"existing app-data\nother database_app":     "",
-		"existing app-data\nrenamed database_admin": "Restore FORJ_APP_ADMIN_DB_PASSWORD",
+	const (
+		env      = "Restore deploy/production/.env"
+		password = "Restore FORJ_APP_ADMIN_DB_PASSWORD"
+		failed   = "check existing Docker volumes for shop-production"
+	)
+	for _, tc := range []struct {
+		name                  string
+		createEnv             bool
+		labeled, byName, want string
+	}{
+		{"empty host", true, "", "", ""},
+		{"label query failed", true, "offline", "", failed},
+		{"name query failed", true, "", "offline", failed},
+		{"project label", true, "shop-production_app-data", "", env},
+		{"renamed project volume", true, "custom app-data", "", env},
+		{"restored app without labels", true, "", "shop-production_app-data\n", env},
+		{"other project and backup", true, "", "other-shop-production_app-data\nshop-production_app-data-copy", ""},
+		{"new database", false, "", "", ""},
+		{"database label query failed", false, "offline", "", failed},
+		{"database name query failed", false, "", "offline", failed},
+		{"only project label", false, "shop-production_database_admin", "", password},
+		{"unrelated database", false, "existing app-data\nother database_app", "", ""},
+		{"renamed database", false, "existing app-data\nrenamed database_admin", "", password},
+		{"restored database without labels", false, "", "shop-production_database_admin", password},
+		{"new database alongside restored app", false, "", "shop-production_app-data", ""},
+		{"mixed volumes", false, "shop-production_app-data app-data", "shop-production_app-data\nshop-production_database_admin\n", password},
 	} {
-		t.Setenv("STATE", state)
-		err := plan.checkExistingVolumes(t.Context(), args)
-		if (err == nil) != (want == "") || err != nil && !strings.Contains(err.Error(), want) {
-			t.Errorf("%q: expected %q, got %v", state, want, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LABELED", tc.labeled)
+			t.Setenv("BY_NAME", tc.byName)
+			plan := deploymentPlan{deploymentStack: &stack, createEnv: tc.createEnv}
+			if !tc.createEnv {
+				plan.newPasswordKeys = map[string]string{"database_admin": "FORJ_APP_ADMIN_DB_PASSWORD"}
+			}
+			err := plan.checkExistingVolumes(t.Context(), args)
+			if (err == nil) != (tc.want == "") || err != nil && !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("expected %q, got %v", tc.want, err)
+			}
+		})
 	}
 }

@@ -34,6 +34,8 @@ After a successful deploy, `deploy/production.yml` records the target for that c
 
 Back up `deploy/production/.env` privately. Before deploying the same stack from another checkout, restore the file at that path. It contains the App keys and database credentials. If the file is missing, GoForj stops when it finds a previous release, a generated bundle or existing Compose volumes for the Project. This also protects data left by `down`. For a separate stack, use a different Project name.
 
+When you [restore a host](#restore-on-a-replacement-host), the backup tool may recreate volumes without Compose labels. Before generating credentials, `forj deploy` checks both the Project labels and the exact volume names in the generated stack. A backup named `shop-production_app-data-copy` does not match `shop-production_app-data`. Check custom volume names in your Compose override separately.
+
 Refresh the backup whenever you add a managed database. If a password is missing or blank, GoForj checks the local bundle and release history before building. During deployment it also checks the host for the corresponding database volume. If the database already exists, restore the named key from your backup and rerun `forj deploy`. GoForj generates a password for a new database.
 
 Use `--verbose` for Docker build and startup details. If a temporary App fails readiness, this also shows its last 20 log lines before removal. Review logs for sensitive data before sharing them.
@@ -348,6 +350,24 @@ Different Projects can deploy to the same host at the same time. If two first de
 Source `forj deploy` and `forj deploy:rollback` commands use an empty Docker volume named `forj-deploy-lock-<project>` on the target daemon while activating a release. A concurrent deployment from another checkout exits with the lock name. Retry after the first command finishes. In a portable bundle, only `forj deploy --publish none` uses this lock. Plain Compose bypasses it.
 
 If the client is killed or loses its connection, a lock can remain. Check running CI jobs, other operators and target containers first. Confirm the exact volume has the `dev.goforj.deploy.owner` label and no deployment is running. Only then remove that lock volume on the target daemon with `docker volume rm <lock-name>` and retry. Leave all data volumes intact.
+
+## Restore on a replacement host
+
+Use a fresh checkout of the deployed revision and keep the same Project name. The old checkout records the previous Docker daemon. A new deployment starts its own release history.
+
+1. [Prepare Docker](#prepare-a-fresh-host) on the replacement host. Keep traffic and scheduled jobs on hold until you have restored the data.
+2. Restore the original `deploy/production/.env` in the new checkout, along with any `compose.override.yaml`. Restore the app's files and databases from a consistent backup. For named volumes, keep their original names, ownership and permissions. A deployment can create an empty volume if the original is missing.
+3. If you are replacing the entire GoForj Ingress host, restore `forj-ingress-data` before starting ingress. This volume holds routes, certificate keys and ACME state for **every** Project on that host. Keep the backup private. Do not overwrite a shared proxy when moving one app.
+
+If you need a new certificate, point DNS at the replacement host and make ports 80 and 443 reachable before requesting it. For a host that previously used native Go Ingress, run these commands from the new checkout. Use the replacement SSH destination and the original domain.
+
+```sh
+forj deploy --host deploy@replacement.example.com --domain shop.example.com --ingress native
+forj deploy:status
+forj --env production about
+```
+
+Check the running release, a known record or file, and the certificate expiry. Repeat for each Project. Direct public traffic to the replacement host and check `curl -fsS https://shop.example.com/-/ready` from another machine.
 
 ## Recover a release
 

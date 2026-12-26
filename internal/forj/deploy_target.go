@@ -155,17 +155,43 @@ func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string)
 	if err != nil {
 		return fmt.Errorf("check existing Docker volumes for %s before creating credentials: %w", p.Name, err)
 	}
-	if p.createEnv && strings.TrimSpace(string(volumes)) != "" {
-		return fmt.Errorf("the host already has data volumes for %s. Restore %s/.env from the original deployment or choose a different Project name for a new stack", p.Name, deploymentDir)
-	}
-	for row := range strings.Lines(string(volumes)) {
+	prefix := p.Name + "_"
+	for row := range strings.Lines(strings.TrimSpace(string(volumes))) {
 		name, volume, _ := strings.Cut(strings.TrimSpace(row), " ")
 		if volume == "" {
-			volume = strings.TrimPrefix(name, p.Name+"_")
+			volume = strings.TrimPrefix(name, prefix)
 		}
-		if key := p.newPasswordKeys[volume]; key != "" {
-			return restoreDatabasePassword(key)
+		if err := p.checkVolumeCredentials(volume); err != nil {
+			return err
 		}
+	}
+
+	// A backup restored with docker volume create can lose both Compose labels.
+	// Docker's name filter also matches substrings, so require an exact generated name.
+	names, err := compose.Docker(ctx, args, "volume", "ls", "-q", "--filter", "name="+prefix).Output()
+	if err != nil {
+		return fmt.Errorf("check existing Docker volumes for %s before creating credentials: %w", p.Name, err)
+	}
+	for row := range strings.Lines(string(names)) {
+		volume, matched := strings.CutPrefix(strings.TrimSpace(row), prefix)
+		if _, planned := p.Volumes[volume]; !matched || !planned {
+			continue
+		}
+		if err := p.checkVolumeCredentials(volume); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkVolumeCredentials protects the whole environment on a fresh checkout. An existing
+// file can still gain a password for a new database alongside previously deployed Apps.
+func (p deploymentPlan) checkVolumeCredentials(volume string) error {
+	if p.createEnv {
+		return fmt.Errorf("the host already has data volumes for %s. Restore %s/.env from the original deployment or choose a different Project name for a new stack", p.Name, deploymentDir)
+	}
+	if key := p.newPasswordKeys[volume]; key != "" {
+		return restoreDatabasePassword(key)
 	}
 	return nil
 }

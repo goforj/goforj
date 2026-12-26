@@ -102,8 +102,31 @@ git -C source -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fix
   commit --no-gpg-sign -qm 'test: prepare a disposable deployment'
 git clone -q --local source shop
 cd shop
+revision=$(git rev-parse HEAD)
 first_deploy "${https[@]}" --dry-run --json
 test ! -e "$bundle"
+
+expect_missing_environment() {
+  if first_deploy --revision "$revision" --json >"$work/foreign.json" 2>"$work/foreign.log"; then
+    echo "Expected the fresh clone to require the original credentials" >&2
+    exit 1
+  fi
+  test ! -s "$work/foreign.json"
+  grep -F "already has data volumes for $project" "$work/foreign.log"
+  test ! -e deploy/production/.env
+  test ! -e deploy/production.yml
+}
+
+# A volume restored by name can contain the only copy of the SQLite database.
+if $sqlite; then
+  (
+    restored=${project}_app-data
+    docker volume create --label "dev.goforj.test=$work" "$restored" >/dev/null
+    test "$(docker volume inspect --format '{{index .Labels "dev.goforj.test"}}' "$restored")" = "$work"
+    trap 'docker volume rm "$restored" >/dev/null' EXIT
+    expect_missing_environment
+  )
+fi
 
 # Only the disposable issuer and client share this network with ingress.
 network_id=$(docker network create --internal "$net")
@@ -130,7 +153,6 @@ edge=$(docker create --name forj-ingress "${labels[@]}" \
 docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
 
-revision=$(git rev-parse HEAD)
 if ! first_deploy "${https[@]}" --revision "$revision" --json >"$work/first.json" 2>"$work/first.log"; then
   cat "$work/first.log" >&2
   exit 1
@@ -374,14 +396,7 @@ grep -F 'forj --env production up' "$work/stopped"
 if grep -Fq 'deploy:status --logs' "$work/stopped"; then exit 1; fi
 # A second checkout has no history, but down has preserved the first App's data.
 git clone -q --local "$work/source" "$work/fresh"
-if (cd "$work/fresh" && first_deploy --revision "$revision" --json) >"$work/foreign.json" 2>"$work/foreign.log"; then
-  echo "Expected the fresh clone to require the original credentials" >&2
-  exit 1
-fi
-test ! -s "$work/foreign.json"
-grep -F "already has data volumes for $project" "$work/foreign.log"
-test ! -e "$work/fresh/deploy/production/.env"
-test ! -e "$work/fresh/deploy/production.yml"
+(cd "$work/fresh" && expect_missing_environment)
 forj --env production up
 test -n "$(service_id)"
 forj deploy:status >"$work/restarted"

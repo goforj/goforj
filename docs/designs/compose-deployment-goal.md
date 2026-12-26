@@ -25,8 +25,8 @@ The [prototype guide](../context/compose-deployment.md) describes current behavi
 
 ### External checks
 
-- [x] Verify public ACME issuance and trusted HTTPS through the shared proxy.
-- [ ] Observe renewal of a public certificate on a long-lived deployment. The disposable guest verified certificate persistence across restart. Only the local authority test exercised renewal.
+- [x] Verify public ACME issuance and trusted HTTPS through the released proxy and [native Go Ingress](#restore-a-native-https-host).
+- [ ] Observe renewal of a public certificate on a long-lived deployment. The native Go certificate survived a proxy restart, a move to another Docker daemon and a host reboot. Only a private issuer exercised renewal.
 - [x] Verify GitHub Actions deployment and direct signed push delivery to a dedicated webhook listener.
 
 ## Completion evidence
@@ -358,3 +358,23 @@ scripts/test-compose-deployment.sh --sqlite forj-ingress:native deploy@lab.examp
 ```
 
 The test rejects a migration and an App that exits before readiness. It runs `forj --env production up` after each failure and checks that the original container still serves its response. Restoring the generated files leaves the database schema in place. Releases with migrations still require an explicit recovery plan.
+
+### Restore a native HTTPS host
+
+On December 26, 2026, two disposable Debian 13 amd64 guests started without Docker. The first command below deployed a generated HTTP Project at `a0964e09` from macOS arm64. The account had passwordless sudo. The public domain pointed to the lab host, which forwarded TCP ports 80 and 443 to the guest. The commands use example destinations.
+
+```sh
+forj deploy --host deploy@first.example.com --provision --grant-docker-access --domain shop.example.com --ingress native --json
+forj deploy:status
+forj --env production about
+```
+
+The first deployment took 68 seconds with no prompts or infrastructure edits. It installed Docker 26.1.5 and Compose 2.26.1, built native Ingress from the pinned Go module and obtained a trusted Let's Encrypt certificate. HTTP redirected with 308. An external client verified the certificate and readiness, then fetched the greeting over HTTP/1.1 and HTTP/2.
+
+An unchanged deployment kept the app and proxy containers. During that deployment, an update and a rollback, a client opened a fresh TLS connection for each of 315 requests. All returned the expected greeting. The first release answered 192 requests and the second answered 123. Restarting the proxy preserved the leaf certificate.
+
+The [replacement procedure](../context/compose-deployment.md#restore-on-a-replacement-host) used fresh checkouts on the client and a separate Docker daemon. After stopping both apps and ingress, the test saved the source revisions and encrypted backups of the production files and volumes off the guest. It then shut down the guest. The replacement host started with no images, containers or volumes. Its first ingress build lost the SSH connection. Repeating the deployment completed the restore. The release ID and leaf certificate matched the originals. Both apps and ingress became healthy again after reboot.
+
+The test also restored a private SQLite volume by name without Compose labels. At `a0964e09`, the CLI generated new keys and started the app against the restored database when the checkout lacked `deploy/production/.env`. The corrected CLI stopped before writing the production file or changing containers. It also rejected a PostgreSQL 16 restore with a missing database password. Restoring the original credentials preserved 2,500 verified rows in each database. The PostgreSQL test used a separate volume on the replacement guest. The SQLite check included the host reboot.
+
+The `--sqlite` variant of the [Compose test](../../scripts/test-compose-deployment.sh) checks both a volume created without Compose labels and a labeled volume left by `down`. It uses a private issuer and needs no public DNS.
