@@ -114,6 +114,8 @@ JSON output omits logs. Read `services[].http_addresses` for current private HTT
 
 With a generated binding and release history, GoForj checks the Docker daemon ID before a repeat deployment to the same destination and before running `forj --env production` commands. If the daemon changed, check `docker context show`, `DOCKER_HOST`, `DOCKER_CONTEXT` and the saved SSH alias. Use a separate checkout for another host. Hand-written bindings and portable directories select their own destination.
 
+Use the checkout or bundle that deployed the current release to start, stop, restart or remove services. If another checkout deployed a new release, you can still inspect the services and logs. If `down` stopped partway through, you can retry it when the remaining services match your saved release.
+
 The offline preview and deployment help show a named `DOCKER_CONTEXT` or identify a `DOCKER_HOST` override without printing its URL. If both variables are set, unset the one you do not intend to use and check `docker info`. An explicit SSH destination takes precedence over both.
 
 Run `forj --env production --help` to see the stack commands and App names offline. Run `forj --env production app --help` to see commands from the running App. For an App with database migrations, `forj --env production migrate --dry-run` shows pending work.
@@ -122,9 +124,11 @@ Run `forj --env production --help` to see the stack commands and App names offli
 
 Run `forj deploy:ci` once in your Project. It looks for a push workflow named `CI` in `.github/workflows` and writes `.github/workflows/forj-deploy.yml` for review. By default the deploy job waits for a successful push build on `main`. Pull requests, forks and unsuccessful builds cannot trigger that job.
 
-For a Project in a Git subdirectory, run the command there. GoForj creates the workflow at the repository root and runs the deployment step in the Project directory. Review the path before committing. The command preserves an existing deployment workflow.
+For a Project in a Git subdirectory, run the command there. GoForj creates the workflow at the repository root and runs the deployment step in the Project directory. Review the path before committing.
 
-If your build has another name, use its exact `name` with `--workflow`. Check that branch patterns and path filters allow your production pushes. If no matching workflow exists, GoForj stops before writing the file. Choose `--on push` only if each push should deploy without waiting for a build. GoForj preserves any existing deployment workflow.
+If your build has another name, use its exact `name` with `--workflow`. Check that branch patterns and path filters allow your production pushes. If no matching workflow exists, GoForj stops before writing the file. Choose `--on push` only if each push should deploy without waiting for a build.
+
+GoForj preserves an existing deployment workflow. To update a workflow from an earlier preview, move the file outside `.github/workflows` and rerun the generator with the same options. Review the job queue, deployment step and your customizations before committing.
 
 | Trigger | Command |
 | --- | --- |
@@ -136,13 +140,13 @@ Use a trusted self-hosted runner labeled `forj-deploy` with this version of `for
 
 In the GitHub `production` environment, set `FORJ_HOST` to the SSH destination. For managed HTTPS, also set `FORJ_DOMAIN`. If the host already serves this Project under another domain, or the variable is missing, deployment stops before replacing the App. To change the hostname, withdraw the previous route explicitly.
 
-Store the full contents of `deploy/production/.env` as the `FORJ_PRODUCTION_ENV` secret. For a new stack, run `forj deploy` once to create it. For an existing stack, use the original file from your backup. The generated Bash step removes its temporary file on success and failure.
+Store the full contents of `deploy/production/.env` as the `FORJ_PRODUCTION_ENV` secret. For a new stack, run `forj deploy` once to create it. For an existing stack, use the original file from your backup. The generated Bash step removes its temporary file on success and failure. If you add a managed database, put its password in the secret before the next run. The CLI names any missing keys and stops before contacting the host. Restore the original password for an existing database.
 
-To choose a Go HTTPS preview, set `FORJ_INGRESS` to `native` or `pooled` alongside `FORJ_DOMAIN`. Clear both variables when you withdraw the domain. For an external proxy, set `FORJ_INGRESS` to `external` and leave `FORJ_DOMAIN` unset.
+To require a specific Go HTTPS engine, set `FORJ_INGRESS` to `native` or `pooled` alongside `FORJ_DOMAIN`. Clear both variables when you withdraw the domain. For an external proxy, set `FORJ_INGRESS` to `external` and leave `FORJ_DOMAIN` unset.
 
 For [TCP or UDP](#publish-tcp-and-udp-ports), set the `FORJ_PUBLISH` variable to the complete list, for example `9000:7000/tcp,9000:7000/udp`. Set it to `none` to withdraw those ports. A checkout with no publication settings stops if it finds an existing port proxy on the host.
 
-For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. GoForj builds the selected commit in a temporary Git worktree so generated files stay out of the runner checkout. It checks the original checkout again before activation. Include all required source files in Git.
+The generated workflow queues production deployments one at a time. For push and successful build triggers, the runner checks out the production branch and supplies the event commit as `forj deploy --revision SHA --json`. If a newer commit has reached that branch before checkout, the older event fails before Docker access. Published releases use the release commit directly. GoForj builds the selected commit in a temporary Git worktree so generated files stay out of the runner checkout. It checks the original checkout again before activation. Include all required source files in Git.
 
 ## Receive GitHub webhooks
 
@@ -226,11 +230,13 @@ If requests outlast the drain period, leave both containers running. Run `forj d
 | Update | Run `forj deploy` again with the same settings. |
 | Rollback | Run `forj deploy:rollback` again. It recognizes the temporary App for the saved release and can finish even if the current source fails to build. |
 
+If the CLI says rollback is complete and recorded but cleanup failed, run the displayed `docker rm` command on the saved host. Running `forj deploy:rollback` again would switch releases a second time.
+
 Rollback refuses to take over an update or a temporary App from a different release. If the route is unclear, inspect `docker exec forj-ingress ingress list` on the host before changing anything.
 
 ### Withdraw a public route
 
-Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It checks the Docker daemon and Project ownership, withdraws HTTPS, disconnects the shared proxy from the Project's ingress network and clears the saved domain and Go proxy selection. The containers, certificate data, TCP and UDP ports and other Projects stay in place. Manage public DNS separately. Clear `FORJ_DOMAIN` and `FORJ_INGRESS` in CI. To close this Project's TCP and UDP ports as well, run `forj deploy --publish none`.
+Run `forj deploy:unroute` in the source checkout that deployed the Project through GoForj Ingress. It verifies the live release and route, stops accepting new requests for that domain and waits for active requests to finish before disconnecting the proxy. If the wait times out, leave the network connected and retry `forj deploy:unroute`. On success, GoForj clears the saved domain and Go proxy selection. The containers, certificate data, TCP and UDP ports and other Projects stay in place. Manage public DNS separately. Clear `FORJ_DOMAIN` and `FORJ_INGRESS` in CI. To close this Project's TCP and UDP ports as well, run `forj deploy --publish none`.
 
 ## Publish TCP and UDP ports
 
@@ -293,6 +299,8 @@ Each `image-*` directory holds a Dockerfile and a Linux executable. If either fi
 A portable render targets an independent host and leaves out the shared HTTPS network. In the original checkout, `forj --env production up` can start the recorded release when its build, production settings and live state still match. The portable files stay intact. The compatibility command `forj --env production deploy` rebuilds the saved bundle and refuses a different render. To ship source edits, run `forj deploy` from the Project root.
 
 The generator preserves `.env` and reads `compose.override.yaml` on each render. Put custom ports, proxy configuration and other service overrides there. The generated stack uses named volumes for data and runs migrations before starting each database-backed App. It supports SQLite and Compose-managed PostgreSQL and MariaDB.
+
+Before starting a managed PostgreSQL or MariaDB service on an existing volume, GoForj checks the data directory with a read-only mount and the database image from its catalog. If the data belongs to another engine or GoForj cannot identify it, deployment stops. To switch engines, migrate to a new database and verify the data first.
 
 ## Connect to an existing database
 
@@ -393,7 +401,7 @@ Run `forj --env production start app` to start the existing container. Compose c
 
 Different Projects can deploy to the same host at the same time. If two first deployments both try to install GoForj Ingress, Docker reserves the shared name for one proxy. The other deployment checks its ownership, compatibility and health before adding a route. Choose the same proxy for both Projects when setting up a fresh host.
 
-During activation, GoForj locks the Project on the target Docker daemon with an empty volume named `forj-deploy-lock-<project>`. This covers source deploys and rollbacks, plus `up` and `deploy` on generated bindings and copied bundles. A concurrent deployment from another checkout exits with the lock name. Retry after the first command finishes. Plain Compose bypasses this lock.
+During activation, GoForj locks the Project on the target Docker daemon with an empty volume named `forj-deploy-lock-<project>`. This covers source deploys, rollbacks and route removal, plus `up`, `deploy`, `start`, `stop`, `restart` and `down` on generated bindings and copied bundles. A concurrent deployment from another checkout exits with the lock name. Retry after the first command finishes. Plain Compose bypasses this lock.
 
 If the client is killed or loses its connection, a lock can remain. Check running CI jobs, other operators and target containers first. Confirm the exact volume has the `dev.goforj.deploy.owner` label and no deployment is running. Only then remove that lock volume on the target daemon with `docker volume rm <lock-name>` and retry. Leave all data volumes intact.
 

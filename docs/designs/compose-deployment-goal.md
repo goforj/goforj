@@ -391,6 +391,18 @@ After a second checkout deployed a third release, the original checkout detected
 
 With SQLite, both the source and the copied bundle refused credentials from a new offline render against existing volumes, including a volume without Compose labels. Restoring the original production environment let the new checkout adopt the stack. A separate restore kept the original `dev.goforj.volume` identifier without Compose labels. Both the bundle and the source checkout started successfully.
 
+### Interrupted rollbacks and database recovery
+
+The December 26 SSH run on Linux amd64 checked 1,086 HTTPS responses per Project while Shop updated and rolled back alongside Ledger. The [Compose test](../../scripts/test-compose-deployment.sh) interrupted both traffic switches and stopped the temporary App before the client could save the restored release. A retry kept the restored container ID. A stale checkout could neither change the runner's services nor withdraw its route. After an interrupted route removal, the retry left Ledger and Shop's TCP port available.
+
+Run the [managed database test](../../internal/deploy/database_docker_test.go) with a local Docker daemon and Compose. It uses disposable Projects, a local initialization script and the catalog images.
+
+```sh
+go test -count=1 -tags 'integration docker' ./internal/deploy -run '^TestManagedDatabaseVolumes$'
+```
+
+The test delays PostgreSQL initialization so the socket opens before TCP is ready. It writes a row to each database, checks for an engine mismatch with and without containers, then restarts the original engine and reads the row. Both PostgreSQL and MariaDB passed on Linux arm64.
+
 ### Native Go on fresh HTTPS hosts
 
 On December 26, 2026, the [managed HTTPS tests](https://github.com/goforj/ingress/blob/bbd36aa4d806740b4c77dd9607258bf5f55f6cdf/bench/observations/forj-deploy-856b4f73/report.md) reproduced four lost POST responses on NGINX v0.1.0. At `856b4f73`, a new `forj deploy --domain` built standard Go Ingress from verified source. The image ID matched the default Docker build. A lab adapter isolated the network, volume and certificate issuer. During a live upgrade, a rejected candidate and a rollback, all 1,055,000 requests returned the expected responses, including 206,800 POSTs. The client recorded no retries.
