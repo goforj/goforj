@@ -80,9 +80,11 @@ case "$*" in
 "inspect "*) step status; echo 'exited (exit code 1)';;
 "logs --tail 20 $ID") step logs; if [ "$LOGFAIL" = yes ]; then exit 1; fi;;
 "exec forj-ingress ingress register "*shop-handoff:3000) step switch;;
-"exec forj-ingress ingress register "*shop-web:3000) step publish;;
+"exec forj-ingress ingress register "*shop-web:3000) step publish; : > "$ROOT/published";;
 "exec forj-ingress ingress drain --domain shop.example.com") step native-drain;;
-"exec forj-ingress sh "*) step drain;;
+"exec forj-ingress sh "*)
+ step drain
+ if [ "$FAIL" = final-drain ] && [ -e "$ROOT/published" ]; then exit 1; fi;;
 "ps -q "*) step recover; echo "$HEALTHY";;
 "stop $ID") step stop;;
 "rm $ID") step remove; /bin/rm "$ROOT/exists";;
@@ -112,6 +114,8 @@ esac`
 		{"verbose", "ready", "list find start find ready status logs stop remove", true},
 		{"logfailure", "ready", "list find start find ready status logs stop remove", true},
 		{"ambiguous-switch", "switch", "list find start find ready switch", true},
+		{"stale", "drain", "list find drain", true},
+		{"republished", "final-drain", strings.TrimSuffix(normal, " stop remove"), true},
 		{"busy", "drain", "list find start find ready switch drain", true},
 		{"promote", "promote", "list find start find ready switch drain promote recover", true},
 		{"activation", "", "list find start find ready switch drain promote up recover", true},
@@ -207,6 +211,17 @@ esac`
 			}
 			if (err != nil) != tc.wantErr || strings.Join(strings.Fields(string(log)), " ") != want {
 				t.Fatalf("got %s (%v), want %s", log, err, want)
+			}
+			if strings.HasSuffix(tc.fail, "drain") {
+				serving := "shop-handoff"
+				if tc.mode == "stale" || tc.mode == "republished" {
+					serving = "shop-web"
+				}
+				for _, text := range []string{"HTTPS for shop.example.com points to " + serving, "Leave both containers in place", "retry the same command"} {
+					if !strings.Contains(err.Error(), text) {
+						t.Fatalf("drain failure missing %q: %v", text, err)
+					}
+				}
 			}
 		})
 	}

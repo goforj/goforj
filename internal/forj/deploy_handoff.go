@@ -68,7 +68,7 @@ func (s deploymentStack) activateRouted(ctx context.Context, args []string, prev
 	}
 	if id != "" && upstream != name+":"+port {
 		// A previous client can stop after switching back but before retiring its candidate.
-		if err := s.drainIngress(ctx, args); err != nil {
+		if err := s.drainHandoff(ctx, args, upstream); err != nil {
 			return err
 		}
 		if err := retireHandoff(ctx, args, id); err != nil {
@@ -148,7 +148,7 @@ func removeHandoffTag(ctx context.Context, args []string, tag string) {
 
 // replaceBehindHandoff keeps the candidate alive until both the replacement and route are confirmed.
 func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string, id, name string, activate func() error) error {
-	if err := s.drainIngress(ctx, args); err != nil {
+	if err := s.drainHandoff(ctx, args, name); err != nil {
 		return err
 	}
 	activationErr := activate()
@@ -166,7 +166,7 @@ func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string
 	if err := s.proxyRoute(ctx, args, "publish"); err != nil {
 		return errors.Join(activationErr, fmt.Errorf("kept %s for HTTPS, retry deployment: %w", name, err))
 	}
-	if err := s.drainIngress(ctx, args); err != nil {
+	if err := s.drainHandoff(ctx, args, s.Name+"-web"); err != nil {
 		return errors.Join(activationErr, err)
 	}
 	return errors.Join(activationErr, retireHandoff(ctx, args, id))
@@ -319,6 +319,14 @@ func waitHandoff(ctx context.Context, args []string, id, port string) error {
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
+}
+
+// drainHandoff reports where new traffic goes even when the command exits before cleanup.
+func (s deploymentStack) drainHandoff(ctx context.Context, args []string, serving string) error {
+	if err := s.drainIngress(ctx, args); err != nil {
+		return fmt.Errorf("%w\nHTTPS for %s points to %s. Leave both containers in place and retry the same command after active requests finish", err, s.Domain, serving)
+	}
+	return nil
 }
 
 // drainIngress lets active requests finish before the outgoing App stops.
