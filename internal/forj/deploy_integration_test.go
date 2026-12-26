@@ -59,6 +59,16 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 	if err != nil || len(files) != 2 || filepath.Base(files[0]) != "Dockerfile" || filepath.Base(files[1]) != "app" {
 		t.Fatalf("unexpected build contents %v: %v", files, err)
 	}
+	dockerfile, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Applying permissions after the final COPY stores the whole App twice.
+	_, runtime, found := bytes.Cut(dockerfile, []byte("\nFROM runtime\n"))
+	if !found || !bytes.Contains(runtime, []byte("COPY --from=executable /app /app")) ||
+		bytes.Contains(runtime, []byte("chmod")) || !bytes.Contains(runtime, []byte("USER 65532:65532")) {
+		t.Fatalf("expected one non-root App layer in the runtime image:\n%s", dockerfile)
+	}
 	testPackagedAbout(t, dir)
 
 	// A normal git add must include operator overrides without staging generated destinations.

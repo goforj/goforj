@@ -579,11 +579,17 @@ func packageDeploymentApp(ctx context.Context, dir, name, arch, source, buildPat
 	if err := cmd.Run(); err != nil {
 		return "", fmt.Errorf("build %s: %w", name, err)
 	}
-	const dockerfile = `FROM alpine:3.23
+	// Keep the chmod layer out of the final image without requiring BuildKit's COPY --chmod.
+	const dockerfile = `FROM alpine:3.23 AS runtime
 RUN mkdir -p /data/_data/sqlite /data/storage && chown -R 65532:65532 /data
 WORKDIR /data
+
+FROM runtime AS executable
 COPY app /app
 RUN chmod 0555 /app
+
+FROM runtime
+COPY --from=executable /app /app
 USER 65532:65532
 ENTRYPOINT ["/app"]
 `
