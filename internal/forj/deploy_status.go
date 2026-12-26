@@ -9,12 +9,14 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"goforj.dev/command"
 	"goforj.dev/internal/compose"
+	"goforj.dev/project"
 	"gopkg.in/yaml.v3"
 )
 
@@ -40,21 +42,26 @@ Logs can contain private data and cannot be combined with --json.`)
 }
 
 type deploymentStatus struct {
-	Listeners     deploymentListeners `json:"listeners,omitempty"`
-	rollback      string
-	rollingBack   bool
-	noHTTP        bool
-	SchemaVersion int                    `json:"schema_version"`
-	Project       string                 `json:"project"`
-	Host          string                 `json:"host"`
-	Domain        string                 `json:"domain,omitempty"`
-	Ingress       string                 `json:"ingress"`
-	Upstream      string                 `json:"upstream,omitempty"`
-	Tunnel        string                 `json:"tunnel,omitempty"`
-	Certificate   *deploymentCertificate `json:"certificate,omitempty"`
-	Services      []serviceStatus        `json:"services"`
-	Current       releaseStatus          `json:"current"`
-	Previous      *releaseStatus         `json:"previous,omitempty"`
+	RouteState        string              `json:"route_state,omitempty"`
+	LiveRelease       string              `json:"live_release,omitempty"`
+	LiveState         string              `json:"live_state"`
+	RollbackAvailable bool                `json:"rollback_available"`
+	RollbackReason    string              `json:"rollback_reason,omitempty"`
+	Listeners         deploymentListeners `json:"listeners,omitempty"`
+	liveID            string
+	rollingBack       bool
+	noHTTP            bool
+	SchemaVersion     int                    `json:"schema_version"`
+	Project           string                 `json:"project"`
+	Host              string                 `json:"host"`
+	Domain            string                 `json:"domain,omitempty"`
+	Ingress           string                 `json:"ingress"`
+	Upstream          string                 `json:"upstream,omitempty"`
+	Tunnel            string                 `json:"tunnel,omitempty"`
+	Certificate       *deploymentCertificate `json:"certificate,omitempty"`
+	Services          []serviceStatus        `json:"services"`
+	Current           releaseStatus          `json:"current"`
+	Previous          *releaseStatus         `json:"previous,omitempty"`
 }
 
 type deploymentCertificate struct {
@@ -63,6 +70,8 @@ type deploymentCertificate struct {
 }
 
 type serviceStatus struct {
+	build         string
+	RestartCount  *int     `json:"restart_count,omitempty"`
 	ID            string   `json:"id,omitempty"`
 	Service       string   `json:"service"`
 	State         string   `json:"state"`
@@ -81,6 +90,9 @@ type releaseStatus struct {
 
 // summary excludes environment fingerprints and the full Compose descriptors from status.
 func (r deploymentRelease) summary() releaseStatus {
+	if validDockerID(r.ID) {
+		return releaseStatus{ID: r.ID[:12], Revision: r.Revision, DeployedAt: r.DeployedAt}
+	}
 	digest := sha256.Sum256([]byte(r.Manifest))
 	return releaseStatus{ID: fmt.Sprintf("%x", digest[:6]), Revision: r.Revision, DeployedAt: r.DeployedAt}
 }
@@ -126,19 +138,39 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 	if err := status.inspect(ctx, args, h.Active.runtimeServices()); err != nil {
 		return err
 	}
-	status.resolveAccess(target.Host, h.Active)
-	if c.JSON {
-		return json.NewEncoder(os.Stdout).Encode(status)
-	}
-	if status.Previous != nil {
-		if status.needsRouteRepair() {
-			pending, err := h.Previous.pendingRollback(ctx, args, status.Upstream)
-			if err != nil {
+	status.observeRelease(h.Active)
+	if status.Domain == "" && status.LiveState == "different" {
+		// Another checkout may have made a private App public. Avoid the extra
+		// registry lookup on the ordinary private status path.
+		proxy, err := managedHostProxy(ctx, args)
+		if err != nil {
+			return err
+		}
+		if proxy.name == proxyContainer && proxy.running {
+			if err := status.inspectIngress(ctx, args); err != nil {
 				return err
 			}
-			status.rollingBack = pending != ""
+			if status.Domain != "" {
+				status.resolveRoute(inspectIngressEndpoints(ctx, args, status.Project))
+			}
 		}
-		status.rollback = status.rollbackHint(h, target)
+	}
+	status.resolveAccess(target.Host, h.Active)
+	if status.Previous != nil {
+		if status.needsRouteRepair() || status.liveID != "" && status.liveID == h.Previous.ID {
+			pending, err := h.Previous.pendingRollback(ctx, args, status.Upstream, status.liveID)
+			if err != nil && !c.JSON {
+				return err
+			}
+			status.rollingBack = pending.candidate != ""
+		}
+		status.RollbackReason = status.rollbackReason(h, target)
+		status.RollbackAvailable = status.RollbackReason == ""
+	} else {
+		status.RollbackReason = "no previous release in this checkout"
+	}
+	if c.JSON {
+		return json.NewEncoder(os.Stdout).Encode(status)
 	}
 	status.print(os.Stdout, h.Active.runtimeServices())
 	if c.Logs {
@@ -161,28 +193,103 @@ func (c *DeployStatusCmd) Run(ctx context.Context) error {
 func (s *deploymentStatus) inspect(ctx context.Context, args, apps []string) error {
 	var checks sync.WaitGroup
 	var ingressErr error
+	var endpoints ingressEndpoints
 	if s.Domain != "" {
 		checks.Go(func() { ingressErr = s.inspectIngress(ctx, args) })
+		checks.Go(func() { endpoints = inspectIngressEndpoints(ctx, args, s.Project) })
 	}
-	raw, err := proxyDocker(ctx, args, "ps", "-a", "--filter", "label=com.docker.compose.project="+s.Project, "--format", `{"id":{{json .ID}},"service":{{json (.Label "com.docker.compose.service")}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}}}`)
-	if err == nil {
-		s.Services, err = deploymentServices(raw, apps)
-	}
+	services, err := inspectDeploymentServices(ctx, args, s.Project, apps)
+	s.Services = services
+	s.inspectRestarts(ctx, args, apps)
 	checks.Wait()
+	s.resolveRoute(endpoints)
 	return errors.Join(err, ingressErr)
+}
+
+// resolveRoute pairs the container snapshot with the registry's actual upstream.
+func (s *deploymentStatus) resolveRoute(endpoints ingressEndpoints) {
+	if s.Ingress == "managed" {
+		var web []string
+		for _, svc := range s.Services {
+			if svc.Service == project.DefaultAppName && svc.State == "running" && svc.ID != "" {
+				web = append(web, svc.ID)
+			}
+		}
+		s.RouteState = endpoints.routeState(web)
+		if !strings.HasPrefix(s.Upstream, s.Project+"-web:") {
+			s.RouteState = "handoff"
+		}
+	} else if s.Ingress == "unavailable" {
+		s.RouteState = "unavailable"
+	}
+}
+
+// inspectRestarts also checks workers without a health signal between brief restart cycles.
+// A container may disappear between queries, so keep the original observation if inspection fails.
+func (s *deploymentStatus) inspectRestarts(ctx context.Context, args, apps []string) {
+	var restarting []*serviceStatus
+	cmd := []string{"inspect", "--type", "container", "--format", "{{.RestartCount}}", "--"}
+	for i := range s.Services {
+		svc := &s.Services[i]
+		unchecked := svc.State == "running" && svc.Health == "" && slices.Contains(apps, svc.Service)
+		if svc.ID != "" && (svc.State == "restarting" || unchecked) {
+			restarting = append(restarting, svc)
+			cmd = append(cmd, svc.ID)
+		}
+	}
+	if len(restarting) == 0 {
+		return
+	}
+	raw, err := proxyDocker(ctx, args, cmd...)
+	counts := strings.Fields(raw)
+	if err != nil || len(counts) != len(restarting) {
+		return
+	}
+	for i, svc := range restarting {
+		if n, err := strconv.Atoi(counts[i]); err == nil && n >= 0 {
+			svc.RestartCount = &n
+		}
+	}
+}
+
+// inspectDeploymentServices shares a single Docker snapshot between release and health checks.
+func inspectDeploymentServices(ctx context.Context, args []string, project string, apps []string) ([]serviceStatus, error) {
+	raw, err := proxyDocker(ctx, args, "ps", "-a", "--filter", "label=com.docker.compose.project="+project, "--format", `{"id":{{json .ID}},"service":{{json (.Label "com.docker.compose.service")}},"state":{{json .State}},"status":{{json .Status}},"ports":{{json .Ports}},"oneoff":{{json (.Label "com.docker.compose.oneoff")}},"build":{{json (.Label "dev.goforj.build")}}}`)
+	if err != nil {
+		return nil, err
+	}
+	return deploymentServices(raw, apps)
+}
+
+// observeRelease distinguishes the host's build from this checkout's last deployment.
+func (s *deploymentStatus) observeRelease(active deploymentRelease) {
+	id, state := liveRelease(s.Services, active.runtimeServices())
+	s.liveID = id
+	s.LiveState = state
+	if id != "" {
+		s.LiveRelease = id[:12]
+		s.LiveState = "different"
+		if id == active.ID {
+			s.LiveState = "current"
+		}
+	}
 }
 
 // inspectIngress checks the certificate only after identifying the Project's route.
 func (s *deploymentStatus) inspectIngress(ctx context.Context, args []string) error {
-	s.Ingress = "unavailable"
-	stack := deploymentStack{Name: s.Project, Domain: s.Domain}
-	upstream, err := stack.activeUpstream(ctx, args)
-	if err == nil && upstream != "" {
+	route, err := projectRoute(ctx, args, s.Project)
+	if err == nil && route.Domain != "" {
+		s.Domain = route.Domain
 		s.Ingress = "managed"
-		s.Upstream = upstream
+		s.Upstream = route.Upstream
+		stack := deploymentStack{Name: s.Project, Domain: s.Domain}
 		s.Certificate, err = stack.certificate(ctx, args)
 		return err
 	}
+	if s.Domain == "" {
+		return err
+	}
+	s.Ingress = "unavailable"
 	if hasLegacyProxy(ctx, args) {
 		s.Ingress = "legacy Caddy"
 	}
@@ -228,6 +335,7 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 	for line := range strings.Lines(raw) {
 		var row struct {
 			serviceStatus
+			Build  string `json:"build"`
 			OneOff string `json:"oneoff"`
 		}
 		if err := json.Unmarshal([]byte(line), &row); err != nil {
@@ -236,6 +344,7 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 		if strings.EqualFold(row.OneOff, "true") {
 			continue
 		}
+		row.build = row.Build
 		switch {
 		case strings.HasSuffix(row.Status, "(healthy)"):
 			row.Health = "healthy"
@@ -257,18 +366,28 @@ func deploymentServices(raw string, apps []string) ([]serviceStatus, error) {
 
 // needsRouteRepair identifies routes that starting the Compose services alone cannot restore.
 func (s deploymentStatus) needsRouteRepair() bool {
-	return s.Domain != "" && s.Ingress != "legacy Caddy" && !strings.HasPrefix(s.Upstream, s.Project+"-web:")
+	return s.Domain != "" && s.Ingress != "legacy Caddy" && (s.RouteState == "disconnected" || !strings.HasPrefix(s.Upstream, s.Project+"-web:"))
 }
 
-// rollbackHint distinguishes resuming a rollback from interrupting an unrelated deployment.
-func (s deploymentStatus) rollbackHint(h deploymentHistory, target deploymentTarget) string {
-	if err := h.checkRollback(target); err != nil {
-		return strings.TrimPrefix(err.Error(), "automatic rollback is ")
+// rollbackReason avoids reading saved binaries when the live release already rules out rollback.
+func (s deploymentStatus) rollbackReason(h deploymentHistory, target deploymentTarget) string {
+	if s.Domain != target.Domain {
+		return "the live HTTPS domain differs from the saved destination"
 	}
 	if s.needsRouteRepair() && !s.rollingBack {
 		return "reconcile the HTTPS route first"
 	}
-	return "forj deploy:rollback"
+	state := s.LiveState
+	if s.liveID != "" {
+		state = ""
+	}
+	if err := h.verifyLiveRollback(s.liveID, state, s.rollingBack); err != nil {
+		return err.Error()
+	}
+	if err := h.checkRollback(target); err != nil {
+		return strings.TrimPrefix(err.Error(), "automatic rollback is ")
+	}
+	return ""
 }
 
 // print distinguishes observed container state from checkout-local release records.
@@ -279,10 +398,13 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		if state == "" {
 			state = svc.State
 		}
+		if svc.RestartCount != nil && *svc.RestartCount > 0 {
+			state += fmt.Sprintf(" · restarts %d", *svc.RestartCount)
+		}
 		fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("  %-18s %s  %s", svc.Service, state, svc.Ports), " "))
 	}
 	if s.Domain != "" {
-		fmt.Fprintf(out, "HTTPS    https://%s  %s\n", s.Domain, strings.TrimSpace(s.Ingress+"  "+s.Upstream))
+		fmt.Fprintf(out, "HTTPS    https://%s  %s\n", s.Domain, strings.TrimSpace(s.Ingress+"  "+s.Upstream+"  "+s.RouteState))
 		if s.Certificate != nil {
 			fmt.Fprintf(out, "TLS      %s · expires %s\n", s.Certificate.Issuer, s.Certificate.Expires.UTC().Format(time.RFC3339))
 		} else if s.Ingress == "managed" && !s.needsRouteRepair() {
@@ -296,16 +418,27 @@ func (s deploymentStatus) print(out io.Writer, apps []string) {
 		fmt.Fprintln(out, "Configured ports")
 		s.Listeners.print(out)
 	}
+	if s.LiveState != "" {
+		fmt.Fprintln(out, "Live    ", strings.TrimSpace(s.LiveRelease+"  "+s.LiveState))
+	}
 	fmt.Fprintln(out, "Release history in this checkout")
 	for i, r := range []*releaseStatus{&s.Current, s.Previous} {
 		if r != nil {
 			fmt.Fprintln(out, strings.TrimRight(fmt.Sprintf("  %-9s %s  %s  %s", []string{"Current", "Previous"}[i], r.ID, r.DeployedAt, r.Revision), " "))
 		}
 	}
-	if s.rollback != "" {
-		fmt.Fprintln(out, "Rollback", s.rollback)
+	if s.RollbackAvailable {
+		fmt.Fprintln(out, "Rollback forj deploy:rollback")
+	} else if s.Previous != nil && s.RollbackReason != "" {
+		fmt.Fprintln(out, "Rollback", s.RollbackReason)
 	}
 	s.printRecovery(out, apps)
+	for _, svc := range s.Services {
+		if svc.State == "restarting" || svc.RestartCount != nil && *svc.RestartCount > 0 {
+			fmt.Fprintf(out, "Logs     forj --env production logs -f %s\n", svc.Service)
+			return
+		}
+	}
 	if slices.ContainsFunc(s.Services, func(svc serviceStatus) bool { return svc.ID != "" }) {
 		fmt.Fprintln(out, "Logs     forj deploy:status --logs")
 	}

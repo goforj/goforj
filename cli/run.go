@@ -43,6 +43,11 @@ func Run() {
 	args := os.Args[1:]
 	deployment, bound, err := deploymentCommand(args, os.Stdout)
 	if err != nil {
+		var exit deploymentExit
+		if errors.As(err, &exit) {
+			console.Errorf("deployment: %v", err)
+			os.Exit(exit.ExitCode())
+		}
 		console.Fatalf("deployment: %v", err)
 	}
 	if bound {
@@ -54,6 +59,10 @@ func Run() {
 		}
 		deployment.Stdout = os.Stdout
 		if err := deployment.Run(); err != nil {
+			var exit *exec.ExitError
+			if errors.As(err, &exit) && exit.ExitCode() == 80 {
+				printDeploymentHint(args, true)
+			}
 			exitDelegatedCommand(err)
 		}
 		return
@@ -166,13 +175,20 @@ func Run() {
 		if shouldDelegateToAppCommand(args, err, inGeneratedApp) {
 			if err := runAppCommandThroughSource(app.RootCmd(), args); err != nil {
 				if code, ok := build.ChildExitCode(err); ok {
+					if code == 80 {
+						printDeploymentHint(args, false)
+					}
 					os.Exit(code)
 				}
 				console.Fatalf("%v", err)
 			}
 			return
 		}
-		console.Fatal(clioutput.CommandError(firstCLICommand(args), usage.Err, "").Error())
+		message := clioutput.CommandError(firstCLICommand(args), usage.Err, "").Error()
+		if hint := deploymentHint(args, false); hint != "" {
+			message += "\n" + hint
+		}
+		console.Fatal(message)
 	}
 
 	if err != nil {
@@ -180,6 +196,13 @@ func Run() {
 			os.Exit(code)
 		}
 		console.Fatalf("%v", err)
+	}
+}
+
+// printDeploymentHint keeps the generated App's usage exit code and stdout intact.
+func printDeploymentHint(args []string, bound bool) {
+	if hint := deploymentHint(args, bound); hint != "" {
+		fmt.Fprintln(os.Stderr, hint)
 	}
 }
 

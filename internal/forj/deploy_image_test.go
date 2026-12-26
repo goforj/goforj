@@ -5,9 +5,59 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// TestDeploymentTransfer keeps the current export and both recovery builds out of cleanup suggestions.
+func TestDeploymentTransfer(t *testing.T) {
+	t.Chdir(t.TempDir())
+	build := func(letter string) string { return "image-" + strings.Repeat(letter, 64) }
+	current, active, previous, extra, ports := build("a"), build("b"), build("c"), build("d"), build("e")
+	stack := newDeploymentStack("shop")
+	for _, name := range []string{"app", "migrate_app", portProxyService, "db"} {
+		stack.Services[name] = map[string]any{}
+	}
+	stack.setImage("app", "./"+current, "amd64")
+	stack.setImage(portProxyService, "./"+ports, "amd64")
+	p := deploymentPlan{deploymentStack: &stack}
+	files := p.transferFiles()
+	if !slices.Equal(files, []string{".env", "compose.yaml", "forj.deploy.yml", current, ports}) {
+		t.Fatal(files)
+	}
+	p.override = true
+	if !slices.Contains(p.transferFiles(), "compose.override.yaml") {
+		t.Fatal("missing override")
+	}
+	if got := unreferencedBuilds(files); len(got) != 0 {
+		t.Fatal(got)
+	}
+	for _, name := range []string{current, active, previous, ports, extra, "image-manual", "work"} {
+		if err := os.MkdirAll(filepath.Join(deploymentDir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	h := deploymentHistory{Active: deploymentRelease{Manifest: "build: ./" + previous}}
+	if err := h.record(deploymentRelease{Manifest: "build: ./" + active}); err != nil {
+		t.Fatal(err)
+	}
+	if got := unreferencedBuilds(files); !slices.Equal(got, []string{extra}) {
+		t.Fatal(got)
+	}
+	if err := os.WriteFile(releaseHistoryPath, []byte("{broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := unreferencedBuilds(files); len(got) != 0 {
+		t.Fatal(got)
+	}
+	if _, err := os.Stat(filepath.Join(deploymentDir, extra)); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // TestDeploymentImageRecovery exercises partial copies of an existing portable release.
 func TestDeploymentImageRecovery(t *testing.T) {

@@ -112,8 +112,8 @@ func TestDeploymentAppRecovery(t *testing.T) {
 	for _, tc := range []struct {
 		args, rows, want string
 	}{
-		{"about", "", "no running container for shop-prod/api. Start the stack with forj up"},
-		{"--env production admin about", "[]", "no running container for shop-prod/staff. Start the stack with forj --env production up"},
+		{"about", "", "no running container for shop-prod/api. Start the service with forj up api"},
+		{"--env production admin about", "[]", "no running container for shop-prod/staff. Start the service with forj --env production up staff"},
 		{"--env production about", `{"Project":"shop-prod","Service":"api","State":"running","Health":"unhealthy","ID":"one"}`, "no ready container for shop-prod/api. Check forj --env production ps --all and forj --env production logs api"},
 	} {
 		t.Run(tc.args, func(t *testing.T) {

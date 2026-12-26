@@ -31,6 +31,38 @@ func TestFlagLayout(t *testing.T) {
 	}
 }
 
+// TestUsageBeforeOptions keeps the quick start above long option tables without duplicating examples.
+func TestUsageBeforeOptions(t *testing.T) {
+	for _, tc := range []struct {
+		detail string
+		flags  bool
+		order  []string
+	}{
+		{"Usage\n  forj deploy\n\nOther options\n  forj deploy:render", true, []string{"Usage", "forj deploy\n", "Options", "--host", "Other options", "forj deploy:render"}},
+		{"Usage\n  forj deploy", false, []string{"Usage", "forj deploy"}},
+		{"After flags", true, []string{"--host", "After flags"}},
+	} {
+		node := command.Help{Summary: "Deploy", Description: tc.detail}
+		if tc.flags {
+			node.Flags = []command.Input{{Name: "host", Help: "Select a host"}}
+		}
+		var out strings.Builder
+		PrintCommandHelp(&out, &node)
+		text := out.String()
+		last := -1
+		for _, part := range tc.order {
+			index := strings.Index(text, part)
+			if index <= last || strings.Count(text, part) != 1 {
+				t.Fatalf("unexpected help order for %q: %s", part, text)
+			}
+			last = index
+		}
+		if !tc.flags && strings.Contains(text, "Options") {
+			t.Fatal(text)
+		}
+	}
+}
+
 // TestDelegatedSuggestion checks that unknown App commands can point back to the launcher.
 func TestDelegatedSuggestion(t *testing.T) {
 	t.Setenv("FORJ_NATIVE_COMMAND_NAMES", "build,dev,new")

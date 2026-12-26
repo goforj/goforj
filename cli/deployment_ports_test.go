@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -32,6 +33,8 @@ case "$1 $2" in
 "volume create") [ "$MODE" != busy ] || exit 2; echo "${4#*=}" >owner ;;
 "volume inspect") read -r owner <owner; echo "$owner" ;;
 "volume rm") /bin/rm owner ;;
+"ps -a") echo "$ROUTE" ;;
+"exec forj-ingress") echo '[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]' ;;
 "ps -aq") [ "$MODE" != unavailable ] || exit 3; if [ "$MODE" != fresh ]; then echo proxy; fi ;;
 "compose --project-name")
   case "$*" in
@@ -39,7 +42,7 @@ case "$1 $2" in
       [ "$MODE" != inspect ] || exit 3
       echo app
       if [ "$MODE" = override ]; then echo forj-ports; fi ;;
-    *"up --detach --wait --build") [ "$MODE" != failed ] || exit 4 ;;
+    *"up --detach --wait"* ) [ "$MODE" != failed ] || exit 4 ;;
     *) exit 5 ;;
   esac ;;
 "stop proxy") [ "$MODE" != stop ] || exit 6 ;;
@@ -57,19 +60,21 @@ esac
 	if options, ok := deploymentCompletions([]string{"deploy"}, ""); !ok || !slices.Contains(options, "--publish=none") {
 		t.Fatalf("missing port withdrawal option: %v", options)
 	}
-	if _, _, err := deploymentCommand([]string{"up"}, io.Discard); !os.IsNotExist(err) {
+	if _, _, err := deploymentCommand([]string{"up"}, io.Discard); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected missing manifest, got %v", err)
 	}
 	write("compose.yaml", compose.GeneratedHeader+"services:\n  forj-ports:\n    labels:\n      dev.goforj.ports: shop\n")
 	if _, _, err := deploymentCommand([]string{"deploy", "--publish", "none"}, io.Discard); err == nil || !strings.Contains(err.Error(), "deploy:render") {
 		t.Fatalf("accepted a bundle with ports: %v", err)
 	}
-	if cmd, _, err := deploymentCommand([]string{"up"}, io.Discard); err != nil || cmd == nil {
+	if cmd, _, err := deploymentCommand([]string{"up"}, io.Discard); err != nil || cmd != nil {
 		t.Fatalf("published bundle should start normally: %v", err)
 	}
-	if _, err := os.Stat("calls"); !os.IsNotExist(err) {
-		t.Fatal("offline checks or an unchanged public bundle contacted Docker")
+	t.Setenv("ROUTE", "running forj-ingress go-v1")
+	if _, _, err := deploymentCommand([]string{"deploy"}, io.Discard); err == nil || !strings.Contains(err.Error(), "shop.test") {
+		t.Fatalf("missed existing HTTPS route: %v", err)
 	}
+	t.Setenv("ROUTE", "")
 	write("compose.yaml", compose.GeneratedHeader+"services: {app: {image: demo}}\n")
 	for _, op := range []string{"up", "deploy"} {
 		if cmd, _, err := deploymentCommand([]string{op}, io.Discard); cmd != nil || err == nil || !strings.Contains(err.Error(), "forj deploy --publish none") {
@@ -81,7 +86,7 @@ esac
 		t.Fatalf("inconclusive port check: %v", err)
 	}
 	t.Setenv("MODE", "fresh")
-	if cmd, _, err := deploymentCommand([]string{"deploy"}, io.Discard); cmd == nil || err != nil {
+	if cmd, _, err := deploymentCommand([]string{"deploy"}, io.Discard); cmd != nil || err != nil {
 		t.Fatalf("new private stack blocked: %v", err)
 	}
 	for _, tc := range []struct{ mode, args, problem string }{
@@ -98,6 +103,10 @@ esac
 			write("calls", "")
 			var out strings.Builder
 			cmd, handled, err := deploymentCommand(strings.Fields(tc.args), &out)
+			var exit deploymentExit
+			if errors.As(err, &exit) != (tc.mode == "failed") || tc.mode == "failed" && exit.ExitCode() != 4 {
+				t.Fatalf("incorrect Compose exit status: %v", err)
+			}
 			if cmd != nil || !handled || (tc.problem == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.problem) {
 				t.Fatalf("withdrawal: %v, %v", cmd, err)
 			}

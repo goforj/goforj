@@ -22,10 +22,9 @@ func (c *DeployCmd) firstRun(target deploymentTarget) bool {
 		c.Host == "" && c.Domain == "" && c.Ingress == "" && len(c.Publish) == 0 && !c.Provision && !c.GrantDockerAccess
 }
 
-// deploymentTerminal leaves redirected streams available for unattended commands.
+// deploymentTerminal keeps prompts on stderr when the operator pipes the report through tee.
 func deploymentTerminal() bool {
-	return os.Getenv("CI") == "" && term.IsTerminal(int(os.Stdin.Fd())) &&
-		term.IsTerminal(int(os.Stdout.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
+	return os.Getenv("CI") == "" && term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stderr.Fd()))
 }
 
 var deploymentContextName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)

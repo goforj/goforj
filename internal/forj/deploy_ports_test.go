@@ -150,7 +150,7 @@ func TestDeploymentPortBinding(t *testing.T) {
 	dir := t.TempDir()
 	t.Chdir(dir)
 	t.Setenv("PATH", dir)
-	if err := os.WriteFile("docker", []byte("#!/bin/sh\necho prod\n"), 0700); err != nil {
+	if err := os.WriteFile("docker", []byte("#!/bin/sh\nif test \"$1\" = info; then echo prod; fi\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.MkdirAll(filepath.Dir(releaseHistoryPath), 0700); err != nil {
@@ -241,6 +241,8 @@ func TestDeploymentPrivateStart(t *testing.T) {
 	const docker = `#!/bin/sh
 case "$*" in
 "--host ssh://ops@server info --format {{.ID}}") echo remote ;;
+"--host ssh://ops@server ps -a "*) echo "$ROUTE" ;;
+"--host ssh://ops@server exec forj-ingress ingress list") echo '[{"project":"shop","domain":"shop.test","upstream":"shop-web:3000"}]' ;;
 "--host ssh://ops@server ps -aq "*label=dev.goforj.ports=shop) test "$PROXY" != unavailable || exit 4; echo "$PROXY" ;;
 *) exit 3 ;;
 esac
@@ -270,6 +272,11 @@ esac
 				t.Fatalf("%s ignored the active proxy (saved=%t): %v", op, saved, err)
 			}
 			t.Setenv("PROXY", "")
+			t.Setenv("ROUTE", "running forj-ingress go-v1")
+			if _, err := VerifyDeploymentTarget(t.Context(), binding, op); err == nil || !strings.Contains(err.Error(), "shop.test") {
+				t.Fatalf("%s ignored managed HTTPS (saved=%t): %v", op, saved, err)
+			}
+			t.Setenv("ROUTE", "")
 			if _, err := VerifyDeploymentTarget(t.Context(), binding, op); err != nil {
 				t.Fatal(err)
 			}
@@ -279,16 +286,20 @@ esac
 
 // TestDeploymentControllerPortCheck confines the redundant probe exemption to the immediate child.
 func TestDeploymentControllerPortCheck(t *testing.T) {
-	missing := filepath.Join(t.TempDir(), "missing")
+	t.Setenv("PATH", t.TempDir())
+	binding := compose.Binding{Project: "shop", Files: []string{"missing"}}
+	started := false
+	activate := func() error { started = true; return nil }
 	t.Setenv(deploymentParent, strconv.Itoa(os.Getppid()))
-	if err := CheckBundlePorts(t.Context(), "shop", missing, false); err != nil {
-		t.Fatal(err)
+	if err := StartDeploymentBundle(t.Context(), binding, false, activate); err != nil || !started {
+		t.Fatalf("controller could not start its child: %v", err)
 	}
-	if err := CheckBundlePorts(t.Context(), "shop", missing, true); !os.IsNotExist(err) {
+	started = false
+	if err := StartDeploymentBundle(t.Context(), binding, true, activate); err == nil || started {
 		t.Fatalf("unexpected explicit withdrawal: %v", err)
 	}
 	t.Setenv(deploymentParent, strconv.Itoa(os.Getpid()))
-	if err := CheckBundlePorts(t.Context(), "shop", missing, false); !os.IsNotExist(err) {
+	if err := StartDeploymentBundle(t.Context(), binding, false, activate); err == nil || started {
 		t.Fatalf("stale marker bypassed verification: %v", err)
 	}
 }

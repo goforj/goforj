@@ -19,8 +19,13 @@ type deploymentPlan struct {
 	*deploymentStack
 	projectName     string
 	apps            []string
+	excluded        []string
+	localDefaults   map[string][]string
+	savedHost       bool
 	override        bool
 	createEnv       bool
+	offline         bool
+	volumeIDs       map[string]string
 	newPasswordKeys map[string]string
 }
 
@@ -64,10 +69,16 @@ func planDeployment() (*deploymentPlan, error) {
 			manifest = string(current)
 		}
 	}
-	plan := &deploymentPlan{deploymentStack: &stack, projectName: cfg.ProjectName}
+	plan := &deploymentPlan{deploymentStack: &stack, projectName: cfg.ProjectName, localDefaults: make(map[string][]string)}
 	plan.createEnv, err = needsDeploymentEnvironment()
 	if err != nil {
 		return nil, err
+	}
+	if !plan.createEnv {
+		plan.volumeIDs, err = readVolumeIDs(dir)
+		if err != nil {
+			return nil, err
+		}
 	}
 	override, err := os.Stat(filepath.Join(dir, "compose.override.yaml"))
 	if err == nil {
@@ -81,18 +92,56 @@ func planDeployment() (*deploymentPlan, error) {
 	for _, app := range apps {
 		components := projectDescribeAppComponents(cfg, app.Name)
 		if !components.HasRuntime() {
-			return nil, fmt.Errorf("App %s has no HTTP, worker or scheduler role to run", app.Name)
+			plan.excluded = append(plan.excluded, app.Name)
+			continue
 		}
 		plan.apps = append(plan.apps, app.Name)
+		plan.localDefaults[app.Name] = deploymentDefaults(components)
 		stack.addApp(app, components)
 		if err := stack.database(app.Name, components, requirements); err != nil {
 			return nil, err
 		}
 	}
+	if len(plan.apps) == 0 {
+		return nil, fmt.Errorf("no HTTP, worker or scheduler role to run in %s", strings.Join(plan.excluded, ", "))
+	}
 	if err := plan.checkDatabasePasswords(manifest); err != nil {
 		return nil, err
 	}
 	return plan, nil
+}
+
+// deploymentDefaults describes process-local choices without reading private driver settings.
+func deploymentDefaults(c project.Components) []string {
+	var defaults []string
+	if c.Cache {
+		defaults = append(defaults, "in-memory cache")
+	}
+	if c.Jobs {
+		defaults = append(defaults, "in-process queue")
+	}
+	if c.Events {
+		defaults = append(defaults, "in-process events")
+	}
+	if c.Storage {
+		defaults = append(defaults, "local storage")
+	}
+	return defaults
+}
+
+// reportExcluded makes it clear that CLI-only Apps have no long-running service.
+func (p deploymentPlan) reportExcluded() {
+	if len(p.excluded) > 0 {
+		deploymentProgress.Infof("Skipping CLI-only Apps without a runtime · %s", strings.Join(p.excluded, ", "))
+	}
+}
+
+// aboutCommand selects a deployed App even when the default App is a CLI tool.
+func (p deploymentPlan) aboutCommand() string {
+	if _, ok := p.Apps[project.DefaultAppName]; !ok && len(p.apps) > 0 {
+		return "forj --env production " + p.apps[0] + " about"
+	}
+	return "forj --env production about"
 }
 
 // needsDeploymentEnvironment distinguishes a new Project from a bundle that lost its secrets.
@@ -125,6 +174,8 @@ func (s deploymentStack) defaultHTTP() bool {
 
 // deploymentPreview is an allowlist. Compose services and environment values stay out of reports.
 type deploymentPreview struct {
+	Excluded          []string                        `json:"excluded,omitempty"`
+	SavedTarget       bool                            `json:"saved_target,omitempty"`
 	Ingress           string                          `json:"ingress,omitempty"`
 	WithdrawListeners bool                            `json:"withdraw_listeners,omitempty"`
 	Listeners         deploymentListeners             `json:"listeners,omitempty"`
@@ -144,6 +195,7 @@ type deploymentPreview struct {
 
 // deploymentPreviewApp describes planned exposure without predicting host-assigned ports.
 type deploymentPreviewApp struct {
+	Defaults      []string `json:"defaults,omitempty"`
 	Roles         []string `json:"roles"`
 	HTTP          string   `json:"http,omitempty"`
 	InternalPort  string   `json:"internal_port,omitempty"`
@@ -154,7 +206,7 @@ type deploymentPreviewApp struct {
 // previewApp derives the public summary from the same services that Compose will run.
 func (p deploymentPlan) previewApp(name string) deploymentPreviewApp {
 	env := p.Services[name]["environment"].(map[string]string)
-	app := deploymentPreviewApp{Roles: p.Roles[name].Roles, InternalPort: env["API_HTTP_PORT"], Database: env["DB_DRIVER"]}
+	app := deploymentPreviewApp{Roles: p.Roles[name].Roles, Defaults: p.localDefaults[name], InternalPort: env["API_HTTP_PORT"], Database: env["DB_DRIVER"]}
 	if app.InternalPort != "" {
 		switch {
 		case name == project.DefaultAppName && p.Domain != "":
@@ -181,6 +233,7 @@ func (p deploymentPlan) previewApp(name string) deploymentPreviewApp {
 // preview keeps offline checks independent of Docker, SSH, Wire and production secrets.
 func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 	report := deploymentPreview{
+		Excluded: p.excluded, SavedTarget: p.savedHost,
 		SchemaVersion: 1, DryRun: true, Project: p.Name, Environment: "production",
 		Host: cmd.Host, Domain: p.Domain, Ingress: p.Ingress, Revision: cmd.Revision, Provision: cmd.Provision,
 		GrantDockerAccess: cmd.GrantDockerAccess, Override: p.override, Migrations: p.Migrations,
@@ -195,6 +248,9 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Deployment preview · %s\n  Target     %s\n", p.Name, DeploymentTargetLabel(cmd.Host))
+	if p.savedHost {
+		fmt.Fprintf(&b, "  Saved in   %s.yml\n", deploymentDir)
+	}
 	if cmd.Revision != "" {
 		fmt.Fprintf(&b, "  Revision   %s\n", cmd.Revision)
 	}
@@ -204,6 +260,7 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 			fmt.Fprintln(&b, "             Grant root-equivalent Docker group access to the SSH login.")
 		}
 	}
+	hasDefaults := false
 	for _, name := range p.apps {
 		app := report.Apps[name]
 		fmt.Fprintf(&b, "\n  App        %s (%s)\n", name, strings.Join(app.Roles, ", "))
@@ -225,6 +282,19 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 		if app.Database != "" {
 			fmt.Fprintf(&b, "  Database   %s (%s)\n", app.Database, app.DatabaseOwner)
 		}
+		if len(app.Defaults) > 0 {
+			hasDefaults = true
+			fmt.Fprintf(&b, "  Defaults   %s\n", strings.Join(app.Defaults, ", "))
+		}
+	}
+	if len(p.excluded) > 0 {
+		fmt.Fprintf(&b, "\n  Skipped    %s (CLI only)\n", strings.Join(p.excluded, ", "))
+	}
+	if hasDefaults {
+		fmt.Fprintf(&b, "\nProduction settings can override defaults. Check with %s after deployment.\n", p.aboutCommand())
+	}
+	if p.Domain != "" && !goIngress(p.Ingress) {
+		fmt.Fprintln(&b, "GoForj reuses the host's managed proxy. A new host uses NGINX by default.")
 	}
 	if len(report.Listeners) != 0 {
 		fmt.Fprintln(&b, "\nPublic ports on all IPv4 interfaces of the Docker host")
@@ -243,6 +313,8 @@ func (p deploymentPlan) preview(out io.Writer, cmd DeployCmd) error {
 		fmt.Fprintf(&b, "\n  Secrets    Create %s/.env for a new stack. Restore the original for an existing stack.\n", deploymentDir)
 	} else if len(p.newPasswordKeys) > 0 {
 		fmt.Fprintf(&b, "\n  Secrets    Add passwords for new databases to %s/.env. Restore original passwords for existing databases.\n", deploymentDir)
+	} else if len(p.volumeIDs) > 0 {
+		fmt.Fprintln(&b, "\n  Secrets    Generated offline. Deployment checks existing volumes before starting services.")
 	}
 	fmt.Fprintln(&b, "\nOffline preview. No files changed or hosts contacted.")
 	fmt.Fprintln(&b, "Remove --dry-run to deploy. Add --no-interaction to skip first-run prompts.")

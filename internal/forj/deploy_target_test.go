@@ -45,7 +45,14 @@ echo "$DAEMON"
 	write(deploymentDir+"/.env", "")
 	check("no matching release")
 	write(deploymentDir+".yml", "custom")
+	write(".goforj.yml", "project_name: shop\n")
 	check("user-owned")
+	if err := (&DeployStatusCmd{}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj --env production ps") || strings.Contains(err.Error(), "--env production deploy") {
+		t.Fatalf("expected read-only status advice, got %v", err)
+	}
+	if err := (&DeployCmd{DryRun: true}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "forj --env production deploy") {
+		t.Fatalf("missing custom binding advice: %v", err)
+	}
 	stack := newDeploymentStack("shop")
 	bind := func(host string) {
 		t.Helper()
@@ -265,15 +272,15 @@ func TestDeploymentExistingVolumes(t *testing.T) {
 	stack := newDeploymentStack("shop-production")
 	plan := deploymentPlan{deploymentStack: &stack}
 	args := []string{"--host", "ssh://deploy@host"}
-	stack.Volumes["app-data"] = struct{}{}
-	stack.Volumes["database_admin"] = struct{}{}
+	stack.Volumes["app-data"] = deploymentVolume{}
+	stack.Volumes["database_admin"] = deploymentVolume{}
 	if err := plan.checkExistingVolumes(t.Context(), args); err != nil {
 		t.Fatalf("an existing environment should need no remote check: %v", err)
 	}
 	const docker = `#!/bin/sh
 case "$*" in
-  '--host ssh://deploy@host volume ls --format {{.Name}} {{.Label "com.docker.compose.volume"}} --filter label=com.docker.compose.project=shop-production') rows=$LABELED ;;
-  '--host ssh://deploy@host volume ls -q --filter name=shop-production_') rows=$BY_NAME ;;
+  '--host ssh://deploy@host volume ls --format {{.Name}} {{.Label "com.docker.compose.volume"}}|{{.Label "dev.goforj.volume"}} --filter label=com.docker.compose.project=shop-production') rows=$LABELED ;;
+  '--host ssh://deploy@host volume ls --filter name=shop-production_ --format {{.Name}}|{{.Label "dev.goforj.volume"}}') rows=$BY_NAME ;;
   *) exit 2 ;;
 esac
 test "$rows" != offline || exit 1

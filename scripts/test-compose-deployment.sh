@@ -95,6 +95,19 @@ if $sqlite; then
   files=(migrations)
 fi
 forj new --name "$name" --module "example.com/$name" --path source --components "$components" --atlas skip --no-global --no-interaction
+if [[ -n "$target" ]]; then
+  # Exercise the exact step emitted for a self-hosted runner. No workflow is pushed to GitHub.
+  (
+    cd source
+    mkdir -p .github/workflows
+    printf 'name: CI\non: push\njobs:\n  test:\n    runs-on: self-hosted\n    steps:\n      - run: go test ./...\n' >.github/workflows/build.yml
+    forj deploy:ci
+    awk '/^ +run: \|$/ {step=1; next} /^ +shell: bash$/ {exit} step' .github/workflows/forj-deploy.yml >"$work/deploy-step.sh"
+    grep -q 'forj deploy "' "$work/deploy-step.sh"
+    bash -n "$work/deploy-step.sh"
+  )
+  files+=(.github/workflows)
+fi
 # A CI checkout has no prior bundle, local environment or generated ignore file.
 git -C source init -q
 git -C source add -- .gitignore .goforj.yml .env.example app cmd go.mod go.sum internal "${files[@]}"
@@ -117,6 +130,26 @@ expect_missing_environment() {
   test ! -e deploy/production.yml
 }
 
+# Both ways of starting a rendered bundle must still reject credentials generated offline.
+expect_offline_refusal() {
+  forj deploy:render --arch "$(docker version --format '{{.Server.Arch}}')"
+  cp deploy/production/.env "$work/offline.env"
+  # The portable build can refresh generated source. Exercise the ordinary deploy retry.
+  if first_deploy --json >"$work/offline.json" 2>"$work/offline.log"; then
+    echo "A render bypassed the existing volume check" >&2
+    exit 1
+  fi
+  test ! -s "$work/offline.json"
+  grep -F "already has data volumes for $project" "$work/offline.log" || { cat "$work/offline.log" >&2; exit 1; }
+  if (cd deploy/production && forj deploy) >"$work/copied.log" 2>&1; then
+    echo "A copied bundle replaced existing credentials" >&2
+    exit 1
+  fi
+  grep -F "already has data volumes for $project" "$work/copied.log" || { cat "$work/copied.log" >&2; exit 1; }
+  cmp deploy/production/.env "$work/offline.env"
+  test ! -e deploy/production.yml
+}
+
 # A volume restored by name can contain the only copy of the SQLite database.
 if $sqlite; then
   (
@@ -125,6 +158,8 @@ if $sqlite; then
     test "$(docker volume inspect --format '{{index .Labels "dev.goforj.test"}}' "$restored")" = "$work"
     trap 'docker volume rm "$restored" >/dev/null' EXIT
     expect_missing_environment
+    git clone -q --local "$work/source" "$work/restored"
+    (cd "$work/restored" && expect_offline_refusal)
   )
 fi
 
@@ -160,6 +195,8 @@ fi
 cat "$work/first.log" >&2
 grep -Fq 'Back up deploy/production/.env privately' "$work/first.log"
 grep -Fq "\"revision\":\"$revision\"" "$work/first.json"
+grep -Fq '"route_state":"connected"' "$work/first.json"
+grep -Fq '"readiness":"ready"' "$work/first.json"
 test -z "$(git status --porcelain --untracked-files=all)"
 forj --env production about --json >"$work/about"
 grep -Eq '"environment":[[:space:]]*"production"' "$work/about"
@@ -191,10 +228,41 @@ fi
 forj deploy:status --json >"$work/serving.json"
 grep -Fq '"ingress":"managed"' "$work/serving.json"
 grep -Fq '"certificate":{' "$work/serving.json"
+grep -Fq '"live_state":"current"' "$work/serving.json"
+grep -Fq '"route_state":"connected"' "$work/serving.json"
 
 first=$(service_id)
 test -n "$first"
 cp "$bundle/.env" "$work/first.env"
+# A fresh runner may have all required secrets and still be missing its domain variable.
+git clone -q --local "$work/source" "$work/runner"
+runner_deploy() {
+  local domain=$1
+  if [[ -n "$target" ]]; then
+    FORJ_HOST=$target FORJ_REVISION=$(git rev-parse HEAD) FORJ_DOMAIN=$domain FORJ_INGRESS= FORJ_PUBLISH= \
+      FORJ_PRODUCTION_ENV=$(cat "$work/first.env") bash "$work/deploy-step.sh"
+  else
+    local flags=(--revision "$(git rev-parse HEAD)" --json)
+    if [[ -n "$domain" ]]; then flags+=("${https[@]}"); fi
+    mkdir -p deploy/production
+    cp "$work/first.env" deploy/production/.env
+    first_deploy "${flags[@]}"
+  fi
+}
+(
+  cd "$work/runner"
+  if runner_deploy "" >"$work/no-domain.json" 2>"$work/no-domain.log"; then
+    echo "A fresh checkout disconnected a live HTTPS route" >&2
+    exit 1
+  fi
+  test ! -s "$work/no-domain.json"
+  grep -Fq 'FORJ_DOMAIN=shop.lab.test' "$work/no-domain.log"
+  test ! -e deploy/production.yml
+  if [[ -n "$target" ]]; then test ! -e deploy/production/.env; fi
+)
+test "$(service_id)" = "$first"
+test "$(read_app)" = 'Hello, World!'
+echo "Verified that omitting the CI domain kept the same container serving HTTPS."
 TIMEFORMAT='Repeat deployment took %3R seconds.'
 if ! { time forj deploy --revision "$revision" --json >"$work/repeated.json"; } 2>"$work/repeated.log"; then
   cat "$work/repeated.log" >&2
@@ -213,6 +281,11 @@ test "$(read_app)" = 'Hello, World!'
 echo "Verified a repeat deployment kept the healthy App container."
 
 docker network disconnect "$project-ingress" "$edge"
+forj deploy:status --json >"$work/disconnected.json"
+grep -Fq '"route_state":"disconnected"' "$work/disconnected.json"
+grep -Fq '"certificate":{' "$work/disconnected.json"
+forj deploy:status | grep -F 'Repair   forj deploy'
+echo "Verified a valid certificate did not hide a disconnected proxy."
 docker stop -t 35 "$edge" >/dev/null
 forj deploy:status >"$work/stopped.status"
 grep -Fq 'Repair   forj deploy' "$work/stopped.status"
@@ -334,8 +407,47 @@ if $sqlite; then
   git show "$revision:$controller" >"$controller"
   verify_handoff deploy --json
   forj --env production migrate --dry-run
+elif [[ "$owner" == go-v1 ]]; then
+  # Simulate losing the drain acknowledgment after each switch. All other Docker
+  # commands, including traffic switches, run on the real daemon with a broken checkout.
+  mkdir "$work/drain"
+  cat >"$work/drain/docker" <<'SH'
+#!/bin/sh
+set -eu
+case "$*" in
+  *"exec forj-ingress ingress drain --domain shop.lab.test")
+    n=0
+    if [ -f "$COUNTER" ]; then read -r n <"$COUNTER"; fi
+    echo "$((n+1))" >"$COUNTER"
+    if [ "$((n+1))" = "$FAIL_DRAIN" ]; then echo "fixture: interrupted drain" >&2; exit 1; fi
+    ;;
+esac
+exec "$REAL_DOCKER" "$@"
+SH
+  chmod 700 "$work/drain/docker"
+  real_docker=$(command -v docker)
+  for phase in 1 2; do
+    if REAL_DOCKER=$real_docker FAIL_DRAIN=$phase COUNTER="$work/count-$phase" PATH="$work/drain:$PATH" \
+      forj deploy:rollback >"$work/retry.log" 2>&1; then
+      echo "Expected interruption after rollback switch $phase" >&2
+      exit 1
+    fi
+    grep -F 'fixture: interrupted drain' "$work/retry.log" || { cat "$work/retry.log" >&2; exit 1; }
+    test "$(read_app)" = 'Hello, World!'
+    forj deploy:status --json >"$work/retry.json"
+    grep -Fq '"rollback_available":true' "$work/retry.json"
+    if [[ $phase == 1 ]]; then
+      grep -Fq '"route_state":"handoff"' "$work/retry.json"
+    else
+      grep -Fq '"route_state":"connected"' "$work/retry.json"
+    fi
+  done
+  promoted=$(service_id)
+  forj deploy:rollback
+  test "$(service_id)" = "$promoted"
+  test -z "$(docker ps -aq --filter "label=dev.goforj.handoff=$project")"
+  echo "Verified retry after both rollback switches without recreating the restored App."
 else
-  # The checkout is still broken. Recovery must use the saved image context.
   verify_handoff deploy:rollback
 fi
 test "$(read_app)" = 'Hello, World!'
@@ -345,6 +457,34 @@ probe=
 grep -qx 'Second release' "$work/requests"
 grep -qx 'Hello, World!' "$work/requests"
 echo "Verified $(wc -l <"$work/requests" | tr -d ' ') HTTPS responses per Project during deployment and recovery."
+
+if ! $sqlite; then
+  (
+    cd "$work/runner"
+    sed 's/Hello, World!/Runner release/' "$controller" >"$work/runner-edit"
+    mv "$work/runner-edit" "$controller"
+    git -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.com \
+      commit --no-gpg-sign -qm 'test: deploy a different release from CI' -- "$controller"
+    runner_deploy shop.lab.test >"$work/runner.json"
+    if [[ -n "$target" ]]; then test ! -e deploy/production/.env; fi
+  )
+  test "$(read_app)" = 'Runner release'
+  running=$(service_id)
+  forj deploy:status --json >"$work/stale.json"
+  grep -Fq '"live_state":"different"' "$work/stale.json"
+  grep -Fq '"rollback_available":false' "$work/stale.json"
+  for action in deploy:rollback '--env production up' '--env production deploy'; do
+    read -ra args <<<"$action"
+    if forj "${args[@]}" >"$work/stale.log" 2>&1; then
+      echo "A stale checkout ran $action against the CI release" >&2
+      exit 1
+    fi
+    grep -Fq 'This checkout last deployed' "$work/stale.log"
+  done
+  test "$(service_id)" = "$running"
+  test "$(read_app)" = 'Runner release'
+  echo "Verified that a stale checkout could not replace the runner's release."
+fi
 
 # Keep the additional TCP endpoint on a private bridge shared only with the test client.
 if [[ "$owner" == go-v1 ]]; then
@@ -387,18 +527,38 @@ fi
 forj --env production down
 if forj --env production about --json >"$work/down.json" 2>"$work/down.log"; then exit 1; fi
 test ! -s "$work/down.json"
-grep -F 'Start the stack with forj --env production up' "$work/down.log"
+grep -F 'Start the service with forj --env production up app' "$work/down.log"
 if (cd "$bundle" && forj about --json) >"$work/bundle-down.json" 2>"$work/bundle-down.log"; then exit 1; fi
 test ! -s "$work/bundle-down.json"
-grep -F 'Start the stack with forj up' "$work/bundle-down.log"
+grep -F 'Start the service with forj up app' "$work/bundle-down.log"
 forj deploy:status >"$work/stopped"
 grep -F 'forj --env production up' "$work/stopped"
 if grep -Fq 'deploy:status --logs' "$work/stopped"; then exit 1; fi
 # A second checkout has no history, but down has preserved the first App's data.
 git clone -q --local "$work/source" "$work/fresh"
-(cd "$work/fresh" && expect_missing_environment)
+(cd "$work/fresh" && expect_missing_environment && expect_offline_refusal)
 forj --env production up
 test -n "$(service_id)"
 forj deploy:status >"$work/restarted"
 grep -F 'forj deploy:status --logs' "$work/restarted"
 if grep -Fq 'forj --env production up' "$work/restarted"; then exit 1; fi
+
+# Restoring the private settings is enough to adopt the same named volumes from a fresh checkout.
+(
+  cd "$work/fresh"
+  cp "$bundle/.env" deploy/production/.env
+  first_deploy --json >"$work/restored-release.json"
+  cmp "$bundle/.env" deploy/production/.env
+  forj deploy:status --json >"$work/restored-status.json"
+  grep -Fq '"live_state":"current"' "$work/restored-status.json"
+  grep -Fq '"health":"healthy"' "$work/restored-status.json"
+)
+restored_app=$(service_id)
+test -n "$restored_app"
+if forj --env production up app >"$work/stale-private.log" 2>&1; then
+  echo "An old private release replaced the restored App" >&2
+  exit 1
+fi
+grep -Fq 'This checkout last deployed' "$work/stale-private.log"
+test "$(service_id)" = "$restored_app"
+echo "Verified that restoring the original environment adopted existing volumes and protected the new private release."

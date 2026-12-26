@@ -72,8 +72,21 @@ type helpRow struct {
 func PrintCommandHelp(out io.Writer, node *command.Help) {
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, sectionHeader(console.Wrap(node.Summary, console.Width())))
-	renderHelpRows(out, append(argumentRows(node.Args), flagRows(node)...), "  ")
-	if detail := strings.TrimSpace(node.Description); detail != "" {
+	rows := append(argumentRows(node.Args), flagRows(node)...)
+	detail := strings.TrimSpace(node.Description)
+	// Keep an explicit usage block visible on the first screen of flag-heavy commands.
+	if strings.HasPrefix(detail, "Usage\n") {
+		usage, rest, _ := strings.Cut(detail, "\n\n")
+		fmt.Fprintln(out)
+		renderCommandDetail(out, usage)
+		if len(rows) > 0 {
+			fmt.Fprintln(out)
+			fmt.Fprintln(out, categoryHeader("Options"))
+		}
+		detail = strings.TrimSpace(rest)
+	}
+	renderHelpRows(out, rows, "  ")
+	if detail != "" {
 		fmt.Fprintln(out)
 		renderCommandDetail(out, detail)
 	}

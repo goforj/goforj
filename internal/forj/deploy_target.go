@@ -27,6 +27,13 @@ func (c *DeployCmd) resolveTarget(target deploymentTarget) error {
 		}
 		c.Publish = strings.Split(target.Publish, ",")
 	}
+	if c.Host != "" && c.Host != target.Host && target.Domain != "" {
+		if c.Domain == "" && c.Ingress != "loopback" && c.Ingress != "external" {
+			return errors.New("the saved domain belongs to a different host. Specify --domain for this host or --ingress loopback to keep HTTP private")
+		}
+		// An engine choice belongs to one shared proxy, just like the saved domain.
+		target.Domain, target.Ingress = "", ""
+	}
 	if c.Ingress == "" {
 		c.Ingress = target.Ingress
 	}
@@ -147,37 +154,41 @@ func (c DeployCmd) inspectDocker(ctx context.Context) (deploymentEngine, error) 
 // checkExistingVolumes runs under the host lock so a second checkout cannot silently rotate
 // credentials for a stack that already has data, even after Compose has removed its containers.
 func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string) error {
-	if !p.createEnv && len(p.newPasswordKeys) == 0 {
+	if !p.createEnv && len(p.newPasswordKeys) == 0 && len(p.volumeIDs) == 0 {
 		return nil
 	}
-	cmd := compose.Docker(ctx, args, "volume", "ls", "--format", `{{.Name}} {{.Label "com.docker.compose.volume"}}`, "--filter", "label=com.docker.compose.project="+p.Name)
+	cmd := compose.Docker(ctx, args, "volume", "ls", "--format", `{{.Name}} {{.Label "com.docker.compose.volume"}}|{{.Label "dev.goforj.volume"}}`, "--filter", "label=com.docker.compose.project="+p.Name)
 	volumes, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("check existing Docker volumes for %s before creating credentials: %w", p.Name, err)
 	}
 	prefix := p.Name + "_"
+	checked := make(map[string]bool)
 	for row := range strings.Lines(strings.TrimSpace(string(volumes))) {
-		name, volume, _ := strings.Cut(strings.TrimSpace(row), " ")
+		spec, owner, _ := strings.Cut(strings.TrimSpace(row), "|")
+		name, volume, _ := strings.Cut(spec, " ")
 		if volume == "" {
 			volume = strings.TrimPrefix(name, prefix)
 		}
-		if err := p.checkVolumeCredentials(volume); err != nil {
+		if err := p.checkVolumeCredentials(volume, owner); err != nil {
 			return err
 		}
+		checked[name] = true
 	}
 
-	// A backup restored with docker volume create can lose both Compose labels.
+	// Restore tools may preserve the GoForj identifier but lose Compose's labels.
 	// Docker's name filter also matches substrings, so require an exact generated name.
-	names, err := compose.Docker(ctx, args, "volume", "ls", "-q", "--filter", "name="+prefix).Output()
+	names, err := compose.Docker(ctx, args, "volume", "ls", "--filter", "name="+prefix, "--format", `{{.Name}}|{{.Label "dev.goforj.volume"}}`).Output()
 	if err != nil {
 		return fmt.Errorf("check existing Docker volumes for %s before creating credentials: %w", p.Name, err)
 	}
 	for row := range strings.Lines(string(names)) {
-		volume, matched := strings.CutPrefix(strings.TrimSpace(row), prefix)
-		if _, planned := p.Volumes[volume]; !matched || !planned {
+		name, owner, _ := strings.Cut(strings.TrimSpace(row), "|")
+		volume, matched := strings.CutPrefix(name, prefix)
+		if _, planned := p.Volumes[volume]; !matched || !planned || checked[name] {
 			continue
 		}
-		if err := p.checkVolumeCredentials(volume); err != nil {
+		if err := p.checkVolumeCredentials(volume, owner); err != nil {
 			return err
 		}
 	}
@@ -186,8 +197,8 @@ func (p deploymentPlan) checkExistingVolumes(ctx context.Context, args []string)
 
 // checkVolumeCredentials protects the whole environment on a fresh checkout. An existing
 // file can still gain a password for a new database alongside previously deployed Apps.
-func (p deploymentPlan) checkVolumeCredentials(volume string) error {
-	if p.createEnv {
+func (p deploymentPlan) checkVolumeCredentials(volume, owner string) error {
+	if p.createEnv || p.volumeID(volume) != "" && p.volumeID(volume) != owner {
 		return fmt.Errorf("the host already has data volumes for %s. Restore %s/.env from the original deployment or choose a different Project name for a new stack", p.Name, deploymentDir)
 	}
 	if key := p.newPasswordKeys[volume]; key != "" {
@@ -196,9 +207,30 @@ func (p deploymentPlan) checkVolumeCredentials(volume string) error {
 	return nil
 }
 
-// VerifyDeploymentTarget checks the saved daemon and returns a Compose definition only
-// when a portable render would disconnect HTTPS or change published ports.
+// VerifyDeploymentTarget verifies the selected daemon before inspecting or operating a saved stack.
 func VerifyDeploymentTarget(ctx context.Context, binding compose.Binding, operation string) (string, error) {
+	return savedDeployment(ctx, binding, operation, nil)
+}
+
+// StartSavedDeployment holds the host lock through migrations and Compose startup.
+func StartSavedDeployment(ctx context.Context, binding compose.Binding, operation string, activate func(string) error) error {
+	// A source checkout can render a new bundle during startup. Acquire the same
+	// checkout lock as deploy before inspecting history, then take the host lock.
+	if _, err := os.Stat(".goforj.yml"); err == nil {
+		unlock, err := lockDeployment()
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	_, err := savedDeployment(ctx, binding, operation, activate)
+	return err
+}
+
+// savedDeployment verifies daemon identity before any mutation, including taking the host lock.
+func savedDeployment(ctx context.Context, binding compose.Binding, operation string, activate func(string) error) (_ string, runErr error) {
 	history, err := readDeploymentHistory()
 	if err != nil {
 		return "", err
@@ -231,8 +263,18 @@ func VerifyDeploymentTarget(ctx context.Context, binding compose.Binding, operat
 	if err != nil {
 		return "", err
 	}
+	if !start {
+		return "", nil
+	}
+	if activate != nil {
+		unlock, err := lockDeploymentHost(ctx, args, binding.Project)
+		if err != nil {
+			return "", err
+		}
+		defer func() { runErr = errors.Join(runErr, unlock()) }()
+	}
 	var manifest string
-	if managedStart {
+	if managedStart || history.Active.Manifest != "" {
 		if binding.Publish != history.Active.Publish {
 			return "", errors.New("the saved ports differ from the active release. Run forj deploy from the Project root")
 		}
@@ -241,11 +283,37 @@ func VerifyDeploymentTarget(ctx context.Context, binding compose.Binding, operat
 			return "", err
 		}
 	}
-	if start && binding.Publish == "" {
+	if binding.Publish == "" {
 		// Another checkout can have published ports since this release was recorded.
 		if err := checkSavedPorts(ctx, args, binding.Project); err != nil {
 			return "", err
 		}
+	}
+	if binding.Domain == "" {
+		if err := checkPrivateRoute(ctx, args, binding.Project); err != nil {
+			return "", err
+		}
+	}
+	if len(history.Active.Apps) > 0 {
+		id, state, err := history.Active.inspectRelease(ctx, args)
+		if err != nil {
+			return "", err
+		}
+		// Keep pre-label bundles usable with their original unlabeled containers.
+		// They must never replace a release stamped by a newer controller.
+		if state != "missing" && state != "legacy" {
+			if err := history.Active.releaseMismatch(id, state); err != nil {
+				return "", err
+			}
+		}
+	}
+	if binding.EnvFile == deploymentDir+"/.env" {
+		if err := checkBundleVolumes(ctx, args, binding.Project, deploymentDir); err != nil {
+			return "", err
+		}
+	}
+	if activate != nil {
+		return "", activate(manifest)
 	}
 	return manifest, nil
 }

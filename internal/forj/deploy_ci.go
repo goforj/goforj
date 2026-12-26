@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"goforj.dev/command"
@@ -24,6 +25,7 @@ type DeployCICmd struct {
 func (c *DeployCICmd) Define(cmd *command.Command) {
 	cmd.Name("deploy:ci").Summary("Generate a GitHub Actions production deployment workflow")
 	cmd.Description(`By default, deploy after the CI workflow succeeds on a push to main.
+The workflow must already listen for pushes in .github/workflows.
   forj deploy:ci
   forj deploy:ci --workflow Tests --branch stable
   forj deploy:ci --on push
@@ -49,6 +51,11 @@ func (c *DeployCICmd) Run(context.Context) error {
 	if err != nil {
 		return err
 	}
+	if c.On == "success" {
+		if err := c.checkWorkflow(); err != nil {
+			return err
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(deploymentWorkflowPath), 0755); err != nil {
 		return err
 	}
@@ -64,13 +71,106 @@ func (c *DeployCICmd) Run(context.Context) error {
 		return err
 	}
 	console.Successf("Created %s", deploymentWorkflowPath)
+	if c.On == "success" {
+		console.Infof("Deploy after %q succeeds on a push to %s", c.Workflow, c.Branch)
+	}
 	console.Infof("Use a trusted runner labeled forj-deploy with forj, Docker, build tools and SSH access")
 	console.Infof("Set FORJ_HOST to your SSH destination in the production environment")
+	if info, err := os.Lstat(deploymentDir + "/.env"); err != nil || !info.Mode().IsRegular() {
+		console.Infof("For a new stack, run forj deploy first. For an existing stack, restore deploy/production/.env from backup")
+	}
 	console.Infof("Store the contents of deploy/production/.env in its FORJ_PRODUCTION_ENV secret")
-	console.Infof("For managed HTTPS, also set the FORJ_DOMAIN variable")
-	console.Infof("For public TCP or UDP ports, set FORJ_PUBLISH to the complete comma-separated list")
+	target, _ := deploymentDestination()
+	if target.Domain != "" {
+		console.Infof("Keep HTTPS by setting FORJ_DOMAIN=%s", target.Domain)
+	} else {
+		console.Infof("For managed HTTPS, set FORJ_DOMAIN to the public hostname")
+	}
+	if target.Ingress != "" && target.Ingress != "loopback" {
+		console.Infof("Set FORJ_INGRESS=%s to keep the saved ingress mode", target.Ingress)
+	} else {
+		console.Infof("Set FORJ_INGRESS if you use a specific ingress mode")
+	}
+	if target.Publish != "" {
+		console.Infof("Keep the public ports by setting FORJ_PUBLISH=%s", target.Publish)
+	} else {
+		console.Infof("For public TCP or UDP ports, set FORJ_PUBLISH to the complete comma-separated list")
+	}
 	console.Infof("Review and commit %s to enable deployments", deploymentWorkflowPath)
 	return nil
+}
+
+// checkWorkflow catches a missing build gate before creating a file that would never run.
+func (c DeployCICmd) checkWorkflow() error {
+	dir := filepath.Dir(deploymentWorkflowPath)
+	entries, err := os.ReadDir(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	example := "Tests"
+	for _, entry := range entries {
+		if filepath.Join(dir, entry.Name()) == filepath.FromSlash(deploymentWorkflowPath) {
+			// Let the exclusive create report the existing file, even on a changed trigger.
+			return nil
+		}
+		ext := filepath.Ext(entry.Name())
+		if !entry.Type().IsRegular() || (ext != ".yaml" && ext != ".yml") {
+			continue
+		}
+		path := filepath.Join(dir, entry.Name())
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var workflow struct {
+			Name string
+			On   any
+		}
+		if yaml.Unmarshal(data, &workflow) != nil || !workflowPush(workflow.On, c.Branch) {
+			continue
+		}
+		if workflow.Name == c.Workflow {
+			return nil
+		}
+		if name := workflow.Name; name != "" && !strings.ContainsAny(name, "\r\n") {
+			example = shellSingleQuote(name)
+		}
+	}
+	suffix := ""
+	if c.Branch != "main" {
+		suffix = " --branch " + shellSingleQuote(c.Branch)
+	}
+	return fmt.Errorf("no workflow named %q in %s listens for pushes to %q. Add the build workflow first, select one with forj deploy:ci --workflow %s%s, or deploy on each push with forj deploy:ci --on push%s", c.Workflow, dir, c.Branch, example, suffix, suffix)
+}
+
+// workflowPush recognizes GitHub's short and long forms. Leave pattern matching to Actions.
+func workflowPush(on any, branch string) bool {
+	switch events := on.(type) {
+	case string:
+		return events == "push"
+	case []any:
+		return slices.Contains(events, any("push"))
+	case map[string]any:
+		push, ok := events["push"]
+		if !ok || push == nil {
+			return ok
+		}
+		filters, ok := push.(map[string]any)
+		if !ok {
+			return false
+		}
+		if branches, ok := filters["branches"].([]any); ok {
+			return slices.ContainsFunc(branches, func(item any) bool {
+				b, ok := item.(string)
+				return ok && (b == branch || strings.ContainsAny(b, "*?[]!+\\"))
+			})
+		}
+		if ignored, ok := filters["branches-ignore"].([]any); ok {
+			return !slices.Contains(ignored, any(branch))
+		}
+		return filters["tags"] == nil && filters["tags-ignore"] == nil
+	}
+	return false
 }
 
 // workflow binds checkout and deployment to the same revision, excluding builds from pull requests.

@@ -289,6 +289,7 @@ case "$1 $2" in
 "exec forj-ingress")
  case "$4" in
  health) exit 0 ;;
+ list) echo '[]' ;;
  check) if [ "$MODE" = conflict ]; then echo 'already routed' >&2; exit 1; fi ;;
  *) exit 3 ;;
  esac ;;
@@ -339,7 +340,7 @@ esac`
 				want += "start forj-ingress\n"
 			}
 			if tc.mode != "start-error" {
-				want += "exec forj-ingress\nexec forj-ingress\n" + tc.network
+				want += strings.Repeat("exec forj-ingress\n", 3) + tc.network
 			}
 			if err != nil || strings.TrimSpace(string(calls)) != strings.TrimSpace(want) {
 				t.Fatalf("calls %s: %v", calls, err)
@@ -391,6 +392,7 @@ case "$1 $2" in
  "run -d") echo "name already in use" >&2; exit 3;;
  "exec forj-ingress")
    echo "$4" >> operations
+   if test "$4" = list; then echo '[]'; fi
    if test "$MODE" = starting && ! test -e pending; then : > pending; exit 4; fi;;
  "network inspect") echo 'forj-ingress |shop-production';;
  *) exit 5;;
@@ -441,7 +443,7 @@ esac`
 				return
 			}
 			operations, err := os.ReadFile("operations")
-			if err != nil || !stack.nativeProxy || !strings.HasSuffix(string(operations), "health\ncheck\n") {
+			if err != nil || !stack.nativeProxy || !strings.HasSuffix(string(operations), "health\nlist\ncheck\n") {
 				t.Fatalf("missing incumbent health or route check: %s (%v)", operations, err)
 			}
 		})
@@ -495,7 +497,7 @@ case "$1 $2" in
    test "$6" = "$ID" || exit 5
    echo "go-v1 $ID";;
  "run -d") echo "$*" > run;;
- "start forj-ingress"|"exec forj-ingress") ;;
+ "start forj-ingress"|"exec forj-ingress") if test "$4" = list; then echo '[]'; fi ;;
  "network inspect") echo 'forj-ingress |shop-production';;
  *) exit 6;;
 esac`
@@ -597,7 +599,7 @@ case "$1 $2" in
  "ps --no-trunc") ;;
  "image inspect") [ "$IMAGE" != missing ] || exit 1; echo "$IMAGE sha256:$DIGEST";;
  "run -d") echo "$*" > run;;
- "start forj-ingress"|"exec forj-ingress") ;;
+ "start forj-ingress"|"exec forj-ingress") if test "$4" = list; then echo '[]'; fi ;;
  "network inspect") echo 'forj-ingress |shop-production';;
  *) exit 3;;
 esac`

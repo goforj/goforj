@@ -43,7 +43,7 @@ func TestDeploymentCommandHelp(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	for name, examples := range map[string][]string{
 		"deploy":          {"forj deploy --dry-run", "forj --env production --help", "--publish 9000:7000/udp", "--ingress native", "--ingress pooled"},
-		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env"},
+		"deploy:render":   {"forj deploy:render --arch amd64", "deploy/production", ".env", "run forj deploy.", "volume checks"},
 		"deploy:status":   {"forj deploy:status --json", "forj deploy:status --logs"},
 		"deploy:rollback": {"forj deploy:status", "migrations"},
 		"deploy:unroute":  {"FORJ_DOMAIN", "stays private", "--publish none"},
@@ -189,10 +189,44 @@ func TestDeploymentPreviewInputs(t *testing.T) {
 	}
 }
 
+// TestDeploymentAuxiliaryCommands keeps CLI utilities in the Project without creating idle services.
+func TestDeploymentAuxiliaryCommands(t *testing.T) {
+	writePreviewFixture(t, "cli, web_api, jobs, events, cache, storage")
+	write := func(root, extra string) {
+		t.Helper()
+		cfg := "project_name: shop\nmodule_name: example.com/shop\nrender:\n  components: [" + root + "]\napps:\n  importer:\n    components: [" + extra + "]\n"
+		if err := os.WriteFile(".goforj.yml", []byte(cfg), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("cli, web_api, jobs, events, cache, storage", "cli")
+	var report deploymentPreview
+	if err := json.Unmarshal([]byte(deploymentPreviewOutput(t, "--json")), &report); err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Apps) != 1 || len(report.Apps["app"].Defaults) != 4 || strings.Join(report.Excluded, ",") != "importer" {
+		t.Fatalf("missing resource defaults or skipped Apps: %+v", report)
+	}
+	output := deploymentPreviewOutput(t, "--domain", "demo.test")
+	for _, want := range []string{"importer (CLI only)", "in-memory cache", "in-process queue", "in-process events", "local storage", "forj --env production about", "new host uses NGINX"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("missing %q in %s", want, output)
+		}
+	}
+	write("cli", "cli, jobs")
+	p, err := planDeployment()
+	if err != nil || p.aboutCommand() != "forj --env production importer about" || strings.Join(p.excluded, ",") != "app" {
+		t.Fatalf("named runtime: %+v, %v", p, err)
+	}
+	write("cli", "cli")
+	if err := (&DeployCmd{Host: "ops@host", Provision: true}).Run(t.Context()); err == nil || !strings.Contains(err.Error(), "no HTTP, worker or scheduler") {
+		t.Fatalf("expected an early error: %v", err)
+	}
+}
+
 // TestDeploymentPreflight ensures invalid local inputs fail before a host can be provisioned.
 func TestDeploymentPreflight(t *testing.T) {
 	for _, tc := range []struct{ components, file, domain, want string }{
-		{"cli", "", "", "no HTTP, worker or scheduler"},
 		{"cli, jobs", "", "shop.example.com", "requires a default HTTP App"},
 		{"cli, web_api", "compose.yaml", "", "refusing to replace"},
 		{"cli, web_api", "compose.override.yaml", "", "expected a file"},

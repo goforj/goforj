@@ -8,37 +8,42 @@ import (
 	"strconv"
 
 	"goforj.dev/internal/compose"
+	"goforj.dev/project"
 )
 
-// addresses resolves all published HTTP ports in one request, including on remote Docker hosts.
-func (s deploymentStack) addresses(ctx context.Context, args []string) (map[string]string, error) {
+// addresses shares one Compose snapshot between published ports and the managed network check.
+func (s deploymentStack) addresses(ctx context.Context, args []string) (map[string]string, []string, error) {
 	if len(s.HTTPApps) == 0 || s.Ingress == "external" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	cmd := compose.Docker(ctx, args, "compose", "--project-name", s.Name, "ps", "--format", "json")
 	cmd.Dir = deploymentDir
 	if len(s.Migrations) > 0 {
 		env, err := compose.FileEnvironment(filepath.Join(deploymentDir, "compose.yaml"), len(args) > 0)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		cmd.Env = env
 	}
 	output, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("list published ports: %w", err)
+		return nil, nil, fmt.Errorf("list published ports: %w", err)
 	}
 	rows, err := compose.Containers(output)
 	if err != nil {
-		return nil, fmt.Errorf("read published ports: %w", err)
+		return nil, nil, fmt.Errorf("read published ports: %w", err)
 	}
 	addresses := make(map[string]string)
+	var web []string
 	for _, row := range rows {
-		if row.Project != s.Name || row.State != "running" || addresses[row.Service] != "" {
+		if row.Project != s.Name || row.State != "running" {
 			continue
 		}
+		if row.Service == project.DefaultAppName && row.ID != "" {
+			web = append(web, row.ID)
+		}
 		service, ok := s.Services[row.Service]
-		if !ok {
+		if !ok || addresses[row.Service] != "" {
 			continue
 		}
 		env, _ := service["environment"].(map[string]string)
@@ -49,5 +54,5 @@ func (s deploymentStack) addresses(ctx context.Context, args []string) (map[stri
 			}
 		}
 	}
-	return addresses, nil
+	return addresses, web, nil
 }

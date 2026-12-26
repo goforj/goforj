@@ -113,6 +113,52 @@ func TestDeploymentServices(t *testing.T) {
 	}
 }
 
+// TestDeploymentRestartCounts checks worker recovery hints without extra calls on healthy HTTP stacks.
+func TestDeploymentRestartCounts(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX Docker fixture")
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	t.Setenv("PATH", dir)
+	const docker = `#!/bin/sh
+echo "$*" >> calls
+test "$*" = 'inspect --type container --format {{.RestartCount}} -- worker-1 task-1' || exit 4
+test "$COUNTS" != failed || exit 3
+echo "$COUNTS"`
+	if err := os.WriteFile("docker", []byte(docker), 0700); err != nil {
+		t.Fatal(err)
+	}
+	apps := []string{"app", "worker", "task"}
+	status := deploymentStatus{Services: []serviceStatus{
+		{Service: "app", State: "running", ID: "healthy-1", Health: "healthy"},
+		{Service: "db", State: "running", ID: "dependency-1"},
+		{Service: "missing", State: "missing"},
+	}}
+	status.inspectRestarts(t.Context(), nil, apps)
+	if _, err := os.Stat("calls"); !os.IsNotExist(err) {
+		t.Fatal("extra inspection for healthy services")
+	}
+	status.Services = append(status.Services, serviceStatus{Service: "worker", State: "running", ID: "worker-1"}, serviceStatus{Service: "task", State: "restarting", ID: "task-1"})
+	for _, counts := range []string{"failed", "5", "-1 invalid", "3 5"} {
+		t.Setenv("COUNTS", counts)
+		status.inspectRestarts(t.Context(), nil, apps)
+		if counts != "3 5" {
+			if status.Services[3].RestartCount != nil || status.Services[4].RestartCount != nil {
+				t.Fatal("invented a restart count")
+			}
+			continue
+		}
+		var out strings.Builder
+		status.print(&out, apps)
+		for _, hint := range []string{"restarts 3", "restarts 5", "forj --env production logs -f worker"} {
+			if !strings.Contains(out.String(), hint) {
+				t.Fatal(out.String())
+			}
+		}
+	}
+}
+
 // TestDeploymentStatusHistory ensures a release never exposes generated credentials or input fingerprints.
 func TestDeploymentStatusHistory(t *testing.T) {
 	r := deploymentRelease{Manifest: "private descriptor", Inputs: "sensitive", Binding: "secret", Revision: "abcd", DeployedAt: "2026-12-24T12:00:00Z"}
@@ -434,12 +480,16 @@ func TestDeploymentRollbackHint(t *testing.T) {
 	release := deploymentRelease{Project: target.Project, Domain: target.Domain, Daemon: "prod", Manifest: deploymentHeader + "services: {app: {image: one}}", Binding: deploymentHeader}
 	h := deploymentHistory{Previous: release, Active: release}
 	h.Active.Manifest = deploymentHeader + "two"
+	h.Active.ID = strings.Repeat("a", 64)
+	status.liveID = h.Active.ID
+	status.Previous = &releaseStatus{}
 	check := func(want string) {
 		t.Helper()
-		status.rollback = status.rollbackHint(h, target)
+		status.RollbackReason = status.rollbackReason(h, target)
+		status.RollbackAvailable = status.RollbackReason == ""
 		var out strings.Builder
 		status.print(&out, nil)
-		if !strings.Contains(out.String(), "Rollback ") || !strings.Contains(status.rollback, want) {
+		if !strings.Contains(out.String(), "Rollback ") || !strings.Contains(out.String(), want) {
 			t.Fatalf("expected %q in %s", want, out.String())
 		}
 	}

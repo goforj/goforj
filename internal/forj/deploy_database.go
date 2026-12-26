@@ -38,7 +38,7 @@ func (s *deploymentStack) database(name string, c project.Components, requiremen
 			return err
 		}
 		s.passwordKeys[service] = key
-		s.Volumes[service] = struct{}{}
+		s.Volumes[service] = deploymentVolume{}
 		s.Services[service] = db
 		migration := s.Services["migrate_"+name]
 		migration["depends_on"] = map[string]any{service: map[string]string{"condition": "service_healthy"}}

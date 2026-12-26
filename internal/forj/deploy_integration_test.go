@@ -44,6 +44,8 @@ func TestDeploymentRenderFromSource(t *testing.T) {
 		cmd.Dir, cmd.Env = dir, env
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("render: %v\n%s", err, out)
+		} else if !bytes.Contains(out, []byte("In the copied directory, run forj deploy")) || bytes.Contains(out, []byte("docker compose up")) {
+			t.Fatalf("render should recommend the checked startup path: %s", out)
 		}
 		manifest, err := os.ReadFile(filepath.Join(dir, deploymentDir, "compose.yaml"))
 		if err != nil {

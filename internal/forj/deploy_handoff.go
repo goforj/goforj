@@ -183,20 +183,11 @@ func (s deploymentStack) replaceBehindHandoff(ctx context.Context, args []string
 
 // activeUpstream uses the host registry because fresh CI checkouts have no release history.
 func (s deploymentStack) activeUpstream(ctx context.Context, args []string) (string, error) {
-	raw, err := proxyDocker(ctx, args, "exec", proxyContainer, "ingress", "list")
-	if err != nil {
+	route, err := projectRoute(ctx, args, s.Name)
+	if err != nil || route.Domain != s.Domain {
 		return "", err
 	}
-	var routes []struct{ Project, Domain, Upstream string }
-	if err := json.Unmarshal([]byte(raw), &routes); err != nil {
-		return "", fmt.Errorf("read ingress routes: %w", err)
-	}
-	for _, r := range routes {
-		if r.Project == s.Name && r.Domain == s.Domain {
-			return r.Upstream, nil
-		}
-	}
-	return "", nil
+	return route.Upstream, nil
 }
 
 // handoffCommand prevents Compose run --build from replacing the service tag before readiness.

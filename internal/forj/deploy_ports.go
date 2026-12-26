@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"goforj.dev/command"
+	"goforj.dev/internal/compose"
 	"goforj.dev/project"
 )
 
@@ -229,11 +230,8 @@ func checkSavedPorts(ctx context.Context, args []string, projectName string) err
 	return nil
 }
 
-// CheckBundlePorts prevents a private bundle from leaving an earlier proxy bound to the host.
-func CheckBundlePorts(ctx context.Context, projectName, file string, withdraw bool) error {
-	if !withdraw && os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
-		return nil
-	}
+// checkBundlePorts prevents a private bundle from leaving an earlier proxy bound to the host.
+func checkBundlePorts(ctx context.Context, projectName, file string, withdraw bool) error {
 	data, err := os.ReadFile(file)
 	if err != nil {
 		return err
@@ -259,14 +257,30 @@ func CheckBundlePorts(ctx context.Context, projectName, file string, withdraw bo
 	return nil
 }
 
-// DeployWithoutPorts waits for a successful replacement before withdrawing the old bundle's listeners.
-func DeployWithoutPorts(ctx context.Context, projectName string, activate func() error) (runErr error) {
+// StartDeploymentBundle checks public routes and volumes under the same host lock as source deploys.
+func StartDeploymentBundle(ctx context.Context, binding compose.Binding, withdraw bool, activate func() error) (runErr error) {
+	if !withdraw && os.Getenv(deploymentParent) == strconv.Itoa(os.Getppid()) {
+		// The source controller already holds the lock through this child process.
+		return activate()
+	}
+	projectName := binding.Project
 	unlock, err := lockDeploymentHost(ctx, nil, projectName)
 	if err != nil {
 		return err
 	}
 	defer func() { runErr = errors.Join(runErr, unlock()) }()
-	if err := activate(); err != nil {
+	if err := checkBundlePorts(ctx, projectName, binding.Files[0], withdraw); err != nil {
+		return err
+	}
+	if err := checkPrivateRoute(ctx, nil, projectName); err != nil {
+		return err
+	}
+	if binding.EnvFile != "" {
+		if err := checkBundleVolumes(ctx, nil, projectName, "."); err != nil {
+			return err
+		}
+	}
+	if err := activate(); err != nil || !withdraw {
 		return err
 	}
 	if err := removePortProxy(ctx, nil, projectName); err != nil {

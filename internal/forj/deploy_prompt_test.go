@@ -5,7 +5,48 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/creack/pty"
 )
+
+// TestDeploymentTerminal keeps tee useful during setup while leaving unattended commands prompt-free.
+func TestDeploymentTerminal(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX terminal fixture")
+	}
+	master, terminal, err := pty.Open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer master.Close()
+	defer terminal.Close()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	defer w.Close()
+	stdin, stdout, stderr := os.Stdin, os.Stdout, os.Stderr
+	defer func() { os.Stdin, os.Stdout, os.Stderr = stdin, stdout, stderr }()
+	os.Stdin, os.Stdout, os.Stderr = terminal, w, terminal
+	t.Setenv("CI", "")
+	if !deploymentTerminal() {
+		t.Error("piped stdout suppressed the interactive destination prompt")
+	}
+	t.Setenv("CI", "true")
+	if deploymentTerminal() {
+		t.Error("prompted in CI")
+	}
+	t.Setenv("CI", "")
+	os.Stdin = r
+	if deploymentTerminal() {
+		t.Error("prompted with piped stdin")
+	}
+	os.Stdin, os.Stderr = terminal, w
+	if deploymentTerminal() {
+		t.Error("prompted with piped stderr")
+	}
+}
 
 // TestDeploymentPromptSelection protects unattended deployments and saved local selections.
 func TestDeploymentPromptSelection(t *testing.T) {

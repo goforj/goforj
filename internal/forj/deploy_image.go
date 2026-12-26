@@ -8,7 +8,50 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 )
+
+// transferFiles excludes historical binaries and lists shared migration builds only once.
+func (p deploymentPlan) transferFiles() []string {
+	files := []string{".env", "compose.yaml", "forj.deploy.yml"}
+	if p.override {
+		files = append(files, "compose.override.yaml")
+	}
+	var builds []string
+	for _, svc := range p.Services {
+		if build, ok := svc["build"].(string); ok {
+			builds = append(builds, strings.TrimPrefix(build, "./"))
+		}
+	}
+	slices.Sort(builds)
+	return append(files, slices.Compact(builds)...)
+}
+
+// unreferencedBuilds only reports generated directories outside the transfer and both saved releases.
+// Never recommend cleanup when the checkout's history is unreadable.
+func unreferencedBuilds(files []string) []string {
+	history, err := readDeploymentHistory()
+	if err != nil {
+		return nil
+	}
+	entries, err := os.ReadDir(deploymentDir)
+	if err != nil {
+		return nil
+	}
+	var unused []string
+	for _, entry := range entries {
+		name := entry.Name()
+		id, ok := strings.CutPrefix(name, "image-")
+		if !entry.IsDir() || !ok || !validDockerID(id) || slices.Contains(files, name) {
+			continue
+		}
+		if !strings.Contains(history.Active.Manifest, name) && !strings.Contains(history.Previous.Manifest, name) {
+			unused = append(unused, name)
+		}
+	}
+	return unused
+}
 
 // packageDeploymentApp stages a complete image context before changing the active Compose file.
 func packageDeploymentApp(ctx context.Context, dir, name, arch, source, buildPath string) (string, error) {

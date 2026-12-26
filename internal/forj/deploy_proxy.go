@@ -18,6 +18,7 @@ import (
 
 const proxyContainer = "forj-ingress"
 const legacyProxyContainer = "forj-proxy"
+const sharedProxyFormat = `{{if eq .State "running"}}running {{end}}{{.Names}} {{.Label "dev.goforj.proxy"}} {{.Label "dev.goforj.ingress.variant"}}`
 const proxyOwner = "dev.goforj.proxy"
 const proxyImage = "ghcr.io/goforj/ingress:" + ingressVersion
 
@@ -151,11 +152,11 @@ func (p sharedProxy) launch(ctx context.Context, dockerArgs []string, image stri
 // prepareProxy checks ownership before reusing host-wide resources.
 func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string, arch string) error {
 	if s.Domain == "" {
-		return nil
+		return checkPrivateRoute(ctx, dockerArgs, s.Name)
 	}
 	run := func(args ...string) (string, error) { return proxyDocker(ctx, dockerArgs, args...) }
 	inspect := func() (sharedProxy, error) {
-		row, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", `{{if eq .State "running"}}running {{end}}{{.Names}} {{.Label "dev.goforj.proxy"}} {{.Label "dev.goforj.ingress.variant"}}`)
+		row, err := run("ps", "-a", "--filter", "name=^/forj-(ingress|proxy)$", "--format", sharedProxyFormat)
 		if err != nil {
 			return sharedProxy{}, err
 		}
@@ -202,6 +203,16 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 		}
 	}
 	s.legacyProxy = container == legacyProxyContainer
+	switch {
+	case s.legacyProxy:
+		s.proxyEngine = "legacy Caddy"
+	case proxy.pooled:
+		s.proxyEngine = "pooled"
+	case s.nativeProxy:
+		s.proxyEngine = "native"
+	default:
+		s.proxyEngine = "nginx"
+	}
 	s.probeNGINX = existingNGINX && !proxy.running
 	if !s.legacyProxy {
 		deadline := time.Now().Add(10 * time.Second)
@@ -213,6 +224,9 @@ func (s *deploymentStack) prepareProxy(ctx context.Context, dockerArgs []string,
 			}
 			time.Sleep(200 * time.Millisecond)
 		}
+	}
+	if err := checkProjectRoute(ctx, dockerArgs, s.Name, s.Domain, s.legacyProxy); err != nil {
+		return err
 	}
 	if err := s.proxyRoute(ctx, dockerArgs, "check"); err != nil {
 		return err

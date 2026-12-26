@@ -111,14 +111,16 @@ func deploymentCommand(args []string, out io.Writer) (*exec.Cmd, bool, error) {
 	if args[0] == "deploy" && slices.Contains(args[1:], "--dry-run") {
 		return nil, true, errors.New("preview a deployment from the Project root with forj deploy --dry-run")
 	}
+	if args[0] == "deploy" || args[0] == "up" {
+		if deployment.saved || deployment.portable(deployment.prefix) {
+			return nil, true, deployment.start(out)
+		}
+	}
 	if deployment.saved {
 		deployment.savedManifest, err = forj.VerifyDeploymentTarget(context.Background(), deployment.Binding, args[0])
 		if err != nil {
 			return nil, true, err
 		}
-	} else if deployment.portable(deployment.prefix) && (args[0] == "deploy" || args[0] == "up") {
-		cmd, err := deployment.startBundle(out)
-		return cmd, true, err
 	}
 	cmd, err := deployment.command(args, deployment.prefix)
 	return cmd, true, err
@@ -129,29 +131,45 @@ func (d composeDeployment) portable(prefix string) bool {
 	return prefix == "forj" && d.generated && d.Host == "" && d.Files[0] == "compose.yaml"
 }
 
-// startBundle requires an explicit choice before a transferred bundle can withdraw existing ports.
-func (d selectedDeployment) startBundle(out io.Writer) (*exec.Cmd, error) {
-	withdraw := slices.Equal(d.args, []string{"deploy", "--publish", "none"}) || slices.Equal(d.args, []string{"deploy", "--publish=none"})
+// deploymentExit preserves Compose's exit code after the controller releases the host lock.
+type deploymentExit struct{ *exec.ExitError }
+
+// start runs Compose inside the host lock so a concurrent deploy cannot invalidate preflight.
+func (d selectedDeployment) start(out io.Writer) error {
 	ctx := context.Background()
-	if err := forj.CheckBundlePorts(ctx, d.Project, d.Files[0], withdraw); err != nil {
-		return nil, err
-	}
-	if !withdraw {
-		return d.command(d.args, d.prefix)
-	}
-	d.withdrawPorts = true
-	err := forj.DeployWithoutPorts(ctx, d.Project, func() error {
-		cmd, err := d.command(d.args[:1], d.prefix)
+	activate := func() error {
+		cmd, err := d.command(d.args, d.prefix)
 		if err != nil {
 			return err
 		}
-		cmd.Stdin, cmd.Stdout = os.Stdin, out
-		return cmd.Run()
-	})
-	if err == nil {
+		if cmd.Stdin == nil {
+			cmd.Stdin = os.Stdin
+		}
+		cmd.Stdout = out
+		err = cmd.Run()
+		if exit, ok := err.(*exec.ExitError); ok {
+			return deploymentExit{exit}
+		}
+		return err
+	}
+	if d.saved {
+		return forj.StartSavedDeployment(ctx, d.Binding, d.args[0], func(manifest string) error {
+			d.savedManifest = manifest
+			if d.args[0] == "deploy" {
+				fmt.Fprintln(os.Stderr, "Rebuilding the saved bundle. To ship source changes, run forj deploy from the Project root.")
+			}
+			return activate()
+		})
+	}
+	d.withdrawPorts = slices.Equal(d.args, []string{"deploy", "--publish", "none"}) || slices.Equal(d.args, []string{"deploy", "--publish=none"})
+	if d.withdrawPorts {
+		d.args = d.args[:1]
+	}
+	err := forj.StartDeploymentBundle(ctx, d.Binding, d.withdrawPorts, activate)
+	if err == nil && d.withdrawPorts {
 		fmt.Fprintf(out, "Removed the previous TCP and UDP mappings for %s.\n", d.Project)
 	}
-	return nil, err
+	return err
 }
 
 // docker uses the active Docker context unless the deployment selects an SSH host.
@@ -218,7 +236,7 @@ func (d composeDeployment) command(args []string, prefix string) (*exec.Cmd, err
 	if isDeploymentOperation(args[0]) {
 		cmd, err := d.lifecycle(base, args)
 		if err == nil && d.savedManifest != "" {
-			fmt.Fprintln(os.Stderr, "Using the last deployed Compose file to keep routing intact. To apply changes, run forj deploy from the Project root.")
+			fmt.Fprintln(os.Stderr, "Using the last deployed Compose file. To ship changes, run forj deploy from the Project root.")
 			cmd.Stdin = strings.NewReader(d.savedManifest)
 		}
 		return cmd, err
@@ -314,7 +332,7 @@ func (d composeDeployment) execApp(base []string, service, binary string, args [
 	}
 	id, err := readyContainer(output, d.Project, service)
 	if errors.Is(err, errNoRunningService) {
-		return nil, fmt.Errorf("%w. Start the stack with %s up", err, prefix)
+		return nil, fmt.Errorf("%w. Start the service with %s up %s", err, prefix, service)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%w. Check %s ps --all and %s logs %s", err, prefix, prefix, service)

@@ -42,8 +42,8 @@ func (c *DeployRenderCmd) Define(cmd *command.Command) {
 	cmd.Description(`Build for the Linux host's architecture without contacting Docker.
   forj deploy:render --arch amd64
 
-Copy deploy/production privately, including .env and all image directories.
-In that directory on the host, run forj deploy or docker compose up -d --build --wait.
+Copy the listed files from deploy/production privately, including .env.
+In that directory on the host, run forj deploy. Direct Compose commands skip GoForj's volume checks.
 To close previous TCP and UDP ports, run forj deploy --publish none in the new bundle without mappings.
 To update a managed HTTPS deployment, run forj deploy from the Project root.`)
 	cmd.Flag(&c.Ingress).Default("loopback").In("loopback", "external").Help("Use loopback ports or leave routing to an external proxy")
@@ -66,14 +66,28 @@ func (c *DeployRenderCmd) Run(ctx context.Context) error {
 	if err := plan.publishPorts(c.Publish); err != nil {
 		return err
 	}
+	plan.reportExcluded()
 	if err := plan.build(ctx, c.Arch, ""); err != nil {
 		return err
 	}
+	plan.offline = true
 	if err := plan.render(); err != nil {
 		return err
 	}
-	deploymentProgress.Infof("Copy the entire directory, including .env, privately to the target host.")
-	deploymentProgress.Infof("In the copied directory, run forj deploy or docker compose up -d --build --wait")
+	deploymentProgress.Infof("Copy these paths privately from %s to the target host", deploymentDir)
+	files := plan.transferFiles()
+	for _, path := range files {
+		fmt.Fprintln(os.Stderr, "          "+path)
+	}
+	if plan.override {
+		deploymentProgress.Infof("Also copy any files referenced by compose.override.yaml")
+	} else if unused := unreferencedBuilds(files); len(unused) > 0 {
+		deploymentProgress.Infof("Builds outside this bundle and both saved releases (kept locally)")
+		for _, path := range unused {
+			fmt.Fprintln(os.Stderr, "          "+path)
+		}
+	}
+	deploymentProgress.Infof("In the copied directory, run forj deploy")
 	return nil
 }
 
@@ -94,25 +108,27 @@ type DeployCmd struct {
 
 // Define keeps deployment from source to one command.
 func (c *DeployCmd) Define(cmd *command.Command) {
-	cmd.Name("deploy").Summary("Deploy with Compose. Run without flags for guided first deployment.")
-	cmd.Description(`Examples
-  forj deploy --dry-run
+	cmd.Name("deploy").Summary("Deploy this Project with Docker Compose")
+	cmd.Description(`Usage
+  forj deploy            Choose a host once, then deploy changes
+  forj deploy --dry-run  Preview Apps, routing and migrations offline
+  forj deploy:status     Check services, addresses and the live release
   forj deploy --host deploy@server.example.com --domain shop.example.com
-  forj deploy --domain shop.example.com --ingress native
-  forj deploy --domain api.example.com --ingress pooled
-  forj deploy --publish 9000:7000/tcp --publish 9000:7000/udp
-  forj deploy:status
   forj --env production about
+  forj --env production logs -f
 
-Run forj deploy again to reuse this checkout's destination.
-Use forj --env production --help to see the deployed Apps and stack commands.
-Use forj deploy:render to build a portable directory without Docker.`)
+Other deployment options
+  forj --env production --help
+  forj deploy:render --arch amd64
+  forj deploy --publish 9000:7000/tcp --publish 9000:7000/udp
+  forj deploy --domain shop.example.com --ingress native
+  forj deploy --domain shop.example.com --ingress pooled`)
 	cmd.Flag(&c.DryRun).Help("Preview Apps, routing and migrations without building, writing files or contacting the host")
 	cmd.Flag(&c.NoInteraction).Help("Use the saved destination or active Docker context without prompts")
 	cmd.Flag(&c.Host).Help("SSH destination [user@]host[:port] (defaults to saved host or active Docker context)")
 	cmd.Flag(&c.Revision).Help("Require a clean checkout at this full Git commit ID")
-	cmd.Flag(&c.Ingress).In("loopback", "external", "native", "pooled").Help("Use loopback ports, an external proxy, or a Go preview with --domain (native or pooled HTTP/1.1)")
 	cmd.Flag(&c.Domain).Help("Serve the default HTTP App through shared HTTPS on ports 80 and 443")
+	cmd.Flag(&c.Ingress).In("loopback", "external", "native", "pooled").Help("Use loopback ports, an external proxy, or a Go preview with --domain (native or pooled HTTP/1.1)")
 	deploymentPublishFlag(cmd, &c.Publish)
 	cmd.Flag(&c.Provision).Help("Install Docker if needed on an explicitly selected SSH host")
 	cmd.Flag(&c.GrantDockerAccess).Help("With --provision, grant the SSH login root-equivalent Docker group access")
@@ -137,10 +153,14 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		return err
 	}
 	target, err := deploymentDestination()
+	if errors.Is(err, errCustomDeployment) {
+		return fmt.Errorf("%w. Run forj --env production deploy to apply your Compose files", err)
+	}
 	if err != nil {
 		return err
 	}
 	guided := c.firstRun(target) && deploymentTerminal()
+	savedHost := c.Host == "" && target.Project != ""
 	if err := c.resolveTarget(target); err != nil {
 		return err
 	}
@@ -153,6 +173,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		return err
 	}
 	stack := plan.deploymentStack
+	plan.savedHost = savedHost
 	stack.configureIngress(c.Ingress)
 	if !guided {
 		if err := stack.route(c.Domain); err != nil {
@@ -165,6 +186,7 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 	if c.DryRun {
 		return plan.preview(os.Stdout, *c)
 	}
+	plan.reportExcluded()
 	if err := checkDeploymentCompose(ctx); err != nil {
 		return err
 	}
@@ -180,6 +202,9 @@ func (c *DeployCmd) Run(ctx context.Context) error {
 		if err := provision.Deploy(ctx, c.Host, provision.Options{Grant: c.GrantDockerAccess, Verbose: c.Verbose}, os.Stderr); err != nil {
 			return err
 		}
+	}
+	if savedHost {
+		deploymentProgress.Infof("Using the saved destination from %s.yml", deploymentDir)
 	}
 	engine, err := c.inspectDocker(ctx)
 	if err != nil {
@@ -230,6 +255,13 @@ func (c DeployCmd) apply(ctx context.Context, plan *deploymentPlan, engine deplo
 	if err := stack.prepareProxy(ctx, engine.args, engine.arch); err != nil {
 		return err
 	}
+	history, err = history.forUpdate(ctx, engine, stack.Name)
+	if err != nil {
+		return err
+	}
+	if err := stack.stampBuilds(history.Active); err != nil {
+		return err
+	}
 	if err := plan.render(); err != nil {
 		return err
 	}
@@ -240,7 +272,7 @@ func (c DeployCmd) apply(ctx context.Context, plan *deploymentPlan, engine deplo
 	if len(stack.Migrations) > 0 {
 		deploymentProgress.Infof("Migrations run before App replacement. Keep schema changes compatible with the running release. Automatic rollback is disabled.")
 	}
-	deploymentProgress.Actionf("Starting %s and waiting for readiness", stack.Name)
+	deploymentProgress.Actionf("Starting %s", stack.Name)
 	if err := history.deploy(ctx, c.Host, engine.args, stack, release, c.Verbose); err != nil {
 		return err
 	}
@@ -262,19 +294,47 @@ func (c DeployCmd) apply(ctx context.Context, plan *deploymentPlan, engine deplo
 // report uses the daemon's published ports so operators can reach the new release immediately.
 func (c DeployCmd) report(ctx context.Context, plan *deploymentPlan, engine deploymentEngine) error {
 	stack := plan.deploymentStack
-	deploymentProgress.Successf("Services ready · %s", stack.Name)
+	for name, app := range stack.Roles {
+		app.Readiness = "running"
+		if !plan.override && slices.Contains(app.Roles, "http") {
+			app.Readiness = "ready"
+		}
+		stack.Roles[name] = app
+	}
+	if len(stack.HTTPApps) == len(stack.Apps) && !plan.override {
+		deploymentProgress.Successf("Services ready · %s", stack.Name)
+	} else {
+		deploymentProgress.Successf("Services started · %s", stack.Name)
+	}
 	report := deploymentReport{Revision: c.Revision, SchemaVersion: 1, Project: stack.Name, Environment: "production", Host: c.Host, Domain: stack.Domain, Architecture: engine.arch, Apps: stack.Roles}
+	report.Excluded = plan.excluded
+	report.Release = fmt.Sprintf("%.12s", stack.releaseID)
+	report.Proxy = stack.proxyEngine
 	report.Listeners = stack.Listeners
 	var checks sync.WaitGroup
+	var endpoints ingressEndpoints
 	if stack.Domain != "" && !stack.legacyProxy {
 		checks.Go(func() { report.Certificate = stack.waitCertificate(ctx, engine.args) })
+		checks.Go(func() { endpoints = inspectIngressEndpoints(ctx, engine.args, stack.Name) })
 	}
 	if stack.Domain != "" {
-		deploymentProgress.Infof("HTTPS route configured · https://%s", stack.Domain)
+		deploymentProgress.Infof("HTTPS route configured · https://%s · %s", stack.Domain, stack.proxyEngine)
 	}
-	addresses, err := stack.addresses(ctx, engine.args)
+	addresses, web, err := stack.addresses(ctx, engine.args)
 	checks.Wait()
 	if stack.Domain != "" {
+		if !stack.legacyProxy {
+			report.RouteState = endpoints.routeState(web)
+			if err != nil {
+				report.RouteState = "unverified"
+			}
+			switch report.RouteState {
+			case "disconnected", "inactive":
+				return fmt.Errorf("the HTTPS route for %s has no connected running App. Check forj deploy:status and retry forj deploy", stack.Domain)
+			case "unverified":
+				deploymentProgress.Infof("Could not verify the ingress network. Check forj deploy:status.")
+			}
+		}
 		if report.Certificate != nil {
 			deploymentProgress.Infof("TLS verified at ingress · %s · expires %s", report.Certificate.Issuer, report.Certificate.Expires.UTC().Format(time.RFC3339))
 			if stack.probeNGINX {
@@ -318,14 +378,14 @@ func (c DeployCmd) report(ctx context.Context, plan *deploymentPlan, engine depl
 	for _, name := range plan.apps {
 		app := report.Apps[name]
 		if app.Address == "" && app.InternalPort == "" {
-			console.Infof("%s · %s", name, strings.Join(app.Roles, ", "))
+			console.Infof("%s · %s · %s", name, strings.Join(app.Roles, ", "), app.Readiness)
 		}
 	}
 	if report.Tunnel != "" {
 		console.Infof("Open locally with %s", report.Tunnel)
 	}
 	console.Infof("Inspect with forj deploy:status")
-	console.Infof("Check the running App with forj --env production about")
+	console.Infof("Check the running App with %s", plan.aboutCommand())
 	return nil
 }
 
@@ -387,6 +447,10 @@ func deploymentConsole() *console.Console {
 }
 
 type deploymentReport struct {
+	RouteState    string                         `json:"route_state,omitempty"`
+	Release       string                         `json:"release,omitempty"`
+	Proxy         string                         `json:"proxy,omitempty"`
+	Excluded      []string                       `json:"excluded,omitempty"`
 	Listeners     deploymentListeners            `json:"listeners,omitempty"`
 	Certificate   *deploymentCertificate         `json:"certificate,omitempty"`
 	Tunnel        string                         `json:"tunnel,omitempty"`
@@ -401,6 +465,7 @@ type deploymentReport struct {
 }
 
 type deploymentAppReport struct {
+	Readiness    string   `json:"readiness,omitempty"`
 	InternalPort string   `json:"internal_port,omitempty"`
 	Roles        []string `json:"roles"`
 	Address      string   `json:"address,omitempty"`
@@ -442,6 +507,8 @@ type deploymentTarget struct {
 	Domain  string
 }
 
+var errCustomDeployment = errors.New("deploy/production.yml is user-owned. Inspect services with forj --env production ps")
+
 // deploymentDestination preserves a previous SSH selection and protects hand-written bindings.
 func deploymentDestination() (deploymentTarget, error) {
 	data, err := os.ReadFile(deploymentDir + ".yml")
@@ -452,7 +519,7 @@ func deploymentDestination() (deploymentTarget, error) {
 		return deploymentTarget{}, err
 	}
 	if !strings.HasPrefix(string(data), deploymentHeader) {
-		return deploymentTarget{}, errors.New("deploy/production.yml is user-owned, run forj --env production deploy to use it")
+		return deploymentTarget{}, errCustomDeployment
 	}
 	binding, err := compose.ParseBinding(data)
 	if err != nil {
@@ -532,6 +599,21 @@ func (p deploymentPlan) render() error {
 		return fmt.Errorf("%s/.env changed during the build. Check the file and retry", deploymentDir)
 	}
 	dir := filepath.FromSlash(deploymentDir)
+	if !create {
+		ids, err := readVolumeIDs(dir)
+		if err != nil {
+			return err
+		}
+		if !maps.Equal(ids, p.volumeIDs) {
+			return fmt.Errorf("%s/.env changed during the build. Check the file and retry", deploymentDir)
+		}
+	}
+	if p.offline && (create || len(missing) != 0) {
+		if err := p.prepareOfflineCredentials(dir); err != nil {
+			return err
+		}
+	}
+	p.labelVolumes()
 	if err := p.publish(dir); err != nil {
 		return err
 	}
@@ -554,6 +636,9 @@ func (s *deploymentStack) setImage(name, image, arch string) {
 
 // deploymentStack keeps GoForj command routing and Compose services in sync.
 type deploymentStack struct {
+	generation    string
+	releaseID     string
+	proxyEngine   string
 	Listeners     deploymentListeners `yaml:"-"`
 	passwordKeys  map[string]string   // Compose volume to its password variable in the production .env.
 	rollbackImage string
@@ -568,7 +653,7 @@ type deploymentStack struct {
 	Networks      map[string]any                 `yaml:"networks,omitempty"`
 	Name          string
 	Services      map[string]map[string]any
-	Volumes       map[string]struct{}
+	Volumes       map[string]deploymentVolume
 	HTTPApps      []string                     `yaml:"-"`
 	Apps          map[string]map[string]string `yaml:"-"`
 }
@@ -579,7 +664,7 @@ func newDeploymentStack(name string) deploymentStack {
 		Roles:        make(map[string]deploymentAppReport),
 		Name:         name,
 		Services:     make(map[string]map[string]any),
-		Volumes:      make(map[string]struct{}),
+		Volumes:      make(map[string]deploymentVolume),
 		passwordKeys: make(map[string]string),
 		Apps:         make(map[string]map[string]string),
 	}
@@ -600,7 +685,7 @@ func (s *deploymentStack) addApp(app ProjectDescribeApp, c project.Components) {
 	}
 	s.Roles[service] = deploymentAppReport{Roles: roles}
 	volume := service + "-data"
-	s.Volumes[volume] = struct{}{}
+	s.Volumes[volume] = deploymentVolume{}
 	env := map[string]string{"APP_NAME": app.Name, "APP_ENV": "production", "APP_DEBUG": "0", "LIGHTHOUSE_ENABLED": "false"}
 	spec := map[string]any{
 		"restart": "unless-stopped",
@@ -662,11 +747,7 @@ func (s deploymentStack) publish(dir string) error {
 		return err
 	}
 	binding := map[string]any{"project": s.Name, "files": files, "apps": s.Apps, "migrations": s.Migrations, "env_file": ".env"}
-	example := deploymentHeader + "APP_KEY=\nAPP_DIAG_TOKEN=\nAPI_JWT_SECRET_KEY=\n"
-	for _, key := range slices.Sorted(maps.Values(s.passwordKeys)) {
-		example += key + "=\n"
-	}
-	if err := writeFileAtomically(filepath.Join(dir, ".env.example"), []byte(example), 0644); err != nil {
+	if err := writeFileAtomically(filepath.Join(dir, ".env.example"), s.environmentExample(), 0644); err != nil {
 		return err
 	}
 	if _, err := envcontract.Initialize(dir); err != nil {
