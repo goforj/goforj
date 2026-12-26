@@ -113,7 +113,7 @@ The [ingress comparison](compose-ingress.md) records 90 trials across 50 GoForj 
 
 ### GoForj Ingress v0.1.0
 
-The [release workflow](https://github.com/goforj/ingress/actions/runs/51632214253) published Linux amd64 and arm64 images. Anonymous pulls from GHCR failed. The CLI downloads the [public release archive](https://github.com/goforj/ingress/releases/tag/v0.1.0) for the Docker host and verifies its pinned SHA-256 checksum before loading it. Fresh hosts use NGINX. Hosts with a managed Caddy proxy keep their existing routes and certificate store.
+The [release workflow](https://github.com/goforj/ingress/actions/runs/51632214253) published Linux amd64 and arm64 images. Anonymous pulls from GHCR failed. The CLI at that revision downloaded the [public release archive](https://github.com/goforj/ingress/releases/tag/v0.1.0) and verified its pinned SHA-256 checksum. At the time, fresh hosts used NGINX and managed Caddy hosts kept their existing routes and certificate store. See [the new default](#native-go-on-fresh-https-hosts).
 
 On December 24, 2026, provisioned a fresh Debian 13 amd64 guest from macOS arm64 and deployed a Project with two Apps. Added a public route with `forj deploy --domain deploy-test.goforj.dev`. Let’s Encrypt issued a trusted certificate. HTTP redirected with 308. HTTPS returned 200 at `/-/ready` and served `Hello, World!` at `/api/v1/hello`. Only the default App joined the proxy network.
 
@@ -390,3 +390,11 @@ Omitting `FORJ_DOMAIN` left the original App container and HTTPS responses intac
 After a second checkout deployed a third release, the original checkout detected the live release and refused rollback, startup and a scoped rebuild. A separate private deployment with two HTTP Apps verified the same refusals against unchanged container IDs and a distinct HTTP response. An intentional source deployment started fresh history in that checkout.
 
 With SQLite, both the source and the copied bundle refused credentials from a new offline render against existing volumes, including a volume without Compose labels. Restoring the original production environment let the new checkout adopt the stack. A separate restore kept the original `dev.goforj.volume` identifier without Compose labels. Both the bundle and the source checkout started successfully.
+
+### Native Go on fresh HTTPS hosts
+
+On December 26, 2026, the [managed HTTPS tests](https://github.com/goforj/ingress/blob/bbd36aa4d806740b4c77dd9607258bf5f55f6cdf/bench/observations/forj-deploy-856b4f73/report.md) reproduced four lost POST responses on NGINX v0.1.0. At `856b4f73`, a new `forj deploy --domain` built standard Go Ingress from verified source. The image ID matched the default Docker build. A lab adapter isolated the network, volume and certificate issuer. During a live upgrade, a rejected candidate and a rollback, all 1,055,000 requests returned the expected responses, including 206,800 POSTs. The client recorded no retries.
+
+On the same host, the optional pooled build missed 27,883 of 681,000 requests under slow-upstream pressure. Matching the per-route connection limit to the listener's 2,048 connections eliminated misses in the follow-up trial. Both runs used the same two-CPU, 256 MiB limits.
+
+The CLI preserves existing proxies and warns about NGINX route changes. A [maintenance cutover](https://github.com/goforj/ingress/blob/960870e5b029ff52b99b2363ebdc46239f46c971/docs/migrate-nginx.md) on Linux arm64 with a private issuer served both domains after migration and after rollback. Go obtained new certificates. NGINX retained its original certificate cache.

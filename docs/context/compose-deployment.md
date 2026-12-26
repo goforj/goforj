@@ -166,17 +166,19 @@ Point your domain at the Docker host and allow incoming connections on ports 80 
 forj deploy --host deploy@shop.example.com --domain shop.example.com
 ```
 
-On a fresh host, the CLI downloads the [GoForj Ingress release](https://github.com/goforj/ingress/releases/tag/v0.1.0) for the host architecture, verifies the pinned SHA-256 checksum and loads it through Docker. No registry login is required. The released `forj-ingress` container uses NGINX and connects to a dedicated network for this Project's default HTTP App. Protect the `forj-ingress-data` volume. It contains route configuration, certificate keys and ACME state.
+On a fresh host, `--domain` starts **native GoForj Ingress** on ports 80 and 443. The CLI verifies the [pinned source](https://github.com/goforj/ingress/commit/9076d9128191715c83d8dc02c59acac8e6c37773) and builds the image on the Docker host. The first build needs network access for the Go builder and dependencies. Later deployments reuse the proxy. Protect the `forj-ingress-data` volume. It holds route configuration, certificate keys and ACME state for every Project on the host.
 
-To use the **native Go preview** on a fresh host, add `--ingress native` to the first deployment.
+Only the default HTTP App joins this Project's dedicated ingress network. Other Projects can share HTTPS by supplying their own `--domain`. Go switches routes without restarting the listener. Active requests can finish on the original upstream.
 
-```sh
-forj deploy --host deploy@shop.example.com --domain shop.example.com --ingress native
-```
+| First deployment | What happens |
+| --- | --- |
+| `forj deploy --domain shop.example.com` | Use standard Go on a new host or reuse the installed managed proxy. |
+| `forj deploy --domain shop.example.com --ingress native` | Require standard Go. Stop if the host uses another engine. |
+| `forj deploy --domain shop.example.com --ingress pooled` | Require the pooled HTTP/1.1 preview. Stop if the host uses another engine. |
 
-`native` uses Go's standard HTTP library. For pooled HTTP/1.1, use `--ingress pooled` instead. The pooled preview accepts GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. Other HTTP/1.1 methods return 405. Check the [connection limits](https://github.com/goforj/ingress/blob/486fccaabb65c4ecd4469b97a4a3f2bd06413183/README.md#pooled-http11) before choosing it for a shared host.
+The pooled preview accepts GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS. Other HTTP/1.1 methods return 405. Check the [connection limits](https://github.com/goforj/ingress/blob/960870e5b029ff52b99b2363ebdc46239f46c971/README.md#pooled-http11) before choosing it for a shared host.
 
-The CLI verifies each [pinned Go module](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) and builds the selected image on the Docker host. The first build needs network access to download the Go builder and dependencies. Run `forj deploy` to reuse the proxy on later deployments. Other Projects on the same host can use just `--domain`. If you request a different proxy, GoForj stops the deployment and leaves the current proxy running.
+**Existing hosts keep their proxy.** An NGINX v0.1.0 reload can interrupt requests to any App, including POSTs. [Move the shared proxy to native Go](https://github.com/goforj/ingress/blob/960870e5b029ff52b99b2363ebdc46239f46c971/docs/migrate-nginx.md) during maintenance. Check the App's records before retrying an unanswered write.
 
 If you already have a trusted Go image on the Docker host, set `FORJ_INGRESS_IMAGE` to its name for the first deployment and omit `--ingress`. This overrides the verified build. The CLI checks the image label and starts the inspected image ID without pulling it. Leave the variable unset on later deployments. The verified `--ingress pooled` build requires this variable to be unset.
 
@@ -209,7 +211,7 @@ Each checkout remembers its domain for `forj deploy`. GoForj rejects a name that
 
 Run `forj deploy` from the source checkout. When GoForj Ingress already serves the domain, the CLI can start a temporary copy of the default HTTP App alongside the running one. It checks readiness, switches HTTPS to the temporary container and waits for requests on the previous upstream to finish. Compose then replaces the main service. Once that service is healthy, the CLI switches traffic back, waits for outstanding requests and removes the temporary container.
 
-Allow enough memory for both processes. They share the App data volume. Native GoForj Ingress tracks active requests by domain. The CLI runs `ingress drain --domain` before retiring an upstream. The released image waits for NGINX workers to finish. Long requests and WebSockets can exceed the drain period. Loopback clients still connect directly to the Compose service.
+Allow enough memory for both processes. They share the App data volume. Native GoForj Ingress tracks active requests by domain. The CLI runs `ingress drain --domain` before retiring an upstream. On legacy NGINX hosts, the CLI waits for retiring workers to exit. Long requests and WebSockets can exceed the drain period. Loopback clients still connect directly to the Compose service.
 
 The default App must run only HTTP. A single App with a generated migration service, including the API preset with SQLite, can use the same handoff. GoForj builds one image and runs its migrations while the current App serves traffic. The replacement starts only after the migration succeeds. Both versions must work with the updated schema. A failed deployment leaves any database changes in place. Automatic rollback stays disabled for releases with migrations.
 
@@ -252,7 +254,7 @@ Omit `--publish` to reuse the saved list on the next deploy from this checkout. 
 
 Without a Compose override, GoForj checks for other Docker containers using the requested host ports before building. If a port is taken, change the host side of the mapping. For example, `--publish 9001:7000/udp` keeps the App's port at 7000. Docker can still reject a binding at startup if a host process or a concurrent deployment takes the port.
 
-GoForj builds a [pinned native Go ingress preview](https://github.com/goforj/ingress/commit/55c7aad1a7a5262a89da617bece790ca41415bf3) alongside the App. Keep BuildKit enabled for the port proxy image. Compose runs it as `forj-ports` on a private network with the selected Apps. It has no Docker socket, certificates or App environment file. Changes to the published set can interrupt that Project's raw connections. They leave the shared HTTPS proxy and other Projects running.
+GoForj builds a [pinned native Go ingress preview](https://github.com/goforj/ingress/commit/9076d9128191715c83d8dc02c59acac8e6c37773) alongside the App. Keep BuildKit enabled for the port proxy image. Compose runs it as `forj-ports` on a private network with the selected Apps. It has no Docker socket, certificates or App environment file. Changes to the published set can interrupt that Project's raw connections. They leave the shared HTTPS proxy and other Projects running.
 
 For a portable bundle, pass the full list to `forj deploy:render`. This command never copies a checkout's saved public ports into a new bundle automatically.
 
