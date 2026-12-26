@@ -45,10 +45,23 @@ fi
 
 work=$(mktemp -d /tmp/forj-deployment.XXXXXXXX)
 name=shop$(echo "${work##*.}" | tr '[:upper:]' '[:lower:]')
+ledger=ledger${name#shop}
 project=$name-production
 bundle=$work/shop/deploy/production
 net=$name-edge
 edge= issuer= probe= network_id=
+cleanup_project() {
+  local project=$1 bundle=$2 result=0
+  if [[ -f "$bundle/compose.yaml" ]]; then
+    docker compose -p "$project" -f "$bundle/compose.yaml" down --volumes --remove-orphans || result=1
+    docker image ls -aq --filter "label=com.docker.compose.project=$project" | sort -u |
+      while read -r id; do docker image rm "$id" >/dev/null || exit 1; done || result=1
+  fi
+  if [[ $(docker network inspect --format '{{index .Labels "dev.goforj.proxy"}}' "$project-ingress" 2>/dev/null) == "$project" ]]; then
+    docker network rm "$project-ingress" >/dev/null || result=1
+  fi
+  return "$result"
+}
 cleanup_deployment() {
   local result=$?
   set +e
@@ -58,14 +71,8 @@ cleanup_deployment() {
     wait "$probe"
     result=1
   fi
-  if [[ -f "$bundle/compose.yaml" ]]; then
-    docker compose -p "$project" -f "$bundle/compose.yaml" down --volumes --remove-orphans || result=1
-    docker image ls -aq --filter "label=com.docker.compose.project=$project" | sort -u |
-      while read -r id; do docker image rm "$id" >/dev/null || exit 1; done || result=1
-  fi
-  if [[ $(docker network inspect --format '{{index .Labels "dev.goforj.proxy"}}' "$project-ingress" 2>/dev/null) == "$project" ]]; then
-    docker network rm "$project-ingress" >/dev/null || result=1
-  fi
+  cleanup_project "$project" "$bundle" || result=1
+  cleanup_project "$ledger-production" "$work/ledger/deploy/production" || result=1
   [[ -z "$network_id" ]] || docker network rm "$network_id" >/dev/null || result=1
   rm -rf -- "$work"
   exit "$result"
@@ -107,7 +114,7 @@ for _ in {1..50}; do
 done
 test -s "$work/ingress/ca.pem"
 edge=$(docker create --name forj-ingress "${labels[@]}" \
-  --network "$net" --network-alias shop.lab.test \
+  --network "$net" --network-alias shop.lab.test --network-alias ledger.lab.test \
   -e INGRESS_ACME_DIRECTORY=https://issuer.lab.test/acme/local/directory "$image")
 docker cp "$work/ingress" "$edge:/etc/"
 docker start "$edge" >/dev/null
@@ -136,7 +143,7 @@ read_app() {
   docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$url"
 }
 service_id() {
-  docker ps -q --filter "label=com.docker.compose.project=$project" --filter 'label=com.docker.compose.oneoff=False' --filter health=healthy
+  docker ps -q --filter "label=com.docker.compose.project=${1:-$project}" --filter 'label=com.docker.compose.oneoff=False' --filter health=healthy
 }
 test "$(read_app)" = 'Hello, World!'
 if [[ "$variant" == pooled ]]; then
@@ -198,14 +205,33 @@ test "$(read_app)" = 'Hello, World!'
 cmp "$bundle/compose.yaml" "$work/portable.yaml"
 echo "Verified HTTPS after rendering a portable bundle and recreating the deployed stack."
 
+# A second Project should reuse the host's proxy with just --domain and keep serving its own body.
+controller=internal/hello/controller.go
+ledger_url=https://ledger.lab.test/api/v1/hello
+(
+  cd "$work"
+  forj new --name "$ledger" --module "example.com/$ledger" --path ledger --components cli,web_api,docker --atlas skip --no-global --no-interaction
+  cd ledger
+  sed 's/Hello, World!/Ledger/' "$controller" >"$work/ledger-update"
+  mv "$work/ledger-update" "$controller"
+  first_deploy --domain ledger.lab.test --json >"$work/ledger.json"
+)
+ledger_instance() {
+  docker inspect --format '{{.Id}} {{.State.StartedAt}} {{.RestartCount}}' "$(service_id "$ledger-production")"
+}
+ledger_before=$(ledger_instance)
+test "$(docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$ledger_url")" = Ledger
+
 docker exec "$issuer" sh -ec '
   while [ ! -f /tmp/stop ]; do
-    body=$(curl --max-time 5 -fsS --cacert "$1" "$2")
-    case "$body" in "Hello, World!"|"Second release") ;; *) exit 2 ;; esac
-    echo "$body"
+    shop=$(curl --http1.1 --max-time 5 -fsS --cacert "$1" -w " %{http_code}" "$2")
+    case "$shop" in "Hello, World! 200"|"Second release 200") ;; *) exit 2 ;; esac
+    ledger=$(curl --max-time 5 -fsS --cacert "$1" -w " %{http_code}" "$3")
+    test "$ledger" = "Ledger 200"
+    echo "${shop% 200}"
     sleep 0.05
   done
-' probe "$ca" "$url" >"$work/requests" &
+' probe "$ca" "$url" "$ledger_url" >"$work/requests" &
 probe=$!
 
 # A quiet sampling interval could hide an ordinary stop-and-start replacement.
@@ -222,7 +248,6 @@ verify_handoff() {
   test -z "$(docker ps -aq --filter "label=dev.goforj.handoff=$project")"
 }
 
-controller=internal/hello/controller.go
 sed 's/Hello, World!/Second release/' "$controller" >"$work/update"
 mv "$work/update" "$controller"
 verify_handoff deploy --json
@@ -252,7 +277,7 @@ wait "$probe"
 probe=
 grep -qx 'Second release' "$work/requests"
 grep -qx 'Hello, World!' "$work/requests"
-echo "Verified $(wc -l <"$work/requests" | tr -d ' ') HTTPS responses during deployment and recovery."
+echo "Verified $(wc -l <"$work/requests" | tr -d ' ') HTTPS responses per Project during deployment and recovery."
 
 # Keep the additional TCP endpoint on a private bridge shared only with the test client.
 if [[ "$owner" == go-v1 ]]; then
@@ -269,6 +294,10 @@ YAML
   test "$(docker exec "$issuer" curl --max-time 5 -fsS http://forj-ports:9000/api/v1/hello)" = 'Hello, World!'
 fi
 forj deploy:unroute
+test "$(docker exec "$issuer" curl --max-time 5 -fsS --cacert "$ca" "$ledger_url")" = Ledger
+test "$(ledger_instance)" = "$ledger_before"
+(cd "$work/ledger" && forj deploy:unroute)
+echo "Verified that withdrawing Shop kept Ledger serving from the same running container."
 test "$(docker exec "$edge" ingress list)" = '[]'
 test -n "$(service_id)"
 forj deploy --dry-run --json >"$work/unrouted.json"
